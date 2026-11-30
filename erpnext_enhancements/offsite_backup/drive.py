@@ -4,7 +4,7 @@
 """Google Drive v3 transport for the offsite backup module.
 
 A deliberately small, dependency-free-of-Frappe layer: build a service, look at a
-folder, push a file, list a folder, delete an object. Everything that knows what a
+folder, push a file, list a folder, move an object to the trash. Everything that knows what a
 backup *is* lives in :mod:`erpnext_enhancements.offsite_backup.backup`; everything
 that knows how to talk to Drive lives here.
 
@@ -151,8 +151,11 @@ def check_folder(service, folder_id):
 	without anybody having to store that id in a second settings field that can go
 	stale when the folder moves.
 
-	``capabilities`` carries ``canAddChildren`` / ``canDeleteChildren``, which are
-	what actually decide whether uploads and pruning will work.
+	``capabilities`` carries ``canAddChildren`` / ``canTrashChildren``, which are
+	what actually decide whether uploads and pruning will work. (Not
+	``canDeleteChildren``: that is permanent deletion, which on a Shared Drive
+	only a Manager may do and which this module never asks for. See
+	:func:`trash_file`.)
 	"""
 	return _execute(
 		service.files().get(
@@ -250,9 +253,37 @@ def list_backup_files(service, folder_id, drive_id=None):
 	return files
 
 
-def delete_file(service, file_id):
-	"""Permanently remove one Drive object."""
-	return _execute(service.files().delete(fileId=file_id, supportsAllDrives=True))
+def trash_file(service, file_id):
+	"""Move one Drive object to its Shared Drive's trash, and prove it went there.
+
+	**Trash, never** ``files().delete()``. Permanent deletion of an item on a Shared
+	Drive needs the ``organizer`` role (Manager in the Drive UI) on a parent folder;
+	the backup folder is shared with the service account as Content manager
+	(``fileOrganizer``), which may move items to the trash but may not delete them
+	outright. The first real prune on production, 2026-11-30, called
+	``files().delete()`` on four objects that the listing had just returned and got
+	404 "File not found" for every one, so retention had never removed anything.
+	Granting Manager would fix the delete and also hand the backup key the right to
+	empty the trash and remove the archive for good, which is the one thing a
+	stolen backup credential should not be able to do. Trashing needs no more than
+	the role already granted, and Drive empties a Shared Drive's trash by itself
+	after 30 days.
+
+	The response is checked rather than trusted: a call that returns without the
+	object marked trashed has not pruned anything, and counting it as pruned would
+	put a false number in the log.
+	"""
+	response = _execute(
+		service.files().update(
+			fileId=file_id,
+			body={"trashed": True},
+			fields="id, name, trashed",
+			supportsAllDrives=True,
+		)
+	)
+	if not (response or {}).get("trashed"):
+		raise RuntimeError(f"Drive accepted the request to trash {file_id} but did not report it as trashed.")
+	return response
 
 
 def _escape(value):

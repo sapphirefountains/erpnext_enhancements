@@ -629,6 +629,15 @@ jobs:
       # pure-filesystem step.
       - name: Offsite backup schedule (every automatic run ships the files)
         run: python -m unittest erpnext_enhancements.tests.test_offsite_backup_schedule -v
+      # Offsite backup retention (v1.847.1). Pruning moves objects to the Shared Drive's trash
+      # and never calls files().delete(): permanent deletion needs the Manager role, the backup
+      # key is a Content manager, and the first real prune on prod (2026-11-30) got a 404 for
+      # every object that way. Also pins both min_keep floors, ONE Error Log row per run however
+      # many objects fail, a 404 still reported, and Test Connection reading canTrashChildren
+      # rather than canDeleteChildren. Own step: it installs its own frappe and Google client
+      # stubs in setUpModule.
+      - name: Offsite backup retention trashes, never deletes (bench-free, frappe stub)
+        run: python -m unittest erpnext_enhancements.tests.test_offsite_backup_prune -v
       # How the Visit Wizard renders authored text. Filesystem-only, no stub. Both
       # guarded mistakes shipped and neither shows up in a diff: passing Text Editor
       # HTML through frappe.utils.xss_sanitise (which escapes by default) renders

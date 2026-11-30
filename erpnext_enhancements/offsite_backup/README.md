@@ -12,7 +12,7 @@ properly, in about 700 lines.
 
 | File | What it is |
 |---|---|
-| [`drive.py`](drive.py) | Drive v3 transport — auth, folder probe, resumable upload, paginated list, delete |
+| [`drive.py`](drive.py) | Drive v3 transport — auth, folder probe, resumable upload, paginated list, trash |
 | [`backup.py`](backup.py) | Orchestration — the scheduled shims, `execute_backup`, verification, retention, the watchdog |
 | [`doctype/offsite_backup_settings/`](doctype/offsite_backup_settings/) | Single: credentials, folder, retention, alert thresholds, the two buttons |
 | [`doctype/offsite_backup_log/`](doctype/offsite_backup_log/) | One row per run |
@@ -65,8 +65,10 @@ neither the service account nor the folder.
 2. Download its JSON key.
 3. Create (or pick) a folder on a **Shared Drive**, dedicated to these backups.
 4. Share that folder with the service account's `client_email` as **Content
-   manager**. Contributor is not enough — pruning needs delete rights on the
-   folder's *contents*.
+   manager**. Contributor is not enough, because it cannot move files to the
+   trash, and pruning does exactly that. Manager is more than this needs: pruning
+   never deletes anything outright (see [Pruning trashes](#pruning-trashes-it-never-deletes)),
+   and Manager would also let the backup key empty the trash.
 5. In **Offsite Backup Settings**: paste the key, paste the folder ID from its
    Drive URL (`.../folders/<this>`), press **Test Connection**, then press **Run
    Backup Now** and watch it succeed before ticking **Enable Offsite Backups**.
@@ -121,11 +123,45 @@ no Drive storage quota of its own, so a folder in somebody's My Drive charges ev
 upload to *that person's* quota. It works, right up until their Drive fills, and then
 fails in a way that reads as an API problem.
 
-### `canDeleteChildren`, not `canDelete`
+### Test Connection checks `canTrashChildren`, not `canDelete` or `canDeleteChildren`
 
-`canDelete` is the caller's right to delete **the folder itself**. Pruning needs the
-right to delete the folder's **contents**. Checking the wrong one passes Test
-Connection and then fails every night at prune time.
+Three folder capabilities sound alike, and only one of them is the right to do what
+pruning does:
+
+| Capability | Means | On a Shared Drive, who has it |
+|---|---|---|
+| `canDelete` | Delete **the folder itself** | Manager |
+| `canDeleteChildren` | **Permanently** delete the folder's contents | Manager only |
+| `canTrashChildren` | Move the folder's contents to the trash | Manager and Content manager |
+
+Pruning trashes, so Test Connection checks `canTrashChildren`. Checking `canDelete`
+would pass and then fail every night at prune time.
+
+Until v1.847.1 it checked `canDeleteChildren`, and pruning called `files().delete()`,
+which is permanent deletion. Both need Manager, and the folder is shared as Content
+manager, as step 4 of the setup says. With retention on, the old check did report that
+pruning would fail, but it said to share the folder as Content manager, the role
+already granted, so the warning could only read as a false alarm. The first real prune,
+on 2026-11-30, got 404 "File not found" from Drive for every object, files that the
+listing had returned a moment earlier.
+
+### Pruning trashes; it never deletes
+
+`_prune` calls `drive.trash_file`, which is `files().update(body={"trashed": True})`,
+never `files().delete()`. Drive empties a Shared Drive's trash on its own after 30 days.
+
+- **Why not grant Manager instead?** Manager would make permanent deletion work, and
+  it would also let the backup key empty the trash, deleting the archive for good.
+  That is the one thing a stolen backup credential should not be able to do. Content
+  manager can trash but not empty the trash, so a pruned object can still be restored
+  from the Shared Drive's trash for 30 days.
+- **Storage.** A pruned object still counts against the Shared Drive's storage until
+  Drive empties the trash. So the folder settles at about `retention_days + 30` days of
+  backups, not `retention_days`.
+- **Checked, not trusted.** `trash_file` raises if Drive's answer does not show the
+  object as trashed, so `pruned_count` counts only objects that really left the folder.
+- Listings ask for `trashed = false`, so an object is trashed once, and trashed objects
+  do not count toward the `min_keep` floor.
 
 ### The retry budget is per-stall, not per-file
 
@@ -135,22 +171,23 @@ broken upload — so `upload_file` resets its attempt counter *and* its backoff 
 time a chunk lands. Five **consecutive** failures abort; five failures over three
 hours of steady progress do not.
 
-### An unverified upload is deleted, not kept
+### An unverified upload is trashed, not kept
 
 Drive's reported `size` is compared to the local byte count, and where Drive returns
 an `md5Checksum` it is compared to a locally computed MD5 (streamed in 8 MiB blocks
 — a multi-GB file is never read into memory). On any mismatch the remote object is
-**deleted** and the run fails. A truncated upload left in the folder is worse than no
+**moved to the trash** and the run fails. (Trashed, not deleted, for the same role
+reason as pruning.) A truncated upload left in the folder is worse than no
 upload, because it looks like a backup. Which check actually ran (`size` vs
 `size + md5`) is recorded per artefact in the log's Details.
 
 ### Retention has two independent floors
 
-Objects older than `retention_days` are deleted, except:
+Objects older than `retention_days` are moved to the trash, except:
 
 - the newest `min_keep` objects are never pruned, whatever their age; and
 - **nothing** is pruned when the listing returns fewer than `min_keep` objects, so a
-  partial or truncated listing cannot cascade into deleting the tail of the archive.
+  partial or truncated listing cannot cascade into pruning the tail of the archive.
 
 `min_keep` counts **objects, not runs**, and a full run uploads three of them
 (database, public files, private files). That is why it moved from 14 to 21 when
@@ -162,9 +199,14 @@ an aware UTC cutoff. Anything unparseable is left alone — an unreadable timest
 not evidence that a file is old.
 
 Pruning is best-effort: the upload has already succeeded by then, so a listing or
-delete failure is recorded in the log and reported, not turned into a failed run.
+trash failure is recorded in the log and reported, not turned into a failed run. Each
+object that could not be trashed is listed under `trash_errors` in the log row's
+Details, with Drive's error, and the run writes **one** Error Log row titled
+"Offsite Backup: prune failed" that lists them all. Until v1.847.1 it wrote one row
+per object, so a single cause added about three rows a night. The failed objects stay
+in the folder and the next run tries them again.
 
-> The folder must be **dedicated** to these backups. Retention deletes by age, not
+> The folder must be **dedicated** to these backups. Retention prunes by age, not
 > by filename.
 
 ### `Running` rows are the concurrency guard, so they must be reconcilable

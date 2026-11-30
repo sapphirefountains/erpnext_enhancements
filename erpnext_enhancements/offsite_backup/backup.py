@@ -537,13 +537,16 @@ def _upload_and_verify(service, local_path, folder_id):
 	except Exception:
 		# A truncated object left in the folder is worse than no object at all: it
 		# is indistinguishable from a good backup right up until somebody needs it.
+		# Trashed rather than deleted, for the reason drive.trash_file gives: the
+		# service account's role may trash but not permanently delete. Out of the
+		# folder is what matters, and listings skip trashed objects.
 		try:
-			drive.delete_file(service, file_id)
+			drive.trash_file(service, file_id)
 		except Exception:
 			frappe.log_error(
-				f"Could not remove the unverified Drive object {file_id} ({name}) after a "
-				"failed integrity check. Delete it by hand — it looks like a backup and "
-				f"is not one.\n\n{_redact(frappe.get_traceback())}",
+				f"Could not move the unverified Drive object {file_id} ({name}) to the trash "
+				"after a failed integrity check. Remove it by hand — it looks like a backup "
+				f"and is not one.\n\n{_redact(frappe.get_traceback())}",
 				"Offsite Backup",
 			)
 		raise
@@ -596,7 +599,7 @@ def _local_md5(path):
 
 
 def _prune(service, folder_id, drive_id, settings):
-	"""Delete objects past ``retention_days``, behind two independent floors.
+	"""Trash objects past ``retention_days``, behind two independent floors.
 
 	Never prune below the newest ``min_keep`` objects, and do not prune at all if
 	the listing came back with fewer than ``min_keep`` objects — a partial or
@@ -605,10 +608,23 @@ def _prune(service, folder_id, drive_id, settings):
 
 	Everything here is best-effort. The upload has already succeeded by the time
 	this runs; a backup that could not tidy up is still a backup, so a listing or
-	delete failure is recorded and reported rather than turned into a failed run.
+	trash failure is recorded and reported rather than turned into a failed run.
 
-	The destination folder must be **dedicated to these backups** — this deletes
-	by age, not by filename, so anything else parked in the folder is in scope.
+	**Pruning moves objects to the Shared Drive's trash; it never deletes them
+	outright.** See :func:`drive.trash_file` — permanent deletion needs the Manager
+	role, the folder is shared as Content manager, and the first real prune
+	(2026-11-30) failed on every object for exactly that reason. Drive empties the
+	trash after 30 days, so the storage an object holds is freed about a month
+	after it is pruned, not on the night. A trashed object can be restored from
+	the Shared Drive's trash during those 30 days.
+
+	Failures are collected and written as **one** Error Log row per run, listing
+	every object that could not be trashed. One row per object turned a single
+	cause into a growing pile: about three new rows a night, the same 404 each
+	time, for as long as the cause stood.
+
+	The destination folder must be **dedicated to these backups** — this prunes by
+	age, not by filename, so anything else parked in the folder is in scope.
 	"""
 	retention_days = cint(settings.retention_days)
 	min_keep = max(1, cint(settings.min_keep))
@@ -650,32 +666,78 @@ def _prune(service, folder_id, drive_id, settings):
 	cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
 	info["cutoff_utc"] = cutoff.isoformat()
 
-	deleted = []
+	trashed = []
 	errors = []
+	first_traceback = None
 	for created, item in datable[min_keep:]:
 		if created >= cutoff:
 			continue
 		try:
-			drive.delete_file(service, item.get("id"))
-			deleted.append(
+			drive.trash_file(service, item.get("id"))
+			trashed.append(
 				{
 					"name": item.get("name"),
 					"id": item.get("id"),
 					"created_time": item.get("createdTime"),
 				}
 			)
-		except Exception:
-			errors.append({"name": item.get("name"), "id": item.get("id")})
-			frappe.log_error(
-				f"Could not prune Drive object {item.get('id')} ({item.get('name')}).\n\n"
-				f"{_redact(frappe.get_traceback())}",
-				"Offsite Backup: prune failed",
+		except Exception as exc:
+			# Collected, not logged here: one Error Log row per run, written below.
+			# str(exc) of a googleapiclient HttpError carries the status and Drive's
+			# reason ("returned 404 ... File not found"), which is what the reader
+			# needs; it holds a URL and a file id, never the key. Redacted anyway.
+			errors.append(
+				{
+					"name": item.get("name"),
+					"id": item.get("id"),
+					"created_time": item.get("createdTime"),
+					"error": _redact(str(exc))[:500],
+				}
 			)
+			if first_traceback is None:
+				first_traceback = _redact(frappe.get_traceback())
 
-	info["deleted"] = deleted
-	info["delete_errors"] = errors
-	info["action"] = f"Deleted {len(deleted)} object(s) older than {retention_days} days."
-	return len(deleted), info
+	info["trashed"] = trashed
+	info["trash_errors"] = errors
+	info["action"] = (
+		f"Moved {len(trashed)} object(s) older than {retention_days} days to the Shared "
+		"Drive's trash, which Drive empties after 30 days."
+	)
+	if errors:
+		info["action"] += (
+			f" {len(errors)} could not be trashed and are still in the folder; the next "
+			"run tries them again. See the Error Log row titled "
+			"'Offsite Backup: prune failed'."
+		)
+		_log_prune_failures(errors, len(errors) + len(trashed), retention_days, first_traceback)
+	return len(trashed), info
+
+
+def _log_prune_failures(errors, attempted, retention_days, first_traceback):
+	"""Write the run's single Error Log row for objects that could not be trashed.
+
+	Keyword arguments on purpose: v16's ``log_error`` decides which argument is the
+	title by looking for a newline, and the title here is a fixed one-line string.
+	"""
+	lines = [
+		f"Could not move {len(errors)} of {attempted} Drive object(s) past the "
+		f"{retention_days}-day retention to the trash. They are still in the backup "
+		"folder and the next run will try them again.",
+		"",
+	]
+	lines.extend(
+		f"- {item.get('name')} ({item.get('id')}, created {item.get('created_time')}): "
+		f"{item.get('error')}"
+		for item in errors
+	)
+	if first_traceback:
+		lines.extend(["", "Traceback of the first failure:", first_traceback])
+	try:
+		frappe.log_error(title="Offsite Backup: prune failed", message="\n".join(lines))
+	except Exception:
+		# The failures are in the log row's details either way. A broken Error Log
+		# must not turn a successful backup into a failed run.
+		pass
 
 
 def _parse_drive_time(value):
