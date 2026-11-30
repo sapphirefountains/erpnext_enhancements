@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.848.2] - 2026-11-30
+
+### Fixed
+
+- **The Product Configurator no longer overwrites a list price that is already set.** Generating a
+  configuration's records (`erp_integration.generate`, which every Create Quotation runs) upserted
+  the Item's Standard Selling price at the configurator's calculated figure, every time. Nikolas has
+  now set the E-Stop's Retail list price by hand (TASK-2026-03223), while the configurator's
+  cost-plus figure has not been re-priced yet (TASK-2026-03224), so the first configurator quote of
+  that build would have reset the list price without a word. Now `_upsert_selling_price` writes the
+  calculated price only when the Item has no Standard Selling price (no customer, supplier or batch)
+  yet, as before. An existing price is left alone. When the calculated figure differs, the person
+  generating gets an orange alert and the configuration gets one comment with both figures (not
+  repeated on later generations), so whoever quotes it can change the list price by hand if the
+  calculated one is right. Nothing else changes: the configurator's own Quotation still carries its
+  calculated price on the line, as before, until TASK-2026-03224 re-prices it.
+- Tests: five cases in `test_product_quote` (pytest, already in CI): an existing price kept and the
+  figure noted, the note left once, an equal price saying nothing, no price yet written as before,
+  and no price save left in the upsert.
+
 ## [1.848.1] - 2026-11-30
 
 Follow-up to the website order sync (v1.848.0, TASK-2026-03304), from the Sapphire Manager's second

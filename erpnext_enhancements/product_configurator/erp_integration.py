@@ -3,6 +3,11 @@
 
 """ERPNext generation for Product Configurations — Item, BOM, Selling Price.
 
+The Selling Price is written only when the Item has none (v1.848.2). An existing Standard Selling
+price is never overwritten: the list price may be set by hand, and the configurator's cost-plus
+figure has not been re-priced yet (TASK-2026-03224). A different calculated figure is told to the
+person generating and left once as a comment on the configuration.
+
 Atomicity contract (the document-merge fail-closed philosophy): one whitelisted
 request is one implicit transaction, so there is deliberately **no**
 ``frappe.db.commit()`` anywhere in this module — if the Item Price upsert
@@ -533,10 +538,15 @@ def _upsert_selling_price(cfg, item_code):
 		},
 	)
 	if name:
-		price = frappe.get_doc("Item Price", name)
-		price.price_list_rate = rate
-		price.save()
-		return price.name
+		# An existing list price is never overwritten (Nikolas, 2026-11-30). The list price is set by
+		# hand (Retail pricing, TASK-2026-03223), while the configurator's figure is a cost-plus
+		# calculation that has not been re-priced yet (TASK-2026-03224). Overwriting it here reset
+		# the hand-set price every time anyone quoted the configuration. The calculated figure is
+		# recorded on the configuration instead, where the person quoting sees it.
+		current = flt(frappe.db.get_value("Item Price", name, "price_list_rate"), 2)
+		if current != rate:
+			_note_kept_list_price(cfg, item_code, current, rate)
+		return name
 	price = frappe.get_doc(
 		{
 			"doctype": "Item Price",
@@ -548,3 +558,33 @@ def _upsert_selling_price(cfg, item_code):
 	)
 	price.insert()
 	return price.name
+
+
+def kept_price_note(item_code, current, calculated):
+	"""The sentence recorded when the list price is kept and the configurator works out another."""
+	return _(
+		"{0} keeps its {1} price of {2}. The configurator works this configuration out at {3}; "
+		"it no longer overwrites a price that is already set, so change the list price by hand if "
+		"{3} is the one to use."
+	).format(item_code, SELLING_PRICE_LIST, f"${flt(current):,.2f}", f"${flt(calculated):,.2f}")
+
+
+def _note_kept_list_price(cfg, item_code, current, calculated):
+	"""Tell the person generating, and leave the same sentence on the configuration once.
+
+	A comment, not a field, so nothing changes in the DocType. The same sentence is not added
+	twice: the configuration is generated again each time its Quotation is made or refreshed.
+	"""
+	note = kept_price_note(item_code, current, calculated)
+	frappe.msgprint(note, indicator="orange", alert=True)
+	already = frappe.db.exists(
+		"Comment",
+		{
+			"reference_doctype": CONFIG_DOCTYPE,
+			"reference_name": cfg.name,
+			"comment_type": "Comment",
+			"content": note,
+		},
+	)
+	if not already:
+		cfg.add_comment("Comment", note)

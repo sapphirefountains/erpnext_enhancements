@@ -1019,3 +1019,107 @@ def test_the_line_link_is_made_on_both_line_tables_and_copied_by_make_sales_orde
 		assert field["options"] == "Product Configuration"
 		assert not field.get("no_copy")  # Make Sales Order copies same-named fields unless no_copy
 	assert quote.quotation_line("X", 1, "", "PCFG-1")["custom_product_configuration"] == "PCFG-1"
+
+
+# --- the list price is never overwritten (v1.848.2) ---------------------------------------------
+
+
+@pytest.fixture
+def pricing(monkeypatch):
+	"""``erp_integration`` on a fake frappe, for ``_upsert_selling_price``.
+
+	``state`` sets what the database holds: the existing Item Price (or None), its rate, and whether
+	the note is already on the configuration. ``calls`` records what the code did.
+	"""
+	state = {"existing": None, "current": 0.0, "note_exists": False}
+	calls = {"inserted": [], "saved": [], "messages": [], "comments": []}
+
+	class _Price(dict):
+		def __getattr__(self, key):
+			return self.get(key)
+
+		def insert(self):
+			self["name"] = "ITEM-PRICE-NEW"
+			calls["inserted"].append(dict(self))
+			return self
+
+		def save(self):
+			calls["saved"].append(dict(self))
+
+	def exists(doctype, filters=None):
+		if doctype == "Price List":
+			return True
+		if doctype == "Item Price":
+			return state["existing"]
+		if doctype == "Comment":
+			return "COMMENT-1" if state["note_exists"] else None
+		return None
+
+	frappe = types.ModuleType("frappe")
+	frappe._ = lambda text, *a, **k: text
+	frappe.db = types.SimpleNamespace(
+		exists=exists,
+		get_value=lambda doctype, name, field: state["current"],
+	)
+	frappe.get_doc = lambda first, name=None: _Price(first) if isinstance(first, dict) else _Price(name=name)
+	frappe.msgprint = lambda message, **k: calls["messages"].append(message)
+	utils = types.ModuleType("frappe.utils")
+	utils.flt = lambda value=0, precision=None: round(float(value or 0), precision) if precision else float(value or 0)
+	monkeypatch.setitem(sys.modules, "frappe", frappe)
+	monkeypatch.setitem(sys.modules, "frappe.utils", utils)
+	monkeypatch.delitem(sys.modules, "erpnext_enhancements.product_configurator.erp_integration", raising=False)
+	import importlib
+
+	module = importlib.import_module("erpnext_enhancements.product_configurator.erp_integration")
+	cfg = types.SimpleNamespace(
+		name="PCFG-2026-00009",
+		sell_price=1512.98,
+		add_comment=lambda kind, text: calls["comments"].append((kind, text)),
+	)
+	yield module, state, calls, cfg
+	sys.modules.pop("erpnext_enhancements.product_configurator.erp_integration", None)
+
+
+def test_an_existing_list_price_is_kept_and_the_calculated_figure_noted(pricing):
+	module, state, calls, cfg = pricing
+	state.update(existing="ITEM-PRICE-1", current=1750.0)
+	assert module._upsert_selling_price(cfg, "PDT-0040-1-1-1-2-0") == "ITEM-PRICE-1"
+	assert calls["saved"] == [] and calls["inserted"] == []  # never overwritten, never duplicated
+	assert len(calls["comments"]) == 1
+	kind, note = calls["comments"][0]
+	assert kind == "Comment"
+	assert "$1,750.00" in note and "$1,512.98" in note and "PDT-0040-1-1-1-2-0" in note
+	assert calls["messages"] == [note]  # the person generating sees the same sentence
+
+
+def test_the_note_is_left_once_however_often_the_configuration_is_generated(pricing):
+	module, state, calls, cfg = pricing
+	state.update(existing="ITEM-PRICE-1", current=1750.0, note_exists=True)
+	module._upsert_selling_price(cfg, "PDT-0040-1-1-1-2-0")
+	assert calls["comments"] == []
+	assert calls["saved"] == []
+
+
+def test_an_existing_price_equal_to_the_calculated_one_says_nothing(pricing):
+	module, state, calls, cfg = pricing
+	state.update(existing="ITEM-PRICE-1", current=1512.98)
+	assert module._upsert_selling_price(cfg, "PDT-0040-1-1-1-2-0") == "ITEM-PRICE-1"
+	assert calls["comments"] == [] and calls["messages"] == [] and calls["saved"] == []
+
+
+def test_with_no_price_yet_the_calculated_price_is_written_as_before(pricing):
+	module, state, calls, cfg = pricing
+	assert module._upsert_selling_price(cfg, "PDT-0040-1-1-1-2-0") == "ITEM-PRICE-NEW"
+	(inserted,) = calls["inserted"]
+	assert inserted["doctype"] == "Item Price"
+	assert inserted["price_list"] == "Standard Selling" and inserted["uom"] == "Nos"
+	assert inserted["price_list_rate"] == 1512.98
+	assert calls["comments"] == [] and calls["saved"] == []
+
+
+def test_no_price_save_is_left_in_the_upsert():
+	code = _code(APP / "product_configurator" / "erp_integration.py")
+	upsert = code[code.index("def _upsert_selling_price") :]
+	upsert = upsert[: upsert.index("def kept_price_note")]
+	assert "price . save ( )" not in upsert
+	assert ". price_list_rate =" not in upsert

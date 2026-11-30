@@ -143,8 +143,12 @@ everything (fail-closed, like the Document Merge engine):
    `Item.default_bom`). Regenerate: unchanged structure → `update_cost()`;
    changed structure → new BOM version, old one deactivated (never cancelled —
    historical Work Orders keep their reference).
-4. **Item Price**: upsert on (item, Standard Selling, Nos) at the rounded
-   selling price.
+4. **Item Price**: on (item, Standard Selling, Nos), written at the rounded
+   selling price only when the Item has no such price yet. An existing price is
+   kept (v1.848.2): the list price may be set by hand, and the configurator's
+   cost-plus figure is not re-priced yet (TASK-2026-03224). When the two differ,
+   the person generating is told, and the configuration gets one comment saying
+   both figures.
 
 Labor-in-BOM upgrade path (documented, not built): one "Assembly" Operation +
 one Workstation at the product's labor rate, `with_operations = 1`,
