@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.848.1] - 2026-11-30
+
+Follow-up to the website order sync (v1.848.0, TASK-2026-03304), from the Sapphire Manager's second
+review. All of it must be in place before anyone ticks Take Orders From the Website; the sync still
+ships switched off.
+
+### Fixed
+
+- **A paid order the shop cancels is no longer dropped in silence.** WooCommerce keeps `date_paid`
+  when someone changes a paid order's status, but v1.848.0 read a canceled or trashed order as
+  unpaid whatever its paid date: it became Not Paid with no alert, and could overwrite an Error row.
+  A shop that canceled a paid order without refunding it would have left the money in Stripe and
+  nobody told. Now the paid date wins over the status: any status other than processing, completed
+  or refunded that carries a paid date (canceled, trashed, put back on hold or pending, a plugin's
+  own) goes to a person. Only a status with no paid date is Not Paid.
+- **No draft invoice is ever committed without its Stripe Payment row.** v1.848.0 committed the draft
+  Sales Invoice in step 6 and wrote the row in step 7. If step 7 failed, the draft sat on its own,
+  and a person submitting it by hand for an autopay-enrolled customer would have charged their saved
+  card for an order Stripe had already been paid for. Now the invoice, its row and its submit are one
+  transaction, committed once.
+- **An order at the five-attempt limit stays stopped.** The sweep already skipped an Error row with
+  five failed attempts, but the webhook and the hourly poll re-queued it whenever the store reported
+  the order again, so a changed order kept retrying every hour, silently after the last alert. Now
+  nothing re-queues it until a person presses Retry.
+- **A PaymentIntent id is matched exactly.** The pattern used `$` with `re.match`, which also accepts
+  a trailing newline, so "pi_X\n" passed the format check and failed later as an Error with retries.
+  It is a full match now, and a malformed id goes straight to a person.
+- **A lock timeout inside the work counts as a failure.** Only a timeout taking the order's own lock
+  means another run is doing the work; `finalize_payment`'s own lock timing out is a real failure and
+  now raises the attempt count, so the order cannot retry past the limit unseen.
+- **The WooCommerce client catches every exception, not only `requests` errors.** Anything `requests`
+  or a library under it raises carries their frames, which hold the REST key and secret as a local.
+  The exception is dropped inside the one function that holds the credentials, and only its class
+  name leaves, so no traceback that reaches the Error Log can carry them.
+- Tests: `test_web_store_rules` (43) and `test_web_store_wiring` (47), both in CI already. New cases
+  for each fix: canceled, trashed and held orders with a paid date; the invoice step never
+  committing; the attempt limit on the webhook and poll path; a trailing newline in an id; a lock
+  timeout from inside the work; a non-`requests` exception from the client.
+
 ## [1.848.0] - 2026-11-30
 
 ### Added

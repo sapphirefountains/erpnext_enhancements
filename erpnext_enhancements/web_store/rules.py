@@ -70,8 +70,14 @@ MAX_ATTEMPTS = 5
 #: if it is paid later, the store's next change arrives as "processing" and makes the row then.
 ROW_WORTHY = frozenset({"processing", "completed", "on-hold", "refunded"})
 
-#: A Stripe PaymentIntent id, and nothing else: letters and digits after ``pi_``.
-PI_PATTERN = re.compile(r"^pi_[A-Za-z0-9]+$")
+#: A Stripe PaymentIntent id, and nothing else: letters and digits after ``pi_``. Always used with
+#: ``fullmatch``: ``$`` in ``re.match`` also accepts a trailing newline, so "pi_X\n" would pass.
+PI_PATTERN = re.compile(r"pi_[A-Za-z0-9]+")
+
+
+def is_payment_intent_id(value) -> bool:
+	return isinstance(value, str) and PI_PATTERN.fullmatch(value) is not None
+
 
 # --- fulfillment, matching product_fulfillment.shipping_rules ------------------------------
 
@@ -173,7 +179,7 @@ def meta_value(order: dict, key: str):
 def payment_intent_id(order: dict) -> str | None:
 	"""The Stripe PaymentIntent the store charged, or None. Only a well-formed ``pi_`` id counts."""
 	for value in (meta_value(order, "_stripe_intent_id"), order.get("transaction_id")):
-		if isinstance(value, str) and PI_PATTERN.match(value):
+		if is_payment_intent_id(value):
 			return value
 	return None
 
@@ -183,17 +189,15 @@ def is_stripe(order: dict) -> bool:
 	return str(order.get("payment_method") or "").startswith("stripe")
 
 
-#: Store statuses that mean "not paid (yet)". None is final on our side: a failed order is the one
-#: WooCommerce reuses when the buyer tries their card again.
-UNPAID_STATUSES = frozenset({"pending", "on-hold", "failed", "cancelled", "trash", "checkout-draft"})
-
-
 def order_state(order: dict) -> str:
 	"""``paid``, ``unpaid``, ``refunded`` or ``unknown_paid``.
 
-	``unknown_paid`` is a status this code does not know (a plugin's own, say) on an order that
-	carries a paid date: money may have changed hands, so a person looks rather than the order
-	being dropped. A status it does not know without a paid date is ``unpaid``.
+	**A paid date wins over the status.** WooCommerce sets ``date_paid`` when the money is taken and
+	does not clear it when someone changes the status afterwards. So any status other than
+	processing, completed or refunded that carries a paid date is ``unknown_paid`` and goes to a
+	person: a paid order the shop canceled (or trashed, or put back on hold) without refunding it
+	still has the money in Stripe, and calling it unpaid would drop it with no alert. That covers a
+	plugin's own status too. Only a status with no paid date is ``unpaid``.
 	"""
 	status = str(order.get("status") or "").lower()
 	paid_on = order.get("date_paid_gmt") or order.get("date_paid")
@@ -201,8 +205,6 @@ def order_state(order: dict) -> str:
 		return "paid" if paid_on else "unpaid"
 	if status == "refunded":
 		return "refunded"
-	if status in UNPAID_STATUSES:
-		return "unpaid"
 	return "unknown_paid" if paid_on else "unpaid"
 
 
@@ -416,11 +418,7 @@ def payment_problems(pi: dict, order: dict, store_url: str, pi_id: str) -> list[
 	"""
 	pi = pi or {}
 	problems = []
-	if (
-		pi.get("object") != "payment_intent"
-		or pi.get("id") != pi_id
-		or not PI_PATTERN.match(str(pi_id or ""))
-	):
+	if pi.get("object") != "payment_intent" or pi.get("id") != pi_id or not is_payment_intent_id(pi_id):
 		problems.append("Stripe did not answer with the PaymentIntent the order names.")
 	if pi.get("status") != "succeeded":
 		problems.append(f"The Stripe payment is {pi.get('status') or 'missing'}, not succeeded.")

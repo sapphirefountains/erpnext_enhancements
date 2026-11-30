@@ -424,9 +424,22 @@ class Ingest(unittest.TestCase):
 		self.assertEqual(frappe_stub.calls, [])
 
 	def test_an_error_row_is_queued_again(self):
-		frappe_stub.db.get_value = lambda *a, **k: _Dict(status=rules.ERROR, store_status="processing")
+		frappe_stub.db.get_value = lambda *a, **k: _Dict(
+			status=rules.ERROR, store_status="processing", attempts=2
+		)
 		orders.ingest(4123, source="Poll", store_status="processing")
 		self.assertEqual(frappe_stub.calls, [("enqueue", "WOO-4123", False)])
+
+	def test_an_error_row_at_the_attempt_limit_waits_for_a_person(self):
+		# The webhook and the hourly poll must not keep retrying it past the fifth failure, silently.
+		for attempts in (rules.MAX_ATTEMPTS, rules.MAX_ATTEMPTS + 3):
+			with self.subTest(attempts):
+				frappe_stub.calls.clear()
+				frappe_stub.db.get_value = lambda *a, n=attempts, **k: _Dict(
+					status=rules.ERROR, store_status="processing", attempts=n
+				)
+				self.assertEqual(orders.ingest(4123, source="Poll", store_status="processing"), "WOO-4123")
+				self.assertEqual(frappe_stub.calls, [])
 
 	def test_an_abandoned_checkout_gets_no_row(self):
 		frappe_stub.db.get_value = lambda *a, **k: None
@@ -563,6 +576,8 @@ class ProcessSteps(unittest.TestCase):
 			"refunded": dict(_order(), status="refunded"),
 			"unknown status, paid": dict(_order(), status="wc-plugin-status"),
 			"part refunded": dict(_order(), refunds=[{"id": 1, "total": "-10.00"}]),
+			"canceled after it was paid": dict(_order(), status="cancelled"),
+			"trashed after it was paid": dict(_order(), status="trash"),
 		}
 		for label, order in cases.items():
 			with self.subTest(label):
@@ -621,6 +636,49 @@ class AttachPayment(unittest.TestCase):
 		wo = FakeDoc(name="WOO-4123", store_order_id=4123, stripe_payment="STR-PAY-1")
 		orders._attach_payment_and_submit(wo, _order(), "Pat Rivera", "SINV-1", self.pi)
 		self.assertEqual([c[0] for c in frappe_stub.calls], ["submit", "commit"])
+
+
+class InvoiceIsNeverCommittedAlone(unittest.TestCase):
+	"""A draft invoice committed with no Stripe Payment row is one a person could submit by hand,
+	and submitting it runs autopay. The draft is committed only with its row and its submit."""
+
+	PATH = "erpnext.selling.doctype.sales_order.sales_order"
+
+	def setUp(self):
+		frappe_stub.calls.clear()
+		self.saved = {name: sys.modules.get(name) for name in self._packages()}
+		for name in self._packages():
+			sys.modules[name] = types.ModuleType(name)
+		invoice = FakeDoc(doctype="Sales Invoice", name="SINV-1", grand_total=2039.47)
+		sys.modules[self.PATH].make_sales_invoice = lambda so: invoice
+		self._get_value, self._sql = frappe_stub.db.get_value, frappe_stub.db.sql
+		frappe_stub.db.get_value = lambda *a, **k: 2039.47
+		frappe_stub.db.sql = lambda *a, **k: []
+
+	def tearDown(self):
+		for name, module in self.saved.items():
+			if module is None:
+				sys.modules.pop(name, None)
+			else:
+				sys.modules[name] = module
+		frappe_stub.db.get_value, frappe_stub.db.sql = self._get_value, self._sql
+
+	def _packages(self):
+		parts = self.PATH.split(".")
+		return [".".join(parts[: i + 1]) for i in range(len(parts))]
+
+	def test_a_new_draft_is_not_committed(self):
+		wo = FakeDoc(name="WOO-4123", sales_invoice=None)
+		self.assertEqual(orders._ensure_invoice(wo, "SO-1"), "SINV-1")
+		kinds = [c[0] for c in frappe_stub.calls]
+		self.assertEqual(kinds, ["insert", "db_set"])
+		self.assertNotIn("commit", kinds)
+
+	def test_an_existing_draft_is_adopted_without_a_commit(self):
+		frappe_stub.db.sql = lambda *a, **k: [("SINV-7",)]
+		wo = FakeDoc(name="WOO-4123", sales_invoice=None)
+		self.assertEqual(orders._ensure_invoice(wo, "SO-1"), "SINV-7")
+		self.assertNotIn("commit", [c[0] for c in frappe_stub.calls])
 
 
 class VerifyPayment(unittest.TestCase):
@@ -699,6 +757,16 @@ class Process(unittest.TestCase):
 		orders._process = boom
 		orders.process("WOO-4123")
 		self.assertEqual(self.failures, ["RuntimeError"])
+
+	def test_a_lock_timeout_from_inside_the_work_counts_as_a_failure(self):
+		# finalize_payment takes its own lock; its timeout is a real failure and must raise the
+		# attempt count, unlike a timeout taking this order's lock.
+		def finalize_busy(name, force):
+			raise self.sync.LockTimeoutError("stripe_finalize lock held")
+
+		orders._process = finalize_busy
+		orders.process("WOO-4123")
+		self.assertEqual(self.failures, ["LockTimeoutError"])
 
 
 # --- the Sales Order ---------------------------------------------------------------------
@@ -784,6 +852,19 @@ class ClientKeepsCredentialsOutOfTracebacks(unittest.TestCase):
 		self.requests.get = unreachable
 		error = self.raised()
 		self.assertIn("did not answer", str(error))
+		self.assertEqual(self.frames_holding(error, "cred_"), 0)
+
+	def test_any_exception_from_requests_is_caught(self):
+		# Not only RequestException: anything requests raises carries its frames, which hold auth.
+		self.utils.get_secret = lambda settings, field: f"cred_{field}"
+
+		def broken(*a, auth=None, **k):
+			raise ValueError(f"bad header built from {auth!r}")
+
+		self.requests.get = broken
+		error = self.raised()
+		self.assertIn("ValueError", str(error))
+		self.assertNotIn("cred_", str(error))
 		self.assertEqual(self.frames_holding(error, "cred_"), 0)
 
 	def test_a_missing_secret(self):

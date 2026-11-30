@@ -18,13 +18,16 @@ part 2 (TASK-2026-03305).
    pending, failed or canceled checkout gets no row (`rules.ROW_WORTHY`); it gets one when the store
    reports it paid. The hourly poll (`tasks.poll_orders`) makes the same row for any paid order a
    webhook missed, and the 10-minute sweep (`tasks.redrive`) re-queues any in-flight or failed row a
-   deploy's queue flush left behind.
+   deploy's queue flush left behind. An Error row at the five-attempt limit is re-queued by nothing,
+   neither the sweep nor a new webhook or poll, until a person presses Retry.
 2. **Processing** (`orders.process`, a background job, as Administrator, one run per order at a
    time):
    - reads the order fresh from the store's REST API. Unpaid there (pending, on-hold, failed,
-     canceled): **Not Paid**, which is not final; the store's next change re-queues it, because
-     WooCommerce reuses a declined order when the buyer tries their card again. Refunded,
-     part-refunded, or a status this code does not know on an order with a paid date: a person;
+     canceled) **with no paid date**: **Not Paid**, which is not final; the store's next change
+     re-queues it, because WooCommerce reuses a declined order when the buyer tries their card again.
+     **A paid date wins over the status**: a paid order the shop canceled, trashed or held without
+     refunding still has the money in Stripe, so it goes to a person, as do refunded and
+     part-refunded orders;
    - stops for a person when something is off (`rules.review_reasons`): not USD, not paid through
      the Stripe checkout, a SKU that is not a sellable ERPNext item, a fee line, a price that is not
      a whole cent per unit, shipping or tax with no item or account to record it on;
@@ -43,10 +46,11 @@ part 2 (TASK-2026-03305).
      row and `custom_web_order`. If it would not total what Stripe charged, to the cent, it is not
      submitted. If a person canceled this web order's Sales Order, no new one is made: the order
      goes to a person (amend the canceled one in ERPNext, or ignore the web order);
-   - makes its **Sales Invoice** at once (the E-Stop rule of 2026-11-18: invoiced at order);
-   - writes a **Stripe Payment** row (channel Web Store) for the PaymentIntent, linked to the
-     invoice, and submits the invoice, in one transaction; then posts the Payment Entry into Stripe
-     Clearing through `stripe_payments.core.reconcile.finalize_payment`.
+   - makes its **Sales Invoice** at once (the E-Stop rule of 2026-11-18: invoiced at order), writes a
+     **Stripe Payment** row (channel Web Store) for the PaymentIntent linked to it, and submits it,
+     all in one transaction: no draft invoice is ever committed on its own, because a person could
+     submit it by hand and autopay would charge an enrolled buyer's card again. Then it posts the
+     Payment Entry into Stripe Clearing through `stripe_payments.core.reconcile.finalize_payment`.
 
 **Statuses:** Received and Processing (in flight), Not Paid (the store says unpaid; not final),
 Needs Review (a person), Error (retried by the sweep up to five times), Done, and Ignored (only a
