@@ -56,6 +56,9 @@ REVIEWED_WRITERS = {
 	# pre-shipment test off (require_test, test_template) sit at permlevel 1, which only System
 	# Manager writes: both builders hold Manufacturing Manager.
 	"Product Build Settings": {"Manufacturing Manager", "System Manager"},
+	# v1.848.0 (web store sync, part 1): holds the WooCommerce REST key and the webhook secret and
+	# switches website orders on, so System Manager only. Accounts Manager reads it.
+	"Web Store Settings": {"System Manager"},
 }
 
 SETTINGS_DIR = APP_DIR / "enhancements_core" / "doctype" / "erpnext_enhancements_settings"
