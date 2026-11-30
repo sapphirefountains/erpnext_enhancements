@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.849.1] - 2026-11-30
+
+### Fixed
+
+- **A Google sign-in callback without a `code` now goes to the sign-in page instead of crashing.**
+  frappe's handler is `login_via_google(code: str, state: str)` with no defaults (frappe v16.61.0,
+  `frappe/integrations/oauth2_logins.py`). So a request to
+  `/api/method/frappe.integrations.oauth2_logins.login_via_google` without those arguments never
+  reached it: frappe raised `TypeError: login_via_google() missing 2 required positional arguments:
+  'code' and 'state'`, answered 500, and wrote an Error Log row with the full traceback.
+  - **What prod saw.** 15 rows from 2026-10-23 to 2026-11-30, more often since 11-23, in "pairs".
+    The Error Log's `metadata` shows every one was a guest GET to the bare path: no query string,
+    no referrer. Google always sends `code` and `state` back (or `error` and `state`), so these were
+    not failed sign-ins. Most likely bots: the address is in the "Sign in with Google" link on
+    `/login`. Real sign-ins were unaffected (11 on 2026-11-30, none failed).
+  - **The pairs and their timing mean nothing.** On prod, request-failure Error Log rows are written
+    by a deferred flush on the scheduler's 4-minute tick, with owner Administrator. So the rows line
+    up on 4-minute marks and land in twos, while the requests themselves could have been minutes
+    apart. One pair landed during a deploy for the same reason.
+  - **The fix.** A `before_request` hook, `google_sign_in.redirect_bare_callback`, answers a GET or
+    HEAD to `login_via_google` (any method path, or `cmd`) that carries no `code` with a 302 to
+    `/login`. A person sees the sign-in page, a bot gets a redirect, and nothing is logged. It answers
+    the way `oauth_registration.guard_registration` does: frappe v16 sends a raised werkzeug
+    `HTTPException` as its own response, without `handle_exception`.
+  - **Also fixed by it.** Cancelling Google's consent screen sends `error=access_denied` and `state`
+    with no `code`. That crashed the same way and now lands on the sign-in page.
+  - **What it leaves alone.** Every request with a `code`, which is every real sign-in, and every
+    other method, handler and path. It fails open: anything unexpected while deciding returns
+    without raising, and frappe handles the request as before. The worst case is the old Error Log
+    row, never a refused sign-in.
+  - **Only Google.** It is the only Social Login Key on prod. frappe's other `login_via_*` handlers
+    have the same bug but have never been reached here.
+  - **Temporary.** The proper fix belongs in frappe, and an upstream report or fix is being filed
+    separately. This hook can go once a frappe release that handles a missing `code` reaches prod.
+
+### Added
+
+- **`tests/test_google_sign_in.py`**, bench-free, in its own CI step because it installs a `frappe`
+  stub. It covers:
+  - the bare callback on every method-path spelling and through `cmd`, for GET and HEAD;
+  - a cancelled consent and a blank `code`;
+  - requests that must pass untouched: real sign-ins, other methods, other handlers, longer names
+    and other paths;
+  - failing open with no request, an exploding request, or no werkzeug;
+  - the `hooks.py` registration;
+  - with werkzeug installed, the 302 to `/login` that frappe sends.
+
+### Deploy
+
+- Nothing to run.
+- **To confirm.** No new "login_via_google() missing ... 'code' and 'state'" Error Log rows after
+  the deploy, and Google sign-in still works. A real sign-in carries a `code`, so it never meets the
+  hook.
+
 ## [1.849.0] - 2026-11-30
 
 Visit Review gets a history view (TASK-2026-03314). Nik asked for it on 2026-11-30: "have the
