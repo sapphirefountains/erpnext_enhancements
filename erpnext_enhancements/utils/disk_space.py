@@ -11,10 +11,14 @@ the worst way: ``bench_update.sh`` refuses to back up -- so the deploy refuses t
 twice the newest pre-migrate backup plus a 5 GB margin (about 6.4 GB on production), and below that
 the bench itself, MariaDB's temporary tables in ``/tmp`` and the logs start failing writes.
 
-Nothing watched it. The Compute Engine agent reports no disk usage without the Ops Agent, which the
-VM does not run, and the offsite backup's own check (``offsite_backup.backup._assert_disk_headroom``)
-looks only at the volume that holds the site's backups -- the data disk -- and only at 2 GiB, as a
-reason to refuse a dump, not as a warning.
+Nothing watched it. Compute Engine reports no disk usage by itself. The Ops Agent is installed (a
+console-made VM Manager policy put it there), but the VM's service account holds no roles, so every
+metric and log it sends is refused with ``PermissionDenied``. Cloud Monitoring has never had a
+disk-usage figure for this VM, and the agent's own error lines were the largest thing growing on
+the boot disk (survey of 2026-11-30: 276,541 of the first 300,000 lines of ``/var/log/syslog``).
+The offsite backup's own check (``offsite_backup.backup._assert_disk_headroom``) looks only at the
+volume that holds the site's backups -- the data disk -- and only at 2 GiB, as a reason to refuse a
+dump, not as a warning.
 
 :func:`check_disk_space` runs daily. It measures every filesystem that holds something the site
 needs, and writes one Error Log row -- which the ``Error Log`` Notification emails to the *Error

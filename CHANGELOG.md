@@ -15,9 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runs in `scheduler_events["daily"]`. It measures every filesystem the site needs and writes one
   Error Log row, which the `Error Log` Notification emails to the *Error Log Recipient* role, when one
   is low. It repeats daily while the disk stays low and is quiet otherwise.
-  - **Why.** Nothing watched the disks. The VM runs no Ops Agent, so Cloud Monitoring has no disk-usage
-    metric for it. The offsite backup's check (`_assert_disk_headroom`) looks only at the data disk,
-    only at 2 GiB, and only to refuse a dump.
+  - **Why.** Nothing watched the disks. The Ops Agent is installed, by a console-made VM Manager policy
+    (`goog-ops-agent-v2-template-1-7-0`). But the VM's service account
+    (`tf-vm-production-erpnext-stand`) holds no project roles, so every metric and log the agent sends
+    is refused with `PermissionDenied`, and Cloud Monitoring has never had a disk figure for this VM.
+    The offsite backup's check (`_assert_disk_headroom`) looks only at the data disk, only at 2 GiB,
+    and only to refuse a dump.
   - **The disk that fills is the 50 GB boot disk.** It holds the bench, its `env/`, node_modules,
     built assets and logs, the pre-migrate backups, and `/tmp` (MariaDB's `tmpdir`). It had 14 GB free
     on 2026-11-23 and 9.7 GB on 2026-11-30, after the 16.60 and 16.61 updates. `bench_update.sh`
@@ -56,6 +59,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Notes
 
+- **Where the boot disk's 38 GB went** (read-only survey on prod, 2026-11-30, after the 16.61 update).
+  About 19 GB of it is stale or rebuildable:
+
+  | Path | Size | What it is |
+  |---|---|---|
+  | `/home/frappe/.cache/yarn` and `.cache/uv` | 6.1 + 2.3 GB | Package caches, rebuilt on demand |
+  | `/var/log/journal` | 3.7 GB | The systemd journal, no size cap set |
+  | `/var/log/syslog` and `syslog.1` | 0.5 + 1.7 GB | Mostly the Ops Agent's own `PermissionDenied` errors |
+  | `/home/frappe/frappe-bench/sites.bak` | 2.3 GB | The site folder as it was before `sites/` became a link to `/data/frappe-sites` (2026-07-09) |
+  | `/home/frappe/backup` | 2.3 GB | The Frappe Cloud export of 2026-07-07, world-readable (mode 644) |
+  | `/var/lib/mysql.bak` | 2.0 GB | MariaDB's data directory before it moved to `/data/mysql` (2026-07-09) |
+  | `/home/frappe/frappe-bench/pre-migrate-backups` | 2.0 GB | Three runs, all from 2026-11-30, as designed |
+  | `/home/frappe/frappe-bench/logs/worker.log` | 0.9 GB | Never rotated: no logrotate rule covers the bench's logs |
+  | `/var/cache/apt` | 0.8 GB | Downloaded packages |
+
+  The rest is the bench's code and virtualenv (about 7.5 GB), `/usr` (4.9 GB) and small items. Nik's
+  cleanup steps are on ERPNext Task TASK-2026-03326.
 - **No Terraform change, on purpose.** `prod.tfvars` attaches both production disks by self-link
   (`boot_disk_source_attach`, `data_disk_source_attach`). So the compute-vm module creates no
   `google_compute_disk` for them, `vm_boot_disk_size` and `vm_data_disk_size` never reach them, and

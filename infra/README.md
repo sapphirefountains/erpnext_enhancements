@@ -448,7 +448,7 @@ site's backup encryption key (read at frappe v16.60.2, `frappe/commands/site.py:
 | Disk | Size (2026-11-30) | Mounted at | Holds |
 |---|---|---|---|
 | `prod-erpnext-boot-east4` | 50 GB | `/` | Debian, `/home/frappe/frappe-bench` (apps, `env/`, node_modules, built assets, `logs/`), the pre-migrate backups, `/tmp` (MariaDB's `tmpdir`), `/var/log`, apt's cache |
-| `prod-erpnext-data-east4` | 200 GB | `/data` | MariaDB (`@@datadir` is `/data/mysql/`, about 5.8 GB on 2026-11-30), the site folder, its uploaded files and its scheduled backups |
+| `prod-erpnext-data-east4` | 200 GB | `/data` | MariaDB (`@@datadir` is `/data/mysql/`, about 5.8 GB on 2026-11-30), and `/data/frappe-sites`, which the bench's `sites/` links to: the site folder, its uploaded files, its scheduled backups and the built assets |
 
 **The boot disk is the one that fills.** It had 14 GB free on 2026-11-23 and 9.7 GB on 2026-11-30,
 after the 16.60 and 16.61 updates; each Frappe/ERPNext upgrade has cost it a few GB. Deploys refuse
@@ -472,6 +472,21 @@ low. To change the thresholds, live, with no deploy:
 `disk_space_alert_min_free_percent`). To see what it measures, as `frappe` in the bench:
 `bench --site <site> execute erpnext_enhancements.utils.disk_space.check_disk_space`.
 
+**The Ops Agent is installed but cannot send anything (found 2026-11-30).**
+- **How it got there.** A console-made VM Manager policy installed it:
+  `goog-ops-agent-v2-template-1-7-0`, which targets VMs labeled `goog-ops-agent-policy`.
+- **Why it fails.** The VM's service account (`tf-vm-production-erpnext-stand@…`, made by the
+  compute-vm module) holds no project roles. So every metric and log write is refused with
+  `PermissionDenied`, and the agent logs each refusal, with a stack trace, to syslog and the
+  journal. Those were the largest growing files on the boot disk.
+- **There are two ways out, and either one stops the flood:**
+  - Grant that service account `roles/logging.logWriter` and `roles/monitoring.metricWriter`, in
+    Terraform beside `cloudsql_client_compute_vm` in `iam.tf`. That is how `mig.tf` does it for the
+    MIG's account. Cloud Monitoring then gets disk, memory and CPU figures that can alert even while
+    the bench is down, and syslog gets an off-VM copy in Cloud Logging. Metrics are billed by volume
+    past a free 150 MiB a month, and logs past a free 50 GiB a project a month.
+  - Or remove the agent: take the label off the VM, then `sudo apt-get remove google-cloud-ops-agent`.
+
 **Finding where the space went.** All read-only, as any user with `sudo`:
 
 ```bash
@@ -489,7 +504,17 @@ journalctl --disk-usage
 would remove before running it, and note that none can be undone:
 
 - apt's downloaded packages: `sudo apt-get clean`.
-- The systemd journal beyond a size: `sudo journalctl --vacuum-size=500M`.
+- The systemd journal beyond a size: `sudo journalctl --vacuum-size=500M`. Nothing caps it on
+  production; a drop-in `/etc/systemd/journald.conf.d/size.conf` with `[Journal]` and
+  `SystemMaxUse=500M`, then `sudo systemctl restart systemd-journald`, keeps it there.
+- The bench's `logs/worker.log`, which no logrotate rule covers: the workers open it with `>>`
+  (`configs/systemd/`), so `sudo -u frappe truncate -s 0 /home/frappe/frappe-bench/logs/worker.log`
+  empties it safely while they run.
+- Leftovers from the July 2026 move to this VM, found on 2026-11-30 and stale since:
+  `/home/frappe/frappe-bench/sites.bak` (the site folder before `sites/` became a link to `/data`),
+  `/var/lib/mysql.bak` (MariaDB's data directory before `/data/mysql`), and `/home/frappe/backup`
+  (the Frappe Cloud export of 2026-07-07). Each holds credentials; never leave one readable by
+  other users. Look before removing: `sudo ls -la <path>`.
 - Kernels and packages nothing needs any more: `sudo apt-get autoremove --dry-run` lists them, then
   `sudo apt-get autoremove`. Never remove the running kernel (`uname -r`).
 - The frappe user's package caches (pip, yarn, npm): `sudo -iu frappe du -sh ~/.cache ~/.npm` first.
