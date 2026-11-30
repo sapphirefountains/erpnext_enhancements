@@ -278,7 +278,7 @@ def _roas(start, end):
 
 	Invoiced and ROAS (invoiced) are billed revenue: the report leaves them out for anyone without
 	Accounts Manager or System Manager (``kpi_dashboards/money.py``), so they are left out here
-	too, never summed to a zero (v1.845.3). The page shows ROAS (contract) only.
+	too, never summed to a zero (v1.847.0). The page shows ROAS (contract) only.
 	"""
 	from erpnext_enhancements.kpi_dashboards import money
 	from erpnext_enhancements.marketing.report.ad_spend_roas import ad_spend_roas

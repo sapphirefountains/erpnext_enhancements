@@ -1,4 +1,4 @@
-"""ERPNext's revenue, cost and margin totals on Project: Accounts Manager and System Manager only (v1.845.3).
+"""ERPNext's revenue, cost and margin totals on Project: Accounts Manager and System Manager only (v1.847.0).
 
 **The rule** (owner decision, 2026-11-19, applied to the KPI dashboards in v1.836.6): a figure
 that states the company's revenue or margin goes only to a caller holding Accounts Manager or

@@ -2976,7 +2976,7 @@ after_install = [
 	# site does not serve ERPNext's stock web forms tasks, issues and addresses (or their portal
 	# menu rows) until its first migrate. ERPNext installs first, so the forms exist. Never raises.
 	"erpnext_enhancements.setup.stock_web_forms.unpublish_stock_web_forms",
-	# Project permission levels (v1.845.3): the same reason once more. Without these a fresh site
+	# Project permission levels (v1.847.0): the same reason once more. Without these a fresh site
 	# would get the fixture Property Setters that put ERPNext's eight money totals at level 3 and the
 	# labor forecast at level 2, but no Custom DocPerm row granting either level, so nobody but
 	# Administrator could read them. Both need only Role and Custom DocPerm, which exist by now; both
@@ -3624,7 +3624,7 @@ override_whitelisted_methods = {
 	# frappe does for an unknown email. Sealed in before_request (portal_login.seal_original),
 	# and backed by the on_login guard below. See erpnext_enhancements/portal_login.py.
 	"frappe.www.login.send_login_link": "erpnext_enhancements.portal_login.send_login_link",
-	# ERPNext's Project Costing tab (v1.845.3): ERPNext's eight revenue, cost and margin totals on
+	# ERPNext's Project Costing tab (v1.847.0): ERPNext's eight revenue, cost and margin totals on
 	# Project sit at permlevel 3, read by Accounts Manager and System Manager only (owner decision
 	# 2026-11-19, extended 2026-11-27). The Costing tab works its billed, Sales Order, cost and margin
 	# figures out of the documents themselves, so the level cannot reach it: this answers it unchanged
@@ -3701,7 +3701,7 @@ before_request = [
 	# name (frappe.www.login.frappe.www.login.send_login_link) that the override above does not
 	# match; taking the function object off the whitelist closes every alias. Never raises.
 	"erpnext_enhancements.portal_login.seal_original",
-	# Project Costing (v1.845.3): the same seal for ERPNext's get_project_costing, so the override
+	# Project Costing (v1.847.0): the same seal for ERPNext's get_project_costing, so the override
 	# above is the only way in under any dotted name. Never raises. See
 	# project_revenue.seal_original.
 	"erpnext_enhancements.project_revenue.seal_original",

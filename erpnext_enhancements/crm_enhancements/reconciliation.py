@@ -129,7 +129,7 @@ def _candidate_projects(customer):
 	"""Every Project for a customer, with what we need to score it.
 
 	A project's value is its Project Dollar Amount, the estimate project managers keep. Until
-	v1.845.3 this read ``custom_project_estimated_amount``, which is a Section Break with no column,
+	v1.847.0 this read ``custom_project_estimated_amount``, which is a Section Break with no column,
 	so the query failed on every call. The Sales Order total (``total_sales_amount``) is the
 	fallback only for a caller who holds Accounts Manager or System Manager: ERPNext's money
 	totals on Project are theirs alone (``project_revenue.py``), and a SQL read does not meet the

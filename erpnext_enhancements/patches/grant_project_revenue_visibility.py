@@ -1,6 +1,6 @@
 """Permission level 3 on Project for Accounts Manager and System Manager: ERPNext's money totals.
 
-v1.845.3 puts ERPNext's eight revenue, cost and margin totals on Project (billed, billable,
+v1.847.0 puts ERPNext's eight revenue, cost and margin totals on Project (billed, billable,
 Sales Order value, timesheet cost, purchase cost, material cost, gross margin, margin %) at
 **permlevel 3**, through fixture Property Setters (``project_revenue.PROTECTED_FIELDS``). Owner
 decision, 2026-11-19, extended to these fields on 2026-11-27: revenue and margin go to Accounts
