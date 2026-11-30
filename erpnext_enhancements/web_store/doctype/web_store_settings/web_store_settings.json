@@ -1,0 +1,202 @@
+{
+ "actions": [],
+ "creation": "2026-11-30 12:00:00.000000",
+ "description": "How paid orders on the website reach ERPNext: the WooCommerce key, the webhook secret, and what each order is recorded with.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "connection_section",
+  "connection_help",
+  "enabled",
+  "store_url",
+  "column_break_connection",
+  "consumer_key",
+  "consumer_secret",
+  "webhook_secret",
+  "orders_section",
+  "company",
+  "price_list",
+  "warehouse",
+  "delivery_days",
+  "reserve_stock",
+  "column_break_orders",
+  "shipping_item",
+  "tax_account",
+  "customers_section",
+  "customer_group",
+  "company_customer_group",
+  "column_break_customers",
+  "default_territory"
+ ],
+ "fields": [
+  {
+   "fieldname": "connection_section",
+   "fieldtype": "Section Break",
+   "label": "Connection"
+  },
+  {
+   "fieldname": "connection_help",
+   "fieldtype": "HTML",
+   "options": "<p class=\"text-muted small\">Every paid order on the website becomes a Web Order here, then a Customer, a submitted Sales Order at the price the buyer paid, its invoice, and the Stripe payment entry into Stripe Clearing. This release only reads from the website; it never changes a product, a price or an order there.</p><ol class=\"text-muted small\"><li>In WordPress, make a user <b>erpnext-sync</b> with the Shop Manager role.</li><li>WooCommerce, Settings, Advanced, REST API: add a key for that user with <b>Read</b> access, and paste the key and secret below. Never paste them into a chat.</li><li>WooCommerce, Settings, Advanced, Webhooks: add two webhooks, topics <b>Order created</b> and <b>Order updated</b>, API version WP REST API Integration v3, delivery URL <code>https://erp.sapphirefountains.com/api/method/erpnext_enhancements.web_store.api.woocommerce_webhook</code>, and one secret of your own, pasted below as the webhook secret.</li><li>Press <b>Test Connection</b>, then tick <b>Take Orders From the Website</b>.</li></ol><p class=\"text-muted small\">If the test answers with a Cloudflare challenge, let ERPNext's server through Cloudflare for <code>/wp-json/wc/</code>.</p>"
+  },
+  {
+   "default": "0",
+   "description": "Off: the webhook answers \"ignored\", the hourly poll and the retry sweep do nothing, and no order is recorded.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Take Orders From the Website"
+  },
+  {
+   "default": "https://www.sapphirefountains.com",
+   "description": "The website's https:// address, without a trailing slash.",
+   "fieldname": "store_url",
+   "fieldtype": "Data",
+   "label": "Store Address"
+  },
+  {
+   "fieldname": "column_break_connection",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "consumer_key",
+   "fieldtype": "Password",
+   "label": "WooCommerce REST Key",
+   "length": 255
+  },
+  {
+   "fieldname": "consumer_secret",
+   "fieldtype": "Password",
+   "label": "WooCommerce REST Secret",
+   "length": 255
+  },
+  {
+   "description": "The same secret typed into both WooCommerce webhooks. Without it every delivery is refused.",
+   "fieldname": "webhook_secret",
+   "fieldtype": "Password",
+   "label": "Webhook Secret",
+   "length": 255
+  },
+  {
+   "fieldname": "orders_section",
+   "fieldtype": "Section Break",
+   "label": "Orders"
+  },
+  {
+   "description": "Empty: the site's default company.",
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company"
+  },
+  {
+   "description": "Set on each Sales Order. The order is always made at the price the buyer paid.",
+   "fieldname": "price_list",
+   "fieldtype": "Link",
+   "label": "Website Price List",
+   "options": "Price List"
+  },
+  {
+   "description": "Empty: each item's own default warehouse, which for a configured E-Stop is the finished units shelf.",
+   "fieldname": "warehouse",
+   "fieldtype": "Link",
+   "label": "Ship From Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "default": "7",
+   "description": "The Sales Order's delivery date, counted from the order date.",
+   "fieldname": "delivery_days",
+   "fieldtype": "Int",
+   "label": "Days to Deliver"
+  },
+  {
+   "default": "0",
+   "description": "Holds the units against the Sales Order. Works only when Stock Settings has stock reservation switched on.",
+   "fieldname": "reserve_stock",
+   "fieldtype": "Check",
+   "label": "Reserve Stock for Web Orders"
+  },
+  {
+   "fieldname": "column_break_orders",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "The item a shipping charge is recorded on, for example a freight item. An order that charged shipping waits for a person while this is empty.",
+   "fieldname": "shipping_item",
+   "fieldtype": "Link",
+   "label": "Shipping Item",
+   "options": "Item"
+  },
+  {
+   "description": "Where the sales tax the website charged is recorded, as one Actual tax row. An order that charged tax waits for a person while this is empty.",
+   "fieldname": "tax_account",
+   "fieldtype": "Link",
+   "label": "Sales Tax Account",
+   "options": "Account"
+  },
+  {
+   "fieldname": "customers_section",
+   "fieldtype": "Section Break",
+   "label": "New Customers"
+  },
+  {
+   "default": "Individual",
+   "fieldname": "customer_group",
+   "fieldtype": "Link",
+   "label": "Customer Group for a Person",
+   "options": "Customer Group"
+  },
+  {
+   "default": "Commercial",
+   "description": "Used only when a person presses Create New Customer as a company on a web order.",
+   "fieldname": "company_customer_group",
+   "fieldtype": "Link",
+   "label": "Customer Group for a Company",
+   "options": "Customer Group"
+  },
+  {
+   "fieldname": "column_break_customers",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "A US buyer goes in the Territory named after their state. Empty: All Territories.",
+   "fieldname": "default_territory",
+   "fieldtype": "Link",
+   "label": "Territory When No State Matches",
+   "options": "Territory"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-11-30 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Web Store",
+ "name": "Web Store Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 0,
+   "email": 0,
+   "print": 0,
+   "read": 1,
+   "role": "Accounts Manager",
+   "share": 0,
+   "write": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

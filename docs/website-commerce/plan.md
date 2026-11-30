@@ -1,8 +1,9 @@
 # Website commerce plan: SEO, Google listings, and buying online
 
-**Status:** a plan for Nik to decide from, written 2026-10-28 and merged 2026-11-23. Counts and
-findings are as of October. **Nothing here is built.** No code, plugin or setting changes until
-Nik picks from [the decisions](#10-decisions-for-nik).
+**Status:** written 2026-10-28, merged 2026-11-23. Counts and findings are as of October.
+**Nik made the decisions on 2026-11-30** ([section 10](#10-decisions-for-nik), "Nik's picks"), and
+the build has started: part 1 of the sync is [`erpnext_enhancements/web_store/`](../../erpnext_enhancements/web_store/README.md)
+(v1.848.0). The ERPNext tracker is TASK-2026-03234 and the Tasks under it.
 
 Nik asked for three things on `www.sapphirefountains.com`:
 
@@ -877,7 +878,28 @@ list instead of in this document.
 
 ## 10. Decisions for Nik
 
-Each has a recommendation first. The build waits for these.
+Each has a recommendation first.
+
+**Nik's picks, 2026-11-30**, made through question cards and recorded on TASK-2026-02996:
+
+- **No interim path.** The store takes payment only once the automatic sync is built and
+  reviewed; nobody records web orders by hand in the meantime.
+- **D1** A (already picked for the E-Stop on 2026-11-18). **D3** our own sync.
+- **D7** WooCommerce Tax, Utah only at launch; the CPA confirms online product sales tax in
+  writing before the store opens.
+- **D8** Free pickup at the shop plus one flat parcel rate in the US; freight stays quote-only.
+- **D9** As recommended: 30 days, unused, in the original box; buyer pays return shipping unless
+  defective; installed or special-order units are final sale; defects go through the 1-year
+  warranty.
+- **D14** The official Stripe plugin on Sapphire's own account: card, Apple Pay, Google Pay and
+  Link. Klarna, Cash App Pay, Amazon Pay and ACH are off on the website (a bank debit takes days to
+  clear, and the order would wait).
+- **Everything else as recommended:** D2, D4, D5, D6, D10, D11, D12, D13, D15 to D21.
+- **D6 narrowed, later the same day:** an email that matches an existing customer is never linked by
+  itself. Every checkout is a guest checkout, so the email is typed and not verified; a match goes
+  to a person. Only a buyer whose email is on no customer gets a new customer automatically.
+
+The table below is the decision record as it was put to him.
 
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
