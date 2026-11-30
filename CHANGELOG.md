@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.851.0] - 2026-11-30
+
+### Added
+
+- **A daily warning before the production VM runs out of disk.** `utils/disk_space.check_disk_space`
+  runs in `scheduler_events["daily"]`. It measures every filesystem the site needs and writes one
+  Error Log row, which the `Error Log` Notification emails to the *Error Log Recipient* role, when one
+  is low. It repeats daily while the disk stays low and is quiet otherwise.
+  - **Why.** Nothing watched the disks. The VM runs no Ops Agent, so Cloud Monitoring has no disk-usage
+    metric for it. The offsite backup's check (`_assert_disk_headroom`) looks only at the data disk,
+    only at 2 GiB, and only to refuse a dump.
+  - **The disk that fills is the 50 GB boot disk.** It holds the bench, its `env/`, node_modules,
+    built assets and logs, the pre-migrate backups, and `/tmp` (MariaDB's `tmpdir`). It had 14 GB free
+    on 2026-11-23 and 9.7 GB on 2026-11-30, after the 16.60 and 16.61 updates. `bench_update.sh`
+    refuses to back up, so the deploy refuses to migrate, below twice the newest pre-migrate backup
+    plus 5 GB, about 6.4 GB. The 200 GB data disk holds MariaDB (`@@datadir` is `/data/mysql/`, 5.8 GB)
+    and the site, and had about 178 GB free.
+  - **What it measures.** The bench, the pre-migrate backups directory (at its nearest existing parent
+    before the first run), the site's folder and its scheduled backups (through `realpath`, since the
+    site lives on `/data`), `tempfile.gettempdir()`, and MariaDB's `@@datadir` when that directory
+    exists on this host. Paths on one filesystem (same `st_dev`) are reported together, so the alert
+    says what lives on the low disk. A path it cannot read is listed under "Could not measure"
+    instead of being dropped.
+  - **What "low" means.** Under 10 GiB or under 10% free, whichever asks for more, or under 5% of the
+    inodes free (node_modules is millions of small files). "Free" is `f_bavail`, which is `df`'s Avail
+    and what `bench_update.sh` measures. The thresholds are site config keys, live:
+    `disk_space_alert_min_free_gib` and `disk_space_alert_min_free_percent`. A value that is not a
+    number, or out of range, falls back to the default. Site config was chosen over a Settings Single
+    on purpose, because a new field's default never reaches an existing Single's row.
+  - **It fires on production the day it deploys, and that is correct.** 9.7 GiB is under the 10 GiB
+    floor. It goes quiet once the boot disk is grown.
+  - Read-only apart from the Error Log row: a handful of `statvfs` calls and one `select @@datadir` a
+    day. Measuring and judging are standard library only, with `statvfs` and `stat` injectable. The
+    title is one line, because v16's `log_error` swaps title and message when the title holds a
+    newline.
+  - Tests: `tests/test_disk_space.py` (25 tests, own CI step) runs on production's two-disk layout.
+- **Runbook: disk space on the production VM** (`infra/README.md`, section 13). It covers what each
+  disk holds, read-only commands to find where the space went, cleanups that are safe, and how to grow
+  a disk online.
+  - Growing is `gcloud compute disks resize`, then `growpart` and `resize2fs` on the VM, with device
+    names read off `lsblk` every time. The startup script's own comment shows the root disk can come
+    up as `sdb`.
+  - **Price:** Balanced PD in us-east4 is $0.11 per GiB-month (Cloud Billing catalog, read
+    2026-11-30), so 50 GB more is $5.50 a month. Snapshots are billed on stored data, $0.065 per
+    GiB-month in `us`, not on disk size.
+  - The pre-migrate backup runbook's "grow the VM's disk" now links to it.
+
+### Notes
+
+- **No Terraform change, on purpose.** `prod.tfvars` attaches both production disks by self-link
+  (`boot_disk_source_attach`, `data_disk_source_attach`). So the compute-vm module creates no
+  `google_compute_disk` for them, `vm_boot_disk_size` and `vm_data_disk_size` never reach them, and
+  the snapshot schedule `prod-vm-snapshots` is not in the configuration either. Growing a production
+  disk with `gcloud` makes no drift and needs no `.tf` edit. `infra/docs/GCP_SETUP.md` now says so,
+  and dates the sizes in its table. Importing the disks into Terraform was considered and left out:
+  `image` and `snapshot` force replacement on `google_compute_disk`. Getting that wrong on a prod disk
+  is far worse than the drift it would prevent, and it could not be planned from here.
+
 ## [1.849.1] - 2026-11-30
 
 ### Fixed

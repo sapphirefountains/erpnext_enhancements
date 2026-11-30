@@ -155,7 +155,9 @@ script does not wait for a dump from either. Production has one site.
 - That leaves about 5.6 GB of room before deploys begin to refuse. Free space fell by about 4 GB
   on the day of the 16.60 upgrade alone, so watch it.
 - **When a deploy refuses for disk, grow the VM's disk or lower `KEEP` in the script. Never skip
-  the backup** and never remove the step: the refusal is the backup doing its job.
+  the backup** and never remove the step: the refusal is the backup doing its job. How to grow
+  it: "Runbook: disk space on the production VM", below. A daily check warns before it comes to
+  this.
 - To measure again once the script is live: `time bash apps/erpnext_enhancements/infra/bench_update.sh backup`
   as `frappe` in the bench. It prints each file's size, keeps the backup among the three, and writes
   only into its own private directory. Do not point `bench backup` at `/tmp` or another shared
@@ -437,6 +439,90 @@ site's backup encryption key (read at frappe v16.60.2, `frappe/commands/site.py:
   copy with it, as protected as the dump.
 
 **IAM**: Cloud Build SA is granted `iap.tunnelResourceAccessor` role for IAP SSH. Trigger configs reference YAML paths via `cloudbuild_deploy_yaml_path` / `cloudbuild_upstream_yaml_path` variables.
+
+#### Runbook: disk space on the production VM
+
+**The two disks.** Both are Balanced persistent disks in `us-east4-a`, on the snapshot schedule
+`prod-vm-snapshots` (daily at 05:00 UTC, kept 7 days, stored in the `us` multi-region).
+
+| Disk | Size (2026-11-30) | Mounted at | Holds |
+|---|---|---|---|
+| `prod-erpnext-boot-east4` | 50 GB | `/` | Debian, `/home/frappe/frappe-bench` (apps, `env/`, node_modules, built assets, `logs/`), the pre-migrate backups, `/tmp` (MariaDB's `tmpdir`), `/var/log`, apt's cache |
+| `prod-erpnext-data-east4` | 200 GB | `/data` | MariaDB (`@@datadir` is `/data/mysql/`, about 5.8 GB on 2026-11-30), the site folder, its uploaded files and its scheduled backups |
+
+**The boot disk is the one that fills.** It had 14 GB free on 2026-11-23 and 9.7 GB on 2026-11-30,
+after the 16.60 and 16.61 updates; each Frappe/ERPNext upgrade has cost it a few GB. Deploys refuse
+once it falls below twice the newest pre-migrate backup plus 5 GB (about 6.4 GB; see the runbook
+above). The data disk had about 178 GB free.
+
+**Terraform does not own these disks or their snapshot schedule.** `prod.tfvars` attaches both by
+self-link (`boot_disk_source_attach`, `data_disk_source_attach`), so the compute-vm module creates
+no `google_compute_disk` for them, and `vm_boot_disk_size` / `vm_data_disk_size` never reach them.
+Their size is a fact about GCP, not about this repository: growing one with `gcloud` makes no
+Terraform drift, and no `.tf` change goes with it. `gcloud compute disks list --project
+erpnext-465317` shows the current sizes. Update the table above and `docs/GCP_SETUP.md` when one
+changes.
+
+**Watching it.** `erpnext_enhancements.utils.disk_space.check_disk_space` runs daily. When a
+filesystem the site needs has less than 10 GiB or 10% free, whichever is larger, or under 5% of
+its inodes, it writes an Error Log row titled *Disk space low on the server*, and the `Error Log`
+Notification emails it to the *Error Log Recipient* role. It repeats daily while the disk stays
+low. To change the thresholds, live, with no deploy:
+`bench --site <site> set-config disk_space_alert_min_free_gib 15` (or
+`disk_space_alert_min_free_percent`). To see what it measures, as `frappe` in the bench:
+`bench --site <site> execute erpnext_enhancements.utils.disk_space.check_disk_space`.
+
+**Finding where the space went.** All read-only, as any user with `sudo`:
+
+```bash
+df -h -x tmpfs -x devtmpfs
+lsblk -f
+sudo du -xh --max-depth=1 / 2>/dev/null | sort -rh | head -20
+sudo du -xh --max-depth=2 /home/frappe 2>/dev/null | sort -rh | head -25
+sudo du -xh --max-depth=1 /var /var/log /tmp 2>/dev/null | sort -rh | head -20
+journalctl --disk-usage
+```
+
+`-x` keeps `du` on one filesystem, so `/data` is not counted under `/`.
+
+**Freeing space without growing the disk.** Each of these is safe on its own. Look at what each
+would remove before running it, and note that none can be undone:
+
+- apt's downloaded packages: `sudo apt-get clean`.
+- The systemd journal beyond a size: `sudo journalctl --vacuum-size=500M`.
+- Kernels and packages nothing needs any more: `sudo apt-get autoremove --dry-run` lists them, then
+  `sudo apt-get autoremove`. Never remove the running kernel (`uname -r`).
+- The frappe user's package caches (pip, yarn, npm): `sudo -iu frappe du -sh ~/.cache ~/.npm` first.
+  They are rebuilt on demand, at the cost of slower installs during the next update.
+- **Never delete a backup to make room** without first checking that a newer one exists and has
+  reached the offsite copy. The pre-migrate backups are pruned to three by `bench_update.sh`
+  itself; lower its `KEEP` instead of deleting runs by hand.
+
+**Growing a disk: online, no downtime, and it cannot be shrunk afterwards.** Balanced PD in
+`us-east4` costs **$0.11 per GiB-month** (Cloud Billing catalog, SKU "Balanced PD Capacity in
+Virginia", read 2026-11-30): 50 GB more is $5.50 a month. Snapshots are charged on the data they
+store ($0.065 per GiB-month in `us`), not on the disk's size, so growing a disk does not change
+their cost by itself.
+
+1. Optional, before you start: a snapshot now, beside the daily ones. It is kept until you delete
+   it.
+   `gcloud compute disks snapshot prod-erpnext-boot-east4 --zone=us-east4-a --project=erpnext-465317 --snapshot-names=prod-erpnext-boot-pre-resize-YYYYMMDD --storage-location=us`
+2. Grow the disk, while the VM runs:
+   `gcloud compute disks resize prod-erpnext-boot-east4 --size=100GB --zone=us-east4-a --project=erpnext-465317`
+3. On the VM, grow the partition and the filesystem into the new space. `lsblk` shows the disk's
+   new size and whether the root partition followed. If it did not, with the names `lsblk` shows:
+   `sudo growpart /dev/<disk> <partition number>` (from the `cloud-guest-utils` package), then
+   `sudo resize2fs /dev/<root partition>`. Read the names off `lsblk` every time and never copy
+   them from here: which disk is `sda` and which is `sdb` depends on the order they were attached
+   (`startup_script.sh` works the root disk out with `findmnt -n -o SOURCE /` for the same
+   reason). The data disk carries its filesystem with no partition table (`startup_script.sh`
+   formats the whole device), so it needs only `sudo resize2fs /dev/<data disk>`; `lsblk -f`
+   confirms it.
+4. `df -h /` (or `/data`) shows the new size. Update the table above.
+
+**Adding a disk instead** is possible but not worth it here: it needs the compute-vm module's
+`attached_disks` changed and applied, a new mount and fstab entry, the snapshot schedule attached
+to it, and something moved onto it. Growing the existing disk does the same job with one command.
 
 ### 14. Spot VM Snapshot Schedule & Restore
 
