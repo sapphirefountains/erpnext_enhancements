@@ -114,8 +114,9 @@ Configuration lives in **ERPNext Enhancements Settings → Maintenance**: fee it
 | `../api/maintenance_drafts.py` | Draft mode and Publish for visits (v1.601.0) | `publish_drafts`, `discard_drafts`; `draft_move` / `draft_add_crew` (from `move_visit` / `add_crew` with `draft=1`), `draft_overlay`, `with_drafts` |
 | `visit_crew.py` | Multi-person visits (v1.579.0): crew rules shared by the record and the profile, and the crew → assignment (ToDo) mirror | `validate_crew`, `on_record_update` (`doc_events`), `crew_users`, `crew_record_names`, `set_crew` |
 | `review_digest.py` | The visit review digest (v1.591.0): every answer on a visit, emailed to the Visit Review Emails list and the technician when it goes for review | `on_visit_update` / `on_visit_submit` (`doc_events`), `send`, `send_sent_back` (v1.595.0), `build_context`; body `templates/emails/sapphire_maintenance/visit_review_digest.html` |
-| `page/visit_review/visit_review.js` | **Visit Review** desk page (v1.595.0): the reviewers' queue, one visit with every answer, Approve & Submit / Send back, and the missed and unsent visits; v1.600.0: **Follow-ups and parts needed** (`/desk/visit-review/follow-ups`), each tracked follow-up's status and its one-click Opportunity | `VisitReview`: `handle_route` (`/desk/visit-review[/<visit> or /follow-ups]`, one history entry per screen), `render_queue`, `render_visit`, `approve`, `send_back`, `decided`, `render_follow_ups`, `set_follow_up_status`, `make_opportunity` |
-| `../api/maintenance_review.py` | Visit Review backend | `get_review_queue`, `get_review_visit`, `approve_visit`, `send_back_visit` (POST); v1.600.0 `get_follow_ups`, `set_follow_up_status`, `make_follow_up_opportunity` (POST) |
+| `page/visit_review/visit_review.js` | **Visit Review** desk page (v1.595.0): the reviewers' queue, one visit with every answer, Approve & Submit / Send back, and the missed and unsent visits; v1.600.0: **Follow-ups and parts needed** (`/desk/visit-review/follow-ups`), each tracked follow-up's status and its one-click Opportunity; v1.849.0: **Review history** (`/desk/visit-review/history`), every visit already approved or sent back with its timeline, and the same timeline on each visit's screen | `VisitReview`: `handle_route` (`/desk/visit-review[/<visit>, /follow-ups or /history]`, one history entry per screen), `render_queue`, `render_visit`, `approve`, `send_back`, `decided`, `render_follow_ups`, `set_follow_up_status`, `make_opportunity`; v1.849.0 `show_history`, `load_history`, `render_history_list`, `history_card_html`, `timeline_html`, `event_html` |
+| `../api/maintenance_review.py` | Visit Review backend | `get_review_queue`, `get_review_visit`, `approve_visit`, `send_back_visit` (POST); v1.600.0 `get_follow_ups`, `set_follow_up_status`, `make_follow_up_opportunity` (POST); v1.849.0 `get_review_history` (GET, POST) |
+| `review_history.py` | The Visit Review history (v1.849.0): each decided visit's timeline, read from the workflow's own comments, the send-back and chemical notes, the signatures and the sign-off links; the filters choose decisions; a technician's scope is the visits they did | `history`, `visit_history`, `timeline`, `summarize`, `latest_matching`, `visit_matches` |
 | `follow_ups.py` | Follow-ups and parts needed (v1.600.0): the visit's `follow_ups` rows checked on save, made into tracked **Maintenance Follow-Ups** on approval (a `doc_events` `on_submit` hook that raises, so an approval never lands without them), and the one-click Opportunity for sales | `check_follow_ups`, `on_visit_submit`, `make_opportunity` |
 | `doctype/sapphire_visit_follow_up/…` | Child table on the visit (`follow_ups`): what is needed, part and qty, who on site was told, photo, water feature, the inspection answer it came from, and the tracked follow-up it became | (no custom logic) |
 | `doctype/maintenance_follow_up/…` | **Maintenance Follow-Up**: one follow-up tracked Open → Quoted → Ordered → Installed → Invoiced (or Canceled), with its customer, project, visit, who raised it, and its Opportunity. Reviewers, supervisors, Projects Manager and sales read and move it; technicians read it | `validate` (title: the first line, shortened) |
@@ -251,7 +252,7 @@ The reusable sections made for the two sites follow the agreement's numbering: *
 - `completion_percent` on every record (answered rows / total rows; consumable prefills excluded) — list column + form indicator.
 - *Maintenance Day Board* (`/desk/maintenance-day-board`, roles: System Manager / Maintenance Supervisor / Projects Manager): scheduled drafts, techs clocked in, submitted today, flagged last-7-days; auto-refreshes every 60s (`api/maintenance_board.py`). Since v1.662.0 the day shown is in the address: `?date=YYYY-MM-DD` is that day (the drafts scheduled for it, the clock-ins that started on it, the visits done on it by `visit_date`, never by `modified`, which billing moves), and the bare address is today, following the clock; a past day is not polled. ‹ › Today and the date box push an entry per day, so Back returns to the day before. Each draft also links to its Visit Wizard (`/desk/visit-wizard/<visit>`). Since v1.667.0 a submitted or flagged visit links to Visit Review (`/desk/visit-review/<visit>`), and the toolbar's *Open in Maintenance Planner* opens the planner's week holding the day shown (`/desk/maintenance-planner/week/<day>`). Each link shows only to those whose roles open that page.
 - *Maintenance Planner* (`/app/maintenance-planner`, roles: System Manager / Maintenance Supervisor / Projects Manager / Maintenance User). See the next section.
-- *Visit Review* (`/desk/visit-review`, roles: Maintenance Reviewer / Maintenance Supervisor / System Manager; v1.595.0, Phase A of the 2026-10-12 Maintenance tools plan). See [Visit Review](#visit-review) below.
+- *Visit Review* (`/desk/visit-review`, roles: Maintenance Reviewer / Maintenance Supervisor / System Manager; v1.595.0, Phase A of the 2026-10-12 Maintenance tools plan; since v1.849.0 also Maintenance User, for the history of their own visits only). See [Visit Review](#visit-review) below.
 - *Missed Maintenance Visits* report (same roles): visits that should have happened and have not. Its rows are also the Visit Review page's "Missed and not sent" section.
 - *Maintenance Chemicals Used* report (roles: Maintenance Reviewer / Maintenance Supervisor / **Finance Team** / System Manager; v1.731.0): the quantity of each chemical or part recorded on visits, per site and month, in the unit it was recorded in (a cap full is never added to a tablespoon; 1" and 3" tablets are separate Items). Only approved visits count unless the *Visit state* filter widens it. No price column: billing is undecided. Also a **Containers** column (the lines' *Containers* summed, its own unit, never mixed into Quantity). Finance Team holds a read + report DocPerm on the record only so Frappe lets the report run (`get_report_doc` needs `report` on the report's `ref_doctype`); it is not a privacy guarantee: the record's `has_permission` hook and `1=0` query condition hide visits only from a Finance-only user, and every current Finance Team holder also holds Maintenance User.
 - *Chemistry trend sparklines* on the record dashboard — last 5 visits per reading, red dots out-of-range (`_chemistry_trends`).
@@ -420,7 +421,7 @@ people who review every visit before it is billed: Lisa, James, Nik and Clegg, w
 
 **The page** (`/desk/visit-review`, [`page/visit_review/`](page/visit_review/), backend
 [`api/maintenance_review.py`](../api/maintenance_review.py)) has two screens, each its own
-history entry.
+history entry, plus the follow-ups (v1.600.0) and the review history (v1.849.0) below.
 
 - **The queue** lists every visit in Pending Review, longest waiting first.
   - Waiting is counted from when the visit last went for review: the workflow's own "Pending
@@ -455,6 +456,33 @@ How the page behaves:
 - **Send Back needs a note.** It goes on the timeline and to the technician in a "Sent back to
   you" email (`review_digest.send_sent_back`). The email holds the note, then every answer, with a
   **Fix the visit** button into the Visit Wizard.
+
+**Review history** (v1.849.0, TASK-2026-03314, [`review_history.py`](review_history.py)). Nik,
+2026-11-30: "have the Visit Review have a history view to see previous entries and approvals and
+what not". **`/desk/visit-review/history`** lists every visit already approved or sent back,
+newest decision first, 50 at a time with **Load more**. Each visit's own screen gets the same
+**Review history** block.
+
+- **Where it comes from.** The visit does not track changes (no Version rows), so the history is
+  the trail the decisions already leave: the workflow's own timeline comments (who sent it for
+  review, approved it or sent it back, and when), the "Sent back for changes" note (joined to its
+  send-back), the "Chemicals billed as" note, the technician's and client's signatures, and each
+  emailed sign-off link.
+- **A row** shows the site, visit date, technician and crew, the newest decision (by whom, when),
+  days in review, how often it was sent back, whether it is back with the technician or waiting
+  again, out-of-range readings, the client sign-off, and the invoice once there is one. **Review
+  history (n)** opens the timeline in place; **Open the visit** opens its screen, and Back
+  returns to the list as deep as it was, with the same timelines open.
+- **The filters choose decisions**: decided from/to, outcome (approved, sent back) and reviewer,
+  so "sent back by Nik in November" lists every visit Nik sent back that month, whatever happened
+  to it later. Technician (also matches the crew) and a site, account or visit name narrow it.
+  Changing a filter is not a history entry, like the follow-ups' checkbox.
+- **Technicians see it too** (Nik's choice). Maintenance User is on the Page for this, and only
+  for this: such a user sees the visits they did, as technician or crew (`did_the_visit`'s
+  test), and opens those visits' screens read-only, with no decision, no chemical prices, no
+  invoice and no place in the queue. Sent to the queue or the follow-ups, they land on the history
+  in place of that entry. The server applies the scope (`_history_scope`); the page only hides
+  what would be refused.
 
 **Missed and not sent** (A2, [`missed_visits.py`](missed_visits.py)) is the bottom of the queue
 screen and the **Missed Maintenance Visits** report. **Nothing is sent automatically** (Nik,

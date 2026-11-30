@@ -7,6 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.849.0] - 2026-11-30
+
+Visit Review gets a history view (TASK-2026-03314). Nik asked for it on 2026-11-30: "have the
+Visit Review have a history view to see previous entries and approvals and what not". Until now the
+page listed only visits waiting for review. Once a visit was decided, the page dropped it and
+nothing showed who had approved it.
+
+### Added
+
+- **`/desk/visit-review/history`** lists every visit already approved or sent back, newest decision
+  first, 50 at a time with Load more. Nik chose to show all of it, not a recent window.
+  - Each row shows the site, the visit date, the technician and crew, and the newest decision (by
+    whom and when).
+  - It also shows the days in review, how often the visit was sent back, and whether it is now back
+    with the technician or waiting again.
+  - Chips show out-of-range readings, the client sign-off, and the invoice once there is one.
+  - **Review history (n)** opens the visit's timeline in place. **Open the visit** opens its review
+    screen.
+  - Back from a visit returns to the list as deep as it was read, with the same timelines open.
+- **Each visit's review screen now has a Review history block** with the same timeline, so a
+  reviewer opening a resubmitted visit can see the note it was sent back with.
+- **Filters**, all four that Nik picked:
+  - decided from and to;
+  - outcome (approved or sent back);
+  - reviewer;
+  - technician (the crew counts too) and a site, account or visit name.
+  - The first three choose *decisions*. So "sent back by Nik in November" lists every visit Nik
+    sent back that month, even if it was approved later.
+- New endpoint `api.maintenance_review.get_review_history` (GET, POST), and a new module
+  `sapphire_maintenance/review_history.py` behind it.
+- **Technicians see the history of their own visits** (Nik's choice). Maintenance User is now on the
+  Visit Review Page for this, and only this.
+  - Such a user sees only the visits they did as technician or crew. That is the same test
+    `did_the_visit` already uses to withhold Approve.
+  - They can open those visits' screens read-only: no decision, no chemical prices, no invoice, and
+    no place in the queue.
+  - Sent to the queue or the follow-ups, they land on the history in place of that entry, so Back
+    does not bounce.
+  - The server enforces the scope (`_history_scope` on `get_review_history` and
+    `get_review_visit`); the page only hides what would be refused.
+  - The queue, both decisions, the follow-ups and the Missed Maintenance Visits report keep the
+    reviewer roles.
+  - On prod, 11 enabled Maintenance Users hold no reviewer or supervisor role. They will now see
+    **Visit Review** in the Sapphire Maintenance workspace, opening on their own history.
+
+### Notes
+
+- **Where the history comes from, and why not Version.** The maintenance record does not track
+  changes: prod had no Version rows for it on 2026-11-30. So the history is the trail the decisions
+  already leave:
+  - The workflow comments that `apply_workflow` writes (frappe v16.61.0, `model/workflow.py`). The
+    content is the new state, the owner is who acted, and the creation time is when. Pending Review
+    means "sent for review", a submitted state means "approved", and the first state means "sent
+    back", since Send Back is its only way in.
+  - The "Sent back for changes" note, joined to its send-back by the same reviewer within ten
+    minutes. A note with no matching send-back is shown, but not counted as a decision.
+  - The "Chemicals billed as" note, the technician's and the client's signature times, and each
+    emailed sign-off link.
+  - On 2026-11-30 prod held 16 approved visits (approvals from 2026-10-12), no send-backs and one
+    client signature.
+- **Limits and secrets.** The date range is applied in SQL, and the other filters over at most
+  5,000 decisions. The list says when it reached that cap. No query selects a sign-off request's
+  token hash or a signature image. A legacy signature with no time recorded is found by name, with
+  an `is set` filter.
+- **Deploy:** the Page's `modified` is bumped so `bench migrate` re-imports its roles. No patch, no
+  fixture change, no bundle.
+- **Tests (bench-free, all in CI):**
+  - `test_visit_review_history` (new, 29 tests): the timeline, the filters, paging, the
+    technician's scope, and that nothing secret is read.
+  - `test_visit_review` (updated): the role gates, a technician's own visit read-only, and the Page
+    roles.
+  - `scripts/test_visit_review_history.js` (new, 39 checks) runs the real page script in a fake
+    Desk. It checks that every note and name is escaped, that a technician is redirected in place,
+    that Back from a visit opened from the history is the browser's Back, and that an answer to an
+    older request is dropped.
+
 ## [1.848.2] - 2026-11-30
 
 ### Fixed
