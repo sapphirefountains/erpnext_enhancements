@@ -3954,6 +3954,13 @@ jobs:
       # POST and the operator gate, and that RQ's job timeout is no longer swallowed.
       - name: QuickBooks sync links, never overwrites (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_quickbooks_link_only.py -q
+      # QuickBooks Invoice Total Check (v1.850.0), the cutover's gate G12. Own step: it installs
+      # its own frappe stub. Pins that only a draft whose mapping is Clean and whose total differs
+      # is sent to refresh_drafts, that a payload with no TotalAmt is "no total" and never a $0
+      # total, and that the report reads the same newest-by-creation payload Refresh draft rebuilds
+      # from, so the two can never disagree about which QuickBooks data a draft is held against.
+      - name: QuickBooks invoice total check (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_quickbooks_invoice_total_check -v
       # The Record Matching page's Excel round trip (v1.721.0). Own pytest step, and the REAL
       # openpyxl at Frappe v16's pin: the dropdowns, hidden key columns and header lookup are
       # what is under test, and a stub would agree with anything. Guards the import's

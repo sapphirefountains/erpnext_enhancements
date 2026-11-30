@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.850.0] - 2026-11-30
+
+### Added
+
+- **QuickBooks Invoice Total Check** (Script Report, module QuickBooks Online, ERPNext
+  TASK-2026-03325). It lists QuickBooks-linked Sales Invoices whose `grand_total` differs from
+  the `TotalAmt` on the newest stored QuickBooks payload, filtered by posting date and by draft or
+  submitted. Each row says what to do: *Refresh draft*, *Decide on the Record Matching page*,
+  *Posted: cancel and amend, or the WI-035 residual*, or *QuickBooks' stored data has no total*.
+  A **Refresh Clean drafts** button sends the drafts whose mapping is Clean to the existing
+  `core.api.refresh_drafts`, 20 at a time, after a confirm, and reports each row as refreshed,
+  still differs (now flagged) or refused. It keeps that endpoint's own gate (System Manager or
+  Accounts Manager). Read-only otherwise; no new endpoint.
+- **Cutover runbook gate G12** (`docs/migration/wi051-cutover-runbook.md` §3.0): before stage
+  S-A of every wave, the report shows 0 "Refresh draft" rows in the wave's dates.
+
+### Why
+
+On 2026-11-30, while re-measuring the Wave 1 gates, 39 QuickBooks-linked 2026 draft invoices
+turned out to have a **Clean** mapping and still total more than QuickBooks: 33 in Wave 1, 6 in
+Wave 2. Each had picked up a line that QuickBooks carries with no amount, priced at its item's
+list price when the draft was built. That repricing is the one v1.800.0's `_priced_line`
+stopped (PR #1437), so new imports and *Refresh draft* are right; these drafts are older. Nothing
+showed them: the Record Matching page lists only flagged mappings, and every gate in the runbook
+reads either that page or counts. Wave 1 would have posted them on Dec 9 and overstated revenue
+and receivables. Another 26 drafts that differ were already flagged and clear with gate G2.
+
+The comparison is `core.reconcile.reconcile_transactions`' (document total against payload
+total), narrowed to one doctype, a date range and a docstatus, so it runs in one request: one query
+for the rows and one for their payloads, instead of two lookups per mapping across every mapping.
+It takes the newest payload by `creation`, the order `mapping._latest_raw_payload` uses, so the
+report and *Refresh draft* always hold a draft against the same QuickBooks data; a test pins both
+ends. A payload with no `TotalAmt` (a delete, say) is reported as having no total rather than a
+$0 total, which would have called the whole invoice an overstatement.
+
+Only Clean drafts are refreshable from the report on purpose. A flagged draft has a second
+answer, *Keep ERPNext*, and that choice belongs on the Record Matching page with the differences
+in view; a posted invoice needs a person.
+
+New bench-free suite `tests/test_quickbooks_invoice_total_check.py` with its own CI step (it
+installs its own frappe stub).
+
 ## [1.849.1] - 2026-11-30
 
 ### Fixed
