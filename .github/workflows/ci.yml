@@ -2817,6 +2817,17 @@ jobs:
       # Note's so Make Delivery Note stops carrying it; the new settings default not backfilled.
       - name: Product shipping (rules, emails, hooks on a stub)
         run: python -m unittest erpnext_enhancements.tests.test_product_fulfillment_shipping -v
+      # Website orders into ERPNext (v1.848.0, TASK-2026-03304). The rules run on plain Python; the
+      # wiring installs a frappe stub in setUpModule, so it gets its own process. A webhook accepted
+      # with no secret set; an unpaid or hand-completed order recorded as a sale; a buyer linked to a
+      # company's customer by email; a Sales Order a cent away from what Stripe charged; another
+      # order's PaymentIntent taken as this one's; the invoice submitted before its Stripe Payment row,
+      # so autopay charges an enrolled buyer's card a second time; a field the sync writes missing
+      # from Web Order, so the row never records how far it got.
+      - name: Web store sync (rules)
+        run: python -m unittest erpnext_enhancements.tests.test_web_store_rules -v
+      - name: Web store sync (wiring on a stub)
+        run: python -m unittest erpnext_enhancements.tests.test_web_store_wiring -v
       # Blocks take good / watch / bad from the --sf-* tokens (v1.641.0), so one file sets
       # every block's status colours in both themes. Fails on any of the literal status hexes
       # (and their rgba() tints) the blocks used before, comments stripped so a note naming

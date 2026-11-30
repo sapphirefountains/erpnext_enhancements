@@ -7,6 +7,98 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.848.0] - 2026-11-30
+
+### Added
+
+- **Website orders into ERPNext, part 1 (TASK-2026-03304).** Nikolas made the website commerce
+  plan's decisions on 2026-11-30 (TASK-2026-02996): WooCommerce takes the order and the card on
+  `www.sapphirefountains.com`, ERPNext keeps the customer, the order, the invoice and the money, and
+  the two are joined by our own sync rather than the WooCommerce Fusion app (D1, D3). He chose to
+  open the store only once the sync is automatic, with no interim manual path. A new module, **Web
+  Store** (`web_store/`), is part 1. **It only reads from the website**: it never creates, prices or
+  changes a product or an order there. The price and stock push, the shipped status with tracking,
+  and refunds are part 2 (TASK-2026-03305).
+  - **A Web Order row before a job.** WooCommerce posts each created or updated order to
+    `web_store.api.woocommerce_webhook` (guest, POST). The `X-WC-Webhook-Signature` HMAC is
+    checked against a secret both sides share, a **Web Order** named `WOO-<order id>` is inserted and
+    committed inside the request, and only then is processing queued. A deploy flushes both Redis
+    instances and destroys queued jobs; it cannot destroy the row. An hourly poll asks the store for
+    every order modified in the last two days and makes the row for any paid one a webhook missed,
+    and a 10-minute sweep re-queues any row not finished and untouched for ten minutes, up to five
+    failed attempts. WooCommerce's unsigned delivery test is answered 200, because it will not
+    activate a webhook whose test fails; a switched-off sync answers 200 "ignored", because
+    WooCommerce switches a webhook off after repeated failures.
+  - **Processing reads the order from the store, never the webhook body,** and stops for a person
+    (Needs Review, with the reasons in plain sentences, and one alert to Accounts Managers) when the
+    order is not in USD, was not paid through the Stripe checkout, carries a SKU that is not an
+    enabled, sellable ERPNext item, has a fee line, has a line that does not come to a whole cent per
+    unit, or charged shipping or tax with no item or account set to record it on. The Web Order form
+    has Retry, Use a Customer, Create New Customer and Ignore This Order.
+  - **The Stripe payment is checked before anything is created.** The PaymentIntent comes from the
+    order's `_stripe_intent_id` meta, which WooCommerce's official Stripe plugin writes (its
+    `transaction_id` is the charge, not the PaymentIntent). It must have succeeded, in USD, for the
+    order's total to the cent, and its metadata must name this order number and this website.
+  - **The customer (D6).** An email on one Individual customer's contact is used. A new buyer gets a
+    new Individual customer in their state's Territory, with a Contact and the order's addresses. A
+    buyer who typed a company name, an email on a company customer or on several customers, and an
+    email that belongs to a staff account all go to a person: a portal account shows every customer
+    it is linked to, so a wrong link would show one customer another's invoices.
+  - **The record (D4 and the E-Stop rule of 2026-11-18).** A submitted Sales Order at the price the
+    buyer paid (every line's `price_list_rate` equal to its rate and `ignore_pricing_rule` on, since
+    ERPNext v16 otherwise re-prices a line and books the gap as an invented discount), with `po_no`
+    "Web order <n>", the fulfillment method product fulfillment uses (Pickup at shop or Carrier
+    shipping), one Actual tax row for what the website charged, rounding off, and a new
+    `Sales Order.custom_web_order` link, unique and no_copy, so a second Sales Order for one web order
+    cannot be saved. If it would not total what Stripe charged, to the cent, it is not submitted.
+    Its Sales Invoice is made at once. A configured E-Stop on the order goes through product
+    fulfillment as any product order does.
+  - **The payment, without a second charge or a short payout.** A **Stripe Payment** row (new channel
+    **Web Store**) is written for the PaymentIntent and linked to the invoice **before** the invoice is
+    submitted: submitting an invoice runs autopay, which would charge an enrolled buyer's saved card
+    again unless an active Stripe Payment covers it, and the shared payment guard reads the same row,
+    so no Pay link can charge a web order twice. The invoice is then submitted and
+    `stripe_payments.core.reconcile.finalize_payment` posts the Payment Entry into Stripe Clearing,
+    allocated to the invoice and keyed on the PaymentIntent, so the payout Journal Entry that empties
+    Clearing balances. Stripe's own `payment_intent.succeeded` event for a website charge, which the
+    Stripe module received and ignored until now, matches the row and posts nothing twice.
+  - **Safe to run twice.** A filelock per order serializes the webhook's job, the poll's and the
+    sweep's; each step looks for what it would make (the Sales Order by its unique link, the invoice
+    by its order, the Stripe Payment by the PaymentIntent) before making it. Jobs run as
+    Administrator inside the worker; nothing switches user in a web request.
+  - **Web Store Settings** (System Manager writes, Accounts Manager reads): the master switch (off as
+    shipped), the store address, the WooCommerce REST key and secret and the webhook secret as
+    Password fields, the company, the Website price list, the ship-from warehouse, days to deliver,
+    stock reservation for web orders (off; it also needs Stock Settings' reservation, D5), the
+    shipping item, the sales tax account, and the customer groups and fallback Territory for new
+    customers. The page lists the set-up steps and has **Test Connection**. Code never writes a field
+    of it: the sync's state lives on the Web Order rows.
+  - The REST key and secret go as HTTP Basic, never in a query string (which lands in server and
+    Cloudflare logs), and client errors are raised `from None` with the HTTP status and WooCommerce's
+    message only, so no credential reaches a traceback or the Error Log.
+- Tests: `test_web_store_rules` (30, plain Python) and `test_web_store_wiring` (27, on a frappe
+  stub), each its own CI step. The webhook endpoint is in the guest endpoint register.
+
+### Changed
+
+- **The website commerce plan records Nikolas's picks** (`docs/website-commerce/plan.md`, section
+  10): D7 WooCommerce Tax for Utah with the CPA's written confirmation first, D8 pickup plus one flat
+  parcel rate, D9 the recommended 30-day policy, D14 card, Apple Pay, Google Pay and Link only, and
+  every other decision as recommended.
+
+### Notes
+
+- **Nothing changes on prod until someone switches it on.** The sync ships off, with no key, no
+  webhook and no shipping item or tax account. To set before the store opens: the `erpnext-sync`
+  Shop Manager user and its Read key, the two order webhooks and their secret, the shipping item and
+  the tax account (Nikolas's steps); the customer portal (TASK-2026-03306), the Stripe plugin
+  (TASK-2026-03308), the store settings (TASK-2026-03309), the CPA's answer (TASK-2026-03311) and a
+  tested unit on the shelf (TASK-2026-03310).
+- **If Test Connection answers with a Cloudflare challenge page**, the store's bot protection is
+  stopping ERPNext's server; allow it through for `/wp-json/wc/`.
+- Creating a customer runs the Customer hooks as any new customer does, including the Drive folder
+  where that feature is switched on.
+
 ## [1.847.1] - 2026-11-30
 
 ### Fixed

@@ -142,5 +142,9 @@
 	"erpnext_enhancements.training.certificates.verify_certificate": {
 		"caller": "public certificate verification page",
 		"check": "none: public lookup, rate limit"
+	},
+	"erpnext_enhancements.web_store.api.woocommerce_webhook": {
+		"caller": "WooCommerce order webhook (sapphirefountains.com)",
+		"check": "signature header (HMAC), refused while no secret is configured"
 	}
 }

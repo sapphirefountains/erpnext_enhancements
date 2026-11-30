@@ -2121,6 +2121,11 @@ scheduler_events = {
 			# It never queues an item itself -- only a person pressing Switch on the page does --
 			# and it never raises. See inventory_enhancements/maintain_stock_bulk.py.
 			"erpnext_enhancements.inventory_enhancements.maintain_stock_bulk.resume_queue",
+			# v1.848.0 -- web_store: re-queue every Web Order that is not finished and has not been touched
+			# for ten minutes (up to five failed attempts, rows under two weeks old). A deploy flushes the
+			# job queue, so this sweep, not the queue, is what guarantees a paid website order is
+			# recorded. Does nothing while Web Store Settings is switched off. See web_store/tasks.py.
+			"erpnext_enhancements.web_store.tasks.redrive",
 			# Lead triage (TASK-2026-01473): speed-to-lead SLA. Reminds a Lead's owner once
 			# its first-response deadline passes, escalates once the escalation time does,
 			# each at most once per Lead (Lead.custom_sla_alert). Deadlines are in working
@@ -2622,6 +2627,10 @@ scheduler_events = {
 		# Payment rows; this covers invoices that produced none. charge_saved_method is guarded,
 		# and the sweep charges only what autopay on submit would (saved_methods.automatic_charge_allowed).
 		"erpnext_enhancements.stripe_payments.core.tasks.sweep_missed_autopay",
+		# v1.848.0 -- web_store: ask the website for every order modified in the last two days and
+		# make a Web Order row for any paid one it has not seen, so a webhook lost to a restart costs
+		# an hour at most. Read-only towards the website. Off while Web Store Settings is off.
+		"erpnext_enhancements.web_store.tasks.poll_orders",
 		# plaid_banking: refresh cached bank balances (self-throttled to
 		# refresh_poll_minutes; skips while paused, so a dead link can't storm)
 		"erpnext_enhancements.plaid_banking.core.tasks.scheduled_balance_refresh",
@@ -3091,6 +3100,9 @@ after_migrate = [
 	# stripe_payments: Stripe id back-reference fields + Stripe/ACH Modes of Payment
 	"erpnext_enhancements.stripe_payments.setup.create_stripe_custom_fields",
 	"erpnext_enhancements.stripe_payments.setup.create_stripe_modes_of_payment",
+	# web_store (v1.848.0): Sales Order.custom_web_order, the unique link to the Web Order a Sales
+	# Order records. Made here because it links to a DocType this module ships.
+	"erpnext_enhancements.web_store.setup.create_web_store_custom_fields",
 	# water_engineering: pump-spec fields on Item (rated flow/head + nameplate) +
 	# the DOC-0028 starter pump catalog, so the design spine resolves a pump. Runs
 	# on every migrate (idempotent + guarded) — Frappe Cloud gets it on deploy with

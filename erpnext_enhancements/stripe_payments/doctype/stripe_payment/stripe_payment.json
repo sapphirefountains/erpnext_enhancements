@@ -119,7 +119,7 @@
    "fieldname": "channel",
    "fieldtype": "Select",
    "label": "Channel",
-   "options": "Desk\nPortal\nAuto\nDunning",
+   "options": "Desk\nPortal\nAuto\nDunning\nWeb Store",
    "read_only": 1
   },
   {
@@ -220,7 +220,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-24 12:00:00.000000",
+ "modified": "2026-11-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Stripe Payments",
  "name": "Stripe Payment",
