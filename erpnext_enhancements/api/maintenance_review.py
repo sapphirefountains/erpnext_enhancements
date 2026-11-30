@@ -32,6 +32,16 @@ one visit with every answer and its two decisions.
 Role-checked here as well as on the Page, since a whitelisted method is callable directly:
 Maintenance Reviewer, Maintenance Supervisor, System Manager. A supervisor who is not a
 reviewer sees the queue but is offered no decision, because the workflow gives them none.
+
+**The history (v1.849.0).** ``/desk/visit-review/history`` lists the visits already decided,
+newest decision first, each with its timeline (``sapphire_maintenance/review_history.py``), and
+each visit's screen shows the same timeline. Nik, 2026-11-30, chose that technicians see it
+too, so it has a wider door than the rest of the page: :data:`HISTORY_ROLES` adds Maintenance
+User, and :func:`_history_scope` narrows such a user to the visits they did (technician or
+crew, :func:`did_the_visit`). That user also opens their own visits' screens here, read-only,
+with no chemical prices and no place in the queue. The queue, the decisions and the follow-ups
+keep :data:`REVIEW_ROLES`. The narrowing is a rule of this screen, not a security boundary:
+Maintenance User already reads every visit in the Desk (``permissions.VIEW_ALL_ROLES``).
 """
 
 import frappe
@@ -49,6 +59,10 @@ from erpnext_enhancements.sapphire_maintenance import (
 DOCTYPE = "Sapphire Maintenance Record"
 REVIEW_STATE = "Pending Review"
 REVIEW_ROLES = frozenset({"Maintenance Reviewer", "Maintenance Supervisor", "System Manager"})
+#: Who may open the history and a visit's screen (v1.849.0): the reviewers, plus technicians,
+#: who see only the visits they did (:func:`_history_scope`).
+TECHNICIAN_ROLE = "Maintenance User"
+HISTORY_ROLES = REVIEW_ROLES | {TECHNICIAN_ROLE}
 #: Generous: the queue is a handful of visits a day, and a page that silently stopped at a
 #: limit would read as an empty queue.
 QUEUE_LIMIT = 200
@@ -85,15 +99,24 @@ def get_review_queue():
 
 @frappe.whitelist()
 def get_review_visit(record):
-	"""One visit: every answer, what this reviewer may decide, and where it sits in the queue."""
-	_check_access()
+	"""One visit: every answer, what this reviewer may decide, and where it sits in the queue.
+
+	A technician (v1.849.0) gets their own visit read-only: the answers and its review history,
+	no decision, no chemical prices, no place in the queue.
+	"""
+	own = _history_scope()
 	doc = _get(record)
+	if own and not did_the_visit(doc, own):
+		frappe.throw(
+			_("You can see the visits you did. This one was someone else's."), frappe.PermissionError
+		)
 	context = review_digest.build_context(doc)
-	approve, send_back, blocked = _actions(doc)
-	names = [name for name, _since in _queue()]
+	approve, send_back, blocked = (None, None, None) if own else _actions(doc)
+	names = [] if own else [name for name, _since in _queue()]
 	index = names.index(doc.name) if doc.name in names else -1
 	others = [name for name in names if name != doc.name]
 	return {
+		"scope": "own" if own else "all",
 		"name": doc.name,
 		"state": doc.get("workflow_state") or "",
 		"docstatus": cint(doc.docstatus),
@@ -118,15 +141,65 @@ def get_review_visit(record):
 				"first_visit",
 			)
 		},
-		# How each chemical bills, chosen on approval (v1.628.0).
-		"chemicals": chemical_billing.review_rows(doc),
+		# How each chemical bills, chosen on approval (v1.628.0). Priced, so not a technician's.
+		"chemicals": [] if own else chemical_billing.review_rows(doc),
 		# The visit's day-specific lines against the day it was done (v1.678.0).
 		"weekday": _weekday_lines(doc),
+		# Who sent it for review, approved it or sent it back, and when (v1.849.0).
+		"history": _visit_history(doc),
 		"position": index + 1 if index >= 0 else None,
 		"total": len(names),
 		"next": _after(names, index) if index >= 0 else (others[0] if others else None),
 		"previous": names[index - 1] if index > 0 else None,
 	}
+
+
+def _visit_history(doc):
+	"""Never raises: the page opens without the history rather than not at all."""
+	try:
+		from erpnext_enhancements.sapphire_maintenance import review_history
+
+		return review_history.visit_history(doc)
+	except Exception:
+		frappe.log_error(title="Visit Review: history not built", message=frappe.get_traceback())
+		return None
+
+
+# ---------------------------------------------------------------------- the history (v1.849.0)
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def get_review_history(
+	from_date=None,
+	to_date=None,
+	technician=None,
+	reviewer=None,
+	outcome=None,
+	site=None,
+	start=0,
+	page_length=None,
+):
+	"""The visits already approved or sent back, newest decision first, 50 at a time.
+
+	The filters pick decisions (``review_history.history``): the date range is when the visit was
+	approved or sent back, ``reviewer`` who did it, ``outcome`` ``approved`` or ``sent_back``.
+	``technician`` matches the technician or the crew, ``site`` a piece of the site, account or
+	visit name. A technician sees only their own visits, and gets no technician filter.
+	"""
+	own = _history_scope()
+	from erpnext_enhancements.sapphire_maintenance import review_history
+
+	return review_history.history(
+		from_date=from_date,
+		to_date=to_date,
+		technician=technician,
+		reviewer=reviewer,
+		outcome=outcome,
+		site=site,
+		own=own,
+		start=start,
+		page_length=page_length,
+	)
 
 
 def _weekday_lines(doc):
@@ -425,6 +498,20 @@ def _check_access():
 		frappe.throw(
 			_("The Visit Review page is for maintenance reviewers and supervisors."), frappe.PermissionError
 		)
+
+
+def _history_scope():
+	"""``None`` for a reviewer, who sees every visit; the user, for a technician who sees only
+	their own (v1.849.0). Anyone else is refused."""
+	roles = set(frappe.get_roles())
+	if REVIEW_ROLES & roles:
+		return None
+	if TECHNICIAN_ROLE in roles and frappe.session.user not in (None, "", "Guest"):
+		return frappe.session.user
+	frappe.throw(
+		_("The Visit Review history is for maintenance reviewers, supervisors and technicians."),
+		frappe.PermissionError,
+	)
 
 
 def _get(record):

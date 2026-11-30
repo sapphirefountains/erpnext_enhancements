@@ -3449,6 +3449,17 @@ jobs:
       # note required to send one back, and the Page/report/workspace wiring.
       - name: Visit Review page (queue, approve, send back)
         run: python -m unittest erpnext_enhancements.tests.test_visit_review -v
+      # Visit Review history (v1.849.0): every visit already approved or sent back, read from the
+      # workflow's own timeline comments, the send-back note and the signatures. The filters pick
+      # decisions, a technician sees only the visits they did, and no token hash or signature
+      # image is ever selected. Its own step: it installs its own frappe stub.
+      - name: Visit Review history (timeline, filters, technician scope)
+        run: python -m unittest erpnext_enhancements.tests.test_visit_review_history -v
+      # The same screen's REAL page script in a fake Desk: every note and name escaped, a
+      # technician sent to the queue lands on the history in place, Back from a visit opened from
+      # the history is the browser's, and a superseded answer is dropped.
+      - name: Visit Review history page script (escaping, routing, Back)
+        run: node scripts/test_visit_review_history.js
       # Compared with last visit (v1.595.0): each reading beside the same fountain's value at
       # the site's previous approved visit, which the email, the page and the form all read.
       - name: Visit comparison (each reading against the last approved visit)

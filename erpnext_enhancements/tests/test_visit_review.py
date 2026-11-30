@@ -50,6 +50,8 @@ STUBBED = (
 	f"{PACKAGE}.follow_ups",
 	f"{PACKAGE}.visit_report",
 	f"{PACKAGE}.visit_names",
+	# The history's own rules are pinned in test_visit_review_history (v1.849.0).
+	f"{PACKAGE}.review_history",
 	# The real module (v1.628.0), imported fresh under this stub and dropped at teardown.
 	f"{PACKAGE}.chemical_billing",
 	API,
@@ -387,6 +389,21 @@ def setUpModule():
 		(v.name for v in STATE["visits"].values() if v.get("legacy_name") == name), None
 	)
 
+	# The history (v1.849.0): what the endpoint hands it, and the visit screen's block.
+	hist = types.ModuleType(f"{PACKAGE}.review_history")
+
+	def _history(**kwargs):
+		STATE.setdefault("history_calls", []).append(kwargs)
+		return {"rows": [], "total": 0, "scope": "own" if kwargs.get("own") else "all"}
+
+	def _visit_history(doc):
+		if STATE.get("history_raises"):
+			raise RuntimeError("history on fire")
+		return [{"kind": "submitted", "at": "2026-10-12 07:30:00", "by_name": "Austin Healey"}]
+
+	hist.history = _history
+	hist.visit_history = _visit_history
+
 	sys.modules.update(
 		{
 			"frappe": frappe,
@@ -398,6 +415,7 @@ def setUpModule():
 			f"{PACKAGE}.follow_ups": follow,
 			f"{PACKAGE}.visit_report": report,
 			f"{PACKAGE}.visit_names": names,
+			f"{PACKAGE}.review_history": hist,
 		}
 	)
 	import erpnext_enhancements.api as api
@@ -409,6 +427,7 @@ def setUpModule():
 		("follow_ups", follow),
 		("visit_report", report),
 		("visit_names", names),
+		("review_history", hist),
 	):
 		_saved_attrs[attr] = vars(package).get(attr)
 		setattr(package, attr, module)
@@ -453,11 +472,28 @@ class _Base(unittest.TestCase):
 
 
 class TestTheRoleGate(_Base):
-	def test_everyone_else_is_refused_on_every_endpoint(self):
+	def test_a_technician_is_refused_the_queue_and_the_decisions(self):
+		"""v1.849.0: a Maintenance User opens the history and their own visits, nothing else."""
 		STATE["roles"] = ["Maintenance User", "Projects Manager"]
 		calls = (
 			lambda: review.get_review_queue(),
+			lambda: review.approve_visit("OLD"),
+			lambda: review.send_back_visit("OLD", note="fix it"),
+			lambda: review.get_follow_ups(),
+			# Someone else's visit: austin@example.com did OLD, the user is lisa@example.com.
 			lambda: review.get_review_visit("OLD"),
+		)
+		for call in calls:
+			with self.subTest(call=call), self.assertRaises(PermissionError_):
+				call()
+		self.assertEqual(STATE["applied"], [])
+
+	def test_everyone_else_is_refused_on_every_endpoint(self):
+		STATE["roles"] = ["Projects Manager", "Customer"]
+		calls = (
+			lambda: review.get_review_queue(),
+			lambda: review.get_review_visit("OLD"),
+			lambda: review.get_review_history(),
 			lambda: review.approve_visit("OLD"),
 			lambda: review.send_back_visit("OLD", note="fix it"),
 		)
@@ -465,11 +501,94 @@ class TestTheRoleGate(_Base):
 			with self.subTest(call=call), self.assertRaises(PermissionError_):
 				call()
 		self.assertEqual(STATE["applied"], [])
+		self.assertNotIn("history_calls", STATE)
 
 	def test_the_roles_are_the_reviewers_the_supervisors_and_system_managers(self):
 		self.assertEqual(
 			set(review.REVIEW_ROLES), {"Maintenance Reviewer", "Maintenance Supervisor", "System Manager"}
 		)
+		self.assertEqual(set(review.HISTORY_ROLES), set(review.REVIEW_ROLES) | {"Maintenance User"})
+
+
+class TestTheHistory(_Base):
+	"""v1.849.0: the endpoint decides the scope; review_history applies it."""
+
+	def test_a_reviewer_sees_every_visit(self):
+		data = review.get_review_history(outcome="approved", reviewer="lisa@example.com", start="50")
+		self.assertEqual(data["scope"], "all")
+		call = STATE["history_calls"][-1]
+		self.assertIsNone(call["own"])
+		self.assertEqual(
+			(call["outcome"], call["reviewer"], call["start"]), ("approved", "lisa@example.com", "50")
+		)
+
+	def test_a_supervisor_or_system_manager_sees_every_visit_even_with_the_technician_role(self):
+		for roles in (["Maintenance Supervisor"], ["System Manager", "Maintenance User"]):
+			STATE["roles"] = roles
+			with self.subTest(roles=roles):
+				review.get_review_history()
+				self.assertIsNone(STATE["history_calls"][-1]["own"])
+
+	def test_a_technician_sees_only_their_own(self):
+		STATE["roles"] = ["Maintenance User"]
+		STATE["user"] = "austin@example.com"
+		data = review.get_review_history(technician="korben@example.com")
+		self.assertEqual(data["scope"], "own")
+		self.assertEqual(STATE["history_calls"][-1]["own"], "austin@example.com")
+
+	def test_a_guest_holding_the_role_is_still_refused(self):
+		STATE["roles"] = ["Maintenance User"]
+		STATE["user"] = "Guest"
+		with self.assertRaises(PermissionError_):
+			review.get_review_history()
+
+
+class TestATechniciansOwnVisit(_Base):
+	"""v1.849.0: read-only, no decision, no chemical prices, no place in the queue."""
+
+	def setUp(self):
+		super().setUp()
+		STATE["roles"] = ["Maintenance User"]
+		STATE["user"] = "austin@example.com"
+
+	def test_the_technician_sees_it_read_only(self):
+		data = review.get_review_visit("NEW")
+		self.assertEqual(data["scope"], "own")
+		self.assertEqual(
+			(data["can_approve"], data["can_send_back"], data["approve_blocked"]), (False, False, None)
+		)
+		self.assertEqual(
+			(data["position"], data["total"], data["previous"], data["next"]), (None, 0, None, None)
+		)
+		self.assertEqual(data["chemicals"], [])
+		self.assertEqual(data["history"][0]["kind"], "submitted")
+		self.assertIn(("NEW", "read"), STATE["checked"])
+
+	def test_a_crew_member_counts(self):
+		STATE["user"] = "korben@example.com"
+		STATE["visits"]["NEW"].crew = [_Dict(user="korben@example.com")]
+		self.assertEqual(review.get_review_visit("NEW")["scope"], "own")
+
+	def test_anyone_elses_visit_is_refused(self):
+		STATE["user"] = "korben@example.com"
+		with self.assertRaises(PermissionError_):
+			review.get_review_visit("NEW")
+
+
+class TestTheVisitScreensHistory(_Base):
+	def test_a_reviewer_sees_it_too(self):
+		data = review.get_review_visit("NEW")
+		self.assertEqual(data["scope"], "all")
+		self.assertEqual(
+			data["history"], [{"kind": "submitted", "at": "2026-10-12 07:30:00", "by_name": "Austin Healey"}]
+		)
+
+	def test_a_failure_leaves_the_block_out_and_is_logged(self):
+		STATE["history_raises"] = True
+		data = review.get_review_visit("NEW")
+		self.assertIsNone(data["history"])
+		self.assertIn("Visit Review: history not built", STATE["errors"])
+		self.assertTrue(data["can_approve"])
 
 
 class TestTheQueue(_Base):
@@ -737,9 +856,10 @@ class TestTheWiring(unittest.TestCase):
 		report = self._json(
 			"sapphire_maintenance/report/missed_maintenance_visits/missed_maintenance_visits.json"
 		)
-		for doc in (page, report):
+		# v1.849.0: technicians open the page for their own history; the report stays the reviewers'.
+		for doc, roles in ((page, review.HISTORY_ROLES), (report, review.REVIEW_ROLES)):
 			with self.subTest(doc=doc["name"]):
-				self.assertEqual({row["role"] for row in doc["roles"]}, set(review.REVIEW_ROLES))
+				self.assertEqual({row["role"] for row in doc["roles"]}, set(roles))
 				self.assertEqual(doc["module"], "Sapphire Maintenance")
 		self.assertEqual((page["name"], page["page_name"]), ("visit-review", "visit-review"))
 		self.assertEqual(report["report_type"], "Script Report")
@@ -770,6 +890,7 @@ class TestTheWiring(unittest.TestCase):
 				"get_follow_ups",
 				"set_follow_up_status",
 				"make_follow_up_opportunity",
+				"get_review_history",
 			},
 		)
 		tree = ast.parse((APP / "api/maintenance_review.py").read_text(encoding="utf-8"))

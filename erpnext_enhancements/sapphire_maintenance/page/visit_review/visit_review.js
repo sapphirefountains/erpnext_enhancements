@@ -8,6 +8,14 @@
 //   /desk/visit-review/<visit>      one visit: every answer, Approve & Submit, Send back
 //   /desk/visit-review/follow-ups   follow-ups and parts needed, Open to Invoiced (v1.600.0):
 //                                   move each on, and make its Opportunity for sales in one click
+//   /desk/visit-review/history      every visit already approved or sent back, newest decision
+//                                   first, each with its review history (v1.849.0)
+//
+// Technicians (Maintenance User) open the page too since v1.849.0, for the history of their own
+// visits only (Nik, 2026-11-30). The queue and the follow-ups stay the reviewers': a technician
+// sent to either lands on the history instead, in place, so Back does not bounce. The server
+// applies the same rule (api/maintenance_review._history_scope); the page only hides what
+// would be refused.
 //
 // The answers are the review email's own context (review_digest.build_context), so the page
 // and the email cannot disagree; each reading carries its value at the site's previous
@@ -40,6 +48,12 @@ const VR_API = "erpnext_enhancements.api.maintenance_review.";
 // (the random ten-character names from before v1.597.0 were renamed in v1.610.0, and an old
 // one in a link is re-routed to the new name by show_visit).
 const VR_FOLLOW_UPS = "follow-ups";
+// The history's place in the route (v1.849.0), never a visit's name for the same reason.
+const VR_HISTORY = "history";
+const VR_HISTORY_PAGE = 50;
+// Who sees the queue, the decisions and the follow-ups (api/maintenance_review.REVIEW_ROLES).
+const VR_REVIEW_ROLES = ["Maintenance Reviewer", "Maintenance Supervisor", "System Manager"];
+const vr_esc = (v) => frappe.utils.escape_html(v == null ? "" : String(v));
 
 const VR_STYLE = `
 .vr-wrap{max-width:900px;margin:0 auto;padding-bottom:96px;color:var(--text-color);}
@@ -82,7 +96,16 @@ const VR_STYLE = `
 .vr-bill-cell select{width:auto;max-width:240px;}
 .vr-bill-cell input{width:70px;}
 .vr-actions{position:sticky;bottom:0;background:var(--bg-color);border-top:1px solid var(--border-color);padding:10px 0;margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;z-index:2;}
-@media (max-width:640px){.vr-missed .vr-hide-sm{display:none;}.vr-kv td:first-child{width:45%;}}
+.vr-hist-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px;}
+.vr-hist-bar label{display:flex;align-items:center;gap:4px;margin:0;font-size:13px;color:var(--text-muted);font-weight:normal;}
+.vr-hist-bar input,.vr-hist-bar select{width:auto;max-width:200px;}
+.vr-hist-bar input[type=search]{min-width:160px;}
+.vr-hist{background:var(--card-bg);border:1px solid var(--border-color);border-radius:10px;padding:12px 14px;margin-bottom:8px;}
+.vr-tl{list-style:none;margin:8px 0 0;padding:0 0 0 14px;border-left:2px solid var(--border-color);}
+.vr-tl li{margin:0 0 8px;font-size:14px;}
+.vr-tl .vr-muted{font-size:12px;}
+.vr-more{text-align:center;margin:12px 0;}
+@media (max-width:640px){.vr-missed .vr-hide-sm{display:none;}.vr-kv td:first-child{width:45%;}.vr-hist-bar input,.vr-hist-bar select{max-width:100%;}}
 `;
 
 // Did the server send a message frappe shows in its dialog (not a corner alert)?
@@ -100,13 +123,27 @@ class VisitReview {
 		this.$body = $('<div class="vr-wrap"></div>').appendTo(page.body);
 		$("<style>").text(VR_STYLE).appendTo(page.body);
 		this.current = null; // the route rendered last: "" for the queue, else a visit name
-		this.came_from_queue = false;
+		// The screen a visit was opened from, when that screen is the history entry behind it:
+		// "queue" or "history". Its Back button is then the browser's Back.
+		this.came_from = null;
+		// Everyone else who opens the page is a technician, who sees their own history only.
+		this.reviewer = !!frappe.user.has_role(VR_REVIEW_ROLES);
 		page.set_secondary_action(__("Refresh"), () => this.handle_route());
-		page.add_menu_item(__("Missed Maintenance Visits report"), () =>
-			frappe.set_route("query-report", "Missed Maintenance Visits")
-		);
-		page.add_menu_item(__("Follow-ups and parts needed"), () => this.go(VR_FOLLOW_UPS));
+		if (this.reviewer) {
+			page.add_menu_item(__("Missed Maintenance Visits report"), () =>
+				frappe.set_route("query-report", "Missed Maintenance Visits")
+			);
+			page.add_menu_item(__("Follow-ups and parts needed"), () => this.go(VR_FOLLOW_UPS));
+		}
+		page.add_menu_item(__("Review history"), () => this.go(VR_HISTORY));
 		this.include_closed = false; // the follow-up list: also invoiced and canceled ones
+		// The history's filters and how far down it was read. Kept on the page, so Back from a
+		// visit returns to the same list, as deep as it was, with the same visits opened.
+		this.history_filters = { from_date: "", to_date: "", outcome: "", reviewer: "", technician: "", site: "" };
+		this.history_rows = [];
+		this.history_data = null;
+		this.history_open = new Set();
+		this.history_seq = 0; // a newer request's answer wins over an older one's
 	}
 
 	// ------------------------------------------------------------------ routing
@@ -117,15 +154,24 @@ class VisitReview {
 		const route = frappe.get_route() || [];
 		if (route[0] !== "visit-review") return;
 		const name = route[1] ? String(route[1]) : "";
+		// A technician has the history and their own visits; the queue and the follow-ups are the
+		// reviewers'. Put right in place, so Back goes where it went before.
+		if (!this.reviewer && (!name || name === VR_FOLLOW_UPS)) {
+			this.go(VR_HISTORY, true);
+			return;
+		}
 		this.current = name;
 		if (name === VR_FOLLOW_UPS) {
 			// Not the queue: a visit opened from here goes back to the queue by route, not Back.
-			this.came_from_queue = false;
+			this.came_from = null;
 			this.show_follow_ups();
+		} else if (name === VR_HISTORY) {
+			this.came_from = null;
+			this.show_history();
 		} else if (name) {
 			this.show_visit(name);
 		} else {
-			this.came_from_queue = false;
+			this.came_from = null;
 			this.show_queue();
 		}
 	}
@@ -139,12 +185,13 @@ class VisitReview {
 		delete frappe.route_flags.replace_route;
 	}
 
-	back_to_queue() {
-		// Back when the queue is the entry behind this one, so Back/Forward stay a clean pair.
-		if (this.came_from_queue) {
+	back_to_list() {
+		// Back when the list the visit was opened from is the entry behind this one, so
+		// Back/Forward stay a clean pair. Otherwise to the queue (the history, for a technician).
+		if (this.came_from) {
 			window.history.back();
 		} else {
-			this.go("");
+			this.go(this.reviewer ? "" : VR_HISTORY);
 		}
 	}
 
@@ -171,9 +218,9 @@ class VisitReview {
 	render_queue(data) {
 		const esc = (v) => frappe.utils.escape_html(v == null ? "" : String(v));
 		const waiting = data.waiting || [];
-		let html = `<div class="vr-head"><span></span><a href="#" class="vr-to-follow-ups">${__(
-			"Follow-ups and parts needed"
-		)} →</a></div>`;
+		let html = `<div class="vr-head"><span></span><span><a href="#" class="vr-to-history">${__(
+			"Review history"
+		)} →</a> · <a href="#" class="vr-to-follow-ups">${__("Follow-ups and parts needed")} →</a></span></div>`;
 		html += `<div class="vr-head"><h4>${__("Waiting for review")} (${waiting.length})</h4>`;
 		if (!data.can_review) {
 			html += `<span class="vr-muted">${__("You can see the queue. Approving needs the Maintenance Reviewer role.")}</span>`;
@@ -235,12 +282,16 @@ class VisitReview {
 		html += this.missed_html(data, esc);
 		this.$body.html(html);
 		this.$body.find("[data-visit]").on("click", (e) => {
-			this.came_from_queue = true;
+			this.came_from = "queue";
 			this.go($(e.currentTarget).attr("data-visit"));
 		});
 		this.$body.find(".vr-to-follow-ups").on("click", (e) => {
 			e.preventDefault();
 			this.go(VR_FOLLOW_UPS);
+		});
+		this.$body.find(".vr-to-history").on("click", (e) => {
+			e.preventDefault();
+			this.go(VR_HISTORY);
 		});
 	}
 
@@ -370,6 +421,324 @@ class VisitReview {
 			.catch(() => this.show_follow_ups());
 	}
 
+	// ------------------------------------------------------------------ history (v1.849.0)
+
+	// Nik, 2026-11-30: "have the Visit Review have a history view to see previous entries and
+	// approvals and what not". Every visit already approved or sent back, newest decision first,
+	// 50 at a time. The filters pick decisions (approved or sent back, by whom, when), plus the
+	// technician and the site. The filter bar is drawn once per visit to this screen and only
+	// the list under it is redrawn, so typing in the site box never loses its place; changing a
+	// filter is not a history entry, like the follow-ups' checkbox.
+	show_history() {
+		this.page.set_title(__("Review history"));
+		this.render_history_bar();
+		this.load_history(false);
+	}
+
+	render_history_bar() {
+		const f = this.history_filters;
+		const outcomes = [
+			["", __("Any outcome")],
+			["approved", __("Approved")],
+			["sent_back", __("Sent back")],
+		];
+		let html = "";
+		if (this.reviewer) {
+			html += `<div class="vr-head"><span></span><a href="#" class="vr-to-queue">${__("Waiting for review")} →</a></div>`;
+		}
+		html += `<div class="vr-hist-bar">
+			<label>${__("Decided from")} <input type="date" class="form-control input-xs" data-filter="from_date" value="${vr_esc(f.from_date)}"></label>
+			<label>${__("to")} <input type="date" class="form-control input-xs" data-filter="to_date" value="${vr_esc(f.to_date)}"></label>
+			<select class="form-control input-xs" data-filter="outcome" aria-label="${__("Outcome")}">${outcomes
+				.map(([value, text]) => `<option value="${value}"${value === f.outcome ? " selected" : ""}>${vr_esc(text)}</option>`)
+				.join("")}</select>
+			<select class="form-control input-xs" data-filter="reviewer" aria-label="${__("Reviewer")}"></select>
+			${
+				this.reviewer
+					? `<select class="form-control input-xs" data-filter="technician" aria-label="${__("Technician")}"></select>`
+					: ""
+			}
+			<input type="search" class="form-control input-xs" data-filter="site" placeholder="${__("Site or account")}" aria-label="${__(
+				"Site or account"
+			)}" value="${vr_esc(f.site)}">
+			<a href="#" class="vr-hist-clear">${__("Clear")}</a>
+		</div>
+		<div class="vr-hist-list"><div class="vr-empty">${__("Loading…")}</div></div>`;
+		this.$body.html(html);
+		this.fill_history_options();
+
+		const changed = () => {
+			this.history_rows = []; // a new list starts at the top
+			this.history_open.clear();
+			this.load_history(false);
+		};
+		this.$body.find(".vr-to-queue").on("click", (e) => {
+			e.preventDefault();
+			this.go("");
+		});
+		this.$body.find("select[data-filter], input[type=date][data-filter]").on("change", (e) => {
+			const $el = $(e.currentTarget);
+			this.history_filters[$el.attr("data-filter")] = $el.val() || "";
+			changed();
+		});
+		this.$body.find("input[type=search][data-filter]").on("input", (e) => {
+			const value = $(e.currentTarget).val() || "";
+			clearTimeout(this.site_timer);
+			this.site_timer = setTimeout(() => {
+				if (value === this.history_filters.site) return;
+				this.history_filters.site = value;
+				changed();
+			}, 350);
+		});
+		this.$body.find(".vr-hist-clear").on("click", (e) => {
+			e.preventDefault();
+			clearTimeout(this.site_timer);
+			Object.keys(this.history_filters).forEach((key) => (this.history_filters[key] = ""));
+			this.history_rows = [];
+			this.history_open.clear();
+			this.show_history();
+		});
+	}
+
+	// The reviewers and technicians to choose from, by name, from the last answer. A choice
+	// already made stays offered even when the list no longer holds it.
+	fill_history_options() {
+		const options = (this.history_data && this.history_data.options) || {};
+		const fill = (field, rows, any) => {
+			const $select = this.$body.find(`select[data-filter="${field}"]`);
+			if (!$select.length) return;
+			const current = this.history_filters[field] || "";
+			const list = (rows || []).slice();
+			if (current && !list.some((row) => row.value === current)) list.push({ value: current, label: current });
+			$select.html(
+				[`<option value="">${vr_esc(any)}</option>`]
+					.concat(
+						list.map(
+							(row) =>
+								`<option value="${vr_esc(row.value)}"${row.value === current ? " selected" : ""}>${vr_esc(
+									row.label
+								)}</option>`
+						)
+					)
+					.join("")
+			);
+		};
+		fill("reviewer", options.reviewers, __("Any reviewer"));
+		fill("technician", options.technicians, __("Any technician"));
+	}
+
+	// `more`: the next page, under the rows already drawn. Otherwise from the top, as deep as the
+	// list was read before, so Back from a visit returns to the same place.
+	load_history(more) {
+		const seq = ++this.history_seq;
+		const start = more ? this.history_rows.length : 0;
+		const page_length = more ? VR_HISTORY_PAGE : Math.max(VR_HISTORY_PAGE, this.history_rows.length);
+		const $list = this.$body.find(".vr-hist-list");
+		if (!more) $list.html(`<div class="vr-empty">${__("Loading…")}</div>`);
+		frappe
+			.call({
+				method: VR_API + "get_review_history",
+				args: Object.assign({}, this.history_filters, { start, page_length }),
+			})
+			.then((r) => {
+				if (seq !== this.history_seq || this.current !== VR_HISTORY) return; // superseded
+				const data = r.message || {};
+				this.history_data = data;
+				if (more) {
+					// Pages are by position: a decision made since the last page pushes one row
+					// down into this one. Never show a visit twice.
+					const seen = new Set(this.history_rows.map((row) => row.name));
+					this.history_rows = this.history_rows.concat((data.rows || []).filter((row) => !seen.has(row.name)));
+				} else {
+					this.history_rows = data.rows || [];
+				}
+				this.fill_history_options();
+				this.render_history_list();
+			})
+			.catch(() => {
+				if (seq !== this.history_seq || this.current !== VR_HISTORY) return;
+				this.$body
+					.find(".vr-hist-list")
+					.html(`<div class="vr-empty">${__("The review history could not be loaded.")}</div>`);
+			});
+	}
+
+	render_history_list() {
+		const data = this.history_data || {};
+		const rows = this.history_rows;
+		const filtered = Object.values(this.history_filters).some(Boolean);
+		let html = `<div class="vr-head"><h4>${__("Reviewed visits")} (${cint(data.total)})</h4>${
+			data.scope === "own" ? `<span class="vr-muted">${__("Your visits only.")}</span>` : ""
+		}</div>`;
+		if (data.truncated) {
+			html += `<div class="vr-callout">${__(
+				"Only the newest decisions were read. Pick a date range to reach further back."
+			)}</div>`;
+		}
+		if (!rows.length) {
+			html += `<div class="vr-empty">${
+				filtered
+					? __("No visit matches these filters.")
+					: data.scope === "own"
+						? __("None of your visits has been approved or sent back yet.")
+						: __("No visit has been approved or sent back yet.")
+			}</div>`;
+		}
+		rows.forEach((row) => (html += this.history_card_html(row)));
+		if (data.more) {
+			html += `<div class="vr-more"><button type="button" class="btn btn-default btn-sm vr-hist-more">${__(
+				"Load more"
+			)}</button></div>`;
+		}
+		const $list = this.$body.find(".vr-hist-list").html(html);
+		$list.find(".vr-hist-more").on("click", (e) => {
+			$(e.currentTarget).prop("disabled", true);
+			this.load_history(true);
+		});
+		$list.find(".vr-hist-toggle").on("click", (e) => {
+			const $card = $(e.currentTarget).closest("[data-hist]");
+			const name = $card.attr("data-hist");
+			const open = !this.history_open.has(name);
+			if (open) this.history_open.add(name);
+			else this.history_open.delete(name);
+			$card.find(".vr-hist-events").prop("hidden", !open);
+			$(e.currentTarget).attr("aria-expanded", open ? "true" : "false");
+		});
+		// A link, so it opens in a new tab too; a plain click stays in the page, with this list as
+		// the entry behind the visit.
+		$list.find(".vr-hist-open").on("click", (e) => {
+			if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return;
+			e.preventDefault();
+			this.came_from = "history";
+			this.go($(e.currentTarget).closest("[data-hist]").attr("data-hist"));
+		});
+	}
+
+	history_card_html(row) {
+		const day = (at) => (at ? frappe.datetime.str_to_user(String(at).slice(0, 10)) : "");
+		const decision = row.decision || {};
+		const chips = [];
+		if (decision.kind === "approved") {
+			chips.push(
+				`<span class="vr-chip vr-green">${vr_esc(
+					__("Approved by {0}, {1}", [decision.by_name || __("someone"), day(decision.at)])
+				)}</span>`
+			);
+		} else if (decision.kind === "sent_back") {
+			chips.push(
+				`<span class="vr-chip vr-orange">${vr_esc(
+					__("Sent back by {0}, {1}", [decision.by_name || __("someone"), day(decision.at)])
+				)}</span>`
+			);
+		}
+		if (row.state === "waiting") {
+			chips.push(`<span class="vr-chip vr-blue">${__("Waiting for review again")}</span>`);
+		} else if (row.state === "draft") {
+			chips.push(`<span class="vr-chip vr-orange">${__("Back with the technician")}</span>`);
+		} else if (row.state === "canceled") {
+			chips.push(`<span class="vr-chip vr-red">${__("Canceled")}</span>`);
+		}
+		if (row.days_in_review != null) {
+			const days = cint(row.days_in_review);
+			chips.push(
+				`<span class="vr-chip">${
+					days === 0
+						? __("Decided the day it was sent")
+						: days === 1
+							? __("1 day in review")
+							: __("{0} days in review", [days])
+				}</span>`
+			);
+		}
+		if (row.send_backs) {
+			chips.push(
+				`<span class="vr-chip vr-orange">${
+					row.send_backs === 1 ? __("Sent back once") : __("Sent back {0} times", [row.send_backs])
+				}</span>`
+			);
+		}
+		if (row.out_of_range) {
+			chips.push(`<span class="vr-chip vr-red">${__("Readings out of range")}</span>`);
+		}
+		const sign_off = {
+			on_site: ["vr-green", __("Client signed on site")],
+			by_email: ["vr-green", __("Client signed by email")],
+			signed: ["vr-green", __("Client signed")],
+			emailed: ["vr-blue", __("Sign-off emailed, not signed")],
+		}[row.client_sign_off] || ["", __("Client did not sign")];
+		chips.push(`<span class="vr-chip ${sign_off[0]}">${sign_off[1]}</span>`);
+
+		const who = [row.technician_name].concat(row.crew || []).filter(Boolean).join(", ");
+		const open = this.history_open.has(row.name);
+		const count = (row.events || []).length;
+		const invoice = row.sales_invoice
+			? `<a href="/desk/sales-invoice/${encodeURIComponent(row.sales_invoice)}">${__("Invoice {0}", [
+					vr_esc(row.sales_invoice),
+				])}</a>`
+			: "";
+		return `
+			<div class="vr-hist" data-hist="${vr_esc(row.name)}">
+				<div class="vr-title">${vr_esc(row.site)}${row.visit_label ? " · " + vr_esc(row.visit_label) : ""}</div>
+				<div class="vr-sub">${vr_esc(row.visit_date ? frappe.datetime.str_to_user(row.visit_date) : "")}${
+					who ? " · " + vr_esc(who) : ""
+				} · ${vr_esc(row.name)}</div>
+				<div class="vr-chips">${chips.join("")}</div>
+				<div class="vr-follow-bar">
+					<button type="button" class="btn btn-xs btn-default vr-hist-toggle" aria-expanded="${open ? "true" : "false"}">${__(
+						"Review history ({0})",
+						[count]
+					)}</button>
+					<a href="/desk/visit-review/${encodeURIComponent(row.name)}" class="vr-hist-open">${__("Open the visit")}</a>
+					${invoice}
+				</div>
+				<div class="vr-hist-events"${open ? "" : " hidden"}>${this.timeline_html(row.events)}</div>
+			</div>`;
+	}
+
+	// One visit's events, oldest first (sapphire_maintenance/review_history.timeline). Every
+	// value is escaped here: a note is what a reviewer typed.
+	timeline_html(events) {
+		if (!(events || []).length) {
+			return `<div class="vr-muted">${__("Nothing recorded for this visit yet.")}</div>`;
+		}
+		const items = events.map((event) => {
+			const when = event.at ? frappe.datetime.str_to_user(event.at) : "";
+			return `<li><div>${this.event_html(event)}</div><div class="vr-muted">${vr_esc(when)}</div></li>`;
+		});
+		return `<ol class="vr-tl">${items.join("")}</ol>`;
+	}
+
+	event_html(event) {
+		const who = vr_esc(event.by_name || __("Someone"));
+		const quoted = (text) => `“${vr_esc(text)}”`;
+		switch (event.kind) {
+			case "submitted":
+				return event.again ? __("{0} sent it for review again", [who]) : __("{0} sent it for review", [who]);
+			case "approved":
+				return __("{0} approved and submitted it", [who]);
+			case "sent_back":
+				return event.note
+					? __("{0} sent it back: {1}", [who, quoted(event.note)])
+					: __("{0} sent it back", [who]);
+			case "note":
+				return __("{0} wrote: {1}", [who, quoted(event.note)]);
+			case "chemicals":
+				return __("{0} billed the chemicals as: {1}", [who, vr_esc(event.text)]);
+			case "technician_signed":
+				return __("{0} signed the visit", [who]);
+			case "client_signed": {
+				const name = event.by_name ? " (" + vr_esc(event.by_name) + ")" : "";
+				return event.method === "By email"
+					? __("The client signed by email{0}", [name])
+					: __("The client signed on site{0}", [name]);
+			}
+			case "sign_off_sent":
+				return __("{0} emailed the client a sign-off link ({1})", [who, vr_esc(__(event.status || "Sent"))]);
+			default:
+				return vr_esc(event.kind);
+		}
+	}
+
 	missed_html(data, esc) {
 		const missed = data.missed || [];
 		const report = `<a href="/desk/query-report/Missed%20Maintenance%20Visits">${__("Open the report")}</a>`;
@@ -435,8 +804,12 @@ class VisitReview {
 		const ctx = data.context || {};
 		this.page.set_title(ctx.site || __("Visit Review"));
 
+		const back =
+			this.came_from === "history" || (!this.came_from && !this.reviewer)
+				? __("Back to the history")
+				: __("Back to the queue");
 		let html = `<div class="vr-nav"><div>
-			<button type="button" class="btn btn-default btn-sm" data-act="queue">${__("Back to the queue")}</button>
+			<button type="button" class="btn btn-default btn-sm" data-act="back">${back}</button>
 			${data.previous ? `<button type="button" class="btn btn-default btn-sm" data-act="previous">${__("Previous")}</button>` : ""}
 			${data.next ? `<button type="button" class="btn btn-default btn-sm" data-act="next">${__("Next waiting")}</button>` : ""}
 			</div>
@@ -497,6 +870,11 @@ class VisitReview {
 		}
 
 		html += this.chemicals_html(data);
+		// Who sent it for review, approved it or sent it back, and when (v1.849.0). Left out when
+		// it could not be built (null); an empty list says so.
+		if (Array.isArray(data.history)) {
+			html += `<div class="vr-block"><h5>${__("Review history")}</h5>${this.timeline_html(data.history)}</div>`;
+		}
 
 		html += '<div class="vr-actions">';
 		if (data.can_approve) {
@@ -608,14 +986,14 @@ class VisitReview {
 
 	act(action) {
 		const data = this.visit || {};
-		if (action === "queue") return this.back_to_queue();
-		// The entry behind the next screen is this visit, not the queue.
+		if (action === "back") return this.back_to_list();
+		// The entry behind the next screen is this visit, not the list.
 		if (action === "previous" && data.previous) {
-			this.came_from_queue = false;
+			this.came_from = null;
 			return this.go(data.previous);
 		}
 		if (action === "next" && data.next) {
-			this.came_from_queue = false;
+			this.came_from = null;
 			return this.go(data.next);
 		}
 		if (action === "approve") return this.approve(data);
@@ -688,15 +1066,15 @@ class VisitReview {
 	}
 
 	// After a decision: say so, then show the next visit waiting in place of this one, which
-	// has nothing left to decide, or go back to the queue (Back, when the queue is the entry
-	// behind, so history does not hold the queue twice).
+	// has nothing left to decide, or go back to the list it was opened from (Back, when that
+	// list is the entry behind, so history does not hold it twice), else to the queue.
 	decided(r, message) {
 		const result = (r && r.message) || {};
 		frappe.show_alert({ message, indicator: "green" }, 6);
 		const move = () => {
 			if (result.next) return this.go(result.next, true);
-			if (this.came_from_queue) {
-				this.came_from_queue = false;
+			if (this.came_from) {
+				this.came_from = null;
 				return window.history.back();
 			}
 			this.go("", true);

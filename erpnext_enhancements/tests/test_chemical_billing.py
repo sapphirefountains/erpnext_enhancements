@@ -252,7 +252,8 @@ class TestTheWiring(unittest.TestCase):
         self.assertLess(written, body.index("apply_workflow(doc"))
         self.assertIn('"Sapphire Maintenance Consumable"', body)
         self.assertIn("update_modified=False", body)
-        self.assertIn('"chemicals": chemical_billing.review_rows(doc)', source)
+        # The reviewer's screen carries the priced rows; a technician's own visit (v1.849.0) none.
+        self.assertIn('"chemicals": [] if own else chemical_billing.review_rows(doc)', source)
 
     def test_the_page_sends_them_and_escapes_what_it_shows(self):
         source = self.read("sapphire_maintenance/page/visit_review/visit_review.js")
