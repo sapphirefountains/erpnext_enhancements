@@ -156,6 +156,8 @@ def setUpModule():
 			return False
 
 	sync.filelock = _Lock
+	sync.LockTimeoutError = type("LockTimeoutError", (Exception,), {})
+	utils.synchronization = sync
 	model = types.ModuleType("frappe.model")
 	document = types.ModuleType("frappe.model.document")
 	document.Document = object
@@ -362,6 +364,13 @@ class Webhook(unittest.TestCase):
 		self.assertEqual(out, {"status": "success", "web_order": "WOO-4123"})
 		self.assertEqual(self.ingested, [(4123, "Webhook", "processing")])
 
+	def test_an_order_not_worth_a_row_is_answered_ignored(self):
+		orders.ingest = lambda store_order_id, source, store_status=None: None
+		body = b'{"id": 4123, "status": "pending"}'
+		out = self.deliver(body, rules.expected_signature("s3cret", body))
+		self.assertEqual(out["status"], "ignored")
+		self.assertNotIn("http_status_code", frappe_stub.local.response)
+
 	def test_other_resources_are_ignored(self):
 		body = b'{"id": 99}'
 		out = self.deliver(body, rules.expected_signature("s3cret", body), resource="product")
@@ -397,7 +406,7 @@ class Ingest(unittest.TestCase):
 		original = frappe_stub.get_doc
 		frappe_stub.get_doc = lambda values: types.SimpleNamespace(insert=raise_duplicate)
 		try:
-			self.assertEqual(orders.ingest(4123, source="Poll"), "WOO-4123")
+			self.assertEqual(orders.ingest(4123, source="Poll", store_status="processing"), "WOO-4123")
 		finally:
 			frappe_stub.get_doc = original
 		self.assertIn(("rollback",), frappe_stub.calls)
@@ -419,6 +428,25 @@ class Ingest(unittest.TestCase):
 		orders.ingest(4123, source="Poll", store_status="processing")
 		self.assertEqual(frappe_stub.calls, [("enqueue", "WOO-4123", False)])
 
+	def test_an_abandoned_checkout_gets_no_row(self):
+		frappe_stub.db.get_value = lambda *a, **k: None
+		for status in ("pending", "failed", "cancelled", None):
+			with self.subTest(status):
+				self.assertIsNone(orders.ingest(4123, source="Webhook", store_status=status))
+		self.assertEqual(frappe_stub.calls, [])
+
+	def test_a_not_paid_row_is_queued_again_when_the_store_reports_it(self):
+		# The declined-then-retried order: WooCommerce reuses the failed order, so its next change
+		# must reach processing again.
+		frappe_stub.db.get_value = lambda *a, **k: _Dict(status=rules.NOT_PAID, store_status="failed")
+		orders.ingest(4123, source="Webhook", store_status="processing")
+		self.assertEqual(frappe_stub.calls, [("enqueue", "WOO-4123", False)])
+
+	def test_a_person_s_ignore_stays(self):
+		frappe_stub.db.get_value = lambda *a, **k: _Dict(status=rules.IGNORED, store_status="processing")
+		orders.ingest(4123, source="Webhook", store_status="processing")
+		self.assertEqual(frappe_stub.calls, [])
+
 
 # --- processing order --------------------------------------------------------------------
 
@@ -438,8 +466,7 @@ class ProcessSteps(unittest.TestCase):
 				"_resolve_customer",
 				"_ensure_sales_order",
 				"_ensure_invoice",
-				"_ensure_stripe_payment",
-				"_submit",
+				"_attach_payment_and_submit",
 				"_needs_review",
 				"_set",
 			)
@@ -475,10 +502,9 @@ class ProcessSteps(unittest.TestCase):
 			lambda wo, order, settings, customer: self.steps.append("sales_order") or "SO-1"
 		)
 		orders._ensure_invoice = lambda wo, so: self.steps.append("invoice") or "SINV-1"
-		orders._ensure_stripe_payment = lambda wo, order, customer, invoice, pi: self.steps.append(
-			"stripe_payment"
+		orders._attach_payment_and_submit = lambda wo, order, customer, invoice, pi: self.steps.append(
+			"stripe_payment_then_submit"
 		) or FakeDoc(name="STR-PAY-1")
-		orders._submit = lambda doc: self.steps.append(f"submit {doc.doctype}")
 		orders._needs_review = lambda wo, reasons: self.steps.append(("review", tuple(reasons)))
 		orders._set = lambda wo, **values: wo.update(values)
 		reconcile = types.ModuleType("erpnext_enhancements.stripe_payments.core.reconcile")
@@ -492,19 +518,11 @@ class ProcessSteps(unittest.TestCase):
 		orders.client.get_order = self._get_order
 		sys.modules.pop("erpnext_enhancements.stripe_payments.core.reconcile", None)
 
-	def test_stripe_payment_row_comes_before_the_invoice_is_submitted(self):
+	def test_the_steps_run_in_order_and_the_payment_is_checked_first(self):
 		orders._process("WOO-4123", force=False)
 		self.assertEqual(
 			self.steps,
-			[
-				"verify",
-				"customer",
-				"sales_order",
-				"invoice",
-				"stripe_payment",
-				"submit Sales Invoice",
-				"finalize",
-			],
+			["verify", "customer", "sales_order", "invoice", "stripe_payment_then_submit", "finalize"],
 		)
 		self.assertEqual(self.wo.status, rules.DONE)
 		self.assertEqual(self.wo.payment_entry, "ACC-PAY-1")
@@ -528,11 +546,159 @@ class ProcessSteps(unittest.TestCase):
 		orders._process("WOO-4123", force=True)
 		self.assertIn("finalize", self.steps)
 
-	def test_unpaid_order_waits(self):
-		orders.client.get_order = lambda settings, order_id: dict(_order(), status="on-hold")
+	def test_unpaid_order_is_not_paid_never_ignored(self):
+		for status in ("on-hold", "failed", "cancelled"):
+			with self.subTest(status):
+				self.steps.clear()
+				self.wo.status = rules.RECEIVED
+				orders.client.get_order = lambda settings, order_id, s=status: dict(
+					_order(), status=s, date_paid=None, date_paid_gmt=None
+				)
+				orders._process("WOO-4123", force=False)
+				self.assertEqual(self.wo.status, rules.NOT_PAID)
+				self.assertEqual(self.steps, [])
+
+	def test_refunded_unknown_or_part_refunded_orders_go_to_a_person(self):
+		cases = {
+			"refunded": dict(_order(), status="refunded"),
+			"unknown status, paid": dict(_order(), status="wc-plugin-status"),
+			"part refunded": dict(_order(), refunds=[{"id": 1, "total": "-10.00"}]),
+		}
+		for label, order in cases.items():
+			with self.subTest(label):
+				self.steps.clear()
+				self.wo.status = rules.RECEIVED
+				orders.client.get_order = lambda settings, order_id, o=order: o
+				orders._process("WOO-4123", force=False)
+				self.assertEqual(len(self.steps), 1, self.steps)
+				self.assertEqual(self.steps[0][0], "review")
+
+	def test_ignored_is_left_alone_unless_a_person_retries(self):
+		self.wo.status = rules.IGNORED
 		orders._process("WOO-4123", force=False)
-		self.assertEqual(self.wo.status, rules.WAITING)
 		self.assertEqual(self.steps, [])
+
+
+class AttachPayment(unittest.TestCase):
+	"""The Stripe Payment row and the invoice's submit: one transaction, row first."""
+
+	def setUp(self):
+		frappe_stub.calls.clear()
+		self._submit = orders._submit
+		self._get_value = frappe_stub.db.get_value
+		orders._submit = lambda doc: frappe_stub.calls.append(("submit", doc.get("doctype")))
+		self.pi = {"id": "pi_1", "latest_charge": {"id": "ch_1"}}
+
+	def tearDown(self):
+		orders._submit = self._submit
+		frappe_stub.db.get_value = self._get_value
+
+	def test_row_then_submit_then_one_commit(self):
+		frappe_stub.db.get_value = lambda *a, **k: None
+		wo = FakeDoc(name="WOO-4123", store_order_id=4123, store_order_number="4123", stripe_payment=None)
+		orders._attach_payment_and_submit(wo, _order(), "Pat Rivera", "SINV-1", self.pi)
+		kinds = [c[0] for c in frappe_stub.calls]
+		self.assertEqual(kinds, ["insert", "db_set", "submit", "commit"])
+		self.assertEqual(frappe_stub.calls[0], ("insert", "Stripe Payment"))
+		self.assertEqual(frappe_stub.calls[2], ("submit", "Sales Invoice"))
+
+	def test_a_row_that_is_not_this_orders_is_never_adopted(self):
+		wo = FakeDoc(name="WOO-4123", store_order_id=4123, stripe_payment="STR-PAY-1")
+		for row in (
+			_Dict(name="STR-PAY-9", sales_invoice="SINV-1"),
+			_Dict(name="STR-PAY-1", sales_invoice=None),
+			_Dict(name="STR-PAY-1", sales_invoice="SINV-2"),
+		):
+			with self.subTest(row):
+				frappe_stub.calls.clear()
+				frappe_stub.db.get_value = lambda *a, r=row, **k: r
+				with self.assertRaises(ValueError):
+					orders._attach_payment_and_submit(wo, _order(), "Pat Rivera", "SINV-1", self.pi)
+				self.assertEqual(frappe_stub.calls, [])
+
+	def test_this_orders_own_row_is_reused(self):
+		frappe_stub.db.get_value = lambda *a, **k: _Dict(name="STR-PAY-1", sales_invoice="SINV-1")
+		wo = FakeDoc(name="WOO-4123", store_order_id=4123, stripe_payment="STR-PAY-1")
+		orders._attach_payment_and_submit(wo, _order(), "Pat Rivera", "SINV-1", self.pi)
+		self.assertEqual([c[0] for c in frappe_stub.calls], ["submit", "commit"])
+
+
+class VerifyPayment(unittest.TestCase):
+	"""The PaymentIntent is checked, and checked for reuse, before any document exists."""
+
+	MODULE = "erpnext_enhancements.stripe_payments.core.client"
+
+	def setUp(self):
+		from erpnext_enhancements.tests.test_web_store_rules import PI
+
+		self.saved_module = sys.modules.get(self.MODULE)
+		fake = types.ModuleType(self.MODULE)
+		fake.retrieve_payment_intent = lambda pi_id: copy.deepcopy(PI)
+		sys.modules[self.MODULE] = fake
+		self.reviews = []
+		self._needs_review, self._set = orders._needs_review, orders._set
+		orders._needs_review = lambda wo, reasons: self.reviews.append(reasons)
+		orders._set = lambda wo, **values: wo.update(values)
+		self.uses = {"Web Order": [], "Stripe Payment": [], "Payment Entry": []}
+		frappe_stub.get_all = lambda doctype, **k: list(self.uses[doctype])
+		self.settings = FakeDoc(store_url="https://www.sapphirefountains.com")
+		self.wo = FakeDoc(name="WOO-4123", stripe_payment=None, stripe_payment_intent=None)
+
+	def tearDown(self):
+		if self.saved_module is None:
+			sys.modules.pop(self.MODULE, None)
+		else:
+			sys.modules[self.MODULE] = self.saved_module
+		orders._needs_review, orders._set = self._needs_review, self._set
+		del frappe_stub.get_all
+
+	def test_an_unused_payment_passes(self):
+		self.assertEqual(
+			orders._verify_payment(self.wo, _order(), self.settings)["id"], "pi_3Test0000000000000000001"
+		)
+		self.assertEqual(self.reviews, [])
+
+	def test_a_payment_already_used_elsewhere_goes_to_a_person(self):
+		for doctype, rows in (
+			("Web Order", ["WOO-4000"]),
+			("Stripe Payment", [{"name": "STR-PAY-9", "sales_invoice": None, "payment_entry": None}]),
+			("Payment Entry", ["ACC-PAY-9"]),
+		):
+			with self.subTest(doctype):
+				self.reviews.clear()
+				self.uses = {"Web Order": [], "Stripe Payment": [], "Payment Entry": []}
+				self.uses[doctype] = rows
+				self.assertIsNone(orders._verify_payment(self.wo, _order(), self.settings))
+				self.assertEqual(len(self.reviews), 1)
+
+
+class Process(unittest.TestCase):
+	def setUp(self):
+		self.failures = []
+		self._record_failure, self._process = orders._record_failure, orders._process
+		orders._record_failure = lambda name, exc: self.failures.append(type(exc).__name__)
+		self.sync = sys.modules["frappe.utils.synchronization"]
+		self._filelock = self.sync.filelock
+
+	def tearDown(self):
+		orders._record_failure, orders._process = self._record_failure, self._process
+		self.sync.filelock = self._filelock
+
+	def test_a_lock_timeout_is_another_run_not_a_failure(self):
+		def busy(*a, **k):
+			raise self.sync.LockTimeoutError("held")
+
+		self.sync.filelock = busy
+		orders.process("WOO-4123")
+		self.assertEqual(self.failures, [])
+
+	def test_any_other_failure_is_recorded(self):
+		def boom(name, force):
+			raise RuntimeError("store down")
+
+		orders._process = boom
+		orders.process("WOO-4123")
+		self.assertEqual(self.failures, ["RuntimeError"])
 
 
 # --- the Sales Order ---------------------------------------------------------------------
@@ -570,13 +736,61 @@ class BuildSalesOrder(unittest.TestCase):
 		)
 		self.assertEqual(
 			[(r["item_code"], r["rate"], r["price_list_rate"]) for r in so["items"]],
-			[("PDT-0040-1-1-1-2-0", 2005.24, 2005.24), ("SRV-105", 45.0, 45.0)],
+			[("PDT-0040-1-1-1-2-0", 1874.5, 1874.5), ("SRV-105", 45.0, 45.0)],
 		)
 		self.assertEqual(so["items"][0]["warehouse"], "Finished Units - SF")
 		self.assertNotIn("warehouse", so["items"][1])
 		self.assertEqual(len(so["taxes"]), 1)
 		self.assertEqual(so["taxes"][0]["charge_type"], "Actual")
 		self.assertNotIn("reserve_stock", so)
+
+
+# --- the client --------------------------------------------------------------------------
+
+
+class ClientKeepsCredentialsOutOfTracebacks(unittest.TestCase):
+	"""A job's uncaught exception renders every frame's locals into the Error Log. No frame of a
+	WooCommerceError's traceback may hold the REST key or secret."""
+
+	def setUp(self):
+		import requests
+
+		self.requests = requests
+		self.client = importlib.import_module("erpnext_enhancements.web_store.client")
+		self.utils = importlib.import_module("erpnext_enhancements.stripe_payments.core.utils")
+		self._get_secret, self._get = self.utils.get_secret, requests.get
+
+	def tearDown(self):
+		self.utils.get_secret, self.requests.get = self._get_secret, self._get
+
+	def frames_holding(self, error, needle):
+		tb, found = error.__traceback__, 0
+		while tb:
+			found += any(needle in repr(v) for v in tb.tb_frame.f_locals.values())
+			tb = tb.tb_next
+		return found
+
+	def raised(self):
+		with self.assertRaises(self.client.WooCommerceError) as caught:
+			self.client.get_order({"store_url": "https://example.test"}, 1)
+		return caught.exception
+
+	def test_a_transport_failure(self):
+		self.utils.get_secret = lambda settings, field: f"cred_{field}"
+
+		def unreachable(*a, **k):
+			raise self.requests.ConnectionError("down")
+
+		self.requests.get = unreachable
+		error = self.raised()
+		self.assertIn("did not answer", str(error))
+		self.assertEqual(self.frames_holding(error, "cred_"), 0)
+
+	def test_a_missing_secret(self):
+		self.utils.get_secret = lambda settings, field: None if field == "consumer_secret" else "cred_key"
+		error = self.raised()
+		self.assertIn("no WooCommerce REST key", str(error))
+		self.assertEqual(self.frames_holding(error, "cred_"), 0)
 
 
 if __name__ == "__main__":

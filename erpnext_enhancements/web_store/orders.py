@@ -7,27 +7,42 @@ A Web Order row exists for every store order the sync has seen (:func:`ingest`).
 (:func:`process`) walks it through fixed steps, each of which checks for its own result before it
 creates anything, and records how far it got on the row:
 
-1. read the order fresh from the store;
+1. read the order fresh from the store. Unpaid in the store (pending, on-hold, failed, canceled):
+   **Not Paid**, which is not final, because WooCommerce reuses a declined order when the buyer
+   tries again. Refunded, part-refunded, or an unknown status with a paid date: a person;
 2. stop for a person when anything about it is off (``rules.review_reasons``);
-3. check the Stripe PaymentIntent is this order's payment, before anything is created;
+3. check the Stripe PaymentIntent is this order's payment (``rules.payment_problems``: every
+   binding required, refunds and disputes on the charge) and is used nowhere else
+   (``rules.reuse_problems``: another Web Order, another Stripe Payment row, a Payment Entry),
+   before anything is created;
 4. match or create the Customer, with Contact and Addresses (``rules.customer_decision``, D6);
-5. a submitted Sales Order at the price the buyer paid (D4), carrying ``custom_web_order``;
+5. a submitted Sales Order at the price the buyer paid (D4), carrying ``custom_web_order``. A
+   canceled one is a person's decision and is never remade;
 6. its Sales Invoice, made at once (the E-Stop rule of 2026-11-18: invoiced at order);
-7. a ``Stripe Payment`` row for the PaymentIntent, linked to the invoice, then the invoice is
-   submitted and ``stripe_payments.core.reconcile.finalize_payment`` posts the Payment Entry into
-   Stripe Clearing, allocated to the invoice.
+7. a ``Stripe Payment`` row for the PaymentIntent, linked to the invoice, and the invoice's submit,
+   in ONE transaction; then ``stripe_payments.core.reconcile.finalize_payment`` posts the Payment
+   Entry into Stripe Clearing, allocated to the invoice.
 
 Careful about, in the order the code meets them:
 
 * **One run per order at a time.** A filelock keyed on the row serializes the webhook's job, the
-  poll's and the sweep's. Under it, each step looks for what it would make (the Sales Order by
+  poll's and the sweep's; a run that finds the lock held returns quietly, since the holder does
+  the work. Under it, each step looks for what it would make (the Sales Order by
   ``custom_web_order``, a unique field; the invoice by its order; the Stripe Payment by the
-  PaymentIntent) and adopts it. Running an order twice records it once.
-* **The Stripe Payment row exists before the invoice is submitted.** Submitting a Sales Invoice
-  runs autopay (``saved_methods.auto_charge_on_invoice_submit``), which charges an enrolled
-  customer's saved card unless an active Stripe Payment already covers the invoice. With the row
-  in place first, a web buyer who happens to be on autopay is never charged a second time, and the
-  shared payment guard (``card_element.invoice_payment_block``) refuses every Pay link for it.
+  PaymentIntent) and adopts it, and only this order's own Stripe Payment row is ever adopted.
+  Running an order twice records it once.
+* **One charge pays one order.** A PaymentIntent with no ``order_id``/``site_url`` metadata (made in
+  the Stripe Dashboard, by a Payment Link or by ERPNext's own Pay pages), one already carried by
+  another Web Order, Stripe Payment or Payment Entry, or one with a refund or a dispute on its
+  charge, goes to a person before any document exists. ``_stripe_intent_id`` is order meta a shop
+  manager can edit, so it is never trusted on its own.
+* **The Stripe Payment row exists before the invoice is submitted, in the same transaction.**
+  Submitting a Sales Invoice runs autopay (``saved_methods.auto_charge_on_invoice_submit``), which
+  charges an enrolled customer's saved card unless an active Stripe Payment already covers the
+  invoice. With the row in place first, a web buyer who happens to be on autopay is never charged a
+  second time, and the shared payment guard (``card_element.invoice_payment_block``) refuses every
+  Pay link for it. If the submit fails, the rollback takes the row too: a Processing row on a draft
+  invoice would fail ``poll_pending`` every hour.
 * **The payout stays balanced.** The store's charge lands in the same Stripe balance as every
   other. ``finalize_payment`` posts its Payment Entry into Stripe Clearing keyed on the
   PaymentIntent, so the payout Journal Entry that empties Clearing balances unchanged. Stripe's own
@@ -64,14 +79,18 @@ QUEUE = "short"
 # --- the row -----------------------------------------------------------------------------
 
 
-def ingest(store_order_id, source: str, store_status: str | None = None) -> str:
+def ingest(store_order_id, source: str, store_status: str | None = None) -> str | None:
 	"""Make sure a Web Order row exists for a store order, commit it, and queue it if it needs work.
 
-	Called by the webhook (as Guest) and the poll. Returns the row's name.
+	Called by the webhook (as Guest) and the poll. Returns the row's name, or None when the store
+	order is not worth a row yet (an abandoned or declined checkout: ``rules.ROW_WORTHY``). Such an
+	order gets its row when the store reports it again as paid.
 	"""
 	name = rules.web_order_name(store_order_id)
 	row = frappe.db.get_value(WO, name, ["status", "store_status"], as_dict=True)
 	if not row:
+		if not rules.worth_a_row({"status": store_status}):
+			return None
 		try:
 			frappe.get_doc(
 				{
@@ -92,7 +111,7 @@ def ingest(store_order_id, source: str, store_status: str | None = None) -> str:
 		if store_status in ("refunded", "cancelled") and row.store_status != store_status:
 			_store_changed_after_done(name, store_status)
 		return name
-	if row.status in rules.RETRYABLE:
+	if row.status in rules.REQUEUE_ON_CHANGE:
 		enqueue_process(name)
 	return name
 
@@ -139,22 +158,30 @@ def _as_administrator():
 
 
 def process(name: str, force: bool = False):
-	"""Background job: record one Web Order. Safe to run any number of times."""
-	from frappe.utils.synchronization import filelock
+	"""Background job: record one Web Order. Safe to run any number of times.
 
+	A lock timeout means another run of the same order holds the lock (two webhooks can both queue,
+	since ``deduplicate`` is checked when the job is queued). That run does the work; this one
+	returns without recording a failure.
+	"""
+	from frappe.utils import synchronization
+
+	lock_timeout = getattr(synchronization, "LockTimeoutError", None)
 	with _as_administrator():
 		try:
-			with filelock(f"web_store_order_{name}", timeout=60):
+			with synchronization.filelock(f"web_store_order_{name}", timeout=60):
 				_process(name, force=bool(force))
 		except Exception as exc:
+			if lock_timeout and isinstance(exc, lock_timeout):
+				return
 			_record_failure(name, exc)
 
 
 def _process(name: str, force: bool):
 	wo = frappe.get_doc(WO, name)
-	if wo.status in (rules.DONE, rules.IGNORED):
+	if wo.status == rules.DONE:
 		return
-	if wo.status == rules.REVIEW and not force:
+	if wo.status in (rules.REVIEW, rules.IGNORED) and not force:
 		return
 	settings = get_settings()
 	if not is_enabled(settings):
@@ -164,18 +191,24 @@ def _process(name: str, force: bool):
 	_record_order(wo, order)
 
 	state = rules.order_state(order)
-	if state == "waiting":
-		_set(wo, status=rules.WAITING)
-		return
-	if state != "paid":
+	if state == "unpaid":
 		if wo.sales_order:
 			_needs_review(wo, [f"The store shows this order as {order.get('status')} after it was recorded."])
 		else:
-			_set(
-				wo,
-				status=rules.IGNORED,
-				review_reason=f"The store shows it as {order.get('status')}; nothing was recorded.",
-			)
+			_set(wo, status=rules.NOT_PAID, review_reason=None)
+		return
+	if state == "refunded":
+		_needs_review(wo, ["The store shows this order as refunded. Nothing was recorded; check it by hand."])
+		return
+	if state == "unknown_paid":
+		_needs_review(
+			wo,
+			[f"The store shows the status \"{order.get('status')}\" with a paid date. Check what happened."],
+		)
+		return
+	refunds = rules.refund_reasons(order)
+	if refunds:
+		_needs_review(wo, refunds)
 		return
 
 	_set(wo, status=rules.PROCESSING)
@@ -200,9 +233,7 @@ def _process(name: str, force: bool):
 	if not sales_order:
 		return
 	invoice = _ensure_invoice(wo, sales_order)
-	payment = _ensure_stripe_payment(wo, order, customer, invoice, pi)
-	_submit(frappe.get_doc("Sales Invoice", invoice))
-	frappe.db.commit()
+	payment = _attach_payment_and_submit(wo, order, customer, invoice, pi)
 
 	from erpnext_enhancements.stripe_payments.core.reconcile import finalize_payment
 
@@ -315,13 +346,36 @@ def _verify_payment(wo, order, settings):
 		_needs_review(wo, ["The order carries no Stripe payment reference (_stripe_intent_id)."])
 		return None
 	pi = retrieve_payment_intent(pi_id)
-	problems = rules.payment_problems(pi, order, settings.get("store_url"))
+	problems = rules.payment_problems(pi, order, settings.get("store_url"), pi_id)
+	problems += rules.reuse_problems(pi_id, own_stripe_payment=wo.stripe_payment, **_uses_of(pi_id, wo.name))
 	if problems:
 		_needs_review(wo, problems)
 		return None
 	if wo.stripe_payment_intent != pi_id:
 		_set(wo, stripe_payment_intent=pi_id)
 	return pi
+
+
+def _uses_of(pi_id, web_order):
+	"""Every other place the PaymentIntent is already recorded, before any document is made."""
+	payment_entries = []
+	if frappe.db.has_column("Payment Entry", "custom_stripe_payment_intent"):
+		payment_entries = frappe.get_all(
+			"Payment Entry",
+			filters={"custom_stripe_payment_intent": pi_id, "docstatus": ["<", 2]},
+			pluck="name",
+		)
+	return {
+		"other_web_orders": frappe.get_all(
+			WO, filters={"stripe_payment_intent": pi_id, "name": ["!=", web_order]}, pluck="name"
+		),
+		"stripe_payments": frappe.get_all(
+			"Stripe Payment",
+			filters={"stripe_payment_intent": pi_id},
+			fields=["name", "sales_invoice", "payment_entry"],
+		),
+		"payment_entries": payment_entries,
+	}
 
 
 # --- step 4: the customer ----------------------------------------------------------------
@@ -352,7 +406,7 @@ def _customers_for_email(email):
 		from `tabContact` ct
 		join `tabDynamic Link` dl
 			on dl.parenttype = 'Contact' and dl.parent = ct.name and dl.link_doctype = 'Customer'
-		join `tabCustomer` c on c.name = dl.link_name
+		join `tabCustomer` c on c.name = dl.link_name and c.disabled = 0
 		where ct.email_id = %(email)s
 			or ct.name in (select ce.parent from `tabContact Email` ce where ce.email_id = %(email)s)
 		""",
@@ -540,6 +594,20 @@ def _ensure_sales_order(wo, order, settings, customer):
 		_submit(so)
 		_set(wo, sales_order=so.name)
 		return so.name
+	canceled = frappe.db.has_column("Sales Order", "custom_web_order") and frappe.db.get_value(
+		"Sales Order", {"custom_web_order": wo.name, "docstatus": 2}, "name"
+	)
+	if canceled:
+		# A person canceled this order's Sales Order. Its unique link still names the web order, so a
+		# new one could not be saved; and a cancel is a decision, not something to redo by itself.
+		_needs_review(
+			wo,
+			[
+				f"Sales Order {canceled} for this web order was canceled. Amend it in ERPNext, or ignore "
+				"this web order; the sync will not make another."
+			],
+		)
+		return None
 
 	so = build_sales_order(wo, order, settings, customer)
 	so.insert(ignore_permissions=True)
@@ -653,19 +721,36 @@ def _ensure_invoice(wo, sales_order):
 # --- step 7: the Stripe payment ----------------------------------------------------------
 
 
-def _ensure_stripe_payment(wo, order, customer, invoice, pi):
+def _attach_payment_and_submit(wo, order, customer, invoice, pi):
+	"""The Stripe Payment row, then the invoice's submit, in ONE transaction.
+
+	If the submit fails, the rollback takes the row with it: a Processing row left on a draft
+	invoice would make ``poll_pending`` fail on it every hour. The row is written first because the
+	submit runs autopay, which must see it.
+	"""
 	pi_id = pi.get("id")
 	existing = frappe.db.get_value(
 		"Stripe Payment", {"stripe_payment_intent": pi_id}, ["name", "sales_invoice"], as_dict=True
 	)
 	if existing:
-		if existing.sales_invoice and existing.sales_invoice != invoice:
+		# Only this order's own row, on this invoice, is ever adopted. _verify_payment sent anything
+		# else to a person; a row seen here otherwise appeared since, and is refused.
+		if existing.name != wo.stripe_payment or existing.sales_invoice != invoice:
 			raise ValueError(
-				f"PaymentIntent {pi_id} is already recorded against {existing.sales_invoice}, not {invoice}."
+				f"PaymentIntent {pi_id} is already recorded as {existing.name}"
+				f" (invoice {existing.sales_invoice or 'none'}), not on this web order's {invoice}."
 			)
-		_set(wo, stripe_payment=existing.name)
-		return frappe.get_doc("Stripe Payment", existing.name)
+		payment = frappe.get_doc("Stripe Payment", existing.name)
+	else:
+		payment = _new_stripe_payment(wo, order, customer, invoice, pi)
+		wo.db_set("stripe_payment", payment.name)
+	_submit(frappe.get_doc("Sales Invoice", invoice))
+	frappe.db.commit()
+	return payment
 
+
+def _new_stripe_payment(wo, order, customer, invoice, pi):
+	pi_id = pi.get("id")
 	latest = pi.get("latest_charge")
 	charge_id = latest.get("id") if isinstance(latest, dict) else latest
 	payment = frappe.get_doc(
@@ -683,5 +768,4 @@ def _ensure_stripe_payment(wo, order, customer, invoice, pi):
 		}
 	)
 	payment.insert(ignore_permissions=True)
-	_set(wo, stripe_payment=payment.name)
 	return payment

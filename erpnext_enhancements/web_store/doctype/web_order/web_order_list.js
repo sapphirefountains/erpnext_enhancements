@@ -9,7 +9,7 @@ frappe.listview_settings["Web Order"] = {
 			Ignored: "gray",
 			"Needs Review": "orange",
 			Error: "red",
-			"Waiting for Payment": "yellow",
+			"Not Paid": "yellow",
 		};
 		return [__(doc.status), tones[doc.status] || "blue", "status,=," + doc.status];
 	},

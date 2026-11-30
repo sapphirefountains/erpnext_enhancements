@@ -15,10 +15,13 @@ and packages cannot be pip-installed there. Only two calls exist, both GET:
 HTTPS. The query-string form (``?consumer_key=``) is never used: it lands in web server and
 Cloudflare logs.
 
-**No secret reaches a log or the Error Log.** A failure raises :class:`WooCommerceError` with the
-status code and WooCommerce's own message only, built ``from None`` so the frame that holds the
-credentials is not chained into a traceback (a bare re-raise out of a background job renders frame
-locals into the Error Log, and frappe's redaction misses most names).
+**No secret reaches a log or the Error Log.** A bare re-raise out of a background job renders the
+frame locals of every frame in the traceback into the Error Log, and frappe's redaction misses most
+names. ``from None`` only drops the chained exception; it does not drop the locals of a frame the
+exception passes through. So the credentials live only in :func:`_send`, and no exception ever leaves
+that frame: it deletes them and returns a failure message instead, and :func:`_get` raises
+:class:`WooCommerceError` (status code and WooCommerce's own message only) from a frame that never
+held them. :func:`_credentials` clears its locals before it raises too.
 """
 
 from __future__ import annotations
@@ -55,25 +58,37 @@ def _credentials(settings):
 	key = get_secret(settings, "consumer_key")
 	secret = get_secret(settings, "consumer_secret")
 	if not key or not secret:
+		key = secret = None
 		raise WooCommerceError("Web Store Settings has no WooCommerce REST key and secret.")
 	return key, secret
 
 
-def _get(settings, path: str, params=None):
-	base = _base_url(settings)
+def _send(settings, url, params):
+	"""``(response, None)``, or ``(None, message)`` on a transport failure. Never raises."""
 	try:
-		key, secret = _credentials(settings)
+		auth = _credentials(settings)
+	except WooCommerceError as exc:
+		return None, str(exc)
+	try:
 		response = requests.get(
-			f"{base}{path}",
+			url,
 			params=params or {},
-			auth=(key, secret),
+			auth=auth,
 			timeout=TIMEOUT,
 			headers={"Accept": "application/json", "User-Agent": "erpnext-web-store-sync"},
 		)
-	except WooCommerceError:
-		raise
+		failure = None
 	except requests.RequestException as exc:
-		raise WooCommerceError(f"The store did not answer: {type(exc).__name__}.") from None
+		response, failure = None, f"The store did not answer: {type(exc).__name__}."
+	finally:
+		del auth
+	return response, failure
+
+
+def _get(settings, path: str, params=None):
+	response, failure = _send(settings, f"{_base_url(settings)}{path}", params)
+	if failure:
+		raise WooCommerceError(failure)
 	if response.status_code >= 400:
 		raise WooCommerceError(_describe(response), status=response.status_code) from None
 	try:

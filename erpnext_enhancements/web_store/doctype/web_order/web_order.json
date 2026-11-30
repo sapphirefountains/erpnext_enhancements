@@ -54,7 +54,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Status",
-   "options": "Received\nProcessing\nWaiting for Payment\nNeeds Review\nError\nDone\nIgnored",
+   "options": "Received\nProcessing\nNot Paid\nNeeds Review\nError\nDone\nIgnored",
    "read_only": 1,
    "search_index": 1
   },
@@ -257,7 +257,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-30 12:00:00.000000",
+ "modified": "2026-11-30 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Web Store",
  "name": "Web Order",

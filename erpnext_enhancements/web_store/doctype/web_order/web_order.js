@@ -13,7 +13,8 @@ frappe.ui.form.on("Web Order", {
 		const finished = ["Done", "Ignored"].includes(doc.status);
 		frm.disable_save();
 
-		if (!finished) {
+		// Retry works on everything but Done, so a person can take back an Ignore.
+		if (doc.status !== "Done") {
 			frm.add_custom_button(__("Retry"), () => call(frm, "process_now", {}, __("Queued again.")));
 		}
 		if (!finished && !doc.sales_order) {
@@ -29,7 +30,7 @@ frappe.ui.form.on("Web Order", {
 			Ignored: "gray",
 			"Needs Review": "orange",
 			Error: "red",
-			"Waiting for Payment": "yellow",
+			"Not Paid": "yellow",
 		};
 		frm.page.set_indicator(__(doc.status), tones[doc.status] || "blue");
 		if (doc.status === "Needs Review" && doc.review_reason) {

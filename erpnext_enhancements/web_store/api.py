@@ -39,11 +39,15 @@ def _writable_order(name):
 
 @frappe.whitelist(methods=["POST"])
 def process_now(web_order: str):
-	"""Queue the order again now: the Retry button. Resets the attempt count."""
+	"""Queue the order again now: the Retry button. Resets the attempt count.
+
+	Works on every status but Done, Ignored included, so a person can take back an Ignore.
+	"""
 	doc = _writable_order(web_order)
-	if doc.status in (rules.DONE, rules.IGNORED):
-		frappe.throw(_("This web order is already {0}.").format(doc.status))
-	doc.db_set({"attempts": 0, "status": rules.RECEIVED if doc.status == rules.ERROR else doc.status})
+	if doc.status == rules.DONE:
+		frappe.throw(_("This web order is already recorded."))
+	status = rules.RECEIVED if doc.status in (rules.ERROR, rules.IGNORED, rules.NOT_PAID) else doc.status
+	doc.db_set({"attempts": 0, "status": status})
 	frappe.db.commit()
 	enqueue_process(doc.name, force=True)
 	return {"queued": True}

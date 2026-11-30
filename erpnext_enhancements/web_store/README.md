@@ -14,18 +14,25 @@ part 2 (TASK-2026-03305).
 
 1. **The row.** WooCommerce posts each created or updated order to
    `api.woocommerce_webhook`. The signature is checked, a **Web Order** row named `WOO-<order id>` is
-   inserted and committed, and only then is processing queued (`webhook.py`, `orders.ingest`).
-   The hourly poll (`tasks.poll_orders`) makes the same row for any paid order a webhook missed, and
-   the 10-minute sweep (`tasks.redrive`) re-queues any row a deploy's queue flush left behind.
+   inserted and committed, and only then is processing queued (`webhook.py`, `orders.ingest`). A
+   pending, failed or canceled checkout gets no row (`rules.ROW_WORTHY`); it gets one when the store
+   reports it paid. The hourly poll (`tasks.poll_orders`) makes the same row for any paid order a
+   webhook missed, and the 10-minute sweep (`tasks.redrive`) re-queues any in-flight or failed row a
+   deploy's queue flush left behind.
 2. **Processing** (`orders.process`, a background job, as Administrator, one run per order at a
    time):
-   - reads the order fresh from the store's REST API;
+   - reads the order fresh from the store's REST API. Unpaid there (pending, on-hold, failed,
+     canceled): **Not Paid**, which is not final; the store's next change re-queues it, because
+     WooCommerce reuses a declined order when the buyer tries their card again. Refunded,
+     part-refunded, or a status this code does not know on an order with a paid date: a person;
    - stops for a person when something is off (`rules.review_reasons`): not USD, not paid through
      the Stripe checkout, a SKU that is not a sellable ERPNext item, a fee line, a price that is not
      a whole cent per unit, shipping or tax with no item or account to record it on;
-   - checks the Stripe PaymentIntent is this order's payment: succeeded, in USD, for the order's
-     total, naming this order and this website (`rules.payment_problems`), before anything is
-     created;
+   - checks the Stripe PaymentIntent before anything is created (`rules.payment_problems`,
+     `rules.reuse_problems`): the id well formed and the one Stripe answers with; succeeded, in USD,
+     for the order's total; its metadata **required** to name this order number and this website;
+     no refund and no dispute on its charge; and not already carried by another Web Order, another
+     Stripe Payment row or a Payment Entry;
    - matches or creates the Customer (`rules.customer_decision`, plan D6). A person's email on one
      Individual customer is used; a new buyer gets a new Individual customer in their state's
      Territory, with a Contact and the order's addresses. A buyer who typed a company name, an email
@@ -33,34 +40,45 @@ part 2 (TASK-2026-03305).
    - submits a **Sales Order** at the price the buyer paid (`price_list_rate` equal to the rate,
      pricing rules off), carrying `po_no` "Web order <n>", the fulfillment method, one Actual tax
      row and `custom_web_order`. If it would not total what Stripe charged, to the cent, it is not
-     submitted;
+     submitted. If a person canceled this web order's Sales Order, no new one is made: the order
+     goes to a person (amend the canceled one in ERPNext, or ignore the web order);
    - makes its **Sales Invoice** at once (the E-Stop rule of 2026-11-18: invoiced at order);
    - writes a **Stripe Payment** row (channel Web Store) for the PaymentIntent, linked to the
-     invoice, submits the invoice, and posts the Payment Entry into Stripe Clearing through
-     `stripe_payments.core.reconcile.finalize_payment`.
+     invoice, and submits the invoice, in one transaction; then posts the Payment Entry into Stripe
+     Clearing through `stripe_payments.core.reconcile.finalize_payment`.
+
+**Statuses:** Received and Processing (in flight), Not Paid (the store says unpaid; not final),
+Needs Review (a person), Error (retried by the sweep up to five times), Done, and Ignored (only a
+person's choice; Retry takes it back).
 
 Submitting the Sales Order runs the product fulfillment hooks as for any product order: a configured
 E-Stop ships from tested shelf stock or gets its Work Order (`product_fulfillment/`).
 
 ## What it is careful about
 
-- **The Stripe Payment row exists before the invoice is submitted.** Submitting an invoice runs
-  autopay, which would charge an enrolled buyer's saved card again unless an active Stripe Payment
-  covers the invoice. The row is also what the shared payment guard reads, so no Pay link can charge
-  a web order twice.
+- **One charge pays one order.** `_stripe_intent_id` is order meta a shop manager (or a compromised
+  WordPress account) can edit, so it is never trusted on its own: the PaymentIntent must name this
+  order and this site in its own metadata, and must not already be recorded anywhere else.
+- **The Stripe Payment row exists before the invoice is submitted, in the same transaction.**
+  Submitting an invoice runs autopay, which would charge an enrolled buyer's saved card again unless
+  an active Stripe Payment covers the invoice. The row is also what the shared payment guard reads,
+  so no Pay link can charge a web order twice. A failed submit rolls the row back with it.
 - **The payout stays balanced.** Every web charge lands in Sapphire's one Stripe balance. Its
   Payment Entry goes into Stripe Clearing keyed on the PaymentIntent, so the payout Journal Entry
   that empties Clearing balances. Stripe's own `payment_intent.succeeded` event, which the Stripe
   module ignored for website charges until this row existed, now reaches the same entry and posts
   nothing twice.
-- **Running an order twice records it once.** A filelock serializes the runs; each step looks for
-  what it would make before making it; the Sales Order link is unique.
+- **Running an order twice records it once.** A filelock serializes the runs (a run that finds it
+  held returns quietly); each step looks for what it would make before making it; the Sales Order
+  link is unique.
 - **The webhook body is not trusted for what was bought**, signed or not: processing reads the
   order from the store. No webhook secret configured means every delivery is refused.
 - **Web Store Settings is never written by code.** It is a Single; the sync keeps its state on the
   Web Order rows (see `settings.py`).
 - **Secrets stay out of logs.** The REST key and secret travel as HTTP Basic, never in a query
-  string, and client errors are raised `from None` with the status and WooCommerce's message only.
+  string. They live only in `client._send`, which never lets an exception out and clears them, so no
+  frame of a client error's traceback holds them (a job's uncaught exception renders every frame's
+  locals into the Error Log).
 
 ## Files
 

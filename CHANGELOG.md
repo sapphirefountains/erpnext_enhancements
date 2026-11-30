@@ -25,21 +25,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     committed inside the request, and only then is processing queued. A deploy flushes both Redis
     instances and destroys queued jobs; it cannot destroy the row. An hourly poll asks the store for
     every order modified in the last two days and makes the row for any paid one a webhook missed,
-    and a 10-minute sweep re-queues any row not finished and untouched for ten minutes, up to five
-    failed attempts. WooCommerce's unsigned delivery test is answered 200, because it will not
-    activate a webhook whose test fails; a switched-off sync answers 200 "ignored", because
-    WooCommerce switches a webhook off after repeated failures.
-  - **Processing reads the order from the store, never the webhook body,** and stops for a person
-    (Needs Review, with the reasons in plain sentences, and one alert to Accounts Managers) when the
-    order is not in USD, was not paid through the Stripe checkout, carries a SKU that is not an
-    enabled, sellable ERPNext item, has a fee line, has a line that does not come to a whole cent per
-    unit, or charged shipping or tax with no item or account set to record it on. The Web Order form
-    has Retry, Use a Customer, Create New Customer and Ignore This Order.
-  - **The Stripe payment is checked before anything is created.** The PaymentIntent comes from the
-    order's `_stripe_intent_id` meta, which WooCommerce's official Stripe plugin writes (its
-    `transaction_id` is the charge, not the PaymentIntent). It must have succeeded, in USD, for the
-    order's total to the cent, and its metadata must name this order number and this website.
-  - **The customer (D6).** An email on one Individual customer's contact is used. A new buyer gets a
+    and a 10-minute sweep re-queues any in-flight or failed row untouched for ten minutes, up to five
+    failed attempts. A pending, failed or canceled checkout gets no row, from either path, so
+    abandoned carts and card testers do not fill the list; it gets one when the store reports it
+    paid. WooCommerce's unsigned delivery test is answered 200, because it will not activate a
+    webhook whose test fails; a switched-off sync answers 200 "ignored", because WooCommerce
+    switches a webhook off after repeated failures.
+  - **Processing reads the order from the store, never the webhook body.** An order the store calls
+    unpaid (pending, on-hold, failed, canceled) is **Not Paid**, which is not final: WooCommerce
+    reuses a declined order when the buyer tries their card again, so the store's next change
+    re-queues it. **Ignored** is final and only ever a person's choice (and Retry takes it back). A
+    refunded or part-refunded order, or a status this code does not know on an order with a paid
+    date, goes to a person rather than being dropped or booked at its full total. Processing also
+    stops for a person (Needs Review, with the reasons in plain sentences, and one alert to Accounts
+    Managers) when the order is not in USD, was not paid through the Stripe checkout, carries a SKU
+    that is not an enabled, sellable ERPNext item, has a fee line, has a line that does not come to a
+    whole cent per unit, or charged shipping or tax with no item or account set to record it on. The
+    Web Order form has Retry, Use a Customer, Create New Customer and Ignore This Order.
+  - **One charge pays one order, checked before anything is created.** The PaymentIntent comes from
+    the order's `_stripe_intent_id` meta, which WooCommerce's official Stripe plugin writes (its
+    `transaction_id` is the charge, not the PaymentIntent); only a well-formed `pi_` id counts, and
+    Stripe must answer with that same PaymentIntent. It must have succeeded, in USD, for the order's
+    total to the cent; its own metadata is **required** to name this order number and this website
+    (a PaymentIntent from the Stripe Dashboard, a Payment Link or ERPNext's Pay pages has neither);
+    its charge must carry no refund and no dispute; and it must not already be on another Web Order,
+    another Stripe Payment row or a Payment Entry. Order meta is something a shop manager, or a
+    compromised WordPress account, can edit, so it is never trusted on its own.
+  - **The customer (D6).** An email on one enabled Individual customer's contact is used. A new buyer gets a
     new Individual customer in their state's Territory, with a Contact and the order's addresses. A
     buyer who typed a company name, an email on a company customer or on several customers, and an
     email that belongs to a staff account all go to a person: a portal account shows every customer
@@ -51,21 +63,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     shipping), one Actual tax row for what the website charged, rounding off, and a new
     `Sales Order.custom_web_order` link, unique and no_copy, so a second Sales Order for one web order
     cannot be saved. If it would not total what Stripe charged, to the cent, it is not submitted.
-    Its Sales Invoice is made at once. A configured E-Stop on the order goes through product
-    fulfillment as any product order does.
+    If a person canceled the web order's Sales Order, the sync makes no new one (the canceled one
+    still holds the unique link, and a cancel is a decision): the order goes to a person, to amend
+    the canceled order in ERPNext or ignore the web order. Its Sales Invoice is made at once. A
+    configured E-Stop on the order goes through product fulfillment as any product order does.
   - **The payment, without a second charge or a short payout.** A **Stripe Payment** row (new channel
     **Web Store**) is written for the PaymentIntent and linked to the invoice **before** the invoice is
-    submitted: submitting an invoice runs autopay, which would charge an enrolled buyer's saved card
-    again unless an active Stripe Payment covers it, and the shared payment guard reads the same row,
-    so no Pay link can charge a web order twice. The invoice is then submitted and
-    `stripe_payments.core.reconcile.finalize_payment` posts the Payment Entry into Stripe Clearing,
+    submitted, in the same transaction: submitting an invoice runs autopay, which would charge an
+    enrolled buyer's saved card again unless an active Stripe Payment covers it, and the shared
+    payment guard reads the same row, so no Pay link can charge a web order twice; if the submit
+    fails, the rollback takes the row too, so no Processing row is left on a draft invoice for
+    `poll_pending` to fail on every hour. Only this order's own row, on this invoice, is ever adopted
+    on a retry. `stripe_payments.core.reconcile.finalize_payment` then posts the Payment Entry into Stripe Clearing,
     allocated to the invoice and keyed on the PaymentIntent, so the payout Journal Entry that empties
     Clearing balances. Stripe's own `payment_intent.succeeded` event for a website charge, which the
     Stripe module received and ignored until now, matches the row and posts nothing twice.
   - **Safe to run twice.** A filelock per order serializes the webhook's job, the poll's and the
-    sweep's; each step looks for what it would make (the Sales Order by its unique link, the invoice
-    by its order, the Stripe Payment by the PaymentIntent) before making it. Jobs run as
-    Administrator inside the worker; nothing switches user in a web request.
+    sweep's, and a run that finds it held returns without recording a failure (two webhooks can both
+    queue, since de-duplication is checked when a job is queued); each step looks for what it would
+    make (the Sales Order by its unique link, the invoice by its order, the Stripe Payment by the
+    PaymentIntent) before making it. Jobs run as Administrator inside the worker; nothing switches
+    user in a web request.
   - **Web Store Settings** (System Manager writes, Accounts Manager reads): the master switch (off as
     shipped), the store address, the WooCommerce REST key and secret and the webhook secret as
     Password fields, the company, the Website price list, the ship-from warehouse, days to deliver,
@@ -74,10 +92,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     customers. The page lists the set-up steps and has **Test Connection**. Code never writes a field
     of it: the sync's state lives on the Web Order rows.
   - The REST key and secret go as HTTP Basic, never in a query string (which lands in server and
-    Cloudflare logs), and client errors are raised `from None` with the HTTP status and WooCommerce's
-    message only, so no credential reaches a traceback or the Error Log.
-- Tests: `test_web_store_rules` (30, plain Python) and `test_web_store_wiring` (27, on a frappe
-  stub), each its own CI step. The webhook endpoint is in the guest endpoint register.
+    Cloudflare logs). They live only in one client function that never lets an exception out and
+    clears them, so no frame of a client error's traceback holds them: a background job's uncaught
+    exception renders every frame's locals into the Error Log, and `raise ... from None` does not
+    drop the locals of a frame the exception passed through.
+- Tests: `test_web_store_rules` (40, plain Python) and `test_web_store_wiring` (42, on a frappe
+  stub), each its own CI step. The webhook endpoint is in the guest endpoint register, and Web Store
+  Settings is in `test_settings_write_roles`' reviewed list (System Manager only).
 
 ### Changed
 
@@ -98,6 +119,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stopping ERPNext's server; allow it through for `/wp-json/wc/`.
 - Creating a customer runs the Customer hooks as any new customer does, including the Drive folder
   where that feature is switched on.
+- **The configured E-Stop Item does not exist on prod yet** (no configuration has been saved; only
+  the generic `PDT-0040`), so until it is generated an order for `PDT-0040-1-1-1-2-0` goes to a person
+  with "not an enabled, sellable ERPNext item". On 2026-11-30 prod had no customer enrolled in
+  autopay, and two email addresses each on more than one Customer (those buyers go to a person).
 
 ## [1.847.1] - 2026-11-30
 

@@ -35,31 +35,43 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from urllib.parse import urlparse
 
 # --- statuses ----------------------------------------------------------------------------
 
-#: Web Order statuses. Received and Processing are in flight; Waiting for Payment is an order the
-#: store has not been paid for yet (on-hold, pending); Needs Review waits for a person; Error is a
-#: failure the sweep retries up to MAX_ATTEMPTS; Done and Ignored are final.
+#: Web Order statuses.
+#: * Received and Processing are in flight.
+#: * Not Paid: the store says the order is unpaid (pending, on-hold, failed, canceled). It is NOT
+#:   final: WooCommerce reuses the same order when a declined buyer tries again, so the next webhook
+#:   or poll that sees it change re-queues it.
+#: * Needs Review waits for a person. Error is a failure the sweep retries up to MAX_ATTEMPTS.
+#: * Done is final. Ignored is final too, and only ever a person's decision (the form's Ignore button).
 RECEIVED = "Received"
 PROCESSING = "Processing"
-WAITING = "Waiting for Payment"
+NOT_PAID = "Not Paid"
 REVIEW = "Needs Review"
 ERROR = "Error"
 DONE = "Done"
 IGNORED = "Ignored"
-STATUSES = (RECEIVED, PROCESSING, WAITING, REVIEW, ERROR, DONE, IGNORED)
+STATUSES = (RECEIVED, PROCESSING, NOT_PAID, REVIEW, ERROR, DONE, IGNORED)
 
-#: The sweep re-drives these. Needs Review waits for a person; Done and Ignored are final.
-RETRYABLE = (RECEIVED, PROCESSING, WAITING, ERROR)
+#: The 10-minute sweep re-drives these. Not Paid is left to the store's own next change (a webhook
+#: or the poll), so an abandoned checkout is not re-read every ten minutes for two weeks.
+RETRYABLE = (RECEIVED, PROCESSING, ERROR)
+#: A webhook or the poll re-queues these when the store reports the order again.
+REQUEUE_ON_CHANGE = (RECEIVED, PROCESSING, NOT_PAID, ERROR)
 #: After this many failed runs an order stops retrying and waits for a person's Retry.
 MAX_ATTEMPTS = 5
 
-#: WooCommerce order statuses worth a Web Order row when the poll finds them. A pending or failed
-#: checkout is a cart someone abandoned, and would only clutter the list.
+#: WooCommerce order statuses worth a NEW Web Order row, from the webhook or the poll. A pending or
+#: failed checkout is a cart someone abandoned (or a card tester) and would only clutter the list;
+#: if it is paid later, the store's next change arrives as "processing" and makes the row then.
 ROW_WORTHY = frozenset({"processing", "completed", "on-hold", "refunded"})
+
+#: A Stripe PaymentIntent id, and nothing else: letters and digits after ``pi_``.
+PI_PATTERN = re.compile(r"^pi_[A-Za-z0-9]+$")
 
 # --- fulfillment, matching product_fulfillment.shipping_rules ------------------------------
 
@@ -159,13 +171,10 @@ def meta_value(order: dict, key: str):
 
 
 def payment_intent_id(order: dict) -> str | None:
-	"""The Stripe PaymentIntent the store charged, or None."""
-	value = meta_value(order, "_stripe_intent_id")
-	if isinstance(value, str) and value.startswith("pi_"):
-		return value
-	txn = order.get("transaction_id")
-	if isinstance(txn, str) and txn.startswith("pi_"):
-		return txn
+	"""The Stripe PaymentIntent the store charged, or None. Only a well-formed ``pi_`` id counts."""
+	for value in (meta_value(order, "_stripe_intent_id"), order.get("transaction_id")):
+		if isinstance(value, str) and PI_PATTERN.match(value):
+			return value
 	return None
 
 
@@ -174,19 +183,27 @@ def is_stripe(order: dict) -> bool:
 	return str(order.get("payment_method") or "").startswith("stripe")
 
 
+#: Store statuses that mean "not paid (yet)". None is final on our side: a failed order is the one
+#: WooCommerce reuses when the buyer tries their card again.
+UNPAID_STATUSES = frozenset({"pending", "on-hold", "failed", "cancelled", "trash", "checkout-draft"})
+
+
 def order_state(order: dict) -> str:
-	"""``paid``, ``waiting``, ``refunded``, ``canceled`` or ``other``."""
+	"""``paid``, ``unpaid``, ``refunded`` or ``unknown_paid``.
+
+	``unknown_paid`` is a status this code does not know (a plugin's own, say) on an order that
+	carries a paid date: money may have changed hands, so a person looks rather than the order
+	being dropped. A status it does not know without a paid date is ``unpaid``.
+	"""
 	status = str(order.get("status") or "").lower()
 	paid_on = order.get("date_paid_gmt") or order.get("date_paid")
 	if status in ("processing", "completed"):
-		return "paid" if paid_on else "waiting"
-	if status in ("pending", "on-hold"):
-		return "waiting"
+		return "paid" if paid_on else "unpaid"
 	if status == "refunded":
 		return "refunded"
-	if status in ("cancelled", "failed", "trash", "checkout-draft"):
-		return "canceled"
-	return "other"
+	if status in UNPAID_STATUSES:
+		return "unpaid"
+	return "unknown_paid" if paid_on else "unpaid"
 
 
 def worth_a_row(order: dict) -> bool:
@@ -368,26 +385,93 @@ def tax_row(order: dict, account: str | None) -> dict | None:
 	}
 
 
-def payment_problems(pi: dict, order: dict, store_url: str) -> list[str]:
-	"""Why the Stripe PaymentIntent is not this order's payment; [] when it is."""
+def refund_reasons(order: dict) -> list[str]:
+	"""A refund the store already shows on the order. Its total stays at the full amount (and so does
+	Stripe's ``amount_received``), so recording it as it stands would book money given back."""
+	refunded = sum(
+		(abs(money(r.get("total"))) for r in order.get("refunds") or [] if isinstance(r, dict)), Decimal(0)
+	)
+	if refunded > 0:
+		return [
+			f"The store shows ${float(refunded):,.2f} refunded on this order. Record it by hand, with the refund."
+		]
+	return []
+
+
+def payment_problems(pi: dict, order: dict, store_url: str, pi_id: str) -> list[str]:
+	"""Why the Stripe PaymentIntent is not this order's payment; [] when it is.
+
+	Every binding is required, not checked only when present: a PaymentIntent from the Stripe
+	Dashboard, a Payment Link or ERPNext's own Pay pages carries no ``order_id`` or ``site_url``, and
+	an order whose ``_stripe_intent_id`` was pointed at one (by a shop manager's mistake or a
+	compromised WordPress account) must not be recorded as paid by it.
+	"""
+	pi = pi or {}
 	problems = []
-	if (pi or {}).get("status") != "succeeded":
+	if (
+		pi.get("object") != "payment_intent"
+		or pi.get("id") != pi_id
+		or not PI_PATTERN.match(str(pi_id or ""))
+	):
+		problems.append("Stripe did not answer with the PaymentIntent the order names.")
+	if pi.get("status") != "succeeded":
 		problems.append(f"The Stripe payment is {pi.get('status') or 'missing'}, not succeeded.")
-	if str((pi or {}).get("currency") or "").lower() != "usd":
+	if str(pi.get("currency") or "").lower() != "usd":
 		problems.append("The Stripe payment is not in USD.")
-	received = int((pi or {}).get("amount_received") or 0)
+	received = int(pi.get("amount_received") or 0)
 	if received != cents(order.get("total")):
 		problems.append(
 			f"Stripe received ${received / 100:,.2f} but the order total is ${float(money(order.get('total'))):,.2f}."
 		)
-	metadata = (pi or {}).get("metadata") or {}
+	metadata = pi.get("metadata") or {}
 	number = str(order.get("number") or order.get("id") or "")
-	if metadata.get("order_id") and str(metadata.get("order_id")) != number:
+	if not metadata.get("order_id"):
+		problems.append("The Stripe payment names no website order, so it is not this order's checkout.")
+	elif str(metadata.get("order_id")) != number:
 		problems.append(f"The Stripe payment belongs to order {metadata.get('order_id')}, not {number}.")
 	if (
-		metadata.get("site_url")
-		and store_url
-		and store_host(metadata.get("site_url")) != store_host(store_url)
+		not metadata.get("site_url")
+		or not store_url
+		or store_host(metadata.get("site_url")) != store_host(store_url)
 	):
-		problems.append("The Stripe payment was made on another website.")
+		problems.append("The Stripe payment was not made on this website.")
+	charge = pi.get("latest_charge")
+	if not isinstance(charge, dict):
+		problems.append("Stripe did not return the charge, so refunds and disputes could not be checked.")
+	else:
+		if int(charge.get("amount_refunded") or 0) > 0 or charge.get("refunded"):
+			problems.append(
+				f"Stripe shows ${int(charge.get('amount_refunded') or 0) / 100:,.2f} already refunded on this charge."
+			)
+		if charge.get("disputed"):
+			problems.append("The charge is disputed in Stripe.")
+	return problems
+
+
+def reuse_problems(
+	pi_id: str, *, own_stripe_payment, other_web_orders, stripe_payments, payment_entries
+) -> list[str]:
+	"""Where else the PaymentIntent is already used; [] when only this web order uses it.
+
+	``other_web_orders``: names of other Web Orders carrying it. ``stripe_payments``: Stripe Payment
+	rows with it, as ``{name, sales_invoice, payment_entry}``. ``payment_entries``: live Payment
+	Entries keyed on it. Only this order's own Stripe Payment row, and that row's own Payment Entry,
+	are allowed: anything else means one charge would pay two things.
+	"""
+	problems = []
+	for name in other_web_orders or ():
+		problems.append(f"Stripe payment {pi_id} is already on web order {name}.")
+	own_entry = None
+	for row in stripe_payments or ():
+		if own_stripe_payment and row.get("name") == own_stripe_payment:
+			own_entry = row.get("payment_entry")
+			continue
+		problems.append(
+			f"Stripe payment {pi_id} is already recorded as {row.get('name')}"
+			f"{' for ' + row['sales_invoice'] if row.get('sales_invoice') else ''}."
+		)
+	for name in payment_entries or ():
+		if own_entry and name == own_entry:
+			continue
+		problems.append(f"Stripe payment {pi_id} already has Payment Entry {name}.")
 	return problems

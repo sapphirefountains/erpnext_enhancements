@@ -65,4 +65,6 @@ def handle():
 	from erpnext_enhancements.web_store import orders
 
 	name = orders.ingest(store_order_id, source="Webhook", store_status=payload.get("status"))
+	if not name:
+		return {"status": "ignored", "reason": "Not paid yet; a row is made when the store reports it paid."}
 	return {"status": "success", "web_order": name}

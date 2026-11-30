@@ -32,8 +32,8 @@ ORDER = {
 	"prices_include_tax": False,
 	"discount_total": "0.00",
 	"shipping_total": "45.00",
-	"total_tax": "127.82",
-	"total": "2178.06",
+	"total_tax": "119.97",
+	"total": "2039.47",
 	"payment_method": "stripe",
 	"payment_method_title": "Credit Card (Stripe)",
 	"transaction_id": "ch_3Test0000000000000000001",
@@ -64,13 +64,14 @@ ORDER = {
 			"name": "Stillwater E-Stop",
 			"sku": "PDT-0040-1-1-1-2-0",
 			"quantity": 1,
-			"total": "2005.24",
-			"price": 2005.24,
+			"total": "1874.50",
+			"price": 1874.5,
 		}
 	],
 	"shipping_lines": [{"method_id": "flat_rate", "method_title": "Parcel shipping", "total": "45.00"}],
-	"tax_lines": [{"rate_code": "US-UT-TAX-1", "label": "UT Tax", "tax_total": "127.82"}],
+	"tax_lines": [{"rate_code": "US-UT-TAX-1", "label": "UT Tax", "tax_total": "119.97"}],
 	"fee_lines": [],
+	"refunds": [],
 	"meta_data": [
 		{"key": "_stripe_customer_id", "value": "cus_Test"},
 		{"key": "_stripe_intent_id", "value": "pi_3Test0000000000000000001"},
@@ -82,9 +83,14 @@ PI = {
 	"object": "payment_intent",
 	"status": "succeeded",
 	"currency": "usd",
-	"amount_received": 217806,
+	"amount_received": 203947,
 	"metadata": {"order_id": "4123", "site_url": "https://www.sapphirefountains.com"},
-	"latest_charge": {"id": "ch_3Test0000000000000000001"},
+	"latest_charge": {
+		"id": "ch_3Test0000000000000000001",
+		"amount_refunded": 0,
+		"refunded": False,
+		"disputed": False,
+	},
 }
 
 STORE = "https://www.sapphirefountains.com"
@@ -100,13 +106,13 @@ def order(**changes):
 class Money(unittest.TestCase):
 	def test_cents_round_half_up_through_decimal(self):
 		self.assertEqual(rules.cents("0.285"), 29)  # round(0.285 * 100) gives 28
-		self.assertEqual(rules.cents("2178.06"), 217806)
+		self.assertEqual(rules.cents("2039.47"), 203947)
 		self.assertEqual(rules.cents(None), 0)
 		self.assertEqual(rules.cents("not money"), 0)
 
 	def test_totals_match_is_to_the_cent(self):
-		self.assertTrue(rules.totals_match(2178.06, "2178.06"))
-		self.assertFalse(rules.totals_match(2178.05, "2178.06"))
+		self.assertTrue(rules.totals_match(2039.47, "2039.47"))
+		self.assertFalse(rules.totals_match(2039.46, "2039.47"))
 
 	def test_unit_rate_refuses_a_fraction_of_a_cent(self):
 		self.assertEqual(rules.unit_rate({"quantity": 2, "total": "40.00"}), Decimal("20.00"))
@@ -143,16 +149,43 @@ class ReadingAnOrder(unittest.TestCase):
 		self.assertIsNone(rules.payment_intent_id(no_meta))  # transaction_id is a charge (ch_)
 		self.assertEqual(rules.payment_intent_id(order(meta_data=[], transaction_id="pi_X")), "pi_X")
 
+	def test_only_a_well_formed_payment_intent_id_counts(self):
+		for bad in ("pi_", "pi_abc def", "pi_abc/../x", "pi_abc;drop", "PI_abc", "seti_abc"):
+			with self.subTest(bad):
+				o = order(meta_data=[{"key": "_stripe_intent_id", "value": bad}], transaction_id="ch_1")
+				self.assertIsNone(rules.payment_intent_id(o))
+
 	def test_paid_needs_a_paid_date(self):
 		self.assertEqual(rules.order_state(ORDER), "paid")
 		self.assertEqual(rules.order_state(order(status="completed")), "paid")
 		self.assertEqual(
-			rules.order_state(order(status="completed", date_paid=None, date_paid_gmt=None)), "waiting"
+			rules.order_state(order(status="completed", date_paid=None, date_paid_gmt=None)), "unpaid"
 		)
-		self.assertEqual(rules.order_state(order(status="on-hold")), "waiting")
 		self.assertEqual(rules.order_state(order(status="refunded")), "refunded")
-		self.assertEqual(rules.order_state(order(status="cancelled")), "canceled")
-		self.assertEqual(rules.order_state(order(status="failed")), "canceled")
+
+	def test_store_side_unpaid_states_are_unpaid_not_final(self):
+		# A declined card leaves the order "failed", and WooCommerce reuses that same order when the
+		# buyer tries again: it must stay re-queueable, never be dropped.
+		for status in ("pending", "on-hold", "failed", "cancelled", "checkout-draft"):
+			with self.subTest(status):
+				self.assertEqual(
+					rules.order_state(order(status=status, date_paid=None, date_paid_gmt=None)), "unpaid"
+				)
+		self.assertNotIn(rules.NOT_PAID, (rules.DONE, rules.IGNORED))
+		self.assertIn(rules.NOT_PAID, rules.REQUEUE_ON_CHANGE)
+		self.assertNotIn(rules.NOT_PAID, rules.RETRYABLE)  # the sweep leaves it to the store's next change
+
+	def test_an_unknown_status_with_a_paid_date_goes_to_a_person(self):
+		self.assertEqual(rules.order_state(order(status="wc-shipped-by-plugin")), "unknown_paid")
+		self.assertEqual(
+			rules.order_state(order(status="wc-shipped-by-plugin", date_paid=None, date_paid_gmt=None)),
+			"unpaid",
+		)
+
+	def test_refunds_on_the_order_are_named(self):
+		self.assertEqual(rules.refund_reasons(ORDER), [])
+		reasons = rules.refund_reasons(order(refunds=[{"id": 9, "total": "-45.00"}]))
+		self.assertTrue(reasons and "$45.00 refunded" in reasons[0])
 
 	def test_poll_makes_rows_only_for_orders_worth_one(self):
 		self.assertTrue(rules.worth_a_row(ORDER))
@@ -187,7 +220,7 @@ class ReadingAnOrder(unittest.TestCase):
 	def test_summary(self):
 		out = rules.summary(ORDER)
 		self.assertEqual(out["store_order_number"], "4123")
-		self.assertEqual(out["order_total"], 2178.06)
+		self.assertEqual(out["order_total"], 2039.47)
 		self.assertEqual(out["fulfillment"], rules.CARRIER)
 		self.assertEqual(out["order_date"], "2026-12-08")
 
@@ -271,7 +304,7 @@ class WhatToBuild(unittest.TestCase):
 		lines = rules.sales_order_lines(ORDER, "SRV-105")
 		self.assertEqual(
 			[(row["item_code"], row["qty"], row["rate"]) for row in lines],
-			[("PDT-0040-1-1-1-2-0", 1.0, 2005.24), ("SRV-105", 1.0, 45.0)],
+			[("PDT-0040-1-1-1-2-0", 1.0, 1874.5), ("SRV-105", 1.0, 45.0)],
 		)
 		self.assertEqual(lines[1]["web_line"], "Parcel shipping")
 
@@ -282,7 +315,7 @@ class WhatToBuild(unittest.TestCase):
 	def test_one_actual_tax_row(self):
 		row = rules.tax_row(ORDER, "25010 - Sales Tax Agency Payable - SF")
 		self.assertEqual(row["charge_type"], "Actual")
-		self.assertEqual(row["tax_amount"], 127.82)
+		self.assertEqual(row["tax_amount"], 119.97)
 		self.assertIn("UT Tax", row["description"])
 		self.assertIsNone(rules.tax_row(order(total_tax="0.00"), "X"))
 
@@ -293,28 +326,83 @@ class WhatToBuild(unittest.TestCase):
 		self.assertTrue(rules.totals_match(total, ORDER["total"]))
 
 
+PI_ID = PI["id"]
+
+
 class PaymentProblems(unittest.TestCase):
+	def problems(self, pi, pi_id=PI_ID):
+		return rules.payment_problems(pi, ORDER, STORE, pi_id)
+
 	def test_the_orders_own_payment_passes(self):
-		self.assertEqual(rules.payment_problems(PI, ORDER, STORE), [])
+		self.assertEqual(self.problems(PI), [])
 
 	def test_a_bare_host_and_www_are_one_site(self):
 		pi = dict(PI, metadata={"order_id": "4123", "site_url": "https://sapphirefountains.com/"})
-		self.assertEqual(rules.payment_problems(pi, ORDER, STORE), [])
+		self.assertEqual(self.problems(pi), [])
 
 	def test_each_mismatch_is_named(self):
+		charge = PI["latest_charge"]
 		cases = {
 			"not succeeded": dict(PI, status="requires_payment_method"),
 			"not in USD": dict(PI, currency="eur"),
-			"Stripe received": dict(PI, amount_received=217805),
-			"belongs to order 999": dict(PI, metadata={"order_id": "999"}),
-			"another website": dict(
+			"Stripe received": dict(PI, amount_received=203946),
+			"belongs to order 999": dict(PI, metadata={"order_id": "999", "site_url": STORE}),
+			"not made on this website": dict(
 				PI, metadata={"order_id": "4123", "site_url": "https://elsewhere.example"}
 			),
+			"already refunded": dict(PI, latest_charge=dict(charge, amount_refunded=4500)),
+			"disputed": dict(PI, latest_charge=dict(charge, disputed=True)),
+			"could not be checked": dict(PI, latest_charge="ch_3Test0000000000000000001"),
 		}
 		for needle, pi in cases.items():
 			with self.subTest(needle):
-				problems = rules.payment_problems(pi, ORDER, STORE)
+				problems = self.problems(pi)
 				self.assertTrue(any(needle in p for p in problems), problems)
+
+	def test_the_binding_is_required_not_only_checked_when_present(self):
+		# A PaymentIntent from the Stripe Dashboard, a Payment Link or ERPNext's own Pay pages has no
+		# order_id or site_url. Pointing an order's _stripe_intent_id at one must not pass.
+		bare = dict(PI, metadata={})
+		problems = self.problems(bare)
+		self.assertTrue(any("names no website order" in p for p in problems), problems)
+		self.assertTrue(any("not made on this website" in p for p in problems), problems)
+		no_site = dict(PI, metadata={"order_id": "4123"})
+		self.assertTrue(any("not made on this website" in p for p in self.problems(no_site)))
+
+	def test_stripe_must_answer_with_the_named_payment_intent(self):
+		self.assertTrue(self.problems(dict(PI, object="charge")))
+		self.assertTrue(self.problems(PI, pi_id="pi_other"))
+		self.assertTrue(self.problems(dict(PI, id="pi_bad id"), pi_id="pi_bad id"))
+
+
+class ReuseProblems(unittest.TestCase):
+	def reuse(self, own=None, web_orders=(), payments=(), entries=()):
+		return rules.reuse_problems(
+			PI_ID,
+			own_stripe_payment=own,
+			other_web_orders=list(web_orders),
+			stripe_payments=list(payments),
+			payment_entries=list(entries),
+		)
+
+	def test_unused_payment_intent_passes(self):
+		self.assertEqual(self.reuse(), [])
+
+	def test_already_on_another_web_order(self):
+		self.assertIn("WOO-4000", self.reuse(web_orders=["WOO-4000"])[0])
+
+	def test_another_stripe_payment_or_its_entry_is_refused(self):
+		row = {"name": "STR-PAY-1", "sales_invoice": "SINV-9", "payment_entry": "ACC-PAY-9"}
+		problems = self.reuse(payments=[row], entries=["ACC-PAY-9"])
+		self.assertEqual(len(problems), 2)
+		unlinked = {"name": "STR-PAY-2", "sales_invoice": None, "payment_entry": None}
+		self.assertEqual(len(self.reuse(payments=[unlinked])), 1)
+		self.assertEqual(len(self.reuse(entries=["ACC-PAY-7"])), 1)
+
+	def test_this_orders_own_row_and_entry_are_allowed(self):
+		row = {"name": "STR-PAY-1", "sales_invoice": "SINV-1", "payment_entry": "ACC-PAY-1"}
+		self.assertEqual(self.reuse(own="STR-PAY-1", payments=[row], entries=["ACC-PAY-1"]), [])
+		self.assertEqual(len(self.reuse(own="STR-PAY-1", payments=[row], entries=["ACC-PAY-2"])), 1)
 
 
 if __name__ == "__main__":
