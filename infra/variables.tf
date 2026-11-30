@@ -514,6 +514,44 @@ variable "cloudbuild_upstream_yaml_path" {
   default     = "infra/cloudbuild-upstream.yaml"
 }
 
+variable "cloudbuild_upstream_auto_yaml_path" {
+  description = "The file path inside the repo pointing to cloudbuild-upstream-auto.yaml (the automatic Frappe/ERPNext update)."
+  type        = string
+  default     = "infra/cloudbuild-upstream-auto.yaml"
+}
+
+# --- Automatic Frappe/ERPNext updates (upstream_schedule.tf) ---
+variable "upstream_auto_schedule" {
+  # Nik, 2026-11-30: Monday to Thursday nights, so somebody is at work the next morning, and
+  # after the 02:00-02:15 offsite backup. Days 2-5 are Tuesday to Friday mornings. Set it to ""
+  # to create no scheduler job at all.
+  description = "Cron schedule for the automatic Frappe/ERPNext update (in upstream_auto_time_zone). Empty creates no job."
+  type        = string
+  default     = "45 2 * * 2-5"
+}
+
+variable "upstream_auto_time_zone" {
+  description = "Time zone of upstream_auto_schedule (IANA name); Cloud Scheduler follows its daylight saving."
+  type        = string
+  default     = "America/Denver"
+}
+
+variable "upstream_auto_paused" {
+  # The everyday off switch is in ERPNext (Platform Update Settings, which ships switched off).
+  # This one stops the job from starting builds at all; `gcloud scheduler jobs pause` does the
+  # same at once, and setting this keeps it paused across applies.
+  description = "Create the scheduler job paused."
+  type        = bool
+  default     = false
+}
+
+variable "upstream_auto_alert_email" {
+  # Kept out of the repository (it is public): pass it at apply time, -var=upstream_auto_alert_email=...
+  description = "Email address alerted when an automatic update ends FAILED or ATTENTION. Empty creates no alert."
+  type        = string
+  default     = ""
+}
+
 variable "cloudbuild_service_account" {
   description = "Custom service account string to run the build pipelines. If null, uses compute engine agent default."
   type        = string

@@ -1,0 +1,152 @@
+{
+ "actions": [],
+ "creation": "2026-11-30 16:00:00.000000",
+ "description": "The automatic Frappe/ERPNext update: whether it runs, which releases it takes, and who hears about it.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "switch_section",
+  "switch_help",
+  "enabled",
+  "column_break_switch",
+  "notify",
+  "releases_section",
+  "soak_days",
+  "hold_flagged",
+  "approve_each",
+  "column_break_releases",
+  "pin_frappe",
+  "pin_erpnext",
+  "timing_section",
+  "test_policy",
+  "column_break_timing",
+  "window_start",
+  "window_end"
+ ],
+ "fields": [
+  {
+   "fieldname": "switch_section",
+   "fieldtype": "Section Break",
+   "label": "Automatic Updates"
+  },
+  {
+   "fieldname": "switch_help",
+   "fieldtype": "HTML",
+   "label": "How It Works",
+   "options": "<p>On the schedule set in Google Cloud (Monday to Thursday nights at 02:45 Mountain), the automatic update looks for a Frappe and ERPNext release pair that has soaked for the days below. It writes a pre-flight report, updates the test site, checks it, then updates production and checks it, and records each release on a <b>Platform Update</b>. Every update goes through <code>infra/bench_update.sh upstream</code> behind a database backup.</p><p>A flagged release, or every release when you ask for that below, waits until you press <b>Approve</b> on its record. A failure stops every later run until you press <b>Retry</b> or <b>Skip</b> on it. Runbook: infra/README.md, section 13.</p>"
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Install Releases Automatically",
+   "default": "0",
+   "description": "Untick to stop the automatic update. Nothing installs while this is off; the manual trigger still works."
+  },
+  {
+   "fieldname": "column_break_switch",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "notify",
+   "fieldtype": "Small Text",
+   "label": "Email These Addresses",
+   "description": "One per line. They hear when a release waits for approval, installs or fails."
+  },
+  {
+   "fieldname": "releases_section",
+   "fieldtype": "Section Break",
+   "label": "Which Releases"
+  },
+  {
+   "fieldname": "soak_days",
+   "fieldtype": "Int",
+   "label": "Days a Release Must Wait",
+   "default": "2",
+   "description": "How long after GitHub publishes a release before production takes it. Fix releases often follow within a day."
+  },
+  {
+   "fieldname": "hold_flagged",
+   "fieldtype": "Check",
+   "label": "Hold a Flagged Release for Approval",
+   "default": "1",
+   "description": "The pre-flight report flags new fields on doctypes whose layout we set, patches that change permissions, changed signatures of functions we override, and new OS packages."
+  },
+  {
+   "fieldname": "approve_each",
+   "fieldtype": "Check",
+   "label": "Wait for Approval on Every Release",
+   "default": "0"
+  },
+  {
+   "fieldname": "column_break_releases",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "pin_frappe",
+   "fieldtype": "Data",
+   "label": "Never Install Frappe Above",
+   "description": "A release tag such as v16.61.0. Empty: no limit."
+  },
+  {
+   "fieldname": "pin_erpnext",
+   "fieldtype": "Data",
+   "label": "Never Install ERPNext Above",
+   "description": "A release tag such as v16.61.0. Empty: no limit."
+  },
+  {
+   "fieldname": "timing_section",
+   "fieldtype": "Section Break",
+   "label": "When and Where"
+  },
+  {
+   "fieldname": "test_policy",
+   "fieldtype": "Select",
+   "label": "When the Test Site Can't Be Updated First",
+   "options": "Hold prod until test is updated\nGo to prod without test",
+   "default": "Hold prod until test is updated",
+   "description": "Approving a held release sends it to production without the test site either way."
+  },
+  {
+   "fieldname": "column_break_timing",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "window_start",
+   "fieldtype": "Time",
+   "label": "Start No Earlier Than",
+   "default": "02:30:00",
+   "description": "Site time. An update outside these hours is not started."
+  },
+  {
+   "fieldname": "window_end",
+   "fieldtype": "Time",
+   "label": "Start No Later Than",
+   "default": "05:00:00",
+   "description": "Production is not started after this, even when the test site took long."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-11-30 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Platform Updates",
+ "name": "Platform Update Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

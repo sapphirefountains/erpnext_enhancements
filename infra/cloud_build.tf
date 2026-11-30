@@ -396,6 +396,30 @@ module "cloud_build_connection" {
           }
           tags = ["app", "upstream", "production"]
         }
+
+        # --- Automatic Upstream Update (scheduled) ---
+        # Run by the Cloud Scheduler job in upstream_schedule.tf, never by a push: it watches the
+        # same placeholder branch as the manual triggers, and the scheduler's request names
+        # `main`. infra/upstream_auto.py picks the release pair itself, updates the test VM, checks
+        # it, then updates and checks the production VM, through infra/bench_update.sh upstream.
+        # _DRY_RUN=true (on a manual run) goes through every check and installs nothing. Runbook:
+        # infra/README.md, section 13, "Automatic updates".
+        "app-upstream-auto" = {
+          description     = "Automatic Frappe/ERPNext update: test VM, then production VM (scheduled)"
+          service_account = local.cb_service_account
+          filename        = var.cloudbuild_upstream_auto_yaml_path
+          push = {
+            branch = var.cloud_build_manual_branch
+          }
+          substitutions = {
+            _PROD_VM_NAME = var.standard_vm_name
+            _PROD_VM_ZONE = local.standalone_vm_zone
+            _TEST_VM_NAME = var.spot_vm_name
+            _TEST_VM_ZONE = local.spot_vm_zone
+            _DRY_RUN      = "false"
+          }
+          tags = ["app", "upstream", "automatic", "production"]
+        }
       }
     }
   }

@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.852.0] - 2026-11-30
+
+Frappe and ERPNext updates can now reach production on their own, on a schedule, through the one
+supported path (TASK-2026-03319). Nik asked for this on 2026-11-30, after `bench update --reset`
+failed on production. It fails by design: since v1.839.0 the apps sit on detached release tags, and
+`infra/bench_update.sh upstream` is the only way to move them. Design and reasons are in
+`docs/automatic-upstream-updates.md`; the runbook is `infra/README.md`, section 13, "Automatic updates".
+
+Nik's picks:
+- **Schedule:** Monday to Thursday nights at 02:45 Mountain.
+- **Soak:** 2 days after a release is published.
+- **Approval:** automatic, but a release the pre-flight report flags waits for his Approve.
+- **Test VM:** production holds when the test VM can't be updated first. Approve sends that release to production without test.
+
+**Nothing changes until Nik turns it on.** The settings ship switched off. The schedule, trigger and alert exist only after he applies the shared Terraform state.
+
+### Added
+
+- **`infra/upstream_auto.py` and the `app-upstream-auto` Cloud Build trigger** (`infra/cloudbuild-upstream-auto.yaml`). A Cloud Scheduler job (`infra/upstream_schedule.tf`) starts it and never retries. It uses the Python standard library only, and runs in this order:
+  - **Gates.** It skips when:
+    - another build is running, or one finished in the last 30 minutes;
+    - the bench's lock is held;
+    - the offsite backup is running;
+    - the automation is switched off;
+    - an earlier run is left Failed or Running;
+    - the time is outside the update window.
+  - **The pair.** It picks the newest published `v16.x.y` release of each app that has soaked:
+    - never a prerelease, never lower than installed, never above a pin;
+    - Frappe follows ERPNext up to ERPNext's minor version;
+    - an ERPNext release whose Frappe partner is still soaking waits for it.
+  - **The pre-flight report.** A shallow fetch and diff of each app that moves. A flag holds the release for approval. It flags:
+    - new or removed fields on a DocType whose field order we set;
+    - removed Custom Field anchors;
+    - changed default permissions on a DocType with Custom DocPerms;
+    - new patches that touch permissions;
+    - changed signatures of functions we override or monkeypatch;
+    - new OS packages;
+    - a Frappe outside ERPNext's declared range.
+  - **The updates.** The test VM, then production, each through the manual trigger's remote command, word for word, each followed by a health check. The check passes when the ping answers, both versions match, no new kind of Error Log appeared, and no DocType was deleted.
+  - **The final line.** Every run ends `UPSTREAM-AUTO: DONE`, `SKIPPED`, `FAILED` or `ATTENTION`. A log-based alert policy emails on the last two (`upstream_auto_alert_email`), because a broken production cannot send its own email.
+- **`bench_update.sh state`, `record` and `health`.** `state` is read-only: versions, commits, the bench lock and ERPNext's answer. `record` writes one Platform Update from JSON on stdin. The JSON goes to a 0600 file under `<bench>/upstream-auto/`, which is removed on exit. `health` sends a ping to `127.0.0.1:webserver_port` with the site as the host, then asks ERPNext.
+- **The Platform Updates module.**
+  - **Platform Update Settings** holds the off switch, who is emailed, the soak, the pins, the window and the test policy. It ships off. Code only reads it, never writes one field.
+  - **Platform Update** is one record per release pair (`UPD-<frappe>-<erpnext>`). It holds the report, the results, and the backup and commits to go back to. Its **Approve**, **Retry** and **Skip This Release** buttons are POST-only and System Manager-only.
+  - ERPNext emails when a release waits, installs or fails.
+  - The agent functions that `bench execute` runs never raise. `bench execute` answers an exception by calling the method a second time, so a raising `record` would write, and email, twice.
+- **Tests.** Two new bench-free suites with their own CI steps:
+  - `test_upstream_auto.py`: the picker; the report against scratch upstream repositories; every gate, hold and failure path with stand-ins for gcloud and ssh; the VM subcommands on a scratch bench; the wiring.
+  - `test_platform_updates.py`: schema, rules, the agent on a frappe stub, and the buttons.
+
+### Changed
+
+- **`test_pre_migrate_backup.py`'s two ratchets now name the record file.** They list every `rm` and every `umask` in `bench_update.sh`, and the new `record` subcommand adds one of each. Both stay pinned to `record()`.
+
+### Notes
+
+- **Replayed against real releases before shipping.**
+  - frappe 16.56.0 / erpnext 16.55.0 to 16.60.2 / 16.60.0: the report flags Project's new tabs (the break of 2026-11-23), the same tabs on Customer and Supplier, the new signatures of `search_link`, `search_widget` and `get_project_costing`, and the new `libgl1`/`libglib2.0-0` packages.
+  - erpnext 16.60.0 to 16.61.0, production's next move: the report flags two new permission patches, so the first live run holds it for Nik.
+- **The test VM.** App deploys have logged it as NOT_FOUND since September. While that holds, Nik's pick means every release waits for Approve, and the run does everything else.
+- **Not yet run for real:** the scheduler's request against the Cloud Build API, the build itself, and the VM subcommands on a VM. The dry run in the turn-on steps (`_DRY_RUN=true`) is the first check of all three.
+
 ## [1.849.1] - 2026-11-30
 
 ### Fixed

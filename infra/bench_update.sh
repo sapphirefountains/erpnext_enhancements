@@ -21,6 +21,20 @@
 #       already in the database. `upstream` runs this check before its backup and again just
 #       before its migrate; infra/cloudbuild-deploy.yaml runs it before the deploy's backup.
 #
+#   bash bench_update.sh state
+#   bash bench_update.sh record          (reads one JSON document on standard input)
+#   bash bench_update.sh health <since>  (since: the site's clock, YYYY-MM-DDTHH:MM:SS)
+#       What infra/upstream_auto.py, the automatic update, asks a VM over ssh. `state` changes
+#       nothing: the version and commit of frappe and erpnext, whether the bench's lock is free,
+#       and ERPNext's own answer (Platform Update Settings, the recent Platform Update records,
+#       whether the offsite backup is running, the site's clock). `record` writes one Platform
+#       Update record, which may email; the JSON goes into a private file that is removed when
+#       the script ends, and only that file's name reaches the command line. `health` asks the
+#       site's web workers for /api/method/ping (a few minutes of tries, for a restart that is
+#       still coming up), then ERPNext for the installed versions, the Error Log rows since
+#       <since> and the DocTypes deleted since then. Each prints `UPSTREAM-AUTO-JSON {...}`
+#       lines. All three need exactly one site on the bench and take no lock.
+#
 # Run it as the bench's owner (sudo -iu frappe), never with sudo. The bench is the directory
 # three levels above this file (<bench>/apps/erpnext_enhancements/infra/). Runbook:
 # infra/README.md, section 13.
@@ -36,6 +50,9 @@
 #                            nothing. Neither lock file is ever deleted.
 #   ALLOW_DOWNGRADE          set to 1 to let `upstream` install a tag lower than the version
 #                            an app has now. Only a person in a shell can set it.
+#   UPSTREAM_HEALTH_TRIES    how many times `health` asks the site for its ping before it gives
+#                            up; default 36.
+#   UPSTREAM_HEALTH_WAIT_S   the seconds between those tries; default 5 (three minutes in all).
 #
 # Two locks, both flock(1) (it ships in util-linux):
 #   <bench>/.deploy.lock     one run at a time on the bench. `upstream` holds it from before its
@@ -96,12 +113,19 @@ readonly KEEP=3
 readonly LOCK_NAME=.bench_update.lock
 readonly RUN_LOCK_NAME=.deploy.lock
 readonly UPSTREAM_APPS=(frappe erpnext)
+readonly MARKER='UPSTREAM-AUTO-JSON '
+readonly SINCE_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$'
+readonly SITE_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+readonly SAFE_PATH_RE='^/[A-Za-z0-9/._-]+$'
+readonly RECORD_MAX_BYTES=1048576
+readonly AGENT=erpnext_enhancements.platform_updates.agent
 
 PROG=$(basename -- "${BASH_SOURCE[0]}")
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 BENCH_DIR=${BENCH_DIR:-$(cd -- "$SCRIPT_DIR/../../.." && pwd)}
 LAST_BACKUP=""
 PARTIAL=""
+RECORD_FILE=""
 SWITCHED=0
 declare -A TAGS=() WAS=()
 declare -a NOTES=()
@@ -118,6 +142,9 @@ usage() {
 usage: bash $PROG backup
        bash $PROG upstream <frappe-tag> <erpnext-tag>    (release tags, for example v16.60.2 v16.60.0)
        bash $PROG redis
+       bash $PROG state
+       bash $PROG record < record.json
+       bash $PROG health <since>                     (the site's clock, for example 2026-12-01T02:45:00)
 EOF
 	exit 2
 }
@@ -507,6 +534,106 @@ upstream() {
 	say "restart the bench now: sudo systemctl restart frappe-bench"
 }
 
+# --- What the automatic update asks a VM (infra/upstream_auto.py) ---------------------------
+
+# The one site the three subcommands below speak for. They write to or read from one site's
+# database, and production and the test VM each have one; with more, nobody could say which.
+only_site() {
+	local -a sites
+	mapfile -t sites < <(list_sites)
+	[ "${#sites[@]}" -eq 1 ] || die "this needs exactly one site on the bench, and there are ${#sites[@]}: ${sites[*]:-none}"
+	[[ ${sites[0]} =~ $SITE_RE ]] || die "the site name '${sites[0]}' has characters this does not pass on"
+	printf '%s\n' "${sites[0]}"
+}
+
+# An app's version and commit for the state line, each checked against its own shape so that
+# nothing else can reach the JSON.
+app_version_or_blank() {
+	local version
+	version=$(installed_version "$1" 2>/dev/null) || version=""
+	[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || version=""
+	printf '%s\n' "$version"
+}
+
+app_commit_or_blank() {
+	local commit
+	commit=$(git -C "apps/$1" rev-parse HEAD 2>/dev/null) || commit=""
+	[[ $commit =~ ^[0-9a-f]{40}$ ]] || commit=""
+	printf '%s\n' "$commit"
+}
+
+# Read-only. The bench's own state as one JSON line, then ERPNext's. The lock is only looked at:
+# held for an instant on descriptor 7 and let go before anything else runs.
+state() {
+	local site lock=held
+	check_bench
+	site=$(only_site)
+	command -v flock >/dev/null || die "flock is not installed; it ships in util-linux"
+	exec 7>>"$BENCH_DIR/$RUN_LOCK_NAME" || die "could not open the lock file $BENCH_DIR/$RUN_LOCK_NAME"
+	if flock -n 7; then
+		lock=free
+		flock -u 7
+	fi
+	exec 7>&-
+	printf '%s{"kind":"bench","site":"%s","lock":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}}}\n' \
+		"$MARKER" "$site" "$lock" \
+		"$(app_version_or_blank frappe)" "$(app_commit_or_blank frappe)" \
+		"$(app_version_or_blank erpnext)" "$(app_commit_or_blank erpnext)"
+	run bench --site "$site" execute "$AGENT.state"
+}
+
+# One Platform Update record, from the JSON on standard input. The JSON is never put on a
+# command line: it goes into a file only the bench's owner can read, and the file's name, which
+# this script makes from safe characters, is all bench is given.
+record() {
+	local site dir file size
+	check_bench
+	site=$(only_site)
+	dir=$BENCH_DIR/upstream-auto
+	[[ $dir =~ $SAFE_PATH_RE ]] || die "the bench's path '$BENCH_DIR' has characters this does not pass on"
+	umask 077
+	mkdir -p -- "$dir" || die "could not create $dir"
+	chmod 700 -- "$dir"
+	file=$dir/record-$(date -u +%Y%m%dT%H%M%SZ)-$$.json
+	RECORD_FILE=$file
+	head -c $((RECORD_MAX_BYTES + 1)) >"$file" || die "could not read the record from standard input"
+	umask 022
+	size=$(wc -c <"$file")
+	[ "$size" -gt 0 ] || die "no record was given on standard input"
+	[ "$size" -le "$RECORD_MAX_BYTES" ] || die "the record is larger than $RECORD_MAX_BYTES bytes"
+	run bench --site "$site" execute "$AGENT.record" --kwargs "{'path': '$file'}"
+}
+
+# The web check, then ERPNext's own. The web workers are asked directly, on the address bench's
+# config gives them (127.0.0.1:webserver_port, infra/configs/gunicorn.conf.py), with the site's
+# name as the host, so a restart that is still coming up gets its few minutes.
+health() {
+	[ "$#" -eq 1 ] || usage
+	local since=$1 site port code=000 tries=0 max wait_s python=$BENCH_DIR/env/bin/python
+	[[ $since =~ $SINCE_RE ]] || die "the time '$since' is not like 2026-12-01T02:45:00"
+	max=${UPSTREAM_HEALTH_TRIES:-36}
+	wait_s=${UPSTREAM_HEALTH_WAIT_S:-5}
+	[[ $max =~ ^[1-9][0-9]*$ ]] || die "UPSTREAM_HEALTH_TRIES must be a whole number above 0"
+	[[ $wait_s =~ ^[0-9]+$ ]] || die "UPSTREAM_HEALTH_WAIT_S must be a whole number of seconds"
+	check_bench
+	site=$(only_site)
+	command -v curl >/dev/null || die "curl is not installed"
+	[ -x "$python" ] || die "the bench has no env/bin/python"
+	port=$(run "$python" -c 'import json, sys; print(int(json.load(open(sys.argv[1])).get("webserver_port") or 8000))' \
+		"$BENCH_DIR/sites/common_site_config.json") || die "could not read webserver_port from sites/common_site_config.json"
+	[[ $port =~ ^[0-9]+$ ]] || die "webserver_port is not a port number"
+	while [ "$tries" -lt "$max" ]; do
+		tries=$((tries + 1))
+		code=$(run curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: $site" \
+			"http://127.0.0.1:$port/api/method/ping" || true)
+		[[ $code =~ ^[0-9]{3}$ ]] || code=000
+		if [ "$code" = 200 ]; then break; fi
+		if [ "$tries" -lt "$max" ]; then sleep "$wait_s"; fi
+	done
+	printf '%s{"kind":"web","status":%d,"tries":%d}\n' "$MARKER" "$((10#$code))" "$tries"
+	run bench --site "$site" execute "$AGENT.health" --kwargs "{'since': '$since'}"
+}
+
 # The one EXIT trap. A backup that did not finish is removed, while its directory still
 # carries its unfinished name, and an update that failed after the switch says where things
 # stand. A signal ends the script through here too: bash runs the trap once the command it
@@ -517,6 +644,9 @@ on_exit() {
 	trap - EXIT
 	if [ -n "$PARTIAL" ] && [ -d "$PARTIAL" ]; then
 		rm -rf -- "${PARTIAL:?}" || warn "could not remove the unfinished backup $PARTIAL; the next backup removes it"
+	fi
+	if [ -n "$RECORD_FILE" ] && [ -f "$RECORD_FILE" ]; then
+		rm -f -- "$RECORD_FILE" || warn "could not remove $RECORD_FILE"
 	fi
 	if [ "$SWITCHED" -eq 1 ] && [ "$status" -ne 0 ]; then
 		upstream_failed
@@ -543,6 +673,18 @@ main() {
 		[ "$#" -eq 1 ] || usage
 		check_bench
 		check_redis "nothing was changed"
+		;;
+	state)
+		[ "$#" -eq 1 ] || usage
+		state
+		;;
+	record)
+		[ "$#" -eq 1 ] || usage
+		record
+		;;
+	health)
+		shift
+		health "$@"
 		;;
 	*) usage ;;
 	esac

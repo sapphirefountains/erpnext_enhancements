@@ -746,12 +746,19 @@ class ScriptStaticTests(unittest.TestCase):
 				'rm -rf -- "${stale:?}" || backup_failed "could not remove the unfinished backup $stale"',
 				'rm -rf -- "${PARTIAL:?}" || '
 				'warn "could not remove the unfinished backup $PARTIAL; the next backup removes it"',
+				'rm -f -- "$RECORD_FILE" || warn "could not remove $RECORD_FILE"',
 			],
 		)
-		# Both of the last two are directories named <backup dir>/.partial-<UTC time>.
+		# Both of the middle two are directories named <backup dir>/.partial-<UTC time>.
 		self.assertIn('for stale in "$root"/"$PARTIAL_PREFIX"*/; do', code)
 		self.assertIn("PARTIAL=$root/$PARTIAL_PREFIX$stamp", code)
 		self.assertIn(f"readonly PARTIAL_PREFIX={PARTIAL_PREFIX}", code)
+		# The last is the automatic update's one record file (v1.852.0), which `record` itself
+		# names inside <bench>/upstream-auto, and nothing else ever sets.
+		self.assertEqual(code.count("RECORD_FILE="), 2)
+		self.assertIn('RECORD_FILE=""', code)
+		self.assertIn("dir=$BENCH_DIR/upstream-auto", code)
+		self.assertIn("file=$dir/record-$(date -u +%Y%m%dT%H%M%SZ)-$$.json\n\tRECORD_FILE=$file", code)
 
 	def test_an_unfinished_backup_can_never_be_taken_for_a_finished_one(self):
 		"""Retention, the free-space rule and a person listing the directory all go by the
@@ -766,11 +773,19 @@ class ScriptStaticTests(unittest.TestCase):
 		mask is the ordinary one; the backup narrows it and puts it back."""
 		code = _code(SCRIPT.read_text(encoding="utf-8"))
 		masks = [line.strip() for line in code.splitlines() if line.strip().startswith("umask")]
-		self.assertEqual(masks, ["umask 022", "umask 077", "umask 022"])
+		self.assertEqual(masks, ["umask 022", "umask 077", "umask 022", "umask 077", "umask 022"])
 		backup = code[code.index("take_backup() {") : code.index("check_tag() {")]
 		self.assertEqual(backup.count("umask 077"), 1)
 		self.assertEqual(backup.count("umask 022"), 1)
 		self.assertLess(backup.index("umask 077"), backup.index('mkdir -p -- "$root"'))
+		# The automatic update's record file (v1.852.0) is the only other private file: it can hold
+		# a pre-flight report and a build log tail. Narrowed before its directory exists, put back
+		# before bench runs.
+		record = code[code.index("record() {") : code.index("health() {")]
+		self.assertEqual(record.count("umask 077"), 1)
+		self.assertEqual(record.count("umask 022"), 1)
+		self.assertLess(record.index("umask 077"), record.index('mkdir -p -- "$dir"'))
+		self.assertLess(record.index("umask 022"), record.index("run bench"))
 
 	def test_the_script_and_the_deploy_file_name_one_bench_lock(self):
 		code = _code(SCRIPT.read_text(encoding="utf-8"))

@@ -2511,6 +2511,30 @@ jobs:
           python -m pip install "PyYAML~=6.0.2" redis==8.1.0
           python -m pip install --target "$REDIS_CLIENT_AT_FRAPPE_PIN" "redis~=7.1.0"
           python -m unittest erpnext_enhancements.tests.test_pre_migrate_backup -v
+      # The automatic Frappe/ERPNext update (v1.852.0): infra/upstream_auto.py, which a Cloud
+      # Scheduler job runs on Monday to Thursday nights to install soaked releases, test VM then
+      # production, through infra/bench_update.sh upstream. Nothing else runs it before a merge
+      # puts it in charge of production's upgrades, so this holds the release picker (published
+      # v16 only, the soak, the pins, Frappe at least at ERPNext's minor, never lower), the
+      # pre-flight report against two scratch upstream git repositories, every gate, hold and
+      # failure path of a run with stand-ins for gcloud and ssh (a dry run never installs), the
+      # remote update word for word the manual trigger's, the Cloud Build file, the trigger, the
+      # scheduler job and the alert, and bench_update.sh `state`, `record` and `health` against a
+      # scratch bench. REQUIRE_DEPLOY_SCRIPT_TOOLS makes a missing tool a failure rather than a
+      # skip. Own step: it shells out.
+      - name: Automatic Frappe/ERPNext updates (bench-free)
+        env:
+          REQUIRE_DEPLOY_SCRIPT_TOOLS: "1"
+        run: |
+          python -m pip install "PyYAML~=6.0.2"
+          python -m unittest erpnext_enhancements.tests.test_upstream_auto -v
+      # Platform Updates (v1.852.0), the ERPNext half of the same automation: the schema (statuses
+      # equal to the rules' and the script's, every field a run writes, the settings shipping off
+      # with Nik's picks, System Manager only), the record rules, the agent `bench execute` runs
+      # (one record per release pair, one email per move, never raising) and the three POST-only
+      # buttons. Own step: installs a frappe stub in setUpModule.
+      - name: Platform Updates records and buttons (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_platform_updates -v
       # Frappe v16 force-downloads FOUR extensions from /private/files/ and serves everything
       # else inline; frappe's own develop branch widened that list to fourteen. The seven in
       # the gap (.xhtml .svgz .shtml .mhtml .xsl .xslt .swf) are served from OUR origin with a

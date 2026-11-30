@@ -33,6 +33,12 @@ locals {
     "cloudbuild.googleapis.com"
   ] : []
 
+  # The automatic Frappe/ERPNext update's scheduler job and its alert (upstream_schedule.tf).
+  upstream_auto_apis = var.provision_cloud_build && var.upstream_auto_schedule != "" ? concat(
+    ["cloudscheduler.googleapis.com"],
+    var.upstream_auto_alert_email != "" ? ["monitoring.googleapis.com", "logging.googleapis.com"] : []
+  ) : []
+
   cloud_function_apis = var.provision_cloud_function ? [
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
@@ -57,6 +63,7 @@ locals {
     local.base_apis,
     local.artifact_registry_apis,
     local.cloud_build_apis,
+    local.upstream_auto_apis,
     local.cloud_function_apis,
     local.cloud_run_apis,
     local.ssl_apis,

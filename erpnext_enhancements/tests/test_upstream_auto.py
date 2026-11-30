@@ -1,0 +1,1252 @@
+"""Bench-free tests for the automatic Frappe/ERPNext update (infra/upstream_auto.py, v1.852.0).
+
+Nothing else runs these files before a merge puts them in charge of production's upgrades, so:
+
+* **the release picker**: GitHub's answer filtered to published v16 releases, the soak, the pins,
+  the pairing rule (Frappe at least at ERPNext's minor, never lower than installed, an ERPNext
+  whose Frappe partner is still soaking waits for it), and ERPNext's declared Frappe range;
+* **the pre-flight report**, against two scratch git repositories standing in for frappe and
+  erpnext: new fields on a DocType whose field order we set, a removed Custom Field anchor,
+  changed default permissions, a permission patch, a changed signature of a function we override,
+  a new OS package;
+* **the run**, with a stand-in for gcloud and ssh: every gate (switched off, another build, a
+  recent build, the bench's lock, the offsite backup, a failed or unfinished run, the window), the
+  holds (flagged, approve each, test VM down), the order (test, its health check, prod, its health
+  check), the failure paths (each recorded, each ending on a line the alert sees) and the dry run,
+  which never installs;
+* **the remote command** is word for word infra/cloudbuild-upstream.yaml's, and the lines the run
+  reads from an update's output are the lines infra/bench_update.sh prints;
+* **the wiring**: the Cloud Build file, the trigger, the scheduler job, the alert;
+* **bench_update.sh `state`, `record` and `health`** against a scratch bench (Linux, with bash,
+  git and flock; CI sets REQUIRE_DEPLOY_SCRIPT_TOOLS so a missing tool fails).
+
+Run: python -m unittest erpnext_enhancements.tests.test_upstream_auto -v
+"""
+
+import datetime as dt
+import importlib.util
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+from erpnext_enhancements.tests import test_pre_migrate_backup as backup_tests
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+INFRA = REPO_ROOT / "infra"
+APP = REPO_ROOT / "erpnext_enhancements"
+SCRIPT = INFRA / "bench_update.sh"
+AUTO_YAML = INFRA / "cloudbuild-upstream-auto.yaml"
+UPSTREAM_YAML = INFRA / "cloudbuild-upstream.yaml"
+CLOUD_BUILD_TF = INFRA / "cloud_build.tf"
+SCHEDULE_TF = INFRA / "upstream_schedule.tf"
+VARIABLES_TF = INFRA / "variables.tf"
+PROJECT_TF = INFRA / "project.tf"
+REQUIRE_TOOLS = os.environ.get("REQUIRE_DEPLOY_SCRIPT_TOOLS") == "1"
+
+
+def _load_upstream_auto():
+	spec = importlib.util.spec_from_file_location("upstream_auto_under_test", INFRA / "upstream_auto.py")
+	module = importlib.util.module_from_spec(spec)
+	sys.modules[spec.name] = module
+	spec.loader.exec_module(module)
+	return module
+
+
+u = _load_upstream_auto()
+V = u.Version.parse
+UTC = dt.timezone.utc
+NOW = dt.datetime(2026, 12, 1, 9, 45, tzinfo=UTC)  # 02:45 Mountain, a Tuesday morning
+
+
+def _api(*releases):
+	"""A GitHub releases API answer."""
+	return [
+		{
+			"tag_name": tag,
+			"published_at": when,
+			"prerelease": pre,
+			"draft": draft,
+			"html_url": f"https://example.invalid/{tag}",
+		}
+		for tag, when, pre, draft in releases
+	]
+
+
+#: GitHub's answer on 2026-11-30, trimmed: v15 releases, an asset prerelease and a draft mixed in.
+FRAPPE_API = _api(
+	("v16.61.0", "2026-11-24T09:39:07Z", False, False),
+	("v15.128.0", "2026-11-24T09:38:29Z", False, False),
+	("v16.60.2", "2026-11-18T13:58:47Z", False, False),
+	("v16.60.1", "2026-11-17T21:54:17Z", False, False),
+	("v16.60.0", "2026-11-17T12:16:33Z", False, False),
+	("assets-version-16-60-nov", "2026-11-13T10:02:21Z", True, False),
+	("v16.62.0", "2026-11-30T09:00:00Z", False, True),
+)
+ERPNEXT_API = _api(
+	("v16.61.0", "2026-11-25T09:22:17Z", False, False),
+	("v15.127.0", "2026-11-25T09:08:44Z", False, False),
+	("v16.60.0", "2026-11-17T15:01:17Z", False, False),
+	("v16.55.0", "2026-11-12T13:55:43Z", False, False),
+)
+
+
+def _releases(frappe=FRAPPE_API, erpnext=ERPNEXT_API):
+	return {
+		"frappe": u.releases_from_api("frappe", frappe),
+		"erpnext": u.releases_from_api("erpnext", erpnext),
+	}
+
+
+def _tool_or_skip(testcase, available, what):
+	if available:
+		return
+	if REQUIRE_TOOLS:
+		testcase.fail(f"{what} is required here (REQUIRE_DEPLOY_SCRIPT_TOOLS=1) but is not available")
+	raise unittest.SkipTest(f"{what} is not available")
+
+
+# =============================================================================================
+# The release picker
+
+
+class ReleaseTests(unittest.TestCase):
+	def test_only_published_v16_releases_are_read(self):
+		tags = sorted(str(r.version) for r in _releases()["frappe"])
+		self.assertEqual(tags, ["16.60.0", "16.60.1", "16.60.2", "16.61.0"])
+
+	def test_the_feed_fallback_reads_tags_and_times(self):
+		feed = textwrap.dedent(
+			"""\
+			<?xml version="1.0" encoding="UTF-8"?>
+			<feed xmlns="http://www.w3.org/2005/Atom">
+			  <entry><updated>2026-11-25T09:22:17Z</updated>
+			    <link rel="alternate" type="text/html" href="https://github.com/frappe/erpnext/releases/tag/v16.61.0"/></entry>
+			  <entry><updated>2026-11-25T09:08:44Z</updated>
+			    <link rel="alternate" type="text/html" href="https://github.com/frappe/erpnext/releases/tag/v15.127.0"/></entry>
+			  <entry><updated>2026-11-13T13:44:57Z</updated>
+			    <link rel="alternate" type="text/html" href="https://github.com/frappe/erpnext/releases/tag/assets-version-16-60-nov"/></entry>
+			</feed>
+			"""
+		)
+		got = u.releases_from_atom("erpnext", feed)
+		self.assertEqual(
+			[(str(r.version), r.published) for r in got],
+			[("16.61.0", dt.datetime(2026, 11, 25, 9, 22, 17, tzinfo=UTC))],
+		)
+
+	def test_the_soak_and_the_pin(self):
+		frappe = _releases()["frappe"]
+		self.assertEqual(u.eligible(frappe, NOW, 2, None)[-1], V("16.61.0"))
+		# Seven days back from 2026-12-01 09:45 is 11-24 09:45, so 16.61.0 (09:39) just makes it.
+		self.assertEqual(u.eligible(frappe, NOW, 7, None)[-1], V("16.61.0"))
+		self.assertEqual(u.eligible(frappe, NOW, 8, None)[-1], V("16.60.2"))
+		self.assertEqual(u.eligible(frappe, NOW, 2, V("16.60.1"))[-1], V("16.60.1"))
+
+	def pick(self, installed, soak=2, now=NOW, releases=None, pins=None):
+		releases = releases or _releases()
+		pins = pins or {}
+		candidates = {app: u.eligible(releases[app], now, soak, pins.get(app)) for app in u.APPS}
+		target = u.choose_pair({"frappe": V(installed[0]), "erpnext": V(installed[1])}, candidates)
+		return str(target["frappe"]), str(target["erpnext"])
+
+	def test_production_on_2026_11_30_moves_erpnext_to_16_61(self):
+		self.assertEqual(self.pick(("16.61.0", "16.60.0")), ("16.61.0", "16.61.0"))
+
+	def test_a_bench_two_minors_behind_moves_both(self):
+		self.assertEqual(self.pick(("16.55.0", "16.55.0")), ("16.61.0", "16.61.0"))
+
+	def test_never_lower_than_installed(self):
+		self.assertEqual(
+			self.pick(("16.61.0", "16.61.0"), pins={"frappe": V("16.60.0"), "erpnext": V("16.60.0")}),
+			("16.61.0", "16.61.0"),
+		)
+		self.assertEqual(self.pick(("16.62.3", "16.61.0")), ("16.62.3", "16.61.0"))
+
+	def test_an_erpnext_whose_frappe_partner_is_still_soaking_waits(self):
+		# ERPNext 16.62 came out before Frappe 16.62 finished its soak: ERPNext stays on 16.61.
+		releases = _releases(
+			frappe=FRAPPE_API + _api(("v16.62.0", "2026-11-30T20:00:00Z", False, False)),
+			erpnext=ERPNEXT_API + _api(("v16.62.0", "2026-11-28T09:00:00Z", False, False)),
+		)
+		self.assertEqual(self.pick(("16.61.0", "16.61.0"), releases=releases), ("16.61.0", "16.61.0"))
+		# Two days after Frappe 16.62.0's release (2026-11-30 20:00 UTC), both have soaked.
+		later = dt.datetime(2026, 12, 2, 20, 1, tzinfo=UTC)
+		self.assertEqual(
+			self.pick(("16.61.0", "16.61.0"), releases=releases, now=later), ("16.62.0", "16.62.0")
+		)
+
+	def test_frappe_never_runs_ahead_of_erpnexts_minor_but_takes_patches_of_its_own(self):
+		releases = _releases(
+			frappe=FRAPPE_API
+			+ _api(
+				("v16.62.0", "2026-11-26T09:00:00Z", False, False),
+				("v16.61.1", "2026-11-26T08:00:00Z", False, False),
+			),
+		)
+		# ERPNext's newest is 16.61: Frappe goes to the newest 16.61, not to 16.62.
+		self.assertEqual(self.pick(("16.60.2", "16.60.0"), releases=releases), ("16.61.1", "16.61.0"))
+		# Frappe already ahead at 16.62.0 stays there; a patch of 16.62 would be taken.
+		releases["frappe"] += u.releases_from_api(
+			"frappe", _api(("v16.62.1", "2026-11-27T09:00:00Z", False, False))
+		)
+		self.assertEqual(self.pick(("16.62.0", "16.61.0"), releases=releases), ("16.62.1", "16.61.0"))
+
+	def test_nothing_new_is_the_installed_pair(self):
+		self.assertEqual(self.pick(("16.61.0", "16.61.0")), ("16.61.0", "16.61.0"))
+
+	def test_still_soaking_is_reported(self):
+		releases = _releases(frappe=FRAPPE_API + _api(("v16.62.0", "2026-11-30T20:00:00Z", False, False)))
+		waiting = u.not_yet_soaked(releases["frappe"], NOW, 2, V("16.61.0"))
+		self.assertEqual([str(r.version) for r in waiting], ["16.62.0"])
+
+	def test_erpnexts_declared_frappe_range(self):
+		self.assertTrue(u.satisfies(V("16.61.0"), ">=16.60.0,<17.0.0"))
+		self.assertFalse(u.satisfies(V("16.59.9"), ">=16.60.0,<17.0.0"))
+		self.assertFalse(u.satisfies(V("17.0.0"), ">=16.60.0,<17.0.0"))
+		self.assertIsNone(u.satisfies(V("16.61.0"), "~=16.60"))
+		self.assertIsNone(u.satisfies(V("16.61.0"), ""))
+		pyproject = (
+			'[project]\nname = "erpnext"\n\n[tool.bench.frappe-dependencies]\nfrappe = ">=16.60.0,<17.0.0"\n'
+		)
+		self.assertEqual(u._frappe_range(pyproject), ">=16.60.0,<17.0.0")
+
+
+# =============================================================================================
+# The remote command and what it prints
+
+
+def _yaml_remote_command():
+	block = backup_tests._script_block(UPSTREAM_YAML)
+	start = block.index('--command="') + len('--command="')
+	end = block.index('"\n', start)
+	command = re.sub(r"\\\n\s*", " ", block[start:end])
+	command = command.replace("\\$$", "$").replace("$$FRAPPE_TAG", "@F@").replace("$$ERPNEXT_TAG", "@E@")
+	return re.sub(r"\s+", " ", command).strip()
+
+
+class RemoteCommandTests(unittest.TestCase):
+	def test_the_update_is_the_manual_triggers_command_word_for_word(self):
+		ours = re.sub(r"\s+", " ", u.update_command("v16.61.0", "v16.61.1"))
+		self.assertEqual(ours, _yaml_remote_command().replace("@F@", "v16.61.0").replace("@E@", "v16.61.1"))
+
+	def test_a_tag_that_is_not_a_release_never_reaches_a_command(self):
+		for bad in ("version-16", "v16.61", "v16.61.0;reboot", "v15.1.0", "v16.61.0 v16.61.0"):
+			with self.assertRaises(ValueError):
+				u.update_command(bad, "v16.61.0")
+
+	def test_the_subcommands_run_as_the_bench_owner_like_the_update(self):
+		self.assertEqual(
+			u.frappe_command("state"),
+			"sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && export PATH=$PATH:/home/frappe/.local/bin && "
+			"bash apps/erpnext_enhancements/infra/bench_update.sh state'",
+		)
+
+	def test_the_facts_are_read_from_the_lines_the_script_prints(self):
+		script = SCRIPT.read_text(encoding="utf-8")
+		# The wording the parser depends on, as the script writes it.
+		self.assertIn(
+			'say "pre-migrate backup of ${sites[*]} into $run_dir ($((avail_kb / 1024)) MB free)"', script
+		)
+		self.assertIn('say "$app is now at $tag (was ${WAS[$app]})"', script)
+		self.assertIn('say "the database backup taken before the switch is in $LAST_BACKUP"', script)
+		self.assertIn('say "$app was at commit ${WAS[$app]:-unknown} before this run"', script)
+		sha_f, sha_e = "a" * 40, "b" * 40
+		ok = (
+			"bench_update.sh: pre-migrate backup of erp.example into /home/frappe/frappe-bench/pre-migrate-backups/20261201T094600Z (14000 MB free)\n"
+			f"bench_update.sh: frappe is now at v16.61.0 (was {sha_f})\n"
+			f"bench_update.sh: erpnext is now at v16.61.0 (was {sha_e})\n"
+		)
+		self.assertEqual(
+			u.update_facts(ok),
+			{
+				"backup_dir": "/home/frappe/frappe-bench/pre-migrate-backups/20261201T094600Z",
+				"previous": {"frappe": sha_f, "erpnext": sha_e},
+			},
+		)
+		failed = (
+			"bench_update.sh: UPSTREAM UPDATE FAILED after the code was switched; the bench was not restarted.\n"
+			"bench_update.sh: the database backup taken before the switch is in /x/pre-migrate-backups/20261201T094600Z\n"
+			f"bench_update.sh: frappe was at commit {sha_f} before this run\n"
+			f"bench_update.sh: erpnext was at commit {sha_e} before this run\n"
+		)
+		self.assertEqual(u.update_facts(failed)["backup_dir"], "/x/pre-migrate-backups/20261201T094600Z")
+		self.assertEqual(u.update_facts(failed)["previous"], {"frappe": sha_f, "erpnext": sha_e})
+
+	def test_markers_are_found_among_other_output(self):
+		out = 'noise\nUPSTREAM-AUTO-JSON {"kind":"bench","lock":"free"}\nUPSTREAM-AUTO-JSON {broken\n  UPSTREAM-AUTO-JSON {"kind":"site","now":"x"}\n'
+		self.assertEqual(sorted(u.by_kind(out)), ["bench", "site"])
+
+	def test_the_runner_echoes_and_returns_the_output(self):
+		code, out = u.Runner().run(
+			[sys.executable, "-c", "print('one'); print('two')"], timeout=60, echo=False
+		)
+		self.assertEqual((code, out.split()), (0, ["one", "two"]))
+		code, out = u.Runner().run(
+			[sys.executable, "-c", "import sys; print(sys.stdin.read())"], timeout=60, stdin="fed", echo=False
+		)
+		self.assertEqual(out.strip(), "fed")
+
+	def test_a_command_that_goes_quiet_is_stopped(self):
+		code, out = u.Runner().run(
+			[sys.executable, "-c", "import time; print('start', flush=True); time.sleep(30)"],
+			timeout=1,
+			echo=False,
+		)
+		self.assertEqual(code, 124)
+		self.assertIn("start", out)
+		self.assertIn("stopped after 1 s", out)
+
+
+# =============================================================================================
+# The pre-flight report, against two scratch upstream repositories
+
+
+def _doctype(name, fields, permissions=None):
+	return json.dumps(
+		{
+			"name": name,
+			"doctype": "DocType",
+			"fields": [{"fieldname": f, "fieldtype": "Data"} for f in fields],
+			"permissions": permissions or [],
+		},
+		indent=1,
+	)
+
+
+class PreflightTests(unittest.TestCase):
+	def setUp(self):
+		_tool_or_skip(self, shutil.which("git"), "git")
+		self.tmp = Path(tempfile.mkdtemp())
+		self.addCleanup(shutil.rmtree, self.tmp, True)
+		self.saved_base = u.GIT_BASE
+		self.addCleanup(setattr, u, "GIT_BASE", self.saved_base)
+		u.GIT_BASE = (self.tmp / "remotes").as_uri()
+		self.custom = {
+			"field_order": ["Project"],
+			"docperm": ["Task"],
+			"anchors": {"Customer": ["customer_name", "old_anchor"]},
+			"watched": {
+				"frappe": {
+					"frappe/client.py": [
+						{"function": "get_list", "why": "hooks.py overrides frappe.client.get_list"}
+					]
+				},
+				"erpnext": {},
+				"*doctype*": {
+					"task": [
+						{
+							"function": "",
+							"why": "hooks.py override_doctype_class replaces the Task controller",
+						}
+					]
+				},
+			},
+		}
+
+	def git(self, cwd, *args):
+		return subprocess.run(
+			[
+				"git",
+				"-c",
+				"user.name=T",
+				"-c",
+				"user.email=t@example.invalid",
+				"-c",
+				"commit.gpgsign=false",
+				"-c",
+				"tag.gpgsign=false",
+				*args,
+			],
+			cwd=cwd,
+			check=True,
+			capture_output=True,
+			text=True,
+			env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.tmp)},
+		).stdout
+
+	def repo(self, app, old_files, new_files, old="v16.60.0", new="v16.61.0"):
+		src = self.tmp / "remotes" / app
+		src.mkdir(parents=True)
+		self.git(src, "init", "-q")
+		self.git(src, "config", "uploadpack.allowFilter", "true")
+		for tag, files in ((old, old_files), (new, new_files)):
+			for path, text in files.items():
+				target = src / path
+				if text is None:
+					if target.exists():
+						target.unlink()
+					continue
+				target.parent.mkdir(parents=True, exist_ok=True)
+				target.write_text(text, encoding="utf-8")
+			self.git(src, "add", "-A")
+			self.git(src, "commit", "-q", "--allow-empty", "-m", tag)
+			self.git(src, "tag", tag)
+
+	def run_preflight(self, installed, target):
+		work = self.tmp / "work"
+		work.mkdir(exist_ok=True)
+		return u.preflight(
+			u.Runner(),
+			{a: V(v) for a, v in zip(u.APPS, installed, strict=True)},
+			{a: V(v) for a, v in zip(u.APPS, target, strict=True)},
+			work,
+			custom=self.custom,
+		)
+
+	ERPNEXT_PYPROJECT = '[tool.bench.frappe-dependencies]\nfrappe = ">=16.60.0,<17.0.0"\n'
+
+	def test_a_clean_patch_release_flags_nothing(self):
+		self.repo(
+			"frappe", {"frappe/x.py": "a = 1\n"}, {"frappe/x.py": "a = 2\n"}, "v16.61.0", "v16.61.0-unused"
+		)
+		self.repo(
+			"erpnext",
+			{"pyproject.toml": self.ERPNEXT_PYPROJECT, "erpnext/y.py": "1\n"},
+			{"erpnext/y.py": "2\n"},
+			"v16.61.0",
+			"v16.61.1",
+		)
+		pre = self.run_preflight(("16.61.0", "16.61.0"), ("16.61.0", "16.61.1"))
+		self.assertEqual(pre["flags"], [])
+		self.assertEqual(pre["frappe_range"], ">=16.60.0,<17.0.0")
+		self.assertIn("erpnext moves 16.61.0 -> 16.61.1 (patch releases only).", pre["notes"])
+
+	def test_the_customizations_that_break_are_flagged(self):
+		project = "erpnext/projects/doctype/project/project.json"
+		customer = "erpnext/selling/doctype/customer/customer.json"
+		task_json = "erpnext/projects/doctype/task/task.json"
+		self.repo(
+			"frappe",
+			{
+				"frappe/client.py": "def get_list(doctype, fields=None):\n\tpass\n",
+				"pyproject.toml": '[deploy.dependencies.apt]\npackages = ["libgl1"]\n',
+			},
+			{
+				"frappe/client.py": "def get_list(doctype, fields=None, limit=None):\n\tpass\n",
+				"pyproject.toml": '[deploy.dependencies.apt]\npackages = ["libgl1", "libglib2.0-0"]\n',
+			},
+		)
+		self.repo(
+			"erpnext",
+			{
+				"pyproject.toml": self.ERPNEXT_PYPROJECT,
+				project: _doctype("Project", ["project_name", "status"]),
+				customer: _doctype("Customer", ["customer_name", "old_anchor"]),
+				task_json: _doctype("Task", ["subject"], [{"role": "Projects User", "read": 1}]),
+				"erpnext/projects/doctype/task/task.py": "class Task:\n\tpass\n",
+				"erpnext/patches.txt": "[post_model_sync]\nerpnext.patches.v16_0.old_one\n",
+				"erpnext/patches/v16_0/old_one.py": "def execute():\n\tpass\n",
+			},
+			{
+				project: _doctype("Project", ["project_name", "status", "overview_tab", "budgets_tab"]),
+				customer: _doctype("Customer", ["customer_name"]),
+				task_json: _doctype("Task", ["subject"], [{"role": "Projects User", "read": 1, "write": 1}]),
+				"erpnext/projects/doctype/task/task.py": "class Task:\n\tdef validate(self):\n\t\tpass\n",
+				"erpnext/patches.txt": "[post_model_sync]\nerpnext.patches.v16_0.old_one\nerpnext.patches.v16_0.restrict_project_perms\nerpnext.patches.v16_0.rename_a_field\n",
+				"erpnext/patches/v16_0/restrict_project_perms.py": 'def execute():\n\tfrappe.get_all("Custom DocPerm")\n',
+				"erpnext/patches/v16_0/rename_a_field.py": "def execute():\n\tpass  # chat 'role' values, not the Role doctype\n",
+			},
+		)
+		pre = self.run_preflight(("16.60.0", "16.60.0"), ("16.61.0", "16.61.0"))
+		flags = "\n".join(pre["flags"])
+		self.assertIn("get_list in frappe/client.py takes different arguments now", flags)
+		self.assertIn("needs new OS packages: libglib2.0-0", flags)
+		self.assertIn("Project adds budgets_tab, overview_tab", flags)
+		self.assertIn("Customer removes old_anchor, which our Custom Fields are placed after", flags)
+		self.assertIn("Task's default permissions change", flags)
+		self.assertIn("new patch erpnext.patches.v16_0.restrict_project_perms touches permissions", flags)
+		self.assertNotIn("rename_a_field", flags)
+		# A changed controller we override is a note, not a hold.
+		self.assertTrue(any("task/task.py changed" in n for n in pre["notes"]), pre["notes"])
+		self.assertNotIn("task.py", flags)
+
+	def test_a_frappe_outside_erpnexts_range_is_flagged(self):
+		self.repo("frappe", {"frappe/x.py": "1\n"}, {"frappe/x.py": "2\n"}, "v16.59.0", "v16.59.1")
+		self.repo(
+			"erpnext",
+			{"pyproject.toml": self.ERPNEXT_PYPROJECT},
+			{"pyproject.toml": self.ERPNEXT_PYPROJECT},
+			"v16.60.0",
+			"v16.61.0",
+		)
+		pre = self.run_preflight(("16.59.0", "16.60.0"), ("16.59.1", "16.61.0"))
+		self.assertIn(
+			"ERPNext 16.61.0 declares frappe >=16.60.0,<17.0.0, which 16.59.1 is not.", pre["flags"]
+		)
+
+
+class WatchListTests(unittest.TestCase):
+	def test_every_override_in_hooks_is_watched(self):
+		import ast
+
+		watched = u.watched_files()
+		tree = ast.parse((APP / "hooks.py").read_text(encoding="utf-8"))
+		overrides = {}
+		for node in tree.body:
+			if (
+				isinstance(node, ast.Assign)
+				and getattr(node.targets[0], "id", "") == "override_whitelisted_methods"
+			):
+				overrides = ast.literal_eval(node.value)
+		self.assertTrue(overrides)
+		for dotted in overrides:
+			app = dotted.split(".", 1)[0]
+			if app not in u.APPS:
+				continue
+			path = dotted.rsplit(".", 1)[0].replace(".", "/") + ".py"
+			self.assertIn(dotted.rsplit(".", 1)[1], [e["function"] for e in watched[app][path]], dotted)
+		self.assertIn("task", watched["*doctype*"])
+		self.assertIn("quality_action", watched["*doctype*"])
+
+	def test_the_watch_file_is_well_formed(self):
+		data = json.loads((INFRA / "upstream_watch.json").read_text(encoding="utf-8"))
+		for app in u.APPS:
+			for item in data[app]:
+				self.assertTrue(item["path"].startswith(app + "/") and item["path"].endswith(".py"), item)
+				self.assertTrue(item["why"].strip(), item)
+				self.assertIn("function", item)
+
+	def test_signature_reads_functions_and_methods(self):
+		source = "def a(x, y=1):\n\tpass\nclass B:\n\tdef c(self, *args, **kwargs):\n\t\tpass\n"
+		self.assertIsNotNone(u.signature(source, "a"))
+		self.assertIsNotNone(u.signature(source, "B.c"))
+		self.assertIsNone(u.signature(source, "B.d"))
+		self.assertNotEqual(u.signature(source, "a"), u.signature(source.replace("y=1", "y=2, z=3"), "a"))
+
+	def test_customizations_are_read_from_the_fixtures(self):
+		custom = u.customizations()
+		self.assertIn("Project", custom["field_order"])
+		self.assertIn("Opportunity", custom["field_order"])
+		self.assertTrue(custom["docperm"])
+		self.assertTrue(custom["anchors"])
+
+	def test_the_permission_words(self):
+		for hit in (
+			'frappe.get_doc("Custom DocPerm")',
+			"update_permission_property(",
+			"permlevel",
+			"'Role'",
+			"add_roles(",
+		):
+			self.assertTrue(u.PERMISSION_WORDS.search(hit), hit)
+		for miss in ("message['role']", '{"role": "assistant"}', "permission to remove this tool"):
+			self.assertFalse(u.PERMISSION_WORDS.search(miss), miss)
+
+
+# =============================================================================================
+# The run, with stand-ins for gcloud, ssh and GitHub
+
+
+def _policy(**overrides):
+	policy = {
+		"enabled": True,
+		"approve_each": False,
+		"hold_flagged": True,
+		"test_policy": u.TEST_HOLD,
+		"soak_days": 2,
+		"pin_frappe": "",
+		"pin_erpnext": "",
+		"window_start": "02:30:00",
+		"window_end": "05:00:00",
+	}
+	policy.update(overrides)
+	return policy
+
+
+class FakeRunner:
+	"""gcloud, ssh and GitHub as a scenario says they answer. Records every remote command."""
+
+	def __init__(self, test, **scenario):
+		self.test = test
+		self.s = {
+			"ongoing": [],
+			"recent": [],
+			"vm_status": {"test-vm": "RUNNING", "prod-vm": "RUNNING"},
+			"versions": {"prod-vm": ("16.61.0", "16.60.0"), "test-vm": ("16.61.0", "16.60.0")},
+			"lock": "free",
+			"policy": _policy(),
+			"runs": [],
+			"offsite": False,
+			"site_now": "2026-12-01 02:45:10.123456",
+			"update_code": {},
+			"health": {},
+			"state_fails": set(),
+		}
+		self.s.update(scenario)
+		self.updates = []
+		self.records = []
+		self.healths = []
+		self.order = []
+
+	def run(self, args, *, timeout, stdin=None, echo=True):
+		if args[:3] == ["gcloud", "builds", "list"]:
+			return 0, json.dumps(self.s["ongoing"] if "--ongoing" in args else self.s["recent"])
+		if args[:4] == ["gcloud", "compute", "instances", "describe"]:
+			return 0, self.s["vm_status"].get(args[4], "NOT_FOUND") + "\n"
+		if args[:3] == ["gcloud", "compute", "ssh"]:
+			vm = args[3].split("@", 1)[1]
+			command = next(a for a in args if a.startswith("--command="))[len("--command=") :]
+			self.test.assertIn("--tunnel-through-iap", args)
+			if "bench_update.sh state" in command:
+				self.order.append(("state", vm))
+				return self.state(vm)
+			if "bench_update.sh record" in command:
+				payload = json.loads(stdin)
+				self.records.append(payload)
+				self.order.append(("record", payload["status"]))
+				status = payload["status"]
+				if payload.get("dry_run"):
+					status = "Dry Run"
+				return 0, u.MARKER + json.dumps(
+					{"kind": "record", "name": "UPD-x", "status": status, "emailed": False}
+				)
+			if "bench_update.sh health" in command:
+				self.order.append(("health", vm))
+				self.healths.append(command)
+				return self.health(vm)
+			if "bench_update.sh upstream" in command:
+				self.test.assertEqual(
+					command, u.update_command(*re.search(r"upstream (\S+) (\S+)'", command).groups())
+				)
+				self.updates.append(vm)
+				self.order.append(("update", vm))
+				code = self.s["update_code"].get(vm, 0)
+				out = (
+					"bench_update.sh: pre-migrate backup of erp.example into /b/pre-migrate-backups/20261201T094600Z (9000 MB free)\n"
+					f"bench_update.sh: frappe is now at v16.61.0 (was {'a' * 40})\n"
+					f"bench_update.sh: erpnext is now at v16.61.0 (was {'b' * 40})\n"
+				)
+				if code:
+					out += "bench_update.sh: UPSTREAM UPDATE FAILED after the code was switched; the bench was not restarted.\n"
+				return code, out
+		raise AssertionError(f"unexpected command: {args}")
+
+	def state(self, vm):
+		if vm in self.s["state_fails"]:
+			return 255, "ssh: connect to host: Connection timed out\n"
+		frappe, erpnext = self.s["versions"][vm]
+		bench = {
+			"kind": "bench",
+			"site": "erp.example",
+			"lock": self.s["lock"],
+			"apps": {
+				"frappe": {"version": frappe, "commit": "a" * 40},
+				"erpnext": {"version": erpnext, "commit": "b" * 40},
+			},
+		}
+		site = {
+			"kind": "site",
+			"now": self.s["site_now"],
+			"policy": self.s["policy"],
+			"runs": self.s["runs"],
+			"offsite_backup_running": self.s["offsite"],
+		}
+		return 0, u.MARKER + json.dumps(bench) + "\n" + u.MARKER + json.dumps(site) + "\n"
+
+	def health(self, vm):
+		default = {
+			"versions": {"frappe": "16.61.0", "erpnext": "16.61.0"},
+			"new_error_kinds": [],
+			"recurring_errors": [],
+			"deleted_doctypes": [],
+		}
+		site = {**default, **self.s["health"].get(vm, {})}
+		web = {"kind": "web", "status": 200 if not site.pop("web_down", False) else 0, "tries": 1}
+		return 0, u.MARKER + json.dumps(web) + "\n" + u.MARKER + json.dumps({"kind": "health", **site}) + "\n"
+
+	def http_get(self, url, *, accept):
+		return json.dumps(FRAPPE_API if "/frappe/releases" in url else ERPNEXT_API)
+
+
+class RunTests(unittest.TestCase):
+	def setUp(self):
+		self.flags = []
+		saved = u.preflight
+		self.addCleanup(setattr, u, "preflight", saved)
+		u.preflight = lambda runner, installed, target, workdir, custom=None: {
+			"flags": list(self.flags),
+			"notes": [],
+			"frappe_range": ">=16.60.0,<17.0.0",
+		}
+
+	def go(self, dry_run=False, **scenario):
+		runner = FakeRunner(self, **scenario)
+		config = u.Config(
+			project="p",
+			region="us-east1",
+			build_id="this-build",
+			prod_vm="prod-vm",
+			prod_zone="us-east4-a",
+			test_vm="test-vm",
+			test_zone="us-central1-a",
+			ssh_key="/k",
+			dry_run=dry_run,
+		)
+		from contextlib import redirect_stdout
+		from io import StringIO
+
+		buffer = StringIO()
+		with redirect_stdout(buffer):
+			code = u.Orchestrator(config, runner=runner, now=lambda: NOW).run()
+		last = buffer.getvalue().strip().splitlines()[-1]
+		return code, last, runner
+
+	def statuses(self, runner):
+		return [r["status"] for r in runner.records]
+
+	def test_a_clean_release_goes_test_then_prod_and_is_recorded(self):
+		code, last, runner = self.go()
+		self.assertEqual(code, 0)
+		self.assertEqual(last, "UPSTREAM-AUTO: DONE installed frappe 16.61.0 and erpnext 16.61.0")
+		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
+		updates = [i for i, step in enumerate(runner.order) if step[0] == "update"]
+		self.assertEqual(runner.order[updates[0] + 1], ("health", "test-vm"))
+		self.assertEqual(runner.order[updates[1] + 1], ("health", "prod-vm"))
+		self.assertEqual(self.statuses(runner)[0], "Running")
+		self.assertEqual(self.statuses(runner)[-1], "Succeeded")
+		self.assertIn("health 2026-12-01T02:45:10'", runner.healths[-1])
+		self.assertEqual(
+			runner.records[0]["pair"],
+			{
+				"frappe_from": "v16.61.0",
+				"frappe_to": "v16.61.0",
+				"erpnext_from": "v16.60.0",
+				"erpnext_to": "v16.61.0",
+			},
+		)
+		running = [r for r in runner.records if r["fields"].get("backup_dir")]
+		self.assertEqual(running[-1]["fields"]["backup_dir"], "/b/pre-migrate-backups/20261201T094600Z")
+
+	def test_switched_off_does_nothing(self):
+		code, last, runner = self.go(policy=_policy(enabled=False))
+		self.assertEqual((code, runner.updates, runner.records), (0, [], []))
+		self.assertTrue(last.startswith("UPSTREAM-AUTO: SKIPPED automatic updates are switched off"))
+
+	def test_every_gate_keeps_it_away(self):
+		cases = {
+			"another build is running": {
+				"ongoing": [{"id": "other", "substitutions": {"TRIGGER_NAME": "app-deploy-prod"}}]
+			},
+			"a build finished less than 30 minutes ago": {
+				"recent": [{"id": "other", "substitutions": {"TRIGGER_NAME": "app-deploy-prod"}}]
+			},
+			"the bench's lock is held": {"lock": "held"},
+			"the offsite backup is running": {"offsite": True},
+			"UPD-16.60.2-16.60.0 is Failed": {
+				"runs": [
+					{
+						"name": "UPD-16.60.2-16.60.0",
+						"status": "Failed",
+						"frappe_to": "v16.60.2",
+						"erpnext_to": "v16.60.0",
+					}
+				]
+			},
+			"is Running; nothing installs": {
+				"runs": [
+					{
+						"name": "UPD-16.61.0-16.61.0",
+						"status": "Running",
+						"frappe_to": "v16.61.0",
+						"erpnext_to": "v16.61.0",
+					}
+				]
+			},
+			"outside the update window": {"site_now": "2026-12-01 09:15:00.000000"},
+		}
+		for words, scenario in cases.items():
+			with self.subTest(words):
+				code, last, runner = self.go(**scenario)
+				self.assertEqual((code, runner.updates), (0, []))
+				self.assertTrue(last.startswith("UPSTREAM-AUTO: SKIPPED"), last)
+				self.assertIn(words, last)
+
+	def test_a_build_list_that_cannot_be_read_is_attention_not_a_silent_skip(self):
+		class NoList(FakeRunner):
+			def run(self, args, **kw):
+				if args[:3] == ["gcloud", "builds", "list"]:
+					return 1, "ERROR: (gcloud.builds.list) PERMISSION_DENIED"
+				return super().run(args, **kw)
+
+		config = u.Config("p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False)
+		runner = NoList(self)
+		from contextlib import redirect_stdout
+		from io import StringIO
+
+		buffer = StringIO()
+		with redirect_stdout(buffer):
+			code = u.Orchestrator(config, runner=runner, now=lambda: NOW).run()
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn(
+			"UPSTREAM-AUTO: ATTENTION could not list the running Cloud Build builds", buffer.getvalue()
+		)
+
+	def test_its_own_build_does_not_count_as_another(self):
+		code, last, runner = self.go(ongoing=[{"id": "this-build"}])
+		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
+
+	def test_outside_the_window_queues_the_release(self):
+		code, last, runner = self.go(site_now="2026-12-01 13:00:00.000000")
+		self.assertEqual(self.statuses(runner), ["Queued"])
+
+	def test_up_to_date_records_nothing(self):
+		code, last, runner = self.go(versions={"prod-vm": ("16.61.0", "16.61.0")})
+		self.assertEqual(
+			(code, last, runner.records),
+			(0, "UPSTREAM-AUTO: DONE up to date: frappe 16.61.0, erpnext 16.61.0", []),
+		)
+
+	def test_a_flagged_release_waits_and_installs_nothing(self):
+		self.flags = ["erpnext: new patch x touches permissions (Custom DocPerm)."]
+		code, last, runner = self.go()
+		self.assertEqual((code, runner.updates, self.statuses(runner)), (0, [], ["Waiting for Approval"]))
+		self.assertIn("FLAGGED", runner.records[0]["fields"]["preflight_report"])
+		self.assertEqual(runner.records[0]["fields"]["flagged"], 1)
+
+	def test_a_flagged_release_installs_when_holding_is_off_or_it_is_approved(self):
+		self.flags = ["a flag"]
+		code, last, runner = self.go(policy=_policy(hold_flagged=False))
+		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
+		approved = [
+			{
+				"name": "UPD-16.61.0-16.61.0",
+				"status": "Approved",
+				"frappe_to": "v16.61.0",
+				"erpnext_to": "v16.61.0",
+			}
+		]
+		code, last, runner = self.go(runs=approved)
+		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
+
+	def test_approve_each_holds_a_clean_release(self):
+		code, last, runner = self.go(policy=_policy(approve_each=True))
+		self.assertEqual((runner.updates, self.statuses(runner)), ([], ["Waiting for Approval"]))
+
+	def test_a_skipped_release_stays_skipped(self):
+		skipped = [
+			{
+				"name": "UPD-16.61.0-16.61.0",
+				"status": "Skipped",
+				"frappe_to": "v16.61.0",
+				"erpnext_to": "v16.61.0",
+			}
+		]
+		code, last, runner = self.go(runs=skipped)
+		self.assertEqual((code, runner.updates, runner.records), (0, [], []))
+		self.assertIn("was skipped by hand", last)
+
+	def test_a_test_vm_that_is_down_holds_prod(self):
+		code, last, runner = self.go(vm_status={"test-vm": "TERMINATED", "prod-vm": "RUNNING"})
+		self.assertEqual((code, runner.updates, self.statuses(runner)), (0, [], ["Waiting for Approval"]))
+		self.assertIn("test VM TERMINATED", runner.records[0]["fields"]["hold_reason"])
+
+	def test_approving_sends_it_to_prod_without_test(self):
+		approved = [
+			{
+				"name": "UPD-16.61.0-16.61.0",
+				"status": "Approved",
+				"frappe_to": "v16.61.0",
+				"erpnext_to": "v16.61.0",
+			}
+		]
+		code, last, runner = self.go(runs=approved, vm_status={"test-vm": "NOT_FOUND", "prod-vm": "RUNNING"})
+		self.assertEqual((code, runner.updates), (0, ["prod-vm"]))
+		self.assertIn(
+			"not run: the test VM is NOT_FOUND (approved for prod without test)",
+			runner.records[0]["fields"]["test_result"],
+		)
+
+	def test_go_without_test_when_settings_say_so(self):
+		code, last, runner = self.go(
+			policy=_policy(test_policy=u.TEST_SKIP), vm_status={"test-vm": "TERMINATED", "prod-vm": "RUNNING"}
+		)
+		self.assertEqual(runner.updates, ["prod-vm"])
+
+	def test_a_failed_test_update_stops_before_prod(self):
+		code, last, runner = self.go(update_code={"test-vm": 1})
+		self.assertEqual((code, runner.updates), (1, ["test-vm"]))
+		self.assertEqual(last, "UPSTREAM-AUTO: FAILED the update failed on test (exit 1)")
+		self.assertEqual(self.statuses(runner)[-1], "Failed")
+
+	def test_an_unhealthy_test_site_stops_before_prod(self):
+		code, last, runner = self.go(
+			health={"test-vm": {"new_error_kinds": [{"method": "ImportError in hooks", "count": 3}]}}
+		)
+		self.assertEqual((code, runner.updates), (1, ["test-vm"]))
+		self.assertIn("new kinds of Error Log appeared: ImportError in hooks (x3)", last)
+
+	def test_a_failed_prod_update_is_recorded_with_the_way_back(self):
+		code, last, runner = self.go(update_code={"prod-vm": 2})
+		self.assertEqual((code, runner.updates), (1, ["test-vm", "prod-vm"]))
+		failed = runner.records[-1]
+		self.assertEqual(failed["status"], "Failed")
+		self.assertEqual(failed["fields"]["backup_dir"], "/b/pre-migrate-backups/20261201T094600Z")
+		self.assertIn("frappe " + "a" * 40, failed["fields"]["previous_commits"])
+		self.assertIn("UPSTREAM UPDATE FAILED", failed["log"])
+
+	def test_every_health_failure_on_prod_is_a_failure(self):
+		cases = {
+			"did not answer /api/method/ping": {"web_down": True},
+			"erpnext reports 16.60.0, not 16.61.0": {"versions": {"frappe": "16.61.0", "erpnext": "16.60.0"}},
+			"DocTypes were deleted during the update": {"deleted_doctypes": ["Project Scope of Work"]},
+			"ERPNext could not be asked": {"error": "ImportError: cannot import name"},
+		}
+		for words, health in cases.items():
+			with self.subTest(words):
+				code, last, runner = self.go(health={"prod-vm": health})
+				self.assertEqual(code, 1)
+				self.assertTrue(
+					last.startswith("UPSTREAM-AUTO: FAILED updated, but the health check failed on prod"),
+					last,
+				)
+				self.assertIn(words, last)
+				self.assertEqual(self.statuses(runner)[-1], "Failed")
+
+	def test_recurring_errors_do_not_fail_the_health_check(self):
+		code, last, runner = self.go(
+			health={"prod-vm": {"recurring_errors": [{"method": "Offsite Backup: prune failed", "count": 1}]}}
+		)
+		self.assertEqual(code, 0)
+
+	def test_a_deploy_that_starts_during_the_test_run_keeps_prod_away(self):
+		runner_holder = {}
+
+		class Busy(FakeRunner):
+			def run(self, args, **kw):
+				if args[:3] == ["gcloud", "builds", "list"] and "--ongoing" in args and self.updates:
+					return 0, json.dumps([{"id": "d", "substitutions": {"TRIGGER_NAME": "app-deploy-prod"}}])
+				return super().run(args, **kw)
+
+		config = u.Config("p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False)
+		runner = Busy(self)
+		runner_holder["r"] = runner
+		from contextlib import redirect_stdout
+		from io import StringIO
+
+		with redirect_stdout(StringIO()):
+			code = u.Orchestrator(config, runner=runner, now=lambda: NOW).run()
+		self.assertEqual((code, runner.updates), (0, ["test-vm"]))
+		self.assertEqual(self.statuses(runner)[-1], "Queued")
+
+	def test_prod_unreachable_is_attention_and_changes_nothing(self):
+		code, last, runner = self.go(state_fails={"prod-vm"})
+		self.assertEqual((code, runner.updates, runner.records), (1, [], []))
+		self.assertTrue(last.startswith("UPSTREAM-AUTO: ATTENTION could not read prod's state"), last)
+
+	def test_a_dry_run_installs_nothing_even_through_closed_gates(self):
+		code, last, runner = self.go(dry_run=True, ongoing=[{"id": "other"}], policy=_policy(enabled=False))
+		self.assertEqual((code, runner.updates), (0, []))
+		self.assertEqual(last, "UPSTREAM-AUTO: DONE dry run: would install")
+		self.assertTrue(runner.records[0]["dry_run"])
+		self.flags = ["a flag"]
+		code, last, runner = self.go(dry_run=True)
+		self.assertEqual(
+			last, "UPSTREAM-AUTO: DONE dry run: would wait for approval: the pre-flight report flagged it"
+		)
+		self.assertEqual(runner.updates, [])
+
+	def test_a_bad_pin_is_attention(self):
+		code, last, runner = self.go(policy=_policy(pin_frappe="version-16"))
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn("ATTENTION", last)
+
+	def test_a_pin_holds_a_release_back(self):
+		code, last, runner = self.go(policy=_policy(pin_erpnext="v16.60.0"))
+		self.assertEqual((code, runner.updates), (0, []))
+		self.assertIn("up to date", last)
+
+	def test_the_final_line_is_what_the_alert_watches_for(self):
+		filter_text = SCHEDULE_TF.read_text(encoding="utf-8")
+		for kind in ("FAILED", "ATTENTION"):
+			self.assertIn(f'textPayload:\\"UPSTREAM-AUTO: {kind}\\"', filter_text)
+		source = (INFRA / "upstream_auto.py").read_text(encoding="utf-8")
+		self.assertIn('print(f"UPSTREAM-AUTO: {outcome.kind} {outcome.message}"', source)
+
+
+# =============================================================================================
+# The wiring
+
+
+class WiringTests(unittest.TestCase):
+	def test_the_statuses_are_the_doctypes(self):
+		from erpnext_enhancements.platform_updates import rules
+
+		self.assertEqual(u.STATUSES, rules.STATUSES)
+		self.assertEqual(u.BLOCKING, rules.BLOCKING)
+		self.assertEqual((u.TEST_HOLD, u.TEST_SKIP), (rules.TEST_HOLD, rules.TEST_SKIP))
+		self.assertEqual(u.MARKER, rules.MARKER)
+		doctype = json.loads(
+			(APP / "platform_updates/doctype/platform_update/platform_update.json").read_text(
+				encoding="utf-8"
+			)
+		)
+		status = next(f for f in doctype["fields"] if f["fieldname"] == "status")
+		self.assertEqual(tuple(status["options"].split("\n")), u.STATUSES)
+
+	def test_the_build_file_runs_the_script_with_settings_from_substitutions(self):
+		text = AUTO_YAML.read_text(encoding="utf-8")
+		block = backup_tests._script_block(AUTO_YAML)
+		self.assertIn("exec python3 infra/upstream_auto.py run", block)
+		self.assertNotIn("$_", block, "a substitution must reach the script as an environment variable")
+		for env in (
+			"PROJECT_ID=$PROJECT_ID",
+			"BUILD_ID=$BUILD_ID",
+			"REGION=$LOCATION",
+			"PROD_VM=$_PROD_VM_NAME",
+			"PROD_ZONE=$_PROD_VM_ZONE",
+			"TEST_VM=$_TEST_VM_NAME",
+			"TEST_ZONE=$_TEST_VM_ZONE",
+			"DRY_RUN=$_DRY_RUN",
+		):
+			self.assertIn(f"- '{env}'", text)
+		subs = backup_tests._top_level_block(AUTO_YAML, "substitutions")
+		self.assertEqual(subs["_DRY_RUN"], "'false'")
+		for name in ("_PROD_VM_NAME", "_PROD_VM_ZONE", "_TEST_VM_NAME", "_TEST_VM_ZONE"):
+			self.assertIn(name, subs)
+		self.assertIn("DEPLOY_SSH_KEY/versions/latest", text)
+		self.assertGreaterEqual(backup_tests._timeout_s(AUTO_YAML), 2 * u.UPDATE_TIMEOUT_S + 600)
+		try:
+			import yaml
+		except ImportError:
+			if REQUIRE_TOOLS:
+				self.fail("PyYAML is required here")
+			return
+		parsed = yaml.safe_load(text)
+		self.assertEqual(parsed["steps"][0]["secretEnv"], ["DEPLOY_SSH_KEY"])
+
+	def test_the_update_budget_is_the_manual_triggers(self):
+		self.assertEqual(backup_tests._timeout_s(UPSTREAM_YAML), u.UPDATE_TIMEOUT_S)
+
+	def test_the_trigger_is_manual_only_and_names_both_vms(self):
+		text = CLOUD_BUILD_TF.read_text(encoding="utf-8")
+		start = text.index('"app-upstream-auto" = {')
+		block = text[start : text.index("\n        }\n", start)]
+		self.assertIn("filename        = var.cloudbuild_upstream_auto_yaml_path", block)
+		self.assertIn("branch = var.cloud_build_manual_branch", block)
+		for line in (
+			"_PROD_VM_NAME = var.standard_vm_name",
+			"_PROD_VM_ZONE = local.standalone_vm_zone",
+			"_TEST_VM_NAME = var.spot_vm_name",
+			"_TEST_VM_ZONE = local.spot_vm_zone",
+			'_DRY_RUN      = "false"',
+		):
+			self.assertIn(line, block)
+		variables = VARIABLES_TF.read_text(encoding="utf-8")
+		self.assertIn('default     = "infra/cloudbuild-upstream-auto.yaml"', variables)
+
+	def test_the_schedule_is_niks(self):
+		variables = VARIABLES_TF.read_text(encoding="utf-8")
+		self.assertRegex(
+			variables, r'variable "upstream_auto_schedule" \{[^}]*default     = "45 2 \* \* 2-5"'
+		)
+		self.assertRegex(
+			variables, r'variable "upstream_auto_time_zone" \{[^}]*default     = "America/Denver"'
+		)
+		self.assertRegex(variables, r'variable "upstream_auto_alert_email" \{[^}]*default     = ""')
+		tf = SCHEDULE_TF.read_text(encoding="utf-8")
+		self.assertIn('trigger_ids["app-upstream-auto"]}:run"', tf)
+		self.assertIn('jsonencode({ source = { branchName = "main" } })', tf)
+		self.assertRegex(tf, r"retry_config \{\s*retry_count = 0\s*\}")
+		self.assertIn('role    = "roles/cloudbuild.builds.editor"', tf)
+		self.assertIn('role               = "roles/iam.serviceAccountUser"', tf)
+		self.assertIn('var.deployment_mode == "shared"', tf)
+		project = PROJECT_TF.read_text(encoding="utf-8")
+		self.assertIn('"cloudscheduler.googleapis.com"', project)
+		self.assertIn("local.upstream_auto_apis,", project)
+
+	def test_no_address_or_project_in_the_repository(self):
+		for path in (AUTO_YAML, SCHEDULE_TF, INFRA / "upstream_auto.py"):
+			text = path.read_text(encoding="utf-8")
+			self.assertNotRegex(
+				text, r"[A-Za-z0-9._%+-]+@(?!example\.invalid)[A-Za-z0-9.-]+\.[a-z]{2,}", path.name
+			)
+			self.assertNotIn("erpnext-465317", text, path.name)
+
+
+# =============================================================================================
+# bench_update.sh state, record and health, on a scratch bench
+
+STUB_EXECUTE = r"""
+if [ "${3:-}" = "execute" ]; then
+	case "${4:-}" in
+	*.agent.record)
+		path=$(printf '%s' "${6:-}" | sed -n "s/^{'path': '\(.*\)'}$/\1/p")
+		{
+			printf 'record-file %s\n' "$path"
+			printf 'record-mode %s\n' "$(stat -c %a "$path")"
+			printf 'record-dir-mode %s\n' "$(stat -c %a "$(dirname "$path")")"
+			printf 'record-body %s\n' "$(cat "$path")"
+		} >> "$STUB_CALLS"
+		;;
+	esac
+	if [ -n "${STUB_EXECUTE_OUT:-}" ]; then printf '%s\n' "$STUB_EXECUTE_OUT"; fi
+	exit "${STUB_EXECUTE_EXIT:-0}"
+fi
+"""
+
+STUB_CURL = r"""#!/usr/bin/env bash
+printf 'curl %s\n' "$*" >> "$STUB_CALLS"
+code=${STUB_CURL_CODE:-200}
+printf '%s' "$code"
+[ "$code" = 000 ] && exit 7
+exit 0
+"""
+
+
+class BenchSubcommandTests(backup_tests._ScratchBench):
+	SITES = ("erp.example",)
+
+	def setUp(self):
+		super().setUp()
+		stub = self.stubs / "bench"
+		text = backup_tests.STUB_BENCH
+		first_newline = text.index("\n", text.index("\n") + 1)
+		stub.write_text(text[: first_newline + 1] + STUB_EXECUTE + text[first_newline + 1 :])
+		curl = self.stubs / "curl"
+		curl.write_text(STUB_CURL)
+		curl.chmod(curl.stat().st_mode | stat.S_IXUSR)
+		for app, version in (("frappe", "16.61.0"), ("erpnext", "16.60.0")):
+			path = self.bench / "apps" / app
+			(path / app).mkdir(parents=True, exist_ok=True)
+			(path / app / "__init__.py").write_text(f'__version__ = "{version}"\n')
+			subprocess.run(["git", "init", "-q"], cwd=path, check=True)
+			subprocess.run(
+				[
+					"git",
+					"-c",
+					"user.name=T",
+					"-c",
+					"user.email=t@example.invalid",
+					"-c",
+					"commit.gpgsign=false",
+					"commit",
+					"-q",
+					"--allow-empty",
+					"-m",
+					"x",
+				],
+				cwd=path,
+				check=True,
+				env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.tmp)},
+			)
+
+	def marker_lines(self, out):
+		return [json.loads(line[len(u.MARKER) :]) for line in out.splitlines() if line.startswith(u.MARKER)]
+
+	def test_state_prints_the_bench_then_asks_erpnext(self):
+		result = self.run_script("state", STUB_EXECUTE_OUT=u.MARKER + '{"kind":"site","now":"x"}')
+		self.assertEqual(result.returncode, 0, result.stderr)
+		bench, site = self.marker_lines(result.stdout)
+		self.assertEqual(bench["kind"], "bench")
+		self.assertEqual(bench["site"], "erp.example")
+		self.assertEqual(bench["lock"], "free")
+		self.assertEqual(bench["apps"]["frappe"]["version"], "16.61.0")
+		self.assertEqual(bench["apps"]["erpnext"]["version"], "16.60.0")
+		self.assertRegex(bench["apps"]["erpnext"]["commit"], r"^[0-9a-f]{40}$")
+		self.assertEqual(site, {"kind": "site", "now": "x"})
+		self.assertEqual(
+			self.bench_calls(),
+			["--site erp.example execute erpnext_enhancements.platform_updates.agent.state"],
+		)
+		self.assertTrue(self.lock_is_free(self.run_lock))
+
+	def test_state_says_when_the_lock_is_held(self):
+		self.hold_lock(self.run_lock)
+		result = self.run_script("state")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(self.marker_lines(result.stdout)[0]["lock"], "held")
+
+	def test_state_refuses_a_bench_with_two_sites(self):
+		(self.bench / "sites" / "second.example").mkdir()
+		(self.bench / "sites" / "second.example" / "site_config.json").write_text("{}")
+		result = self.run_script("state")
+		self.assertEqual(result.returncode, 1)
+		self.assertIn("exactly one site", result.stderr)
+		self.assertEqual(self.bench_calls(), [])
+
+	def test_record_passes_a_private_file_and_removes_it(self):
+		body = json.dumps({"pair": {"frappe_to": "v16.61.0"}, "log": "it's a 'quoted' line"})
+		result = subprocess.run(
+			["bash", str(SCRIPT), "record"],
+			input=body,
+			env=self.script_env(),
+			capture_output=True,
+			text=True,
+			timeout=60,
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		calls = self.call_log()
+		path = next(line.split(" ", 1)[1] for line in calls if line.startswith("record-file "))
+		self.assertTrue(path.startswith(str(self.bench / "upstream-auto" / "record-")))
+		self.assertIn("record-mode 600", calls)
+		self.assertIn("record-dir-mode 700", calls)
+		self.assertIn(f"record-body {body}", calls)
+		self.assertFalse(Path(path).exists())
+		self.assertIn(
+			f"--site erp.example execute erpnext_enhancements.platform_updates.agent.record --kwargs {{'path': '{path}'}}",
+			calls,
+		)
+
+	def test_record_refuses_nothing_and_too_much(self):
+		for body in ("", "x" * (1048576 + 1)):
+			result = subprocess.run(
+				["bash", str(SCRIPT), "record"],
+				input=body,
+				env=self.script_env(),
+				capture_output=True,
+				text=True,
+				timeout=60,
+			)
+			self.assertEqual(result.returncode, 1, len(body))
+		self.assertEqual([c for c in self.bench_calls() if "execute" in c], [])
+		self.assertEqual(list((self.bench / "upstream-auto").iterdir()), [])
+
+	def test_health_asks_the_web_workers_then_erpnext(self):
+		self.write_config(
+			redis_cache=backup_tests.CACHE_URL, redis_queue=backup_tests.QUEUE_URL, webserver_port=8123
+		)
+		result = self.run_script(
+			"health", "2026-12-01T02:45:10", STUB_EXECUTE_OUT=u.MARKER + '{"kind":"health"}'
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		web, health = self.marker_lines(result.stdout)
+		self.assertEqual(web, {"kind": "web", "status": 200, "tries": 1})
+		calls = self.call_log()
+		self.assertIn(
+			"curl -s -o /dev/null -w %{http_code} --max-time 10 -H Host: erp.example http://127.0.0.1:8123/api/method/ping",
+			calls,
+		)
+		self.assertIn(
+			"--site erp.example execute erpnext_enhancements.platform_updates.agent.health --kwargs {'since': '2026-12-01T02:45:10'}",
+			calls,
+		)
+
+	def test_health_gives_up_after_its_tries_and_still_asks_erpnext(self):
+		result = self.run_script(
+			"health",
+			"2026-12-01T02:45:10",
+			STUB_CURL_CODE="000",
+			UPSTREAM_HEALTH_TRIES="3",
+			UPSTREAM_HEALTH_WAIT_S="0",
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(self.marker_lines(result.stdout)[0], {"kind": "web", "status": 0, "tries": 3})
+		self.assertEqual(len([c for c in self.call_log() if c.startswith("curl ")]), 3)
+
+	def test_health_refuses_a_time_that_is_not_one(self):
+		for since in ("2026-12-01 02:45:10", "yesterday", "2026-12-01T02:45:10'; rm -rf ~; '", ""):
+			result = self.run_script("health", since)
+			self.assertEqual(result.returncode, 1, since)
+		self.assertEqual(self.call_log(), [])
+
+
+if __name__ == "__main__":
+	unittest.main()

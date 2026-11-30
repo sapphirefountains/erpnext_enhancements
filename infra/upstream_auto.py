@@ -1,0 +1,1376 @@
+#!/usr/bin/env python3
+"""Automatic Frappe and ERPNext updates: pick a soaked release pair, check it, install it on test, then prod.
+
+Cloud Scheduler starts the `app-upstream-auto` Cloud Build trigger on Nik's schedule (Monday to
+Thursday nights at 02:45 Mountain, picked 2026-11-30), and infra/cloudbuild-upstream-auto.yaml runs
+this file. It installs nothing itself: every update goes through infra/bench_update.sh `upstream`,
+the one supported path, with the same remote command infra/cloudbuild-upstream.yaml uses. What this
+file adds is the choosing and the checking around it:
+
+1. **Gates.** No other Cloud Build build running, none finished in the last 30 minutes (a deploy
+   started within about 30 minutes of another has failed before), the bench's lock free, the offsite
+   backup not running, the automation switched on in ERPNext (Platform Update Settings), and no
+   earlier run left Failed or Running. Any gate that cannot be read counts as closed.
+2. **The pair.** The newest published v16 release of each app (from GitHub's releases, never a
+   prerelease or a draft) that is at least `soak_days` old, not above a pin, and never lower than
+   what is installed. ERPNext is chosen first; Frappe follows it, up to ERPNext's minor version (or
+   Frappe's own minor, when Frappe is already ahead), because the two release in step every week.
+   An ERPNext release whose Frappe partner has not finished its soak waits for it.
+3. **The pre-flight report.** For each app that moves, a shallow fetch of both tags and a diff:
+   new or removed fields on a DocType whose field order we set (Project broke this way at 16.60),
+   removed fields our Custom Fields are placed after, changed default permissions on a DocType we
+   give Custom DocPerms, new patches that touch permissions, changes to upstream files we override
+   or monkeypatch, new OS packages, and ERPNext's declared Frappe range. A flagged release waits for
+   Nik's approval (Platform Update Settings, "Hold a flagged release").
+4. **Test, then prod.** The update runs on the test VM and is health-checked there; then on prod.
+   The health check: the site answers, `tabInstalled Application` shows the new versions, no new
+   kind of Error Log appeared, and no DocType was force-deleted (CLAUDE.md's
+   `remove_orphan_doctypes` trap). When the test VM is not running, prod holds for Nik's approval,
+   unless Platform Update Settings says otherwise.
+5. **The record.** One `Platform Update` per release pair on prod, with the report, the results,
+   the backup directory and the commits each app was on; ERPNext emails Nik when it waits for him,
+   succeeds or fails. A failure stops every later run until Nik presses Retry or Skip on it.
+
+Every outcome ends on one of these lines, which the log-based alert in infra/upstream_schedule.tf
+watches for the last two:
+
+    UPSTREAM-AUTO: DONE ...        nothing needed doing, or the update went through
+    UPSTREAM-AUTO: SKIPPED ...     a gate was closed; nothing was changed
+    UPSTREAM-AUTO: FAILED ...      an update or its health check failed; the run is recorded
+    UPSTREAM-AUTO: ATTENTION ...   the automation could not do its job (prod unreachable, GitHub
+                                   unreadable, a bad pin); nothing was changed
+
+Standard library only: it runs in the stock google/cloud-sdk image. Runbook: infra/README.md,
+section 13, "Automatic updates".
+
+    python3 infra/upstream_auto.py run          # what the trigger runs
+    python3 infra/upstream_auto.py pick --installed 16.61.0 16.60.0 --soak-days 2
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import dataclasses
+import datetime as dt
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+APP_DIR = REPO_ROOT / "erpnext_enhancements"
+WATCH_FILE = Path(__file__).resolve().parent / "upstream_watch.json"
+
+APPS = ("frappe", "erpnext")
+TAG_RE = re.compile(r"^v16\.(\d+)\.(\d+)$")
+VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+MARKER = "UPSTREAM-AUTO-JSON "
+#: How long after another build finishes this one stays away.
+DEPLOY_GAP_MINUTES = 30
+#: The remote update's own budget: 2400 s for the update and its backup plus one 900 s lock wait,
+#: as infra/cloudbuild-upstream.yaml allows.
+UPDATE_TIMEOUT_S = 3300
+SSH_TIMEOUT_S = 600
+GITHUB_API = "https://api.github.com/repos/frappe/{app}/releases?per_page=50"
+GITHUB_ATOM = "https://github.com/frappe/{app}/releases.atom"
+GIT_BASE = os.environ.get("UPSTREAM_GIT_BASE", "https://github.com/frappe")
+USER_AGENT = "erpnext-enhancements-upstream-auto"
+
+#: The record statuses, as Platform Update's status field spells them.
+WAITING = "Waiting for Approval"
+APPROVED = "Approved"
+QUEUED = "Queued"
+RUNNING = "Running"
+SUCCEEDED = "Succeeded"
+FAILED = "Failed"
+SKIPPED = "Skipped"
+DRY_RUN = "Dry Run"
+STATUSES = (WAITING, APPROVED, QUEUED, RUNNING, SUCCEEDED, FAILED, SKIPPED, DRY_RUN)
+#: A record in one of these stops every later run until Nik presses Retry or Skip on it.
+BLOCKING = (FAILED, RUNNING)
+
+#: Platform Update Settings.test_policy's two options.
+TEST_HOLD = "Hold prod until test is updated"
+TEST_SKIP = "Go to prod without test"
+
+#: Names that make a new upstream patch a permission change worth a look. Checked against
+#: frappe 16.56 -> 16.60.2 and erpnext 16.60 -> 16.61: the bare word "permission" also matched a
+#: patch that only removes an AI tool, and a lower-case "role" matched chat message roles, so the
+#: DocType name Role is matched in its own case only.
+PERMISSION_WORDS = re.compile(
+	r"(?i:DocPerm|add_permission|remove_permission|set_permission|update_permission_property|"
+	r"reset_perms|setup_custom_perms|permlevel|Role Profile|Has Role|User Permission|add_roles?\b|"
+	r"remove_roles?\b)|[\"']Role[\"']"
+)
+
+
+class RemoteError(RuntimeError):
+	"""A command on a VM did not return what was expected."""
+
+
+# ---------------------------------------------------------------------------------------------
+# Versions and releases
+
+
+@dataclasses.dataclass(frozen=True, order=True)
+class Version:
+	major: int
+	minor: int
+	patch: int
+
+	@classmethod
+	def parse(cls, text: str) -> Version:
+		match = VERSION_RE.match((text or "").strip())
+		if not match:
+			raise ValueError(f"not a version: {text!r}")
+		return cls(*(int(part) for part in match.groups()))
+
+	@property
+	def tag(self) -> str:
+		return f"v{self}"
+
+	def __str__(self) -> str:
+		return f"{self.major}.{self.minor}.{self.patch}"
+
+
+@dataclasses.dataclass(frozen=True)
+class Release:
+	app: str
+	version: Version
+	published: dt.datetime
+	url: str = ""
+
+
+def parse_time(text: str) -> dt.datetime:
+	"""An ISO 8601 time from GitHub (`2026-11-25T09:22:17Z`), as an aware UTC datetime."""
+	value = dt.datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+	if value.tzinfo is None:
+		value = value.replace(tzinfo=dt.timezone.utc)
+	return value.astimezone(dt.timezone.utc)
+
+
+def releases_from_api(app: str, payload: list) -> list[Release]:
+	"""The published v16 releases in a GitHub releases API answer. Prereleases, drafts and every
+	tag that is not exactly v16.MINOR.PATCH are left out."""
+	out = []
+	for item in payload or []:
+		tag = (item.get("tag_name") or "").strip()
+		if (
+			not TAG_RE.match(tag)
+			or item.get("prerelease")
+			or item.get("draft")
+			or not item.get("published_at")
+		):
+			continue
+		out.append(
+			Release(app, Version.parse(tag), parse_time(item["published_at"]), item.get("html_url") or "")
+		)
+	return out
+
+
+def releases_from_atom(app: str, text: str) -> list[Release]:
+	"""The fallback: GitHub's releases feed, when the API refuses (it is rate-limited by address,
+	and Cloud Build's addresses are shared). The feed has no prerelease flag, so only the strict
+	tag pattern keeps a prerelease out, and `updated` stands in for the publication time, which
+	can only make the soak longer."""
+	ns = {"a": "http://www.w3.org/2005/Atom"}
+	out = []
+	for entry in ET.fromstring(text).findall("a:entry", ns):
+		link = entry.find("a:link", ns)
+		href = link.get("href", "") if link is not None else ""
+		tag = href.rstrip("/").rsplit("/", 1)[-1]
+		updated = entry.findtext("a:updated", default="", namespaces=ns)
+		if TAG_RE.match(tag) and updated:
+			out.append(Release(app, Version.parse(tag), parse_time(updated), href))
+	return out
+
+
+def eligible(releases: list[Release], now: dt.datetime, soak_days: int, pin: Version | None) -> list[Version]:
+	"""The versions old enough to install, and not above the pin."""
+	cutoff = now - dt.timedelta(days=soak_days)
+	return sorted(
+		{r.version for r in releases if r.published <= cutoff and (pin is None or r.version <= pin)}
+	)
+
+
+def not_yet_soaked(
+	releases: list[Release], now: dt.datetime, soak_days: int, installed: Version
+) -> list[Release]:
+	"""Newer releases still inside their soak, for the log."""
+	cutoff = now - dt.timedelta(days=soak_days)
+	return sorted(
+		(r for r in releases if r.version > installed and r.published > cutoff), key=lambda r: r.version
+	)
+
+
+def choose_pair(installed: dict[str, Version], candidates: dict[str, list[Version]]) -> dict[str, Version]:
+	"""The pair to install: never lower than what is installed, and Frappe at least at ERPNext's
+	minor version.
+
+	ERPNext is tried newest first. For each, Frappe is the newest candidate up to that ERPNext's
+	minor (or up to Frappe's own minor, when Frappe is already ahead, so a patch of the Frappe
+	minor already running is still taken). The first ERPNext whose Frappe reaches its minor wins;
+	an ERPNext release whose Frappe partner is still soaking therefore waits for it. When none
+	qualifies, ERPNext stays and Frappe takes what its own minor allows.
+	"""
+	inst_f, inst_e = installed["frappe"], installed["erpnext"]
+	erpnext_options = sorted(
+		{v for v in candidates.get("erpnext", []) if v >= inst_e} | {inst_e}, reverse=True
+	)
+
+	def frappe_for(erpnext: Version) -> Version:
+		cap = max(erpnext.minor, inst_f.minor)
+		options = [
+			v
+			for v in candidates.get("frappe", [])
+			if v >= inst_f and v.major == inst_f.major and v.minor <= cap
+		]
+		return max([inst_f, *options])
+
+	for erpnext in erpnext_options:
+		frappe = frappe_for(erpnext)
+		if frappe.minor >= erpnext.minor:
+			return {"frappe": frappe, "erpnext": erpnext}
+	return {"frappe": frappe_for(inst_e), "erpnext": inst_e}
+
+
+def satisfies(version: Version, spec: str) -> bool | None:
+	"""Whether `version` meets a PEP 440-style range such as `>=16.60.0,<17.0.0`. None when the
+	range uses anything this does not read (it is then reported, never guessed)."""
+	ops = {
+		">=": lambda a, b: a >= b,
+		"<=": lambda a, b: a <= b,
+		">": lambda a, b: a > b,
+		"<": lambda a, b: a < b,
+		"==": lambda a, b: a == b,
+		"!=": lambda a, b: a != b,
+	}
+	clauses = [c.strip() for c in (spec or "").split(",") if c.strip()]
+	if not clauses:
+		return None
+	for clause in clauses:
+		match = re.match(r"^(>=|<=|==|!=|>|<)\s*v?(\d+(?:\.\d+){0,2})$", clause)
+		if not match:
+			return None
+		parts = [int(p) for p in match.group(2).split(".")] + [0, 0]
+		if not ops[match.group(1)](version, Version(*parts[:3])):
+			return False
+	return True
+
+
+def read_toml_value(text: str, table: str, key: str) -> str | None:
+	"""One string or list value from a TOML table, read by hand: the stock image's Python may
+	predate tomllib, and these files are simple. Returns the raw right-hand side."""
+	current = None
+	for raw in text.splitlines():
+		line = raw.strip()
+		if line.startswith("[") and line.endswith("]"):
+			current = line.strip("[]").strip()
+			continue
+		if current == table and "=" in line and line.split("=", 1)[0].strip() == key:
+			return line.split("=", 1)[1].strip()
+	return None
+
+
+def toml_strings(value: str | None) -> list[str]:
+	return re.findall(r'"([^"]*)"', value or "")
+
+
+# ---------------------------------------------------------------------------------------------
+# Running commands
+
+
+class Runner:
+	"""Runs a command, echoing its output to the build log as it comes, and returns it. Tests
+	replace this with a stand-in."""
+
+	def run(self, args: list[str], *, timeout: int, stdin: str | None = None, echo: bool = True):
+		proc = subprocess.Popen(
+			args,
+			stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+			stdout=subprocess.PIPE,
+			stderr=subprocess.STDOUT,
+			text=True,
+			encoding="utf-8",
+			errors="replace",
+			# Its own process group, so the watchdog stops gcloud's ssh child too: that child holds
+			# the output pipe, and killing gcloud alone would leave the read below waiting on it.
+			start_new_session=(os.name == "posix"),
+		)
+		# A watchdog, not a check between lines: a command that goes quiet must still be stopped,
+		# so that the run ends on its own final line before Cloud Build's timeout kills it unseen.
+		expired = threading.Event()
+
+		def stop():
+			expired.set()
+			try:
+				if os.name == "posix":
+					os.killpg(proc.pid, signal.SIGKILL)
+				else:
+					proc.kill()
+			except (ProcessLookupError, PermissionError):
+				pass
+
+		watchdog = threading.Timer(timeout, stop)
+		watchdog.daemon = True
+		watchdog.start()
+		lines = []
+		try:
+			if stdin is not None:
+				try:
+					proc.stdin.write(stdin)
+					proc.stdin.close()
+				except OSError:
+					pass
+			with proc.stdout:
+				for line in proc.stdout:
+					lines.append(line)
+					if echo:
+						sys.stdout.write("    | " + line)
+						sys.stdout.flush()
+			code = proc.wait()
+		finally:
+			watchdog.cancel()
+		if expired.is_set():
+			lines.append(f"\n(stopped after {timeout} s)\n")
+			code = 124
+		return code, "".join(lines)
+
+	def http_get(self, url: str, *, accept: str) -> str:
+		request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": USER_AGENT})
+		with urllib.request.urlopen(request, timeout=30) as response:
+			return response.read().decode("utf-8")
+
+
+def frappe_command(subcommand: str) -> str:
+	"""A bench_update.sh subcommand run as the bench's owner, as infra/cloudbuild-upstream.yaml
+	runs `upstream`."""
+	return (
+		"sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && "
+		"export PATH=$PATH:/home/frappe/.local/bin && "
+		f"bash apps/erpnext_enhancements/infra/bench_update.sh {subcommand}'"
+	)
+
+
+def update_command(frappe_tag: str, erpnext_tag: str) -> str:
+	"""The remote update, word for word the one in infra/cloudbuild-upstream.yaml (the tests hold
+	the two equal): the deploy user's lock, the script's `upstream`, the restart."""
+	for tag in (frappe_tag, erpnext_tag):
+		if not TAG_RE.match(tag):
+			raise ValueError(f"not a release tag: {tag!r}")
+	return (
+		"exec 9>>$HOME/.frappe-bench-deploy.lock && "
+		"flock --verbose -w 900 9 && "
+		+ frappe_command(f"upstream {frappe_tag} {erpnext_tag}")
+		+ " && sudo systemctl restart frappe-bench && "
+		"exec 9>&-"
+	)
+
+
+def markers(output: str) -> list[dict]:
+	"""Every `UPSTREAM-AUTO-JSON {...}` line in a command's output."""
+	found = []
+	for line in output.splitlines():
+		line = line.strip()
+		if line.startswith(MARKER):
+			try:
+				found.append(json.loads(line[len(MARKER) :]))
+			except ValueError:
+				continue
+	return found
+
+
+def by_kind(output: str) -> dict[str, dict]:
+	return {item.get("kind"): item for item in markers(output) if isinstance(item, dict)}
+
+
+def update_facts(output: str) -> dict:
+	"""What a remote update said about where things stand: the backup it took and the commit each
+	app was on, in its success and its failure wording."""
+	facts = {"backup_dir": "", "previous": {}}
+	for line in output.splitlines():
+		match = re.search(r"pre-migrate backup of .* into (\S+) \(", line) or re.search(
+			r"the database backup taken before the switch is in (\S+)", line
+		)
+		if match:
+			facts["backup_dir"] = match.group(1)
+		match = re.search(r"\b(frappe|erpnext) is now at \S+ \(was ([0-9a-f]{7,40})\)", line) or re.search(
+			r"\b(frappe|erpnext) was at commit ([0-9a-f]{7,40}) before this run", line
+		)
+		if match:
+			facts["previous"][match.group(1)] = match.group(2)
+	return facts
+
+
+# ---------------------------------------------------------------------------------------------
+# The pre-flight report
+
+
+def scrub(name: str) -> str:
+	return name.strip().lower().replace(" ", "_").replace("-", "_")
+
+
+def _fixture_rows(name: str) -> list[dict]:
+	rows = []
+	for path in sorted((APP_DIR / "fixtures").glob(name)):
+		try:
+			data = json.loads(path.read_text(encoding="utf-8"))
+		except (OSError, ValueError):
+			continue
+		rows.extend(r for r in data if isinstance(r, dict))
+	return rows
+
+
+def customizations() -> dict:
+	"""What upstream changes can break, read from this repository's own fixtures and hooks."""
+	field_order = sorted(
+		{
+			r["doc_type"]
+			for r in _fixture_rows("property_setter.json")
+			if r.get("property") == "field_order" and r.get("doc_type")
+		}
+	)
+	docperm = sorted({r["parent"] for r in _fixture_rows("custom_docperm.json") if r.get("parent")})
+	anchors: dict[str, set[str]] = {}
+	for row in _fixture_rows("custom_field*.json"):
+		if row.get("dt") and row.get("insert_after"):
+			anchors.setdefault(row["dt"], set()).add(row["insert_after"])
+	return {
+		"field_order": field_order,
+		"docperm": docperm,
+		"anchors": {k: sorted(v) for k, v in anchors.items()},
+		"watched": watched_files(),
+	}
+
+
+def watched_files() -> dict[str, dict[str, list[dict]]]:
+	"""Upstream code ours depends on, per app: {path: [{"function": qualname or "", "why": ...}]}.
+
+	The overridden whitelisted methods and DocType classes come from hooks.py itself, so a new
+	override is watched without anyone remembering to add it; the runtime monkeypatches are
+	listed in upstream_watch.json. A watched function whose signature changes (or that is gone)
+	flags the release, because our replacement must take the same arguments; any other change to
+	a watched file is a note in the report."""
+	watched: dict[str, dict[str, list[dict]]] = {app: {} for app in APPS}
+	try:
+		tree = ast.parse((APP_DIR / "hooks.py").read_text(encoding="utf-8"))
+	except (OSError, SyntaxError):
+		tree = ast.Module(body=[], type_ignores=[])
+	for node in tree.body:
+		if not (
+			isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+		):
+			continue
+		name = node.targets[0].id
+		try:
+			value = ast.literal_eval(node.value)
+		except ValueError:
+			continue
+		if name == "override_whitelisted_methods" and isinstance(value, dict):
+			for dotted in value:
+				app = dotted.split(".", 1)[0]
+				if app in watched:
+					module, function = dotted.rsplit(".", 1)
+					watched[app].setdefault(module.replace(".", "/") + ".py", []).append(
+						{"function": function, "why": f"hooks.py overrides {dotted}"}
+					)
+		elif name in ("override_doctype_class", "extend_doctype_class") and isinstance(value, dict):
+			for doctype in value:
+				watched.setdefault("*doctype*", {}).setdefault(scrub(doctype), []).append(
+					{"function": "", "why": f"hooks.py {name} replaces the {doctype} controller"}
+				)
+	try:
+		extra = json.loads(WATCH_FILE.read_text(encoding="utf-8"))
+	except (OSError, ValueError):
+		extra = {}
+	for app in APPS:
+		for item in extra.get(app, []):
+			watched[app].setdefault(item["path"], []).append(
+				{"function": item.get("function", ""), "why": item["why"]}
+			)
+	return watched
+
+
+def signature(source: str | None, qualname: str) -> str | None:
+	"""The argument list of a top-level function or a class's method, as a comparable string, or
+	None when the source does not define it."""
+	if not source or not qualname:
+		return None
+	try:
+		body = ast.parse(source).body
+	except SyntaxError:
+		return None
+	*classes, function = qualname.split(".")
+	for cls in classes:
+		node = next((n for n in body if isinstance(n, ast.ClassDef) and n.name == cls), None)
+		if node is None:
+			return None
+		body = node.body
+	node = next(
+		(n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == function),
+		None,
+	)
+	return ast.dump(node.args) if node is not None else None
+
+
+def _check_watched(git, app, old, new, path, entries, flags, notes):
+	"""A changed watched file: a flag when a watched function's arguments changed or it is gone,
+	else a note."""
+	before, after = git.show(old, path), git.show(new, path)
+	quiet = []
+	for entry in entries:
+		function = entry.get("function")
+		if function:
+			was, now = signature(before, function), signature(after, function)
+			if was is None and now is None:
+				notes.append(
+					f"{app}: {path} changed; it did not define {function} before either ({entry['why']})."
+				)
+				continue
+			if now is None:
+				flags.append(f"{app}: {path} no longer defines {function}, and {entry['why']}.")
+				continue
+			if was != now:
+				flags.append(
+					f"{app}: {function} in {path} takes different arguments now, and {entry['why']}."
+				)
+				continue
+		quiet.append(entry["why"])
+	if quiet:
+		notes.append(
+			f"{app}: {path} changed ({'; '.join(sorted(set(quiet)))}); no watched signature changed."
+		)
+
+
+class Git:
+	"""A scratch repository holding two tags of one upstream app, fetched shallow and without
+	file contents until one is read."""
+
+	def __init__(self, runner: Runner, root: Path, app: str):
+		self.runner = runner
+		self.dir = root / app
+		self.dir.mkdir(parents=True, exist_ok=True)
+
+	def _git(self, *args: str, timeout: int = 600) -> str:
+		code, out = self.runner.run(["git", "-C", str(self.dir), *args], timeout=timeout, echo=False)
+		if code != 0:
+			raise RemoteError(f"git {' '.join(args[:2])} failed: {out.strip()[-400:]}")
+		return out
+
+	def fetch(self, url: str, tags: list[str]) -> None:
+		self._git("init", "--quiet")
+		self._git("remote", "add", "origin", url)
+		refspecs = [f"refs/tags/{t}:refs/tags/{t}" for t in tags]
+		self._git(
+			"fetch",
+			"--quiet",
+			"--depth=1",
+			"--filter=blob:none",
+			"--no-tags",
+			"origin",
+			*refspecs,
+			timeout=1200,
+		)
+
+	def changed(self, old: str, new: str) -> list[tuple[str, str]]:
+		out = self._git("diff", "--no-renames", "--name-status", old, new)
+		rows = []
+		for line in out.splitlines():
+			status, _, path = line.partition("\t")
+			if path:
+				rows.append((status.strip()[:1], path.strip()))
+		return rows
+
+	def show(self, ref: str, path: str) -> str | None:
+		code, out = self.runner.run(
+			["git", "-C", str(self.dir), "show", f"{ref}:{path}"], timeout=600, echo=False
+		)
+		return out if code == 0 else None
+
+
+def _fields(doc_json: str | None) -> dict:
+	try:
+		data = json.loads(doc_json or "")
+	except ValueError:
+		return {}
+	return data if isinstance(data, dict) else {}
+
+
+def preflight(
+	runner: Runner,
+	installed: dict[str, Version],
+	target: dict[str, Version],
+	workdir: Path,
+	custom: dict | None = None,
+) -> dict:
+	"""The report for moving from `installed` to `target`: {flags, notes, frappe_range}."""
+	custom = custom or customizations()
+	flags: list[str] = []
+	notes: list[str] = []
+	frappe_range = None
+	field_order = set(custom["field_order"])
+	docperm = set(custom["docperm"])
+	anchors = {k: set(v) for k, v in custom["anchors"].items()}
+	doctype_watch = custom["watched"].get("*doctype*", {})
+	for app in APPS:
+		old, new = installed[app].tag, target[app].tag
+		if old == new:
+			if app == "erpnext":
+				git = Git(runner, workdir, app)
+				git.fetch(f"{GIT_BASE}/{app}", [new])
+				frappe_range = _frappe_range(git.show(new, "pyproject.toml"))
+			continue
+		if target[app].minor != installed[app].minor:
+			notes.append(f"{app} moves to a new minor version: {installed[app]} -> {target[app]}.")
+		else:
+			notes.append(f"{app} moves {installed[app]} -> {target[app]} (patch releases only).")
+		git = Git(runner, workdir, app)
+		git.fetch(f"{GIT_BASE}/{app}", [old, new])
+		changed = git.changed(old, new)
+		notes.append(f"{app}: {len(changed)} files changed.")
+		watched = custom["watched"].get(app, {})
+		for status, path in changed:
+			if path in watched:
+				_check_watched(git, app, old, new, path, watched[path], flags, notes)
+			parts = path.split("/")
+			if (
+				len(parts) >= 3
+				and parts[-3] == "doctype"
+				and parts[-1] == f"{parts[-2]}.py"
+				and parts[-2] in doctype_watch
+			):
+				reasons = "; ".join(e["why"] for e in doctype_watch[parts[-2]])
+				if status == "D":
+					flags.append(f"{app}: {path} is deleted upstream, and {reasons}.")
+				else:
+					notes.append(
+						f"{app}: {path} changed, and {reasons}; read its diff before relying on the override."
+					)
+			match = re.match(rf"^{app}/.+/doctype/([a-z0-9_]+)/\1\.json$", path)
+			if match:
+				_check_doctype(git, app, old, new, status, path, field_order, docperm, anchors, flags)
+		_check_patches(git, app, old, new, flags)
+		_check_apt(git, app, old, new, flags)
+		if app == "erpnext":
+			frappe_range = _frappe_range(git.show(new, "pyproject.toml"))
+	if frappe_range is None:
+		flags.append(
+			"Could not read the Frappe versions ERPNext declares it supports ([tool.bench.frappe-dependencies])."
+		)
+	else:
+		ok = satisfies(target["frappe"], frappe_range)
+		if ok is False:
+			flags.append(
+				f"ERPNext {target['erpnext']} declares frappe {frappe_range}, which {target['frappe']} is not."
+			)
+		elif ok is None:
+			flags.append(f"Could not read ERPNext's declared Frappe range {frappe_range!r}.")
+		else:
+			notes.append(
+				f"ERPNext {target['erpnext']} declares frappe {frappe_range}; {target['frappe']} meets it."
+			)
+	return {"flags": flags, "notes": notes, "frappe_range": frappe_range}
+
+
+def _frappe_range(pyproject: str | None) -> str | None:
+	if not pyproject:
+		return None
+	value = read_toml_value(pyproject, "tool.bench.frappe-dependencies", "frappe")
+	strings = toml_strings(value)
+	return strings[0] if strings else None
+
+
+def _check_doctype(git, app, old, new, status, path, field_order, docperm, anchors, flags):
+	before = _fields(git.show(old, path)) if status != "A" else {}
+	after = _fields(git.show(new, path)) if status != "D" else {}
+	name = after.get("name") or before.get("name") or ""
+	if not name:
+		return
+	old_fields = {f.get("fieldname") for f in before.get("fields") or [] if f.get("fieldname")}
+	new_fields = {f.get("fieldname") for f in after.get("fields") or [] if f.get("fieldname")}
+	added, removed = sorted(new_fields - old_fields), sorted(old_fields - new_fields)
+	if status == "D" and name in (field_order | docperm | set(anchors)):
+		flags.append(f"{app}: the DocType {name} is deleted upstream, and we customize it.")
+		return
+	if name in field_order and (added or removed):
+		words = []
+		if added:
+			words.append("adds " + ", ".join(added))
+		if removed:
+			words.append("removes " + ", ".join(removed))
+		flags.append(
+			f"{app}: {name} {' and '.join(words)}. We set {name}'s field order (property_setter.json), so "
+			"new fields land wherever the old order puts them; check the form (as Project at 16.60, "
+			"tests/test_project_budget_tab_layout.py)."
+		)
+	lost = sorted(anchors.get(name, set()) & set(removed))
+	if lost:
+		flags.append(
+			f"{app}: {name} removes {', '.join(lost)}, which our Custom Fields are placed after (insert_after)."
+		)
+	if name in docperm and status == "M" and before.get("permissions") != after.get("permissions"):
+		flags.append(
+			f"{app}: {name}'s default permissions change, and we give it Custom DocPerms (custom_docperm.json)."
+		)
+
+
+def _patch_lines(text: str | None) -> set[str]:
+	lines = set()
+	for raw in (text or "").splitlines():
+		line = raw.split("#", 1)[0].strip()
+		if line and not line.startswith("["):
+			lines.add(line)
+	return lines
+
+
+def _check_patches(git, app, old, new, flags):
+	added = sorted(
+		_patch_lines(git.show(new, f"{app}/patches.txt")) - _patch_lines(git.show(old, f"{app}/patches.txt"))
+	)
+	for entry in added:
+		if entry.startswith("execute:"):
+			source = entry
+		else:
+			source = git.show(new, entry.split()[0].replace(".", "/") + ".py") or ""
+		hits = sorted({m.group(0) for m in PERMISSION_WORDS.finditer(source)}, key=str.lower)
+		if hits:
+			flags.append(f"{app}: new patch {entry} touches permissions ({', '.join(hits[:5])}).")
+
+
+def _check_apt(git, app, old, new, flags):
+	def packages(ref):
+		return set(
+			toml_strings(
+				read_toml_value(git.show(ref, "pyproject.toml") or "", "deploy.dependencies.apt", "packages")
+			)
+		)
+
+	extra = sorted(packages(new) - packages(old))
+	if extra:
+		flags.append(
+			f"{app} {new} needs new OS packages: {', '.join(extra)}. Install them as root "
+			"(sudo apt-get install ...) before the update; bench does not."
+		)
+
+
+def report_text(installed, target, pre, waiting, releases) -> str:
+	"""The report as plain text, for the record and the email."""
+	lines = [
+		f"frappe  {installed['frappe']} -> {target['frappe']}",
+		f"erpnext {installed['erpnext']} -> {target['erpnext']}",
+		"",
+	]
+	if pre["flags"]:
+		lines.append("FLAGGED:")
+		lines.extend(f"- {flag}" for flag in pre["flags"])
+	else:
+		lines.append("Nothing flagged.")
+	lines.append("")
+	lines.extend(pre["notes"])
+	notes_links = []
+	for app in APPS:
+		for r in sorted(releases.get(app, []), key=lambda r: r.version):
+			if installed[app] < r.version <= target[app] and r.url:
+				notes_links.append(f"- {app} {r.version}: {r.url}")
+	if notes_links:
+		lines += ["", "Release notes:", *notes_links]
+	if waiting:
+		lines += ["", "Newer releases still soaking:"]
+		lines += [f"- {r.app} {r.version} (published {r.published:%Y-%m-%d %H:%M} UTC)" for r in waiting]
+	return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------------------
+# The run
+
+
+@dataclasses.dataclass
+class Config:
+	project: str
+	region: str
+	build_id: str
+	prod_vm: str
+	prod_zone: str
+	test_vm: str
+	test_zone: str
+	ssh_key: str
+	dry_run: bool
+
+	@classmethod
+	def from_env(cls, env=os.environ) -> Config:
+		missing = [
+			k for k in ("PROJECT_ID", "REGION", "PROD_VM", "PROD_ZONE", "SSH_KEY_FILE") if not env.get(k)
+		]
+		if missing:
+			raise SystemExit(f"upstream_auto: missing settings: {', '.join(missing)}")
+		return cls(
+			project=env["PROJECT_ID"],
+			region=env["REGION"],
+			build_id=env.get("BUILD_ID", ""),
+			prod_vm=env["PROD_VM"],
+			prod_zone=env["PROD_ZONE"],
+			test_vm=env.get("TEST_VM", ""),
+			test_zone=env.get("TEST_ZONE", ""),
+			ssh_key=env["SSH_KEY_FILE"],
+			dry_run=(env.get("DRY_RUN", "").strip().lower() == "true"),
+		)
+
+
+class Outcome(Exception):
+	"""Ends the run with one of the four final lines."""
+
+	def __init__(self, kind: str, message: str):
+		super().__init__(message)
+		self.kind = kind
+		self.message = message
+
+
+def done(message):
+	return Outcome("DONE", message)
+
+
+def skipped(message):
+	return Outcome("SKIPPED", message)
+
+
+def attention(message):
+	return Outcome("ATTENTION", message)
+
+
+def failed(message):
+	return Outcome("FAILED", message)
+
+
+class Orchestrator:
+	def __init__(self, config: Config, runner: Runner | None = None, now=None):
+		self.config = config
+		self.runner = runner or Runner()
+		self._now = now or (lambda: dt.datetime.now(dt.timezone.utc))
+		self.pair: dict | None = None
+		self.record_name = ""
+		self.recorded_status = ""
+
+	# -- plumbing --------------------------------------------------------------------------
+
+	def say(self, message: str) -> None:
+		print(f"upstream_auto: {message}", flush=True)
+
+	def gcloud(self, *args: str, timeout: int = 120) -> tuple[int, str]:
+		return self.runner.run(
+			["gcloud", *args, f"--project={self.config.project}"], timeout=timeout, echo=False
+		)
+
+	def ssh(
+		self,
+		vm: str,
+		zone: str,
+		command: str,
+		*,
+		stdin: str | None = None,
+		timeout: int = SSH_TIMEOUT_S,
+		echo=True,
+	):
+		return self.runner.run(
+			[
+				"gcloud",
+				"compute",
+				"ssh",
+				f"deploy@{vm}",
+				f"--zone={zone}",
+				f"--project={self.config.project}",
+				f"--ssh-key-file={self.config.ssh_key}",
+				"--tunnel-through-iap",
+				"--quiet",
+				f"--command={command}",
+			],
+			timeout=timeout,
+			stdin=stdin,
+			echo=echo,
+		)
+
+	def build_url(self) -> str:
+		if not self.config.build_id:
+			return ""
+		return (
+			f"https://console.cloud.google.com/cloud-build/builds;region={self.config.region}/"
+			f"{self.config.build_id}?project={self.config.project}"
+		)
+
+	# -- gates -----------------------------------------------------------------------------
+
+	def builds_gate(self) -> str | None:
+		"""Why another build keeps this one away, or None. A list that cannot be read keeps it
+		away too, and says so as ATTENTION rather than SKIPPED: a role the build's service account
+		lacks would otherwise skip every night in silence."""
+		region = f"--region={self.config.region}"
+		code, out = self.gcloud("builds", "list", region, "--ongoing", "--format=json")
+		if code != 0:
+			raise attention(
+				"could not list the running Cloud Build builds (the build's service account needs cloudbuild.builds.list)"
+			)
+		try:
+			ongoing = [b for b in json.loads(out or "[]") if b.get("id") != self.config.build_id]
+		except ValueError:
+			raise attention("could not read the running Cloud Build builds")
+		if ongoing:
+			names = ", ".join(sorted({_build_name(b) for b in ongoing}))
+			return f"another build is running ({names})"
+		since = (self._now() - dt.timedelta(minutes=DEPLOY_GAP_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
+		code, out = self.gcloud(
+			"builds", "list", region, f'--filter=finishTime>"{since}"', "--format=json", "--limit=20"
+		)
+		if code != 0:
+			raise attention(
+				"could not list the recent Cloud Build builds (the build's service account needs cloudbuild.builds.list)"
+			)
+		try:
+			recent = [b for b in json.loads(out or "[]") if b.get("id") != self.config.build_id]
+		except ValueError:
+			raise attention("could not read the recent Cloud Build builds")
+		if recent:
+			names = ", ".join(sorted({_build_name(b) for b in recent}))
+			return f"a build finished less than {DEPLOY_GAP_MINUTES} minutes ago ({names})"
+		return None
+
+	def vm_status(self, vm: str, zone: str) -> str:
+		if not vm or not zone:
+			return "NOT_CONFIGURED"
+		code, out = self.gcloud(
+			"compute", "instances", "describe", vm, f"--zone={zone}", "--format=value(status)"
+		)
+		return out.strip() if code == 0 and out.strip() else "NOT_FOUND"
+
+	def state(self, vm: str, zone: str) -> dict:
+		code, out = self.ssh(vm, zone, frappe_command("state"), echo=False)
+		found = by_kind(out)
+		if "bench" not in found:
+			raise RemoteError(
+				f"`bench_update.sh state` on {vm} gave no bench state (exit {code}): {out.strip()[-600:]}"
+			)
+		site = found.get("site") or {}
+		if code != 0 or site.get("error") or "policy" not in site:
+			raise RemoteError(
+				f"`bench_update.sh state` on {vm} could not read ERPNext (exit {code}): "
+				f"{site.get('error') or out.strip()[-600:]}"
+			)
+		return {"bench": found["bench"], "site": site}
+
+	# -- the record on prod ----------------------------------------------------------------
+
+	def record(self, status: str | None, *, log: str, **fields) -> None:
+		"""Write the Platform Update for this pair on prod. A record that cannot be written is
+		said in the log and never stops the run's own outcome from being reported."""
+		if not self.pair:
+			return
+		payload = {
+			"pair": self.pair,
+			"status": status,
+			"log": log,
+			"dry_run": self.config.dry_run,
+			"fields": {k: v for k, v in fields.items() if v is not None},
+		}
+		payload["fields"].setdefault("build_id", self.config.build_id)
+		payload["fields"].setdefault("build_url", self.build_url())
+		try:
+			code, out = self.ssh(
+				self.config.prod_vm,
+				self.config.prod_zone,
+				frappe_command("record"),
+				stdin=json.dumps(payload),
+				echo=False,
+			)
+			result = by_kind(out).get("record") or {}
+			if code != 0 or result.get("error") or not result.get("name"):
+				self.say(
+					f"could not write the Platform Update record (exit {code}): {result.get('error') or out.strip()[-400:]}"
+				)
+				return
+			self.record_name = result["name"]
+			self.recorded_status = result.get("status", "")
+			self.say(
+				f"recorded {self.record_name}: {self.recorded_status}"
+				+ (" (emailed)" if result.get("emailed") else "")
+			)
+		except Exception as exc:
+			self.say(f"could not write the Platform Update record: {type(exc).__name__}: {exc}")
+
+	# -- the health check ------------------------------------------------------------------
+
+	def health(self, vm: str, zone: str, since: str, target: dict[str, Version]) -> tuple[bool, str, dict]:
+		code, out = self.ssh(vm, zone, frappe_command(f"health {since}"), echo=False)
+		found = by_kind(out)
+		web, site = found.get("web") or {}, found.get("health") or {}
+		problems = []
+		if web.get("status") != 200:
+			problems.append(
+				f"the site did not answer /api/method/ping (last answer: {web.get('status', 'none')})"
+			)
+		if site.get("error") or not site:
+			problems.append(f"ERPNext could not be asked: {site.get('error') or out.strip()[-400:]}")
+		else:
+			versions = site.get("versions") or {}
+			for app in APPS:
+				if versions.get(app) != str(target[app]):
+					problems.append(f"{app} reports {versions.get(app) or 'nothing'}, not {target[app]}")
+			if site.get("deleted_doctypes"):
+				problems.append(
+					"DocTypes were deleted during the update (bench migrate force-deletes a DocType whose "
+					f"controller fails to import): {', '.join(site['deleted_doctypes'])}"
+				)
+			new_kinds = site.get("new_error_kinds") or []
+			if new_kinds:
+				problems.append(
+					"new kinds of Error Log appeared: "
+					+ "; ".join(f"{k.get('method')} (x{k.get('count')})" for k in new_kinds[:5])
+				)
+		summary = "healthy" if not problems else "; ".join(problems)
+		return (not problems and code == 0), summary, {"web": web, "health": site}
+
+	# -- the whole run ---------------------------------------------------------------------
+
+	def run(self) -> int:
+		try:
+			self._run()
+		except Outcome as outcome:
+			return self._finish(outcome)
+		except Exception as exc:  # a bug here must still end on a line the alert sees
+			kind = "FAILED" if self.recorded_status == RUNNING else "ATTENTION"
+			if kind == "FAILED":
+				self.record(
+					FAILED, log=f"The run stopped on an error: {type(exc).__name__}: {exc}", result=str(exc)
+				)
+			return self._finish(Outcome(kind, f"{type(exc).__name__}: {exc}"))
+		return self._finish(done("finished"))
+
+	def _finish(self, outcome: Outcome) -> int:
+		print(f"UPSTREAM-AUTO: {outcome.kind} {outcome.message}", flush=True)
+		return 0 if outcome.kind in ("DONE", "SKIPPED") else 1
+
+	def _run(self) -> None:
+		cfg = self.config
+		self.say(
+			f"build {cfg.build_id or '(none)'}; {'DRY RUN, nothing will be installed' if cfg.dry_run else 'live run'}"
+		)
+		try:
+			reason = self.builds_gate()
+		except Outcome:
+			if not cfg.dry_run:
+				raise
+			reason = None
+		if reason and not cfg.dry_run:
+			raise skipped(reason)
+		try:
+			prod = self.state(cfg.prod_vm, cfg.prod_zone)
+		except RemoteError as exc:
+			raise attention(f"could not read prod's state: {exc}") from exc
+		policy, runs = prod["site"]["policy"], prod["site"].get("runs") or []
+		if not policy.get("enabled") and not cfg.dry_run:
+			raise skipped("automatic updates are switched off (Platform Update Settings)")
+		blocker = next((r for r in runs if r.get("status") in BLOCKING), None)
+		if blocker and not cfg.dry_run:
+			raise skipped(
+				f"{blocker.get('name')} is {blocker.get('status')}; nothing installs until it is retried or skipped"
+			)
+		if prod["bench"].get("lock") != "free" and not cfg.dry_run:
+			raise skipped("the bench's lock is held (a deploy or an update by hand is running)")
+		if prod["site"].get("offsite_backup_running") and not cfg.dry_run:
+			raise skipped("the offsite backup is running")
+
+		installed = self._installed(prod)
+		try:
+			pins = {
+				app: Version.parse(policy[f"pin_{app}"]) if policy.get(f"pin_{app}") else None for app in APPS
+			}
+			soak = int(policy.get("soak_days") if policy.get("soak_days") is not None else 2)
+		except (ValueError, TypeError) as exc:
+			raise attention(f"Platform Update Settings has a pin or soak this cannot read: {exc}") from exc
+		releases = self._releases()
+		now = self._now()
+		candidates = {app: eligible(releases[app], now, soak, pins[app]) for app in APPS}
+		target = choose_pair(installed, candidates)
+		waiting = [r for app in APPS for r in not_yet_soaked(releases[app], now, soak, target[app])]
+		for r in waiting:
+			self.say(
+				f"{r.app} {r.version} is still soaking (published {r.published:%Y-%m-%d %H:%M} UTC, {soak} days)"
+			)
+		if target == installed:
+			raise done(f"up to date: frappe {installed['frappe']}, erpnext {installed['erpnext']}")
+		self.pair = {
+			"frappe_from": installed["frappe"].tag,
+			"frappe_to": target["frappe"].tag,
+			"erpnext_from": installed["erpnext"].tag,
+			"erpnext_to": target["erpnext"].tag,
+		}
+		self.say(
+			f"candidate: frappe {installed['frappe']} -> {target['frappe']}, erpnext {installed['erpnext']} -> {target['erpnext']}"
+		)
+		existing = next(
+			(
+				r
+				for r in runs
+				if r.get("frappe_to") == self.pair["frappe_to"]
+				and r.get("erpnext_to") == self.pair["erpnext_to"]
+			),
+			{},
+		)
+		status = existing.get("status") or ""
+		if status == SKIPPED and not cfg.dry_run:
+			raise skipped(f"{existing.get('name')} was skipped by hand; waiting for a newer release")
+
+		with tempfile.TemporaryDirectory(prefix="upstream-auto-") as work:
+			try:
+				pre = preflight(self.runner, installed, target, Path(work))
+			except RemoteError as exc:
+				raise attention(f"the pre-flight report could not be made: {exc}") from exc
+		report = report_text(installed, target, pre, waiting, releases)
+		print(report, flush=True)
+		approved = status == APPROVED
+		holds = []
+		if pre["flags"] and policy.get("hold_flagged"):
+			holds.append("the pre-flight report flagged it")
+		if policy.get("approve_each"):
+			holds.append("every release waits for approval (Platform Update Settings)")
+
+		if cfg.dry_run:
+			would = "wait for approval: " + "; ".join(holds) if holds and not approved else "install"
+			self.record(
+				DRY_RUN,
+				log=f"Dry run: this release would {would}.",
+				preflight_report=report,
+				flagged=int(bool(pre["flags"])),
+			)
+			raise done(f"dry run: would {would}")
+		if holds and not approved:
+			self.record(
+				WAITING,
+				log="Held: " + "; ".join(holds) + ".",
+				hold_reason="; ".join(holds),
+				preflight_report=report,
+				flagged=1 if pre["flags"] else 0,
+			)
+			raise done("waiting for approval: " + "; ".join(holds))
+		window = self._window(prod, policy)
+		if window:
+			if status not in (APPROVED, WAITING):
+				self.record(
+					QUEUED,
+					log=f"Not started: {window}.",
+					preflight_report=report,
+					flagged=int(bool(pre["flags"])),
+				)
+			raise skipped(window)
+
+		# Test first.
+		test_status = self.vm_status(cfg.test_vm, cfg.test_zone)
+		if test_status != "RUNNING":
+			hold_for_test = (policy.get("test_policy") or TEST_HOLD) == TEST_HOLD
+			if hold_for_test and not approved:
+				self.record(
+					WAITING,
+					log=f"Held: the test VM is {test_status}, so the release could not be tried there first.",
+					hold_reason=f"test VM {test_status}; approving sends it to prod without test",
+					preflight_report=report,
+					flagged=int(bool(pre["flags"])),
+				)
+				raise done(f"waiting for approval: the test VM is {test_status}")
+			test_result = f"not run: the test VM is {test_status}" + (
+				" (approved for prod without test)" if approved else ""
+			)
+		else:
+			test_result = None
+		self.record(
+			RUNNING,
+			log="Started.",
+			preflight_report=report,
+			flagged=int(bool(pre["flags"])),
+			started=1,
+			test_result=test_result,
+		)
+		if test_result is None:
+			test_result = self._update_one("test", cfg.test_vm, cfg.test_zone, target)
+			self.record(RUNNING, log=f"Test: {test_result}", test_result=test_result)
+
+		# Then prod, after the gates again: the test run took time.
+		try:
+			reason = self.builds_gate()
+		except Outcome as outcome:
+			self.record(APPROVED if approved else QUEUED, log=f"Prod not started: {outcome.message}.")
+			raise
+		if reason:
+			self.record(APPROVED if approved else QUEUED, log=f"Prod not started: {reason}.")
+			raise skipped(f"prod not started: {reason}")
+		try:
+			prod = self.state(cfg.prod_vm, cfg.prod_zone)
+		except RemoteError as exc:
+			self.record(
+				APPROVED if approved else QUEUED, log=f"Prod not started: its state could not be read: {exc}"
+			)
+			raise attention(f"could not read prod's state before updating it: {exc}") from exc
+		window = self._window(prod, policy)
+		if not window and prod["bench"].get("lock") != "free":
+			window = "the bench's lock is held"
+		if not window and self._installed(prod) != installed:
+			window = "prod's versions changed while test was updated"
+		if window:
+			self.record(APPROVED if approved else QUEUED, log=f"Prod not started: {window}.")
+			raise skipped(f"prod not started: {window}")
+		prod_result = self._update_one(
+			"prod", cfg.prod_vm, cfg.prod_zone, target, since=prod["site"].get("now")
+		)
+		self.record(SUCCEEDED, log=f"Prod: {prod_result}", prod_result=prod_result, finished=1)
+		raise done(f"installed frappe {target['frappe']} and erpnext {target['erpnext']}")
+
+	def _update_one(self, where: str, vm: str, zone: str, target, since: str | None = None) -> str:
+		"""Update one VM and check it. Returns the result line, or records the failure and ends
+		the run."""
+		if since is None:
+			try:
+				since = self.state(vm, zone)["site"].get("now")
+			except RemoteError as exc:
+				self.record(
+					FAILED,
+					log=f"{where}: its state could not be read before the update: {exc}",
+					result=str(exc),
+					finished=1,
+				)
+				raise failed(f"{where}: could not read its state: {exc}") from exc
+		since = _since(since)
+		self.say(f"updating {where} ({vm}) to frappe {target['frappe']} and erpnext {target['erpnext']}")
+		code, out = self.ssh(
+			vm, zone, update_command(target["frappe"].tag, target["erpnext"].tag), timeout=UPDATE_TIMEOUT_S
+		)
+		facts = update_facts(out)
+		details = {
+			"backup_dir": facts["backup_dir"] or None,
+			"previous_commits": ", ".join(f"{a} {c}" for a, c in sorted(facts["previous"].items())) or None,
+		}
+		if code != 0:
+			tail = "\n".join(out.strip().splitlines()[-25:])
+			result = f"the update failed on {where} (exit {code})"
+			self.record(
+				FAILED,
+				log=f"{where}: {result}.\n{tail}",
+				result=result,
+				finished=1,
+				**{f"{where}_result": result},
+				**details,
+			)
+			raise failed(result)
+		ok, summary, health = self.health(vm, zone, since, target)
+		if not ok:
+			result = f"updated, but the health check failed on {where}: {summary}"
+			self.record(
+				FAILED,
+				log=f"{where}: {result}",
+				result=result,
+				health=json.dumps(health, indent=1),
+				finished=1,
+				**{f"{where}_result": result},
+				**details,
+			)
+			raise failed(result)
+		if where == "prod":
+			self.record(
+				RUNNING, log=f"{where}: updated and healthy.", health=json.dumps(health, indent=1), **details
+			)
+		return f"updated and healthy ({target['frappe'].tag} / {target['erpnext'].tag})"
+
+	def _installed(self, state: dict) -> dict[str, Version]:
+		apps = state["bench"].get("apps") or {}
+		try:
+			return {app: Version.parse((apps.get(app) or {}).get("version", "")) for app in APPS}
+		except ValueError as exc:
+			raise attention(f"could not read the installed versions: {exc}") from exc
+
+	def _releases(self) -> dict[str, list[Release]]:
+		out = {}
+		for app in APPS:
+			try:
+				out[app] = releases_from_api(
+					app,
+					json.loads(
+						self.runner.http_get(GITHUB_API.format(app=app), accept="application/vnd.github+json")
+					),
+				)
+				continue
+			except (urllib.error.URLError, ValueError, OSError) as exc:
+				self.say(
+					f"GitHub's releases API did not answer for {app} ({exc}); reading the releases feed instead"
+				)
+			try:
+				out[app] = releases_from_atom(
+					app, self.runner.http_get(GITHUB_ATOM.format(app=app), accept="application/atom+xml")
+				)
+			except (urllib.error.URLError, ET.ParseError, ValueError, OSError) as exc:
+				raise attention(f"could not read {app}'s releases from GitHub: {exc}") from exc
+		return out
+
+	def _window(self, state: dict, policy: dict) -> str | None:
+		"""Why it is not time to start an update, by the site's own clock, or None."""
+		now = (state["site"].get("now") or "")[11:19]
+		start, end = (
+			(policy.get("window_start") or "02:30:00")[:8],
+			(policy.get("window_end") or "05:00:00")[:8],
+		)
+		if len(now) != 8:
+			return "the site's clock could not be read"
+		if not (start <= now < end):
+			return f"outside the update window ({start}-{end} site time; it is {now})"
+		return None
+
+
+def _build_name(build: dict) -> str:
+	subs = build.get("substitutions") or {}
+	return subs.get("TRIGGER_NAME") or build.get("buildTriggerId") or build.get("id", "?")
+
+
+def _since(site_now: str | None) -> str:
+	"""The site's clock, as the `health` subcommand takes it (YYYY-MM-DDTHH:MM:SS)."""
+	match = re.match(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})", site_now or "")
+	if not match:
+		raise RemoteError(f"the site's clock could not be read: {site_now!r}")
+	return f"{match.group(1)}T{match.group(2)}"
+
+
+# ---------------------------------------------------------------------------------------------
+
+
+def main(argv=None) -> int:
+	parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
+	sub = parser.add_subparsers(dest="command", required=True)
+	sub.add_parser("run", help="what the trigger runs")
+	pick = sub.add_parser("pick", help="print the pair the rules choose, from GitHub's releases")
+	pick.add_argument("--installed", nargs=2, metavar=("FRAPPE", "ERPNEXT"), required=True)
+	pick.add_argument("--soak-days", type=int, default=2)
+	args = parser.parse_args(argv)
+	# A remote line in a character the build's locale cannot print must not end the run.
+	for stream in (sys.stdout, sys.stderr):
+		if hasattr(stream, "reconfigure"):
+			stream.reconfigure(errors="replace")
+	if args.command == "run":
+		return Orchestrator(Config.from_env()).run()
+	runner = Runner()
+	installed = {"frappe": Version.parse(args.installed[0]), "erpnext": Version.parse(args.installed[1])}
+	now = dt.datetime.now(dt.timezone.utc)
+	releases = {
+		app: releases_from_api(
+			app, json.loads(runner.http_get(GITHUB_API.format(app=app), accept="application/vnd.github+json"))
+		)
+		for app in APPS
+	}
+	target = choose_pair(installed, {app: eligible(releases[app], now, args.soak_days, None) for app in APPS})
+	print(json.dumps({app: target[app].tag for app in APPS}))
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

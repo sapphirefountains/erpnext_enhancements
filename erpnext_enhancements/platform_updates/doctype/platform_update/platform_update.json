@@ -1,0 +1,286 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-11-30 16:00:00.000000",
+ "description": "One Frappe/ERPNext release pair the automatic update found: its pre-flight report, whether it waits for approval, and what happened when it ran.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "release_section",
+  "title",
+  "status",
+  "flagged",
+  "hold_reason",
+  "column_break_release",
+  "frappe_from",
+  "frappe_to",
+  "erpnext_from",
+  "erpnext_to",
+  "approval_section",
+  "approved_by",
+  "column_break_approval",
+  "approved_on",
+  "run_section",
+  "started_on",
+  "finished_on",
+  "result",
+  "column_break_run",
+  "test_result",
+  "prod_result",
+  "restore_section",
+  "backup_dir",
+  "column_break_restore",
+  "previous_commits",
+  "report_section",
+  "preflight_report",
+  "health_section",
+  "health",
+  "log_section",
+  "log",
+  "build_section",
+  "build_id",
+  "column_break_build",
+  "build_url"
+ ],
+ "fields": [
+  {
+   "fieldname": "release_section",
+   "fieldtype": "Section Break",
+   "label": "Release"
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Waiting for Approval\nApproved\nQueued\nRunning\nSucceeded\nFailed\nSkipped\nDry Run",
+   "default": "Queued",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "flagged",
+   "fieldtype": "Check",
+   "label": "Flagged by the Pre-flight Report",
+   "default": "0",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "hold_reason",
+   "fieldtype": "Small Text",
+   "label": "Why It Waits",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_release",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "frappe_from",
+   "fieldtype": "Data",
+   "label": "Frappe From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "frappe_to",
+   "fieldtype": "Data",
+   "label": "Frappe To",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "erpnext_from",
+   "fieldtype": "Data",
+   "label": "ERPNext From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "erpnext_to",
+   "fieldtype": "Data",
+   "label": "ERPNext To",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "approval_section",
+   "fieldtype": "Section Break",
+   "label": "Approval"
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_approval",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "approved_on",
+   "fieldtype": "Datetime",
+   "label": "Approved On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "run_section",
+   "fieldtype": "Section Break",
+   "label": "Run"
+  },
+  {
+   "fieldname": "started_on",
+   "fieldtype": "Datetime",
+   "label": "Started On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished_on",
+   "fieldtype": "Datetime",
+   "label": "Finished On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "result",
+   "fieldtype": "Small Text",
+   "label": "Result",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_run",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "test_result",
+   "fieldtype": "Small Text",
+   "label": "Test Site",
+   "read_only": 1
+  },
+  {
+   "fieldname": "prod_result",
+   "fieldtype": "Small Text",
+   "label": "Production",
+   "read_only": 1
+  },
+  {
+   "fieldname": "restore_section",
+   "fieldtype": "Section Break",
+   "label": "To Go Back",
+   "collapsible": 1,
+   "description": "What a restore needs: the database backup taken just before the update, and the commit each app was on. infra/README.md, section 13, \"Restoring a pre-migrate backup\", has the steps."
+  },
+  {
+   "fieldname": "backup_dir",
+   "fieldtype": "Small Text",
+   "label": "Backup Taken Before the Update",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_restore",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "previous_commits",
+   "fieldtype": "Small Text",
+   "label": "Commits Before the Update",
+   "read_only": 1
+  },
+  {
+   "fieldname": "report_section",
+   "fieldtype": "Section Break",
+   "label": "Pre-flight Report"
+  },
+  {
+   "fieldname": "preflight_report",
+   "fieldtype": "Code",
+   "label": "Pre-flight Report",
+   "read_only": 1
+  },
+  {
+   "fieldname": "health_section",
+   "fieldtype": "Section Break",
+   "label": "Health Check",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "health",
+   "fieldtype": "Code",
+   "label": "Health Check",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "log_section",
+   "fieldtype": "Section Break",
+   "label": "Log"
+  },
+  {
+   "fieldname": "log",
+   "fieldtype": "Code",
+   "label": "Log",
+   "read_only": 1
+  },
+  {
+   "fieldname": "build_section",
+   "fieldtype": "Section Break",
+   "label": "Cloud Build",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "build_id",
+   "fieldtype": "Data",
+   "label": "Build ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_build",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "build_url",
+   "fieldtype": "Small Text",
+   "label": "Build Log",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-30 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Platform Updates",
+ "name": "Platform Update",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 0,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "search_fields": "frappe_to,erpnext_to,status",
+ "show_title_field_in_link": 0,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 1
+}

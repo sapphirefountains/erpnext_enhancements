@@ -1,0 +1,46 @@
+{
+	"_comment": "Upstream code this app depends on that hooks.py does not already name. infra/upstream_auto.py reads it for the pre-flight report: a listed function whose arguments change, or that disappears, flags the release; any other change to a listed file is a note. The overridden whitelisted methods and DocType classes are read from hooks.py itself and need no entry here. Keep it in step with monkeypatches.py and the field-level modules.",
+	"frappe": [
+		{
+			"path": "frappe/utils/modules.py",
+			"function": "get_modules_from_app",
+			"why": "monkeypatches.py wraps it (a cached None must not crash the app switcher)"
+		},
+		{
+			"path": "frappe/utils/response.py",
+			"function": "send_private_file",
+			"why": "monkeypatches.py wraps it (private files are never served inline)"
+		},
+		{
+			"path": "frappe/database/database.py",
+			"function": "Database.execute_query",
+			"why": "knowledge_base/template_guard.py wraps it (templates cannot read knowledge base drafts)"
+		},
+		{
+			"path": "frappe/core/doctype/file/file.py",
+			"function": "File.get_content",
+			"why": "knowledge_base/template_guard.py wraps it (templates cannot read knowledge base drafts)"
+		},
+		{
+			"path": "frappe/website/page_renderers/print_page.py",
+			"function": "PrintPage.can_render",
+			"why": "monkeypatches.py narrows it (the print view takes the exact DocType name)"
+		},
+		{
+			"path": "frappe/database/query.py",
+			"function": "",
+			"why": "fieldlevel_filters.py relies on the query engine's own field checks"
+		},
+		{
+			"path": "frappe/model/qb_query.py",
+			"function": "",
+			"why": "fieldlevel_filters.py mirrors how get_list reads fields"
+		},
+		{
+			"path": "frappe/core/doctype/version/version.py",
+			"function": "get_diff",
+			"why": "fieldlevel_read.py filters the diffs it returns"
+		}
+	],
+	"erpnext": []
+}
