@@ -33,10 +33,11 @@ part 2 (TASK-2026-03305).
      for the order's total; its metadata **required** to name this order number and this website;
      no refund and no dispute on its charge; and not already carried by another Web Order, another
      Stripe Payment row or a Payment Entry;
-   - matches or creates the Customer (`rules.customer_decision`, plan D6). A person's email on one
-     Individual customer is used; a new buyer gets a new Individual customer in their state's
-     Territory, with a Contact and the order's addresses. A buyer who typed a company name, an email
-     on a company customer or on several, and a staff email all go to a person;
+   - creates the Customer for a new buyer (`rules.customer_decision`, plan D6 as Nikolas narrowed it
+     on 2026-11-30): an email on no customer gets a new Individual customer in their state's
+     Territory, with a Contact and the order's addresses. An email that matches any enabled customer
+     is never used by itself, because a guest checkout's email is typed and not verified: it goes to
+     a person, as do a typed company name and a staff email. The person links it with Use a Customer;
    - submits a **Sales Order** at the price the buyer paid (`price_list_rate` equal to the rate,
      pricing rules off), carrying `po_no` "Web order <n>", the fulfillment method, one Actual tax
      row and `custom_web_order`. If it would not total what Stripe charged, to the cent, it is not

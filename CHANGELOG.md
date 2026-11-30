@@ -51,11 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     its charge must carry no refund and no dispute; and it must not already be on another Web Order,
     another Stripe Payment row or a Payment Entry. Order meta is something a shop manager, or a
     compromised WordPress account, can edit, so it is never trusted on its own.
-  - **The customer (D6).** An email on one enabled Individual customer's contact is used. A new buyer gets a
-    new Individual customer in their state's Territory, with a Contact and the order's addresses. A
-    buyer who typed a company name, an email on a company customer or on several customers, and an
-    email that belongs to a staff account all go to a person: a portal account shows every customer
-    it is linked to, so a wrong link would show one customer another's invoices.
+  - **The customer (D6, narrowed by Nikolas on 2026-11-30).** A buyer whose email is on no customer
+    gets a new Individual customer in their state's Territory, with a Contact and the order's
+    addresses. **An email that matches an existing customer is never used by itself**: every checkout
+    is a guest checkout, so the email is typed, not verified, and a mistyped or borrowed one would
+    file the order on someone else's account. So a match on any enabled customer, a buyer who typed a
+    company name, and an email that belongs to a staff account all go to a person, who links the
+    order with Use a Customer. A portal account shows every customer it is linked to, so a wrong link
+    would show one customer another's invoices.
   - **The record (D4 and the E-Stop rule of 2026-11-18).** A submitted Sales Order at the price the
     buyer paid (every line's `price_list_rate` equal to its rate and `ignore_pricing_rule` on, since
     ERPNext v16 otherwise re-prices a line and books the gap as an invented discount), with `po_no`

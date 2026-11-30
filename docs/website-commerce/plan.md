@@ -895,6 +895,9 @@ Each has a recommendation first.
   Link. Klarna, Cash App Pay, Amazon Pay and ACH are off on the website (a bank debit takes days to
   clear, and the order would wait).
 - **Everything else as recommended:** D2, D4, D5, D6, D10, D11, D12, D13, D15 to D21.
+- **D6 narrowed, later the same day:** an email that matches an existing customer is never linked by
+  itself. Every checkout is a guest checkout, so the email is typed and not verified; a match goes
+  to a person. Only a buyer whose email is on no customer gets a new customer automatically.
 
 The table below is the decision record as it was put to him.
 

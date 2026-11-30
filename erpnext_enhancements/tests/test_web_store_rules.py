@@ -271,11 +271,24 @@ class CustomerDecision(unittest.TestCase):
 	def test_new_buyer_gets_a_new_customer(self):
 		self.assertEqual(self.decide(), ("create", None))
 
-	def test_one_individual_match_is_used(self):
-		self.assertEqual(
-			self.decide(matches=[{"customer": "Pat Rivera", "customer_type": "Individual"}]),
-			("use", "Pat Rivera"),
-		)
+	def test_a_matching_email_is_never_used_by_itself(self):
+		# Nikolas, 2026-11-30: every checkout is a guest checkout, so the email is typed, not verified.
+		decision, reason = self.decide(matches=[{"customer": "Pat Rivera", "customer_type": "Individual"}])
+		self.assertEqual(decision, "review")
+		self.assertIn("Pat Rivera", reason)
+		self.assertIn("does not verify", reason)
+
+	def test_no_decision_ever_links_automatically(self):
+		cases = [
+			{},
+			{"matches": [{"customer": "A", "customer_type": "Individual"}]},
+			{"matches": [{"customer": "A", "customer_type": "Company"}]},
+			{"company": "Acme Pools"},
+			{"staff": True},
+		]
+		for case in cases:
+			with self.subTest(case):
+				self.assertIn(self.decide(**case)[0], ("create", "review"))
 
 	def test_a_company_is_never_matched_by_email(self):
 		decision, reason = self.decide(company="Acme Pools")

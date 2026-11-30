@@ -318,10 +318,16 @@ def review_reasons(order: dict, *, known_items, has_shipping_item: bool, has_tax
 
 
 def customer_decision(*, email: str, company: str, matches, staff: bool) -> tuple[str, str | None]:
-	"""``("use", customer)``, ``("create", None)`` or ``("review", reason)`` (commerce plan D6).
+	"""``("create", None)`` or ``("review", reason)`` (commerce plan D6, as Nikolas narrowed it).
 
-	``matches`` holds ``{"customer", "customer_type"}`` for each Customer linked to a Contact with
-	the buyer's email.
+	``matches`` holds ``{"customer", "customer_type"}`` for each enabled Customer linked to a Contact
+	with the buyer's email.
+
+	**An email that matches is never used by itself** (Nikolas, 2026-11-30). Every checkout is a
+	guest checkout, so the email is typed, not verified: a mistyped or borrowed address would file
+	the order, its invoice and later its portal page on someone else's account. A match goes to a
+	person, who links it with the Web Order's Use a Customer button. Only a buyer whose email is on
+	no customer at all gets a new customer automatically.
 	"""
 	if not email:
 		return "review", "The order has no email address to match a customer by."
@@ -339,9 +345,11 @@ def customer_decision(*, email: str, company: str, matches, staff: bool) -> tupl
 		return "review", f"{email} is on {len(customers)} customers. Pick the right one."
 	if len(customers) == 1:
 		customer, customer_type = next(iter(customers.items()))
-		if customer_type == "Company":
-			return "review", f"{email} is on the company customer {customer}. Confirm the order is theirs."
-		return "use", customer
+		kind = "company customer" if customer_type == "Company" else "customer"
+		return "review", (
+			f"{email} is on the {kind} {customer}. The website does not verify emails, so confirm the "
+			"order is theirs, then press Use a Customer."
+		)
 	return "create", None
 
 

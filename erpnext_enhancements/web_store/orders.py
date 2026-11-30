@@ -392,7 +392,8 @@ def _resolve_customer(wo, order, settings):
 	if decision == "review":
 		_needs_review(wo, [value])
 		return None
-	customer = value if decision == "use" else create_customer(order, settings)
+	# The only automatic outcome is a new customer: a matching email always went to a person above.
+	customer = create_customer(order, settings)
 	_set(wo, customer=customer)
 	return customer
 
