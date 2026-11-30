@@ -150,10 +150,26 @@ class ReadingAnOrder(unittest.TestCase):
 		self.assertEqual(rules.payment_intent_id(order(meta_data=[], transaction_id="pi_X")), "pi_X")
 
 	def test_only_a_well_formed_payment_intent_id_counts(self):
-		for bad in ("pi_", "pi_abc def", "pi_abc/../x", "pi_abc;drop", "PI_abc", "seti_abc"):
+		for bad in (
+			"pi_",
+			"pi_abc def",
+			"pi_abc/../x",
+			"pi_abc;drop",
+			"PI_abc",
+			"seti_abc",
+			"pi_abc\n",
+			"\npi_abc",
+		):
 			with self.subTest(bad):
 				o = order(meta_data=[{"key": "_stripe_intent_id", "value": bad}], transaction_id="ch_1")
 				self.assertIsNone(rules.payment_intent_id(o))
+
+	def test_a_trailing_newline_is_not_an_id(self):
+		# re.match with $ accepts "pi_X\n"; the id check is a full match.
+		self.assertFalse(rules.is_payment_intent_id("pi_abc\n"))
+		self.assertTrue(rules.is_payment_intent_id("pi_abc"))
+		problems = rules.payment_problems(dict(PI, id="pi_abc\n"), ORDER, STORE, "pi_abc\n")
+		self.assertTrue(any("PaymentIntent the order names" in p for p in problems), problems)
 
 	def test_paid_needs_a_paid_date(self):
 		self.assertEqual(rules.order_state(ORDER), "paid")
@@ -174,6 +190,13 @@ class ReadingAnOrder(unittest.TestCase):
 		self.assertNotIn(rules.NOT_PAID, (rules.DONE, rules.IGNORED))
 		self.assertIn(rules.NOT_PAID, rules.REQUEUE_ON_CHANGE)
 		self.assertNotIn(rules.NOT_PAID, rules.RETRYABLE)  # the sweep leaves it to the store's next change
+
+	def test_a_paid_order_canceled_or_held_in_the_store_goes_to_a_person(self):
+		# The shop cancels (or trashes, or holds) a paid order without refunding it: the money is still
+		# in Stripe. WooCommerce keeps date_paid, so the paid date wins over the status.
+		for status in ("cancelled", "trash", "on-hold", "pending", "failed", "checkout-draft"):
+			with self.subTest(status):
+				self.assertEqual(rules.order_state(order(status=status)), "unknown_paid")
 
 	def test_an_unknown_status_with_a_paid_date_goes_to_a_person(self):
 		self.assertEqual(rules.order_state(order(status="wc-shipped-by-plugin")), "unknown_paid")

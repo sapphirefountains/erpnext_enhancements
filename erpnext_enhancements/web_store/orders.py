@@ -18,10 +18,11 @@ creates anything, and records how far it got on the row:
 4. match or create the Customer, with Contact and Addresses (``rules.customer_decision``, D6);
 5. a submitted Sales Order at the price the buyer paid (D4), carrying ``custom_web_order``. A
    canceled one is a person's decision and is never remade;
-6. its Sales Invoice, made at once (the E-Stop rule of 2026-11-18: invoiced at order);
-7. a ``Stripe Payment`` row for the PaymentIntent, linked to the invoice, and the invoice's submit,
-   in ONE transaction; then ``stripe_payments.core.reconcile.finalize_payment`` posts the Payment
-   Entry into Stripe Clearing, allocated to the invoice.
+6. its Sales Invoice, made at once (the E-Stop rule of 2026-11-18: invoiced at order) and not
+   committed on its own;
+7. that invoice, a ``Stripe Payment`` row for the PaymentIntent linked to it, and the invoice's
+   submit, in ONE transaction; then ``stripe_payments.core.reconcile.finalize_payment`` posts the
+   Payment Entry into Stripe Clearing, allocated to the invoice.
 
 Careful about, in the order the code meets them:
 
@@ -87,7 +88,7 @@ def ingest(store_order_id, source: str, store_status: str | None = None) -> str 
 	order gets its row when the store reports it again as paid.
 	"""
 	name = rules.web_order_name(store_order_id)
-	row = frappe.db.get_value(WO, name, ["status", "store_status"], as_dict=True)
+	row = frappe.db.get_value(WO, name, ["status", "store_status", "attempts"], as_dict=True)
 	if not row:
 		if not rules.worth_a_row({"status": store_status}):
 			return None
@@ -110,6 +111,10 @@ def ingest(store_order_id, source: str, store_status: str | None = None) -> str 
 	if row.status == rules.DONE:
 		if store_status in ("refunded", "cancelled") and row.store_status != store_status:
 			_store_changed_after_done(name, store_status)
+		return name
+	if row.status == rules.ERROR and int(row.get("attempts") or 0) >= rules.MAX_ATTEMPTS:
+		# Past the limit an order waits for a person's Retry. A changed order arriving from the
+		# webhook or the hourly poll would otherwise retry it forever, silently after the last alert.
 		return name
 	if row.status in rules.REQUEUE_ON_CHANGE:
 		enqueue_process(name)
@@ -160,19 +165,23 @@ def _as_administrator():
 def process(name: str, force: bool = False):
 	"""Background job: record one Web Order. Safe to run any number of times.
 
-	A lock timeout means another run of the same order holds the lock (two webhooks can both queue,
-	since ``deduplicate`` is checked when the job is queued). That run does the work; this one
-	returns without recording a failure.
+	A timeout taking THIS order's lock means another run of the same order holds it (two webhooks
+	can both queue, since ``deduplicate`` is checked when the job is queued). That run does the work;
+	this one returns without recording a failure. A lock timeout from inside the work, such as
+	``finalize_payment``'s own lock, is a real failure: it is recorded and counts as an attempt, so
+	the order cannot retry past the limit unseen.
 	"""
 	from frappe.utils import synchronization
 
 	lock_timeout = getattr(synchronization, "LockTimeoutError", None)
+	holding = False
 	with _as_administrator():
 		try:
 			with synchronization.filelock(f"web_store_order_{name}", timeout=60):
+				holding = True
 				_process(name, force=bool(force))
 		except Exception as exc:
-			if lock_timeout and isinstance(exc, lock_timeout):
+			if not holding and lock_timeout and isinstance(exc, lock_timeout):
 				return
 			_record_failure(name, exc)
 
@@ -690,6 +699,13 @@ def _submit(doc):
 
 
 def _ensure_invoice(wo, sales_order):
+	"""The order's Sales Invoice, made if there is none. **Never committed here.**
+
+	The draft is committed only together with its Stripe Payment row and its submit
+	(:func:`_attach_payment_and_submit`). A draft committed on its own, with no row, is one a person
+	could submit by hand if step 7 failed, and submitting it would run autopay and charge an
+	enrolled buyer's saved card for an order Stripe already took the money for.
+	"""
 	if wo.sales_invoice and frappe.db.get_value("Sales Invoice", wo.sales_invoice, "docstatus") in (0, 1):
 		return wo.sales_invoice
 	found = frappe.db.sql(
@@ -701,7 +717,7 @@ def _ensure_invoice(wo, sales_order):
 		sales_order,
 	)
 	if found:
-		_set(wo, sales_invoice=found[0][0])
+		wo.db_set("sales_invoice", found[0][0])
 		return found[0][0]
 
 	from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
@@ -715,7 +731,7 @@ def _ensure_invoice(wo, sales_order):
 		raise ValueError(
 			f"The invoice for {sales_order} totals {invoice.grand_total} against the order's {so_total}."
 		)
-	_set(wo, sales_invoice=invoice.name)
+	wo.db_set("sales_invoice", invoice.name)
 	return invoice.name
 
 
@@ -723,11 +739,13 @@ def _ensure_invoice(wo, sales_order):
 
 
 def _attach_payment_and_submit(wo, order, customer, invoice, pi):
-	"""The Stripe Payment row, then the invoice's submit, in ONE transaction.
+	"""The invoice (made by :func:`_ensure_invoice`, still uncommitted), its Stripe Payment row and
+	its submit, in ONE transaction, committed once at the end.
 
-	If the submit fails, the rollback takes the row with it: a Processing row left on a draft
-	invoice would make ``poll_pending`` fail on it every hour. The row is written first because the
-	submit runs autopay, which must see it.
+	If anything fails, the rollback takes all three: no draft invoice is left for a person to submit
+	by hand (and autopay to charge), and no Processing row is left on a draft for ``poll_pending``
+	to fail on every hour. The row is written before the submit because the submit runs autopay,
+	which must see it.
 	"""
 	pi_id = pi.get("id")
 	existing = frappe.db.get_value(

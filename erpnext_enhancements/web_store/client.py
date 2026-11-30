@@ -64,7 +64,12 @@ def _credentials(settings):
 
 
 def _send(settings, url, params):
-	"""``(response, None)``, or ``(None, message)`` on a transport failure. Never raises."""
+	"""``(response, None)``, or ``(None, message)`` on any failure. Never raises.
+
+	It catches every exception, not only ``requests.RequestException``: whatever ``requests`` (or a
+	library under it) raises carries requests' own frames, and those hold the ``auth`` tuple as a
+	local. The exception object is dropped here; only its class name leaves.
+	"""
 	try:
 		auth = _credentials(settings)
 	except WooCommerceError as exc:
@@ -78,7 +83,7 @@ def _send(settings, url, params):
 			headers={"Accept": "application/json", "User-Agent": "erpnext-web-store-sync"},
 		)
 		failure = None
-	except requests.RequestException as exc:
+	except Exception as exc:  # every exception, so no frame holding auth leaves here
 		response, failure = None, f"The store did not answer: {type(exc).__name__}."
 	finally:
 		del auth
