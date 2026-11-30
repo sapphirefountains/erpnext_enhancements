@@ -40,7 +40,7 @@
    "label": "Enable Offsite Backups"
   },
   {
-   "description": "ID of the destination folder, taken from its Drive URL (.../folders/<this>). It must live on a Shared Drive and it must be dedicated to these backups — retention deletes by age, not by filename, so anything else parked in the folder is in scope.",
+   "description": "ID of the destination folder, taken from its Drive URL (.../folders/<this>). It must live on a Shared Drive and it must be dedicated to these backups — retention prunes by age, not by filename, so anything else parked in the folder is in scope.",
    "fieldname": "drive_folder_id",
    "fieldtype": "Data",
    "label": "Drive Folder ID"
@@ -61,7 +61,7 @@
    "label": "Actions"
   },
   {
-   "description": "Checks the folder, whether it is on a Shared Drive, and whether this service account can actually add and delete files in it.",
+   "description": "Checks the folder, whether it is on a Shared Drive, and whether this service account can actually add files to it and move old ones to the trash.",
    "fieldname": "test_connection",
    "fieldtype": "Button",
    "label": "Test Connection"
@@ -83,7 +83,7 @@
   },
   {
    "default": "90",
-   "description": "Delete objects in the folder older than this many days. 0 turns pruning off entirely and keeps everything forever.",
+   "description": "Move objects in the folder older than this many days to the Shared Drive's trash, which Drive empties after 30 days. 0 turns pruning off entirely and keeps everything forever.",
    "fieldname": "retention_days",
    "fieldtype": "Int",
    "label": "Retention (days)"
@@ -94,7 +94,7 @@
   },
   {
    "default": "21",
-   "description": "Safety floor, counted in OBJECTS rather than runs. A full nightly backup uploads three of them (database, public files, private files), so 21 is a week of nights. The newest this many objects are never pruned regardless of age, and pruning is skipped altogether when the folder listing returns fewer than this — a partial listing must not cascade into deletion.",
+   "description": "Safety floor, counted in OBJECTS rather than runs. A full nightly backup uploads three of them (database, public files, private files), so 21 is a week of nights. The newest this many objects are never pruned regardless of age, and pruning is skipped altogether when the folder listing returns fewer than this — a partial listing must not cascade into pruning.",
    "fieldname": "min_keep",
    "fieldtype": "Int",
    "label": "Always Keep Newest"
@@ -139,7 +139,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-08-05 00:00:00.000000",
+ "modified": "2026-11-30 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Offsite Backup",
  "name": "Offsite Backup Settings",

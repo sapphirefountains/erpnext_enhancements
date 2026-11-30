@@ -7,6 +7,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.847.1] - 2026-11-30
+
+### Fixed
+
+- **Offsite backup retention moves old backups to the trash instead of deleting them, so pruning
+  works for the first time.** Until now `_prune` called Drive's `files().delete()`, which is
+  permanent deletion.
+  - **Why it failed.** On a Shared Drive, permanent deletion needs the Manager role (`organizer`) on
+    a parent folder. The backup folder is shared with the service account as Content manager
+    (`fileOrganizer`), as the module README tells you to. That role may move objects to the trash
+    but may not delete them outright, and it cannot empty the trash either (Drive API, "Trash or
+    delete files and folders" and "Roles and permissions").
+  - **What happened on prod.** No object was older than the 90-day retention until the 2026-11-30
+    run, so every `Offsite Backup Log` row had `pruned_count` 0. That run picked the four objects
+    past retention (the 2026-08-31 database, files and private-files archives, and the 2026-09-01
+    database archive). Drive answered 404 "File not found" for each one, though the listing had
+    returned them a moment earlier, and four "Offsite Backup: prune failed" Error Log rows were
+    written. The backups themselves were fine. The archive grew by about 0.9 GB a night, with about
+    three more Error Log rows each night.
+  - **The fix.** Pruning now calls `drive.trash_file`: `files().update(body={"trashed": True},
+    supportsAllDrives=True)`. It checks that Drive reports the object as trashed before counting it.
+    Drive empties a Shared Drive's trash after 30 days. `drive.delete_file` is gone, and nothing in
+    the module calls `files().delete()`. An upload that fails its size or MD5 check is trashed the
+    same way; it called the same delete and would have failed the same way.
+  - **The role stays Content manager.** Manager would make permanent deletion work, and it would
+    also let the backup key empty the trash and destroy the archive for good. That is the one thing a
+    stolen backup credential should not be able to do. With trashing, a pruned backup can still be
+    restored from the Shared Drive's trash for 30 days.
+  - **Storage.** A trashed object counts against the Shared Drive's storage until Drive empties the
+    trash. So the folder now settles at about 120 days of backups (90 days of retention plus 30 in
+    the trash), not 90.
+  - **Both safety floors are unchanged.** The newest `min_keep` objects are never pruned, and nothing
+    is pruned when the listing is shorter than `min_keep`. Listings already skip trashed objects, so
+    an object is trashed once and the trash never counts toward the floor.
+- **One Error Log row per run for prune failures, not one per object.** Objects that cannot be
+  trashed are listed together in a single "Offsite Backup: prune failed" row, with Drive's error for
+  each and the first failure's traceback. The title is passed by keyword, so v16's newline heuristic
+  in `log_error` cannot swap it with the body. Each failure is also in the log row's Details, now
+  under `trash_errors` (with the error text), and successes under `trashed`. Until now these keys
+  were `deleted` and `delete_errors`, and no code reads them. A 404 is still reported, and one
+  failure does not stop the rest from being trashed.
+- **Test Connection checks `canTrashChildren`, the capability pruning now uses.** It used to check
+  `canDeleteChildren`. That is permanent deletion of the folder's contents, so a Content manager
+  share never has it. Run with retention on, the old check did warn that pruning would fail, but its
+  fix was "share the folder as Content manager", the role already granted, so the warning could only
+  read as a false alarm. The message now says Content manager is enough and Manager is not needed.
+  The settings form's field descriptions and the module README ("Test Connection checks
+  `canTrashChildren`", "Pruning trashes; it never deletes", setup step 4) say trash instead of delete.
+
+### Added
+
+- **`tests/test_offsite_backup_prune.py`**, bench-free, in its own CI step because it installs its
+  own `frappe` and Google client stubs. It runs the real `drive.trash_file`, `_prune` and
+  `test_connection` against a fake Drive service that records each call. It covers: a trash call on
+  all drives and no `files().delete()` anywhere in the module (AST); both `min_keep` floors;
+  unreadable timestamps left alone; one Error Log row naming every object that failed; a 404
+  reported while the rest are still trashed; an unverified upload trashed; and Test Connection
+  passing a Content manager share and failing one that can delete but not trash.
+
+### Deploy
+
+- Nothing to run. The settings doctype's descriptions changed, so `bench migrate` re-syncs it; no
+  patch, no data change.
+- **How to confirm it the morning after the deploy.** The 02:00 run is the real test. Look for:
+  - a `Nightly` row in Offsite Backup Log with status Success and `pruned_count` above 0. The first
+    night should trash the four objects that failed on 2026-11-30, and any others that have passed
+    the 90-day line since;
+  - no new "Offsite Backup: prune failed" row in the Error Log;
+  - the trashed objects in the Shared Drive's trash, not in the backup folder.
+- **If it still fails with 404.** Then the role is not the cause. The new Error Log row lists every
+  object with Drive's error, which is the place to start.
+
 ## [1.847.0] - 2026-11-30
 
 ### Changed

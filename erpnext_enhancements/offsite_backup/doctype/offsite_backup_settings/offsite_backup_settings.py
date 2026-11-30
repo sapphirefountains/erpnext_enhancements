@@ -73,7 +73,7 @@ def test_connection():
 
 	Answers four questions the operator otherwise only gets answered by a failed
 	backup: does the folder exist, is it on a Shared Drive, can this service
-	account put files in it, and can it delete the old ones.
+	account put files in it, and can it move the old ones to the trash.
 	"""
 	frappe.only_for("System Manager")
 
@@ -127,15 +127,22 @@ def test_connection():
 			)
 		)
 
-	# canDeleteChildren, NOT canDelete. canDelete is the right to delete the folder
-	# itself; pruning needs the right to delete the folder's contents. Checking the
-	# wrong one passes this test and then fails every night at prune time.
-	if cint(settings.retention_days) > 0 and not capabilities.get("canDeleteChildren"):
+	# canTrashChildren: the right to move the folder's contents to the trash, which is
+	# exactly what pruning does (drive.trash_file). Not canDelete, which is the right to
+	# delete the folder itself. And not canDeleteChildren either: that is PERMANENT
+	# deletion of the contents, which on a Shared Drive only a Manager has. This check
+	# used to read canDeleteChildren, which is false for the Content manager share the
+	# setup asks for. Run with retention on, it was right that pruning would fail, but
+	# its fix was "share as Content manager", the role already granted, so the warning
+	# could only read as a false alarm. Prune then failed on every object on its first
+	# real night (2026-11-30).
+	if cint(settings.retention_days) > 0 and not capabilities.get("canTrashChildren"):
 		problems.append(
 			_(
-				"Retention is on but this service account cannot delete the folder's contents, "
-				"so pruning will fail every night. Share the folder as Content manager "
-				"(Contributor is not enough)."
+				"Retention is on but this service account cannot move the folder's contents to "
+				"the trash, so pruning will fail every night. Share the folder with its "
+				"client_email as Content manager (Contributor cannot trash files). Manager is "
+				"not needed: pruning only trashes, and Drive empties the trash after 30 days."
 			)
 		)
 
