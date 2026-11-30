@@ -51,6 +51,9 @@ nothing showed who had approved it.
     reviewer roles.
   - On prod, 11 enabled Maintenance Users hold no reviewer or supervisor role. They will now see
     **Visit Review** in the Sapphire Maintenance workspace, opening on their own history.
+  - **This narrowing is a rule of the screen, not a security boundary.** Maintenance User is in
+    `sapphire_maintenance.permissions.VIEW_ALL_ROLES` and has read on the maintenance record, so a
+    technician can already open every visit in the Desk. Nothing here changes that.
 
 ### Notes
 
@@ -62,26 +65,42 @@ nothing showed who had approved it.
     means "sent for review", a submitted state means "approved", and the first state means "sent
     back", since Send Back is its only way in.
   - The "Sent back for changes" note, joined to its send-back by the same reviewer within ten
-    minutes. A note with no matching send-back is shown, but not counted as a decision.
-  - The "Chemicals billed as" note, the technician's and the client's signature times, and each
-    emailed sign-off link.
+    minutes.
+  - The "Chemicals billed as" note, joined the same way to the approval it was written with.
+  - The technician's and the client's signature times, and each emailed sign-off link.
+  - **Why the notes are joined, not trusted.** Both are plain Comments, and frappe's
+    `add_comment` needs only read on the visit, so anyone who can read a visit could post text
+    that looks like a reviewer's note. A note counts as part of a decision only when the same
+    person made that decision within ten minutes. Any other is shown as a comment that person
+    wrote, never as a send-back or a billing choice.
   - On 2026-11-30 prod held 16 approved visits (approvals from 2026-10-12), no send-backs and one
     client signature.
-- **Limits and secrets.** The date range is applied in SQL, and the other filters over at most
-  5,000 decisions. The list says when it reached that cap. No query selects a sign-off request's
-  token hash or a signature image. A legacy signature with no time recorded is found by name, with
-  an `is set` filter.
+- **Limits, permissions and secrets.**
+  - The date range is applied in SQL, and the other filters over at most 5,000 decisions. The list
+    says when it reached that cap, judged before a technician's scope narrows the list, so their
+    older visits never disappear without a message.
+  - The visits are read with `frappe.get_list`, so the reader's DocPerm and the record's
+    permission query apply. Without `limit_page_length=0`, `get_list` stops at 20 rows.
+  - The Comment reads stay on `get_all`, because only System and Website Managers may read
+    Comments, and the visits those comments belong to are checked first.
+  - No query selects a sign-off request's token hash or a signature image. A legacy signature
+    with no time recorded is found by name, with an `is set` filter.
+- **Load more** pages by position, so a decision made between pages pushes one row down. The page
+  never shows a visit twice.
 - **Deploy:** the Page's `modified` is bumped so `bench migrate` re-imports its roles. No patch, no
   fixture change, no bundle.
 - **Tests (bench-free, all in CI):**
-  - `test_visit_review_history` (new, 29 tests): the timeline, the filters, paging, the
-    technician's scope, and that nothing secret is read.
+  - `test_visit_review_history` (new, 32 tests): the timeline, a forged note shown only as a
+    comment, the filters, paging, the technician's scope, the cap judged before the scope, the
+    visits read with the reader's permissions, and that nothing secret is read.
   - `test_visit_review` (updated): the role gates, a technician's own visit read-only, and the Page
     roles.
-  - `scripts/test_visit_review_history.js` (new, 39 checks) runs the real page script in a fake
+  - `test_chemical_billing`: its source pin now names the rule that a technician's screen gets no
+    priced chemical rows.
+  - `scripts/test_visit_review_history.js` (new, 40 checks) runs the real page script in a fake
     Desk. It checks that every note and name is escaped, that a technician is redirected in place,
-    that Back from a visit opened from the history is the browser's Back, and that an answer to an
-    older request is dropped.
+    that Back from a visit opened from the history is the browser's Back, that an answer to an
+    older request is dropped, and that Load more never repeats a visit.
 
 ## [1.848.2] - 2026-11-30
 

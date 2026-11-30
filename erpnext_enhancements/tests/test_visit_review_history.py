@@ -77,6 +77,7 @@ def _reset():
 			"comments": [],
 			"requests": [],
 			"signed": set(),
+			"hidden": set(),
 			"projects": {"P1": "North Plaza", "P2": "South Court"},
 			"customers": {"CUST-3": "Example Account"},
 			"users": {
@@ -254,6 +255,27 @@ def _get_all(doctype, filters=None, fields=None, order_by=None, limit=None, pluc
 	return [_Dict({f: r.get(f) for f in fields}) for r in rows]
 
 
+def _get_list(doctype, filters=None, fields=None, limit_page_length=None, **kwargs):
+	"""frappe.get_list: the reader's permissions apply (``hidden`` is what they cannot read), and
+	it stops at 20 rows unless told otherwise, as frappe's does."""
+	STATE["calls"].append(
+		_Dict(
+			doctype=doctype,
+			filters=filters,
+			fields=fields,
+			via="get_list",
+			limit_page_length=limit_page_length,
+		)
+	)
+	assert doctype == RECORD, doctype
+	rows = [_Dict(v) for v in STATE["visits"] if _matches(v, filters) and v.name not in STATE["hidden"]]
+	if limit_page_length is None:
+		rows = rows[:20]
+	elif limit_page_length:
+		rows = rows[:limit_page_length]
+	return [_Dict({f: r.get(f) for f in fields}) for r in rows]
+
+
 def _getdate(value=None):
 	if isinstance(value, datetime.datetime):
 		return value.date()
@@ -279,6 +301,7 @@ def setUpModule():
 	frappe = types.ModuleType("frappe")
 	frappe.__dict__["_"] = lambda text, *a, **k: text
 	frappe.get_all = _get_all
+	frappe.get_list = _get_list
 	frappe.throw = _throw
 	frappe.get_traceback = lambda: "traceback"
 	frappe.log_error = lambda *a, **k: STATE["errors"].append(k.get("title"))
@@ -414,6 +437,53 @@ class TestTheRules(_Base):
 		self.assertEqual([e["kind"] for e in events], ["sent_back", "note"])
 		self.assertNotIn("note", events[0])
 		self.assertEqual(history.summarize(events)["send_backs"], 1)
+
+	def test_a_chemicals_note_counts_only_beside_its_own_approval(self):
+		"""add_comment needs only read on the visit, so anyone who can read it can post the text."""
+		approval = _Dict(
+			comment_type="Workflow",
+			content="Final/Submitted",
+			owner="lisa@example.com",
+			creation=_at("2026-11-26 13:37:55"),
+		)
+		forged = [
+			# The right person, long after the approval.
+			_Dict(
+				comment_type="Comment",
+				content="Chemicals billed as: ACID: not billed.",
+				owner="lisa@example.com",
+				creation=_at("2026-11-27 09:00:00"),
+			),
+			# Someone else, in the same second.
+			_Dict(
+				comment_type="Comment",
+				content="Chemicals billed as: ACID: not billed.",
+				owner="austin@example.com",
+				creation=_at("2026-11-26 13:37:54"),
+			),
+		]
+		events = history.timeline([approval, *forged], None, [], history.DEFAULT_STATES, STATE["users"])
+		self.assertEqual(sorted(e["kind"] for e in events), ["approved", "note", "note"])
+		self.assertTrue(
+			all(e["note"].startswith("Chemicals billed as:") for e in events if e["kind"] == "note")
+		)
+		# With no approval at all, never a billing event.
+		events = history.timeline(forged[1:], None, [], history.DEFAULT_STATES, STATE["users"])
+		self.assertEqual([e["kind"] for e in events], ["note"])
+		# The real one, written a second before the approval it belongs to.
+		real = _Dict(
+			comment_type="Comment",
+			content="Chemicals billed as: ACID: per dose (1 Gallon).",
+			owner="lisa@example.com",
+			creation=_at("2026-11-26 13:37:54"),
+		)
+		events = history.timeline([approval, real], None, [], history.DEFAULT_STATES, STATE["users"])
+		self.assertEqual([e["kind"] for e in events], ["chemicals", "approved"])
+		# One approval bills once: a second note in the same moment is only a comment.
+		events = history.timeline(
+			[approval, real, _Dict(real)], None, [], history.DEFAULT_STATES, STATE["users"]
+		)
+		self.assertEqual(sorted(e["kind"] for e in events), ["approved", "chemicals", "note"])
 
 	def test_a_note_joins_only_the_same_reviewers_send_back(self):
 		comments = [
@@ -570,6 +640,28 @@ class TestTheList(_Base):
 			[o["value"] for o in options["technicians"]], ["austin@example.com", "korben@example.com"]
 		)
 		self.assertEqual(options["outcomes"], ["approved", "sent_back"])
+
+	def test_visits_are_read_with_the_readers_permissions_and_no_row_cap(self):
+		STATE["hidden"].add("V3")
+		self.assertEqual({r["name"] for r in self.rows()}, {"V1", "V2"})
+		record_reads = [
+			c for c in STATE["calls"] if c.doctype == RECORD and c.fields and "technician" in c.fields
+		]
+		self.assertTrue(record_reads)
+		self.assertTrue(all(c.via == "get_list" and c.limit_page_length == 0 for c in record_reads))
+		# The decisions and notes are Comments, which only System and Website Managers may read.
+		self.assertTrue(all(c.get("via") is None for c in STATE["calls"] if c.doctype == "Comment"))
+
+	def test_the_cap_is_judged_before_the_scope_narrows_it(self):
+		saved = history.SCAN_LIMIT
+		history.SCAN_LIMIT = 3
+		try:
+			data = history.history(own="korben@example.com")
+		finally:
+			history.SCAN_LIMIT = saved
+		# The three newest decisions are read, all the cap allows; Korben's scope keeps one (V3).
+		self.assertTrue(data["truncated"])
+		self.assertFalse(history.history(own="korben@example.com")["truncated"])
 
 	def test_a_deleted_visits_comments_are_ignored(self):
 		self.assertNotIn("GONE", {r["name"] for r in self.rows()})

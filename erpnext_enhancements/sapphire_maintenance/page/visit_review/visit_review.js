@@ -544,7 +544,14 @@ class VisitReview {
 				if (seq !== this.history_seq || this.current !== VR_HISTORY) return; // superseded
 				const data = r.message || {};
 				this.history_data = data;
-				this.history_rows = more ? this.history_rows.concat(data.rows || []) : data.rows || [];
+				if (more) {
+					// Pages are by position: a decision made since the last page pushes one row
+					// down into this one. Never show a visit twice.
+					const seen = new Set(this.history_rows.map((row) => row.name));
+					this.history_rows = this.history_rows.concat((data.rows || []).filter((row) => !seen.has(row.name)));
+				} else {
+					this.history_rows = data.rows || [];
+				}
 				this.fill_history_options();
 				this.render_history_list();
 			})

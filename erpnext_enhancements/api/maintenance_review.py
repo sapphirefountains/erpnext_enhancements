@@ -40,7 +40,8 @@ too, so it has a wider door than the rest of the page: :data:`HISTORY_ROLES` add
 User, and :func:`_history_scope` narrows such a user to the visits they did (technician or
 crew, :func:`did_the_visit`). That user also opens their own visits' screens here, read-only,
 with no chemical prices and no place in the queue. The queue, the decisions and the follow-ups
-keep :data:`REVIEW_ROLES`.
+keep :data:`REVIEW_ROLES`. The narrowing is a rule of this screen, not a security boundary:
+Maintenance User already reads every visit in the Desk (``permissions.VIEW_ALL_ROLES``).
 """
 
 import frappe

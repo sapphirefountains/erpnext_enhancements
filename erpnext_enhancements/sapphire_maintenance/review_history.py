@@ -30,7 +30,15 @@ that, and a narrower range reaches further back).
 **Who sees what.** ``api/maintenance_review`` decides the scope; this module applies it. A
 reviewer, supervisor or System Manager sees every visit. A Maintenance User sees only the visits
 they did, as technician or crew (Nik, 2026-11-30), the same test ``did_the_visit`` uses to
-withhold Approve.
+withhold Approve. **That narrowing is what this screen shows, not a security boundary**:
+Maintenance User is in ``permissions.VIEW_ALL_ROLES`` and holds read on the doctype, so a
+technician can already open every visit in the Desk. The visits themselves are read with
+``get_list`` (:func:`_visits`), so whatever the Desk would refuse, the history leaves out.
+
+**Which notes count.** A note is a plain Comment, and frappe's ``add_comment`` needs only read
+on the visit, so anyone who can read it can post text that looks like a decision's note. A note
+joins a decision only when the same person made that decision within
+:data:`NOTE_WINDOW_SECONDS`; any other is shown as a comment that person wrote.
 """
 
 import html
@@ -93,7 +101,7 @@ def timeline(comments, visit=None, requests=(), states=None, names=None):
 	"""
 	states = states or DEFAULT_STATES
 	names = names or {}
-	events, notes = [], []
+	events, notes, chemicals = [], [], []
 	sent = False
 	for comment in sorted(comments or [], key=lambda c: _dt(c.get("creation"))):
 		text = plain(comment.get("content"))
@@ -110,10 +118,12 @@ def timeline(comments, visit=None, requests=(), states=None, names=None):
 			if text.startswith(SENT_BACK_PREFIX):
 				notes.append((comment, text[len(SENT_BACK_PREFIX) :].strip()))
 			elif text.startswith(CHEMICALS_PREFIX):
-				event = _event("chemicals", comment.get("creation"), comment.get("owner"), names)
-				event["text"] = text[len(CHEMICALS_PREFIX) :].strip().rstrip(".")
-				events.append(event)
+				chemicals.append((comment, text[len(CHEMICALS_PREFIX) :].strip().rstrip(".")))
 
+	# Both notes are plain Comments, and frappe's add_comment needs only read on the visit, so
+	# anyone who can read it can write one. A note counts as part of a decision only when the
+	# same person made that decision in the same moment; any other is shown as what it is, a
+	# comment that person wrote.
 	for comment, note in notes:
 		at = _dt(comment.get("creation"))
 		match = next(
@@ -130,10 +140,29 @@ def timeline(comments, visit=None, requests=(), states=None, names=None):
 		if match:
 			match["note"] = note
 		else:
-			# A note without its workflow comment: shown as written, never counted as a decision.
-			event = _event("note", comment.get("creation"), comment.get("owner"), names)
-			event["note"] = note
-			events.append(event)
+			events.append(_note(comment, note, names))
+	billed = set()
+	for comment, text in chemicals:
+		at = _dt(comment.get("creation"))
+		# approve_visit writes the note just before apply_workflow writes the approval.
+		match = next(
+			(
+				index
+				for index, event in enumerate(events)
+				if event["kind"] == "approved"
+				and index not in billed
+				and event["by"] == comment.get("owner")
+				and abs((event["_at"] - at).total_seconds()) <= NOTE_WINDOW_SECONDS
+			),
+			None,
+		)
+		if match is None:
+			events.append(_note(comment, f"{CHEMICALS_PREFIX} {text}", names))
+			continue
+		billed.add(match)
+		event = _event("chemicals", comment.get("creation"), comment.get("owner"), names)
+		event["text"] = text
+		events.append(event)
 
 	if visit:
 		if visit.get("technician_signed_on"):
@@ -265,6 +294,13 @@ def _event(kind, at, by, names):
 	}
 
 
+def _note(comment, text, names):
+	"""A comment shown as written, by whoever wrote it, never counted as a decision."""
+	event = _event("note", comment.get("creation"), comment.get("owner"), names)
+	event["note"] = text
+	return event
+
+
 def _brief(event):
 	return {key: event[key] for key in ("kind", "at", "by_name")} if event else None
 
@@ -316,6 +352,9 @@ def history(
 		technician = None  # a technician's history is always their own
 
 	decisions = _decision_rows(states, _day(from_date, _("From")), _day(to_date, _("To")))
+	# Judged on every decision read, before the scope narrows them: past the cap a technician's
+	# older visits fall off as surely as anyone's, and the list must say so.
+	truncated = len(decisions) >= SCAN_LIMIT
 	visits = _visits(sorted({row.get("reference_name") for row in decisions}))
 	# Scope first: the choices offered are only what this person may see.
 	decisions = [
@@ -341,7 +380,7 @@ def history(
 		"start": start,
 		"more": start + len(page) < len(order),
 		"scope": "own" if own else "all",
-		"truncated": len(decisions) >= SCAN_LIMIT,
+		"truncated": truncated,
 		"options": _options(decisions, visits, names, own),
 	}
 
@@ -390,11 +429,19 @@ def _decision_rows(states, from_day, to_day):
 
 
 def _visits(names):
-	"""``{name: visit}`` with the crew's users and the site's display name on each."""
+	"""``{name: visit}`` with the crew's users and the site's display name on each.
+
+	Read with ``get_list``, so the reader's DocPerm and the record's permission query
+	(``sapphire_maintenance/permissions.py``) apply: a visit they cannot read is not in the
+	history. ``limit_page_length=0`` because ``get_list`` otherwise stops at 20. The Comment
+	reads stay ``get_all``: only System and Website Managers may read Comments, and the visits
+	they belong to are checked here.
+	"""
 	if not names:
 		return {}
-	rows = frappe.get_all(
+	rows = frappe.get_list(
 		DOCTYPE,
+		limit_page_length=0,
 		filters={"name": ["in", names]},
 		fields=[
 			"name",

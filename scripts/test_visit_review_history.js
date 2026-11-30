@@ -14,7 +14,8 @@
  *     a technician's visit opened from a link goes back to the history by route;
  *   - after a decision on a visit opened from the history, with nothing else waiting, the page
  *     goes Back to the history rather than stacking a new entry;
- *   - the list reloads as deep as it was read, and an answer to a superseded request is dropped.
+ *   - the list reloads as deep as it was read, an answer to a superseded request is dropped, and
+ *     Load more never shows a visit twice.
  *
  * Run: node scripts/test_visit_review_history.js
  */
@@ -237,6 +238,11 @@ async function main() {
 		await new Promise((r) => setImmediate(r));
 		check("only the newest answer is drawn", vr.history_rows.map((r) => r.name), ["fresh"]);
 		check("drawn once", desk.drawn, 1);
+		// A decision since the first page pushed "fresh" down into the next one: shown once.
+		vr.load_history(true);
+		desk.calls[3].settle.resolve({ message: { rows: [{ name: "fresh" }, { name: "older" }], total: 3 } });
+		await new Promise((r) => setImmediate(r));
+		check("Load more never repeats a visit", vr.history_rows.map((r) => r.name), ["fresh", "older"]);
 	}
 
 	console.log(`${checks - failures}/${checks} checks passed`);

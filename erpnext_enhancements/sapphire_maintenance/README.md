@@ -482,7 +482,13 @@ newest decision first, 50 at a time with **Load more**. Each visit's own screen 
   test), and opens those visits' screens read-only, with no decision, no chemical prices, no
   invoice and no place in the queue. Sent to the queue or the follow-ups, they land on the history
   in place of that entry. The server applies the scope (`_history_scope`); the page only hides
-  what would be refused.
+  what would be refused. **This is a rule of the screen, not a security boundary**: Maintenance
+  User is in `permissions.VIEW_ALL_ROLES` and has read on the record, so a technician can open any
+  visit in the Desk already. The visits are read with `get_list`, so the history never shows one
+  the Desk would refuse.
+- **A note joins a decision only when its author made that decision** within ten minutes. Notes
+  are plain Comments, which anyone who can read the visit can post; any other is shown as a
+  comment by whoever wrote it, never as a send-back or a billing choice.
 
 **Missed and not sent** (A2, [`missed_visits.py`](missed_visits.py)) is the bottom of the queue
 screen and the **Missed Maintenance Visits** report. **Nothing is sent automatically** (Nik,
