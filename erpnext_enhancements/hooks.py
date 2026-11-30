@@ -3730,6 +3730,14 @@ before_request = [
 	# `oauth_registration_guard: 0` turns it off. Every other request returns after a method check
 	# and a string test and never raises. See oauth_registration.py.
 	"erpnext_enhancements.oauth_registration.guard_registration",
+	# Google sign-in callback without a code (v1.849.1, Nikolas 2026-11-30): a GET or HEAD to
+	# login_via_google (any method path or `cmd`) that carries no `code` gets a 302 to /login.
+	# frappe's handler has no defaults, so such a request crashed with "missing 2 required
+	# positional arguments" and wrote an Error Log row: bots fetching the bare callback address,
+	# and anyone who cancels Google's consent screen. Every real sign-in carries a code and passes
+	# untouched; every other request returns after a method check and a string test. Fails open,
+	# never raises there. See google_sign_in.py.
+	"erpnext_enhancements.google_sign_in.redirect_bare_callback",
 	# Field references in read requests (v1.835.0): the same seal for the twenty read routes the
 	# fieldlevel_filters overrides replace (frappe.client imports search_widget, for one), so no other
 	# dotted name for frappe's function answers HTTP. Never raises. See

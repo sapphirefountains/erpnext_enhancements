@@ -2456,6 +2456,13 @@ jobs:
       # JSON body and fails closed). Own step: puts a frappe stub in sys.modules in setUpModule.
       - name: OAuth client registration guard (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_oauth_registration -v
+      # Google sign-in callback without a code (v1.849.1): a GET or HEAD to login_via_google that
+      # carries no `code` gets a 302 to /login instead of frappe's TypeError and an Error Log row
+      # (bots fetching the bare address; a cancelled consent). Every request with a code, every
+      # other method, handler and path passes untouched; it fails open; hooks.py registers it.
+      # Own step: puts a frappe stub in sys.modules in setUpModule.
+      - name: Google sign-in callback guard (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_google_sign_in -v
       # The bench's production process units (v1.753.3): gunicorn instead of `bench serve`,
       # the Werkzeug development server prod had been serving the internet with. Nothing in
       # infra/configs runs in CI, and a VM only exercises it at a cutover, so this pins the
