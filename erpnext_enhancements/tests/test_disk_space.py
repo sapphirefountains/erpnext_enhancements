@@ -27,6 +27,9 @@ from erpnext_enhancements.utils import disk_space
 MODULE_PATH = REPO_ROOT / "erpnext_enhancements" / "utils" / "disk_space.py"
 HOOKS = REPO_ROOT / "erpnext_enhancements" / "hooks.py"
 RUNBOOK = REPO_ROOT / "infra" / "README.md"
+INFRA = REPO_ROOT / "infra"
+OPS_AGENT_CONFIG = INFRA / "configs" / "ops-agent.yaml"
+STARTUP_SCRIPT = INFRA / "configs" / "startup_script.sh"
 
 GIB = 1024**3
 BLOCK = 4096
@@ -311,6 +314,60 @@ class FrappeSideTests(unittest.TestCase):
 		holds = [label for fs in summary["filesystems"] for label in fs["holds"]]
 		self.assertNotIn("MariaDB's data", holds)
 		self.assertEqual(len(stub.logged), 1)
+
+
+class OpsAgentTests(unittest.TestCase):
+	"""The Ops Agent half of TASK-2026-03326: its config, the boot-time install, and the IAM grant.
+
+	On production the agent was installed but its service account held no roles, so every write
+	was refused and the refusals filled the boot disk's logs. The fix lives in three files that
+	must agree, like the realip fix in test_client_ip.
+	"""
+
+	def test_config_excludes_process_metrics_and_nothing_else(self):
+		import yaml
+
+		config = yaml.safe_load(OPS_AGENT_CONFIG.read_text(encoding="utf-8"))
+		# Only a metrics section: the agent merges this with its built-in config, so a logging
+		# section here would replace Google's syslog and journald collection.
+		self.assertEqual(list(config), ["metrics"])
+		self.assertEqual(list(config["metrics"]), ["processors"])
+		processor = config["metrics"]["processors"]["metrics_filter"]
+		# Same ID as the built-in processor, which the built-in default pipeline already runs.
+		self.assertEqual(list(config["metrics"]["processors"]), ["metrics_filter"])
+		self.assertEqual(processor["type"], "exclude_metrics")
+		self.assertEqual(processor["metrics_pattern"], ["agent.googleapis.com/processes/*"])
+
+	def test_startup_script_installs_it_and_rolls_back(self):
+		script = STARTUP_SCRIPT.read_text(encoding="utf-8")
+		self.assertIn(
+			"OPSAGENT_SRC=/home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/ops-agent.yaml",
+			script,
+		)
+		self.assertIn("OPSAGENT_DST=/etc/google-cloud-ops-agent/config.yaml", script)
+		block = script[script.index("OPSAGENT_SRC=") : script.index("# ── nginx server block")]
+		# Only where the agent exists, only when the file differs, and back to the old copy if the
+		# agent will not start with the new one.
+		self.assertIn("[ -d /etc/google-cloud-ops-agent ]", block)
+		self.assertIn('! cmp -s "$OPSAGENT_SRC" "$OPSAGENT_DST"', block)
+		self.assertIn("systemctl restart google-cloud-ops-agent", block)
+		self.assertIn('mv -f "$OPSAGENT_DST.bak" "$OPSAGENT_DST"', block)
+		# A Terraform templatefile: a brace-style shell variable would be read as a template one.
+		self.assertNotIn("${", block)
+
+	def test_iam_grants_both_writer_roles_to_the_vm_account(self):
+		iam = (INFRA / "iam.tf").read_text(encoding="utf-8")
+		self.assertIn('resource "google_project_iam_member" "compute_vm_observability"', iam)
+		self.assertIn('"roles/logging.logWriter"', iam)
+		self.assertIn('"roles/monitoring.metricWriter"', iam)
+		self.assertIn("module.compute_vm[each.value.vm].service_account_iam_email", iam)
+
+	def test_prod_turns_the_grant_on_and_the_default_is_off(self):
+		variables = (INFRA / "variables.tf").read_text(encoding="utf-8")
+		start = variables.index('variable "grant_vm_observability_roles"')
+		self.assertIn("default     = false", variables[start : variables.index("}", start)])
+		prod = (INFRA / "prod.tfvars").read_text(encoding="utf-8")
+		self.assertRegex(prod, r"(?m)^grant_vm_observability_roles\s*=\s*true\s*$")
 
 
 class WiringTests(unittest.TestCase):

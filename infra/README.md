@@ -479,13 +479,28 @@ low. To change the thresholds, live, with no deploy:
   compute-vm module) holds no project roles. So every metric and log write is refused with
   `PermissionDenied`, and the agent logs each refusal, with a stack trace, to syslog and the
   journal. Those were the largest growing files on the boot disk.
-- **There are two ways out, and either one stops the flood:**
-  - Grant that service account `roles/logging.logWriter` and `roles/monitoring.metricWriter`, in
-    Terraform beside `cloudsql_client_compute_vm` in `iam.tf`. That is how `mig.tf` does it for the
-    MIG's account. Cloud Monitoring then gets disk, memory and CPU figures that can alert even while
-    the bench is down, and syslog gets an off-VM copy in Cloud Logging. Metrics are billed by volume
-    past a free 150 MiB a month, and logs past a free 50 GiB a project a month.
-  - Or remove the agent: take the label off the VM, then `sudo apt-get remove google-cloud-ops-agent`.
+- **The fix (Nik chose it on 2026-11-30: keep the agent, make it work, no per-process metrics).**
+  - `iam.tf` (`compute_vm_observability`) grants that service account `roles/logging.logWriter` and
+    `roles/monitoring.metricWriter`, the pair the Ops Agent documents and `mig.tf` grants the MIG's
+    account. `prod.tfvars` turns it on (`grant_vm_observability_roles`). The VM already has the
+    `cloud-platform` scope.
+  - `configs/ops-agent.yaml` is installed as `/etc/google-cloud-ops-agent/config.yaml`. It
+    redefines the built-in `metrics_filter` processor to exclude `agent.googleapis.com/processes/*`,
+    one series per process per metric and by far the largest share of the billable volume.
+    Everything else stays at the agent's defaults. `startup_script.sh` installs it on every boot
+    when it differs, and rolls back if the agent won't start with it.
+  - What you get: disk, memory and CPU figures in Cloud Monitoring that can alert even while the
+    bench is down, and an off-VM copy of syslog and the journal in Cloud Logging.
+  - What it costs: metrics are billed by volume past a free 150 MiB a month per billing account, at
+    $0.258 per MiB; logs past a free 50 GiB a month per project. Look at Billing a week after the
+    change.
+  - Applying it: only the two grants, with
+    `terraform plan -var-file=prod.tfvars -target=google_project_iam_member.compute_vm_observability`
+    first; it must say 2 to add, 0 to change, 0 to destroy. The startup-script change reaches the
+    VM's metadata at the next full apply. Until then, the config is copied by hand (ERPNext Task
+    TASK-2026-03326 has the steps).
+  - The way back: remove the label `goog-ops-agent-policy` from the VM and
+    `sudo apt-get remove google-cloud-ops-agent`.
 
 **Finding where the space went.** All read-only, as any user with `sudo`:
 

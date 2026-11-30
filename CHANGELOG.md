@@ -56,6 +56,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     2026-11-30), so 50 GB more is $5.50 a month. Snapshots are billed on stored data, $0.065 per
     GiB-month in `us`, not on disk size.
   - The pre-migrate backup runbook's "grow the VM's disk" now links to it.
+- **The Ops Agent on the production VM can write what it collects, without per-process metrics.**
+  - **Terraform.** `infra/iam.tf` `compute_vm_observability` grants the standard VM's own service
+    account `roles/logging.logWriter` and `roles/monitoring.metricWriter`, the two roles the Ops Agent
+    documents. `mig.tf` already grants the same pair to the MIG's account. It is behind a new variable,
+    `grant_vm_observability_roles` (default `false`), and `prod.tfvars` turns it on. The account
+    held no roles at all, so the agent's every write had been refused since a console-made VM Manager
+    policy installed it.
+  - **The agent's config.** `infra/configs/ops-agent.yaml` redefines the built-in `metrics_filter`
+    processor to exclude `agent.googleapis.com/processes/*`. That is the method in Google's Ops Agent
+    configuration page. The file is merged with the built-in config, so log collection and the other
+    host metrics stay at their defaults. Per-process metrics are one series per process per metric.
+    By an estimate, not a measurement, that is roughly 1,100 series on this bench against about 200
+    for everything else. At 60-second points billed as 8 bytes each, that would put the VM's metric
+    volume well past the free 150 MiB a month.
+  - `infra/configs/startup_script.sh` installs that file on every boot from the app checkout, the
+    same way it installs the nginx realip file. It installs only where the agent exists and only when
+    the file differs, and restores the previous copy if the agent won't restart with the new one.
+  - Nik chose this over removing the agent (2026-11-30). The cost is metrics billed past 150 MiB a
+    month and logs past 50 GiB a month per project. In return there is an off-VM copy of the logs,
+    and disk alerts that work while the bench is down.
+  - Tests: four more in `tests/test_disk_space.py`. They check that the config parses and names only
+    that processor, that the boot-time install is guarded and rolls back with no brace-style variable
+    in the templatefile, that both roles are granted, and that the flag defaults off and is on in prod.
 
 ### Notes
 
@@ -76,7 +99,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   The rest is the bench's code and virtualenv (about 7.5 GB), `/usr` (4.9 GB) and small items. Nik's
   cleanup steps are on ERPNext Task TASK-2026-03326.
-- **No Terraform change, on purpose.** `prod.tfvars` attaches both production disks by self-link
+- **No Terraform change for the disks, on purpose.** (The Ops Agent's IAM grant above is the only
+  Terraform in this release.) `prod.tfvars` attaches both production disks by self-link
   (`boot_disk_source_attach`, `data_disk_source_attach`). So the compute-vm module creates no
   `google_compute_disk` for them, `vm_boot_disk_size` and `vm_data_disk_size` never reach them, and
   the snapshot schedule `prod-vm-snapshots` is not in the configuration either. Growing a production
