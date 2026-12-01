@@ -1026,6 +1026,12 @@ jobs:
       # permlevel 0, since a Script Report runs server-side where the field-level read checks do not reach.
       - name: Progress billing reports (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_billing_reports -v
+      # The pay application on paper (B6): the G702, the landscape G703 and the cover letter RENDERED
+      # through jinja2 against a sample with change orders both ways and a line by others, every stored
+      # figure checked in the output, typed text escaped, our own certification wording, the hook above
+      # the chrome pass; and the portal spreadsheet's rows in portal column order.
+      - name: Pay application print formats and portal spreadsheet (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_pay_app_print -v
       # The browser twin of the pricing engine under node, against the same cases as the Python step,
       # plus the editor's phase labels equal to the server's, the form script's required editor level
       # equal to the bundle's VERSION (a tab open across a deploy draws "reload" instead of throwing),

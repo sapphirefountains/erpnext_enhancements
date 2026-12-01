@@ -405,6 +405,28 @@ def start_pay_application(schedule, period_to=None, application_type=None):
 	return pa.name
 
 
+@frappe.whitelist(methods=["GET"])
+def pay_application_export(pay_application):
+	"""The portal-ready spreadsheet of a pay application, as an ``.xlsx`` download (B6, concept card 04).
+
+	GET because it reads and writes nothing; read permission on the application is checked. The
+	sheet is :func:`erpnext_enhancements.estimating.pay_app_export.rows`: one row per line in portal
+	column order, the change orders, the totals and the G702 lines, every figure as stored. Only
+	permlevel 0 fields are in it (the amount certified, accounting's, is not), and frappe's
+	``make_xlsx`` writes a typed value that starts like a formula as literal text.
+	"""
+	from frappe.utils.xlsxutils import build_xlsx_response
+
+	from erpnext_enhancements.estimating import pay_app_export
+
+	pa = frappe.get_doc("Pay Application", pay_application)
+	pa.check_permission("read")
+	build_xlsx_response(
+		pay_app_export.rows(pa.as_dict(), [r.as_dict() for r in pa.lines]),
+		pay_app_export.filename(pa.as_dict()),
+	)
+
+
 def _pay_application(name):
 	pa = frappe.get_doc("Pay Application", name)
 	pa.check_permission("write")
