@@ -77,7 +77,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -97,11 +96,22 @@ DEPLOY_GAP_MINUTES = 30
 #: as infra/cloudbuild-upstream.yaml allows.
 UPDATE_TIMEOUT_S = 3300
 #: Cloud Build's own timeout for the automatic build (cloudbuild-upstream-auto.yaml; a test holds
-#: the two equal). Prod is never started with less than an update and a health check left of it,
-#: so the build cannot be killed mid-update by its own timeout.
-BUILD_TIMEOUT_S = 7800
-HEALTH_BUDGET_S = 600
+#: the two equal). Prod is never started with less than an update, a health check and the records'
+#: writes left of it, so the build cannot be killed mid-update by its own timeout. It holds a whole
+#: test stage (an update and a health check) plus all of prod's, so a slow test stage cannot leave
+#: prod SKIPPED for time, which sends no alert; the update window still bounds prod's start.
+BUILD_TIMEOUT_S = 10800
+#: The health check: up to three minutes for the site to answer, five of watching the bench's units
+#: for a restart (bench_update.sh, UPSTREAM_HEALTH_WATCH_S), then ERPNext's own checks.
+HEALTH_BUDGET_S = 1100
 SSH_TIMEOUT_S = 600
+# What prod's update leaves room for after its health check: the Succeeded record's write (and the
+# Running one before it), each a short `bench execute` over ssh.
+RECORD_MARGIN_S = 300
+#: A bench unit up for less than this is still settling after a restart (SKIPPED), or, when it
+#: restarted itself, possibly crash-looping (ATTENTION): on 2026-12-01 the development server
+#: segfaulted fifteen times, and a migrate started then lost Redis partway.
+RECENT_RESTART_S = 1800
 GITHUB_API = "https://api.github.com/repos/frappe/{app}/releases?per_page=50"
 GITHUB_ATOM = "https://github.com/frappe/{app}/releases.atom"
 GIT_BASE = os.environ.get("UPSTREAM_GIT_BASE", "https://github.com/frappe")
@@ -173,8 +183,11 @@ class Release:
 
 
 def parse_time(text: str) -> dt.datetime:
-	"""An ISO 8601 time from GitHub (`2026-11-25T09:22:17Z`), as an aware UTC datetime."""
-	value = dt.datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+	"""An ISO 8601 time from GitHub (`2026-11-25T09:22:17Z`) or Cloud Build (`startTime`, which has
+	nanoseconds: `2026-12-01T09:44:50.123456789Z`), as an aware UTC datetime. Fractions past
+	microseconds are dropped: datetime holds no more, and older Pythons refuse them."""
+	text = re.sub(r"(\.\d{6})\d+", r"\1", text.strip())
+	value = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
 	if value.tzinfo is None:
 		value = value.replace(tzinfo=dt.timezone.utc)
 	return value.astimezone(dt.timezone.utc)
@@ -908,7 +921,10 @@ class Orchestrator:
 		self.pair: dict | None = None
 		self.record_name = ""
 		self.recorded_status = ""
-		self._began = time.monotonic()
+		self._build_start: dt.datetime | None = None
+		# The mark of the half-finished update a run is finishing, or None: its commits and backup
+		# are the record's way back, not the re-run's own.
+		self._rerun_mark: dict | None = None
 
 	# -- plumbing --------------------------------------------------------------------------
 
@@ -1060,17 +1076,30 @@ class Orchestrator:
 	# -- the health check ------------------------------------------------------------------
 
 	def health(
-		self, vm: str, zone: str, since: str, target: dict[str, Version], baseline_until: str | None = None
+		self,
+		vm: str,
+		zone: str,
+		since: str,
+		target: dict[str, Version],
+		baseline_until: str | None = None,
+		after_update: bool = False,
 	) -> tuple[bool, str, dict]:
 		"""Ask a VM how it is. The checks are the ones the 2026-11-23 outage would have failed:
 		that day the ping and database reads worked while every page, /login included, errored and
 		nothing reached the Error Log. So beside the ping: /login must answer 200, and one hashed
 		bundle named in assets.json must be on disk and served."""
 		subcommand = f"health {since}" + (f" {baseline_until}" if baseline_until else "")
-		code, out = self.ssh(vm, zone, frappe_command(subcommand), echo=False)
+		code, out = self.ssh(vm, zone, frappe_command(subcommand), echo=False, timeout=HEALTH_BUDGET_S)
 		found = by_kind(out)
 		web, assets, site = found.get("web") or {}, found.get("assets") or {}, found.get("health") or {}
+		units = found.get("units") or {}
 		problems = []
+		if web.get("status") == 200 and "units" not in found:
+			problems.append(
+				f"{vm}'s bench_update.sh is older than main: its health check does not watch the bench's units"
+			)
+		elif web.get("status") == 200 or units:
+			problems.extend(unit_watch_problems(units, after_update=after_update))
 		if web.get("status") != 200:
 			problems.append(
 				f"the site did not answer /api/method/ping (last answer: {web.get('status', 'none')})"
@@ -1106,13 +1135,17 @@ class Orchestrator:
 					+ "; ".join(f"{k.get('method')} (x{k.get('count')})" for k in new_kinds[:5])
 				)
 		summary = "healthy" if not problems else "; ".join(problems)
-		return (not problems and code == 0), summary, {"web": web, "assets": assets, "health": site}
+		return (
+			(not problems and code == 0),
+			summary,
+			{"web": web, "units": units, "assets": assets, "health": site},
+		)
 
 	# -- the whole run ---------------------------------------------------------------------
 
 	def run(self) -> int:
-		self._began = time.monotonic()
 		try:
+			self._build_start = self._build_started()
 			self._run()
 		except Outcome as outcome:
 			return self._finish(outcome)
@@ -1165,6 +1198,12 @@ class Orchestrator:
 		busy = self._busy(prod)
 		if busy and not cfg.dry_run:
 			raise skipped(busy)
+		unit_problem = self._units(prod)
+		if unit_problem:
+			kind, why = unit_problem
+			if not cfg.dry_run:
+				raise Outcome(kind, why)
+			notes.append(f"Prod: {why}.")
 		dirty = self._dirty(prod)
 		if dirty:
 			if not cfg.dry_run:
@@ -1172,30 +1211,70 @@ class Orchestrator:
 			notes.append(f"Prod: {dirty}.")
 
 		code, db = self._installed(prod), self._db_versions(prod)
-		installed, forced = code, None
-		if code != db:
-			match = next(
-				(
-					r
-					for r in runs
-					if r.get("status") == APPROVED
-					and r.get("frappe_to") == code["frappe"].tag
-					and r.get("erpnext_to") == code["erpnext"].tag
-				),
-				None,
+		drift = self._other_app_drift(prod)
+		if drift:
+			raise attention(
+				f"prod's code and database disagree for {drift}: a deploy's migrate did not finish. Re-run "
+				"app-deploy-prod (infra/README.md, section 13), then the next run goes on"
 			)
-			disagree = (
+		installed, forced = code, None
+		marker = prod["bench"].get("upstream") or {}
+		if marker.get("phase") == "unreadable":
+			raise attention(
+				"upstream-auto/upstream-state on prod cannot be read; look at it before anything installs"
+			)
+		commits = {
+			app: ((prod["bench"].get("apps") or {}).get(app) or {}).get("commit") or "" for app in APPS
+		}
+		unfinished, why, marked_at, named = None, "", None, None
+		if marker.get("phase") == "started":
+			try:
+				unfinished = {app: Version.parse(marker[app]) for app in APPS}
+				marked_at = _mark_time(marker.get("at"))
+			except (KeyError, ValueError) as exc:
+				raise attention(f"upstream-auto/upstream-state on prod names no release pair: {exc}") from exc
+			named = _named(runs, {app: unfinished[app].tag for app in APPS})
+			was = {app: marker.get(f"was_{app}") or "" for app in APPS}
+			started = f"frappe {marker['frappe']}, erpnext {marker['erpnext']}, started {marker.get('at')}"
+			if all(was.values()) and commits == was and code == db:
+				# A restore: the code is back on the commits that update started from, and the
+				# database agrees with it. The mark is stale; the next `upstream` replaces it.
+				self.say(
+					f"the last `bench_update.sh upstream` ({started}) was rolled back; its mark is stale"
+				)
+				unfinished = None
+			elif code == db == unfinished and (named or {}).get("status") == SUCCEEDED:
+				# Installed and recorded, but its `finished` mark was never written (a full disk, say).
+				self.say(
+					f"the last `bench_update.sh upstream` ({started}) finished: {named.get('name')} is Succeeded"
+				)
+				unfinished = None
+			else:
+				why = (
+					f"the last `bench_update.sh upstream` ({started}) switched the code and never finished: "
+					"its migrate, an after_migrate hook or its build failed"
+				)
+		elif code != db:
+			unfinished = code
+			why = (
 				f"prod's code and database disagree (code frappe {code['frappe']} / erpnext {code['erpnext']}, "
-				f"database {db['frappe']} / {db['erpnext']}): an update switched the code and did not finish "
+				f"database {db['frappe']} / {db['erpnext']}): something switched the code and did not finish "
 				"its migrate"
 			)
-			if match is None or cfg.dry_run:
-				raise attention(
-					f"{disagree}. Press Retry on its Platform Update to run `upstream` again with the same "
-					"tags, or finish it by hand (infra/README.md, section 13)"
-				)
-			self.say(f"{disagree}; {match.get('name')} was retried, so `upstream` runs again with its tags")
-			installed, forced = db, code
+		if unfinished:
+			tags = {app: unfinished[app].tag for app in APPS}
+			named = named or _named(runs, tags)
+			decision = None
+			if marked_at and named and named.get("status") == APPROVED and not cfg.dry_run:
+				decision = self._decided_after(named, marked_at, prod)
+			if not decision:
+				raise attention(f"{why}. {_what_to_press(named, tags, marked=marked_at is not None)}")
+			self.say(
+				f"{why}; {named.get('name')} is approved ({decision}), so `upstream` runs again with its tags"
+			)
+			installed = {app: _version_or(named.get(f"{app}_from"), db[app]) for app in APPS}
+			forced = unfinished
+			self._rerun_mark = marker
 
 		if forced:
 			target = forced
@@ -1303,9 +1382,16 @@ class Orchestrator:
 			raise skipped(window)
 		back = APPROVED if approved else QUEUED
 
-		# Test first.
-		test_status = self.vm_status(cfg.test_vm, cfg.test_zone)
-		if test_status != "RUNNING":
+		# Test first, except for a run that finishes prod's own interrupted update: the test stage
+		# ran (or a person waived it) when that update started, and the test VM cannot show what
+		# prod's half-finished state will do.
+		test_result = None
+		if forced:
+			test_result = (
+				"not run: this run finishes prod's interrupted update of the same pair, which the test "
+				"stage cannot reproduce"
+			)
+		elif (test_status := self.vm_status(cfg.test_vm, cfg.test_zone)) != "RUNNING":
 			hold_for_test = (policy.get("test_policy") or TEST_HOLD) == TEST_HOLD
 			if hold_for_test and not without_test:
 				self.record(
@@ -1319,8 +1405,6 @@ class Orchestrator:
 			test_result = f"not run: the test VM is {test_status}" + (
 				" (approved for prod without test)" if without_test else ""
 			)
-		else:
-			test_result = None
 		# No install without its audit trail: the Running record is written before any VM is touched,
 		# and a person's Skip that landed meanwhile wins.
 		written = self.record(
@@ -1361,18 +1445,28 @@ class Orchestrator:
 		if fresh.get("status") == SKIPPED:
 			self.record(None, log="Prod not started: the release was skipped by hand during the test stage.")
 			raise skipped("prod not started: the release was skipped by hand during the test stage")
-		why = None
+		# Each reason keeps its own kind, as at the first check: waiting things are SKIPPED, but a
+		# dirty tree or a crash loop found now needs a person just as much as one found then.
+		why, kind = None, "SKIPPED"
 		if not prod["site"]["policy"].get("enabled"):
 			why = "automatic updates were switched off during the test stage"
-		why = why or self._window(prod, prod["site"]["policy"]) or self._busy(prod) or self._dirty(prod)
+		why = why or self._window(prod, prod["site"]["policy"]) or self._busy(prod)
+		if not why:
+			dirty = self._dirty(prod)
+			if dirty:
+				why, kind = f"{dirty}; `bench_update.sh upstream` would refuse", "ATTENTION"
+		if not why:
+			unit_problem = self._units(prod)
+			if unit_problem:
+				kind, why = unit_problem
 		if not why and (self._installed(prod), self._db_versions(prod)) != (code, db):
 			why = "prod's versions changed while test was updated"
-		left = BUILD_TIMEOUT_S - (time.monotonic() - self._began)
-		if not why and left < UPDATE_TIMEOUT_S + HEALTH_BUDGET_S:
+		left = BUILD_TIMEOUT_S - (self._now() - (self._build_start or self._now())).total_seconds()
+		if not why and left < UPDATE_TIMEOUT_S + HEALTH_BUDGET_S + RECORD_MARGIN_S:
 			why = f"only {int(left)} s of the build's {BUILD_TIMEOUT_S} s are left, too few for prod's update"
 		if why:
 			self.record(back, log=f"Prod not started: {why}.")
-			raise skipped(f"prod not started: {why}")
+			raise Outcome(kind, f"prod not started: {why}")
 		prod_result = self._update_one(
 			"prod", cfg.prod_vm, cfg.prod_zone, target, back, since=prod["site"].get("now"), baseline=baseline
 		)
@@ -1396,11 +1490,7 @@ class Orchestrator:
 		code, out = self.ssh(
 			vm, zone, update_command(target["frappe"].tag, target["erpnext"].tag), timeout=UPDATE_TIMEOUT_S
 		)
-		facts = update_facts(out)
-		details = {
-			"backup_dir": facts["backup_dir"] or None,
-			"previous_commits": ", ".join(f"{a} {c}" for a, c in sorted(facts["previous"].items())) or None,
-		}
+		details, facts_line = self._way_back(where, update_facts(out))
 		tail = "\n".join(out.strip().splitlines()[-25:])
 		if code != 0:
 			refused = not_started(out)
@@ -1410,19 +1500,19 @@ class Orchestrator:
 			result = f"the update failed on {where} (exit {code})"
 			self.record(
 				FAILED,
-				log=f"{where}: {result}.\n{tail}",
+				log=f"{where}: {result}.{facts_line}\n{tail}",
 				result=result,
 				finished=1,
 				**{f"{where}_result": result},
 				**details,
 			)
 			raise failed(result)
-		ok, summary, health = self.health(vm, zone, since, target, baseline_until=baseline)
+		ok, summary, health = self.health(vm, zone, since, target, baseline_until=baseline, after_update=True)
 		if not ok:
 			result = f"updated, but the health check failed on {where}: {summary}"
 			self.record(
 				FAILED,
-				log=f"{where}: {result}",
+				log=f"{where}: {result}.{facts_line}",
 				result=result,
 				health=json.dumps(health, indent=1),
 				finished=1,
@@ -1432,9 +1522,41 @@ class Orchestrator:
 			raise failed(result)
 		if where == "prod":
 			self.record(
-				RUNNING, log=f"{where}: updated and healthy.", health=json.dumps(health, indent=1), **details
+				RUNNING,
+				log=f"{where}: updated and healthy.{facts_line}",
+				health=json.dumps(health, indent=1),
+				**details,
 			)
 		return f"updated and healthy ({target['frappe'].tag} / {target['erpnext'].tag})"
+
+	def _way_back(self, where: str, facts: dict) -> tuple[dict, str]:
+		"""The record's way back from an update's output, and a log line for the rest. Only prod's
+		backup and commits are prod's way back: the test VM's go to the log, or a Retry after a test
+		failure would keep them as prod's. A run that finishes a half-finished prod update sends its
+		mark's commits and backup instead of its own, which are the switched commits and a backup of
+		the half-migrated database, and says it is a re-run, so the record keeps what it has."""
+		commits = ", ".join(f"{a} {c}" for a, c in sorted(facts["previous"].items()))
+		if where != "prod":
+			line = f" The {where} VM's own backup: {facts['backup_dir'] or 'not named'}; commits before: {commits or 'not named'}."
+			return {}, line
+		mark = self._rerun_mark
+		if not mark:
+			return {"backup_dir": facts["backup_dir"] or None, "previous_commits": commits or None}, ""
+		first_commits = (
+			f"erpnext {mark['was_erpnext']}, frappe {mark['was_frappe']}"
+			if mark.get("was_frappe") and mark.get("was_erpnext")
+			else None
+		)
+		first_backup = (
+			f"{facts['backup_dir'].rsplit('/', 1)[0]}/{mark['backup']}"
+			if mark.get("backup") and "/" in facts["backup_dir"]
+			else None
+		)
+		line = (
+			" A re-run over the half-finished update: the way back is still the first attempt's. This "
+			f"run's own backup, of the half-migrated database, is {facts['backup_dir'] or 'not named'}."
+		)
+		return {"backup_dir": first_backup, "previous_commits": first_commits, "rerun": 1}, line
 
 	def _existing(self, runs: list[dict]) -> dict:
 		if not self.pair:
@@ -1465,6 +1587,88 @@ class Orchestrator:
 			return {app: Version.parse(installed.get(app) or "") for app in APPS}
 		except ValueError as exc:
 			raise attention(f"could not read tabInstalled Application's versions: {exc}") from exc
+
+	def _build_started(self) -> dt.datetime:
+		"""When Cloud Build started this build. Its timeout runs from then, not from this script,
+		which starts after the image pull and the source fetch."""
+		if self.config.build_id:
+			code, out = self.gcloud(
+				"builds",
+				"describe",
+				self.config.build_id,
+				f"--region={self.config.region}",
+				"--format=value(startTime)",
+			)
+			if code == 0 and out.strip():
+				try:
+					return parse_time(out.strip())
+				except ValueError:
+					pass
+			self.say("could not read this build's start time; counting the build's budget from now")
+		return self._now()
+
+	def _decided_after(self, named: dict, marked_at: dt.datetime, prod: dict) -> str | None:
+		"""Why this run may run `upstream` again over a half-finished pair, or None: only a person's
+		Approve or Retry pressed after the mark, that is, with that update's failure known. A failure
+		of this automation's own leaves the record Failed (or Running, when the build was killed), so
+		it always takes a Retry; an approval given before someone else's run of the pair failed (the
+		manual trigger, a person) is not a decision about that failure.
+
+		The record's time is the site's clock, and the mark's is UTC. The site's offset is read from
+		its own clock against this one, to the quarter hour."""
+		site_now = _site_naive(prod["site"].get("now"))
+		if site_now is None:
+			return None
+		offset = round((site_now - self._now().replace(tzinfo=None)).total_seconds() / 900) * 900
+		approved = _site_to_utc(named.get("approved_on"), offset)
+		if approved and approved > marked_at:
+			return "a person approved it after that update stopped"
+		return None
+
+	@staticmethod
+	def _units(state: dict) -> tuple[str, str] | None:
+		"""Whether the bench's units are settled: (kind, why) when not. A unit that restarted itself
+		recently may be crash-looping, and a migrate started then loses Redis partway; one a person or a
+		deploy restarted only needs time."""
+		if "units" not in state["bench"]:
+			return (
+				"ATTENTION",
+				"prod's bench_update.sh is older than main: its `state` reports no systemd units (deploy main first)",
+			)
+		units = state["bench"].get("units")
+		if not units:
+			return ("ATTENTION", "the bench's systemd units could not be read on prod")
+		closed, settling = [], []
+		for unit in units:
+			name, up, restarts = unit.get("unit"), unit.get("active_for_s", -1), unit.get("restarts", -1)
+			if unit.get("active") != "active":
+				closed.append(f"{name} is {unit.get('active')} on prod")
+			elif up < 0 or restarts < 0:
+				closed.append(f"{name}'s uptime or restart count could not be read on prod")
+			elif up < RECENT_RESTART_S and restarts > 0:
+				closed.append(
+					f"{name} restarted itself ({restarts} automatic restarts) and has been up only "
+					f"{up // 60} min: a crash loop? Read `journalctl -u {name}` (in UTC) before anything installs"
+				)
+			elif up < RECENT_RESTART_S:
+				settling.append(f"{name} was restarted {up // 60} min ago; waiting for it to settle")
+		if closed:
+			return ("ATTENTION", "; ".join(closed))
+		if settling:
+			return ("SKIPPED", "; ".join(settling))
+		return None
+
+	@staticmethod
+	def _other_app_drift(state: dict) -> str:
+		"""Apps other than frappe and erpnext whose code and database versions differ, as text."""
+		code = state["bench"].get("versions") or {}
+		db = state["site"].get("installed") or {}
+		drift = [
+			f"{app} (code {code[app]}, database {version})"
+			for app, version in sorted(db.items())
+			if app not in APPS and code.get(app) and version and code[app] != version
+		]
+		return ", ".join(drift)
 
 	@staticmethod
 	def _busy(state: dict) -> str | None:
@@ -1521,6 +1725,105 @@ class Orchestrator:
 		if not (start <= now < end):
 			return f"outside the update window ({start}-{end} site time; it is {now})"
 		return None
+
+
+def unit_watch_problems(units: dict, *, after_update: bool = True) -> list[str]:
+	"""What the health check's watch of the bench's units says is wrong, from bench_update.sh's
+	`units` line: a unit that is not active, one that restarted itself during the watch, or, after an
+	update, at all since the update's own restart (which set its count to 0), or one that came up
+	again during the watch. Every unit is reported, not only the first."""
+	before = {u.get("unit"): u for u in units.get("before") or []}
+	after = units.get("after") or []
+	if not after:
+		return ["the bench's systemd units could not be read after the update"]
+	problems = []
+	for unit in after:
+		name, was = unit.get("unit"), before.get(unit.get("unit")) or {}
+		restarts = unit.get("restarts", -1)
+		if unit.get("active") != "active":
+			problems.append(f"{name} is {unit.get('active')}")
+		elif restarts < 0 or unit.get("active_for_s", -1) < 0:
+			problems.append(f"{name}'s restart count or uptime could not be read after the update")
+		elif restarts > was.get("restarts", -1) >= 0:
+			problems.append(
+				f"{name} restarted itself during the {units.get('watched_s')} s watch "
+				f"({was.get('restarts')} -> {restarts} automatic restarts)"
+			)
+		elif restarts > 0 and after_update:
+			# The update's own restart set the count to 0, so any restart since is the unit's own. A
+			# dry run's look at prod as it stands has no such restart: an old count means nothing.
+			problems.append(
+				f"{name} restarted itself after the update's restart ({restarts} automatic restarts)"
+			)
+		elif 0 <= unit.get("active_for_s", -1) < was.get("active_for_s", -1):
+			problems.append(f"{name} started again during the {units.get('watched_s')} s watch")
+	return problems
+
+
+def _what_to_press(named: dict | None, tags: dict[str, str], *, marked: bool = True) -> str:
+	"""What settles an unfinished update, named for the record's status. `marked` is whether
+	`bench_update.sh upstream` left its mark: without one, nothing says who switched the code, and
+	only a person can finish it."""
+	by_hand = (
+		f"finish it by hand with `bench_update.sh upstream {tags['frappe']} {tags['erpnext']}`, or restore "
+		"(infra/README.md, section 13)"
+	)
+	clear = (
+		" If it was restored or finished some other way, run `bench_update.sh clear-mark` on prod."
+		if marked
+		else ""
+	)
+	if not marked:
+		return (
+			"No mark from `bench_update.sh upstream` says how this happened (a migrate by hand, or a VM "
+			f"script older than main): {by_hand}"
+		)
+	if named is None:
+		return f"No Platform Update names that pair: {by_hand}.{clear}"
+	status = named.get("status")
+	if status in (FAILED, RUNNING):
+		return f"Press Retry on {named.get('name')} to run `upstream` again with the same tags, or restore.{clear}"
+	if status in (WAITING, QUEUED, DRY_RUN):
+		return f"Press Approve on {named.get('name')} to run `upstream` again with the same tags, or restore.{clear}"
+	if status == APPROVED:
+		return (
+			f"{named.get('name')} was approved before that update stopped, so that approval is not a "
+			f"decision about its failure and no button reruns it: {by_hand}.{clear}"
+		)
+	return f"{named.get('name')} is {status}, so no button reruns it: {by_hand}.{clear}"
+
+
+def _named(runs: list[dict], tags: dict[str, str]) -> dict | None:
+	"""The Platform Update for a release pair, from `state`'s list, or None."""
+	return next(
+		(r for r in runs if r.get("frappe_to") == tags["frappe"] and r.get("erpnext_to") == tags["erpnext"]),
+		None,
+	)
+
+
+def _mark_time(text: str | None) -> dt.datetime:
+	"""The time in `upstream`'s mark (UTC, `20261201T094600Z`)."""
+	return dt.datetime.strptime(text or "", "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+
+
+def _site_naive(text: str | None) -> dt.datetime | None:
+	"""A time from the site (its clock, no zone: `2026-12-01 02:45:10.123456`), or None."""
+	match = re.match(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})", str(text or ""))
+	return dt.datetime.fromisoformat(f"{match.group(1)} {match.group(2)}") if match else None
+
+
+def _site_to_utc(text: str | None, offset_s: int) -> dt.datetime | None:
+	naive = _site_naive(text)
+	if naive is None:
+		return None
+	return (naive - dt.timedelta(seconds=offset_s)).replace(tzinfo=dt.timezone.utc)
+
+
+def _version_or(text: str | None, fallback: Version) -> Version:
+	try:
+		return Version.parse(text or "")
+	except ValueError:
+		return fallback
 
 
 def _build_name(build: dict) -> str:

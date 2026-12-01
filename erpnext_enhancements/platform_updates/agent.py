@@ -58,10 +58,13 @@ def state():
 					fields=[
 						"name",
 						"status",
+						"frappe_from",
 						"frappe_to",
+						"erpnext_from",
 						"erpnext_to",
 						"started_on",
 						"first_started_on",
+						"approved_on",
 						"without_test",
 					],
 					order_by="creation desc",
@@ -133,11 +136,14 @@ def _record(payload: dict) -> dict:
 	new = rules.next_status(old, payload.get("status"), dry_run)
 	fields = rules.clean_fields(payload.get("fields"))
 	started, finished = fields.pop("started", False), fields.pop("finished", False)
+	rerun = fields.pop("rerun", False)
 	if doc.is_new():
 		doc.update(pair)
 		doc.title = rules.title(pair)
 	if rules.run_may_write(old, dry_run):
 		doc.update(pair)
+		if rerun:
+			_keep_the_way_back(doc, fields)
 		doc.update(fields)
 	doc.status = new
 	stamp = frappe.utils.now()
@@ -161,6 +167,17 @@ def _record(payload: dict) -> dict:
 	if rules.should_email(old, new, dry_run):
 		emailed = _email(doc, new, pair, dry_run)
 	return {"name": doc.name, "status": new, "emailed": emailed}
+
+
+def _keep_the_way_back(doc, fields: dict) -> None:
+	"""A run that finishes a half-finished prod update (``rerun`` in the payload) must not hide its
+	first attempt's way back: that backup is the only copy of the database from before the update
+	(bench_update.sh keeps it from being pruned), and those commits are where the code was. What the
+	record already holds stays; what the run sends (its mark's values) only fills a field that is
+	empty. A fresh run, including one after a restore, writes its own: those are the way back now."""
+	for field in ("backup_dir", "previous_commits"):
+		if (doc.get(field) or "").strip():
+			fields.pop(field, None)
 
 
 def _close_superseded(installed, pair: dict, stamp: str) -> None:

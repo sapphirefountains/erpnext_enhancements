@@ -45,12 +45,14 @@ steps:
         ssh-keygen -y -f /root/.ssh/id_rsa > /root/.ssh/id_rsa.pub 2>/dev/null
         exec python3 infra/upstream_auto.py run
 
-# 7800s: two updates of up to 3300s each (infra/cloudbuild-upstream.yaml's budget), the checks,
-# the pre-flight report's two shallow fetches, and the health checks. upstream_auto.py's
-# BUILD_TIMEOUT_S is this number: it never starts prod with less than an update and a health check
-# left of it, nor after the update window closes (05:00 site time unless Platform Update Settings
-# says otherwise), so Cloud Build's timeout should never stop it mid-update.
-timeout: '7800s'
+# 10800s: two updates of up to 3300s each (infra/cloudbuild-upstream.yaml's budget), two health
+# checks of up to 1100s, the records, the checks and the pre-flight report's shallow fetches, with
+# room to spare, so that a slow test stage never leaves prod SKIPPED for time (which sends no alert).
+# upstream_auto.py's BUILD_TIMEOUT_S is this number: it never starts prod with less than an update,
+# a health check and the records' writes left of it, nor after the update window closes (05:00 site
+# time unless Platform Update Settings says otherwise), so Cloud Build's timeout should never stop it
+# mid-update.
+timeout: '10800s'
 options:
   logging: CLOUD_LOGGING_ONLY
 

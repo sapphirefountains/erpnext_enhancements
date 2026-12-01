@@ -342,9 +342,13 @@ class RulesTests(unittest.TestCase):
 		for status in (r.WAITING, r.APPROVED, r.FAILED, r.SKIPPED, r.SUCCEEDED):
 			self.assertEqual(r.next_status(status, r.DRY_RUN, True), status)
 		self.assertEqual(r.next_status(r.WAITING, r.RUNNING, False), r.RUNNING)
-		# Skipped is final for a run: a Skip pressed while a run was going is never undone.
-		for requested in (r.RUNNING, r.SUCCEEDED, r.FAILED, r.QUEUED, r.WAITING, None):
+		# Skipped is final for a run: a Skip pressed while a run was going is never undone, unless
+		# that run failed after changing something; then the failure must stop the automation.
+		for requested in (r.RUNNING, r.SUCCEEDED, r.QUEUED, r.WAITING, None):
 			self.assertEqual(r.next_status(r.SKIPPED, requested, False), r.SKIPPED)
+		self.assertEqual(r.next_status(r.SKIPPED, r.FAILED, False), r.FAILED)
+		self.assertTrue(r.should_email(r.SKIPPED, r.FAILED, False))
+		self.assertEqual(r.next_status(r.SKIPPED, r.FAILED, True), r.SKIPPED)
 		self.assertTrue(r.run_may_write("", True))
 		self.assertTrue(r.run_may_write(r.DRY_RUN, True))
 		self.assertFalse(r.run_may_write(r.FAILED, True))
@@ -536,6 +540,34 @@ class AgentRecordTests(unittest.TestCase):
 		row = frappe.store.rows["UPD-16.61.0-16.61.0"]
 		self.assertEqual(row["first_started_on"], "2026-11-28 02:50:01")
 		self.assertEqual(row["started_on"], "2026-12-01 02:50:00.000000")
+
+	def test_the_way_back_is_prods_own_and_survives_a_rerun(self):
+		# Re-review of #1541: the test VM fails (the run sends no backup or commits for it), Nik
+		# presses Retry, prod fails after its switch: the record names prod's backup and commits.
+		frappe = _reset()
+		test_failed = {"finished": 1, "test_result": "the update failed on test (exit 1)"}
+		self.record({"pair": PAIR, "status": "Failed", "log": "test failed", "fields": test_failed}, self.tmp)
+		self.assertFalse(frappe.store.rows["UPD-16.61.0-16.61.0"].get("backup_dir"))
+		prod = {"finished": 1, "backup_dir": "/b/20261130T094500Z", "previous_commits": "erpnext c, frappe d"}
+		self.record({"pair": PAIR, "status": "Failed", "log": "prod failed late", "fields": prod}, self.tmp)
+		row = frappe.store.rows["UPD-16.61.0-16.61.0"]
+		self.assertEqual((row["backup_dir"], row["previous_commits"]), ("/b/20261130T094500Z", "erpnext c, frappe d"))
+		# A re-run over that half-finished update keeps them, whatever it sends.
+		rerun = {"rerun": 1, "backup_dir": "/b/20261201T094500Z", "previous_commits": "erpnext x, frappe y"}
+		self.record({"pair": PAIR, "status": "Running", "log": "re-run", "fields": rerun}, self.tmp)
+		row = frappe.store.rows["UPD-16.61.0-16.61.0"]
+		self.assertEqual((row["backup_dir"], row["previous_commits"]), ("/b/20261130T094500Z", "erpnext c, frappe d"))
+		# A fresh run, after a restore, writes its own: that is the way back now.
+		fresh = {"backup_dir": "/b/20261202T094500Z", "previous_commits": "erpnext c, frappe d"}
+		self.record({"pair": PAIR, "status": "Running", "log": "fresh", "fields": fresh}, self.tmp)
+		self.assertEqual(frappe.store.rows["UPD-16.61.0-16.61.0"]["backup_dir"], "/b/20261202T094500Z")
+
+	def test_state_names_when_a_record_was_approved(self):
+		import inspect
+
+		from erpnext_enhancements.platform_updates import agent
+
+		self.assertIn('"approved_on"', inspect.getsource(agent.state))
 
 	def test_a_dry_run_never_overwrites_a_failed_runs_link_or_report(self):
 		frappe = _reset()

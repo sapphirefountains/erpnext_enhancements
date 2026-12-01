@@ -551,6 +551,14 @@ variable "upstream_auto_paused" {
   default     = false
 }
 
+variable "upstream_auto_build_sa" {
+  # Review of #1531 (2026-12-01): the build otherwise runs as the Terraform provisioner. See
+  # upstream_schedule.tf for the roles, and for the one grant not yet proven on a real build.
+  description = "Run the automatic update's build as its own narrow service account instead of the Terraform provisioner."
+  type        = bool
+  default     = true
+}
+
 variable "upstream_auto_alert_email" {
   # Kept out of the repository (it is public): pass it at apply time, -var=upstream_auto_alert_email=...
   description = "Email address alerted when an automatic update ends FAILED or ATTENTION. Empty creates no alert."
