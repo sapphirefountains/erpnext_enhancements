@@ -138,6 +138,7 @@ const ns = sandbox.erpnext_enhancements.po_line_edit;
 const LINES = [
 	{
 		name: "L1",
+		modified: "2026-12-01 08:00:00.000001",
 		idx: 1,
 		item_code: "TST-PUMP",
 		item_name: "Test pump",
@@ -222,10 +223,48 @@ for (const [label, doc, write, expected] of [
 	["on hold", order({ status: "On Hold" }), true, 0],
 	["completed", order({ status: "Completed" }), true, 0],
 	[
-		"fully received, unbilled: a rate might change",
+		"fully received, unbilled, no word from the server: offered (the dialog decides)",
 		order({ status: "To Bill", items: [{ received_qty: 4, billed_amt: 0 }] }),
 		true,
 		1,
+	],
+	[
+		"fully received while a received price is locked (prod): nothing can change, no button",
+		order({
+			status: "To Bill",
+			__onload: { po_line_edit: { stop: true } },
+			items: [{ received_qty: 4, billed_amt: 0 }],
+		}),
+		true,
+		0,
+	],
+	[
+		"fully received, received prices not locked: a rate might change",
+		order({
+			status: "To Bill",
+			__onload: { po_line_edit: { stop: false } },
+			items: [{ received_qty: 4, billed_amt: 0 }],
+		}),
+		true,
+		1,
+	],
+	[
+		"locked prices, one line still to come: offered",
+		order({
+			__onload: { po_line_edit: { stop: true } },
+			items: [
+				{ received_qty: 4, billed_amt: 0 },
+				{ received_qty: 0, billed_amt: 0 },
+			],
+		}),
+		true,
+		1,
+	],
+	[
+		"billed, unreceived, on a subcontracted order: nothing can change",
+		order({ is_subcontracted: 1, items: [{ received_qty: 0, billed_amt: 9 }] }),
+		true,
+		0,
 	],
 	[
 		"received and billed in full",
@@ -333,7 +372,17 @@ check(
 check(
 	"only the changed line, rounded",
 	ns.build_changes(LINES, { ...untouched, rate_0: 12.345, warehouse_0: "Shop Bin A - TC" }, 2),
-	{ changes: [{ name: "L1", rate: 12.35, warehouse: "Shop Bin A - TC" }], problems: [] },
+	{
+		changes: [
+			{
+				name: "L1",
+				rate: 12.35,
+				warehouse: "Shop Bin A - TC",
+				modified: "2026-12-01 08:00:00.000001",
+			},
+		],
+		problems: [],
+	},
 );
 check(
 	"a warehouse for a line that had none",
@@ -429,7 +478,7 @@ check(
 	["erpnext_enhancements.api.po_line_edit.update_lines", undefined],
 );
 check("only the changed line is sent", JSON.parse(calls[0].args.changes), [
-	{ name: "L1", warehouse: "Shop Bin A - TC" },
+	{ name: "L1", warehouse: "Shop Bin A - TC", modified: "2026-12-01 08:00:00.000001" },
 ]);
 check("for this order", calls[0].args.purchase_order, "PUR-ORD-1");
 check("success closes and reloads", [dialog.hidden, frm.reloads], [true, 1]);
@@ -448,6 +497,37 @@ check(
 	"a refused save keeps the dialog open to fix it",
 	[dialog.hidden, frm.reloads, dialog.disabled],
 	[false, 1, 0],
+);
+
+// --------------------------------------------------------------------------- stamps and empty orders
+
+check(
+	"each change carries the line's stamp as read",
+	ns.build_changes(LINES, { ...untouched, rate_0: 11 }, 2).changes,
+	[{ name: "L1", rate: 11, modified: "2026-12-01 08:00:00.000001" }],
+);
+check(
+	"a line without a stamp sends none",
+	ns.build_changes(LINES, { ...untouched, warehouse_2: "Shop Bin A - TC" }, 2).changes,
+	[{ name: "L3", warehouse: "Shop Bin A - TC" }],
+);
+
+reset();
+const LOCKED_LINES = LINES.map((line) => ({
+	...line,
+	rate_lock: line.rate_lock || "billed already, so the price is the invoice's now.",
+	warehouse_lock: line.warehouse_lock || "received already, so the goods are in that warehouse.",
+}));
+check("nothing_editable: every field locked", ns.nothing_editable(LOCKED_LINES), true);
+check("nothing_editable: one open field", ns.nothing_editable(LINES), false);
+answer = { message: { ...STATE, lines: LOCKED_LINES } };
+ns.open(makeFrm(order()));
+check("an order with nothing to change opens no dialog", dialogs.length, 0);
+check(
+	"and says so in one sentence",
+	messages.length === 1 &&
+		messages[0].message.startsWith("Nothing on this order can change now"),
+	true,
 );
 
 console.log(`${checks - failures}/${checks} checks passed`);

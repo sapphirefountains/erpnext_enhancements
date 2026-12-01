@@ -10,7 +10,14 @@ ERPNext. Read at erpnext and frappe **v16.61.0**, prod's version on 2026-12-01.
   warehouse can change and, if not, why. Needs read on the order.
 * :func:`update_lines` (POST) -- the change. Needs write on the order, which is what ERPNext's
   *Update Items* asks. Every line is judged first and **any refusal refuses the whole request**,
-  in one message naming each line; nothing is written unless every line passes.
+  in one message naming each line; nothing is written unless every line passes. Each change carries
+  the line's ``modified`` as the dialog read it, and a stamp that moved since refuses the request
+  (somebody saved the order or received against it), so one person's change is never written over
+  another's unseen.
+* :func:`onload` -- the Purchase Order's ``onload`` hook. Tells the form whether a received line's
+  price is locked (Buying Settings stop a mismatched invoice), so the button is shown only on an order
+  where something can still change. On prod nearly every submitted order is fully received, and
+  every field of such an order is locked.
 
 How each change is written, and what it leaves to ERPNext:
 
@@ -42,13 +49,15 @@ How each change is written, and what it leaves to ERPNext:
 * **Project and accounting dimensions are not touched.** Neither write sends or sets a project,
   cost center or dimension; the procurement tracker reads the order line's ``rate`` / ``base_rate``
   and ``warehouse`` live, so it shows the change on the next load.
-* **One Comment on the order** names who changed which line from what to what. It is written last,
-  inside the same request, so a refusal from ERPNext or a gate leaves no Comment behind: a
-  whitelisted call that raises is rolled back whole.
+* **One Info comment on the order** names who changed which line from what to what. Info, so its
+  author can neither edit nor delete it. It is written last, inside the same request, so a refusal
+  from ERPNext or a gate leaves no comment behind: a whitelisted call that raises is rolled back
+  whole.
 
 Refusals reach the person as words. ERPNext's and the gates' own (``frappe.ValidationError`` and
 ``frappe.PermissionError``) pass through as they say them; anything else is logged and replaced by
-one sentence, never a traceback.
+one sentence, never a traceback. That log is written with ``defer_insert``: the refusal rolls the
+request's transaction back, and a plainly inserted Error Log row would go with it.
 
 Tabs, per ``CLAUDE.md`` (new file).
 """
@@ -169,21 +178,59 @@ def _places(po, warehouses):
 	}
 
 
+def _shelf_locations(project_shelf):
+	"""Every location of the Project Shelf, as a frozenset, read once.
+
+	Since v1.856.0 the shelf is a set of locations (the PS1/PS2 bays under a ticked group as well as
+	the receiving shelf) and ``project_shelf.warehouses()`` answers it. Before that release only
+	``warehouse()`` exists, and the shelf is that one place; this falls back to it, so the module works
+	on either side of that merge.
+	"""
+	read_all = getattr(project_shelf, "warehouses", None)
+	if callable(read_all):
+		try:
+			return frozenset(read_all() or ())
+		except Exception:
+			pass
+	try:
+		one = project_shelf.warehouse()
+	except Exception:
+		one = None
+	return frozenset([one]) if one else frozenset()
+
+
+def _on_shelf(project_shelf, name, shelves):
+	"""Whether ``name`` is one of ``shelves``, asked the shelf module's own way when it can be
+	(``is_shelf(name, shelves)`` since v1.856.0), else by plain membership."""
+	if callable(getattr(project_shelf, "warehouses", None)):
+		try:
+			return bool(project_shelf.is_shelf(name, shelves))
+		except Exception:
+			pass
+	return name in shelves
+
+
 def _overhead_shelf(po, changes):
-	"""``{line: {shelf}}`` for each change that would put an Overhead line on the Project Shelf."""
+	"""``{line: {warehouse}}`` for each change that would put an Overhead line on any location of the
+	Project Shelf."""
 	moving = {c["name"]: c["warehouse"] for c in changes if c.get("warehouse")}
 	if not moving:
 		return {}
 	from erpnext_enhancements import procurement_project
 	from erpnext_enhancements.inventory_enhancements import project_shelf
 
-	shelf = project_shelf.warehouse()
-	if not shelf:
+	shelves = _shelf_locations(project_shelf)
+	if not shelves:
 		return {}
 	out = {}
 	for row in po.get("items") or []:
-		if moving.get(row.name) == shelf and procurement_project.is_overhead(row.get("project")):
-			out[row.name] = {shelf}
+		new = moving.get(row.name)
+		if (
+			new
+			and _on_shelf(project_shelf, new, shelves)
+			and procurement_project.is_overhead(row.get("project"))
+		):
+			out[row.name] = {new}
 	return out
 
 
@@ -204,6 +251,8 @@ def _rows(po):
 			"billed_amt": flt(row.get("billed_amt")),
 			"delivered_by_supplier": cint(row.get("delivered_by_supplier")),
 			"project": row.get("project") or "",
+			# The stamp the dialog sends back; a string both ways, so it compares as sent.
+			"modified": str(row.get("modified") or ""),
 		}
 		for row in po.get("items") or []
 	]
@@ -212,6 +261,25 @@ def _rows(po):
 def _money(po):
 	currency = po.get("currency")
 	return lambda value: fmt_money(flt(value), currency=currency)
+
+
+def onload(doc, method=None):
+	"""``onload`` on Purchase Order: put ``__onload.po_line_edit = {"stop": bool}`` on a submitted
+	order, for the form's button.
+
+	``stop`` is :func:`po_line_edit_rules.stop_applies` for the person opening the form: whether a
+	received line's price is locked. The form needs nothing else to tell whether any line can still
+	change (it has each line's billed amount and received quantity), so the button is not drawn on an
+	order where every field would be read-only. Two cached Single reads; nothing for a draft or a
+	canceled order. **Never raises**: a failing ``onload`` would stop the order's form from opening.
+	"""
+	try:
+		if doc.get("docstatus") != 1:
+			return
+		stop = rules.stop_applies(_same_rate_settings(), frappe.get_roles())
+		doc.set_onload("po_line_edit", {"stop": bool(stop)})
+	except Exception:
+		pass
 
 
 @frappe.whitelist(methods=["GET"])
@@ -252,7 +320,8 @@ def update_lines(purchase_order: str, changes):
 	"""Change the rate and/or warehouse of lines on a submitted ``purchase_order``.
 
 	``changes``: a JSON list of ``{"name": <Purchase Order Item>, "rate": <number>?, "warehouse":
-	<Warehouse>?}``. Only those keys are read. Returns ``{"changed", "rates", "moves", "message"}``.
+	<Warehouse>?, "modified": <the line's stamp as read>?}``. Only those keys are read. Returns
+	``{"changed", "rates", "moves", "message"}``.
 	"""
 	if isinstance(changes, str):
 		try:
@@ -279,6 +348,7 @@ def update_lines(purchase_order: str, changes):
 	stop = rules.stop_applies(_same_rate_settings(), frappe.get_roles())
 	priced = [c["name"] for c in cleaned if "rate" in c]
 	facts = {
+		"order": po.name,
 		"precision": _rate_precision(),
 		"stop": stop,
 		"receipts": _receipts(po, priced) if stop else {},
@@ -307,7 +377,12 @@ def update_lines(purchase_order: str, changes):
 		# ERPNext's and this app's gates say it in their own words.
 		raise
 	except Exception:
-		frappe.log_error(title="Purchase Order line change failed", message=frappe.get_traceback())
+		# defer_insert: queued in Redis and written by the scheduler. A plain insert is part of this
+		# request's transaction, which the refusal below rolls back -- the row would vanish while the
+		# person is told to look for it. (api/desk_search.py does the same for the same reason.)
+		frappe.log_error(
+			title="Purchase Order line change failed", message=frappe.get_traceback(), defer_insert=True
+		)
 		_refuse(
 			_(
 				"Purchase Order {0} could not be changed, and nothing was saved. The reason is in the "
@@ -391,5 +466,6 @@ def _comment(po, rows, plan):
 			lines.append(entry)
 	text = rules.change_comment(get_fullname(frappe.session.user), lines)
 	if text:
-		frappe.get_doc("Purchase Order", po.name).add_comment("Comment", _escape(text))
+		# "Info", not "Comment": an audit line its author can neither edit nor delete.
+		frappe.get_doc("Purchase Order", po.name).add_comment("Info", _escape(text))
 	return text

@@ -60,6 +60,8 @@ COMPANY = "Test Company"
 SHELF = "Project Shelf - TC"
 OLD_WH = "Stores - TC"
 NEW_WH = "Shop Bin A - TC"
+BAY = "PS1-A - TC"
+STAMP = "2026-12-01 08:00:00.000001"
 
 
 class _Thrown(Exception):
@@ -267,7 +269,7 @@ class TestWarehouseProblem(unittest.TestCase):
 
 	def test_overhead_never_goes_to_the_shelf(self):
 		text = rules.warehouse_problem(_row(), SHELF, self.PLACE, overhead_shelf=True)
-		self.assertIn(f"Overhead stock never goes to {SHELF}", text)
+		self.assertIn(f"Overhead stock never goes on the Project Shelf ({SHELF})", text)
 
 
 class TestLocks(unittest.TestCase):
@@ -340,7 +342,7 @@ class TestPlan(unittest.TestCase):
 	def test_the_overhead_shelf_fact_reaches_the_rule(self):
 		facts = self.facts(places={SHELF: {"is_group": 0, "disabled": 0}}, overhead_shelf={"L1": {SHELF}})
 		_plan, problems = rules.plan(self.rows(), [{"name": "L1", "warehouse": SHELF}], facts)
-		self.assertIn("Overhead stock never goes to", problems[0])
+		self.assertIn("Overhead stock never goes on the Project Shelf", problems[0])
 
 
 class TestHeaderTarget(unittest.TestCase):
@@ -419,9 +421,13 @@ class _Order:
 		self.currency = "USD"
 		self.set_warehouse = OLD_WH
 		self.is_subcontracted = 0
-		self.items = [_Row(**item) for item in items]
+		self.items = [_Row(**{"modified": STAMP, **item}) for item in items]
 		self.flags = _Flags()
+		self.onload = {}
 		self.__dict__.update(values)
+
+	def set_onload(self, key, value):
+		self.onload[key] = value
 
 	def get(self, key, default=None):
 		return getattr(self, key, default)
@@ -453,6 +459,7 @@ def _install_stubs():
 	frappe.calls = []
 	frappe.thrown = []
 	frappe.logged = []
+	frappe.log_kwargs = []
 	frappe.WRITE = True
 	frappe.READ = True
 	frappe.ROLES = ["PO Creator"]
@@ -519,6 +526,7 @@ def _install_stubs():
 
 	def log_error(title=None, message=None, **kw):
 		frappe.logged.append(title)
+		frappe.log_kwargs.append(kw)
 
 	frappe.whitelist = whitelist
 	frappe._ = lambda text: text
@@ -568,6 +576,19 @@ def _install_stubs():
 	procurement_project.is_overhead = lambda project: project in procurement_project.OVERHEAD
 	project_shelf = types.ModuleType("erpnext_enhancements.inventory_enhancements.project_shelf")
 	project_shelf.warehouse = lambda: SHELF
+	# v1.856.0's API: the shelf is a set of locations (the bays too), asked through warehouses() once and
+	# is_shelf(name, shelves). A test deletes both to stand for a site before that release.
+	project_shelf.SHELVES = frozenset({SHELF, BAY})
+	project_shelf.reads = []
+
+	def warehouses():
+		project_shelf.reads.append("warehouses")
+		return project_shelf.SHELVES
+
+	project_shelf.warehouses = warehouses
+	project_shelf.is_shelf = lambda name, shelves=None: name in (
+		project_shelf.SHELVES if shelves is None else shelves
+	)
 
 	for name, module in (
 		("frappe", frappe),
@@ -658,6 +679,10 @@ ITEMS = [
 ]
 
 
+def _shelf():
+	return sys.modules["erpnext_enhancements.inventory_enhancements.project_shelf"]
+
+
 class _EndpointCase(unittest.TestCase):
 	def setUp(self):
 		F.calls.clear()
@@ -671,11 +696,15 @@ class _EndpointCase(unittest.TestCase):
 		F.SAVE_RAISES = None
 		F.UPDATE_RAISES = None
 		F.ORDER = _Order(ITEMS)
+		F.log_kwargs.clear()
+		_shelf().SHELVES = frozenset({SHELF, BAY})
+		_shelf().reads.clear()
 		F.TABLES = {
 			"Warehouse": [
 				{"name": OLD_WH, "company": COMPANY, "is_group": 0, "disabled": 0},
 				{"name": NEW_WH, "company": COMPANY, "is_group": 0, "disabled": 0},
 				{"name": SHELF, "company": COMPANY, "is_group": 0, "disabled": 0},
+				{"name": BAY, "company": COMPANY, "is_group": 0, "disabled": 0},
 				{"name": "All Warehouses - TC", "company": COMPANY, "is_group": 1, "disabled": 0},
 				{"name": "Other Co - OC", "company": "Other Co", "is_group": 0, "disabled": 0},
 			],
@@ -727,6 +756,7 @@ class TestMove(_EndpointCase):
 		comments = self.names("comment")
 		self.assertEqual(len(comments), 1)
 		self.assertIn(f"row 1 (TST-PUMP) warehouse {OLD_WH} → {NEW_WH}", comments[0][2])
+		self.assertEqual(comments[0][1], "Info", "an audit line its author cannot edit or delete")
 
 	def test_a_non_stock_lines_old_bin_is_not_touched(self):
 		F.ORDER.items[2].billed_amt = 0
@@ -750,7 +780,7 @@ class TestMove(_EndpointCase):
 		F.ORDER.items[2].billed_amt = 0
 		with self.assertRaises(ValidationError) as caught:
 			self.update([{"name": "L3", "warehouse": SHELF}])
-		self.assertIn("Overhead stock never goes to", str(caught.exception))
+		self.assertIn(f"Overhead stock never goes on the Project Shelf ({SHELF})", str(caught.exception))
 		self.wrote_nothing()
 
 	def test_a_job_line_may_go_to_the_shelf(self):
@@ -897,6 +927,10 @@ class TestFailures(_EndpointCase):
 		self.assertIn("could not be changed, and nothing was saved", str(caught.exception))
 		self.assertNotIn("boom", str(caught.exception))
 		self.assertEqual(F.logged, ["Purchase Order line change failed"])
+		self.assertTrue(
+			F.log_kwargs[-1].get("defer_insert"),
+			"the refusal rolls the request back; a plain insert would take the Error Log row with it",
+		)
 		self.assertEqual(self.names("comment"), [])
 
 
@@ -935,6 +969,128 @@ class TestState(_EndpointCase):
 		self.wrote_nothing()
 
 
+class TestShelfBays(_EndpointCase):
+	"""Since v1.856.0 the Project Shelf is a set of locations, the PS1/PS2 bays included."""
+
+	def setUp(self):
+		super().setUp()
+		F.ORDER.items[2].billed_amt = 0  # L3 is the Overhead line
+
+	def test_an_overhead_line_into_a_bay_is_refused(self):
+		with self.assertRaises(ValidationError) as caught:
+			self.update([{"name": "L3", "warehouse": BAY}])
+		self.assertIn(f"Overhead stock never goes on the Project Shelf ({BAY})", str(caught.exception))
+		self.wrote_nothing()
+
+	def test_the_locations_are_read_once(self):
+		with self.assertRaises(ValidationError):
+			self.update([{"name": "L1", "warehouse": BAY}, {"name": "L3", "warehouse": BAY}])
+		self.assertEqual(_shelf().reads, ["warehouses"])
+
+	def test_a_job_line_may_go_into_a_bay(self):
+		self.update([{"name": "L1", "warehouse": BAY}])
+		self.assertEqual(F.saved_warehouses["L1"], BAY)
+
+	def test_before_that_release_the_one_shelf_is_still_refused(self):
+		module = _shelf()
+		saved = module.warehouses, module.is_shelf
+		del module.warehouses
+		del module.is_shelf
+		try:
+			with self.assertRaises(ValidationError) as caught:
+				self.update([{"name": "L3", "warehouse": SHELF}])
+			self.assertIn("Overhead stock never goes on the Project Shelf", str(caught.exception))
+			F.calls.clear()
+			# A bay is just a warehouse to a site that has not got v1.856.0 yet.
+			self.update([{"name": "L3", "warehouse": BAY}])
+			self.assertEqual(F.saved_warehouses["L3"], BAY)
+		finally:
+			module.warehouses, module.is_shelf = saved
+
+	def test_a_failing_read_falls_back_to_the_receiving_shelf(self):
+		module = _shelf()
+		saved = module.warehouses
+
+		def broken():
+			raise RuntimeError("database gone")
+
+		module.warehouses = broken
+		try:
+			with self.assertRaises(ValidationError):
+				self.update([{"name": "L3", "warehouse": SHELF}])
+		finally:
+			module.warehouses = saved
+
+
+class TestStale(_EndpointCase):
+	def test_a_stamp_that_moved_refuses_and_writes_nothing(self):
+		with self.assertRaises(ValidationError) as caught:
+			self.update([{"name": "L1", "rate": 11, "modified": "2026-11-30 07:00:00.000000"}])
+		self.assertIn(f"Purchase Order {ORDER} changed after you opened this dialog", str(caught.exception))
+		self.wrote_nothing()
+
+	def test_the_stamp_as_read_passes(self):
+		self.update([{"name": "L1", "rate": 11, "warehouse": NEW_WH, "modified": STAMP}])
+		self.assertEqual(len(self.names("update_child_qty_rate")), 1)
+
+	def test_a_stale_stamp_is_the_whole_answer(self):
+		with self.assertRaises(ValidationError) as caught:
+			self.update(
+				[
+					{"name": "L1", "rate": 11, "modified": STAMP},
+					{"name": "L2", "warehouse": NEW_WH, "modified": "stale"},
+				]
+			)
+		self.assertNotIn("already received", str(caught.exception))
+		self.wrote_nothing()
+
+	def test_state_hands_out_each_lines_stamp(self):
+		lines = api.line_edit_state(ORDER)["lines"]
+		self.assertEqual({line["modified"] for line in lines}, {STAMP})
+
+
+class TestOnload(_EndpointCase):
+	def test_a_submitted_order_is_told_whether_a_received_price_is_locked(self):
+		api.onload(F.ORDER)
+		self.assertEqual(F.ORDER.onload, {"po_line_edit": {"stop": True}})
+		F.SETTINGS[("Buying Settings", "maintain_same_rate_action")] = "Warn"
+		api.onload(F.ORDER)
+		self.assertEqual(F.ORDER.onload, {"po_line_edit": {"stop": False}})
+
+	def test_nothing_for_a_draft_or_canceled_order(self):
+		for docstatus in (0, 2):
+			order = _Order(ITEMS, docstatus=docstatus)
+			api.onload(order)
+			self.assertEqual(order.onload, {})
+
+	def test_never_raises(self):
+		saved = F.db.get_single_value
+
+		def broken(*a, **kw):
+			raise RuntimeError("database gone")
+
+		F.db.get_single_value = broken
+		try:
+			api.onload(F.ORDER)
+		finally:
+			F.db.get_single_value = saved
+		self.assertEqual(F.ORDER.onload, {})
+
+
+class TestNewRules(unittest.TestCase):
+	def test_parse_keeps_the_stamp_only_beside_a_change(self):
+		out, problems = rules.parse_changes(
+			[{"name": "L1", "rate": 2, "modified": " S1 "}, {"name": "L2", "modified": "S2"}]
+		)
+		self.assertEqual((out, problems), ([{"name": "L1", "rate": 2.0, "modified": "S1"}], []))
+
+	def test_nothing_editable(self):
+		locked = {"rate_lock": "billed", "warehouse_lock": "received"}
+		self.assertTrue(rules.nothing_editable([locked, locked]))
+		self.assertFalse(rules.nothing_editable([locked, {**locked, "warehouse_lock": ""}]))
+		self.assertFalse(rules.nothing_editable([]))
+
+
 # --------------------------------------------------------------------------- wiring
 
 
@@ -964,6 +1120,18 @@ class TestWiring(unittest.TestCase):
 				doctype_js = ast.literal_eval(node.value)
 		self.assertIsNotNone(doctype_js)
 		self.assertIn("public/js/po_line_edit.js", doctype_js["Purchase Order"])
+
+	def test_the_onload_hook_is_registered_on_the_purchase_order(self):
+		tree = ast.parse(HOOKS.read_text(encoding="utf-8"))
+		events = None
+		for node in tree.body:
+			if isinstance(node, ast.Assign) and any(
+				getattr(t, "id", "") == "doc_events" for t in node.targets
+			):
+				events = ast.literal_eval(node.value)
+		self.assertEqual(
+			events["Purchase Order"].get("onload"), "erpnext_enhancements.api.po_line_edit.onload"
+		)
 
 	def test_ci_runs_this_suite_and_the_dialog_test(self):
 		text = CI.read_text(encoding="utf-8")

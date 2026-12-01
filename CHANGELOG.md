@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one dialog with every line's Rate and Warehouse. A field that can't change is read-only, and the
   reason is shown under it. Only the lines that changed are sent to
   `api/po_line_edit.update_lines` (POST). The order then reloads with the new rate, warehouse and
-  total, and with a Comment naming who changed which line from what to what.
+  total, and with an Info comment naming who changed which line from what to what. Info, so its
+  author can neither edit nor delete it.
   - **What ERPNext already did, read at erpnext v16.61.0 (prod's version).** Its *Update Items*
     (`accounts_controller.update_child_qty_rate`) changes a submitted order's rate, qty, unit and
     Required By. It refuses an order that is Closed, On Hold or Delivered, and a rate that would
@@ -74,12 +75,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - **A warehouse on a drop-shipped line** (none is used) **or on a subcontracted order** (its raw
       materials are reserved by warehouse).
     - **A warehouse that doesn't exist**, belongs to another company, is a group, or is disabled.
-    - **An Overhead line moved onto the Project Shelf.** That is the one place this app never lets an
-      Overhead line sit (`project_shelf_rules.overhead_on_shelf`). A job's line may go anywhere,
-      including the shelf.
+    - **An Overhead line moved onto the Project Shelf**, any of its locations. Since v1.856.0 that
+      includes the PS1/PS2 bays (`project_shelf.warehouses`, read once per request). Before that
+      release only the receiving shelf (`warehouse()`) exists, and the check falls back to it. This
+      is the one place this app never lets an Overhead line sit
+      (`project_shelf_rules.overhead_on_shelf`). A job's line may go anywhere, including the shelf.
+    - **A change made from a dialog that is out of date.** Each change carries the line's `modified`
+      as the dialog read it. Frappe stamps every line of an order whenever the order is saved, and a
+      receipt stamps the line it receives. So a stamp that moved means somebody saved the order or
+      received against it since the dialog opened, and the request is refused rather than written
+      over their change.
   - **Refusals are words, never a traceback.** ERPNext's and the gates' own refusals reach the person
     as they word them. Anything else is logged ("Purchase Order line change failed") and becomes one
-    sentence. The Comment is written last in the same request, so a refusal leaves no Comment behind.
+    sentence. The log is written with `defer_insert` (queued in Redis, written by the scheduler),
+    because the refusal rolls the request's transaction back and a plainly inserted Error Log row would
+    go with it. The comment is written last in the same request, so a refusal leaves no comment
+    behind.
+  - **The button shows only where a line can still change.** On prod 182 of 189 open orders are fully
+    received, and with a received line's price locked every field of such an order is too. A
+    Purchase Order `onload` hook (`api/po_line_edit.onload`) tells the form whether a received line's
+    price is locked for the person opening it. It costs two cached Single reads, runs only for a
+    submitted order, and never raises. The form then hides the button when no line could change.
+    If every line still turns out locked when the dialog asks, it says so in one sentence instead of
+    showing a dialog of read-only fields.
   - **The order's Set Target Warehouse follows only when the whole order moved off it.** ERPNext puts
     a line added later with Update Items there.
   - **Not touched:** project, cost center and accounting dimensions. The procurement tracker reads
@@ -102,10 +120,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     nothing, including a request that mixed an allowed line with a refused one. The dialog was used
     in the browser: the locked line's fields were read-only with the reason under them, and the
     warehouse picker offered only the order's company's enabled, non-group warehouses. After saving,
-    the form reloaded with the new rate and the Comment in the timeline.
-  - Tests: `tests/test_po_line_edit.py` (bench-free, 74 cases: the rules, the endpoint on stubbed
-    frappe and erpnext, the wiring) and `scripts/test_po_line_edit.js` (the real dialog script under
-    node, 51 checks), each in its own CI step.
+    the form reloaded with the new rate and the comment in the timeline. After review: the `onload`
+    hook put `{"stop": true}` on the form, a stale stamp was refused and a fresh one went through,
+    and the comment was an Info comment.
+  - **Review fixes (Sapphire Manager, 2026-12-01).** The Error Log row survives the refusal; the
+    Overhead check covers the shelf's bays; the button is hidden where nothing can change; edits made
+    from a stale dialog are refused; and the audit line is an Info comment. Version moved from 1.853.0
+    (taken by #1534) to the next free one.
+  - Tests: `tests/test_po_line_edit.py` (bench-free, 89 cases: the rules, the endpoint on stubbed
+    frappe and erpnext, the onload hook, the wiring) and `scripts/test_po_line_edit.js` (the real
+    dialog script under node, 61 checks), each in its own CI step.
 
 ## [1.853.0] - 2026-12-01
 

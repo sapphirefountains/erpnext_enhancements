@@ -34,9 +34,15 @@ What this module refuses on top, and why:
 * **A warehouse on a line that has been received.** The goods are already in the old place.
 * **A warehouse on a drop-ship line** (no warehouse is used) **or on a subcontracted order** (its
   supplied raw materials are reserved by warehouse).
-* **An Overhead line moved onto the Project Shelf.** The one location this app never lets an
-  Overhead line hold (``project_shelf_rules.overhead_on_shelf``): shop supplies there would drop out
-  of the shop's stock under a project that is not a job.
+* **An Overhead line moved onto the Project Shelf** -- any of its locations, the PS1/PS2 bays included
+  since v1.856.0 (``project_shelf.warehouses``). The one place this app never lets an Overhead line
+  hold (``project_shelf_rules.overhead_on_shelf``): shop supplies there would drop out of the shop's
+  stock under a project that is not a job.
+* **A change made from a stale dialog.** Each change may carry the line's ``modified`` as the dialog
+  read it. Frappe stamps every line of an order whenever the order is saved, and a receipt stamps the
+  line it receives, so a stamp that no longer matches means somebody changed the order since the
+  dialog opened; the request is refused rather than written over their change
+  (:func:`stale_sentence`).
 
 Who may: whoever has **write** on the order, which is what ERPNext's Update Items asks
 (``doc.check_permission("write")``); on prod that is the PO Creator role alone (Custom DocPerm). The
@@ -60,7 +66,7 @@ RATE_TOLERANCE = 0.01
 #: More lines than any order on this site has; a cap so a hostile payload cannot make the server work.
 MAX_CHANGES = 500
 
-ALLOWED_KEYS = ("name", "rate", "warehouse")
+ALLOWED_KEYS = ("name", "rate", "warehouse", "modified")
 
 
 def _text(value):
@@ -112,9 +118,11 @@ def parse_changes(changes):
 	"""The changes a client sent, cleaned. Returns ``(changes, problems)``.
 
 	``changes`` is a list (or what ``json.loads`` made of the request) of
-	``{"name": <line>, "rate": <number>?, "warehouse": <name>?}``. Only those three keys are read.
-	A change with neither rate nor warehouse is dropped; a line named twice, a rate that is not a
-	number and a blank warehouse are problems, so a typo is never silently half-applied.
+	``{"name": <line>, "rate": <number>?, "warehouse": <name>?, "modified": <stamp>?}``. Only those
+	four keys are read; ``modified`` is the line's stamp as the dialog read it, and is checked by
+	:func:`plan` when sent. A change with neither rate nor warehouse is dropped; a line named twice, a
+	rate that is not a number and a blank warehouse are problems, so a typo is never silently
+	half-applied.
 	"""
 	if not isinstance(changes, (list, tuple)):
 		return [], ["Nothing to change was sent."]
@@ -146,7 +154,10 @@ def parse_changes(changes):
 				problems.append(f"The warehouse sent for line {name} is blank.")
 				continue
 			clean["warehouse"] = warehouse
-		if len(clean) > 1:
+		if "rate" in clean or "warehouse" in clean:
+			stamp = _text(entry.get("modified"))
+			if stamp:
+				clean["modified"] = stamp
 			out.append(clean)
 	return out, problems
 
@@ -186,6 +197,22 @@ def requester_sentence(order_name, requests):
 		f"You raised {subject}, which Purchase Order {order_name} fills, so another PO Creator has to "
 		"change its lines (separation of duties). No role overrides this."
 	)
+
+
+def stale_sentence(order_name):
+	"""The refusal when the order changed after the dialog read it."""
+	return (
+		f"Purchase Order {order_name} changed after you opened this dialog (somebody saved it or "
+		"received against it), so nothing was changed. Close the dialog and open it again to see the "
+		"order as it is now."
+	)
+
+
+def nothing_editable(lines):
+	"""Whether every line of the dialog is locked on both fields (``rate_lock`` and ``warehouse_lock``
+	both set): there is nothing to offer."""
+	lines = list(lines or ())
+	return bool(lines) and all(line.get("rate_lock") and line.get("warehouse_lock") for line in lines)
 
 
 def stop_applies(settings, roles=()):
@@ -276,7 +303,7 @@ def warehouse_problem(row, new_warehouse, place=None, subcontracted=False, overh
 
 	``place``: the warehouse as read (``is_group``, ``disabled``, and ``wrong_company`` when it is
 	not the order's company) or ``None`` when it does not exist. ``overhead_shelf``: the line is on
-	an Overhead project and the new place is the Project Shelf.
+	an Overhead project and the new place is one of the Project Shelf's locations.
 	"""
 	if (number(row.get("received_qty")) or 0) > 0 or (number(row.get("returned_qty")) or 0) > 0:
 		old = _text(row.get("warehouse")) or "its warehouse"
@@ -302,8 +329,8 @@ def warehouse_problem(row, new_warehouse, place=None, subcontracted=False, overh
 	if overhead_shelf:
 		return _sentence(
 			row,
-			f"it is for an Overhead project, and Overhead stock never goes to {new_warehouse}. Pick the "
-			"item's own bin or another shop location.",
+			f"it is for an Overhead project, and Overhead stock never goes on the Project Shelf "
+			f"({new_warehouse}). Pick the item's own bin or another shop location.",
 		)
 	return None
 
@@ -312,7 +339,9 @@ def plan(rows, changes, facts):
 	"""Sort the cleaned ``changes`` into what to write. Returns ``(plan, problems)``.
 
 	``rows``: the order's lines as dicts (name, idx, item_code, rate, warehouse, received_qty,
-	returned_qty, billed_amt, delivered_by_supplier, project). ``facts``:
+	returned_qty, billed_amt, delivered_by_supplier, project, modified). ``facts``:
+
+	* ``order``: the order's name, for the stale refusal;
 
 	* ``precision``: the rate's precision;
 	* ``stop``: :func:`stop_applies` for the caller;
@@ -320,12 +349,15 @@ def plan(rows, changes, facts):
 	* ``places``: ``{warehouse: {"is_group", "disabled", "wrong_company"}}`` for each warehouse
 	  that exists;
 	* ``subcontracted``: the order is subcontracted;
-	* ``overhead_shelf``: ``{line: set of warehouses}``, the Project Shelf for an Overhead line;
+	* ``overhead_shelf``: ``{line: set of warehouses}``, the Project Shelf locations an Overhead line
+	  may not move to;
 	* ``currency_text``: formats an amount.
 
 	``plan`` is ``{"rates": {line: rate}, "moves": {line: (old, new)}}``. A value equal to what the
 	line holds is no change and is left out. Any problem refuses the whole request: nothing is
-	written unless every line passes.
+	written unless every line passes. **A stale stamp is the whole answer:** when any change carries a
+	``modified`` that is not the line's now, the one problem is :func:`stale_sentence`, because every
+	other judgement was made against an order the person no longer has in front of them.
 	"""
 	by_name = {row.get("name"): row for row in rows or ()}
 	precision = facts.get("precision", 2)
@@ -334,6 +366,11 @@ def plan(rows, changes, facts):
 	shelf_for = facts.get("overhead_shelf") or {}
 	currency_text = facts.get("currency_text") or str
 	out = {"rates": {}, "moves": {}}
+	for change in changes or ():
+		row = by_name.get(change["name"])
+		stamp = change.get("modified")
+		if row is not None and stamp and stamp != _text(str(row.get("modified") or "")):
+			return out, [stale_sentence(facts.get("order") or "")]
 	problems = []
 	for change in changes or ():
 		row = by_name.get(change["name"])

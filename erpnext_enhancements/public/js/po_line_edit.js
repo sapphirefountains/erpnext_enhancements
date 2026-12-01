@@ -42,18 +42,42 @@ frappe.provide("erpnext_enhancements.po_line_edit");
 		num(value).toFixed(Math.max(0, parseInt(precision, 10) || 0));
 	const label = (line) => `Row ${line.idx} (${line.item_code || ""})`;
 
+	/** Whether a received line's price is locked for this person, as the server put it on the form
+	 * (`api/po_line_edit.onload`: Buying Settings stop a mismatched invoice). Absent, it is not assumed:
+	 * the button shows and the dialog itself says when nothing can change. */
+	const stop_of = (doc) =>
+		!!(doc && doc.__onload && doc.__onload.po_line_edit && doc.__onload.po_line_edit.stop);
+
+	/** Whether a line's rate might still change: not billed, and not received while a received line's
+	 * price is locked. */
+	ns.rate_may_change = (row, stop) =>
+		num(row.billed_amt) <= 0 && !(stop && num(row.received_qty) > 0);
+
+	/** Whether a line's warehouse might still change: nothing received or returned, not drop-shipped,
+	 * not on a subcontracted order. */
+	ns.warehouse_may_change = (row, subcontracted) =>
+		num(row.received_qty) <= 0 &&
+		num(row.returned_qty) <= 0 &&
+		!row.delivered_by_supplier &&
+		!subcontracted;
+
 	/** Whether the button belongs on this order: submitted, not locked, the person may write it, and a
-	 * line that might still change (an unbilled rate, or an unreceived warehouse). The server decides. */
+	 * line that might still change. On prod nearly every submitted order is fully received, and with a
+	 * received line's price locked every field of such an order is too, so the button is not drawn
+	 * there. The server decides; this only keeps a button off an order where it could do nothing. */
 	ns.can_offer = function (doc, can_write) {
 		if (!doc || doc.docstatus !== 1 || LOCKED.includes(doc.status) || !can_write) return false;
+		const stop = stop_of(doc);
+		const subcontracted = !!doc.is_subcontracted;
 		return (doc.items || []).some(
-			(row) =>
-				num(row.billed_amt) <= 0 ||
-				(num(row.received_qty) <= 0 &&
-					num(row.returned_qty) <= 0 &&
-					!row.delivered_by_supplier),
+			(row) => ns.rate_may_change(row, stop) || ns.warehouse_may_change(row, subcontracted),
 		);
 	};
+
+	/** Whether every line the server sent is locked on both fields: nothing to offer. */
+	ns.nothing_editable = (lines) =>
+		(lines || []).length > 0 &&
+		(lines || []).every((line) => line.rate_lock && line.warehouse_lock);
 
 	/** What a line's section is called: where to find it on the order, and what it is. */
 	ns.heading = function (line) {
@@ -135,6 +159,7 @@ frappe.provide("erpnext_enhancements.po_line_edit");
 		const changes = [];
 		const problems = [];
 		(lines || []).forEach((line, i) => {
+			// The line's stamp as the server read it: a stamp that moved since refuses the change.
 			const change = { name: line.name };
 			const rate = values ? values[`rate_${i}`] : undefined;
 			if (!blank(rate)) {
@@ -163,7 +188,10 @@ frappe.provide("erpnext_enhancements.po_line_edit");
 					change.warehouse = warehouse;
 				}
 			}
-			if (Object.keys(change).length > 1) changes.push(change);
+			if ("rate" in change || "warehouse" in change) {
+				if (line.modified) change.modified = line.modified;
+				changes.push(change);
+			}
 		});
 		return { changes: problems.length ? [] : changes, problems };
 	};
@@ -246,6 +274,17 @@ frappe.provide("erpnext_enhancements.po_line_edit");
 				if (!(state.lines || []).length) {
 					frappe.msgprint({
 						message: t("This order has no lines."),
+						indicator: "orange",
+					});
+					return null;
+				}
+				if (ns.nothing_editable(state.lines)) {
+					// One sentence, not a dialog of read-only fields.
+					frappe.msgprint({
+						title: t("This order can't be changed"),
+						message: t(
+							"Nothing on this order can change now: every line is billed or received. A received line's price can change only after its Purchase Receipt is canceled.",
+						),
 						indicator: "orange",
 					});
 					return null;
