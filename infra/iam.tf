@@ -242,6 +242,36 @@ resource "google_project_iam_member" "cloudsql_client_spot_vm" {
   member   = each.value.service_account_iam_email
 }
 
+# Let the Ops Agent on the standard VM write what it collects (TASK-2026-03326, 2026-11-30).
+#
+# The agent was installed on production by a console-made VM Manager policy
+# (goog-ops-agent-v2-template-1-7-0), but the VM's own service account -- the one the
+# compute-vm module auto-creates, tf-vm-<name> -- held no project roles. So every log
+# write (logging.logEntries.create) and every metric export was refused with
+# PermissionDenied, Cloud Monitoring never had a disk figure for the VM, and the agent
+# logged each refusal with a stack trace to syslog and the journal: the largest thing
+# growing on the 50 GB boot disk. These are the two roles the Ops Agent documents, the
+# same pair mig.tf grants the MIG's account. The VM already has the cloud-platform scope.
+#
+# Per-process metrics are switched off on the VM itself (infra/configs/ops-agent.yaml),
+# because they are by far the largest share of the agent's billable metric volume.
+#
+# google_project_iam_member is additive: it never removes anyone else's binding.
+locals {
+  _vm_observability_roles  = ["roles/logging.logWriter", "roles/monitoring.metricWriter"]
+  _vm_observability_grants = (var.provision_iam && var.grant_vm_observability_roles && var.provision_compute_vm) ? {
+    for pair in setproduct(keys(local.compute_vm_config), local._vm_observability_roles) :
+    "${pair[0]} ${pair[1]}" => { vm = pair[0], role = pair[1] }
+  } : {}
+}
+
+resource "google_project_iam_member" "compute_vm_observability" {
+  for_each = local._vm_observability_grants
+  project  = module.project.project_id
+  role     = each.value.role
+  member   = module.compute_vm[each.value.vm].service_account_iam_email
+}
+
 # Grant IAP Tunnel access so operators can SSH into VMs without public IPs
 resource "google_project_iam_member" "iap_tunnel_user" {
   for_each = toset(var.iap_tunnel_members)
