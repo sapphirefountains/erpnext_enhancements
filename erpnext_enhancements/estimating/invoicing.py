@@ -20,9 +20,13 @@ The rules, and why:
   account, a negative total, or anything ERPNext refuses leaves the application certified, says why
   on screen and on the application's timeline, and is retried with **Make Sales Invoice**. The
   attempt runs inside a savepoint, so a refused insert leaves nothing half-written.
-* **The total is checked before the insert and again after it**, in whole cents, against what the
-  G702 says is due (``invoice_math.plan_invoice``). They should never differ; when they do, the
-  invoice is refused rather than posted with a defensible-looking wrong number.
+* **It bills the amount certified** (Nik, 2026-12-01). A short certification bills each of its lines
+  and retainage rows at the same fraction and carries the rest to the next application, whose line 8
+  includes it (``invoice_math``; the carried amounts are worked out again from the chain, :func:`plan_for`).
+* **The total is checked before the insert and again after it**, in whole cents: the components
+  against G702 line 8, what is carried against line 7, and the invoice against the amount certified
+  (``invoice_math.plan_invoice``). They should never differ; when they do, the invoice is refused
+  rather than posted with a defensible-looking wrong number.
 * **Accounts are picked by hand, never created here.** The Retainage Receivable account is a
   balance-sheet Asset account of the invoice's company, and it must **not** have the account type
   Receivable: ERPNext demands a Customer on every ledger row against a Receivable account (GL Entry
@@ -208,26 +212,9 @@ def closed_reason(date, company):
 # ------------------------------------------------------------------------------------- the plan
 
 
-def plan_for(app):
-	"""``invoice_math.plan_invoice`` for a stored, certified application and the one before it."""
-	previous = previous_lines = None
-	if app.previous_application:
-		prev = frappe.get_doc("Pay Application", app.previous_application)
-		previous = {
-			"total_earned_less_retainage": prev.total_earned_less_retainage,
-			"total_retainage": prev.total_retainage,
-		}
-		previous_lines = {
-			r.line_key: {
-				"item_no": r.item_no,
-				"description": r.description,
-				"total_completed": r.total_completed,
-				"stored": r.stored,
-			}
-			for r in prev.lines
-		}
+def _inputs(doc):
 	application = {
-		f: app.get(f)
+		f: doc.get(f)
 		for f in (
 			"current_payment_due",
 			"total_earned_less_retainage",
@@ -243,9 +230,62 @@ def plan_for(app):
 			f: r.get(f)
 			for f in ("line_key", "item_no", "description", "total_completed", "this_period", "stored")
 		}
-		for r in app.lines
+		for r in doc.lines
 	]
-	return im.plan_invoice(application, lines, previous, previous_lines)
+	return application, lines
+
+
+def _previous_inputs(prev):
+	if prev is None:
+		return None, None
+	previous = {
+		"total_earned_less_retainage": prev.total_earned_less_retainage,
+		"total_retainage": prev.total_retainage,
+	}
+	previous_lines = {
+		r.line_key: {
+			"item_no": r.item_no,
+			"description": r.description,
+			"total_completed": r.total_completed,
+			"stored": r.stored,
+		}
+		for r in prev.lines
+	}
+	return previous, previous_lines
+
+
+def plan_for(app):
+	"""``invoice_math.plan_invoice`` for a stored, certified application.
+
+	What earlier short certifications left uncertified is carried into this invoice, and it is worked out
+	again rather than stored: walk back while an application's line 7 is short of the previous one's
+	line 6 (something was carried into it), then plan forward from the first application that had
+	nothing carried in. On a job certified in full that is just this application and the one before.
+	"""
+	docs = {app.name: app}
+
+	def get(name):
+		if name not in docs:
+			docs[name] = frappe.get_doc("Pay Application", name)
+		return docs[name]
+
+	order = [app]
+	doc = app
+	while doc.previous_application:
+		prev = get(doc.previous_application)
+		if pm.cents(prev.total_earned_less_retainage) == pm.cents(doc.less_previous_certificates):
+			break  # nothing left uncertified before `doc`
+		order.append(prev)
+		doc = prev
+		if len(order) > 600:
+			raise im.InvoiceMismatch("The chain of applications does not end.")
+	carried = None
+	plan = None
+	for doc in reversed(order):
+		prev = get(doc.previous_application) if doc.previous_application else None
+		plan = im.plan_invoice(*_inputs(doc), *_previous_inputs(prev), carried=carried)
+		carried = plan["carried_out"]
+	return plan
 
 
 # ------------------------------------------------------------------------------------- building
@@ -257,17 +297,17 @@ def _remarks(app, plan):
 	)
 	if pm.cents(plan["shortfall"]):
 		text += " " + _(
-			"Certified for {0} of the {1} due: the {2} shortfall is in dispute and stays receivable."
+			"Certified for {0} of the {1} due: the {2} not certified is not invoiced, retainage included, and "
+			"carries to the next application (G702 line 7 counts only what was certified)."
 		).format(
-			f"{float(app.amount_certified or 0):,.2f}",
+			f"{plan['expected_total']:,.2f}",
 			f"{plan['current_payment_due']:,.2f}",
 			f"{plan['shortfall']:,.2f}",
 		)
-	if pm.cents(plan["carried_shortfall"]):
-		text += " " + _(
-			"Line 8 includes {0} carried forward from earlier short certifications, already invoiced; this "
-			"invoice bills the rest."
-		).format(f"{plan['carried_shortfall']:,.2f}")
+	if pm.cents(plan["carried_in"]):
+		text += " " + _("Line 8 includes {0} left uncertified on earlier applications.").format(
+			f"{plan['carried_in']:,.2f}"
+		)
 	return text
 
 
@@ -373,7 +413,8 @@ def build_invoice(app, plan, account, company):
 
 
 def check_total(si, plan, account):
-	"""The invoice's total is the G702's, to the cent, and its only charge rows are the retainage."""
+	"""The invoice's total is the amount certified, to the cent, and its only charge rows are the
+	retainage."""
 	foreign = [t.account_head for t in si.get("taxes") or [] if t.account_head != account]
 	if foreign:
 		raise im.InvoiceMismatch(

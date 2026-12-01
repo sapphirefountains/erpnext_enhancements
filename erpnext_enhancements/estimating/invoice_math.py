@@ -3,34 +3,46 @@
 
 """A certified pay application as a Sales Invoice, as arithmetic. No frappe. (Estimating B8.)
 
-The invoice is **gross**, with retainage to its own account (Nik's concept page, 2026-11-04)::
+The invoice is **gross**, with retainage to its own account (Nik's concept page, 2026-11-04), and it
+bills **the amount certified** (Nik, 2026-12-01: "Amount certified")::
 
-    items              one per schedule-of-values line that moved: G now - G on the previous
-                       application (= this period's work + the change in stored material), qty 1,
-                       rate = that amount, into income. A line whose work went down is a negative row.
+    items              one per schedule-of-values line: G now - G on the previous application
+                       (= this period's work + the change in stored material), qty 1, rate = that
+                       amount, into income. A line whose work went down is a negative row.
     retainage held     - (change in retainage before releases), an Actual charge row against
                        Retainage Receivable. Negative when retainage grows, which is the usual case.
     retainage released + what this application releases (B9), an Actual charge row against the same
                        account. A pure Retainage Release application bills only this, on one 0-rate
                        line (an invoice needs an item).
 
-so ``grand total = sum(items) - (retainage now - retainage on the previous application)``, which is
-the change in G702 line 6 (earned less retainage) since the previous application.
+Those components add up to the change in G702 line 6 (earned less retainage). Certified in full, the
+invoice is exactly them, and exactly G702 line 8.
 
-**That is G702 line 8 less any shortfall carried forward**, and the difference is deliberate:
+**A short certification** (``amount_certified < current_payment_due``) invoices only what was
+certified. The shortfall is split across **this application's own components** in proportion (whole
+cents, largest remainder, so they add up to the amount certified exactly): each line's gross and the
+retainage rows are billed at the same fraction, so the retainage on the part not certified is not
+booked either. What is left of each component is **carried** to the next application, because G702
+line 7 sums what was certified and so puts the shortfall back into the next line 8::
 
-    line 8 = line 6 - line 7,   line 7 = what the earlier applications were CERTIFIED for
+    line 8 (next) = change in line 6 (next) + carried    carried = previous line 6 - line 7
 
-A short certification (``amount_certified < current_payment_due``) still invoices the whole amount
-due: the shortfall is a dispute and stays receivable on that invoice. Line 7 then carries the same
-shortfall into the next application's line 8, by construction, so invoicing the next line 8 in full
-would bill the disputed amount twice. The invoice therefore bills ``line 8 - carried shortfall``,
-where ``carried shortfall = previous line 6 - line 7``; it is 0 on every job whose applications were
-all certified in full, and then the invoice is exactly line 8. :func:`plan_invoice` computes the
-total both ways, from the lines up and from the G702 down, and refuses when they differ by a cent.
+The next invoice bills its own components plus the carried ones, at the fraction that application is
+certified for. So across a job the invoices add up to line 7 of the application after the last one
+(everything ever certified), and on a job certified in full they add up to line 6. A Final
+application must be certified in full (``pay_app_math.refusals``), so it clears whatever is carried.
 
-Every figure is in whole cents (``pay_app_math.cents``); the plan comes back in dollars.
+The carried amounts are not stored anywhere: they are worked out again from the chain of
+applications (:func:`plan_invoice` takes the previous application's ``carried_out``), and the net of
+them is checked against ``previous line 6 - line 7`` from the stored G702. :func:`plan_invoice` also
+checks its components against line 8, in cents, and refuses when they differ.
+
+Every figure is in whole cents (``pay_app_math.cents``); the plan comes back in dollars, except
+``carried_out``, which is cents for the next application's plan.
 """
+
+import math
+from fractions import Fraction
 
 from erpnext_enhancements.estimating import pay_app_math as pm
 
@@ -38,6 +50,8 @@ from erpnext_enhancements.estimating import pay_app_math as pm
 MISMATCH = "TOTAL_MISMATCH"
 NEGATIVE = "NEGATIVE_TOTAL"
 NOTHING = "NOTHING_TO_BILL"
+
+NO_CARRY = {"lines": {}, "labels": {}, "held": 0, "released": 0}
 
 
 class InvoiceMismatch(ValueError):
@@ -48,122 +62,182 @@ def _label(line):
 	return f"{line.get('item_no') or ''} {line.get('description') or ''}".strip() or "Line"
 
 
-def plan_invoice(application, lines, previous=None, previous_lines=None):
+def apportion(parts, target):
+	"""``parts`` (whole cents, any sign) scaled to add up to ``target`` exactly: each part gets its
+	share ``part x target / sum``, rounded down, and the cents left over go to the largest remainders
+	(ties to the earlier part). ``parts`` unchanged when ``target`` is their sum."""
+	full = sum(parts)
+	if target == full or not full:
+		return list(parts)
+	exact = [Fraction(p * target, full) for p in parts]
+	shares = [math.floor(e) for e in exact]
+	left = target - sum(shares)  # 0 <= left < len(parts), since the shares sum to target exactly
+	order = sorted(range(len(parts)), key=lambda i: (-(exact[i] - shares[i]), i))
+	for i in order[:left]:
+		shares[i] += 1
+	return shares
+
+
+def plan_invoice(application, lines, previous=None, previous_lines=None, carried=None):
 	"""The Sales Invoice for one certified pay application, before any frappe document exists.
 
 	``application``: the stored G702 of this application, ``current_payment_due`` (line 8),
 	``total_earned_less_retainage`` (line 6), ``less_previous_certificates`` (line 7),
-	``total_retainage`` (line 5), ``retainage_released`` (released on this application),
-	``amount_certified``, ``application_type``.
+	``total_retainage`` (line 5), ``retainage_released`` (released on this application) and
+	``amount_certified`` (None reads as the payment due).
 	``lines``: its lines, each ``line_key``, ``item_no``, ``description``, ``total_completed`` (G),
 	``this_period`` (E) and ``stored`` (F).
 	``previous``: the previous application's ``total_earned_less_retainage`` and
 	``total_retainage``, or None for the first one. ``previous_lines``: its lines by ``line_key``,
-	each ``total_completed`` and ``stored``.
+	each ``total_completed`` and ``stored``. ``carried``: the previous application's plan's
+	``carried_out`` (None when nothing was left uncertified).
 
 	Returns ``{"items", "retainage_held", "retainage_released", "grand_total", "expected_total",
-	"current_payment_due", "carried_shortfall", "shortfall", "refusal"}`` in dollars. ``items`` are
-	``{"line_key", "label", "amount", "this_period", "stored_change"}`` in schedule order, lines that
-	did not move left out. ``refusal`` is None, or ``(code, message)`` when no invoice should be made;
-	a mismatch raises :class:`InvoiceMismatch` instead, because it is a bug and not a state of the job.
+	"current_payment_due", "carried_in", "shortfall", "carried_out", "refusal"}``, money in dollars.
+	``items`` are ``{"line_key", "label", "amount", "this_period", "stored_change", "carried_in",
+	"not_certified"}`` in schedule order, lines with nothing to bill left out. ``refusal`` is None, or
+	``(code, message)`` when no invoice should be made; a mismatch raises :class:`InvoiceMismatch`,
+	because it is a bug and not a state of the job.
 	"""
 	previous = previous or {}
 	previous_lines = previous_lines or {}
-	items = []
+	carried = carried or NO_CARRY
+	carried_lines = carried.get("lines") or {}
+	labels = dict(carried.get("labels") or {})
+
+	# This application's own components, per line, in schedule order.
+	rows = []  # (key, change in G, this period, stored change)
 	seen = set()
 	for line in lines or []:
 		key = line.get("line_key")
 		seen.add(key)
+		labels[key] = _label(line)
 		before = previous_lines.get(key) or {}
-		g_change = pm.cents(line.get("total_completed")) - pm.cents(before.get("total_completed"))
-		stored_change = pm.cents(line.get("stored")) - pm.cents(before.get("stored"))
-		if not g_change:
-			continue
-		items.append(
-			{
-				"line_key": key,
-				"label": _label(line),
-				"amount": g_change,
-				"this_period": pm.cents(line.get("this_period")),
-				"stored_change": stored_change,
-			}
+		rows.append(
+			(
+				key,
+				pm.cents(line.get("total_completed")) - pm.cents(before.get("total_completed")),
+				pm.cents(line.get("this_period")),
+				pm.cents(line.get("stored")) - pm.cents(before.get("stored")),
+			)
 		)
 	# A line billed before and gone now (never expected: a change order on a certified application cannot
-	# be canceled) takes its billing back, so the identity below still holds to the cent.
+	# be canceled) takes its billing back, so the identities below still hold to the cent.
 	for key, before in previous_lines.items():
-		if key in seen or not pm.cents(before.get("total_completed")):
-			continue
-		amount = -pm.cents(before.get("total_completed"))
-		items.append(
-			{
-				"line_key": key,
-				"label": _label(before),
-				"amount": amount,
-				"this_period": 0,
-				"stored_change": -pm.cents(before.get("stored")),
-			}
-		)
+		if key not in seen and pm.cents(before.get("total_completed")):
+			labels.setdefault(key, _label(before))
+			rows.append((key, -pm.cents(before.get("total_completed")), 0, -pm.cents(before.get("stored"))))
+			seen.add(key)
+	# A line carrying an uncertified amount but not on this application at all.
+	for key in carried_lines:
+		if key not in seen:
+			rows.append((key, 0, 0, 0))
+			seen.add(key)
 
 	retainage_change = pm.cents(application.get("total_retainage")) - pm.cents(
 		previous.get("total_retainage")
 	)
 	released = pm.cents(application.get("retainage_released"))
 	held_change = retainage_change + released  # what retainage did before this application's releases
-	gross = sum(i["amount"] for i in items)
-	grand = gross - held_change + released
+	own_total = sum(r[1] for r in rows) - held_change + released
 
+	# The checks, all in cents. Our own components are the change in line 6; with what is carried they are
+	# line 8; and what is carried is what line 7 left out.
 	due = pm.cents(application.get("current_payment_due"))
-	carried = (
+	line_6_change = pm.cents(application.get("total_earned_less_retainage")) - pm.cents(
+		previous.get("total_earned_less_retainage")
+	)
+	carried_net = (
+		sum(carried_lines.values()) + int(carried.get("held") or 0) + int(carried.get("released") or 0)
+	)
+	line_7_gap = (
 		pm.cents(previous.get("total_earned_less_retainage"))
 		- pm.cents(application.get("less_previous_certificates"))
 		if previous
 		else 0
 	)
-	expected = due - carried
-	line_6_change = pm.cents(application.get("total_earned_less_retainage")) - pm.cents(
-		previous.get("total_earned_less_retainage")
-	)
-	if grand != expected or grand != line_6_change:
+	if own_total != line_6_change or own_total + carried_net != due or carried_net != line_7_gap:
 		raise InvoiceMismatch(
-			f"The invoice built from the lines comes to {pm.dollars(grand):,.2f}, but the application says "
-			f"{pm.dollars(expected):,.2f} is due on it (line 8 {pm.dollars(due):,.2f} less "
-			f"{pm.dollars(carried):,.2f} carried forward)."
+			f"The invoice built from the lines comes to {pm.dollars(own_total + carried_net):,.2f} "
+			f"({pm.dollars(carried_net):,.2f} of it carried from earlier applications), but the application "
+			f"says {pm.dollars(due):,.2f} is due (line 8), of which {pm.dollars(line_7_gap):,.2f} was left "
+			"uncertified before."
 		)
+
+	# Full components (own + carried), then scaled to the amount certified.
+	full = [r[1] + int(carried_lines.get(r[0]) or 0) for r in rows]
+	full_held = -held_change + int(carried.get("held") or 0)
+	full_released = released + int(carried.get("released") or 0)
+	certified = application.get("amount_certified")
+	target = due if certified is None else pm.cents(certified)
+	billed = apportion([*full, full_held, full_released], target) if 0 <= target <= due else None
 
 	refusal = None
-	if grand < 0:
+	if billed is None:
 		refusal = (
 			NEGATIVE,
-			f"This application takes back {pm.dollars(-grand):,.2f} more than it bills, so it needs a credit "
-			"note, not an invoice. Make the credit note by hand.",
+			f"The amount certified, {pm.dollars(target):,.2f}, is not between nothing and the "
+			f"{pm.dollars(due):,.2f} due, so no invoice was made.",
 		)
-	elif grand == 0 and not items and not held_change and not released:
-		refusal = (NOTHING, "This application bills nothing, so no invoice was made.")
+		billed = [0] * (len(full) + 2)
+	elif target == 0:
+		refusal = (
+			NOTHING,
+			"This application is certified for nothing, so no invoice was made."
+			if due
+			else "This application bills nothing, so no invoice was made.",
+		)
 
-	certified = application.get("amount_certified")
-	shortfall = max(due - pm.cents(certified), 0) if certified is not None else 0
-	for item in items:
-		for k in ("amount", "this_period", "stored_change"):
-			item[k] = pm.dollars(item[k])
+	bill_lines, bill_held, bill_released = billed[: len(full)], billed[-2], billed[-1]
+	items = []
+	carried_out = {
+		"lines": {},
+		"labels": {},
+		"held": full_held - bill_held,
+		"released": full_released - bill_released,
+	}
+	for (key, _g, e, stored_change), f, b in zip(rows, full, bill_lines, strict=True):
+		if f - b:
+			carried_out["lines"][key] = f - b
+			carried_out["labels"][key] = labels.get(key) or "Line"
+		if not b:
+			continue
+		items.append(
+			{
+				"line_key": key,
+				"label": labels.get(key) or "Line",
+				"amount": pm.dollars(b),
+				"this_period": pm.dollars(e),
+				"stored_change": pm.dollars(stored_change),
+				"carried_in": pm.dollars(int(carried_lines.get(key) or 0)),
+				"not_certified": pm.dollars(f - b),
+			}
+		)
 	return {
 		"items": items,
-		"retainage_held": pm.dollars(-held_change),
-		"retainage_released": pm.dollars(released),
-		"grand_total": pm.dollars(grand),
-		"expected_total": pm.dollars(expected),
+		"retainage_held": pm.dollars(bill_held),
+		"retainage_released": pm.dollars(bill_released),
+		"grand_total": pm.dollars(sum(billed)),
+		"expected_total": pm.dollars(target),
 		"current_payment_due": pm.dollars(due),
-		"carried_shortfall": pm.dollars(carried),
-		"shortfall": pm.dollars(shortfall),
+		"carried_in": pm.dollars(carried_net),
+		"shortfall": pm.dollars(due - target),
+		"carried_out": carried_out,
 		"refusal": refusal,
 	}
 
 
 def item_description(item):
-	"""What one invoice line says it bills: this period's work, and the stored material that moved."""
+	"""What one invoice line says it bills: this period's work, the stored material that moved, and
+	any amount certified now from earlier applications or left uncertified for the next one."""
 	parts = [item["label"]]
 	if item.get("this_period"):
 		parts.append(f"work this period {item['this_period']:,.2f}")
 	if item.get("stored_change"):
 		verb = "added to" if item["stored_change"] > 0 else "installed from"
 		parts.append(f"{abs(item['stored_change']):,.2f} {verb} stored materials")
+	if item.get("carried_in"):
+		parts.append(f"{item['carried_in']:,.2f} left uncertified on earlier applications")
+	if item.get("not_certified"):
+		parts.append(f"{item['not_certified']:,.2f} not certified, carried to the next application")
 	return parts[0] if len(parts) == 1 else f"{parts[0]}: " + "; ".join(parts[1:])

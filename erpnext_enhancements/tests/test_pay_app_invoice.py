@@ -5,9 +5,11 @@ Two halves, in made-up numbers:
 * **The arithmetic** (``estimating/invoice_math.py``, no frappe). A five-application job is priced by the
   real engine (``pay_app_math.price_application``), chained exactly as the controller chains it, and each
   application is turned into an invoice plan: a first application, a later one, a short certification,
-  a partial retainage release, a pure release and a final. Each invoice's total equals G702 line 8 less
-  any shortfall carried forward, to the cent, and the invoices together equal line 6 to date: nothing is
-  billed twice and nothing is lost.
+  a partial retainage release, a pure release and a final. Each invoice bills the amount certified, to
+  the cent (Nik, 2026-12-01): a short certification bills each of its own lines and retainage rows at the
+  same fraction and carries the rest into the next application, whose line 8 includes it. The invoices
+  together equal everything certified, which is line 6 once the job is billed out: nothing is billed
+  twice and nothing is lost, also across two short certifications in a row.
 * **The glue** (``estimating/invoicing.py``) against an in-memory frappe stub installed in
   ``setUpModule`` (so this file has its own CI step): the switch off does nothing; an unset or unusable
   Retainage Receivable account makes no invoice but never stops the certify; the invoice is a draft with
@@ -94,17 +96,20 @@ def price_chain(steps):
 
 
 def plans(stored):
+	"""Each application's invoice plan, with what the one before left uncertified carried into it."""
 	out = []
+	carried = None
 	for i, entry in enumerate(stored):
 		prev = stored[i - 1] if i else None
-		out.append(
-			im.plan_invoice(
-				entry["app"],
-				entry["lines"],
-				prev["app"] if prev else None,
-				{r["line_key"]: r for r in prev["lines"]} if prev else None,
-			)
+		plan = im.plan_invoice(
+			entry["app"],
+			entry["lines"],
+			prev["app"] if prev else None,
+			{r["line_key"]: r for r in prev["lines"]} if prev else None,
+			carried=carried,
 		)
+		carried = plan["carried_out"]
+		out.append(plan)
 	return out
 
 
@@ -122,10 +127,10 @@ STEPS = [
 ]
 
 
-def job():
-	"""The five applications, the second certified ``short`` below its payment due."""
+def job(steps_in=None):
+	"""The five applications, each one marked ``short`` certified that much below its payment due."""
 	steps = []
-	for step in STEPS:
+	for step in steps_in or STEPS:
 		step = dict(step)
 		short = step.pop("short", None)
 		if short:
@@ -160,22 +165,45 @@ class InvoiceArithmetic(unittest.TestCase):
 		# 25% of 20,000 installed, and 1,000 of the stored 2,000 moved into it: the line bills 4,000 more.
 		self.assertEqual(lighting["this_period"], 5000.0)
 		self.assertEqual(lighting["stored_change"], -1000.0)
-		self.assertEqual(lighting["amount"], 4000.0)
+		# certified short, so part of that 4,000 waits for the next application
+		self.assertEqual(pm.cents(lighting["amount"]) + pm.cents(lighting["not_certified"]), 400000)
 		self.assertIn("installed from stored materials", im.item_description(lighting))
+		self.assertIn("not certified, carried to the next application", im.item_description(lighting))
 
-	def test_short_certification_invoices_the_whole_amount_due(self):
+	def test_short_certification_invoices_the_amount_certified(self):
 		app = self.stored[1]["app"]
 		plan = self.plans[1]
 		self.assertEqual(pm.cents(app["current_payment_due"]) - pm.cents(app["amount_certified"]), 150000)
-		self.assertEqual(plan["grand_total"], app["current_payment_due"])
+		self.assertEqual(plan["grand_total"], app["amount_certified"])
+		self.assertEqual(plan["expected_total"], app["amount_certified"])
 		self.assertEqual(plan["shortfall"], 1500.0)
-		self.assertEqual(plan["carried_shortfall"], 0.0)
+		self.assertEqual(plan["carried_in"], 0.0)
+		out = plan["carried_out"]
+		carried = sum(out["lines"].values()) + out["held"] + out["released"]
+		self.assertEqual(carried, 150000)  # exactly what line 7 will leave out of the next application
 
-	def test_next_application_does_not_bill_the_shortfall_again(self):
+	def test_retainage_on_the_uncertified_part_is_not_booked(self):
+		app, prev, plan = self.stored[1]["app"], self.stored[0]["app"], self.plans[1]
+		full_held = -(pm.cents(app["total_retainage"]) - pm.cents(prev["total_retainage"]))
+		billed_held = pm.cents(plan["retainage_held"])
+		self.assertLess(abs(billed_held), abs(full_held))  # less retainage than the full application
+		self.assertEqual(billed_held + plan["carried_out"]["held"], full_held)
+		# the same fraction as the lines, to within the cent the largest remainder hands out
+		ratio = pm.cents(app["amount_certified"]) / pm.cents(app["current_payment_due"])
+		self.assertLessEqual(abs(billed_held - full_held * ratio), 1)
+		for item in plan["items"]:
+			whole = pm.cents(item["amount"]) + pm.cents(item["not_certified"])
+			self.assertLessEqual(abs(pm.cents(item["amount"]) - whole * ratio), 1)
+
+	def test_next_application_bills_what_was_left_uncertified(self):
 		app = self.stored[2]["app"]
 		plan = self.plans[2]
-		self.assertEqual(plan["carried_shortfall"], 1500.0)
-		self.assertEqual(pm.cents(plan["grand_total"]), pm.cents(app["current_payment_due"]) - 150000)
+		self.assertEqual(plan["carried_in"], 1500.0)
+		# certified in full, it bills its whole line 8, the 1,500.00 included
+		self.assertEqual(plan["grand_total"], app["current_payment_due"])
+		self.assertEqual(plan["carried_out"]["lines"], {})
+		self.assertEqual((plan["carried_out"]["held"], plan["carried_out"]["released"]), (0, 0))
+		self.assertTrue(any(i["carried_in"] for i in plan["items"]))
 
 	def test_partial_release_is_its_own_row(self):
 		plan = self.plans[2]
@@ -183,7 +211,10 @@ class InvoiceArithmetic(unittest.TestCase):
 		app, prev = self.stored[2]["app"], self.stored[1]["app"]
 		change = pm.cents(app["total_retainage"]) - pm.cents(prev["total_retainage"])
 		# The two rows net to the change in G702 line 5, released and held together.
-		self.assertEqual(pm.cents(plan["retainage_held"]) + pm.cents(plan["retainage_released"]), -change)
+		carried = self.plans[1]["carried_out"]["held"]  # application 2's uncertified retainage, booked now
+		self.assertEqual(
+			pm.cents(plan["retainage_held"]) + pm.cents(plan["retainage_released"]), -change + carried
+		)
 
 	def test_pure_release_bills_only_the_release(self):
 		plan = self.plans[3]
@@ -200,23 +231,65 @@ class InvoiceArithmetic(unittest.TestCase):
 		self.assertGreater(plan["retainage_released"], 0)
 		self.assertEqual(pm.cents(plan["grand_total"]), pm.cents(final["current_payment_due"]))
 
-	def test_every_invoice_matches_its_g702_to_the_cent(self):
-		for i, (entry, plan) in enumerate(zip(self.stored, self.plans, strict=False)):
+	def test_every_invoice_bills_the_amount_certified_to_the_cent(self):
+		for i, (entry, plan) in enumerate(zip(self.stored, self.plans, strict=True)):
 			with self.subTest(application=i + 1):
 				app = entry["app"]
 				gross = sum(pm.cents(it["amount"]) for it in plan["items"])
 				total = gross + pm.cents(plan["retainage_held"]) + pm.cents(plan["retainage_released"])
 				self.assertEqual(total, pm.cents(plan["grand_total"]))
-				self.assertEqual(
-					pm.cents(plan["grand_total"]),
-					pm.cents(app["current_payment_due"]) - pm.cents(plan["carried_shortfall"]),
-				)
+				self.assertEqual(pm.cents(plan["grand_total"]), pm.cents(app["amount_certified"]))
+
+	def test_invoices_to_date_are_line_7_of_the_next_application(self):
+		for i in range(1, len(self.stored)):
+			with self.subTest(application=i + 1):
+				invoiced = sum(pm.cents(p["grand_total"]) for p in self.plans[:i])
+				self.assertEqual(invoiced, pm.cents(self.stored[i]["app"]["less_previous_certificates"]))
 
 	def test_invoices_together_are_line_6_to_date(self):
 		invoiced = sum(pm.cents(p["grand_total"]) for p in self.plans)
 		final = self.stored[-1]["app"]
 		self.assertEqual(invoiced, pm.cents(final["total_earned_less_retainage"]))
 		self.assertEqual(invoiced, pm.cents(final["contract_sum_to_date"]))  # retainage all released
+		gross = sum(pm.cents(i["amount"]) for p in self.plans for i in p["items"])
+		self.assertEqual(gross, pm.cents(final["total_completed_stored"]))  # every line billed once, in full
+
+	def test_two_short_certifications_in_a_row(self):
+		steps = [dict(s) for s in STEPS]
+		steps[2]["short"] = 700  # the partial-release application is certified short too
+		stored = job(steps)
+		got = plans(stored)
+		self.assertEqual(got[2]["carried_in"], 1500.0)
+		self.assertEqual(got[2]["shortfall"], 700.0)
+		self.assertEqual(got[3]["carried_in"], 700.0)
+		for entry, plan in zip(stored, got, strict=True):
+			self.assertEqual(pm.cents(plan["grand_total"]), pm.cents(entry["app"]["amount_certified"]))
+		final = stored[-1]["app"]
+		self.assertEqual(
+			sum(pm.cents(p["grand_total"]) for p in got), pm.cents(final["contract_sum_to_date"])
+		)
+		self.assertEqual(got[-1]["carried_out"]["lines"], {})
+
+	def test_a_carried_amount_that_line_7_does_not_explain_is_refused(self):
+		entry, prev = self.stored[2], self.stored[1]
+		wrong = dict(self.plans[1]["carried_out"], held=self.plans[1]["carried_out"]["held"] + 1)
+		with self.assertRaises(im.InvoiceMismatch):
+			im.plan_invoice(
+				entry["app"],
+				entry["lines"],
+				prev["app"],
+				{r["line_key"]: r for r in prev["lines"]},
+				carried=wrong,
+			)
+
+	def test_apportion_is_exact_with_mixed_signs(self):
+		for parts, target in (([1000, -300, 501], 600), ([1, 1, 1], 2), ([-150, 1500], 0), ([999], 333)):
+			with self.subTest(parts=parts, target=target):
+				shares = im.apportion(parts, target)
+				self.assertEqual(sum(shares), target)
+				for part, share in zip(parts, shares, strict=True):
+					self.assertLess(abs(share - part * target / sum(parts)), 1)
+		self.assertEqual(im.apportion([5, 7], 12), [5, 7])
 
 	def test_a_wrong_stored_figure_is_refused(self):
 		entry = self.stored[0]
@@ -236,6 +309,13 @@ class InvoiceArithmetic(unittest.TestCase):
 
 	def test_nothing_to_bill_is_refused(self):
 		self.assertEqual(im.plan_invoice({}, [])["refusal"][0], im.NOTHING)
+
+	def test_certified_for_nothing_makes_no_invoice_and_carries_everything(self):
+		entry = self.stored[0]
+		plan = im.plan_invoice(dict(entry["app"], amount_certified=0), entry["lines"])
+		self.assertEqual(plan["refusal"][0], im.NOTHING)
+		out = plan["carried_out"]
+		self.assertEqual(sum(out["lines"].values()) + out["held"] + out["released"], 1350000)
 
 
 # ---------------------------------------------------------------------------------------------- the glue
@@ -610,14 +690,12 @@ class InvoiceGlue(unittest.TestCase):
 	def test_short_certification_and_the_one_after(self):
 		self.certify("PAY-2")
 		short = STATE["last"]
-		self.assertEqual(short.grand_total, STATE["apps"]["PAY-2"]["current_payment_due"])
-		self.assertIn("1,500.00 shortfall is in dispute", short.remarks)
-		self.certify("PAY-3")
+		self.assertEqual(short.grand_total, STATE["apps"]["PAY-2"]["amount_certified"])
+		self.assertIn("the 1,500.00 not certified is not invoiced", short.remarks)
+		self.certify("PAY-3")  # walks back to PAY-2 for what it left uncertified
 		after = STATE["last"]
-		self.assertIn("carried forward", after.remarks)
-		self.assertEqual(
-			pm.cents(after.grand_total), pm.cents(STATE["apps"]["PAY-3"]["current_payment_due"]) - 150000
-		)
+		self.assertIn("1,500.00 left uncertified on earlier applications", after.remarks)
+		self.assertEqual(after.grand_total, STATE["apps"]["PAY-3"]["current_payment_due"])
 		self.assertEqual(sorted(t.tax_amount > 0 for t in after.taxes), [False, True])  # held and released
 
 	def test_pure_release_invoice(self):

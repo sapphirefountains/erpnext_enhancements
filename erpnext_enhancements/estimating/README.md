@@ -181,13 +181,18 @@ per application, for accounting to review and submit ([`invoicing.py`](invoicing
 items              one per SOV line that moved: G now - G before (work + change in stored), qty 1
 retainage held     - (change in retainage before releases)   Actual row, Retainage Receivable
 retainage released + released on this application            Actual row, Retainage Receivable
-grand total        = change in line 6 = line 8 - shortfall carried forward (0 when certified in full)
+grand total        = the amount certified (= line 8 when certified in full)
 ```
 
-- **A short certification invoices the whole amount due**; the shortfall stays receivable on that
-  invoice. Line 7 then carries it into the next line 8, so the next invoice bills line 8 less it, or
-  the dispute would be billed twice. The total is checked both ways, in cents, before and after the
-  insert; a difference refuses the invoice.
+- **A short certification invoices only the amount certified** (Nik, 2026-12-01). Each of the
+  application's own lines and retainage rows is billed at the same fraction (whole cents, largest
+  remainder), so retainage on the uncertified part is not booked either. The rest of each is carried:
+  line 7 sums what was certified, so the next line 8 includes the shortfall, and the next invoice bills
+  its own components plus the carried ones. Nothing stores the carried amounts; `invoicing.plan_for`
+  walks back the chain while a line 7 is short of the previous line 6 and plans forward. Across a job
+  the invoices add up to everything certified, which is line 6 once the job is billed out. The
+  components are checked against line 8, the carried amounts against line 7, and the invoice against
+  the amount certified, in cents, before and after the insert; a difference refuses the invoice.
 - **A pure release** is one 0-rate EST-SCOPE line plus the release row (an invoice needs a line).
 - **Dated the day the period ends** (`period_to`), so the revenue lands in the month the WIP Schedule
   counts it billed (the latest certified application with `period_to` on or before the date). When

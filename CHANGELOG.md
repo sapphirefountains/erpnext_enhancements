@@ -28,14 +28,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     grows, work and stored together) and any retainage this application releases (positive). On a
     pure Retainage Release application the invoice is one 0-rate line plus the release row, so its
     total is the release; a Final application's carries the last work and everything still held.
-  - **Its total is checked against the G702, in whole cents, before the insert and again after it.**
-    The invoice bills G702 line 8 less any shortfall carried forward from an earlier short
-    certification (`previous line 6 - line 7`), which is 0 on a job certified in full, so there the
-    invoice is exactly line 8. Why the adjustment: a short certification still invoices the whole
-    amount due (the shortfall is a dispute and stays receivable), and line 7 sums what was certified,
-    so the next line 8 contains the same shortfall again. Invoicing it in full would bill the
-    disputed amount twice. Across a job the invoices add up to line 6 to date. The total is computed
-    from the lines up and from the G702 down, and any difference refuses the invoice.
+  - **It bills the amount certified** (Nik, 2026-12-01: "Amount certified"). Certified in full, that
+    is G702 line 8 exactly. **Certified short**, each of the application's own lines and retainage
+    rows is billed at the same fraction, in whole cents with the largest remainder, so the invoice is
+    the amount certified to the cent and the retainage on the uncertified part is not booked either.
+    The rest of each line and row is carried to the next application: line 7 sums what was certified,
+    so the next line 8 includes the shortfall, and the next invoice bills its own components plus the
+    carried ones, at whatever fraction it is certified for. A Final application must be certified in
+    full, so it clears whatever is carried. The carried amounts are not stored: `invoicing.plan_for`
+    walks back the chain while a line 7 is short of the previous line 6, then plans forward. So
+    across a job the invoices add up to line 7 of the next application (everything certified), and
+    to line 6 once the job is billed out; the WIP Schedule's billed-by-invoice figure (#1532) is the
+    gross certified. Checked in cents before the insert and again after it: the components against
+    line 8, the carried amounts against line 7, the invoice against the amount certified. Any
+    difference refuses the invoice.
   - **A draft, for accounting to review and submit.** It links back both ways: the application's new
     read-only `sales_invoice`, and the invoice's `project` plus a new read-only Link
     `custom_pay_application` (fixtures, `no_copy`: a return or a duplicate never carries it; an

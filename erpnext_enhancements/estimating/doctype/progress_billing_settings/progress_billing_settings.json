@@ -46,7 +46,7 @@
    "fieldname": "invoicing_note",
    "fieldtype": "HTML",
    "label": "How the invoice is built",
-   "options": "<p class=\"text-muted small\">One <b>draft</b> invoice per certified application, for accounting to review and submit. One line per schedule-of-values line that moved (this period's work plus the change in stored materials), the change in retainage as a charge row against the account here, and any retainage released as a charge row back out of it. No sales tax rows. A short certification still invoices the whole amount due: the shortfall stays receivable.</p>"
+   "options": "<p class=\"text-muted small\">One <b>draft</b> invoice per certified application, for accounting to review and submit. One line per schedule-of-values line that moved (this period's work plus the change in stored materials), the change in retainage as a charge row against the account here, and any retainage released as a charge row back out of it. No sales tax rows. A short certification invoices only the amount certified; the rest carries to the next application.</p>"
   },
   {
    "description": "Turning progress billing on settles that its invoices carry no sales tax, which is WI-036's question for the CPA. The switch cannot be ticked until who confirmed it, and when, are recorded here.",

@@ -1013,8 +1013,9 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_billing_controllers -v
       # Estimating B8, a certified pay application as a draft Sales Invoice (its own step: it installs its own
       # frappe stub). A five-application job priced by the real engine, first, later, short-certified,
-      # partial release, pure release and final, each invoice held to its G702 to the cent (line 8 less any
-      # shortfall already invoiced); then the glue: the switch off does nothing, an unset or unusable
+      # partial release, pure release and final, each invoice billing the amount certified to the cent (a short
+      # one at the same fraction per line and retainage row, the rest carried to the next application, also
+      # across two short ones in a row); then the glue: the switch off does nothing, an unset or unusable
       # Retainage Receivable account never stops a certify, no tax template, a mismatch refused and rolled
       # back, a draft invoice deleted on cancel and a submitted one refusing it.
       - name: Pay application Sales Invoice (frappe stub)
