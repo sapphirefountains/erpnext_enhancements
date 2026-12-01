@@ -31,6 +31,11 @@ REQUIRE_ROOT=${REQUIRE_ROOT:-1}
 UNIT_PATH=${UNIT_PATH:-$(sed -n 's/^Environment=PATH=//p' "$UNITS_SRC/frappe-bench-frappe-web.service")}
 
 MARKER="# erpnext_enhancements: production process units"
+# pyarrow's allocator under honcho (frappe-bench.service's header says why): the drop-in Nik wrote
+# by hand on 2026-12-01, and startup_script.sh writes on a VM still on honcho. The units carry the
+# same setting themselves, so an install needs it gone (dropin_check) and a rollback puts it back.
+ARROW_DROPIN="$SYSTEMD_DIR/frappe-bench.service.d/arrow-memory-pool.conf"
+ARROW_LINE="Environment=ARROW_DEFAULT_MEMORY_POOL=system"
 UMBRELLA="$SYSTEMD_DIR/frappe-bench.service"
 WANTS="$SYSTEMD_DIR/frappe-bench.service.wants"
 CHILDREN="frappe-bench-redis-cache.service frappe-bench-redis-queue.service frappe-bench-frappe-web.service frappe-bench-node-socketio.service frappe-bench-frappe-schedule.service"
@@ -144,14 +149,18 @@ dropin_check() {
 	done
 	if [ -n "$names" ]; then
 		say "BLOCKER  $d has drop-ins:$names. Move what they set onto the units that need it."
+		if [ -f "$ARROW_DROPIN" ] && grep -qxF "$ARROW_LINE" "$ARROW_DROPIN"; then
+			say "         arrow-memory-pool.conf is the pyarrow setting, which every unit already carries."
+			say "         Move it aside once the old unit is stopped (production-web-tier.md, step 6); a --rollback writes it again."
+		fi
 		return 1
 	fi
 	return 0
 }
 
 # honcho loads the bench's .env into every process it starts, and a Procfile line can set
-# variables in front of its command. The units carry only PATH. Names are printed, never
-# values.
+# variables in front of its command. The units carry only PATH and ARROW_DEFAULT_MEMORY_POOL.
+# Names are printed, never values.
 environment_check() {
 	local bad=0 names line proc word words
 	if [ -f "$BENCH_DIR/.env" ]; then
@@ -285,6 +294,13 @@ rollback_units() {
 		rm -f "$SYSTEMD_DIR/$(basename "$unit")"
 	done
 	install -m 0644 "$BACKUP" "$UMBRELLA"
+	# honcho's processes get pyarrow's allocator from a drop-in on the umbrella again, as before the
+	# cutover; without it the development server is back on the allocator that crashed it.
+	if ! grep -qxF "$ARROW_LINE" "$ARROW_DROPIN" 2>/dev/null; then
+		mkdir -p "${ARROW_DROPIN%/*}"
+		printf '[Service]\n%s\n' "$ARROW_LINE" >"$ARROW_DROPIN"
+		say "restored $ARROW_DROPIN (pyarrow's allocator for honcho's processes)"
+	fi
 	$SYSTEMCTL daemon-reload
 	$SYSTEMCTL enable frappe-bench.service
 	say "restored the old frappe-bench.service from $BACKUP"

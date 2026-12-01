@@ -231,7 +231,7 @@ def open_portal_for_signer(contract_name, booking_name):
 def invite_to_portal(booking, contact):
 	"""Staff: give one of the customer's contacts a portal account and email them the way in.
 
-	The grant goes on exactly the Contact staff picked (``portals.access.grant_portal_access``, v1.866.0),
+	The grant goes on exactly the Contact staff picked (``portals.access.grant_portal_access``, v1.869.0),
 	not on whichever Contact carries that email. Works while Portal Access Settings' Invitations Open is
 	off: this is the rental team's own tool, and it writes the same Portal Access Grant.
 	"""

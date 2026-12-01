@@ -33,6 +33,7 @@ User=frappe
 Group=frappe
 WorkingDirectory=/home/frappe/frappe-bench/sites
 Environment=PATH=/home/frappe/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=ARROW_DEFAULT_MEMORY_POOL=system
 ExecStart=/bin/sh -c 'exec /home/frappe/frappe-bench/env/bin/gunicorn --workers "$$(/home/frappe/frappe-bench/env/bin/python /home/frappe/frappe-bench/config/gunicorn.conf.py)" --config /home/frappe/frappe-bench/config/gunicorn.conf.py frappe.app:application'
 Restart=always
 RestartSec=5

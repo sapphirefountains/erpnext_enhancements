@@ -162,7 +162,7 @@ def seal_original():
 def ensure_portal_user(customer, email, full_name=None, source="Events Agreement"):
 	"""A customer portal account for ``email``, with access to ``customer``; returns the User name or None.
 
-	Since v1.866.0 a thin front for ``portals.access``, used by a signed events agreement:
+	Since v1.869.0 a thin front for ``portals.access``, used by a signed events agreement:
 
 	1. a staff or disabled account is refused before anything is made;
 	2. the Contact on ``customer`` whose own address is ``email`` (an existing one, else a new one; never

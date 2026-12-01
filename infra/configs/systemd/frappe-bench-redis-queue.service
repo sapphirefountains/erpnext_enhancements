@@ -17,6 +17,7 @@ User=frappe
 Group=frappe
 WorkingDirectory=/home/frappe/frappe-bench
 Environment=PATH=/home/frappe/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=ARROW_DEFAULT_MEMORY_POOL=system
 ExecStart=/usr/bin/env redis-server config/redis_queue.conf
 Restart=always
 RestartSec=5

@@ -15,6 +15,13 @@
 # Procfile, whose web line is `bench serve` -- the Werkzeug development server, with its
 # debugger and reloader on. See infra/docs/production-web-tier.md.
 #
+# Every unit below carries Environment=ARROW_DEFAULT_MEMORY_POOL=system. On 2026-12-01 pyarrow 25
+# segfaulted the development server fifteen times in its own allocator, and each crash took the
+# whole bench and both Redis instances down; the system allocator stopped it. Under honcho it was a
+# drop-in on this unit, by hand (/etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf).
+# Here it is part of each unit, so the cutover carries it and every boot's refresh keeps it: a
+# drop-in on the umbrella would reach nothing, and the installer refuses one.
+#
 # Installed by infra/configs/install_bench_units.sh. The repo copy is the source of
 # truth; edit it there and re-run the installer, never the copy in /etc. The comment on
 # the first line is how the installer and startup_script.sh recognise this unit.

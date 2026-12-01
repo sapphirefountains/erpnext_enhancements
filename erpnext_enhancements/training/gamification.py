@@ -540,7 +540,7 @@ def _customer_users(customer):
 	``Training Learner Stat`` has no Customer column, so the customer board is
 	narrowed by user set instead. Blank customer means "we could not place this
 	caller", which returns nothing — never everybody. The grant rule
-	(``portals.parties.granted_users``, v1.866.0) is the one every customer page uses.
+	(``portals.parties.granted_users``, v1.869.0) is the one every customer page uses.
 	"""
 	if not customer:
 		return []

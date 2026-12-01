@@ -286,7 +286,7 @@ def portal_confirm_card_payment(stripe_payment, confirmation_token):
 	customers = get_portal_customers()
 	if not customer or customer not in customers:
 		frappe.throw(frappe._("You can only pay your own invoices."), frappe.PermissionError)
-	# The portal's history rule (v1.866.0) on the invoice this quote was for, checked again at the
+	# The portal's history rule (v1.869.0) on the invoice this quote was for, checked again at the
 	# charge: the price step checked it, and the cut-off may have moved since.
 	invoice = frappe.db.get_value("Stripe Payment", stripe_payment, "sales_invoice")
 	if invoice and not _portal_shows(invoice, customers):
@@ -458,7 +458,7 @@ def get_portal_customers(user: str | None = None) -> list[str]:
 	"""Customers linked to a portal user (via their Contact's dynamic links).
 
 	The user's Contacts, then their Customer links. Only Contacts that hold a Portal Access Grant for
-	this account count (``portals.parties.contacts_for_user``, v1.866.0): a portal account could once
+	this account count (``portals.parties.contacts_for_user``, v1.869.0): a portal account could once
 	create its own Contact naming any Customer, or be bound to one when staff typed its email onto it,
 	and every page that trusts this list (``/pay``, ``/pay-card``, the invoice PDF, ``/rentals``, ``/my-account``,
 	autopay) would then have served that customer's records.

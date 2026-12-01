@@ -57,9 +57,10 @@ def approve(name: str) -> dict:
 def retry(name: str) -> dict:
 	"""After a failure, or a run that never finished: try this pair again at the next scheduled
 	run. Read the build log and fix the cause first. Unlike Approve it does not send the release to
-	prod without the test site: when the test VM is down, the run holds it for Approve again. When
-	prod's code is ahead of its database (the failed run switched the code and did not finish its
-	migrate), the retry runs `upstream` again with the same tags."""
+	prod without the test site: when the test VM is down, the run holds it for Approve again. The
+	exception is an update that stopped on prod after it switched the code: the retry runs
+	`upstream` again there with the same tags, without the test stage, which ran when the update
+	started and cannot reproduce prod's half-finished state."""
 	doc = _load(name)
 	if doc.status not in rules.RETRYABLE:
 		frappe.throw(
