@@ -27,7 +27,7 @@ def _sees_all(user):
 def _customers_for_user(user):
 	"""Customers this portal user is a Contact for (via Contact dynamic links).
 
-	Only Contacts holding a Portal Access Grant for this account count (``portals.parties``, v1.866.0):
+	Only Contacts holding a Portal Access Grant for this account count (``portals.parties``, v1.869.0):
 	a portal account could once create its own Contact naming any Customer, or be bound to one by frappe
 	when staff typed its email onto that Contact, and with it read that customer's visits.
 	"""

@@ -21,6 +21,13 @@
 #       already in the database. `upstream` runs this check before its backup and again just
 #       before its migrate; infra/cloudbuild-deploy.yaml runs it before the deploy's backup.
 #
+#   bash bench_update.sh clear-mark
+#       Clears the mark `upstream` leaves in <bench>/upstream-auto/upstream-state (see
+#       mark_upstream), keeping the old line beside it as upstream-state.cleared. Only for a person
+#       who settled an update some other way: restored it from its backup onto other commits than
+#       the ones it started from, or finished it with `bench migrate` and `bench build`. It takes the
+#       bench's run lock, so it never clears the mark of an update that is running.
+#
 #   bash bench_update.sh state
 #   bash bench_update.sh record          (reads one JSON document on standard input)
 #   bash bench_update.sh health <since> [<baseline-until>]
@@ -28,14 +35,17 @@
 #       What infra/upstream_auto.py, the automatic update, asks a VM over ssh.
 #       `state` changes nothing. It reports the version and commit of frappe and erpnext on
 #       disk, their changes to tracked files (leaving out GENERATED_FILES), whether the bench's
-#       lock is free, and whether a migrate is running. Then it gives ERPNext's own answer:
+#       lock is free, and whether a migrate is running. It also reports the bench units'
+#       automatic restarts and uptime, where the last `upstream` got to (mark_upstream), and
+#       every app's `__version__`. Then it gives ERPNext's own answer:
 #       Platform Update Settings, the recent Platform Update records, the versions
 #       tabInstalled Application holds, whether the offsite backup is running, and the site's
 #       clock.
 #       `record` writes one Platform Update record, which may email. The JSON goes into a private
 #       file that is removed when the script ends; only that file's name reaches the command line.
 #       `health` asks the site's web workers for /api/method/ping (a few minutes of tries, for a
-#       restart that is still coming up) and /login. It checks one hashed bundle from assets.json,
+#       restart that is still coming up), watches the bench units for UPSTREAM_HEALTH_WATCH_S, then
+#       asks for the ping again and /login. It checks one hashed bundle from assets.json,
 #       on disk and through nginx. Then it asks ERPNext for the installed versions, the new kinds
 #       of Error Log since <since>, and the DocTypes deleted since then.
 #       Each prints `UPSTREAM-AUTO-JSON {...}` lines. All three need exactly one site on the bench,
@@ -60,6 +70,8 @@
 #                            up; default 36.
 #   UPSTREAM_HEALTH_WAIT_S   the seconds between those tries; default 5 (three minutes in all).
 #   UPSTREAM_HEALTH_NGINX_PORT  the port `health` fetches the hashed bundle from; default 80.
+#   UPSTREAM_HEALTH_WATCH_S  how long `health` watches the bench's units for a restart once the site
+#                            first answers; default 300.
 #
 # Two locks, both flock(1) (it ships in util-linux):
 #   <bench>/.deploy.lock     one run at a time on the bench. `upstream` holds it from before its
@@ -132,6 +144,15 @@ readonly AGENT=erpnext_enhancements.platform_updates.agent
 # are left out of that check and put back to the committed copy: after the backup, just before the
 # checkout (which would otherwise refuse to overwrite them), and again after the build.
 readonly GENERATED_FILES=(islands/yarn.lock)
+# The bench's systemd units whose restarts `state` and `health` read: frappe-bench.service always
+# (honcho before the gunicorn cutover, the umbrella after it) and the web unit once the production
+# units are installed (infra/docs/production-web-tier.md). Either one restarting by itself is the
+# 2026-12-01 crash loop: the development server segfaulted in pyarrow fifteen times, honcho took
+# both Redis instances down each time, and two deploys' migrates stopped partway.
+readonly BENCH_UNITS=(frappe-bench.service frappe-bench-frappe-web.service)
+# Where `upstream` marks how far it got, beside the record files.
+readonly UPSTREAM_STATE_NAME=upstream-state
+readonly APP_RE='^[a-z][a-z0-9_]*$'
 
 PROG=$(basename -- "${BASH_SOURCE[0]}")
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -142,6 +163,10 @@ RECORD_FILE=""
 SWITCHED=0
 declare -A TAGS=() WAS=()
 declare -a NOTES=()
+MARK_PHASE="" MARK_FRAPPE="" MARK_ERPNEXT="" MARK_AT="" MARK_WAS_FRAPPE="" MARK_WAS_ERPNEXT="" MARK_BACKUP=""
+# Set by mark_upstream when this run goes again over an unfinished update: its way back is the
+# first attempt's (upstream_failed prints it), not this run's commits and backup.
+RERUN=0 WAY_FRAPPE="" WAY_ERPNEXT="" WAY_BACKUP=""
 
 say() { printf '%s: %s\n' "$PROG" "$*"; }
 warn() { printf '%s: warning: %s\n' "$PROG" "$*" >&2; }
@@ -155,6 +180,7 @@ usage() {
 usage: bash $PROG backup
        bash $PROG upstream <frappe-tag> <erpnext-tag>    (release tags, for example v16.60.2 v16.60.0)
        bash $PROG redis
+       bash $PROG clear-mark
        bash $PROG state
        bash $PROG record < record.json
        bash $PROG health <since> [<baseline-until>]  (the site's clock, for example 2026-12-01T02:45:00)
@@ -221,11 +247,22 @@ list_runs() {
 
 # Keep the newest $KEEP runs in this script's own directory. Nothing else is looked at. The
 # new backup is already whole when this runs, so an older one that cannot be removed is a
-# warning, not a failed backup.
+# warning, not a failed backup. The backup an unfinished `upstream` names in its mark is kept
+# besides, and does not count among the $KEEP: it is the only copy of the database from before
+# that update, and every retry, and every deploy meanwhile, takes a backup of its own into this
+# same directory.
 prune() {
-	local root=$1 count i
-	local -a runs
-	mapfile -t runs < <(list_runs "$root")
+	local root=$1 count i name keep=""
+	local -a runs=()
+	read_mark
+	if [ "$MARK_PHASE" = started ]; then keep=$MARK_BACKUP; fi
+	while IFS= read -r name; do
+		if [ -n "$keep" ] && [ "$name" = "$keep" ]; then
+			say "keeping $name: the backup from before an unfinished update ($BENCH_DIR/upstream-auto/$UPSTREAM_STATE_NAME)"
+			continue
+		fi
+		runs+=("$name")
+	done < <(list_runs "$root")
 	count=${#runs[@]}
 	for ((i = 0; i < count - KEEP; i++)); do
 		say "removing older pre-migrate backup ${runs[i]}"
@@ -515,15 +552,97 @@ reset_generated() {
 	done
 }
 
+# The mark mark_upstream leaves, read into MARK_*: MARK_PHASE is "" when there is none, "unreadable"
+# when the file is not one, and otherwise started or finished, with the pair and the UTC time. A
+# started mark from this script also names the commits that update started from and the backup taken
+# before it (MARK_WAS_*, MARK_BACKUP); one from an older script does not.
+read_mark() {
+	local file=$BENCH_DIR/upstream-auto/$UPSTREAM_STATE_NAME phase="" frappe="" erpnext="" at="" was_f="" was_e="" backup=""
+	MARK_PHASE="" MARK_FRAPPE="" MARK_ERPNEXT="" MARK_AT="" MARK_WAS_FRAPPE="" MARK_WAS_ERPNEXT="" MARK_BACKUP=""
+	[ -f "$file" ] || return 0
+	read -r phase frappe erpnext at was_f was_e backup _ <"$file" || true
+	if ! { [[ $phase =~ ^(started|finished)$ ]] && [[ $frappe =~ $TAG_RE ]] && [[ $erpnext =~ $TAG_RE ]] && [[ $at =~ $RUN_RE ]]; }; then
+		MARK_PHASE=unreadable
+		return 0
+	fi
+	MARK_PHASE=$phase MARK_FRAPPE=$frappe MARK_ERPNEXT=$erpnext MARK_AT=$at
+	if [[ $was_f =~ ^[0-9a-f]{40}$ ]] && [[ $was_e =~ ^[0-9a-f]{40}$ ]]; then
+		MARK_WAS_FRAPPE=$was_f MARK_WAS_ERPNEXT=$was_e
+	fi
+	if [[ $backup =~ $RUN_RE ]]; then MARK_BACKUP=$backup; fi
+	return 0
+}
+
+# Mark how far an update got, for `state`: just before the code is switched,
+#   started <frappe-tag> <erpnext-tag> <UTC> <frappe commit before> <erpnext commit before> <backup run>
+# and "finished <frappe-tag> <erpnext-tag> <UTC>" once the build is done. A started line with no
+# finished one is an update that switched the code and stopped. That holds even when frappe had
+# already stamped the new versions into tabInstalled Application, which it does before after_migrate,
+# before the build and before this script's last steps, so comparing versions alone cannot see it.
+#
+# The commits and the backup are the way back. A run again over the same pair, while the code is
+# still on the switched commits, keeps the first attempt's, even when that backup is gone: its own
+# "before" is the half-finished state, and the first backup is the only copy of the database from
+# before the update (prune spares it). Such a run is a re-run (RERUN=1), and upstream_failed prints
+# the first attempt's way back. A run that starts from the commits the mark names (the earlier
+# attempt was restored) is a fresh start and marks its own. A mark that cannot be written is a
+# warning, never a failed update.
+mark_upstream() {
+	local dir=$BENCH_DIR/upstream-auto line was_f=${WAS[frappe]:-} was_e=${WAS[erpnext]:-} backup=${LAST_BACKUP##*/}
+	if [ ! -d "$dir" ] && ! mkdir -m 700 -- "$dir" 2>/dev/null; then
+		warn "could not create $dir, so this update's progress is not marked"
+		return 0
+	fi
+	line="$1 ${TAGS[frappe]} ${TAGS[erpnext]} $(date -u +%Y%m%dT%H%M%SZ)"
+	if [ "$1" = started ]; then
+		read_mark
+		if [ "$MARK_PHASE" = started ] && [ "$MARK_FRAPPE" = "${TAGS[frappe]}" ] && [ "$MARK_ERPNEXT" = "${TAGS[erpnext]}" ] &&
+			[ -n "$MARK_WAS_FRAPPE" ] && { [ "$MARK_WAS_FRAPPE" != "$was_f" ] || [ "$MARK_WAS_ERPNEXT" != "$was_e" ]; }; then
+			say "a run again over an unfinished update: keeping its first attempt's commits and backup as the way back"
+			was_f=$MARK_WAS_FRAPPE was_e=$MARK_WAS_ERPNEXT backup=$MARK_BACKUP
+			RERUN=1 WAY_FRAPPE=$MARK_WAS_FRAPPE WAY_ERPNEXT=$MARK_WAS_ERPNEXT WAY_BACKUP=$MARK_BACKUP
+		fi
+		line+=" ${was_f:--} ${was_e:--} ${backup:--}"
+	fi
+	printf '%s\n' "$line" >"$dir/$UPSTREAM_STATE_NAME" || warn "could not write $dir/$UPSTREAM_STATE_NAME"
+}
+
+# A person's way to settle a mark by hand (see the header). The old line stays beside it.
+clear_mark() {
+	local file=$BENCH_DIR/upstream-auto/$UPSTREAM_STATE_NAME
+	check_bench
+	acquire_run_lock
+	if [ ! -f "$file" ]; then
+		say "there is no mark to clear ($file)"
+		return 0
+	fi
+	say "clearing the mark: $(head -c 300 -- "$file")"
+	mv -f -- "$file" "$file.cleared" || die "could not move $file aside; nothing was changed"
+	say "cleared; the old line is in $file.cleared"
+}
+
 upstream_failed() {
-	local app
+	local app root=${LAST_BACKUP%/*} gone=""
 	{
 		say "UPSTREAM UPDATE FAILED after the code was switched; the bench was not restarted."
-		say "the database backup taken before the switch is in $LAST_BACKUP"
-		for app in "${UPSTREAM_APPS[@]}"; do
-			say "$app was at commit ${WAS[$app]:-unknown} before this run"
-		done
-		say "to go back, follow 'Restore a pre-migrate backup' in infra/README.md"
+		if [ "$RERUN" -eq 1 ]; then
+			# This run's own "before" is the half-finished state: never print it as the way back.
+			say "this was a run again over an unfinished update; the way back is still its first attempt's:"
+			if [ -n "$WAY_BACKUP" ]; then
+				[ -d "$root/$WAY_BACKUP" ] || gone=" (no longer there)"
+				say "the database backup taken before the first attempt's switch is in $root/$WAY_BACKUP$gone"
+			else
+				say "the mark names no backup from before the first attempt"
+			fi
+			say "frappe was at commit $WAY_FRAPPE and erpnext at commit $WAY_ERPNEXT before the first attempt"
+			say "this run's own backup, $LAST_BACKUP, was taken during the re-run, of the half-migrated database: it is no way back"
+		else
+			say "the database backup taken before the switch is in $LAST_BACKUP"
+			for app in "${UPSTREAM_APPS[@]}"; do
+				say "$app was at commit ${WAS[$app]:-unknown} before this run"
+			done
+		fi
+		say "to go back, follow 'Restoring a pre-migrate backup' in infra/README.md"
 	} >&2
 }
 
@@ -559,6 +678,7 @@ upstream() {
 
 	take_backup
 
+	mark_upstream started
 	SWITCHED=1
 	for app in "${UPSTREAM_APPS[@]}"; do
 		tag=${TAGS[$app]}
@@ -572,6 +692,7 @@ upstream() {
 	run bench --site all migrate
 	run bench build
 	for app in "${UPSTREAM_APPS[@]}"; do reset_generated "apps/$app"; done
+	mark_upstream finished
 	SWITCHED=0
 	say "frappe ${TAGS[frappe]} and erpnext ${TAGS[erpnext]} are installed and migrated."
 	say "restart the bench now: sudo systemctl restart frappe-bench"
@@ -643,6 +764,69 @@ migrate_busy() {
 	fi
 }
 
+# The bench's units as a JSON array: each one's state, its automatic restarts (NRestarts, which a
+# start by hand or by a deploy sets back to 0) and how long it has been up. A value that cannot be
+# read is -1, and the run treats that as closed.
+units_json() {
+	local unit load active restarts entered now out=""
+	if ! command -v systemctl >/dev/null; then
+		printf '[]'
+		return 0
+	fi
+	now=$(date +%s)
+	for unit in "${BENCH_UNITS[@]}"; do
+		load=$(systemctl show -p LoadState --value -- "$unit" 2>/dev/null) || continue
+		[ "$load" = loaded ] || continue
+		active=$(systemctl show -p ActiveState --value -- "$unit" 2>/dev/null) || active=unknown
+		restarts=$(systemctl show -p NRestarts --value -- "$unit" 2>/dev/null) || restarts=""
+		entered=$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value -- "$unit" 2>/dev/null) || entered=""
+		entered=${entered#@}
+		if ! [[ $entered =~ ^[0-9]+$ ]]; then
+			entered=$(date -d "$(systemctl show -p ActiveEnterTimestamp --value -- "$unit" 2>/dev/null)" +%s 2>/dev/null) || entered=""
+		fi
+		[[ $active =~ ^[a-z-]+$ ]] || active=unknown
+		[[ $restarts =~ ^[0-9]+$ ]] || restarts=-1
+		if [[ $entered =~ ^[0-9]+$ ]] && [ "$entered" -gt 0 ] && [ "$entered" -le "$now" ]; then
+			entered=$((now - entered))
+		else
+			entered=-1
+		fi
+		out+="${out:+,}{\"unit\":\"$unit\",\"active\":\"$active\",\"restarts\":$restarts,\"active_for_s\":$entered}"
+	done
+	printf '[%s]' "$out"
+}
+
+# Where the last `upstream` got to, from mark_upstream, as a JSON object ({} when it never ran).
+# Every value has passed read_mark's pattern for it, so none can break the JSON.
+upstream_json() {
+	read_mark
+	case $MARK_PHASE in
+	"") printf '{}' ;;
+	unreadable) printf '{"phase":"unreadable"}' ;;
+	*)
+		printf '{"phase":"%s","frappe":"%s","erpnext":"%s","at":"%s","was_frappe":"%s","was_erpnext":"%s","backup":"%s"}' \
+			"$MARK_PHASE" "$MARK_FRAPPE" "$MARK_ERPNEXT" "$MARK_AT" "$MARK_WAS_FRAPPE" "$MARK_WAS_ERPNEXT" "$MARK_BACKUP"
+		;;
+	esac
+}
+
+# Every app's version as its code declares it (`__version__`), as a JSON object. The run compares
+# each with what tabInstalled Application holds, so a deploy whose migrate stopped partway (as on
+# 2026-12-01, when prod ran 1.851.0's code on a database still at 1.849.1) is seen, not only an
+# update of frappe or erpnext.
+versions_json() {
+	local path app line out="" re="[\"']([0-9A-Za-z.+-]+)[\"']"
+	for path in "$BENCH_DIR"/apps/*/; do
+		app=${path%/}
+		app=${app##*/}
+		[[ $app =~ $APP_RE ]] || continue
+		line=$(grep -m1 -E "^__version__ *= *[\"'][0-9A-Za-z.+-]+[\"']" "apps/$app/$app/__init__.py" 2>/dev/null) || continue
+		[[ $line =~ $re ]] || continue
+		out+="${out:+,}\"$app\":\"${BASH_REMATCH[1]}\""
+	done
+	printf '{%s}' "$out"
+}
+
 # Read-only. The bench's own state as one JSON line, then ERPNext's. The locks are only looked at:
 # each held for an instant and let go before anything else runs.
 state() {
@@ -657,11 +841,12 @@ state() {
 	fi
 	exec 7>&-
 	busy=$(migrate_busy "$site")
-	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s}}\n' \
+	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s},"units":%s,"upstream":%s,"versions":%s}\n' \
 		"$MARKER" "$site" "$lock" "$busy" \
 		"$(app_version_or_blank frappe)" "$(app_commit_or_blank frappe)" \
 		"$(app_version_or_blank erpnext)" "$(app_commit_or_blank erpnext)" \
-		"$(dirty_json frappe)" "$(dirty_json erpnext)"
+		"$(dirty_json frappe)" "$(dirty_json erpnext)" \
+		"$(units_json)" "$(upstream_json)" "$(versions_json)"
 	run bench --site "$site" execute "$AGENT.state"
 }
 
@@ -688,10 +873,15 @@ record() {
 }
 
 # The web checks, then ERPNext's own. The 2026-11-23 outage answered the ping and read the
-# database while every page, /login included, errored, so the ping alone is not enough:
-#   - /api/method/ping and /login from the web workers, asked directly on the address bench's
-#     config gives them (127.0.0.1:webserver_port, infra/configs/gunicorn.conf.py) with the site's
-#     name as the host, a few minutes of tries for a restart that is still coming up;
+# database while every page, /login included, errored, and the 2026-12-01 crash loop answered
+# between its crashes, so neither a ping nor one look is enough:
+#   - /api/method/ping from the web workers, asked directly on the address bench's config gives
+#     them (127.0.0.1:webserver_port: gunicorn's bind after the cutover, infra/configs/gunicorn.conf.py,
+#     and `bench serve` under honcho before it) with the site's name as the host, a few minutes of
+#     tries for a restart that is still coming up;
+#   - then a watch of UPSTREAM_HEALTH_WATCH_S seconds (default 300) over the bench's units: their
+#     restart counts and uptimes before and after, so a crash loop shows;
+#   - then the ping again and /login;
 #   - one hashed bundle named in sites/assets/assets.json: on disk (the build ran) and served by
 #     nginx (127.0.0.1:UPSTREAM_HEALTH_NGINX_PORT, default 80).
 # <baseline_until>, when given, ends the 7 days of Error Log that count as already known: a retry
@@ -699,7 +889,7 @@ record() {
 health() {
 	[ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
 	local since=$1 baseline=${2:-} site port nginx_port code=000 login=000 tries=0 max wait_s
-	local asset status=000 on_disk=false python=$BENCH_DIR/env/bin/python
+	local asset status=000 on_disk=false python=$BENCH_DIR/env/bin/python watch_s waited=0 step before after
 	[[ $since =~ $SINCE_RE ]] || die "the time '$since' is not like 2026-12-01T02:45:00"
 	if [ -n "$baseline" ] && ! [[ $baseline =~ $SINCE_RE ]]; then
 		die "the time '$baseline' is not like 2026-12-01T02:45:00"
@@ -707,6 +897,8 @@ health() {
 	max=${UPSTREAM_HEALTH_TRIES:-36}
 	wait_s=${UPSTREAM_HEALTH_WAIT_S:-5}
 	nginx_port=${UPSTREAM_HEALTH_NGINX_PORT:-80}
+	watch_s=${UPSTREAM_HEALTH_WATCH_S:-300}
+	[[ $watch_s =~ ^[0-9]+$ ]] || die "UPSTREAM_HEALTH_WATCH_S must be a whole number of seconds"
 	[[ $max =~ ^[1-9][0-9]*$ ]] || die "UPSTREAM_HEALTH_TRIES must be a whole number above 0"
 	[[ $wait_s =~ ^[0-9]+$ ]] || die "UPSTREAM_HEALTH_WAIT_S must be a whole number of seconds"
 	[[ $nginx_port =~ ^[0-9]+$ ]] || die "UPSTREAM_HEALTH_NGINX_PORT must be a port number"
@@ -726,6 +918,18 @@ health() {
 		if [ "$tries" -lt "$max" ]; then sleep "$wait_s"; fi
 	done
 	if [ "$code" = 200 ]; then
+		before=$(units_json)
+		while [ "$waited" -lt "$watch_s" ]; do
+			step=$((watch_s - waited))
+			if [ "$step" -gt 15 ]; then step=15; fi
+			sleep "$step"
+			waited=$((waited + step))
+		done
+		after=$(units_json)
+		printf '%s{"kind":"units","watched_s":%d,"before":%s,"after":%s}\n' "$MARKER" "$waited" "$before" "$after"
+		code=$(run curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: $site" \
+			"http://127.0.0.1:$port/api/method/ping" || true)
+		[[ $code =~ ^[0-9]{3}$ ]] || code=000
 		login=$(run curl -s -o /dev/null -w '%{http_code}' --max-time 30 -H "Host: $site" \
 			"http://127.0.0.1:$port/login" || true)
 		[[ $login =~ ^[0-9]{3}$ ]] || login=000
@@ -802,6 +1006,10 @@ main() {
 		[ "$#" -eq 1 ] || usage
 		check_bench
 		check_redis "nothing was changed"
+		;;
+	clear-mark)
+		[ "$#" -eq 1 ] || usage
+		clear_mark
 		;;
 	state)
 		[ "$#" -eq 1 ] || usage

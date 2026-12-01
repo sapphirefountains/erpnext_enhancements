@@ -819,7 +819,7 @@ class TestLeaderboardsNeverMix(unittest.TestCase):
 				_Dict(name="CON-2", user="rival@example.com", owner="Administrator"),
 			]
 		)
-		# Since portals v1.866.0 a Contact ties a login to its Customer only with a Portal Access Grant
+		# Since portals v1.869.0 a Contact ties a login to its Customer only with a Portal Access Grant
 		# (portals.parties.granted_users): both clients were given access the normal way.
 		_table("Portal Access Grant").extend(
 			[

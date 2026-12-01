@@ -197,7 +197,7 @@ def grant_portal_access(contact, send_welcome_email=0):
 			alert=True,
 		)
 
-	# Every portal account gets its access through one grant (portals.access, v1.866.0), which also
+	# Every portal account gets its access through one grant (portals.access, v1.869.0), which also
 	# binds this Contact's user; nothing else may bind it (portals.parties.keep_portal_binding_explicit).
 	from erpnext_enhancements.portals.access import grant_portal_access
 
@@ -256,7 +256,7 @@ def portal_users_for_customer(customer):
 	"""Logins that see ``customer`` through a granted Contact, deduplicated.
 
 	Only accounts holding a Portal Access Grant on a Contact linked to this Customer count
-	(``portals.parties.granted_users``, v1.866.0), the same rule every customer page uses: a Contact
+	(``portals.parties.granted_users``, v1.869.0), the same rule every customer page uses: a Contact
 	bound to a login by data entry alone is not that login's company.
 	"""
 	from erpnext_enhancements.portals.parties import granted_users

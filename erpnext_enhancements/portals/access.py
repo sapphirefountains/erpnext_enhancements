@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The one way a portal account gets access: an explicit grant per Contact and party (portals, v1.866.0).
+"""The one way a portal account gets access: an explicit grant per Contact and party (portals, v1.869.0).
 
 **Why a grant.** A portal account sees the records of the Customers (or Suppliers) it may see. The
 first version of this module trusted any staff-made Contact whose ``user`` was the account. But

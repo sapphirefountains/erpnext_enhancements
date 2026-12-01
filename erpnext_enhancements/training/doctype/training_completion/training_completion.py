@@ -189,7 +189,7 @@ def _customer_for_user(user):
 	"""
 	if not user:
 		return None
-	# Only a Customer this account holds a Portal Access Grant for counts (portals.parties, v1.866.0):
+	# Only a Customer this account holds a Portal Access Grant for counts (portals.parties, v1.869.0):
 	# a portal account could once create its own Contact naming any Customer, or be bound to one when
 	# staff typed its email onto it.
 	from erpnext_enhancements.portals.parties import parties_for_user

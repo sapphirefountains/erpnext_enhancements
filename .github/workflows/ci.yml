@@ -4561,7 +4561,7 @@ jobs:
       # rows are pinned whole, since they replace the doctype's standard permissions.
       - name: Portal hardening (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_portal_hardening -v
-      # Customer portal step 1 (portals, v1.866.0). EXECUTED against a frappe stub (own step: it
+      # Customer portal step 1 (portals, v1.869.0). EXECUTED against a frappe stub (own step: it
       # installs and removes the stub). A portal account (Website User) on any of ERPNext's stock
       # portal pages, the DocType-named list and print routes, /printview, /list or /portal is sent
       # to /my-account, staff and guests never are, and it never competes with the web-form guard;

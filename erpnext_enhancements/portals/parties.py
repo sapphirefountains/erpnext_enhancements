@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Which Contacts tie a portal account to its Customers, and who may write them (portals, v1.866.0).
+"""Which Contacts tie a portal account to its Customers, and who may write them (portals, v1.869.0).
 
 Every customer page in this app answers "whose records" the same way: the signed-in account's
 Contacts, then those Contacts' Customer links. That is only as safe as the Contacts it reads. Two

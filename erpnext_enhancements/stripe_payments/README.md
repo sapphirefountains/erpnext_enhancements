@@ -621,7 +621,7 @@ tests silently as nothing.
 - **WI-040** — payout ingestion
 - **WI-055 / OD-7** — surcharging (Phase 2)
 
-## The portal's invoice history rule (v1.866.0)
+## The portal's invoice history rule (v1.869.0)
 
 `/pay` lists, and `/pay-card`, `portal_create_payment` and `portal_invoice_pdf` accept, only the
 invoices the customer portal shows (`portals.customer`, commerce plan D17): from Portal Access

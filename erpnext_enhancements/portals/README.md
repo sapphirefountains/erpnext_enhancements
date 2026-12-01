@@ -4,7 +4,7 @@ Accounts for Sapphire's customers and suppliers on `erp.sapphirefountains.com`, 
 their own records. The plan, and Nik's picks of 2026-12-01, are in
 [`docs/portals/plan.md`](../../docs/portals/plan.md). The ERPNext tracker is TASK-2026-03337.
 
-**Step C1 (v1.866.0) is the customer account. Step S1 is the supplier's quote requests:** a
+**Step C1 (v1.869.0) is the customer account. Step S1 is the supplier's quote requests:** a
 supplier answers Requests for Quotation on `/supplier`. Next is S2, their purchase orders and bill
 status. Nothing in this module is open to guests.
 
