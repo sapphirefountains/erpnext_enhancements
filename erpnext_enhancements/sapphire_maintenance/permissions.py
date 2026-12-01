@@ -27,12 +27,13 @@ def _sees_all(user):
 def _customers_for_user(user):
 	"""Customers this portal user is a Contact for (via Contact dynamic links).
 
-	Only Contacts staff or the system made count (``portals.parties``, v1.866.0): a portal account
-	could once create its own Contact naming any Customer, and with it read that customer's visits.
+	Only Contacts holding a Portal Access Grant for this account count (``portals.parties``, v1.866.0):
+	a portal account could once create its own Contact naming any Customer, or be bound to one by frappe
+	when staff typed its email onto that Contact, and with it read that customer's visits.
 	"""
 	from erpnext_enhancements.portals.parties import contacts_for_user, linked
 
-	return linked(contacts_for_user(user, by_email=False))
+	return linked(contacts_for_user(user))
 
 
 def get_permission_query_conditions(user=None):

@@ -217,14 +217,15 @@ def grant_portal_access(contact, send_welcome_email=0):
 			alert=True,
 		)
 
-	user_name, created = _ensure_website_user(doc, email, send_welcome_email)
-	role_granted = _grant_role(user_name)
+	# Every portal account gets its access through one grant (portals.access, v1.866.0), which also
+	# binds this Contact's user; nothing else may bind it (portals.parties.keep_portal_binding_explicit).
+	from erpnext_enhancements.portals.access import grant_portal_access
 
-	if not doc.user:
-		# The join the rest of the module resolves customers through. Written with
-		# db_set rather than a full save so granting access to a contact that fails
-		# some unrelated validation still works.
-		doc.db_set("user", user_name, update_modified=False)
+	created = not frappe.db.exists("User", email)
+	user_name = grant_portal_access(doc.name, "Training")
+	if not user_name:
+		frappe.throw(_("{0} can't be given portal access.").format(email))
+	role_granted = _grant_role(user_name)
 
 	return {
 		"user": user_name,
@@ -272,26 +273,15 @@ def customer_for_user(user):
 
 
 def portal_users_for_customer(customer):
-	"""Logins of every Contact linked to ``customer``, deduplicated.
+	"""Logins that see ``customer`` through a granted Contact, deduplicated.
 
-	Contacts with no login are skipped rather than reported: a client's contact
-	list is full of people who will never take a course, and listing them as
-	untrained learners would make the report unreadable.
+	Only accounts holding a Portal Access Grant on a Contact linked to this Customer count
+	(``portals.parties.granted_users``, v1.866.0), the same rule every customer page uses: a Contact
+	bound to a login by data entry alone is not that login's company.
 	"""
-	if not customer:
-		return []
-	contacts = frappe.get_all(
-		"Dynamic Link",
-		filters={"parenttype": "Contact", "link_doctype": "Customer", "link_name": customer},
-		pluck="parent",
-	)
-	if not contacts:
-		return []
-	return [
-		u
-		for u in frappe.get_all("Contact", filters={"name": ["in", contacts]}, pluck="user")
-		if u
-	]
+	from erpnext_enhancements.portals.parties import granted_users
+
+	return granted_users(customer)
 
 
 def _resolve_customer_scope(customer):

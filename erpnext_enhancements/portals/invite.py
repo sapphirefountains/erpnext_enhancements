@@ -4,9 +4,9 @@
 """Invite a customer's contact to the customer portal (portals step 1, Nik's pick 2026-12-01).
 
 A staff member presses **Invite to customer portal** on a Contact. That makes (or reuses) the
-person's portal account through ``portal_login.ensure_portal_user`` (a Website User holding only the
-Customer role, no welcome email, the Contact linked) and emails them an invitation from the shared
-email shell. Before this, a customer got an account only by signing an events agreement.
+person's portal account and gives it access through this Contact, with a Portal Access Grant
+(``portals.access.grant_portal_access``: a Website User holding only its party roles, no welcome email,
+the Contact bound), and emails them an invitation from the shared email shell. Before this, a customer got an account only by signing an events agreement.
 
 Every refusal is a rule, checked on the server whatever the form showed:
 
@@ -16,14 +16,14 @@ Every refusal is a rule, checked on the server whatever the form showed:
 * **Who may press it:** :data:`INVITE_ROLES`, and only with write permission on that Contact.
 * **The Contact must be linked to a Customer** and carry an email address. The account shows every
   Customer the Contact is linked to, so the confirmation lists them before anything is sent.
-* **Never a staff address.** ``ensure_portal_user`` already refuses to touch a System User; this
-  says so instead of failing quietly. An emailed sign-in link can never open a staff account
+* **Never a staff address.** The grant already refuses to touch a System User; this says so instead
+  of failing quietly. An emailed sign-in link can never open a staff account
   (``portal_login``), so a staff address could not use the invitation anyway.
 * **ERPNext's own portal door stays shut** (:func:`second_door_open`): no ``Portal User`` row and no
-  Payment Gateway Account, and the Contact was not made by a portal account.
+  Payment Gateway Account, and staff or the system made the Contact.
 * **One sign-in per Contact, one Contact per email.** A Contact whose ``user`` is already another
   account is refused rather than re-pointed, and so is an email that sits on more than one Contact
-  (``ensure_portal_user`` links the Contact it finds by email, which could be the other one).
+  (frappe binds a Contact's blank ``user`` to the User with that email, which could be the other one).
 * **A disabled portal account stays disabled.** Enabling it again is a decision made in the Desk.
 
 Both endpoints declare ``methods=``: the preview is a read (GET), the invite a write (POST). Neither
@@ -36,7 +36,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import get_url, validate_email_address
 
 from erpnext_enhancements.portals.customer import get_settings
-from erpnext_enhancements.portals.parties import contacts_for_user, linked, portal_owned
+from erpnext_enhancements.portals.parties import contacts_for_user, linked, untrusted_owners
 
 #: Staff roles that may invite a customer's contact once invitations are open.
 INVITE_ROLES = frozenset({"System Manager", "Sales Manager", "Accounts Manager"})
@@ -113,15 +113,15 @@ def check_invite(contact_name):
 		return door, details
 	if not customers:
 		return _("This contact is not linked to a customer. Link it to the customer first."), details
-	if portal_owned({contact.get("owner")}):
+	if untrusted_owners({contact.get("owner")}):
 		return _(
-			"This contact was made by a portal account, so it can't give access. Make a new contact for the person."
+			"This contact wasn't made by staff, so it can't give access. Make a new contact for the person."
 		), details
 	if not email or not validate_email_address(email):
 		return _("This contact has no valid email address. Add one first."), details
 
-	# ensure_portal_user links the Contact it finds by this email. With the email on two Contacts it
-	# could link the other one, so the person merges them first.
+	# frappe binds a Contact's blank user to the User with this email. With the email on two Contacts
+	# the account could end up on the other one too, so the person merges them first.
 	holders = set(
 		frappe.get_all("Contact Email", filters={"email_id": email, "parenttype": "Contact"}, pluck="parent")
 	)
@@ -178,13 +178,10 @@ def invite_contact(contact):
 	if problem:
 		frappe.throw(problem)
 
-	from erpnext_enhancements.portal_login import ensure_portal_user
+	from erpnext_enhancements.portals.access import grant_portal_access
 
 	doc = frappe.get_doc("Contact", details.contact)
-	full_name = " ".join(filter(None, [doc.get("first_name"), doc.get("last_name")])) or None
-	user = None
-	for customer in details.customers:
-		user = ensure_portal_user(customer, details.email, full_name) or user
+	user = grant_portal_access(details.contact, "Invite")
 	if not user:
 		frappe.throw(_("The portal account could not be made for {0}.").format(details.email))
 

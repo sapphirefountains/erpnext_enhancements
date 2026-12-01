@@ -625,7 +625,7 @@ tests silently as nothing.
 
 `/pay` lists, and `/pay-card`, `portal_create_payment` and `portal_invoice_pdf` accept, only the
 invoices the customer portal shows (`portals.customer`, commerce plan D17): from Portal Access
-Settings' **Customers See Invoices From** once Accounts sets it, and until then none that came from
+Settings' **Customers See Invoices From** once Nik enters the date Accounts reconciled, and until then none that came from
 QuickBooks. The check runs after each endpoint's own ownership check (`core.api._portal_shows`) and
 refuses with the same answer, so a hidden invoice cannot be paid or opened by typing its number. See
 [`portals/README.md`](../portals/README.md).

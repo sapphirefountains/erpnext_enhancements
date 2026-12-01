@@ -45,6 +45,7 @@ STUBBED = (
 	"frappe.model.document",
 )
 MODULES = (
+	"erpnext_enhancements.portals.access",
 	"erpnext_enhancements.portals.parties",
 	"erpnext_enhancements.portals.route_guard",
 	"erpnext_enhancements.portals.setup",
@@ -107,8 +108,15 @@ def _install_stub():
 			columns=set(),
 			raise_single=False,
 			counts={},  # doctype -> frappe.db.count answer
+			exists=lambda doctype, filters: False,
+			inserted=[],
+			saved=[],
+			msgs=[],
 		)
+		frappe.flags.clear()
+		frappe.form_dict = {}
 
+	frappe.flags = Dict()
 	frappe.reset = reset
 	reset()
 
@@ -140,6 +148,8 @@ def _install_stub():
 		def get_value(self, doctype, name, fields=None, as_dict=False):
 			if doctype == "User":
 				row = frappe.state.users.get(name)
+				if isinstance(fields, str):
+					return row.get(fields) if row else None
 				return Dict(name=name, **row) if row else None
 			if doctype == "Customer":
 				return {"CUST-1": "Fountain Co", "CUST-2": "Plaza Co"}.get(name)
@@ -147,6 +157,9 @@ def _install_stub():
 
 		def table_exists(self, doctype):
 			return doctype in frappe.state.tables
+
+		def exists(self, doctype, filters=None):
+			return frappe.state.exists(doctype, filters)
 
 		def count(self, doctype, filters=None):
 			answer = frappe.state.counts.get(doctype, 0)
@@ -166,13 +179,26 @@ def _install_stub():
 			raise PermissionError("no write")
 		return frappe.state.has_permission
 
+	class Inserted(Dict):
+		def insert(self, ignore_permissions=False, **kw):
+			self.setdefault("name", self.get("email") or f"NEW-{len(frappe.state.inserted) + 1}")
+			frappe.state.inserted.append(
+				dict(self, ignore_permissions=ignore_permissions or self.flags.ignore_permissions)
+			)
+			return self
+
 	def get_doc(doctype, name=None):
+		if isinstance(doctype, dict):
+			doc = Inserted(doctype)
+			doc["flags"] = types.SimpleNamespace(ignore_permissions=False, no_welcome_mail=False)
+			return doc
 		return frappe.state.docs[(doctype, name)]
 
 	def log_error(title=None, message=None, **kw):
 		frappe.state.logged.append(title)
 
 	frappe.throw = throw
+	frappe.msgprint = lambda message=None, *a, **k: frappe.state.msgs.append(message)
 	frappe.whitelist = lambda **kw: (lambda fn: fn)
 	frappe.get_cached_value = get_cached_value
 	frappe.get_all = get_all
@@ -194,6 +220,7 @@ def _install_stub():
 	utils.fmt_money = lambda amount, currency=None, **kw: f"${amount:,.2f}"
 	utils.get_url = lambda path="": "https://erp.example.com" + path
 	utils.validate_email_address = lambda email, throw=False: email if "@" in (email or "") else ""
+	utils.now_datetime = lambda: datetime.datetime(2026, 12, 1, 12, 0)
 
 	rate_limiter = types.ModuleType("frappe.rate_limiter")
 	rate_limiter.rate_limit = lambda **kw: (lambda fn: fn)
@@ -228,26 +255,20 @@ def _install_stub():
 	):
 		sys.modules[name] = module
 
-	# portal_login and email_style are real modules with their own suites; invite.py reaches them
-	# only inside invite_contact, so light stand-ins keep this suite on its own stub.
-	portal_login = types.ModuleType("erpnext_enhancements.portal_login")
-
-	def ensure_portal_user(customer, email, full_name=None):
-		frappe.state.calls.append(("ensure_portal_user", customer, email, full_name))
-		return frappe.state.get("ensured_user", email)
-
-	portal_login.ensure_portal_user = ensure_portal_user
+	# email_style is a real module with its own suite; invite.py reaches it only inside invite_contact,
+	# so a light stand-in keeps this suite on its own stub. portal_login is the real module.
 	email_style = types.ModuleType("erpnext_enhancements.email_style")
 	email_style.render = lambda template, context=None, **kw: {"template": template, "context": context, **kw}
-	sys.modules["erpnext_enhancements.portal_login"] = portal_login
 	sys.modules["erpnext_enhancements.email_style"] = email_style
 	return frappe
 
 
 def setUpModule():
-	global frappe_stub, parties, route_guard, setup, customer, invite
+	global frappe_stub, access, parties, portal_login, route_guard, setup, customer, invite
 	frappe_stub = _install_stub()
 	parties = importlib.import_module("erpnext_enhancements.portals.parties")
+	access = importlib.import_module("erpnext_enhancements.portals.access")
+	portal_login = importlib.import_module("erpnext_enhancements.portal_login")
 	route_guard = importlib.import_module("erpnext_enhancements.portals.route_guard")
 	setup = importlib.import_module("erpnext_enhancements.portals.setup")
 	customer = importlib.import_module("erpnext_enhancements.portals.customer")
@@ -794,6 +815,16 @@ class TestInvite(unittest.TestCase):
 			return []
 
 		frappe_stub.state.get_all = get_all
+		self._real_grant = access.grant_portal_access
+
+		def grant(contact, source):
+			frappe_stub.state.calls.append(("grant", contact, source))
+			return frappe_stub.state.get("ensured_user", "pat@example.com")
+
+		access.grant_portal_access = grant
+
+	def tearDown(self):
+		access.grant_portal_access = self._real_grant
 
 	def _problem(self):
 		return invite.check_invite("CONT-1")[0]
@@ -875,13 +906,9 @@ class TestInvite(unittest.TestCase):
 			result,
 			{"user": "pat@example.com", "email": "pat@example.com", "customers": ["Fountain Co", "Plaza Co"]},
 		)
-		ensured = [c for c in frappe_stub.state.calls if c[0] == "ensure_portal_user"]
+		# One grant, on exactly this Contact: the account then sees both of its customers.
 		self.assertEqual(
-			ensured,
-			[
-				("ensure_portal_user", "CUST-1", "pat@example.com", "Pat Lee"),
-				("ensure_portal_user", "CUST-2", "pat@example.com", "Pat Lee"),
-			],
+			[c for c in frappe_stub.state.calls if c[0] == "grant"], [("grant", "CONT-1", "Invite")]
 		)
 		(sent,) = frappe_stub.state.sent
 		self.assertEqual(sent["recipients"], ["pat@example.com"])
@@ -899,7 +926,7 @@ class TestInvite(unittest.TestCase):
 		with self.assertRaises(Thrown):
 			invite.invite_contact("CONT-1")
 		self.assertEqual(frappe_stub.state.sent, [])
-		self.assertEqual([c for c in frappe_stub.state.calls if c[0] == "ensure_portal_user"], [])
+		self.assertEqual([c for c in frappe_stub.state.calls if c[0] == "grant"], [])
 
 	def test_no_account_no_email(self):
 		frappe_stub.state.ensured_user = None
@@ -969,7 +996,7 @@ class TestSettingsDoctype(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------------------------
-# Who may tie an account to a Customer (the independent review's finding 1)
+# Who may tie an account to a Customer (the two independent reviews of #1538)
 # ---------------------------------------------------------------------------------------------
 
 
@@ -992,20 +1019,28 @@ class Doc(Dict):
 USERS = {
 	"buyer@example.com": {"user_type": "Website User", "enabled": 1},
 	"staff@sapphirefountains.com": {"user_type": "System User", "enabled": 1},
+	"left@sapphirefountains.com": {"user_type": "System User", "enabled": 0},
+	"selfservice@example.com": {"user_type": "Employee Self Service", "enabled": 1},
 }
 
 
-class TestPortalAccountsNeverWriteParties(unittest.TestCase):
-	"""Layer 1: the All role may create Contacts and Addresses on production; a portal account may not."""
+def _users_get_all(filters):
+	wanted = filters["user_type"]
+	return [n for n in filters["name"][1] if frappe_stub.state.users.get(n, {}).get("user_type") == wanted]
+
+
+class TestOnlyStaffWriteParties(unittest.TestCase):
+	"""Rule 1: the All role may create Contacts and Addresses on production; only staff may."""
 
 	def setUp(self):
 		frappe_stub.reset()
 		frappe_stub.state.users = dict(USERS)
 
-	def test_a_portal_account_or_guest_is_refused_every_write(self):
-		for user in ("buyer@example.com", "Guest"):
+	def test_anyone_but_staff_is_refused_every_write(self):
+		for user in ("buyer@example.com", "Guest", "selfservice@example.com", "nobody@example.com", None):
 			for ptype in ("create", "write", "delete", "submit", "cancel", "amend", "share"):
 				with self.subTest(user=user, ptype=ptype):
+					frappe_stub.session = types.SimpleNamespace(user=user or "Guest")
 					self.assertIs(parties.has_permission(Doc(doctype="Contact"), ptype, user), False)
 
 	def test_reads_and_staff_are_left_to_the_role_permissions(self):
@@ -1024,13 +1059,14 @@ class TestPortalAccountsNeverWriteParties(unittest.TestCase):
 		self.assertIs(parties.has_permission(Doc(doctype="Contact"), "create"), False)
 
 	def test_the_validate_wall_refuses_a_portal_save(self):
-		frappe_stub.session = types.SimpleNamespace(user="buyer@example.com")
-		with self.assertRaises(PermissionError):
-			parties.refuse_portal_writes(Doc(doctype="Contact"))
+		for user in ("buyer@example.com", "selfservice@example.com"):
+			frappe_stub.session = types.SimpleNamespace(user=user)
+			with self.subTest(user=user), self.assertRaises(PermissionError):
+				parties.refuse_portal_writes(Doc(doctype="Contact"))
 
 	def test_the_validate_wall_lets_system_saves_through(self):
-		# An events agreement's signer, a web buyer, a staff invite and frappe's own User-to-Contact
-		# sync all save with ignore_permissions, which no request parameter can set.
+		# A signer's Contact, a web buyer, a grant and frappe's own User-to-Contact sync all save with
+		# ignore_permissions, which no request parameter can set.
 		frappe_stub.session = types.SimpleNamespace(user="Guest")
 		doc = Doc(doctype="Contact")
 		doc.flags.ignore_permissions = True
@@ -1038,7 +1074,15 @@ class TestPortalAccountsNeverWriteParties(unittest.TestCase):
 		frappe_stub.session = types.SimpleNamespace(user="staff@sapphirefountains.com")
 		parties.refuse_portal_writes(Doc(doctype="Address"))
 
-	def test_the_hooks_are_wired_on_contact_and_address(self):
+	def test_a_web_form_save_by_a_portal_account_is_refused_even_with_ignore_permissions(self):
+		frappe_stub.session = types.SimpleNamespace(user="buyer@example.com")
+		frappe_stub.flags.in_web_form = True
+		doc = Doc(doctype="Address")
+		doc.flags.ignore_permissions = True
+		with self.assertRaises(PermissionError):
+			parties.refuse_portal_writes(doc)
+
+	def test_the_hooks_are_wired(self):
 		tree = ast.parse(_read("hooks.py"))
 
 		def assigned(name):
@@ -1053,9 +1097,19 @@ class TestPortalAccountsNeverWriteParties(unittest.TestCase):
 			with self.subTest(doctype=doctype):
 				self.assertEqual(perms[doctype], "erpnext_enhancements.portals.parties.has_permission")
 		events = assigned("doc_events")
-		guard = "erpnext_enhancements.portals.parties.refuse_portal_writes"
-		self.assertEqual(events["Contact"]["validate"][0], guard)
-		self.assertEqual(events["Address"]["validate"], guard)
+		self.assertEqual(
+			events["Contact"]["validate"][:2],
+			[
+				"erpnext_enhancements.portals.parties.refuse_portal_writes",
+				"erpnext_enhancements.portals.parties.keep_portal_binding_explicit",
+			],
+		)
+		self.assertEqual(
+			events["Address"]["validate"], "erpnext_enhancements.portals.parties.refuse_portal_writes"
+		)
+		self.assertEqual(
+			events["User"]["before_rename"], "erpnext_enhancements.portals.parties.refuse_user_rename"
+		)
 		for doctype in ("Customer", "Supplier"):
 			with self.subTest(doctype=doctype):
 				self.assertIn(
@@ -1064,113 +1118,478 @@ class TestPortalAccountsNeverWriteParties(unittest.TestCase):
 				)
 
 
-class TestOnlyStaffMadeContactsCount(unittest.TestCase):
-	"""Layer 2: the exploit's Contact (owned by the portal account) never ties it to a Customer."""
+class TestAccessIsAnExplicitGrant(unittest.TestCase):
+	"""Rule 2: a Contact gives access only with a Portal Access Grant, bound and made by staff."""
 
 	def setUp(self):
 		frappe_stub.reset()
 		frappe_stub.state.users = dict(USERS)
 		self.contacts = [
-			# The attack: the buyer's own Contact, naming the victim's Customer.
-			Dict(name="C-SELF", owner="buyer@example.com", user="buyer@example.com", links=["CUST-VICTIM"]),
-			# A staff-made Contact for the buyer's real customer.
+			# The data-entry route: staff typed Eve's email onto Acme's Contact, frappe bound it, no grant.
 			Dict(
-				name="C-STAFF",
+				name="C-ACME",
 				owner="staff@sapphirefountains.com",
 				user="buyer@example.com",
-				links=["CUST-1"],
+				links=["CUST-ACME"],
 			),
-			# An events agreement's signer: made while the session was Guest.
-			Dict(name="C-SIGNER", owner="Guest", user="signer@example.com", links=["CUST-2"]),
+			# The invite: granted.
+			Dict(
+				name="C-OWN", owner="staff@sapphirefountains.com", user="buyer@example.com", links=["CUST-1"]
+			),
+			# The write route: her own Contact, even if a grant row somehow named it.
+			Dict(name="C-SELF", owner="buyer@example.com", user="buyer@example.com", links=["CUST-VICTIM"]),
+			# A Contact a former employee entered: still staff-made.
+			Dict(
+				name="C-OLD", owner="LEFT@sapphirefountains.com", user="buyer@example.com", links=["CUST-2"]
+			),
+			# A Contact whose maker's account was deleted: not trusted.
+			Dict(name="C-GONE", owner="deleted@example.com", user="buyer@example.com", links=["CUST-GONE"]),
+			# A custom User Type is not staff.
+			Dict(name="C-ESS", owner="selfservice@example.com", user="buyer@example.com", links=["CUST-ESS"]),
+			# Granted, but staff later pointed the Contact at someone else.
+			Dict(
+				name="C-MOVED",
+				owner="staff@sapphirefountains.com",
+				user="other@example.com",
+				links=["CUST-3"],
+			),
 		]
-		self.emails = {}
+		self.grants = [
+			Dict(contact=c, user="buyer@example.com")
+			for c in ("C-OWN", "C-SELF", "C-OLD", "C-GONE", "C-ESS", "C-MOVED")
+		]
 
 		def get_all(doctype, **kwargs):
 			filters = kwargs.get("filters") or {}
+			if doctype == "Portal Access Grant":
+				rows = self.grants
+				if "user" in filters:
+					rows = [g for g in rows if g.user == filters["user"]]
+				if "contact" in filters:
+					rows = [g for g in rows if g.contact in filters["contact"][1]]
+				if kwargs.get("pluck"):
+					return [g[kwargs["pluck"]] for g in rows]
+				return [Dict(g) for g in rows]
 			if doctype == "Contact":
-				rows = self.contacts
+				rows = [c for c in self.contacts if c.name in filters["name"][1]]
 				if "user" in filters:
 					rows = [c for c in rows if c.user == filters["user"]]
-				if "name" in filters:
-					rows = [c for c in rows if c.name in filters["name"][1]]
-				return [Dict(name=c.name, owner=c.owner) for c in rows]
-			if doctype == "Contact Email":
-				return [n for n, email in self.emails.items() if email == filters["email_id"]]
+				return [Dict(name=c.name, owner=c.owner, user=c.user) for c in rows]
 			if doctype == "User":
-				wanted = filters["user_type"]
-				return [
-					n
-					for n in filters["name"][1]
-					if frappe_stub.state.users.get(n, {}).get("user_type") == wanted
-				]
+				return _users_get_all(filters)
 			if doctype == "Dynamic Link":
-				parents = filters["parent"][1]
-				return [link for c in self.contacts if c.name in parents for link in c.links]
+				if "parent" in filters:
+					parents = filters["parent"][1]
+					return [link for c in self.contacts if c.name in parents for link in c.links]
+				return [c.name for c in self.contacts if filters["link_name"] in c.links]
 			return []
 
 		frappe_stub.state.get_all = get_all
 
-	def test_a_self_made_contact_grants_nothing(self):
-		self.assertEqual(parties.contacts_for_user("buyer@example.com"), ["C-STAFF"])
-		self.assertEqual(parties.linked(parties.contacts_for_user("buyer@example.com")), ["CUST-1"])
+	def test_only_granted_staff_made_bound_contacts_count(self):
+		self.assertEqual(set(parties.contacts_for_user("buyer@example.com")), {"C-OWN", "C-OLD"})
+		self.assertEqual(
+			set(parties.linked(parties.contacts_for_user("buyer@example.com"))), {"CUST-1", "CUST-2"}
+		)
 
-	def test_only_a_self_made_contact_means_no_customer(self):
-		self.contacts = [c for c in self.contacts if c.name != "C-STAFF"]
+	def test_the_data_entry_route_grants_nothing(self):
+		self.assertNotIn("CUST-ACME", parties.linked(parties.contacts_for_user("buyer@example.com")))
+
+	def test_no_grant_no_access(self):
+		self.grants = []
 		self.assertEqual(parties.contacts_for_user("buyer@example.com"), [])
-		self.assertEqual(parties.linked([]), [])
-
-	def test_a_signers_contact_made_as_guest_still_counts(self):
-		frappe_stub.state.users["signer@example.com"] = {"user_type": "Website User", "enabled": 1}
-		self.assertEqual(parties.linked(parties.contacts_for_user("signer@example.com")), ["CUST-2"])
-
-	def test_the_email_fallback_follows_the_same_rule(self):
-		self.contacts = [
-			Dict(name="C-SELF2", owner="buyer@example.com", user=None, links=["CUST-VICTIM"]),
-			Dict(name="C-STAFF2", owner="staff@sapphirefountains.com", user=None, links=["CUST-1"]),
-		]
-		self.emails = {"C-SELF2": "buyer@example.com", "C-STAFF2": "buyer@example.com"}
-		self.assertEqual(parties.contacts_for_user("buyer@example.com"), ["C-STAFF2"])
-		self.assertEqual(parties.contacts_for_user("buyer@example.com", by_email=False), [])
 
 	def test_guest_and_administrator_have_no_contacts(self):
 		for user in ("Guest", "Administrator", "", None):
 			with self.subTest(user=user):
 				self.assertEqual(parties.contacts_for_user(user), [])
 
+	def test_owners_are_compared_without_case(self):
+		self.assertEqual(
+			parties.untrusted_owners({"LEFT@sapphirefountains.com", "Guest", "ADMINISTRATOR"}), set()
+		)
+		self.assertEqual(
+			parties.untrusted_owners({"Buyer@Example.com", "deleted@example.com", "selfservice@example.com"}),
+			{"buyer@example.com", "deleted@example.com", "selfservice@example.com"},
+		)
+
+	def test_the_reverse_lookup_follows_the_same_rule(self):
+		self.assertEqual(parties.granted_users("CUST-1"), ["buyer@example.com"])
+		self.assertEqual(parties.granted_users("CUST-ACME"), [])  # bound, no grant
+		self.assertEqual(parties.granted_users("CUST-VICTIM"), [])  # granted, self-made
+		self.assertEqual(parties.granted_users("CUST-3"), [])  # granted, moved to someone else
+		self.assertEqual(parties.granted_users(""), [])
+
 	def test_every_resolver_goes_through_the_rule(self):
-		# The payment and customer pages, the maintenance visit permissions and the training lookups
-		# all answered "whose records" from any Contact naming the user.
 		api = ast.unparse(_functions("stripe_payments/core/api.py")["get_portal_customers"])
 		self.assertIn("linked(contacts_for_user(user))", api)
-		self.assertNotIn("'Contact'", api)
 		visits = ast.unparse(_functions("sapphire_maintenance/permissions.py")["_customers_for_user"])
-		self.assertIn("linked(contacts_for_user(user, by_email=False))", visits)
+		self.assertIn("linked(contacts_for_user(user))", visits)
 		for rel in (
 			"training/doctype/training_assignment/training_assignment.py",
 			"training/doctype/training_completion/training_completion.py",
 		):
-			fn = ast.unparse(_functions(rel)["_customer_for_user"])
 			with self.subTest(rel=rel):
-				self.assertIn("contacts_for_user(user, by_email=False)", fn)
-				self.assertNotIn("'Contact', {'user'", fn)
-
-	def test_no_other_code_resolves_a_party_from_contact_user(self):
-		# A new resolver must use portals.parties, not read Contact.user itself.
-		pattern = re.compile(
-			r"""get_(all|value|list)\(\s*["']Contact["']\s*,\s*(filters=)?\{\s*["']user["']"""
+				self.assertIn("contacts_for_user(user)", ast.unparse(_functions(rel)["_customer_for_user"]))
+		self.assertIn(
+			"granted_users(customer)",
+			ast.unparse(_functions("training/portal.py")["portal_users_for_customer"]),
 		)
+		self.assertIn(
+			"granted_users(customer)", ast.unparse(_functions("training/gamification.py")["_customer_users"])
+		)
+
+
+class TestNoBindingWithoutAGrant(unittest.TestCase):
+	"""Rule 3: frappe's set_user binds a blank user to the User with that email; that is undone."""
+
+	def setUp(self):
+		frappe_stub.reset()
+		frappe_stub.state.users = dict(USERS)
+		frappe_stub.session = types.SimpleNamespace(user="staff@sapphirefountains.com")
+
+	def test_a_new_binding_to_a_portal_account_without_a_grant_is_undone(self):
+		doc = Doc(name="C-ACME", user="buyer@example.com", before=Doc(user=None))
+		parties.keep_portal_binding_explicit(doc)
+		self.assertIsNone(doc.user)
+		self.assertEqual(len(frappe_stub.state.msgs), 1)
+		new = Doc(name=None, user="buyer@example.com", new=True)
+		parties.keep_portal_binding_explicit(new)
+		self.assertIsNone(new.user)
+
+	def test_a_granted_binding_stays(self):
+		frappe_stub.state.exists = lambda doctype, filters: (
+			doctype == "Portal Access Grant" and filters == {"contact": "C-OWN", "user": "buyer@example.com"}
+		)
+		doc = Doc(name="C-OWN", user="buyer@example.com", before=Doc(user=None))
+		parties.keep_portal_binding_explicit(doc)
+		self.assertEqual(doc.user, "buyer@example.com")
+
+	def test_the_grant_functions_own_save_and_old_bindings_and_staff_stay(self):
+		doc = Doc(name="C-OWN", user="buyer@example.com", before=Doc(user=None))
+		doc.flags.portal_access_grant = True
+		parties.keep_portal_binding_explicit(doc)
+		self.assertEqual(doc.user, "buyer@example.com")
+		old = Doc(name="C-MAIL", user="buyer@example.com", before=Doc(user="buyer@example.com"))
+		parties.keep_portal_binding_explicit(old)
+		self.assertEqual(old.user, "buyer@example.com")
+		staff = Doc(name="C-STAFF", user="staff@sapphirefountains.com", before=Doc(user=None))
+		parties.keep_portal_binding_explicit(staff)
+		self.assertEqual(staff.user, "staff@sapphirefountains.com")
+
+
+class TestOnlyManagersRenameAccounts(unittest.TestCase):
+	"""Rule 4: a portal account holds a write share on its own User and could rename itself."""
+
+	def setUp(self):
+		frappe_stub.reset()
+
+	def test_a_portal_account_cannot_rename_itself(self):
+		frappe_stub.session = types.SimpleNamespace(user="buyer@example.com")
+		frappe_stub.state.roles = ["Customer"]
+		with self.assertRaises(PermissionError):
+			parties.refuse_user_rename(
+				Doc(name="buyer@example.com"), "before_rename", "buyer@example.com", "x@y.com", False
+			)
+
+	def test_staff_without_system_manager_cannot_either(self):
+		frappe_stub.session = types.SimpleNamespace(user="staff@sapphirefountains.com")
+		frappe_stub.state.roles = ["Sales Manager", "Accounts Manager"]
+		with self.assertRaises(PermissionError):
+			parties.refuse_user_rename(Doc(name="a@b.com"), "before_rename", "a@b.com", "c@d.com", False)
+
+	def test_a_system_manager_and_administrator_can(self):
+		frappe_stub.session = types.SimpleNamespace(user="it@sapphirefountains.com")
+		frappe_stub.state.roles = ["System Manager"]
+		self.assertIsNone(
+			parties.refuse_user_rename(Doc(name="a@b.com"), "before_rename", "a@b.com", "c@d.com", False)
+		)
+		frappe_stub.session = types.SimpleNamespace(user="Administrator")
+		frappe_stub.state.roles = []
+		self.assertIsNone(
+			parties.refuse_user_rename(Doc(name="a@b.com"), "before_rename", "a@b.com", "c@d.com", False)
+		)
+
+
+class GrantContact(Dict):
+	def save(self):
+		frappe_stub.state.saved.append(("Contact", self.name, self.user, self.flags.portal_access_grant))
+
+
+class GrantUser(Dict):
+	def append(self, field, row):
+		self.setdefault(field, []).append(Dict(row))
+
+	def save(self):
+		frappe_stub.state.saved.append(("User", self.name, sorted(r.role for r in self.roles)))
+
+
+class TestTheOneGrantFunction(unittest.TestCase):
+	"""Every way an account gets access writes a Portal Access Grant on exactly one Contact."""
+
+	def setUp(self):
+		frappe_stub.reset()
+		frappe_stub.session = types.SimpleNamespace(user="staff@sapphirefountains.com")
+		frappe_stub.state.users = {"staff@sapphirefountains.com": {"user_type": "System User", "enabled": 1}}
+		self.contact = GrantContact(
+			name="C-1",
+			first_name="Pat",
+			last_name="Lee",
+			email_id="Pat@Example.com",
+			owner="staff@sapphirefountains.com",
+			user=None,
+			links=[Dict(link_doctype="Customer", link_name="CUST-1")],
+		)
+		self.contact["flags"] = types.SimpleNamespace(ignore_permissions=False, portal_access_grant=False)
+		frappe_stub.state.docs[("Contact", "C-1")] = self.contact
+		frappe_stub.state.get_all = lambda doctype, **kw: (
+			_users_get_all(kw["filters"]) if doctype == "User" else []
+		)
+
+	def test_a_new_account_gets_a_grant_then_the_binding(self):
+		self.assertEqual(access.grant_portal_access("C-1", "Invite"), "pat@example.com")
+		user, grant = frappe_stub.state.inserted
+		self.assertEqual(user["doctype"], "User")
+		self.assertEqual(user["user_type"], "Website User")
+		self.assertEqual(user["send_welcome_email"], 0)
+		self.assertEqual(user["roles"], [{"role": "Customer"}])
+		self.assertEqual(grant["doctype"], "Portal Access Grant")
+		self.assertEqual(
+			(grant["contact"], grant["user"], grant["source"]), ("C-1", "pat@example.com", "Invite")
+		)
+		self.assertEqual(grant["granted_by"], "staff@sapphirefountains.com")
+		self.assertTrue(grant["ignore_permissions"])
+		# The binding is saved after the grant row, flagged so the binding guard keeps it.
+		self.assertEqual(frappe_stub.state.saved, [("Contact", "C-1", "pat@example.com", True)])
+
+	def test_an_existing_account_is_reused_and_gets_the_roles_its_links_need(self):
+		frappe_stub.state.users["pat@example.com"] = {"user_type": "Website User", "enabled": 1}
+		frappe_stub.state.docs[("User", "pat@example.com")] = GrantUser(
+			name="pat@example.com",
+			roles=[Dict(role="Customer")],
+			flags=types.SimpleNamespace(ignore_permissions=False),
+		)
+		self.contact.links.append(Dict(link_doctype="Supplier", link_name="SUP-1"))
+		self.assertEqual(access.grant_portal_access("C-1", "Rental Invite"), "pat@example.com")
+		self.assertIn(("User", "pat@example.com", ["Customer", "Supplier"]), frappe_stub.state.saved)
+
+	def test_an_existing_grant_is_not_written_twice(self):
+		frappe_stub.state.exists = lambda doctype, filters: doctype == "Portal Access Grant"
+		self.contact.user = "pat@example.com"
+		frappe_stub.state.users["pat@example.com"] = {"user_type": "Website User", "enabled": 1}
+		frappe_stub.state.docs[("User", "pat@example.com")] = GrantUser(
+			name="pat@example.com", roles=[Dict(role="Customer")]
+		)
+		access.grant_portal_access("C-1", "Invite")
+		self.assertEqual(frappe_stub.state.inserted, [])
+		self.assertEqual(frappe_stub.state.saved, [])
+
+	def test_refusals_make_nothing(self):
+		cases = {
+			"staff": lambda: frappe_stub.state.users.update(
+				{"pat@example.com": {"user_type": "System User", "enabled": 1}}
+			),
+			"disabled": lambda: frappe_stub.state.users.update(
+				{"pat@example.com": {"user_type": "Website User", "enabled": 0}}
+			),
+			"other account": lambda: self.contact.update(user="someone@else.com"),
+			"no email": lambda: self.contact.update(email_id=""),
+			"portal-made contact": lambda: self.contact.update(owner="buyer@example.com"),
+		}
+		for label, arrange in cases.items():
+			with self.subTest(label=label):
+				self.setUp()
+				arrange()
+				self.assertIsNone(access.grant_portal_access("C-1", "Invite"))
+				self.assertEqual(frappe_stub.state.inserted, [])
+				self.assertEqual(frappe_stub.state.saved, [])
+
+	def test_only_the_known_sources(self):
+		with self.assertRaises(Thrown):
+			access.grant_portal_access("C-1", "Somewhere")
+
+	def test_contact_for_never_uses_another_customers_contact(self):
+		def get_all(doctype, **kw):
+			if doctype == "Contact Email":
+				return ["C-OTHER"]  # the address is on another customer's Contact
+			if doctype == "Dynamic Link":
+				return []  # ...which is not linked to this customer
+			return []
+
+		frappe_stub.state.get_all = get_all
+		name = access.contact_for("CUST-1", "pat@example.com", "Pat Lee")
+		(made,) = frappe_stub.state.inserted
+		self.assertEqual(made["doctype"], "Contact")
+		self.assertEqual(made["links"], [{"link_doctype": "Customer", "link_name": "CUST-1"}])
+		self.assertEqual(name, made["name"])
+
+	def test_contact_for_reuses_this_customers_contact(self):
+		frappe_stub.state.get_all = lambda doctype, **kw: ["C-1"]
+		self.assertEqual(access.contact_for("CUST-1", "pat@example.com"), "C-1")
+		self.assertEqual(frappe_stub.state.inserted, [])
+
+	def test_ensure_portal_user_is_contact_for_then_the_grant(self):
+		calls = []
+		real = (access.contact_for, access.grant_portal_access)
+		access.contact_for = (
+			lambda customer, email, full_name=None: calls.append(("contact_for", customer, email)) or "C-9"
+		)
+		access.grant_portal_access = (
+			lambda contact, source: calls.append(("grant", contact, source)) or "x@y.com"
+		)
+		try:
+			self.assertEqual(portal_login.ensure_portal_user("CUST-1", "X@Y.com", "X Y"), "x@y.com")
+			self.assertEqual(
+				calls, [("contact_for", "CUST-1", "x@y.com"), ("grant", "C-9", "Events Agreement")]
+			)
+			calls.clear()
+			frappe_stub.state.users["boss@sapphirefountains.com"] = {"user_type": "System User", "enabled": 1}
+			self.assertIsNone(portal_login.ensure_portal_user("CUST-1", "boss@sapphirefountains.com"))
+			self.assertEqual(calls, [])  # a staff address: nothing is made, not even a Contact
+		finally:
+			access.contact_for, access.grant_portal_access = real
+
+
+class TestEveryAccountComesFromTheGrant(unittest.TestCase):
+	"""No other code makes a portal account or reads a Contact's user to find a party."""
+
+	QUERIES = {
+		"get_all",
+		"get_list",
+		"get_value",
+		"get_values",
+		"exists",
+		"count",
+		"get_doc",
+		"get_cached_value",
+	}
+
+	#: The rule itself may read anything.
+	RULE = "portals/parties.py"
+
+	#: The only other calls allowed to read a Contact's user or find Contacts by address, each exactly,
+	#: with its reason. A new call, even in one of these files, fails until it is reviewed here.
+	ALLOWED_CALLS = {
+		(
+			"portals/access.py",
+			"frappe.get_all('Contact Email', filters={'email_id': email, 'parenttype': 'Contact'}, pluck='parent')",
+		): "contact_for finds this customer's own Contact by address, before a grant",
+		(
+			"portals/invite.py",
+			"frappe.get_all('Contact Email', filters={'email_id': email, 'parenttype': 'Contact'}, pluck='parent')",
+		): "refuses an email that sits on two Contacts; grants nothing",
+		(
+			"training/portal.py",
+			"frappe.db.get_value('Contact', contact, 'user')",
+		): "revoke_portal_access reads a Contact's user to take a role away; grants nothing",
+	}
+
+	def _calls(self):
+		for path in sorted(APP.rglob("*.py")):
+			rel = path.relative_to(APP).as_posix()
+			if rel.startswith(("tests/", "patches/")):
+				continue
+			tree = ast.parse(path.read_text(encoding="utf-8"))
+			for node in ast.walk(tree):
+				if not isinstance(node, ast.Call) or not node.args:
+					continue
+				name = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
+				first = node.args[0]
+				if (
+					name in self.QUERIES
+					and isinstance(first, ast.Constant)
+					and first.value in ("Contact", "Contact Email")
+				):
+					yield rel, first.value, ast.unparse(node)
+
+	def test_no_other_code_reads_contact_user_or_finds_contacts_by_email(self):
+		offenders = []
+		for rel, doctype, call in self._calls():
+			if rel == self.RULE or (rel, call) in self.ALLOWED_CALLS:
+				continue
+			if doctype == "Contact" and re.search(r"'user'", call):
+				offenders.append(f"{rel}: {call[:120]}")
+			if doctype == "Contact Email" and re.search(r"'email_id'\s*:", call):
+				offenders.append(f"{rel}: {call[:120]}")
+		self.assertEqual(offenders, [])
+
+	def test_the_scan_sees_the_shapes_the_review_named(self):
+		samples = [
+			'frappe.db.exists("Contact", {"user": u})',
+			'frappe.get_all("Contact", filters={"user": u}, pluck="name")',
+			'frappe.db.get_value("Contact", {"user": u}, "name")',
+			'frappe.get_all("Contact Email", filters={"email_id": u}, pluck="parent")',
+			'frappe.get_all("Contact", filters={"name": ["in", c]}, pluck="user")',
+		]
+		for sample in samples:
+			call = ast.parse(sample).body[0].value
+			text = ast.unparse(call)
+			with self.subTest(sample=sample):
+				self.assertTrue(re.search(r"'user'", text) or re.search(r"'email_id'\s*:", text))
+
+	def test_no_raw_sql_or_query_builder_reads_contact_user(self):
 		offenders = []
 		for path in sorted(APP.rglob("*.py")):
 			rel = path.relative_to(APP).as_posix()
-			if rel.startswith("tests/") or rel == "portals/parties.py":
+			if rel.startswith(("tests/", "patches/")) or rel == self.RULE:
 				continue
-			if pattern.search(path.read_text(encoding="utf-8")):
+			text = path.read_text(encoding="utf-8")
+			for node in ast.walk(ast.parse(text)):
+				if isinstance(node, ast.Constant) and isinstance(node.value, str):
+					value = node.value
+					if re.search(r"tabContact(?! Email| Phone)", value) and re.search(r"\buser\b", value):
+						offenders.append(f"{rel}: SQL")
+			if re.search(r"""DocType\(\s*["']Contact["']\s*\)""", text) and re.search(r"\.user\b", text):
+				offenders.append(f"{rel}: query builder")
+		self.assertEqual(offenders, [])
+
+	def test_only_the_grant_makes_a_website_user(self):
+		offenders = []
+		for path in sorted(APP.rglob("*.py")):
+			rel = path.relative_to(APP).as_posix()
+			if rel.startswith(("tests/", "patches/")) or rel == "portals/access.py":
+				continue
+			text = path.read_text(encoding="utf-8")
+			if re.search(r"""["']user_type["']\s*:\s*["']Website User["']""", text):
 				offenders.append(rel)
 		self.assertEqual(offenders, [])
 
+	def test_the_account_makers_call_the_grant(self):
+		self.assertIn(
+			"grant_portal_access(contact, 'Rental Invite')",
+			ast.unparse(_functions("asset_management/rental_portal.py")["invite_to_portal"]),
+		)
+		self.assertIn(
+			"source='Events Agreement'",
+			ast.unparse(_functions("asset_management/rental_portal.py")["open_portal_for_signer"]),
+		)
+		self.assertIn(
+			"grant_portal_access(details.contact, 'Invite')",
+			ast.unparse(_functions("portals/invite.py")["invite_contact"]),
+		)
+		self.assertIn(
+			"grant_portal_access(doc.name, 'Training')",
+			ast.unparse(_functions("training/portal.py")["grant_portal_access"]),
+		)
+		ensure = ast.unparse(_functions("portal_login.py")["ensure_portal_user"])
+		self.assertIn("access.contact_for(customer, email, full_name)", ensure)
+		self.assertIn("access.grant_portal_access(contact, source)", ensure)
+
+	def test_the_grant_doctype_is_written_by_code_only(self):
+		doc = json.loads(
+			(APP / "portals" / "doctype" / "portal_access_grant" / "portal_access_grant.json").read_text(
+				encoding="utf-8"
+			)
+		)
+		self.assertEqual(doc["module"], "Portals")
+		self.assertTrue(all(not p.get("create") and not p.get("write") for p in doc["permissions"]))
+		self.assertNotIn("All", {p["role"] for p in doc["permissions"]})
+		fields = {f["fieldname"]: f for f in doc["fields"]}
+		self.assertTrue(fields["contact"]["search_index"] and fields["user"]["search_index"])
+
 
 class TestErpnextsPortalUserDoor(unittest.TestCase):
-	"""Finding 2: ERPNext's stock pages read Customer/Supplier portal_users; no new row is allowed."""
+	"""ERPNext's stock pages read Customer/Supplier portal_users; no new row is allowed."""
 
 	def setUp(self):
 		frappe_stub.reset()
@@ -1212,11 +1631,9 @@ class TestInviteSafetyChecks(unittest.TestCase):
 			if doctype == "Contact Email":
 				return ["CONT-1"]
 			if doctype == "User":
-				return [
-					n
-					for n in filters["name"][1]
-					if frappe_stub.state.users.get(n, {}).get("user_type") == "Website User"
-				]
+				return _users_get_all(filters)
+			if doctype == "Portal Access Grant":
+				return ["CONT-OTHER"]
 			if doctype == "Contact":
 				return [Dict(name="CONT-OTHER", owner="staff@sapphirefountains.com")]
 			if doctype == "Dynamic Link":
@@ -1234,16 +1651,37 @@ class TestInviteSafetyChecks(unittest.TestCase):
 		frappe_stub.state.counts = {"Portal User": RuntimeError("db gone")}
 		self.assertIn("could not run", invite.check_invite("CONT-1")[0])
 
-	def test_a_contact_a_portal_account_made_cannot_be_invited(self):
-		self.contact.owner = "buyer@example.com"
-		self.assertIn("made by a portal account", invite.check_invite("CONT-1")[0])
+	def test_a_contact_staff_did_not_make_cannot_be_invited(self):
+		for owner in ("buyer@example.com", "selfservice@example.com", "deleted@example.com"):
+			self.contact.owner = owner
+			with self.subTest(owner=owner):
+				self.assertIn("wasn't made by staff", invite.check_invite("CONT-1")[0])
 
 	def test_an_existing_account_lists_every_customer_it_will_see(self):
 		frappe_stub.state.users["pat@example.com"] = {"user_type": "Website User", "enabled": 1}
 		problem, details = invite.check_invite("CONT-1")
 		self.assertEqual(problem, "")
 		self.assertEqual(details.customer_names, ["Fountain Co", "Plaza Co"])
-		self.assertEqual(details.customers, ["CUST-1"])  # only this Contact's links are written
+		self.assertEqual(details.customers, ["CUST-1"])
+
+
+class TestSmallerReviewItems(unittest.TestCase):
+	def setUp(self):
+		frappe_stub.reset()
+		frappe_stub.state.users = dict(USERS)
+
+	def test_a_keyed_printview_link_opens_for_a_signed_in_portal_account(self):
+		frappe_stub.session = types.SimpleNamespace(user="buyer@example.com")
+		frappe_stub.form_dict = {"key": "abc123", "doctype": "Sales Invoice"}
+		self.assertFalse(route_guard.StockPortalRouteGuard("printview").can_render())
+		frappe_stub.form_dict = {"doctype": "Sales Invoice"}
+		self.assertTrue(route_guard.StockPortalRouteGuard("printview").can_render())
+		frappe_stub.form_dict = {"key": "abc123"}
+		self.assertTrue(route_guard.StockPortalRouteGuard("Sales Order").can_render())  # only printview
+
+	def test_the_card_charge_checks_the_history_rule_again(self):
+		confirm = ast.unparse(_functions("stripe_payments/core/api.py")["portal_confirm_card_payment"])
+		self.assertIn("_portal_shows(invoice, customers)", confirm)
 
 
 if __name__ == "__main__":

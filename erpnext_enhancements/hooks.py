@@ -1810,6 +1810,10 @@ doc_events = {
 			# portals (v1.866.0): the second wall behind the has_permission hook. A portal account's
 			# own save (no ignore_permissions) is refused before anything else runs.
 			"erpnext_enhancements.portals.parties.refuse_portal_writes",
+			# portals (v1.866.0): frappe's own Contact.validate (set_user) binds a blank user to any User
+			# with the same email. A new binding to a portal account without a Portal Access Grant is
+			# undone here, so access only ever comes from portals.access.grant_portal_access.
+			"erpnext_enhancements.portals.parties.keep_portal_binding_explicit",
 			# account/link sync first so the title below sees the final link set
 			"erpnext_enhancements.contacts_ux.sync_contact_account_links",
 			# Title field custom_full_name_and_role = "First Last-Party" (ported from a
@@ -1888,6 +1892,11 @@ doc_events = {
 		"on_cancel": "erpnext_enhancements.training.certificates.on_revoke",
 	},
 	"User": {
+		# portals (v1.866.0): only a System Manager or Administrator renames a User. frappe shares each
+		# user's own User record with them for writing (share_with_self, which edit-profile needs) and
+		# User allows rename, so a portal account could move itself to any address and be sent sign-in
+		# links there. See portals/parties.py refuse_user_rename.
+		"before_rename": "erpnext_enhancements.portals.parties.refuse_user_rename",
 		# training: a Role Profile change rewrites a user's roles wholesale and can
 		# bring a role-targeted Required course into scope for someone the Employee
 		# hook never sees. Compares the roles child table against

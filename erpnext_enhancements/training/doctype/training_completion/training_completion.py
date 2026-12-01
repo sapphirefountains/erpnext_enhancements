@@ -189,11 +189,11 @@ def _customer_for_user(user):
 	"""
 	if not user:
 		return None
-	# Only a Contact staff or the system made counts (portals.parties, v1.866.0): a portal account
-	# could once create its own Contact naming any Customer.
+	# Only a Contact holding a Portal Access Grant for this account counts (portals.parties,
+	# v1.866.0): a portal account could once create its own Contact naming any Customer.
 	from erpnext_enhancements.portals.parties import contacts_for_user
 
-	contacts = contacts_for_user(user, by_email=False)
+	contacts = contacts_for_user(user)
 	contact = contacts[0] if contacts else None
 	if not contact:
 		return None

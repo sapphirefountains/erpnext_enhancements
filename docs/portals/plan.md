@@ -88,10 +88,12 @@ Supplier. It is not safe to switch on as it stands, for these reasons (the speci
   same rule through the Contact's Supplier links. ERPNext's stock pages use `portal_users` rows
   instead; we do not fill those, and we keep `Portal Settings.default_role` blank, because that
   setting creates parties on sign-in.
-- **Only staff-made Contacts count, and portal accounts never write one.** The `All` role may
-  create Contacts and Addresses on production, so a portal account is refused every write on both.
-  A Contact a Website User owns never ties an account to a Customer (`portals/parties.py`, added after
-  the independent review of #1538).
+- **Access is an explicit grant.** A Portal Access Grant names one Contact and one account, and is
+  written only by the invite, the rental invite and a signed events agreement
+  (`portals/access.py`). Typing an email onto a Contact gives no access; frappe's automatic binding of
+  a Contact to the User with that email is undone without a grant. Only staff write Contacts and
+  Addresses, and a portal account cannot rename itself (`portals/parties.py`, after two independent
+  reviews of #1538).
 - **Submitted records only**, explicit field lists, and "not yours" answered the same way as "does
   not exist" on every page and endpoint.
 - **Every endpoint declares `methods=`**, reads are GET and writes are POST, and nothing is open to
@@ -156,6 +158,8 @@ No real customer or supplier is invited until all of these are done. Each is on 
 - **Invite a customer:** open their Contact (linked to the Customer, with the email they use), then
   Portal ▸ **Invite to customer portal**. The confirmation names the email and every customer whose
   records the account will show. The person gets an email with a link to `/my-account`.
+- **See or take away access:** the Portal Access Grant list shows who can use which Contact. Delete a
+  grant to take that access away; the account itself stays.
 - **Refused invites say why:** invitations closed, no customer link, no email, a staff address, a
   disabled account, a Contact that already signs in as someone else, or an email on two Contacts.
 - **Suppliers (S1):** create and submit the Request for Quotation in ERPNext as today, with the

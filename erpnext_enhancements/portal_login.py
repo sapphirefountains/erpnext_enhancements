@@ -147,7 +147,11 @@ def seal_original():
 		if not _seal_failure_logged:
 			_seal_failure_logged = True
 			try:
-				frappe.log_error(title="Portal login: sealing send_login_link failed", message=frappe.get_traceback(), defer_insert=True)
+				frappe.log_error(
+					title="Portal login: sealing send_login_link failed",
+					message=frappe.get_traceback(),
+					defer_insert=True,
+				)
 			except Exception:
 				pass
 
@@ -155,67 +159,26 @@ def seal_original():
 # ---------------------------------------------------------------- portal accounts
 
 
-def ensure_portal_user(customer, email, full_name=None):
-	"""A customer portal account for ``email``, linked to ``customer``; returns the User name or None.
+def ensure_portal_user(customer, email, full_name=None, source="Events Agreement"):
+	"""A customer portal account for ``email``, with access to ``customer``; returns the User name or None.
 
-	* An existing **staff** account is never touched and never linked: returns None.
-	* An existing Website User gets the Customer role if it lacks it.
-	* A new account is a Website User holding only Customer, with **no welcome email** — the
-	  customer signs in with an emailed link, and the email that led here says how.
-	* The Contact with that email is linked to the Customer, and its ``user`` set, which is how
-	  ``get_portal_customers`` finds the customer for this account.
+	Since v1.866.0 a thin front for ``portals.access``: the Contact for that email **on that customer**
+	(an existing one linked to it, else a new one; never another customer's Contact with the same
+	address), then a Portal Access Grant on it, which is the only thing that gives an account access
+	(``portals.parties.contacts_for_user``). Refuses (None) a staff account before anything is made,
+	and the grant refuses a disabled account or a Contact already signed in as someone else. A new
+	account is a Website User holding only its party roles, with **no welcome email**: the email that
+	led here says how to sign in.
 	"""
+	from erpnext_enhancements.portals import access
+
 	email = (email or "").strip().lower()
 	if not customer or not email or not validate_email_address(email):
 		return None
-	existing = frappe.db.get_value("User", email, ["name", "user_type"], as_dict=True)
-	if existing and existing.user_type != WEBSITE_USER:
+	existing = frappe.db.get_value("User", email, "user_type")
+	if existing and existing != WEBSITE_USER:
 		return None
-	first, _sep, last = (full_name or "").strip().partition(" ")
-	if existing:
-		user = frappe.get_doc("User", existing.name)
-		if CUSTOMER_ROLE not in {r.role for r in user.roles}:
-			user.append("roles", {"role": CUSTOMER_ROLE})
-			user.flags.ignore_permissions = True
-			user.save()
-	else:
-		user = frappe.get_doc(
-			{
-				"doctype": "User",
-				"email": email,
-				"first_name": first or email.split("@")[0],
-				"last_name": last or None,
-				"user_type": WEBSITE_USER,
-				"send_welcome_email": 0,
-				"roles": [{"role": CUSTOMER_ROLE}],
-			}
-		)
-		user.flags.ignore_permissions = True
-		user.flags.no_welcome_mail = True
-		user.insert()
-	_link_contact(customer, email, user.name, first or email.split("@")[0], last)
-	return user.name
-
-
-def _link_contact(customer, email, user, first, last):
-	name = frappe.db.get_value("Contact Email", {"email_id": email, "parenttype": "Contact"}, "parent")
-	if name:
-		contact = frappe.get_doc("Contact", name)
-	else:
-		contact = frappe.get_doc(
-			{
-				"doctype": "Contact",
-				"first_name": first,
-				"last_name": last or None,
-				"email_ids": [{"email_id": email, "is_primary": 1}],
-			}
-		)
-	if not any(l.link_doctype == "Customer" and l.link_name == customer for l in contact.links):
-		contact.append("links", {"link_doctype": "Customer", "link_name": customer})
-	if not contact.user:
-		contact.user = user
-	contact.flags.ignore_permissions = True
-	if name:
-		contact.save()
-	else:
-		contact.insert()
+	contact = access.contact_for(customer, email, full_name)
+	if not contact:
+		return None
+	return access.grant_portal_access(contact, source)
