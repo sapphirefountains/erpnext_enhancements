@@ -1,0 +1,23 @@
+# Ops Agent user configuration for the ERPNext VMs: /etc/google-cloud-ops-agent/config.yaml
+#
+# Installed on every boot by startup_script.sh, from the app checkout, so the repo stays the
+# source of truth (TASK-2026-03326, 2026-11-30). The agent merges this file with its built-in
+# configuration on restart, so everything not named here -- the collection of the syslog files
+# (/var/log/syslog and /var/log/messages; the journal arrives through rsyslog), the other host
+# metrics, the 60 s interval -- stays at Google's defaults. Note what that ships once the VM's
+# account may write logs: /var/log/syslog carries the bench units' stderr, tracebacks included.
+#
+# What it changes: per-process metrics (agent.googleapis.com/processes/*) are not collected.
+# They are one time series per process per metric, by far the largest share of the agent's
+# billable metric volume on a bench with dozens of worker processes, and nothing here reads
+# them. Redefining the built-in `metrics_filter` processor by its own ID is how Google's Ops
+# Agent configuration page excludes them: the built-in default pipeline already runs it.
+#
+# After editing: sudo systemctl restart google-cloud-ops-agent
+# Then check:    sudo systemctl status 'google-cloud-ops-agent*'
+metrics:
+  processors:
+    metrics_filter:
+      type: exclude_metrics
+      metrics_pattern:
+      - agent.googleapis.com/processes/*

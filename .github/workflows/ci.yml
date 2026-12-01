@@ -2458,6 +2458,14 @@ jobs:
       # duration of each test and take it out again.
       - name: Client-IP derivation guard (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_client_ip -v
+      # Disk-space check (v1.851.0). The daily job that warns before the production VM's boot disk
+      # fills: measuring by filesystem (paths on one disk merged, a missing directory measured at
+      # its parent, an unreadable one reported rather than dropped), the 10 GiB / 10% / inode
+      # rules, the Error Log row and its one-line title, site-config thresholds, the hooks entry,
+      # and that the runbook the alert names exists. Own step: the check's tests put a frappe stub
+      # in sys.modules for the duration of each test and take it out again.
+      - name: Disk-space check (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_disk_space -v
       # OAuth client registration (v1.826.9): the redirect-URI allow-list, the site-config
       # entries, the request matcher, the per-address rate, and the before_request hook (other
       # requests pass untouched and it never raises there; a matching request is refused with a
