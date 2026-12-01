@@ -145,6 +145,9 @@ doctype_js = {
 	# placeholder for three releases after the builder actually shipped, so anyone
 	# who trusted the button never found the builder — it now routes to the page.
 	"Training Course": ["public/js/training/training_course.js"],
+	# v1.861.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
+	# file beside the form script (the doctype-folder pay_application.js), which it does not touch.
+	"Pay Application": ["public/js/estimating/pay_application_invoice.js"],
 	# training: the Evaluation form's "Record Outcome" button, which files a real
 	# Training Signoff through the existing engine (evaluations.record_evaluation)
 	# rather than saving a verdict on the form. In public/js like the Course script
@@ -496,7 +499,13 @@ doctype_js = {
 	],
 	# stripe_payments
 	"Stripe Payments Settings": "public/js/stripe_payments/stripe_payments_settings.js",
-	"Sales Invoice": "public/js/stripe_payments/sales_invoice_pay_button.js",
+	# v1.861.0 -- estimating B8 adds the second file: the Desk's Cancel All dialog on a Sales Invoice leaves
+	# its Pay Application alone (canceling the invoice is accounting's call; the application stays certified).
+	# One key, two files: a second "Sales Invoice" key would silently replace the first.
+	"Sales Invoice": [
+		"public/js/stripe_payments/sales_invoice_pay_button.js",
+		"public/js/estimating/sales_invoice_pay_application.js",
+	],
 	"Stripe Payment": "public/js/stripe_payments/stripe_payment.js",
 	# plaid_banking: no entry. The Test / Refresh / "Map Plaid accounts" buttons live in
 	# plaid_banking/doctype/plaid_banking_settings/plaid_banking_settings.js, which Frappe
@@ -1974,6 +1983,17 @@ doc_events = {
 		# Stock ticked). Without it a configured unit could leave on an invoice untested. Does nothing
 		# when Update Stock is off, or on a return.
 		"before_submit": "erpnext_enhancements.product_fulfillment.qc_gate.sales_invoice_before_submit",
+		# v1.861.0 -- estimating B8: deleting a draft invoice a pay application made clears the
+		# application's Link to it first (on_trash runs before delete_doc's link check), so accounting
+		# can delete the draft and Make Sales Invoice can make another. A no-op on any other invoice.
+		"on_trash": "erpnext_enhancements.estimating.invoicing.release_invoice_link",
+		# ...and an amendment of such an invoice keeps its pay application (the link is no_copy, so a
+		# return or a duplicate never carries it). The WIP Schedule counts billed by that link.
+		"before_insert": "erpnext_enhancements.estimating.invoicing.carry_link_to_amendment",
+		# ...and the certified application's Link never stops accounting canceling the invoice: frappe
+		# refuses a cancel while a submitted document links to it, and ERPNext's ignore list (set in its own
+		# on_cancel, just before this runs) does not name Pay Application.
+		"on_cancel": "erpnext_enhancements.estimating.invoicing.allow_cancel_with_pay_application",
 	},
 	# ai_governance (FAC 3.0.0 compat): give each of this app's assistant tools the FAC category
 	# its own annotations imply, at the moment FAC inserts its row. FAC seeds every external
