@@ -122,16 +122,18 @@ protoPayload.methodName:("delete" OR "preempted" OR "insert" OR "stop")
 
 ### 1. Get the Terraform change
 
-Draft PR "TEST environment: rebuild as an isolated copy of prod" (v1.862.0). Apply from its
-branch, which needs no merge and no prod deploy:
+It is on `main` since v1.862.0 (PR #1537). Apply from an up-to-date `main`:
 
 ```powershell
 git fetch origin
-git switch --detach origin/claude/test-env-isolated-copy
+git switch --detach origin/main
 ```
 
-Until the PR merges, **don't run the `infra-test-apply` Cloud Build trigger.** It applies `main`'s
-`test.tfvars`, which still says Spot, `DELETE` and no lockdown.
+**Don't build TEST with the `infra-test-apply` Cloud Build trigger.** It runs a plain
+`terraform apply -var-file=test.tfvars`. It cannot pass prod's snapshot names or the two
+`-replace` flags in step 2. It would reattach whatever test disks exist (the old July copy), or
+fail looking up a snapshot, instead of building from prod's snapshots. Run steps 2 and 3 on your
+PC.
 
 ### 2. Plan
 
@@ -258,7 +260,7 @@ redis-cli -p 11000 FLUSHALL && redis-cli -p 13000 FLUSHALL
 
 ### 6. Isolate
 
-Put `infra/isolate_test_copy.py` from your checkout of the PR branch in your home directory on
+Put `infra/isolate_test_copy.py` from your checkout of `main` in your home directory on
 the VM. The VM cannot download it, because of the lockdown. Either use the SSH window's
 **Upload file** button (it lands in your home directory), or run this from your PC at the repo
 root:
@@ -523,7 +525,13 @@ spot_lb_iap_oauth2_client_secret = "<client secret>"
 
 #### 4. Plan
 
+The gate is on `main` from v1.865.0 (PR #1540), so apply from an up-to-date `main`, as in step 1
+above. Until that PR merges, use its branch instead: `git switch --detach origin/claude/beta-iap-gate`.
+`shared.tfvars` is gitignored, so it stays in `infra/` across the switch.
+
 ```powershell
+git fetch origin
+git switch --detach origin/main
 gcloud auth application-default login
 cd infra
 terraform init "-backend-config=backend-shared.hcl" -reconfigure

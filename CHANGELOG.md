@@ -59,6 +59,231 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     backend rather than the project, off by default, nothing personal committed, and the secret
     left un-sensitive.
 
+## [1.864.1] - 2026-12-01
+
+### Fixed
+- **The TEST rebuild procedure pointed at a branch that no longer matters.**
+  `infra/docs/test-environment.md` step 1 still said to check out PR #1537's branch, and to hold off
+  on `infra-test-apply` until that PR merged. #1537 merged as v1.862.0, and GitHub may delete the
+  branch. Step 1 now applies from an up-to-date `main`. Step 6 takes the isolation script from
+  `main` too.
+  - **The trigger warning stays, and now says why.** `infra-test-apply` runs a plain
+    `terraform apply -var-file=test.tfvars`. It cannot pass prod's snapshot names or the
+    `-replace` flags, so it would reattach the old July test disks, or fail looking up a snapshot,
+    instead of building TEST from prod's snapshots. The rebuild runs from Nik's PC.
+  - Docs only; no code changes.
+
+## [1.864.0] - 2026-12-01
+
+Frappe and ERPNext updates can now reach production on their own, on a schedule, through the one
+supported path (TASK-2026-03319). Nik asked for this on 2026-11-30, after `bench update --reset`
+failed on production. That failure is by design: since v1.839.0 the apps sit on detached release
+tags, and `infra/bench_update.sh upstream` is the only way to move them.
+
+Nik's picks:
+- **Schedule:** Monday to Thursday nights at 02:45 Mountain.
+- **Soak:** 2 days after a release is published.
+- **Approval:** automatic, but a release the pre-flight report flags waits for his Approve.
+- **Test VM:** production holds when the test VM can't be updated first; Approve sends that release
+  to production without test.
+
+**Nothing changes until Nik turns it on.** The settings ship switched off, and the schedule, trigger
+and alert exist only once he applies the shared Terraform state.
+
+**The test VM does not exist today.** It has been NOT_FOUND on every deploy since September. Until it
+is back, every release waits for Approve, and every approved release goes to production untested.
+
+The design and its reasons are in `docs/automatic-upstream-updates.md`. The runbook is
+`infra/README.md`, section 13, "Automatic updates".
+
+### Added
+
+- **`infra/upstream_auto.py`, run by the `app-upstream-auto` Cloud Build trigger** (`infra/cloudbuild-upstream-auto.yaml`). It uses the Python standard library only.
+  - **How it starts.** A Cloud Scheduler job publishes to a Pub/Sub topic, and the topic starts the trigger (`infra/upstream_schedule.tf`). The scheduler holds no role of ours, and it never retries.
+  - **Gates.** The run ends SKIPPED when:
+    - another build is running, or one finished in the last 30 minutes;
+    - the bench's lock is held, or a migrate is running on the VM;
+    - the offsite backup is running;
+    - the automation is switched off;
+    - a record is left Failed;
+    - the time is outside the update window.
+
+    It ends ATTENTION when a record is left Running, an app has local changes, or prod's code and database disagree.
+  - **The pair.** The newest published `v16.x.y` release of each app that has soaked:
+    - never lower than installed, never above a pin;
+    - Frappe follows ERPNext up to ERPNext's minor version;
+    - an ERPNext release whose Frappe partner is still soaking waits for it.
+  - **The pre-flight report.** A shallow fetch and diff of each app that moves. A flag holds the release for approval. It flags:
+    - new or removed fields on a DocType whose field order we set;
+    - removed Custom Field anchors;
+    - changed default permissions on a DocType with Custom DocPerms;
+    - new patches that touch permissions;
+    - changed signatures of functions we override or monkeypatch;
+    - new OS packages.
+
+    A Frappe outside ERPNext's declared range is refused, and no approval overrides that.
+  - **The run.** The Running record is written before any VM is touched. Then the test VM is updated and health-checked. Every gate is read again from prod. Prod is updated, but only with time left in the build's budget, and is health-checked too. Each update uses the manual trigger's exact remote command.
+  - **The health check:**
+    - `/api/method/ping` and `/login` answer;
+    - one hashed bundle from `assets.json` is on disk and served by nginx;
+    - both versions match;
+    - no new kind of Error Log appeared, counted from a retry's first attempt;
+    - no DocType was deleted.
+  - **How each run ends.** On one line: `UPSTREAM-AUTO: DONE`, `SKIPPED`, `FAILED` or `ATTENTION`. A log-based alert emails on the last two, and on a build Cloud Build stopped (`upstream_auto_alert_email`).
+- **`bench_update.sh state`, `record` and `health`.**
+  - `state` changes nothing. It reports the versions and commits on disk, local changes, the bench lock, a running migrate (the `bench_migrate` file lock or a process), and ERPNext's answer, including `tabInstalled Application`.
+  - `record` writes one Platform Update from JSON on stdin. The JSON goes into a private file that is removed on exit.
+  - `health` runs the web checks above, then asks ERPNext.
+- **The Platform Updates module.**
+  - **Platform Update Settings** holds the off switch, who is emailed, the soak, the pins, the window and the test policy. It ships off, and code only reads it.
+  - **Platform Update** is one record per release pair (`UPD-<frappe>-<erpnext>`), with POST-only, System Manager-only buttons:
+    - **Approve** installs it, and may go without the test site;
+    - **Retry** installs it again, never without the test site, and re-runs `upstream` with the same tags when prod's code is ahead of its database;
+    - **Skip This Release** is final: a run already going never undoes it.
+  - ERPNext emails when a release waits, installs or fails.
+  - The agent functions that `bench execute` runs never raise. `bench execute` answers an exception by calling the method a second time.
+- **Tests.** Two new bench-free suites, each with its own CI step:
+  - `test_upstream_auto.py`: the picker, the report, every gate, hold, refusal and failure path, the VM subcommands on a scratch bench, and the wiring.
+  - `test_platform_updates.py`: schema, rules, the agent on a frappe stub, and the buttons.
+
+### Changed
+
+- **`bench_update.sh upstream` no longer refuses on `islands/yarn.lock`.** erpnext 16.61.0 tracks that file and every `bench build` rewrites it, so a "changes to tracked files" check would refuse every update after the first deploy. The script puts it back to the committed copy after the backup, before the checkout, and again after the build. Any other local change is still refused.
+- **The ratchets in `test_pre_migrate_backup.py` and `test_settings_write_roles.py`** now name the new record file, its umask, and Platform Update Settings (System Manager only).
+
+### Notes
+
+- **An independent review on 2026-12-01 found seven problems before switch-on.** All are fixed in this release:
+  - a retry after a half-finished prod update would never re-migrate;
+  - the switch and Skip were not re-read before prod;
+  - the health check would have passed the 2026-11-23 outage;
+  - the generated lockfile would have blocked every run;
+  - a retry let its own errors through;
+  - two failure paths were silent;
+  - the scheduler could have acted as the Terraform provisioner.
+- **Replayed against real releases.**
+  - The 16.56/16.55 to 16.60.2/16.60.0 move flags Project's new tabs (the break of 2026-11-23), the same tabs on Customer and Supplier, three changed signatures, and the new apt packages.
+  - erpnext 16.61.0 flags two permission patches. Production was moved to 16.61.0 by hand on 2026-11-30, so the first live run has nothing to do until 16.62.
+- **Not yet run for real:** the Pub/Sub trigger and the scheduler, the build itself, the VM subcommands (nginx's answer for the bundle included), and the alert's second condition. The dry run in the turn-on steps (`_DRY_RUN=true`) runs the health check against prod as it stands.
+
+## [1.863.0] - 2026-12-01
+
+### Added
+
+- **Percent-complete accounting for contracted jobs, off by default.** This is Nik's pick on the
+  2026-11-04 estimating concept page (card 15): full percent-complete accounting at launch rather
+  than "report first". It uses the cost-to-cost method: percent complete is cost to date divided by
+  the estimated cost at completion (EAC). It has three parts.
+  - **Estimated Cost at Completion** (new doctype, one per project). The default EAC is the budget's
+    committed plus remaining: per Project Budget Line, the larger of budgeted, committed and actual.
+    - A cost role can tick "Use a Revised EAC" and type a figure. Every revision, including going
+      back to the budget figure, needs a note. It appends an **EAC Revision** row holding the old
+      figure, the new one, who and when.
+    - The server rebuilds those rows from the stored document on every save, so the history cannot
+      be edited or dropped from the form.
+    - **Effective as of.** A revision counts from its "Revision Effective As Of" date (today when
+      blank), kept on its row. A revision made on December 3 for November names November 30 and
+      reaches the November close; stamping revisions with the moment they were typed would have kept
+      it out. The WIP schedule for a past month uses the revision effective on that month's last day.
+      Budget lines keep no history, though, so a past month's budget figure is today's.
+    - **Why its own doctype.** The Schedule of Values goes to the customer and has no cost field by
+      design. A Project's payload reaches every desk user, and none of its permlevels (1 Desk User,
+      2 labor forecast with HR Manager, 3 money totals with Accounts Manager) is the cost wall.
+      Estimator, Finance Team, Executive Team and System Manager keep the new doctype; Accounts Manager
+      reads it for the WIP Schedule (it already sees the Project's cost totals, 2026-11-27).
+  - **WIP Schedule** (Script Report, Estimating). It has one row per Locked or Closed Schedule of
+    Values as of a date. Its columns are contract sum to date, EAC, cost to date, percent complete,
+    earned revenue, billed to date, over-billing, under-billing, projected margin and cost coverage.
+    - **Where the figures come from.**
+      - Contract comes from the latest certified Pay Application whose period ended by the date
+        (G702 line 3).
+      - **Billed is what was invoiced, by posting date**: the net total of the submitted Sales
+        Invoices made from the job's pay applications (B8's `Sales Invoice.custom_pay_application`)
+        and posted by the date, less the credit notes against them. A return carries no link of its own,
+        so it is matched through `return_against`; without that, a credit note would lower the ledger's
+        revenue but not billed. That is when the revenue reaches the ledger, and the entry adjusts the
+        ledger's revenue. B8 dates an application's invoice on its `period_to`, so a November
+        application certified on December 5 is billed in November; when November is closed to Sales
+        Invoices the invoice is dated the day it is made, and reading billed from the application's
+        period would then count it in November while its revenue lands in December. G702 line 4 less what
+        was invoiced is named in the row and the coverage line, never added: work not invoiced yet, work
+        left out of a short certification (B8 invoices only the amount certified), or work credited
+        back. Without B8's link,
+        billed falls back to G702 line 4 and the coverage line says so.
+      - Cost to date is the sum of:
+        - submitted Purchase Invoice lines on the project for **non-stock, non-asset** items (the
+          line-or-invoice project union `budget_rollup` uses). A stock item bought for the job sits in
+          a warehouse until it is used;
+        - **stock issued** to the project (Stock Entry GL rows on Expense accounts);
+        - Journal Entry GL rows on Expense accounts;
+        - submitted Timesheet costing **not synced from the kiosk**. Every closed Job Interval is
+          copied into a Timesheet Detail at clock-out with `costing_amount` = burdened rate × hours
+          (`api/time_kiosk.sync_interval_to_timesheet`), so a row with `custom_job_interval` set is left
+          out, or kiosk labor would count twice;
+        - each closed kiosk Job Interval's `labor_cost`.
+    - **The arithmetic.** All of it is in integer cents. Earned revenue is rounded once from the exact
+      fraction, not from the two-place percent shown.
+    - **A zero is never "nothing spent".** Build jobs record almost no cost in ERPNext today, so a
+      job with no cost recorded gets no percent, no earned revenue and no over/under figure. It says
+      why, and the month-end entry leaves it out.
+    - **The coverage line** above the rows names, in dollars and hours, what the cost figures do not
+      include:
+      - cost naming no budget category (reported, never spread across categories);
+      - kiosk hours with no labor cost;
+      - unpriced purchase-order lines;
+      - purchase orders not yet invoiced;
+      - stock or asset purchases not yet issued to the job;
+      - pay-application billing not yet invoiced;
+      - cost sources not in use on the site at all.
+    - This follows the honest-reporting rule from A7 (TASK-2026-02064) and `quality/budgets.py`.
+    - **Flagged but never posted.** Two cases are flagged, never posted: cost past the EAC (percent is
+      held at 100%, with "revise the EAC") and a projected loss (whether to recognise the whole loss
+      now is the CPA's call).
+    - **Total row.** The report computes its own: frappe's would average the percent columns.
+    - **Roles: Accounts Manager and System Manager.** The report shows earned revenue and projected
+      margin, so it follows Nik's revenue rule (`kpi_dashboards.money.REVENUE_ROLES`, 2026-11-19 and
+      2026-11-27), not the cost wall; both roles read Schedules of Values and Pay Applications and may
+      report on the EAC. Finance Team, Executive Team and Estimator keep the EAC but do not get the
+      report. Anyone else who reaches it (a role added to the report by hand in the Desk) gets no
+      rows at all: contract, EAC and percent complete together would give earned revenue and margin
+      away.
+  - **Month-end over/under-billing entry.** "Build Month-End Entry" on the report calls
+    `estimating.wip_schedule.build_month_end_entry`. It books revenue, so it is POST only, for
+    Accounts Manager and System Manager, and the user also needs Journal Entry create.
+    - **What it makes.** Two **draft** Journal Entries for a month:
+      - one dated the month's last day, with one pair of lines per job (over-billed: debit Revenue
+        Adjustment, credit Billings in Excess of Costs; under-billed: debit Costs in Excess of
+        Billings, credit Revenue Adjustment), each line carrying the job's project and the chosen
+        cost center;
+      - its reversal, dated the first day of the next month, with `reversal_of` set.
+    - Both are inserted in one savepoint. Accounting reviews and submits them; nothing is auto-posted.
+    - **A month builds once.** The entries carry the Reference Number `WIP-YYYY-MM` / `WIP-YYYY-MM-R`,
+      a field ERPNext keeps as typed. A second build for the same month is refused until the first is
+      canceled or deleted.
+    - **No stale entry** (agreed with B8). The build is refused while a pay-application invoice, or a
+      credit note against one, dated on or before the month end is still a draft: submitted after the
+      entry, it would overstate that month's revenue until the entry is rebuilt. B8 treats a month
+      with an uncanceled WIP entry as closed, so a later invoice is dated the day it is made. Anything
+      still landing in a month after its entry (a posting date changed by hand) is flagged on the
+      report's coverage line and in the next entry's remark as a stale entry to cancel and rebuild.
+  - **WIP Accounting Settings** (new Single; Accounts Manager and System Manager). It holds the switch
+    (default **off**), the CPA's confirmation (who, when, what), the company, the cost center and the
+    three accounts.
+    - **Accounts are picked by hand; nothing creates them.** None exists on prod today.
+    - **Refusals.** Building an entry, and turning the switch on, are refused with every reason at
+      once: the switch is off, no CPA confirmation is recorded, the company or cost center is unset,
+      an account is unset, an account has the wrong root type (Liability / Asset / Income), or an
+      account is a group, disabled, frozen, of another company or used twice.
+    - **The Singles trap.** No code writes a field of this Single, so the never-saved-Single trap
+      cannot switch it on.
+- **The CPA gate.** The CPA confirms the method, the three accounts and the first month's figures
+  from the WIP Schedule before the first close. This release does not turn the switch on anywhere,
+  and no patch or fixture touches the settings.
+- **B8's `posting_date_for` docstring corrected** (`estimating/invoicing.py`). It described WIP billed as
+  "the latest certified application whose period_to is on or before the date"; billed is the
+  submitted pay-application invoices by posting date. It now also lists a month's WIP entry among the
+  closed cases. Comment only.
+
 ## [1.862.0] - 2026-12-01
 
 ### Added
@@ -184,6 +409,103 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   re-holds the bench until the isolation is lifted, gates lifting it on the credential lines, and
   deletes TEST's snapshots, copies of prod's data, after the UAT.
 
+## [1.861.0] - 2026-12-01
+
+### Added
+
+- **Estimating B8: a certified Pay Application becomes a draft Sales Invoice.** Behind a new switch,
+  **Progress Billing Settings** `progress_billing_enabled`, which ships **off**: until someone ticks
+  it, certifying does exactly what it did before. The arithmetic is `estimating/invoice_math.py`
+  (no frappe), the document is built by `estimating/invoicing.py`.
+  - **The switch needs the CPA's confirmation first.** Turning it on settles that progress invoices
+    carry no sales tax, which is WI-036's open question, so the settings refuse the switch until
+    **Confirmed By**, **Confirmed On** and **What Was Confirmed** are all filled (the same CPA
+    Confirmation fields as WIP Accounting Settings). The invoice code holds the same rule for a value
+    written any other way.
+  - **The invoice is gross, with retainage to its own account** (the 2026-11-04 concept page). One
+    line per schedule-of-values line that moved, on the EST-SCOPE item at qty 1: G now less G on the
+    previous application, which is this period's work plus the change in stored material, into
+    income. A line whose work went down is a negative line. Then up to two `Actual` charge rows
+    against the **Retainage Receivable** account: the change in retainage held (negative when it
+    grows, work and stored together) and any retainage this application releases (positive). On a
+    pure Retainage Release application the invoice is one 0-rate line plus the release row, so its
+    total is the release; a Final application's carries the last work and everything still held.
+  - **It bills the amount certified**: Nik's call, 2026-12-01 ("Only the certified"). Certified in full, that
+    is G702 line 8 exactly. **Certified short**, each of the application's own lines and retainage
+    rows is billed at the same fraction, in whole cents with the largest remainder, so the invoice is
+    the amount certified to the cent and the retainage on the uncertified part is not booked either.
+    The rest of each line and row is carried to the next application: line 7 sums what was certified,
+    so the next line 8 includes the shortfall, and the next invoice bills its own components plus the
+    carried ones, at whatever fraction it is certified for. A Final application must be certified in
+    full, so it clears whatever is carried. The carried amounts are not stored: `invoicing.plan_for`
+    walks back the chain while a line 7 is short of the previous line 6, then plans forward. So
+    across a job the invoices add up to line 7 of the next application (everything certified), and
+    to line 6 once the job is billed out; the WIP Schedule's billed-by-invoice figure (#1532) is the
+    gross certified. Checked in cents before the insert and again after it: the components against
+    line 8, the carried amounts against line 7, the invoice against the amount certified. Any
+    difference refuses the invoice.
+  - **A draft, for accounting to review and submit.** It links back both ways: the application's new
+    read-only `sales_invoice`, and the invoice's `project` plus a new read-only Link
+    `custom_pay_application` (fixtures, `no_copy`: a return or a duplicate never carries it; an
+    amendment of the invoice gets it back in Sales Invoice `before_insert`, because the WIP Schedule
+    counts billed by this link, and a return never counts as the application's invoice).
+    Remarks name the application, its number and period, and any shortfall.
+  - **Dated the day the application's period ends**, so the revenue lands in the month the WIP
+    Schedule (#1532) counts it billed: a November application certified on December 5 is November
+    revenue. When that day is closed to Sales Invoices it is dated today and the remarks say why.
+    "Closed" is judged **for the strictest user**, since one person certifies and another submits:
+    no fiscal year or a Period Closing Voucher (ERPNext's own validators, called; their red messages
+    are dropped, since a refusal is an answer there), the company's frozen-till date or a closed
+    Accounting Period for Sales Invoice (read directly, because ERPNext's checks wave through a user
+    with the exempt role), or **a month that already has its percent-complete Journal Entry** (#1532's
+    month-end entry, Reference Number `WIP-YYYY-MM`, not canceled), so an invoice never lands in a
+    month whose WIP entry did not see it. `set_posting_time` is set, or ERPNext's
+    `validate_posting_time` dates every invoice today.
+  - **Certifying never fails because of the invoice.** An unset or unusable Retainage Receivable
+    account, a negative total, a total that disagrees with the G702, or anything ERPNext refuses
+    leaves the application certified, says why on screen and on its timeline, and leaves nothing
+    half-written (the attempt runs in a savepoint). **Create > Sales Invoice** on a certified
+    application makes it later (it checks the user's own Sales Invoice permissions; the automatic
+    one is the certification's consequence and does not). A second live invoice is refused by name.
+  - **Canceling the invoice is never blocked by its application.** frappe refuses to cancel a
+    document while a *submitted* one links to it (`check_no_back_links_exist`, v16.61.0), and the
+    certified application links to its invoice, so without this a progress invoice could never be
+    canceled, amended or re-made, and its application never canceled. A Sales Invoice `on_cancel`
+    hook adds Pay Application to `ignore_linked_doctypes` (ERPNext sets that tuple in its own
+    `on_cancel`, just before), and the Sales Invoice form script adds it to
+    `ignore_doctypes_on_cancel_all`, so the Desk's Cancel All dialog leaves the application alone.
+    The Sales Invoice `doctype_js` entry becomes a list, keeping the Stripe pay button.
+  - **Canceling the application** deletes its invoice while that is a draft (the application's Link
+    is cleared first, or `delete_doc`'s link check would refuse it), and is refused, naming the
+    invoice, once accounting has submitted it, until accounting cancels the invoice (a credit note
+    leaves it submitted). The lookup of the link column runs on every cancel, so it is guarded by
+    `has_column`. **Make Sales Invoice** reads the application and its invoice with row locks, by
+    name, so two people pressing it at once make one invoice. Deleting the draft invoice by hand clears the
+    application's Link too (Sales Invoice `on_trash`), so another can be made.
+  - **The Retainage Receivable account is picked by hand, never created.** Prod has one receivable
+    account and no retainage account; finance creates it. It must be an Asset ledger account of the
+    invoice's company with **no account type**: ERPNext demands a Customer on every GL row against a
+    Receivable account (GL Entry, read at v16.61.0), and a charge row carries none, so a
+    Receivable-typed account would make every invoice unsubmittable. The settings form refuses one.
+  - **No sales tax.** WI-036 (the CPA's confirmation) is open, and build work bears no invoice tax:
+    use tax is a cost inside the estimate. No template and no rows but retainage; ERPNext copies a
+    customer's template into `taxes_and_charges` during validate, so it is cleared again after the
+    insert.
+  - **Prices are ours, to the cent:** `ignore_pricing_rule`, each line's `price_list_rate` equal to
+    its rate (ERPNext reprices a 0 or falsy rate from the list), the 0 EST-SCOPE list price held on
+    the invoice's price list before the insert (prod auto-inserts a missing Item Price from the first
+    rate it sees), and `disable_rounded_total`, so the total is never rounded to a whole dollar.
+  - **No QuickBooks push.** Billing is contained in ERPNext; QuickBooks is being retired. This
+    supersedes the 2026-09 B8 design (TASK-2026-02072), which had a sales-tax row and a QuickBooks
+    guard.
+  - **On deploy:** `bench migrate` adds the Single, the application's field and the invoice's Link.
+    No patch: the Single is new, so it has no stored row to backfill, and an unsaved Single reads
+    the switch as 0. Nothing changes until finance creates the account, picks it, and ticks the
+    switch.
+  - Tests: `tests/test_pay_app_invoice.py` (its own CI step; frappe stub) prices a five-application
+    job with the real engine (first, later, short-certified, partial release, pure release, final)
+    and holds every invoice to its G702 to the cent, then runs the glue: switch off, unset and
+    unusable accounts, the draft without tax, a refused mismatch rolled back, and the cancel guard.
 ## [1.860.0] - 2026-12-01
 
 ### Added
@@ -378,6 +700,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - The boot still sends `shelf_warehouse` beside the new `shelf_warehouses`.
     - `project_shelf.is_shelf` gains an optional `shelves`, and `shelf_stock` gains a `warehouses` key.
       Both are additive.
+
 ## [1.853.0] - 2026-12-01
 
 ### Added

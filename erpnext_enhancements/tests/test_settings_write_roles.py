@@ -25,6 +25,8 @@ APP_DIR = Path(__file__).resolve().parents[1]  # the erpnext_enhancements/ packa
 # as they stand today.
 REVIEWED_WRITERS = {
 	"Accounting Intake Settings": {"Accounts Manager", "System Manager"},
+	# Estimating B8: the switch and the Retainage Receivable account are a ledger decision.
+	"Progress Billing Settings": {"Accounts Manager", "System Manager"},
 	"Call Routing Settings": {"System Manager"},
 	"Triton Assistant Settings": {"System Manager"},
 	"Triton Settings": {"System Manager"},
@@ -59,6 +61,14 @@ REVIEWED_WRITERS = {
 	# v1.848.0 (web store sync, part 1): holds the WooCommerce REST key and the webhook secret and
 	# switches website orders on, so System Manager only. Accounts Manager reads it.
 	"Web Store Settings": {"System Manager"},
+	# v1.863.0 (percent-complete accounting): the switch for the month-end WIP journal entry, the
+	# CPA's confirmation and the three accounts it posts to. The entry books revenue, so the revenue
+	# roles (kpi_dashboards.money.REVENUE_ROLES) write it; the controller refuses the switch until the
+	# CPA confirmation and accounts are set.
+	"WIP Accounting Settings": {"Accounts Manager", "System Manager"},
+	# v1.864.0 (automatic Frappe/ERPNext updates): its switch lets production upgrade Frappe and
+	# ERPNext overnight, and its pins hold them back, so System Manager only, and nobody else reads it.
+	"Platform Update Settings": {"System Manager"},
 }
 
 SETTINGS_DIR = APP_DIR / "enhancements_core" / "doctype" / "erpnext_enhancements_settings"
