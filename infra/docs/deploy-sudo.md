@@ -177,7 +177,7 @@ for f in install_deploy_sudo.sh deploy_sudo/sudoers deploy_sudo/bench-run; do
 done
 sudo sh -c "cd '$D' && sha256sum -c" <<'SUMS'
 eae6bcf0c47f662ce8482cf80fed2c5ffb66e56515b91f22bf05fba907067646  install_deploy_sudo.sh
-f361eb27df1487002e26f9ce956ec3c7237544f8d50eea283efb2037faa860f9  deploy_sudo/sudoers
+6cf97a8377a5fa388371ea9ef3a55fc5b37e5ab5056df0287ccb1f974a908055  deploy_sudo/sudoers
 e3d0f39acbb25286d9d4a185d774b31d1b9e3467e0cf230696e83b2d4362dc94  deploy_sudo/bench-run
 SUMS
 ```

@@ -50,7 +50,9 @@ CONTAINER_CHECK = Path(__file__).resolve().parent / "data" / "deploy_sudo_contai
 BENCH_RUN = "/usr/local/lib/sapphire-deploy/bench-run"
 RESTART = "/usr/bin/systemctl restart frappe-bench"
 #: The sudoers file's patterns for the two verbs that take arguments, as written there.
-UPSTREAM_ARGS = r"^upstream v16\.[0-9]+\.[0-9]+ v16\.[0-9]+\.[0-9]+$"
+#: A dot is "[.]" there: sudo 1.9.15 (CI's visudo) refuses "\." in a pattern as an illegal escape,
+#: though 1.9.13 (Debian 12, production) takes both.
+UPSTREAM_ARGS = r"^upstream v16[.][0-9]+[.][0-9]+ v16[.][0-9]+[.][0-9]+$"
 _TIME = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}\:[0-9]{2}\:[0-9]{2}"
 HEALTH_ARGS = rf"^health {_TIME}( {_TIME})?$"
 #: What each remote command's bench-run branch says when the deploy account could still sudo a
@@ -186,8 +188,9 @@ class SudoersTests(unittest.TestCase):
 			"health 2026-12-01T02:45:00 2026-12-01T02:45:00 2026-12-01T02:45:00",
 		):
 			self.assertFalse(health.fullmatch(bad), bad)
-		tag = _sh_assignment(BENCH_RUN_SRC, "TAG_RE").strip("^$")
-		self.assertIn(tag, UPSTREAM_ARGS)
+		tag = _sh_assignment(BENCH_RUN_SRC, "TAG_RE").strip("^$").replace("\\.", "[.]")
+		self.assertEqual(UPSTREAM_ARGS, f"^upstream {tag} {tag}$")
+		self.assertNotIn("\\.", SUDOERS.read_text(encoding="utf-8").split("deploy ALL=(frappe)", 1)[1])
 		time = _sh_assignment(BENCH_RUN_SRC, "TIME_RE").strip("^$").replace(":", "\\:")
 		self.assertEqual(HEALTH_ARGS, f"^health {time}( {time})?$")
 
