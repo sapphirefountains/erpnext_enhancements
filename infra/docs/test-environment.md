@@ -48,8 +48,9 @@ A copy left as it is would, within the hour:
 | Marketing | Publishes due posts to the public social accounts a second time. |
 | Email | About 40 digests and reminders, plus IMAP pulls that race prod for the same mail. |
 
-So the order is: the lockdown exists before the VM; the VM boots with its bench held; the script
-switches everything off and deletes the stored secrets; only then does the bench start.
+So the order is: the lockdown exists before the VM; the VM boots with its bench held; it moves to
+the production units (gunicorn) while nothing runs; the script switches everything off and deletes
+the stored secrets; only then does the bench start.
 
 ## Cost (us-central1, list prices, December 2026)
 
@@ -170,32 +171,74 @@ Open an SSH session (the console's SSH button, or
 ```bash
 hostname
 sudo tail -n 15 /var/log/startup-script.log
-systemctl is-active mariadb frappe-bench-redis-cache frappe-bench-redis-queue frappe-bench-frappe-web frappe-bench-frappe-schedule
+systemctl is-active mariadb frappe-bench
+pgrep -af 'honcho|frappe serve|bench serve|gunicorn|bench schedule|bench worker|redis-server' || echo "nothing of the bench is running"
 curl -sS -m 5 -o /dev/null https://www.google.com; echo "curl exit $?"
 sudo journalctl -u mariadb -b --no-pager | grep -iE "crash recovery|\[ERROR\]" | tail -5
 ls /home/frappe/frappe-bench/sites/
 sudo -iu frappe bash -c 'cd ~/frappe-bench && bench version'
+systemctl cat frappe-bench | grep -E 'ExecStart|production process units'
 ```
 
 **Check:**
 - `hostname` prints `test-erpnext-spot-vm`.
-- The startup log says `bench-hold=true: stopping the bench and starting only its Redis instances`.
-  The startup script runs a minute or so after boot, so wait and look again if it doesn't yet.
-- `active active active inactive inactive`.
+- The startup log says `bench-hold=true: stopping the bench`. The startup script runs a minute or
+  so after boot, so wait and look again if it doesn't yet.
+- `active inactive`, then `nothing of the bench is running`.
 - `curl exit 28` (timed out). That is the lockdown working.
-- MariaDB may log a crash recovery: the snapshot was taken from a running database. No `[ERROR]`
-  lines should follow it.
+- MariaDB may log a crash recovery, because the snapshot was taken from a running database. No
+  `[ERROR]` lines should follow it.
 - The sites list shows `erp.sapphirefountains.com`: **the copy keeps prod's site name.**
 - `bench version` lists prod's versions.
+- The last line shows whether the copy runs prod's old `honcho start` unit (the development
+  server) or the production units. Prod still ran honcho on 2026-12-01, so expect `honcho`.
 
-Then empty both Redis instances. The queue may hold prod's jobs from the moment of the snapshot,
-and the scheduler may have run for the minute before the hold:
+### 5. Move TEST to the production web tier (gunicorn)
+
+The development server segfaulted in pyarrow on prod on 2026-12-01, and each crash restarted the
+whole bench. TEST runs the production units instead (`infra/docs/production-web-tier.md`), with
+the same pyarrow setting, `ARROW_DEFAULT_MEMORY_POOL=system`. The bench is already stopped (the
+hold), so this is that runbook's steps 3, 6 and 7, minus the downtime. Skip the install if step 4's
+last line already showed `production process units`, but still add the drop-ins below.
+
+```bash
+sudo -iu frappe bash -c 'cd ~/frappe-bench && bench set-config -g gunicorn_workers 5 -p'
+sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_bench_units.sh --check
+```
+
+**Check:** every line reads `ok`, and the `gunicorn:` line shows 5 workers.
+- **A `BLOCKER` naming only `ARROW_DEFAULT_MEMORY_POOL`** is prod's honcho-era fix, in `.env`, a
+  Procfile line or a drop-in on `frappe-bench.service`. The drop-ins below carry it to the units
+  instead. Remove it from the place the line names, then run `--check` again.
+- **Any other `BLOCKER` or `WARNING`:** send Claude the output, and stop here.
+
+```bash
+sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_bench_units.sh
+for u in frappe-bench-frappe-web frappe-bench-frappe-schedule frappe-bench-frappe-short-worker@ frappe-bench-frappe-long-worker@; do
+  sudo mkdir -p "/etc/systemd/system/$u.service.d"
+  printf '[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n' | sudo tee "/etc/systemd/system/$u.service.d/arrow-memory-pool.conf" >/dev/null
+done
+sudo systemctl daemon-reload
+systemctl show frappe-bench-frappe-web -p Environment
+sudo systemctl start frappe-bench-redis-cache frappe-bench-redis-queue
+systemctl is-active frappe-bench-redis-cache frappe-bench-redis-queue frappe-bench-frappe-web frappe-bench-frappe-schedule
+```
+
+**Check:**
+- The install ends with `next: sudo systemctl start frappe-bench`. **Don't start it yet.**
+- `Environment=` lists `ARROW_DEFAULT_MEMORY_POOL=system` beside `PATH`.
+- `active active inactive inactive`: only the two Redis instances run.
+
+These drop-ins sit beside the units, so the startup script's refresh of the units on every boot
+leaves them alone.
+
+Then empty both Redis instances. The queue may hold prod's jobs from the moment of the snapshot:
 
 ```bash
 redis-cli -p 11000 FLUSHALL && redis-cli -p 13000 FLUSHALL
 ```
 
-### 5. Isolate
+### 6. Isolate
 
 Put `infra/isolate_test_copy.py` from your checkout of the PR branch in your home directory on
 the VM. The VM cannot download it, because of the lockdown. Either use the SSH window's
@@ -210,54 +253,74 @@ On the VM:
 
 ```bash
 sudo install -o frappe -g frappe -m 0644 ~/isolate_test_copy.py /home/frappe/isolate_test_copy.py
-sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
-sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply | tee ~/isolation-$(date +%F).txt'
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply | tee ~/isolation-$(date +%F).txt'
 ```
 
 **Check:**
 - The first run (read-only) ends with many `FAIL` lines. That is the copy as prod left it.
-- The second run ends `N OK, 0 FAIL`, exit 0. It has set `maintenance_mode`, `pause_scheduler`,
-  `mute_emails` and `host_name`, switched off the scheduler and every integration, deleted the
-  stored secrets, turned off every Email Account and Webhook, and emptied the Email Queue's unsent
-  rows and the OAuth Token Cache.
-- A `FIELD MISSING` or `ERROR` line means the copy differs from what the script expects: send
+- The second run ends `N OK, 0 FAIL`, exit 0. It has:
+  - set `maintenance_mode`, `pause_scheduler`, `mute_emails` and `host_name`;
+  - switched off the scheduler and every integration, and deleted the stored secrets;
+  - turned off every Email Account and Webhook;
+  - emptied the Email Queue's unsent rows and the OAuth Token Cache.
+- A `FIELD MISSING` or `ERROR` line means the copy differs from what the script expects. Send
   Claude the output, and don't start the bench.
 
 The script refuses (exit 2) on any machine but `test-erpnext-spot-vm`. It never calls QuickBooks'
 Disconnect, which would revoke **prod's** grant at Intuit.
 
-### 6. Start the bench, open the site
+### 7. Start the bench on gunicorn, open the site
 
 ```bash
-sudo -iu frappe bash -c 'cd ~/frappe-bench && bench set-config -g gunicorn_workers 5'
 sudo systemctl start frappe-bench
+sleep 15
+systemctl list-units 'frappe-bench*' --no-pager
+sudo ss -ltnp | grep -E ':(8000|9000|11000|13000)\b'
+pgrep -af 'frappe serve|bench serve|honcho' || echo "no development server: good"
 sudo -iu frappe bash -c 'cd ~/frappe-bench && bench --site erp.sapphirefountains.com set-config maintenance_mode 0'
 curl -s -H "Host: beta.erp.sapphirefountains.com" http://127.0.0.1/api/method/ping; echo
-sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
+sudo journalctl -u 'frappe-bench-*' --since '-10 min' -p warning --no-pager | tail -n 40
 ```
 
 **Check:**
+- Every unit is `active running`, except `frappe-bench.service`, which is `active exited`.
+- Port 8000 belongs to gunicorn, 9000 to node, and 11000 and 13000 to redis-server.
+- `no development server: good`.
 - The ping prints `{"message":"pong"}`. A "not found" page instead means nginx or Frappe did not
   map the beta host name to the site. Send Claude the output; don't guess at nginx.
-- The last check still ends `0 FAIL`, and its header reads `maintenance_mode = 0`.
+- The check still ends `0 FAIL`, and its header reads `maintenance_mode = 0`.
+- The journal is quiet, apart from startup noise.
 
 From your PC:
 
 ```powershell
 gcloud compute backend-services get-health spot-glb-spot-vm-backend --global $A $P
 curl.exe -s https://beta.erp.sapphirefountains.com/api/method/ping
+curl.exe -sI https://beta.erp.sapphirefountains.com/assets/frappe/images/frappe-framework-logo.svg
 ```
 
-**Check:** `HEALTHY` (give it about a minute), then `{"message":"pong"}`. Sign in with your prod
-password: the copy has prod's users.
+**Check:**
+- The backend shows `HEALTHY` (give it about a minute).
+- The ping prints `{"message":"pong"}`.
+- The headers include `cache-control: max-age=31536000`, which means nginx still serves `/assets`.
 
-### 7. Record it
+Then sign in with your prod password (the copy has prod's users). The Desk should load with its
+styles, and in DevTools `frappe.realtime.socket.connected` should print `true`. Background jobs
+stay quiet on purpose: the scheduler is paused for good on a copy.
+
+### 8. Record it
 
 Post the final `--check` output on TASK-2026-00915 (WI-022), or tell Claude "TEST is up" and paste
-it. Claude then checks every section 2 line of the cutover runbook, and confirms prod's next
-hourly QuickBooks sync row is `Completed`, which shows prod's grant was not touched.
+it. Claude then:
+- checks every section 2 line of the cutover runbook;
+- confirms prod's next hourly QuickBooks sync row is `Completed`, which shows prod's grant was not
+  touched;
+- notes that beta passed production-web-tier.md's step 9 checks, which is the go-ahead for prod's
+  own cutover.
 
-### 8. Lift the lockdown, when TEST should take deploys again
+### 9. Lift the lockdown, when TEST should take deploys again
 
 While `test_vm_isolation` is on, the UAT works (all inbound traffic does). But deploys to TEST
 fail at their first step (`git fetch`), and so would the automatic-update work's test stage. First
@@ -268,7 +331,7 @@ look at what the copy tried to reach. Logs Explorer, last 24 hours, with
 jsonPayload.rule_details.reference:"test-erpnext-spot-vm-egress-lockdown"
 ```
 
-**Check:** after step 6, the attempts should be only the OS and Google's agents (Debian mirrors,
+**Check:** after step 7, the attempts should be only the OS and Google's agents (Debian mirrors,
 Google APIs on 443). Nothing should repeat on the hour the way a sync would.
 
 ```powershell
@@ -287,7 +350,7 @@ lockdown back.
   (keep `STOP`) and apply. That saves about $26 a month. To pay only for disks, stop the VM when
   nobody is testing: `gcloud compute instances stop test-erpnext-spot-vm --zone=us-central1-a`.
 - **Refreshing TEST from prod again** (for example before a later rehearsal): set
-  `test_vm_isolation = true`, then repeat steps 0-7 with newer snapshots. The data on TEST is
+  `test_vm_isolation = true`, then repeat steps 0-8 with newer snapshots. The data on TEST is
   replaced; anything people entered on TEST is lost.
 - **New integrations:** a new settings Single with a Password field fails
   `tests/test_isolate_test_copy.py` until it is added to the script's `SECRET_SINGLES`, or to

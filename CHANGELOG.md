@@ -38,6 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - The offsite backup trashes prod's older backups by age.
     - Accounting Intake moves files out of prod's watched Drive folder.
     - The Triton gateway texts staff, and `mute_emails` does not stop SMS.
+  - **TEST moves to the production web tier (gunicorn) while its bench is held.** The copy brings
+    prod's `honcho start` unit with it, which runs the development server. On 2026-12-01 that
+    server segfaulted in pyarrow on prod, and each crash restarted the whole bench. So the
+    procedure's step 5 runs `install_bench_units.sh` (production-web-tier.md steps 3, 6 and 7)
+    before the bench first starts.
+    - `ARROW_DEFAULT_MEMORY_POOL=system`, the setting Nik applied on prod, goes into per-unit
+      systemd drop-ins (web, scheduler, both workers). The units themselves carry only PATH,
+      the installer refuses environment set the honcho way, and the boot-time refresh of the
+      units leaves drop-ins alone.
+    - Beta passing that runbook's step 9 is then the go-ahead for prod's own cutover.
+    - The hold logs when a copy has no Redis units yet, instead of failing silently.
   - **`infra/isolate_test_copy.py`** switches every integration off, deletes the stored secrets
     and prints a pass/fail report of runbook 2.3-2.8 (`--check` reads only; `--apply` writes,
     then re-checks).

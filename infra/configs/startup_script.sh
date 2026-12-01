@@ -122,7 +122,10 @@ if [ -f /etc/systemd/system/frappe-bench.service ]; then
   if [ "$BENCH_HOLD" = "true" ]; then
     echo "[$(date)] bench-hold=true: stopping the bench and starting only its Redis instances"
     systemctl stop frappe-bench 2>/dev/null || true
-    systemctl start frappe-bench-redis-cache frappe-bench-redis-queue 2>/dev/null || true
+    # A copy of a VM still on the old honcho unit has no Redis units yet: the procedure
+    # installs the production units while the bench is held, and starts Redis then.
+    systemctl start frappe-bench-redis-cache frappe-bench-redis-queue 2>/dev/null ||
+      echo "[$(date)] bench-hold: no production Redis units yet (old honcho unit); see infra/docs/test-environment.md step 5"
   else
     echo "[$(date)] Enabling and starting frappe-bench service"
     systemctl enable frappe-bench 2>/dev/null || true

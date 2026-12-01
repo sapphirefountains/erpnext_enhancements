@@ -30,7 +30,7 @@ spot_vm_provisioning_model = "STANDARD"
 spot_vm_termination_action = "STOP"
 
 # On for a fresh copy of production: no outbound traffic, bench held at boot. Turn off only
-# after infra/isolate_test_copy.py --check passes (infra/docs/test-environment.md, step 6).
+# after infra/isolate_test_copy.py --check passes (infra/docs/test-environment.md, step 9).
 test_vm_isolation = true
 
 enable_vm_persistence         = true
