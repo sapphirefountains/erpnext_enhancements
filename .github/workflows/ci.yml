@@ -1011,6 +1011,14 @@ jobs:
       # and certify refusing with every reason at once.
       - name: Schedule of values and pay application controllers (frappe stub)
         run: python -m unittest erpnext_enhancements.tests.test_billing_controllers -v
+      # Estimating B8, a certified pay application as a draft Sales Invoice (its own step: it installs its own
+      # frappe stub). A five-application job priced by the real engine, first, later, short-certified,
+      # partial release, pure release and final, each invoice held to its G702 to the cent (line 8 less any
+      # shortfall already invoiced); then the glue: the switch off does nothing, an unset or unusable
+      # Retainage Receivable account never stops a certify, no tax template, a mismatch refused and rolled
+      # back, a draft invoice deleted on cancel and a submitted one refusing it.
+      - name: Pay application Sales Invoice (frappe stub)
+        run: python -m unittest erpnext_enhancements.tests.test_pay_app_invoice -v
       # The three progress-billing reports (B9 follow-up): which rows Retainage Held, Pay Applications
       # Outstanding and Billed vs Scheduled show, in whole cents; every role on a report may run a report
       # on its reference doctype and read every doctype it reads; and every field the reports read is

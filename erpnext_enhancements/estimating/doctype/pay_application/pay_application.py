@@ -28,6 +28,9 @@ Things this is careful about:
 * **Releasing retainage (B9)** is accounting's: a per-line amount at permlevel 1, on any application.
   A **Final** application releases all of it, and certifying one closes the schedule of values: no
   application or change order joins a job that has been billed out. Canceling it reopens the schedule.
+* **The Sales Invoice (B8)** is :mod:`erpnext_enhancements.estimating.invoicing`'s: certifying makes a
+  draft one when Progress Billing Settings says so, and never fails because it could not. Canceling
+  deletes a draft invoice, and is refused once accounting has submitted it.
 """
 
 import json
@@ -37,6 +40,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import add_days, escape_html, flt, getdate, now_datetime
 
+from erpnext_enhancements.estimating import invoicing
 from erpnext_enhancements.estimating import pay_app_math as pm
 
 LINE_SYNC = ("item_no", "description", "phase_number", "scheduled_value", "by_others")
@@ -491,6 +495,7 @@ class PayApplication(Document):
 
 	def on_submit(self):
 		refresh_billed(self.schedule_of_values)
+		invoicing.on_certify(self)
 		if self.application_type == pm.FINAL:
 			frappe.db.set_value("Schedule of Values", self.schedule_of_values, "status", "Closed")
 			frappe.get_doc("Schedule of Values", self.schedule_of_values).add_comment(
@@ -507,9 +512,11 @@ class PayApplication(Document):
 					later
 				)
 			)
+		invoicing.guard_cancel(self)
 
 	def on_cancel(self):
 		self.db_set("status", "Canceled")
+		invoicing.release_on_cancel(self)
 		refresh_billed(self.schedule_of_values)
 		if self.application_type == pm.FINAL and (
 			frappe.db.get_value("Schedule of Values", self.schedule_of_values, "status") == "Closed"

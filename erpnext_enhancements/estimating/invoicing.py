@@ -1,0 +1,451 @@
+# Copyright (c) 2026, Sapphire Fountains and contributors
+# For license information, please see license.txt
+
+"""A certified Pay Application becomes a draft Sales Invoice (estimating B8).
+
+Behind **Progress Billing Settings** ``progress_billing_enabled`` (off by default): while it is off,
+certifying does exactly what it did before. The arithmetic is :mod:`.invoice_math`; this module
+builds the ERPNext document from it and keeps the two records tied together.
+
+The rules, and why:
+
+* **A draft, never submitted.** Accounting reviews the invoice and submits it herself. (The concept
+  page said "creates and submits"; the draft is the safer reading for a ledger nobody has run yet.)
+* **Certifying never fails because of the invoice.** An unset or unusable Retainage Receivable
+  account, a negative total, or anything ERPNext refuses leaves the application certified, says why
+  on screen and on the application's timeline, and is retried with **Make Sales Invoice**. The
+  attempt runs inside a savepoint, so a refused insert leaves nothing half-written.
+* **The total is checked before the insert and again after it**, in whole cents, against what the
+  G702 says is due (``invoice_math.plan_invoice``). They should never differ; when they do, the
+  invoice is refused rather than posted with a defensible-looking wrong number.
+* **Accounts are picked by hand, never created here.** The Retainage Receivable account is a
+  balance-sheet Asset account of the invoice's company, and it must **not** have the account type
+  Receivable: ERPNext demands a Customer on every ledger row against a Receivable account (GL Entry
+  ``validate_account_type``, read at v16.61.0), and a charge row carries none.
+* **No sales tax.** WI-036 (the CPA's confirmation) is still open, and build work bears no invoice tax
+  (use tax is a cost inside the estimate). No template, no rows but the retainage ones; ERPNext can
+  copy a customer's template into ``taxes_and_charges`` during validate, so it is cleared again after
+  the insert.
+* **No QuickBooks push.** Billing is contained in ERPNext; QuickBooks is being retired.
+* **Prices are ours.** ``ignore_pricing_rule``, each line's ``price_list_rate`` equal to its rate (a
+  falsy rate is otherwise repriced from the list), and the 0 EST-SCOPE list price held on the
+  invoice's price list before the insert (prod auto-inserts a missing Item Price from the first rate
+  it sees). Rounding is off on the invoice, so the total is the cents the G702 says.
+* **Canceling the application** deletes its invoice while that is a draft, and is refused, naming the
+  invoice, once accounting has submitted it.
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import escape_html, nowdate
+
+from erpnext_enhancements.estimating import invoice_math as im
+from erpnext_enhancements.estimating import pay_app_math as pm
+from erpnext_enhancements.estimating import seed
+
+SETTINGS = "Progress Billing Settings"
+LINK_FIELD = "custom_pay_application"  # on Sales Invoice (fixtures/custom_field.json)
+
+
+class NotMade(Exception):
+	"""No invoice was made, for a reason a person can act on."""
+
+
+# ------------------------------------------------------------------------------------- settings
+
+
+def enabled():
+	# A Check reads 1 when ticked; an unsaved Single reads None or 0. Nothing else counts as on.
+	return frappe.db.get_single_value(SETTINGS, "progress_billing_enabled") in (1, "1")
+
+
+def retainage_account():
+	return frappe.db.get_single_value(SETTINGS, "retainage_receivable_account") or None
+
+
+def account_problem(account, company):
+	"""Why ``account`` cannot take this company's retainage, or None when it can."""
+	if not account:
+		return _(
+			"Pick the Retainage Receivable account in Progress Billing Settings. Finance creates it in the "
+			"chart of accounts; nothing creates it automatically."
+		)
+	row = frappe.db.get_value(
+		"Account",
+		account,
+		["company", "is_group", "account_type", "root_type", "disabled"],
+		as_dict=True,
+	)
+	if not row:
+		return _("The Retainage Receivable account {0} does not exist.").format(escape_html(account))
+	if company and row.company != company:
+		return _("The Retainage Receivable account {0} belongs to {1}, not {2}.").format(
+			escape_html(account), escape_html(row.company or ""), escape_html(company)
+		)
+	if row.is_group:
+		return _("The Retainage Receivable account {0} is a group. Pick a ledger account.").format(
+			escape_html(account)
+		)
+	if row.disabled:
+		return _("The Retainage Receivable account {0} is disabled.").format(escape_html(account))
+	if row.root_type != "Asset":
+		return _("The Retainage Receivable account {0} must be an Asset account.").format(
+			escape_html(account)
+		)
+	if row.account_type in ("Receivable", "Payable"):
+		return _(
+			"The Retainage Receivable account {0} has the account type {1}. Clear its account type: ERPNext "
+			"asks for a customer on every entry to a Receivable account, and the retainage row has none."
+		).format(escape_html(account), escape_html(row.account_type))
+	return None
+
+
+# ------------------------------------------------------------------------------------- the link
+
+
+def live_invoice(app):
+	"""The application's Sales Invoice that is not canceled (draft or submitted), or None."""
+	name = app.get("sales_invoice")
+	if name and frappe.db.get_value("Sales Invoice", name, "docstatus") in (0, 1):
+		return name
+	# An amended invoice keeps the link (the field is copied), and is the application's invoice now. The
+	# column ships in this app's fixtures with this code, and only our own doctype's hooks read it.
+	rows = frappe.get_all(
+		"Sales Invoice",
+		filters={LINK_FIELD: app.name, "docstatus": ["<", 2]},
+		pluck="name",
+		limit=1,
+	)
+	return rows[0] if rows else None
+
+
+# ------------------------------------------------------------------------------------- the plan
+
+
+def plan_for(app):
+	"""``invoice_math.plan_invoice`` for a stored, certified application and the one before it."""
+	previous = previous_lines = None
+	if app.previous_application:
+		prev = frappe.get_doc("Pay Application", app.previous_application)
+		previous = {
+			"total_earned_less_retainage": prev.total_earned_less_retainage,
+			"total_retainage": prev.total_retainage,
+		}
+		previous_lines = {
+			r.line_key: {
+				"item_no": r.item_no,
+				"description": r.description,
+				"total_completed": r.total_completed,
+				"stored": r.stored,
+			}
+			for r in prev.lines
+		}
+	application = {
+		f: app.get(f)
+		for f in (
+			"current_payment_due",
+			"total_earned_less_retainage",
+			"less_previous_certificates",
+			"total_retainage",
+			"retainage_released",
+			"amount_certified",
+			"application_type",
+		)
+	}
+	lines = [
+		{
+			f: r.get(f)
+			for f in ("line_key", "item_no", "description", "total_completed", "this_period", "stored")
+		}
+		for r in app.lines
+	]
+	return im.plan_invoice(application, lines, previous, previous_lines)
+
+
+# ------------------------------------------------------------------------------------- building
+
+
+def _remarks(app, plan):
+	text = _("Pay application {0}, application {1}, period to {2}, on schedule of values {3}.").format(
+		app.name, app.application_no, app.period_to or "", app.schedule_of_values
+	)
+	if pm.cents(plan["shortfall"]):
+		text += " " + _(
+			"Certified for {0} of the {1} due: the {2} shortfall is in dispute and stays receivable."
+		).format(
+			f"{float(app.amount_certified or 0):,.2f}",
+			f"{plan['current_payment_due']:,.2f}",
+			f"{plan['shortfall']:,.2f}",
+		)
+	if pm.cents(plan["carried_shortfall"]):
+		text += " " + _(
+			"Line 8 includes {0} carried forward from earlier short certifications, already invoiced; this "
+			"invoice bills the rest."
+		).format(f"{plan['carried_shortfall']:,.2f}")
+	return text
+
+
+def build_invoice(app, plan, account, company):
+	"""An unsaved Sales Invoice for the plan, priced and totalled. Raises NotMade."""
+	if not frappe.db.exists("Item", seed.SCOPE_ITEM):
+		raise NotMade(
+			_(
+				"The Item {0} that invoice lines use is missing. Create it as a non-stock, sales-only Item."
+			).format(seed.SCOPE_ITEM)
+		)
+	item = frappe.db.get_value("Item", seed.SCOPE_ITEM, ["stock_uom"], as_dict=True)
+	si = frappe.new_doc("Sales Invoice")
+	si.update(
+		{
+			"customer": app.customer,
+			"company": company,
+			"posting_date": nowdate(),
+			"project": app.project,
+			"remarks": _remarks(app, plan),
+			# The G702's cents are the invoice's: never rounded to a whole currency unit.
+			"disable_rounded_total": 1,
+			# The schedule's values are the price: a selling Pricing Rule never reprices them.
+			"ignore_pricing_rule": 1,
+		}
+	)
+	if si.meta.has_field(LINK_FIELD):
+		si.set(LINK_FIELD, app.name)
+	rows = list(plan["items"])
+	if not rows:
+		# A pure retainage release bills no work, and an invoice needs a line.
+		rows = [
+			{
+				"label": _("Retainage release, application {0}").format(app.application_no),
+				"amount": 0.0,
+				"this_period": 0.0,
+				"stored_change": 0.0,
+			}
+		]
+	for row in rows:
+		si.append(
+			"items",
+			{
+				"item_code": seed.SCOPE_ITEM,
+				"item_name": row["label"][:140],
+				# Sales Invoice Item description is HTML; the schedule's wording was typed.
+				"description": escape_html(im.item_description(row)),
+				"qty": 1,
+				"uom": item.stock_uom,
+				"stock_uom": item.stock_uom,
+				"conversion_factor": 1,
+				# No rate yet: ERPNext's insert_item_price (run from set_missing_values) would make an
+				# Item Price at the first rate it sees on a list without one.
+			},
+		)
+	si.set("taxes", [])
+	si.taxes_and_charges = None
+	si.run_method("set_missing_values")
+	try:
+		seed.hold_zero_price(si.get("selling_price_list"))
+	except Exception:
+		frappe.log_error(title="Estimating: EST-SCOPE zero price", message=frappe.get_traceback())
+	# set_missing_values copies the customer's tax template in; build work bears no invoice tax (WI-036).
+	si.set("taxes", [])
+	si.taxes_and_charges = None
+	si.flags.dont_auto_add_taxes = True
+	for description, amount in (
+		(_("Retainage held, application {0}").format(app.application_no), plan["retainage_held"]),
+		(_("Retainage released, application {0}").format(app.application_no), plan["retainage_released"]),
+	):
+		if pm.cents(amount):
+			si.append(
+				"taxes",
+				{
+					"charge_type": "Actual",
+					"account_head": account,
+					"description": description,
+					"tax_amount": amount,
+					"included_in_print_rate": 0,
+				},
+			)
+	for si_row, row in zip(si.get("items"), rows, strict=False):
+		si_row.rate = row["amount"]
+		# Equal to the rate, or a 0 or falsy rate is repriced from the list (calculate_item_rate).
+		si_row.price_list_rate = row["amount"]
+		si_row.discount_percentage = 0
+		si_row.discount_amount = 0
+		si_row.margin_rate_or_amount = 0
+	si.run_method("calculate_taxes_and_totals")
+	currency = frappe.get_cached_value("Company", company, "default_currency")
+	if currency and si.get("currency") and si.currency != currency:
+		raise NotMade(
+			_(
+				"The customer bills in {0}, not {1}. Progress billing invoices only in the company's currency."
+			).format(escape_html(si.currency), escape_html(currency))
+		)
+	check_total(si, plan, account)
+	return si
+
+
+def check_total(si, plan, account):
+	"""The invoice's total is the G702's, to the cent, and its only charge rows are the retainage."""
+	foreign = [t.account_head for t in si.get("taxes") or [] if t.account_head != account]
+	if foreign:
+		raise im.InvoiceMismatch(
+			_("Charges other than retainage were added to the invoice: {0}.").format(
+				escape_html(", ".join(foreign))
+			)
+		)
+	if pm.cents(si.grand_total) != pm.cents(plan["expected_total"]):
+		raise im.InvoiceMismatch(
+			_("The invoice comes to {0}, but {1} is due on this application.").format(
+				f"{float(si.grand_total or 0):,.2f}", f"{plan['expected_total']:,.2f}"
+			)
+		)
+
+
+def _message_log():
+	"""The request's queued messages (``frappe.local.message_log``), or None outside a request."""
+	local = getattr(frappe, "local", None)
+	log = getattr(local, "message_log", None) if local is not None else None
+	return log if isinstance(log, list) else None
+
+
+def make_invoice(app, automatic=False):
+	"""Make the draft Sales Invoice for a certified application. Returns its name; raises NotMade.
+
+	``automatic`` is the call from certify: the invoice is the certification's consequence, so it is
+	made whatever the certifier's own Sales Invoice permissions are. **Make Sales Invoice** (the
+	endpoint) checks them instead.
+	"""
+	if app.docstatus != 1:
+		raise NotMade(_("Certify the application first."))
+	if not enabled():
+		raise NotMade(_("Progress billing is off (Progress Billing Settings)."))
+	existing = live_invoice(app)
+	if existing:
+		raise NotMade(_("Application {0} already has Sales Invoice {1}.").format(app.name, existing))
+	company = frappe.db.get_value("Schedule of Values", app.schedule_of_values, "company")
+	if not company:
+		raise NotMade(_("The schedule of values has no company, so the invoice would have no ledger."))
+	if not app.customer:
+		raise NotMade(_("The schedule of values has no customer to invoice."))
+	account = retainage_account()
+	problem = account_problem(account, company)
+	if problem:
+		raise NotMade(problem)
+	try:
+		plan = plan_for(app)
+	except im.InvoiceMismatch as e:
+		raise NotMade(_("No invoice was made: {0}").format(escape_html(str(e)))) from e
+	if plan["refusal"]:
+		raise NotMade(plan["refusal"][1])
+
+	savepoint = "pay_app_invoice"
+	frappe.db.savepoint(savepoint)
+	messages = _message_log()
+	mark = len(messages) if messages is not None else None
+	try:
+		si = build_invoice(app, plan, account, company)
+		si.insert(ignore_permissions=automatic)
+		if si.get("taxes_and_charges"):
+			# Refilled from the customer during validate; the rows are ours, so the label goes too.
+			si.db_set("taxes_and_charges", None, update_modified=False)
+		check_total(si, plan, account)
+		frappe.db.set_value("Pay Application", app.name, "sales_invoice", si.name, update_modified=False)
+	except NotMade:
+		frappe.db.rollback(save_point=savepoint)
+		raise
+	except im.InvoiceMismatch as e:
+		frappe.db.rollback(save_point=savepoint)
+		raise NotMade(_("No invoice was made: {0}").format(escape_html(str(e)))) from e
+	except Exception as e:
+		frappe.db.rollback(save_point=savepoint)
+		if not automatic:
+			raise
+		if mark is not None:
+			# ERPNext's refusal already queued its own red message; at certify it would read as "the certify
+			# failed". The reason goes into the orange note on_certify shows instead.
+			del messages[mark:]
+		frappe.log_error(title=f"Pay Application {app.name}: Sales Invoice", message=frappe.get_traceback())
+		raise NotMade(
+			_("ERPNext refused the invoice: {0}").format(escape_html(str(e) or e.__class__.__name__))
+		) from e
+	app.sales_invoice = si.name
+	app.add_comment(
+		"Info",
+		_("Made draft Sales Invoice {0} for {1}, for accounting to review and submit.").format(
+			si.name, f"{float(si.grand_total or 0):,.2f}"
+		),
+	)
+	return si.name
+
+
+# ------------------------------------------------------------------------------------- the hooks
+
+
+def on_certify(app):
+	"""Pay Application ``on_submit``: make the invoice when progress billing is on. Never raises."""
+	if not enabled():
+		return None
+	try:
+		return make_invoice(app, automatic=True)
+	except NotMade as e:
+		message = str(e)
+		app.add_comment(
+			"Info",
+			_("Certified without a Sales Invoice: {0} Use Make Sales Invoice once fixed.").format(message),
+		)
+		frappe.msgprint(
+			_("The application is certified, but no Sales Invoice was made. {0}").format(message),
+			title=_("No Sales Invoice"),
+			indicator="orange",
+		)
+		return None
+
+
+def guard_cancel(app):
+	"""Pay Application ``before_cancel``: a submitted invoice keeps its application certified."""
+	name = live_invoice(app)
+	if name and frappe.db.get_value("Sales Invoice", name, "docstatus") == 1:
+		frappe.throw(
+			_(
+				"Sales Invoice {0} for this application has been submitted. Accounting cancels it (or issues a "
+				"credit note) before the application can be canceled."
+			).format(name),
+			title=_("Invoice submitted"),
+		)
+
+
+def release_on_cancel(app):
+	"""Pay Application ``on_cancel``: delete its draft invoice. The link is cleared first, or the
+	application's own Link to the invoice would make ``delete_doc`` refuse it."""
+	name = live_invoice(app)
+	if not name or frappe.db.get_value("Sales Invoice", name, "docstatus") != 0:
+		return None
+	if app.get("sales_invoice"):
+		frappe.db.set_value("Pay Application", app.name, "sales_invoice", None, update_modified=False)
+		app.sales_invoice = None
+	frappe.delete_doc("Sales Invoice", name, ignore_permissions=True)
+	app.add_comment("Info", _("Deleted draft Sales Invoice {0} with the application.").format(name))
+	return name
+
+
+def release_invoice_link(doc, method=None):
+	"""Sales Invoice ``on_trash``: accounting may delete a draft invoice; the application's Link to it
+	is cleared first so ``delete_doc``'s link check does not refuse, and Make Sales Invoice can make
+	another."""
+	app = doc.get(LINK_FIELD)
+	if app and frappe.db.get_value("Pay Application", app, "sales_invoice") == doc.name:
+		frappe.db.set_value("Pay Application", app, "sales_invoice", None, update_modified=False)
+
+
+# ------------------------------------------------------------------------------------- endpoint
+
+
+@frappe.whitelist(methods=["POST"])
+def make_sales_invoice(pay_application):
+	"""Make Sales Invoice on a certified application: when progress billing was off at certify, the
+	account was unset, or the invoice was canceled or deleted since. Returns the invoice's name."""
+	app = frappe.get_doc("Pay Application", pay_application)
+	app.check_permission("read")
+	frappe.has_permission("Sales Invoice", "create", throw=True)
+	try:
+		return make_invoice(app)
+	except NotMade as e:
+		frappe.throw(str(e), title=_("No Sales Invoice"))

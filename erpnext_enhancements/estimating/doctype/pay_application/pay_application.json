@@ -64,6 +64,7 @@
   "sent_for_review_on",
   "certified_by",
   "certified_on",
+  "sales_invoice",
   "billing_context",
   "amended_from"
  ],
@@ -477,6 +478,16 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
+   "description": "The draft Sales Invoice certifying made (Progress Billing Settings). Accounting reviews and submits it.",
+   "fieldname": "sales_invoice",
+   "fieldtype": "Link",
+   "label": "Sales Invoice",
+   "no_copy": 1,
+   "options": "Sales Invoice",
+   "read_only": 1
+  },
+  {
    "description": "The schedule's contract sum and retainage as this application was priced, for the lines editor.",
    "fieldname": "billing_context",
    "fieldtype": "Long Text",
@@ -500,7 +511,7 @@
  "index_web_pages_for_search": 0,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-23 12:00:00.000000",
+ "modified": "2026-12-01 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Pay Application",

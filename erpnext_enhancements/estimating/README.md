@@ -165,8 +165,45 @@ clipped. Each line carries what was released before and to date, and the schedul
 the **retainage held** and **released to date** from its latest certified application.
 
 Start Pay Application, Start Retainage Release and Start Final Application are on the locked
-schedule. The release does not raise an invoice yet: the release Sales Invoice that clears Retainage
-Receivable is B8's, and sales tax is unchanged until the CPA confirms WI-036.
+schedule. A release's invoice is B8's (below); sales tax is unchanged until the CPA confirms WI-036.
+
+### The Sales Invoice (B8)
+
+Behind **Progress Billing Settings** (a Single in this module): `progress_billing_enabled`, off by
+default, and the **Retainage Receivable account**, picked by hand. While the switch is off,
+certifying does nothing to the ledger. When it is on, certifying makes **one draft Sales Invoice**
+per application, for accounting to review and submit ([`invoicing.py`](invoicing.py), arithmetic in
+[`invoice_math.py`](invoice_math.py), no frappe):
+
+```
+items              one per SOV line that moved: G now - G before (work + change in stored), qty 1
+retainage held     - (change in retainage before releases)   Actual row, Retainage Receivable
+retainage released + released on this application            Actual row, Retainage Receivable
+grand total        = change in line 6 = line 8 - shortfall carried forward (0 when certified in full)
+```
+
+- **A short certification invoices the whole amount due**; the shortfall stays receivable on that
+  invoice. Line 7 then carries it into the next line 8, so the next invoice bills line 8 less it, or
+  the dispute would be billed twice. The total is checked both ways, in cents, before and after the
+  insert; a difference refuses the invoice.
+- **A pure release** is one 0-rate EST-SCOPE line plus the release row (an invoice needs a line).
+- **Certifying never fails because of the invoice.** No account, an unusable one, a negative total or
+  an ERPNext refusal leaves the application certified, says why (screen and timeline), and rolls the
+  attempt back to a savepoint. **Create > Sales Invoice** on the certified application retries
+  (`invoicing.make_sales_invoice`, the user's own Sales Invoice permission); a second live invoice is
+  refused by name.
+- **The account must be an Asset ledger with no account type.** ERPNext wants a Customer on every GL
+  row against a Receivable account, and a charge row has none.
+- **No tax rows, no template, no QuickBooks.** `taxes_and_charges` is cleared again after the insert
+  because validate copies the customer's template in. Prices are pinned (`ignore_pricing_rule`,
+  `price_list_rate` = rate, the 0 EST-SCOPE list price) and rounding is off.
+- **Links both ways**: Pay Application `sales_invoice` (read-only) and Sales Invoice
+  `custom_pay_application` (read-only, copied onto an amended invoice, which then counts as the
+  application's invoice).
+- **Cancel**: a draft invoice is deleted with the application (its Link cleared first); a submitted
+  one refuses the cancel, by name. Deleting the draft by hand clears the application's Link
+  (Sales Invoice `on_trash`). The Desk's "cancel linked documents too" dialog can cancel a submitted
+  invoice before its application; that takes Sales Invoice cancel permission and is accounting's call.
 
 ### Careful about
 
@@ -205,6 +242,7 @@ Receivable is B8's, and sales tax is unchanged until the CPA confirms WI-036.
 | `pay_app_math.py` | `sov_rows` (the projection, an exact partition), `price_application` (G703 + G702, releases), `release_amounts`, `resolve_rates`, `refusals`. Pure | both controllers, `api/estimating.py`; twin in `public/js/estimating/pay_app_math.js` |
 | `doctype/schedule_of_values/` (+ `_line`, `retainage_step`) | The schedule; lock and change-order rules; reuses `Contract Milestone` for milestones | form; `api/estimating.py` |
 | `doctype/pay_application/` (+ `_line`) | The chain, the line sync from the schedule, pricing, certify refusals, the latest-only cancel; a certified Final closes the schedule and its cancel reopens it | form; `api/estimating.py` |
+| `invoice_math.py`, `invoicing.py` (+ `doctype/progress_billing_settings/`) | B8: the invoice plan in cents; the draft Sales Invoice, the switch and account, the cancel guard, Make Sales Invoice | Pay Application `on_submit` / `before_cancel` / `on_cancel`; Sales Invoice `on_trash`; `public/js/estimating/pay_application_invoice.js` (doctype_js) |
 | `links.py` `guard_change_order_cancel`, `drop_canceled_change_order` | A change order on a certified application cannot be canceled; one canceled earlier leaves every schedule | Change Order `doc_events` (`before_cancel`, `on_cancel`) |
 | `../public/js/estimating/pay_app_editor.js` | The PM's editor: phases fold, percent per line, REST, past-scheduled highlight, Amount Due panel, Send to Accounting / Certify, and accounting's Release Retainage dialog | `pay_app_editor.bundle.js` + `.css`, loaded by `pay_application.js` |
 
@@ -237,5 +275,6 @@ application. There is no company or date-range filter yet.
 `tests/test_estimate_math.py`, `tests/test_estimating_rules.py`, `tests/test_estimate_controller.py`
 (frappe stub), `tests/test_estimating_api.py` (Issue Quotation, seeds, delete links; frappe stub) and
 `tests/test_pay_app_math.py`, `tests/test_billing_controllers.py` (frappe stub),
-`tests/test_billing_reports.py` (the three reports, their roles and fields) and
+`tests/test_billing_reports.py` (the three reports, their roles and fields),
+`tests/test_pay_app_invoice.py` (B8: invoice math across a five-application job; the glue; frappe stub) and
 `scripts/test_estimate_math.mjs` (node: both twins, both bundle levels, escaping).

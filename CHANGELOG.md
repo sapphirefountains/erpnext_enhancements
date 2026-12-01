@@ -7,6 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.854.0] - 2026-12-01
+
+### Added
+
+- **Estimating B8: a certified Pay Application becomes a draft Sales Invoice.** Behind a new switch,
+  **Progress Billing Settings** `progress_billing_enabled`, which ships **off**: until someone ticks
+  it, certifying does exactly what it did before. The arithmetic is `estimating/invoice_math.py`
+  (no frappe), the document is built by `estimating/invoicing.py`.
+  - **The invoice is gross, with retainage to its own account** (the 2026-11-04 concept page). One
+    line per schedule-of-values line that moved, on the EST-SCOPE item at qty 1: G now less G on the
+    previous application, which is this period's work plus the change in stored material, into
+    income. A line whose work went down is a negative line. Then up to two `Actual` charge rows
+    against the **Retainage Receivable** account: the change in retainage held (negative when it
+    grows, work and stored together) and any retainage this application releases (positive). On a
+    pure Retainage Release application the invoice is one 0-rate line plus the release row, so its
+    total is the release; a Final application's carries the last work and everything still held.
+  - **Its total is checked against the G702, in whole cents, before the insert and again after it.**
+    The invoice bills G702 line 8 less any shortfall carried forward from an earlier short
+    certification (`previous line 6 - line 7`), which is 0 on a job certified in full, so there the
+    invoice is exactly line 8. Why the adjustment: a short certification still invoices the whole
+    amount due (the shortfall is a dispute and stays receivable), and line 7 sums what was certified,
+    so the next line 8 contains the same shortfall again. Invoicing it in full would bill the
+    disputed amount twice. Across a job the invoices add up to line 6 to date. The total is computed
+    from the lines up and from the G702 down, and any difference refuses the invoice.
+  - **A draft, for accounting to review and submit.** It links back both ways: the application's new
+    read-only `sales_invoice`, and the invoice's `project` plus a new read-only Link
+    `custom_pay_application` (fixtures). Remarks name the application, its number and period, and
+    any shortfall.
+  - **Certifying never fails because of the invoice.** An unset or unusable Retainage Receivable
+    account, a negative total, a total that disagrees with the G702, or anything ERPNext refuses
+    leaves the application certified, says why on screen and on its timeline, and leaves nothing
+    half-written (the attempt runs in a savepoint). **Create > Sales Invoice** on a certified
+    application makes it later (it checks the user's own Sales Invoice permissions; the automatic
+    one is the certification's consequence and does not). A second live invoice is refused by name.
+  - **Canceling the application** deletes its invoice while that is a draft (the application's Link
+    is cleared first, or `delete_doc`'s link check would refuse it), and is refused, naming the
+    invoice, once accounting has submitted it. Deleting the draft invoice by hand clears the
+    application's Link too (Sales Invoice `on_trash`), so another can be made.
+  - **The Retainage Receivable account is picked by hand, never created.** Prod has one receivable
+    account and no retainage account; finance creates it. It must be an Asset ledger account of the
+    invoice's company with **no account type**: ERPNext demands a Customer on every GL row against a
+    Receivable account (GL Entry, read at v16.61.0), and a charge row carries none, so a
+    Receivable-typed account would make every invoice unsubmittable. The settings form refuses one.
+  - **No sales tax.** WI-036 (the CPA's confirmation) is open, and build work bears no invoice tax:
+    use tax is a cost inside the estimate. No template and no rows but retainage; ERPNext copies a
+    customer's template into `taxes_and_charges` during validate, so it is cleared again after the
+    insert.
+  - **Prices are ours, to the cent:** `ignore_pricing_rule`, each line's `price_list_rate` equal to
+    its rate (ERPNext reprices a 0 or falsy rate from the list), the 0 EST-SCOPE list price held on
+    the invoice's price list before the insert (prod auto-inserts a missing Item Price from the first
+    rate it sees), and `disable_rounded_total`, so the total is never rounded to a whole dollar.
+  - **No QuickBooks push.** Billing is contained in ERPNext; QuickBooks is being retired. This
+    supersedes the 2026-09 B8 design (TASK-2026-02072), which had a sales-tax row and a QuickBooks
+    guard.
+  - **On deploy:** `bench migrate` adds the Single, the application's field and the invoice's Link.
+    No patch: the Single is new, so it has no stored row to backfill, and an unsaved Single reads
+    the switch as 0. Nothing changes until finance creates the account, picks it, and ticks the
+    switch.
+  - Tests: `tests/test_pay_app_invoice.py` (its own CI step; frappe stub) prices a five-application
+    job with the real engine (first, later, short-certified, partial release, pure release, final)
+    and holds every invoice to its G702 to the cent, then runs the glue: switch off, unset and
+    unusable accounts, the draft without tax, a refused mismatch rolled back, and the cancel guard.
+
 ## [1.849.1] - 2026-11-30
 
 ### Fixed

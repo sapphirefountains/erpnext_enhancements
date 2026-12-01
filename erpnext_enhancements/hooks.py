@@ -145,6 +145,9 @@ doctype_js = {
 	# placeholder for three releases after the builder actually shipped, so anyone
 	# who trusted the button never found the builder — it now routes to the page.
 	"Training Course": ["public/js/training/training_course.js"],
+	# v1.854.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
+	# file beside the form script (the doctype-folder pay_application.js), which it does not touch.
+	"Pay Application": ["public/js/estimating/pay_application_invoice.js"],
 	# training: the Evaluation form's "Record Outcome" button, which files a real
 	# Training Signoff through the existing engine (evaluations.record_evaluation)
 	# rather than saving a verdict on the form. In public/js like the Course script
@@ -1955,6 +1958,10 @@ doc_events = {
 		# Stock ticked). Without it a configured unit could leave on an invoice untested. Does nothing
 		# when Update Stock is off, or on a return.
 		"before_submit": "erpnext_enhancements.product_fulfillment.qc_gate.sales_invoice_before_submit",
+		# v1.854.0 -- estimating B8: deleting a draft invoice a pay application made clears the
+		# application's Link to it first (on_trash runs before delete_doc's link check), so accounting
+		# can delete the draft and Make Sales Invoice can make another. A no-op on any other invoice.
+		"on_trash": "erpnext_enhancements.estimating.invoicing.release_invoice_link",
 	},
 	# ai_governance (FAC 3.0.0 compat): give each of this app's assistant tools the FAC category
 	# its own annotations imply, at the moment FAC inserts its row. FAC seeds every external
