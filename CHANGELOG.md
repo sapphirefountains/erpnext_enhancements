@@ -7,34 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.852.0] - 2026-11-30
+## [1.852.0] - 2026-12-01
 
 Frappe and ERPNext updates can now reach production on their own, on a schedule, through the one
 supported path (TASK-2026-03319). Nik asked for this on 2026-11-30, after `bench update --reset`
-failed on production. It fails by design: since v1.839.0 the apps sit on detached release tags, and
-`infra/bench_update.sh upstream` is the only way to move them. Design and reasons are in
-`docs/automatic-upstream-updates.md`; the runbook is `infra/README.md`, section 13, "Automatic updates".
+failed on production. That failure is by design: since v1.839.0 the apps sit on detached release
+tags, and `infra/bench_update.sh upstream` is the only way to move them.
 
 Nik's picks:
 - **Schedule:** Monday to Thursday nights at 02:45 Mountain.
 - **Soak:** 2 days after a release is published.
 - **Approval:** automatic, but a release the pre-flight report flags waits for his Approve.
-- **Test VM:** production holds when the test VM can't be updated first. Approve sends that release to production without test.
+- **Test VM:** production holds when the test VM can't be updated first; Approve sends that release
+  to production without test.
 
-**Nothing changes until Nik turns it on.** The settings ship switched off. The schedule, trigger and alert exist only after he applies the shared Terraform state.
+**Nothing changes until Nik turns it on.** The settings ship switched off, and the schedule, trigger
+and alert exist only once he applies the shared Terraform state.
+
+**The test VM does not exist today.** It has been NOT_FOUND on every deploy since September. Until it
+is back, every release waits for Approve, and every approved release goes to production untested.
+
+The design and its reasons are in `docs/automatic-upstream-updates.md`. The runbook is
+`infra/README.md`, section 13, "Automatic updates".
 
 ### Added
 
-- **`infra/upstream_auto.py` and the `app-upstream-auto` Cloud Build trigger** (`infra/cloudbuild-upstream-auto.yaml`). A Cloud Scheduler job (`infra/upstream_schedule.tf`) starts it and never retries. It uses the Python standard library only, and runs in this order:
-  - **Gates.** It skips when:
+- **`infra/upstream_auto.py`, run by the `app-upstream-auto` Cloud Build trigger** (`infra/cloudbuild-upstream-auto.yaml`). It uses the Python standard library only.
+  - **How it starts.** A Cloud Scheduler job publishes to a Pub/Sub topic, and the topic starts the trigger (`infra/upstream_schedule.tf`). The scheduler holds no role of ours, and it never retries.
+  - **Gates.** The run ends SKIPPED when:
     - another build is running, or one finished in the last 30 minutes;
-    - the bench's lock is held;
+    - the bench's lock is held, or a migrate is running on the VM;
     - the offsite backup is running;
     - the automation is switched off;
-    - an earlier run is left Failed or Running;
+    - a record is left Failed;
     - the time is outside the update window.
-  - **The pair.** It picks the newest published `v16.x.y` release of each app that has soaked:
-    - never a prerelease, never lower than installed, never above a pin;
+
+    It ends ATTENTION when a record is left Running, an app has local changes, or prod's code and database disagree.
+  - **The pair.** The newest published `v16.x.y` release of each app that has soaked:
+    - never lower than installed, never above a pin;
     - Frappe follows ERPNext up to ERPNext's minor version;
     - an ERPNext release whose Frappe partner is still soaking waits for it.
   - **The pre-flight report.** A shallow fetch and diff of each app that moves. A flag holds the release for approval. It flags:
@@ -43,31 +53,134 @@ Nik's picks:
     - changed default permissions on a DocType with Custom DocPerms;
     - new patches that touch permissions;
     - changed signatures of functions we override or monkeypatch;
-    - new OS packages;
-    - a Frappe outside ERPNext's declared range.
-  - **The updates.** The test VM, then production, each through the manual trigger's remote command, word for word, each followed by a health check. The check passes when the ping answers, both versions match, no new kind of Error Log appeared, and no DocType was deleted.
-  - **The final line.** Every run ends `UPSTREAM-AUTO: DONE`, `SKIPPED`, `FAILED` or `ATTENTION`. A log-based alert policy emails on the last two (`upstream_auto_alert_email`), because a broken production cannot send its own email.
-- **`bench_update.sh state`, `record` and `health`.** `state` is read-only: versions, commits, the bench lock and ERPNext's answer. `record` writes one Platform Update from JSON on stdin. The JSON goes to a 0600 file under `<bench>/upstream-auto/`, which is removed on exit. `health` sends a ping to `127.0.0.1:webserver_port` with the site as the host, then asks ERPNext.
+    - new OS packages.
+
+    A Frappe outside ERPNext's declared range is refused, and no approval overrides that.
+  - **The run.** The Running record is written before any VM is touched. Then the test VM is updated and health-checked. Every gate is read again from prod. Prod is updated, but only with time left in the build's budget, and is health-checked too. Each update uses the manual trigger's exact remote command.
+  - **The health check:**
+    - `/api/method/ping` and `/login` answer;
+    - one hashed bundle from `assets.json` is on disk and served by nginx;
+    - both versions match;
+    - no new kind of Error Log appeared, counted from a retry's first attempt;
+    - no DocType was deleted.
+  - **How each run ends.** On one line: `UPSTREAM-AUTO: DONE`, `SKIPPED`, `FAILED` or `ATTENTION`. A log-based alert emails on the last two, and on a build Cloud Build stopped (`upstream_auto_alert_email`).
+- **`bench_update.sh state`, `record` and `health`.**
+  - `state` changes nothing. It reports the versions and commits on disk, local changes, the bench lock, a running migrate (the `bench_migrate` file lock or a process), and ERPNext's answer, including `tabInstalled Application`.
+  - `record` writes one Platform Update from JSON on stdin. The JSON goes into a private file that is removed on exit.
+  - `health` runs the web checks above, then asks ERPNext.
 - **The Platform Updates module.**
-  - **Platform Update Settings** holds the off switch, who is emailed, the soak, the pins, the window and the test policy. It ships off. Code only reads it, never writes one field.
-  - **Platform Update** is one record per release pair (`UPD-<frappe>-<erpnext>`). It holds the report, the results, and the backup and commits to go back to. Its **Approve**, **Retry** and **Skip This Release** buttons are POST-only and System Manager-only.
+  - **Platform Update Settings** holds the off switch, who is emailed, the soak, the pins, the window and the test policy. It ships off, and code only reads it.
+  - **Platform Update** is one record per release pair (`UPD-<frappe>-<erpnext>`), with POST-only, System Manager-only buttons:
+    - **Approve** installs it, and may go without the test site;
+    - **Retry** installs it again, never without the test site, and re-runs `upstream` with the same tags when prod's code is ahead of its database;
+    - **Skip This Release** is final: a run already going never undoes it.
   - ERPNext emails when a release waits, installs or fails.
-  - The agent functions that `bench execute` runs never raise. `bench execute` answers an exception by calling the method a second time, so a raising `record` would write, and email, twice.
-- **Tests.** Two new bench-free suites with their own CI steps:
-  - `test_upstream_auto.py`: the picker; the report against scratch upstream repositories; every gate, hold and failure path with stand-ins for gcloud and ssh; the VM subcommands on a scratch bench; the wiring.
+  - The agent functions that `bench execute` runs never raise. `bench execute` answers an exception by calling the method a second time.
+- **Tests.** Two new bench-free suites, each with its own CI step:
+  - `test_upstream_auto.py`: the picker, the report, every gate, hold, refusal and failure path, the VM subcommands on a scratch bench, and the wiring.
   - `test_platform_updates.py`: schema, rules, the agent on a frappe stub, and the buttons.
 
 ### Changed
 
-- **`test_pre_migrate_backup.py`'s two ratchets now name the record file.** They list every `rm` and every `umask` in `bench_update.sh`, and the new `record` subcommand adds one of each. Both stay pinned to `record()`.
+- **`bench_update.sh upstream` no longer refuses on `islands/yarn.lock`.** erpnext 16.61.0 tracks that file and every `bench build` rewrites it, so a "changes to tracked files" check would refuse every update after the first deploy. The script puts it back to the committed copy after the backup, before the checkout, and again after the build. Any other local change is still refused.
+- **The ratchets in `test_pre_migrate_backup.py` and `test_settings_write_roles.py`** now name the new record file, its umask, and Platform Update Settings (System Manager only).
 
 ### Notes
 
-- **Replayed against real releases before shipping.**
-  - frappe 16.56.0 / erpnext 16.55.0 to 16.60.2 / 16.60.0: the report flags Project's new tabs (the break of 2026-11-23), the same tabs on Customer and Supplier, the new signatures of `search_link`, `search_widget` and `get_project_costing`, and the new `libgl1`/`libglib2.0-0` packages.
-  - erpnext 16.60.0 to 16.61.0, production's next move: the report flags two new permission patches, so the first live run holds it for Nik.
-- **The test VM.** App deploys have logged it as NOT_FOUND since September. While that holds, Nik's pick means every release waits for Approve, and the run does everything else.
-- **Not yet run for real:** the scheduler's request against the Cloud Build API, the build itself, and the VM subcommands on a VM. The dry run in the turn-on steps (`_DRY_RUN=true`) is the first check of all three.
+- **An independent review on 2026-12-01 found seven problems before switch-on.** All are fixed in this release:
+  - a retry after a half-finished prod update would never re-migrate;
+  - the switch and Skip were not re-read before prod;
+  - the health check would have passed the 2026-11-23 outage;
+  - the generated lockfile would have blocked every run;
+  - a retry let its own errors through;
+  - two failure paths were silent;
+  - the scheduler could have acted as the Terraform provisioner.
+- **Replayed against real releases.**
+  - The 16.56/16.55 to 16.60.2/16.60.0 move flags Project's new tabs (the break of 2026-11-23), the same tabs on Customer and Supplier, three changed signatures, and the new apt packages.
+  - erpnext 16.61.0 flags two permission patches. Production was moved to 16.61.0 by hand on 2026-11-30, so the first live run has nothing to do until 16.62.
+- **Not yet run for real:** the Pub/Sub trigger and the scheduler, the build itself, the VM subcommands (nginx's answer for the bundle included), and the alert's second condition. The dry run in the turn-on steps (`_DRY_RUN=true`) runs the health check against prod as it stands.
+
+## [1.850.0] - 2026-12-01
+
+### Added
+
+- **QuickBooks Invoice Total Check** (Script Report, module QuickBooks Online, System Manager and
+  Accounts Manager only; ERPNext TASK-2026-03325). It lists Sales Invoices linked to a QuickBooks
+  Invoice or Sales Receipt whose `grand_total` differs from the `TotalAmt` on the newest stored
+  QuickBooks payload, filtered by posting date and by draft or submitted. Each row says what to do:
+  *Refresh draft*, *Edited in ERPNext since the last sync*, *Decide on the Record Matching page*,
+  *Posted: cancel and amend, or the WI-035 residual*, *QuickBooks' stored data has no total*, or
+  *Rounding: within a cent per line* (a match). A **Refresh Clean drafts** button, shown to System
+  Manager and Accounts Manager, sends the refreshable rows to the existing
+  `core.api.refresh_drafts`, each as its own QuickBooks type, 20 at a time, after a confirm, and
+  reports each row as refreshed, still differs (now flagged) or refused. No new endpoint.
+- **Lookup index on `tabQuickBooks Raw Payload`** (`qbo_entity_type`, `qbo_id`, `creation`):
+  patch `add_raw_payload_lookup_index` for existing sites, `on_doctype_update` on the controller
+  for fresh installs. Every newest-payload lookup (`mapping._latest_raw_payload`,
+  `reconcile._payload_total`, this report) becomes an index read.
+- **Cutover runbook gate G12** (`docs/migration/wi051-cutover-runbook.md` section 3.0): before
+  stage S-A of every wave, the report's *Keeping gate G12 red* figure is 0 for the wave's dates.
+
+### Why
+
+On 2026-11-30, while re-measuring the Wave 1 gates, 39 QuickBooks-linked 2026 draft invoices
+turned out to have a **Clean** mapping and still total more than QuickBooks: 33 in Wave 1, 6 in
+Wave 2. Each had picked up a line that QuickBooks carries with no amount, priced at its item's
+list price when the draft was built. That repricing is the one v1.800.0's `_priced_line`
+stopped (PR #1437), so new imports and *Refresh draft* are right; these drafts are older. Nothing
+showed them: the Record Matching page lists only flagged mappings, and every gate in the runbook
+reads either that page or counts. Wave 1 would have posted them on Dec 9 and overstated revenue
+and receivables. Another 26 drafts that differ were already flagged and clear with gate G2.
+
+The comparison is `core.reconcile.reconcile_transactions`' (document total against payload
+total), narrowed to the two QuickBooks types that become a Sales Invoice, a date range and a
+docstatus, so it runs in one request: one query for the rows and one for their payloads, instead
+of two lookups per mapping across every mapping. It takes the newest payload by `creation`, the
+order `mapping._latest_raw_payload` uses, so the report and *Refresh draft* always hold a draft
+against the same QuickBooks data; a test pins both ends.
+
+Decisions from the review of the first draft (2026-12-01):
+
+- **Rounding is a match, by the mapper's own rule.** A strict one-cent test called 42 Clean drafts
+  wrong, not 39: three Wave 1 drafts are off by exactly $0.01. That sits inside
+  `mapping._sales_rounding_tolerance` (a cent per item row, two cents at least), the allowance the
+  import itself applies before parking an invoice, and *Refresh draft*'s read-back ignores a cent
+  per line too, so a refresh could never clear them and G12 would never have gone green. The
+  report counts item rows and calls that function rather than copying it; the bench-free test
+  compiles the real function out of `mapping.py`.
+- **The index, built so it cannot stop a deploy.** The newest-payload subquery had only the
+  single-column `qbo_id` index on a table of about a million rows and 2.6 GB; a range across every
+  year took 27 s before a payload was fetched, close to the client's cut-off and holding a web
+  worker throughout. MariaDB 10.11 adds a secondary InnoDB index online, and the patch spells out
+  `ALGORITHM=INPLACE, LOCK=NONE` so the server refuses rather than falling back to a copy or a
+  lock. It cuts `lock_wait_timeout` to 60 s for the statement, so a long transaction on the table
+  makes the ALTER give up instead of stalling the migrate (and every query queued behind it) for
+  the default of a day. It never raises: a migrate is the deploy here, and an index is a speed-up,
+  so a failure is printed and written to the Error Log as a plain message and the deploy carries
+  on. `on_doctype_update` alone would not do: Frappe calls it only when the DocType JSON is
+  re-imported, and a failure there would abort the migrate.
+- **Accounts User is not on the report.** One enabled user held it without Accounts Manager or
+  System Manager and would have seen a button whose every request `refresh_drafts` refuses. The
+  report follows the revenue rule of 2026-11-19 instead, and the button is shown only to the two
+  roles the endpoint accepts.
+- **Sales Receipts too.** Three draft Sales Invoices linked to a QuickBooks SalesReceipt (Wave 1
+  leftovers) were outside the first draft. Both types are in `TRANSACTION_ENTITIES`, so *Refresh
+  draft* accepts each as its own type.
+- **No total blocks the gate.** A sparse CDC payload has no `TotalAmt`; it was reported but did
+  not block G12, and a refresh would rebuild the draft from that sparse payload. It now keeps G12
+  red until the record is fetched in full. It is still never shown as a $0 total, which would have
+  called the whole invoice an overstatement.
+- **A person's edit is never overwritten unseen.** A refresh rebuilds the whole draft from
+  QuickBooks. A Clean draft saved by someone other than Administrator after its mapping's
+  `last_synced_at` is held back from the button and marked for a person. On 2026-12-01 all the
+  drafts in question were last saved by Administrator on or before 11-10.
+
+Only Clean drafts are refreshable from the report on purpose. A flagged draft has a second
+answer, *Keep ERPNext*, and that choice belongs on the Record Matching page with the differences
+in view; a posted invoice needs a person.
+
+New bench-free suite `tests/test_quickbooks_invoice_total_check.py` (41 tests) with its own CI
+step (it installs its own frappe stub).
 
 ## [1.849.1] - 2026-11-30
 
