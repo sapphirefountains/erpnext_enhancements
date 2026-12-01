@@ -486,7 +486,7 @@ def first_count_warehouse(item_code, company):
 	try:
 		from erpnext_enhancements.inventory_enhancements import project_shelf, project_shelf_rules
 
-		has_shelf = bool(project_shelf.warehouse())
+		has_shelf = bool(project_shelf.warehouses())
 		not_shop = project_shelf.not_shop_warehouses()
 	except Exception:
 		return _default_warehouse(item_code, company)
