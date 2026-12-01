@@ -145,7 +145,7 @@ doctype_js = {
 	# placeholder for three releases after the builder actually shipped, so anyone
 	# who trusted the button never found the builder — it now routes to the page.
 	"Training Course": ["public/js/training/training_course.js"],
-	# v1.857.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
+	# v1.861.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
 	# file beside the form script (the doctype-folder pay_application.js), which it does not touch.
 	"Pay Application": ["public/js/estimating/pay_application_invoice.js"],
 	# training: the Evaluation form's "Record Outcome" button, which files a real
@@ -395,6 +395,11 @@ doctype_js = {
 		# Purchase Receipt through api/procurement.receive_items, so received_qty, the
 		# status pill and the Order Stage all move on their own.
 		"public/js/po_receive_items.js",
+		# v1.860.0 -- Change Price or Warehouse (ER-2026-1360779): a submitted order's line rate and
+		# target warehouse, each read-only with the reason when it can't change (billed, received,
+		# drop-shipped). api/po_line_edit.py: a rate goes through ERPNext's own Update Items, a move
+		# saves the order the way Update Items does and recounts the Bin at both places.
+		"public/js/po_line_edit.js",
 		# v1.726.0 -- "Find suppliers": who else sells this order's items (Find a Supplier page).
 		"public/js/supplier_finder_buttons.js",
 		# v1.807.0 -- Supplier Returns: Create > Return to Supplier, once something was received.
@@ -494,7 +499,7 @@ doctype_js = {
 	],
 	# stripe_payments
 	"Stripe Payments Settings": "public/js/stripe_payments/stripe_payments_settings.js",
-	# v1.857.0 -- estimating B8 adds the second file: the Desk's Cancel All dialog on a Sales Invoice leaves
+	# v1.861.0 -- estimating B8 adds the second file: the Desk's Cancel All dialog on a Sales Invoice leaves
 	# its Pay Application alone (canceling the invoice is accounting's call; the application stays certified).
 	# One key, two files: a second "Sales Invoice" key would silently replace the first.
 	"Sales Invoice": [
@@ -1247,6 +1252,12 @@ doc_events = {
 			"erpnext_enhancements.po_segregation.enforce_requester_separation",
 			"erpnext_enhancements.po_approval.enforce_threshold_after_submit",
 		],
+		# v1.860.0 -- Change Price or Warehouse (ER-2026-1360779): on a submitted order only, tells the
+		# form whether a received line's price is locked (Buying Settings stop a mismatched invoice, as
+		# prod's do), so public/js/po_line_edit.js draws its button only where a line can still change.
+		# Nearly every submitted order on prod is fully received, and every field of one is locked.
+		# Two cached Single reads; never raises (a failing onload would stop the form from opening).
+		"onload": "erpnext_enhancements.api.po_line_edit.onload",
 		# My Work (WI-081): close its open assignments when it moves into a finished state.
 		"on_change": "erpnext_enhancements.task_enhancements.auto_close.on_change",
 		# carrier_tracking (v1.819.0): a tracked package never blocks deleting an order. Frappe's
@@ -1972,7 +1983,7 @@ doc_events = {
 		# Stock ticked). Without it a configured unit could leave on an invoice untested. Does nothing
 		# when Update Stock is off, or on a return.
 		"before_submit": "erpnext_enhancements.product_fulfillment.qc_gate.sales_invoice_before_submit",
-		# v1.857.0 -- estimating B8: deleting a draft invoice a pay application made clears the
+		# v1.861.0 -- estimating B8: deleting a draft invoice a pay application made clears the
 		# application's Link to it first (on_trash runs before delete_doc's link check), so accounting
 		# can delete the draft and Make Sales Invoice can make another. A no-op on any other invoice.
 		"on_trash": "erpnext_enhancements.estimating.invoicing.release_invoice_link",
