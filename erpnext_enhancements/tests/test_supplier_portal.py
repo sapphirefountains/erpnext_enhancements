@@ -65,6 +65,7 @@ STUBBED = (
 MODULES = (
 	"erpnext_enhancements.portals.route_guard",
 	"erpnext_enhancements.portals.customer",
+	"erpnext_enhancements.portals.parties",
 	"erpnext_enhancements.portals.supplier",
 	"erpnext_enhancements.portals.stock_endpoints",
 	"erpnext_enhancements.portals.invite",
@@ -242,6 +243,9 @@ def _install_stub():
 
 	def get_all(doctype, **kwargs):
 		frappe.state.setdefault("calls", []).append((doctype, kwargs))
+		if doctype == "User":
+			rows = [Dict(name=name, **row) for name, row in frappe.state.users.items()]
+			return _query(rows, **kwargs)
 		return _query(frappe.state.tables.get(doctype, []), **kwargs)
 
 	def get_cached_value(doctype, name, field):
@@ -289,7 +293,9 @@ def _install_stub():
 			if doctype == "Contact":
 				for row in frappe.state.tables.get("Contact", []):
 					if row["name"] == name:
-						return Dict(user=row.get("user"), email_id=row.get("email_id"))
+						return Dict(
+							user=row.get("user"), email_id=row.get("email_id"), owner=row.get("owner")
+						)
 				return None
 			return frappe.state.names.get((doctype, name))
 
@@ -299,6 +305,9 @@ def _install_stub():
 
 		def table_exists(self, doctype):
 			return True
+
+		def count(self, doctype, filters=None):
+			return len(_query(frappe.state.tables.get(doctype, []), filters=filters))
 
 		def has_column(self, doctype, column):
 			return False
@@ -468,9 +477,16 @@ def build_world(test):
 		"buyer@sapphirefountains.com": {"user_type": "System User", "enabled": 1},
 	}
 	tables = frappe_stub.state.tables
+	staff = "buyer@sapphirefountains.com"
 	tables["Contact"] = [
-		Dict(name="CONT-1", user=USER, email_id=USER),
-		Dict(name="CONT-2", user="other@valves.example", email_id="other@valves.example"),
+		Dict(name="CONT-1", user=USER, email_id=USER, owner=staff, creation=1),
+		Dict(
+			name="CONT-2",
+			user="other@valves.example",
+			email_id="other@valves.example",
+			owner=staff,
+			creation=2,
+		),
 	]
 	tables["Contact Email"] = [
 		Dict(parent="CONT-1", parenttype="Contact", email_id=USER),
@@ -571,10 +587,24 @@ class TestScope(unittest.TestCase):
 		self.assertEqual(supplier.portal_suppliers("other@valves.example"), ["SUP-2"])
 
 	def test_by_email_when_no_contact_names_the_user(self):
-		frappe_stub.state.tables["Contact"] = []
+		for row in frappe_stub.state.tables["Contact"]:
+			row["user"] = None
 		self.assertEqual(supplier.portal_suppliers(USER), ["SUP-1"])
 		email_call = next(c for c in frappe_stub.state.calls if c[0] == "Contact Email")
 		self.assertEqual(email_call[1]["filters"]["parenttype"], "Contact")
+
+	def test_a_contact_a_portal_account_made_grants_nothing(self):
+		# portals.parties (the C1 review): only Contacts staff or the system made tie an account to
+		# a party. A portal account's own Contact naming another supplier is ignored.
+		frappe_stub.state.tables["Contact"].append(
+			Dict(name="CONT-EVIL", user=USER, email_id=USER, owner=USER, creation=3)
+		)
+		frappe_stub.state.tables["Dynamic Link"].append(
+			Dict(parent="CONT-EVIL", parenttype="Contact", link_doctype="Supplier", link_name="SUP-2")
+		)
+		self.assertEqual(supplier.portal_suppliers(USER), ["SUP-1"])
+		self.assertIsNone(supplier.request_detail("RFQ-4", "SUP-2", USER))
+		self.assertIn("linked(contacts_for_user(", _read("portals/supplier.py"))
 
 	def test_nobody_else(self):
 		for user in ("Guest", "Administrator", "", None, "stranger@example.com"):
@@ -1065,6 +1095,23 @@ class TestNewRequestEmail(unittest.TestCase):
 		row.contact = None
 		self.assertEqual(supplier.new_request_recipients(row), ["pat@pumps.example", "sales@pumps.example"])
 
+	def test_never_through_a_contact_a_portal_account_made(self):
+		frappe_stub.state.tables["Contact"].append(
+			Dict(
+				name="CONT-EVIL",
+				user="other@valves.example",
+				email_id="other@valves.example",
+				owner="other@valves.example",
+			)
+		)
+		frappe_stub.state.tables["Dynamic Link"].append(
+			Dict(parent="CONT-EVIL", parenttype="Contact", link_doctype="Supplier", link_name="SUP-1")
+		)
+		row = self.doc.suppliers[0]
+		self.assertEqual(supplier.supplier_portal_accounts("SUP-1"), {USER})
+		row.contact = "CONT-EVIL"
+		self.assertEqual(supplier.new_request_recipients(row), [USER])  # falls back past it
+
 	def test_never_staff_or_a_disabled_account(self):
 		row = self.doc.suppliers[0]
 		row.contact = None
@@ -1302,6 +1349,16 @@ class TestSupplierInvite(unittest.TestCase):
 		with self.assertRaises(Thrown):
 			invite.invite_contact("CONT-1")
 		self.assertEqual(frappe_stub.state.sent, [])
+
+	def test_erpnexts_own_door_and_portal_made_contacts(self):
+		# ERPNext's RFQ email adds Supplier portal_users rows past validation; while one exists, no
+		# invite goes out (portals.invite.second_door_open, from the C1 review).
+		frappe_stub.state.tables["Portal User"] = [Dict(parent="SUP-1", parenttype="Supplier", user=USER)]
+		self.assertIn("Portal Users table has rows", invite.check_invite("CONT-1")[0])
+		frappe_stub.state.tables["Portal User"] = []
+		self.contact.owner = "someone@pumps.example"
+		frappe_stub.state.users["someone@pumps.example"] = {"user_type": "Website User", "enabled": 1}
+		self.assertIn("made by a portal account", invite.check_invite("CONT-1")[0])
 
 	def test_the_button_offers_the_supplier_invite(self):
 		js = _read("public/js/portals/contact_portal_invite.js")

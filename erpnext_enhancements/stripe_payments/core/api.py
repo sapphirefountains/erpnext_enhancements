@@ -448,24 +448,20 @@ def stripe_webhook():
 
 
 def get_portal_customers(user: str | None = None) -> list[str]:
-	"""Customers linked to a portal user (via their Contact's dynamic links)."""
+	"""Customers linked to a portal user (via their Contact's dynamic links).
+
+	The user's Contact (``Contact.user``, else one carrying their email), then its Customer links.
+	Only Contacts staff or the system made count (``portals.parties.contacts_for_user``, v1.858.0):
+	a portal account could once create its own Contact naming any Customer, and every page that
+	trusts this list (``/pay``, ``/pay-card``, the invoice PDF, ``/rentals``, ``/my-account``,
+	autopay) would then have served that customer's records.
+	"""
+	from erpnext_enhancements.portals.parties import contacts_for_user, linked
+
 	user = user or frappe.session.user
 	if not user or user == "Guest":
 		return []
-	contacts = frappe.get_all("Contact", filters={"user": user}, pluck="name")
-	if not contacts:
-		contacts = frappe.get_all("Contact Email", filters={"email_id": user}, pluck="parent")
-	if not contacts:
-		return []
-	return frappe.get_all(
-		"Dynamic Link",
-		filters={
-			"parenttype": "Contact",
-			"parent": ["in", contacts],
-			"link_doctype": "Customer",
-		},
-		pluck="link_name",
-	)
+	return linked(contacts_for_user(user))
 
 
 def _customer_email(customer: str) -> str | None:

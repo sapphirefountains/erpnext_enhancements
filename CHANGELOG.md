@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it makes **one draft Supplier Quotation** for purchasing to review, with a bell notification to
   whoever made the request and a comment on it. That draft is the only thing a supplier can write.
   - **Whose requests.** The same rule as every customer page, with Supplier links: the user's
-    Contact (by `Contact.user`, else by email), then its Supplier links (`portal_suppliers`).
+    Contacts through `parties.contacts_for_user` (so a Contact a portal account made itself never
+    counts), then their Supplier links (`portal_suppliers`).
     ERPNext's own supplier pages use `Supplier.portal_users`, which this app never fills. The
     other suppliers on a request are never read into the page. A draft, canceled, missing or
     someone else's request gets one answer, "not found", on the page and from the endpoint.
@@ -54,7 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Invites reach suppliers' contacts** (`portals/invite.py`, `public/js/portals/contact_portal_invite.js`).
   On a Contact linked to a Supplier the button reads **Invite to supplier portal**, and the account
   gets the Supplier role; on one linked to both a Customer and a Supplier it reads **Invite to
-  portal** and gets both. Same Invitations Open switch and the same refusals as customer invites.
+  portal** and gets both. Same Invitations Open switch and the same refusals as customer invites,
+  including ERPNext's own door (no Portal User row, no Payment Gateway Account) and a Contact made
+  by a portal account.
   A supplier's contact can be invited by a System, Purchase or Accounts Manager (Purchase Manager is
   new, for suppliers only); a contact of both needs a role that covers both. The invitation says
   what a supplier gets and links a supplier-only account straight to `/supplier`.
@@ -142,6 +145,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both read safely before the first save (closed, no cut-off), so no backfill patch is needed, and
   code never writes the Single.
 
+### Security
+
+- **Only Contacts that staff or the system made tie a portal account to a Customer** (the independent
+  review of #1538, finding 1; new `portals/parties.py`).
+  - **Before this, any portal account could link itself to any Customer.** Every customer page in this
+    app found a signed-in user's customers through any Contact naming that user (`Contact.user`, else
+    their email). On production the `All` role, which every Website User holds, has a Custom DocPerm
+    granting create on Contact and Address. frappe's own Contact permission hook allows a Contact with
+    no account link. So a portal account could make its own Contact linked to another customer and
+    then read that customer's records through the portal. Customer names come from a series.
+  - **Nothing was exploitable from outside.** Sign-up is off and an email link opens only an existing
+    Website User. The only three enabled Website Users are staff-held mailbox accounts, and on
+    2026-12-01 none of them owned or had modified a Contact or Address.
+  - **Two layers close it.**
+    - **A portal account or guest is refused** create, write, delete, submit, cancel, amend and share on
+      Contact and Address. This is a `has_permission` hook plus a `validate` wall. frappe 16.61 denies
+      on any falsy hook answer, so reads answer True. The wall steps aside for saves made with
+      `ignore_permissions`: an events agreement's signer, a web buyer, a staff invite, and frappe's own
+      User-to-Contact sync.
+    - **`contacts_for_user` ignores any Contact a Website User owns.** `Guest` and `Administrator`
+      count as the system, because an agreement signed through its emailed link makes the signer's
+      Contact while the session is Guest. It reads `owner`, not `modified_by`, because frappe's
+      User-to-Contact sync saves a person's own Contact as them when they edit their profile.
+  - **Every resolver now goes through it:**
+    - `stripe_payments.core.api.get_portal_customers` (`/pay`, `/pay-card`, the invoice PDF, autopay,
+      `/rentals`, `/my-account`);
+    - `sapphire_maintenance.permissions._customers_for_user`;
+    - both training `_customer_for_user` lookups, one of which feeds `get_customer_training`.
+
+    A test fails the build if any other code reads `Contact.user` to find a party.
+- **ERPNext's `portal_users` door stays shut** (finding 2). ERPNext's stock print, list and
+  payment-request endpoints decide access through `Customer.portal_users` and
+  `Supplier.portal_users` rows, which the route guard never sees.
+  - A save that adds such a row is refused.
+  - The invite also refuses while any Portal User row or any Payment Gateway Account exists, because
+    ERPNext's RFQ flow adds Supplier rows past validation. Production had none of either on 2026-12-01.
+- **The invite refuses a Contact that a portal account made.** When the person already signs in, its
+  confirmation lists the customers they see through their other Contacts too.
+
 ### Changed
 
 - **`/pay`, `/pay-card` and the invoice PDF follow the portal's invoice history rule** (commerce plan
@@ -159,15 +201,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- **`tests/test_customer_account_portal.py`** (50, bench-free, own CI step). It covers:
+- **`tests/test_customer_account_portal.py`** (68, bench-free, own CI step). It covers:
   - every ERPNext v16.61.0 portal endpoint is guarded, for portal accounts only;
   - the home and menu patch;
   - the invoice history rule, and that every payment path uses it;
   - the page's scoping and gates;
   - each invite refusal;
-  - the settings DocType.
+  - the settings DocType;
+  - both Contact and Address write walls, and the staff-made-Contacts rule run against the real
+    resolvers;
+  - a scan that fails the build if any other code reads `Contact.user` to find a party;
+  - the Portal User refusal and the invite's new checks.
 - **`test_customer_portal_polish`** expects My Account first in the nav bar.
 
+## [1.856.0] - 2026-12-01
+
+### Added
+
+- **The Project Shelf is now a set of locations, so the new bays are part of it** (TASK-2026-03331,
+  ER-2026-1360793). In the week of 2026-11-23 Parker built two groups, `Project Shelf 1` and
+  `Project Shelf 2`, with four bays each, and counted the old `Project Shelf - SF` down to zero so the
+  parts could be recounted into the bays. Until now the app knew one shelf warehouse. A bay showed no
+  Project Shelf badge in the Bin Manager, and the Bin Manager offered Keep, Add existing item and New
+  item there. A count in a bay named no job, and bay stock counted as shop stock.
+  - **What makes a location part of the shelf.** Three things, never a name:
+    - the warehouse `Inventory Scanner Settings.project_shelf_warehouse` names, which is still where a
+      job's purchase lines are received;
+    - every Warehouse ticked **Project Shelf**, a new Check `custom_project_shelf`;
+    - every location under a ticked group, at any depth.
+
+    A bay added to `Project Shelf 1` later is on the shelf at once. A new group (`Project Shelf 3`) needs
+    its tick on the Warehouse form. The tree is walked through each warehouse's parent, as for job sites,
+    not through its `lft`/`rgt`. Those numbers were out of step on production once.
+  - **The shelf is read as one pool** (`project_shelf_rules.pool_ledger`).
+    - A move from one bay to another nets to nothing. No job's share changes, no tag is written, and
+      neither Stock Scan nor the Bin Manager asks for a job.
+    - A count in any bay gets Project Shelf Tags. Its change is split against what the whole shelf holds
+      and every job's claim on the item anywhere on the shelf.
+    - A job's figure, the cap and the over-claim are summed across every location, so a claim is not
+      split or lost when parts move between bays.
+    - **One consequence to know:** which bay a job's units sit in is not on record, so a count down in a
+      bay takes from the oldest delivery anywhere on the shelf. If that is wrong, *Change whose* fixes it.
+  - **Every bay is refused as an item's bin**, the same way the old shelf is. The server refuses the
+    assign, and the Bin Manager hides Keep, Add existing item and New item there.
+  - **Screens.**
+    - The Bin Manager's By project view lays a job's share over the bays that hold the item, fullest
+      first, one row per bay. *Send to job site* moves from that bay.
+    - Where Is This Item lists the shelf once per item: under the bay, or under the shelf with the bays
+      named in *Under*.
+    - Project Materials, Location Contents, the Procurement Tracker, the Reorder Board, the KPI snapshots
+      and the Warehouse Map read the same set.
+  - **A save that would take the shop's own stock off its books is refused.** A new Warehouse `validate`
+    hook (`project_shelf.check_flag`) has two doors, and checks only on a save that opens one of them:
+    - **Turning the tick on** is refused on the top of the tree, or on a group holding the Boneyard, the
+      receiving location, the Job Sites group or a job site.
+    - **Moving a location under a ticked group** (its `parent_warehouse` changes into one) is refused when what
+      moves holds one of those places, stock, or an item's bin (an enabled Putaway Rule). Otherwise moving
+      Receiving or a stocked shop bin under Project Shelf 1 would silently make it shelf stock. A new bay, or a
+      bay moved between shelf groups, is never refused.
+  - **Patch `add_project_shelf_locations`.** It creates the Check, then sets it while no warehouse has it
+    yet. The targets are the setting's warehouse and every enabled group named "Project Shelf…". On
+    production that is three ticks: `Project Shelf - SF`, `Project Shelf 1 - SF`, `Project Shelf 2 - SF`.
+    - It writes one column on those three rows (`db.set_value`, no `modified`), and nothing else: no
+      stock, ledger, GL or tag.
+    - **It prints, read-only, the Putaway Rules still enabled at shelf locations.** On production that is 13
+      at the bays (PS2-Bay 2: 2, PS2-Bay 3: 9, PS2-Bay 4: 2, made on 2026-11-30 when the parts were put there)
+      and 52 left at the old shelf from when it was Stores. They stay "assigned" to places the Bin Manager now
+      refuses as bins, and ERPNext's own *Apply Putaway Rule* on a receipt would still route those items into
+      the bays. Disabling them waits for Nik's yes (a follow-up Task); this release changes none.
+    - Once anything is ticked it writes nothing, so a tick someone removes on purpose is never put back.
+    - It never raises, and it is named in `after_install` for a fresh site.
+  - **What changes on production at deploy.** The bays already hold stock moved there on 2026-11-30.
+    - The moves off the old shelf carried their jobs, so those claims carry over unchanged.
+    - Eight adds to `PS2-Bay 3` named no job (45 units, made before the bays were the shelf). They now read
+      as shelf stock no job claims. The reports and the Bin Manager say so, and nothing guesses a job for
+      them.
+  - **Unchanged on purpose.** A job's purchase lines still default to the setting's warehouse, and the
+    Overhead-line correction still looks only at that one warehouse.
+  - **Compatibility.**
+    - The Bin Manager bundle is at `VERSION` 5 and the page's `BM_SPLIT_LEVEL` is 5. A tab holding the old
+      bundle across the deploy counts without the split, and the server's default names the jobs.
+    - The boot still sends `shelf_warehouse` beside the new `shelf_warehouses`.
+    - `project_shelf.is_shelf` gains an optional `shelves`, and `shelf_stock` gains a `warehouses` key.
+      Both are additive.
 ## [1.853.0] - 2026-12-01
 
 ### Added

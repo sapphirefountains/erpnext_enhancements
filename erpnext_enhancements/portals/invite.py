@@ -25,6 +25,8 @@ Every refusal is a rule, checked on the server whatever the form showed:
 * **Never a staff address.** ``ensure_portal_user`` already refuses to touch a System User; this
   says so instead of failing quietly. An emailed sign-in link can never open a staff account
   (``portal_login``), so a staff address could not use the invitation anyway.
+* **ERPNext's own portal door stays shut** (:func:`second_door_open`): no ``Portal User`` row and no
+  Payment Gateway Account, and the Contact was not made by a portal account.
 * **One sign-in per Contact, one Contact per email.** A Contact whose ``user`` is already another
   account is refused rather than re-pointed, and so is an email that sits on more than one Contact
   (``ensure_portal_user`` links the Contact it finds by email, which could be the other one).
@@ -40,6 +42,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import get_url, validate_email_address
 
 from erpnext_enhancements.portals.customer import get_settings
+from erpnext_enhancements.portals.parties import contacts_for_user, linked, portal_owned
 
 #: Staff roles that may invite a customer's contact once invitations are open.
 CUSTOMER_INVITE_ROLES = frozenset({"System Manager", "Sales Manager", "Accounts Manager"})
@@ -77,11 +80,39 @@ def _linked_suppliers(contact):
 	return _linked(contact, "Supplier")
 
 
+def _names(doctype, field, names):
+	return [frappe.db.get_value(doctype, n, field) or n for n in names]
+
+
+def second_door_open():
+	"""Why ERPNext's own portal access is not closed, or "". Never raises (fails closed).
+
+	ERPNext's stock print, list and payment-request endpoints decide access through
+	``Customer.portal_users`` / ``Supplier.portal_users`` rows, which the route guard never sees, and
+	its shopping-cart payment request needs a Payment Gateway Account. Production had none of
+	either on 2026-12-01. ``parties.refuse_new_portal_users`` refuses new rows from a form, but
+	ERPNext's RFQ flow adds Supplier rows past validation, so the invite checks the tables.
+	"""
+	try:
+		if frappe.db.count("Portal User"):
+			return _(
+				"ERPNext's own Portal Users table has rows, which open ERPNext's stock portal pages. Remove them first."
+			)
+		if frappe.db.table_exists("Payment Gateway Account") and frappe.db.count("Payment Gateway Account"):
+			return _(
+				"A Payment Gateway Account exists, which opens ERPNext's own portal payment requests. Ask Nik before inviting."
+			)
+	except Exception:
+		return _("The portal's safety check could not run. Try again, or ask Nik.")
+	return ""
+
+
 def check_invite(contact_name):
 	"""``(problem, details)`` for inviting this Contact: ``problem`` is "" when it may go ahead.
 
-	``details`` holds the email, the account it would use, and the Customers (names and display
-	names) the account would show. Raises only for the caller's own permission.
+	``details`` holds the email, the account it would use, and the Customers and Suppliers (names and
+	display names) the account would show, its other Contacts' parties included when the account
+	already exists. Raises only for the caller's own permission.
 	"""
 	_require_inviter()
 	frappe.has_permission("Contact", "write", doc=contact_name, throw=True)
@@ -93,9 +124,9 @@ def check_invite(contact_name):
 		contact=contact.name,
 		email=email,
 		customers=customers,
-		customer_names=[frappe.db.get_value("Customer", c, "customer_name") or c for c in customers],
+		customer_names=_names("Customer", "customer_name", customers),
 		suppliers=suppliers,
-		supplier_names=[frappe.db.get_value("Supplier", s, "supplier_name") or s for s in suppliers],
+		supplier_names=_names("Supplier", "supplier_name", suppliers),
 		user=None,
 	)
 
@@ -103,6 +134,9 @@ def check_invite(contact_name):
 		return _(
 			"Portal invitations are not open yet. A System Manager opens them in Portal Access Settings once the portal's safety checks are done."
 		), details
+	door = second_door_open()
+	if door:
+		return door, details
 	if not customers and not suppliers:
 		return _(
 			"This contact is not linked to a customer or a supplier. Link it to the customer or supplier first."
@@ -115,6 +149,10 @@ def check_invite(contact_name):
 	if suppliers and not (roles & SUPPLIER_INVITE_ROLES):
 		return _(
 			"This contact is linked to a supplier. Only a Purchase Manager, Accounts Manager or System Manager can invite a supplier's contact."
+		), details
+	if portal_owned({contact.get("owner")}):
+		return _(
+			"This contact was made by a portal account, so it can't give access. Make a new contact for the person."
 		), details
 	if not email or not validate_email_address(email):
 		return _("This contact has no valid email address. Add one first."), details
@@ -146,6 +184,14 @@ def check_invite(contact_name):
 		).format(contact.user), details
 
 	details.user = existing.name if existing else None
+	if details.user:
+		# An account that already signs in sees its other Contacts' customers and suppliers too;
+		# say so before anything is sent.
+		others = contacts_for_user(details.user)
+		shown = list(dict.fromkeys(customers + linked(others)))
+		details.customer_names = _names("Customer", "customer_name", shown)
+		shown = list(dict.fromkeys(suppliers + linked(others, "Supplier")))
+		details.supplier_names = _names("Supplier", "supplier_name", shown)
 	return "", details
 
 

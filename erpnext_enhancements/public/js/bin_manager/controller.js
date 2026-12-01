@@ -397,7 +397,9 @@ export class Controller {
 
 	// Whether a move between two places must name a job: "off", "onto" or null (logic.shelf_move).
 	job_rule(from_warehouse, to_warehouse) {
-		return logic.shelf_move(this.perms().shelf, from_warehouse, to_warehouse, (w) => this.is_site(w));
+		const p = this.perms();
+		const shelf = Array.isArray(p.shelves) && p.shelves.length ? p.shelves : p.shelf;
+		return logic.shelf_move(shelf, from_warehouse, to_warehouse, (w) => this.is_site(w));
 	}
 
 	// The jobs that hold an item on the Project Shelf, and whether they account for all of it:
@@ -515,7 +517,7 @@ export class Controller {
 	 */
 	project_submit(direction, row, values, ref) {
 		const held = this.state.project;
-		const move = views.project_move(direction, held && held.data);
+		const move = views.project_move(direction, held && held.data, row);
 		if (!move) return Promise.reject({ message: "That move cannot be made from here.", keep_ref: false });
 		// No job is sent, in either direction: a move to or from a job site takes its job from
 		// the site, as the one-bin view's Move already does. The server checks a job it is SENT

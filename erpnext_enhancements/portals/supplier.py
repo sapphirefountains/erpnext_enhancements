@@ -9,7 +9,8 @@ becomes one **draft** Supplier Quotation for purchasing to review. That draft is
 supplier can write anywhere in the portal.
 
 **Whose requests.** The same rule as every customer page, with Supplier in place of Customer: the
-user's Contact (by ``Contact.user``, else by email), then that Contact's Supplier links
+user's Contacts (``parties.contacts_for_user``: by ``Contact.user``, else by email, and never a
+Contact a portal account made itself), then those Contacts' Supplier links
 (:func:`portal_suppliers`, the twin of ``stripe_payments.core.api.get_portal_customers``). A
 request shows when it is submitted (``docstatus = 1``) and its supplier table names one of those
 Suppliers. ERPNext's own supplier pages use ``Supplier.portal_users`` instead; we never fill those
@@ -59,6 +60,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import add_days, get_url, getdate, nowdate, strip_html_tags
 
 from erpnext_enhancements.portals.customer import get_settings
+from erpnext_enhancements.portals.parties import contacts_for_user, linked, portal_owned
 from erpnext_enhancements.portals.route_guard import is_portal_account
 
 RFQ = "Request for Quotation"
@@ -121,29 +123,13 @@ def _not_found():
 # ---------------------------------------------------------------------------------------------
 
 
-def _contacts_of(user):
-	contacts = frappe.get_all("Contact", filters={"user": user}, pluck="name")
-	if not contacts:
-		contacts = frappe.get_all(
-			"Contact Email", filters={"email_id": user, "parenttype": "Contact"}, pluck="parent"
-		)
-	return contacts
-
-
 def portal_suppliers(user=None):
-	"""Suppliers linked to a portal user's Contact (``get_portal_customers`` with Supplier links)."""
-	user = user or frappe.session.user
-	if not user or user in ("Guest", "Administrator"):
-		return []
-	contacts = _contacts_of(user)
-	if not contacts:
-		return []
-	names = frappe.get_all(
-		"Dynamic Link",
-		filters={"parenttype": "Contact", "parent": ["in", contacts], "link_doctype": "Supplier"},
-		pluck="link_name",
-	)
-	return sorted({n for n in names if n})
+	"""Suppliers linked to a portal user's Contacts: ``get_portal_customers`` with Supplier links.
+
+	The Contacts come from ``parties.contacts_for_user``, so a Contact that a portal account made
+	itself never counts, whatever it links to.
+	"""
+	return sorted(linked(contacts_for_user(user or frappe.session.user), "Supplier"))
 
 
 def _pairs(suppliers, rfq=None):
@@ -621,29 +607,38 @@ def _portal_account(email):
 
 
 def _contact_account(contact):
+	"""The portal account behind one Contact, or None. A Contact a portal account made never counts
+	(``parties``), the same rule as the page."""
 	if not contact:
 		return None
-	row = frappe.db.get_value("Contact", contact, ["user", "email_id"], as_dict=True)
-	if not row:
+	row = frappe.db.get_value("Contact", contact, ["user", "email_id", "owner"], as_dict=True)
+	if not row or portal_owned({row.owner}):
 		return None
 	return _portal_account(row.user) or _portal_account(row.email_id)
 
 
 def supplier_portal_accounts(supplier):
-	"""The enabled portal accounts whose Contact is linked to ``supplier``."""
-	contacts = frappe.get_all(
+	"""The enabled portal accounts behind the staff-made Contacts linked to ``supplier``."""
+	linked_contacts = frappe.get_all(
 		"Dynamic Link",
 		filters={"parenttype": "Contact", "link_doctype": "Supplier", "link_name": supplier},
 		pluck="parent",
 	)
-	if not contacts:
+	if not linked_contacts:
 		return set()
-	candidates = set(
-		frappe.get_all("Contact", filters={"name": ["in", contacts], "user": ["is", "set"]}, pluck="user")
+	rows = frappe.get_all(
+		"Contact", filters={"name": ["in", sorted(set(linked_contacts))]}, fields=["name", "user", "owner"]
 	)
+	untrusted = portal_owned({row.get("owner") for row in rows})
+	trusted = [row for row in rows if row.get("owner") not in untrusted]
+	if not trusted:
+		return set()
+	candidates = {row.get("user") for row in trusted if row.get("user")}
 	candidates |= set(
 		frappe.get_all(
-			"Contact Email", filters={"parenttype": "Contact", "parent": ["in", contacts]}, pluck="email_id"
+			"Contact Email",
+			filters={"parenttype": "Contact", "parent": ["in", [row.get("name") for row in trusted]]},
+			pluck="email_id",
 		)
 	)
 	return {account for account in map(_portal_account, candidates) if account}

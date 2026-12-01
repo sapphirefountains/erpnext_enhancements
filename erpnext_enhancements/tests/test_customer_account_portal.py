@@ -45,6 +45,7 @@ STUBBED = (
 	"frappe.model.document",
 )
 MODULES = (
+	"erpnext_enhancements.portals.parties",
 	"erpnext_enhancements.portals.route_guard",
 	"erpnext_enhancements.portals.setup",
 	"erpnext_enhancements.portals.customer",
@@ -108,6 +109,7 @@ def _install_stub():
 			tables={"QuickBooks Sync Mapping", "Sapphire Maintenance Record", "Rental Booking"},
 			columns=set(),
 			raise_single=False,
+			counts={},  # doctype -> frappe.db.count answer
 		)
 
 	frappe.reset = reset
@@ -148,6 +150,12 @@ def _install_stub():
 
 		def table_exists(self, doctype):
 			return doctype in frappe.state.tables
+
+		def count(self, doctype, filters=None):
+			answer = frappe.state.counts.get(doctype, 0)
+			if isinstance(answer, Exception):
+				raise answer
+			return answer
 
 		def has_column(self, doctype, column):
 			return (doctype, column) in frappe.state.columns
@@ -244,8 +252,9 @@ def _install_stub():
 
 
 def setUpModule():
-	global frappe_stub, route_guard, setup, customer, invite
+	global frappe_stub, parties, route_guard, setup, customer, invite
 	frappe_stub = _install_stub()
+	parties = importlib.import_module("erpnext_enhancements.portals.parties")
 	route_guard = importlib.import_module("erpnext_enhancements.portals.route_guard")
 	setup = importlib.import_module("erpnext_enhancements.portals.setup")
 	customer = importlib.import_module("erpnext_enhancements.portals.customer")
@@ -1005,6 +1014,284 @@ class TestSettingsDoctype(unittest.TestCase):
 		tree = ast.parse(_read("portals/doctype/portal_access_settings/portal_access_settings.py"))
 		classes = [n.name for n in tree.body if isinstance(n, ast.ClassDef)]
 		self.assertEqual(classes, ["PortalAccessSettings"])
+
+
+# ---------------------------------------------------------------------------------------------
+# Who may tie an account to a Customer (the independent review's finding 1)
+# ---------------------------------------------------------------------------------------------
+
+
+class Doc(Dict):
+	"""A document stand-in with frappe's flags and before-save copy."""
+
+	def __init__(self, *args, before=None, new=False, **kwargs):
+		super().__init__(*args, **kwargs)
+		self["flags"] = types.SimpleNamespace(ignore_permissions=False)
+		self["_before"] = before
+		self["_new"] = new
+
+	def is_new(self):
+		return self["_new"]
+
+	def get_doc_before_save(self):
+		return self["_before"]
+
+
+USERS = {
+	"buyer@example.com": {"user_type": "Website User", "enabled": 1},
+	"staff@sapphirefountains.com": {"user_type": "System User", "enabled": 1},
+}
+
+
+class TestPortalAccountsNeverWriteParties(unittest.TestCase):
+	"""Layer 1: the All role may create Contacts and Addresses on production; a portal account may not."""
+
+	def setUp(self):
+		frappe_stub.reset()
+		frappe_stub.state.users = dict(USERS)
+
+	def test_a_portal_account_or_guest_is_refused_every_write(self):
+		for user in ("buyer@example.com", "Guest"):
+			for ptype in ("create", "write", "delete", "submit", "cancel", "amend", "share"):
+				with self.subTest(user=user, ptype=ptype):
+					self.assertIs(parties.has_permission(Doc(doctype="Contact"), ptype, user), False)
+
+	def test_reads_and_staff_are_left_to_the_role_permissions(self):
+		# frappe 16.61 denies on any falsy hook answer, so "not mine to refuse" must be True.
+		for ptype in (None, "read", "select", "print", "email", "report", "export"):
+			with self.subTest(ptype=ptype):
+				self.assertIs(
+					parties.has_permission(Doc(doctype="Contact"), ptype, "buyer@example.com"), True
+				)
+		for user in ("staff@sapphirefountains.com", "Administrator"):
+			with self.subTest(user=user):
+				self.assertIs(parties.has_permission(Doc(doctype="Address"), "create", user), True)
+
+	def test_the_session_user_is_used_when_frappe_passes_none(self):
+		frappe_stub.session = types.SimpleNamespace(user="buyer@example.com")
+		self.assertIs(parties.has_permission(Doc(doctype="Contact"), "create"), False)
+
+	def test_the_validate_wall_refuses_a_portal_save(self):
+		frappe_stub.session = types.SimpleNamespace(user="buyer@example.com")
+		with self.assertRaises(PermissionError):
+			parties.refuse_portal_writes(Doc(doctype="Contact"))
+
+	def test_the_validate_wall_lets_system_saves_through(self):
+		# An events agreement's signer, a web buyer, a staff invite and frappe's own User-to-Contact
+		# sync all save with ignore_permissions, which no request parameter can set.
+		frappe_stub.session = types.SimpleNamespace(user="Guest")
+		doc = Doc(doctype="Contact")
+		doc.flags.ignore_permissions = True
+		parties.refuse_portal_writes(doc)
+		frappe_stub.session = types.SimpleNamespace(user="staff@sapphirefountains.com")
+		parties.refuse_portal_writes(Doc(doctype="Address"))
+
+	def test_the_hooks_are_wired_on_contact_and_address(self):
+		tree = ast.parse(_read("hooks.py"))
+
+		def assigned(name):
+			return next(
+				ast.literal_eval(node.value)
+				for node in tree.body
+				if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == name
+			)
+
+		perms = assigned("has_permission")
+		for doctype in ("Contact", "Address"):
+			with self.subTest(doctype=doctype):
+				self.assertEqual(perms[doctype], "erpnext_enhancements.portals.parties.has_permission")
+		events = assigned("doc_events")
+		guard = "erpnext_enhancements.portals.parties.refuse_portal_writes"
+		self.assertEqual(events["Contact"]["validate"][0], guard)
+		self.assertEqual(events["Address"]["validate"], guard)
+		for doctype in ("Customer", "Supplier"):
+			with self.subTest(doctype=doctype):
+				self.assertIn(
+					"erpnext_enhancements.portals.parties.refuse_new_portal_users",
+					events[doctype]["validate"],
+				)
+
+
+class TestOnlyStaffMadeContactsCount(unittest.TestCase):
+	"""Layer 2: the exploit's Contact (owned by the portal account) never ties it to a Customer."""
+
+	def setUp(self):
+		frappe_stub.reset()
+		frappe_stub.state.users = dict(USERS)
+		self.contacts = [
+			# The attack: the buyer's own Contact, naming the victim's Customer.
+			Dict(name="C-SELF", owner="buyer@example.com", user="buyer@example.com", links=["CUST-VICTIM"]),
+			# A staff-made Contact for the buyer's real customer.
+			Dict(
+				name="C-STAFF",
+				owner="staff@sapphirefountains.com",
+				user="buyer@example.com",
+				links=["CUST-1"],
+			),
+			# An events agreement's signer: made while the session was Guest.
+			Dict(name="C-SIGNER", owner="Guest", user="signer@example.com", links=["CUST-2"]),
+		]
+		self.emails = {}
+
+		def get_all(doctype, **kwargs):
+			filters = kwargs.get("filters") or {}
+			if doctype == "Contact":
+				rows = self.contacts
+				if "user" in filters:
+					rows = [c for c in rows if c.user == filters["user"]]
+				if "name" in filters:
+					rows = [c for c in rows if c.name in filters["name"][1]]
+				return [Dict(name=c.name, owner=c.owner) for c in rows]
+			if doctype == "Contact Email":
+				return [n for n, email in self.emails.items() if email == filters["email_id"]]
+			if doctype == "User":
+				wanted = filters["user_type"]
+				return [
+					n
+					for n in filters["name"][1]
+					if frappe_stub.state.users.get(n, {}).get("user_type") == wanted
+				]
+			if doctype == "Dynamic Link":
+				parents = filters["parent"][1]
+				return [link for c in self.contacts if c.name in parents for link in c.links]
+			return []
+
+		frappe_stub.state.get_all = get_all
+
+	def test_a_self_made_contact_grants_nothing(self):
+		self.assertEqual(parties.contacts_for_user("buyer@example.com"), ["C-STAFF"])
+		self.assertEqual(parties.linked(parties.contacts_for_user("buyer@example.com")), ["CUST-1"])
+
+	def test_only_a_self_made_contact_means_no_customer(self):
+		self.contacts = [c for c in self.contacts if c.name != "C-STAFF"]
+		self.assertEqual(parties.contacts_for_user("buyer@example.com"), [])
+		self.assertEqual(parties.linked([]), [])
+
+	def test_a_signers_contact_made_as_guest_still_counts(self):
+		frappe_stub.state.users["signer@example.com"] = {"user_type": "Website User", "enabled": 1}
+		self.assertEqual(parties.linked(parties.contacts_for_user("signer@example.com")), ["CUST-2"])
+
+	def test_the_email_fallback_follows_the_same_rule(self):
+		self.contacts = [
+			Dict(name="C-SELF2", owner="buyer@example.com", user=None, links=["CUST-VICTIM"]),
+			Dict(name="C-STAFF2", owner="staff@sapphirefountains.com", user=None, links=["CUST-1"]),
+		]
+		self.emails = {"C-SELF2": "buyer@example.com", "C-STAFF2": "buyer@example.com"}
+		self.assertEqual(parties.contacts_for_user("buyer@example.com"), ["C-STAFF2"])
+		self.assertEqual(parties.contacts_for_user("buyer@example.com", by_email=False), [])
+
+	def test_guest_and_administrator_have_no_contacts(self):
+		for user in ("Guest", "Administrator", "", None):
+			with self.subTest(user=user):
+				self.assertEqual(parties.contacts_for_user(user), [])
+
+	def test_every_resolver_goes_through_the_rule(self):
+		# The payment and customer pages, the maintenance visit permissions and the training lookups
+		# all answered "whose records" from any Contact naming the user.
+		api = ast.unparse(_functions("stripe_payments/core/api.py")["get_portal_customers"])
+		self.assertIn("linked(contacts_for_user(user))", api)
+		self.assertNotIn("'Contact'", api)
+		visits = ast.unparse(_functions("sapphire_maintenance/permissions.py")["_customers_for_user"])
+		self.assertIn("linked(contacts_for_user(user, by_email=False))", visits)
+		for rel in (
+			"training/doctype/training_assignment/training_assignment.py",
+			"training/doctype/training_completion/training_completion.py",
+		):
+			fn = ast.unparse(_functions(rel)["_customer_for_user"])
+			with self.subTest(rel=rel):
+				self.assertIn("contacts_for_user(user, by_email=False)", fn)
+				self.assertNotIn("'Contact', {'user'", fn)
+
+	def test_no_other_code_resolves_a_party_from_contact_user(self):
+		# A new resolver must use portals.parties, not read Contact.user itself.
+		pattern = re.compile(
+			r"""get_(all|value|list)\(\s*["']Contact["']\s*,\s*(filters=)?\{\s*["']user["']"""
+		)
+		offenders = []
+		for path in sorted(APP.rglob("*.py")):
+			rel = path.relative_to(APP).as_posix()
+			if rel.startswith("tests/") or rel == "portals/parties.py":
+				continue
+			if pattern.search(path.read_text(encoding="utf-8")):
+				offenders.append(rel)
+		self.assertEqual(offenders, [])
+
+
+class TestErpnextsPortalUserDoor(unittest.TestCase):
+	"""Finding 2: ERPNext's stock pages read Customer/Supplier portal_users; no new row is allowed."""
+
+	def setUp(self):
+		frappe_stub.reset()
+
+	def test_a_new_row_is_refused(self):
+		before = Doc(portal_users=[Dict(user="a@example.com")])
+		doc = Doc(portal_users=[Dict(user="a@example.com"), Dict(user="b@example.com")], before=before)
+		with self.assertRaises(Thrown):
+			parties.refuse_new_portal_users(doc)
+		with self.assertRaises(Thrown):
+			parties.refuse_new_portal_users(Doc(portal_users=[Dict(user="b@example.com")], new=True))
+
+	def test_keeping_or_removing_rows_is_fine(self):
+		before = Doc(portal_users=[Dict(user="A@example.com"), Dict(user="b@example.com")])
+		parties.refuse_new_portal_users(Doc(portal_users=[Dict(user="a@example.com")], before=before))
+		parties.refuse_new_portal_users(Doc(portal_users=[], before=before))
+		parties.refuse_new_portal_users(Doc(new=True))
+
+
+class TestInviteSafetyChecks(unittest.TestCase):
+	def setUp(self):
+		frappe_stub.reset()
+		frappe_stub.session = types.SimpleNamespace(user="sales@sapphirefountains.com")
+		frappe_stub.state.roles = ["Sales Manager"]
+		frappe_stub.state.users = dict(USERS)
+		frappe_stub.state.singles[("Portal Access Settings", "invitations_open")] = 1
+		self.contact = Contact(
+			name="CONT-1",
+			first_name="Pat",
+			email_id="pat@example.com",
+			owner="staff@sapphirefountains.com",
+			user=None,
+			links=[Dict(link_doctype="Customer", link_name="CUST-1")],
+		)
+		frappe_stub.state.docs[("Contact", "CONT-1")] = self.contact
+
+		def get_all(doctype, **kwargs):
+			filters = kwargs.get("filters") or {}
+			if doctype == "Contact Email":
+				return ["CONT-1"]
+			if doctype == "User":
+				return [
+					n
+					for n in filters["name"][1]
+					if frappe_stub.state.users.get(n, {}).get("user_type") == "Website User"
+				]
+			if doctype == "Contact":
+				return [Dict(name="CONT-OTHER", owner="staff@sapphirefountains.com")]
+			if doctype == "Dynamic Link":
+				return ["CUST-2"]
+			return []
+
+		frappe_stub.state.get_all = get_all
+
+	def test_erpnexts_own_door_must_be_shut(self):
+		frappe_stub.state.counts = {"Portal User": 1}
+		self.assertIn("Portal Users table has rows", invite.check_invite("CONT-1")[0])
+		frappe_stub.state.counts = {"Payment Gateway Account": 1}
+		frappe_stub.state.tables = {"Payment Gateway Account"}
+		self.assertIn("Payment Gateway Account", invite.check_invite("CONT-1")[0])
+		frappe_stub.state.counts = {"Portal User": RuntimeError("db gone")}
+		self.assertIn("could not run", invite.check_invite("CONT-1")[0])
+
+	def test_a_contact_a_portal_account_made_cannot_be_invited(self):
+		self.contact.owner = "buyer@example.com"
+		self.assertIn("made by a portal account", invite.check_invite("CONT-1")[0])
+
+	def test_an_existing_account_lists_every_customer_it_will_see(self):
+		frappe_stub.state.users["pat@example.com"] = {"user_type": "Website User", "enabled": 1}
+		problem, details = invite.check_invite("CONT-1")
+		self.assertEqual(problem, "")
+		self.assertEqual(details.customer_names, ["Fountain Co", "Plaza Co"])
+		self.assertEqual(details.customers, ["CUST-1"])  # only this Contact's links are written
 
 
 if __name__ == "__main__":
