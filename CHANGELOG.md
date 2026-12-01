@@ -11,36 +11,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **The deploy account's sudo, narrowed to what the deploys run.**
+- **Narrow sudo rules for the deploy account, ready to install.**
   - **Where:** new `infra/configs/deploy_sudo/sudoers`, `infra/configs/deploy_sudo/bench-run` and
     `infra/configs/install_deploy_sudo.sh`. Runbook `infra/docs/deploy-sudo.md`. ERPNext
     TASK-2026-03352 under TASK-2026-03237.
-  - **Installing it on a VM is Nik's step.** Nothing on a VM changes until he does.
-  - **Why the new rules override the broad grant instead of removing it.**
-    - Google's guest agent puts every account with a key in the `ssh-keys` metadata into
-      `google-sudoers`. Its `/etc/sudoers.d/google_sudoers` gives that group `NOPASSWD: ALL`.
-    - The agent has no setting to leave one account out. An account taken out of the group by hand
-      goes back in when its key is added again.
-    - So the account the Cloud Build triggers sign in as, `deploy`, had full sudo through the
-      group, and so did `frappe`. The startup script's narrow `systemctl restart frappe-bench`
-      line never limited anything.
-    - Every deploy and upstream update relied on the broad grant. Each ran
-      `sudo -u frappe bash -c '…'`, which the narrow line never allowed.
+  - **Installing them on a VM is Nik's step.** Nothing on a VM changes until he does.
+  - **Why an override.**
+    - Google's guest agent puts the accounts that have a key in the `ssh-keys` metadata into its
+      `google-sudoers` group, whose sudo grant is far wider than a deploy needs.
+    - The agent has no setting to leave one account out, and it adds an account back to the group
+      when its key is added again.
+    - Every deploy and upstream update relied on that group grant. Each ran
+      `sudo -u frappe bash -c '…'`, which the startup script's own narrow line never allowed.
   - **How the override works.**
-    - The new file, `/etc/sudoers.d/zz-sapphire-deploy`, sorts after `google_sudoers`.
+    - The new file, `/etc/sudoers.d/zz-sapphire-deploy`, sorts after the agent's `google_sudoers`.
     - sudo uses the last rule that matches. So the file's `deploy ALL=(ALL:ALL) !ALL` and
-      `frappe ALL=(ALL:ALL) !ALL` cancel every earlier grant to those two accounts, whatever
-      groups they are in.
+      `frappe ALL=(ALL:ALL) !ALL` cancel every earlier sudo grant to those two accounts, whatever
+      sudo groups they are in.
     - The lines after them allow `deploy` the restart as root, and bench-run's five verbs as
-      `frappe`. `frappe` gets nothing.
+      `frappe`. `frappe` gets no sudo rules.
+    - The arguments of `upstream` and `health` are regular expressions there. sudo has matched
+      those since 1.9.10; Debian 12 has 1.9.13.
     - No other account is named, so everyone else's sudo is unchanged.
-    - `Defaults:deploy env_reset` and a fixed `secure_path` keep the deploy account's environment
-      out of what it runs.
+    - This narrows sudo; it is not by itself a complete root boundary. The installer also refuses
+      while either account is in `docker`, `lxd` or `disk`, groups that reach root without sudo.
   - **bench-run, installed root-owned at `/usr/local/lib/sapphire-deploy/bench-run`.**
     - It is the one program the deploy account may run as `frappe`.
     - Its verbs: `deploy`, `upstream <tag> <tag>`, `state`, `record` and `health <since> [<until>]`.
-    - It checks each argument's shape, with the same patterns as `bench_update.sh`. It runs only
+    - It checks each argument's shape again, with `bench_update.sh`'s own patterns. It runs only
       as `frappe`, only in the one bench, and every verb ends in `bench_update.sh`.
+    - It starts as `bash -p`, drops every environment variable it is handed and sets its own few.
+      So nothing the caller sets reaches git or `bench_update.sh`, even if sudo were told to keep it.
+    - It prints `bench-run <version>: <verb>`, and `bench_update.sh state` reports that version as
+      `bench_run`.
     - Allowing the old `bash -c` instead would have needed a sudoers wildcard, and a wildcard there
       lets in a shell.
   - **`bench_update.sh deploy`, a new subcommand.**
@@ -54,42 +57,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `cloudbuild-deploy.yaml`, `cloudbuild-upstream.yaml` and `upstream_auto.py` try bench-run
       first (`if [ -x … ]`). Without it they run their old chain, word for word.
     - So this can merge before anything is installed, and the install takes effect on the next run.
+    - On the bench-run branch, each command first asks sudo whether `deploy` could still get a root
+      shell, and prints a `WARNING:` line in the build log if it could. It goes on either way.
     - The `if` is the one construct in the remote commands that is not a plain `&&` chain. Each
       branch fails as a whole, so a failure still stops before the restart.
+  - **Platform Update records take only a Cloud Build console link** in `build_url`
+    (`platform_updates/rules.py`). The record step is one of bench-run's verbs, and the link is
+    emailed. A run's other fields are unchanged.
   - **The installer.**
+    - **It runs only from a copy only root can change.** It refuses unless its directory, every
+      directory above it, and its three files belong to root and no one else can write them. The
+      runbook fetches the files from GitHub at the merge commit into `/root` and checks them
+      against sha256 values it publishes. A test keeps those values equal to the files.
     - **It checks first:**
       - visudo accepts the file;
       - `/etc/sudoers` reads `/etc/sudoers.d` last;
       - nothing in `/etc/sudoers.d` sorts after the new file;
       - only root can write the directories above bench-run;
+      - neither account is in `docker`, `lxd` or `disk`;
       - the bench's script has `deploy`;
       - the admin running the installer can reach root now.
     - **Then it installs:** both files go in atomically, and `visudo -c` runs over the whole
       configuration.
-    - **Then it asks sudo 18 questions** with `sudo -l -U <account> <command>`, which runs nothing:
+    - **Then it asks sudo 20 questions** with `sudo -l -U <account> <command>`, which runs nothing:
       - the deploy's commands must be yes;
-      - shells and other commands for `deploy` and `frappe` must be no;
+      - shells, bad tags and times, and other commands for `deploy` and `frappe` must be no;
       - the admin's root must be yes.
-    - **One wrong answer undoes the install.**
-    - `--check` changes nothing. `--rollback` removes both files, which puts deploys back on their
-      old chain.
+    - **Then `deploy` runs one real, read-only `bench-run state`,** detached from the terminal.
+      That is the only way to show that sudo needs no password for it.
+    - **Any way out of a half-done install undoes it:** a wrong answer, an error, or a hangup when
+      the SSH window closes.
+    - `--check` changes nothing.
+    - `--rollback` removes both files. Then `deploy` tries the old chain's sudo for real, and the
+      rollback warns if that would fail, for example once `deploy` has left `google-sudoers`.
   - **Tests.**
-    - `tests/test_deploy_sudo.py` has its own CI step, with `REQUIRE_DEPLOY_SUDO_TOOLS`. It
-      checks that the sudoers file, bench-run, the installer, both Cloud Build files and
-      `upstream_auto.py` agree on one bench-run path, one set of verbs and one restart. It also
-      runs `visudo -c -f` and shellcheck.
+    - `tests/test_deploy_sudo.py` has its own CI step, with `REQUIRE_DEPLOY_SUDO_TOOLS`. It checks
+      that the sudoers file, bench-run, the installer, both Cloud Build files and `upstream_auto.py`
+      agree on one bench-run path, one set of verbs, one restart and one warning. It checks the
+      sudoers patterns against bench-run's. It runs `visudo -c -f` and shellcheck, and checks the
+      runbook's sha256 values.
     - It runs `tests/data/deploy_sudo_container_check.sh` in a debian:12 container set up the way
-      the guest agent leaves a VM. The installer runs for real there. Then each rule is checked
-      both by asking sudo and by running the deploy account's commands:
-      - bench-run refuses what sudo's two wildcards let through;
-      - sudo's environment, not the caller's, reaches `bench_update.sh`;
+      the guest agent leaves a VM. The installer runs for real there from a copy under `/root`.
+      Then each rule is checked both by asking sudo and by running the deploy account's commands:
+      - bad tags and times are refused by sudo, and by bench-run itself;
+      - only bench-run's own environment reaches `bench_update.sh`, even with `env_keep` set;
       - the admin keeps root;
-      - a broken file is refused;
-      - a file that sorts after ours is refused;
-      - the rollback works.
+      - copies other accounts can write are refused, and so is the `docker` group;
+      - a broken file is refused, a too-wide one is undone, and a file sorting after ours is
+        refused;
+      - a hangup mid-install is undone;
+      - the rollback works, and warns when `deploy` has left the agent's group.
     - `test_pre_migrate_backup.py` runs every deploy-chain test again through bench-run
       (`DeployThroughBenchRunTests`): the same calls, in the same order, under the same locks, with
-      the same stops.
+      the same stops. It also checks the per-run warning.
+    - `test_platform_updates.py` checks the `build_url` rule.
 
 ## [1.870.0] - 2026-12-01
 

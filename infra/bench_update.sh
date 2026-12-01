@@ -45,7 +45,8 @@
 #       What infra/upstream_auto.py, the automatic update, asks a VM over ssh.
 #       `state` changes nothing. It reports the version and commit of frappe and erpnext on
 #       disk, their changes to tracked files (leaving out GENERATED_FILES), whether the bench's
-#       lock is free, and whether a migrate is running. It also reports the bench units'
+#       lock is free, whether a migrate is running, and the version of bench-run that started it
+#       (blank without bench-run). It also reports the bench units'
 #       automatic restarts and uptime, where the last `upstream` got to (mark_upstream), and
 #       every app's `__version__`. Then it gives ERPNext's own answer:
 #       Platform Update Settings, the recent Platform Update records, the versions
@@ -872,7 +873,7 @@ versions_json() {
 # Read-only. The bench's own state as one JSON line, then ERPNext's. The locks are only looked at:
 # each held for an instant and let go before anything else runs.
 state() {
-	local site lock=held busy
+	local site lock=held busy run_version
 	check_bench
 	site=$(only_site)
 	command -v flock >/dev/null || die "flock is not installed; it ships in util-linux"
@@ -883,8 +884,12 @@ state() {
 	fi
 	exec 7>&-
 	busy=$(migrate_busy "$site")
-	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s},"units":%s,"upstream":%s,"versions":%s}\n' \
-		"$MARKER" "$site" "$lock" "$busy" \
+	run_version=${BENCH_RUN_VERSION:-}
+	run_version=${run_version//[^0-9]/}
+	# bench_run: the version of bench-run that started this (infra/configs/deploy_sudo/bench-run),
+	# blank when a person or the old chain ran it. Digits only reach the JSON.
+	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","bench_run":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s},"units":%s,"upstream":%s,"versions":%s}\n' \
+		"$MARKER" "$site" "$lock" "$busy" "$run_version" \
 		"$(app_version_or_blank frappe)" "$(app_commit_or_blank frappe)" \
 		"$(app_version_or_blank erpnext)" "$(app_commit_or_blank erpnext)" \
 		"$(dirty_json frappe)" "$(dirty_json erpnext)" \

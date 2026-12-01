@@ -389,6 +389,14 @@ class Runner:
 #: The one program the deploy user may run as frappe on a VM where infra/configs/install_deploy_sudo.sh
 #: has run (infra/docs/deploy-sudo.md). It checks each verb's arguments and runs bench_update.sh.
 BENCH_RUN = "/usr/local/lib/sapphire-deploy/bench-run"
+#: Said in the build log on a VM where bench-run is installed but the deploy account can still sudo
+#: a root shell: the sudoers file is missing, or something read after it grants more. It warns and
+#: goes on; the command after it runs either way.
+ROOT_SHELL_WARNING = (
+	"if sudo -n -l /bin/bash >/dev/null 2>&1; then "
+	"echo 'WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not "
+	"in force (infra/docs/deploy-sudo.md)' >&2; fi && "
+)
 
 
 def frappe_command(subcommand: str) -> str:
@@ -396,6 +404,7 @@ def frappe_command(subcommand: str) -> str:
 	runs `upstream`: through bench-run where it is installed, and as before where it is not."""
 	return (
 		f"if [ -x {BENCH_RUN} ]; then "
+		f"{ROOT_SHELL_WARNING}"
 		f"sudo -n -u frappe {BENCH_RUN} {subcommand}; else "
 		"sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && "
 		"export PATH=$PATH:/home/frappe/.local/bin && "

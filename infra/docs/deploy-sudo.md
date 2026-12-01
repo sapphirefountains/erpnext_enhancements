@@ -7,13 +7,11 @@ for taking it back out.
 
 ## What changes
 
-**Before.** On the VMs, Google's guest agent puts every account with a key in the project's (or the
-instance's) `ssh-keys` metadata into its `google-sudoers` group. Its file
-`/etc/sudoers.d/google_sudoers` gives that group `NOPASSWD: ALL`. `deploy` has a key there, because
-the triggers sign in with it (the private half is the `DEPLOY_SSH_KEY` secret). So whoever holds
-that key has root on the VM. `frappe` has the same grant. The startup script's narrow line for
-`deploy` (`systemctl restart frappe-bench`, from `deploy_user_sudo_command`) never limited anything.
-Every deploy also ran `sudo -u frappe bash -c '…'`, which only that broad grant allowed.
+**Before.** On these VMs, Google's guest agent manages the accounts that have a key in the
+instance's or project's `ssh-keys` metadata. It also puts them in its `google-sudoers` group, which
+its `/etc/sudoers.d/google_sudoers` lets run anything with sudo. The deploy needs much less than
+that. The startup script's own line for `deploy` (`systemctl restart frappe-bench`, from
+`deploy_user_sudo_command`) only ever added to the group's grant; it never limited it.
 
 **After.** Two files go onto the VM:
 
@@ -22,28 +20,37 @@ Every deploy also ran `sudo -u frappe bash -c '…'`, which only that broad gran
 | `/etc/sudoers.d/zz-sapphire-deploy` (root, 0440) | [`configs/deploy_sudo/sudoers`](../configs/deploy_sudo/sudoers) | What `deploy` and `frappe` may run with sudo |
 | `/usr/local/lib/sapphire-deploy/bench-run` (root, 0755) | [`configs/deploy_sudo/bench-run`](../configs/deploy_sudo/bench-run) | The one program `deploy` may run as `frappe` |
 
-With them in place:
+With them in place, as far as sudo goes:
 
 - `deploy` may run `/usr/bin/systemctl restart frappe-bench` as root.
-- `deploy` may run `bench-run deploy`, `bench-run upstream <frappe-tag> <erpnext-tag>`,
-  `bench-run state`, `bench-run record` and `bench-run health <since> [<until>]` as `frappe`.
-  Nothing else, as anyone.
-- `frappe` may run nothing with sudo. People who work on the bench use their own account and
+- `deploy` may run five bench-run verbs as `frappe`:
+  - `bench-run deploy`;
+  - `bench-run upstream <frappe-tag> <erpnext-tag>`;
+  - `bench-run state`;
+  - `bench-run record`;
+  - `bench-run health <since> [<until>]`.
+- sudo itself checks the tags and times against patterns, and bench-run checks them again.
+- `frappe` has no sudo rules. People who work on the bench use their own account and
   `sudo -iu frappe`, as the other runbooks already say.
 - **Every other account's sudo, yours included, is unchanged.** The file names only `deploy` and
   `frappe`.
 
-**How it overrides the guest agent.** The agent has no per-account switch for `google-sudoers`.
-It adds an account back whenever that account's key is added to the metadata again, so taking
-`deploy` out of the group by hand does not last. Instead, the new file overrides the group:
+This narrows sudo. Sudo is one way to root on a VM, not the only one, so this is not by itself a
+complete wall around either account. The installer also refuses while either account is in a group
+that reaches root without sudo (`docker`, `lxd` or `disk`).
+
+**How it overrides the guest agent.** The agent has no per-account switch for `google-sudoers`, and
+it adds an account back whenever that account's key is added again. So the new file overrides the
+group instead:
 
 - sudo reads `/etc/sudoers` first, then the files in `/etc/sudoers.d` in name order, and uses the
   **last** rule that matches a command;
 - `zz-sapphire-deploy` sorts after `google_sudoers`, so its `deploy ALL=(ALL:ALL) !ALL` and
-  `frappe ALL=(ALL:ALL) !ALL` lines cancel every earlier grant to those two accounts;
+  `frappe ALL=(ALL:ALL) !ALL` lines cancel every earlier sudo grant to those two accounts;
 - the lines after them allow the deploy's commands again.
 
-This works whatever groups the agent puts the accounts in.
+This holds whatever sudo group the agent puts the accounts in. It does not cover groups that reach
+root without sudo, which is why the installer checks for those.
 
 **bench-run.** Every verb ends in `infra/bench_update.sh`, run from the bench's checkout, just as the
 triggers ran it before. bench-run itself checks only the parts `deploy` could otherwise steer:
@@ -52,17 +59,36 @@ triggers ran it before. bench-run itself checks only the parts `deploy` could ot
 - that tags look like `v16.61.0` and times like `2026-12-01T02:45:00`;
 - which bench it runs in, and that it runs as `frappe`.
 
-sudo gives it a reset environment with a fixed `PATH`, so the deploy account cannot pass in
-`ALLOW_DOWNGRADE` or its own `git`. `bench-run deploy` takes the bench's lock, fetches `main`,
-checks `bench_update.sh` out of the fetched commit and runs its new `deploy` subcommand. That
-subcommand does the steps the triggers' chain did, in the same order and with the same stops:
-Redis check, backup, code, migrate, build, Redis flushes.
+It throws away every environment variable it is handed and sets its own few, so the deploy account
+cannot pass in `ALLOW_DOWNGRADE`, `BENCH_DIR`, its own `git` or a `GIT_*` setting, even if sudo were
+told to keep them. It prints `bench-run <version>: <verb>` on every run, and `state` reports that
+version as `bench_run`.
+
+`bench-run deploy` takes the bench's lock, fetches `main`, checks `bench_update.sh` out of the
+fetched commit and runs its new `deploy` subcommand. That subcommand does the steps the triggers'
+chain did, in the same order and with the same stops: Redis check, backup, code, migrate, build,
+Redis flushes.
+
+**What a stolen deploy key can still do.** These are not shells, but they are real:
+
+- **Deploys.** It can deploy `main` as it is on GitHub, as often as it likes. Each deploy takes a
+  backup, runs migrate and build, and restarts the bench, so repeated deploys mean load and short
+  outages.
+- **Upstream updates.** It can install any v16 release pair at once, as long as it is no older than
+  what is installed. That skips the automatic update's soak and approval. A downgrade still needs
+  a person in a shell.
+- **Records.** It can write Platform Update records, with any status and any text in their result
+  and log fields, and ERPNext emails some of them. The record's link must be a Cloud Build console
+  page; anything else is dropped (`platform_updates/rules.py`).
+- **Reads.** It can read the bench's state and health output.
+- **Restarts.** It can restart the bench.
 
 **The triggers need no change on the day.** `cloudbuild-deploy.yaml`, `cloudbuild-upstream.yaml` and
 `upstream_auto.py` check on the VM whether bench-run is installed:
 
-- if it is, they use it;
-- if not, they run their old chain, which works only while `deploy` still has the broad grant.
+- **If it is,** they use it. They also first ask sudo whether `deploy` could still get a root
+  shell, and print a `WARNING:` line in the build log if it could. They go on either way.
+- **If not,** they run their old chain, which works only while `deploy` still has the broad grant.
 
 So the PR can merge before anything is installed, and the install takes effect on the next run.
 
@@ -73,14 +99,14 @@ So the PR can merge before anything is installed, and the install takes effect o
 2. Open a browser SSH window on the VM as **your own account**.
 3. **Open a second window and run `sudo -i` in it. Leave that root shell open** until step 3 has
    passed. If anything goes wrong with sudo, you fix it from there. The installer checks every
-   step and undoes itself on a wrong answer, so you should not need it, but sudo is the tool you
-   would fix sudo with.
+   step and undoes itself on a wrong answer, an error, or the window closing, so you should not
+   need it, but sudo is the tool you would fix sudo with.
 
 ## Step 0: read-only checks (optional, recommended once)
 
 This block changes nothing and prints no keys or passwords. It shows:
 
-- who is in `google-sudoers`;
+- each account's groups;
 - which usernames have a key in the metadata (names only);
 - every rule in `/etc/sudoers.d`;
 - and, from the last 60 days of the sudo log, every program `deploy` and `frappe` actually ran
@@ -88,7 +114,7 @@ This block changes nothing and prints no keys or passwords. It shows:
   line.
 
 ```bash
-echo "== groups"; id deploy; id frappe; id; getent group google-sudoers sudo
+echo "== groups"; id deploy; id frappe; id; getent group google-sudoers sudo docker lxd disk
 echo "== usernames with a key in metadata (names only)"
 for s in project instance; do echo "-- $s"; curl -s -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/$s/attributes/ssh-keys" | cut -d: -f1 | sort | uniq -c; done
 echo "== sudoers files and rules"; sudo ls -la /etc/sudoers.d; sudo grep -n includedir /etc/sudoers
@@ -100,6 +126,11 @@ echo "== sudo in crontabs"; for u in frappe deploy; do printf '%s: ' "$u"; sudo 
 
 What to look for:
 
+- **Groups.** Neither `deploy` nor `frappe` may be in `docker`, `lxd` or `disk`. Each of those
+  reaches root without sudo, and the installer refuses while they are there. Take an account out
+  with `sudo gpasswd -d deploy docker` (and so on). The guest agent adds groups like these only
+  when it first creates an account. `adm` (reading the system logs) is not root; the installer
+  notes it.
 - **Sudo log.** The only lines should be `deploy as frappe: /usr/bin/bash` (the triggers' old chain)
   and `deploy as root: /usr/bin/systemctl restart`. Anything else, especially anything run by
   `frappe`, is something that relies on sudo the new rules take away. Find out what it is first.
@@ -107,45 +138,85 @@ What to look for:
   lose root through sudo after this. They should sign in as themselves, and the key can go.
 - **Crontabs.** Both counts should be 0.
 
+## Get the files
+
+**Run the installer from a copy only root can change, never from the bench's checkout.** `frappe`
+owns that checkout, and the installer runs as root. The installer refuses to run from anywhere
+another account could write.
+
+This block fetches the three files from GitHub at the PR's merge commit into a directory under
+`/root`, then checks them against the sha256 values below. Set `C` to the full merge commit SHA from
+the PR page:
+
+```bash
+C=<the merge commit's full SHA>
+D=/root/deploy-sudo-$C
+sudo install -d -m 0700 "$D" "$D/deploy_sudo"
+for f in install_deploy_sudo.sh deploy_sudo/sudoers deploy_sudo/bench-run; do
+  sudo curl -fsSL -o "$D/$f" "https://raw.githubusercontent.com/sapphirefountains/erpnext_enhancements/$C/infra/configs/$f"
+done
+sudo sh -c "cd '$D' && sha256sum -c" <<'SUMS'
+16fc40ae65001b4ff45432fb1f0ebd85cc0139523b79ba04a4ed9d490fb1e89d  install_deploy_sudo.sh
+928a8c00d7ea3c7e6d400685ed3dddf9e0314497cb0af0ae85d543fe184ce7c2  deploy_sudo/sudoers
+e3d0f39acbb25286d9d4a185d774b31d1b9e3467e0cf230696e83b2d4362dc94  deploy_sudo/bench-run
+SUMS
+```
+
+Every line must end `OK`. If one does not, stop: the copy is not the one this runbook describes.
+
+Keep the directory. Steps 1 and 2 and any rollback run the installer from it. `tests/test_deploy_sudo.py`
+keeps the values above equal to the files in the same commit.
+
 ## Step 1: check
 
 ```bash
-sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_deploy_sudo.sh --check
+sudo bash "$D/install_deploy_sudo.sh" --check
 ```
 
-It shows what is installed now and whether `deploy` and `frappe` can get a root shell today (both
-`YES` before the install). It also shows the commit the bench's checkout is at, which should be
-`main`, and warns if `infra/configs` there has local changes. Then it runs the checks an install
-runs. Every line must say `ok`. A `PROBLEM` line says what to fix, and the install refuses to run
+It shows:
+
+- what is installed now, including the installed bench-run's version against the copy's;
+- whether `deploy` and `frappe` can get a root shell today (both `YES` before the install);
+- the sha256 of each file;
+- then the checks an install runs.
+
+Every check line must say `ok`. A `PROBLEM` line says what to fix, and the install refuses to run
 until it is fixed. The checks:
 
 - visudo accepts the new file;
 - `/etc/sudoers` reads `/etc/sudoers.d` last;
 - nothing in `/etc/sudoers.d` sorts after `zz-sapphire-deploy`;
 - only root can write the directories above bench-run;
+- neither account is in `docker`, `lxd` or `disk`;
 - the bench's script has the `deploy` subcommand;
 - your own account can reach root through sudo now, so the install can prove it still can.
 
 ## Step 2: install
 
 ```bash
-sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_deploy_sudo.sh
+sudo bash "$D/install_deploy_sudo.sh"
 ```
 
 It does these steps in order:
 
 1. Runs the step 1 checks again.
-2. Copies both files out of the checkout without following links.
-3. Installs bench-run.
-4. Stages the sudoers file under a name sudo ignores and renames it into place.
-5. Runs `visudo -c` over the whole configuration.
-6. Asks sudo, one command at a time, what each account may run now. This uses
+2. Installs bench-run.
+3. Stages the sudoers file under a name sudo ignores and renames it into place.
+4. Runs `visudo -c` over the whole configuration.
+5. Asks sudo, one command at a time, what each account may run now. This uses
    `sudo -l -U <account> <command>`, which only answers and runs nothing.
+6. Has `deploy` run one real, read-only `bench-run state`. That is the only way to show that
+   sudo needs no password for it.
 
-Each answer prints as `ok` or `WRONG`. There are 18 of them: the restart and the five verbs for
-`deploy`, the refusals for `deploy` and `frappe`, and your own account still reaching root. **One
-`WRONG` and it puts both files back as they were and stops.** A good run ends with
-`sudo -l -U deploy` and the next step.
+Each answer prints as `ok` or `WRONG`. There are 20 sudo answers:
+
+- the restart and the five verbs for `deploy`;
+- refusals for `deploy`, including bad tags and times;
+- refusals for `frappe`;
+- your own account still reaching root.
+
+Then comes the real call. **One `WRONG`, an error, or the window closing, and it puts both files back
+as they were and stops.** A good run ends with `sudo -l -U deploy` and the next step.
 
 ## Step 3: look for yourself
 
@@ -163,7 +234,7 @@ sudo -n true && echo "my own sudo still works"
 
 - `(ALL : ALL) !ALL`
 - the restart
-- bench-run's verbs
+- bench-run's verbs (two of them as patterns)
 
 That is expected. sudo uses the last rule that matches, so the `!ALL` cancels the line above it.
 The `sudo -l -U deploy <command>` lines are the real answer for any one command: exit 0 means
@@ -179,8 +250,8 @@ From Cloud Shell or your PC:
 gcloud builds triggers run app-deploy-prod --branch=main --project erpnext-465317 --region us-east1
 ```
 
-Watch the build to the end (`✅ … updated`). It takes a few minutes longer than the restart alone,
-because of the pre-migrate backup. Then, on the VM:
+Watch the build to the end (`✅ … updated`). The log shows `bench-run 1: deploy`, and there must be
+**no** `WARNING: deploy can still sudo a root shell` line. Then, on the VM:
 
 ```bash
 sudo journalctl _COMM=sudo --since '-30 min' -o cat --no-pager | grep -E '^ *(deploy|frappe) :'
@@ -213,12 +284,15 @@ which works there because `deploy` still has the broad grant.
 ## Rollback
 
 ```bash
-sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_deploy_sudo.sh --rollback
+sudo bash "$D/install_deploy_sudo.sh" --rollback
 ```
 
-This removes both files. The triggers then find no bench-run and run their old chain, and `deploy`
-is back on the guest agent's `NOPASSWD: ALL`: exactly the state before the install. Nothing else
-needs undoing.
+This removes both files. The triggers then find no bench-run and run their old chain. That chain
+needs `deploy` to sudo to `frappe`, which the guest agent's `google-sudoers` group gives it.
+
+The rollback then asks sudo whether `deploy` still can. If not, for example because someone took
+`deploy` out of the group, it says **deploys will FAIL** and how to put that back. Otherwise it says
+deploys run as they did before the install.
 
 If sudo itself is refusing everything (it should not; the installer runs `visudo -c` and undoes a
 failure), use the root shell you kept open:
@@ -228,23 +302,31 @@ rm /etc/sudoers.d/zz-sapphire-deploy
 visudo -c
 ```
 
+**Reverting the PR.** Roll back on each VM first, then revert. A revert while the files are
+installed breaks every deploy, two ways:
+
+- bench-run's `deploy` would run a `bench_update.sh` that no longer has that subcommand;
+- the reverted triggers' old chain is exactly what the rules refuse.
+
 ## Later
 
 - **A VM rebuilt from prod's snapshots** (the test VM, a restore) has both files already.
 - **A VM built from scratch** has neither, and deploys the old way until someone runs the
   installer. Run it after the VM's first deploy.
 - **Changing the rules.**
-  - Edit [`configs/deploy_sudo/`](../configs/deploy_sudo/). `tests/test_deploy_sudo.py` keeps the
-    verbs, the bench-run path and the restart the same across the sudoers file, bench-run, the
-    installer, both Cloud Build files and `upstream_auto.py`. It also runs the installer for real in
-    a debian:12 container in CI.
-  - Then run the installer again on each VM. It replaces both files and asks sudo again.
+  - Edit [`configs/deploy_sudo/`](../configs/deploy_sudo/) and raise `BENCH_RUN_VERSION` in
+    bench-run whenever bench-run changes.
+  - Update the sha256 values above. `tests/test_deploy_sudo.py` fails until they match.
+  - The same test keeps the verbs, the bench-run path and the restart the same across the sudoers
+    file, bench-run, the installer, both Cloud Build files and `upstream_auto.py`. It also runs the
+    installer for real in a debian:12 container in CI.
+  - After the merge, fetch the new commit's files as above and run the installer again on each VM.
+    It replaces both files and asks sudo again. `--check` shows when a VM's bench-run is older than
+    the copy.
   - A change to bench-run changes what a stolen deploy key could do as `frappe`. Review it like a
     change to the sudoers file.
-- **A cleaner `sudo -l` listing (optional).** `sudo gpasswd -d deploy google-sudoers` takes `deploy`
-  out of the group, and the `NOPASSWD: ALL` line disappears from its listing. The agent puts it back
-  only if `deploy`'s key is removed from the metadata and added again. The rules hold either way, so
-  this is cosmetic.
+- **Leave `deploy` in `google-sudoers`.** Taking it out would make the `sudo -l` listing tidier, but
+  it would also break the rollback: the old chain needs that group.
 - **Why not OS Login, or the agent's own settings?**
   - Turning off the agent's account handling would also stop it managing the keys your browser SSH
     window uses.

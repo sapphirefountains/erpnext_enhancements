@@ -49,6 +49,22 @@ CONTAINER_CHECK = Path(__file__).resolve().parent / "data" / "deploy_sudo_contai
 
 BENCH_RUN = "/usr/local/lib/sapphire-deploy/bench-run"
 RESTART = "/usr/bin/systemctl restart frappe-bench"
+#: The sudoers file's patterns for the two verbs that take arguments, as written there.
+UPSTREAM_ARGS = r"^upstream v16\.[0-9]+\.[0-9]+ v16\.[0-9]+\.[0-9]+$"
+_TIME = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}\:[0-9]{2}\:[0-9]{2}"
+HEALTH_ARGS = rf"^health {_TIME}( {_TIME})?$"
+#: What each remote command's bench-run branch says when the deploy account could still sudo a
+#: root shell (tests/test_pre_migrate_backup.py holds the same text).
+ROOT_SHELL_WARNING = (
+	"if sudo -n -l /bin/bash >/dev/null 2>&1; then echo 'WARNING: deploy can still sudo a root shell "
+	"on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && "
+)
+#: The three files the runbook fetches and checks, as its sha256sum list names them.
+PUBLISHED = {
+	"install_deploy_sudo.sh": INSTALLER,
+	"deploy_sudo/sudoers": SUDOERS,
+	"deploy_sudo/bench-run": BENCH_RUN_SRC,
+}
 VERBS = ("deploy", "upstream", "state", "record", "health")
 #: The production VM's image family (infra/compute.tf: debian-cloud/global/images/family/debian-12).
 CONTAINER_IMAGE = "debian:12"
@@ -132,12 +148,46 @@ class SudoersTests(unittest.TestCase):
 			{
 				("root", RESTART),
 				("frappe", f"{BENCH_RUN} deploy"),
-				("frappe", f"{BENCH_RUN} upstream *"),
+				("frappe", f"{BENCH_RUN} {UPSTREAM_ARGS}"),
 				("frappe", f"{BENCH_RUN} state"),
 				("frappe", f"{BENCH_RUN} record"),
-				("frappe", f"{BENCH_RUN} health *"),
+				("frappe", f"{BENCH_RUN} {HEALTH_ARGS}"),
 			},
 		)
+		self.assertNotIn("*", SUDOERS.read_text(encoding="utf-8").split("deploy ALL=(frappe)", 1)[1])
+
+	def test_the_argument_patterns_take_what_bench_run_takes_and_nothing_else(self):
+		"""sudo (1.9.10 and later) matches an argument list that starts with ^ and ends with $ as one
+		POSIX extended regular expression over the arguments joined by spaces. sudoers needs a colon
+		escaped, so `\\:` there is `:` in the expression. bench-run checks the same shapes again."""
+		upstream = re.compile(UPSTREAM_ARGS.replace("\\:", ":"))
+		health = re.compile(HEALTH_ARGS.replace("\\:", ":"))
+		for good in ("upstream v16.61.0 v16.61.1", "upstream v16.9.12 v16.10.0"):
+			self.assertTrue(upstream.fullmatch(good), good)
+		for bad in (
+			"upstream v16.61.0",
+			"upstream v16.61.0 v16.61.1 v16.61.2",
+			"upstream v16.61.0 v16.61.1;id",
+			"upstream v16.61.0 main",
+			"upstream v15.1.0 v16.61.0",
+			"upstream v16.61.0 v16.61.1\nid",
+		):
+			self.assertFalse(upstream.fullmatch(bad), bad)
+		for good in ("health 2026-12-01T02:45:00", "health 2026-12-01T02:45:00 2026-11-28T02:50:01"):
+			self.assertTrue(health.fullmatch(good), good)
+		for bad in (
+			"health",
+			"health yesterday",
+			"health 2026-12-01",
+			"health 2026-12-01T02:45:00 x",
+			"health 2026-12-01T02:45:00;id",
+			"health 2026-12-01T02:45:00 2026-12-01T02:45:00 2026-12-01T02:45:00",
+		):
+			self.assertFalse(health.fullmatch(bad), bad)
+		tag = _sh_assignment(BENCH_RUN_SRC, "TAG_RE").strip("^$")
+		self.assertIn(tag, UPSTREAM_ARGS)
+		time = _sh_assignment(BENCH_RUN_SRC, "TIME_RE").strip("^$").replace(":", "\\:")
+		self.assertEqual(HEALTH_ARGS, f"^health {time}( {time})?$")
 
 	def test_the_deploy_accounts_environment_is_sudos(self):
 		"""Nothing the deploy account sets reaches bench-run: not ALLOW_DOWNGRADE, not BENCH_DIR,
@@ -173,7 +223,9 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 
 	def test_bench_runs_verbs_are_the_sudoers_files(self):
 		self.assertEqual(_bench_run_verbs(), set(VERBS))
-		allowed = {command.split()[1] for runas, command in _grants("deploy") if runas == "frappe"}
+		allowed = {
+			command.split()[1].lstrip("^") for runas, command in _grants("deploy") if runas == "frappe"
+		}
 		self.assertEqual(allowed, set(VERBS))
 
 	def test_every_verb_the_triggers_use_is_allowed(self):
@@ -196,6 +248,31 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 		self.assertIn("&& sudo systemctl restart frappe-bench && ", UPSTREAM_AUTO.read_text(encoding="utf-8"))
 		self.assertIn(f'default     = "{RESTART}"', VARIABLES_TF.read_text(encoding="utf-8"))
 		self.assertIn(("root", RESTART), _grants("deploy"))
+
+	def test_each_command_warns_when_a_root_shell_is_still_allowed(self):
+		"""Where bench-run is installed, every remote command first asks sudo whether the deploy
+		account could still get a root shell and says so in the build log, then goes on."""
+		for yaml in (DEPLOY_YAML, UPSTREAM_YAML):
+			joined = " ".join(yaml.read_text(encoding="utf-8").replace("\\\n", " ").split())
+			self.assertIn(
+				f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}sudo -n -u frappe ", joined, yaml.name
+			)
+		self.assertIn(
+			f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}sudo -n -u frappe {BENCH_RUN} state; else ",
+			self.upstream_auto().frappe_command("state"),
+		)
+
+	def upstream_auto(self):
+		import importlib.util
+		import sys
+
+		name = "upstream_auto_for_sudo_tests"
+		spec = importlib.util.spec_from_file_location(name, UPSTREAM_AUTO)
+		module = importlib.util.module_from_spec(spec)
+		sys.modules[name] = module  # its dataclasses look their module up there
+		self.addCleanup(sys.modules.pop, name, None)
+		spec.loader.exec_module(module)
+		return module
 
 
 class BenchRunTests(unittest.TestCase):
@@ -232,8 +309,37 @@ class BenchRunTests(unittest.TestCase):
 			['"$SCRIPT" deploy', '"$SCRIPT" upstream "$2" "$3"', '"$SCRIPT" "$1"', '"$SCRIPT" "$@"'],
 		)
 
-	def test_a_downgrade_is_never_passed_on(self):
-		self.assertIn("unset ALLOW_DOWNGRADE", self.code)
+	def test_it_drops_the_callers_environment_and_sets_its_own(self):
+		"""Whatever sudo was told to keep, nothing the caller set (ALLOW_DOWNGRADE, BENCH_DIR,
+		PRE_MIGRATE_*, GIT_*, PATH) reaches git or bench_update.sh; `bash -p` keeps BASH_ENV,
+		SHELLOPTS and exported functions out before the first line runs."""
+		self.assertEqual(self.text.splitlines()[0], "#!/bin/bash -p")
+		cleanup = self.code.index("done < <(compgen -e)")
+		self.assertIn('unset "$name"', self.code[:cleanup])
+		exports = re.findall(r"^export (.+)$", self.code, re.M)
+		self.assertEqual(
+			exports,
+			[
+				"PATH=$SAFE_PATH:$BENCH_HOME/.local/bin",
+				"HOME=$BENCH_HOME USER=$BENCH_USER LOGNAME=$BENCH_USER LANG=C.UTF-8",
+				"BENCH_RUN_VERSION",
+			],
+		)
+		self.assertLess(cleanup, self.code.index("export PATH="))
+		self.assertLess(self.code.index("export BENCH_RUN_VERSION"), self.code.index('case "${1:-}" in'))
+		self.assertEqual(
+			_sh_assignment(BENCH_RUN_SRC, "SAFE_PATH"),
+			"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		)
+
+	def test_it_has_a_version_that_state_reports(self):
+		self.assertRegex(_sh_assignment(BENCH_RUN_SRC, "BENCH_RUN_VERSION"), r"^[1-9][0-9]*$")
+		self.assertIn("printf 'bench-run %s: %s\\n' \"$BENCH_RUN_VERSION\"", self.code)
+		state = _code(BENCH_UPDATE.read_text(encoding="utf-8"))
+		state = state[state.index("state() {") : state.index("\n}\n", state.index("state() {"))]
+		self.assertIn('"bench_run":"%s"', state)
+		self.assertIn("run_version=${BENCH_RUN_VERSION:-}", state)
+		self.assertIn("run_version=${run_version//[^0-9]/}", state)
 
 	def test_deploy_takes_the_benchs_lock_before_the_fetch_and_hands_it_over(self):
 		block = self.code[self.code.index("deploy)") : self.code.index(";;")]
@@ -301,35 +407,109 @@ class InstallerTests(unittest.TestCase):
 		):
 			self.assertIn(refused, no)
 
-	def test_a_wrong_answer_undoes_the_install(self):
+	def test_any_way_out_of_a_half_done_install_undoes_it(self):
+		"""A wrong answer, an error, or the SSH window closing (SIGHUP) mid-install: the EXIT trap
+		undoes it while INSTALLING is 1, from the first change to the last check."""
 		install = self.code[self.code.index("install_rules() {") : self.code.index("rollback_rules() {")]
-		self.assertIn("visudo -c -q", install)
-		self.assertLess(install.index("visudo -c -q"), install.index("if ! verify; then"))
-		self.assertEqual(install.count("undo\n"), 2)
+		first_change = install.index('install -o root -g root -m 0755 "$bench_run"')
+		self.assertLess(install.index("INSTALLING=1"), first_change)
+		self.assertLess(install.index('cp -p -- "$DROPIN"'), install.index("INSTALLING=1"))
+		self.assertLess(install.index("visudo -c -q"), install.index("verify ||"))
+		self.assertLess(install.index("verify ||"), install.index("real_call ||"))
+		self.assertLess(install.index("real_call ||"), install.index("INSTALLING=0"))
 		self.assertLess(
 			install.index('install -o root -g root -m 0440 "$sudoers" "$SUDOERS_D/.$DROPIN_NAME.new"'),
 			install.index('mv -f -T "$SUDOERS_D/.$DROPIN_NAME.new" "$DROPIN"'),
 		)
+		on_exit = self.code[
+			self.code.index("on_exit() {") : self.code.index("\n}\n", self.code.index("on_exit() {"))
+		]
+		self.assertIn('if [ "$INSTALLING" -eq 1 ]; then undo; fi', on_exit)
+		for trap in (
+			"trap on_exit EXIT",
+			"trap 'exit 129' HUP",
+			"trap 'exit 130' INT",
+			"trap 'exit 143' TERM",
+		):
+			self.assertIn(trap, self.code)
 		self.assertIn("visudo -c -q -f", self.code)
 
-	def test_it_copies_from_the_checkout_without_following_a_link(self):
+	def test_it_runs_only_from_a_copy_only_root_can_change(self):
+		"""The bench's checkout belongs to frappe; run from there, the installer (as root) would run
+		whatever frappe left in it. So it refuses unless its directory, every directory above, and its
+		three files are root's alone, and it never runs git or anything as frappe."""
+		main = self.code[self.code.index('[ "$(id -u)" -eq 0 ] || die "run it with sudo"') :]
+		self.assertLess(main.index("check_source"), main.index("STAGE=$(mktemp -d)"))
+		self.assertLess(main.index("check_source"), main.index("case $MODE in"))
+		source = self.code[
+			self.code.index("check_source() {") : self.code.index(
+				"\n}\n", self.code.index("check_source() {")
+			)
+		]
+		for part in (
+			'root_only_path "$HERE"',
+			'root_only_file "$HERE/${0##*/}"',
+			'root_only_file "$SRC_SUDOERS"',
+			'root_only_file "$SRC_BENCH_RUN"',
+		):
+			self.assertIn(part, source)
+		for absent in ("git ", 'runuser -u "$BENCH_USER"', "su -"):
+			self.assertNotIn(absent, self.code, absent)
 		self.assertIn("iflag=nofollow", self.code)
-		self.assertIn('[ ! -L "$src" ]', self.code)
+
+	def test_it_refuses_groups_that_reach_root_without_sudo(self):
+		self.assertEqual(_sh_assignment(INSTALLER, "ROOT_GROUPS"), "docker lxd disk")
+		self.assertIn("for group in $ROOT_GROUPS; do", self.code)
+
+	def test_its_real_call_runs_as_deploy_detached_and_read_only(self):
+		real = self.code[
+			self.code.index("real_call() {") : self.code.index("\n}\n", self.code.index("real_call() {"))
+		]
+		self.assertIn(
+			'setsid -w runuser -u "$DEPLOY_USER" -- sudo -n -u "$BENCH_USER" "$BENCH_RUN" state', real
+		)
+		self.assertIn('UPSTREAM-AUTO-JSON {"kind":"bench"', real)
+
+	def test_a_rollback_says_when_the_old_chain_cannot_run(self):
+		rollback = self.code[self.code.index("rollback_rules() {") :]
+		self.assertIn('runuser -u "$DEPLOY_USER" -- sudo -n -u "$BENCH_USER" /usr/bin/bash -c true', rollback)
+		self.assertIn("deploys will FAIL now", rollback)
 
 
 class RunbookTests(unittest.TestCase):
 	def test_it_covers_checks_install_proof_deploy_and_rollback(self):
 		text = RUNBOOK.read_text(encoding="utf-8")
 		for needed in (
-			"install_deploy_sudo.sh --check",
-			"install_deploy_sudo.sh --rollback",
+			'sudo bash "$D/install_deploy_sudo.sh" --check',
+			'sudo bash "$D/install_deploy_sudo.sh"\n',
+			'sudo bash "$D/install_deploy_sudo.sh" --rollback',
 			"sudo -l -U deploy",
 			"gcloud builds triggers run app-deploy-prod --branch=main --project erpnext-465317 --region us-east1",
 			"visudo",
 			"google-sudoers",
 			"sudo -i",
+			"https://raw.githubusercontent.com/sapphirefountains/erpnext_enhancements/$C/infra/configs/$f",
+			"sha256sum -c",
+			"D=/root/deploy-sudo-$C",
+			"Roll back on each VM first, then revert",
 		):
 			self.assertIn(needed, text, needed)
+		self.assertNotIn("gpasswd -d deploy google-sudoers", text)
+		self.assertNotIn(
+			"/home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_deploy_sudo.sh", text
+		)
+
+	def test_it_publishes_the_sha256_of_each_file_it_fetches(self):
+		"""The runbook fetches the three files from GitHub at the merge commit and checks them
+		against these values, so they must be the files' own, in the same commit."""
+		import hashlib
+
+		text = RUNBOOK.read_text(encoding="utf-8")
+		block = text[text.index("<<'SUMS'\n") + len("<<'SUMS'\n") : text.index("\nSUMS\n")]
+		listed = dict(reversed(line.split("  ", 1)) for line in block.splitlines())
+		self.assertEqual(set(listed), set(PUBLISHED))
+		for name, path in PUBLISHED.items():
+			self.assertEqual(listed[name], hashlib.sha256(path.read_bytes()).hexdigest(), name)
 
 
 class ContainerTests(unittest.TestCase):

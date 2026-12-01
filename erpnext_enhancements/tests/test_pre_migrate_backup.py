@@ -113,8 +113,14 @@ def _cloud_build(text):
 #: bench-run, the one program the deploy user may run as frappe where infra/configs/install_deploy_sudo.sh
 #: has run (v1.871.0, infra/docs/deploy-sudo.md). Each remote command tries it first.
 BENCH_RUN = "/usr/local/lib/sapphire-deploy/bench-run"
+#: The bench-run branch's first step: a warning in the build log when the deploy user can still
+#: sudo a root shell, which goes on to the command after it either way.
+ROOT_SHELL_WARNING = (
+	"if sudo -n -l /bin/bash >/dev/null 2>&1; then echo 'WARNING: deploy can still sudo a root shell "
+	"on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && "
+)
 _BENCH_RUN_IF = re.compile(
-	r"if \[ -x (?P<path>\S+) \]; then (?P<bench_run>[^;]*); else (?P<fallback>.*?); fi(?= &&)", re.S
+	r"if \[ -x (?P<path>\S+) \]; then (?P<bench_run>.*?); else (?P<fallback>.*?); fi(?= &&)", re.S
 )
 
 
@@ -130,7 +136,11 @@ def _remote_branch(block, branch):
 	(`fallback`): the `if` replaced by the branch taken."""
 	command = _remote_command(block)
 	(match,) = list(_BENCH_RUN_IF.finditer(command))
-	return command[: match.start()] + match.group(branch) + command[match.end() :]
+	taken = match.group(branch)
+	if branch == "bench_run":
+		assert taken.startswith(ROOT_SHELL_WARNING), taken
+		taken = taken[len(ROOT_SHELL_WARNING) :]
+	return command[: match.start()] + taken + command[match.end() :]
 
 
 def _remote_commands(block, branch="fallback"):
@@ -228,7 +238,7 @@ class DeployYamlTests(unittest.TestCase):
 		self.assertTrue(
 			remote.startswith(
 				"exec 9>>$HOME/.frappe-bench-deploy.lock && flock --verbose -w 900 9 && "
-				f"if [ -x {BENCH_RUN} ]; then sudo -n -u frappe {BENCH_RUN} deploy; else sudo -u frappe "
+				f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}sudo -n -u frappe {BENCH_RUN} deploy; else sudo -u frappe "
 			),
 			remote,
 		)
@@ -356,7 +366,7 @@ class UpstreamYamlTests(unittest.TestCase):
 			remote,
 		)
 		self.assertIn(
-			f"if [ -x {BENCH_RUN} ]; then sudo -n -u frappe {BENCH_RUN} upstream v16.60.2 v16.60.0; else ",
+			f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}sudo -n -u frappe {BENCH_RUN} upstream v16.60.2 v16.60.0; else ",
 			remote,
 		)
 
@@ -1968,12 +1978,14 @@ class UpstreamTests(_ScratchBench):
 
 
 #: `sudo` as the deploy's remote command uses it: `-n` and `-u <user>` are dropped and, like the
-#: real one, it hands the command none of the caller's descriptors above 2.
+#: real one, it hands the command none of the caller's descriptors above 2. `-l <command>` (the
+#: bench-run branch asking whether a root shell is still allowed) answers no, or STUB_SUDO_LIST.
 STUB_SUDO = r"""#!/usr/bin/env bash
 while :; do
 	case "${1:-}" in
 	-n) shift ;;
 	-u) shift 2 ;;
+	-l) exit "${STUB_SUDO_LIST:-1}" ;;
 	*) break ;;
 	esac
 done
@@ -2149,10 +2161,18 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 			("BENCH_HOME", "/home/frappe", str(self.tmp)),
 			("BENCH", "/home/frappe/frappe-bench", str(self.bench)),
 			("LOCK_WAIT_S", "900", wait),
+			("SAFE_PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", self.script_env()["PATH"]),
 		):
 			old, new = f"readonly {name}={old}\n", f"readonly {name}={new}\n"
 			self.assertEqual(text.count(old), 1, old)
 			text = text.replace(old, new)
+		# bench-run drops every variable it is handed; here the stand-ins' own settings stay.
+		old = "done < <(compgen -e)\n"
+		self.assertEqual(text.count(old), 1)
+		text = text.replace(
+			old,
+			"done < <(compgen -e | grep -Ev '^(STUB_[A-Z_]*|BENCH_DIR|PRE_MIGRATE_MIN_FREE_MB|GIT_CONFIG_NOSYSTEM)$')\n",
+		)
 		path = self.bench_run_path()
 		path.write_text(text, encoding="utf-8")
 		path.chmod(0o755)
@@ -2164,6 +2184,20 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 	def run_chain(self, wait="900", **env):
 		self.write_bench_run(wait)
 		return super().run_chain(wait, **env)
+
+	def test_a_root_shell_still_allowed_is_warned_about_and_the_deploy_goes_on(self):
+		quiet = self.run_chain()
+		self.assertEqual(quiet.returncode, 0, quiet.stderr)
+		self.assertNotIn("WARNING: deploy can still sudo a root shell", quiet.stderr)
+		self.assertIn("bench-run 1: deploy", quiet.stderr)
+		calls = self.call_log()
+		self.calls.unlink()
+		time.sleep(1.1)  # the next backup's directory is named to the second
+		loud = self.run_chain(STUB_SUDO_LIST="0")
+		self.assertEqual(loud.returncode, 0, loud.stderr)
+		self.assertIn("WARNING: deploy can still sudo a root shell on this VM", loud.stderr)
+		self.assertEqual(len(self.call_log()), len(calls))
+		self.assertEqual(self.call_log()[-1], self.RESTART)
 
 	def test_the_script_refuses_a_deploy_without_the_lock(self):
 		"""bench_update.sh's `deploy` never takes the bench's lock itself (the fetch must already

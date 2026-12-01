@@ -250,6 +250,8 @@ class RemoteCommandTests(unittest.TestCase):
 		self.assertEqual(
 			u.frappe_command("state"),
 			"if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then "
+			"if sudo -n -l /bin/bash >/dev/null 2>&1; then echo 'WARNING: deploy can still sudo a root shell "
+			"on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && "
 			"sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run state; else "
 			"sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && export PATH=$PATH:/home/frappe/.local/bin && "
 			"bash apps/erpnext_enhancements/infra/bench_update.sh state'; fi",

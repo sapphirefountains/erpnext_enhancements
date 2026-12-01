@@ -9,16 +9,22 @@
 #   deploy_sudo/bench-run -> /usr/local/lib/sapphire-deploy/bench-run   root:root 0755
 #   deploy_sudo/sudoers   -> /etc/sudoers.d/zz-sapphire-deploy          root:root 0440
 #
+# Run it from a copy only root can change, never from the bench's checkout, which frappe owns:
+# the runbook fetches the three files from GitHub at the merged commit into a directory under
+# /root and checks their sha256 first. This refuses to run from anywhere a non-root account
+# could write.
+#
 # The sudoers file is checked with visudo before it goes in, and the whole sudo configuration with
 # `visudo -c` after. Then sudo itself is asked, command by command, whether each account may run
 # what it should and may not run what it should not (`sudo -l -U <account> <command>` runs
-# nothing). One wrong answer and the install is undone at once. One of the answers is the person
-# running this: their own sudo must still reach root. Run it from your own account (`sudo bash
-# ...`), or pass --admin <your account> from a root shell.
+# nothing), and the deploy account runs one real, read-only `bench-run state`. One wrong answer,
+# an error, or the session dropping halfway, and the install is undone. One of the answers is the
+# person running this: their own sudo must still reach root. Run it from your own account
+# (`sudo bash ...`), or pass --admin <your account> from a root shell.
 #
-# It never runs bench, never runs git as root, never changes google_sudoers or anyone's groups
-# (Google's guest agent owns those), and never restarts anything. Nothing in it reads a path from
-# the environment: it runs as root.
+# It never runs bench or git as root, never changes google_sudoers or anyone's groups (Google's
+# guest agent owns those), and never restarts anything. Nothing in it reads a path from the
+# environment: it runs as root.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -34,8 +40,12 @@ readonly BENCH=/home/frappe/frappe-bench
 readonly BENCH_SCRIPT=$BENCH/apps/erpnext_enhancements/infra/bench_update.sh
 readonly DEPLOY_USER=deploy
 readonly BENCH_USER=frappe
+# Groups that reach root, or a whole disk, without sudo. The guest agent can put an account it
+# creates into docker and lxd when those groups exist.
+readonly ROOT_GROUPS="docker lxd disk"
 
 STAGE=""
+INSTALLING=0
 ADMIN=${SUDO_USER:-}
 
 say() { printf '%s\n' "$*"; }
@@ -45,11 +55,44 @@ die() {
 }
 usage() { die "usage: install_deploy_sudo.sh [--check | --rollback] [--admin <your account>]"; }
 
-cleanup() { [ -z "$STAGE" ] || rm -rf -- "$STAGE"; }
-trap cleanup EXIT
+# Puts back what was there before this install: the previous files where there were any,
+# nothing where there were none.
+undo() {
+	INSTALLING=0
+	if [ -e "$SUDOERS_D/.$DROPIN_NAME.prev" ]; then
+		mv -f -T "$SUDOERS_D/.$DROPIN_NAME.prev" "$DROPIN"
+	else
+		rm -f -- "$DROPIN"
+	fi
+	if [ -e "$BENCH_RUN_DIR/.bench-run.prev" ]; then
+		mv -f -T "$BENCH_RUN_DIR/.bench-run.prev" "$BENCH_RUN"
+	else
+		rm -f -- "$BENCH_RUN"
+		rmdir -- "$BENCH_RUN_DIR" 2>/dev/null || true
+	fi
+	rm -f -- "$SUDOERS_D/.$DROPIN_NAME.new" "$BENCH_RUN_DIR/.bench-run.new"
+	if visudo -c -q >/dev/null 2>&1; then
+		say "install_deploy_sudo: the install was undone; both files are as they were before" >&2
+	else
+		say "install_deploy_sudo: WARNING: visudo -c still fails; fix it from a root shell now" >&2
+	fi
+}
 
-# A root-only copy of a source file, read without following a symlink at its last step: the
-# bench's checkout belongs to frappe, and a link there must not get a root file copied out.
+# However the script ends while an install is half done (an error, a wrong answer, the SSH window
+# closing), it is undone.
+on_exit() {
+	local status=$?
+	trap - EXIT
+	if [ "$INSTALLING" -eq 1 ]; then undo; fi
+	[ -z "$STAGE" ] || rm -rf -- "$STAGE"
+	exit "$status"
+}
+trap on_exit EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# A root-only copy of a source file, read without following a symlink at its last step.
 stage() {
 	local src=$1 name=$2
 	{ [ -f "$src" ] && [ ! -L "$src" ]; } || die "$src is missing or is not a plain file"
@@ -82,6 +125,8 @@ no $DEPLOY_USER root $BENCH_RUN deploy
 no $DEPLOY_USER $BENCH_USER /bin/bash
 no $DEPLOY_USER $BENCH_USER /usr/bin/bash -c id
 no $DEPLOY_USER $BENCH_USER $BENCH_RUN deploy now
+no $DEPLOY_USER $BENCH_USER $BENCH_RUN upstream v16.60.2 main
+no $DEPLOY_USER $BENCH_USER $BENCH_RUN health yesterday
 no $BENCH_USER root /bin/bash
 no $BENCH_USER root /usr/bin/systemctl restart frappe-bench
 no $BENCH_USER $DEPLOY_USER /bin/bash
@@ -106,8 +151,22 @@ verify() {
 	return "$wrong"
 }
 
-# The directories above bench-run must be root's alone, or someone else could swap the file the
-# sudoers rule names.
+# What the questions above cannot show: that sudo runs bench-run for the deploy account without a
+# password. The deploy account runs `bench-run state` for real (it reads the bench and changes
+# nothing), detached from this terminal so no prompt can reach it.
+real_call() {
+	local out
+	out=$(cd / && timeout 300 setsid -w runuser -u "$DEPLOY_USER" -- sudo -n -u "$BENCH_USER" "$BENCH_RUN" state 2>&1) || true
+	if [[ $out == *'UPSTREAM-AUTO-JSON {"kind":"bench"'* ]]; then
+		say "  ok     $DEPLOY_USER ran bench-run state as $BENCH_USER, with no password"
+		return 0
+	fi
+	say "  WRONG  $DEPLOY_USER could not run bench-run state as $BENCH_USER. It said:"
+	printf '%s\n' "$out" | tail -n 8 | sed 's/^/           /'
+	return 1
+}
+
+# A directory and every one above it must be root's alone, so no one else can swap a file in it.
 root_only_path() {
 	local dir=$1 owner mode
 	while [ "$dir" != / ]; do
@@ -118,6 +177,23 @@ root_only_path() {
 		fi
 		dir=$(dirname -- "$dir")
 	done
+}
+
+# A source file must be root's, writable by no one else, and not a link.
+root_only_file() {
+	local owner mode
+	{ [ -f "$1" ] && [ ! -L "$1" ]; } || return 1
+	read -r owner mode < <(stat -c '%u %a' -- "$1")
+	[ "$owner" -eq 0 ] && [ $((8#$mode & 8#022)) -eq 0 ]
+}
+
+# This script and its two files must come from a copy only root can change.
+check_source() {
+	if root_only_path "$HERE" && root_only_file "$HERE/${0##*/}" && root_only_file "$SRC_SUDOERS" &&
+		root_only_file "$SRC_BENCH_RUN"; then
+		return 0
+	fi
+	die "run this from a copy only root can change, as the runbook fetches it into /root (infra/docs/deploy-sudo.md, 'Get the files'). $HERE, a directory above it, or one of its files can be changed by another account"
 }
 
 # The last directive in /etc/sudoers must be the include of /etc/sudoers.d, so that the files
@@ -141,8 +217,12 @@ files_after_ours() {
 	done
 }
 
+installed_version() {
+	sed -n 's/^readonly BENCH_RUN_VERSION=\([0-9]*\)$/\1/p' "$1" 2>/dev/null | head -n 1
+}
+
 preflight() {
-	local problems=0 staged later
+	local problems=0 staged later account group
 	note() {
 		say "  PROBLEM  $*"
 		problems=$((problems + 1))
@@ -150,7 +230,18 @@ preflight() {
 	say "Checks before an install:"
 	command -v visudo >/dev/null || note "visudo is not installed (it comes with sudo)"
 	for account in "$DEPLOY_USER" "$BENCH_USER"; do
-		id -u "$account" >/dev/null 2>&1 || note "there is no $account account"
+		if ! id -u "$account" >/dev/null 2>&1; then
+			note "there is no $account account"
+			continue
+		fi
+		for group in $ROOT_GROUPS; do
+			if id -nG "$account" | tr ' ' '\n' | grep -qx "$group"; then
+				note "$account is in the $group group, which reaches root without sudo: take it out first (gpasswd -d $account $group)"
+			fi
+		done
+		if id -nG "$account" | tr ' ' '\n' | grep -qx adm; then
+			say "  note     $account is in the adm group: it can read the system logs (not root)"
+		fi
 	done
 	if [ -z "$ADMIN" ]; then
 		note "no admin account to keep root for: run this with sudo from your own account, or pass --admin <account>"
@@ -193,20 +284,22 @@ preflight() {
 	return "$problems"
 }
 
+same_as() {
+	if cmp -s "$1" "$2"; then echo "the same as"; else echo "DIFFERENT from"; fi
+}
+
 report() {
-	local where commit
 	say "Now:"
-	for f in "$BENCH_RUN" "$DROPIN"; do
-		if [ ! -e "$f" ]; then
-			say "  $f: not installed"
-		elif [ "$f" = "$BENCH_RUN" ] && cmp -s "$f" "$SRC_BENCH_RUN"; then
-			say "  $f: installed, the same as $SRC_BENCH_RUN"
-		elif [ "$f" = "$DROPIN" ] && cmp -s "$f" "$SRC_SUDOERS"; then
-			say "  $f: installed, the same as $SRC_SUDOERS"
-		else
-			say "  $f: installed, DIFFERENT from the copy beside this script"
-		fi
-	done
+	if [ -e "$BENCH_RUN" ]; then
+		say "  $BENCH_RUN: installed, version $(installed_version "$BENCH_RUN"), $(same_as "$BENCH_RUN" "$SRC_BENCH_RUN") the copy beside this script (version $(installed_version "$SRC_BENCH_RUN"))"
+	else
+		say "  $BENCH_RUN: not installed (the copy beside this script is version $(installed_version "$SRC_BENCH_RUN"))"
+	fi
+	if [ -e "$DROPIN" ]; then
+		say "  $DROPIN: installed, $(same_as "$DROPIN" "$SRC_SUDOERS") the copy beside this script"
+	else
+		say "  $DROPIN: not installed"
+	fi
 	say "  google-sudoers group: $(getent group google-sudoers | cut -d: -f4)"
 	say "  files in $SUDOERS_D: $(find "$SUDOERS_D" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tr '\n' ' ')"
 	for account in "$DEPLOY_USER" "$BENCH_USER"; do
@@ -216,34 +309,9 @@ report() {
 			say "  $account may run a root shell through sudo: no"
 		fi
 	done
-	where=$BENCH/apps/erpnext_enhancements
-	if [[ $HERE == "$where"/* ]]; then
-		commit=$(runuser -u "$BENCH_USER" -- env HOME=/home/frappe git -C "$where" log -1 --format='%H (%cs)' 2>/dev/null || echo unknown)
-		say "  these files are from the bench's checkout, at commit $commit"
-		if [ -n "$(runuser -u "$BENCH_USER" -- env HOME=/home/frappe git -C "$where" status --porcelain -- infra/configs 2>/dev/null)" ]; then
-			say "  WARNING: infra/configs in the bench's checkout has local changes; do not install from it"
-		fi
-	fi
-	say "  sha256: $(sha256sum "$SRC_SUDOERS" | cut -c1-64) sudoers"
-	say "  sha256: $(sha256sum "$SRC_BENCH_RUN" | cut -c1-64) bench-run"
-}
-
-# Puts back what was there before this install: the previous files where there were any,
-# nothing where there were none.
-undo() {
-	if [ -e "$SUDOERS_D/.$DROPIN_NAME.prev" ]; then
-		mv -f -T "$SUDOERS_D/.$DROPIN_NAME.prev" "$DROPIN"
-	else
-		rm -f -- "$DROPIN"
-	fi
-	if [ -e "$BENCH_RUN_DIR/.bench-run.prev" ]; then
-		mv -f -T "$BENCH_RUN_DIR/.bench-run.prev" "$BENCH_RUN"
-	else
-		rm -f -- "$BENCH_RUN"
-		rmdir -- "$BENCH_RUN_DIR" 2>/dev/null || true
-	fi
-	rm -f -- "$SUDOERS_D/.$DROPIN_NAME.new" "$BENCH_RUN_DIR/.bench-run.new"
-	visudo -c -q >/dev/null 2>&1 || say "install_deploy_sudo: WARNING: visudo -c still fails; fix it from a root shell now" >&2
+	say "  sha256: $(sha256sum "$HERE/${0##*/}" | cut -c1-64) install_deploy_sudo.sh"
+	say "  sha256: $(sha256sum "$SRC_SUDOERS" | cut -c1-64) deploy_sudo/sudoers"
+	say "  sha256: $(sha256sum "$SRC_BENCH_RUN" | cut -c1-64) deploy_sudo/bench-run"
 }
 
 install_rules() {
@@ -256,6 +324,8 @@ install_rules() {
 	rm -f -- "$BENCH_RUN_DIR/.bench-run.prev" "$SUDOERS_D/.$DROPIN_NAME.prev"
 	[ ! -e "$BENCH_RUN" ] || cp -p -- "$BENCH_RUN" "$BENCH_RUN_DIR/.bench-run.prev"
 	[ ! -e "$DROPIN" ] || cp -p -- "$DROPIN" "$SUDOERS_D/.$DROPIN_NAME.prev"
+	# From here until the end of the checks, any way out undoes the install (on_exit).
+	INSTALLING=1
 
 	install -o root -g root -m 0755 "$bench_run" "$BENCH_RUN_DIR/.bench-run.new"
 	mv -f -T "$BENCH_RUN_DIR/.bench-run.new" "$BENCH_RUN"
@@ -263,17 +333,15 @@ install_rules() {
 	# Staged under a name with a dot, which sudo does not read, then renamed into place.
 	install -o root -g root -m 0440 "$sudoers" "$SUDOERS_D/.$DROPIN_NAME.new"
 	mv -f -T "$SUDOERS_D/.$DROPIN_NAME.new" "$DROPIN"
-	if ! visudo -c -q >/dev/null 2>&1; then
-		undo
-		die "visudo -c refused the whole sudo configuration with $DROPIN in it; it was taken out again"
-	fi
+	visudo -c -q >/dev/null 2>&1 ||
+		die "visudo -c refused the whole sudo configuration with $DROPIN in it"
 	say "installed $DROPIN; visudo -c accepts the whole configuration"
 
 	say "Asking sudo what each account may run now:"
-	if ! verify; then
-		undo
-		die "sudo's answers were not the ones above; both files were put back as they were"
-	fi
+	verify || die "sudo's answers were not the ones above"
+	say "Running one read-only command as $DEPLOY_USER:"
+	real_call || die "the deploy account could not run bench-run, so deploys would fail"
+	INSTALLING=0
 	rm -f -- "$BENCH_RUN_DIR/.bench-run.prev" "$SUDOERS_D/.$DROPIN_NAME.prev"
 	say ""
 	say "Done. sudo -l -U $DEPLOY_USER now reads as below. The NOPASSWD: ALL from google-sudoers is"
@@ -299,13 +367,20 @@ rollback_rules() {
 	fi
 	rm -f -- "$BENCH_RUN_DIR/.bench-run.prev" "$SUDOERS_D/.$DROPIN_NAME.prev" "$SUDOERS_D/.$DROPIN_NAME.new"
 	[ "$removed" -eq 1 ] || say "nothing to roll back: neither file was installed"
-	say "Deploys now run as they did before: the triggers find no bench-run and use their old"
-	say "chain, which needs the NOPASSWD: ALL the guest agent gives $DEPLOY_USER."
+	# Without bench-run the triggers run their old chain, whose `sudo -u frappe bash -c` needs the
+	# broad grant the guest agent gives through google-sudoers. Asking sudo -l cannot tell whether a
+	# password would be wanted, so the deploy account runs `true` that way, detached from this terminal.
+	if (cd / && timeout 60 setsid -w runuser -u "$DEPLOY_USER" -- sudo -n -u "$BENCH_USER" /usr/bin/bash -c true) >/dev/null 2>&1; then
+		say "Deploys now run as they did before the install: the triggers find no bench-run and use"
+		say "their old chain."
+	else
+		say "WARNING: deploys will FAIL now. Without bench-run the triggers run their old chain, which needs"
+		say "$DEPLOY_USER to sudo to $BENCH_USER, and it cannot: it is not in google-sudoers any more."
+		say "Put it back (sudo gpasswd -a $DEPLOY_USER google-sudoers) or install the rules again."
+	fi
 }
 
 [ "$(id -u)" -eq 0 ] || die "run it with sudo"
-STAGE=$(mktemp -d)
-chmod 700 "$STAGE"
 
 MODE=install
 while [ "$#" -gt 0 ]; do
@@ -321,6 +396,10 @@ while [ "$#" -gt 0 ]; do
 	esac
 	shift
 done
+
+check_source
+STAGE=$(mktemp -d)
+chmod 700 "$STAGE"
 
 case $MODE in
 check)

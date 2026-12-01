@@ -9,13 +9,16 @@
 # Two ways to run the frappe user's part, chosen on the VM by whether bench-run is installed:
 #   * bench-run (/usr/local/lib/sapphire-deploy/bench-run, installed root-owned by
 #     infra/configs/install_deploy_sudo.sh): the one program the deploy user may run as
-#     frappe once /etc/sudoers.d/zz-sapphire-deploy has taken away the NOPASSWD: ALL that
+#     frappe once /etc/sudoers.d/zz-sapphire-deploy has overridden the broad grant that
 #     Google's guest agent gives it. `bench-run deploy` takes the bench's lock, fetches, checks
 #     the script out of the fetched commit and runs its `deploy`, which does the steps the
 #     chain below does after its checkout, in the same order and with the same stops.
-#   * no bench-run: the chain below, as before (it needs that NOPASSWD: ALL).
+#   * no bench-run: the chain below, as before (it needs that broad grant).
 # The `if` is the one place the remote command is not a plain `&&` chain. Its two branches
-# each fail as a whole, so a failure in either still stops before the restart.
+# each fail as a whole, so a failure in either still stops before the restart. On the bench-run
+# branch, the deploy user first asks sudo whether it could still get a root shell, and warns
+# in the build log if so (the rules are missing, or something overrides them); it deploys
+# either way.
 # Runbook: infra/docs/deploy-sudo.md.
 #
 # Before anything on the VM changes, infra/bench_update.sh checks that both Redis instances
@@ -83,6 +86,8 @@ steps:
           --command="exec 9>>\$$HOME/.frappe-bench-deploy.lock && \
             flock --verbose -w 900 9 && \
             if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then \
+            if sudo -n -l /bin/bash >/dev/null 2>&1; then \
+            echo 'WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && \
             sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy; else \
             sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && \
             export PATH=\$$PATH:/home/frappe/.local/bin && \

@@ -4,11 +4,12 @@
 # Runs as root inside a throwaway debian:12 container (the production VM's image family), with
 # the repository mounted read-only at /repo. It sets sudo up as the VM has it: Google's guest
 # agent's google-sudoers group (NOPASSWD: ALL) holding deploy, frappe and an admin, plus the
-# startup script's old rule for deploy. Then it runs infra/configs/install_deploy_sudo.sh from a
-# root-owned copy, as the runbook does, and asks sudo, then runs as the deploy account, what each
-# account may do: the restart and bench-run's five verbs, and nothing else; bench-run refusing
-# arguments sudo's two wildcards let through; sudo's environment reaching bench_update.sh; the
-# admin keeping root. Then the installer's refusals and its rollback.
+# startup script's old rule for deploy. Then it copies infra/configs/install_deploy_sudo.sh and its
+# two files into a directory under /root, as the runbook does, runs the installer, and asks sudo,
+# then runs as the deploy account, what each account may do: the restart and bench-run's five
+# verbs, and nothing else; arguments refused by sudo and by bench-run; only bench-run's own
+# environment reaching bench_update.sh, even when sudo is told to keep more; the admin keeping
+# root. Then the installer's refusals, an install cut off by a hangup, and its rollback.
 # One line per check, "ok - ..." or "not ok - ..."; the exit status is the number that failed.
 set -u
 REPO=${REPO:-/repo}
@@ -30,6 +31,13 @@ expect() {
 		bad "$desc (exit $status, wanted $want): $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
 	fi
 }
+# says <text> <description> <command...>: the command's output holds the text, whatever its exit.
+says() {
+	local text=$1 desc=$2 out
+	shift 2
+	out=$("$@" 2>&1)
+	if [[ $out == *"$text"* ]]; then ok "$desc"; else bad "$desc: $(printf '%s' "$out" | tail -n 4 | tr '\n' ' ')"; fi
+}
 may() { sudo -n -l -U "$1" -u "$2" -- "${@:3}" >/dev/null 2>&1; }
 allowed() { if may "$@"; then ok "$1 may run as $2: ${*:3}"; else bad "$1 may run as $2: ${*:3}"; fi; }
 refused() { if may "$@"; then bad "$1 may NOT run as $2: ${*:3}"; else ok "$1 may not run as $2: ${*:3}"; fi; }
@@ -47,6 +55,16 @@ as() {
 	shift
 	su -s /bin/bash "$who" -c "$*"
 }
+# A copy of the installer and its two files in a new root-only directory under /root.
+copy_installer() {
+	local dir
+	dir=$(mktemp -d -p /root)
+	cp -r "$REPO/infra/configs/install_deploy_sudo.sh" "$REPO/infra/configs/deploy_sudo" "$dir/"
+	chmod -R go-w "$dir"
+	printf '%s\n' "$dir"
+}
+# shellcheck disable=SC2317,SC2329  # called through check
+neither_file() { [ ! -e /etc/sudoers.d/zz-sapphire-deploy ] && [ ! -e /usr/local/lib/sapphire-deploy ]; }
 
 export DEBIAN_FRONTEND=noninteractive
 if ! { apt-get update -qq && apt-get install -y -qq --no-install-recommends sudo git ca-certificates; } >/dev/null 2>&1; then
@@ -60,7 +78,9 @@ useradd -m -s /bin/bash frappe
 useradd -m -s /bin/bash deploy
 useradd -m -s /bin/bash nik
 groupadd google-sudoers
-for u in frappe deploy nik; do usermod -aG google-sudoers,sudo "$u"; done
+# As on production: all three in the agent's group, and frappe in sudo as well ((ALL : ALL) ALL).
+for u in frappe deploy nik; do usermod -aG google-sudoers "$u"; done
+usermod -aG sudo frappe
 printf '%%google-sudoers ALL=(ALL:ALL) NOPASSWD:ALL\n' >/etc/sudoers.d/google_sudoers
 printf 'deploy ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart frappe-bench\n' >/etc/sudoers.d/deploy
 chmod 0440 /etc/sudoers.d/google_sudoers /etc/sudoers.d/deploy
@@ -83,8 +103,13 @@ lock=free
 exec 7>>"$PWD/.deploy.lock"
 flock -n 7 || lock=held
 exec 7>&-
-printf 'stub user=%s pwd=%s args=[%s] home=%s path=%s allow_downgrade=[%s] bench_dir=[%s] lock=%s\n' \
-	"$(id -un)" "$PWD" "$*" "$HOME" "$PATH" "${ALLOW_DOWNGRADE:-}" "${BENCH_DIR:-}" "$lock"
+printf 'stub user=%s pwd=%s args=[%s] home=%s path=%s allow_downgrade=[%s] bench_dir=[%s] git_dir=[%s] bench_run=[%s] lock=%s\n' \
+	"$(id -un)" "$PWD" "$*" "$HOME" "$PATH" "${ALLOW_DOWNGRADE:-}" "${BENCH_DIR:-}" "${GIT_DIR:-}" "${BENCH_RUN_VERSION:-}" "$lock"
+if [ "${1:-}" = state ]; then
+	touch /tmp/state-started
+	[ ! -e /tmp/slow-state ] || sleep 5
+	printf 'UPSTREAM-AUTO-JSON {"kind":"bench","site":"site1.test"}\n'
+fi
 if [ "${1:-}" = record ]; then printf 'stdin=[%s]\n' "$(cat)"; fi
 exit 0
 STUB
@@ -96,17 +121,37 @@ as frappe "git -C $APPDIR init -q -b main && git -C $APPDIR config user.email t@
 install -o frappe -g frappe -m 0644 "$STUB_SCRIPT" "$APPDIR/infra/bench_update.sh"
 as frappe "cd $APPDIR && git add -A && git commit -q -m one && git remote add upstream /home/frappe/upstream.git && git push -q upstream main"
 
-# --- The installer, from a root-owned copy, as the runbook fetches it -------------------------
-INST=$(mktemp -d)
-cp -r "$REPO/infra/configs/install_deploy_sudo.sh" "$REPO/infra/configs/deploy_sudo" "$INST/"
-expect nonzero "the installer refuses to run without root" as nik "bash $INST/install_deploy_sudo.sh --check"
+# --- Where the installer may run from ------------------------------------------------------
+INST=$(copy_installer)
+READABLE=$(mktemp -d)
+cp -r "$INST/." "$READABLE/"
+chmod -R a+rX "$READABLE"
+says "run it with sudo" "the installer refuses to run without root" as nik "bash $READABLE/install_deploy_sudo.sh --check"
+NIKS=/home/nik/inst
+cp -r "$INST" "$NIKS"
+chown -R nik "$NIKS"
+says "run this from a copy only root can change" "the installer refuses a copy another account can change" \
+	bash "$NIKS/install_deploy_sudo.sh" --check --admin nik
+expect nonzero "the installer refuses a copy another account can change" bash "$NIKS/install_deploy_sudo.sh" --check --admin nik
+says "run this from a copy only root can change" "the installer refuses a copy in a world-writable directory" \
+	bash "$READABLE/install_deploy_sudo.sh" --check --admin nik
 expect nonzero "the installer refuses deploy as the admin to keep root for" bash "$INST/install_deploy_sudo.sh" --admin deploy
+groupadd docker
+usermod -aG docker deploy
+says "deploy is in the docker group" "--check reports deploy in the docker group" bash "$INST/install_deploy_sudo.sh" --check --admin nik
+expect nonzero "an install refuses while deploy is in the docker group" bash "$INST/install_deploy_sudo.sh" --admin nik
+check "the refused install changed nothing" neither_file
+gpasswd -d deploy docker >/dev/null
+
+# --- The install ---------------------------------------------------------------------------
 expect 0 "--check passes on the VM as copied" bash "$INST/install_deploy_sudo.sh" --check --admin nik
-check "--check changes nothing" test ! -e /etc/sudoers.d/zz-sapphire-deploy -a ! -e /usr/local/lib/sapphire-deploy
-expect 0 "the install succeeds" bash "$INST/install_deploy_sudo.sh" --admin nik
+check "--check changes nothing" neither_file
+says "deploy ran bench-run state as frappe, with no password" "the install succeeds, proven by a real call as deploy" \
+	bash "$INST/install_deploy_sudo.sh" --admin nik
 check "the sudoers file is root:root 0440" test "$(stat -c '%U:%G %a' /etc/sudoers.d/zz-sapphire-deploy)" = "root:root 440"
 check "bench-run is root:root 0755" test "$(stat -c '%U:%G %a' /usr/local/lib/sapphire-deploy/bench-run)" = "root:root 755"
 check "no staged or saved copies are left in /etc/sudoers.d" test -z "$(find /etc/sudoers.d -mindepth 1 -maxdepth 1 -name '.*')"
+says "version 1, the same as" "--check reports the installed bench-run's version" bash "$INST/install_deploy_sudo.sh" --check --admin nik
 
 # --- What sudo says each account may run --------------------------------------------------
 W=/usr/local/lib/sapphire-deploy/bench-run
@@ -115,6 +160,7 @@ allowed deploy frappe "$W" deploy
 allowed deploy frappe "$W" upstream v16.61.0 v16.61.1
 allowed deploy frappe "$W" state
 allowed deploy frappe "$W" record
+allowed deploy frappe "$W" health 2026-12-01T02:45:00
 allowed deploy frappe "$W" health 2026-12-01T02:45:00 2026-12-01T03:00:00
 refused deploy root /bin/bash
 refused deploy root /bin/sh
@@ -130,6 +176,12 @@ refused deploy frappe /usr/bin/git status
 refused deploy frappe "$W"
 refused deploy frappe "$W" deploy now
 refused deploy frappe "$W" clear-mark
+refused deploy frappe "$W" upstream v16.61.0
+refused deploy frappe "$W" upstream v16.61.0 "v16.61.1;id"
+refused deploy frappe "$W" upstream v16.61.0 v16.61.1 v16.61.2
+refused deploy frappe "$W" upstream version-16 v16.61.1
+refused deploy frappe "$W" health yesterday
+refused deploy frappe "$W" health 2026-12-01T02:45:00 "x;id"
 refused deploy nik /bin/bash
 refused frappe root /bin/bash
 refused frappe root /usr/bin/systemctl restart frappe-bench
@@ -143,25 +195,36 @@ expect nonzero "deploy: sudo -n -s is refused" as deploy "sudo -n -s true"
 expect nonzero "deploy: sudo -n -i is refused" as deploy "sudo -n -i true"
 expect nonzero "deploy: sudo -n bash is refused" as deploy "sudo -n bash -c true"
 expect nonzero "deploy: sudo -n -u frappe bash is refused" as deploy "sudo -n -u frappe bash -c true"
-expect nonzero "deploy: sudo -n -E keeps nothing" as deploy "sudo -n -E -u frappe $W state"
+expect nonzero "deploy: sudo -n -E is refused" as deploy "sudo -n -E -u frappe $W state"
 expect nonzero "deploy: bench-run as root is refused" as deploy "sudo -n $W state"
+expect nonzero "deploy: sudo -n -l /bin/bash fails, so the triggers' warning stays quiet" as deploy "sudo -n -l /bin/bash"
 expect nonzero "frappe: sudo -n id is refused" as frappe "sudo -n id"
 expect 0 "nik: sudo -n still reaches root" as nik "test \"\$(sudo -n id -u)\" = 0"
 out=$(as deploy "sudo -n systemctl restart frappe-bench" 2>&1)
 check "deploy: the restart runs as root ($out)" test "$out" = "systemctl restart frappe-bench as root"
 
-out=$(as deploy "cd /tmp && ALLOW_DOWNGRADE=1 BENCH_DIR=/tmp PATH=/tmp/evil:\$PATH sudo -n -u frappe $W state" 2>&1)
-case $out in
-"stub user=frappe pwd=$BENCH args=[state] home=/home/frappe path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/frappe/.local/bin allow_downgrade=[] bench_dir=[] lock=free")
-	ok "bench-run state runs bench_update.sh state as frappe, in the bench, with sudo's environment" ;;
-*) bad "bench-run state runs as frappe with sudo's environment: $out" ;;
-esac
+STATE_LINE="stub user=frappe pwd=$BENCH args=[state] home=/home/frappe path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/frappe/.local/bin allow_downgrade=[] bench_dir=[] git_dir=[] bench_run=[1] lock=free"
+out=$(as deploy "cd /tmp && ALLOW_DOWNGRADE=1 BENCH_DIR=/tmp GIT_DIR=/tmp PATH=/tmp/evil:\$PATH sudo -n -u frappe $W state" 2>&1)
+check "bench-run state runs bench_update.sh state as frappe, in the bench, in bench-run's own environment" holds "$out" "$STATE_LINE"
+check "bench-run says its version" holds "$out" "bench-run 1: state"
+# Even when sudo is told to keep the caller's variables, bench-run drops them.
+printf 'Defaults:deploy env_keep += "ALLOW_DOWNGRADE BENCH_DIR GIT_DIR"\n' >/etc/sudoers.d/aa-keep
+chmod 0440 /etc/sudoers.d/aa-keep
+out=$(as deploy "cd /tmp && ALLOW_DOWNGRADE=1 BENCH_DIR=/tmp GIT_DIR=/tmp sudo -n -u frappe $W state" 2>&1)
+check "bench-run drops variables sudo was told to keep" holds "$out" "$STATE_LINE"
+rm -f /etc/sudoers.d/aa-keep
 out=$(as deploy "sudo -n -u frappe $W upstream v16.61.0 v16.61.1" 2>&1)
 check "bench-run upstream passes two release tags" holds "$out" "args=[upstream v16.61.0 v16.61.1]"
-for args in "upstream v16.61.0" "upstream v16.61.0 v16.61.1 v16.61.2" "upstream v16.61.0 'v16.61.1;id'" "upstream v16.61.0 \$'v16.61.1\\nid'" "upstream version-16 v16.61.1" "health 2026-12-01" "health 2026-12-01T02:45:00 'x;id'" "health 2026-12-01T02:45:00 2026-12-01T02:45:00 x"; do
+for args in "upstream v16.61.0" "upstream v16.61.0 v16.61.1 v16.61.2" "upstream v16.61.0 'v16.61.1;id'" "upstream v16.61.0 \$'v16.61.1\\nid'" "upstream version-16 v16.61.1" "upstream 'v16.61.0 v16.61.1'" "health 2026-12-01" "health 2026-12-01T02:45:00 'x;id'" "health 2026-12-01T02:45:00 2026-12-01T02:45:00 x"; do
 	out=$(as deploy "sudo -n -u frappe $W $args" 2>&1)
 	status=$?
-	if [ "$status" -ne 0 ] && [[ $out != *stub* ]]; then ok "bench-run refuses: $args"; else bad "bench-run refuses: $args (exit $status): $out"; fi
+	if [ "$status" -ne 0 ] && [[ $out != *stub* ]]; then ok "refused, by sudo or bench-run: $args"; else bad "refused, by sudo or bench-run: $args (exit $status): $out"; fi
+done
+# Past sudo (as root, the way only a person could), bench-run refuses the same shapes itself.
+for args in "upstream v16.61.0 'v16.61.1;id'" "upstream 'v16.61.0 v16.61.1'" "health 'x;id'" "clear-mark"; do
+	out=$(su -s /bin/bash frappe -c "$W $args" 2>&1)
+	status=$?
+	if [ "$status" -eq 2 ] && [[ $out != *stub* ]]; then ok "bench-run itself refuses: $args"; else bad "bench-run itself refuses: $args (exit $status): $out"; fi
 done
 out=$(as deploy "sudo -n -u frappe $W health 2026-12-01T02:45:00 2026-12-01T03:00:00" 2>&1)
 check "bench-run health passes its two times" holds "$out" "args=[health 2026-12-01T02:45:00 2026-12-01T03:00:00]"
@@ -188,15 +251,13 @@ refused deploy root /bin/bash
 
 # --- Refusals that change nothing -----------------------------------------------------------
 cp /etc/sudoers.d/zz-sapphire-deploy /tmp/installed
-BROKEN=$(mktemp -d)
-cp -r "$INST/." "$BROKEN/"
+BROKEN=$(copy_installer)
 printf 'deploy ALL=(ALL) NOPASSWD ALL\n' >>"$BROKEN/deploy_sudo/sudoers"
 expect nonzero "an install refuses a sudoers file visudo refuses" bash "$BROKEN/install_deploy_sudo.sh" --admin nik
 check "the refused install left the installed file alone" cmp -s /etc/sudoers.d/zz-sapphire-deploy /tmp/installed
-WIDE=$(mktemp -d)
-cp -r "$INST/." "$WIDE/"
+WIDE=$(copy_installer)
 sed -i 's/^deploy ALL=(ALL:ALL) !ALL$/# (removed)/' "$WIDE/deploy_sudo/sudoers"
-expect nonzero "an install whose rules leave deploy root is undone" bash "$WIDE/install_deploy_sudo.sh" --admin nik
+says "the install was undone" "an install whose rules leave deploy root is undone" bash "$WIDE/install_deploy_sudo.sh" --admin nik
 check "the undone install put the previous file back" cmp -s /etc/sudoers.d/zz-sapphire-deploy /tmp/installed
 refused deploy root /bin/bash
 printf 'deploy ALL=(ALL) NOPASSWD: ALL\n' >/etc/sudoers.d/zzz-later
@@ -207,11 +268,33 @@ rm -f /etc/sudoers.d/zzz-later
 expect 0 "an install over an installed one succeeds" bash "$INST/install_deploy_sudo.sh" --admin nik
 
 # --- Rollback -------------------------------------------------------------------------------
-expect 0 "the rollback succeeds" bash "$INST/install_deploy_sudo.sh" --rollback
-check "the rollback removed both files" test ! -e /etc/sudoers.d/zz-sapphire-deploy -a ! -e /usr/local/lib/sapphire-deploy
+gpasswd -d deploy google-sudoers >/dev/null 2>&1
+says "deploys will FAIL now" "a rollback says so when deploy can no longer sudo to frappe" bash "$INST/install_deploy_sudo.sh" --rollback
+gpasswd -a deploy google-sudoers >/dev/null 2>&1
+expect 0 "an install after that succeeds" bash "$INST/install_deploy_sudo.sh" --admin nik
+says "Deploys now run as they did before the install" "the rollback succeeds" bash "$INST/install_deploy_sudo.sh" --rollback
+check "the rollback removed both files" neither_file
 check "the configuration parses after the rollback" visudo -c -q
 allowed deploy root /bin/bash
 allowed nik root /bin/bash
+
+# --- An install cut off by a hangup (a closed SSH window) is undone ---------------------------
+rm -f /tmp/state-started
+touch /tmp/slow-state
+bash "$INST/install_deploy_sudo.sh" --admin nik >/tmp/hup.log 2>&1 &
+pid=$!
+for _ in $(seq 1 100); do
+	[ -e /tmp/state-started ] && break
+	sleep 0.2
+done
+kill -HUP "$pid"
+wait "$pid"
+status=$?
+rm -f /tmp/slow-state
+check "a hangup during the install ends it (exit $status)" test "$status" -eq 129
+check "a hangup during the install undoes it" neither_file
+check "and says so" grep -q "the install was undone" /tmp/hup.log
+allowed deploy root /bin/bash
 
 if [ "$FAILED" -eq 0 ]; then echo "ALL PASSED"; else echo "$FAILED FAILED"; fi
 exit "$FAILED"

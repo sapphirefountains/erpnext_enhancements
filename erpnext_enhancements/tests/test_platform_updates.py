@@ -379,6 +379,22 @@ class RulesTests(unittest.TestCase):
 		)
 		self.assertEqual(got, {"flagged": 1, "result": "5", "started": True})
 
+	def test_the_only_link_a_run_may_set_is_a_cloud_build_page(self):
+		"""The record step is one of bench-run's verbs (v1.871.0), and the link is emailed: a stolen
+		deploy key must not be able to mail any other link from ERPNext."""
+		ok = "https://console.cloud.google.com/cloud-build/builds;region=us-east1/abc-123?project=p-1"
+		self.assertEqual(self.rules.clean_fields({"build_url": ok}), {"build_url": ok})
+		for bad in (
+			"https://example.com/cloud-build/builds",
+			"http://console.cloud.google.com/cloud-build/builds;region=us-east1/abc",
+			"https://console.cloud.google.com.example.com/cloud-build/builds",
+			"https://console.cloud.google.com/cloud-build/builds\nhttps://example.com",
+			'https://console.cloud.google.com/cloud-build/builds"><a href="https://example.com">',
+			"javascript:alert(1)",
+			5,
+		):
+			self.assertEqual(self.rules.clean_fields({"build_url": bad}), {}, bad)
+
 	def test_the_log_keeps_its_newest_lines(self):
 		r = self.rules
 		log = ""

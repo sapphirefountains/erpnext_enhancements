@@ -79,6 +79,8 @@ steps:
           --command="exec 9>>\$$HOME/.frappe-bench-deploy.lock && \
             flock --verbose -w 900 9 && \
             if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then \
+            if sudo -n -l /bin/bash >/dev/null 2>&1; then \
+            echo 'WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && \
             sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run upstream $$FRAPPE_TAG $$ERPNEXT_TAG; else \
             sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && \
             export PATH=\$$PATH:/home/frappe/.local/bin && \

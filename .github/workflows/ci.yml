@@ -2559,7 +2559,7 @@ jobs:
           python -m pip install "PyYAML~=6.0.2"
           python -m unittest erpnext_enhancements.tests.test_upstream_auto -v
       # The deploy account's narrow sudo (v1.871.0, TASK-2026-03352). Google's guest agent gives
-      # the account the Cloud Build triggers sign in as NOPASSWD: ALL on the VMs.
+      # the account the Cloud Build triggers sign in as a broad sudo grant on the VMs.
       # infra/configs/deploy_sudo/sudoers, read after the agent's file, cancels that (sudo uses the
       # last matching rule) and allows the restart and bench-run's five verbs as frappe;
       # install_deploy_sudo.sh installs both and proves them by asking sudo. Nothing else runs these

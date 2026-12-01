@@ -2,16 +2,16 @@
 # Source: infra/configs/deploy_sudo/sudoers in erpnext_enhancements. Installed (and rolled back)
 # by infra/configs/install_deploy_sudo.sh. Runbook: infra/docs/deploy-sudo.md.
 #
-# Why this file overrides instead of removing. Google's guest agent puts every account with a key
-# in the instance's or project's ssh-keys metadata into the google-sudoers group, and
-# /etc/sudoers.d/google_sudoers gives that group NOPASSWD: ALL. The agent has no per-account
-# setting for it, and it adds an account back whenever its key is added again. So deploy (whose
-# key the Cloud Build triggers use) and frappe get full root from the group, whatever is done to
-# the group by hand. sudo applies the LAST rule that matches a command, and reads the files in
-# /etc/sudoers.d in name order, after /etc/sudoers. This file's name sorts after google_sudoers,
-# so each "!ALL" line below cancels every earlier grant to its account, and the lines after it
-# allow exactly what the deploy needs. No other account is named here: everyone else's sudo,
-# Nik's included, is what it was.
+# Why this file overrides instead of removing. Google's guest agent puts the accounts with a key in
+# the instance's or project's ssh-keys metadata into its google-sudoers group, whose grant in
+# /etc/sudoers.d/google_sudoers is far wider than a deploy needs. The agent has no per-account
+# setting for it, and it adds an account back whenever its key is added again, so changing the
+# group by hand does not last. sudo applies the LAST rule that matches a command, and reads the
+# files in /etc/sudoers.d in name order, after /etc/sudoers. This file's name sorts after
+# google_sudoers, so each "!ALL" line below cancels every earlier sudo grant to its account, and
+# the lines after it allow exactly what the deploy needs. No other account is named here: everyone
+# else's sudo, Nik's included, is what it was. This covers sudo only; the installer also refuses
+# while either account is in a group that reaches root without sudo.
 #
 # The installed name must have no "." in it (sudo skips such files) and must stay the last file in
 # /etc/sudoers.d: a file read after this one could grant these accounts more. The installer refuses
@@ -22,17 +22,19 @@
 Defaults:deploy env_reset
 Defaults:deploy secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-# frappe: nothing. The bench runs as frappe and never needs root; people who work on the bench use
+# frappe: no sudo. The bench runs as frappe and never needs root; people who work on the bench use
 # their own account and `sudo -iu frappe`.
 frappe ALL=(ALL:ALL) !ALL
 
 # deploy: nothing, then the restart as root and bench-run's five verbs as frappe. These are every
 # command infra/cloudbuild-deploy.yaml, infra/cloudbuild-upstream.yaml and infra/upstream_auto.py
-# run with sudo. bench-run checks each verb's arguments itself; the two "*" are its tags and times.
+# run with sudo. The arguments of `upstream` (two release tags) and `health` (one or two of the
+# site's times) are regular expressions, which sudo matches from 1.9.10 (Debian 12 has 1.9.13);
+# bench-run checks the same shapes again. A "\:" is a colon: sudoers needs it escaped.
 deploy ALL=(ALL:ALL) !ALL
 deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart frappe-bench
 deploy ALL=(frappe) NOPASSWD: /usr/local/lib/sapphire-deploy/bench-run deploy, \
-	/usr/local/lib/sapphire-deploy/bench-run upstream *, \
+	/usr/local/lib/sapphire-deploy/bench-run ^upstream v16\.[0-9]+\.[0-9]+ v16\.[0-9]+\.[0-9]+$, \
 	/usr/local/lib/sapphire-deploy/bench-run state, \
 	/usr/local/lib/sapphire-deploy/bench-run record, \
-	/usr/local/lib/sapphire-deploy/bench-run health *
+	/usr/local/lib/sapphire-deploy/bench-run ^health [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}\:[0-9]{2}\:[0-9]{2}( [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}\:[0-9]{2}\:[0-9]{2})?$
