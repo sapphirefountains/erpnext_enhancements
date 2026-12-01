@@ -48,9 +48,18 @@ A copy left as it is would, within the hour:
 | Marketing | Publishes due posts to the public social accounts a second time. |
 | Email | About 40 digests and reminders, plus IMAP pulls that race prod for the same mail. |
 
-So the order is: the lockdown exists before the VM; the VM boots with its bench held; it moves to
-the production units (gunicorn) while nothing runs; the script switches everything off and deletes
-the stored secrets; only then does the bench start.
+So the order is: the lockdown exists before the VM; the startup script stops the bench first thing
+on every boot (on the copy's first boot, systemd has already started prod's unit, so the bench gets
+those few seconds: it can reach nothing, and whatever it changes stays on the copy); the VM moves to
+the production units (gunicorn) while nothing runs; the script switches everything off and takes
+away every credential; only then does the bench start.
+
+The script also takes away what would let someone act **as prod's users or prod's integrations**
+from the copy: every encrypted secret (Connected Apps, Social Login Keys, the payments app's Stripe
+Settings, every user's API secret), the sessions and OAuth tokens and codes that came over with the
+database, and every API key. Then it replaces the site's `encryption_key`. That key decrypts every
+one of those secrets and also encrypts prod's backups, so after the script prod's key is not on
+TEST at all.
 
 ## Cost (us-central1, list prices, December 2026)
 
@@ -172,26 +181,35 @@ Open an SSH session (the console's SSH button, or
 hostname
 sudo tail -n 15 /var/log/startup-script.log
 systemctl is-active mariadb frappe-bench
+systemctl is-enabled frappe-bench
 pgrep -af 'honcho|frappe serve|bench serve|gunicorn|bench schedule|bench worker|redis-server' || echo "nothing of the bench is running"
 curl -sS -m 5 -o /dev/null https://www.google.com; echo "curl exit $?"
 sudo journalctl -u mariadb -b --no-pager | grep -iE "crash recovery|\[ERROR\]" | tail -5
 ls /home/frappe/frappe-bench/sites/
 sudo -iu frappe bash -c 'cd ~/frappe-bench && bench version'
 systemctl cat frappe-bench | grep -E 'ExecStart|production process units'
+for u in root frappe deploy; do echo "== crontab: $u"; sudo crontab -u "$u" -l 2>&1; done
+systemctl list-timers --all --no-pager
 ```
 
 **Check:**
 - `hostname` prints `test-erpnext-spot-vm`.
-- The startup log says `bench-hold=true: stopping the bench`. The startup script runs a minute or
-  so after boot, so wait and look again if it doesn't yet.
-- `active inactive`, then `nothing of the bench is running`.
+- The startup log says `bench-hold=true: stopping the bench and keeping it from starting at boot`.
+  The startup script runs a minute or so after boot, so wait and look again if it doesn't yet.
+- `active inactive`, then `disabled`, then `nothing of the bench is running`.
 - `curl exit 28` (timed out). That is the lockdown working.
 - MariaDB may log a crash recovery, because the snapshot was taken from a running database. No
   `[ERROR]` lines should follow it.
 - The sites list shows `erp.sapphirefountains.com`: **the copy keeps prod's site name.**
 - `bench version` lists prod's versions.
-- The last line shows whether the copy runs prod's old `honcho start` unit (the development
-  server) or the production units. Prod still ran honcho on 2026-12-01, so expect `honcho`.
+- The `systemctl cat` line shows whether the copy runs prod's old `honcho start` unit (the
+  development server) or the production units. Prod still ran honcho on 2026-12-01, so expect
+  `honcho`.
+- **The crontabs and timers came over with prod's boot disk.** Expect `no crontab for ...` for all
+  three, and only the operating system's timers (apt, logrotate, man-db, e2scrub, fstrim and the
+  like). A job that runs `bench`, a backup, `rsync`, `gsutil` or `rclone` would run prod's chores
+  from TEST. Remove that user's crontab with `sudo crontab -u <user> -r` after pasting it into
+  the Task, and send Claude anything you don't recognize.
 
 ### 5. Move TEST to the production web tier (gunicorn)
 
@@ -261,14 +279,30 @@ sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=sy
 - The first run (read-only) ends with many `FAIL` lines. That is the copy as prod left it.
 - The second run ends `N OK, 0 FAIL`, exit 0. It has:
   - set `maintenance_mode`, `pause_scheduler`, `mute_emails` and `host_name`;
-  - switched off the scheduler and every integration, and deleted the stored secrets;
+  - switched off the scheduler and every integration;
   - turned off every Email Account and Webhook;
-  - emptied the Email Queue's unsent rows and the OAuth Token Cache.
+  - emptied the Email Queue's unsent rows and the OAuth Token Cache;
+  - deleted prod's sessions, OAuth bearer tokens and authorization codes, and every user's API key;
+  - deleted **every** encrypted secret, then replaced `encryption_key`. The line `Encrypted
+    secrets and prod's encryption_key` reads `key replaced <time>`.
+- Afterwards, sign in to TEST with a **password**: Google sign-in has no client secret on the copy.
+  Public forms protected by Turnstile (the fountain-move intake, contract e-signing) and the rental
+  calendar feed need test keys entered on TEST before they work there.
 - A `FIELD MISSING` or `ERROR` line means the copy differs from what the script expects. Send
   Claude the output, and don't start the bench.
 
 The script refuses (exit 2) on any machine but `test-erpnext-spot-vm`. It never calls QuickBooks'
 Disconnect, which would revoke **prod's** grant at Intuit.
+
+**Who can reach TEST.** Beta is on the internet behind its load balancer, and the copy holds all of
+prod's data with every prod user able to sign in with their prod password. Nik decides how to
+narrow that (TASK-2026-03320). If the decision includes restricting sign-in, add `--allow-users`
+with the UAT people's user ids to the `--apply` line. It disables every other user (Administrator
+stays), stores the list in site_config, and every later `--check` holds TEST to it:
+
+```bash
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply --allow-users <id1>,<id2>,<id3>'
+```
 
 ### 7. Start the bench on gunicorn, open the site
 
@@ -310,6 +344,10 @@ Then sign in with your prod password (the copy has prod's users). The Desk shoul
 styles, and in DevTools `frappe.realtime.socket.connected` should print `true`. Background jobs
 stay quiet on purpose: the scheduler is paused for good on a copy.
 
+**While `test_vm_isolation` is on, every boot holds the bench again**: a reboot, a stop and start,
+or a maintenance event leaves TEST answering 503. Release it each time with
+`sudo systemctl start frappe-bench` (it stays disabled at boot until step 9 lifts the isolation).
+
 ### 8. Record it
 
 Post the final `--check` output on TASK-2026-00915 (WI-022), or tell Claude "TEST is up" and paste
@@ -323,8 +361,16 @@ it. Claude then:
 ### 9. Lift the lockdown, when TEST should take deploys again
 
 While `test_vm_isolation` is on, the UAT works (all inbound traffic does). But deploys to TEST
-fail at their first step (`git fetch`), and so would the automatic-update work's test stage. First
-look at what the copy tried to reach. Logs Explorer, last 24 hours, with
+fail at their first step (`git fetch`), and so would the automatic-update work's test stage.
+
+**Lift it only after a fresh `--check` ends `0 FAIL`**, and in particular reads `0` on the lines for
+prod's sessions, OAuth bearer tokens, OAuth authorization codes and API keys, and `key replaced` on
+`Encrypted secrets and prod's encryption_key`. Those lines count only what came over from prod
+(sessions, tokens and secrets TEST makes for itself afterwards don't count), so a check run during
+the UAT is as meaningful as the first one. Once the lockdown is gone, a prod credential left on the
+copy would work against prod.
+
+Then look at what the copy tried to reach. Logs Explorer, last 24 hours, with
 `jsonPayload.connection.dest_ip` and `jsonPayload.connection.dest_port` added as summary fields:
 
 ```text
@@ -340,7 +386,8 @@ terraform apply lift.plan
 ```
 
 **Check:** the plan only destroys the firewall rule and updates the instance in place (the
-`bench-hold` metadata and the isolation tag go). Then tell Claude: a one-line PR sets
+`bench-hold` metadata and the isolation tag go). From the next boot on, the startup script enables
+and starts the bench again. Then tell Claude: a one-line PR sets
 `test_vm_isolation = false` in `test.tfvars`, so a later `infra-test-apply` does not put the
 lockdown back.
 
@@ -352,6 +399,13 @@ lockdown back.
 - **Refreshing TEST from prod again** (for example before a later rehearsal): set
   `test_vm_isolation = true`, then repeat steps 0-8 with newer snapshots. The data on TEST is
   replaced; anything people entered on TEST is lost.
+- **Delete TEST's snapshots after the UAT.** The test disks' daily snapshots are copies of prod's
+  data, personal data included, and they outlive the VM. Once the UAT and the January tie-out are
+  done, set `enable_spot_vm_snapshot_schedule = false` in `test.tfvars` and apply, then delete
+  what is left:
+  `gcloud compute snapshots list --filter=sourceDisk~test-erpnext` and
+  `gcloud compute snapshots delete <names>`. Keep the disks or delete them too, as you decide then.
 - **New integrations:** a new settings Single with a Password field fails
-  `tests/test_isolate_test_copy.py` until it is added to the script's `SECRET_SINGLES`, or to
-  `SECRETS_KEPT` with a reason. Give a new outbound switch a line in `SWITCHES` too.
+  `tests/test_isolate_test_copy.py` until it is added to the script's `SECRET_SINGLES` (the
+  blanket wipe deletes its secret either way; the list is what names it in the report). Give a new
+  outbound switch a line in `SWITCHES` too.

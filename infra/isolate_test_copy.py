@@ -18,6 +18,8 @@ anyone can write to /tmp.
     cd ~/frappe-bench/sites
     ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com           # read only
     ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply   # switch off, re-check
+    ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply \
+        --allow-users lisa@example.com,james@example.com                                # and only these sign in
 
 Exit status 0 means every line reads off; 1 means at least one does not; 2 means it refused to run.
 
@@ -32,10 +34,24 @@ For the same reason it never calls the app's QuickBooks code. It does what
 locally -- and never ``core.api.disconnect``, which revokes the grant at Intuit, and that grant is
 prod's.
 
+It also takes away every credential the copy carries that would work against prod or prod's
+backups: every encrypted secret in ``__Auth`` (then it replaces the site's ``encryption_key``, which
+also encrypts prod's backups, so prod's key is no longer on TEST at all), the sessions and OAuth
+tokens and codes that predate the isolation, and every user's API key. With ``--allow-users``
+it also disables every user but the ones named (plus Administrator), so the copy's prod data is
+reachable only by the people testing on it.
+
+Two markers in site_config.json make a later ``--check`` meaningful: ``test_copy_isolated_at``
+(set once, at the first ``--apply``: sessions, tokens and keys older than it are prod's) and
+``test_copy_key_replaced_at`` (prod's encryption key is gone; any secret stored since is TEST's
+own).
+
 Stdlib and frappe only, so it runs on whatever app version the copy happens to have.
 """
 
 import argparse
+import base64
+import os
 import sys
 import urllib.request
 
@@ -97,9 +113,12 @@ SWITCHES = (
 	("SMS Settings", "sms_gateway_url", "", "Frappe's own SMS gateway"),
 )
 
-#: Every Password field on these Singles is deleted. Anyone with the settings page can tick a
-#: switch back on; a credential that is not there reaches nothing. The fields are read from the
-#: site's own meta, so one added after this script was written is covered too.
+#: Every Password field on these Singles is reported, deleted and blanked one by one, so the
+#: report names each integration's credential. Anyone with the settings page can tick a switch
+#: back on; a credential that is not there reaches nothing. The fields are read from the site's
+#: own meta, so one added later is covered too, and every app Single with a Password field must
+#: be listed (tests/test_isolate_test_copy.py). The blanket ``__Auth`` wipe below then takes every
+#: other encrypted secret, listed or not.
 SECRET_SINGLES = (
 	"QuickBooks Online Settings",
 	"Accounting Intake Settings",
@@ -116,15 +135,11 @@ SECRET_SINGLES = (
 	"Training Settings",
 	"Offsite Backup Settings",
 	"Travel Settings",
+	# Inbound-only secrets (Turnstile, the web-lead secret, the rental calendar feed key). Gone
+	# too: a public form or feed on TEST needs its own test key entered there.
+	"ERPNext Enhancements Settings",
+	"Rental Settings",
 )
-
-#: App Singles whose secrets stay, and why. Every app Single with a Password field is in
-#: SECRET_SINGLES or here; the tests fail the build on one that is in neither, so a new
-#: integration gets a decision rather than a free pass.
-SECRETS_KEPT = {
-	"ERPNext Enhancements Settings": "inbound only: Turnstile and the web-lead secret check requests to TEST",
-	"Rental Settings": "inbound only: the key a calendar subscriber presents to read the feed",
-}
 
 #: Doctypes that belong to Frappe or ERPNext rather than this app (the tests skip them when they
 #: hold the list against the app's DocType JSON).
@@ -142,7 +157,18 @@ SITE_CONFIG = {
 #: Fallback recipients for the offsite-backup watchdog and the security alerts.
 SITE_CONFIG_REMOVE = ("admin_alert_recipients",)
 
-#: (label, count query, fix queries). Each count must read 0 once isolated.
+#: site_config markers (see the module docstring).
+ISOLATED_AT_KEY = "test_copy_isolated_at"
+KEY_REPLACED_AT_KEY = "test_copy_key_replaced_at"
+ALLOWED_USERS_KEY = "test_copy_allowed_users"
+#: Before the first --apply there is no marker: every row counts as prod's.
+NO_MARKER_YET = "9999-12-31 23:59:59"
+#: Never disabled by --allow-users.
+ALWAYS_ENABLED_USERS = ("Administrator", "Guest")
+
+#: (label, count query, fix queries). Each count must read 0 once isolated. A query with
+#: ``%(isolated_at)s`` counts only rows older than the isolation marker, so sessions, tokens and
+#: keys TEST makes for itself afterwards never read as a failure.
 TABLE_RULES = (
 	(
 		"Email Accounts sending or receiving",
@@ -181,6 +207,30 @@ TABLE_RULES = (
 		"SELECT COUNT(*) FROM `tabBank` WHERE IFNULL(plaid_access_token, '') <> ''",
 		("UPDATE `tabBank` SET plaid_access_token = NULL",),
 	),
+	(
+		"Sessions from before the isolation (prod's sign-ins)",
+		"SELECT COUNT(*) FROM `tabSessions` WHERE lastupdate < %(isolated_at)s",
+		("DELETE FROM `tabSessions` WHERE lastupdate < %(isolated_at)s",),
+	),
+	(
+		"OAuth bearer tokens from before the isolation",
+		"SELECT COUNT(*) FROM `tabOAuth Bearer Token` WHERE creation < %(isolated_at)s",
+		("DELETE FROM `tabOAuth Bearer Token` WHERE creation < %(isolated_at)s",),
+	),
+	(
+		"OAuth authorization codes from before the isolation",
+		"SELECT COUNT(*) FROM `tabOAuth Authorization Code` WHERE creation < %(isolated_at)s",
+		("DELETE FROM `tabOAuth Authorization Code` WHERE creation < %(isolated_at)s",),
+	),
+	(
+		# The secret half is an encrypted __Auth row, which the wipe below deletes.
+		"Users holding a prod API key",
+		"SELECT COUNT(*) FROM `tabUser` WHERE IFNULL(api_key, '') <> '' AND modified < %(isolated_at)s",
+		(
+			"UPDATE `tabUser` SET api_key = NULL, api_secret = NULL "
+			"WHERE IFNULL(api_key, '') <> '' AND modified < %(isolated_at)s",
+		),
+	),
 )
 
 
@@ -208,9 +258,12 @@ def instance_guard(name, expected=EXPECTED_INSTANCE):
 class Isolator:
 	"""Reads (check) and writes (apply) the switches through a frappe-like module."""
 
-	def __init__(self, frappe, site_config_writer=None):
+	def __init__(self, frappe, site_config_writer=None, new_key=None, allow_users=None):
 		self.frappe = frappe
 		self.write_site_config = site_config_writer
+		# Fernet.generate_key() is exactly this; spelled out so the script needs no cryptography.
+		self.new_key = new_key or (lambda: base64.urlsafe_b64encode(os.urandom(32)).decode())
+		self.allow_users = sorted({u.strip() for u in (allow_users or []) if u.strip()})
 		self.lines = []  # (ok, label, detail)
 
 	# -- helpers -------------------------------------------------------------------------------
@@ -261,28 +314,44 @@ class Isolator:
 			self._record(ok, label, f"= {current!r}" + ("" if ok else f" (want {safe!r}: {why})"))
 
 	def secrets(self, apply):
+		# Once prod's key is replaced, every secret stored since is TEST's own (a Stripe test key
+		# for the UAT, say): reported, never deleted, never a failure. See encrypted_secrets.
+		replaced = self.frappe.get_site_config().get(KEY_REPLACED_AT_KEY)
 		for doctype in SECRET_SINGLES:
 			if not self._doctype_exists(doctype):
 				self._record(True, f"{doctype} secrets", "DocType not on this site")
 				continue
 			for fieldname in self._password_fields(doctype):
-				if apply and self._stored_secret(doctype, fieldname):
+				if apply and not replaced and self._stored_secret(doctype, fieldname):
 					self.frappe.db.sql(
 						"DELETE FROM `__Auth` WHERE doctype = %s AND name = %s AND fieldname = %s",
 						(doctype, doctype, fieldname),
 					)
 					self.frappe.db.set_single_value(doctype, fieldname, None)
 				stored = self._stored_secret(doctype, fieldname)
-				self._record(not stored, f"{doctype}.{fieldname}", "stored" if stored else "none stored")
+				if not stored:
+					self._record(True, f"{doctype}.{fieldname}", "none stored")
+				elif replaced:
+					self._record(True, f"{doctype}.{fieldname}", "stored since, under TEST's own key")
+				else:
+					self._record(False, f"{doctype}.{fieldname}", "stored, encrypted with prod's key")
+
+	def _marker(self):
+		return self.frappe.get_site_config().get(ISOLATED_AT_KEY) or NO_MARKER_YET
+
+	def _sql(self, query):
+		if "%(isolated_at)s" in query:
+			return self.frappe.db.sql(query, {"isolated_at": self._marker()})
+		return self.frappe.db.sql(query)
 
 	def tables(self, apply):
 		for label, count_sql, fixes in TABLE_RULES:
 			try:
-				count = self.frappe.db.sql(count_sql)[0][0]
+				count = self._sql(count_sql)[0][0]
 				if apply and count:
 					for statement in fixes:
-						self.frappe.db.sql(statement)
-					count = self.frappe.db.sql(count_sql)[0][0]
+						self._sql(statement)
+					count = self._sql(count_sql)[0][0]
 			except Exception as exc:  # a table this site lacks: report it, carry on with the rest
 				self._record(False, label, f"ERROR {type(exc).__name__}: {exc}: check it by hand")
 				continue
@@ -304,15 +373,78 @@ class Isolator:
 				conf = self.frappe.get_site_config()
 			self._record(key not in conf, f"site_config {key}", "set" if key in conf else "absent")
 
+	def encrypted_secrets(self, apply):
+		"""Every encrypted __Auth row goes, then the site gets a new encryption_key.
+
+		Once the key is replaced, prod's rows are gone (the wipe is checked to have emptied the
+		table first), so a secret stored afterwards was encrypted with TEST's own key. The old key
+		also encrypts prod's backups, which is reason enough to replace it even with nothing left
+		to decrypt. User passwords are hashes (encrypted = 0) and stay.
+		"""
+		label = "Encrypted secrets and prod's encryption_key"
+		count_sql = "SELECT COUNT(*) FROM `__Auth` WHERE encrypted = 1"
+		replaced = self.frappe.get_site_config().get(KEY_REPLACED_AT_KEY)
+		try:
+			count = self.frappe.db.sql(count_sql)[0][0]
+			if apply and not replaced:
+				if count:
+					self.frappe.db.sql("DELETE FROM `__Auth` WHERE encrypted = 1")
+					self.frappe.db.commit()  # gone before the key changes, never the other way round
+					count = self.frappe.db.sql(count_sql)[0][0]
+				if not count:
+					self.write_site_config("encryption_key", self.new_key())
+					self.write_site_config(KEY_REPLACED_AT_KEY, self.frappe.utils.now())
+					replaced = self.frappe.get_site_config().get(KEY_REPLACED_AT_KEY)
+		except Exception as exc:
+			self._record(False, label, f"ERROR {type(exc).__name__}: {exc}: check it by hand")
+			return
+		if replaced:
+			self._record(True, label, f"key replaced {replaced}; {count} stored since, under TEST's own key")
+		else:
+			self._record(False, label, f"{count} stored, and encryption_key is still prod's")
+
+	def users(self, apply):
+		"""With --allow-users, only the named people (and Administrator) can sign in."""
+		conf = self.frappe.get_site_config()
+		allowed = conf.get(ALLOWED_USERS_KEY)
+		if apply and self.allow_users:
+			allowed = self.allow_users
+			self.write_site_config(ALLOWED_USERS_KEY, allowed)
+		label = "Users enabled outside the allow list"
+		if not allowed:
+			self._record(True, label, "no allow list (--allow-users): every prod user can still sign in")
+			return
+		keep = tuple(sorted(set(allowed) | set(ALWAYS_ENABLED_USERS)))
+		marks = ", ".join(["%s"] * len(keep))
+		count_sql = f"SELECT COUNT(*) FROM `tabUser` WHERE enabled = 1 AND name NOT IN ({marks})"
+		try:
+			count = self.frappe.db.sql(count_sql, keep)[0][0]
+			if apply and count:
+				self.frappe.db.sql(
+					f"UPDATE `tabUser` SET enabled = 0 WHERE enabled = 1 AND name NOT IN ({marks})", keep
+				)
+				count = self.frappe.db.sql(count_sql, keep)[0][0]
+		except Exception as exc:
+			self._record(False, label, f"ERROR {type(exc).__name__}: {exc}: check it by hand")
+			return
+		self._record(not count, label, f"{count} (allowed: {', '.join(allowed)})")
+
 	def run(self, apply):
 		if apply:
 			# Maintenance mode first: nobody signs in to a half-isolated copy. Lifting it is the
 			# person's last step, after this script reports every line off.
 			self.write_site_config("maintenance_mode", 1)
+			# Set once: a re-run keeps the first marker, so it never signs TEST's own users out.
+			if not self.frappe.get_site_config().get(ISOLATED_AT_KEY):
+				self.write_site_config(ISOLATED_AT_KEY, self.frappe.utils.now())
 		self.site_config(apply)
 		self.switches(apply)
 		self.secrets(apply)
 		self.tables(apply)
+		self.users(apply)
+		if apply:
+			self.frappe.db.commit()
+		self.encrypted_secrets(apply)
 		if apply:
 			self.frappe.db.commit()
 		return all(ok for ok, _, _ in self.lines)
@@ -334,6 +466,11 @@ def main(argv=None):
 	parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
 	parser.add_argument("--site", required=True, help="the copy's site name (it keeps prod's)")
 	parser.add_argument("--apply", action="store_true", help="switch everything off, then check")
+	parser.add_argument(
+		"--allow-users",
+		default="",
+		help="with --apply: comma-separated user ids (emails) who keep access; every other user is disabled",
+	)
 	parser.add_argument("--instance", default=EXPECTED_INSTANCE, help=argparse.SUPPRESS)
 	args = parser.parse_args(argv)
 
@@ -349,12 +486,15 @@ def main(argv=None):
 		return 2
 
 	import frappe
+	import frappe.utils
 	from frappe.installer import update_site_config
 
 	frappe.init(site=args.site, sites_path=".")
 	frappe.connect()
 	try:
-		isolator = Isolator(frappe, site_config_writer=update_site_config)
+		isolator = Isolator(
+			frappe, site_config_writer=update_site_config, allow_users=args.allow_users.split(",")
+		)
 		ok = isolator.run(apply=args.apply)
 		print(isolator.report(args.apply, args.site, name))
 	finally:

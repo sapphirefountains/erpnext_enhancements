@@ -747,11 +747,12 @@ variable "spot_vm_termination_action" {
 #   - an EGRESS deny-all firewall rule on the VM (logged), in place before the VM is
 #     created, so nothing on it can reach the internet, whatever its configuration says;
 #   - the instance metadata attribute bench-hold=true, which startup_script.sh reads on
-#     every boot: it stops the bench and starts only its two Redis instances.
+#     every boot, first thing: it stops and disables the bench and starts only its two Redis
+#     instances (fail closed: only a 404 from the metadata server means no hold).
 # Inbound traffic still works (IAP SSH, the load balancer and its health checks): firewall
 # rules are stateful, so replies to an allowed connection are never blocked. A deploy to
 # the VM fails at its first step (git fetch) and changes nothing. Turn it off only after
-# infra/test_copy/isolate_test_copy.py --check reports every line off.
+# infra/isolate_test_copy.py --check reports every line off.
 variable "test_vm_isolation" {
   type        = bool
   description = "Test state only: block all outbound traffic from the spot VM and hold its bench at boot, for a fresh copy of production. See infra/docs/test-environment.md."

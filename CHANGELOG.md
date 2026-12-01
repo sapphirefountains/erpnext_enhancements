@@ -21,13 +21,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     prod's daily snapshots, which runbook item 1.3 asks for. New variables `spot_vm_boot_snapshot`
     and `spot_vm_data_snapshot` name the snapshots for the one apply that builds the disks. They
     switch off the newest-snapshot lookup, which could otherwise fail the plan.
-  - **`test_vm_isolation` (test state only): nothing leaves the copy, and nothing runs on it,
-    until it is isolated.** It adds an EGRESS deny-all firewall rule, logged, on a tag only the
-    test VM carries, and the VM's module waits for that rule. It also sets the instance metadata
-    attribute `bench-hold=true`. `startup_script.sh` reads that on every boot, stops the bench
-    (systemd starts it at boot) and starts only the two Redis instances. Without the attribute
-    (prod, or a metadata server that does not answer) it behaves as before. Inbound traffic still
-    works: IAP SSH, the load balancer and its health checks.
+  - **`test_vm_isolation` (test state only): nothing leaves the copy from its first boot, and its
+    bench is held.** It adds an EGRESS deny-all firewall rule, logged, on a tag only the test VM
+    carries, and the VM's module waits for that rule. Inbound traffic still works: IAP SSH, the
+    load balancer and its health checks. It also sets the instance metadata attribute
+    `bench-hold=true`.
+    - **The hold is the first thing `startup_script.sh` does.** It reads the attribute before the
+      disk mount, MariaDB or anything else, stops and disables the bench, and skips the first-boot
+      install. After the unit refresh, which re-enables the bench, it disables it again and starts
+      only the two Redis instances. So a held VM never starts its bench at boot after the first.
+    - **On the copy's first boot the bench still gets a few seconds.** Systemd starts prod's
+      enabled unit before any startup script runs. The lockdown keeps those seconds from reaching
+      anything, and whatever they change stays on the copy.
+    - **It fails closed.** Only a 404 (attribute not set, prod's case) means no hold. Any other
+      answer, or none after 10 tries, holds the bench, on prod as well, where someone would then
+      have to start it. The metadata server is link-local and the tries span over a minute.
   - **Why the copy must be isolated before it boots, not after.** The integration sweep found
     jobs that act within the hour, not just emails.
     - QuickBooks' hourly token refresh checks only `realm_id`, not `sync_enabled`, so it would
@@ -49,13 +57,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       units leaves drop-ins alone.
     - Beta passing that runbook's step 9 is then the go-ahead for prod's own cutover.
     - The hold logs when a copy has no Redis units yet, instead of failing silently.
-  - **`infra/isolate_test_copy.py`** switches every integration off, deletes the stored secrets
-    and prints a pass/fail report of runbook 2.3-2.8 (`--check` reads only; `--apply` writes,
-    then re-checks).
-    - What it switches off: 31 switches across 20 settings doctypes. It deletes every Password
-      field on 15 integration Singles, turns off every Email Account and Webhook, deletes unsent
-      Email Queue rows, the OAuth Token Cache and Banks' Plaid tokens, and sets
-      `pause_scheduler`, `mute_emails`, `maintenance_mode` and `host_name`.
+  - **`infra/isolate_test_copy.py`** switches every integration off, takes away every credential
+    that would work against prod, and prints a pass/fail report of runbook 2.3-2.8 (`--check`
+    reads only; `--apply` writes, then re-checks).
+    - What it switches off: 31 switches across 20 settings doctypes. It also turns off every Email
+      Account and Webhook, deletes unsent Email Queue rows, the OAuth Token Cache and Banks' Plaid
+      tokens, and sets `pause_scheduler`, `mute_emails`, `maintenance_mode` and `host_name`.
+    - **Credentials.** It deletes every encrypted secret in `__Auth`, not only the integration
+      Singles' (Connected Apps, Social Login Keys, the payments app's Stripe Settings, every
+      user's API secret). User passwords are hashes and stay. It deletes the sessions, OAuth
+      bearer tokens and authorization codes that came over from prod, and every API key. Then it
+      replaces `encryption_key`, which decrypts those secrets and also encrypts prod's backups, so
+      prod's key is no longer on TEST. The key is replaced only after the wipe has been checked to
+      leave nothing. The app's other uses of the key are HMAC markers for offline caches and the AI
+      gate's fingerprints, so the only effect is that devices re-sync and stale cards no longer
+      match.
+    - **Markers make later checks honest.** `test_copy_isolated_at` is set once, at the first
+      `--apply`. Sessions, tokens and keys older than it are prod's; newer ones are TEST's own and
+      never read as a failure. `test_copy_key_replaced_at` records the key change: a secret stored
+      after it, such as a Stripe test key for the UAT, is reported, never deleted, and passes.
+    - **`--allow-users`** disables every user but the named ones (Administrator stays) and stores
+      the list, which later checks hold TEST to. Whether to use it, or IAP or Cloud Armor in front
+      of beta, or both, is Nik's decision (TASK-2026-03320).
     - **It refuses to run on any machine but `test-erpnext-spot-vm`**, by the GCE metadata
       server's instance name. The copy keeps prod's site name (`erp.sapphirefountains.com`), so
       the same command in the wrong SSH window would disconnect production.
@@ -66,10 +89,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`tests/test_isolate_test_copy.py`**, in its own CI step.
   - It holds every switch against its DocType's JSON, so a renamed field fails the build rather
     than the script on the VM.
-  - It fails on any app Single with a Password field that the script neither clears nor keeps
-    for a stated reason (`SECRETS_KEPT`), so a new integration gets a decision.
-  - It runs the script end to end against a fake copy of prod, including the refusal.
-  - It runs the bench-hold block with a stub curl and systemctl, and pins the Terraform.
+  - It fails on any app Single with a Password field that the script does not list, so the
+    report names each new integration's credential.
+  - It runs the script end to end against a fake copy of prod. That covers the refusal, the wipe
+    that spares password hashes, a key that is not replaced while a prod secret remains, the marker
+    set once, TEST's own later secrets passing, and `--allow-users`.
+  - It runs both bench-hold blocks with a stub curl, sleep and systemctl: a 200 holds, a 404 does
+    not, errors retry then hold, and a held VM disables the bench again after the unit refresh. It
+    also pins the Terraform.
 
 ### Fixed
 - **A Spot preemption deleted the test VM, and nothing noticed.** `infra/configs/spot_vm.yaml`
@@ -92,7 +119,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Notes
 - Prod's next Terraform apply shows its `startup-script` metadata changing in place, for the
-  bench-hold block. Nothing there sets the attribute, so prod boots exactly as before.
+  bench-hold block. Nothing there sets the attribute, so prod boots as before. The one new failure
+  mode is the fail-closed read: a metadata server that does not answer for over a minute at boot
+  leaves prod's bench stopped.
+- The procedure now also checks crontabs and timers copied from prod's boot disk, says a reboot
+  re-holds the bench until the isolation is lifted, gates lifting it on the credential lines, and
+  deletes TEST's snapshots, copies of prod's data, after the UAT.
 
 ## [1.853.0] - 2026-12-01
 

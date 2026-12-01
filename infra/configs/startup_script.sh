@@ -3,6 +3,46 @@
 exec > /var/log/startup-script.log 2>&1
 echo "[$(date)] Startup script started"
 
+# ── Isolation hold, before anything else: a TEST copy of production ──
+# A test VM built from prod's disk snapshots boots with prod's database: an enabled scheduler,
+# the workers, and every stored credential. test.tfvars' test_vm_isolation sets the instance
+# metadata attribute bench-hold=true (and blocks all outbound traffic). With it the bench is
+# stopped here, first thing, and disabled so that later boots do not start it at all, until a
+# person has run infra/isolate_test_copy.py and starts it by hand. On the copy's FIRST boot
+# systemd has already started prod's unit by the time this runs, so the bench gets the seconds
+# before this point; the egress lockdown keeps them from reaching anything, and whatever they
+# change stays on the copy.
+#
+# It fails closed: only a 404 (attribute not set, prod's case) means no hold. Any other answer,
+# or none after 10 tries, holds the bench, on prod too, where it would then need starting by
+# hand. The metadata server is link-local and the tries span a minute or more, so that takes a
+# real outage of it. (No brace-style shell variables or percent-brace sequences here: this file
+# is a Terraform templatefile, hence curl -i and awk rather than curl's write-out.)
+BENCH_HOLD=""
+for HOLD_TRY in 1 2 3 4 5 6 7 8 9 10; do
+  HOLD_RESP=$(curl -s -i -m 5 -H "Metadata-Flavor: Google" \
+    "http://metadata.google.internal/computeMetadata/v1/instance/attributes/bench-hold" 2>/dev/null || true)
+  HOLD_CODE=$(printf '%s\n' "$HOLD_RESP" | head -n 1 | awk '{print $2}')
+  if [ "$HOLD_CODE" = "200" ]; then
+    BENCH_HOLD=$(printf '%s' "$HOLD_RESP" | tail -n 1 | tr -d '\r')
+    break
+  elif [ "$HOLD_CODE" = "404" ]; then
+    BENCH_HOLD=none
+    break
+  fi
+  echo "[$(date)] bench-hold: the metadata server answered '$HOLD_CODE' (try $HOLD_TRY of 10)"
+  sleep 3
+done
+if [ -z "$BENCH_HOLD" ]; then
+  echo "[$(date)] bench-hold: could not read the attribute after 10 tries; holding the bench (fail closed)"
+  BENCH_HOLD=true
+fi
+if [ "$BENCH_HOLD" = "true" ]; then
+  echo "[$(date)] bench-hold=true: stopping the bench and keeping it from starting at boot"
+  systemctl disable frappe-bench 2>/dev/null || true
+  systemctl stop frappe-bench 2>/dev/null || true
+fi
+
 # ── Is this a first-boot or a reboot? ────────────────────
 if command -v bench &>/dev/null; then
   echo "[$(date)] Bench already installed — reboot path"
@@ -64,7 +104,11 @@ if mountpoint -q /mnt/data && [ ! -e /data ]; then
 fi
 
 # ── First-boot: system packages & bench install ──────────
-if [ "$SKIP_FIRST_BOOT" = false ]; then
+# Never while held: a copy of prod already has its bench, and under the lockdown apt and pipx
+# cannot reach anything anyway.
+if [ "$SKIP_FIRST_BOOT" = false ] && [ "$BENCH_HOLD" = "true" ]; then
+  echo "[$(date)] bench-hold: skipping the first-boot install"
+elif [ "$SKIP_FIRST_BOOT" = false ]; then
   echo "[$(date)] First boot — installing packages"
 
   apt-get update -qq
@@ -108,22 +152,15 @@ elif [ -f "$UNITS_INSTALLER" ]; then
 elif [ -d /home/frappe/frappe-bench ]; then
   echo "[$(date)] WARNING: a bench but no frappe-bench.service and no erpnext_enhancements checkout ($UNITS_INSTALLER); no bench processes were set up"
 fi
-# ── Isolation hold: a TEST copy of production ─────────────
-# A test VM built from prod's disk snapshots boots with prod's database: an enabled
-# scheduler, the workers, and every stored credential. test.tfvars' test_vm_isolation sets
-# the instance metadata attribute bench-hold=true, and also blocks all outbound traffic.
-# With it the bench is stopped (systemd may already have started it at boot) and only its
-# two Redis instances run, because `bench execute` needs the cache, until a person has run
-# infra/isolate_test_copy.py and starts the bench by hand. No attribute -- prod, or a
-# metadata server that does not answer -- means no hold.
-BENCH_HOLD=$(curl -sf -m 5 -H "Metadata-Flavor: Google" \
-  "http://metadata.google.internal/computeMetadata/v1/instance/attributes/bench-hold" 2>/dev/null || true)
+# ── Start the bench (while held: only its Redis) ─────────
+# The refresh above runs install_bench_units.sh, which enables frappe-bench.service, so a held
+# VM disables it again here, or its next boot would start the bench before the hold could run.
+# Only the two Redis instances start, because `bench execute` needs the cache. A copy of a VM
+# still on the old honcho unit has no Redis units yet: the procedure installs the production
+# units while the bench is held, and starts Redis then.
 if [ -f /etc/systemd/system/frappe-bench.service ]; then
   if [ "$BENCH_HOLD" = "true" ]; then
-    echo "[$(date)] bench-hold=true: stopping the bench and starting only its Redis instances"
-    systemctl stop frappe-bench 2>/dev/null || true
-    # A copy of a VM still on the old honcho unit has no Redis units yet: the procedure
-    # installs the production units while the bench is held, and starts Redis then.
+    systemctl disable frappe-bench 2>/dev/null || true
     systemctl start frappe-bench-redis-cache frappe-bench-redis-queue 2>/dev/null ||
       echo "[$(date)] bench-hold: no production Redis units yet (old honcho unit); see infra/docs/test-environment.md step 5"
   else

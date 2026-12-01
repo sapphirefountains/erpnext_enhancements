@@ -4,12 +4,14 @@ TEST is rebuilt as a copy of production: disks made from prod's snapshots, so it
 prod's database, scheduler and credentials. Three things keep that copy from acting on the
 outside world, and none of them runs anywhere before a person uses it on a VM:
 
-* infra/isolate_test_copy.py, which switches every integration off and deletes its stored
-  secrets. Its lists are held here against each DocType's JSON (a renamed field fails the
-  build, not the script at 1 a.m.), every app Single with a Password field must be in it or
-  carry a reason, and it is run end to end against a fake site, including the refusal on any
-  machine but the test VM (the copy keeps prod's site name);
-* startup_script.sh's bench-hold, run for real with a stub curl and systemctl (Linux only);
+* infra/isolate_test_copy.py, which switches every integration off and takes away every
+  credential that would work against prod: every encrypted secret, then the encryption key
+  itself, plus prod's sessions, OAuth tokens and API keys. Its lists are held here against each
+  DocType's JSON (a renamed field fails the build, not the script at 1 a.m.), every app Single
+  with a Password field must be listed, and it is run end to end against a fake site, including
+  the refusal on any machine but the test VM (the copy keeps prod's site name);
+* startup_script.sh's bench-hold, both halves run for real with a stub curl, sleep and
+  systemctl (Linux only): first thing at boot, fail closed, and again after the unit refresh;
 * the Terraform: an egress lockdown in the test state only, which the VM waits for, and a
   termination action that is no longer DELETE, which is how the test VM disappeared.
 
@@ -99,12 +101,31 @@ class FakeDB:
 		self.site.singles.setdefault(doctype, {})[fieldname] = value
 
 	def sql(self, query, values=None):
+		auth = self.site.auth  # {(doctype, name, fieldname): encrypted}
 		if query.startswith("SELECT COUNT(*) FROM `__Auth` WHERE doctype = %s"):
-			return [[1 if tuple(values) in self.site.auth else 0]]
+			return [[1 if tuple(values) in auth else 0]]
 		if query.startswith("DELETE FROM `__Auth` WHERE doctype = %s"):
-			self.site.auth.discard(tuple(values))
+			auth.pop(tuple(values), None)
 			return []
+		if query == "SELECT COUNT(*) FROM `__Auth` WHERE encrypted = 1":
+			return [[sum(1 for enc in auth.values() if enc)]]
+		if query == "DELETE FROM `__Auth` WHERE encrypted = 1":
+			for key in [k for k, enc in auth.items() if enc and k not in self.site.stubborn_auth]:
+				del auth[key]
+			return []
+		if "FROM `tabUser` WHERE enabled = 1 AND name NOT IN" in query or query.startswith(
+			"UPDATE `tabUser` SET enabled = 0"
+		):
+			keep = set(values)
+			if query.startswith("UPDATE"):
+				for user in self.site.users:
+					if user not in keep:
+						self.site.users[user] = 0
+				return []
+			return [[sum(1 for u, on in self.site.users.items() if on and u not in keep)]]
 		for label, count_sql, fixes in iso.TABLE_RULES:
+			if "%(isolated_at)s" in query and values != {"isolated_at": self.site.expected_marker()}:
+				raise AssertionError(f"marker not passed: {values!r}")
 			if query == count_sql:
 				if label in self.site.broken_tables:
 					raise RuntimeError("Table doesn't exist")
@@ -124,10 +145,25 @@ class FakeSite:
 	def __init__(self):
 		self.meta = {}
 		self.singles = {}
-		self.auth = set()
+		# Encrypted secrets beyond the listed Singles (OAuth clients, API secrets, the payments
+		# app), and a user's password hash, which is not encrypted and must survive.
+		self.auth = {
+			("Connected App", "google", "client_secret"): 1,
+			("Social Login Key", "google", "client_secret"): 1,
+			("User", "someone@example.com", "api_secret"): 1,
+			("Stripe Settings", "Stripe", "secret_key"): 1,
+			("User", "someone@example.com", "password"): 0,
+		}
+		self.stubborn_auth = set()
 		self.tables = {label: 3 for label, _, _ in iso.TABLE_RULES}
 		self.broken_tables = set()
-		self.conf = {"admin_alert_recipients": ["x"], "host_name": "https://prod.example"}
+		self.users = {"Administrator": 1, "Guest": 1, "lisa@example.com": 1, "customer@example.com": 1}
+		self.clock = iter(f"2026-12-02 10:00:{n:02d}.000000" for n in range(60))
+		self.conf = {
+			"admin_alert_recipients": ["x"],
+			"host_name": "https://prod.example",
+			"encryption_key": "PRODKEY",
+		}
 		for doctype, fieldname, safe, _ in iso.SWITCHES:
 			fields = self.meta.setdefault(doctype, {})
 			fields[fieldname] = "Check" if isinstance(safe, int) else "Data"
@@ -140,12 +176,18 @@ class FakeSite:
 		for doctype in iso.SECRET_SINGLES:
 			fields = self.meta.setdefault(doctype, {})
 			fields["some_secret"] = "Password"
-			self.auth.add((doctype, doctype, "some_secret"))
+			self.auth[(doctype, doctype, "some_secret")] = 1
 		self.db = FakeDB(self)
+
+	def expected_marker(self):
+		return self.conf.get(iso.ISOLATED_AT_KEY) or iso.NO_MARKER_YET
 
 	def frappe(self):
 		return SimpleNamespace(
-			db=self.db, get_meta=lambda dt: FakeMeta(self.meta[dt]), get_site_config=lambda: dict(self.conf)
+			db=self.db,
+			get_meta=lambda dt: FakeMeta(self.meta[dt]),
+			get_site_config=lambda: dict(self.conf),
+			utils=SimpleNamespace(now=lambda: next(self.clock)),
 		)
 
 	def write_conf(self, key, value):
@@ -211,22 +253,23 @@ class PlanTests(unittest.TestCase):
 				else:
 					self.assertIsInstance(safe, str)
 
-	def test_every_app_single_with_a_secret_is_cleared_or_kept_for_a_reason(self):
+	def test_every_app_single_with_a_secret_is_listed(self):
+		# The blanket __Auth wipe takes every encrypted secret anyway; the list is what names
+		# each integration's credential in the report, so a new one should be added to it.
 		for name, data in DOCTYPES.items():
 			if not data.get("issingle"):
 				continue
 			if any(f.get("fieldtype") == "Password" for f in data.get("fields", [])):
 				with self.subTest(single=name):
-					self.assertTrue(
-						name in iso.SECRET_SINGLES or iso.SECRETS_KEPT.get(name),
-						"a new Single holds a secret: add it to SECRET_SINGLES, or to SECRETS_KEPT with a reason",
+					self.assertIn(
+						name, iso.SECRET_SINGLES, "a new Single holds a secret: add it to SECRET_SINGLES"
 					)
 		for name in iso.SECRET_SINGLES:
 			if name not in iso.CORE_DOCTYPES:
 				with self.subTest(listed=name):
 					self.assertIn(name, DOCTYPES)
 					self.assertTrue(DOCTYPES[name].get("issingle"))
-		self.assertFalse(set(iso.SECRET_SINGLES) & set(iso.SECRETS_KEPT))
+		self.assertFalse(hasattr(iso, "SECRETS_KEPT"), "nothing encrypted survives isolation any more")
 
 	def test_it_never_reaches_for_the_apps_quickbooks_code(self):
 		# core.api.disconnect revokes the grant at Intuit, and on a copy that grant is prod's.
@@ -234,16 +277,34 @@ class PlanTests(unittest.TestCase):
 		for word in ("disconnect", "revoke", "erpnext_enhancements", "clear_oauth_tokens", "requests"):
 			self.assertNotIn(word, code)
 
-	def test_the_counts_are_plain_sql_without_percent_signs(self):
+	def test_the_counts_are_plain_sql_without_stray_percent_signs(self):
 		# frappe.db.sql treats % as a placeholder; a LIKE pattern here would silently count 0.
+		# The one placeholder allowed is the isolation marker.
 		for _, count_sql, fixes in iso.TABLE_RULES:
 			for statement in (count_sql, *fixes):
-				self.assertNotIn("%", statement)
+				self.assertNotIn("%", statement.replace("%(isolated_at)s", ""))
+
+	def test_prod_credentials_are_covered(self):
+		labels = " | ".join(label for label, _, _ in iso.TABLE_RULES)
+		for table in ("tabSessions", "tabOAuth Bearer Token", "tabOAuth Authorization Code", "tabUser"):
+			with self.subTest(table=table):
+				self.assertTrue(any(f"`{table}`" in count for _, count, _ in iso.TABLE_RULES), labels)
+		# Sessions, tokens and keys made on TEST after the isolation are its own: only older rows count.
+		for _, count_sql, fixes in iso.TABLE_RULES:
+			if any(t in count_sql for t in ("tabSessions", "tabOAuth", "api_key")):
+				self.assertIn("< %(isolated_at)s", count_sql)
+				for fix in fixes:
+					self.assertIn("< %(isolated_at)s", fix)
 
 
 class IsolatorTests(unittest.TestCase):
-	def run_once(self, site, apply):
-		isolator = iso.Isolator(site.frappe(), site_config_writer=site.write_conf)
+	def run_once(self, site, apply, allow_users=None):
+		isolator = iso.Isolator(
+			site.frappe(),
+			site_config_writer=site.write_conf,
+			new_key=lambda: "TESTKEY",
+			allow_users=allow_users,
+		)
 		ok = isolator.run(apply=apply)
 		return ok, isolator
 
@@ -264,7 +325,11 @@ class IsolatorTests(unittest.TestCase):
 		failed = [line for line in isolator.lines if not line[0]]
 		self.assertTrue(ok, failed)
 		self.assertTrue(site.db.committed)
-		self.assertEqual(site.auth, set())
+		# Every encrypted secret is gone; the password hash stays.
+		self.assertEqual(site.auth, {("User", "someone@example.com", "password"): 0})
+		self.assertEqual(site.conf["encryption_key"], "TESTKEY")
+		self.assertIn(iso.KEY_REPLACED_AT_KEY, site.conf)
+		self.assertIn(iso.ISOLATED_AT_KEY, site.conf)
 		self.assertEqual(set(site.tables.values()), {0})
 		self.assertEqual(site.conf["maintenance_mode"], 1)
 		self.assertEqual(site.conf["pause_scheduler"], 1)
@@ -275,6 +340,69 @@ class IsolatorTests(unittest.TestCase):
 			self.assertEqual(site.singles[doctype][fieldname], safe, f"{doctype}.{fieldname}")
 		ok, _ = self.run_once(site, apply=False)
 		self.assertTrue(ok)
+
+	def test_a_secret_stored_after_the_key_change_is_tests_own(self):
+		site = FakeSite()
+		self.run_once(site, apply=True)
+		site.auth[("Stripe Payments Settings", "Stripe Payments Settings", "secret_key")] = 1  # a test key
+		site.meta["Stripe Payments Settings"]["secret_key"] = "Password"
+		ok, isolator = self.run_once(site, apply=False)
+		lines = {label: (good, detail) for good, label, detail in isolator.lines}
+		self.assertTrue(lines["Encrypted secrets and prod's encryption_key"][0])
+		self.assertIn("1 stored since", lines["Encrypted secrets and prod's encryption_key"][1])
+		# The per-integration line still names it, so the report shows what someone entered, and
+		# a re-run of --apply leaves it alone.
+		self.assertTrue(lines["Stripe Payments Settings.secret_key"][0])
+		self.assertIn("TEST's own key", lines["Stripe Payments Settings.secret_key"][1])
+		self.assertTrue(ok, [line for line in isolator.lines if not line[0]])
+		self.run_once(site, apply=True)
+		self.assertIn(("Stripe Payments Settings", "Stripe Payments Settings", "secret_key"), site.auth)
+		self.assertEqual(site.conf["encryption_key"], "TESTKEY")
+
+	def test_the_key_is_not_replaced_while_prod_secrets_remain(self):
+		site = FakeSite()
+		site.stubborn_auth.add(("Connected App", "google", "client_secret"))
+		ok, isolator = self.run_once(site, apply=True)
+		self.assertFalse(ok)
+		self.assertEqual(site.conf["encryption_key"], "PRODKEY")
+		self.assertNotIn(iso.KEY_REPLACED_AT_KEY, site.conf)
+		bad = [line for line in isolator.lines if not line[0]]
+		self.assertEqual([line[1] for line in bad], ["Encrypted secrets and prod's encryption_key"])
+
+	def test_the_isolation_marker_is_set_once(self):
+		site = FakeSite()
+		self.run_once(site, apply=True)
+		first = site.conf[iso.ISOLATED_AT_KEY]
+		self.run_once(site, apply=True)
+		self.assertEqual(site.conf[iso.ISOLATED_AT_KEY], first)
+
+	def test_before_any_apply_every_session_counts_as_prods(self):
+		site = FakeSite()
+		ok, isolator = self.run_once(site, apply=False)  # the fake asserts the marker passed
+		lines = {label: good for good, label, _ in isolator.lines}
+		self.assertFalse(lines["Sessions from before the isolation (prod's sign-ins)"])
+
+	def test_allow_users_disables_everyone_else(self):
+		site = FakeSite()
+		ok, isolator = self.run_once(site, apply=True, allow_users=["lisa@example.com", " "])
+		self.assertTrue(ok, [line for line in isolator.lines if not line[0]])
+		self.assertEqual(
+			site.users,
+			{"Administrator": 1, "Guest": 1, "lisa@example.com": 1, "customer@example.com": 0},
+		)
+		self.assertEqual(site.conf[iso.ALLOWED_USERS_KEY], ["lisa@example.com"])
+		# A later --check reads the stored list without being told it again.
+		site.users["customer@example.com"] = 1
+		ok, _ = self.run_once(site, apply=False)
+		self.assertFalse(ok)
+
+	def test_without_an_allow_list_the_report_says_everyone_can_sign_in(self):
+		site = FakeSite()
+		_, isolator = self.run_once(site, apply=True)
+		lines = {label: (good, detail) for good, label, detail in isolator.lines}
+		self.assertTrue(lines["Users enabled outside the allow list"][0])
+		self.assertIn("every prod user can still sign in", lines["Users enabled outside the allow list"][1])
+		self.assertEqual(site.users["customer@example.com"], 1)
 
 	def test_a_doctype_the_site_lacks_is_fine_and_a_missing_field_is_not(self):
 		site = FakeSite()
@@ -299,7 +427,11 @@ class IsolatorTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("bash"), "runs a shell block")
 class StartupHoldTests(unittest.TestCase):
-	"""The startup script's hold block, cut out and run with a stub curl and systemctl."""
+	"""The startup script's two hold blocks, cut out and run with a stub curl, sleep and systemctl.
+
+	The first reads bench-hold at the very top of the script and stops the bench; the second,
+	after the unit refresh (which enables frappe-bench), disables it again and starts only Redis.
+	"""
 
 	def setUp(self):
 		self.root = Path(tempfile.mkdtemp())
@@ -307,49 +439,102 @@ class StartupHoldTests(unittest.TestCase):
 		self.bin = self.root / "bin"
 		self.bin.mkdir()
 		self.log = self.root / "calls.log"
-		units = self.root / "etc" / "systemd" / "system"
-		units.mkdir(parents=True)
-		(units / "frappe-bench.service").write_text("[Unit]\n")
-		script = STARTUP_SCRIPT.read_text(encoding="utf-8")
-		start = script.index("BENCH_HOLD=$(")
-		end = script.index("# ── Ensure deploy user exists")
-		block = script[start:end].replace("/etc/systemd/system", str(units))
-		self.block = self.root / "block.sh"
-		self.block.write_text(block)
+		self.units = self.root / "etc" / "systemd" / "system"
+		self.units.mkdir(parents=True)
+		(self.units / "frappe-bench.service").write_text("[Unit]\n")
+		self.script = STARTUP_SCRIPT.read_text(encoding="utf-8")
 		self._exe("systemctl", f'echo "systemctl $*" >> {self.log}')
+		self._exe("sleep", f'echo "sleep $*" >> {self.log}')
 
 	def _exe(self, name, body):
 		path = self.bin / name
 		path.write_text(f"#!/bin/sh\n{body}\n")
 		path.chmod(0o755)
 
-	def run_block(self, curl_body):
-		self._exe("curl", curl_body)
+	def _block(self, start_marker, end_marker, prefix="", suffix=""):
+		start = self.script.index(start_marker)
+		block = self.script[start : self.script.index(end_marker, start)]
+		path = self.root / "block.sh"
+		path.write_text(prefix + block.replace("/etc/systemd/system", str(self.units)) + suffix)
 		result = subprocess.run(
-			["bash", str(self.block)],
+			["bash", str(path)],
 			env={"PATH": f"{self.bin}:/usr/bin:/bin"},
 			capture_output=True,
 			text=True,
 			timeout=30,
 		)
 		self.assertEqual(result.returncode, 0, result.stderr)
-		return self.log.read_text().splitlines() if self.log.exists() else []
+		calls = self.log.read_text().splitlines() if self.log.exists() else []
+		return result.stdout, calls
 
-	def test_held_vm_stops_the_bench_and_runs_only_redis(self):
-		calls = self.run_block('case "$*" in *bench-hold*) printf true;; *) exit 22;; esac')
-		self.assertIn("systemctl stop frappe-bench", calls)
-		self.assertIn("systemctl start frappe-bench-redis-cache frappe-bench-redis-queue", calls)
-		self.assertNotIn("systemctl start frappe-bench", calls)
+	def read_hold(self, curl_body):
+		self._exe("curl", f'echo "curl" >> {self.log}\n{curl_body}')
+		out, calls = self._block(
+			"# ── Isolation hold, before anything else",
+			"# ── Is this a first-boot or a reboot?",
+			suffix='\necho "HOLD=$BENCH_HOLD"\n',
+		)
+		return out.strip().splitlines()[-1], [c for c in calls if c != "curl"], calls.count("curl")
 
-	def test_no_attribute_starts_the_bench_as_before(self):
-		# The metadata server answers 404 for an attribute that is not set: curl -f exits 22.
-		calls = self.run_block("exit 22")
-		self.assertEqual(calls, ["systemctl enable frappe-bench", "systemctl start frappe-bench"])
+	def test_hold_true_stops_the_bench_first_thing(self):
+		hold, calls, tries = self.read_hold(
+			"printf 'HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\n\\r\\ntrue'"
+		)
+		self.assertEqual(hold, "HOLD=true")
+		self.assertEqual(calls, ["systemctl disable frappe-bench", "systemctl stop frappe-bench"])
+		self.assertEqual(tries, 1)
 
-	def test_any_other_value_is_not_a_hold(self):
-		calls = self.run_block("printf false")
-		self.assertIn("systemctl start frappe-bench", calls)
-		self.assertNotIn("systemctl stop frappe-bench", calls)
+	def test_a_404_is_the_only_answer_that_means_no_hold(self):
+		hold, calls, tries = self.read_hold("printf 'HTTP/1.1 404 Not Found\\r\\n\\r\\nnot found'")
+		self.assertEqual(hold, "HOLD=none")
+		self.assertEqual(calls, [])
+		self.assertEqual(tries, 1)
+
+	def test_another_value_is_not_a_hold(self):
+		hold, calls, _ = self.read_hold("printf 'HTTP/1.1 200 OK\\r\\n\\r\\nfalse'")
+		self.assertEqual(hold, "HOLD=false")
+		self.assertEqual(calls, [])
+
+	def test_errors_retry_then_hold(self):
+		for body in ("printf 'HTTP/1.1 503 Service Unavailable\\r\\n\\r\\n'", "exit 7"):
+			with self.subTest(body=body):
+				self.log.unlink(missing_ok=True)
+				hold, calls, tries = self.read_hold(body)
+				self.assertEqual(hold, "HOLD=true")
+				self.assertEqual(tries, 10)
+				self.assertEqual(
+					calls[-2:], ["systemctl disable frappe-bench", "systemctl stop frappe-bench"]
+				)
+				self.assertEqual(sum(1 for c in calls if c.startswith("sleep")), 10)
+
+	def start_block(self, hold):
+		_, calls = self._block(
+			"# ── Start the bench (while held: only its Redis)",
+			"# ── Ensure deploy user exists",
+			prefix=f"BENCH_HOLD={hold}\n",
+		)
+		return calls
+
+	def test_held_vm_disables_the_bench_again_and_runs_only_redis(self):
+		self.assertEqual(
+			self.start_block("true"),
+			[
+				"systemctl disable frappe-bench",
+				"systemctl start frappe-bench-redis-cache frappe-bench-redis-queue",
+			],
+		)
+
+	def test_no_hold_starts_the_bench_as_before(self):
+		self.assertEqual(
+			self.start_block("none"), ["systemctl enable frappe-bench", "systemctl start frappe-bench"]
+		)
+
+	def test_the_first_boot_install_never_runs_while_held(self):
+		self.assertIn('if [ "$SKIP_FIRST_BOOT" = false ] && [ "$BENCH_HOLD" = "true" ]; then', self.script)
+		self.assertLess(
+			self.script.index("# ── Isolation hold, before anything else"),
+			self.script.index("# ── Mount data disk"),
+		)
 
 
 class TerraformTests(unittest.TestCase):
