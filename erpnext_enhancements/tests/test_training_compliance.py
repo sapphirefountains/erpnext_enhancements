@@ -815,8 +815,16 @@ class TestLeaderboardsNeverMix(unittest.TestCase):
 		)
 		_table("Contact").extend(
 			[
-				_Dict(name="CON-1", user="client@example.com"),
-				_Dict(name="CON-2", user="rival@example.com"),
+				_Dict(name="CON-1", user="client@example.com", owner="Administrator"),
+				_Dict(name="CON-2", user="rival@example.com", owner="Administrator"),
+			]
+		)
+		# Since portals v1.866.0 a Contact ties a login to its Customer only with a Portal Access Grant
+		# (portals.parties.granted_users): both clients were given access the normal way.
+		_table("Portal Access Grant").extend(
+			[
+				_Dict(name="PAG-1", contact="CON-1", user="client@example.com"),
+				_Dict(name="PAG-2", contact="CON-2", user="rival@example.com"),
 			]
 		)
 		_table("Dynamic Link").extend(
