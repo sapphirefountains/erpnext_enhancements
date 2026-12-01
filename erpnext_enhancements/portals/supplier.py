@@ -43,8 +43,8 @@ change an answer, the supplier asks purchasing, who edit the draft.
 Quotation) replaces ERPNext's own RFQ email, which makes a password-welcome account. It goes only
 while Portal Access Settings > Invitations Open is ticked, only to the enabled portal accounts
 granted that supplier (``parties.granted_users(supplier, "Supplier")``), and carries no sign-in key: it links to the page, which asks for
-the email address and sends a ten-minute link. A row whose ERPNext "Send Email" box someone ticked
-already gets ERPNext's email, so that address is skipped here.
+the email address and sends a ten-minute link. ERPNext's own RFQ email is refused outright
+(``stock_endpoints.refuse_erpnext_supplier_emails``), so this is the only one a supplier gets.
 """
 
 import datetime

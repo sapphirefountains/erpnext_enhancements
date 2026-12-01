@@ -1344,6 +1344,22 @@ class TestAccessIsAnExplicitGrant(unittest.TestCase):
 		parties.warn_granted_link_change(doc)
 		(message,) = frappe_stub.state.msgs
 		self.assertIn("CUST-9", message)
+		self.assertIn("Invite to customer portal", message)
+		frappe_stub.state.msgs.clear()
+		# A new Supplier link names the supplier invite, which is the only thing that grants one (S1).
+		doc.links = [
+			Dict(link_doctype="Customer", link_name="CUST-1"),
+			Dict(link_doctype="Supplier", link_name="SUP-3"),
+		]
+		parties.warn_granted_link_change(doc)
+		(message,) = frappe_stub.state.msgs
+		self.assertIn("SUP-3", message)
+		self.assertIn("Invite to supplier portal", message)
+		frappe_stub.state.msgs.clear()
+		doc.links.append(Dict(link_doctype="Customer", link_name="CUST-9"))
+		parties.warn_granted_link_change(doc)
+		(message,) = frappe_stub.state.msgs
+		self.assertIn("Invite to portal", message)
 		frappe_stub.state.msgs.clear()
 		frappe_stub.state.exists = lambda doctype, filters: False  # no grant on this Contact: nothing to say
 		parties.warn_granted_link_change(doc)

@@ -1413,27 +1413,47 @@ class TestErpnextsWebsitePermissionRefusesPortalAccounts(unittest.TestCase):
 	def setUp(self):
 		build_world(self)
 
-	def test_false_for_a_portal_account_true_for_everyone_else(self):
-		self.assertFalse(stock_endpoints.deny_portal_accounts(doc=None, ptype="read", user=USER))
-		for user in ("buyer@sapphirefountains.com", "Administrator", "Guest"):
+	def test_true_only_for_staff(self):
+		# S1 follow-up review: a guest answers False too, so a doctype added to the hook by mistake fails
+		# closed rather than opening its print view to a guest.
+		for user in (USER, "Guest", "stranger@example.com"):
+			with self.subTest(user=user):
+				self.assertFalse(stock_endpoints.deny_portal_accounts(doc=None, ptype="read", user=user))
+		for user in ("buyer@sapphirefountains.com", "Administrator"):
 			with self.subTest(user=user):
 				self.assertTrue(
 					stock_endpoints.deny_portal_accounts(doc=None, ptype="read", user=user, verbose=False)
 				)
 		frappe_stub.session = types.SimpleNamespace(user=USER)
 		self.assertFalse(stock_endpoints.deny_portal_accounts())
+		self.assertIn("is_staff(user or frappe.session.user)", _read("portals/stock_endpoints.py"))
 
 	def test_it_fails_closed(self):
-		real = stock_endpoints.is_portal_account
+		parties_module = sys.modules["erpnext_enhancements.portals.parties"]
+		real = parties_module.is_staff
 
 		def broken(user=None):
 			raise RuntimeError("cache down")
 
-		stock_endpoints.is_portal_account = broken
+		parties_module.is_staff = broken
 		try:
 			self.assertFalse(stock_endpoints.deny_portal_accounts(user="buyer@sapphirefountains.com"))
 		finally:
-			stock_endpoints.is_portal_account = real
+			parties_module.is_staff = real
+
+	def test_the_hook_holds_exactly_the_seven_documents(self):
+		self.assertEqual(
+			_hooks_literal("has_website_permission"),
+			{
+				"Sales Order": "erpnext_enhancements.portals.parties.no_stock_website_read",
+				"Sales Invoice": "erpnext_enhancements.portals.parties.no_stock_website_read",
+				"Quotation": "erpnext_enhancements.portals.parties.no_stock_website_read",
+				"Delivery Note": "erpnext_enhancements.portals.parties.no_stock_website_read",
+				"Supplier Quotation": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
+				"Purchase Order": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
+				"Purchase Invoice": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
+			},
+		)
 
 	def test_hooked_on_exactly_the_three_doctypes_erpnext_already_guards(self):
 		# Each of the three carries ERPNext's own website_list_for_contact hook at v16.61.0, so an AND
@@ -1490,6 +1510,84 @@ class TestAnswersClose(unittest.TestCase):
 		self.assertIn("closed for answers on 2026-11-15", str(caught.exception))
 		self.assertEqual(frappe_stub.state.inserted, [])
 		self.assertEqual(frappe_stub.state.sql, [])  # refused before the lock
+
+
+def frappe_like_validate_email_address(email_str, throw=False):
+	"""frappe 16.61.0's validate_email_address, as far as it matters here: every address it finds,
+	joined with ", ". So "Bob <bob@x.com>" gives "bob@x.com" and "a@x.com, b@x.com" gives itself."""
+	from email.utils import getaddresses
+
+	email_str = (email_str or "").strip().replace("\n", ",").replace("\r", ",")
+	out = []
+	for _name, addr in getaddresses([email_str]):
+		if addr and re.fullmatch(r"[a-z0-9!#$%&'*+/=?^_`{|}~.-]+@[a-z0-9-]+(\.[a-z0-9-]+)+", addr, re.I):
+			out.append(addr)
+	return ", ".join(out)
+
+
+class TestOneBareAddress(unittest.TestCase):
+	"""S1 follow-up review: Contact.custom_email is a plain Data field, and frappe's own check passes a
+	list or a "Name <address>" form, which would name a portal account after two addresses and email
+	both."""
+
+	def setUp(self):
+		build_world(self)
+		self.real = access.validate_email_address
+		access.validate_email_address = frappe_like_validate_email_address
+
+	def tearDown(self):
+		access.validate_email_address = self.real
+
+	def test_the_validator_really_passes_a_list(self):
+		# The trap itself, so this suite cannot pass with a stub that refuses lists for us.
+		self.assertEqual(frappe_like_validate_email_address("a@x.com, b@x.com"), "a@x.com, b@x.com")
+		self.assertEqual(frappe_like_validate_email_address("Bob <bob@x.com>"), "bob@x.com")
+
+	def test_single_address(self):
+		self.assertEqual(access.single_address(" Jane@Acme.com "), "jane@acme.com")
+		for raw in (
+			"a@x.com, b@x.com",
+			"a@x.com,b@x.com",
+			"a@x.com; b@x.com",
+			"Bob <bob@x.com>",
+			'"Bob" bob@x.com',
+			"a b@x.com",
+			"not-an-address",
+			"",
+			None,
+		):
+			with self.subTest(raw=raw):
+				self.assertEqual(access.single_address(raw), "")
+
+	def test_the_contacts_address(self):
+		self.assertEqual(access.contact_email(Dict(email_id="", custom_email="AP@Acme.com")), "ap@acme.com")
+		self.assertEqual(
+			access.contact_email(Dict(email_id="", custom_email="jane@acme.com, ap@acme.com")), ""
+		)
+		# A messy email_id is not passed over for custom_email: the Contact's own address is the one in use.
+		self.assertEqual(
+			access.contact_email(Dict(email_id="Jane <jane@acme.com>", custom_email="ap@acme.com")), ""
+		)
+
+	def test_no_account_and_no_invite_for_a_list(self):
+		contact = Dict(
+			name="CONT-1",
+			email_id="",
+			custom_email="jane@acme.com, ap@acme.com",
+			user=None,
+			owner="buyer@sapphirefountains.com",
+			links=[Dict(link_doctype="Supplier", link_name="SUP-1")],
+		)
+		contact.__dict__["flags"] = types.SimpleNamespace()
+		frappe_stub.state.docs[("Contact", "CONT-1")] = contact
+		frappe_stub.state.made = []
+		self.assertIsNone(
+			access.grant_portal_access("CONT-1", "Supplier Invite", parties=[("Supplier", "SUP-1")])
+		)
+		self.assertEqual(frappe_stub.state.made, [])
+		frappe_stub.session = types.SimpleNamespace(user="buyer@sapphirefountains.com")
+		frappe_stub.state.roles = ["Purchase Manager"]
+		self.assertIn("no valid email address", invite.check_invite("CONT-1")[0])
 
 
 class TestRouteGuardStillClosesTheStockSupplierPages(unittest.TestCase):

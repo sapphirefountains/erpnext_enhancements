@@ -61,12 +61,36 @@ def _has_custom_email():
 		return False
 
 
+#: Characters that never appear in one bare address but do in a list or a "Name <address>" form.
+_NOT_ONE_ADDRESS = frozenset(",;<>\"'")
+
+
+def single_address(value):
+	"""``value`` lower-cased when it is exactly one bare email address, else "".
+
+	frappe's ``validate_email_address`` (16.61.0) returns every address it finds, joined with ", ", so
+	"Bob <bob@x.com>" comes back as "bob@x.com" and "a@x.com, b@x.com" comes back unchanged: a check that
+	it returns something, or even that it returns the input, lets a list through. ``custom_email`` is a
+	plain Data field where such text sits, and a portal account named after two addresses would be
+	emailed at both. So a separator, bracket, quote or space refuses outright, and what is left must be
+	what frappe's own check returns.
+	"""
+	value = (value or "").strip().lower()
+	if not value or any(c in _NOT_ONE_ADDRESS or c.isspace() for c in value):
+		return ""
+	return value if validate_email_address(value) == value else ""
+
+
 def contact_email(contact):
-	"""The Contact's address for its portal account: ``email_id``, else the older ``custom_email``."""
-	email = (contact.get("email_id") or "").strip().lower()
-	if not email:
-		email = (contact.get("custom_email") or "").strip().lower()
-	return email
+	"""The Contact's address for its portal account: ``email_id``, else the older ``custom_email``.
+
+	"" when the address in use is not exactly one bare address (:func:`single_address`). A messy
+	``email_id`` is not passed over for ``custom_email``: the Contact's own address is the one in use.
+	"""
+	raw = (contact.get("email_id") or "").strip()
+	if not raw:
+		raw = (contact.get("custom_email") or "").strip()
+	return single_address(raw)
 
 
 def contacts_with_email(email):
@@ -103,7 +127,7 @@ def contact_for(customer, email, full_name=None):
 	  same address is never used.
 	"""
 	email = (email or "").strip().lower()
-	if not customer or not email or not validate_email_address(email):
+	if not customer or not single_address(email):
 		return None
 	holders = sorted(contacts_with_email(email))
 	if holders:
@@ -198,7 +222,7 @@ def grant_portal_access(contact_name, source, parties=None, email=None):
 		frappe.throw(f"Unknown portal access source: {source}")
 	contact = frappe.get_doc("Contact", contact_name)
 	address = contact_email(contact)
-	if not address or not validate_email_address(address):
+	if not address or single_address(address) != address:
 		return None
 	if email and address != (email or "").strip().lower():
 		return None

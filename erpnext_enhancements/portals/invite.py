@@ -40,9 +40,9 @@ is open to guests.
 import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
-from frappe.utils import get_url, validate_email_address
+from frappe.utils import get_url
 
-from erpnext_enhancements.portals.access import contact_email, contacts_with_email
+from erpnext_enhancements.portals.access import contact_email, contacts_with_email, single_address
 from erpnext_enhancements.portals.customer import get_settings
 from erpnext_enhancements.portals.parties import parties_for_user, untrusted_owners
 
@@ -158,7 +158,8 @@ def check_invite(contact_name):
 		return _(
 			"This contact wasn't made by staff, so it can't give access. Make a new contact for the person."
 		), details
-	if not email or not validate_email_address(email):
+	# One bare address only: frappe's own check passes "a@x.com, b@x.com" (portals.access.single_address).
+	if not email or single_address(email) != email:
 		return _("This contact has no valid email address. Add one first."), details
 
 	# frappe binds a Contact's blank user to the User with this email. With the email on two Contacts

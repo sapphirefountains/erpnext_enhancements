@@ -17,11 +17,12 @@ Quotation with "Send Email" ticked on any row is refused on save, with a message
 to supplier portal, and "Send Supplier Emails" is refused for everyone. Our "new request" email
 (``supplier.notify_new_request``) replaces it.
 
-**2. ERPNext's website permission refuses portal accounts on Supplier Quotation, Purchase Order and
-Purchase Invoice** (:func:`deny_portal_accounts`, a ``has_website_permission`` hook). frappe ANDs
+**2. ERPNext's website permission refuses everyone but staff on Supplier Quotation, Purchase Order
+and Purchase Invoice** (:func:`deny_portal_accounts`, a ``has_website_permission`` hook). frappe ANDs
 every hook for a doctype (``frappe.has_website_permission``, v16.61.0), so this one returning False
-for a Website User closes ERPNext's print view and PDF for those documents whatever its own hook
-says; for anyone else it returns True and ERPNext's hook decides as before. Our pages never use it.
+for a Website User or a guest closes ERPNext's print view and PDF for those documents whatever its
+own hook says; for staff it returns True and ERPNext's hook decides as before. Our pages never use
+it.
 
 **3. ERPNext's portal POST endpoints refuse portal accounts.** ``route_guard`` closes the stock
 pages, but an endpoint is not a page: anyone signed in can still post to it by name. Suppliers answer
@@ -118,10 +119,16 @@ def refuse_erpnext_supplier_emails(doc, method=None):
 
 
 def deny_portal_accounts(doc=None, ptype=None, user=None, verbose=False):
-	"""``has_website_permission`` hook: False for a portal account (see 2 above), True for anyone else,
-	so ERPNext's own hook decides for them. Fails closed."""
+	"""``has_website_permission`` hook: True only for staff (``parties.is_staff``), as C1's
+	``no_stock_website_read``; ERPNext's own hook then decides for them (see 2 above).
+
+	A portal account and a guest both answer False, so a doctype added to the hook by mistake fails
+	closed rather than opening its print view to a guest. Fails closed on any error too.
+	"""
 	try:
-		return not is_portal_account(user or frappe.session.user)
+		from erpnext_enhancements.portals.parties import is_staff
+
+		return is_staff(user or frappe.session.user)
 	except Exception:
 		return False
 

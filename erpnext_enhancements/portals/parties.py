@@ -254,16 +254,24 @@ def warn_granted_link_change(doc, method=None):
 			return
 		old = {(l.get("link_doctype"), l.get("link_name")) for l in before.get("links") or []}
 		added = [
-			name
+			(kind, name)
 			for kind, name in ((l.get("link_doctype"), l.get("link_name")) for l in doc.get("links") or [])
 			if kind in ("Customer", "Supplier") and (kind, name) not in old
 		]
 		if not added or not frappe.db.exists(GRANT, {"contact": doc.name}):
 			return
+		# Name the button that grants what was added: suppliers come from the supplier invite (S1).
+		kinds = {kind for kind, _name in added}
+		if kinds == {"Supplier"}:
+			button = _("Invite to supplier portal")
+		elif kinds == {"Customer"}:
+			button = _("Invite to customer portal")
+		else:
+			button = _("Invite to portal")
 		frappe.msgprint(
 			_(
-				"{0} has a portal account, which does not see {1} just because this contact now links to it. To let it, use Portal ▸ Invite to customer portal again."
-			).format(doc.user, ", ".join(added)),
+				"{0} has a portal account, which does not see {1} just because this contact now links to it. To let it, use Portal ▸ {2} again."
+			).format(doc.user, ", ".join(name for _kind, name in added), button),
 			indicator="blue",
 			alert=True,
 		)

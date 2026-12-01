@@ -125,6 +125,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list rate on the item, ERPNext's insert-time fill leaves the supplier's rate alone and the price
   fields at 0 when they are written as 0. Left unset, the same row gets the price list's 77.00 and a
   margin stored against it, which is the figure this keeps off.
+- **From the follow-up review** (Sapphire Manager, at 15b65b09):
+  - **One bare address or none** (`portals.access.single_address`, used by `contact_email`,
+    `contact_for`, `grant_portal_access` and `invite.check_invite`). `Contact.custom_email` is a plain
+    Data field, and frappe 16.61.0's `validate_email_address` returns every address it finds joined
+    with ", ", so "a@x.com, b@x.com" passed and would have named a portal account after both
+    addresses and emailed both. A separator, bracket, quote or space now refuses, and the rest must
+    be what frappe's own check returns. Tested with a validator shaped like frappe's, not a stub.
+  - **`deny_portal_accounts` is True only for staff** (`parties.is_staff`), as C1's
+    `no_stock_website_read`: a guest answers False too, so a doctype added to the hook by mistake
+    fails closed. A test pins `has_website_permission` to exactly its seven doctypes and functions.
+  - The Contact link warning names the right button for what was added: Invite to supplier portal,
+    Invite to customer portal, or Invite to portal. Two stale docstrings fixed (`supplier.py`,
+    `get_portal_customers`).
 - New bench-free suite `tests/test_supplier_portal.py` with its own CI step; the C1 suite follows
   the invite and `/my-account` changes.
 
