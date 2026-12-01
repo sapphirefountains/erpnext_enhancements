@@ -168,13 +168,24 @@ def looks_like_vehicle(names):
 	return False
 
 
+def on_shelf(warehouse, shelf):
+	"""Whether ``warehouse`` is on the Project Shelf. ``shelf`` is its one warehouse, or (v1.853.0) the
+	set of every location it is made of (``project_shelf.warehouses``): the bays under a ticked group."""
+	if not warehouse or not shelf:
+		return False
+	if isinstance(shelf, str):
+		return warehouse == shelf
+	return warehouse in shelf
+
+
 def warehouse_kind(warehouse, shelf=None, boneyard=None, own_sites=(), all_sites=(), vehicles=()):
 	"""Which kind of place a warehouse is. ``own_sites`` are the sites of the job being asked
 	about; ``all_sites`` every job site (``job_sites.site_warehouses``). Asked with no job, every
-	site is :data:`KIND_SITE`."""
+	site is :data:`KIND_SITE`. ``shelf`` is one warehouse or the set of the shelf's locations
+	(:func:`on_shelf`): every bay of the Project Shelf is :data:`KIND_SHELF`."""
 	if not warehouse:
 		return KIND_BIN
-	if shelf and warehouse == shelf:
+	if on_shelf(warehouse, shelf):
 		return KIND_SHELF
 	if warehouse in own_sites:
 		return KIND_SITE
@@ -329,11 +340,12 @@ def shelf_rows(ledger, on_hand, shelf):
 
 	``ledger`` is the job's rows for every item (``{"item_code", "warehouse", "qty"}``),
 	``on_hand`` is ``{item_code: qty}`` at the shelf. The same rule as :func:`item_places`: the
-	job's ledger sum at the shelf, never more than the shelf holds.
+	job's ledger sum at the shelf, never more than the shelf holds. ``shelf`` is one warehouse or the
+	set of its locations (:func:`on_shelf`): a move between two bays nets to nothing.
 	"""
 	net = defaultdict(float)
 	for row in ledger or ():
-		if shelf and row.get("warehouse") == shelf and row.get("item_code"):
+		if on_shelf(row.get("warehouse"), shelf) and row.get("item_code"):
 			net[row["item_code"]] += _qty(row.get("qty"))
 	out = {}
 	for item_code, qty in net.items():

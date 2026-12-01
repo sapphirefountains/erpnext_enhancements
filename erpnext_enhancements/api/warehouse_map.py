@@ -617,12 +617,13 @@ _LOOKUP_FAILED = (
 
 
 def _shelf_warehouse():
-	"""The Project Shelf's warehouse, for its own refusal sentence; ``None`` when there is none or it
-	cannot be read (it is a bin either way, and refused as one)."""
+	"""Every location of the Project Shelf (v1.853.0: the bays under a ticked group too), for their own
+	refusal sentence; ``None`` when there is none or it cannot be read (each is a bin either way, and
+	refused as one)."""
 	try:
 		from erpnext_enhancements.inventory_enhancements import project_shelf
 
-		return project_shelf.warehouse()
+		return project_shelf.warehouses() or None
 	except Exception:
 		return None
 

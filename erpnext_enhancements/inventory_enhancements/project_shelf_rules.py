@@ -46,6 +46,17 @@ what the cap took off is ``over_tagged``. Production had this on the day the she
 13 units received for a job in September, moved to bins by a transfer with no project, and
 since used up. The ledger still tags them to that job at the shelf; nothing is there.
 
+**The shelf is a set of locations, read as one pool** (v1.853.0). In November 2026 the shop put
+the shelf's parts into bays: groups ``Project Shelf 1`` and ``Project Shelf 2`` with four bays each.
+So the Project Shelf is now the warehouse the setting names (where a job's purchase lines are
+received) **plus every location ticked "Project Shelf"** on the Warehouse, a group's flag covering
+every location under it at any depth (:func:`shelf_locations`). Whose stock is on the shelf is still
+one question for the whole set: :func:`pool_ledger` reads the ledger rows of every location as if
+they were one warehouse, so a move from one bay to another changes nothing about whose it is, a
+count in any bay shares its change among the jobs that hold the item anywhere on the shelf, and the
+caps and over-claims are summed across every bay. Which bay a job's units are in is not something
+the ledger can say (ERPNext keeps on-hand by item and warehouse), so nothing here pretends to.
+
 **The default location of a purchase line** (:func:`line_warehouse`): a line for a project
 that is not an Overhead project goes to the shelf; a line for an Overhead project (shop
 supplies, replenishment) goes to the item's own bin (:func:`own_bin`), and to the shop's
@@ -111,6 +122,206 @@ def _qty(value):
 		return float(value or 0)
 	except (TypeError, ValueError):
 		return 0.0
+
+
+# ---------------------------------------------------------------------------
+# Which locations are the Project Shelf (v1.853.0)
+# ---------------------------------------------------------------------------
+
+#: The Warehouse field that makes a location part of the Project Shelf: a Check, on a group or on
+#: one location. ``patches/add_project_shelf_locations`` creates it.
+FLAG_FIELD = "custom_project_shelf"
+
+#: How deep a parent chain is followed before it is taken to loop.
+_DEPTH = 64
+
+
+def shelf_names(shelf):
+	"""``shelf`` as a frozenset of warehouse names: ``None`` or ``""`` is none, a string is one, and
+	any other collection is its members. Every judgement here that takes a ``shelf`` accepts all
+	three, so a caller that still passes the one warehouse gets the answer it always did."""
+	if not shelf:
+		return frozenset()
+	if isinstance(shelf, str):
+		name = _name(shelf)
+		return frozenset({name}) if name else frozenset()
+	return frozenset(_name(name) for name in shelf if _name(name))
+
+
+def in_shelf(warehouse, shelf):
+	"""Whether ``warehouse`` is one of the Project Shelf's locations (``shelf``: one name or a set)."""
+	name = _name(warehouse)
+	return bool(name) and name in shelf_names(shelf)
+
+
+def _ancestors(name, parent_map):
+	"""``name``'s groups, nearest first. A chain that loops or runs past :data:`_DEPTH` stops there."""
+	out = []
+	seen = {name}
+	parent = (parent_map or {}).get(name)
+	while parent and parent not in seen and len(out) < _DEPTH:
+		out.append(parent)
+		seen.add(parent)
+		parent = (parent_map or {}).get(parent)
+	return out
+
+
+def shelf_locations(setting=None, flagged=(), parent_map=None, groups=()):
+	"""Every location that is part of the Project Shelf, as a frozenset of names.
+
+	* ``setting`` -- the warehouse ``Inventory Scanner Settings.project_shelf_warehouse`` names
+	  (an enabled location, or ``None``). Always part of the shelf: it is where a job's purchase
+	  lines are received.
+	* ``flagged`` -- every warehouse ticked :data:`FLAG_FIELD`, group or location.
+	* ``parent_map`` -- ``{warehouse: parent_warehouse}`` for every warehouse; ``groups`` -- the
+	  names that are groups.
+
+	A flagged location is part of the shelf. **A flagged group makes every location under it part
+	of the shelf, at any depth**, so a bay added to ``Project Shelf 1`` later is on the shelf from the
+	moment it exists, with nothing else to tick. Groups themselves are never in the answer: they
+	hold no stock. Found through each warehouse's own parent chain, not the tree's left and right
+	numbers (those were out of step on production once: ``job_site_rules.descendants``)."""
+	groups = {_name(name) for name in groups or ()}
+	marked = {_name(name) for name in flagged or () if _name(name)}
+	out = set()
+	if _name(setting):
+		out.add(_name(setting))
+	for name in marked:
+		if name not in groups:
+			out.add(name)
+	if marked & groups:
+		for name in parent_map or {}:
+			name = _name(name)
+			if not name or name in groups:
+				continue
+			if any(parent in marked for parent in _ancestors(name, parent_map)):
+				out.add(name)
+	return frozenset(out)
+
+
+def flag_problem(name, parent_map=None, protected=(), is_root=False):
+	"""Why ``name`` cannot be ticked :data:`FLAG_FIELD`, or ``None``.
+
+	Ticking a group puts everything under it on the shelf, and shelf stock is not shop stock. So a
+	misplaced tick on a big group would take the shop's own stock out of every total at once, and
+	the Bin Manager would refuse to put anything anywhere under it. Two things are refused:
+
+	* **a warehouse with no parent** (the company's root, ``All Warehouses``): the whole company;
+	* **a group that holds a place the shop needs elsewhere** (``protected``: the Boneyard, the
+	  shop's receiving location, the Job Sites group and every job site), or is one of them.
+	"""
+	name = _name(name)
+	if not name:
+		return None
+	if is_root:
+		return (
+			f"{name} is the top of the warehouse tree. Tick Project Shelf on the shelf's own group or "
+			"location instead: everything under a ticked group is the Project Shelf, and none of it "
+			"counts as the shop's stock."
+		)
+	keep = {_name(other) for other in protected or () if _name(other)}
+	if name in keep:
+		return f"{name} cannot be part of the Project Shelf: it has a job of its own in the shop."
+	inside = sorted(other for other in keep if name in _ancestors(other, parent_map))
+	if inside:
+		return (
+			f"{name} holds {', '.join(inside[:3])}{' and more' if len(inside) > 3 else ''}, which cannot "
+			"be part of the Project Shelf. Tick the shelf's own group or location instead: everything "
+			"under a ticked group is the Project Shelf, and none of it counts as the shop's stock."
+		)
+	return None
+
+
+def pool_ledger(rows):
+	"""Read the ledger rows of every shelf location as one warehouse's (v1.853.0).
+
+	``rows`` are the live Stock Ledger rows at any of the shelf's locations, **in ledger order**,
+	each with ``warehouse``, ``item_code``, ``project``, ``actual_qty``, ``qty_after_transaction``,
+	``voucher_type``, ``voucher_no`` and ``posting_date``. ERPNext's ``qty_after_transaction`` is
+	the balance **at that one warehouse**; what :func:`shelf_summary` and the count rules need is
+	the balance on the whole shelf. Returned: the same shape, one row per document, item and job,
+	with ``actual_qty`` the change to the whole shelf and ``qty_after_transaction`` the shelf's
+	balance after it.
+
+	* **A move between two shelf locations nets to nothing and is left out.** Both of its rows carry
+	  the same job (or none), so nobody's share changes and no tag is needed, whichever bay the
+	  units went to. That is the owner's rule for the bays: a job's claim is not split or lost when
+	  its parts move between them.
+	* **A count keeps reading as a count** (``actual_qty`` 0, the counted balance in
+	  ``qty_after_transaction``, as ERPNext 16.52.1 and later write it): its change is worked out at
+	  its own location and added to the shelf's balance. A count with rows in two bays for one item
+	  is one change.
+	* A document's rows for one item and job are added together; a document whose change to the shelf
+	  is nothing is left out.
+
+	With one location this is the ledger as it was, except that a document's rows for one item and
+	job come back as one row."""
+	at = {}
+	total = {}
+	order = []
+	groups = {}
+	for row in rows or ():
+		code = _name(row.get("item_code"))
+		warehouse = _name(row.get("warehouse"))
+		if not code:
+			continue
+		key_at = (warehouse, code)
+		before = at.get(key_at, 0.0)
+		after = row.get("qty_after_transaction")
+		count = is_count(row)
+		if count:
+			change = _qty(after) - before
+			at[key_at] = _qty(after)
+		else:
+			change = _qty(row.get("actual_qty"))
+			at[key_at] = _qty(after) if after is not None else before + change
+		total[code] = total.get(code, 0.0) + change
+		key = (
+			_name(row.get("voucher_type")),
+			_name(row.get("voucher_no")),
+			code,
+			_name(row.get("project")),
+			count,
+		)
+		group = groups.get(key)
+		if group is None:
+			group = groups[key] = {"row": row, "change": 0.0, "after": 0.0, "count": count}
+			order.append(key)
+		group["change"] += change
+		group["after"] = total[code]
+	out = []
+	for key in order:
+		group = groups[key]
+		if abs(group["change"]) <= TOLERANCE:
+			continue
+		row = dict(group["row"])
+		row["qty_after_transaction"] = group["after"]
+		# A count stays a count (is_count): :func:`_walk` takes its change from the balance before it,
+		# which is now the shelf's, so the change it reads is the count's own.
+		row["actual_qty"] = 0.0 if group["count"] else group["change"]
+		out.append(row)
+	return out
+
+
+def spread(share, places):
+	"""Where on the shelf one job's share of an item can be taken from: ``[(warehouse, qty)]``.
+
+	``places`` is ``[(warehouse, on hand)]`` for the item at each shelf location. The ledger knows how
+	many of an item each job has on the shelf, not which bay its units are in, and any unit of an item
+	is as good as another. So the share is laid over the locations that hold the item, the fullest
+	first (then by name, so the answer is the same every time), never more than a location holds."""
+	left = max(_qty(share), 0.0)
+	held = [(_name(w), _qty(q)) for w, q in places or () if _name(w) and _qty(q) > TOLERANCE]
+	held.sort(key=lambda pair: pair[0])
+	held.sort(key=lambda pair: pair[1], reverse=True)
+	out = []
+	for warehouse, qty in held:
+		if left <= TOLERANCE:
+			break
+		take = min(qty, left)
+		out.append((warehouse, take))
+		left -= take
+	return out
 
 
 # ---------------------------------------------------------------------------
@@ -333,10 +544,15 @@ def move_project(
 	* **A job site back to the shelf**: the site's job. It is still that job's.
 	* **Anywhere else onto the shelf**: the job named. Stock set aside on the shelf belongs to
 	  a job from the moment it lands, so with none named it is refused and asks.
+	* **From one shelf location to another** (v1.853.0, the bays): the job named, else the one job
+	  that holds the item, else none, and never refused. The stock stays on the shelf, and the
+	  shelf is read as one pool (:func:`pool_ledger`), so whose it is does not change either way.
 	"""
 	given = _name(given) or None
 	if not source_is_shelf and not destination_is_shelf:
 		return site_rules.transfer_project(source_site_project, destination_site_project), None
+	if source_is_shelf and destination_is_shelf:
+		return given or sole_holder(holders), None
 	if source_is_shelf:
 		if destination_site_project:
 			return destination_site_project, None
@@ -364,13 +580,14 @@ def move_project(
 def split_totals(bins, site_warehouses=(), shelf=None):
 	"""``(shop, sites, shelf)``: an item's on-hand split three ways. ``bins`` is
 	``[(warehouse, qty), ...]``. The shop's is what a search shows as the total; the other two
-	are named beside it, each as its own place."""
-	shelf = _name(shelf)
+	are named beside it, each as its own place. ``shelf`` is one name or the set of the shelf's
+	locations (:func:`shelf_names`): every bay's stock is on the shelf."""
+	shelf = shelf_names(shelf)
 	sites = set(site_warehouses or ())
 	shop = on_sites = on_shelf = 0.0
 	for warehouse, qty in bins or ():
 		amount = _qty(qty)
-		if shelf and warehouse == shelf:
+		if warehouse in shelf:
 			on_shelf += amount
 		elif warehouse in sites:
 			on_sites += amount
@@ -380,10 +597,10 @@ def split_totals(bins, site_warehouses=(), shelf=None):
 
 
 def not_shop(site_warehouses=(), shelf=None):
-	"""The set of warehouses whose stock is not shop stock: every job site and the shelf."""
+	"""The set of warehouses whose stock is not shop stock: every job site and every location of
+	the shelf (``shelf``: one name or a set)."""
 	out = set(site_warehouses or ())
-	if _name(shelf):
-		out.add(_name(shelf))
+	out.update(shelf_names(shelf))
 	return out
 
 

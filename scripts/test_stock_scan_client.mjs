@@ -2474,6 +2474,14 @@ async function appBinActions() {
 			],
 			["off", "onto", "", "", "", ""]
 		);
+		check(
+			"moveJobMode: from one Project Shelf bay to another asks nothing (v1.853.0): the stock stays on the shelf",
+			[
+				L.moveJobMode({ project_shelf: true, warehouse: "PS1-Bay 1 - SF" }, { project_shelf: true, warehouse: "PS2-Bay 3 - SF" }),
+				L.moveJobMode({ project_shelf: true }, { project_shelf: true, job_site: false }),
+			],
+			["", ""]
+		);
 		const two = [{ project: "PRJ-90001", project_name: "Water Wall", qty: 3 }, { project: "PRJ-90002", project_name: "Lobby", qty: 2 }];
 		check("soleShelfJob: the only job that holds it, never a guess between two", [L.soleShelfJob([two[0]], true), L.soleShelfJob(two, true), L.soleShelfJob([], true), L.soleShelfJob(null, true)], [{ project: "PRJ-90001", project_name: "Water Wall" }, null, null, null]);
 		check("soleShelfJob: a job with nothing left holds nothing", L.soleShelfJob([two[0], { project: "PRJ-90002", qty: 0 }, { project: "PRJ-90003", qty: -2 }], true), { project: "PRJ-90001", project_name: "Water Wall" });

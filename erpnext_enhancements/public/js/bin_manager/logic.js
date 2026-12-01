@@ -349,10 +349,25 @@ function not_bins(boot, location) {
 	const out = (Array.isArray(b.bins) ? b.bins : [])
 		.filter((bin) => bin && bin.warehouse && NOT_BIN_KINDS.includes(bin.kind))
 		.map((bin) => bin.warehouse);
-	if (b.shelf_warehouse) out.push(b.shelf_warehouse);
+	out.push(...shelf_list(b));
 	const loc = location || {};
 	if (loc.warehouse && (loc.project_shelf || loc.job_site)) out.push(loc.warehouse);
 	return out;
+}
+
+// Every location of the Project Shelf the boot names (v1.853.0): shelf_warehouses, the bays under a ticked
+// group included, and shelf_warehouse, the one a boot from before the list names.
+function shelf_list(boot) {
+	const b = boot || {};
+	const out = (Array.isArray(b.shelf_warehouses) ? b.shelf_warehouses : []).filter((w) => !!w);
+	if (b.shelf_warehouse && !out.includes(b.shelf_warehouse)) out.push(b.shelf_warehouse);
+	return out;
+}
+
+// Whether `warehouse` is on the shelf: `shelf` is one name or a list of them.
+function on_shelf(shelf, warehouse) {
+	if (!shelf || !warehouse) return false;
+	return Array.isArray(shelf) ? shelf.includes(warehouse) : shelf === warehouse;
 }
 
 // What the caller may do, from manager_boot. Missing means no. `location` is the bin on screen's read, or
@@ -369,11 +384,13 @@ export function permissions(boot, location) {
 		boneyard: b.boneyard_warehouse || null,
 		boneyard_name: b.boneyard_name || b.boneyard_warehouse || null,
 		// The Project Shelf, when a move onto or off it names its job on this site
-		// (bin_views.shelf_job_moves): else null, and the page moves stock as it always did.
+		// (bin_views.shelf_job_moves): else null, and the page moves stock as it always did. `shelves` is
+		// every location of it (v1.853.0, the bays), the list a move's rule is asked against.
 		shelf: b.shelf_job_moves === true && b.shelf_warehouse ? b.shelf_warehouse : null,
-		// The Project Shelf, when a count there names its jobs (v1.843.0, bin_assignments.count_plan):
-		// else null, and a count is the one it always was.
-		shelf_counts: b.shelf_count_jobs === true && b.shelf_warehouse ? b.shelf_warehouse : null,
+		shelves: b.shelf_job_moves === true ? shelf_list(b) : [],
+		// The Project Shelf's locations, when a count there names its jobs (v1.843.0,
+		// bin_assignments.count_plan): else null, and a count is the one it always was.
+		shelf_counts: b.shelf_count_jobs === true && shelf_list(b).length ? shelf_list(b) : null,
 		// The Project Shelf and the job sites: nothing is put on them (assignable).
 		not_bins: not_bins(b, location),
 	};
@@ -396,10 +413,10 @@ export function assignable(perms, warehouse) {
 // server works out the default (bin_assignments.count_plan, project_shelf_rules.count_split) and checks
 // the person's split again; these only draw it and catch what needs no round trip.
 
-// Whether a count at `warehouse` names its jobs.
+// Whether a count at `warehouse` names its jobs: any location of the Project Shelf (v1.853.0, every bay).
 export function count_names_jobs(perms, warehouse) {
 	const p = perms || {};
-	return !!p.shelf_counts && !!warehouse && p.shelf_counts === warehouse;
+	return on_shelf(p.shelf_counts, warehouse);
 }
 
 // The split a plan starts on: { project: qty } with "" for no job, from the server's default (or a
@@ -458,19 +475,21 @@ export const JOB_REFUSALS = {
  * Whether a move must name a job: "off" (leaving the shelf for a bin or the boneyard), "onto"
  * (going onto the shelf from a bin), or null.
  *
- * `shelf` is permissions(boot).shelf: null on a site that does not ask, and then nothing ever
- * does. `is_site(warehouse)` says whether a place is a job's site. A move between the shelf and
- * a job site names nothing: the site already says whose it is. With the destination not picked
- * yet, a move off the shelf asks (it is dropped again if a site is then picked).
+ * `shelf` is permissions(boot).shelves (every location of the shelf, v1.853.0) or .shelf (one name):
+ * empty or null on a site that does not ask, and then nothing ever does. `is_site(warehouse)` says
+ * whether a place is a job's site. A move between the shelf and a job site names nothing: the site
+ * already says whose it is. Nor does a move between two locations of the shelf (one bay to another):
+ * the stock stays on the shelf, and whose it is does not change. With the destination not picked yet,
+ * a move off the shelf asks (it is dropped again if a site or another bay is then picked).
  */
 export function shelf_move(shelf, from_warehouse, to_warehouse, is_site) {
-	if (!shelf) return null;
+	if (!shelf || (Array.isArray(shelf) && !shelf.length)) return null;
 	const site = typeof is_site === "function" ? is_site : () => false;
-	if (from_warehouse === shelf) {
-		if (to_warehouse === shelf) return null;
+	if (on_shelf(shelf, from_warehouse)) {
+		if (on_shelf(shelf, to_warehouse)) return null;
 		return to_warehouse && site(to_warehouse) ? null : "off";
 	}
-	if (to_warehouse === shelf) return site(from_warehouse) ? null : "onto";
+	if (on_shelf(shelf, to_warehouse)) return site(from_warehouse) ? null : "onto";
 	return null;
 }
 

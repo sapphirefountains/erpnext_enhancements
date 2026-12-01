@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.853.0] - 2026-12-01
+
+### Added
+
+- **The Project Shelf is now a set of locations, so the new bays are part of it** (TASK-2026-03331,
+  ER-2026-1360793). In the week of 2026-11-23 Parker built two groups, `Project Shelf 1` and
+  `Project Shelf 2`, with four bays each, and counted the old `Project Shelf - SF` down to zero so the
+  parts could be recounted into the bays. Until now the app knew one shelf warehouse. A bay showed no
+  Project Shelf badge in the Bin Manager, and the Bin Manager offered Keep, Add existing item and New
+  item there. A count in a bay named no job, and bay stock counted as shop stock.
+  - **What makes a location part of the shelf.** Three things, never a name:
+    - the warehouse `Inventory Scanner Settings.project_shelf_warehouse` names, which is still where a
+      job's purchase lines are received;
+    - every Warehouse ticked **Project Shelf**, a new Check `custom_project_shelf`;
+    - every location under a ticked group, at any depth.
+
+    A bay added to `Project Shelf 1` later is on the shelf at once. A new group (`Project Shelf 3`) needs
+    its tick on the Warehouse form. The tree is walked through each warehouse's parent, as for job sites,
+    not through its `lft`/`rgt`. Those numbers were out of step on production once.
+  - **The shelf is read as one pool** (`project_shelf_rules.pool_ledger`).
+    - A move from one bay to another nets to nothing. No job's share changes, no tag is written, and
+      neither Stock Scan nor the Bin Manager asks for a job.
+    - A count in any bay gets Project Shelf Tags. Its change is split against what the whole shelf holds
+      and every job's claim on the item anywhere on the shelf.
+    - A job's figure, the cap and the over-claim are summed across every location, so a claim is not
+      split or lost when parts move between bays.
+    - **One consequence to know:** which bay a job's units sit in is not on record, so a count down in a
+      bay takes from the oldest delivery anywhere on the shelf. If that is wrong, *Change whose* fixes it.
+  - **Every bay is refused as an item's bin**, the same way the old shelf is. The server refuses the
+    assign, and the Bin Manager hides Keep, Add existing item and New item there.
+  - **Screens.**
+    - The Bin Manager's By project view lays a job's share over the bays that hold the item, fullest
+      first, one row per bay. *Send to job site* moves from that bay.
+    - Where Is This Item lists the shelf once per item: under the bay, or under the shelf with the bays
+      named in *Under*.
+    - Project Materials, Location Contents, the Procurement Tracker, the Reorder Board, the KPI snapshots
+      and the Warehouse Map read the same set.
+  - **A tick that would take the shop's own stock off its books is refused.** A new Warehouse `validate`
+    hook (`project_shelf.check_flag`) refuses the tick on the top of the tree, or on a group holding the
+    Boneyard, the receiving location, the Job Sites group or a job site. It checks only when the tick is
+    turned on.
+  - **Patch `add_project_shelf_locations`.** It creates the Check, then sets it while no warehouse has it
+    yet. The targets are the setting's warehouse and every enabled group named "Project Shelf…". On
+    production that is three ticks: `Project Shelf - SF`, `Project Shelf 1 - SF`, `Project Shelf 2 - SF`.
+    - It writes one column on those three rows (`db.set_value`, no `modified`), and nothing else: no
+      stock, ledger, GL or tag.
+    - Once anything is ticked it writes nothing, so a tick someone removes on purpose is never put back.
+    - It never raises, and it is named in `after_install` for a fresh site.
+  - **What changes on production at deploy.** The bays already hold stock moved there on 2026-11-30.
+    - The moves off the old shelf carried their jobs, so those claims carry over unchanged.
+    - Eight adds to `PS2-Bay 3` named no job (45 units, made before the bays were the shelf). They now read
+      as shelf stock no job claims. The reports and the Bin Manager say so, and nothing guesses a job for
+      them.
+  - **Unchanged on purpose.** A job's purchase lines still default to the setting's warehouse, and the
+    Overhead-line correction still looks only at that one warehouse.
+  - **Compatibility.**
+    - The Bin Manager bundle is at `VERSION` 5 and the page's `BM_SPLIT_LEVEL` is 5. A tab holding the old
+      bundle across the deploy counts without the split, and the server's default names the jobs.
+    - The boot still sends `shelf_warehouse` beside the new `shelf_warehouses`.
+    - `project_shelf.is_shelf` gains an optional `shelves`, and `shelf_stock` gains a `warehouses` key.
+      Both are additive.
+
 ## [1.849.1] - 2026-11-30
 
 ### Fixed

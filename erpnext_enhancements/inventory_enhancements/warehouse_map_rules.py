@@ -627,7 +627,9 @@ def parent_problem(row, name, outside=(), shelf=None):
 	boneyard) is refused rather than turned into a group: ERPNext refuses that change once a
 	place has ever held stock, and doing it from a map would move every item assigned there.
 	``outside`` names the vehicles and job sites, whose places are made where they are managed;
-	``shelf`` is the Project Shelf's warehouse, which gets a sentence of its own.
+	``shelf`` is the Project Shelf's warehouse, or (v1.853.0) the set of its locations, each of which
+	gets a sentence of its own. A group whose locations are the shelf (``Project Shelf 1``) is not
+	in that set: a bay made inside it is on the shelf from the start.
 	"""
 	label = _name_of({name: row}, name) if row is not None else text(name)
 	if row is None:
@@ -639,7 +641,7 @@ def parent_problem(row, name, outside=(), shelf=None):
 		return f"{label} is a Transit warehouse, so nothing can be made inside it."
 	if name in set(outside or ()):
 		return f"{label} is not in the building, so its places are not made from the map."
-	if shelf and name == shelf:
+	if shelf and (name == shelf if isinstance(shelf, str) else name in set(shelf)):
 		return f"{label} is the Project Shelf, the shared shelf where parts wait for their jobs. Nothing is made inside it."
 	if not is_group(row):
 		return (

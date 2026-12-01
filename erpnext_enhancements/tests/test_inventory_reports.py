@@ -1230,7 +1230,8 @@ class TestSharedReads(_Case):
 		)
 		self.assertEqual(rules.shelf_over(rows), (1, 6.0))
 		for query, params, _as_dict in STATE["sql_calls"]:
-			self.assertEqual(params, {"shelf": "Project Shelf - SF"})
+			# v1.853.0: every location of the shelf; one name is a tuple of one.
+			self.assertEqual(params, {"shelves": ("Project Shelf - SF",)})
 			self.assertNotIn("in %(items)s", query)
 		ledger = next(q for q, _p, _d in STATE["sql_calls"] if "tabStock Ledger Entry" in q)
 		# A row with no Project is not a claim; what it leaves is the gap to tabBin.
@@ -1988,7 +1989,7 @@ class TestWhereIsThisItem(_Case):
 	def test_the_last_movement_is_the_newest_row_and_creation_breaks_a_tie(self):
 		self.patched.restore()
 		_answer_sql(
-			"where is_cancelled = 0 and warehouse = %(shelf)s",
+			"where is_cancelled = 0 and warehouse in %(shelves)s",
 			[
 				{
 					"item_code": "A",
@@ -2020,7 +2021,8 @@ class TestWhereIsThisItem(_Case):
 		self.assertEqual(by_place[("A", "Bin A-1 - SF")]["voucher_no"], "SE-2")
 		self.assertEqual(by_job[("A", "JOB-1")]["voucher_no"], "PR-1")
 		self.assertEqual(len(STATE["sql_calls"]), 2)
-		self.assertEqual(STATE["sql_calls"][1][1], {"items": ("A",), "shelf": "Project Shelf - SF"})
+		# v1.853.0: every location of the shelf; one name is a tuple of one.
+		self.assertEqual(STATE["sql_calls"][1][1], {"items": ("A",), "shelves": ("Project Shelf - SF",)})
 		STATE["sql_calls"].clear()
 		where_item.last_movements(None, None)
 		self.assertEqual(len(STATE["sql_calls"]), 1)

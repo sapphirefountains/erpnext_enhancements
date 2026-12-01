@@ -4578,6 +4578,17 @@ jobs:
       # run on test_project_shelf's frappe stub (reused, so its own step). unittest classes.
       - name: The Project Shelf's counts name their jobs (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_project_shelf_counts -v
+      # The Project Shelf is a set of locations (v1.853.0, TASK-2026-03331): the setting's warehouse, every
+      # Warehouse ticked Project Shelf, and every location under a ticked group (production's bays under Project
+      # Shelf 1 and 2). If this fails, a bay could be offered as an item's bin, its stock could count as the shop's,
+      # a count there could name no job, a move between two bays could change whose the parts are or be refused
+      # for want of a job, a job's share or cap could be read from one bay instead of the whole shelf, a tick on
+      # the top of the tree could take the shop's stock off its books, or the patch could tick over a removed tick,
+      # write anything but the tick, or abort the deploy. project_shelf_rules.py runs directly; project_shelf.py,
+      # bin_assignments.py, api/stock_scan.py and the patch run on test_project_shelf's frappe stub (reused, so its
+      # own step). unittest classes.
+      - name: The Project Shelf's locations (the bays) (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_project_shelf_locations -v
       # The Inventory Room swap (v1.823.0, patches/swap_inventory_room_names.py, the owner's 2026-11-17 decision): the leaf
       # Inventory Room becomes Receiving, then the group Inventory becomes Inventory Room. If this fails, the group could be
       # renamed while the room still held its name (two warehouses merged, or the room's stock, defaults and filters landing

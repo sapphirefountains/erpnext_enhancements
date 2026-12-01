@@ -1248,6 +1248,8 @@ def _install():
 
 	shelf = types.ModuleType("erpnext_enhancements.inventory_enhancements.project_shelf")
 	shelf.warehouse = lambda: STATE["shelf"]
+	# v1.853.0: every location of the shelf; here the one the setting names.
+	shelf.warehouses = lambda: frozenset({STATE["shelf"]}) if STATE["shelf"] else frozenset()
 
 	for attr, module in (
 		("bin_assignments", assignments),
@@ -2412,7 +2414,14 @@ class TestTheFiles(unittest.TestCase):
 						events[key.value] = ast.literal_eval(value)
 		module = "erpnext_enhancements.inventory_enhancements.warehouse_map_files."
 		self.assertEqual(events["File"]["validate"], module + "refuse_public_file")
-		self.assertEqual(events["Warehouse"], {"after_rename": module + "follow_warehouse_rename"})
+		self.assertEqual(
+			events["Warehouse"],
+			{
+				"after_rename": module + "follow_warehouse_rename",
+				# v1.853.0: a Project Shelf tick is refused where it would take the shop's stock off its books.
+				"validate": "erpnext_enhancements.inventory_enhancements.project_shelf.check_flag",
+			},
+		)
 		for name in ("refuse_public_file", "follow_warehouse_rename", "has_visible_map"):
 			self.assertTrue(callable(getattr(files, name)), name)
 

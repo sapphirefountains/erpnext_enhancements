@@ -1698,8 +1698,15 @@ doc_events = {
 	# rename rewrites Link fields and does not reach text, so this rewrites the lines that name the
 	# renamed warehouse. It cannot raise: it must never be the reason a rename failed. The only
 	# write is to the map's own rows. See inventory_enhancements/warehouse_map_files.py.
+	#
+	# Project Shelf locations (v1.853.0): a Warehouse ticked Project Shelf (custom_project_shelf) is part of
+	# the shelf, and a ticked group brings every location under it. Shelf stock is not shop stock, so a tick
+	# on the top of the tree or on a group holding the Boneyard, the receiving location or a job site would
+	# take the shop's own stock off its books at once: validate refuses it, only when the tick is turned on.
+	# See inventory_enhancements/project_shelf.py (check_flag) and project_shelf_rules.flag_problem.
 	"Warehouse": {
 		"after_rename": "erpnext_enhancements.inventory_enhancements.warehouse_map_files.follow_warehouse_rename",
+		"validate": "erpnext_enhancements.inventory_enhancements.project_shelf.check_flag",
 	},
 	# knowledge_base (WI-080 PR 3, v1.555.0): no typed text about a DRAFT is kept outside the
 	# draft. A System Manager reads every Comment and every ToDo on the site (v16 comment.json's
@@ -2981,6 +2988,10 @@ after_install = [
 	# Only the field: the group and the setting wait for a real warehouse tree, which a fresh
 	# site does not have (the patch's own steps skip without Inventory - SF). Never raises.
 	"erpnext_enhancements.patches.add_job_sites_warehouse.install_field",
+	# Project Shelf locations (v1.853.0): Warehouse.custom_project_shelf, the tick that makes a location
+	# (or every location under a group) part of the Project Shelf. Same reason -- the patch never runs on
+	# a fresh site. Only the field: a fresh site has no shelf to tick. Never raises.
+	"erpnext_enhancements.patches.add_project_shelf_locations.install_field",
 	# portal hardening (v1.755.0): the same callable as the after_migrate entry below, so a fresh
 	# site does not serve ERPNext's stock web forms tasks, issues and addresses (or their portal
 	# menu rows) until its first migrate. ERPNext installs first, so the forms exist. Never raises.

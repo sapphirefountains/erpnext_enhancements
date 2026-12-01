@@ -69,8 +69,9 @@ def _shelf_module():
 
 
 def shelf_warehouse():
-	"""The Project Shelf warehouse, or ``None`` when the site has none set. The Project Shelf
-	module's own answer (an enabled leaf named by the setting) when that module is here."""
+	"""The Project Shelf warehouse a job's lines are received to, or ``None`` when the site has none
+	set. The Project Shelf module's own answer (an enabled leaf named by the setting) when that
+	module is here. **Not every location of the shelf** since v1.853.0: :func:`shelf_warehouses`."""
 	module = _shelf_module()
 	if module is not None:
 		try:
@@ -78,6 +79,20 @@ def shelf_warehouse():
 		except Exception:
 			return None
 	return _setting(SHELF_FIELD)
+
+
+def shelf_warehouses():
+	"""Every location of the Project Shelf, as a frozenset (v1.853.0): the receiving shelf, every
+	warehouse ticked Project Shelf and every location under a ticked group
+	(``project_shelf.warehouses``). The receiving shelf alone on a site without that module."""
+	module = _shelf_module()
+	if module is not None:
+		try:
+			return frozenset(module.warehouses())
+		except Exception:
+			pass
+	shelf = shelf_warehouse()
+	return frozenset({shelf}) if shelf else frozenset()
 
 
 def _returns(project):
@@ -218,18 +233,29 @@ def places_for(project, item_codes=None):
 	project = _name(project)
 	if not project:
 		return {"items": {}, "shelf": None, "sites": []}
-	shelf = shelf_warehouse()
+	# Every location of the Project Shelf is one place here (v1.853.0): the job's share is the whole
+	# shelf's, and which bay holds its units is not something the ledger says. So the shelf's rows and
+	# on-hand are filed under one name, the receiving shelf when it is one of them, and a move between
+	# two bays nets to nothing.
+	shelves = shelf_warehouses()
+	receiving = shelf_warehouse()
+	shelf = receiving if receiving and receiving in shelves else (min(shelves) if shelves else None)
 	boneyard = boneyard_warehouse()
 	own, every = _sites(project)
 	ledger = ledger_rows(project)
+	if shelf:
+		ledger = [dict(row, warehouse=shelf) if row["warehouse"] in shelves else row for row in ledger]
 
-	warehouses = {row["warehouse"] for row in ledger if row["warehouse"]} | own
-	on_hand = _on_hand(warehouses)
+	warehouses = {row["warehouse"] for row in ledger if row["warehouse"]} | own | set(shelves)
+	on_hand = {}
+	for (item_code, warehouse), qty in _on_hand(warehouses).items():
+		key = (item_code, shelf if shelf and warehouse in shelves else warehouse)
+		on_hand[key] = on_hand.get(key, 0.0) + float(qty or 0)
 	names = _warehouse_names(warehouses)
 
 	def kind_of(warehouse):
 		return rules.warehouse_kind(
-			warehouse, shelf=shelf, boneyard=boneyard, own_sites=own, all_sites=every
+			warehouse, shelf=shelves or shelf, boneyard=boneyard, own_sites=own, all_sites=every
 		)
 
 	by_item = {}

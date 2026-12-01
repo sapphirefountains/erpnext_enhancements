@@ -27,7 +27,11 @@ import { Controller } from "./bin_manager/controller.js";
 // open across the deploy draws the page without the link instead of throwing on the click.
 // 4 since v1.843.0 (count_names_jobs, split_*, Controller.count_plan / count_whose): a count at the
 // Project Shelf names its jobs. The page draws the split only on a copy at that level (BM_SPLIT_LEVEL).
-const VERSION = 4;
+// 5 since v1.853.0: the Project Shelf is a set of locations (the bays). permissions().shelf_counts and
+// .shelves are lists, a move between two bays asks for no job, and a By project shelf row is sent from its
+// own bay. Signatures are unchanged, so BM_SPLIT_LEVEL stays 4; the bump makes a newer copy replace an
+// older one already installed in a tab.
+const VERSION = 5;
 
 try {
 	if (typeof window !== "undefined" && !(window.sf_bin_manager && window.sf_bin_manager.version >= VERSION)) {

@@ -213,15 +213,19 @@ def decorate(bins):
 	``unassigned_items`` (0 at a place nothing is ever assigned to) and, for a caller who may see
 	it, ``stock_value``.
 
-	Returned: ``shelf_warehouse`` / ``shelf_name``, ``job_sites`` (whether sites are set up),
-	``can_see_value``, and ``shelf_job_moves`` (:func:`shelf_job_moves`: whether the page asks
-	which job a move onto or off the Project Shelf is for, and sends it).
+	Returned: ``shelf_warehouse`` / ``shelf_name``, ``shelf_warehouses`` (v1.853.0: every location of
+	the shelf among the bins, the bays under a ticked group included), ``job_sites`` (whether sites are
+	set up), ``can_see_value``, and ``shelf_job_moves`` (:func:`shelf_job_moves`: whether the page asks
+	which job a move onto or off the Project Shelf is for, and sends it). ``shelf_warehouse`` stays the
+	receiving shelf for a page bundle older than the list.
 
 	Nothing is kept at the Project Shelf, a job site or the boneyard as an item's bin, so
 	``assigned_items`` and ``missing_items`` are 0 there whatever Putaway Rules are left over
 	from before (production's shelf was ``Stores``, with 54 of them).
 	"""
-	shelf = project_stock.shelf_warehouse()
+	receiving = project_stock.shelf_warehouse()
+	shelves = _quietly(project_stock.shelf_warehouses, frozenset())
+	shelf = shelves or receiving
 	# The boot has already decided which bin is the boneyard (set, and not disabled): one answer.
 	boneyard = next((row["warehouse"] for row in bins if row.get("is_boneyard")), None)
 	site_map = _quietly(job_sites.site_map, {})
@@ -233,6 +237,7 @@ def decorate(bins):
 	value = can_see_value()
 
 	shelf_name = None
+	on_shelf = []
 	for row in bins:
 		name = row["warehouse"]
 		kind = place_rules.warehouse_kind(
@@ -240,7 +245,9 @@ def decorate(bins):
 		)
 		row["kind"] = kind
 		if kind == place_rules.KIND_SHELF:
-			shelf_name = row.get("warehouse_name") or name
+			on_shelf.append(name)
+			if name == receiving:
+				shelf_name = row.get("warehouse_name") or name
 		project = site_map.get(name)
 		if project:
 			info = _project_payload(projects.get(project), project)
@@ -260,8 +267,12 @@ def decorate(bins):
 		row["unassigned_items"] = cint(count.get("unassigned_items")) if keeps else 0
 		if value:
 			row["stock_value"] = flt(count.get("stock_value"))
+	pool = receiving if receiving in on_shelf else (min(on_shelf) if on_shelf else None)
+	if on_shelf and not shelf_name:
+		shelf_name = _("Project Shelf")
 	return {
-		"shelf_warehouse": shelf if shelf_name else None,
+		"shelf_warehouse": pool,
+		"shelf_warehouses": sorted(on_shelf),
 		"shelf_name": shelf_name,
 		"job_sites": bool(_quietly(job_sites.enabled, False)),
 		"can_see_value": value,
@@ -353,6 +364,54 @@ def _on_hand_rows(warehouse):
 	return out
 
 
+def _shelf_rows_by_place(items, shelves, shelf_row):
+	"""One job's shelf items, each on the shelf location it can be sent from (v1.853.0).
+
+	The job's share of an item is the whole shelf's (``project_shelf.shelf_stock``); which bay its units
+	are in is not something the ledger says, and any unit of an item is as good as another. So the share
+	is laid over the locations that hold the item, the fullest first (``project_shelf_rules.spread``):
+	one row per location, each with ``warehouse`` and ``warehouse_name``, its ``qty`` never more than
+	that location holds, so "Send to job site" moves from a bay that has the units. ``recorded`` (the
+	job's balance on the records, above ``qty`` when the shelf holds less) stays on the first row, less
+	what the other rows show. A shelf of one location gives the rows as they were, on that location."""
+	from erpnext_enhancements.inventory_enhancements import project_shelf_rules
+
+	try:
+		from erpnext_enhancements.inventory_enhancements import project_shelf
+	except ImportError:
+		# A site whose code has no Project Shelf module: one location, as before.
+		project_shelf = None
+	names = {}
+	out = []
+	for item in items or ():
+		try:
+			many = project_shelf is not None and len(shelves or ()) > 1
+			places = project_shelf.places(item["item_code"], shelves) if many else []
+		except Exception:
+			places = []
+		spread = project_shelf_rules.spread(item.get("qty"), places)
+		if len(spread) <= 1:
+			warehouse = spread[0][0] if spread else shelf_row.name
+			names.setdefault(warehouse, None)
+			out.append({**item, "warehouse": warehouse})
+			continue
+		recorded = item.get("recorded")
+		for index, (warehouse, qty) in enumerate(spread):
+			names.setdefault(warehouse, None)
+			row = {**item, "warehouse": warehouse, "qty": qty, "recorded": None}
+			if index == 0 and recorded is not None:
+				row["recorded"] = flt(recorded) - sum(other for _w, other in spread[1:])
+			out.append(row)
+	if names:
+		for found in frappe.get_all(
+			"Warehouse", filters={"name": ["in", list(names)]}, fields=["name", "warehouse_name"]
+		):
+			names[found.name] = found.warehouse_name or found.name
+	for row in out:
+		row["warehouse_name"] = names.get(row["warehouse"]) or row["warehouse"]
+	return out
+
+
 def _send_refusal(project, has_site, site_closed):
 	"""Why material cannot be sent to this job's site from the page, as a sentence, or ``None``.
 	The same judgements ``job_sites.ensure_site`` and ``refuse_send`` make when the move is tried,
@@ -433,13 +492,16 @@ def project_view(project):
 		row_for_rules = None
 
 	shelf = project_stock.shelf_warehouse()
+	shelves = _quietly(project_stock.shelf_warehouses, frozenset())
+	if not shelf and shelves:
+		shelf = min(shelves)
 	shelf_row = scan._warehouse(shelf) if shelf else None
 	shelf_out = None
 	if shelf_row and not cint(shelf_row.disabled) and not cint(shelf_row.is_group):
 		shelf_out = {
 			"warehouse": shelf_row.name,
 			"warehouse_name": shelf_row.warehouse_name or shelf_row.name,
-			"items": project_stock.shelf_stock(name),
+			"items": _shelf_rows_by_place(project_stock.shelf_stock(name), shelves, shelf_row),
 		}
 
 	site_out = None
@@ -539,7 +601,8 @@ def problems():
 	not disabled only.
 	"""
 	scan._check_access()
-	shelf = project_stock.shelf_warehouse()
+	shelves = _quietly(project_stock.shelf_warehouses, frozenset())
+	shelf = project_stock.shelf_warehouse() or (min(shelves) if shelves else None)
 	boneyard = project_stock.boneyard_warehouse()
 	site_map = _quietly(job_sites.site_map, {})
 	sites = _quietly(lambda: set(job_sites.site_warehouses()), set()) | set(site_map)
@@ -555,9 +618,9 @@ def problems():
 		""",
 		as_dict=True,
 	)
-	# Nothing is kept at a job site, the boneyard or the Project Shelf as an item's bin, so a
-	# rule left over there (the shelf was once Stores) is not an empty bin to restock.
-	skip = sites | {shelf, boneyard}
+	# Nothing is kept at a job site, the boneyard or any location of the Project Shelf as an item's
+	# bin, so a rule left over there (the shelf was once Stores) is not an empty bin to restock.
+	skip = sites | {shelf, boneyard} | set(shelves)
 	assigned_empty = [
 		{
 			"warehouse": row.warehouse,

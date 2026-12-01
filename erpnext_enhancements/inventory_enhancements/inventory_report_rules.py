@@ -178,15 +178,25 @@ KINDS = (KIND_SHOP, KIND_SHELF, KIND_SITE, KIND_VEHICLE, KIND_BONEYARD)
 HOLDING_KINDS = frozenset({KIND_SHELF, KIND_SITE, KIND_BONEYARD})
 
 
+def on_shelf(warehouse, shelf):
+	"""Whether ``warehouse`` is on the Project Shelf: ``shelf`` is its one warehouse or (v1.853.0) the
+	set of its locations, the bays under a ticked group included."""
+	if not warehouse or not shelf:
+		return False
+	if isinstance(shelf, str):
+		return warehouse == shelf
+	return warehouse in shelf
+
+
 def place_kind(warehouse, shelf=None, sites=(), boneyard=None, vehicles=()):
 	"""What kind of place ``warehouse`` is. A job site wins over everything (a site is a site
-	wherever somebody moved it in the tree), then the Project Shelf, the Boneyard, a vehicle, and
-	anything else is the shop."""
+	wherever somebody moved it in the tree), then the Project Shelf (any of its locations), the
+	Boneyard, a vehicle, and anything else is the shop."""
 	if not warehouse:
 		return KIND_SHOP
 	if warehouse in sites:
 		return KIND_SITE
-	if shelf and warehouse == shelf:
+	if on_shelf(warehouse, shelf):
 		return KIND_SHELF
 	if boneyard and warehouse == boneyard:
 		return KIND_BONEYARD
@@ -839,3 +849,51 @@ def job_site_summary(rows):
 		"value": sum(_num(r.get("value")) for r in rows),
 		"oldest_days": max(ages) if ages else None,
 	}
+
+
+def pool_shelf_places(places, shelves, pool, names=None):
+	"""One place per item for the whole Project Shelf (v1.853.0), for *Where Is This Item*.
+
+	``places`` is ``{(item_code, warehouse): bin row}`` (``actual_qty``, ``ordered_qty``,
+	``stock_value``); ``shelves`` every location of the shelf; ``pool`` the name the shelf's rows are
+	filed under (the receiving shelf). The jobs' shares of an item are the whole shelf's, so the
+	shelf's rows for an item are worked out once: every shelf location's row for it is folded into one
+	place at ``pool``, its quantities added, and ``held_in`` names the locations that hold it, in
+	natural order (``PS2-Bay 3, PS2-Bay 4``), for the *Under* column. Where only one location holds the
+	item, the place is filed under that location instead, so the row's Location is the bay to walk to.
+	Other places are returned as they are."""
+	shelves = set(shelves or ())
+	names = names or {}
+	if not shelves or not pool:
+		return dict(places or {})
+	out = {}
+	folded = {}
+	for (code, warehouse), row in (places or {}).items():
+		if warehouse not in shelves:
+			out[(code, warehouse)] = row
+			continue
+		folded.setdefault(code, []).append((warehouse, row))
+	for code, rows in folded.items():
+		holding = [
+			w
+			for w, row in rows
+			if _num(row.get("actual_qty")) > TOLERANCE or _num(row.get("ordered_qty")) > TOLERANCE
+		]
+		holding.sort(key=lambda w: _natural(names.get(w) or w))
+		home = holding[0] if len(holding) == 1 else pool
+		out[(code, home)] = {
+			"item_code": code,
+			"warehouse": home,
+			"actual_qty": sum(_num(row.get("actual_qty")) for _w, row in rows),
+			"ordered_qty": sum(_num(row.get("ordered_qty")) for _w, row in rows),
+			"stock_value": sum(_num(row.get("stock_value")) for _w, row in rows),
+			"held_in": ", ".join(names.get(w) or w for w in holding) if len(holding) > 1 else "",
+		}
+	return out
+
+
+def _natural(text):
+	"""A sort key that puts ``Bay 2`` before ``Bay 10``."""
+	import re
+
+	return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", str(text or ""))]

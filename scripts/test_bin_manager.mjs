@@ -1650,7 +1650,7 @@ test("job sites: one row per site, live jobs first, with totals and what wants d
 test("by project: the two places, and which way each row moves", () => {
 	const perms = logic.permissions(VIEW_BOOT);
 	const s = views.project_sections(PROJECT_VIEW, perms);
-	check("shelf rows are the job's share, shaped for the Move dialog", s.shelf.rows, [{ item_code: "PDT-0001", item_name: "PUMP, 1 HP", stock_uom: "Unit", on_hand: 6, value: null, recorded: null }]);
+	check("shelf rows are the job's share, shaped for the Move dialog", s.shelf.rows, [{ item_code: "PDT-0001", item_name: "PUMP, 1 HP", stock_uom: "Unit", on_hand: 6, value: null, recorded: null, warehouse: null, warehouse_name: null }]);
 	// The Project Shelf module's balance is by the job on each ledger row; where the shelf holds less,
 	// the row is what can be handed over, and says what the records say.
 	const short = Object.assign({}, PROJECT_VIEW, { shelf: Object.assign({}, PROJECT_VIEW.shelf, { items: [{ item_code: "PDT-0001", item_name: "PUMP, 1 HP", stock_uom: "Unit", qty: 2, recorded: 6 }] }) });
@@ -2408,7 +2408,7 @@ const typeQty = async (d, qty) => {
 
 test("whose a count is: the split's pure pieces", () => {
 	const perms = logic.permissions(SHELF_COUNT_BOOT);
-	check("the capability comes from the boot, with a shelf", [perms.shelf_counts, logic.permissions(SHELF_BOOT).shelf_counts], [SHELF, null]);
+	check("the capability comes from the boot, with a shelf", [perms.shelf_counts, logic.permissions(SHELF_BOOT).shelf_counts], [[SHELF], null]);
 	check("only at the shelf", [logic.count_names_jobs(perms, SHELF), logic.count_names_jobs(perms, BIN_A), logic.count_names_jobs(logic.permissions(SHELF_BOOT), SHELF)], [true, false, false]);
 	const full = Object.assign({}, perms, { can_count: true });
 	check("Change whose on a shelf row, for whoever may count", logic.row_actions({ on_hand: 0 }, full, SHELF).includes("whose"), true);
@@ -2532,6 +2532,56 @@ test("the bundle's level and the page's are one number", () => {
 });
 
 // ------------------------------------------------------------------ run
+
+// v1.853.0: the Project Shelf is a set of locations. Production's bays sit in two groups, Project Shelf 1 and 2, and
+// bin_views.decorate marks each one project_shelf and lists them all in shelf_warehouses.
+const BAY_1 = "PS1-Bay 1 - SF";
+const BAY_2 = "PS2-Bay 3 - SF";
+const BAYS_BOOT = Object.assign({}, SHELF_COUNT_BOOT, {
+	shelf_warehouses: [BAY_1, SHELF, BAY_2],
+	bins: VIEW_BOOT.bins.concat([
+		{ warehouse: BAY_1, warehouse_name: "PS1-Bay 1", trail: "Project Shelf 1", kind: "project_shelf", on_hand_items: 1, assigned_items: 0, missing_items: 0, unassigned_items: 0 },
+		{ warehouse: BAY_2, warehouse_name: "PS2-Bay 3", trail: "Project Shelf 2", kind: "project_shelf", on_hand_items: 2, assigned_items: 0, missing_items: 0, unassigned_items: 0 },
+	]),
+});
+
+test("project shelf bays: every bay is the shelf for counts, moves and assigns", () => {
+	const perms = logic.permissions(BAYS_BOOT);
+	const is_site = (w) => w === SITE;
+	check("the shelf's locations come from the boot's list", [perms.shelves, perms.shelf_counts], [[BAY_1, SHELF, BAY_2], [BAY_1, SHELF, BAY_2]]);
+	check("a count names its jobs at every bay, and nowhere else", [BAY_1, BAY_2, SHELF, BIN_A].map((w) => logic.count_names_jobs(perms, w)), [true, true, true, false]);
+	check("bay to bay asks for no job: whose it is does not change", [logic.shelf_move(perms.shelves, BAY_1, BAY_2, is_site), logic.shelf_move(perms.shelves, SHELF, BAY_1, is_site)], [null, null]);
+	check("a bay to a bin is a move off the shelf", logic.shelf_move(perms.shelves, BAY_2, BIN_A, is_site), "off");
+	check("a bin onto a bay is a move onto the shelf", logic.shelf_move(perms.shelves, BIN_A, BAY_1, is_site), "onto");
+	check("a bay to the job's site names nothing", [logic.shelf_move(perms.shelves, BAY_1, SITE, is_site), logic.shelf_move(perms.shelves, SITE, BAY_2, is_site)], [null, null]);
+	check("one name still works as before", logic.shelf_move(SHELF, SHELF, BIN_A, is_site), "off");
+	check("an empty list asks nothing", logic.shelf_move([], BAY_1, BIN_A, is_site), null);
+	check("nothing is put on a bay as its bin", [BAY_1, BAY_2, SHELF, BIN_A].map((w) => logic.assignable(perms, w)), [false, false, false, true]);
+	check("no Keep, Add existing item or New item at a bay", [logic.row_actions({ on_hand: 2, undecided: true }, perms, BAY_2).includes("keep"), logic.bin_actions(perms, BAY_1)], [false, []]);
+	// A boot from before the list (no shelf_warehouses) still marks the bays by their kind.
+	const old_list = logic.permissions(Object.assign({}, BAYS_BOOT, { shelf_warehouses: undefined }));
+	check("a boot without the list: the kinds still refuse the bays", [logic.assignable(old_list, BAY_1), old_list.shelf_counts], [false, [SHELF]]);
+	// The bin on screen answers for itself when the boot's kinds could not be read.
+	const bare = logic.permissions(Object.assign({}, BOOT, { shelf_warehouse: SHELF }), { warehouse: BAY_2, project_shelf: true });
+	check("the bin on screen says it is the shelf", logic.assignable(bare, BAY_2), false);
+});
+
+test("project shelf bays: By project sends each row from the bay it is in", () => {
+	const perms = logic.permissions(BAYS_BOOT);
+	const view = Object.assign({}, PROJECT_VIEW, {
+		shelf: Object.assign({}, PROJECT_VIEW.shelf, {
+			items: [
+				{ item_code: "PDT-0001", item_name: "PUMP, 1 HP", stock_uom: "Unit", qty: 4, recorded: 7, warehouse: BAY_2, warehouse_name: "PS2-Bay 3" },
+				{ item_code: "PDT-0001", item_name: "PUMP, 1 HP", stock_uom: "Unit", qty: 2, recorded: null, warehouse: BAY_1, warehouse_name: "PS1-Bay 1" },
+			],
+		}),
+	});
+	const rows = views.project_sections(view, perms).shelf.rows;
+	check("one row per bay, each with its place", rows.map((r) => [r.on_hand, r.warehouse, r.warehouse_name, r.recorded]), [[4, BAY_2, "PS2-Bay 3", 7], [2, BAY_1, "PS1-Bay 1", null]]);
+	check("each is sent from its own bay", rows.map((r) => views.project_move("to_site", view, r).from_warehouse), [BAY_2, BAY_1]);
+	check("a row naming no bay is sent from the shelf, as before", views.project_move("to_site", view, { item_code: "PDT-0001" }).from_warehouse, SHELF);
+	check("leftovers come back to the shelf's own warehouse", views.project_move("to_shelf", view, rows[0]), { from_warehouse: SITE, to_warehouse: SHELF, needs_site: false });
+});
 
 for (const { name, fn } of tests) {
 	const before = failures;

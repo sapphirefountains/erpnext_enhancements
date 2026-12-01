@@ -125,10 +125,12 @@ def setUpModule():
 		if "from `tabStock Ledger Entry`" in text:
 			if STATE.get("ledger_fails"):
 				raise RuntimeError("the ledger could not be read")
+			# project_shelf._ledger reads every location of the shelf (v1.853.0: ``warehouses``).
+			wanted = values.get("warehouses") or (values.get("warehouse"),)
 			rows = [
-				r
+				dict(r, warehouse=r.get("warehouse", SHELF))
 				for r in STATE.get("ledger", [])
-				if r.get("warehouse", SHELF) == values["warehouse"]
+				if r.get("warehouse", SHELF) in wanted
 				and (not values.get("item_code") or r["item_code"] == values["item_code"])
 			]
 			return [base._dict(r) for r in rows]
@@ -157,12 +159,12 @@ def setUpModule():
 					)
 				)
 			return rows
-		if text.startswith("select item_code, actual_qty, valuation_rate from `tabBin` where warehouse = %(shelf)s"):
-			# inventory_report_data._shelf_bins: what is on the shelf, and at what rate.
+		if text.startswith("select item_code, actual_qty, valuation_rate from `tabBin` where warehouse in %(shelves)s"):
+			# inventory_report_data._shelf_bins: what is on the shelf (every location, v1.853.0), and at what rate.
 			return [
 				base._dict(item_code=b["item_code"], actual_qty=b.get("actual_qty"), valuation_rate=b.get("valuation_rate") or 2.0)
 				for b in base._table("Bin").values()
-				if b["warehouse"] == values["shelf"] and (not values.get("items") or b["item_code"] in values["items"])
+				if b["warehouse"] in values["shelves"] and (not values.get("items") or b["item_code"] in values["items"])
 			]
 		if text.startswith("select d.name, d.parent, i.is_stock_item, i.disabled from `tabItem Default` d"):
 			# The patch's sixth step: every Item Default of an Item that names the shelf.
@@ -3056,7 +3058,11 @@ class TestWiring(unittest.TestCase):
 		tree = ast.parse((APP / "inventory_enhancements" / "project_shelf.py").read_text(encoding="utf-8"))
 		functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
 		self.assertEqual([a.arg for a in functions["warehouse"].args.args], [])
-		self.assertEqual([a.arg for a in functions["is_shelf"].args.args], ["name"])
+		# v1.853.0 adds an optional ``shelves`` (a warehouses() answer for a loop) and warehouses() itself:
+		# both additive, so a caller of the one-argument form is unchanged.
+		self.assertEqual([a.arg for a in functions["is_shelf"].args.args], ["name", "shelves"])
+		self.assertEqual([ast.unparse(d) for d in functions["is_shelf"].args.defaults], ["None"])
+		self.assertEqual([a.arg for a in functions["warehouses"].args.args], [])
 		self.assertEqual([a.arg for a in functions["not_shop_warehouses"].args.args], [])
 		stock = functions["shelf_stock"].args
 		self.assertEqual([a.arg for a in stock.args], ["project", "item_code"])
@@ -3067,7 +3073,9 @@ class TestWiring(unittest.TestCase):
 			if isinstance(node, ast.Return) and isinstance(node.value, ast.Dict)
 			for key in node.value.keys
 		}
-		self.assertEqual(returned, {"warehouse", "rows", "projects", "untagged", "untagged_movements", "exact"})
+		self.assertEqual(
+			returned, {"warehouse", "warehouses", "rows", "projects", "untagged", "untagged_movements", "exact"}
+		)
 
 	def test_this_suite_has_its_own_ci_step(self):
 		self.assertIn("python -m unittest erpnext_enhancements.tests.test_project_shelf -v", CI.read_text(encoding="utf-8"))

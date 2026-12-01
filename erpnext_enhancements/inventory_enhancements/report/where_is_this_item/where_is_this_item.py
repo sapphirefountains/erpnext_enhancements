@@ -193,9 +193,10 @@ def bin_rows(item_codes):
 def last_movements(item_codes, shelf=None):
 	"""The newest live ledger row per place: ``({(item, warehouse): row}, {(item, project): row})``.
 
-	The second map is for the Project Shelf, by the job each row carries. One grouped pass finds
-	each pair's newest ``posting_datetime``; the join reads those rows back, and the newest
-	``creation`` wins among rows posted at the same moment.
+	The second map is for the Project Shelf, by the job each row carries, across every location of the
+	shelf (``shelf``: one name or, since v1.853.0, the set of them). One grouped pass finds each pair's
+	newest ``posting_datetime``; the join reads those rows back, and the newest ``creation`` wins among
+	rows posted at the same moment.
 	"""
 	by_place, by_job = {}, {}
 	parts = [None] if item_codes is None else data.chunks(item_codes)
@@ -229,13 +230,13 @@ def last_movements(item_codes, shelf=None):
 			join (
 				select item_code, coalesce(project, '') as project, max(posting_datetime) as stamp
 				from `tabStock Ledger Entry`
-				where is_cancelled = 0 and warehouse = %(shelf)s {item_clause}
+				where is_cancelled = 0 and warehouse in %(shelves)s {item_clause}
 				group by item_code, coalesce(project, '')
 			) m on m.item_code = s.item_code and m.project = coalesce(s.project, '')
 				and m.stamp = s.posting_datetime
-			where s.is_cancelled = 0 and s.warehouse = %(shelf)s
+			where s.is_cancelled = 0 and s.warehouse in %(shelves)s
 			""",
-			{**params, "shelf": shelf},
+			{**params, "shelves": data.shelf_names(shelf) or ("",)},
 			as_dict=True,
 		)
 		_newest(by_job, found, lambda r: (r.get("item_code"), r.get("project") or ""))
@@ -266,8 +267,9 @@ def get_rows(filters, where):
 		)
 	shelf_shares = {}
 	over_items, over_units = 0, 0.0
+	shelves = where.get("shelves") or where.shelf
 	if where.shelf:
-		every = data.shelf_stock_by_project(where.shelf, item_codes=item_codes)
+		every = data.shelf_stock_by_project(shelves, item_codes=item_codes)
 		over_items, over_units = rules.shelf_over(every)
 		for share in every:
 			# A job whose whole claim has left holds nothing here: its over-claim is in the note.
@@ -282,16 +284,27 @@ def get_rows(filters, where):
 
 	items = data.item_info(codes)
 	rules_by_item, defaults_by_item = data.assignments(codes)
-	by_place, by_job = last_movements(item_codes, where.shelf)
+	by_place, by_job = last_movements(item_codes, shelves)
 
 	places = {(row.get("item_code"), row.get("warehouse")): row for row in bins}
+	# Every location of the shelf is one place per item (v1.853.0): the jobs' shares are the whole
+	# shelf's, so they are listed once, under the bay that holds the item or, when several do, under
+	# the shelf with the bays named in Under.
+	places = rules.pool_shelf_places(places, data.shelf_names(shelves), where.shelf, where.names)
+	pooled = {code for code, warehouse in places if data.kind_of(warehouse, where) == rules.KIND_SHELF}
 	for code in shelf_shares:
-		places.setdefault((code, where.shelf), {"item_code": code, "warehouse": where.shelf})
+		if code not in pooled:
+			places.setdefault((code, where.shelf), {"item_code": code, "warehouse": where.shelf})
+			pooled.add(code)
 	if over_items:
 		notes.append(_(SHORT_SHELF_NOTE).format(over_items, rules._plain(over_units)))
 	if rules._on(filters.get("include_empty")):
 		for code in codes:
 			for warehouse in rules_by_item.get(code, set()) | defaults_by_item.get(code, set()):
+				# A rule or default left on a shelf location is not a second shelf place for the item:
+				# its jobs' rows are already listed once.
+				if code in pooled and data.kind_of(warehouse, where) == rules.KIND_SHELF:
+					continue
 				places.setdefault((code, warehouse), {"item_code": code, "warehouse": warehouse})
 
 	projects = {share.get("project") for shares in shelf_shares.values() for share in shares}
@@ -311,7 +324,7 @@ def get_rows(filters, where):
 			"item_name": info.get("item_name") or code,
 			"kind": kind,
 			"warehouse": warehouse,
-			"under": where.names.get(where.parents.get(warehouse)) or "",
+			"under": place.get("held_in") or where.names.get(where.parents.get(warehouse)) or "",
 			"stock_uom": info.get("stock_uom") or "",
 			"assigned_here": rules.assigned_here({"assigned": is_rule, "is_default": is_default}),
 			"assigned_bins": ", ".join(

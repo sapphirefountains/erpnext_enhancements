@@ -1750,3 +1750,10 @@ erpnext_enhancements.patches.settle_project_shelf_untagged
 # is already on Custom DocPerm for Project). Level 1 is Desk User's and level 2 the labor forecast's. Insert-only, cannot
 # raise, safe twice. Runs before fixtures sync, so the rows exist before the fields move.
 erpnext_enhancements.patches.grant_project_revenue_visibility
+# v1.853.0 -- project_shelf: the Project Shelf becomes a set of locations (TASK-2026-03331, ER-2026-1360793). Creates
+# Warehouse.custom_project_shelf (Check, create_custom_fields, is_system_generated); a location ticked, or any location
+# under a ticked group, is part of the shelf. While NO warehouse carries the tick it sets it (db.set_value, no modified)
+# on the warehouse Inventory Scanner Settings.project_shelf_warehouse names and on every enabled group whose name starts
+# "Project Shelf" in that company, unless project_shelf_rules.flag_problem refuses one. On production on 2026-12-01: Project
+# Shelf - SF, Project Shelf 1 - SF, Project Shelf 2 - SF. No stock, ledger, GL or tag is written. Never raises, safe twice.
+erpnext_enhancements.patches.add_project_shelf_locations

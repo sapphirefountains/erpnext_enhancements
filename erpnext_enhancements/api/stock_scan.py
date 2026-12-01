@@ -516,14 +516,19 @@ def _elsewhere(item_code, company, exclude=None):
 		)
 	}
 	sites = job_sites.site_warehouses()
-	shelf = project_shelf.warehouse()
+	# Every location of the Project Shelf (v1.853.0: the bays under a ticked group too). Whose stock
+	# is on it is one answer for the whole shelf, read once.
+	shelves = project_shelf.warehouses()
+	shelf_held = None
 	out = []
 	for row in bins:
 		wh = meta.get(row.warehouse)
 		if not wh or wh.is_group or wh.disabled or (company and wh.company != company):
 			continue
-		on_shelf = bool(shelf) and row.warehouse == shelf
-		held = project_shelf.holding(item_code) if on_shelf else {"jobs": [], "exact": True}
+		on_shelf = row.warehouse in shelves
+		if on_shelf and shelf_held is None:
+			shelf_held = project_shelf.holding(item_code)
+		held = shelf_held if on_shelf else {"jobs": [], "exact": True}
 		out.append(
 			{
 				"warehouse": row.warehouse,
@@ -605,7 +610,7 @@ def _open_order_lines(item_code, company):
 	).run(as_dict=True)
 
 	lines = []
-	shelf = project_shelf.warehouse()
+	shelves = project_shelf.warehouses()
 	shelf_name = project_shelf.label()
 	job_names = {}
 	for row in rows:
@@ -623,8 +628,8 @@ def _open_order_lines(item_code, company):
 				# the bin that was scanned still decides where this receipt goes.
 				"project": row.project or None,
 				"project_name": job_names.get(row.project) if row.project else None,
-				"for_project_shelf": bool(shelf) and row.warehouse == shelf,
-				"project_shelf_name": shelf_name if shelf and row.warehouse == shelf else None,
+				"for_project_shelf": row.warehouse in shelves,
+				"project_shelf_name": shelf_name if row.warehouse in shelves else None,
 				"purchase_order": row.purchase_order,
 				"purchase_order_item": row.purchase_order_item,
 				"idx": row.idx,
@@ -1475,6 +1480,9 @@ def _transfer_project(source, location, item=None, given=None):
 	a bin or the boneyard it is the job the page named (``given``), or the one job that holds
 	``item`` on the shelf when the page named none; set aside onto the shelf it is the job
 	named. With none to be had it is refused with a sentence, before anything is posted.
+	Between two locations of the shelf (v1.853.0, the bays) it is the job named, else the one job
+	that holds the item, else none, and never refused: the stock stays on the shelf, which is read as
+	one pool, so whose it is does not change.
 	"""
 	source_shelf = project_shelf.is_shelf(source.name)
 	destination_shelf = project_shelf.is_shelf(location.name)
@@ -2704,7 +2712,7 @@ def search_items(query, warehouse=None):
 	codes = [row.item_code for row in rows]
 	location = _warehouse(warehouse) if cstr(warehouse).strip() else None
 	sites = job_sites.site_warehouses()
-	shelf = project_shelf.warehouse()
+	shelf = project_shelf.warehouses()
 	by_item, here = {}, {}
 	for bin_row in frappe.get_all(
 		"Bin", filters={"item_code": ["in", codes]}, fields=["item_code", "warehouse", "actual_qty"]
@@ -2749,15 +2757,15 @@ def search_locations(query):
 	# A job's site found by name is still a job site (v1.801.0): Move to… must not offer to make
 	# it the item's bin, which the server would refuse.
 	sites = job_sites.site_warehouses()
-	shelf = project_shelf.warehouse()
+	shelves = project_shelf.warehouses()
 	return [
 		{
 			"warehouse": row.name,
 			"warehouse_name": row.warehouse_name or row.name,
 			"trail": rules.location_trail(_ancestor_names(row)),
 			"job_site": row.name in sites,
-			# Nor the Project Shelf (v1.817.0): it is never an item's bin either.
-			"project_shelf": bool(shelf) and row.name == shelf,
+			# Nor the Project Shelf (v1.817.0), any of its locations (v1.853.0): never an item's bin either.
+			"project_shelf": row.name in shelves,
 		}
 		for row in rows[:SEARCH_LIMIT]
 	]

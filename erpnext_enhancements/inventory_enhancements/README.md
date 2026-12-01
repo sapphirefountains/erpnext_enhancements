@@ -37,7 +37,7 @@ model, the pure rules and the label reads.
 | `job_site_rules.py` | Every judgement about job-site warehouses (v1.801.0): a site's name, which jobs get one, whose job a take at a site is, which job a transfer carries, and the arithmetic that takes job sites out of a total and out of ERPNext's rolled-up projected quantities. No Frappe, no I/O. See *Job sites* below |
 | `job_sites.py` | Reads and creates job sites: `ensure_site` (opened on first use, the one write made past permissions), `site_project`, `site_warehouses`, `refuse_as_bin`. Every read is safe before the Warehouse field exists |
 | `project_shelf_rules.py` | Every judgement about the Project Shelf (v1.817.0): where a purchase line is received, whose job a move onto or off the shelf carries, the three-way split of an item's on-hand (shop, shelf, job sites), and the arithmetic that reads the shelf's ledger by job and reports what the tags do not account for. No Frappe, no I/O. See *The Project Shelf* below |
-| `project_shelf.py` | Reads the shelf: `warehouse` (the one setting), `not_shop_warehouses` (every job site plus the shelf, the set every total reads), `shelf_stock` (what is on the shelf, by job, from the Stock Ledger and the Project Shelf Tags), `refuse_as_bin`. Nothing here raises to answer a question. Since v1.843.0 also a count's jobs: `tag_reconciliation` (the Stock Reconciliation `on_submit` hook), `count_plan`, `latest_count` / `change_whose`, `settle_plan` |
+| `project_shelf.py` | Reads the shelf: `warehouse` (the setting: where a job's lines are received), `warehouses` / `is_shelf` (every location of the shelf, v1.853.0: the setting's warehouse, every Warehouse ticked Project Shelf, every location under a ticked group), `not_shop_warehouses` (every job site plus every shelf location, the set every total reads), `shelf_stock` (what is on the shelf, by job, from the Stock Ledger and the Project Shelf Tags), `refuse_as_bin`. Nothing here raises to answer a question. Since v1.843.0 also a count's jobs: `tag_reconciliation` (the Stock Reconciliation `on_submit` hook), `count_plan`, `latest_count` / `change_whose`, `settle_plan` |
 | `project_stock_rules.py` | Where a project's material is now (v1.811.0), worked out from the stock ledger rows that name the job: the kinds of place (Project Shelf, the job's site, a shop bin, a vehicle, taken to the job, returned to the supplier, place not recorded), `item_places` (never more at a place than its Bin row holds; everything at the job's own site is the job's; a Supplier Return and the ledger's return rows never added together), `capped_shelf_rows`, `return_summary`, `shelf_rows`. No Frappe, no I/O |
 | `project_stock.py` | The reads behind it: `places_for(project, item_codes)` for the Procurement Tracker (one ledger query and three reads whatever the number of lines), `shelf_stock(project)` and `shelf_by_project()` (the one door for "what is on the Project Shelf for this job": `project_shelf.shelf_stock`, cut to what the shelf holds, with a ledger fallback until that module is installed), `shelf_warehouse()` (`project_shelf.warehouse()`, else the setting read with `Document.get`, so a site without the field has no shelf). The job's Supplier Returns come from `supplier_returns.returned_lines`. Both sibling modules are imported where they are used, so the releases can merge in any order. Writes nothing |
 | `stock_accounts.py` | `difference_account` — the one rule every Stock Entry this app builds uses for a row's other side (the Stock Scan page and the maintenance consumables issue). See below for why ERPNext's own default is not enough |
@@ -1033,6 +1033,56 @@ adapter caps explicitly (`inventory_report_data.shelf_stock_by_project` returns 
 `qty`, uncapped `tagged`, `over` and `counted`); the over-claim is said in the row's Note and over
 the table (`inventory_report_rules.shelf_over`); and what counts took off a job is its own column,
 *Counted Off Shelf*. Where Is This Item says the over-claim the same way.
+
+### The Project Shelf's locations: the bays (v1.853.0)
+
+In the week of 2026-11-23 the shop built bays for the shelf: two groups, `Project Shelf 1` and
+`Project Shelf 2`, with four bays each (`PS1-Bay 1` .. `PS2-Bay 4`), and counted the old
+`Project Shelf - SF` down to zero to recount the parts into the bays. Parker asked for the bays to
+carry the Project Shelf tag (ER-2026-1360793, TASK-2026-03331).
+
+**What makes a location part of the shelf.** The warehouse the setting names (still where a job's
+purchase lines are received, `project_shelf.warehouse`), **every Warehouse ticked Project Shelf**
+(`custom_project_shelf`, a Check made by `patches/add_project_shelf_locations`), and **every location
+under a ticked group, at any depth** (`project_shelf.warehouses`, `project_shelf_rules.shelf_locations`).
+Groups are never in the set; they hold no stock. A bay added to `Project Shelf 1` later is on the shelf
+the moment it exists; a new group (`Project Shelf 3`) needs its tick, on the Warehouse form. The tree is
+walked through each warehouse's own parent, not its left and right numbers, as the job sites are.
+
+**A tick that would take the shop's stock off its books is refused.** Shelf stock is not shop stock, so a
+tick on the top of the tree, or on a group holding the Boneyard, the receiving location, the Job Sites
+group or a job site, is refused by the Warehouse `validate` hook (`project_shelf.check_flag`,
+`project_shelf_rules.flag_problem`), only when the tick is being turned on.
+
+**The shelf is read as one pool.** Whose stock is on the shelf is still one question for the whole set:
+`project_shelf_rules.pool_ledger` reads the ledger rows of every location as one warehouse's.
+
+| What happens | How the shelf reads it |
+|---|---|
+| A move from one bay to another (or from the old shelf to a bay) | Nets to nothing: nobody's share changes, no tag, no job asked (Stock Scan and the Bin Manager ask none; the server carries the job named, else the one job that holds the item, else none) |
+| A count in a bay | Its change at that bay, against what the whole shelf holds and every job's claim on the item anywhere on the shelf. The default takes first from stock no job claims, then from the oldest delivery, **whichever bay its parts were set down in**: which bay a job's units are in is not on record. The tag's `warehouse` is the bay counted |
+| A count with rows for one item in two bays | One change, split once |
+| A job's figure, its cap, its over-claim | Summed over every location (`shelf_stock`'s on-hand is `tabBin` across them) |
+| Keep on this bin, Add existing item, New item | Refused at every bay (`refuse_as_bin`), and not offered by the Bin Manager |
+| Totals, the Reorder Board, the KPI snapshots | Every bay's stock is left out of the shop's (`not_shop_warehouses`) |
+
+**Where a job's parts are, on a screen.** The ledger gives each job a share of an item on the whole shelf,
+not a bay. So the Bin Manager's By project view lays the share over the bays that hold the item, the
+fullest first (`project_shelf_rules.spread`, `bin_views._shelf_rows_by_place`), one row per bay, and *Send
+to job site* moves from that bay. Where Is This Item lists the shelf once per item, under the bay that
+holds it, or under the shelf with the bays named in *Under* when several do
+(`inventory_report_rules.pool_shelf_places`). The Procurement Tracker files every bay under the shelf.
+
+**What the patch wrote** (`patches/add_project_shelf_locations`, insert-only in effect): the Check, and,
+only while no warehouse carried it, the tick on the setting's warehouse and on every enabled group named
+"Project Shelf…" in that company: on production `Project Shelf - SF`, `Project Shelf 1 - SF` and
+`Project Shelf 2 - SF`. No stock, ledger, GL or tag. The bays already held stock moved there on
+2026-11-30: the moves off the old shelf carried their jobs, so those claims carry over; eight adds to
+`PS2-Bay 3` with no job (45 units) read as shelf stock no job claims, which the screens say.
+
+**Unchanged on purpose.** A job's purchase lines are still received to the setting's warehouse, and an
+Overhead line is moved off that one warehouse only (`procurement_project`): a bay on a line was put there
+by a person.
 
 ### The Bin Manager page (v1.693.0)
 

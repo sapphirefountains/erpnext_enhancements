@@ -1417,6 +1417,8 @@ export class StockScanApp {
 				note = "The Boneyard is never an item's bin.";
 			} else if (dest && dest.job_site) {
 				note = "It leaves the shop's stock and waits at the job. It is charged to the job when it is taken there.";
+			} else if (dest && dest.project_shelf && item.project_shelf) {
+				note = `It stays on the Project Shelf, at ${dest.warehouse_name}. Whose it is does not change.`;
 			} else if (dest && dest.project_shelf) {
 				note = `It leaves the shop's stock and waits on ${dest.warehouse_name} for its job.`;
 			} else if (dest && item.project_shelf) {

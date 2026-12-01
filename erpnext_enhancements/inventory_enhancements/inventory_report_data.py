@@ -111,6 +111,30 @@ def project_shelf():
 	return _single_location(_setting(SHELF_FIELD))
 
 
+def project_shelves():
+	"""Every location of the Project Shelf, as a frozenset (v1.853.0): the receiving shelf, every
+	warehouse ticked Project Shelf, every location under a ticked group
+	(``project_shelf.warehouses``). The receiving shelf alone where that module cannot answer. Never
+	raises."""
+	module = _shelf_module()
+	if module is not None:
+		try:
+			return frozenset(module.warehouses())
+		except Exception:
+			pass
+	shelf = project_shelf()
+	return frozenset({shelf}) if shelf else frozenset()
+
+
+def shelf_names(shelf):
+	"""``shelf`` (one name, or a set of names) as a sorted tuple."""
+	if not shelf:
+		return ()
+	if isinstance(shelf, str):
+		return (shelf,)
+	return tuple(sorted(name for name in shelf if name))
+
+
 def boneyard():
 	"""The Boneyard warehouse (``bin_assignments.send_to_boneyard``'s target), or ``None``."""
 	return _single_location(_setting(BONEYARD_FIELD))
@@ -156,11 +180,18 @@ def places():
 	"""The facts every report shares, read once per run."""
 	warehouses = warehouse_rows()
 	site_projects = job_sites.site_map()
+	# ``shelf`` is the one name the shelf's rows are filed under (the receiving shelf), and says
+	# whether there is a shelf at all; ``shelves`` is every location it is made of (v1.853.0).
+	shelves = project_shelves()
+	shelf = project_shelf()
+	if not shelf and shelves:
+		shelf = min(shelves)
 	return frappe._dict(
 		warehouses=warehouses,
 		names={w.get("name"): (w.get("warehouse_name") or w.get("name")) for w in warehouses},
 		parents={w.get("name"): w.get("parent_warehouse") for w in warehouses},
-		shelf=project_shelf(),
+		shelf=shelf,
+		shelves=frozenset(shelves) | ({shelf} if shelf else set()),
 		boneyard=boneyard(),
 		sites=job_sites.site_warehouses(),
 		site_projects=site_projects,
@@ -173,7 +204,7 @@ def kind_of(warehouse, where):
 	"""``rules.place_kind`` for one warehouse, from :func:`places`'s answer."""
 	return rules.place_kind(
 		warehouse,
-		shelf=where.shelf,
+		shelf=where.get("shelves") or where.shelf,
 		sites=where.sites,
 		boneyard=where.boneyard,
 		vehicles=where.vehicles,
@@ -304,6 +335,8 @@ def shelf_stock_by_project(shelf, item_codes=None, projects=None):
 
 	**Two facts, two sources.** How many there are is ``tabBin`` at the shelf. Whose they are is
 	the stock ledger and the Project Shelf Tags that name a count's jobs (:func:`_shelf_claims`).
+	``shelf`` is the one warehouse or (v1.853.0) every location of the shelf (``places().shelves``):
+	the item's on-hand is summed over them and the claims are the whole shelf's.
 
 	**A job's share is capped by what is physically there** (v1.843.0, made explicit): ``qty`` is
 	the same figure the Bin Manager's By project view shows (``project_shelf_rules.allocate``),
@@ -366,23 +399,33 @@ def shelf_stock_by_project(shelf, item_codes=None, projects=None):
 
 
 def _shelf_bins(shelf, codes):
-	"""``{item_code: (on hand, valuation rate)}`` at the shelf."""
+	"""``{item_code: (on hand, valuation rate)}`` on the shelf: summed over its locations, the rate
+	the quantity-weighted rate of the locations that hold the item (v1.853.0)."""
 	item_clause = "and item_code in %(items)s" if codes else ""
-	params = {"shelf": shelf}
+	params = {"shelves": shelf_names(shelf) or ("",)}
 	if codes:
 		params["items"] = tuple(codes)
 	rows = frappe.db.sql(
 		f"""
 		select item_code, actual_qty, valuation_rate
 		from `tabBin`
-		where warehouse = %(shelf)s {item_clause}
+		where warehouse in %(shelves)s {item_clause}
 		""",
 		params,
 		as_dict=True,
 	)
+	totals = {}
+	for row in rows:
+		qty = rules._num(row.get("actual_qty"))
+		rate = rules._num(row.get("valuation_rate"))
+		entry = totals.setdefault(row.get("item_code"), {"qty": 0.0, "value": 0.0, "held": 0.0, "rate": rate})
+		entry["qty"] += qty
+		if qty > 0:
+			entry["value"] += qty * rate
+			entry["held"] += qty
 	return {
-		row.get("item_code"): (rules._num(row.get("actual_qty")), rules._num(row.get("valuation_rate")))
-		for row in rows
+		code: (entry["qty"], entry["value"] / entry["held"] if entry["held"] > 0 else entry["rate"])
+		for code, entry in totals.items()
 	}
 
 
@@ -415,7 +458,12 @@ def _claims_from_module(module, shelf, codes):
 	"""
 	try:
 		answer = module.shelf_stock(item_code=codes[0] if codes and len(codes) == 1 else None)
-		if not isinstance(answer, dict) or answer.get("warehouse") != shelf:
+		if not isinstance(answer, dict):
+			return None
+		# The module's answer covers every location of the shelf (v1.853.0); it is used only when
+		# that is the set asked about, so the claims and ``tabBin`` read the same places.
+		got = set(answer.get("warehouses") or ([answer["warehouse"]] if answer.get("warehouse") else []))
+		if not got or got != set(shelf_names(shelf)):
 			return None
 		wanted = None if codes is None else set(codes)
 		claims = {}
@@ -451,14 +499,14 @@ def _own_shelf_claims(shelf, codes):
 	dates here, a shortfall is shared out in job order. Project Shelf Tags are not read: this
 	reading is only for a site where the Project Shelf module itself cannot load."""
 	item_clause = "and item_code in %(items)s" if codes else ""
-	params = {"shelf": shelf}
+	params = {"shelves": shelf_names(shelf) or ("",)}
 	if codes:
 		params["items"] = tuple(codes)
 	rows = frappe.db.sql(
 		f"""
 		select item_code, project, sum(actual_qty) as qty
 		from `tabStock Ledger Entry`
-		where warehouse = %(shelf)s and is_cancelled = 0 and coalesce(project, '') <> '' {item_clause}
+		where warehouse in %(shelves)s and is_cancelled = 0 and coalesce(project, '') <> '' {item_clause}
 		group by item_code, project
 		""",
 		params,

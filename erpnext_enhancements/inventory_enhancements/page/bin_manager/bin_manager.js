@@ -91,7 +91,8 @@ const BM_SEARCH_DELAY_MS = 250;
 // A count at the Project Shelf names its jobs (v1.843.0): drawn only from a bundle at this level or newer
 // (bin_manager.bundle.js VERSION), so a tab holding an older copy across the deploy counts as it always did
 // and the server's default names the jobs. scripts/test_bin_manager.mjs holds the two numbers equal.
-const BM_SPLIT_LEVEL = 4;
+// 5 since v1.853.0: the shelf is a set of locations (the bays), and the count's split is drawn at every one.
+const BM_SPLIT_LEVEL = 5;
 
 class BinManagerPage {
 	constructor(page, wrapper) {
@@ -428,7 +429,7 @@ class BinManagerPage {
 			else if (act === "project") this.ctl.open_project(el.getAttribute("data-project"));
 			else if (act === "leave-project") this.ctl.leave_project();
 			else if (act === "project-move") {
-				const moving = this.project_row(el.getAttribute("data-section"), code);
+				const moving = this.project_row(el.getAttribute("data-section"), code, el.getAttribute("data-warehouse"));
 				if (moving) this.project_move_dialog(el.getAttribute("data-move"), moving);
 			}
 			else if (act === "undo") this.undo(el.getAttribute("data-log"), el);
@@ -1073,11 +1074,18 @@ class BinManagerPage {
 			.map((r) => {
 				const button = section.move
 					? `<button type="button" class="btn btn-xs btn-default" data-act="project-move" data-move="${this.esc(section.move.key)}"
-						data-section="${this.esc(section.key)}" data-item="${this.esc(r.item_code)}">${this.esc(__(section.move.label))}</button>`
+						data-section="${this.esc(section.key)}" data-item="${this.esc(r.item_code)}" data-warehouse="${this.esc(r.warehouse || "")}">${this.esc(
+							__(section.move.label)
+					  )}</button>`
 					: "";
+				// The bay a shelf row is in, when it is not the shelf's own warehouse (v1.853.0).
+				const bay =
+					r.warehouse && r.warehouse !== section.warehouse
+						? ` <span class="bm-muted">${this.esc(__("in {0}", [this.safe(r.warehouse_name || r.warehouse)]))}</span>`
+						: "";
 				return `<tr>
 					<td class="bm-item">${this.item_cell(r, this.perms())}</td>
-					<td class="bm-qty">${this.esc(this.bm.amount(r.on_hand, r.stock_uom))}${
+					<td class="bm-qty">${this.esc(this.bm.amount(r.on_hand, r.stock_uom))}${bay}${
 					r.recorded ? ` <span class="bm-muted">${this.esc(__("of {0} on record", [this.bm.plain(r.recorded)]))}</span>` : ""
 				}</td>
 					${priced ? `<td class="bm-qty">${r.value === null || r.value === undefined ? "" : this.esc(this.money(r.value))}</td>` : ""}
@@ -1097,25 +1105,32 @@ class BinManagerPage {
 			</table></section>`;
 	}
 
-	// The row a By project button names: its section's, by item code.
-	project_row(section_key, code) {
+	// The row a By project button names: its section's, by item code and (v1.853.0) the bay it is in, since a
+	// job's share of one item can be laid over two bays. A row from an older bundle names no bay.
+	project_row(section_key, code, warehouse) {
 		const held = this.ctl.state.project;
 		const sections = this.bm.views.project_sections(held && held.data, this.perms());
 		const section = sections[section_key];
-		return section ? section.rows.find((r) => r.item_code === code) || null : null;
+		if (!section) return null;
+		const rows = section.rows.filter((r) => r.item_code === code);
+		return rows.find((r) => !warehouse || !r.warehouse || r.warehouse === warehouse) || rows[0] || null;
 	}
 
 	// "Send to job site" / "Bring back to the shelf": the page's ordinary Move, between the two places.
 	project_move_dialog(direction, row) {
 		const held = this.ctl.state.project;
-		const move = this.bm.views.project_move(direction, held && held.data);
+		const move = this.bm.views.project_move(direction, held && held.data, row);
 		if (!move || !row) return;
 		const to_site = direction === "to_site";
 		const here = this.bm.amount(row.on_hand, row.stock_uom);
+		// Which bay it is sent from, when the shelf has several (v1.853.0).
+		const bay = to_site && row.warehouse_name && row.warehouse !== (held && held.data && held.data.shelf && held.data.shelf.warehouse)
+			? " " + __("They are taken from {0}.", [row.warehouse_name])
+			: "";
 		const about = to_site
 			? move.needs_site
-				? __("{0} on the Project Shelf for this job. This job has no site yet: sending opens it.", [here])
-				: __("{0} on the Project Shelf for this job.", [here])
+				? __("{0} on the Project Shelf for this job. This job has no site yet: sending opens it.", [here]) + bay
+				: __("{0} on the Project Shelf for this job.", [here]) + bay
 			: __("{0} at the job site.", [here]);
 		this.save_dialog({
 			kind: "move",

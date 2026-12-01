@@ -631,7 +631,18 @@ class TestProjectView(_Base):
 		# 6 of the shelf's 11 elbows are this job's.
 		self.assertEqual(
 			out["shelf"]["items"],
-			[{"item_code": "ELBOW", "item_name": "FITTING, ELBOW", "stock_uom": "Unit", "qty": 6, "recorded": 6}],
+			# v1.853.0: each row names the shelf location it is sent from; a shelf of one location is that one.
+			[
+				{
+					"item_code": "ELBOW",
+					"item_name": "FITTING, ELBOW",
+					"stock_uom": "Unit",
+					"qty": 6,
+					"recorded": 6,
+					"warehouse": SHELF,
+					"warehouse_name": "Project Shelf",
+				}
+			],
 		)
 		self.assertEqual(out["site"]["warehouse"], SITE)
 		self.assertEqual(

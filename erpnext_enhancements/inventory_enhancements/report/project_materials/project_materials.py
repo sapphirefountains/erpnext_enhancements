@@ -95,7 +95,9 @@ def one_project(project, filters, where):
 	# shelf holds fewer of an item than the jobs' ledger rows claim.
 	shelf_rows = []
 	if where.shelf:
-		shelf_rows = data.shelf_stock_by_project(where.shelf, projects=[project, rules.NO_PROJECT])
+		shelf_rows = data.shelf_stock_by_project(
+			where.get("shelves") or where.shelf, projects=[project, rules.NO_PROJECT]
+		)
 	rows = project_rows(project, where, shelf_rows)
 	item_code = (filters.get("item_code") or "").strip()
 	show = (filters.get("show") or "").strip() or rules.SHOW_ALL
@@ -190,6 +192,8 @@ def project_rows(project, where, shelf_rows=()):
 	holding = set(where.sites)
 	if where.shelf:
 		holding.add(where.shelf)
+		# Every location of the shelf (v1.853.0): a receipt into a bay is on the shelf, not lost.
+		holding.update(where.get("shelves") or ())
 	ledger = job_ledger(project)
 	used = rules.used_by_item(ledger, holding=holding)
 	into = {
@@ -315,7 +319,7 @@ def item_summary(rows):
 
 
 def every_project(filters, where):
-	shelf_rows = data.shelf_stock_by_project(where.shelf) if where.shelf else []
+	shelf_rows = data.shelf_stock_by_project(where.get("shelves") or where.shelf) if where.shelf else []
 	site_rows = data.site_bins(where)
 	projects = {row.get("project") for row in shelf_rows} | {row.get("project") for row in site_rows}
 	info = data.project_info(projects)

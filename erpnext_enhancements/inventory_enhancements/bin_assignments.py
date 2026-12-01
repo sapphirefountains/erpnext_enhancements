@@ -202,7 +202,8 @@ def _assignable_location(warehouse):
 	_refuse_boneyard(location)
 	# Nor to a job's site (v1.801.0): stock is sent there and used there, never kept there.
 	job_sites.refuse_as_bin(location)
-	# Nor to the Project Shelf (v1.817.0): parts wait there for their job and leave.
+	# Nor to the Project Shelf (v1.817.0), any of its locations (v1.853.0: the bays under a ticked
+	# group): parts wait there for their job and leave.
 	project_shelf.refuse_as_bin(location)
 	return location
 
@@ -913,7 +914,7 @@ def _shelf_split(item, location, on_hand, count, jobs):
 	if chosen is None:
 		return None
 	_check_jobs(chosen)
-	plan = project_shelf.count_plan(item.name, count, chosen=chosen, before=on_hand)
+	plan = project_shelf.count_plan(item.name, count, chosen=chosen, before=on_hand, location=location.name)
 	if plan is None:
 		return None
 	if plan["problem"]:
@@ -967,7 +968,7 @@ def count_plan(item_code, warehouse, qty):
 	except (TypeError, ValueError):
 		return {"shelf": False}
 	on_hand, _reserved = scan._bin(item.name, location.name)
-	plan = project_shelf.count_plan(item.name, counted, before=on_hand) or {}
+	plan = project_shelf.count_plan(item.name, counted, before=on_hand, location=location.name) or {}
 	return {"shelf": True, "item_code": item.name, "stock_uom": item.stock_uom, **_plan_out(plan)}
 
 
@@ -1205,7 +1206,7 @@ def manager_boot():
 		"can_create_items": bool(frappe.has_permission("Item", "create")),
 		# A count at the Project Shelf names its jobs (v1.843.0): the dialog asks count_plan, and the
 		# shelf's rows offer Change whose. A page that does not see this flag counts as it always did.
-		"shelf_count_jobs": bool(project_shelf.warehouse()),
+		"shelf_count_jobs": bool(project_shelf.warehouses()),
 		# Whether an item's name links to its Item record (TASK-2026-02918).
 		"can_open_items": bool(frappe.has_permission("Item", "read")),
 		# Whether the caller has turned the reorder boxes on here (TASK-2026-02920): hidden unless they have,

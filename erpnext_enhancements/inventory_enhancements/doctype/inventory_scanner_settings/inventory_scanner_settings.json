@@ -147,7 +147,7 @@
    "label": "Job Site Project Types"
   },
   {
-   "description": "The one warehouse where parts bought for a job wait until the job uses them. A purchase order line for a project that is not an Overhead project is received here by default, the person receiving can still pick another place, and stock here is not counted as stock the shop has. Nothing is kept here as its bin. Blank switches the Project Shelf off.",
+   "description": "Where a purchase order line for a project that is not an Overhead project is received by default; the person receiving can still pick another place. It is part of the Project Shelf, with every warehouse ticked Project Shelf and every location under a ticked group (the shelf's bays): parts bought for a job wait there until the job uses them, stock there is not counted as stock the shop has, and nothing is kept there as its bin. Blank, with no warehouse ticked, switches the Project Shelf off.",
    "fieldname": "project_shelf_warehouse",
    "fieldtype": "Link",
    "label": "Project Shelf Warehouse",
@@ -189,7 +189,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-12 12:00:00.000000",
+ "modified": "2026-12-01 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Inventory Enhancements",
  "name": "Inventory Scanner Settings",

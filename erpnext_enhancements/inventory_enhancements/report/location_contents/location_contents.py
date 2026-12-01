@@ -150,6 +150,8 @@ def get_rows(filters, where):
 	rules_by_item, defaults_by_item = data.assignments(codes)
 	not_bins = set(where.sites) | {w.get("name") for w in where.warehouses if rules._on(w.get("is_group"))}
 	not_bins.update(name for name in (where.shelf, where.boneyard) if name)
+	# Every location of the Project Shelf (v1.853.0): nothing is an item's bin in a bay either.
+	not_bins.update(where.get("shelves") or ())
 
 	rows = []
 	for name, item in listed:
