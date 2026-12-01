@@ -2578,6 +2578,16 @@ jobs:
       # Standard library only; its own step because it shells out.
       - name: TEST copy isolation (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_isolate_test_copy -v
+      # The access gate on TEST's load balancer (v1.865.0): IAP on spot-glb's backend service so
+      # beta's sign-in page is not public. The same module call builds production's load
+      # balancer and nothing runs this Terraform before Nik applies it, so this pins the shape:
+      # IAP keyed to the spot load balancer AND its backend key (which must match the YAML), the
+      # vendored module's `enabled = true`, access granted on that backend only (no project-wide
+      # or all-web-resources IAP grant anywhere in the state), off by default, nothing personal
+      # committed, and the client secret left un-sensitive because it flows into a for_each map.
+      # Standard library only.
+      - name: TEST access gate (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_beta_access_gate -v
       # Frappe v16 force-downloads FOUR extensions from /private/files/ and serves everything
       # else inline; frappe's own develop branch widened that list to fourteen. The seven in
       # the gap (.xhtml .svgz .shtml .mhtml .xsl .xslt .swf) are served from OUR origin with a

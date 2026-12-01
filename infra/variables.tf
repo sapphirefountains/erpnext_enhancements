@@ -805,6 +805,75 @@ variable "iap_tunnel_members" {
 }
 
 # ============================================================================
+# Access gate on the TEST load balancer (IAP on spot-glb's backend service)
+# ============================================================================
+# TEST is a copy of production's disks, personal data included, behind a load balancer on the
+# internet. With these set, a visitor signs in with Google and must be on spot_lb_iap_members
+# before a single request reaches the VM: Frappe's sign-in page, /api and /files included.
+# Shared state only. production-glb never gets IAP from these: load_balancer.tf attaches it to
+# the spot load balancer's backend by name, and the validation below refuses the one way the two
+# could be confused. All four values live in shared.tfvars (and SECRET_TFVARS), never in the
+# repo, which is public. Runbook: infra/docs/test-environment.md, "Close beta to the internet".
+
+variable "spot_lb_iap_enabled" {
+  type        = bool
+  description = "Shared state only: put Identity-Aware Proxy (Google sign-in) in front of the TEST load balancer's backend service. Only spot_lb_iap_members get through."
+  default     = false
+
+  validation {
+    condition     = !var.spot_lb_iap_enabled || var.spot_lb_name != var.production_lb_name
+    error_message = "spot_lb_name and production_lb_name are the same, so the TEST access gate would land on production's load balancer. Refusing."
+  }
+}
+
+variable "spot_lb_iap_members" {
+  type        = list(string)
+  description = "Who IAP lets through to TEST: 'user:name@example.com' or 'group:uat@example.com' entries, granted roles/iap.httpsResourceAccessor on spot-glb's backend service only. Keep it in shared.tfvars; the repo is public."
+  default     = []
+
+  validation {
+    condition     = alltrue([for m in var.spot_lb_iap_members : can(regex("^(user|group|domain|serviceAccount):[^ ]+$", m))])
+    error_message = "Each spot_lb_iap_members entry needs a type prefix and no spaces, for example 'user:name@example.com' or 'group:uat@example.com'."
+  }
+
+  # IAP with nobody allowed turns TEST into a sign-in page that admits no one, including the
+  # person who applied it.
+  validation {
+    condition     = !var.spot_lb_iap_enabled || length(var.spot_lb_iap_members) > 0
+    error_message = "spot_lb_iap_enabled is true but spot_lb_iap_members is empty, so IAP would let nobody in. Add at least yourself."
+  }
+}
+
+# Leave both null to use the Google-managed OAuth client: no client to create and no secret to
+# keep, but it admits only accounts in the Google Cloud organization the project belongs to, and
+# only works when the project belongs to one. Anyone signing in with another Google account
+# needs a custom client, created by hand in the console (Google retired the API that Terraform's
+# google_iap_client used), with the redirect URI
+# https://iap.googleapis.com/v1/oauth/clientIds/<CLIENT_ID>:handleRedirect.
+#
+# The secret is deliberately not `sensitive = true`. It travels through merge() into the map the
+# load balancer module runs for_each over, and Terraform refuses a for_each over a value derived
+# from a sensitive one ("Sensitive values ... cannot be used as for_each arguments"). The
+# provider already marks iap.oauth2_client_secret sensitive, so plans print "(sensitive value)"
+# either way.
+variable "spot_lb_iap_oauth2_client_id" {
+  type        = string
+  description = "Custom OAuth client id for the TEST load balancer's IAP, or null for the Google-managed client. Keep it in shared.tfvars."
+  default     = null
+
+  validation {
+    condition     = (var.spot_lb_iap_oauth2_client_id == null) == (var.spot_lb_iap_oauth2_client_secret == null)
+    error_message = "Set spot_lb_iap_oauth2_client_id and spot_lb_iap_oauth2_client_secret together, or leave both unset for the Google-managed client."
+  }
+}
+
+variable "spot_lb_iap_oauth2_client_secret" {
+  type        = string
+  description = "The custom OAuth client's secret, or null for the Google-managed client. Keep it in shared.tfvars and SECRET_TFVARS, never in the repo."
+  default     = null
+}
+
+# ============================================================================
 # Health Check Configuration
 # ============================================================================
 variable "health_check_interval_sec" {
