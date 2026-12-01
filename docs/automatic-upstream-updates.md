@@ -180,11 +180,13 @@ Cloud Scheduler (45 2 * * 2-5, America/Denver, no retries)
   by hand: `bench_update.sh clear-mark`.
 - **The first backup survives retries.** prune never removes the backup an unfinished update's mark
   names, and a re-run keeps the first attempt's commits and backup in the mark. The record keeps the
-  first backup and lists the latest beside it, and keeps the first attempt's commits.
-- **Only a decision made with the failure known re-runs it.** The automation must have started that
-  update (the record's start lies just before the mark), or a person pressed Approve or Retry after
-  it. An approval given before the manual trigger's failed run is not one. The record's times are the
-  site's clock; the mark is UTC; the offset is read from the site's clock against the build's.
+  first attempt's backup and commits through a re-run (a fresh run, after a restore, writes its own),
+  and only production's: a test VM's failure names its backup in the log.
+- **Only a decision made with the failure known re-runs it:** a person's Approve or Retry pressed
+  after the mark. This automation's own failure always takes a Retry (the record is Failed or Running),
+  so an approval given before someone else's failed run (the manual trigger) is never taken for one.
+  The record's time is the site's clock, the mark's UTC; the offset is read from the site's clock
+  against the build's.
 - **Retry of prod's interrupted update goes without the test stage**, so it is one press and one night
   even while the test VM is down. The test stage ran (or Approve waived it) when the update started,
   and the test VM cannot reproduce prod's half-finished state.
@@ -196,6 +198,10 @@ Cloud Scheduler (45 2 * * 2-5, America/Denver, no retries)
   this trigger (severity ERROR, or a line starting `ERROR: `). Unverified until it first fires.
 - **The Cloud Build service agent** gets `iam.serviceAccountUser` on the build's account only, as
   `iam.tf` gives it on the provisioner. Not yet proven necessary.
+- **A failed re-run prints the first attempt's way back** (its backup and commits from the mark), and
+  says that its own backup was taken during the re-run, of the half-migrated database.
+- **The build's budget is 10800 s**: a whole test stage plus all of prod's, so a slow test stage does
+  not leave prod SKIPPED for time, which sends no alert. The update window still bounds prod's start.
 - **Smaller:** the health call's budget is 1100 s (the worst case is about 1020 s); prod also needs
   300 s for the records after its health check; the build's start time is read inside the run's error
   handling and keeps Cloud Build's nanoseconds; every unit is reported, and any automatic restart since

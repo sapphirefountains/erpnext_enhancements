@@ -83,14 +83,14 @@ too ("Fixed", below).
   - prune never removes the backup a `started` mark names.
   - A run again over a half-finished update (code still on the switched commits) keeps the first
     attempt's commits and backup in the mark; one started from the restored commits marks its own.
-  - The record keeps the first attempt's backup (listed first) with the latest beside it, and keeps
-    the first attempt's commits: a re-run's "commits before" are the switched ones.
+  - Through a re-run the record keeps the first attempt's backup and commits (a re-run's own are a
+    backup of the half-migrated database and the switched commits); a fresh run writes its own.
 - **An approval given before a failure re-ran the install.** An Approved record (without test) whose
   pair the manual trigger ran and broke would have been re-run on prod the next night, with no new
-  decision. A re-run now needs this automation to have started that update (the record's start lies
-  just before the mark, within the build's 7800 s) or a person's Approve or Retry after it. The record's
-  times are the site's clock and the mark's is UTC; the offset is read from the site's clock against
-  the build's, to the quarter hour. With no mark at all, there is no button: finish by hand.
+  decision. A re-run now needs a person's Approve or Retry pressed after the mark; this automation's
+  own failure always leaves the record Failed or Running, so it always takes a Retry. The record's time
+  is the site's clock and the mark's is UTC; the offset is read from the site's clock against the
+  build's, to the quarter hour. With no mark at all, there is no button: finish by hand.
 - **Retry of prod's interrupted update goes without the test stage.** With the test VM down, Retry
   (which sets without_test=0) held it again for Approve: two presses, two nights. The test stage ran,
   or Approve waived it, when the update started, and the test VM cannot reproduce prod's half-finished
@@ -106,6 +106,20 @@ too ("Fixed", below).
   - The startup script keeps that drop-in under honcho, written only when the line is missing. On a VM
     that is cut over it removes a leftover one **before** the units' refresh, which would refuse it.
     It no longer writes per-unit drop-ins.
+- **The way back named the wrong attempt (the review of these fixes).**
+  - A test VM's failure wrote the test VM's backup and commits into the record's way back, and the
+    first-attempt rule then kept them as prod's through a Retry. Only production's are recorded now;
+    a test VM's go in the log.
+  - The record keeps what it holds only on a run that finishes a half-finished prod update (`rerun`
+    in the payload), which sends its mark's values, not its own. A fresh run writes its own.
+  - A failed re-run printed its own backup (of the half-migrated database) and the release commits as
+    "taken before the switch" and "before this run". It now prints the first attempt's, from the mark,
+    and labels its own backup as taken during the re-run. The restore runbook points at the record's
+    values.
+- **The build's budget is 10800 s**, up from 7800. Prod needs an update, a health check and the
+  records' writes left (4700 s), so the test stage and the gates had about 52 minutes, and a prod
+  SKIPPED for time sends no alert. 10800 s hold a whole test stage and all of prod's; the update window
+  still bounds prod's start.
 - **A build that failed before the script ran sent no alert** (no source, no deploy key, no account).
   A third alert condition matches any failed build of this trigger: severity ERROR, or a line starting
   `ERROR: `. Unverified until it first fires.
@@ -118,7 +132,8 @@ too ("Fixed", below).
   - The build's start time is read inside the run's error handling, so a gcloud that raises still ends
     on the line the alert reads, and Cloud Build's nanosecond `startTime` is read.
   - Every crash-looping unit is named, not only the first; any automatic restart since the update's
-    own restart fails the watch; the 30-minute window is in the runbook.
+    own restart fails the watch (only after an update: a dry run's look at prod as it stands does not
+    count an old restart); the 30-minute window is in the runbook.
   - A VM whose `bench_update.sh` predates the units says so, instead of "could not be read".
   - The turn-on steps say that a scheduler run within 30 minutes of the dry run ends "SKIPPED a build
     finished less than 30 minutes ago", that it is a live run guarded only by the ERPNext switch, and

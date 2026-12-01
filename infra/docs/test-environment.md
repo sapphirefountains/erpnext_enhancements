@@ -250,7 +250,9 @@ systemctl is-active frappe-bench-redis-cache frappe-bench-redis-queue frappe-ben
 - `active active inactive inactive`: only the two Redis instances run.
 
 These drop-ins sit beside the units, so the startup script's refresh of the units on every boot
-leaves them alone.
+leaves them alone. Since v1.868.0 every unit in `infra/configs/systemd/` carries the same setting
+itself, so on a VM installed from that release or later the drop-ins only repeat it: harmless, and
+not needed.
 
 Then empty both Redis instances. The queue may hold prod's jobs from the moment of the snapshot:
 

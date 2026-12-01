@@ -144,7 +144,7 @@ def clean_fields(fields: dict) -> dict:
 	"""The run fields a payload may set, as text, each cut to a length the column holds."""
 	out = {}
 	for key, value in (fields or {}).items():
-		if key in ("started", "finished"):
+		if key in ("started", "finished", "rerun"):
 			out[key] = bool(value)
 		elif key == "flagged":
 			out[key] = 1 if value else 0

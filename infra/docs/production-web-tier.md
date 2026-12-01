@@ -72,7 +72,7 @@ There are three deliberate departures from a bare bench:
 - **Every unit carries `ARROW_DEFAULT_MEMORY_POOL=system`**, pyarrow's allocator setting that ended
   the 2026-12-01 crash loop. Under honcho it is a drop-in on `frappe-bench.service`
   (`frappe-bench.service.d/arrow-memory-pool.conf`, which Nik wrote by hand and the startup script
-  keeps). That drop-in is what `--check` calls a BLOCKER at step 3. Step 6 removes it once the old
+  keeps). That drop-in is what `--check` calls a BLOCKER at step 3. Step 6 moves it aside once the old
   unit is stopped, and the units carry the setting from the moment they start. `--rollback` writes
   it back.
 
@@ -344,7 +344,7 @@ Every line should read `ok`, including `node vXX (frappe needs >= 24)`, `nginx p
   - A `.env`, a Procfile environment prefix, a drop-in or an old node each name what they found.
   - **The one BLOCKER that is expected:** a drop-in named `arrow-memory-pool.conf` that holds
     `Environment=ARROW_DEFAULT_MEMORY_POOL=system` and nothing else (`cat` it). Leave it for now.
-    Step 6 removes it, once the old unit is stopped: removed now, a deploy that restarted the old
+    Step 6 moves it aside, once the old unit is stopped: removed now, a deploy that restarted the old
     unit before the cutover would start the development server without it.
 
   For anything else, send Claude the output.
@@ -379,17 +379,31 @@ sudo ss -ltnp | grep -E ':(8000|9000|11000|13000)\b' || echo "all four ports are
 ### 6. Install (you)
 
 First the honcho-era pyarrow drop-in, if step 3 named it: every new unit carries the same setting
-itself, and the install refuses while the drop-in is there. Then the install:
+itself, and the install refuses while the drop-in is there. Look at it first:
 
 ```bash
 cat /etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf
-sudo rm /etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf
+```
+
+It should show only `[Service]` and `Environment=ARROW_DEFAULT_MEMORY_POOL=system`. If it shows
+anything else, stop here and send Claude the output. Otherwise move it aside, beside the old unit's
+backup, and install:
+
+```bash
+sudo mv /etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf /var/backups/arrow-memory-pool.conf.pre-gunicorn
 sudo systemctl daemon-reload
 sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_bench_units.sh
 ```
 
-The `cat` should show only `[Service]` and `Environment=ARROW_DEFAULT_MEMORY_POOL=system`. If it
-shows anything else, stop and send Claude the output.
+**If you stop the cutover here**, before the install has run, put the drop-in back before you start
+the old unit again, or the development server starts on the allocator that crashed it:
+
+```bash
+sudo mv /var/backups/arrow-memory-pool.conf.pre-gunicorn /etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf
+sudo systemctl daemon-reload
+```
+
+After the install, the way back is the Rollback below, which writes the drop-in again itself.
 
 It saves the old unit to `/var/backups/frappe-bench.service.pre-gunicorn` and ends with
 `next: sudo systemctl start frappe-bench`.

@@ -70,9 +70,10 @@ After each VM's update and restart, `bench_update.sh health` asks:
 disk declares, and `upstream`'s own mark (`started` before the switch, `finished` after the build).
 When an update switched the code and never finished, the run ends ATTENTION until a person settles it.
 A Retry on that release runs `upstream` again on prod with the same tags, without the test stage. Only
-a decision made with the failure known does that: the automation started the update, or a person
-pressed Approve or Retry after it. A re-run keeps the first attempt's backup (listed first) and
-commits on the record: those are the way back. A restore onto the commits the mark names is seen as
+a person's Approve or Retry pressed after the failure does that. Through a re-run the record keeps the
+first attempt's backup and commits, which are the way back; the re-run's own backup, of the
+half-migrated database, is only in the log. Only production's backup and commits are recorded there:
+a test VM's failure names its own in the log. A restore onto the commits the mark names is seen as
 one; anything else settled by hand needs `bench_update.sh clear-mark` (infra/README.md, section 13).
 
 ## What this module does not do

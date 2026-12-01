@@ -1889,6 +1889,13 @@ class UpstreamTests(_ScratchBench):
 		self.assertIn("keeping its first attempt's commits and backup", result.stdout)
 		mark = mark_file.read_text().split()
 		self.assertEqual(mark[4:], [self.old["frappe"], self.old["erpnext"], first])
+		# Its failure prints the first attempt's way back, never its own (re-review of #1541).
+		second = [r for r in self.runs() if r != first][-1]
+		self.assertIn(f"the database backup taken before the first attempt's switch is in {self.root / first}", result.stderr)
+		self.assertIn(f"frappe was at commit {self.old['frappe']} and erpnext at commit {self.old['erpnext']} before the first attempt", result.stderr)
+		self.assertIn(f"this run's own backup, {self.root / second}, was taken during the re-run", result.stderr)
+		self.assertNotIn("the database backup taken before the switch is in", result.stderr)
+		self.assertNotIn("before this run", result.stderr)
 		# Restored onto the commits it started from: a fresh start marks its own.
 		for app in ("frappe", "erpnext"):
 			self.git(self.bench / "apps" / app, "checkout", "-q", "--detach", self.old[app])

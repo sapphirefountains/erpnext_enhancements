@@ -96,9 +96,11 @@ DEPLOY_GAP_MINUTES = 30
 #: as infra/cloudbuild-upstream.yaml allows.
 UPDATE_TIMEOUT_S = 3300
 #: Cloud Build's own timeout for the automatic build (cloudbuild-upstream-auto.yaml; a test holds
-#: the two equal). Prod is never started with less than an update and a health check left of it,
-#: so the build cannot be killed mid-update by its own timeout.
-BUILD_TIMEOUT_S = 7800
+#: the two equal). Prod is never started with less than an update, a health check and the records'
+#: writes left of it, so the build cannot be killed mid-update by its own timeout. It holds a whole
+#: test stage (an update and a health check) plus all of prod's, so a slow test stage cannot leave
+#: prod SKIPPED for time, which sends no alert; the update window still bounds prod's start.
+BUILD_TIMEOUT_S = 10800
 #: The health check: up to three minutes for the site to answer, five of watching the bench's units
 #: for a restart (bench_update.sh, UPSTREAM_HEALTH_WATCH_S), then ERPNext's own checks.
 HEALTH_BUDGET_S = 1100
@@ -920,6 +922,9 @@ class Orchestrator:
 		self.record_name = ""
 		self.recorded_status = ""
 		self._build_start: dt.datetime | None = None
+		# The mark of the half-finished update a run is finishing, or None: its commits and backup
+		# are the record's way back, not the re-run's own.
+		self._rerun_mark: dict | None = None
 
 	# -- plumbing --------------------------------------------------------------------------
 
@@ -1071,7 +1076,13 @@ class Orchestrator:
 	# -- the health check ------------------------------------------------------------------
 
 	def health(
-		self, vm: str, zone: str, since: str, target: dict[str, Version], baseline_until: str | None = None
+		self,
+		vm: str,
+		zone: str,
+		since: str,
+		target: dict[str, Version],
+		baseline_until: str | None = None,
+		after_update: bool = False,
 	) -> tuple[bool, str, dict]:
 		"""Ask a VM how it is. The checks are the ones the 2026-11-23 outage would have failed:
 		that day the ping and database reads worked while every page, /login included, errored and
@@ -1088,7 +1099,7 @@ class Orchestrator:
 				f"{vm}'s bench_update.sh is older than main: its health check does not watch the bench's units"
 			)
 		elif web.get("status") == 200 or units:
-			problems.extend(unit_watch_problems(units))
+			problems.extend(unit_watch_problems(units, after_update=after_update))
 		if web.get("status") != 200:
 			problems.append(
 				f"the site did not answer /api/method/ping (last answer: {web.get('status', 'none')})"
@@ -1263,6 +1274,7 @@ class Orchestrator:
 			)
 			installed = {app: _version_or(named.get(f"{app}_from"), db[app]) for app in APPS}
 			forced = unfinished
+			self._rerun_mark = marker
 
 		if forced:
 			target = forced
@@ -1478,11 +1490,7 @@ class Orchestrator:
 		code, out = self.ssh(
 			vm, zone, update_command(target["frappe"].tag, target["erpnext"].tag), timeout=UPDATE_TIMEOUT_S
 		)
-		facts = update_facts(out)
-		details = {
-			"backup_dir": facts["backup_dir"] or None,
-			"previous_commits": ", ".join(f"{a} {c}" for a, c in sorted(facts["previous"].items())) or None,
-		}
+		details, facts_line = self._way_back(where, update_facts(out))
 		tail = "\n".join(out.strip().splitlines()[-25:])
 		if code != 0:
 			refused = not_started(out)
@@ -1492,19 +1500,19 @@ class Orchestrator:
 			result = f"the update failed on {where} (exit {code})"
 			self.record(
 				FAILED,
-				log=f"{where}: {result}.\n{tail}",
+				log=f"{where}: {result}.{facts_line}\n{tail}",
 				result=result,
 				finished=1,
 				**{f"{where}_result": result},
 				**details,
 			)
 			raise failed(result)
-		ok, summary, health = self.health(vm, zone, since, target, baseline_until=baseline)
+		ok, summary, health = self.health(vm, zone, since, target, baseline_until=baseline, after_update=True)
 		if not ok:
 			result = f"updated, but the health check failed on {where}: {summary}"
 			self.record(
 				FAILED,
-				log=f"{where}: {result}",
+				log=f"{where}: {result}.{facts_line}",
 				result=result,
 				health=json.dumps(health, indent=1),
 				finished=1,
@@ -1514,9 +1522,41 @@ class Orchestrator:
 			raise failed(result)
 		if where == "prod":
 			self.record(
-				RUNNING, log=f"{where}: updated and healthy.", health=json.dumps(health, indent=1), **details
+				RUNNING,
+				log=f"{where}: updated and healthy.{facts_line}",
+				health=json.dumps(health, indent=1),
+				**details,
 			)
 		return f"updated and healthy ({target['frappe'].tag} / {target['erpnext'].tag})"
+
+	def _way_back(self, where: str, facts: dict) -> tuple[dict, str]:
+		"""The record's way back from an update's output, and a log line for the rest. Only prod's
+		backup and commits are prod's way back: the test VM's go to the log, or a Retry after a test
+		failure would keep them as prod's. A run that finishes a half-finished prod update sends its
+		mark's commits and backup instead of its own, which are the switched commits and a backup of
+		the half-migrated database, and says it is a re-run, so the record keeps what it has."""
+		commits = ", ".join(f"{a} {c}" for a, c in sorted(facts["previous"].items()))
+		if where != "prod":
+			line = f" The {where} VM's own backup: {facts['backup_dir'] or 'not named'}; commits before: {commits or 'not named'}."
+			return {}, line
+		mark = self._rerun_mark
+		if not mark:
+			return {"backup_dir": facts["backup_dir"] or None, "previous_commits": commits or None}, ""
+		first_commits = (
+			f"erpnext {mark['was_erpnext']}, frappe {mark['was_frappe']}"
+			if mark.get("was_frappe") and mark.get("was_erpnext")
+			else None
+		)
+		first_backup = (
+			f"{facts['backup_dir'].rsplit('/', 1)[0]}/{mark['backup']}"
+			if mark.get("backup") and "/" in facts["backup_dir"]
+			else None
+		)
+		line = (
+			" A re-run over the half-finished update: the way back is still the first attempt's. This "
+			f"run's own backup, of the half-migrated database, is {facts['backup_dir'] or 'not named'}."
+		)
+		return {"backup_dir": first_backup, "previous_commits": first_commits, "rerun": 1}, line
 
 	def _existing(self, runs: list[dict]) -> dict:
 		if not self.pair:
@@ -1549,7 +1589,7 @@ class Orchestrator:
 			raise attention(f"could not read tabInstalled Application's versions: {exc}") from exc
 
 	def _build_started(self) -> dt.datetime:
-		"""When Cloud Build started this build. The 7800 s timeout runs from then, not from this script,
+		"""When Cloud Build started this build. Its timeout runs from then, not from this script,
 		which starts after the image pull and the source fetch."""
 		if self.config.build_id:
 			code, out = self.gcloud(
@@ -1568,20 +1608,18 @@ class Orchestrator:
 		return self._now()
 
 	def _decided_after(self, named: dict, marked_at: dt.datetime, prod: dict) -> str | None:
-		"""Why this run may run `upstream` again over a half-finished pair, or None. Only a decision
-		made with that update known counts: this automation started it (the record's start lies just
-		before the mark), or a person pressed Approve or Retry after the mark. An approval given
-		before someone else's run of the pair (the manual trigger) failed is not one.
+		"""Why this run may run `upstream` again over a half-finished pair, or None: only a person's
+		Approve or Retry pressed after the mark, that is, with that update's failure known. A failure
+		of this automation's own leaves the record Failed (or Running, when the build was killed), so
+		it always takes a Retry; an approval given before someone else's run of the pair failed (the
+		manual trigger, a person) is not a decision about that failure.
 
-		The record's times are the site's clock, and the mark's is UTC. The site's offset is read
-		from its own clock against this one, to the quarter hour."""
+		The record's time is the site's clock, and the mark's is UTC. The site's offset is read from
+		its own clock against this one, to the quarter hour."""
 		site_now = _site_naive(prod["site"].get("now"))
 		if site_now is None:
 			return None
 		offset = round((site_now - self._now().replace(tzinfo=None)).total_seconds() / 900) * 900
-		started = _site_to_utc(named.get("started_on"), offset)
-		if started and dt.timedelta(0) <= marked_at - started <= dt.timedelta(seconds=BUILD_TIMEOUT_S):
-			return "this automation started that update"
 		approved = _site_to_utc(named.get("approved_on"), offset)
 		if approved and approved > marked_at:
 			return "a person approved it after that update stopped"
@@ -1689,11 +1727,11 @@ class Orchestrator:
 		return None
 
 
-def unit_watch_problems(units: dict) -> list[str]:
+def unit_watch_problems(units: dict, *, after_update: bool = True) -> list[str]:
 	"""What the health check's watch of the bench's units says is wrong, from bench_update.sh's
-	`units` line: a unit that is not active, one that restarted itself at all since the update's own
-	restart (which set its count to 0), or one that came up again during the watch. Every unit is
-	reported, not only the first."""
+	`units` line: a unit that is not active, one that restarted itself during the watch, or, after an
+	update, at all since the update's own restart (which set its count to 0), or one that came up
+	again during the watch. Every unit is reported, not only the first."""
 	before = {u.get("unit"): u for u in units.get("before") or []}
 	after = units.get("after") or []
 	if not after:
@@ -1711,8 +1749,9 @@ def unit_watch_problems(units: dict) -> list[str]:
 				f"{name} restarted itself during the {units.get('watched_s')} s watch "
 				f"({was.get('restarts')} -> {restarts} automatic restarts)"
 			)
-		elif restarts > 0:
-			# The update's own restart set the count to 0, so any restart since is the unit's own.
+		elif restarts > 0 and after_update:
+			# The update's own restart set the count to 0, so any restart since is the unit's own. A
+			# dry run's look at prod as it stands has no such restart: an old count means nothing.
 			problems.append(
 				f"{name} restarted itself after the update's restart ({restarts} automatic restarts)"
 			)
@@ -1748,8 +1787,8 @@ def _what_to_press(named: dict | None, tags: dict[str, str], *, marked: bool = T
 		return f"Press Approve on {named.get('name')} to run `upstream` again with the same tags, or restore.{clear}"
 	if status == APPROVED:
 		return (
-			f"{named.get('name')} was approved before that update stopped, and this automation did not "
-			f"start it (the manual trigger or a person did), so no button reruns it: {by_hand}.{clear}"
+			f"{named.get('name')} was approved before that update stopped, so that approval is not a "
+			f"decision about its failure and no button reruns it: {by_hand}.{clear}"
 		)
 	return f"{named.get('name')} is {status}, so no button reruns it: {by_hand}.{clear}"
 

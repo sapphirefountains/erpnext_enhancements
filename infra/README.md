@@ -409,8 +409,9 @@ cd ~/frappe-bench
 ls pre-migrate-backups/                      # newest last; a .partial-* one is never a backup
 ls -l pre-migrate-backups/<run>/
 # Put the code back to what the backup was taken under, when it changed:
-#   upstream update: git -C apps/frappe checkout <previous commit>   (and the same for erpnext;
-#                    the failed run printed both), then: bench setup requirements
+#   upstream update: git -C apps/frappe checkout <previous commit>   (and the same for erpnext:
+#                    the record's "Commits Before the Update", which the failed run also
+#                    printed; for a failed re-run, the first attempt's), then: bench setup requirements
 #   app deploy:      git -C apps/erpnext_enhancements reset --hard <previous commit>
 # The file name ends -database-enc.sql.gz when backup encryption is on (it is on production).
 bench --site <site> restore /home/frappe/frappe-bench/pre-migrate-backups/<run>/<time>-<site>-database-enc.sql.gz
@@ -424,7 +425,11 @@ sudo systemctl restart frappe-bench
 the change on `main` before you lift the hold.
 
 After restoring an **upstream** update, the automatic update sees the restore by itself when each app
-is back on the commit the failed run printed and the database agrees. If you put the code anywhere
+is back on the commit its Platform Update names under *Commits Before the Update* and the database
+agrees. Those are the first attempt's commits, and its *Backup Taken Before the Update* the first
+attempt's backup, even after a failed re-run: a re-run starts from the switched commits, and its own
+backup is of the half-migrated database (a failed re-run prints both the same way, and says which is
+which). If you put the code anywhere
 else, clear the update's mark, or every automatic run ends ATTENTION ("switched the code and never
 finished"):
 
@@ -566,12 +571,12 @@ read counts as closed.
    on a Failed or Running record, **Approve** on a waiting one. The next run then runs `upstream`
    again on prod with the same tags, **without the test stage**: that ran (or Approve waived it) when
    the update started, and the test VM cannot show what prod's half-finished state will do. The same
-   version is not a downgrade, so the migrate and the build run again. It does so only on a decision
-   made with that update known: this automation started it (the record's start lies just before the
-   mark), or a person pressed Approve or Retry after it. An approval given before someone else's run
-   failed (the manual trigger) is not one, and with no record for that pair, or no mark at all,
-   there is no button: finish it by hand with the same `bench_update.sh upstream` command, or
-   restore.
+   version is not a downgrade, so the migrate and the build run again. It does so only on a person's
+   Approve or Retry pressed after the mark, that is, with that update's failure known (this
+   automation's own failure always leaves the record Failed or Running, so it always takes a Retry).
+   An approval given before someone else's run failed (the manual trigger) is not one, and with no
+   record for that pair, or no mark at all, there is no button: finish it by hand with the same
+   `bench_update.sh upstream` command, or restore.
 2. **The pair.** The newest published `v16.MINOR.PATCH` release of each app on GitHub (never a
    prerelease or a draft; the releases feed stands in when the API refuses). It must be at least
    `soak_days` old, not above a pin, and never lower than installed. ERPNext is chosen first. Frappe
@@ -599,8 +604,10 @@ read counts as closed.
    read again from a fresh read of prod: the switch, a Skip pressed meanwhile, the window, the lock,
    a migrate, local changes, the bench's units, versions that moved. Each ends the run as it would
    at the start: local changes or a crash loop found now end it ATTENTION, not SKIPPED. Prod is not
-   started unless an update, a health check and the records' writes still fit in the build's 7800 s. Then production gets the same. When the test VM is not
-   `RUNNING`, production holds for **Approve** (Platform Update Settings can say otherwise).
+   started unless an update, a health check and the records' writes still fit in the build's
+   10800 s. Those hold a whole test stage and all of prod's, so a slow test stage does not leave prod
+   SKIPPED for time (no alert fires on SKIPPED). Then production gets the same. When the test VM is
+   not `RUNNING`, production holds for **Approve** (Platform Update Settings can say otherwise).
 5. **The health check**, after each restart:
    - `/api/method/ping` answers 200 on the web workers, for up to three minutes. They are asked
      directly at 127.0.0.1:`webserver_port`, where gunicorn listens after the cutover and `bench serve`
@@ -673,9 +680,11 @@ Queued or Approved, and the run ends ATTENTION. The update stopped where `bench_
     runs `upstream` again on prod with the same tags, without the test stage, even while the test VM
     is down: one night, no Approve. The same version is not a downgrade, so the migrate runs again.
   - **Restore.** The record's *To Go Back* section has the pre-update backup directory and the commit
-    each app was on; follow "Restoring a pre-migrate backup" above with them. A retry's record lists
-    the first attempt's backup first: that is the one from before the update. Put each app back on
-    exactly those commits, and the next run sees the update as restored. Then **Skip** the release,
+    each app was on; follow "Restoring a pre-migrate backup" above with them. After a failed
+    re-run they are still the first attempt's: the re-run's own backup, of the half-migrated database,
+    is only in the record's log. Only production's values are recorded there; a test VM's failure
+    names its own backup in the log. Put each app back on exactly those commits, and the next run sees
+    the update as restored. Then **Skip** the release,
     or **Retry** it once the cause is fixed.
 - **Updated, but the health check failed:** read what it says first. A new kind of Error Log may be
   harmless. A page that errors, a missing bundle, wrong versions or a deleted DocType are not.

@@ -958,6 +958,23 @@ class RunTests(unittest.TestCase):
 		)
 		self.assertEqual(runner.updates, ["prod-vm"])
 
+	def test_a_test_vm_failure_never_writes_prods_way_back(self):
+		# Re-review of #1541: the record's backup and commits are prod's way back. A test VM's go to
+		# the log, or a Retry after a test failure would keep them as prod's.
+		code, last, runner = self.go(update_code={"test-vm": 1})
+		failed_record = runner.records[-1]
+		self.assertEqual(failed_record["status"], "Failed")
+		self.assertNotIn("backup_dir", failed_record["fields"])
+		self.assertNotIn("previous_commits", failed_record["fields"])
+		self.assertIn("The test VM's own backup: /b/pre-migrate-backups/20261201T094600Z", failed_record["log"])
+		# Retry, then prod fails: the record gets prod's own.
+		code, last, runner = self.go(runs=self.approved(without_test=0), update_code={"prod-vm": 1})
+		failed_record = runner.records[-1]
+		self.assertEqual(failed_record["status"], "Failed")
+		self.assertEqual(failed_record["fields"]["backup_dir"], "/b/pre-migrate-backups/20261201T094600Z")
+		self.assertEqual(failed_record["fields"]["previous_commits"], f"erpnext {'b' * 40}, frappe {'a' * 40}")
+		self.assertNotIn("rerun", failed_record["fields"])
+
 	def test_a_failed_test_update_stops_before_prod(self):
 		code, last, runner = self.go(update_code={"test-vm": 1})
 		self.assertEqual((code, runner.updates), (1, ["test-vm"]))
@@ -1195,9 +1212,9 @@ class RunTests(unittest.TestCase):
 	def test_prod_is_not_started_without_the_time_for_it(self):
 		# Cloud Build started this build 5000 s ago (the image pull, the source fetch, a slow test
 		# stage): an update and a health check no longer fit in what is left of its 7800 s.
-		code, last, runner = self.go(build_start="2026-12-01T08:21:30Z")
+		code, last, runner = self.go(build_start="2026-12-01T07:45:00Z")
 		self.assertEqual((code, runner.updates), (0, ["test-vm"]))
-		self.assertIn("of the build's 7800 s are left", last)
+		self.assertIn("of the build's 10800 s are left", last)
 
 	# 8: a migrate the bench's lock does not see.
 	def test_a_running_migrate_keeps_it_away(self):
@@ -1324,6 +1341,13 @@ class RunTests(unittest.TestCase):
 				self.assertEqual((code, runner.updates), (1, ["test-vm"]))
 				self.assertIn(words, last)
 
+	def test_a_dry_run_does_not_count_an_old_restart(self):
+		# Prod as it stands restarted itself once, weeks ago, and has been up since: no update's
+		# restart reset its count, so the count means nothing to a dry run's look (re-review of #1541).
+		old = [{"unit": "frappe-bench.service", "active": "active", "restarts": 1, "active_for_s": 999999}]
+		code, last, runner = self.go(dry_run=True, units=old, watch={"before": old, "after": old})
+		self.assertIn("the health check as it runs now: healthy", last)
+
 	def test_the_health_call_has_time_for_the_watch(self):
 		# The worst case of `health`: 36 pings of up to 10 s with 5 s between, the 300 s watch, the
 		# ping and /login again (10 s and 30 s), the bundle (20 s), and ssh plus `bench execute`.
@@ -1361,11 +1385,13 @@ class RunTests(unittest.TestCase):
 	DONE = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
 
 	def late(self, **extra):
+		# Nik pressed Retry at 08:00 site time (15:00 UTC), after the 09:46 UTC mark.
 		return self.approved(
 			frappe_from="v16.61.0",
 			erpnext_from="v16.60.0",
 			first_started_on="2026-11-30 02:40:00",
 			started_on="2026-11-30 02:40:00",
+			approved_on="2026-11-30 08:00:00",
 			**extra,
 		)
 
@@ -1377,6 +1403,13 @@ class RunTests(unittest.TestCase):
 		self.assertEqual(runner.records[0]["pair"]["erpnext_from"], "v16.60.0")
 		self.assertIn("finishes prod's interrupted update", runner.records[0]["fields"]["test_result"])
 		self.assertEqual(self.statuses(runner)[-1], "Succeeded")
+		# The record's way back is the first attempt's, from the mark, not this run's own: the
+		# switched commits and a backup of the half-migrated database (re-review of #1541).
+		healthy = next(r for r in runner.records if r["log"].startswith("prod: updated and healthy"))
+		self.assertEqual(healthy["fields"]["backup_dir"], "/b/pre-migrate-backups/20261130T094500Z")
+		self.assertEqual(healthy["fields"]["previous_commits"], f"erpnext {'d' * 40}, frappe {'c' * 40}")
+		self.assertEqual(healthy["fields"]["rerun"], 1)
+		self.assertIn("/b/pre-migrate-backups/20261201T094600Z", healthy["log"])
 
 	def test_a_retry_of_prods_interrupted_update_goes_with_the_test_vm_down(self):
 		# Review 3 of #1541: Retry sets without_test=0, and TEST NOT_FOUND held it for a second press.
@@ -1400,8 +1433,16 @@ class RunTests(unittest.TestCase):
 		)
 		code, last, runner = self.go(upstream=self.MARK, versions=self.DONE, runs=runs)
 		self.assertEqual((code, runner.updates), (1, []))
-		self.assertIn("was approved before that update stopped, and this automation did not start it", last)
+		self.assertIn("was approved before that update stopped, so that approval is not a decision", last)
 		self.assertIn("bench_update.sh clear-mark", last)
+
+	def test_this_automations_start_alone_is_no_decision(self):
+		# Re-review of #1541: the automation started the pair at 02:40, the test VM updated, prod was
+		# skipped, and a person's manual prod run failed at 09:46 UTC. No one decided after that.
+		runs = self.approved(started_on="2026-11-30 02:40:00", approved_on="2026-11-29 03:00:00")
+		code, last, runner = self.go(upstream=self.MARK, versions=self.DONE, runs=runs)
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn("is not a decision about its failure", last)
 
 	def test_an_old_automation_start_is_not_this_update(self):
 		runs = self.approved(started_on="2026-11-28 02:40:00", approved_on="2026-11-28 08:00:00")
@@ -1493,8 +1534,8 @@ class RunTests(unittest.TestCase):
 			u.parse_time("2026-12-01T09:44:50.123456789Z"),
 			dt.datetime(2026, 12, 1, 9, 44, 50, 123456, tzinfo=UTC),
 		)
-		code, last, runner = self.go(build_start="2026-12-01T08:21:30.987654321Z")
-		self.assertIn("of the build's 7800 s are left", last)
+		code, last, runner = self.go(build_start="2026-12-01T07:45:00.987654321Z")
+		self.assertIn("of the build's 10800 s are left", last)
 
 	def test_a_start_time_that_raises_still_ends_on_the_line_the_alert_reads(self):
 		code, last, runner = self.go(build_start="raise")
@@ -1710,6 +1751,11 @@ class WiringTests(unittest.TestCase):
 	def test_the_build_budget_is_the_build_files(self):
 		self.assertEqual(backup_tests._timeout_s(AUTO_YAML), u.BUILD_TIMEOUT_S)
 		self.assertGreater(u.BUILD_TIMEOUT_S, 2 * u.UPDATE_TIMEOUT_S + u.HEALTH_BUDGET_S)
+		# A whole test stage plus all of prod's fit, so a slow test stage never leaves prod SKIPPED
+		# for time, which sends no alert (re-review of #1541).
+		self.assertGreaterEqual(
+			u.BUILD_TIMEOUT_S, 2 * (u.UPDATE_TIMEOUT_S + u.HEALTH_BUDGET_S) + u.RECORD_MARGIN_S
+		)
 
 	def test_no_address_or_project_in_the_repository(self):
 		for path in (AUTO_YAML, SCHEDULE_TF, INFRA / "upstream_auto.py"):

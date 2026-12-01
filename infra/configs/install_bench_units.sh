@@ -151,7 +151,7 @@ dropin_check() {
 		say "BLOCKER  $d has drop-ins:$names. Move what they set onto the units that need it."
 		if [ -f "$ARROW_DROPIN" ] && grep -qxF "$ARROW_LINE" "$ARROW_DROPIN"; then
 			say "         arrow-memory-pool.conf is the pyarrow setting, which every unit already carries."
-			say "         Remove it once the old unit is stopped (production-web-tier.md, step 6); a --rollback puts it back."
+			say "         Move it aside once the old unit is stopped (production-web-tier.md, step 6); a --rollback writes it again."
 		fi
 		return 1
 	fi

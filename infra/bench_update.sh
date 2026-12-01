@@ -164,6 +164,9 @@ SWITCHED=0
 declare -A TAGS=() WAS=()
 declare -a NOTES=()
 MARK_PHASE="" MARK_FRAPPE="" MARK_ERPNEXT="" MARK_AT="" MARK_WAS_FRAPPE="" MARK_WAS_ERPNEXT="" MARK_BACKUP=""
+# Set by mark_upstream when this run goes again over an unfinished update: its way back is the
+# first attempt's (upstream_failed prints it), not this run's commits and backup.
+RERUN=0 WAY_FRAPPE="" WAY_ERPNEXT="" WAY_BACKUP=""
 
 say() { printf '%s: %s\n' "$PROG" "$*"; }
 warn() { printf '%s: warning: %s\n' "$PROG" "$*" >&2; }
@@ -578,10 +581,12 @@ read_mark() {
 # before the build and before this script's last steps, so comparing versions alone cannot see it.
 #
 # The commits and the backup are the way back. A run again over the same pair, while the code is
-# still on the switched commits, keeps the first attempt's: its own "before" is the half-finished
-# state, and the first backup is the only copy of the database from before the update (prune spares
-# it). A run that starts from the commits the mark names (the earlier attempt was restored) is a
-# fresh start and marks its own. A mark that cannot be written is a warning, never a failed update.
+# still on the switched commits, keeps the first attempt's, even when that backup is gone: its own
+# "before" is the half-finished state, and the first backup is the only copy of the database from
+# before the update (prune spares it). Such a run is a re-run (RERUN=1), and upstream_failed prints
+# the first attempt's way back. A run that starts from the commits the mark names (the earlier
+# attempt was restored) is a fresh start and marks its own. A mark that cannot be written is a
+# warning, never a failed update.
 mark_upstream() {
 	local dir=$BENCH_DIR/upstream-auto line was_f=${WAS[frappe]:-} was_e=${WAS[erpnext]:-} backup=${LAST_BACKUP##*/}
 	if [ ! -d "$dir" ] && ! mkdir -m 700 -- "$dir" 2>/dev/null; then
@@ -594,8 +599,8 @@ mark_upstream() {
 		if [ "$MARK_PHASE" = started ] && [ "$MARK_FRAPPE" = "${TAGS[frappe]}" ] && [ "$MARK_ERPNEXT" = "${TAGS[erpnext]}" ] &&
 			[ -n "$MARK_WAS_FRAPPE" ] && { [ "$MARK_WAS_FRAPPE" != "$was_f" ] || [ "$MARK_WAS_ERPNEXT" != "$was_e" ]; }; then
 			say "a run again over an unfinished update: keeping its first attempt's commits and backup as the way back"
-			was_f=$MARK_WAS_FRAPPE was_e=$MARK_WAS_ERPNEXT
-			if [ -n "$MARK_BACKUP" ] && [ -d "${LAST_BACKUP%/*}/$MARK_BACKUP" ]; then backup=$MARK_BACKUP; fi
+			was_f=$MARK_WAS_FRAPPE was_e=$MARK_WAS_ERPNEXT backup=$MARK_BACKUP
+			RERUN=1 WAY_FRAPPE=$MARK_WAS_FRAPPE WAY_ERPNEXT=$MARK_WAS_ERPNEXT WAY_BACKUP=$MARK_BACKUP
 		fi
 		line+=" ${was_f:--} ${was_e:--} ${backup:--}"
 	fi
@@ -617,14 +622,27 @@ clear_mark() {
 }
 
 upstream_failed() {
-	local app
+	local app root=${LAST_BACKUP%/*} gone=""
 	{
 		say "UPSTREAM UPDATE FAILED after the code was switched; the bench was not restarted."
-		say "the database backup taken before the switch is in $LAST_BACKUP"
-		for app in "${UPSTREAM_APPS[@]}"; do
-			say "$app was at commit ${WAS[$app]:-unknown} before this run"
-		done
-		say "to go back, follow 'Restore a pre-migrate backup' in infra/README.md"
+		if [ "$RERUN" -eq 1 ]; then
+			# This run's own "before" is the half-finished state: never print it as the way back.
+			say "this was a run again over an unfinished update; the way back is still its first attempt's:"
+			if [ -n "$WAY_BACKUP" ]; then
+				[ -d "$root/$WAY_BACKUP" ] || gone=" (no longer there)"
+				say "the database backup taken before the first attempt's switch is in $root/$WAY_BACKUP$gone"
+			else
+				say "the mark names no backup from before the first attempt"
+			fi
+			say "frappe was at commit $WAY_FRAPPE and erpnext at commit $WAY_ERPNEXT before the first attempt"
+			say "this run's own backup, $LAST_BACKUP, was taken during the re-run, of the half-migrated database: it is no way back"
+		else
+			say "the database backup taken before the switch is in $LAST_BACKUP"
+			for app in "${UPSTREAM_APPS[@]}"; do
+				say "$app was at commit ${WAS[$app]:-unknown} before this run"
+			done
+		fi
+		say "to go back, follow 'Restoring a pre-migrate backup' in infra/README.md"
 	} >&2
 }
 
