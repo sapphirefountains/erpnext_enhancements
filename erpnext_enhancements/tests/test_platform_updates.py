@@ -149,7 +149,7 @@ def setUpModule():
 	frappe.offsite_running = False
 
 	def sql(query, values=None, as_dict=False):
-		frappe.calls.append(("sql", query))
+		frappe.calls.append(("sql", query, values))
 		return frappe.sql_answers.pop(0) if frappe.sql_answers else []
 
 	frappe.db = types.SimpleNamespace(
@@ -272,9 +272,11 @@ class SchemaTests(unittest.TestCase):
 			"status",
 			"log",
 			"started_on",
+			"first_started_on",
 			"finished_on",
 			"approved_by",
 			"approved_on",
+			"without_test",
 		):
 			self.assertIn(name, fields)
 		for name, field in fields.items():
@@ -340,6 +342,13 @@ class RulesTests(unittest.TestCase):
 		for status in (r.WAITING, r.APPROVED, r.FAILED, r.SKIPPED, r.SUCCEEDED):
 			self.assertEqual(r.next_status(status, r.DRY_RUN, True), status)
 		self.assertEqual(r.next_status(r.WAITING, r.RUNNING, False), r.RUNNING)
+		# Skipped is final for a run: a Skip pressed while a run was going is never undone.
+		for requested in (r.RUNNING, r.SUCCEEDED, r.FAILED, r.QUEUED, r.WAITING, None):
+			self.assertEqual(r.next_status(r.SKIPPED, requested, False), r.SKIPPED)
+		self.assertTrue(r.run_may_write("", True))
+		self.assertTrue(r.run_may_write(r.DRY_RUN, True))
+		self.assertFalse(r.run_may_write(r.FAILED, True))
+		self.assertTrue(r.run_may_write(r.FAILED, False))
 		with self.assertRaises(ValueError):
 			r.next_status("", "Done", False)
 
@@ -407,6 +416,7 @@ class AgentStateTests(unittest.TestCase):
 			"erpnext_to": "v16.60.0",
 		}
 		frappe.offsite_running = True
+		frappe.installed = {"frappe": "16.61.0", "erpnext": "16.61.0"}
 		from erpnext_enhancements.platform_updates import agent
 
 		result, (site,) = _emitted(agent.state)
@@ -421,6 +431,7 @@ class AgentStateTests(unittest.TestCase):
 		self.assertEqual(policy["pin_frappe"], "")
 		self.assertEqual(policy["soak_days"], 2)
 		self.assertEqual(len(site["runs"]), 1)
+		self.assertEqual(site["installed"], {"frappe": "16.61.0", "erpnext": "16.61.0"})
 		self.assertEqual(frappe.store.saves, [], "state never writes")
 
 	def test_state_never_raises(self):
@@ -513,6 +524,62 @@ class AgentRecordTests(unittest.TestCase):
 		)
 		self.assertEqual(len(self.sends()), 1)
 
+	def test_the_first_start_is_kept_across_retries(self):
+		frappe = _reset()
+		self.record(
+			{"pair": PAIR, "status": "Running", "log": "Started.", "fields": {"started": 1}}, self.tmp
+		)
+		frappe.store.rows["UPD-16.61.0-16.61.0"]["first_started_on"] = "2026-11-28 02:50:01"
+		self.record(
+			{"pair": PAIR, "status": "Running", "log": "Started again.", "fields": {"started": 1}}, self.tmp
+		)
+		row = frappe.store.rows["UPD-16.61.0-16.61.0"]
+		self.assertEqual(row["first_started_on"], "2026-11-28 02:50:01")
+		self.assertEqual(row["started_on"], "2026-12-01 02:50:00.000000")
+
+	def test_a_dry_run_never_overwrites_a_failed_runs_link_or_report(self):
+		frappe = _reset()
+		frappe.store.rows["UPD-16.61.0-16.61.0"] = {
+			"name": "UPD-16.61.0-16.61.0",
+			"status": "Failed",
+			**PAIR,
+			"build_url": "https://console.cloud.google.com/the-failed-build",
+			"preflight_report": "the report it failed with",
+			"log": "",
+		}
+		self.record(
+			{
+				"pair": PAIR,
+				"status": "Dry Run",
+				"dry_run": True,
+				"log": "would install",
+				"fields": {
+					"build_url": "https://console.cloud.google.com/a-dry-run",
+					"preflight_report": "new",
+				},
+			},
+			self.tmp,
+		)
+		row = frappe.store.rows["UPD-16.61.0-16.61.0"]
+		self.assertEqual(
+			(row["status"], row["build_url"], row["preflight_report"]),
+			("Failed", "https://console.cloud.google.com/the-failed-build", "the report it failed with"),
+		)
+		self.assertIn("[dry run] would install", row["log"])
+
+	def test_a_run_that_was_going_never_revives_a_skipped_release(self):
+		frappe = _reset()
+		frappe.store.rows["UPD-16.61.0-16.61.0"] = {
+			"name": "UPD-16.61.0-16.61.0",
+			"status": "Skipped",
+			**PAIR,
+			"log": "",
+		}
+		result = self.record({"pair": PAIR, "status": "Succeeded", "log": "Prod: updated"}, self.tmp)
+		self.assertEqual(result["status"], "Skipped")
+		self.assertEqual(frappe.store.rows["UPD-16.61.0-16.61.0"]["status"], "Skipped")
+		self.assertEqual(self.sends(), [])
+
 	def test_an_install_closes_the_records_it_overtakes(self):
 		frappe = _reset()
 		frappe.store.rows["UPD-16.60.2-16.60.0"] = {
@@ -598,6 +665,23 @@ class AgentHealthTests(unittest.TestCase):
 		self.assertEqual(health["deleted_doctypes"], ["Project Scope of Work"])
 		since_query = next(c[1] for c in frappe.calls if c[0] == "sql")
 		self.assertIn("group by method", since_query)
+		baseline = [c[2] for c in frappe.calls if c[0] == "sql"][1]
+		self.assertEqual(
+			baseline, (dt.datetime(2026, 11, 24, 2, 45, 10), dt.datetime(2026, 12, 1, 2, 45, 10))
+		)
+
+	def test_a_retrys_baseline_ends_at_its_first_attempt(self):
+		frappe = _reset()
+		frappe.sql_answers = [
+			[types.SimpleNamespace(method="ImportError: hooks", n=2)],
+			[],
+		]
+		from erpnext_enhancements.platform_updates import agent
+
+		_, (health,) = _emitted(agent.health, "2026-12-01T02:45:10", "2026-11-28T02:50:01")
+		baseline = [c[2] for c in frappe.calls if c[0] == "sql"][1]
+		self.assertEqual(baseline, (dt.datetime(2026, 11, 21, 2, 50, 1), dt.datetime(2026, 11, 28, 2, 50, 1)))
+		self.assertEqual(health["new_error_kinds"], [{"method": "ImportError: hooks", "count": 2}])
 
 	def test_health_never_raises(self):
 		_reset()
@@ -631,7 +715,11 @@ class ButtonTests(unittest.TestCase):
 			self.assertEqual(self.api.approve("UPD-16.61.0-16.61.0")["status"], "Approved")
 			row = self.frappe.store.rows["UPD-16.61.0-16.61.0"]
 			self.assertEqual(row["approved_by"], "nik@example.invalid")
-			self.assertIn("Approved: it installs at the next scheduled run (nik@example.invalid)", row["log"])
+			self.assertEqual(row["without_test"], 1)
+			self.assertIn(
+				"Approved: it installs at the next scheduled run, without the test site if the test VM is down (nik@example.invalid)",
+				row["log"],
+			)
 		for status in ("Running", "Succeeded", "Failed", "Skipped", "Approved"):
 			self.put(status)
 			with self.assertRaises(self.frappe.ValidationError):
@@ -643,6 +731,7 @@ class ButtonTests(unittest.TestCase):
 		for status in ("Failed", "Running"):
 			self.put(status)
 			self.assertEqual(self.api.retry("UPD-16.61.0-16.61.0")["status"], "Approved")
+			self.assertEqual(self.frappe.store.rows["UPD-16.61.0-16.61.0"]["without_test"], 0)
 		self.put("Waiting for Approval")
 		with self.assertRaises(self.frappe.ValidationError):
 			self.api.retry("UPD-16.61.0-16.61.0")

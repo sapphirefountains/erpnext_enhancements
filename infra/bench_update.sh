@@ -23,17 +23,23 @@
 #
 #   bash bench_update.sh state
 #   bash bench_update.sh record          (reads one JSON document on standard input)
-#   bash bench_update.sh health <since>  (since: the site's clock, YYYY-MM-DDTHH:MM:SS)
-#       What infra/upstream_auto.py, the automatic update, asks a VM over ssh. `state` changes
-#       nothing: the version and commit of frappe and erpnext, whether the bench's lock is free,
-#       and ERPNext's own answer (Platform Update Settings, the recent Platform Update records,
-#       whether the offsite backup is running, the site's clock). `record` writes one Platform
-#       Update record, which may email; the JSON goes into a private file that is removed when
-#       the script ends, and only that file's name reaches the command line. `health` asks the
-#       site's web workers for /api/method/ping (a few minutes of tries, for a restart that is
-#       still coming up), then ERPNext for the installed versions, the Error Log rows since
-#       <since> and the DocTypes deleted since then. Each prints `UPSTREAM-AUTO-JSON {...}`
-#       lines. All three need exactly one site on the bench and take no lock.
+#   bash bench_update.sh health <since> [<baseline-until>]
+#                                        (both the site's clock, YYYY-MM-DDTHH:MM:SS)
+#       What infra/upstream_auto.py, the automatic update, asks a VM over ssh.
+#       `state` changes nothing. It reports the version and commit of frappe and erpnext on
+#       disk, their changes to tracked files (leaving out GENERATED_FILES), whether the bench's
+#       lock is free, and whether a migrate is running. Then it gives ERPNext's own answer:
+#       Platform Update Settings, the recent Platform Update records, the versions
+#       tabInstalled Application holds, whether the offsite backup is running, and the site's
+#       clock.
+#       `record` writes one Platform Update record, which may email. The JSON goes into a private
+#       file that is removed when the script ends; only that file's name reaches the command line.
+#       `health` asks the site's web workers for /api/method/ping (a few minutes of tries, for a
+#       restart that is still coming up) and /login. It checks one hashed bundle from assets.json,
+#       on disk and through nginx. Then it asks ERPNext for the installed versions, the new kinds
+#       of Error Log since <since>, and the DocTypes deleted since then.
+#       Each prints `UPSTREAM-AUTO-JSON {...}` lines. All three need exactly one site on the bench,
+#       and take no lock.
 #
 # Run it as the bench's owner (sudo -iu frappe), never with sudo. The bench is the directory
 # three levels above this file (<bench>/apps/erpnext_enhancements/infra/). Runbook:
@@ -53,6 +59,7 @@
 #   UPSTREAM_HEALTH_TRIES    how many times `health` asks the site for its ping before it gives
 #                            up; default 36.
 #   UPSTREAM_HEALTH_WAIT_S   the seconds between those tries; default 5 (three minutes in all).
+#   UPSTREAM_HEALTH_NGINX_PORT  the port `health` fetches the hashed bundle from; default 80.
 #
 # Two locks, both flock(1) (it ships in util-linux):
 #   <bench>/.deploy.lock     one run at a time on the bench. `upstream` holds it from before its
@@ -119,6 +126,12 @@ readonly SITE_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 readonly SAFE_PATH_RE='^/[A-Za-z0-9/._-]+$'
 readonly RECORD_MAX_BYTES=1048576
 readonly AGENT=erpnext_enhancements.platform_updates.agent
+# Tracked files that `bench build` rewrites inside an upstream app. erpnext 16.61.0 tracks
+# islands/yarn.lock, and every build (each deploy's, and upstream's own) rewrites it, so a plain
+# "changes to tracked files" check would refuse every update after the first deploy. These alone
+# are left out of that check and put back to the committed copy: after the backup, just before the
+# checkout (which would otherwise refuse to overwrite them), and again after the build.
+readonly GENERATED_FILES=(islands/yarn.lock)
 
 PROG=$(basename -- "${BASH_SOURCE[0]}")
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -144,7 +157,7 @@ usage: bash $PROG backup
        bash $PROG redis
        bash $PROG state
        bash $PROG record < record.json
-       bash $PROG health <since>                     (the site's clock, for example 2026-12-01T02:45:00)
+       bash $PROG health <since> [<baseline-until>]  (the site's clock, for example 2026-12-01T02:45:00)
 EOF
 	exit 2
 }
@@ -474,6 +487,34 @@ check_not_a_downgrade() {
 	fi
 }
 
+is_generated() {
+	local file
+	for file in "${GENERATED_FILES[@]}"; do
+		[ "$1" = "$file" ] && return 0
+	done
+	return 1
+}
+
+# An app's changes to tracked files, one path per line, leaving out GENERATED_FILES.
+dirty_files() {
+	local line path
+	git -C "$1" status --porcelain --untracked-files=no 2>/dev/null | while IFS= read -r line; do
+		path=${line:3}
+		is_generated "$path" || printf '%s\n' "$path"
+	done
+}
+
+# Put each GENERATED_FILES entry an app tracks back to its committed copy, when a build changed it.
+reset_generated() {
+	local file
+	for file in "${GENERATED_FILES[@]}"; do
+		git -C "$1" ls-files --error-unmatch -- "$file" >/dev/null 2>&1 || continue
+		git -C "$1" diff --quiet -- "$file" && continue
+		run git -C "$1" checkout --quiet -- "$file"
+		say "put $1/$file back to its committed copy (bench build rewrites it)"
+	done
+}
+
 upstream_failed() {
 	local app
 	{
@@ -501,7 +542,7 @@ upstream() {
 		dir=apps/$app
 		tag=${TAGS[$app]}
 		git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || die "$dir is not a git checkout; nothing was changed"
-		if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
+		if [ -n "$(dirty_files "$dir")" ]; then
 			die "$dir has changes to tracked files; nothing was changed. See them with: git -C $BENCH_DIR/$dir status"
 		fi
 		remote=$(app_remote "$dir") || die "$dir has no git remote; nothing was changed"
@@ -521,6 +562,7 @@ upstream() {
 	SWITCHED=1
 	for app in "${UPSTREAM_APPS[@]}"; do
 		tag=${TAGS[$app]}
+		reset_generated "apps/$app"
 		run git -C "apps/$app" -c advice.detachedHead=false checkout --quiet --detach "refs/tags/$tag"
 		say "$app is now at $tag (was ${WAS[$app]})"
 	done
@@ -529,6 +571,7 @@ upstream() {
 	check_redis "the code was switched but nothing was migrated"
 	run bench --site all migrate
 	run bench build
+	for app in "${UPSTREAM_APPS[@]}"; do reset_generated "apps/$app"; done
 	SWITCHED=0
 	say "frappe ${TAGS[frappe]} and erpnext ${TAGS[erpnext]} are installed and migrated."
 	say "restart the bench now: sudo systemctl restart frappe-bench"
@@ -562,10 +605,48 @@ app_commit_or_blank() {
 	printf '%s\n' "$commit"
 }
 
-# Read-only. The bench's own state as one JSON line, then ERPNext's. The lock is only looked at:
-# held for an instant on descriptor 7 and let go before anything else runs.
+# An app's dirty tracked files as a JSON array, at most five names, each passed only when it is
+# made of characters that cannot break the JSON; any other name is counted, not printed.
+dirty_json() {
+	local path out="" n=0 hidden=0
+	while IFS= read -r path; do
+		[ -n "$path" ] || continue
+		if [[ $path =~ ^[A-Za-z0-9._/@+-]+$ ]] && [ "$n" -lt 5 ]; then
+			out+="${out:+,}\"$path\""
+			n=$((n + 1))
+		else
+			hidden=$((hidden + 1))
+		fi
+	done < <(dirty_files "apps/$1")
+	if [ "$hidden" -gt 0 ]; then out+="${out:+,}\"(and $hidden more)\""; fi
+	printf '[%s]' "$out"
+}
+
+# A migrate the bench's lock does not see: one started by hand with `bench migrate`, or a
+# deploy's still finishing on the VM after its build ended. frappe holds
+# sites/<site>/locks/bench_migrate.lock (a flock, frappe/utils/synchronization.py) for the whole
+# migrate; the process check covers a migrate that has not taken it yet.
+migrate_busy() {
+	local lock=$BENCH_DIR/sites/$1/locks/bench_migrate.lock
+	if [ -f "$lock" ]; then
+		exec 6>>"$lock" || return 0
+		if ! flock -n 6; then
+			exec 6>&-
+			printf 'a migrate holds sites/%s/locks/bench_migrate.lock\n' "$1"
+			return 0
+		fi
+		flock -u 6
+		exec 6>&-
+	fi
+	if command -v pgrep >/dev/null && pgrep -u "$(id -u)" -f -- '(bench|frappe)( .*)? migrate( |$)' >/dev/null 2>&1; then
+		printf 'a bench migrate process is running\n'
+	fi
+}
+
+# Read-only. The bench's own state as one JSON line, then ERPNext's. The locks are only looked at:
+# each held for an instant and let go before anything else runs.
 state() {
-	local site lock=held
+	local site lock=held busy
 	check_bench
 	site=$(only_site)
 	command -v flock >/dev/null || die "flock is not installed; it ships in util-linux"
@@ -575,10 +656,12 @@ state() {
 		flock -u 7
 	fi
 	exec 7>&-
-	printf '%s{"kind":"bench","site":"%s","lock":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}}}\n' \
-		"$MARKER" "$site" "$lock" \
+	busy=$(migrate_busy "$site")
+	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s}}\n' \
+		"$MARKER" "$site" "$lock" "$busy" \
 		"$(app_version_or_blank frappe)" "$(app_commit_or_blank frappe)" \
-		"$(app_version_or_blank erpnext)" "$(app_commit_or_blank erpnext)"
+		"$(app_version_or_blank erpnext)" "$(app_commit_or_blank erpnext)" \
+		"$(dirty_json frappe)" "$(dirty_json erpnext)"
 	run bench --site "$site" execute "$AGENT.state"
 }
 
@@ -604,17 +687,29 @@ record() {
 	run bench --site "$site" execute "$AGENT.record" --kwargs "{'path': '$file'}"
 }
 
-# The web check, then ERPNext's own. The web workers are asked directly, on the address bench's
-# config gives them (127.0.0.1:webserver_port, infra/configs/gunicorn.conf.py), with the site's
-# name as the host, so a restart that is still coming up gets its few minutes.
+# The web checks, then ERPNext's own. The 2026-11-23 outage answered the ping and read the
+# database while every page, /login included, errored, so the ping alone is not enough:
+#   - /api/method/ping and /login from the web workers, asked directly on the address bench's
+#     config gives them (127.0.0.1:webserver_port, infra/configs/gunicorn.conf.py) with the site's
+#     name as the host, a few minutes of tries for a restart that is still coming up;
+#   - one hashed bundle named in sites/assets/assets.json: on disk (the build ran) and served by
+#     nginx (127.0.0.1:UPSTREAM_HEALTH_NGINX_PORT, default 80).
+# <baseline_until>, when given, ends the 7 days of Error Log that count as already known: a retry
+# passes the first attempt's start, so that attempt's errors are not taken as old ones.
 health() {
-	[ "$#" -eq 1 ] || usage
-	local since=$1 site port code=000 tries=0 max wait_s python=$BENCH_DIR/env/bin/python
+	[ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
+	local since=$1 baseline=${2:-} site port nginx_port code=000 login=000 tries=0 max wait_s
+	local asset status=000 on_disk=false python=$BENCH_DIR/env/bin/python
 	[[ $since =~ $SINCE_RE ]] || die "the time '$since' is not like 2026-12-01T02:45:00"
+	if [ -n "$baseline" ] && ! [[ $baseline =~ $SINCE_RE ]]; then
+		die "the time '$baseline' is not like 2026-12-01T02:45:00"
+	fi
 	max=${UPSTREAM_HEALTH_TRIES:-36}
 	wait_s=${UPSTREAM_HEALTH_WAIT_S:-5}
+	nginx_port=${UPSTREAM_HEALTH_NGINX_PORT:-80}
 	[[ $max =~ ^[1-9][0-9]*$ ]] || die "UPSTREAM_HEALTH_TRIES must be a whole number above 0"
 	[[ $wait_s =~ ^[0-9]+$ ]] || die "UPSTREAM_HEALTH_WAIT_S must be a whole number of seconds"
+	[[ $nginx_port =~ ^[0-9]+$ ]] || die "UPSTREAM_HEALTH_NGINX_PORT must be a port number"
 	check_bench
 	site=$(only_site)
 	command -v curl >/dev/null || die "curl is not installed"
@@ -630,8 +725,42 @@ health() {
 		if [ "$code" = 200 ]; then break; fi
 		if [ "$tries" -lt "$max" ]; then sleep "$wait_s"; fi
 	done
-	printf '%s{"kind":"web","status":%d,"tries":%d}\n' "$MARKER" "$((10#$code))" "$tries"
-	run bench --site "$site" execute "$AGENT.health" --kwargs "{'since': '$since'}"
+	if [ "$code" = 200 ]; then
+		login=$(run curl -s -o /dev/null -w '%{http_code}' --max-time 30 -H "Host: $site" \
+			"http://127.0.0.1:$port/login" || true)
+		[[ $login =~ ^[0-9]{3}$ ]] || login=000
+	fi
+	printf '%s{"kind":"web","status":%d,"tries":%d,"login":%d}\n' "$MARKER" "$((10#$code))" "$tries" "$((10#$login))"
+	asset=$(run "$python" - "$BENCH_DIR/sites/assets/assets.json" <<'PY'
+import json
+import re
+import sys
+
+try:
+	with open(sys.argv[1], encoding="utf-8") as handle:
+		data = json.load(handle)
+except Exception:
+	print("ERROR assets.json could not be read")
+	sys.exit(0)
+if not isinstance(data, dict):
+	print("ERROR assets.json is not a map")
+	sys.exit(0)
+path = data.get("desk.bundle.js")
+if not isinstance(path, str):
+	path = next((v for k, v in sorted(data.items()) if k.endswith(".bundle.js") and isinstance(v, str)), "")
+print(path if re.match(r"^/assets/[A-Za-z0-9/._-]+$", path) else "ERROR no bundle named in assets.json")
+PY
+	) || asset="ERROR assets.json could not be read"
+	if [[ $asset == /assets/* ]]; then
+		[ -s "$BENCH_DIR/sites$asset" ] && on_disk=true
+		status=$(run curl -s -o /dev/null -w '%{http_code}' --max-time 20 -H "Host: $site" \
+			"http://127.0.0.1:$nginx_port$asset" || true)
+		[[ $status =~ ^[0-9]{3}$ ]] || status=000
+		printf '%s{"kind":"assets","path":"%s","on_disk":%s,"status":%d}\n' "$MARKER" "$asset" "$on_disk" "$((10#$status))"
+	else
+		printf '%s{"kind":"assets","error":"%s"}\n' "$MARKER" "${asset#ERROR }"
+	fi
+	run bench --site "$site" execute "$AGENT.health" --kwargs "{'since': '$since', 'baseline_until': '$baseline'}"
 }
 
 # The one EXIT trap. A backup that did not finish is removed, while its directory still

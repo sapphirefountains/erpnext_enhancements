@@ -43,16 +43,27 @@ def _error(exc: BaseException) -> str:
 
 
 def state():
-	"""The settings, the recent records, whether the offsite backup is running, and the clock."""
+	"""The settings, the recent records, the versions the database was last migrated to, whether
+	the offsite backup is running, and the clock. The run compares those versions with the code on
+	disk: an update that switched the code and did not finish its migrate shows as a disagreement."""
 	try:
 		_emit(
 			"site",
 			{
 				"now": frappe.utils.now(),
 				"policy": policy(),
+				"installed": installed_versions(),
 				"runs": frappe.get_all(
 					DOCTYPE,
-					fields=["name", "status", "frappe_to", "erpnext_to", "started_on"],
+					fields=[
+						"name",
+						"status",
+						"frappe_to",
+						"erpnext_to",
+						"started_on",
+						"first_started_on",
+						"without_test",
+					],
 					order_by="creation desc",
 					limit=50,
 				),
@@ -61,6 +72,15 @@ def state():
 		)
 	except Exception as exc:
 		_emit("site", {"error": _error(exc)})
+
+
+def installed_versions() -> dict:
+	"""``tabInstalled Application``: the version of each app the last migrate that got far enough
+	stamped (frappe/migrate.py rewrites it after patches, model sync and fixtures)."""
+	return {
+		row.app_name: row.app_version
+		for row in frappe.get_all("Installed Application", fields=["app_name", "app_version"])
+	}
 
 
 def policy() -> dict:
@@ -113,14 +133,19 @@ def _record(payload: dict) -> dict:
 	new = rules.next_status(old, payload.get("status"), dry_run)
 	fields = rules.clean_fields(payload.get("fields"))
 	started, finished = fields.pop("started", False), fields.pop("finished", False)
-	doc.update(pair)
-	doc.title = rules.title(pair)
-	doc.update(fields)
+	if doc.is_new():
+		doc.update(pair)
+		doc.title = rules.title(pair)
+	if rules.run_may_write(old, dry_run):
+		doc.update(pair)
+		doc.update(fields)
 	doc.status = new
 	stamp = frappe.utils.now()
 	if started and not dry_run:
 		doc.started_on = stamp
 		doc.finished_on = None
+		if not doc.get("first_started_on"):
+			doc.first_started_on = stamp
 	if finished and not dry_run:
 		doc.finished_on = stamp
 	doc.log = rules.append_log(doc.get("log"), stamp[:19], payload.get("log"), dry_run)
@@ -214,16 +239,20 @@ def _email(doc, status: str, pair: dict, dry_run: bool) -> bool:
 # -------------------------------------------------------------------------------------------- health
 
 
-def health(since: str):
+def health(since: str, baseline_until: str = ""):
 	"""After an update: the installed versions, the kinds of Error Log new since ``since`` (the
-	site's clock when the update began), and the DocTypes deleted since then."""
+	site's clock when the update began), and the DocTypes deleted since then.
+
+	A kind is new when it did not appear in the ``BASELINE_DAYS`` before ``baseline_until`` (or
+	``since``). A retry passes its first attempt's start there, so the errors that attempt caused
+	are not counted as old ones and waved through."""
 	try:
 		start = frappe.utils.get_datetime(since.replace("T", " "))
-		baseline_from = frappe.utils.add_days(start, -BASELINE_DAYS)
-		versions = {
-			row.app_name: row.app_version
-			for row in frappe.get_all("Installed Application", fields=["app_name", "app_version"])
-		}
+		baseline_end = start
+		if baseline_until:
+			baseline_end = min(start, frappe.utils.get_datetime(baseline_until.replace("T", " ")))
+		baseline_from = frappe.utils.add_days(baseline_end, -BASELINE_DAYS)
+		versions = installed_versions()
 		since_rows = frappe.db.sql(
 			"select method, count(*) as n from `tabError Log` where creation >= %s group by method",
 			(start,),
@@ -233,7 +262,7 @@ def health(since: str):
 			row[0]
 			for row in frappe.db.sql(
 				"select distinct method from `tabError Log` where creation >= %s and creation < %s",
-				(baseline_from, start),
+				(baseline_from, baseline_end),
 			)
 		}
 		new_kinds = [

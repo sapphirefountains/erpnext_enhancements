@@ -1,35 +1,50 @@
 #!/usr/bin/env python3
 """Automatic Frappe and ERPNext updates: pick a soaked release pair, check it, install it on test, then prod.
 
-Cloud Scheduler starts the `app-upstream-auto` Cloud Build trigger on Nik's schedule (Monday to
-Thursday nights at 02:45 Mountain, picked 2026-11-30), and infra/cloudbuild-upstream-auto.yaml runs
-this file. It installs nothing itself: every update goes through infra/bench_update.sh `upstream`,
-the one supported path, with the same remote command infra/cloudbuild-upstream.yaml uses. What this
-file adds is the choosing and the checking around it:
+Cloud Scheduler publishes to the `app-upstream-auto` Pub/Sub topic on Nik's schedule (Monday to
+Thursday nights at 02:45 Mountain, picked 2026-11-30). The topic starts the Cloud Build trigger of the
+same name, and infra/cloudbuild-upstream-auto.yaml runs this file. It installs nothing itself: every
+update goes through infra/bench_update.sh `upstream`, the one supported path, with the same remote
+command infra/cloudbuild-upstream.yaml uses. What this file adds is the choosing and the checking:
 
-1. **Gates.** No other Cloud Build build running, none finished in the last 30 minutes (a deploy
-   started within about 30 minutes of another has failed before), the bench's lock free, the offsite
-   backup not running, the automation switched on in ERPNext (Platform Update Settings), and no
-   earlier run left Failed or Running. Any gate that cannot be read counts as closed.
+1. **Gates.** It stays away when:
+   - another Cloud Build build is running, or one finished in the last 30 minutes (a deploy started
+     within about 30 minutes of another has failed before);
+   - the bench's lock is held, a migrate is running on the VM, or the offsite backup is running;
+   - the automation is switched off in ERPNext (Platform Update Settings);
+   - an earlier run is left Failed (SKIPPED) or Running (ATTENTION: only a killed build leaves one);
+   - an app has changes to tracked files (ATTENTION: `upstream` would refuse);
+   - prod's code and database disagree, from an update that switched the code and did not finish its
+     migrate (ATTENTION). Retry on that record runs `upstream` again with the same tags.
+   A gate that cannot be read counts as closed.
 2. **The pair.** The newest published v16 release of each app (from GitHub's releases, never a
    prerelease or a draft) that is at least `soak_days` old, not above a pin, and never lower than
-   what is installed. ERPNext is chosen first; Frappe follows it, up to ERPNext's minor version (or
-   Frappe's own minor, when Frappe is already ahead), because the two release in step every week.
-   An ERPNext release whose Frappe partner has not finished its soak waits for it.
-3. **The pre-flight report.** For each app that moves, a shallow fetch of both tags and a diff:
-   new or removed fields on a DocType whose field order we set (Project broke this way at 16.60),
-   removed fields our Custom Fields are placed after, changed default permissions on a DocType we
-   give Custom DocPerms, new patches that touch permissions, changes to upstream files we override
-   or monkeypatch, new OS packages, and ERPNext's declared Frappe range. A flagged release waits for
-   Nik's approval (Platform Update Settings, "Hold a flagged release").
-4. **Test, then prod.** The update runs on the test VM and is health-checked there; then on prod.
-   The health check: the site answers, `tabInstalled Application` shows the new versions, no new
-   kind of Error Log appeared, and no DocType was force-deleted (CLAUDE.md's
-   `remove_orphan_doctypes` trap). When the test VM is not running, prod holds for Nik's approval,
-   unless Platform Update Settings says otherwise.
-5. **The record.** One `Platform Update` per release pair on prod, with the report, the results,
-   the backup directory and the commits each app was on; ERPNext emails Nik when it waits for him,
-   succeeds or fails. A failure stops every later run until Nik presses Retry or Skip on it.
+   what is installed. ERPNext is chosen first. Frappe follows it, up to ERPNext's minor version (or
+   Frappe's own minor, when Frappe is already ahead), because the two release in step every week. An
+   ERPNext release whose Frappe partner has not finished its soak waits for it.
+3. **The pre-flight report.** For each app that moves, a shallow fetch of both tags and a diff. It
+   flags, and a flagged release waits for Nik's approval:
+   - new or removed fields on a DocType whose field order we set (Project broke this way at 16.60);
+   - removed fields our Custom Fields are placed after;
+   - changed default permissions on a DocType we give Custom DocPerms;
+   - new patches that touch permissions;
+   - changed signatures of upstream functions we override or monkeypatch;
+   - new OS packages.
+   A Frappe outside the range ERPNext declares (or a range it cannot read) is refused outright: no
+   approval overrides that.
+4. **Test, then prod.** The update runs on the test VM and is health-checked there; then every gate
+   is read again from prod (the switch, a Skip pressed meanwhile, the window, the build's remaining
+   time) and prod gets the same. The health check: /api/method/ping and /login answer, one hashed
+   bundle from assets.json is on disk and served, `tabInstalled Application` shows the new versions,
+   no new kind of Error Log appeared (a retry counts from its first attempt), and no DocType was
+   force-deleted (CLAUDE.md's `remove_orphan_doctypes` trap). When the test VM is not running, prod
+   holds until Nik presses Approve (Platform Update Settings can say otherwise). The test VM has
+   been NOT_FOUND since 2026-09, so an approved release goes to prod untested.
+5. **The record.** One `Platform Update` per release pair on prod, written as Running before any VM
+   is touched, with the report, the results, the backup directory and the commits each app was on.
+   ERPNext emails Nik when it waits for him, succeeds or fails. A failure stops every later run until
+   Nik presses Retry or Skip on it. An update that refused before changing anything (a dirty tree,
+   a lock, Redis down before the backup) is "not started", not a failure.
 
 Every outcome ends on one of these lines, which the log-based alert in infra/upstream_schedule.tf
 watches for the last two:
@@ -37,14 +52,15 @@ watches for the last two:
     UPSTREAM-AUTO: DONE ...        nothing needed doing, or the update went through
     UPSTREAM-AUTO: SKIPPED ...     a gate was closed; nothing was changed
     UPSTREAM-AUTO: FAILED ...      an update or its health check failed; the run is recorded
-    UPSTREAM-AUTO: ATTENTION ...   the automation could not do its job (prod unreachable, GitHub
-                                   unreadable, a bad pin); nothing was changed
+    UPSTREAM-AUTO: ATTENTION ...   a person is needed, and nothing was changed by this run: prod
+                                   unreachable, GitHub unreadable, a bad pin, a refused pair, a dirty
+                                   tree, a code/database disagreement, a record left Running
 
 Standard library only: it runs in the stock google/cloud-sdk image. Runbook: infra/README.md,
 section 13, "Automatic updates".
 
     python3 infra/upstream_auto.py run          # what the trigger runs
-    python3 infra/upstream_auto.py pick --installed 16.61.0 16.60.0 --soak-days 2
+    python3 infra/upstream_auto.py pick --installed 16.61.0 16.61.0 --soak-days 2
 """
 
 from __future__ import annotations
@@ -61,6 +77,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -79,6 +96,11 @@ DEPLOY_GAP_MINUTES = 30
 #: The remote update's own budget: 2400 s for the update and its backup plus one 900 s lock wait,
 #: as infra/cloudbuild-upstream.yaml allows.
 UPDATE_TIMEOUT_S = 3300
+#: Cloud Build's own timeout for the automatic build (cloudbuild-upstream-auto.yaml; a test holds
+#: the two equal). Prod is never started with less than an update and a health check left of it,
+#: so the build cannot be killed mid-update by its own timeout.
+BUILD_TIMEOUT_S = 7800
+HEALTH_BUDGET_S = 600
 SSH_TIMEOUT_S = 600
 GITHUB_API = "https://api.github.com/repos/frappe/{app}/releases?per_page=50"
 GITHUB_ATOM = "https://github.com/frappe/{app}/releases.atom"
@@ -393,6 +415,28 @@ def by_kind(output: str) -> dict[str, dict]:
 	return {item.get("kind"): item for item in markers(output) if isinstance(item, dict)}
 
 
+#: The lines bench_update.sh (and the deploy user's flock) print when an update stopped before it
+#: changed anything. Their absence, or the switched-code line, means the bench may have moved.
+NOT_STARTED_MARKERS = (
+	"nothing was changed",
+	"this run migrated nothing and switched no app",
+	"flock: timeout while waiting to get lock",
+)
+SWITCHED_MARKER = "UPSTREAM UPDATE FAILED after the code was switched"
+
+
+def not_started(output: str) -> str | None:
+	"""The reason an update refused before it changed anything (a dirty tree, a missing tag, Redis
+	down before the backup, no disk for the backup, a lock held), or None when it may have changed
+	something. Such a refusal is not a failed update: nothing needs restoring."""
+	if SWITCHED_MARKER in output:
+		return None
+	for line in reversed(output.splitlines()):
+		if any(marker in line for marker in NOT_STARTED_MARKERS):
+			return line.strip()[-300:]
+	return None
+
+
 def update_facts(output: str) -> dict:
 	"""What a remote update said about where things stand: the backup it took and the commit each
 	app was on, in its success and its failure wording."""
@@ -662,23 +706,25 @@ def preflight(
 		_check_apt(git, app, old, new, flags)
 		if app == "erpnext":
 			frappe_range = _frappe_range(git.show(new, "pyproject.toml"))
+	# Not a flag: an approval cannot make ERPNext run on a Frappe it does not declare.
+	refuse: list[str] = []
 	if frappe_range is None:
-		flags.append(
-			"Could not read the Frappe versions ERPNext declares it supports ([tool.bench.frappe-dependencies])."
+		refuse.append(
+			"could not read the Frappe versions ERPNext declares it supports ([tool.bench.frappe-dependencies])"
 		)
 	else:
 		ok = satisfies(target["frappe"], frappe_range)
 		if ok is False:
-			flags.append(
-				f"ERPNext {target['erpnext']} declares frappe {frappe_range}, which {target['frappe']} is not."
+			refuse.append(
+				f"ERPNext {target['erpnext']} declares frappe {frappe_range}, which {target['frappe']} is not"
 			)
 		elif ok is None:
-			flags.append(f"Could not read ERPNext's declared Frappe range {frappe_range!r}.")
+			refuse.append(f"could not read ERPNext's declared Frappe range {frappe_range!r}")
 		else:
 			notes.append(
 				f"ERPNext {target['erpnext']} declares frappe {frappe_range}; {target['frappe']} meets it."
 			)
-	return {"flags": flags, "notes": notes, "frappe_range": frappe_range}
+	return {"flags": flags, "notes": notes, "refuse": refuse, "frappe_range": frappe_range}
 
 
 def _frappe_range(pyproject: str | None) -> str | None:
@@ -769,6 +815,10 @@ def report_text(installed, target, pre, waiting, releases) -> str:
 		f"erpnext {installed['erpnext']} -> {target['erpnext']}",
 		"",
 	]
+	if pre.get("refuse"):
+		lines.append("REFUSED (approving does not override this):")
+		lines.extend(f"- {reason}" for reason in pre["refuse"])
+		lines.append("")
 	if pre["flags"]:
 		lines.append("FLAGGED:")
 		lines.extend(f"- {flag}" for flag in pre["flags"])
@@ -858,6 +908,7 @@ class Orchestrator:
 		self.pair: dict | None = None
 		self.record_name = ""
 		self.recorded_status = ""
+		self._began = time.monotonic()
 
 	# -- plumbing --------------------------------------------------------------------------
 
@@ -966,11 +1017,12 @@ class Orchestrator:
 
 	# -- the record on prod ----------------------------------------------------------------
 
-	def record(self, status: str | None, *, log: str, **fields) -> None:
-		"""Write the Platform Update for this pair on prod. A record that cannot be written is
-		said in the log and never stops the run's own outcome from being reported."""
+	def record(self, status: str | None, *, log: str, **fields) -> bool:
+		"""Write the Platform Update for this pair on prod. Returns whether it was written. A record
+		that cannot be written is said in the log; the caller decides whether that stops the run
+		(it does before any VM is touched: no install without its audit trail)."""
 		if not self.pair:
-			return
+			return False
 		payload = {
 			"pair": self.pair,
 			"status": status,
@@ -993,27 +1045,48 @@ class Orchestrator:
 				self.say(
 					f"could not write the Platform Update record (exit {code}): {result.get('error') or out.strip()[-400:]}"
 				)
-				return
+				return False
 			self.record_name = result["name"]
 			self.recorded_status = result.get("status", "")
 			self.say(
 				f"recorded {self.record_name}: {self.recorded_status}"
 				+ (" (emailed)" if result.get("emailed") else "")
 			)
+			return True
 		except Exception as exc:
 			self.say(f"could not write the Platform Update record: {type(exc).__name__}: {exc}")
+			return False
 
 	# -- the health check ------------------------------------------------------------------
 
-	def health(self, vm: str, zone: str, since: str, target: dict[str, Version]) -> tuple[bool, str, dict]:
-		code, out = self.ssh(vm, zone, frappe_command(f"health {since}"), echo=False)
+	def health(
+		self, vm: str, zone: str, since: str, target: dict[str, Version], baseline_until: str | None = None
+	) -> tuple[bool, str, dict]:
+		"""Ask a VM how it is. The checks are the ones the 2026-11-23 outage would have failed:
+		that day the ping and database reads worked while every page, /login included, errored and
+		nothing reached the Error Log. So beside the ping: /login must answer 200, and one hashed
+		bundle named in assets.json must be on disk and served."""
+		subcommand = f"health {since}" + (f" {baseline_until}" if baseline_until else "")
+		code, out = self.ssh(vm, zone, frappe_command(subcommand), echo=False)
 		found = by_kind(out)
-		web, site = found.get("web") or {}, found.get("health") or {}
+		web, assets, site = found.get("web") or {}, found.get("assets") or {}, found.get("health") or {}
 		problems = []
 		if web.get("status") != 200:
 			problems.append(
 				f"the site did not answer /api/method/ping (last answer: {web.get('status', 'none')})"
 			)
+		elif web.get("login") != 200:
+			problems.append(f"/login answered {web.get('login', 'nothing')}, not 200")
+		if not assets.get("path"):
+			problems.append(
+				f"no bundle could be read from assets.json ({assets.get('error') or 'no answer'})"
+			)
+		elif not assets.get("on_disk"):
+			problems.append(
+				f"{assets['path']} is named in assets.json but is not on disk (did the build run?)"
+			)
+		elif assets.get("status") != 200:
+			problems.append(f"{assets['path']} answered {assets.get('status')} through nginx, not 200")
 		if site.get("error") or not site:
 			problems.append(f"ERPNext could not be asked: {site.get('error') or out.strip()[-400:]}")
 		else:
@@ -1033,11 +1106,12 @@ class Orchestrator:
 					+ "; ".join(f"{k.get('method')} (x{k.get('count')})" for k in new_kinds[:5])
 				)
 		summary = "healthy" if not problems else "; ".join(problems)
-		return (not problems and code == 0), summary, {"web": web, "health": site}
+		return (not problems and code == 0), summary, {"web": web, "assets": assets, "health": site}
 
 	# -- the whole run ---------------------------------------------------------------------
 
 	def run(self) -> int:
+		self._began = time.monotonic()
 		try:
 			self._run()
 		except Outcome as outcome:
@@ -1073,37 +1147,90 @@ class Orchestrator:
 		except RemoteError as exc:
 			raise attention(f"could not read prod's state: {exc}") from exc
 		policy, runs = prod["site"]["policy"], prod["site"].get("runs") or []
+		notes: list[str] = []
 		if not policy.get("enabled") and not cfg.dry_run:
 			raise skipped("automatic updates are switched off (Platform Update Settings)")
 		blocker = next((r for r in runs if r.get("status") in BLOCKING), None)
 		if blocker and not cfg.dry_run:
+			if blocker.get("status") == RUNNING:
+				# Nothing ever leaves a record Running on purpose: a build that ended there was killed
+				# (a timeout, a cancel, a lost VM), and it must reach a person, not skip each night.
+				raise attention(
+					f"{blocker.get('name')} is still Running from a build that ended without finishing; "
+					"read that build's log, check prod's versions, then press Retry or Skip on it"
+				)
 			raise skipped(
 				f"{blocker.get('name')} is {blocker.get('status')}; nothing installs until it is retried or skipped"
 			)
-		if prod["bench"].get("lock") != "free" and not cfg.dry_run:
-			raise skipped("the bench's lock is held (a deploy or an update by hand is running)")
-		if prod["site"].get("offsite_backup_running") and not cfg.dry_run:
-			raise skipped("the offsite backup is running")
+		busy = self._busy(prod)
+		if busy and not cfg.dry_run:
+			raise skipped(busy)
+		dirty = self._dirty(prod)
+		if dirty:
+			if not cfg.dry_run:
+				raise attention(f"{dirty}; `bench_update.sh upstream` would refuse, so nothing was started")
+			notes.append(f"Prod: {dirty}.")
 
-		installed = self._installed(prod)
-		try:
-			pins = {
-				app: Version.parse(policy[f"pin_{app}"]) if policy.get(f"pin_{app}") else None for app in APPS
-			}
-			soak = int(policy.get("soak_days") if policy.get("soak_days") is not None else 2)
-		except (ValueError, TypeError) as exc:
-			raise attention(f"Platform Update Settings has a pin or soak this cannot read: {exc}") from exc
-		releases = self._releases()
-		now = self._now()
-		candidates = {app: eligible(releases[app], now, soak, pins[app]) for app in APPS}
-		target = choose_pair(installed, candidates)
-		waiting = [r for app in APPS for r in not_yet_soaked(releases[app], now, soak, target[app])]
-		for r in waiting:
-			self.say(
-				f"{r.app} {r.version} is still soaking (published {r.published:%Y-%m-%d %H:%M} UTC, {soak} days)"
+		code, db = self._installed(prod), self._db_versions(prod)
+		installed, forced = code, None
+		if code != db:
+			match = next(
+				(
+					r
+					for r in runs
+					if r.get("status") == APPROVED
+					and r.get("frappe_to") == code["frappe"].tag
+					and r.get("erpnext_to") == code["erpnext"].tag
+				),
+				None,
 			)
-		if target == installed:
-			raise done(f"up to date: frappe {installed['frappe']}, erpnext {installed['erpnext']}")
+			disagree = (
+				f"prod's code and database disagree (code frappe {code['frappe']} / erpnext {code['erpnext']}, "
+				f"database {db['frappe']} / {db['erpnext']}): an update switched the code and did not finish "
+				"its migrate"
+			)
+			if match is None or cfg.dry_run:
+				raise attention(
+					f"{disagree}. Press Retry on its Platform Update to run `upstream` again with the same "
+					"tags, or finish it by hand (infra/README.md, section 13)"
+				)
+			self.say(f"{disagree}; {match.get('name')} was retried, so `upstream` runs again with its tags")
+			installed, forced = db, code
+
+		if forced:
+			target = forced
+			releases: dict[str, list[Release]] = {app: [] for app in APPS}
+			waiting: list[Release] = []
+		else:
+			try:
+				pins = {
+					app: Version.parse(policy[f"pin_{app}"]) if policy.get(f"pin_{app}") else None
+					for app in APPS
+				}
+				soak = int(policy.get("soak_days") if policy.get("soak_days") is not None else 2)
+			except (ValueError, TypeError) as exc:
+				raise attention(
+					f"Platform Update Settings has a pin or soak this cannot read: {exc}"
+				) from exc
+			releases = self._releases()
+			now = self._now()
+			candidates = {app: eligible(releases[app], now, soak, pins[app]) for app in APPS}
+			target = choose_pair(installed, candidates)
+			waiting = [r for app in APPS for r in not_yet_soaked(releases[app], now, soak, target[app])]
+			for r in waiting:
+				self.say(
+					f"{r.app} {r.version} is still soaking (published {r.published:%Y-%m-%d %H:%M} UTC, {soak} days)"
+				)
+			if target == installed:
+				if cfg.dry_run:
+					ok, summary, _ = self.health(
+						cfg.prod_vm, cfg.prod_zone, _since(prod["site"].get("now")), installed
+					)
+					raise done(
+						f"dry run: up to date (frappe {installed['frappe']}, erpnext {installed['erpnext']}); "
+						f"the health check as it runs now: {summary}"
+					)
+				raise done(f"up to date: frappe {installed['frappe']}, erpnext {installed['erpnext']}")
 		self.pair = {
 			"frappe_from": installed["frappe"].tag,
 			"frappe_to": target["frappe"].tag,
@@ -1113,15 +1240,7 @@ class Orchestrator:
 		self.say(
 			f"candidate: frappe {installed['frappe']} -> {target['frappe']}, erpnext {installed['erpnext']} -> {target['erpnext']}"
 		)
-		existing = next(
-			(
-				r
-				for r in runs
-				if r.get("frappe_to") == self.pair["frappe_to"]
-				and r.get("erpnext_to") == self.pair["erpnext_to"]
-			),
-			{},
-		)
+		existing = self._existing(runs)
 		status = existing.get("status") or ""
 		if status == SKIPPED and not cfg.dry_run:
 			raise skipped(f"{existing.get('name')} was skipped by hand; waiting for a newer release")
@@ -1132,8 +1251,24 @@ class Orchestrator:
 			except RemoteError as exc:
 				raise attention(f"the pre-flight report could not be made: {exc}") from exc
 		report = report_text(installed, target, pre, waiting, releases)
+		if notes:
+			report += "\n\n" + "\n".join(notes)
 		print(report, flush=True)
+		flagged = int(bool(pre["flags"]))
+		if pre["refuse"]:
+			# Not a flag: approving cannot override it. ERPNext says which Frappe it runs on.
+			refusal = "; ".join(pre["refuse"])
+			if not cfg.dry_run:
+				self.record(
+					None if status == APPROVED else WAITING,
+					log=f"Refused: {refusal}",
+					hold_reason=f"Refused (approving does not override this): {refusal}",
+					preflight_report=report,
+					flagged=flagged,
+				)
+			raise attention(f"refused: {refusal}")
 		approved = status == APPROVED
+		without_test = approved and bool(existing.get("without_test"))
 		holds = []
 		if pre["flags"] and policy.get("hold_flagged"):
 			holds.append("the pre-flight report flagged it")
@@ -1142,107 +1277,120 @@ class Orchestrator:
 
 		if cfg.dry_run:
 			would = "wait for approval: " + "; ".join(holds) if holds and not approved else "install"
+			ok, summary, _ = self.health(
+				cfg.prod_vm, cfg.prod_zone, _since(prod["site"].get("now")), installed
+			)
 			self.record(
 				DRY_RUN,
-				log=f"Dry run: this release would {would}.",
+				log=f"Dry run: this release would {would}. The health check as it runs now on prod: {summary}.",
 				preflight_report=report,
-				flagged=int(bool(pre["flags"])),
+				flagged=flagged,
 			)
-			raise done(f"dry run: would {would}")
+			raise done(f"dry run: would {would}; the health check as it runs now: {summary}")
 		if holds and not approved:
 			self.record(
 				WAITING,
 				log="Held: " + "; ".join(holds) + ".",
 				hold_reason="; ".join(holds),
 				preflight_report=report,
-				flagged=1 if pre["flags"] else 0,
+				flagged=flagged,
 			)
 			raise done("waiting for approval: " + "; ".join(holds))
 		window = self._window(prod, policy)
 		if window:
 			if status not in (APPROVED, WAITING):
-				self.record(
-					QUEUED,
-					log=f"Not started: {window}.",
-					preflight_report=report,
-					flagged=int(bool(pre["flags"])),
-				)
+				self.record(QUEUED, log=f"Not started: {window}.", preflight_report=report, flagged=flagged)
 			raise skipped(window)
+		back = APPROVED if approved else QUEUED
 
 		# Test first.
 		test_status = self.vm_status(cfg.test_vm, cfg.test_zone)
 		if test_status != "RUNNING":
 			hold_for_test = (policy.get("test_policy") or TEST_HOLD) == TEST_HOLD
-			if hold_for_test and not approved:
+			if hold_for_test and not without_test:
 				self.record(
 					WAITING,
 					log=f"Held: the test VM is {test_status}, so the release could not be tried there first.",
-					hold_reason=f"test VM {test_status}; approving sends it to prod without test",
+					hold_reason=f"test VM {test_status}; Approve sends it to prod untested",
 					preflight_report=report,
-					flagged=int(bool(pre["flags"])),
+					flagged=flagged,
 				)
 				raise done(f"waiting for approval: the test VM is {test_status}")
 			test_result = f"not run: the test VM is {test_status}" + (
-				" (approved for prod without test)" if approved else ""
+				" (approved for prod without test)" if without_test else ""
 			)
 		else:
 			test_result = None
-		self.record(
+		# No install without its audit trail: the Running record is written before any VM is touched,
+		# and a person's Skip that landed meanwhile wins.
+		written = self.record(
 			RUNNING,
 			log="Started.",
 			preflight_report=report,
-			flagged=int(bool(pre["flags"])),
+			flagged=flagged,
 			started=1,
 			test_result=test_result,
 		)
+		if not written:
+			raise attention("the Running record could not be written on prod, so nothing was started")
+		if self.recorded_status != RUNNING:
+			raise skipped(f"{self.record_name} is {self.recorded_status}; nothing was started")
+		baseline = _since(existing.get("first_started_on")) if existing.get("first_started_on") else None
 		if test_result is None:
-			test_result = self._update_one("test", cfg.test_vm, cfg.test_zone, target)
+			test_result = self._update_one(
+				"test", cfg.test_vm, cfg.test_zone, target, back, baseline=baseline
+			)
 			self.record(RUNNING, log=f"Test: {test_result}", test_result=test_result)
 
-		# Then prod, after the gates again: the test run took time.
+		# Then prod, after every gate again from a fresh read: the test run took time, and a person
+		# may have switched the automation off or skipped this release meanwhile.
 		try:
 			reason = self.builds_gate()
 		except Outcome as outcome:
-			self.record(APPROVED if approved else QUEUED, log=f"Prod not started: {outcome.message}.")
+			self.record(back, log=f"Prod not started: {outcome.message}.")
 			raise
 		if reason:
-			self.record(APPROVED if approved else QUEUED, log=f"Prod not started: {reason}.")
+			self.record(back, log=f"Prod not started: {reason}.")
 			raise skipped(f"prod not started: {reason}")
 		try:
 			prod = self.state(cfg.prod_vm, cfg.prod_zone)
 		except RemoteError as exc:
-			self.record(
-				APPROVED if approved else QUEUED, log=f"Prod not started: its state could not be read: {exc}"
-			)
+			self.record(back, log=f"Prod not started: its state could not be read: {exc}")
 			raise attention(f"could not read prod's state before updating it: {exc}") from exc
-		window = self._window(prod, policy)
-		if not window and prod["bench"].get("lock") != "free":
-			window = "the bench's lock is held"
-		if not window and self._installed(prod) != installed:
-			window = "prod's versions changed while test was updated"
-		if window:
-			self.record(APPROVED if approved else QUEUED, log=f"Prod not started: {window}.")
-			raise skipped(f"prod not started: {window}")
+		fresh = self._existing(prod["site"].get("runs") or [])
+		if fresh.get("status") == SKIPPED:
+			self.record(None, log="Prod not started: the release was skipped by hand during the test stage.")
+			raise skipped("prod not started: the release was skipped by hand during the test stage")
+		why = None
+		if not prod["site"]["policy"].get("enabled"):
+			why = "automatic updates were switched off during the test stage"
+		why = why or self._window(prod, prod["site"]["policy"]) or self._busy(prod) or self._dirty(prod)
+		if not why and (self._installed(prod), self._db_versions(prod)) != (code, db):
+			why = "prod's versions changed while test was updated"
+		left = BUILD_TIMEOUT_S - (time.monotonic() - self._began)
+		if not why and left < UPDATE_TIMEOUT_S + HEALTH_BUDGET_S:
+			why = f"only {int(left)} s of the build's {BUILD_TIMEOUT_S} s are left, too few for prod's update"
+		if why:
+			self.record(back, log=f"Prod not started: {why}.")
+			raise skipped(f"prod not started: {why}")
 		prod_result = self._update_one(
-			"prod", cfg.prod_vm, cfg.prod_zone, target, since=prod["site"].get("now")
+			"prod", cfg.prod_vm, cfg.prod_zone, target, back, since=prod["site"].get("now"), baseline=baseline
 		)
 		self.record(SUCCEEDED, log=f"Prod: {prod_result}", prod_result=prod_result, finished=1)
 		raise done(f"installed frappe {target['frappe']} and erpnext {target['erpnext']}")
 
-	def _update_one(self, where: str, vm: str, zone: str, target, since: str | None = None) -> str:
-		"""Update one VM and check it. Returns the result line, or records the failure and ends
-		the run."""
+	def _update_one(
+		self, where: str, vm: str, zone: str, target, back: str, since: str | None = None, baseline=None
+	) -> str:
+		"""Update one VM and check it. Returns the result line, or records what happened and ends
+		the run: a refusal before anything changed is "not started" (the record goes back to
+		`back`, the run ends ATTENTION); anything after the switch is a failure."""
 		if since is None:
 			try:
 				since = self.state(vm, zone)["site"].get("now")
 			except RemoteError as exc:
-				self.record(
-					FAILED,
-					log=f"{where}: its state could not be read before the update: {exc}",
-					result=str(exc),
-					finished=1,
-				)
-				raise failed(f"{where}: could not read its state: {exc}") from exc
+				self.record(back, log=f"{where}: not started, its state could not be read: {exc}")
+				raise attention(f"{where}: not started, its state could not be read: {exc}") from exc
 		since = _since(since)
 		self.say(f"updating {where} ({vm}) to frappe {target['frappe']} and erpnext {target['erpnext']}")
 		code, out = self.ssh(
@@ -1253,8 +1401,12 @@ class Orchestrator:
 			"backup_dir": facts["backup_dir"] or None,
 			"previous_commits": ", ".join(f"{a} {c}" for a, c in sorted(facts["previous"].items())) or None,
 		}
+		tail = "\n".join(out.strip().splitlines()[-25:])
 		if code != 0:
-			tail = "\n".join(out.strip().splitlines()[-25:])
+			refused = not_started(out)
+			if refused:
+				self.record(back, log=f"{where}: not started, nothing was changed: {refused}\n{tail}")
+				raise attention(f"{where}: the update did not start, nothing was changed: {refused}")
 			result = f"the update failed on {where} (exit {code})"
 			self.record(
 				FAILED,
@@ -1265,7 +1417,7 @@ class Orchestrator:
 				**details,
 			)
 			raise failed(result)
-		ok, summary, health = self.health(vm, zone, since, target)
+		ok, summary, health = self.health(vm, zone, since, target, baseline_until=baseline)
 		if not ok:
 			result = f"updated, but the health check failed on {where}: {summary}"
 			self.record(
@@ -1284,12 +1436,55 @@ class Orchestrator:
 			)
 		return f"updated and healthy ({target['frappe'].tag} / {target['erpnext'].tag})"
 
+	def _existing(self, runs: list[dict]) -> dict:
+		if not self.pair:
+			return {}
+		return next(
+			(
+				r
+				for r in runs
+				if r.get("frappe_to") == self.pair["frappe_to"]
+				and r.get("erpnext_to") == self.pair["erpnext_to"]
+			),
+			{},
+		)
+
 	def _installed(self, state: dict) -> dict[str, Version]:
+		"""The versions the code on disk declares (what bench_update.sh's downgrade check reads)."""
 		apps = state["bench"].get("apps") or {}
 		try:
 			return {app: Version.parse((apps.get(app) or {}).get("version", "")) for app in APPS}
 		except ValueError as exc:
 			raise attention(f"could not read the installed versions: {exc}") from exc
+
+	def _db_versions(self, state: dict) -> dict[str, Version]:
+		"""The versions the database was last migrated to (`tabInstalled Application`, which every
+		migrate that gets far enough rewrites)."""
+		installed = state["site"].get("installed") or {}
+		try:
+			return {app: Version.parse(installed.get(app) or "") for app in APPS}
+		except ValueError as exc:
+			raise attention(f"could not read tabInstalled Application's versions: {exc}") from exc
+
+	@staticmethod
+	def _busy(state: dict) -> str | None:
+		if state["bench"].get("lock") != "free":
+			return "the bench's lock is held (a deploy or an update by hand is running)"
+		if state["bench"].get("busy"):
+			return f"{state['bench']['busy']} on prod"
+		if state["site"].get("offsite_backup_running"):
+			return "the offsite backup is running"
+		return None
+
+	@staticmethod
+	def _dirty(state: dict) -> str | None:
+		dirty = state["bench"].get("dirty") or {}
+		parts = [
+			f"apps/{app} has changes to tracked files ({', '.join(files[:5])})"
+			for app, files in dirty.items()
+			if files
+		]
+		return "; ".join(parts) or None
 
 	def _releases(self) -> dict[str, list[Release]]:
 		out = {}

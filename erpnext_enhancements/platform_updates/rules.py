@@ -111,15 +111,26 @@ def title(pair: dict) -> str:
 
 def next_status(old: str, requested: str | None, dry_run: bool) -> str:
 	"""The status a record takes. A dry run never moves a record a live run or a person has
-	moved; it only says Dry Run on a record that has nothing else to say."""
+	moved; it only says Dry Run on a record that has nothing else to say. Skipped is final for a
+	run: a person's Skip, or an install that overtook the record, is never undone by a run that was
+	already going."""
 	old = old or ""
 	if dry_run:
 		return DRY_RUN if old in ("", DRY_RUN) else old
+	if old == SKIPPED:
+		return SKIPPED
 	if not requested:
 		return old or QUEUED
 	if requested not in STATUSES:
 		raise ValueError(f"not a status: {requested!r}")
 	return requested
+
+
+def run_may_write(old: str, dry_run: bool) -> bool:
+	"""Whether a run's fields (report, results, build link) may land on the record. A dry run
+	writes them only on a record that has nothing else to say, so it never overwrites a failed
+	run's build link or the report a person approved; it adds a log line either way."""
+	return not dry_run or (old or "") in ("", DRY_RUN)
 
 
 def should_email(old: str, new: str, dry_run: bool) -> bool:

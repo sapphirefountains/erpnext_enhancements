@@ -1,10 +1,13 @@
 # Automatic Frappe/ERPNext updates: design
 
-Asked for by Nik on 2026-11-30, after `bench update --reset` failed on production. It fails by design:
+Nik asked for this on 2026-11-30, after `bench update --reset` failed on production. It fails by design:
 since v1.839.0 the apps sit on detached release tags, and `infra/bench_update.sh upstream` is the only
-supported way to move them. Nik wants releases to reach production on their own, through that
-script, with nobody running it by hand. Built in v1.852.0. ERPNext Task: TASK-2026-03319. The
-operating runbook is [`infra/README.md`](../infra/README.md), section 13, "Automatic updates".
+supported way to move them. Nik wants releases to reach production on their own, through that script,
+without anyone running it by hand.
+
+- Built in v1.852.0; ERPNext Task TASK-2026-03319.
+- An independent review on 2026-12-01 found seven problems that had to be fixed before switching this on. All seven are fixed (see below).
+- The operating runbook is [`infra/README.md`](../infra/README.md), section 13, "Automatic updates".
 
 ## Nik's picks (2026-11-30)
 
@@ -13,18 +16,30 @@ operating runbook is [`infra/README.md`](../infra/README.md), section 13, "Autom
 | Schedule | Monday to Thursday nights, 02:45 Mountain | After the 02:00-02:15 offsite backup, before crews start, and somebody is at work the next morning; no Friday or weekend surprises |
 | Soak | 2 days after GitHub publishes a release | Fix releases follow fast: 16.60.0 had 16.60.1 and 16.60.2 within 26 hours, and 16.55.0 had two within a day |
 | Approval | Automatic; a release the pre-flight report flags waits for Approve | Clean releases need nobody; the risky ones get a person |
-| Test site down | Production holds and Nik is emailed; Approve sends it to production without test | The test VM (beta) was last reported broken, and TASK-2026-03246 asks whether it still exists. Every app deploy since September has logged it as NOT_FOUND; while that holds, **every release waits for Approve**, so the automation does everything but the final yes |
+| Test site down | Production holds and Nik is emailed; Approve sends it to production without test | See the next section |
+
+## The test VM does not exist
+
+Every app deploy since September 2026 has logged the test VM as NOT_FOUND. While that holds:
+- every release waits for Approve;
+- every approved release goes to production **untested**.
+
+The automation still does the rest: it finds the release, writes the report, gates the run, backs up,
+checks health and records the result. But the "test first" step is absent until a test VM is back.
+**Nik needs to decide whether to bring one back before switching this on.**
 
 ## Shape
 
 ```
 Cloud Scheduler (45 2 * * 2-5, America/Denver, no retries)
-  -> Cloud Build trigger app-upstream-auto -> infra/upstream_auto.py (standard library only)
-       gates -> pick a pair -> pre-flight report -> hold? -> test VM -> health -> prod VM -> health
+  -> Pub/Sub topic app-upstream-auto -> Cloud Build trigger app-upstream-auto (main)
+  -> infra/upstream_auto.py (standard library only):
+       gates -> pick a pair -> pre-flight report -> refuse / hold? -> Running record ->
+       test VM -> health -> gates again -> prod VM -> health -> record
        each VM step over IAP ssh: bench_update.sh upstream (the manual trigger's exact command),
-       state / record / health (new, read-only except `record`)
-  -> ERPNext on prod: Platform Update record per pair, email; Platform Update Settings
-  -> Cloud Monitoring log alert on "UPSTREAM-AUTO: FAILED|ATTENTION" (prod may be too broken to email)
+       and state / record / health (new; only `record` writes)
+  -> ERPNext on prod: a Platform Update record per pair, an email; Platform Update Settings
+  -> Cloud Monitoring log alert on "UPSTREAM-AUTO: FAILED|ATTENTION", or on Cloud Build stopping the build
 ```
 
 ## Decisions and their reasons
@@ -32,45 +47,84 @@ Cloud Scheduler (45 2 * * 2-5, America/Denver, no retries)
 - **The orchestrator runs in Cloud Build, not on the VM or in ERPNext.** Test-then-prod spans two VMs,
   and Cloud Build already has the deploy key, IAP, and a trigger path that runs this exact update. A
   site cannot safely update itself: the restart at the end kills the process that started it.
+- **The scheduler only publishes to Pub/Sub.** Running a trigger through its API takes project-wide
+  `cloudbuild.builds.editor` plus actAs on the trigger's service account, which is the Terraform
+  provisioner. A scheduler identity with those grants could start any trigger as the provisioner,
+  `infra-prod-destroy` included (review finding 7). Now Cloud Scheduler's own service agent publishes to
+  one topic, which starts this one trigger with its fixed configuration.
+  - A later hardening could give the build its own service account, limited to the deploy key, IAP,
+    `compute.instances.get` and listing builds. It runs as the provisioner today, like every other trigger.
 - **It shells out to the existing remote command rather than starting the manual trigger.** One
   build log, one place to read a failure. The tests hold the two commands equal word for word.
 - **ERPNext holds the switch and the record, reached through `bench execute` over the same ssh.** No
   new credential: no API key in Secret Manager, nothing on the public internet. Nik switches it off,
-  approves and retries from the Desk. If ERPNext cannot be read, nothing installs.
-- **One record per release pair**, named `UPD-<frappe>-<erpnext>`, so every nightly run that finds the
-  same pair updates the same record and emails once per change of status, not once per night.
+  approves, retries and skips from the Desk. If ERPNext cannot be read, nothing installs.
+- **One record per release pair**, named `UPD-<frappe>-<erpnext>`. Every nightly run that finds the
+  same pair updates the same record, and emails once per change of status, not once per night.
 - **Pairing: ERPNext first, Frappe up to ERPNext's minor.** The two release in step every week, and
-  ERPNext declares the Frappe range it supports, which the report checks. An ERPNext release whose
-  Frappe partner is still soaking waits for it rather than pairing with an older Frappe. Frappe already
-  ahead (production on 2026-11-30: frappe 16.61.0, erpnext 16.60.0) still takes patches of its own minor.
-- **Flags are about breakage we have seen**, not about change in general. A field added to a DocType
+  ERPNext declares the Frappe range it supports. A pair outside that range, or a range that cannot be
+  read, is refused outright, whatever the settings say (finding 9). An ERPNext release whose Frappe
+  partner is still soaking waits for it.
+- **Flags are about breakage we have seen**, not about change in general: a field added to a DocType
   whose field order we set (Project at 16.60), a permission patch, a changed signature of a function we
-  override, new OS packages. A changed body of an overridden function or controller is a note: those
-  change most weeks, and flagging them would turn "automatic" into "approve each".
-- **Health is "nothing new", not "nothing at all".** Production logs a few recurring errors (11 rows of
-  3 kinds in the 3 days before this shipped). A run fails on a *kind* of Error Log not seen in the 7
-  days before the update, on wrong versions, on a site that does not answer, or on a DocType deleted
-  during migrate (the `remove_orphan_doctypes` trap, which exits 0).
-- **A failure stops everything until a person decides.** Failed or Running blocks every later run;
-  Retry or Skip on that record lifts it. Cloud Scheduler never retries. Going back is a restore from the
-  backup the script took, never an automatic downgrade.
-- **Fail closed and say so.** A gate that cannot be read keeps the update away; one that should always
-  be readable (the build list, prod's state, GitHub) ends `ATTENTION`, which fails the build and fires
-  the alert, so a broken automation is not silently "up to date" forever.
+  override, new OS packages. A changed body of an overridden function or controller is only a note:
+  those change most weeks, and flagging them would turn "automatic" into "approve each".
+- **Health means the site works, and "nothing new" in the Error Log**, not "nothing at all".
+  - The 2026-11-23 outage answered the ping and read the database while every page errored, and
+    logged nothing. So the check also fetches `/login` and one hashed bundle from `assets.json` (finding 3).
+  - Production logs a few recurring errors (11 rows of 3 kinds in the 3 days before this shipped). A
+    run fails on a *kind* not seen in the 7 days before the first attempt; a retry cannot wash its own
+    errors in as old ones (finding 5).
+  - It also fails on wrong versions, and on a DocType deleted during migrate (the
+    `remove_orphan_doctypes` trap, which exits 0).
+- **Code on disk and the database are both read.**
+  - `state` reports the versions the code declares and the versions `tabInstalled Application` holds.
+  - When they disagree, an update switched the code and never finished its migrate. That is the
+    2026-11-23 shape. Every run then ends ATTENTION until it is settled. A Retry on that release runs
+    `upstream` again with the same tags (finding 1).
+- **A failure stops everything until a person decides.**
+  - Failed blocks every later run; Retry or Skip on that record lifts it.
+  - A record left Running means a build was killed; it ends every run ATTENTION, not a silent skip (finding 6).
+  - Cloud Scheduler never retries.
+  - Going back is a restore from the backup the script took, never an automatic downgrade.
+- **A refusal is not a failure.** An update that stopped before it changed anything is recorded as
+  not started and ends ATTENTION, with no restore instructions (finding 4). That covers local changes,
+  a lock, Redis down before the backup, and no disk for the backup.
+  - `islands/yarn.lock`, which erpnext tracks and every build rewrites, is not counted as a local
+    change. It is put back before the checkout and after the build.
+- **The switch and Skip win.** Both are read again before production, from a fresh read of prod.
+  Skipped is final for a run that was already going (finding 2).
+  - The switch takes effect at a run's next read of it. It does not stop an update already running on a VM.
+- **Fail closed and say so.**
+  - A gate that cannot be read keeps the update away.
+  - One that should always be readable (the build list, prod's state, GitHub) ends ATTENTION, which
+    fails the build and fires the alert. A broken automation is never silently "up to date".
+  - Prod is never started without an update's and a health check's time left in the build's budget,
+    so Cloud Build's timeout should not stop it mid-update.
 
 ## What was checked, and what was not
 
-- **Replayed against real releases (2026-11-30).** frappe 16.56.0 / erpnext 16.55.0 -> 16.60.2 / 16.60.0
-  flags Project's new tabs (the break of 2026-11-23), the same tabs on Customer and Supplier, changed
-  signatures of `search_link`, `search_widget` and `get_project_costing`, and `libgl1`/`libglib2.0-0`.
-  erpnext 16.60.0 -> 16.61.0 (production's next move) flags two new permission patches, so the first live
-  run will hold it for Nik.
-- **Bench-free tests** cover the picker, the report against scratch git repositories, every gate, hold
-  and failure path with stand-ins for gcloud and ssh, the VM subcommands on a scratch bench, the record
-  rules and the buttons. `terraform validate` passes.
-- **Not run yet:** the scheduler-to-trigger request against the real API (the body mirrors what
-  `gcloud builds triggers run --branch=main` sends), the build on Cloud Build, and the subcommands on a
-  real VM. The dry run in the turn-on steps is the first real check of all three.
+- **Replayed against real releases (2026-11-30).**
+  - frappe 16.56.0 / erpnext 16.55.0 to 16.60.2 / 16.60.0: the report flags Project's new tabs (the
+    break of 2026-11-23), the same tabs on Customer and Supplier, the changed signatures of
+    `search_link`, `search_widget` and `get_project_costing`, and `libgl1` / `libglib2.0-0`.
+  - erpnext 16.60.0 to 16.61.0: two new permission patches. Production was moved to frappe 16.61.0 and
+    erpnext 16.61.0 by hand on 2026-11-30, so the first live run will find nothing to do until 16.62.
+- **Bench-free tests** cover:
+  - the picker, and the report against scratch git repositories;
+  - every gate, hold, refusal and failure path, with stand-ins for gcloud and ssh;
+  - the VM subcommands on a scratch bench;
+  - the record rules and the buttons.
+
+  `terraform validate` passes.
+- **Not run yet:**
+  - the Pub/Sub trigger and the scheduler against the real APIs;
+  - the build on Cloud Build;
+  - the subcommands on a real VM, nginx's answer for the bundle included;
+  - the alert's second condition, on the text Cloud Build writes when it stops a build.
+
+  The dry run in the turn-on steps is the first real check of the first three. It runs the health check
+  against prod as it stands.
 - One override names a function upstream never had: `make_project` in ERPNext's `opportunity.py`.
   Frappe consults `override_whitelisted_methods` before it imports anything, so the override serves
-  that path on its own; the report only notes it (a function missing before and after is not a flag).
+  that path on its own. The report only notes it (a function missing before and after is not a flag).

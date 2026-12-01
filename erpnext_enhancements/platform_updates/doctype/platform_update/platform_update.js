@@ -30,7 +30,7 @@ frappe.ui.form.on("Platform Update", {
 					frm,
 					"approve",
 					__(
-						"Install this release at the next scheduled run? It goes to production even if it is flagged, and without the test site when the test VM is not running."
+						"Install this release at the next scheduled run? It goes to production even if it is flagged, and untested when the test VM is not running."
 					)
 				)
 			);
@@ -41,7 +41,7 @@ frappe.ui.form.on("Platform Update", {
 					frm,
 					"retry",
 					__(
-						"Try this release again at the next scheduled run? Read the build log and fix the cause first."
+						"Try this release again at the next scheduled run? Read the build log and fix the cause first. If production's code is ahead of its database, the run installs the same tags again to finish the migrate. When the test VM is down, it waits for Approve."
 					)
 				)
 			);

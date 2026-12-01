@@ -35,7 +35,7 @@ locals {
 
   # The automatic Frappe/ERPNext update's scheduler job and its alert (upstream_schedule.tf).
   upstream_auto_apis = var.provision_cloud_build && var.upstream_auto_schedule != "" ? concat(
-    ["cloudscheduler.googleapis.com"],
+    ["cloudscheduler.googleapis.com", "pubsub.googleapis.com"],
     var.upstream_auto_alert_email != "" ? ["monitoring.googleapis.com", "logging.googleapis.com"] : []
   ) : []
 

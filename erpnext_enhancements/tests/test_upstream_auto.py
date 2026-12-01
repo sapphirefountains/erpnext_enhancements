@@ -37,6 +37,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
+from erpnext_enhancements.platform_updates import rules
 from erpnext_enhancements.tests import test_pre_migrate_backup as backup_tests
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -280,6 +281,24 @@ class RemoteCommandTests(unittest.TestCase):
 		self.assertEqual(u.update_facts(failed)["backup_dir"], "/x/pre-migrate-backups/20261201T094600Z")
 		self.assertEqual(u.update_facts(failed)["previous"], {"frappe": sha_f, "erpnext": sha_e})
 
+	def test_a_refusal_before_anything_changed_is_told_from_a_failure(self):
+		script = SCRIPT.read_text(encoding="utf-8")
+		self.assertIn("nothing was changed", script)
+		self.assertIn("this run migrated nothing and switched no app", script)
+		self.assertIn(u.SWITCHED_MARKER, script)
+		self.assertEqual(
+			u.not_started(
+				"x\nbench_update.sh: Redis is not ready, and a migrate started now would stop partway; nothing was changed. Start Redis\n"
+			),
+			"bench_update.sh: Redis is not ready, and a migrate started now would stop partway; nothing was changed. Start Redis",
+		)
+		self.assertIsNone(
+			u.not_started(
+				"bench_update.sh: UPSTREAM UPDATE FAILED after the code was switched\nnothing was changed"
+			)
+		)
+		self.assertIsNone(u.not_started("ssh: Connection reset by peer"))
+
 	def test_markers_are_found_among_other_output(self):
 		out = 'noise\nUPSTREAM-AUTO-JSON {"kind":"bench","lock":"free"}\nUPSTREAM-AUTO-JSON {broken\n  UPSTREAM-AUTO-JSON {"kind":"site","now":"x"}\n'
 		self.assertEqual(sorted(u.by_kind(out)), ["bench", "site"])
@@ -468,7 +487,7 @@ class PreflightTests(unittest.TestCase):
 		self.assertTrue(any("task/task.py changed" in n for n in pre["notes"]), pre["notes"])
 		self.assertNotIn("task.py", flags)
 
-	def test_a_frappe_outside_erpnexts_range_is_flagged(self):
+	def test_a_frappe_outside_erpnexts_range_is_refused_not_flagged(self):
 		self.repo("frappe", {"frappe/x.py": "1\n"}, {"frappe/x.py": "2\n"}, "v16.59.0", "v16.59.1")
 		self.repo(
 			"erpnext",
@@ -479,8 +498,9 @@ class PreflightTests(unittest.TestCase):
 		)
 		pre = self.run_preflight(("16.59.0", "16.60.0"), ("16.59.1", "16.61.0"))
 		self.assertIn(
-			"ERPNext 16.61.0 declares frappe >=16.60.0,<17.0.0, which 16.59.1 is not.", pre["flags"]
+			"ERPNext 16.61.0 declares frappe >=16.60.0,<17.0.0, which 16.59.1 is not", pre["refuse"]
 		)
+		self.assertNotIn("declares frappe", "\n".join(pre["flags"]))
 
 
 class WatchListTests(unittest.TestCase):
@@ -562,7 +582,8 @@ def _policy(**overrides):
 
 
 class FakeRunner:
-	"""gcloud, ssh and GitHub as a scenario says they answer. Records every remote command."""
+	"""gcloud, ssh and GitHub as a scenario says they answer. Records every remote command, and
+	keeps each record's status the way the agent would (rules.next_status)."""
 
 	def __init__(self, test, **scenario):
 		self.test = test
@@ -571,20 +592,34 @@ class FakeRunner:
 			"recent": [],
 			"vm_status": {"test-vm": "RUNNING", "prod-vm": "RUNNING"},
 			"versions": {"prod-vm": ("16.61.0", "16.60.0"), "test-vm": ("16.61.0", "16.60.0")},
+			"db": {},
 			"lock": "free",
+			"busy": "",
+			"dirty": {},
 			"policy": _policy(),
 			"runs": [],
 			"offsite": False,
 			"site_now": "2026-12-01 02:45:10.123456",
 			"update_code": {},
+			"update_out": {},
 			"health": {},
+			"login": 200,
+			"assets": {
+				"path": "/assets/frappe/dist/js/desk.bundle.ABC123.js",
+				"on_disk": True,
+				"status": 200,
+			},
 			"state_fails": set(),
+			"record_fails": set(),
+			"skip_when": None,
+			"after_test": {},
 		}
 		self.s.update(scenario)
 		self.updates = []
 		self.records = []
 		self.healths = []
 		self.order = []
+		self.status = {}
 
 	def run(self, args, *, timeout, stdin=None, echo=True):
 		if args[:3] == ["gcloud", "builds", "list"]:
@@ -599,15 +634,7 @@ class FakeRunner:
 				self.order.append(("state", vm))
 				return self.state(vm)
 			if "bench_update.sh record" in command:
-				payload = json.loads(stdin)
-				self.records.append(payload)
-				self.order.append(("record", payload["status"]))
-				status = payload["status"]
-				if payload.get("dry_run"):
-					status = "Dry Run"
-				return 0, u.MARKER + json.dumps(
-					{"kind": "record", "name": "UPD-x", "status": status, "emailed": False}
-				)
+				return self.record(json.loads(stdin))
 			if "bench_update.sh health" in command:
 				self.order.append(("health", vm))
 				self.healths.append(command)
@@ -619,48 +646,78 @@ class FakeRunner:
 				self.updates.append(vm)
 				self.order.append(("update", vm))
 				code = self.s["update_code"].get(vm, 0)
-				out = (
-					"bench_update.sh: pre-migrate backup of erp.example into /b/pre-migrate-backups/20261201T094600Z (9000 MB free)\n"
-					f"bench_update.sh: frappe is now at v16.61.0 (was {'a' * 40})\n"
-					f"bench_update.sh: erpnext is now at v16.61.0 (was {'b' * 40})\n"
-				)
-				if code:
-					out += "bench_update.sh: UPSTREAM UPDATE FAILED after the code was switched; the bench was not restarted.\n"
+				out = self.s["update_out"].get(vm)
+				if out is None:
+					out = (
+						"bench_update.sh: pre-migrate backup of erp.example into /b/pre-migrate-backups/20261201T094600Z (9000 MB free)\n"
+						f"bench_update.sh: frappe is now at v16.61.0 (was {'a' * 40})\n"
+						f"bench_update.sh: erpnext is now at v16.61.0 (was {'b' * 40})\n"
+					)
+					if code:
+						out += "bench_update.sh: UPSTREAM UPDATE FAILED after the code was switched; the bench was not restarted.\n"
 				return code, out
 		raise AssertionError(f"unexpected command: {args}")
+
+	def record(self, payload):
+		self.records.append(payload)
+		self.order.append(("record", payload["status"]))
+		if payload["status"] in self.s["record_fails"]:
+			return 1, "Traceback (most recent call last): OperationalError\n"
+		key = (payload["pair"]["frappe_to"], payload["pair"]["erpnext_to"])
+		old = self.status.get(key, "")
+		if self.s["skip_when"] and payload["status"] == self.s["skip_when"]:
+			old = rules.SKIPPED  # a person's Skip landed just before this write
+		new = rules.next_status(old, payload["status"], bool(payload.get("dry_run")))
+		self.status[key] = new
+		return 0, u.MARKER + json.dumps({"kind": "record", "name": "UPD-x", "status": new, "emailed": False})
 
 	def state(self, vm):
 		if vm in self.s["state_fails"]:
 			return 255, "ssh: connect to host: Connection timed out\n"
+		later = self.s["after_test"] if self.updates else {}
 		frappe, erpnext = self.s["versions"][vm]
+		db = self.s["db"].get(vm, (frappe, erpnext))
 		bench = {
 			"kind": "bench",
 			"site": "erp.example",
 			"lock": self.s["lock"],
+			"busy": self.s["busy"],
 			"apps": {
 				"frappe": {"version": frappe, "commit": "a" * 40},
 				"erpnext": {"version": erpnext, "commit": "b" * 40},
 			},
+			"dirty": later.get("dirty", self.s["dirty"]),
 		}
 		site = {
 			"kind": "site",
 			"now": self.s["site_now"],
-			"policy": self.s["policy"],
-			"runs": self.s["runs"],
+			"policy": later.get("policy", self.s["policy"]),
+			"installed": {"frappe": db[0], "erpnext": db[1], "erpnext_enhancements": "1.852.0"},
+			"runs": later.get("runs", self.s["runs"]),
 			"offsite_backup_running": self.s["offsite"],
 		}
 		return 0, u.MARKER + json.dumps(bench) + "\n" + u.MARKER + json.dumps(site) + "\n"
 
 	def health(self, vm):
+		now = ("16.61.0", "16.61.0") if vm in self.updates else self.s["db"].get(vm, self.s["versions"][vm])
 		default = {
-			"versions": {"frappe": "16.61.0", "erpnext": "16.61.0"},
+			"versions": {"frappe": now[0], "erpnext": now[1]},
 			"new_error_kinds": [],
 			"recurring_errors": [],
 			"deleted_doctypes": [],
 		}
 		site = {**default, **self.s["health"].get(vm, {})}
-		web = {"kind": "web", "status": 200 if not site.pop("web_down", False) else 0, "tries": 1}
-		return 0, u.MARKER + json.dumps(web) + "\n" + u.MARKER + json.dumps({"kind": "health", **site}) + "\n"
+		down = site.pop("web_down", False)
+		web = {
+			"kind": "web",
+			"status": 0 if down else 200,
+			"tries": 1,
+			"login": 0 if down else self.s["login"],
+		}
+		assets = {"kind": "assets", **self.s["assets"]}
+		return 0, "".join(
+			u.MARKER + json.dumps(item) + "\n" for item in (web, assets, {"kind": "health", **site})
+		)
 
 	def http_get(self, url, *, accept):
 		return json.dumps(FRAPPE_API if "/frappe/releases" in url else ERPNEXT_API)
@@ -669,11 +726,13 @@ class FakeRunner:
 class RunTests(unittest.TestCase):
 	def setUp(self):
 		self.flags = []
+		self.refuse = []
 		saved = u.preflight
 		self.addCleanup(setattr, u, "preflight", saved)
 		u.preflight = lambda runner, installed, target, workdir, custom=None: {
 			"flags": list(self.flags),
 			"notes": [],
+			"refuse": list(self.refuse),
 			"frappe_range": ">=16.60.0,<17.0.0",
 		}
 
@@ -747,16 +806,6 @@ class RunTests(unittest.TestCase):
 						"status": "Failed",
 						"frappe_to": "v16.60.2",
 						"erpnext_to": "v16.60.0",
-					}
-				]
-			},
-			"is Running; nothing installs": {
-				"runs": [
-					{
-						"name": "UPD-16.61.0-16.61.0",
-						"status": "Running",
-						"frappe_to": "v16.61.0",
-						"erpnext_to": "v16.61.0",
 					}
 				]
 			},
@@ -855,6 +904,7 @@ class RunTests(unittest.TestCase):
 				"status": "Approved",
 				"frappe_to": "v16.61.0",
 				"erpnext_to": "v16.61.0",
+				"without_test": 1,
 			}
 		]
 		code, last, runner = self.go(runs=approved, vm_status={"test-vm": "NOT_FOUND", "prod-vm": "RUNNING"})
@@ -944,12 +994,18 @@ class RunTests(unittest.TestCase):
 	def test_a_dry_run_installs_nothing_even_through_closed_gates(self):
 		code, last, runner = self.go(dry_run=True, ongoing=[{"id": "other"}], policy=_policy(enabled=False))
 		self.assertEqual((code, runner.updates), (0, []))
-		self.assertEqual(last, "UPSTREAM-AUTO: DONE dry run: would install")
+		self.assertEqual(
+			last, "UPSTREAM-AUTO: DONE dry run: would install; the health check as it runs now: healthy"
+		)
+		self.assertIn("health", [step[0] for step in runner.order])
 		self.assertTrue(runner.records[0]["dry_run"])
 		self.flags = ["a flag"]
 		code, last, runner = self.go(dry_run=True)
-		self.assertEqual(
-			last, "UPSTREAM-AUTO: DONE dry run: would wait for approval: the pre-flight report flagged it"
+		self.assertTrue(
+			last.startswith(
+				"UPSTREAM-AUTO: DONE dry run: would wait for approval: the pre-flight report flagged it"
+			),
+			last,
 		)
 		self.assertEqual(runner.updates, [])
 
@@ -962,6 +1018,175 @@ class RunTests(unittest.TestCase):
 		code, last, runner = self.go(policy=_policy(pin_erpnext="v16.60.0"))
 		self.assertEqual((code, runner.updates), (0, []))
 		self.assertIn("up to date", last)
+
+	def approved(self, **extra):
+		return [
+			{
+				"name": "UPD-16.61.0-16.61.0",
+				"status": "Approved",
+				"frappe_to": "v16.61.0",
+				"erpnext_to": "v16.61.0",
+				**extra,
+			}
+		]
+
+	# 1: a retry after prod switched its code and stopped before its migrate runs upstream again.
+	def test_a_retry_after_a_half_finished_update_runs_upstream_again_with_the_same_tags(self):
+		half = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
+		db = {"prod-vm": ("16.61.0", "16.60.0")}
+		code, last, runner = self.go(versions=half, db=db, runs=self.approved())
+		self.assertEqual(code, 0, last)
+		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
+		self.assertEqual(runner.records[0]["pair"]["erpnext_from"], "v16.60.0")
+		self.assertEqual(runner.records[0]["pair"]["erpnext_to"], "v16.61.0")
+		self.assertEqual(self.statuses(runner)[-1], "Succeeded")
+
+	def test_code_and_database_that_disagree_without_a_retry_need_a_person(self):
+		half = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
+		db = {"prod-vm": ("16.61.0", "16.60.0")}
+		for runs in ([], self.approved(status="Waiting for Approval")):
+			code, last, runner = self.go(versions=half, db=db, runs=runs)
+			self.assertEqual((code, runner.updates, runner.records), (1, [], []))
+			self.assertIn("ATTENTION prod's code and database disagree", last)
+			self.assertIn("database 16.61.0 / 16.60.0", last)
+		# Every night after reports it, never "up to date".
+		code, last, runner = self.go(versions=half, db=db, dry_run=True)
+		self.assertIn("ATTENTION prod's code and database disagree", last)
+
+	# 2: the switch and a Skip are read again before prod, and Skip is final.
+	def test_switching_off_during_the_test_stage_keeps_prod_away(self):
+		code, last, runner = self.go(after_test={"policy": _policy(enabled=False)})
+		self.assertEqual((code, runner.updates), (0, ["test-vm"]))
+		self.assertIn("prod not started: automatic updates were switched off during the test stage", last)
+		self.assertEqual(self.statuses(runner)[-1], "Queued")
+
+	def test_a_skip_during_the_test_stage_keeps_prod_away_and_stays_skipped(self):
+		skipped_now = [
+			{
+				"name": "UPD-16.61.0-16.61.0",
+				"status": "Skipped",
+				"frappe_to": "v16.61.0",
+				"erpnext_to": "v16.61.0",
+			}
+		]
+		code, last, runner = self.go(after_test={"runs": skipped_now}, skip_when="Queued")
+		self.assertEqual((code, runner.updates), (0, ["test-vm"]))
+		self.assertIn("skipped by hand during the test stage", last)
+		self.assertNotIn("Succeeded", self.statuses(runner))
+
+	def test_a_skip_that_lands_before_the_running_record_stops_the_run(self):
+		code, last, runner = self.go(skip_when="Running")
+		self.assertEqual((code, runner.updates), (0, []))
+		self.assertIn("is Skipped; nothing was started", last)
+
+	# 3: the health check covers /login and a hashed bundle.
+	def test_the_health_check_fails_on_login_and_on_the_bundle(self):
+		bundle = "/assets/frappe/dist/js/desk.bundle.ABC123.js"
+		cases = {
+			"/login answered 500, not 200": {"login": 500},
+			"is named in assets.json but is not on disk": {
+				"assets": {"path": bundle, "on_disk": False, "status": 404}
+			},
+			"answered 404 through nginx, not 200": {
+				"assets": {"path": bundle, "on_disk": True, "status": 404}
+			},
+			"no bundle could be read from assets.json": {
+				"assets": {"error": "assets.json could not be read"}
+			},
+		}
+		for words, scenario in cases.items():
+			with self.subTest(words):
+				code, last, runner = self.go(**scenario)
+				self.assertEqual((code, runner.updates), (1, ["test-vm"]))
+				self.assertIn(words, last)
+
+	# 4: a dirty tree is a person's job, and a refusal before the backup is "not started".
+	def test_a_dirty_tree_needs_a_person_and_starts_nothing(self):
+		code, last, runner = self.go(dirty={"erpnext": ["erpnext/hooks.py"], "frappe": []})
+		self.assertEqual((code, runner.updates, runner.records), (1, [], []))
+		self.assertIn("ATTENTION apps/erpnext has changes to tracked files (erpnext/hooks.py)", last)
+
+	def test_an_update_that_refused_before_changing_anything_is_not_a_failure(self):
+		refusals = {
+			"apps/erpnext has changes to tracked files; nothing was changed.": "bench_update.sh: apps/erpnext has changes to tracked files; nothing was changed. See them with: git status\n",
+			"this run migrated nothing and switched no app": "bench_update.sh: PRE-MIGRATE BACKUP FAILED: only 10 MB free\nbench_update.sh: this run migrated nothing and switched no app; stopping here.\n",
+			"flock: timeout while waiting to get lock": "flock: timeout while waiting to get lock\n",
+		}
+		for words, out in refusals.items():
+			for vm in ("test-vm", "prod-vm"):
+				with self.subTest(words=words, vm=vm):
+					code, last, runner = self.go(update_code={vm: 1}, update_out={vm: out})
+					self.assertEqual(code, 1)
+					self.assertIn("ATTENTION", last)
+					self.assertIn("the update did not start, nothing was changed", last)
+					self.assertNotIn("Failed", self.statuses(runner))
+					self.assertEqual(self.statuses(runner)[-1], "Queued")
+
+	def test_a_switched_code_failure_is_a_failure_even_with_a_refusal_line_earlier(self):
+		out = (
+			"bench_update.sh: note: nothing was changed by the fetch\n"
+			"bench_update.sh: UPSTREAM UPDATE FAILED after the code was switched; the bench was not restarted.\n"
+		)
+		code, last, runner = self.go(update_code={"prod-vm": 1}, update_out={"prod-vm": out})
+		self.assertEqual(self.statuses(runner)[-1], "Failed")
+
+	# 5: a retry's health check counts errors from its first attempt as new.
+	def test_a_retry_passes_its_first_attempts_start_to_the_health_check(self):
+		code, last, runner = self.go(runs=self.approved(first_started_on="2026-11-28 02:50:01.000000"))
+		self.assertEqual(code, 0, last)
+		self.assertTrue(
+			all(h.endswith("health 2026-12-01T02:45:10 2026-11-28T02:50:01'") for h in runner.healths),
+			runner.healths,
+		)
+		code, last, runner = self.go()
+		self.assertTrue(
+			all(h.endswith("health 2026-12-01T02:45:10'") for h in runner.healths), runner.healths
+		)
+
+	# 6: no silent installs, no silent killed builds.
+	def test_no_vm_is_touched_when_the_running_record_cannot_be_written(self):
+		code, last, runner = self.go(record_fails={"Running"})
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn("ATTENTION the Running record could not be written", last)
+
+	def test_a_record_left_running_needs_a_person(self):
+		code, last, runner = self.go(runs=self.approved(status="Running"))
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn(
+			"ATTENTION UPD-16.61.0-16.61.0 is still Running from a build that ended without finishing", last
+		)
+
+	def test_prod_is_not_started_without_the_time_for_it(self):
+		clock = iter([0.0, 0.0])  # the constructor and run() start the clock; every later read is 5000 s on
+		saved = u.time.monotonic
+		self.addCleanup(setattr, u.time, "monotonic", saved)
+		u.time.monotonic = lambda: next(clock, 5000.0)
+		code, last, runner = self.go()
+		self.assertEqual((code, runner.updates), (0, ["test-vm"]))
+		self.assertIn("of the build's 7800 s are left", last)
+
+	# 8: a migrate the bench's lock does not see.
+	def test_a_running_migrate_keeps_it_away(self):
+		code, last, runner = self.go(busy="a migrate holds sites/erp.example/locks/bench_migrate.lock")
+		self.assertEqual((code, runner.updates), (0, []))
+		self.assertIn("SKIPPED a migrate holds", last)
+
+	# 9: a refusal is not a hold an approval can lift.
+	def test_a_refused_pair_never_installs_even_approved(self):
+		self.refuse = ["ERPNext 16.61.0 declares frappe >=16.62.0,<17.0.0, which 16.61.0 is not"]
+		for runs in ([], self.approved(without_test=1)):
+			code, last, runner = self.go(runs=runs)
+			self.assertEqual((code, runner.updates), (1, []))
+			self.assertIn("ATTENTION refused: ERPNext 16.61.0 declares", last)
+			self.assertIn("Refused", runner.records[0]["fields"]["hold_reason"])
+
+	# 10b: Retry is not Approve.
+	def test_a_retry_with_the_test_vm_down_waits_for_approve(self):
+		code, last, runner = self.go(
+			runs=self.approved(without_test=0), vm_status={"test-vm": "NOT_FOUND", "prod-vm": "RUNNING"}
+		)
+		self.assertEqual((code, runner.updates, self.statuses(runner)), (0, [], ["Waiting for Approval"]))
+		self.assertIn("Approve sends it to prod untested", runner.records[0]["fields"]["hold_reason"])
 
 	def test_the_final_line_is_what_the_alert_watches_for(self):
 		filter_text = SCHEDULE_TF.read_text(encoding="utf-8")
@@ -1025,12 +1250,14 @@ class WiringTests(unittest.TestCase):
 	def test_the_update_budget_is_the_manual_triggers(self):
 		self.assertEqual(backup_tests._timeout_s(UPSTREAM_YAML), u.UPDATE_TIMEOUT_S)
 
-	def test_the_trigger_is_manual_only_and_names_both_vms(self):
-		text = CLOUD_BUILD_TF.read_text(encoding="utf-8")
-		start = text.index('"app-upstream-auto" = {')
-		block = text[start : text.index("\n        }\n", start)]
-		self.assertIn("filename        = var.cloudbuild_upstream_auto_yaml_path", block)
-		self.assertIn("branch = var.cloud_build_manual_branch", block)
+	def test_the_trigger_is_started_by_pubsub_and_names_both_vms(self):
+		tf = SCHEDULE_TF.read_text(encoding="utf-8")
+		start = tf.index('resource "google_cloudbuild_trigger" "upstream_auto" {')
+		block = tf[start : tf.index("\n}\n", start)]
+		self.assertIn("topic = google_pubsub_topic.upstream_auto[0].id", block)
+		self.assertIn('repository = module.cloud_build_connection[0].repository_ids["infra-repo"]', block)
+		self.assertIn("path       = var.cloudbuild_upstream_auto_yaml_path", block)
+		self.assertIn('upstream_auto_ref     = "refs/heads/main"', tf)
 		for line in (
 			"_PROD_VM_NAME = var.standard_vm_name",
 			"_PROD_VM_ZONE = local.standalone_vm_zone",
@@ -1039,10 +1266,11 @@ class WiringTests(unittest.TestCase):
 			'_DRY_RUN      = "false"',
 		):
 			self.assertIn(line, block)
+		self.assertNotIn("app-upstream-auto", CLOUD_BUILD_TF.read_text(encoding="utf-8"))
 		variables = VARIABLES_TF.read_text(encoding="utf-8")
 		self.assertIn('default     = "infra/cloudbuild-upstream-auto.yaml"', variables)
 
-	def test_the_schedule_is_niks(self):
+	def test_the_schedule_is_niks_and_only_publishes(self):
 		variables = VARIABLES_TF.read_text(encoding="utf-8")
 		self.assertRegex(
 			variables, r'variable "upstream_auto_schedule" \{[^}]*default     = "45 2 \* \* 2-5"'
@@ -1052,15 +1280,26 @@ class WiringTests(unittest.TestCase):
 		)
 		self.assertRegex(variables, r'variable "upstream_auto_alert_email" \{[^}]*default     = ""')
 		tf = SCHEDULE_TF.read_text(encoding="utf-8")
-		self.assertIn('trigger_ids["app-upstream-auto"]}:run"', tf)
-		self.assertIn('jsonencode({ source = { branchName = "main" } })', tf)
-		self.assertRegex(tf, r"retry_config \{\s*retry_count = 0\s*\}")
-		self.assertIn('role    = "roles/cloudbuild.builds.editor"', tf)
-		self.assertIn('role               = "roles/iam.serviceAccountUser"', tf)
-		self.assertIn('var.deployment_mode == "shared"', tf)
+		code = "\n".join(line for line in tf.splitlines() if not line.lstrip().startswith("#"))
+		self.assertIn("topic_name = google_pubsub_topic.upstream_auto[0].id", code)
+		self.assertRegex(code, r"retry_config \{\s*retry_count = 0\s*\}")
+		self.assertIn('var.deployment_mode == "shared"', code)
+		# The finding this fixes: no identity of ours may run triggers or act as the build's account.
+		for granted in (
+			"cloudbuild.builds.editor",
+			"serviceAccountUser",
+			"google_service_account",
+			"http_target",
+			":run",
+		):
+			self.assertNotIn(granted, code)
 		project = PROJECT_TF.read_text(encoding="utf-8")
-		self.assertIn('"cloudscheduler.googleapis.com"', project)
+		self.assertIn('["cloudscheduler.googleapis.com", "pubsub.googleapis.com"]', project)
 		self.assertIn("local.upstream_auto_apis,", project)
+
+	def test_the_build_budget_is_the_build_files(self):
+		self.assertEqual(backup_tests._timeout_s(AUTO_YAML), u.BUILD_TIMEOUT_S)
+		self.assertGreater(u.BUILD_TIMEOUT_S, 2 * u.UPDATE_TIMEOUT_S + u.HEALTH_BUDGET_S)
 
 	def test_no_address_or_project_in_the_repository(self):
 		for path in (AUTO_YAML, SCHEDULE_TF, INFRA / "upstream_auto.py"):
@@ -1095,6 +1334,10 @@ fi
 STUB_CURL = r"""#!/usr/bin/env bash
 printf 'curl %s\n' "$*" >> "$STUB_CALLS"
 code=${STUB_CURL_CODE:-200}
+case "$*" in
+*/login*) code=${STUB_LOGIN_CODE:-$code} ;;
+*/assets/*) code=${STUB_ASSET_CODE:-$code} ;;
+esac
 printf '%s' "$code"
 [ "$code" = 000 ] && exit 7
 exit 0
@@ -1113,6 +1356,12 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 		curl = self.stubs / "curl"
 		curl.write_text(STUB_CURL)
 		curl.chmod(curl.stat().st_mode | stat.S_IXUSR)
+		self.bundle = "/assets/frappe/dist/js/desk.bundle.ABC123.js"
+		(self.bench / "sites" / "assets" / "assets.json").write_text(
+			json.dumps({"desk.bundle.js": self.bundle, "other.bundle.css": "/assets/frappe/dist/css/x.css"})
+		)
+		(self.bench / "sites" / "assets" / "frappe" / "dist" / "js").mkdir(parents=True)
+		(self.bench / "sites" / self.bundle.lstrip("/")).write_text("bundle")
 		for app, version in (("frappe", "16.61.0"), ("erpnext", "16.60.0")):
 			path = self.bench / "apps" / app
 			(path / app).mkdir(parents=True, exist_ok=True)
@@ -1152,6 +1401,8 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 		self.assertEqual(bench["apps"]["erpnext"]["version"], "16.60.0")
 		self.assertRegex(bench["apps"]["erpnext"]["commit"], r"^[0-9a-f]{40}$")
 		self.assertEqual(site, {"kind": "site", "now": "x"})
+		self.assertEqual(bench["busy"], "")
+		self.assertEqual(bench["dirty"], {"frappe": [], "erpnext": []})
 		self.assertEqual(
 			self.bench_calls(),
 			["--site erp.example execute erpnext_enhancements.platform_updates.agent.state"],
@@ -1163,6 +1414,60 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 		result = self.run_script("state")
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertEqual(self.marker_lines(result.stdout)[0]["lock"], "held")
+
+	def git_in(self, app, *args):
+		return subprocess.run(
+			[
+				"git",
+				"-c",
+				"user.name=T",
+				"-c",
+				"user.email=t@example.invalid",
+				"-c",
+				"commit.gpgsign=false",
+				*args,
+			],
+			cwd=self.bench / "apps" / app,
+			check=True,
+			capture_output=True,
+			text=True,
+			env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.tmp)},
+		).stdout
+
+	def test_state_reports_local_changes_but_not_the_generated_lockfile(self):
+		erpnext = self.bench / "apps" / "erpnext"
+		(erpnext / "islands").mkdir()
+		(erpnext / "islands" / "yarn.lock").write_text("v1\n")
+		(erpnext / "erpnext" / "hooks.py").write_text("x = 1\n")
+		self.git_in("erpnext", "add", "-A")
+		self.git_in("erpnext", "commit", "-q", "-m", "tracked")
+		(erpnext / "islands" / "yarn.lock").write_text("rewritten by bench build\n")
+		result = self.run_script("state")
+		self.assertEqual(self.marker_lines(result.stdout)[0]["dirty"], {"frappe": [], "erpnext": []})
+		(erpnext / "erpnext" / "hooks.py").write_text("x = 2\n")
+		result = self.run_script("state")
+		self.assertEqual(
+			self.marker_lines(result.stdout)[0]["dirty"], {"frappe": [], "erpnext": ["erpnext/hooks.py"]}
+		)
+
+	def test_state_says_when_a_migrate_is_running(self):
+		lock = self.bench / "sites" / "erp.example" / "locks" / "bench_migrate.lock"
+		lock.parent.mkdir(parents=True)
+		lock.touch()
+		self.assertEqual(self.marker_lines(self.run_script("state").stdout)[0]["busy"], "")
+		self.hold_lock(lock)
+		busy = self.marker_lines(self.run_script("state").stdout)[0]["busy"]
+		self.assertEqual(busy, "a migrate holds sites/erp.example/locks/bench_migrate.lock")
+
+	def test_state_says_when_a_migrate_process_is_running(self):
+		pgrep = self.stubs / "pgrep"
+		pgrep.write_text(
+			'#!/usr/bin/env bash\nprintf "pgrep %s\\n" "$*" >> "$STUB_CALLS"\nexit "${STUB_PGREP_EXIT:-1}"\n'
+		)
+		pgrep.chmod(pgrep.stat().st_mode | stat.S_IXUSR)
+		self.assertEqual(self.marker_lines(self.run_script("state").stdout)[0]["busy"], "")
+		busy = self.marker_lines(self.run_script("state", STUB_PGREP_EXIT="0").stdout)[0]["busy"]
+		self.assertEqual(busy, "a bench migrate process is running")
 
 	def test_state_refuses_a_bench_with_two_sites(self):
 		(self.bench / "sites" / "second.example").mkdir()
@@ -1217,17 +1522,48 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 			"health", "2026-12-01T02:45:10", STUB_EXECUTE_OUT=u.MARKER + '{"kind":"health"}'
 		)
 		self.assertEqual(result.returncode, 0, result.stderr)
-		web, health = self.marker_lines(result.stdout)
-		self.assertEqual(web, {"kind": "web", "status": 200, "tries": 1})
+		web, assets, health = self.marker_lines(result.stdout)
+		self.assertEqual(web, {"kind": "web", "status": 200, "tries": 1, "login": 200})
+		self.assertEqual(assets, {"kind": "assets", "path": self.bundle, "on_disk": True, "status": 200})
 		calls = self.call_log()
 		self.assertIn(
 			"curl -s -o /dev/null -w %{http_code} --max-time 10 -H Host: erp.example http://127.0.0.1:8123/api/method/ping",
 			calls,
 		)
 		self.assertIn(
-			"--site erp.example execute erpnext_enhancements.platform_updates.agent.health --kwargs {'since': '2026-12-01T02:45:10'}",
+			"curl -s -o /dev/null -w %{http_code} --max-time 30 -H Host: erp.example http://127.0.0.1:8123/login",
 			calls,
 		)
+		self.assertIn(
+			f"curl -s -o /dev/null -w %{{http_code}} --max-time 20 -H Host: erp.example http://127.0.0.1:80{self.bundle}",
+			calls,
+		)
+		self.assertIn(
+			"--site erp.example execute erpnext_enhancements.platform_updates.agent.health --kwargs {'since': '2026-12-01T02:45:10', 'baseline_until': ''}",
+			calls,
+		)
+
+	def test_health_passes_a_retrys_baseline_and_reports_each_check(self):
+		result = self.run_script(
+			"health",
+			"2026-12-01T02:45:10",
+			"2026-11-28T02:50:01",
+			STUB_LOGIN_CODE="500",
+			STUB_ASSET_CODE="404",
+			UPSTREAM_HEALTH_NGINX_PORT="8080",
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		web, assets = self.marker_lines(result.stdout)[:2]
+		self.assertEqual(web["login"], 500)
+		self.assertEqual(assets["status"], 404)
+		self.assertIn(f"http://127.0.0.1:8080{self.bundle}", " ".join(self.call_log()))
+		self.assertIn("'baseline_until': '2026-11-28T02:50:01'", " ".join(self.call_log()))
+		(self.bench / "sites" / self.bundle.lstrip("/")).unlink()
+		assets = self.marker_lines(self.run_script("health", "2026-12-01T02:45:10").stdout)[1]
+		self.assertFalse(assets["on_disk"])
+		(self.bench / "sites" / "assets" / "assets.json").write_text("not json")
+		assets = self.marker_lines(self.run_script("health", "2026-12-01T02:45:10").stdout)[1]
+		self.assertEqual(assets, {"kind": "assets", "error": "assets.json could not be read"})
 
 	def test_health_gives_up_after_its_tries_and_still_asks_erpnext(self):
 		result = self.run_script(
@@ -1238,12 +1574,19 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 			UPSTREAM_HEALTH_WAIT_S="0",
 		)
 		self.assertEqual(result.returncode, 0, result.stderr)
-		self.assertEqual(self.marker_lines(result.stdout)[0], {"kind": "web", "status": 0, "tries": 3})
-		self.assertEqual(len([c for c in self.call_log() if c.startswith("curl ")]), 3)
+		self.assertEqual(
+			self.marker_lines(result.stdout)[0], {"kind": "web", "status": 0, "tries": 3, "login": 0}
+		)
+		self.assertEqual(
+			len([c for c in self.call_log() if c.startswith("curl ") and "/api/method/ping" in c]), 3
+		)
+		self.assertEqual([c for c in self.call_log() if "/login" in c], [])
 
 	def test_health_refuses_a_time_that_is_not_one(self):
 		for since in ("2026-12-01 02:45:10", "yesterday", "2026-12-01T02:45:10'; rm -rf ~; '", ""):
 			result = self.run_script("health", since)
+			self.assertEqual(result.returncode, 1, since)
+			result = self.run_script("health", "2026-12-01T02:45:10", since or "x")
 			self.assertEqual(result.returncode, 1, since)
 		self.assertEqual(self.call_log(), [])
 

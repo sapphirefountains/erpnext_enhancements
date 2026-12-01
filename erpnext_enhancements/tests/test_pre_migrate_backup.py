@@ -1573,6 +1573,22 @@ class UpstreamTests(_ScratchBench):
 		self.assertEqual(self.call_log(), [])
 		self.assertEqual(self.runs(), [])
 
+	def test_the_generated_lockfile_neither_blocks_an_update_nor_outlives_it(self):
+		"""erpnext v16.61.0 tracks islands/yarn.lock and every `bench build` rewrites it (review of
+		#1531, 2026-12-01). It must not count as a local change, and the checkout must not trip
+		over it; any other tracked change is still refused (the test above)."""
+		erpnext = self.bench / "apps" / "erpnext"
+		(erpnext / "islands").mkdir()
+		(erpnext / "islands" / "yarn.lock").write_text("v1\n")
+		self.git(erpnext, "add", "islands/yarn.lock")
+		self.git(erpnext, "commit", "-q", "-m", "a tracked lockfile")
+		(erpnext / "islands" / "yarn.lock").write_text("rewritten by bench build\n")
+		result = self.run_script("upstream", "v16.2.0", "v16.2.0")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("put apps/erpnext/islands/yarn.lock back to its committed copy", result.stdout)
+		self.assertEqual(self.head("erpnext"), self.new["erpnext"])
+		self.assertEqual(self.git(erpnext, "status", "--porcelain", "--untracked-files=no"), "")
+
 	def test_it_backs_up_then_checks_out_exactly_the_tags_then_runs_bench(self):
 		result = self.run_script("upstream", "v16.2.0", "v16.2.0")
 		self.assertEqual(result.returncode, 0, result.stderr)

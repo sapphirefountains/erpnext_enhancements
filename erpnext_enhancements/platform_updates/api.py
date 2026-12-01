@@ -34,7 +34,8 @@ def _move(doc, status: str, line: str, **fields) -> dict:
 @frappe.whitelist(methods=["POST"])
 def approve(name: str) -> dict:
 	"""Install this pair at the next scheduled run, even if it is flagged, and even without the
-	test site when the test VM is not running (Nik, 2026-11-30)."""
+	test site when the test VM is not running (Nik, 2026-11-30). It cannot override a refusal: a
+	Frappe outside the range ERPNext declares is never installed."""
 	doc = _load(name)
 	if doc.status not in rules.APPROVABLE:
 		frappe.throw(
@@ -45,16 +46,20 @@ def approve(name: str) -> dict:
 	return _move(
 		doc,
 		rules.APPROVED,
-		"Approved: it installs at the next scheduled run",
+		"Approved: it installs at the next scheduled run, without the test site if the test VM is down",
 		approved_by=frappe.session.user,
 		approved_on=frappe.utils.now(),
+		without_test=1,
 	)
 
 
 @frappe.whitelist(methods=["POST"])
 def retry(name: str) -> dict:
 	"""After a failure, or a run that never finished: try this pair again at the next scheduled
-	run. Read the build log and fix the cause first."""
+	run. Read the build log and fix the cause first. Unlike Approve it does not send the release to
+	prod without the test site: when the test VM is down, the run holds it for Approve again. When
+	prod's code is ahead of its database (the failed run switched the code and did not finish its
+	migrate), the retry runs `upstream` again with the same tags."""
 	doc = _load(name)
 	if doc.status not in rules.RETRYABLE:
 		frappe.throw(
@@ -66,6 +71,7 @@ def retry(name: str) -> dict:
 		f"Retry: it was {doc.status}; it installs again at the next scheduled run",
 		approved_by=frappe.session.user,
 		approved_on=frappe.utils.now(),
+		without_test=0,
 	)
 
 

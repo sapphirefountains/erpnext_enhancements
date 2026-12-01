@@ -1,21 +1,23 @@
-# Automatic Frappe and ERPNext updates. The Cloud Scheduler job in infra/upstream_schedule.tf runs
-# the app-upstream-auto trigger on Nik's schedule (Monday to Thursday nights, 02:45 Mountain), and
-# this runs infra/upstream_auto.py, which:
+# Automatic Frappe and ERPNext updates. The Cloud Scheduler job in infra/upstream_schedule.tf
+# publishes to the app-upstream-auto Pub/Sub topic on Nik's schedule (Monday to Thursday nights,
+# 02:45 Mountain), the topic starts the trigger of the same name on main, and this runs
+# infra/upstream_auto.py, which:
 #   - stays away when another build is running or finished in the last 30 minutes, when the
-#     bench's lock is held, when the offsite backup is running, when the automation is switched
-#     off in ERPNext (Platform Update Settings) or when an earlier run is left Failed or Running;
+#     bench's lock is held or a migrate is running, when the offsite backup is running, when the
+#     automation is switched off in ERPNext (Platform Update Settings), or when an earlier run is
+#     left Failed or Running, an app has local changes, or prod's code and database disagree;
 #   - picks the newest published v16 release pair that has soaked (never lower than installed);
-#   - writes a pre-flight report of the upstream changes that touch our customizations, and holds
-#     a flagged release for Nik's approval;
-#   - updates the test VM, checks it, then updates prod and checks it, each with exactly the
-#     remote command infra/cloudbuild-upstream.yaml uses (infra/bench_update.sh upstream);
+#   - writes a pre-flight report of the upstream changes that touch our customizations, holds a
+#     flagged release for Nik's approval, and refuses a Frappe outside ERPNext's declared range;
+#   - updates the test VM, checks it, reads every gate again, then updates prod and checks it, each
+#     with exactly the remote command infra/cloudbuild-upstream.yaml uses (bench_update.sh upstream);
 #   - records the run as a Platform Update on prod, and ERPNext emails the result.
 # It ends on one line: UPSTREAM-AUTO: DONE, SKIPPED, FAILED or ATTENTION. The build fails (and the
 # log-based alert fires) on the last two. Runbook: infra/README.md, section 13, "Automatic updates".
 #
-# A dry run goes through every check and writes the report and the record, and installs nothing:
-#   gcloud builds triggers run app-upstream-auto --branch=main --region=us-east1 \
-#     --substitutions=_DRY_RUN=true
+# A dry run goes through every check, writes the report and the record, runs the health check
+# against prod as it stands, and installs nothing:
+#   gcloud builds triggers run app-upstream-auto --region=us-east1 --substitutions=_DRY_RUN=true
 #
 # The VM names reach the script as environment variables, never as text substituted into a shell.
 steps:
@@ -44,9 +46,10 @@ steps:
         exec python3 infra/upstream_auto.py run
 
 # 7800s: two updates of up to 3300s each (infra/cloudbuild-upstream.yaml's budget), the checks,
-# the pre-flight report's two shallow fetches, and the health checks. The script stops on its own
-# well before this: it never starts prod after the update window closes (05:00 site time unless
-# Platform Update Settings says otherwise).
+# the pre-flight report's two shallow fetches, and the health checks. upstream_auto.py's
+# BUILD_TIMEOUT_S is this number: it never starts prod with less than an update and a health check
+# left of it, nor after the update window closes (05:00 site time unless Platform Update Settings
+# says otherwise), so Cloud Build's timeout should never stop it mid-update.
 timeout: '7800s'
 options:
   logging: CLOUD_LOGGING_ONLY
