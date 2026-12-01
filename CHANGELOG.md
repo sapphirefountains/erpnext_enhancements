@@ -49,7 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     address the browser used (frappe v16.61.0, `realtime/utils.js` `get_url`). On TEST that call
     leaves the VM, which the egress lockdown blocks, and behind IAP it would come back with no
     Google session and be refused. The runbook's first VM step sets `webserver_host` to
-    `127.0.0.1` in TEST's `common_site_config.json`, so the call stays on the VM. Health check
+    `127.0.0.1` in TEST's `common_site_config.json`, so the call stays on the VM. It does so only
+    once TEST runs gunicorn: prod keeps the key unset on purpose, because the development server's
+    debugger trusts a `127.0.0.1` Host and that call would reach it past nginx's guard. Health check
     probes, the IAP SSH tunnel that deploys use, and the automatic updates' on-VM `curl` checks
     do not go through the gate.
   - **`tests/test_beta_access_gate.py`** (bench-free, its own CI step) pins all of the above:

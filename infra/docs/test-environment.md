@@ -468,6 +468,13 @@ gcloud projects describe erpnext-465317 $A --format="value(parent.type,parent.id
 
 #### 1. On the VM: realtime calls the VM, not the internet
 
+**Only once TEST runs gunicorn** (step 5 done, and step 7 showed no development server). Prod
+keeps `webserver_host` unset on purpose (`production-web-tier.md`, Step 0): the development
+server's debugger trusts a request whose Host is `127.0.0.1`, and with `webserver_host` set,
+socketio's session check would send exactly that request straight to port 8000, past nginx's
+guard. Gunicorn has no debugger, and it listens only on `127.0.0.1:8000`
+(`configs/gunicorn.conf.py`), so on TEST after step 5 the loopback call is the safe one.
+
 ```bash
 sudo -iu frappe python3 -c 'import json; c = json.load(open("frappe-bench/sites/common_site_config.json")); print(c.get("webserver_host"), c.get("webserver_port"))'
 ```
@@ -480,8 +487,8 @@ sudo systemctl restart frappe-bench-node-socketio
 ```
 
 **Check:** the first command now prints `127.0.0.1 8000`. Port 8000 is gunicorn (step 7). This
-is TEST's own configuration; prod is not touched. A later refresh from prod's snapshots brings
-prod's file back, so repeat this step after one.
+is TEST's own configuration. **Never set it on prod while prod runs the development server.** A
+later refresh from prod's snapshots brings prod's file back, so repeat this step after one.
 
 #### 2. A custom OAuth client (only if step 0 said so)
 
