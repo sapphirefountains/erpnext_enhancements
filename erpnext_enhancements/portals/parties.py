@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Which Contacts may tie a portal account to a Customer, and who may write them (portals, v1.858.0).
+"""Which Contacts may tie a portal account to a Customer, and who may write them (portals, v1.863.0).
 
 Every customer page in this app answers "whose records" the same way: the signed-in user's Contact
 (``Contact.user``, else a Contact carrying the user's email), then that Contact's Customer links.

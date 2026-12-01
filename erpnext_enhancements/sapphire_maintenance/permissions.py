@@ -27,7 +27,7 @@ def _sees_all(user):
 def _customers_for_user(user):
 	"""Customers this portal user is a Contact for (via Contact dynamic links).
 
-	Only Contacts staff or the system made count (``portals.parties``, v1.858.0): a portal account
+	Only Contacts staff or the system made count (``portals.parties``, v1.863.0): a portal account
 	could once create its own Contact naming any Customer, and with it read that customer's visits.
 	"""
 	from erpnext_enhancements.portals.parties import contacts_for_user, linked
