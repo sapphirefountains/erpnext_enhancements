@@ -62,6 +62,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both read safely before the first save (closed, no cut-off), so no backfill patch is needed, and
   code never writes the Single.
 
+### Security
+
+- **Only Contacts that staff or the system made tie a portal account to a Customer** (the independent
+  review of #1538, finding 1; new `portals/parties.py`).
+  - **Before this, any portal account could link itself to any Customer.** Every customer page in this
+    app found a signed-in user's customers through any Contact naming that user (`Contact.user`, else
+    their email). On production the `All` role, which every Website User holds, has a Custom DocPerm
+    granting create on Contact and Address. frappe's own Contact permission hook allows a Contact with
+    no account link. So a portal account could make its own Contact linked to another customer and
+    then read that customer's records through the portal. Customer names come from a series.
+  - **Nothing was exploitable from outside.** Sign-up is off and an email link opens only an existing
+    Website User. The only three enabled Website Users are staff-held mailbox accounts, and on
+    2026-12-01 none of them owned or had modified a Contact or Address.
+  - **Two layers close it.**
+    - **A portal account or guest is refused** create, write, delete, submit, cancel, amend and share on
+      Contact and Address. This is a `has_permission` hook plus a `validate` wall. frappe 16.61 denies
+      on any falsy hook answer, so reads answer True. The wall steps aside for saves made with
+      `ignore_permissions`: an events agreement's signer, a web buyer, a staff invite, and frappe's own
+      User-to-Contact sync.
+    - **`contacts_for_user` ignores any Contact a Website User owns.** `Guest` and `Administrator`
+      count as the system, because an agreement signed through its emailed link makes the signer's
+      Contact while the session is Guest. It reads `owner`, not `modified_by`, because frappe's
+      User-to-Contact sync saves a person's own Contact as them when they edit their profile.
+  - **Every resolver now goes through it:**
+    - `stripe_payments.core.api.get_portal_customers` (`/pay`, `/pay-card`, the invoice PDF, autopay,
+      `/rentals`, `/my-account`);
+    - `sapphire_maintenance.permissions._customers_for_user`;
+    - both training `_customer_for_user` lookups, one of which feeds `get_customer_training`.
+
+    A test fails the build if any other code reads `Contact.user` to find a party.
+- **ERPNext's `portal_users` door stays shut** (finding 2). ERPNext's stock print, list and
+  payment-request endpoints decide access through `Customer.portal_users` and
+  `Supplier.portal_users` rows, which the route guard never sees.
+  - A save that adds such a row is refused.
+  - The invite also refuses while any Portal User row or any Payment Gateway Account exists, because
+    ERPNext's RFQ flow adds Supplier rows past validation. Production had none of either on 2026-12-01.
+- **The invite refuses a Contact that a portal account made.** When the person already signs in, its
+  confirmation lists the customers they see through their other Contacts too.
+
 ### Changed
 
 - **`/pay`, `/pay-card` and the invoice PDF follow the portal's invoice history rule** (commerce plan
@@ -79,13 +118,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- **`tests/test_customer_account_portal.py`** (50, bench-free, own CI step). It covers:
+- **`tests/test_customer_account_portal.py`** (68, bench-free, own CI step). It covers:
   - every ERPNext v16.61.0 portal endpoint is guarded, for portal accounts only;
   - the home and menu patch;
   - the invoice history rule, and that every payment path uses it;
   - the page's scoping and gates;
   - each invite refusal;
-  - the settings DocType.
+  - the settings DocType;
+  - both Contact and Address write walls, and the staff-made-Contacts rule run against the real
+    resolvers;
+  - a scan that fails the build if any other code reads `Contact.user` to find a party;
+  - the Portal User refusal and the invite's new checks.
 - **`test_customer_portal_polish`** expects My Account first in the nav bar.
 
 ## [1.853.0] - 2026-12-01

@@ -19,6 +19,8 @@ Every refusal is a rule, checked on the server whatever the form showed:
 * **Never a staff address.** ``ensure_portal_user`` already refuses to touch a System User; this
   says so instead of failing quietly. An emailed sign-in link can never open a staff account
   (``portal_login``), so a staff address could not use the invitation anyway.
+* **ERPNext's own portal door stays shut** (:func:`second_door_open`): no ``Portal User`` row and no
+  Payment Gateway Account, and the Contact was not made by a portal account.
 * **One sign-in per Contact, one Contact per email.** A Contact whose ``user`` is already another
   account is refused rather than re-pointed, and so is an email that sits on more than one Contact
   (``ensure_portal_user`` links the Contact it finds by email, which could be the other one).
@@ -34,6 +36,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import get_url, validate_email_address
 
 from erpnext_enhancements.portals.customer import get_settings
+from erpnext_enhancements.portals.parties import contacts_for_user, linked, portal_owned
 
 #: Staff roles that may invite a customer's contact once invitations are open.
 INVITE_ROLES = frozenset({"System Manager", "Sales Manager", "Accounts Manager"})
@@ -58,11 +61,35 @@ def _linked_customers(contact):
 	return names
 
 
+def second_door_open():
+	"""Why ERPNext's own portal access is not closed, or "". Never raises (fails closed).
+
+	ERPNext's stock print, list and payment-request endpoints decide access through
+	``Customer.portal_users`` / ``Supplier.portal_users`` rows, which the route guard never sees, and
+	its shopping-cart payment request needs a Payment Gateway Account. Production had none of
+	either on 2026-12-01. ``parties.refuse_new_portal_users`` refuses new rows from a form, but
+	ERPNext's RFQ flow adds Supplier rows past validation, so the invite checks the tables.
+	"""
+	try:
+		if frappe.db.count("Portal User"):
+			return _(
+				"ERPNext's own Portal Users table has rows, which open ERPNext's stock portal pages. Remove them first."
+			)
+		if frappe.db.table_exists("Payment Gateway Account") and frappe.db.count("Payment Gateway Account"):
+			return _(
+				"A Payment Gateway Account exists, which opens ERPNext's own portal payment requests. Ask Nik before inviting."
+			)
+	except Exception:
+		return _("The portal's safety check could not run. Try again, or ask Nik.")
+	return ""
+
+
 def check_invite(contact_name):
 	"""``(problem, details)`` for inviting this Contact: ``problem`` is "" when it may go ahead.
 
 	``details`` holds the email, the account it would use, and the Customers (names and display
-	names) the account would show. Raises only for the caller's own permission.
+	names) the account would show, its other Contacts' customers included when the account already
+	exists. Raises only for the caller's own permission.
 	"""
 	_require_inviter()
 	frappe.has_permission("Contact", "write", doc=contact_name, throw=True)
@@ -81,8 +108,15 @@ def check_invite(contact_name):
 		return _(
 			"Customer portal invitations are not open yet. A System Manager opens them in Portal Access Settings once the portal's safety checks are done."
 		), details
+	door = second_door_open()
+	if door:
+		return door, details
 	if not customers:
 		return _("This contact is not linked to a customer. Link it to the customer first."), details
+	if portal_owned({contact.get("owner")}):
+		return _(
+			"This contact was made by a portal account, so it can't give access. Make a new contact for the person."
+		), details
 	if not email or not validate_email_address(email):
 		return _("This contact has no valid email address. Add one first."), details
 
@@ -115,6 +149,11 @@ def check_invite(contact_name):
 		).format(contact.user), details
 
 	details.user = existing.name if existing else None
+	if details.user:
+		# An account that already signs in sees its other Contacts' customers too; say so before
+		# anything is sent.
+		shown = list(dict.fromkeys(customers + linked(contacts_for_user(details.user))))
+		details.customer_names = [frappe.db.get_value("Customer", c, "customer_name") or c for c in shown]
 	return "", details
 
 

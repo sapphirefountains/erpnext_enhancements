@@ -189,7 +189,12 @@ def _customer_for_user(user):
 	"""
 	if not user:
 		return None
-	contact = frappe.db.get_value("Contact", {"user": user}, "name")
+	# Only a Contact staff or the system made counts (portals.parties, v1.858.0): a portal account
+	# could once create its own Contact naming any Customer.
+	from erpnext_enhancements.portals.parties import contacts_for_user
+
+	contacts = contacts_for_user(user, by_email=False)
+	contact = contacts[0] if contacts else None
 	if not contact:
 		return None
 	return frappe.db.get_value(

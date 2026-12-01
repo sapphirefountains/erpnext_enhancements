@@ -88,6 +88,10 @@ Supplier. It is not safe to switch on as it stands, for these reasons (the speci
   same rule through the Contact's Supplier links. ERPNext's stock pages use `portal_users` rows
   instead; we do not fill those, and we keep `Portal Settings.default_role` blank, because that
   setting creates parties on sign-in.
+- **Only staff-made Contacts count, and portal accounts never write one.** The `All` role may
+  create Contacts and Addresses on production, so a portal account is refused every write on both.
+  A Contact a Website User owns never ties an account to a Customer (`portals/parties.py`, added after
+  the independent review of #1538).
 - **Submitted records only**, explicit field lists, and "not yours" answered the same way as "does
   not exist" on every page and endpoint.
 - **Every endpoint declares `methods=`**, reads are GET and writes are POST, and nothing is open to
@@ -134,14 +138,18 @@ buyers get an account at their first order), D17 (history from a cut-off Account
 No real customer or supplier is invited until all of these are done. Each is on Nik's Task.
 
 1. C1 is deployed, and one test sign-in as a test customer lands on `/my-account` and sees only that
-   customer's records.
-2. An audit of what the Customer, Supplier, All and Guest roles can reach through the REST and RPC
+   customer's records. From that test account, creating a Contact is refused (403), and a Contact the
+   account somehow owns grants nothing.
+2. ERPNext's own portal door is shut: no Portal User rows and no Payment Gateway Account (the invite
+   refuses otherwise).
+3. An audit of what the Customer, Supplier, All and Guest roles can reach through the REST and RPC
    APIs, with anything a portal account has no business calling removed.
-3. A Cloudflare rate limit on the sign-in and email-link endpoints (commerce plan §6.6).
-4. A sign-in page a mail scanner cannot use up: the emailed link opens a page with a Sign in
+4. A Cloudflare rate limit on the sign-in and email-link endpoints (commerce plan §6.6).
+5. A sign-in page a mail scanner cannot use up: the emailed link opens a page with a Sign in
    button (commerce plan §6.6). Invitations already carry no key: they link to `/my-account`.
-5. Accounts names the invoice history cut-off date, and Nik enters it in Portal Access Settings.
-   Until then, invoices that came from QuickBooks stay hidden and cannot be paid in the portal.
+6. Accounts names the invoice history cut-off date, and Nik enters it in Portal Access Settings,
+   or Nik records that QuickBooks invoices stay hidden. Until then, invoices that came from
+   QuickBooks stay hidden and cannot be paid in the portal.
 
 ## 7. What staff do
 
