@@ -32,9 +32,55 @@
 # cloud-build-v2-connection module, whose triggers are push or pull-request triggers only.
 
 locals {
-  upstream_auto_enabled = var.deployment_mode == "shared" && var.provision_cloud_build && var.upstream_auto_schedule != ""
-  upstream_auto_alert   = local.upstream_auto_enabled && var.upstream_auto_alert_email != ""
-  upstream_auto_ref     = "refs/heads/main"
+  upstream_auto_enabled  = var.deployment_mode == "shared" && var.provision_cloud_build && var.upstream_auto_schedule != ""
+  upstream_auto_alert    = local.upstream_auto_enabled && var.upstream_auto_alert_email != ""
+  upstream_auto_ref      = "refs/heads/main"
+  upstream_auto_build_sa = local.upstream_auto_enabled && var.upstream_auto_build_sa
+}
+
+# The build's own identity. Every other trigger runs as local.cb_service_account, the Terraform
+# provisioner, which can edit IAM and run any trigger, infra-prod-destroy included. This build
+# needs far less, so it gets far less: the deploy key, an IAP tunnel to the VMs, reading the VMs
+# and the project's ssh keys, listing builds (the gate and its own start time), and writing its
+# own log. Turn it off with var.upstream_auto_build_sa = false to fall back to the provisioner.
+#
+# Not yet proven on a real build: whether a user-specified account also needs the repository
+# read-token role to fetch the source from the 2nd-gen connection. It is granted below, on this
+# connection only. If the dry run still fails at the fetch, the build log names what is missing.
+resource "google_service_account" "upstream_auto_builder" {
+  count        = local.upstream_auto_build_sa ? 1 : 0
+  project      = module.project.project_id
+  account_id   = "sa-upstream-auto-build"
+  display_name = "Runs the automatic Frappe/ERPNext update build (app-upstream-auto)"
+}
+
+resource "google_project_iam_member" "upstream_auto_builder" {
+  for_each = local.upstream_auto_build_sa ? toset([
+    "roles/iap.tunnelResourceAccessor", # gcloud compute ssh --tunnel-through-iap
+    "roles/compute.viewer",             # describe the VMs; ssh reads the project's ssh keys
+    "roles/cloudbuild.builds.viewer",   # the builds gate, and this build's own start time
+    "roles/logging.logWriter",          # a user-specified account writes its build's log
+  ]) : toset([])
+  project = module.project.project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.upstream_auto_builder[0].email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "upstream_auto_builder_deploy_key" {
+  count     = local.upstream_auto_build_sa ? 1 : 0
+  project   = module.project.project_id
+  secret_id = google_secret_manager_secret.deploy_ssh_key[0].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.upstream_auto_builder[0].email}"
+}
+
+resource "google_cloudbuildv2_connection_iam_member" "upstream_auto_builder_read_token" {
+  count    = local.upstream_auto_build_sa ? 1 : 0
+  project  = module.project.project_id
+  location = var.region
+  name     = module.cloud_build_connection[0].id
+  role     = "roles/cloudbuild.readTokenAccessor"
+  member   = "serviceAccount:${google_service_account.upstream_auto_builder[0].email}"
 }
 
 resource "google_pubsub_topic" "upstream_auto" {
@@ -50,7 +96,7 @@ resource "google_cloudbuild_trigger" "upstream_auto" {
   location        = var.region
   name            = "app-upstream-auto"
   description     = "Automatic Frappe/ERPNext update: test VM, then production VM (scheduled, via Pub/Sub)"
-  service_account = local.cb_service_account
+  service_account = local.upstream_auto_build_sa ? google_service_account.upstream_auto_builder[0].id : local.cb_service_account
   tags            = ["app", "upstream", "automatic", "production"]
 
   pubsub_config {

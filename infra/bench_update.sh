@@ -28,14 +28,17 @@
 #       What infra/upstream_auto.py, the automatic update, asks a VM over ssh.
 #       `state` changes nothing. It reports the version and commit of frappe and erpnext on
 #       disk, their changes to tracked files (leaving out GENERATED_FILES), whether the bench's
-#       lock is free, and whether a migrate is running. Then it gives ERPNext's own answer:
+#       lock is free, and whether a migrate is running. It also reports the bench units'
+#       automatic restarts and uptime, where the last `upstream` got to (mark_upstream), and
+#       every app's `__version__`. Then it gives ERPNext's own answer:
 #       Platform Update Settings, the recent Platform Update records, the versions
 #       tabInstalled Application holds, whether the offsite backup is running, and the site's
 #       clock.
 #       `record` writes one Platform Update record, which may email. The JSON goes into a private
 #       file that is removed when the script ends; only that file's name reaches the command line.
 #       `health` asks the site's web workers for /api/method/ping (a few minutes of tries, for a
-#       restart that is still coming up) and /login. It checks one hashed bundle from assets.json,
+#       restart that is still coming up), watches the bench units for UPSTREAM_HEALTH_WATCH_S, then
+#       asks for the ping again and /login. It checks one hashed bundle from assets.json,
 #       on disk and through nginx. Then it asks ERPNext for the installed versions, the new kinds
 #       of Error Log since <since>, and the DocTypes deleted since then.
 #       Each prints `UPSTREAM-AUTO-JSON {...}` lines. All three need exactly one site on the bench,
@@ -60,6 +63,8 @@
 #                            up; default 36.
 #   UPSTREAM_HEALTH_WAIT_S   the seconds between those tries; default 5 (three minutes in all).
 #   UPSTREAM_HEALTH_NGINX_PORT  the port `health` fetches the hashed bundle from; default 80.
+#   UPSTREAM_HEALTH_WATCH_S  how long `health` watches the bench's units for a restart once the site
+#                            first answers; default 300.
 #
 # Two locks, both flock(1) (it ships in util-linux):
 #   <bench>/.deploy.lock     one run at a time on the bench. `upstream` holds it from before its
@@ -132,6 +137,15 @@ readonly AGENT=erpnext_enhancements.platform_updates.agent
 # are left out of that check and put back to the committed copy: after the backup, just before the
 # checkout (which would otherwise refuse to overwrite them), and again after the build.
 readonly GENERATED_FILES=(islands/yarn.lock)
+# The bench's systemd units whose restarts `state` and `health` read: frappe-bench.service always
+# (honcho before the gunicorn cutover, the umbrella after it) and the web unit once the production
+# units are installed (infra/docs/production-web-tier.md). Either one restarting by itself is the
+# 2026-12-01 crash loop: the development server segfaulted in pyarrow fifteen times, honcho took
+# both Redis instances down each time, and two deploys' migrates stopped partway.
+readonly BENCH_UNITS=(frappe-bench.service frappe-bench-frappe-web.service)
+# Where `upstream` marks how far it got, beside the record files.
+readonly UPSTREAM_STATE_NAME=upstream-state
+readonly APP_RE='^[a-z][a-z0-9_]*$'
 
 PROG=$(basename -- "${BASH_SOURCE[0]}")
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -515,6 +529,22 @@ reset_generated() {
 	done
 }
 
+# Mark how far an update got, for `state`: "started <frappe-tag> <erpnext-tag> <UTC>" just before the
+# code is switched, and "finished ..." once the build is done. A started line with no finished one
+# is an update that switched the code and stopped. That holds even when frappe had already stamped
+# the new versions into tabInstalled Application, which it does before after_migrate, before the
+# build and before this script's last steps, so comparing versions alone cannot see it. A marker
+# that cannot be written is a warning, never a failed update.
+mark_upstream() {
+	local dir=$BENCH_DIR/upstream-auto
+	if [ ! -d "$dir" ] && ! mkdir -m 700 -- "$dir" 2>/dev/null; then
+		warn "could not create $dir, so this update's progress is not marked"
+		return 0
+	fi
+	printf '%s %s %s %s\n' "$1" "${TAGS[frappe]}" "${TAGS[erpnext]}" "$(date -u +%Y%m%dT%H%M%SZ)" \
+		>"$dir/$UPSTREAM_STATE_NAME" || warn "could not write $dir/$UPSTREAM_STATE_NAME"
+}
+
 upstream_failed() {
 	local app
 	{
@@ -559,6 +589,7 @@ upstream() {
 
 	take_backup
 
+	mark_upstream started
 	SWITCHED=1
 	for app in "${UPSTREAM_APPS[@]}"; do
 		tag=${TAGS[$app]}
@@ -572,6 +603,7 @@ upstream() {
 	run bench --site all migrate
 	run bench build
 	for app in "${UPSTREAM_APPS[@]}"; do reset_generated "apps/$app"; done
+	mark_upstream finished
 	SWITCHED=0
 	say "frappe ${TAGS[frappe]} and erpnext ${TAGS[erpnext]} are installed and migrated."
 	say "restart the bench now: sudo systemctl restart frappe-bench"
@@ -643,6 +675,70 @@ migrate_busy() {
 	fi
 }
 
+# The bench's units as a JSON array: each one's state, its automatic restarts (NRestarts, which a
+# start by hand or by a deploy sets back to 0) and how long it has been up. A value that cannot be
+# read is -1, and the run treats that as closed.
+units_json() {
+	local unit load active restarts entered now out=""
+	if ! command -v systemctl >/dev/null; then
+		printf '[]'
+		return 0
+	fi
+	now=$(date +%s)
+	for unit in "${BENCH_UNITS[@]}"; do
+		load=$(systemctl show -p LoadState --value -- "$unit" 2>/dev/null) || continue
+		[ "$load" = loaded ] || continue
+		active=$(systemctl show -p ActiveState --value -- "$unit" 2>/dev/null) || active=unknown
+		restarts=$(systemctl show -p NRestarts --value -- "$unit" 2>/dev/null) || restarts=""
+		entered=$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value -- "$unit" 2>/dev/null) || entered=""
+		entered=${entered#@}
+		if ! [[ $entered =~ ^[0-9]+$ ]]; then
+			entered=$(date -d "$(systemctl show -p ActiveEnterTimestamp --value -- "$unit" 2>/dev/null)" +%s 2>/dev/null) || entered=""
+		fi
+		[[ $active =~ ^[a-z-]+$ ]] || active=unknown
+		[[ $restarts =~ ^[0-9]+$ ]] || restarts=-1
+		if [[ $entered =~ ^[0-9]+$ ]] && [ "$entered" -gt 0 ] && [ "$entered" -le "$now" ]; then
+			entered=$((now - entered))
+		else
+			entered=-1
+		fi
+		out+="${out:+,}{\"unit\":\"$unit\",\"active\":\"$active\",\"restarts\":$restarts,\"active_for_s\":$entered}"
+	done
+	printf '[%s]' "$out"
+}
+
+# Where the last `upstream` got to, from mark_upstream, as a JSON object ({} when it never ran).
+upstream_json() {
+	local file=$BENCH_DIR/upstream-auto/$UPSTREAM_STATE_NAME phase="" frappe="" erpnext="" at=""
+	if [ ! -f "$file" ]; then
+		printf '{}'
+		return 0
+	fi
+	read -r phase frappe erpnext at _ <"$file" || true
+	if [[ $phase =~ ^(started|finished)$ ]] && [[ $frappe =~ $TAG_RE ]] && [[ $erpnext =~ $TAG_RE ]] && [[ $at =~ $RUN_RE ]]; then
+		printf '{"phase":"%s","frappe":"%s","erpnext":"%s","at":"%s"}' "$phase" "$frappe" "$erpnext" "$at"
+	else
+		printf '{"phase":"unreadable"}'
+	fi
+}
+
+# Every app's version as its code declares it (`__version__`), as a JSON object. The run compares
+# each with what tabInstalled Application holds, so a deploy whose migrate stopped partway (as on
+# 2026-12-01, when prod ran 1.851.0's code on a database still at 1.849.1) is seen, not only an
+# update of frappe or erpnext.
+versions_json() {
+	local path app line out="" re="[\"']([0-9A-Za-z.+-]+)[\"']"
+	for path in "$BENCH_DIR"/apps/*/; do
+		app=${path%/}
+		app=${app##*/}
+		[[ $app =~ $APP_RE ]] || continue
+		line=$(grep -m1 -E "^__version__ *= *[\"'][0-9A-Za-z.+-]+[\"']" "apps/$app/$app/__init__.py" 2>/dev/null) || continue
+		[[ $line =~ $re ]] || continue
+		out+="${out:+,}\"$app\":\"${BASH_REMATCH[1]}\""
+	done
+	printf '{%s}' "$out"
+}
+
 # Read-only. The bench's own state as one JSON line, then ERPNext's. The locks are only looked at:
 # each held for an instant and let go before anything else runs.
 state() {
@@ -657,11 +753,12 @@ state() {
 	fi
 	exec 7>&-
 	busy=$(migrate_busy "$site")
-	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s}}\n' \
+	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s},"units":%s,"upstream":%s,"versions":%s}\n' \
 		"$MARKER" "$site" "$lock" "$busy" \
 		"$(app_version_or_blank frappe)" "$(app_commit_or_blank frappe)" \
 		"$(app_version_or_blank erpnext)" "$(app_commit_or_blank erpnext)" \
-		"$(dirty_json frappe)" "$(dirty_json erpnext)"
+		"$(dirty_json frappe)" "$(dirty_json erpnext)" \
+		"$(units_json)" "$(upstream_json)" "$(versions_json)"
 	run bench --site "$site" execute "$AGENT.state"
 }
 
@@ -688,10 +785,15 @@ record() {
 }
 
 # The web checks, then ERPNext's own. The 2026-11-23 outage answered the ping and read the
-# database while every page, /login included, errored, so the ping alone is not enough:
-#   - /api/method/ping and /login from the web workers, asked directly on the address bench's
-#     config gives them (127.0.0.1:webserver_port, infra/configs/gunicorn.conf.py) with the site's
-#     name as the host, a few minutes of tries for a restart that is still coming up;
+# database while every page, /login included, errored, and the 2026-12-01 crash loop answered
+# between its crashes, so neither a ping nor one look is enough:
+#   - /api/method/ping from the web workers, asked directly on the address bench's config gives
+#     them (127.0.0.1:webserver_port: gunicorn's bind after the cutover, infra/configs/gunicorn.conf.py,
+#     and `bench serve` under honcho before it) with the site's name as the host, a few minutes of
+#     tries for a restart that is still coming up;
+#   - then a watch of UPSTREAM_HEALTH_WATCH_S seconds (default 300) over the bench's units: their
+#     restart counts and uptimes before and after, so a crash loop shows;
+#   - then the ping again and /login;
 #   - one hashed bundle named in sites/assets/assets.json: on disk (the build ran) and served by
 #     nginx (127.0.0.1:UPSTREAM_HEALTH_NGINX_PORT, default 80).
 # <baseline_until>, when given, ends the 7 days of Error Log that count as already known: a retry
@@ -699,7 +801,7 @@ record() {
 health() {
 	[ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
 	local since=$1 baseline=${2:-} site port nginx_port code=000 login=000 tries=0 max wait_s
-	local asset status=000 on_disk=false python=$BENCH_DIR/env/bin/python
+	local asset status=000 on_disk=false python=$BENCH_DIR/env/bin/python watch_s waited=0 step before after
 	[[ $since =~ $SINCE_RE ]] || die "the time '$since' is not like 2026-12-01T02:45:00"
 	if [ -n "$baseline" ] && ! [[ $baseline =~ $SINCE_RE ]]; then
 		die "the time '$baseline' is not like 2026-12-01T02:45:00"
@@ -707,6 +809,8 @@ health() {
 	max=${UPSTREAM_HEALTH_TRIES:-36}
 	wait_s=${UPSTREAM_HEALTH_WAIT_S:-5}
 	nginx_port=${UPSTREAM_HEALTH_NGINX_PORT:-80}
+	watch_s=${UPSTREAM_HEALTH_WATCH_S:-300}
+	[[ $watch_s =~ ^[0-9]+$ ]] || die "UPSTREAM_HEALTH_WATCH_S must be a whole number of seconds"
 	[[ $max =~ ^[1-9][0-9]*$ ]] || die "UPSTREAM_HEALTH_TRIES must be a whole number above 0"
 	[[ $wait_s =~ ^[0-9]+$ ]] || die "UPSTREAM_HEALTH_WAIT_S must be a whole number of seconds"
 	[[ $nginx_port =~ ^[0-9]+$ ]] || die "UPSTREAM_HEALTH_NGINX_PORT must be a port number"
@@ -726,6 +830,18 @@ health() {
 		if [ "$tries" -lt "$max" ]; then sleep "$wait_s"; fi
 	done
 	if [ "$code" = 200 ]; then
+		before=$(units_json)
+		while [ "$waited" -lt "$watch_s" ]; do
+			step=$((watch_s - waited))
+			if [ "$step" -gt 15 ]; then step=15; fi
+			sleep "$step"
+			waited=$((waited + step))
+		done
+		after=$(units_json)
+		printf '%s{"kind":"units","watched_s":%d,"before":%s,"after":%s}\n' "$MARKER" "$waited" "$before" "$after"
+		code=$(run curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: $site" \
+			"http://127.0.0.1:$port/api/method/ping" || true)
+		[[ $code =~ ^[0-9]{3}$ ]] || code=000
 		login=$(run curl -s -o /dev/null -w '%{http_code}' --max-time 30 -H "Host: $site" \
 			"http://127.0.0.1:$port/login" || true)
 		[[ $login =~ ^[0-9]{3}$ ]] || login=000

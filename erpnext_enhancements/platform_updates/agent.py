@@ -58,7 +58,9 @@ def state():
 					fields=[
 						"name",
 						"status",
+						"frappe_from",
 						"frappe_to",
+						"erpnext_from",
 						"erpnext_to",
 						"started_on",
 						"first_started_on",

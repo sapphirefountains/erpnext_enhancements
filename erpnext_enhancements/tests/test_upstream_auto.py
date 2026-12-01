@@ -613,6 +613,14 @@ class FakeRunner:
 			"record_fails": set(),
 			"skip_when": None,
 			"after_test": {},
+			"units": [
+				{"unit": "frappe-bench.service", "active": "active", "restarts": 0, "active_for_s": 86400}
+			],
+			"upstream": {},
+			"code_versions": {},
+			"db_versions": {},
+			"build_start": "2026-12-01T09:44:50Z",
+			"watch": None,
 		}
 		self.s.update(scenario)
 		self.updates = []
@@ -624,6 +632,9 @@ class FakeRunner:
 	def run(self, args, *, timeout, stdin=None, echo=True):
 		if args[:3] == ["gcloud", "builds", "list"]:
 			return 0, json.dumps(self.s["ongoing"] if "--ongoing" in args else self.s["recent"])
+		if args[:3] == ["gcloud", "builds", "describe"]:
+			self.test.assertIn("--format=value(startTime)", args)
+			return (0, self.s["build_start"] + "\n") if self.s["build_start"] else (1, "ERROR: not found\n")
 		if args[:4] == ["gcloud", "compute", "instances", "describe"]:
 			return 0, self.s["vm_status"].get(args[4], "NOT_FOUND") + "\n"
 		if args[:3] == ["gcloud", "compute", "ssh"]:
@@ -687,12 +698,27 @@ class FakeRunner:
 				"erpnext": {"version": erpnext, "commit": "b" * 40},
 			},
 			"dirty": later.get("dirty", self.s["dirty"]),
+			"units": later.get("units", self.s["units"]),
+			"upstream": later.get("upstream", self.s["upstream"]),
+			"versions": {
+				"frappe": frappe,
+				"erpnext": erpnext,
+				"erpnext_enhancements": "1.861.0",
+				"payments": "16.0.1",
+				**self.s["code_versions"],
+			},
 		}
 		site = {
 			"kind": "site",
 			"now": self.s["site_now"],
 			"policy": later.get("policy", self.s["policy"]),
-			"installed": {"frappe": db[0], "erpnext": db[1], "erpnext_enhancements": "1.859.0"},
+			"installed": {
+				"frappe": db[0],
+				"erpnext": db[1],
+				"erpnext_enhancements": "1.861.0",
+				"payments": "16.0.1",
+				**self.s["db_versions"],
+			},
 			"runs": later.get("runs", self.s["runs"]),
 			"offsite_backup_running": self.s["offsite"],
 		}
@@ -715,9 +741,15 @@ class FakeRunner:
 			"login": 0 if down else self.s["login"],
 		}
 		assets = {"kind": "assets", **self.s["assets"]}
-		return 0, "".join(
-			u.MARKER + json.dumps(item) + "\n" for item in (web, assets, {"kind": "health", **site})
+		settled = [{"unit": "frappe-bench.service", "active": "active", "restarts": 0, "active_for_s": 200}]
+		watch = self.s["watch"] or {"before": settled, "after": [dict(settled[0], active_for_s=500)]}
+		units = {"kind": "units", "watched_s": 300, **watch}
+		items = (
+			(web, assets, {"kind": "health", **site})
+			if down
+			else (web, units, assets, {"kind": "health", **site})
 		)
+		return 0, "".join(u.MARKER + json.dumps(item) + "\n" for item in items)
 
 	def http_get(self, url, *, accept):
 		return json.dumps(FRAPPE_API if "/frappe/releases" in url else ERPNEXT_API)
@@ -1157,11 +1189,9 @@ class RunTests(unittest.TestCase):
 		)
 
 	def test_prod_is_not_started_without_the_time_for_it(self):
-		clock = iter([0.0, 0.0])  # the constructor and run() start the clock; every later read is 5000 s on
-		saved = u.time.monotonic
-		self.addCleanup(setattr, u.time, "monotonic", saved)
-		u.time.monotonic = lambda: next(clock, 5000.0)
-		code, last, runner = self.go()
+		# Cloud Build started this build 5000 s ago (the image pull, the source fetch, a slow test
+		# stage): an update and a health check no longer fit in what is left of its 7800 s.
+		code, last, runner = self.go(build_start="2026-12-01T08:21:30Z")
 		self.assertEqual((code, runner.updates), (0, ["test-vm"]))
 		self.assertIn("of the build's 7800 s are left", last)
 
@@ -1187,6 +1217,156 @@ class RunTests(unittest.TestCase):
 		)
 		self.assertEqual((code, runner.updates, self.statuses(runner)), (0, [], ["Waiting for Approval"]))
 		self.assertIn("Approve sends it to prod untested", runner.records[0]["fields"]["hold_reason"])
+
+	# Follow-up A: the bench's units, read before anything starts and watched after each restart.
+	def test_a_bench_that_restarted_itself_recently_needs_a_person(self):
+		loop = [{"unit": "frappe-bench.service", "active": "active", "restarts": 15, "active_for_s": 40}]
+		code, last, runner = self.go(units=loop)
+		self.assertEqual((code, runner.updates, runner.records), (1, [], []))
+		self.assertIn("ATTENTION frappe-bench.service restarted itself (15 automatic restarts)", last)
+		self.assertIn("journalctl -u frappe-bench.service", last)
+
+	def test_a_bench_restarted_by_hand_recently_only_waits(self):
+		fresh = [{"unit": "frappe-bench.service", "active": "active", "restarts": 0, "active_for_s": 300}]
+		code, last, runner = self.go(units=fresh)
+		self.assertEqual((code, runner.updates), (0, []))
+		self.assertIn("SKIPPED frappe-bench.service was restarted 5 min ago; waiting for it to settle", last)
+
+	def test_units_that_are_down_or_unreadable_need_a_person(self):
+		cases = {
+			"frappe-bench.service is failed on prod": [
+				{"unit": "frappe-bench.service", "active": "failed", "restarts": 3, "active_for_s": -1}
+			],
+			"the bench's systemd units could not be read": [],
+			"uptime or restart count could not be read": [
+				{"unit": "frappe-bench.service", "active": "active", "restarts": -1, "active_for_s": 999999}
+			],
+		}
+		for words, units in cases.items():
+			with self.subTest(words):
+				code, last, runner = self.go(units=units)
+				self.assertEqual((code, runner.updates), (1, []))
+				self.assertIn(words, last)
+
+	def test_a_crash_loop_that_starts_during_the_test_stage_keeps_prod_away(self):
+		loop = [
+			{"unit": "frappe-bench-frappe-web.service", "active": "active", "restarts": 2, "active_for_s": 30}
+		]
+		code, last, runner = self.go(after_test={"units": loop})
+		self.assertEqual((code, runner.updates), (0, ["test-vm"]))
+		self.assertIn("prod not started: frappe-bench-frappe-web.service restarted itself", last)
+
+	def test_the_health_watch_fails_on_a_restart(self):
+		before = [{"unit": "frappe-bench.service", "active": "active", "restarts": 0, "active_for_s": 200}]
+		cases = {
+			"restarted itself during the 300 s watch (0 -> 2 automatic restarts)": {
+				"before": before,
+				"after": [dict(before[0], restarts=2, active_for_s=20)],
+			},
+			"started again during the 300 s watch": {
+				"before": before,
+				"after": [dict(before[0], active_for_s=20)],
+			},
+			"frappe-bench.service is activating": {
+				"before": before,
+				"after": [dict(before[0], active="activating")],
+			},
+			"could not be read after the update": {"before": before, "after": []},
+		}
+		for words, watch in cases.items():
+			with self.subTest(words):
+				code, last, runner = self.go(watch=watch)
+				self.assertEqual((code, runner.updates), (1, ["test-vm"]))
+				self.assertIn(words, last)
+
+	def test_the_health_call_has_time_for_the_watch(self):
+		self.assertGreaterEqual(u.HEALTH_BUDGET_S, 300 + 36 * 5 + 120)
+		source = (INFRA / "upstream_auto.py").read_text(encoding="utf-8")
+		self.assertIn("frappe_command(subcommand), echo=False, timeout=HEALTH_BUDGET_S", source)
+
+	# Follow-up B: an update that switched the code and never finished, even with the versions stamped.
+	def test_an_unfinished_upstream_with_stamped_versions_needs_a_person(self):
+		marker = {"phase": "started", "frappe": "v16.61.0", "erpnext": "v16.61.0", "at": "20261201T094600Z"}
+		done_db = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
+		code, last, runner = self.go(upstream=marker, versions=done_db)
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn(
+			"the last `bench_update.sh upstream` (frappe v16.61.0, erpnext v16.61.0, started 20261201T094600Z)",
+			last,
+		)
+		self.assertIn(
+			"No Platform Update names that pair: finish it by hand with `bench_update.sh upstream v16.61.0 v16.61.0`",
+			last,
+		)
+
+	def test_a_retry_of_a_late_failure_reruns_upstream_with_the_records_pair(self):
+		marker = {"phase": "started", "frappe": "v16.61.0", "erpnext": "v16.61.0", "at": "20261201T094600Z"}
+		done = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
+		runs = self.approved(
+			frappe_from="v16.61.0", erpnext_from="v16.60.0", first_started_on="2026-11-30 02:50:00"
+		)
+		code, last, runner = self.go(upstream=marker, versions=done, runs=runs)
+		self.assertEqual(code, 0, last)
+		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
+		self.assertEqual(runner.records[0]["pair"]["erpnext_from"], "v16.60.0")
+		self.assertEqual(self.statuses(runner)[-1], "Succeeded")
+
+	def test_the_attention_text_names_the_button_that_works(self):
+		marker = {"phase": "started", "frappe": "v16.61.0", "erpnext": "v16.61.0", "at": "20261201T094600Z"}
+		for status, words in (
+			("Failed", "Press Retry on UPD-16.61.0-16.61.0"),
+			("Waiting for Approval", "Press Approve on UPD-16.61.0-16.61.0"),
+			("Queued", "Press Approve on UPD-16.61.0-16.61.0"),
+		):
+			with self.subTest(status):
+				code, last, runner = self.go(upstream=marker, runs=self.approved(status=status))
+				if status == "Failed":
+					# A Failed record blocks first (SKIPPED, nothing new to report: Nik was emailed when
+					# it failed); the button text is the one `_what_to_press` gives, checked below.
+					self.assertEqual(code, 0)
+					self.assertIn("is Failed", last)
+				else:
+					self.assertEqual(code, 1)
+					self.assertIn(words, last)
+		self.assertIn(
+			"Press Retry",
+			u._what_to_press({"name": "X", "status": "Failed"}, {"frappe": "v1", "erpnext": "v2"}),
+		)
+		self.assertIn(
+			"so no button reruns it",
+			u._what_to_press(
+				{"name": "X", "status": "Skipped"}, {"frappe": "v16.61.0", "erpnext": "v16.61.0"}
+			),
+		)
+
+	def test_a_finished_marker_or_none_changes_nothing(self):
+		for marker in (
+			{},
+			{"phase": "finished", "frappe": "v16.61.0", "erpnext": "v16.60.0", "at": "20261130T094600Z"},
+		):
+			code, last, runner = self.go(upstream=marker)
+			self.assertEqual((code, runner.updates), (0, ["test-vm", "prod-vm"]), marker)
+
+	def test_an_unreadable_marker_needs_a_person(self):
+		code, last, runner = self.go(upstream={"phase": "unreadable"})
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn("upstream-auto/upstream-state on prod cannot be read", last)
+
+	# Follow-up C: every installed app, not only frappe and erpnext.
+	def test_another_apps_code_and_database_that_disagree_need_a_person(self):
+		code, last, runner = self.go(db_versions={"erpnext_enhancements": "1.849.1"})
+		self.assertEqual((code, runner.updates, runner.records), (1, [], []))
+		self.assertIn("erpnext_enhancements (code 1.861.0, database 1.849.1)", last)
+		self.assertIn("Re-run app-deploy-prod", last)
+
+	def test_an_app_the_database_does_not_know_is_not_drift(self):
+		code, last, runner = self.go(code_versions={"not_installed_app": "0.0.1"})
+		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
+
+	# Follow-up F: no start time, the budget counts from the script.
+	def test_an_unreadable_build_start_counts_from_now(self):
+		code, last, runner = self.go(build_start="")
+		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
 
 	def test_the_final_line_is_what_the_alert_watches_for(self):
 		filter_text = SCHEDULE_TF.read_text(encoding="utf-8")
@@ -1257,7 +1437,7 @@ class WiringTests(unittest.TestCase):
 		self.assertIn("topic = google_pubsub_topic.upstream_auto[0].id", block)
 		self.assertIn('repository = module.cloud_build_connection[0].repository_ids["infra-repo"]', block)
 		self.assertIn("path       = var.cloudbuild_upstream_auto_yaml_path", block)
-		self.assertIn('upstream_auto_ref     = "refs/heads/main"', tf)
+		self.assertRegex(tf, r'upstream_auto_ref += "refs/heads/main"')
 		for line in (
 			"_PROD_VM_NAME = var.standard_vm_name",
 			"_PROD_VM_ZONE = local.standalone_vm_zone",
@@ -1288,14 +1468,61 @@ class WiringTests(unittest.TestCase):
 		for granted in (
 			"cloudbuild.builds.editor",
 			"serviceAccountUser",
-			"google_service_account",
 			"http_target",
 			":run",
+			"roles/owner",
+			"roles/editor",
 		):
 			self.assertNotIn(granted, code)
 		project = PROJECT_TF.read_text(encoding="utf-8")
 		self.assertIn('["cloudscheduler.googleapis.com", "pubsub.googleapis.com"]', project)
 		self.assertIn("local.upstream_auto_apis,", project)
+
+	def test_the_build_runs_as_its_own_narrow_account(self):
+		tf = SCHEDULE_TF.read_text(encoding="utf-8")
+		code = "\n".join(line.split("#", 1)[0] for line in tf.splitlines())
+		roles = set(re.findall(r'"(roles/[a-zA-Z.]+)"', code))
+		self.assertEqual(
+			roles,
+			{
+				"roles/iap.tunnelResourceAccessor",
+				"roles/compute.viewer",
+				"roles/cloudbuild.builds.viewer",
+				"roles/logging.logWriter",
+				"roles/secretmanager.secretAccessor",
+				"roles/cloudbuild.readTokenAccessor",
+			},
+		)
+		self.assertIn("secret_id = google_secret_manager_secret.deploy_ssh_key[0].secret_id", code)
+		self.assertIn(
+			"service_account = local.upstream_auto_build_sa ? google_service_account.upstream_auto_builder[0].id : local.cb_service_account",
+			code,
+		)
+		variables = VARIABLES_TF.read_text(encoding="utf-8")
+		self.assertRegex(variables, r'variable "upstream_auto_build_sa" \{[^}]*default     = true')
+
+	def test_the_startup_script_keeps_the_pyarrow_setting(self):
+		"""Review of #1531 (2026-12-01): ARROW_DEFAULT_MEMORY_POOL=system lived only as a hand-made
+		drop-in on prod. The startup script puts it back on every boot: on each production unit that
+		runs Python once the VM is cut over (and takes the honcho-era drop-in away, which the
+		installer's --check calls a BLOCKER), on frappe-bench.service while it still runs honcho."""
+		script = (INFRA / "configs" / "startup_script.sh").read_text(encoding="utf-8")
+		block = script[script.index('ARROW_LINE="Environment=ARROW_DEFAULT_MEMORY_POOL=system"') :]
+		block = block[: block.index('echo "[$(date)] Enabling and starting frappe-bench service"')]
+		self.assertIn(
+			'ARROW_UNITS="frappe-bench-frappe-web frappe-bench-frappe-schedule frappe-bench-frappe-short-worker@ frappe-bench-frappe-long-worker@"',
+			block,
+		)
+		self.assertIn('ARROW_UNITS="frappe-bench"', block)
+		self.assertIn('rm -f "$ARROW_HONCHO_DROPIN"', block)
+		self.assertIn(
+			"ARROW_HONCHO_DROPIN=/etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf", block
+		)
+		self.assertIn("systemctl daemon-reload", block)
+		self.assertNotIn("${", block, "a Terraform templatefile: no brace-style shell variables")
+		self.assertLess(script.index("ARROW_LINE="), script.index("systemctl start frappe-bench"))
+		for unit in ("frappe-bench-frappe-web", "frappe-bench-frappe-schedule"):
+			self.assertTrue((INFRA / "configs" / "systemd" / f"{unit}.service").exists(), unit)
 
 	def test_the_build_budget_is_the_build_files(self):
 		self.assertEqual(backup_tests._timeout_s(AUTO_YAML), u.BUILD_TIMEOUT_S)
@@ -1344,6 +1571,43 @@ exit 0
 """
 
 
+STUB_SYSTEMCTL = r"""#!/usr/bin/env bash
+# `systemctl show [--timestamp=unix] -p PROP --value -- UNIT`, from STUB_UNITS: space-separated
+# "unit:active:restarts:age_seconds". After STUB_UNITS_AFTER_CALLS calls it answers from
+# STUB_UNITS_LATER instead, so a test can change the units during a health check's watch.
+n=0
+if [ -n "${STUB_SYSTEMCTL_COUNT:-}" ]; then
+	[ -f "$STUB_SYSTEMCTL_COUNT" ] && n=$(cat "$STUB_SYSTEMCTL_COUNT")
+	n=$((n + 1))
+	printf '%s' "$n" > "$STUB_SYSTEMCTL_COUNT"
+fi
+units=${STUB_UNITS:-}
+if [ -n "${STUB_UNITS_AFTER_CALLS:-}" ] && [ "$n" -gt "$STUB_UNITS_AFTER_CALLS" ]; then units=${STUB_UNITS_LATER:-}; fi
+[ "${1:-}" = show ] || exit 0
+prop="" unit=""
+while [ "$#" -gt 0 ]; do
+	case $1 in
+	-p) prop=$2; shift ;;
+	--) unit=$2; shift ;;
+	esac
+	shift
+done
+for spec in $units; do
+	IFS=: read -r name active restarts age <<<"$spec"
+	if [ "$name" = "$unit" ]; then
+		case $prop in
+		LoadState) echo loaded ;;
+		ActiveState) echo "$active" ;;
+		NRestarts) echo "$restarts" ;;
+		ActiveEnterTimestamp) echo "@$(($(date +%s) - age))" ;;
+		esac
+		exit 0
+	fi
+done
+if [ "$prop" = LoadState ]; then echo not-found; fi
+"""
+
+
 class BenchSubcommandTests(backup_tests._ScratchBench):
 	SITES = ("erp.example",)
 
@@ -1356,6 +1620,9 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 		curl = self.stubs / "curl"
 		curl.write_text(STUB_CURL)
 		curl.chmod(curl.stat().st_mode | stat.S_IXUSR)
+		systemctl = self.stubs / "systemctl"
+		systemctl.write_text(STUB_SYSTEMCTL)
+		systemctl.chmod(systemctl.stat().st_mode | stat.S_IXUSR)
 		self.bundle = "/assets/frappe/dist/js/desk.bundle.ABC123.js"
 		(self.bench / "sites" / "assets" / "assets.json").write_text(
 			json.dumps({"desk.bundle.js": self.bundle, "other.bundle.css": "/assets/frappe/dist/css/x.css"})
@@ -1387,6 +1654,20 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 				env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.tmp)},
 			)
 
+	def script_env(self, **env):
+		"""Every run here gets a settled bench unit and no five-minute watch, unless a test says so."""
+		defaults = {
+			"UPSTREAM_HEALTH_WATCH_S": "0",
+			"STUB_UNITS": "frappe-bench.service:active:0:86400",
+			"STUB_SYSTEMCTL_COUNT": str(self.tmp / f"systemctl-{len(os.listdir(self.tmp))}.count"),
+		}
+		return super().script_env(**{**defaults, **env})
+
+	def kinds(self, out):
+		"""The marker lines by kind: `health` prints the units line before the web line, since the
+		ping and /login it reports are asked again after the watch."""
+		return {line["kind"]: line for line in self.marker_lines(out)}
+
 	def marker_lines(self, out):
 		return [json.loads(line[len(u.MARKER) :]) for line in out.splitlines() if line.startswith(u.MARKER)]
 
@@ -1403,6 +1684,13 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 		self.assertEqual(site, {"kind": "site", "now": "x"})
 		self.assertEqual(bench["busy"], "")
 		self.assertEqual(bench["dirty"], {"frappe": [], "erpnext": []})
+		(unit,) = bench["units"]
+		self.assertEqual(
+			(unit["unit"], unit["active"], unit["restarts"]), ("frappe-bench.service", "active", 0)
+		)
+		self.assertTrue(86390 <= unit["active_for_s"] <= 86410, unit)
+		self.assertEqual(bench["upstream"], {})
+		self.assertEqual(bench["versions"], {"erpnext": "16.60.0", "frappe": "16.61.0"})
 		self.assertEqual(
 			self.bench_calls(),
 			["--site erp.example execute erpnext_enhancements.platform_updates.agent.state"],
@@ -1448,6 +1736,42 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 		result = self.run_script("state")
 		self.assertEqual(
 			self.marker_lines(result.stdout)[0]["dirty"], {"frappe": [], "erpnext": ["erpnext/hooks.py"]}
+		)
+
+	def test_state_reports_every_unit_and_a_crash_loop(self):
+		units = "frappe-bench.service:active:0:86400 frappe-bench-frappe-web.service:active:15:40"
+		bench = self.marker_lines(self.run_script("state", STUB_UNITS=units).stdout)[0]
+		web = next(u for u in bench["units"] if u["unit"] == "frappe-bench-frappe-web.service")
+		self.assertEqual((web["active"], web["restarts"]), ("active", 15))
+		self.assertTrue(30 <= web["active_for_s"] <= 50, web)
+		bench = self.marker_lines(
+			self.run_script("state", STUB_UNITS="frappe-bench.service:failed:3:0").stdout
+		)[0]
+		self.assertEqual(bench["units"][0]["active"], "failed")
+
+	def test_state_reports_the_last_upstreams_mark(self):
+		marker = self.bench / "upstream-auto" / "upstream-state"
+		marker.parent.mkdir()
+		marker.write_text("started v16.62.0 v16.62.0 20261203T094600Z\n")
+		bench = self.marker_lines(self.run_script("state").stdout)[0]
+		self.assertEqual(
+			bench["upstream"],
+			{"phase": "started", "frappe": "v16.62.0", "erpnext": "v16.62.0", "at": "20261203T094600Z"},
+		)
+		marker.write_text('started v16.62.0 "; rm -rf ~ 20261203T094600Z\n')
+		bench = self.marker_lines(self.run_script("state").stdout)[0]
+		self.assertEqual(bench["upstream"], {"phase": "unreadable"})
+
+	def test_state_reports_every_apps_version(self):
+		extra = self.bench / "apps" / "erpnext_enhancements" / "erpnext_enhancements"
+		extra.mkdir(parents=True)
+		(extra / "__init__.py").write_text('__version__ = "1.861.0"\n')
+		odd = self.bench / "apps" / "Bad-Name" / "Bad-Name"
+		odd.mkdir(parents=True)
+		(odd / "__init__.py").write_text('__version__ = "1.0.0"\n')
+		bench = self.marker_lines(self.run_script("state").stdout)[0]
+		self.assertEqual(
+			bench["versions"], {"erpnext": "16.60.0", "erpnext_enhancements": "1.861.0", "frappe": "16.61.0"}
 		)
 
 	def test_state_says_when_a_migrate_is_running(self):
@@ -1522,8 +1846,13 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 			"health", "2026-12-01T02:45:10", STUB_EXECUTE_OUT=u.MARKER + '{"kind":"health"}'
 		)
 		self.assertEqual(result.returncode, 0, result.stderr)
-		web, assets, health = self.marker_lines(result.stdout)
+		lines = self.kinds(result.stdout)
+		web, units, assets = lines["web"], lines["units"], lines["assets"]
+		self.assertEqual(list(lines), ["units", "web", "assets", "health"])
 		self.assertEqual(web, {"kind": "web", "status": 200, "tries": 1, "login": 200})
+		self.assertEqual((units["kind"], units["watched_s"]), ("units", 0))
+		self.assertEqual([u["unit"] for u in units["before"]], ["frappe-bench.service"])
+		self.assertEqual([u["unit"] for u in units["after"]], ["frappe-bench.service"])
 		self.assertEqual(assets, {"kind": "assets", "path": self.bundle, "on_disk": True, "status": 200})
 		calls = self.call_log()
 		self.assertIn(
@@ -1553,17 +1882,37 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 			UPSTREAM_HEALTH_NGINX_PORT="8080",
 		)
 		self.assertEqual(result.returncode, 0, result.stderr)
-		web, assets = self.marker_lines(result.stdout)[:2]
+		lines = self.kinds(result.stdout)
+		web, assets = lines["web"], lines["assets"]
 		self.assertEqual(web["login"], 500)
 		self.assertEqual(assets["status"], 404)
 		self.assertIn(f"http://127.0.0.1:8080{self.bundle}", " ".join(self.call_log()))
 		self.assertIn("'baseline_until': '2026-11-28T02:50:01'", " ".join(self.call_log()))
 		(self.bench / "sites" / self.bundle.lstrip("/")).unlink()
-		assets = self.marker_lines(self.run_script("health", "2026-12-01T02:45:10").stdout)[1]
+		assets = self.kinds(self.run_script("health", "2026-12-01T02:45:10").stdout)["assets"]
 		self.assertFalse(assets["on_disk"])
 		(self.bench / "sites" / "assets" / "assets.json").write_text("not json")
-		assets = self.marker_lines(self.run_script("health", "2026-12-01T02:45:10").stdout)[1]
+		assets = self.kinds(self.run_script("health", "2026-12-01T02:45:10").stdout)["assets"]
 		self.assertEqual(assets, {"kind": "assets", "error": "assets.json could not be read"})
+
+	def test_health_watches_the_units_and_asks_again_after(self):
+		count = self.tmp / "watch.count"
+		result = self.run_script(
+			"health",
+			"2026-12-01T02:45:10",
+			UPSTREAM_HEALTH_WATCH_S="1",
+			STUB_SYSTEMCTL_COUNT=str(count),
+			STUB_UNITS="frappe-bench.service:active:0:200",
+			STUB_UNITS_AFTER_CALLS="4",
+			STUB_UNITS_LATER="frappe-bench.service:active:2:5",
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		units = self.kinds(result.stdout)["units"]
+		self.assertEqual(units["watched_s"], 1)
+		self.assertEqual(units["before"][0]["restarts"], 0)
+		self.assertEqual(units["after"][0]["restarts"], 2)
+		pings = [c for c in self.call_log() if c.startswith("curl ") and "/api/method/ping" in c]
+		self.assertEqual(len(pings), 2, "the ping is asked again after the watch")
 
 	def test_health_gives_up_after_its_tries_and_still_asks_erpnext(self):
 		result = self.run_script(

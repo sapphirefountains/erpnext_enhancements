@@ -77,7 +77,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -100,8 +99,14 @@ UPDATE_TIMEOUT_S = 3300
 #: the two equal). Prod is never started with less than an update and a health check left of it,
 #: so the build cannot be killed mid-update by its own timeout.
 BUILD_TIMEOUT_S = 7800
-HEALTH_BUDGET_S = 600
+#: The health check: up to three minutes for the site to answer, five of watching the bench's units
+#: for a restart (bench_update.sh, UPSTREAM_HEALTH_WATCH_S), then ERPNext's own checks.
+HEALTH_BUDGET_S = 900
 SSH_TIMEOUT_S = 600
+#: A bench unit up for less than this is still settling after a restart (SKIPPED), or, when it
+#: restarted itself, possibly crash-looping (ATTENTION): on 2026-12-01 the development server
+#: segfaulted fifteen times, and a migrate started then lost Redis partway.
+RECENT_RESTART_S = 1800
 GITHUB_API = "https://api.github.com/repos/frappe/{app}/releases?per_page=50"
 GITHUB_ATOM = "https://github.com/frappe/{app}/releases.atom"
 GIT_BASE = os.environ.get("UPSTREAM_GIT_BASE", "https://github.com/frappe")
@@ -908,7 +913,7 @@ class Orchestrator:
 		self.pair: dict | None = None
 		self.record_name = ""
 		self.recorded_status = ""
-		self._began = time.monotonic()
+		self._build_start: dt.datetime | None = None
 
 	# -- plumbing --------------------------------------------------------------------------
 
@@ -1067,10 +1072,13 @@ class Orchestrator:
 		nothing reached the Error Log. So beside the ping: /login must answer 200, and one hashed
 		bundle named in assets.json must be on disk and served."""
 		subcommand = f"health {since}" + (f" {baseline_until}" if baseline_until else "")
-		code, out = self.ssh(vm, zone, frappe_command(subcommand), echo=False)
+		code, out = self.ssh(vm, zone, frappe_command(subcommand), echo=False, timeout=HEALTH_BUDGET_S)
 		found = by_kind(out)
 		web, assets, site = found.get("web") or {}, found.get("assets") or {}, found.get("health") or {}
+		units = found.get("units") or {}
 		problems = []
+		if web.get("status") == 200 or units:
+			problems.extend(unit_watch_problems(units))
 		if web.get("status") != 200:
 			problems.append(
 				f"the site did not answer /api/method/ping (last answer: {web.get('status', 'none')})"
@@ -1106,12 +1114,16 @@ class Orchestrator:
 					+ "; ".join(f"{k.get('method')} (x{k.get('count')})" for k in new_kinds[:5])
 				)
 		summary = "healthy" if not problems else "; ".join(problems)
-		return (not problems and code == 0), summary, {"web": web, "assets": assets, "health": site}
+		return (
+			(not problems and code == 0),
+			summary,
+			{"web": web, "units": units, "assets": assets, "health": site},
+		)
 
 	# -- the whole run ---------------------------------------------------------------------
 
 	def run(self) -> int:
-		self._began = time.monotonic()
+		self._build_start = self._build_started()
 		try:
 			self._run()
 		except Outcome as outcome:
@@ -1165,6 +1177,12 @@ class Orchestrator:
 		busy = self._busy(prod)
 		if busy and not cfg.dry_run:
 			raise skipped(busy)
+		unit_problem = self._units(prod)
+		if unit_problem:
+			kind, why = unit_problem
+			if not cfg.dry_run:
+				raise Outcome(kind, why)
+			notes.append(f"Prod: {why}.")
 		dirty = self._dirty(prod)
 		if dirty:
 			if not cfg.dry_run:
@@ -1172,30 +1190,51 @@ class Orchestrator:
 			notes.append(f"Prod: {dirty}.")
 
 		code, db = self._installed(prod), self._db_versions(prod)
-		installed, forced = code, None
-		if code != db:
-			match = next(
-				(
-					r
-					for r in runs
-					if r.get("status") == APPROVED
-					and r.get("frappe_to") == code["frappe"].tag
-					and r.get("erpnext_to") == code["erpnext"].tag
-				),
-				None,
+		drift = self._other_app_drift(prod)
+		if drift:
+			raise attention(
+				f"prod's code and database disagree for {drift}: a deploy's migrate did not finish. Re-run "
+				"app-deploy-prod (infra/README.md, section 13), then the next run goes on"
 			)
-			disagree = (
+		installed, forced = code, None
+		marker = prod["bench"].get("upstream") or {}
+		if marker.get("phase") == "unreadable":
+			raise attention(
+				"upstream-auto/upstream-state on prod cannot be read; look at it before anything installs"
+			)
+		unfinished, why = None, ""
+		if marker.get("phase") == "started":
+			try:
+				unfinished = {app: Version.parse(marker[app]) for app in APPS}
+			except (KeyError, ValueError) as exc:
+				raise attention(f"upstream-auto/upstream-state on prod names no release pair: {exc}") from exc
+			why = (
+				f"the last `bench_update.sh upstream` (frappe {marker['frappe']}, erpnext {marker['erpnext']}, "
+				f"started {marker.get('at')}) switched the code and never finished: its migrate, an "
+				"after_migrate hook or its build failed"
+			)
+		elif code != db:
+			unfinished = code
+			why = (
 				f"prod's code and database disagree (code frappe {code['frappe']} / erpnext {code['erpnext']}, "
 				f"database {db['frappe']} / {db['erpnext']}): an update switched the code and did not finish "
 				"its migrate"
 			)
-			if match is None or cfg.dry_run:
-				raise attention(
-					f"{disagree}. Press Retry on its Platform Update to run `upstream` again with the same "
-					"tags, or finish it by hand (infra/README.md, section 13)"
-				)
-			self.say(f"{disagree}; {match.get('name')} was retried, so `upstream` runs again with its tags")
-			installed, forced = db, code
+		if unfinished:
+			tags = {app: unfinished[app].tag for app in APPS}
+			named = next(
+				(
+					r
+					for r in runs
+					if r.get("frappe_to") == tags["frappe"] and r.get("erpnext_to") == tags["erpnext"]
+				),
+				None,
+			)
+			if named is None or named.get("status") != APPROVED or cfg.dry_run:
+				raise attention(f"{why}. {_what_to_press(named, tags)}")
+			self.say(f"{why}; {named.get('name')} is approved, so `upstream` runs again with its tags")
+			installed = {app: _version_or(named.get(f"{app}_from"), db[app]) for app in APPS}
+			forced = unfinished
 
 		if forced:
 			target = forced
@@ -1365,9 +1404,12 @@ class Orchestrator:
 		if not prod["site"]["policy"].get("enabled"):
 			why = "automatic updates were switched off during the test stage"
 		why = why or self._window(prod, prod["site"]["policy"]) or self._busy(prod) or self._dirty(prod)
+		if not why:
+			unit_problem = self._units(prod)
+			why = unit_problem[1] if unit_problem else None
 		if not why and (self._installed(prod), self._db_versions(prod)) != (code, db):
 			why = "prod's versions changed while test was updated"
-		left = BUILD_TIMEOUT_S - (time.monotonic() - self._began)
+		left = BUILD_TIMEOUT_S - (self._now() - (self._build_start or self._now())).total_seconds()
 		if not why and left < UPDATE_TIMEOUT_S + HEALTH_BUDGET_S:
 			why = f"only {int(left)} s of the build's {BUILD_TIMEOUT_S} s are left, too few for prod's update"
 		if why:
@@ -1466,6 +1508,61 @@ class Orchestrator:
 		except ValueError as exc:
 			raise attention(f"could not read tabInstalled Application's versions: {exc}") from exc
 
+	def _build_started(self) -> dt.datetime:
+		"""When Cloud Build started this build. The 7800 s timeout runs from then, not from this script,
+		which starts after the image pull and the source fetch."""
+		if self.config.build_id:
+			code, out = self.gcloud(
+				"builds",
+				"describe",
+				self.config.build_id,
+				f"--region={self.config.region}",
+				"--format=value(startTime)",
+			)
+			if code == 0 and out.strip():
+				try:
+					return parse_time(out.strip())
+				except ValueError:
+					pass
+			self.say("could not read this build's start time; counting the build's budget from now")
+		return self._now()
+
+	@staticmethod
+	def _units(state: dict) -> tuple[str, str] | None:
+		"""Whether the bench's units are settled: (kind, why) when not. A unit that restarted itself
+		recently may be crash-looping, and a migrate started then loses Redis partway; one a person or a
+		deploy restarted only needs time."""
+		units = state["bench"].get("units")
+		if not units:
+			return ("ATTENTION", "the bench's systemd units could not be read on prod")
+		for unit in units:
+			name, up, restarts = unit.get("unit"), unit.get("active_for_s", -1), unit.get("restarts", -1)
+			if unit.get("active") != "active":
+				return ("ATTENTION", f"{name} is {unit.get('active')} on prod")
+			if up < 0 or restarts < 0:
+				return ("ATTENTION", f"{name}'s uptime or restart count could not be read on prod")
+			if up < RECENT_RESTART_S:
+				if restarts > 0:
+					return (
+						"ATTENTION",
+						f"{name} restarted itself ({restarts} automatic restarts) and has been up only "
+						f"{up // 60} min: a crash loop? Read `journalctl -u {name}` (in UTC) before anything installs",
+					)
+				return ("SKIPPED", f"{name} was restarted {up // 60} min ago; waiting for it to settle")
+		return None
+
+	@staticmethod
+	def _other_app_drift(state: dict) -> str:
+		"""Apps other than frappe and erpnext whose code and database versions differ, as text."""
+		code = state["bench"].get("versions") or {}
+		db = state["site"].get("installed") or {}
+		drift = [
+			f"{app} (code {code[app]}, database {version})"
+			for app, version in sorted(db.items())
+			if app not in APPS and code.get(app) and version and code[app] != version
+		]
+		return ", ".join(drift)
+
 	@staticmethod
 	def _busy(state: dict) -> str | None:
 		if state["bench"].get("lock") != "free":
@@ -1521,6 +1618,56 @@ class Orchestrator:
 		if not (start <= now < end):
 			return f"outside the update window ({start}-{end} site time; it is {now})"
 		return None
+
+
+def unit_watch_problems(units: dict) -> list[str]:
+	"""What the health check's watch of the bench's units says is wrong, from bench_update.sh's
+	`units` line: a unit that is not active, one whose automatic restarts grew, or one that came up
+	again during the watch."""
+	before = {u.get("unit"): u for u in units.get("before") or []}
+	after = units.get("after") or []
+	if not after:
+		return ["the bench's systemd units could not be read after the update"]
+	problems = []
+	for unit in after:
+		name, was = unit.get("unit"), before.get(unit.get("unit")) or {}
+		if unit.get("active") != "active":
+			problems.append(f"{name} is {unit.get('active')}")
+		elif unit.get("restarts", -1) > was.get("restarts", -1) >= 0:
+			problems.append(
+				f"{name} restarted itself during the {units.get('watched_s')} s watch "
+				f"({was.get('restarts')} -> {unit.get('restarts')} automatic restarts)"
+			)
+		elif 0 <= unit.get("active_for_s", -1) < was.get("active_for_s", -1):
+			problems.append(f"{name} started again during the {units.get('watched_s')} s watch")
+	return problems
+
+
+def _what_to_press(named: dict | None, tags: dict[str, str]) -> str:
+	"""The button that settles an unfinished update, named for the record's status."""
+	if named is None:
+		return (
+			"No Platform Update names that pair: finish it by hand with "
+			f"`bench_update.sh upstream {tags['frappe']} {tags['erpnext']}` (infra/README.md, section 13)"
+		)
+	status = named.get("status")
+	if status in (FAILED, RUNNING):
+		return f"Press Retry on {named.get('name')} to run `upstream` again with the same tags, or restore"
+	if status in (WAITING, QUEUED, DRY_RUN):
+		return f"Press Approve on {named.get('name')} to run `upstream` again with the same tags, or restore"
+	if status == APPROVED:
+		return f"{named.get('name')} is approved: the next live run runs `upstream` again with the same tags"
+	return (
+		f"{named.get('name')} is {status}, so no button reruns it: finish it by hand with "
+		f"`bench_update.sh upstream {tags['frappe']} {tags['erpnext']}` (infra/README.md, section 13)"
+	)
+
+
+def _version_or(text: str | None, fallback: Version) -> Version:
+	try:
+		return Version.parse(text or "")
+	except ValueError:
+		return fallback
 
 
 def _build_name(build: dict) -> str:

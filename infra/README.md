@@ -471,6 +471,27 @@ The design and its reasons are in [`docs/automatic-upstream-updates.md`](../docs
 | On each VM | `bench_update.sh state`, `record` and `health`, beside `upstream` |
 | In ERPNext | **Platform Update Settings**: the off switch, who is emailed, the soak, pins, the window. One **Platform Update** record per release pair ([module README](../erpnext_enhancements/platform_updates/README.md)) |
 | The alert | A log-based alert policy that emails `var.upstream_auto_alert_email` when a build log says `UPSTREAM-AUTO: FAILED` or `ATTENTION`, or when Cloud Build stops one of these builds. Those are the nights a broken production cannot send its own email |
+| The build's identity | `sa-upstream-auto-build`, defined in `upstream_schedule.tf`, unless `upstream_auto_build_sa = false` |
+
+**The build's own service account.** By default (`upstream_auto_build_sa = true`) the build runs
+as `sa-upstream-auto-build`, not as the Terraform provisioner every other trigger uses (which can
+edit IAM and run `infra-prod-destroy`). It holds only:
+- the deploy key secret;
+- `roles/iap.tunnelResourceAccessor`;
+- `roles/compute.viewer`, to describe the VMs and read the project's ssh keys;
+- `roles/cloudbuild.builds.viewer`, for the builds gate and its own start time;
+- `roles/logging.logWriter`;
+- `roles/cloudbuild.readTokenAccessor` on the repository connection.
+
+Whether that last role is needed to fetch the source from a 2nd-gen repository has not been proven on
+a real build. If the dry run fails before the script starts, read the build log, and set
+`upstream_auto_build_sa = false` to fall back to the provisioner meanwhile.
+
+**pyarrow's allocator.** `ARROW_DEFAULT_MEMORY_POOL=system`, the setting that ended the 2026-12-01
+crash loop, is written by the startup script on every boot, as a drop-in that is never part of a
+unit. While the VM runs honcho it goes on `frappe-bench.service`, where Nik put it by hand. Once the VM
+is cut over it goes on each unit that runs Python (web, scheduler, both workers), and the honcho-era
+drop-in is removed, because `install_bench_units.sh --check` calls that a BLOCKER.
 
 **Why Pub/Sub.** Running a trigger through its API takes `cloudbuild.builds.editor` plus actAs on
 the trigger's service account. That account is the Terraform provisioner, so the scheduler could have
@@ -491,13 +512,33 @@ read counts as closed.
      - the bench's lock is held, or a migrate holds `sites/<site>/locks/bench_migrate.lock`, or a
        `bench migrate` process is running (a migrate VM-side work outlives its build);
      - the offsite backup is running;
-     - it is outside the update window (02:30-05:00 site time by default).
+     - it is outside the update window (02:30-05:00 site time by default);
+     - a bench unit (`frappe-bench.service`, and `frappe-bench-frappe-web.service` once the VM is
+       cut over) was restarted by a person or a deploy less than 30 minutes ago: it is left to settle.
    - **ATTENTION:**
      - a record is left **Running**: only a killed build leaves one;
+     - a bench unit **restarted itself** in the last 30 minutes (systemd's `NRestarts` above 0), is
+       not active, or cannot be read. That is the 2026-12-01 crash loop: the development server
+       segfaulted fifteen times, each crash took both Redis instances down, and a migrate started then
+       lost Redis partway. Read `journalctl -u <unit>` (the VM's journal is in UTC) first;
      - an app has changes to tracked files (`islands/yarn.lock`, which every build rewrites, does not
        count, and is put back before the checkout);
-     - prod's code and database disagree;
+     - the last `bench_update.sh upstream` switched the code and never finished. `upstream` writes
+       `upstream-auto/upstream-state` in the bench: `started <frappe> <erpnext> <time>` before the
+       switch, `finished ...` after the build. A started line alone means its migrate, an
+       `after_migrate` hook or its build failed. That is seen even when frappe had already stamped the
+       new versions, which it does before `after_migrate` and before the build;
+     - prod's code and database disagree, for **any** installed app: `__version__` on disk against
+       `tabInstalled Application`. For frappe and erpnext that is a half-finished update. For another
+       app (on 2026-12-01, erpnext_enhancements at 1.851.0 on a database at 1.849.1) it is a deploy
+       whose migrate stopped: re-run `app-deploy-prod`;
      - a build list or prod's state cannot be read.
+
+   For an unfinished frappe/erpnext update, the message names the button that settles it: **Retry**
+   on a Failed or Running record, **Approve** on a waiting one. Once that record is Approved, the next
+   run runs `upstream` again with the same tags. The same version is not a downgrade, so the migrate
+   and the build run again. With no record for that pair, finish it by hand with the same
+   `bench_update.sh upstream` command.
 2. **The pair.** The newest published `v16.MINOR.PATCH` release of each app on GitHub (never a
    prerelease or a draft; the releases feed stands in when the API refuses). It must be at least
    `soak_days` old, not above a pin, and never lower than installed. ERPNext is chosen first. Frappe
@@ -527,8 +568,13 @@ read counts as closed.
    check still fit in the build's 7800 s. Then production gets the same. When the test VM is not
    `RUNNING`, production holds for **Approve** (Platform Update Settings can say otherwise).
 5. **The health check**, after each restart:
-   - `/api/method/ping` and then `/login` answer 200 on the web workers (127.0.0.1:`webserver_port`,
-     the ping up to three minutes);
+   - `/api/method/ping` answers 200 on the web workers, for up to three minutes. They are asked
+     directly at 127.0.0.1:`webserver_port`, where gunicorn listens after the cutover and `bench serve`
+     under honcho before it (prod still runs honcho);
+   - then **a five-minute watch** of the bench's units (`UPSTREAM_HEALTH_WATCH_S`). It fails when one
+     restarted itself, came up again, or is not active at the end. A crash loop answers between its
+     crashes, so a single look passes it;
+   - then the ping again, and `/login`, which must answer 200;
    - one hashed bundle named in `sites/assets/assets.json` is on disk and answers 200 through nginx
      (127.0.0.1:80). The 2026-11-23 outage answered the ping and read the database while every
      page errored;
@@ -550,13 +596,20 @@ Every run ends on one line in the build log: `UPSTREAM-AUTO: DONE`, `SKIPPED`, `
    `upstream_auto_alert_email` set in the gitignored `shared.tfvars`). It adds the topic, the trigger,
    the scheduler job and the alert, and enables the Cloud Scheduler and Pub/Sub APIs. To stage it,
    apply with `upstream_auto_paused = true` and unpause after the checks below.
-3. Dry run, then read the build log and the Platform Update it writes. A dry run also runs the health
-   check against prod as it stands, so `/login`, the bundle through nginx and the database checks are
-   proven before anything relies on them:
+3. Dry run, then read the build log and the Platform Update it writes. A dry run proves the build,
+   its service account, ssh to prod and the health check against prod as it stands. It does **not**
+   prove the topic or the scheduler: `gcloud builds triggers run` starts the trigger directly. Step 4
+   does that:
    ```bash
    gcloud builds triggers run app-upstream-auto --region=us-east1 --substitutions=_DRY_RUN=true
    ```
-4. In ERPNext, **Platform Update Settings**: add the email addresses, tick **Install Releases
+4. With the switch still off, run the scheduler job once, and check that a build starts and ends
+   `UPSTREAM-AUTO: SKIPPED automatic updates are switched off`. That is the only check of the
+   scheduler, the topic and the trigger's Pub/Sub wiring:
+   ```bash
+   gcloud scheduler jobs run app-upstream-auto --location=us-east1
+   ```
+5. In ERPNext, **Platform Update Settings**: add the email addresses, tick **Install Releases
    Automatically**, save.
 
 **When a release waits.** Open its **Platform Update**. Read the pre-flight report and the release
@@ -606,7 +659,7 @@ The manual trigger and the script by hand keep working whatever these say.
 frappe_assistant_core still go by hand, as above. It installs no OS packages (the report flags them).
 And it never downgrades: going back is a restore.
 
-**IAM**: Cloud Build SA is granted `iap.tunnelResourceAccessor` role for IAP SSH. The automatic update's scheduler holds no role of ours: Cloud Scheduler's own service agent publishes to the `app-upstream-auto` topic, which starts that one trigger. The automatic build lists builds and describes the VMs, so the build's service account needs `cloudbuild.builds.list` and `compute.instances.get` (the upstream trigger already describes VMs). Trigger configs reference YAML paths via `cloudbuild_deploy_yaml_path` / `cloudbuild_upstream_yaml_path` variables.
+**IAM**: Cloud Build SA is granted `iap.tunnelResourceAccessor` role for IAP SSH. The automatic update's scheduler holds no role of ours: Cloud Scheduler's own service agent publishes to the `app-upstream-auto` topic, which starts that one trigger. The automatic build runs as `sa-upstream-auto-build`, with the roles listed under "The build's own service account" above, and never as the provisioner unless `upstream_auto_build_sa = false`. Trigger configs reference YAML paths via `cloudbuild_deploy_yaml_path` / `cloudbuild_upstream_yaml_path` variables.
 
 #### Runbook: disk space on the production VM
 

@@ -342,9 +342,13 @@ class RulesTests(unittest.TestCase):
 		for status in (r.WAITING, r.APPROVED, r.FAILED, r.SKIPPED, r.SUCCEEDED):
 			self.assertEqual(r.next_status(status, r.DRY_RUN, True), status)
 		self.assertEqual(r.next_status(r.WAITING, r.RUNNING, False), r.RUNNING)
-		# Skipped is final for a run: a Skip pressed while a run was going is never undone.
-		for requested in (r.RUNNING, r.SUCCEEDED, r.FAILED, r.QUEUED, r.WAITING, None):
+		# Skipped is final for a run: a Skip pressed while a run was going is never undone, unless
+		# that run failed after changing something; then the failure must stop the automation.
+		for requested in (r.RUNNING, r.SUCCEEDED, r.QUEUED, r.WAITING, None):
 			self.assertEqual(r.next_status(r.SKIPPED, requested, False), r.SKIPPED)
+		self.assertEqual(r.next_status(r.SKIPPED, r.FAILED, False), r.FAILED)
+		self.assertTrue(r.should_email(r.SKIPPED, r.FAILED, False))
+		self.assertEqual(r.next_status(r.SKIPPED, r.FAILED, True), r.SKIPPED)
 		self.assertTrue(r.run_may_write("", True))
 		self.assertTrue(r.run_may_write(r.DRY_RUN, True))
 		self.assertFalse(r.run_may_write(r.FAILED, True))

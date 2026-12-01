@@ -7,6 +7,7 @@ without anyone running it by hand.
 
 - Built in v1.859.0; ERPNext Task TASK-2026-03319.
 - An independent review on 2026-12-01 found seven problems that had to be fixed before switching this on. All seven are fixed (see below).
+- A second review the same day found #1531 safe to merge switched off, and listed what still had to change before switch-on. Those changes are the follow-up, v1.861.0 (its own section below).
 - The operating runbook is [`infra/README.md`](../infra/README.md), section 13, "Automatic updates".
 
 ## Nik's picks (2026-11-30)
@@ -129,8 +130,41 @@ Cloud Scheduler (45 2 * * 2-5, America/Denver, no retries)
   - the subcommands on a real VM, nginx's answer for the bundle included;
   - the alert's second condition, on the text Cloud Build writes when it stops a build.
 
-  The dry run in the turn-on steps is the first real check of the first three. It runs the health check
-  against prod as it stands.
+  The dry run in the turn-on steps checks the build, its service account, ssh to prod and the health
+  check against prod as it stands. It does not check the topic or the scheduler:
+  `gcloud builds triggers run` starts the trigger directly. The turn-on steps therefore also run the
+  scheduler job once with the switch off, and a build must start and end SKIPPED.
+## The follow-up (v1.861.0): the second review's items
+
+- **A. Crash loops.**
+  - `state` reports each bench unit's automatic restarts (systemd's `NRestarts`) and uptime.
+  - A unit that restarted itself in the last 30 minutes, is not active, or cannot be read ends the
+    run ATTENTION. One that a person or a deploy restarted that recently ends it SKIPPED, to settle.
+  - `health` watches the units for five minutes after the restart, then asks for the ping and
+    `/login` again.
+  - The 2026-12-01 loop (fifteen segfaults, Redis down each time) would have passed the old checks.
+- **B. Late failures.**
+  - `upstream` writes `started` before the switch and `finished` after the build.
+  - A started mark alone means the update stopped after it switched the code, even when frappe had
+    already stamped the versions (it does that before `after_migrate` and the build).
+  - The run ends ATTENTION. Once the release's record is Approved, it re-runs `upstream` with that pair.
+- **C. Every installed app.** Code against the database for every installed app, not just frappe and
+  erpnext. A stopped deploy migrate (erpnext_enhancements on 2026-12-01) ends ATTENTION and names
+  `app-deploy-prod`.
+- **D.** Failed overrides Skipped for the run in progress: a failure after the update changed
+  something must stop the automation and reach a person.
+- **E.** The dry run's limits are stated (above), and the turn-on steps run the scheduler once.
+- **F.** The time budget counts from the build's own start time (`gcloud builds describe`), not
+  from the script.
+- **G.**
+  - The health check's wording covers honcho and `bench serve` as well as gunicorn.
+  - `ARROW_DEFAULT_MEMORY_POOL=system` is written by the startup script on every boot: per unit once
+    the VM is cut over, on `frappe-bench.service` before that.
+  - The ATTENTION text names the button that works.
+- **Advisable, done.** The build runs as its own service account, `sa-upstream-auto-build`, with only
+  what it needs. Whether a user-specified account needs the repository read-token role is not proven;
+  it is granted, and `upstream_auto_build_sa = false` falls back to the provisioner.
+
 - One override names a function upstream never had: `make_project` in ERPNext's `opportunity.py`.
   Frappe consults `override_whitelisted_methods` before it imports anything, so the override serves
   that path on its own. The report only notes it (a function missing before and after is not a flag).

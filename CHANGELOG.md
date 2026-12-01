@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.861.0] - 2026-12-01
+
+The automatic Frappe/ERPNext update gets what Sapphire Manager's second review of #1531 asked for
+before it is switched on (TASK-2026-03319 and its follow-up Task). #1531 is safe with the automation
+off. Nik's Terraform apply (TASK-2026-03327) waits for this release.
+
+### Added
+
+- **Crash loops stop the run (review item A).**
+  - `bench_update.sh state` reports each bench unit's automatic restarts (systemd's `NRestarts`) and
+    uptime: `frappe-bench.service`, and `frappe-bench-frappe-web.service` once the VM is cut over.
+  - A unit that restarted itself in the last 30 minutes, is not active, or can't be read ends the run
+    ATTENTION, and names `journalctl -u <unit>` (the VM's journal is in UTC).
+  - A unit a person or a deploy restarted that recently ends the run SKIPPED, while it settles.
+  - The same check runs again before prod.
+  - `health` now watches the units for five minutes after the restart (`UPSTREAM_HEALTH_WATCH_S`),
+    then asks for the ping and `/login` again. It fails when a unit restarted itself, came up again,
+    or isn't active at the end.
+  - On 2026-12-01 the development server segfaulted fifteen times. Each crash took both Redis
+    instances down, and two deploys' migrates stopped partway. The old checks would have passed it.
+- **Late failures are seen (B).**
+  - `upstream` writes `upstream-auto/upstream-state` in the bench: `started <frappe> <erpnext> <time>`
+    before the code switch, `finished ...` after the build.
+  - A started mark alone ends the run ATTENTION, even when frappe had already stamped the new versions
+    (it does that before `after_migrate` and the build).
+  - Once that release's record is Approved, the run re-runs `upstream` with the same tags, from the
+    record's original pair.
+- **Every installed app is compared (C).** Each app's `__version__` on disk is checked against
+  `tabInstalled Application`, not only frappe's and erpnext's. A deploy whose migrate stopped
+  (erpnext_enhancements on 2026-12-01) ends the run ATTENTION and names `app-deploy-prod`.
+- **The build runs as its own service account (advisable).**
+  - The build no longer runs as the Terraform provisioner. It runs as `sa-upstream-auto-build`, which
+    holds only: the deploy key, IAP tunnelling, compute viewer, builds viewer, log writer, and the
+    repository read token on the one connection.
+  - `upstream_auto_build_sa = false` falls back to the provisioner.
+  - Whether a user-specified account needs that read-token role is not proven yet; the dry run shows it.
+- **pyarrow's allocator is in the repo (G).**
+  - The startup script writes `ARROW_DEFAULT_MEMORY_POOL=system` as a systemd drop-in on every boot.
+  - While the VM runs honcho, it goes on `frappe-bench.service`, where Nik put it by hand.
+  - Once the VM is cut over, it goes on each unit that runs Python, and the honcho-era drop-in is
+    removed, because `install_bench_units.sh --check` calls that a BLOCKER.
+
+### Changed
+
+- **Failed overrides Skipped for the run in progress (D).** A failure after the update changed
+  something must stop the automation and reach a person, whoever pressed Skip meanwhile.
+- **The time budget counts from the build's own start (F)** (`gcloud builds describe`), not from the
+  script, which starts after the image pull and the source fetch.
+- **The ATTENTION text names the button that works (G):** Retry on a Failed or Running record, Approve
+  on a waiting one, or finish it by hand when no record names the pair.
+- **Docs (E, G).**
+  - The dry run proves the build and the health check, not the topic or the scheduler. The turn-on
+    steps run the scheduler job once with the switch off.
+  - The health check's wording covers honcho and `bench serve`, which prod still runs, as well as
+    gunicorn.
+
+### Notes
+
+- **Tests.** `test_upstream_auto.py` adds stand-ins for `systemctl` and `gcloud builds describe`, and
+  covers every new gate, the watch, the started/finished mark, other apps' drift, the button text,
+  the build account's roles and the startup script's drop-ins. `test_pre_migrate_backup.py` checks
+  `upstream`'s marks on success and on a failure after the switch.
+- **Not run for real yet:** the units read on prod, the watch, the build account (the read-token role
+  in particular), and the startup script's drop-ins, which apply at the next boot.
+
 ## [1.859.0] - 2026-12-01
 
 Frappe and ERPNext updates can now reach production on their own, on a schedule, through the one

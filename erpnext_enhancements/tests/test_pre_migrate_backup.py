@@ -1572,6 +1572,7 @@ class UpstreamTests(_ScratchBench):
 		self.assertIn("apps/erpnext has changes to tracked files", result.stderr)
 		self.assertEqual(self.call_log(), [])
 		self.assertEqual(self.runs(), [])
+		self.assertFalse((self.bench / "upstream-auto" / "upstream-state").exists(), "nothing started")
 
 	def test_the_generated_lockfile_neither_blocks_an_update_nor_outlives_it(self):
 		"""erpnext v16.61.0 tracks islands/yarn.lock and every `bench build` rewrites it (review of
@@ -1609,6 +1610,10 @@ class UpstreamTests(_ScratchBench):
 			],
 		)
 		self.assertIn("restart the bench now: sudo systemctl restart frappe-bench", result.stdout)
+		# The automatic update reads where this got to (v1.861.0): finished, with the pair.
+		mark = (self.bench / "upstream-auto" / "upstream-state").read_text().split()
+		self.assertEqual(mark[:3], ["finished", "v16.2.0", "v16.2.0"])
+		self.assertRegex(mark[3], RUN_RE)
 
 	def test_the_lock_covers_the_backup_only(self):
 		result = self.run_script("upstream", "v16.2.0", "v16.2.0", STUB_LOCK=str(self.lock))
@@ -1844,6 +1849,9 @@ class UpstreamTests(_ScratchBench):
 		self.assertIn(str(self.root / run), result.stderr)
 		self.assertIn(f"frappe was at commit {self.old['frappe']}", result.stderr)
 		self.assertNotIn("build", self.call_log())
+		# Switched and never finished: the mark says so, for the automatic update's next run.
+		mark = (self.bench / "upstream-auto" / "upstream-state").read_text().split()
+		self.assertEqual(mark[:3], ["started", "v16.2.0", "v16.2.0"])
 
 
 #: `sudo` as the deploy's remote command uses it: `-u <user>` is dropped and, like the real one,

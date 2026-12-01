@@ -112,13 +112,14 @@ def title(pair: dict) -> str:
 def next_status(old: str, requested: str | None, dry_run: bool) -> str:
 	"""The status a record takes. A dry run never moves a record a live run or a person has
 	moved; it only says Dry Run on a record that has nothing else to say. Skipped is final for a
-	run: a person's Skip, or an install that overtook the record, is never undone by a run that was
-	already going."""
+	run, with one exception: a person's Skip, or an install that overtook the record, is never undone
+	by a run that was already going, unless that run failed. A failure after the update changed
+	something must stop the automation and reach a person, whoever skipped the release meanwhile."""
 	old = old or ""
 	if dry_run:
 		return DRY_RUN if old in ("", DRY_RUN) else old
 	if old == SKIPPED:
-		return SKIPPED
+		return FAILED if requested == FAILED else SKIPPED
 	if not requested:
 		return old or QUEUED
 	if requested not in STATUSES:
