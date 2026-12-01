@@ -422,6 +422,18 @@ sudo systemctl restart frappe-bench
 `restore` asks for the database root password. The next merge to `main` deploys again, so revert
 the change on `main` before you lift the hold.
 
+After restoring an **upstream** update, the automatic update sees the restore by itself when each app
+is back on the commit the failed run printed and the database agrees. If you put the code anywhere
+else, clear the update's mark, or every automatic run ends ATTENTION ("switched the code and never
+finished"):
+
+```bash
+sudo -iu frappe bash -c 'cd ~/frappe-bench && bash apps/erpnext_enhancements/infra/bench_update.sh clear-mark'
+```
+
+It takes the bench's run lock, so it waits for a deploy, and it keeps the old line beside the mark as
+`upstream-auto/upstream-state.cleared`.
+
 **Restoring an encrypted backup.** Production's backups are encrypted, so a restore needs the
 site's backup encryption key (read at frappe v16.60.2, `frappe/commands/site.py:257`-`:274`):
 
@@ -471,7 +483,7 @@ The design and its reasons are in [`docs/automatic-upstream-updates.md`](../docs
 | The logic | [`upstream_auto.py`](upstream_auto.py), standard library only. The upstream files it watches beyond `hooks.py` are in [`upstream_watch.json`](upstream_watch.json) |
 | On each VM | `bench_update.sh state`, `record` and `health`, beside `upstream` |
 | In ERPNext | **Platform Update Settings**: the off switch, who is emailed, the soak, pins, the window. One **Platform Update** record per release pair ([module README](../erpnext_enhancements/platform_updates/README.md)) |
-| The alert | A log-based alert policy that emails `var.upstream_auto_alert_email` when a build log says `UPSTREAM-AUTO: FAILED` or `ATTENTION`, or when Cloud Build stops one of these builds. Those are the nights a broken production cannot send its own email |
+| The alert | A log-based alert policy that emails `var.upstream_auto_alert_email` when a build log says `UPSTREAM-AUTO: FAILED` or `ATTENTION`, when one of these builds fails before it can say why (its source, the deploy key, its account), or when Cloud Build stops one. Those are the nights a broken production cannot send its own email |
 | The build's identity | `sa-upstream-auto-build`, defined in `upstream_schedule.tf`, unless `upstream_auto_build_sa = false` |
 
 **The build's own service account.** By default (`upstream_auto_build_sa = true`) the build runs
@@ -484,15 +496,19 @@ edit IAM and run `infra-prod-destroy`). It holds only:
 - `roles/logging.logWriter`;
 - `roles/cloudbuild.readTokenAccessor` on the repository connection.
 
-Whether that last role is needed to fetch the source from a 2nd-gen repository has not been proven on
-a real build. If the dry run fails before the script starts, read the build log, and set
+The Cloud Build service agent also gets `roles/iam.serviceAccountUser` on this one account, the grant
+`iam.tf` gives it on the provisioner, so that it can start the trigger's builds as the account.
+Neither that grant nor the read-token role has been proven necessary on a real build (fetching the
+source from a 2nd-gen repository, for the role). If the dry run fails before the script starts, read the build log, and set
 `upstream_auto_build_sa = false` to fall back to the provisioner meanwhile.
 
 **pyarrow's allocator.** `ARROW_DEFAULT_MEMORY_POOL=system`, the setting that ended the 2026-12-01
-crash loop, is written by the startup script on every boot, as a drop-in that is never part of a
-unit. While the VM runs honcho it goes on `frappe-bench.service`, where Nik put it by hand. Once the VM
-is cut over it goes on each unit that runs Python (web, scheduler, both workers), and the honcho-era
-drop-in is removed, because `install_bench_units.sh --check` calls that a BLOCKER.
+crash loop, is in the repository now. While the VM runs honcho, the startup script keeps Nik's
+hand-made drop-in on `frappe-bench.service` (the same path and the same two lines) on every boot.
+Every production unit carries the setting itself (`infra/configs/systemd/`), so the gunicorn cutover
+does not lose it: its step 6 removes the honcho-era drop-in, which `install_bench_units.sh` refuses,
+and `--rollback` writes it back (`infra/docs/production-web-tier.md`). On a VM that is cut over, the
+startup script removes a leftover drop-in before its refresh of the units.
 
 **Why Pub/Sub.** Running a trigger through its API takes `cloudbuild.builds.editor` plus actAs on
 the trigger's service account. That account is the Terraform provisioner, so the scheduler could have
@@ -519,16 +535,26 @@ read counts as closed.
    - **ATTENTION:**
      - a record is left **Running**: only a killed build leaves one;
      - a bench unit **restarted itself** in the last 30 minutes (systemd's `NRestarts` above 0), is
-       not active, or cannot be read. That is the 2026-12-01 crash loop: the development server
+       not active, or cannot be read. Every unit is named, not only the first. The 30 minutes are
+       `RECENT_RESTART_S`: a loop that stopped longer ago than that, on a unit up since, does not
+       count, and a unit restarted by hand resets its count. That is the 2026-12-01 crash loop: the development server
        segfaulted fifteen times, each crash took both Redis instances down, and a migrate started then
        lost Redis partway. Read `journalctl -u <unit>` (the VM's journal is in UTC) first;
      - an app has changes to tracked files (`islands/yarn.lock`, which every build rewrites, does not
        count, and is put back before the checkout);
      - the last `bench_update.sh upstream` switched the code and never finished. `upstream` writes
-       `upstream-auto/upstream-state` in the bench: `started <frappe> <erpnext> <time>` before the
-       switch, `finished ...` after the build. A started line alone means its migrate, an
-       `after_migrate` hook or its build failed. That is seen even when frappe had already stamped the
-       new versions, which it does before `after_migrate` and before the build;
+       `upstream-auto/upstream-state` in the bench: `started <frappe> <erpnext> <time> <commits
+       before> <backup>` before the switch, `finished ...` after the build. A started line alone
+       means its migrate, an `after_migrate` hook or its build failed. That is seen even when frappe
+       had already stamped the new versions, which it does before `after_migrate` and before the
+       build. A started line does **not** count when the update was settled:
+       - **restored:** the code is on the commits it names, and the database agrees with the code;
+       - **finished:** its record is Succeeded, and code and database are at its tags (a `finished`
+         line that could not be written).
+
+       Settled any other way (finished with `bench migrate` and `bench build`, restored onto other
+       commits), run `bash apps/erpnext_enhancements/infra/bench_update.sh clear-mark` as frappe on
+       prod. The backup the mark names is never pruned while the mark stands;
      - prod's code and database disagree, for **any** installed app: `__version__` on disk against
        `tabInstalled Application`. For frappe and erpnext that is a half-finished update. For another
        app (on 2026-12-01, erpnext_enhancements at 1.851.0 on a database at 1.849.1) it is a deploy
@@ -536,10 +562,15 @@ read counts as closed.
      - a build list or prod's state cannot be read.
 
    For an unfinished frappe/erpnext update, the message names the button that settles it: **Retry**
-   on a Failed or Running record, **Approve** on a waiting one. Once that record is Approved, the next
-   run runs `upstream` again with the same tags. The same version is not a downgrade, so the migrate
-   and the build run again. With no record for that pair, finish it by hand with the same
-   `bench_update.sh upstream` command.
+   on a Failed or Running record, **Approve** on a waiting one. The next run then runs `upstream`
+   again on prod with the same tags, **without the test stage**: that ran (or Approve waived it) when
+   the update started, and the test VM cannot show what prod's half-finished state will do. The same
+   version is not a downgrade, so the migrate and the build run again. It does so only on a decision
+   made with that update known: this automation started it (the record's start lies just before the
+   mark), or a person pressed Approve or Retry after it. An approval given before someone else's run
+   failed (the manual trigger) is not one, and with no record for that pair, or no mark at all,
+   there is no button: finish it by hand with the same `bench_update.sh upstream` command, or
+   restore.
 2. **The pair.** The newest published `v16.MINOR.PATCH` release of each app on GitHub (never a
    prerelease or a draft; the releases feed stands in when the API refuses). It must be at least
    `soak_days` old, not above a pin, and never lower than installed. ERPNext is chosen first. Frappe
@@ -565,8 +596,9 @@ read counts as closed.
 4. **Test, then production.** The Running record is written on prod first; if it cannot be, nothing
    is touched. Then the test VM gets the update, a restart and the health check. Next every gate is
    read again from a fresh read of prod: the switch, a Skip pressed meanwhile, the window, the lock,
-   a migrate, local changes, versions that moved. Prod is not started unless an update and a health
-   check still fit in the build's 7800 s. Then production gets the same. When the test VM is not
+   a migrate, local changes, the bench's units, versions that moved. Each ends the run as it would
+   at the start: local changes or a crash loop found now end it ATTENTION, not SKIPPED. Prod is not
+   started unless an update, a health check and the records' writes still fit in the build's 7800 s. Then production gets the same. When the test VM is not
    `RUNNING`, production holds for **Approve** (Platform Update Settings can say otherwise).
 5. **The health check**, after each restart:
    - `/api/method/ping` answers 200 on the web workers, for up to three minutes. They are asked
@@ -604,12 +636,17 @@ Every run ends on one line in the build log: `UPSTREAM-AUTO: DONE`, `SKIPPED`, `
    ```bash
    gcloud builds triggers run app-upstream-auto --region=us-east1 --substitutions=_DRY_RUN=true
    ```
-4. With the switch still off, run the scheduler job once, and check that a build starts and ends
-   `UPSTREAM-AUTO: SKIPPED automatic updates are switched off`. That is the only check of the
-   scheduler, the topic and the trigger's Pub/Sub wiring:
+4. Run the scheduler job once, and check that a build starts. That is the only check of the
+   scheduler, the topic and the trigger's Pub/Sub wiring. **It is a live run**, guarded only by the
+   ERPNext switch, so first check that **Install Releases Automatically** is still unticked. A paused
+   job may refuse a manual run: resume it first (`gcloud scheduler jobs resume app-upstream-auto
+   --location=us-east1`) if it was applied paused.
    ```bash
    gcloud scheduler jobs run app-upstream-auto --location=us-east1
    ```
+   Either last line proves the wiring: `UPSTREAM-AUTO: SKIPPED a build finished less than 30 minutes
+   ago (...)` within half an hour of step 3's dry run, or `UPSTREAM-AUTO: SKIPPED automatic updates
+   are switched off` after that.
 5. In ERPNext, **Platform Update Settings**: add the email addresses, tick **Install Releases
    Automatically**, save.
 
@@ -621,21 +658,24 @@ there is no test VM). Then either:
   never undoes it.
 
 **When a run fails.** The record says **Failed**, and the email and the build log say why. Nothing
-installs again until a person presses **Retry** (unlike Approve, it does not skip the test site) or
-**Skip** on that record. An update that refused before it changed anything (local changes, a lock,
+installs again until a person presses **Retry** (unlike Approve, it does not skip the test site,
+except to finish prod's own interrupted update, below) or **Skip** on that record. An update that refused before it changed anything (local changes, a lock,
 Redis down before the backup, no disk for the backup) is not a failure: the record goes back to
 Queued or Approved, and the run ends ATTENTION. The update stopped where `bench_update.sh` stops:
 
 - **Failed on the test VM:** production was not touched. Fix the cause, then Retry.
 - **Failed on production after the code switch:** the database may be partly migrated, and the new
-  code may already be serving. The bench was not restarted, but gunicorn recycles its workers
-  (`max_requests` 5000) and they import from disk. **Do not wait.** Every later run ends ATTENTION
-  ("code and database disagree") until this is settled. Either:
-  - **Retry**, once the cause is fixed. The next run sees prod's code ahead of its database, and runs
-    `upstream` again with the same tags. The same version is not a downgrade, so the migrate runs
-    again.
+  code may already be serving. The bench was not restarted, but under gunicorn its workers recycle
+  (`max_requests` 5000) and import from disk. **Do not wait.** While the record is Failed, later runs
+  end SKIPPED ("... is Failed; nothing installs until it is retried or skipped"). Either:
+  - **Retry**, once the cause is fixed. The next run in the window sees the unfinished update and
+    runs `upstream` again on prod with the same tags, without the test stage, even while the test VM
+    is down: one night, no Approve. The same version is not a downgrade, so the migrate runs again.
   - **Restore.** The record's *To Go Back* section has the pre-update backup directory and the commit
-    each app was on; follow "Restoring a pre-migrate backup" above with them.
+    each app was on; follow "Restoring a pre-migrate backup" above with them. A retry's record lists
+    the first attempt's backup first: that is the one from before the update. Put each app back on
+    exactly those commits, and the next run sees the update as restored. Then **Skip** the release,
+    or **Retry** it once the cause is fixed.
 - **Updated, but the health check failed:** read what it says first. A new kind of Error Log may be
   harmless. A page that errors, a missing bundle, wrong versions or a deleted DocType are not.
   Restore as above when in doubt, then Skip the release, or Retry once the cause is fixed.

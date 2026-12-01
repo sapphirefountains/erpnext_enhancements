@@ -11,7 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The automatic Frappe/ERPNext update gets what Sapphire Manager's second review of #1531 asked for
 before it is switched on (TASK-2026-03319 and TASK-2026-03346). #1531 shipped in v1.864.0 with the
-automation off. Nik's Terraform apply (TASK-2026-03327) waits for this release.
+automation off. Nik's Terraform apply (TASK-2026-03327) waits for this release. An independent review
+of this PR (#1541) at 32220454 found no critical issue; its seven findings and the nits are fixed here
+too ("Fixed", below).
 
 ### Added
 
@@ -63,6 +65,66 @@ automation off. Nik's Terraform apply (TASK-2026-03327) waits for this release.
   - The health check's wording covers honcho and `bench serve`, which prod still runs, as well as
     gunicorn.
 
+### Fixed (review of #1541, 2026-12-01)
+
+- **The check before prod kept the kind of nothing.** A crash loop or local changes found after the
+  test stage ended SKIPPED (the record went back to Approved or Queued, no email). They now end
+  ATTENTION, as at the start; a unit restarted by hand still only waits.
+- **A stale `started` mark stopped every run.** Only a later successful `upstream` cleared it, and a
+  restore, a finish by hand, a `finished` mark that could not be written, or a restored manual run
+  all leave one.
+  - The mark now names the commits the update started from and the backup taken before it.
+  - Code back on those commits with a database that agrees is a restore. A Succeeded record with code
+    and database at the marked tags is a finish. Neither stops a run.
+  - Anything else settled by hand: `bench_update.sh clear-mark`, which takes the bench's run lock and
+    keeps the old line as `upstream-state.cleared`. It is in the restore runbook.
+- **A retry could lose the only backup from before the update.** Each `upstream` takes a backup and
+  prunes to three, deploys share the directory, and the record's backup field was overwritten.
+  - prune never removes the backup a `started` mark names.
+  - A run again over a half-finished update (code still on the switched commits) keeps the first
+    attempt's commits and backup in the mark; one started from the restored commits marks its own.
+  - The record keeps the first attempt's backup (listed first) with the latest beside it, and keeps
+    the first attempt's commits: a re-run's "commits before" are the switched ones.
+- **An approval given before a failure re-ran the install.** An Approved record (without test) whose
+  pair the manual trigger ran and broke would have been re-run on prod the next night, with no new
+  decision. A re-run now needs this automation to have started that update (the record's start lies
+  just before the mark, within the build's 7800 s) or a person's Approve or Retry after it. The record's
+  times are the site's clock and the mark's is UTC; the offset is read from the site's clock against
+  the build's, to the quarter hour. With no mark at all, there is no button: finish by hand.
+- **Retry of prod's interrupted update goes without the test stage.** With the test VM down, Retry
+  (which sets without_test=0) held it again for Approve: two presses, two nights. The test stage ran,
+  or Approve waived it, when the update started, and the test VM cannot reproduce prod's half-finished
+  state. The runbook's wording is fixed too: while a record is Failed, later runs end SKIPPED, not
+  ATTENTION.
+- **The gunicorn cutover dropped pyarrow's allocator until the next reboot.** The startup script runs
+  only at boot, and the cutover runbook had no step for it.
+  - Every unit in `infra/configs/systemd/` carries `Environment=ARROW_DEFAULT_MEMORY_POOL=system`, so
+    the units have it from their first start and every boot's refresh keeps it.
+  - `production-web-tier.md` step 6 removes the honcho-era drop-in once the old unit is stopped (the
+    installer refuses it, and now says what it is), and verifies the setting at step 8.
+  - `install_bench_units.sh --rollback` writes Nik's drop-in back: the same path and the same two lines.
+  - The startup script keeps that drop-in under honcho, written only when the line is missing. On a VM
+    that is cut over it removes a leftover one **before** the units' refresh, which would refuse it.
+    It no longer writes per-unit drop-ins.
+- **A build that failed before the script ran sent no alert** (no source, no deploy key, no account).
+  A third alert condition matches any failed build of this trigger: severity ERROR, or a line starting
+  `ERROR: `. Unverified until it first fires.
+- **The Cloud Build service agent** gets `roles/iam.serviceAccountUser` on `sa-upstream-auto-build`
+  only, the grant `iam.tf` gives it on the provisioner. Not yet proven necessary.
+- **Nits.**
+  - The health call's ssh timeout is 1100 s, above its worst case of about 1020 s (36 pings of up to
+    10 s with 5 s between, the 300 s watch, /login, the bundle, `bench execute`).
+  - Prod also needs 300 s for the records after its health check before it starts.
+  - The build's start time is read inside the run's error handling, so a gcloud that raises still ends
+    on the line the alert reads, and Cloud Build's nanosecond `startTime` is read.
+  - Every crash-looping unit is named, not only the first; any automatic restart since the update's
+    own restart fails the watch; the 30-minute window is in the runbook.
+  - A VM whose `bench_update.sh` predates the units says so, instead of "could not be read".
+  - The turn-on steps say that a scheduler run within 30 minutes of the dry run ends "SKIPPED a build
+    finished less than 30 minutes ago", that it is a live run guarded only by the ERPNext switch, and
+    that a paused job may refuse a manual run.
+  - The design doc's misplaced bullet and missing blank line.
+
 ### Notes
 
 - **Tests.** `test_upstream_auto.py` adds stand-ins for `systemctl` and `gcloud builds describe`, and
@@ -70,7 +132,16 @@ automation off. Nik's Terraform apply (TASK-2026-03327) waits for this release.
   the build account's roles and the startup script's drop-ins. `test_pre_migrate_backup.py` checks
   `upstream`'s marks on success and on a failure after the switch.
 - **Not run for real yet:** the units read on prod, the watch, the build account (the read-token role
-  in particular), and the startup script's drop-ins, which apply at the next boot.
+  and the agent's grant in particular), the third alert condition, `clear-mark` on a VM, and the
+  startup script's drop-in handling, which applies at the next boot.
+- **Tests for the review's fixes:** the pre-prod kinds, the restored and finished marks, the decisions
+  that re-run (and the ones that do not), Retry with the test VM down, every unit named, an older VM
+  script, the nanosecond start time and a start time that raises (`test_upstream_auto.py`); the mark's
+  commits and backup, a re-run keeping them, prune sparing that backup and `clear-mark`
+  (`test_pre_migrate_backup.py`, `test_upstream_auto.py`); the startup script's block run against a
+  scratch systemd directory in both branches; the units carrying the setting and `--rollback` writing
+  the drop-in (`test_production_web_tier.py`); the record keeping the first attempt's way back
+  (`test_platform_updates.py`).
 
 ## [1.864.1] - 2026-12-01
 

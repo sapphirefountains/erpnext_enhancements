@@ -139,6 +139,33 @@ if command -v mysqld &>/dev/null; then
   systemctl start mariadb 2>/dev/null || true
 fi
 
+# ── pyarrow's allocator ──────────────────────────────────
+# On 2026-12-01 pyarrow 25 segfaulted the development server fifteen times, and each crash took the
+# whole bench and both Redis instances down. ARROW_DEFAULT_MEMORY_POOL=system stopped it. Nik set it
+# by hand as a drop-in on frappe-bench.service. On a VM still on honcho this keeps that drop-in, on
+# every boot and on a rebuilt VM: the same path and the same two lines, written only when the line
+# is missing. The production units carry the setting themselves (the units' frappe-bench.service
+# says why), so on a VM cut over to them the honcho-era drop-in is taken away, and before the units'
+# refresh below, whose preflight refuses a drop-in on the umbrella. (No brace-style shell variables
+# here: this file is a Terraform templatefile.)
+UNITS_INSTALLER=/home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_bench_units.sh
+UNITS_MARKER="# erpnext_enhancements: production process units"
+ARROW_LINE="Environment=ARROW_DEFAULT_MEMORY_POOL=system"
+ARROW_DROPIN=/etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf
+if [ -f /etc/systemd/system/frappe-bench.service ] && grep -qF "$UNITS_MARKER" /etc/systemd/system/frappe-bench.service; then
+  if [ -f "$ARROW_DROPIN" ]; then
+    rm -f "$ARROW_DROPIN"
+    rmdir /etc/systemd/system/frappe-bench.service.d 2>/dev/null || true
+    echo "[$(date)] Removed the honcho-era $ARROW_DROPIN: the production units carry the setting"
+    systemctl daemon-reload || true
+  fi
+elif [ -f /etc/systemd/system/frappe-bench.service ] && ! grep -qxF "$ARROW_LINE" "$ARROW_DROPIN" 2>/dev/null; then
+  mkdir -p /etc/systemd/system/frappe-bench.service.d
+  printf '[Service]\n%s\n' "$ARROW_LINE" > "$ARROW_DROPIN"
+  echo "[$(date)] Wrote $ARROW_DROPIN (pyarrow's allocator for honcho's processes)"
+  systemctl daemon-reload || true
+fi
+
 # ── Bench processes (systemd) ─────────────────────────────
 # frappe-bench.service is the bench's handle, and a deploy restarts it by that name. On a
 # VM cut over to the production units (infra/docs/production-web-tier.md) it is an
@@ -149,8 +176,6 @@ fi
 # server -- is left on it: a cutover is a watched step, not something a reboot should do.
 # A VM with no unit at all gets the production units, never the development server.
 # (No brace-style shell variables here: this file is a Terraform templatefile.)
-UNITS_INSTALLER=/home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_bench_units.sh
-UNITS_MARKER="# erpnext_enhancements: production process units"
 if [ -f /etc/systemd/system/frappe-bench.service ] && grep -qF "$UNITS_MARKER" /etc/systemd/system/frappe-bench.service; then
   echo "[$(date)] Refreshing the production bench units"
   bash "$UNITS_INSTALLER" || echo "[$(date)] WARNING: refreshing the bench units failed; the installed ones stay"
@@ -161,40 +186,6 @@ elif [ -f "$UNITS_INSTALLER" ]; then
   bash "$UNITS_INSTALLER" || echo "[$(date)] WARNING: could not install the production bench units"
 elif [ -d /home/frappe/frappe-bench ]; then
   echo "[$(date)] WARNING: a bench but no frappe-bench.service and no erpnext_enhancements checkout ($UNITS_INSTALLER); no bench processes were set up"
-fi
-
-# ── pyarrow's allocator ──────────────────────────────────
-# On 2026-12-01 pyarrow 25 segfaulted the development server fifteen times, and each crash took the
-# whole bench and both Redis instances down. ARROW_DEFAULT_MEMORY_POOL=system stopped it. Nik set it
-# by hand as a drop-in on frappe-bench.service; this keeps it on every boot and on a rebuilt VM.
-# It is always a drop-in, never part of a unit: the installer refreshes the units on every boot and
-# refuses environment set the honcho way. While the VM still runs honcho, the drop-in goes on
-# frappe-bench.service. Once the VM is cut over, it goes on each unit that runs Python (the same
-# files as infra/docs/test-environment.md step 5), and the honcho-era drop-in is taken away,
-# because `install_bench_units.sh --check` calls it a BLOCKER. Files are written only when they
-# differ, then one daemon-reload before the start below. (No brace-style shell variables here: this file is a Terraform templatefile.)
-ARROW_LINE="Environment=ARROW_DEFAULT_MEMORY_POOL=system"
-ARROW_HONCHO_DROPIN=/etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf
-ARROW_CHANGED=0
-ARROW_UNITS=""
-if [ -f /etc/systemd/system/frappe-bench.service ] && grep -qF "$UNITS_MARKER" /etc/systemd/system/frappe-bench.service; then
-  ARROW_UNITS="frappe-bench-frappe-web frappe-bench-frappe-schedule frappe-bench-frappe-short-worker@ frappe-bench-frappe-long-worker@"
-  if [ -f "$ARROW_HONCHO_DROPIN" ]; then
-    rm -f "$ARROW_HONCHO_DROPIN" && ARROW_CHANGED=1
-  fi
-elif [ -f /etc/systemd/system/frappe-bench.service ]; then
-  ARROW_UNITS="frappe-bench"
-fi
-for ARROW_UNIT in $ARROW_UNITS; do
-  ARROW_FILE="/etc/systemd/system/$ARROW_UNIT.service.d/arrow-memory-pool.conf"
-  if ! grep -qxF "$ARROW_LINE" "$ARROW_FILE" 2>/dev/null; then
-    mkdir -p "/etc/systemd/system/$ARROW_UNIT.service.d"
-    printf '[Service]\n%s\n' "$ARROW_LINE" > "$ARROW_FILE" && ARROW_CHANGED=1
-  fi
-done
-if [ "$ARROW_CHANGED" = 1 ]; then
-  echo "[$(date)] pyarrow memory-pool drop-ins now on: $ARROW_UNITS"
-  systemctl daemon-reload || true
 fi
 
 # ── Start the bench (while held: only its Redis) ─────────

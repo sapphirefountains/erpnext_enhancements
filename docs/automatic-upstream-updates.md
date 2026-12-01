@@ -134,6 +134,10 @@ Cloud Scheduler (45 2 * * 2-5, America/Denver, no retries)
   check against prod as it stands. It does not check the topic or the scheduler:
   `gcloud builds triggers run` starts the trigger directly. The turn-on steps therefore also run the
   scheduler job once with the switch off, and a build must start and end SKIPPED.
+- One override names a function upstream never had: `make_project` in ERPNext's `opportunity.py`.
+  Frappe consults `override_whitelisted_methods` before it imports anything, so the override serves
+  that path on its own. The report only notes it (a function missing before and after is not a flag).
+
 ## The follow-up (v1.868.0): the second review's items
 
 - **A. Crash loops.**
@@ -158,13 +162,42 @@ Cloud Scheduler (45 2 * * 2-5, America/Denver, no retries)
   from the script.
 - **G.**
   - The health check's wording covers honcho and `bench serve` as well as gunicorn.
-  - `ARROW_DEFAULT_MEMORY_POOL=system` is written by the startup script on every boot: per unit once
-    the VM is cut over, on `frappe-bench.service` before that.
+  - `ARROW_DEFAULT_MEMORY_POOL=system` is in every production unit, so the gunicorn cutover keeps
+    it. Under honcho the startup script keeps Nik's drop-in on `frappe-bench.service`, and
+    `install_bench_units.sh --rollback` writes it back.
   - The ATTENTION text names the button that works.
 - **Advisable, done.** The build runs as its own service account, `sa-upstream-auto-build`, with only
   what it needs. Whether a user-specified account needs the repository read-token role is not proven;
   it is granted, and `upstream_auto_build_sa = false` falls back to the provisioner.
 
-- One override names a function upstream never had: `make_project` in ERPNext's `opportunity.py`.
-  Frappe consults `override_whitelisted_methods` before it imports anything, so the override serves
-  that path on its own. The report only notes it (a function missing before and after is not a flag).
+## The third review (2026-12-01), fixed in the same release
+
+- **The check before prod keeps each problem's kind.** A crash loop or local changes found after the
+  test stage end ATTENTION, as at the start, not SKIPPED with no email.
+- **A stale mark no longer stops every run.** The `started` mark names the commits the update started
+  from and the backup taken before it. Code back on those commits with a database that agrees is a
+  restore; a Succeeded record with code and database at the tags is a finish. Anything else settled
+  by hand: `bench_update.sh clear-mark`.
+- **The first backup survives retries.** prune never removes the backup an unfinished update's mark
+  names, and a re-run keeps the first attempt's commits and backup in the mark. The record keeps the
+  first backup and lists the latest beside it, and keeps the first attempt's commits.
+- **Only a decision made with the failure known re-runs it.** The automation must have started that
+  update (the record's start lies just before the mark), or a person pressed Approve or Retry after
+  it. An approval given before the manual trigger's failed run is not one. The record's times are the
+  site's clock; the mark is UTC; the offset is read from the site's clock against the build's.
+- **Retry of prod's interrupted update goes without the test stage**, so it is one press and one night
+  even while the test VM is down. The test stage ran (or Approve waived it) when the update started,
+  and the test VM cannot reproduce prod's half-finished state.
+- **The cutover keeps pyarrow's allocator.** Every unit in `infra/configs/systemd/` carries
+  `Environment=ARROW_DEFAULT_MEMORY_POOL=system`; `production-web-tier.md` step 6 removes the honcho
+  drop-in once the old unit is stopped, and `--rollback` writes it back. The startup script removes a
+  leftover one before its refresh of the units, which would refuse it.
+- **A build that fails before the script runs alerts.** A third condition matches any failed build of
+  this trigger (severity ERROR, or a line starting `ERROR: `). Unverified until it first fires.
+- **The Cloud Build service agent** gets `iam.serviceAccountUser` on the build's account only, as
+  `iam.tf` gives it on the provisioner. Not yet proven necessary.
+- **Smaller:** the health call's budget is 1100 s (the worst case is about 1020 s); prod also needs
+  300 s for the records after its health check; the build's start time is read inside the run's error
+  handling and keeps Cloud Build's nanoseconds; every unit is reported, and any automatic restart since
+  the update's own restart fails the watch; a VM script older than main says so; the turn-on steps
+  say what a scheduler run right after the dry run prints.

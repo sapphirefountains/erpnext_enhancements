@@ -876,6 +876,28 @@ class BackupTests(_ScratchBench):
 		self.assertTrue(self.lock.is_file())
 		self.assertEqual(stat.S_IMODE(self.lock.stat().st_mode), 0o600)
 
+	def test_retention_spares_the_backup_an_unfinished_update_names(self):
+		# Review 3 of #1541: deploys share this directory, and each prunes to KEEP.
+		self.root.mkdir()
+		first = "20200101T000000Z"
+		for name in [first] + [f"2021010{i}T000000Z" for i in range(1, _script_keep() + 1)]:
+			(self.root / name).mkdir()
+			(self.root / name / "x-database.sql.gz").write_text("old")
+		mark = self.bench / "upstream-auto" / "upstream-state"
+		mark.parent.mkdir()
+		mark.write_text(f"started v16.2.0 v16.2.0 20200101T000100Z {'a' * 40} {'b' * 40} {first}\n")
+		result = self.run_script("backup")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn(f"keeping {first}: the backup from before an unfinished update", result.stdout)
+		self.assertIn(first, self.runs())
+		self.assertEqual(len(self.runs()), _script_keep() + 1)
+		# Once that update finished, it is an old backup like any other.
+		mark.write_text("finished v16.2.0 v16.2.0 20200101T000200Z\n")
+		time.sleep(1.1)  # the next backup's directory is named to the second
+		self.assertEqual(self.run_script("backup").returncode, 0)
+		self.assertNotIn(first, self.runs())
+		self.assertEqual(len(self.runs()), _script_keep())
+
 	def test_retention_runs_only_after_a_good_backup(self):
 		self.root.mkdir()
 		for i in range(7):
@@ -1849,9 +1871,32 @@ class UpstreamTests(_ScratchBench):
 		self.assertIn(str(self.root / run), result.stderr)
 		self.assertIn(f"frappe was at commit {self.old['frappe']}", result.stderr)
 		self.assertNotIn("build", self.call_log())
-		# Switched and never finished: the mark says so, for the automatic update's next run.
+		# Switched and never finished: the mark says so, for the automatic update's next run, with
+		# the way back: the commits it started from and the backup taken before it.
 		mark = (self.bench / "upstream-auto" / "upstream-state").read_text().split()
 		self.assertEqual(mark[:3], ["started", "v16.2.0", "v16.2.0"])
+		self.assertEqual(mark[4:], [self.old["frappe"], self.old["erpnext"], run])
+
+	def test_a_run_again_over_an_unfinished_update_keeps_its_first_way_back(self):
+		# Review 3 of #1541: each run takes a backup and prunes to KEEP, and a re-run's own
+		# "before" is the half-finished state. The first attempt's commits and backup must stay.
+		mark_file = self.bench / "upstream-auto" / "upstream-state"
+		self.assertEqual(self.run_script("upstream", "v16.2.0", "v16.2.0", STUB_FAIL="--site all migrate").returncode, 1)
+		(first,) = self.runs()
+		time.sleep(1.1)  # the next backup's directory is named to the second
+		result = self.run_script("upstream", "v16.2.0", "v16.2.0", STUB_FAIL="--site all migrate")
+		self.assertEqual(result.returncode, 1)
+		self.assertIn("keeping its first attempt's commits and backup", result.stdout)
+		mark = mark_file.read_text().split()
+		self.assertEqual(mark[4:], [self.old["frappe"], self.old["erpnext"], first])
+		# Restored onto the commits it started from: a fresh start marks its own.
+		for app in ("frappe", "erpnext"):
+			self.git(self.bench / "apps" / app, "checkout", "-q", "--detach", self.old[app])
+		time.sleep(1.1)
+		self.assertEqual(self.run_script("upstream", "v16.2.0", "v16.2.0", STUB_FAIL="--site all migrate").returncode, 1)
+		mark = mark_file.read_text().split()
+		self.assertEqual(mark[4:6], [self.old["frappe"], self.old["erpnext"]])
+		self.assertEqual(mark[6], self.runs()[-1])
 
 
 #: `sudo` as the deploy's remote command uses it: `-u <user>` is dropped and, like the real one,

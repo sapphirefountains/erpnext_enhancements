@@ -69,6 +69,12 @@ There are three deliberate departures from a bare bench:
   alone, frappe would see one worker and allow one PDF render at a time across the site. The
   unit asks the config file for the number (run as a script, it prints it).
 - **The worker class is gunicorn's default, `sync`**, as bench leaves it.
+- **Every unit carries `ARROW_DEFAULT_MEMORY_POOL=system`**, pyarrow's allocator setting that ended
+  the 2026-12-01 crash loop. Under honcho it is a drop-in on `frappe-bench.service`
+  (`frappe-bench.service.d/arrow-memory-pool.conf`, which Nik wrote by hand and the startup script
+  keeps). That drop-in is what `--check` calls a BLOCKER at step 3. Step 6 removes it once the old
+  unit is stopped, and the units carry the setting from the moment they start. `--rollback` writes
+  it back.
 
 [`infra/configs/install_bench_units.sh`](../configs/install_bench_units.sh) installs the units
 and the gunicorn config, checks the prerequisites (`--check`) and rolls back (`--rollback`). It
@@ -336,8 +342,12 @@ Every line should read `ok`, including `node vXX (frappe needs >= 24)`, `nginx p
   - `node` missing from the units' PATH happens, for example, when node was installed with nvm.
     Note where `which node` points as frappe.
   - A `.env`, a Procfile environment prefix, a drop-in or an old node each name what they found.
+  - **The one BLOCKER that is expected:** a drop-in named `arrow-memory-pool.conf` that holds
+    `Environment=ARROW_DEFAULT_MEMORY_POOL=system` and nothing else (`cat` it). Leave it for now.
+    Step 6 removes it, once the old unit is stopped: removed now, a deploy that restarted the old
+    unit before the cutover would start the development server without it.
 
-  Send Claude the output.
+  For anything else, send Claude the output.
 - **A `WARNING` line.** For a different node than the Procfile's, or anything about nginx, stop
   and send Claude the output (and `sudo nginx -T` for nginx).
 - **The `gunicorn:` line** shows the worker count it will run with. On **beta** (2 vCPUs, 8
@@ -368,9 +378,18 @@ sudo ss -ltnp | grep -E ':(8000|9000|11000|13000)\b' || echo "all four ports are
 
 ### 6. Install (you)
 
+First the honcho-era pyarrow drop-in, if step 3 named it: every new unit carries the same setting
+itself, and the install refuses while the drop-in is there. Then the install:
+
 ```bash
+cat /etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf
+sudo rm /etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf
+sudo systemctl daemon-reload
 sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_bench_units.sh
 ```
+
+The `cat` should show only `[Service]` and `Environment=ARROW_DEFAULT_MEMORY_POOL=system`. If it
+shows anything else, stop and send Claude the output.
 
 It saves the old unit to `/var/backups/frappe-bench.service.pre-gunicorn` and ends with
 `next: sudo systemctl start frappe-bench`.
@@ -404,6 +423,8 @@ sudo journalctl -u 'frappe-bench-*' --since '-10 min' -p warning --no-pager | ta
 - **The `pgrep`** must print the "good" line. The development server's own process is `python
   -m frappe.utils.bench_helper frappe serve`, hence the pattern.
 - **The journal:** quiet, or nothing beyond startup noise.
+- **pyarrow's allocator:** `systemctl show frappe-bench-frappe-web -p Environment` lists
+  `ARROW_DEFAULT_MEMORY_POOL=system` beside `PATH`.
 
 ### 9. Verify from outside (from your PC, Git Bash)
 
@@ -452,6 +473,8 @@ pgrep -af 'frappe serve|bench serve' | head -n 2
 The last command should show the development server again. The rollback:
 
 - puts the saved unit back (`/var/backups/frappe-bench.service.pre-gunicorn`);
+- writes pyarrow's drop-in on it again (`frappe-bench.service.d/arrow-memory-pool.conf`), the same
+  two lines Nik wrote, so the development server is not back on the allocator that crashed it;
 - removes the new units;
 - leaves the backup in place, so a later install still finds it.
 
@@ -483,7 +506,9 @@ it. Until that runs, a reboot runs the **old** script.
   got far so far. Nothing stops it from getting further on a later boot, installing supervisor,
   and starting a second copy of every process.
 - **What the new script does instead:**
-  - refreshes cut-over units on every boot;
+  - refreshes cut-over units on every boot, after removing the honcho-era pyarrow drop-in that
+    the refresh would refuse;
+  - keeps that drop-in on a VM still on honcho;
   - leaves a VM that has not been cut over on its old unit;
   - generates nginx's frappe block only when `nginx -T` shows none loaded, and unlinks it again
     if it fails `nginx -t`.

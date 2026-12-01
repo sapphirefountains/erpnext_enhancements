@@ -83,6 +83,17 @@ resource "google_cloudbuildv2_connection_iam_member" "upstream_auto_builder_read
   member   = "serviceAccount:${google_service_account.upstream_auto_builder[0].email}"
 }
 
+# The Cloud Build service agent acting as this account, which it does to start the trigger's builds
+# as it: the same grant iam.tf gives it on the provisioner (cloudbuild_service_agent_user), here on
+# this one account only. Not yet proven necessary for a Pub/Sub-started build; without it, such a
+# build would fail before its first step, which the alert's third condition reports.
+resource "google_service_account_iam_member" "upstream_auto_builder_agent_user" {
+  count              = local.upstream_auto_build_sa ? 1 : 0
+  service_account_id = google_service_account.upstream_auto_builder[0].name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:service-${module.project.number}@gcp-sa-cloudbuild.iam.gserviceaccount.com"
+}
+
 resource "google_pubsub_topic" "upstream_auto" {
   count   = local.upstream_auto_enabled ? 1 : 0
   project = module.project.project_id
@@ -185,6 +196,19 @@ resource "google_monitoring_alert_policy" "upstream_auto" {
     }
   }
 
+  # Any build of this trigger that failed, whatever the reason: one that cannot fetch its source,
+  # read the deploy key or act as its account fails before the script writes its line, and every
+  # night would end so in silence. Cloud Build marks a failed build's last lines as errors; the
+  # text match covers a log that carries no severity. A night that ended ATTENTION or FAILED fires
+  # this too, inside the same 300 s notification window. Not yet seen on one of ours: check it the
+  # first time it fires.
+  conditions {
+    display_name = "An app-upstream-auto build failed"
+    condition_matched_log {
+      filter = "resource.type=\"build\" AND resource.labels.build_trigger_id=\"${google_cloudbuild_trigger.upstream_auto[0].trigger_id}\" AND (severity>=ERROR OR textPayload=~\"^ERROR: \")"
+    }
+  }
+
   alert_strategy {
     notification_rate_limit {
       period = "300s"
@@ -196,6 +220,6 @@ resource "google_monitoring_alert_policy" "upstream_auto" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "The automatic Frappe/ERPNext update (Cloud Build trigger app-upstream-auto) ended FAILED or ATTENTION, or Cloud Build stopped it. Open the build log; the last line says why. On FAILED, the Platform Update record in ERPNext has the backup directory and the commits each app was on. infra/README.md, section 13, \"Automatic updates\", says what to do."
+    content   = "The automatic Frappe/ERPNext update (Cloud Build trigger app-upstream-auto) ended FAILED or ATTENTION, failed before it could say why, or Cloud Build stopped it. Open the build log; the last line says why. On FAILED, the Platform Update record in ERPNext has the backup directory and the commits each app was on. infra/README.md, section 13, \"Automatic updates\", says what to do."
   }
 }

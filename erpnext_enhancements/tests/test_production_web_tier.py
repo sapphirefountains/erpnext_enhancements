@@ -126,6 +126,13 @@ class UnitTests(unittest.TestCase):
 		paths = {name: unit["Service"].get("Environment") for name, unit in self.children.items()}
 		self.assertEqual(len({tuple(p) for p in paths.values()}), 1, paths)
 
+	def test_every_child_carries_pyarrows_allocator(self):
+		# The 2026-12-01 crash loop's fix, which was a hand-made drop-in on the honcho unit: in the
+		# units themselves, the cutover keeps it (review 3 of #1541).
+		for name, unit in self.children.items():
+			self.assertIn("ARROW_DEFAULT_MEMORY_POOL=system", unit["Service"].get("Environment"), name)
+		self.assertNotIn("Environment", self.units[UMBRELLA]["Service"])
+
 	def test_nothing_runs_the_development_server(self):
 		for name in self.units:
 			code = _code((UNITS_DIR / name).read_text(encoding="utf-8"))
@@ -514,8 +521,22 @@ class InstallerTests(unittest.TestCase):
 		result = self.run_installer("--rollback")
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertEqual((self.systemd / UMBRELLA).read_text(), self.OLD_UNIT)
-		self.assertEqual(sorted(p.name for p in self.systemd.iterdir()), [UMBRELLA])
+		self.assertEqual(sorted(p.name for p in self.systemd.iterdir()), [UMBRELLA, f"{UMBRELLA}.d"])
+		# honcho's processes get pyarrow's allocator back: the same two lines Nik wrote by hand.
+		self.assertEqual(
+			(self.systemd / f"{UMBRELLA}.d" / "arrow-memory-pool.conf").read_text(),
+			"[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n",
+		)
 		self.assertIn("next:    sudo systemctl start frappe-bench", result.stdout)
+
+	def test_the_pyarrow_drop_in_is_named_as_the_one_blocker_the_units_cover(self):
+		dropins = self.systemd / f"{UMBRELLA}.d"
+		dropins.mkdir()
+		(dropins / "arrow-memory-pool.conf").write_text("[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n")
+		result = self.run_installer("--check")
+		self.assertNotEqual(result.returncode, 0)
+		self.assertIn("every unit already carries", result.stdout)
+		self.assertIn("production-web-tier.md, step 6", result.stdout)
 
 	def test_rollback_without_a_backup(self):
 		result = self.run_installer("--rollback")

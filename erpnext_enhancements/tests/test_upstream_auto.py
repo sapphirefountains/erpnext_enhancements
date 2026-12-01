@@ -634,6 +634,8 @@ class FakeRunner:
 			return 0, json.dumps(self.s["ongoing"] if "--ongoing" in args else self.s["recent"])
 		if args[:3] == ["gcloud", "builds", "describe"]:
 			self.test.assertIn("--format=value(startTime)", args)
+			if self.s["build_start"] == "raise":
+				raise OSError("gcloud is not installed")
 			return (0, self.s["build_start"] + "\n") if self.s["build_start"] else (1, "ERROR: not found\n")
 		if args[:4] == ["gcloud", "compute", "instances", "describe"]:
 			return 0, self.s["vm_status"].get(args[4], "NOT_FOUND") + "\n"
@@ -700,6 +702,7 @@ class FakeRunner:
 			"dirty": later.get("dirty", self.s["dirty"]),
 			"units": later.get("units", self.s["units"]),
 			"upstream": later.get("upstream", self.s["upstream"]),
+			"apps_commits": None,
 			"versions": {
 				"frappe": frappe,
 				"erpnext": erpnext,
@@ -708,6 +711,9 @@ class FakeRunner:
 				**self.s["code_versions"],
 			},
 		}
+		del bench["apps_commits"]
+		if bench["units"] is None:  # bench_update.sh from before the units were reported
+			del bench["units"]
 		site = {
 			"kind": "site",
 			"now": self.s["site_now"],
@@ -743,10 +749,10 @@ class FakeRunner:
 		assets = {"kind": "assets", **self.s["assets"]}
 		settled = [{"unit": "frappe-bench.service", "active": "active", "restarts": 0, "active_for_s": 200}]
 		watch = self.s["watch"] or {"before": settled, "after": [dict(settled[0], active_for_s=500)]}
-		units = {"kind": "units", "watched_s": 300, **watch}
+		units = {"kind": "units", "watched_s": 300, **(watch if watch != "missing" else {})}
 		items = (
 			(web, assets, {"kind": "health", **site})
-			if down
+			if down or watch == "missing"
 			else (web, units, assets, {"kind": "health", **site})
 		)
 		return 0, "".join(u.MARKER + json.dumps(item) + "\n" for item in items)
@@ -1062,16 +1068,14 @@ class RunTests(unittest.TestCase):
 			}
 		]
 
-	# 1: a retry after prod switched its code and stopped before its migrate runs upstream again.
-	def test_a_retry_after_a_half_finished_update_runs_upstream_again_with_the_same_tags(self):
+	# 1: code ahead of its database with no mark: nothing says who switched it, so a person finishes it.
+	def test_code_ahead_of_its_database_with_no_mark_is_finished_by_hand(self):
 		half = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
 		db = {"prod-vm": ("16.61.0", "16.60.0")}
 		code, last, runner = self.go(versions=half, db=db, runs=self.approved())
-		self.assertEqual(code, 0, last)
-		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
-		self.assertEqual(runner.records[0]["pair"]["erpnext_from"], "v16.60.0")
-		self.assertEqual(runner.records[0]["pair"]["erpnext_to"], "v16.61.0")
-		self.assertEqual(self.statuses(runner)[-1], "Succeeded")
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn("No mark from `bench_update.sh upstream` says how this happened", last)
+		self.assertIn("finish it by hand with `bench_update.sh upstream v16.61.0 v16.61.0`", last)
 
 	def test_code_and_database_that_disagree_without_a_retry_need_a_person(self):
 		half = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
@@ -1226,6 +1230,24 @@ class RunTests(unittest.TestCase):
 		self.assertIn("ATTENTION frappe-bench.service restarted itself (15 automatic restarts)", last)
 		self.assertIn("journalctl -u frappe-bench.service", last)
 
+	def test_every_crash_looping_unit_is_named(self):
+		loop = [
+			{"unit": "frappe-bench.service", "active": "active", "restarts": 3, "active_for_s": 40},
+			{"unit": "frappe-bench-frappe-web.service", "active": "active", "restarts": 9, "active_for_s": 20},
+		]
+		code, last, runner = self.go(units=loop)
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn("frappe-bench.service restarted itself (3 automatic restarts)", last)
+		self.assertIn("frappe-bench-frappe-web.service restarted itself (9 automatic restarts)", last)
+
+	def test_a_vm_script_older_than_main_says_so(self):
+		code, last, runner = self.go(units=None)
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn("prod's bench_update.sh is older than main", last)
+		code, last, runner = self.go(watch="missing")
+		self.assertEqual((code, runner.updates), (1, ["test-vm"]))
+		self.assertIn("test-vm's bench_update.sh is older than main", last)
+
 	def test_a_bench_restarted_by_hand_recently_only_waits(self):
 		fresh = [{"unit": "frappe-bench.service", "active": "active", "restarts": 0, "active_for_s": 300}]
 		code, last, runner = self.go(units=fresh)
@@ -1253,8 +1275,21 @@ class RunTests(unittest.TestCase):
 			{"unit": "frappe-bench-frappe-web.service", "active": "active", "restarts": 2, "active_for_s": 30}
 		]
 		code, last, runner = self.go(after_test={"units": loop})
+		self.assertEqual((code, runner.updates), (1, ["test-vm"]))
+		self.assertIn("ATTENTION prod not started: frappe-bench-frappe-web.service restarted itself", last)
+		self.assertEqual(self.statuses(runner)[-1], "Queued")
+
+	def test_local_changes_that_appear_during_the_test_stage_need_a_person(self):
+		# Review 3 of #1541: the check before prod downgraded this to SKIPPED, with no email.
+		code, last, runner = self.go(after_test={"dirty": {"erpnext": ["erpnext/hooks.py"], "frappe": []}})
+		self.assertEqual((code, runner.updates), (1, ["test-vm"]))
+		self.assertIn("ATTENTION prod not started: apps/erpnext has changes to tracked files", last)
+
+	def test_a_unit_restarted_by_hand_during_the_test_stage_only_waits(self):
+		fresh = [{"unit": "frappe-bench.service", "active": "active", "restarts": 0, "active_for_s": 120}]
+		code, last, runner = self.go(after_test={"units": fresh})
 		self.assertEqual((code, runner.updates), (0, ["test-vm"]))
-		self.assertIn("prod not started: frappe-bench-frappe-web.service restarted itself", last)
+		self.assertIn("SKIPPED prod not started: frappe-bench.service was restarted 2 min ago", last)
 
 	def test_the_health_watch_fails_on_a_restart(self):
 		before = [{"unit": "frappe-bench.service", "active": "active", "restarts": 0, "active_for_s": 200}]
@@ -1272,6 +1307,16 @@ class RunTests(unittest.TestCase):
 				"after": [dict(before[0], active="activating")],
 			},
 			"could not be read after the update": {"before": before, "after": []},
+			# The update's restart set the count to 0: a unit already at 1 when the watch began
+			# crashed between that restart and the watch.
+			"restarted itself after the update's restart (1 automatic restarts)": {
+				"before": [dict(before[0], restarts=1)],
+				"after": [dict(before[0], restarts=1, active_for_s=500)],
+			},
+			"restart count or uptime could not be read after the update": {
+				"before": before,
+				"after": [dict(before[0], active_for_s=-1)],
+			},
 		}
 		for words, watch in cases.items():
 			with self.subTest(words):
@@ -1280,7 +1325,9 @@ class RunTests(unittest.TestCase):
 				self.assertIn(words, last)
 
 	def test_the_health_call_has_time_for_the_watch(self):
-		self.assertGreaterEqual(u.HEALTH_BUDGET_S, 300 + 36 * 5 + 120)
+		# The worst case of `health`: 36 pings of up to 10 s with 5 s between, the 300 s watch, the
+		# ping and /login again (10 s and 30 s), the bundle (20 s), and ssh plus `bench execute`.
+		self.assertGreaterEqual(u.HEALTH_BUDGET_S, 36 * (10 + 5) + 300 + 10 + 30 + 20 + 120)
 		source = (INFRA / "upstream_auto.py").read_text(encoding="utf-8")
 		self.assertIn("frappe_command(subcommand), echo=False, timeout=HEALTH_BUDGET_S", source)
 
@@ -1298,18 +1345,91 @@ class RunTests(unittest.TestCase):
 			"No Platform Update names that pair: finish it by hand with `bench_update.sh upstream v16.61.0 v16.61.0`",
 			last,
 		)
+		self.assertIn("run `bench_update.sh clear-mark` on prod", last)
 
-	def test_a_retry_of_a_late_failure_reruns_upstream_with_the_records_pair(self):
-		marker = {"phase": "started", "frappe": "v16.61.0", "erpnext": "v16.61.0", "at": "20261201T094600Z"}
-		done = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
-		runs = self.approved(
-			frappe_from="v16.61.0", erpnext_from="v16.60.0", first_started_on="2026-11-30 02:50:00"
+	# The night before, at 02:40 site time (09:40 UTC), this automation started the update, and
+	# `upstream` marked it at 09:46 UTC on prod. Prod's mark names the commits it started from.
+	MARK = {
+		"phase": "started",
+		"frappe": "v16.61.0",
+		"erpnext": "v16.61.0",
+		"at": "20261130T094600Z",
+		"was_frappe": "c" * 40,
+		"was_erpnext": "d" * 40,
+		"backup": "20261130T094500Z",
+	}
+	DONE = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
+
+	def late(self, **extra):
+		return self.approved(
+			frappe_from="v16.61.0",
+			erpnext_from="v16.60.0",
+			first_started_on="2026-11-30 02:40:00",
+			started_on="2026-11-30 02:40:00",
+			**extra,
 		)
-		code, last, runner = self.go(upstream=marker, versions=done, runs=runs)
+
+	def test_a_retry_of_a_late_failure_reruns_upstream_on_prod_with_the_records_pair(self):
+		code, last, runner = self.go(upstream=self.MARK, versions=self.DONE, runs=self.late())
 		self.assertEqual(code, 0, last)
-		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
+		# No test stage: it ran when this update started, and cannot reproduce prod's state.
+		self.assertEqual(runner.updates, ["prod-vm"])
 		self.assertEqual(runner.records[0]["pair"]["erpnext_from"], "v16.60.0")
+		self.assertIn("finishes prod's interrupted update", runner.records[0]["fields"]["test_result"])
 		self.assertEqual(self.statuses(runner)[-1], "Succeeded")
+
+	def test_a_retry_of_prods_interrupted_update_goes_with_the_test_vm_down(self):
+		# Review 3 of #1541: Retry sets without_test=0, and TEST NOT_FOUND held it for a second press.
+		code, last, runner = self.go(
+			upstream=self.MARK,
+			versions=self.DONE,
+			runs=self.late(without_test=0),
+			vm_status={"test-vm": "NOT_FOUND", "prod-vm": "RUNNING"},
+		)
+		self.assertEqual((code, runner.updates), (0, ["prod-vm"]), last)
+		self.assertEqual(self.statuses(runner)[-1], "Succeeded")
+
+	def test_an_approval_given_before_someone_elses_run_failed_reruns_nothing(self):
+		# Approved (without test) at 03:00 site time on 11-29, never started by this automation; the
+		# manual trigger ran the pair on 11-30 and failed after the switch.
+		runs = self.approved(
+			frappe_from="v16.61.0",
+			erpnext_from="v16.60.0",
+			without_test=1,
+			approved_on="2026-11-29 03:00:00",
+		)
+		code, last, runner = self.go(upstream=self.MARK, versions=self.DONE, runs=runs)
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn("was approved before that update stopped, and this automation did not start it", last)
+		self.assertIn("bench_update.sh clear-mark", last)
+
+	def test_an_old_automation_start_is_not_this_update(self):
+		runs = self.approved(started_on="2026-11-28 02:40:00", approved_on="2026-11-28 08:00:00")
+		code, last, runner = self.go(upstream=self.MARK, versions=self.DONE, runs=runs)
+		self.assertEqual((code, runner.updates), (1, []))
+
+	def test_an_approval_after_the_failure_reruns_it(self):
+		# 08:00 site time on 11-30 is 15:00 UTC, after the 09:46 UTC mark: a person decided knowing.
+		runs = self.approved(frappe_from="v16.61.0", erpnext_from="v16.60.0", approved_on="2026-11-30 08:00:00")
+		code, last, runner = self.go(upstream=self.MARK, versions=self.DONE, runs=runs)
+		self.assertEqual((code, runner.updates), (0, ["prod-vm"]), last)
+
+	def test_a_restored_update_leaves_a_stale_mark_that_does_not_stop_the_run(self):
+		# Restored by hand onto the commits the mark names (the stand-in's prod is on a*40/b*40),
+		# with the database restored too: code and database agree.
+		mark = dict(self.MARK, was_frappe="a" * 40, was_erpnext="b" * 40)
+		code, last, runner = self.go(upstream=mark)
+		self.assertEqual((code, runner.updates), (0, ["test-vm", "prod-vm"]), last)
+		# Restored onto other commits: the mark stands, and the text says how to clear it.
+		code, last, runner = self.go(upstream=self.MARK)
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertIn("run `bench_update.sh clear-mark` on prod", last)
+
+	def test_a_finish_whose_mark_was_not_written_does_not_stop_the_run(self):
+		succeeded = self.approved(status="Succeeded")
+		code, last, runner = self.go(upstream=self.MARK, versions=self.DONE, runs=succeeded)
+		self.assertEqual((code, runner.updates), (0, []), last)
+		self.assertIn("DONE up to date: frappe 16.61.0, erpnext 16.61.0", last)
 
 	def test_the_attention_text_names_the_button_that_works(self):
 		marker = {"phase": "started", "frappe": "v16.61.0", "erpnext": "v16.61.0", "at": "20261201T094600Z"}
@@ -1367,6 +1487,19 @@ class RunTests(unittest.TestCase):
 	def test_an_unreadable_build_start_counts_from_now(self):
 		code, last, runner = self.go(build_start="")
 		self.assertEqual(runner.updates, ["test-vm", "prod-vm"])
+
+	def test_cloud_builds_start_time_keeps_its_nanoseconds(self):
+		self.assertEqual(
+			u.parse_time("2026-12-01T09:44:50.123456789Z"),
+			dt.datetime(2026, 12, 1, 9, 44, 50, 123456, tzinfo=UTC),
+		)
+		code, last, runner = self.go(build_start="2026-12-01T08:21:30.987654321Z")
+		self.assertIn("of the build's 7800 s are left", last)
+
+	def test_a_start_time_that_raises_still_ends_on_the_line_the_alert_reads(self):
+		code, last, runner = self.go(build_start="raise")
+		self.assertEqual((code, runner.updates), (1, []))
+		self.assertEqual(last, "UPSTREAM-AUTO: ATTENTION OSError: gcloud is not installed")
 
 	def test_the_final_line_is_what_the_alert_watches_for(self):
 		filter_text = SCHEDULE_TF.read_text(encoding="utf-8")
@@ -1465,6 +1598,13 @@ class WiringTests(unittest.TestCase):
 		self.assertRegex(code, r"retry_config \{\s*retry_count = 0\s*\}")
 		self.assertIn('var.deployment_mode == "shared"', code)
 		# The finding this fixes: no identity of ours may run triggers or act as the build's account.
+		# The one actAs here is Cloud Build's own service agent on the build's account (review 3 of
+		# #1541), the grant iam.tf gives it on the provisioner; test_the_build_runs_as_its_own_narrow_
+		# account pins it to that member and that account.
+		agent_grant = code[code.index('resource "google_service_account_iam_member" "upstream_auto_builder_agent_user"') :]
+		agent_grant = agent_grant[: agent_grant.index("\n}\n") + 3]
+		self.assertIn("@gcp-sa-cloudbuild.iam.gserviceaccount.com", agent_grant)
+		rest = code.replace(agent_grant, "")
 		for granted in (
 			"cloudbuild.builds.editor",
 			"serviceAccountUser",
@@ -1473,7 +1613,7 @@ class WiringTests(unittest.TestCase):
 			"roles/owner",
 			"roles/editor",
 		):
-			self.assertNotIn(granted, code)
+			self.assertNotIn(granted, rest)
 		project = PROJECT_TF.read_text(encoding="utf-8")
 		self.assertIn('["cloudscheduler.googleapis.com", "pubsub.googleapis.com"]', project)
 		self.assertIn("local.upstream_auto_apis,", project)
@@ -1491,8 +1631,16 @@ class WiringTests(unittest.TestCase):
 				"roles/logging.logWriter",
 				"roles/secretmanager.secretAccessor",
 				"roles/cloudbuild.readTokenAccessor",
+				"roles/iam.serviceAccountUser",
 			},
 		)
+		# serviceAccountUser goes to Cloud Build's service agent on this one account, as iam.tf
+		# gives it on the provisioner, and to nothing else.
+		grant = code[code.index('resource "google_service_account_iam_member" "upstream_auto_builder_agent_user"') :]
+		grant = grant[: grant.index("\n}\n")]
+		self.assertIn("service_account_id = google_service_account.upstream_auto_builder[0].name", grant)
+		self.assertIn("@gcp-sa-cloudbuild.iam.gserviceaccount.com", grant)
+		self.assertEqual(code.count('"roles/iam.serviceAccountUser"'), 1)
 		self.assertIn("secret_id = google_secret_manager_secret.deploy_ssh_key[0].secret_id", code)
 		self.assertIn(
 			"service_account = local.upstream_auto_build_sa ? google_service_account.upstream_auto_builder[0].id : local.cb_service_account",
@@ -1501,28 +1649,63 @@ class WiringTests(unittest.TestCase):
 		variables = VARIABLES_TF.read_text(encoding="utf-8")
 		self.assertRegex(variables, r'variable "upstream_auto_build_sa" \{[^}]*default     = true')
 
-	def test_the_startup_script_keeps_the_pyarrow_setting(self):
-		"""Review of #1531 (2026-12-01): ARROW_DEFAULT_MEMORY_POOL=system lived only as a hand-made
-		drop-in on prod. The startup script puts it back on every boot: on each production unit that
-		runs Python once the VM is cut over (and takes the honcho-era drop-in away, which the
-		installer's --check calls a BLOCKER), on frappe-bench.service while it still runs honcho."""
+	def arrow_block(self, systemd):
+		"""The startup script's pyarrow block, run against a scratch /etc/systemd/system with a
+		systemctl that only logs. Returns the systemctl calls."""
+		_tool_or_skip(self, shutil.which("bash"), "bash")
 		script = (INFRA / "configs" / "startup_script.sh").read_text(encoding="utf-8")
-		block = script[script.index('ARROW_LINE="Environment=ARROW_DEFAULT_MEMORY_POOL=system"') :]
-		block = block[: block.index('echo "[$(date)] Enabling and starting frappe-bench service"')]
-		self.assertIn(
-			'ARROW_UNITS="frappe-bench-frappe-web frappe-bench-frappe-schedule frappe-bench-frappe-short-worker@ frappe-bench-frappe-long-worker@"',
-			block,
-		)
-		self.assertIn('ARROW_UNITS="frappe-bench"', block)
-		self.assertIn('rm -f "$ARROW_HONCHO_DROPIN"', block)
-		self.assertIn(
-			"ARROW_HONCHO_DROPIN=/etc/systemd/system/frappe-bench.service.d/arrow-memory-pool.conf", block
-		)
-		self.assertIn("systemctl daemon-reload", block)
+		block = script[script.index("# ── pyarrow's allocator") : script.index("# ── Bench processes (systemd)")]
 		self.assertNotIn("${", block, "a Terraform templatefile: no brace-style shell variables")
-		self.assertLess(script.index("ARROW_LINE="), script.index("systemctl start frappe-bench"))
-		for unit in ("frappe-bench-frappe-web", "frappe-bench-frappe-schedule"):
-			self.assertTrue((INFRA / "configs" / "systemd" / f"{unit}.service").exists(), unit)
+		block = block.replace("/etc/systemd/system", str(systemd))
+		stubs = systemd.parent / "stubs"
+		stubs.mkdir(exist_ok=True)
+		log = systemd.parent / "systemctl.log"
+		(stubs / "systemctl").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n')
+		(stubs / "systemctl").chmod(0o755)
+		subprocess.run(
+			["bash", "-c", block],
+			check=True,
+			env={**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"},
+			capture_output=True,
+		)
+		return log.read_text().splitlines() if log.exists() else []
+
+	def test_the_startup_script_keeps_the_pyarrow_setting(self):
+		"""ARROW_DEFAULT_MEMORY_POOL=system lived only as Nik's hand-made drop-in on prod (2026-12-01).
+		Under honcho the startup script keeps that drop-in (same path, same two lines, written only when
+		missing). After the cutover the units carry it, and the honcho-era drop-in goes, before the
+		units' refresh, whose preflight refuses it (review 3 of #1541)."""
+		with tempfile.TemporaryDirectory() as tmp:
+			systemd = Path(tmp) / "systemd"
+			systemd.mkdir()
+			dropin = systemd / "frappe-bench.service.d" / "arrow-memory-pool.conf"
+			# honcho: written, then left alone.
+			(systemd / "frappe-bench.service").write_text("[Service]\nExecStart=/usr/bin/honcho start\n")
+			self.assertEqual(self.arrow_block(systemd), ["daemon-reload"])
+			self.assertEqual(dropin.read_text(), "[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n")
+			self.assertEqual(self.arrow_block(systemd), ["daemon-reload"], "nothing new the second time")
+			# Nik's own file, however he laid it out, is never rewritten.
+			dropin.write_text("# Nik, 2026-12-01\n[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n")
+			self.arrow_block(systemd)
+			self.assertTrue(dropin.read_text().startswith("# Nik"))
+			# cut over: the drop-in goes.
+			(systemd / "frappe-bench.service").write_text("# erpnext_enhancements: production process units\n")
+			calls = self.arrow_block(systemd)
+			self.assertFalse(dropin.exists())
+			self.assertFalse(dropin.parent.exists())
+			self.assertEqual(calls[-1], "daemon-reload")
+		script = (INFRA / "configs" / "startup_script.sh").read_text(encoding="utf-8")
+		self.assertLess(script.index('rm -f "$ARROW_DROPIN"'), script.index('bash "$UNITS_INSTALLER"'))
+		for name in ("frappe-bench-frappe-web", "frappe-bench-frappe-schedule", "frappe-bench-frappe-short-worker@", "frappe-bench-frappe-long-worker@"):
+			unit = (INFRA / "configs" / "systemd" / f"{name}.service").read_text(encoding="utf-8")
+			self.assertIn("\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n", unit, name)
+
+	def test_a_build_that_fails_before_the_script_alerts(self):
+		tf = SCHEDULE_TF.read_text(encoding="utf-8")
+		self.assertIn(
+			'resource.labels.build_trigger_id=\\"${google_cloudbuild_trigger.upstream_auto[0].trigger_id}\\" AND (severity>=ERROR OR textPayload=~\\"^ERROR: \\")',
+			tf,
+		)
 
 	def test_the_build_budget_is_the_build_files(self):
 		self.assertEqual(backup_tests._timeout_s(AUTO_YAML), u.BUILD_TIMEOUT_S)
@@ -1756,11 +1939,43 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 		bench = self.marker_lines(self.run_script("state").stdout)[0]
 		self.assertEqual(
 			bench["upstream"],
-			{"phase": "started", "frappe": "v16.62.0", "erpnext": "v16.62.0", "at": "20261203T094600Z"},
+			{
+				"phase": "started",
+				"frappe": "v16.62.0",
+				"erpnext": "v16.62.0",
+				"at": "20261203T094600Z",
+				"was_frappe": "",
+				"was_erpnext": "",
+				"backup": "",
+			},
+		)
+		marker.write_text(f"started v16.62.0 v16.62.0 20261203T094600Z {'c' * 40} {'d' * 40} 20261203T094500Z\n")
+		bench = self.marker_lines(self.run_script("state").stdout)[0]
+		self.assertEqual(
+			(bench["upstream"]["was_frappe"], bench["upstream"]["was_erpnext"], bench["upstream"]["backup"]),
+			("c" * 40, "d" * 40, "20261203T094500Z"),
 		)
 		marker.write_text('started v16.62.0 "; rm -rf ~ 20261203T094600Z\n')
 		bench = self.marker_lines(self.run_script("state").stdout)[0]
 		self.assertEqual(bench["upstream"], {"phase": "unreadable"})
+
+	def test_clear_mark_moves_the_mark_aside_under_the_run_lock(self):
+		marker = self.bench / "upstream-auto" / "upstream-state"
+		marker.parent.mkdir()
+		marker.write_text("started v16.62.0 v16.62.0 20261203T094600Z\n")
+		handle = self.hold_lock(self.run_lock)
+		result = self.run_script("clear-mark", PRE_MIGRATE_LOCK_WAIT_S="0")
+		self.assertEqual(result.returncode, 1)
+		self.assertTrue(marker.exists(), "never while a deploy or an update runs")
+		handle.close()
+		result = self.run_script("clear-mark")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertFalse(marker.exists())
+		self.assertEqual(
+			(marker.parent / "upstream-state.cleared").read_text(), "started v16.62.0 v16.62.0 20261203T094600Z\n"
+		)
+		self.assertEqual(self.marker_lines(self.run_script("state").stdout)[0]["upstream"], {})
+		self.assertIn("there is no mark to clear", self.run_script("clear-mark").stdout)
 
 	def test_state_reports_every_apps_version(self):
 		extra = self.bench / "apps" / "erpnext_enhancements" / "erpnext_enhancements"

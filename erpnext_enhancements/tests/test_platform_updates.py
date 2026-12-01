@@ -541,6 +541,34 @@ class AgentRecordTests(unittest.TestCase):
 		self.assertEqual(row["first_started_on"], "2026-11-28 02:50:01")
 		self.assertEqual(row["started_on"], "2026-12-01 02:50:00.000000")
 
+	def test_a_retry_keeps_the_first_attempts_way_back(self):
+		# Review 3 of #1541: a re-run's backup is of the half-migrated database, and its "commits
+		# before" are the switched ones. The first attempt's stay; the new backup goes beside them.
+		frappe = _reset()
+		first = {"finished": 1, "backup_dir": "/b/20261130T094500Z", "previous_commits": "erpnext c, frappe d"}
+		self.record({"pair": PAIR, "status": "Failed", "log": "late failure", "fields": first}, self.tmp)
+		again = {"finished": 1, "backup_dir": "/b/20261201T094500Z", "previous_commits": "erpnext x, frappe y"}
+		self.record({"pair": PAIR, "status": "Failed", "log": "again", "fields": again}, self.tmp)
+		row = frappe.store.rows["UPD-16.61.0-16.61.0"]
+		self.assertEqual(
+			row["backup_dir"], "/b/20261130T094500Z (first attempt)\n/b/20261201T094500Z (latest attempt)"
+		)
+		self.assertEqual(row["previous_commits"], "erpnext c, frappe d")
+		# A third attempt keeps the first, and only the latest beside it.
+		third = {"backup_dir": "/b/20261202T094500Z"}
+		self.record({"pair": PAIR, "status": "Running", "log": "third", "fields": third}, self.tmp)
+		self.assertEqual(
+			frappe.store.rows["UPD-16.61.0-16.61.0"]["backup_dir"],
+			"/b/20261130T094500Z (first attempt)\n/b/20261202T094500Z (latest attempt)",
+		)
+
+	def test_state_names_when_a_record_was_approved(self):
+		import inspect
+
+		from erpnext_enhancements.platform_updates import agent
+
+		self.assertIn('"approved_on"', inspect.getsource(agent.state))
+
 	def test_a_dry_run_never_overwrites_a_failed_runs_link_or_report(self):
 		frappe = _reset()
 		frappe.store.rows["UPD-16.61.0-16.61.0"] = {

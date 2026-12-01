@@ -67,9 +67,13 @@ After each VM's update and restart, `bench_update.sh health` asks:
    whose controller fails to import (CLAUDE.md, `remove_orphan_doctypes`), and exits 0 doing it.
 
 `state` also reports `tabInstalled Application`, and the run compares it with the versions the code on
-disk declares. When they disagree, an update switched the code and never finished its migrate. Every run
-then ends ATTENTION until a person settles it. A Retry on that release runs `upstream` again with the
-same tags.
+disk declares, and `upstream`'s own mark (`started` before the switch, `finished` after the build).
+When an update switched the code and never finished, the run ends ATTENTION until a person settles it.
+A Retry on that release runs `upstream` again on prod with the same tags, without the test stage. Only
+a decision made with the failure known does that: the automation started the update, or a person
+pressed Approve or Retry after it. A re-run keeps the first attempt's backup (listed first) and
+commits on the record: those are the way back. A restore onto the commits the mark names is seen as
+one; anything else settled by hand needs `bench_update.sh clear-mark` (infra/README.md, section 13).
 
 ## What this module does not do
 

@@ -21,6 +21,13 @@
 #       already in the database. `upstream` runs this check before its backup and again just
 #       before its migrate; infra/cloudbuild-deploy.yaml runs it before the deploy's backup.
 #
+#   bash bench_update.sh clear-mark
+#       Clears the mark `upstream` leaves in <bench>/upstream-auto/upstream-state (see
+#       mark_upstream), keeping the old line beside it as upstream-state.cleared. Only for a person
+#       who settled an update some other way: restored it from its backup onto other commits than
+#       the ones it started from, or finished it with `bench migrate` and `bench build`. It takes the
+#       bench's run lock, so it never clears the mark of an update that is running.
+#
 #   bash bench_update.sh state
 #   bash bench_update.sh record          (reads one JSON document on standard input)
 #   bash bench_update.sh health <since> [<baseline-until>]
@@ -156,6 +163,7 @@ RECORD_FILE=""
 SWITCHED=0
 declare -A TAGS=() WAS=()
 declare -a NOTES=()
+MARK_PHASE="" MARK_FRAPPE="" MARK_ERPNEXT="" MARK_AT="" MARK_WAS_FRAPPE="" MARK_WAS_ERPNEXT="" MARK_BACKUP=""
 
 say() { printf '%s: %s\n' "$PROG" "$*"; }
 warn() { printf '%s: warning: %s\n' "$PROG" "$*" >&2; }
@@ -169,6 +177,7 @@ usage() {
 usage: bash $PROG backup
        bash $PROG upstream <frappe-tag> <erpnext-tag>    (release tags, for example v16.60.2 v16.60.0)
        bash $PROG redis
+       bash $PROG clear-mark
        bash $PROG state
        bash $PROG record < record.json
        bash $PROG health <since> [<baseline-until>]  (the site's clock, for example 2026-12-01T02:45:00)
@@ -235,11 +244,22 @@ list_runs() {
 
 # Keep the newest $KEEP runs in this script's own directory. Nothing else is looked at. The
 # new backup is already whole when this runs, so an older one that cannot be removed is a
-# warning, not a failed backup.
+# warning, not a failed backup. The backup an unfinished `upstream` names in its mark is kept
+# besides, and does not count among the $KEEP: it is the only copy of the database from before
+# that update, and every retry, and every deploy meanwhile, takes a backup of its own into this
+# same directory.
 prune() {
-	local root=$1 count i
-	local -a runs
-	mapfile -t runs < <(list_runs "$root")
+	local root=$1 count i name keep=""
+	local -a runs=()
+	read_mark
+	if [ "$MARK_PHASE" = started ]; then keep=$MARK_BACKUP; fi
+	while IFS= read -r name; do
+		if [ -n "$keep" ] && [ "$name" = "$keep" ]; then
+			say "keeping $name: the backup from before an unfinished update ($BENCH_DIR/upstream-auto/$UPSTREAM_STATE_NAME)"
+			continue
+		fi
+		runs+=("$name")
+	done < <(list_runs "$root")
 	count=${#runs[@]}
 	for ((i = 0; i < count - KEEP; i++)); do
 		say "removing older pre-migrate backup ${runs[i]}"
@@ -529,20 +549,71 @@ reset_generated() {
 	done
 }
 
-# Mark how far an update got, for `state`: "started <frappe-tag> <erpnext-tag> <UTC>" just before the
-# code is switched, and "finished ..." once the build is done. A started line with no finished one
-# is an update that switched the code and stopped. That holds even when frappe had already stamped
-# the new versions into tabInstalled Application, which it does before after_migrate, before the
-# build and before this script's last steps, so comparing versions alone cannot see it. A marker
-# that cannot be written is a warning, never a failed update.
+# The mark mark_upstream leaves, read into MARK_*: MARK_PHASE is "" when there is none, "unreadable"
+# when the file is not one, and otherwise started or finished, with the pair and the UTC time. A
+# started mark from this script also names the commits that update started from and the backup taken
+# before it (MARK_WAS_*, MARK_BACKUP); one from an older script does not.
+read_mark() {
+	local file=$BENCH_DIR/upstream-auto/$UPSTREAM_STATE_NAME phase="" frappe="" erpnext="" at="" was_f="" was_e="" backup=""
+	MARK_PHASE="" MARK_FRAPPE="" MARK_ERPNEXT="" MARK_AT="" MARK_WAS_FRAPPE="" MARK_WAS_ERPNEXT="" MARK_BACKUP=""
+	[ -f "$file" ] || return 0
+	read -r phase frappe erpnext at was_f was_e backup _ <"$file" || true
+	if ! { [[ $phase =~ ^(started|finished)$ ]] && [[ $frappe =~ $TAG_RE ]] && [[ $erpnext =~ $TAG_RE ]] && [[ $at =~ $RUN_RE ]]; }; then
+		MARK_PHASE=unreadable
+		return 0
+	fi
+	MARK_PHASE=$phase MARK_FRAPPE=$frappe MARK_ERPNEXT=$erpnext MARK_AT=$at
+	if [[ $was_f =~ ^[0-9a-f]{40}$ ]] && [[ $was_e =~ ^[0-9a-f]{40}$ ]]; then
+		MARK_WAS_FRAPPE=$was_f MARK_WAS_ERPNEXT=$was_e
+	fi
+	if [[ $backup =~ $RUN_RE ]]; then MARK_BACKUP=$backup; fi
+	return 0
+}
+
+# Mark how far an update got, for `state`: just before the code is switched,
+#   started <frappe-tag> <erpnext-tag> <UTC> <frappe commit before> <erpnext commit before> <backup run>
+# and "finished <frappe-tag> <erpnext-tag> <UTC>" once the build is done. A started line with no
+# finished one is an update that switched the code and stopped. That holds even when frappe had
+# already stamped the new versions into tabInstalled Application, which it does before after_migrate,
+# before the build and before this script's last steps, so comparing versions alone cannot see it.
+#
+# The commits and the backup are the way back. A run again over the same pair, while the code is
+# still on the switched commits, keeps the first attempt's: its own "before" is the half-finished
+# state, and the first backup is the only copy of the database from before the update (prune spares
+# it). A run that starts from the commits the mark names (the earlier attempt was restored) is a
+# fresh start and marks its own. A mark that cannot be written is a warning, never a failed update.
 mark_upstream() {
-	local dir=$BENCH_DIR/upstream-auto
+	local dir=$BENCH_DIR/upstream-auto line was_f=${WAS[frappe]:-} was_e=${WAS[erpnext]:-} backup=${LAST_BACKUP##*/}
 	if [ ! -d "$dir" ] && ! mkdir -m 700 -- "$dir" 2>/dev/null; then
 		warn "could not create $dir, so this update's progress is not marked"
 		return 0
 	fi
-	printf '%s %s %s %s\n' "$1" "${TAGS[frappe]}" "${TAGS[erpnext]}" "$(date -u +%Y%m%dT%H%M%SZ)" \
-		>"$dir/$UPSTREAM_STATE_NAME" || warn "could not write $dir/$UPSTREAM_STATE_NAME"
+	line="$1 ${TAGS[frappe]} ${TAGS[erpnext]} $(date -u +%Y%m%dT%H%M%SZ)"
+	if [ "$1" = started ]; then
+		read_mark
+		if [ "$MARK_PHASE" = started ] && [ "$MARK_FRAPPE" = "${TAGS[frappe]}" ] && [ "$MARK_ERPNEXT" = "${TAGS[erpnext]}" ] &&
+			[ -n "$MARK_WAS_FRAPPE" ] && { [ "$MARK_WAS_FRAPPE" != "$was_f" ] || [ "$MARK_WAS_ERPNEXT" != "$was_e" ]; }; then
+			say "a run again over an unfinished update: keeping its first attempt's commits and backup as the way back"
+			was_f=$MARK_WAS_FRAPPE was_e=$MARK_WAS_ERPNEXT
+			if [ -n "$MARK_BACKUP" ] && [ -d "${LAST_BACKUP%/*}/$MARK_BACKUP" ]; then backup=$MARK_BACKUP; fi
+		fi
+		line+=" ${was_f:--} ${was_e:--} ${backup:--}"
+	fi
+	printf '%s\n' "$line" >"$dir/$UPSTREAM_STATE_NAME" || warn "could not write $dir/$UPSTREAM_STATE_NAME"
+}
+
+# A person's way to settle a mark by hand (see the header). The old line stays beside it.
+clear_mark() {
+	local file=$BENCH_DIR/upstream-auto/$UPSTREAM_STATE_NAME
+	check_bench
+	acquire_run_lock
+	if [ ! -f "$file" ]; then
+		say "there is no mark to clear ($file)"
+		return 0
+	fi
+	say "clearing the mark: $(head -c 300 -- "$file")"
+	mv -f -- "$file" "$file.cleared" || die "could not move $file aside; nothing was changed"
+	say "cleared; the old line is in $file.cleared"
 }
 
 upstream_failed() {
@@ -708,18 +779,17 @@ units_json() {
 }
 
 # Where the last `upstream` got to, from mark_upstream, as a JSON object ({} when it never ran).
+# Every value has passed read_mark's pattern for it, so none can break the JSON.
 upstream_json() {
-	local file=$BENCH_DIR/upstream-auto/$UPSTREAM_STATE_NAME phase="" frappe="" erpnext="" at=""
-	if [ ! -f "$file" ]; then
-		printf '{}'
-		return 0
-	fi
-	read -r phase frappe erpnext at _ <"$file" || true
-	if [[ $phase =~ ^(started|finished)$ ]] && [[ $frappe =~ $TAG_RE ]] && [[ $erpnext =~ $TAG_RE ]] && [[ $at =~ $RUN_RE ]]; then
-		printf '{"phase":"%s","frappe":"%s","erpnext":"%s","at":"%s"}' "$phase" "$frappe" "$erpnext" "$at"
-	else
-		printf '{"phase":"unreadable"}'
-	fi
+	read_mark
+	case $MARK_PHASE in
+	"") printf '{}' ;;
+	unreadable) printf '{"phase":"unreadable"}' ;;
+	*)
+		printf '{"phase":"%s","frappe":"%s","erpnext":"%s","at":"%s","was_frappe":"%s","was_erpnext":"%s","backup":"%s"}' \
+			"$MARK_PHASE" "$MARK_FRAPPE" "$MARK_ERPNEXT" "$MARK_AT" "$MARK_WAS_FRAPPE" "$MARK_WAS_ERPNEXT" "$MARK_BACKUP"
+		;;
+	esac
 }
 
 # Every app's version as its code declares it (`__version__`), as a JSON object. The run compares
@@ -918,6 +988,10 @@ main() {
 		[ "$#" -eq 1 ] || usage
 		check_bench
 		check_redis "nothing was changed"
+		;;
+	clear-mark)
+		[ "$#" -eq 1 ] || usage
+		clear_mark
 		;;
 	state)
 		[ "$#" -eq 1 ] || usage

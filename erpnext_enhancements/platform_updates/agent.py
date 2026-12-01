@@ -64,6 +64,7 @@ def state():
 						"erpnext_to",
 						"started_on",
 						"first_started_on",
+						"approved_on",
 						"without_test",
 					],
 					order_by="creation desc",
@@ -140,6 +141,7 @@ def _record(payload: dict) -> dict:
 		doc.title = rules.title(pair)
 	if rules.run_may_write(old, dry_run):
 		doc.update(pair)
+		_keep_the_way_back(doc, fields)
 		doc.update(fields)
 	doc.status = new
 	stamp = frappe.utils.now()
@@ -163,6 +165,22 @@ def _record(payload: dict) -> dict:
 	if rules.should_email(old, new, dry_run):
 		emailed = _email(doc, new, pair, dry_run)
 	return {"name": doc.name, "status": new, "emailed": emailed}
+
+
+def _keep_the_way_back(doc, fields: dict) -> None:
+	"""A run again over the same pair must not hide the first attempt's way back. Its backup is
+	the only copy of the database from before the update (bench_update.sh keeps it from being
+	pruned), so it stays, and the new one is added beside it. The commits stay the first
+	attempt's: a re-run over a half-finished update starts from the switched commits, which are
+	no way back."""
+	old_dir, new_dir = (doc.get("backup_dir") or "").strip(), (fields.get("backup_dir") or "").strip()
+	if old_dir and new_dir and new_dir not in old_dir:
+		first = old_dir.split("\n", 1)[0].removesuffix(" (first attempt)")
+		fields["backup_dir"] = f"{first} (first attempt)\n{new_dir} (latest attempt)"
+	elif old_dir and new_dir:
+		fields.pop("backup_dir")
+	if (doc.get("previous_commits") or "").strip() and fields.get("previous_commits"):
+		fields.pop("previous_commits")
 
 
 def _close_superseded(installed, pair: dict, stamp: str) -> None:
