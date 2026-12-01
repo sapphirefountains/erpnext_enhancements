@@ -87,6 +87,8 @@ What now holds, oldest first:
 
 TEST (`beta.erp.sapphirefountains.com`) is restored from a fresh prod backup for the finance UAT. A prod backup carries prod's live integration state: OAuth tokens, Stripe live keys, Plaid tokens, mail accounts and an enabled scheduler. **All of it must be off before anyone uses the site**, and before the scheduler gets a chance to run.
 
+**How, since v1.857.0:** the test VM had been deleted by a Spot preemption, so TEST is rebuilt from prod's own disk snapshots, which makes it a copy of prod's whole bench and database. The procedure is [`infra/docs/test-environment.md`](../../infra/docs/test-environment.md). There, an egress deny-all firewall rule and a held bench stand in for 2.1 (the copy cannot reach anything, and nothing runs, before it is isolated), the snapshots are 2.2, and `infra/isolate_test_copy.py --apply` does 2.3 to 2.8 and prints the machine checks below as one report.
+
 | # | Step | Owner | Machine check |
 |---|---|---|---|
 | 2.1 | Before the restore, set `maintenance_mode 1` and `pause_scheduler 1` in the TEST site's `site_config.json` (`bench --site <test-site> set-config ...`), and stop the TEST bench's background workers. The restore replaces the database, not the site config, so the first scheduler tick after it does nothing; with the workers stopped, nothing the restore enqueues can run either. | Nikolas | Both keys present in TEST's site config; no worker process running on the TEST bench. |

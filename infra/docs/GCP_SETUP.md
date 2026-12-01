@@ -35,10 +35,10 @@ Both LBs: HTTPS termination at edge, HTTP→HTTPS redirect on port 80, Google-ma
 | Backend service | `production-glb-production-vm-backend` (HTTP:80) | `spot-glb-spot-vm-backend` (HTTP:80) |
 | VM name | `production-erpnext-standard-vm` | `test-erpnext-spot-vm` |
 | Zone | `us-east4-a` | `us-central1-a` |
-| Machine type | `n2d-standard-8` (8 vCPU, 32 GB) | `n2d-standard-2` (2 vCPU, 8 GB) |
+| Machine type | `n2d-standard-8` (8 vCPU, 32 GB) | `e2-highmem-2` (2 vCPU, 16 GB) |
 | Boot disk | 50 GB (attached from `prod-erpnext-boot-east4`) | 50 GB (restored from snapshot) |
 | Data disk | 200 GB (attached from `prod-erpnext-data-east4`) | 200 GB (restored from snapshot) |
-| Provisioning | Standard | SPOT (preemptible, delete on term) |
+| Provisioning | Standard | STANDARD during the finance UAT; otherwise SPOT, STOP on preemption |
 | Health | HEALTHY | HEALTHY |
 
 The prod disk sizes are as of 2026-11-30. Terraform attaches those disks but does not own them,
@@ -129,4 +129,7 @@ curl -sI --resolve beta.erp.sapphirefountains.com:443:34.149.67.36 https://beta.
 
 - **Backend protocol** must be `HTTP` (not `HTTPS`). The LB terminates TLS at the edge, sends plain HTTP to the VM
 - **Spot VM snapshots** daily at 02:00 UTC, 7-day retention. Restore by tainting disk resources in test state
+- **The test VM was deleted by a Spot preemption** (2026), because `termination_action` was `DELETE`.
+  It is now `STOP`, and TEST is rebuilt as an isolated copy of prod's snapshots:
+  [test-environment.md](test-environment.md).
 - **State lock** can be forced: `terraform force-unlock <LOCK_ID>`

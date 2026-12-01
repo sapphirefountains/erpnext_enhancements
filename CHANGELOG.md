@@ -7,6 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.857.0] - 2026-12-01
+
+### Added
+- **TEST can be rebuilt as an isolated copy of production.** The December finance UAT (WI-022,
+  cutover runbook section 2) needs TEST restored from prod, and the test VM was gone. The new
+  procedure is [`infra/docs/test-environment.md`](infra/docs/test-environment.md): Nik's ordered
+  steps with a check after each, and the monthly cost up front (about $95-100 while the UAT runs,
+  about $30 with the VM stopped).
+  - **Built from prod's own disk snapshots**, not a fresh install and a backup restore. The copy
+    runs prod's bench, so its versions match prod's exactly (frappe and erpnext 16.61.0 and the
+    app as deployed), with no bench install and no backup transfer. It also tests the restore of
+    prod's daily snapshots, which runbook item 1.3 asks for. New variables `spot_vm_boot_snapshot`
+    and `spot_vm_data_snapshot` name the snapshots for the one apply that builds the disks. They
+    switch off the newest-snapshot lookup, which could otherwise fail the plan.
+  - **`test_vm_isolation` (test state only): nothing leaves the copy, and nothing runs on it,
+    until it is isolated.** It adds an EGRESS deny-all firewall rule, logged, on a tag only the
+    test VM carries, and the VM's module waits for that rule. It also sets the instance metadata
+    attribute `bench-hold=true`. `startup_script.sh` reads that on every boot, stops the bench
+    (systemd starts it at boot) and starts only the two Redis instances. Without the attribute
+    (prod, or a metadata server that does not answer) it behaves as before. Inbound traffic still
+    works: IAP SSH, the load balancer and its health checks.
+  - **Why the copy must be isolated before it boots, not after.** The integration sweep found
+    jobs that act within the hour, not just emails.
+    - QuickBooks' hourly token refresh checks only `realm_id`, not `sync_enabled`, so it would
+      rotate prod's Intuit refresh token.
+    - Stripe's hourly autopay sweep charges saved cards.
+    - Calendar sync keys events on the site name, which the copy shares with prod, so it would
+      rewrite or delete prod's events.
+    - The offsite backup trashes prod's older backups by age.
+    - Accounting Intake moves files out of prod's watched Drive folder.
+    - The Triton gateway texts staff, and `mute_emails` does not stop SMS.
+  - **`infra/isolate_test_copy.py`** switches every integration off, deletes the stored secrets
+    and prints a pass/fail report of runbook 2.3-2.8 (`--check` reads only; `--apply` writes,
+    then re-checks).
+    - What it switches off: 31 switches across 20 settings doctypes. It deletes every Password
+      field on 15 integration Singles, turns off every Email Account and Webhook, deletes unsent
+      Email Queue rows, the OAuth Token Cache and Banks' Plaid tokens, and sets
+      `pause_scheduler`, `mute_emails`, `maintenance_mode` and `host_name`.
+    - **It refuses to run on any machine but `test-erpnext-spot-vm`**, by the GCE metadata
+      server's instance name. The copy keeps prod's site name (`erp.sapphirefountains.com`), so
+      the same command in the wrong SSH window would disconnect production.
+    - **Every write is a plain database write**, so no settings controller's `on_update` can call
+      out mid-isolation. It never calls the app's QuickBooks code, so it can never reach
+      `core.api.disconnect`, which revokes the grant at Intuit, and that grant is prod's.
+    - **Stdlib and frappe only**, so it runs on whatever app version the copy has.
+- **`tests/test_isolate_test_copy.py`**, in its own CI step.
+  - It holds every switch against its DocType's JSON, so a renamed field fails the build rather
+    than the script on the VM.
+  - It fails on any app Single with a Password field that the script neither clears nor keeps
+    for a stated reason (`SECRETS_KEPT`), so a new integration gets a decision.
+  - It runs the script end to end against a fake copy of prod, including the refusal.
+  - It runs the bench-hold block with a stub curl and systemctl, and pins the Terraform.
+
+### Fixed
+- **A Spot preemption deleted the test VM, and nothing noticed.** `infra/configs/spot_vm.yaml`
+  hard-coded `termination_action: "DELETE"`. The disks survived, but the instance did not. Every
+  app deploy since September logged `test-erpnext-spot-vm is NOT_FOUND` and skipped it, because
+  `app-deploy-test` runs with `_ALLOW_SKIP=true`. Beta has answered 503 since: load balancer,
+  certificate and DNS were all fine, with no backend behind them.
+  - The termination action is now `spot_vm_termination_action`, `STOP` by default: a preempted VM
+    stays TERMINATED and restartable.
+  - `spot_vm_provisioning_model` (default `SPOT`) lets TEST run `STANDARD` while finance tests on
+    it. `test.tfvars` does that for the UAT, on an `e2-highmem-2` (16 GB) in place of the
+    `n2d-standard-2` (8 GB).
+- **The test VM's zone is pinned** (`spot_vm_zone = "us-central1-a"`). It used to be "the first
+  UP zone in us-central1", which could move the VM away from its disks and from the instance
+  group the shared load balancer names.
+- **The data-disk snapshot lookup could never find a current snapshot.** It matched
+  `<vm>-data-disk`, the disk's name before the July move to the `-restored` disks. Every snapshot
+  since is of `<vm>-data-restored`, and retention deleted the old ones in July. It now matches
+  `<vm>-data`.
+
+### Notes
+- Prod's next Terraform apply shows its `startup-script` metadata changing in place, for the
+  bench-hold block. Nothing there sets the attribute, so prod boots exactly as before.
+
 ## [1.851.0] - 2026-12-01
 
 ### Added

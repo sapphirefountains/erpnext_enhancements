@@ -108,10 +108,26 @@ elif [ -f "$UNITS_INSTALLER" ]; then
 elif [ -d /home/frappe/frappe-bench ]; then
   echo "[$(date)] WARNING: a bench but no frappe-bench.service and no erpnext_enhancements checkout ($UNITS_INSTALLER); no bench processes were set up"
 fi
+# ── Isolation hold: a TEST copy of production ─────────────
+# A test VM built from prod's disk snapshots boots with prod's database: an enabled
+# scheduler, the workers, and every stored credential. test.tfvars' test_vm_isolation sets
+# the instance metadata attribute bench-hold=true, and also blocks all outbound traffic.
+# With it the bench is stopped (systemd may already have started it at boot) and only its
+# two Redis instances run, because `bench execute` needs the cache, until a person has run
+# infra/isolate_test_copy.py and starts the bench by hand. No attribute -- prod, or a
+# metadata server that does not answer -- means no hold.
+BENCH_HOLD=$(curl -sf -m 5 -H "Metadata-Flavor: Google" \
+  "http://metadata.google.internal/computeMetadata/v1/instance/attributes/bench-hold" 2>/dev/null || true)
 if [ -f /etc/systemd/system/frappe-bench.service ]; then
-  echo "[$(date)] Enabling and starting frappe-bench service"
-  systemctl enable frappe-bench 2>/dev/null || true
-  systemctl start frappe-bench 2>/dev/null || true
+  if [ "$BENCH_HOLD" = "true" ]; then
+    echo "[$(date)] bench-hold=true: stopping the bench and starting only its Redis instances"
+    systemctl stop frappe-bench 2>/dev/null || true
+    systemctl start frappe-bench-redis-cache frappe-bench-redis-queue 2>/dev/null || true
+  else
+    echo "[$(date)] Enabling and starting frappe-bench service"
+    systemctl enable frappe-bench 2>/dev/null || true
+    systemctl start frappe-bench 2>/dev/null || true
+  fi
 fi
 
 # ── Ensure deploy user exists for CI/CD SSH access ──────

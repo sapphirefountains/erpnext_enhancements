@@ -701,6 +701,63 @@ variable "restore_spot_vm_from_snapshot" {
   default     = false
 }
 
+# The test VM's disks are created once and then left alone (ignore_changes on snapshot),
+# so these two only matter when the disks are created or replaced. Setting them builds the
+# test VM from any snapshot, prod's included, instead of the newest one of its own disks.
+# Pass them on the command line for that one apply (infra/docs/test-environment.md); a
+# value left in test.tfvars changes nothing later, but it reads as if it did.
+variable "spot_vm_boot_snapshot" {
+  type        = string
+  description = "Snapshot (name or self link) to create the spot VM's boot disk from. Overrides the newest-snapshot lookup. Only read when the disk is created or replaced."
+  default     = null
+}
+
+variable "spot_vm_data_snapshot" {
+  type        = string
+  description = "Snapshot (name or self link) to create the spot VM's data disk from. Overrides the newest-snapshot lookup. Only read when the disk is created or replaced."
+  default     = null
+}
+
+variable "spot_vm_provisioning_model" {
+  type        = string
+  description = "SPOT for the cheap preemptible VM, STANDARD for one that is never preempted (for example while people test on it)."
+  default     = "SPOT"
+  validation {
+    condition     = contains(["SPOT", "STANDARD"], var.spot_vm_provisioning_model)
+    error_message = "spot_vm_provisioning_model must be SPOT or STANDARD."
+  }
+}
+
+# DELETE is how the test VM disappeared: a Spot preemption deleted the instance, every
+# later deploy logged it NOT_FOUND, and nothing recreated it until someone ran an apply.
+# STOP leaves a TERMINATED instance that one `gcloud compute instances start` brings back.
+variable "spot_vm_termination_action" {
+  type        = string
+  description = "What GCP does to the VM when it preempts a SPOT instance: STOP (keep it, stopped) or DELETE. Ignored for STANDARD."
+  default     = "STOP"
+  validation {
+    condition     = contains(["STOP", "DELETE"], var.spot_vm_termination_action)
+    error_message = "spot_vm_termination_action must be STOP or DELETE."
+  }
+}
+
+# Isolation for a TEST copy of production. A copy boots with prod's database: its scheduler,
+# workers and every stored credential (QuickBooks, Stripe, Plaid, mail, Google, Twilio...).
+# true does two things in the test state:
+#   - an EGRESS deny-all firewall rule on the VM (logged), in place before the VM is
+#     created, so nothing on it can reach the internet, whatever its configuration says;
+#   - the instance metadata attribute bench-hold=true, which startup_script.sh reads on
+#     every boot: it stops the bench and starts only its two Redis instances.
+# Inbound traffic still works (IAP SSH, the load balancer and its health checks): firewall
+# rules are stateful, so replies to an allowed connection are never blocked. A deploy to
+# the VM fails at its first step (git fetch) and changes nothing. Turn it off only after
+# infra/test_copy/isolate_test_copy.py --check reports every line off.
+variable "test_vm_isolation" {
+  type        = bool
+  description = "Test state only: block all outbound traffic from the spot VM and hold its bench at boot, for a fresh copy of production. See infra/docs/test-environment.md."
+  default     = false
+}
+
 variable "iap_tunnel_members" {
   type        = list(string)
   description = "List of members (users/groups/SAs) to grant IAP tunnel access for SSH. Each entry should be in the format 'user:email@example.com' or 'group:group@example.com' or 'serviceAccount:sa@project.iam.gserviceaccount.com'"

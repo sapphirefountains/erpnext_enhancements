@@ -2519,6 +2519,19 @@ jobs:
           python -m pip install "PyYAML~=6.0.2" redis==8.1.0
           python -m pip install --target "$REDIS_CLIENT_AT_FRAPPE_PIN" "redis~=7.1.0"
           python -m unittest erpnext_enhancements.tests.test_pre_migrate_backup -v
+      # TEST as an isolated copy of production (v1.857.0). TEST is rebuilt from prod's disk
+      # snapshots, so it boots with prod's scheduler and credentials; a Spot preemption had
+      # deleted the old one (termination_action DELETE). infra/isolate_test_copy.py switches
+      # every integration off and deletes the stored secrets. Nothing runs it before a person
+      # does, on the copy, so this holds its lists against every DocType's JSON (a renamed field
+      # fails here, not on the VM), fails on any app Single with a Password field the script
+      # neither clears nor keeps for a reason, and runs it end to end against a fake site,
+      # including its refusal on any machine but the test VM. It also runs the startup script's
+      # bench-hold block with a stub curl and systemctl, and pins the Terraform: the egress
+      # lockdown exists only in the test state, the VM waits for it, and nothing says DELETE.
+      # Standard library only; its own step because it shells out.
+      - name: TEST copy isolation (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_isolate_test_copy -v
       # Frappe v16 force-downloads FOUR extensions from /private/files/ and serves everything
       # else inline; frappe's own develop branch widened that list to fourteen. The seven in
       # the gap (.xhtml .svgz .shtml .mhtml .xsl .xslt .swf) are served from OUR origin with a

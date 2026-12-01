@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""Switch off everything a TEST copy of production could do to the outside world, then check it.
+
+A copy of prod's database carries prod's live integration state: an enabled scheduler, the
+QuickBooks grant, Stripe's live key, Plaid, mail accounts, the Google service account, Twilio
+through the Triton gateway, the social accounts. Booted as it is, it would rotate prod's
+QuickBooks refresh token (the hourly refresh checks only ``realm_id``), charge saved cards
+(Stripe's hourly autopay sweep), rewrite or delete prod's calendar events (they are keyed on the
+site name, and a copy keeps prod's), move files out of prod's watched Drive folder, trash prod's
+older offsite backups, text staff and publish social posts. infra/docs/test-environment.md has
+the whole procedure; this script is its isolation step.
+
+Run it ON THE TEST VM, as the frappe user, from the bench's sites directory. Keep the file in
+frappe's home rather than /tmp: Python puts the script's own directory first on sys.path, and
+anyone can write to /tmp.
+
+    sudo -iu frappe
+    cd ~/frappe-bench/sites
+    ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com           # read only
+    ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply   # switch off, re-check
+
+Exit status 0 means every line reads off; 1 means at least one does not; 2 means it refused to run.
+
+It refuses on any machine but the test VM. The copy keeps prod's site name, so the same command
+typed into the wrong SSH window would disconnect production for real; the GCE metadata server's
+instance name is the one thing the two machines cannot share.
+
+Every write is a plain database write (``frappe.db.set_single_value`` and SQL): no settings
+controller runs, so no ``on_update`` can call out while its integration is being switched off.
+For the same reason it never calls the app's QuickBooks code. It does what
+``quickbooks_online.core.utils.clear_oauth_tokens`` does -- forgets the tokens and the realm
+locally -- and never ``core.api.disconnect``, which revokes the grant at Intuit, and that grant is
+prod's.
+
+Stdlib and frappe only, so it runs on whatever app version the copy happens to have.
+"""
+
+import argparse
+import sys
+import urllib.request
+
+#: The test VM. The production VM's name is refused outright, as is any name containing "prod".
+EXPECTED_INSTANCE = "test-erpnext-spot-vm"
+PRODUCTION_INSTANCE = "production-erpnext-standard-vm"
+METADATA_INSTANCE_NAME = "http://metadata.google.internal/computeMetadata/v1/instance/name"
+
+TEST_HOST_NAME = "https://beta.erp.sapphirefountains.com"
+
+#: (doctype, fieldname, safe value, what it does if left on). Checked against each DocType's JSON
+#: by tests/test_isolate_test_copy.py, so a renamed field fails the build instead of this script.
+SWITCHES = (
+	("System Settings", "enable_scheduler", 0, "the scheduler (runbook 2.3)"),
+	(
+		"QuickBooks Online Settings",
+		"realm_id",
+		"",
+		"the hourly token refresh checks only this: it would rotate prod's Intuit refresh token",
+	),
+	("QuickBooks Online Settings", "sync_enabled", 0, "hourly CDC pull and daily attachment mirror"),
+	("QuickBooks Online Settings", "status", "Not Connected", "what the settings page shows"),
+	("Accounting Intake Settings", "intake_enabled", 0, "moves files out of prod's watched Drive folder"),
+	(
+		"Accounting Intake Settings",
+		"qbo_writeback_enabled",
+		0,
+		"creates Bills and Payments in live QuickBooks",
+	),
+	("Stripe Payments Settings", "enabled", 0, "the hourly autopay sweep charges saved cards"),
+	("ERPNext Enhancements Settings", "dunning_enabled", 0, "overdue-invoice emails and retries"),
+	("ERPNext Enhancements Settings", "briefing_enabled", 0, "the Gemini morning briefing"),
+	("Plaid Banking Settings", "plaid_enabled", 0, "hourly balance refresh"),
+	("Plaid Settings", "enabled", 0, "ERPNext's own Plaid link"),
+	("Plaid Settings", "automatic_sync", 0, "ERPNext's own Plaid transaction sync"),
+	("MDM Settings", "provider_mode", "Mock", "device sync; lock, wipe, reboot and patch go to the mock"),
+	("MDM Settings", "miradore_enabled", 0, "Miradore device sync"),
+	("MDM Settings", "action1_enabled", 0, "Action1 sync and token refresh"),
+	("Project Folder Google Drive Settings", "create_customer_folders", 0, "folders in prod's Shared Drive"),
+	(
+		"Project Folder Google Drive Settings",
+		"create_opportunity_folders",
+		0,
+		"folders in prod's Shared Drive",
+	),
+	("Calendar Sync Settings", "enabled", 0, "same site name as prod: rewrites or deletes prod's events"),
+	("Google Settings", "enable", 0, "Frappe's own Google integrations"),
+	("Triton Settings", "gateway_url", "", "every SMS and call; it has no other switch"),
+	("Product Feedback Settings", "paused", 1, "hourly feedback breakdowns through Triton"),
+	("Marketing Settings", "enabled", 0, "publishes due posts to the public social accounts"),
+	("Marketing Settings", "alerts_paused", 1, "the 06:15 marketing alert email"),
+	("Web Store Settings", "enabled", 0, "website store sync"),
+	("Carrier Tracking Settings", "enabled", 0, "FedEx and UPS lookups"),
+	("Offsite Backup Settings", "enabled", 0, "uploads into prod's backup folder nightly"),
+	("Offsite Backup Settings", "retention_days", 0, "0 turns pruning off: it trashes prod's older backups"),
+	("Offsite Backup Settings", "drive_folder_id", "", "Run Backup Now ignores enabled"),
+	("Travel Settings", "google_maps_api_key", "", "billable geocoding and Routes backfills"),
+	("GA4 Settings", "credentials_json", "", "nightly Analytics and Search Console pull"),
+	("SMS Settings", "sms_gateway_url", "", "Frappe's own SMS gateway"),
+)
+
+#: Every Password field on these Singles is deleted. Anyone with the settings page can tick a
+#: switch back on; a credential that is not there reaches nothing. The fields are read from the
+#: site's own meta, so one added after this script was written is covered too.
+SECRET_SINGLES = (
+	"QuickBooks Online Settings",
+	"Accounting Intake Settings",
+	"Stripe Payments Settings",
+	"Plaid Settings",
+	"MDM Settings",
+	"Project Folder Google Drive Settings",
+	"Calendar Sync Settings",
+	"Google Settings",
+	"Triton Settings",
+	"Marketing Connections",
+	"Web Store Settings",
+	"Carrier Tracking Settings",
+	"Training Settings",
+	"Offsite Backup Settings",
+	"Travel Settings",
+)
+
+#: App Singles whose secrets stay, and why. Every app Single with a Password field is in
+#: SECRET_SINGLES or here; the tests fail the build on one that is in neither, so a new
+#: integration gets a decision rather than a free pass.
+SECRETS_KEPT = {
+	"ERPNext Enhancements Settings": "inbound only: Turnstile and the web-lead secret check requests to TEST",
+	"Rental Settings": "inbound only: the key a calendar subscriber presents to read the feed",
+}
+
+#: Doctypes that belong to Frappe or ERPNext rather than this app (the tests skip them when they
+#: hold the list against the app's DocType JSON).
+CORE_DOCTYPES = frozenset({"System Settings", "Google Settings", "Plaid Settings", "SMS Settings"})
+
+#: site_config.json. pause_scheduler stays on for the copy's whole life (runbook 2.9).
+SITE_CONFIG = {
+	"pause_scheduler": 1,
+	"mute_emails": 1,
+	"host_name": TEST_HOST_NAME,
+	"my_work_nudge_disabled": 1,
+	"my_work_escalation_disabled": 1,
+	"my_work_digest_disabled": 1,
+}
+#: Fallback recipients for the offsite-backup watchdog and the security alerts.
+SITE_CONFIG_REMOVE = ("admin_alert_recipients",)
+
+#: (label, count query, fix queries). Each count must read 0 once isolated.
+TABLE_RULES = (
+	(
+		"Email Accounts sending or receiving",
+		"SELECT COUNT(*) FROM `tabEmail Account` WHERE enable_incoming = 1 OR enable_outgoing = 1",
+		("UPDATE `tabEmail Account` SET enable_incoming = 0, enable_outgoing = 0",),
+	),
+	(
+		"Email Account passwords stored",
+		"SELECT COUNT(*) FROM `__Auth` WHERE doctype = 'Email Account'",
+		("DELETE FROM `__Auth` WHERE doctype = 'Email Account'",),
+	),
+	(
+		"Email Queue rows not sent",
+		"SELECT COUNT(*) FROM `tabEmail Queue` WHERE status <> 'Sent'",
+		(
+			"DELETE FROM `tabEmail Queue Recipient` WHERE parent IN "
+			"(SELECT name FROM `tabEmail Queue` WHERE status <> 'Sent')",
+			"DELETE FROM `tabEmail Queue` WHERE status <> 'Sent'",
+		),
+	),
+	(
+		"Webhooks enabled",
+		"SELECT COUNT(*) FROM `tabWebhook` WHERE enabled = 1",
+		("UPDATE `tabWebhook` SET enabled = 0",),
+	),
+	(
+		"OAuth tokens cached (Token Cache)",
+		"SELECT COUNT(*) FROM `tabToken Cache`",
+		(
+			"DELETE FROM `__Auth` WHERE doctype = 'Token Cache'",
+			"DELETE FROM `tabToken Cache`",
+		),
+	),
+	(
+		"Banks holding a Plaid access token",
+		"SELECT COUNT(*) FROM `tabBank` WHERE IFNULL(plaid_access_token, '') <> ''",
+		("UPDATE `tabBank` SET plaid_access_token = NULL",),
+	),
+)
+
+
+class Refused(Exception):
+	"""Raised when the script is not on the test VM."""
+
+
+def fetch_instance_name(timeout=3):
+	"""The GCE instance name, from the metadata server (reachable under any egress lockdown)."""
+	request = urllib.request.Request(METADATA_INSTANCE_NAME, headers={"Metadata-Flavor": "Google"})
+	with urllib.request.urlopen(request, timeout=timeout) as response:
+		return response.read().decode().strip()
+
+
+def instance_guard(name, expected=EXPECTED_INSTANCE):
+	"""Refuse unless ``name`` is the test VM. Raises Refused with the reason."""
+	if not name:
+		raise Refused("could not read this machine's GCE instance name from the metadata server")
+	if name == PRODUCTION_INSTANCE or "prod" in name.lower():
+		raise Refused(f"this is {name!r}: production. Nothing was changed.")
+	if name != expected:
+		raise Refused(f"this is {name!r}, not the test VM {expected!r}. Nothing was changed.")
+
+
+class Isolator:
+	"""Reads (check) and writes (apply) the switches through a frappe-like module."""
+
+	def __init__(self, frappe, site_config_writer=None):
+		self.frappe = frappe
+		self.write_site_config = site_config_writer
+		self.lines = []  # (ok, label, detail)
+
+	# -- helpers -------------------------------------------------------------------------------
+	def _doctype_exists(self, doctype):
+		return bool(self.frappe.db.exists("DocType", doctype))
+
+	def _fieldtype(self, doctype, fieldname):
+		field = self.frappe.get_meta(doctype).get_field(fieldname)
+		return field.fieldtype if field else None
+
+	def _password_fields(self, doctype):
+		return [f.fieldname for f in self.frappe.get_meta(doctype).fields if f.fieldtype == "Password"]
+
+	def _stored_secret(self, doctype, fieldname):
+		rows = self.frappe.db.sql(
+			"SELECT COUNT(*) FROM `__Auth` WHERE doctype = %s AND name = %s AND fieldname = %s",
+			(doctype, doctype, fieldname),
+		)
+		return bool(rows and rows[0][0])
+
+	@staticmethod
+	def _is_off(current, safe):
+		if isinstance(safe, int):
+			try:
+				return int(current or 0) == safe
+			except (TypeError, ValueError):
+				return False
+		return (current or "") == safe
+
+	def _record(self, ok, label, detail=""):
+		self.lines.append((ok, label, detail))
+
+	# -- the three groups ----------------------------------------------------------------------
+	def switches(self, apply):
+		for doctype, fieldname, safe, why in SWITCHES:
+			label = f"{doctype}.{fieldname}"
+			if not self._doctype_exists(doctype):
+				self._record(True, label, "DocType not on this site: nothing to switch off")
+				continue
+			if not self._fieldtype(doctype, fieldname):
+				self._record(False, label, "FIELD MISSING on this site: check it by hand")
+				continue
+			current = self.frappe.db.get_single_value(doctype, fieldname)
+			if apply and not self._is_off(current, safe):
+				self.frappe.db.set_single_value(doctype, fieldname, safe)
+				current = self.frappe.db.get_single_value(doctype, fieldname)
+			ok = self._is_off(current, safe)
+			self._record(ok, label, f"= {current!r}" + ("" if ok else f" (want {safe!r}: {why})"))
+
+	def secrets(self, apply):
+		for doctype in SECRET_SINGLES:
+			if not self._doctype_exists(doctype):
+				self._record(True, f"{doctype} secrets", "DocType not on this site")
+				continue
+			for fieldname in self._password_fields(doctype):
+				if apply and self._stored_secret(doctype, fieldname):
+					self.frappe.db.sql(
+						"DELETE FROM `__Auth` WHERE doctype = %s AND name = %s AND fieldname = %s",
+						(doctype, doctype, fieldname),
+					)
+					self.frappe.db.set_single_value(doctype, fieldname, None)
+				stored = self._stored_secret(doctype, fieldname)
+				self._record(not stored, f"{doctype}.{fieldname}", "stored" if stored else "none stored")
+
+	def tables(self, apply):
+		for label, count_sql, fixes in TABLE_RULES:
+			try:
+				count = self.frappe.db.sql(count_sql)[0][0]
+				if apply and count:
+					for statement in fixes:
+						self.frappe.db.sql(statement)
+					count = self.frappe.db.sql(count_sql)[0][0]
+			except Exception as exc:  # a table this site lacks: report it, carry on with the rest
+				self._record(False, label, f"ERROR {type(exc).__name__}: {exc}: check it by hand")
+				continue
+			self._record(not count, label, f"{count}")
+
+	def site_config(self, apply):
+		conf = self.frappe.get_site_config()
+		for key, safe in SITE_CONFIG.items():
+			if apply and conf.get(key) != safe:
+				self.write_site_config(key, safe)
+				conf = self.frappe.get_site_config()
+			ok = conf.get(key) == safe
+			self._record(
+				ok, f"site_config {key}", f"= {conf.get(key)!r}" + ("" if ok else f" (want {safe!r})")
+			)
+		for key in SITE_CONFIG_REMOVE:
+			if apply and key in conf:
+				self.write_site_config(key, "None")  # frappe's update_site_config deletes on "None"
+				conf = self.frappe.get_site_config()
+			self._record(key not in conf, f"site_config {key}", "set" if key in conf else "absent")
+
+	def run(self, apply):
+		if apply:
+			# Maintenance mode first: nobody signs in to a half-isolated copy. Lifting it is the
+			# person's last step, after this script reports every line off.
+			self.write_site_config("maintenance_mode", 1)
+		self.site_config(apply)
+		self.switches(apply)
+		self.secrets(apply)
+		self.tables(apply)
+		if apply:
+			self.frappe.db.commit()
+		return all(ok for ok, _, _ in self.lines)
+
+	def report(self, apply, site, instance):
+		conf = self.frappe.get_site_config()
+		failed = [line for line in self.lines if not line[0]]
+		out = [
+			f"isolate_test_copy {'--apply' if apply else '--check'} on {instance}, site {site}",
+			f"maintenance_mode = {conf.get('maintenance_mode')!r} (lift it only once every line reads OK)",
+			"",
+		]
+		out += [f"{'OK  ' if ok else 'FAIL'}  {label}  {detail}".rstrip() for ok, label, detail in self.lines]
+		out += ["", f"{len(self.lines) - len(failed)} OK, {len(failed)} FAIL"]
+		return "\n".join(out)
+
+
+def main(argv=None):
+	parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+	parser.add_argument("--site", required=True, help="the copy's site name (it keeps prod's)")
+	parser.add_argument("--apply", action="store_true", help="switch everything off, then check")
+	parser.add_argument("--instance", default=EXPECTED_INSTANCE, help=argparse.SUPPRESS)
+	args = parser.parse_args(argv)
+
+	try:
+		name = fetch_instance_name()
+	except OSError as exc:
+		name = ""
+		print(f"metadata server: {exc}", file=sys.stderr)
+	try:
+		instance_guard(name, args.instance)
+	except Refused as exc:
+		print(f"REFUSED: {exc}", file=sys.stderr)
+		return 2
+
+	import frappe
+	from frappe.installer import update_site_config
+
+	frappe.init(site=args.site, sites_path=".")
+	frappe.connect()
+	try:
+		isolator = Isolator(frappe, site_config_writer=update_site_config)
+		ok = isolator.run(apply=args.apply)
+		print(isolator.report(args.apply, args.site, name))
+	finally:
+		frappe.destroy()
+	return 0 if ok else 1
+
+
+if __name__ == "__main__":
+	sys.exit(main())
