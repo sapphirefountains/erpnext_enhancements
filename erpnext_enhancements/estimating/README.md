@@ -273,7 +273,8 @@ and none of its permlevels is the cost wall.
 Locked or Closed schedule as of a date.
 - **Contract.** From the latest certified pay application whose period ended by then (G702 line 3).
 - **Billed is what was invoiced, by posting date.** The net total of the submitted Sales Invoices made
-  from the job's pay applications (B8's `Sales Invoice.custom_pay_application`), posted by the date.
+  from the job's pay applications (B8's `Sales Invoice.custom_pay_application`), posted by the date,
+  less the credit notes against them (matched through `return_against`: a return carries no link).
   That is when the revenue reaches the ledger, and the entry adjusts the ledger's revenue: a November
   application certified and invoiced on December 5 is billed in December. What the latest certified
   application says (G702 line 4) but no invoice has billed yet is shown in the row's notes and the

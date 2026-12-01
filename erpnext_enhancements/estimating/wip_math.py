@@ -231,7 +231,7 @@ def billed_as_of(certified, invoiced, invoices_linked):
 
 	``certified`` is G702 line 4 of the latest certified application whose period ended by the date;
 	``invoiced`` is the net total of the submitted Sales Invoices made from its applications and posted
-	by the date. With invoices linked to applications (B8), **billed is what was invoiced**, by posting
+	by the date, less the credit notes against them. With invoices linked to applications (B8), **billed is what was invoiced**, by posting
 	date, because that is when the revenue reaches the ledger: an application for November certified
 	on December 5 is billed in December, and the WIP entry must compare earned revenue with the revenue
 	the books hold. What was certified but not yet invoiced is reported beside it, never added. Without
@@ -312,8 +312,8 @@ def job_row(job):
 	uninvoiced = max(pm.cents(job.get("uninvoiced")), 0)
 	if uninvoiced:
 		notes.append(
-			f"${pm.dollars(uninvoiced):,.2f} is certified on pay applications but not invoiced by this date,"
-			" so it is not in billed to date."
+			f"${pm.dollars(uninvoiced):,.2f} is certified on pay applications but not invoiced by this date"
+			" (or was credited back), so it is not in billed to date."
 		)
 	margin = contract - eac if eac > 0 else None
 	if margin is not None and margin < 0:
@@ -426,7 +426,7 @@ def coverage_summary(rows, sources_not_in_use=()):
 	if uninvoiced:
 		parts.append(
 			f"Billed is invoiced by posting date: ${pm.dollars(uninvoiced):,.2f} certified on pay applications"
-			" is not invoiced yet and is not in billed."
+			" is not invoiced yet (or was credited back) and is not in billed."
 		)
 	if from_apps:
 		parts.append(

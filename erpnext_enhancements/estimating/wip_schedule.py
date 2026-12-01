@@ -125,8 +125,15 @@ def contracted_jobs(as_of, company=None, project=None):
 
 def invoiced_by_schedule(schedules, as_of):
 	"""``(linked, {schedule: invoiced dollars})``: the net total of submitted Sales Invoices made from
-	each schedule's pay applications and posted on or before ``as_of``. ``linked`` is False where Sales
-	Invoice has no link to Pay Application (B8 not installed); then nothing is read."""
+	each schedule's pay applications and posted on or before ``as_of``, less the credit notes against
+	them. ``linked`` is False where Sales Invoice has no link to Pay Application (B8 not installed);
+	then nothing is read.
+
+	A credit note (``is_return``) never carries the link itself: B8 keeps it off so a return is never
+	taken for the application's own invoice. It is matched through ``return_against`` instead, and its
+	``base_net_total`` is already negative, so billed drops by what was credited, as the ledger's
+	revenue does. An amended invoice keeps the link (B8 copies it from ``amended_from``), and the
+	canceled original is docstatus 2, so an amendment is counted once."""
 	if not _has_column("Sales Invoice", INVOICE_LINK_FIELD):
 		return False, {}
 	if not schedules:
@@ -135,7 +142,10 @@ def invoiced_by_schedule(schedules, as_of):
 		f"""
 		select pa.schedule_of_values as sov, sum(si.base_net_total) as amount
 		  from `tabSales Invoice` si
-		  join `tabPay Application` pa on pa.name = si.{INVOICE_LINK_FIELD}
+		  left join `tabSales Invoice` original
+		         on si.is_return = 1 and original.name = si.return_against
+		  join `tabPay Application` pa
+		         on pa.name = coalesce(nullif(si.{INVOICE_LINK_FIELD}, ''), original.{INVOICE_LINK_FIELD})
 		 where si.docstatus = 1 and si.posting_date <= %(as_of)s
 		   and pa.schedule_of_values in %(schedules)s
 		 group by pa.schedule_of_values

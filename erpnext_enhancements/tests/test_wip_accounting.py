@@ -636,6 +636,7 @@ def setUpModule():
 			if "`tabJob Interval`" in query:
 				return [dict(r) for r in STATE["kiosk_rows"]]
 			if "`tabSales Invoice`" in query:
+				STATE["invoice_query"] = query
 				as_of = values["as_of"]
 				out = {}
 				for inv in STATE["invoices"]:
@@ -815,6 +816,20 @@ class TestCostAndBilledQueries(unittest.TestCase):
 		)
 		dec = self.ws.contracted_jobs("2026-12-31")[0]
 		self.assertEqual((dec["billed_to_date"], dec["uninvoiced"]), (45000.0, 0.0))
+
+	def test_credit_note_against_a_linked_invoice_lowers_billed(self):
+		self._job()
+		# A 5,000 credit note against the December invoice: it carries no link of its own, so the query
+		# must find it through return_against, and billed drops with the ledger's revenue.
+		STATE["invoices"].append({"sov": "SOV-T1", "amount": -5000, "posting_date": "2026-12-20"})
+		dec = self.ws.contracted_jobs("2026-12-31")[0]
+		self.assertEqual((dec["billed_to_date"], dec["uninvoiced"]), (40000.0, 5000.0))
+		query = STATE["invoice_query"]
+		self.assertIn("si.is_return = 1 and original.name = si.return_against", query)
+		self.assertIn(
+			"coalesce(nullif(si.custom_pay_application, ''), original.custom_pay_application)", query
+		)
+		self.assertIn("si.docstatus = 1", query)  # an amended invoice's canceled original never counts
 
 	def test_without_the_invoice_link_billed_is_the_application(self):
 		self._job()

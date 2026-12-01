@@ -40,7 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
         (G702 line 3).
       - **Billed is what was invoiced, by posting date**: the net total of the submitted Sales
         Invoices made from the job's pay applications (B8's `Sales Invoice.custom_pay_application`)
-        and posted by the date. That is when the revenue reaches the ledger, and the entry adjusts the
+        and posted by the date, less the credit notes against them. A return carries no link of its own,
+        so it is matched through `return_against`; without that, a credit note would lower the ledger's
+        revenue but not billed. That is when the revenue reaches the ledger, and the entry adjusts the
         ledger's revenue. Reading billed from the application's period instead would count a November
         application certified and invoiced on December 5 as billed in November while its revenue
         lands in December, and the November entry would be wrong by that amount. Billing certified but
