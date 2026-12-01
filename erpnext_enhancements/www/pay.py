@@ -11,6 +11,8 @@ list and the CSRF token the page's fetch needs. Mirrors the auth gate in
 import frappe
 from frappe.utils import fmt_money, formatdate
 
+from erpnext_enhancements.portals.customer import drop_hidden, invoice_filters
+from erpnext_enhancements.portals.customer import get_settings as portal_settings
 from erpnext_enhancements.stripe_payments.core.api import get_portal_customers
 from erpnext_enhancements.stripe_payments.core.card_element import invoice_payment_blocks
 from erpnext_enhancements.stripe_payments.core.saved_methods import autopay_consent_text
@@ -34,9 +36,14 @@ def get_context(context):
 	context.invoices = []
 	customers = get_portal_customers()
 	if context.enabled and customers:
+		# Only the invoices the portal shows (commerce plan D17, portals step 1): from Accounts'
+		# cut-off date once it is set, and until then none that came from QuickBooks.
+		shown = portal_settings()
+		filters = invoice_filters(customers, shown)
+		filters["outstanding_amount"] = [">", 0]
 		invoices = frappe.get_all(
 			"Sales Invoice",
-			filters={"customer": ["in", customers], "docstatus": 1, "outstanding_amount": [">", 0]},
+			filters=filters,
 			fields=[
 				"name",
 				"posting_date",
@@ -47,6 +54,7 @@ def get_context(context):
 			order_by="due_date asc",
 			limit_page_length=200,
 		)
+		invoices = drop_hidden(invoices, shown)
 		# Which invoices get Card and Bank is decided by the rule the endpoints behind them
 		# enforce (card_element.invoice_payment_block), not by the invoice's
 		# custom_stripe_payment_status stamp, which hid both buttons for good after an

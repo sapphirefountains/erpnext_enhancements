@@ -219,10 +219,26 @@ def portal_create_payment(sales_invoice, method=None):
 		frappe.throw(frappe._("Please log in to pay."), frappe.PermissionError)
 
 	customer = frappe.db.get_value("Sales Invoice", sales_invoice, "customer")
-	if not customer or customer not in get_portal_customers():
+	customers = get_portal_customers()
+	if not customer or customer not in customers or not _portal_shows(sales_invoice, customers):
 		frappe.throw(frappe._("You can only pay your own invoices."), frappe.PermissionError)
 
 	return create_payment(sales_invoice=sales_invoice, channel="Portal", method=method)
+
+
+def _portal_shows(sales_invoice, customers):
+	"""True when the portal shows this invoice to these customers (commerce plan D17, portals step 1).
+
+	Until Accounts sets ``Portal Access Settings.invoice_history_from``, an invoice that came from
+	QuickBooks is hidden: many of the 163 that still showed a balance at the cutover are likely
+	payments QuickBooks recorded and ERPNext never got. Once the date is set, only invoices dated on
+	or after it show. ``/pay`` lists only these, and the endpoints that take money or render the
+	invoice refuse the rest with the same answer as another customer's invoice, so typing a hidden
+	invoice's name pays and opens nothing. The rule lives in ``portals.customer``.
+	"""
+	from erpnext_enhancements.portals.customer import invoice_is_visible
+
+	return invoice_is_visible(sales_invoice, customers)
 
 
 def _own_invoice_or_throw(sales_invoice):
@@ -230,7 +246,8 @@ def _own_invoice_or_throw(sales_invoice):
 	if frappe.session.user == "Guest":
 		frappe.throw(frappe._("Please log in to pay."), frappe.PermissionError)
 	customer = frappe.db.get_value("Sales Invoice", sales_invoice, "customer")
-	if not customer or customer not in get_portal_customers():
+	customers = get_portal_customers()
+	if not customer or customer not in customers or not _portal_shows(sales_invoice, customers):
 		frappe.throw(frappe._("You can only pay your own invoices."), frappe.PermissionError)
 	return customer
 
@@ -296,7 +313,7 @@ def _own_submitted_invoice(invoice):
 	if not customers:
 		return None
 	# The stored name, not the one typed: MariaDB matches a name case-insensitively.
-	return (
+	name = (
 		frappe.db.get_value(
 			"Sales Invoice",
 			{"name": invoice, "customer": ["in", customers], "docstatus": 1},
@@ -304,6 +321,11 @@ def _own_submitted_invoice(invoice):
 		)
 		or None
 	)
+	# The portal's history rule (portals step 1) runs only on the customer's own submitted invoice,
+	# so its extra work can tell a customer only that a name is one of their own invoices.
+	if name and not _portal_shows(name, customers):
+		return None
+	return name
 
 
 @frappe.whitelist(methods=["GET"])

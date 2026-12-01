@@ -419,6 +419,7 @@ Every email the app can send. **Audience**: `customer` = leaves the company.
 | Contract signing code | `project_enhancements/contract_signing_code.html` | "Email me a code" on `/contract-sign` (v1.833.0); sent straight after the commit, body replaced in the Email Queue once sent | the signer (the address on the request) | **customer** |
 | Product ready for pickup | `product_fulfillment/ready_for_pickup.html` | **Email Ready for Pickup** on a draft Pickup at shop Delivery Note, once every unit passed its test (v1.829.0) | the customer contact | **customer** |
 | Product shipped | `product_fulfillment/shipped.html` | A Carrier shipping Delivery Note is submitted; **Resend Shipped Email** (v1.829.0) | the customer contact | **customer** |
+| Customer portal invitation | `portals/invite.html` | **Invite to customer portal** on a Contact, once Portal Access Settings › Invitations Open is ticked (v1.858.0). No sign-in key: it links to `/my-account` | the contact's email | **customer** |
 | Trip booked | `travel/trip_booked.html` | `Travel Trip` → Booked | travelers + owner | staff |
 | Traveler added | `travel/traveler_added.html` | Traveler added mid-trip | the traveler | staff |
 | Trip closed unsettled | `travel/trip_closed.html` | Trip closed, claim not settled | the traveler | staff |

@@ -304,7 +304,7 @@ class TestTheNavBar(unittest.TestCase):
 				self.assertFalse(href.startswith(("/app", "/desk", "/apps")), href)
 
 	def test_customer_links(self):
-		for href in ("/pay", "/rentals", "/rent-a-fountain", "/logout", "/login?redirect-to="):
+		for href in ("/my-account", "/pay", "/rentals", "/rent-a-fountain", "/logout", "/login?redirect-to="):
 			with self.subTest(href=href):
 				self.assertIn(f'href="{href}', self.code)
 
@@ -342,6 +342,7 @@ class TestTheNavBar(unittest.TestCase):
 		self.assertEqual(
 			links,
 			{
+				"My Account": ("/my-account", False),
 				"Pay Invoices": ("/pay", True),
 				"My Rentals": ("/rentals", False),
 				"Rent a Fountain": ("/rent-a-fountain", False),
@@ -353,6 +354,13 @@ class TestTheNavBar(unittest.TestCase):
 		links = self._links(self._render("customer@example.com", "rentals", False))
 		self.assertNotIn("Rent a Fountain", links)
 		self.assertEqual(links["My Rentals"], ("/rentals", True))
+
+	def test_signed_in_on_my_account(self):
+		# The portal home (portals step 1): first in the bar, and marked current on its own page.
+		links = self._links(self._render("customer@example.com", "my-account", False))
+		self.assertEqual(links["My Account"], ("/my-account", True))
+		self.assertEqual(links["Pay Invoices"], ("/pay", False))
+		self.assertEqual(next(iter(links)), "My Account")
 
 	def test_a_guest_on_the_rent_form(self):
 		# The form is open (the page renders only then), so the link shows without asking.

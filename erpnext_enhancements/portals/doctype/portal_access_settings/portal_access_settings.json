@@ -1,0 +1,77 @@
+{
+ "actions": [],
+ "creation": "2026-12-01 12:00:00.000000",
+ "description": "Who may be invited to the customer portal, and how far back customers see their invoices.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "invitations_section",
+  "invitations_help",
+  "invitations_open",
+  "history_section",
+  "invoice_history_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "invitations_section",
+   "fieldtype": "Section Break",
+   "label": "Invitations"
+  },
+  {
+   "fieldname": "invitations_help",
+   "fieldtype": "HTML",
+   "options": "<p class=\"text-muted small\">Customers sign in to <b>/my-account</b> with an emailed link: no password, and never a staff account. The account shows only that customer's own submitted invoices, orders, visit reports and rentals.</p><p class=\"text-muted small\">Before ticking <b>Invitations Open</b>: the portal safety checks on the ERPNext Task are done, Cloudflare rate-limits the sign-in endpoints, and Accounts has given the date below.</p>"
+  },
+  {
+   "default": "0",
+   "description": "Off: the Invite to Customer Portal button on a Contact refuses, and nobody is emailed. Accounts made by a signed events agreement are not affected.",
+   "fieldname": "invitations_open",
+   "fieldtype": "Check",
+   "label": "Invitations Open"
+  },
+  {
+   "fieldname": "history_section",
+   "fieldtype": "Section Break",
+   "label": "Invoice History"
+  },
+  {
+   "description": "The first date Accounts has reconciled. Customers see, and can pay, only invoices dated on or after it. Blank: invoices that came from QuickBooks stay hidden and cannot be paid in the portal; invoices made in ERPNext show.",
+   "fieldname": "invoice_history_from",
+   "fieldtype": "Date",
+   "label": "Customers See Invoices From"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-01 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Portals",
+ "name": "Portal Access Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 0,
+   "email": 0,
+   "print": 0,
+   "read": 1,
+   "role": "Accounts Manager",
+   "share": 0,
+   "write": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

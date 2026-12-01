@@ -620,3 +620,12 @@ tests silently as nothing.
 - **WI-039** — production go-live
 - **WI-040** — payout ingestion
 - **WI-055 / OD-7** — surcharging (Phase 2)
+
+## The portal's invoice history rule (v1.858.0)
+
+`/pay` lists, and `/pay-card`, `portal_create_payment` and `portal_invoice_pdf` accept, only the
+invoices the customer portal shows (`portals.customer`, commerce plan D17): from Portal Access
+Settings' **Customers See Invoices From** once Accounts sets it, and until then none that came from
+QuickBooks. The check runs after each endpoint's own ownership check (`core.api._portal_shows`) and
+refuses with the same answer, so a hidden invoice cannot be paid or opened by typing its number. See
+[`portals/README.md`](../portals/README.md).

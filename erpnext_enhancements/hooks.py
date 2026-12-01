@@ -453,6 +453,10 @@ doctype_js = {
 		# way to put a client on the portal was to build the User by hand and
 		# remember the role -- the sequence that module exists to stop.
 		"public/js/training/training_portal_access.js",
+		# portals step 1: "Invite to customer portal" (Portal group). Shown to System, Sales and
+		# Accounts Managers on a Contact linked to a Customer; the server refuses until a System
+		# Manager ticks Portal Access Settings > Invitations Open. See portals/invite.py.
+		"public/js/portals/contact_portal_invite.js",
 	],
 	"Address": [
 		"public/js/vue.global.js",
@@ -2730,7 +2734,19 @@ website_route_rules = [
 # page_renderer before its own renderers and builds one per website request, so it is cheap, steps
 # aside for a published form, and never raises. website_clear_cache drops its cached routes
 # whenever frappe clears its website cache. The why is in setup/stock_web_forms.py.
-page_renderer = ["erpnext_enhancements.setup.stock_web_forms.UnpublishedStockWebFormPage"]
+#
+# portals step 1: a portal account (a Website User) on any of ERPNext's stock portal pages (/orders,
+# /invoices, /quotations, /shipments, /project, /timesheets, /material-requests, /rfq,
+# /supplier-quotations, /purchase-orders, /purchase-invoices, /printview, /list, /portal and the
+# DocType-named list and print routes behind them) is sent to /my-account. Unticking a Portal Settings
+# menu row hides it and closes nothing. Staff and guests are untouched (the Desk prints through
+# /printview; a shared-document link opens /printview?key= signed out). Matches the endpoint after
+# website_route_rules, never raises, and does not overlap the web-form routes above. See
+# portals/route_guard.py.
+page_renderer = [
+	"erpnext_enhancements.setup.stock_web_forms.UnpublishedStockWebFormPage",
+	"erpnext_enhancements.portals.route_guard.StockPortalRouteGuard",
+]
 website_clear_cache = ["erpnext_enhancements.setup.stock_web_forms.clear_route_cache"]
 
 # Jinja methods available to Print Formats / web templates. A Water Feature Design's typed
@@ -4128,6 +4144,8 @@ portal_menu_items = [
 	# could not open the destination -- a menu item leading to a login page teaches
 	# people to ignore the menu, which was the reason the entry was held back until
 	# the page existed in the first place.
+	# portals step 1: the customer's account home, also Portal Settings' default_portal_home.
+	{"title": "My Account", "route": "/my-account", "role": "Customer"},
 	{"title": "Maintenance Records", "route": "/maintenance-records", "role": "Customer"},
 	{"title": "Pay Invoices", "route": "/pay", "role": "Customer"},
 	# event rentals (v1.565.0): a customer's rentals -- schedule, what is booked, invoices, and

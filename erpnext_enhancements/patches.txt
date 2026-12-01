@@ -1754,3 +1754,9 @@ erpnext_enhancements.patches.grant_project_revenue_visibility
 # (the QuickBooks Invoice Total Check report, _latest_raw_payload). Online ALTER (INPLACE, LOCK=NONE), lock wait cut to
 # 60 s, skipped when the index exists, and it never raises: a failure is logged and the deploy carries on.
 erpnext_enhancements.patches.add_raw_payload_lookup_index
+# v1.851.0 -- portals step 1. Portal Settings default_portal_home /desk (which refuses Website Users, so an emailed
+# sign-in link landed customers on "not permitted") -> /my-account, only when it still points at the Desk or is blank;
+# and ERPNext's eleven stock Customer/Supplier portal menu rows unticked (kept, so sync_menu re-adds nothing). The pages
+# themselves are closed to portal accounts by portals.route_guard (page_renderer). Post model sync, so /my-account's
+# controller ships in the same migrate. Never raises, safe twice.
+erpnext_enhancements.patches.portal_home_and_stock_menu_off

@@ -7,6 +7,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.858.0] - 2026-12-01
+
+### Added
+
+- **Customer portal step 1: `/my-account`** (new module `portals/`, plan `docs/portals/plan.md`,
+  ERPNext TASK-2026-03339 under TASK-2026-03337). Nik, 2026-12-01: replacing QuickBooks means
+  customers get an account where they see their own information. The page shows the signed-in
+  customer's invoices to pay (linking to `/pay`), past invoices with "View invoice (PDF)", orders
+  (Sales Orders, with the web order number), maintenance visits and rentals. Every list is the
+  customer's own submitted records, scoped by `get_portal_customers` like every other customer page,
+  and names the fields it reads. A guest is sent to sign in, staff to the Desk. There are no projects
+  (Nik's pick). Server-rendered: no script and no form. The shared portal nav bar gains **My
+  Account**, and so does the portal menu.
+- **The portal home moves from `/desk` to `/my-account`** (patch `portal_home_and_stock_menu_off`,
+  commerce plan D21, TASK-2026-03307). In frappe 16.61.0 an emailed sign-in link sends a Website
+  User to `get_home_page()`: a Role home page, else Portal Settings `default_portal_home`. On
+  production that was `/desk`, which refuses Website Users, so every customer who signed in by
+  email link landed on "not permitted". A Role home page was not the fix, because staff hold the
+  Customer role and frappe reads role home pages for System Users too. The patch changes the home
+  only when it still points at the Desk or is blank. It also unticks ERPNext's eleven stock
+  Customer and Supplier portal menu rows; it keeps the rows, so `sync_menu` re-adds nothing. It never
+  raises.
+- **ERPNext's stock portal pages are closed to portal accounts**
+  (`portals.route_guard.StockPortalRouteGuard`, a `page_renderer` hook). Unticking a Portal
+  Settings menu row hides it and closes nothing: `/orders`, `/invoices`, `/project` and the rest
+  still rendered for anyone who typed the address. Those pages find records through
+  `Customer.portal_users` rather than Contact links, and show more than a customer or supplier
+  should see. A Website User on any of them is sent to `/my-account` with a 302 and `no-store`.
+  That covers the DocType-named list and print routes behind them, `/printview`, `/list` and
+  `/portal`. The guard matches the endpoint after `website_route_rules`, so `/orders` and
+  `/Sales Order` are both caught. Staff and guests are untouched: the Desk prints through
+  `/printview`, and a shared document link opens `/printview?key=` for someone signed out. It does
+  not overlap the `tasks`, `issues` and `addresses` web-form guard, and it never raises.
+- **Invite to customer portal** on a Contact (`portals.invite`, Nik's pick: a staff button that he
+  unlocks). It makes or reuses the person's portal account through `ensure_portal_user` and emails
+  an invitation from the shared email shell (`templates/emails/portals/invite.html`). The invitation
+  carries no sign-in key: it links to `/my-account`, which sends a ten-minute link, so a mail filter
+  that opens every link spends nothing. `invite_preview` (GET) and `invite_contact` (POST, rate
+  limited) refuse, with the reason, when:
+  - invitations are closed;
+  - the caller is not a System, Sales or Accounts Manager with write on the Contact;
+  - the Contact has no Customer link or no email;
+  - the email is a staff account or a disabled portal account;
+  - the Contact already signs in as someone else;
+  - the email sits on more than one Contact (`ensure_portal_user` links the Contact it finds by email,
+    which could be the other one).
+
+  The confirmation names every customer whose records the account will show.
+- **Portal Access Settings** (Single, module Portals, System Manager writes, Accounts Manager reads):
+  - **Invitations Open**: ticked by Nik after the opening gate in plan section 6;
+  - **Customers See Invoices From**: the history cut-off Accounts reconciles (commerce plan D17).
+
+  Both read safely before the first save (closed, no cut-off), so no backfill patch is needed, and
+  code never writes the Single.
+
+### Changed
+
+- **`/pay`, `/pay-card` and the invoice PDF follow the portal's invoice history rule** (commerce plan
+  D17). Every Sales Invoice on production before the cutover came from QuickBooks, and 163 still show
+  a balance, some from 2010. Many are likely payments QuickBooks recorded that never became Payment
+  Entries, and `/pay` listed them all as payable.
+  - **Until Accounts sets the cut-off:** an invoice with a `QuickBooks Sync Mapping` row is hidden
+    from `/pay` and `/my-account`, and `portal_create_payment`, the card price step, `/pay-card` and
+    `portal_invoice_pdf` refuse it. They give the same answer as for another customer's invoice
+    (`core.api._portal_shows`), so typing its number pays and opens nothing. Invoices made in
+    ERPNext, rental invoices say, are unaffected.
+  - **Once the cut-off is set:** only invoices dated on or after it show.
+  - The lookup fails closed.
+  - Three payment tests stub the rule; its own suite pins it.
+
+### Tests
+
+- **`tests/test_customer_account_portal.py`** (50, bench-free, own CI step). It covers:
+  - every ERPNext v16.61.0 portal endpoint is guarded, for portal accounts only;
+  - the home and menu patch;
+  - the invoice history rule, and that every payment path uses it;
+  - the page's scoping and gates;
+  - each invite refusal;
+  - the settings DocType.
+- **`test_customer_portal_polish`** expects My Account first in the nav bar.
+
 ## [1.850.0] - 2026-12-01
 
 ### Added

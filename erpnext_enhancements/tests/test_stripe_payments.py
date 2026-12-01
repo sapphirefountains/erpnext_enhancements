@@ -2620,6 +2620,9 @@ def _load_pay_card_page():
 	spec = importlib.util.spec_from_file_location("ee_test_pay_card_page", path)
 	module = importlib.util.module_from_spec(spec)
 	spec.loader.exec_module(module)
+	# The portal's invoice history rule (portals step 1) is pinned by its own suite
+	# (test_customer_account_portal); these tests are about what the page does with a shown invoice.
+	module.invoice_is_visible = lambda invoice, customers=None: True
 	return module
 
 
@@ -3066,6 +3069,8 @@ def test_every_path_that_starts_a_payment_runs_the_guard_exactly_once(monkeypatc
 	frappe_stub.db.exists = lambda *a, **k: True
 	monkeypatch.setattr(frappe_stub, "get_doc", get_doc, raising=False)
 	monkeypatch.setattr(api, "get_portal_customers", lambda user=None: ["CUST-1"])
+	# The portal's invoice history rule (portals step 1) has its own suite; here it shows SINV-1.
+	monkeypatch.setattr(api, "_portal_shows", lambda invoice, customers: True)
 	monkeypatch.setattr(card_element, "get_settings", _charge_settings)
 	monkeypatch.setattr(card_element, "is_enabled", lambda s=None: True)
 	monkeypatch.setattr(
@@ -3126,6 +3131,9 @@ def test_every_path_that_starts_a_payment_runs_the_guard_exactly_once(monkeypatc
 		monkeypatch.setattr(page, "get_settings", lambda: settings)
 		monkeypatch.setattr(page, "is_enabled", lambda s=None: True)
 		monkeypatch.setattr(page, "get_portal_customers", lambda: ["CUST-1"])
+	monkeypatch.setattr(pages["pay_card"], "invoice_is_visible", lambda invoice, customers=None: True)
+	monkeypatch.setattr(pages["pay"], "drop_hidden", lambda rows, settings=None: list(rows))
+	monkeypatch.setattr(pages["pay"], "portal_settings", lambda: types.SimpleNamespace(invoice_history_from=None, invitations_open=False))
 	monkeypatch.setattr(pages["pay"], "autopay_consent_text", lambda s: "")
 	monkeypatch.setattr(
 		frappe_stub,
@@ -3173,6 +3181,8 @@ def test_pay_page_offers_what_the_endpoints_accept_not_what_the_stamp_says(monke
 	monkeypatch.setattr(page, "get_settings", lambda: settings)
 	monkeypatch.setattr(page, "is_enabled", lambda s=None: True)
 	monkeypatch.setattr(page, "get_portal_customers", lambda: ["CUST-1"])
+	monkeypatch.setattr(page, "drop_hidden", lambda rows, settings=None: list(rows))
+	monkeypatch.setattr(page, "portal_settings", lambda: types.SimpleNamespace(invoice_history_from=None, invitations_open=False))
 	monkeypatch.setattr(page, "autopay_consent_text", lambda s: "")
 	monkeypatch.setattr(frappe_stub, "session", types.SimpleNamespace(user="jane@example.com"))
 	monkeypatch.setattr(
@@ -5118,6 +5128,9 @@ def test_the_invoice_pdf_is_only_ever_the_customers_own_submitted_invoice(monkey
 
 	monkeypatch.setattr(frappe_stub, "db", types.SimpleNamespace(get_value=get_value))
 	monkeypatch.setattr(api, "get_portal_customers", get_portal_customers)
+	# The portal's invoice history rule (portals step 1) runs after this lookup, only on the
+	# customer's own submitted invoice; its own suite pins it. Here it shows everything.
+	monkeypatch.setattr(api, "_portal_shows", lambda invoice, customers: True)
 	monkeypatch.setattr(frappe_stub, "session", types.SimpleNamespace(user="jane@example.com"))
 	_pdf_request(monkeypatch, frappe_stub)
 	served, pages = [], []

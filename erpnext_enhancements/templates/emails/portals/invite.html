@@ -1,0 +1,28 @@
+{# Customer portal invitation (portals step 1): a staff member pressed "Invite to customer portal" on
+   the person's Contact.
+
+   A FRAGMENT: chrome comes from email_style.render() in portals/invite.py.
+   Context: greeting_name, customers (list of names the account will show), account_url.
+
+   No sign-in key in this email on purpose. The button opens /my-account, which asks for the email
+   address and sends a ten-minute link. A key here could be spent by a mail filter that opens every
+   link, and would outlive the ten minutes anyway.
+
+   NOTE: frappe's Jinja env has NO autoescape. The macros below escape their own text arguments, so
+   values passed into them need no second |e. The button checks its own URL (url_safety). #}
+{% import "erpnext_enhancements/templates/emails/_components.html" as ee %}
+
+{{ ee.p("Hi " ~ greeting_name ~ "," if greeting_name else "Hello,") }}
+
+{{ ee.p("You now have an account with Sapphire Fountains. You can see your invoices and pay them online, and see your orders, maintenance visits and rentals, all in one place.") }}
+
+{% if customers %}
+{{ ee.kv([("Account", customers | join(", "))]) }}
+{% endif %}
+
+{{ ee.button(account_url, "OPEN MY ACCOUNT") }}
+{{ ee.button_fallback(account_url) }}
+
+{{ ee.p("There is no password to remember. Each time you visit, type this email address and we will email you a sign-in link that works for ten minutes.") }}
+
+{{ ee.note("Not expecting this? Reply to this email and let us know.") }}
