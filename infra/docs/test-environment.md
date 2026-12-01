@@ -303,8 +303,9 @@ Disconnect, which would revoke **prod's** grant at Intuit.
 prod's data. Left alone, every prod user could sign in with their prod password. Nik decided on
 2026-12-01 to do both of these:
 - **Now:** the allow-list above, so only the UAT people can sign in.
-- **Next:** a follow-up PR puts IAP (Google sign-in) or a Cloud Armor office allowlist on beta's
-  backend, so the sign-in page itself is not public. That is a shared-state change Nik applies.
+- **Next:** IAP (Google sign-in) on beta's backend, so the sign-in page itself is not public. That
+  is a shared-state change Nik applies: [Close beta to the internet](#close-beta-to-the-internet-iap-on-spot-glb)
+  below.
 
 ### 7. Start the bench on gunicorn, open the site
 
@@ -341,6 +342,9 @@ curl.exe -sI https://beta.erp.sapphirefountains.com/assets/frappe/images/frappe-
 - The backend shows `HEALTHY` (give it about a minute).
 - The ping prints `{"message":"pong"}`.
 - The headers include `cache-control: max-age=31536000`, which means nginx still serves `/assets`.
+- Once [the gate](#close-beta-to-the-internet-iap-on-spot-glb) is on, the two `curl.exe` lines get
+  Google's sign-in redirect instead, because they carry no Google session. That is the gate
+  working; the health check is unaffected.
 
 Then sign in with your prod password (the copy has prod's users). The Desk should load with its
 styles, and in DevTools `frappe.realtime.socket.connected` should print `true`. Background jobs
@@ -392,6 +396,202 @@ terraform apply lift.plan
 and starts the bench again. Then tell Claude: a one-line PR sets
 `test_vm_isolation = false` in `test.tfvars`, so a later `infra-test-apply` does not put the
 lockdown back.
+
+## Close beta to the internet: IAP on spot-glb
+
+The allow-list in step 6 decides who can sign in to Frappe. This decides who can reach Frappe at
+all. With `spot_lb_iap_enabled`, Identity-Aware Proxy sits on `spot-glb-spot-vm-backend`: every
+request to beta, the sign-in page, `/api`, `/files` and the public forms included, first needs a
+Google sign-in by someone on `spot_lb_iap_members`. Everyone else gets Google's "You don't have
+access" page and never reaches the VM. The allowed people then sign in to Frappe with their
+password as before.
+
+It is a **shared-state** change, and production's `production-glb` is not part of it:
+`load_balancer.tf` attaches IAP to the spot load balancer's backend by name, and a variable check
+refuses the configuration if the two load balancer names are ever the same. The members and any
+OAuth client live in `shared.tfvars` (and `SECRET_TFVARS`), not in this public repository. Cost:
+nothing; IAP for Google accounts is free.
+
+Why IAP and not a Cloud Armor allowlist of office addresses: the UAT people are a handful of named
+people (step 6's allow-list), not one network. The outside accountant works from another firm, and
+anyone may work from home or a phone, so an address list would need every place each of them
+works, and every change would be a Terraform apply. An allowlist also opens the whole site to
+everyone on an allowed network. IAP keys on the person, wherever they are.
+
+### What it changes, and what it doesn't
+
+- **Frappe's sign-in:** unchanged, one step later. Google sign-in to Frappe is off on the copy
+  (step 6), so it is the password.
+- **Realtime (socket.io):** the browser's WebSocket upgrade carries IAP's cookie like any other
+  request, and IAP checks it once per connection. But Frappe's realtime server checks each new
+  socket by calling the site, and with `webserver_host` unset it calls the address the browser
+  used, `https://beta.erp.sapphirefountains.com`. That call leaves the VM, which the egress
+  lockdown blocks, and after the lockdown it would come back through the load balancer with no
+  Google session, which IAP refuses. Step 1 below points it at the VM itself. Read in frappe
+  v16.61.0: `realtime/utils.js` `get_url` uses `webserver_host` and `webserver_port` when both are
+  set, and the browser's origin otherwise.
+- **Health checks:** unaffected. The probes go from Google's checkers (`35.191.0.0/16`,
+  `130.211.0.0/22`) straight to the VM; they never pass through IAP.
+- **Deploys and SSH:** unaffected. They use IAP's TCP tunnel to port 22
+  (`roles/iap.tunnelResourceAccessor`), a different IAP feature from this one. The automatic
+  updates' checks run `curl` against `127.0.0.1` on the VM.
+- **Anything without a browser** (an API key, a webhook, an outside uptime check) is turned away
+  too. Nothing uses beta that way today.
+- **PDFs:** Frappe inlines private images, but the PDF renderer fetches public ones (a public
+  letterhead image, for example) from the site's own address, so they come out blank. The egress
+  lockdown already does the same.
+- **After someone signs out of Google,** the Desk's background calls get `401` until they reload
+  the page, which signs them in again. Otherwise the IAP session lasts as long as their Google
+  session.
+
+### Nik's steps
+
+Same rules as above: PowerShell on your PC from the repo checkout, bash on the test VM.
+
+#### 0. Who, and which OAuth client (read-only)
+
+```powershell
+$A = "--account=<your Sapphire Google account>"; $P = "--project=erpnext-465317"
+gcloud projects describe erpnext-465317 $A --format="value(parent.type,parent.id)"
+```
+
+- **Who:** the same people as `--allow-users` on TASK-2026-03320, each as the Google account they
+  will sign in with, and yourself. A Google Group works too (`group:...`), and lets you add or
+  remove people in the Google Admin console without an apply.
+- **Which client:**
+  - The line reads `organization ...` **and** everyone signs in with a sapphirefountains.com
+    account: use the **Google-managed client**. Skip step 2, and leave the two client lines out of
+    `shared.tfvars`.
+  - No organization, or anyone signs in with an outside Google account (the outside accountant
+    may): use a **custom client**, step 2. The managed client admits only the organization's own
+    accounts.
+
+#### 1. On the VM: realtime calls the VM, not the internet
+
+```bash
+sudo -iu frappe python3 -c 'import json; c = json.load(open("frappe-bench/sites/common_site_config.json")); print(c.get("webserver_host"), c.get("webserver_port"))'
+```
+
+If it does not print `127.0.0.1 8000`:
+
+```bash
+sudo -iu frappe bash -c 'cd ~/frappe-bench && bench set-config -g webserver_host 127.0.0.1 && bench set-config -g webserver_port 8000 -p'
+sudo systemctl restart frappe-bench-node-socketio
+```
+
+**Check:** the first command now prints `127.0.0.1 8000`. Port 8000 is gunicorn (step 7). This
+is TEST's own configuration; prod is not touched. A later refresh from prod's snapshots brings
+prod's file back, so repeat this step after one.
+
+#### 2. A custom OAuth client (only if step 0 said so)
+
+In the console for project `erpnext-465317`: **Google Auth Platform**, then **Clients**.
+
+1. If it asks for **Branding** first, there is none yet: app name `Sapphire TEST`, your address as
+   the support contact, and **Audience** Internal if everyone is in the organization, External
+   otherwise. If Branding already exists, **don't change its Audience**. Other Google sign-ins in
+   this project may use it, and an External audience still in Testing admits only its listed test
+   users, to every client in the project. If it reads Internal and someone needs an outside
+   account, stop and tell Claude: the choice is then a sapphirefountains.com account for that
+   person, or a change that affects every client in the project.
+2. **Create client**, type **Web application**, name `beta IAP`, no origins. Create. Copy the
+   **client id** and the **client secret** now; the console may not show the secret again.
+3. Open the new client, add the authorized redirect URI
+   `https://iap.googleapis.com/v1/oauth/clientIds/<the client id>:handleRedirect`, and save.
+
+Terraform cannot create this client: Google shut down the API behind `google_iap_client` in
+2026.
+
+#### 3. `shared.tfvars`
+
+Add, with your values (the template has the same block):
+
+```hcl
+spot_lb_iap_enabled = true
+spot_lb_iap_members = ["user:<your account>", "user:<each UAT person's account>"]
+# Custom client only:
+spot_lb_iap_oauth2_client_id     = "<client id>"
+spot_lb_iap_oauth2_client_secret = "<client secret>"
+```
+
+#### 4. Plan
+
+```powershell
+gcloud auth application-default login
+cd infra
+terraform init "-backend-config=backend-shared.hcl" -reconfigure
+terraform plan "-var-file=shared.tfvars" "-out=gate.plan"
+```
+
+**Check, in the plan:**
+- `module.load_balancer["spot-glb"].google_compute_backend_service.default["spot-vm-backend"]`
+  **updated in place**, gaining only an `iap` block with `enabled = true`. With a custom client it
+  shows the client id, and the secret as `(sensitive value)`.
+- `google_iap_web_backend_service_iam_member.spot_lb_iap_accessor[...]` **created**, one per member,
+  each with `role = "roles/iap.httpsResourceAccessor"`.
+- The summary reads `<members> to add, 1 to change, 0 to destroy`.
+- **Nothing under `module.load_balancer["production-glb"]`**, and no forwarding rule, certificate,
+  URL map, health check or firewall. Any other line is drift from before this change, and apply
+  would carry it out too. Stop and send Claude the plan; it can be narrowed to these resources.
+
+A plan that stops on a variable check names the problem: no members, a client id without its
+secret, or the two load balancer names being the same.
+
+#### 5. Apply
+
+```powershell
+terraform apply gate.plan
+gcloud compute backend-services describe spot-glb-spot-vm-backend --global $A $P --format="yaml(iap.enabled,timeoutSec,securityPolicy)"
+gcloud compute backend-services get-health spot-glb-spot-vm-backend --global $A $P
+gcloud iap web get-iam-policy --resource-type=backend-services --service=spot-glb-spot-vm-backend $A $P
+curl.exe -sI -H "Accept: text/html" https://beta.erp.sapphirefountains.com/login
+terraform plan "-var-file=shared.tfvars"
+```
+
+**Check:**
+- `iap: enabled: true` and `timeoutSec: 3600`.
+- The backend is still `HEALTHY`. If it is not, the cause is on the VM, not the gate.
+- The policy lists `roles/iap.httpsResourceAccessor` with exactly your members.
+- `curl` gets a `302` whose `location` is `https://accounts.google.com/...` (or a `401`): the
+  sign-in page is no longer public. A `200` means IAP is not on yet; give it a minute.
+- The second plan says `No changes`. If it shows the `iap` block again, tell Claude: the API
+  answered with a value Terraform does not hold, and the next applies would keep rewriting it.
+
+#### 6. Sign in through it
+
+In a private browser window, open `https://beta.erp.sapphirefountains.com`:
+- Google asks for an account. Pick one on the list. Frappe's sign-in page follows; sign in with
+  the password. The Desk loads with its styles.
+- In DevTools, `frappe.realtime.socket.connected` prints `true`.
+- In another private window, a Google account that is **not** on the list gets Google's "You don't
+  have access" page, not Frappe's.
+
+New members can take a few minutes to get through.
+
+#### 7. Keep the next shared apply from undoing it
+
+```powershell
+gcloud secrets versions add SECRET_TFVARS --data-file=shared.tfvars $A $P
+```
+
+The `infra-shared-apply` trigger writes `SECRET_TFVARS` out as its `shared.tfvars`. Without the new
+version it would plan IAP off again. If that trigger runs as `sa-terraform-provisioner`, which
+`iam.tf` grants no IAP role, its plan stops with a `403` on the IAP members before changing
+anything. Keep applying the shared state from your PC, as now, or grant that account
+`roles/iap.admin` if you want the trigger back.
+
+Then post on TASK-2026-03348 that it is on, with step 5's output.
+
+### Later
+
+- **Add or remove someone:** edit `spot_lb_iap_members`, plan (only the `spot_lb_iap_accessor`
+  lines change), apply, then step 7. With a Google Group, change the group instead.
+- **Turn it off:** `spot_lb_iap_enabled = false`. The plan removes the `iap` block and destroys the
+  members. In an emergency, without Terraform:
+  `gcloud compute backend-services update spot-glb-spot-vm-backend --global --iap=disabled $A $P`,
+  then set the variable to false so the next apply agrees.
+- **A custom client** stays in the console after it is turned off. Delete it there when beta no
+  longer needs it.
 
 ## Afterwards
 

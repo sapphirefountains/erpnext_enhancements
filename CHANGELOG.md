@@ -7,6 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.861.0] - 2026-12-01
+
+### Added
+- **An access gate on TEST: Identity-Aware Proxy in front of beta's load balancer backend, so its
+  sign-in page is not public.** TEST is now a copy of production's disks (1.857.0), personal data
+  included, and `beta.erp.sapphirefountains.com` is on the internet. On 2026-12-01 Nik chose two
+  limits: the isolation script's `--allow-users` now (only the UAT people can sign in to Frappe),
+  and this gate next (only they can reach Frappe at all). New shared-state variables, all off or
+  empty by default and all set in `shared.tfvars`, never in this public repository:
+  `spot_lb_iap_enabled`, `spot_lb_iap_members`, and an optional custom OAuth client
+  (`spot_lb_iap_oauth2_client_id` / `_secret`). Nik applies it; the steps, each with its check,
+  are in [`infra/docs/test-environment.md`](infra/docs/test-environment.md), "Close beta to the
+  internet". ERPNext TASK-2026-03348.
+  - **IAP, not a Cloud Armor allowlist.** The UAT people are a handful of named people, not one
+    network: the outside accountant works from another firm and anyone may work from home. An
+    address list would need every place each of them works, an apply for every change, and it
+    opens the whole site to anyone on an allowed network. IAP keys on the person, logs who, and
+    costs nothing for Google accounts. The price: a Google sign-in before Frappe's own, and the
+    Desk's background calls get `401` after a Google sign-out until the page is reloaded.
+  - **IAP lands on `spot-glb-spot-vm-backend` and nowhere else.** `load_balancer.tf` matches the
+    load balancer *and* the backend key before it adds the `iap` block, so `production-glb`'s
+    plan does not change. A variable check refuses the configuration if `spot_lb_name` and
+    `production_lb_name` are ever equal, another refuses IAP with no members (a gate that admits
+    no one, the person applying it included), and a third wants the client id and secret
+    together. Access is `roles/iap.httpsResourceAccessor` on that backend service alone
+    (`google_iap_web_backend_service_iam_member`), not project-wide, where it would also cover any
+    backend given IAP later, production's included.
+  - **Google-managed OAuth client by default, custom when needed.** With the two client variables
+    unset, IAP uses Google's managed client: nothing to create, no secret to keep, but it admits
+    only accounts in the project's Google Cloud organization and works only when the project
+    belongs to one. An outside account needs a custom client, and that is made by hand in the
+    console: Google shut down the IAP OAuth Admin API, which Terraform's `google_iap_brand` and
+    `google_iap_client` used, on 2026-03-19.
+  - **The client secret is not `sensitive = true`, on purpose.** It passes through `merge()` into
+    the map the load balancer module runs `for_each` over, and Terraform refuses a `for_each` over
+    a value derived from a sensitive one. The provider marks `iap.oauth2_client_secret` sensitive
+    itself, so plans print `(sensitive value)` regardless.
+  - **Realtime needs `webserver_host` on TEST, gate or no gate.** Frappe's node realtime server
+    checks every new socket by calling the site, and with `webserver_host` unset it calls the
+    address the browser used (frappe v16.61.0, `realtime/utils.js` `get_url`). On TEST that call
+    leaves the VM, which the egress lockdown blocks, and behind IAP it would come back with no
+    Google session and be refused. The runbook's first VM step sets `webserver_host` to
+    `127.0.0.1` in TEST's `common_site_config.json`, so the call stays on the VM. Health check
+    probes, the IAP SSH tunnel that deploys use, and the automatic updates' on-VM `curl` checks
+    do not go through the gate.
+  - **`tests/test_beta_access_gate.py`** (bench-free, its own CI step) pins all of the above:
+    IAP keyed to the spot backend by name and key, the key matching the YAML, the grant on the
+    backend rather than the project, off by default, nothing personal committed, and the secret
+    left un-sensitive.
+
 ## [1.857.0] - 2026-12-01
 
 ### Added
