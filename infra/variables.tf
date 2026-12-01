@@ -748,7 +748,8 @@ variable "spot_vm_termination_action" {
 #     created, so nothing on it can reach the internet, whatever its configuration says;
 #   - the instance metadata attribute bench-hold=true, which startup_script.sh reads on
 #     every boot, first thing: it stops and disables the bench and starts only its two Redis
-#     instances (fail closed: only a 404 from the metadata server means no hold).
+#     instances. While this is true the test VM's render of the script fails closed (only a
+#     404 from the metadata server means no hold); prod's render always fails open.
 # Inbound traffic still works (IAP SSH, the load balancer and its health checks): firewall
 # rules are stateful, so replies to an allowed connection are never blocked. A deploy to
 # the VM fails at its first step (git fetch) and changes nothing. Turn it off only after

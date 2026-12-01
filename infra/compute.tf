@@ -325,12 +325,24 @@ locals {
   )
 
   # 2. Inject configuration keys and pre-encoded strings cleanly into templates
+  # Rendered twice. bench_hold_fail_closed decides what the bench-hold read does when the metadata
+  # server gives no clear answer: hold (the TEST copy, while it is isolated) or not (prod, and TEST
+  # once the isolation is lifted). Prod must never fail closed: a slow metadata server at boot
+  # would stop its bench until someone started it by hand.
   startup_script_raw = templatefile("${path.module}/configs/startup_script.sh", {
     packages                 = join(" ", var.startup_script_packages)
     deploy_user              = var.deploy_user
     deploy_user_sudo_command = var.deploy_user_sudo_command
+    bench_hold_fail_closed   = false
   })
   startup_script_yaml = indent(6, "\n${local.startup_script_raw}")
+  spot_startup_script_raw = templatefile("${path.module}/configs/startup_script.sh", {
+    packages                 = join(" ", var.startup_script_packages)
+    deploy_user              = var.deploy_user
+    deploy_user_sudo_command = var.deploy_user_sudo_command
+    bench_hold_fail_closed   = var.test_vm_isolation
+  })
+  spot_startup_script_yaml = indent(6, "\n${local.spot_startup_script_raw}")
 
   compute_vm_config = yamldecode(templatefile("${path.module}/configs/compute_vm.yaml", {
     compute_machine_type    = var.compute_machine_type
@@ -367,7 +379,7 @@ locals {
     boot_disk_source_attach            = var.provision_spot_vm ? "projects/${module.project.project_id}/zones/${local.spot_vm_zone}/disks/${google_compute_disk.spot_boot_from_snapshot[0].name}" : ""
     vm_boot_disk_image                 = var.vm_custom_image != null ? var.vm_custom_image : "projects/debian-cloud/global/images/family/debian-12"
     enable_startup_script              = var.enable_startup_script
-    startup_script                     = var.enable_startup_script ? local.startup_script_yaml : ""
+    startup_script                     = var.enable_startup_script ? local.spot_startup_script_yaml : ""
     boot_disk_type                     = var.disk_type
     spot_vm_labels_json                = jsonencode(var.spot_vm_labels)
     enable_spot_vm_snapshot_schedule   = coalesce(var.enable_spot_vm_snapshot_schedule, false)

@@ -13,13 +13,20 @@ echo "[$(date)] Startup script started"
 # before this point; the egress lockdown keeps them from reaching anything, and whatever they
 # change stays on the copy.
 #
-# It fails closed: only a 404 (attribute not set, prod's case) means no hold. Any other answer,
-# or none after 10 tries, holds the bench, on prod too, where it would then need starting by
-# hand. The metadata server is link-local and the tries span a minute or more, so that takes a
-# real outage of it. (No brace-style shell variables or percent-brace sequences here: this file
-# is a Terraform templatefile, hence curl -i and awk rather than curl's write-out.)
+# What an unclear answer from the metadata server means depends on the VM, and compute.tf
+# renders this file once for each (bench_hold_fail_closed):
+#   - the isolated TEST copy fails closed: 10 tries, and only a 404 (attribute not set) means no
+#     hold, because a copy that cannot be told it is a copy must not run;
+#   - prod (and TEST once its isolation is lifted) fails open: one try, and only an explicit
+#     bench-hold=true holds, because a slow metadata server at boot must not stop prod's bench.
+# (No brace-style shell variables or percent-brace sequences of our own here: this file is a
+# Terraform templatefile, hence curl -i and awk rather than curl's write-out.)
+HOLD_FAIL_CLOSED=${bench_hold_fail_closed}
+if [ "$HOLD_FAIL_CLOSED" = "true" ]; then HOLD_TRIES=10; else HOLD_TRIES=1; fi
 BENCH_HOLD=""
-for HOLD_TRY in 1 2 3 4 5 6 7 8 9 10; do
+HOLD_TRY=0
+while [ "$HOLD_TRY" -lt "$HOLD_TRIES" ]; do
+  HOLD_TRY=$((HOLD_TRY + 1))
   HOLD_RESP=$(curl -s -i -m 5 -H "Metadata-Flavor: Google" \
     "http://metadata.google.internal/computeMetadata/v1/instance/attributes/bench-hold" 2>/dev/null || true)
   HOLD_CODE=$(printf '%s\n' "$HOLD_RESP" | head -n 1 | awk '{print $2}')
@@ -30,12 +37,15 @@ for HOLD_TRY in 1 2 3 4 5 6 7 8 9 10; do
     BENCH_HOLD=none
     break
   fi
-  echo "[$(date)] bench-hold: the metadata server answered '$HOLD_CODE' (try $HOLD_TRY of 10)"
-  sleep 3
+  echo "[$(date)] bench-hold: the metadata server answered '$HOLD_CODE' (try $HOLD_TRY of $HOLD_TRIES)"
+  [ "$HOLD_TRY" -lt "$HOLD_TRIES" ] && sleep 3
 done
-if [ -z "$BENCH_HOLD" ]; then
-  echo "[$(date)] bench-hold: could not read the attribute after 10 tries; holding the bench (fail closed)"
+if [ -z "$BENCH_HOLD" ] && [ "$HOLD_FAIL_CLOSED" = "true" ]; then
+  echo "[$(date)] bench-hold: could not read the attribute after $HOLD_TRIES tries; holding the bench (fail closed)"
   BENCH_HOLD=true
+elif [ -z "$BENCH_HOLD" ]; then
+  echo "[$(date)] bench-hold: could not read the attribute; not holding (this VM fails open)"
+  BENCH_HOLD=none
 fi
 if [ "$BENCH_HOLD" = "true" ]; then
   echo "[$(date)] bench-hold=true: stopping the bench and keeping it from starting at boot"

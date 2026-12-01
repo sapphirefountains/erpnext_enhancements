@@ -33,9 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - **On the copy's first boot the bench still gets a few seconds.** Systemd starts prod's
       enabled unit before any startup script runs. The lockdown keeps those seconds from reaching
       anything, and whatever they change stays on the copy.
-    - **It fails closed.** Only a 404 (attribute not set, prod's case) means no hold. Any other
-      answer, or none after 10 tries, holds the bench, on prod as well, where someone would then
-      have to start it. The metadata server is link-local and the tries span over a minute.
+    - **It fails closed on the isolated TEST copy only.** `compute.tf` renders the startup script
+      twice, with the template variable `bench_hold_fail_closed`.
+      - **The test VM, while `test_vm_isolation` is on:** only a 404 (attribute not set) means no
+        hold. Any other answer, or none after 10 tries, holds the bench: a copy that cannot be
+        told it is a copy must not run.
+      - **Prod, and TEST once the isolation is lifted:** one try, and only an explicit
+        `bench-hold=true` holds. An error or no answer is logged and means no hold, because a
+        slow metadata server at boot must not stop prod's bench until someone starts it by hand.
   - **Why the copy must be isolated before it boots, not after.** The integration sweep found
     jobs that act within the hour, not just emails.
     - QuickBooks' hourly token refresh checks only `realm_id`, not `sync_enabled`, so it would
@@ -121,9 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Notes
 - Prod's next Terraform apply shows its `startup-script` metadata changing in place, for the
-  bench-hold block. Nothing there sets the attribute, so prod boots as before. The one new failure
-  mode is the fail-closed read: a metadata server that does not answer for over a minute at boot
-  leaves prod's bench stopped.
+  bench-hold block. Nothing there sets the attribute, and prod's render fails open, so prod boots
+  as before. At worst it waits one metadata request (5 seconds) longer at boot.
 - The procedure now also checks crontabs and timers copied from prod's boot disk, says a reboot
   re-holds the bench until the isolation is lifted, gates lifting it on the credential lines, and
   deletes TEST's snapshots, copies of prod's data, after the UAT.

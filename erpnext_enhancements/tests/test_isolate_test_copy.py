@@ -451,9 +451,13 @@ class StartupHoldTests(unittest.TestCase):
 		path.write_text(f"#!/bin/sh\n{body}\n")
 		path.chmod(0o755)
 
-	def _block(self, start_marker, end_marker, prefix="", suffix=""):
+	def _block(self, start_marker, end_marker, prefix="", suffix="", template=None):
 		start = self.script.index(start_marker)
 		block = self.script[start : self.script.index(end_marker, start)]
+		# What compute.tf's templatefile() would substitute.
+		for name, value in (template or {}).items():
+			block = block.replace("${" + name + "}", value)
+		self.assertNotIn("${", block, "a template variable the test did not render")
 		path = self.root / "block.sh"
 		path.write_text(prefix + block.replace("/etc/systemd/system", str(self.units)) + suffix)
 		result = subprocess.run(
@@ -467,12 +471,14 @@ class StartupHoldTests(unittest.TestCase):
 		calls = self.log.read_text().splitlines() if self.log.exists() else []
 		return result.stdout, calls
 
-	def read_hold(self, curl_body):
+	def read_hold(self, curl_body, fail_closed=True):
+		"""fail_closed=True is the isolated TEST copy's render, False prod's."""
 		self._exe("curl", f'echo "curl" >> {self.log}\n{curl_body}')
 		out, calls = self._block(
 			"# ── Isolation hold, before anything else",
 			"# ── Is this a first-boot or a reboot?",
 			suffix='\necho "HOLD=$BENCH_HOLD"\n',
+			template={"bench_hold_fail_closed": "true" if fail_closed else "false"},
 		)
 		return out.strip().splitlines()[-1], [c for c in calls if c != "curl"], calls.count("curl")
 
@@ -505,7 +511,28 @@ class StartupHoldTests(unittest.TestCase):
 				self.assertEqual(
 					calls[-2:], ["systemctl disable frappe-bench", "systemctl stop frappe-bench"]
 				)
-				self.assertEqual(sum(1 for c in calls if c.startswith("sleep")), 10)
+				self.assertEqual(sum(1 for c in calls if c.startswith("sleep")), 9)  # between tries
+
+	# -- prod's render: fails open -----------------------------------------------------------------
+	def test_on_prod_an_error_or_no_answer_is_no_hold(self):
+		for body in ("printf 'HTTP/1.1 503 Service Unavailable\\r\\n\\r\\n'", "exit 7", "exit 28"):
+			with self.subTest(body=body):
+				self.log.unlink(missing_ok=True)
+				hold, calls, tries = self.read_hold(body, fail_closed=False)
+				self.assertEqual(hold, "HOLD=none")
+				self.assertEqual(tries, 1, "prod does not wait on a metadata server that will not answer")
+				self.assertEqual(calls, [])
+
+	def test_on_prod_a_404_is_no_hold(self):
+		hold, calls, tries = self.read_hold(
+			"printf 'HTTP/1.1 404 Not Found\\r\\n\\r\\nnot found'", fail_closed=False
+		)
+		self.assertEqual((hold, calls, tries), ("HOLD=none", [], 1))
+
+	def test_on_prod_only_an_explicit_true_holds(self):
+		hold, calls, _ = self.read_hold("printf 'HTTP/1.1 200 OK\\r\\n\\r\\ntrue'", fail_closed=False)
+		self.assertEqual(hold, "HOLD=true")
+		self.assertEqual(calls, ["systemctl disable frappe-bench", "systemctl stop frappe-bench"])
 
 	def start_block(self, hold):
 		_, calls = self._block(
@@ -575,6 +602,24 @@ class TerraformTests(unittest.TestCase):
 		self.assertRegex(self.test_vars, r'(?m)^spot_vm_zone\s*=\s*"us-central1-a"')
 		# A snapshot name committed here would read as if it rebuilt the disks on every apply.
 		self.assertNotRegex(self.test_vars, r"(?m)^spot_vm_(boot|data)_snapshot\s*=")
+
+	def test_only_the_isolated_test_vm_fails_closed(self):
+		# Two renders of startup_script.sh: prod's must never hold its bench on a metadata error.
+		prod_render = self.compute[self.compute.index("startup_script_raw = templatefile(") :]
+		prod_render = prod_render[: prod_render.index("})")]
+		self.assertIn("bench_hold_fail_closed   = false", prod_render)
+		spot_render = self.compute[self.compute.index("spot_startup_script_raw = templatefile(") :]
+		spot_render = spot_render[: spot_render.index("})")]
+		self.assertIn("bench_hold_fail_closed   = var.test_vm_isolation", spot_render)
+		compute_vm = self.compute[
+			re.search(r"(?m)^\s+compute_vm_config = yamldecode\(", self.compute).start() :
+		]
+		compute_vm = compute_vm[: compute_vm.index("}))")]
+		self.assertIn("local.startup_script_yaml", compute_vm)
+		self.assertNotIn("spot_startup_script_yaml", compute_vm)
+		spot_vm = self.compute[re.search(r"(?m)^\s+spot_vm_config = yamldecode\(", self.compute).start() :]
+		spot_vm = spot_vm[: spot_vm.index("}))")]
+		self.assertIn("local.spot_startup_script_yaml", spot_vm)
 
 	def test_bench_hold_metadata_follows_the_isolation_switch(self):
 		self.assertIn("bench_hold                         = var.test_vm_isolation", self.compute)
