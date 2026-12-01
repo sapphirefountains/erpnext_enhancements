@@ -45,7 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Installed by `estimating/setup_pay_application_print_formats.py`**, an idempotent upsert on
     `after_migrate` (above `ensure_chrome_pdf_generator`, so the formats get the Chrome
     generator) and on `after_install`.
-    - Each format is its own try and never raises.
+    - Each format is its own savepoint and never raises. A failure undoes only that step, never a
+      full rollback that would discard an earlier hook's uncommitted writes.
     - The G702 becomes the default through a code-owned `default_print_format` Property Setter,
       written only once the format exists. This follows the Trip Sheet's rule: a default naming a
       missing format drops "Standard" from the Print menu.

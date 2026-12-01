@@ -184,6 +184,13 @@ class TestDeclared(unittest.TestCase):
 			landscape = ".print-format { orientation: landscape; }" in html
 			self.assertEqual(landscape, name.endswith("G703"), name)
 
+	def test_a_failure_rolls_back_to_a_savepoint_only(self):
+		# A full rollback would also discard uncommitted writes of earlier after_migrate hooks.
+		src = MODULE_PATH.read_text(encoding="utf-8")
+		self.assertIn("frappe.db.savepoint(", src)
+		self.assertIn("frappe.db.rollback(save_point=", src)
+		self.assertNotIn("frappe.db.rollback()", src)
+
 	def test_hooked_above_the_chrome_pass_and_on_install(self):
 		src = HOOKS.read_text(encoding="utf-8")
 		target = "estimating.setup_pay_application_print_formats.ensure_pay_application_print_formats"

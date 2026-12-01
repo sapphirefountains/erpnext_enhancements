@@ -508,21 +508,26 @@ def _make_default(name):
 	)
 
 
+def _guarded(step, title):
+	"""Run one step inside a savepoint. A failure undoes only that step and is one Error Log row:
+	never a full rollback, which would also throw away whatever an earlier ``after_migrate`` hook
+	wrote and had not yet committed, and never a raise, which would abort the migrate."""
+	savepoint = "pay_app_print_format"
+	frappe.db.savepoint(savepoint)
+	try:
+		step()
+	except Exception:
+		frappe.db.rollback(save_point=savepoint)
+		frappe.log_error(title=title, message=frappe.get_traceback())
+	else:
+		frappe.db.release_savepoint(savepoint)
+
+
 def ensure_pay_application_print_formats():
-	"""``after_migrate`` and ``after_install`` entry point. Each format is its own try: a failure is
-	one Error Log row and never aborts the migrate or the install."""
+	"""``after_migrate`` and ``after_install`` entry point. Each format is its own guarded step: a
+	failure is one Error Log row and never aborts the migrate or the install."""
 	if not frappe.db.exists("DocType", DOCTYPE):
 		return
 	for name, html in FORMATS:
-		try:
-			_upsert(name, html)
-			frappe.db.commit()
-		except Exception:
-			frappe.db.rollback()
-			frappe.log_error(title=f"Pay application print format: {name}", message=frappe.get_traceback())
-	try:
-		_make_default(DEFAULT_FORMAT)
-		frappe.db.commit()
-	except Exception:
-		frappe.db.rollback()
-		frappe.log_error(title="Pay application default print format", message=frappe.get_traceback())
+		_guarded(lambda name=name, html=html: _upsert(name, html), f"Pay application print format: {name}")
+	_guarded(lambda: _make_default(DEFAULT_FORMAT), "Pay application default print format")
