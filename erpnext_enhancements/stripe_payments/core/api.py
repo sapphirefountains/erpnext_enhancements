@@ -451,7 +451,7 @@ def get_portal_customers(user: str | None = None) -> list[str]:
 	"""Customers linked to a portal user (via their Contact's dynamic links).
 
 	The user's Contact (``Contact.user``, else one carrying their email), then its Customer links.
-	Only Contacts staff or the system made count (``portals.parties.contacts_for_user``, v1.858.0):
+	Only Contacts staff or the system made count (``portals.parties.contacts_for_user``, v1.863.0):
 	a portal account could once create its own Contact naming any Customer, and every page that
 	trusts this list (``/pay``, ``/pay-card``, the invoice PDF, ``/rentals``, ``/my-account``,
 	autopay) would then have served that customer's records.

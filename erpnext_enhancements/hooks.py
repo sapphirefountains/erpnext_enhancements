@@ -392,6 +392,11 @@ doctype_js = {
 		# Purchase Receipt through api/procurement.receive_items, so received_qty, the
 		# status pill and the Order Stage all move on their own.
 		"public/js/po_receive_items.js",
+		# v1.860.0 -- Change Price or Warehouse (ER-2026-1360779): a submitted order's line rate and
+		# target warehouse, each read-only with the reason when it can't change (billed, received,
+		# drop-shipped). api/po_line_edit.py: a rate goes through ERPNext's own Update Items, a move
+		# saves the order the way Update Items does and recounts the Bin at both places.
+		"public/js/po_line_edit.js",
 		# v1.726.0 -- "Find suppliers": who else sells this order's items (Find a Supplier page).
 		"public/js/supplier_finder_buttons.js",
 		# v1.807.0 -- Supplier Returns: Create > Return to Supplier, once something was received.
@@ -587,7 +592,7 @@ doctype_css = {
 extend_doctype_class = {
 	# An Address a staff user creates without a link is never filed under that user's own
 	# Contact links (frappe Address.link_address's fallback). Portal users keep it. v1.575.0,
-	# contacts_ux.AddressLinkGuard. (Since v1.858.0 a portal user cannot create an Address at all:
+	# contacts_ux.AddressLinkGuard. (Since v1.863.0 a portal user cannot create an Address at all:
 	# portals.parties.has_permission.)
 	"Address": ["erpnext_enhancements.contacts_ux.AddressLinkGuard"],
 }
@@ -930,7 +935,7 @@ doc_events = {
 			# pair saves cleanly and then reads as "no point" everywhere.
 			"erpnext_enhancements.script_migrations.address.validate_coordinates",
 		],
-		# portals (v1.858.0): a portal account never writes an Address (it could have pointed one of
+		# portals (v1.863.0): a portal account never writes an Address (it could have pointed one of
 		# its own at any Customer); the has_permission hook is the first wall. See portals/parties.py.
 		"validate": "erpnext_enhancements.portals.parties.refuse_portal_writes",
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",
@@ -1246,6 +1251,12 @@ doc_events = {
 			"erpnext_enhancements.po_segregation.enforce_requester_separation",
 			"erpnext_enhancements.po_approval.enforce_threshold_after_submit",
 		],
+		# v1.860.0 -- Change Price or Warehouse (ER-2026-1360779): on a submitted order only, tells the
+		# form whether a received line's price is locked (Buying Settings stop a mismatched invoice, as
+		# prod's do), so public/js/po_line_edit.js draws its button only where a line can still change.
+		# Nearly every submitted order on prod is fully received, and every field of one is locked.
+		# Two cached Single reads; never raises (a failing onload would stop the form from opening).
+		"onload": "erpnext_enhancements.api.po_line_edit.onload",
 		# My Work (WI-081): close its open assignments when it moves into a finished state.
 		"on_change": "erpnext_enhancements.task_enhancements.auto_close.on_change",
 		# carrier_tracking (v1.819.0): a tracked package never blocks deleting an order. Frappe's
@@ -1787,7 +1798,7 @@ doc_events = {
 		# before doc_events["*"] (frappe composes the doctype's first); never raises.
 		"before_validate": "erpnext_enhancements.utils.contact_phones.dedupe_contact_phones",
 		"validate": [
-			# portals (v1.858.0): the second wall behind the has_permission hook. A portal account's
+			# portals (v1.863.0): the second wall behind the has_permission hook. A portal account's
 			# own save (no ignore_permissions) is refused before anything else runs.
 			"erpnext_enhancements.portals.parties.refuse_portal_writes",
 			# account/link sync first so the title below sees the final link set
@@ -1914,7 +1925,7 @@ doc_events = {
 		"after_insert": "erpnext_enhancements.accounting_intake.filing.enqueue_supplier_folder",
 		"on_update": "erpnext_enhancements.sync_contact.sync_from_main_doc",
 		"validate": [
-			# portals (v1.858.0): no new Portal Users row; this app ties accounts to parties through
+			# portals (v1.863.0): no new Portal Users row; this app ties accounts to parties through
 			# Contacts, and ERPNext's stock portal reads these rows. See portals/parties.py.
 			"erpnext_enhancements.portals.parties.refuse_new_portal_users",
 			"erpnext_enhancements.supplier_query.sync_supplier_groups",
@@ -1940,7 +1951,7 @@ doc_events = {
 		# (Customer.lead_name is the reliable back-link; custom_opportunities is
 		# a child table populated after insert, so it is empty at validate time).
 		"validate": [
-			# portals (v1.858.0): no new Portal Users row (see the Supplier entry).
+			# portals (v1.863.0): no new Portal Users row (see the Supplier entry).
 			"erpnext_enhancements.portals.parties.refuse_new_portal_users",
 			"erpnext_enhancements.crm_enhancements.attribution.propagate_to_customer",
 			# WP-5: industry required on commercial accounts. NOT reqd/
@@ -3994,7 +4005,7 @@ permission_query_conditions = {
 }
 
 has_permission = {
-	# portals (v1.858.0): a portal account (Website User) or a guest is refused create, write,
+	# portals (v1.863.0): a portal account (Website User) or a guest is refused create, write,
 	# delete, submit, cancel, amend and share on Contact and Address. The All role's Custom DocPerm
 	# grants create there, so a portal account could make its own Contact naming any Customer and see
 	# that customer's records. frappe 16.61 denies on any falsy hook answer, so reads answer True.
