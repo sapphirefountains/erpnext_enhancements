@@ -87,6 +87,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged, same signatures and HTTP methods. The originals come off the whitelist while
   overridden (`seal_originals`, `before_request`), the same mechanism as `portal_login.seal_original`,
   so no other dotted name reaches them.
+- **From the independent review of this change** (all in `portals/supplier.py`):
+  - The supplier's note and quote reference refuse `<` and `>` rather than stripping tags. frappe
+    16.61.0's `strip_html_tags` and its save-time sanitizer both look for a complete `<...>`, so an
+    unclosed tag passed both untouched, and ERPNext's item table prints a Small Text column
+    unescaped in a staff member's print preview.
+  - "One answer per supplier per request" is a locking read (`already_answered`, `FOR UPDATE`) after
+    the request's row lock. Under MariaDB's REPEATABLE READ a plain read after waiting on the lock
+    still sees the transaction's earlier snapshot, so two answers sent at once could both pass.
+  - The "answer refused" Error Log is deferred (Redis, written by the scheduler), because an
+    ordinary insert was rolled back with the refused request.
+  - A comma in a price is read only as a thousands separator ("1,250.50"); "1,50" is asked again
+    instead of being saved as 150. The form says which currency the prices are in.
+  - The "new request" email uses the RFQ row's Contact only when that Contact is linked to the row's
+    supplier; the form filters the field, the server did not.
 - New bench-free suite `tests/test_supplier_portal.py` with its own CI step; the C1 suite follows
   the invite and `/my-account` changes.
 

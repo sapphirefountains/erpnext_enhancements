@@ -57,7 +57,7 @@ from urllib.parse import urlencode
 import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
-from frappe.utils import add_days, get_url, getdate, nowdate, strip_html_tags
+from frappe.utils import add_days, get_url, getdate, nowdate
 
 from erpnext_enhancements.portals.customer import get_settings
 from erpnext_enhancements.portals.parties import contacts_for_user, linked, portal_owned
@@ -303,6 +303,8 @@ def request_detail(rfq, supplier=None, user=None):
 		needed_by=doc.get("schedule_date"),
 		message=_message(doc),
 		terms=_plain(doc.get("terms"), 2000),
+		# The quotation is saved in the supplier's account currency, so the form says which.
+		currency=_currency(supplier, doc.company),
 		lines=lines,
 		answered=(doc.name, supplier) in done,
 		answered_on=done.get((doc.name, supplier)),
@@ -319,21 +321,41 @@ class AnswerError(Exception):
 
 
 def _text(value, limit, label):
+	"""The supplier's text, or :class:`AnswerError`. ``<`` and ``>`` are refused, not stripped.
+
+	Stripping tags is not enough: frappe 16.61.0's ``strip_html_tags`` and its save-time sanitizer
+	both look for a complete ``<...>``, so a tag left unclosed (``<img src=x onerror=...``) passed
+	both untouched, and ERPNext's item table prints a Small Text column unescaped. A note is plain
+	text, so the two characters are simply not allowed.
+	"""
 	if value in (None, ""):
 		return ""
 	if not isinstance(value, str):
 		raise AnswerError(_("{0} must be text.").format(label))
-	text = strip_html_tags(value).strip()
+	text = value.strip()
+	if "<" in text or ">" in text:
+		raise AnswerError(_("{0} can't contain < or >.").format(label))
 	if len(text) > limit:
 		raise AnswerError(_("{0} is too long: keep it under {1} characters.").format(label, limit))
 	return text
 
 
+#: A price written with thousands commas, the only way a comma is read: "1,250.50".
+_THOUSANDS = re.compile(r"\d{1,3}(,\d{3})+(\.\d+)?")
+
+
 def _rate(value, line_no):
 	if isinstance(value, bool) or value in (None, ""):
 		raise AnswerError(_("Line {0}: enter your price.").format(line_no))
+	text = str(value).strip().replace("$", "").strip()
+	# "1,50" means 1.50 in much of the world and 150 here; a wrong guess is a price nobody typed, so
+	# a comma is accepted only as a thousands separator and anything else is asked again.
+	if "," in text:
+		if not _THOUSANDS.fullmatch(text):
+			raise AnswerError(_("Line {0}: use a period for cents, like 1250.50.").format(line_no))
+		text = text.replace(",", "")
 	try:
-		rate = float(str(value).strip().replace(",", "").replace("$", ""))
+		rate = float(text)
 	except ValueError:
 		raise AnswerError(_("Line {0}: the price must be a number.").format(line_no)) from None
 	if not math.isfinite(rate) or rate <= 0:
@@ -523,9 +545,29 @@ def build_quotation(doc, supplier, answer):
 
 
 def _lock_request(rfq):
-	"""Lock the request's row until the transaction ends, as ERPNext's own portal answer does,
-	so two answers sent at once cannot both pass the "already answered" check."""
+	"""Lock the request's row until the transaction ends, so a second answer to it waits here."""
 	frappe.db.sql("SELECT name FROM `tabRequest for Quotation` WHERE name = %s FOR UPDATE", (rfq,))
+
+
+def already_answered(rfq, supplier):
+	"""True when ``supplier`` has a draft or submitted quotation against ``rfq``. A locking read.
+
+	The lock alone is not the rule. MariaDB's default REPEATABLE READ gives each transaction one
+	snapshot, taken at its first plain read, which in a request is long before this point; a plain
+	SELECT after waiting on the lock still reads that snapshot and cannot see the quotation the
+	other request just committed. A locking read (``FOR UPDATE``) reads the latest committed rows,
+	so the answer that waited sees the one that went first. (ERPNext's own portal answer pairs the
+	same lock with a plain read.)
+	"""
+	return bool(
+		frappe.db.sql(
+			"""SELECT sq.name FROM `tabSupplier Quotation` sq
+			JOIN `tabSupplier Quotation Item` sqi ON sqi.parent = sq.name AND sqi.parenttype = 'Supplier Quotation'
+			WHERE sq.supplier = %s AND sqi.request_for_quotation = %s AND sq.docstatus < 2
+			LIMIT 1 FOR UPDATE""",
+			(supplier, rfq),
+		)
+	)
 
 
 def _notify_owner(doc, quotation, user):
@@ -563,7 +605,7 @@ def answer_request(rfq, supplier, lines, quotation_number=None, valid_till=None)
 		_not_found()
 
 	_lock_request(doc.name)
-	if answered([doc.name], [supplier]):
+	if already_answered(doc.name, supplier):
 		frappe.throw(
 			_("You have already answered this request. To change your answer, reply to our email or call us.")
 		)
@@ -576,10 +618,13 @@ def answer_request(rfq, supplier, lines, quotation_number=None, valid_till=None)
 	quotation.insert()
 	leaked = borrowed_prices(quotation)
 	if leaked:
-		# Fail closed: raising rolls the whole request back, so nothing is kept.
+		# Fail closed: raising rolls the whole request back, so nothing is kept. The Error Log is
+		# deferred (queued in Redis, written by the scheduler) because an ordinary insert would be
+		# rolled back with everything else, and nobody would hear of it.
 		frappe.log_error(
 			title="Supplier portal: answer refused, a price field was filled",
 			message=f"{doc.name} / {supplier}: {leaked}",
+			defer_insert=True,
 		)
 		frappe.throw(_("Your answer could not be saved. We have been told; please call us."))
 
@@ -606,10 +651,16 @@ def _portal_account(email):
 	return None
 
 
-def _contact_account(contact):
-	"""The portal account behind one Contact, or None. A Contact a portal account made never counts
-	(``parties``), the same rule as the page."""
+def _contact_account(contact, supplier):
+	"""The portal account behind one Contact, or None.
+
+	The Contact must be linked to ``supplier``: the RFQ form filters its Contact field that way,
+	but the server does not, and the email names the supplier and the request. A Contact a portal
+	account made never counts (``parties``), the same rule as the page.
+	"""
 	if not contact:
+		return None
+	if supplier not in linked([contact], "Supplier"):
 		return None
 	row = frappe.db.get_value("Contact", contact, ["user", "email_id", "owner"], as_dict=True)
 	if not row or portal_owned({row.owner}):
@@ -651,7 +702,7 @@ def new_request_recipients(row):
 	every portal account of that supplier. An address ERPNext emails itself (the row's "Send
 	Email" box ticked) is left out, so nobody gets two.
 	"""
-	chosen = _contact_account(row.get("contact"))
+	chosen = _contact_account(row.get("contact"), row.supplier)
 	recipients = {chosen} if chosen else supplier_portal_accounts(row.supplier)
 	if row.get("send_email"):
 		recipients.discard((row.get("email_id") or "").strip().lower())

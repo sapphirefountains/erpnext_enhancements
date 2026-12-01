@@ -271,6 +271,7 @@ def _install_stub():
 
 	def log_error(title=None, message=None, **kw):
 		frappe.state.logged.append(title)
+		frappe.state.setdefault("logged_kw", []).append(kw)
 
 	def get_attr(path):
 		if path in frappe.state.attrs:
@@ -301,6 +302,23 @@ def _install_stub():
 
 		def sql(self, query, values=None, **kw):
 			frappe.state.sql.append((query, values))
+			if "`tabSupplier Quotation`" in query:
+				supplier_name, rfq = values
+				parents = {
+					row.get("parent")
+					for row in frappe.state.tables.get("Supplier Quotation Item", [])
+					if row.get("request_for_quotation") == rfq
+					and row.get("parenttype") == "Supplier Quotation"
+				}
+				found = _query(
+					frappe.state.tables.get("Supplier Quotation", []),
+					filters={
+						"name": ["in", sorted(p for p in parents if p)],
+						"supplier": supplier_name,
+						"docstatus": ["<", 2],
+					},
+				)
+				return [(row.get("name"),) for row in found]
 			return []
 
 		def table_exists(self, doctype):
@@ -683,6 +701,7 @@ class TestRequestDetail(unittest.TestCase):
 		self.assertEqual(first.supplier_part_no, "P-100")
 		self.assertEqual((first.qty_display, second.qty_display), ("2", "4.5"))
 		self.assertFalse(detail.answered)
+		self.assertEqual(detail.currency, "USD")
 
 	def test_it_says_nothing_about_other_suppliers_or_internal_fields(self):
 		detail = supplier.request_detail("RFQ-1", "SUP-1", USER)
@@ -696,6 +715,7 @@ class TestRequestDetail(unittest.TestCase):
 				"needed_by",
 				"message",
 				"terms",
+				"currency",
 				"lines",
 				"answered",
 				"answered_on",
@@ -806,13 +826,29 @@ class TestParseAnswer(unittest.TestCase):
 		self.assertEqual(self._error(answer_lines()[:1]), "Line 2: enter your price.")
 
 	def test_rates(self):
-		good = {"1,250.50": 1250.5, "$12": 12.0, " 0.01 ": 0.01, 7: 7.0}
+		good = {
+			"1,250.50": 1250.5,
+			"12,345,678.9": 12345678.9,
+			"$1,250": 1250.0,
+			"$12": 12.0,
+			" 0.01 ": 0.01,
+			7: 7.0,
+		}
 		for raw, rate in good.items():
 			with self.subTest(raw=raw):
 				self.assertEqual(self._parse(answer_lines(l0={"rate": raw})).lines[0].rate, rate)
 		for raw in ("0", "-5", "abc", "nan", "inf", "-inf", "1e400", "2000000000", True, [], {}):
 			with self.subTest(raw=raw):
 				self.assertTrue(self._error(answer_lines(l0={"rate": raw})).startswith("Line 1:"))
+
+	def test_a_comma_is_only_ever_a_thousands_separator(self):
+		# Review finding 5: "1,50" is 1.50 in much of the world and was read as 150 here.
+		for raw in ("1,50", "1.234,56", "12,34", "1,2345", ",5"):
+			with self.subTest(raw=raw):
+				self.assertEqual(
+					self._error(answer_lines(l0={"rate": raw})),
+					"Line 1: use a period for cents, like 1250.50.",
+				)
 
 	def test_lead_times(self):
 		self.assertEqual(self._parse(answer_lines(l0={"lead_time_days": "0"})).lines[0].lead_time_days, 0)
@@ -822,8 +858,17 @@ class TestParseAnswer(unittest.TestCase):
 				self.assertIn("lead time", self._error(answer_lines(l0={"lead_time_days": raw})))
 
 	def test_notes(self):
-		note = self._parse(answer_lines(l0={"note": "<b>Ships</b> <script>x</script>Friday "})).lines[0].note
-		self.assertNotIn("<", note)
+		self.assertEqual(
+			self._parse(answer_lines(l0={"note": " Ships Friday & Monday "})).lines[0].note,
+			"Ships Friday & Monday",
+		)
+		# Review finding 2: frappe's tag stripping and its save-time sanitizer both need a closing
+		# ">", so an unclosed tag passed both and printed unescaped in ERPNext's item table.
+		for raw in ("<b>Ships</b>", "<img src=x onerror=alert(1)", "2 > 1", "under < 10"):
+			with self.subTest(raw=raw):
+				self.assertEqual(
+					self._error(answer_lines(l0={"note": raw})), "Line 1: the note can't contain < or >."
+				)
 		self.assertIn("too long", self._error(answer_lines(l0={"note": "x" * (supplier.MAX_NOTE + 1)})))
 		self.assertIn("must be text", self._error(answer_lines(l0={"note": ["x"]})))
 
@@ -839,6 +884,7 @@ class TestParseAnswer(unittest.TestCase):
 
 	def test_the_reference_and_the_date(self):
 		self.assertIn("too long", self._error(quotation_number="Q" * (supplier.MAX_REFERENCE + 1)))
+		self.assertIn("can't contain < or >", self._error(quotation_number="Q-1<svg onload=x"))
 		self.assertIsNone(self._parse(valid_till="").valid_till)
 		self.assertEqual(self._parse(valid_till="2026-12-01").valid_till, TODAY)
 		self.assertIn("already passed", self._error(valid_till="2026-11-30"))
@@ -968,12 +1014,19 @@ class TestAnswerEndpoint(unittest.TestCase):
 		self.assertEqual(users, ["buyer@sapphirefountains.com"])
 		self.assertEqual((note["document_type"], note["document_name"]), ("Supplier Quotation", "SQ-0001"))
 
-	def test_the_request_row_is_locked_before_the_check(self):
+	def test_the_request_row_is_locked_and_the_check_is_a_locking_read(self):
+		# Review finding 3: under REPEATABLE READ a plain read after the lock still sees the
+		# transaction's old snapshot, so the check itself must be a locking read.
 		self._answer()
-		((query, values),) = frappe_stub.state.sql
-		self.assertIn("FOR UPDATE", query)
-		self.assertIn("%s", query)
+		(lock, values), (check, check_values) = frappe_stub.state.sql
+		self.assertIn("`tabRequest for Quotation`", lock)
+		self.assertIn("FOR UPDATE", lock)
 		self.assertEqual(values, ("RFQ-1",))
+		self.assertIn("`tabSupplier Quotation`", check)
+		self.assertIn("FOR UPDATE", check)
+		self.assertIn("docstatus < 2", check)
+		self.assertEqual(check_values, ("SUP-1", "RFQ-1"))
+		self.assertNotIn("{", check)  # bound parameters, never formatted in
 
 	def test_portal_accounts_only(self):
 		for user in ("buyer@sapphirefountains.com", "Administrator", "Guest"):
@@ -1022,6 +1075,8 @@ class TestAnswerEndpoint(unittest.TestCase):
 		self.assertEqual(
 			frappe_stub.state.logged, ["Supplier portal: answer refused, a price field was filled"]
 		)
+		# Review finding 4: the throw rolls the request back, so the log must not be in it.
+		self.assertEqual(frappe_stub.state.logged_kw, [{"defer_insert": True}])
 		self.assertEqual(frappe_stub.state.comments, [])
 		self.assertEqual(frappe_stub.state.notified, [])
 
@@ -1111,6 +1166,12 @@ class TestNewRequestEmail(unittest.TestCase):
 		self.assertEqual(supplier.supplier_portal_accounts("SUP-1"), {USER})
 		row.contact = "CONT-EVIL"
 		self.assertEqual(supplier.new_request_recipients(row), [USER])  # falls back past it
+
+	def test_the_rows_contact_must_belong_to_the_rows_supplier(self):
+		# Review finding 6: the RFQ form filters the Contact field by supplier; the server does not.
+		row = self.doc.suppliers[0]  # SUP-1
+		row.contact = "CONT-2"  # Valve Co's contact
+		self.assertEqual(supplier.new_request_recipients(row), [USER])
 
 	def test_never_staff_or_a_disabled_account(self):
 		row = self.doc.suppliers[0]
@@ -1515,6 +1576,7 @@ class TestTemplate(unittest.TestCase):
 			needed_by=value,
 			message=value,
 			terms=value,
+			currency=value,
 			lines=[line, Dict(line)],
 			answered=answered,
 			answered_on=value if answered else None,

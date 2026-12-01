@@ -56,9 +56,9 @@
 		{% else %}
 			<form id="sf-rfq-answer" class="card mb-3" data-rfq="{{ detail.rfq | e }}" data-supplier="{{ detail.supplier | e }}" novalidate><div class="card-body">
 				<h5>{{ _("Your prices") }}</h5>
-				<p class="text-muted">{{ _("Give a price for each line, per unit shown. Lead time and note are optional.") }}</p>
+				<p class="text-muted">{{ _("Give a price for each line, in {0}, per unit shown. Lead time and note are optional.").format(detail.currency) | e }}</p>
 				<div class="table-responsive"><table class="table table-sm mb-3">
-					<thead><tr><th>{{ _("Line") }}</th><th>{{ _("Item") }}</th><th class="text-right">{{ _("Quantity") }}</th><th>{{ _("Price per unit") }}</th><th>{{ _("Lead time (days)") }}</th><th>{{ _("Note") }}</th></tr></thead>
+					<thead><tr><th>{{ _("Line") }}</th><th>{{ _("Item") }}</th><th class="text-right">{{ _("Quantity") }}</th><th>{{ _("Price per unit ({0})").format(detail.currency) | e }}</th><th>{{ _("Lead time (days)") }}</th><th>{{ _("Note") }}</th></tr></thead>
 					<tbody>
 					{% for line in detail.lines %}
 						<tr class="sf-rfq-line" data-row="{{ line.row | e }}">
