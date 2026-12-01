@@ -601,7 +601,7 @@ doctype_css = {
 extend_doctype_class = {
 	# An Address a staff user creates without a link is never filed under that user's own
 	# Contact links (frappe Address.link_address's fallback). Portal users keep it. v1.575.0,
-	# contacts_ux.AddressLinkGuard. (Since v1.863.0 a portal user cannot create an Address at all:
+	# contacts_ux.AddressLinkGuard. (Since v1.866.0 a portal user cannot create an Address at all:
 	# portals.parties.has_permission.)
 	"Address": ["erpnext_enhancements.contacts_ux.AddressLinkGuard"],
 }
@@ -944,7 +944,7 @@ doc_events = {
 			# pair saves cleanly and then reads as "no point" everywhere.
 			"erpnext_enhancements.script_migrations.address.validate_coordinates",
 		],
-		# portals (v1.863.0): a portal account never writes an Address (it could have pointed one of
+		# portals (v1.866.0): a portal account never writes an Address (it could have pointed one of
 		# its own at any Customer); the has_permission hook is the first wall. See portals/parties.py.
 		"validate": "erpnext_enhancements.portals.parties.refuse_portal_writes",
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",
@@ -1807,7 +1807,7 @@ doc_events = {
 		# before doc_events["*"] (frappe composes the doctype's first); never raises.
 		"before_validate": "erpnext_enhancements.utils.contact_phones.dedupe_contact_phones",
 		"validate": [
-			# portals (v1.863.0): the second wall behind the has_permission hook. A portal account's
+			# portals (v1.866.0): the second wall behind the has_permission hook. A portal account's
 			# own save (no ignore_permissions) is refused before anything else runs.
 			"erpnext_enhancements.portals.parties.refuse_portal_writes",
 			# account/link sync first so the title below sees the final link set
@@ -1934,7 +1934,7 @@ doc_events = {
 		"after_insert": "erpnext_enhancements.accounting_intake.filing.enqueue_supplier_folder",
 		"on_update": "erpnext_enhancements.sync_contact.sync_from_main_doc",
 		"validate": [
-			# portals (v1.863.0): no new Portal Users row; this app ties accounts to parties through
+			# portals (v1.866.0): no new Portal Users row; this app ties accounts to parties through
 			# Contacts, and ERPNext's stock portal reads these rows. See portals/parties.py.
 			"erpnext_enhancements.portals.parties.refuse_new_portal_users",
 			"erpnext_enhancements.supplier_query.sync_supplier_groups",
@@ -1960,7 +1960,7 @@ doc_events = {
 		# (Customer.lead_name is the reliable back-link; custom_opportunities is
 		# a child table populated after insert, so it is empty at validate time).
 		"validate": [
-			# portals (v1.863.0): no new Portal Users row (see the Supplier entry).
+			# portals (v1.866.0): no new Portal Users row (see the Supplier entry).
 			"erpnext_enhancements.portals.parties.refuse_new_portal_users",
 			"erpnext_enhancements.crm_enhancements.attribution.propagate_to_customer",
 			# WP-5: industry required on commercial accounts. NOT reqd/
@@ -4025,7 +4025,7 @@ permission_query_conditions = {
 }
 
 has_permission = {
-	# portals (v1.863.0): a portal account (Website User) or a guest is refused create, write,
+	# portals (v1.866.0): a portal account (Website User) or a guest is refused create, write,
 	# delete, submit, cancel, amend and share on Contact and Address. The All role's Custom DocPerm
 	# grants create there, so a portal account could make its own Contact naming any Customer and see
 	# that customer's records. frappe 16.61 denies on any falsy hook answer, so reads answer True.

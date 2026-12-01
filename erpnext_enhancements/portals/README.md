@@ -4,7 +4,7 @@ Accounts for Sapphire's customers and suppliers on `erp.sapphirefountains.com`, 
 their own records. The plan, and Nik's picks of 2026-12-01, are in
 [`docs/portals/plan.md`](../../docs/portals/plan.md). The ERPNext tracker is TASK-2026-03337.
 
-**Step C1 (v1.863.0) is the customer account.** Suppliers come next (S1: answer Requests for
+**Step C1 (v1.866.0) is the customer account.** Suppliers come next (S1: answer Requests for
 Quotation; S2: their purchase orders and bill status). Nothing in this module is open to guests.
 
 ## Files
@@ -38,7 +38,7 @@ create a Customer or Supplier for anyone with the role at sign-in.
 
 The ownership rule is only as good as the Contacts it reads. On production the `All` role, which
 every Website User holds, may create Contacts and Addresses. So `parties.py` adds two layers
-(v1.863.0, from the independent review of #1538):
+(v1.866.0, from the independent review of #1538):
 
 1. **A portal account or guest never writes a Contact or an Address.** A `has_permission` hook
    refuses create, write, delete, submit, cancel, amend and share. A `validate` wall refuses any

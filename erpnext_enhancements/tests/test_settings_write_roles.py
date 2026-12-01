@@ -61,7 +61,12 @@ REVIEWED_WRITERS = {
 	# v1.848.0 (web store sync, part 1): holds the WooCommerce REST key and the webhook secret and
 	# switches website orders on, so System Manager only. Accounts Manager reads it.
 	"Web Store Settings": {"System Manager"},
-	# v1.863.0 (customer portal step 1): Invitations Open lets staff email customers an account, and
+	# v1.863.0 (percent-complete accounting): the switch for the month-end WIP journal entry, the
+	# CPA's confirmation and the three accounts it posts to. The entry books revenue, so the revenue
+	# roles (kpi_dashboards.money.REVENUE_ROLES) write it; the controller refuses the switch until the
+	# CPA confirmation and accounts are set.
+	"WIP Accounting Settings": {"Accounts Manager", "System Manager"},
+	# v1.866.0 (customer portal step 1): Invitations Open lets staff email customers an account, and
 	# the invoice cut-off decides which invoices customers can see and pay, so System Manager only.
 	# Accounts Manager reads it; Accounts gives Nik the cut-off date.
 	"Portal Access Settings": {"System Manager"},

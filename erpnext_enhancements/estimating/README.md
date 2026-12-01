@@ -10,9 +10,9 @@ phone).
 
 Milestone 2 adds the **Schedule of Values** and the **Pay Application** (G702/G703, retainage stepping
 down per D16, change orders), below; B9 adds **retainage release and the final application**. The
-Sales Invoice with retainage receivable and percent-complete accounting come in later releases; the
-G702/G703 print formats and the portal spreadsheet are B6, below. Three progress-billing reports sit on the Project Enhancements
-workspace, below.
+Sales Invoice with retainage receivable comes in a later release; the G702/G703 print formats and
+the portal spreadsheet are B6, and percent-complete accounting (off until the CPA confirms it) is
+below. Three progress-billing reports sit on the Project Enhancements workspace, below.
 
 ## How a price is made
 
@@ -315,6 +315,139 @@ Percent column (`report_column_total` and `query_report.add_total_row` at v16.60
 applications as they stand, and the retainage figures from each schedule's latest certified
 application. There is no company or date-range filter yet.
 
+## Percent-complete accounting (cost-to-cost)
+
+Nik's pick on the 2026-11-04 concept page, card 15: full percent-complete accounting at launch. It has
+three parts: a maintained **EAC** per job, the **WIP Schedule** report, and a **month-end draft
+journal entry** for over- and under-billing. Behind a switch, **off by default**.
+
+> **CPA gate.** Before the first close, the CPA confirms three things: the method (cost-to-cost
+> percent complete, as below), the three accounts, and the first month's figures from the WIP
+> Schedule. Record that confirmation in **WIP Accounting Settings** (who, when, what). Turning the
+> switch on is refused until it is there. Nothing in the repo turns the switch on, and no patch or
+> fixture touches the settings or creates an account.
+
+```
+percent complete = cost to date / EAC              (held at 100%; none when EAC is 0 or no cost is recorded)
+earned revenue   = percent complete x contract sum to date        (rounded once, from the exact fraction)
+over-billing     = billed to date - earned, when positive         -> Billings in Excess of Costs (liability)
+under-billing    = earned - billed to date, when positive         -> Costs in Excess of Billings (asset)
+projected margin = contract sum to date - EAC
+```
+
+**The EAC** lives on its own doctype, **Estimated Cost at Completion** (one per project, named by the
+project). Estimator, Finance Team, Executive Team and System Manager keep it; Accounts Manager reads it
+for the WIP Schedule (it already sees the Project's cost totals, 2026-11-27). It is not on the
+Schedule of Values, which goes to the customer and has no cost field by design
+(`TestBillingDocuments`). It is not on the Project either: a Project's payload reaches every desk user,
+and none of its permlevels is the cost wall.
+- **The default EAC.** The budget's committed plus remaining: per budget line, the larger of budgeted,
+  committed and actual.
+- **Revising it.** A cost role ticks *Use a Revised EAC* and types a figure. Every change, back to the
+  budget included, needs a note. It appends an **EAC Revision** row (old figure, new figure, who, when,
+  why), and the rows are rebuilt from the stored document on every save.
+- **Effective as of.** A revision counts from its *Revision Effective As Of* date, today when left
+  blank. To revise a month that has ended but not closed, pick its last day: a revision made on
+  December 3 for November then reaches the November close.
+- **"The PM revises it" means a PM who holds a cost role.** The September rule keeps cost from
+  Projects Manager and Project Manager.
+
+**The WIP Schedule** (Script Report, reference doctype Estimated Cost at Completion) has one row per
+Locked or Closed schedule as of a date.
+- **Contract.** From the latest certified pay application whose period ended by then (G702 line 3).
+- **Billed is what was invoiced, by posting date.** The net total of the submitted Sales Invoices made
+  from the job's pay applications (B8's `Sales Invoice.custom_pay_application`), posted by the date,
+  less the credit notes against them (matched through `return_against`: a return carries no link).
+  That is when the revenue reaches the ledger, and the entry adjusts the ledger's revenue. B8 dates an
+  application's invoice on its `period_to`, so a November application certified on December 5 is
+  billed in November. Only when November is closed to Sales Invoices (a closed Accounting Period,
+  frozen accounts, a Period Closing Voucher, or November's WIP entry already built) is it dated the day
+  it is made, and then it is billed in that later month, where its revenue lands. What the latest certified
+  application says (G702 line 4) but no invoice has billed yet is shown in the row's notes and the
+  coverage line, never added. Where Sales Invoice has no such link, billed falls back to G702 line 4,
+  and the coverage line says so.
+- **Cost to date.** The sum of five sources:
+  - submitted Purchase Invoice lines on the project for non-stock, non-asset items;
+  - stock issued to the project: Stock Entry GL rows on Expense accounts;
+  - Journal Entry GL rows on Expense accounts;
+  - submitted Timesheet costing **not synced from the kiosk** (a Timesheet Detail with
+    `custom_job_interval` is a kiosk interval copied at clock-out, already counted below);
+  - closed kiosk Job Intervals' `labor_cost`.
+- **Not counted:** purchase orders, which are commitments, and stock or assets bought for the job
+  until they are issued (the coverage line names the amount).
+- **Who can run it: Accounts Manager and System Manager**, the revenue roles
+  (`kpi_dashboards.money.REVENUE_ROLES`, Nik 2026-11-19 and 11-27): it shows earned revenue and
+  projected margin. Finance Team, Executive Team and Estimator keep the EAC but do not get the report.
+  Anyone else who reaches it (a role added by hand) gets no rows: contract, EAC and percent complete
+  together would give earned revenue and margin away.
+- **The coverage line.** Above the rows, it says what the cost is missing, in dollars and hours:
+  - cost naming no budget category;
+  - kiosk hours with no labor cost;
+  - unpriced purchase-order lines;
+  - purchase orders not yet invoiced;
+  - stock bought for the job and not yet issued;
+  - pay-application billing not yet invoiced;
+  - cost sources not in use on the site at all.
+- **A job with no cost recorded** gets no percent, no earned revenue and no over/under figure, never a
+  confident 0% (build jobs record almost no cost in ERPNext today).
+- **Read through `get_list` and SQL.** Jobs come through `frappe.get_list`, so a person sees only the
+  schedules they may read. Cost and invoices come through SQL, since the report admits only the
+  revenue roles.
+- **Fields read.** Every schedule and application field it reads is permlevel 0.
+
+**The month-end entry.** *Build Month-End Entry* on the report (Accounts Manager and System Manager,
+POST, plus Journal Entry create) drafts two Journal Entries.
+- **This month's entry.** Dated the month's last day, with one pair of lines per job:
+  - over-billed: debit Revenue Adjustment, credit Billings in Excess;
+  - under-billed: debit Costs in Excess, credit Revenue Adjustment.
+
+  Each line carries the job's project and the settings' cost center.
+- **Its reversal.** Dated the first day of the next month (`reversal_of` set). Each month therefore
+  starts from nothing and books its own figure.
+- **Drafts only.** Both stay drafts for accounting to review and submit.
+- **One build per month.** The Reference Numbers `WIP-YYYY-MM` / `WIP-YYYY-MM-R` stop a second build
+  for the same month.
+- **Refusals.** The build is refused, with every reason at once, while any of these holds:
+  - the switch is off;
+  - the CPA confirmation is missing;
+  - an account or the cost center is unset;
+  - an account has the wrong root type, is a group, is disabled or frozen, or belongs to another
+    company.
+- **Jobs left out.** A job with no EAC or no cost recorded is left out and named in the remark.
+- **No stale entry.** Two guards, agreed with B8:
+  - The build is refused while a pay-application invoice, or a credit note against one, dated on or
+    before the month end is still a draft. A draft is not billed, so an entry built now would leave it
+    out, and submitting it afterwards would put its revenue into a month whose adjustment no longer
+    counts it.
+  - B8 treats a month that has an uncanceled WIP entry (`WIP-YYYY-MM`) as closed, so a pay-application
+    invoice made later is dated the day it is made, not into that month.
+  - Anything that still lands in a month after its entry (a posting date changed by hand) is flagged on
+    the coverage line and in the next entry's remark: "the November entry is stale: cancel it and its
+    reversal, then build it again". It is matched by an invoice dated in the month and submitted (last
+    modified) after the entry was made.
+
+### Careful about
+
+- **Losses are flagged, never posted.** Under this method a foreseen loss is recognised in full at
+  once. The report flags a projected loss; the provision is the CPA's.
+- **A past month's EAC.** It uses the revision effective on the month's last day. Budget lines keep no
+  history, so a past month's budget figure is today's. A revision dated into a month whose entry is
+  already built changes nothing until that entry is canceled and built again.
+- **Billed follows the invoice, not the certification.** An application certified but not invoiced by
+  the month end is not billed that month. A short certification is billed at the amount certified,
+  because B8 invoices only that and carries the rest to a later application; the difference from
+  G702 line 4 is shown beside billed. Without B8's link a short certification is not modelled
+  (billed is G702 line 4, not the amount certified).
+- **No sales tax** (WI-036 is the CPA's).
+
+| File | Purpose | Wiring |
+|---|---|---|
+| `wip_math.py` | EAC, revisions, the WIP row, coverage, total row, settings refusals, the JE pairs and reversal. Pure | everything below |
+| `wip_schedule.py` | Jobs, cost sources, EACs as of a date; `build_month_end_entry` (POST) | the report and its button |
+| `doctype/estimated_cost_at_completion/` (+ `eac_revision`) | The EAC per project and its revision history | form |
+| `doctype/wip_accounting_settings/` | The switch, the CPA confirmation, company, cost center, three accounts | Single |
+| `report/wip_schedule/` | The WIP Schedule and the Build Month-End Entry button | Script Report |
+
 ## Tests (bench-free, in CI)
 
 `tests/test_estimate_math.py`, `tests/test_estimating_rules.py`, `tests/test_estimate_controller.py`
@@ -322,5 +455,6 @@ application. There is no company or date-range filter yet.
 `tests/test_pay_app_math.py`, `tests/test_billing_controllers.py` (frappe stub),
 `tests/test_billing_reports.py` (the three reports, their roles and fields),
 `tests/test_pay_app_invoice.py` (B8: invoice math across a five-application job; the glue; frappe stub),
-`tests/test_pay_app_print.py` (the three formats rendered, the portal spreadsheet) and
+`tests/test_pay_app_print.py` (the three formats rendered, the portal spreadsheet),
+`tests/test_wip_accounting.py` (percent-complete accounting; frappe stub, its own CI step) and
 `scripts/test_estimate_math.mjs` (node: both twins, both bundle levels, escaping).

@@ -117,7 +117,7 @@ _REVIEWED = (
 		(
 			"api.scope_tasks.delete_preview",
 			"api.supplier_returns.request_draft",
-			# v1.863.0: what Invite to customer portal would do (email, customers); the POST is invite_contact.
+			# v1.866.0: what Invite to customer portal would do (email, customers); the POST is invite_contact.
 			"portals.invite.invite_preview",
 			"training.video_upload.upload_preflight",
 			"travel_management.planner.copy_plan",
