@@ -30,14 +30,28 @@ With them in place, as far as sudo goes:
   - `bench-run record`;
   - `bench-run health <since> [<until>]`.
 - sudo itself checks the tags and times against patterns, and bench-run checks them again.
-- `frappe` has no sudo rules. People who work on the bench use their own account and
-  `sudo -iu frappe`, as the other runbooks already say.
+- `frappe` has no sudo rules, including the `%sudo` rule it had through the `sudo` group.
 - **Every other account's sudo, yours included, is unchanged.** The file names only `deploy` and
   `frappe`.
+- **The installer takes `deploy` and `frappe` out of `docker`, `lxd` and `disk`, where they are
+  in them.** Those groups reach root without sudo, and the guest agent can put an account it creates
+  into the first two. The installer writes each membership it removes to
+  `/var/lib/sapphire-deploy/removed-groups`, and `--rollback` puts back exactly those. The agent adds
+  such groups only when it creates an account, so they stay out. If they ever come back, every
+  deploy warns in its build log.
 
-This narrows sudo. Sudo is one way to root on a VM, not the only one, so this is not by itself a
-complete wall around either account. The installer also refuses while either account is in a group
-that reaches root without sudo (`docker`, `lxd` or `disk`).
+**Restart or reboot from your own account, never from a `frappe` shell.** After the install,
+`frappe` gets "not allowed" for both. Leave the `frappe` shell (`exit`) and run, as yourself:
+
+```bash
+sudo systemctl restart frappe-bench
+sudo reboot
+```
+
+Everything else you do as `frappe`, through `sudo -iu frappe`, is unchanged. Sign in as yourself,
+never *as* `frappe`: a `frappe` key in the metadata would give a login with no root.
+
+This narrows sudo and those three groups. It is not by itself a complete wall around either account.
 
 **How it overrides the guest agent.** The agent has no per-account switch for `google-sudoers`, and
 it adds an account back whenever that account's key is added again. So the new file overrides the
@@ -49,8 +63,14 @@ group instead:
   `frappe ALL=(ALL:ALL) !ALL` lines cancel every earlier sudo grant to those two accounts;
 - the lines after them allow the deploy's commands again.
 
-This holds whatever sudo group the agent puts the accounts in. It does not cover groups that reach
-root without sudo, which is why the installer checks for those.
+This holds whatever sudo group the agent puts the accounts in. Groups that reach root without sudo
+are a separate matter, which is why the installer takes the two accounts out of them.
+
+**Why not change the agent's default groups instead?** The agent's `[Accounts] groups` setting in
+`/etc/default/instance_configs.cfg` would stop it adding `docker` and `lxd` to any account it creates
+from now on. That includes your next admin's account, so it is left alone here. The agent never adds
+groups to an account that already exists, so removing the two memberships is enough. It can be set
+later if you decide that no new account should get those groups.
 
 **bench-run.** Every verb ends in `infra/bench_update.sh`, run from the bench's checkout, just as the
 triggers ran it before. bench-run itself checks only the parts `deploy` could otherwise steer:
@@ -87,7 +107,8 @@ Redis flushes.
 `upstream_auto.py` check on the VM whether bench-run is installed:
 
 - **If it is,** they use it. They also first ask sudo whether `deploy` could still get a root
-  shell, and print a `WARNING:` line in the build log if it could. They go on either way.
+  shell, and check whether `deploy` is back in `docker`, `lxd` or `disk`. Either one prints a
+  `WARNING:` line in the build log. They go on either way.
 - **If not,** they run their old chain, which works only while `deploy` still has the broad grant.
 
 So the PR can merge before anything is installed, and the install takes effect on the next run.
@@ -126,16 +147,15 @@ echo "== sudo in crontabs"; for u in frappe deploy; do printf '%s: ' "$u"; sudo 
 
 What to look for:
 
-- **Groups.** Neither `deploy` nor `frappe` may be in `docker`, `lxd` or `disk`. Each of those
-  reaches root without sudo, and the installer refuses while they are there. Take an account out
-  with `sudo gpasswd -d deploy docker` (and so on). The guest agent adds groups like these only
-  when it first creates an account. `adm` (reading the system logs) is not root; the installer
-  notes it.
-- **Sudo log.** The only lines should be `deploy as frappe: /usr/bin/bash` (the triggers' old chain)
-  and `deploy as root: /usr/bin/systemctl restart`. Anything else, especially anything run by
-  `frappe`, is something that relies on sudo the new rules take away. Find out what it is first.
-- **Metadata usernames.** If someone signs in *as* `frappe` (a `frappe` key in the metadata), they
-  lose root through sudo after this. They should sign in as themselves, and the key can go.
+- **Groups.** Note whether `deploy` or `frappe` is in `docker`, `lxd` or `disk`. Each of those
+  reaches root without sudo. The installer takes the two accounts out of them and writes down what it
+  took. `adm` (reading the system logs) is not root; the installer notes it.
+- **Sudo log.** `deploy` should show only `deploy as frappe: /usr/bin/bash` (the triggers' old chain)
+  and `deploy as root: /usr/bin/systemctl restart`. Anything `frappe` ran as root was a person in a
+  `frappe` shell; after the install, do it from your own account instead (see "What changes").
+  Anything else is something that relies on sudo the new rules take away. Find out what it is first.
+- **Metadata usernames.** Only one `deploy` key (the one the triggers hold) and the admins' own
+  keys. There should be no `frappe` key: nobody needs to sign in as `frappe`.
 - **Crontabs.** Both counts should be 0.
 
 ## Get the files
@@ -156,8 +176,8 @@ for f in install_deploy_sudo.sh deploy_sudo/sudoers deploy_sudo/bench-run; do
   sudo curl -fsSL -o "$D/$f" "https://raw.githubusercontent.com/sapphirefountains/erpnext_enhancements/$C/infra/configs/$f"
 done
 sudo sh -c "cd '$D' && sha256sum -c" <<'SUMS'
-16fc40ae65001b4ff45432fb1f0ebd85cc0139523b79ba04a4ed9d490fb1e89d  install_deploy_sudo.sh
-928a8c00d7ea3c7e6d400685ed3dddf9e0314497cb0af0ae85d543fe184ce7c2  deploy_sudo/sudoers
+eae6bcf0c47f662ce8482cf80fed2c5ffb66e56515b91f22bf05fba907067646  install_deploy_sudo.sh
+f361eb27df1487002e26f9ce956ec3c7237544f8d50eea283efb2037faa860f9  deploy_sudo/sudoers
 e3d0f39acbb25286d9d4a185d774b31d1b9e3467e0cf230696e83b2d4362dc94  deploy_sudo/bench-run
 SUMS
 ```
@@ -187,7 +207,8 @@ until it is fixed. The checks:
 - `/etc/sudoers` reads `/etc/sudoers.d` last;
 - nothing in `/etc/sudoers.d` sorts after `zz-sapphire-deploy`;
 - only root can write the directories above bench-run;
-- neither account is in `docker`, `lxd` or `disk`;
+- which of `docker`, `lxd` and `disk` it will take each account out of (a `will` line, not a
+  problem);
 - the bench's script has the `deploy` subcommand;
 - your own account can reach root through sudo now, so the install can prove it still can.
 
@@ -200,12 +221,15 @@ sudo bash "$D/install_deploy_sudo.sh"
 It does these steps in order:
 
 1. Runs the step 1 checks again.
-2. Installs bench-run.
-3. Stages the sudoers file under a name sudo ignores and renames it into place.
-4. Runs `visudo -c` over the whole configuration.
-5. Asks sudo, one command at a time, what each account may run now. This uses
+2. Takes `deploy` and `frappe` out of `docker`, `lxd` and `disk`, writing down each membership
+   first (`took deploy out of the docker group …`).
+3. Installs bench-run.
+4. Stages the sudoers file under a name sudo ignores and renames it into place.
+5. Runs `visudo -c` over the whole configuration.
+6. Asks sudo, one command at a time, what each account may run now. This uses
    `sudo -l -U <account> <command>`, which only answers and runs nothing.
-6. Has `deploy` run one real, read-only `bench-run state`. That is the only way to show that
+7. Checks that neither account is left in those three groups.
+8. Has `deploy` run one real, read-only `bench-run state`. That is the only way to show that
    sudo needs no password for it.
 
 Each answer prints as `ok` or `WRONG`. There are 20 sudo answers:
@@ -215,8 +239,9 @@ Each answer prints as `ok` or `WRONG`. There are 20 sudo answers:
 - refusals for `frappe`;
 - your own account still reaching root.
 
-Then comes the real call. **One `WRONG`, an error, or the window closing, and it puts both files back
-as they were and stops.** A good run ends with `sudo -l -U deploy` and the next step.
+Then come the group check and the real call. **One `WRONG`, an error, or the window closing, and it
+puts both files and the groups back as they were and stops.** A good run ends with
+`sudo -l -U deploy` and the next step.
 
 ## Step 3: look for yourself
 
@@ -226,6 +251,7 @@ sudo -l -U deploy /bin/bash; echo "exit $?"                # exit 1: refused
 sudo -l -U deploy -u frappe /bin/bash; echo "exit $?"      # exit 1: refused
 sudo -l -U frappe /bin/bash; echo "exit $?"                # exit 1: refused
 sudo -l -U deploy -u frappe /usr/local/lib/sapphire-deploy/bench-run state; echo "exit $?"   # exit 0
+id deploy; id frappe                                        # no docker, lxd or disk
 sudo -n true && echo "my own sudo still works"
 ```
 
@@ -251,7 +277,7 @@ gcloud builds triggers run app-deploy-prod --branch=main --project erpnext-46531
 ```
 
 Watch the build to the end (`✅ … updated`). The log shows `bench-run 1: deploy`, and there must be
-**no** `WARNING: deploy can still sudo a root shell` line. Then, on the VM:
+**no** `WARNING:` line about a root shell or about `docker`, `lxd` or `disk`. Then, on the VM:
 
 ```bash
 sudo journalctl _COMM=sudo --since '-30 min' -o cat --no-pager | grep -E '^ *(deploy|frappe) :'
@@ -287,8 +313,10 @@ which works there because `deploy` still has the broad grant.
 sudo bash "$D/install_deploy_sudo.sh" --rollback
 ```
 
-This removes both files. The triggers then find no bench-run and run their old chain. That chain
-needs `deploy` to sudo to `frappe`, which the guest agent's `google-sudoers` group gives it.
+This removes both files, and puts `deploy` and `frappe` back in each group the install took them
+out of (from `/var/lib/sapphire-deploy/removed-groups`). That is the state before the install,
+including the root those groups give. The triggers then find no bench-run and run their old chain.
+That chain needs `deploy` to sudo to `frappe`, which the guest agent's `google-sudoers` group gives it.
 
 The rollback then asks sudo whether `deploy` still can. If not, for example because someone took
 `deploy` out of the group, it says **deploys will FAIL** and how to put that back. Otherwise it says

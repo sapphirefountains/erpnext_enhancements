@@ -65,6 +65,15 @@ copy_installer() {
 }
 # shellcheck disable=SC2317,SC2329  # called through check
 neither_file() { [ ! -e /etc/sudoers.d/zz-sapphire-deploy ] && [ ! -e /usr/local/lib/sapphire-deploy ]; }
+# Whether <account> is in every one of the given groups, and whether it is not in one.
+# shellcheck disable=SC2317,SC2329  # called through check
+in_groups() {
+	local account=$1 group
+	shift
+	for group in "$@"; do id -nG "$account" | tr ' ' '\n' | grep -qx "$group" || return 1; done
+}
+# shellcheck disable=SC2317,SC2329  # called through check
+not_in_group() { ! id -nG "$1" | tr ' ' '\n' | grep -qx "$2"; }
 
 export DEBIAN_FRONTEND=noninteractive
 if ! { apt-get update -qq && apt-get install -y -qq --no-install-recommends sudo git ca-certificates; } >/dev/null 2>&1; then
@@ -78,9 +87,13 @@ useradd -m -s /bin/bash frappe
 useradd -m -s /bin/bash deploy
 useradd -m -s /bin/bash nik
 groupadd google-sudoers
-# As on production: all three in the agent's group, and frappe in sudo as well ((ALL : ALL) ALL).
+# As on production (2026-12-01): all three in the agent's group; frappe in sudo as well
+# ((ALL : ALL) ALL, with a password); deploy, which the agent created, in adm, docker and lxd too.
+groupadd docker
+groupadd lxd
 for u in frappe deploy nik; do usermod -aG google-sudoers "$u"; done
 usermod -aG sudo frappe
+usermod -aG adm,docker,lxd deploy
 printf '%%google-sudoers ALL=(ALL:ALL) NOPASSWD:ALL\n' >/etc/sudoers.d/google_sudoers
 printf 'deploy ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart frappe-bench\n' >/etc/sudoers.d/deploy
 chmod 0440 /etc/sudoers.d/google_sudoers /etc/sudoers.d/deploy
@@ -136,18 +149,21 @@ expect nonzero "the installer refuses a copy another account can change" bash "$
 says "run this from a copy only root can change" "the installer refuses a copy in a world-writable directory" \
 	bash "$READABLE/install_deploy_sudo.sh" --check --admin nik
 expect nonzero "the installer refuses deploy as the admin to keep root for" bash "$INST/install_deploy_sudo.sh" --admin deploy
-groupadd docker
-usermod -aG docker deploy
-says "deploy is in the docker group" "--check reports deploy in the docker group" bash "$INST/install_deploy_sudo.sh" --check --admin nik
-expect nonzero "an install refuses while deploy is in the docker group" bash "$INST/install_deploy_sudo.sh" --admin nik
-check "the refused install changed nothing" neither_file
-gpasswd -d deploy docker >/dev/null
+check "the refusals took deploy out of no group" in_groups deploy docker lxd
 
 # --- The install ---------------------------------------------------------------------------
 expect 0 "--check passes on the VM as copied" bash "$INST/install_deploy_sudo.sh" --check --admin nik
+says "will     take deploy out of the docker group" "--check says it will take deploy out of docker" \
+	bash "$INST/install_deploy_sudo.sh" --check --admin nik
 check "--check changes nothing" neither_file
+check "--check takes deploy out of no group" in_groups deploy docker lxd
 says "deploy ran bench-run state as frappe, with no password" "the install succeeds, proven by a real call as deploy" \
 	bash "$INST/install_deploy_sudo.sh" --admin nik
+check "the install took deploy out of docker" not_in_group deploy docker
+check "the install took deploy out of lxd" not_in_group deploy lxd
+check "the install left deploy in adm" in_groups deploy adm
+check "the install wrote down what it took" test "$(sort /var/lib/sapphire-deploy/removed-groups | tr '\n' ' ')" = "deploy docker deploy lxd "
+check "that record is root's alone" test "$(stat -c '%U %a' /var/lib/sapphire-deploy)" = "root 700"
 check "the sudoers file is root:root 0440" test "$(stat -c '%U:%G %a' /etc/sudoers.d/zz-sapphire-deploy)" = "root:root 440"
 check "bench-run is root:root 0755" test "$(stat -c '%U:%G %a' /usr/local/lib/sapphire-deploy/bench-run)" = "root:root 755"
 check "no staged or saved copies are left in /etc/sudoers.d" test -z "$(find /etc/sudoers.d -mindepth 1 -maxdepth 1 -name '.*')"
@@ -183,6 +199,8 @@ refused deploy frappe "$W" upstream version-16 v16.61.1
 refused deploy frappe "$W" health yesterday
 refused deploy frappe "$W" health 2026-12-01T02:45:00 "x;id"
 refused deploy nik /bin/bash
+# frappe is in sudo ((ALL : ALL) ALL, with a password) as well as google-sudoers: !ALL covers both.
+check "frappe is in both sudo and google-sudoers here, as on production" in_groups frappe sudo google-sudoers
 refused frappe root /bin/bash
 refused frappe root /usr/bin/systemctl restart frappe-bench
 refused frappe deploy /bin/bash
@@ -257,8 +275,10 @@ expect nonzero "an install refuses a sudoers file visudo refuses" bash "$BROKEN/
 check "the refused install left the installed file alone" cmp -s /etc/sudoers.d/zz-sapphire-deploy /tmp/installed
 WIDE=$(copy_installer)
 sed -i 's/^deploy ALL=(ALL:ALL) !ALL$/# (removed)/' "$WIDE/deploy_sudo/sudoers"
+usermod -aG docker deploy # as if someone had put it back since the first install
 says "the install was undone" "an install whose rules leave deploy root is undone" bash "$WIDE/install_deploy_sudo.sh" --admin nik
 check "the undone install put the previous file back" cmp -s /etc/sudoers.d/zz-sapphire-deploy /tmp/installed
+check "the undone install put deploy back in docker, where it was before it" in_groups deploy docker
 refused deploy root /bin/bash
 printf 'deploy ALL=(ALL) NOPASSWD: ALL\n' >/etc/sudoers.d/zzz-later
 chmod 0440 /etc/sudoers.d/zzz-later
@@ -266,6 +286,7 @@ expect nonzero "--check reports a file read after ours" bash "$INST/install_depl
 expect nonzero "an install refuses while a file is read after ours" bash "$INST/install_deploy_sudo.sh" --admin nik
 rm -f /etc/sudoers.d/zzz-later
 expect 0 "an install over an installed one succeeds" bash "$INST/install_deploy_sudo.sh" --admin nik
+check "and takes deploy out of docker again" not_in_group deploy docker
 
 # --- Rollback -------------------------------------------------------------------------------
 gpasswd -d deploy google-sudoers >/dev/null 2>&1
@@ -274,6 +295,8 @@ gpasswd -a deploy google-sudoers >/dev/null 2>&1
 expect 0 "an install after that succeeds" bash "$INST/install_deploy_sudo.sh" --admin nik
 says "Deploys now run as they did before the install" "the rollback succeeds" bash "$INST/install_deploy_sudo.sh" --rollback
 check "the rollback removed both files" neither_file
+check "the rollback put deploy back in docker and lxd, as before the install" in_groups deploy docker lxd
+check "and dropped its record" test ! -e /var/lib/sapphire-deploy
 check "the configuration parses after the rollback" visudo -c -q
 allowed deploy root /bin/bash
 allowed nik root /bin/bash
@@ -293,6 +316,7 @@ status=$?
 rm -f /tmp/slow-state
 check "a hangup during the install ends it (exit $status)" test "$status" -eq 129
 check "a hangup during the install undoes it" neither_file
+check "and puts deploy back in docker and lxd" in_groups deploy docker lxd
 check "and says so" grep -q "the install was undone" /tmp/hup.log
 allowed deploy root /bin/bash
 

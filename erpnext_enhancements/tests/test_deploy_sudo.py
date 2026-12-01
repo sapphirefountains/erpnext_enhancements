@@ -58,6 +58,8 @@ HEALTH_ARGS = rf"^health {_TIME}( {_TIME})?$"
 ROOT_SHELL_WARNING = (
 	"if sudo -n -l /bin/bash >/dev/null 2>&1; then echo 'WARNING: deploy can still sudo a root shell "
 	"on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && "
+	"if id -nG | grep -qwE 'docker|lxd|disk'; then echo 'WARNING: deploy is in docker, lxd or disk, which reach root "
+	"without sudo (infra/docs/deploy-sudo.md)' >&2; fi && "
 )
 #: The three files the runbook fetches and checks, as its sha256sum list names them.
 PUBLISHED = {
@@ -457,9 +459,31 @@ class InstallerTests(unittest.TestCase):
 			self.assertNotIn(absent, self.code, absent)
 		self.assertIn("iflag=nofollow", self.code)
 
-	def test_it_refuses_groups_that_reach_root_without_sudo(self):
+	def test_it_takes_the_two_accounts_out_of_groups_that_reach_root_and_can_put_them_back(self):
+		"""On production deploy was in docker and lxd (2026-12-01): root with no sudo at all. The
+		install takes deploy and frappe out of those groups, inside the window an undo covers, writes
+		each membership down first, and checks after its sudo questions that they are gone; an undo
+		puts back what this run took, a rollback what any install took."""
 		self.assertEqual(_sh_assignment(INSTALLER, "ROOT_GROUPS"), "docker lxd disk")
-		self.assertIn("for group in $ROOT_GROUPS; do", self.code)
+		self.assertEqual(_sh_assignment(INSTALLER, "GROUPS_FILE"), "$STATE_DIR/removed-groups")
+		take = self.code[
+			self.code.index("take_root_groups() {") : self.code.index(
+				"\n}\n", self.code.index("take_root_groups() {")
+			)
+		]
+		self.assertLess(take.index('>>"$GROUPS_FILE"'), take.index('gpasswd -d "$account" "$group"'))
+		self.assertIn('for account in "$DEPLOY_USER" "$BENCH_USER"; do', take)
+		install = self.code[self.code.index("install_rules() {") : self.code.index("rollback_rules() {")]
+		self.assertLess(install.index("INSTALLING=1"), install.index("take_root_groups"))
+		self.assertLess(install.index("verify ||"), install.index("groups_clear ||"))
+		self.assertLess(install.index("groups_clear ||"), install.index("INSTALLING=0"))
+		undo = self.code[self.code.index("undo() {") : self.code.index("\n}\n", self.code.index("undo() {"))]
+		self.assertIn('restore_groups "${TAKEN[@]+"${TAKEN[@]}"}"', undo)
+		rollback = self.code[self.code.index("rollback_rules() {") :]
+		self.assertIn('restore_groups "${pairs[@]}"', rollback)
+		# The only groups it ever changes are these, and only for these two accounts.
+		self.assertEqual(self.code.count("gpasswd -d"), 1)
+		self.assertEqual(self.code.count('gpasswd -a "$account" "$group"'), 1)
 
 	def test_its_real_call_runs_as_deploy_detached_and_read_only(self):
 		real = self.code[

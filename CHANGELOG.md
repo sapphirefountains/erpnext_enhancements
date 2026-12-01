@@ -29,12 +29,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `frappe ALL=(ALL:ALL) !ALL` cancel every earlier sudo grant to those two accounts, whatever
       sudo groups they are in.
     - The lines after them allow `deploy` the restart as root, and bench-run's five verbs as
-      `frappe`. `frappe` gets no sudo rules.
+      `frappe`. `frappe` gets no sudo rules, the `%sudo` group's rule included. People restart or
+      reboot from their own account, never from a `frappe` shell; the runbook says so.
     - The arguments of `upstream` and `health` are regular expressions there. sudo has matched
       those since 1.9.10; Debian 12 has 1.9.13.
     - No other account is named, so everyone else's sudo is unchanged.
-    - This narrows sudo; it is not by itself a complete root boundary. The installer also refuses
-      while either account is in `docker`, `lxd` or `disk`, groups that reach root without sudo.
+    - This narrows sudo; it is not by itself a complete root boundary.
+  - **Groups that reach root without sudo.**
+    - The installer also takes `deploy` and `frappe` out of `docker`, `lxd` and `disk`, where they
+      are in them. The guest agent can put an account it creates into the first two.
+    - It writes each membership it removes down first, in `/var/lib/sapphire-deploy/removed-groups`.
+      An undo or a rollback puts back exactly those.
+    - The agent adds such groups only when it creates an account, so they stay out. The agent's
+      global `[Accounts] groups` setting is left alone, because it would change every account the
+      agent creates from now on.
   - **bench-run, installed root-owned at `/usr/local/lib/sapphire-deploy/bench-run`.**
     - It is the one program the deploy account may run as `frappe`.
     - Its verbs: `deploy`, `upstream <tag> <tag>`, `state`, `record` and `health <since> [<until>]`.
@@ -58,7 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       first (`if [ -x … ]`). Without it they run their old chain, word for word.
     - So this can merge before anything is installed, and the install takes effect on the next run.
     - On the bench-run branch, each command first asks sudo whether `deploy` could still get a root
-      shell, and prints a `WARNING:` line in the build log if it could. It goes on either way.
+      shell, and checks whether `deploy` is back in `docker`, `lxd` or `disk`. Either one prints a
+      `WARNING:` line in the build log. It goes on either way.
     - The `if` is the one construct in the remote commands that is not a plain `&&` chain. Each
       branch fails as a whole, so a failure still stops before the restart.
   - **Platform Update records take only a Cloud Build console link** in `build_url`
@@ -74,22 +83,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       - `/etc/sudoers` reads `/etc/sudoers.d` last;
       - nothing in `/etc/sudoers.d` sorts after the new file;
       - only root can write the directories above bench-run;
-      - neither account is in `docker`, `lxd` or `disk`;
       - the bench's script has `deploy`;
       - the admin running the installer can reach root now.
-    - **Then it installs:** both files go in atomically, and `visudo -c` runs over the whole
-      configuration.
+    - It also says which of `docker`, `lxd` and `disk` it will take each account out of.
+    - **Then it installs:** it takes the groups away, the two files go in atomically, and
+      `visudo -c` runs over the whole configuration.
     - **Then it asks sudo 20 questions** with `sudo -l -U <account> <command>`, which runs nothing:
       - the deploy's commands must be yes;
       - shells, bad tags and times, and other commands for `deploy` and `frappe` must be no;
       - the admin's root must be yes.
+    - **Then it checks** that neither account is left in those groups.
     - **Then `deploy` runs one real, read-only `bench-run state`,** detached from the terminal.
       That is the only way to show that sudo needs no password for it.
     - **Any way out of a half-done install undoes it:** a wrong answer, an error, or a hangup when
       the SSH window closes.
     - `--check` changes nothing.
-    - `--rollback` removes both files. Then `deploy` tries the old chain's sudo for real, and the
-      rollback warns if that would fail, for example once `deploy` has left `google-sudoers`.
+    - `--rollback` removes both files and puts back the group memberships the install took. Then
+      `deploy` tries the old chain's sudo for real, and the rollback warns if that would fail, for
+      example once `deploy` has left `google-sudoers`.
   - **Tests.**
     - `tests/test_deploy_sudo.py` has its own CI step, with `REQUIRE_DEPLOY_SUDO_TOOLS`. It checks
       that the sudoers file, bench-run, the installer, both Cloud Build files and `upstream_auto.py`
@@ -102,7 +113,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       - bad tags and times are refused by sudo, and by bench-run itself;
       - only bench-run's own environment reaches `bench_update.sh`, even with `env_keep` set;
       - the admin keeps root;
-      - copies other accounts can write are refused, and so is the `docker` group;
+      - copies other accounts can write are refused;
+      - `deploy` starts in `adm`, `docker` and `lxd`, is taken out of the last two, and is put back
+        by an undo, a hangup or a rollback;
+      - `frappe`, in both `sudo` and `google-sudoers`, gets no root shell;
       - a broken file is refused, a too-wide one is undone, and a file sorting after ours is
         refused;
       - a hangup mid-install is undone;

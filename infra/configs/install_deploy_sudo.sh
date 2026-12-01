@@ -22,9 +22,11 @@
 # person running this: their own sudo must still reach root. Run it from your own account
 # (`sudo bash ...`), or pass --admin <your account> from a root shell.
 #
-# It never runs bench or git as root, never changes google_sudoers or anyone's groups (Google's
-# guest agent owns those), and never restarts anything. Nothing in it reads a path from the
-# environment: it runs as root.
+# It also takes deploy and frappe out of the groups that reach root without sudo (docker, lxd,
+# disk), writing down each membership it takes away so a rollback puts back exactly those. That is
+# the only group change it makes: it never touches google_sudoers, the google-sudoers group or any
+# other account. It never runs bench or git as root, and never restarts anything. Nothing in it
+# reads a path from the environment: it runs as root.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -40,13 +42,19 @@ readonly BENCH=/home/frappe/frappe-bench
 readonly BENCH_SCRIPT=$BENCH/apps/erpnext_enhancements/infra/bench_update.sh
 readonly DEPLOY_USER=deploy
 readonly BENCH_USER=frappe
-# Groups that reach root, or a whole disk, without sudo. The guest agent can put an account it
-# creates into docker and lxd when those groups exist.
+# Groups that reach root, or a whole disk, without sudo. Google's guest agent puts an account it
+# creates into docker and lxd when those groups exist (its [Accounts] groups setting), and only
+# then: it never adds groups to an account that already exists, so once taken out they stay out.
 readonly ROOT_GROUPS="docker lxd disk"
+# Where an install writes down the memberships it took away ("<account> <group>" lines).
+readonly STATE_DIR=/var/lib/sapphire-deploy
+readonly GROUPS_FILE=$STATE_DIR/removed-groups
 
 STAGE=""
 INSTALLING=0
 ADMIN=${SUDO_USER:-}
+# The memberships this run took away, for undo.
+TAKEN=()
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -71,8 +79,9 @@ undo() {
 		rmdir -- "$BENCH_RUN_DIR" 2>/dev/null || true
 	fi
 	rm -f -- "$SUDOERS_D/.$DROPIN_NAME.new" "$BENCH_RUN_DIR/.bench-run.new"
+	restore_groups "${TAKEN[@]+"${TAKEN[@]}"}"
 	if visudo -c -q >/dev/null 2>&1; then
-		say "install_deploy_sudo: the install was undone; both files are as they were before" >&2
+		say "install_deploy_sudo: the install was undone; both files and the groups are as they were before" >&2
 	else
 		say "install_deploy_sudo: WARNING: visudo -c still fails; fix it from a root shell now" >&2
 	fi
@@ -91,6 +100,56 @@ trap on_exit EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+in_group() { id -nG "$1" 2>/dev/null | tr ' ' '\n' | grep -qx "$2"; }
+
+# Takes deploy and frappe out of each group in ROOT_GROUPS they are in, and writes each membership
+# down in GROUPS_FILE (and TAKEN) before it goes, so a rollback, or an undo, can put it back.
+take_root_groups() {
+	local account group
+	install -d -o root -g root -m 0700 "$STATE_DIR"
+	for account in "$DEPLOY_USER" "$BENCH_USER"; do
+		for group in $ROOT_GROUPS; do
+			in_group "$account" "$group" || continue
+			printf '%s %s\n' "$account" "$group" >>"$GROUPS_FILE"
+			TAKEN+=("$account $group")
+			gpasswd -d "$account" "$group" >/dev/null
+			say "took $account out of the $group group (it reaches root without sudo)"
+		done
+	done
+}
+
+# Puts back the given "<account> <group>" memberships, and takes them off GROUPS_FILE.
+restore_groups() {
+	local pair account group rest
+	[ "$#" -gt 0 ] || return 0
+	for pair in "$@"; do
+		read -r account group <<<"$pair"
+		if getent group "$group" >/dev/null && gpasswd -a "$account" "$group" >/dev/null; then
+			say "put $account back in the $group group, as it was before the install"
+		else
+			say "install_deploy_sudo: WARNING: could not put $account back in the $group group" >&2
+		fi
+	done
+	[ -f "$GROUPS_FILE" ] || return 0
+	rest=$(grep -vxF -f <(printf '%s\n' "$@") "$GROUPS_FILE" || true)
+	if [ -n "$rest" ]; then printf '%s\n' "$rest" >"$GROUPS_FILE"; else rm -f -- "$GROUPS_FILE"; fi
+}
+
+# After the install, neither account may be in a group that reaches root without sudo.
+groups_clear() {
+	local account group wrong=0
+	for account in "$DEPLOY_USER" "$BENCH_USER"; do
+		for group in $ROOT_GROUPS; do
+			if in_group "$account" "$group"; then
+				say "  WRONG  $account is still in the $group group"
+				wrong=1
+			fi
+		done
+	done
+	[ "$wrong" -eq 0 ] && say "  ok     neither $DEPLOY_USER nor $BENCH_USER is in ${ROOT_GROUPS// /, }"
+	return "$wrong"
+}
 
 # A root-only copy of a source file, read without following a symlink at its last step.
 stage() {
@@ -235,11 +294,11 @@ preflight() {
 			continue
 		fi
 		for group in $ROOT_GROUPS; do
-			if id -nG "$account" | tr ' ' '\n' | grep -qx "$group"; then
-				note "$account is in the $group group, which reaches root without sudo: take it out first (gpasswd -d $account $group)"
+			if in_group "$account" "$group"; then
+				say "  will     take $account out of the $group group, which reaches root without sudo (--rollback puts it back)"
 			fi
 		done
-		if id -nG "$account" | tr ' ' '\n' | grep -qx adm; then
+		if in_group "$account" adm; then
 			say "  note     $account is in the adm group: it can read the system logs (not root)"
 		fi
 	done
@@ -327,6 +386,7 @@ install_rules() {
 	# From here until the end of the checks, any way out undoes the install (on_exit).
 	INSTALLING=1
 
+	take_root_groups
 	install -o root -g root -m 0755 "$bench_run" "$BENCH_RUN_DIR/.bench-run.new"
 	mv -f -T "$BENCH_RUN_DIR/.bench-run.new" "$BENCH_RUN"
 	say "installed $BENCH_RUN"
@@ -339,6 +399,7 @@ install_rules() {
 
 	say "Asking sudo what each account may run now:"
 	verify || die "sudo's answers were not the ones above"
+	groups_clear || die "an account is still in a group that reaches root without sudo"
 	say "Running one read-only command as $DEPLOY_USER:"
 	real_call || die "the deploy account could not run bench-run, so deploys would fail"
 	INSTALLING=0
@@ -353,6 +414,7 @@ install_rules() {
 
 rollback_rules() {
 	local removed=0
+	local -a pairs
 	if [ -e "$DROPIN" ]; then
 		rm -f -- "$DROPIN"
 		removed=1
@@ -366,7 +428,14 @@ rollback_rules() {
 		say "removed $BENCH_RUN"
 	fi
 	rm -f -- "$BENCH_RUN_DIR/.bench-run.prev" "$SUDOERS_D/.$DROPIN_NAME.prev" "$SUDOERS_D/.$DROPIN_NAME.new"
-	[ "$removed" -eq 1 ] || say "nothing to roll back: neither file was installed"
+	if [ -s "$GROUPS_FILE" ]; then
+		mapfile -t pairs < <(sort -u "$GROUPS_FILE")
+		restore_groups "${pairs[@]}"
+		removed=1
+	fi
+	rm -f -- "$GROUPS_FILE"
+	rmdir -- "$STATE_DIR" 2>/dev/null || true
+	[ "$removed" -eq 1 ] || say "nothing to roll back: neither file was installed and no group was taken away"
 	# Without bench-run the triggers run their old chain, whose `sudo -u frappe bash -c` needs the
 	# broad grant the guest agent gives through google-sudoers. Asking sudo -l cannot tell whether a
 	# password would be wanted, so the deploy account runs `true` that way, detached from this terminal.

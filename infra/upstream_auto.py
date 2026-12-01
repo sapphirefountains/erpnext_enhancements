@@ -390,12 +390,14 @@ class Runner:
 #: has run (infra/docs/deploy-sudo.md). It checks each verb's arguments and runs bench_update.sh.
 BENCH_RUN = "/usr/local/lib/sapphire-deploy/bench-run"
 #: Said in the build log on a VM where bench-run is installed but the deploy account can still sudo
-#: a root shell: the sudoers file is missing, or something read after it grants more. It warns and
-#: goes on; the command after it runs either way.
+#: a root shell (the sudoers file is missing, or something read after it grants more), or is back in
+#: a group that reaches root without sudo. It warns and goes on; the command after it runs either way.
 ROOT_SHELL_WARNING = (
 	"if sudo -n -l /bin/bash >/dev/null 2>&1; then "
 	"echo 'WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not "
 	"in force (infra/docs/deploy-sudo.md)' >&2; fi && "
+	"if id -nG | grep -qwE 'docker|lxd|disk'; then echo 'WARNING: deploy is in docker, lxd or disk, which reach root "
+	"without sudo (infra/docs/deploy-sudo.md)' >&2; fi && "
 )
 
 

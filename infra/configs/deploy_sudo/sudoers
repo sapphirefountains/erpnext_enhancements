@@ -10,8 +10,8 @@
 # files in /etc/sudoers.d in name order, after /etc/sudoers. This file's name sorts after
 # google_sudoers, so each "!ALL" line below cancels every earlier sudo grant to its account, and
 # the lines after it allow exactly what the deploy needs. No other account is named here: everyone
-# else's sudo, Nik's included, is what it was. This covers sudo only; the installer also refuses
-# while either account is in a group that reaches root without sudo.
+# else's sudo, Nik's included, is what it was. This covers sudo only; the installer also takes both
+# accounts out of the groups that reach root without sudo (docker, lxd, disk).
 #
 # The installed name must have no "." in it (sudo skips such files) and must stay the last file in
 # /etc/sudoers.d: a file read after this one could grant these accounts more. The installer refuses
@@ -22,8 +22,9 @@
 Defaults:deploy env_reset
 Defaults:deploy secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-# frappe: no sudo. The bench runs as frappe and never needs root; people who work on the bench use
-# their own account and `sudo -iu frappe`.
+# frappe: no sudo, the %sudo group's rule included. The bench runs as frappe and never needs root;
+# people who work on the bench use their own account and `sudo -iu frappe`, and restart or reboot
+# from their own account, never from a frappe shell.
 frappe ALL=(ALL:ALL) !ALL
 
 # deploy: nothing, then the restart as root and bench-run's five verbs as frappe. These are every
