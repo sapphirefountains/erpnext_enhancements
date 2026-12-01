@@ -4037,6 +4037,19 @@ permission_query_conditions = {
 	"Time Correction Request": "erpnext_enhancements.workforce.permissions.time_correction_request_query_conditions",
 }
 
+# portals (v1.866.0): ERPNext's stock portal opens a customer document to whoever its Customer's Portal
+# Users table lists. frappe ANDs every has_website_permission hook, so this refuses portal accounts and
+# guests on that path (print view, download_pdf, stock detail pages); this app's pages never use it, and a
+# keyed /printview link is checked separately. The Portal User table is empty on production and new rows
+# are refused (portals.parties.refuse_new_portal_users); this holds even if ERPNext adds one past
+# validation. ERPNext's list API reads the same rows and is closed by the empty table. See portals/parties.py.
+has_website_permission = {
+	"Sales Order": "erpnext_enhancements.portals.parties.no_stock_website_read",
+	"Sales Invoice": "erpnext_enhancements.portals.parties.no_stock_website_read",
+	"Quotation": "erpnext_enhancements.portals.parties.no_stock_website_read",
+	"Delivery Note": "erpnext_enhancements.portals.parties.no_stock_website_read",
+}
+
 has_permission = {
 	# portals (v1.866.0): a portal account (Website User) or a guest is refused create, write,
 	# delete, submit, cancel, amend and share on Contact and Address. The All role's Custom DocPerm

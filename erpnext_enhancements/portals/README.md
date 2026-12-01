@@ -77,6 +77,17 @@ So:
    System Manager or Administrator. frappe shares each user's own User with them for writing, and a
    rename moves the email.
 
+**One kind of party per source** (`access.SOURCE_PARTY_TYPES`):
+
+- the customer invite, the rental invite, a signed agreement and training grant Customers;
+- only the supplier invite (S1) grants Suppliers.
+
+The account gets the granted type's role only.
+
+**ERPNext's stock read path** for Sales Order, Sales Invoice, Quotation and Delivery Note is closed to
+portal accounts and guests by a `has_website_permission` hook (`parties.no_stock_website_read`), which
+frappe ANDs with ERPNext's own. A keyed `/printview` link is checked separately and still opens.
+
 **The Contact's address** is `email_id`, else the older `custom_email`, where most of the customer
 list keeps it (1,154 of 1,911 customer Contacts on 2026-12-01).
 

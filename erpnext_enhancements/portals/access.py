@@ -41,7 +41,16 @@ from frappe.utils import now_datetime, validate_email_address
 
 GRANT = "Portal Access Grant"
 WEBSITE_USER = "Website User"
-SOURCES = ("Invite", "Rental Invite", "Events Agreement", "Training")
+#: Each way of giving access, and the one kind of party it may grant. A rental or a signed agreement can
+#: never give supplier access, however the Contact is linked; only the supplier invite (S1) can.
+SOURCE_PARTY_TYPES = {
+	"Invite": "Customer",
+	"Rental Invite": "Customer",
+	"Events Agreement": "Customer",
+	"Training": "Customer",
+	"Supplier Invite": "Supplier",
+}
+SOURCES = tuple(SOURCE_PARTY_TYPES)
 PARTY_TYPES = ("Customer", "Supplier")
 
 
@@ -168,8 +177,9 @@ def _insert_grant(contact_name, user, party_type, party, source):
 def grant_portal_access(contact_name, source, parties=None, email=None):
 	"""Give the person on ``contact_name`` portal access to ``parties`` through that Contact.
 
-	``parties`` is a list of ``(party_type, party)``; each must be one the Contact links to. Left out,
-	it is every Customer and Supplier the Contact links to. ``email``, when given, must be the Contact's
+	``parties`` is a list of ``(party_type, party)``; each must be one the Contact links to, and of the
+	one party type ``source`` may grant (:data:`SOURCE_PARTY_TYPES`). Left out, it is every party of that
+	type the Contact links to. ``email``, when given, must be the Contact's
 	own address (:func:`contact_email`): the signer path passes the address the signer confirmed.
 
 	Returns the account, or None, having made nothing, for: a missing or bad address, an address other
@@ -198,13 +208,15 @@ def grant_portal_access(contact_name, source, parties=None, email=None):
 		return None
 	if contact.get("user") and contact.user.lower() != address:
 		return None
-	linked = set(_linked_parties(contact))
+	kind = SOURCE_PARTY_TYPES[source]
+	linked = {(t, p) for t, p in _linked_parties(contact) if t == kind}
 	wanted = list(dict.fromkeys(parties)) if parties is not None else sorted(linked)
-	wanted = [(t, p) for t, p in wanted if t in PARTY_TYPES and (t, p) in linked]
+	wanted = [(t, p) for t, p in wanted if (t, p) in linked]
 	if not wanted:
 		return None
 
-	roles = sorted({t for t, _p in wanted})
+	# The roles the granted party type needs, never ones the Contact's other links would suggest.
+	roles = [kind]
 	existing = frappe.db.get_value("User", address, "name")
 	if existing:
 		user = frappe.get_doc("User", existing)

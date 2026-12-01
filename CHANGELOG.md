@@ -109,6 +109,21 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
   - the switched-off training grant.
 
   Deleting a grant takes the access away; the account stays.
+- **Each way of giving access grants one kind of party** (`access.SOURCE_PARTY_TYPES`, from the review
+  of #1539):
+  - Invite, the rental invite, a signed agreement and training grant Customers only.
+  - Only the supplier invite (S1) grants a Supplier.
+  - The account gets the role of the granted party type, never one the Contact's other links suggest.
+
+  So a rental or a signed agreement on a Contact that also links a Supplier can never open the
+  supplier portal.
+- **ERPNext's stock read path for customer documents is closed to portal accounts and guests.** This is
+  a `has_website_permission` hook on Sales Order, Sales Invoice, Quotation and Delivery Note
+  (`parties.no_stock_website_read`). frappe ANDs every such hook, so ERPNext's own rule, which reads
+  `Customer.portal_users`, can no longer open one through the print view, `download_pdf` or the stock
+  detail pages, even if ERPNext adds a Portal User row past validation. This app's pages never use that
+  path, and a keyed `/printview` link is checked separately, after the hook. ERPNext's list API reads
+  the same Portal User rows and is closed by the empty table.
 - **The first grant to a new person re-loads the Contact.** ERPNext's `User.after_insert` hook
   (`update_contact`) saves the Contact holding the new address. Saving the copy loaded before the User
   insert would have failed `check_if_latest` and rolled the whole request back: no account, no grant,
@@ -173,7 +188,7 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
 
 ### Tests
 
-- **`tests/test_customer_account_portal.py`** (104, bench-free, own CI step). It covers:
+- **`tests/test_customer_account_portal.py`** (107, bench-free, own CI step). It covers:
   - every ERPNext v16.61.0 portal endpoint is guarded, for portal accounts only;
   - the home and menu patch;
   - the invoice history rule, and that every payment path uses it;
@@ -187,6 +202,8 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
   - grants per party, the binding guard, the link-change warning, the rename guard, and the one grant
     function: its refusals, the re-loaded Contact, derived names and a race, and `custom_email`;
   - the signer's Contact;
+  - one party type per source;
+  - the stock read hook;
   - the keyed print view;
   - scans that fail on another grant writer, another Website User maker (dict, attribute or keyword)
     and another Contact lookup (`doctype=` keywords and variable doctypes included). Each was

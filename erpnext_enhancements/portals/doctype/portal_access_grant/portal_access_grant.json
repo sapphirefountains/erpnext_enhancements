@@ -67,7 +67,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Given By",
-   "options": "Invite\nRental Invite\nEvents Agreement\nTraining",
+   "options": "Invite\nRental Invite\nEvents Agreement\nTraining\nSupplier Invite",
    "read_only": 1
   },
   {

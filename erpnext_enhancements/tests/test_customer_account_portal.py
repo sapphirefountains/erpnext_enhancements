@@ -1401,16 +1401,43 @@ class TestTheOneGrantFunction(unittest.TestCase):
 		self.contact_values.update(email_id="", custom_email="Old@Example.com")
 		self.assertEqual(access.grant_portal_access("C-1", "Invite"), "old@example.com")
 
-	def test_an_existing_account_is_reused_and_gets_the_roles_its_parties_need(self):
+	def test_a_customer_source_never_grants_a_supplier_or_its_role(self):
+		# The Contact links a Supplier too: a rental invite still grants the Customer only, and only the
+		# Customer role, so it can never open the supplier portal (the review of #1539).
 		frappe_stub.state.users["pat@example.com"] = {"user_type": "Website User", "enabled": 1}
 		frappe_stub.state.docs[("User", "pat@example.com")] = GrantUser(
-			name="pat@example.com",
-			roles=[Dict(role="Customer")],
-			flags=types.SimpleNamespace(ignore_permissions=False),
+			name="pat@example.com", roles=[], flags=types.SimpleNamespace(ignore_permissions=False)
 		)
 		self.contact_values["links"].append(Dict(link_doctype="Supplier", link_name="SUP-1"))
 		self.assertEqual(access.grant_portal_access("C-1", "Rental Invite"), "pat@example.com")
-		self.assertIn(("User", "pat@example.com", ["Customer", "Supplier"]), frappe_stub.state.saved)
+		grants = [r for r in frappe_stub.state.inserted if r["doctype"] == "Portal Access Grant"]
+		self.assertEqual([(g["party_type"], g["party"]) for g in grants], [("Customer", "CUST-1")])
+		self.assertIn(("User", "pat@example.com", ["Customer"]), frappe_stub.state.saved)
+		self.assertIsNone(access.grant_portal_access("C-1", "Rental Invite", parties=[("Supplier", "SUP-1")]))
+
+	def test_only_the_supplier_invite_grants_a_supplier(self):
+		self.contact_values["links"] = [
+			Dict(link_doctype="Customer", link_name="CUST-1"),
+			Dict(link_doctype="Supplier", link_name="SUP-1"),
+		]
+		self.assertEqual(access.grant_portal_access("C-1", "Supplier Invite"), "pat@example.com")
+		user = next(r for r in frappe_stub.state.inserted if r["doctype"] == "User")
+		self.assertEqual(user["roles"], [{"role": "Supplier"}])
+		grants = [r for r in frappe_stub.state.inserted if r["doctype"] == "Portal Access Grant"]
+		self.assertEqual(
+			[(g["party_type"], g["party"], g["source"]) for g in grants],
+			[("Supplier", "SUP-1", "Supplier Invite")],
+		)
+		self.assertEqual(
+			access.SOURCE_PARTY_TYPES,
+			{
+				"Invite": "Customer",
+				"Rental Invite": "Customer",
+				"Events Agreement": "Customer",
+				"Training": "Customer",
+				"Supplier Invite": "Supplier",
+			},
+		)
 
 	def test_an_existing_grant_is_not_written_twice_and_a_race_is_harmless(self):
 		frappe_stub.state.exists = lambda doctype, filters: doctype == "Portal Access Grant"
@@ -1950,6 +1977,43 @@ class TestInviteSafetyChecks(unittest.TestCase):
 		self.assertEqual(problem, "")
 		self.assertEqual(details.customer_names, ["Fountain Co", "Plaza Co"])
 		self.assertEqual(details.customers, ["CUST-1"])
+
+
+class TestErpnextsStockReadDoor(unittest.TestCase):
+	"""ERPNext's stock portal opens customer documents through has_website_permission; not to us."""
+
+	def setUp(self):
+		frappe_stub.reset()
+		frappe_stub.state.users = dict(USERS)
+
+	def test_portal_accounts_and_guests_are_refused_staff_are_not(self):
+		for user, expected in (
+			("buyer@example.com", False),
+			("Guest", False),
+			("selfservice@example.com", False),
+			("staff@sapphirefountains.com", True),
+			("Administrator", True),
+		):
+			with self.subTest(user=user):
+				self.assertIs(
+					parties.no_stock_website_read(Doc(doctype="Sales Invoice"), "read", user), expected
+				)
+		frappe_stub.session = types.SimpleNamespace(user="buyer@example.com")
+		self.assertIs(parties.no_stock_website_read(Doc(doctype="Sales Order")), False)
+
+	def test_the_hook_covers_the_four_customer_documents(self):
+		tree = ast.parse(_read("hooks.py"))
+		hooked = next(
+			ast.literal_eval(node.value)
+			for node in tree.body
+			if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "has_website_permission"
+		)
+		for doctype in ("Sales Order", "Sales Invoice", "Quotation", "Delivery Note"):
+			with self.subTest(doctype=doctype):
+				self.assertEqual(
+					hooked[doctype], "erpnext_enhancements.portals.parties.no_stock_website_read"
+				)
+		self.assertEqual(set(parties.STOCK_WEBSITE_READ), set(hooked))
 
 
 class TestSmallerReviewItems(unittest.TestCase):
