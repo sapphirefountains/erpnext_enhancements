@@ -1,0 +1,113 @@
+{% extends "templates/web.html" %}
+
+{% block title %}{{ _("My Account") }}{% endblock %}
+
+{#- The customer's account home (portals, step 1). The portal's look (custom pages S6a): the tokens,
+    then the portal's own stylesheet, both content-hashed through bundled_asset; the shared nav bar
+    in place of the website's. Server-rendered only: no script, no form. -#}
+{% block head_include %}
+{{ super() }}
+{% include "erpnext_enhancements/templates/includes/sf_portal_light.html" %}
+<link rel="stylesheet" href="{{ bundled_asset('sf_tokens.bundle.css') }}">
+<link rel="stylesheet" href="{{ bundled_asset('sf_portal.bundle.css') }}">
+{% endblock %}
+
+{% block navbar %}{% include "erpnext_enhancements/templates/includes/sf_portal_nav.html" %}{% endblock %}
+
+{% block page_content %}
+{%- set pdf_route = "/api/method/erpnext_enhancements.stripe_payments.core.api.portal_invoice_pdf" -%}
+<div class="my-account sf-portal" id="sf-portal-main" tabindex="-1">
+	<h1 class="mb-1">{{ _("My Account") }}</h1>
+
+	{% if not account.customers %}
+		<div class="card mb-3"><div class="card-body">
+			<p class="mb-0">{{ _("Your sign-in works, but it is not linked to a customer account yet. Reply to the email that invited you, or call us, and we will finish setting it up.") }}</p>
+		</div></div>
+	{% else %}
+		<p class="text-muted">{{ account.customers | join(", ") | e }}</p>
+
+		<div class="card mb-3"><div class="card-body">
+			<h5>{{ _("To pay") }}</h5>
+			{% if account.to_pay.count %}
+				<p>{{ _("{0} open invoices, {1} in all.").format(account.to_pay.count, account.to_pay.total) | e }}
+					{% if account.to_pay.next_due %}{{ _("Next due {0}.").format(frappe.format(account.to_pay.next_due, {"fieldtype": "Date"})) | e }}{% endif %}</p>
+				<p class="mb-0"><a class="btn btn-primary" href="/pay">{{ _("Pay invoices") }}</a></p>
+			{% else %}
+				<p class="mb-0">{{ _("Nothing to pay right now.") }}</p>
+			{% endif %}
+		</div></div>
+
+		<div class="card mb-3"><div class="card-body">
+			<h5>{{ _("Invoices") }}</h5>
+			{% if account.invoices %}
+				<div class="table-responsive"><table class="table table-sm mb-2">
+					<thead><tr><th>{{ _("Invoice") }}</th><th>{{ _("Date") }}</th><th>{{ _("Status") }}</th><th class="text-right">{{ _("Total") }}</th><th class="text-right">{{ _("Balance") }}</th><th><span class="sr-only">{{ _("PDF") }}</span></th></tr></thead>
+					<tbody>
+					{% for inv in account.invoices %}
+						<tr>
+							<td>{{ inv.name | e }}</td>
+							<td>{{ frappe.format(inv.posting_date, {"fieldtype": "Date"}) }}</td>
+							<td><span class="sf-portal-chip sf-portal-chip--neutral">{{ inv.status_label | e }}</span></td>
+							<td class="text-right">{{ inv.total_display | e }}</td>
+							<td class="text-right">{{ inv.balance_display | e }}</td>
+							<td><a href="{{ pdf_route }}?invoice={{ inv.name | urlencode }}" target="_blank" rel="noopener">{{ _("View invoice (PDF)") }}</a></td>
+						</tr>
+					{% endfor %}
+					</tbody>
+				</table></div>
+				{% if account.invoices_more %}<p class="text-muted mb-0">{{ _("Showing your latest {0}. Ask us for anything older.").format(account.invoices | length) | e }}</p>{% endif %}
+			{% else %}
+				<p class="mb-0">{{ _("No invoices to show yet.") }}</p>
+			{% endif %}
+			{% if account.cutoff %}<p class="sf-portal-footnote mb-0">{{ _("Invoices from {0} on.").format(frappe.format(account.cutoff, {"fieldtype": "Date"})) | e }}</p>{% endif %}
+		</div></div>
+
+		<div class="card mb-3"><div class="card-body">
+			<h5>{{ _("Orders") }}</h5>
+			{% if account.orders %}
+				<div class="table-responsive"><table class="table table-sm mb-2">
+					<thead><tr><th>{{ _("Order") }}</th><th>{{ _("Date") }}</th><th>{{ _("Status") }}</th><th class="text-right">{{ _("Total") }}</th></tr></thead>
+					<tbody>
+					{% for so in account.orders %}
+						<tr>
+							<td>{{ so.name | e }}{% if so.custom_web_order %} <span class="text-muted">({{ _("web order {0}").format(so.custom_web_order) | e }})</span>{% endif %}</td>
+							<td>{{ frappe.format(so.transaction_date, {"fieldtype": "Date"}) }}</td>
+							<td><span class="sf-portal-chip sf-portal-chip--neutral">{{ so.status_label | e }}</span></td>
+							<td class="text-right">{{ so.total_display | e }}</td>
+						</tr>
+					{% endfor %}
+					</tbody>
+				</table></div>
+				{% if account.orders_more %}<p class="text-muted mb-0">{{ _("Showing your latest {0}.").format(account.orders | length) | e }}</p>{% endif %}
+			{% else %}
+				<p class="mb-0">{{ _("No orders yet.") }}</p>
+			{% endif %}
+		</div></div>
+
+		<div class="card mb-3"><div class="card-body">
+			<h5>{{ _("Maintenance visits") }}</h5>
+			{% if account.visits %}
+				<ul class="mb-2">
+					{% for v in account.visits %}<li>{{ frappe.format(v.visit_date, {"fieldtype": "Date"}) }} &middot; {{ _("report {0}").format(v.name) | e }}</li>{% endfor %}
+				</ul>
+				{% if account.visits_more %}<p class="text-muted">{{ _("Showing your latest {0}.").format(account.visits | length) | e }}</p>{% endif %}
+				<p class="sf-portal-footnote mb-0">{{ _("We email the service report after each visit. Reply to that email if you need another copy.") }}</p>
+			{% else %}
+				<p class="mb-0">{{ _("No maintenance visits yet.") }}</p>
+			{% endif %}
+		</div></div>
+
+		{% if account.rentals %}
+		<div class="card mb-3"><div class="card-body">
+			<h5>{{ _("Rentals") }}</h5>
+			<ul class="mb-2">
+				{% for r in account.rentals %}<li><a href="/rentals?booking={{ r.name | urlencode }}">{{ (r.event_name or r.name) | e }}</a> &middot; {{ frappe.format(r.delivery_datetime, {"fieldtype": "Date"}) }} &middot; {{ r.status_label | e }}</li>{% endfor %}
+			</ul>
+			<p class="mb-0"><a href="/rentals">{{ _("All rentals") }}</a></p>
+		</div></div>
+		{% endif %}
+	{% endif %}
+
+	<p class="sf-portal-footnote">{{ _("Questions about anything here? Reply to any email from us, or call the office.") }}</p>
+</div>
+{% endblock %}

@@ -535,22 +535,18 @@ def _customer_bound(learner_type, user):
 
 
 def _customer_users(customer):
-	"""Logins belonging to one Customer, via Contact → Dynamic Link.
+	"""Logins belonging to one Customer: accounts with a Portal Access Grant on its Contacts.
 
 	``Training Learner Stat`` has no Customer column, so the customer board is
 	narrowed by user set instead. Blank customer means "we could not place this
-	caller", which returns nothing — never everybody.
+	caller", which returns nothing — never everybody. The grant rule
+	(``portals.parties.granted_users``, v1.869.0) is the one every customer page uses.
 	"""
 	if not customer:
 		return []
-	contacts = frappe.get_all(
-		"Dynamic Link",
-		filters={"link_doctype": "Customer", "link_name": customer, "parenttype": "Contact"},
-		pluck="parent",
-	)
-	if not contacts:
-		return []
-	return [u for u in frappe.get_all("Contact", filters={"name": ["in", contacts]}, pluck="user") if u]
+	from erpnext_enhancements.portals.parties import granted_users
+
+	return granted_users(customer)
 
 
 def _learner_type(user):

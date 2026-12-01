@@ -25,23 +25,15 @@ def _sees_all(user):
 
 
 def _customers_for_user(user):
-	"""Customers this portal user is a Contact for (via Contact dynamic links)."""
-	contacts = frappe.get_all("Contact", filters={"user": user}, pluck="name")
-	if not contacts:
-		return []
-	return list(
-		set(
-			frappe.get_all(
-				"Dynamic Link",
-				filters={
-					"parenttype": "Contact",
-					"parent": ["in", contacts],
-					"link_doctype": "Customer",
-				},
-				pluck="link_name",
-			)
-		)
-	)
+	"""Customers this portal user is a Contact for (via Contact dynamic links).
+
+	Only Contacts holding a Portal Access Grant for this account count (``portals.parties``, v1.869.0):
+	a portal account could once create its own Contact naming any Customer, or be bound to one by frappe
+	when staff typed its email onto that Contact, and with it read that customer's visits.
+	"""
+	from erpnext_enhancements.portals.parties import parties_for_user
+
+	return parties_for_user(user)
 
 
 def get_permission_query_conditions(user=None):

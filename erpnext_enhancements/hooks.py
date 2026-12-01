@@ -461,6 +461,10 @@ doctype_js = {
 		# way to put a client on the portal was to build the User by hand and
 		# remember the role -- the sequence that module exists to stop.
 		"public/js/training/training_portal_access.js",
+		# portals step 1: "Invite to customer portal" (Portal group). Shown to System, Sales and
+		# Accounts Managers on a Contact linked to a Customer; the server refuses until a System
+		# Manager ticks Portal Access Settings > Invitations Open. See portals/invite.py.
+		"public/js/portals/contact_portal_invite.js",
 	],
 	"Address": [
 		"public/js/vue.global.js",
@@ -597,7 +601,8 @@ doctype_css = {
 extend_doctype_class = {
 	# An Address a staff user creates without a link is never filed under that user's own
 	# Contact links (frappe Address.link_address's fallback). Portal users keep it. v1.575.0,
-	# contacts_ux.AddressLinkGuard.
+	# contacts_ux.AddressLinkGuard. (Since v1.869.0 a portal user cannot create an Address at all:
+	# portals.parties.has_permission.)
 	"Address": ["erpnext_enhancements.contacts_ux.AddressLinkGuard"],
 }
 
@@ -939,6 +944,9 @@ doc_events = {
 			# pair saves cleanly and then reads as "no point" everywhere.
 			"erpnext_enhancements.script_migrations.address.validate_coordinates",
 		],
+		# portals (v1.869.0): a portal account never writes an Address (it could have pointed one of
+		# its own at any Customer); the has_permission hook is the first wall. See portals/parties.py.
+		"validate": "erpnext_enhancements.portals.parties.refuse_portal_writes",
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",
 	},
 	"Communication": {
@@ -1799,11 +1807,22 @@ doc_events = {
 		# before doc_events["*"] (frappe composes the doctype's first); never raises.
 		"before_validate": "erpnext_enhancements.utils.contact_phones.dedupe_contact_phones",
 		"validate": [
+			# portals (v1.869.0): the second wall behind the has_permission hook. A portal account's
+			# own save (no ignore_permissions) is refused before anything else runs.
+			"erpnext_enhancements.portals.parties.refuse_portal_writes",
+			# portals (v1.869.0): frappe's own Contact.validate (set_user) binds a blank user to any User
+			# with the same email. A new binding to a portal account without a Portal Access Grant is
+			# undone here, so access only ever comes from portals.access.grant_portal_access.
+			"erpnext_enhancements.portals.parties.keep_portal_binding_explicit",
 			# account/link sync first so the title below sees the final link set
 			"erpnext_enhancements.contacts_ux.sync_contact_account_links",
 			# Title field custom_full_name_and_role = "First Last-Party" (ported from a
 			# disabled Server Script; see script_migrations/contact.py)
 			"erpnext_enhancements.script_migrations.contact.set_full_name_and_role",
+			# portals (v1.869.0): last, after the account/link sync has settled the links. Access is per
+			# party, so a new customer link on a Contact with a portal account gives that account nothing;
+			# staff are told so on the save that adds it.
+			"erpnext_enhancements.portals.parties.warn_granted_link_change",
 		],
 		"on_update": "erpnext_enhancements.sync_contact.sync_from_contact",
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",
@@ -1877,6 +1896,11 @@ doc_events = {
 		"on_cancel": "erpnext_enhancements.training.certificates.on_revoke",
 	},
 	"User": {
+		# portals (v1.869.0): only a System Manager or Administrator renames a User. frappe shares each
+		# user's own User record with them for writing (share_with_self, which edit-profile needs) and
+		# User allows rename, so a portal account could move itself to any address and be sent sign-in
+		# links there. See portals/parties.py refuse_user_rename.
+		"before_rename": "erpnext_enhancements.portals.parties.refuse_user_rename",
 		# training: a Role Profile change rewrites a user's roles wholesale and can
 		# bring a role-targeted Required course into scope for someone the Employee
 		# hook never sees. Compares the roles child table against
@@ -1923,6 +1947,9 @@ doc_events = {
 		"after_insert": "erpnext_enhancements.accounting_intake.filing.enqueue_supplier_folder",
 		"on_update": "erpnext_enhancements.sync_contact.sync_from_main_doc",
 		"validate": [
+			# portals (v1.869.0): no new Portal Users row; this app ties accounts to parties through
+			# Contacts, and ERPNext's stock portal reads these rows. See portals/parties.py.
+			"erpnext_enhancements.portals.parties.refuse_new_portal_users",
 			"erpnext_enhancements.supplier_query.sync_supplier_groups",
 			# Primary Address display text = Address.custom_full_address
 			"erpnext_enhancements.sync_contact.set_supplier_primary_address_display",
@@ -1946,6 +1973,8 @@ doc_events = {
 		# (Customer.lead_name is the reliable back-link; custom_opportunities is
 		# a child table populated after insert, so it is empty at validate time).
 		"validate": [
+			# portals (v1.869.0): no new Portal Users row (see the Supplier entry).
+			"erpnext_enhancements.portals.parties.refuse_new_portal_users",
 			"erpnext_enhancements.crm_enhancements.attribution.propagate_to_customer",
 			# WP-5: industry required on commercial accounts. NOT reqd/
 			# mandatory_depends_on, which are evaluated on every save by every
@@ -2778,7 +2807,19 @@ website_route_rules = [
 # page_renderer before its own renderers and builds one per website request, so it is cheap, steps
 # aside for a published form, and never raises. website_clear_cache drops its cached routes
 # whenever frappe clears its website cache. The why is in setup/stock_web_forms.py.
-page_renderer = ["erpnext_enhancements.setup.stock_web_forms.UnpublishedStockWebFormPage"]
+#
+# portals step 1: a portal account (a Website User) on any of ERPNext's stock portal pages (/orders,
+# /invoices, /quotations, /shipments, /project, /timesheets, /material-requests, /rfq,
+# /supplier-quotations, /purchase-orders, /purchase-invoices, /printview, /list, /portal and the
+# DocType-named list and print routes behind them) is sent to /my-account. Unticking a Portal Settings
+# menu row hides it and closes nothing. Staff and guests are untouched (the Desk prints through
+# /printview; a shared-document link opens /printview?key= signed out). Matches the endpoint after
+# website_route_rules, never raises, and does not overlap the web-form routes above. See
+# portals/route_guard.py.
+page_renderer = [
+	"erpnext_enhancements.setup.stock_web_forms.UnpublishedStockWebFormPage",
+	"erpnext_enhancements.portals.route_guard.StockPortalRouteGuard",
+]
 website_clear_cache = ["erpnext_enhancements.setup.stock_web_forms.clear_route_cache"]
 
 # Jinja methods available to Print Formats / web templates. A Water Feature Design's typed
@@ -3996,7 +4037,28 @@ permission_query_conditions = {
 	"Time Correction Request": "erpnext_enhancements.workforce.permissions.time_correction_request_query_conditions",
 }
 
+# portals (v1.869.0): ERPNext's stock portal opens a customer document to whoever its Customer's Portal
+# Users table lists. frappe ANDs every has_website_permission hook, so this refuses portal accounts and
+# guests on that path (print view, download_pdf, stock detail pages); this app's pages never use it, and a
+# keyed /printview link is checked separately. The Portal User table is empty on production and new rows
+# are refused (portals.parties.refuse_new_portal_users); this holds even if ERPNext adds one past
+# validation. ERPNext's list API reads the same rows and is closed by the empty table. See portals/parties.py.
+has_website_permission = {
+	"Sales Order": "erpnext_enhancements.portals.parties.no_stock_website_read",
+	"Sales Invoice": "erpnext_enhancements.portals.parties.no_stock_website_read",
+	"Quotation": "erpnext_enhancements.portals.parties.no_stock_website_read",
+	"Delivery Note": "erpnext_enhancements.portals.parties.no_stock_website_read",
+}
+
 has_permission = {
+	# portals (v1.869.0): a portal account (Website User) or a guest is refused create, write,
+	# delete, submit, cancel, amend and share on Contact and Address. The All role's Custom DocPerm
+	# grants create there, so a portal account could make its own Contact naming any Customer and see
+	# that customer's records. frappe 16.61 denies on any falsy hook answer, so reads answer True.
+	# Saves made with ignore_permissions (agreement signers, web buyers, staff invites, frappe's own
+	# User-to-Contact sync) never reach the hook. See portals/parties.py.
+	"Contact": "erpnext_enhancements.portals.parties.has_permission",
+	"Address": "erpnext_enhancements.portals.parties.has_permission",
 	# carrier_tracking (v1.819.0): one Tracked Package is visible only with read on its Purchase Order.
 	"Tracked Package": "erpnext_enhancements.carrier_tracking.permissions.has_permission",
 	# The single-document counterpart of the KPI Snapshot query condition above.
@@ -4190,6 +4252,8 @@ portal_menu_items = [
 	# could not open the destination -- a menu item leading to a login page teaches
 	# people to ignore the menu, which was the reason the entry was held back until
 	# the page existed in the first place.
+	# portals step 1: the customer's account home, also Portal Settings' default_portal_home.
+	{"title": "My Account", "route": "/my-account", "role": "Customer"},
 	{"title": "Maintenance Records", "route": "/maintenance-records", "role": "Customer"},
 	{"title": "Pay Invoices", "route": "/pay", "role": "Customer"},
 	# event rentals (v1.565.0): a customer's rentals -- schedule, what is booked, invoices, and

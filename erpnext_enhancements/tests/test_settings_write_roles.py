@@ -69,6 +69,10 @@ REVIEWED_WRITERS = {
 	# v1.864.0 (automatic Frappe/ERPNext updates): its switch lets production upgrade Frappe and
 	# ERPNext overnight, and its pins hold them back, so System Manager only, and nobody else reads it.
 	"Platform Update Settings": {"System Manager"},
+	# v1.869.0 (customer portal step 1): Invitations Open lets staff email customers an account, and
+	# the invoice cut-off decides which invoices customers can see and pay, so System Manager only.
+	# Accounts Manager reads it; Accounts gives Nik the cut-off date.
+	"Portal Access Settings": {"System Manager"},
 }
 
 SETTINGS_DIR = APP_DIR / "enhancements_core" / "doctype" / "erpnext_enhancements_settings"

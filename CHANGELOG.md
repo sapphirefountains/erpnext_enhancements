@@ -7,6 +7,211 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.869.0] - 2026-12-01
+
+### Added
+
+- **Customer portal step 1: `/my-account`** (new module `portals/`, plan `docs/portals/plan.md`,
+  ERPNext TASK-2026-03339 under TASK-2026-03337). Nik, 2026-12-01: replacing QuickBooks means
+  customers get an account where they see their own information. The page shows the signed-in
+  customer's invoices to pay (linking to `/pay`), past invoices with "View invoice (PDF)", orders
+  (Sales Orders, with the web order number), maintenance visits and rentals. Every list is the
+  customer's own submitted records, scoped by `get_portal_customers` like every other customer page,
+  and names the fields it reads. A guest is sent to sign in, staff to the Desk. There are no projects
+  (Nik's pick). Server-rendered: no script and no form. The shared portal nav bar gains **My
+  Account**, and so does the portal menu.
+- **The portal home moves from `/desk` to `/my-account`** (patch `portal_home_and_stock_menu_off`,
+  commerce plan D21, TASK-2026-03307). In frappe 16.61.0 an emailed sign-in link sends a Website
+  User to `get_home_page()`: a Role home page, else Portal Settings `default_portal_home`. On
+  production that was `/desk`, which refuses Website Users, so every customer who signed in by
+  email link landed on "not permitted". A Role home page was not the fix, because staff hold the
+  Customer role and frappe reads role home pages for System Users too. The patch changes the home
+  only when it still points at the Desk or is blank. It also unticks ERPNext's eleven stock
+  Customer and Supplier portal menu rows; it keeps the rows, so `sync_menu` re-adds nothing. It never
+  raises.
+- **ERPNext's stock portal pages are closed to portal accounts**
+  (`portals.route_guard.StockPortalRouteGuard`, a `page_renderer` hook). Unticking a Portal
+  Settings menu row hides it and closes nothing: `/orders`, `/invoices`, `/project` and the rest
+  still rendered for anyone who typed the address. Those pages find records through
+  `Customer.portal_users` rather than Contact links, and show more than a customer or supplier
+  should see. A Website User on any of them is sent to `/my-account` with a 302 and `no-store`.
+  That covers the DocType-named list and print routes behind them, `/printview`, `/list` and
+  `/portal`. The guard matches the endpoint after `website_route_rules`, so `/orders` and
+  `/Sales Order` are both caught. Staff and guests are untouched: the Desk prints through
+  `/printview`, and a shared document link opens `/printview?key=` for someone signed out. It does
+  not overlap the `tasks`, `issues` and `addresses` web-form guard, and it never raises.
+- **Invite to customer portal** on a Contact (`portals.invite`, Nik's pick: a staff button that he
+  unlocks). It makes or reuses the person's portal account through `ensure_portal_user` and emails
+  an invitation from the shared email shell (`templates/emails/portals/invite.html`). The invitation
+  carries no sign-in key: it links to `/my-account`, which sends a ten-minute link, so a mail filter
+  that opens every link spends nothing. `invite_preview` (GET) and `invite_contact` (POST, rate
+  limited) refuse, with the reason, when:
+  - invitations are closed;
+  - the caller is not a System, Sales or Accounts Manager with write on the Contact;
+  - the Contact has no Customer link or no email;
+  - the email is a staff account or a disabled portal account;
+  - the Contact already signs in as someone else;
+  - the email sits on more than one Contact (`ensure_portal_user` links the Contact it finds by email,
+    which could be the other one).
+
+  The confirmation names every customer whose records the account will show.
+- **Portal Access Grant** (module Portals): one row per Contact a portal account may use. Code writes it
+  (`portals.access.grant_portal_access`); System Manager reads and deletes it; Sales Manager and
+  Accounts Manager read it. See Security below.
+- **Portal Access Settings** (Single, module Portals, System Manager writes, Accounts Manager reads):
+  - **Invitations Open**: ticked by Nik after the opening gate in plan section 6;
+  - **Customers See Invoices From**: the history cut-off Accounts reconciles (commerce plan D17).
+
+  Both read safely before the first save (closed, no cut-off), so no backfill patch is needed, and
+  code never writes the Single.
+
+### Security
+
+Two independent reviews of #1538 found two ways a portal account could be tied to someone else's
+Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
+
+- **Before this, a portal account could link itself, or be linked, to any Customer.** Every customer
+  page found a signed-in user's customers through any Contact naming that user.
+  - **Writing one:** on production the `All` role, which every Website User holds, has a Custom
+    DocPerm granting create on Contact and Address, so a portal account could make its own Contact
+    linked to another customer.
+  - **Data entry:** frappe's `Contact.validate` (`set_user`) binds a blank `user` to any User with the
+    same email on every save. Typing a person's email onto a customer's Contact, in the Desk or
+    through the web store's "Use a Customer", bound it to that person's existing portal account.
+  - **Nothing was exposed.** Sign-up is off (Website Settings) and an email link opens only an
+    existing Website User. The only three enabled Website Users are staff-held mailbox accounts, and
+    on 2026-12-01 none owned or had modified a Contact or Address or had a customer link. Production
+    had 0 Portal User rows, 0 Payment Gateway Accounts, no custom User Types, no published Contact or
+    Address web form, no enabled Server Script on Contact, Address or User, and no webshop app. No
+    backfill is needed.
+- **Portal access is now an explicit grant, per party.** A new **Portal Access Grant** row names one
+  Contact, one account and one Customer (or Supplier), with how, who and when. `parties_for_user` counts
+  a party only when all of these hold:
+  - a grant for that account and that party names the Contact;
+  - the Contact's `user` is that account;
+  - the Contact still links to that party;
+  - staff or the system made the Contact.
+
+  So linking a granted Contact to one more customer gives nothing new, and staff are told so on the save
+  that adds the link (`warn_granted_link_change`). Unlinking takes that customer away. A grant's name is
+  derived from those four values, so the same grant cannot be saved twice, even by two requests at once.
+  There is no lookup by email any more. Every way an account gets access goes through
+  `access.grant_portal_access`, which writes the grant and then binds exactly the Contact it was
+  given:
+  - Invite to customer portal;
+  - the rental's Invite to portal, which now binds the Contact staff picked rather than whichever
+    Contact carried that email;
+  - a signed events agreement, through `portal_login.ensure_portal_user`. It refuses a staff or
+    disabled address before making anything. It grants only the booking's customer, and only through
+    the Contact on that customer whose own address is the one the signer confirmed. A Contact that
+    holds the address only as a secondary one is refused rather than duplicated, and another
+    customer's Contact is never used;
+  - the switched-off training grant.
+
+  Deleting a grant takes the access away; the account stays.
+- **Each way of giving access grants one kind of party** (`access.SOURCE_PARTY_TYPES`, from the review
+  of #1539):
+  - Invite, the rental invite, a signed agreement and training grant Customers only.
+  - Only the supplier invite (S1) grants a Supplier.
+  - The account gets the role of the granted party type, never one the Contact's other links suggest.
+
+  So a rental or a signed agreement on a Contact that also links a Supplier can never open the
+  supplier portal.
+- **ERPNext's stock read path for customer documents is closed to portal accounts and guests.** This is
+  a `has_website_permission` hook on Sales Order, Sales Invoice, Quotation and Delivery Note
+  (`parties.no_stock_website_read`). frappe ANDs every such hook, so ERPNext's own rule, which reads
+  `Customer.portal_users`, can no longer open one through the print view, `download_pdf` or the stock
+  detail pages, even if ERPNext adds a Portal User row past validation. This app's pages never use that
+  path, and a keyed `/printview` link is checked separately, after the hook. ERPNext's list API reads
+  the same Portal User rows and is closed by the empty table.
+- **The first grant to a new person re-loads the Contact.** ERPNext's `User.after_insert` hook
+  (`update_contact`) saves the Contact holding the new address. Saving the copy loaded before the User
+  insert would have failed `check_if_latest` and rolled the whole request back: no account, no grant,
+  no email, and a signer silently got nothing. The Contact is loaded again after the account step.
+- **The older `custom_email` field counts as the Contact's address** when `email_id` is blank. On
+  2026-12-01, 1,154 of the 1,911 Contacts linked to a Customer had an address only there, and 265 had
+  `email_id`. Both are staff-entered, and only staff-made Contacts can carry a grant. The invite's
+  one-Contact-per-address check reads both.
+- **No binding without a grant.** A Contact `validate` hook, `keep_portal_binding_explicit`, runs after
+  `set_user` and undoes any new binding to a portal account that has no grant. That covers a Desk
+  edit, frappe's "Invite as User" and data entry.
+- **Only staff write Contacts and Addresses.** A `has_permission` hook plus a `validate` wall refuse
+  create, write, delete, submit, cancel, amend and share to anyone who is not a System User or
+  Administrator. frappe 16.61 denies on any falsy hook answer, so reads answer True.
+  - System saves made with `ignore_permissions` pass, except inside a web form submitted by a portal
+    account.
+  - Who counts as staff is an allow-list: Administrator, Guest (the system), and existing System
+    Users. A custom User Type, a Website User and a deleted account do not count.
+  - Disabled System Users still count as the makers of their Contacts, because much of the customer
+    list was entered by people who have since left.
+  - Owners are compared without regard to case.
+  - **Note for later work:** the web-form refusal also stops any future guest web form whose save
+    makes a Contact or Address as a side effect, for example a Lead form that creates a Contact. None
+    exists today; such a form would need its own reviewed exception.
+- **A portal account cannot rename itself.** frappe shares each user's own User record with them for
+  writing, which edit-profile needs, and User allows rename. A `before_rename` hook now refuses
+  everyone but a System Manager or Administrator. Without it, a portal account could move to any
+  address and be sent sign-in links there. **This is a deliberate behavior change:** staff who are
+  not System Managers can no longer rename any User, their own included.
+- **Every resolver uses the grant rule.** That covers `get_portal_customers` (`/pay`, `/pay-card`, the
+  invoice PDF, autopay, `/rentals`, `/my-account`), the maintenance visit permissions and both training
+  lookups. It also covers the two reverse lookups: training's `portal_users_for_customer` and
+  gamification's `_customer_users` (`parties.granted_users`). A scan fails the build on any other read
+  of a Contact's user or any lookup of Contacts by email, whether through the ORM, raw SQL or the query
+  builder. Only three exact calls are allowed, each with its reason, and only the grant may make a
+  Website User.
+- **ERPNext's `portal_users` door stays shut.** ERPNext's stock print, list and payment-request
+  endpoints decide access through `Customer.portal_users` and `Supplier.portal_users` rows. A save that
+  adds such a row is refused. The invite also refuses while any Portal User row or any Payment Gateway
+  Account exists, because ERPNext's RFQ flow adds Supplier rows past validation.
+- **The card charge re-checks the history rule** on the invoice it was quoted for
+  (`portal_confirm_card_payment`).
+- **A keyed `/printview` link opens for a signed-in portal account.** frappe checks the key against
+  that one document.
+- **The invite refuses a Contact staff did not make.** When the person already signs in, its
+  confirmation lists every customer the account will see.
+
+### Changed
+
+- **`/pay`, `/pay-card` and the invoice PDF follow the portal's invoice history rule** (commerce plan
+  D17). Every Sales Invoice on production before the cutover came from QuickBooks, and 163 still show
+  a balance, some from 2010. Many are likely payments QuickBooks recorded that never became Payment
+  Entries, and `/pay` listed them all as payable.
+  - **Until the cut-off is set** (Accounts names the date, Nik enters it): an invoice with a `QuickBooks Sync Mapping` row is hidden
+    from `/pay` and `/my-account`, and `portal_create_payment`, the card price step, `/pay-card` and
+    `portal_invoice_pdf` refuse it. They give the same answer as for another customer's invoice
+    (`core.api._portal_shows`), so typing its number pays and opens nothing. Invoices made in
+    ERPNext, rental invoices say, are unaffected.
+  - **Once the cut-off is set:** only invoices dated on or after it show.
+  - The lookup fails closed.
+  - Three payment tests stub the rule; its own suite pins it.
+
+### Tests
+
+- **`tests/test_customer_account_portal.py`** (107, bench-free, own CI step). It covers:
+  - every ERPNext v16.61.0 portal endpoint is guarded, for portal accounts only;
+  - the home and menu patch;
+  - the invoice history rule, and that every payment path uses it;
+  - the page's scoping and gates;
+  - each invite refusal;
+  - the settings DocType;
+  - both Contact and Address write walls, and the staff-made-Contacts rule run against the real
+    resolvers;
+  - a scan that fails the build if any other code reads `Contact.user` to find a party;
+  - the Portal User refusal and the invite's new checks;
+  - grants per party, the binding guard, the link-change warning, the rename guard, and the one grant
+    function: its refusals, the re-loaded Contact, derived names and a race, and `custom_email`;
+  - the signer's Contact;
+  - one party type per source;
+  - the stock read hook;
+  - the keyed print view;
+  - scans that fail on another grant writer, another Website User maker (dict, attribute or keyword)
+    and another Contact lookup (`doctype=` keywords and variable doctypes included). Each was
+    mutation-checked.
+- **`test_customer_portal_polish`** expects My Account first in the nav bar.
+- **`test_training_compliance`**: the customer leaderboard fixture gives its two clients Portal Access Grants, which
+  is now what ties a login to its Customer.
+
 ## [1.868.0] - 2026-12-01
 
 The automatic Frappe/ERPNext update gets what Sapphire Manager's second review of #1531 asked for

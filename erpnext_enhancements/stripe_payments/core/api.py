@@ -219,10 +219,27 @@ def portal_create_payment(sales_invoice, method=None):
 		frappe.throw(frappe._("Please log in to pay."), frappe.PermissionError)
 
 	customer = frappe.db.get_value("Sales Invoice", sales_invoice, "customer")
-	if not customer or customer not in get_portal_customers():
+	customers = get_portal_customers()
+	if not customer or customer not in customers or not _portal_shows(sales_invoice, customers):
 		frappe.throw(frappe._("You can only pay your own invoices."), frappe.PermissionError)
 
 	return create_payment(sales_invoice=sales_invoice, channel="Portal", method=method)
+
+
+def _portal_shows(sales_invoice, customers):
+	"""True when the portal shows this invoice to these customers (commerce plan D17, portals step 1).
+
+	Until Nik enters Accounts' reconciled date in ``Portal Access Settings.invoice_history_from``
+	(System Manager writes it; Accounts Manager reads it), an invoice that came from
+	QuickBooks is hidden: many of the 163 that still showed a balance at the cutover are likely
+	payments QuickBooks recorded and ERPNext never got. Once the date is set, only invoices dated on
+	or after it show. ``/pay`` lists only these, and the endpoints that take money or render the
+	invoice refuse the rest with the same answer as another customer's invoice, so typing a hidden
+	invoice's name pays and opens nothing. The rule lives in ``portals.customer``.
+	"""
+	from erpnext_enhancements.portals.customer import invoice_is_visible
+
+	return invoice_is_visible(sales_invoice, customers)
 
 
 def _own_invoice_or_throw(sales_invoice):
@@ -230,7 +247,8 @@ def _own_invoice_or_throw(sales_invoice):
 	if frappe.session.user == "Guest":
 		frappe.throw(frappe._("Please log in to pay."), frappe.PermissionError)
 	customer = frappe.db.get_value("Sales Invoice", sales_invoice, "customer")
-	if not customer or customer not in get_portal_customers():
+	customers = get_portal_customers()
+	if not customer or customer not in customers or not _portal_shows(sales_invoice, customers):
 		frappe.throw(frappe._("You can only pay your own invoices."), frappe.PermissionError)
 	return customer
 
@@ -265,7 +283,13 @@ def portal_confirm_card_payment(stripe_payment, confirmation_token):
 	if frappe.session.user == "Guest":
 		frappe.throw(frappe._("Please log in to pay."), frappe.PermissionError)
 	customer = frappe.db.get_value("Stripe Payment", stripe_payment, "customer")
-	if not customer or customer not in get_portal_customers():
+	customers = get_portal_customers()
+	if not customer or customer not in customers:
+		frappe.throw(frappe._("You can only pay your own invoices."), frappe.PermissionError)
+	# The portal's history rule (v1.869.0) on the invoice this quote was for, checked again at the
+	# charge: the price step checked it, and the cut-off may have moved since.
+	invoice = frappe.db.get_value("Stripe Payment", stripe_payment, "sales_invoice")
+	if invoice and not _portal_shows(invoice, customers):
 		frappe.throw(frappe._("You can only pay your own invoices."), frappe.PermissionError)
 
 	return confirm_card_payment(
@@ -296,7 +320,7 @@ def _own_submitted_invoice(invoice):
 	if not customers:
 		return None
 	# The stored name, not the one typed: MariaDB matches a name case-insensitively.
-	return (
+	name = (
 		frappe.db.get_value(
 			"Sales Invoice",
 			{"name": invoice, "customer": ["in", customers], "docstatus": 1},
@@ -304,6 +328,11 @@ def _own_submitted_invoice(invoice):
 		)
 		or None
 	)
+	# The portal's history rule (portals step 1) runs only on the customer's own submitted invoice,
+	# so its extra work can tell a customer only that a name is one of their own invoices.
+	if name and not _portal_shows(name, customers):
+		return None
+	return name
 
 
 @frappe.whitelist(methods=["GET"])
@@ -426,24 +455,20 @@ def stripe_webhook():
 
 
 def get_portal_customers(user: str | None = None) -> list[str]:
-	"""Customers linked to a portal user (via their Contact's dynamic links)."""
+	"""Customers linked to a portal user (via their Contact's dynamic links).
+
+	The user's Contacts, then their Customer links. Only Contacts that hold a Portal Access Grant for
+	this account count (``portals.parties.contacts_for_user``, v1.869.0): a portal account could once
+	create its own Contact naming any Customer, or be bound to one when staff typed its email onto it,
+	and every page that trusts this list (``/pay``, ``/pay-card``, the invoice PDF, ``/rentals``, ``/my-account``,
+	autopay) would then have served that customer's records.
+	"""
+	from erpnext_enhancements.portals.parties import parties_for_user
+
 	user = user or frappe.session.user
 	if not user or user == "Guest":
 		return []
-	contacts = frappe.get_all("Contact", filters={"user": user}, pluck="name")
-	if not contacts:
-		contacts = frappe.get_all("Contact Email", filters={"email_id": user}, pluck="parent")
-	if not contacts:
-		return []
-	return frappe.get_all(
-		"Dynamic Link",
-		filters={
-			"parenttype": "Contact",
-			"parent": ["in", contacts],
-			"link_doctype": "Customer",
-		},
-		pluck="link_name",
-	)
+	return parties_for_user(user)
 
 
 def _customer_email(customer: str) -> str | None:

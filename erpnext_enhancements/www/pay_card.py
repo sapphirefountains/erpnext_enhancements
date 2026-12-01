@@ -40,6 +40,7 @@ while ``tasks.poll_pending`` settles the attempt in the background.
 import frappe
 from frappe.utils import flt, fmt_money
 
+from erpnext_enhancements.portals.customer import invoice_is_visible
 from erpnext_enhancements.stripe_payments.core.api import get_portal_customers
 from erpnext_enhancements.stripe_payments.core.card_element import (
 	AWAITING,
@@ -91,7 +92,11 @@ def get_context(context):
 	# Same ownership rule the RPCs enforce; failing closed here just avoids rendering
 	# a form that the server would reject anyway. A return (credit note) is never the
 	# customer's to pay, and its negative outstanding is not "paid" either.
-	if invoice.customer not in get_portal_customers() or invoice.docstatus != 1 or invoice.is_return:
+	customers = get_portal_customers()
+	if invoice.customer not in customers or invoice.docstatus != 1 or invoice.is_return:
+		return context
+	# Hidden by the portal's history rule (portals step 1): the same answer as not theirs.
+	if not invoice_is_visible(invoice.name, customers):
 		return context
 	# Only after the ownership check: whether an invoice is paid is its owner's business.
 	if flt(invoice.outstanding_amount) <= 0:

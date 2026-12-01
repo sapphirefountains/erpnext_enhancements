@@ -4561,6 +4561,27 @@ jobs:
       # rows are pinned whole, since they replace the doctype's standard permissions.
       - name: Portal hardening (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_portal_hardening -v
+      # Customer portal step 1 (portals, v1.869.0). EXECUTED against a frappe stub (own step: it
+      # installs and removes the stub). A portal account (Website User) on any of ERPNext's stock
+      # portal pages, the DocType-named list and print routes, /printview, /list or /portal is sent
+      # to /my-account, staff and guests never are, and it never competes with the web-form guard;
+      # the portal home moves from the Desk to /my-account only when it still points at the Desk, the
+      # eleven stock Customer/Supplier menu rows go off, and the patch never raises. Until Accounts
+      # sets the cut-off, invoices from QuickBooks are hidden and unpayable on /pay, /pay-card and the
+      # invoice PDF; after it, only invoices dated on or after it. /my-account reads only the user's own
+      # submitted records, names its fields, shows no projects (Nik, 2026-12-01), sends guests to sign
+      # in and staff to the Desk. "Invite to customer portal" refuses while invitations are closed,
+      # for any role but System, Sales or Accounts Manager, for a staff or disabled address, a Contact
+      # already signed in as someone else, and an email on two Contacts; it emails once, with no key.
+      # Access is an explicit Portal Access Grant: only a granted, bound, staff-made Contact counts (run
+      # against the real resolvers and reverse lookups), a binding without a grant is undone, only staff
+      # write Contacts and Addresses (web forms included), only a System Manager renames a User, every
+      # account maker goes through the one grant function, a scan fails on any other Contact.user or
+      # by-email Contact lookup (ORM, SQL, query builder) and any other Website User maker, no new
+      # portal_users row, no invite while ERPNext's own portal door is open, and a keyed printview
+      # link opens for a signed-in portal account.
+      - name: Customer portal step 1 (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_customer_account_portal -v
       # Event rental operations (v1.566.0): crew tasks, checklists, deposit release, reminders.
       # Refunding money is limited to the roles that already refund on Stripe, never exceeds what
       # the payment took, and happens only once the credit note and damage charge are posted; a
