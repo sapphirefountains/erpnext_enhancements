@@ -33,6 +33,7 @@ Both LBs: HTTPS termination at edge, HTTP→HTTPS redirect on port 80, Google-ma
 | Domain | `erp.sapphirefountains.com` | `beta.erp.sapphirefountains.com` |
 | SSL cert | `production-glb-web-ssl-cert` (ACTIVE) | `spot-glb-web-ssl-cert` (ACTIVE) |
 | Backend service | `production-glb-production-vm-backend` (HTTP:80) | `spot-glb-spot-vm-backend` (HTTP:80) |
+| Access gate | none (public) | IAP, Google sign-in, when `spot_lb_iap_enabled` ([runbook](test-environment.md#close-beta-to-the-internet-iap-on-spot-glb)) |
 | VM name | `production-erpnext-standard-vm` | `test-erpnext-spot-vm` |
 | Zone | `us-east4-a` | `us-central1-a` |
 | Machine type | `n2d-standard-8` (8 vCPU, 32 GB) | `e2-highmem-2` (2 vCPU, 16 GB) |
