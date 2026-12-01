@@ -39,6 +39,19 @@ frappe.ui.form.on("Pay Application", {
 				__("View")
 			);
 		}
+		// B6: the portal-ready spreadsheet (one row per line, change orders, G702 totals), for general
+		// contractors who take pay applications only through a payment portal. A GET download.
+		if (!frm.is_new()) {
+			frm.add_custom_button(
+				__("Portal Spreadsheet"),
+				() =>
+					window.open(
+						"/api/method/erpnext_enhancements.api.estimating.pay_application_export?pay_application=" +
+							encodeURIComponent(frm.doc.name)
+					),
+				__("View")
+			);
+		}
 		if (frm.doc.previous_application) {
 			frm.add_custom_button(
 				__("Previous Application"),

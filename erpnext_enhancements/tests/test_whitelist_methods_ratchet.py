@@ -131,6 +131,10 @@ _REVIEWED = (
 		),
 	),
 	(
+		"A file download the browser opens with a GET (window.open); reads the document, stores nothing.",
+		("api.estimating.pay_application_export",),
+	),
+	(
 		"Intuit's Disconnect URL: the browser arrives by redirect, which is a GET. QuickBooks operators only.",
 		("quickbooks_online.core.api.disconnect_callback",),
 	),
