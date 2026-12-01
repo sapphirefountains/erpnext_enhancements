@@ -144,7 +144,7 @@ class JudgeTests(unittest.TestCase):
 		problem = disk_space.judge(boot)
 		self.assertIsNotNone(problem)
 		self.assertIn("9.7 GiB free of 49.0 GiB", problem)
-		self.assertIn("at least 10.0 GiB", problem)
+		self.assertIn("at least 15.0 GiB", problem)
 		self.assertIn("the pre-migrate backups", problem)
 		self.assertIsNone(disk_space.judge(data))
 
@@ -155,8 +155,9 @@ class JudgeTests(unittest.TestCase):
 	def test_the_larger_rule_wins(self):
 		# 10% of 196 GiB is 19.6 GiB, more than the 10 GiB floor.
 		self.assertAlmostEqual(disk_space.required_free_bytes(196 * GIB) / GIB, 19.6)
-		# 10% of 49 GiB is 4.9 GiB, so the 10 GiB floor applies.
-		self.assertAlmostEqual(disk_space.required_free_bytes(49 * GIB) / GIB, 10.0)
+		# 10% of 49 GiB is 4.9 GiB, so the 15 GiB floor applies; and 10% of a grown 98 GiB is 9.8.
+		self.assertAlmostEqual(disk_space.required_free_bytes(49 * GIB) / GIB, 15.0)
+		self.assertAlmostEqual(disk_space.required_free_bytes(98 * GIB) / GIB, 15.0)
 		_, data = self._groups(data=(196.0, 15.0))
 		self.assertIn("at least 19.6 GiB", disk_space.judge(data))
 
@@ -173,6 +174,104 @@ class JudgeTests(unittest.TestCase):
 
 	def test_the_unread_entry_is_never_judged(self):
 		self.assertIsNone(disk_space.judge({"device": None, "unread": ["x"]}))
+
+
+class DeployFloorTests(unittest.TestCase):
+	"""bench_update.sh's own refusal point: twice the newest kept run plus the margin."""
+
+	BENCH = "/home/frappe/frappe-bench"
+
+	def test_root_defaults_like_the_script(self):
+		self.assertEqual(disk_space.pre_migrate_root(self.BENCH, {}), f"{self.BENCH}/pre-migrate-backups")
+		self.assertEqual(
+			disk_space.pre_migrate_root(self.BENCH + "/", {}), f"{self.BENCH}/pre-migrate-backups"
+		)
+
+	def test_root_honours_the_override_the_script_would_accept(self):
+		env = {"PRE_MIGRATE_BACKUP_DIR": "/data/pre-migrate-backups/"}
+		self.assertEqual(disk_space.pre_migrate_root(self.BENCH, env), "/data/pre-migrate-backups")
+
+	def test_root_ignores_an_override_the_script_would_refuse(self):
+		for value in ("relative/dir", f"{self.BENCH}/sites/backups", f"{self.BENCH}/sites", ""):
+			env = {"PRE_MIGRATE_BACKUP_DIR": value}
+			self.assertEqual(
+				disk_space.pre_migrate_root(self.BENCH, env), f"{self.BENCH}/pre-migrate-backups", value
+			)
+		# A sibling whose name merely starts with "sites" is allowed, as in the script.
+		env = {"PRE_MIGRATE_BACKUP_DIR": f"{self.BENCH}/sites-old"}
+		self.assertEqual(disk_space.pre_migrate_root(self.BENCH, env), f"{self.BENCH}/sites-old")
+
+	def test_margin_reads_the_script_variable(self):
+		self.assertEqual(disk_space.pre_migrate_margin_bytes({}), 5120 * 1024**2)
+		self.assertEqual(
+			disk_space.pre_migrate_margin_bytes({"PRE_MIGRATE_MIN_FREE_MB": "2048"}), 2048 * 1024**2
+		)
+		self.assertEqual(
+			disk_space.pre_migrate_margin_bytes({"PRE_MIGRATE_MIN_FREE_MB": "lots"}), 5120 * 1024**2
+		)
+
+	def test_newest_run_is_the_last_run_name_and_skips_everything_else(self):
+		root = "/b/pre-migrate-backups"
+		names = [
+			"20261130T212735Z",
+			"20261130T221200Z",
+			".partial-20261201T010101Z",
+			"notes",
+			"20261201T000000Z",
+		]
+		links = {f"{root}/20261201T000000Z"}  # a symlink: the script never counts one
+		files = {
+			f"{root}/20261130T221200Z": ["a-database-enc.sql.gz", "a-site_config_backup-enc.json"],
+		}
+		sizes = {
+			f"{root}/20261130T221200Z/a-database-enc.sql.gz": 674 * 1024**2,
+			f"{root}/20261130T221200Z/a-site_config_backup-enc.json": 1022,
+		}
+		walked = []
+
+		def walk(path):
+			walked.append(path)
+			yield path, [], files.get(path, [])
+
+		total = disk_space.newest_run_bytes(
+			root,
+			listdir=lambda path: list(names),
+			walk=walk,
+			islink=lambda path: path in links,
+			isdir=lambda path: not path.endswith("notes"),
+			size_of=lambda path: sizes[path],
+		)
+		self.assertEqual(walked, [f"{root}/20261130T221200Z"])
+		self.assertEqual(total, 674 * 1024**2 + 1022)
+
+	def test_no_runs_or_no_directory_is_zero(self):
+		self.assertEqual(disk_space.newest_run_bytes("/x", listdir=lambda path: []), 0)
+
+		def missing(path):
+			raise FileNotFoundError(path)
+
+		self.assertEqual(disk_space.newest_run_bytes("/x", listdir=missing), 0)
+
+	def test_floor_is_twice_the_newest_plus_the_margin(self):
+		# Production on 2026-11-30: 674 MiB runs and the 5120 MB margin, about 6.3 GiB.
+		floor = disk_space.deploy_floor_bytes(674 * 1024**2)
+		self.assertEqual(floor, (2 * 674 + 5120) * 1024**2)
+
+	def test_judge_names_the_deploy_floor_and_whether_it_is_already_past(self):
+		fs = {
+			"device": 1,
+			"labels": ["the bench (code, virtualenv, assets, logs)", disk_space.PRE_MIGRATE_LABEL],
+			"paths": [self.BENCH],
+			"total_bytes": 49 * GIB,
+			"free_inodes": 2_000_000,
+			"total_inodes": 3_000_000,
+			"deploy_floor_bytes": disk_space.deploy_floor_bytes(674 * 1024**2),
+		}
+		problem = disk_space.judge(dict(fs, free_bytes=int(9.7 * GIB)))
+		self.assertIn("at least 15.0 GiB", problem)
+		self.assertIn("deploys refuse below 6.3 GiB here", problem)
+		problem = disk_space.judge(dict(fs, free_bytes=6 * GIB))
+		self.assertIn("deploys already refuse below 6.3 GiB here", problem)
 
 
 class MessageTests(unittest.TestCase):
@@ -274,9 +373,14 @@ class FrappeSideTests(unittest.TestCase):
 			mock.patch.object(disk_space.os.path, "realpath", lambda p: p),
 			mock.patch.object(disk_space.os.path, "isdir", lambda p: p.startswith("/data/mysql")),
 			mock.patch.object(disk_space.tempfile, "gettempdir", lambda: "/tmp"),
+			# No real pre-migrate run, and none of the script's variables from this machine.
+			mock.patch.object(disk_space, "newest_run_bytes", lambda root: 0),
+			mock.patch.dict(disk_space.os.environ),
 		):
 			patcher.start()
 			self.addCleanup(patcher.stop)
+		for name in ("PRE_MIGRATE_BACKUP_DIR", "PRE_MIGRATE_MIN_FREE_MB"):
+			disk_space.os.environ.pop(name, None)
 
 	def test_low_boot_disk_writes_one_error_log_row(self):
 		with _StubbedFrappe() as stub:
@@ -297,9 +401,42 @@ class FrappeSideTests(unittest.TestCase):
 		self.assertEqual(stub.logged, [])
 
 	def test_site_config_can_lower_the_threshold(self):
+		self.disks = FakeDisks(boot=(49.0, 12.0))
 		with _StubbedFrappe(conf={"disk_space_alert_min_free_gib": 8}) as stub:
 			disk_space.check_disk_space()
 		self.assertEqual(stub.logged, [])
+
+	def test_site_config_cannot_lower_the_deploy_floor(self):
+		# No pre-migrate run yet: bench_update.sh wants its 5 GiB margin, the alert 5 GiB more.
+		with _StubbedFrappe(conf={"disk_space_alert_min_free_gib": 8}) as stub:
+			summary = disk_space.check_disk_space()
+		self.assertEqual(len(stub.logged), 1)
+		self.assertIn("deploys refuse below 5.0 GiB here", stub.logged[0][1])
+		self.assertEqual(summary["filesystems"][0]["deploy_floor_gib"], 5.0)
+		self.assertEqual(summary["filesystems"][0]["required_gib"], 10.0)
+		self.assertIsNone(summary["filesystems"][1]["deploy_floor_gib"])
+
+	def test_a_big_newest_backup_raises_the_floor_on_its_disk(self):
+		self.disks = FakeDisks(boot=(98.0, 20.0))
+		with mock.patch.object(disk_space, "newest_run_bytes", lambda root: 6 * GIB):
+			with _StubbedFrappe() as stub:
+				summary = disk_space.check_disk_space()
+		# 2 x 6 GiB + 5 GiB = 17 GiB to back up at all; the alert wants 22.
+		self.assertEqual(summary["filesystems"][0]["deploy_floor_gib"], 17.0)
+		self.assertEqual(summary["filesystems"][0]["required_gib"], 22.0)
+		self.assertEqual(len(stub.logged), 1)
+		self.assertIn("deploys refuse below 17.0 GiB here", stub.logged[0][1])
+
+	def test_pre_migrate_backup_dir_moves_the_floor_to_its_disk(self):
+		self.disks = FakeDisks(boot=(98.0, 60.0), data=(196.0, 165.0))
+		env = {"PRE_MIGRATE_BACKUP_DIR": "/data/pre-migrate-backups"}
+		with mock.patch.dict(disk_space.os.environ, env), _StubbedFrappe():
+			summary = disk_space.check_disk_space()
+		boot, data = summary["filesystems"]
+		self.assertNotIn(disk_space.PRE_MIGRATE_LABEL, boot["holds"])
+		self.assertIn(disk_space.PRE_MIGRATE_LABEL, data["holds"])
+		self.assertIsNone(boot["deploy_floor_gib"])
+		self.assertEqual(data["deploy_floor_gib"], 5.0)
 
 	def test_a_database_error_does_not_stop_the_check(self):
 		with _StubbedFrappe(sql_raises=True) as stub:

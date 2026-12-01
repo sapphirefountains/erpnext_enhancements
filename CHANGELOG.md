@@ -33,19 +33,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     exists on this host. Paths on one filesystem (same `st_dev`) are reported together, so the alert
     says what lives on the low disk. A path it cannot read is listed under "Could not measure"
     instead of being dropped.
-  - **What "low" means.** Under 10 GiB or under 10% free, whichever asks for more, or under 5% of the
-    inodes free (node_modules is millions of small files). "Free" is `f_bavail`, which is `df`'s Avail
-    and what `bench_update.sh` measures. The thresholds are site config keys, live:
-    `disk_space_alert_min_free_gib` and `disk_space_alert_min_free_percent`. A value that is not a
-    number, or out of range, falls back to the default. Site config was chosen over a Settings Single
-    on purpose, because a new field's default never reaches an existing Single's row.
-  - **It fires on production the day it deploys, and that is correct.** 9.7 GiB is under the 10 GiB
-    floor. It goes quiet once the boot disk is grown.
+  - **What "low" means.** Under 15 GiB or under 10% free, whichever asks for more, or under 5% of the
+    inodes free (node_modules is millions of small files).
+    - On the disk that holds the pre-migrate backups, it is also low under `bench_update.sh`'s own
+      refusal point plus 5 GiB. The refusal point is twice the newest kept run plus
+      `PRE_MIGRATE_MIN_FREE_MB`, read from the same directory, honoring `PRE_MIGRATE_BACKUP_DIR`.
+      The alert names that point and says when deploys already refuse. The site config cannot
+      lower this rule.
+    - The floor was first written as 10 GiB. The review of this PR showed why that was too low:
+      deploys refuse at about 6.4 GB, one upgrade took about 4 GB, and the check runs daily, so the
+      first alert could arrive on the day deploys began refusing. After growing to 100 GB, 10% is
+      under 10 GiB as well.
+    - "Free" is `f_bavail`, which is `df`'s Avail and what `bench_update.sh` measures. The
+      thresholds are site config keys, live: `disk_space_alert_min_free_gib` and
+      `disk_space_alert_min_free_percent`. A value that is not a number, or out of range, falls
+      back to the default. Site config was chosen over a Settings Single on purpose, because a new
+      field's default never reaches an existing Single's row.
+  - **It fires on production the day it deploys if the cleanup has not run, and that is correct.**
+    9.5 GiB is under the 15 GiB floor. It goes quiet once the boot disk has room again.
   - Read-only apart from the Error Log row: a handful of `statvfs` calls and one `select @@datadir` a
     day. Measuring and judging are standard library only, with `statvfs` and `stat` injectable. The
     title is one line, because v16's `log_error` swaps title and message when the title holds a
     newline.
-  - Tests: `tests/test_disk_space.py` (25 tests, own CI step) runs on production's two-disk layout.
+  - Tests: `tests/test_disk_space.py` (41 tests in all, own CI step) runs on production's two-disk layout.
 - **Runbook: disk space on the production VM** (`infra/README.md`, section 13). It covers what each
   disk holds, read-only commands to find where the space went, cleanups that are safe, and how to grow
   a disk online.
@@ -76,6 +86,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Nik chose this over removing the agent (2026-11-30). The cost is metrics billed past 150 MiB a
     month and logs past 50 GiB a month per project. In return there is an off-VM copy of the logs,
     and disk alerts that work while the bench is down.
+  - **What it ships, said plainly.** Once `logWriter` lands, the agent sends `/var/log/syslog` (and
+    `/var/log/messages`) to Cloud Logging by default. It reads those files, not the journal directly.
+    `/var/log/syslog` carries the stdout and stderr of the bench's units, the web tier and socketio
+    included, so tracebacks and anything they print become readable to anyone with log-viewer rights
+    on the project.
+  - **A full Terraform apply replaces all of the VM's metadata** (`metadata` is authoritative). It
+    pushes every startup-script change not yet applied, and deletes keys set outside Terraform, such
+    as `enable-osconfig`, which the console-made Ops Agent policy relies on. The targeted apply of
+    the two grants touches no metadata. The runbook says how to check before a full apply.
   - Tests: five more in `tests/test_disk_space.py`. They check that the config's non-comment lines are
     exactly that one processor (standard library only, with PyYAML as a second opinion where it is
     installed; CI's bench-free job has no PyYAML), that the boot-time install is guarded and rolls back with no brace-style variable
@@ -91,9 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   | `/home/frappe/.cache/yarn` and `.cache/uv` | 6.1 + 2.3 GB | Package caches, rebuilt on demand |
   | `/var/log/journal` | 3.7 GB | The systemd journal, no size cap set |
   | `/var/log/syslog` and `syslog.1` | 0.5 + 1.7 GB | Mostly the Ops Agent's own `PermissionDenied` errors |
-  | `/home/frappe/frappe-bench/sites.bak` | 2.3 GB | The site folder as it was before `sites/` became a link to `/data/frappe-sites` (2026-07-09) |
-  | `/home/frappe/backup` | 2.3 GB | The Frappe Cloud export of 2026-07-07, world-readable (mode 644) |
-  | `/var/lib/mysql.bak` | 2.0 GB | MariaDB's data directory before it moved to `/data/mysql` (2026-07-09) |
+  | Old pre-migration copies of the site folder and database | 6.6 GB | Left by the July 2026 move to this VM; where they are is on the ERPNext Task, not in this public repository |
   | `/home/frappe/frappe-bench/pre-migrate-backups` | 2.0 GB | Three runs, all from 2026-11-30, as designed |
   | `/home/frappe/frappe-bench/logs/worker.log` | 0.9 GB | Never rotated: no logrotate rule covers the bench's logs |
   | `/var/cache/apt` | 0.8 GB | Downloaded packages |

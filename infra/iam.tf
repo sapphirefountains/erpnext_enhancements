@@ -259,7 +259,7 @@ resource "google_project_iam_member" "cloudsql_client_spot_vm" {
 # google_project_iam_member is additive: it never removes anyone else's binding.
 locals {
   _vm_observability_roles  = ["roles/logging.logWriter", "roles/monitoring.metricWriter"]
-  _vm_observability_grants = (var.grant_vm_observability_roles && var.provision_compute_vm) ? {
+  _vm_observability_grants = (var.provision_iam && var.grant_vm_observability_roles && var.provision_compute_vm) ? {
     for pair in setproduct(keys(local.compute_vm_config), local._vm_observability_roles) :
     "${pair[0]} ${pair[1]}" => { vm = pair[0], role = pair[1] }
   } : {}

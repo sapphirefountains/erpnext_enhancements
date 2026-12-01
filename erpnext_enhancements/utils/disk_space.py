@@ -26,12 +26,21 @@ Log Recipient* role -- naming each filesystem that is low, what lives on it, and
 Quiet when nothing is low; one row a day for as long as something is, which is the right volume
 for a fault that ends with deploys refusing and then with the site down.
 
-**What "low" means.** Less than ``disk_space_alert_min_free_gib`` GiB free (default 10) or less
+**What "low" means.** Less than ``disk_space_alert_min_free_gib`` GiB free (default 15) or less
 than ``disk_space_alert_min_free_percent`` per cent of the filesystem (default 10), whichever is
 larger, or fewer than :data:`MIN_FREE_INODE_PERCENT` per cent of its inodes. Both thresholds can
 be changed live with ``bench --site <site> set-config``. Free means what ``df`` calls *Avail*, the
 space an ordinary user can still write (``f_bavail``), which is also what ``bench_update.sh``
 measures.
+
+**And on the disk that holds the pre-migrate backups, bench_update.sh's own rule plus 5 GiB.** The
+script refuses below twice its newest kept run plus ``PRE_MIGRATE_MIN_FREE_MB`` (default 5120);
+:func:`deploy_floor_bytes` computes the same figure from the same directory, and the disk is low
+below it plus :data:`DEPLOY_HEADROOM_GIB`. The floor was 10 GiB until the review of v1.851.0
+(2026-12-01) pointed out what that meant: deploys refuse at about 6.4 GB, one upgrade took about
+4 GB, and the check runs daily, so the first alert could arrive on the day deploys began refusing.
+The site config can lower the general rule but never this one: it is a fact about the next deploy,
+not a preference.
 
 How to grow a disk, and what to clean first: ``infra/README.md``, "Runbook: disk space on the
 production VM".
@@ -41,10 +50,12 @@ The measuring and judging below are standard library only, so they test with no 
 """
 
 import os
+import re
 import tempfile
 
-#: Below this many GiB free, a filesystem is low (unless the percentage rule asks for more).
-DEFAULT_MIN_FREE_GIB = 10.0
+#: Below this many GiB free, a filesystem is low (unless the percentage rule asks for more). Was
+#: 10 until 2026-12-01: see "What low means" above.
+DEFAULT_MIN_FREE_GIB = 15.0
 
 #: Below this share of a filesystem free, it is low (unless the GiB rule asks for more).
 DEFAULT_MIN_FREE_PERCENT = 10.0
@@ -57,7 +68,20 @@ MIN_FREE_INODE_PERCENT = 5.0
 #: newline. It is also the alert email's subject (``[Error] {{ doc.method }}``).
 ALERT_TITLE = "Disk space low on the server"
 
+#: How far above bench_update.sh's refusal point the disk that holds its backups counts as low: a
+#: little more than one Frappe/ERPNext upgrade's worth of growth (about 4 GB on 2026-11-30).
+DEPLOY_HEADROOM_GIB = 5.0
+
+#: bench_update.sh's defaults: ``<bench>/pre-migrate-backups``, a 5120 MB margin, and run
+#: directories named like 20261119T201500Z (``RUN_RE``). Its unfinished runs (``.partial-*``) and
+#: anything else in the directory are not runs, and it never counts a symlink.
+PRE_MIGRATE_DIRNAME = "pre-migrate-backups"
+PRE_MIGRATE_DEFAULT_MARGIN_MB = 5120
+PRE_MIGRATE_RUN_RE = re.compile(r"^[0-9]{8}T[0-9]{6}Z$")
+PRE_MIGRATE_LABEL = "the pre-migrate backups"
+
 GIB = 1024**3
+MIB = 1024**2
 
 
 def measure(path, statvfs=None, stat=None):
@@ -125,11 +149,91 @@ def group_by_filesystem(watched, measure_fn=None):
 	return result
 
 
+def pre_migrate_root(bench, environ=None):
+	"""Where bench_update.sh puts its backups: ``PRE_MIGRATE_BACKUP_DIR`` or ``<bench>/pre-migrate-backups``.
+
+	The same rules as the script's ``backup_root``: the override must be absolute and not inside
+	``<bench>/sites``. A value the script would refuse is ignored here, since no backup goes there.
+	The scheduler's own environment rarely carries the variable -- it is set, if at all, in the
+	shell that runs a deploy -- so where it is set for deploys, set it for the bench too.
+	"""
+	environ = os.environ if environ is None else environ
+	default = bench.rstrip("/") + "/" + PRE_MIGRATE_DIRNAME
+	value = (environ.get("PRE_MIGRATE_BACKUP_DIR") or "").rstrip("/")
+	if not value.startswith("/"):
+		return default
+	sites = bench.rstrip("/") + "/sites/"
+	if (value + "/").startswith(sites):
+		return default
+	return value
+
+
+def pre_migrate_margin_bytes(environ=None):
+	"""``PRE_MIGRATE_MIN_FREE_MB`` as bytes, or the script's default when it is unset or not a number."""
+	environ = os.environ if environ is None else environ
+	value = (environ.get("PRE_MIGRATE_MIN_FREE_MB") or "").strip()
+	mb = int(value) if value.isdigit() else PRE_MIGRATE_DEFAULT_MARGIN_MB
+	return mb * MIB
+
+
+def newest_run_bytes(root, listdir=None, walk=None, islink=None, isdir=None, size_of=None):
+	"""Size of bench_update.sh's newest kept run under ``root``, or 0 when there is none to read.
+
+	"Newest" is the last name in sort order, as the script's ``list_runs | tail -n 1``. Apparent file
+	sizes, where the script's ``du -sk`` counts blocks; for a few compressed dumps the two agree to
+	within a few KB. ``root`` is a POSIX path: the run directory is joined with ``/``.
+	"""
+	listdir = listdir or os.listdir
+	walk = walk or os.walk
+	islink = islink or os.path.islink
+	isdir = isdir or os.path.isdir
+	size_of = size_of or (lambda path: os.lstat(path).st_size)
+	try:
+		names = sorted(
+			name
+			for name in listdir(root)
+			if PRE_MIGRATE_RUN_RE.match(name) and isdir(f"{root}/{name}") and not islink(f"{root}/{name}")
+		)
+	except OSError:
+		return 0
+	if not names:
+		return 0
+	total = 0
+	for folder, _dirs, files in walk(f"{root}/{names[-1]}"):
+		for name in files:
+			try:
+				total += size_of(f"{folder}/{name}")
+			except OSError:
+				continue
+	return total
+
+
+def deploy_floor_bytes(newest_bytes, margin_bytes=PRE_MIGRATE_DEFAULT_MARGIN_MB * MIB):
+	"""Below this much free space bench_update.sh refuses to back up, so the deploy refuses to migrate."""
+	return 2 * newest_bytes + margin_bytes
+
+
 def required_free_bytes(
 	total_bytes, min_free_gib=DEFAULT_MIN_FREE_GIB, min_free_percent=DEFAULT_MIN_FREE_PERCENT
 ):
 	"""The free space below which a filesystem of ``total_bytes`` is low: the larger of the two rules."""
 	return max(min_free_gib * GIB, total_bytes * min_free_percent / 100.0)
+
+
+def filesystem_need_bytes(
+	filesystem, min_free_gib=DEFAULT_MIN_FREE_GIB, min_free_percent=DEFAULT_MIN_FREE_PERCENT
+):
+	"""The free space below which ``filesystem`` is low.
+
+	The general rule; or, on the disk that holds the pre-migrate backups (``deploy_floor_bytes``, set
+	by :func:`check_disk_space`), bench_update.sh's refusal point plus :data:`DEPLOY_HEADROOM_GIB`
+	when that asks for more.
+	"""
+	need = required_free_bytes(filesystem["total_bytes"], min_free_gib, min_free_percent)
+	floor = filesystem.get("deploy_floor_bytes")
+	if floor is not None:
+		need = max(need, floor + DEPLOY_HEADROOM_GIB * GIB)
+	return need
 
 
 def judge(filesystem, min_free_gib=DEFAULT_MIN_FREE_GIB, min_free_percent=DEFAULT_MIN_FREE_PERCENT):
@@ -138,14 +242,19 @@ def judge(filesystem, min_free_gib=DEFAULT_MIN_FREE_GIB, min_free_percent=DEFAUL
 		return None
 	total = filesystem["total_bytes"]
 	free = filesystem["free_bytes"]
-	need = required_free_bytes(total, min_free_gib, min_free_percent)
+	need = filesystem_need_bytes(filesystem, min_free_gib, min_free_percent)
 	where = ", ".join(filesystem["labels"])
 	reasons = []
 	if free < need:
-		reasons.append(
+		reason = (
 			f"{free / GIB:.1f} GiB free of {total / GIB:.1f} GiB ({_percent(free, total)}), "
 			f"and the alert asks for at least {need / GIB:.1f} GiB"
 		)
+		floor = filesystem.get("deploy_floor_bytes")
+		if floor is not None:
+			state = "already refuse" if free < floor else "refuse"
+			reason += f"; deploys {state} below {floor / GIB:.1f} GiB here (infra/bench_update.sh)"
+		reasons.append(reason)
 	inodes = filesystem.get("total_inodes") or 0
 	if inodes and filesystem["free_inodes"] * 100.0 / inodes < MIN_FREE_INODE_PERCENT:
 		reasons.append(
@@ -171,8 +280,11 @@ def summarize(filesystems, min_free_gib=DEFAULT_MIN_FREE_GIB, min_free_percent=D
 				"paths": list(fs["paths"]),
 				"free_gib": round(fs["free_bytes"] / GIB, 1),
 				"total_gib": round(fs["total_bytes"] / GIB, 1),
-				"required_gib": round(
-					required_free_bytes(fs["total_bytes"], min_free_gib, min_free_percent) / GIB, 1
+				"required_gib": round(filesystem_need_bytes(fs, min_free_gib, min_free_percent) / GIB, 1),
+				"deploy_floor_gib": (
+					round(fs["deploy_floor_bytes"] / GIB, 1)
+					if fs.get("deploy_floor_bytes") is not None
+					else None
 				),
 				"low": judge(fs, min_free_gib, min_free_percent) is not None,
 			}
@@ -226,7 +338,7 @@ def _watched_paths():
 	bench = get_bench_path()
 	watched = [
 		("the bench (code, virtualenv, assets, logs)", bench),
-		("the pre-migrate backups", os.path.join(bench, "pre-migrate-backups")),
+		(PRE_MIGRATE_LABEL, pre_migrate_root(bench)),
 		("the site's files", os.path.realpath(frappe.get_site_path())),
 		("the site's scheduled backups", os.path.realpath(frappe.get_site_path("private", "backups"))),
 		("temporary files", tempfile.gettempdir()),
@@ -256,7 +368,14 @@ def check_disk_space():
 	min_gib = _conf_number(frappe.conf, "disk_space_alert_min_free_gib", DEFAULT_MIN_FREE_GIB, 0, 100000)
 	min_pct = _conf_number(frappe.conf, "disk_space_alert_min_free_percent", DEFAULT_MIN_FREE_PERCENT, 0, 100)
 
-	filesystems = group_by_filesystem(_watched_paths())
+	watched = _watched_paths()
+	filesystems = group_by_filesystem(watched)
+	# bench_update.sh's own refusal point, on the disk its backups land on.
+	root = dict(watched).get(PRE_MIGRATE_LABEL)
+	floor = deploy_floor_bytes(newest_run_bytes(root), pre_migrate_margin_bytes()) if root else None
+	for fs in filesystems:
+		if floor is not None and PRE_MIGRATE_LABEL in fs.get("labels", ()):
+			fs["deploy_floor_bytes"] = floor
 	summary = summarize(filesystems, min_gib, min_pct)
 	problems = [p for p in (judge(fs, min_gib, min_pct) for fs in filesystems) if p]
 	message = alert_message(frappe.local.site, problems, summary["unread"])

@@ -464,12 +464,19 @@ erpnext-465317` shows the current sizes. Update the table above and `docs/GCP_SE
 changes.
 
 **Watching it.** `erpnext_enhancements.utils.disk_space.check_disk_space` runs daily. When a
-filesystem the site needs has less than 10 GiB or 10% free, whichever is larger, or under 5% of
+filesystem the site needs has less than 15 GiB or 10% free, whichever is larger, or under 5% of
 its inodes, it writes an Error Log row titled *Disk space low on the server*, and the `Error Log`
 Notification emails it to the *Error Log Recipient* role. It repeats daily while the disk stays
-low. To change the thresholds, live, with no deploy:
-`bench --site <site> set-config disk_space_alert_min_free_gib 15` (or
-`disk_space_alert_min_free_percent`). To see what it measures, as `frappe` in the bench:
+low.
+- **The disk that holds the pre-migrate backups has a second rule:** this script's own refusal
+  point plus 5 GiB. The refusal point is twice the newest kept run plus `PRE_MIGRATE_MIN_FREE_MB`,
+  read from the same directory, `PRE_MIGRATE_BACKUP_DIR` included. The alert names that point and
+  says when deploys already refuse.
+- **Why 15 GiB and not 10.** One upgrade took about 4 GB, so a 10 GiB alert could arrive on the
+  same day deploys began refusing.
+- **Changing the general rule,** live, with no deploy:
+  `bench --site <site> set-config disk_space_alert_min_free_gib 20` (or
+  `disk_space_alert_min_free_percent`). The deploy rule cannot be lowered. To see what it measures, as `frappe` in the bench:
 `bench --site <site> execute erpnext_enhancements.utils.disk_space.check_disk_space`.
 
 **The Ops Agent is installed but cannot send anything (found 2026-11-30).**
@@ -490,15 +497,32 @@ low. To change the thresholds, live, with no deploy:
     Everything else stays at the agent's defaults. `startup_script.sh` installs it on every boot
     when it differs, and rolls back if the agent won't start with it.
   - What you get: disk, memory and CPU figures in Cloud Monitoring that can alert even while the
-    bench is down, and an off-VM copy of syslog and the journal in Cloud Logging.
+    bench is down, and an off-VM copy of the syslog files in Cloud Logging. The agent reads
+    `/var/log/syslog` and `/var/log/messages` by default, not the journal directly: the journal
+    reaches it through rsyslog.
+  - **What else it ships, once `logWriter` lands.** `/var/log/syslog` carries the stdout and
+    stderr of the bench's units, the web tier and socketio included, so Python tracebacks, and
+    whatever values they print, become readable in Cloud Logging. Anyone with log-viewer rights on
+    the project can read them (`roles/logging.viewer`, and the basic Viewer, Editor and Owner
+    roles). Review who holds those before the grant, or add a logging exclusion.
   - What it costs: metrics are billed by volume past a free 150 MiB a month per billing account, at
     $0.258 per MiB; logs past a free 50 GiB a month per project. Look at Billing a week after the
     change.
   - Applying it: only the two grants, with
     `terraform plan -var-file=prod.tfvars -target=google_project_iam_member.compute_vm_observability`
     first; it must say 2 to add, 0 to change, 0 to destroy. The startup-script change reaches the
-    VM's metadata at the next full apply. Until then, the config is copied by hand (ERPNext Task
-    TASK-2026-03326 has the steps).
+    VM's metadata at the next full apply. Until then, the config is copied by hand (the ERPNext
+    Task has the steps).
+  - **A full apply replaces all of the VM's metadata.** The compute-vm module passes `metadata`
+    to `google_compute_instance`, and that argument is authoritative. So a full apply does two
+    things:
+    - It pushes every startup-script change not yet applied.
+    - It deletes every instance metadata key set outside Terraform. On 2026-11-30 that was
+      `enable-osconfig`, which the console-made Ops Agent policy relies on, and `ssh-keys`.
+    Before any full apply, list the keys:
+    `gcloud compute instances describe production-erpnext-standard-vm --zone us-east4-a --project erpnext-465317 --format="value(metadata.items[].key)"`.
+    Then read the plan's `metadata` diff line by line. To keep a key, add it to `compute_vm.yaml`
+    first. The targeted apply of the two grants above touches no metadata.
   - The way back: remove the label `goog-ops-agent-policy` from the VM and
     `sudo apt-get remove google-cloud-ops-agent`.
 
@@ -525,11 +549,11 @@ would remove before running it, and note that none can be undone:
 - The bench's `logs/worker.log`, which no logrotate rule covers: the workers open it with `>>`
   (`configs/systemd/`), so `sudo -u frappe truncate -s 0 /home/frappe/frappe-bench/logs/worker.log`
   empties it safely while they run.
-- Leftovers from the July 2026 move to this VM, found on 2026-11-30 and stale since:
-  `/home/frappe/frappe-bench/sites.bak` (the site folder before `sites/` became a link to `/data`),
-  `/var/lib/mysql.bak` (MariaDB's data directory before `/data/mysql`), and `/home/frappe/backup`
-  (the Frappe Cloud export of 2026-07-07). Each holds credentials; never leave one readable by
-  other users. Look before removing: `sudo ls -la <path>`.
+- Old pre-migration copies of the site folder and database, left on the boot disk by the July 2026
+  move to this VM (about 6.6 GB on 2026-11-30). Copies like these hold credentials. Where they are
+  and how to handle them is on the ERPNext Task, not here, because this repository is public.
+  Lock them down first (reversible); delete them only as a separate step, after checking that the
+  offsite and pre-migrate backups cover them.
 - Kernels and packages nothing needs any more: `sudo apt-get autoremove --dry-run` lists them, then
   `sudo apt-get autoremove`. Never remove the running kernel (`uname -r`).
 - The frappe user's package caches (pip, yarn, npm): `sudo -iu frappe du -sh ~/.cache ~/.npm` first.
