@@ -8,29 +8,35 @@ tested without a bench). This module asks the database what that module cannot:
 
 * **Which jobs.** Every Locked or Closed Schedule of Values, read with ``frappe.get_list`` so a person
   sees only the jobs they may read, locked on or before the date. One schedule per project.
-* **Contract and billed, as of the date**, from the latest certified Pay Application whose period
-  ended on or before it (``contract_sum_to_date`` and ``total_completed_stored``, G702 lines 3 and 4:
-  billed means work completed plus stored materials, gross of retainage). A job with no certified
-  application by then has billed nothing and its contract is the schedule's contract sum to date.
+* **Contract, as of the date**, from the latest certified Pay Application whose period ended on or
+  before it (``contract_sum_to_date``, G702 line 3), else the schedule's contract sum to date.
+* **Billed, as of the date: what was invoiced, by posting date** (``wip_math.billed_as_of``). The net
+  total of the submitted Sales Invoices made from the job's pay applications (B8,
+  ``Sales Invoice.custom_pay_application``) and posted by the date, because that is when the revenue
+  reaches the ledger. What the latest certified application says (G702 line 4) but no invoice has yet
+  billed is shown beside it. Where Sales Invoice has no such link, billed is G702 line 4.
 * **Cost to date, as of the date**, from what ERPNext records against the project:
 
-  - submitted **Purchase Invoice** lines (``base_net_amount``, the project on the line or else on the
-    invoice: the same union ``budget_rollup`` uses, since either alone drops lines);
+  - submitted **Purchase Invoice** lines for non-stock, non-asset items (``base_net_amount``, the
+    project on the line or else on the invoice: the same union ``budget_rollup`` uses, since either
+    alone drops lines). A stock item bought for the job sits in a warehouse until it is used;
+  - **stock issued** to the project: Stock Entry GL rows on Expense accounts carrying the project;
   - **Journal Entry** GL rows on Expense accounts carrying the project;
-  - submitted **Timesheet** costing;
+  - submitted **Timesheet** costing that did not come from the kiosk (a Timesheet Detail with
+    ``custom_job_interval`` set is a kiosk interval synced at clock-out, already counted below);
   - **kiosk labor**: each closed Job Interval's ``labor_cost``, stamped from the pay rate in force.
 
-  Not counted: stock issued to a project from the warehouse (Stock Entry), and purchase orders,
-  which are commitments, not cost. Both are named in the coverage line rather than guessed at.
+  Not counted: purchase orders, which are commitments, not cost.
 * **What is missing**: kiosk hours with no labor cost (open, or no pay rate), purchase-order lines
-  with no price, purchase-order value not yet invoiced, and cost naming no budget category.
-* **The EAC**, from the job's **Estimated Cost at Completion** (revisions dated on or before the date)
-  or, with none, the project's budget lines.
+  with no price, purchase-order value not yet invoiced, cost naming no budget category, and stock
+  bought for the job but not yet issued to it.
+* **The EAC**, from the job's **Estimated Cost at Completion** (revisions effective on or before the
+  date) or, with none, the project's budget lines.
 
-Cost figures are read with SQL and ``frappe.get_all``, not ``get_list``: the WIP report admits only
-cost roles (System Manager, Finance Team, Executive Team), and ``get_list`` on Job Interval or
-Project would apply permissions those roles were never meant to need. The jobs themselves come
-through ``get_list``, so nobody sees a job they cannot open.
+Cost and revenue figures are read with SQL and ``frappe.get_all``, not ``get_list``: the WIP report
+admits only Accounts Manager and System Manager, and ``get_list`` on Job Interval or Project would
+apply permissions those roles were never meant to need. The jobs themselves come through
+``get_list``, so nobody sees a job they cannot open.
 """
 
 import frappe
@@ -53,6 +59,10 @@ APP_FIELDS = [
 	"total_completed_stored",
 ]
 BUDGET_CATEGORY_FIELD = "custom_budget_category"
+#: The Custom Field on Timesheet Detail naming the kiosk interval it was synced from (api/time_kiosk).
+KIOSK_LINK_FIELD = "custom_job_interval"
+#: The Custom Field on Sales Invoice naming the Pay Application it bills (B8, estimating/invoicing).
+INVOICE_LINK_FIELD = "custom_pay_application"
 
 
 # ----------------------------------------------------------------------------- jobs
@@ -90,19 +100,49 @@ def contracted_jobs(as_of, company=None, project=None):
 			latest[key].get("application_no") or 0
 		):
 			latest[key] = app
+	linked, invoiced = invoiced_by_schedule(names, as_of)
 	jobs = []
 	for sov in sorted(schedules, key=lambda s: s.get("project") or ""):
 		app = latest.get(sov.name)
+		billed, uninvoiced, basis = wip_math.billed_as_of(
+			pm.cents((app or {}).get("total_completed_stored")),
+			pm.cents(invoiced.get(sov.name)),
+			linked,
+		)
 		jobs.append(
 			{
 				"project": sov.get("project"),
 				"schedule_of_values": sov.name,
 				"customer": sov.get("customer"),
 				"contract_sum": (app or sov).get("contract_sum_to_date") or 0,
-				"billed_to_date": (app or {}).get("total_completed_stored") or 0,
+				"billed_to_date": pm.dollars(billed),
+				"uninvoiced": pm.dollars(uninvoiced),
+				"billed_basis": basis,
 			}
 		)
 	return jobs
+
+
+def invoiced_by_schedule(schedules, as_of):
+	"""``(linked, {schedule: invoiced dollars})``: the net total of submitted Sales Invoices made from
+	each schedule's pay applications and posted on or before ``as_of``. ``linked`` is False where Sales
+	Invoice has no link to Pay Application (B8 not installed); then nothing is read."""
+	if not _has_column("Sales Invoice", INVOICE_LINK_FIELD):
+		return False, {}
+	if not schedules:
+		return True, {}
+	rows = _sql(
+		f"""
+		select pa.schedule_of_values as sov, sum(si.base_net_total) as amount
+		  from `tabSales Invoice` si
+		  join `tabPay Application` pa on pa.name = si.{INVOICE_LINK_FIELD}
+		 where si.docstatus = 1 and si.posting_date <= %(as_of)s
+		   and pa.schedule_of_values in %(schedules)s
+		 group by pa.schedule_of_values
+		""",
+		{"as_of": str(getdate(as_of)), "schedules": tuple(schedules)},
+	)
+	return True, {r.get("sov"): r.get("amount") or 0 for r in rows}
 
 
 # ----------------------------------------------------------------------------- cost
@@ -144,37 +184,54 @@ def cost_sources(projects, as_of):
 		if _has_column("Purchase Invoice Item", BUDGET_CATEGORY_FIELD)
 		else "1"
 	)
+	# A stock item bought for the job is inventory until it is issued (then it is cost through the Stock
+	# Entry below), and an asset is never job cost: counting either here would count stock twice.
+	held = "(ifnull(item.is_stock_item, 0) = 1 or ifnull(pii.is_fixed_asset, 0) = 1)"
 	pi = _sql(
 		f"""
 		select ifnull(nullif(pii.project, ''), pi.project) as project,
-		       sum(pii.base_net_amount) as amount,
-		       sum(case when {category} then pii.base_net_amount else 0 end) as unclassified
+		       sum(pii.base_net_amount) as total,
+		       sum(case when {held} then 0 else pii.base_net_amount end) as amount,
+		       sum(case when {held} then pii.base_net_amount else 0 end) as stock,
+		       sum(case when {held} then 0 when {category} then pii.base_net_amount else 0 end) as unclassified
 		  from `tabPurchase Invoice Item` pii
 		  join `tabPurchase Invoice` pi on pi.name = pii.parent
+		  left join `tabItem` item on item.name = pii.item_code
 		 where pi.docstatus = 1 and pi.posting_date <= %(as_of)s
 		   and ifnull(nullif(pii.project, ''), pi.project) in %(projects)s
 		 group by 1
 		""",
 		values,
 	)
-	je = _sql(
+	gl = _sql(
 		"""
-		select gle.project, sum(gle.debit - gle.credit) as amount
+		select gle.project, gle.voucher_type, sum(gle.debit - gle.credit) as amount
 		  from `tabGL Entry` gle
 		  join `tabAccount` acc on acc.name = gle.account
-		 where gle.voucher_type = 'Journal Entry' and gle.is_cancelled = 0
+		 where gle.voucher_type in ('Journal Entry', 'Stock Entry') and gle.is_cancelled = 0
 		   and gle.posting_date <= %(as_of)s and acc.root_type = 'Expense'
 		   and gle.project in %(projects)s
-		 group by gle.project
+		 group by gle.project, gle.voucher_type
 		""",
 		values,
 	)
+	je = [r for r in gl if r.get("voucher_type") == "Journal Entry"]
+	issued = [r for r in gl if r.get("voucher_type") == "Stock Entry"]
+	# Every closed kiosk interval is synced into a Timesheet Detail at clock-out with costing_amount =
+	# burdened rate x hours (api/time_kiosk.sync_interval_to_timesheet), and its labor_cost is counted
+	# from the Job Interval below. Those rows are left out here, or kiosk labor counts twice.
+	not_kiosk = (
+		f"and ifnull(td.{KIOSK_LINK_FIELD}, '') = ''"
+		if _has_column("Timesheet Detail", KIOSK_LINK_FIELD)
+		else ""
+	)
 	ts = _sql(
-		"""
+		f"""
 		select td.project, sum(ifnull(td.costing_amount, 0)) as amount
 		  from `tabTimesheet Detail` td
 		  join `tabTimesheet` t on t.name = td.parent
 		 where t.docstatus = 1 and td.project in %(projects)s and td.from_time <= %(as_of_end)s
+		   {not_kiosk}
 		 group by td.project
 		""",
 		values,
@@ -206,15 +263,17 @@ def cost_sources(projects, as_of):
 		values,
 	)
 	pi_amount, pi_unclassified = _by_project(pi), _by_project(pi, "unclassified")
-	je_amount, ts_amount = _by_project(je), _by_project(ts)
+	pi_total, pi_stock = _by_project(pi, "total"), _by_project(pi, "stock")
+	je_amount, ts_amount, issued_amount = _by_project(je), _by_project(ts), _by_project(issued)
 	kiosk_amount, kiosk_hours = _by_project(kiosk), _by_project(kiosk, "uncosted_hours")
 	po_amount, po_unpriced = _by_project(po), _by_project(po, "unpriced")
 	out = {}
 	for project in projects:
-		invoiced = pi_amount.get(project) or 0
 		out[project] = {
-			"purchase_invoices": invoiced,
+			"purchase_invoices": pi_amount.get(project) or 0,
 			"journal_entries": je_amount.get(project) or 0,
+			"stock_issued": issued_amount.get(project) or 0,
+			"stock_purchased": pi_stock.get(project) or 0,
 			"timesheets": ts_amount.get(project) or 0,
 			"kiosk_labor": kiosk_amount.get(project) or 0,
 			# Journal entry cost names no budget category by construction.
@@ -223,7 +282,9 @@ def cost_sources(projects, as_of):
 			),
 			"uncosted_hours": float(kiosk_hours.get(project) or 0),
 			"unpriced_po_lines": int(po_unpriced.get(project) or 0),
-			"committed_not_invoiced": max(float(po_amount.get(project) or 0) - float(invoiced), 0),
+			"committed_not_invoiced": max(
+				float(po_amount.get(project) or 0) - float(pi_total.get(project) or 0), 0
+			),
 		}
 	return out
 
@@ -272,7 +333,7 @@ def eacs(projects, as_of):
 		for rev in frappe.get_all(
 			"EAC Revision",
 			filters={"parenttype": EAC_DOCTYPE, "parent": ["in", list(projects)]},
-			fields=["parent", "idx", "changed_on", "new_source", "new_eac"],
+			fields=["parent", "idx", "effective_on", "changed_on", "new_source", "new_eac"],
 			limit_page_length=0,
 		):
 			revisions.setdefault(rev.get("parent"), []).append(rev)
@@ -389,7 +450,8 @@ def _journal_entry(settings, posting_date, lines, marker, remark, reversal_of=No
 def build_month_end_entry(period):
 	"""Draft the month-end over/under-billing Journal Entry for ``period`` (``YYYY-MM``) and its reversal.
 
-	Finance Team and System Manager only, and they must be able to create a Journal Entry. Refused,
+	Accounts Manager and System Manager only (the revenue roles: the entry books revenue), and they must
+	be able to create a Journal Entry. Refused,
 	with every reason at once, while the switch is off, before the CPA's confirmation is recorded, or
 	while an account is unset or the wrong kind. Refused when the period already has an entry that is
 	not canceled. Both entries are **drafts**: accounting reviews them and submits. Jobs with no EAC or

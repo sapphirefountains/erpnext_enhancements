@@ -17,6 +17,7 @@
   "use_revised",
   "revised_eac",
   "revision_note",
+  "effective_on",
   "revised_by",
   "revised_on",
   "section_revisions",
@@ -104,6 +105,12 @@
    "description": "Needed for every revision. It is kept on the revision row below and this box is cleared."
   },
   {
+   "fieldname": "effective_on",
+   "fieldtype": "Date",
+   "label": "Revision Effective As Of",
+   "description": "The day the revision counts from in the WIP Schedule. Leave blank for today. To revise a month that has ended but not closed, pick its last day. Cleared after the save, like the note."
+  },
+  {
    "fieldname": "revised_by",
    "fieldtype": "Link",
    "options": "User",
@@ -182,6 +189,14 @@
    "print": 1,
    "email": 1,
    "share": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1
   }
  ],
  "sort_field": "modified",

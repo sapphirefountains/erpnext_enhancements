@@ -69,12 +69,31 @@ COVERAGE_COMPLETE = "Complete"
 COVERAGE_PARTIAL = "Partial"
 COVERAGE_NONE = "No cost recorded"
 
-#: The roles that may see cost (the September rule, TASK-2026-02149): the EAC doctype and the WIP
-#: report admit nobody else.
+#: The roles that may see cost (the September rule, TASK-2026-02149): they keep the EAC.
 COST_ROLES = ("System Manager", "Estimator", "Finance Team", "Executive Team")
 
-#: The roles that may build the month-end entry: the cost roles that are also accounting's.
-ENTRY_ROLES = ("System Manager", "Finance Team")
+#: The roles that may see revenue and margin (Nik, 2026-11-19 and 2026-11-27; the same set as
+#: ``kpi_dashboards.money.REVENUE_ROLES``, held equal by test). The WIP Schedule shows earned revenue
+#: and projected margin, so it admits only these, and so does the month-end entry, which books revenue.
+REPORT_ROLES = ("Accounts Manager", "System Manager")
+ENTRY_ROLES = REPORT_ROLES
+
+#: Who may open an EAC: the cost roles, who keep it, and Accounts Manager, who reads it for the WIP
+#: Schedule (it already sees the Project's cost totals at permlevel 3, 2026-11-27).
+EAC_READERS = (*COST_ROLES, "Accounts Manager")
+
+#: The WIP Schedule's columns that state revenue or margin. Over- and under-billing are here too: with
+#: billed to date beside them they give earned revenue away.
+REVENUE_FIELDS = (
+	"earned_revenue",
+	"over_billing",
+	"under_billing",
+	"projected_margin",
+	"projected_margin_pct",
+)
+
+BILLED_FROM_INVOICES = "Invoices"
+BILLED_FROM_APPLICATIONS = "Pay applications"
 
 #: Settings fields naming the accounts, in the order a refusal lists them, with what each must be.
 ACCOUNT_FIELDS = (
@@ -164,18 +183,24 @@ def revision_for(before, after, note, budget_cents):
 def eac_in_force(budget_cents, revisions, as_of):
 	"""``(source, cents)`` of the EAC in force on ``as_of``.
 
-	``revisions`` carry ``changed_on``, ``new_source`` and ``new_eac``. The last one made on or before
-	``as_of`` decides; with none, or when it went back to the budget, it is ``budget_cents``, which is
-	the budget as it stands now: budget lines keep no history, so a past month's budget figure is
-	today's. A revision made after ``as_of`` is ignored, so a month already closed is not restated by
-	a later revision.
+	``revisions`` carry ``effective_on``, ``changed_on``, ``new_source`` and ``new_eac``. A revision
+	takes effect on its ``effective_on`` date (the day it was made when that is blank), so a revision
+	made on December 3 for November applies to the November close. The last one in effect on ``as_of``
+	decides; with none, or when it went back to the budget, it is ``budget_cents``, which is the budget
+	as it stands now: budget lines keep no history, so a past month's budget figure is today's. A
+	revision effective after ``as_of`` is ignored.
 	"""
 	as_of = _date(as_of)
+
+	def effective(rev):
+		return _date(rev.get("effective_on")) or _date(rev.get("changed_on"))
+
 	chosen = None
 	for rev in sorted(
-		revisions or [], key=lambda r: (str(r.get("changed_on") or ""), int(r.get("idx") or 0))
+		revisions or [],
+		key=lambda r: (str(effective(r) or ""), str(r.get("changed_on") or ""), int(r.get("idx") or 0)),
 	):
-		day = _date(rev.get("changed_on"))
+		day = effective(rev)
 		if day and as_of and day <= as_of:
 			chosen = rev
 	if chosen is None or chosen.get("new_source") != EAC_REVISED:
@@ -186,13 +211,40 @@ def eac_in_force(budget_cents, revisions, as_of):
 # ----------------------------------------------------------------------------- 2. the WIP schedule
 
 
+#: The cost sources :func:`cost_to_date` adds up, each in dollars.
+COST_KEYS = ("purchase_invoices", "journal_entries", "stock_issued", "timesheets", "kiosk_labor")
+
+
 def cost_to_date(sources):
-	"""Total recorded cost in cents from ``sources``: ``purchase_invoices``, ``journal_entries``,
-	``timesheets`` and ``kiosk_labor``, each in dollars."""
-	return sum(
-		pm.cents(sources.get(key))
-		for key in ("purchase_invoices", "journal_entries", "timesheets", "kiosk_labor")
-	)
+	"""Total recorded cost in cents from ``sources`` (:data:`COST_KEYS`).
+
+	``timesheets`` must hold only Timesheet costing that did **not** come from the kiosk: every closed
+	Job Interval is synced into a Timesheet Detail at clock-out (``api/time_kiosk``), and its cost is
+	already ``kiosk_labor``. ``purchase_invoices`` hold non-stock lines only: a stock or asset purchase
+	is inventory or an asset until it is used, and becomes cost through ``stock_issued``.
+	"""
+	return sum(pm.cents(sources.get(key)) for key in COST_KEYS)
+
+
+def billed_as_of(certified, invoiced, invoices_linked):
+	"""``(billed cents, certified-but-not-invoiced cents, basis)`` for one job as of a date.
+
+	``certified`` is G702 line 4 of the latest certified application whose period ended by the date;
+	``invoiced`` is the net total of the submitted Sales Invoices made from its applications and posted
+	by the date. With invoices linked to applications (B8), **billed is what was invoiced**, by posting
+	date, because that is when the revenue reaches the ledger: an application for November certified
+	on December 5 is billed in December, and the WIP entry must compare earned revenue with the revenue
+	the books hold. What was certified but not yet invoiced is reported beside it, never added. Without
+	the link (B8 not installed) billed falls back to the applications.
+	"""
+	if not invoices_linked:
+		return certified, 0, BILLED_FROM_APPLICATIONS
+	return invoiced, max(certified - invoiced, 0), BILLED_FROM_INVOICES
+
+
+def without_revenue(rows):
+	"""``rows`` with every :data:`REVENUE_FIELDS` value blanked, for a caller who may not see revenue."""
+	return [{**row, **{f: None for f in REVENUE_FIELDS if f in row}} for row in rows or []]
 
 
 def coverage(sources):
@@ -257,6 +309,12 @@ def job_row(job):
 			notes.append("Cost to date is past the EAC: revise the EAC (percent complete is held at 100%).")
 	if gaps:
 		notes.append("Missing: " + "; ".join(gaps) + ".")
+	uninvoiced = max(pm.cents(job.get("uninvoiced")), 0)
+	if uninvoiced:
+		notes.append(
+			f"${pm.dollars(uninvoiced):,.2f} is certified on pay applications but not invoiced by this date,"
+			" so it is not in billed to date."
+		)
 	margin = contract - eac if eac > 0 else None
 	if margin is not None and margin < 0:
 		notes.append(
@@ -285,6 +343,9 @@ def job_row(job):
 		"_uncosted_hours": float(sources.get("uncosted_hours") or 0),
 		"_unpriced_po_lines": int(sources.get("unpriced_po_lines") or 0),
 		"_committed_not_invoiced": max(pm.cents(sources.get("committed_not_invoiced")), 0),
+		"_stock_purchased": max(pm.cents(sources.get("stock_purchased")), 0),
+		"_uninvoiced": uninvoiced,
+		"_billed_basis": job.get("billed_basis") or BILLED_FROM_APPLICATIONS,
 	}
 
 
@@ -336,6 +397,9 @@ def coverage_summary(rows, sources_not_in_use=()):
 	hours = round(sum(r.get("_uncosted_hours") or 0 for r in rows), 1)
 	unpriced = sum(r.get("_unpriced_po_lines") or 0 for r in rows)
 	open_po = sum(r.get("_committed_not_invoiced") or 0 for r in rows)
+	stock = sum(r.get("_stock_purchased") or 0 for r in rows)
+	uninvoiced = sum(r.get("_uninvoiced") or 0 for r in rows)
+	from_apps = sum(1 for r in rows if r.get("_billed_basis") == BILLED_FROM_APPLICATIONS)
 	parts = [
 		f"{len(rows)} job{'s' if len(rows) != 1 else ''}: {counts[COVERAGE_COMPLETE]} with no gap we can see, "
 		f"{counts[COVERAGE_PARTIAL]} partial, {counts[COVERAGE_NONE]} with no cost recorded (left out of any entry)."
@@ -354,6 +418,21 @@ def coverage_summary(rows, sources_not_in_use=()):
 		gaps.append(f"${pm.dollars(open_po):,.2f} on purchase orders not yet invoiced")
 	if gaps:
 		parts.append("Not in cost to date: " + "; ".join(gaps) + ".")
+	if stock:
+		parts.append(
+			f"${pm.dollars(stock):,.2f} of stock or asset purchases for these jobs is not cost until it is"
+			" issued to the job (Stock Entry)."
+		)
+	if uninvoiced:
+		parts.append(
+			f"Billed is invoiced by posting date: ${pm.dollars(uninvoiced):,.2f} certified on pay applications"
+			" is not invoiced yet and is not in billed."
+		)
+	if from_apps:
+		parts.append(
+			f"{from_apps} job{'s' if from_apps != 1 else ''} billed from pay applications: no Sales Invoice links"
+			" them, so billed may not match the revenue in the ledger."
+		)
 	not_in_use = [s for s in sources_not_in_use or () if s]
 	if not_in_use:
 		parts.append(
@@ -369,6 +448,9 @@ def coverage_summary(rows, sources_not_in_use=()):
 		"uncosted_hours": hours,
 		"unpriced_po_lines": unpriced,
 		"committed_not_invoiced": pm.dollars(open_po),
+		"stock_purchased": pm.dollars(stock),
+		"uninvoiced": pm.dollars(uninvoiced),
+		"billed_from_applications": from_apps,
 		"not_in_use": not_in_use,
 	}
 

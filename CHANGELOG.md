@@ -22,22 +22,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       figure, the new one, who and when.
     - The server rebuilds those rows from the stored document on every save, so the history cannot
       be edited or dropped from the form.
-    - The WIP schedule for a past month uses the revision in force on that month's last day, so a
-      later revision never restates a month already closed. Budget lines keep no history, though, so
-      a past month's budget figure is today's.
+    - **Effective as of.** A revision counts from its "Revision Effective As Of" date (today when
+      blank), kept on its row. A revision made on December 3 for November names November 30 and
+      reaches the November close; stamping revisions with the moment they were typed would have kept
+      it out. The WIP schedule for a past month uses the revision effective on that month's last day.
+      Budget lines keep no history, though, so a past month's budget figure is today's.
     - **Why its own doctype.** The Schedule of Values goes to the customer and has no cost field by
       design. A Project's payload reaches every desk user, and none of its permlevels (1 Desk User,
-      2 labor forecast with HR Manager, 3 money totals with Accounts Manager) is the cost wall. Only
-      Estimator, Finance Team, Executive Team and System Manager can open the new doctype.
+      2 labor forecast with HR Manager, 3 money totals with Accounts Manager) is the cost wall.
+      Estimator, Finance Team, Executive Team and System Manager keep the new doctype; Accounts Manager
+      reads it for the WIP Schedule (it already sees the Project's cost totals, 2026-11-27).
   - **WIP Schedule** (Script Report, Estimating). It has one row per Locked or Closed Schedule of
     Values as of a date. Its columns are contract sum to date, EAC, cost to date, percent complete,
     earned revenue, billed to date, over-billing, under-billing, projected margin and cost coverage.
     - **Where the figures come from.**
-      - Contract and billed come from the latest certified Pay Application whose period ended by the
-        date (G702 lines 3 and 4).
-      - Cost to date is the sum of submitted Purchase Invoice lines on the project (the line-or-invoice
-        project union `budget_rollup` uses), Journal Entry GL rows on Expense accounts, submitted
-        Timesheet costing, and each closed kiosk Job Interval's `labor_cost`.
+      - Contract comes from the latest certified Pay Application whose period ended by the date
+        (G702 line 3).
+      - **Billed is what was invoiced, by posting date**: the net total of the submitted Sales
+        Invoices made from the job's pay applications (B8's `Sales Invoice.custom_pay_application`)
+        and posted by the date. That is when the revenue reaches the ledger, and the entry adjusts the
+        ledger's revenue. Reading billed from the application's period instead would count a November
+        application certified and invoiced on December 5 as billed in November while its revenue
+        lands in December, and the November entry would be wrong by that amount. Billing certified but
+        not yet invoiced is named in the row and the coverage line, never added. Without B8's link,
+        billed falls back to G702 line 4 and the coverage line says so.
+      - Cost to date is the sum of:
+        - submitted Purchase Invoice lines on the project for **non-stock, non-asset** items (the
+          line-or-invoice project union `budget_rollup` uses). A stock item bought for the job sits in
+          a warehouse until it is used;
+        - **stock issued** to the project (Stock Entry GL rows on Expense accounts);
+        - Journal Entry GL rows on Expense accounts;
+        - submitted Timesheet costing **not synced from the kiosk**. Every closed Job Interval is
+          copied into a Timesheet Detail at clock-out with `costing_amount` = burdened rate × hours
+          (`api/time_kiosk.sync_interval_to_timesheet`), so a row with `custom_job_interval` set is left
+          out, or kiosk labor would count twice;
+        - each closed kiosk Job Interval's `labor_cost`.
     - **The arithmetic.** All of it is in integer cents. Earned revenue is rounded once from the exact
       fraction, not from the two-place percent shown.
     - **A zero is never "nothing spent".** Build jobs record almost no cost in ERPNext today, so a
@@ -49,18 +68,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       - kiosk hours with no labor cost;
       - unpriced purchase-order lines;
       - purchase orders not yet invoiced;
+      - stock or asset purchases not yet issued to the job;
+      - pay-application billing not yet invoiced;
       - cost sources not in use on the site at all.
     - This follows the honest-reporting rule from A7 (TASK-2026-02064) and `quality/budgets.py`.
     - **Flagged but never posted.** Two cases are flagged, never posted: cost past the EAC (percent is
       held at 100%, with "revise the EAC") and a projected loss (whether to recognise the whole loss
       now is the CPA's call).
     - **Total row.** The report computes its own: frappe's would average the percent columns.
-    - **Roles.** System Manager, Finance Team and Executive Team: the cost roles that also read
-      Schedules of Values and Pay Applications. Estimator is not on the report because it cannot read
-      pay applications.
+    - **Roles: Accounts Manager and System Manager.** The report shows earned revenue and projected
+      margin, so it follows Nik's revenue rule (`kpi_dashboards.money.REVENUE_ROLES`, 2026-11-19 and
+      2026-11-27), not the cost wall; both roles read Schedules of Values and Pay Applications and may
+      report on the EAC. Finance Team, Executive Team and Estimator keep the EAC but do not get the
+      report. `execute` also blanks every revenue and margin column for anyone without
+      `money.can_see_revenue()`, so a role added to the report by hand in the Desk sees no revenue.
   - **Month-end over/under-billing entry.** "Build Month-End Entry" on the report calls
-    `estimating.wip_schedule.build_month_end_entry`. It is POST only, for Finance Team and System
-    Manager, and the user also needs Journal Entry create.
+    `estimating.wip_schedule.build_month_end_entry`. It books revenue, so it is POST only, for
+    Accounts Manager and System Manager, and the user also needs Journal Entry create.
     - **What it makes.** Two **draft** Journal Entries for a month:
       - one dated the month's last day, with one pair of lines per job (over-billed: debit Revenue
         Adjustment, credit Billings in Excess of Costs; under-billed: debit Costs in Excess of
@@ -71,7 +95,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - **A month builds once.** The entries carry the Reference Number `WIP-YYYY-MM` / `WIP-YYYY-MM-R`,
       a field ERPNext keeps as typed. A second build for the same month is refused until the first is
       canceled or deleted.
-  - **WIP Accounting Settings** (new Single; System Manager and Finance Team). It holds the switch
+  - **WIP Accounting Settings** (new Single; Accounts Manager and System Manager). It holds the switch
     (default **off**), the CPA's confirmation (who, when, what), the company, the cost center and the
     three accounts.
     - **Accounts are picked by hand; nothing creates them.** None exists on prod today.

@@ -18,13 +18,14 @@ Why a doctype of its own rather than a field on the Project or the Schedule of V
 Values goes to the customer and carries no cost field by design, and a Project's payload reaches
 every desk user (its permlevel 1 is Desk User's, 2 the labor forecast's with HR Manager, 3 the money
 totals' with Accounts Manager): none of those levels is the cost wall. A doctype only the four cost
-roles can open keeps the EAC out of every Project and every schedule payload.
+roles keep, and Accounts Manager reads for the WIP Schedule, keeps the EAC out of every Project and every
+schedule payload.
 """
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import now_datetime
+from frappe.utils import getdate, now_datetime
 
 from erpnext_enhancements.estimating import pay_app_math as pm
 from erpnext_enhancements.estimating import wip_math
@@ -57,10 +58,17 @@ class EstimatedCostatCompletion(Document):
 		self.set("revisions", stored_rows)
 		if row:
 			now = now_datetime()
-			self.append("revisions", {**row, "changed_on": now, "changed_by": frappe.session.user})
+			# The day the revision counts from: a revision made on December 3 for November names November's
+			# last day, or it would never reach the November close (wip_math.eac_in_force).
+			effective = getdate(self.effective_on) if self.effective_on else now.date()
+			self.append(
+				"revisions",
+				{**row, "effective_on": effective, "changed_on": now, "changed_by": frappe.session.user},
+			)
 			self.revised_by = frappe.session.user
 			self.revised_on = now
 			self.revision_note = None
+		self.effective_on = None
 		if not self.use_revised:
 			self.revised_eac = 0
 		self.eac_source, cents = wip_math.eac_state(self.use_revised, self.revised_eac, budget)

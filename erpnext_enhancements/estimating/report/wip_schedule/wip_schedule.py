@@ -9,10 +9,13 @@ rows, the **coverage line** says how much of the cost picture is missing, in dol
 low cost to date is never read as "nothing spent".
 
 The data is :func:`erpnext_enhancements.estimating.wip_schedule.build_rows` and the arithmetic is
-:mod:`erpnext_enhancements.estimating.wip_math`. Cost is shown, so the report admits only cost roles
-that also read the Schedule of Values and the Pay Application: System Manager, Finance Team and
-Executive Team (an Estimator cannot read pay applications). The reference doctype is Estimated Cost
-at Completion, which only cost roles may report on.
+:mod:`erpnext_enhancements.estimating.wip_math`. It shows earned revenue and projected margin, so it
+admits only the revenue roles (``kpi_dashboards.money.REVENUE_ROLES``, Nik 2026-11-19 and 11-27):
+**Accounts Manager and System Manager**. Both read the Schedule of Values and the Pay Application,
+and both may report on the reference doctype, Estimated Cost at Completion. Finance Team, Executive
+Team and Estimator keep the EAC itself but do not get this report. ``execute`` blanks every revenue
+and margin column again for anyone else who reaches it (``money.can_see_revenue``), so a role added
+to the report by hand in the Desk still sees no revenue.
 
 **Total row is the report's own**, from cents: frappe's would average the Percent columns.
 """
@@ -22,6 +25,7 @@ from frappe import _
 from frappe.utils import escape_html, getdate, nowdate
 
 from erpnext_enhancements.estimating import wip_math, wip_schedule
+from erpnext_enhancements.kpi_dashboards import money
 
 
 def execute(filters=None):
@@ -33,6 +37,8 @@ def execute(filters=None):
 	data = [{k: v for k, v in row.items() if not k.startswith("_")} for row in rows]
 	if data:
 		data.append(wip_math.total_row(rows))
+	if not money.can_see_revenue():
+		data = wip_math.without_revenue(data)
 	message = f"<p><b>{escape_html(_('Coverage'))}:</b> {escape_html(summary['text'])}</p>"
 	return columns(), data, message
 

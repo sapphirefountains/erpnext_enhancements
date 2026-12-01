@@ -16,7 +16,7 @@ frappe.query_reports["WIP Schedule"] = {
 		{ fieldname: "project", label: __("Project"), fieldtype: "Link", options: "Project" },
 	],
 	onload(report) {
-		if (!frappe.user.has_role(["Finance Team", "System Manager"])) return;
+		if (!frappe.user.has_role(["Accounts Manager", "System Manager"])) return;
 		report.page.add_inner_button(__("Build Month-End Entry"), () => {
 			const as_of = report.get_filter_value("as_of") || frappe.datetime.get_today();
 			// The month that ended most recently on or before "As Of": the last day of the previous month

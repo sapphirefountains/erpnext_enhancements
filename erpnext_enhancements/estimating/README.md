@@ -253,7 +253,8 @@ projected margin = contract sum to date - EAC
 ```
 
 **The EAC** lives on its own doctype, **Estimated Cost at Completion** (one per project, named by the
-project). Only Estimator, Finance Team, Executive Team and System Manager can open it. It is not on the
+project). Estimator, Finance Team, Executive Team and System Manager keep it; Accounts Manager reads it
+for the WIP Schedule (it already sees the Project's cost totals, 2026-11-27). It is not on the
 Schedule of Values, which goes to the customer and has no cost field by design
 (`TestBillingDocuments`). It is not on the Project either: a Project's payload reaches every desk user,
 and none of its permlevels is the cost wall.
@@ -262,36 +263,52 @@ and none of its permlevels is the cost wall.
 - **Revising it.** A cost role ticks *Use a Revised EAC* and types a figure. Every change, back to the
   budget included, needs a note. It appends an **EAC Revision** row (old figure, new figure, who, when,
   why), and the rows are rebuilt from the stored document on every save.
+- **Effective as of.** A revision counts from its *Revision Effective As Of* date, today when left
+  blank. To revise a month that has ended but not closed, pick its last day: a revision made on
+  December 3 for November then reaches the November close.
 - **"The PM revises it" means a PM who holds a cost role.** The September rule keeps cost from
   Projects Manager and Project Manager.
 
 **The WIP Schedule** (Script Report, reference doctype Estimated Cost at Completion) has one row per
 Locked or Closed schedule as of a date.
-- **Contract and billed.** These come from the latest certified pay application whose period ended by
-  then (G702 lines 3 and 4: billed is work completed plus stored, gross of retainage).
-- **Cost to date.** The sum of four sources:
-  - submitted Purchase Invoice lines on the project;
+- **Contract.** From the latest certified pay application whose period ended by then (G702 line 3).
+- **Billed is what was invoiced, by posting date.** The net total of the submitted Sales Invoices made
+  from the job's pay applications (B8's `Sales Invoice.custom_pay_application`), posted by the date.
+  That is when the revenue reaches the ledger, and the entry adjusts the ledger's revenue: a November
+  application certified and invoiced on December 5 is billed in December. What the latest certified
+  application says (G702 line 4) but no invoice has billed yet is shown in the row's notes and the
+  coverage line, never added. Where Sales Invoice has no such link, billed falls back to G702 line 4,
+  and the coverage line says so.
+- **Cost to date.** The sum of five sources:
+  - submitted Purchase Invoice lines on the project for non-stock, non-asset items;
+  - stock issued to the project: Stock Entry GL rows on Expense accounts;
   - Journal Entry GL rows on Expense accounts;
-  - submitted Timesheet costing;
+  - submitted Timesheet costing **not synced from the kiosk** (a Timesheet Detail with
+    `custom_job_interval` is a kiosk interval copied at clock-out, already counted below);
   - closed kiosk Job Intervals' `labor_cost`.
-- **Not counted:** stock issued from the warehouse (Stock Entry) and purchase orders, which are
-  commitments.
-- **Who can run it.** System Manager, Finance Team and Executive Team. An Estimator cannot read pay
-  applications.
+- **Not counted:** purchase orders, which are commitments, and stock or assets bought for the job
+  until they are issued (the coverage line names the amount).
+- **Who can run it: Accounts Manager and System Manager**, the revenue roles
+  (`kpi_dashboards.money.REVENUE_ROLES`, Nik 2026-11-19 and 11-27): it shows earned revenue and
+  projected margin. Finance Team, Executive Team and Estimator keep the EAC but do not get the report.
+  `execute` blanks every revenue and margin column again for anyone else who reaches it.
 - **The coverage line.** Above the rows, it says what the cost is missing, in dollars and hours:
   - cost naming no budget category;
   - kiosk hours with no labor cost;
   - unpriced purchase-order lines;
   - purchase orders not yet invoiced;
+  - stock bought for the job and not yet issued;
+  - pay-application billing not yet invoiced;
   - cost sources not in use on the site at all.
 - **A job with no cost recorded** gets no percent, no earned revenue and no over/under figure, never a
   confident 0% (build jobs record almost no cost in ERPNext today).
 - **Read through `get_list` and SQL.** Jobs come through `frappe.get_list`, so a person sees only the
-  schedules they may read. Cost comes through SQL, since the report admits only cost roles.
+  schedules they may read. Cost and invoices come through SQL, since the report admits only the
+  revenue roles.
 - **Fields read.** Every schedule and application field it reads is permlevel 0.
 
-**The month-end entry.** *Build Month-End Entry* on the report (Finance Team and System Manager, POST,
-plus Journal Entry create) drafts two Journal Entries.
+**The month-end entry.** *Build Month-End Entry* on the report (Accounts Manager and System Manager,
+POST, plus Journal Entry create) drafts two Journal Entries.
 - **This month's entry.** Dated the month's last day, with one pair of lines per job:
   - over-billed: debit Revenue Adjustment, credit Billings in Excess;
   - under-billed: debit Costs in Excess, credit Revenue Adjustment.
@@ -314,9 +331,12 @@ plus Journal Entry create) drafts two Journal Entries.
 
 - **Losses are flagged, never posted.** Under this method a foreseen loss is recognised in full at
   once. The report flags a projected loss; the provision is the CPA's.
-- **A past month's EAC.** It uses the revision in force on the month's last day. Budget lines keep no
-  history, so a past month's budget figure is today's.
-- **A short certification is not modelled.** Billed is G702 line 4, not the amount certified.
+- **A past month's EAC.** It uses the revision effective on the month's last day. Budget lines keep no
+  history, so a past month's budget figure is today's. A revision dated into a month whose entry is
+  already built changes nothing until that entry is canceled and built again.
+- **Billed follows the invoice, not the certification.** An application certified but not invoiced by
+  the month end is not billed that month. Without B8's link a short certification is not modelled
+  (billed is G702 line 4, not the amount certified).
 - **No sales tax** (WI-036 is the CPA's).
 
 | File | Purpose | Wiring |

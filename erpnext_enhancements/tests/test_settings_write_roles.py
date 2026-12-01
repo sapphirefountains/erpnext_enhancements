@@ -60,9 +60,10 @@ REVIEWED_WRITERS = {
 	# switches website orders on, so System Manager only. Accounts Manager reads it.
 	"Web Store Settings": {"System Manager"},
 	# v1.855.0 (percent-complete accounting): the switch for the month-end WIP journal entry, the
-	# CPA's confirmation and the three accounts it posts to. Accounting's to keep, so Finance Team
-	# writes it; the controller refuses the switch until the CPA confirmation and accounts are set.
-	"WIP Accounting Settings": {"Finance Team", "System Manager"},
+	# CPA's confirmation and the three accounts it posts to. The entry books revenue, so the revenue
+	# roles (kpi_dashboards.money.REVENUE_ROLES) write it; the controller refuses the switch until the
+	# CPA confirmation and accounts are set.
+	"WIP Accounting Settings": {"Accounts Manager", "System Manager"},
 }
 
 SETTINGS_DIR = APP_DIR / "enhancements_core" / "doctype" / "erpnext_enhancements_settings"

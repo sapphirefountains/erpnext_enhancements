@@ -5,6 +5,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "effective_on",
   "changed_on",
   "changed_by",
   "previous_source",
@@ -14,6 +15,14 @@
   "note"
  ],
  "fields": [
+  {
+   "fieldname": "effective_on",
+   "fieldtype": "Date",
+   "label": "Effective As Of",
+   "in_list_view": 1,
+   "read_only": 1,
+   "columns": 1
+  },
   {
    "fieldname": "changed_on",
    "fieldtype": "Datetime",
@@ -65,7 +74,7 @@
    "label": "Why",
    "in_list_view": 1,
    "read_only": 1,
-   "columns": 2
+   "columns": 1
   }
  ],
  "index_web_pages_for_search": 0,

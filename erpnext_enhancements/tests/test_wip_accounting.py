@@ -25,6 +25,7 @@ import types
 import unittest
 
 from erpnext_enhancements.estimating import wip_math as wm
+from erpnext_enhancements.kpi_dashboards import money
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EST = os.path.join(APP, "estimating")
@@ -139,6 +140,32 @@ class TestEac(unittest.TestCase):
 		# A revision after the month end never restates the month.
 		self.assertEqual(wm.eac_in_force(510000, revs, "2026-12-31"), ("Budget", 510000))
 
+	def test_revision_made_after_month_end_for_that_month(self):
+		# Made on December 3, effective November 30: it reaches the November close.
+		revs = [
+			{
+				"idx": 1,
+				"effective_on": "2026-11-30",
+				"changed_on": "2026-12-03 09:00:00",
+				"new_source": "Revised",
+				"new_eac": 6400,
+			},
+		]
+		self.assertEqual(wm.eac_in_force(500000, revs, "2026-11-30"), ("Revised", 640000))
+		self.assertEqual(wm.eac_in_force(500000, revs, "2026-10-31"), ("Budget", 500000))
+		# Effective date orders revisions, not the day they were typed.
+		revs.append(
+			{
+				"idx": 2,
+				"effective_on": "2026-11-15",
+				"changed_on": "2026-12-04 09:00:00",
+				"new_source": "Revised",
+				"new_eac": 6100,
+			}
+		)
+		self.assertEqual(wm.eac_in_force(500000, revs, "2026-11-30"), ("Revised", 640000))
+		self.assertEqual(wm.eac_in_force(500000, revs, "2026-11-20"), ("Revised", 610000))
+
 
 class TestJobRow(unittest.TestCase):
 	def test_over_billed_to_the_cent(self):
@@ -212,6 +239,47 @@ class TestJobRow(unittest.TestCase):
 		self.assertEqual(row["projected_margin"], -10000.0)
 		self.assertEqual(row["projected_margin_pct"], -20.0)
 		self.assertIn("Projected loss", row["notes"])
+
+
+class TestBilledStockAndRevenue(unittest.TestCase):
+	def test_billed_is_what_was_invoiced_by_posting_date(self):
+		# The November application (G702 line 4 = 45,000) is certified and invoiced on December 5, so on
+		# November 30 nothing is invoiced yet: billed 0, the 45,000 reported beside it.
+		self.assertEqual(wm.billed_as_of(4500000, 0, True), (0, 4500000, wm.BILLED_FROM_INVOICES))
+		self.assertEqual(wm.billed_as_of(4500000, 4500000, True), (4500000, 0, wm.BILLED_FROM_INVOICES))
+		# Without B8's link, billed falls back to the application.
+		self.assertEqual(wm.billed_as_of(4500000, 0, False), (4500000, 0, wm.BILLED_FROM_APPLICATIONS))
+
+	def test_uninvoiced_named_on_the_row_and_the_line(self):
+		row = wm.job_row(
+			{
+				**job(100000, 0, 60000, purchase_invoices=26000),
+				"uninvoiced": 45000,
+				"billed_basis": wm.BILLED_FROM_INVOICES,
+			}
+		)
+		self.assertEqual((row["billed_to_date"], row["under_billing"]), (0.0, 43333.33))
+		self.assertIn("$45,000.00 is certified on pay applications but not invoiced", row["notes"])
+		text = wm.coverage_summary([row])["text"]
+		self.assertIn("$45,000.00 certified on pay applications is not invoiced yet", text)
+		legacy = wm.job_row(job(100000, 45000, 60000, purchase_invoices=26000))
+		self.assertIn("billed from pay applications", wm.coverage_summary([legacy])["text"])
+
+	def test_stock_counts_when_issued_not_when_bought(self):
+		sources = {"purchase_invoices": 1000, "stock_issued": 250.50, "stock_purchased": 4000}
+		self.assertEqual(wm.cost_to_date(sources), 125050)
+		row = wm.job_row(job(100000, 0, 60000, **sources))
+		self.assertEqual(row["cost_to_date"], 1250.5)
+		self.assertIn("$4,000.00 of stock or asset purchases", wm.coverage_summary([row])["text"])
+
+	def test_revenue_blanked_for_other_roles(self):
+		row = wm.job_row(job(100000, 45000, 60000, purchase_invoices=26000))
+		bare = wm.without_revenue([row, wm.total_row([row])])
+		for r in bare:
+			for f in wm.REVENUE_FIELDS:
+				self.assertIsNone(r.get(f), f)
+		self.assertEqual(bare[0]["cost_to_date"], 26000.0)
+		self.assertEqual(bare[0]["percent_complete"], 43.33)
 
 
 class TestCoverageAndTotal(unittest.TestCase):
@@ -356,7 +424,8 @@ class TestCostWall(unittest.TestCase):
 		}
 
 	def test_eac_only_for_cost_roles(self):
-		self.assertEqual(self.roles("Estimated Cost at Completion", read=1), set(wm.COST_ROLES))
+		self.assertEqual(self.roles("Estimated Cost at Completion", read=1), set(wm.EAC_READERS))
+		self.assertEqual(self.roles("Estimated Cost at Completion", write=1), set(wm.COST_ROLES))
 		self.assertEqual(doctype_json("EAC Revision")["permissions"], [])
 		self.assertTrue(doctype_json("EAC Revision")["istable"])
 		for field in doctype_json("EAC Revision")["fields"]:
@@ -371,13 +440,20 @@ class TestCostWall(unittest.TestCase):
 		self.assertTrue(settings["issingle"])
 		enabled = next(f for f in settings["fields"] if f["fieldname"] == "enabled")
 		self.assertEqual(enabled.get("default"), "0")
-		self.assertTrue(set(wm.ENTRY_ROLES) <= set(wm.COST_ROLES))
+
+	def test_revenue_roles_are_the_kpi_rule(self):
+		# Earned revenue and margin follow Nik's revenue rule (2026-11-19 and 11-27), not the cost wall.
+		self.assertEqual(set(wm.REPORT_ROLES), set(money.REVENUE_ROLES))
+		self.assertEqual(set(wm.ENTRY_ROLES), set(money.REVENUE_ROLES))
+		src = read(os.path.join(EST, "report", "wip_schedule", "wip_schedule.py"))
+		self.assertIn("if not money.can_see_revenue():", src)
+		self.assertIn("wip_math.without_revenue(data)", src)
 
 	def test_report_roles_may_run_it_and_read_what_it_reads(self):
 		rep = report_json("WIP Schedule")
 		self.assertEqual(rep["add_total_row"], 0)  # our own total row: frappe averages percents
 		roles = {r["role"] for r in rep["roles"]}
-		self.assertTrue(roles <= set(wm.COST_ROLES))
+		self.assertEqual(roles, set(wm.REPORT_ROLES))
 		self.assertEqual(rep["ref_doctype"], "Estimated Cost at Completion")
 		self.assertTrue(roles <= self.roles(rep["ref_doctype"], report=1))
 		for doctype in ("Schedule of Values", "Pay Application"):
@@ -439,7 +515,7 @@ STATE = {}
 def reset():
 	STATE.clear()
 	STATE.update(
-		roles={"Finance Team"},
+		roles={"Accounts Manager"},
 		settings=dict(SETTINGS),
 		accounts={k: {**v, "disabled": 0, "freeze_account": "No"} for k, v in ACCOUNTS.items()},
 		cost_center={"company": "Example Co", "is_group": 0, "disabled": 0},
@@ -447,6 +523,13 @@ def reset():
 		inserted=[],
 		budget_lines=[],
 		stored=None,
+		columns={("Timesheet Detail", "custom_job_interval"), ("Sales Invoice", "custom_pay_application")},
+		queries=[],
+		timesheet_rows=[],
+		kiosk_rows=[],
+		invoices=[],
+		schedules=[],
+		applications=[],
 	)
 
 
@@ -516,6 +599,16 @@ def setUpModule():
 
 	frappe.get_all = get_all
 
+	def get_list(doctype, filters=None, fields=None, **k):
+		if doctype == "Schedule of Values":
+			return [Doc(doctype, **r) for r in STATE["schedules"]]
+		if doctype == "Pay Application":
+			as_of = filters["period_to"][1]
+			return [dict(r) for r in STATE["applications"] if r["period_to"] <= str(as_of)]
+		return []
+
+	frappe.get_list = get_list
+
 	class DB:
 		def get_value(self, doctype, name, fields=None, as_dict=False, **k):
 			if doctype == "Account":
@@ -525,6 +618,31 @@ def setUpModule():
 			if doctype == "Schedule of Values":
 				return "SOV-T1"
 			return None
+
+		def has_column(self, doctype, column):
+			return (doctype, column) in STATE["columns"]
+
+		def sql(self, query, values=None, as_dict=False):
+			"""A tiny interpreter for the cost and invoice queries: enough to tell whether a filter the
+			glue must apply is in the SQL it sends."""
+			STATE["queries"].append(query)
+			if "`tabTimesheet Detail`" in query:
+				rows = STATE["timesheet_rows"]
+				if "custom_job_interval, '') = ''" in query:
+					rows = [r for r in rows if not r.get("custom_job_interval")]
+				return (
+					[{"project": "PRJ-T1", "amount": sum(r["costing_amount"] for r in rows)}] if rows else []
+				)
+			if "`tabJob Interval`" in query:
+				return [dict(r) for r in STATE["kiosk_rows"]]
+			if "`tabSales Invoice`" in query:
+				as_of = values["as_of"]
+				out = {}
+				for inv in STATE["invoices"]:
+					if inv["posting_date"] <= as_of:
+						out[inv["sov"]] = out.get(inv["sov"], 0) + inv["amount"]
+				return [{"sov": k, "amount": v} for k, v in out.items()]
+			return []
 
 		def savepoint(self, name):
 			STATE["savepoint"] = name
@@ -603,7 +721,7 @@ class TestMonthEndEntry(unittest.TestCase):
 		self.assertEqual(STATE["inserted"], [])
 
 	def test_only_finance(self):
-		STATE["roles"] = {"Estimator", "Projects Manager"}
+		STATE["roles"] = {"Finance Team", "Executive Team", "Estimator"}
 		with self.assertRaises(Denied):
 			self.ws.build_month_end_entry("2026-11")
 
@@ -639,6 +757,73 @@ class TestMonthEndEntry(unittest.TestCase):
 		self.assertIn("PRJ-NONE", entry.user_remark)
 
 
+class TestCostAndBilledQueries(unittest.TestCase):
+	def setUp(self):
+		reset()
+		self.ws = importlib.import_module("erpnext_enhancements.estimating.wip_schedule")
+
+	def test_synced_kiosk_interval_counted_once(self):
+		# One closed interval costs 360.00 and was synced into a Timesheet Detail at clock-out with the
+		# same cost; a hand-entered timesheet line adds 100.00. Cost is 460.00, not 820.00.
+		STATE["kiosk_rows"] = [{"project": "PRJ-T1", "amount": 360, "uncosted_hours": 0}]
+		STATE["timesheet_rows"] = [
+			{"costing_amount": 360, "custom_job_interval": "JI-0001"},
+			{"costing_amount": 100, "custom_job_interval": None},
+		]
+		sources = self.ws.cost_sources(["PRJ-T1"], "2026-11-30")["PRJ-T1"]
+		self.assertEqual((sources["kiosk_labor"], sources["timesheets"]), (360, 100))
+		self.assertEqual(wm.cost_to_date(sources), 46000)
+
+	def test_stock_lines_split_from_cost_in_the_invoice_query(self):
+		self.ws.cost_sources(["PRJ-T1"], "2026-11-30")
+		pi = next(q for q in STATE["queries"] if "`tabPurchase Invoice Item`" in q)
+		self.assertIn("item.is_stock_item", pi)
+		self.assertIn("pii.is_fixed_asset", pi)
+		gl = next(q for q in STATE["queries"] if "`tabGL Entry`" in q)
+		self.assertIn("'Stock Entry'", gl)
+
+	def _job(self):
+		STATE["schedules"] = [
+			{
+				"name": "SOV-T1",
+				"project": "PRJ-T1",
+				"customer": "Example Account",
+				"company": "Example Co",
+				"status": "Locked",
+				"contract_sum_to_date": 100000,
+				"locked_on": "2026-10-01",
+			}
+		]
+		STATE["applications"] = [
+			{
+				"name": "PAY-T1",
+				"schedule_of_values": "SOV-T1",
+				"application_no": 1,
+				"period_to": "2026-11-30",
+				"contract_sum_to_date": 100000,
+				"total_completed_stored": 45000,
+			}
+		]
+		STATE["invoices"] = [{"sov": "SOV-T1", "amount": 45000, "posting_date": "2026-12-05"}]
+
+	def test_november_application_invoiced_in_december(self):
+		self._job()
+		nov = self.ws.contracted_jobs("2026-11-30")[0]
+		self.assertEqual(
+			(nov["billed_to_date"], nov["uninvoiced"], nov["billed_basis"]),
+			(0.0, 45000.0, wm.BILLED_FROM_INVOICES),
+		)
+		dec = self.ws.contracted_jobs("2026-12-31")[0]
+		self.assertEqual((dec["billed_to_date"], dec["uninvoiced"]), (45000.0, 0.0))
+
+	def test_without_the_invoice_link_billed_is_the_application(self):
+		self._job()
+		STATE["columns"].discard(("Sales Invoice", "custom_pay_application"))
+		nov = self.ws.contracted_jobs("2026-11-30")[0]
+		self.assertEqual((nov["billed_to_date"], nov["billed_basis"]), (45000.0, wm.BILLED_FROM_APPLICATIONS))
+		self.assertFalse(any("`tabSales Invoice`" in q for q in STATE["queries"]))
+
+
 class TestEacController(unittest.TestCase):
 	def setUp(self):
 		reset()
@@ -647,6 +832,23 @@ class TestEacController(unittest.TestCase):
 			"erpnext_enhancements.estimating.doctype.estimated_cost_at_completion.estimated_cost_at_completion"
 		)
 		self.cls = mod.EstimatedCostatCompletion
+
+	def test_revision_effective_as_of_a_past_month_end(self):
+		doc = self.cls(
+			"Estimated Cost at Completion",
+			project="PRJ-T1",
+			use_revised=1,
+			revised_eac=6200,
+			revision_note="November overrun",
+			effective_on="2026-11-30",
+		)
+		doc.validate()
+		row = doc.get("revisions")[0]
+		self.assertEqual(
+			(row.effective_on, row.changed_on.date()),
+			(datetime.date(2026, 11, 30), datetime.date(2026, 12, 1)),
+		)
+		self.assertIsNone(doc.effective_on)
 
 	def test_class_name_is_the_one_frappe_derives(self):
 		self.assertEqual(self.cls.__name__, "Estimated Cost at Completion".replace(" ", ""))
@@ -683,6 +885,7 @@ class TestEacController(unittest.TestCase):
 		self.assertIs(rows[0], old_row)
 		self.assertEqual((rows[1].previous_eac, rows[1].new_eac, rows[1].note), (5800.0, 6200.0, "stone up"))
 		self.assertEqual(rows[1].changed_by, "finance@example.com")
+		self.assertEqual(rows[1].effective_on, datetime.date(2026, 12, 1))  # blank means today
 		self.assertIsNone(doc.revision_note)
 		self.assertEqual((doc.eac_source, doc.eac), ("Revised", 6200.0))
 
