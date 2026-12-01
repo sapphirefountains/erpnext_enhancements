@@ -1750,3 +1750,7 @@ erpnext_enhancements.patches.settle_project_shelf_untagged
 # is already on Custom DocPerm for Project). Level 1 is Desk User's and level 2 the labor forecast's. Insert-only, cannot
 # raise, safe twice. Runs before fixtures sync, so the rows exist before the fields move.
 erpnext_enhancements.patches.grant_project_revenue_visibility
+# v1.850.0: composite index (qbo_entity_type, qbo_id, creation) on QuickBooks Raw Payload for the newest-payload lookup
+# (the QuickBooks Invoice Total Check report, _latest_raw_payload). Online ALTER (INPLACE, LOCK=NONE), lock wait cut to
+# 60 s, skipped when the index exists, and it never raises: a failure is logged and the deploy carries on.
+erpnext_enhancements.patches.add_raw_payload_lookup_index
