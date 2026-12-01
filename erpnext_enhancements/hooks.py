@@ -392,6 +392,11 @@ doctype_js = {
 		# Purchase Receipt through api/procurement.receive_items, so received_qty, the
 		# status pill and the Order Stage all move on their own.
 		"public/js/po_receive_items.js",
+		# v1.853.0 -- Change Price or Warehouse (ER-2026-1360779): a submitted order's line rate and
+		# target warehouse, each read-only with the reason when it can't change (billed, received,
+		# drop-shipped). api/po_line_edit.py: a rate goes through ERPNext's own Update Items, a move
+		# saves the order the way Update Items does and recounts the Bin at both places.
+		"public/js/po_line_edit.js",
 		# v1.726.0 -- "Find suppliers": who else sells this order's items (Find a Supplier page).
 		"public/js/supplier_finder_buttons.js",
 		# v1.807.0 -- Supplier Returns: Create > Return to Supplier, once something was received.

@@ -4058,6 +4058,22 @@ jobs:
       # unittest, with its own frappe stub installed in setUpModule, so its own step.
       - name: Purchase Order Update Items line project (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_po_line_project -v
+      # ER-2026-1360779 (v1.853.0): changing a submitted order's rate and warehouse. Fails the build if a
+      # received line can move (its goods are already in the old place), a billed line can be repriced, a
+      # rate that differs from a submitted receipt gets through while Buying Settings stop a mismatched
+      # invoice (that receipt could never be billed again), an Overhead line can be put on the Project
+      # Shelf, any refusal still writes something, a move recounts the Bin at only ONE of the two places
+      # (the old place keeps the order's quantity forever), a rate skips ERPNext's own Update Items or
+      # sends fewer lines than the order holds (a line left out is DELETED), or an unexpected error
+      # reaches the person as a traceback. unittest, with its own frappe and erpnext stubs, so its own step.
+      - name: Purchase Order rate and warehouse after submit (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_po_line_edit -v
+      # The same feature's dialog, the REAL public/js/po_line_edit.js under node against a stubbed Desk.
+      # Fails the build if a locked field (billed rate, received warehouse) is offered as editable or a
+      # change to one is sent, unchanged lines are sent, a negative rate or a cleared warehouse is sent,
+      # the button shows on a closed, canceled or unwritable order, or a refusal is drawn unescaped.
+      - name: Purchase Order rate and warehouse dialog (bench-free, node)
+        run: node scripts/test_po_line_edit.js
       # The guard that found both of the above: every bench-free suite must be named
       # in this file. A suite absent from it is not skipped, it is INVISIBLE -- and
       # the existing in-file "am I wired into CI" idiom cannot catch that, because a

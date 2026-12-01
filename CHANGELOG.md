@@ -7,6 +7,104 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.853.0] - 2026-12-01
+
+### Added
+
+- **A submitted Purchase Order's line price and target warehouse can be changed without canceling
+  and amending it** (ER-2026-1360779, TASK-2026-03329 and TASK-2026-03330). Parker asked for this:
+  once an order was submitted he could not correct a cost he had forgotten to update, or a line sent
+  to the wrong receiving warehouse. A **Change Price or Warehouse** button on the submitted order opens
+  one dialog with every line's Rate and Warehouse. A field that can't change is read-only, and the
+  reason is shown under it. Only the lines that changed are sent to
+  `api/po_line_edit.update_lines` (POST). The order then reloads with the new rate, warehouse and
+  total, and with a Comment naming who changed which line from what to what.
+  - **What ERPNext already did, read at erpnext v16.61.0 (prod's version).** Its *Update Items*
+    (`accounts_controller.update_child_qty_rate`) changes a submitted order's rate, qty, unit and
+    Required By. It refuses an order that is Closed, On Hold or Delivered, and a rate that would
+    leave a line below what is already billed. It **never changes an existing line's warehouse**:
+    it sets one only on a line it adds. And its button disappears once the order is fully received
+    (`per_received < 100`), which on prod is 182 of the 191 submitted orders that are not Closed. That is why Parker
+    found nothing to edit.
+  - **A rate goes through ERPNext's own Update Items**, the way the receiving screens already price
+    an order (`receipt_price.price_order_lines`). Every line is sent as it is except the new rates,
+    because Update Items deletes a line it is not sent. So ERPNext recalculates the line, taxes,
+    totals, payment schedule and last purchase rate, and runs its own checks.
+  - **A warehouse is this app's own write**, because Update Items cannot do it. The new place is
+    checked with ERPNext's own validators (company, disabled, group). The order is then saved the way
+    Update Items saves it (`flags.ignore_validate_update_after_submit`, then `save()`), and Frappe
+    records the old and new warehouse in a Version row. The Bins are recounted with ERPNext's own
+    functions at **both** places: `PurchaseOrder.update_ordered_qty` for the new one, and
+    `stock_balance.get_ordered_qty` + `update_bin_qty` for the old one. The order's own method only
+    walks the places its lines are in now, so without the second call the old warehouse would keep
+    the order's quantity as "ordered" for good. A Material Request's figures don't move: ERPNext
+    counts what is still requested at the request's own warehouse.
+  - **Both writes fire this app's after-submit gates**, the approval threshold (WI-013) and the
+    requester separation (WI-066), because both end in the order's own save. The separation gate's
+    refusal is asked early and said for this dialog. Both gates are switched off on prod today
+    (`po_approval_threshold` 0, `po_sod_enforcement_enabled` 0).
+    - **Worth knowing before the threshold is switched on.** The threshold gate refuses *any*
+      after-submit save of an order above the threshold by someone without PO Approver, including a
+      warehouse move that leaves the total where it was. Its words then say "This change would leave
+      the Purchase Order total above the approval threshold", which is true of the order and odd for
+      a move. Seen on the local bench. Left as it is: whether a move that changes no money should pass
+      a spend control is the owner's call, not this change's.
+  - **What is refused, and why.** Any refusal refuses the whole request. One message names every
+    line and its reason, and nothing is written.
+    - **The order:** a draft (edit it on the form), a canceled order, and one that is Closed, On Hold,
+      Delivered or Completed.
+    - **The person:** without write on the order, which is what Update Items asks. On prod that is the
+      PO Creator role only.
+    - **A rate on a billed line** (`billed_amt` above 0). ERPNext would allow a raise; a billed price
+      is the invoice's to correct.
+    - **A rate that would leave a submitted receipt unbillable.** This is new, and not in the Task's
+      text. Prod keeps the same rate from order to receipt to invoice and **stops** on a mismatch
+      (Buying Settings: `maintain_same_rate` 1, action Stop, no override role). An invoice made from a
+      receipt is checked against both the order line and the receipt line
+      (`purchase_invoice.validate_with_previous_doc`). So once the order's rate differs from a
+      submitted receipt's by ERPNext's own tolerance (0.01), no invoice for that receipt can ever be
+      submitted. ERPNext's Update Items does not check this. The refusal names the receipt and its
+      rate, and says how: cancel the receipt, change the rate, receive it again. It reads Buying
+      Settings each time. With the check off or set to Warn, or for a person holding the override
+      role, a received line's rate changes as ERPNext allows. Return receipts don't count.
+    - **A warehouse on a received line** (received or returned quantity above 0). The goods are
+      already in the old place; move them with a stock transfer.
+    - **A warehouse on a drop-shipped line** (none is used) **or on a subcontracted order** (its raw
+      materials are reserved by warehouse).
+    - **A warehouse that doesn't exist**, belongs to another company, is a group, or is disabled.
+    - **An Overhead line moved onto the Project Shelf.** That is the one place this app never lets an
+      Overhead line sit (`project_shelf_rules.overhead_on_shelf`). A job's line may go anywhere,
+      including the shelf.
+  - **Refusals are words, never a traceback.** ERPNext's and the gates' own refusals reach the person
+    as they word them. Anything else is logged ("Purchase Order line change failed") and becomes one
+    sentence. The Comment is written last in the same request, so a refusal leaves no Comment behind.
+  - **The order's Set Target Warehouse follows only when the whole order moved off it.** ERPNext puts
+    a line added later with Update Items there.
+  - **Not touched:** project, cost center and accounting dimensions. The procurement tracker reads
+    the line's rate and warehouse live.
+  - **Known limits.** A draft Purchase Receipt made before the move keeps the old warehouse; the
+    person receiving can change it per line. Qty, unit and Required By stay with ERPNext's Update
+    Items, where its button still shows.
+  - **A table could not be used for the dialog.** A dialog's Table shares one field definition
+    between its rows (frappe v16.61.0 `grid_row.js`, `get_column_docfield`: there is no per-row copy
+    without a doctype). So a field could not be read-only on one row and editable on the next. Each
+    line gets its own Rate and Warehouse field instead.
+  - **The reason is a line of text under the locked line, not the field's description.** Frappe
+    v16.61.0 draws a `description` as an (i) icon beside the label, so the reason only showed on
+    hover. Found on the local bench.
+  - **Checked on the local bench** (frappe 16.61.0, erpnext 16.60.0, Buying Settings at Stop like
+    prod), as a PO Creator: a move took the order's quantity off the old warehouse's Bin and put it on
+    the new one (ordered and projected). Frappe wrote a Version row with the line's old and new
+    warehouse. A reprice took the total from 35.00 to 37.50, kept the project and left the order
+    submitted. Both changes at once worked. Each refusal above came back in its words and wrote
+    nothing, including a request that mixed an allowed line with a refused one. The dialog was used
+    in the browser: the locked line's fields were read-only with the reason under them, and the
+    warehouse picker offered only the order's company's enabled, non-group warehouses. After saving,
+    the form reloaded with the new rate and the Comment in the timeline.
+  - Tests: `tests/test_po_line_edit.py` (bench-free, 74 cases: the rules, the endpoint on stubbed
+    frappe and erpnext, the wiring) and `scripts/test_po_line_edit.js` (the real dialog script under
+    node, 51 checks), each in its own CI step.
+
 ## [1.849.1] - 2026-11-30
 
 ### Fixed
