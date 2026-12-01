@@ -28,7 +28,9 @@ What this module refuses on top, and why:
   submitted receipt's, no invoice for that receipt can ever be submitted. ERPNext's Update Items
   does not look; this does, with ERPNext's own tolerance (0.01) and its own override role. Read
   from Buying Settings each time, never assumed: with the check off or set to Warn, nothing here
-  refuses.
+  refuses. Not in the Task's text; the owner chose on 2026-12-01 to keep the refusal rather than
+  allow the change with a warning, so the way to re-price a received line is ERPNext's own: cancel
+  the receipt, change the rate, receive it again.
 * **A warehouse on a line that has been received.** The goods are already in the old place.
 * **A warehouse on a drop-ship line** (no warehouse is used) **or on a subcontracted order** (its
   supplied raw materials are reserved by warehouse).

@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       rate, and says how: cancel the receipt, change the rate, receive it again. It reads Buying
       Settings each time. With the check off or set to Warn, or for a person holding the override
       role, a received line's rate changes as ERPNext allows. Return receipts don't count.
+      Nik chose on 2026-12-01 to keep this refusal rather than allow the change with a warning,
+      because the receipt could not be invoiced in ERPNext after the January 1 go-live.
     - **A warehouse on a received line** (received or returned quantity above 0). The goods are
       already in the old place; move them with a stock transfer.
     - **A warehouse on a drop-shipped line** (none is used) **or on a subcontracted order** (its raw
