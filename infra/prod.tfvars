@@ -26,6 +26,11 @@ data_disk_source_attach = "projects/erpnext-465317/zones/us-east4-a/disks/prod-e
 
 vm_labels = { role = "web-frontend" }
 
+# The Ops Agent on this VM can write logs and metrics only with these two roles on the VM's
+# own service account (iam.tf, TASK-2026-03326). Without them every write was refused and the
+# refusals filled the boot disk's logs.
+grant_vm_observability_roles = true
+
 # Training media bucket (Training module video delivery).
 #
 # Set here rather than passed as -var on the command line, and that is
