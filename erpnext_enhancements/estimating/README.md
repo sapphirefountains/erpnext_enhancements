@@ -206,9 +206,9 @@ grand total        = change in line 6 = line 8 - shortfall carried forward (0 wh
   because validate copies the customer's template in. Prices are pinned (`ignore_pricing_rule`,
   `price_list_rate` = rate, the 0 EST-SCOPE list price) and rounding is off.
 - **Links both ways**: Pay Application `sales_invoice` (read-only) and Sales Invoice
-  `custom_pay_application` (read-only, `no_copy`, so a return, a duplicate or an amendment never
-  carries it). An amendment of the application's invoice is found by `amended_from` and counts as its
-  invoice; a return never does. Make Sales Invoice reads the application and its invoice with row
+  `custom_pay_application` (read-only, `no_copy`, so a return or a duplicate never carries it). An
+  amendment of the application's invoice gets it back (Sales Invoice `before_insert`) and counts as its
+  invoice; a return never does. The WIP Schedule counts billed by this link. Make Sales Invoice reads the application and its invoice with row
   locks (by name only: a locking read on an unindexed column locks the table), so two people pressing
   it at once make one invoice.
 - **Cancel**: a draft invoice is deleted with the application (its Link cleared first); a submitted

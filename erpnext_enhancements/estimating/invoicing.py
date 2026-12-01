@@ -517,6 +517,21 @@ def release_on_cancel(app):
 	return name
 
 
+def carry_link_to_amendment(doc, method=None):
+	"""Sales Invoice ``before_insert``: an amendment of an application's invoice IS that application's
+	invoice, so it keeps ``custom_pay_application``. The field is ``no_copy`` so a return or a duplicate
+	never carries it; an amendment gets it back here. The WIP Schedule counts billed by this link, so an
+	amended invoice that lost it would drop out of billed. Fires on every invoice, ERPNext's own test
+	bootstrap included, so it reads nothing unless the invoice is an amendment, and guards the column."""
+	if not doc.get("amended_from") or doc.get(LINK_FIELD) or doc.get("is_return"):
+		return
+	if not frappe.db.has_column("Sales Invoice", LINK_FIELD):
+		return
+	link = frappe.db.get_value("Sales Invoice", doc.amended_from, LINK_FIELD)
+	if link:
+		doc.set(LINK_FIELD, link)
+
+
 def release_invoice_link(doc, method=None):
 	"""Sales Invoice ``on_trash``: accounting may delete a draft invoice; the application's Link to it
 	is cleared first so ``delete_doc``'s link check does not refuse, and Make Sales Invoice can make

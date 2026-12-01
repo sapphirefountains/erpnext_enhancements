@@ -396,7 +396,7 @@ def install_frappe():
 				return Obj(row) if row else None
 			if doctype == "Sales Invoice":
 				row = STATE["invoices"].get(name)
-				return row and row["docstatus"]
+				return row and row.get(field or "docstatus")
 			if doctype == "Schedule of Values":
 				return "Example Co"
 			if doctype == "Item":
@@ -724,6 +724,18 @@ class InvoiceGlue(unittest.TestCase):
 			invoicing.guard_cancel(app)
 		self.assertIn("SINV-0001-1", str(caught.exception))
 
+	def test_an_amendment_keeps_the_link_and_a_return_does_not(self):
+		STATE["invoices"]["SINV-0001"] = {"docstatus": 2, "custom_pay_application": "PAY-1"}
+		amended = Obj(amended_from="SINV-0001")
+		invoicing.carry_link_to_amendment(amended)
+		self.assertEqual(amended.custom_pay_application, "PAY-1")
+		ret = Obj(amended_from="SINV-0001", is_return=1)
+		invoicing.carry_link_to_amendment(ret)
+		self.assertIsNone(ret.custom_pay_application)
+		plain = Obj()  # any other invoice: nothing read
+		invoicing.carry_link_to_amendment(plain)
+		self.assertIsNone(plain.custom_pay_application)
+
 	def test_a_return_is_never_the_applications_invoice(self):
 		STATE["invoices"]["SINV-0007"] = {"docstatus": 1, "custom_pay_application": "PAY-1", "is_return": 1}
 		self.assertIsNone(invoicing.live_invoice(STATE["apps"]["PAY-1"]))
@@ -864,6 +876,9 @@ class Wiring(unittest.TestCase):
 	def test_hooks_register_the_trash_hook_and_the_form_script(self):
 		src = (ROOT / "hooks.py").read_text(encoding="utf-8")
 		self.assertIn('"on_trash": "erpnext_enhancements.estimating.invoicing.release_invoice_link"', src)
+		self.assertIn(
+			'"before_insert": "erpnext_enhancements.estimating.invoicing.carry_link_to_amendment"', src
+		)
 		self.assertIn('"Pay Application": ["public/js/estimating/pay_application_invoice.js"]', src)
 		self.assertTrue((ROOT / "public/js/estimating/pay_application_invoice.js").exists())
 

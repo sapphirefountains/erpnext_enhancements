@@ -1962,6 +1962,9 @@ doc_events = {
 		# application's Link to it first (on_trash runs before delete_doc's link check), so accounting
 		# can delete the draft and Make Sales Invoice can make another. A no-op on any other invoice.
 		"on_trash": "erpnext_enhancements.estimating.invoicing.release_invoice_link",
+		# ...and an amendment of such an invoice keeps its pay application (the link is no_copy, so a
+		# return or a duplicate never carries it). The WIP Schedule counts billed by that link.
+		"before_insert": "erpnext_enhancements.estimating.invoicing.carry_link_to_amendment",
 	},
 	# ai_governance (FAC 3.0.0 compat): give each of this app's assistant tools the FAC category
 	# its own annotations imply, at the moment FAC inserts its row. FAC seeds every external

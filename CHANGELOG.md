@@ -38,8 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     from the lines up and from the G702 down, and any difference refuses the invoice.
   - **A draft, for accounting to review and submit.** It links back both ways: the application's new
     read-only `sales_invoice`, and the invoice's `project` plus a new read-only Link
-    `custom_pay_application` (fixtures, `no_copy`: a return, a duplicate or an amendment never
-    carries it; an amendment of the invoice is found by `amended_from` and a return never counts).
+    `custom_pay_application` (fixtures, `no_copy`: a return or a duplicate never carries it; an
+    amendment of the invoice gets it back in Sales Invoice `before_insert`, because the WIP Schedule
+    counts billed by this link, and a return never counts as the application's invoice).
     Remarks name the application, its number and period, and any shortfall.
   - **Dated the day the application's period ends**, so the revenue lands in the month the WIP
     Schedule (#1532) counts it billed: a November application certified on December 5 is November
