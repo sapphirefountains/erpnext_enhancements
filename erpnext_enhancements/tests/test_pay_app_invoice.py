@@ -255,6 +255,8 @@ def reset_state(**over):
 			"settings": {
 				"progress_billing_enabled": 1,
 				"retainage_receivable_account": "1320 - Retainage - EX",
+				"cpa_confirmed_by": "Example CPA",
+				"cpa_confirmed_on": "2026-12-01",
 			},
 			"accounts": {
 				"1320 - Retainage - EX": {
@@ -273,6 +275,10 @@ def reset_state(**over):
 			"new_docs": 0,
 			"skew": 0,  # cents the fake invoice gets wrong
 			"customer_template": "Utah Sales Tax",
+			"closed": {},  # ERPNext check -> the refusal it raises for a closed date
+			"has_column": True,
+			"locked_reads": [],
+			"check_args": {},
 		}
 	)
 	STATE.update(over)
@@ -355,12 +361,13 @@ def install_frappe():
 	def get_all(doctype, filters=None, pluck=None, **k):
 		if doctype != "Sales Invoice":
 			return []
-		names = [
+		return [
 			n
 			for n, r in STATE["invoices"].items()
-			if r.get("custom_pay_application") == filters.get("custom_pay_application") and r["docstatus"] < 2
+			if r.get("custom_pay_application") == filters.get("custom_pay_application")
+			and r["docstatus"] < 2
+			and not r.get("is_return")
 		]
-		return names
 
 	frappe.get_all = get_all
 
@@ -374,7 +381,16 @@ def install_frappe():
 		def get_single_value(self, doctype, field):
 			return STATE["settings"].get(field)
 
-		def get_value(self, doctype, name, field=None, as_dict=False, **k):
+		def get_value(self, doctype, name, field=None, as_dict=False, for_update=False, **k):
+			if for_update:
+				STATE["locked_reads"].append((doctype, name))
+			if doctype == "Sales Invoice" and isinstance(name, dict):
+				if for_update:
+					raise AssertionError("a locking read on an unindexed column locks the table")
+				found = [
+					n for n, r in STATE["invoices"].items() if r.get("amended_from") == name["amended_from"]
+				]
+				return found[0] if found else None
 			if doctype == "Account":
 				row = STATE["accounts"].get(name)
 				return Obj(row) if row else None
@@ -392,6 +408,10 @@ def install_frappe():
 		def exists(self, doctype, name=None):
 			return True
 
+		def has_column(self, doctype, column):
+			assert doctype == "Sales Invoice", doctype  # a doctype, never "tabSales Invoice"
+			return STATE["has_column"]
+
 		def set_value(self, doctype, name, field, value=None, **k):
 			STATE["set_values"].append((doctype, name, field, value))
 			if doctype == "Pay Application" and name in STATE.get("apps", {}):
@@ -407,7 +427,10 @@ def install_frappe():
 	utils = types.ModuleType("frappe.utils")
 	utils.escape_html = lambda s: str(s).replace("<", "&lt;").replace(">", "&gt;")
 	utils.nowdate = lambda: "2026-12-01"
+	utils.strip_html = lambda s: str(s).replace("<b>", "").replace("</b>", "")
 	frappe.utils = utils
+	frappe._dict = Obj
+	frappe.local = types.SimpleNamespace(message_log=[])
 	model = types.ModuleType("frappe.model")
 	document = types.ModuleType("frappe.model.document")
 
@@ -424,6 +447,40 @@ def install_frappe():
 		("frappe.model.document", document),
 	):
 		sys.modules[name] = mod
+	install_erpnext()
+
+
+ERPNEXT_MODULES = (
+	"erpnext",
+	"erpnext.accounts",
+	"erpnext.accounts.utils",
+	"erpnext.accounts.general_ledger",
+	"erpnext.accounts.doctype",
+	"erpnext.accounts.doctype.accounting_period",
+	"erpnext.accounts.doctype.accounting_period.accounting_period",
+)
+
+
+def install_erpnext():
+	"""ERPNext's own closed-period checks, each raising what STATE["closed"] says (after queuing a red
+	message, as frappe.throw does)."""
+	mods = {name: types.ModuleType(name) for name in ERPNEXT_MODULES}
+
+	def check(key):
+		def run(*a, **k):
+			STATE["check_args"].setdefault(key, (a, k))
+			if key in STATE["closed"]:
+				sys.modules["frappe"].local.message_log.append({"message": STATE["closed"][key]})
+				raise Thrown(STATE["closed"][key])
+
+		return run
+
+	mods["erpnext.accounts.utils"].get_fiscal_year = check("fiscal_year")
+	mods["erpnext.accounts.general_ledger"].check_freezing_date = check("frozen")
+	mods["erpnext.accounts.general_ledger"].validate_against_pcv = check("pcv")
+	period = mods["erpnext.accounts.doctype.accounting_period.accounting_period"]
+	period.validate_accounting_period_on_doc_save = check("accounting_period")
+	sys.modules.update(mods)
 
 
 def setUpModule():
@@ -441,7 +498,7 @@ def setUpModule():
 
 
 def tearDownModule():
-	for name in ("frappe", "frappe.utils", "frappe.model", "frappe.model.document"):
+	for name in ("frappe", "frappe.utils", "frappe.model", "frappe.model.document", *ERPNEXT_MODULES):
 		sys.modules.pop(name, None)
 
 
@@ -532,6 +589,7 @@ class InvoiceGlue(unittest.TestCase):
 		self.assertEqual(si.project, "PRJ-00001")
 		self.assertEqual(si.custom_pay_application, "PAY-1")
 		self.assertEqual(si.disable_rounded_total, 1)
+		self.assertEqual((si.posting_date, si.set_posting_time), ("2026-01-28", 1))  # the period's end
 		self.assertEqual(si.ignore_pricing_rule, 1)
 		self.assertIn("application 1", si.remarks)
 		self.assertIsNone(si.taxes_and_charges)  # refilled by validate, cleared again
@@ -599,11 +657,82 @@ class InvoiceGlue(unittest.TestCase):
 		finally:
 			FakeInvoice.insert = original
 			local = sys.modules["frappe"].local
-			del sys.modules["frappe"].local
+			sys.modules["frappe"].local = types.SimpleNamespace(message_log=[])
 		self.assertEqual(local.message_log, ["earlier"])  # ERPNext's red message dropped
 		self.assertEqual(STATE["rollbacks"], 1)
 		self.assertIn("ERPNext refused the invoice: Row 1: refused", STATE["messages"][0])
 		self.assertIsNone(STATE["apps"]["PAY-1"]["sales_invoice"])
+
+	def test_switch_needs_the_cpa_confirmation(self):
+		for missing in ("cpa_confirmed_by", "cpa_confirmed_on"):
+			with self.subTest(missing=missing):
+				reset_state()
+				STATE["apps"] = make_apps()
+				STATE["settings"][missing] = None if missing.endswith("_on") else "  "
+				self.assertFalse(invoicing.enabled())
+				self.assertIsNone(self.certify("PAY-1"))
+				self.assertEqual(STATE["new_docs"], 0)
+
+	def test_closed_period_dates_the_invoice_today(self):
+		for key, words in (
+			("pcv", "Books have been closed till the period ending on 31-01-2026"),
+			("frozen", "You are not authorized to add or update entries before 31-01-2026"),
+			(
+				"accounting_period",
+				"You cannot create a Sales Invoice within the closed Accounting Period <b>AP-1</b>",
+			),
+			("fiscal_year", "Date 2026-01-28 not in any active Fiscal Year"),
+		):
+			with self.subTest(check=key):
+				reset_state(closed={key: words})
+				STATE["apps"] = make_apps()
+				sys.modules["frappe"].local.message_log = ["earlier"]
+				self.certify("PAY-1")
+				si = STATE["last"]
+				self.assertEqual(si.posting_date, "2026-12-01")
+				self.assertIn("Dated today, not 2026-01-28", si.remarks)
+				self.assertIn(words.replace("<b>", "").replace("</b>", ""), si.remarks)
+				# ERPNext's refusal was an answer here, so its red message is not shown
+				self.assertEqual(sys.modules["frappe"].local.message_log, ["earlier"])
+
+	def test_the_period_checks_are_erpnexts_own_for_a_sales_invoice(self):
+		self.certify("PAY-1")
+		(doc,), _k = STATE["check_args"]["accounting_period"]
+		self.assertEqual(
+			(doc.doctype, doc.company, doc.posting_date), ("Sales Invoice", "Example Co", "2026-01-28")
+		)
+		self.assertEqual(STATE["check_args"]["pcv"][0], (False, "2026-01-28", "Example Co"))
+		self.assertEqual(STATE["check_args"]["frozen"][0], ("2026-01-28", "Example Co"))
+
+	def test_the_second_make_takes_row_locks_and_sees_the_first(self):
+		self.certify("PAY-1")
+		STATE["locked_reads"].clear()
+		# this request loaded the application before the other one committed its invoice
+		stale = FakeApp(STATE["apps"]["PAY-1"], sales_invoice=None)
+		with self.assertRaises(invoicing.NotMade):
+			invoicing.make_invoice(stale)
+		self.assertIn(("Pay Application", "PAY-1"), STATE["locked_reads"])
+		self.assertIn(("Sales Invoice", "SINV-0001"), STATE["locked_reads"])
+
+	def test_an_amended_invoice_is_the_applications_invoice(self):
+		self.certify("PAY-1")
+		STATE["invoices"]["SINV-0001"]["docstatus"] = 2
+		STATE["invoices"]["SINV-0001-1"] = {"docstatus": 1, "amended_from": "SINV-0001"}  # no link: no_copy
+		app = STATE["apps"]["PAY-1"]
+		self.assertEqual(invoicing.live_invoice(app), "SINV-0001-1")
+		with self.assertRaises(Thrown) as caught:
+			invoicing.guard_cancel(app)
+		self.assertIn("SINV-0001-1", str(caught.exception))
+
+	def test_a_return_is_never_the_applications_invoice(self):
+		STATE["invoices"]["SINV-0007"] = {"docstatus": 1, "custom_pay_application": "PAY-1", "is_return": 1}
+		self.assertIsNone(invoicing.live_invoice(STATE["apps"]["PAY-1"]))
+
+	def test_no_link_column_yet_is_not_an_error(self):
+		STATE["has_column"] = False
+		STATE["invoices"]["SINV-0007"] = {"docstatus": 0, "custom_pay_application": "PAY-1"}
+		self.assertIsNone(invoicing.live_invoice(STATE["apps"]["PAY-1"]))
+		invoicing.guard_cancel(STATE["apps"]["PAY-1"])
 
 	def test_a_second_invoice_is_refused(self):
 		self.certify("PAY-1")
@@ -635,6 +764,8 @@ class InvoiceGlue(unittest.TestCase):
 		with self.assertRaises(Thrown) as caught:
 			invoicing.guard_cancel(STATE["apps"]["PAY-1"])
 		self.assertIn("SINV-0001", str(caught.exception))
+		self.assertIn("cancels the invoice first", str(caught.exception))
+		self.assertIn("A credit note does not release it", str(caught.exception))
 		self.assertEqual(STATE["deleted"], [])
 
 	def test_a_canceled_invoice_never_blocks(self):
@@ -651,14 +782,27 @@ class InvoiceGlue(unittest.TestCase):
 
 	def test_settings_refuse_an_unusable_account(self):
 		doc = settings_mod.ProgressBillingSettings(
-			progress_billing_enabled=1, retainage_receivable_account="1320 - Retainage - EX"
+			progress_billing_enabled=1,
+			retainage_receivable_account="1320 - Retainage - EX",
+			cpa_confirmed_by="Example CPA",
+			cpa_confirmed_on="2026-12-01",
 		)
 		doc.validate()
 		STATE["accounts"]["1320 - Retainage - EX"]["account_type"] = "Receivable"
 		with self.assertRaises(Thrown):
 			doc.validate()
-		settings_mod.ProgressBillingSettings(progress_billing_enabled=1).validate()  # warns, saves
+		settings_mod.ProgressBillingSettings(
+			progress_billing_enabled=1, cpa_confirmed_by="Example CPA", cpa_confirmed_on="2026-12-01"
+		).validate()  # no account yet: warns, saves
 		self.assertIn("no Retainage Receivable account", STATE["messages"][-1])
+
+	def test_settings_refuse_the_switch_without_the_cpa(self):
+		with self.assertRaises(Thrown) as caught:
+			settings_mod.ProgressBillingSettings(
+				progress_billing_enabled=1, cpa_confirmed_by="Example CPA"
+			).validate()
+		self.assertIn("WI-036", str(caught.exception))
+		settings_mod.ProgressBillingSettings(progress_billing_enabled=0).validate()  # off: nothing asked
 
 
 # ---------------------------------------------------------------------------------------------- the wiring
@@ -706,6 +850,7 @@ class Wiring(unittest.TestCase):
 		self.assertEqual(
 			(link["fieldtype"], link["options"], link["read_only"]), ("Link", "Pay Application", 1)
 		)
+		self.assertEqual(link["no_copy"], 1)  # never carried onto a return, a duplicate or an amendment
 		pa = json.loads(
 			(ROOT / "estimating/doctype/pay_application/pay_application.json").read_text(encoding="utf-8")
 		)

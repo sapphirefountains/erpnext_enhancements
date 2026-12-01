@@ -11,7 +11,12 @@
   "progress_billing_enabled",
   "retainage_receivable_account",
   "column_break_invoicing",
-  "invoicing_note"
+  "invoicing_note",
+  "section_cpa",
+  "cpa_confirmed_by",
+  "cpa_confirmed_on",
+  "column_break_cpa",
+  "cpa_note"
  ],
  "fields": [
   {
@@ -21,7 +26,7 @@
   },
   {
    "default": "0",
-   "description": "When ticked, certifying a pay application makes a draft Sales Invoice for it. Unticked, certifying does nothing to the ledger.",
+   "description": "When ticked, certifying a pay application makes a draft Sales Invoice for it. Unticked, certifying does nothing to the ledger. Needs the CPA's confirmation below first.",
    "fieldname": "progress_billing_enabled",
    "fieldtype": "Check",
    "label": "Make a Sales Invoice when a pay application is certified"
@@ -42,6 +47,32 @@
    "fieldtype": "HTML",
    "label": "How the invoice is built",
    "options": "<p class=\"text-muted small\">One <b>draft</b> invoice per certified application, for accounting to review and submit. One line per schedule-of-values line that moved (this period's work plus the change in stored materials), the change in retainage as a charge row against the account here, and any retainage released as a charge row back out of it. No sales tax rows. A short certification still invoices the whole amount due: the shortfall stays receivable.</p>"
+  },
+  {
+   "description": "Turning progress billing on settles that its invoices carry no sales tax, which is WI-036's question for the CPA. The switch cannot be ticked until who confirmed it, and when, are recorded here.",
+   "fieldname": "section_cpa",
+   "fieldtype": "Section Break",
+   "label": "CPA Confirmation"
+  },
+  {
+   "description": "The CPA who confirmed that progress invoices carry no sales tax (build work: use tax is a cost inside the estimate) and the retainage treatment.",
+   "fieldname": "cpa_confirmed_by",
+   "fieldtype": "Data",
+   "label": "Confirmed By"
+  },
+  {
+   "fieldname": "cpa_confirmed_on",
+   "fieldtype": "Date",
+   "label": "Confirmed On"
+  },
+  {
+   "fieldname": "column_break_cpa",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cpa_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Confirmed"
   }
  ],
  "index_web_pages_for_search": 0,

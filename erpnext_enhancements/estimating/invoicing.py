@@ -9,6 +9,11 @@ builds the ERPNext document from it and keeps the two records tied together.
 
 The rules, and why:
 
+* **The switch needs the CPA first.** Turning it on settles "no sales tax on a progress invoice"
+  (WI-036), so the settings refuse it, and :func:`enabled` reads off, until the CPA's confirmation is
+  recorded.
+* **Dated the day the period ends**, so revenue lands in the month the WIP Schedule counts it billed;
+  today instead when ERPNext says that day is closed to Sales Invoices (:func:`posting_date_for`).
 * **A draft, never submitted.** Accounting reviews the invoice and submits it herself. (The concept
   page said "creates and submits"; the draft is the safer reading for a ledger nobody has run yet.)
 * **Certifying never fails because of the invoice.** An unset or unusable Retainage Receivable
@@ -55,8 +60,27 @@ class NotMade(Exception):
 
 
 def enabled():
-	# A Check reads 1 when ticked; an unsaved Single reads None or 0. Nothing else counts as on.
-	return frappe.db.get_single_value(SETTINGS, "progress_billing_enabled") in (1, "1")
+	"""On only when the switch is ticked AND the CPA's confirmation is recorded. The form refuses the
+	switch without it; this holds the same rule for a value written any other way. A Check reads 1 when
+	ticked; an unsaved Single reads None or 0, and nothing else counts as on."""
+	if frappe.db.get_single_value(SETTINGS, "progress_billing_enabled") not in (1, "1"):
+		return False
+	return not cpa_problem(
+		frappe.db.get_single_value(SETTINGS, "cpa_confirmed_by"),
+		frappe.db.get_single_value(SETTINGS, "cpa_confirmed_on"),
+	)
+
+
+def cpa_problem(confirmed_by, confirmed_on):
+	"""Why the switch may not be on yet, or None. Turning it on settles "no sales tax on a progress
+	invoice", which is WI-036's question for the CPA, so the CPA's confirmation is recorded first (the
+	same fields WIP Accounting Settings uses)."""
+	if not confirmed_on or not (confirmed_by or "").strip():
+		return _(
+			"Record the CPA's confirmation (who and when) in Progress Billing Settings first: turning this on "
+			"settles that progress invoices carry no sales tax, which is WI-036's question for the CPA."
+		)
+	return None
 
 
 def retainage_account():
@@ -103,20 +127,82 @@ def account_problem(account, company):
 # ------------------------------------------------------------------------------------- the link
 
 
-def live_invoice(app):
-	"""The application's Sales Invoice that is not canceled (draft or submitted), or None."""
-	name = app.get("sales_invoice")
-	if name and frappe.db.get_value("Sales Invoice", name, "docstatus") in (0, 1):
-		return name
-	# An amended invoice keeps the link (the field is copied), and is the application's invoice now. The
-	# column ships in this app's fixtures with this code, and only our own doctype's hooks read it.
+def live_invoice(app, for_update=False):
+	"""The application's Sales Invoice that is not canceled (draft or submitted), or None.
+
+	The one ``sales_invoice`` names, or the amendment that replaced it when accounting canceled and
+	amended it (``custom_pay_application`` is ``no_copy``, so an amendment, a return or a duplicate never
+	carries the link; the amendment is found by ``amended_from``). ``for_update`` reads with row locks,
+	which also read the latest committed rows rather than the transaction's snapshot: Make Sales Invoice
+	pressed twice at once then makes one invoice, not two.
+	"""
+	name = (
+		frappe.db.get_value("Pay Application", app.name, "sales_invoice", for_update=True)
+		if for_update
+		else app.get("sales_invoice")
+	)
+	for _hop in range(10):  # an amendment chain: SINV-1, SINV-1-1, SINV-1-2 ...
+		if not name:
+			break
+		if frappe.db.get_value("Sales Invoice", name, "docstatus", for_update=for_update) in (0, 1):
+			return name
+		# Never a locking read: amended_from is not indexed, and FOR UPDATE on it would lock the table.
+		name = frappe.db.get_value("Sales Invoice", {"amended_from": name}, "name", order_by=None)
+	# An invoice made with the link whose name never reached the application. Guarded: this runs on every
+	# Pay Application cancel, switch on or off, and the column is a fixture's.
+	if not frappe.db.has_column("Sales Invoice", LINK_FIELD):
+		return None
 	rows = frappe.get_all(
 		"Sales Invoice",
-		filters={LINK_FIELD: app.name, "docstatus": ["<", 2]},
+		filters={LINK_FIELD: app.name, "docstatus": ["<", 2], "is_return": 0},
 		pluck="name",
 		limit=1,
 	)
 	return rows[0] if rows else None
+
+
+def posting_date_for(period_to, company):
+	"""``(date, note)``: the invoice is dated the day the application's period ends, so its revenue
+	lands in the month the WIP Schedule counts it billed (the latest certified application whose
+	``period_to`` is on or before the date). When that day is already closed to Sales Invoices (a closed
+	Accounting Period, the company's frozen-till date, a Period Closing Voucher, or no fiscal year), it is
+	dated today and the note says why. ERPNext's own checks decide "closed", not a copy of them."""
+	today = nowdate()
+	if not period_to:
+		return today, None
+	reason = closed_reason(str(period_to)[:10], company)
+	if not reason:
+		return str(period_to)[:10], None
+	return today, _("Dated today, not {0}, the end of the period: {1}").format(str(period_to)[:10], reason)
+
+
+def closed_reason(date, company):
+	"""Why ``date`` is closed to a Sales Invoice of ``company``, or None. Calls ERPNext's validators and
+	drops the red messages they queue: here a refusal is an answer, not an error."""
+	from erpnext.accounts.doctype.accounting_period.accounting_period import (
+		validate_accounting_period_on_doc_save,
+	)
+	from erpnext.accounts.general_ledger import check_freezing_date, validate_against_pcv
+	from erpnext.accounts.utils import get_fiscal_year
+
+	checks = (
+		lambda: get_fiscal_year(date, company=company),
+		lambda: validate_accounting_period_on_doc_save(
+			frappe._dict(doctype="Sales Invoice", company=company, posting_date=date)
+		),
+		lambda: check_freezing_date(date, company),
+		lambda: validate_against_pcv(False, date, company),
+	)
+	messages = _message_log()
+	for check in checks:
+		mark = len(messages) if messages is not None else None
+		try:
+			check()
+		except Exception as e:
+			if mark is not None:
+				del messages[mark:]
+			return frappe.utils.strip_html(str(e)) or e.__class__.__name__
+	return None
 
 
 # ------------------------------------------------------------------------------------- the plan
@@ -195,13 +281,17 @@ def build_invoice(app, plan, account, company):
 		)
 	item = frappe.db.get_value("Item", seed.SCOPE_ITEM, ["stock_uom"], as_dict=True)
 	si = frappe.new_doc("Sales Invoice")
+	posting_date, date_note = posting_date_for(app.period_to, company)
+	remarks = _remarks(app, plan) + (" " + date_note if date_note else "")
 	si.update(
 		{
 			"customer": app.customer,
 			"company": company,
-			"posting_date": nowdate(),
+			"posting_date": posting_date,
+			# Kept as given: without it ERPNext dates every invoice today (validate_posting_time).
+			"set_posting_time": 1,
 			"project": app.project,
-			"remarks": _remarks(app, plan),
+			"remarks": remarks,
 			# The G702's cents are the invoice's: never rounded to a whole currency unit.
 			"disable_rounded_total": 1,
 			# The schedule's values are the price: a selling Pricing Rule never reprices them.
@@ -317,7 +407,7 @@ def make_invoice(app, automatic=False):
 		raise NotMade(_("Certify the application first."))
 	if not enabled():
 		raise NotMade(_("Progress billing is off (Progress Billing Settings)."))
-	existing = live_invoice(app)
+	existing = live_invoice(app, for_update=True)
 	if existing:
 		raise NotMade(_("Application {0} already has Sales Invoice {1}.").format(app.name, existing))
 	company = frappe.db.get_value("Schedule of Values", app.schedule_of_values, "company")
@@ -405,8 +495,9 @@ def guard_cancel(app):
 	if name and frappe.db.get_value("Sales Invoice", name, "docstatus") == 1:
 		frappe.throw(
 			_(
-				"Sales Invoice {0} for this application has been submitted. Accounting cancels it (or issues a "
-				"credit note) before the application can be canceled."
+				"Sales Invoice {0} for this application has been submitted. Accounting cancels the invoice first; "
+				"then the application can be canceled. (A credit note does not release it: the invoice stays "
+				"submitted.)"
 			).format(name),
 			title=_("Invoice submitted"),
 		)

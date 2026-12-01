@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Progress Billing Settings** `progress_billing_enabled`, which ships **off**: until someone ticks
   it, certifying does exactly what it did before. The arithmetic is `estimating/invoice_math.py`
   (no frappe), the document is built by `estimating/invoicing.py`.
+  - **The switch needs the CPA's confirmation first.** Turning it on settles that progress invoices
+    carry no sales tax, which is WI-036's open question, so the settings refuse the switch until
+    **Confirmed By** and **Confirmed On** are filled (the same CPA Confirmation fields as WIP
+    Accounting Settings, plus **What Was Confirmed**). The invoice code holds the same rule for a
+    value written any other way.
   - **The invoice is gross, with retainage to its own account** (the 2026-11-04 concept page). One
     line per schedule-of-values line that moved, on the EST-SCOPE item at qty 1: G now less G on the
     previous application, which is this period's work plus the change in stored material, into
@@ -33,8 +38,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     from the lines up and from the G702 down, and any difference refuses the invoice.
   - **A draft, for accounting to review and submit.** It links back both ways: the application's new
     read-only `sales_invoice`, and the invoice's `project` plus a new read-only Link
-    `custom_pay_application` (fixtures). Remarks name the application, its number and period, and
-    any shortfall.
+    `custom_pay_application` (fixtures, `no_copy`: a return, a duplicate or an amendment never
+    carries it; an amendment of the invoice is found by `amended_from` and a return never counts).
+    Remarks name the application, its number and period, and any shortfall.
+  - **Dated the day the application's period ends**, so the revenue lands in the month the WIP
+    Schedule (#1532) counts it billed: a November application certified on December 5 is November
+    revenue. When that day is closed to Sales Invoices it is dated today and the remarks say why.
+    "Closed" is ERPNext's own answer, called rather than copied: a closed Accounting Period for Sales
+    Invoice, the company's frozen-till date, a Period Closing Voucher, or no fiscal year (the red
+    messages those checks queue are dropped, since a refusal is an answer there). `set_posting_time`
+    is set, or ERPNext's `validate_posting_time` dates every invoice today.
   - **Certifying never fails because of the invoice.** An unset or unusable Retainage Receivable
     account, a negative total, a total that disagrees with the G702, or anything ERPNext refuses
     leaves the application certified, says why on screen and on its timeline, and leaves nothing
@@ -43,7 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     one is the certification's consequence and does not). A second live invoice is refused by name.
   - **Canceling the application** deletes its invoice while that is a draft (the application's Link
     is cleared first, or `delete_doc`'s link check would refuse it), and is refused, naming the
-    invoice, once accounting has submitted it. Deleting the draft invoice by hand clears the
+    invoice, once accounting has submitted it, until accounting cancels the invoice (a credit note
+    leaves it submitted). The lookup of the link column runs on every cancel, so it is guarded by
+    `has_column`. **Make Sales Invoice** reads the application and its invoice with row locks, by
+    name, so two people pressing it at once make one invoice. Deleting the draft invoice by hand clears the
     application's Link too (Sales Invoice `on_trash`), so another can be made.
   - **The Retainage Receivable account is picked by hand, never created.** Prod has one receivable
     account and no retainage account; finance creates it. It must be an Asset ledger account of the

@@ -170,8 +170,10 @@ schedule. A release's invoice is B8's (below); sales tax is unchanged until the 
 ### The Sales Invoice (B8)
 
 Behind **Progress Billing Settings** (a Single in this module): `progress_billing_enabled`, off by
-default, and the **Retainage Receivable account**, picked by hand. While the switch is off,
-certifying does nothing to the ledger. When it is on, certifying makes **one draft Sales Invoice**
+default, and the **Retainage Receivable account**, picked by hand. The switch is refused until the
+**CPA's confirmation** (who, when, what) is recorded on the same page, the fields WIP Accounting
+Settings uses: turning it on settles that progress invoices carry no sales tax, which is WI-036's
+question. While the switch is off, certifying does nothing to the ledger. When it is on, certifying makes **one draft Sales Invoice**
 per application, for accounting to review and submit ([`invoicing.py`](invoicing.py), arithmetic in
 [`invoice_math.py`](invoice_math.py), no frappe):
 
@@ -187,6 +189,12 @@ grand total        = change in line 6 = line 8 - shortfall carried forward (0 wh
   the dispute would be billed twice. The total is checked both ways, in cents, before and after the
   insert; a difference refuses the invoice.
 - **A pure release** is one 0-rate EST-SCOPE line plus the release row (an invoice needs a line).
+- **Dated the day the period ends** (`period_to`), so the revenue lands in the month the WIP Schedule
+  counts it billed (the latest certified application with `period_to` on or before the date). When
+  that day is closed to Sales Invoices (a closed Accounting Period, the company's frozen-till date, a
+  Period Closing Voucher, no fiscal year: ERPNext's own checks, called, not copied), it is dated today
+  and the remarks say why. `set_posting_time` keeps the date; without it ERPNext dates every invoice
+  today.
 - **Certifying never fails because of the invoice.** No account, an unusable one, a negative total or
   an ERPNext refusal leaves the application certified, says why (screen and timeline), and rolls the
   attempt back to a savepoint. **Create > Sales Invoice** on the certified application retries
@@ -198,10 +206,15 @@ grand total        = change in line 6 = line 8 - shortfall carried forward (0 wh
   because validate copies the customer's template in. Prices are pinned (`ignore_pricing_rule`,
   `price_list_rate` = rate, the 0 EST-SCOPE list price) and rounding is off.
 - **Links both ways**: Pay Application `sales_invoice` (read-only) and Sales Invoice
-  `custom_pay_application` (read-only, copied onto an amended invoice, which then counts as the
-  application's invoice).
+  `custom_pay_application` (read-only, `no_copy`, so a return, a duplicate or an amendment never
+  carries it). An amendment of the application's invoice is found by `amended_from` and counts as its
+  invoice; a return never does. Make Sales Invoice reads the application and its invoice with row
+  locks (by name only: a locking read on an unindexed column locks the table), so two people pressing
+  it at once make one invoice.
 - **Cancel**: a draft invoice is deleted with the application (its Link cleared first); a submitted
-  one refuses the cancel, by name. Deleting the draft by hand clears the application's Link
+  one refuses the cancel, by name, until accounting cancels it (a credit note leaves it submitted, so
+  it does not release the application). The link-column lookup is guarded by `has_column`, since it
+  runs on every cancel, switch on or off. Deleting the draft by hand clears the application's Link
   (Sales Invoice `on_trash`). The Desk's "cancel linked documents too" dialog can cancel a submitted
   invoice before its application; that takes Sales Invoice cancel permission and is accounting's call.
 

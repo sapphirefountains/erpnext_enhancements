@@ -38098,7 +38098,7 @@
   "mandatory_depends_on": null,
   "module": "ERPNext Enhancements",
   "name": "Sales Invoice-custom_pay_application",
-  "no_copy": 0,
+  "no_copy": 1,
   "non_negative": 0,
   "options": "Pay Application",
   "permlevel": 0,

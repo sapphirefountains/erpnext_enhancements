@@ -217,6 +217,9 @@ def setUpModule():
 		def table_exists(self, doctype):
 			return True
 
+		def has_column(self, doctype, column):
+			return True
+
 		def sql(self, query, values=None, **k):
 			return SQL["billed"]
 
