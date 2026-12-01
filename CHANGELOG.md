@@ -265,6 +265,8 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
   - grants only, the binding guard, the rename guard, the one grant function and its refusals, and the
     keyed print view.
 - **`test_customer_portal_polish`** expects My Account first in the nav bar.
+- **`test_training_compliance`**: the customer leaderboard fixture gives its two clients Portal Access Grants, which
+  is now what ties a login to its Customer.
 
 ## [1.864.1] - 2026-12-01
 
