@@ -155,7 +155,9 @@ script does not wait for a dump from either. Production has one site.
 - That leaves about 5.6 GB of room before deploys begin to refuse. Free space fell by about 4 GB
   on the day of the 16.60 upgrade alone, so watch it.
 - **When a deploy refuses for disk, grow the VM's disk or lower `KEEP` in the script. Never skip
-  the backup** and never remove the step: the refusal is the backup doing its job.
+  the backup** and never remove the step: the refusal is the backup doing its job. How to grow
+  it: "Runbook: disk space on the production VM", below. A daily check warns before it comes to
+  this.
 - To measure again once the script is live: `time bash apps/erpnext_enhancements/infra/bench_update.sh backup`
   as `frappe` in the bench. It prints each file's size, keeps the backup among the three, and writes
   only into its own private directory. Do not point `bench backup` at `/tmp` or another shared
@@ -437,6 +439,154 @@ site's backup encryption key (read at frappe v16.60.2, `frappe/commands/site.py:
   copy with it, as protected as the dump.
 
 **IAM**: Cloud Build SA is granted `iap.tunnelResourceAccessor` role for IAP SSH. Trigger configs reference YAML paths via `cloudbuild_deploy_yaml_path` / `cloudbuild_upstream_yaml_path` variables.
+
+#### Runbook: disk space on the production VM
+
+**The two disks.** Both are Balanced persistent disks in `us-east4-a`, on the snapshot schedule
+`prod-vm-snapshots` (daily at 05:00 UTC, kept 7 days, stored in the `us` multi-region).
+
+| Disk | Size (2026-11-30) | Mounted at | Holds |
+|---|---|---|---|
+| `prod-erpnext-boot-east4` | 50 GB | `/` | Debian, `/home/frappe/frappe-bench` (apps, `env/`, node_modules, built assets, `logs/`), the pre-migrate backups, `/tmp` (MariaDB's `tmpdir`), `/var/log`, apt's cache |
+| `prod-erpnext-data-east4` | 200 GB | `/data` | MariaDB (`@@datadir` is `/data/mysql/`, about 5.8 GB on 2026-11-30), and `/data/frappe-sites`, which the bench's `sites/` links to: the site folder, its uploaded files, its scheduled backups and the built assets |
+
+**The boot disk is the one that fills.** It had 14 GB free on 2026-11-23 and 9.7 GB on 2026-11-30,
+after the 16.60 and 16.61 updates; each Frappe/ERPNext upgrade has cost it a few GB. Deploys refuse
+once it falls below twice the newest pre-migrate backup plus 5 GB (about 6.4 GB; see the runbook
+above). The data disk had about 178 GB free.
+
+**Terraform does not own these disks or their snapshot schedule.** `prod.tfvars` attaches both by
+self-link (`boot_disk_source_attach`, `data_disk_source_attach`), so the compute-vm module creates
+no `google_compute_disk` for them, and `vm_boot_disk_size` / `vm_data_disk_size` never reach them.
+Their size is a fact about GCP, not about this repository: growing one with `gcloud` makes no
+Terraform drift, and no `.tf` change goes with it. `gcloud compute disks list --project
+erpnext-465317` shows the current sizes. Update the table above and `docs/GCP_SETUP.md` when one
+changes.
+
+**Watching it.** `erpnext_enhancements.utils.disk_space.check_disk_space` runs daily. When a
+filesystem the site needs has less than 15 GiB or 10% free, whichever is larger, or under 5% of
+its inodes, it writes an Error Log row titled *Disk space low on the server*, and the `Error Log`
+Notification emails it to the *Error Log Recipient* role. It repeats daily while the disk stays
+low.
+- **The disk that holds the pre-migrate backups has a second rule:** this script's own refusal
+  point plus 5 GiB. The refusal point is twice the newest kept run plus `PRE_MIGRATE_MIN_FREE_MB`,
+  read from the same directory, `PRE_MIGRATE_BACKUP_DIR` included. The alert names that point and
+  says when deploys already refuse.
+- **Why 15 GiB and not 10.** One upgrade took about 4 GB, so a 10 GiB alert could arrive on the
+  same day deploys began refusing.
+- **Changing the general rule,** live, with no deploy:
+  `bench --site <site> set-config disk_space_alert_min_free_gib 20` (or
+  `disk_space_alert_min_free_percent`). The deploy rule cannot be lowered. To see what it measures, as `frappe` in the bench:
+`bench --site <site> execute erpnext_enhancements.utils.disk_space.check_disk_space`.
+
+**The Ops Agent is installed but cannot send anything (found 2026-11-30).**
+- **How it got there.** A console-made VM Manager policy installed it:
+  `goog-ops-agent-v2-template-1-7-0`, which targets VMs labeled `goog-ops-agent-policy`.
+- **Why it fails.** The VM's service account (`tf-vm-production-erpnext-stand@…`, made by the
+  compute-vm module) holds no project roles. So every metric and log write is refused with
+  `PermissionDenied`, and the agent logs each refusal, with a stack trace, to syslog and the
+  journal. Those were the largest growing files on the boot disk.
+- **The fix (Nik chose it on 2026-11-30: keep the agent, make it work, no per-process metrics).**
+  - `iam.tf` (`compute_vm_observability`) grants that service account `roles/logging.logWriter` and
+    `roles/monitoring.metricWriter`, the pair the Ops Agent documents and `mig.tf` grants the MIG's
+    account. `prod.tfvars` turns it on (`grant_vm_observability_roles`). The VM already has the
+    `cloud-platform` scope.
+  - `configs/ops-agent.yaml` is installed as `/etc/google-cloud-ops-agent/config.yaml`. It
+    redefines the built-in `metrics_filter` processor to exclude `agent.googleapis.com/processes/*`,
+    one series per process per metric and by far the largest share of the billable volume.
+    Everything else stays at the agent's defaults. `startup_script.sh` installs it on every boot
+    when it differs, and rolls back if the agent won't start with it.
+  - What you get: disk, memory and CPU figures in Cloud Monitoring that can alert even while the
+    bench is down, and an off-VM copy of the syslog files in Cloud Logging. The agent reads
+    `/var/log/syslog` and `/var/log/messages` by default, not the journal directly: the journal
+    reaches it through rsyslog.
+  - **What else it ships, once `logWriter` lands.** `/var/log/syslog` carries the stdout and
+    stderr of the bench's units, the web tier and socketio included, so Python tracebacks, and
+    whatever values they print, become readable in Cloud Logging. Anyone with log-viewer rights on
+    the project can read them (`roles/logging.viewer`, and the basic Viewer, Editor and Owner
+    roles). Review who holds those before the grant, or add a logging exclusion.
+  - What it costs: metrics are billed by volume past a free 150 MiB a month per billing account, at
+    $0.258 per MiB; logs past a free 50 GiB a month per project. Look at Billing a week after the
+    change.
+  - Applying it: only the two grants, with
+    `terraform plan -var-file=prod.tfvars -target=google_project_iam_member.compute_vm_observability`
+    first; it must say 2 to add, 0 to change, 0 to destroy. The startup-script change reaches the
+    VM's metadata at the next full apply. Until then, the config is copied by hand (the ERPNext
+    Task has the steps).
+  - **A full apply replaces all of the VM's metadata.** The compute-vm module passes `metadata`
+    to `google_compute_instance`, and that argument is authoritative. So a full apply does two
+    things:
+    - It pushes every startup-script change not yet applied.
+    - It deletes every instance metadata key set outside Terraform. On 2026-11-30 that was
+      `enable-osconfig`, which the console-made Ops Agent policy relies on, and `ssh-keys`.
+    Before any full apply, list the keys:
+    `gcloud compute instances describe production-erpnext-standard-vm --zone us-east4-a --project erpnext-465317 --format="value(metadata.items[].key)"`.
+    Then read the plan's `metadata` diff line by line. To keep a key, add it to `compute_vm.yaml`
+    first. The targeted apply of the two grants above touches no metadata.
+  - The way back: remove the label `goog-ops-agent-policy` from the VM and
+    `sudo apt-get remove google-cloud-ops-agent`.
+
+**Finding where the space went.** All read-only, as any user with `sudo`:
+
+```bash
+df -h -x tmpfs -x devtmpfs
+lsblk -f
+sudo du -xh --max-depth=1 / 2>/dev/null | sort -rh | head -20
+sudo du -xh --max-depth=2 /home/frappe 2>/dev/null | sort -rh | head -25
+sudo du -xh --max-depth=1 /var /var/log /tmp 2>/dev/null | sort -rh | head -20
+journalctl --disk-usage
+```
+
+`-x` keeps `du` on one filesystem, so `/data` is not counted under `/`.
+
+**Freeing space without growing the disk.** Each of these is safe on its own. Look at what each
+would remove before running it, and note that none can be undone:
+
+- apt's downloaded packages: `sudo apt-get clean`.
+- The systemd journal beyond a size: `sudo journalctl --vacuum-size=500M`. Nothing caps it on
+  production; a drop-in `/etc/systemd/journald.conf.d/size.conf` with `[Journal]` and
+  `SystemMaxUse=500M`, then `sudo systemctl restart systemd-journald`, keeps it there.
+- The bench's `logs/worker.log`, which no logrotate rule covers: the workers open it with `>>`
+  (`configs/systemd/`), so `sudo -u frappe truncate -s 0 /home/frappe/frappe-bench/logs/worker.log`
+  empties it safely while they run.
+- Old pre-migration copies of the site folder and database, left on the boot disk by the July 2026
+  move to this VM (about 6.6 GB on 2026-11-30). Copies like these hold credentials. Where they are
+  and how to handle them is on the ERPNext Task, not here, because this repository is public.
+  Lock them down first (reversible); delete them only as a separate step, after checking that the
+  offsite and pre-migrate backups cover them.
+- Kernels and packages nothing needs any more: `sudo apt-get autoremove --dry-run` lists them, then
+  `sudo apt-get autoremove`. Never remove the running kernel (`uname -r`).
+- The frappe user's package caches (pip, yarn, npm): `sudo -iu frappe du -sh ~/.cache ~/.npm` first.
+  They are rebuilt on demand, at the cost of slower installs during the next update.
+- **Never delete a backup to make room** without first checking that a newer one exists and has
+  reached the offsite copy. The pre-migrate backups are pruned to three by `bench_update.sh`
+  itself; lower its `KEEP` instead of deleting runs by hand.
+
+**Growing a disk: online, no downtime, and it cannot be shrunk afterwards.** Balanced PD in
+`us-east4` costs **$0.11 per GiB-month** (Cloud Billing catalog, SKU "Balanced PD Capacity in
+Virginia", read 2026-11-30): 50 GB more is $5.50 a month. Snapshots are charged on the data they
+store ($0.065 per GiB-month in `us`), not on the disk's size, so growing a disk does not change
+their cost by itself.
+
+1. Optional, before you start: a snapshot now, beside the daily ones. It is kept until you delete
+   it.
+   `gcloud compute disks snapshot prod-erpnext-boot-east4 --zone=us-east4-a --project=erpnext-465317 --snapshot-names=prod-erpnext-boot-pre-resize-YYYYMMDD --storage-location=us`
+2. Grow the disk, while the VM runs:
+   `gcloud compute disks resize prod-erpnext-boot-east4 --size=100GB --zone=us-east4-a --project=erpnext-465317`
+3. On the VM, grow the partition and the filesystem into the new space. `lsblk` shows the disk's
+   new size and whether the root partition followed. If it did not, with the names `lsblk` shows:
+   `sudo growpart /dev/<disk> <partition number>` (from the `cloud-guest-utils` package), then
+   `sudo resize2fs /dev/<root partition>`. Read the names off `lsblk` every time and never copy
+   them from here: which disk is `sda` and which is `sdb` depends on the order they were attached
+   (`startup_script.sh` works the root disk out with `findmnt -n -o SOURCE /` for the same
+   reason). The data disk carries its filesystem with no partition table (`startup_script.sh`
+   formats the whole device), so it needs only `sudo resize2fs /dev/<data disk>`; `lsblk -f`
+   confirms it.
+4. `df -h /` (or `/data`) shows the new size. Update the table above.
+
+**Adding a disk instead** is possible but not worth it here: it needs the compute-vm module's
+`attached_disks` changed and applied, a new mount and fstab entry, the snapshot schedule attached
+to it, and something moved onto it. Growing the existing disk does the same job with one command.
 
 ### 14. Spot VM Snapshot Schedule & Restore
 

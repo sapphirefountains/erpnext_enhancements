@@ -41,6 +41,11 @@ Both LBs: HTTPS termination at edge, HTTP→HTTPS redirect on port 80, Google-ma
 | Provisioning | Standard | SPOT (preemptible, delete on term) |
 | Health | HEALTHY | HEALTHY |
 
+The prod disk sizes are as of 2026-11-30. Terraform attaches those disks but does not own them,
+so a resize happens in GCP and changes no `.tf`: `gcloud compute disks list --project
+erpnext-465317` has the current sizes. How to grow one, and the daily alert that says when:
+`infra/README.md`, "Runbook: disk space on the production VM".
+
 ---
 
 ## Load Balancer Details
