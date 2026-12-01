@@ -45,7 +45,8 @@ Provisions standard Compute Engine virtual machines.
 Provisions ephemeral, cost-efficient Spot VMs. Supports two disk lifecycle strategies controlled by `reuse_existing_disks`.
 
 * **External IP Control**: Integrates the same `vm_ip_external` (falling back to `ip_external`) public/private IP toggle logic.
-* Supports customizable termination actions (`STOP` or `DELETE`).
+* Supports customizable termination actions (`spot_vm_termination_action`: `STOP`, the default, or `DELETE`). `DELETE` is how the test VM disappeared in 2026: a preemption deleted the instance and nothing recreated it. `spot_vm_provisioning_model = "STANDARD"` makes the same VM non-preemptible.
+* **Isolation for a copy of production** (`test_vm_isolation`, test state only): an EGRESS deny-all firewall rule the VM waits for, plus `bench-hold` metadata that `startup_script.sh` reads to keep the bench stopped at boot. Procedure: [docs/test-environment.md](docs/test-environment.md).
 * **Load Balancer Backend**: Controlled by `provision_spot_vm_lb_backend`. When `true`, creates an unmanaged instance group and registers the VM as a backend in the Load Balancer. When `false` (default), the VM is standalone with no LB integration.
 * **Disk Configuration**:
   * **Boot Disk**: 50GB pd-balanced, sized by `vm_boot_disk_size`, controlled by `boot_disk_auto_delete`.
@@ -601,6 +602,7 @@ to it, and something moved onto it. Growing the existing disk does the same job 
 - The spot VM always references these named "restored" disks — they are created once and stable via `lifecycle { ignore_changes = [snapshot] }`.
 - Flipping `restore_spot_vm_from_snapshot` between `true`/`false` no longer destroys disks or recreates the VM.
 - To restore from a newer snapshot: `terraform taint google_compute_disk.spot_boot_from_snapshot[0]` and `google_compute_disk.spot_data_from_snapshot[0]`.
+- To build the disks from a named snapshot instead, prod's included, pass `spot_vm_boot_snapshot` and `spot_vm_data_snapshot` for that one apply, with `-replace` on both disks. Only read when the disks are created or replaced. See [docs/test-environment.md](docs/test-environment.md).
 
 **Persistent disks**: After the one-time migration, the spot VM boots from `test-erpnext-spot-vm-boot-restored` and stores data on `test-erpnext-spot-vm-data-restored`. These disks survive VM recreation.
 

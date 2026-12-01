@@ -160,18 +160,40 @@ data "google_compute_zones" "spot_vm_available" {
 #   false → create from standard image (boot) / empty (data)
 # snapshot is ignored on subsequent applies (ignore_changes) so daily snapshots
 # don't trigger recreation. To restore from a newer snapshot, taint the disks.
+#
+# spot_vm_boot_snapshot / spot_vm_data_snapshot name a snapshot outright (prod's, to build
+# TEST as a copy of production) and switch the lookup off, so a lookup that would find
+# nothing cannot fail the plan.
+#
+# The data lookup used to match "<vm>-data-disk", the disk's name before the July 2026 move
+# to the "-restored" disks. Every snapshot taken since is of "<vm>-data-restored", so it could
+# only ever find a pre-move snapshot, which the 7-day retention deleted in July. "<vm>-data"
+# matches both names.
 data "google_compute_snapshot" "spot_boot_snapshot" {
-  count       = var.provision_spot_vm && var.restore_spot_vm_from_snapshot ? 1 : 0
+  count       = var.provision_spot_vm && var.restore_spot_vm_from_snapshot && var.spot_vm_boot_snapshot == null ? 1 : 0
   project     = module.project.project_id
   filter      = "sourceDisk eq \".*${var.spot_vm_name}-boot.*\""
   most_recent = true
 }
 
 data "google_compute_snapshot" "spot_data_snapshot" {
-  count       = var.provision_spot_vm && var.restore_spot_vm_from_snapshot && var.enable_vm_persistence ? 1 : 0
+  count       = var.provision_spot_vm && var.restore_spot_vm_from_snapshot && var.enable_vm_persistence && var.spot_vm_data_snapshot == null ? 1 : 0
   project     = module.project.project_id
-  filter      = "sourceDisk eq \".*${var.spot_vm_name}-data-disk.*\""
+  filter      = "sourceDisk eq \".*${var.spot_vm_name}-data.*\""
   most_recent = true
+}
+
+locals {
+  spot_boot_snapshot_source = (
+    !var.restore_spot_vm_from_snapshot ? null :
+    var.spot_vm_boot_snapshot != null ? var.spot_vm_boot_snapshot :
+    one(data.google_compute_snapshot.spot_boot_snapshot[*].self_link)
+  )
+  spot_data_snapshot_source = (
+    !var.restore_spot_vm_from_snapshot ? null :
+    var.spot_vm_data_snapshot != null ? var.spot_vm_data_snapshot :
+    one(data.google_compute_snapshot.spot_data_snapshot[*].self_link)
+  )
 }
 
 resource "google_compute_disk" "spot_boot_from_snapshot" {
@@ -181,7 +203,7 @@ resource "google_compute_disk" "spot_boot_from_snapshot" {
   zone     = local.spot_vm_zone
   type     = var.disk_type
   image    = var.restore_spot_vm_from_snapshot ? null : var.vm_custom_image != null ? var.vm_custom_image : "projects/debian-cloud/global/images/family/debian-12"
-  snapshot = var.restore_spot_vm_from_snapshot ? data.google_compute_snapshot.spot_boot_snapshot[0].self_link : null
+  snapshot = local.spot_boot_snapshot_source
   lifecycle {
     ignore_changes = [snapshot]
   }
@@ -193,10 +215,35 @@ resource "google_compute_disk" "spot_data_from_snapshot" {
   name     = "${var.spot_vm_name}-data-restored"
   zone     = local.spot_vm_zone
   type     = var.disk_type
-  snapshot = var.restore_spot_vm_from_snapshot ? data.google_compute_snapshot.spot_data_snapshot[0].self_link : null
+  snapshot = local.spot_data_snapshot_source
   size     = var.restore_spot_vm_from_snapshot ? null : var.vm_data_disk_size
   lifecycle {
     ignore_changes = [snapshot]
+  }
+}
+
+# --- Isolation for a TEST copy of production (var.test_vm_isolation) ---
+# Deny every outbound connection from the test VM, and log each attempt: the log is the
+# evidence that the copy reached nothing, and it names any integration the isolation script
+# missed (a destination that keeps showing up). Priority 100 beats the default allow-egress
+# rule (65535) and any allow this project adds at the usual 1000.
+resource "google_compute_firewall" "test_vm_egress_lockdown" {
+  count              = var.deployment_mode == "test" && var.provision_spot_vm && var.test_vm_isolation ? 1 : 0
+  name               = "${var.spot_vm_name}-egress-lockdown"
+  project            = module.project.project_id
+  network            = local.network_id
+  direction          = "EGRESS"
+  priority           = 100
+  destination_ranges = ["0.0.0.0/0"]
+  target_tags        = [local.test_vm_isolation_tag]
+  description        = "TEST copy of production: no outbound traffic until the isolation check passes (test_vm_isolation in test.tfvars)."
+
+  deny {
+    protocol = "all"
+  }
+
+  log_config {
+    metadata = "INCLUDE_ALL_METADATA"
   }
 }
 
@@ -278,12 +325,24 @@ locals {
   )
 
   # 2. Inject configuration keys and pre-encoded strings cleanly into templates
+  # Rendered twice. bench_hold_fail_closed decides what the bench-hold read does when the metadata
+  # server gives no clear answer: hold (the TEST copy, while it is isolated) or not (prod, and TEST
+  # once the isolation is lifted). Prod must never fail closed: a slow metadata server at boot
+  # would stop its bench until someone started it by hand.
   startup_script_raw = templatefile("${path.module}/configs/startup_script.sh", {
     packages                 = join(" ", var.startup_script_packages)
     deploy_user              = var.deploy_user
     deploy_user_sudo_command = var.deploy_user_sudo_command
+    bench_hold_fail_closed   = false
   })
   startup_script_yaml = indent(6, "\n${local.startup_script_raw}")
+  spot_startup_script_raw = templatefile("${path.module}/configs/startup_script.sh", {
+    packages                 = join(" ", var.startup_script_packages)
+    deploy_user              = var.deploy_user
+    deploy_user_sudo_command = var.deploy_user_sudo_command
+    bench_hold_fail_closed   = var.test_vm_isolation
+  })
+  spot_startup_script_yaml = indent(6, "\n${local.spot_startup_script_raw}")
 
   compute_vm_config = yamldecode(templatefile("${path.module}/configs/compute_vm.yaml", {
     compute_machine_type    = var.compute_machine_type
@@ -310,7 +369,7 @@ locals {
     spot_machine_type                  = var.spot_machine_type
     spot_vm_name                       = var.spot_vm_name
     nat_ip_resolved                    = var.enable_spot_public_ip ? "true" : "null"
-    vm_network_tags                    = jsonencode(var.spot_vm_network_tags)
+    vm_network_tags                    = jsonencode(local.spot_vm_tags)
     network                            = local.network_id
     subnetwork                         = local.spot_vm_subnet
     attached_disks_json                = jsonencode(local.spot_vm_attached_disks)
@@ -320,14 +379,21 @@ locals {
     boot_disk_source_attach            = var.provision_spot_vm ? "projects/${module.project.project_id}/zones/${local.spot_vm_zone}/disks/${google_compute_disk.spot_boot_from_snapshot[0].name}" : ""
     vm_boot_disk_image                 = var.vm_custom_image != null ? var.vm_custom_image : "projects/debian-cloud/global/images/family/debian-12"
     enable_startup_script              = var.enable_startup_script
-    startup_script                     = var.enable_startup_script ? local.startup_script_yaml : ""
+    startup_script                     = var.enable_startup_script ? local.spot_startup_script_yaml : ""
     boot_disk_type                     = var.disk_type
     spot_vm_labels_json                = jsonencode(var.spot_vm_labels)
     enable_spot_vm_snapshot_schedule   = coalesce(var.enable_spot_vm_snapshot_schedule, false)
     snapshot_schedule_start_time       = var.snapshot_schedule_start_time
     snapshot_schedule_retention_days   = var.snapshot_schedule_retention_days
     snapshot_schedule_storage_location = var.snapshot_schedule_storage_location
+    spot_vm_termination_action         = var.spot_vm_termination_action
+    bench_hold                         = var.test_vm_isolation
   }))
+
+  # The tag the egress lockdown targets. Only the test VM ever carries it, and only while
+  # test_vm_isolation is on, so the rule cannot reach prod however it is applied.
+  test_vm_isolation_tag = "${var.spot_vm_name}-isolated"
+  spot_vm_tags          = concat(var.spot_vm_network_tags, var.test_vm_isolation ? [local.test_vm_isolation_tag] : [])
 }
 
 module "compute_vm" {
@@ -386,9 +452,12 @@ module "spot_vm" {
   snapshot_schedules = try(each.value.snapshot_schedules, {})
 
   scheduling_config = {
-    provisioning_model = "SPOT"
+    provisioning_model = var.spot_vm_provisioning_model
     termination_action = try(each.value.termination_action, null)
   }
+
+  # A copy of production must not boot before its egress lockdown exists.
+  depends_on = [google_compute_firewall.test_vm_egress_lockdown]
 }
 
 # ============================================================================
