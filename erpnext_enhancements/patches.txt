@@ -1754,6 +1754,14 @@ erpnext_enhancements.patches.grant_project_revenue_visibility
 # (the QuickBooks Invoice Total Check report, _latest_raw_payload). Online ALTER (INPLACE, LOCK=NONE), lock wait cut to
 # 60 s, skipped when the index exists, and it never raises: a failure is logged and the deploy carries on.
 erpnext_enhancements.patches.add_raw_payload_lookup_index
+# v1.856.0 -- project_shelf: the Project Shelf becomes a set of locations (TASK-2026-03331, ER-2026-1360793). Creates
+# Warehouse.custom_project_shelf (Check, create_custom_fields, is_system_generated); a location ticked, or any location
+# under a ticked group, is part of the shelf. While NO warehouse carries the tick it sets it (db.set_value, no modified)
+# on the warehouse Inventory Scanner Settings.project_shelf_warehouse names and on every enabled group whose name starts
+# "Project Shelf" in that company, unless project_shelf_rules.flag_problem refuses one. On production on 2026-12-01: Project
+# Shelf - SF, Project Shelf 1 - SF, Project Shelf 2 - SF. No stock, ledger, GL or tag is written. Then prints (read
+# only) the Putaway Rules still enabled at shelf locations: 13 at the bays on production. Never raises, safe twice.
+erpnext_enhancements.patches.add_project_shelf_locations
 # v1.858.0 -- portals step 1. Portal Settings default_portal_home /desk (which refuses Website Users, so an emailed
 # sign-in link landed customers on "not permitted") -> /my-account, only when it still points at the Desk or is blank;
 # and ERPNext's eleven stock Customer/Supplier portal menu rows unticked (kept, so sync_menu re-adds nothing). The pages
