@@ -168,6 +168,20 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
     keyed print view.
 - **`test_customer_portal_polish`** expects My Account first in the nav bar.
 
+## [1.864.1] - 2026-12-01
+
+### Fixed
+- **The TEST rebuild procedure pointed at a branch that no longer matters.**
+  `infra/docs/test-environment.md` step 1 still said to check out PR #1537's branch, and to hold off
+  on `infra-test-apply` until that PR merged. #1537 merged as v1.862.0, and GitHub may delete the
+  branch. Step 1 now applies from an up-to-date `main`. Step 6 takes the isolation script from
+  `main` too.
+  - **The trigger warning stays, and now says why.** `infra-test-apply` runs a plain
+    `terraform apply -var-file=test.tfvars`. It cannot pass prod's snapshot names or the
+    `-replace` flags, so it would reattach the old July test disks, or fail looking up a snapshot,
+    instead of building TEST from prod's snapshots. The rebuild runs from Nik's PC.
+  - Docs only; no code changes.
+
 ## [1.864.0] - 2026-12-01
 
 Frappe and ERPNext updates can now reach production on their own, on a schedule, through the one
