@@ -36,4 +36,5 @@ Carrier Tracking
 Product Fulfillment
 Estimating
 Web Store
+Platform Updates
 Portals
