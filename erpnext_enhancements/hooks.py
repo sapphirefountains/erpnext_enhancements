@@ -145,7 +145,7 @@ doctype_js = {
 	# placeholder for three releases after the builder actually shipped, so anyone
 	# who trusted the button never found the builder — it now routes to the page.
 	"Training Course": ["public/js/training/training_course.js"],
-	# v1.854.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
+	# v1.857.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
 	# file beside the form script (the doctype-folder pay_application.js), which it does not touch.
 	"Pay Application": ["public/js/estimating/pay_application_invoice.js"],
 	# training: the Evaluation form's "Record Outcome" button, which files a real
@@ -494,7 +494,7 @@ doctype_js = {
 	],
 	# stripe_payments
 	"Stripe Payments Settings": "public/js/stripe_payments/stripe_payments_settings.js",
-	# v1.854.0 -- estimating B8 adds the second file: the Desk's Cancel All dialog on a Sales Invoice leaves
+	# v1.857.0 -- estimating B8 adds the second file: the Desk's Cancel All dialog on a Sales Invoice leaves
 	# its Pay Application alone (canceling the invoice is accounting's call; the application stays certified).
 	# One key, two files: a second "Sales Invoice" key would silently replace the first.
 	"Sales Invoice": [
@@ -1707,8 +1707,16 @@ doc_events = {
 	# rename rewrites Link fields and does not reach text, so this rewrites the lines that name the
 	# renamed warehouse. It cannot raise: it must never be the reason a rename failed. The only
 	# write is to the map's own rows. See inventory_enhancements/warehouse_map_files.py.
+	#
+	# Project Shelf locations (v1.856.0): a Warehouse ticked Project Shelf (custom_project_shelf) is part of
+	# the shelf, and a ticked group brings every location under it. Shelf stock is not shop stock, so a tick
+	# on the top of the tree or on a group holding the Boneyard, the receiving location or a job site would
+	# take the shop's own stock off its books at once: validate refuses it when the tick is turned on, and refuses
+	# moving a location holding one of those places, stock or an item's bin under a ticked group.
+	# See inventory_enhancements/project_shelf.py (check_flag) and project_shelf_rules.flag_problem.
 	"Warehouse": {
 		"after_rename": "erpnext_enhancements.inventory_enhancements.warehouse_map_files.follow_warehouse_rename",
+		"validate": "erpnext_enhancements.inventory_enhancements.project_shelf.check_flag",
 	},
 	# knowledge_base (WI-080 PR 3, v1.555.0): no typed text about a DRAFT is kept outside the
 	# draft. A System Manager reads every Comment and every ToDo on the site (v16 comment.json's
@@ -1964,7 +1972,7 @@ doc_events = {
 		# Stock ticked). Without it a configured unit could leave on an invoice untested. Does nothing
 		# when Update Stock is off, or on a return.
 		"before_submit": "erpnext_enhancements.product_fulfillment.qc_gate.sales_invoice_before_submit",
-		# v1.854.0 -- estimating B8: deleting a draft invoice a pay application made clears the
+		# v1.857.0 -- estimating B8: deleting a draft invoice a pay application made clears the
 		# application's Link to it first (on_trash runs before delete_doc's link check), so accounting
 		# can delete the draft and Make Sales Invoice can make another. A no-op on any other invoice.
 		"on_trash": "erpnext_enhancements.estimating.invoicing.release_invoice_link",
@@ -3010,6 +3018,10 @@ after_install = [
 	# Only the field: the group and the setting wait for a real warehouse tree, which a fresh
 	# site does not have (the patch's own steps skip without Inventory - SF). Never raises.
 	"erpnext_enhancements.patches.add_job_sites_warehouse.install_field",
+	# Project Shelf locations (v1.856.0): Warehouse.custom_project_shelf, the tick that makes a location
+	# (or every location under a group) part of the Project Shelf. Same reason -- the patch never runs on
+	# a fresh site. Only the field: a fresh site has no shelf to tick. Never raises.
+	"erpnext_enhancements.patches.add_project_shelf_locations.install_field",
 	# portal hardening (v1.755.0): the same callable as the after_migrate entry below, so a fresh
 	# site does not serve ERPNext's stock web forms tasks, issues and addresses (or their portal
 	# menu rows) until its first migrate. ERPNext installs first, so the forms exist. Never raises.
