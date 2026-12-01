@@ -5,9 +5,9 @@ since v1.839.0 the apps sit on detached release tags, and `infra/bench_update.sh
 supported way to move them. Nik wants releases to reach production on their own, through that script,
 without anyone running it by hand.
 
-- Built in v1.859.0; ERPNext Task TASK-2026-03319.
+- Built in v1.864.0; ERPNext Task TASK-2026-03319.
 - An independent review on 2026-12-01 found seven problems that had to be fixed before switching this on. All seven are fixed (see below).
-- A second review the same day found #1531 safe to merge switched off, and listed what still had to change before switch-on. Those changes are the follow-up, v1.861.0 (its own section below).
+- A second review the same day found #1531 safe to merge switched off (it shipped in v1.864.0), and listed what still had to change before switch-on. Those changes are the follow-up, v1.868.0 (its own section below).
 - The operating runbook is [`infra/README.md`](../infra/README.md), section 13, "Automatic updates".
 
 ## Nik's picks (2026-11-30)
@@ -134,7 +134,7 @@ Cloud Scheduler (45 2 * * 2-5, America/Denver, no retries)
   check against prod as it stands. It does not check the topic or the scheduler:
   `gcloud builds triggers run` starts the trigger directly. The turn-on steps therefore also run the
   scheduler job once with the switch off, and a build must start and end SKIPPED.
-## The follow-up (v1.861.0): the second review's items
+## The follow-up (v1.868.0): the second review's items
 
 - **A. Crash loops.**
   - `state` reports each bench unit's automatic restarts (systemd's `NRestarts`) and uptime.

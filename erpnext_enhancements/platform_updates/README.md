@@ -40,7 +40,7 @@ asks permission and leaves its record. The runbook is
 | Running | A run is installing it; written before any VM is touched. One left Running after its build ended makes every later run end ATTENTION | **Retry** or **Skip** |
 | Succeeded | Installed on production and healthy. Older open records it overtakes become Skipped | — |
 | Failed | The update failed after it changed something, or a health check failed. **Nothing else installs until Retry or Skip.** A refusal before anything changed is not a failure: the record goes back to Queued or Approved | read the build log, then **Retry** or **Skip** |
-| Skipped | A person skipped it, or a newer install overtook it. Final: a run already going never undoes it, unless that run fails, which becomes Failed (v1.861.0) | — |
+| Skipped | A person skipped it, or a newer install overtook it. Final: a run already going never undoes it, unless that run fails, which becomes Failed (v1.868.0) | — |
 | Dry Run | What a manual dry run found; changes nothing and approves nothing | Approve, or a live run |
 
 A record is emailed (to `notify`) when it moves into Waiting for Approval, Succeeded or Failed, and
@@ -55,7 +55,7 @@ After each VM's update and restart, `bench_update.sh health` asks:
    the database while every page errored;
 2. a five-minute watch of the bench's systemd units: a unit that restarted itself, came up again or
    is not active at the end fails the check, and the ping and `/login` are asked again after it (a
-   crash loop answers between crashes; v1.861.0);
+   crash loop answers between crashes; v1.868.0);
 3. one hashed bundle named in `sites/assets/assets.json`: on disk (the build ran) and served by nginx;
 4. `tabInstalled Application` for both versions, which must equal the tags just installed;
 5. the Error Log for **kinds** of error (its `method`, the title) that appeared since the update

@@ -1,4 +1,4 @@
-"""Bench-free tests for the automatic Frappe/ERPNext update (infra/upstream_auto.py, v1.859.0).
+"""Bench-free tests for the automatic Frappe/ERPNext update (infra/upstream_auto.py, v1.864.0).
 
 Nothing else runs these files before a merge puts them in charge of production's upgrades, so:
 
@@ -703,7 +703,7 @@ class FakeRunner:
 			"versions": {
 				"frappe": frappe,
 				"erpnext": erpnext,
-				"erpnext_enhancements": "1.861.0",
+				"erpnext_enhancements": "1.868.0",
 				"payments": "16.0.1",
 				**self.s["code_versions"],
 			},
@@ -715,7 +715,7 @@ class FakeRunner:
 			"installed": {
 				"frappe": db[0],
 				"erpnext": db[1],
-				"erpnext_enhancements": "1.861.0",
+				"erpnext_enhancements": "1.868.0",
 				"payments": "16.0.1",
 				**self.s["db_versions"],
 			},
@@ -1356,7 +1356,7 @@ class RunTests(unittest.TestCase):
 	def test_another_apps_code_and_database_that_disagree_need_a_person(self):
 		code, last, runner = self.go(db_versions={"erpnext_enhancements": "1.849.1"})
 		self.assertEqual((code, runner.updates, runner.records), (1, [], []))
-		self.assertIn("erpnext_enhancements (code 1.861.0, database 1.849.1)", last)
+		self.assertIn("erpnext_enhancements (code 1.868.0, database 1.849.1)", last)
 		self.assertIn("Re-run app-deploy-prod", last)
 
 	def test_an_app_the_database_does_not_know_is_not_drift(self):
@@ -1765,13 +1765,13 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 	def test_state_reports_every_apps_version(self):
 		extra = self.bench / "apps" / "erpnext_enhancements" / "erpnext_enhancements"
 		extra.mkdir(parents=True)
-		(extra / "__init__.py").write_text('__version__ = "1.861.0"\n')
+		(extra / "__init__.py").write_text('__version__ = "1.868.0"\n')
 		odd = self.bench / "apps" / "Bad-Name" / "Bad-Name"
 		odd.mkdir(parents=True)
 		(odd / "__init__.py").write_text('__version__ = "1.0.0"\n')
 		bench = self.marker_lines(self.run_script("state").stdout)[0]
 		self.assertEqual(
-			bench["versions"], {"erpnext": "16.60.0", "erpnext_enhancements": "1.861.0", "frappe": "16.61.0"}
+			bench["versions"], {"erpnext": "16.60.0", "erpnext_enhancements": "1.868.0", "frappe": "16.61.0"}
 		)
 
 	def test_state_says_when_a_migrate_is_running(self):
