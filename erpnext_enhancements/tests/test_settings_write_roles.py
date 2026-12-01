@@ -66,6 +66,9 @@ REVIEWED_WRITERS = {
 	# roles (kpi_dashboards.money.REVENUE_ROLES) write it; the controller refuses the switch until the
 	# CPA confirmation and accounts are set.
 	"WIP Accounting Settings": {"Accounts Manager", "System Manager"},
+	# v1.864.0 (automatic Frappe/ERPNext updates): its switch lets production upgrade Frappe and
+	# ERPNext overnight, and its pins hold them back, so System Manager only, and nobody else reads it.
+	"Platform Update Settings": {"System Manager"},
 }
 
 SETTINGS_DIR = APP_DIR / "enhancements_core" / "doctype" / "erpnext_enhancements_settings"
