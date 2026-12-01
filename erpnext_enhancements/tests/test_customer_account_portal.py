@@ -51,6 +51,8 @@ MODULES = (
 	"erpnext_enhancements.portals.setup",
 	"erpnext_enhancements.portals.customer",
 	"erpnext_enhancements.portals.invite",
+	# Imported by www/my_account.py since portals S1; its own suite is test_supplier_portal.
+	"erpnext_enhancements.portals.supplier",
 	"erpnext_enhancements.portal_login",
 	"erpnext_enhancements.email_style",
 )
@@ -82,6 +84,7 @@ def _install_stub():
 	frappe._ = lambda text, *a, **k: text
 	frappe._dict = Dict
 	frappe.PermissionError = PermissionError
+	frappe.DoesNotExistError = LookupError
 
 	class DuplicateEntryError(Exception):
 		pass
@@ -227,6 +230,9 @@ def _install_stub():
 	utils.fmt_money = lambda amount, currency=None, **kw: f"${amount:,.2f}"
 	utils.get_url = lambda path="": "https://erp.example.com" + path
 	utils.validate_email_address = lambda email, throw=False: email if "@" in (email or "") else ""
+	# portals.supplier's imports (www/my_account.py imports it since portals S1).
+	utils.add_days = lambda date, days: date + datetime.timedelta(days=days)
+	utils.nowdate = lambda: "2026-12-01"
 	utils.now_datetime = lambda: datetime.datetime(2026, 12, 1, 12, 0)
 
 	rate_limiter = types.ModuleType("frappe.rate_limiter")
@@ -729,7 +735,14 @@ class TestAccountController(unittest.TestCase):
 		spec = importlib.util.spec_from_file_location("ee_test_my_account", APP / "www" / "my_account.py")
 		self.page = importlib.util.module_from_spec(spec)
 		spec.loader.exec_module(self.page)
-		self.page.customer = types.SimpleNamespace(account_context=lambda user: Dict(user=user))
+		self.customers = ["CUST-1"]
+		self.suppliers = []
+		self.page.customer = types.SimpleNamespace(
+			account_context=lambda user: Dict(user=user, customers=list(self.customers))
+		)
+		self.page.supplier = types.SimpleNamespace(
+			portal_suppliers=lambda user: list(self.suppliers), PAGE="/supplier"
+		)
 		frappe_stub.local.flags.redirect_location = None
 
 	def _get(self, user):
@@ -753,6 +766,28 @@ class TestAccountController(unittest.TestCase):
 		self.assertEqual(context.account.user, "buyer@example.com")
 		self.assertEqual(context.no_cache, 1)
 		self.assertEqual(self.page.no_cache, 1)
+		self.assertFalse(context.portal_also_supplier)
+
+	def test_a_supplier_only_account_goes_on_to_the_supplier_page(self):
+		# portals S1: this is the portal home, so a supplier's contact signs in here too.
+		self.customers = []
+		self.suppliers = ["SUP-1"]
+		with self.assertRaises(Redirect):
+			self._get("buyer@example.com")
+		self.assertEqual(frappe_stub.local.flags.redirect_location, "/supplier")
+
+	def test_an_account_that_is_both_stays_and_gets_the_link(self):
+		self.suppliers = ["SUP-1"]
+		context = self._get("buyer@example.com")
+		self.assertTrue(context.portal_also_supplier)
+		self.assertIn("{% if portal_also_supplier %}", _read("www/my-account.html"))
+		self.assertIn('href="/supplier"', _read("www/my-account.html"))
+
+	def test_an_account_with_neither_keeps_the_not_linked_page(self):
+		self.customers = []
+		context = self._get("buyer@example.com")
+		self.assertEqual(context.account.customers, [])
+		self.assertIsNone(frappe_stub.local.flags.redirect_location)
 
 	def test_the_page_uses_the_portal_look_and_takes_no_input(self):
 		html = _read("www/my-account.html")
@@ -809,7 +844,7 @@ class TestInvite(unittest.TestCase):
 			user=None,
 			links=[
 				Dict(link_doctype="Customer", link_name="CUST-1"),
-				Dict(link_doctype="Supplier", link_name="SUP-1"),
+				Dict(link_doctype="Address", link_name="ADDR-1"),
 			],
 		)
 		frappe_stub.state.docs[("Contact", "CONT-1")] = self.contact
@@ -849,16 +884,23 @@ class TestInvite(unittest.TestCase):
 				"problem": "",
 				"email": "pat@example.com",
 				"customers": ["Fountain Co"],
+				"suppliers": [],
 				"has_account": False,
 			},
 		)
 
 	def test_only_the_three_roles_may_invite(self):
-		for roles in ([], ["Projects Manager"], ["Customer"], ["Sales User"]):
+		for roles in ([], ["Projects Manager"], ["Customer"], ["Sales User"], ["Supplier"]):
 			frappe_stub.state.roles = roles
 			with self.subTest(roles=roles), self.assertRaises(PermissionError):
 				invite.check_invite("CONT-1")
-		self.assertEqual(invite.INVITE_ROLES, {"System Manager", "Sales Manager", "Accounts Manager"})
+		self.assertEqual(
+			invite.CUSTOMER_INVITE_ROLES, {"System Manager", "Sales Manager", "Accounts Manager"}
+		)
+		# portals S1 added Purchase Manager, for suppliers' contacts only.
+		self.assertEqual(invite.INVITE_ROLES, invite.CUSTOMER_INVITE_ROLES | {"Purchase Manager"})
+		frappe_stub.state.roles = ["Purchase Manager"]
+		self.assertIn("Only a Sales Manager, Accounts Manager or System Manager", self._problem())
 		frappe_stub.state.roles = ["Sales Manager"]
 		frappe_stub.session = types.SimpleNamespace(user="Guest")
 		with self.assertRaises(PermissionError):
@@ -877,8 +919,8 @@ class TestInvite(unittest.TestCase):
 
 	def test_refusals(self):
 		cases = []
-		self.contact.links = [Dict(link_doctype="Supplier", link_name="SUP-1")]
-		cases.append(("not linked to a customer", self._problem()))
+		self.contact.links = [Dict(link_doctype="Address", link_name="ADDR-1")]
+		cases.append(("not linked to a customer or a supplier", self._problem()))
 		self.contact.links = [Dict(link_doctype="Customer", link_name="CUST-1")]
 		self.contact.email_id = ""
 		cases.append(("no valid email", self._problem()))
@@ -911,7 +953,12 @@ class TestInvite(unittest.TestCase):
 		result = invite.invite_contact("CONT-1")
 		self.assertEqual(
 			result,
-			{"user": "pat@example.com", "email": "pat@example.com", "customers": ["Fountain Co", "Plaza Co"]},
+			{
+				"user": "pat@example.com",
+				"email": "pat@example.com",
+				"customers": ["Fountain Co", "Plaza Co"],
+				"suppliers": [],
+			},
 		)
 		# One call, on exactly this Contact: a grant per customer the confirmation listed, for this address.
 		self.assertEqual(
@@ -1297,6 +1344,22 @@ class TestAccessIsAnExplicitGrant(unittest.TestCase):
 		parties.warn_granted_link_change(doc)
 		(message,) = frappe_stub.state.msgs
 		self.assertIn("CUST-9", message)
+		self.assertIn("Invite to customer portal", message)
+		frappe_stub.state.msgs.clear()
+		# A new Supplier link names the supplier invite, which is the only thing that grants one (S1).
+		doc.links = [
+			Dict(link_doctype="Customer", link_name="CUST-1"),
+			Dict(link_doctype="Supplier", link_name="SUP-3"),
+		]
+		parties.warn_granted_link_change(doc)
+		(message,) = frappe_stub.state.msgs
+		self.assertIn("SUP-3", message)
+		self.assertIn("Invite to supplier portal", message)
+		frappe_stub.state.msgs.clear()
+		doc.links.append(Dict(link_doctype="Customer", link_name="CUST-9"))
+		parties.warn_granted_link_change(doc)
+		(message,) = frappe_stub.state.msgs
+		self.assertIn("Invite to portal", message)
 		frappe_stub.state.msgs.clear()
 		frappe_stub.state.exists = lambda doctype, filters: False  # no grant on this Contact: nothing to say
 		parties.warn_granted_link_change(doc)
@@ -2013,7 +2076,12 @@ class TestErpnextsStockReadDoor(unittest.TestCase):
 				self.assertEqual(
 					hooked[doctype], "erpnext_enhancements.portals.parties.no_stock_website_read"
 				)
-		self.assertEqual(set(parties.STOCK_WEBSITE_READ), set(hooked))
+		# The supplier's documents carry portals.stock_endpoints.deny_portal_accounts in the same dict
+		# (S1); this function covers exactly the four customer documents.
+		self.assertEqual(
+			set(parties.STOCK_WEBSITE_READ),
+			{d for d, path in hooked.items() if path.endswith(".no_stock_website_read")},
+		)
 
 
 class TestSmallerReviewItems(unittest.TestCase):

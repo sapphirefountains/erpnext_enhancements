@@ -6448,7 +6448,7 @@
   "property": "field_order",
   "property_type": "Data",
   "row_name": null,
-  "value": "[\"item_code\", \"supplier_part_no\", \"item_name\", \"column_break_3\", \"lead_time_days\", \"expected_delivery_date\", \"custom_required_by\", \"is_free_item\", \"section_break_5\", \"description\", \"item_group\", \"brand\", \"col_break1\", \"image\", \"image_view\", \"quantity_and_rate\", \"qty\", \"stock_uom\", \"col_break2\", \"uom\", \"conversion_factor\", \"stock_qty\", \"sec_break_price_list\", \"price_list_rate\", \"discount_percentage\", \"discount_amount\", \"distributed_discount_amount\", \"col_break_price_list\", \"base_price_list_rate\", \"sec_break1\", \"rate\", \"amount\", \"item_tax_template\", \"col_break3\", \"base_rate\", \"base_amount\", \"pricing_rules\", \"section_break_24\", \"net_rate\", \"net_amount\", \"column_break_27\", \"base_net_rate\", \"base_net_amount\", \"item_weight_details\", \"weight_per_unit\", \"total_weight\", \"column_break_23\", \"weight_uom\", \"warehouse_and_reference\", \"warehouse\", \"prevdoc_doctype\", \"material_request\", \"sales_order\", \"request_for_quotation\", \"col_break4\", \"material_request_item\", \"request_for_quotation_item\", \"item_tax_rate\", \"manufacture_details\", \"manufacturer\", \"column_break_15\", \"manufacturer_part_no\", \"ad_sec_break\", \"cost_center\", \"dimension_col_break\", \"project\", \"section_break_44\", \"page_break\"]"
+  "value": "[\"item_code\", \"supplier_part_no\", \"item_name\", \"column_break_3\", \"lead_time_days\", \"custom_supplier_note\", \"expected_delivery_date\", \"custom_required_by\", \"is_free_item\", \"section_break_5\", \"description\", \"item_group\", \"brand\", \"col_break1\", \"image\", \"image_view\", \"quantity_and_rate\", \"qty\", \"stock_uom\", \"col_break2\", \"uom\", \"conversion_factor\", \"stock_qty\", \"sec_break_price_list\", \"price_list_rate\", \"discount_percentage\", \"discount_amount\", \"distributed_discount_amount\", \"col_break_price_list\", \"base_price_list_rate\", \"sec_break1\", \"rate\", \"amount\", \"item_tax_template\", \"col_break3\", \"base_rate\", \"base_amount\", \"pricing_rules\", \"section_break_24\", \"net_rate\", \"net_amount\", \"column_break_27\", \"base_net_rate\", \"base_net_amount\", \"item_weight_details\", \"weight_per_unit\", \"total_weight\", \"column_break_23\", \"weight_uom\", \"warehouse_and_reference\", \"warehouse\", \"prevdoc_doctype\", \"material_request\", \"sales_order\", \"request_for_quotation\", \"col_break4\", \"material_request_item\", \"request_for_quotation_item\", \"item_tax_rate\", \"manufacture_details\", \"manufacturer\", \"column_break_15\", \"manufacturer_part_no\", \"ad_sec_break\", \"cost_center\", \"dimension_col_break\", \"project\", \"section_break_44\", \"page_break\"]"
  },
  {
   "default_value": null,
@@ -7979,5 +7979,35 @@
   "property_type": "Check",
   "row_name": null,
   "value": "1"
+ },
+ {
+  "default_value": null,
+  "doc_type": "Request for Quotation Supplier",
+  "docstatus": 0,
+  "doctype": "Property Setter",
+  "doctype_or_field": "DocField",
+  "field_name": "send_email",
+  "is_system_generated": 0,
+  "module": null,
+  "name": "Request for Quotation Supplier-send_email-default",
+  "property": "default",
+  "property_type": "Text",
+  "row_name": null,
+  "value": "0"
+ },
+ {
+  "default_value": null,
+  "doc_type": "Request for Quotation",
+  "docstatus": 0,
+  "doctype": "Property Setter",
+  "doctype_or_field": "DocField",
+  "field_name": "send_attached_files",
+  "is_system_generated": 0,
+  "module": null,
+  "name": "Request for Quotation-send_attached_files-default",
+  "property": "default",
+  "property_type": "Text",
+  "row_name": null,
+  "value": "0"
  }
 ]

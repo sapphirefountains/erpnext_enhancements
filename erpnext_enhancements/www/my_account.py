@@ -15,14 +15,16 @@ signs in with an emailed link lands here, and so does anyone who opens ``/``. Th
   without this a staff member opening the site's root would land on a customer page.
 * **A Website User** sees their own invoices, orders, visit reports and rentals
   (``portals.customer.account_context``, which scopes everything to their Customers). An account
-  linked to no Customer yet gets a page that says so and how to reach us.
+  linked to no Customer yet gets a page that says so and how to reach us, unless its Contact is
+  linked to a Supplier: then it goes on to ``/supplier`` (portals step S1), and an account that is
+  both gets a Quote Requests link here and in the nav bar.
 
 Read-only, with no form and no script, so there is nothing here to post to.
 """
 
 import frappe
 
-from erpnext_enhancements.portals import customer
+from erpnext_enhancements.portals import customer, supplier
 
 no_cache = 1
 
@@ -39,4 +41,10 @@ def get_context(context):
 	context.no_cache = 1
 	context.show_sidebar = False
 	context.account = customer.account_context(user)
+	# portals step S1: a supplier's contact signs in here too (this is the portal home). With no
+	# customer behind the account, the supplier page is the whole of it.
+	context.portal_also_supplier = bool(supplier.portal_suppliers(user))
+	if context.portal_also_supplier and not context.account.customers:
+		frappe.local.flags.redirect_location = supplier.PAGE
+		raise frappe.Redirect
 	return context

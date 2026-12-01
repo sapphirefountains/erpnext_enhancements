@@ -7,6 +7,140 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.870.0] - 2026-12-01
+
+### Added
+
+- **Supplier portal step S1: suppliers answer Requests for Quotation on `/supplier`** (new
+  `portals/supplier.py`, page `www/supplier.html` + `www/supplier.py`, plan `docs/portals/plan.md`,
+  ERPNext TASK-2026-03340 under TASK-2026-03337). Nik, 2026-12-01: replacing QuickBooks means
+  suppliers get accounts where they fill out and reply to quotation requests. A supplier's contact
+  signs in with an emailed link and sees the submitted Requests for Quotation sent to their
+  Suppliers, each marked To answer, Answered or Closed. A request opens with its lines (item, quantity and
+  unit, needed-by date, their own part number) and a form: a price on every line, an optional lead
+  time in days and note per line, an optional quote reference and "prices good until" date. Sending
+  it makes **one draft Supplier Quotation** for purchasing to review, with a bell notification to
+  whoever made the request and a comment on it. That draft is the only thing a supplier can write.
+  - **Whose requests.** C1's Portal Access Grant, scoped to the Supplier:
+    `parties.parties_for_user(user, "Supplier")` (`portal_suppliers`). Only a grant made by **Invite
+    to supplier portal** names a Supplier, its staff-made Contact must be bound to the account and
+    still link to that Supplier, and a grant for a Customer (an invite, a rental, a signed
+    agreement) never opens a Supplier, even on a Contact that links both.
+    ERPNext's own supplier pages use `Supplier.portal_users`, which this app never fills. The
+    other suppliers on a request are never read into the page. A draft, canceled, missing or
+    someone else's request gets one answer, "not found", on the page and from the endpoint.
+  - **What the answer may set.** `answer_request` (POST, rate limited, not for guests, portal
+    accounts only) reads only the per-line rate, lead time and note, the reference and the date.
+    Item, quantity, unit, warehouse, material request, cost center, project and accounting
+    dimensions come from the request's own row; company from the request; currency from the
+    supplier; pricing rules off. A rate is required on every line and must be a positive number.
+  - **Only the supplier's own price on it.** ERPNext can fill a quotation row's price-list rate from
+    figures that are not this supplier's and store the typed rate as a discount against it. Every
+    row is written with price-list rate, discount and margin at 0, and the saved quotation is
+    checked: one that comes back with any of them filled is refused and logged, never kept.
+  - **One answer per supplier per request**, drafts included, as ERPNext's own rule; the request's
+    row is locked (`SELECT ... FOR UPDATE`) while that is checked, so two clicks make one draft.
+  - **Answers close** 14 days after the request's latest needed-by date (`ANSWER_GRACE_DAYS`). The
+    page shows the date while it is open and "Closed" after; the endpoint refuses. Purchasing closes
+    a request sooner by canceling it.
+  - The page relies on erpnext v16.61.0's exception in `_get_item_details`: a Supplier Quotation
+    saved with `ignore_permissions` skips the Item permission check, which a Website User would
+    fail. If a later ERPNext drops it, answers fail loudly.
+  - The supplier's note lands in a new Custom Field, **Supplier's Note**
+    (`Supplier Quotation Item.custom_supplier_note`, after Lead Time). `bench migrate` adds the
+    column.
+- **A "new request" email replaces ERPNext's RFQ email** (`notify_new_request`, `on_submit` of a
+  Request for Quotation; template `templates/emails/portals/new_request.html`). ERPNext's own email
+  makes a supplier's account with a set-your-password link, which contradicts email-link-only
+  sign-in, and by default attaches every file on the request. Ours goes only while Portal Access
+  Settings > Invitations Open is ticked; to every enabled account granted that supplier
+  (`parties.granted_users(supplier, "Supplier")`), so somebody never invited for it gets nothing;
+  and with no sign-in key (the button opens `/supplier`, which sends a ten-minute link). It never
+  raises, so it cannot stop a submit.
+- **Invites reach suppliers' contacts** (`portals/invite.py`, `public/js/portals/contact_portal_invite.js`).
+  On a Contact linked to a Supplier the button reads **Invite to supplier portal**, and the account
+  gets the Supplier role; on one linked to both a Customer and a Supplier it reads **Invite to
+  portal** and gets both. Same Invitations Open switch and the same refusals as customer invites,
+  including ERPNext's own door (no Portal User row, no Payment Gateway Account) and a Contact made
+  by a portal account.
+  A supplier's contact can be invited by a System, Purchase or Accounts Manager (Purchase Manager is
+  new, for suppliers only); a contact of both needs a role that covers both. The invitation says
+  what a supplier gets and links a supplier-only account straight to `/supplier`. The account is
+  made through C1's one account maker, `portals.access.grant_portal_access`, with one grant per
+  Supplier, `parties=[("Supplier", s), ...]` and the new source **Supplier Invite** (added to
+  `access.SOURCES` and the Portal Access Grant DocType's options); a contact of both also gets its
+  Customer grants, source `Invite`.
+
+### Changed
+
+- **ERPNext's RFQ "Send Email" and "Send Attached Files" boxes now start unticked** (Property
+  Setters on `Request for Quotation Supplier.send_email` and `Request for Quotation.send_attached_files`,
+  default `0`). Nothing is emailed or attached unless a person ticks the box. A default only reaches
+  new rows: an existing draft request keeps the boxes it has.
+- **`/my-account` sends a supplier-only account to `/supplier`**, and an account that is both gets a
+  Quote Requests card and nav link. The shared nav bar shows Quote Requests (and My Account, for an
+  account that is also a customer's) on `/supplier`. The portal menu gains **Quote Requests** for the
+  Supplier role.
+
+### Security
+
+- **ERPNext's RFQ email is refused** (`stock_endpoints.refuse_erpnext_supplier_emails`, a Request for
+  Quotation `validate` hook, and `send_supplier_emails`, overridden and sealed). Ticking a supplier
+  row's "Send Email", or pressing "Send Supplier Emails", made ERPNext create a password account
+  and a `Supplier.portal_users` row past validation: a way to the supplier's documents through
+  ERPNext's own pages with no grant and nobody's decision, which also makes every invite refuse.
+  A request with the box ticked now fails to save, with a message pointing at Invite to supplier
+  portal, and the button is refused for everyone. (Independent review of #1539, finding A.)
+- **ERPNext's website permission refuses portal accounts on Supplier Quotation, Purchase Order and
+  Purchase Invoice** (`stock_endpoints.deny_portal_accounts`, a `has_website_permission` hook).
+  frappe 16.61.0 ANDs every hook for a doctype, so this closes ERPNext's print view and PDF for those
+  documents to a portal account; for anyone else it returns True and ERPNext's own hook decides as
+  before. All three already carry ERPNext's hook, so this can only take access away.
+
+- **ERPNext's portal endpoints `make_purchase_invoice_from_portal` and `create_supplier_quotation`
+  refuse portal accounts** (`portals/stock_endpoints.py`, `override_whitelisted_methods`). The C1
+  route guard closes ERPNext's stock supplier pages, but these are POST endpoints anyone signed in
+  can call by name. A supplier has no business drafting a Purchase Invoice, and `answer_request`
+  replaces the stock quotation endpoint. Both find the supplier through `Supplier.portal_users`,
+  which this app never fills, but ERPNext's own RFQ email adds such a row when someone ticks "Send
+  Email", so the refusal does not rest on nobody ticking it. Staff get ERPNext's functions
+  unchanged, same signatures and HTTP methods. The originals come off the whitelist while
+  overridden (`seal_originals`, `before_request`), the same mechanism as `portal_login.seal_original`,
+  so no other dotted name reaches them.
+- **From the independent review of this change** (all in `portals/supplier.py`):
+  - The supplier's note and quote reference refuse `<` and `>` rather than stripping tags. frappe
+    16.61.0's `strip_html_tags` and its save-time sanitizer both look for a complete `<...>`, so an
+    unclosed tag passed both untouched, and ERPNext's item table prints a Small Text column
+    unescaped in a staff member's print preview.
+  - "One answer per supplier per request" is a locking read (`already_answered`, `FOR UPDATE`) after
+    the request's row lock. Under MariaDB's REPEATABLE READ a plain read after waiting on the lock
+    still sees the transaction's earlier snapshot, so two answers sent at once could both pass.
+  - The "answer refused" Error Log is deferred (Redis, written by the scheduler), because an
+    ordinary insert was rolled back with the refused request.
+  - A comma in a price is read only as a thousands separator ("1,250.50"); "1,50" is asked again
+    instead of being saved as 150. The form says which currency the prices are in.
+  - The "new request" email no longer reads the RFQ row's Contact (the server never held it to the
+    supplier); it goes to every account granted that supplier.
+- **Checked on a bench** (frappe 16.61.0, erpnext 16.60.0, the review's nit 2): with a buying price
+  list rate on the item, ERPNext's insert-time fill leaves the supplier's rate alone and the price
+  fields at 0 when they are written as 0. Left unset, the same row gets the price list's 77.00 and a
+  margin stored against it, which is the figure this keeps off.
+- **From the follow-up review** (Sapphire Manager, at 15b65b09):
+  - **One bare address or none** (`portals.access.single_address`, used by `contact_email`,
+    `contact_for`, `grant_portal_access` and `invite.check_invite`). `Contact.custom_email` is a plain
+    Data field, and frappe 16.61.0's `validate_email_address` returns every address it finds joined
+    with ", ", so "a@x.com, b@x.com" passed and would have named a portal account after both
+    addresses and emailed both. A separator, bracket, quote or space now refuses, and the rest must
+    be what frappe's own check returns. Tested with a validator shaped like frappe's, not a stub.
+  - **`deny_portal_accounts` is True only for staff** (`parties.is_staff`), as C1's
+    `no_stock_website_read`: a guest answers False too, so a doctype added to the hook by mistake
+    fails closed. A test pins `has_website_permission` to exactly its seven doctypes and functions.
+  - The Contact link warning names the right button for what was added: Invite to supplier portal,
+    Invite to customer portal, or Invite to portal. Two stale docstrings fixed (`supplier.py`,
+    `get_portal_customers`).
+- New bench-free suite `tests/test_supplier_portal.py` with its own CI step; the C1 suite follows
+  the invite and `/my-account` changes.
+
 ## [1.869.0] - 2026-12-01
 
 ### Added
