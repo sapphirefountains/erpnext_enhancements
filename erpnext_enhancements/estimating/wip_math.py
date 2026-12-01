@@ -523,7 +523,13 @@ def period_dates(period):
 
 def entry_marker(period):
 	"""The Reference Number (``cheque_no``) of a period's entry and of its reversal: ERPNext keeps it
-	as typed, so it is what a second build for the same period is refused by."""
+	as typed, so it is what a second build for the same period is refused by.
+
+	**Two other readers depend on this exact format; change all three together.**
+	``wip_schedule.month_end_entries`` parses it to find stale entries, and B8's invoicing
+	(``estimating/invoicing.py``, ``WIP_ENTRY_PREFIX`` plus ``period_to[:7]``) treats a month that has
+	an uncanceled ``WIP-YYYY-MM`` entry as closed, dating a later pay-application invoice today. The
+	reversal (``-R``) closes nothing."""
 	first, _last, _next = period_dates(period)
 	base = f"WIP-{first:%Y-%m}"
 	return base, base + "-R"

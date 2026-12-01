@@ -405,6 +405,8 @@ class TestJournalEntry(unittest.TestCase):
 		)
 		self.assertEqual(wm.period_dates("2026-12")[2], datetime.date(2027, 1, 1))
 		self.assertEqual(wm.period_dates("2028-02-10")[1], datetime.date(2028, 2, 29))
+		# Pinned: wip_schedule.month_end_entries and B8's invoicing (WIP_ENTRY_PREFIX + period_to[:7]) read
+		# this exact format, so a change here must change them too.
 		self.assertEqual(wm.entry_marker("2026-11"), ("WIP-2026-11", "WIP-2026-11-R"))
 
 
