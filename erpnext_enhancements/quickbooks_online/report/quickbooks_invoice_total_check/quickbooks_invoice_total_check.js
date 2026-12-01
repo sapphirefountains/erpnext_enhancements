@@ -38,8 +38,12 @@
 		});
 	}
 
+	// The roles core.api.refresh_drafts itself requires (QBO_OPERATOR_ROLES). Anyone else would
+	// only ever see the request refused, so they are not shown the button.
+	const OPERATOR_ROLES = ["System Manager", "Accounts Manager"];
+
 	function refreshable_rows(report) {
-		return (report.data || []).filter((row) => row && row.refreshable && row.qbo_id);
+		return (report.data || []).filter((row) => row && row.refreshable && row.qbo_id && row.qbo_entity_type);
 	}
 
 	async function run_refresh(report, rows) {
@@ -48,7 +52,7 @@
 			const chunk = rows.slice(start, start + CHUNK);
 			frappe.show_progress(__("Rebuilding drafts"), start, rows.length, __("{0} of {1}", [start, rows.length]));
 			const result = await settle({
-				items: chunk.map((row) => ({ entity_type: "Invoice", qbo_id: row.qbo_id })),
+				items: chunk.map((row) => ({ entity_type: row.qbo_entity_type, qbo_id: row.qbo_id })),
 			});
 			if (!result.ok) {
 				// Stop rather than carry on blind: the rows not yet sent are listed, and pressing the
@@ -149,7 +153,9 @@
 		],
 
 		onload(report) {
-			report.page.add_inner_button(__("Refresh Clean drafts"), () => refresh_clean_drafts(report));
+			if (frappe.user.has_role(OPERATOR_ROLES)) {
+				report.page.add_inner_button(__("Refresh Clean drafts"), () => refresh_clean_drafts(report));
+			}
 		},
 	};
 })();

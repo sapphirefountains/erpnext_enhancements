@@ -7,21 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.850.0] - 2026-11-30
+## [1.850.0] - 2026-12-01
 
 ### Added
 
-- **QuickBooks Invoice Total Check** (Script Report, module QuickBooks Online, ERPNext
-  TASK-2026-03325). It lists QuickBooks-linked Sales Invoices whose `grand_total` differs from
-  the `TotalAmt` on the newest stored QuickBooks payload, filtered by posting date and by draft or
-  submitted. Each row says what to do: *Refresh draft*, *Decide on the Record Matching page*,
-  *Posted: cancel and amend, or the WI-035 residual*, or *QuickBooks' stored data has no total*.
-  A **Refresh Clean drafts** button sends the drafts whose mapping is Clean to the existing
-  `core.api.refresh_drafts`, 20 at a time, after a confirm, and reports each row as refreshed,
-  still differs (now flagged) or refused. It keeps that endpoint's own gate (System Manager or
-  Accounts Manager). Read-only otherwise; no new endpoint.
-- **Cutover runbook gate G12** (`docs/migration/wi051-cutover-runbook.md` §3.0): before stage
-  S-A of every wave, the report shows 0 "Refresh draft" rows in the wave's dates.
+- **QuickBooks Invoice Total Check** (Script Report, module QuickBooks Online, System Manager and
+  Accounts Manager only; ERPNext TASK-2026-03325). It lists Sales Invoices linked to a QuickBooks
+  Invoice or Sales Receipt whose `grand_total` differs from the `TotalAmt` on the newest stored
+  QuickBooks payload, filtered by posting date and by draft or submitted. Each row says what to do:
+  *Refresh draft*, *Edited in ERPNext since the last sync*, *Decide on the Record Matching page*,
+  *Posted: cancel and amend, or the WI-035 residual*, *QuickBooks' stored data has no total*, or
+  *Rounding: within a cent per line* (a match). A **Refresh Clean drafts** button, shown to System
+  Manager and Accounts Manager, sends the refreshable rows to the existing
+  `core.api.refresh_drafts`, each as its own QuickBooks type, 20 at a time, after a confirm, and
+  reports each row as refreshed, still differs (now flagged) or refused. No new endpoint.
+- **Lookup index on `tabQuickBooks Raw Payload`** (`qbo_entity_type`, `qbo_id`, `creation`):
+  patch `add_raw_payload_lookup_index` for existing sites, `on_doctype_update` on the controller
+  for fresh installs. Every newest-payload lookup (`mapping._latest_raw_payload`,
+  `reconcile._payload_total`, this report) becomes an index read.
+- **Cutover runbook gate G12** (`docs/migration/wi051-cutover-runbook.md` section 3.0): before
+  stage S-A of every wave, the report's *Keeping gate G12 red* figure is 0 for the wave's dates.
 
 ### Why
 
@@ -35,19 +40,54 @@ reads either that page or counts. Wave 1 would have posted them on Dec 9 and ove
 and receivables. Another 26 drafts that differ were already flagged and clear with gate G2.
 
 The comparison is `core.reconcile.reconcile_transactions`' (document total against payload
-total), narrowed to one doctype, a date range and a docstatus, so it runs in one request: one query
-for the rows and one for their payloads, instead of two lookups per mapping across every mapping.
-It takes the newest payload by `creation`, the order `mapping._latest_raw_payload` uses, so the
-report and *Refresh draft* always hold a draft against the same QuickBooks data; a test pins both
-ends. A payload with no `TotalAmt` (a delete, say) is reported as having no total rather than a
-$0 total, which would have called the whole invoice an overstatement.
+total), narrowed to the two QuickBooks types that become a Sales Invoice, a date range and a
+docstatus, so it runs in one request: one query for the rows and one for their payloads, instead
+of two lookups per mapping across every mapping. It takes the newest payload by `creation`, the
+order `mapping._latest_raw_payload` uses, so the report and *Refresh draft* always hold a draft
+against the same QuickBooks data; a test pins both ends.
+
+Decisions from the review of the first draft (2026-12-01):
+
+- **Rounding is a match, by the mapper's own rule.** A strict one-cent test called 42 Clean drafts
+  wrong, not 39: three Wave 1 drafts are off by exactly $0.01. That sits inside
+  `mapping._sales_rounding_tolerance` (a cent per item row, two cents at least), the allowance the
+  import itself applies before parking an invoice, and *Refresh draft*'s read-back ignores a cent
+  per line too, so a refresh could never clear them and G12 would never have gone green. The
+  report counts item rows and calls that function rather than copying it; the bench-free test
+  compiles the real function out of `mapping.py`.
+- **The index, built so it cannot stop a deploy.** The newest-payload subquery had only the
+  single-column `qbo_id` index on a table of about a million rows and 2.6 GB; a range across every
+  year took 27 s before a payload was fetched, close to the client's cut-off and holding a web
+  worker throughout. MariaDB 10.11 adds a secondary InnoDB index online, and the patch spells out
+  `ALGORITHM=INPLACE, LOCK=NONE` so the server refuses rather than falling back to a copy or a
+  lock. It cuts `lock_wait_timeout` to 60 s for the statement, so a long transaction on the table
+  makes the ALTER give up instead of stalling the migrate (and every query queued behind it) for
+  the default of a day. It never raises: a migrate is the deploy here, and an index is a speed-up,
+  so a failure is printed and written to the Error Log as a plain message and the deploy carries
+  on. `on_doctype_update` alone would not do: Frappe calls it only when the DocType JSON is
+  re-imported, and a failure there would abort the migrate.
+- **Accounts User is not on the report.** One enabled user held it without Accounts Manager or
+  System Manager and would have seen a button whose every request `refresh_drafts` refuses. The
+  report follows the revenue rule of 2026-11-19 instead, and the button is shown only to the two
+  roles the endpoint accepts.
+- **Sales Receipts too.** Three draft Sales Invoices linked to a QuickBooks SalesReceipt (Wave 1
+  leftovers) were outside the first draft. Both types are in `TRANSACTION_ENTITIES`, so *Refresh
+  draft* accepts each as its own type.
+- **No total blocks the gate.** A sparse CDC payload has no `TotalAmt`; it was reported but did
+  not block G12, and a refresh would rebuild the draft from that sparse payload. It now keeps G12
+  red until the record is fetched in full. It is still never shown as a $0 total, which would have
+  called the whole invoice an overstatement.
+- **A person's edit is never overwritten unseen.** A refresh rebuilds the whole draft from
+  QuickBooks. A Clean draft saved by someone other than Administrator after its mapping's
+  `last_synced_at` is held back from the button and marked for a person. On 2026-12-01 all the
+  drafts in question were last saved by Administrator on or before 11-10.
 
 Only Clean drafts are refreshable from the report on purpose. A flagged draft has a second
 answer, *Keep ERPNext*, and that choice belongs on the Record Matching page with the differences
 in view; a posted invoice needs a person.
 
-New bench-free suite `tests/test_quickbooks_invoice_total_check.py` with its own CI step (it
-installs its own frappe stub).
+New bench-free suite `tests/test_quickbooks_invoice_total_check.py` (41 tests) with its own CI
+step (it installs its own frappe stub).
 
 ## [1.849.1] - 2026-11-30
 
