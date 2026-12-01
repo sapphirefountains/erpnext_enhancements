@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     grows, work and stored together) and any retainage this application releases (positive). On a
     pure Retainage Release application the invoice is one 0-rate line plus the release row, so its
     total is the release; a Final application's carries the last work and everything still held.
-  - **It bills the amount certified** (Nik, 2026-12-01: "Amount certified"). Certified in full, that
+  - **It bills the amount certified**: Nik's call, 2026-12-01 ("Only the certified"). Certified in full, that
     is G702 line 8 exactly. **Certified short**, each of the application's own lines and retainage
     rows is billed at the same fraction, in whole cents with the largest remainder, so the invoice is
     the amount certified to the cent and the retainage on the uncertified part is not booked either.
