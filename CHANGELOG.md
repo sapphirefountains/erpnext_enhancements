@@ -17,9 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (no frappe), the document is built by `estimating/invoicing.py`.
   - **The switch needs the CPA's confirmation first.** Turning it on settles that progress invoices
     carry no sales tax, which is WI-036's open question, so the settings refuse the switch until
-    **Confirmed By** and **Confirmed On** are filled (the same CPA Confirmation fields as WIP
-    Accounting Settings, plus **What Was Confirmed**). The invoice code holds the same rule for a
-    value written any other way.
+    **Confirmed By**, **Confirmed On** and **What Was Confirmed** are all filled (the same CPA
+    Confirmation fields as WIP Accounting Settings). The invoice code holds the same rule for a value
+    written any other way.
   - **The invoice is gross, with retainage to its own account** (the 2026-11-04 concept page). One
     line per schedule-of-values line that moved, on the EST-SCOPE item at qty 1: G now less G on the
     previous application, which is this period's work plus the change in stored material, into
@@ -51,16 +51,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Dated the day the application's period ends**, so the revenue lands in the month the WIP
     Schedule (#1532) counts it billed: a November application certified on December 5 is November
     revenue. When that day is closed to Sales Invoices it is dated today and the remarks say why.
-    "Closed" is ERPNext's own answer, called rather than copied: a closed Accounting Period for Sales
-    Invoice, the company's frozen-till date, a Period Closing Voucher, or no fiscal year (the red
-    messages those checks queue are dropped, since a refusal is an answer there). `set_posting_time`
-    is set, or ERPNext's `validate_posting_time` dates every invoice today.
+    "Closed" is judged **for the strictest user**, since one person certifies and another submits:
+    no fiscal year or a Period Closing Voucher (ERPNext's own validators, called; their red messages
+    are dropped, since a refusal is an answer there), the company's frozen-till date or a closed
+    Accounting Period for Sales Invoice (read directly, because ERPNext's checks wave through a user
+    with the exempt role), or **a month that already has its percent-complete Journal Entry** (#1532's
+    month-end entry, Reference Number `WIP-YYYY-MM`, not canceled), so an invoice never lands in a
+    month whose WIP entry did not see it. `set_posting_time` is set, or ERPNext's
+    `validate_posting_time` dates every invoice today.
   - **Certifying never fails because of the invoice.** An unset or unusable Retainage Receivable
     account, a negative total, a total that disagrees with the G702, or anything ERPNext refuses
     leaves the application certified, says why on screen and on its timeline, and leaves nothing
     half-written (the attempt runs in a savepoint). **Create > Sales Invoice** on a certified
     application makes it later (it checks the user's own Sales Invoice permissions; the automatic
     one is the certification's consequence and does not). A second live invoice is refused by name.
+  - **Canceling the invoice is never blocked by its application.** frappe refuses to cancel a
+    document while a *submitted* one links to it (`check_no_back_links_exist`, v16.61.0), and the
+    certified application links to its invoice, so without this a progress invoice could never be
+    canceled, amended or re-made, and its application never canceled. A Sales Invoice `on_cancel`
+    hook adds Pay Application to `ignore_linked_doctypes` (ERPNext sets that tuple in its own
+    `on_cancel`, just before), and the Sales Invoice form script adds it to
+    `ignore_doctypes_on_cancel_all`, so the Desk's Cancel All dialog leaves the application alone.
+    The Sales Invoice `doctype_js` entry becomes a list, keeping the Stripe pay button.
   - **Canceling the application** deletes its invoice while that is a draft (the application's Link
     is cleared first, or `delete_doc`'s link check would refuse it), and is refused, naming the
     invoice, once accounting has submitted it, until accounting cancels the invoice (a credit note

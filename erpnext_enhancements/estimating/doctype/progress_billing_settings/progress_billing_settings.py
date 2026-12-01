@@ -7,7 +7,7 @@ A new Single with every field new, so no site has a stored row to backfill: an u
 ``progress_billing_enabled`` as 0 and the account as blank, which is exactly "off". Nothing writes
 one field of it from code (the inverse Singles trap), only this form does.
 
-The switch is refused until the CPA's confirmation (who and when) is recorded: turning it on settles
+The switch is refused until the CPA's confirmation (who and when) is recorded (who, when and what): turning it on settles
 that progress invoices carry no sales tax, WI-036's open question. It may be ticked before the
 account is picked: certifying then says no invoice was made and
 why, and the application still certifies. An account that is picked must be usable, though, so a
@@ -24,7 +24,7 @@ from erpnext_enhancements.estimating import invoicing
 class ProgressBillingSettings(Document):
 	def validate(self):
 		if self.progress_billing_enabled:
-			problem = invoicing.cpa_problem(self.cpa_confirmed_by, self.cpa_confirmed_on)
+			problem = invoicing.cpa_problem(self.cpa_confirmed_by, self.cpa_confirmed_on, self.cpa_note)
 			if problem:
 				frappe.throw(problem, title=_("Progress billing cannot be turned on yet"))
 		if self.retainage_receivable_account:

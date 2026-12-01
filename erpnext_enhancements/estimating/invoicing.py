@@ -72,17 +72,19 @@ def enabled():
 	return not cpa_problem(
 		frappe.db.get_single_value(SETTINGS, "cpa_confirmed_by"),
 		frappe.db.get_single_value(SETTINGS, "cpa_confirmed_on"),
+		frappe.db.get_single_value(SETTINGS, "cpa_note"),
 	)
 
 
-def cpa_problem(confirmed_by, confirmed_on):
+def cpa_problem(confirmed_by, confirmed_on, note):
 	"""Why the switch may not be on yet, or None. Turning it on settles "no sales tax on a progress
-	invoice", which is WI-036's question for the CPA, so the CPA's confirmation is recorded first (the
-	same fields WIP Accounting Settings uses)."""
-	if not confirmed_on or not (confirmed_by or "").strip():
+	invoice", which is WI-036's question for the CPA, so the CPA's confirmation is recorded first: who,
+	when and what was confirmed (the fields WIP Accounting Settings uses)."""
+	if not confirmed_on or not (confirmed_by or "").strip() or not (note or "").strip():
 		return _(
-			"Record the CPA's confirmation (who and when) in Progress Billing Settings first: turning this on "
-			"settles that progress invoices carry no sales tax, which is WI-036's question for the CPA."
+			"Record the CPA's confirmation (who, when and what was confirmed) in Progress Billing Settings "
+			"first: turning this on settles that progress invoices carry no sales tax, which is WI-036's "
+			"question for the CPA."
 		)
 	return None
 
@@ -180,25 +182,32 @@ def posting_date_for(period_to, company):
 	return today, _("Dated today, not {0}, the end of the period: {1}").format(str(period_to)[:10], reason)
 
 
+#: The Reference Number (``cheque_no``) of a month's percent-complete Journal Entry, as the WIP
+#: Schedule writes it (``wip_math.entry_marker``, #1532): "WIP-2026-11", and "-R" for its reversal.
+WIP_ENTRY_PREFIX = "WIP-"
+
+
 def closed_reason(date, company):
-	"""Why ``date`` is closed to a Sales Invoice of ``company``, or None. Calls ERPNext's validators and
-	drops the red messages they queue: here a refusal is an answer, not an error."""
-	from erpnext.accounts.doctype.accounting_period.accounting_period import (
-		validate_accounting_period_on_doc_save,
-	)
-	from erpnext.accounts.general_ledger import check_freezing_date, validate_against_pcv
+	"""Why ``date`` is closed to a Sales Invoice of ``company``, or None. **The strictest case**: the
+	invoice is made by whoever certifies and submitted by whoever reviews it, so nobody's exemption counts.
+
+	* No fiscal year, or a Period Closing Voucher on or after the date: ERPNext's own validators, called
+	  (neither depends on who asks). The red messages they queue are dropped: a refusal is an answer here.
+	* The company's frozen-till date, and a closed Accounting Period for Sales Invoice: read directly,
+	  because ERPNext's checks for these (``check_freezing_date``, ``validate_accounting_period_on_doc_save``,
+	  read at v16.61.0) wave through a user holding the exempt role, and the certifier holding it says
+	  nothing about the accountant who will submit.
+	* The month already has a percent-complete Journal Entry that is not canceled (the WIP Schedule's
+	  month-end entry): an invoice dated into it would be revenue that entry never saw.
+	"""
+	from erpnext.accounts.general_ledger import validate_against_pcv
 	from erpnext.accounts.utils import get_fiscal_year
 
-	checks = (
-		lambda: get_fiscal_year(date, company=company),
-		lambda: validate_accounting_period_on_doc_save(
-			frappe._dict(doctype="Sales Invoice", company=company, posting_date=date)
-		),
-		lambda: check_freezing_date(date, company),
-		lambda: validate_against_pcv(False, date, company),
-	)
 	messages = _message_log()
-	for check in checks:
+	for check in (
+		lambda: get_fiscal_year(date, company=company),
+		lambda: validate_against_pcv(False, date, company),
+	):
 		mark = len(messages) if messages is not None else None
 		try:
 			check()
@@ -206,6 +215,28 @@ def closed_reason(date, company):
 			if mark is not None:
 				del messages[mark:]
 			return frappe.utils.strip_html(str(e)) or e.__class__.__name__
+
+	frozen = frappe.db.get_value("Company", company, "accounts_frozen_till_date")
+	if frozen and str(date) <= str(frozen)[:10]:
+		return _("the company's accounts are frozen until {0}").format(str(frozen)[:10])
+	period = frappe.db.sql(
+		"""select ap.name from `tabAccounting Period` ap
+		join `tabClosed Document` cd on cd.parent = ap.name and cd.parenttype = 'Accounting Period'
+		where ap.company = %(company)s and ap.disabled = 0 and cd.closed = 1
+		and cd.document_type = 'Sales Invoice' and %(date)s between ap.start_date and ap.end_date
+		limit 1""",
+		{"company": company, "date": date},
+	)
+	if period:
+		return _("the Accounting Period {0} is closed to Sales Invoices").format(period[0][0])
+	entry = frappe.db.get_value(
+		"Journal Entry",
+		{"company": company, "cheque_no": WIP_ENTRY_PREFIX + str(date)[:7], "docstatus": ["<", 2]},
+		"name",
+		order_by=None,
+	)
+	if entry:
+		return _("the month's percent-complete entry {0} is already made").format(entry)
 	return None
 
 
@@ -571,6 +602,19 @@ def carry_link_to_amendment(doc, method=None):
 	link = frappe.db.get_value("Sales Invoice", doc.amended_from, LINK_FIELD)
 	if link:
 		doc.set(LINK_FIELD, link)
+
+
+def allow_cancel_with_pay_application(doc, method=None):
+	"""Sales Invoice ``on_cancel``: a certified Pay Application's Link to its invoice must not stop
+	accounting from canceling the invoice. frappe refuses a cancel while a SUBMITTED document links to it
+	(``check_no_back_links_exist``, run after ``on_cancel``; read at v16.61.0), and the application is
+	submitted, so without this a progress invoice could never be canceled, nor amended, nor its application
+	ever canceled. ERPNext's own ``on_cancel`` sets ``ignore_linked_doctypes`` (a tuple) just before this
+	runs; Pay Application is added to it. Cancel only: the application still blocks deleting the invoice
+	until ``release_invoice_link`` clears the Link. Any invoice, so it reads nothing."""
+	ignored = tuple(doc.get("ignore_linked_doctypes") or ())
+	if "Pay Application" not in ignored:
+		doc.ignore_linked_doctypes = (*ignored, "Pay Application")
 
 
 def release_invoice_link(doc, method=None):

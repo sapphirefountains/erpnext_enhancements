@@ -494,7 +494,13 @@ doctype_js = {
 	],
 	# stripe_payments
 	"Stripe Payments Settings": "public/js/stripe_payments/stripe_payments_settings.js",
-	"Sales Invoice": "public/js/stripe_payments/sales_invoice_pay_button.js",
+	# v1.854.0 -- estimating B8 adds the second file: the Desk's Cancel All dialog on a Sales Invoice leaves
+	# its Pay Application alone (canceling the invoice is accounting's call; the application stays certified).
+	# One key, two files: a second "Sales Invoice" key would silently replace the first.
+	"Sales Invoice": [
+		"public/js/stripe_payments/sales_invoice_pay_button.js",
+		"public/js/estimating/sales_invoice_pay_application.js",
+	],
 	"Stripe Payment": "public/js/stripe_payments/stripe_payment.js",
 	# plaid_banking: no entry. The Test / Refresh / "Map Plaid accounts" buttons live in
 	# plaid_banking/doctype/plaid_banking_settings/plaid_banking_settings.js, which Frappe
@@ -1965,6 +1971,10 @@ doc_events = {
 		# ...and an amendment of such an invoice keeps its pay application (the link is no_copy, so a
 		# return or a duplicate never carries it). The WIP Schedule counts billed by that link.
 		"before_insert": "erpnext_enhancements.estimating.invoicing.carry_link_to_amendment",
+		# ...and the certified application's Link never stops accounting canceling the invoice: frappe
+		# refuses a cancel while a submitted document links to it, and ERPNext's ignore list (set in its own
+		# on_cancel, just before this runs) does not name Pay Application.
+		"on_cancel": "erpnext_enhancements.estimating.invoicing.allow_cancel_with_pay_application",
 	},
 	# ai_governance (FAC 3.0.0 compat): give each of this app's assistant tools the FAC category
 	# its own annotations imply, at the moment FAC inserts its row. FAC seeds every external

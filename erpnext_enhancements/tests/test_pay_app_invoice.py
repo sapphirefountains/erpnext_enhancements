@@ -337,6 +337,7 @@ def reset_state(**over):
 				"retainage_receivable_account": "1320 - Retainage - EX",
 				"cpa_confirmed_by": "Example CPA",
 				"cpa_confirmed_on": "2026-12-01",
+				"cpa_note": "No sales tax on progress invoices for build work; retainage receivable.",
 			},
 			"accounts": {
 				"1320 - Retainage - EX": {
@@ -359,6 +360,9 @@ def reset_state(**over):
 			"has_column": True,
 			"locked_reads": [],
 			"check_args": {},
+			"frozen_till": None,  # Company.accounts_frozen_till_date
+			"closed_period": None,  # a closed Accounting Period for Sales Invoice over the date
+			"wip_entries": {},  # cheque_no -> Journal Entry name, not canceled
 		}
 	)
 	STATE.update(over)
@@ -471,6 +475,10 @@ def install_frappe():
 					n for n, r in STATE["invoices"].items() if r.get("amended_from") == name["amended_from"]
 				]
 				return found[0] if found else None
+			if doctype == "Company":
+				return STATE["frozen_till"] if field == "accounts_frozen_till_date" else "USD"
+			if doctype == "Journal Entry":
+				return STATE["wip_entries"].get(name.get("cheque_no"))
 			if doctype == "Account":
 				row = STATE["accounts"].get(name)
 				return Obj(row) if row else None
@@ -487,6 +495,12 @@ def install_frappe():
 
 		def exists(self, doctype, name=None):
 			return True
+
+		def sql(self, query, values=None, **k):
+			if "`tabAccounting Period`" in query:
+				STATE["check_args"]["accounting_period"] = values
+				return [[STATE["closed_period"]]] if STATE["closed_period"] else []
+			return []
 
 		def has_column(self, doctype, column):
 			assert doctype == "Sales Invoice", doctype  # a doctype, never "tabSales Invoice"
@@ -742,7 +756,7 @@ class InvoiceGlue(unittest.TestCase):
 		self.assertIsNone(STATE["apps"]["PAY-1"]["sales_invoice"])
 
 	def test_switch_needs_the_cpa_confirmation(self):
-		for missing in ("cpa_confirmed_by", "cpa_confirmed_on"):
+		for missing in ("cpa_confirmed_by", "cpa_confirmed_on", "cpa_note"):
 			with self.subTest(missing=missing):
 				reset_state()
 				STATE["apps"] = make_apps()
@@ -752,35 +766,51 @@ class InvoiceGlue(unittest.TestCase):
 				self.assertEqual(STATE["new_docs"], 0)
 
 	def test_closed_period_dates_the_invoice_today(self):
-		for key, words in (
-			("pcv", "Books have been closed till the period ending on 31-01-2026"),
-			("frozen", "You are not authorized to add or update entries before 31-01-2026"),
+		cases = (
 			(
-				"accounting_period",
-				"You cannot create a Sales Invoice within the closed Accounting Period <b>AP-1</b>",
+				{"closed": {"pcv": "Books have been closed till the period ending on 31-01-2026"}},
+				"Books have been closed",
 			),
-			("fiscal_year", "Date 2026-01-28 not in any active Fiscal Year"),
-		):
-			with self.subTest(check=key):
-				reset_state(closed={key: words})
+			(
+				{"closed": {"fiscal_year": "Date 2026-01-28 not in any active Fiscal Year"}},
+				"not in any active Fiscal Year",
+			),
+			({"frozen_till": "2026-01-31"}, "the company's accounts are frozen until 2026-01-31"),
+			({"closed_period": "AP-2026-01"}, "the Accounting Period AP-2026-01 is closed to Sales Invoices"),
+			(
+				{"wip_entries": {"WIP-2026-01": "ACC-JV-0007"}},
+				"percent-complete entry ACC-JV-0007 is already made",
+			),
+		)
+		for over, words in cases:
+			with self.subTest(closed=over):
+				reset_state(**over)
 				STATE["apps"] = make_apps()
 				sys.modules["frappe"].local.message_log = ["earlier"]
 				self.certify("PAY-1")
 				si = STATE["last"]
 				self.assertEqual(si.posting_date, "2026-12-01")
 				self.assertIn("Dated today, not 2026-01-28", si.remarks)
-				self.assertIn(words.replace("<b>", "").replace("</b>", ""), si.remarks)
+				self.assertIn(words, si.remarks)
 				# ERPNext's refusal was an answer here, so its red message is not shown
 				self.assertEqual(sys.modules["frappe"].local.message_log, ["earlier"])
 
-	def test_the_period_checks_are_erpnexts_own_for_a_sales_invoice(self):
+	def test_open_dates_are_kept(self):
+		# frozen until the day before, a WIP entry for another month, a canceled one not counted
+		reset_state(frozen_till="2026-01-27", wip_entries={"WIP-2025-12": "ACC-JV-0001"})
+		STATE["apps"] = make_apps()
 		self.certify("PAY-1")
-		(doc,), _k = STATE["check_args"]["accounting_period"]
-		self.assertEqual(
-			(doc.doctype, doc.company, doc.posting_date), ("Sales Invoice", "Example Co", "2026-01-28")
-		)
+		self.assertEqual(STATE["last"].posting_date, "2026-01-28")
 		self.assertEqual(STATE["check_args"]["pcv"][0], (False, "2026-01-28", "Example Co"))
-		self.assertEqual(STATE["check_args"]["frozen"][0], ("2026-01-28", "Example Co"))
+		self.assertEqual(
+			STATE["check_args"]["accounting_period"], {"company": "Example Co", "date": "2026-01-28"}
+		)
+
+	def test_closed_checks_ignore_anyones_exemption(self):
+		# the stub frappe has no get_roles: reading the certifier's roles would raise here
+		self.assertFalse(hasattr(sys.modules["frappe"], "get_roles"))
+		reset_state(frozen_till="2026-01-31", closed_period="AP-1")
+		self.assertIn("frozen", invoicing.closed_reason("2026-01-28", "Example Co"))
 
 	def test_the_second_make_takes_row_locks_and_sees_the_first(self):
 		self.certify("PAY-1")
@@ -823,6 +853,18 @@ class InvoiceGlue(unittest.TestCase):
 		STATE["invoices"]["SINV-0007"] = {"docstatus": 0, "custom_pay_application": "PAY-1"}
 		self.assertIsNone(invoicing.live_invoice(STATE["apps"]["PAY-1"]))
 		invoicing.guard_cancel(STATE["apps"]["PAY-1"])
+
+	def test_canceling_the_invoice_is_not_blocked_by_its_application(self):
+		doc = Obj(
+			ignore_linked_doctypes=("GL Entry", "Payment Ledger Entry")
+		)  # what ERPNext's on_cancel sets
+		invoicing.allow_cancel_with_pay_application(doc)
+		self.assertEqual(doc.ignore_linked_doctypes, ("GL Entry", "Payment Ledger Entry", "Pay Application"))
+		invoicing.allow_cancel_with_pay_application(doc)  # twice: still once
+		self.assertEqual(doc.ignore_linked_doctypes.count("Pay Application"), 1)
+		bare = Obj()
+		invoicing.allow_cancel_with_pay_application(bare)
+		self.assertEqual(bare.ignore_linked_doctypes, ("Pay Application",))
 
 	def test_a_second_invoice_is_refused(self):
 		self.certify("PAY-1")
@@ -876,13 +918,17 @@ class InvoiceGlue(unittest.TestCase):
 			retainage_receivable_account="1320 - Retainage - EX",
 			cpa_confirmed_by="Example CPA",
 			cpa_confirmed_on="2026-12-01",
+			cpa_note="No sales tax on progress invoices.",
 		)
 		doc.validate()
 		STATE["accounts"]["1320 - Retainage - EX"]["account_type"] = "Receivable"
 		with self.assertRaises(Thrown):
 			doc.validate()
 		settings_mod.ProgressBillingSettings(
-			progress_billing_enabled=1, cpa_confirmed_by="Example CPA", cpa_confirmed_on="2026-12-01"
+			progress_billing_enabled=1,
+			cpa_confirmed_by="Example CPA",
+			cpa_confirmed_on="2026-12-01",
+			cpa_note="No sales tax on progress invoices.",
 		).validate()  # no account yet: warns, saves
 		self.assertIn("no Retainage Receivable account", STATE["messages"][-1])
 
@@ -892,6 +938,10 @@ class InvoiceGlue(unittest.TestCase):
 				progress_billing_enabled=1, cpa_confirmed_by="Example CPA"
 			).validate()
 		self.assertIn("WI-036", str(caught.exception))
+		with self.assertRaises(Thrown):  # who and when, but not what was confirmed
+			settings_mod.ProgressBillingSettings(
+				progress_billing_enabled=1, cpa_confirmed_by="Example CPA", cpa_confirmed_on="2026-12-01"
+			).validate()
 		settings_mod.ProgressBillingSettings(progress_billing_enabled=0).validate()  # off: nothing asked
 
 
@@ -957,6 +1007,28 @@ class Wiring(unittest.TestCase):
 		self.assertIn(
 			'"before_insert": "erpnext_enhancements.estimating.invoicing.carry_link_to_amendment"', src
 		)
+		self.assertIn(
+			'"on_cancel": "erpnext_enhancements.estimating.invoicing.allow_cancel_with_pay_application"', src
+		)
+		tree = ast.parse(src)
+		doctype_js = next(
+			n.value
+			for n in tree.body
+			if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "doctype_js"
+		)
+		keys = [k.value for k in doctype_js.keys]
+		self.assertEqual(
+			keys.count("Sales Invoice"), 1
+		)  # a second key would silently replace the Stripe button
+		files = ast.literal_eval(doctype_js.values[keys.index("Sales Invoice")])
+		self.assertEqual(
+			files,
+			[
+				"public/js/stripe_payments/sales_invoice_pay_button.js",
+				"public/js/estimating/sales_invoice_pay_application.js",
+			],
+		)
+		self.assertTrue((ROOT / "public/js/estimating/sales_invoice_pay_application.js").exists())
 		self.assertIn('"Pay Application": ["public/js/estimating/pay_application_invoice.js"]', src)
 		self.assertTrue((ROOT / "public/js/estimating/pay_application_invoice.js").exists())
 

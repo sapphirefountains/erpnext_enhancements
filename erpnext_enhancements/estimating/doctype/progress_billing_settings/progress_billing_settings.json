@@ -72,7 +72,8 @@
   {
    "fieldname": "cpa_note",
    "fieldtype": "Small Text",
-   "label": "What Was Confirmed"
+   "label": "What Was Confirmed",
+   "description": "Needed, with who and when, before the switch can be ticked."
   }
  ],
  "index_web_pages_for_search": 0,

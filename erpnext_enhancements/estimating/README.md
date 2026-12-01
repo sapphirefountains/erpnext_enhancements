@@ -196,9 +196,11 @@ grand total        = the amount certified (= line 8 when certified in full)
 - **A pure release** is one 0-rate EST-SCOPE line plus the release row (an invoice needs a line).
 - **Dated the day the period ends** (`period_to`), so the revenue lands in the month the WIP Schedule
   counts it billed (the latest certified application with `period_to` on or before the date). When
-  that day is closed to Sales Invoices (a closed Accounting Period, the company's frozen-till date, a
-  Period Closing Voucher, no fiscal year: ERPNext's own checks, called, not copied), it is dated today
-  and the remarks say why. `set_posting_time` keeps the date; without it ERPNext dates every invoice
+  that day is closed to Sales Invoices, it is dated today and the remarks say why. Closed is judged
+  for the strictest user (one person certifies, another submits): no fiscal year or a Period Closing
+  Voucher (ERPNext's validators, called), the frozen-till date or a closed Accounting Period (read
+  directly: ERPNext's checks exempt a role), or a month whose percent-complete Journal Entry
+  (`WIP-YYYY-MM`, #1532) is already made. `set_posting_time` keeps the date; without it ERPNext dates every invoice
   today.
 - **Certifying never fails because of the invoice.** No account, an unusable one, a negative total or
   an ERPNext refusal leaves the application certified, says why (screen and timeline), and rolls the
@@ -220,8 +222,11 @@ grand total        = the amount certified (= line 8 when certified in full)
   one refuses the cancel, by name, until accounting cancels it (a credit note leaves it submitted, so
   it does not release the application). The link-column lookup is guarded by `has_column`, since it
   runs on every cancel, switch on or off. Deleting the draft by hand clears the application's Link
-  (Sales Invoice `on_trash`). The Desk's "cancel linked documents too" dialog can cancel a submitted
-  invoice before its application; that takes Sales Invoice cancel permission and is accounting's call.
+  (Sales Invoice `on_trash`). **Canceling the invoice is never blocked by its application**: frappe
+  refuses a cancel while a submitted document links to it, so a Sales Invoice `on_cancel` hook adds
+  Pay Application to `ignore_linked_doctypes`, and `public/js/estimating/sales_invoice_pay_application.js`
+  adds it to the Cancel All dialog's ignore list. Then cancel, amend and re-submit work, and the
+  application can be canceled once its invoice is.
 
 ### Careful about
 
