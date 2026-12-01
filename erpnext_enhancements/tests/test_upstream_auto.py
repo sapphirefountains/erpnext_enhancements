@@ -244,10 +244,15 @@ class RemoteCommandTests(unittest.TestCase):
 				u.update_command(bad, "v16.61.0")
 
 	def test_the_subcommands_run_as_the_bench_owner_like_the_update(self):
+		# Through bench-run where infra/configs/install_deploy_sudo.sh has put it (v1.871.0): there
+		# the deploy user's sudo reaches frappe only through it. As before where it has not.
+		self.assertEqual(u.BENCH_RUN, "/usr/local/lib/sapphire-deploy/bench-run")
 		self.assertEqual(
 			u.frappe_command("state"),
+			"if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then "
+			"sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run state; else "
 			"sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && export PATH=$PATH:/home/frappe/.local/bin && "
-			"bash apps/erpnext_enhancements/infra/bench_update.sh state'",
+			"bash apps/erpnext_enhancements/infra/bench_update.sh state'; fi",
 		)
 
 	def test_the_facts_are_read_from_the_lines_the_script_prints(self):
@@ -1188,12 +1193,12 @@ class RunTests(unittest.TestCase):
 		code, last, runner = self.go(runs=self.approved(first_started_on="2026-11-28 02:50:01.000000"))
 		self.assertEqual(code, 0, last)
 		self.assertTrue(
-			all(h.endswith("health 2026-12-01T02:45:10 2026-11-28T02:50:01'") for h in runner.healths),
+			all(h.endswith("health 2026-12-01T02:45:10 2026-11-28T02:50:01'; fi") for h in runner.healths),
 			runner.healths,
 		)
 		code, last, runner = self.go()
 		self.assertTrue(
-			all(h.endswith("health 2026-12-01T02:45:10'") for h in runner.healths), runner.healths
+			all(h.endswith("health 2026-12-01T02:45:10'; fi") for h in runner.healths), runner.healths
 		)
 
 	# 6: no silent installs, no silent killed builds.

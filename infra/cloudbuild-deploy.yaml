@@ -6,6 +6,18 @@
 # The deploy user's sudoers line allows exactly that command (deploy_user_sudo_command).
 # Runbook: infra/docs/production-web-tier.md.
 #
+# Two ways to run the frappe user's part, chosen on the VM by whether bench-run is installed:
+#   * bench-run (/usr/local/lib/sapphire-deploy/bench-run, installed root-owned by
+#     infra/configs/install_deploy_sudo.sh): the one program the deploy user may run as
+#     frappe once /etc/sudoers.d/zz-sapphire-deploy has taken away the NOPASSWD: ALL that
+#     Google's guest agent gives it. `bench-run deploy` takes the bench's lock, fetches, checks
+#     the script out of the fetched commit and runs its `deploy`, which does the steps the
+#     chain below does after its checkout, in the same order and with the same stops.
+#   * no bench-run: the chain below, as before (it needs that NOPASSWD: ALL).
+# The `if` is the one place the remote command is not a plain `&&` chain. Its two branches
+# each fail as a whole, so a failure in either still stops before the restart.
+# Runbook: infra/docs/deploy-sudo.md.
+#
 # Before anything on the VM changes, infra/bench_update.sh checks that both Redis instances
 # answer (a migrate started while one is down stops partway), then takes a database-only
 # backup of every site into <bench>/pre-migrate-backups and keeps the newest three. When
@@ -70,6 +82,8 @@ steps:
           --tunnel-through-iap \
           --command="exec 9>>\$$HOME/.frappe-bench-deploy.lock && \
             flock --verbose -w 900 9 && \
+            if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then \
+            sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy; else \
             sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && \
             export PATH=\$$PATH:/home/frappe/.local/bin && \
             exec 9>>.deploy.lock && \
@@ -82,7 +96,7 @@ steps:
             bench --site all migrate 9>&- && \
             bench build 9>&- && \
             redis-cli -p 13000 FLUSHDB 9>&- && \
-            redis-cli -p 11000 FLUSHDB 9>&-' && \
+            redis-cli -p 11000 FLUSHDB 9>&-'; fi && \
             sudo systemctl restart frappe-bench && \
             exec 9>&-"
         echo "✅  $$VM updated"

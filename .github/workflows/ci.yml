@@ -2558,6 +2558,26 @@ jobs:
         run: |
           python -m pip install "PyYAML~=6.0.2"
           python -m unittest erpnext_enhancements.tests.test_upstream_auto -v
+      # The deploy account's narrow sudo (v1.871.0, TASK-2026-03352). Google's guest agent gives
+      # the account the Cloud Build triggers sign in as NOPASSWD: ALL on the VMs.
+      # infra/configs/deploy_sudo/sudoers, read after the agent's file, cancels that (sudo uses the
+      # last matching rule) and allows the restart and bench-run's five verbs as frappe;
+      # install_deploy_sudo.sh installs both and proves them by asking sudo. Nothing else runs these
+      # before a person installs them on production, so this holds the sudoers file, bench-run, the
+      # installer, both Cloud Build files and upstream_auto.py to one path and one set of verbs,
+      # runs visudo -c -f and shellcheck, and runs the installer for real in a debian:12 container
+      # set up as the guest agent leaves a VM, then asks sudo and runs the deploy account's commands
+      # one by one. (The deploy chain through bench-run runs in the pre-migrate backup step above.)
+      # REQUIRE_DEPLOY_SUDO_TOOLS makes a missing visudo, shellcheck or docker a failure rather
+      # than a skip. Own step: it shells out and starts a container.
+      - name: Deploy account sudo rules (bench-free)
+        env:
+          REQUIRE_DEPLOY_SUDO_TOOLS: "1"
+        run: |
+          if ! command -v shellcheck >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          fi
+          python -m unittest erpnext_enhancements.tests.test_deploy_sudo -v
       # Platform Updates (v1.864.0), the ERPNext half of the same automation: the schema (statuses
       # equal to the rules' and the script's, every field a run writes, the settings shipping off
       # with Nik's picks, System Manager only), the record rules, the agent `bench execute` runs

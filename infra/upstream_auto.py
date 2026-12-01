@@ -386,13 +386,20 @@ class Runner:
 			return response.read().decode("utf-8")
 
 
+#: The one program the deploy user may run as frappe on a VM where infra/configs/install_deploy_sudo.sh
+#: has run (infra/docs/deploy-sudo.md). It checks each verb's arguments and runs bench_update.sh.
+BENCH_RUN = "/usr/local/lib/sapphire-deploy/bench-run"
+
+
 def frappe_command(subcommand: str) -> str:
 	"""A bench_update.sh subcommand run as the bench's owner, as infra/cloudbuild-upstream.yaml
-	runs `upstream`."""
+	runs `upstream`: through bench-run where it is installed, and as before where it is not."""
 	return (
+		f"if [ -x {BENCH_RUN} ]; then "
+		f"sudo -n -u frappe {BENCH_RUN} {subcommand}; else "
 		"sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && "
 		"export PATH=$PATH:/home/frappe/.local/bin && "
-		f"bash apps/erpnext_enhancements/infra/bench_update.sh {subcommand}'"
+		f"bash apps/erpnext_enhancements/infra/bench_update.sh {subcommand}'; fi"
 	)
 
 

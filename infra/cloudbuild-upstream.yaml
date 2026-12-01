@@ -24,6 +24,11 @@
 # the note in infra/cloudbuild-deploy.yaml. A downgrade cannot be allowed from here: the
 # script refuses a tag lower than what is installed unless a person sets ALLOW_DOWNGRADE=1
 # in a shell on the VM.
+#
+# On a VM where bench-run is installed (infra/docs/deploy-sudo.md), the frappe user's part is
+# `bench-run upstream <tags>`, the one program the deploy user may run as frappe there; it
+# checks both tags again and runs the same script. Elsewhere it is the `bash -c` below, as
+# before. See the note in infra/cloudbuild-deploy.yaml.
 steps:
   - name: 'google/cloud-sdk:latest'
     id: 'Update Upstream Apps'
@@ -73,9 +78,11 @@ steps:
           --tunnel-through-iap \
           --command="exec 9>>\$$HOME/.frappe-bench-deploy.lock && \
             flock --verbose -w 900 9 && \
+            if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then \
+            sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run upstream $$FRAPPE_TAG $$ERPNEXT_TAG; else \
             sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && \
             export PATH=\$$PATH:/home/frappe/.local/bin && \
-            bash apps/erpnext_enhancements/infra/bench_update.sh upstream $$FRAPPE_TAG $$ERPNEXT_TAG' && \
+            bash apps/erpnext_enhancements/infra/bench_update.sh upstream $$FRAPPE_TAG $$ERPNEXT_TAG'; fi && \
             sudo systemctl restart frappe-bench && \
             exec 9>&-"
         echo "✅  $$VM updated"
