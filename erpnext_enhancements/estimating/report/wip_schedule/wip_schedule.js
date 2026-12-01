@@ -21,10 +21,11 @@ frappe.query_reports["WIP Schedule"] = {
 			const as_of = report.get_filter_value("as_of") || frappe.datetime.get_today();
 			// The month that ended most recently on or before "As Of": the last day of the previous month
 			// unless "As Of" is itself a month's last day.
-			const day = frappe.datetime.str_to_obj(as_of);
-			const last = new Date(day.getFullYear(), day.getMonth() + 1, 0);
-			const month = day.getDate() === last.getDate() ? day : new Date(day.getFullYear(), day.getMonth() - 1, 1);
-			const period = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+			// The helpers return moment's default format ("YYYY-MM-DD" or ISO), so only the date part is
+			// read. frappe.datetime.month_end() takes no date at v16.61, hence the next-day test.
+			const is_month_end = frappe.datetime.add_days(as_of, 1).slice(8, 10) === "01";
+			const first = `${as_of.slice(0, 7)}-01`;
+			const period = (is_month_end ? first : frappe.datetime.add_months(first, -1)).slice(0, 7);
 			frappe.prompt(
 				[
 					{
