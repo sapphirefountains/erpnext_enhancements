@@ -138,6 +138,12 @@ DISPATCHED_DOC_EVENTS = frozenset(
         "on_trash",
         "after_delete",
         "before_print",
+        # Fires when the Desk opens a document, not on every ``get_doc``: frappe v16.61.0
+        # ``desk/form/load.py`` ``run_onload`` calls ``doc.run_method("onload")``, and ``run_method``
+        # composes the ``doc_events`` for that name (``run_notifications`` even special-cases it).
+        # Seen firing on the local 16.61 bench for ``api/po_line_edit.onload`` (v1.860.0). A handler
+        # here must never raise: it would stop the form from opening.
+        "onload",
     }
 )
 

@@ -122,7 +122,7 @@ protoPayload.methodName:("delete" OR "preempted" OR "insert" OR "stop")
 
 ### 1. Get the Terraform change
 
-Draft PR "TEST environment: rebuild as an isolated copy of prod" (v1.857.0). Apply from its
+Draft PR "TEST environment: rebuild as an isolated copy of prod" (v1.862.0). Apply from its
 branch, which needs no merge and no prod deploy:
 
 ```powershell

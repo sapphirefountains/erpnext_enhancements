@@ -2525,7 +2525,7 @@ jobs:
           python -m pip install "PyYAML~=6.0.2" redis==8.1.0
           python -m pip install --target "$REDIS_CLIENT_AT_FRAPPE_PIN" "redis~=7.1.0"
           python -m unittest erpnext_enhancements.tests.test_pre_migrate_backup -v
-      # TEST as an isolated copy of production (v1.857.0). TEST is rebuilt from prod's disk
+      # TEST as an isolated copy of production (v1.862.0). TEST is rebuilt from prod's disk
       # snapshots, so it boots with prod's scheduler and credentials; a Spot preemption had
       # deleted the old one (termination_action DELETE). infra/isolate_test_copy.py switches
       # every integration off and deletes the stored secrets. Nothing runs it before a person
@@ -2538,7 +2538,7 @@ jobs:
       # Standard library only; its own step because it shells out.
       - name: TEST copy isolation (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_isolate_test_copy -v
-      # The access gate on TEST's load balancer (v1.861.0): IAP on spot-glb's backend service so
+      # The access gate on TEST's load balancer (v1.865.0): IAP on spot-glb's backend service so
       # beta's sign-in page is not public. The same module call builds production's load
       # balancer and nothing runs this Terraform before Nik applies it, so this pins the shape:
       # IAP keyed to the spot load balancer AND its backend key (which must match the YAML),
@@ -4103,6 +4103,26 @@ jobs:
       # unittest, with its own frappe stub installed in setUpModule, so its own step.
       - name: Purchase Order Update Items line project (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_po_line_project -v
+      # ER-2026-1360779 (v1.860.0): changing a submitted order's rate and warehouse. Fails the build if a
+      # received line can move (its goods are already in the old place), a billed line can be repriced, a
+      # rate that differs from a submitted receipt gets through while Buying Settings stop a mismatched
+      # invoice (that receipt could never be billed again), an Overhead line can be put on the Project
+      # Shelf or into one of its bays, a change from a stale dialog writes over somebody else's, the Error
+      # Log row is lost to the refusal's rollback (no defer_insert), the form's onload hook can raise
+      # (the order would not open), any refusal still writes something, a move recounts the Bin at only
+      # ONE of the two places
+      # (the old place keeps the order's quantity forever), a rate skips ERPNext's own Update Items or
+      # sends fewer lines than the order holds (a line left out is DELETED), or an unexpected error
+      # reaches the person as a traceback. unittest, with its own frappe and erpnext stubs, so its own step.
+      - name: Purchase Order rate and warehouse after submit (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_po_line_edit -v
+      # The same feature's dialog, the REAL public/js/po_line_edit.js under node against a stubbed Desk.
+      # Fails the build if a locked field (billed rate, received warehouse) is offered as editable or a
+      # change to one is sent, unchanged lines are sent, a negative rate or a cleared warehouse is sent,
+      # the button shows on a closed, canceled or unwritable order or on one where no line can change,
+      # a change goes without the line's stamp, or a refusal is drawn unescaped.
+      - name: Purchase Order rate and warehouse dialog (bench-free, node)
+        run: node scripts/test_po_line_edit.js
       # The guard that found both of the above: every bench-free suite must be named
       # in this file. A suite absent from it is not skipped, it is INVISIBLE -- and
       # the existing in-file "am I wired into CI" idiom cannot catch that, because a

@@ -1,4 +1,4 @@
-"""Bench-free tests for the access gate on TEST's load balancer (v1.861.0).
+"""Bench-free tests for the access gate on TEST's load balancer (v1.865.0).
 
 TEST is a copy of production's disks, personal data included, behind the shared state's
 `spot-glb` load balancer. `spot_lb_iap_enabled` puts Identity-Aware Proxy (Google sign-in) on
