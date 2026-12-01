@@ -119,26 +119,6 @@ def _customer_of_contact(contact_name):
 	)
 
 
-def _ensure_website_user(contact, email, send_welcome_email=False):
-	"""``(user_name, created)`` for this contact's login.
-
-	An existing account is reused whatever its type — a customer contact who is
-	also, say, a subcontractor with a System User account must not end up with two
-	logins for one mailbox.
-	"""
-	if frappe.db.exists("User", email):
-		return email, False
-
-	user = frappe.new_doc("User")
-	user.email = email
-	user.first_name = (contact.get("first_name") or "").strip() or email.split("@")[0]
-	user.last_name = (contact.get("last_name") or "").strip()
-	user.user_type = "Website User"
-	user.send_welcome_email = 1 if cint(send_welcome_email) else 0
-	user.insert(ignore_permissions=True)
-	return user.name, True
-
-
 def _grant_role(user_name):
 	"""Add ``Training Learner``. Returns True when something changed.
 

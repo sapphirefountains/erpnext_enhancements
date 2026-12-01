@@ -88,9 +88,10 @@ Supplier. It is not safe to switch on as it stands, for these reasons (the speci
   same rule through the Contact's Supplier links. ERPNext's stock pages use `portal_users` rows
   instead; we do not fill those, and we keep `Portal Settings.default_role` blank, because that
   setting creates parties on sign-in.
-- **Access is an explicit grant.** A Portal Access Grant names one Contact and one account, and is
-  written only by the invite, the rental invite and a signed events agreement
-  (`portals/access.py`). Typing an email onto a Contact gives no access; frappe's automatic binding of
+- **Access is an explicit grant per party.** A Portal Access Grant names one Contact, one account and
+  one Customer (or Supplier), and is written only by the invite, the rental invite and a signed events
+  agreement (`portals/access.py`). Linking a Contact to another customer later gives that account
+  nothing new. Typing an email onto a Contact gives no access; frappe's automatic binding of
   a Contact to the User with that email is undone without a grant. Only staff write Contacts and
   Addresses, and a portal account cannot rename itself (`portals/parties.py`, after two independent
   reviews of #1538).

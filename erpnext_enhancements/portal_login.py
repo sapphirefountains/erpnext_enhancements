@@ -162,23 +162,24 @@ def seal_original():
 def ensure_portal_user(customer, email, full_name=None, source="Events Agreement"):
 	"""A customer portal account for ``email``, with access to ``customer``; returns the User name or None.
 
-	Since v1.866.0 a thin front for ``portals.access``: the Contact for that email **on that customer**
-	(an existing one linked to it, else a new one; never another customer's Contact with the same
-	address), then a Portal Access Grant on it, which is the only thing that gives an account access
-	(``portals.parties.contacts_for_user``). Refuses (None) a staff account before anything is made,
-	and the grant refuses a disabled account or a Contact already signed in as someone else. A new
-	account is a Website User holding only its party roles, with **no welcome email**: the email that
-	led here says how to sign in.
+	Since v1.866.0 a thin front for ``portals.access``, used by a signed events agreement:
+
+	1. a staff or disabled account is refused before anything is made;
+	2. the Contact on ``customer`` whose own address is ``email`` (an existing one, else a new one; never
+	   another customer's Contact, and never a Contact that holds the address only as a secondary one);
+	3. a Portal Access Grant for ``customer`` only, on that Contact, for that address.
+
+	A new account is a Website User holding only its party roles, with **no welcome email**: the email
+	that led here says how to sign in.
 	"""
 	from erpnext_enhancements.portals import access
 
 	email = (email or "").strip().lower()
 	if not customer or not email or not validate_email_address(email):
 		return None
-	existing = frappe.db.get_value("User", email, "user_type")
-	if existing and existing != WEBSITE_USER:
+	if access.account_refusal(email):
 		return None
 	contact = access.contact_for(customer, email, full_name)
 	if not contact:
 		return None
-	return access.grant_portal_access(contact, source)
+	return access.grant_portal_access(contact, source, parties=[("Customer", customer)], email=email)

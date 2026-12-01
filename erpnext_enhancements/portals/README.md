@@ -11,14 +11,14 @@ Quotation; S2: their purchase orders and bill status). Nothing in this module is
 
 | File | What it does |
 |---|---|
-| `access.py` | `grant_portal_access`, the one way an account gets access (a Portal Access Grant, then the Contact bound), and `contact_for`, the Contact for an email on one customer |
-| `parties.py` | Which Contacts tie an account to its Customers (`contacts_for_user`, `linked`, `granted_users`), the staff-only writes on Contact and Address, the binding guard, the User rename guard, and the refusal of new `portal_users` rows |
+| `access.py` | `grant_portal_access`, the one way an account gets access (Portal Access Grants per party, then the Contact bound), `contact_for` (the Contact on one customer whose own address it is), `contact_email` (`email_id`, else `custom_email`) |
+| `parties.py` | Which parties an account sees (`parties_for_user`, `granted_users`), the staff-only writes on Contact and Address, the binding guard, the link-change warning, the User rename guard, and the refusal of new `portal_users` rows |
 | `customer.py` | What `/my-account` shows (`account_context`), and the invoice history rule every customer page uses (`visible_invoices`, `invoice_is_visible`) |
 | `invite.py` | **Invite to customer portal** on a Contact: `invite_preview` (GET) and `invite_contact` (POST) |
 | `route_guard.py` | `StockPortalRouteGuard`, a `page_renderer` hook: a portal account on any of ERPNext's stock portal pages is sent to `/my-account` |
 | `setup.py` | `apply_portal_settings`: the portal home becomes `/my-account`, and the stock Customer/Supplier menu rows go off. Run once by `patches/portal_home_and_stock_menu_off.py` |
 | `doctype/portal_access_settings/` | **Portal Access Settings** (Single): **Invitations Open**, and **Customers See Invoices From** |
-| `doctype/portal_access_grant/` | **Portal Access Grant**: one row per Contact an account may use; code writes it, deleting one takes the access away |
+| `doctype/portal_access_grant/` | **Portal Access Grant**: one row per Contact, account and party; named from those four values; code writes it, deleting one takes the access away |
 
 Outside the module: `www/my-account.html` + `www/my_account.py` (the page),
 `public/js/portals/contact_portal_invite.js` (the Contact button),
@@ -48,19 +48,23 @@ Customer:
 
 So:
 
-1. **Access is a Portal Access Grant.** A row names one Contact and one account.
-   `contacts_for_user` counts a Contact only when all of these hold:
-   - it holds a grant for that account;
-   - its `user` is that account;
-   - a System User or the system made it.
+1. **Access is a Portal Access Grant per party.** A row names one Contact, one account and one
+   Customer (or Supplier). `parties_for_user` counts that party only when all of these hold:
+   - the Contact's `user` is that account;
+   - the Contact still links to the party;
+   - a System User or the system made the Contact.
+
+   Linking a granted Contact to one more customer gives nothing, and staff are told so on save.
+   Unlinking takes that customer away.
 
    There is no lookup by email. Every way an account gets access goes through
    `access.grant_portal_access`, which writes the grant and then binds exactly the Contact it was
    given:
    - Invite to customer portal;
    - the rental's Invite to portal;
-   - a signed events agreement (through `portal_login.ensure_portal_user`, which uses or makes a
-     Contact on that customer);
+   - a signed events agreement, through `portal_login.ensure_portal_user`. This grants the booking's
+     customer only, through the Contact on that customer whose own address is the signer's, and
+     refuses a staff or disabled address before making anything;
    - the switched-off training grant.
 
    To take access away, delete the grant. The account stays.
@@ -72,6 +76,12 @@ So:
 4. **A portal account cannot rename itself.** A `before_rename` hook on User refuses everyone but a
    System Manager or Administrator. frappe shares each user's own User with them for writing, and a
    rename moves the email.
+
+**The Contact's address** is `email_id`, else the older `custom_email`, where most of the customer
+list keeps it (1,154 of 1,911 customer Contacts on 2026-12-01).
+
+**A new account's Contact is loaded again before it is bound.** ERPNext's `User.after_insert` hook
+saves the Contact holding the new address, and saving an older copy would fail `check_if_latest`.
 
 **Who counts as staff:** Administrator, Guest (the system, for Contacts made in a guest session) and
 existing System Users. Disabled System Users count too, since much of the customer list was entered

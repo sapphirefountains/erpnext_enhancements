@@ -35,8 +35,9 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import get_url, validate_email_address
 
+from erpnext_enhancements.portals.access import contact_email, contacts_with_email
 from erpnext_enhancements.portals.customer import get_settings
-from erpnext_enhancements.portals.parties import contacts_for_user, linked, untrusted_owners
+from erpnext_enhancements.portals.parties import parties_for_user, untrusted_owners
 
 #: Staff roles that may invite a customer's contact once invitations are open.
 INVITE_ROLES = frozenset({"System Manager", "Sales Manager", "Accounts Manager"})
@@ -94,7 +95,9 @@ def check_invite(contact_name):
 	_require_inviter()
 	frappe.has_permission("Contact", "write", doc=contact_name, throw=True)
 	contact = frappe.get_doc("Contact", contact_name)
-	email = (contact.get("email_id") or "").strip().lower()
+	# The Contact's own address: email_id, else the older custom_email, where most of the customer list
+	# keeps it (portals.access.contact_email).
+	email = contact_email(contact)
 	customers = _linked_customers(contact)
 	details = frappe._dict(
 		contact=contact.name,
@@ -122,17 +125,15 @@ def check_invite(contact_name):
 
 	# frappe binds a Contact's blank user to the User with this email. With the email on two Contacts
 	# the account could end up on the other one too, so the person merges them first.
-	holders = set(
-		frappe.get_all("Contact Email", filters={"email_id": email, "parenttype": "Contact"}, pluck="parent")
-	)
+	holders = contacts_with_email(email)
 	if holders - {contact.name}:
 		return _(
 			"{0} is on more than one contact. Merge the contacts first, so the account belongs to one person."
 		).format(email), details
 	if contact.name not in holders:
-		return _("{0} is not in this contact's email list. Add it there and save the contact first.").format(
-			email
-		), details
+		return _(
+			"{0} is not saved on this contact. Add it to the contact's email list and save the contact first."
+		).format(email), details
 
 	existing = frappe.db.get_value("User", email, ["name", "user_type", "enabled"], as_dict=True)
 	if existing and existing.user_type != "Website User":
@@ -152,7 +153,7 @@ def check_invite(contact_name):
 	if details.user:
 		# An account that already signs in sees its other Contacts' customers too; say so before
 		# anything is sent.
-		shown = list(dict.fromkeys(customers + linked(contacts_for_user(details.user))))
+		shown = list(dict.fromkeys(customers + parties_for_user(details.user)))
 		details.customer_names = [frappe.db.get_value("Customer", c, "customer_name") or c for c in shown]
 	return "", details
 
@@ -181,7 +182,10 @@ def invite_contact(contact):
 	from erpnext_enhancements.portals.access import grant_portal_access
 
 	doc = frappe.get_doc("Contact", details.contact)
-	user = grant_portal_access(details.contact, "Invite")
+	# One grant per Customer the confirmation listed for this Contact, and only for this address.
+	user = grant_portal_access(
+		details.contact, "Invite", parties=[("Customer", c) for c in details.customers], email=details.email
+	)
 	if not user:
 		frappe.throw(_("The portal account could not be made for {0}.").format(details.email))
 

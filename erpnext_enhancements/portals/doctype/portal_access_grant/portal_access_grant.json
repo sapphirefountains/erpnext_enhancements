@@ -1,14 +1,15 @@
 {
  "actions": [],
- "autoname": "hash",
  "creation": "2026-12-01 14:00:00.000000",
- "description": "One row per Contact a portal account may use. The account sees the records of the Customers that Contact links to. Made only by Invite to customer portal, the rental invite and a signed events agreement; delete a row to take that access away (the account itself stays).",
+ "description": "One row per Contact, account and Customer (or Supplier) a portal account may see. The account sees that party's records only while the Contact still links to it. Made only by Invite to customer portal, the rental invite and a signed events agreement; the name is derived from the four values, so the same grant can't be saved twice. Delete a row to take that access away (the account itself stays).",
  "doctype": "DocType",
  "editable_grid": 0,
  "engine": "InnoDB",
  "field_order": [
   "contact",
   "user",
+  "party_type",
+  "party",
   "column_break_who",
   "source",
   "granted_by",
@@ -33,6 +34,26 @@
    "in_standard_filter": 1,
    "label": "Portal Account",
    "options": "User",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "party_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Party Type",
+   "options": "Customer\nSupplier",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "party",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Party",
+   "options": "party_type",
    "read_only": 1,
    "reqd": 1,
    "search_index": 1
@@ -66,11 +87,11 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 14:00:00.000000",
+ "modified": "2026-12-01 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Portals",
  "name": "Portal Access Grant",
- "naming_rule": "Random",
+ "naming_rule": "By script",
  "owner": "Administrator",
  "permissions": [
   {

@@ -1819,6 +1819,10 @@ doc_events = {
 			# Title field custom_full_name_and_role = "First Last-Party" (ported from a
 			# disabled Server Script; see script_migrations/contact.py)
 			"erpnext_enhancements.script_migrations.contact.set_full_name_and_role",
+			# portals (v1.866.0): last, after the account/link sync has settled the links. Access is per
+			# party, so a new customer link on a Contact with a portal account gives that account nothing;
+			# staff are told so on the save that adds it.
+			"erpnext_enhancements.portals.parties.warn_granted_link_change",
 		],
 		"on_update": "erpnext_enhancements.sync_contact.sync_from_contact",
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",

@@ -84,23 +84,39 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
     had 0 Portal User rows, 0 Payment Gateway Accounts, no custom User Types, no published Contact or
     Address web form, no enabled Server Script on Contact, Address or User, and no webshop app. No
     backfill is needed.
-- **Portal access is now an explicit grant.** A new **Portal Access Grant** row names one Contact and
-  one account, with how, who and when. `contacts_for_user` counts a Contact only when all three hold:
-  - it holds a grant for that account;
-  - its `user` is that account;
-  - staff or the system made it.
+- **Portal access is now an explicit grant, per party.** A new **Portal Access Grant** row names one
+  Contact, one account and one Customer (or Supplier), with how, who and when. `parties_for_user` counts
+  a party only when all of these hold:
+  - a grant for that account and that party names the Contact;
+  - the Contact's `user` is that account;
+  - the Contact still links to that party;
+  - staff or the system made the Contact.
 
+  So linking a granted Contact to one more customer gives nothing new, and staff are told so on the save
+  that adds the link (`warn_granted_link_change`). Unlinking takes that customer away. A grant's name is
+  derived from those four values, so the same grant cannot be saved twice, even by two requests at once.
   There is no lookup by email any more. Every way an account gets access goes through
   `access.grant_portal_access`, which writes the grant and then binds exactly the Contact it was
   given:
   - Invite to customer portal;
   - the rental's Invite to portal, which now binds the Contact staff picked rather than whichever
     Contact carried that email;
-  - a signed events agreement, through `portal_login.ensure_portal_user`, which now uses or makes a
-    Contact on that customer and never another customer's;
+  - a signed events agreement, through `portal_login.ensure_portal_user`. It refuses a staff or
+    disabled address before making anything. It grants only the booking's customer, and only through
+    the Contact on that customer whose own address is the one the signer confirmed. A Contact that
+    holds the address only as a secondary one is refused rather than duplicated, and another
+    customer's Contact is never used;
   - the switched-off training grant.
 
   Deleting a grant takes the access away; the account stays.
+- **The first grant to a new person re-loads the Contact.** ERPNext's `User.after_insert` hook
+  (`update_contact`) saves the Contact holding the new address. Saving the copy loaded before the User
+  insert would have failed `check_if_latest` and rolled the whole request back: no account, no grant,
+  no email, and a signer silently got nothing. The Contact is loaded again after the account step.
+- **The older `custom_email` field counts as the Contact's address** when `email_id` is blank. On
+  2026-12-01, 1,154 of the 1,911 Contacts linked to a Customer had an address only there, and 265 had
+  `email_id`. Both are staff-entered, and only staff-made Contacts can carry a grant. The invite's
+  one-Contact-per-address check reads both.
 - **No binding without a grant.** A Contact `validate` hook, `keep_portal_binding_explicit`, runs after
   `set_user` and undoes any new binding to a portal account that has no grant. That covers a Desk
   edit, frappe's "Invite as User" and data entry.
@@ -114,10 +130,14 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
   - Disabled System Users still count as the makers of their Contacts, because much of the customer
     list was entered by people who have since left.
   - Owners are compared without regard to case.
+  - **Note for later work:** the web-form refusal also stops any future guest web form whose save
+    makes a Contact or Address as a side effect, for example a Lead form that creates a Contact. None
+    exists today; such a form would need its own reviewed exception.
 - **A portal account cannot rename itself.** frappe shares each user's own User record with them for
   writing, which edit-profile needs, and User allows rename. A `before_rename` hook now refuses
   everyone but a System Manager or Administrator. Without it, a portal account could move to any
-  address and be sent sign-in links there.
+  address and be sent sign-in links there. **This is a deliberate behavior change:** staff who are
+  not System Managers can no longer rename any User, their own included.
 - **Every resolver uses the grant rule.** That covers `get_portal_customers` (`/pay`, `/pay-card`, the
   invoice PDF, autopay, `/rentals`, `/my-account`), the maintenance visit permissions and both training
   lookups. It also covers the two reverse lookups: training's `portal_users_for_customer` and
@@ -153,7 +173,7 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
 
 ### Tests
 
-- **`tests/test_customer_account_portal.py`** (91, bench-free, own CI step). It covers:
+- **`tests/test_customer_account_portal.py`** (104, bench-free, own CI step). It covers:
   - every ERPNext v16.61.0 portal endpoint is guarded, for portal accounts only;
   - the home and menu patch;
   - the invoice history rule, and that every payment path uses it;
@@ -164,8 +184,13 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
     resolvers;
   - a scan that fails the build if any other code reads `Contact.user` to find a party;
   - the Portal User refusal and the invite's new checks;
-  - grants only, the binding guard, the rename guard, the one grant function and its refusals, and the
-    keyed print view.
+  - grants per party, the binding guard, the link-change warning, the rename guard, and the one grant
+    function: its refusals, the re-loaded Contact, derived names and a race, and `custom_email`;
+  - the signer's Contact;
+  - the keyed print view;
+  - scans that fail on another grant writer, another Website User maker (dict, attribute or keyword)
+    and another Contact lookup (`doctype=` keywords and variable doctypes included). Each was
+    mutation-checked.
 - **`test_customer_portal_polish`** expects My Account first in the nav bar.
 - **`test_training_compliance`**: the customer leaderboard fixture gives its two clients Portal Access Grants, which
   is now what ties a login to its Customer.

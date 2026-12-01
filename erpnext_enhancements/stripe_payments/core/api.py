@@ -463,12 +463,12 @@ def get_portal_customers(user: str | None = None) -> list[str]:
 	and every page that trusts this list (``/pay``, ``/pay-card``, the invoice PDF, ``/rentals``, ``/my-account``,
 	autopay) would then have served that customer's records.
 	"""
-	from erpnext_enhancements.portals.parties import contacts_for_user, linked
+	from erpnext_enhancements.portals.parties import parties_for_user
 
 	user = user or frappe.session.user
 	if not user or user == "Guest":
 		return []
-	return linked(contacts_for_user(user))
+	return parties_for_user(user)
 
 
 def _customer_email(customer: str) -> str | None:

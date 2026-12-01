@@ -31,9 +31,9 @@ def _customers_for_user(user):
 	a portal account could once create its own Contact naming any Customer, or be bound to one by frappe
 	when staff typed its email onto that Contact, and with it read that customer's visits.
 	"""
-	from erpnext_enhancements.portals.parties import contacts_for_user, linked
+	from erpnext_enhancements.portals.parties import parties_for_user
 
-	return linked(contacts_for_user(user))
+	return parties_for_user(user)
 
 
 def get_permission_query_conditions(user=None):
