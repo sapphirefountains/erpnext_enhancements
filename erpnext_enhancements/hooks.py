@@ -3007,6 +3007,9 @@ after_install = [
 	# raise, so they are safe to run again on the migrate that follows.
 	"erpnext_enhancements.patches.grant_project_revenue_visibility.execute",
 	"erpnext_enhancements.patches.grant_labor_forecast_visibility.execute",
+	# estimating B6: the three pay application print formats, for the reason at the top of this
+	# list (install-app runs no after_migrate). The same idempotent, never-raising upsert.
+	"erpnext_enhancements.estimating.setup_pay_application_print_formats.ensure_pay_application_print_formats",
 ]
 
 # Run at the END of `bench install-app`, after fixtures have synced.
@@ -3233,6 +3236,13 @@ after_migrate = [
 	# the runtime awarding logic. This pointed at gamification and the function was
 	# never written there, so every migrate since Phase 4 died on AttributeError.
 	"erpnext_enhancements.training.setup.ensure_training_badges",
+	# estimating B6 (v1.853.0): the pay application on paper -- "Pay Application - G702" (the
+	# application and certificate for payment, the application's DEFAULT format through a
+	# code-owned Property Setter written after the upsert, the Trip Sheet's rule), "- G703" (the
+	# continuation sheet, landscape) and "- Cover Letter". Our layout and words, the industry's
+	# figures and order; every number the application stored. Idempotent upsert, each format its
+	# own try, never raises. MUST sit ABOVE ensure_chrome_pdf_generator, like the rest.
+	"erpnext_enhancements.estimating.setup_pay_application_print_formats.ensure_pay_application_print_formats",
 	# Point every Print Format at the chrome PDF backend. Must run on EVERY migrate, not
 	# once as a patch: standard formats re-sync from their app's JSON, so the setting is
 	# reverted by the same migrate that would have applied a patch. It also has to use
