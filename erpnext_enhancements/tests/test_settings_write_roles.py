@@ -25,6 +25,8 @@ APP_DIR = Path(__file__).resolve().parents[1]  # the erpnext_enhancements/ packa
 # as they stand today.
 REVIEWED_WRITERS = {
 	"Accounting Intake Settings": {"Accounts Manager", "System Manager"},
+	# Estimating B8: the switch and the Retainage Receivable account are a ledger decision.
+	"Progress Billing Settings": {"Accounts Manager", "System Manager"},
 	"Call Routing Settings": {"System Manager"},
 	"Triton Assistant Settings": {"System Manager"},
 	"Triton Settings": {"System Manager"},

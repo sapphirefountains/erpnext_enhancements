@@ -131,6 +131,103 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - the Portal User refusal and the invite's new checks.
 - **`test_customer_portal_polish`** expects My Account first in the nav bar.
 
+## [1.861.0] - 2026-12-01
+
+### Added
+
+- **Estimating B8: a certified Pay Application becomes a draft Sales Invoice.** Behind a new switch,
+  **Progress Billing Settings** `progress_billing_enabled`, which ships **off**: until someone ticks
+  it, certifying does exactly what it did before. The arithmetic is `estimating/invoice_math.py`
+  (no frappe), the document is built by `estimating/invoicing.py`.
+  - **The switch needs the CPA's confirmation first.** Turning it on settles that progress invoices
+    carry no sales tax, which is WI-036's open question, so the settings refuse the switch until
+    **Confirmed By**, **Confirmed On** and **What Was Confirmed** are all filled (the same CPA
+    Confirmation fields as WIP Accounting Settings). The invoice code holds the same rule for a value
+    written any other way.
+  - **The invoice is gross, with retainage to its own account** (the 2026-11-04 concept page). One
+    line per schedule-of-values line that moved, on the EST-SCOPE item at qty 1: G now less G on the
+    previous application, which is this period's work plus the change in stored material, into
+    income. A line whose work went down is a negative line. Then up to two `Actual` charge rows
+    against the **Retainage Receivable** account: the change in retainage held (negative when it
+    grows, work and stored together) and any retainage this application releases (positive). On a
+    pure Retainage Release application the invoice is one 0-rate line plus the release row, so its
+    total is the release; a Final application's carries the last work and everything still held.
+  - **It bills the amount certified**: Nik's call, 2026-12-01 ("Only the certified"). Certified in full, that
+    is G702 line 8 exactly. **Certified short**, each of the application's own lines and retainage
+    rows is billed at the same fraction, in whole cents with the largest remainder, so the invoice is
+    the amount certified to the cent and the retainage on the uncertified part is not booked either.
+    The rest of each line and row is carried to the next application: line 7 sums what was certified,
+    so the next line 8 includes the shortfall, and the next invoice bills its own components plus the
+    carried ones, at whatever fraction it is certified for. A Final application must be certified in
+    full, so it clears whatever is carried. The carried amounts are not stored: `invoicing.plan_for`
+    walks back the chain while a line 7 is short of the previous line 6, then plans forward. So
+    across a job the invoices add up to line 7 of the next application (everything certified), and
+    to line 6 once the job is billed out; the WIP Schedule's billed-by-invoice figure (#1532) is the
+    gross certified. Checked in cents before the insert and again after it: the components against
+    line 8, the carried amounts against line 7, the invoice against the amount certified. Any
+    difference refuses the invoice.
+  - **A draft, for accounting to review and submit.** It links back both ways: the application's new
+    read-only `sales_invoice`, and the invoice's `project` plus a new read-only Link
+    `custom_pay_application` (fixtures, `no_copy`: a return or a duplicate never carries it; an
+    amendment of the invoice gets it back in Sales Invoice `before_insert`, because the WIP Schedule
+    counts billed by this link, and a return never counts as the application's invoice).
+    Remarks name the application, its number and period, and any shortfall.
+  - **Dated the day the application's period ends**, so the revenue lands in the month the WIP
+    Schedule (#1532) counts it billed: a November application certified on December 5 is November
+    revenue. When that day is closed to Sales Invoices it is dated today and the remarks say why.
+    "Closed" is judged **for the strictest user**, since one person certifies and another submits:
+    no fiscal year or a Period Closing Voucher (ERPNext's own validators, called; their red messages
+    are dropped, since a refusal is an answer there), the company's frozen-till date or a closed
+    Accounting Period for Sales Invoice (read directly, because ERPNext's checks wave through a user
+    with the exempt role), or **a month that already has its percent-complete Journal Entry** (#1532's
+    month-end entry, Reference Number `WIP-YYYY-MM`, not canceled), so an invoice never lands in a
+    month whose WIP entry did not see it. `set_posting_time` is set, or ERPNext's
+    `validate_posting_time` dates every invoice today.
+  - **Certifying never fails because of the invoice.** An unset or unusable Retainage Receivable
+    account, a negative total, a total that disagrees with the G702, or anything ERPNext refuses
+    leaves the application certified, says why on screen and on its timeline, and leaves nothing
+    half-written (the attempt runs in a savepoint). **Create > Sales Invoice** on a certified
+    application makes it later (it checks the user's own Sales Invoice permissions; the automatic
+    one is the certification's consequence and does not). A second live invoice is refused by name.
+  - **Canceling the invoice is never blocked by its application.** frappe refuses to cancel a
+    document while a *submitted* one links to it (`check_no_back_links_exist`, v16.61.0), and the
+    certified application links to its invoice, so without this a progress invoice could never be
+    canceled, amended or re-made, and its application never canceled. A Sales Invoice `on_cancel`
+    hook adds Pay Application to `ignore_linked_doctypes` (ERPNext sets that tuple in its own
+    `on_cancel`, just before), and the Sales Invoice form script adds it to
+    `ignore_doctypes_on_cancel_all`, so the Desk's Cancel All dialog leaves the application alone.
+    The Sales Invoice `doctype_js` entry becomes a list, keeping the Stripe pay button.
+  - **Canceling the application** deletes its invoice while that is a draft (the application's Link
+    is cleared first, or `delete_doc`'s link check would refuse it), and is refused, naming the
+    invoice, once accounting has submitted it, until accounting cancels the invoice (a credit note
+    leaves it submitted). The lookup of the link column runs on every cancel, so it is guarded by
+    `has_column`. **Make Sales Invoice** reads the application and its invoice with row locks, by
+    name, so two people pressing it at once make one invoice. Deleting the draft invoice by hand clears the
+    application's Link too (Sales Invoice `on_trash`), so another can be made.
+  - **The Retainage Receivable account is picked by hand, never created.** Prod has one receivable
+    account and no retainage account; finance creates it. It must be an Asset ledger account of the
+    invoice's company with **no account type**: ERPNext demands a Customer on every GL row against a
+    Receivable account (GL Entry, read at v16.61.0), and a charge row carries none, so a
+    Receivable-typed account would make every invoice unsubmittable. The settings form refuses one.
+  - **No sales tax.** WI-036 (the CPA's confirmation) is open, and build work bears no invoice tax:
+    use tax is a cost inside the estimate. No template and no rows but retainage; ERPNext copies a
+    customer's template into `taxes_and_charges` during validate, so it is cleared again after the
+    insert.
+  - **Prices are ours, to the cent:** `ignore_pricing_rule`, each line's `price_list_rate` equal to
+    its rate (ERPNext reprices a 0 or falsy rate from the list), the 0 EST-SCOPE list price held on
+    the invoice's price list before the insert (prod auto-inserts a missing Item Price from the first
+    rate it sees), and `disable_rounded_total`, so the total is never rounded to a whole dollar.
+  - **No QuickBooks push.** Billing is contained in ERPNext; QuickBooks is being retired. This
+    supersedes the 2026-09 B8 design (TASK-2026-02072), which had a sales-tax row and a QuickBooks
+    guard.
+  - **On deploy:** `bench migrate` adds the Single, the application's field and the invoice's Link.
+    No patch: the Single is new, so it has no stored row to backfill, and an unsaved Single reads
+    the switch as 0. Nothing changes until finance creates the account, picks it, and ticks the
+    switch.
+  - Tests: `tests/test_pay_app_invoice.py` (its own CI step; frappe stub) prices a five-application
+    job with the real engine (first, later, short-certified, partial release, pure release, final)
+    and holds every invoice to its G702 to the cent, then runs the glue: switch off, unset and
+    unusable accounts, the draft without tax, a refused mismatch rolled back, and the cancel guard.
 ## [1.860.0] - 2026-12-01
 
 ### Added
