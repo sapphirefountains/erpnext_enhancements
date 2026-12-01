@@ -1011,6 +1011,15 @@ jobs:
       # and certify refusing with every reason at once.
       - name: Schedule of values and pay application controllers (frappe stub)
         run: python -m unittest erpnext_enhancements.tests.test_billing_controllers -v
+      # Estimating B8, a certified pay application as a draft Sales Invoice (its own step: it installs its own
+      # frappe stub). A five-application job priced by the real engine, first, later, short-certified,
+      # partial release, pure release and final, each invoice billing the amount certified to the cent (a short
+      # one at the same fraction per line and retainage row, the rest carried to the next application, also
+      # across two short ones in a row); then the glue: the switch off does nothing, an unset or unusable
+      # Retainage Receivable account never stops a certify, no tax template, a mismatch refused and rolled
+      # back, a draft invoice deleted on cancel and a submitted one refusing it.
+      - name: Pay application Sales Invoice (frappe stub)
+        run: python -m unittest erpnext_enhancements.tests.test_pay_app_invoice -v
       # The three progress-billing reports (B9 follow-up): which rows Retainage Held, Pay Applications
       # Outstanding and Billed vs Scheduled show, in whole cents; every role on a report may run a report
       # on its reference doctype and read every doctype it reads; and every field the reports read is
@@ -1023,6 +1032,13 @@ jobs:
       # the chrome pass; and the portal spreadsheet's rows in portal column order.
       - name: Pay application print formats and portal spreadsheet (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_pay_app_print -v
+      # Percent-complete accounting: the EAC and its revisions, percent complete / earned revenue /
+      # over- and under-billing / margin to the cent, EAC 0 and "no cost recorded" never reading as 0%
+      # complete, the coverage line, the month-end journal-entry pairs and their reversal, the switch off
+      # and unset accounts refused, and the cost wall (EAC doctype, report roles, permlevel-0 reads). Its
+      # own step: it installs a frappe stub for the entry endpoint and the EAC controller.
+      - name: Percent-complete accounting (frappe stub)
+        run: python -m unittest erpnext_enhancements.tests.test_wip_accounting -v
       # The browser twin of the pricing engine under node, against the same cases as the Python step,
       # plus the editor's phase labels equal to the server's, the form script's required editor level
       # equal to the bundle's VERSION (a tab open across a deploy draws "reload" instead of throwing),
@@ -2525,6 +2541,19 @@ jobs:
           python -m pip install "PyYAML~=6.0.2" redis==8.1.0
           python -m pip install --target "$REDIS_CLIENT_AT_FRAPPE_PIN" "redis~=7.1.0"
           python -m unittest erpnext_enhancements.tests.test_pre_migrate_backup -v
+      # TEST as an isolated copy of production (v1.862.0). TEST is rebuilt from prod's disk
+      # snapshots, so it boots with prod's scheduler and credentials; a Spot preemption had
+      # deleted the old one (termination_action DELETE). infra/isolate_test_copy.py switches
+      # every integration off and deletes the stored secrets. Nothing runs it before a person
+      # does, on the copy, so this holds its lists against every DocType's JSON (a renamed field
+      # fails here, not on the VM), fails on any app Single with a Password field the script
+      # neither clears nor keeps for a reason, and runs it end to end against a fake site,
+      # including its refusal on any machine but the test VM. It also runs the startup script's
+      # bench-hold block with a stub curl and systemctl, and pins the Terraform: the egress
+      # lockdown exists only in the test state, the VM waits for it, and nothing says DELETE.
+      # Standard library only; its own step because it shells out.
+      - name: TEST copy isolation (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_isolate_test_copy -v
       # Frappe v16 force-downloads FOUR extensions from /private/files/ and serves everything
       # else inline; frappe's own develop branch widened that list to fourteen. The seven in
       # the gap (.xhtml .svgz .shtml .mhtml .xsl .xslt .swf) are served from OUR origin with a
@@ -4498,7 +4527,7 @@ jobs:
       # rows are pinned whole, since they replace the doctype's standard permissions.
       - name: Portal hardening (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_portal_hardening -v
-      # Customer portal step 1 (portals, v1.863.0). EXECUTED against a frappe stub (own step: it
+      # Customer portal step 1 (portals, v1.866.0). EXECUTED against a frappe stub (own step: it
       # installs and removes the stub). A portal account (Website User) on any of ERPNext's stock
       # portal pages, the DocType-named list and print routes, /printview, /list or /portal is sent
       # to /my-account, staff and guests never are, and it never competes with the web-form guard;

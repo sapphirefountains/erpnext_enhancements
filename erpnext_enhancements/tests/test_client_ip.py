@@ -35,7 +35,7 @@ STARTUP_SCRIPT = REPO_ROOT / "infra" / "configs" / "startup_script.sh"
 HOOKS = REPO_ROOT / "erpnext_enhancements" / "hooks.py"
 
 #: The only template variables compute.tf passes to startup_script.sh.
-TEMPLATE_VARS = {"packages", "deploy_user", "deploy_user_sudo_command"}
+TEMPLATE_VARS = {"packages", "deploy_user", "deploy_user_sudo_command", "bench_hold_fail_closed"}
 
 
 def _directives(text):

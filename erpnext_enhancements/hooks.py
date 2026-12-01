@@ -145,6 +145,9 @@ doctype_js = {
 	# placeholder for three releases after the builder actually shipped, so anyone
 	# who trusted the button never found the builder — it now routes to the page.
 	"Training Course": ["public/js/training/training_course.js"],
+	# v1.861.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
+	# file beside the form script (the doctype-folder pay_application.js), which it does not touch.
+	"Pay Application": ["public/js/estimating/pay_application_invoice.js"],
 	# training: the Evaluation form's "Record Outcome" button, which files a real
 	# Training Signoff through the existing engine (evaluations.record_evaluation)
 	# rather than saving a verdict on the form. In public/js like the Course script
@@ -502,7 +505,13 @@ doctype_js = {
 	],
 	# stripe_payments
 	"Stripe Payments Settings": "public/js/stripe_payments/stripe_payments_settings.js",
-	"Sales Invoice": "public/js/stripe_payments/sales_invoice_pay_button.js",
+	# v1.861.0 -- estimating B8 adds the second file: the Desk's Cancel All dialog on a Sales Invoice leaves
+	# its Pay Application alone (canceling the invoice is accounting's call; the application stays certified).
+	# One key, two files: a second "Sales Invoice" key would silently replace the first.
+	"Sales Invoice": [
+		"public/js/stripe_payments/sales_invoice_pay_button.js",
+		"public/js/estimating/sales_invoice_pay_application.js",
+	],
 	"Stripe Payment": "public/js/stripe_payments/stripe_payment.js",
 	# plaid_banking: no entry. The Test / Refresh / "Map Plaid accounts" buttons live in
 	# plaid_banking/doctype/plaid_banking_settings/plaid_banking_settings.js, which Frappe
@@ -594,7 +603,7 @@ doctype_css = {
 extend_doctype_class = {
 	# An Address a staff user creates without a link is never filed under that user's own
 	# Contact links (frappe Address.link_address's fallback). Portal users keep it. v1.575.0,
-	# contacts_ux.AddressLinkGuard. (Since v1.863.0 a portal user cannot create an Address at all:
+	# contacts_ux.AddressLinkGuard. (Since v1.866.0 a portal user cannot create an Address at all:
 	# portals.parties.has_permission.)
 	"Address": ["erpnext_enhancements.contacts_ux.AddressLinkGuard"],
 }
@@ -937,7 +946,7 @@ doc_events = {
 			# pair saves cleanly and then reads as "no point" everywhere.
 			"erpnext_enhancements.script_migrations.address.validate_coordinates",
 		],
-		# portals (v1.863.0): a portal account never writes an Address (it could have pointed one of
+		# portals (v1.866.0): a portal account never writes an Address (it could have pointed one of
 		# its own at any Customer); the has_permission hook is the first wall. See portals/parties.py.
 		"validate": "erpnext_enhancements.portals.parties.refuse_portal_writes",
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",
@@ -1810,7 +1819,7 @@ doc_events = {
 		# before doc_events["*"] (frappe composes the doctype's first); never raises.
 		"before_validate": "erpnext_enhancements.utils.contact_phones.dedupe_contact_phones",
 		"validate": [
-			# portals (v1.863.0): the second wall behind the has_permission hook. A portal account's
+			# portals (v1.866.0): the second wall behind the has_permission hook. A portal account's
 			# own save (no ignore_permissions) is refused before anything else runs.
 			"erpnext_enhancements.portals.parties.refuse_portal_writes",
 			# account/link sync first so the title below sees the final link set
@@ -1937,7 +1946,7 @@ doc_events = {
 		"after_insert": "erpnext_enhancements.accounting_intake.filing.enqueue_supplier_folder",
 		"on_update": "erpnext_enhancements.sync_contact.sync_from_main_doc",
 		"validate": [
-			# portals (v1.863.0): no new Portal Users row; this app ties accounts to parties through
+			# portals (v1.866.0): no new Portal Users row; this app ties accounts to parties through
 			# Contacts, and ERPNext's stock portal reads these rows. See portals/parties.py.
 			"erpnext_enhancements.portals.parties.refuse_new_portal_users",
 			"erpnext_enhancements.supplier_query.sync_supplier_groups",
@@ -1963,7 +1972,7 @@ doc_events = {
 		# (Customer.lead_name is the reliable back-link; custom_opportunities is
 		# a child table populated after insert, so it is empty at validate time).
 		"validate": [
-			# portals (v1.863.0): no new Portal Users row (see the Supplier entry).
+			# portals (v1.866.0): no new Portal Users row (see the Supplier entry).
 			"erpnext_enhancements.portals.parties.refuse_new_portal_users",
 			"erpnext_enhancements.crm_enhancements.attribution.propagate_to_customer",
 			# WP-5: industry required on commercial accounts. NOT reqd/
@@ -2002,6 +2011,17 @@ doc_events = {
 		# Stock ticked). Without it a configured unit could leave on an invoice untested. Does nothing
 		# when Update Stock is off, or on a return.
 		"before_submit": "erpnext_enhancements.product_fulfillment.qc_gate.sales_invoice_before_submit",
+		# v1.861.0 -- estimating B8: deleting a draft invoice a pay application made clears the
+		# application's Link to it first (on_trash runs before delete_doc's link check), so accounting
+		# can delete the draft and Make Sales Invoice can make another. A no-op on any other invoice.
+		"on_trash": "erpnext_enhancements.estimating.invoicing.release_invoice_link",
+		# ...and an amendment of such an invoice keeps its pay application (the link is no_copy, so a
+		# return or a duplicate never carries it). The WIP Schedule counts billed by that link.
+		"before_insert": "erpnext_enhancements.estimating.invoicing.carry_link_to_amendment",
+		# ...and the certified application's Link never stops accounting canceling the invoice: frappe
+		# refuses a cancel while a submitted document links to it, and ERPNext's ignore list (set in its own
+		# on_cancel, just before this runs) does not name Pay Application.
+		"on_cancel": "erpnext_enhancements.estimating.invoicing.allow_cancel_with_pay_application",
 	},
 	# ai_governance (FAC 3.0.0 compat): give each of this app's assistant tools the FAC category
 	# its own annotations imply, at the moment FAC inserts its row. FAC seeds every external
@@ -4029,7 +4049,7 @@ permission_query_conditions = {
 }
 
 has_permission = {
-	# portals (v1.863.0): a portal account (Website User) or a guest is refused create, write,
+	# portals (v1.866.0): a portal account (Website User) or a guest is refused create, write,
 	# delete, submit, cancel, amend and share on Contact and Address. The All role's Custom DocPerm
 	# grants create there, so a portal account could make its own Contact naming any Customer and see
 	# that customer's records. frappe 16.61 denies on any falsy hook answer, so reads answer True.

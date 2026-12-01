@@ -1,7 +1,7 @@
 # Customer and supplier portals: plan
 
 **Status:** written 2026-12-01. Nik picked the first step and three other choices the same day
-([section 5](#5-niks-picks-2026-12-01)). Steps C1 (v1.863.0) and S1 are built in
+([section 5](#5-niks-picks-2026-12-01)). Steps C1 (v1.866.0) and S1 are built in
 [`erpnext_enhancements/portals/`](../../erpnext_enhancements/portals/README.md). The ERPNext
 tracker is TASK-2026-03337 and the Tasks under it (S1 is TASK-2026-03340).
 
@@ -104,7 +104,7 @@ Supplier. It is not safe to switch on as it stands, for these reasons (the speci
 
 | Step | What | Depends on |
 |---|---|---|
-| **C1** (built, v1.863.0) | `/my-account`: invoices to pay and past invoices with PDFs, orders, maintenance visits, rentals. The portal home moves from `/desk` to `/my-account`. ERPNext's stock portal pages send a portal account to `/my-account`, and their menu rows go off. A staff **Invite to customer portal** button on a Contact, refused until invitations are open. The invoice history cut-off (D17) on `/my-account`, `/pay`, `/pay-card` and the invoice PDF | — |
+| **C1** (built, v1.866.0) | `/my-account`: invoices to pay and past invoices with PDFs, orders, maintenance visits, rentals. The portal home moves from `/desk` to `/my-account`. ERPNext's stock portal pages send a portal account to `/my-account`, and their menu rows go off. A staff **Invite to customer portal** button on a Contact, refused until invitations are open. The invoice history cut-off (D17) on `/my-account`, `/pay`, `/pay-card` and the invoice PDF | — |
 | **C2** | Order detail: lines, shipments with carrier and tracking link, the invoice. "Track your order" and "Your order has shipped" emails. A portal account at a web buyer's first order (D16). Visit report PDFs, the same way as invoice PDFs. Commerce plan phase 3b (TASK-2026-03306) | The web store sync (part 2) |
 | **C3** | "Ask a question" from any record (an Issue the customer can follow, D20). Quotes to accept online, once quotes are submitted in ERPNext. Statements | Who answers the questions (D20) |
 

@@ -1,0 +1,413 @@
+# TEST environment: rebuild it as an isolated copy of production
+
+TEST (`beta.erp.sapphirefountains.com`) is the VM `test-erpnext-spot-vm` in `us-central1-a`,
+managed by the **test** Terraform state (`test.tfvars`), behind the shared state's `spot-glb` load
+balancer. This page rebuilds it from **prod's own disk snapshots** and isolates it before anyone
+uses it. The cutover runbook's section 2 (`docs/migration/wi051-cutover-runbook.md`) is the
+reason it exists: the December finance UAT (WI-022) runs on a TEST copy of prod.
+
+## What happened to the old one
+
+`infra/configs/spot_vm.yaml` gave the Spot VM `termination_action: "DELETE"`. When GCP preempts a
+Spot VM with that setting, it **deletes** the instance. The disks survived (they are separate
+Terraform resources), but the instance was gone, and nothing recreates it except an apply. Every
+deploy since September logged `test-erpnext-spot-vm is NOT_FOUND` and skipped it, because
+`app-deploy-test` runs with `_ALLOW_SKIP=true`, so nobody was told. On 2026-11-25 beta answered
+503: the load balancer, its certificate and DNS were all fine, with no backend behind them. Step 0
+below reads the audit log entry that dates the deletion.
+
+The default is now `STOP`: a preempted VM stays, TERMINATED, and one `gcloud compute instances
+start` brings it back. While the UAT runs, TEST is not Spot at all (`STANDARD`).
+
+## Why a copy of prod's snapshots, not a fresh install and a backup restore
+
+- **Exact versions for free.** The copy runs prod's bench: frappe 16.61.0, erpnext 16.61.0,
+  erpnext_enhancements as deployed, frappe_assistant_core, payments, newsletter, telephony, on
+  prod's Debian 12 and MariaDB 10.11. A fresh install means matching all of that by hand.
+- **No transfer.** The data disk holds the database (`/data/mysql`) and the site's files, so there
+  is no backup to download and restore.
+- **It doubles as a restore test of prod's snapshots.** Runbook item 1.3 asks for exactly that.
+- **The cost:** a copy boots with prod's live configuration, so it must be isolated **before** it
+  boots, not after. That is what `test_vm_isolation` and `infra/isolate_test_copy.py` are for.
+
+A fresh install cannot run under the egress lockdown (pip, npm and git need the internet), and
+takes hours rather than minutes.
+
+## Why isolation comes first
+
+A copy left as it is would, within the hour:
+
+| What | Why it matters |
+|---|---|
+| QuickBooks hourly token refresh | It checks only `realm_id`, not `sync_enabled`. Refreshing **rotates prod's Intuit refresh token** and leaves prod holding a stale one. |
+| Stripe hourly autopay sweep | **Charges saved cards.** The copy does not know about prod's later charges. |
+| Calendar sync | Events are keyed on the site name, and the copy keeps prod's, so it **rewrites or deletes prod's events**. |
+| Offsite backup | Uploads into prod's backup folder and **trashes prod's older backups** by age. |
+| Accounting Intake | **Moves files out of prod's watched Drive folder**, so prod never sees them. |
+| Triton gateway | Texts staff (digests, leave-by pings). `mute_emails` does not stop SMS. |
+| Marketing | Publishes due posts to the public social accounts a second time. |
+| Email | About 40 digests and reminders, plus IMAP pulls that race prod for the same mail. |
+
+So the order is: the lockdown exists before the VM; the startup script stops the bench first thing
+on every boot (on the copy's first boot, systemd has already started prod's unit, so the bench gets
+those few seconds: it can reach nothing, and whatever it changes stays on the copy); the VM moves to
+the production units (gunicorn) while nothing runs; the script switches everything off and takes
+away every credential; only then does the bench start.
+
+The script also takes away what would let someone act **as prod's users or prod's integrations**
+from the copy: every encrypted secret (Connected Apps, Social Login Keys, the payments app's Stripe
+Settings, every user's API secret), the sessions and OAuth tokens and codes that came over with the
+database, and every API key. Then it replaces the site's `encryption_key`. That key decrypts every
+one of those secrets and also encrypts prod's backups, so after the script prod's key is not on
+TEST at all.
+
+## Cost (us-central1, list prices, December 2026)
+
+| | Monthly |
+|---|---|
+| VM `e2-highmem-2` (2 vCPU, 16 GB), STANDARD, running all month | about **$66** |
+| Disks: 50 GB boot + 200 GB data, pd-balanced at $0.10/GiB | **$25** |
+| Daily snapshots of the test disks, 7 kept (incremental) | about $3-8 |
+| **TEST while the UAT runs** | **about $95-100** |
+| Same VM as Spot (after the UAT), STOP on preemption | about $40 VM, so **about $70** in all |
+| VM stopped when nobody is testing (disks and snapshots only) | **about $30** |
+
+The `spot-glb` load balancer is billed whether or not a VM is behind it, so it is not a new cost.
+The cheaper `n2d-standard-2` (8 GB) is about $49 after the sustained-use discount, but 8 GB is
+tight for a copy of prod running MariaDB, two Redis instances, gunicorn and the workers, and a
+deploy's `bench build` on top of that. Prod's `n2d-standard-8` would be about $250.
+
+## Nik's steps
+
+Every bench command runs as `sudo -iu frappe`, never `sudo bench`. Where each block runs:
+
+- **PowerShell** blocks: your PC, from the repo checkout. Terraform has to run there: it needs
+  1.12.2 or later, and Cloud Shell's is frozen at 1.5.7.
+- **bash** blocks: the test VM. The console's SSH button (Compute Engine, VM instances,
+  `test-erpnext-spot-vm`, SSH) is the easy way in. It goes through IAP, because the VM has no
+  public address.
+- **Logs Explorer** queries: the console's Logging page. Windows' `gcloud.cmd` mangles quoted
+  log filters.
+
+Each step ends with a check. Stop at the first check that does not match, and tell Claude what
+it printed.
+
+### 0. Look before changing anything (read-only, 5 minutes)
+
+```powershell
+$A = "--account=<your Sapphire Google account>"; $P = "--project=erpnext-465317"
+gcloud compute instances list $A $P --filter=name~test-erpnext
+gcloud compute disks list $A $P --filter=name~test-erpnext --format="table(name,zone.basename(),sizeGb,users.basename())"
+gcloud compute instance-groups unmanaged list $A $P --filter=name~test-erpnext --format="table(name,zone.basename(),size)"
+gcloud compute snapshots list $A $P --filter=sourceDisk~prod-erpnext --sort-by=~creationTimestamp --limit=4 --format="table(name,sourceDisk.basename(),creationTimestamp)"
+```
+
+Logs Explorer, time range "Last 365 days":
+
+```text
+protoPayload.resourceName:"instances/test-erpnext-spot-vm"
+protoPayload.methodName:("delete" OR "preempted" OR "insert" OR "stop")
+```
+
+**Check:**
+- No instance named `test-erpnext-spot-vm`.
+- The instance group exists in `us-central1-a`, with size 0. If it is in another zone, stop:
+  `spot_vm_zone` in `test.tfvars` must name that zone instead.
+- Four prod snapshots: two `prod-erpnext-boot-east4` and two `prod-erpnext-data-east4`, from the
+  05:00 UTC schedule. Pick the newest **pair taken the same morning**, from a time prod was
+  healthy. Note both names.
+- The log shows how the VM went: a `compute.instances.preempted` from the system, then the
+  delete, versus a person or Terraform deleting it. Send Claude the dates and the principal for
+  the record.
+
+### 1. Get the Terraform change
+
+Draft PR "TEST environment: rebuild as an isolated copy of prod" (v1.862.0). Apply from its
+branch, which needs no merge and no prod deploy:
+
+```powershell
+git fetch origin
+git switch --detach origin/claude/test-env-isolated-copy
+```
+
+Until the PR merges, **don't run the `infra-test-apply` Cloud Build trigger.** It applies `main`'s
+`test.tfvars`, which still says Spot, `DELETE` and no lockdown.
+
+### 2. Plan
+
+```powershell
+gcloud auth application-default login
+cd infra
+terraform init "-backend-config=backend-test.hcl" -reconfigure
+$BOOT = "<newest prod-erpnext-boot-east4 snapshot>"; $DATA = "<the data snapshot from the same morning>"
+terraform plan "-var-file=test.tfvars" "-var=spot_vm_boot_snapshot=$BOOT" "-var=spot_vm_data_snapshot=$DATA" "-replace=google_compute_disk.spot_boot_from_snapshot[0]" "-replace=google_compute_disk.spot_data_from_snapshot[0]" "-out=test.plan"
+```
+
+**Check, in the plan:**
+- `google_compute_firewall.test_vm_egress_lockdown[0]` **created**.
+- The two `*-restored` disks **replaced**, with `snapshot` naming prod's snapshots. If terraform
+  says a `-replace` address does not exist, the old disks are already gone: rerun without the
+  two `-replace` flags, and the plan shows them created instead.
+- The instance **created**: `e2-highmem-2`, `provisioning_model = "STANDARD"`, tags including
+  `test-erpnext-spot-vm-isolated`, metadata including `bench-hold = "true"`.
+- The instance group updated in place, and snapshot-policy attachments created.
+- **Nothing else destroyed.** This is the test state, so nothing in it is prod's.
+
+Replacing the disks deletes the old July test data, including the database whose passwords are in
+the repo's public history. Nothing needs it.
+
+### 3. Apply
+
+```powershell
+terraform apply test.plan
+gcloud compute instances describe test-erpnext-spot-vm --zone=us-central1-a $A $P --format="value(status,machineType.basename(),scheduling.provisioningModel,tags.items)"
+gcloud compute firewall-rules describe test-erpnext-spot-vm-egress-lockdown $A $P --format="value(direction,priority,denied,targetTags,disabled)"
+```
+
+**Check:**
+- The instance reads `RUNNING  e2-highmem-2  STANDARD`, with `test-erpnext-spot-vm-isolated` among
+  its tags.
+- The rule reads `EGRESS  100  [{'IPProtocol': 'all'}]  ['test-erpnext-spot-vm-isolated']  False`.
+
+**To stop at any point from here on:** `gcloud compute instances stop test-erpnext-spot-vm
+--zone=us-central1-a`. Never `infra-test-destroy`: it deletes the disks.
+
+### 4. On the VM: the hold, the lockdown, the database
+
+Open an SSH session (the console's SSH button, or
+`gcloud compute ssh test-erpnext-spot-vm --zone=us-central1-a --tunnel-through-iap` from your PC).
+
+```bash
+hostname
+sudo tail -n 15 /var/log/startup-script.log
+systemctl is-active mariadb frappe-bench
+systemctl is-enabled frappe-bench
+pgrep -af 'honcho|frappe serve|bench serve|gunicorn|bench schedule|bench worker|redis-server' || echo "nothing of the bench is running"
+curl -sS -m 5 -o /dev/null https://www.google.com; echo "curl exit $?"
+sudo journalctl -u mariadb -b --no-pager | grep -iE "crash recovery|\[ERROR\]" | tail -5
+ls /home/frappe/frappe-bench/sites/
+sudo -iu frappe bash -c 'cd ~/frappe-bench && bench version'
+systemctl cat frappe-bench | grep -E 'ExecStart|production process units'
+for u in root frappe deploy; do echo "== crontab: $u"; sudo crontab -u "$u" -l 2>&1; done
+systemctl list-timers --all --no-pager
+```
+
+**Check:**
+- `hostname` prints `test-erpnext-spot-vm`.
+- The startup log says `bench-hold=true: stopping the bench and keeping it from starting at boot`.
+  The startup script runs a minute or so after boot, so wait and look again if it doesn't yet.
+- `active inactive`, then `disabled`, then `nothing of the bench is running`.
+- `curl exit 28` (timed out). That is the lockdown working.
+- MariaDB may log a crash recovery, because the snapshot was taken from a running database. No
+  `[ERROR]` lines should follow it.
+- The sites list shows `erp.sapphirefountains.com`: **the copy keeps prod's site name.**
+- `bench version` lists prod's versions.
+- The `systemctl cat` line shows whether the copy runs prod's old `honcho start` unit (the
+  development server) or the production units. Prod still ran honcho on 2026-12-01, so expect
+  `honcho`.
+- **The crontabs and timers came over with prod's boot disk.** Expect `no crontab for ...` for all
+  three, and only the operating system's timers (apt, logrotate, man-db, e2scrub, fstrim and the
+  like). A job that runs `bench`, a backup, `rsync`, `gsutil` or `rclone` would run prod's chores
+  from TEST. Remove that user's crontab with `sudo crontab -u <user> -r` after pasting it into
+  the Task, and send Claude anything you don't recognize.
+
+### 5. Move TEST to the production web tier (gunicorn)
+
+The development server segfaulted in pyarrow on prod on 2026-12-01, and each crash restarted the
+whole bench. TEST runs the production units instead (`infra/docs/production-web-tier.md`), with
+the same pyarrow setting, `ARROW_DEFAULT_MEMORY_POOL=system`. The bench is already stopped (the
+hold), so this is that runbook's steps 3, 6 and 7, minus the downtime. Skip the install if step 4's
+last line already showed `production process units`, but still add the drop-ins below.
+
+```bash
+sudo -iu frappe bash -c 'cd ~/frappe-bench && bench set-config -g gunicorn_workers 5 -p'
+sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_bench_units.sh --check
+```
+
+**Check:** every line reads `ok`, and the `gunicorn:` line shows 5 workers.
+- **A `BLOCKER` naming only `ARROW_DEFAULT_MEMORY_POOL`** is prod's honcho-era fix, in `.env`, a
+  Procfile line or a drop-in on `frappe-bench.service`. The drop-ins below carry it to the units
+  instead. Remove it from the place the line names, then run `--check` again.
+- **Any other `BLOCKER` or `WARNING`:** send Claude the output, and stop here.
+
+```bash
+sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_bench_units.sh
+for u in frappe-bench-frappe-web frappe-bench-frappe-schedule frappe-bench-frappe-short-worker@ frappe-bench-frappe-long-worker@; do
+  sudo mkdir -p "/etc/systemd/system/$u.service.d"
+  printf '[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n' | sudo tee "/etc/systemd/system/$u.service.d/arrow-memory-pool.conf" >/dev/null
+done
+sudo systemctl daemon-reload
+systemctl show frappe-bench-frappe-web -p Environment
+sudo systemctl start frappe-bench-redis-cache frappe-bench-redis-queue
+systemctl is-active frappe-bench-redis-cache frappe-bench-redis-queue frappe-bench-frappe-web frappe-bench-frappe-schedule
+```
+
+**Check:**
+- The install ends with `next: sudo systemctl start frappe-bench`. **Don't start it yet.**
+- `Environment=` lists `ARROW_DEFAULT_MEMORY_POOL=system` beside `PATH`.
+- `active active inactive inactive`: only the two Redis instances run.
+
+These drop-ins sit beside the units, so the startup script's refresh of the units on every boot
+leaves them alone.
+
+Then empty both Redis instances. The queue may hold prod's jobs from the moment of the snapshot:
+
+```bash
+redis-cli -p 11000 FLUSHALL && redis-cli -p 13000 FLUSHALL
+```
+
+### 6. Isolate
+
+Put `infra/isolate_test_copy.py` from your checkout of the PR branch in your home directory on
+the VM. The VM cannot download it, because of the lockdown. Either use the SSH window's
+**Upload file** button (it lands in your home directory), or run this from your PC at the repo
+root:
+
+```powershell
+gcloud compute scp infra/isolate_test_copy.py test-erpnext-spot-vm:~/ --zone=us-central1-a --tunnel-through-iap $A $P
+```
+
+On the VM:
+
+```bash
+sudo install -o frappe -g frappe -m 0644 ~/isolate_test_copy.py /home/frappe/isolate_test_copy.py
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply --allow-users <the UAT ids on TASK-2026-03320> | tee ~/isolation-$(date +%F).txt'
+```
+
+`--allow-users` takes the UAT people's user ids, comma-separated with no spaces. They are listed
+on TASK-2026-03320, not here, because this repository is public. It disables every other user on
+the copy (Administrator stays), and every later `--check` holds TEST to that list.
+
+**Check:**
+- The first run (read-only) ends with many `FAIL` lines. That is the copy as prod left it.
+- The second run ends `N OK, 0 FAIL`, exit 0. It has:
+  - set `maintenance_mode`, `pause_scheduler`, `mute_emails` and `host_name`;
+  - switched off the scheduler and every integration;
+  - turned off every Email Account and Webhook;
+  - emptied the Email Queue's unsent rows and the OAuth Token Cache;
+  - deleted prod's sessions, OAuth bearer tokens and authorization codes, and every user's API key;
+  - deleted **every** encrypted secret, then replaced `encryption_key`. The line `Encrypted
+    secrets and prod's encryption_key` reads `key replaced <time>`;
+  - disabled every user but the allow-list, and Administrator.
+- Afterwards, sign in to TEST with a **password**: Google sign-in has no client secret on the copy.
+  Public forms protected by Turnstile (the fountain-move intake, contract e-signing) and the rental
+  calendar feed need test keys entered on TEST before they work there.
+- A `FIELD MISSING` or `ERROR` line means the copy differs from what the script expects. Send
+  Claude the output, and don't start the bench.
+
+The script refuses (exit 2) on any machine but `test-erpnext-spot-vm`. It never calls QuickBooks'
+Disconnect, which would revoke **prod's** grant at Intuit.
+
+**Who can reach TEST.** Beta is on the internet behind its load balancer, and the copy holds all of
+prod's data. Left alone, every prod user could sign in with their prod password. Nik decided on
+2026-12-01 to do both of these:
+- **Now:** the allow-list above, so only the UAT people can sign in.
+- **Next:** a follow-up PR puts IAP (Google sign-in) or a Cloud Armor office allowlist on beta's
+  backend, so the sign-in page itself is not public. That is a shared-state change Nik applies.
+
+### 7. Start the bench on gunicorn, open the site
+
+```bash
+sudo systemctl start frappe-bench
+sleep 15
+systemctl list-units 'frappe-bench*' --no-pager
+sudo ss -ltnp | grep -E ':(8000|9000|11000|13000)\b'
+pgrep -af 'frappe serve|bench serve|honcho' || echo "no development server: good"
+sudo -iu frappe bash -c 'cd ~/frappe-bench && bench --site erp.sapphirefountains.com set-config maintenance_mode 0'
+curl -s -H "Host: beta.erp.sapphirefountains.com" http://127.0.0.1/api/method/ping; echo
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
+sudo journalctl -u 'frappe-bench-*' --since '-10 min' -p warning --no-pager | tail -n 40
+```
+
+**Check:**
+- Every unit is `active running`, except `frappe-bench.service`, which is `active exited`.
+- Port 8000 belongs to gunicorn, 9000 to node, and 11000 and 13000 to redis-server.
+- `no development server: good`.
+- The ping prints `{"message":"pong"}`. A "not found" page instead means nginx or Frappe did not
+  map the beta host name to the site. Send Claude the output; don't guess at nginx.
+- The check still ends `0 FAIL`, and its header reads `maintenance_mode = 0`.
+- The journal is quiet, apart from startup noise.
+
+From your PC:
+
+```powershell
+gcloud compute backend-services get-health spot-glb-spot-vm-backend --global $A $P
+curl.exe -s https://beta.erp.sapphirefountains.com/api/method/ping
+curl.exe -sI https://beta.erp.sapphirefountains.com/assets/frappe/images/frappe-framework-logo.svg
+```
+
+**Check:**
+- The backend shows `HEALTHY` (give it about a minute).
+- The ping prints `{"message":"pong"}`.
+- The headers include `cache-control: max-age=31536000`, which means nginx still serves `/assets`.
+
+Then sign in with your prod password (the copy has prod's users). The Desk should load with its
+styles, and in DevTools `frappe.realtime.socket.connected` should print `true`. Background jobs
+stay quiet on purpose: the scheduler is paused for good on a copy.
+
+**While `test_vm_isolation` is on, every boot holds the bench again**: a reboot, a stop and start,
+or a maintenance event leaves TEST answering 503. Release it each time with
+`sudo systemctl start frappe-bench` (it stays disabled at boot until step 9 lifts the isolation).
+
+### 8. Record it
+
+Post the final `--check` output on TASK-2026-00915 (WI-022), or tell Claude "TEST is up" and paste
+it. Claude then:
+- checks every section 2 line of the cutover runbook;
+- confirms prod's next hourly QuickBooks sync row is `Completed`, which shows prod's grant was not
+  touched;
+- notes that beta passed production-web-tier.md's step 9 checks, which is the go-ahead for prod's
+  own cutover.
+
+### 9. Lift the lockdown, when TEST should take deploys again
+
+While `test_vm_isolation` is on, the UAT works (all inbound traffic does). But deploys to TEST
+fail at their first step (`git fetch`), and so would the automatic-update work's test stage.
+
+**Lift it only after a fresh `--check` ends `0 FAIL`**, and in particular reads `0` on the lines for
+prod's sessions, OAuth bearer tokens, OAuth authorization codes and API keys, and `key replaced` on
+`Encrypted secrets and prod's encryption_key`. Those lines count only what came over from prod
+(sessions, tokens and secrets TEST makes for itself afterwards don't count), so a check run during
+the UAT is as meaningful as the first one. Once the lockdown is gone, a prod credential left on the
+copy would work against prod.
+
+Then look at what the copy tried to reach. Logs Explorer, last 24 hours, with
+`jsonPayload.connection.dest_ip` and `jsonPayload.connection.dest_port` added as summary fields:
+
+```text
+jsonPayload.rule_details.reference:"test-erpnext-spot-vm-egress-lockdown"
+```
+
+**Check:** after step 7, the attempts should be only the OS and Google's agents (Debian mirrors,
+Google APIs on 443). Nothing should repeat on the hour the way a sync would.
+
+```powershell
+terraform plan "-var-file=test.tfvars" "-var=test_vm_isolation=false" "-out=lift.plan"
+terraform apply lift.plan
+```
+
+**Check:** the plan only destroys the firewall rule and updates the instance in place (the
+`bench-hold` metadata and the isolation tag go). From the next boot on, the startup script enables
+and starts the bench again. Then tell Claude: a one-line PR sets
+`test_vm_isolation = false` in `test.tfvars`, so a later `infra-test-apply` does not put the
+lockdown back.
+
+## Afterwards
+
+- **After the UAT** (late January): set `spot_vm_provisioning_model = "SPOT"` in `test.tfvars`
+  (keep `STOP`) and apply. That saves about $26 a month. To pay only for disks, stop the VM when
+  nobody is testing: `gcloud compute instances stop test-erpnext-spot-vm --zone=us-central1-a`.
+- **Refreshing TEST from prod again** (for example before a later rehearsal): set
+  `test_vm_isolation = true`, then repeat steps 0-8 with newer snapshots. The data on TEST is
+  replaced; anything people entered on TEST is lost.
+- **Delete TEST's snapshots after the UAT.** The test disks' daily snapshots are copies of prod's
+  data, personal data included, and they outlive the VM. Once the UAT and the January tie-out are
+  done, set `enable_spot_vm_snapshot_schedule = false` in `test.tfvars` and apply, then delete
+  what is left:
+  `gcloud compute snapshots list --filter=sourceDisk~test-erpnext` and
+  `gcloud compute snapshots delete <names>`. Keep the disks or delete them too, as you decide then.
+- **New integrations:** a new settings Single with a Password field fails
+  `tests/test_isolate_test_copy.py` until it is added to the script's `SECRET_SINGLES` (the
+  blanket wipe deletes its secret either way; the list is what names it in the report). Give a new
+  outbound switch a line in `SWITCHES` too.
