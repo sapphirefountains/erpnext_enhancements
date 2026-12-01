@@ -259,9 +259,10 @@ class TestBilledStockAndRevenue(unittest.TestCase):
 			}
 		)
 		self.assertEqual((row["billed_to_date"], row["under_billing"]), (0.0, 43333.33))
-		self.assertIn("$45,000.00 is certified on pay applications but not invoiced", row["notes"])
+		self.assertIn("$45,000.00 of work on pay applications is not invoiced by this date", row["notes"])
+		self.assertIn("not certified", row["notes"])  # a short certification invoices only what was certified
 		text = wm.coverage_summary([row])["text"]
-		self.assertIn("$45,000.00 certified on pay applications is not invoiced yet", text)
+		self.assertIn("$45,000.00 of work on pay applications is not invoiced", text)
 		legacy = wm.job_row(job(100000, 45000, 60000, purchase_invoices=26000))
 		self.assertIn("billed from pay applications", wm.coverage_summary([legacy])["text"])
 
@@ -816,6 +817,14 @@ class TestCostAndBilledQueries(unittest.TestCase):
 		)
 		dec = self.ws.contracted_jobs("2026-12-31")[0]
 		self.assertEqual((dec["billed_to_date"], dec["uninvoiced"]), (45000.0, 0.0))
+
+	def test_short_certification_bills_only_what_was_certified(self):
+		# Line 4 says 45,000 but accounting certified 40,000, so B8 invoiced 40,000; the 5,000 waits for a
+		# later application and is reported beside billed.
+		self._job()
+		STATE["invoices"] = [{"sov": "SOV-T1", "amount": 40000, "posting_date": "2026-11-30"}]
+		nov = self.ws.contracted_jobs("2026-11-30")[0]
+		self.assertEqual((nov["billed_to_date"], nov["uninvoiced"]), (40000.0, 5000.0))
 
 	def test_credit_note_against_a_linked_invoice_lowers_billed(self):
 		self._job()

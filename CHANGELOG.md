@@ -45,8 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
         revenue but not billed. That is when the revenue reaches the ledger, and the entry adjusts the
         ledger's revenue. Reading billed from the application's period instead would count a November
         application certified and invoiced on December 5 as billed in November while its revenue
-        lands in December, and the November entry would be wrong by that amount. Billing certified but
-        not yet invoiced is named in the row and the coverage line, never added. Without B8's link,
+        lands in December, and the November entry would be wrong by that amount. G702 line 4 less what
+        was invoiced is named in the row and the coverage line, never added: work not invoiced yet, work
+        left out of a short certification (B8 invoices only the amount certified), or work credited
+        back. Without B8's link,
         billed falls back to G702 line 4 and the coverage line says so.
       - Cost to date is the sum of:
         - submitted Purchase Invoice lines on the project for **non-stock, non-asset** items (the

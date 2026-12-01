@@ -336,7 +336,9 @@ POST, plus Journal Entry create) drafts two Journal Entries.
   history, so a past month's budget figure is today's. A revision dated into a month whose entry is
   already built changes nothing until that entry is canceled and built again.
 - **Billed follows the invoice, not the certification.** An application certified but not invoiced by
-  the month end is not billed that month. Without B8's link a short certification is not modelled
+  the month end is not billed that month. A short certification is billed at the amount certified,
+  because B8 invoices only that and carries the rest to a later application; the difference from
+  G702 line 4 is shown beside billed. Without B8's link a short certification is not modelled
   (billed is G702 line 4, not the amount certified).
 - **No sales tax** (WI-036 is the CPA's).
 
