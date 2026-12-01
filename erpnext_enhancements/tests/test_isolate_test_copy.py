@@ -1,4 +1,4 @@
-"""Bench-free tests for TEST-copy isolation (v1.857.0).
+"""Bench-free tests for TEST-copy isolation (v1.862.0).
 
 TEST is rebuilt as a copy of production: disks made from prod's snapshots, so it boots with
 prod's database, scheduler and credentials. Three things keep that copy from acting on the
