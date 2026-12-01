@@ -9,8 +9,8 @@ becomes one **draft** Supplier Quotation for purchasing to review. That draft is
 supplier can write anywhere in the portal.
 
 **Whose requests.** The same rule as every customer page, with Supplier in place of Customer: the
-user's Contacts (``parties.contacts_for_user``: by ``Contact.user``, else by email, and never a
-Contact a portal account made itself), then those Contacts' Supplier links
+user's Contacts (``parties.contacts_for_user``: only a staff-made Contact that holds a Portal Access
+Grant for this account and is bound to it), then those Contacts' Supplier links
 (:func:`portal_suppliers`, the twin of ``stripe_payments.core.api.get_portal_customers``). A
 request shows when it is submitted (``docstatus = 1``) and its supplier table names one of those
 Suppliers. ERPNext's own supplier pages use ``Supplier.portal_users`` instead; we never fill those
@@ -41,8 +41,8 @@ change an answer, the supplier asks purchasing, who edit the draft.
 
 **The "new request" email** (:func:`notify_new_request`, ``on_submit`` of a Request for
 Quotation) replaces ERPNext's own RFQ email, which makes a password-welcome account. It goes only
-while Portal Access Settings > Invitations Open is ticked, only to enabled portal accounts
-(Website Users) of that supplier, and carries no sign-in key: it links to the page, which asks for
+while Portal Access Settings > Invitations Open is ticked, only to the enabled portal accounts
+granted on that supplier's Contacts (``parties.granted_users``), and carries no sign-in key: it links to the page, which asks for
 the email address and sends a ten-minute link. A row whose ERPNext "Send Email" box someone ticked
 already gets ERPNext's email, so that address is skipped here.
 """
@@ -60,7 +60,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import add_days, get_url, getdate, nowdate
 
 from erpnext_enhancements.portals.customer import get_settings
-from erpnext_enhancements.portals.parties import contacts_for_user, linked, portal_owned
+from erpnext_enhancements.portals.parties import GRANT, contacts_for_user, granted_users, linked
 from erpnext_enhancements.portals.route_guard import is_portal_account
 
 RFQ = "Request for Quotation"
@@ -651,59 +651,27 @@ def _portal_account(email):
 	return None
 
 
-def _contact_account(contact, supplier):
-	"""The portal account behind one Contact, or None.
-
-	The Contact must be linked to ``supplier``: the RFQ form filters its Contact field that way,
-	but the server does not, and the email names the supplier and the request. A Contact a portal
-	account made never counts (``parties``), the same rule as the page.
-	"""
-	if not contact:
-		return None
-	if supplier not in linked([contact], "Supplier"):
-		return None
-	row = frappe.db.get_value("Contact", contact, ["user", "email_id", "owner"], as_dict=True)
-	if not row or portal_owned({row.owner}):
-		return None
-	return _portal_account(row.user) or _portal_account(row.email_id)
-
-
 def supplier_portal_accounts(supplier):
-	"""The enabled portal accounts behind the staff-made Contacts linked to ``supplier``."""
-	linked_contacts = frappe.get_all(
-		"Dynamic Link",
-		filters={"parenttype": "Contact", "link_doctype": "Supplier", "link_name": supplier},
-		pluck="parent",
-	)
-	if not linked_contacts:
-		return set()
-	rows = frappe.get_all(
-		"Contact", filters={"name": ["in", sorted(set(linked_contacts))]}, fields=["name", "user", "owner"]
-	)
-	untrusted = portal_owned({row.get("owner") for row in rows})
-	trusted = [row for row in rows if row.get("owner") not in untrusted]
-	if not trusted:
-		return set()
-	candidates = {row.get("user") for row in trusted if row.get("user")}
-	candidates |= set(
-		frappe.get_all(
-			"Contact Email",
-			filters={"parenttype": "Contact", "parent": ["in", [row.get("name") for row in trusted]]},
-			pluck="email_id",
-		)
-	)
-	return {account for account in map(_portal_account, candidates) if account}
+	"""The enabled portal accounts that see ``supplier``: those with a Portal Access Grant on a
+	staff-made Contact linked to it (``parties.granted_users``), the same rule as the page."""
+	return {account for account in map(_portal_account, granted_users(supplier, "Supplier")) if account}
 
 
 def new_request_recipients(row):
 	"""Who gets the "new request" email for one supplier row of a Request for Quotation.
 
-	The row's own Contact when it has a portal account (the person purchasing chose), otherwise
-	every portal account of that supplier. An address ERPNext emails itself (the row's "Send
-	Email" box ticked) is left out, so nobody gets two.
+	The account granted on the row's own Contact when there is one (the person purchasing chose),
+	otherwise every portal account of that supplier. The row's Contact counts only when it is one of
+	the supplier's granted Contacts: the RFQ form filters the field by supplier, the server does not,
+	and the email names the supplier and the request. An address ERPNext emails itself (the row's
+	"Send Email" box ticked) is left out, so nobody gets two.
 	"""
-	chosen = _contact_account(row.get("contact"), row.supplier)
-	recipients = {chosen} if chosen else supplier_portal_accounts(row.supplier)
+	accounts = supplier_portal_accounts(row.supplier)
+	chosen = set()
+	if row.get("contact") and accounts:
+		granted_here = frappe.get_all(GRANT, filters={"contact": row.contact}, pluck="user")
+		chosen = {(user or "").lower() for user in granted_here} & accounts
+	recipients = chosen or set(accounts)
 	if row.get("send_email"):
 		recipients.discard((row.get("email_id") or "").strip().lower())
 	return sorted(recipients)

@@ -66,6 +66,7 @@ MODULES = (
 	"erpnext_enhancements.portals.route_guard",
 	"erpnext_enhancements.portals.customer",
 	"erpnext_enhancements.portals.parties",
+	"erpnext_enhancements.portals.access",
 	"erpnext_enhancements.portals.supplier",
 	"erpnext_enhancements.portals.stock_endpoints",
 	"erpnext_enhancements.portals.invite",
@@ -169,7 +170,7 @@ class NewDoc(Dict):
 	def append(self, table, values):
 		self.setdefault(table, []).append(Dict(values))
 
-	def insert(self):
+	def insert(self, **kwargs):
 		self.setdefault("name", self.get("email") or "CONT-NEW")
 		frappe_stub.state.setdefault("made", []).append(self)
 		return self
@@ -324,6 +325,14 @@ def _install_stub():
 		def table_exists(self, doctype):
 			return True
 
+		def exists(self, doctype, filters=None):
+			return bool(
+				_query(
+					frappe.state.tables.get(doctype, []),
+					filters=filters if isinstance(filters, dict) else {"name": filters},
+				)
+			)
+
 		def count(self, doctype, filters=None):
 			return len(_query(frappe.state.tables.get(doctype, []), filters=filters))
 
@@ -351,6 +360,7 @@ def _install_stub():
 	utils.flt = lambda v=0, p=None: float(v or 0)
 	utils.getdate = lambda v=None: v if isinstance(v, datetime.date) else datetime.date.fromisoformat(str(v))
 	utils.nowdate = lambda: TODAY.isoformat()
+	utils.now_datetime = lambda: datetime.datetime(2026, 12, 1, 12, 0)
 	utils.add_days = lambda date, days: (utils.getdate(date) + datetime.timedelta(days=days))
 	utils.get_url = lambda path="": "https://erp.example.com" + path
 	utils.strip_html_tags = lambda text: re.sub(r"<[^>]*>", "", text or "")
@@ -414,13 +424,14 @@ def _install_stub():
 
 
 def setUpModule():
-	global frappe_stub, supplier, stock_endpoints, invite, portal_login, route_guard
+	global frappe_stub, supplier, stock_endpoints, invite, portal_login, route_guard, access
 	frappe_stub = _install_stub()
 	route_guard = importlib.import_module("erpnext_enhancements.portals.route_guard")
 	supplier = importlib.import_module("erpnext_enhancements.portals.supplier")
 	stock_endpoints = importlib.import_module("erpnext_enhancements.portals.stock_endpoints")
 	invite = importlib.import_module("erpnext_enhancements.portals.invite")
 	portal_login = importlib.import_module("erpnext_enhancements.portal_login")
+	access = importlib.import_module("erpnext_enhancements.portals.access")
 
 
 def tearDownModule():
@@ -548,6 +559,10 @@ def build_world(test):
 	]
 	tables["Supplier Quotation Item"] = []
 	tables["Supplier Quotation"] = []
+	tables["Portal Access Grant"] = [
+		Dict(name="G-1", contact="CONT-1", user=USER, source="Supplier Invite"),
+		Dict(name="G-2", contact="CONT-2", user="other@valves.example", source="Supplier Invite"),
+	]
 	for name, docstatus, suppliers in (
 		("RFQ-1", 1, ["SUP-1", "SUP-2"]),
 		("RFQ-2", 1, ["SUP-1"]),
@@ -604,12 +619,16 @@ class TestScope(unittest.TestCase):
 		self.assertEqual(supplier.portal_suppliers(USER), ["SUP-1"])
 		self.assertEqual(supplier.portal_suppliers("other@valves.example"), ["SUP-2"])
 
-	def test_by_email_when_no_contact_names_the_user(self):
-		for row in frappe_stub.state.tables["Contact"]:
-			row["user"] = None
-		self.assertEqual(supplier.portal_suppliers(USER), ["SUP-1"])
-		email_call = next(c for c in frappe_stub.state.calls if c[0] == "Contact Email")
-		self.assertEqual(email_call[1]["filters"]["parenttype"], "Contact")
+	def test_access_is_an_explicit_grant(self):
+		# C1 review round 2: a Contact counts only with a Portal Access Grant for this account and
+		# the account bound to it. A binding without a grant, or a grant without the binding, is
+		# nothing.
+		frappe_stub.state.tables["Portal Access Grant"] = []
+		self.assertEqual(supplier.portal_suppliers(USER), [])
+		frappe_stub.state.tables["Portal Access Grant"] = [Dict(contact="CONT-1", user=USER)]
+		frappe_stub.state.tables["Contact"][0]["user"] = None
+		self.assertEqual(supplier.portal_suppliers(USER), [])
+		self.assertNotIn("Contact Email", {c[0] for c in frappe_stub.state.calls})
 
 	def test_a_contact_a_portal_account_made_grants_nothing(self):
 		# portals.parties (the C1 review): only Contacts staff or the system made tie an account to
@@ -617,6 +636,7 @@ class TestScope(unittest.TestCase):
 		frappe_stub.state.tables["Contact"].append(
 			Dict(name="CONT-EVIL", user=USER, email_id=USER, owner=USER, creation=3)
 		)
+		frappe_stub.state.tables["Portal Access Grant"].append(Dict(contact="CONT-EVIL", user=USER))
 		frappe_stub.state.tables["Dynamic Link"].append(
 			Dict(parent="CONT-EVIL", parenttype="Contact", link_doctype="Supplier", link_name="SUP-2")
 		)
@@ -1136,7 +1156,15 @@ class TestNewRequestEmail(unittest.TestCase):
 
 	def test_the_rows_contact_first_else_every_portal_account_of_the_supplier(self):
 		frappe_stub.state.tables["Contact"].append(
-			Dict(name="CONT-3", user=None, email_id="sales@pumps.example")
+			Dict(
+				name="CONT-3",
+				user="sales@pumps.example",
+				email_id="sales@pumps.example",
+				owner="buyer@sapphirefountains.com",
+			)
+		)
+		frappe_stub.state.tables["Portal Access Grant"].append(
+			Dict(contact="CONT-3", user="sales@pumps.example")
 		)
 		frappe_stub.state.tables["Contact Email"].append(
 			Dict(parent="CONT-3", parenttype="Contact", email_id="sales@pumps.example")
@@ -1149,6 +1177,10 @@ class TestNewRequestEmail(unittest.TestCase):
 		self.assertEqual(supplier.new_request_recipients(row), [USER])
 		row.contact = None
 		self.assertEqual(supplier.new_request_recipients(row), ["pat@pumps.example", "sales@pumps.example"])
+		# An account on a supplier Contact with no grant is never emailed.
+		frappe_stub.state.tables["Portal Access Grant"].pop()
+		self.assertEqual(supplier.new_request_recipients(row), [USER])
+		self.assertNotIn("Contact Email", {c[0] for c in frappe_stub.state.calls})
 
 	def test_never_through_a_contact_a_portal_account_made(self):
 		frappe_stub.state.tables["Contact"].append(
@@ -1332,17 +1364,17 @@ class TestSupplierInvite(unittest.TestCase):
 		frappe_stub.state.tables["Contact Email"] = [
 			Dict(parent="CONT-1", parenttype="Contact", email_id=USER)
 		]
-		self.ensured = []
-		self._real_ensure = portal_login.ensure_portal_user
+		self.granted = []
+		self._real_grant = access.grant_portal_access
 
-		def ensure(party, email, full_name=None, party_type="Customer"):
-			self.ensured.append((party, email, full_name, party_type))
-			return email
+		def grant(contact, source):
+			self.granted.append((contact, source))
+			return USER
 
-		portal_login.ensure_portal_user = ensure
+		access.grant_portal_access = grant
 
 	def tearDown(self):
-		portal_login.ensure_portal_user = self._real_ensure
+		access.grant_portal_access = self._real_grant
 
 	def test_a_purchase_manager_invites_a_suppliers_contact(self):
 		self.assertEqual(
@@ -1358,7 +1390,7 @@ class TestSupplierInvite(unittest.TestCase):
 		)
 		result = invite.invite_contact("CONT-1")
 		self.assertEqual(result["suppliers"], ["Pump Co"])
-		self.assertEqual(self.ensured, [("SUP-1", USER, "Pat Lee", "Supplier")])
+		self.assertEqual(self.granted, [("CONT-1", "Supplier Invite")])
 		(mail,) = frappe_stub.state.sent
 		self.assertEqual(mail["message"]["context"]["account_url"], "https://erp.example.com/supplier")
 		self.assertEqual(mail["message"]["eyebrow"], "Supplier portal")
@@ -1388,7 +1420,8 @@ class TestSupplierInvite(unittest.TestCase):
 		self.assertEqual(invite.check_invite("CONT-1")[0], "")
 		invite.invite_contact("CONT-1")
 		self.assertEqual(
-			self.ensured, [("CUST-1", USER, "Pat Lee", "Customer"), ("SUP-1", USER, "Pat Lee", "Supplier")]
+			self.granted,
+			[("CONT-1", "Invite")],  # one grant; it gives both roles from the links
 		)
 		(mail,) = frappe_stub.state.sent
 		self.assertEqual(mail["message"]["context"]["account_url"], "https://erp.example.com/my-account")
@@ -1419,7 +1452,7 @@ class TestSupplierInvite(unittest.TestCase):
 		frappe_stub.state.tables["Portal User"] = []
 		self.contact.owner = "someone@pumps.example"
 		frappe_stub.state.users["someone@pumps.example"] = {"user_type": "Website User", "enabled": 1}
-		self.assertIn("made by a portal account", invite.check_invite("CONT-1")[0])
+		self.assertIn("wasn't made by staff", invite.check_invite("CONT-1")[0])
 
 	def test_the_button_offers_the_supplier_invite(self):
 		js = _read("public/js/portals/contact_portal_invite.js")
@@ -1435,38 +1468,58 @@ class TestSupplierInvite(unittest.TestCase):
 		self.assertNotIn("key=", re.sub(r"\{#.*?#\}", "", template, flags=re.S))
 
 
-class TestEnsurePortalUserForSuppliers(unittest.TestCase):
+class SavedContact(Dict):
+	def save(self, **kwargs):
+		frappe_stub.state.setdefault("saved_contacts", []).append(dict(self))
+
+
+class TestTheGrantForASupplierContact(unittest.TestCase):
+	"""C1's one account maker, portals.access.grant_portal_access, on a supplier-only Contact."""
+
 	def setUp(self):
 		build_world(self)
 		frappe_stub.state.users.pop(USER)
+		frappe_stub.state.tables["Portal Access Grant"] = []
 		frappe_stub.state.made = []
+		self.contact = SavedContact(
+			name="CONT-1",
+			first_name="Pat",
+			last_name="Lee",
+			email_id=USER,
+			user=None,
+			owner="buyer@sapphirefountains.com",
+			links=[Dict(link_doctype="Supplier", link_name="SUP-1")],
+		)
+		self.contact.__dict__["flags"] = types.SimpleNamespace()
+		frappe_stub.state.docs[("Contact", "CONT-1")] = self.contact
 
 	def test_a_new_supplier_account(self):
-		frappe_stub.state.tables["Contact Email"] = []
-		self.assertEqual(
-			portal_login.ensure_portal_user("SUP-1", " Pat@Pumps.example ", "Pat Lee", party_type="Supplier"),
-			USER,
-		)
-		user, contact = frappe_stub.state.made
+		self.assertEqual(access.grant_portal_access("CONT-1", "Supplier Invite"), USER)
+		user, grant = frappe_stub.state.made
 		self.assertEqual(user["user_type"], "Website User")
 		self.assertEqual(user["roles"], [{"role": "Supplier"}])
 		self.assertEqual(user["send_welcome_email"], 0)
 		self.assertTrue(user.flags.no_welcome_mail)
-		self.assertEqual(contact["links"], [{"link_doctype": "Supplier", "link_name": "SUP-1"}])
-		self.assertEqual(contact["user"], USER)
+		self.assertEqual(
+			(grant["doctype"], grant["contact"], grant["user"]), ("Portal Access Grant", "CONT-1", USER)
+		)
+		self.assertEqual(grant["source"], "Supplier Invite")
+		self.assertEqual(self.contact.user, USER)
+		self.assertTrue(self.contact.flags.portal_access_grant)
 
-	def test_never_staff_and_never_an_unknown_kind(self):
-		frappe_stub.state.users[USER] = {"user_type": "System User", "enabled": 1}
-		self.assertIsNone(portal_login.ensure_portal_user("SUP-1", USER, party_type="Supplier"))
-		frappe_stub.state.users.pop(USER)
-		self.assertIsNone(portal_login.ensure_portal_user("SUP-1", USER, party_type="Employee"))
-		self.assertEqual(frappe_stub.state.made, [])
+	def test_the_source_is_known_to_the_code_and_the_doctype(self):
+		self.assertIn("Supplier Invite", access.SOURCES)
+		doc = json.loads(_read("portals/doctype/portal_access_grant/portal_access_grant.json"))
+		source = next(f for f in doc["fields"] if f["fieldname"] == "source")
+		self.assertEqual(source["options"].split("\n"), list(access.SOURCES))
+		# A DocType JSON whose modified is not newer than the site's row is skipped by the importer.
+		self.assertGreater(doc["modified"], "2026-12-01 14:00:00.000000")
 
-	def test_customers_unchanged(self):
-		self.assertEqual(portal_login.PARTY_ROLES, {"Customer": "Customer", "Supplier": "Supplier"})
-		fn = _functions("portal_login.py")["ensure_portal_user"]
-		self.assertEqual([a.arg for a in fn.args.args], ["customer", "email", "full_name", "party_type"])
-		self.assertEqual(ast.literal_eval(fn.args.defaults[-1]), "Customer")
+	def test_the_invite_uses_it_with_a_literal_source(self):
+		fn = ast.unparse(_functions("portals/invite.py")["invite_contact"])
+		self.assertIn("grant_portal_access(details.contact, 'Invite')", fn)
+		self.assertIn("grant_portal_access(details.contact, 'Supplier Invite')", fn)
+		self.assertNotIn("ensure_portal_user", fn)
 
 
 # ---------------------------------------------------------------------------------------------

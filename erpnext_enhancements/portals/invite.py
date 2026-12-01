@@ -4,12 +4,13 @@
 """Invite a customer's or supplier's contact to the portal (portals steps C1 and S1).
 
 A staff member presses **Invite to customer portal** on a Contact (Nik's pick 2026-12-01), or
-**Invite to supplier portal** on one linked to a Supplier, or **Invite to portal** on one linked to
-both. That makes (or reuses) the person's portal account through
-``portal_login.ensure_portal_user`` (a Website User holding the Customer role, the Supplier role or
-both, no welcome email, the Contact linked) and emails them an invitation from the shared email
-shell. Before this, a customer got an account only by signing an events agreement, and a supplier
-only through ERPNext's RFQ email, which sends a set-your-password link.
+**Invite to supplier portal** on one linked to a Supplier (portals S1), or **Invite to portal** on one
+linked to both. That makes (or reuses) the person's portal account and gives it access through this
+Contact, with a Portal Access Grant (``portals.access.grant_portal_access``: a Website User holding
+only its party roles, Customer and/or Supplier, no welcome email, the Contact bound), and emails them
+an invitation from the shared email shell. Before this, a customer got an account only by signing an
+events agreement, and a supplier only through ERPNext's RFQ email, which sends a set-your-password
+link.
 
 Every refusal is a rule, checked on the server whatever the form showed:
 
@@ -22,14 +23,14 @@ Every refusal is a rule, checked on the server whatever the form showed:
 * **The Contact must be linked to a Customer or a Supplier** and carry an email address. The account
   shows every Customer and Supplier the Contact is linked to, so the confirmation lists them before
   anything is sent.
-* **Never a staff address.** ``ensure_portal_user`` already refuses to touch a System User; this
-  says so instead of failing quietly. An emailed sign-in link can never open a staff account
+* **Never a staff address.** The grant already refuses to touch a System User; this says so instead
+  of failing quietly. An emailed sign-in link can never open a staff account
   (``portal_login``), so a staff address could not use the invitation anyway.
 * **ERPNext's own portal door stays shut** (:func:`second_door_open`): no ``Portal User`` row and no
-  Payment Gateway Account, and the Contact was not made by a portal account.
+  Payment Gateway Account, and staff or the system made the Contact.
 * **One sign-in per Contact, one Contact per email.** A Contact whose ``user`` is already another
   account is refused rather than re-pointed, and so is an email that sits on more than one Contact
-  (``ensure_portal_user`` links the Contact it finds by email, which could be the other one).
+  (frappe binds a Contact's blank ``user`` to the User with that email, which could be the other one).
 * **A disabled portal account stays disabled.** Enabling it again is a decision made in the Desk.
 
 Both endpoints declare ``methods=``: the preview is a read (GET), the invite a write (POST). Neither
@@ -42,7 +43,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import get_url, validate_email_address
 
 from erpnext_enhancements.portals.customer import get_settings
-from erpnext_enhancements.portals.parties import contacts_for_user, linked, portal_owned
+from erpnext_enhancements.portals.parties import contacts_for_user, linked, untrusted_owners
 
 #: Staff roles that may invite a customer's contact once invitations are open.
 CUSTOMER_INVITE_ROLES = frozenset({"System Manager", "Sales Manager", "Accounts Manager"})
@@ -110,9 +111,9 @@ def second_door_open():
 def check_invite(contact_name):
 	"""``(problem, details)`` for inviting this Contact: ``problem`` is "" when it may go ahead.
 
-	``details`` holds the email, the account it would use, and the Customers and Suppliers (names and
-	display names) the account would show, its other Contacts' parties included when the account
-	already exists. Raises only for the caller's own permission.
+	``details`` holds the email, the account it would use, and the Customers (names and display
+	names) the account would show, its other Contacts' customers included when the account already
+	exists. Raises only for the caller's own permission.
 	"""
 	_require_inviter()
 	frappe.has_permission("Contact", "write", doc=contact_name, throw=True)
@@ -150,15 +151,15 @@ def check_invite(contact_name):
 		return _(
 			"This contact is linked to a supplier. Only a Purchase Manager, Accounts Manager or System Manager can invite a supplier's contact."
 		), details
-	if portal_owned({contact.get("owner")}):
+	if untrusted_owners({contact.get("owner")}):
 		return _(
-			"This contact was made by a portal account, so it can't give access. Make a new contact for the person."
+			"This contact wasn't made by staff, so it can't give access. Make a new contact for the person."
 		), details
 	if not email or not validate_email_address(email):
 		return _("This contact has no valid email address. Add one first."), details
 
-	# ensure_portal_user links the Contact it finds by this email. With the email on two Contacts it
-	# could link the other one, so the person merges them first.
+	# frappe binds a Contact's blank user to the User with this email. With the email on two Contacts
+	# the account could end up on the other one too, so the person merges them first.
 	holders = set(
 		frappe.get_all("Contact Email", filters={"email_id": email, "parenttype": "Contact"}, pluck="parent")
 	)
@@ -185,8 +186,8 @@ def check_invite(contact_name):
 
 	details.user = existing.name if existing else None
 	if details.user:
-		# An account that already signs in sees its other Contacts' customers and suppliers too;
-		# say so before anything is sent.
+		# An account that already signs in sees its other Contacts' customers and suppliers too; say
+		# so before anything is sent.
 		others = contacts_for_user(details.user)
 		shown = list(dict.fromkeys(customers + linked(others)))
 		details.customer_names = _names("Customer", "customer_name", shown)
@@ -217,15 +218,15 @@ def invite_contact(contact):
 	if problem:
 		frappe.throw(problem)
 
-	from erpnext_enhancements.portal_login import ensure_portal_user
+	from erpnext_enhancements.portals.access import grant_portal_access
 
 	doc = frappe.get_doc("Contact", details.contact)
-	full_name = " ".join(filter(None, [doc.get("first_name"), doc.get("last_name")])) or None
-	user = None
-	for customer in details.customers:
-		user = ensure_portal_user(customer, details.email, full_name) or user
-	for supplier in details.suppliers:
-		user = ensure_portal_user(supplier, details.email, full_name, party_type="Supplier") or user
+	# One grant either way; it gives the roles the Contact's links call for (Customer, Supplier). The
+	# source only records which button made it.
+	if details.customers:
+		user = grant_portal_access(details.contact, "Invite")
+	else:
+		user = grant_portal_access(details.contact, "Supplier Invite")
 	if not user:
 		frappe.throw(_("The portal account could not be made for {0}.").format(details.email))
 

@@ -22,8 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it makes **one draft Supplier Quotation** for purchasing to review, with a bell notification to
   whoever made the request and a comment on it. That draft is the only thing a supplier can write.
   - **Whose requests.** The same rule as every customer page, with Supplier links: the user's
-    Contacts through `parties.contacts_for_user` (so a Contact a portal account made itself never
-    counts), then their Supplier links (`portal_suppliers`).
+    Contacts through `parties.contacts_for_user` (only a staff-made Contact holding a Portal Access
+    Grant for this account and bound to it), then their Supplier links (`portal_suppliers`).
     ERPNext's own supplier pages use `Supplier.portal_users`, which this app never fills. The
     other suppliers on a request are never read into the page. A draft, canceled, missing or
     someone else's request gets one answer, "not found", on the page and from the endpoint.
@@ -48,9 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Request for Quotation; template `templates/emails/portals/new_request.html`). ERPNext's own email
   makes a supplier's account with a set-your-password link, which contradicts email-link-only
   sign-in, and by default attaches every file on the request. Ours goes only while Portal Access
-  Settings > Invitations Open is ticked; to the row's Contact when that person has a portal account,
-  otherwise to every enabled portal account linked to that supplier, so somebody never invited gets
-  nothing; with no sign-in key (the button opens `/supplier`, which sends a ten-minute link); and it
+  Settings > Invitations Open is ticked; to the account granted on the row's Contact when there is
+  one, otherwise to every enabled account granted on that supplier's Contacts
+  (`parties.granted_users`), so somebody never invited gets nothing; with no sign-in key (the button opens `/supplier`, which sends a ten-minute link); and it
   skips an address ERPNext emails itself. It never raises, so it cannot stop a submit.
 - **Invites reach suppliers' contacts** (`portals/invite.py`, `public/js/portals/contact_portal_invite.js`).
   On a Contact linked to a Supplier the button reads **Invite to supplier portal**, and the account
@@ -60,9 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by a portal account.
   A supplier's contact can be invited by a System, Purchase or Accounts Manager (Purchase Manager is
   new, for suppliers only); a contact of both needs a role that covers both. The invitation says
-  what a supplier gets and links a supplier-only account straight to `/supplier`.
-  `portal_login.ensure_portal_user` gains `party_type` (default `"Customer"`, so every existing
-  caller is unchanged).
+  what a supplier gets and links a supplier-only account straight to `/supplier`. The account is
+  made through C1's one account maker, `portals.access.grant_portal_access`, which gives the roles
+  the Contact's links call for; a supplier-only invite records the new grant source **Supplier
+  Invite** (added to `access.SOURCES` and the Portal Access Grant DocType's options).
 
 ### Changed
 
@@ -99,8 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     ordinary insert was rolled back with the refused request.
   - A comma in a price is read only as a thousands separator ("1,250.50"); "1,50" is asked again
     instead of being saved as 150. The form says which currency the prices are in.
-  - The "new request" email uses the RFQ row's Contact only when that Contact is linked to the row's
-    supplier; the form filters the field, the server did not.
+  - The "new request" email uses the RFQ row's Contact only when it is one of that supplier's
+    granted Contacts; the form filters the field, the server did not.
 - New bench-free suite `tests/test_supplier_portal.py` with its own CI step; the C1 suite follows
   the invite and `/my-account` changes.
 
@@ -152,6 +153,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     which could be the other one).
 
   The confirmation names every customer whose records the account will show.
+- **Portal Access Grant** (module Portals): one row per Contact a portal account may use. Code writes it
+  (`portals.access.grant_portal_access`); System Manager reads and deletes it; Sales Manager and
+  Accounts Manager read it. See Security below.
 - **Portal Access Settings** (Single, module Portals, System Manager writes, Accounts Manager reads):
   - **Invitations Open**: ticked by Nik after the opening gate in plan section 6;
   - **Customers See Invoices From**: the history cut-off Accounts reconciles (commerce plan D17).
@@ -161,42 +165,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **Only Contacts that staff or the system made tie a portal account to a Customer** (the independent
-  review of #1538, finding 1; new `portals/parties.py`).
-  - **Before this, any portal account could link itself to any Customer.** Every customer page in this
-    app found a signed-in user's customers through any Contact naming that user (`Contact.user`, else
-    their email). On production the `All` role, which every Website User holds, has a Custom DocPerm
-    granting create on Contact and Address. frappe's own Contact permission hook allows a Contact with
-    no account link. So a portal account could make its own Contact linked to another customer and
-    then read that customer's records through the portal. Customer names come from a series.
-  - **Nothing was exploitable from outside.** Sign-up is off and an email link opens only an existing
-    Website User. The only three enabled Website Users are staff-held mailbox accounts, and on
-    2026-12-01 none of them owned or had modified a Contact or Address.
-  - **Two layers close it.**
-    - **A portal account or guest is refused** create, write, delete, submit, cancel, amend and share on
-      Contact and Address. This is a `has_permission` hook plus a `validate` wall. frappe 16.61 denies
-      on any falsy hook answer, so reads answer True. The wall steps aside for saves made with
-      `ignore_permissions`: an events agreement's signer, a web buyer, a staff invite, and frappe's own
-      User-to-Contact sync.
-    - **`contacts_for_user` ignores any Contact a Website User owns.** `Guest` and `Administrator`
-      count as the system, because an agreement signed through its emailed link makes the signer's
-      Contact while the session is Guest. It reads `owner`, not `modified_by`, because frappe's
-      User-to-Contact sync saves a person's own Contact as them when they edit their profile.
-  - **Every resolver now goes through it:**
-    - `stripe_payments.core.api.get_portal_customers` (`/pay`, `/pay-card`, the invoice PDF, autopay,
-      `/rentals`, `/my-account`);
-    - `sapphire_maintenance.permissions._customers_for_user`;
-    - both training `_customer_for_user` lookups, one of which feeds `get_customer_training`.
+Two independent reviews of #1538 found two ways a portal account could be tied to someone else's
+Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
 
-    A test fails the build if any other code reads `Contact.user` to find a party.
-- **ERPNext's `portal_users` door stays shut** (finding 2). ERPNext's stock print, list and
-  payment-request endpoints decide access through `Customer.portal_users` and
-  `Supplier.portal_users` rows, which the route guard never sees.
-  - A save that adds such a row is refused.
-  - The invite also refuses while any Portal User row or any Payment Gateway Account exists, because
-    ERPNext's RFQ flow adds Supplier rows past validation. Production had none of either on 2026-12-01.
-- **The invite refuses a Contact that a portal account made.** When the person already signs in, its
-  confirmation lists the customers they see through their other Contacts too.
+- **Before this, a portal account could link itself, or be linked, to any Customer.** Every customer
+  page found a signed-in user's customers through any Contact naming that user.
+  - **Writing one:** on production the `All` role, which every Website User holds, has a Custom
+    DocPerm granting create on Contact and Address, so a portal account could make its own Contact
+    linked to another customer.
+  - **Data entry:** frappe's `Contact.validate` (`set_user`) binds a blank `user` to any User with the
+    same email on every save. Typing a person's email onto a customer's Contact, in the Desk or
+    through the web store's "Use a Customer", bound it to that person's existing portal account.
+  - **Nothing was exposed.** Sign-up is off (Website Settings) and an email link opens only an
+    existing Website User. The only three enabled Website Users are staff-held mailbox accounts, and
+    on 2026-12-01 none owned or had modified a Contact or Address or had a customer link. Production
+    had 0 Portal User rows, 0 Payment Gateway Accounts, no custom User Types, no published Contact or
+    Address web form, no enabled Server Script on Contact, Address or User, and no webshop app. No
+    backfill is needed.
+- **Portal access is now an explicit grant.** A new **Portal Access Grant** row names one Contact and
+  one account, with how, who and when. `contacts_for_user` counts a Contact only when all three hold:
+  - it holds a grant for that account;
+  - its `user` is that account;
+  - staff or the system made it.
+
+  There is no lookup by email any more. Every way an account gets access goes through
+  `access.grant_portal_access`, which writes the grant and then binds exactly the Contact it was
+  given:
+  - Invite to customer portal;
+  - the rental's Invite to portal, which now binds the Contact staff picked rather than whichever
+    Contact carried that email;
+  - a signed events agreement, through `portal_login.ensure_portal_user`, which now uses or makes a
+    Contact on that customer and never another customer's;
+  - the switched-off training grant.
+
+  Deleting a grant takes the access away; the account stays.
+- **No binding without a grant.** A Contact `validate` hook, `keep_portal_binding_explicit`, runs after
+  `set_user` and undoes any new binding to a portal account that has no grant. That covers a Desk
+  edit, frappe's "Invite as User" and data entry.
+- **Only staff write Contacts and Addresses.** A `has_permission` hook plus a `validate` wall refuse
+  create, write, delete, submit, cancel, amend and share to anyone who is not a System User or
+  Administrator. frappe 16.61 denies on any falsy hook answer, so reads answer True.
+  - System saves made with `ignore_permissions` pass, except inside a web form submitted by a portal
+    account.
+  - Who counts as staff is an allow-list: Administrator, Guest (the system), and existing System
+    Users. A custom User Type, a Website User and a deleted account do not count.
+  - Disabled System Users still count as the makers of their Contacts, because much of the customer
+    list was entered by people who have since left.
+  - Owners are compared without regard to case.
+- **A portal account cannot rename itself.** frappe shares each user's own User record with them for
+  writing, which edit-profile needs, and User allows rename. A `before_rename` hook now refuses
+  everyone but a System Manager or Administrator. Without it, a portal account could move to any
+  address and be sent sign-in links there.
+- **Every resolver uses the grant rule.** That covers `get_portal_customers` (`/pay`, `/pay-card`, the
+  invoice PDF, autopay, `/rentals`, `/my-account`), the maintenance visit permissions and both training
+  lookups. It also covers the two reverse lookups: training's `portal_users_for_customer` and
+  gamification's `_customer_users` (`parties.granted_users`). A scan fails the build on any other read
+  of a Contact's user or any lookup of Contacts by email, whether through the ORM, raw SQL or the query
+  builder. Only three exact calls are allowed, each with its reason, and only the grant may make a
+  Website User.
+- **ERPNext's `portal_users` door stays shut.** ERPNext's stock print, list and payment-request
+  endpoints decide access through `Customer.portal_users` and `Supplier.portal_users` rows. A save that
+  adds such a row is refused. The invite also refuses while any Portal User row or any Payment Gateway
+  Account exists, because ERPNext's RFQ flow adds Supplier rows past validation.
+- **The card charge re-checks the history rule** on the invoice it was quoted for
+  (`portal_confirm_card_payment`).
+- **A keyed `/printview` link opens for a signed-in portal account.** frappe checks the key against
+  that one document.
+- **The invite refuses a Contact staff did not make.** When the person already signs in, its
+  confirmation lists every customer the account will see.
 
 ### Changed
 
@@ -204,7 +240,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   D17). Every Sales Invoice on production before the cutover came from QuickBooks, and 163 still show
   a balance, some from 2010. Many are likely payments QuickBooks recorded that never became Payment
   Entries, and `/pay` listed them all as payable.
-  - **Until Accounts sets the cut-off:** an invoice with a `QuickBooks Sync Mapping` row is hidden
+  - **Until the cut-off is set** (Accounts names the date, Nik enters it): an invoice with a `QuickBooks Sync Mapping` row is hidden
     from `/pay` and `/my-account`, and `portal_create_payment`, the card price step, `/pay-card` and
     `portal_invoice_pdf` refuse it. They give the same answer as for another customer's invoice
     (`core.api._portal_shows`), so typing its number pays and opens nothing. Invoices made in
@@ -215,7 +251,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- **`tests/test_customer_account_portal.py`** (68, bench-free, own CI step). It covers:
+- **`tests/test_customer_account_portal.py`** (91, bench-free, own CI step). It covers:
   - every ERPNext v16.61.0 portal endpoint is guarded, for portal accounts only;
   - the home and menu patch;
   - the invoice history rule, and that every payment path uses it;
@@ -225,8 +261,103 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - both Contact and Address write walls, and the staff-made-Contacts rule run against the real
     resolvers;
   - a scan that fails the build if any other code reads `Contact.user` to find a party;
-  - the Portal User refusal and the invite's new checks.
+  - the Portal User refusal and the invite's new checks;
+  - grants only, the binding guard, the rename guard, the one grant function and its refusals, and the
+    keyed print view.
 - **`test_customer_portal_polish`** expects My Account first in the nav bar.
+
+## [1.864.0] - 2026-12-01
+
+Frappe and ERPNext updates can now reach production on their own, on a schedule, through the one
+supported path (TASK-2026-03319). Nik asked for this on 2026-11-30, after `bench update --reset`
+failed on production. That failure is by design: since v1.839.0 the apps sit on detached release
+tags, and `infra/bench_update.sh upstream` is the only way to move them.
+
+Nik's picks:
+- **Schedule:** Monday to Thursday nights at 02:45 Mountain.
+- **Soak:** 2 days after a release is published.
+- **Approval:** automatic, but a release the pre-flight report flags waits for his Approve.
+- **Test VM:** production holds when the test VM can't be updated first; Approve sends that release
+  to production without test.
+
+**Nothing changes until Nik turns it on.** The settings ship switched off, and the schedule, trigger
+and alert exist only once he applies the shared Terraform state.
+
+**The test VM does not exist today.** It has been NOT_FOUND on every deploy since September. Until it
+is back, every release waits for Approve, and every approved release goes to production untested.
+
+The design and its reasons are in `docs/automatic-upstream-updates.md`. The runbook is
+`infra/README.md`, section 13, "Automatic updates".
+
+### Added
+
+- **`infra/upstream_auto.py`, run by the `app-upstream-auto` Cloud Build trigger** (`infra/cloudbuild-upstream-auto.yaml`). It uses the Python standard library only.
+  - **How it starts.** A Cloud Scheduler job publishes to a Pub/Sub topic, and the topic starts the trigger (`infra/upstream_schedule.tf`). The scheduler holds no role of ours, and it never retries.
+  - **Gates.** The run ends SKIPPED when:
+    - another build is running, or one finished in the last 30 minutes;
+    - the bench's lock is held, or a migrate is running on the VM;
+    - the offsite backup is running;
+    - the automation is switched off;
+    - a record is left Failed;
+    - the time is outside the update window.
+
+    It ends ATTENTION when a record is left Running, an app has local changes, or prod's code and database disagree.
+  - **The pair.** The newest published `v16.x.y` release of each app that has soaked:
+    - never lower than installed, never above a pin;
+    - Frappe follows ERPNext up to ERPNext's minor version;
+    - an ERPNext release whose Frappe partner is still soaking waits for it.
+  - **The pre-flight report.** A shallow fetch and diff of each app that moves. A flag holds the release for approval. It flags:
+    - new or removed fields on a DocType whose field order we set;
+    - removed Custom Field anchors;
+    - changed default permissions on a DocType with Custom DocPerms;
+    - new patches that touch permissions;
+    - changed signatures of functions we override or monkeypatch;
+    - new OS packages.
+
+    A Frappe outside ERPNext's declared range is refused, and no approval overrides that.
+  - **The run.** The Running record is written before any VM is touched. Then the test VM is updated and health-checked. Every gate is read again from prod. Prod is updated, but only with time left in the build's budget, and is health-checked too. Each update uses the manual trigger's exact remote command.
+  - **The health check:**
+    - `/api/method/ping` and `/login` answer;
+    - one hashed bundle from `assets.json` is on disk and served by nginx;
+    - both versions match;
+    - no new kind of Error Log appeared, counted from a retry's first attempt;
+    - no DocType was deleted.
+  - **How each run ends.** On one line: `UPSTREAM-AUTO: DONE`, `SKIPPED`, `FAILED` or `ATTENTION`. A log-based alert emails on the last two, and on a build Cloud Build stopped (`upstream_auto_alert_email`).
+- **`bench_update.sh state`, `record` and `health`.**
+  - `state` changes nothing. It reports the versions and commits on disk, local changes, the bench lock, a running migrate (the `bench_migrate` file lock or a process), and ERPNext's answer, including `tabInstalled Application`.
+  - `record` writes one Platform Update from JSON on stdin. The JSON goes into a private file that is removed on exit.
+  - `health` runs the web checks above, then asks ERPNext.
+- **The Platform Updates module.**
+  - **Platform Update Settings** holds the off switch, who is emailed, the soak, the pins, the window and the test policy. It ships off, and code only reads it.
+  - **Platform Update** is one record per release pair (`UPD-<frappe>-<erpnext>`), with POST-only, System Manager-only buttons:
+    - **Approve** installs it, and may go without the test site;
+    - **Retry** installs it again, never without the test site, and re-runs `upstream` with the same tags when prod's code is ahead of its database;
+    - **Skip This Release** is final: a run already going never undoes it.
+  - ERPNext emails when a release waits, installs or fails.
+  - The agent functions that `bench execute` runs never raise. `bench execute` answers an exception by calling the method a second time.
+- **Tests.** Two new bench-free suites, each with its own CI step:
+  - `test_upstream_auto.py`: the picker, the report, every gate, hold, refusal and failure path, the VM subcommands on a scratch bench, and the wiring.
+  - `test_platform_updates.py`: schema, rules, the agent on a frappe stub, and the buttons.
+
+### Changed
+
+- **`bench_update.sh upstream` no longer refuses on `islands/yarn.lock`.** erpnext 16.61.0 tracks that file and every `bench build` rewrites it, so a "changes to tracked files" check would refuse every update after the first deploy. The script puts it back to the committed copy after the backup, before the checkout, and again after the build. Any other local change is still refused.
+- **The ratchets in `test_pre_migrate_backup.py` and `test_settings_write_roles.py`** now name the new record file, its umask, and Platform Update Settings (System Manager only).
+
+### Notes
+
+- **An independent review on 2026-12-01 found seven problems before switch-on.** All are fixed in this release:
+  - a retry after a half-finished prod update would never re-migrate;
+  - the switch and Skip were not re-read before prod;
+  - the health check would have passed the 2026-11-23 outage;
+  - the generated lockfile would have blocked every run;
+  - a retry let its own errors through;
+  - two failure paths were silent;
+  - the scheduler could have acted as the Terraform provisioner.
+- **Replayed against real releases.**
+  - The 16.56/16.55 to 16.60.2/16.60.0 move flags Project's new tabs (the break of 2026-11-23), the same tabs on Customer and Supplier, three changed signatures, and the new apt packages.
+  - erpnext 16.61.0 flags two permission patches. Production was moved to 16.61.0 by hand on 2026-11-30, so the first live run has nothing to do until 16.62.
+- **Not yet run for real:** the Pub/Sub trigger and the scheduler, the build itself, the VM subcommands (nginx's answer for the bundle included), and the alert's second condition. The dry run in the turn-on steps (`_DRY_RUN=true`) runs the health check against prod as it stands.
 
 ## [1.863.0] - 2026-12-01
 
@@ -762,6 +893,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - The boot still sends `shelf_warehouse` beside the new `shelf_warehouses`.
     - `project_shelf.is_shelf` gains an optional `shelves`, and `shelf_stock` gains a `warehouses` key.
       Both are additive.
+
 ## [1.853.0] - 2026-12-01
 
 ### Added

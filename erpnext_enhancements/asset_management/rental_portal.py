@@ -216,7 +216,12 @@ def open_portal_for_signer(contract_name, booking_name):
 	if not request or not request[0].signer_email:
 		return None
 	booking = frappe.get_doc("Rental Booking", booking_name)
-	user = ensure_portal_user(booking.customer, request[0].signer_email, request[0].signed_name or request[0].signer_name)
+	user = ensure_portal_user(
+		booking.customer,
+		request[0].signer_email,
+		request[0].signed_name or request[0].signer_name,
+		source="Events Agreement",
+	)
 	if user:
 		send_portal_invite(booking, user)
 	return user
@@ -224,8 +229,13 @@ def open_portal_for_signer(contract_name, booking_name):
 
 @frappe.whitelist(methods=["POST"])
 def invite_to_portal(booking, contact):
-	"""Staff: give one of the customer's contacts a portal account and email them the way in."""
-	from erpnext_enhancements.portal_login import ensure_portal_user
+	"""Staff: give one of the customer's contacts a portal account and email them the way in.
+
+	The grant goes on exactly the Contact staff picked (``portals.access.grant_portal_access``, v1.866.0),
+	not on whichever Contact carries that email. Works while Portal Access Settings' Invitations Open is
+	off: this is the rental team's own tool, and it writes the same Portal Access Grant.
+	"""
+	from erpnext_enhancements.portals.access import grant_portal_access
 
 	doc = frappe.get_doc("Rental Booking", booking)
 	doc.check_permission("write")
@@ -238,9 +248,13 @@ def invite_to_portal(booking, contact):
 	email = frappe.db.get_value("Contact", contact, "email_id")
 	if not email:
 		frappe.throw(_("{0} has no email address.").format(contact))
-	user = ensure_portal_user(doc.customer, email, frappe.db.get_value("Contact", contact, "full_name"))
+	user = grant_portal_access(contact, "Rental Invite")
 	if not user:
-		frappe.throw(_("{0} belongs to a staff account, which signs in with Google.").format(email))
+		frappe.throw(
+			_(
+				"{0} can't be given portal access: it is a staff or disabled account, the contact already signs in as someone else, or staff didn't make the contact."
+			).format(email)
+		)
 	send_portal_invite(doc, user)
 	doc.add_comment("Comment", _("Portal invitation sent to {0}.").format(email))
 	return user

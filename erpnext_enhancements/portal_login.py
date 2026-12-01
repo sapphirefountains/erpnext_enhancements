@@ -51,11 +51,6 @@ PASSWORD_RESET = "update_password"
 INVITATION = "accept_invitation"
 WEBSITE_USER = "Website User"
 CUSTOMER_ROLE = "Customer"
-SUPPLIER_ROLE = "Supplier"
-#: The role a portal account gets for each kind of party it is linked to (portals step S1 added
-#: suppliers). Both roles are ERPNext's own and carry no Desk access, so the account stays a
-#: Website User.
-PARTY_ROLES = {"Customer": CUSTOMER_ROLE, "Supplier": SUPPLIER_ROLE}
 
 _SEALED = set()
 _seal_failure_logged = False
@@ -152,7 +147,11 @@ def seal_original():
 		if not _seal_failure_logged:
 			_seal_failure_logged = True
 			try:
-				frappe.log_error(title="Portal login: sealing send_login_link failed", message=frappe.get_traceback(), defer_insert=True)
+				frappe.log_error(
+					title="Portal login: sealing send_login_link failed",
+					message=frappe.get_traceback(),
+					defer_insert=True,
+				)
 			except Exception:
 				pass
 
@@ -160,73 +159,26 @@ def seal_original():
 # ---------------------------------------------------------------- portal accounts
 
 
-def ensure_portal_user(customer, email, full_name=None, party_type="Customer"):
-	"""A portal account for ``email``, linked to a party; returns the User name or None.
+def ensure_portal_user(customer, email, full_name=None, source="Events Agreement"):
+	"""A customer portal account for ``email``, with access to ``customer``; returns the User name or None.
 
-	``customer`` is the party's name; ``party_type`` is ``"Customer"`` (the default, and the only
-	kind before portals step S1) or ``"Supplier"``. The account gets that party type's role
-	(:data:`PARTY_ROLES`).
-
-	* An existing **staff** account is never touched and never linked: returns None.
-	* An existing Website User gets the party's role if it lacks it.
-	* A new account is a Website User holding only that role, with **no welcome email** — the
-	  person signs in with an emailed link, and the email that led here says how.
-	* The Contact with that email is linked to the party, and its ``user`` set, which is how
-	  ``get_portal_customers`` (and ``portals.supplier.portal_suppliers``) find the party for this
-	  account.
+	Since v1.866.0 a thin front for ``portals.access``: the Contact for that email **on that customer**
+	(an existing one linked to it, else a new one; never another customer's Contact with the same
+	address), then a Portal Access Grant on it, which is the only thing that gives an account access
+	(``portals.parties.contacts_for_user``). Refuses (None) a staff account before anything is made,
+	and the grant refuses a disabled account or a Contact already signed in as someone else. A new
+	account is a Website User holding only its party roles, with **no welcome email**: the email that
+	led here says how to sign in.
 	"""
+	from erpnext_enhancements.portals import access
+
 	email = (email or "").strip().lower()
-	role = PARTY_ROLES.get(party_type)
-	if not role or not customer or not email or not validate_email_address(email):
+	if not customer or not email or not validate_email_address(email):
 		return None
-	existing = frappe.db.get_value("User", email, ["name", "user_type"], as_dict=True)
-	if existing and existing.user_type != WEBSITE_USER:
+	existing = frappe.db.get_value("User", email, "user_type")
+	if existing and existing != WEBSITE_USER:
 		return None
-	first, _sep, last = (full_name or "").strip().partition(" ")
-	if existing:
-		user = frappe.get_doc("User", existing.name)
-		if role not in {r.role for r in user.roles}:
-			user.append("roles", {"role": role})
-			user.flags.ignore_permissions = True
-			user.save()
-	else:
-		user = frappe.get_doc(
-			{
-				"doctype": "User",
-				"email": email,
-				"first_name": first or email.split("@")[0],
-				"last_name": last or None,
-				"user_type": WEBSITE_USER,
-				"send_welcome_email": 0,
-				"roles": [{"role": role}],
-			}
-		)
-		user.flags.ignore_permissions = True
-		user.flags.no_welcome_mail = True
-		user.insert()
-	_link_contact(customer, email, user.name, first or email.split("@")[0], last, party_type)
-	return user.name
-
-
-def _link_contact(customer, email, user, first, last, party_type="Customer"):
-	name = frappe.db.get_value("Contact Email", {"email_id": email, "parenttype": "Contact"}, "parent")
-	if name:
-		contact = frappe.get_doc("Contact", name)
-	else:
-		contact = frappe.get_doc(
-			{
-				"doctype": "Contact",
-				"first_name": first,
-				"last_name": last or None,
-				"email_ids": [{"email_id": email, "is_primary": 1}],
-			}
-		)
-	if not any(l.link_doctype == party_type and l.link_name == customer for l in contact.links):
-		contact.append("links", {"link_doctype": party_type, "link_name": customer})
-	if not contact.user:
-		contact.user = user
-	contact.flags.ignore_permissions = True
-	if name:
-		contact.save()
-	else:
-		contact.insert()
+	contact = access.contact_for(customer, email, full_name)
+	if not contact:
+		return None
+	return access.grant_portal_access(contact, source)

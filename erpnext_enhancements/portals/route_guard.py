@@ -24,8 +24,9 @@ compared, letter case, hyphens and underscores folded, with :data:`GUARDED`.
 
 **Who it applies to.** Website Users only, the kind of account an emailed sign-in link can open.
 Staff keep every page (the Desk prints through ``/printview``). A guest is left to frappe: the stock
-list pages already ask a guest to sign in, and ``/printview?key=`` is how a shared document link
-opens for someone who is not signed in, which this must not break.
+list pages already ask a guest to sign in. ``/printview`` with a ``key`` is how a document shared by an
+emailed link opens; frappe checks the key against that one document, so it passes for everyone,
+signed in or not (:func:`keyed_print`).
 
 **What it leaves to others.** ERPNext's ``tasks``, ``issues`` and ``addresses`` web forms are kept
 unpublished and their routes answer Not Found (``setup/stock_web_forms.py``); those routes are not
@@ -85,6 +86,14 @@ def guarded_endpoint(endpoint):
 	return bool(first) and fold(first) in GUARDED
 
 
+def keyed_print(endpoint):
+	"""True for ``/printview`` with a ``key``: a document shared by an emailed link, which opens for its
+	key alone. frappe checks the key against that one document, so a signed-in portal account opening
+	the link it was sent is let through rather than sent to its account."""
+	first = (endpoint or "").strip("/ ").split("/", 1)[0]
+	return fold(first) == "printview" and bool((frappe.form_dict or {}).get("key"))
+
+
 def is_portal_account(user=None):
 	"""True for a signed-in Website User. Staff and guests are never redirected here."""
 	user = user or frappe.session.user
@@ -102,7 +111,7 @@ class StockPortalRouteGuard:
 
 	def can_render(self):
 		try:
-			return guarded_endpoint(self.path) and is_portal_account()
+			return guarded_endpoint(self.path) and not keyed_print(self.path) and is_portal_account()
 		except Exception:
 			return False
 

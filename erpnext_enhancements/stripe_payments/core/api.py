@@ -229,7 +229,8 @@ def portal_create_payment(sales_invoice, method=None):
 def _portal_shows(sales_invoice, customers):
 	"""True when the portal shows this invoice to these customers (commerce plan D17, portals step 1).
 
-	Until Accounts sets ``Portal Access Settings.invoice_history_from``, an invoice that came from
+	Until Nik enters Accounts' reconciled date in ``Portal Access Settings.invoice_history_from``
+	(System Manager writes it; Accounts Manager reads it), an invoice that came from
 	QuickBooks is hidden: many of the 163 that still showed a balance at the cutover are likely
 	payments QuickBooks recorded and ERPNext never got. Once the date is set, only invoices dated on
 	or after it show. ``/pay`` lists only these, and the endpoints that take money or render the
@@ -282,7 +283,13 @@ def portal_confirm_card_payment(stripe_payment, confirmation_token):
 	if frappe.session.user == "Guest":
 		frappe.throw(frappe._("Please log in to pay."), frappe.PermissionError)
 	customer = frappe.db.get_value("Stripe Payment", stripe_payment, "customer")
-	if not customer or customer not in get_portal_customers():
+	customers = get_portal_customers()
+	if not customer or customer not in customers:
+		frappe.throw(frappe._("You can only pay your own invoices."), frappe.PermissionError)
+	# The portal's history rule (v1.866.0) on the invoice this quote was for, checked again at the
+	# charge: the price step checked it, and the cut-off may have moved since.
+	invoice = frappe.db.get_value("Stripe Payment", stripe_payment, "sales_invoice")
+	if invoice and not _portal_shows(invoice, customers):
 		frappe.throw(frappe._("You can only pay your own invoices."), frappe.PermissionError)
 
 	return confirm_card_payment(
@@ -450,10 +457,10 @@ def stripe_webhook():
 def get_portal_customers(user: str | None = None) -> list[str]:
 	"""Customers linked to a portal user (via their Contact's dynamic links).
 
-	The user's Contact (``Contact.user``, else one carrying their email), then its Customer links.
-	Only Contacts staff or the system made count (``portals.parties.contacts_for_user``, v1.866.0):
-	a portal account could once create its own Contact naming any Customer, and every page that
-	trusts this list (``/pay``, ``/pay-card``, the invoice PDF, ``/rentals``, ``/my-account``,
+	The user's Contacts, then their Customer links. Only Contacts that hold a Portal Access Grant for
+	this account count (``portals.parties.contacts_for_user``, v1.866.0): a portal account could once
+	create its own Contact naming any Customer, or be bound to one when staff typed its email onto it,
+	and every page that trusts this list (``/pay``, ``/pay-card``, the invoice PDF, ``/rentals``, ``/my-account``,
 	autopay) would then have served that customer's records.
 	"""
 	from erpnext_enhancements.portals.parties import contacts_for_user, linked
