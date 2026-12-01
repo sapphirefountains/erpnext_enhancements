@@ -373,6 +373,12 @@ variable "provision_iam_sql" {
   default     = true
 }
 
+variable "grant_vm_observability_roles" {
+  description = "Grant the standard VM's own service account roles/logging.logWriter and roles/monitoring.metricWriter, so the Ops Agent on it can write logs and metrics (iam.tf). Off by default; prod.tfvars turns it on."
+  type        = bool
+  default     = false
+}
+
 variable "provision_ips" {
   description = "Toggle to enable/disable static IP setup."
   type        = bool
