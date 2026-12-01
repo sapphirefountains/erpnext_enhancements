@@ -1,12 +1,13 @@
 // Copyright (c) 2026, Sapphire Fountains and contributors
 // For license information, please see license.txt
 //
-// "Invite to customer portal" on a Contact (portals step 1, Nik's pick 2026-12-01).
+// "Invite to customer portal" / "Invite to supplier portal" / "Invite to portal" on a Contact
+// (portals steps C1 and S1, Nik's pick 2026-12-01).
 //
 // The server decides everything (portals/invite.py): whether invitations are open, who may press
-// it, and every reason to refuse. This only asks first and says what will happen: which email gets
-// the invitation, and which customers' records the account will show, because a contact linked to
-// two customers sees both.
+// it for a customer's or a supplier's contact, and every reason to refuse. This only asks first and
+// says what will happen: which email gets the invitation, and which customers' and suppliers'
+// records the account will show, because a contact linked to two of them sees both.
 
 frappe.ui.form.on("Contact", {
 	refresh(frm) {
@@ -15,17 +16,18 @@ frappe.ui.form.on("Contact", {
 
 	ee_portal_invite_button(frm) {
 		if (frm.is_new()) return;
-		// The same three roles the server allows; hiding it from everyone else keeps the form from
-		// offering an action that will refuse.
-		if (!frappe.user.has_role(["System Manager", "Sales Manager", "Accounts Manager"])) return;
-		const linked = (frm.doc.links || []).some((l) => l.link_doctype === "Customer");
-		if (!linked) return;
+		// Everyone the server lets invite somebody; it still refuses a Sales Manager for a supplier's
+		// contact and a Purchase Manager for a customer's, and says why.
+		if (!frappe.user.has_role(["System Manager", "Sales Manager", "Purchase Manager", "Accounts Manager"])) return;
+		const links = frm.doc.links || [];
+		const customer = links.some((l) => l.link_doctype === "Customer");
+		const supplier = links.some((l) => l.link_doctype === "Supplier");
+		if (!customer && !supplier) return;
 
-		frm.add_custom_button(
-			__("Invite to customer portal"),
-			() => frm.trigger("ee_portal_invite"),
-			__("Portal")
-		);
+		let label = __("Invite to customer portal");
+		if (customer && supplier) label = __("Invite to portal");
+		else if (supplier) label = __("Invite to supplier portal");
+		frm.add_custom_button(label, () => frm.trigger("ee_portal_invite"), __("Portal"));
 	},
 
 	ee_portal_invite(frm) {
@@ -45,11 +47,20 @@ frappe.ui.form.on("Contact", {
 					});
 					return;
 				}
-				const customers = (preview.customers || []).map((c) => frappe.utils.escape_html(c)).join(", ");
-				const question = __(
-					"Email {0} an invitation to the customer portal? They will see the invoices, orders, maintenance visits and rentals of: {1}.",
-					[frappe.utils.escape_html(preview.email), customers]
-				);
+				const list = (names) => (names || []).map((n) => frappe.utils.escape_html(n)).join(", ");
+				const parts = [];
+				if ((preview.customers || []).length) {
+					parts.push(
+						__("the invoices, orders, maintenance visits and rentals of: {0}", [list(preview.customers)])
+					);
+				}
+				if ((preview.suppliers || []).length) {
+					parts.push(__("the requests for quotation sent to: {0}", [list(preview.suppliers)]));
+				}
+				const question = __("Email {0} an invitation to the portal? They will see {1}.", [
+					frappe.utils.escape_html(preview.email),
+					parts.join("; "),
+				]);
 				frappe.confirm(question, () => frm.trigger("ee_portal_invite_send"));
 			});
 	},

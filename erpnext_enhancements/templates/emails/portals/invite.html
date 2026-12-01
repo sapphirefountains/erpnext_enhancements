@@ -1,10 +1,11 @@
-{# Customer portal invitation (portals step 1): a staff member pressed "Invite to customer portal" on
-   the person's Contact.
+{# Portal invitation (portals steps C1 and S1): a staff member pressed "Invite to customer portal",
+   "Invite to supplier portal" or "Invite to portal" on the person's Contact.
 
    A FRAGMENT: chrome comes from email_style.render() in portals/invite.py.
-   Context: greeting_name, customers (list of names the account will show), account_url.
+   Context: greeting_name, customers and suppliers (lists of names the account will show; either
+   may be empty, never both), account_url (/my-account, or /supplier for a supplier-only account).
 
-   No sign-in key in this email on purpose. The button opens /my-account, which asks for the email
+   No sign-in key in this email on purpose. The button opens the page, which asks for the email
    address and sends a ten-minute link. A key here could be spent by a mail filter that opens every
    link, and would outlive the ten minutes anyway.
 
@@ -14,10 +15,18 @@
 
 {{ ee.p("Hi " ~ greeting_name ~ "," if greeting_name else "Hello,") }}
 
-{{ ee.p("You now have an account with Sapphire Fountains. You can see your invoices and pay them online, and see your orders, maintenance visits and rentals, all in one place.") }}
-
 {% if customers %}
-{{ ee.kv([("Account", customers | join(", "))]) }}
+{{ ee.p("You now have an account with Sapphire Fountains. You can see your invoices and pay them online, and see your orders, maintenance visits and rentals, all in one place.") }}
+{% endif %}
+{% if suppliers %}
+{{ ee.p("You can see the requests for quotation Sapphire Fountains sends you and answer them online: a price for each line, with a lead time and a note." if customers else "You now have a supplier account with Sapphire Fountains. You can see the requests for quotation we send you and answer them online: a price for each line, with a lead time and a note.") }}
+{% endif %}
+
+{% set rows = [] %}
+{% if customers %}{% set rows = rows + [("Account", customers | join(", "))] %}{% endif %}
+{% if suppliers %}{% set rows = rows + [("Supplier", suppliers | join(", "))] %}{% endif %}
+{% if rows %}
+{{ ee.kv(rows) }}
 {% endif %}
 
 {{ ee.button(account_url, "OPEN MY ACCOUNT") }}

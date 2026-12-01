@@ -1,0 +1,29 @@
+{# A new Request for Quotation for a supplier's portal account (portals step S1). Sent by
+   portals/supplier.py notify_new_request when purchasing submits the request, in place of
+   ERPNext's own RFQ email (which makes an account with a set-your-password link).
+
+   A FRAGMENT: chrome comes from email_style.render().
+   Context: supplier_name, rfq, line_count, needed_by (already formatted, may be ""), answer_url.
+
+   No sign-in key on purpose, as in the invitation: the button opens the page, which asks for the
+   email address and sends a ten-minute link. No prices, no other supplier and no attachment: the
+   page shows the lines to the person who signs in.
+
+   NOTE: frappe's Jinja env has NO autoescape. The macros below escape their own text arguments,
+   so values passed into them need no second |e. The button checks its own URL (url_safety). #}
+{% import "erpnext_enhancements/templates/emails/_components.html" as ee %}
+
+{{ ee.p("Hello,") }}
+
+{{ ee.p("Sapphire Fountains would like your price on a new request for quotation.") }}
+
+{% set rows = [("Request", rfq), ("For", supplier_name), ("Lines", line_count | string)] %}
+{% if needed_by %}{% set rows = rows + [("Needed by", needed_by)] %}{% endif %}
+{{ ee.kv(rows) }}
+
+{{ ee.button(answer_url, "SEE THE REQUEST AND ANSWER") }}
+{{ ee.button_fallback(answer_url) }}
+
+{{ ee.p("Give a price for each line, and a lead time and a note if you like. There is no password: type this email address on the page and we will email you a sign-in link that works for ten minutes.") }}
+
+{{ ee.note("Not expecting this? Reply to this email and let us know.") }}

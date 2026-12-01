@@ -97,6 +97,13 @@
 			{% endif %}
 		</div></div>
 
+		{% if portal_also_supplier %}
+		<div class="card mb-3"><div class="card-body">
+			<h5>{{ _("Quote requests") }}</h5>
+			<p class="mb-0">{{ _("This sign-in also answers our requests for quotation.") }} <a href="/supplier">{{ _("See quote requests") }}</a></p>
+		</div></div>
+		{% endif %}
+
 		{% if account.rentals %}
 		<div class="card mb-3"><div class="card-body">
 			<h5>{{ _("Rentals") }}</h5>

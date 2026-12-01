@@ -1,9 +1,9 @@
 # Customer and supplier portals: plan
 
 **Status:** written 2026-12-01. Nik picked the first step and three other choices the same day
-([section 5](#5-niks-picks-2026-12-01)). Step C1 is built in
-[`erpnext_enhancements/portals/`](../../erpnext_enhancements/portals/README.md) (v1.858.0). The
-ERPNext tracker is TASK-2026-03337 and the Tasks under it.
+([section 5](#5-niks-picks-2026-12-01)). Steps C1 (v1.858.0) and S1 are built in
+[`erpnext_enhancements/portals/`](../../erpnext_enhancements/portals/README.md). The ERPNext
+tracker is TASK-2026-03337 and the Tasks under it (S1 is TASK-2026-03340).
 
 Nik, 2026-12-01: replacing QuickBooks means Sapphire's processes have to be simple and useful.
 That means:
@@ -84,8 +84,8 @@ Supplier. It is not safe to switch on as it stands, for these reasons (the speci
 ## 3. How it is built
 
 - **One ownership rule.** A signed-in user's Customers come from their Contact (by `Contact.user`,
-  else by email) and that Contact's Customer links (`get_portal_customers`). Suppliers will get the
-  same rule through the Contact's Supplier links. ERPNext's stock pages use `portal_users` rows
+  else by email) and that Contact's Customer links (`get_portal_customers`). Suppliers get the same
+  rule through the Contact's Supplier links (`portals.supplier.portal_suppliers`). ERPNext's stock pages use `portal_users` rows
   instead; we do not fill those, and we keep `Portal Settings.default_role` blank, because that
   setting creates parties on sign-in.
 - **Submitted records only**, explicit field lists, and "not yours" answered the same way as "does
@@ -110,7 +110,7 @@ Projects are not on My account (Nik's pick). They come back as their own step wh
 
 | Step | What | Depends on |
 |---|---|---|
-| **S1** | A supplier page listing the Requests for Quotation sent to them. They answer each line with a price, a lead time and a note, which creates a draft Supplier Quotation; that is the only thing they can write. Our invite and a "new request" email replace ERPNext's RFQ email and its password-welcome account. The RFQ defaults change so nothing is emailed or attached unless a person chooses. Staff invite from the Contact, as for customers | C1's guard and invite (built) |
+| **S1** (built) | `/supplier` lists the submitted Requests for Quotation sent to them. They answer each line with a price, a lead time and a note (plus an optional quote reference and "prices good until" date), which creates a draft Supplier Quotation; that is the only thing they can write. Our invite and a "new request" email replace ERPNext's RFQ email and its password-welcome account. The RFQ defaults change so nothing is emailed or attached unless a person chooses. ERPNext's own portal endpoints for drafting a quotation or a bill refuse portal accounts. Staff invite from the Contact, as for customers | C1's guard and invite (built) |
 | **S2** | Their submitted purchase orders (open, received) and each of their bills as paid or unpaid with its due date (Nik's pick) | S1 |
 | **S3** | They keep their own contact details and upload quote PDFs and certificates | S2 |
 
@@ -150,5 +150,17 @@ No real customer or supplier is invited until all of these are done. Each is on 
   records the account will show. The person gets an email with a link to `/my-account`.
 - **Refused invites say why:** invitations closed, no customer link, no email, a staff address, a
   disabled account, a Contact that already signs in as someone else, or an email on two Contacts.
-- **Suppliers (S1):** create and submit the Request for Quotation in ERPNext as today, with the
-  supplier's Contact invited; review the draft Supplier Quotation that comes back.
+- **Invite a supplier (S1):** open their Contact (linked to the Supplier, with the email they
+  use), then Portal ▸ **Invite to supplier portal**. A Purchase Manager, Accounts Manager or System
+  Manager can press it, once invitations are open. The person gets an email with a link to
+  `/supplier`.
+- **Ask for prices (S1):** create and submit the Request for Quotation in ERPNext as today. Leave
+  the supplier row's **Send Email** box unticked (it now starts unticked): on submit, each
+  supplier's invited contacts get our "new request" email instead, and nobody else is emailed.
+  Ticking it sends ERPNext's own email, which makes a password account for anyone not yet invited.
+  **Send Attached Files** also starts unticked; tick it only for files every supplier on the
+  request may see.
+- **Review the answer (S1):** the supplier's answer arrives as a draft Supplier Quotation, with a
+  bell notification to whoever made the request and a comment on it. Each line carries the
+  supplier's rate, lead time and note (**Supplier's Note**). Check it and submit it as today; to
+  change an answer for the supplier, edit the draft.

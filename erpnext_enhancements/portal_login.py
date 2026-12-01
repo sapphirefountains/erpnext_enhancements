@@ -51,6 +51,11 @@ PASSWORD_RESET = "update_password"
 INVITATION = "accept_invitation"
 WEBSITE_USER = "Website User"
 CUSTOMER_ROLE = "Customer"
+SUPPLIER_ROLE = "Supplier"
+#: The role a portal account gets for each kind of party it is linked to (portals step S1 added
+#: suppliers). Both roles are ERPNext's own and carry no Desk access, so the account stays a
+#: Website User.
+PARTY_ROLES = {"Customer": CUSTOMER_ROLE, "Supplier": SUPPLIER_ROLE}
 
 _SEALED = set()
 _seal_failure_logged = False
@@ -155,18 +160,24 @@ def seal_original():
 # ---------------------------------------------------------------- portal accounts
 
 
-def ensure_portal_user(customer, email, full_name=None):
-	"""A customer portal account for ``email``, linked to ``customer``; returns the User name or None.
+def ensure_portal_user(customer, email, full_name=None, party_type="Customer"):
+	"""A portal account for ``email``, linked to a party; returns the User name or None.
+
+	``customer`` is the party's name; ``party_type`` is ``"Customer"`` (the default, and the only
+	kind before portals step S1) or ``"Supplier"``. The account gets that party type's role
+	(:data:`PARTY_ROLES`).
 
 	* An existing **staff** account is never touched and never linked: returns None.
-	* An existing Website User gets the Customer role if it lacks it.
-	* A new account is a Website User holding only Customer, with **no welcome email** — the
-	  customer signs in with an emailed link, and the email that led here says how.
-	* The Contact with that email is linked to the Customer, and its ``user`` set, which is how
-	  ``get_portal_customers`` finds the customer for this account.
+	* An existing Website User gets the party's role if it lacks it.
+	* A new account is a Website User holding only that role, with **no welcome email** — the
+	  person signs in with an emailed link, and the email that led here says how.
+	* The Contact with that email is linked to the party, and its ``user`` set, which is how
+	  ``get_portal_customers`` (and ``portals.supplier.portal_suppliers``) find the party for this
+	  account.
 	"""
 	email = (email or "").strip().lower()
-	if not customer or not email or not validate_email_address(email):
+	role = PARTY_ROLES.get(party_type)
+	if not role or not customer or not email or not validate_email_address(email):
 		return None
 	existing = frappe.db.get_value("User", email, ["name", "user_type"], as_dict=True)
 	if existing and existing.user_type != WEBSITE_USER:
@@ -174,8 +185,8 @@ def ensure_portal_user(customer, email, full_name=None):
 	first, _sep, last = (full_name or "").strip().partition(" ")
 	if existing:
 		user = frappe.get_doc("User", existing.name)
-		if CUSTOMER_ROLE not in {r.role for r in user.roles}:
-			user.append("roles", {"role": CUSTOMER_ROLE})
+		if role not in {r.role for r in user.roles}:
+			user.append("roles", {"role": role})
 			user.flags.ignore_permissions = True
 			user.save()
 	else:
@@ -187,17 +198,17 @@ def ensure_portal_user(customer, email, full_name=None):
 				"last_name": last or None,
 				"user_type": WEBSITE_USER,
 				"send_welcome_email": 0,
-				"roles": [{"role": CUSTOMER_ROLE}],
+				"roles": [{"role": role}],
 			}
 		)
 		user.flags.ignore_permissions = True
 		user.flags.no_welcome_mail = True
 		user.insert()
-	_link_contact(customer, email, user.name, first or email.split("@")[0], last)
+	_link_contact(customer, email, user.name, first or email.split("@")[0], last, party_type)
 	return user.name
 
 
-def _link_contact(customer, email, user, first, last):
+def _link_contact(customer, email, user, first, last, party_type="Customer"):
 	name = frappe.db.get_value("Contact Email", {"email_id": email, "parenttype": "Contact"}, "parent")
 	if name:
 		contact = frappe.get_doc("Contact", name)
@@ -210,8 +221,8 @@ def _link_contact(customer, email, user, first, last):
 				"email_ids": [{"email_id": email, "is_primary": 1}],
 			}
 		)
-	if not any(l.link_doctype == "Customer" and l.link_name == customer for l in contact.links):
-		contact.append("links", {"link_doctype": "Customer", "link_name": customer})
+	if not any(l.link_doctype == party_type and l.link_name == customer for l in contact.links):
+		contact.append("links", {"link_doctype": party_type, "link_name": customer})
 	if not contact.user:
 		contact.user = user
 	contact.flags.ignore_permissions = True

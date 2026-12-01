@@ -456,6 +456,8 @@ doctype_js = {
 		# portals step 1: "Invite to customer portal" (Portal group). Shown to System, Sales and
 		# Accounts Managers on a Contact linked to a Customer; the server refuses until a System
 		# Manager ticks Portal Access Settings > Invitations Open. See portals/invite.py.
+		# portals S1: also "Invite to supplier portal" on a Contact linked to a Supplier (System,
+		# Purchase and Accounts Managers), and "Invite to portal" on one linked to both.
 		"public/js/portals/contact_portal_invite.js",
 	],
 	"Address": [
@@ -1165,6 +1167,16 @@ doc_events = {
 		# linked to. on_trash runs before that check, so the rows go first and an Item can still
 		# be deleted or merged away. Never raises; nothing happens for an item with no row.
 		"on_trash": "erpnext_enhancements.inventory_enhancements.maintain_stock_bulk.forget_item",
+	},
+	# portals S1 (supplier quote requests): when purchasing submits a Request for Quotation, each
+	# supplier's portal accounts get a "new request" email linking to /supplier, in place of
+	# ERPNext's own RFQ email (which makes an account with a set-your-password link; its "Send
+	# Email" box now defaults to unticked, fixtures/property_setter.json). Only while Portal Access
+	# Settings > Invitations Open is ticked, only to enabled Website Users linked to that supplier by
+	# a Contact, no sign-in key, and an address ERPNext emails itself is skipped. Never raises, so it
+	# cannot stop a submit. See portals/supplier.py notify_new_request.
+	"Request for Quotation": {
+		"on_submit": "erpnext_enhancements.portals.supplier.notify_new_request",
 	},
 	# WI-013: block submitting a Purchase Order above the configurable approval
 	# threshold (ERPNext Enhancements Settings.po_approval_threshold, default 500;
@@ -3671,6 +3683,14 @@ override_whitelisted_methods = {
 	# frappe does for an unknown email. Sealed in before_request (portal_login.seal_original),
 	# and backed by the on_login guard below. See erpnext_enhancements/portal_login.py.
 	"frappe.www.login.send_login_link": "erpnext_enhancements.portal_login.send_login_link",
+	# portals S1: ERPNext's two supplier-portal endpoints refuse portal accounts (Website Users).
+	# Suppliers answer Requests for Quotation on /supplier (portals.supplier.answer_request, an
+	# explicit field allowlist), and have no business drafting a Purchase Invoice. route_guard closes
+	# the stock pages, but these are POST endpoints anyone signed in can call by name. Staff get
+	# ERPNext's functions unchanged; same signatures and HTTP methods. The originals are sealed in
+	# before_request (portals.stock_endpoints.seal_originals). See portals/stock_endpoints.py.
+	"erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice_from_portal": "erpnext_enhancements.portals.stock_endpoints.make_purchase_invoice_from_portal",
+	"erpnext.buying.doctype.request_for_quotation.request_for_quotation.create_supplier_quotation": "erpnext_enhancements.portals.stock_endpoints.create_supplier_quotation",
 	# ERPNext's Project Costing tab (v1.847.0): ERPNext's eight revenue, cost and margin totals on
 	# Project sit at permlevel 3, read by Accounts Manager and System Manager only (owner decision
 	# 2026-11-19, extended 2026-11-27). The Costing tab works its billed, Sales Order, cost and margin
@@ -3748,6 +3768,10 @@ before_request = [
 	# name (frappe.www.login.frappe.www.login.send_login_link) that the override above does not
 	# match; taking the function object off the whitelist closes every alias. Never raises.
 	"erpnext_enhancements.portal_login.seal_original",
+	# portals S1: the same seal for ERPNext's make_purchase_invoice_from_portal and
+	# create_supplier_quotation, so the overrides above are the only way in under any dotted name.
+	# Never raises. See portals/stock_endpoints.py.
+	"erpnext_enhancements.portals.stock_endpoints.seal_originals",
 	# Project Costing (v1.847.0): the same seal for ERPNext's get_project_costing, so the override
 	# above is the only way in under any dotted name. Never raises. See
 	# project_revenue.seal_original.
@@ -4170,6 +4194,9 @@ portal_menu_items = [
 	# event rentals (v1.565.0): a customer's rentals -- schedule, what is booked, invoices, and
 	# the site-prep and change-request forms. Ownership-checked in asset_management/rental_portal.
 	{"title": "My Rentals", "route": "/rentals", "role": "Customer"},
+	# portals S1: a supplier's Requests for Quotation and the answer form. Scoped by the account's
+	# Contact links in portals/supplier.py, not by the role; the role only decides the menu row.
+	{"title": "Quote Requests", "route": "/supplier", "role": "Supplier"},
 ]
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,207 @@
+{% extends "templates/web.html" %}
+
+{% block title %}{{ _("Quote Requests") }}{% endblock %}
+
+{#- A supplier's Requests for Quotation and the answer form (portals step S1). The portal's look:
+    the light pin, the tokens, then the portal's stylesheet, both content-hashed through
+    bundled_asset; the shared nav bar in place of the website's. Everything shown comes from
+    portals/supplier.py, already scoped to the signed-in user's Suppliers, and is escaped here:
+    frappe's Jinja has no autoescape. The one script posts the answer and reads nothing it did not
+    put in the markup. -#}
+{% block head_include %}
+{{ super() }}
+{% include "erpnext_enhancements/templates/includes/sf_portal_light.html" %}
+<link rel="stylesheet" href="{{ bundled_asset('sf_tokens.bundle.css') }}">
+<link rel="stylesheet" href="{{ bundled_asset('sf_portal.bundle.css') }}">
+{% endblock %}
+
+{% block navbar %}{% include "erpnext_enhancements/templates/includes/sf_portal_nav.html" %}{% endblock %}
+
+{% block page_content %}
+<div class="supplier-portal sf-portal" id="sf-portal-main" tabindex="-1">
+	<h1 class="mb-1">{{ _("Quote Requests") }}</h1>
+
+	{% if not suppliers %}
+		<div class="card mb-3"><div class="card-body">
+			<p class="mb-0">{{ _("Your sign-in works, but it is not linked to a supplier yet. Reply to the email that invited you, or call us, and we will finish setting it up.") }}</p>
+		</div></div>
+
+	{% elif not_found %}
+		<div class="card mb-3"><div class="card-body">
+			<p>{{ _("That request for quotation was not found. It may have been withdrawn, or it was sent to a different account.") }}</p>
+			<p class="mb-0"><a href="/supplier">{{ _("All quote requests") }}</a></p>
+		</div></div>
+
+	{% elif detail %}
+		<p class="mb-3"><a href="/supplier">{{ _("All quote requests") }}</a></p>
+		<div class="card mb-3"><div class="card-body">
+			<h5>{{ _("Request {0}").format(detail.rfq) | e }}</h5>
+			<p class="text-muted mb-1">{{ _("For {0}").format(detail.supplier_name) | e }}{% if detail.sent %} &middot; {{ _("Sent {0}").format(frappe.format(detail.sent, {"fieldtype": "Date"})) | e }}{% endif %}{% if detail.needed_by %} &middot; {{ _("Needed by {0}").format(frappe.format(detail.needed_by, {"fieldtype": "Date"})) | e }}{% endif %}</p>
+			{% if detail.message %}<p class="mb-1">{{ detail.message | e }}</p>{% endif %}
+			{% if detail.terms %}<p class="sf-portal-footnote mb-0">{{ _("Terms: {0}").format(detail.terms) | e }}</p>{% endif %}
+		</div></div>
+
+		{% if detail.answered %}
+			<div class="card mb-3"><div class="card-body">
+				<p><span class="sf-portal-chip sf-portal-chip--neutral">{{ _("Answered") }}</span>
+					{% if detail.answered_on %}{{ _("We received your answer on {0}.").format(frappe.format(detail.answered_on, {"fieldtype": "Date"})) | e }}{% else %}{{ _("We have your answer.") }}{% endif %}</p>
+				<p class="mb-0">{{ _("To change it, reply to our email or call us.") }}</p>
+			</div></div>
+			<div class="card mb-3"><div class="card-body">
+				<h5>{{ _("What we asked for") }}</h5>
+				<ul class="mb-0">
+					{% for line in detail.lines %}<li>{{ line.item_name | e }} &middot; {{ line.qty_display | e }} {{ line.uom | e }}</li>{% endfor %}
+				</ul>
+			</div></div>
+		{% else %}
+			<form id="sf-rfq-answer" class="card mb-3" data-rfq="{{ detail.rfq | e }}" data-supplier="{{ detail.supplier | e }}" novalidate><div class="card-body">
+				<h5>{{ _("Your prices") }}</h5>
+				<p class="text-muted">{{ _("Give a price for each line, per unit shown. Lead time and note are optional.") }}</p>
+				<div class="table-responsive"><table class="table table-sm mb-3">
+					<thead><tr><th>{{ _("Line") }}</th><th>{{ _("Item") }}</th><th class="text-right">{{ _("Quantity") }}</th><th>{{ _("Price per unit") }}</th><th>{{ _("Lead time (days)") }}</th><th>{{ _("Note") }}</th></tr></thead>
+					<tbody>
+					{% for line in detail.lines %}
+						<tr class="sf-rfq-line" data-row="{{ line.row | e }}">
+							<td>{{ loop.index }}</td>
+							<td>
+								<strong>{{ line.item_name | e }}</strong>
+								<div class="text-muted">{{ line.item_code | e }}{% if line.supplier_part_no %} &middot; {{ _("your part no. {0}").format(line.supplier_part_no) | e }}{% endif %}</div>
+								{% if line.description and line.description != line.item_name %}<div class="sf-portal-footnote">{{ line.description | e }}</div>{% endif %}
+								{% if line.needed_by %}<div class="sf-portal-footnote">{{ _("Needed by {0}").format(frappe.format(line.needed_by, {"fieldtype": "Date"})) | e }}</div>{% endif %}
+							</td>
+							<td class="text-right">{{ line.qty_display | e }} {{ line.uom | e }}</td>
+							<td>
+								<label class="sr-only" for="sf-rate-{{ loop.index }}">{{ _("Price per {0} for line {1}").format(line.uom, loop.index) | e }}</label>
+								<input class="form-control sf-rfq-rate" id="sf-rate-{{ loop.index }}" name="rate" type="text" inputmode="decimal" autocomplete="off" required>
+							</td>
+							<td>
+								<label class="sr-only" for="sf-lead-{{ loop.index }}">{{ _("Lead time in days for line {0}").format(loop.index) | e }}</label>
+								<input class="form-control sf-rfq-lead" id="sf-lead-{{ loop.index }}" name="lead_time_days" type="number" inputmode="numeric" min="0" max="{{ limits.lead_days }}" step="1">
+							</td>
+							<td>
+								<label class="sr-only" for="sf-note-{{ loop.index }}">{{ _("Note for line {0}").format(loop.index) | e }}</label>
+								<input class="form-control sf-rfq-note" id="sf-note-{{ loop.index }}" name="note" type="text" maxlength="{{ limits.note }}">
+							</td>
+						</tr>
+					{% endfor %}
+					</tbody>
+				</table></div>
+
+				<div class="form-group">
+					<label for="sf-quote-reference">{{ _("Your quote reference (optional)") }}</label>
+					<input class="form-control" id="sf-quote-reference" name="quotation_number" type="text" maxlength="{{ limits.reference }}">
+				</div>
+				<div class="form-group">
+					<label for="sf-valid-till">{{ _("Prices good until (optional)") }}</label>
+					<input class="form-control" id="sf-valid-till" name="valid_till" type="date">
+				</div>
+
+				<div class="sf-portal-actions">
+					<button class="btn btn-primary" id="sf-rfq-send" type="submit">{{ _("Send my prices") }}</button>
+				</div>
+				<p class="mb-0" id="sf-rfq-status" role="status" aria-live="polite"></p>
+			</div></form>
+			<p class="sf-portal-footnote">{{ _("You can answer once. To change an answer after you send it, reply to our email or call us.") }}</p>
+		{% endif %}
+
+	{% else %}
+		{% if requests %}
+			<div class="card mb-3"><div class="card-body">
+				<div class="table-responsive"><table class="table table-sm mb-2">
+					<thead><tr><th>{{ _("Request") }}</th><th>{{ _("For") }}</th><th>{{ _("Sent") }}</th><th>{{ _("Needed by") }}</th><th>{{ _("Status") }}</th></tr></thead>
+					<tbody>
+					{% for r in requests %}
+						<tr>
+							<td><a href="/supplier?rfq={{ r.rfq | urlencode }}&amp;supplier={{ r.supplier | urlencode }}">{{ r.rfq | e }}</a></td>
+							<td>{{ r.supplier_name | e }}</td>
+							<td>{% if r.sent %}{{ frappe.format(r.sent, {"fieldtype": "Date"}) }}{% endif %}</td>
+							<td>{% if r.needed_by %}{{ frappe.format(r.needed_by, {"fieldtype": "Date"}) }}{% endif %}</td>
+							<td>{% if r.answered %}<span class="sf-portal-chip sf-portal-chip--neutral">{{ _("Answered") }}</span>{% else %}<span class="sf-portal-chip sf-portal-chip--warn">{{ _("To answer") }}</span>{% endif %}</td>
+						</tr>
+					{% endfor %}
+					</tbody>
+				</table></div>
+				{% if requests_more %}<p class="text-muted mb-0">{{ _("Showing the latest {0}. Ask us for anything older.").format(requests | length) | e }}</p>{% endif %}
+			</div></div>
+		{% else %}
+			<div class="card mb-3"><div class="card-body">
+				<p class="mb-0">{{ _("No requests for quotation right now. We email you when there is a new one.") }}</p>
+			</div></div>
+		{% endif %}
+	{% endif %}
+
+	<p class="sf-portal-footnote">{{ _("Questions about a request? Reply to any email from us, or call the office.") }}</p>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+(function () {
+	const form = document.getElementById("sf-rfq-answer");
+	if (!form) return;
+	const csrf = {{ csrf_token | tojson }};
+	const status = document.getElementById("sf-rfq-status");
+	const send = document.getElementById("sf-rfq-send");
+	const method = "/api/method/erpnext_enhancements.portals.supplier.answer_request";
+
+	function serverMessage(data) {
+		try {
+			const messages = JSON.parse(data._server_messages || "[]");
+			const last = messages.length ? JSON.parse(messages[messages.length - 1]) : null;
+			const text = last && (last.message || "");
+			// An inert document: nothing in the message runs or loads, only its text is read.
+			return new DOMParser().parseFromString(String(text), "text/html").body.textContent.trim();
+		} catch (error) {
+			return "";
+		}
+	}
+
+	form.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		const lines = [];
+		let missing = 0;
+		form.querySelectorAll(".sf-rfq-line").forEach((row, index) => {
+			const rate = row.querySelector(".sf-rfq-rate").value.trim();
+			if (!rate && !missing) missing = index + 1;
+			lines.push({
+				row: row.dataset.row,
+				rate,
+				lead_time_days: row.querySelector(".sf-rfq-lead").value.trim(),
+				note: row.querySelector(".sf-rfq-note").value.trim(),
+			});
+		});
+		if (missing) {
+			status.textContent = {{ _("Line {0}: enter your price.") | tojson }}.replace("{0}", String(missing));
+			document.getElementById("sf-rate-" + missing).focus();
+			return;
+		}
+		const body = new URLSearchParams();
+		body.set("rfq", form.dataset.rfq);
+		body.set("supplier", form.dataset.supplier);
+		body.set("lines", JSON.stringify(lines));
+		body.set("quotation_number", document.getElementById("sf-quote-reference").value.trim());
+		body.set("valid_till", document.getElementById("sf-valid-till").value);
+		send.disabled = true;
+		status.textContent = {{ _("Sending...") | tojson }};
+		try {
+			const response = await fetch(method, {
+				method: "POST",
+				headers: { "X-Frappe-CSRF-Token": csrf, Accept: "application/json" },
+				body,
+			});
+			const data = await response.json().catch(() => ({}));
+			if (!response.ok) {
+				status.textContent = serverMessage(data) || {{ _("That did not go through. Please try again, or reply to any email from us.") | tojson }};
+				send.disabled = false;
+				return;
+			}
+			status.textContent = {{ _("Thank you. We received your prices.") | tojson }};
+			window.location.reload();
+		} catch (error) {
+			status.textContent = {{ _("That did not go through. Please try again, or reply to any email from us.") | tojson }};
+			send.disabled = false;
+		}
+	});
+})();
+</script>
+{% endblock %}
