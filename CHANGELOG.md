@@ -77,8 +77,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       never read as a failure. `test_copy_key_replaced_at` records the key change: a secret stored
       after it, such as a Stripe test key for the UAT, is reported, never deleted, and passes.
     - **`--allow-users`** disables every user but the named ones (Administrator stays) and stores
-      the list, which later checks hold TEST to. Whether to use it, or IAP or Cloud Armor in front
-      of beta, or both, is Nik's decision (TASK-2026-03320).
+      the list, which later checks hold TEST to. TEST holds all of prod's data behind a public
+      URL. On 2026-12-01 Nik chose both measures: the allow-list now (procedure step 6, with the
+      ids on TASK-2026-03320 rather than in this public repository), and IAP or a Cloud Armor
+      allowlist on beta's backend in a follow-up PR.
     - **It refuses to run on any machine but `test-erpnext-spot-vm`**, by the GCE metadata
       server's instance name. The copy keeps prod's site name (`erp.sapphirefountains.com`), so
       the same command in the wrong SSH window would disconnect production.

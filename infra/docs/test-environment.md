@@ -272,8 +272,12 @@ On the VM:
 ```bash
 sudo install -o frappe -g frappe -m 0644 ~/isolate_test_copy.py /home/frappe/isolate_test_copy.py
 sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
-sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply | tee ~/isolation-$(date +%F).txt'
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply --allow-users <the UAT ids on TASK-2026-03320> | tee ~/isolation-$(date +%F).txt'
 ```
+
+`--allow-users` takes the UAT people's user ids, comma-separated with no spaces. They are listed
+on TASK-2026-03320, not here, because this repository is public. It disables every other user on
+the copy (Administrator stays), and every later `--check` holds TEST to that list.
 
 **Check:**
 - The first run (read-only) ends with many `FAIL` lines. That is the copy as prod left it.
@@ -284,7 +288,8 @@ sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=sy
   - emptied the Email Queue's unsent rows and the OAuth Token Cache;
   - deleted prod's sessions, OAuth bearer tokens and authorization codes, and every user's API key;
   - deleted **every** encrypted secret, then replaced `encryption_key`. The line `Encrypted
-    secrets and prod's encryption_key` reads `key replaced <time>`.
+    secrets and prod's encryption_key` reads `key replaced <time>`;
+  - disabled every user but the allow-list, and Administrator.
 - Afterwards, sign in to TEST with a **password**: Google sign-in has no client secret on the copy.
   Public forms protected by Turnstile (the fountain-move intake, contract e-signing) and the rental
   calendar feed need test keys entered on TEST before they work there.
@@ -295,14 +300,11 @@ The script refuses (exit 2) on any machine but `test-erpnext-spot-vm`. It never 
 Disconnect, which would revoke **prod's** grant at Intuit.
 
 **Who can reach TEST.** Beta is on the internet behind its load balancer, and the copy holds all of
-prod's data with every prod user able to sign in with their prod password. Nik decides how to
-narrow that (TASK-2026-03320). If the decision includes restricting sign-in, add `--allow-users`
-with the UAT people's user ids to the `--apply` line. It disables every other user (Administrator
-stays), stores the list in site_config, and every later `--check` holds TEST to it:
-
-```bash
-sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply --allow-users <id1>,<id2>,<id3>'
-```
+prod's data. Left alone, every prod user could sign in with their prod password. Nik decided on
+2026-12-01 to do both of these:
+- **Now:** the allow-list above, so only the UAT people can sign in.
+- **Next:** a follow-up PR puts IAP (Google sign-in) or a Cloud Armor office allowlist on beta's
+  backend, so the sign-in page itself is not public. That is a shared-state change Nik applies.
 
 ### 7. Start the bench on gunicorn, open the site
 
