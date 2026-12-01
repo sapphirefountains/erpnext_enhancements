@@ -332,6 +332,31 @@ sudo journalctl -u 'frappe-bench-*' --since '-10 min' -p warning --no-pager | ta
 - The check still ends `0 FAIL`, and its header reads `maintenance_mode = 0`.
 - The journal is quiet, apart from startup noise.
 
+Then point realtime's session check at the VM itself. Frappe's realtime server checks every new
+socket by calling the site, and with `webserver_host` unset it calls the address the browser used,
+`https://beta.erp.sapphirefountains.com` (frappe v16.61.0, `realtime/utils.js` `get_url`). That
+call leaves the VM, the lockdown blocks it, and no socket is ever authorized. Prod keeps the key
+unset on purpose (`production-web-tier.md`, Step 0): the development server's debugger trusts a
+request whose Host is `127.0.0.1`, and with the key set, this check would send exactly that
+straight to port 8000, past nginx's guard. TEST now runs gunicorn, which has no debugger and
+listens only on `127.0.0.1:8000` (`configs/gunicorn.conf.py`). The block below refuses to run
+anywhere else, or while a development server runs:
+
+```bash
+(
+  set -e
+  [ "$(hostname)" = test-erpnext-spot-vm ] || { echo "STOP: this is not the test VM"; exit 1; }
+  if pgrep -af 'bench serve|frappe serve|honcho'; then echo "STOP: a development server is running"; exit 1; fi
+  sudo ss -ltnp | grep ':8000\b' || { echo "STOP: nothing listens on port 8000"; exit 1; }
+  sudo -iu frappe bash -c 'cd ~/frappe-bench && bench set-config -g webserver_host 127.0.0.1 && bench set-config -g webserver_port 8000 -p'
+  sudo systemctl restart frappe-bench-node-socketio
+  sudo -iu frappe python3 -c 'import json; c = json.load(open("frappe-bench/sites/common_site_config.json")); print(c.get("webserver_host"), c.get("webserver_port"))'
+)
+```
+
+**Check:** no `STOP` line; the `ss` line shows gunicorn on `127.0.0.1:8000`; the last line prints
+`127.0.0.1 8000`. **Never run this on prod while prod runs the development server.**
+
 From your PC:
 
 ```powershell
@@ -401,12 +426,12 @@ lockdown back.
 
 ## Close beta to the internet: IAP on spot-glb
 
-The allow-list in step 6 decides who can sign in to Frappe. This decides who can reach Frappe at
-all. With `spot_lb_iap_enabled`, Identity-Aware Proxy sits on `spot-glb-spot-vm-backend`: every
-request to beta, the sign-in page, `/api`, `/files` and the public forms included, first needs a
-Google sign-in by someone on `spot_lb_iap_members`. Everyone else gets Google's "You don't have
-access" page and never reaches the VM. The allowed people then sign in to Frappe with their
-password as before.
+The allow-list in rebuild step 6 decides who can sign in to Frappe. This decides who can reach
+Frappe at all. With `spot_lb_iap_enabled`, Identity-Aware Proxy sits on `spot-glb-spot-vm-backend`:
+every request to beta, the sign-in page, `/api`, `/files` and the public forms included, first needs
+a Google sign-in by someone on `spot_lb_iap_members`. Everyone else gets Google's "You don't have
+access" page and never reaches the VM. The allowed people then sign in to Frappe with their password
+as before.
 
 It is a **shared-state** change, and production's `production-glb` is not part of it:
 `load_balancer.tf` attaches IAP to the spot load balancer's backend by name, and a variable check
@@ -415,23 +440,22 @@ OAuth client live in `shared.tfvars` (and `SECRET_TFVARS`), not in this public r
 nothing; IAP for Google accounts is free.
 
 Why IAP and not a Cloud Armor allowlist of office addresses: the UAT people are a handful of named
-people (step 6's allow-list), not one network. The outside accountant works from another firm, and
-anyone may work from home or a phone, so an address list would need every place each of them
-works, and every change would be a Terraform apply. An allowlist also opens the whole site to
+people (rebuild step 6's allow-list), not one network. The outside accountant works from another
+firm, and anyone may work from home or a phone, so an address list would need every place each of
+them works, and every change would be a Terraform apply. An allowlist also opens the whole site to
 everyone on an allowed network. IAP keys on the person, wherever they are.
 
 ### What it changes, and what it doesn't
 
 - **Frappe's sign-in:** unchanged, one step later. Google sign-in to Frappe is off on the copy
-  (step 6), so it is the password.
+  (rebuild step 6), so it is the password.
 - **Realtime (socket.io):** the browser's WebSocket upgrade carries IAP's cookie like any other
   request, and IAP checks it once per connection. But Frappe's realtime server checks each new
   socket by calling the site, and with `webserver_host` unset it calls the address the browser
   used, `https://beta.erp.sapphirefountains.com`. That call leaves the VM, which the egress
   lockdown blocks, and after the lockdown it would come back through the load balancer with no
-  Google session, which IAP refuses. Step 1 below points it at the VM itself. Read in frappe
-  v16.61.0: `realtime/utils.js` `get_url` uses `webserver_host` and `webserver_port` when both are
-  set, and the browser's origin otherwise.
+  Google session, which IAP refuses. Rebuild step 7 points it at the VM itself, and gate step 1
+  below checks that it still does.
 - **Health checks:** unaffected. The probes go from Google's checkers (`35.191.0.0/16`,
   `130.211.0.0/22`) straight to the VM; they never pass through IAP.
 - **Deploys and SSH:** unaffected. They use IAP's TCP tunnel to port 22
@@ -442,9 +466,12 @@ everyone on an allowed network. IAP keys on the person, wherever they are.
 - **PDFs:** Frappe inlines private images, but the PDF renderer fetches public ones (a public
   letterhead image, for example) from the site's own address, so they come out blank. The egress
   lockdown already does the same.
-- **After someone signs out of Google,** the Desk's background calls get `401` until they reload
-  the page, which signs them in again. Otherwise the IAP session lasts as long as their Google
-  session.
+- **A save can fail without a message.** IAP refreshes its session from time to time (and at once
+  after a Google sign-out), and a Desk call that lands then gets a `401` from IAP instead of
+  reaching Frappe. Frappe shows its "session expired" dialog only for its own `401`
+  (frappe v16.61.0, `request.js` `handle_session_expiry`), so the call just fails. **Tell the UAT
+  testers: if a save or an action does nothing and shows no message, reload the page** (it signs
+  them in again without asking, while their Google session lasts) **and do it again.**
 
 ### Nik's steps
 
@@ -455,6 +482,8 @@ Same rules as above: PowerShell on your PC from the repo checkout, bash on the t
 ```powershell
 $A = "--account=<your Sapphire Google account>"; $P = "--project=erpnext-465317"
 gcloud projects describe erpnext-465317 $A --format="value(parent.type,parent.id)"
+gcloud compute instances describe test-erpnext-spot-vm --zone=us-central1-a $A $P --format="value(networkInterfaces[0].network.basename(),tags.items)"
+gcloud compute firewall-rules list $A $P --filter="direction=INGRESS AND disabled=false" --format="table(name,network.basename(),priority,sourceRanges.list(),allowed[].map().firewall_rule().list(),targetTags.list())"
 ```
 
 - **Who:** the same people as `--allow-users` on TASK-2026-03320, each as the Google account they
@@ -467,30 +496,29 @@ gcloud projects describe erpnext-465317 $A --format="value(parent.type,parent.id
   - No organization, or anyone signs in with an outside Google account (the outside accountant
     may): use a **custom client**, step 2. The managed client admits only the organization's own
     accounts.
+- **The one path IAP does not cover:** look in the firewall list for a rule on TEST's network
+  (the first value of the `describe` line) whose source is an internal range, `10.128.0.0/9` being
+  `default-allow-internal`, that allows `all` or `tcp:80` and has no target tags or one of TEST's
+  tags. With one, any other VM on that network, prod included, can reach TEST's nginx on its
+  internal address without IAP (and socketio on 9000, which still wants a Frappe session). TEST has
+  no external address and the load balancer is its only public way in, so the gate still closes
+  beta to the internet; this is a smaller, internal gap. Don't delete the rule: other things on the
+  network may rely on it. Tell Claude what the list shows. The fix is a test-state deny rule for
+  TEST's web ports from the internal ranges, at a priority below 1000, which leaves the load
+  balancer, the health checks and IAP SSH (all from Google's ranges) alone.
 
-#### 1. On the VM: realtime calls the VM, not the internet
+#### 1. On the VM: realtime calls the VM itself (read-only)
 
-**Only once TEST runs gunicorn** (step 5 done, and step 7 showed no development server). Prod
-keeps `webserver_host` unset on purpose (`production-web-tier.md`, Step 0): the development
-server's debugger trusts a request whose Host is `127.0.0.1`, and with `webserver_host` set,
-socketio's session check would send exactly that request straight to port 8000, past nginx's
-guard. Gunicorn has no debugger, and it listens only on `127.0.0.1:8000`
-(`configs/gunicorn.conf.py`), so on TEST after step 5 the loopback call is the safe one.
+Rebuild step 7 sets `webserver_host` to `127.0.0.1`, guarded so it runs only on the test VM on
+gunicorn. Without it no socket is ever authorized, and IAP would refuse the call too. Check it is
+still there:
 
 ```bash
 sudo -iu frappe python3 -c 'import json; c = json.load(open("frappe-bench/sites/common_site_config.json")); print(c.get("webserver_host"), c.get("webserver_port"))'
 ```
 
-If it does not print `127.0.0.1 8000`:
-
-```bash
-sudo -iu frappe bash -c 'cd ~/frappe-bench && bench set-config -g webserver_host 127.0.0.1 && bench set-config -g webserver_port 8000 -p'
-sudo systemctl restart frappe-bench-node-socketio
-```
-
-**Check:** the first command now prints `127.0.0.1 8000`. Port 8000 is gunicorn (step 7). This
-is TEST's own configuration. **Never set it on prod while prod runs the development server.** A
-later refresh from prod's snapshots brings prod's file back, so repeat this step after one.
+**Check:** it prints `127.0.0.1 8000`. If not, run rebuild step 7's guarded block, never a bare
+`set-config`: prod keeps the key unset because of its development server.
 
 #### 2. A custom OAuth client (only if step 0 said so)
 
@@ -525,9 +553,11 @@ spot_lb_iap_oauth2_client_secret = "<client secret>"
 
 #### 4. Plan
 
-The gate is on `main` from v1.865.0 (PR #1540), so apply from an up-to-date `main`, as in step 1
-above. Until that PR merges, use its branch instead: `git switch --detach origin/claude/beta-iap-gate`.
-`shared.tfvars` is gitignored, so it stays in `infra/` across the switch.
+**Apply only from an up-to-date `main`, after PR #1540 has merged** (v1.865.0), the way rebuild
+step 1 does. Never from a branch: the shared state also holds what other merged PRs added, and a
+plan from a branch that lacks one of them plans those resources away (from a branch without
+PR #1531: the automatic updates' Pub/Sub topic, trigger, scheduler and alert). `shared.tfvars`
+is gitignored, so it stays in `infra/` across the switch.
 
 ```powershell
 git fetch origin
@@ -585,28 +615,49 @@ New members can take a few minutes to get through.
 
 #### 7. Keep the next shared apply from undoing it
 
+The `infra-shared-apply` trigger writes `SECRET_TFVARS` out as its whole `shared.tfvars`, so the new
+version replaces everything in it. Compare first:
+
 ```powershell
-gcloud secrets versions add SECRET_TFVARS --data-file=shared.tfvars $A $P
+Compare-Object (gcloud secrets versions access latest --secret=SECRET_TFVARS $A $P) (Get-Content shared.tfvars)
 ```
 
-The `infra-shared-apply` trigger writes `SECRET_TFVARS` out as its `shared.tfvars`. Without the new
-version it would plan IAP off again. If that trigger runs as `sa-terraform-provisioner`, which
-`iam.tf` grants no IAP role, its plan stops with a `403` on the IAP members before changing
-anything. Keep applying the shared state from your PC, as now, or grant that account
+**Check:** only the `spot_lb_iap_` lines, all marked `=>` (in your file, not yet in the secret). A
+`<=` line is something the secret holds that your file doesn't: stop and bring it into your file
+first. The output prints values, the client secret included; don't paste it anywhere. Then:
+
+```powershell
+gcloud secrets versions add SECRET_TFVARS --data-file=shared.tfvars $A $P
+gcloud builds triggers describe infra-shared-apply --region=us-east1 $A $P --format="value(serviceAccount)"
+```
+
+Without the new version, that trigger would plan IAP off again. What happens then depends on the
+account it runs as, which the last line prints:
+- `sa-terraform-provisioner`: `iam.tf` grants it no IAP role, so its plan stops with a `403` on the
+  IAP members before changing anything.
+- The Compute Engine default account (`...-compute@developer.gserviceaccount.com`, which
+  `cloud_build.tf` falls back to when `provision_iam` is false, and which often holds Editor): it
+  may get as far as turning IAP **off** before it fails, and beta is public again.
+
+So don't run that trigger until `main` has the gate and `SECRET_TFVARS` holds the new version.
+Keep applying the shared state from your PC, as now, or grant the provisioner account
 `roles/iap.admin` if you want the trigger back.
 
-Then post on TASK-2026-03348 that it is on, with step 5's output.
+Then post on TASK-2026-03348 that it is on, with gate step 5's output.
 
 ### Later
 
 - **Add or remove someone:** edit `spot_lb_iap_members`, plan (only the `spot_lb_iap_accessor`
-  lines change), apply, then step 7. With a Google Group, change the group instead.
+  lines change), apply, then gate step 7. With a Google Group, change the group instead.
 - **Turn it off:** `spot_lb_iap_enabled = false`. The plan removes the `iap` block and destroys the
   members. In an emergency, without Terraform:
   `gcloud compute backend-services update spot-glb-spot-vm-backend --global --iap=disabled $A $P`,
   then set the variable to false so the next apply agrees.
 - **A custom client** stays in the console after it is turned off. Delete it there when beta no
   longer needs it.
+- **Later hardening, not needed for the UAT:** nothing on TEST checks IAP's signed header
+  (`x-goog-iap-jwt-assertion`). Checking it in nginx or Frappe would refuse any request that did
+  not come through IAP, the internal path in gate step 0 included.
 
 ## Afterwards
 
@@ -614,7 +665,8 @@ Then post on TASK-2026-03348 that it is on, with step 5's output.
   (keep `STOP`) and apply. That saves about $26 a month. To pay only for disks, stop the VM when
   nobody is testing: `gcloud compute instances stop test-erpnext-spot-vm --zone=us-central1-a`.
 - **Refreshing TEST from prod again** (for example before a later rehearsal): set
-  `test_vm_isolation = true`, then repeat steps 0-8 with newer snapshots. The data on TEST is
+  `test_vm_isolation = true`, then repeat steps 0-8 with newer snapshots. Redo step 7's
+  `webserver_host` block too: prod's settings come back with the snapshots. The data on TEST is
   replaced; anything people entered on TEST is lost.
 - **Delete TEST's snapshots after the UAT.** The test disks' daily snapshots are copies of prod's
   data, personal data included, and they outlive the VM. Once the UAT and the January tie-out are

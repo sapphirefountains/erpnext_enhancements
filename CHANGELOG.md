@@ -48,16 +48,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     checks every new socket by calling the site, and with `webserver_host` unset it calls the
     address the browser used (frappe v16.61.0, `realtime/utils.js` `get_url`). On TEST that call
     leaves the VM, which the egress lockdown blocks, and behind IAP it would come back with no
-    Google session and be refused. The runbook's first VM step sets `webserver_host` to
-    `127.0.0.1` in TEST's `common_site_config.json`, so the call stays on the VM. It does so only
-    once TEST runs gunicorn: prod keeps the key unset on purpose, because the development server's
-    debugger trusts a `127.0.0.1` Host and that call would reach it past nginx's guard. Health check
+    Google session and be refused. So the rebuild's own step 7 expected a connected socket it
+    could never get. Rebuild step 7 now sets `webserver_host` to `127.0.0.1` in TEST's
+    `common_site_config.json` before the browser check, and the gate's step 1 checks it is still
+    there. The block refuses to run on any machine but the test VM, or while a development server
+    runs: prod keeps the key unset on purpose, because the development server's debugger trusts a
+    `127.0.0.1` Host and that call would reach it past nginx's guard. Health check
     probes, the IAP SSH tunnel that deploys use, and the automatic updates' on-VM `curl` checks
     do not go through the gate.
+  - **Applying it safely (from an independent review).** Apply only from `main` after the merge:
+    a plan from a branch that lacks another merged PR's shared resources plans them away (from a
+    branch without #1531, the automatic updates' topic, trigger, scheduler and alert). Diff
+    `SECRET_TFVARS` before replacing it, since the trigger takes it whole. Check which account
+    `infra-shared-apply` runs as: the provisioner account fails safely, but the Compute default
+    account `cloud_build.tf` falls back to may turn IAP off before failing. A read-only check
+    looks for `default-allow-internal`, the one path to TEST's nginx that IAP does not cover (other
+    VMs on the network); its fix, a test-state deny rule, is a follow-up. UAT testers are told to
+    reload when a save fails silently: IAP's `401` at a session refresh is not Frappe's own, so
+    `request.js` shows no dialog.
   - **`tests/test_beta_access_gate.py`** (bench-free, its own CI step) pins all of the above:
-    IAP keyed to the spot backend by name and key, the key matching the YAML, the grant on the
-    backend rather than the project, off by default, nothing personal committed, and the secret
-    left un-sensitive.
+    IAP keyed to the spot backend by name and key, the key matching the YAML, no second
+    `iap_config`, the vendored module's `enabled = true`, the role named once in the whole state
+    and no project-wide or all-web-resources IAP grant, off by default, nothing personal
+    committed, and the secret left un-sensitive.
 
 ## [1.864.1] - 2026-12-01
 

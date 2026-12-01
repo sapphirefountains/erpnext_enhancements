@@ -6,9 +6,12 @@ that load balancer's backend service so the sign-in page is not public. Nothing 
 Terraform before Nik applies it from his PC, and the same module call builds production's load
 balancer, so these hold the shape of the change in place:
 
-* IAP is attached by load balancer name AND backend key, never to production-glb's backend;
+* IAP is attached by load balancer name AND backend key, never to production-glb's backend, and
+  nothing else in load_balancer.tf sets an iap_config;
+* the vendored module still turns IAP on (`enabled = true`) when it is given a config;
 * the backend key in load_balancer.tf matches the one configs/load_balancer.yaml declares;
-* access is granted on that backend service, not project-wide;
+* access is granted on that backend service only: the role appears once in the whole state, and
+  no project-wide or all-web-resources IAP grant exists;
 * the gate is off by default and lives in the shared state only;
 * no member, client id or secret is committed (the repository is public);
 * the client secret stays un-`sensitive`, because it flows into a for_each map.
@@ -22,6 +25,25 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INFRA = REPO_ROOT / "infra"
+LB_MODULE = REPO_ROOT / "modules" / "net-lb-app-ext"
+
+
+def _strip_hcl_comments(text):
+	"""HCL with its comments removed, so an absence check can't be satisfied or broken by prose.
+
+	Block comments go whole; a `#` or `//` comment goes from its marker to the end of the line,
+	unless the marker sits inside a double-quoted string (an odd count of quotes before it)."""
+	text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+	out = []
+	for line in text.splitlines():
+		for marker in ("#", "//"):
+			at = line.find(marker)
+			while at != -1 and line[:at].count('"') % 2:
+				at = line.find(marker, at + 1)
+			if at != -1:
+				line = line[:at]
+		out.append(line)
+	return "\n".join(out)
 
 
 def _block(text, header):
@@ -43,9 +65,25 @@ class BetaAccessGateTests(unittest.TestCase):
 			"        : try(bs_v.iap_config, null)",
 			self.lb,
 		)
-		# The config is read in exactly one place, the guarded expression above.
-		self.assertEqual(self.lb.count("local.spot_lb_iap_config"), 1)
-		self.assertNotRegex(self.lb, r"production_lb_name[^\n]*iap|iap[^\n]*production_lb_name")
+		code = _strip_hcl_comments(self.lb)
+		# The config is read in exactly one place, the guarded expression above, and nothing else
+		# in the file sets an iap_config: there is no second path that could reach production-glb.
+		self.assertEqual(code.count("local.spot_lb_iap_config"), 1)
+		self.assertEqual(len(re.findall(r"(?m)^\s*iap_config\s*=", code)), 1)
+
+	def test_the_vendored_module_turns_iap_on_when_given_a_config(self):
+		# The gate passes only the client id and secret; the module's own `enabled = true` is
+		# what switches IAP on. A module upgrade that dropped or renamed it would apply cleanly
+		# and leave beta public.
+		module = _strip_hcl_comments((LB_MODULE / "backend-service.tf").read_text(encoding="utf-8"))
+		start = module.index('dynamic "iap" {')
+		iap = module[start : module.index("dynamic ", start + 1)]
+		self.assertIn("for_each = each.value.iap_config == null ? [] : [each.value.iap_config]", iap)
+		self.assertRegex(iap, r"(?m)^\s+enabled\s+= true$")
+		self.assertRegex(iap, r"oauth2_client_id\s+= try\(iap\.value\.oauth2_client_id, null\)")
+		self.assertRegex(iap, r"oauth2_client_secret\s+= try\(iap\.value\.oauth2_client_secret, null\)")
+		variables = (LB_MODULE / "variables-backend-service.tf").read_text(encoding="utf-8")
+		self.assertIn("iap_config = optional(object({", variables)
 
 	def test_the_backend_key_is_the_one_the_yaml_declares(self):
 		key = re.search(r'(?m)^\s+spot_lb_backend_key = "([^"]+)"', self.lb).group(1)
@@ -88,11 +126,20 @@ class BetaAccessGateTests(unittest.TestCase):
 		self.assertIn(
 			"module.load_balancer[var.spot_lb_name].backend_service_names[local.spot_lb_backend_key]", grant
 		)
-		for tf in INFRA.glob("*.tf"):
-			with self.subTest(file=tf.name):
-				for match in re.finditer(r'resource "google_project_iam_\w+"', tf.read_text(encoding="utf-8")):
-					body = _block(tf.read_text(encoding="utf-8")[match.start() :], match.group(0))
-					self.assertNotIn("iap.httpsResourceAccessor", body)
+		# Anywhere else, the role would reach further than beta: a project-level grant
+		# (google_project_iam_*, or an `iam` argument on module.project) or one on every IAP web
+		# resource (google_iap_web_iam_*, google_iap_web_type_compute_iam_*) also covers any
+		# backend that gets IAP later, production's included. So the role, as a string of its own
+		# (a role argument or an IAM map key, not prose inside a description), appears exactly once
+		# in the code of the whole state, and those resource types do not appear at all.
+		code = {tf.name: _strip_hcl_comments(tf.read_text(encoding="utf-8")) for tf in INFRA.glob("*.tf")}
+		named = {name: text.count('"roles/iap.httpsResourceAccessor"') for name, text in code.items()}
+		self.assertEqual({name: n for name, n in named.items() if n}, {"load_balancer.tf": 1})
+		for name, text in code.items():
+			with self.subTest(file=name):
+				self.assertNotRegex(text, r'resource "google_iap_web_(type_compute_)?iam_(member|binding|policy)"')
+				self.assertNotRegex(text, r'resource "google_iap_web_backend_service_iam_(binding|policy)"')
+				self.assertNotRegex(text, r'resource "google_iap_(tunnel|web)_\w*iam_policy"')
 
 	def test_nothing_personal_is_committed(self):
 		for name in ("test.tfvars", "prod.tfvars"):

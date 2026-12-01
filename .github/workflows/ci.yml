@@ -2581,8 +2581,9 @@ jobs:
       # The access gate on TEST's load balancer (v1.865.0): IAP on spot-glb's backend service so
       # beta's sign-in page is not public. The same module call builds production's load
       # balancer and nothing runs this Terraform before Nik applies it, so this pins the shape:
-      # IAP keyed to the spot load balancer AND its backend key (which must match the YAML),
-      # access granted on that backend rather than project-wide, off by default, nothing personal
+      # IAP keyed to the spot load balancer AND its backend key (which must match the YAML), the
+      # vendored module's `enabled = true`, access granted on that backend only (no project-wide
+      # or all-web-resources IAP grant anywhere in the state), off by default, nothing personal
       # committed, and the client secret left un-sensitive because it flows into a for_each map.
       # Standard library only.
       - name: TEST access gate (bench-free)
