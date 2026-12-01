@@ -95,7 +95,7 @@ it printed.
 ### 0. Look before changing anything (read-only, 5 minutes)
 
 ```powershell
-$A = "--account=nikolas.bradshaw@sapphirefountains.com"; $P = "--project=erpnext-465317"
+$A = "--account=<your Sapphire Google account>"; $P = "--project=erpnext-465317"
 gcloud compute instances list $A $P --filter=name~test-erpnext
 gcloud compute disks list $A $P --filter=name~test-erpnext --format="table(name,zone.basename(),sizeGb,users.basename())"
 gcloud compute instance-groups unmanaged list $A $P --filter=name~test-erpnext --format="table(name,zone.basename(),size)"
