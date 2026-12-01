@@ -245,10 +245,12 @@ def invite_to_portal(booking, contact):
 	)
 	if not linked:
 		frappe.throw(_("{0} is not a contact of {1}.").format(contact, doc.customer_name or doc.customer))
-	email = frappe.db.get_value("Contact", contact, "email_id")
+	from erpnext_enhancements.portals.access import contact_email
+
+	email = contact_email(frappe.get_doc("Contact", contact))
 	if not email:
 		frappe.throw(_("{0} has no email address.").format(contact))
-	user = grant_portal_access(contact, "Rental Invite")
+	user = grant_portal_access(contact, "Rental Invite", parties=[("Customer", doc.customer)])
 	if not user:
 		frappe.throw(
 			_(

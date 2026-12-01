@@ -1,32 +1,39 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The one way a portal account gets access: an explicit grant on one Contact (portals, v1.866.0).
+"""The one way a portal account gets access: an explicit grant per Contact and party (portals, v1.866.0).
 
-**Why a grant.** A portal account sees the records of the Customers its Contact links to. The first
-version of this module trusted any staff-made Contact whose ``user`` was the account. But frappe's
-``Contact.validate`` (``set_user``, contact.py:131-133 at v16.61.0) binds a blank ``user`` to any
-User with the same email on **every** save. So typing a person's email onto a customer's Contact,
-in the Desk or through the web store's "Use a Customer", was enough to open that customer's records
-to whoever already held a portal account at that address. No invite, no gate. Access is now a
-deliberate act, recorded as a **Portal Access Grant** row (contact, account, how, who, when), and
-``parties.contacts_for_user`` counts only Contacts that hold one.
+**Why a grant.** A portal account sees the records of the Customers (or Suppliers) it may see. The
+first version of this module trusted any staff-made Contact whose ``user`` was the account. But
+frappe's ``Contact.validate`` (``set_user``, contact.py:131-133 at v16.61.0) binds a blank ``user``
+to any User with the same email on **every** save, and staff can link a Contact to more customers at
+any time. So typing a person's email onto a customer's Contact, or linking their Contact to one more
+customer, was enough to open that customer's records. Access is now a deliberate act, recorded as a
+**Portal Access Grant** row per (Contact, account, party), and ``parties.parties_for_user`` counts a
+party only while that Contact is still bound to the account and still links to that party.
 
 **Every way an account is given access comes through** :func:`grant_portal_access`:
 
-* staff press **Invite to customer portal** (``portals.invite``, gated by Invitations Open);
-* staff press the rental's **Invite to portal** (``asset_management.rental_portal.invite_to_portal``);
-* a signed events agreement opens the signer's rentals
-  (``rental_portal.open_portal_for_signer`` → ``portal_login.ensure_portal_user``);
+* staff press **Invite to customer portal** (``portals.invite``, gated by Invitations Open): one grant
+  per Customer the Contact links to, all of which the confirmation listed;
+* staff press the rental's **Invite to portal** (``asset_management.rental_portal.invite_to_portal``):
+  the booking's Customer only, on the Contact staff picked;
+* a signed events agreement opens the signer's rentals (``rental_portal.open_portal_for_signer`` →
+  ``portal_login.ensure_portal_user``): the booking's Customer only, and only through a Contact whose
+  email is the address the signer confirmed;
 * customer training logins, which are switched off, but would come here if reinstated.
 
-The rental paths are existing staff features and keep working while Invitations Open is off, but
-they write the grant too. ``parties.keep_portal_binding_explicit`` undoes any other binding of a
-Contact to a portal account (frappe's ``set_user``, a Desk edit, frappe's own "Invite as User"),
-so a binding without a grant cannot even sit on the record.
+**The Contact's email.** Most of the customer list keeps its email in the older ``custom_email``
+field rather than the Contact Email table (on 2026-12-01, 1,154 of the 1,911 Contacts linked to a
+Customer had an address only there, and 265 had ``email_id``). :func:`contact_email` reads
+``email_id`` first, then ``custom_email``. Both are staff-entered, and only Contacts that staff or
+the system made can carry a grant, so the two are trusted alike.
 
-Each call binds exactly the Contact it was given. The old ``ensure_portal_user`` linked whichever
-Contact it found by email, which could be a different one than the one staff picked.
+**The stale-Contact trap.** Inserting a new User runs ERPNext's ``User.after_insert`` hook
+``frappe.contacts.doctype.contact.contact.update_contact`` (erpnext hooks.py:430-431 at v16.61.0),
+which loads and saves the Contact holding that email. Saving the copy this function loaded earlier
+would then fail ``check_if_latest`` (``TimestampMismatchError``) and roll the whole request back. So
+the Contact is loaded again after the account step, just before it is bound.
 """
 
 import frappe
@@ -34,35 +41,86 @@ from frappe.utils import now_datetime, validate_email_address
 
 GRANT = "Portal Access Grant"
 WEBSITE_USER = "Website User"
-#: How a grant was made. "Supplier Invite" (portals S1) is Invite to supplier portal on a supplier-only Contact.
+#: How a grant was made. "Supplier Invite" (portals S1) is Invite to supplier portal: its grants
+#: name Suppliers.
 SOURCES = ("Invite", "Rental Invite", "Events Agreement", "Training", "Supplier Invite")
+PARTY_TYPES = ("Customer", "Supplier")
+
+
+def _has_custom_email():
+	try:
+		return bool(frappe.db.has_column("Contact", "custom_email"))
+	except Exception:
+		return False
+
+
+def contact_email(contact):
+	"""The Contact's address for its portal account: ``email_id``, else the older ``custom_email``."""
+	email = (contact.get("email_id") or "").strip().lower()
+	if not email:
+		email = (contact.get("custom_email") or "").strip().lower()
+	return email
+
+
+def contacts_with_email(email):
+	"""Every Contact carrying ``email``: in its email list or in ``custom_email``."""
+	email = (email or "").strip().lower()
+	if not email:
+		return set()
+	holders = set(
+		frappe.get_all("Contact Email", filters={"email_id": email, "parenttype": "Contact"}, pluck="parent")
+	)
+	if _has_custom_email():
+		holders |= set(frappe.get_all("Contact", filters={"custom_email": email}, pluck="name"))
+	return holders
+
+
+def account_refusal(email):
+	"""Why ``email`` can't have a portal account, or "": a staff account or a disabled portal account."""
+	row = frappe.db.get_value("User", email, ["name", "user_type", "enabled"], as_dict=True)
+	if row and row.user_type != WEBSITE_USER:
+		return "staff"
+	if row and not row.enabled:
+		return "disabled"
+	return ""
 
 
 def contact_for(customer, email, full_name=None):
-	"""The Contact for ``email`` on ``customer``: an existing one linked to that Customer, else a new one.
+	"""The Contact on ``customer`` whose own address is ``email``, else a new one; None to refuse.
 
-	Never another customer's Contact, even with the same email: the grant goes on a Contact linked to
-	the customer this access is for. Returns the Contact name, or None for a bad address.
+	* A Contact linked to this Customer whose :func:`contact_email` is ``email`` is used.
+	* If a Contact of this Customer carries ``email`` only as a secondary address, nothing is made and
+	  None is returned: the person's account must come from the Contact whose address it is, and
+	  making a second Contact with the same address would only refuse every later invite.
+	* Otherwise a new Contact linked only to this Customer is made. Another customer's Contact with the
+	  same address is never used.
 	"""
 	email = (email or "").strip().lower()
 	if not customer or not email or not validate_email_address(email):
 		return None
-	holders = frappe.get_all(
-		"Contact Email", filters={"email_id": email, "parenttype": "Contact"}, pluck="parent"
-	)
+	holders = sorted(contacts_with_email(email))
 	if holders:
-		linked = frappe.get_all(
-			"Dynamic Link",
-			filters={
-				"parenttype": "Contact",
-				"parent": ["in", sorted(set(holders))],
-				"link_doctype": "Customer",
-				"link_name": customer,
-			},
-			pluck="parent",
+		on_customer = set(
+			frappe.get_all(
+				"Dynamic Link",
+				filters={
+					"parenttype": "Contact",
+					"parent": ["in", holders],
+					"link_doctype": "Customer",
+					"link_name": customer,
+				},
+				pluck="parent",
+			)
 		)
-		if linked:
-			return sorted(set(linked))[0]
+		if on_customer:
+			rows = frappe.get_all(
+				"Contact",
+				filters={"name": ["in", sorted(on_customer)]},
+				fields=["name", "email_id"] + (["custom_email"] if _has_custom_email() else []),
+				order_by="creation asc",
+			)
+			own = [row.get("name") for row in rows if contact_email(row) == email]
+			return own[0] if own else None
 	first, _sep, last = (full_name or "").strip().partition(" ")
 	contact = frappe.get_doc(
 		{
@@ -78,49 +136,81 @@ def contact_for(customer, email, full_name=None):
 	return contact.name
 
 
-def _party_roles(contact):
-	roles = []
-	kinds = {link.get("link_doctype") for link in contact.get("links") or []}
-	if "Customer" in kinds:
-		roles.append("Customer")
-	if "Supplier" in kinds:
-		roles.append("Supplier")
-	return roles
+def _linked_parties(contact):
+	return [
+		(link.get("link_doctype"), link.get("link_name"))
+		for link in contact.get("links") or []
+		if link.get("link_doctype") in PARTY_TYPES and link.get("link_name")
+	]
 
 
-def grant_portal_access(contact_name, source):
-	"""Give the person on ``contact_name`` portal access through that Contact. Returns the account or None.
+def _insert_grant(contact_name, user, party_type, party, source):
+	from erpnext_enhancements.portals.doctype.portal_access_grant.portal_access_grant import grant_name
 
-	* The account is the Contact's email: a Website User, made with no welcome email if new.
-	* Refused (None) for a staff account, a disabled portal account, a Contact that already signs in as
-	  a different account, a missing or bad email, or a Contact a portal account made.
-	* The account gets the party roles the Contact's links call for (Customer, Supplier).
-	* A Portal Access Grant row is written, then the Contact's ``user`` is bound, in that order, so the
-	  binding guard sees the grant.
+	if frappe.db.exists(GRANT, grant_name(contact_name, user, party_type, party)):
+		return
+	try:
+		frappe.get_doc(
+			{
+				"doctype": GRANT,
+				"contact": contact_name,
+				"user": user,
+				"party_type": party_type,
+				"party": party,
+				"source": source,
+				"granted_by": frappe.session.user,
+				"granted_on": now_datetime(),
+			}
+		).insert(ignore_permissions=True)
+	except frappe.DuplicateEntryError:
+		# Another request made the same grant first: the derived name is the primary key.
+		pass
+
+
+def grant_portal_access(contact_name, source, parties=None, email=None):
+	"""Give the person on ``contact_name`` portal access to ``parties`` through that Contact.
+
+	``parties`` is a list of ``(party_type, party)``; each must be one the Contact links to. Left out,
+	it is every Customer and Supplier the Contact links to. ``email``, when given, must be the Contact's
+	own address (:func:`contact_email`): the signer path passes the address the signer confirmed.
+
+	Returns the account, or None, having made nothing, for: a missing or bad address, an address other
+	than ``email``, a staff or disabled account, a Contact already signed in as a different account, a
+	Contact that staff or the system did not make, or no party to grant. Otherwise:
+
+	1. the account is the Contact's address: a Website User with no welcome email if new, holding the
+	   roles its parties call for (Customer, Supplier);
+	2. the Contact is **loaded again** (a new User's ``after_insert`` saves it, see the module notes);
+	3. one Portal Access Grant per party is written;
+	4. the Contact's ``user`` is bound, flagged so the binding guard keeps it.
 	"""
 	from erpnext_enhancements.portals.parties import untrusted_owners
 
 	if source not in SOURCES:
 		frappe.throw(f"Unknown portal access source: {source}")
 	contact = frappe.get_doc("Contact", contact_name)
-	email = (contact.get("email_id") or "").strip().lower()
-	if not email or not validate_email_address(email):
+	address = contact_email(contact)
+	if not address or not validate_email_address(address):
+		return None
+	if email and address != (email or "").strip().lower():
 		return None
 	if untrusted_owners({contact.get("owner")}):
 		return None
-	existing = frappe.db.get_value("User", email, ["name", "user_type", "enabled"], as_dict=True)
-	if existing and existing.user_type != WEBSITE_USER:
+	if account_refusal(address):
 		return None
-	if existing and not existing.enabled:
+	if contact.get("user") and contact.user.lower() != address:
 		return None
-	if contact.get("user") and contact.user.lower() != email:
+	linked = set(_linked_parties(contact))
+	wanted = list(dict.fromkeys(parties)) if parties is not None else sorted(linked)
+	wanted = [(t, p) for t, p in wanted if t in PARTY_TYPES and (t, p) in linked]
+	if not wanted:
 		return None
 
-	roles = _party_roles(contact)
+	roles = sorted({t for t, _p in wanted})
+	existing = frappe.db.get_value("User", address, "name")
 	if existing:
-		user = frappe.get_doc("User", existing.name)
-		held = {r.role for r in user.roles}
-		missing = [r for r in roles if r not in held]
+		user = frappe.get_doc("User", existing)
+		missing = [r for r in roles if r not in {row.role for row in user.roles}]
 		if missing:
 			for role in missing:
 				user.append("roles", {"role": role})
@@ -133,8 +223,8 @@ def grant_portal_access(contact_name, source):
 		user = frappe.get_doc(
 			{
 				"doctype": "User",
-				"email": email,
-				"first_name": first or email.split("@")[0],
+				"email": address,
+				"first_name": first or address.split("@")[0],
 				"last_name": last or None,
 				"user_type": WEBSITE_USER,
 				"send_welcome_email": 0,
@@ -145,17 +235,13 @@ def grant_portal_access(contact_name, source):
 		user.flags.no_welcome_mail = True
 		user.insert()
 
-	if not frappe.db.exists(GRANT, {"contact": contact.name, "user": user.name}):
-		frappe.get_doc(
-			{
-				"doctype": GRANT,
-				"contact": contact.name,
-				"user": user.name,
-				"source": source,
-				"granted_by": frappe.session.user,
-				"granted_on": now_datetime(),
-			}
-		).insert(ignore_permissions=True)
+	# A new User's after_insert (ERPNext's update_contact) saves this Contact: never save the old copy.
+	contact = frappe.get_doc("Contact", contact.name)
+	if contact.get("user") and contact.user != user.name:
+		return None
+
+	for party_type, party in wanted:
+		_insert_grant(contact.name, user.name, party_type, party, source)
 
 	if contact.get("user") != user.name:
 		contact.user = user.name

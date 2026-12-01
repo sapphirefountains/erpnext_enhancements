@@ -85,6 +85,11 @@ def _install_stub():
 	frappe._dict = Dict
 	frappe.PermissionError = PermissionError
 	frappe.DoesNotExistError = LookupError
+
+	class DuplicateEntryError(Exception):
+		pass
+
+	frappe.DuplicateEntryError = DuplicateEntryError
 	frappe.Redirect = Redirect
 	frappe.session = types.SimpleNamespace(user="Guest")
 	frappe.local = types.SimpleNamespace(flags=types.SimpleNamespace(redirect_location=None))
@@ -152,7 +157,9 @@ def _install_stub():
 			if doctype == "User":
 				row = frappe.state.users.get(name)
 				if isinstance(fields, str):
-					return row.get(fields) if row else None
+					if not row:
+						return None
+					return name if fields == "name" else row.get(fields)
 				return Dict(name=name, **row) if row else None
 			if doctype == "Customer":
 				return {"CUST-1": "Fountain Co", "CUST-2": "Plaza Co"}.get(name)
@@ -852,8 +859,8 @@ class TestInvite(unittest.TestCase):
 		frappe_stub.state.get_all = get_all
 		self._real_grant = access.grant_portal_access
 
-		def grant(contact, source):
-			frappe_stub.state.calls.append(("grant", contact, source))
+		def grant(contact, source, parties=None, email=None):
+			frappe_stub.state.calls.append(("grant", contact, source, parties, email))
 			return frappe_stub.state.get("ensured_user", "pat@example.com")
 
 		access.grant_portal_access = grant
@@ -929,7 +936,7 @@ class TestInvite(unittest.TestCase):
 		self.holders = ["CONT-1", "CONT-9"]
 		cases.append(("more than one contact", self._problem()))
 		self.holders = []
-		cases.append(("not in this contact's email list", self._problem()))
+		cases.append(("not saved on this contact", self._problem()))
 		for expected, problem in cases:
 			with self.subTest(expected=expected):
 				self.assertIn(expected, problem)
@@ -953,9 +960,18 @@ class TestInvite(unittest.TestCase):
 				"suppliers": [],
 			},
 		)
-		# One grant, on exactly this Contact: the account then sees both of its customers.
+		# One call, on exactly this Contact: a grant per customer the confirmation listed, for this address.
 		self.assertEqual(
-			[c for c in frappe_stub.state.calls if c[0] == "grant"], [("grant", "CONT-1", "Invite")]
+			[c for c in frappe_stub.state.calls if c[0] == "grant"],
+			[
+				(
+					"grant",
+					"CONT-1",
+					"Invite",
+					[("Customer", "CUST-1"), ("Customer", "CUST-2")],
+					"pat@example.com",
+				)
+			],
 		)
 		(sent,) = frappe_stub.state.sent
 		self.assertEqual(sent["recipients"], ["pat@example.com"])
@@ -1166,7 +1182,7 @@ class TestOnlyStaffWriteParties(unittest.TestCase):
 
 
 class TestAccessIsAnExplicitGrant(unittest.TestCase):
-	"""Rule 2: a Contact gives access only with a Portal Access Grant, bound and made by staff."""
+	"""Rule 2: an account sees a party only through a grant for that party, bound, linked, staff-made."""
 
 	def setUp(self):
 		frappe_stub.reset()
@@ -1179,9 +1195,12 @@ class TestAccessIsAnExplicitGrant(unittest.TestCase):
 				user="buyer@example.com",
 				links=["CUST-ACME"],
 			),
-			# The invite: granted.
+			# The invite: granted for CUST-1. Staff later linked it to CUST-LATER too: no grant for that.
 			Dict(
-				name="C-OWN", owner="staff@sapphirefountains.com", user="buyer@example.com", links=["CUST-1"]
+				name="C-OWN",
+				owner="staff@sapphirefountains.com",
+				user="buyer@example.com",
+				links=["CUST-1", "CUST-LATER"],
 			),
 			# The write route: her own Contact, even if a grant row somehow named it.
 			Dict(name="C-SELF", owner="buyer@example.com", user="buyer@example.com", links=["CUST-VICTIM"]),
@@ -1200,22 +1219,30 @@ class TestAccessIsAnExplicitGrant(unittest.TestCase):
 				user="other@example.com",
 				links=["CUST-3"],
 			),
+			# Granted for CUST-4, then staff unlinked CUST-4 from the Contact.
+			Dict(name="C-UNLINKED", owner="staff@sapphirefountains.com", user="buyer@example.com", links=[]),
 		]
 		self.grants = [
-			Dict(contact=c, user="buyer@example.com")
-			for c in ("C-OWN", "C-SELF", "C-OLD", "C-GONE", "C-ESS", "C-MOVED")
+			Dict(contact=c, user="buyer@example.com", party_type="Customer", party=party)
+			for c, party in (
+				("C-OWN", "CUST-1"),
+				("C-SELF", "CUST-VICTIM"),
+				("C-OLD", "CUST-2"),
+				("C-GONE", "CUST-GONE"),
+				("C-ESS", "CUST-ESS"),
+				("C-MOVED", "CUST-3"),
+				("C-UNLINKED", "CUST-4"),
+			)
 		]
 
 		def get_all(doctype, **kwargs):
 			filters = kwargs.get("filters") or {}
 			if doctype == "Portal Access Grant":
-				rows = self.grants
+				rows = [g for g in self.grants if g.party_type == filters.get("party_type", g.party_type)]
 				if "user" in filters:
 					rows = [g for g in rows if g.user == filters["user"]]
-				if "contact" in filters:
-					rows = [g for g in rows if g.contact in filters["contact"][1]]
-				if kwargs.get("pluck"):
-					return [g[kwargs["pluck"]] for g in rows]
+				if "party" in filters:
+					rows = [g for g in rows if g.party == filters["party"]]
 				return [Dict(g) for g in rows]
 			if doctype == "Contact":
 				rows = [c for c in self.contacts if c.name in filters["name"][1]]
@@ -1225,31 +1252,44 @@ class TestAccessIsAnExplicitGrant(unittest.TestCase):
 			if doctype == "User":
 				return _users_get_all(filters)
 			if doctype == "Dynamic Link":
-				if "parent" in filters:
-					parents = filters["parent"][1]
-					return [link for c in self.contacts if c.name in parents for link in c.links]
-				return [c.name for c in self.contacts if filters["link_name"] in c.links]
+				parents = filters["parent"][1]
+				rows = [
+					Dict(parent=c.name, link_name=link)
+					for c in self.contacts
+					if c.name in parents
+					for link in c.links
+				]
+				if "link_name" in filters:
+					rows = [r for r in rows if r.link_name == filters["link_name"]]
+				return rows
 			return []
 
 		frappe_stub.state.get_all = get_all
 
-	def test_only_granted_staff_made_bound_contacts_count(self):
-		self.assertEqual(set(parties.contacts_for_user("buyer@example.com")), {"C-OWN", "C-OLD"})
-		self.assertEqual(
-			set(parties.linked(parties.contacts_for_user("buyer@example.com"))), {"CUST-1", "CUST-2"}
-		)
+	def test_only_granted_bound_linked_staff_made_parties_count(self):
+		self.assertEqual(set(parties.parties_for_user("buyer@example.com")), {"CUST-1", "CUST-2"})
 
 	def test_the_data_entry_route_grants_nothing(self):
-		self.assertNotIn("CUST-ACME", parties.linked(parties.contacts_for_user("buyer@example.com")))
+		self.assertNotIn("CUST-ACME", parties.parties_for_user("buyer@example.com"))
+
+	def test_linking_a_granted_contact_to_one_more_customer_gives_nothing(self):
+		self.assertNotIn("CUST-LATER", parties.parties_for_user("buyer@example.com"))
+
+	def test_unlinking_takes_the_customer_away(self):
+		self.assertNotIn("CUST-4", parties.parties_for_user("buyer@example.com"))
 
 	def test_no_grant_no_access(self):
 		self.grants = []
-		self.assertEqual(parties.contacts_for_user("buyer@example.com"), [])
+		self.assertEqual(parties.parties_for_user("buyer@example.com"), [])
 
-	def test_guest_and_administrator_have_no_contacts(self):
+	def test_a_supplier_grant_is_not_a_customer(self):
+		self.grants = [Dict(contact="C-OWN", user="buyer@example.com", party_type="Supplier", party="CUST-1")]
+		self.assertEqual(parties.parties_for_user("buyer@example.com"), [])
+
+	def test_guest_and_administrator_have_no_parties(self):
 		for user in ("Guest", "Administrator", "", None):
 			with self.subTest(user=user):
-				self.assertEqual(parties.contacts_for_user(user), [])
+				self.assertEqual(parties.parties_for_user(user), [])
 
 	def test_owners_are_compared_without_case(self):
 		self.assertEqual(
@@ -1265,19 +1305,21 @@ class TestAccessIsAnExplicitGrant(unittest.TestCase):
 		self.assertEqual(parties.granted_users("CUST-ACME"), [])  # bound, no grant
 		self.assertEqual(parties.granted_users("CUST-VICTIM"), [])  # granted, self-made
 		self.assertEqual(parties.granted_users("CUST-3"), [])  # granted, moved to someone else
+		self.assertEqual(parties.granted_users("CUST-4"), [])  # granted, unlinked
+		self.assertEqual(parties.granted_users("CUST-LATER"), [])  # linked later, never granted
 		self.assertEqual(parties.granted_users(""), [])
 
 	def test_every_resolver_goes_through_the_rule(self):
 		api = ast.unparse(_functions("stripe_payments/core/api.py")["get_portal_customers"])
-		self.assertIn("linked(contacts_for_user(user))", api)
+		self.assertIn("parties_for_user(user)", api)
 		visits = ast.unparse(_functions("sapphire_maintenance/permissions.py")["_customers_for_user"])
-		self.assertIn("linked(contacts_for_user(user))", visits)
+		self.assertIn("parties_for_user(user)", visits)
 		for rel in (
 			"training/doctype/training_assignment/training_assignment.py",
 			"training/doctype/training_completion/training_completion.py",
 		):
 			with self.subTest(rel=rel):
-				self.assertIn("contacts_for_user(user)", ast.unparse(_functions(rel)["_customer_for_user"]))
+				self.assertIn("parties_for_user(user)", ast.unparse(_functions(rel)["_customer_for_user"]))
 		self.assertIn(
 			"granted_users(customer)",
 			ast.unparse(_functions("training/portal.py")["portal_users_for_customer"]),
@@ -1285,6 +1327,283 @@ class TestAccessIsAnExplicitGrant(unittest.TestCase):
 		self.assertIn(
 			"granted_users(customer)", ast.unparse(_functions("training/gamification.py")["_customer_users"])
 		)
+
+	def test_staff_are_told_a_new_link_gives_no_access(self):
+		frappe_stub.session = types.SimpleNamespace(user="staff@sapphirefountains.com")
+		frappe_stub.state.exists = lambda doctype, filters: doctype == "Portal Access Grant"
+		before = Doc(links=[Dict(link_doctype="Customer", link_name="CUST-1")])
+		doc = Doc(
+			name="C-OWN",
+			user="buyer@example.com",
+			links=[
+				Dict(link_doctype="Customer", link_name="CUST-1"),
+				Dict(link_doctype="Customer", link_name="CUST-9"),
+			],
+			before=before,
+		)
+		parties.warn_granted_link_change(doc)
+		(message,) = frappe_stub.state.msgs
+		self.assertIn("CUST-9", message)
+		frappe_stub.state.msgs.clear()
+		frappe_stub.state.exists = lambda doctype, filters: False  # no grant on this Contact: nothing to say
+		parties.warn_granted_link_change(doc)
+		self.assertEqual(frappe_stub.state.msgs, [])
+
+
+class GrantContact(Dict):
+	def save(self):
+		frappe_stub.state.saved.append(
+			("Contact", self.name, self.user, self.flags.portal_access_grant, self.load_no)
+		)
+
+
+class GrantUser(Dict):
+	def append(self, field, row):
+		self.setdefault(field, []).append(Dict(row))
+
+	def save(self):
+		frappe_stub.state.saved.append(("User", self.name, sorted(r.role for r in self.roles)))
+
+
+class TestTheOneGrantFunction(unittest.TestCase):
+	"""Every way an account gets access writes Portal Access Grants on exactly one Contact."""
+
+	def setUp(self):
+		frappe_stub.reset()
+		frappe_stub.session = types.SimpleNamespace(user="staff@sapphirefountains.com")
+		frappe_stub.state.users = {"staff@sapphirefountains.com": {"user_type": "System User", "enabled": 1}}
+		self.loads = 0
+		self.contact_values = dict(
+			name="C-1",
+			first_name="Pat",
+			last_name="Lee",
+			email_id="Pat@Example.com",
+			owner="staff@sapphirefountains.com",
+			user=None,
+			links=[Dict(link_doctype="Customer", link_name="CUST-1")],
+		)
+		real_get_doc = frappe_stub.get_doc
+
+		def get_doc(doctype, name=None):
+			# A fresh copy on every load, numbered, so the test can see which copy was saved.
+			if doctype == "Contact":
+				self.loads += 1
+				doc = GrantContact(load_no=self.loads, **self.contact_values)
+				doc["flags"] = types.SimpleNamespace(ignore_permissions=False, portal_access_grant=False)
+				return doc
+			return real_get_doc(doctype, name)
+
+		self._real_get_doc = real_get_doc
+		frappe_stub.get_doc = get_doc
+		frappe_stub.state.get_all = (
+			lambda doctype, **kw: _users_get_all(kw["filters"]) if doctype == "User" else []
+		)
+
+	def tearDown(self):
+		frappe_stub.get_doc = self._real_get_doc
+
+	def test_a_new_account_gets_its_grants_then_the_binding_on_a_fresh_copy(self):
+		self.assertEqual(access.grant_portal_access("C-1", "Invite"), "pat@example.com")
+		user, grant = frappe_stub.state.inserted
+		self.assertEqual(user["doctype"], "User")
+		self.assertEqual(user["user_type"], "Website User")
+		self.assertEqual(user["send_welcome_email"], 0)
+		self.assertEqual(user["roles"], [{"role": "Customer"}])
+		self.assertEqual(grant["doctype"], "Portal Access Grant")
+		self.assertEqual(
+			(grant["contact"], grant["user"], grant["party_type"], grant["party"], grant["source"]),
+			("C-1", "pat@example.com", "Customer", "CUST-1", "Invite"),
+		)
+		self.assertEqual(grant["granted_by"], "staff@sapphirefountains.com")
+		self.assertTrue(grant["ignore_permissions"])
+		# Saved once, flagged, and on the copy loaded AFTER the User insert (a new User's after_insert,
+		# ERPNext's update_contact, saves this Contact; saving the first copy fails check_if_latest).
+		((kind, name, bound, flagged, load_no),) = frappe_stub.state.saved
+		self.assertEqual((kind, name, bound, flagged), ("Contact", "C-1", "pat@example.com", True))
+		self.assertEqual(load_no, 2)
+		self.assertEqual(self.loads, 2)
+
+	def test_only_the_named_parties_and_only_ones_the_contact_links(self):
+		self.contact_values["links"] = [
+			Dict(link_doctype="Customer", link_name="CUST-1"),
+			Dict(link_doctype="Customer", link_name="CUST-2"),
+		]
+		access.grant_portal_access(
+			"C-1", "Rental Invite", parties=[("Customer", "CUST-2"), ("Customer", "CUST-X")]
+		)
+		grants = [r for r in frappe_stub.state.inserted if r["doctype"] == "Portal Access Grant"]
+		self.assertEqual([(g["party_type"], g["party"]) for g in grants], [("Customer", "CUST-2")])
+		self.assertIsNone(
+			access.grant_portal_access("C-1", "Rental Invite", parties=[("Customer", "CUST-X")])
+		)
+
+	def test_the_signer_path_needs_the_contacts_own_address(self):
+		self.assertIsNone(access.grant_portal_access("C-1", "Events Agreement", email="someone@else.com"))
+		self.assertEqual(frappe_stub.state.inserted, [])
+		self.assertEqual(
+			access.grant_portal_access("C-1", "Events Agreement", email="PAT@example.com"), "pat@example.com"
+		)
+
+	def test_the_older_custom_email_field_is_the_address_when_email_id_is_blank(self):
+		self.contact_values.update(email_id="", custom_email="Old@Example.com")
+		self.assertEqual(access.grant_portal_access("C-1", "Invite"), "old@example.com")
+
+	def test_an_existing_account_is_reused_and_gets_the_roles_its_parties_need(self):
+		frappe_stub.state.users["pat@example.com"] = {"user_type": "Website User", "enabled": 1}
+		frappe_stub.state.docs[("User", "pat@example.com")] = GrantUser(
+			name="pat@example.com",
+			roles=[Dict(role="Customer")],
+			flags=types.SimpleNamespace(ignore_permissions=False),
+		)
+		self.contact_values["links"].append(Dict(link_doctype="Supplier", link_name="SUP-1"))
+		self.assertEqual(access.grant_portal_access("C-1", "Rental Invite"), "pat@example.com")
+		self.assertIn(("User", "pat@example.com", ["Customer", "Supplier"]), frappe_stub.state.saved)
+
+	def test_an_existing_grant_is_not_written_twice_and_a_race_is_harmless(self):
+		frappe_stub.state.exists = lambda doctype, filters: doctype == "Portal Access Grant"
+		self.contact_values["user"] = "pat@example.com"
+		frappe_stub.state.users["pat@example.com"] = {"user_type": "Website User", "enabled": 1}
+		frappe_stub.state.docs[("User", "pat@example.com")] = GrantUser(
+			name="pat@example.com", roles=[Dict(role="Customer")]
+		)
+		access.grant_portal_access("C-1", "Invite")
+		self.assertEqual(frappe_stub.state.inserted, [])
+		self.assertEqual(frappe_stub.state.saved, [])
+
+		# Two requests at once: the second insert hits the derived primary key and is ignored.
+		frappe_stub.state.exists = lambda doctype, filters: False
+		real = frappe_stub.get_doc
+
+		def get_doc(doctype, name=None):
+			doc = real(doctype, name)
+			if isinstance(doctype, dict) and doctype.get("doctype") == "Portal Access Grant":
+				doc.insert = lambda **kw: (_ for _ in ()).throw(frappe_stub.DuplicateEntryError("PAG-x"))
+			return doc
+
+		frappe_stub.get_doc = get_doc
+		try:
+			self.assertEqual(access.grant_portal_access("C-1", "Invite"), "pat@example.com")
+		finally:
+			frappe_stub.get_doc = real
+
+	def test_the_grant_name_is_derived_from_the_four_values(self):
+		from erpnext_enhancements.portals.doctype.portal_access_grant.portal_access_grant import grant_name
+
+		one = grant_name("C-1", "pat@example.com", "Customer", "CUST-1")
+		self.assertEqual(one, grant_name("c-1", "PAT@example.com", "Customer", "CUST-1"))
+		self.assertNotEqual(one, grant_name("C-1", "pat@example.com", "Customer", "CUST-2"))
+		self.assertRegex(one, r"^PAG-[0-9a-f]{20}$")
+
+	def test_refusals_make_nothing(self):
+		cases = {
+			"staff": lambda: frappe_stub.state.users.update(
+				{"pat@example.com": {"user_type": "System User", "enabled": 1}}
+			),
+			"disabled": lambda: frappe_stub.state.users.update(
+				{"pat@example.com": {"user_type": "Website User", "enabled": 0}}
+			),
+			"other account": lambda: self.contact_values.update(user="someone@else.com"),
+			"no email": lambda: self.contact_values.update(email_id=""),
+			"portal-made contact": lambda: self.contact_values.update(owner="buyer@example.com"),
+			"no party": lambda: self.contact_values.update(links=[]),
+		}
+		for label, arrange in cases.items():
+			with self.subTest(label=label):
+				self.tearDown()
+				self.setUp()
+				arrange()
+				self.assertIsNone(access.grant_portal_access("C-1", "Invite"))
+				self.assertEqual(frappe_stub.state.inserted, [])
+				self.assertEqual(frappe_stub.state.saved, [])
+
+	def test_only_the_known_sources(self):
+		with self.assertRaises(Thrown):
+			access.grant_portal_access("C-1", "Somewhere")
+
+
+class TestTheContactForASignedAgreement(unittest.TestCase):
+	"""contact_for: the Contact on this customer whose own address it is, else a new one."""
+
+	def setUp(self):
+		frappe_stub.reset()
+		frappe_stub.state.columns = {("Contact", "custom_email")}
+		self.contacts = {}
+		self.links = {}
+		self.emails = {}
+
+		def get_all(doctype, **kw):
+			filters = kw.get("filters") or {}
+			if doctype == "Contact Email":
+				return [n for n, emails in self.emails.items() if filters["email_id"] in emails]
+			if doctype == "Contact" and "custom_email" in filters:
+				return [
+					n
+					for n, c in self.contacts.items()
+					if (c.get("custom_email") or "").lower() == filters["custom_email"]
+				]
+			if doctype == "Contact":
+				return [Dict(name=n, **self.contacts[n]) for n in filters["name"][1]]
+			if doctype == "Dynamic Link":
+				return [p for p in filters["parent"][1] if filters["link_name"] in self.links.get(p, [])]
+			return []
+
+		frappe_stub.state.get_all = get_all
+
+	def test_this_customers_contact_with_that_primary_address(self):
+		self.contacts["C-1"] = dict(email_id="pat@example.com")
+		self.emails["C-1"] = ["pat@example.com"]
+		self.links["C-1"] = ["CUST-1"]
+		self.assertEqual(access.contact_for("CUST-1", "Pat@Example.com"), "C-1")
+		self.assertEqual(frappe_stub.state.inserted, [])
+
+	def test_this_customers_contact_with_the_address_in_custom_email(self):
+		self.contacts["C-2"] = dict(email_id="", custom_email="pat@example.com")
+		self.links["C-2"] = ["CUST-1"]
+		self.assertEqual(access.contact_for("CUST-1", "pat@example.com"), "C-2")
+
+	def test_a_secondary_address_on_this_customers_contact_refuses(self):
+		self.contacts["C-3"] = dict(email_id="boss@example.com")
+		self.emails["C-3"] = ["boss@example.com", "pat@example.com"]
+		self.links["C-3"] = ["CUST-1"]
+		self.assertIsNone(access.contact_for("CUST-1", "pat@example.com"))
+		self.assertEqual(frappe_stub.state.inserted, [])
+
+	def test_another_customers_contact_is_never_used(self):
+		self.contacts["C-OTHER"] = dict(email_id="pat@example.com")
+		self.emails["C-OTHER"] = ["pat@example.com"]
+		self.links["C-OTHER"] = ["CUST-OTHER"]
+		name = access.contact_for("CUST-1", "pat@example.com", "Pat Lee")
+		(made,) = frappe_stub.state.inserted
+		self.assertEqual(made["links"], [{"link_doctype": "Customer", "link_name": "CUST-1"}])
+		self.assertEqual(made["email_ids"], [{"email_id": "pat@example.com", "is_primary": 1}])
+		self.assertEqual(name, made["name"])
+
+	def test_ensure_portal_user_refuses_before_making_anything(self):
+		calls = []
+		real = (access.contact_for, access.grant_portal_access)
+		access.contact_for = (
+			lambda customer, email, full_name=None: calls.append(("contact_for", customer, email)) or "C-9"
+		)
+		access.grant_portal_access = lambda contact, source, parties=None, email=None: (
+			calls.append(("grant", contact, source, parties, email)) or "x@y.com"
+		)
+		try:
+			self.assertEqual(portal_login.ensure_portal_user("CUST-1", "X@Y.com", "X Y"), "x@y.com")
+			self.assertEqual(
+				calls,
+				[
+					("contact_for", "CUST-1", "x@y.com"),
+					("grant", "C-9", "Events Agreement", [("Customer", "CUST-1")], "x@y.com"),
+				],
+			)
+			for user_type, enabled in (("System User", 1), ("Website User", 0)):
+				calls.clear()
+				frappe_stub.state.users["old@example.com"] = {"user_type": user_type, "enabled": enabled}
+				with self.subTest(user_type=user_type, enabled=enabled):
+					self.assertIsNone(portal_login.ensure_portal_user("CUST-1", "old@example.com"))
+					self.assertEqual(calls, [])  # nothing made, not even a Contact
+		finally:
+			access.contact_for, access.grant_portal_access = real
 
 
 class TestNoBindingWithoutAGrant(unittest.TestCase):
@@ -1358,147 +1677,8 @@ class TestOnlyManagersRenameAccounts(unittest.TestCase):
 		)
 
 
-class GrantContact(Dict):
-	def save(self):
-		frappe_stub.state.saved.append(("Contact", self.name, self.user, self.flags.portal_access_grant))
-
-
-class GrantUser(Dict):
-	def append(self, field, row):
-		self.setdefault(field, []).append(Dict(row))
-
-	def save(self):
-		frappe_stub.state.saved.append(("User", self.name, sorted(r.role for r in self.roles)))
-
-
-class TestTheOneGrantFunction(unittest.TestCase):
-	"""Every way an account gets access writes a Portal Access Grant on exactly one Contact."""
-
-	def setUp(self):
-		frappe_stub.reset()
-		frappe_stub.session = types.SimpleNamespace(user="staff@sapphirefountains.com")
-		frappe_stub.state.users = {"staff@sapphirefountains.com": {"user_type": "System User", "enabled": 1}}
-		self.contact = GrantContact(
-			name="C-1",
-			first_name="Pat",
-			last_name="Lee",
-			email_id="Pat@Example.com",
-			owner="staff@sapphirefountains.com",
-			user=None,
-			links=[Dict(link_doctype="Customer", link_name="CUST-1")],
-		)
-		self.contact["flags"] = types.SimpleNamespace(ignore_permissions=False, portal_access_grant=False)
-		frappe_stub.state.docs[("Contact", "C-1")] = self.contact
-		frappe_stub.state.get_all = lambda doctype, **kw: (
-			_users_get_all(kw["filters"]) if doctype == "User" else []
-		)
-
-	def test_a_new_account_gets_a_grant_then_the_binding(self):
-		self.assertEqual(access.grant_portal_access("C-1", "Invite"), "pat@example.com")
-		user, grant = frappe_stub.state.inserted
-		self.assertEqual(user["doctype"], "User")
-		self.assertEqual(user["user_type"], "Website User")
-		self.assertEqual(user["send_welcome_email"], 0)
-		self.assertEqual(user["roles"], [{"role": "Customer"}])
-		self.assertEqual(grant["doctype"], "Portal Access Grant")
-		self.assertEqual(
-			(grant["contact"], grant["user"], grant["source"]), ("C-1", "pat@example.com", "Invite")
-		)
-		self.assertEqual(grant["granted_by"], "staff@sapphirefountains.com")
-		self.assertTrue(grant["ignore_permissions"])
-		# The binding is saved after the grant row, flagged so the binding guard keeps it.
-		self.assertEqual(frappe_stub.state.saved, [("Contact", "C-1", "pat@example.com", True)])
-
-	def test_an_existing_account_is_reused_and_gets_the_roles_its_links_need(self):
-		frappe_stub.state.users["pat@example.com"] = {"user_type": "Website User", "enabled": 1}
-		frappe_stub.state.docs[("User", "pat@example.com")] = GrantUser(
-			name="pat@example.com",
-			roles=[Dict(role="Customer")],
-			flags=types.SimpleNamespace(ignore_permissions=False),
-		)
-		self.contact.links.append(Dict(link_doctype="Supplier", link_name="SUP-1"))
-		self.assertEqual(access.grant_portal_access("C-1", "Rental Invite"), "pat@example.com")
-		self.assertIn(("User", "pat@example.com", ["Customer", "Supplier"]), frappe_stub.state.saved)
-
-	def test_an_existing_grant_is_not_written_twice(self):
-		frappe_stub.state.exists = lambda doctype, filters: doctype == "Portal Access Grant"
-		self.contact.user = "pat@example.com"
-		frappe_stub.state.users["pat@example.com"] = {"user_type": "Website User", "enabled": 1}
-		frappe_stub.state.docs[("User", "pat@example.com")] = GrantUser(
-			name="pat@example.com", roles=[Dict(role="Customer")]
-		)
-		access.grant_portal_access("C-1", "Invite")
-		self.assertEqual(frappe_stub.state.inserted, [])
-		self.assertEqual(frappe_stub.state.saved, [])
-
-	def test_refusals_make_nothing(self):
-		cases = {
-			"staff": lambda: frappe_stub.state.users.update(
-				{"pat@example.com": {"user_type": "System User", "enabled": 1}}
-			),
-			"disabled": lambda: frappe_stub.state.users.update(
-				{"pat@example.com": {"user_type": "Website User", "enabled": 0}}
-			),
-			"other account": lambda: self.contact.update(user="someone@else.com"),
-			"no email": lambda: self.contact.update(email_id=""),
-			"portal-made contact": lambda: self.contact.update(owner="buyer@example.com"),
-		}
-		for label, arrange in cases.items():
-			with self.subTest(label=label):
-				self.setUp()
-				arrange()
-				self.assertIsNone(access.grant_portal_access("C-1", "Invite"))
-				self.assertEqual(frappe_stub.state.inserted, [])
-				self.assertEqual(frappe_stub.state.saved, [])
-
-	def test_only_the_known_sources(self):
-		with self.assertRaises(Thrown):
-			access.grant_portal_access("C-1", "Somewhere")
-
-	def test_contact_for_never_uses_another_customers_contact(self):
-		def get_all(doctype, **kw):
-			if doctype == "Contact Email":
-				return ["C-OTHER"]  # the address is on another customer's Contact
-			if doctype == "Dynamic Link":
-				return []  # ...which is not linked to this customer
-			return []
-
-		frappe_stub.state.get_all = get_all
-		name = access.contact_for("CUST-1", "pat@example.com", "Pat Lee")
-		(made,) = frappe_stub.state.inserted
-		self.assertEqual(made["doctype"], "Contact")
-		self.assertEqual(made["links"], [{"link_doctype": "Customer", "link_name": "CUST-1"}])
-		self.assertEqual(name, made["name"])
-
-	def test_contact_for_reuses_this_customers_contact(self):
-		frappe_stub.state.get_all = lambda doctype, **kw: ["C-1"]
-		self.assertEqual(access.contact_for("CUST-1", "pat@example.com"), "C-1")
-		self.assertEqual(frappe_stub.state.inserted, [])
-
-	def test_ensure_portal_user_is_contact_for_then_the_grant(self):
-		calls = []
-		real = (access.contact_for, access.grant_portal_access)
-		access.contact_for = (
-			lambda customer, email, full_name=None: calls.append(("contact_for", customer, email)) or "C-9"
-		)
-		access.grant_portal_access = (
-			lambda contact, source: calls.append(("grant", contact, source)) or "x@y.com"
-		)
-		try:
-			self.assertEqual(portal_login.ensure_portal_user("CUST-1", "X@Y.com", "X Y"), "x@y.com")
-			self.assertEqual(
-				calls, [("contact_for", "CUST-1", "x@y.com"), ("grant", "C-9", "Events Agreement")]
-			)
-			calls.clear()
-			frappe_stub.state.users["boss@sapphirefountains.com"] = {"user_type": "System User", "enabled": 1}
-			self.assertIsNone(portal_login.ensure_portal_user("CUST-1", "boss@sapphirefountains.com"))
-			self.assertEqual(calls, [])  # a staff address: nothing is made, not even a Contact
-		finally:
-			access.contact_for, access.grant_portal_access = real
-
-
 class TestEveryAccountComesFromTheGrant(unittest.TestCase):
-	"""No other code makes a portal account or reads a Contact's user to find a party."""
+	"""No other code makes a portal account, writes a grant, or reads a Contact's user to find a party."""
 
 	QUERIES = {
 		"get_all",
@@ -1509,6 +1689,7 @@ class TestEveryAccountComesFromTheGrant(unittest.TestCase):
 		"count",
 		"get_doc",
 		"get_cached_value",
+		"get_cached_doc",
 	}
 
 	#: The rule itself may read anything.
@@ -1520,68 +1701,119 @@ class TestEveryAccountComesFromTheGrant(unittest.TestCase):
 		(
 			"portals/access.py",
 			"frappe.get_all('Contact Email', filters={'email_id': email, 'parenttype': 'Contact'}, pluck='parent')",
-		): "contact_for finds this customer's own Contact by address, before a grant",
-		(
-			"portals/invite.py",
-			"frappe.get_all('Contact Email', filters={'email_id': email, 'parenttype': 'Contact'}, pluck='parent')",
-		): "refuses an email that sits on two Contacts; grants nothing",
+		): "contacts_with_email: who carries an address, for contact_for and the invite's duplicate check",
 		(
 			"training/portal.py",
 			"frappe.db.get_value('Contact', contact, 'user')",
 		): "revoke_portal_access reads a Contact's user to take a role away; grants nothing",
 	}
 
+	#: Files that may name the Portal Access Grant DocType: its writer, the rule, and the DocType itself.
+	GRANT_FILES = {
+		"portals/access.py",
+		"portals/parties.py",
+		"portals/doctype/portal_access_grant/portal_access_grant.py",
+		"portals/doctype/portal_access_grant/__init__.py",
+	}
+
+	_parsed = None
+
+	def _sources(self):
+		"""Every app module outside tests/ and patches/, parsed once for the whole class."""
+		if TestEveryAccountComesFromTheGrant._parsed is None:
+			parsed = []
+			for path in sorted(APP.rglob("*.py")):
+				rel = path.relative_to(APP).as_posix()
+				if rel.startswith(("tests/", "patches/")):
+					continue
+				text = path.read_text(encoding="utf-8")
+				parsed.append((rel, text, ast.parse(text)))
+			TestEveryAccountComesFromTheGrant._parsed = parsed
+		return TestEveryAccountComesFromTheGrant._parsed
+
+	@staticmethod
+	def _doctype_arg(call):
+		"""The doctype a query call names: its first argument or its ``doctype=`` keyword."""
+		if call.args:
+			first = call.args[0]
+			if isinstance(first, ast.Dict):
+				for key, value in zip(first.keys, first.values, strict=False):
+					if isinstance(key, ast.Constant) and key.value == "doctype":
+						return value
+			return first
+		for keyword in call.keywords:
+			if keyword.arg == "doctype":
+				return keyword.value
+		return None
+
 	def _calls(self):
-		for path in sorted(APP.rglob("*.py")):
-			rel = path.relative_to(APP).as_posix()
-			if rel.startswith(("tests/", "patches/")):
-				continue
-			tree = ast.parse(path.read_text(encoding="utf-8"))
+		for rel, text, tree in self._sources():
+			mentions_contact = bool(re.search(r"""["']Contact( Email)?["']""", text))
+			# Module-level string constants (GRANT = "Portal Access Grant") resolve to their value.
+			constants = {
+				target.id: node.value.value
+				for node in tree.body
+				if isinstance(node, ast.Assign)
+				and isinstance(node.value, ast.Constant)
+				and isinstance(node.value.value, str)
+				for target in node.targets
+				if isinstance(target, ast.Name)
+			}
 			for node in ast.walk(tree):
-				if not isinstance(node, ast.Call) or not node.args:
+				if not isinstance(node, ast.Call):
 					continue
 				name = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
-				first = node.args[0]
-				if (
-					name in self.QUERIES
-					and isinstance(first, ast.Constant)
-					and first.value in ("Contact", "Contact Email")
-				):
-					yield rel, first.value, ast.unparse(node)
+				if name not in self.QUERIES:
+					continue
+				doctype = self._doctype_arg(node)
+				if isinstance(doctype, ast.Name) and doctype.id in constants:
+					doctype = ast.Constant(constants[doctype.id])
+				if isinstance(doctype, ast.Constant) and doctype.value in ("Contact", "Contact Email"):
+					yield rel, doctype.value, ast.unparse(node)
+				elif doctype is not None and not isinstance(doctype, ast.Constant) and mentions_contact:
+					# A doctype held in a variable, in a file that names Contact: judged like Contact.
+					yield rel, "Contact (variable)", ast.unparse(node)
+
+	def _offends(self, doctype, call):
+		if doctype.startswith("Contact") and doctype != "Contact Email" and re.search(r"'user'", call):
+			return True
+		return doctype == "Contact Email" and bool(re.search(r"'email_id'\s*:", call))
 
 	def test_no_other_code_reads_contact_user_or_finds_contacts_by_email(self):
-		offenders = []
-		for rel, doctype, call in self._calls():
-			if rel == self.RULE or (rel, call) in self.ALLOWED_CALLS:
-				continue
-			if doctype == "Contact" and re.search(r"'user'", call):
-				offenders.append(f"{rel}: {call[:120]}")
-			if doctype == "Contact Email" and re.search(r"'email_id'\s*:", call):
-				offenders.append(f"{rel}: {call[:120]}")
+		offenders = [
+			f"{rel}: {call[:120]}"
+			for rel, doctype, call in self._calls()
+			if rel != self.RULE and (rel, call) not in self.ALLOWED_CALLS and self._offends(doctype, call)
+		]
 		self.assertEqual(offenders, [])
 
-	def test_the_scan_sees_the_shapes_the_review_named(self):
+	def test_every_allowed_call_still_exists(self):
+		seen = {(rel, call) for rel, _doctype, call in self._calls()}
+		self.assertEqual(set(self.ALLOWED_CALLS) - seen, set())
+
+	def test_the_scan_sees_the_shapes_the_reviews_named(self):
 		samples = [
 			'frappe.db.exists("Contact", {"user": u})',
 			'frappe.get_all("Contact", filters={"user": u}, pluck="name")',
+			'frappe.get_all(doctype="Contact", filters={"user": u})',
 			'frappe.db.get_value("Contact", {"user": u}, "name")',
 			'frappe.get_all("Contact Email", filters={"email_id": u}, pluck="parent")',
 			'frappe.get_all("Contact", filters={"name": ["in", c]}, pluck="user")',
+			'frappe.get_all(kind, filters={"user": u})',
 		]
 		for sample in samples:
 			call = ast.parse(sample).body[0].value
-			text = ast.unparse(call)
+			doctype = self._doctype_arg(call)
+			kind = doctype.value if isinstance(doctype, ast.Constant) else "Contact (variable)"
 			with self.subTest(sample=sample):
-				self.assertTrue(re.search(r"'user'", text) or re.search(r"'email_id'\s*:", text))
+				self.assertTrue(self._offends(kind, ast.unparse(call)))
 
 	def test_no_raw_sql_or_query_builder_reads_contact_user(self):
 		offenders = []
-		for path in sorted(APP.rglob("*.py")):
-			rel = path.relative_to(APP).as_posix()
-			if rel.startswith(("tests/", "patches/")) or rel == self.RULE:
+		for rel, text, tree in self._sources():
+			if rel == self.RULE:
 				continue
-			text = path.read_text(encoding="utf-8")
-			for node in ast.walk(ast.parse(text)):
+			for node in ast.walk(tree):
 				if isinstance(node, ast.Constant) and isinstance(node.value, str):
 					value = node.value
 					if re.search(r"tabContact(?! Email| Phone)", value) and re.search(r"\buser\b", value):
@@ -1590,20 +1822,59 @@ class TestEveryAccountComesFromTheGrant(unittest.TestCase):
 				offenders.append(f"{rel}: query builder")
 		self.assertEqual(offenders, [])
 
-	def test_only_the_grant_makes_a_website_user(self):
+	def test_only_the_grant_function_writes_a_grant(self):
 		offenders = []
-		for path in sorted(APP.rglob("*.py")):
-			rel = path.relative_to(APP).as_posix()
-			if rel.startswith(("tests/", "patches/")) or rel == "portals/access.py":
+		for rel, text, tree in self._sources():
+			if rel in self.GRANT_FILES:
 				continue
-			text = path.read_text(encoding="utf-8")
+			docstrings = {
+				id(node.body[0].value)
+				for node in ast.walk(tree)
+				if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+				and node.body
+				and isinstance(node.body[0], ast.Expr)
+				and isinstance(node.body[0].value, ast.Constant)
+			}
+			for node in ast.walk(tree):
+				if (
+					isinstance(node, ast.Constant)
+					and isinstance(node.value, str)
+					and "Portal Access Grant" in node.value
+					and id(node) not in docstrings
+				):
+					offenders.append(f"{rel}: names the DocType")
+				if isinstance(node, ast.Attribute) and node.attr == "GRANT":
+					offenders.append(f"{rel}: uses a GRANT constant")
+				if isinstance(node, ast.ImportFrom) and (node.module or "").endswith(
+					("portals.access", "portals.parties")
+				):
+					if any(alias.name in ("GRANT", "_insert_grant") for alias in node.names):
+						offenders.append(f"{rel}: imports the grant constant or writer")
+		self.assertEqual(offenders, [])
+
+	def test_only_the_grant_function_makes_a_website_user(self):
+		offenders = []
+		for rel, text, tree in self._sources():
+			if rel == "portals/access.py":
+				continue
 			if re.search(r"""["']user_type["']\s*:\s*["']Website User["']""", text):
-				offenders.append(rel)
+				offenders.append(f"{rel}: dict")
+			for node in ast.walk(tree):
+				if (
+					isinstance(node, ast.Assign)
+					and any(isinstance(t, ast.Attribute) and t.attr == "user_type" for t in node.targets)
+					and isinstance(node.value, ast.Constant)
+					and node.value.value == "Website User"
+				):
+					offenders.append(f"{rel}: attribute")
+				if isinstance(node, ast.keyword) and node.arg == "user_type":
+					if isinstance(node.value, ast.Constant) and node.value.value == "Website User":
+						offenders.append(f"{rel}: keyword")
 		self.assertEqual(offenders, [])
 
 	def test_the_account_makers_call_the_grant(self):
 		self.assertIn(
-			"grant_portal_access(contact, 'Rental Invite')",
+			"grant_portal_access(contact, 'Rental Invite', parties=[('Customer', doc.customer)])",
 			ast.unparse(_functions("asset_management/rental_portal.py")["invite_to_portal"]),
 		)
 		self.assertIn(
@@ -1611,7 +1882,7 @@ class TestEveryAccountComesFromTheGrant(unittest.TestCase):
 			ast.unparse(_functions("asset_management/rental_portal.py")["open_portal_for_signer"]),
 		)
 		self.assertIn(
-			"grant_portal_access(details.contact, 'Invite')",
+			"grant_portal_access(details.contact, 'Invite', parties=[('Customer', c) for c in details.customers], email=details.email)",
 			ast.unparse(_functions("portals/invite.py")["invite_contact"]),
 		)
 		self.assertIn(
@@ -1619,8 +1890,19 @@ class TestEveryAccountComesFromTheGrant(unittest.TestCase):
 			ast.unparse(_functions("training/portal.py")["grant_portal_access"]),
 		)
 		ensure = ast.unparse(_functions("portal_login.py")["ensure_portal_user"])
-		self.assertIn("access.contact_for(customer, email, full_name)", ensure)
-		self.assertIn("access.grant_portal_access(contact, source)", ensure)
+		self.assertIn("access.account_refusal(email)", ensure)
+		self.assertLess(ensure.index("access.account_refusal(email)"), ensure.index("access.contact_for("))
+		self.assertIn(
+			"access.grant_portal_access(contact, source, parties=[('Customer', customer)], email=email)",
+			ensure,
+		)
+
+	def test_the_contact_is_loaded_again_after_the_account_step(self):
+		grant = ast.unparse(_functions("portals/access.py")["grant_portal_access"])
+		loads = [m.start() for m in re.finditer(r"frappe\.get_doc\('Contact', contact", grant)]
+		self.assertEqual(len(loads), 2)
+		self.assertLess(grant.index("user.insert()"), loads[1])
+		self.assertLess(loads[1], grant.index("contact.save()"))
 
 	def test_the_grant_doctype_is_written_by_code_only(self):
 		doc = json.loads(
@@ -1629,10 +1911,15 @@ class TestEveryAccountComesFromTheGrant(unittest.TestCase):
 			)
 		)
 		self.assertEqual(doc["module"], "Portals")
+		self.assertNotIn("autoname", doc)  # named by the controller, from the four values
 		self.assertTrue(all(not p.get("create") and not p.get("write") for p in doc["permissions"]))
 		self.assertNotIn("All", {p["role"] for p in doc["permissions"]})
 		fields = {f["fieldname"]: f for f in doc["fields"]}
-		self.assertTrue(fields["contact"]["search_index"] and fields["user"]["search_index"])
+		for name in ("contact", "user", "party"):
+			with self.subTest(field=name):
+				self.assertTrue(fields[name]["search_index"])
+		self.assertEqual(fields["party"]["fieldtype"], "Dynamic Link")
+		self.assertEqual(fields["party_type"]["options"].split("\n"), ["Customer", "Supplier"])
 
 
 class TestErpnextsPortalUserDoor(unittest.TestCase):
@@ -1680,11 +1967,11 @@ class TestInviteSafetyChecks(unittest.TestCase):
 			if doctype == "User":
 				return _users_get_all(filters)
 			if doctype == "Portal Access Grant":
-				return ["CONT-OTHER"]
+				return [Dict(contact="CONT-OTHER", party="CUST-2")]
 			if doctype == "Contact":
 				return [Dict(name="CONT-OTHER", owner="staff@sapphirefountains.com")]
 			if doctype == "Dynamic Link":
-				return ["CUST-2"]
+				return [Dict(parent="CONT-OTHER", link_name="CUST-2")]
 			return []
 
 		frappe_stub.state.get_all = get_all

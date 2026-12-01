@@ -47,3 +47,12 @@ destroy_branch_regex       = "refs/heads/master"
 
 # --- IAP ---
 iap_tunnel_members = ["user:you@example.com"]
+
+# --- Access gate on the TEST load balancer (IAP, Google sign-in) ---
+# infra/docs/test-environment.md, "Close beta to the internet". Off unless spot_lb_iap_enabled.
+# Leave the two client lines out to use the Google-managed OAuth client (organization accounts
+# only); set both for a custom client created in the console.
+# spot_lb_iap_enabled = true
+# spot_lb_iap_members = ["user:you@example.com", "group:uat-testers@example.com"]
+# spot_lb_iap_oauth2_client_id     = "<custom OAuth client id>"
+# spot_lb_iap_oauth2_client_secret = "<custom OAuth client secret>"

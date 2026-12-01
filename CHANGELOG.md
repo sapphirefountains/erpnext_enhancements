@@ -16,14 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ERPNext TASK-2026-03340 under TASK-2026-03337). Nik, 2026-12-01: replacing QuickBooks means
   suppliers get accounts where they fill out and reply to quotation requests. A supplier's contact
   signs in with an emailed link and sees the submitted Requests for Quotation sent to their
-  Suppliers, each marked To answer or Answered. A request opens with its lines (item, quantity and
+  Suppliers, each marked To answer, Answered or Closed. A request opens with its lines (item, quantity and
   unit, needed-by date, their own part number) and a form: a price on every line, an optional lead
   time in days and note per line, an optional quote reference and "prices good until" date. Sending
   it makes **one draft Supplier Quotation** for purchasing to review, with a bell notification to
   whoever made the request and a comment on it. That draft is the only thing a supplier can write.
-  - **Whose requests.** The same rule as every customer page, with Supplier links: the user's
-    Contacts through `parties.contacts_for_user` (only a staff-made Contact holding a Portal Access
-    Grant for this account and bound to it), then their Supplier links (`portal_suppliers`).
+  - **Whose requests.** C1's Portal Access Grant, scoped to the Supplier:
+    `parties.parties_for_user(user, "Supplier")` (`portal_suppliers`). Only a grant made by **Invite
+    to supplier portal** names a Supplier, its staff-made Contact must be bound to the account and
+    still link to that Supplier, and a grant for a Customer (an invite, a rental, a signed
+    agreement) never opens a Supplier, even on a Contact that links both.
     ERPNext's own supplier pages use `Supplier.portal_users`, which this app never fills. The
     other suppliers on a request are never read into the page. A draft, canceled, missing or
     someone else's request gets one answer, "not found", on the page and from the endpoint.
@@ -38,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     checked: one that comes back with any of them filled is refused and logged, never kept.
   - **One answer per supplier per request**, drafts included, as ERPNext's own rule; the request's
     row is locked (`SELECT ... FOR UPDATE`) while that is checked, so two clicks make one draft.
+  - **Answers close** 14 days after the request's latest needed-by date (`ANSWER_GRACE_DAYS`). The
+    page shows the date while it is open and "Closed" after; the endpoint refuses. Purchasing closes
+    a request sooner by canceling it.
   - The page relies on erpnext v16.61.0's exception in `_get_item_details`: a Supplier Quotation
     saved with `ignore_permissions` skips the Item permission check, which a Website User would
     fail. If a later ERPNext drops it, answers fail loudly.
@@ -48,10 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Request for Quotation; template `templates/emails/portals/new_request.html`). ERPNext's own email
   makes a supplier's account with a set-your-password link, which contradicts email-link-only
   sign-in, and by default attaches every file on the request. Ours goes only while Portal Access
-  Settings > Invitations Open is ticked; to the account granted on the row's Contact when there is
-  one, otherwise to every enabled account granted on that supplier's Contacts
-  (`parties.granted_users`), so somebody never invited gets nothing; with no sign-in key (the button opens `/supplier`, which sends a ten-minute link); and it
-  skips an address ERPNext emails itself. It never raises, so it cannot stop a submit.
+  Settings > Invitations Open is ticked; to every enabled account granted that supplier
+  (`parties.granted_users(supplier, "Supplier")`), so somebody never invited for it gets nothing;
+  and with no sign-in key (the button opens `/supplier`, which sends a ten-minute link). It never
+  raises, so it cannot stop a submit.
 - **Invites reach suppliers' contacts** (`portals/invite.py`, `public/js/portals/contact_portal_invite.js`).
   On a Contact linked to a Supplier the button reads **Invite to supplier portal**, and the account
   gets the Supplier role; on one linked to both a Customer and a Supplier it reads **Invite to
@@ -61,9 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A supplier's contact can be invited by a System, Purchase or Accounts Manager (Purchase Manager is
   new, for suppliers only); a contact of both needs a role that covers both. The invitation says
   what a supplier gets and links a supplier-only account straight to `/supplier`. The account is
-  made through C1's one account maker, `portals.access.grant_portal_access`, which gives the roles
-  the Contact's links call for; a supplier-only invite records the new grant source **Supplier
-  Invite** (added to `access.SOURCES` and the Portal Access Grant DocType's options).
+  made through C1's one account maker, `portals.access.grant_portal_access`, with one grant per
+  Supplier, `parties=[("Supplier", s), ...]` and the new source **Supplier Invite** (added to
+  `access.SOURCES` and the Portal Access Grant DocType's options); a contact of both also gets its
+  Customer grants, source `Invite`.
 
 ### Changed
 
@@ -77,6 +83,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Supplier role.
 
 ### Security
+
+- **ERPNext's RFQ email is refused** (`stock_endpoints.refuse_erpnext_supplier_emails`, a Request for
+  Quotation `validate` hook, and `send_supplier_emails`, overridden and sealed). Ticking a supplier
+  row's "Send Email", or pressing "Send Supplier Emails", made ERPNext create a password account
+  and a `Supplier.portal_users` row past validation: a way to the supplier's documents through
+  ERPNext's own pages with no grant and nobody's decision, which also makes every invite refuse.
+  A request with the box ticked now fails to save, with a message pointing at Invite to supplier
+  portal, and the button is refused for everyone. (Independent review of #1539, finding A.)
+- **ERPNext's website permission refuses portal accounts on Supplier Quotation, Purchase Order and
+  Purchase Invoice** (`stock_endpoints.deny_portal_accounts`, a `has_website_permission` hook).
+  frappe 16.61.0 ANDs every hook for a doctype, so this closes ERPNext's print view and PDF for those
+  documents to a portal account; for anyone else it returns True and ERPNext's own hook decides as
+  before. All three already carry ERPNext's hook, so this can only take access away.
 
 - **ERPNext's portal endpoints `make_purchase_invoice_from_portal` and `create_supplier_quotation`
   refuse portal accounts** (`portals/stock_endpoints.py`, `override_whitelisted_methods`). The C1
@@ -100,8 +119,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     ordinary insert was rolled back with the refused request.
   - A comma in a price is read only as a thousands separator ("1,250.50"); "1,50" is asked again
     instead of being saved as 150. The form says which currency the prices are in.
-  - The "new request" email uses the RFQ row's Contact only when it is one of that supplier's
-    granted Contacts; the form filters the field, the server did not.
+  - The "new request" email no longer reads the RFQ row's Contact (the server never held it to the
+    supplier); it goes to every account granted that supplier.
+- **Checked on a bench** (frappe 16.61.0, erpnext 16.60.0, the review's nit 2): with a buying price
+  list rate on the item, ERPNext's insert-time fill leaves the supplier's rate alone and the price
+  fields at 0 when they are written as 0. Left unset, the same row gets the price list's 77.00 and a
+  margin stored against it, which is the figure this keeps off.
 - New bench-free suite `tests/test_supplier_portal.py` with its own CI step; the C1 suite follows
   the invite and `/my-account` changes.
 
@@ -182,23 +205,39 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
     had 0 Portal User rows, 0 Payment Gateway Accounts, no custom User Types, no published Contact or
     Address web form, no enabled Server Script on Contact, Address or User, and no webshop app. No
     backfill is needed.
-- **Portal access is now an explicit grant.** A new **Portal Access Grant** row names one Contact and
-  one account, with how, who and when. `contacts_for_user` counts a Contact only when all three hold:
-  - it holds a grant for that account;
-  - its `user` is that account;
-  - staff or the system made it.
+- **Portal access is now an explicit grant, per party.** A new **Portal Access Grant** row names one
+  Contact, one account and one Customer (or Supplier), with how, who and when. `parties_for_user` counts
+  a party only when all of these hold:
+  - a grant for that account and that party names the Contact;
+  - the Contact's `user` is that account;
+  - the Contact still links to that party;
+  - staff or the system made the Contact.
 
+  So linking a granted Contact to one more customer gives nothing new, and staff are told so on the save
+  that adds the link (`warn_granted_link_change`). Unlinking takes that customer away. A grant's name is
+  derived from those four values, so the same grant cannot be saved twice, even by two requests at once.
   There is no lookup by email any more. Every way an account gets access goes through
   `access.grant_portal_access`, which writes the grant and then binds exactly the Contact it was
   given:
   - Invite to customer portal;
   - the rental's Invite to portal, which now binds the Contact staff picked rather than whichever
     Contact carried that email;
-  - a signed events agreement, through `portal_login.ensure_portal_user`, which now uses or makes a
-    Contact on that customer and never another customer's;
+  - a signed events agreement, through `portal_login.ensure_portal_user`. It refuses a staff or
+    disabled address before making anything. It grants only the booking's customer, and only through
+    the Contact on that customer whose own address is the one the signer confirmed. A Contact that
+    holds the address only as a secondary one is refused rather than duplicated, and another
+    customer's Contact is never used;
   - the switched-off training grant.
 
   Deleting a grant takes the access away; the account stays.
+- **The first grant to a new person re-loads the Contact.** ERPNext's `User.after_insert` hook
+  (`update_contact`) saves the Contact holding the new address. Saving the copy loaded before the User
+  insert would have failed `check_if_latest` and rolled the whole request back: no account, no grant,
+  no email, and a signer silently got nothing. The Contact is loaded again after the account step.
+- **The older `custom_email` field counts as the Contact's address** when `email_id` is blank. On
+  2026-12-01, 1,154 of the 1,911 Contacts linked to a Customer had an address only there, and 265 had
+  `email_id`. Both are staff-entered, and only staff-made Contacts can carry a grant. The invite's
+  one-Contact-per-address check reads both.
 - **No binding without a grant.** A Contact `validate` hook, `keep_portal_binding_explicit`, runs after
   `set_user` and undoes any new binding to a portal account that has no grant. That covers a Desk
   edit, frappe's "Invite as User" and data entry.
@@ -212,10 +251,14 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
   - Disabled System Users still count as the makers of their Contacts, because much of the customer
     list was entered by people who have since left.
   - Owners are compared without regard to case.
+  - **Note for later work:** the web-form refusal also stops any future guest web form whose save
+    makes a Contact or Address as a side effect, for example a Lead form that creates a Contact. None
+    exists today; such a form would need its own reviewed exception.
 - **A portal account cannot rename itself.** frappe shares each user's own User record with them for
   writing, which edit-profile needs, and User allows rename. A `before_rename` hook now refuses
   everyone but a System Manager or Administrator. Without it, a portal account could move to any
-  address and be sent sign-in links there.
+  address and be sent sign-in links there. **This is a deliberate behavior change:** staff who are
+  not System Managers can no longer rename any User, their own included.
 - **Every resolver uses the grant rule.** That covers `get_portal_customers` (`/pay`, `/pay-card`, the
   invoice PDF, autopay, `/rentals`, `/my-account`), the maintenance visit permissions and both training
   lookups. It also covers the two reverse lookups: training's `portal_users_for_customer` and
@@ -251,7 +294,7 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
 
 ### Tests
 
-- **`tests/test_customer_account_portal.py`** (91, bench-free, own CI step). It covers:
+- **`tests/test_customer_account_portal.py`** (104, bench-free, own CI step). It covers:
   - every ERPNext v16.61.0 portal endpoint is guarded, for portal accounts only;
   - the home and menu patch;
   - the invoice history rule, and that every payment path uses it;
@@ -262,11 +305,81 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
     resolvers;
   - a scan that fails the build if any other code reads `Contact.user` to find a party;
   - the Portal User refusal and the invite's new checks;
-  - grants only, the binding guard, the rename guard, the one grant function and its refusals, and the
-    keyed print view.
+  - grants per party, the binding guard, the link-change warning, the rename guard, and the one grant
+    function: its refusals, the re-loaded Contact, derived names and a race, and `custom_email`;
+  - the signer's Contact;
+  - the keyed print view;
+  - scans that fail on another grant writer, another Website User maker (dict, attribute or keyword)
+    and another Contact lookup (`doctype=` keywords and variable doctypes included). Each was
+    mutation-checked.
 - **`test_customer_portal_polish`** expects My Account first in the nav bar.
 - **`test_training_compliance`**: the customer leaderboard fixture gives its two clients Portal Access Grants, which
   is now what ties a login to its Customer.
+
+## [1.865.0] - 2026-12-01
+
+### Added
+- **An access gate on TEST: Identity-Aware Proxy in front of beta's load balancer backend, so its
+  sign-in page is not public.** TEST is now a copy of production's disks (1.862.0), personal data
+  included, and `beta.erp.sapphirefountains.com` is on the internet. On 2026-12-01 Nik chose two
+  limits: the isolation script's `--allow-users` now (only the UAT people can sign in to Frappe),
+  and this gate next (only they can reach Frappe at all). New shared-state variables, all off or
+  empty by default and all set in `shared.tfvars`, never in this public repository:
+  `spot_lb_iap_enabled`, `spot_lb_iap_members`, and an optional custom OAuth client
+  (`spot_lb_iap_oauth2_client_id` / `_secret`). Nik applies it; the steps, each with its check,
+  are in [`infra/docs/test-environment.md`](infra/docs/test-environment.md), "Close beta to the
+  internet". ERPNext TASK-2026-03348.
+  - **IAP, not a Cloud Armor allowlist.** The UAT people are a handful of named people, not one
+    network: the outside accountant works from another firm and anyone may work from home. An
+    address list would need every place each of them works, an apply for every change, and it
+    opens the whole site to anyone on an allowed network. IAP keys on the person, logs who, and
+    costs nothing for Google accounts. The price: a Google sign-in before Frappe's own, and the
+    Desk's background calls get `401` after a Google sign-out until the page is reloaded.
+  - **IAP lands on `spot-glb-spot-vm-backend` and nowhere else.** `load_balancer.tf` matches the
+    load balancer *and* the backend key before it adds the `iap` block, so `production-glb`'s
+    plan does not change. A variable check refuses the configuration if `spot_lb_name` and
+    `production_lb_name` are ever equal, another refuses IAP with no members (a gate that admits
+    no one, the person applying it included), and a third wants the client id and secret
+    together. Access is `roles/iap.httpsResourceAccessor` on that backend service alone
+    (`google_iap_web_backend_service_iam_member`), not project-wide, where it would also cover any
+    backend given IAP later, production's included.
+  - **Google-managed OAuth client by default, custom when needed.** With the two client variables
+    unset, IAP uses Google's managed client: nothing to create, no secret to keep, but it admits
+    only accounts in the project's Google Cloud organization and works only when the project
+    belongs to one. An outside account needs a custom client, and that is made by hand in the
+    console: Google shut down the IAP OAuth Admin API, which Terraform's `google_iap_brand` and
+    `google_iap_client` used, on 2026-03-19.
+  - **The client secret is not `sensitive = true`, on purpose.** It passes through `merge()` into
+    the map the load balancer module runs `for_each` over, and Terraform refuses a `for_each` over
+    a value derived from a sensitive one. The provider marks `iap.oauth2_client_secret` sensitive
+    itself, so plans print `(sensitive value)` regardless.
+  - **Realtime needs `webserver_host` on TEST, gate or no gate.** Frappe's node realtime server
+    checks every new socket by calling the site, and with `webserver_host` unset it calls the
+    address the browser used (frappe v16.61.0, `realtime/utils.js` `get_url`). On TEST that call
+    leaves the VM, which the egress lockdown blocks, and behind IAP it would come back with no
+    Google session and be refused. So the rebuild's own step 7 expected a connected socket it
+    could never get. Rebuild step 7 now sets `webserver_host` to `127.0.0.1` in TEST's
+    `common_site_config.json` before the browser check, and the gate's step 1 checks it is still
+    there. The block refuses to run on any machine but the test VM, or while a development server
+    runs: prod keeps the key unset on purpose, because the development server's debugger trusts a
+    `127.0.0.1` Host and that call would reach it past nginx's guard. Health check
+    probes, the IAP SSH tunnel that deploys use, and the automatic updates' on-VM `curl` checks
+    do not go through the gate.
+  - **Applying it safely (from an independent review).** Apply only from `main` after the merge:
+    a plan from a branch that lacks another merged PR's shared resources plans them away (from a
+    branch without #1531, the automatic updates' topic, trigger, scheduler and alert). Diff
+    `SECRET_TFVARS` before replacing it, since the trigger takes it whole. Check which account
+    `infra-shared-apply` runs as: the provisioner account fails safely, but the Compute default
+    account `cloud_build.tf` falls back to may turn IAP off before failing. A read-only check
+    looks for `default-allow-internal`, the one path to TEST's nginx that IAP does not cover (other
+    VMs on the network); its fix, a test-state deny rule, is a follow-up. UAT testers are told to
+    reload when a save fails silently: IAP's `401` at a session refresh is not Frappe's own, so
+    `request.js` shows no dialog.
+  - **`tests/test_beta_access_gate.py`** (bench-free, its own CI step) pins all of the above:
+    IAP keyed to the spot backend by name and key, the key matching the YAML, no second
+    `iap_config`, the vendored module's `enabled = true`, the role named once in the whole state
+    and no project-wide or all-web-resources IAP grant, off by default, nothing personal
+    committed, and the secret left un-sensitive.
 
 ## [1.864.1] - 2026-12-01
 

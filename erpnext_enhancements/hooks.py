@@ -1193,7 +1193,13 @@ doc_events = {
 	# Settings > Invitations Open is ticked, only to enabled Website Users linked to that supplier by
 	# a Contact, no sign-in key, and an address ERPNext emails itself is skipped. Never raises, so it
 	# cannot stop a submit. See portals/supplier.py notify_new_request.
+	#
+	# And ERPNext's own RFQ email is refused: a supplier row with "Send Email" ticked fails the save,
+	# because that email makes the supplier a password account and a Supplier.portal_users row
+	# (ERPNext's own portal door, which bypasses the Portal Access Grant). See
+	# portals/stock_endpoints.py refuse_erpnext_supplier_emails.
 	"Request for Quotation": {
+		"validate": "erpnext_enhancements.portals.stock_endpoints.refuse_erpnext_supplier_emails",
 		"on_submit": "erpnext_enhancements.portals.supplier.notify_new_request",
 	},
 	# WI-013: block submitting a Purchase Order above the configurable approval
@@ -1831,6 +1837,10 @@ doc_events = {
 			# Title field custom_full_name_and_role = "First Last-Party" (ported from a
 			# disabled Server Script; see script_migrations/contact.py)
 			"erpnext_enhancements.script_migrations.contact.set_full_name_and_role",
+			# portals (v1.866.0): last, after the account/link sync has settled the links. Access is per
+			# party, so a new customer link on a Contact with a portal account gives that account nothing;
+			# staff are told so on the save that adds it.
+			"erpnext_enhancements.portals.parties.warn_granted_link_change",
 		],
 		"on_update": "erpnext_enhancements.sync_contact.sync_from_contact",
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",
@@ -3755,6 +3765,9 @@ override_whitelisted_methods = {
 	# before_request (portals.stock_endpoints.seal_originals). See portals/stock_endpoints.py.
 	"erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice_from_portal": "erpnext_enhancements.portals.stock_endpoints.make_purchase_invoice_from_portal",
 	"erpnext.buying.doctype.request_for_quotation.request_for_quotation.create_supplier_quotation": "erpnext_enhancements.portals.stock_endpoints.create_supplier_quotation",
+	# portals S1 review: ERPNext's "Send Supplier Emails" button, refused for everyone, for the same
+	# reason as the RFQ validate hook above. Sealed with the other two.
+	"erpnext.buying.doctype.request_for_quotation.request_for_quotation.send_supplier_emails": "erpnext_enhancements.portals.stock_endpoints.send_supplier_emails",
 	# ERPNext's Project Costing tab (v1.847.0): ERPNext's eight revenue, cost and margin totals on
 	# Project sit at permlevel 3, read by Accounts Manager and System Manager only (owner decision
 	# 2026-11-19, extended 2026-11-27). The Costing tab works its billed, Sales Order, cost and margin
@@ -3817,6 +3830,18 @@ after_request = [
 	"erpnext_enhancements.workforce.kiosk_offline.stamp_response",
 	"erpnext_enhancements.fieldlevel_filters.refuse_rest_list_references",
 ]
+
+# ERPNext's website permission (its print view and PDF for a portal user) refuses portal accounts
+# on the supplier's documents (portals S1 review). frappe ANDs every has_website_permission hook for
+# a doctype, so this returning False for a Website User closes that path whatever ERPNext's own
+# hook says, and returning True for anyone else leaves ERPNext's hook to decide as before. All three
+# doctypes already carry ERPNext's hook, so this can only take access away. Our portal pages never
+# use it. See portals/stock_endpoints.py deny_portal_accounts.
+has_website_permission = {
+	"Supplier Quotation": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
+	"Purchase Order": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
+	"Purchase Invoice": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
+}
 
 # The overrides above match a method *name*, but frappe's whitelist check matches the function
 # *object*, so a module that imports one of the eleven wrapped functions exposes frappe's

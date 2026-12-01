@@ -1,12 +1,32 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""ERPNext's own supplier-portal endpoints refuse portal accounts (portals step S1).
+"""ERPNext's own supplier-portal doors are shut to portal accounts (portals step S1).
 
-ERPNext v16.61.0 ships two POST endpoints behind its stock supplier pages. ``route_guard`` closes
-the pages to portal accounts, but an endpoint is not a page: anyone signed in can still post to it
-by name. Suppliers answer requests on this app's ``/supplier`` page instead
-(``portals.supplier.answer_request``), so both are refused for a portal account (a Website User):
+A supplier sees and answers Requests for Quotation only on this app's ``/supplier`` page, through a
+Portal Access Grant for that Supplier (``portals.parties``). ERPNext v16.61.0 has its own way in,
+decided by ``Supplier.portal_users`` rows, and three things here keep it shut.
+
+**1. ERPNext's RFQ email is off** (:func:`refuse_erpnext_supplier_emails`, :func:`send_supplier_emails`).
+Ticking a supplier row's "Send Email" box, or pressing "Send Supplier Emails", makes ERPNext create a
+Website User with a set-your-password email and add a ``Supplier.portal_users`` row past
+validation, so ``parties.refuse_new_portal_users`` never sees it. That account would reach its
+supplier's documents through ERPNext's own pages with no grant and nobody's decision, and while the
+row exists ``invite.second_door_open`` refuses every invite. So a Request for
+Quotation with "Send Email" ticked on any row is refused on save, with a message pointing at Invite
+to supplier portal, and "Send Supplier Emails" is refused for everyone. Our "new request" email
+(``supplier.notify_new_request``) replaces it.
+
+**2. ERPNext's website permission refuses portal accounts on Supplier Quotation, Purchase Order and
+Purchase Invoice** (:func:`deny_portal_accounts`, a ``has_website_permission`` hook). frappe ANDs
+every hook for a doctype (``frappe.has_website_permission``, v16.61.0), so this one returning False
+for a Website User closes ERPNext's print view and PDF for those documents whatever its own hook
+says; for anyone else it returns True and ERPNext's hook decides as before. Our pages never use it.
+
+**3. ERPNext's portal POST endpoints refuse portal accounts.** ``route_guard`` closes the stock
+pages, but an endpoint is not a page: anyone signed in can still post to it by name. Suppliers answer
+requests on ``/supplier`` (``portals.supplier.answer_request``), so both are refused for a portal
+account (a Website User):
 
 * ``make_purchase_invoice_from_portal`` saves a draft **Purchase Invoice** from one of the
   supplier's Purchase Orders. A supplier has no business drafting Sapphire's bills.
@@ -38,7 +58,20 @@ PURCHASE_INVOICE_FROM_PORTAL = (
 SUPPLIER_QUOTATION_FROM_PORTAL = (
 	"erpnext.buying.doctype.request_for_quotation.request_for_quotation.create_supplier_quotation"
 )
-ORIGINALS = (PURCHASE_INVOICE_FROM_PORTAL, SUPPLIER_QUOTATION_FROM_PORTAL)
+SEND_SUPPLIER_EMAILS = (
+	"erpnext.buying.doctype.request_for_quotation.request_for_quotation.send_supplier_emails"
+)
+ORIGINALS = (PURCHASE_INVOICE_FROM_PORTAL, SUPPLIER_QUOTATION_FROM_PORTAL, SEND_SUPPLIER_EMAILS)
+
+#: Doctypes whose ERPNext website permission a portal account never passes (has_website_permission).
+#: Each already has ERPNext's own hook, so ANDing ours can only take access away.
+WEBSITE_PERMISSION_DOCTYPES = ("Supplier Quotation", "Purchase Order", "Purchase Invoice")
+
+ERPNEXT_EMAIL_OFF = (
+	"ERPNext's own supplier email is off here, because it makes the supplier a password account. "
+	"Invite the supplier's contact with Portal > Invite to supplier portal instead; their portal "
+	"account gets our email when you submit the request."
+)
 
 _SEALED = set()
 _seal_failure_logged = False
@@ -61,6 +94,36 @@ def create_supplier_quotation(doc):
 	"""ERPNext's, unchanged, for anyone but a portal account."""
 	_refuse_portal_accounts()
 	return frappe.get_attr(SUPPLIER_QUOTATION_FROM_PORTAL)(doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def send_supplier_emails(rfq_name):
+	"""ERPNext's "Send Supplier Emails", refused for everyone (see 1 above)."""
+	frappe.throw(_(ERPNEXT_EMAIL_OFF))
+
+
+def refuse_erpnext_supplier_emails(doc, method=None):
+	"""Request for Quotation ``validate``: no supplier row may have "Send Email" ticked (see 1 above).
+
+	The box defaults to unticked (a Property Setter), so this only meets somebody who ticked it, or a
+	draft saved before the default changed.
+	"""
+	rows = [
+		str(row.get("idx") or n)
+		for n, row in enumerate(doc.get("suppliers") or [], start=1)
+		if row.get("send_email")
+	]
+	if rows:
+		frappe.throw(_("Supplier row {0}: {1}").format(", ".join(rows), _(ERPNEXT_EMAIL_OFF)))
+
+
+def deny_portal_accounts(doc=None, ptype=None, user=None, verbose=False):
+	"""``has_website_permission`` hook: False for a portal account (see 2 above), True for anyone else,
+	so ERPNext's own hook decides for them. Fails closed."""
+	try:
+		return not is_portal_account(user or frappe.session.user)
+	except Exception:
+		return False
 
 
 def seal_originals():

@@ -88,9 +88,10 @@ Supplier. It is not safe to switch on as it stands, for these reasons (the speci
   rule through the Contact's Supplier links (`portals.supplier.portal_suppliers`). ERPNext's stock pages use `portal_users` rows
   instead; we do not fill those, and we keep `Portal Settings.default_role` blank, because that
   setting creates parties on sign-in.
-- **Access is an explicit grant.** A Portal Access Grant names one Contact and one account, and is
-  written only by the invite, the rental invite and a signed events agreement
-  (`portals/access.py`). Typing an email onto a Contact gives no access; frappe's automatic binding of
+- **Access is an explicit grant per party.** A Portal Access Grant names one Contact, one account and
+  one Customer (or Supplier), and is written only by the invite, the rental invite and a signed events
+  agreement (`portals/access.py`). Linking a Contact to another customer later gives that account
+  nothing new. Typing an email onto a Contact gives no access; frappe's automatic binding of
   a Contact to the User with that email is undone without a grant. Only staff write Contacts and
   Addresses, and a portal account cannot rename itself (`portals/parties.py`, after two independent
   reviews of #1538).
@@ -166,12 +167,13 @@ No real customer or supplier is invited until all of these are done. Each is on 
   use), then Portal ▸ **Invite to supplier portal**. A Purchase Manager, Accounts Manager or System
   Manager can press it, once invitations are open. The person gets an email with a link to
   `/supplier`.
-- **Ask for prices (S1):** create and submit the Request for Quotation in ERPNext as today. Leave
-  the supplier row's **Send Email** box unticked (it now starts unticked): on submit, each
-  supplier's invited contacts get our "new request" email instead, and nobody else is emailed.
-  Ticking it sends ERPNext's own email, which makes a password account for anyone not yet invited.
-  **Send Attached Files** also starts unticked; tick it only for files every supplier on the
-  request may see.
+- **Ask for prices (S1):** create and submit the Request for Quotation in ERPNext as today. On
+  submit, each supplier's invited contacts get our "new request" email. ERPNext's own supplier
+  email is off: a request with **Send Email** ticked on a supplier row will not save, and **Send
+  Supplier Emails** is refused, because that email makes a password account outside the invite.
+  **Send Attached Files** starts unticked; tick it only for files every supplier on the request may
+  see. A request takes answers until 14 days after its latest needed-by date; cancel it to close it
+  sooner.
 - **Review the answer (S1):** the supplier's answer arrives as a draft Supplier Quotation, with a
   bell notification to whoever made the request and a comment on it. Each line carries the
   supplier's rate, lead time and note (**Supplier's Note**). Check it and submit it as today; to

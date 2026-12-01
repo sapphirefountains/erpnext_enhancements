@@ -36,12 +36,18 @@
 		<p class="mb-3"><a href="/supplier">{{ _("All quote requests") }}</a></p>
 		<div class="card mb-3"><div class="card-body">
 			<h5>{{ _("Request {0}").format(detail.rfq) | e }}</h5>
-			<p class="text-muted mb-1">{{ _("For {0}").format(detail.supplier_name) | e }}{% if detail.sent %} &middot; {{ _("Sent {0}").format(frappe.format(detail.sent, {"fieldtype": "Date"})) | e }}{% endif %}{% if detail.needed_by %} &middot; {{ _("Needed by {0}").format(frappe.format(detail.needed_by, {"fieldtype": "Date"})) | e }}{% endif %}</p>
+			<p class="text-muted mb-1">{{ _("For {0}").format(detail.supplier_name) | e }}{% if detail.sent %} &middot; {{ _("Sent {0}").format(frappe.format(detail.sent, {"fieldtype": "Date"})) | e }}{% endif %}{% if detail.needed_by %} &middot; {{ _("Needed by {0}").format(frappe.format(detail.needed_by, {"fieldtype": "Date"})) | e }}{% endif %}{% if detail.closes_on and not detail.answered %} &middot; {{ _("Answers close {0}").format(frappe.format(detail.closes_on, {"fieldtype": "Date"})) | e }}{% endif %}</p>
 			{% if detail.message %}<p class="mb-1">{{ detail.message | e }}</p>{% endif %}
 			{% if detail.terms %}<p class="sf-portal-footnote mb-0">{{ _("Terms: {0}").format(detail.terms) | e }}</p>{% endif %}
 		</div></div>
 
-		{% if detail.answered %}
+		{% if detail.closed and not detail.answered %}
+			<div class="card mb-3"><div class="card-body">
+				<p><span class="sf-portal-chip sf-portal-chip--neutral">{{ _("Closed") }}</span>
+					{{ _("This request closed for answers on {0}.").format(frappe.format(detail.closes_on, {"fieldtype": "Date"})) | e }}</p>
+				<p class="mb-0">{{ _("If you still want to quote, reply to our email or call us.") }}</p>
+			</div></div>
+		{% elif detail.answered %}
 			<div class="card mb-3"><div class="card-body">
 				<p><span class="sf-portal-chip sf-portal-chip--neutral">{{ _("Answered") }}</span>
 					{% if detail.answered_on %}{{ _("We received your answer on {0}.").format(frappe.format(detail.answered_on, {"fieldtype": "Date"})) | e }}{% else %}{{ _("We have your answer.") }}{% endif %}</p>
@@ -116,7 +122,7 @@
 							<td>{{ r.supplier_name | e }}</td>
 							<td>{% if r.sent %}{{ frappe.format(r.sent, {"fieldtype": "Date"}) }}{% endif %}</td>
 							<td>{% if r.needed_by %}{{ frappe.format(r.needed_by, {"fieldtype": "Date"}) }}{% endif %}</td>
-							<td>{% if r.answered %}<span class="sf-portal-chip sf-portal-chip--neutral">{{ _("Answered") }}</span>{% else %}<span class="sf-portal-chip sf-portal-chip--warn">{{ _("To answer") }}</span>{% endif %}</td>
+							<td>{% if r.answered %}<span class="sf-portal-chip sf-portal-chip--neutral">{{ _("Answered") }}</span>{% elif r.closed %}<span class="sf-portal-chip sf-portal-chip--neutral">{{ _("Closed") }}</span>{% else %}<span class="sf-portal-chip sf-portal-chip--warn">{{ _("To answer") }}</span>{% endif %}</td>
 						</tr>
 					{% endfor %}
 					</tbody>

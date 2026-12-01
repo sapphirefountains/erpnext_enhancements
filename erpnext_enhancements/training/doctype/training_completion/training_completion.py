@@ -189,20 +189,10 @@ def _customer_for_user(user):
 	"""
 	if not user:
 		return None
-	# Only a Contact holding a Portal Access Grant for this account counts (portals.parties,
-	# v1.866.0): a portal account could once create its own Contact naming any Customer.
-	from erpnext_enhancements.portals.parties import contacts_for_user
+	# Only a Customer this account holds a Portal Access Grant for counts (portals.parties, v1.866.0):
+	# a portal account could once create its own Contact naming any Customer, or be bound to one when
+	# staff typed its email onto it.
+	from erpnext_enhancements.portals.parties import parties_for_user
 
-	contacts = contacts_for_user(user)
-	contact = contacts[0] if contacts else None
-	if not contact:
-		return None
-	return frappe.db.get_value(
-		"Dynamic Link",
-		{
-			"parent": contact,
-			"parenttype": "Contact",
-			"link_doctype": "Customer",
-		},
-		"link_name",
-	)
+	customers = parties_for_user(user)
+	return customers[0] if customers else None

@@ -12,8 +12,8 @@ status. Nothing in this module is open to guests.
 
 | File | What it does |
 |---|---|
-| `access.py` | `grant_portal_access`, the one way an account gets access (a Portal Access Grant, then the Contact bound), and `contact_for`, the Contact for an email on one customer |
-| `parties.py` | Which Contacts tie an account to its Customers (`contacts_for_user`, `linked`, `granted_users`), the staff-only writes on Contact and Address, the binding guard, the User rename guard, and the refusal of new `portal_users` rows |
+| `access.py` | `grant_portal_access`, the one way an account gets access (Portal Access Grants per party, then the Contact bound), `contact_for` (the Contact on one customer whose own address it is), `contact_email` (`email_id`, else `custom_email`) |
+| `parties.py` | Which parties an account sees (`parties_for_user`, `granted_users`), the staff-only writes on Contact and Address, the binding guard, the link-change warning, the User rename guard, and the refusal of new `portal_users` rows |
 | `customer.py` | What `/my-account` shows (`account_context`), and the invoice history rule every customer page uses (`visible_invoices`, `invoice_is_visible`) |
 | `supplier.py` | S1. Whose requests (`portal_suppliers`), the `/supplier` list and form (`list_requests`, `request_detail`), the answer (`answer_request`, POST), and the "new request" email (`notify_new_request`, `on_submit` of a Request for Quotation) |
 | `stock_endpoints.py` | S1. ERPNext's `make_purchase_invoice_from_portal` and `create_supplier_quotation` refuse portal accounts (overrides), and their originals come off the whitelist (`seal_originals`, `before_request`) |
@@ -21,7 +21,7 @@ status. Nothing in this module is open to guests.
 | `route_guard.py` | `StockPortalRouteGuard`, a `page_renderer` hook: a portal account on any of ERPNext's stock portal pages is sent to `/my-account` |
 | `setup.py` | `apply_portal_settings`: the portal home becomes `/my-account`, and the stock Customer/Supplier menu rows go off. Run once by `patches/portal_home_and_stock_menu_off.py` |
 | `doctype/portal_access_settings/` | **Portal Access Settings** (Single): **Invitations Open**, and **Customers See Invoices From** |
-| `doctype/portal_access_grant/` | **Portal Access Grant**: one row per Contact an account may use; code writes it, deleting one takes the access away |
+| `doctype/portal_access_grant/` | **Portal Access Grant**: one row per Contact, account and party; named from those four values; code writes it, deleting one takes the access away |
 
 Outside the module: `www/my-account.html` + `www/my_account.py` and `www/supplier.html` +
 `www/supplier.py` (the pages), `public/js/portals/contact_portal_invite.js` (the Contact button),
@@ -59,19 +59,23 @@ Customer:
 
 So:
 
-1. **Access is a Portal Access Grant.** A row names one Contact and one account.
-   `contacts_for_user` counts a Contact only when all of these hold:
-   - it holds a grant for that account;
-   - its `user` is that account;
-   - a System User or the system made it.
+1. **Access is a Portal Access Grant per party.** A row names one Contact, one account and one
+   Customer (or Supplier). `parties_for_user` counts that party only when all of these hold:
+   - the Contact's `user` is that account;
+   - the Contact still links to the party;
+   - a System User or the system made the Contact.
+
+   Linking a granted Contact to one more customer gives nothing, and staff are told so on save.
+   Unlinking takes that customer away.
 
    There is no lookup by email. Every way an account gets access goes through
    `access.grant_portal_access`, which writes the grant and then binds exactly the Contact it was
    given:
    - Invite to customer portal;
    - the rental's Invite to portal;
-   - a signed events agreement (through `portal_login.ensure_portal_user`, which uses or makes a
-     Contact on that customer);
+   - a signed events agreement, through `portal_login.ensure_portal_user`. This grants the booking's
+     customer only, through the Contact on that customer whose own address is the signer's, and
+     refuses a staff or disabled address before making anything;
    - the switched-off training grant.
 
    To take access away, delete the grant. The account stays.
@@ -83,6 +87,12 @@ So:
 4. **A portal account cannot rename itself.** A `before_rename` hook on User refuses everyone but a
    System Manager or Administrator. frappe shares each user's own User with them for writing, and a
    rename moves the email.
+
+**The Contact's address** is `email_id`, else the older `custom_email`, where most of the customer
+list keeps it (1,154 of 1,911 customer Contacts on 2026-12-01).
+
+**A new account's Contact is loaded again before it is bound.** ERPNext's `User.after_insert` hook
+saves the Contact holding the new address, and saving an older copy would fail `check_if_latest`.
 
 **Who counts as staff:** Administrator, Guest (the system, for Contacts made in a guest session) and
 existing System Users. Disabled System Users count too, since much of the customer list was entered
@@ -123,7 +133,11 @@ nothing, with the same answer as another customer's invoice.
 ## Suppliers: quote requests (S1)
 
 **What a supplier sees.** `/supplier` lists the submitted Requests for Quotation whose supplier
-table names one of their Suppliers, newest first, each marked **To answer** or **Answered**. A
+table names a Supplier the account holds a grant for (`parties.parties_for_user(user, "Supplier")`:
+only a grant made by **Invite to supplier portal** names a Supplier; a customer's grant never opens
+one), newest first, each marked **To answer**, **Answered** or **Closed**. A request takes answers
+until 14 days after its latest needed-by date (`supplier.ANSWER_GRACE_DAYS`); after that the page
+says so and the endpoint refuses. To close one sooner, cancel it. A
 request opens with its lines (item, quantity and unit, needed-by date, their own part number when
 the Item records one) and the request's message to suppliers as plain text. The other suppliers on
 a request are never read into the page. A draft, canceled, missing or someone else's request gets
@@ -148,21 +162,30 @@ an answer, the supplier asks purchasing, who edit the draft.
 set-your-password link. When purchasing submits a request, each supplier on it is emailed:
 
 - only while **Invitations Open** is ticked;
-- to the row's Contact when that person has a portal account, otherwise to every portal account
-  (an enabled Website User) linked to that supplier, so somebody never invited gets nothing;
-- with no sign-in key: the button opens `/supplier`, which sends a ten-minute link;
-- skipping an address ERPNext emails itself, when somebody ticked that row's **Send Email** box.
+- to every enabled portal account granted that supplier (`parties.granted_users(supplier,
+  "Supplier")`), so somebody never invited for it gets nothing;
+- with no sign-in key: the button opens `/supplier`, which sends a ten-minute link.
 
-It never raises, so it cannot stop a submit. ERPNext's **Send Email** (per supplier row) and **Send
-Attached Files** (on the request) now default to unticked, so ERPNext emails and attaches nothing
-unless a person ticks the box.
+It never raises, so it cannot stop a submit.
+
+**ERPNext's RFQ email is off.** It makes a supplier's account with a set-your-password link and adds
+a `Supplier.portal_users` row past validation, ERPNext's own portal door around the grant. A
+Request for Quotation with **Send Email** ticked on any supplier row is refused on save, with a
+message pointing at Invite to supplier portal, and **Send Supplier Emails** is refused for everyone
+(`stock_endpoints.refuse_erpnext_supplier_emails`, `stock_endpoints.send_supplier_emails`). **Send
+Email** and **Send Attached Files** also default to unticked (Property Setters).
+
+**ERPNext's website permission refuses portal accounts** on Supplier Quotation, Purchase Order and
+Purchase Invoice (`stock_endpoints.deny_portal_accounts`, a `has_website_permission` hook). frappe
+ANDs every hook for a doctype, so this closes ERPNext's print view and PDF for those documents to a
+portal account whatever ERPNext's own hook says; for staff it returns True and changes nothing.
 
 **ERPNext's own supplier endpoints.** `route_guard` closes the stock `/rfq`,
 `/supplier-quotations`, `/purchase-orders` and `/purchase-invoices` pages. Two POST endpoints
 behind them are not pages, so `stock_endpoints.py` refuses them for portal accounts:
 `make_purchase_invoice_from_portal` (a supplier has no business drafting a bill) and
 `create_supplier_quotation` (replaced by `answer_request`). Staff get ERPNext's functions
-unchanged.
+unchanged. All three overridden originals are sealed off the whitelist (`seal_originals`).
 
 ## The portal home and ERPNext's stock pages
 

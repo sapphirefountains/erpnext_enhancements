@@ -22,10 +22,11 @@ So, four rules:
    the existing rules. Saves the system makes with ``ignore_permissions`` (a signer's Contact, a web
    buyer, a grant, frappe's own User-to-Contact sync) pass, except inside a web form submitted by a
    portal account: frappe saves those with ``ignore_permissions`` too.
-2. **Access is an explicit grant** (:func:`contacts_for_user`). A Contact counts for an account only
-   if a Portal Access Grant row names that Contact and that account, the Contact's ``user`` is that
-   account, and a System User or the system made the Contact. Grants are written only by
-   ``portals.access.grant_portal_access``. There is no lookup by email any more.
+2. **Access is an explicit grant per party** (:func:`parties_for_user`). An account sees a Customer
+   (or Supplier) only through a Portal Access Grant naming the Contact, the account and that party,
+   while the Contact is bound to the account, still links to the party, and was made by a System User
+   or the system. Grants are written only by ``portals.access.grant_portal_access``. There is no
+   lookup by email any more.
 3. **No binding without a grant** (:func:`keep_portal_binding_explicit`, a Contact ``validate``
    hook that runs after frappe's ``set_user``). A Contact newly bound to a portal account without a
    grant has the binding undone.
@@ -153,51 +154,59 @@ def _trusted(rows):
 	return [row.get("name") for row in rows if (row.get("owner") or "").lower() not in untrusted]
 
 
-def contacts_for_user(user):
-	"""The Contacts that tie ``user`` to its parties, newest first.
+def parties_for_user(user, doctype="Customer"):
+	"""The ``doctype`` records (Customer, Supplier) ``user`` may see, newest grant first, each once.
 
-	Each holds a Portal Access Grant for this account, has this account as its ``user``, and was made
-	by staff or the system.
+	A party counts only through a Portal Access Grant naming the Contact, this account and that party,
+	and only while the Contact is bound to this account, still links to that party, and was made by
+	staff or the system. Linking a granted Contact to one more customer gives nothing new; unlinking
+	it takes that customer away.
 	"""
 	if not user or user.lower() in SYSTEM_OWNERS:
 		return []
-	granted = frappe.get_all(GRANT, filters={"user": user}, pluck="contact")
-	if not granted:
+	grants = frappe.get_all(
+		GRANT,
+		filters={"user": user, "party_type": doctype},
+		fields=["contact", "party"],
+		order_by="creation desc",
+	)
+	if not grants:
 		return []
 	rows = frappe.get_all(
 		"Contact",
-		filters={"name": ["in", sorted(set(granted))], "user": user},
+		filters={"name": ["in", sorted({g.get("contact") for g in grants})], "user": user},
 		fields=["name", "owner"],
-		order_by="creation desc",
 	)
-	return _trusted(rows)
+	return _still_linked(grants, set(_trusted(rows)), doctype)
 
 
-def linked(contacts, doctype="Customer"):
-	"""The ``doctype`` records (Customer, Supplier) those Contacts link to, each once, in order."""
+def _still_linked(grants, contacts, doctype):
+	"""The grants' parties whose Contact is in ``contacts`` and still links to the party, each once."""
 	if not contacts:
 		return []
-	names = frappe.get_all(
-		"Dynamic Link",
-		filters={"parenttype": "Contact", "parent": ["in", list(contacts)], "link_doctype": doctype},
-		pluck="link_name",
+	links = {
+		(row.get("parent"), row.get("link_name"))
+		for row in frappe.get_all(
+			"Dynamic Link",
+			filters={"parenttype": "Contact", "parent": ["in", sorted(contacts)], "link_doctype": doctype},
+			fields=["parent", "link_name"],
+		)
+	}
+	return list(
+		dict.fromkeys(
+			g.get("party")
+			for g in grants
+			if g.get("contact") in contacts and (g.get("contact"), g.get("party")) in links
+		)
 	)
-	return list(dict.fromkeys(n for n in names if n))
 
 
 def granted_users(party, doctype="Customer"):
-	"""The portal accounts that see ``party`` through a granted Contact: the reverse of :func:`linked`."""
+	"""The portal accounts that see ``party``: the reverse of :func:`parties_for_user`, same rule."""
 	if not party:
 		return []
-	contacts = frappe.get_all(
-		"Dynamic Link",
-		filters={"parenttype": "Contact", "link_doctype": doctype, "link_name": party},
-		pluck="parent",
-	)
-	if not contacts:
-		return []
 	grants = frappe.get_all(
-		GRANT, filters={"contact": ["in", sorted(set(contacts))]}, fields=["contact", "user"]
+		GRANT, filters={"party_type": doctype, "party": party}, fields=["contact", "user"]
 	)
 	if not grants:
 		return []
@@ -208,11 +217,58 @@ def granted_users(party, doctype="Customer"):
 	)
 	trusted = set(_trusted(rows))
 	bound = {row.get("name"): row.get("user") for row in rows if row.get("name") in trusted}
+	linked = {
+		row.get("parent")
+		for row in frappe.get_all(
+			"Dynamic Link",
+			filters={
+				"parenttype": "Contact",
+				"parent": ["in", sorted(bound)] if bound else ["in", [""]],
+				"link_doctype": doctype,
+				"link_name": party,
+			},
+			fields=["parent"],
+		)
+	}
 	return list(
 		dict.fromkeys(
-			g.get("user") for g in grants if g.get("user") and bound.get(g.get("contact")) == g.get("user")
+			g.get("user")
+			for g in grants
+			if g.get("user") and g.get("contact") in linked and bound.get(g.get("contact")) == g.get("user")
 		)
 	)
+
+
+def warn_granted_link_change(doc, method=None):
+	"""Contact ``validate``: tell staff that a new customer link on a granted Contact gives no access.
+
+	Access is per party (:func:`parties_for_user`), so linking a Contact that has a portal account to
+	one more Customer or Supplier changes nothing for that account until someone invites it again.
+	Staff see that said once, on the save that adds the link. Never raises.
+	"""
+	try:
+		if doc.is_new() or not doc.get("user") or not is_staff(frappe.session.user):
+			return
+		before = doc.get_doc_before_save()
+		if before is None:
+			return
+		old = {(l.get("link_doctype"), l.get("link_name")) for l in before.get("links") or []}
+		added = [
+			name
+			for kind, name in ((l.get("link_doctype"), l.get("link_name")) for l in doc.get("links") or [])
+			if kind in ("Customer", "Supplier") and (kind, name) not in old
+		]
+		if not added or not frappe.db.exists(GRANT, {"contact": doc.name}):
+			return
+		frappe.msgprint(
+			_(
+				"{0} has a portal account, which does not see {1} just because this contact now links to it. To let it, use Portal ▸ Invite to customer portal again."
+			).format(doc.user, ", ".join(added)),
+			indicator="blue",
+			alert=True,
+		)
+	except Exception:
+		pass
 
 
 # ---------------------------------------------------------------------------------------------

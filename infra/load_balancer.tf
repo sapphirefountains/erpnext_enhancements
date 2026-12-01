@@ -30,6 +30,18 @@ locals {
 
   has_spot_vm_backend  = var.provision_spot_vm_lb_backend
 
+  # The TEST load balancer's one backend service, as configs/load_balancer.yaml names it under
+  # ${spot_lb_name}. Its GCP name is "<spot_lb_name>-spot-vm-backend" (spot-glb-spot-vm-backend).
+  spot_lb_backend_key = "spot-vm-backend"
+
+  # The access gate (var.spot_lb_iap_enabled): IAP on that backend service and on nothing else.
+  # Null client id and secret mean the Google-managed OAuth client.
+  spot_lb_iap_on = var.deployment_mode == "shared" && local.has_spot_vm_backend && var.spot_lb_iap_enabled
+  spot_lb_iap_config = local.spot_lb_iap_on ? {
+    oauth2_client_id     = var.spot_lb_iap_oauth2_client_id
+    oauth2_client_secret = var.spot_lb_iap_oauth2_client_secret
+  } : null
+
   standalone_vm_zone = var.vm_zone != null ? var.vm_zone : (
     var.vm_region != null
     ? data.google_compute_zones.compute_vm_available[0].names[0]
@@ -98,6 +110,14 @@ module "load_balancer" {
           hc == "$$mig_health_check_id" ? local.mig_health_check_id : hc
         )
       ]
+      # IAP goes on the TEST load balancer's backend only, matched by load balancer AND backend
+      # key, so production-glb's backend keeps whatever its YAML says (today: no IAP block, and
+      # so no change in its plan).
+      iap_config = (
+        each.key == var.spot_lb_name && bs_k == local.spot_lb_backend_key
+        ? local.spot_lb_iap_config
+        : try(bs_v.iap_config, null)
+      )
     })
   }
   health_check_configs = try(each.value.health_check_configs, {})
@@ -129,6 +149,19 @@ module "load_balancer" {
     module.spot_vm,
     module.compute_vm
   ]
+}
+
+# Who IAP lets through to TEST. The role is granted on spot-glb's backend service alone, never
+# project-wide: a project-level httpsResourceAccessor would also cover any backend IAP is turned
+# on for later, production's included. Health check probes do not pass through IAP (they go
+# from Google's probers straight to the instance group). Deploys and SSH use IAP's *TCP* tunnel,
+# a separate feature with its own role (roles/iap.tunnelResourceAccessor, iam.tf).
+resource "google_iap_web_backend_service_iam_member" "spot_lb_iap_accessor" {
+  for_each            = local.spot_lb_iap_on ? toset(var.spot_lb_iap_members) : toset([])
+  project             = module.project.project_id
+  web_backend_service = module.load_balancer[var.spot_lb_name].backend_service_names[local.spot_lb_backend_key]
+  role                = "roles/iap.httpsResourceAccessor"
+  member              = each.value
 }
 
 # HTTP-to-HTTPS redirect resources

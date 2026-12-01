@@ -9,9 +9,9 @@ becomes one **draft** Supplier Quotation for purchasing to review. That draft is
 supplier can write anywhere in the portal.
 
 **Whose requests.** The same rule as every customer page, with Supplier in place of Customer: the
-user's Contacts (``parties.contacts_for_user``: only a staff-made Contact that holds a Portal Access
-Grant for this account and is bound to it), then those Contacts' Supplier links
-(:func:`portal_suppliers`, the twin of ``stripe_payments.core.api.get_portal_customers``). A
+Suppliers the user holds a Portal Access Grant for (``parties.parties_for_user(user, "Supplier")``:
+the grant names the Supplier, and its staff-made Contact is bound to the user and still links to it;
+:func:`portal_suppliers`, the twin of ``stripe_payments.core.api.get_portal_customers``). A
 request shows when it is submitted (``docstatus = 1``) and its supplier table names one of those
 Suppliers. ERPNext's own supplier pages use ``Supplier.portal_users`` instead; we never fill those
 rows. The other suppliers on a request are never read into the page.
@@ -42,7 +42,7 @@ change an answer, the supplier asks purchasing, who edit the draft.
 **The "new request" email** (:func:`notify_new_request`, ``on_submit`` of a Request for
 Quotation) replaces ERPNext's own RFQ email, which makes a password-welcome account. It goes only
 while Portal Access Settings > Invitations Open is ticked, only to the enabled portal accounts
-granted on that supplier's Contacts (``parties.granted_users``), and carries no sign-in key: it links to the page, which asks for
+granted that supplier (``parties.granted_users(supplier, "Supplier")``), and carries no sign-in key: it links to the page, which asks for
 the email address and sends a ten-minute link. A row whose ERPNext "Send Email" box someone ticked
 already gets ERPNext's email, so that address is skipped here.
 """
@@ -60,7 +60,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import add_days, get_url, getdate, nowdate
 
 from erpnext_enhancements.portals.customer import get_settings
-from erpnext_enhancements.portals.parties import GRANT, contacts_for_user, granted_users, linked
+from erpnext_enhancements.portals.parties import granted_users, parties_for_user
 from erpnext_enhancements.portals.route_guard import is_portal_account
 
 RFQ = "Request for Quotation"
@@ -76,6 +76,10 @@ NOTE_FIELD = "custom_supplier_note"
 
 #: How many requests the page lists. It says when there are more.
 LIST_LIMIT = 50
+#: How long a request takes answers after its latest needed-by date (S1 review, 2026-12-01). After
+#: that the page shows it as closed and ``answer_request`` refuses. Purchasing closes one sooner by
+#: canceling it, which takes it off the page altogether.
+ANSWER_GRACE_DAYS = 14
 MAX_NOTE = 500
 MAX_REFERENCE = 140
 MAX_LEAD_DAYS = 730
@@ -124,12 +128,14 @@ def _not_found():
 
 
 def portal_suppliers(user=None):
-	"""Suppliers linked to a portal user's Contacts: ``get_portal_customers`` with Supplier links.
+	"""The Suppliers a portal user may see: ``parties.parties_for_user(user, "Supplier")``.
 
-	The Contacts come from ``parties.contacts_for_user``, so a Contact that a portal account made
-	itself never counts, whatever it links to.
+	A Supplier counts only through a Portal Access Grant that names it (made by **Invite to supplier
+	portal**), while the granted Contact is bound to this account, still links to that Supplier, and
+	was made by staff. A grant for a Customer never opens a Supplier, even on a Contact that links
+	both.
 	"""
-	return sorted(linked(contacts_for_user(user or frappe.session.user), "Supplier"))
+	return sorted(parties_for_user(user or frappe.session.user, "Supplier"))
 
 
 def _pairs(suppliers, rfq=None):
@@ -174,6 +180,36 @@ def answered(rfq_names, suppliers):
 	return found
 
 
+def answers_close_on(needed_by_dates, header_date=None):
+	"""The last day a request takes answers: its latest needed-by date plus :data:`ANSWER_GRACE_DAYS`.
+
+	``needed_by_dates`` are the lines' ``schedule_date`` (required on every RFQ line); the header's
+	``schedule_date`` counts too. None, meaning no cutoff, only when there is no date at all.
+	"""
+	dates = [getdate(d) for d in [*needed_by_dates, header_date] if d]
+	if not dates:
+		return None
+	return getdate(add_days(max(dates), ANSWER_GRACE_DAYS))
+
+
+def answers_open(closes_on):
+	return closes_on is None or getdate(nowdate()) <= closes_on
+
+
+def _closes_on_by_request(rfqs):
+	"""``{rfq: closes_on}`` for list rows (``name`` and header ``schedule_date``), one query for the lines."""
+	names = [r["name"] for r in rfqs]
+	dates = {}
+	if names:
+		for row in frappe.get_all(
+			"Request for Quotation Item",
+			filters={"parenttype": RFQ, "parent": ["in", names]},
+			fields=["parent", "schedule_date"],
+		):
+			dates.setdefault(row["parent"], []).append(row.get("schedule_date"))
+	return {r["name"]: answers_close_on(dates.get(r["name"], []), r.get("schedule_date")) for r in rfqs}
+
+
 def list_requests(user=None):
 	"""What the ``/supplier`` list shows: ``(rows, more)``. Read-only, scoped, submitted only."""
 	suppliers = portal_suppliers(user)
@@ -190,6 +226,7 @@ def list_requests(user=None):
 	more = len(rfqs) > LIST_LIMIT
 	rfqs = rfqs[:LIST_LIMIT]
 	done = answered([r["name"] for r in rfqs], suppliers)
+	closing = _closes_on_by_request(rfqs)
 	rows = []
 	for rfq in rfqs:
 		for name, supplier, supplier_name in pairs:
@@ -204,6 +241,8 @@ def list_requests(user=None):
 					needed_by=rfq.get("schedule_date"),
 					answered_on=done.get((name, supplier)),
 					answered=(name, supplier) in done,
+					closes_on=closing.get(name),
+					closed=not answers_open(closing.get(name)),
 				)
 			)
 	return rows, more
@@ -295,6 +334,9 @@ def request_detail(rfq, supplier=None, user=None):
 			)
 		)
 	done = answered([doc.name], [supplier])
+	closes_on = answers_close_on(
+		[row.get("schedule_date") for row in doc.get("items") or []], doc.get("schedule_date")
+	)
 	return frappe._dict(
 		rfq=doc.name,
 		supplier=supplier,
@@ -307,6 +349,8 @@ def request_detail(rfq, supplier=None, user=None):
 		currency=_currency(supplier, doc.company),
 		lines=lines,
 		answered=(doc.name, supplier) in done,
+		closes_on=closes_on,
+		closed=not answers_open(closes_on),
 		answered_on=done.get((doc.name, supplier)),
 	)
 
@@ -603,6 +647,15 @@ def answer_request(rfq, supplier, lines, quotation_number=None, valid_till=None)
 	doc = quotable_request(rfq, supplier, user)
 	if not doc:
 		_not_found()
+	closes_on = answers_close_on(
+		[row.get("schedule_date") for row in doc.get("items") or []], doc.get("schedule_date")
+	)
+	if not answers_open(closes_on):
+		frappe.throw(
+			_(
+				"This request closed for answers on {0}. If you still want to quote, reply to our email or call us."
+			).format(closes_on.isoformat())
+		)
 
 	_lock_request(doc.name)
 	if already_answered(doc.name, supplier):
@@ -652,29 +705,18 @@ def _portal_account(email):
 
 
 def supplier_portal_accounts(supplier):
-	"""The enabled portal accounts that see ``supplier``: those with a Portal Access Grant on a
-	staff-made Contact linked to it (``parties.granted_users``), the same rule as the page."""
+	"""The enabled portal accounts granted ``supplier`` (``parties.granted_users``), the same rule as
+	the page."""
 	return {account for account in map(_portal_account, granted_users(supplier, "Supplier")) if account}
 
 
 def new_request_recipients(row):
-	"""Who gets the "new request" email for one supplier row of a Request for Quotation.
-
-	The account granted on the row's own Contact when there is one (the person purchasing chose),
-	otherwise every portal account of that supplier. The row's Contact counts only when it is one of
-	the supplier's granted Contacts: the RFQ form filters the field by supplier, the server does not,
-	and the email names the supplier and the request. An address ERPNext emails itself (the row's
-	"Send Email" box ticked) is left out, so nobody gets two.
+	"""Who gets the "new request" email for one supplier row of a Request for Quotation: every
+	enabled portal account granted that supplier. Each was invited for that supplier on purpose, and
+	each can open the request on the page anyway, so the row's Contact field is not consulted (the
+	server does not hold it to the supplier, and the email names both the supplier and the request).
 	"""
-	accounts = supplier_portal_accounts(row.supplier)
-	chosen = set()
-	if row.get("contact") and accounts:
-		granted_here = frappe.get_all(GRANT, filters={"contact": row.contact}, pluck="user")
-		chosen = {(user or "").lower() for user in granted_here} & accounts
-	recipients = chosen or set(accounts)
-	if row.get("send_email"):
-		recipients.discard((row.get("email_id") or "").strip().lower())
-	return sorted(recipients)
+	return sorted(supplier_portal_accounts(row.supplier))
 
 
 def answer_url(rfq, supplier):

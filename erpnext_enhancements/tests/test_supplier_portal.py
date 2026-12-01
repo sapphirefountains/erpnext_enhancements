@@ -61,12 +61,15 @@ STUBBED = (
 	"erpnext_enhancements.stripe_payments",
 	"erpnext_enhancements.stripe_payments.core",
 	"erpnext_enhancements.stripe_payments.core.api",
+	"frappe.model",
+	"frappe.model.document",
 )
 MODULES = (
 	"erpnext_enhancements.portals.route_guard",
 	"erpnext_enhancements.portals.customer",
 	"erpnext_enhancements.portals.parties",
 	"erpnext_enhancements.portals.access",
+	"erpnext_enhancements.portals.doctype.portal_access_grant.portal_access_grant",
 	"erpnext_enhancements.portals.supplier",
 	"erpnext_enhancements.portals.stock_endpoints",
 	"erpnext_enhancements.portals.invite",
@@ -201,6 +204,7 @@ def _install_stub():
 	frappe._ = lambda text, *a, **k: text
 	frappe._dict = Dict
 	frappe.PermissionError = PermissionError
+	frappe.DuplicateEntryError = type("DuplicateEntryError", (Exception,), {})
 	frappe.DoesNotExistError = NotFound
 	frappe.Redirect = Redirect
 	frappe.session = types.SimpleNamespace(user="Guest")
@@ -289,7 +293,10 @@ def _install_stub():
 				return found[0] if found else None
 			if doctype == "User":
 				row = frappe.state.users.get(name)
-				return Dict(name=name, **row) if row else None
+				if not row:
+					return None
+				found = Dict(name=name, **row)
+				return found.get(fields) if isinstance(fields, str) else found
 			if doctype == "Item Supplier":
 				return frappe.state.part_nos.get((name["parent"], name["supplier"]))
 			if doctype == "Contact":
@@ -387,6 +394,9 @@ def _install_stub():
 	email_style = types.ModuleType("erpnext_enhancements.email_style")
 	email_style.render = lambda template, context=None, **kw: {"template": template, "context": context, **kw}
 
+	model_document = types.ModuleType("frappe.model.document")
+	model_document.Document = object
+
 	stripe_api = types.ModuleType("erpnext_enhancements.stripe_payments.core.api")
 	stripe_api.get_portal_customers = lambda user=None: list(
 		frappe.state.get("customers_of", {}).get(user, [])
@@ -417,6 +427,8 @@ def _install_stub():
 			"erpnext_enhancements.stripe_payments.core"
 		),
 		"erpnext_enhancements.stripe_payments.core.api": stripe_api,
+		"frappe.model": types.ModuleType("frappe.model"),
+		"frappe.model.document": model_document,
 	}
 	sys.modules.update(modules)
 	reset()
@@ -560,8 +572,14 @@ def build_world(test):
 	tables["Supplier Quotation Item"] = []
 	tables["Supplier Quotation"] = []
 	tables["Portal Access Grant"] = [
-		Dict(name="G-1", contact="CONT-1", user=USER, source="Supplier Invite"),
-		Dict(name="G-2", contact="CONT-2", user="other@valves.example", source="Supplier Invite"),
+		Dict(contact="CONT-1", user=USER, party_type="Supplier", party="SUP-1", source="Supplier Invite"),
+		Dict(
+			contact="CONT-2",
+			user="other@valves.example",
+			party_type="Supplier",
+			party="SUP-2",
+			source="Supplier Invite",
+		),
 	]
 	for name, docstatus, suppliers in (
 		("RFQ-1", 1, ["SUP-1", "SUP-2"]),
@@ -594,6 +612,12 @@ def build_world(test):
 			items=[_row(f"{name}-i1", "PUMP-1", 2), _row(f"{name}-i2", "VALVE-1", 4.5, uom="Ft")],
 		)
 	frappe_stub.state.part_nos = {("PUMP-1", "SUP-1"): "P-100"}
+	tables["Request for Quotation Item"] = [
+		Dict(parent=doc.name, parenttype=RFQ, schedule_date=row.schedule_date)
+		for (doctype, _n), doc in frappe_stub.state.docs.items()
+		if doctype == RFQ
+		for row in doc["items"]
+	]
 
 
 def answer_lines(rfq="RFQ-1", **overrides):
@@ -625,7 +649,9 @@ class TestScope(unittest.TestCase):
 		# nothing.
 		frappe_stub.state.tables["Portal Access Grant"] = []
 		self.assertEqual(supplier.portal_suppliers(USER), [])
-		frappe_stub.state.tables["Portal Access Grant"] = [Dict(contact="CONT-1", user=USER)]
+		frappe_stub.state.tables["Portal Access Grant"] = [
+			Dict(contact="CONT-1", user=USER, party_type="Supplier", party="SUP-1")
+		]
 		frappe_stub.state.tables["Contact"][0]["user"] = None
 		self.assertEqual(supplier.portal_suppliers(USER), [])
 		self.assertNotIn("Contact Email", {c[0] for c in frappe_stub.state.calls})
@@ -636,13 +662,35 @@ class TestScope(unittest.TestCase):
 		frappe_stub.state.tables["Contact"].append(
 			Dict(name="CONT-EVIL", user=USER, email_id=USER, owner=USER, creation=3)
 		)
-		frappe_stub.state.tables["Portal Access Grant"].append(Dict(contact="CONT-EVIL", user=USER))
+		frappe_stub.state.tables["Portal Access Grant"].append(
+			Dict(contact="CONT-EVIL", user=USER, party_type="Supplier", party="SUP-2")
+		)
 		frappe_stub.state.tables["Dynamic Link"].append(
 			Dict(parent="CONT-EVIL", parenttype="Contact", link_doctype="Supplier", link_name="SUP-2")
 		)
 		self.assertEqual(supplier.portal_suppliers(USER), ["SUP-1"])
 		self.assertIsNone(supplier.request_detail("RFQ-4", "SUP-2", USER))
-		self.assertIn("linked(contacts_for_user(", _read("portals/supplier.py"))
+		self.assertIn(
+			'parties_for_user(user or frappe.session.user, "Supplier")', _read("portals/supplier.py")
+		)
+
+	def test_a_customer_grant_never_opens_a_supplier(self):
+		# S1 review B: a grant for a Customer (an invite, a rental, a signed agreement) on a Contact
+		# that also links a Supplier gives nothing on /supplier. Only a grant naming the Supplier does.
+		frappe_stub.state.tables["Portal Access Grant"] = [
+			Dict(contact="CONT-1", user=USER, party_type="Customer", party="CUST-9", source="Rental Invite")
+		]
+		self.assertEqual(supplier.portal_suppliers(USER), [])
+		self.assertIsNone(supplier.request_detail("RFQ-1", "SUP-1", USER))
+		self.assertEqual(supplier.supplier_portal_accounts("SUP-1"), set())
+		# A grant for one Supplier never opens another the Contact also links.
+		frappe_stub.state.tables["Dynamic Link"].append(
+			Dict(parent="CONT-1", parenttype="Contact", link_doctype="Supplier", link_name="SUP-2")
+		)
+		frappe_stub.state.tables["Portal Access Grant"] = [
+			Dict(contact="CONT-1", user=USER, party_type="Supplier", party="SUP-1")
+		]
+		self.assertEqual(supplier.portal_suppliers(USER), ["SUP-1"])
 
 	def test_nobody_else(self):
 		for user in ("Guest", "Administrator", "", None, "stranger@example.com"):
@@ -739,6 +787,8 @@ class TestRequestDetail(unittest.TestCase):
 				"lines",
 				"answered",
 				"answered_on",
+				"closes_on",
+				"closed",
 			},
 		)
 		self.assertNotIn("Valve Co", json.dumps(detail, default=str))
@@ -783,6 +833,11 @@ class TestRequestDetail(unittest.TestCase):
 		self.assertEqual(supplier.request_detail("RFQ-2", None, USER).supplier, "SUP-1")
 		frappe_stub.state.tables["Dynamic Link"].append(
 			Dict(parent="CONT-1", parenttype="Contact", link_doctype="Supplier", link_name="SUP-2")
+		)
+		# A link alone is not theirs (grants are per party): still obvious.
+		self.assertEqual(supplier.request_detail("RFQ-1", None, USER).supplier, "SUP-1")
+		frappe_stub.state.tables["Portal Access Grant"].append(
+			Dict(contact="CONT-1", user=USER, party_type="Supplier", party="SUP-2")
 		)
 		self.assertIsNone(supplier.request_detail("RFQ-1", None, USER))  # two of theirs: ask
 		self.assertEqual(supplier.request_detail("RFQ-1", "SUP-2", USER).supplier, "SUP-2")
@@ -1154,7 +1209,7 @@ class TestNewRequestEmail(unittest.TestCase):
 		supplier.notify_new_request(self.doc)
 		self.assertEqual(frappe_stub.state.sent, [])
 
-	def test_the_rows_contact_first_else_every_portal_account_of_the_supplier(self):
+	def test_every_account_granted_the_supplier_and_no_one_else(self):
 		frappe_stub.state.tables["Contact"].append(
 			Dict(
 				name="CONT-3",
@@ -1164,23 +1219,29 @@ class TestNewRequestEmail(unittest.TestCase):
 			)
 		)
 		frappe_stub.state.tables["Portal Access Grant"].append(
-			Dict(contact="CONT-3", user="sales@pumps.example")
-		)
-		frappe_stub.state.tables["Contact Email"].append(
-			Dict(parent="CONT-3", parenttype="Contact", email_id="sales@pumps.example")
+			Dict(contact="CONT-3", user="sales@pumps.example", party_type="Supplier", party="SUP-1")
 		)
 		frappe_stub.state.tables["Dynamic Link"].append(
 			Dict(parent="CONT-3", parenttype="Contact", link_doctype="Supplier", link_name="SUP-1")
 		)
 		frappe_stub.state.users["sales@pumps.example"] = {"user_type": "Website User", "enabled": 1}
 		row = self.doc.suppliers[0]
-		self.assertEqual(supplier.new_request_recipients(row), [USER])
-		row.contact = None
 		self.assertEqual(supplier.new_request_recipients(row), ["pat@pumps.example", "sales@pumps.example"])
-		# An account on a supplier Contact with no grant is never emailed.
+		# Without the grant, the same account on a supplier Contact is never emailed.
 		frappe_stub.state.tables["Portal Access Grant"].pop()
 		self.assertEqual(supplier.new_request_recipients(row), [USER])
 		self.assertNotIn("Contact Email", {c[0] for c in frappe_stub.state.calls})
+
+	def test_the_rows_contact_is_not_consulted(self):
+		# S1 review B: no raw read of grants by Contact. Every account granted the supplier can open
+		# the request anyway, so the row's Contact field (which the server never held to the
+		# supplier) decides nothing.
+		row = self.doc.suppliers[0]
+		row.contact = "CONT-2"  # another supplier's contact
+		self.assertEqual(supplier.new_request_recipients(row), [USER])
+		self.assertNotIn(
+			"Portal Access Grant", ast.unparse(_functions("portals/supplier.py")["new_request_recipients"])
+		)
 
 	def test_never_through_a_contact_a_portal_account_made(self):
 		frappe_stub.state.tables["Contact"].append(
@@ -1194,16 +1255,10 @@ class TestNewRequestEmail(unittest.TestCase):
 		frappe_stub.state.tables["Dynamic Link"].append(
 			Dict(parent="CONT-EVIL", parenttype="Contact", link_doctype="Supplier", link_name="SUP-1")
 		)
-		row = self.doc.suppliers[0]
+		frappe_stub.state.tables["Portal Access Grant"].append(
+			Dict(contact="CONT-EVIL", user="other@valves.example", party_type="Supplier", party="SUP-1")
+		)
 		self.assertEqual(supplier.supplier_portal_accounts("SUP-1"), {USER})
-		row.contact = "CONT-EVIL"
-		self.assertEqual(supplier.new_request_recipients(row), [USER])  # falls back past it
-
-	def test_the_rows_contact_must_belong_to_the_rows_supplier(self):
-		# Review finding 6: the RFQ form filters the Contact field by supplier; the server does not.
-		row = self.doc.suppliers[0]  # SUP-1
-		row.contact = "CONT-2"  # Valve Co's contact
-		self.assertEqual(supplier.new_request_recipients(row), [USER])
 
 	def test_never_staff_or_a_disabled_account(self):
 		row = self.doc.suppliers[0]
@@ -1212,13 +1267,6 @@ class TestNewRequestEmail(unittest.TestCase):
 		self.assertEqual(supplier.new_request_recipients(row), [])
 		frappe_stub.state.users[USER] = {"user_type": "Website User", "enabled": 0}
 		self.assertEqual(supplier.new_request_recipients(row), [])
-
-	def test_an_address_erpnext_emails_itself_is_skipped(self):
-		row = self.doc.suppliers[0]
-		row.send_email = 1
-		self.assertEqual(supplier.new_request_recipients(row), [])
-		supplier.notify_new_request(self.doc)
-		self.assertEqual(self._recipients(), {("other@valves.example",)})
 
 	def test_it_never_stops_a_submit(self):
 		frappe_stub.state.sendmail_raises = True
@@ -1237,7 +1285,11 @@ class TestNewRequestEmail(unittest.TestCase):
 	def test_it_runs_on_submit(self):
 		doc_events = _hooks_literal("doc_events")
 		self.assertEqual(
-			doc_events[RFQ], {"on_submit": "erpnext_enhancements.portals.supplier.notify_new_request"}
+			doc_events[RFQ],
+			{
+				"validate": "erpnext_enhancements.portals.stock_endpoints.refuse_erpnext_supplier_emails",
+				"on_submit": "erpnext_enhancements.portals.supplier.notify_new_request",
+			},
 		)
 
 
@@ -1313,6 +1365,133 @@ class TestStockEndpoints(unittest.TestCase):
 		)
 
 
+class TestErpnextsOwnRfqEmailIsOff(unittest.TestCase):
+	"""S1 review A: ERPNext's RFQ email makes a password account and a Supplier.portal_users row, a
+	door around the Portal Access Grant. A ticked "Send Email" fails the save, and "Send Supplier
+	Emails" is refused for everyone."""
+
+	def setUp(self):
+		build_world(self)
+		self.doc = frappe_stub.state.docs[(RFQ, "RFQ-1")]
+		for idx, row in enumerate(self.doc.suppliers, start=1):
+			row.idx = idx
+
+	def test_a_ticked_send_email_fails_the_save(self):
+		stock_endpoints.refuse_erpnext_supplier_emails(self.doc)  # none ticked: fine
+		self.doc.suppliers[1].send_email = 1
+		with self.assertRaises(Thrown) as caught:
+			stock_endpoints.refuse_erpnext_supplier_emails(self.doc)
+		self.assertIn("Supplier row 2", str(caught.exception))
+		self.assertIn("Invite to supplier portal", str(caught.exception))
+
+	def test_send_supplier_emails_is_refused_for_everyone(self):
+		called = []
+		frappe_stub.state.attrs = {stock_endpoints.SEND_SUPPLIER_EMAILS: lambda name: called.append(name)}
+		for user in (USER, "buyer@sapphirefountains.com", "Administrator"):
+			frappe_stub.session = types.SimpleNamespace(user=user)
+			with self.subTest(user=user), self.assertRaises(Thrown):
+				stock_endpoints.send_supplier_emails("RFQ-1")
+		self.assertEqual(called, [])
+
+	def test_wired_and_sealed(self):
+		self.assertIn(stock_endpoints.SEND_SUPPLIER_EMAILS, stock_endpoints.ORIGINALS)
+		overrides = _hooks_literal("override_whitelisted_methods")
+		self.assertEqual(
+			overrides[stock_endpoints.SEND_SUPPLIER_EMAILS],
+			"erpnext_enhancements.portals.stock_endpoints.send_supplier_emails",
+		)
+		fn = _functions("portals/stock_endpoints.py")["send_supplier_emails"]
+		# erpnext v16.61.0: send_supplier_emails(rfq_name), @frappe.whitelist(methods=["POST"]).
+		self.assertEqual([a.arg for a in fn.args.args], ["rfq_name"])
+		self.assertEqual(_whitelist_kwargs(fn), {"methods": ["POST"]})
+
+
+class TestErpnextsWebsitePermissionRefusesPortalAccounts(unittest.TestCase):
+	"""S1 review A: ERPNext's print view and PDF for a portal user go through has_website_permission,
+	which frappe ANDs over every hook for the doctype."""
+
+	def setUp(self):
+		build_world(self)
+
+	def test_false_for_a_portal_account_true_for_everyone_else(self):
+		self.assertFalse(stock_endpoints.deny_portal_accounts(doc=None, ptype="read", user=USER))
+		for user in ("buyer@sapphirefountains.com", "Administrator", "Guest"):
+			with self.subTest(user=user):
+				self.assertTrue(
+					stock_endpoints.deny_portal_accounts(doc=None, ptype="read", user=user, verbose=False)
+				)
+		frappe_stub.session = types.SimpleNamespace(user=USER)
+		self.assertFalse(stock_endpoints.deny_portal_accounts())
+
+	def test_it_fails_closed(self):
+		real = stock_endpoints.is_portal_account
+
+		def broken(user=None):
+			raise RuntimeError("cache down")
+
+		stock_endpoints.is_portal_account = broken
+		try:
+			self.assertFalse(stock_endpoints.deny_portal_accounts(user="buyer@sapphirefountains.com"))
+		finally:
+			stock_endpoints.is_portal_account = real
+
+	def test_hooked_on_exactly_the_three_doctypes_erpnext_already_guards(self):
+		# Each of the three carries ERPNext's own website_list_for_contact hook at v16.61.0, so an AND
+		# with ours can only take access away. A doctype without one must never get ours: frappe
+		# treats "no hook" as False and "our hook only" as True for staff.
+		hooks = _hooks_literal("has_website_permission")
+		path = "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts"
+		for doctype in stock_endpoints.WEBSITE_PERMISSION_DOCTYPES:
+			with self.subTest(doctype=doctype):
+				self.assertEqual(hooks[doctype], path)
+		self.assertEqual(
+			set(stock_endpoints.WEBSITE_PERMISSION_DOCTYPES),
+			{"Supplier Quotation", "Purchase Order", "Purchase Invoice"},
+		)
+
+
+class TestAnswersClose(unittest.TestCase):
+	"""S1 review nit 1: a request takes answers until its latest needed-by date plus ANSWER_GRACE_DAYS."""
+
+	def setUp(self):
+		build_world(self)
+		# RFQ-2's lines were needed by 2026-11-01: closed since 2026-11-15 (today is 2026-12-01).
+		for row in frappe_stub.state.docs[(RFQ, "RFQ-2")]["items"]:
+			row["schedule_date"] = datetime.date(2026, 11, 1)
+		for row in frappe_stub.state.tables["Request for Quotation Item"]:
+			if row["parent"] == "RFQ-2":
+				row["schedule_date"] = datetime.date(2026, 11, 1)
+
+	def test_the_rule(self):
+		self.assertEqual(supplier.ANSWER_GRACE_DAYS, 14)
+		dates = [datetime.date(2026, 12, 10), datetime.date(2026, 12, 20)]
+		self.assertEqual(supplier.answers_close_on(dates), datetime.date(2027, 1, 3))
+		self.assertEqual(
+			supplier.answers_close_on([], datetime.date(2026, 12, 1)), datetime.date(2026, 12, 15)
+		)
+		self.assertIsNone(supplier.answers_close_on([None]))
+		self.assertTrue(supplier.answers_open(None))
+		self.assertTrue(supplier.answers_open(TODAY))
+		self.assertFalse(supplier.answers_open(TODAY - datetime.timedelta(days=1)))
+
+	def test_the_list_and_the_request_say_so(self):
+		rows, _more = supplier.list_requests(USER)
+		self.assertEqual({r.rfq: r.closed for r in rows}, {"RFQ-1": False, "RFQ-2": True})
+		self.assertEqual(next(r for r in rows if r.rfq == "RFQ-2").closes_on, datetime.date(2026, 11, 15))
+		detail = supplier.request_detail("RFQ-2", "SUP-1", USER)
+		self.assertTrue(detail.closed)
+		self.assertEqual(detail.closes_on, datetime.date(2026, 11, 15))
+		self.assertFalse(supplier.request_detail("RFQ-1", "SUP-1", USER).closed)
+
+	def test_the_endpoint_refuses_after_it(self):
+		frappe_stub.session = types.SimpleNamespace(user=USER)
+		with self.assertRaises(Thrown) as caught:
+			supplier.answer_request("RFQ-2", "SUP-1", json.dumps(answer_lines("RFQ-2")))
+		self.assertIn("closed for answers on 2026-11-15", str(caught.exception))
+		self.assertEqual(frappe_stub.state.inserted, [])
+		self.assertEqual(frappe_stub.state.sql, [])  # refused before the lock
+
+
 class TestRouteGuardStillClosesTheStockSupplierPages(unittest.TestCase):
 	def test_closed(self):
 		# ERPNext v16.61.0 endpoints behind /rfq, /rfq/X, /supplier-quotations, /purchase-orders,
@@ -1367,8 +1546,8 @@ class TestSupplierInvite(unittest.TestCase):
 		self.granted = []
 		self._real_grant = access.grant_portal_access
 
-		def grant(contact, source):
-			self.granted.append((contact, source))
+		def grant(contact, source, parties=None, email=None):
+			self.granted.append((contact, source, parties, email))
 			return USER
 
 		access.grant_portal_access = grant
@@ -1390,7 +1569,7 @@ class TestSupplierInvite(unittest.TestCase):
 		)
 		result = invite.invite_contact("CONT-1")
 		self.assertEqual(result["suppliers"], ["Pump Co"])
-		self.assertEqual(self.granted, [("CONT-1", "Supplier Invite")])
+		self.assertEqual(self.granted, [("CONT-1", "Supplier Invite", [("Supplier", "SUP-1")], USER)])
 		(mail,) = frappe_stub.state.sent
 		self.assertEqual(mail["message"]["context"]["account_url"], "https://erp.example.com/supplier")
 		self.assertEqual(mail["message"]["eyebrow"], "Supplier portal")
@@ -1421,7 +1600,10 @@ class TestSupplierInvite(unittest.TestCase):
 		invite.invite_contact("CONT-1")
 		self.assertEqual(
 			self.granted,
-			[("CONT-1", "Invite")],  # one grant; it gives both roles from the links
+			[
+				("CONT-1", "Invite", [("Customer", "CUST-1")], USER),
+				("CONT-1", "Supplier Invite", [("Supplier", "SUP-1")], USER),
+			],
 		)
 		(mail,) = frappe_stub.state.sent
 		self.assertEqual(mail["message"]["context"]["account_url"], "https://erp.example.com/my-account")
@@ -1494,7 +1676,12 @@ class TestTheGrantForASupplierContact(unittest.TestCase):
 		frappe_stub.state.docs[("Contact", "CONT-1")] = self.contact
 
 	def test_a_new_supplier_account(self):
-		self.assertEqual(access.grant_portal_access("CONT-1", "Supplier Invite"), USER)
+		self.assertEqual(
+			access.grant_portal_access(
+				"CONT-1", "Supplier Invite", parties=[("Supplier", "SUP-1")], email=USER
+			),
+			USER,
+		)
 		user, grant = frappe_stub.state.made
 		self.assertEqual(user["user_type"], "Website User")
 		self.assertEqual(user["roles"], [{"role": "Supplier"}])
@@ -1504,8 +1691,15 @@ class TestTheGrantForASupplierContact(unittest.TestCase):
 			(grant["doctype"], grant["contact"], grant["user"]), ("Portal Access Grant", "CONT-1", USER)
 		)
 		self.assertEqual(grant["source"], "Supplier Invite")
+		self.assertEqual((grant["party_type"], grant["party"]), ("Supplier", "SUP-1"))
 		self.assertEqual(self.contact.user, USER)
 		self.assertTrue(self.contact.flags.portal_access_grant)
+
+	def test_never_a_supplier_the_contact_does_not_link(self):
+		self.assertIsNone(
+			access.grant_portal_access("CONT-1", "Supplier Invite", parties=[("Supplier", "SUP-2")])
+		)
+		self.assertEqual(frappe_stub.state.made, [])
 
 	def test_the_source_is_known_to_the_code_and_the_doctype(self):
 		self.assertIn("Supplier Invite", access.SOURCES)
@@ -1513,12 +1707,18 @@ class TestTheGrantForASupplierContact(unittest.TestCase):
 		source = next(f for f in doc["fields"] if f["fieldname"] == "source")
 		self.assertEqual(source["options"].split("\n"), list(access.SOURCES))
 		# A DocType JSON whose modified is not newer than the site's row is skipped by the importer.
-		self.assertGreater(doc["modified"], "2026-12-01 14:00:00.000000")
+		self.assertGreater(doc["modified"], "2026-12-01 16:00:00.000000")
 
 	def test_the_invite_uses_it_with_a_literal_source(self):
 		fn = ast.unparse(_functions("portals/invite.py")["invite_contact"])
-		self.assertIn("grant_portal_access(details.contact, 'Invite')", fn)
-		self.assertIn("grant_portal_access(details.contact, 'Supplier Invite')", fn)
+		self.assertIn(
+			"grant_portal_access(details.contact, 'Invite', parties=[('Customer', c) for c in details.customers], email=details.email)",
+			fn,
+		)
+		self.assertIn(
+			"grant_portal_access(details.contact, 'Supplier Invite', parties=[('Supplier', s) for s in details.suppliers], email=details.email)",
+			fn,
+		)
 		self.assertNotIn("ensure_portal_user", fn)
 
 
@@ -1609,7 +1809,7 @@ class TestTemplate(unittest.TestCase):
 		base.update(context)
 		return env.get_template("supplier").render(**base)
 
-	def _detail(self, value, answered=False):
+	def _detail(self, value, answered=False, closed=False):
 		line = Dict(
 			row=value,
 			item_code=value,
@@ -1633,6 +1833,8 @@ class TestTemplate(unittest.TestCase):
 			lines=[line, Dict(line)],
 			answered=answered,
 			answered_on=value if answered else None,
+			closes_on=value,
+			closed=closed,
 		)
 
 	def test_hostile_values_are_escaped_everywhere(self):
@@ -1660,6 +1862,15 @@ class TestTemplate(unittest.TestCase):
 	def test_the_csrf_token_is_json_encoded(self):
 		html = self._render(detail=self._detail("RFQ-1"))
 		self.assertIn('const csrf = "tok\\u003c/script\\u003e";', html)
+
+	def test_a_closed_request_shows_a_note_and_no_form(self):
+		html = self._render(detail=self._detail("RFQ-1", closed=True))
+		self.assertNotIn('id="sf-rfq-answer"', html)
+		self.assertIn("This request closed for answers on", html)
+		row = Dict(
+			rfq="R", supplier="S", supplier_name="S", sent=None, needed_by=None, answered=False, closed=True
+		)
+		self.assertIn(">Closed<", self._render(requests=[row]))
 
 	def test_the_form_shows_only_on_an_open_request(self):
 		self.assertIn('id="sf-rfq-answer"', self._render(detail=self._detail("RFQ-1")))

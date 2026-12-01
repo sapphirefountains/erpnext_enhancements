@@ -823,8 +823,12 @@ class TestLeaderboardsNeverMix(unittest.TestCase):
 		# (portals.parties.granted_users): both clients were given access the normal way.
 		_table("Portal Access Grant").extend(
 			[
-				_Dict(name="PAG-1", contact="CON-1", user="client@example.com"),
-				_Dict(name="PAG-2", contact="CON-2", user="rival@example.com"),
+				_Dict(
+					name="PAG-1", contact="CON-1", user="client@example.com", party_type="Customer", party="CUST-0001"
+				),
+				_Dict(
+					name="PAG-2", contact="CON-2", user="rival@example.com", party_type="Customer", party="CUST-0002"
+				),
 			]
 		)
 		_table("Dynamic Link").extend(

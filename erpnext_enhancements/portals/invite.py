@@ -6,11 +6,11 @@
 A staff member presses **Invite to customer portal** on a Contact (Nik's pick 2026-12-01), or
 **Invite to supplier portal** on one linked to a Supplier (portals S1), or **Invite to portal** on one
 linked to both. That makes (or reuses) the person's portal account and gives it access through this
-Contact, with a Portal Access Grant (``portals.access.grant_portal_access``: a Website User holding
-only its party roles, Customer and/or Supplier, no welcome email, the Contact bound), and emails them
-an invitation from the shared email shell. Before this, a customer got an account only by signing an
-events agreement, and a supplier only through ERPNext's RFQ email, which sends a set-your-password
-link.
+Contact, with Portal Access Grants (``portals.access.grant_portal_access``: a Website User holding only
+its party roles, no welcome email, the Contact bound): one grant per Customer, source ``Invite``, and
+one per Supplier, source ``Supplier Invite``. Then it emails an invitation from the shared email shell.
+Before this, a customer got an account only by signing an events agreement, and a supplier only
+through ERPNext's RFQ email, which sends a set-your-password link.
 
 Every refusal is a rule, checked on the server whatever the form showed:
 
@@ -42,8 +42,9 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import get_url, validate_email_address
 
+from erpnext_enhancements.portals.access import contact_email, contacts_with_email
 from erpnext_enhancements.portals.customer import get_settings
-from erpnext_enhancements.portals.parties import contacts_for_user, linked, untrusted_owners
+from erpnext_enhancements.portals.parties import parties_for_user, untrusted_owners
 
 #: Staff roles that may invite a customer's contact once invitations are open.
 CUSTOMER_INVITE_ROLES = frozenset({"System Manager", "Sales Manager", "Accounts Manager"})
@@ -51,10 +52,10 @@ CUSTOMER_INVITE_ROLES = frozenset({"System Manager", "Sales Manager", "Accounts 
 SUPPLIER_INVITE_ROLES = frozenset({"System Manager", "Purchase Manager", "Accounts Manager"})
 #: Everyone who may press the button for some contact. The form shows it only to these.
 INVITE_ROLES = CUSTOMER_INVITE_ROLES | SUPPLIER_INVITE_ROLES
+SUPPLIER_PATH = "/supplier"
 
 TEMPLATE = "erpnext_enhancements/templates/emails/portals/invite.html"
 ACCOUNT_PATH = "/my-account"
-SUPPLIER_PATH = "/supplier"
 
 
 def _require_inviter():
@@ -118,7 +119,9 @@ def check_invite(contact_name):
 	_require_inviter()
 	frappe.has_permission("Contact", "write", doc=contact_name, throw=True)
 	contact = frappe.get_doc("Contact", contact_name)
-	email = (contact.get("email_id") or "").strip().lower()
+	# The Contact's own address: email_id, else the older custom_email, where most of the customer list
+	# keeps it (portals.access.contact_email).
+	email = contact_email(contact)
 	customers = _linked_customers(contact)
 	suppliers = _linked_suppliers(contact)
 	details = frappe._dict(
@@ -160,17 +163,15 @@ def check_invite(contact_name):
 
 	# frappe binds a Contact's blank user to the User with this email. With the email on two Contacts
 	# the account could end up on the other one too, so the person merges them first.
-	holders = set(
-		frappe.get_all("Contact Email", filters={"email_id": email, "parenttype": "Contact"}, pluck="parent")
-	)
+	holders = contacts_with_email(email)
 	if holders - {contact.name}:
 		return _(
 			"{0} is on more than one contact. Merge the contacts first, so the account belongs to one person."
 		).format(email), details
 	if contact.name not in holders:
-		return _("{0} is not in this contact's email list. Add it there and save the contact first.").format(
-			email
-		), details
+		return _(
+			"{0} is not saved on this contact. Add it to the contact's email list and save the contact first."
+		).format(email), details
 
 	existing = frappe.db.get_value("User", email, ["name", "user_type", "enabled"], as_dict=True)
 	if existing and existing.user_type != "Website User":
@@ -186,12 +187,11 @@ def check_invite(contact_name):
 
 	details.user = existing.name if existing else None
 	if details.user:
-		# An account that already signs in sees its other Contacts' customers and suppliers too; say
-		# so before anything is sent.
-		others = contacts_for_user(details.user)
-		shown = list(dict.fromkeys(customers + linked(others)))
+		# An account that already signs in keeps the customers and suppliers it was granted through
+		# other Contacts; say so before anything is sent.
+		shown = list(dict.fromkeys(customers + parties_for_user(details.user)))
 		details.customer_names = _names("Customer", "customer_name", shown)
-		shown = list(dict.fromkeys(suppliers + linked(others, "Supplier")))
+		shown = list(dict.fromkeys(suppliers + parties_for_user(details.user, "Supplier")))
 		details.supplier_names = _names("Supplier", "supplier_name", shown)
 	return "", details
 
@@ -221,14 +221,29 @@ def invite_contact(contact):
 	from erpnext_enhancements.portals.access import grant_portal_access
 
 	doc = frappe.get_doc("Contact", details.contact)
-	# One grant either way; it gives the roles the Contact's links call for (Customer, Supplier). The
-	# source only records which button made it.
+	# One grant per Customer and one per Supplier the confirmation listed for this Contact, and only
+	# for this address. A supplier's grants name the Supplier (source "Supplier Invite"), so the
+	# supplier page follows a supplier grant and never a customer's. A refusal throws, and the throw
+	# rolls back any grant made before it.
+	user = None
 	if details.customers:
-		user = grant_portal_access(details.contact, "Invite")
-	else:
-		user = grant_portal_access(details.contact, "Supplier Invite")
-	if not user:
-		frappe.throw(_("The portal account could not be made for {0}.").format(details.email))
+		user = grant_portal_access(
+			details.contact,
+			"Invite",
+			parties=[("Customer", c) for c in details.customers],
+			email=details.email,
+		)
+		if not user:
+			frappe.throw(_("The portal account could not be made for {0}.").format(details.email))
+	if details.suppliers:
+		user = grant_portal_access(
+			details.contact,
+			"Supplier Invite",
+			parties=[("Supplier", s) for s in details.suppliers],
+			email=details.email,
+		)
+		if not user:
+			frappe.throw(_("The portal account could not be made for {0}.").format(details.email))
 
 	from erpnext_enhancements import email_style
 
