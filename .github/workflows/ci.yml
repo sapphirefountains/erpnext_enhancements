@@ -1011,6 +1011,15 @@ jobs:
       # and certify refusing with every reason at once.
       - name: Schedule of values and pay application controllers (frappe stub)
         run: python -m unittest erpnext_enhancements.tests.test_billing_controllers -v
+      # Estimating B8, a certified pay application as a draft Sales Invoice (its own step: it installs its own
+      # frappe stub). A five-application job priced by the real engine, first, later, short-certified,
+      # partial release, pure release and final, each invoice billing the amount certified to the cent (a short
+      # one at the same fraction per line and retainage row, the rest carried to the next application, also
+      # across two short ones in a row); then the glue: the switch off does nothing, an unset or unusable
+      # Retainage Receivable account never stops a certify, no tax template, a mismatch refused and rolled
+      # back, a draft invoice deleted on cancel and a submitted one refusing it.
+      - name: Pay application Sales Invoice (frappe stub)
+        run: python -m unittest erpnext_enhancements.tests.test_pay_app_invoice -v
       # The three progress-billing reports (B9 follow-up): which rows Retainage Held, Pay Applications
       # Outstanding and Billed vs Scheduled show, in whole cents; every role on a report may run a report
       # on its reference doctype and read every doctype it reads; and every field the reports read is
@@ -1023,6 +1032,13 @@ jobs:
       # the chrome pass; and the portal spreadsheet's rows in portal column order.
       - name: Pay application print formats and portal spreadsheet (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_pay_app_print -v
+      # Percent-complete accounting: the EAC and its revisions, percent complete / earned revenue /
+      # over- and under-billing / margin to the cent, EAC 0 and "no cost recorded" never reading as 0%
+      # complete, the coverage line, the month-end journal-entry pairs and their reversal, the switch off
+      # and unset accounts refused, and the cost wall (EAC doctype, report roles, permlevel-0 reads). Its
+      # own step: it installs a frappe stub for the entry endpoint and the EAC controller.
+      - name: Percent-complete accounting (frappe stub)
+        run: python -m unittest erpnext_enhancements.tests.test_wip_accounting -v
       # The browser twin of the pricing engine under node, against the same cases as the Python step,
       # plus the editor's phase labels equal to the server's, the form script's required editor level
       # equal to the bundle's VERSION (a tab open across a deploy draws "reload" instead of throwing),
@@ -2525,7 +2541,7 @@ jobs:
           python -m pip install "PyYAML~=6.0.2" redis==8.1.0
           python -m pip install --target "$REDIS_CLIENT_AT_FRAPPE_PIN" "redis~=7.1.0"
           python -m unittest erpnext_enhancements.tests.test_pre_migrate_backup -v
-      # The automatic Frappe/ERPNext update (v1.859.0): infra/upstream_auto.py, which a Cloud
+      # The automatic Frappe/ERPNext update (v1.864.0): infra/upstream_auto.py, which a Cloud
       # Scheduler job runs on Monday to Thursday nights to install soaked releases, test VM then
       # production, through infra/bench_update.sh upstream. Nothing else runs it before a merge
       # puts it in charge of production's upgrades, so this holds the release picker (published
@@ -2542,13 +2558,26 @@ jobs:
         run: |
           python -m pip install "PyYAML~=6.0.2"
           python -m unittest erpnext_enhancements.tests.test_upstream_auto -v
-      # Platform Updates (v1.859.0), the ERPNext half of the same automation: the schema (statuses
+      # Platform Updates (v1.864.0), the ERPNext half of the same automation: the schema (statuses
       # equal to the rules' and the script's, every field a run writes, the settings shipping off
       # with Nik's picks, System Manager only), the record rules, the agent `bench execute` runs
       # (one record per release pair, one email per move, never raising) and the three POST-only
       # buttons. Own step: installs a frappe stub in setUpModule.
       - name: Platform Updates records and buttons (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_platform_updates -v
+      # TEST as an isolated copy of production (v1.862.0). TEST is rebuilt from prod's disk
+      # snapshots, so it boots with prod's scheduler and credentials; a Spot preemption had
+      # deleted the old one (termination_action DELETE). infra/isolate_test_copy.py switches
+      # every integration off and deletes the stored secrets. Nothing runs it before a person
+      # does, on the copy, so this holds its lists against every DocType's JSON (a renamed field
+      # fails here, not on the VM), fails on any app Single with a Password field the script
+      # neither clears nor keeps for a reason, and runs it end to end against a fake site,
+      # including its refusal on any machine but the test VM. It also runs the startup script's
+      # bench-hold block with a stub curl and systemctl, and pins the Terraform: the egress
+      # lockdown exists only in the test state, the VM waits for it, and nothing says DELETE.
+      # Standard library only; its own step because it shells out.
+      - name: TEST copy isolation (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_isolate_test_copy -v
       # Frappe v16 force-downloads FOUR extensions from /private/files/ and serves everything
       # else inline; frappe's own develop branch widened that list to fourteen. The seven in
       # the gap (.xhtml .svgz .shtml .mhtml .xsl .xslt .swf) are served from OUR origin with a
@@ -4105,6 +4134,26 @@ jobs:
       # unittest, with its own frappe stub installed in setUpModule, so its own step.
       - name: Purchase Order Update Items line project (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_po_line_project -v
+      # ER-2026-1360779 (v1.860.0): changing a submitted order's rate and warehouse. Fails the build if a
+      # received line can move (its goods are already in the old place), a billed line can be repriced, a
+      # rate that differs from a submitted receipt gets through while Buying Settings stop a mismatched
+      # invoice (that receipt could never be billed again), an Overhead line can be put on the Project
+      # Shelf or into one of its bays, a change from a stale dialog writes over somebody else's, the Error
+      # Log row is lost to the refusal's rollback (no defer_insert), the form's onload hook can raise
+      # (the order would not open), any refusal still writes something, a move recounts the Bin at only
+      # ONE of the two places
+      # (the old place keeps the order's quantity forever), a rate skips ERPNext's own Update Items or
+      # sends fewer lines than the order holds (a line left out is DELETED), or an unexpected error
+      # reaches the person as a traceback. unittest, with its own frappe and erpnext stubs, so its own step.
+      - name: Purchase Order rate and warehouse after submit (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_po_line_edit -v
+      # The same feature's dialog, the REAL public/js/po_line_edit.js under node against a stubbed Desk.
+      # Fails the build if a locked field (billed rate, received warehouse) is offered as editable or a
+      # change to one is sent, unchanged lines are sent, a negative rate or a cleared warehouse is sent,
+      # the button shows on a closed, canceled or unwritable order or on one where no line can change,
+      # a change goes without the line's stamp, or a refusal is drawn unescaped.
+      - name: Purchase Order rate and warehouse dialog (bench-free, node)
+        run: node scripts/test_po_line_edit.js
       # The guard that found both of the above: every bench-free suite must be named
       # in this file. A suite absent from it is not skipped, it is INVISIBLE -- and
       # the existing in-file "am I wired into CI" idiom cannot catch that, because a
@@ -4625,6 +4674,17 @@ jobs:
       # run on test_project_shelf's frappe stub (reused, so its own step). unittest classes.
       - name: The Project Shelf's counts name their jobs (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_project_shelf_counts -v
+      # The Project Shelf is a set of locations (v1.856.0, TASK-2026-03331): the setting's warehouse, every
+      # Warehouse ticked Project Shelf, and every location under a ticked group (production's bays under Project
+      # Shelf 1 and 2). If this fails, a bay could be offered as an item's bin, its stock could count as the shop's,
+      # a count there could name no job, a move between two bays could change whose the parts are or be refused
+      # for want of a job, a job's share or cap could be read from one bay instead of the whole shelf, a tick on
+      # the top of the tree could take the shop's stock off its books, or the patch could tick over a removed tick,
+      # write anything but the tick, or abort the deploy. project_shelf_rules.py runs directly; project_shelf.py,
+      # bin_assignments.py, api/stock_scan.py and the patch run on test_project_shelf's frappe stub (reused, so its
+      # own step). unittest classes.
+      - name: The Project Shelf's locations (the bays) (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_project_shelf_locations -v
       # The Inventory Room swap (v1.823.0, patches/swap_inventory_room_names.py, the owner's 2026-11-17 decision): the leaf
       # Inventory Room becomes Receiving, then the group Inventory becomes Inventory Room. If this fails, the group could be
       # renamed while the room still held its name (two warehouses merged, or the room's stock, defaults and filters landing

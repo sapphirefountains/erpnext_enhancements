@@ -31,13 +31,21 @@ ${spot_vm_name}:
   tags: ${vm_network_tags}
   service_account:
     auto_create: true
-#%{ if enable_startup_script }
+#%{ if enable_startup_script || bench_hold }
   metadata:
+    #%{ if bench_hold }
+    # Read by startup_script.sh on every boot: keep the bench stopped (test_vm_isolation).
+    bench-hold: "true"
+    #%{ endif }
+    #%{ if enable_startup_script }
     startup-script: |
 ${startup_script}
+    #%{ endif }
 #%{ endif }
   labels: ${spot_vm_labels_json}
-  termination_action: "DELETE"
+  # STOP keeps a preempted instance (TERMINATED, restartable); DELETE removed it outright,
+  # which is how the test VM went missing in 2026. Ignored for a STANDARD VM.
+  termination_action: "${spot_vm_termination_action}"
   #%{ if enable_spot_vm_snapshot_schedule }
   snapshot_schedules:
     daily-snapshots:
