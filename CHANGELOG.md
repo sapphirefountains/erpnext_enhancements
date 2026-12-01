@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.857.0] - 2026-12-01
+## [1.863.0] - 2026-12-01
 
 ### Added
 
@@ -120,6 +120,227 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The CPA gate.** The CPA confirms the method, the three accounts and the first month's figures
   from the WIP Schedule before the first close. This release does not turn the switch on anywhere,
   and no patch or fixture touches the settings.
+
+## [1.861.0] - 2026-12-01
+
+### Added
+
+- **Estimating B8: a certified Pay Application becomes a draft Sales Invoice.** Behind a new switch,
+  **Progress Billing Settings** `progress_billing_enabled`, which ships **off**: until someone ticks
+  it, certifying does exactly what it did before. The arithmetic is `estimating/invoice_math.py`
+  (no frappe), the document is built by `estimating/invoicing.py`.
+  - **The switch needs the CPA's confirmation first.** Turning it on settles that progress invoices
+    carry no sales tax, which is WI-036's open question, so the settings refuse the switch until
+    **Confirmed By**, **Confirmed On** and **What Was Confirmed** are all filled (the same CPA
+    Confirmation fields as WIP Accounting Settings). The invoice code holds the same rule for a value
+    written any other way.
+  - **The invoice is gross, with retainage to its own account** (the 2026-11-04 concept page). One
+    line per schedule-of-values line that moved, on the EST-SCOPE item at qty 1: G now less G on the
+    previous application, which is this period's work plus the change in stored material, into
+    income. A line whose work went down is a negative line. Then up to two `Actual` charge rows
+    against the **Retainage Receivable** account: the change in retainage held (negative when it
+    grows, work and stored together) and any retainage this application releases (positive). On a
+    pure Retainage Release application the invoice is one 0-rate line plus the release row, so its
+    total is the release; a Final application's carries the last work and everything still held.
+  - **It bills the amount certified**: Nik's call, 2026-12-01 ("Only the certified"). Certified in full, that
+    is G702 line 8 exactly. **Certified short**, each of the application's own lines and retainage
+    rows is billed at the same fraction, in whole cents with the largest remainder, so the invoice is
+    the amount certified to the cent and the retainage on the uncertified part is not booked either.
+    The rest of each line and row is carried to the next application: line 7 sums what was certified,
+    so the next line 8 includes the shortfall, and the next invoice bills its own components plus the
+    carried ones, at whatever fraction it is certified for. A Final application must be certified in
+    full, so it clears whatever is carried. The carried amounts are not stored: `invoicing.plan_for`
+    walks back the chain while a line 7 is short of the previous line 6, then plans forward. So
+    across a job the invoices add up to line 7 of the next application (everything certified), and
+    to line 6 once the job is billed out; the WIP Schedule's billed-by-invoice figure (#1532) is the
+    gross certified. Checked in cents before the insert and again after it: the components against
+    line 8, the carried amounts against line 7, the invoice against the amount certified. Any
+    difference refuses the invoice.
+  - **A draft, for accounting to review and submit.** It links back both ways: the application's new
+    read-only `sales_invoice`, and the invoice's `project` plus a new read-only Link
+    `custom_pay_application` (fixtures, `no_copy`: a return or a duplicate never carries it; an
+    amendment of the invoice gets it back in Sales Invoice `before_insert`, because the WIP Schedule
+    counts billed by this link, and a return never counts as the application's invoice).
+    Remarks name the application, its number and period, and any shortfall.
+  - **Dated the day the application's period ends**, so the revenue lands in the month the WIP
+    Schedule (#1532) counts it billed: a November application certified on December 5 is November
+    revenue. When that day is closed to Sales Invoices it is dated today and the remarks say why.
+    "Closed" is judged **for the strictest user**, since one person certifies and another submits:
+    no fiscal year or a Period Closing Voucher (ERPNext's own validators, called; their red messages
+    are dropped, since a refusal is an answer there), the company's frozen-till date or a closed
+    Accounting Period for Sales Invoice (read directly, because ERPNext's checks wave through a user
+    with the exempt role), or **a month that already has its percent-complete Journal Entry** (#1532's
+    month-end entry, Reference Number `WIP-YYYY-MM`, not canceled), so an invoice never lands in a
+    month whose WIP entry did not see it. `set_posting_time` is set, or ERPNext's
+    `validate_posting_time` dates every invoice today.
+  - **Certifying never fails because of the invoice.** An unset or unusable Retainage Receivable
+    account, a negative total, a total that disagrees with the G702, or anything ERPNext refuses
+    leaves the application certified, says why on screen and on its timeline, and leaves nothing
+    half-written (the attempt runs in a savepoint). **Create > Sales Invoice** on a certified
+    application makes it later (it checks the user's own Sales Invoice permissions; the automatic
+    one is the certification's consequence and does not). A second live invoice is refused by name.
+  - **Canceling the invoice is never blocked by its application.** frappe refuses to cancel a
+    document while a *submitted* one links to it (`check_no_back_links_exist`, v16.61.0), and the
+    certified application links to its invoice, so without this a progress invoice could never be
+    canceled, amended or re-made, and its application never canceled. A Sales Invoice `on_cancel`
+    hook adds Pay Application to `ignore_linked_doctypes` (ERPNext sets that tuple in its own
+    `on_cancel`, just before), and the Sales Invoice form script adds it to
+    `ignore_doctypes_on_cancel_all`, so the Desk's Cancel All dialog leaves the application alone.
+    The Sales Invoice `doctype_js` entry becomes a list, keeping the Stripe pay button.
+  - **Canceling the application** deletes its invoice while that is a draft (the application's Link
+    is cleared first, or `delete_doc`'s link check would refuse it), and is refused, naming the
+    invoice, once accounting has submitted it, until accounting cancels the invoice (a credit note
+    leaves it submitted). The lookup of the link column runs on every cancel, so it is guarded by
+    `has_column`. **Make Sales Invoice** reads the application and its invoice with row locks, by
+    name, so two people pressing it at once make one invoice. Deleting the draft invoice by hand clears the
+    application's Link too (Sales Invoice `on_trash`), so another can be made.
+  - **The Retainage Receivable account is picked by hand, never created.** Prod has one receivable
+    account and no retainage account; finance creates it. It must be an Asset ledger account of the
+    invoice's company with **no account type**: ERPNext demands a Customer on every GL row against a
+    Receivable account (GL Entry, read at v16.61.0), and a charge row carries none, so a
+    Receivable-typed account would make every invoice unsubmittable. The settings form refuses one.
+  - **No sales tax.** WI-036 (the CPA's confirmation) is open, and build work bears no invoice tax:
+    use tax is a cost inside the estimate. No template and no rows but retainage; ERPNext copies a
+    customer's template into `taxes_and_charges` during validate, so it is cleared again after the
+    insert.
+  - **Prices are ours, to the cent:** `ignore_pricing_rule`, each line's `price_list_rate` equal to
+    its rate (ERPNext reprices a 0 or falsy rate from the list), the 0 EST-SCOPE list price held on
+    the invoice's price list before the insert (prod auto-inserts a missing Item Price from the first
+    rate it sees), and `disable_rounded_total`, so the total is never rounded to a whole dollar.
+  - **No QuickBooks push.** Billing is contained in ERPNext; QuickBooks is being retired. This
+    supersedes the 2026-09 B8 design (TASK-2026-02072), which had a sales-tax row and a QuickBooks
+    guard.
+  - **On deploy:** `bench migrate` adds the Single, the application's field and the invoice's Link.
+    No patch: the Single is new, so it has no stored row to backfill, and an unsaved Single reads
+    the switch as 0. Nothing changes until finance creates the account, picks it, and ticks the
+    switch.
+  - Tests: `tests/test_pay_app_invoice.py` (its own CI step; frappe stub) prices a five-application
+    job with the real engine (first, later, short-certified, partial release, pure release, final)
+    and holds every invoice to its G702 to the cent, then runs the glue: switch off, unset and
+    unusable accounts, the draft without tax, a refused mismatch rolled back, and the cancel guard.
+## [1.860.0] - 2026-12-01
+
+### Added
+
+- **A submitted Purchase Order's line price and target warehouse can be changed without canceling
+  and amending it** (ER-2026-1360779, TASK-2026-03329 and TASK-2026-03330). Parker asked for this:
+  once an order was submitted he could not correct a cost he had forgotten to update, or a line sent
+  to the wrong receiving warehouse. A **Change Price or Warehouse** button on the submitted order opens
+  one dialog with every line's Rate and Warehouse. A field that can't change is read-only, and the
+  reason is shown under it. Only the lines that changed are sent to
+  `api/po_line_edit.update_lines` (POST). The order then reloads with the new rate, warehouse and
+  total, and with an Info comment naming who changed which line from what to what. Info, so its
+  author can neither edit nor delete it.
+  - **What ERPNext already did, read at erpnext v16.61.0 (prod's version).** Its *Update Items*
+    (`accounts_controller.update_child_qty_rate`) changes a submitted order's rate, qty, unit and
+    Required By. It refuses an order that is Closed, On Hold or Delivered, and a rate that would
+    leave a line below what is already billed. It **never changes an existing line's warehouse**:
+    it sets one only on a line it adds. And its button disappears once the order is fully received
+    (`per_received < 100`), which on prod is 182 of the 191 submitted orders that are not Closed. That is why Parker
+    found nothing to edit.
+  - **A rate goes through ERPNext's own Update Items**, the way the receiving screens already price
+    an order (`receipt_price.price_order_lines`). Every line is sent as it is except the new rates,
+    because Update Items deletes a line it is not sent. So ERPNext recalculates the line, taxes,
+    totals, payment schedule and last purchase rate, and runs its own checks.
+  - **A warehouse is this app's own write**, because Update Items cannot do it. The new place is
+    checked with ERPNext's own validators (company, disabled, group). The order is then saved the way
+    Update Items saves it (`flags.ignore_validate_update_after_submit`, then `save()`), and Frappe
+    records the old and new warehouse in a Version row. The Bins are recounted with ERPNext's own
+    functions at **both** places: `PurchaseOrder.update_ordered_qty` for the new one, and
+    `stock_balance.get_ordered_qty` + `update_bin_qty` for the old one. The order's own method only
+    walks the places its lines are in now, so without the second call the old warehouse would keep
+    the order's quantity as "ordered" for good. A Material Request's figures don't move: ERPNext
+    counts what is still requested at the request's own warehouse.
+  - **Both writes fire this app's after-submit gates**, the approval threshold (WI-013) and the
+    requester separation (WI-066), because both end in the order's own save. The separation gate's
+    refusal is asked early and said for this dialog. Both gates are switched off on prod today
+    (`po_approval_threshold` 0, `po_sod_enforcement_enabled` 0).
+    - **Worth knowing before the threshold is switched on.** The threshold gate refuses *any*
+      after-submit save of an order above the threshold by someone without PO Approver, including a
+      warehouse move that leaves the total where it was. Its words then say "This change would leave
+      the Purchase Order total above the approval threshold", which is true of the order and odd for
+      a move. Seen on the local bench. Left as it is: whether a move that changes no money should pass
+      a spend control is the owner's call, not this change's.
+  - **What is refused, and why.** Any refusal refuses the whole request. One message names every
+    line and its reason, and nothing is written.
+    - **The order:** a draft (edit it on the form), a canceled order, and one that is Closed, On Hold,
+      Delivered or Completed.
+    - **The person:** without write on the order, which is what Update Items asks. On prod that is the
+      PO Creator role only.
+    - **A rate on a billed line** (`billed_amt` above 0). ERPNext would allow a raise; a billed price
+      is the invoice's to correct.
+    - **A rate that would leave a submitted receipt unbillable.** This is new, and not in the Task's
+      text. Prod keeps the same rate from order to receipt to invoice and **stops** on a mismatch
+      (Buying Settings: `maintain_same_rate` 1, action Stop, no override role). An invoice made from a
+      receipt is checked against both the order line and the receipt line
+      (`purchase_invoice.validate_with_previous_doc`). So once the order's rate differs from a
+      submitted receipt's by ERPNext's own tolerance (0.01), no invoice for that receipt can ever be
+      submitted. ERPNext's Update Items does not check this. The refusal names the receipt and its
+      rate, and says how: cancel the receipt, change the rate, receive it again. It reads Buying
+      Settings each time. With the check off or set to Warn, or for a person holding the override
+      role, a received line's rate changes as ERPNext allows. Return receipts don't count.
+      Nik chose on 2026-12-01 to keep this refusal rather than allow the change with a warning,
+      because the receipt could not be invoiced in ERPNext after the January 1 go-live.
+    - **A warehouse on a received line** (received or returned quantity above 0). The goods are
+      already in the old place; move them with a stock transfer.
+    - **A warehouse on a drop-shipped line** (none is used) **or on a subcontracted order** (its raw
+      materials are reserved by warehouse).
+    - **A warehouse that doesn't exist**, belongs to another company, is a group, or is disabled.
+    - **An Overhead line moved onto the Project Shelf**, any of its locations. Since v1.856.0 that
+      includes the PS1/PS2 bays (`project_shelf.warehouses`, read once per request). Before that
+      release only the receiving shelf (`warehouse()`) exists, and the check falls back to it. This
+      is the one place this app never lets an Overhead line sit
+      (`project_shelf_rules.overhead_on_shelf`). A job's line may go anywhere, including the shelf.
+    - **A change made from a dialog that is out of date.** Each change carries the line's `modified`
+      as the dialog read it. Frappe stamps every line of an order whenever the order is saved, and a
+      receipt stamps the line it receives. So a stamp that moved means somebody saved the order or
+      received against it since the dialog opened, and the request is refused rather than written
+      over their change.
+  - **Refusals are words, never a traceback.** ERPNext's and the gates' own refusals reach the person
+    as they word them. Anything else is logged ("Purchase Order line change failed") and becomes one
+    sentence. The log is written with `defer_insert` (queued in Redis, written by the scheduler),
+    because the refusal rolls the request's transaction back and a plainly inserted Error Log row would
+    go with it. The comment is written last in the same request, so a refusal leaves no comment
+    behind.
+  - **The button shows only where a line can still change.** On prod 182 of 189 open orders are fully
+    received, and with a received line's price locked every field of such an order is too. A
+    Purchase Order `onload` hook (`api/po_line_edit.onload`) tells the form whether a received line's
+    price is locked for the person opening it. It costs two cached Single reads, runs only for a
+    submitted order, and never raises. The form then hides the button when no line could change.
+    If every line still turns out locked when the dialog asks, it says so in one sentence instead of
+    showing a dialog of read-only fields.
+  - **The order's Set Target Warehouse follows only when the whole order moved off it.** ERPNext puts
+    a line added later with Update Items there.
+  - **Not touched:** project, cost center and accounting dimensions. The procurement tracker reads
+    the line's rate and warehouse live.
+  - **Known limits.** A draft Purchase Receipt made before the move keeps the old warehouse; the
+    person receiving can change it per line. Qty, unit and Required By stay with ERPNext's Update
+    Items, where its button still shows.
+  - **A table could not be used for the dialog.** A dialog's Table shares one field definition
+    between its rows (frappe v16.61.0 `grid_row.js`, `get_column_docfield`: there is no per-row copy
+    without a doctype). So a field could not be read-only on one row and editable on the next. Each
+    line gets its own Rate and Warehouse field instead.
+  - **The reason is a line of text under the locked line, not the field's description.** Frappe
+    v16.61.0 draws a `description` as an (i) icon beside the label, so the reason only showed on
+    hover. Found on the local bench.
+  - **Checked on the local bench** (frappe 16.61.0, erpnext 16.60.0, Buying Settings at Stop like
+    prod), as a PO Creator: a move took the order's quantity off the old warehouse's Bin and put it on
+    the new one (ordered and projected). Frappe wrote a Version row with the line's old and new
+    warehouse. A reprice took the total from 35.00 to 37.50, kept the project and left the order
+    submitted. Both changes at once worked. Each refusal above came back in its words and wrote
+    nothing, including a request that mixed an allowed line with a refused one. The dialog was used
+    in the browser: the locked line's fields were read-only with the reason under them, and the
+    warehouse picker offered only the order's company's enabled, non-group warehouses. After saving,
+    the form reloaded with the new rate and the comment in the timeline. After review: the `onload`
+    hook put `{"stop": true}` on the form, a stale stamp was refused and a fresh one went through,
+    and the comment was an Info comment.
+  - **Review fixes (Sapphire Manager, 2026-12-01).** The Error Log row survives the refusal; the
+    Overhead check covers the shelf's bays; the button is hidden where nothing can change; edits made
+    from a stale dialog are refused; and the audit line is an Info comment. Version moved from 1.853.0
+    (taken by #1534) to the next free one.
+  - Tests: `tests/test_po_line_edit.py` (bench-free, 89 cases: the rules, the endpoint on stubbed
+    frappe and erpnext, the onload hook, the wiring) and `scripts/test_po_line_edit.js` (the real
+    dialog script under node, 61 checks), each in its own CI step.
 
 ## [1.856.0] - 2026-12-01
 

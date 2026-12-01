@@ -1011,6 +1011,15 @@ jobs:
       # and certify refusing with every reason at once.
       - name: Schedule of values and pay application controllers (frappe stub)
         run: python -m unittest erpnext_enhancements.tests.test_billing_controllers -v
+      # Estimating B8, a certified pay application as a draft Sales Invoice (its own step: it installs its own
+      # frappe stub). A five-application job priced by the real engine, first, later, short-certified,
+      # partial release, pure release and final, each invoice billing the amount certified to the cent (a short
+      # one at the same fraction per line and retainage row, the rest carried to the next application, also
+      # across two short ones in a row); then the glue: the switch off does nothing, an unset or unusable
+      # Retainage Receivable account never stops a certify, no tax template, a mismatch refused and rolled
+      # back, a draft invoice deleted on cancel and a submitted one refusing it.
+      - name: Pay application Sales Invoice (frappe stub)
+        run: python -m unittest erpnext_enhancements.tests.test_pay_app_invoice -v
       # The three progress-billing reports (B9 follow-up): which rows Retainage Held, Pay Applications
       # Outstanding and Billed vs Scheduled show, in whole cents; every role on a report may run a report
       # on its reference doctype and read every doctype it reads; and every field the reports read is
@@ -4088,6 +4097,26 @@ jobs:
       # unittest, with its own frappe stub installed in setUpModule, so its own step.
       - name: Purchase Order Update Items line project (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_po_line_project -v
+      # ER-2026-1360779 (v1.860.0): changing a submitted order's rate and warehouse. Fails the build if a
+      # received line can move (its goods are already in the old place), a billed line can be repriced, a
+      # rate that differs from a submitted receipt gets through while Buying Settings stop a mismatched
+      # invoice (that receipt could never be billed again), an Overhead line can be put on the Project
+      # Shelf or into one of its bays, a change from a stale dialog writes over somebody else's, the Error
+      # Log row is lost to the refusal's rollback (no defer_insert), the form's onload hook can raise
+      # (the order would not open), any refusal still writes something, a move recounts the Bin at only
+      # ONE of the two places
+      # (the old place keeps the order's quantity forever), a rate skips ERPNext's own Update Items or
+      # sends fewer lines than the order holds (a line left out is DELETED), or an unexpected error
+      # reaches the person as a traceback. unittest, with its own frappe and erpnext stubs, so its own step.
+      - name: Purchase Order rate and warehouse after submit (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_po_line_edit -v
+      # The same feature's dialog, the REAL public/js/po_line_edit.js under node against a stubbed Desk.
+      # Fails the build if a locked field (billed rate, received warehouse) is offered as editable or a
+      # change to one is sent, unchanged lines are sent, a negative rate or a cleared warehouse is sent,
+      # the button shows on a closed, canceled or unwritable order or on one where no line can change,
+      # a change goes without the line's stamp, or a refusal is drawn unescaped.
+      - name: Purchase Order rate and warehouse dialog (bench-free, node)
+        run: node scripts/test_po_line_edit.js
       # The guard that found both of the above: every bench-free suite must be named
       # in this file. A suite absent from it is not skipped, it is INVISIBLE -- and
       # the existing in-file "am I wired into CI" idiom cannot catch that, because a

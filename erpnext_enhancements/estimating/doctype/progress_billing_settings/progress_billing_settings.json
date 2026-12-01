@@ -1,0 +1,124 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-01 10:00:00.000000",
+ "description": "Whether certifying a pay application makes its Sales Invoice, and the account its retainage goes to.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "section_invoicing",
+  "progress_billing_enabled",
+  "retainage_receivable_account",
+  "column_break_invoicing",
+  "invoicing_note",
+  "section_cpa",
+  "cpa_confirmed_by",
+  "cpa_confirmed_on",
+  "column_break_cpa",
+  "cpa_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_invoicing",
+   "fieldtype": "Section Break",
+   "label": "Sales invoices from pay applications"
+  },
+  {
+   "default": "0",
+   "description": "When ticked, certifying a pay application makes a draft Sales Invoice for it. Unticked, certifying does nothing to the ledger. Needs the CPA's confirmation below first.",
+   "fieldname": "progress_billing_enabled",
+   "fieldtype": "Check",
+   "label": "Make a Sales Invoice when a pay application is certified"
+  },
+  {
+   "description": "A balance-sheet Asset ledger account, with no account type (not Receivable). Retainage held on each invoice goes here, and a release comes back out of it. Finance creates it in the chart of accounts; nothing creates it automatically.",
+   "fieldname": "retainage_receivable_account",
+   "fieldtype": "Link",
+   "label": "Retainage Receivable account",
+   "options": "Account"
+  },
+  {
+   "fieldname": "column_break_invoicing",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "invoicing_note",
+   "fieldtype": "HTML",
+   "label": "How the invoice is built",
+   "options": "<p class=\"text-muted small\">One <b>draft</b> invoice per certified application, for accounting to review and submit. One line per schedule-of-values line that moved (this period's work plus the change in stored materials), the change in retainage as a charge row against the account here, and any retainage released as a charge row back out of it. No sales tax rows. A short certification invoices only the amount certified; the rest carries to the next application.</p>"
+  },
+  {
+   "description": "Turning progress billing on settles that its invoices carry no sales tax, which is WI-036's question for the CPA. The switch cannot be ticked until who confirmed it, and when, are recorded here.",
+   "fieldname": "section_cpa",
+   "fieldtype": "Section Break",
+   "label": "CPA Confirmation"
+  },
+  {
+   "description": "The CPA who confirmed that progress invoices carry no sales tax (build work: use tax is a cost inside the estimate) and the retainage treatment.",
+   "fieldname": "cpa_confirmed_by",
+   "fieldtype": "Data",
+   "label": "Confirmed By"
+  },
+  {
+   "fieldname": "cpa_confirmed_on",
+   "fieldtype": "Date",
+   "label": "Confirmed On"
+  },
+  {
+   "fieldname": "column_break_cpa",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cpa_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Confirmed",
+   "description": "Needed, with who and when, before the switch can be ticked."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-01 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Estimating",
+ "name": "Progress Billing Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Finance Team"
+  },
+  {
+   "read": 1,
+   "role": "Accounts User"
+  },
+  {
+   "read": 1,
+   "role": "Executive Team"
+  }
+ ],
+ "quick_entry": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
