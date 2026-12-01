@@ -297,8 +297,11 @@ Locked or Closed schedule as of a date.
 - **Billed is what was invoiced, by posting date.** The net total of the submitted Sales Invoices made
   from the job's pay applications (B8's `Sales Invoice.custom_pay_application`), posted by the date,
   less the credit notes against them (matched through `return_against`: a return carries no link).
-  That is when the revenue reaches the ledger, and the entry adjusts the ledger's revenue: a November
-  application certified and invoiced on December 5 is billed in December. What the latest certified
+  That is when the revenue reaches the ledger, and the entry adjusts the ledger's revenue. B8 dates an
+  application's invoice on its `period_to`, so a November application certified on December 5 is
+  billed in November. Only when November is closed to Sales Invoices (a closed Accounting Period,
+  frozen accounts, a Period Closing Voucher, or November's WIP entry already built) is it dated the day
+  it is made, and then it is billed in that later month, where its revenue lands. What the latest certified
   application says (G702 line 4) but no invoice has billed yet is shown in the row's notes and the
   coverage line, never added. Where Sales Invoice has no such link, billed falls back to G702 line 4,
   and the coverage line says so.
@@ -314,7 +317,8 @@ Locked or Closed schedule as of a date.
 - **Who can run it: Accounts Manager and System Manager**, the revenue roles
   (`kpi_dashboards.money.REVENUE_ROLES`, Nik 2026-11-19 and 11-27): it shows earned revenue and
   projected margin. Finance Team, Executive Team and Estimator keep the EAC but do not get the report.
-  `execute` blanks every revenue and margin column again for anyone else who reaches it.
+  Anyone else who reaches it (a role added by hand) gets no rows: contract, EAC and percent complete
+  together would give earned revenue and margin away.
 - **The coverage line.** Above the rows, it says what the cost is missing, in dollars and hours:
   - cost naming no budget category;
   - kiosk hours with no labor cost;
@@ -349,6 +353,17 @@ POST, plus Journal Entry create) drafts two Journal Entries.
   - an account has the wrong root type, is a group, is disabled or frozen, or belongs to another
     company.
 - **Jobs left out.** A job with no EAC or no cost recorded is left out and named in the remark.
+- **No stale entry.** Two guards, agreed with B8:
+  - The build is refused while a pay-application invoice, or a credit note against one, dated on or
+    before the month end is still a draft. A draft is not billed, so an entry built now would leave it
+    out, and submitting it afterwards would put its revenue into a month whose adjustment no longer
+    counts it.
+  - B8 treats a month that has an uncanceled WIP entry (`WIP-YYYY-MM`) as closed, so a pay-application
+    invoice made later is dated the day it is made, not into that month.
+  - Anything that still lands in a month after its entry (a posting date changed by hand) is flagged on
+    the coverage line and in the next entry's remark: "the November entry is stale: cancel it and its
+    reversal, then build it again". It is matched by an invoice dated in the month and submitted (last
+    modified) after the entry was made.
 
 ### Careful about
 

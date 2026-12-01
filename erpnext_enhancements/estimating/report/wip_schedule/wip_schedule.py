@@ -13,9 +13,9 @@ The data is :func:`erpnext_enhancements.estimating.wip_schedule.build_rows` and 
 admits only the revenue roles (``kpi_dashboards.money.REVENUE_ROLES``, Nik 2026-11-19 and 11-27):
 **Accounts Manager and System Manager**. Both read the Schedule of Values and the Pay Application,
 and both may report on the reference doctype, Estimated Cost at Completion. Finance Team, Executive
-Team and Estimator keep the EAC itself but do not get this report. ``execute`` blanks every revenue
-and margin column again for anyone else who reaches it (``money.can_see_revenue``), so a role added
-to the report by hand in the Desk still sees no revenue.
+Team and Estimator keep the EAC itself but do not get this report. Anyone else who reaches it (a
+role added to the report by hand in the Desk) gets **no rows at all**, not rows with the revenue
+columns blanked: contract, EAC and percent complete together give earned revenue and margin away.
 
 **Total row is the report's own**, from cents: frappe's would average the Percent columns.
 """
@@ -29,6 +29,8 @@ from erpnext_enhancements.kpi_dashboards import money
 
 
 def execute(filters=None):
+	if not money.can_see_revenue():
+		return columns(), [], f"<p>{escape_html(NO_ACCESS)}</p>"
 	filters = frappe._dict(filters or {})
 	as_of = getdate(filters.get("as_of") or nowdate())
 	rows, summary = wip_schedule.build_rows(
@@ -37,10 +39,14 @@ def execute(filters=None):
 	data = [{k: v for k, v in row.items() if not k.startswith("_")} for row in rows]
 	if data:
 		data.append(wip_math.total_row(rows))
-	if not money.can_see_revenue():
-		data = wip_math.without_revenue(data)
 	message = f"<p><b>{escape_html(_('Coverage'))}:</b> {escape_html(summary['text'])}</p>"
 	return columns(), data, message
+
+
+NO_ACCESS = (
+	"The WIP Schedule shows earned revenue and projected margin, so only Accounts Manager and System"
+	" Manager may run it."
+)
 
 
 def columns():

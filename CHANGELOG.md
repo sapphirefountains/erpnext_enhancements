@@ -43,9 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
         and posted by the date, less the credit notes against them. A return carries no link of its own,
         so it is matched through `return_against`; without that, a credit note would lower the ledger's
         revenue but not billed. That is when the revenue reaches the ledger, and the entry adjusts the
-        ledger's revenue. Reading billed from the application's period instead would count a November
-        application certified and invoiced on December 5 as billed in November while its revenue
-        lands in December, and the November entry would be wrong by that amount. G702 line 4 less what
+        ledger's revenue. B8 dates an application's invoice on its `period_to`, so a November
+        application certified on December 5 is billed in November; when November is closed to Sales
+        Invoices the invoice is dated the day it is made, and reading billed from the application's
+        period would then count it in November while its revenue lands in December. G702 line 4 less what
         was invoiced is named in the row and the coverage line, never added: work not invoiced yet, work
         left out of a short certification (B8 invoices only the amount certified), or work credited
         back. Without B8's link,
@@ -84,8 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       margin, so it follows Nik's revenue rule (`kpi_dashboards.money.REVENUE_ROLES`, 2026-11-19 and
       2026-11-27), not the cost wall; both roles read Schedules of Values and Pay Applications and may
       report on the EAC. Finance Team, Executive Team and Estimator keep the EAC but do not get the
-      report. `execute` also blanks every revenue and margin column for anyone without
-      `money.can_see_revenue()`, so a role added to the report by hand in the Desk sees no revenue.
+      report. Anyone else who reaches it (a role added to the report by hand in the Desk) gets no
+      rows at all: contract, EAC and percent complete together would give earned revenue and margin
+      away.
   - **Month-end over/under-billing entry.** "Build Month-End Entry" on the report calls
     `estimating.wip_schedule.build_month_end_entry`. It books revenue, so it is POST only, for
     Accounts Manager and System Manager, and the user also needs Journal Entry create.
@@ -99,6 +101,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - **A month builds once.** The entries carry the Reference Number `WIP-YYYY-MM` / `WIP-YYYY-MM-R`,
       a field ERPNext keeps as typed. A second build for the same month is refused until the first is
       canceled or deleted.
+    - **No stale entry** (agreed with B8). The build is refused while a pay-application invoice, or a
+      credit note against one, dated on or before the month end is still a draft: submitted after the
+      entry, it would overstate that month's revenue until the entry is rebuilt. B8 treats a month
+      with an uncanceled WIP entry as closed, so a later invoice is dated the day it is made. Anything
+      still landing in a month after its entry (a posting date changed by hand) is flagged on the
+      report's coverage line and in the next entry's remark as a stale entry to cancel and rebuild.
   - **WIP Accounting Settings** (new Single; Accounts Manager and System Manager). It holds the switch
     (default **off**), the CPA's confirmation (who, when, what), the company, the cost center and the
     three accounts.

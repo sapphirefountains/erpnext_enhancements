@@ -243,8 +243,9 @@ class TestJobRow(unittest.TestCase):
 
 class TestBilledStockAndRevenue(unittest.TestCase):
 	def test_billed_is_what_was_invoiced_by_posting_date(self):
-		# The November application (G702 line 4 = 45,000) is certified and invoiced on December 5, so on
-		# November 30 nothing is invoiced yet: billed 0, the 45,000 reported beside it.
+		# The November application (G702 line 4 = 45,000). November was closed to Sales Invoices, so B8
+		# dated its invoice the day it was made, December 5: on November 30 nothing is invoiced, billed is
+		# 0 and the 45,000 is reported beside it. (In an open month B8 dates it November 30.)
 		self.assertEqual(wm.billed_as_of(4500000, 0, True), (0, 4500000, wm.BILLED_FROM_INVOICES))
 		self.assertEqual(wm.billed_as_of(4500000, 4500000, True), (4500000, 0, wm.BILLED_FROM_INVOICES))
 		# Without B8's link, billed falls back to the application.
@@ -273,14 +274,48 @@ class TestBilledStockAndRevenue(unittest.TestCase):
 		self.assertEqual(row["cost_to_date"], 1250.5)
 		self.assertIn("$4,000.00 of stock or asset purchases", wm.coverage_summary([row])["text"])
 
-	def test_revenue_blanked_for_other_roles(self):
-		row = wm.job_row(job(100000, 45000, 60000, purchase_invoices=26000))
-		bare = wm.without_revenue([row, wm.total_row([row])])
-		for r in bare:
-			for f in wm.REVENUE_FIELDS:
-				self.assertIsNone(r.get(f), f)
-		self.assertEqual(bare[0]["cost_to_date"], 26000.0)
-		self.assertEqual(bare[0]["percent_complete"], 43.33)
+	def test_draft_invoices_refuse_the_build(self):
+		self.assertIsNone(wm.draft_invoice_refusal([]))
+		text = wm.draft_invoice_refusal([{"name": "ACC-SINV-0007", "posting_date": "2026-11-30"}])
+		self.assertIn("ACC-SINV-0007 (2026-11-30)", text)
+		self.assertIn("Submit or cancel them first", text)
+
+	def test_stale_entry_found_by_a_late_invoice(self):
+		entries = [
+			{"period": "2026-10", "name": "ACC-JV-0001", "creation": "2026-11-02 09:00:00"},
+			{"period": "2026-11", "name": "ACC-JV-0003", "creation": "2026-12-02 09:00:00"},
+		]
+		invoices = [
+			# Dated in November, submitted before the November entry: counted in it, fine.
+			{
+				"name": "ACC-SINV-0005",
+				"posting_date": "2026-11-30",
+				"modified": "2026-12-01 16:00:00",
+				"amount": 45000,
+			},
+			# Dated in November, submitted after the November entry: the entry is stale.
+			{
+				"name": "ACC-SINV-0007",
+				"posting_date": "2026-11-30",
+				"modified": "2026-12-04 10:00:00",
+				"amount": 12000.5,
+			},
+			# A credit note dated in December: no December entry yet, nothing to be stale.
+			{
+				"name": "ACC-SINV-0008",
+				"posting_date": "2026-12-03",
+				"modified": "2026-12-04 10:00:00",
+				"amount": -500,
+			},
+		]
+		stale = wm.stale_entries(entries, invoices)
+		self.assertEqual(
+			stale,
+			[{"period": "2026-11", "entry": "ACC-JV-0003", "invoices": ["ACC-SINV-0007"], "amount": 12000.5}],
+		)
+		text = wm.coverage_summary([], stale=stale)["text"]
+		self.assertIn("The 2026-11 entry ACC-JV-0003 is stale", text)
+		self.assertIn("$12,000.50", text)
 
 
 class TestCoverageAndTotal(unittest.TestCase):
@@ -446,9 +481,6 @@ class TestCostWall(unittest.TestCase):
 		# Earned revenue and margin follow Nik's revenue rule (2026-11-19 and 11-27), not the cost wall.
 		self.assertEqual(set(wm.REPORT_ROLES), set(money.REVENUE_ROLES))
 		self.assertEqual(set(wm.ENTRY_ROLES), set(money.REVENUE_ROLES))
-		src = read(os.path.join(EST, "report", "wip_schedule", "wip_schedule.py"))
-		self.assertIn("if not money.can_see_revenue():", src)
-		self.assertIn("wip_math.without_revenue(data)", src)
 
 	def test_report_roles_may_run_it_and_read_what_it_reads(self):
 		rep = report_json("WIP Schedule")
@@ -529,6 +561,8 @@ def reset():
 		timesheet_rows=[],
 		kiosk_rows=[],
 		invoices=[],
+		linked=[],
+		entries=[],
 		schedules=[],
 		applications=[],
 	)
@@ -590,10 +624,11 @@ def setUpModule():
 	frappe.new_doc = lambda doctype: Doc(doctype)
 	frappe.log_error = lambda *a, **k: None
 	frappe.get_traceback = lambda: ""
+	frappe.get_roles = lambda user=None: sorted(STATE["roles"])
 
 	def get_all(doctype, filters=None, fields=None, pluck=None, **k):
 		if doctype == "Journal Entry":
-			return list(STATE["existing"])
+			return list(STATE["existing"]) if pluck else [dict(e) for e in STATE["entries"]]
 		if doctype == "Project Budget Line":
 			return [dict(r) for r in STATE["budget_lines"]]
 		return []
@@ -636,6 +671,14 @@ def setUpModule():
 				)
 			if "`tabJob Interval`" in query:
 				return [dict(r) for r in STATE["kiosk_rows"]]
+			if "si.modified" in query:
+				STATE["linked_query"] = query
+				rows = [r for r in STATE["linked"] if r["docstatus"] == values["docstatus"]]
+				if "before" in values:
+					rows = [r for r in rows if r["posting_date"] <= values["before"]]
+				if "after" in values:
+					rows = [r for r in rows if r["posting_date"] >= values["after"]]
+				return [dict(r) for r in rows]
 			if "`tabSales Invoice`" in query:
 				STATE["invoice_query"] = query
 				as_of = values["as_of"]
@@ -678,6 +721,7 @@ def tearDownModule():
 	for mod in (
 		"erpnext_enhancements.estimating.wip_schedule",
 		"erpnext_enhancements.estimating.doctype.estimated_cost_at_completion.estimated_cost_at_completion",
+		"erpnext_enhancements.estimating.report.wip_schedule.wip_schedule",
 	):
 		sys.modules.pop(mod, None)
 
@@ -721,6 +765,33 @@ class TestMonthEndEntry(unittest.TestCase):
 		with self.assertRaises(Thrown):
 			self.ws.build_month_end_entry("2026-11")
 		self.assertEqual(STATE["inserted"], [])
+
+	def test_draft_invoice_in_the_month_refuses_the_build(self):
+		STATE["linked"] = [
+			{
+				"name": "ACC-SINV-0007",
+				"posting_date": "2026-11-30",
+				"modified": "",
+				"amount": 45000,
+				"docstatus": 0,
+			},
+			{
+				"name": "ACC-SINV-0009",
+				"posting_date": "2026-12-01",
+				"modified": "",
+				"amount": 9000,
+				"docstatus": 0,
+			},
+		]
+		with self.assertRaises(Thrown) as ctx:
+			self.ws.build_month_end_entry("2026-11")
+		self.assertIn("ACC-SINV-0007", str(ctx.exception))
+		self.assertNotIn("ACC-SINV-0009", str(ctx.exception))  # dated after the month: not this entry's
+		self.assertEqual(STATE["inserted"], [])
+		self.assertIn(
+			"coalesce(nullif(si.custom_pay_application, ''), original.custom_pay_application)",
+			STATE["linked_query"],
+		)
 
 	def test_only_finance(self):
 		STATE["roles"] = {"Finance Team", "Executive Team", "Estimator"}
@@ -808,7 +879,9 @@ class TestCostAndBilledQueries(unittest.TestCase):
 		]
 		STATE["invoices"] = [{"sov": "SOV-T1", "amount": 45000, "posting_date": "2026-12-05"}]
 
-	def test_november_application_invoiced_in_december(self):
+	def test_invoice_dated_after_a_closed_november(self):
+		# November was closed to Sales Invoices, so B8 dated the November application's invoice the day it
+		# was made, December 5: billed in December, where its revenue lands.
 		self._job()
 		nov = self.ws.contracted_jobs("2026-11-30")[0]
 		self.assertEqual(
@@ -846,6 +919,48 @@ class TestCostAndBilledQueries(unittest.TestCase):
 		nov = self.ws.contracted_jobs("2026-11-30")[0]
 		self.assertEqual((nov["billed_to_date"], nov["billed_basis"]), (45000.0, wm.BILLED_FROM_APPLICATIONS))
 		self.assertFalse(any("`tabSales Invoice`" in q for q in STATE["queries"]))
+
+
+class TestStaleAndAccess(unittest.TestCase):
+	def setUp(self):
+		reset()
+		self.ws = importlib.import_module("erpnext_enhancements.estimating.wip_schedule")
+
+	def test_stale_entry_read_from_the_ledger(self):
+		STATE["entries"] = [
+			{"name": "ACC-JV-0003", "cheque_no": "WIP-2026-11", "creation": "2026-12-02 09:00:00"},
+			{"name": "ACC-JV-0004", "cheque_no": "WIP-2026-11-R", "creation": "2026-12-02 09:00:00"},
+		]
+		STATE["linked"] = [
+			{
+				"name": "ACC-SINV-0007",
+				"posting_date": "2026-11-30",
+				"modified": "2026-12-04 10:00:00",
+				"amount": 12000,
+				"docstatus": 1,
+			},
+		]
+		self.assertEqual(
+			self.ws.stale("Example Co"),
+			[{"period": "2026-11", "entry": "ACC-JV-0003", "invoices": ["ACC-SINV-0007"], "amount": 12000.0}],
+		)
+
+	def test_report_gives_other_roles_no_rows(self):
+		report = importlib.import_module("erpnext_enhancements.estimating.report.wip_schedule.wip_schedule")
+		called = []
+		real = self.ws.build_rows
+		self.ws.build_rows = lambda **k: called.append(k) or ([], wm.coverage_summary([]))
+		try:
+			STATE["roles"] = {"Finance Team", "Executive Team", "Estimator"}
+			_columns, data, message = report.execute({})
+			self.assertEqual(data, [])
+			self.assertEqual(called, [])  # nothing is even read
+			self.assertIn("only Accounts Manager and System Manager", message)
+			STATE["roles"] = {"Accounts Manager"}
+			report.execute({})
+			self.assertEqual(len(called), 1)
+		finally:
+			self.ws.build_rows = real
 
 
 class TestEacController(unittest.TestCase):

@@ -82,16 +82,6 @@ ENTRY_ROLES = REPORT_ROLES
 #: Schedule (it already sees the Project's cost totals at permlevel 3, 2026-11-27).
 EAC_READERS = (*COST_ROLES, "Accounts Manager")
 
-#: The WIP Schedule's columns that state revenue or margin. Over- and under-billing are here too: with
-#: billed to date beside them they give earned revenue away.
-REVENUE_FIELDS = (
-	"earned_revenue",
-	"over_billing",
-	"under_billing",
-	"projected_margin",
-	"projected_margin_pct",
-)
-
 BILLED_FROM_INVOICES = "Invoices"
 BILLED_FROM_APPLICATIONS = "Pay applications"
 
@@ -231,10 +221,14 @@ def billed_as_of(certified, invoiced, invoices_linked):
 
 	``certified`` is G702 line 4 of the latest certified application whose period ended by the date;
 	``invoiced`` is the net total of the submitted Sales Invoices made from its applications and posted
-	by the date, less the credit notes against them. With invoices linked to applications (B8), **billed is what was invoiced**, by posting
-	date, because that is when the revenue reaches the ledger: an application for November certified
-	on December 5 is billed in December, and the WIP entry must compare earned revenue with the revenue
-	the books hold. G702 line 4 less what was invoiced is reported beside it, never added: work on an
+	by the date, less the credit notes against them. With invoices linked to applications (B8), **billed
+	is what was invoiced**, by posting date, because that is when the revenue reaches the ledger, and the
+	WIP entry must compare earned revenue with the revenue the books hold. B8 dates an application's
+	invoice on its ``period_to``, so a November application certified on December 5 is billed in
+	November; only when November is closed to Sales Invoices (a closed Accounting Period, frozen
+	accounts, a Period Closing Voucher, or November's WIP entry already made) is the invoice dated the
+	day it is made, and then it is billed in that month, where its revenue lands. G702 line 4 less what
+	was invoiced is reported beside it, never added: work on an
 	application whose invoice is not yet submitted, work left out of a short certification (B8 invoices
 	only the amount certified, and the rest waits for a later application), or work credited back.
 	Without
@@ -245,9 +239,61 @@ def billed_as_of(certified, invoiced, invoices_linked):
 	return invoiced, max(certified - invoiced, 0), BILLED_FROM_INVOICES
 
 
-def without_revenue(rows):
-	"""``rows`` with every :data:`REVENUE_FIELDS` value blanked, for a caller who may not see revenue."""
-	return [{**row, **{f: None for f in REVENUE_FIELDS if f in row}} for row in rows or []]
+def draft_invoice_refusal(drafts):
+	"""The refusal for building a month's entry while pay-application invoices dated in or before it are
+	still drafts, or None. ``drafts`` carry ``name`` and ``posting_date``.
+
+	A draft is not billed, so an entry built now leaves it out; submitted after the entry, it puts its
+	revenue into a month whose adjustment no longer counts it, and the month's revenue is overstated
+	until the entry is rebuilt. So the entry waits for them."""
+	if not drafts:
+		return None
+	names = ", ".join(f"{d.get('name')} ({d.get('posting_date')})" for d in drafts)
+	return (
+		"Pay-application invoices dated on or before the month end are still drafts: "
+		f"{names}. Submit or cancel them first, then build the entry."
+	)
+
+
+def stale_entries(entries, invoices):
+	"""Month-end entries that no longer match the ledger.
+
+	``entries`` carry ``period`` (``YYYY-MM``), ``name`` and ``creation``; ``invoices`` are submitted
+	pay-application invoices and credit notes against them, with ``name``, ``posting_date``,
+	``modified`` and ``amount`` (dollars). An invoice dated inside an entry's month and submitted (last
+	modified) after the entry was made changed that month's revenue after its adjustment was worked
+	out. Returns ``[{"period", "entry", "invoices", "amount"}]`` (amount in dollars), oldest month first.
+	"""
+	out = []
+	for entry in sorted(entries or [], key=lambda e: str(e.get("period") or "")):
+		made = str(entry.get("creation") or "")
+		late = [
+			inv
+			for inv in invoices or []
+			if str(inv.get("posting_date") or "")[:7] == entry.get("period")
+			and str(inv.get("modified") or "") > made
+		]
+		if late:
+			out.append(
+				{
+					"period": entry.get("period"),
+					"entry": entry.get("name"),
+					"invoices": [inv.get("name") for inv in late],
+					"amount": pm.dollars(sum(pm.cents(inv.get("amount")) for inv in late)),
+				}
+			)
+	return out
+
+
+def stale_text(stale):
+	"""One sentence per stale entry, for the coverage line and the entry's remark."""
+	return [
+		f"The {s['period']} entry {s['entry']} is stale: {len(s['invoices'])} pay-application invoice"
+		f"{'s' if len(s['invoices']) != 1 else ''} dated in that month ({', '.join(s['invoices'])}, "
+		f"${s['amount']:,.2f}) were submitted after it was made. Cancel it and its reversal, then build"
+		" it again."
+		for s in stale or []
+	]
 
 
 def coverage(sources):
@@ -382,7 +428,7 @@ def total_row(rows):
 	}
 
 
-def coverage_summary(rows, sources_not_in_use=()):
+def coverage_summary(rows, sources_not_in_use=(), stale=()):
 	"""The coverage line shown above the WIP schedule: how much of the cost picture is missing.
 
 	Returns ``{"text", "jobs", "complete", "partial", "none", "unclassified", "uncosted_hours",
@@ -436,6 +482,7 @@ def coverage_summary(rows, sources_not_in_use=()):
 			f"{from_apps} job{'s' if from_apps != 1 else ''} billed from pay applications: no Sales Invoice links"
 			" them, so billed may not match the revenue in the ledger."
 		)
+	parts.extend(stale_text(stale))
 	not_in_use = [s for s in sources_not_in_use or () if s]
 	if not_in_use:
 		parts.append(
@@ -454,6 +501,7 @@ def coverage_summary(rows, sources_not_in_use=()):
 		"stock_purchased": pm.dollars(stock),
 		"uninvoiced": pm.dollars(uninvoiced),
 		"billed_from_applications": from_apps,
+		"stale": list(stale or []),
 		"not_in_use": not_in_use,
 	}
 

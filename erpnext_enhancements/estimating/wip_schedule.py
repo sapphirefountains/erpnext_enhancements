@@ -123,6 +123,62 @@ def contracted_jobs(as_of, company=None, project=None):
 	return jobs
 
 
+#: Matches a pay-application Sales Invoice, or a credit note against one (a return carries no link
+#: of its own, so it is matched through ``return_against``).
+_LINKED_INVOICES = f"""
+	  from `tabSales Invoice` si
+	  left join `tabSales Invoice` original
+	         on si.is_return = 1 and original.name = si.return_against
+	 where coalesce(nullif(si.{INVOICE_LINK_FIELD}, ''), original.{INVOICE_LINK_FIELD}) is not null
+"""
+
+
+def linked_invoices(docstatus, company=None, on_or_before=None, on_or_after=None):
+	"""Pay-application invoices and the credit notes against them: ``name``, ``posting_date``,
+	``modified``, ``amount`` (``base_net_total``). Empty where Sales Invoice has no link (B8 absent)."""
+	if not _has_column("Sales Invoice", INVOICE_LINK_FIELD):
+		return []
+	where, values = ["si.docstatus = %(docstatus)s"], {"docstatus": docstatus}
+	if company:
+		where.append("si.company = %(company)s")
+		values["company"] = company
+	if on_or_before:
+		where.append("si.posting_date <= %(before)s")
+		values["before"] = str(getdate(on_or_before))
+	if on_or_after:
+		where.append("si.posting_date >= %(after)s")
+		values["after"] = str(getdate(on_or_after))
+	return _sql(
+		"select si.name, si.posting_date, si.modified, si.base_net_total as amount"
+		+ _LINKED_INVOICES
+		+ "".join(f" and {w}" for w in where)
+		+ " order by si.posting_date, si.name",
+		values,
+	)
+
+
+def month_end_entries(company=None):
+	"""Every uncanceled month-end entry (not its reversal): ``[{"period", "name", "creation"}]``."""
+	filters = {"cheque_no": ["like", "WIP-%"], "docstatus": ["<", 2]}
+	if company:
+		filters["company"] = company
+	out = []
+	for je in frappe.get_all("Journal Entry", filters=filters, fields=["name", "cheque_no", "creation"]):
+		marker = je.get("cheque_no") or ""
+		if len(marker) == 11 and marker[4:8].isdigit() and marker[8] == "-" and marker[9:].isdigit():
+			out.append({"period": marker[4:], "name": je.get("name"), "creation": je.get("creation")})
+	return out
+
+
+def stale(company=None):
+	"""The month-end entries an invoice submitted after them has made stale (``wip_math.stale_entries``)."""
+	entries = month_end_entries(company)
+	if not entries:
+		return []
+	earliest = min(e["period"] for e in entries) + "-01"
+	return wip_math.stale_entries(entries, linked_invoices(1, company=company, on_or_after=earliest))
+
+
 def invoiced_by_schedule(schedules, as_of):
 	"""``(linked, {schedule: invoiced dollars})``: the net total of submitted Sales Invoices made from
 	each schedule's pay applications and posted on or before ``as_of``, less the credit notes against
@@ -368,7 +424,7 @@ def build_rows(as_of=None, company=None, project=None):
 				{**job, "eac": cents, "eac_source": source, "sources": costs.get(job["project"]) or {}}
 			)
 		)
-	return rows, wip_math.coverage_summary(rows, sources_not_in_use())
+	return rows, wip_math.coverage_summary(rows, sources_not_in_use(), stale(company))
 
 
 # ----------------------------------------------------------------------------- month-end entry
@@ -491,6 +547,13 @@ def build_month_end_entry(period):
 				f"{first:%B %Y}", ", ".join(existing)
 			)
 		)
+
+	# A draft invoice dated in the month is not billed now but would be once submitted: build after it.
+	refusal = wip_math.draft_invoice_refusal(
+		linked_invoices(0, company=settings["company"], on_or_before=last)
+	)
+	if refusal:
+		frappe.throw(escape_html(refusal), title=_("Cannot build the WIP entry"))
 
 	rows, summary = build_rows(as_of=last, company=settings["company"])
 	lines, skipped = wip_math.journal_lines(rows, settings)
