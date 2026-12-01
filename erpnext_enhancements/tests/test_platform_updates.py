@@ -1,4 +1,4 @@
-"""Platform Updates: the ERPNext half of the automatic Frappe/ERPNext update (v1.852.0).
+"""Platform Updates: the ERPNext half of the automatic Frappe/ERPNext update (v1.859.0).
 
 ``test_upstream_auto.py`` holds the run in Cloud Build. This suite holds what the site does with it:
 
@@ -644,7 +644,7 @@ class AgentRecordTests(unittest.TestCase):
 class AgentHealthTests(unittest.TestCase):
 	def test_a_new_kind_of_error_is_told_from_a_recurring_one(self):
 		frappe = _reset()
-		frappe.installed = {"frappe": "16.61.0", "erpnext": "16.61.0", "erpnext_enhancements": "1.852.0"}
+		frappe.installed = {"frappe": "16.61.0", "erpnext": "16.61.0", "erpnext_enhancements": "1.859.0"}
 		frappe.deleted = ["Project Scope of Work"]
 		frappe.sql_answers = [
 			[

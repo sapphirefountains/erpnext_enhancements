@@ -1017,6 +1017,12 @@ jobs:
       # permlevel 0, since a Script Report runs server-side where the field-level read checks do not reach.
       - name: Progress billing reports (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_billing_reports -v
+      # The pay application on paper (B6): the G702, the landscape G703 and the cover letter RENDERED
+      # through jinja2 against a sample with change orders both ways and a line by others, every stored
+      # figure checked in the output, typed text escaped, our own certification wording, the hook above
+      # the chrome pass; and the portal spreadsheet's rows in portal column order.
+      - name: Pay application print formats and portal spreadsheet (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_pay_app_print -v
       # The browser twin of the pricing engine under node, against the same cases as the Python step,
       # plus the editor's phase labels equal to the server's, the form script's required editor level
       # equal to the bundle's VERSION (a tab open across a deploy draws "reload" instead of throwing),
@@ -2519,7 +2525,7 @@ jobs:
           python -m pip install "PyYAML~=6.0.2" redis==8.1.0
           python -m pip install --target "$REDIS_CLIENT_AT_FRAPPE_PIN" "redis~=7.1.0"
           python -m unittest erpnext_enhancements.tests.test_pre_migrate_backup -v
-      # The automatic Frappe/ERPNext update (v1.852.0): infra/upstream_auto.py, which a Cloud
+      # The automatic Frappe/ERPNext update (v1.859.0): infra/upstream_auto.py, which a Cloud
       # Scheduler job runs on Monday to Thursday nights to install soaked releases, test VM then
       # production, through infra/bench_update.sh upstream. Nothing else runs it before a merge
       # puts it in charge of production's upgrades, so this holds the release picker (published
@@ -2536,7 +2542,7 @@ jobs:
         run: |
           python -m pip install "PyYAML~=6.0.2"
           python -m unittest erpnext_enhancements.tests.test_upstream_auto -v
-      # Platform Updates (v1.852.0), the ERPNext half of the same automation: the schema (statuses
+      # Platform Updates (v1.859.0), the ERPNext half of the same automation: the schema (statuses
       # equal to the rules' and the script's, every field a run writes, the settings shipping off
       # with Nik's picks, System Manager only), the record rules, the agent `bench execute` runs
       # (one record per release pair, one email per move, never raising) and the three POST-only

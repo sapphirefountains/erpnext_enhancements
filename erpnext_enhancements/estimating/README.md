@@ -10,8 +10,8 @@ phone).
 
 Milestone 2 adds the **Schedule of Values** and the **Pay Application** (G702/G703, retainage stepping
 down per D16, change orders), below; B9 adds **retainage release and the final application**. The
-Sales Invoice with retainage receivable, the G702/G703 print and portal export and percent-complete
-accounting come in later releases. Three progress-billing reports sit on the Project Enhancements
+Sales Invoice with retainage receivable and percent-complete accounting come in later releases; the
+G702/G703 print formats and the portal spreadsheet are B6, below. Three progress-billing reports sit on the Project Enhancements
 workspace, below.
 
 ## How a price is made
@@ -208,6 +208,28 @@ Receivable is B8's, and sales tax is unchanged until the CPA confirms WI-036.
 | `links.py` `guard_change_order_cancel`, `drop_canceled_change_order` | A change order on a certified application cannot be canceled; one canceled earlier leaves every schedule | Change Order `doc_events` (`before_cancel`, `on_cancel`) |
 | `../public/js/estimating/pay_app_editor.js` | The PM's editor: phases fold, percent per line, REST, past-scheduled highlight, Amount Due panel, Send to Accounting / Certify, and accounting's Release Retainage dialog | `pay_app_editor.bundle.js` + `.css`, loaded by `pay_application.js` |
 
+### On paper, and for payment portals (B6)
+
+Three Jinja print formats on Pay Application, installed by
+[`setup_pay_application_print_formats.py`](setup_pay_application_print_formats.py) on every migrate
+(and on install), above the chrome-generator pass:
+
+| Format | What it is |
+|---|---|
+| **Pay Application - G702** (the default) | Application and certificate for payment: the nine lines with their derivations, the change-order summary, our certification, a notary block, the amount certified (once certified) and signature lines |
+| **Pay Application - G703** | Continuation sheet, landscape: columns A to I plus retainage, change orders in their own section, the totals row |
+| **Pay Application - Cover Letter** | The letter on top, titled by the application number: payment due, retainage held and released, a closing line on a final application |
+
+**Our layout and words, not the AIA's forms**: the industry's figures in its order, our own
+certification sentence (a test refuses "AIA" and the AIA's wording). Every figure is the stored one.
+The continuation sheet is landscape through a `.print-format { orientation: landscape }` rule, which
+the chrome generator reads.
+
+**View > Portal Spreadsheet** downloads an `.xlsx` (`api/estimating.pay_application_export`, GET):
+one row per line in the column order the payment portals use, the change orders, the totals and the
+G702 lines, built by [`pay_app_export.py`](pay_app_export.py) (no frappe). The amount certified is
+not in it.
+
 ### Progress-billing reports (B9 follow-up)
 
 Three Script Reports, on the **Progress Billing** card of the Project Enhancements workspace and the
@@ -237,5 +259,6 @@ application. There is no company or date-range filter yet.
 `tests/test_estimate_math.py`, `tests/test_estimating_rules.py`, `tests/test_estimate_controller.py`
 (frappe stub), `tests/test_estimating_api.py` (Issue Quotation, seeds, delete links; frappe stub) and
 `tests/test_pay_app_math.py`, `tests/test_billing_controllers.py` (frappe stub),
-`tests/test_billing_reports.py` (the three reports, their roles and fields) and
+`tests/test_billing_reports.py` (the three reports, their roles and fields),
+`tests/test_pay_app_print.py` (the three formats rendered, the portal spreadsheet) and
 `scripts/test_estimate_math.mjs` (node: both twins, both bundle levels, escaping).

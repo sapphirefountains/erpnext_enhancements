@@ -5,7 +5,7 @@ since v1.839.0 the apps sit on detached release tags, and `infra/bench_update.sh
 supported way to move them. Nik wants releases to reach production on their own, through that script,
 without anyone running it by hand.
 
-- Built in v1.852.0; ERPNext Task TASK-2026-03319.
+- Built in v1.859.0; ERPNext Task TASK-2026-03319.
 - An independent review on 2026-12-01 found seven problems that had to be fixed before switching this on. All seven are fixed (see below).
 - The operating runbook is [`infra/README.md`](../infra/README.md), section 13, "Automatic updates".
 
@@ -27,6 +27,12 @@ Every app deploy since September 2026 has logged the test VM as NOT_FOUND. While
 The automation still does the rest: it finds the release, writes the report, gates the run, backs up,
 checks health and records the result. But the "test first" step is absent until a test VM is back.
 **Nik needs to decide whether to bring one back before switching this on.**
+
+Open PR #1537 rebuilds the test VM as an isolated copy of production. That copy blocks outbound traffic
+and keeps its bench stopped at boot. `bench_update.sh upstream` fetches the release tags from GitHub, and
+the health check needs the bench running. So the automatic update's test step will refuse there as "not
+started", and the run will end ATTENTION, until the test VM is allowed to reach GitHub for an update.
+Settle that once #1537 lands, before relying on the test step.
 
 ## Shape
 

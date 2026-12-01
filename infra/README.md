@@ -444,7 +444,7 @@ site's backup encryption key (read at frappe v16.60.2, `frappe/commands/site.py:
 
 #### Runbook: automatic updates
 
-Since v1.852.0, Frappe and ERPNext can update themselves on a schedule. They use the same script
+Since v1.859.0, Frappe and ERPNext can update themselves on a schedule. They use the same script
 and the same remote command as the upstream trigger above. Nik picked the policy on 2026-11-30:
 
 - **Schedule:** Monday to Thursday nights at 02:45 Mountain, which means Tuesday to Friday

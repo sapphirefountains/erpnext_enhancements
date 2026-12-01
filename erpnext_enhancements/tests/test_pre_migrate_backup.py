@@ -753,7 +753,7 @@ class ScriptStaticTests(unittest.TestCase):
 		self.assertIn('for stale in "$root"/"$PARTIAL_PREFIX"*/; do', code)
 		self.assertIn("PARTIAL=$root/$PARTIAL_PREFIX$stamp", code)
 		self.assertIn(f"readonly PARTIAL_PREFIX={PARTIAL_PREFIX}", code)
-		# The last is the automatic update's one record file (v1.852.0), which `record` itself
+		# The last is the automatic update's one record file (v1.859.0), which `record` itself
 		# names inside <bench>/upstream-auto, and nothing else ever sets.
 		self.assertEqual(code.count("RECORD_FILE="), 2)
 		self.assertIn('RECORD_FILE=""', code)
@@ -778,7 +778,7 @@ class ScriptStaticTests(unittest.TestCase):
 		self.assertEqual(backup.count("umask 077"), 1)
 		self.assertEqual(backup.count("umask 022"), 1)
 		self.assertLess(backup.index("umask 077"), backup.index('mkdir -p -- "$root"'))
-		# The automatic update's record file (v1.852.0) is the only other private file: it can hold
+		# The automatic update's record file (v1.859.0) is the only other private file: it can hold
 		# a pre-flight report and a build log tail. Narrowed before its directory exists, put back
 		# before bench runs.
 		record = code[code.index("record() {") : code.index("health() {")]

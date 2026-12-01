@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.852.0] - 2026-12-01
+## [1.859.0] - 2026-12-01
 
 Frappe and ERPNext updates can now reach production on their own, on a schedule, through the one
 supported path (TASK-2026-03319). Nik asked for this on 2026-11-30, after `bench update --reset`
@@ -99,6 +99,68 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
   - The 16.56/16.55 to 16.60.2/16.60.0 move flags Project's new tabs (the break of 2026-11-23), the same tabs on Customer and Supplier, three changed signatures, and the new apt packages.
   - erpnext 16.61.0 flags two permission patches. Production was moved to 16.61.0 by hand on 2026-11-30, so the first live run has nothing to do until 16.62.
 - **Not yet run for real:** the Pub/Sub trigger and the scheduler, the build itself, the VM subcommands (nginx's answer for the bundle included), and the alert's second condition. The dry run in the turn-on steps (`_DRY_RUN=true`) runs the health check against prod as it stands.
+
+## [1.853.0] - 2026-12-01
+
+### Added
+
+- **The pay application on paper, and a spreadsheet for payment portals** (estimating B6,
+  TASK-2026-02070). Until now a Pay Application existed only on screen. A general contractor's
+  accounts-payable clerk needs the paper, and some contractors take pay applications only through
+  a payment portal (Textura, GCPay, Procore Pay), where someone keys the same figures.
+  - **Three Jinja print formats on Pay Application**, in the app's print design (neutral stripe,
+    wordmark, display-face title, ruled tables):
+    - **Pay Application - G702**, the application and certificate for payment, and the
+      application's **default** format. It carries:
+      - the nine summary lines, each with how it is derived;
+      - the change-order summary: previous months and this month (net), total additions, total
+        deductions, net change;
+      - our certification, a notary block (state, county, sworn on, notary, commission expires),
+        the amount applied for, the amount certified (printed only once certified), and signature
+        lines for us and for the owner or the owner's representative.
+    - **Pay Application - G703**, the continuation sheet, printed **landscape**. It has one row
+      per line in the industry's column order (A item, B description, C scheduled value, D from
+      previous applications, E this period, F materials presently stored, G completed and stored
+      to date, H percent, I balance to finish) plus retainage. Change orders sit in their own
+      section, a line by others is listed but never billed, and the totals row comes last.
+    - **Pay Application - Cover Letter**, titled by the application number. It gives the payment
+      due, the retainage held, any retainage released, and a closing line on a final application.
+  - **Our layout and our words, not the AIA's forms.** G702 and G703 are the AIA's copyrighted
+    documents. These formats reproduce the industry's figures and their order, which is what a
+    clerk checks, and the certification is written in our own words. A test fails the build if
+    "AIA" or the AIA's certification sentence appears.
+  - **Every figure is the stored one.** Line 7 reads "the amounts certified on earlier
+    applications", because a short certification carries forward. Retainage prints as amounts,
+    with the per-line rates on the continuation sheet (keep holding).
+  - **Landscape on Chrome:** the generator reads `orientation` from a `.print-format` rule
+    (`frappe/utils/pdf_generator/browser.py`, read at v16.60.2). An `@page` rule covers the
+    browser's own print dialog.
+  - **Installed by `estimating/setup_pay_application_print_formats.py`**, an idempotent upsert on
+    `after_migrate` (above `ensure_chrome_pdf_generator`, so the formats get the Chrome
+    generator) and on `after_install`.
+    - Each format is its own savepoint and never raises. A failure undoes only that step, never a
+      full rollback that would discard an earlier hook's uncommitted writes.
+    - The G702 becomes the default through a code-owned `default_print_format` Property Setter,
+      written only once the format exists. This follows the Trip Sheet's rule: a default naming a
+      missing format drops "Standard" from the Print menu.
+  - **Portal spreadsheet:** the Pay Application form gains **View > Portal Spreadsheet**, an
+    `.xlsx` download (`api/estimating.pay_application_export`, GET, read permission checked).
+    - Contents: one row per line in portal column order, the change orders, the totals, then the
+      G702 lines and any retainage released. Every figure is the stored one, as a number.
+    - The amount certified (accounting's, permlevel 1) is not in it.
+    - frappe's `make_xlsx` writes a typed value that starts like a formula as literal text.
+    - Concept card 04 (Nik, 2026-11-04).
+  - **Tested by rendering, not by grepping** (`tests/test_pay_app_print.py`, its own CI step).
+    - All three formats render through jinja2 against a sample with change orders both ways and a
+      line by others. Every stored figure is checked in the output.
+    - Also checked: typed text is escaped, the amount certified is blank on a draft, a final
+      application and a release say so, and an application with no lines still prints.
+    - Also checked: the hook sits above the Chrome pass and is listed on install, and the
+      spreadsheet's rows are right.
+    - Each page was also viewed in a browser at desktop width.
+  - **Prod effects on migrate:** three new Print Formats on Pay Application and a Property Setter
+    making the G702 its default. No schema change, no patch, no data written. Prod has no Pay
+    Application yet.
 
 ## [1.851.0] - 2026-12-01
 

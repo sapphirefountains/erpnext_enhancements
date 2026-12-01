@@ -1,4 +1,4 @@
-"""Bench-free tests for the automatic Frappe/ERPNext update (infra/upstream_auto.py, v1.852.0).
+"""Bench-free tests for the automatic Frappe/ERPNext update (infra/upstream_auto.py, v1.859.0).
 
 Nothing else runs these files before a merge puts them in charge of production's upgrades, so:
 
@@ -692,7 +692,7 @@ class FakeRunner:
 			"kind": "site",
 			"now": self.s["site_now"],
 			"policy": later.get("policy", self.s["policy"]),
-			"installed": {"frappe": db[0], "erpnext": db[1], "erpnext_enhancements": "1.852.0"},
+			"installed": {"frappe": db[0], "erpnext": db[1], "erpnext_enhancements": "1.859.0"},
 			"runs": later.get("runs", self.s["runs"]),
 			"offsite_backup_running": self.s["offsite"],
 		}

@@ -59,7 +59,7 @@ REVIEWED_WRITERS = {
 	# v1.848.0 (web store sync, part 1): holds the WooCommerce REST key and the webhook secret and
 	# switches website orders on, so System Manager only. Accounts Manager reads it.
 	"Web Store Settings": {"System Manager"},
-	# v1.852.0 (automatic Frappe/ERPNext updates): its switch lets production upgrade Frappe and
+	# v1.859.0 (automatic Frappe/ERPNext updates): its switch lets production upgrade Frappe and
 	# ERPNext overnight, and its pins hold them back, so System Manager only, and nobody else reads it.
 	"Platform Update Settings": {"System Manager"},
 }
