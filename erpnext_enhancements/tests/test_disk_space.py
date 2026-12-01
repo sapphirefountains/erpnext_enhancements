@@ -324,19 +324,47 @@ class OpsAgentTests(unittest.TestCase):
 	must agree, like the realip fix in test_client_ip.
 	"""
 
-	def test_config_excludes_process_metrics_and_nothing_else(self):
-		import yaml
+	#: The file's every non-comment line. Only a metrics section: the agent merges this file with
+	#: its built-in config, so a logging section here would replace Google's syslog and journald
+	#: collection. The processor reuses the built-in ID, which the built-in default pipeline runs.
+	EXPECTED_OPS_AGENT_LINES = [
+		"metrics:",
+		"  processors:",
+		"    metrics_filter:",
+		"      type: exclude_metrics",
+		"      metrics_pattern:",
+		"      - agent.googleapis.com/processes/*",
+	]
 
+	def test_config_excludes_process_metrics_and_nothing_else(self):
+		# Standard library only: PyYAML is not installed in CI.
+		lines = [
+			line.rstrip()
+			for line in OPS_AGENT_CONFIG.read_text(encoding="utf-8").splitlines()
+			if line.strip() and not line.lstrip().startswith("#")
+		]
+		self.assertEqual(lines, self.EXPECTED_OPS_AGENT_LINES)
+
+	def test_config_reads_as_yaml_with_pyyaml_too(self):
+		"""A second opinion where PyYAML is installed (it is not in CI)."""
+		try:
+			import yaml
+		except ImportError:
+			self.skipTest("PyYAML is not installed")
 		config = yaml.safe_load(OPS_AGENT_CONFIG.read_text(encoding="utf-8"))
-		# Only a metrics section: the agent merges this with its built-in config, so a logging
-		# section here would replace Google's syslog and journald collection.
-		self.assertEqual(list(config), ["metrics"])
-		self.assertEqual(list(config["metrics"]), ["processors"])
-		processor = config["metrics"]["processors"]["metrics_filter"]
-		# Same ID as the built-in processor, which the built-in default pipeline already runs.
-		self.assertEqual(list(config["metrics"]["processors"]), ["metrics_filter"])
-		self.assertEqual(processor["type"], "exclude_metrics")
-		self.assertEqual(processor["metrics_pattern"], ["agent.googleapis.com/processes/*"])
+		self.assertEqual(
+			config,
+			{
+				"metrics": {
+					"processors": {
+						"metrics_filter": {
+							"type": "exclude_metrics",
+							"metrics_pattern": ["agent.googleapis.com/processes/*"],
+						}
+					}
+				}
+			},
+		)
 
 	def test_startup_script_installs_it_and_rolls_back(self):
 		script = STARTUP_SCRIPT.read_text(encoding="utf-8")

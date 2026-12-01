@@ -76,8 +76,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Nik chose this over removing the agent (2026-11-30). The cost is metrics billed past 150 MiB a
     month and logs past 50 GiB a month per project. In return there is an off-VM copy of the logs,
     and disk alerts that work while the bench is down.
-  - Tests: four more in `tests/test_disk_space.py`. They check that the config parses and names only
-    that processor, that the boot-time install is guarded and rolls back with no brace-style variable
+  - Tests: five more in `tests/test_disk_space.py`. They check that the config's non-comment lines are
+    exactly that one processor (standard library only, with PyYAML as a second opinion where it is
+    installed; CI's bench-free job has no PyYAML), that the boot-time install is guarded and rolls back with no brace-style variable
     in the templatefile, that both roles are granted, and that the flag defaults off and is on in prod.
 
 ### Notes
