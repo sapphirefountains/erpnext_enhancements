@@ -1,0 +1,128 @@
+{
+ "actions": [],
+ "creation": "2026-12-01 12:00:00.000000",
+ "description": "Percent-complete accounting: the switch, the CPA's confirmation and the three accounts the month-end over/under-billing entry posts to.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "section_cpa",
+  "cpa_confirmed_by",
+  "cpa_confirmed_on",
+  "column_break_cpa",
+  "cpa_note",
+  "section_accounts",
+  "company",
+  "cost_center",
+  "column_break_accounts",
+  "billings_in_excess_account",
+  "costs_in_excess_account",
+  "revenue_adjustment_account"
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Build Month-End WIP Entries",
+   "default": "0",
+   "description": "Off by default. Turn on only after the CPA has confirmed the method, the three accounts and the first month's figures from the WIP Schedule report."
+  },
+  {
+   "fieldname": "section_cpa",
+   "fieldtype": "Section Break",
+   "label": "CPA Confirmation"
+  },
+  {
+   "fieldname": "cpa_confirmed_by",
+   "fieldtype": "Data",
+   "label": "Confirmed By",
+   "description": "The CPA who confirmed the method (cost-to-cost percent complete), the accounts and the first month's figures."
+  },
+  {
+   "fieldname": "cpa_confirmed_on",
+   "fieldtype": "Date",
+   "label": "Confirmed On"
+  },
+  {
+   "fieldname": "column_break_cpa",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cpa_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Confirmed"
+  },
+  {
+   "fieldname": "section_accounts",
+   "fieldtype": "Section Break",
+   "label": "Accounts",
+   "description": "Picked by hand. Nothing creates them: Finance makes the three ledgers in the chart of accounts first."
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "label": "Company"
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "options": "Cost Center",
+   "label": "Cost Center"
+  },
+  {
+   "fieldname": "column_break_accounts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "billings_in_excess_account",
+   "fieldtype": "Link",
+   "options": "Account",
+   "label": "Billings in Excess of Costs (Liability)"
+  },
+  {
+   "fieldname": "costs_in_excess_account",
+   "fieldtype": "Link",
+   "options": "Account",
+   "label": "Costs in Excess of Billings (Asset)"
+  },
+  {
+   "fieldname": "revenue_adjustment_account",
+   "fieldtype": "Link",
+   "options": "Account",
+   "label": "Revenue Adjustment (Income)"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-01 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Estimating",
+ "name": "WIP Accounting Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Finance Team",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 1,
+ "track_changes": 1
+}

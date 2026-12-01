@@ -7,6 +7,84 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.855.0] - 2026-12-01
+
+### Added
+
+- **Percent-complete accounting for contracted jobs, off by default.** This is Nik's pick on the
+  2026-11-04 estimating concept page (card 15): full percent-complete accounting at launch rather
+  than "report first". It uses the cost-to-cost method: percent complete is cost to date divided by
+  the estimated cost at completion (EAC). It has three parts.
+  - **Estimated Cost at Completion** (new doctype, one per project). The default EAC is the budget's
+    committed plus remaining: per Project Budget Line, the larger of budgeted, committed and actual.
+    - A cost role can tick "Use a Revised EAC" and type a figure. Every revision, including going
+      back to the budget figure, needs a note. It appends an **EAC Revision** row holding the old
+      figure, the new one, who and when.
+    - The server rebuilds those rows from the stored document on every save, so the history cannot
+      be edited or dropped from the form.
+    - The WIP schedule for a past month uses the revision in force on that month's last day, so a
+      later revision never restates a month already closed. Budget lines keep no history, though, so
+      a past month's budget figure is today's.
+    - **Why its own doctype.** The Schedule of Values goes to the customer and has no cost field by
+      design. A Project's payload reaches every desk user, and none of its permlevels (1 Desk User,
+      2 labor forecast with HR Manager, 3 money totals with Accounts Manager) is the cost wall. Only
+      Estimator, Finance Team, Executive Team and System Manager can open the new doctype.
+  - **WIP Schedule** (Script Report, Estimating). It has one row per Locked or Closed Schedule of
+    Values as of a date. Its columns are contract sum to date, EAC, cost to date, percent complete,
+    earned revenue, billed to date, over-billing, under-billing, projected margin and cost coverage.
+    - **Where the figures come from.**
+      - Contract and billed come from the latest certified Pay Application whose period ended by the
+        date (G702 lines 3 and 4).
+      - Cost to date is the sum of submitted Purchase Invoice lines on the project (the line-or-invoice
+        project union `budget_rollup` uses), Journal Entry GL rows on Expense accounts, submitted
+        Timesheet costing, and each closed kiosk Job Interval's `labor_cost`.
+    - **The arithmetic.** All of it is in integer cents. Earned revenue is rounded once from the exact
+      fraction, not from the two-place percent shown.
+    - **A zero is never "nothing spent".** Build jobs record almost no cost in ERPNext today, so a
+      job with no cost recorded gets no percent, no earned revenue and no over/under figure. It says
+      why, and the month-end entry leaves it out.
+    - **The coverage line** above the rows names, in dollars and hours, what the cost figures do not
+      include:
+      - cost naming no budget category (reported, never spread across categories);
+      - kiosk hours with no labor cost;
+      - unpriced purchase-order lines;
+      - purchase orders not yet invoiced;
+      - cost sources not in use on the site at all.
+    - This follows the honest-reporting rule from A7 (TASK-2026-02064) and `quality/budgets.py`.
+    - **Flagged but never posted.** Two cases are flagged, never posted: cost past the EAC (percent is
+      held at 100%, with "revise the EAC") and a projected loss (whether to recognise the whole loss
+      now is the CPA's call).
+    - **Total row.** The report computes its own: frappe's would average the percent columns.
+    - **Roles.** System Manager, Finance Team and Executive Team: the cost roles that also read
+      Schedules of Values and Pay Applications. Estimator is not on the report because it cannot read
+      pay applications.
+  - **Month-end over/under-billing entry.** "Build Month-End Entry" on the report calls
+    `estimating.wip_schedule.build_month_end_entry`. It is POST only, for Finance Team and System
+    Manager, and the user also needs Journal Entry create.
+    - **What it makes.** Two **draft** Journal Entries for a month:
+      - one dated the month's last day, with one pair of lines per job (over-billed: debit Revenue
+        Adjustment, credit Billings in Excess of Costs; under-billed: debit Costs in Excess of
+        Billings, credit Revenue Adjustment), each line carrying the job's project and the chosen
+        cost center;
+      - its reversal, dated the first day of the next month, with `reversal_of` set.
+    - Both are inserted in one savepoint. Accounting reviews and submits them; nothing is auto-posted.
+    - **A month builds once.** The entries carry the Reference Number `WIP-YYYY-MM` / `WIP-YYYY-MM-R`,
+      a field ERPNext keeps as typed. A second build for the same month is refused until the first is
+      canceled or deleted.
+  - **WIP Accounting Settings** (new Single; System Manager and Finance Team). It holds the switch
+    (default **off**), the CPA's confirmation (who, when, what), the company, the cost center and the
+    three accounts.
+    - **Accounts are picked by hand; nothing creates them.** None exists on prod today.
+    - **Refusals.** Building an entry, and turning the switch on, are refused with every reason at
+      once: the switch is off, no CPA confirmation is recorded, the company or cost center is unset,
+      an account is unset, an account has the wrong root type (Liability / Asset / Income), or an
+      account is a group, disabled, frozen, of another company or used twice.
+    - **The Singles trap.** No code writes a field of this Single, so the never-saved-Single trap
+      cannot switch it on.
+- **The CPA gate.** The CPA confirms the method, the three accounts and the first month's figures
+  from the WIP Schedule before the first close. This release does not turn the switch on anywhere,
+  and no patch or fixture touches the settings.
+
 ## [1.849.1] - 2026-11-30
 
 ### Fixed

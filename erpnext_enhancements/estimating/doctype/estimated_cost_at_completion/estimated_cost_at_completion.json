@@ -1,0 +1,195 @@
+{
+ "actions": [],
+ "creation": "2026-12-01 12:00:00.000000",
+ "description": "A job's estimated cost at completion (EAC) for percent-complete accounting: the budget's committed plus remaining, or a revised figure with its history. Cost: open only to Estimator, Finance Team, Executive Team and System Manager.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "project",
+  "project_name",
+  "column_break_head",
+  "schedule_of_values",
+  "eac_source",
+  "section_eac",
+  "budget_eac",
+  "eac",
+  "column_break_eac",
+  "use_revised",
+  "revised_eac",
+  "revision_note",
+  "revised_by",
+  "revised_on",
+  "section_revisions",
+  "revisions"
+ ],
+ "fields": [
+  {
+   "fieldname": "project",
+   "fieldtype": "Link",
+   "options": "Project",
+   "label": "Project",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "project_name",
+   "fieldtype": "Data",
+   "label": "Project Name",
+   "fetch_from": "project.project_name",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_head",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "schedule_of_values",
+   "fieldtype": "Link",
+   "options": "Schedule of Values",
+   "label": "Schedule of Values",
+   "read_only": 1
+  },
+  {
+   "fieldname": "eac_source",
+   "fieldtype": "Data",
+   "label": "Basis",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "section_eac",
+   "fieldtype": "Section Break",
+   "label": "Estimated Cost at Completion"
+  },
+  {
+   "fieldname": "budget_eac",
+   "fieldtype": "Currency",
+   "label": "From the Budget",
+   "read_only": 1,
+   "description": "The project budget's committed plus remaining: per budget line, the larger of budgeted, committed and actual. Worked out again on every save."
+  },
+  {
+   "fieldname": "eac",
+   "fieldtype": "Currency",
+   "label": "EAC in Force",
+   "read_only": 1,
+   "bold": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_eac",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "use_revised",
+   "fieldtype": "Check",
+   "label": "Use a Revised EAC",
+   "description": "Tick to replace the budget figure with your own. Untick to go back to the budget. Either change needs a note."
+  },
+  {
+   "fieldname": "revised_eac",
+   "fieldtype": "Currency",
+   "label": "Revised EAC",
+   "depends_on": "use_revised",
+   "mandatory_depends_on": "use_revised"
+  },
+  {
+   "fieldname": "revision_note",
+   "fieldtype": "Small Text",
+   "label": "Why the EAC Changed",
+   "description": "Needed for every revision. It is kept on the revision row below and this box is cleared."
+  },
+  {
+   "fieldname": "revised_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Last Revised By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revised_on",
+   "fieldtype": "Datetime",
+   "label": "Last Revised On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_revisions",
+   "fieldtype": "Section Break",
+   "label": "Revisions"
+  },
+  {
+   "fieldname": "revisions",
+   "fieldtype": "Table",
+   "options": "EAC Revision",
+   "label": "Revisions",
+   "read_only": 1,
+   "description": "Every revision, oldest first. The WIP schedule for a past month uses the revision in force on that month's last day."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-01 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Estimating",
+ "name": "Estimated Cost at Completion",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "delete": 1
+  },
+  {
+   "role": "Estimator",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Finance Team",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Executive Team",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:project",
+ "naming_rule": "By fieldname",
+ "title_field": "project_name",
+ "show_title_field_in_link": 0,
+ "track_changes": 1
+}
