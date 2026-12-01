@@ -169,10 +169,12 @@ def live_invoice(app, for_update=False):
 
 def posting_date_for(period_to, company):
 	"""``(date, note)``: the invoice is dated the day the application's period ends, so its revenue
-	lands in the month the WIP Schedule counts it billed (the latest certified application whose
-	``period_to`` is on or before the date). When that day is already closed to Sales Invoices (a closed
-	Accounting Period, the company's frozen-till date, a Period Closing Voucher, or no fiscal year), it is
-	dated today and the note says why. ERPNext's own checks decide "closed", not a copy of them."""
+	lands in the application's month. The WIP Schedule counts billed as the submitted pay-application
+	invoices (and credit notes against them) by posting date (``wip_schedule.invoiced_by_schedule``), so
+	it counts the invoice in whatever month it is dated. When that day is already closed to Sales
+	Invoices (a closed Accounting Period, the company's frozen-till date, a Period Closing Voucher, no
+	fiscal year, or that month's WIP entry already made), it is dated today and the note says why.
+	ERPNext's own checks decide "closed", not a copy of them."""
 	today = nowdate()
 	if not period_to:
 		return today, None

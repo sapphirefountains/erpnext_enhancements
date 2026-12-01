@@ -120,6 +120,135 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The CPA gate.** The CPA confirms the method, the three accounts and the first month's figures
   from the WIP Schedule before the first close. This release does not turn the switch on anywhere,
   and no patch or fixture touches the settings.
+- **B8's `posting_date_for` docstring corrected** (`estimating/invoicing.py`). It described WIP billed as
+  "the latest certified application whose period_to is on or before the date"; billed is the
+  submitted pay-application invoices by posting date. It now also lists a month's WIP entry among the
+  closed cases. Comment only.
+
+## [1.862.0] - 2026-12-01
+
+### Added
+- **TEST can be rebuilt as an isolated copy of production.** The December finance UAT (WI-022,
+  cutover runbook section 2) needs TEST restored from prod, and the test VM was gone. The new
+  procedure is [`infra/docs/test-environment.md`](infra/docs/test-environment.md): Nik's ordered
+  steps with a check after each, and the monthly cost up front (about $95-100 while the UAT runs,
+  about $30 with the VM stopped).
+  - **Built from prod's own disk snapshots**, not a fresh install and a backup restore. The copy
+    runs prod's bench, so its versions match prod's exactly (frappe and erpnext 16.61.0 and the
+    app as deployed), with no bench install and no backup transfer. It also tests the restore of
+    prod's daily snapshots, which runbook item 1.3 asks for. New variables `spot_vm_boot_snapshot`
+    and `spot_vm_data_snapshot` name the snapshots for the one apply that builds the disks. They
+    switch off the newest-snapshot lookup, which could otherwise fail the plan.
+  - **`test_vm_isolation` (test state only): nothing leaves the copy from its first boot, and its
+    bench is held.** It adds an EGRESS deny-all firewall rule, logged, on a tag only the test VM
+    carries, and the VM's module waits for that rule. Inbound traffic still works: IAP SSH, the
+    load balancer and its health checks. It also sets the instance metadata attribute
+    `bench-hold=true`.
+    - **The hold is the first thing `startup_script.sh` does.** It reads the attribute before the
+      disk mount, MariaDB or anything else, stops and disables the bench, and skips the first-boot
+      install. After the unit refresh, which re-enables the bench, it disables it again and starts
+      only the two Redis instances. So a held VM never starts its bench at boot after the first.
+    - **On the copy's first boot the bench still gets a few seconds.** Systemd starts prod's
+      enabled unit before any startup script runs. The lockdown keeps those seconds from reaching
+      anything, and whatever they change stays on the copy.
+    - **It fails closed on the isolated TEST copy only.** `compute.tf` renders the startup script
+      twice, with the template variable `bench_hold_fail_closed`.
+      - **The test VM, while `test_vm_isolation` is on:** only a 404 (attribute not set) means no
+        hold. Any other answer, or none after 10 tries, holds the bench: a copy that cannot be
+        told it is a copy must not run.
+      - **Prod, and TEST once the isolation is lifted:** one try, and only an explicit
+        `bench-hold=true` holds. An error or no answer is logged and means no hold, because a
+        slow metadata server at boot must not stop prod's bench until someone starts it by hand.
+  - **Why the copy must be isolated before it boots, not after.** The integration sweep found
+    jobs that act within the hour, not just emails.
+    - QuickBooks' hourly token refresh checks only `realm_id`, not `sync_enabled`, so it would
+      rotate prod's Intuit refresh token.
+    - Stripe's hourly autopay sweep charges saved cards.
+    - Calendar sync keys events on the site name, which the copy shares with prod, so it would
+      rewrite or delete prod's events.
+    - The offsite backup trashes prod's older backups by age.
+    - Accounting Intake moves files out of prod's watched Drive folder.
+    - The Triton gateway texts staff, and `mute_emails` does not stop SMS.
+  - **TEST moves to the production web tier (gunicorn) while its bench is held.** The copy brings
+    prod's `honcho start` unit with it, which runs the development server. On 2026-12-01 that
+    server segfaulted in pyarrow on prod, and each crash restarted the whole bench. So the
+    procedure's step 5 runs `install_bench_units.sh` (production-web-tier.md steps 3, 6 and 7)
+    before the bench first starts.
+    - `ARROW_DEFAULT_MEMORY_POOL=system`, the setting Nik applied on prod, goes into per-unit
+      systemd drop-ins (web, scheduler, both workers). The units themselves carry only PATH,
+      the installer refuses environment set the honcho way, and the boot-time refresh of the
+      units leaves drop-ins alone.
+    - Beta passing that runbook's step 9 is then the go-ahead for prod's own cutover.
+    - The hold logs when a copy has no Redis units yet, instead of failing silently.
+  - **`infra/isolate_test_copy.py`** switches every integration off, takes away every credential
+    that would work against prod, and prints a pass/fail report of runbook 2.3-2.8 (`--check`
+    reads only; `--apply` writes, then re-checks).
+    - What it switches off: 31 switches across 20 settings doctypes. It also turns off every Email
+      Account and Webhook, deletes unsent Email Queue rows, the OAuth Token Cache and Banks' Plaid
+      tokens, and sets `pause_scheduler`, `mute_emails`, `maintenance_mode` and `host_name`.
+    - **Credentials.** It deletes every encrypted secret in `__Auth`, not only the integration
+      Singles' (Connected Apps, Social Login Keys, the payments app's Stripe Settings, every
+      user's API secret). User passwords are hashes and stay. It deletes the sessions, OAuth
+      bearer tokens and authorization codes that came over from prod, and every API key. Then it
+      replaces `encryption_key`, which decrypts those secrets and also encrypts prod's backups, so
+      prod's key is no longer on TEST. The key is replaced only after the wipe has been checked to
+      leave nothing. The app's other uses of the key are HMAC markers for offline caches and the AI
+      gate's fingerprints, so the only effect is that devices re-sync and stale cards no longer
+      match.
+    - **Markers make later checks honest.** `test_copy_isolated_at` is set once, at the first
+      `--apply`. Sessions, tokens and keys older than it are prod's; newer ones are TEST's own and
+      never read as a failure. `test_copy_key_replaced_at` records the key change: a secret stored
+      after it, such as a Stripe test key for the UAT, is reported, never deleted, and passes.
+    - **`--allow-users`** disables every user but the named ones (Administrator stays) and stores
+      the list, which later checks hold TEST to. TEST holds all of prod's data behind a public
+      URL. On 2026-12-01 Nik chose both measures: the allow-list now (procedure step 6, with the
+      ids on TASK-2026-03320 rather than in this public repository), and IAP or a Cloud Armor
+      allowlist on beta's backend in a follow-up PR.
+    - **It refuses to run on any machine but `test-erpnext-spot-vm`**, by the GCE metadata
+      server's instance name. The copy keeps prod's site name (`erp.sapphirefountains.com`), so
+      the same command in the wrong SSH window would disconnect production.
+    - **Every write is a plain database write**, so no settings controller's `on_update` can call
+      out mid-isolation. It never calls the app's QuickBooks code, so it can never reach
+      `core.api.disconnect`, which revokes the grant at Intuit, and that grant is prod's.
+    - **Stdlib and frappe only**, so it runs on whatever app version the copy has.
+- **`tests/test_isolate_test_copy.py`**, in its own CI step.
+  - It holds every switch against its DocType's JSON, so a renamed field fails the build rather
+    than the script on the VM.
+  - It fails on any app Single with a Password field that the script does not list, so the
+    report names each new integration's credential.
+  - It runs the script end to end against a fake copy of prod. That covers the refusal, the wipe
+    that spares password hashes, a key that is not replaced while a prod secret remains, the marker
+    set once, TEST's own later secrets passing, and `--allow-users`.
+  - It runs both bench-hold blocks with a stub curl, sleep and systemctl: a 200 holds, a 404 does
+    not, errors retry then hold, and a held VM disables the bench again after the unit refresh. It
+    also pins the Terraform.
+
+### Fixed
+- **A Spot preemption deleted the test VM, and nothing noticed.** `infra/configs/spot_vm.yaml`
+  hard-coded `termination_action: "DELETE"`. The disks survived, but the instance did not. Every
+  app deploy since September logged `test-erpnext-spot-vm is NOT_FOUND` and skipped it, because
+  `app-deploy-test` runs with `_ALLOW_SKIP=true`. Beta has answered 503 since: load balancer,
+  certificate and DNS were all fine, with no backend behind them.
+  - The termination action is now `spot_vm_termination_action`, `STOP` by default: a preempted VM
+    stays TERMINATED and restartable.
+  - `spot_vm_provisioning_model` (default `SPOT`) lets TEST run `STANDARD` while finance tests on
+    it. `test.tfvars` does that for the UAT, on an `e2-highmem-2` (16 GB) in place of the
+    `n2d-standard-2` (8 GB).
+- **The test VM's zone is pinned** (`spot_vm_zone = "us-central1-a"`). It used to be "the first
+  UP zone in us-central1", which could move the VM away from its disks and from the instance
+  group the shared load balancer names.
+- **The data-disk snapshot lookup could never find a current snapshot.** It matched
+  `<vm>-data-disk`, the disk's name before the July move to the `-restored` disks. Every snapshot
+  since is of `<vm>-data-restored`, and retention deleted the old ones in July. It now matches
+  `<vm>-data`.
+
+### Notes
+- Prod's next Terraform apply shows its `startup-script` metadata changing in place, for the
+  bench-hold block. Nothing there sets the attribute, and prod's render fails open, so prod boots
+  as before. At worst it waits one metadata request (5 seconds) longer at boot.
+- The procedure now also checks crontabs and timers copied from prod's boot disk, says a reboot
+  re-holds the bench until the isolation is lifted, gates lifting it on the credential lines, and
+  deletes TEST's snapshots, copies of prod's data, after the UAT.
 
 ## [1.861.0] - 2026-12-01
 
