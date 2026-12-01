@@ -1699,7 +1699,7 @@ doc_events = {
 	# renamed warehouse. It cannot raise: it must never be the reason a rename failed. The only
 	# write is to the map's own rows. See inventory_enhancements/warehouse_map_files.py.
 	#
-	# Project Shelf locations (v1.853.0): a Warehouse ticked Project Shelf (custom_project_shelf) is part of
+	# Project Shelf locations (v1.856.0): a Warehouse ticked Project Shelf (custom_project_shelf) is part of
 	# the shelf, and a ticked group brings every location under it. Shelf stock is not shop stock, so a tick
 	# on the top of the tree or on a group holding the Boneyard, the receiving location or a job site would
 	# take the shop's own stock off its books at once: validate refuses it, only when the tick is turned on.
@@ -2472,6 +2472,15 @@ scheduler_events = {
 		# a rebuilt VM undoes it silently -- and every IP-keyed rate limit, the web-lead
 		# ingress's included, quietly becomes one global bucket. Read-only, ungated.
 		"erpnext_enhancements.utils.client_ip.check_client_ip_derivation",
+		# Disk space (v1.851.0): Error Log row when a filesystem the site needs -- the boot disk
+		# with the bench and pre-migrate backups, the data disk with MariaDB and the site's files,
+		# /tmp -- has under 15 GiB or 10% free (site config disk_space_alert_min_free_gib / _percent)
+		# or under 5% of its inodes; and, on the disk that holds the pre-migrate backups, under
+		# bench_update.sh's own refusal point plus 5 GiB, which the site config cannot lower. The
+		# boot disk fills a few GB per Frappe upgrade, and deploys refuse once that backup has no
+		# room; nothing else watched it.
+		# Read-only, ungated. Runbook: infra/README.md, "Runbook: disk space on the production VM".
+		"erpnext_enhancements.utils.disk_space.check_disk_space",
 		# marketing: prune Marketing Raw Payload past raw_payload_retention_days, and nothing
 		# else. Until v1.756.0 it also deleted Ad Click rows past 180 days that no Lead carried;
 		# every metric table is kept forever now (Nik, 2026-10-29: "let's make sure we are
@@ -2988,7 +2997,7 @@ after_install = [
 	# Only the field: the group and the setting wait for a real warehouse tree, which a fresh
 	# site does not have (the patch's own steps skip without Inventory - SF). Never raises.
 	"erpnext_enhancements.patches.add_job_sites_warehouse.install_field",
-	# Project Shelf locations (v1.853.0): Warehouse.custom_project_shelf, the tick that makes a location
+	# Project Shelf locations (v1.856.0): Warehouse.custom_project_shelf, the tick that makes a location
 	# (or every location under a group) part of the Project Shelf. Same reason -- the patch never runs on
 	# a fresh site. Only the field: a fresh site has no shelf to tick. Never raises.
 	"erpnext_enhancements.patches.add_project_shelf_locations.install_field",

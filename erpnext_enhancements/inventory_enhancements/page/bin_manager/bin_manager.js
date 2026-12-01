@@ -91,7 +91,7 @@ const BM_SEARCH_DELAY_MS = 250;
 // A count at the Project Shelf names its jobs (v1.843.0): drawn only from a bundle at this level or newer
 // (bin_manager.bundle.js VERSION), so a tab holding an older copy across the deploy counts as it always did
 // and the server's default names the jobs. scripts/test_bin_manager.mjs holds the two numbers equal.
-// 5 since v1.853.0: the shelf is a set of locations (the bays), and the count's split is drawn at every one.
+// 5 since v1.856.0: the shelf is a set of locations (the bays), and the count's split is drawn at every one.
 const BM_SPLIT_LEVEL = 5;
 
 class BinManagerPage {
@@ -1078,7 +1078,7 @@ class BinManagerPage {
 							__(section.move.label)
 					  )}</button>`
 					: "";
-				// The bay a shelf row is in, when it is not the shelf's own warehouse (v1.853.0).
+				// The bay a shelf row is in, when it is not the shelf's own warehouse (v1.856.0).
 				const bay =
 					r.warehouse && r.warehouse !== section.warehouse
 						? ` <span class="bm-muted">${this.esc(__("in {0}", [this.safe(r.warehouse_name || r.warehouse)]))}</span>`
@@ -1105,7 +1105,7 @@ class BinManagerPage {
 			</table></section>`;
 	}
 
-	// The row a By project button names: its section's, by item code and (v1.853.0) the bay it is in, since a
+	// The row a By project button names: its section's, by item code and (v1.856.0) the bay it is in, since a
 	// job's share of one item can be laid over two bays. A row from an older bundle names no bay.
 	project_row(section_key, code, warehouse) {
 		const held = this.ctl.state.project;
@@ -1123,7 +1123,7 @@ class BinManagerPage {
 		if (!move || !row) return;
 		const to_site = direction === "to_site";
 		const here = this.bm.amount(row.on_hand, row.stock_uom);
-		// Which bay it is sent from, when the shelf has several (v1.853.0).
+		// Which bay it is sent from, when the shelf has several (v1.856.0).
 		const bay = to_site && row.warehouse_name && row.warehouse !== (held && held.data && held.data.shelf && held.data.shelf.warehouse)
 			? " " + __("They are taken from {0}.", [row.warehouse_name])
 			: "";

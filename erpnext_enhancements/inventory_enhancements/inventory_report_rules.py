@@ -179,7 +179,7 @@ HOLDING_KINDS = frozenset({KIND_SHELF, KIND_SITE, KIND_BONEYARD})
 
 
 def on_shelf(warehouse, shelf):
-	"""Whether ``warehouse`` is on the Project Shelf: ``shelf`` is its one warehouse or (v1.853.0) the
+	"""Whether ``warehouse`` is on the Project Shelf: ``shelf`` is its one warehouse or (v1.856.0) the
 	set of its locations, the bays under a ticked group included."""
 	if not warehouse or not shelf:
 		return False
@@ -852,7 +852,7 @@ def job_site_summary(rows):
 
 
 def pool_shelf_places(places, shelves, pool, names=None):
-	"""One place per item for the whole Project Shelf (v1.853.0), for *Where Is This Item*.
+	"""One place per item for the whole Project Shelf (v1.856.0), for *Where Is This Item*.
 
 	``places`` is ``{(item_code, warehouse): bin row}`` (``actual_qty``, ``ordered_qty``,
 	``stock_value``); ``shelves`` every location of the shelf; ``pool`` the name the shelf's rows are

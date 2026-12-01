@@ -289,7 +289,7 @@ export function project_sections(view, perms) {
 			// Shelf's numbers come from the project on each ledger row; a count or a move made with
 			// no job on it makes them drift). Null when the two agree.
 			recorded: Number.isFinite(recorded) && recorded > qty + TOLERANCE ? recorded : null,
-			// The shelf location the row can be sent from (v1.853.0, bin_views._shelf_rows_by_place):
+			// The shelf location the row can be sent from (v1.856.0, bin_views._shelf_rows_by_place):
 			// a job's share is laid over the bays that hold the item, one row per bay. Absent from an
 			// older server, and then the shelf's own warehouse is the place, as before.
 			warehouse: r.warehouse || null,
@@ -333,7 +333,7 @@ export function project_sections(view, perms) {
  * The transfer a row's move makes: { from_warehouse, to_warehouse, needs_site }. `needs_site`
  * means the job has no site yet, and the page opens it first (api.stock_scan.job_site) and sends
  * to the warehouse that answers. Null when the move cannot be made. `row` is the row moved: a shelf
- * row is sent from its own bay (v1.853.0), the shelf's warehouse when it names none.
+ * row is sent from its own bay (v1.856.0), the shelf's warehouse when it names none.
  */
 export function project_move(direction, view, row) {
 	const v = view || {};

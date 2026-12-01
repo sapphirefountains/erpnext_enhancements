@@ -516,7 +516,7 @@ def _elsewhere(item_code, company, exclude=None):
 		)
 	}
 	sites = job_sites.site_warehouses()
-	# Every location of the Project Shelf (v1.853.0: the bays under a ticked group too). Whose stock
+	# Every location of the Project Shelf (v1.856.0: the bays under a ticked group too). Whose stock
 	# is on it is one answer for the whole shelf, read once.
 	shelves = project_shelf.warehouses()
 	shelf_held = None
@@ -1480,7 +1480,7 @@ def _transfer_project(source, location, item=None, given=None):
 	a bin or the boneyard it is the job the page named (``given``), or the one job that holds
 	``item`` on the shelf when the page named none; set aside onto the shelf it is the job
 	named. With none to be had it is refused with a sentence, before anything is posted.
-	Between two locations of the shelf (v1.853.0, the bays) it is the job named, else the one job
+	Between two locations of the shelf (v1.856.0, the bays) it is the job named, else the one job
 	that holds the item, else none, and never refused: the stock stays on the shelf, which is read as
 	one pool, so whose it is does not change.
 	"""
@@ -2764,7 +2764,7 @@ def search_locations(query):
 			"warehouse_name": row.warehouse_name or row.name,
 			"trail": rules.location_trail(_ancestor_names(row)),
 			"job_site": row.name in sites,
-			# Nor the Project Shelf (v1.817.0), any of its locations (v1.853.0): never an item's bin either.
+			# Nor the Project Shelf (v1.817.0), any of its locations (v1.856.0): never an item's bin either.
 			"project_shelf": row.name in shelves,
 		}
 		for row in rows[:SEARCH_LIMIT]

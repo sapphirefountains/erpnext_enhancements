@@ -1248,7 +1248,7 @@ def _install():
 
 	shelf = types.ModuleType("erpnext_enhancements.inventory_enhancements.project_shelf")
 	shelf.warehouse = lambda: STATE["shelf"]
-	# v1.853.0: every location of the shelf; here the one the setting names.
+	# v1.856.0: every location of the shelf; here the one the setting names.
 	shelf.warehouses = lambda: frozenset({STATE["shelf"]}) if STATE["shelf"] else frozenset()
 
 	for attr, module in (
@@ -2418,7 +2418,7 @@ class TestTheFiles(unittest.TestCase):
 			events["Warehouse"],
 			{
 				"after_rename": module + "follow_warehouse_rename",
-				# v1.853.0: a Project Shelf tick is refused where it would take the shop's stock off its books.
+				# v1.856.0: a Project Shelf tick is refused where it would take the shop's stock off its books.
 				"validate": "erpnext_enhancements.inventory_enhancements.project_shelf.check_flag",
 			},
 		)

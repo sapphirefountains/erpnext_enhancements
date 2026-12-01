@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Bench-free tests for the Project Shelf as a set of locations (v1.853.0, TASK-2026-03331).
+"""Bench-free tests for the Project Shelf as a set of locations (v1.856.0, TASK-2026-03331).
 
 In the week of 2026-11-23 the shop built bays for the Project Shelf: two groups, ``Project Shelf 1``
 and ``Project Shelf 2``, with four bays each, and counted the old ``Project Shelf - SF`` down to zero to

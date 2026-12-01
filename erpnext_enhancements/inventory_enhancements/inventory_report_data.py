@@ -112,7 +112,7 @@ def project_shelf():
 
 
 def project_shelves():
-	"""Every location of the Project Shelf, as a frozenset (v1.853.0): the receiving shelf, every
+	"""Every location of the Project Shelf, as a frozenset (v1.856.0): the receiving shelf, every
 	warehouse ticked Project Shelf, every location under a ticked group
 	(``project_shelf.warehouses``). The receiving shelf alone where that module cannot answer. Never
 	raises."""
@@ -181,7 +181,7 @@ def places():
 	warehouses = warehouse_rows()
 	site_projects = job_sites.site_map()
 	# ``shelf`` is the one name the shelf's rows are filed under (the receiving shelf), and says
-	# whether there is a shelf at all; ``shelves`` is every location it is made of (v1.853.0).
+	# whether there is a shelf at all; ``shelves`` is every location it is made of (v1.856.0).
 	shelves = project_shelves()
 	shelf = project_shelf()
 	if not shelf and shelves:
@@ -335,7 +335,7 @@ def shelf_stock_by_project(shelf, item_codes=None, projects=None):
 
 	**Two facts, two sources.** How many there are is ``tabBin`` at the shelf. Whose they are is
 	the stock ledger and the Project Shelf Tags that name a count's jobs (:func:`_shelf_claims`).
-	``shelf`` is the one warehouse or (v1.853.0) every location of the shelf (``places().shelves``):
+	``shelf`` is the one warehouse or (v1.856.0) every location of the shelf (``places().shelves``):
 	the item's on-hand is summed over them and the claims are the whole shelf's.
 
 	**A job's share is capped by what is physically there** (v1.843.0, made explicit): ``qty`` is
@@ -400,7 +400,7 @@ def shelf_stock_by_project(shelf, item_codes=None, projects=None):
 
 def _shelf_bins(shelf, codes):
 	"""``{item_code: (on hand, valuation rate)}`` on the shelf: summed over its locations, the rate
-	the quantity-weighted rate of the locations that hold the item (v1.853.0)."""
+	the quantity-weighted rate of the locations that hold the item (v1.856.0)."""
 	item_clause = "and item_code in %(items)s" if codes else ""
 	params = {"shelves": shelf_names(shelf) or ("",)}
 	if codes:
@@ -460,7 +460,7 @@ def _claims_from_module(module, shelf, codes):
 		answer = module.shelf_stock(item_code=codes[0] if codes and len(codes) == 1 else None)
 		if not isinstance(answer, dict):
 			return None
-		# The module's answer covers every location of the shelf (v1.853.0); it is used only when
+		# The module's answer covers every location of the shelf (v1.856.0); it is used only when
 		# that is the set asked about, so the claims and ``tabBin`` read the same places.
 		got = set(answer.get("warehouses") or ([answer["warehouse"]] if answer.get("warehouse") else []))
 		if not got or got != set(shelf_names(shelf)):

@@ -169,7 +169,7 @@ def looks_like_vehicle(names):
 
 
 def on_shelf(warehouse, shelf):
-	"""Whether ``warehouse`` is on the Project Shelf. ``shelf`` is its one warehouse, or (v1.853.0) the
+	"""Whether ``warehouse`` is on the Project Shelf. ``shelf`` is its one warehouse, or (v1.856.0) the
 	set of every location it is made of (``project_shelf.warehouses``): the bays under a ticked group."""
 	if not warehouse or not shelf:
 		return False

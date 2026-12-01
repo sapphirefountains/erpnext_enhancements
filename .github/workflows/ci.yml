@@ -2450,6 +2450,14 @@ jobs:
       # duration of each test and take it out again.
       - name: Client-IP derivation guard (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_client_ip -v
+      # Disk-space check (v1.851.0). The daily job that warns before the production VM's boot disk
+      # fills: measuring by filesystem (paths on one disk merged, a missing directory measured at
+      # its parent, an unreadable one reported rather than dropped), the 10 GiB / 10% / inode
+      # rules, the Error Log row and its one-line title, site-config thresholds, the hooks entry,
+      # and that the runbook the alert names exists. Own step: the check's tests put a frappe stub
+      # in sys.modules for the duration of each test and take it out again.
+      - name: Disk-space check (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_disk_space -v
       # OAuth client registration (v1.826.9): the redirect-URI allow-list, the site-config
       # entries, the request matcher, the per-address rate, and the before_request hook (other
       # requests pass untouched and it never raises there; a matching request is refused with a
@@ -3954,6 +3962,15 @@ jobs:
       # POST and the operator gate, and that RQ's job timeout is no longer swallowed.
       - name: QuickBooks sync links, never overwrites (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_quickbooks_link_only.py -q
+      # QuickBooks Invoice Total Check (v1.850.0), the cutover's gate G12. Own step: it installs
+      # its own frappe stub. Pins that only an unedited Clean draft whose total differs by more
+      # than the mapper's own rounding allowance (the real _sales_rounding_tolerance, compiled out
+      # of mapping.py) is sent to refresh_drafts, as its own QuickBooks type; that a payload with
+      # no TotalAmt is "no total", never a $0 total, and keeps G12 red; that the report reads the
+      # same newest-by-creation payload Refresh draft rebuilds from; and that the lookup-index
+      # patch builds online with a short lock wait and can never fail the deploy's migrate.
+      - name: QuickBooks invoice total check (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_quickbooks_invoice_total_check -v
       # The Record Matching page's Excel round trip (v1.721.0). Own pytest step, and the REAL
       # openpyxl at Frappe v16's pin: the dropdowns, hidden key columns and header lookup are
       # what is under test, and a stub would agree with anything. Guards the import's
@@ -4578,7 +4595,7 @@ jobs:
       # run on test_project_shelf's frappe stub (reused, so its own step). unittest classes.
       - name: The Project Shelf's counts name their jobs (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_project_shelf_counts -v
-      # The Project Shelf is a set of locations (v1.853.0, TASK-2026-03331): the setting's warehouse, every
+      # The Project Shelf is a set of locations (v1.856.0, TASK-2026-03331): the setting's warehouse, every
       # Warehouse ticked Project Shelf, and every location under a ticked group (production's bays under Project
       # Shelf 1 and 2). If this fails, a bay could be offered as an item's bin, its stock could count as the shop's,
       # a count there could name no job, a move between two bays could change whose the parts are or be refused

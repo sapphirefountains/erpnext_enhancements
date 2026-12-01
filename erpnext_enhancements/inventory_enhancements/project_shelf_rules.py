@@ -46,7 +46,7 @@ what the cap took off is ``over_tagged``. Production had this on the day the she
 13 units received for a job in September, moved to bins by a transfer with no project, and
 since used up. The ledger still tags them to that job at the shelf; nothing is there.
 
-**The shelf is a set of locations, read as one pool** (v1.853.0). In November 2026 the shop put
+**The shelf is a set of locations, read as one pool** (v1.856.0). In November 2026 the shop put
 the shelf's parts into bays: groups ``Project Shelf 1`` and ``Project Shelf 2`` with four bays each.
 So the Project Shelf is now the warehouse the setting names (where a job's purchase lines are
 received) **plus every location ticked "Project Shelf"** on the Warehouse, a group's flag covering
@@ -125,7 +125,7 @@ def _qty(value):
 
 
 # ---------------------------------------------------------------------------
-# Which locations are the Project Shelf (v1.853.0)
+# Which locations are the Project Shelf (v1.856.0)
 # ---------------------------------------------------------------------------
 
 #: The Warehouse field that makes a location part of the Project Shelf: a Check, on a group or on
@@ -233,7 +233,7 @@ def flag_problem(name, parent_map=None, protected=(), is_root=False):
 
 
 def pool_ledger(rows):
-	"""Read the ledger rows of every shelf location as one warehouse's (v1.853.0).
+	"""Read the ledger rows of every shelf location as one warehouse's (v1.856.0).
 
 	``rows`` are the live Stock Ledger rows at any of the shelf's locations, **in ledger order**,
 	each with ``warehouse``, ``item_code``, ``project``, ``actual_qty``, ``qty_after_transaction``,
@@ -544,7 +544,7 @@ def move_project(
 	* **A job site back to the shelf**: the site's job. It is still that job's.
 	* **Anywhere else onto the shelf**: the job named. Stock set aside on the shelf belongs to
 	  a job from the moment it lands, so with none named it is refused and asks.
-	* **From one shelf location to another** (v1.853.0, the bays): the job named, else the one job
+	* **From one shelf location to another** (v1.856.0, the bays): the job named, else the one job
 	  that holds the item, else none, and never refused. The stock stays on the shelf, and the
 	  shelf is read as one pool (:func:`pool_ledger`), so whose it is does not change either way.
 	"""

@@ -194,7 +194,7 @@ def last_movements(item_codes, shelf=None):
 	"""The newest live ledger row per place: ``({(item, warehouse): row}, {(item, project): row})``.
 
 	The second map is for the Project Shelf, by the job each row carries, across every location of the
-	shelf (``shelf``: one name or, since v1.853.0, the set of them). One grouped pass finds each pair's
+	shelf (``shelf``: one name or, since v1.856.0, the set of them). One grouped pass finds each pair's
 	newest ``posting_datetime``; the join reads those rows back, and the newest ``creation`` wins among
 	rows posted at the same moment.
 	"""
@@ -287,7 +287,7 @@ def get_rows(filters, where):
 	by_place, by_job = last_movements(item_codes, shelves)
 
 	places = {(row.get("item_code"), row.get("warehouse")): row for row in bins}
-	# Every location of the shelf is one place per item (v1.853.0): the jobs' shares are the whole
+	# Every location of the shelf is one place per item (v1.856.0): the jobs' shares are the whole
 	# shelf's, so they are listed once, under the bay that holds the item or, when several do, under
 	# the shelf with the bays named in Under.
 	places = rules.pool_shelf_places(places, data.shelf_names(shelves), where.shelf, where.names)

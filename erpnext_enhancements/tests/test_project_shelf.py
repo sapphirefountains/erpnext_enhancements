@@ -125,7 +125,7 @@ def setUpModule():
 		if "from `tabStock Ledger Entry`" in text:
 			if STATE.get("ledger_fails"):
 				raise RuntimeError("the ledger could not be read")
-			# project_shelf._ledger reads every location of the shelf (v1.853.0: ``warehouses``).
+			# project_shelf._ledger reads every location of the shelf (v1.856.0: ``warehouses``).
 			wanted = values.get("warehouses") or (values.get("warehouse"),)
 			rows = [
 				dict(r, warehouse=r.get("warehouse", SHELF))
@@ -160,7 +160,7 @@ def setUpModule():
 				)
 			return rows
 		if text.startswith("select item_code, actual_qty, valuation_rate from `tabBin` where warehouse in %(shelves)s"):
-			# inventory_report_data._shelf_bins: what is on the shelf (every location, v1.853.0), and at what rate.
+			# inventory_report_data._shelf_bins: what is on the shelf (every location, v1.856.0), and at what rate.
 			return [
 				base._dict(item_code=b["item_code"], actual_qty=b.get("actual_qty"), valuation_rate=b.get("valuation_rate") or 2.0)
 				for b in base._table("Bin").values()
@@ -3058,7 +3058,7 @@ class TestWiring(unittest.TestCase):
 		tree = ast.parse((APP / "inventory_enhancements" / "project_shelf.py").read_text(encoding="utf-8"))
 		functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
 		self.assertEqual([a.arg for a in functions["warehouse"].args.args], [])
-		# v1.853.0 adds an optional ``shelves`` (a warehouses() answer for a loop) and warehouses() itself:
+		# v1.856.0 adds an optional ``shelves`` (a warehouses() answer for a loop) and warehouses() itself:
 		# both additive, so a caller of the one-argument form is unchanged.
 		self.assertEqual([a.arg for a in functions["is_shelf"].args.args], ["name", "shelves"])
 		self.assertEqual([ast.unparse(d) for d in functions["is_shelf"].args.defaults], ["None"])

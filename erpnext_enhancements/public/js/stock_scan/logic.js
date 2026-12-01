@@ -459,7 +459,7 @@ export function takeNeedsJob(item, requireSetting, project) {
  * "off" when stock leaves the Project Shelf for a bin (which job was it bought for), "onto"
  * when stock is set aside on the shelf (which job is it for), "" when the move asks nothing.
  * A move between the shelf and a job site asks nothing: the site's job is the answer. Nor does a
- * move between two locations of the shelf (v1.853.0, one bay to another): the stock stays on the
+ * move between two locations of the shelf (v1.856.0, one bay to another): the stock stays on the
  * shelf and whose it is does not change. The server's rule is `project_shelf_rules.move_project`.
  */
 export function moveJobMode(source, destination) {

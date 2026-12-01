@@ -213,7 +213,7 @@ def decorate(bins):
 	``unassigned_items`` (0 at a place nothing is ever assigned to) and, for a caller who may see
 	it, ``stock_value``.
 
-	Returned: ``shelf_warehouse`` / ``shelf_name``, ``shelf_warehouses`` (v1.853.0: every location of
+	Returned: ``shelf_warehouse`` / ``shelf_name``, ``shelf_warehouses`` (v1.856.0: every location of
 	the shelf among the bins, the bays under a ticked group included), ``job_sites`` (whether sites are
 	set up), ``can_see_value``, and ``shelf_job_moves`` (:func:`shelf_job_moves`: whether the page asks
 	which job a move onto or off the Project Shelf is for, and sends it). ``shelf_warehouse`` stays the
@@ -365,7 +365,7 @@ def _on_hand_rows(warehouse):
 
 
 def _shelf_rows_by_place(items, shelves, shelf_row):
-	"""One job's shelf items, each on the shelf location it can be sent from (v1.853.0).
+	"""One job's shelf items, each on the shelf location it can be sent from (v1.856.0).
 
 	The job's share of an item is the whole shelf's (``project_shelf.shelf_stock``); which bay its units
 	are in is not something the ledger says, and any unit of an item is as good as another. So the share

@@ -144,6 +144,28 @@ if [ -f "$REALIP_SRC" ] && command -v nginx &>/dev/null; then
   fi
 fi
 
+# ── Ops Agent: no per-process metrics ────────────────────
+# Only where the agent is installed (a VM Manager policy puts it on production). The file
+# comes from the app checkout, like the realip file above, so a rebuilt VM gets it back. It
+# is installed only when it differs, because installing means restarting the agent. A copy
+# the agent will not start with is rolled back and the agent restarted on the previous one.
+# TASK-2026-03326. (No brace-style shell variables here: this file is a Terraform templatefile.)
+OPSAGENT_SRC=/home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/ops-agent.yaml
+OPSAGENT_DST=/etc/google-cloud-ops-agent/config.yaml
+if [ -f "$OPSAGENT_SRC" ] && [ -d /etc/google-cloud-ops-agent ] && ! cmp -s "$OPSAGENT_SRC" "$OPSAGENT_DST"; then
+  rm -f "$OPSAGENT_DST.bak"
+  [ -f "$OPSAGENT_DST" ] && cp -p "$OPSAGENT_DST" "$OPSAGENT_DST.bak"
+  install -m 0644 "$OPSAGENT_SRC" "$OPSAGENT_DST"
+  if systemctl restart google-cloud-ops-agent; then
+    echo "[$(date)] Installed $OPSAGENT_DST"
+    rm -f "$OPSAGENT_DST.bak"
+  else
+    echo "[$(date)] WARNING: the Ops Agent did not restart with $OPSAGENT_DST; restoring the previous copy"
+    if [ -f "$OPSAGENT_DST.bak" ]; then mv -f "$OPSAGENT_DST.bak" "$OPSAGENT_DST"; else rm -f "$OPSAGENT_DST"; fi
+    systemctl restart google-cloud-ops-agent || true
+  fi
+fi
+
 # ── nginx server block for the bench ─────────────────────
 # bench's generated block serves /assets and /files from disk and proxies the rest to
 # 127.0.0.1:8000. gunicorn serves neither path (`bench serve` did), so without it the

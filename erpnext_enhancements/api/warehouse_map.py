@@ -617,7 +617,7 @@ _LOOKUP_FAILED = (
 
 
 def _shelf_warehouse():
-	"""Every location of the Project Shelf (v1.853.0: the bays under a ticked group too), for their own
+	"""Every location of the Project Shelf (v1.856.0: the bays under a ticked group too), for their own
 	refusal sentence; ``None`` when there is none or it cannot be read (each is a bin either way, and
 	refused as one)."""
 	try:

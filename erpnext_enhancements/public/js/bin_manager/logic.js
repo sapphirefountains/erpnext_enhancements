@@ -355,7 +355,7 @@ function not_bins(boot, location) {
 	return out;
 }
 
-// Every location of the Project Shelf the boot names (v1.853.0): shelf_warehouses, the bays under a ticked
+// Every location of the Project Shelf the boot names (v1.856.0): shelf_warehouses, the bays under a ticked
 // group included, and shelf_warehouse, the one a boot from before the list names.
 function shelf_list(boot) {
 	const b = boot || {};
@@ -385,7 +385,7 @@ export function permissions(boot, location) {
 		boneyard_name: b.boneyard_name || b.boneyard_warehouse || null,
 		// The Project Shelf, when a move onto or off it names its job on this site
 		// (bin_views.shelf_job_moves): else null, and the page moves stock as it always did. `shelves` is
-		// every location of it (v1.853.0, the bays), the list a move's rule is asked against.
+		// every location of it (v1.856.0, the bays), the list a move's rule is asked against.
 		shelf: b.shelf_job_moves === true && b.shelf_warehouse ? b.shelf_warehouse : null,
 		shelves: b.shelf_job_moves === true ? shelf_list(b) : [],
 		// The Project Shelf's locations, when a count there names its jobs (v1.843.0,
@@ -413,7 +413,7 @@ export function assignable(perms, warehouse) {
 // server works out the default (bin_assignments.count_plan, project_shelf_rules.count_split) and checks
 // the person's split again; these only draw it and catch what needs no round trip.
 
-// Whether a count at `warehouse` names its jobs: any location of the Project Shelf (v1.853.0, every bay).
+// Whether a count at `warehouse` names its jobs: any location of the Project Shelf (v1.856.0, every bay).
 export function count_names_jobs(perms, warehouse) {
 	const p = perms || {};
 	return on_shelf(p.shelf_counts, warehouse);
@@ -475,7 +475,7 @@ export const JOB_REFUSALS = {
  * Whether a move must name a job: "off" (leaving the shelf for a bin or the boneyard), "onto"
  * (going onto the shelf from a bin), or null.
  *
- * `shelf` is permissions(boot).shelves (every location of the shelf, v1.853.0) or .shelf (one name):
+ * `shelf` is permissions(boot).shelves (every location of the shelf, v1.856.0) or .shelf (one name):
  * empty or null on a site that does not ask, and then nothing ever does. `is_site(warehouse)` says
  * whether a place is a job's site. A move between the shelf and a job site names nothing: the site
  * already says whose it is. Nor does a move between two locations of the shelf (one bay to another):

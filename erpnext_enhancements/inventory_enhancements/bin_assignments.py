@@ -202,7 +202,7 @@ def _assignable_location(warehouse):
 	_refuse_boneyard(location)
 	# Nor to a job's site (v1.801.0): stock is sent there and used there, never kept there.
 	job_sites.refuse_as_bin(location)
-	# Nor to the Project Shelf (v1.817.0), any of its locations (v1.853.0: the bays under a ticked
+	# Nor to the Project Shelf (v1.817.0), any of its locations (v1.856.0: the bays under a ticked
 	# group): parts wait there for their job and leave.
 	project_shelf.refuse_as_bin(location)
 	return location

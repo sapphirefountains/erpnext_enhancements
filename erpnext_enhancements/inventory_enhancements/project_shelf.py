@@ -2,14 +2,14 @@
 # For license information, please see license.txt
 
 """The Project Shelf: where parts bought for a job wait (v1.817.0), now a set of locations
-(v1.853.0).
+(v1.856.0).
 
 The owner's decision of 2026-11-12, and every reason, is in ``project_shelf_rules`` (no
 Frappe, tested bench-free). This module is the part that reads the database.
 
 * **What makes a warehouse part of the Project Shelf is a setting and a tick, never a name.**
   ``Inventory Scanner Settings.project_shelf_warehouse`` names the shelf a job's purchase lines are
-  received to (:func:`warehouse`). Since v1.853.0 every Warehouse ticked **Project Shelf**
+  received to (:func:`warehouse`). Since v1.856.0 every Warehouse ticked **Project Shelf**
   (``custom_project_shelf``) is part of the shelf too, and a ticked group brings every location
   under it (:func:`warehouses`, ``project_shelf_rules.shelf_locations``): production's bays under
   ``Project Shelf 1`` and ``Project Shelf 2``. Nothing set and nothing ticked means there is no
@@ -47,7 +47,7 @@ SETTING = "project_shelf_warehouse"
 FALLBACK_SETTING = "overhead_receiving_warehouse"
 
 #: The Warehouse tick that makes a location, or every location under a group, part of the shelf
-#: (v1.853.0, ``patches/add_project_shelf_locations``).
+#: (v1.856.0, ``patches/add_project_shelf_locations``).
 FIELD = rules.FLAG_FIELD
 
 #: The record that names the job(s) of a shelf movement that carries none (v1.843.0).
@@ -100,7 +100,7 @@ def row():
 
 def warehouse():
 	"""The warehouse a job's purchase lines are received to (the setting), or ``None``. Never
-	raises. **Not the whole shelf** since v1.853.0: ask :func:`warehouses` or :func:`is_shelf`
+	raises. **Not the whole shelf** since v1.856.0: ask :func:`warehouses` or :func:`is_shelf`
 	whether a location is on the shelf."""
 	shelf = row()
 	return shelf.name if shelf else None
@@ -116,7 +116,7 @@ def label():
 
 
 def flag_ready():
-	"""Whether the Warehouse tick behind the shelf's locations exists yet (v1.853.0). Never raises:
+	"""Whether the Warehouse tick behind the shelf's locations exists yet (v1.856.0). Never raises:
 	``frappe.db.has_column`` raises on a missing table rather than answering False."""
 	try:
 		return bool(frappe.db.has_column("Warehouse", FIELD))
@@ -125,7 +125,7 @@ def flag_ready():
 
 
 def warehouses():
-	"""Every location that is part of the Project Shelf, as a frozenset of names (v1.853.0):
+	"""Every location that is part of the Project Shelf, as a frozenset of names (v1.856.0):
 	the receiving shelf (:func:`warehouse`), every location ticked Project Shelf, and every location
 	under a ticked group at any depth (``project_shelf_rules.shelf_locations``). Groups are never in
 	it. Empty when there is no shelf. Never raises: a failed read answers with the receiving shelf
@@ -196,7 +196,7 @@ def former_name():
 def refuse_as_bin(location):
 	"""No location of the Project Shelf is ever an item's bin: nothing is assigned to it and it is
 	nobody's home. Stock lists there because it is on hand, and drops off when it is gone. Every bay
-	under a ticked group is refused the same way as the receiving shelf (v1.853.0)."""
+	under a ticked group is refused the same way as the receiving shelf (v1.856.0)."""
 	if not location or not is_shelf(location.name):
 		return
 	label_here = location.get("warehouse_name") or location.name
@@ -214,7 +214,7 @@ def refuse_as_bin(location):
 
 
 def check_flag(doc, method=None):
-	"""``doc_events``: Warehouse ``validate`` (v1.853.0). Refuse a Project Shelf tick that would take
+	"""``doc_events``: Warehouse ``validate`` (v1.856.0). Refuse a Project Shelf tick that would take
 	the shop's own stock off its books (``project_shelf_rules.flag_problem``): on the top of the tree,
 	or on a group holding the Boneyard, the shop's receiving location, the Job Sites group or a job
 	site. Only when the tick is being turned on, so an existing tick never makes a warehouse
@@ -289,7 +289,7 @@ def _locations(shelves):
 
 def _ledger(shelves, item_code=None):
 	"""Every live Stock Ledger row at any of the shelf's locations, in ledger order (posting time,
-	then creation), **read as one warehouse's** (``project_shelf_rules.pool_ledger``, v1.853.0):
+	then creation), **read as one warehouse's** (``project_shelf_rules.pool_ledger``, v1.856.0):
 	what ``project_shelf_rules.shelf_summary`` reads. ``shelves`` is one name or a set. Raises like
 	any query; the callers catch."""
 	params = {"warehouses": _locations(shelves)}
@@ -338,7 +338,7 @@ def shelf_stock(project=None, item_code=None):
 	the shelf for project X" and "which projects have stock on the shelf".**
 
 	Read from the Stock Ledger: the live rows at every location of the shelf, read as one pool
-	(v1.853.0), grouped by the project on each row (``project_shelf_rules.shelf_summary`` has the
+	(v1.856.0), grouped by the project on each row (``project_shelf_rules.shelf_summary`` has the
 	arithmetic and its limits). On hand is the item's ``tabBin`` quantity summed over every
 	location, so a job's figure, its cap and its over-claim are the whole shelf's, whichever bays
 	hold the units. ``project`` and ``item_code`` are optional filters. Returns::
@@ -346,7 +346,7 @@ def shelf_stock(project=None, item_code=None):
 		{
 			"warehouse": the name the pooled figures are filed under (the receiving shelf when there
 			             is one), or None when there is no shelf,
-			"warehouses": every location of the shelf, sorted (v1.853.0),
+			"warehouses": every location of the shelf, sorted (v1.856.0),
 			"rows": [{project, project_name, item_code, item_name, stock_uom,
 			          qty, tagged, over_tagged, qty_in, qty_out, last_movement,
 			          last_in, counted}],
@@ -433,7 +433,7 @@ def _on_hand(shelves, item_code=None):
 
 def places(item_code, shelves=None):
 	"""``[(warehouse, on hand)]``: the shelf's locations that hold one item, for
-	``project_shelf_rules.spread`` (v1.853.0)."""
+	``project_shelf_rules.spread`` (v1.856.0)."""
 	shelves = warehouses() if shelves is None else shelves
 	if not shelves or not _name(item_code):
 		return []
@@ -517,7 +517,7 @@ def count_plan(item_code, counted, chosen=None, before=None, location=None):
 
 	``counted`` is what was counted **at that location** (``location``; the receiving shelf when not
 	given), and ``before`` what that location held (read from ``tabBin`` when not given). Since
-	v1.853.0 the split is worked out on the whole shelf: the change at the location, against what
+	v1.856.0 the split is worked out on the whole shelf: the change at the location, against what
 	every location holds and every job's claim on the item anywhere on the shelf, so a count in one bay
 	takes from the job that holds the item even when its units were set down in another. ``before`` in
 	the answer is the location's; ``shelf_before`` is the whole shelf's."""
@@ -540,7 +540,7 @@ def write_tags(voucher_type, voucher_no, item_code, tags, source, stock_scan_log
 	"""Insert one Project Shelf Tag per ``(project, qty)`` in ``tags``. Past permissions: every
 	caller has already been through the gate of the count it names (a submitted Stock
 	Reconciliation, the Bin Manager's count permission, a patch). Returns the names written.
-	``shelf`` is the location the change was made at (v1.853.0: any of the shelf's); the receiving
+	``shelf`` is the location the change was made at (v1.856.0: any of the shelf's); the receiving
 	shelf when not given."""
 	shelf = shelf or warehouse() or _pool_name(warehouses())
 	made = []
@@ -626,7 +626,7 @@ def _split_at(doc, code, shelves, chosen=None):
 	just before the count's posting time, not today. A Count Desk draft submitted days later, or a
 	reconciliation backdated in the Desk, is judged against the shelf as it was when it was counted;
 	a delivery or a take posted in between belongs after it. ``None`` when the count changed nothing
-	there. ``shelves`` is every location of the shelf (v1.853.0): the whole shelf is one pool, and a
+	there. ``shelves`` is every location of the shelf (v1.856.0): the whole shelf is one pool, and a
 	count with rows for the item in two bays is one change."""
 	context = rules.count_context(_ledger(shelves, code), _tags(shelves, code), code, doc.doctype, doc.name)
 	if context is None:
@@ -673,7 +673,7 @@ def tag_reconciliation(doc, method=None):
 		return
 	try:
 		shelves = warehouses()
-		# One entry per item, at the first shelf location the count has a row for it (v1.853.0): a
+		# One entry per item, at the first shelf location the count has a row for it (v1.856.0): a
 		# count with rows for the item in two bays is one change to the shelf, split once.
 		at = {}
 		for row in doc.get("items") or []:
@@ -795,7 +795,7 @@ def count_on(item_code, voucher_no, ledger=None, chosen=None):
 	"""One count's split at the shelf: its change, what the shelf held just before it, and
 	``chosen`` checked against that (``None``: the count's current split). ``None`` when the
 	count has no live row for the item there. ``warehouse`` in the answer is the shelf location the
-	count was made at (v1.853.0), which its re-written tags keep."""
+	count was made at (v1.856.0), which its re-written tags keep."""
 	shelves = warehouses()
 	item_code = _name(item_code)
 	voucher_no = _name(voucher_no)
@@ -907,7 +907,7 @@ def change_whose(item_code, voucher_no, chosen):
 def settle_plan():
 	"""The tags the cleanup would write now (``project_shelf_rules.settle_untagged``): every
 	movement off the shelf that names no job and has no tag, with the default split. ``[]``
-	when there is no shelf. Reads only. Every location of the shelf, read as one pool (v1.853.0): a
+	when there is no shelf. Reads only. Every location of the shelf, read as one pool (v1.856.0): a
 	move between two bays is not a movement off the shelf."""
 	shelves = warehouses()
 	if not shelves:

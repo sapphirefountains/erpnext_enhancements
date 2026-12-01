@@ -192,7 +192,7 @@ def project_rows(project, where, shelf_rows=()):
 	holding = set(where.sites)
 	if where.shelf:
 		holding.add(where.shelf)
-		# Every location of the shelf (v1.853.0): a receipt into a bay is on the shelf, not lost.
+		# Every location of the shelf (v1.856.0): a receipt into a bay is on the shelf, not lost.
 		holding.update(where.get("shelves") or ())
 	ledger = job_ledger(project)
 	used = rules.used_by_item(ledger, holding=holding)

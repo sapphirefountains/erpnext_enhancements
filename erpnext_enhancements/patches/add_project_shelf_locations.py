@@ -1,4 +1,4 @@
-"""The Project Shelf becomes a set of locations: the Warehouse tick, and its first ticks (v1.853.0).
+"""The Project Shelf becomes a set of locations: the Warehouse tick, and its first ticks (v1.856.0).
 
 **Why.** The Project Shelf was one warehouse, ``Project Shelf - SF``, named by
 ``Inventory Scanner Settings.project_shelf_warehouse``. In the week of 2026-11-23 the shop built

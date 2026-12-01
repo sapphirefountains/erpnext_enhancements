@@ -2475,7 +2475,7 @@ async function appBinActions() {
 			["off", "onto", "", "", "", ""]
 		);
 		check(
-			"moveJobMode: from one Project Shelf bay to another asks nothing (v1.853.0): the stock stays on the shelf",
+			"moveJobMode: from one Project Shelf bay to another asks nothing (v1.856.0): the stock stays on the shelf",
 			[
 				L.moveJobMode({ project_shelf: true, warehouse: "PS1-Bay 1 - SF" }, { project_shelf: true, warehouse: "PS2-Bay 3 - SF" }),
 				L.moveJobMode({ project_shelf: true }, { project_shelf: true, job_site: false }),

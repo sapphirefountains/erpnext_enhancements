@@ -2533,7 +2533,7 @@ test("the bundle's level and the page's are one number", () => {
 
 // ------------------------------------------------------------------ run
 
-// v1.853.0: the Project Shelf is a set of locations. Production's bays sit in two groups, Project Shelf 1 and 2, and
+// v1.856.0: the Project Shelf is a set of locations. Production's bays sit in two groups, Project Shelf 1 and 2, and
 // bin_views.decorate marks each one project_shelf and lists them all in shelf_warehouses.
 const BAY_1 = "PS1-Bay 1 - SF";
 const BAY_2 = "PS2-Bay 3 - SF";
