@@ -455,6 +455,48 @@ class TestTheOtherRulesKnowTheBays(unittest.TestCase):
 		self.assertIsNone(map_rules.parent_problem(group, PS1, shelf={SHELF, BAY_1}))
 
 
+class TestAMoveUnderAShelfGroup(unittest.TestCase):
+	PARENTS = {
+		PS1: ROOT,
+		BAY_1: PS1,
+		"Inventory - SF": ROOT,
+		BONEYARD: "Inventory - SF",
+		BIN_A: "Inventory - SF",
+		"Rack 9 - SF": "Inventory - SF",
+		"Bin 9-1 - SF": "Rack 9 - SF",
+	}
+
+	def test_covered_reads_the_parent_chain(self):
+		self.assertTrue(rules.covered(BAY_1, self.PARENTS, {PS1}))
+		self.assertFalse(rules.covered(BIN_A, self.PARENTS, {PS1}))
+		moved = dict(self.PARENTS, **{BIN_A: PS1})
+		self.assertTrue(rules.covered(BIN_A, moved, {PS1}))
+
+	def test_a_protected_place_never_goes_under_the_shelf(self):
+		moved = dict(self.PARENTS, **{BONEYARD: PS1})
+		self.assertIn("job of its own", rules.move_problem(BONEYARD, moved, {BONEYARD}))
+
+	def test_a_group_holding_a_protected_place_is_refused_too(self):
+		moved = dict(self.PARENTS, **{"Inventory - SF": PS1})
+		self.assertIn(BONEYARD, rules.move_problem("Inventory - SF", moved, {BONEYARD}))
+
+	def test_stock_anywhere_inside_refuses_the_move(self):
+		moved = dict(self.PARENTS, **{"Rack 9 - SF": PS1})
+		problem = rules.move_problem("Rack 9 - SF", moved, (), stocked=["Bin 9-1 - SF"])
+		self.assertIn("Bin 9-1 - SF holds stock", problem)
+		self.assertIn("leave the shop's totals", problem)
+
+	def test_an_items_bin_refuses_the_move(self):
+		moved = dict(self.PARENTS, **{BIN_A: PS1})
+		self.assertIn("is an item's bin", rules.move_problem(BIN_A, moved, (), assigned=[BIN_A]))
+
+	def test_an_empty_location_with_no_rule_moves_in(self):
+		moved = dict(self.PARENTS, **{"Rack 9 - SF": PS1})
+		self.assertIsNone(
+			rules.move_problem("Rack 9 - SF", moved, {BONEYARD}, stocked=[BIN_A], assigned=[BIN_A])
+		)
+
+
 # --------------------------------------------------------------------------- the module
 
 
@@ -631,6 +673,57 @@ class TestTheTickIsGuarded(_World):
 		self.assertIsNone(shelf.check_flag(doc))
 
 
+class TestAMoveUnderAShelfGroupIsGuarded(_World):
+	def _moved(self, name, old_parent, new_parent, **values):
+		doc = base.Doc(
+			"Warehouse", {"name": name, "warehouse_name": name, "parent_warehouse": new_parent, **values}
+		)
+		doc.get_doc_before_save = lambda: {"parent_warehouse": old_parent, FIELD: values.get(FIELD, 0)}
+		return doc
+
+	def test_the_receiving_location_cannot_go_under_project_shelf_1(self):
+		ROOM = shelf_base.ROOM
+		self.assertRefused(
+			lambda: shelf.check_flag(self._moved(ROOM, "Inventory - SF", PS1)), "job of its own"
+		)
+
+	def test_a_shop_bin_with_stock_cannot_go_under_it(self):
+		base._bin(ITEM, BIN_A, 3)
+		self.assertRefused(lambda: shelf.check_flag(self._moved(BIN_A, "Inventory - SF", PS1)), "holds stock")
+
+	def test_an_items_bin_cannot_go_under_it(self):
+		# An empty bin (the shared world keeps stock in BIN_A) that is still an item's bin.
+		base._warehouse("Bin E - SF", "Bin E", parent_warehouse="Inventory - SF")
+		base._rule(ITEM, "Bin E - SF")
+		self.assertRefused(
+			lambda: shelf.check_flag(self._moved("Bin E - SF", "Inventory - SF", PS1)), "an item's bin"
+		)
+
+	def test_an_empty_location_moves_in(self):
+		base._warehouse("Spare - SF", "Spare", parent_warehouse="Inventory - SF")
+		self.assertIsNone(shelf.check_flag(self._moved("Spare - SF", "Inventory - SF", PS1)))
+
+	def test_a_bay_moved_from_one_shelf_group_to_another_is_not_checked(self):
+		base._bin(ITEM, BAY_1, 4)
+		self.assertIsNone(shelf.check_flag(self._moved(BAY_1, PS1, PS2)))
+
+	def test_a_save_that_keeps_the_parent_is_never_checked(self):
+		base._bin(ITEM, BIN_A, 3)
+		self.assertIsNone(shelf.check_flag(self._moved(BIN_A, "Inventory - SF", "Inventory - SF")))
+
+	def test_a_new_warehouse_under_a_shelf_group_is_never_refused(self):
+		doc = base.Doc(
+			"Warehouse", {"name": "PS1-Bay 6 - SF", "warehouse_name": "PS1-Bay 6", "parent_warehouse": PS1}
+		)
+		doc.get_doc_before_save = lambda: None
+		self.assertIsNone(shelf.check_flag(doc))
+
+	def test_before_the_field_exists_nothing_is_checked(self):
+		_bays(column=False)
+		base._bin(ITEM, BIN_A, 3)
+		self.assertIsNone(shelf.check_flag(self._moved(BIN_A, "Inventory - SF", PS1)))
+
+
 # --------------------------------------------------------------------------- the patch
 
 
@@ -700,6 +793,20 @@ class TestThePatch(unittest.TestCase):
 		self.assertEqual(self._ticked(), [])
 		self.assertIn("skipped", printed)
 		self.assertFalse([e for e in STATE["errors"] if "Project Shelf locations patch" in str(e)])
+
+	def test_it_lists_the_rules_left_at_shelf_locations_and_changes_none(self):
+		bay_rule = base._rule("429-030", BAY_3)
+		old_rule = base._rule("401-020", SHELF)
+		base._rule("401-030", BIN_A)
+		base._rule("406-020", BAY_1, disable=1)
+		printed = self._run()
+		self.assertIn("Putaway Rules still enabled at Project Shelf locations", printed)
+		self.assertIn(f"{BAY_3}: {bay_rule} (429-030)", printed)
+		self.assertIn(f"{SHELF}: 1 left over from when it was Stores", printed)
+		self.assertNotIn("401-030", printed)
+		self.assertNotIn("406-020", printed)
+		self.assertNotIn(old_rule, printed)
+		self.assertEqual(base._table("Putaway Rule")[bay_rule]["disable"], 0)
 
 	def test_a_failure_is_reported_and_never_raised(self):
 		STATE["field_fails"] = True

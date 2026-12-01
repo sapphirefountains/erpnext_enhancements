@@ -1759,5 +1759,6 @@ erpnext_enhancements.patches.add_raw_payload_lookup_index
 # under a ticked group, is part of the shelf. While NO warehouse carries the tick it sets it (db.set_value, no modified)
 # on the warehouse Inventory Scanner Settings.project_shelf_warehouse names and on every enabled group whose name starts
 # "Project Shelf" in that company, unless project_shelf_rules.flag_problem refuses one. On production on 2026-12-01: Project
-# Shelf - SF, Project Shelf 1 - SF, Project Shelf 2 - SF. No stock, ledger, GL or tag is written. Never raises, safe twice.
+# Shelf - SF, Project Shelf 1 - SF, Project Shelf 2 - SF. No stock, ledger, GL or tag is written. Then prints (read
+# only) the Putaway Rules still enabled at shelf locations: 13 at the bays on production. Never raises, safe twice.
 erpnext_enhancements.patches.add_project_shelf_locations

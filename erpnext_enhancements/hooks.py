@@ -1702,7 +1702,8 @@ doc_events = {
 	# Project Shelf locations (v1.856.0): a Warehouse ticked Project Shelf (custom_project_shelf) is part of
 	# the shelf, and a ticked group brings every location under it. Shelf stock is not shop stock, so a tick
 	# on the top of the tree or on a group holding the Boneyard, the receiving location or a job site would
-	# take the shop's own stock off its books at once: validate refuses it, only when the tick is turned on.
+	# take the shop's own stock off its books at once: validate refuses it when the tick is turned on, and refuses
+	# moving a location holding one of those places, stock or an item's bin under a ticked group.
 	# See inventory_enhancements/project_shelf.py (check_flag) and project_shelf_rules.flag_problem.
 	"Warehouse": {
 		"after_rename": "erpnext_enhancements.inventory_enhancements.warehouse_map_files.follow_warehouse_rename",

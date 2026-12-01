@@ -1049,10 +1049,12 @@ Groups are never in the set; they hold no stock. A bay added to `Project Shelf 1
 the moment it exists; a new group (`Project Shelf 3`) needs its tick, on the Warehouse form. The tree is
 walked through each warehouse's own parent, not its left and right numbers, as the job sites are.
 
-**A tick that would take the shop's stock off its books is refused.** Shelf stock is not shop stock, so a
-tick on the top of the tree, or on a group holding the Boneyard, the receiving location, the Job Sites
-group or a job site, is refused by the Warehouse `validate` hook (`project_shelf.check_flag`,
-`project_shelf_rules.flag_problem`), only when the tick is being turned on.
+**A save that would take the shop's stock off its books is refused.** Shelf stock is not shop stock, so the
+Warehouse `validate` hook (`project_shelf.check_flag`) guards both doors onto the shelf: a tick being turned
+on, on the top of the tree or on a group holding the Boneyard, the receiving location, the Job Sites group or
+a job site (`project_shelf_rules.flag_problem`); and a location moved under a ticked group whose subtree holds
+one of those places, stock, or an item's bin (`project_shelf_rules.move_problem`). A new bay, or a bay moved
+between shelf groups, is never refused, and a save that changes neither is never checked.
 
 **The shelf is read as one pool.** Whose stock is on the shelf is still one question for the whole set:
 `project_shelf_rules.pool_ledger` reads the ledger rows of every location as one warehouse's.
@@ -1076,7 +1078,9 @@ holds it, or under the shelf with the bays named in *Under* when several do
 **What the patch wrote** (`patches/add_project_shelf_locations`, insert-only in effect): the Check, and,
 only while no warehouse carried it, the tick on the setting's warehouse and on every enabled group named
 "Project Shelf…" in that company: on production `Project Shelf - SF`, `Project Shelf 1 - SF` and
-`Project Shelf 2 - SF`. No stock, ledger, GL or tag. The bays already held stock moved there on
+`Project Shelf 2 - SF`. No stock, ledger, GL or tag. It prints, read-only, the Putaway Rules still enabled at
+shelf locations (13 at the bays on production, and 52 left at the old shelf from Stores); disabling them is a
+separate step with its own yes. The bays already held stock moved there on
 2026-11-30: the moves off the old shelf carried their jobs, so those claims carry over; eight adds to
 `PS2-Bay 3` with no job (45 units) read as shelf stock no job claims, which the screens say.
 

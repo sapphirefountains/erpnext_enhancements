@@ -204,6 +204,57 @@ def first_ticks():
 	return DONE, f"ticked {', '.join(names)}.{note}"
 
 
+def shelf_rules():
+	"""Read only: ``(setting, rows)``, every enabled Putaway Rule at a location of the shelf as the ticks
+	now make it up. Nothing is changed: a rule at a shelf location stays until someone says to disable it.
+	The Bin Manager already refuses those locations as bins, and ignores the rules left at the old shelf
+	from when it was Stores; ERPNext's own *Apply Putaway Rule* on a receipt does not, so they are listed."""
+	if not _has_field():
+		return None, []
+	setting = _setting()
+	tree = frappe.get_all("Warehouse", fields=["name", "parent_warehouse", "is_group"])
+	ticked = frappe.get_all("Warehouse", filters={FIELD: 1}, pluck="name")
+	shelves = rules.shelf_locations(
+		setting,
+		ticked,
+		{row.name: row.parent_warehouse for row in tree},
+		[row.name for row in tree if row.is_group],
+	)
+	if not shelves:
+		return setting, []
+	rows = frappe.get_all(
+		"Putaway Rule",
+		filters={"warehouse": ["in", sorted(shelves)], "disable": 0},
+		fields=["name", "item_code", "warehouse"],
+	)
+	return setting, sorted(rows, key=lambda row: (row.warehouse or "", row.item_code or "", row.name or ""))
+
+
+def rules_note(setting, rows):
+	"""The read-only note on the Putaway Rules at shelf locations, for the migrate output. Each rule at a
+	bay is named; the ones at the receiving shelf (``setting``) are counted, left over from Stores."""
+	if not rows:
+		return "Putaway Rules at Project Shelf locations: none enabled."
+	lines = [
+		"Putaway Rules still enabled at Project Shelf locations (read only, nothing changed; disabling them "
+		"waits for a yes):"
+	]
+	at_setting = [row for row in rows if row.warehouse == setting]
+	by_place = {}
+	for row in rows:
+		if row.warehouse != setting:
+			by_place.setdefault(row.warehouse, []).append(row)
+	for place in sorted(by_place):
+		named = ", ".join(f"{row.name} ({row.item_code})" for row in by_place[place])
+		lines.append(f"   {place}: {named}")
+	if at_setting:
+		lines.append(
+			f"   {setting}: {len(at_setting)} left over from when it was Stores (the Bin Manager already "
+			"ignores them)"
+		)
+	return "\n".join(lines)
+
+
 def _step(label, fn, *args):
 	"""Run one step in its own savepoint. Its answer, or ``(FAILED, …)``: never an exception."""
 	try:
@@ -245,6 +296,11 @@ def execute():
 	outcomes["ticks"] = _step("ticking the Project Shelf warehouses", first_ticks)
 	text = report(outcomes)
 	_say("add_project_shelf_locations:\n" + text)
+	try:
+		_say(rules_note(*shelf_rules()))
+	except Exception:
+		# Read only, and only a note: a failure here must never be the reason the deploy stops.
+		_say("Putaway Rules at Project Shelf locations: could not be read.")
 	# A site with no shelf at all (a fresh or test bench) skips the ticks by design: nothing to alert.
 	unfinished = [
 		key

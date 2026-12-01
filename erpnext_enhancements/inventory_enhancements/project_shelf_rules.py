@@ -232,6 +232,61 @@ def flag_problem(name, parent_map=None, protected=(), is_root=False):
 	return None
 
 
+def covered(name, parent_map, flagged):
+	"""Whether ``name`` is under a warehouse ticked Project Shelf (``flagged``), by its parent chain."""
+	marked = {_name(other) for other in flagged or () if _name(other)}
+	return any(parent in marked for parent in _ancestors(_name(name), parent_map))
+
+
+def move_problem(name, parent_map, protected=(), stocked=(), assigned=()):
+	"""Why ``name`` cannot be moved under a group ticked Project Shelf, or ``None`` (v1.856.0).
+
+	Moving a location under a ticked group makes it, and everything under it, part of the shelf the
+	moment it is saved: its stock leaves the shop's totals and nothing there can be an item's bin. A
+	tick is a deliberate act on the shelf; a move is a side door. So a move in is refused when what
+	moves holds, at any depth:
+
+	* a place the shop needs elsewhere (``protected``: the Boneyard, the receiving location, the Job
+	  Sites group, a job site);
+	* stock (``stocked``: locations with something on hand): it would turn into shelf stock that no
+	  job claims;
+	* an item's bin (``assigned``: locations with an enabled Putaway Rule): the Bin Manager refuses a
+	  shelf location as a bin, and ERPNext would still route receipts there.
+
+	An empty location with no rule, a new bay for instance, moves in freely."""
+	name = _name(name)
+	if not name:
+		return None
+	inside = {name} | {
+		_name(other) for other in parent_map or {} if name in _ancestors(_name(other), parent_map)
+	}
+
+	def listed(found):
+		found = sorted(found)
+		return ", ".join(found[:3]) + (f" and {len(found) - 3} more" if len(found) > 3 else "")
+
+	hit = inside & {_name(other) for other in protected or () if _name(other)}
+	if hit:
+		return (
+			f"{name} cannot go under the Project Shelf: it holds {listed(hit)}, which has a job of its own in "
+			"the shop. Everything under a Project Shelf group is the shelf, and none of it counts as the shop's stock."
+		)
+	stock = inside & {_name(other) for other in stocked or () if _name(other)}
+	if stock:
+		return (
+			f"{name} cannot go under the Project Shelf while {listed(stock)} holds stock: it would become shelf "
+			"stock that no job claims and leave the shop's totals. Move the stock off first, or move it onto "
+			"the shelf for its job."
+		)
+	kept = inside & {_name(other) for other in assigned or () if _name(other)}
+	if kept:
+		return (
+			f"{name} cannot go under the Project Shelf while {listed(kept)} is an item's bin. Nothing on the "
+			"Project Shelf is an item's bin: unassign those items there first."
+		)
+	return None
+
+
 def pool_ledger(rows):
 	"""Read the ledger rows of every shelf location as one warehouse's (v1.856.0).
 

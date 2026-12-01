@@ -44,15 +44,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       named in *Under*.
     - Project Materials, Location Contents, the Procurement Tracker, the Reorder Board, the KPI snapshots
       and the Warehouse Map read the same set.
-  - **A tick that would take the shop's own stock off its books is refused.** A new Warehouse `validate`
-    hook (`project_shelf.check_flag`) refuses the tick on the top of the tree, or on a group holding the
-    Boneyard, the receiving location, the Job Sites group or a job site. It checks only when the tick is
-    turned on.
+  - **A save that would take the shop's own stock off its books is refused.** A new Warehouse `validate`
+    hook (`project_shelf.check_flag`) has two doors, and checks only on a save that opens one of them:
+    - **Turning the tick on** is refused on the top of the tree, or on a group holding the Boneyard, the
+      receiving location, the Job Sites group or a job site.
+    - **Moving a location under a ticked group** (its `parent_warehouse` changes into one) is refused when what
+      moves holds one of those places, stock, or an item's bin (an enabled Putaway Rule). Otherwise moving
+      Receiving or a stocked shop bin under Project Shelf 1 would silently make it shelf stock. A new bay, or a
+      bay moved between shelf groups, is never refused.
   - **Patch `add_project_shelf_locations`.** It creates the Check, then sets it while no warehouse has it
     yet. The targets are the setting's warehouse and every enabled group named "Project Shelf…". On
     production that is three ticks: `Project Shelf - SF`, `Project Shelf 1 - SF`, `Project Shelf 2 - SF`.
     - It writes one column on those three rows (`db.set_value`, no `modified`), and nothing else: no
       stock, ledger, GL or tag.
+    - **It prints, read-only, the Putaway Rules still enabled at shelf locations.** On production that is 13
+      at the bays (PS2-Bay 2: 2, PS2-Bay 3: 9, PS2-Bay 4: 2, made on 2026-11-30 when the parts were put there)
+      and 52 left at the old shelf from when it was Stores. They stay "assigned" to places the Bin Manager now
+      refuses as bins, and ERPNext's own *Apply Putaway Rule* on a receipt would still route those items into
+      the bays. Disabling them waits for Nik's yes (a follow-up Task); this release changes none.
     - Once anything is ticked it writes nothing, so a tick someone removes on purpose is never put back.
     - It never raises, and it is named in `after_install` for a fresh site.
   - **What changes on production at deploy.** The bays already hold stock moved there on 2026-11-30.

@@ -214,19 +214,31 @@ def refuse_as_bin(location):
 
 
 def check_flag(doc, method=None):
-	"""``doc_events``: Warehouse ``validate`` (v1.856.0). Refuse a Project Shelf tick that would take
-	the shop's own stock off its books (``project_shelf_rules.flag_problem``): on the top of the tree,
-	or on a group holding the Boneyard, the shop's receiving location, the Job Sites group or a job
-	site. Only when the tick is being turned on, so an existing tick never makes a warehouse
+	"""``doc_events``: Warehouse ``validate`` (v1.856.0). Refuse a save that would take the shop's own
+	stock off its books by making it part of the Project Shelf. Two doors:
+
+	* **The tick being turned on** (``project_shelf_rules.flag_problem``): on the top of the tree, or on
+	  a group holding the Boneyard, the shop's receiving location, the Job Sites group or a job site.
+	* **A move under a ticked group** (``project_shelf_rules.move_problem``): ``parent_warehouse``
+	  changed, the new parent chain reaches a ticked group and the old one did not, and what moves holds
+	  one of those places, stock, or an item's bin. A new warehouse (a new bay) is never refused.
+
+	Neither runs on a save that changes neither, so an existing tick or place never makes a warehouse
 	unsaveable. Defensive like every hook here: a site without the field yet answers nothing
 	(``doc.get`` reads a missing field as ``None``)."""
-	if not _on(doc.get(FIELD)):
-		return
 	try:
 		before = doc.get_doc_before_save() if hasattr(doc, "get_doc_before_save") else None
 	except Exception:
 		before = None
-	if before is not None and _on(before.get(FIELD)):
+	turned_on = _on(doc.get(FIELD)) and not (before is not None and _on(before.get(FIELD)))
+	moved = (
+		before is not None
+		and not _on(doc.get(FIELD))
+		and _name(before.get("parent_warehouse")) != _name(doc.get("parent_warehouse"))
+	)
+	if moved and not flag_ready():
+		moved = False
+	if not turned_on and not moved:
 		return
 	settings = _settings()
 	protected = {
@@ -243,12 +255,32 @@ def check_flag(doc, method=None):
 	parent_map = {found.name: found.parent_warehouse for found in rows}
 	if doc.name:
 		parent_map[doc.name] = doc.get("parent_warehouse")
-	problem = rules.flag_problem(
-		doc.name or doc.get("warehouse_name"),
-		parent_map,
-		protected,
-		is_root=not _name(doc.get("parent_warehouse")),
+	if turned_on:
+		problem = rules.flag_problem(
+			doc.name or doc.get("warehouse_name"),
+			parent_map,
+			protected,
+			is_root=not _name(doc.get("parent_warehouse")),
+		)
+		if problem:
+			frappe.throw(_(problem))
+		return
+	flagged = set(frappe.get_all("Warehouse", filters={FIELD: 1}, pluck="name"))
+	flagged.discard(doc.name)
+	old_map = dict(parent_map)
+	old_map[doc.name] = before.get("parent_warehouse")
+	if not rules.covered(doc.name, parent_map, flagged) or rules.covered(doc.name, old_map, flagged):
+		return
+	inside = sorted(
+		{doc.name} | {name for name in parent_map if doc.name in rules._ancestors(name, parent_map)}
 	)
+	stocked = frappe.get_all(
+		"Bin", filters={"warehouse": ["in", inside], "actual_qty": [">", 0]}, pluck="warehouse"
+	)
+	assigned = frappe.get_all(
+		"Putaway Rule", filters={"warehouse": ["in", inside], "disable": 0}, pluck="warehouse"
+	)
+	problem = rules.move_problem(doc.name, parent_map, protected, stocked, assigned)
 	if problem:
 		frappe.throw(_(problem))
 
