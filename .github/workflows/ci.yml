@@ -1032,6 +1032,13 @@ jobs:
       # the chrome pass; and the portal spreadsheet's rows in portal column order.
       - name: Pay application print formats and portal spreadsheet (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_pay_app_print -v
+      # Percent-complete accounting: the EAC and its revisions, percent complete / earned revenue /
+      # over- and under-billing / margin to the cent, EAC 0 and "no cost recorded" never reading as 0%
+      # complete, the coverage line, the month-end journal-entry pairs and their reversal, the switch off
+      # and unset accounts refused, and the cost wall (EAC doctype, report roles, permlevel-0 reads). Its
+      # own step: it installs a frappe stub for the entry endpoint and the EAC controller.
+      - name: Percent-complete accounting (frappe stub)
+        run: python -m unittest erpnext_enhancements.tests.test_wip_accounting -v
       # The browser twin of the pricing engine under node, against the same cases as the Python step,
       # plus the editor's phase labels equal to the server's, the form script's required editor level
       # equal to the bundle's VERSION (a tab open across a deploy draws "reload" instead of throwing),
