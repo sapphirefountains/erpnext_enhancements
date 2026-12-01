@@ -305,6 +305,29 @@ def keep_portal_binding_explicit(doc, method=None):
 
 
 # ---------------------------------------------------------------------------------------------
+# ERPNext's stock read path for customer documents
+# ---------------------------------------------------------------------------------------------
+
+#: Customer documents ERPNext's stock portal opens through ``has_website_permission``.
+STOCK_WEBSITE_READ = ("Sales Order", "Sales Invoice", "Quotation", "Delivery Note")
+
+
+def no_stock_website_read(doc=None, ptype="read", user=None, verbose=False):
+	"""``has_website_permission`` hook: ERPNext's stock portal never opens a customer document to a
+	portal account or guest.
+
+	frappe 16.61.0 ANDs every hook for a DocType (``frappe.has_website_permission``: any falsy answer
+	refuses), so this closes ERPNext's own rule, which reads ``Customer.portal_users``, for the print view
+	(``printview.validate_print_permission``), ``download_pdf`` and the stock detail pages. This app's
+	pages never use it: the invoice PDF renders with ``flags.ignore_print_permissions`` after its own
+	ownership check. A ``/printview`` link with a ``key`` still opens: frappe checks the Document Share Key
+	separately, after this hook. Staff answer True, which changes nothing for them (their access is the
+	ordinary role permissions, checked first).
+	"""
+	return is_staff(user or frappe.session.user)
+
+
+# ---------------------------------------------------------------------------------------------
 # Rule 4: a portal account cannot rename itself
 # ---------------------------------------------------------------------------------------------
 

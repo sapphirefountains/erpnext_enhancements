@@ -3831,18 +3831,6 @@ after_request = [
 	"erpnext_enhancements.fieldlevel_filters.refuse_rest_list_references",
 ]
 
-# ERPNext's website permission (its print view and PDF for a portal user) refuses portal accounts
-# on the supplier's documents (portals S1 review). frappe ANDs every has_website_permission hook for
-# a doctype, so this returning False for a Website User closes that path whatever ERPNext's own
-# hook says, and returning True for anyone else leaves ERPNext's hook to decide as before. All three
-# doctypes already carry ERPNext's hook, so this can only take access away. Our portal pages never
-# use it. See portals/stock_endpoints.py deny_portal_accounts.
-has_website_permission = {
-	"Supplier Quotation": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
-	"Purchase Order": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
-	"Purchase Invoice": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
-}
-
 # The overrides above match a method *name*, but frappe's whitelist check matches the function
 # *object*, so a module that imports one of the eleven wrapped functions exposes frappe's
 # original, unscrubbed, under its own dotted path (frappe.email.inbox.set_value, Workflow
@@ -4080,6 +4068,26 @@ permission_query_conditions = {
 	# them too (read), because that person may approve them; HR Manager / Projects
 	# Manager / System Manager see all.
 	"Time Correction Request": "erpnext_enhancements.workforce.permissions.time_correction_request_query_conditions",
+}
+
+# portals (v1.866.0): ERPNext's stock portal opens a customer document to whoever its Customer's Portal
+# Users table lists. frappe ANDs every has_website_permission hook, so this refuses portal accounts and
+# guests on that path (print view, download_pdf, stock detail pages); this app's pages never use it, and a
+# keyed /printview link is checked separately. The Portal User table is empty on production and new rows
+# are refused (portals.parties.refuse_new_portal_users); this holds even if ERPNext adds one past
+# validation. ERPNext's list API reads the same rows and is closed by the empty table. See portals/parties.py.
+has_website_permission = {
+	"Sales Order": "erpnext_enhancements.portals.parties.no_stock_website_read",
+	"Sales Invoice": "erpnext_enhancements.portals.parties.no_stock_website_read",
+	"Quotation": "erpnext_enhancements.portals.parties.no_stock_website_read",
+	"Delivery Note": "erpnext_enhancements.portals.parties.no_stock_website_read",
+	# portals S1 review: the same for the supplier's documents, which ERPNext opens through
+	# Supplier.portal_users. False for a portal account, True for anyone else (ERPNext's own hook
+	# then decides); all three already carry ERPNext's hook, so this only takes access away. See
+	# portals/stock_endpoints.py deny_portal_accounts.
+	"Supplier Quotation": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
+	"Purchase Order": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
+	"Purchase Invoice": "erpnext_enhancements.portals.stock_endpoints.deny_portal_accounts",
 }
 
 has_permission = {
