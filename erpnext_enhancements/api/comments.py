@@ -24,12 +24,73 @@ Security model:
         - ``link_files_to_comment`` never moves a File attached to the knowledge
           base (WI-080): its ``db_set`` runs no File hook, so the refusal in
           ``knowledge_base/files.py`` would not see it.
+
+One note per press (v1.874.1): ``add_comment`` refuses the same note from the
+same person on the same record (and thread) when it arrives again within
+``REPEAT_WINDOW_SECONDS``. See ``_claim_submission``.
 """
+
+import hashlib
 
 import frappe
 from frappe import _
 
 from erpnext_enhancements.knowledge_base.constants import KB_DOCTYPES
+
+# How long a note counts as "just sent". Until v1.874.1 the Comments App's Submit
+# stayed live until the server answered, so a double-click (or a mouse button that
+# bounces) sent the same note twice, and the two requests ran side by side. Prod
+# has five such pairs on Customer: one on 2026-09-11, then four from 2026-11-29 to
+# 2026-12-02, each pair 3 to 106 ms apart. Every one shows twice in the Comments
+# tab and in the form's timeline. comments.js now sends once per press. This
+# catches what the client cannot: a Desk tab still running the old script after a
+# deploy, and a request the browser re-sends by itself. Ten seconds is far longer
+# than any double-click or re-send, and far shorter than typing the note again.
+REPEAT_WINDOW_SECONDS = 10
+
+
+def _claim_submission(reference_doctype, reference_name, comment_text, parent_comment):
+	"""Claim this note for the next ``REPEAT_WINDOW_SECONDS``. Returns ``(is_repeat, key)``.
+
+	``is_repeat`` is True when the same person sent the same text to the same
+	record and thread within the window. ``key`` is the cache key to release if
+	the insert then fails, or None when there is nothing to release.
+
+	A Redis ``SET NX`` decides it, not a lookup in the database. The twin arrives
+	milliseconds later, while the first request is still inside its transaction.
+	Its row is not committed, and under MariaDB's REPEATABLE READ the twin's
+	snapshot may not show it even once it is. If Redis cannot be reached the note
+	is saved anyway: a lost note is worse than a doubled one.
+	"""
+	digest = hashlib.sha256(
+		"\x1f".join(
+			[
+				frappe.session.user or "",
+				reference_doctype,
+				reference_name,
+				parent_comment or "",
+				comment_text,
+			]
+		).encode("utf-8")
+	).hexdigest()
+	try:
+		key = frappe.cache.make_key(f"ee_comment_submit:{digest}")
+		claimed = frappe.cache.set(key, 1, ex=REPEAT_WINDOW_SECONDS, nx=True)
+	except Exception:
+		return False, None
+	if not claimed:
+		return True, None
+	return False, key
+
+
+def _release_claim(key):
+	"""Give a claim back after a failed insert, so the person can send the note again at once."""
+	if not key:
+		return
+	try:
+		frappe.cache.delete(key)
+	except Exception:
+		pass
 
 
 @frappe.whitelist()
@@ -121,20 +182,35 @@ def add_comment(reference_doctype, reference_name, comment_text, parent_comment=
 		# Single-level threads: always attach to the thread root.
 		resolved_parent = parent.custom_parent_comment or parent.name
 
-	doc = frappe.new_doc("Comment")
-	doc.comment_type = "Comment"
-	doc.reference_doctype = reference_doctype
-	doc.reference_name = reference_name
-	doc.content = comment_text
-	if resolved_parent:
-		doc.custom_parent_comment = resolved_parent
-		# ignore_links: the resolved root may itself already be deleted
-		# (replying inside an orphaned "(deleted note)" thread) and Link
-		# validation would reject the dangling name. Safe — the parent's
-		# existence on this same document was validated above.
-		doc.insert(ignore_permissions=True, ignore_links=True)
-	else:
-		doc.insert(ignore_permissions=True)
+	# The same note sent twice in a row: keep the first and refuse the second.
+	# DuplicateEntryError answers 409, which writes no Error Log, and comments.js
+	# reads its exc_type to close the dialog and reload the list.
+	is_repeat, claim = _claim_submission(reference_doctype, reference_name, comment_text, parent_comment)
+	if is_repeat:
+		frappe.throw(
+			_("This note was already saved a moment ago. It was sent twice, so the second copy was not added."),
+			frappe.DuplicateEntryError,
+			title=_("Already saved"),
+		)
+
+	try:
+		doc = frappe.new_doc("Comment")
+		doc.comment_type = "Comment"
+		doc.reference_doctype = reference_doctype
+		doc.reference_name = reference_name
+		doc.content = comment_text
+		if resolved_parent:
+			doc.custom_parent_comment = resolved_parent
+			# ignore_links: the resolved root may itself already be deleted
+			# (replying inside an orphaned "(deleted note)" thread) and Link
+			# validation would reject the dangling name. Safe — the parent's
+			# existence on this same document was validated above.
+			doc.insert(ignore_permissions=True, ignore_links=True)
+		else:
+			doc.insert(ignore_permissions=True)
+	except BaseException:
+		_release_claim(claim)
+		raise
 
 	# Refetch the comment to include user details for the frontend
 	user_details = frappe.get_doc("User", doc.owner)

@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.874.1] - 2026-12-02
+
+### Fixed
+- **A note added in the Comments App is saved once, however fast Submit is pressed.** Since
+  2026-11-29, notes on Customer records showed twice, both in the Comments tab and in the form's
+  timeline. Each was really saved twice.
+  - **What prod held.** There were five pairs of identical Comment rows, all on Customer and all from
+    one person. Four were from 2026-11-29 to 2026-12-02, and one from 2026-09-11. The rows in each
+    pair were 3 to 106 ms apart. Every row had `comment_by` empty, which only
+    `api.comments.add_comment` leaves blank. Frappe's own comment box fills it in.
+  - **Why.** The New Note dialog (`public/js/comments.js`) closed only when the server answered. Its
+    Submit stayed live until then, so a double-click, or a mouse button that bounces, called
+    `add_comment` twice, and the two requests ran side by side.
+  - **Frappe doesn't guard this either.** Frappe 16.61's `Dialog.set_primary_action` greys the button
+    only for an action that returns a promise, and this one returned nothing.
+  - **Reproduced on TEST.** A double-click on Submit made two rows 20 ms apart, and a single click
+    made one.
+  - **Opportunity was not affected.** Its notes go through ERPNext's CRM Notes, which freezes the
+    page while it saves, or through the Guided Entry page's note box, which disables its button. Prod
+    has no duplicate CRM Note or Opportunity Comment rows.
+  - **Not cleaned up.** The existing duplicate rows stay until someone decides to remove them.
+- **The fix, in the browser.** The first press disables Submit, and any press that still arrives
+  returns at once. That includes a keyboard shortcut, because jQuery's `trigger("click")` doesn't
+  check `disabled`. A failed call gives Submit back, so the note isn't lost. Reply, Edit Note's Save
+  and Delete get the same guard. The list never draws one row twice.
+- **The fix, on the server.** `add_comment` refuses the same text from the same person, on the same
+  record and in the same thread, when it arrives again within 10 seconds (`REPEAT_WINDOW_SECONDS`).
+  It keeps the first copy and answers the repeat with `DuplicateEntryError`. That is a 409 response,
+  so it writes no Error Log, and the dialog then reloads the list and closes.
+  - **Why the server needs it too.** A Desk tab open across the deploy keeps the old script until it
+    reloads.
+  - **It's a Redis `SET NX` claim, not a database lookup.** The twin arrives while the first request
+    is still inside its transaction. Its row isn't committed, and under MariaDB's REPEATABLE READ the
+    twin's snapshot may not show it even once it is.
+  - **The claim is released** if the insert fails. If Redis can't be reached, the note is saved
+    anyway.
+- **Tests.** `scripts/test_comments_app_submit.mjs` runs the real `comments.js` against a stand-in
+  Dialog and `frappe.call`. `tests/test_comments_double_submit.py` is bench-free and holds the
+  server's rule. Each has its own CI step, and each failed against the old code.
+
 ## [1.873.1] - 2026-12-02
 
 ### Changed
