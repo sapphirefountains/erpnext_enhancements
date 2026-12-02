@@ -244,10 +244,19 @@ class RemoteCommandTests(unittest.TestCase):
 				u.update_command(bad, "v16.61.0")
 
 	def test_the_subcommands_run_as_the_bench_owner_like_the_update(self):
+		# Through bench-run where infra/configs/install_deploy_sudo.sh has put it (v1.871.0): there
+		# the deploy user's sudo reaches frappe only through it. As before where it has not.
+		self.assertEqual(u.BENCH_RUN, "/usr/local/lib/sapphire-deploy/bench-run")
 		self.assertEqual(
 			u.frappe_command("state"),
+			"if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then "
+			"if sudo -n -l /bin/bash >/dev/null 2>&1; then echo 'WARNING: deploy can still sudo a root shell "
+			"on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && "
+			"if id -nG | tr ' ' '\\n' | grep -qxE 'docker|lxd|disk'; then echo 'WARNING: deploy is in docker, lxd or disk, which reach root "
+			"without sudo (infra/docs/deploy-sudo.md)' >&2; fi && "
+			"sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run state; else "
 			"sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && export PATH=$PATH:/home/frappe/.local/bin && "
-			"bash apps/erpnext_enhancements/infra/bench_update.sh state'",
+			"bash apps/erpnext_enhancements/infra/bench_update.sh state'; fi",
 		)
 
 	def test_the_facts_are_read_from_the_lines_the_script_prints(self):
@@ -728,7 +737,8 @@ class FakeRunner:
 			"runs": later.get("runs", self.s["runs"]),
 			"offsite_backup_running": self.s["offsite"],
 		}
-		return 0, u.MARKER + json.dumps(bench) + "\n" + u.MARKER + json.dumps(site) + "\n"
+		warning = "".join(line + "\n" for line in self.s.get("sudo_warnings", {}).get(vm, []))
+		return 0, warning + u.MARKER + json.dumps(bench) + "\n" + u.MARKER + json.dumps(site) + "\n"
 
 	def health(self, vm):
 		now = ("16.61.0", "16.61.0") if vm in self.updates else self.s["db"].get(vm, self.s["versions"][vm])
@@ -1188,12 +1198,12 @@ class RunTests(unittest.TestCase):
 		code, last, runner = self.go(runs=self.approved(first_started_on="2026-11-28 02:50:01.000000"))
 		self.assertEqual(code, 0, last)
 		self.assertTrue(
-			all(h.endswith("health 2026-12-01T02:45:10 2026-11-28T02:50:01'") for h in runner.healths),
+			all(h.endswith("health 2026-12-01T02:45:10 2026-11-28T02:50:01'; fi") for h in runner.healths),
 			runner.healths,
 		)
 		code, last, runner = self.go()
 		self.assertTrue(
-			all(h.endswith("health 2026-12-01T02:45:10'") for h in runner.healths), runner.healths
+			all(h.endswith("health 2026-12-01T02:45:10'; fi") for h in runner.healths), runner.healths
 		)
 
 	# 6: no silent installs, no silent killed builds.
@@ -1286,6 +1296,27 @@ class RunTests(unittest.TestCase):
 				code, last, runner = self.go(units=units)
 				self.assertEqual((code, runner.updates), (1, []))
 				self.assertIn(words, last)
+
+	def test_a_deploy_account_wider_than_its_sudo_rules_needs_a_person(self):
+		"""bench-run's branch warns when the deploy account can still sudo a root shell, or is back in
+		docker, lxd or disk (v1.871.0). On prod's `state` that is ATTENTION before anything installs,
+		so it reaches the alert and the email, not only a build log; a dry run notes it."""
+		lines = {
+			"root shell": "WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)",
+			"groups": "WARNING: deploy is in docker, lxd or disk, which reach root without sudo (infra/docs/deploy-sudo.md)",
+		}
+		for name, line in lines.items():
+			with self.subTest(name):
+				code, last, runner = self.go(sudo_warnings={"prod-vm": [line]})
+				self.assertEqual((code, runner.updates), (1, []))
+				self.assertIn("ATTENTION the deploy account reaches more than its narrow sudo rules allow", last)
+				self.assertIn(line, last)
+		code, last, runner = self.go(sudo_warnings={"test-vm": [lines["groups"]]})
+		self.assertEqual(code, 0, last)
+		self.assertTrue(all(line.startswith(u.SUDO_WARNINGS) for line in lines.values()))
+		self.assertTrue(
+			all(start in u.ROOT_SHELL_WARNING for start in u.SUDO_WARNINGS), "the prefixes are the warnings' own"
+		)
 
 	def test_a_crash_loop_that_starts_during_the_test_stage_keeps_prod_away(self):
 		loop = [

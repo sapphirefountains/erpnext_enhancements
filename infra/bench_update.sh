@@ -15,6 +15,16 @@
 #       `sudo systemctl restart frappe-bench` (the trigger does that itself). It refuses a
 #       tag lower than the version an app has now, unless ALLOW_DOWNGRADE=1 is set.
 #
+#   bash bench_update.sh deploy
+#       An app deploy's steps after the fetch: the Redis check, the same backup, a reset of this
+#       app's checkout to the fetched commit (FETCH_HEAD), `bench --site all migrate`, `bench
+#       build` and a flush of both Redis instances, stopping at the first that fails. bench-run
+#       runs it (infra/configs/deploy_sudo/bench-run, the one program the deploy user may run as
+#       frappe; runbook infra/docs/deploy-sudo.md). bench-run takes the bench's lock, fetches main
+#       and checks this script alone out of the fetched commit first, then runs it with the lock
+#       still held on descriptor 8. Without that lock this refuses. A VM without bench-run runs
+#       the same steps as infra/cloudbuild-deploy.yaml's chain.
+#
 #   bash bench_update.sh redis
 #       Checks that both Redis instances the bench is configured for answer, and changes
 #       nothing. A migrate started while one is down stops partway, with part of its work
@@ -35,7 +45,8 @@
 #       What infra/upstream_auto.py, the automatic update, asks a VM over ssh.
 #       `state` changes nothing. It reports the version and commit of frappe and erpnext on
 #       disk, their changes to tracked files (leaving out GENERATED_FILES), whether the bench's
-#       lock is free, and whether a migrate is running. It also reports the bench units'
+#       lock is free, whether a migrate is running, and the version of bench-run that started it
+#       (blank without bench-run). It also reports the bench units'
 #       automatic restarts and uptime, where the last `upstream` got to (mark_upstream), and
 #       every app's `__version__`. Then it gives ERPNext's own answer:
 #       Platform Update Settings, the recent Platform Update records, the versions
@@ -179,6 +190,7 @@ usage() {
 	cat >&2 <<EOF
 usage: bash $PROG backup
        bash $PROG upstream <frappe-tag> <erpnext-tag>    (release tags, for example v16.60.2 v16.60.0)
+       bash $PROG deploy                                 (only under bench-run's lock)
        bash $PROG redis
        bash $PROG clear-mark
        bash $PROG state
@@ -698,6 +710,37 @@ upstream() {
 	say "restart the bench now: sudo systemctl restart frappe-bench"
 }
 
+# --- An app deploy, under bench-run's lock --------------------------------------------------
+
+# Whether descriptor 8 is <bench>/$RUN_LOCK_NAME and this process holds the lock on it. flock on a
+# descriptor whose open file already holds the lock succeeds at once, and fails while another
+# open of the file holds it, so this tells the lock bench-run handed over from someone else's.
+holds_run_lock() {
+	local lock=$BENCH_DIR/$RUN_LOCK_NAME on_8
+	command -v flock >/dev/null || return 1
+	on_8=$(stat -L -c '%d:%i' /dev/fd/8 2>/dev/null) || return 1
+	[ "$on_8" = "$(stat -c '%d:%i' -- "$lock" 2>/dev/null)" ] || return 1
+	flock -n 8
+}
+
+# The steps infra/cloudbuild-deploy.yaml's chain ran after its fetch, in its order, each stopping
+# the deploy when it fails: the Redis check, the backup, this app's code, migrate, build and both
+# Redis flushes. bench-run took the bench's lock before its fetch, because the fetch replaces this
+# script, and hands it over on descriptor 8. So this never takes the lock itself; it refuses to run
+# without it, and `run` keeps it from every command started here.
+deploy() {
+	check_bench
+	holds_run_lock ||
+		die "deploy runs only under the bench's lock ($RUN_LOCK_NAME on descriptor 8), as bench-run takes it: sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy; nothing was changed"
+	check_redis "nothing was changed"
+	take_backup
+	run git -C apps/erpnext_enhancements reset --hard FETCH_HEAD
+	run bench --site all migrate
+	run bench build
+	run redis-cli -p 13000 FLUSHDB
+	run redis-cli -p 11000 FLUSHDB
+}
+
 # --- What the automatic update asks a VM (infra/upstream_auto.py) ---------------------------
 
 # The one site the three subcommands below speak for. They write to or read from one site's
@@ -830,7 +873,7 @@ versions_json() {
 # Read-only. The bench's own state as one JSON line, then ERPNext's. The locks are only looked at:
 # each held for an instant and let go before anything else runs.
 state() {
-	local site lock=held busy
+	local site lock=held busy run_version
 	check_bench
 	site=$(only_site)
 	command -v flock >/dev/null || die "flock is not installed; it ships in util-linux"
@@ -841,8 +884,12 @@ state() {
 	fi
 	exec 7>&-
 	busy=$(migrate_busy "$site")
-	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s},"units":%s,"upstream":%s,"versions":%s}\n' \
-		"$MARKER" "$site" "$lock" "$busy" \
+	run_version=${BENCH_RUN_VERSION:-}
+	run_version=${run_version//[^0-9]/}
+	# bench_run: the version of bench-run that started this (infra/configs/deploy_sudo/bench-run),
+	# blank when a person or the old chain ran it. Digits only reach the JSON.
+	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","bench_run":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s},"units":%s,"upstream":%s,"versions":%s}\n' \
+		"$MARKER" "$site" "$lock" "$busy" "$run_version" \
 		"$(app_version_or_blank frappe)" "$(app_commit_or_blank frappe)" \
 		"$(app_version_or_blank erpnext)" "$(app_commit_or_blank erpnext)" \
 		"$(dirty_json frappe)" "$(dirty_json erpnext)" \
@@ -1001,6 +1048,10 @@ main() {
 	upstream)
 		shift
 		upstream "$@"
+		;;
+	deploy)
+		[ "$#" -eq 1 ] || usage
+		deploy
 		;;
 	redis)
 		[ "$#" -eq 1 ] || usage

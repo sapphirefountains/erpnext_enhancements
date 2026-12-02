@@ -74,6 +74,10 @@ RUN_FIELDS = (
 PAIR_FIELDS = ("frappe_from", "frappe_to", "erpnext_from", "erpnext_to")
 
 TAG_RE = re.compile(r"^v16\.(\d+)\.(\d+)$")
+#: The only link a run may put on its record, and so in the email: a Cloud Build console page, as
+#: infra/upstream_auto.py's build_url makes it. Whoever can run the record step (the deploy account,
+#: through bench-run) could otherwise mail any link from ERPNext (v1.871.0).
+BUILD_URL_RE = re.compile(r"https://console\.cloud\.google\.com/cloud-build/builds[^\s\"'<>]*")
 LOG_MAX_CHARS = 60000
 TEXT_MAX_CHARS = 60000
 
@@ -148,6 +152,9 @@ def clean_fields(fields: dict) -> dict:
 			out[key] = bool(value)
 		elif key == "flagged":
 			out[key] = 1 if value else 0
+		elif key == "build_url":
+			if isinstance(value, str) and BUILD_URL_RE.fullmatch(value):
+				out[key] = value[:TEXT_MAX_CHARS]
 		elif key in RUN_FIELDS and value is not None:
 			out[key] = str(value)[:TEXT_MAX_CHARS]
 	return out

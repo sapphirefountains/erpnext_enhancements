@@ -1,0 +1,96 @@
+#!/bin/bash -p
+# bench-run: the one program the deploy account may run as frappe.
+#
+# Installed root-owned and read-only at /usr/local/lib/sapphire-deploy/bench-run by
+# infra/configs/install_deploy_sudo.sh. /etc/sudoers.d/zz-sapphire-deploy
+# (infra/configs/deploy_sudo/sudoers) lets the deploy account run it as frappe with these verbs,
+# and nothing else as anyone but `systemctl restart frappe-bench`. Runbook: infra/docs/deploy-sudo.md.
+#
+#   bench-run deploy                                an app deploy (infra/cloudbuild-deploy.yaml)
+#   bench-run upstream <frappe-tag> <erpnext-tag>   an upstream update (infra/cloudbuild-upstream.yaml)
+#   bench-run state
+#   bench-run record                                (one JSON document on standard input)
+#   bench-run health <since> [<baseline-until>]     these three: what infra/upstream_auto.py asks
+#
+# Every verb ends in infra/bench_update.sh, run from the bench's checkout of this app. That
+# script and the code it deploys belong to frappe and run as frappe, so they need no guarding
+# here. What this file holds is what the deploy account could otherwise steer: which verbs, the
+# shape of each argument, the bench's path, who it runs as, and the environment. It drops every
+# variable it was handed and sets its own few, whatever sudo was told to keep, so nothing the
+# caller sets (ALLOW_DOWNGRADE, BENCH_DIR, PRE_MIGRATE_*, GIT_*) reaches git or bench_update.sh.
+# `bash -p` keeps the caller's BASH_ENV, SHELLOPTS and exported functions out before the first
+# line runs. A deploy cannot choose its code: it fetches main from the app's `upstream` remote,
+# which frappe's own git config names.
+#
+# `deploy` takes the bench's lock (<bench>/.deploy.lock) on descriptor 8, fetches main, checks
+# bench_update.sh alone out of the fetched commit, and runs that script's `deploy`. That finds
+# the lock still held on descriptor 8 and does the rest: the Redis check, the backup, the code,
+# migrate, build and both Redis flushes. So the checks and the backup are always the deployed
+# script's own, as they were in infra/cloudbuild-deploy.yaml's chain up to v1.870.0. The restart
+# is not here: the deploy account runs `sudo systemctl restart frappe-bench` itself, under its
+# own lock, once this has ended.
+#
+# BENCH_RUN_VERSION goes up with every change to this file. It is printed on each run and passed to
+# bench_update.sh, whose `state` reports it, so a VM still on an older copy can be told apart.
+# A change here changes what a stolen deploy key can do as frappe, and reaches a VM only when a
+# person installs it as root. Keep it small, and keep its verbs equal to the sudoers file's
+# (tests/test_deploy_sudo.py holds them equal).
+set -euo pipefail
+
+readonly BENCH_RUN_VERSION=1
+readonly BENCH_USER=frappe
+readonly BENCH_HOME=/home/frappe
+readonly BENCH=/home/frappe/frappe-bench
+readonly SAFE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+readonly APP=apps/erpnext_enhancements
+readonly SCRIPT=apps/erpnext_enhancements/infra/bench_update.sh
+readonly RUN_LOCK=.deploy.lock
+readonly LOCK_WAIT_S=900
+readonly TAG_RE='^v16\.[0-9]+\.[0-9]+$'
+readonly TIME_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$'
+
+# Every variable the caller handed over goes, then the few this needs are set.
+while read -r name; do
+	unset "$name" 2>/dev/null || true
+done < <(compgen -e)
+export PATH=$SAFE_PATH:$BENCH_HOME/.local/bin
+export HOME=$BENCH_HOME USER=$BENCH_USER LOGNAME=$BENCH_USER LANG=C.UTF-8
+export BENCH_RUN_VERSION
+
+refuse() {
+	printf 'bench-run: %s; nothing was run\n' "$*" >&2
+	exit 2
+}
+
+printf 'bench-run %s: %s\n' "$BENCH_RUN_VERSION" "${1:-}" >&2
+# As root, the fetch below would leave root-owned files in frappe's checkout.
+[ "$(id -un)" = "$BENCH_USER" ] || refuse "run it as $BENCH_USER: sudo -n -u $BENCH_USER $0 <verb>"
+cd "$BENCH" || refuse "there is no bench at $BENCH"
+
+case "${1:-}" in
+deploy)
+	[ "$#" -eq 1 ] || refuse "deploy takes no arguments"
+	exec 8>>"$RUN_LOCK"
+	flock --verbose -w "$LOCK_WAIT_S" 8
+	git -C "$APP" fetch upstream main 8>&-
+	git -C "$APP" checkout FETCH_HEAD -- infra/bench_update.sh 8>&-
+	exec bash "$SCRIPT" deploy
+	;;
+upstream)
+	{ [ "$#" -eq 3 ] && [[ $2 =~ $TAG_RE ]] && [[ $3 =~ $TAG_RE ]]; } ||
+		refuse "upstream takes two release tags, like v16.60.2 v16.60.0"
+	exec bash "$SCRIPT" upstream "$2" "$3"
+	;;
+state | record)
+	[ "$#" -eq 1 ] || refuse "$1 takes no arguments"
+	exec bash "$SCRIPT" "$1"
+	;;
+health)
+	{ { [ "$#" -eq 2 ] || [ "$#" -eq 3 ]; } && [[ $2 =~ $TIME_RE ]] && [[ ${3:-$2} =~ $TIME_RE ]]; } ||
+		refuse "health takes one or two times, like 2026-12-01T02:45:00"
+	exec bash "$SCRIPT" "$@"
+	;;
+*)
+	refuse "the verb must be deploy, upstream, state, record or health"
+	;;
+esac

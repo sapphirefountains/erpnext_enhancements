@@ -386,13 +386,34 @@ class Runner:
 			return response.read().decode("utf-8")
 
 
+#: The one program the deploy user may run as frappe on a VM where infra/configs/install_deploy_sudo.sh
+#: has run (infra/docs/deploy-sudo.md). It checks each verb's arguments and runs bench_update.sh.
+BENCH_RUN = "/usr/local/lib/sapphire-deploy/bench-run"
+#: Said in the build log on a VM where bench-run is installed but the deploy account can still sudo
+#: a root shell (the sudoers file is missing, or something read after it grants more), or is back in
+#: a group that reaches root without sudo. It warns and goes on; the command after it runs either way.
+ROOT_SHELL_WARNING = (
+	"if sudo -n -l /bin/bash >/dev/null 2>&1; then "
+	"echo 'WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not "
+	"in force (infra/docs/deploy-sudo.md)' >&2; fi && "
+	"if id -nG | tr ' ' '\\n' | grep -qxE 'docker|lxd|disk'; then echo 'WARNING: deploy is in docker, lxd or disk, which reach root "
+	"without sudo (infra/docs/deploy-sudo.md)' >&2; fi && "
+)
+#: The start of each line ROOT_SHELL_WARNING can print. Seen on prod's `state`, either one ends the
+#: run ATTENTION before anything installs (a dry run notes it): a person must look.
+SUDO_WARNINGS = ("WARNING: deploy can still sudo a root shell", "WARNING: deploy is in docker, lxd or disk")
+
+
 def frappe_command(subcommand: str) -> str:
 	"""A bench_update.sh subcommand run as the bench's owner, as infra/cloudbuild-upstream.yaml
-	runs `upstream`."""
+	runs `upstream`: through bench-run where it is installed, and as before where it is not."""
 	return (
+		f"if [ -x {BENCH_RUN} ]; then "
+		f"{ROOT_SHELL_WARNING}"
+		f"sudo -n -u frappe {BENCH_RUN} {subcommand}; else "
 		"sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && "
 		"export PATH=$PATH:/home/frappe/.local/bin && "
-		f"bash apps/erpnext_enhancements/infra/bench_update.sh {subcommand}'"
+		f"bash apps/erpnext_enhancements/infra/bench_update.sh {subcommand}'; fi"
 	)
 
 
@@ -1029,7 +1050,8 @@ class Orchestrator:
 				f"`bench_update.sh state` on {vm} could not read ERPNext (exit {code}): "
 				f"{site.get('error') or out.strip()[-600:]}"
 			)
-		return {"bench": found["bench"], "site": site}
+		warnings = [line.strip() for line in out.splitlines() if line.strip().startswith(SUDO_WARNINGS)]
+		return {"bench": found["bench"], "site": site, "warnings": warnings}
 
 	# -- the record on prod ----------------------------------------------------------------
 
@@ -1203,6 +1225,11 @@ class Orchestrator:
 			kind, why = unit_problem
 			if not cfg.dry_run:
 				raise Outcome(kind, why)
+			notes.append(f"Prod: {why}.")
+		if prod.get("warnings"):
+			why = "the deploy account reaches more than its narrow sudo rules allow: " + "; ".join(prod["warnings"])
+			if not cfg.dry_run:
+				raise attention(why)
 			notes.append(f"Prod: {why}.")
 		dirty = self._dirty(prod)
 		if dirty:

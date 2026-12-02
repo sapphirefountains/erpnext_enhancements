@@ -1048,7 +1048,8 @@ class StartupNginxBlockTests(unittest.TestCase):
 class DeployTests(unittest.TestCase):
 	def test_the_deploy_restarts_the_umbrella_by_name(self):
 		# Renaming frappe-bench.service would break every deploy: the yaml restarts it by
-		# name, and the deploy user may sudo exactly that command and nothing else.
+		# name, and that exact command is the deploy user's one sudo rule as root (beside
+		# bench-run as frappe, infra/configs/deploy_sudo/sudoers; tests/test_deploy_sudo.py).
 		# The restart is followed only by the command that closes the deploy user's lock: a shell
 		# runs its last command in its own place, so the restart must not be the last, or the
 		# lock would be let go before it ran (tests/test_pre_migrate_backup.py runs the chain).

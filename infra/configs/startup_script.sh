@@ -210,6 +210,9 @@ fi
 id ${deploy_user} &>/dev/null || useradd -m -s /bin/bash ${deploy_user}
 echo "${deploy_user} ALL=(ALL) NOPASSWD: ${deploy_user_sudo_command}" \
   > /etc/sudoers.d/${deploy_user}
+# 0440, as visudo -c insists (sudo itself does not, so a 0644 file went unnoticed and would undo every
+# install_deploy_sudo.sh run). The `>` above keeps an existing file's mode; this sets a new one's.
+chmod 0440 /etc/sudoers.d/${deploy_user}
 
 # ── Trust the load balancer for the client address ───────
 # GCLB -> nginx -> bench. Without this file nginx sees a Google front end
