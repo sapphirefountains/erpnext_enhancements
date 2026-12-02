@@ -159,7 +159,10 @@ data "google_compute_zones" "spot_vm_available" {
 #   true  → create/populate from latest snapshot
 #   false → create from standard image (boot) / empty (data)
 # snapshot is ignored on subsequent applies (ignore_changes) so daily snapshots
-# don't trigger recreation. To restore from a newer snapshot, taint the disks.
+# don't trigger recreation. To restore from a newer snapshot, delete the VM (keeping its disks)
+# and both disks with gcloud, then plan again. Not by taint or -replace: that is planned
+# create-before-destroy, and GCE refuses a second disk of the same name
+# (infra/docs/test-environment.md, step 2).
 #
 # spot_vm_boot_snapshot / spot_vm_data_snapshot name a snapshot outright (prod's, to build
 # TEST as a copy of production) and switch the lookup off, so a lookup that would find
