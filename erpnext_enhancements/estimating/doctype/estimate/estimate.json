@@ -196,8 +196,10 @@
    "options": "Estimate Line"
   },
   {
+   "description": "Hidden on the form: the editor's Totals panel shows the same figures. The fields stay stored for lists, reports and the Quotation.",
    "fieldname": "section_totals",
    "fieldtype": "Section Break",
+   "hidden": 1,
    "label": "Totals"
   },
   {
@@ -409,7 +411,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate",
