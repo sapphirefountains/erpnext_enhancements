@@ -13,9 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A note added in the Comments App is saved once, however fast Submit is pressed.** Since
   2026-11-29, notes on Customer records showed twice, both in the Comments tab and in the form's
   timeline. Each was really saved twice.
-  - **What prod held.** There were five pairs of identical Comment rows, all on Customer and all from
-    one person. Four were from 2026-11-29 to 2026-12-02, and one from 2026-09-11. The rows in each
-    pair were 3 to 106 ms apart. Every row had `comment_by` empty, which only
+  - **What prod held on 2026-12-02.** All from one person:
+    - six pairs of identical Comment rows on Customer, five of them from 2026-11-29 to 2026-12-02
+      and one from 2026-09-11, the rows in each pair 3 to 106 ms apart;
+    - one note on a Quotation saved three times on 2026-07-01, the last two 0.7 ms apart.
+  - **Where they came from.** Every row had `comment_by` empty, which only
     `api.comments.add_comment` leaves blank. Frappe's own comment box fills it in.
   - **Why.** The New Note dialog (`public/js/comments.js`) closed only when the server answered. Its
     Submit stayed live until then, so a double-click, or a mouse button that bounces, called

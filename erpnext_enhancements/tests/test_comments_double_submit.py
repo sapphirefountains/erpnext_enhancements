@@ -1,8 +1,8 @@
 """Bench-free tests: ``api.comments.add_comment`` keeps one note when the same note is sent twice (v1.874.1).
 
 The Comments App's Submit stayed live until the server answered, so a double-click sent the note twice
-and the two requests ran side by side. Prod had five such pairs of identical Comment rows on Customer,
-four of them from 2026-11-29 to 2026-12-02, each pair 3 to 106 ms apart. comments.js now sends once per
+and the two requests ran side by side. By 2026-12-02 prod held six such pairs of identical Comment rows
+on Customer, five of them since 2026-11-29, each 3 to 106 ms apart, and a triple on a Quotation. comments.js now sends once per
 press (``scripts/test_comments_app_submit.mjs``). The server refuses the repeat too, because a Desk tab
 open across the deploy keeps the old script until it reloads. These tests pin that refusal: what counts
 as the same note, that a failed insert gives the claim back, and that a Redis outage never loses a note.

@@ -50,8 +50,8 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
         // every click, and these dialogs closed only when the server answered. So a
         // double-click, or a mouse button that bounces, sent the note twice: two
         // identical Comment rows milliseconds apart, shown twice here and in the
-        // form's timeline. Prod had five such pairs on Customer, four of them between
-        // 2026-11-29 and 2026-12-02. Frappe 16.61 greys the button only for an action
+        // form's timeline. By 2026-12-02 prod held six such pairs on Customer, five
+        // of them since 2026-11-29, and a triple on a Quotation. Frappe 16.61 greys the button only for an action
         // that returns a promise, and the promise frappe.call returns is a jqXHR whose
         // failure would surface as an unhandled rejection, so the guard is ours. The
         // first press disables the button, and any press that still arrives (a

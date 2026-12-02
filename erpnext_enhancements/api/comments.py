@@ -39,10 +39,10 @@ from erpnext_enhancements.knowledge_base.constants import KB_DOCTYPES
 
 # How long a note counts as "just sent". Until v1.874.1 the Comments App's Submit
 # stayed live until the server answered, so a double-click (or a mouse button that
-# bounces) sent the same note twice, and the two requests ran side by side. Prod
-# has five such pairs on Customer: one on 2026-09-11, then four from 2026-11-29 to
-# 2026-12-02, each pair 3 to 106 ms apart. Every one shows twice in the Comments
-# tab and in the form's timeline. comments.js now sends once per press. This
+# bounces) sent the same note twice, and the two requests ran side by side. By
+# 2026-12-02 prod held six such pairs on Customer, five of them since 2026-11-29,
+# each 3 to 106 ms apart, plus a note saved three times on a Quotation in July.
+# Every copy shows in the Comments tab and in the form's timeline. comments.js now sends once per press. This
 # catches what the client cannot: a Desk tab still running the old script after a
 # deploy, and a request the browser re-sends by itself. Ten seconds is far longer
 # than any double-click or re-send, and far shorter than typing the note again.

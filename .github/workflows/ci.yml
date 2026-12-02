@@ -522,8 +522,8 @@ jobs:
         run: node scripts/test_sidebar_memory.js
       # One note per press in the Comments App (v1.874.1). Its Submit stayed live until the server
       # answered, so a double-click saved the note twice: identical Comment rows milliseconds apart,
-      # shown twice in the Comments tab and the timeline (five pairs on Customer, four of them from
-      # 2026-11-29 to 2026-12-02). The node step runs the real comments.js against a stand-in Dialog
+      # shown twice in the Comments tab and the timeline (six pairs on Customer by 2026-12-02, five of
+      # them since 2026-11-29, and a triple on a Quotation). The node step runs the real comments.js against a stand-in Dialog
       # and frappe.call: one press sends one note, reply or edit, and a failed call gives Submit back.
       # The unittest step holds the server's refusal of a repeat (SET NX, site-scoped and short; same
       # person, record, thread and text only; a failed insert gives the claim back; a Redis outage

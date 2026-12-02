@@ -2,8 +2,8 @@
 //
 // Until then the New Note dialog's Submit stayed live until the server answered, so a double-click,
 // or a mouse button that bounces, called api.comments.add_comment twice and the record got two
-// identical Comment rows milliseconds apart. Prod had five such pairs on Customer, four of them from
-// 2026-11-29 to 2026-12-02. This runs the real public/js/comments.js against a stand-in for
+// identical Comment rows milliseconds apart. By 2026-12-02 prod held six such pairs on Customer, five
+// of them since 2026-11-29, and a triple on a Quotation. This runs the real public/js/comments.js against a stand-in for
 // frappe.ui.Dialog and frappe.call that does what Frappe 16.61 does with a click: a disabled button
 // fires nothing, and frappe.call answers later (`callback` on success, then `always` on every
 // outcome). Every assertion below failed on the old script except the empty-note one.
