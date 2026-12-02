@@ -521,18 +521,43 @@ def period_dates(period):
 	return first, last, last + datetime.timedelta(days=1)
 
 
-def entry_marker(period):
-	"""The Reference Number (``cheque_no``) of a period's entry and of its reversal: ERPNext keeps it
-	as typed, so it is what a second build for the same period is refused by.
+#: The start of every month-end entry's Reference Number. :func:`entry_marker` writes it and
+#: :func:`marker_period` reads it; nothing else spells it out.
+ENTRY_PREFIX = "WIP-"
+#: Appended to a month-end entry's marker for its reversal, which closes nothing.
+REVERSAL_SUFFIX = "-R"
 
-	**Two other readers depend on this exact format; change all three together.**
-	``wip_schedule.month_end_entries`` parses it to find stale entries, and B8's invoicing
-	(``estimating/invoicing.py``, ``WIP_ENTRY_PREFIX`` plus ``period_to[:7]``) treats a month that has
-	an uncanceled ``WIP-YYYY-MM`` entry as closed, dating a later pay-application invoice today. The
-	reversal (``-R``) closes nothing."""
+
+def entry_marker(period):
+	"""The Reference Number (``cheque_no``) of a period's entry and of its reversal, ``("WIP-2026-11",
+	"WIP-2026-11-R")``. ERPNext keeps it as typed, so it is what a second build for the same period is
+	refused by. ``period`` is a month (``2026-11``) or any day in it.
+
+	**This module owns the format.** Its readers go through here: ``wip_schedule.month_end_entries``
+	parses markers with :func:`marker_period` to find stale entries, and B8's invoicing
+	(``invoicing.closed_reason``) looks up the month's marker from this function to treat a month that
+	has an uncanceled entry as closed, dating a later pay-application invoice today."""
 	first, _last, _next = period_dates(period)
-	base = f"WIP-{first:%Y-%m}"
-	return base, base + "-R"
+	base = f"{ENTRY_PREFIX}{first:%Y-%m}"
+	return base, base + REVERSAL_SUFFIX
+
+
+def marker_period(marker):
+	"""The month (``"2026-11"``) a month-end entry's Reference Number belongs to, or None when it is not
+	one: a reversal (``-R``), a typo, or anybody else's reference that happens to start ``WIP-``."""
+	text = str(marker or "")
+	if not text.startswith(ENTRY_PREFIX):
+		return None
+	month = text[len(ENTRY_PREFIX) :]
+	if (
+		len(month) == 7
+		and month[:4].isdigit()
+		and month[4] == "-"
+		and month[5:].isdigit()
+		and 1 <= int(month[5:]) <= 12
+	):
+		return month
+	return None
 
 
 def settings_refusals(settings):

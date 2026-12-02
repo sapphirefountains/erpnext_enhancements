@@ -405,9 +405,36 @@ class TestJournalEntry(unittest.TestCase):
 		)
 		self.assertEqual(wm.period_dates("2026-12")[2], datetime.date(2027, 1, 1))
 		self.assertEqual(wm.period_dates("2028-02-10")[1], datetime.date(2028, 2, 29))
-		# Pinned: wip_schedule.month_end_entries and B8's invoicing (WIP_ENTRY_PREFIX + period_to[:7]) read
-		# this exact format, so a change here must change them too.
+		# Pinned: the format on prod's Journal Entries. Its readers go through wip_math (below).
 		self.assertEqual(wm.entry_marker("2026-11"), ("WIP-2026-11", "WIP-2026-11-R"))
+		self.assertEqual(wm.entry_marker("2026-11-30"), ("WIP-2026-11", "WIP-2026-11-R"))
+
+	def test_marker_period_reads_back_only_a_month_end_marker(self):
+		for period in ("2026-01", "2026-11", "2027-12"):
+			marker, reversal = wm.entry_marker(period)
+			self.assertEqual(wm.marker_period(marker), period)
+			self.assertIsNone(wm.marker_period(reversal))
+		for junk in (
+			"",
+			None,
+			"WIP-",
+			"WIP-2026-13",
+			"WIP-2026-1",
+			"WIP-26-11",
+			"WIP-2026-11 ",
+			"XWIP-2026-11",
+		):
+			self.assertIsNone(wm.marker_period(junk), junk)
+
+	def test_nobody_else_spells_the_marker(self):
+		# One owner of the format: B8's invoicing and the WIP Schedule ask wip_math for it.
+		from pathlib import Path
+
+		here = Path(wm.__file__).resolve().parent
+		for name in ("invoicing.py", "wip_schedule.py"):
+			src = (here / name).read_text(encoding="utf-8")
+			self.assertNotIn('"WIP-', src, name)
+			self.assertNotIn("WIP_ENTRY_PREFIX", src, name)
 
 
 class TestSettingsRefusals(unittest.TestCase):
