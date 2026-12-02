@@ -56,6 +56,7 @@ What this module never decides
 
 import calendar
 import datetime
+import re
 from fractions import Fraction
 
 from erpnext_enhancements.estimating import pay_app_math as pm
@@ -521,18 +522,46 @@ def period_dates(period):
 	return first, last, last + datetime.timedelta(days=1)
 
 
-def entry_marker(period):
-	"""The Reference Number (``cheque_no``) of a period's entry and of its reversal: ERPNext keeps it
-	as typed, so it is what a second build for the same period is refused by.
+#: The start of every month-end entry's Reference Number. :func:`entry_marker` writes it and
+#: :func:`marker_period` reads it; nothing else spells it out.
+ENTRY_PREFIX = "WIP-"
+#: Appended to a month-end entry's marker for its reversal, which closes nothing.
+REVERSAL_SUFFIX = "-R"
+#: The month part of a marker, ASCII digits only (``re.ASCII``: ``\d`` would otherwise take any digit).
+_MARKER_MONTH = re.compile(r"(\d{4})-(\d{2})", re.ASCII)
 
-	**Two other readers depend on this exact format; change all three together.**
-	``wip_schedule.month_end_entries`` parses it to find stale entries, and B8's invoicing
-	(``estimating/invoicing.py``, ``WIP_ENTRY_PREFIX`` plus ``period_to[:7]``) treats a month that has
-	an uncanceled ``WIP-YYYY-MM`` entry as closed, dating a later pay-application invoice today. The
-	reversal (``-R``) closes nothing."""
+
+def entry_marker(period):
+	"""The Reference Number (``cheque_no``) of a period's entry and of its reversal, ``("WIP-2026-11",
+	"WIP-2026-11-R")``. ERPNext keeps it as typed, so it is what a second build for the same period is
+	refused by. ``period`` is a month (``2026-11``) or any day in it.
+
+	**This module owns the format.** Its readers go through here: ``wip_schedule.month_end_entries``
+	parses markers with :func:`marker_period` to find stale entries, and B8's invoicing
+	(``invoicing.closed_reason``) looks up the month's marker from this function to treat a month that
+	has an uncanceled entry as closed, dating a later pay-application invoice today."""
 	first, _last, _next = period_dates(period)
-	base = f"WIP-{first:%Y-%m}"
-	return base, base + "-R"
+	base = f"{ENTRY_PREFIX}{first:%Y-%m}"
+	return base, base + REVERSAL_SUFFIX
+
+
+def marker_period(marker):
+	"""The month (``"2026-11"``) a month-end entry's Reference Number belongs to, or None when it is not
+	one: a reversal (``-R``), a typo, or anybody else's reference that happens to start ``WIP-``.
+
+	Read the way the database compares it, so every reader agrees on which entries exist: MariaDB's
+	``utf8mb4_unicode_ci`` is **case-insensitive and PAD SPACE** (trailing spaces ignored), and the
+	build's duplicate check and B8's month-closed lookup are database comparisons. So a hand-typed
+	``wip-2026-11 `` is November's entry here too. Digits are ASCII only: ``str.isdigit`` accepts a
+	superscript two that ``int`` then refuses, which would raise out of the WIP Schedule report. A
+	month outside 01 to 12 is not a period."""
+	text = str(marker or "").rstrip(" ").upper()
+	if not text.startswith(ENTRY_PREFIX):
+		return None
+	match = _MARKER_MONTH.fullmatch(text[len(ENTRY_PREFIX) :])
+	if not match or not 1 <= int(match.group(2)) <= 12:
+		return None
+	return match.group(0)
 
 
 def settings_refusals(settings):

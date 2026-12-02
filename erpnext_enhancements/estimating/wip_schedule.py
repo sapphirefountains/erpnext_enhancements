@@ -159,14 +159,14 @@ def linked_invoices(docstatus, company=None, on_or_before=None, on_or_after=None
 
 def month_end_entries(company=None):
 	"""Every uncanceled month-end entry (not its reversal): ``[{"period", "name", "creation"}]``."""
-	filters = {"cheque_no": ["like", "WIP-%"], "docstatus": ["<", 2]}
+	filters = {"cheque_no": ["like", wip_math.ENTRY_PREFIX + "%"], "docstatus": ["<", 2]}
 	if company:
 		filters["company"] = company
 	out = []
 	for je in frappe.get_all("Journal Entry", filters=filters, fields=["name", "cheque_no", "creation"]):
-		marker = je.get("cheque_no") or ""
-		if len(marker) == 11 and marker[4:8].isdigit() and marker[8] == "-" and marker[9:].isdigit():
-			out.append({"period": marker[4:], "name": je.get("name"), "creation": je.get("creation")})
+		period = wip_math.marker_period(je.get("cheque_no"))
+		if period:
+			out.append({"period": period, "name": je.get("name"), "creation": je.get("creation")})
 	return out
 
 
