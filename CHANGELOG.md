@@ -7,6 +7,102 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.872.0] - 2026-12-01
+
+### Fixed
+- **The boot install of the nginx realip file rolls back on TEST, and would on prod at every boot,
+  with nothing to show it.** Found on TEST's first boot as a copy of prod (2026-12-01). Prod
+  probably has rolled back at every boot since the install block reached its startup script; that
+  is inferred from TEST, not read on prod.
+  - **What the startup script does.** `infra/configs/startup_script.sh` copies
+    `infra/configs/nginx-realip.conf` to `/etc/nginx/conf.d/00-realip.conf`, runs `nginx -t`, and
+    puts the previous copy back if the test fails.
+  - **Why the test failed.** Prod's server block (`conf.d/frappe.conf`) writes
+    `/var/log/nginx/xff-probe.log` in a `log_format xffprobe`. That probe was added during the
+    2026-08-03 client-IP fix, and only prod's hand-written `00-realip.conf` defines the format. So
+    nginx stops at "unknown log format", the hand-written copy goes back, and the repo's file has
+    probably never been live on prod.
+  - **Why nobody noticed.** Prod's client addresses are right on its own copy, so the daily login
+    check saw nothing.
+  - **What TEST is running.** Prod's copy, which predates TEST's forwarding-rule address in the
+    repo's file (v1.500.0) and so probably does not list it. The runbook's step 0 shows it.
+  - **Decision (recommended, Nik's to confirm): retire the probe.** Removing the one `access_log`
+    line from the server block lets the repo's file install as it is. The reasons:
+    - The daily `check_client_ip_derivation` has watched for a regression since v1.500.0.
+    - The 2026-09-22 spoof test used the rate limiter's keys, not the probe log.
+    - The probe keeps every visitor's raw forwarded chain, and nothing reads it.
+    - Defining the format in the repo's file instead would tie a reviewed, boot-replaced file to a
+      hand edit that exists only on prod and its copies.
+
+    That alternative is written up too, with what to paste if Nik prefers it. This is a host change
+    on each VM; the steps are in the new `infra/docs/nginx-realip.md`, TEST first, then prod,
+    read-only first. The repo's realip file gains only a comment.
+  - **Traps the steps cover.** Each is a way to leave a server block on disk that `nginx -t`
+    refuses, which nginx would then fail to start on at the next restart or boot.
+    - **The guard's backup.** If `nginx_webserver_guard.sh` ever ran, its backup in `/root` still
+      holds the probe line. A later `--undo` would put it back with no format left, fail `nginx -t`,
+      and leave that file in place. Step 1 takes the line out of the backup too.
+    - **Undo order.** Step 1's own undo is valid only before step 2. After it, "Undo everything"
+      restores the hand-written realip file first, which alone restores the old trust settings.
+      It puts the server block's backup back only when a `diff` shows nothing but the probe line
+      has changed. Otherwise a later edit, such as the guard, would be silently undone with it.
+    - **Overwritten backups.** Backups are taken the first time only, so rerunning a step cannot
+      overwrite the only copy of prod's hand-written file.
+  - **Stop rules before anything changes.** Step 0 compares the two realip files' code lines,
+    ignoring comments, order and spacing. It stops if prod's copy holds anything besides the probe's
+    format that installing the repo's file would drop, or if the repo's file adds anything besides
+    TEST's load-balancer address. `nginx -t` cannot see a change in meaning. Step 0 also prints the
+    hand-written file whole, to be read in full, and the site's current load-balancer address,
+    which must be in the file, since TEST's may have changed in the rebuild.
+  - **A real check after.** Step 3 sends one request with a forged `X-Forwarded-For` and a one-off
+    marker in its query string, then reads that request's line in nginx's access log. The marker
+    keeps a health check, a monitor or another visitor from being read by mistake. The logged
+    address must be Nik's own. This is the first time the repo's file goes live on prod.
+  - The realip file's header no longer implies that its 2026-09-22 verification ran on it: that
+    test ran on prod's hand-written copy.
+
+### Added
+- **`client_ip.check_realip_install`, daily.** It writes an Error Log row titled "nginx realip file
+  on this VM is not the repo's" when `/etc/nginx/conf.d/00-realip.conf` differs from the repo's file.
+  `client_ip.realip_install_status` is the same comparison, read-only, for running by hand: running
+  the daily check by hand writes a row, and Error Log rows reach their alert recipients.
+  - **What the row says.** Which addresses only one side trusts, which lines only one side has, and,
+    when a `log_format` is the difference, how that blocks the install. It also quotes nginx's own
+    complaint from the last boot's `/var/log/startup-script.log` when that boot rolled back.
+  - **What does not count.** Comments and order. A comment-only change to the repo's file is not
+    drift.
+  - **Where it runs.** It skips a machine where the startup script never ran (no `conf.d`, or neither
+    the file nor the startup log), so a developer's bench with nginx installed stays quiet.
+  - **What to expect.** It deploys with the app, so it works before any Terraform apply. Until Nik's
+    steps are done, prod gets one row a day; that is the point.
+  - A change to the repo's file is reported the day after its deploy, until it is installed. Until
+    then nginx is not running the reviewed file.
+  - **What it cannot see.** It compares this one file, not nginx's effective configuration. A
+    `set_real_ip_from` or `real_ip_header` inside a server block would override it unseen; the login
+    check is the backstop.
+
+### Tests
+- `tests/test_client_ip.py` runs the startup script's realip block against a real nginx in a scratch
+  `/etc/nginx`:
+  - with a prod-like hand-written copy and the probe line, the install is rolled back with
+    `unknown log format "xffprobe"`, the same error TEST hit, and the daily check reports it with
+    that line;
+  - without the probe line, the repo's file goes in, byte for byte, and the check is quiet;
+  - on a fresh VM, the file goes in. That also proves it is valid nginx with the realip module.
+- The runbook's `sed` line is taken from the doc and run with GNU sed: it removes exactly the probe
+  line and leaves other `access_log` lines alone, and the next boot then installs.
+- The runbook's step 0 `diff` line is run too. Against a prod-like copy it shows only the probe's
+  format on the VM side and only TEST's load-balancer address on the repo side.
+- Unit tests cover:
+  - the comparison and the boot-log parsing;
+  - each skip, and the missing and unreadable cases;
+  - that the by-hand status writes no row;
+  - the scheduler entry;
+  - that the warning text the check looks for is what the startup script prints;
+  - that the runbook's by-hand command is the read-only one.
+- **CI.** The client-IP step installs nginx when the runner lacks it and sets `REQUIRE_NGINX=1`, so
+  a missing nginx fails those tests instead of skipping them.
+
 ## [1.871.1] - 2026-12-01
 
 ### Fixed

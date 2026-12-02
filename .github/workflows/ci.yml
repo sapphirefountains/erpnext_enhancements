@@ -2470,8 +2470,17 @@ jobs:
       # address list the daily regression check classifies against -- three places that must
       # agree. Own step: the database-reading tests put a frappe stub in sys.modules for the
       # duration of each test and take it out again.
+      # v1.872.0: the startup script's install block also runs here against a real nginx,
+      # reproducing the rollback prod's probe log format caused on every boot, and so does the
+      # runbook's sed line. REQUIRE_NGINX makes a missing nginx fail those tests, not skip them.
       - name: Client-IP derivation guard (bench-free)
-        run: python -m unittest erpnext_enhancements.tests.test_client_ip -v
+        env:
+          REQUIRE_NGINX: "1"
+        run: |
+          if [ ! -x /usr/sbin/nginx ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq nginx
+          fi
+          python -m unittest erpnext_enhancements.tests.test_client_ip -v
       # Disk-space check (v1.851.0). The daily job that warns before the production VM's boot disk
       # fills: measuring by filesystem (paths on one disk merged, a missing directory measured at
       # its parent, an unreadable one reported rather than dropped), the 10 GiB / 10% / inode
