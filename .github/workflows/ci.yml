@@ -520,6 +520,19 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_sidebar_memory -v
       - name: Sidebar memory (executed, not grepped)
         run: node scripts/test_sidebar_memory.js
+      # One note per press in the Comments App (v1.874.1). Its Submit stayed live until the server
+      # answered, so a double-click saved the note twice: identical Comment rows milliseconds apart,
+      # shown twice in the Comments tab and the timeline (six pairs on Customer by 2026-12-02, five of
+      # them since 2026-11-29, and a triple on a Quotation). The node step runs the real comments.js
+      # against a stand-in Dialog and frappe.call: one press sends one note, reply or edit; a failed
+      # call gives Submit back; a refused repeat closes only when the reloaded list shows the note.
+      # The unittest step holds the server's refusal of a repeat (SET NX, site-scoped and short; same
+      # person, record, thread and text only; a note that rolls back gives the claim back; a Redis
+      # outage never loses a note), which covers Desk tabs still running the old script after a deploy.
+      - name: Comments App sends one note per press (executed, not grepped)
+        run: node scripts/test_comments_app_submit.mjs
+      - name: Comments API refuses the same note sent twice
+        run: python -m unittest erpnext_enhancements.tests.test_comments_double_submit -v
       # Previous / next arrows in the form sidebar's attachment preview (v1.780.0, Nik
       # 2026-11-03). The suite runs scripts/test_attachment_preview_nav.js under node against a
       # stubbed frappe, DOM, router and browser history (the rows as drawn, the wrap, the

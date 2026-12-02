@@ -46,6 +46,40 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
         $(comments_wrapper).html('<div class="comments-app-mount-point"></div>');
         const mountPoint = $(comments_wrapper).find('.comments-app-mount-point')[0];
 
+        // One press, one note (v1.874.1). frappe.ui.Dialog runs its primary action on
+        // every click, and these dialogs closed only when the server answered. So a
+        // double-click, or a mouse button that bounces, sent the note twice: two
+        // identical Comment rows milliseconds apart, shown twice here and in the
+        // form's timeline. By 2026-12-02 prod held six such pairs on Customer, five
+        // of them since 2026-11-29, and a triple on a Quotation. Frappe 16.61 greys the button only for an action
+        // that returns a promise, and the promise frappe.call returns is a jqXHR whose
+        // failure would surface as an unhandled rejection, so the guard is ours. The
+        // first press disables the button, and any press that still arrives (a
+        // keyboard shortcut triggers the click without checking `disabled`) returns
+        // here. A call that fails gives the button back so the person can try again.
+        // api.comments.add_comment refuses a repeat too, for tabs still running the
+        // old script after a deploy.
+        const claim_submit = (dialog) => {
+            if (dialog.ee_submitting) return null;
+            dialog.ee_submitting = true;
+            dialog.disable_primary_action();
+            return () => {
+                dialog.ee_submitting = false;
+                dialog.enable_primary_action();
+            };
+        };
+        // Comment names with a delete on the way, so a second Yes sends nothing.
+        const deleting = new Set();
+        // Whether a listed comment is the note this person just sent. Compares the
+        // visible text, since the server may tidy the HTML it stores.
+        const note_text = (html) => String(html || "")
+            .replace(/<[^>]*>/g, " ")
+            .replace(/&nbsp;/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+        const is_this_note = (row, sent_html) =>
+            row.owner === frappe.session.user && note_text(row.content) === note_text(sent_html);
+
         const app = window.Vue.createApp({
             data() {
                 return {
@@ -79,7 +113,8 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
                     }
                     return name.substring(0, 2);
                 },
-                fetchComments() {
+                // `done`, when given, gets the fresh list, or null if it could not be loaded.
+                fetchComments(done) {
                     this.isLoading = true;
                     frappe.call({
                         method: "erpnext_enhancements.api.comments.get_comments",
@@ -91,11 +126,13 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
                             const comments = r.message || [];
                             this.comments = comments;
                             this.isLoading = false;
+                            if (done) done(comments);
                         },
                         error: (r) => {
                             this.isLoading = false;
                             console.error("Failed to fetch comments", r);
                             frappe.msgprint(__("Failed to load comments."));
+                            if (done) done(null);
                         }
                     });
                 },
@@ -156,6 +193,9 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
                                 comment_text += attachment_html;
                             }
 
+                            const release = claim_submit(dialog);
+                            if (!release) return;
+                            let saved = false;
                             frappe.call({
                                 method: "erpnext_enhancements.api.comments.add_comment",
                                 args: {
@@ -172,7 +212,10 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
                                 },
                                 callback: (r) => {
                                     if (r.message) {
-                                        this.comments.unshift(r.message);
+                                        saved = true;
+                                        if (!this.comments.some(c => c.name === r.message.name)) {
+                                            this.comments.unshift(r.message);
+                                        }
 
                                         // Link files in background
                                         if (uploaded_files.length > 0 && r.message.name) {
@@ -189,6 +232,30 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
 
                                         dialog.hide();
                                     }
+                                },
+                                // Runs after callback on success, and on every failure.
+                                always: (data) => {
+                                    if (saved) return;
+                                    if (data && data.exc_type === "DuplicateEntryError") {
+                                        // The server refused this as a repeat of a note sent in
+                                        // the last few seconds (a request the browser re-sent).
+                                        // Close only once the reloaded list shows that note. The
+                                        // first copy may never have committed (a failed commit, a
+                                        // killed worker), and then closing would throw away the
+                                        // only copy of what was typed.
+                                        this.fetchComments((rows) => {
+                                            if (rows && rows.some((c) => is_this_note(c, comment_text))) {
+                                                dialog.hide();
+                                                return;
+                                            }
+                                            release();
+                                            frappe.msgprint(__(
+                                                "It isn't in the list yet, so your text is still here. Refresh the page to check before you send it again."
+                                            ));
+                                        });
+                                        return;
+                                    }
+                                    release();
                                 },
                             });
                         }
@@ -267,14 +334,21 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
                                 comment_text += attachment_html;
                             }
 
+                            const release = claim_submit(dialog);
+                            if (!release) return;
+                            let saved = false;
                             frappe.call({
                                 method: "erpnext_enhancements.api.comments.update_comment",
                                 args: {
                                     comment_name: comment.name,
                                     comment_text: comment_text,
                                 },
+                                always: () => {
+                                    if (!saved) release();
+                                },
                                 callback: (r) => {
                                     if (r.message && !r.message.error) {
+                                        saved = true;
                                         const updatedComment = r.message;
                                         const index = this.comments.findIndex(c => c.name === updatedComment.name);
                                         if (index !== -1) {
@@ -334,9 +408,12 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
                 },
                 deleteComment(comment_name) {
                     frappe.confirm("Are you sure you want to delete this note?", () => {
+                        if (deleting.has(comment_name)) return;
+                        deleting.add(comment_name);
                         frappe.call({
                             method: "erpnext_enhancements.api.comments.delete_comment",
                             args: { comment_name: comment_name },
+                            always: () => deleting.delete(comment_name),
                             callback: (r) => {
                                 if (r.message && r.message.success) {
                                     this.comments = this.comments.filter(c => c.name !== comment_name);

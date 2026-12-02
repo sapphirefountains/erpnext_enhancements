@@ -7,6 +7,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.874.1] - 2026-12-02
+
+### Fixed
+- **A note added in the Comments App is saved once, however fast Submit is pressed.** Since
+  2026-11-29, notes on Customer records showed twice, both in the Comments tab and in the form's
+  timeline. Each was really saved twice.
+  - **What prod held on 2026-12-02.** All from one person:
+    - six pairs of identical Comment rows on Customer, five of them from 2026-11-29 to 2026-12-02
+      and one from 2026-09-11, the rows in each pair 3 to 106 ms apart;
+    - one note on a Quotation saved three times on 2026-07-01, the last two 0.7 ms apart.
+  - **Where they came from.** Every row had `comment_by` empty, which only
+    `api.comments.add_comment` leaves blank. Frappe's own comment box fills it in.
+  - **Why.** The New Note dialog (`public/js/comments.js`) closed only when the server answered. Its
+    Submit stayed live until then, so a double-click, or a mouse button that bounces, called
+    `add_comment` twice, and the two requests ran side by side.
+  - **Frappe doesn't guard this either.** Frappe 16.61's `Dialog.set_primary_action` greys the button
+    only for an action that returns a promise, and this one returned nothing.
+  - **Reproduced on TEST.** A double-click on Submit made two rows 20 ms apart, and a single click
+    made one.
+  - **Opportunity was not affected.** Its notes go through ERPNext's CRM Notes, which freezes the
+    page while it saves, or through the Guided Entry page's note box, which disables its button. Prod
+    has no duplicate CRM Note or Opportunity Comment rows.
+  - **Not cleaned up.** The existing duplicate rows stay until someone decides to remove them.
+- **The fix, in the browser.** The first press disables Submit, and any press that still arrives
+  returns at once. That includes a keyboard shortcut, because jQuery's `trigger("click")` doesn't
+  check `disabled`. A failed call gives Submit back, so the note isn't lost. Reply, Edit Note's Save
+  and Delete get the same guard. The list never draws one row twice.
+- **The fix, on the server.** `add_comment` refuses the same text from the same person, on the same
+  record and in the same thread, when it arrives again within 10 seconds (`REPEAT_WINDOW_SECONDS`).
+  It keeps the first copy and answers the repeat with `DuplicateEntryError`. That is a 409 response,
+  so it writes no Error Log.
+  - **Why the server needs it too.** A Desk tab open across the deploy keeps the old script until it
+    reloads.
+  - **It's a Redis `SET NX` claim, not a database lookup.** The twin arrives while the first request
+    is still inside its transaction. Its row isn't committed, and under MariaDB's REPEATABLE READ the
+    twin's snapshot may not show it even once it is.
+  - **A note that never commits gives its claim back.** The claim is released if the insert fails,
+    and on rollback (`frappe.db.after_rollback`) if anything later in the request fails. A commit
+    empties `after_rollback`, so a saved note keeps its claim.
+  - **Two cases it can't reach.** A `COMMIT` that fails gets no explicit rollback, because v16.61's
+    `sync_database` runs in the `try`'s `else`. A killed worker runs nothing. In both, the claim lapses
+    after 10 seconds.
+  - **If Redis can't be reached,** the note is saved anyway.
+  - **By design,** sending the same short reply twice (an "ok") on the same record and thread within
+    10 seconds is refused with "Already saved".
+- **What the dialog does with a refused repeat.** It reloads the list and closes only if the list
+  shows this person's note with the same visible text. Otherwise it keeps the typed text, gives
+  Submit back and says to refresh and check. That covers the two cases above, so the only copy of a
+  note is never thrown away.
+- **Tests.** `scripts/test_comments_app_submit.mjs` runs the real `comments.js` against a stand-in
+  Dialog and `frappe.call`. `tests/test_comments_double_submit.py` is bench-free and holds the
+  server's rule, including a failure after the insert. Each has its own CI step, and each failed
+  against the old code. The bench-only `tests/test_comments_api.py` now stubs the claim, so a rerun
+  within 10 seconds isn't refused by the real Redis.
+
 ## [1.874.0] - 2026-12-02
 
 ### Fixed
