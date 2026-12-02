@@ -24,6 +24,12 @@ site from the current directory.
     ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply \
         --allow-users lisa@example.com,james@example.com                                # and only these sign in
 
+After the isolation, each allow-listed person enrolls an authenticator app on TEST (two-factor sign-in
+stays on: beta is public). The copy cannot email the setup QR code, so the script shows it in the
+terminal instead, for Nik to show that person in person:
+
+    ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --otp-enroll lisa@example.com
+
 Exit status 0 means every line reads off; 1 means at least one does not; 2 means it refused to run.
 
 It refuses on any machine but the test VM. The copy keeps prod's site name, so the same command
@@ -74,6 +80,12 @@ TEST_HOST_NAME = "https://beta.erp.sapphirefountains.com"
 #: by tests/test_isolate_test_copy.py, so a renamed field fails the build instead of this script.
 SWITCHES = (
 	("System Settings", "enable_scheduler", 0, "the scheduler (runbook 2.3)"),
+	(
+		"System Settings",
+		"disable_user_pass_login",
+		0,
+		"staff sign in to prod with Google only; the copy has no Google secret, so it needs passwords",
+	),
 	(
 		"QuickBooks Online Settings",
 		"realm_id",
@@ -257,6 +269,15 @@ TABLE_RULES = (
 			"UPDATE `tabUser` SET api_key = NULL, api_secret = NULL "
 			"WHERE IFNULL(api_key, '') <> '' AND modified < %(isolated_at)s",
 		),
+	),
+	(
+		# Each user's authenticator seed (<user>_otpsecret) and its set-up flag (<user>_otplogin) sit
+		# in tabDefaultValue under parent "__2fa", encrypted with the site key, not in __Auth. Once the
+		# key is replaced, prod's seeds cannot be decrypted, and frappe throws "Encryption key is
+		# invalid" at that user's sign-in. They are prod's seeds besides. --otp-enroll makes new ones.
+		"Two-factor seeds copied from prod",
+		"SELECT COUNT(*) FROM `tabDefaultValue` WHERE parent = '__2fa' AND creation < %(isolated_at)s",
+		("DELETE FROM `tabDefaultValue` WHERE parent = '__2fa' AND creation < %(isolated_at)s",),
 	),
 )
 
@@ -508,6 +529,9 @@ class Isolator:
 		self.encrypted_secrets(apply)
 		if apply:
 			self.frappe.db.commit()
+			# Settings, defaults and the 2FA rows are cached in Redis; a stale cache would keep
+			# refusing passwords, or keep a switch on, until the next restart.
+			self.frappe.clear_cache()
 		return all(ok for ok, _, _ in self.lines)
 
 	def report(self, apply, site, instance):
@@ -523,6 +547,48 @@ class Isolator:
 		return "\n".join(out)
 
 
+def enroll_otp(frappe, user, twofactor, render_qr=None, out=print):
+	"""Give ``user`` a new TEST-only authenticator seed and show its QR code in the terminal.
+
+	Refuses unless the copy is isolated (prod's key replaced, so no seed it prints could be prod's)
+	and ``user`` is on the allow-list. The new seed replaces any the user had; marking set-up done
+	(<user>_otplogin) stops frappe trying to email the QR at the first sign-in, which the copy
+	cannot send. Returns an exit status.
+	"""
+	conf = frappe.get_site_config()
+	allowed = conf.get(ALLOWED_USERS_KEY) or []
+	if not conf.get(KEY_REPLACED_AT_KEY):
+		out("REFUSED: the copy is not isolated yet (run --apply first): a seed shown now could be prod's.")
+		return 2
+	if user not in allowed:
+		out(f"REFUSED: {user!r} is not on the allow-list ({', '.join(allowed) or 'none set'}).")
+		return 2
+	if not frappe.db.get_single_value("System Settings", "enable_two_factor_auth"):
+		out("Two-factor sign-in is off on this copy, so there is nothing to enroll.")
+		return 1
+	twofactor.clear_default(user + "_otplogin")
+	twofactor.clear_default(user + "_otpsecret")
+	secret = twofactor.get_otpsecret_for_(user)  # makes a new seed, encrypted with TEST's key
+	twofactor.set_default(user + "_otplogin", 1)
+	frappe.db.commit()
+	issuer = frappe.get_system_settings("otp_issuer_name") or "Frappe Framework"
+	uri = twofactor.pyotp.TOTP(secret).provisioning_uri(user, issuer_name=issuer)
+	out(f"Authenticator set-up for {user} on TEST ({issuer}). Show this to {user} in person;")
+	out("never screenshot it, paste it or send it. Run `clear` when they have scanned it.")
+	out("")
+	if render_qr:
+		out(render_qr(uri))
+	out(f"Or type this key into the app by hand: {secret}")
+	out("Their first sign-in on TEST: their TEST password, then the 6-digit code from the app.")
+	return 0
+
+
+def _terminal_qr(uri):
+	from pyqrcode import create  # a frappe dependency (frappe/twofactor.py uses it)
+
+	return create(uri).terminal(quiet_zone=1)
+
+
 def main(argv=None):
 	parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
 	parser.add_argument("--site", required=True, help="the copy's site name (it keeps prod's)")
@@ -532,8 +598,15 @@ def main(argv=None):
 		default="",
 		help="with --apply: comma-separated user ids (emails) who keep access; every other user is disabled",
 	)
+	parser.add_argument(
+		"--otp-enroll",
+		metavar="USER",
+		help="after --apply: show a new authenticator QR code for one allow-listed user, in the terminal",
+	)
 	parser.add_argument("--instance", default=EXPECTED_INSTANCE, help=argparse.SUPPRESS)
 	args = parser.parse_args(argv)
+	if args.otp_enroll and args.apply:
+		parser.error("--otp-enroll runs on its own, after --apply")
 
 	try:
 		name = fetch_instance_name()
@@ -552,6 +625,13 @@ def main(argv=None):
 
 	frappe.init(site=args.site, sites_path=".")
 	frappe.connect()
+	if args.otp_enroll:
+		import frappe.twofactor
+
+		try:
+			return enroll_otp(frappe, args.otp_enroll.strip(), frappe.twofactor, render_qr=_terminal_qr)
+		finally:
+			frappe.destroy()
 	try:
 		isolator = Isolator(
 			frappe,
