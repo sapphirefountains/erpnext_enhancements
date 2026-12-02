@@ -413,8 +413,8 @@ or a maintenance event leaves TEST answering 503. Release it each time with
 repo's.** On the first boot (2026-12-01) the startup script's install of
 `infra/configs/nginx-realip.conf` failed `nginx -t`, because prod's server block writes a probe log
 in a format only prod's own copy defines. The script put prod's copy back, and that copy probably
-does not trust TEST's load balancer. [nginx-realip.md](nginx-realip.md) has the steps: TEST first,
-then prod.
+does not list TEST's load-balancer address. [nginx-realip.md](nginx-realip.md) has the steps: TEST
+first, then prod.
 
 ### 8. Record it
 

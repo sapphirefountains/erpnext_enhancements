@@ -2553,9 +2553,10 @@ scheduler_events = {
 		"erpnext_enhancements.utils.client_ip.check_client_ip_derivation",
 		# ...and the file itself (v1.872.0): Error Log row if /etc/nginx/conf.d/00-realip.conf is not
 		# infra/configs/nginx-realip.conf. The startup script puts the previous copy back when the
-		# repo's file fails nginx -t, which on prod and TEST was every boot (a probe log format that
-		# only the hand-written copy defined) -- and prod kept working on that copy, so the login
-		# check above could not see it. Skips a machine our startup script never ran on. Read-only.
+		# repo's file fails nginx -t: TEST's first boot as a copy of prod did (a probe log format that
+		# only the hand-written copy defines), so prod would at every boot and probably has -- while
+		# working on that copy, which the login check above cannot see. Skips a machine our startup
+		# script never ran on. Read-only apart from the row; realip_install_status is the by-hand look.
 		"erpnext_enhancements.utils.client_ip.check_realip_install",
 		# Disk space (v1.851.0): Error Log row when a filesystem the site needs -- the boot disk
 		# with the bench and pre-migrate backups, the data disk with MariaDB and the site's files,

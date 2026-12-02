@@ -24,11 +24,13 @@ undoes it silently, and nothing in the app would notice -- a rate limit keyed on
 logins start arriving from the load balancer again.
 
 **And the copy on the VM can quietly not be the repo's.** The startup script puts the
-previous copy back whenever the repo's file fails ``nginx -t``. On 2026-12-01 TEST's
-first boot showed it failing on every boot: prod's ``frappe.conf`` writes a probe log in
-a ``log_format xffprobe`` that only prod's hand-written copy defines. Prod kept working
-on that copy, so the login check above saw nothing. :func:`check_realip_install` runs
-daily too and compares the two files (infra/docs/nginx-realip.md).
+previous copy back whenever the repo's file fails ``nginx -t``. TEST's first boot as a
+copy of prod (2026-12-01) did exactly that: prod's ``frappe.conf`` writes a probe log in
+a ``log_format xffprobe`` that only prod's hand-written copy defines. So prod would roll
+back at every boot too, and probably has, while working on that copy -- which the login
+check above cannot see. :func:`check_realip_install` runs daily too and compares the two
+files; :func:`realip_install_status` is the same comparison with no Error Log row
+(infra/docs/nginx-realip.md).
 
 The classifier is standard library only, so it is testable with no bench and no
 stub. The functions that read the database or write the Error Log import frappe lazily.
@@ -300,8 +302,9 @@ def realip_install_message(result):
 			parts.append(
 				"This VM's copy defines a log_format that the repo's file does not. If another "
 				"loaded file uses it, the repo's file fails nginx -t, and startup_script.sh puts "
-				"this copy back on every boot. That happened on 2026-12-01: prod's frappe.conf "
-				"wrote /var/log/nginx/xff-probe.log in the format xffprobe."
+				"this copy back on every boot. TEST's first boot as a copy of prod did that on "
+				"2026-12-01: prod's frappe.conf writes /var/log/nginx/xff-probe.log in the format "
+				"xffprobe."
 			)
 		parts.append(
 			"Why it matters: the repo's file is the one that is reviewed and tested. A copy that "
@@ -318,16 +321,22 @@ def realip_install_message(result):
 	return "\n\n".join(parts)
 
 
-def check_realip_install(installed=INSTALLED_REALIP_CONF, repo=None, startup_log=STARTUP_LOG):
-	"""Daily: write an Error Log row if nginx's realip file is not the repo's.
+def realip_install_status(installed=INSTALLED_REALIP_CONF, repo=None, startup_log=STARTUP_LOG):
+	"""Is nginx's realip file the repo's? Read-only: no Error Log row, nothing written.
 
-	``bench --site <site> execute erpnext_enhancements.utils.client_ip.check_realip_install``
-	shows what it judged. Read-only apart from that row.
+	``bench --site <site> execute erpnext_enhancements.utils.client_ip.realip_install_status``
+	is the by-hand check. ``status`` is ``ok``, ``differs``, ``missing``, ``unreadable`` or
+	``skipped``; anything but ``ok`` and ``skipped`` comes with the differences and the
+	last boot's rollback lines, if any.
 
 	Skips a machine where the startup script never ran (no ``/etc/nginx/conf.d``, or
 	neither the file nor the startup log): a developer's bench with nginx installed
-	must not be told its VM is broken. Like :func:`check_client_ip_derivation`, it is
-	not throttled beyond its own cadence: one row a day until the copy matches.
+	must not be told its VM is broken.
+
+	It compares ``00-realip.conf`` only, not nginx's effective configuration. A
+	``set_real_ip_from`` or ``real_ip_header`` inside a server block (``frappe.conf``)
+	would override this file for that server and pass here unseen; the login check,
+	:func:`check_client_ip_derivation`, is the backstop for what nginx actually does.
 	"""
 	repo_path = Path(repo) if repo else _repo_realip_conf()
 	installed_path = Path(installed)
@@ -359,6 +368,19 @@ def check_realip_install(installed=INSTALLED_REALIP_CONF, repo=None, startup_log
 		result["last_boot"] = last_boot_rollback(log_text)
 	except OSError:
 		result["last_boot"] = []
+	return result
+
+
+def check_realip_install(installed=INSTALLED_REALIP_CONF, repo=None, startup_log=STARTUP_LOG):
+	"""Daily: :func:`realip_install_status`, plus an Error Log row when it is not ``ok``.
+
+	For a look by hand use :func:`realip_install_status`: this one writes the row, and
+	Error Log rows reach their alert recipients. Like :func:`check_client_ip_derivation`,
+	it is not throttled beyond its own cadence: one row a day until the copy matches.
+	"""
+	result = realip_install_status(installed=installed, repo=repo, startup_log=startup_log)
+	if result["status"] in ("ok", "skipped"):
+		return result
 
 	import frappe
 

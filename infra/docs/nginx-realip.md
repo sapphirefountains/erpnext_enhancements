@@ -30,12 +30,16 @@ there is a check.
   Comments and order don't count. It skips a machine where the startup script never ran.
   A change to the repo's file is reported the day after it is deployed, until it is installed. That
   is on purpose: until then, nginx is not running the reviewed file.
+- **It compares this file only, not nginx's whole configuration.** A `set_real_ip_from` or
+  `real_ip_header` inside a server block would override it for that server and pass the check. The
+  next check is the backstop for what nginx actually does.
 - **`client_ip.check_client_ip_derivation`**, daily since v1.500.0. It writes **Client IP derivation
   regressed** when recent logins were recorded from a Google address.
-- **On demand**, on the VM:
+- **By hand**, on the VM. This is the same comparison, read-only, with no Error Log row. Running
+  `check_realip_install` by hand would write one, and Error Log rows reach their alert recipients.
 
   ```bash
-  sudo -iu frappe bash -c 'cd ~/frappe-bench && bench --site erp.sapphirefountains.com execute erpnext_enhancements.utils.client_ip.check_realip_install'
+  sudo -iu frappe bash -c 'cd ~/frappe-bench && bench --site erp.sapphirefountains.com execute erpnext_enhancements.utils.client_ip.realip_install_status'
   ```
 
   `"status": "ok"` means the copy matches. Anything else comes with the differences.
@@ -51,17 +55,17 @@ boot the install failed `nginx -t` and was rolled back:
 - **Where the format lives.** Only prod's hand-written `00-realip.conf` defines that format. The
   repo's file is the only file the install replaces, and the install then failed. So the format
   must have been in the hand-written copy, but nobody has read that copy yet. Step 0 shows it.
-- **Every boot.** With the repo's file in place, nginx stops at "unknown log format", the startup
-  script puts the hand-written copy back, and this repeats on every boot. Prod will do the same on
-  its next reboot.
+- **Every boot.** With the repo's file in place, nginx stops at "unknown log format", and the startup
+  script puts the hand-written copy back. TEST will repeat that on every boot. Prod would do the same
+  at every boot, and probably has since the install block reached its startup script.
 
 What that means today:
 
 - **Prod: nothing visible.** It runs on its hand-written copy, which trusts prod's load balancer, so
-  prod's client addresses are right. But the repo's file has never been live there.
-- **TEST: probably every visitor recorded as TEST's load balancer.** The copy TEST got back is prod's.
-  That copy was written before TEST's forwarding-rule address was added to the repo's file (v1.500.0),
-  so it most likely does not trust TEST's load balancer. Not verified; step 0's `diff` shows it.
+  prod's client addresses are right. But the repo's file has probably never been live there.
+- **TEST: running on prod's copy.** That copy was written before TEST's forwarding-rule address was
+  added to the repo's file (v1.500.0), so it probably does not list TEST's load balancer. Step 0's
+  `diff` shows it.
 
 ## The decision: retire the probe
 
@@ -88,47 +92,66 @@ Two fixes were possible. This one is recommended:
 
 ## Nik's steps
 
-Do TEST first, then prod. Run each VM's steps in one SSH session: step 1 sets a shell variable that
-later commands use. Nothing here restarts the bench or nginx. `systemctl reload nginx` keeps open
-connections, and each change is checked with `nginx -t` before nginx loads it.
+Do TEST first, then prod. Run each VM's steps in one SSH session: the first lines set shell
+variables that later commands use. Nothing here restarts the bench or nginx.
+`systemctl reload nginx` keeps open connections, and each change is checked with `nginx -t` before
+nginx loads it.
 
 ### 0. Look (read-only)
 
+Set the host first: `H=beta.erp.sapphirefountains.com` on TEST, `H=erp.sapphirefountains.com` on
+prod. Then:
+
 ```bash
+R=/home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/nginx-realip.conf
 ls -l /etc/nginx/conf.d/ /etc/nginx/sites-enabled/
 sudo grep -Rn 'xffprobe' /etc/nginx/
-sudo diff /etc/nginx/conf.d/00-realip.conf /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/nginx-realip.conf
+diff -w <(sudo sed -e 's/#.*//' -e '/^[[:space:]]*$/d' /etc/nginx/conf.d/00-realip.conf | sort) <(sudo sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$R" | sort)
+getent hosts "$H"
+sudo grep -n 'set_real_ip_from' "$R"
 sudo grep -n -B4 -A1 '00-realip' /var/log/startup-script.log
 sudo ls -l /root/frappe-nginx.pre-guard
 sudo grep -n 'xffprobe' /root/frappe-nginx.pre-guard
 ```
 
-Expected:
+What each shows:
 
-- `grep -Rn` prints two kinds of line. One or more `log_format xffprobe ...` lines are in
-  `conf.d/00-realip.conf`. Exactly one `access_log /var/log/nginx/xff-probe.log xffprobe;` is in the
-  server block, usually `conf.d/frappe.conf`. Note that file's path.
-- `diff` shows the hand-written copy's `log_format` lines. On TEST it probably also shows
-  `set_real_ip_from 34.149.67.36;` on the repo's side only.
-- The startup log shows the `WARNING ... failed nginx -t` line after an `unknown log format
+- **`grep -Rn`.** One or more `log_format xffprobe ...` lines in `conf.d/00-realip.conf`, and
+  exactly one `access_log /var/log/nginx/xff-probe.log xffprobe;` in the server block, usually
+  `conf.d/frappe.conf`. Note that file's path.
+- **`diff`.** It compares the code lines of the two files, ignoring comments, order and spacing.
+  `<` lines are only on this VM, and `>` lines only in the repo's file. Expected: `<` lines that are
+  all part of the `log_format xffprobe` statement, and at most one `>` line,
+  `set_real_ip_from 34.149.67.36;` (TEST's load balancer, added after prod's copy was written).
+- **`getent hosts`.** The address the site's name points at, which is its load balancer's
+  forwarding-rule address. It must be one of the `set_real_ip_from` addresses in the next command's
+  output. On prod that is `136.68.113.208`, and on TEST it is `34.149.67.36` unless the rebuild gave
+  TEST's load balancer a new address. If `getent` prints nothing, run
+  `Resolve-DnsName beta.erp.sapphirefountains.com` (or the prod name) from your own PC instead.
+- **The startup log.** The `WARNING ... failed nginx -t` line after an `unknown log format
   "xffprobe"` line. On prod the log may be older than the realip install block; that's fine.
-- The last two commands show whether `nginx_webserver_guard.sh` (production-web-tier.md, Step 0)
-  ever ran. "No such file" means it didn't.
+- **The last two commands.** Whether `nginx_webserver_guard.sh` (production-web-tier.md, Step 0) ever
+  ran. "No such file" means it didn't.
 
-**Stop and send Claude the output if:**
-- `xffprobe` appears in any other file;
-- more than one `access_log` uses it;
-- the `access_log` line holds anything after `xffprobe` but the `;`;
-- the `log_format` is not in `00-realip.conf`.
+**Stop and send Claude the output if any of these holds.** Each one means step 2 would change more
+than the probe, and `nginx -t` would not notice.
+- `diff` shows a `<` line that is not part of `log_format xffprobe`: this VM's copy holds something
+  the repo's file would drop.
+- `diff` shows a `>` line other than `set_real_ip_from 34.149.67.36;`.
+- The `getent` address is not in the repo's `set_real_ip_from` list. On TEST that probably means a
+  new load-balancer address, which goes into the repo's file (and `utils/client_ip.py`) first.
+- `xffprobe` appears in any other file, more than one `access_log` uses it, or anything follows
+  `xffprobe` before the `;`.
 
 ### 1. Retire the probe line
 
-Set `F` to the server block's file from step 0 (resolved, because `sed -i` on a symlink would replace
-the link with a copy), back it up, and delete the one line:
+Set `F` to the server block's file, resolved (`sed -i` on a symlink would replace the link with a
+copy). **Edit the path if step 0 named a file other than `conf.d/frappe.conf`.** Then back it up
+(the first time only) and delete the one line:
 
 ```bash
 F=$(sudo readlink -f /etc/nginx/conf.d/frappe.conf)
-sudo cp -p "$F" /root/frappe.conf.before-probe-removal
+sudo test -e /root/frappe.conf.before-probe-removal || sudo cp -p "$F" /root/frappe.conf.before-probe-removal
 sudo sed -i '/^[[:space:]]*access_log[[:space:]][^;]*[[:space:]]xffprobe[[:space:]]*;[[:space:]]*$/d' "$F"
 sudo diff /root/frappe.conf.before-probe-removal "$F"
 sudo nginx -t && sudo systemctl reload nginx
@@ -137,7 +160,10 @@ sudo nginx -t && sudo systemctl reload nginx
 - `diff` must show exactly one line removed, the `access_log ... xffprobe;` line. If it shows
   nothing, the line didn't match: send Claude step 0's output.
 - `nginx -t` passes, because the hand-written copy still defines the format; nothing uses it now.
-- To undo: `sudo cp -p /root/frappe.conf.before-probe-removal "$F" && sudo nginx -t && sudo systemctl reload nginx`.
+- **Undo, only before step 2:**
+  `sudo cp -p /root/frappe.conf.before-probe-removal "$F" && sudo nginx -t && sudo systemctl reload nginx`.
+  After step 2 the format is gone, so this alone would put back a line nginx can't load. Use "Undo
+  everything" below instead.
 
 **If step 0 found `xffprobe` in `/root/frappe-nginx.pre-guard`**, take the line out of that backup
 too, with the same expression:
@@ -153,32 +179,67 @@ leaves the restored file in place, so nginx would not start at the next boot.
 
 ### 2. Install the repo's file
 
+The backup is taken the first time only, so running this again cannot overwrite the only copy of
+the hand-written file.
+
 ```bash
-sudo cp -p /etc/nginx/conf.d/00-realip.conf /root/00-realip.conf.hand-written
-sudo install -m 0644 /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/nginx-realip.conf /etc/nginx/conf.d/00-realip.conf
+sudo test -e /root/00-realip.conf.hand-written || sudo cp -p /etc/nginx/conf.d/00-realip.conf /root/00-realip.conf.hand-written
+sudo install -m 0644 "$R" /etc/nginx/conf.d/00-realip.conf
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
 If `nginx -t` fails, put the copy back and send Claude its output:
 `sudo cp -p /root/00-realip.conf.hand-written /etc/nginx/conf.d/00-realip.conf && sudo nginx -t`.
 
+### Undo everything (any time after step 2)
+
+Reverse order: the hand-written realip file first, because it defines the format the old server
+block uses. In a new session, set `F` as in step 1 first.
+
+```bash
+sudo cp -p /root/00-realip.conf.hand-written /etc/nginx/conf.d/00-realip.conf
+sudo cp -p /root/frappe.conf.before-probe-removal "$F"
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+The cleaned guard backup can stay as it is: without the probe line it restores cleanly either way.
+
 ### 3. Check
 
 ```bash
 sudo grep -Rl 'xffprobe' /etc/nginx/
-sudo cmp /etc/nginx/conf.d/00-realip.conf /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/nginx-realip.conf && echo same
+sudo cmp /etc/nginx/conf.d/00-realip.conf "$R" && echo same
 ```
 
-- The first prints nothing, and the second prints `same`.
-- Then open the site in your own browser (TEST: `beta.erp.sapphirefountains.com`) and run
-  `sudo tail -n 3 /var/log/nginx/access.log`. The first field of the newest line should be your own
-  public address.
-  - If that file shows nothing new, `sudo nginx -T 2>/dev/null | grep access_log` names the file to
-    tail.
-  - A `35.191.x.x` or `130.211.x.x` address, or one you don't recognize, means something is still
-    wrong. Send Claude the line. TEST's load balancer may have a new address since the rebuild, and
-    the file must list it.
-- Once this PR's code is on that VM, the on-demand command above prints `"status": "ok"`.
+The first prints nothing, and the second prints `same`.
+
+Then prove the file is doing its job. This is the first time the repo's file is live on prod.
+
+1. **From your own PC**, send one request with a forged header:
+
+   ```powershell
+   curl.exe -s -H "X-Forwarded-For: 203.0.113.77" https://erp.sapphirefountains.com/api/method/ping
+   ```
+
+   Use the beta name on TEST. Expect `{"message":"pong"}`. On TEST, a Google sign-in page instead
+   means IAP is in front of it. Then open `https://beta.erp.sapphirefountains.com/api/method/ping`
+   in your signed-in browser instead (no forged header, but the address check below still holds).
+2. **On the VM**, read the newest such lines, leaving out the load balancer's health checks:
+
+   ```bash
+   sudo grep -h 'api/method/ping' /var/log/nginx/access.log | grep -vE '^(35\.191\.|130\.211\.)' | tail -n 3
+   ```
+
+   - Health checks connect from Google's ranges with no forwarded header, so their lines show
+     `35.191.x.x` or `130.211.x.x` correctly; the filter drops them.
+   - The newest line's first field must be your own public address. Search "what is my IP" if
+     unsure.
+   - **Stop and send Claude the line if it shows:**
+     - `203.0.113.77`: nginx believed the forged header;
+     - `136.68.113.208` or `34.149.67.36`: the load balancer is not trusted;
+     - any address you don't recognize.
+   - If nothing prints, `sudo nginx -T 2>/dev/null | grep access_log` names the file to read instead.
+3. **Once this PR's code is on that VM**, the by-hand check above prints `"status": "ok"`.
 
 ### 4. Optional: delete the probe's old logs
 

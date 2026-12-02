@@ -413,6 +413,23 @@ class RealipInstallCheckTests(unittest.TestCase):
 		self.assertIn("puts this copy back on every boot", message)
 		self.assertIn(client_ip.RUNBOOK, message)
 
+	def test_the_status_by_hand_writes_nothing(self):
+		# The runbook's by-hand command. The daily check would write an Error Log row, and those
+		# reach their alert recipients.
+		self.installed.write_text(HAND_WRITTEN)
+		with _StubbedFrappe([]) as stub:
+			result = client_ip.realip_install_status(
+				installed=self.installed, repo=REALIP_CONF, startup_log=self.log
+			)
+		self.assertEqual(result["status"], "differs")
+		self.assertEqual(result["untrusted_on_vm"], ["34.149.67.36"])
+		self.assertEqual(stub.logged, [])
+
+	def test_the_runbooks_by_hand_command_is_the_read_only_one(self):
+		runbook = RUNBOOK.read_text(encoding="utf-8")
+		self.assertIn("execute erpnext_enhancements.utils.client_ip.realip_install_status", runbook)
+		self.assertNotIn("execute erpnext_enhancements.utils.client_ip.check_realip_install", runbook)
+
 	def test_the_probe_explanation_only_when_a_log_format_differs(self):
 		repo = REALIP_CONF.read_text(encoding="utf-8")
 		self.installed.write_text(repo.replace("set_real_ip_from 34.149.67.36;", ""))
@@ -588,6 +605,45 @@ class StartupRealipBlockTests(unittest.TestCase):
 		out = self.boot()
 		self.assertIn("Installed", out)
 		self.assertEqual(self.installed.read_bytes(), REALIP_CONF.read_bytes())
+
+	def test_the_runbooks_diff_shows_only_the_probe_and_tests_address(self):
+		# Step 0's stop rules read this diff: VM-side lines may only be the probe's format, and
+		# repo-side lines only TEST's load-balancer address. Run the runbook's own line, with sudo
+		# stubbed and the realip path moved to the scratch tree.
+		lines = [
+			line for line in RUNBOOK.read_text(encoding="utf-8").splitlines() if line.startswith("diff -w <(")
+		]
+		self.assertEqual(len(lines), 1, lines)
+		self.assertIn("/etc/nginx/conf.d/00-realip.conf", lines[0])
+		command = lines[0].replace("/etc/nginx/conf.d/00-realip.conf", str(self.installed))
+		sudo = self.root / "bin" / "sudo"
+		sudo.write_text('#!/bin/sh\nexec "$@"\n')
+		sudo.chmod(0o755)
+		self.installed.write_text(HAND_WRITTEN)
+		result = subprocess.run(
+			["bash", "-c", command],
+			env={"PATH": self.path, "R": str(REALIP_CONF)},
+			capture_output=True,
+			text=True,
+			timeout=30,
+		)
+		self.assertEqual(result.stderr, "")
+		out = result.stdout.splitlines()
+		vm_side = [line[2:] for line in out if line.startswith("< ")]
+		repo_side = [line[2:] for line in out if line.startswith("> ")]
+		self.assertEqual(repo_side, ["set_real_ip_from 34.149.67.36;"])
+		self.assertEqual(len(vm_side), 2)
+		self.assertTrue(any(line.startswith("log_format xffprobe") for line in vm_side))
+		# And a copy that matches the repo's file, comments and order aside, shows nothing.
+		self.installed.write_text("# by hand\n" + "".join(reversed(REALIP_CONF.read_text().splitlines(True))))
+		again = subprocess.run(
+			["bash", "-c", command],
+			env={"PATH": self.path, "R": str(REALIP_CONF)},
+			capture_output=True,
+			text=True,
+			timeout=30,
+		)
+		self.assertEqual((again.returncode, again.stdout), (0, ""))
 
 	def test_the_runbooks_sed_removes_exactly_the_probe(self):
 		# The one command Nik runs on prod's server block. Taken from the runbook, so the
