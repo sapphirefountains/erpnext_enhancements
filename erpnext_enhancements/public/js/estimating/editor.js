@@ -189,7 +189,12 @@ function tagLineHtml(line, more) {
 function refreshTag(frm, line) {
 	const wrap = frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper;
 	const el = wrap && wrap.get(0).querySelector(`.row[data-row="${CSS.escape(line.name)}"] .tagline`);
-	if (el) el.outerHTML = tagLineHtml(line, state(frm).more.has(line.name));
+	if (!el) return;
+	// The contents only, never the node: a tap on the tag line can land between the code input's change
+	// and this refresh, and replacing the focused button would drop focus to the page.
+	const fresh = document.createElement("div");
+	fresh.innerHTML = tagLineHtml(line, state(frm).more.has(line.name));
+	el.innerHTML = fresh.firstElementChild.innerHTML;
 }
 
 function lineRow(frm, line, result, cost) {
@@ -804,7 +809,9 @@ function bind(frm, root) {
 			draw(frm);
 			// draw() replaces the row: put focus back where a keyboard user expects it.
 			const row = frm.fields_dict.lines_editor.$wrapper.get(0).querySelector(`.row[data-row="${CSS.escape(n)}"]`);
-			const target = row && (opening ? row.querySelector(".more [data-field]") : row.querySelector(".tagline"));
+			// The first editor that can take focus (all are disabled on a read-only estimate), else the toggle.
+			const target =
+				row && ((opening && row.querySelector(".more [data-field]:not([disabled])")) || row.querySelector(".tagline"));
 			if (target) target.focus();
 		} else if (act === "delete") removeLine(frm, btn.dataset.row);
 		else if (act === "fill") {

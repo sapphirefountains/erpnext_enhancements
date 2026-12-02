@@ -27,12 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Cause:** the form copies the default rate card's rates on load. On a full page load
     (`/desk/estimate/new`), the Rate Card Link control then pushes the same card through `set_value`,
     which fired the change handler that always asked.
-  - **Fix:** onload's own copy leaves a one-time marker naming this document and card, which
-    lapses after three seconds. The rate_card handler skips exactly that one programmatic echo.
-    - Every later pick asks as before, including picking the same card again on purpose to undo
-      typed rates. On a new estimate with no rate typed, a pick copies without asking.
-    - Desk reuses one form per tab, so a marker from another document is cleared on refresh and never
-      applies.
+  - **Fix:** the handler decides by the rates, never by timing. It reads the picked card's rates:
+    - if the form's rates already equal them, it does nothing;
+    - if no rate is typed, it copies without asking;
+    - only when typed rates would be replaced does it ask.
+
+    frappe re-sends a Link's value after every pending request plus a validation round trip
+    (`trigger_link_fields`, `validate_link_and_fetch`), so the echo of onload's own copy arrives at no
+    predictable moment, and a time window could miss it on a slow phone. Picking the same card again
+    on purpose to undo typed rates still asks, because the rates differ.
 
 ### Changed
 
@@ -54,7 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       editors that used to sit on every row as two dropdowns and a text box.
     - A new line opens MORE on its own, so its type and code are right there.
     - The tag line refreshes in place when the type, code or basis changes.
-    - Opening MORE puts focus on its first editor, and closing it puts focus back on the tag line.
+    - Opening MORE puts focus on its first editor that can take it (the tag line on a read-only
+      estimate, where all are disabled), and closing it puts focus back on the tag line.
+    - The refresh updates the tag line's contents, never the node, so a tap that lands mid-edit keeps
+      its focus.
     - An unpriced line's total reads "—", not the literal "[PRICE]".
   - **The duplicate Totals section under the editor is hidden.** The editor's Totals panel shows the
     same figures. The fields are unchanged and still stored, for lists, reports and the Quotation. The

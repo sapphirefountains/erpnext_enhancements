@@ -12,9 +12,6 @@
 // script with an older bundle, so it asks first and draws a "reload" note rather than throwing.
 const REQUIRED_EDITOR_LEVEL = 1;
 
-// How long onload's rate-card echo is waited for (see onload); a deliberate pick never comes this fast.
-const RATE_ECHO_MS = 3000;
-
 const RATE_FIELDS = [
 	"labor_rate",
 	"tax_pct",
@@ -73,19 +70,14 @@ frappe.ui.form.on("Estimate", {
 				(await frappe.db.get_value("Estimate Rate Card", { is_default: 1, disabled: 0 }, "name")).message?.name;
 			if (card) {
 				frm.doc.rate_card = card;
-				// On a full page load the Link control pushes this same value through set_value a moment later,
-				// which fires the rate_card handler. That one programmatic echo is skipped, and only it: the
-				// marker names this document and card, is consumed by the first match, and lapses after a few
-				// seconds, so a later deliberate pick of the same card (to undo typed rates) still asks.
-				frm.__rate_echo = { doc: frm.doc.name, card, until: Date.now() + RATE_ECHO_MS };
+				// On a full page load the Link control later pushes this same value through set_value, which fires
+				// the rate_card handler; it finds the rates already equal to the card's and stays silent.
 				with_editor(frm, (ed) => ed.copy_rates(frm, card));
 			}
 		}
 	},
 
 	refresh(frm) {
-		// Desk reuses one frm per tab: an echo marker from another document never applies here.
-		if (frm.__rate_echo && frm.__rate_echo.doc !== frm.doc.name) frm.__rate_echo = null;
 		with_editor(frm, (ed) => ed.mount(frm));
 		const editable = frm.doc.status !== "Superseded" && frm.perm[0] && frm.perm[0].write;
 		if (!frm.is_new() && editable) {
@@ -115,16 +107,19 @@ frappe.ui.form.on("Estimate", {
 		}
 	},
 
-	rate_card(frm) {
+	async rate_card(frm) {
 		const card = frm.doc.rate_card;
 		if (!card) return;
-		// The onload copy's own echo (see onload): skipped once, for this document and card only.
-		const echo = frm.__rate_echo;
-		frm.__rate_echo = null;
-		if (echo && echo.doc === frm.doc.name && echo.card === card && Date.now() < echo.until) return;
+		// Decided by the rates, never by timing: frappe re-sends a Link's value (trigger_link_fields, after
+		// every pending request, then a validate round trip), so onload's own copy echoes back here at no
+		// predictable moment. Nothing would change, so nothing is asked: rates equal to the card's are left
+		// alone; no rate typed yet, it copies without asking; only rates that would be replaced ask. A
+		// deliberate re-pick of the same card to undo typed rates still asks, because they differ.
+		const values = (await frappe.db.get_value("Estimate Rate Card", card, RATE_FIELDS)).message || {};
+		if (frm.doc.rate_card !== card) return; // another card was picked while this one was read
+		if (RATE_FIELDS.every((f) => Number(frm.doc[f] || 0) === Number(values[f] || 0))) return;
 		const copy = () => with_editor(frm, (ed) => ed.copy_rates(frm, card));
-		// A new estimate with no rate typed has nothing to lose: copy without asking.
-		if (frm.is_new() && !RATE_FIELDS.some((f) => Number(frm.doc[f]))) return copy();
+		if (!RATE_FIELDS.some((f) => Number(frm.doc[f]))) return copy();
 		frappe.confirm(__("Copy every rate from {0} onto this estimate? Rates typed here are replaced.", [card]), copy);
 	},
 

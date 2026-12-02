@@ -153,18 +153,55 @@ test("a line row: one tag line, its editors in MORE, and no [PRICE] placeholder"
 	assert.ok(sub && sub[1].trim() === "${tagLine}", "the sub line holds only the tag line");
 });
 
-test("the rate-card echo is skipped once, for its own document and card only", () => {
+// The real rate-card handler against a stubbed form (top-level await, then plain asserts): the onload echo
+// (rates already equal) asks nothing; a deliberate re-pick after typing asks; no rate typed copies silently.
+const rateCalls = await (async () => {
 	const src = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
-	assert.match(src, /frm\.__rate_echo = \{ doc: frm\.doc\.name, card, until: Date\.now\(\) \+ RATE_ECHO_MS \};/);
-	assert.match(src, /frm\.__rate_echo = null;\s*if \(echo && echo\.doc === frm\.doc\.name && echo\.card === card/);
-	assert.match(src, /frm\.__rate_echo\.doc !== frm\.doc\.name\) frm\.__rate_echo = null;/);
-	assert.ok(!src.includes("__rates_from"));
+	const calls = [];
+	let handlers = null;
+	const card = { labor_rate: 58, markup_material: 15 };
+	const saved = { frappe: globalThis.frappe, __: globalThis.__ };
+	globalThis.__ = (s, a) => s.replace("{0}", (a || [])[0]);
+	globalThis.frappe = {
+		ui: { form: { on: (dt, h) => { if (dt === "Estimate" && h.rate_card) handlers = h; } } },
+		db: { get_value: async () => ({ message: card }) },
+		confirm: () => calls.push("confirm"),
+		require: () => calls.push("copy"),
+		model: { can_create: () => false },
+	};
+	try {
+		new Function(src)();
+		const frm = (doc) => ({ doc: Object.assign({ rate_card: "Standard" }, doc), fields_dict: {} });
+		const out = {};
+		for (const [label, doc] of [
+			["equal", { labor_rate: 58, markup_material: 15 }],
+			["typed", { labor_rate: 60, markup_material: 15 }],
+			["empty", {}],
+		]) {
+			calls.length = 0;
+			await handlers.rate_card(frm(doc));
+			out[label] = [...calls];
+		}
+		out.source = src;
+		return out;
+	} finally {
+		globalThis.frappe = saved.frappe;
+		globalThis.__ = saved.__;
+	}
+})();
+
+test("the rate-card handler decides by the rates, never by timing", () => {
+	assert.ok(!/__rate_echo|__rates_from|RATE_ECHO_MS|Date\.now/.test(rateCalls.source), "no marker and no timer");
+	assert.deepEqual(rateCalls.equal, [], "rates already equal: silent");
+	assert.deepEqual(rateCalls.typed, ["confirm"], "typed rates differ: asks");
+	assert.deepEqual(rateCalls.empty, ["copy"], "no rate typed: copies without asking");
 });
 
 test("a cost-code edit refreshes the tag line in place", () => {
 	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
 	assert.match(src, /\["cost_type", "cost_code", "basis"\]\.includes\(field\)\) refreshTag\(frm, line\)/);
-	assert.match(src, /opening \? row\.querySelector\("\.more \[data-field\]"\) : row\.querySelector\("\.tagline"\)/);
+	assert.match(src, /\.more \[data-field\]:not\(\[disabled\]\)"\)\) \|\| row\.querySelector\("\.tagline"\)/);
+	assert.match(src, /el\.innerHTML = fresh\.firstElementChild\.innerHTML;/, "refreshTag keeps the node");
 });
 
 test("nothing typed reaches the page unescaped", () => {
