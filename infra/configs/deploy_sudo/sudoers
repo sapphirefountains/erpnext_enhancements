@@ -31,8 +31,8 @@ frappe ALL=(ALL:ALL) !ALL
 # command infra/cloudbuild-deploy.yaml, infra/cloudbuild-upstream.yaml and infra/upstream_auto.py
 # run with sudo. bench-run checks the arguments of `upstream` (two release tags) and `health` (one
 # or two of the site's times) itself; the two "*" leave that to it. Regular expressions here would
-# check them twice, but whether sudo accepts them depends on how it was built (CI's visudo refuses
-# them outright), and a sudo that stopped accepting them would stop every deploy.
+# check them twice, but only C sudo 1.9.10 and later reads them: sudo-rs, which newer Ubuntu releases
+# ship, refuses them, and a VM moved to it would stop every deploy.
 deploy ALL=(ALL:ALL) !ALL
 deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart frappe-bench
 deploy ALL=(frappe) NOPASSWD: /usr/local/lib/sapphire-deploy/bench-run deploy, \

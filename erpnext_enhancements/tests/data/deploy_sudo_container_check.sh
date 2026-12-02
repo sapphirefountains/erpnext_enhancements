@@ -87,8 +87,8 @@ useradd -m -s /bin/bash frappe
 useradd -m -s /bin/bash deploy
 useradd -m -s /bin/bash nik
 groupadd google-sudoers
-# As on production (2026-12-01): all three in the agent's group; frappe in sudo as well
-# ((ALL : ALL) ALL, with a password); deploy, which the agent created, in adm, docker and lxd too.
+# All three in the agent's group; frappe in sudo as well ((ALL : ALL) ALL, with a password); deploy,
+# as an account the agent created, in its default groups adm, docker and lxd too.
 groupadd docker
 groupadd lxd
 for u in frappe deploy nik; do usermod -aG google-sudoers "$u"; done
@@ -96,12 +96,14 @@ usermod -aG sudo frappe
 usermod -aG adm,docker,lxd deploy
 printf '%%google-sudoers ALL=(ALL:ALL) NOPASSWD:ALL\n' >/etc/sudoers.d/google_sudoers
 printf 'deploy ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart frappe-bench\n' >/etc/sudoers.d/deploy
-chmod 0440 /etc/sudoers.d/google_sudoers /etc/sudoers.d/deploy
+chmod 0440 /etc/sudoers.d/google_sudoers
+# 0644, as the startup script wrote it before v1.871.0: sudo takes it, visudo -c does not.
+chmod 0644 /etc/sudoers.d/deploy
 # No systemd in a container: a systemctl that says what it was asked.
 # shellcheck disable=SC2016  # the stand-in expands these when it runs, not now
 printf '#!/bin/sh\necho "systemctl $* as $(id -un)"\n' >/usr/bin/systemctl
 chmod 0755 /usr/bin/systemctl
-check "the VM's sudo configuration, as copied, parses" visudo -c -q
+check "C sudo's visudo accepts the sudoers file" visudo -c -q -f "$REPO/infra/configs/deploy_sudo/sudoers"
 allowed deploy root /bin/bash
 allowed frappe root /bin/bash
 
@@ -151,6 +153,16 @@ says "run this from a copy only root can change" "the installer refuses a copy i
 expect nonzero "the installer refuses deploy as the admin to keep root for" bash "$INST/install_deploy_sudo.sh" --admin deploy
 check "the refusals took deploy out of no group" in_groups deploy docker lxd
 
+# --- A 0644 file in /etc/sudoers.d: sudo minds nothing, visudo -c (and so the install) does ---------
+says "sudo chmod 0440 /etc/sudoers.d/deploy" "--check names the 0644 file and the chmod that fixes it" \
+	bash "$INST/install_deploy_sudo.sh" --check --admin nik
+expect nonzero "--check fails while that file is 0644" bash "$INST/install_deploy_sudo.sh" --check --admin nik
+expect nonzero "an install refuses while that file is 0644" bash "$INST/install_deploy_sudo.sh" --admin nik
+check "the refused install changed nothing" neither_file
+check "and took deploy out of no group" in_groups deploy docker lxd
+chmod 0440 /etc/sudoers.d/deploy # the runbook's one-time step
+check "the VM's sudo configuration passes visudo -c once that file is 0440" visudo -c -q
+
 # --- The install ---------------------------------------------------------------------------
 expect 0 "--check passes on the VM as copied" bash "$INST/install_deploy_sudo.sh" --check --admin nik
 says "will     take deploy out of the docker group" "--check says it will take deploy out of docker" \
@@ -194,7 +206,7 @@ refused deploy frappe "$W" deploy now
 refused deploy frappe "$W" clear-mark
 refused deploy nik /bin/bash
 # frappe is in sudo ((ALL : ALL) ALL, with a password) as well as google-sudoers: !ALL covers both.
-check "frappe is in both sudo and google-sudoers here, as on production" in_groups frappe sudo google-sudoers
+check "frappe is in both sudo and google-sudoers here" in_groups frappe sudo google-sudoers
 refused frappe root /bin/bash
 refused frappe root /usr/bin/systemctl restart frappe-bench
 refused frappe deploy /bin/bash
@@ -286,6 +298,15 @@ check "and takes deploy out of docker again" not_in_group deploy docker
 gpasswd -d deploy google-sudoers >/dev/null 2>&1
 says "deploys will FAIL now" "a rollback says so when deploy can no longer sudo to frappe" bash "$INST/install_deploy_sudo.sh" --rollback
 gpasswd -a deploy google-sudoers >/dev/null 2>&1
+expect 0 "an install after that succeeds" bash "$INST/install_deploy_sudo.sh" --admin nik
+# A file back at 0644 after a good install must not stop a rollback halfway.
+chmod 0644 /etc/sudoers.d/deploy
+says "Deploys now run as they did before the install" "the rollback succeeds with a 0644 file in /etc/sudoers.d" \
+	bash "$INST/install_deploy_sudo.sh" --rollback
+check "the rollback removed both files" neither_file
+check "the rollback put deploy back in docker and lxd" in_groups deploy docker lxd
+says "sudo chmod 0440 /etc/sudoers.d/deploy" "and it names the 0644 file to fix" bash "$INST/install_deploy_sudo.sh" --rollback
+chmod 0440 /etc/sudoers.d/deploy
 expect 0 "an install after that succeeds" bash "$INST/install_deploy_sudo.sh" --admin nik
 says "Deploys now run as they did before the install" "the rollback succeeds" bash "$INST/install_deploy_sudo.sh" --rollback
 check "the rollback removed both files" neither_file

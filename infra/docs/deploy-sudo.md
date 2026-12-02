@@ -122,6 +122,16 @@ So the PR can merge before anything is installed, and the install takes effect o
    passed. If anything goes wrong with sudo, you fix it from there. The installer checks every
    step and undoes itself on a wrong answer, an error, or the window closing, so you should not
    need it, but sudo is the tool you would fix sudo with.
+4. **Once per VM: make the startup script's sudoers file 0440.** Before v1.871.0 the startup script
+   wrote `/etc/sudoers.d/deploy` with mode 0644. sudo itself accepts that, but `visudo -c` does not,
+   and the install runs `visudo -c` over the whole configuration, so every install would undo itself.
+
+   ```bash
+   sudo chmod 0440 /etc/sudoers.d/deploy
+   ```
+
+   The startup script's `>` keeps that mode on every boot, and from v1.871.0 it sets 0440 itself.
+   Step 1 names any file in `/etc/sudoers.d` that still needs this.
 
 ## Step 0: read-only checks (optional, recommended once)
 
@@ -176,8 +186,8 @@ for f in install_deploy_sudo.sh deploy_sudo/sudoers deploy_sudo/bench-run; do
   sudo curl -fsSL -o "$D/$f" "https://raw.githubusercontent.com/sapphirefountains/erpnext_enhancements/$C/infra/configs/$f"
 done
 sudo sh -c "cd '$D' && sha256sum -c" <<'SUMS'
-ff7559816bc8f38b3e5997930485626e1828d05460de93ab0c410e96d235003c  install_deploy_sudo.sh
-8a7521ed2762a7796cdb308dada53280d144182fa6e05c9a3eb256e007330584  deploy_sudo/sudoers
+7e8420261f5681c658af12a3ab43c53da84682dc9d38499e536c4c706b8f1774  install_deploy_sudo.sh
+59fe71467ab6fb05cc9e7351ade3791339976be20921344d7563b80866b360d6  deploy_sudo/sudoers
 e3d0f39acbb25286d9d4a185d774b31d1b9e3467e0cf230696e83b2d4362dc94  deploy_sudo/bench-run
 SUMS
 ```
@@ -204,6 +214,8 @@ Every check line must say `ok`. A `PROBLEM` line says what to fix, and the insta
 until it is fixed. The checks:
 
 - visudo accepts the new file;
+- `visudo -c` accepts the whole configuration as it is now. A file with the wrong mode or owner
+  shows up here with the exact `chmod` or `chown` that fixes it;
 - `/etc/sudoers` reads `/etc/sudoers.d` last;
 - nothing in `/etc/sudoers.d` sorts after `zz-sapphire-deploy`;
 - only root can write the directories above bench-run;
@@ -289,10 +301,15 @@ You should see:
 - `deploy : … USER=root ; COMMAND=/usr/bin/systemctl restart frappe-bench`;
 - no `command not allowed`.
 
+The build-log warning check (`sudo -n -l /bin/bash` as `deploy`) adds no line of its own. On
+Debian 12's sudo, only a command that actually runs is logged, not a `-l` question.
+
 The site should answer as usual.
 
-**The nightly automatic update** uses `bench-run state`, `record`, `health` and `upstream`. A dry
-run goes through `state`, `record` and `health` against prod and installs nothing:
+**The nightly automatic update** uses `bench-run state`, `record`, `health` and `upstream`. If prod's
+`state` carries either `WARNING:` line, the run ends `ATTENTION` before anything installs, so it
+reaches the alert and the email, not only the build log. A dry run goes through `state`, `record`
+and `health` against prod and installs nothing:
 
 ```powershell
 gcloud builds triggers run app-upstream-auto --project erpnext-465317 --region us-east1 --substitutions=_DRY_RUN=true
@@ -341,6 +358,10 @@ installed breaks every deploy, two ways:
 - **A VM rebuilt from prod's snapshots** (the test VM, a restore) has both files already.
 - **A VM built from scratch** has neither, and deploys the old way until someone runs the
   installer. Run it after the VM's first deploy.
+- **A re-created `deploy` account** (deleted and added again, or a new VM) is back in the agent's
+  default groups, `docker` and `lxd` among them. The current agent creates those groups even where
+  nothing uses them. Run the installer again: it takes them away and records them for the rollback.
+  Until then the build log warns on every deploy, and the nightly update stops at `ATTENTION`.
 - **Changing the rules.**
   - Edit [`configs/deploy_sudo/`](../configs/deploy_sudo/) and raise `BENCH_RUN_VERSION` in
     bench-run whenever bench-run changes.

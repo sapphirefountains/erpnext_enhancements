@@ -50,8 +50,8 @@ CONTAINER_CHECK = Path(__file__).resolve().parent / "data" / "deploy_sudo_contai
 BENCH_RUN = "/usr/local/lib/sapphire-deploy/bench-run"
 RESTART = "/usr/bin/systemctl restart frappe-bench"
 #: The sudoers file's arguments for the two verbs that take them: a wildcard each, which leaves the
-#: check to bench-run. Not regular expressions: CI's visudo refuses them ("regular expressions are
-#: not supported"), so whether a sudo accepts them depends on its build.
+#: check to bench-run. Not regular expressions: C sudo takes them from 1.9.10, but sudo-rs (newer
+#: Ubuntu releases, and the CI runner's visudo) refuses them, and a VM moved to it would stop deploying.
 UPSTREAM_ARGS = "upstream *"
 HEALTH_ARGS = "health *"
 #: What each remote command's bench-run branch says when the deploy account could still sudo a
@@ -163,8 +163,8 @@ class SudoersTests(unittest.TestCase):
 		"""`upstream *` and `health *` let any arguments past sudo; bench-run checks them, with
 		bench_update.sh's own patterns, before anything runs (BenchRunTests here, and the container
 		check runs each refused shape for real). Regular expressions in sudoers would check them twice,
-		but CI's visudo refuses them ("regular expressions are not supported"), so a sudo's support
-		for them depends on its build, and losing it would stop every deploy."""
+		but only C sudo 1.9.10 and later reads them: sudo-rs, which newer Ubuntu releases ship (the CI
+		runner's visudo is sudo-rs), refuses them, and a VM moved to it would stop every deploy."""
 		frappe_side = SUDOERS.read_text(encoding="utf-8").split("deploy ALL=(frappe)", 1)[1]
 		self.assertNotIn(" ^", frappe_side)
 		self.assertNotIn("$,", frappe_side)
@@ -186,10 +186,19 @@ class SudoersTests(unittest.TestCase):
 		self.assertNotIn("SETENV", SUDOERS.read_text(encoding="utf-8"))
 
 	def test_visudo_accepts_it(self):
+		"""Only C sudo's visudo, the one production runs (Debian 12, sudo 1.9.13). The CI runner
+		(ubuntu-26.04) ships sudo-rs, whose visudo parses a different language, so there this is left
+		to the container check, which runs Debian 12's visudo over the same file."""
 		visudo = shutil.which("visudo") or (
 			"/usr/sbin/visudo" if os.path.exists("/usr/sbin/visudo") else None
 		)
 		_tool_or_skip(self, visudo, "visudo")
+		version = subprocess.run([visudo, "-V"], capture_output=True, text=True)
+		first = (version.stdout or version.stderr).splitlines()[:1]
+		if not re.match(r"visudo version 1\.\d", first[0] if first else ""):
+			self.skipTest(
+				f"this visudo is not C sudo's ({first[0] if first else 'no version'}); the container check runs it"
+			)
 		result = subprocess.run([visudo, "-c", "-f", str(SUDOERS)], capture_output=True, text=True)
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -419,6 +428,32 @@ class InstallerTests(unittest.TestCase):
 			self.assertIn(trap, self.code)
 		self.assertIn("visudo -c -q -f", self.code)
 
+	def test_the_whole_configuration_must_pass_visudo_before_an_install_and_never_stops_a_rollback(self):
+		"""Without -f, visudo checks every included file's owner and mode (0440) too, which sudo itself
+		does not, so a 0644 file in /etc/sudoers.d (as the startup script wrote it before v1.871.0)
+		passed sudo but would fail the install's own `visudo -c` and undo every install. Preflight says
+		so first, with the chmod. A rollback runs every step whatever visudo says, and only reports."""
+		problems = self.code[
+			self.code.index("config_problems() {") : self.code.index(
+				"\n}\n", self.code.index("config_problems() {")
+			)
+		]
+		self.assertIn("out=$(visudo -c 2>&1) && return 0", problems)
+		self.assertIn("sudo chmod 0440 $file", problems)
+		preflight = self.code[self.code.index("preflight() {") : self.code.index("same_as() {")]
+		self.assertIn('while IFS= read -r line; do note "$line"; done < <(config_problems)', preflight)
+		rollback = self.code[self.code.index("rollback_rules() {") :]
+		self.assertIn("set +e", rollback[: rollback.index('rm -f -- "$DROPIN"')])
+		self.assertNotIn("die", rollback[: rollback.index("\n}\n")])
+		self.assertLess(rollback.index('rm -f -- "$BENCH_RUN"'), rollback.index("config_problems"))
+		self.assertLess(rollback.index('restore_groups "${pairs[@]}"'), rollback.index("config_problems"))
+		on_exit = self.code[
+			self.code.index("on_exit() {") : self.code.index("\n}\n", self.code.index("on_exit() {"))
+		]
+		self.assertLess(on_exit.index("set +e"), on_exit.index("undo"))
+		startup = (INFRA / "configs" / "startup_script.sh").read_text(encoding="utf-8")
+		self.assertIn("chmod 0440 /etc/sudoers.d/${deploy_user}", startup)
+
 	def test_it_runs_only_from_a_copy_only_root_can_change(self):
 		"""The bench's checkout belongs to frappe; run from there, the installer (as root) would run
 		whatever frappe left in it. So it refuses unless its directory, every directory above, and its
@@ -433,6 +468,7 @@ class InstallerTests(unittest.TestCase):
 		]
 		for part in (
 			'root_only_path "$HERE"',
+			'root_only_path "$HERE/deploy_sudo"',
 			'root_only_file "$HERE/${0##*/}"',
 			'root_only_file "$SRC_SUDOERS"',
 			'root_only_file "$SRC_BENCH_RUN"',
@@ -443,10 +479,11 @@ class InstallerTests(unittest.TestCase):
 		self.assertIn("iflag=nofollow", self.code)
 
 	def test_it_takes_the_two_accounts_out_of_groups_that_reach_root_and_can_put_them_back(self):
-		"""On production deploy was in docker and lxd (2026-12-01): root with no sudo at all. The
-		install takes deploy and frappe out of those groups, inside the window an undo covers, writes
-		each membership down first, and checks after its sudo questions that they are gone; an undo
-		puts back what this run took, a rollback what any install took."""
+		"""Google's guest agent puts an account it creates into docker and lxd when those groups exist,
+		and either is root with no sudo at all. The install takes deploy and frappe out of those groups,
+		inside the window an undo covers, writes each membership down first, and checks after its sudo
+		questions that they are gone; an undo puts back what this run took, a rollback what any install
+		took, and a membership it cannot put back stays on the record."""
 		self.assertEqual(_sh_assignment(INSTALLER, "ROOT_GROUPS"), "docker lxd disk")
 		self.assertEqual(_sh_assignment(INSTALLER, "GROUPS_FILE"), "$STATE_DIR/removed-groups")
 		take = self.code[
@@ -464,6 +501,13 @@ class InstallerTests(unittest.TestCase):
 		self.assertIn('restore_groups "${TAKEN[@]+"${TAKEN[@]}"}"', undo)
 		rollback = self.code[self.code.index("rollback_rules() {") :]
 		self.assertIn('restore_groups "${pairs[@]}"', rollback)
+		restore = self.code[
+			self.code.index("restore_groups() {") : self.code.index(
+				"\n}\n", self.code.index("restore_groups() {")
+			)
+		]
+		self.assertIn('restored+=("$pair")', restore)
+		self.assertIn("grep -vxF -f <(printf '%s\\n' \"${restored[@]}\")", restore)
 		# The only groups it ever changes are these, and only for these two accounts.
 		self.assertEqual(self.code.count("gpasswd -d"), 1)
 		self.assertEqual(self.code.count('gpasswd -a "$account" "$group"'), 1)

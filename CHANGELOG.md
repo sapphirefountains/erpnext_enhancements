@@ -32,8 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `frappe`. `frappe` gets no sudo rules, the `%sudo` group's rule included. People restart or
       reboot from their own account, never from a `frappe` shell; the runbook says so.
     - `upstream` and `health` take `*`: bench-run checks their arguments. Not regular
-      expressions, because CI's visudo refuses them, so whether a sudo accepts them depends on
-      its build, and a sudo that stopped would stop every deploy.
+      expressions: C sudo reads them from 1.9.10, but sudo-rs, which newer Ubuntu releases ship,
+      refuses them, and a VM moved to it would stop every deploy.
     - No other account is named, so everyone else's sudo is unchanged.
     - This narrows sudo; it is not by itself a complete root boundary.
   - **Groups that reach root without sudo.**
@@ -69,6 +69,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - On the bench-run branch, each command first asks sudo whether `deploy` could still get a root
       shell, and checks whether `deploy` is back in `docker`, `lxd` or `disk`. Either one prints a
       `WARNING:` line in the build log. It goes on either way.
+    - The nightly automatic update turns either warning, seen on prod's `state`, into `ATTENTION`
+      before anything installs, so it reaches the alert and the email (`upstream_auto.SUDO_WARNINGS`).
+      A dry run notes it.
     - The `if` is the one construct in the remote commands that is not a plain `&&` chain. Each
       branch fails as a whole, so a failure still stops before the restart.
   - **Platform Update records take only a Cloud Build console link** in `build_url`
@@ -81,6 +84,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       against sha256 values it publishes. A test keeps those values equal to the files.
     - **It checks first:**
       - visudo accepts the file;
+      - `visudo -c` accepts the whole configuration as it is now. Without `-f`, visudo also wants
+        every included file at 0440, which sudo itself does not, so a 0644 file would undo every
+        install. Each one shows up with its exact `chmod`;
       - `/etc/sudoers` reads `/etc/sudoers.d` last;
       - nothing in `/etc/sudoers.d` sorts after the new file;
       - only root can write the directories above bench-run;
@@ -99,14 +105,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - **Any way out of a half-done install undoes it:** a wrong answer, an error, or a hangup when
       the SSH window closes.
     - `--check` changes nothing.
-    - `--rollback` removes both files and puts back the group memberships the install took. Then
+    - `--rollback` removes both files and puts back the group memberships the install took. Each
+      step runs whatever the others did. A membership it cannot put back stays on the record, and
+      what `visudo -c` thinks of the rest of the configuration is reported at the end. Then
       `deploy` tries the old chain's sudo for real, and the rollback warns if that would fail, for
       example once `deploy` has left `google-sudoers`.
+  - **The startup script writes `/etc/sudoers.d/deploy` with mode 0440.** It used to be 0644, which
+    sudo takes and `visudo -c` refuses. The runbook adds a one-time `chmod 0440` for VMs whose file
+    is already 0644; the script's `>` keeps the mode after that.
   - **Tests.**
     - `tests/test_deploy_sudo.py` has its own CI step, with `REQUIRE_DEPLOY_SUDO_TOOLS`. It checks
       that the sudoers file, bench-run, the installer, both Cloud Build files and `upstream_auto.py`
-      agree on one bench-run path, one set of verbs, one restart and one warning. It runs
-      `visudo -c -f` and shellcheck, and checks the runbook's sha256 values.
+      agree on one bench-run path, one set of verbs, one restart and one warning. It runs shellcheck,
+      and checks the runbook's sha256 values. It runs `visudo -c -f` only where visudo is C sudo's:
+      the CI runner (ubuntu-26.04) ships sudo-rs, so there the container's Debian 12 visudo checks
+      the file.
     - It runs `tests/data/deploy_sudo_container_check.sh` in a debian:12 container set up the way
       the guest agent leaves a VM. The installer runs for real there from a copy under `/root`.
       Then each rule is checked both by asking sudo and by running the deploy account's commands:
@@ -117,6 +130,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       - `deploy` starts in `adm`, `docker` and `lxd`, is taken out of the last two, and is put back
         by an undo, a hangup or a rollback;
       - `frappe`, in both `sudo` and `google-sudoers`, gets no root shell;
+      - a 0644 file in `/etc/sudoers.d` stops an install before it changes anything, and does not
+        stop a rollback;
       - a broken file is refused, a too-wide one is undone, and a file sorting after ours is
         refused;
       - a hangup mid-install is undone;
@@ -125,6 +140,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       (`DeployThroughBenchRunTests`): the same calls, in the same order, under the same locks, with
       the same stops. It also checks the per-run warning.
     - `test_platform_updates.py` checks the `build_url` rule.
+    - `test_upstream_auto.py` checks that either warning on prod's `state` ends the run `ATTENTION`.
 
 ## [1.870.0] - 2026-12-01
 

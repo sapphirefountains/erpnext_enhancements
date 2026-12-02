@@ -399,6 +399,9 @@ ROOT_SHELL_WARNING = (
 	"if id -nG | grep -qwE 'docker|lxd|disk'; then echo 'WARNING: deploy is in docker, lxd or disk, which reach root "
 	"without sudo (infra/docs/deploy-sudo.md)' >&2; fi && "
 )
+#: The start of each line ROOT_SHELL_WARNING can print. Seen on prod's `state`, either one ends the
+#: run ATTENTION before anything installs (a dry run notes it): a person must look.
+SUDO_WARNINGS = ("WARNING: deploy can still sudo a root shell", "WARNING: deploy is in docker, lxd or disk")
 
 
 def frappe_command(subcommand: str) -> str:
@@ -1047,7 +1050,8 @@ class Orchestrator:
 				f"`bench_update.sh state` on {vm} could not read ERPNext (exit {code}): "
 				f"{site.get('error') or out.strip()[-600:]}"
 			)
-		return {"bench": found["bench"], "site": site}
+		warnings = [line.strip() for line in out.splitlines() if line.strip().startswith(SUDO_WARNINGS)]
+		return {"bench": found["bench"], "site": site, "warnings": warnings}
 
 	# -- the record on prod ----------------------------------------------------------------
 
@@ -1221,6 +1225,11 @@ class Orchestrator:
 			kind, why = unit_problem
 			if not cfg.dry_run:
 				raise Outcome(kind, why)
+			notes.append(f"Prod: {why}.")
+		if prod.get("warnings"):
+			why = "the deploy account reaches more than its narrow sudo rules allow: " + "; ".join(prod["warnings"])
+			if not cfg.dry_run:
+				raise attention(why)
 			notes.append(f"Prod: {why}.")
 		dirty = self._dirty(prod)
 		if dirty:

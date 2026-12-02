@@ -80,17 +80,37 @@ undo() {
 	fi
 	rm -f -- "$SUDOERS_D/.$DROPIN_NAME.new" "$BENCH_RUN_DIR/.bench-run.new"
 	restore_groups "${TAKEN[@]+"${TAKEN[@]}"}"
-	if visudo -c -q >/dev/null 2>&1; then
-		say "install_deploy_sudo: the install was undone; both files and the groups are as they were before" >&2
-	else
-		say "install_deploy_sudo: WARNING: visudo -c still fails; fix it from a root shell now" >&2
-	fi
+	say "install_deploy_sudo: the install was undone; both files and the groups are as they were before" >&2
+	config_problems >&2 || true
+}
+
+# What `visudo -c` says is wrong with the whole sudo configuration as it is now, one line each, with
+# the exact fix where there is one; nothing when it is clean. Without -f, visudo also checks each
+# file's owner and mode (0440), which sudo itself does not insist on, so a 0644 file passes sudo and
+# fails this. Returns 1 when there is something to say.
+config_problems() {
+	local out line file found=0
+	out=$(visudo -c 2>&1) && return 0
+	while IFS= read -r line; do
+		file=${line%%: *}
+		case $line in
+		*": parsed OK") continue ;;
+		*": bad permissions, should be mode 0440") say "visudo -c: $file has mode $(stat -c '%a' -- "$file" 2>/dev/null || echo '?'), not 0440: sudo chmod 0440 $file" ;;
+		*": wrong owner"*) say "visudo -c: $file is not root's: sudo chown root:root $file" ;;
+		*) say "visudo -c: $line" ;;
+		esac
+		found=1
+	done <<<"$out"
+	[ "$found" -eq 1 ] || say "visudo -c failed and said nothing; run it by hand"
+	return 1
 }
 
 # However the script ends while an install is half done (an error, a wrong answer, the SSH window
 # closing), it is undone.
 on_exit() {
 	local status=$?
+	# An undo that stops at its first failing step would leave the groups taken away.
+	set +e
 	trap - EXIT
 	if [ "$INSTALLING" -eq 1 ]; then undo; fi
 	[ -z "$STAGE" ] || rm -rf -- "$STAGE"
@@ -119,20 +139,23 @@ take_root_groups() {
 	done
 }
 
-# Puts back the given "<account> <group>" memberships, and takes them off GROUPS_FILE.
+# Puts back the given "<account> <group>" memberships, and takes off GROUPS_FILE each one it put
+# back. One it could not put back stays on the record, for the next rollback.
 restore_groups() {
 	local pair account group rest
+	local -a restored=()
 	[ "$#" -gt 0 ] || return 0
 	for pair in "$@"; do
 		read -r account group <<<"$pair"
 		if getent group "$group" >/dev/null && gpasswd -a "$account" "$group" >/dev/null; then
 			say "put $account back in the $group group, as it was before the install"
+			restored+=("$pair")
 		else
-			say "install_deploy_sudo: WARNING: could not put $account back in the $group group" >&2
+			say "install_deploy_sudo: WARNING: could not put $account back in the $group group; it stays on $GROUPS_FILE" >&2
 		fi
 	done
-	[ -f "$GROUPS_FILE" ] || return 0
-	rest=$(grep -vxF -f <(printf '%s\n' "$@") "$GROUPS_FILE" || true)
+	[ -f "$GROUPS_FILE" ] && [ "${#restored[@]}" -gt 0 ] || return 0
+	rest=$(grep -vxF -f <(printf '%s\n' "${restored[@]}") "$GROUPS_FILE" || true)
 	if [ -n "$rest" ]; then printf '%s\n' "$rest" >"$GROUPS_FILE"; else rm -f -- "$GROUPS_FILE"; fi
 }
 
@@ -246,8 +269,8 @@ root_only_file() {
 
 # This script and its two files must come from a copy only root can change.
 check_source() {
-	if root_only_path "$HERE" && root_only_file "$HERE/${0##*/}" && root_only_file "$SRC_SUDOERS" &&
-		root_only_file "$SRC_BENCH_RUN"; then
+	if root_only_path "$HERE" && root_only_path "$HERE/deploy_sudo" && root_only_file "$HERE/${0##*/}" &&
+		root_only_file "$SRC_SUDOERS" && root_only_file "$SRC_BENCH_RUN"; then
 		return 0
 	fi
 	die "run this from a copy only root can change, as the runbook fetches it into /root (infra/docs/deploy-sudo.md, 'Get the files'). $HERE, a directory above it, or one of its files can be changed by another account"
@@ -279,7 +302,7 @@ installed_version() {
 }
 
 preflight() {
-	local problems=0 staged later account group
+	local problems=0 staged later account group line
 	note() {
 		say "  PROBLEM  $*"
 		problems=$((problems + 1))
@@ -315,6 +338,13 @@ preflight() {
 		note "visudo refuses $SRC_SUDOERS: $(visudo -c -f "$SRC_SUDOERS" 2>&1 | tail -n 1)"
 	fi
 	(stage "$SRC_BENCH_RUN" bench-run >/dev/null) || note "$SRC_BENCH_RUN is missing or is not a plain file"
+	# The install runs `visudo -c` over the whole configuration once its file is in; anything already
+	# wrong there (a 0644 file, a bad owner) would undo every install, so it is said here first.
+	if config_problems >/dev/null; then
+		say "  ok       visudo -c accepts the sudo configuration as it is now"
+	else
+		while IFS= read -r line; do note "$line"; done < <(config_problems)
+	fi
 	if includedir_is_last; then
 		say "  ok       /etc/sudoers reads /etc/sudoers.d last"
 	else
@@ -410,15 +440,17 @@ install_rules() {
 	say "Next: run app-deploy-prod once and watch it finish (infra/docs/deploy-sudo.md, step 4)."
 }
 
+# Every step runs whatever the others did: the sudoers file, bench-run and the groups each come back
+# on their own, and what visudo -c thinks of the rest of the configuration is said at the end.
 rollback_rules() {
 	local removed=0
 	local -a pairs
+	set +e
 	if [ -e "$DROPIN" ]; then
 		rm -f -- "$DROPIN"
 		removed=1
 		say "removed $DROPIN"
 	fi
-	visudo -c -q >/dev/null 2>&1 || die "visudo -c fails without $DROPIN too; fix the file it names from a root shell"
 	if [ -e "$BENCH_RUN" ]; then
 		rm -f -- "$BENCH_RUN"
 		rmdir -- "$BENCH_RUN_DIR" 2>/dev/null || true
@@ -428,12 +460,19 @@ rollback_rules() {
 	rm -f -- "$BENCH_RUN_DIR/.bench-run.prev" "$SUDOERS_D/.$DROPIN_NAME.prev" "$SUDOERS_D/.$DROPIN_NAME.new"
 	if [ -s "$GROUPS_FILE" ]; then
 		mapfile -t pairs < <(sort -u "$GROUPS_FILE")
+		rm -f -- "$GROUPS_FILE"
+		printf '%s\n' "${pairs[@]}" >"$GROUPS_FILE"
 		restore_groups "${pairs[@]}"
 		removed=1
 	fi
-	rm -f -- "$GROUPS_FILE"
+	[ -s "$GROUPS_FILE" ] || rm -f -- "$GROUPS_FILE"
 	rmdir -- "$STATE_DIR" 2>/dev/null || true
 	[ "$removed" -eq 1 ] || say "nothing to roll back: neither file was installed and no group was taken away"
+	if ! config_problems >/dev/null; then
+		say "WARNING: visudo -c still finds something wrong in the rest of the sudo configuration (sudo itself"
+		say "may not mind, but fix it before the next install):"
+		config_problems | sed 's/^/  /'
+	fi
 	# Without bench-run the triggers run their old chain, whose `sudo -u frappe bash -c` needs the
 	# broad grant the guest agent gives through google-sudoers. Asking sudo -l cannot tell whether a
 	# password would be wanted, so the deploy account runs `true` that way, detached from this terminal.

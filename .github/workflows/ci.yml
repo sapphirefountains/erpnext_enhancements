@@ -2565,9 +2565,11 @@ jobs:
       # install_deploy_sudo.sh installs both and proves them by asking sudo. Nothing else runs these
       # before a person installs them on production, so this holds the sudoers file, bench-run, the
       # installer, both Cloud Build files and upstream_auto.py to one path and one set of verbs,
-      # runs visudo -c -f and shellcheck, and runs the installer for real in a debian:12 container
-      # set up as the guest agent leaves a VM, then asks sudo and runs the deploy account's commands
-      # one by one. (The deploy chain through bench-run runs in the pre-migrate backup step above.)
+      # runs shellcheck, and runs the installer for real in a debian:12 container (C sudo 1.9.13, as
+      # on production) set up as the guest agent leaves a VM, then runs visudo over the file and asks
+      # sudo and runs the deploy account's commands one by one. The runner's own visudo is sudo-rs
+      # (ubuntu-26.04), which reads a different language, so the runner-side visudo test skips itself
+      # there. (The deploy chain through bench-run runs in the pre-migrate backup step above.)
       # REQUIRE_DEPLOY_SUDO_TOOLS makes a missing visudo, shellcheck or docker a failure rather
       # than a skip. Own step: it shells out and starts a container.
       - name: Deploy account sudo rules (bench-free)
