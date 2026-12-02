@@ -12,13 +12,16 @@ the whole procedure; this script is its isolation step.
 
 Run it ON THE TEST VM, as the frappe user, from the bench's sites directory. Keep the file in
 frappe's home rather than /tmp: Python puts the script's own directory first on sys.path, and
-anyone can write to /tmp.
+anyone can write to /tmp. Call the bench's Python by its full path: on prod and its copies `sites`
+is a symlink to /data/frappe-sites, so `../env/bin/python` from inside it does not exist. Nothing
+in the script itself depends on where the bench is: frappe finds it from its own install, and the
+site from the current directory.
 
     sudo -iu frappe
     cd ~/frappe-bench/sites
-    ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com           # read only
-    ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply   # switch off, re-check
-    ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply \
+    ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com           # read only
+    ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply   # switch off, re-check
+    ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply \
         --allow-users lisa@example.com,james@example.com                                # and only these sign in
 
 Exit status 0 means every line reads off; 1 means at least one does not; 2 means it refused to run.

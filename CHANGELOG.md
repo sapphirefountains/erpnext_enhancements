@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.871.1] - 2026-12-01
+
+### Fixed
+- **The TEST rebuild's isolation commands called a Python that isn't there on a copy of prod.**
+  `infra/docs/test-environment.md` steps 6 and 7 ran `cd ~/frappe-bench/sites && ../env/bin/python
+  …`. On prod and every copy of it, `~/frappe-bench/sites` is a symlink to `/data/frappe-sites` on
+  the data disk. The kernel resolves `..` physically, so `..` is `/data`, and Nik's first real
+  rebuild failed with `../env/bin/python: No such file or directory`.
+  - Every such line, and the usage examples in `infra/isolate_test_copy.py`'s docstring, now call
+    `~/frappe-bench/env/bin/python`.
+  - A note in step 6 explains the symlink.
+- **Checked:** nothing in `isolate_test_copy.py` depends on where the bench is.
+  - frappe v16.61.0 finds the bench from its own install: `get_bench_path` is `frappe.__file__`
+    up three levels, or `FRAPPE_BENCH_ROOT`. Logs go there too.
+  - The script reads `apps.txt`, `common_site_config.json` and the site from `sites_path="."`,
+    which is the real sites folder.
+  - So the script runs unchanged from `/data/frappe-sites`.
+  - Docs and a docstring only; no code changes.
+
 ## [1.871.0] - 2026-12-01
 
 ### Security

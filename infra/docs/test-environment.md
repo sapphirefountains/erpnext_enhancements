@@ -293,10 +293,16 @@ gcloud compute scp infra/isolate_test_copy.py test-erpnext-spot-vm:~/ --zone=us-
 
 On the VM:
 
+On prod and every copy of it, `~/frappe-bench/sites` is a symlink to `/data/frappe-sites` on the
+data disk. So `..` from inside it is `/data`, not the bench, and `../env/bin/python` does not
+exist ("No such file or directory", seen on the first rebuild). Call the bench's Python by its
+full path, as below. The `cd` into `sites` is still needed: the script opens the site from the
+current directory.
+
 ```bash
 sudo install -o frappe -g frappe -m 0644 ~/isolate_test_copy.py /home/frappe/isolate_test_copy.py
-sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
-sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply --allow-users <the UAT ids on TASK-2026-03320> | tee ~/isolation-$(date +%F).txt'
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply --allow-users <the UAT ids on TASK-2026-03320> | tee ~/isolation-$(date +%F).txt'
 ```
 
 `--allow-users` takes the UAT people's user ids, comma-separated with no spaces. They are listed
@@ -341,7 +347,7 @@ sudo ss -ltnp | grep -E ':(8000|9000|11000|13000)\b'
 pgrep -af 'frappe serve|bench serve|honcho' || echo "no development server: good"
 sudo -iu frappe bash -c 'cd ~/frappe-bench && bench --site erp.sapphirefountains.com set-config maintenance_mode 0'
 curl -s -H "Host: beta.erp.sapphirefountains.com" http://127.0.0.1/api/method/ping; echo
-sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ../env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
 sudo journalctl -u 'frappe-bench-*' --since '-10 min' -p warning --no-pager | tail -n 40
 ```
 
