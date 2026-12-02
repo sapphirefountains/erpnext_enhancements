@@ -68,7 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - So this can merge before anything is installed, and the install takes effect on the next run.
     - On the bench-run branch, each command first asks sudo whether `deploy` could still get a root
       shell, and checks whether `deploy` is back in `docker`, `lxd` or `disk`. Either one prints a
-      `WARNING:` line in the build log. It goes on either way.
+      `WARNING:` line in the build log. It goes on either way. Group names are matched whole
+      (`id -nG | tr ' ' '\n' | grep -qxE`), so a group such as `docker-users` does not warn.
     - The nightly automatic update turns either warning, seen on prod's `state`, into `ATTENTION`
       before anything installs, so it reaches the alert and the email (`upstream_auto.SUDO_WARNINGS`).
       A dry run notes it.
@@ -106,8 +107,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       the SSH window closes.
     - `--check` changes nothing.
     - `--rollback` removes both files and puts back the group memberships the install took. Each
-      step runs whatever the others did. A membership it cannot put back stays on the record, and
-      what `visudo -c` thinks of the rest of the configuration is reported at the end. Then
+      step runs whatever the others did, and a hangup or Ctrl-C cannot cut it off. It checks each
+      removal rather than assuming it, and ends non-zero listing anything that stayed. A membership it
+      cannot put back stays on the record, which is only ever replaced whole, and what `visudo -c`
+      thinks of the rest of the configuration is reported at the end. Then
       `deploy` tries the old chain's sudo for real, and the rollback warns if that would fail, for
       example once `deploy` has left `google-sudoers`.
   - **The startup script writes `/etc/sudoers.d/deploy` with mode 0440.** It used to be 0644, which

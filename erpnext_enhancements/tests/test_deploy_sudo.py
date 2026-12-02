@@ -31,6 +31,8 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -59,7 +61,7 @@ HEALTH_ARGS = "health *"
 ROOT_SHELL_WARNING = (
 	"if sudo -n -l /bin/bash >/dev/null 2>&1; then echo 'WARNING: deploy can still sudo a root shell "
 	"on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && "
-	"if id -nG | grep -qwE 'docker|lxd|disk'; then echo 'WARNING: deploy is in docker, lxd or disk, which reach root "
+	"if id -nG | tr ' ' '\\n' | grep -qxE 'docker|lxd|disk'; then echo 'WARNING: deploy is in docker, lxd or disk, which reach root "
 	"without sudo (infra/docs/deploy-sudo.md)' >&2; fi && "
 )
 #: The three files the runbook fetches and checks, as its sha256sum list names them.
@@ -256,6 +258,37 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 			self.upstream_auto().frappe_command("state"),
 		)
 
+	def test_the_group_warning_matches_whole_group_names_only(self):
+		"""`grep -w` counts `-` as a word boundary, so a group called docker-users would have warned
+		on every deploy and stopped the nightly update at ATTENTION. Each group name is matched whole.
+		Run for real, with a stand-in `id`."""
+		_tool_or_skip(self, sys.platform.startswith("linux") and shutil.which("bash"), "Linux with bash")
+		check = ROOT_SHELL_WARNING.split("fi && ")[1] + "fi"
+		self.assertTrue(
+			check.startswith("if id -nG | tr ' ' '\\n' | grep -qxE 'docker|lxd|disk'; then"), check
+		)
+		cases = {
+			"deploy adm docker-users lxd-agent diskless": False,
+			"deploy adm google-sudoers": False,
+			"deploy": False,
+			"deploy adm docker": True,
+			"deploy lxd": True,
+			"deploy disk adm": True,
+		}
+		with tempfile.TemporaryDirectory() as stubs:
+			stub = Path(stubs) / "id"
+			for groups, warns in cases.items():
+				stub.write_text(f"#!/bin/sh\necho '{groups}'\n", encoding="utf-8")
+				stub.chmod(0o755)
+				result = subprocess.run(
+					["bash", "-c", check],
+					env={"PATH": f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}"},
+					capture_output=True,
+					text=True,
+				)
+				self.assertEqual(result.returncode, 0, groups)
+				self.assertEqual("WARNING: deploy is in docker, lxd or disk" in result.stderr, warns, groups)
+
 	def upstream_auto(self):
 		import importlib.util
 		import sys
@@ -443,10 +476,31 @@ class InstallerTests(unittest.TestCase):
 		preflight = self.code[self.code.index("preflight() {") : self.code.index("same_as() {")]
 		self.assertIn('while IFS= read -r line; do note "$line"; done < <(config_problems)', preflight)
 		rollback = self.code[self.code.index("rollback_rules() {") :]
-		self.assertIn("set +e", rollback[: rollback.index('rm -f -- "$DROPIN"')])
-		self.assertNotIn("die", rollback[: rollback.index("\n}\n")])
-		self.assertLess(rollback.index('rm -f -- "$BENCH_RUN"'), rollback.index("config_problems"))
+		rollback = rollback[: rollback.index("\n}\n")]
+		removals = rollback.index('for path in "$DROPIN" "$BENCH_RUN"; do')
+		self.assertIn("set +e", rollback[:removals])
+		self.assertNotIn("die", rollback)
+		self.assertLess(removals, rollback.index("config_problems"))
 		self.assertLess(rollback.index('restore_groups "${pairs[@]}"'), rollback.index("config_problems"))
+
+	def test_a_rollback_checks_what_it_removed_and_cannot_be_cut_off(self):
+		"""Each removal is checked, not assumed, and whatever stayed (a file, a membership it could not
+		put back) is listed and ends the rollback non-zero. A hangup or Ctrl-C mid-rollback is ignored,
+		and the groups record is replaced whole (written aside, then renamed), never emptied first."""
+		rollback = self.code[self.code.index("rollback_rules() {") :]
+		rollback = rollback[: rollback.index("\n}\n")]
+		self.assertLess(
+			rollback.index("trap '' HUP INT TERM"), rollback.index('for path in "$DROPIN" "$BENCH_RUN"; do')
+		)
+		self.assertIn('if [ -e "$path" ]; then\n\t\t\tleft+=("$path")', rollback)
+		self.assertIn('left+=("the group memberships still listed in $GROUPS_FILE")', rollback)
+		self.assertIn(
+			'printf \'%s\\n\' "${pairs[@]}" >"$GROUPS_FILE.new" && mv -f -T "$GROUPS_FILE.new" "$GROUPS_FILE"',
+			rollback,
+		)
+		self.assertNotIn('rm -f -- "$GROUPS_FILE"\n\t\tprintf', rollback)
+		self.assertTrue(rollback.rstrip().endswith("return 1\n\tfi"), rollback[-120:])
+		self.assertIn("rollback) rollback_rules || exit 1 ;;", self.code)
 		on_exit = self.code[
 			self.code.index("on_exit() {") : self.code.index("\n}\n", self.code.index("on_exit() {"))
 		]

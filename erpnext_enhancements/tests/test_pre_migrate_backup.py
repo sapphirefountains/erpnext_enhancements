@@ -118,7 +118,7 @@ BENCH_RUN = "/usr/local/lib/sapphire-deploy/bench-run"
 ROOT_SHELL_WARNING = (
 	"if sudo -n -l /bin/bash >/dev/null 2>&1; then echo 'WARNING: deploy can still sudo a root shell "
 	"on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && "
-	"if id -nG | grep -qwE 'docker|lxd|disk'; then echo 'WARNING: deploy is in docker, lxd or disk, which reach root "
+	"if id -nG | tr ' ' '\\n' | grep -qxE 'docker|lxd|disk'; then echo 'WARNING: deploy is in docker, lxd or disk, which reach root "
 	"without sudo (infra/docs/deploy-sudo.md)' >&2; fi && "
 )
 _BENCH_RUN_IF = re.compile(

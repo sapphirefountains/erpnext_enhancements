@@ -441,32 +441,36 @@ install_rules() {
 }
 
 # Every step runs whatever the others did: the sudoers file, bench-run and the groups each come back
-# on their own, and what visudo -c thinks of the rest of the configuration is said at the end.
+# on their own, and what visudo -c thinks of the rest of the configuration is said at the end. Each
+# removal is checked, not assumed, and anything left over makes the rollback end non-zero. A hangup
+# or Ctrl-C cannot cut it off halfway: it finishes, and the groups record is only ever replaced
+# whole.
 rollback_rules() {
-	local removed=0
-	local -a pairs
+	local removed=0 path
+	local -a pairs left=()
 	set +e
-	if [ -e "$DROPIN" ]; then
-		rm -f -- "$DROPIN"
+	trap '' HUP INT TERM
+	for path in "$DROPIN" "$BENCH_RUN"; do
+		[ -e "$path" ] || continue
+		rm -f -- "$path"
 		removed=1
-		say "removed $DROPIN"
-	fi
-	if [ -e "$BENCH_RUN" ]; then
-		rm -f -- "$BENCH_RUN"
-		rmdir -- "$BENCH_RUN_DIR" 2>/dev/null || true
-		removed=1
-		say "removed $BENCH_RUN"
-	fi
+		if [ -e "$path" ]; then
+			left+=("$path")
+		else
+			say "removed $path"
+		fi
+	done
+	rmdir -- "$BENCH_RUN_DIR" 2>/dev/null
 	rm -f -- "$BENCH_RUN_DIR/.bench-run.prev" "$SUDOERS_D/.$DROPIN_NAME.prev" "$SUDOERS_D/.$DROPIN_NAME.new"
 	if [ -s "$GROUPS_FILE" ]; then
 		mapfile -t pairs < <(sort -u "$GROUPS_FILE")
-		rm -f -- "$GROUPS_FILE"
-		printf '%s\n' "${pairs[@]}" >"$GROUPS_FILE"
+		printf '%s\n' "${pairs[@]}" >"$GROUPS_FILE.new" && mv -f -T "$GROUPS_FILE.new" "$GROUPS_FILE"
 		restore_groups "${pairs[@]}"
 		removed=1
 	fi
 	[ -s "$GROUPS_FILE" ] || rm -f -- "$GROUPS_FILE"
-	rmdir -- "$STATE_DIR" 2>/dev/null || true
+	[ ! -s "$GROUPS_FILE" ] || left+=("the group memberships still listed in $GROUPS_FILE")
+	rmdir -- "$STATE_DIR" 2>/dev/null
 	[ "$removed" -eq 1 ] || say "nothing to roll back: neither file was installed and no group was taken away"
 	if ! config_problems >/dev/null; then
 		say "WARNING: visudo -c still finds something wrong in the rest of the sudo configuration (sudo itself"
@@ -483,6 +487,12 @@ rollback_rules() {
 		say "WARNING: deploys will FAIL now. Without bench-run the triggers run their old chain, which needs"
 		say "$DEPLOY_USER to sudo to $BENCH_USER, and it cannot: it is not in google-sudoers any more."
 		say "Put it back (sudo gpasswd -a $DEPLOY_USER google-sudoers) or install the rules again."
+	fi
+	if [ "${#left[@]}" -gt 0 ]; then
+		say "ROLLBACK NOT COMPLETE. Still there:"
+		printf '  %s\n' "${left[@]}"
+		say "Fix those by hand from a root shell, then run --rollback again."
+		return 1
 	fi
 }
 
@@ -515,5 +525,5 @@ check)
 	exit "$status"
 	;;
 install) install_rules ;;
-rollback) rollback_rules ;;
+rollback) rollback_rules || exit 1 ;;
 esac

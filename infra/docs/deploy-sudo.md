@@ -186,7 +186,7 @@ for f in install_deploy_sudo.sh deploy_sudo/sudoers deploy_sudo/bench-run; do
   sudo curl -fsSL -o "$D/$f" "https://raw.githubusercontent.com/sapphirefountains/erpnext_enhancements/$C/infra/configs/$f"
 done
 sudo sh -c "cd '$D' && sha256sum -c" <<'SUMS'
-7e8420261f5681c658af12a3ab43c53da84682dc9d38499e536c4c706b8f1774  install_deploy_sudo.sh
+bc487fd2fc0866b5fc656d25640e27c626893751d0daa33ce473a760dda6eea1  install_deploy_sudo.sh
 59fe71467ab6fb05cc9e7351ade3791339976be20921344d7563b80866b360d6  deploy_sudo/sudoers
 e3d0f39acbb25286d9d4a185d774b31d1b9e3467e0cf230696e83b2d4362dc94  deploy_sudo/bench-run
 SUMS
