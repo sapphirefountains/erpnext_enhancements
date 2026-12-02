@@ -319,9 +319,16 @@ the copy (Administrator stays), and every later `--check` holds TEST to that lis
   - deleted prod's sessions, OAuth bearer tokens and authorization codes, and every user's API key;
   - deleted **every** encrypted secret, then replaced `encryption_key`. The line `Encrypted
     secrets and prod's encryption_key` reads `key replaced <time>`;
-  - disabled every user but the allow-list, and Administrator.
-- Afterwards, sign in to TEST with a **password**: Google sign-in has no client secret on the copy.
-  Public forms protected by Turnstile (the fountain-move intake, contract e-signing) and the rental
+  - disabled every user but the allow-list, and Administrator;
+  - turned password sign-in back on (`System Settings.disable_user_pass_login = 0`). Staff sign in
+    to prod with Google only, and Google sign-in has no client secret on the copy;
+  - deleted the two-factor seeds copied from prod (`Two-factor seeds copied from prod`). They were
+    encrypted with prod's key, which the copy no longer has, so frappe could not have read them;
+  - cleared frappe's cache, so none of this waits for a restart.
+- **Sign-in on TEST is a TEST password plus an authenticator code.** Steps 7b and 7c set both up for
+  each UAT person. Two-factor sign-in stays on: beta is public until the
+  [IAP gate](#close-beta-to-the-internet-iap-on-spot-glb) is applied.
+- Public forms protected by Turnstile (the fountain-move intake, contract e-signing) and the rental
   calendar feed need test keys entered on TEST before they work there.
 - A `FIELD MISSING` or `ERROR` line means the copy differs from what the script expects. Send
   Claude the output, and don't start the bench.
@@ -330,7 +337,7 @@ The script refuses (exit 2) on any machine but `test-erpnext-spot-vm`. It never 
 Disconnect, which would revoke **prod's** grant at Intuit.
 
 **Who can reach TEST.** Beta is on the internet behind its load balancer, and the copy holds all of
-prod's data. Left alone, every prod user could sign in with their prod password. Nik decided on
+prod's data. Left alone, every prod user could sign in to it. Nik decided on
 2026-12-01 to do both of these:
 - **Now:** the allow-list above, so only the UAT people can sign in.
 - **Next:** IAP (Google sign-in) on beta's backend, so the sign-in page itself is not public. That
@@ -401,9 +408,8 @@ curl.exe -sI https://beta.erp.sapphirefountains.com/assets/frappe/images/frappe-
   Google's sign-in redirect instead, because they carry no Google session. That is the gate
   working; the health check is unaffected.
 
-Then sign in with your prod password (the copy has prod's users). The Desk should load with its
-styles, and in DevTools `frappe.realtime.socket.connected` should print `true`. Background jobs
-stay quiet on purpose: the scheduler is paused for good on a copy.
+Don't sign in yet: nobody has a TEST password or an authenticator set up until steps 7b and 7c.
+Background jobs stay quiet on purpose: the scheduler is paused for good on a copy.
 
 **While `test_vm_isolation` is on, every boot holds the bench again**: a reboot, a stop and start,
 or a maintenance event leaves TEST answering 503. Release it each time with
@@ -415,6 +421,44 @@ repo's.** On the first boot (2026-12-01) the startup script's install of
 in a format only prod's own copy defines. The script put prod's copy back, and that copy probably
 does not list TEST's load-balancer address. [nginx-realip.md](nginx-realip.md) has the steps: TEST
 first, then prod.
+
+### 7b. Give each UAT person a TEST password
+
+Prod's users sign in with Google only, so their prod passwords are of no use here; each person gets
+a password that exists only on TEST. On the VM, once per user id on the allow-list (the ids are on
+TASK-2026-03320):
+
+```bash
+sudo -iu frappe bash -c 'cd ~/frappe-bench && bench --site erp.sapphirefountains.com set-password <user id>'
+```
+
+`set-password` asks for the password at a prompt. **Never put it on the command line**, where it
+would land in the shell history, and never paste it into a chat or a Task. Hand it to the person
+yourself, or through the password manager.
+
+**Check:** the command ends without an error for each user.
+
+### 7c. Set up each person's authenticator app
+
+Two-factor sign-in uses an authenticator app (`two_factor_method = OTP App`). On a person's first
+sign-in, frappe emails them the set-up QR code, and the copy cannot send email. So the isolation
+script shows it in the terminal instead, once per user, while that person is with you:
+
+```bash
+sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --otp-enroll <user id>'
+```
+
+- It refuses before step 6's `--apply`, and for anyone not on the allow-list.
+- It gives the person a **new, TEST-only** seed. It never shows one copied from prod, and those are
+  gone after `--apply` anyway. Your own authenticator entry from prod won't work on TEST either:
+  enroll yourself too.
+- The person scans the QR code in Google Authenticator or Microsoft Authenticator (the key below
+  the code is for typing in by hand if the scan fails). **Never screenshot it, paste it, or send
+  it.** Run `clear` once they have scanned it.
+
+**Check:** each person signs in at https://beta.erp.sapphirefountains.com with their TEST password,
+then the 6-digit code from the app. The Desk should load with its styles, and in DevTools
+`frappe.realtime.socket.connected` should print `true`.
 
 ### 8. Record it
 
@@ -641,7 +685,8 @@ terraform plan "-var-file=shared.tfvars"
 
 In a private browser window, open `https://beta.erp.sapphirefountains.com`:
 - Google asks for an account. Pick one on the list. Frappe's sign-in page follows; sign in with
-  the password. The Desk loads with its styles.
+  the TEST password and the authenticator code (rebuild steps 7b and 7c). The Desk loads with its
+  styles.
 - In DevTools, `frappe.realtime.socket.connected` prints `true`.
 - In another private window, a Google account that is **not** on the list gets Google's "You don't
   have access" page, not Frappe's.

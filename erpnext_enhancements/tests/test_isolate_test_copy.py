@@ -169,6 +169,7 @@ class FakeSite:
 			"encryption_key": "PRODKEY",
 		}
 		self.common = {}
+		self.cache_clears = 0
 		for doctype, fieldname, safe, _ in iso.SWITCHES:
 			fields = self.meta.setdefault(doctype, {})
 			fields[fieldname] = "Check" if isinstance(safe, int) else "Data"
@@ -193,7 +194,11 @@ class FakeSite:
 			get_meta=lambda dt: FakeMeta(self.meta[dt]),
 			get_site_config=lambda: {**self.common, **self.conf},
 			utils=SimpleNamespace(now=lambda: next(self.clock)),
+			clear_cache=self._clear_cache,
 		)
+
+	def _clear_cache(self):
+		self.cache_clears += 1
 
 	def _file(self, path):
 		return self.common if path == COMMON_CONFIG else self.conf
@@ -240,6 +245,17 @@ class GuardTests(unittest.TestCase):
 				):
 					self.assertEqual(iso.main(["--site", "erp.sapphirefountains.com", "--apply"]), 2)
 				self.assertIn("REFUSED", err.getvalue())
+
+	def test_otp_enroll_is_refused_off_the_test_vm_and_cannot_ride_with_apply(self):
+		err = io.StringIO()
+		with (
+			mock.patch.object(iso, "fetch_instance_name", return_value="production-erpnext-standard-vm"),
+			mock.patch.dict(sys.modules, {"frappe": None}),
+			redirect_stderr(err),
+		):
+			self.assertEqual(iso.main(["--site", "x", "--otp-enroll", "lisa@example.com"]), 2)
+		with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+			iso.main(["--site", "x", "--apply", "--otp-enroll", "lisa@example.com"])
 
 
 class PlanTests(unittest.TestCase):
@@ -328,6 +344,19 @@ class IsolatorTests(unittest.TestCase):
 		)
 		ok = isolator.run(apply=apply)
 		return ok, isolator
+
+	def test_apply_turns_password_sign_in_back_on_and_removes_prods_two_factor_seeds(self):
+		site = FakeSite()
+		ok, isolator = self.run_once(site, apply=False)
+		lines = {label: good for good, label, _ in isolator.lines}
+		self.assertFalse(lines["System Settings.disable_user_pass_login"])
+		self.assertFalse(lines["Two-factor seeds copied from prod"])
+		self.assertEqual(site.cache_clears, 0, "a --check must not touch the cache")
+		ok, isolator = self.run_once(site, apply=True)
+		self.assertTrue(ok, [line for line in isolator.lines if not line[0]])
+		self.assertEqual(site.singles["System Settings"]["disable_user_pass_login"], 0)
+		self.assertEqual(site.tables["Two-factor seeds copied from prod"], 0)
+		self.assertEqual(site.cache_clears, 1)
 
 	def test_a_key_only_in_the_common_config_is_found_and_removed(self):
 		# Prod's copy keeps admin_alert_recipients in common_site_config.json, where deleting it
@@ -511,6 +540,86 @@ class IsolatorTests(unittest.TestCase):
 		bad = [line for line in isolator.lines if not line[0]]
 		self.assertEqual([line[1] for line in bad], ["Banks holding a Plaid access token"])
 		self.assertEqual(site.tables["Webhooks enabled"], 0)
+
+
+class FakeTwoFactor:
+	"""frappe.twofactor as enroll_otp uses it."""
+
+	def __init__(self, defaults):
+		self.defaults = defaults
+		self.pyotp = SimpleNamespace(
+			TOTP=lambda secret: SimpleNamespace(
+				provisioning_uri=lambda name, issuer_name: (
+					f"otpauth://totp/{issuer_name}:{name}?secret={secret}&issuer={issuer_name}"
+				)
+			)
+		)
+
+	def clear_default(self, key):
+		self.defaults.pop(key, None)
+
+	def set_default(self, key, value):
+		self.defaults[key] = value
+
+	def get_otpsecret_for_(self, user):
+		return self.defaults.setdefault(user + "_otpsecret", "NEWTESTSEED2345")
+
+
+class EnrollTests(unittest.TestCase):
+	def setUp(self):
+		self.conf = {
+			iso.KEY_REPLACED_AT_KEY: "2026-12-02 10:00:00",
+			iso.ALLOWED_USERS_KEY: ["lisa@example.com"],
+		}
+		self.settings = {"enable_two_factor_auth": 1}
+		self.defaults = {"lisa@example.com_otpsecret": "PRODSEEDCOPIED77", "lisa@example.com_otplogin": 1}
+		self.committed = []
+		self.frappe = SimpleNamespace(
+			get_site_config=lambda: dict(self.conf),
+			get_system_settings=lambda key: {"otp_issuer_name": "Sapphire TEST"}.get(key),
+			db=SimpleNamespace(
+				get_single_value=lambda dt, field: self.settings.get(field),
+				commit=lambda: self.committed.append(1),
+			),
+		)
+		self.twofactor = FakeTwoFactor(self.defaults)
+		self.out = []
+		self.qr_for = []
+
+	def enroll(self, user="lisa@example.com"):
+		def qr(uri):
+			self.qr_for.append(uri)
+			return "<qr>"
+
+		return iso.enroll_otp(self.frappe, user, self.twofactor, render_qr=qr, out=self.out.append)
+
+	def test_a_new_seed_replaces_prods_and_its_qr_is_shown(self):
+		self.assertEqual(self.enroll(), 0)
+		self.assertEqual(self.defaults["lisa@example.com_otpsecret"], "NEWTESTSEED2345")
+		self.assertEqual(self.defaults["lisa@example.com_otplogin"], 1)
+		self.assertTrue(self.committed)
+		uri = "otpauth://totp/Sapphire TEST:lisa@example.com?secret=NEWTESTSEED2345&issuer=Sapphire TEST"
+		self.assertEqual(self.qr_for, [uri])
+		text = "\n".join(self.out)
+		self.assertNotIn("PRODSEEDCOPIED77", text)
+		self.assertIn("<qr>", text)
+		self.assertIn("in person", text)
+
+	def test_refused_before_the_copy_is_isolated(self):
+		del self.conf[iso.KEY_REPLACED_AT_KEY]
+		self.assertEqual(self.enroll(), 2)
+		self.assertEqual(self.defaults["lisa@example.com_otpsecret"], "PRODSEEDCOPIED77")
+		self.assertEqual(self.qr_for, [])
+
+	def test_refused_for_anyone_off_the_allow_list(self):
+		self.assertEqual(self.enroll("someone@example.com"), 2)
+		self.assertNotIn("someone@example.com_otpsecret", self.defaults)
+		self.assertEqual(self.qr_for, [])
+
+	def test_nothing_to_do_when_two_factor_is_off(self):
+		self.settings["enable_two_factor_auth"] = 0
+		self.assertEqual(self.enroll(), 1)
+		self.assertEqual(self.qr_for, [])
 
 
 @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("bash"), "runs a shell block")

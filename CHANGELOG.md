@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.873.0] - 2026-12-01
+
+### Added
+- **TEST sign-in works without Google and without email, and keeps two-factor.** Step 7d of the
+  TEST rebuild found that nobody could sign in to the copy:
+  - it inherits prod's System Settings: password sign-in off, email-link sign-in on, two-factor on
+    with an authenticator app;
+  - staff sign in to prod with Google only, and Google sign-in has no client secret on the copy;
+  - the app's portal-login guard refuses email-link sign-in for staff, and email is muted anyway.
+- **What `infra/isolate_test_copy.py --apply` now also does:**
+  - **Turns password sign-in back on** (`System Settings.disable_user_pass_login = 0`). This is a
+    switch line like the others, so it's also checked.
+  - **Deletes the two-factor seeds copied from prod.** Each user's `<user>_otpsecret` and
+    `<user>_otplogin` sit in `tabDefaultValue` under parent `__2fa`, encrypted with the site key,
+    not in `__Auth`.
+    - Once `--apply` replaces the key, frappe can't decrypt them, and `decrypt` throws
+      "Encryption key is invalid" at that user's sign-in (frappe v16.61.0).
+    - They are prod's seeds besides.
+    - Only rows older than the isolation marker go, so TEST's own enrollments stay.
+  - **Clears frappe's cache** after an apply. Settings, defaults and the 2FA rows are cached in
+    Redis, so a stale cache would keep refusing passwords until the next restart.
+- **`--otp-enroll USER`** gives one allow-listed user a new, TEST-only authenticator seed and shows
+  its QR code in the terminal (PyQRCode, a frappe dependency), with the key for typing in by hand.
+  Nik shows it to that person in person.
+  - It refuses before the copy is isolated (so it can never show a seed copied from prod), for
+    anyone off the allow-list, and off the test VM.
+  - It marks set-up done, so frappe doesn't try to email the QR code at the first sign-in.
+  - Two-factor stays on: beta is public until the IAP gate is applied.
+- **The procedure** (`infra/docs/test-environment.md`) gets two new steps, 7b and 7c, and loses the
+  impossible "sign in with your prod password".
+  - **7b:** set each UAT person's TEST password with `bench set-password`, at its prompt. Never on
+    the command line or in a chat.
+  - **7c:** enroll each person's authenticator with `--otp-enroll`, in person. Nik enrolls himself
+    too, since his prod seed can't be read on the copy.
+- Tests cover the new switch and table line, the cache cleared on `--apply` and never on
+  `--check`, and every enroll path: success with prod's seed replaced and never printed, and
+  refusal before isolation, off the allow-list, with two-factor off, off the VM, and combined with
+  `--apply`.
+
 ## [1.872.1] - 2026-12-01
 
 ### Fixed
