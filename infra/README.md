@@ -873,8 +873,7 @@ to it, and something moved onto it. Growing the existing disk does the same job 
 - Creates **persistent "restored" disks** named `<vm>-boot-restored` and `<vm>-data-restored` from those snapshots.
 - The spot VM always references these named "restored" disks — they are created once and stable via `lifecycle { ignore_changes = [snapshot] }`.
 - Flipping `restore_spot_vm_from_snapshot` between `true`/`false` no longer destroys disks or recreates the VM.
-- To restore from a newer snapshot: `terraform taint google_compute_disk.spot_boot_from_snapshot[0]` and `google_compute_disk.spot_data_from_snapshot[0]`.
-- To build the disks from a named snapshot instead, prod's included, pass `spot_vm_boot_snapshot` and `spot_vm_data_snapshot` for that one apply, with `-replace` on both disks. Only read when the disks are created or replaced. See [docs/test-environment.md](docs/test-environment.md).
+- To rebuild the disks from a snapshot, a newer one of their own or a named one (prod's included, via `spot_vm_boot_snapshot` and `spot_vm_data_snapshot`): delete the VM with `--keep-disks=all`, delete the two `*-restored` disks with `gcloud compute disks delete`, then plan **without** `-replace`. **Don't `taint` or `-replace` them.** The plan comes out create-before-destroy (the compute-vm module declares `create_before_destroy`, and Terraform carries it to dependencies), and GCE refuses a second disk with the same name. A replace also strands the snapshot-policy attachments. The snapshot variables are read only when the disks are created. See [docs/test-environment.md](docs/test-environment.md) step 2.
 
 **Persistent disks**: After the one-time migration, the spot VM boots from `test-erpnext-spot-vm-boot-restored` and stores data on `test-erpnext-spot-vm-data-restored`. These disks survive VM recreation.
 
