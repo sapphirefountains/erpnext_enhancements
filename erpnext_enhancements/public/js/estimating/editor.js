@@ -75,14 +75,20 @@ export function initial_open(tree, lines, phaseTotals) {
 		for (const node of tree || []) for (const n of [node.number, ...node.children]) open.add(n);
 		return open;
 	}
+	// price_estimate rolls a design stage's lines into its parent's totals too (phase_chain), so a
+	// parent's missing_cost includes its children's: its own count is the difference.
+	const missing = (n) => Number(((phaseTotals || {})[String(n)] || {}).missing_cost) || 0;
 	for (const node of tree || []) {
-		for (const n of [node.number, ...node.children]) {
-			const b = (phaseTotals || {})[String(n)];
-			if (b && b.missing_cost) {
-				open.add(node.number);
-				open.add(n);
-				return open;
-			}
+		const own = missing(node.number) - node.children.reduce((sum, c) => sum + missing(c), 0);
+		if (own > 0) {
+			open.add(node.number); // the parent's own lines need a cost: open it, its stages stay folded
+			return open;
+		}
+		const child = node.children.find((c) => missing(c) > 0);
+		if (child !== undefined) {
+			open.add(node.number);
+			open.add(child);
+			return open;
 		}
 	}
 	return open;
@@ -161,6 +167,31 @@ async function loadCodes(frm) {
 
 // ------------------------------------------------------------------------------------------ drawing
 
+// The row's classification as one tap target (the v2 mockup's single tag line, Nik 2026-11-06): the cost
+// type badge, the cost code ("no cost code" when blank) and the basis flags. Its editors are in MORE,
+// which a new line opens on its own. Redrawn in place on a type, code or basis edit (refreshTag).
+function tagLineHtml(line, more) {
+	const byOthers = !!line.by_others;
+	const tag = byOthers ? "BY OTHERS" : String(line.cost_type || "").toUpperCase();
+	const flags = [
+		line.basis === "Allowance" ? "allowance" : "",
+		line.basis && line.basis !== "Allowance" ? String(line.basis).toLowerCase() : "",
+	]
+		.filter(Boolean)
+		.join(" · ");
+	const codeText = line.cost_code ? esc(line.cost_code) : `<span class="nocode">no cost code</span>`;
+	return `<button type="button" class="tagline" data-act="more" data-row="${esc(line.name)}" aria-expanded="${!!more}"
+		title="Cost type, cost code and basis"><span class="tag t-${esc(String(line.cost_type || "").toLowerCase())}${
+			byOthers ? " t-oth" : ""
+		}">${esc(tag)}</span><span class="code-ro">${codeText}</span>${flags ? `<span class="flag">${esc(flags)}</span>` : ""}</button>`;
+}
+
+function refreshTag(frm, line) {
+	const wrap = frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper;
+	const el = wrap && wrap.get(0).querySelector(`.row[data-row="${CSS.escape(line.name)}"] .tagline`);
+	if (el) el.outerHTML = tagLineHtml(line, state(frm).more.has(line.name));
+}
+
 function lineRow(frm, line, result, cost) {
 	const k = (f) => `${line.name}:${f}`;
 	const ro = !frm.__estimate_editable;
@@ -174,13 +205,6 @@ function lineRow(frm, line, result, cost) {
 	const byOthers = !!line.by_others;
 	const needs = result && result.needs_cost;
 	const more = state(frm).more.has(line.name);
-	const tag = byOthers ? "BY OTHERS" : String(line.cost_type || "").toUpperCase();
-	const flags = [
-		line.basis === "Allowance" ? "allowance" : "",
-		line.basis && line.basis !== "Allowance" ? String(line.basis).toLowerCase() : "",
-	]
-		.filter(Boolean)
-		.join(" · ");
 
 	let costCell = "";
 	if (cost) {
@@ -196,13 +220,7 @@ function lineRow(frm, line, result, cost) {
 			needs && line.sheet_price && !ro ? "" : " hidden"
 		}>FROM PRICE</button></span>`;
 	}
-	// The row's classification as one tap target (the v2 mockup's single tag line, Nik 2026-11-06); the
-	// cost type, cost code and basis editors live in MORE, which a new line opens on its own.
-	const codeText = line.cost_code ? esc(line.cost_code) : `<span class="nocode">no cost code</span>`;
-	const tagLine = `<button type="button" class="tagline" data-act="more" data-row="${esc(line.name)}" aria-expanded="${more}"
-		title="Cost type, cost code and basis"><span class="tag t-${esc(String(line.cost_type || "").toLowerCase())}${
-			byOthers ? " t-oth" : ""
-		}">${esc(tag)}</span><span class="code-ro">${codeText}</span>${flags ? `<span class="flag">${esc(flags)}</span>` : ""}</button>`;
+	const tagLine = tagLineHtml(line, more);
 	const moreBlock = more
 		? `<div class="more">
 			<label><span>Cost type</span><select aria-label="Cost type" data-key="${k("cost_type")}" data-field="cost_type"${dis}>${types}</select></label>
@@ -543,6 +561,8 @@ async function applyChange(frm, el) {
 		structural = true;
 	}
 	if (field === "phase_number" && value) state(frm).open.add(value);
+	// The tag line shows the type, code and basis: a code edit is not structural, so it would go stale.
+	if (["cost_type", "cost_code", "basis"].includes(field)) refreshTag(frm, line);
 	if (structural) redrawSoon(frm);
 	else numbers(frm);
 }
@@ -779,8 +799,13 @@ function bind(frm, root) {
 		} else if (act === "add") addLine(frm, Number(btn.dataset.phase));
 		else if (act === "more") {
 			const n = btn.dataset.row;
-			s.more.has(n) ? s.more.delete(n) : s.more.add(n);
+			const opening = !s.more.has(n);
+			opening ? s.more.add(n) : s.more.delete(n);
 			draw(frm);
+			// draw() replaces the row: put focus back where a keyboard user expects it.
+			const row = frm.fields_dict.lines_editor.$wrapper.get(0).querySelector(`.row[data-row="${CSS.escape(n)}"]`);
+			const target = row && (opening ? row.querySelector(".more [data-field]") : row.querySelector(".tagline"));
+			if (target) target.focus();
 		} else if (act === "delete") removeLine(frm, btn.dataset.row);
 		else if (act === "fill") {
 			const line = lineDoc(frm, btn.dataset.row);

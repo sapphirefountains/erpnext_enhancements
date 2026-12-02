@@ -27,17 +27,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Cause:** the form copies the default rate card's rates on load. On a full page load
     (`/desk/estimate/new`), the Rate Card Link control then pushes the same card through `set_value`,
     which fired the change handler that always asked.
-  - **Fix:** the form remembers the card it copied from and never asks for that card. On a new
-    estimate with no rate typed it copies without asking. It asks only when someone picks a different
-    card for an estimate whose rates would be replaced.
+  - **Fix:** onload's own copy leaves a one-time marker naming this document and card, which
+    lapses after three seconds. The rate_card handler skips exactly that one programmatic echo.
+    - Every later pick asks as before, including picking the same card again on purpose to undo
+      typed rates. On a new estimate with no rate typed, a pick copies without asking.
+    - Desk reuses one form per tab, so a marker from another document is cleared on refresh and never
+      applies.
 
 ### Changed
 
 - **The Estimate form, closer to the approved v2 mockup** (Nik's picks, 2026-12-02: "Fixes plus C, D,
   F" from the gap list).
   - **Phases start folded**, each with its one-line summary. A short estimate (under 14 lines) still
-    opens whole. A longer one opens only its **first** phase with a line still needing a cost, with
-    that phase's parent.
+    opens whole. A longer one opens only the first place with a line still needing a cost.
+    - When the cost is missing on a parent phase's own lines, that parent opens alone.
+    - When it is missing only in a design stage, the parent opens with that stage. `price_estimate`
+      rolls a stage's lines into its parent's totals, so a parent's own count is its total less its
+      stages'.
+    - Empty phases start folded too; before, a phase with no lines opened.
     - Before, every phase with a missing cost opened, so a fresh estimate from a template (which has
       no costs yet) opened every phase.
     - The rule is `editor.initial_open`, pure and tested under node.
@@ -46,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Tapping the tag line opens MORE, which now also holds the cost type, cost code and basis
       editors that used to sit on every row as two dropdowns and a text box.
     - A new line opens MORE on its own, so its type and code are right there.
+    - The tag line refreshes in place when the type, code or basis changes.
+    - Opening MORE puts focus on its first editor, and closing it puts focus back on the tag line.
     - An unpriced line's total reads "—", not the literal "[PRICE]".
   - **The duplicate Totals section under the editor is hidden.** The editor's Totals panel shows the
     same figures. The fields are unchanged and still stored, for lists, reports and the Quotation. The
