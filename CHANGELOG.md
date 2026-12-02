@@ -37,17 +37,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The fix, on the server.** `add_comment` refuses the same text from the same person, on the same
   record and in the same thread, when it arrives again within 10 seconds (`REPEAT_WINDOW_SECONDS`).
   It keeps the first copy and answers the repeat with `DuplicateEntryError`. That is a 409 response,
-  so it writes no Error Log, and the dialog then reloads the list and closes.
+  so it writes no Error Log.
   - **Why the server needs it too.** A Desk tab open across the deploy keeps the old script until it
     reloads.
   - **It's a Redis `SET NX` claim, not a database lookup.** The twin arrives while the first request
     is still inside its transaction. Its row isn't committed, and under MariaDB's REPEATABLE READ the
     twin's snapshot may not show it even once it is.
-  - **The claim is released** if the insert fails. If Redis can't be reached, the note is saved
-    anyway.
+  - **A note that never commits gives its claim back.** The claim is released if the insert fails,
+    and on rollback (`frappe.db.after_rollback`) if anything later in the request fails. A commit
+    empties `after_rollback`, so a saved note keeps its claim.
+  - **Two cases it can't reach.** A `COMMIT` that fails gets no explicit rollback, because v16.61's
+    `sync_database` runs in the `try`'s `else`. A killed worker runs nothing. In both, the claim lapses
+    after 10 seconds.
+  - **If Redis can't be reached,** the note is saved anyway.
+  - **By design,** sending the same short reply twice (an "ok") on the same record and thread within
+    10 seconds is refused with "Already saved".
+- **What the dialog does with a refused repeat.** It reloads the list and closes only if the list
+  shows this person's note with the same visible text. Otherwise it keeps the typed text, gives
+  Submit back and says to refresh and check. That covers the two cases above, so the only copy of a
+  note is never thrown away.
 - **Tests.** `scripts/test_comments_app_submit.mjs` runs the real `comments.js` against a stand-in
   Dialog and `frappe.call`. `tests/test_comments_double_submit.py` is bench-free and holds the
-  server's rule. Each has its own CI step, and each failed against the old code.
+  server's rule, including a failure after the insert. Each has its own CI step, and each failed
+  against the old code. The bench-only `tests/test_comments_api.py` now stubs the claim, so a rerun
+  within 10 seconds isn't refused by the real Redis.
 
 ## [1.873.2] - 2026-12-02
 

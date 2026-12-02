@@ -183,8 +183,8 @@ def add_comment(reference_doctype, reference_name, comment_text, parent_comment=
 		resolved_parent = parent.custom_parent_comment or parent.name
 
 	# The same note sent twice in a row: keep the first and refuse the second.
-	# DuplicateEntryError answers 409, which writes no Error Log, and comments.js
-	# reads its exc_type to close the dialog and reload the list.
+	# DuplicateEntryError answers 409, which writes no Error Log. comments.js reads
+	# its exc_type, reloads the list, and closes the dialog only if the note is there.
 	is_repeat, claim = _claim_submission(reference_doctype, reference_name, comment_text, parent_comment)
 	if is_repeat:
 		frappe.throw(
@@ -192,6 +192,18 @@ def add_comment(reference_doctype, reference_name, comment_text, parent_comment=
 			frappe.DuplicateEntryError,
 			title=_("Already saved"),
 		)
+
+	# A note that never commits must not hold its claim. Without this, a failure
+	# after the insert (the User read below, an after_insert hook, anything that
+	# raises before the request ends) would roll the row back and still refuse a
+	# retry for REPEAT_WINDOW_SECONDS. frappe.app rolls back on any exception in the
+	# handler, and a commit empties after_rollback, so a saved note keeps its claim.
+	# Two cases this cannot reach, both rare: a COMMIT that fails (v16.61's
+	# sync_database runs in the try's else, so no explicit rollback follows) and a
+	# killed worker. For those the claim lapses on its own, and the client keeps the
+	# typed note when the list does not show it.
+	if claim:
+		frappe.db.after_rollback.add(lambda: _release_claim(claim))
 
 	try:
 		doc = frappe.new_doc("Comment")

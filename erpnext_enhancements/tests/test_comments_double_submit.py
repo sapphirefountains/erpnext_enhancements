@@ -67,6 +67,38 @@ class FakeRedis:
 		self.store.pop(key, None)
 
 
+class FakeCallbacks:
+	"""frappe.utils.CallbackManager: add, run (runs and empties), reset."""
+
+	def __init__(self):
+		self.functions = []
+
+	def add(self, fn):
+		self.functions.append(fn)
+
+	def run(self):
+		while self.functions:
+			self.functions.pop(0)()
+
+	def reset(self):
+		self.functions.clear()
+
+
+class FakeDB(types.SimpleNamespace):
+	"""The transaction hooks as v16.61's Database runs them: commit empties after_rollback, a full
+	rollback runs it (frappe.app rolls back on any exception in the handler)."""
+
+	def __init__(self, **kwargs):
+		super().__init__(**kwargs)
+		self.after_rollback = FakeCallbacks()
+
+	def commit(self):
+		self.after_rollback.reset()
+
+	def rollback(self):
+		self.after_rollback.run()
+
+
 class FakeComment(types.SimpleNamespace):
 	def get(self, key, default=None):
 		return getattr(self, key, default)
@@ -99,8 +131,14 @@ def _install_frappe_stub():
 	frappe.session = types.SimpleNamespace(user="brian@example.com")
 	frappe.has_permission = lambda *a, **k: True
 	frappe.new_doc = lambda doctype: FakeComment(doctype=doctype)
-	frappe.get_doc = lambda doctype, name: types.SimpleNamespace(full_name="Test User", user_image=None)
-	frappe.db = types.SimpleNamespace(
+
+	def get_doc(doctype, name):
+		if STATE.get("fail_user_read"):
+			raise RuntimeError("user read failed")
+		return types.SimpleNamespace(full_name="Test User", user_image=None)
+
+	frappe.get_doc = get_doc
+	frappe.db = FakeDB(
 		get_value=lambda doctype, name, fields, as_dict=False: types.SimpleNamespace(
 			name=name,
 			comment_type="Comment",
@@ -130,9 +168,10 @@ class TestOneNotePerSubmission(unittest.TestCase):
 	def setUp(self):
 		self.frappe = sys.modules["frappe"]
 		self.frappe.cache = FakeRedis()
+		self.frappe.db.after_rollback.reset()
 		self.frappe.session.user = "brian@example.com"
 		STATE.clear()
-		STATE.update(user="brian@example.com", inserted=[], fail_next_insert=False)
+		STATE.update(user="brian@example.com", inserted=[], fail_next_insert=False, fail_user_read=False)
 
 	def _add(self, doctype="Customer", name="Polynesian Pools", text=NOTE, parent=None):
 		return comments.add_comment(doctype, name, text, parent_comment=parent)
@@ -192,6 +231,27 @@ class TestOneNotePerSubmission(unittest.TestCase):
 		self.assertEqual(self.frappe.cache.store, {}, "a failed insert kept its claim")
 		self._add()
 		self.assertEqual(len(STATE["inserted"]), 1, "the retry after a failure was refused")
+
+	def test_a_failure_after_the_insert_gives_the_claim_back_on_rollback(self):
+		"""The row rolls back with the request, so the claim must go with it: a retry inside the window
+		would otherwise be refused, and nothing would be saved."""
+		STATE["fail_user_read"] = True
+		with self.assertRaises(RuntimeError):
+			self._add()
+		self.assertTrue(self.frappe.cache.store, "the claim was released before the rollback")
+		self.frappe.db.rollback()  # what frappe.app does when the handler raises
+		self.assertEqual(self.frappe.cache.store, {}, "a rolled-back note kept its claim")
+		STATE["fail_user_read"] = False
+		self._add()
+		self.assertEqual(len(STATE["inserted"]), 2, "the retry after a rolled-back note was refused")
+
+	def test_a_committed_note_keeps_its_claim(self):
+		self._add()
+		self.frappe.db.commit()  # the request ends and commits
+		self.frappe.db.rollback()  # a later rollback on the same connection
+		with self.assertRaises(StubThrow):
+			self._add()
+		self.assertEqual(len(STATE["inserted"]), 1, "a later rollback released a saved note's claim")
 
 	def test_a_redis_outage_never_loses_a_note(self):
 		self.frappe.cache.down = True

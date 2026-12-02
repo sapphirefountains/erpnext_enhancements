@@ -70,6 +70,15 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
         };
         // Comment names with a delete on the way, so a second Yes sends nothing.
         const deleting = new Set();
+        // Whether a listed comment is the note this person just sent. Compares the
+        // visible text, since the server may tidy the HTML it stores.
+        const note_text = (html) => String(html || "")
+            .replace(/<[^>]*>/g, " ")
+            .replace(/&nbsp;/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+        const is_this_note = (row, sent_html) =>
+            row.owner === frappe.session.user && note_text(row.content) === note_text(sent_html);
 
         const app = window.Vue.createApp({
             data() {
@@ -104,7 +113,8 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
                     }
                     return name.substring(0, 2);
                 },
-                fetchComments() {
+                // `done`, when given, gets the fresh list, or null if it could not be loaded.
+                fetchComments(done) {
                     this.isLoading = true;
                     frappe.call({
                         method: "erpnext_enhancements.api.comments.get_comments",
@@ -116,11 +126,13 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
                             const comments = r.message || [];
                             this.comments = comments;
                             this.isLoading = false;
+                            if (done) done(comments);
                         },
                         error: (r) => {
                             this.isLoading = false;
                             console.error("Failed to fetch comments", r);
                             frappe.msgprint(__("Failed to load comments."));
+                            if (done) done(null);
                         }
                     });
                 },
@@ -225,10 +237,22 @@ erpnext_enhancements.render_comments_app = function(frm, field_name) {
                                 always: (data) => {
                                     if (saved) return;
                                     if (data && data.exc_type === "DuplicateEntryError") {
-                                        // The server already holds this note (a request re-sent
-                                        // by the browser): show the list as it is and close.
-                                        this.fetchComments();
-                                        dialog.hide();
+                                        // The server refused this as a repeat of a note sent in
+                                        // the last few seconds (a request the browser re-sent).
+                                        // Close only once the reloaded list shows that note. The
+                                        // first copy may never have committed (a failed commit, a
+                                        // killed worker), and then closing would throw away the
+                                        // only copy of what was typed.
+                                        this.fetchComments((rows) => {
+                                            if (rows && rows.some((c) => is_this_note(c, comment_text))) {
+                                                dialog.hide();
+                                                return;
+                                            }
+                                            release();
+                                            frappe.msgprint(__(
+                                                "It isn't in the list yet, so your text is still here. Refresh the page to check before you send it again."
+                                            ));
+                                        });
                                         return;
                                     }
                                     release();

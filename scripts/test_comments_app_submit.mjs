@@ -100,6 +100,7 @@ function harness() {
 		msgprint(message) {
 			messages.push(message);
 		},
+		session: { user: "brian@example.com" },
 		utils: { escape_html: (s) => String(s) },
 		datetime: { str_to_user: (s) => s },
 	};
@@ -174,14 +175,43 @@ check("a failed call gives Submit back so the note can be sent again", () => {
 	assert.equal(sent(ADD).length, 2, "the second, deliberate try was not sent");
 });
 
-check("a repeat the server refused reloads the list and closes", () => {
+check("a repeat the server refused closes once the reloaded list shows the note", () => {
 	const { app, dialogs, sent } = harness();
 	app.showAddCommentDialog();
 	const dialog = dialogs.at(-1);
 	dialog.press(NOTE);
 	answer_error(sent(ADD)[0], "DuplicateEntryError");
-	assert.equal(dialog.hidden, true, "the dialog stayed open over a note the server already holds");
 	assert.equal(sent(LIST).length, 1, "the list was not reloaded");
+	assert.equal(dialog.hidden, false, "the dialog closed before the list said the note was saved");
+	// The server may tidy the HTML it stores; the visible text is what is compared.
+	sent(LIST)[0].callback({
+		message: [{ name: "c1", owner: "brian@example.com", content: "<p>Phone  call</p>", creation: "x" }],
+	});
+	assert.equal(dialog.hidden, true, "the dialog stayed open over a note the list shows");
+});
+
+check("a repeat the server refused keeps the text when the list doesn't show the note", () => {
+	const { app, dialogs, sent, messages } = harness();
+	app.showAddCommentDialog();
+	const dialog = dialogs.at(-1);
+	dialog.press(NOTE);
+	answer_error(sent(ADD)[0], "DuplicateEntryError");
+	// Someone else's note with the same words is not this note.
+	sent(LIST)[0].callback({
+		message: [{ name: "c9", owner: "nik@example.com", content: NOTE.comment_text, creation: "x" }],
+	});
+	assert.equal(dialog.hidden, false, "the dialog closed and the typed note was lost");
+	assert.equal(dialog.disabled, false, "Submit stayed disabled, so the note could never be sent");
+	assert.equal(messages.length, 1, "nothing told the person to refresh and check");
+	// A list that fails to load also keeps the text.
+	const second = harness();
+	second.app.showAddCommentDialog();
+	const d2 = second.dialogs.at(-1);
+	d2.press(NOTE);
+	answer_error(second.sent(ADD)[0], "DuplicateEntryError");
+	second.sent(LIST)[0].error({});
+	assert.equal(d2.hidden, false);
+	assert.equal(d2.disabled, false);
 });
 
 check("a double-click on a reply's Submit sends one reply", () => {

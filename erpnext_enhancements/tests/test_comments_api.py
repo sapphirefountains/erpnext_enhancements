@@ -14,7 +14,13 @@ from erpnext_enhancements.api import comments
 
 class TestCommentsAPI(unittest.TestCase):
 	def setUp(self):
-		pass
+		# add_comment claims each note in Redis for REPEAT_WINDOW_SECONDS (v1.874.1), and on a
+		# bench that is the real Redis: with insert mocked nothing ever releases the claim, so a
+		# rerun inside ten seconds would be refused as a repeat. The claim has its own bench-free
+		# suite (test_comments_double_submit); here it always says "first time".
+		claim = patch.object(comments, "_claim_submission", return_value=(False, None))
+		claim.start()
+		self.addCleanup(claim.stop)
 
 	@patch('frappe.get_all')
 	@patch('frappe.has_permission', return_value=True)
