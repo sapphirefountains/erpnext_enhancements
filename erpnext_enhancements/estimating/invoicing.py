@@ -50,7 +50,7 @@ from frappe.utils import escape_html, nowdate
 
 from erpnext_enhancements.estimating import invoice_math as im
 from erpnext_enhancements.estimating import pay_app_math as pm
-from erpnext_enhancements.estimating import seed
+from erpnext_enhancements.estimating import seed, wip_math
 
 SETTINGS = "Progress Billing Settings"
 LINK_FIELD = "custom_pay_application"  # on Sales Invoice (fixtures/custom_field.json)
@@ -184,11 +184,6 @@ def posting_date_for(period_to, company):
 	return today, _("Dated today, not {0}, the end of the period: {1}").format(str(period_to)[:10], reason)
 
 
-#: The Reference Number (``cheque_no``) of a month's percent-complete Journal Entry, as the WIP
-#: Schedule writes it (``wip_math.entry_marker``, #1532): "WIP-2026-11", and "-R" for its reversal.
-WIP_ENTRY_PREFIX = "WIP-"
-
-
 def closed_reason(date, company):
 	"""Why ``date`` is closed to a Sales Invoice of ``company``, or None. **The strictest case**: the
 	invoice is made by whoever certifies and submitted by whoever reviews it, so nobody's exemption counts.
@@ -233,7 +228,8 @@ def closed_reason(date, company):
 		return _("the Accounting Period {0} is closed to Sales Invoices").format(period[0][0])
 	entry = frappe.db.get_value(
 		"Journal Entry",
-		{"company": company, "cheque_no": WIP_ENTRY_PREFIX + str(date)[:7], "docstatus": ["<", 2]},
+		# The month's own marker, from the module that writes it (its reversal closes nothing).
+		{"company": company, "cheque_no": wip_math.entry_marker(str(date)[:10])[0], "docstatus": ["<", 2]},
 		"name",
 		order_by=None,
 	)
