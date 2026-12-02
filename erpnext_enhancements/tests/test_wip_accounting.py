@@ -419,21 +419,39 @@ class TestJournalEntry(unittest.TestCase):
 			None,
 			"WIP-",
 			"WIP-2026-13",
+			"WIP-2026-00",
 			"WIP-2026-1",
 			"WIP-26-11",
-			"WIP-2026-11 ",
 			"XWIP-2026-11",
 		):
 			self.assertIsNone(wm.marker_period(junk), junk)
 
+	def test_marker_period_compares_as_the_database_does(self):
+		# utf8mb4_unicode_ci is case-insensitive and PAD SPACE: the build's duplicate check and B8's
+		# month-closed lookup match these as November's entry, so the stale check must as well.
+		for typed in ("wip-2026-11", "Wip-2026-11", "WIP-2026-11 ", "wip-2026-11  "):
+			self.assertEqual(wm.marker_period(typed), "2026-11", typed)
+		self.assertIsNone(wm.marker_period("wip-2026-11-r"))
+		self.assertIsNone(wm.marker_period(" WIP-2026-11"))  # a leading space is not padding
+
+	def test_marker_period_never_raises_on_unicode_digits(self):
+		# str.isdigit accepts these and int() refuses them; a raise here broke the WIP Schedule report.
+		for typed in ("WIP-2026-1\u00b2", "WIP-\u0662\u0660\u0662\u0666-11", "WIP-2026-\uff11\uff11"):
+			self.assertIsNone(wm.marker_period(typed), ascii(typed))
+
 	def test_nobody_else_spells_the_marker(self):
 		# One owner of the format: B8's invoicing and the WIP Schedule ask wip_math for it.
+		import io
+		import tokenize
 		from pathlib import Path
 
 		here = Path(wm.__file__).resolve().parent
 		for name in ("invoicing.py", "wip_schedule.py"):
 			src = (here / name).read_text(encoding="utf-8")
-			self.assertNotIn('"WIP-', src, name)
+			# String literals only, in any quotes and any case; a comment is not code and may quote it.
+			tokens = tokenize.generate_tokens(io.StringIO(src).readline)
+			literals = [t.string for t in tokens if t.type == tokenize.STRING]
+			self.assertEqual([lit for lit in literals if "wip-" in lit.lower()], [], name)
 			self.assertNotIn("WIP_ENTRY_PREFIX", src, name)
 
 

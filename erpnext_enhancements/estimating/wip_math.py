@@ -56,6 +56,7 @@ What this module never decides
 
 import calendar
 import datetime
+import re
 from fractions import Fraction
 
 from erpnext_enhancements.estimating import pay_app_math as pm
@@ -526,6 +527,8 @@ def period_dates(period):
 ENTRY_PREFIX = "WIP-"
 #: Appended to a month-end entry's marker for its reversal, which closes nothing.
 REVERSAL_SUFFIX = "-R"
+#: The month part of a marker, ASCII digits only (``re.ASCII``: ``\d`` would otherwise take any digit).
+_MARKER_MONTH = re.compile(r"(\d{4})-(\d{2})", re.ASCII)
 
 
 def entry_marker(period):
@@ -544,20 +547,21 @@ def entry_marker(period):
 
 def marker_period(marker):
 	"""The month (``"2026-11"``) a month-end entry's Reference Number belongs to, or None when it is not
-	one: a reversal (``-R``), a typo, or anybody else's reference that happens to start ``WIP-``."""
-	text = str(marker or "")
+	one: a reversal (``-R``), a typo, or anybody else's reference that happens to start ``WIP-``.
+
+	Read the way the database compares it, so every reader agrees on which entries exist: MariaDB's
+	``utf8mb4_unicode_ci`` is **case-insensitive and PAD SPACE** (trailing spaces ignored), and the
+	build's duplicate check and B8's month-closed lookup are database comparisons. So a hand-typed
+	``wip-2026-11 `` is November's entry here too. Digits are ASCII only: ``str.isdigit`` accepts a
+	superscript two that ``int`` then refuses, which would raise out of the WIP Schedule report. A
+	month outside 01 to 12 is not a period."""
+	text = str(marker or "").rstrip(" ").upper()
 	if not text.startswith(ENTRY_PREFIX):
 		return None
-	month = text[len(ENTRY_PREFIX) :]
-	if (
-		len(month) == 7
-		and month[:4].isdigit()
-		and month[4] == "-"
-		and month[5:].isdigit()
-		and 1 <= int(month[5:]) <= 12
-	):
-		return month
-	return None
+	match = _MARKER_MONTH.fullmatch(text[len(ENTRY_PREFIX) :])
+	if not match or not 1 <= int(match.group(2)) <= 12:
+		return None
+	return match.group(0)
 
 
 def settings_refusals(settings):

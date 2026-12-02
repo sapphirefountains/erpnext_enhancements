@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     month, or None for a reversal or anything else.
   - The WIP Schedule and B8's invoicing call those, and `WIP_ENTRY_PREFIX` is gone. A test fails the
     build if either module spells `"WIP-` again.
+  - `marker_period` reads a marker the way the database compares it. MariaDB's `utf8mb4_unicode_ci`
+    is case-insensitive and PAD SPACE, so a hand-typed `wip-2026-11 ` is November's entry for all
+    three readers: the build's duplicate check, B8's month-closed lookup and the stale check.
+  - Digits are ASCII only: `str.isdigit` accepts a superscript two that `int` refuses, which would
+    have raised out of the WIP Schedule report.
+  - Months 00 and 13 are not periods. The old parser returned `2026-13`, and the invoice lookup then
+    raised on it.
   - Behavior is unchanged. The markers on prod's Journal Entries read exactly as before (pinned by
     test), and both features still ship switched off.
 
