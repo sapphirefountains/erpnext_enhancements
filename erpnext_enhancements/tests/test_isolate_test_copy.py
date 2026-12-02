@@ -271,6 +271,13 @@ class PlanTests(unittest.TestCase):
 					self.assertTrue(DOCTYPES[name].get("issingle"))
 		self.assertFalse(hasattr(iso, "SECRETS_KEPT"), "nothing encrypted survives isolation any more")
 
+	def test_only_enumerations_print_their_value(self):
+		# Everything else that is text is shown as "set (N chars)": the report is pasted into chats.
+		text_switches = {(d, f) for d, f, safe, _ in iso.SWITCHES if isinstance(safe, str)}
+		self.assertLessEqual(iso.PRINTABLE_TEXT_FIELDS, text_switches)
+		for _doctype, fieldname in iso.PRINTABLE_TEXT_FIELDS:
+			self.assertNotRegex(fieldname, r"(key|secret|token|password|credential|_id|url)", fieldname)
+
 	def test_it_never_reaches_for_the_apps_quickbooks_code(self):
 		# core.api.disconnect revokes the grant at Intuit, and on a copy that grant is prod's.
 		code = _code_only(SCRIPT)
@@ -340,6 +347,31 @@ class IsolatorTests(unittest.TestCase):
 			self.assertEqual(site.singles[doctype][fieldname], safe, f"{doctype}.{fieldname}")
 		ok, _ = self.run_once(site, apply=False)
 		self.assertTrue(ok)
+
+	def test_the_report_never_prints_a_credential(self):
+		fakes = {
+			("Travel Settings", "google_maps_api_key"): "fake-maps-key-not-for-print-0001",
+			("QuickBooks Online Settings", "realm_id"): "fake-realm-not-for-print-9130",
+			("Offsite Backup Settings", "drive_folder_id"): "fake-folder-not-for-print-abc",
+			("GA4 Settings", "credentials_json"): "/private/files/fake-creds-not-for-print.json",
+			("Triton Settings", "gateway_url"): "https://gateway.example/fake-not-for-print",
+		}
+		for apply in (False, True):
+			with self.subTest(apply=apply):
+				site = FakeSite()
+				for (doctype, fieldname), value in fakes.items():
+					site.singles[doctype][fieldname] = value
+				site.singles["QuickBooks Online Settings"]["status"] = "Connected"
+				_, isolator = self.run_once(site, apply=apply)
+				report = isolator.report(apply, "erp.sapphirefountains.com", "test-erpnext-spot-vm")
+				for value in fakes.values():
+					self.assertNotIn(value, report)
+					self.assertNotIn("not-for-print", report)
+				if not apply:
+					self.assertIn("Travel Settings.google_maps_api_key  = set (32 chars)", report)
+					self.assertIn("QuickBooks Online Settings.status  = 'Connected'", report)
+				else:
+					self.assertIn("Travel Settings.google_maps_api_key  = empty", report)
 
 	def test_a_secret_stored_after_the_key_change_is_tests_own(self):
 		site = FakeSite()
