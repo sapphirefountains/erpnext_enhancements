@@ -130,33 +130,53 @@ git switch --detach origin/main
 ```
 
 **Don't build TEST with the `infra-test-apply` Cloud Build trigger.** It runs a plain
-`terraform apply -var-file=test.tfvars`. It cannot pass prod's snapshot names or the two
-`-replace` flags in step 2. It would reattach whatever test disks exist (the old July copy), or
-fail looking up a snapshot, instead of building from prod's snapshots. Run steps 2 and 3 on your
-PC.
+`terraform apply -var-file=test.tfvars`. It cannot pass prod's snapshot names (step 2), so it
+would reattach whatever test disks exist (the old July copy), or fail looking up a snapshot,
+instead of building from prod's snapshots. Run steps 2 and 3 on your PC.
 
-### 2. Plan
+### 2. Delete the old test disks, then plan
+
+If step 0 listed `test-erpnext-spot-vm-boot-restored` and `test-erpnext-spot-vm-data-restored`,
+delete them first. Their `users` column must be empty: no instance uses them. They hold the old July
+test copy, including the database whose passwords are in the repo's public history. Nothing needs
+it.
+
+```powershell
+gcloud compute disks delete test-erpnext-spot-vm-boot-restored test-erpnext-spot-vm-data-restored --zone=us-central1-a $A $P
+```
+
+If step 0 showed no `*-restored` disks, they are already gone: skip the delete.
+
+**Why delete first, not `-replace`.** In Nik's real plan on 2026-12-01, `-replace` on the two disks
+came out as `+/- create replacement and then destroy`. The compute-vm module declares
+`create_before_destroy` (`modules/compute-vm/template.tf`), and Terraform carries that to the
+resources it depends on. But the replacement has the same name as the old disk
+(`…-boot-restored`, `…-data-restored`), so GCE refuses to create it ("already exists"), and the
+apply stops partway, after creating the firewall rule. A replace also strands the disks' snapshot
+schedule: GCE drops the policy attachment along with the old disk, while Terraform's state still
+lists it, so the new disks get no daily snapshots until a later plan notices. Deleting first
+avoids both: the plan's refresh sees the disks and their attachments gone, and creates them fresh.
 
 ```powershell
 gcloud auth application-default login
 cd infra
 terraform init "-backend-config=backend-test.hcl" -reconfigure
 $BOOT = "<newest prod-erpnext-boot-east4 snapshot>"; $DATA = "<the data snapshot from the same morning>"
-terraform plan "-var-file=test.tfvars" "-var=spot_vm_boot_snapshot=$BOOT" "-var=spot_vm_data_snapshot=$DATA" "-replace=google_compute_disk.spot_boot_from_snapshot[0]" "-replace=google_compute_disk.spot_data_from_snapshot[0]" "-out=test.plan"
+terraform plan "-var-file=test.tfvars" "-var=spot_vm_boot_snapshot=$BOOT" "-var=spot_vm_data_snapshot=$DATA" "-out=test.plan"
 ```
 
 **Check, in the plan:**
-- `google_compute_firewall.test_vm_egress_lockdown[0]` **created**.
-- The two `*-restored` disks **replaced**, with `snapshot` naming prod's snapshots. If terraform
-  says a `-replace` address does not exist, the old disks are already gone: rerun without the
-  two `-replace` flags, and the plan shows them created instead.
-- The instance **created**: `e2-highmem-2`, `provisioning_model = "STANDARD"`, tags including
-  `test-erpnext-spot-vm-isolated`, metadata including `bench-hold = "true"`.
-- The instance group updated in place, and snapshot-policy attachments created.
-- **Nothing else destroyed.** This is the test state, so nothing in it is prod's.
-
-Replacing the disks deletes the old July test data, including the database whose passwords are in
-the repo's public history. Nothing needs it.
+- The summary reads `Plan: 6 to add, 1 to change, 0 to destroy.`
+- **Added:**
+  - `google_compute_firewall.test_vm_egress_lockdown[0]`;
+  - the two `*-restored` disks, with `snapshot` naming prod's snapshots;
+  - the instance: `e2-highmem-2`, `provisioning_model = "STANDARD"`, tags including
+    `test-erpnext-spot-vm-isolated`, metadata including `bench-hold = "true"`;
+  - the two snapshot-policy attachments.
+- **Changed:** the instance group, in place (its member list).
+- **Nothing to destroy or replace.** This is the test state, so nothing in it is prod's.
+- If the disks are not in the "add" list, the old ones still exist: go back and delete them.
+- If the numbers differ for any other reason, send Claude the plan summary before applying.
 
 ### 3. Apply
 
@@ -667,9 +687,12 @@ Then post on TASK-2026-03348 that it is on, with gate step 5's output.
   (keep `STOP`) and apply. That saves about $26 a month. To pay only for disks, stop the VM when
   nobody is testing: `gcloud compute instances stop test-erpnext-spot-vm --zone=us-central1-a`.
 - **Refreshing TEST from prod again** (for example before a later rehearsal): set
-  `test_vm_isolation = true`, then repeat steps 0-8 with newer snapshots. Redo step 7's
-  `webserver_host` block too: prod's settings come back with the snapshots. The data on TEST is
-  replaced; anything people entered on TEST is lost.
+  `test_vm_isolation = true`. GCE will not delete a disk an instance is using, so first delete the
+  VM but keep its disks:
+  `gcloud compute instances delete test-erpnext-spot-vm --zone=us-central1-a --keep-disks=all`.
+  Then repeat steps 0-8 with newer snapshots: step 2 deletes the disks, and the plan creates the
+  instance again too. Redo step 7's `webserver_host` block too: prod's settings come back with the
+  snapshots. The data on TEST is replaced; anything people entered on TEST is lost.
 - **Delete TEST's snapshots after the UAT.** The test disks' daily snapshots are copies of prod's
   data, personal data included, and they outlive the VM. Once the UAT and the January tie-out are
   done, set `enable_spot_vm_snapshot_schedule = false` in `test.tfvars` and apply, then delete

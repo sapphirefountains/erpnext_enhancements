@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.870.1] - 2026-12-01
+
+### Fixed
+- **The TEST rebuild's plan step could not have applied.** `infra/docs/test-environment.md` step 2
+  replaced the two test disks with `-replace=google_compute_disk.spot_{boot,data}_from_snapshot[0]`.
+  - **What Nik's real plan on 2026-12-01 showed:** both as `+/- create replacement and then
+    destroy`. The compute-vm module declares `create_before_destroy`
+    (`modules/compute-vm/template.tf`), and Terraform carries it to the resources it depends on.
+  - **Why that fails:** the replacement has the same name as the old disk (`…-boot-restored`,
+    `…-data-restored`), so GCE would refuse the create ("already exists"), and the apply would
+    stop partway, after creating the firewall rule.
+  - **A second fault:** a replace strands the disks' snapshot schedule. GCE drops the
+    policy attachment with the old disk while Terraform's state still lists it, so the new disks
+    would get no daily snapshots until a later plan noticed.
+  - **The documented path is now delete, then plan.** Delete the two old, unattached disks with
+    `gcloud compute disks delete`, then plan without `-replace`. The expected summary is
+    `6 to add, 1 to change, 0 to destroy`: the firewall rule, two disks, the instance and two
+    snapshot-policy attachments added, and the instance group updated. The note for disks that
+    are already gone stays.
+  - **Refreshing TEST from prod later** first deletes the VM with `--keep-disks=all`, since GCE
+    will not delete a disk in use.
+  - The same advice replaces "taint the disks" in `infra/README.md` §14, `GCP_SETUP.md` and the
+    comment in `compute.tf`.
+  - Docs and a comment only; no code changes.
+
 ## [1.870.0] - 2026-12-01
 
 ### Added

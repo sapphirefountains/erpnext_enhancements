@@ -129,7 +129,7 @@ curl -sI --resolve beta.erp.sapphirefountains.com:443:34.149.67.36 https://beta.
 ## Known Quirks
 
 - **Backend protocol** must be `HTTP` (not `HTTPS`). The LB terminates TLS at the edge, sends plain HTTP to the VM
-- **Spot VM snapshots** daily at 02:00 UTC, 7-day retention. Restore by tainting disk resources in test state
+- **Spot VM snapshots** daily at 02:00 UTC, 7-day retention. Restore by deleting the VM (keeping its disks) and the two test disks, then planning the test state again. Not by tainting: the replacement is planned create-before-destroy, and GCE refuses the same-named disk ([test-environment.md](test-environment.md) step 2)
 - **The test VM was deleted by a Spot preemption** (2026), because `termination_action` was `DELETE`.
   It is now `STOP`, and TEST is rebuilt as an isolated copy of prod's snapshots:
   [test-environment.md](test-environment.md).
