@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.873.1] - 2026-12-02
+
+### Changed
+- **`infra/test.tfvars` now says `test_vm_isolation = false`, matching the live TEST VM.** Nik
+  lifted TEST's lockdown on 2026-12-02 (rebuild procedure step 9), after a fresh
+  `isolate_test_copy.py --check` read 0 FAIL, with
+  `terraform apply -var-file=test.tfvars -var=test_vm_isolation=false`.
+  - Read-only checks afterwards found the egress rule gone, the VM tagged only
+    `test-loadbalancer-target` and `web-frontend`, no `bench-hold` metadata, and the startup
+    script rendering fail-open. The denied-egress log's newest entries were all Google service
+    addresses on 443, with nothing hourly.
+  - Without this change, the next `infra-test-apply` would apply the committed `true` and put the
+    lockdown back, stopping deploys to TEST again.
+  - The comment beside it says to set it back to `true` **before** building TEST from prod's
+    snapshots again. The test that pinned `true` now requires the line, either way, and that note.
+
 ## [1.873.0] - 2026-12-01
 
 ### Added

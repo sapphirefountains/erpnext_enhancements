@@ -794,8 +794,11 @@ class TerraformTests(unittest.TestCase):
 		self.assertIn("depends_on = [google_compute_firewall.test_vm_egress_lockdown]", module)
 		self.assertIn("provisioning_model = var.spot_vm_provisioning_model", module)
 
-	def test_test_tfvars_builds_an_isolated_vm_in_the_load_balancers_zone(self):
-		self.assertRegex(self.test_vars, r"(?m)^test_vm_isolation\s*=\s*true")
+	def test_test_tfvars_states_the_isolation_switch_and_pins_the_zone(self):
+		# Explicit either way: true while a fresh copy of prod is being built and isolated, false
+		# once its lockdown is lifted (step 9). Left out, it would silently mean false.
+		self.assertRegex(self.test_vars, r"(?m)^test_vm_isolation\s*=\s*(true|false)\s*$")
+		self.assertIn("Set it back to true BEFORE building TEST from prod's snapshots again", self.test_vars)
 		self.assertRegex(self.test_vars, r'(?m)^spot_vm_zone\s*=\s*"us-central1-a"')
 		# A snapshot name committed here would read as if it rebuilt the disks on every apply.
 		self.assertNotRegex(self.test_vars, r"(?m)^spot_vm_(boot|data)_snapshot\s*=")
