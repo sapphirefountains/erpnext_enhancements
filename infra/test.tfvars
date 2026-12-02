@@ -29,9 +29,11 @@ spot_vm_provisioning_model = "STANDARD"
 # Only read for SPOT. STOP keeps a preempted VM; DELETE is how the test VM disappeared.
 spot_vm_termination_action = "STOP"
 
-# On for a fresh copy of production: no outbound traffic, bench held at boot. Turn off only
-# after infra/isolate_test_copy.py --check passes (infra/docs/test-environment.md, step 9).
-test_vm_isolation = true
+# Off since 2026-12-02: the copy built on 2026-12-01 was isolated (isolate_test_copy.py --check,
+# 0 FAIL) and its lockdown lifted (infra/docs/test-environment.md, step 9), so TEST takes deploys.
+# Set it back to true BEFORE building TEST from prod's snapshots again (the procedure's
+# "Refreshing TEST" note): a fresh copy must never boot with outbound traffic or a running bench.
+test_vm_isolation = false
 
 enable_vm_persistence         = true
 reuse_existing_disks          = true
