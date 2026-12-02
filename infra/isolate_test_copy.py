@@ -44,6 +44,10 @@ tokens and codes that predate the isolation, and every user's API key. With ``--
 it also disables every user but the ones named (plus Administrator), so the copy's prod data is
 reachable only by the people testing on it.
 
+Keys it removes (``admin_alert_recipients``) are deleted from both ``site_config.json`` and
+``common_site_config.json``, since frappe merges the two; the report names any file that still
+holds one.
+
 Two markers in site_config.json make a later ``--check`` meaningful: ``test_copy_isolated_at``
 (set once, at the first ``--apply``: sessions, tokens and keys older than it are prod's) and
 ``test_copy_key_replaced_at`` (prod's encryption key is gone; any secret stored since is TEST's
@@ -54,6 +58,7 @@ Stdlib and frappe only, so it runs on whatever app version the copy happens to h
 
 import argparse
 import base64
+import json
 import os
 import sys
 import urllib.request
@@ -174,7 +179,9 @@ SITE_CONFIG = {
 	"my_work_escalation_disabled": 1,
 	"my_work_digest_disabled": 1,
 }
-#: Fallback recipients for the offsite-backup watchdog and the security alerts.
+#: Fallback recipients for the offsite-backup watchdog and the security alerts. Removed from BOTH
+#: config files: frappe reads site_config.json over common_site_config.json, so a key left in the
+#: common file still reaches the site (it does on prod's copy, where nothing else would remove it).
 SITE_CONFIG_REMOVE = ("admin_alert_recipients",)
 
 #: site_config markers (see the module docstring).
@@ -254,6 +261,15 @@ TABLE_RULES = (
 )
 
 
+def _read_json(path):
+	"""A config file as a dict; a missing file is an empty one."""
+	try:
+		with open(path, encoding="utf-8") as f:
+			return json.load(f)
+	except FileNotFoundError:
+		return {}
+
+
 class Refused(Exception):
 	"""Raised when the script is not on the test VM."""
 
@@ -278,9 +294,21 @@ def instance_guard(name, expected=EXPECTED_INSTANCE):
 class Isolator:
 	"""Reads (check) and writes (apply) the switches through a frappe-like module."""
 
-	def __init__(self, frappe, site_config_writer=None, new_key=None, allow_users=None):
+	def __init__(
+		self,
+		frappe,
+		site_config_writer=None,
+		new_key=None,
+		allow_users=None,
+		config_files=None,
+		read_config=None,
+	):
 		self.frappe = frappe
 		self.write_site_config = site_config_writer
+		# {"site_config.json": path, "common_site_config.json": path}: the files a removed key can
+		# live in. Without them the merged view is all there is (and only the site file is written).
+		self.config_files = config_files or {}
+		self.read_config = read_config or _read_json
 		# Fernet.generate_key() is exactly this; spelled out so the script needs no cryptography.
 		self.new_key = new_key or (lambda: base64.urlsafe_b64encode(os.urandom(32)).decode())
 		self.allow_users = sorted({u.strip() for u in (allow_users or []) if u.strip()})
@@ -390,10 +418,21 @@ class Isolator:
 				ok, f"site_config {key}", f"= {conf.get(key)!r}" + ("" if ok else f" (want {safe!r})")
 			)
 		for key in SITE_CONFIG_REMOVE:
-			if apply and key in conf:
-				self.write_site_config(key, "None")  # frappe's update_site_config deletes on "None"
-				conf = self.frappe.get_site_config()
-			self._record(key not in conf, f"site_config {key}", "set" if key in conf else "absent")
+			holders = self._holders(key)
+			if apply and holders:
+				for name in holders:
+					# frappe's update_site_config deletes a key whose value is "None", in whichever
+					# file site_config_path names (the common file included).
+					self.write_site_config(key, "None", site_config_path=self.config_files.get(name))
+				holders = self._holders(key)
+			detail = f"set in {' and '.join(holders)}" if holders else "absent"
+			self._record(not holders, f"site_config {key}", detail)
+
+	def _holders(self, key):
+		"""The config files that still hold ``key``: each file read on its own, not the merged view."""
+		if not self.config_files:
+			return ["site config"] if key in self.frappe.get_site_config() else []
+		return [name for name, path in self.config_files.items() if key in self.read_config(path)]
 
 	def encrypted_secrets(self, apply):
 		"""Every encrypted __Auth row goes, then the site gets a new encryption_key.
@@ -515,7 +554,13 @@ def main(argv=None):
 	frappe.connect()
 	try:
 		isolator = Isolator(
-			frappe, site_config_writer=update_site_config, allow_users=args.allow_users.split(",")
+			frappe,
+			site_config_writer=update_site_config,
+			allow_users=args.allow_users.split(","),
+			config_files={
+				"site_config.json": frappe.get_site_path("site_config.json"),
+				"common_site_config.json": os.path.join(frappe.local.sites_path, "common_site_config.json"),
+			},
 		)
 		ok = isolator.run(apply=args.apply)
 		print(isolator.report(args.apply, args.site, name))

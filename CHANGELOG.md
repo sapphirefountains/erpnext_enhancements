@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.872.1] - 2026-12-01
+
+### Fixed
+- **The TEST isolation script could never clear `admin_alert_recipients` from a copy of prod.**
+  Nik's first real `--apply` on TEST ended `97 OK, 1 FAIL`, and the failure was
+  `site_config admin_alert_recipients set`.
+  - **Why:** on prod and its copies, the key lives in `common_site_config.json`. The script
+    deleted it from the site's `site_config.json` only. But its check reads frappe's merged view,
+    which includes the common file, so `--apply` could never make that line pass. Nik cleared it
+    by hand.
+  - **Now:** `infra/isolate_test_copy.py` reads each config file on its own and deletes a removal
+    key from every file that holds it, through frappe's own `update_site_config`
+    (`site_config_path=` the common file, under the same test-VM-only guard). The report names
+    the file that still holds it ("set in common_site_config.json").
+  - Tests cover a key only in the common file, a key in both, the common file keeping its other
+    keys, and the reader treating a missing file as empty.
+
 ## [1.872.0] - 2026-12-01
 
 ### Fixed
