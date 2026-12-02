@@ -105,6 +105,7 @@ prod. Then:
 ```bash
 R=/home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/nginx-realip.conf
 ls -l /etc/nginx/conf.d/ /etc/nginx/sites-enabled/
+sudo cat /etc/nginx/conf.d/00-realip.conf
 sudo grep -Rn 'xffprobe' /etc/nginx/
 diff -w <(sudo sed -e 's/#.*//' -e '/^[[:space:]]*$/d' /etc/nginx/conf.d/00-realip.conf | sort) <(sudo sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$R" | sort)
 getent hosts "$H"
@@ -116,6 +117,9 @@ sudo grep -n 'xffprobe' /root/frappe-nginx.pre-guard
 
 What each shows:
 
+- **`cat`.** The hand-written file, whole; it is a few lines, so read all of it. The `diff` below
+  sorts lines, which scatters a `log_format` written over several lines, and it treats any `#` as a
+  comment, even one inside a quoted format. Reading the file whole covers both.
 - **`grep -Rn`.** One or more `log_format xffprobe ...` lines in `conf.d/00-realip.conf`, and
   exactly one `access_log /var/log/nginx/xff-probe.log xffprobe;` in the server block, usually
   `conf.d/frappe.conf`. Note that file's path.
@@ -196,15 +200,37 @@ If `nginx -t` fails, put the copy back and send Claude its output:
 Reverse order: the hand-written realip file first, because it defines the format the old server
 block uses. In a new session, set `F` as in step 1 first.
 
-```bash
-sudo cp -p /root/00-realip.conf.hand-written /etc/nginx/conf.d/00-realip.conf
-sudo cp -p /root/frappe.conf.before-probe-removal "$F"
-sudo nginx -t && sudo systemctl reload nginx
-```
+1. **Put the hand-written realip file back.** This alone restores prod's old trust settings. The
+   server block is valid with or without the probe line, so you can stop here.
+
+   ```bash
+   sudo cp -p /root/00-realip.conf.hand-written /etc/nginx/conf.d/00-realip.conf
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+2. **Only if you want the probe log back**, see what has changed in the server block since step 1:
+
+   ```bash
+   sudo diff /root/frappe.conf.before-probe-removal "$F"
+   ```
+
+   - If it prints exactly two lines, a line number like `12d11` and the
+     `< access_log ... xffprobe;` line, nothing else has changed. Put the whole backup back:
+
+     ```bash
+     sudo cp -p /root/frappe.conf.before-probe-removal "$F"
+     sudo nginx -t && sudo systemctl reload nginx
+     ```
+
+   - If it prints anything more, the file was edited since step 1 (the guard, for example), and
+     restoring the backup would undo that edit too. Leave the file as it is and send Claude the
+     output.
 
 The cleaned guard backup can stay as it is: without the probe line it restores cleanly either way.
 
 ### 3. Check
+
+These use `R` from step 0. In a new session, set it again first.
 
 ```bash
 sudo grep -Rl 'xffprobe' /etc/nginx/
@@ -213,33 +239,42 @@ sudo cmp /etc/nginx/conf.d/00-realip.conf "$R" && echo same
 
 The first prints nothing, and the second prints `same`.
 
-Then prove the file is doing its job. This is the first time the repo's file is live on prod.
+Then prove the file is doing its job. This is the first time the repo's file is live on prod. The
+request carries a one-off marker, so the log line you read is yours, not a health check's, a
+monitor's or another visitor's.
 
-1. **From your own PC**, send one request with a forged header:
-
-   ```powershell
-   curl.exe -s -H "X-Forwarded-For: 203.0.113.77" https://erp.sapphirefountains.com/api/method/ping
-   ```
-
-   Use the beta name on TEST. Expect `{"message":"pong"}`. On TEST, a Google sign-in page instead
-   means IAP is in front of it. Then open `https://beta.erp.sapphirefountains.com/api/method/ping`
-   in your signed-in browser instead (no forged header, but the address check below still holds).
-2. **On the VM**, read the newest such lines, leaving out the load balancer's health checks:
+1. **On the VM**, make the marker:
 
    ```bash
-   sudo grep -h 'api/method/ping' /var/log/nginx/access.log | grep -vE '^(35\.191\.|130\.211\.)' | tail -n 3
+   M=realip-$(date +%s); echo "$M"
    ```
 
-   - Health checks connect from Google's ranges with no forwarded header, so their lines show
-     `35.191.x.x` or `130.211.x.x` correctly; the filter drops them.
-   - The newest line's first field must be your own public address. Search "what is my IP" if
-     unsure.
+2. **From your own PC**, send one request with a forged header. Put the marker the VM printed in
+   place of `MARKER`:
+
+   ```powershell
+   curl.exe -s -H "X-Forwarded-For: 203.0.113.77" "https://erp.sapphirefountains.com/api/method/ping?realip=MARKER"
+   ```
+
+   - Use the beta name on TEST.
+   - Expect `{"message":"pong"}`.
+   - On TEST, a Google sign-in page means IAP is in front of it. Open the same URL in your
+     signed-in browser instead. There is no forged header that way, but the address check below
+     still holds.
+3. **On the VM**, read that request's line:
+
+   ```bash
+   sudo grep -h "realip=$M" /var/log/nginx/access.log | tail -n 1
+   ```
+
+   - The first field must be your own public address. Search "what is my IP" if unsure.
    - **Stop and send Claude the line if it shows:**
      - `203.0.113.77`: nginx believed the forged header;
      - `136.68.113.208` or `34.149.67.36`: the load balancer is not trusted;
+     - a Google address (`35.191.x.x`, `130.211.x.x`): the front-end ranges are not trusted;
      - any address you don't recognize.
    - If nothing prints, `sudo nginx -T 2>/dev/null | grep access_log` names the file to read instead.
-3. **Once this PR's code is on that VM**, the by-hand check above prints `"status": "ok"`.
+4. **Once this PR's code is on that VM**, the by-hand check above prints `"status": "ok"`.
 
 ### 4. Optional: delete the probe's old logs
 

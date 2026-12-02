@@ -43,18 +43,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       holds the probe line. A later `--undo` would put it back with no format left, fail `nginx -t`,
       and leave that file in place. Step 1 takes the line out of the backup too.
     - **Undo order.** Step 1's own undo is valid only before step 2. After it, "Undo everything"
-      restores the hand-written realip file first, then the server block.
+      restores the hand-written realip file first, which alone restores the old trust settings.
+      It puts the server block's backup back only when a `diff` shows nothing but the probe line
+      has changed. Otherwise a later edit, such as the guard, would be silently undone with it.
     - **Overwritten backups.** Backups are taken the first time only, so rerunning a step cannot
       overwrite the only copy of prod's hand-written file.
   - **Stop rules before anything changes.** Step 0 compares the two realip files' code lines,
     ignoring comments, order and spacing. It stops if prod's copy holds anything besides the probe's
     format that installing the repo's file would drop, or if the repo's file adds anything besides
     TEST's load-balancer address. `nginx -t` cannot see a change in meaning. Step 0 also prints the
-    site's current load-balancer address, which must be in the file, since TEST's may have changed
-    in the rebuild.
-  - **A real check after.** Step 3 sends a request with a forged `X-Forwarded-For` and reads nginx's
-    access log, leaving out the load balancer's health checks (Google ranges, no forwarded header).
-    The logged address must be Nik's own. This is the first time the repo's file goes live on prod.
+    hand-written file whole, to be read in full, and the site's current load-balancer address,
+    which must be in the file, since TEST's may have changed in the rebuild.
+  - **A real check after.** Step 3 sends one request with a forged `X-Forwarded-For` and a one-off
+    marker in its query string, then reads that request's line in nginx's access log. The marker
+    keeps a health check, a monitor or another visitor from being read by mistake. The logged
+    address must be Nik's own. This is the first time the repo's file goes live on prod.
   - The realip file's header no longer implies that its 2026-09-22 verification ran on it: that
     test ran on prod's hand-written copy.
 
