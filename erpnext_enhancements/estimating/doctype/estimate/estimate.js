@@ -26,18 +26,34 @@ const RATE_FIELDS = [
 	"commission_pct",
 ];
 
+// frappe.require resolves a stylesheet that failed to load as well as one that loaded (frappe v16.61
+// assets.js: link.onerror resolves "for backward compatibility"), so during a deploy's asset rebuild, or in
+// a tab whose asset map is older than the build, the editor would draw with no styling at all. The bundle's
+// stylesheet sets --sf-est-css on .sf-est; a probe reads it back.
+function stylesheet_loaded() {
+	const probe = document.createElement("div");
+	probe.className = "sf-est";
+	probe.style.display = "none";
+	document.body.appendChild(probe);
+	const ok = getComputedStyle(probe).getPropertyValue("--sf-est-css").trim() === "1";
+	probe.remove();
+	return ok;
+}
+
+function reload_note(frm, text) {
+	const wrap = frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper;
+	if (wrap) wrap.html(`<div class="alert alert-warning">${text}</div>`);
+}
+
 function with_editor(frm, fn) {
 	frappe.require(["estimate_editor.bundle.js", "estimate_editor.bundle.css"], () => {
 		const ed = window.sf_estimate_editor;
 		if (!ed || !(ed.version >= REQUIRED_EDITOR_LEVEL)) {
-			const wrap = frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper;
-			if (wrap) {
-				wrap.html(
-					`<div class="alert alert-warning">${__(
-						"The estimate editor was updated. Reload this page to use it."
-					)}</div>`
-				);
-			}
+			reload_note(frm, __("The estimate editor was updated. Reload this page to use it."));
+			return;
+		}
+		if (!stylesheet_loaded()) {
+			reload_note(frm, __("The estimate editor's styles did not load, which can happen during an update. Reload this page."));
 			return;
 		}
 		fn(ed);
@@ -54,6 +70,8 @@ frappe.ui.form.on("Estimate", {
 				(await frappe.db.get_value("Estimate Rate Card", { is_default: 1, disabled: 0 }, "name")).message?.name;
 			if (card) {
 				frm.doc.rate_card = card;
+				// On a full page load the Link control later pushes this same value through set_value, which fires
+				// the rate_card handler; it finds the rates already equal to the card's and stays silent.
 				with_editor(frm, (ed) => ed.copy_rates(frm, card));
 			}
 		}
@@ -89,12 +107,20 @@ frappe.ui.form.on("Estimate", {
 		}
 	},
 
-	rate_card(frm) {
-		if (!frm.doc.rate_card) return;
-		frappe.confirm(
-			__("Copy every rate from {0} onto this estimate? Rates typed here are replaced.", [frm.doc.rate_card]),
-			() => with_editor(frm, (ed) => ed.copy_rates(frm, frm.doc.rate_card))
-		);
+	async rate_card(frm) {
+		const card = frm.doc.rate_card;
+		if (!card) return;
+		// Decided by the rates, never by timing: frappe re-sends a Link's value (trigger_link_fields, after
+		// every pending request, then a validate round trip), so onload's own copy echoes back here at no
+		// predictable moment. Nothing would change, so nothing is asked: rates equal to the card's are left
+		// alone; no rate typed yet, it copies without asking; only rates that would be replaced ask. A
+		// deliberate re-pick of the same card to undo typed rates still asks, because they differ.
+		const values = (await frappe.db.get_value("Estimate Rate Card", card, RATE_FIELDS)).message || {};
+		if (frm.doc.rate_card !== card) return; // another card was picked while this one was read
+		if (RATE_FIELDS.every((f) => Number(frm.doc[f] || 0) === Number(values[f] || 0))) return;
+		const copy = () => with_editor(frm, (ed) => ed.copy_rates(frm, card));
+		if (!RATE_FIELDS.some((f) => Number(frm.doc[f]))) return copy();
+		frappe.confirm(__("Copy every rate from {0} onto this estimate? Rates typed here are replaced.", [card]), copy);
 	},
 
 	opportunity(frm) {

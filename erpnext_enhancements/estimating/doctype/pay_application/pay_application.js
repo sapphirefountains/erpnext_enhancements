@@ -13,16 +13,32 @@
 // script with an older bundle, so it asks first and draws a "reload" note rather than throwing.
 const REQUIRED_PAY_EDITOR_LEVEL = 2;
 
+// frappe.require resolves a stylesheet that failed to load too (frappe v16.61 assets.js), so the editor could
+// draw unstyled during a deploy's asset rebuild. The shared stylesheet sets --sf-est-css on .sf-est (see
+// estimate.js stylesheet_loaded, the same probe).
+function pay_stylesheet_loaded() {
+	const probe = document.createElement("div");
+	probe.className = "sf-est";
+	probe.style.display = "none";
+	document.body.appendChild(probe);
+	const ok = getComputedStyle(probe).getPropertyValue("--sf-est-css").trim() === "1";
+	probe.remove();
+	return ok;
+}
+
 function with_pay_editor(frm, fn) {
 	frappe.require(["pay_app_editor.bundle.js", "estimate_editor.bundle.css", "pay_app_editor.bundle.css"], () => {
 		const ed = window.sf_pay_app_editor;
-		if (!ed || !(ed.version >= REQUIRED_PAY_EDITOR_LEVEL)) {
+		const note = (text) => {
 			const wrap = frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper;
-			if (wrap) {
-				wrap.html(
-					`<div class="alert alert-warning">${__("The pay application editor was updated. Reload this page to use it.")}</div>`
-				);
-			}
+			if (wrap) wrap.html(`<div class="alert alert-warning">${text}</div>`);
+		};
+		if (!ed || !(ed.version >= REQUIRED_PAY_EDITOR_LEVEL)) {
+			note(__("The pay application editor was updated. Reload this page to use it."));
+			return;
+		}
+		if (!pay_stylesheet_loaded()) {
+			note(__("The pay application editor's styles did not load, which can happen during an update. Reload this page."));
 			return;
 		}
 		fn(ed);

@@ -5,6 +5,9 @@
  * sticks to the bottom: every screen fully usable on a phone (Nik, 2026-11-06).
  */
 .sf-est {
+	/* The sentinel the form scripts read after frappe.require: frappe resolves a stylesheet that failed to
+	   load too, so without it the editor draws raw and nothing notices (estimate.js, stylesheet_loaded). */
+	--sf-est-css: 1;
 	container-type: inline-size;
 	--est-accent: var(--primary, #00609c);
 	--est-line: var(--border-color, #dadbdd);
@@ -61,6 +64,12 @@
 .sf-est .row .sub { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 11px; color: var(--est-muted); }
 .sf-est .row .sub select, .sf-est .row .sub input.code { height: 30px; font-size: 12px; padding: 0 4px; border: 1px solid var(--est-line); border-radius: 4px; background: var(--control-bg, transparent); color: inherit; max-width: 130px; }
 .sf-est .row .sub input.code { width: 110px; }
+/* The row's classification as one tap target; its editors are in MORE (v2 mockup's single tag line). */
+.sf-est .row .tagline { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 2px 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.sf-est .row .tagline:hover .code-ro, .sf-est .row .tagline:focus-visible .code-ro { text-decoration: underline; }
+.sf-est .row .code-ro { font-family: var(--font-mono, monospace); font-size: 11px; }
+.sf-est .row .nocode { color: var(--est-warn); font-family: inherit; }
+.sf-est .row .more select { box-sizing: border-box; width: 100%; height: 38px; font-size: 15px; border: 1px solid var(--est-line); border-radius: 4px; padding: 0 6px; background: var(--control-bg, #fff); color: var(--text-color); }
 .sf-est .row .flag { font-style: italic; }
 .sf-est .row input.desc-in { width: 100%; box-sizing: border-box; height: 38px; font-size: 15px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; padding: 0 6px; }
 .sf-est .row input.desc-in:hover, .sf-est .row input.desc-in:focus { border-color: var(--est-line); background: var(--control-bg, #fff); }
@@ -108,7 +117,8 @@
 	.sf-est .row .q input, .sf-est .row .cst input { max-width: none; height: 44px; text-align: left; }
 	.sf-est .row input.desc-in { height: 44px; font-size: 16px; border-color: var(--est-line); }
 	.sf-est .row .sub select, .sf-est .row .sub input.code { height: 40px; font-size: 16px; max-width: none; }
-	.sf-est .row .more input[type=text], .sf-est .row .more input[type=number] { height: 44px; font-size: 16px; }
+	.sf-est .row .more input[type=text], .sf-est .row .more input[type=number], .sf-est .row .more select { height: 44px; font-size: 16px; }
+	.sf-est .row .tagline { min-height: 40px; }
 	.sf-est .row .act { grid-column: 1 / -1; text-align: left; }
 	.sf-est .ph .s { display: none; }
 }

@@ -104,6 +104,106 @@ test("the form script asks for the level the bundle exports, and calls only real
 	for (const m of form.matchAll(/ed\.(\w+)\(/g)) assert.equal(typeof ed[m[1]], "function", m[1]);
 });
 
+test("phases start folded: a short estimate opens whole, a long one only its first phase with work", () => {
+	const tree = [
+		{ number: 100, children: [120] },
+		{ number: 300, children: [] },
+		{ number: 500, children: [] },
+	];
+	const short = Array.from({ length: ed.OPEN_ALL_UNDER - 1 }, () => ({}));
+	assert.deepEqual([...ed.initial_open(tree, short, {})].sort(), [100, 120, 300, 500]);
+	const long = Array.from({ length: ed.OPEN_ALL_UNDER + 5 }, () => ({}));
+	// a fresh estimate from a template: every phase needs a cost, only the first opens (with its parent)
+	const allMissing = { 100: { missing_cost: 2 }, 120: { missing_cost: 1 }, 300: { missing_cost: 3 }, 500: { missing_cost: 4 } };
+	assert.deepEqual([...ed.initial_open(tree, long, allMissing)], [100]);
+	assert.deepEqual([...ed.initial_open(tree, long, { 100: { missing_cost: 1 }, 120: { missing_cost: 1 }, 500: { missing_cost: 2 } })].sort(), [100, 120]);
+	// the real shape, through price_estimate (which rolls a stage's lines into its parent): phase 100
+	// holds one costed line, the four design stages need costs, so 100 opens WITH 110, not alone
+	const phases = [100, 110, 120, 130, 140, 300].map((n) => ({ phase_number: n }));
+	const lines = [{ idx: 1, phase_number: 100, cost_type: "Labor", qty: 10, unit_cost: 50, uom: "h" }];
+	for (const [i, n] of [110, 110, 120, 120, 130, 130, 140, 140, 300, 300, 300, 300, 300, 300, 300, 300].entries()) {
+		lines.push({ idx: i + 2, phase_number: n, cost_type: "Labor", qty: 1, unit_cost: 0, uom: "h" });
+	}
+	const priced = em.price_estimate({}, phases, lines);
+	const realTree = ed.phase_tree(phases, lines);
+	assert.deepEqual([...ed.initial_open(realTree, lines, priced.phases)].sort(), [100, 110]);
+	// a parent with a line of its own needing a cost opens alone
+	lines[0].unit_cost = 0;
+	const priced2 = em.price_estimate({}, phases, lines);
+	assert.deepEqual([...ed.initial_open(realTree, lines, priced2.phases)], [100]);
+	// everything priced: all folded
+	assert.deepEqual([...ed.initial_open(tree, long, { 100: { missing_cost: 0 } })], []);
+});
+
+test("both form scripts refuse to draw over a stylesheet that did not load", () => {
+	const css = fs.readFileSync(path.join(APP, "public/css/estimate_editor.bundle.css"), "utf8");
+	assert.match(css, /\.sf-est \{[^}]*--sf-est-css: 1;/);
+	for (const file of ["estimating/doctype/estimate/estimate.js", "estimating/doctype/pay_application/pay_application.js"]) {
+		const src = fs.readFileSync(path.join(APP, file), "utf8");
+		assert.match(src, /getPropertyValue\("--sf-est-css"\)/, file);
+		assert.match(src, /styles did not load/, file);
+	}
+});
+
+test("a line row: one tag line, its editors in MORE, and no [PRICE] placeholder", () => {
+	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
+	assert.ok(!src.includes("[PRICE]"));
+	assert.match(src, /class="tagline" data-act="more"/);
+	const sub = /<span class="sub">([^<]*)<\/span>/.exec(src);
+	assert.ok(sub && sub[1].trim() === "${tagLine}", "the sub line holds only the tag line");
+});
+
+// The real rate-card handler against a stubbed form (top-level await, then plain asserts): the onload echo
+// (rates already equal) asks nothing; a deliberate re-pick after typing asks; no rate typed copies silently.
+const rateCalls = await (async () => {
+	const src = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
+	const calls = [];
+	let handlers = null;
+	const card = { labor_rate: 58, markup_material: 15 };
+	const saved = { frappe: globalThis.frappe, __: globalThis.__ };
+	globalThis.__ = (s, a) => s.replace("{0}", (a || [])[0]);
+	globalThis.frappe = {
+		ui: { form: { on: (dt, h) => { if (dt === "Estimate" && h.rate_card) handlers = h; } } },
+		db: { get_value: async () => ({ message: card }) },
+		confirm: () => calls.push("confirm"),
+		require: () => calls.push("copy"),
+		model: { can_create: () => false },
+	};
+	try {
+		new Function(src)();
+		const frm = (doc) => ({ doc: Object.assign({ rate_card: "Standard" }, doc), fields_dict: {} });
+		const out = {};
+		for (const [label, doc] of [
+			["equal", { labor_rate: 58, markup_material: 15 }],
+			["typed", { labor_rate: 60, markup_material: 15 }],
+			["empty", {}],
+		]) {
+			calls.length = 0;
+			await handlers.rate_card(frm(doc));
+			out[label] = [...calls];
+		}
+		out.source = src;
+		return out;
+	} finally {
+		globalThis.frappe = saved.frappe;
+		globalThis.__ = saved.__;
+	}
+})();
+
+test("the rate-card handler decides by the rates, never by timing", () => {
+	assert.ok(!/__rate_echo|__rates_from|RATE_ECHO_MS|Date\.now/.test(rateCalls.source), "no marker and no timer");
+	assert.deepEqual(rateCalls.equal, [], "rates already equal: silent");
+	assert.deepEqual(rateCalls.typed, ["confirm"], "typed rates differ: asks");
+	assert.deepEqual(rateCalls.empty, ["copy"], "no rate typed: copies without asking");
+});
+
+test("a cost-code edit refreshes the tag line in place", () => {
+	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
+	assert.match(src, /\["cost_type", "cost_code", "basis"\]\.includes\(field\)\) refreshTag\(frm, line\)/);
+	assert.match(src, /\.more \[data-field\]:not\(\[disabled\]\)"\)\) \|\| row\.querySelector\("\.tagline"\)/);
+	assert.match(src, /el\.innerHTML = fresh\.firstElementChild\.innerHTML;/, "refreshTag keeps the node");
+});
+
 test("nothing typed reaches the page unescaped", () => {
 	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
 	for (const field of ["description", "cost_code", "uom", "label", "scope_text", "rate_card", "quotation"]) {
