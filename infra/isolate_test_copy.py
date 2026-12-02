@@ -148,6 +148,23 @@ SECRET_SINGLES = (
 #: hold the list against the app's DocType JSON).
 CORE_DOCTYPES = frozenset({"System Settings", "Google Settings", "Plaid Settings", "SMS Settings"})
 
+#: The only text fields whose stored value the report prints: enumerations with nothing secret in
+#: them. Every other text field (a maps key, a realm id, a Drive folder id, a credentials file, a
+#: gateway URL) is shown as "set (N chars)" or "empty", because the report gets pasted into chats
+#: and Tasks. Numbers (switches) always print.
+PRINTABLE_TEXT_FIELDS = frozenset(
+	{("QuickBooks Online Settings", "status"), ("MDM Settings", "provider_mode")}
+)
+
+
+def shown_value(doctype, fieldname, value, safe):
+	"""What the report prints for a switch's stored value: never a credential."""
+	if isinstance(safe, int) or (doctype, fieldname) in PRINTABLE_TEXT_FIELDS:
+		return repr(value)
+	text = "" if value is None else str(value)
+	return f"set ({len(text)} chars)" if text else "empty"
+
+
 #: site_config.json. pause_scheduler stays on for the copy's whole life (runbook 2.9).
 SITE_CONFIG = {
 	"pause_scheduler": 1,
@@ -314,7 +331,9 @@ class Isolator:
 				self.frappe.db.set_single_value(doctype, fieldname, safe)
 				current = self.frappe.db.get_single_value(doctype, fieldname)
 			ok = self._is_off(current, safe)
-			self._record(ok, label, f"= {current!r}" + ("" if ok else f" (want {safe!r}: {why})"))
+			# The safe value is a constant of this script, so printing it never leaks anything.
+			shown = shown_value(doctype, fieldname, current, safe)
+			self._record(ok, label, f"= {shown}" + ("" if ok else f" (want {safe!r}: {why})"))
 
 	def secrets(self, apply):
 		# Once prod's key is replaced, every secret stored since is TEST's own (a Stripe test key

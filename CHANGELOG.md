@@ -24,7 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The script reads `apps.txt`, `common_site_config.json` and the site from `sites_path="."`,
     which is the real sites folder.
   - So the script runs unchanged from `/data/frappe-sites`.
-  - Docs and a docstring only; no code changes.
+- **The isolation report printed stored credential values.** Its read-only `--check` showed each
+  switch's current value. On TEST on 2026-12-01 that put the maps key
+  (`Travel Settings.google_maps_api_key`) in full into output Nik pastes into chats and Tasks,
+  along with the QuickBooks realm id and the Drive folder id. The maps key is the
+  referrer-restricted browser key, which is public in page source, so the risk was low.
+  - The report now prints a stored value only for numbers and two enumerations: QuickBooks
+    `status` and MDM `provider_mode` (`PRINTABLE_TEXT_FIELDS`). Every other text field shows
+    `set (N chars)` or `empty`, so a key field added later can't leak either. The safe values it
+    asks for are the script's own constants, and still print.
+  - Tests feed fake values (a maps key, a realm id, a folder id, a credentials file, a gateway
+    URL) through both `--check` and `--apply` and assert that none of them appears in the report.
+    They also hold the printable list to switches whose names don't look like credentials.
 
 ## [1.871.0] - 2026-12-01
 
