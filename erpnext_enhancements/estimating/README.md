@@ -64,7 +64,7 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `seed.py` | What the seed patches create (EST-SCOPE, its name, its zero price) and `run`, the never-raise wrapper they share | `patches/seed_estimate_*`, `api/estimating.py` |
 | `links.py` | `on_trash` for both sides of the Estimate ↔ Quotation link, so either can be deleted first | Quotation `doc_events`; `Estimate.on_trash` |
 | `../api/estimating.py` | `issue_quotation` (POST), `new_revision` (POST), `cost_codes` (GET) | the form and the editor |
-| `../public/js/estimating/editor.js` | The lines editor (the v2 "Estimate2" board): phases that fold, line rows that become cards under 720px, back-fill from price, totals and the "ready to accept" checks, sticky Save / Issue Quotation | `estimate_editor.bundle.js` + `.css`, loaded by `estimate.js` |
+| `../public/js/estimating/editor.js` | The lines editor (the v2 "Estimate2" board): phases that start folded (a short estimate opens whole, a long one only its first phase with a line still needing a cost), one tag line per row (cost type and code; their editors are under MORE), line rows that become cards under 720px, back-fill from price, totals and the "ready to accept" checks, sticky Save / Issue Quotation | `estimate_editor.bundle.js` + `.css`, loaded by `estimate.js` |
 | `../public/js/estimating/opportunity_estimate.js` | Create > Estimate and View > Estimates on an Opportunity, for the roles that may | `doctype_js` Opportunity |
 
 ## Seeded on migrate
@@ -113,6 +113,10 @@ as one "Estimating seed: <step>" Error Log that says what to do by hand.
   needs permlevel work on them before sales or project roles are given read access.
 - **The form script checks the bundle's API level** (`REQUIRED_EDITOR_LEVEL` = bundle `VERSION`), so a
   tab open across a deploy says "reload" instead of throwing. Bump both together.
+- **The editor's stylesheet is checked too.** frappe resolves a stylesheet that failed to load as well as
+  one that loaded, so during a deploy's asset rebuild the editor would draw unstyled. The stylesheet sets
+  `--sf-est-css: 1` on `.sf-est`, and both form scripts (Estimate, Pay Application) probe it after the
+  require and show a "reload" note when it is missing.
 
 ## Schedule of Values and Pay Application (milestone 2)
 

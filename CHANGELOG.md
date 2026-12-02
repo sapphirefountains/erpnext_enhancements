@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.874.0] - 2026-12-02
+
+### Fixed
+
+- **The Estimate editor never draws without its styles.** Nik's screenshot of a New Estimate showed
+  the editor raw: huge "Lines" and "Totals" headings, a giant chevron, the totals run together, and
+  SAVE / ISSUE QUOTATION as plain words.
+  - **Cause:** `frappe.require` (frappe v16.61, `assets.js`) resolves a stylesheet on `link.onerror`
+    as well as `onload`, "for backward compatibility". So when `estimate_editor.bundle.css` fails to
+    load, the form still mounts the editor. That happens during a deploy's asset rebuild, or in a tab
+    whose asset map is older than the build. The script already had a version guard; the stylesheet
+    had none.
+  - **Fix:** the stylesheet now sets a sentinel custom property, `--sf-est-css: 1` on `.sf-est`. The
+    Estimate and Pay Application form scripts probe it after the require. If it's missing, they show
+    "The editor's styles did not load, which can happen during an update. Reload this page." instead
+    of a raw page.
+- **No surprise "Copy every rate from Standard?" on a new Estimate.**
+  - **Cause:** the form copies the default rate card's rates on load. On a full page load
+    (`/desk/estimate/new`), the Rate Card Link control then pushes the same card through `set_value`,
+    which fired the change handler that always asked.
+  - **Fix:** the form remembers the card it copied from and never asks for that card. On a new
+    estimate with no rate typed it copies without asking. It asks only when someone picks a different
+    card for an estimate whose rates would be replaced.
+
+### Changed
+
+- **The Estimate form, closer to the approved v2 mockup** (Nik's picks, 2026-12-02: "Fixes plus C, D,
+  F" from the gap list).
+  - **Phases start folded**, each with its one-line summary. A short estimate (under 14 lines) still
+    opens whole. A longer one opens only its **first** phase with a line still needing a cost, with
+    that phase's parent.
+    - Before, every phase with a missing cost opened, so a fresh estimate from a template (which has
+      no costs yet) opened every phase.
+    - The rule is `editor.initial_open`, pure and tested under node.
+  - **One tag line per row:** the cost type badge, the cost code ("no cost code" in amber when there
+    is none) and the basis flags.
+    - Tapping the tag line opens MORE, which now also holds the cost type, cost code and basis
+      editors that used to sit on every row as two dropdowns and a text box.
+    - A new line opens MORE on its own, so its type and code are right there.
+    - An unpriced line's total reads "—", not the literal "[PRICE]".
+  - **The duplicate Totals section under the editor is hidden.** The editor's Totals panel shows the
+    same figures. The fields are unchanged and still stored, for lists, reports and the Quotation. The
+    table view, Rates and Quotation sections stay, the first two collapsed. The Estimate doctype's
+    `modified` is bumped so migrate applies it.
+  - Not in this release, from the same gap list: the dark header band (A), the Sapphire design-system
+    look (B), and the "From the design" banner (E, the designer seam).
+- **Prod effects on migrate:** the Estimate doctype re-syncs (`section_totals` hidden). New editor
+  and stylesheet bundles. No data changes.
+
 ## [1.873.1] - 2026-12-02
 
 ### Changed

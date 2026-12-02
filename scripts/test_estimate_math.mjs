@@ -104,6 +104,47 @@ test("the form script asks for the level the bundle exports, and calls only real
 	for (const m of form.matchAll(/ed\.(\w+)\(/g)) assert.equal(typeof ed[m[1]], "function", m[1]);
 });
 
+test("phases start folded: a short estimate opens whole, a long one only its first phase with work", () => {
+	const tree = [
+		{ number: 100, children: [120] },
+		{ number: 300, children: [] },
+		{ number: 500, children: [] },
+	];
+	const short = Array.from({ length: ed.OPEN_ALL_UNDER - 1 }, () => ({}));
+	assert.deepEqual([...ed.initial_open(tree, short, {})].sort(), [100, 120, 300, 500]);
+	const long = Array.from({ length: ed.OPEN_ALL_UNDER + 5 }, () => ({}));
+	// a fresh estimate from a template: every phase needs a cost, only the first opens (with its parent)
+	const allMissing = { 100: { missing_cost: 2 }, 120: { missing_cost: 1 }, 300: { missing_cost: 3 }, 500: { missing_cost: 4 } };
+	assert.deepEqual([...ed.initial_open(tree, long, allMissing)], [100]);
+	assert.deepEqual([...ed.initial_open(tree, long, { 120: { missing_cost: 1 }, 500: { missing_cost: 2 } })].sort(), [100, 120]);
+	// everything priced: all folded
+	assert.deepEqual([...ed.initial_open(tree, long, { 100: { missing_cost: 0 } })], []);
+});
+
+test("both form scripts refuse to draw over a stylesheet that did not load", () => {
+	const css = fs.readFileSync(path.join(APP, "public/css/estimate_editor.bundle.css"), "utf8");
+	assert.match(css, /\.sf-est \{[^}]*--sf-est-css: 1;/);
+	for (const file of ["estimating/doctype/estimate/estimate.js", "estimating/doctype/pay_application/pay_application.js"]) {
+		const src = fs.readFileSync(path.join(APP, file), "utf8");
+		assert.match(src, /getPropertyValue\("--sf-est-css"\)/, file);
+		assert.match(src, /styles did not load/, file);
+	}
+});
+
+test("a line row: one tag line, its editors in MORE, and no [PRICE] placeholder", () => {
+	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
+	assert.ok(!src.includes("[PRICE]"));
+	assert.match(src, /class="tagline" data-act="more"/);
+	const sub = /<span class="sub">([^<]*)<\/span>/.exec(src);
+	assert.ok(sub && sub[1].trim() === "${tagLine}", "the sub line holds only the tag line");
+});
+
+test("the rate-card Confirm never asks for the card the form just copied from", () => {
+	const src = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
+	assert.match(src, /frm\.__rates_from = card;/);
+	assert.match(src, /card === frm\.__rates_from\) return;/);
+});
+
 test("nothing typed reaches the page unescaped", () => {
 	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
 	for (const field of ["description", "cost_code", "uom", "label", "scope_text", "rate_card", "quotation"]) {

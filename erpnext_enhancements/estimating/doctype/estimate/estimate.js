@@ -26,18 +26,34 @@ const RATE_FIELDS = [
 	"commission_pct",
 ];
 
+// frappe.require resolves a stylesheet that failed to load as well as one that loaded (frappe v16.61
+// assets.js: link.onerror resolves "for backward compatibility"), so during a deploy's asset rebuild, or in
+// a tab whose asset map is older than the build, the editor would draw with no styling at all. The bundle's
+// stylesheet sets --sf-est-css on .sf-est; a probe reads it back.
+function stylesheet_loaded() {
+	const probe = document.createElement("div");
+	probe.className = "sf-est";
+	probe.style.display = "none";
+	document.body.appendChild(probe);
+	const ok = getComputedStyle(probe).getPropertyValue("--sf-est-css").trim() === "1";
+	probe.remove();
+	return ok;
+}
+
+function reload_note(frm, text) {
+	const wrap = frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper;
+	if (wrap) wrap.html(`<div class="alert alert-warning">${text}</div>`);
+}
+
 function with_editor(frm, fn) {
 	frappe.require(["estimate_editor.bundle.js", "estimate_editor.bundle.css"], () => {
 		const ed = window.sf_estimate_editor;
 		if (!ed || !(ed.version >= REQUIRED_EDITOR_LEVEL)) {
-			const wrap = frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper;
-			if (wrap) {
-				wrap.html(
-					`<div class="alert alert-warning">${__(
-						"The estimate editor was updated. Reload this page to use it."
-					)}</div>`
-				);
-			}
+			reload_note(frm, __("The estimate editor was updated. Reload this page to use it."));
+			return;
+		}
+		if (!stylesheet_loaded()) {
+			reload_note(frm, __("The estimate editor's styles did not load, which can happen during an update. Reload this page."));
 			return;
 		}
 		fn(ed);
@@ -54,6 +70,9 @@ frappe.ui.form.on("Estimate", {
 				(await frappe.db.get_value("Estimate Rate Card", { is_default: 1, disabled: 0 }, "name")).message?.name;
 			if (card) {
 				frm.doc.rate_card = card;
+				// Remembered so the rate_card handler does not ask again: on a full page load the Link control
+				// later pushes this same value through set_value, which fires that handler.
+				frm.__rates_from = card;
 				with_editor(frm, (ed) => ed.copy_rates(frm, card));
 			}
 		}
@@ -90,11 +109,16 @@ frappe.ui.form.on("Estimate", {
 	},
 
 	rate_card(frm) {
-		if (!frm.doc.rate_card) return;
-		frappe.confirm(
-			__("Copy every rate from {0} onto this estimate? Rates typed here are replaced.", [frm.doc.rate_card]),
-			() => with_editor(frm, (ed) => ed.copy_rates(frm, frm.doc.rate_card))
-		);
+		const card = frm.doc.rate_card;
+		// Ask only when somebody picks a different card for an estimate that has rates to lose: never for
+		// the card this form just copied from, and never on a new estimate with no rate typed yet.
+		if (!card || card === frm.__rates_from) return;
+		const copy = () => {
+			frm.__rates_from = card;
+			with_editor(frm, (ed) => ed.copy_rates(frm, card));
+		};
+		if (frm.is_new() && !RATE_FIELDS.some((f) => Number(frm.doc[f]))) return copy();
+		frappe.confirm(__("Copy every rate from {0} onto this estimate? Rates typed here are replaced.", [card]), copy);
 	},
 
 	opportunity(frm) {

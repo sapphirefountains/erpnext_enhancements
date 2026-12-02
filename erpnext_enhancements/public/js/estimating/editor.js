@@ -62,6 +62,32 @@ const RATE_FIELDS = [
 ];
 export const OPEN_ALL_UNDER = 14;
 
+/**
+ * Which phases start open (the v2 mockup, Nik 2026-11-06: phases collapsed by default, each with its
+ * one-line summary). A short estimate opens whole. Otherwise only the FIRST phase with work to do (a
+ * line still needing a cost) opens, with its parent, so the estimator lands on the next thing to price
+ * instead of a scroll of every phase: a fresh estimate from a template has no costs at all, and opening
+ * every phase that needs one opened all of them. Pure, for the node test.
+ */
+export function initial_open(tree, lines, phaseTotals) {
+	const open = new Set();
+	if ((lines || []).length < OPEN_ALL_UNDER) {
+		for (const node of tree || []) for (const n of [node.number, ...node.children]) open.add(n);
+		return open;
+	}
+	for (const node of tree || []) {
+		for (const n of [node.number, ...node.children]) {
+			const b = (phaseTotals || {})[String(n)];
+			if (b && b.missing_cost) {
+				open.add(node.number);
+				open.add(n);
+				return open;
+			}
+		}
+	}
+	return open;
+}
+
 const esc = (s) => frappe.utils.escape_html(s === null || s === undefined ? "" : String(s));
 const money = (n) =>
 	(Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -170,8 +196,20 @@ function lineRow(frm, line, result, cost) {
 			needs && line.sheet_price && !ro ? "" : " hidden"
 		}>FROM PRICE</button></span>`;
 	}
+	// The row's classification as one tap target (the v2 mockup's single tag line, Nik 2026-11-06); the
+	// cost type, cost code and basis editors live in MORE, which a new line opens on its own.
+	const codeText = line.cost_code ? esc(line.cost_code) : `<span class="nocode">no cost code</span>`;
+	const tagLine = `<button type="button" class="tagline" data-act="more" data-row="${esc(line.name)}" aria-expanded="${more}"
+		title="Cost type, cost code and basis"><span class="tag t-${esc(String(line.cost_type || "").toLowerCase())}${
+			byOthers ? " t-oth" : ""
+		}">${esc(tag)}</span><span class="code-ro">${codeText}</span>${flags ? `<span class="flag">${esc(flags)}</span>` : ""}</button>`;
 	const moreBlock = more
 		? `<div class="more">
+			<label><span>Cost type</span><select aria-label="Cost type" data-key="${k("cost_type")}" data-field="cost_type"${dis}>${types}</select></label>
+			<label><span>Cost code</span><input type="text" class="code" list="sf-est-codes" aria-label="Cost code" data-key="${k(
+				"cost_code"
+			)}" data-field="cost_code" value="${esc(line.cost_code || "")}" placeholder="cost code"${dis}></label>
+			<label><span>Basis</span><select aria-label="Basis" data-key="${k("basis")}" data-field="basis"${dis}>${basis}</select></label>
 			<label><span>Phase</span><input type="number" inputmode="numeric" min="0" step="10" data-key="${k(
 				"phase_number"
 			)}" data-field="phase_number" value="${esc(em.phase_number(line.phase_number) || "")}" placeholder="0"${dis}></label>
@@ -206,15 +244,7 @@ function lineRow(frm, line, result, cost) {
 		<span class="desc"><input type="text" class="desc-in" aria-label="Description" data-key="${k(
 			"description"
 		)}" data-field="description" value="${esc(line.description || "")}" placeholder="Describe the line"${dis}>
-			<span class="sub">
-				<span class="tag t-${esc(String(line.cost_type || "").toLowerCase())}${byOthers ? " t-oth" : ""}">${esc(tag)}</span>
-				<select aria-label="Cost type" data-key="${k("cost_type")}" data-field="cost_type"${dis}>${types}</select>
-				<input type="text" class="code" list="sf-est-codes" aria-label="Cost code" data-key="${k(
-					"cost_code"
-				)}" data-field="cost_code" value="${esc(line.cost_code || "")}" placeholder="cost code"${dis}>
-				<select aria-label="Basis" data-key="${k("basis")}" data-field="basis"${dis}>${basis}</select>
-				${flags ? `<span class="flag">${esc(flags)}</span>` : ""}
-			</span>
+			<span class="sub">${tagLine}</span>
 		</span>
 		<span class="q"><span class="lab">Qty</span>${
 			byOthers
@@ -290,17 +320,7 @@ function draw(frm) {
 	const tree = phase_tree(frm.doc.phases, lines);
 	frm.__estimate_editable = !!(frm.doc.status !== "Superseded" && frm.perm && frm.perm[0] && frm.perm[0].write);
 
-	if (s.open === null) {
-		// Collapsed by default except phases with work to do (Nik, 2026-11-06); a short estimate opens whole.
-		s.open = new Set();
-		const p = priced(frm);
-		for (const node of tree) {
-			for (const n of [node.number, ...node.children]) {
-				const b = p.phases[String(n)];
-				if (lines.length < OPEN_ALL_UNDER || (b && b.missing_cost) || !b) s.open.add(n);
-			}
-		}
-	}
+	if (s.open === null) s.open = initial_open(tree, lines, priced(frm).phases);
 
 	const byPhase = {};
 	for (const l of lines) (byPhase[em.phase_number(l.phase_number)] = byPhase[em.phase_number(l.phase_number)] || []).push(l);
@@ -380,7 +400,7 @@ function numbers(frm) {
 		const r = byName[line.name];
 		if (!row || !r) continue;
 		const byOthers = !!line.by_others;
-		set('[data-cell="amount"]', byOthers ? "not billed" : r.amount ? money(r.amount) : "[PRICE]", row);
+		set('[data-cell="amount"]', byOthers ? "not billed" : r.amount ? money(r.amount) : "—", row);
 		set('[data-cell="unit_price"]', byOthers ? "by others" : r.unit_price ? money(r.unit_price) : "—", row);
 		if (cost) {
 			set('[data-cell="markup"]', byOthers ? "" : r.priced ? pct(r.markup_pct + r.contingency_pct + r.insurance_pct + r.fee_pct) : "price only", row);
@@ -536,6 +556,7 @@ function addLine(frm, phase) {
 	frm.dirty();
 	frm.refresh_field("lines");
 	state(frm).open.add(phase || 0);
+	state(frm).more.add(row.name); // a new line needs its cost type and code: open them
 	draw(frm);
 	const el = frm.fields_dict.lines_editor.$wrapper.get(0).querySelector(`[data-key="${CSS.escape(row.name)}:description"]`);
 	if (el) el.focus();
