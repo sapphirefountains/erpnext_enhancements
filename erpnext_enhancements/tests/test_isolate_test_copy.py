@@ -34,6 +34,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+SITE_CONFIG = "/sites/erp.example/site_config.json"
+COMMON_CONFIG = "/sites/common_site_config.json"
 SCRIPT = REPO_ROOT / "infra" / "isolate_test_copy.py"
 STARTUP_SCRIPT = REPO_ROOT / "infra" / "configs" / "startup_script.sh"
 INFRA = REPO_ROOT / "infra"
@@ -159,11 +161,14 @@ class FakeSite:
 		self.broken_tables = set()
 		self.users = {"Administrator": 1, "Guest": 1, "lisa@example.com": 1, "customer@example.com": 1}
 		self.clock = iter(f"2026-12-02 10:00:{n:02d}.000000" for n in range(60))
+		# site_config.json; common_site_config.json is self.common. frappe merges them, the site's
+		# file winning, and that merged view is what get_site_config() returns.
 		self.conf = {
 			"admin_alert_recipients": ["x"],
 			"host_name": "https://prod.example",
 			"encryption_key": "PRODKEY",
 		}
+		self.common = {}
 		for doctype, fieldname, safe, _ in iso.SWITCHES:
 			fields = self.meta.setdefault(doctype, {})
 			fields[fieldname] = "Check" if isinstance(safe, int) else "Data"
@@ -186,15 +191,22 @@ class FakeSite:
 		return SimpleNamespace(
 			db=self.db,
 			get_meta=lambda dt: FakeMeta(self.meta[dt]),
-			get_site_config=lambda: dict(self.conf),
+			get_site_config=lambda: {**self.common, **self.conf},
 			utils=SimpleNamespace(now=lambda: next(self.clock)),
 		)
 
-	def write_conf(self, key, value):
+	def _file(self, path):
+		return self.common if path == COMMON_CONFIG else self.conf
+
+	def write_conf(self, key, value, site_config_path=None):
+		target = self._file(site_config_path)
 		if value == "None":
-			self.conf.pop(key, None)
+			target.pop(key, None)
 		else:
-			self.conf[key] = value
+			target[key] = value
+
+	def read_config(self, path):
+		return dict(self._file(path))
 
 
 # -- the tests ---------------------------------------------------------------------------------
@@ -311,9 +323,53 @@ class IsolatorTests(unittest.TestCase):
 			site_config_writer=site.write_conf,
 			new_key=lambda: "TESTKEY",
 			allow_users=allow_users,
+			config_files={"site_config.json": SITE_CONFIG, "common_site_config.json": COMMON_CONFIG},
+			read_config=site.read_config,
 		)
 		ok = isolator.run(apply=apply)
 		return ok, isolator
+
+	def test_a_key_only_in_the_common_config_is_found_and_removed(self):
+		# Prod's copy keeps admin_alert_recipients in common_site_config.json, where deleting it
+		# from the site's file could never reach it: Nik's first --apply ended 97 OK, 1 FAIL.
+		site = FakeSite()
+		site.conf.pop("admin_alert_recipients")
+		site.common["admin_alert_recipients"] = ["ops@example.com"]
+		ok, isolator = self.run_once(site, apply=False)
+		lines = {label: (good, detail) for good, label, detail in isolator.lines}
+		self.assertFalse(lines["site_config admin_alert_recipients"][0])
+		self.assertEqual(lines["site_config admin_alert_recipients"][1], "set in common_site_config.json")
+		ok, isolator = self.run_once(site, apply=True)
+		self.assertTrue(ok, [line for line in isolator.lines if not line[0]])
+		self.assertNotIn("admin_alert_recipients", site.common)
+		self.assertNotIn("admin_alert_recipients", {**site.common, **site.conf})
+
+	def test_config_files_are_read_one_by_one_and_a_missing_one_is_empty(self):
+		root = Path(tempfile.mkdtemp())
+		self.addCleanup(shutil.rmtree, root)
+		(root / "common_site_config.json").write_text(json.dumps({"admin_alert_recipients": ["x"]}))
+		self.assertEqual(
+			iso._read_json(str(root / "common_site_config.json")), {"admin_alert_recipients": ["x"]}
+		)
+		self.assertEqual(iso._read_json(str(root / "missing.json")), {})
+
+	def test_a_key_in_both_files_is_removed_from_both(self):
+		site = FakeSite()
+		site.common["admin_alert_recipients"] = ["ops@example.com"]
+		ok, isolator = self.run_once(site, apply=False)
+		lines = {label: detail for _, label, detail in isolator.lines}
+		self.assertEqual(
+			lines["site_config admin_alert_recipients"], "set in site_config.json and common_site_config.json"
+		)
+		self.run_once(site, apply=True)
+		self.assertNotIn("admin_alert_recipients", site.conf)
+		self.assertNotIn("admin_alert_recipients", site.common)
+
+	def test_the_common_file_keeps_its_other_keys(self):
+		site = FakeSite()
+		site.common.update({"admin_alert_recipients": ["x"], "redis_cache": "redis://127.0.0.1:13000"})
+		self.run_once(site, apply=True)
+		self.assertEqual(site.common, {"redis_cache": "redis://127.0.0.1:13000"})
 
 	def test_check_on_a_fresh_copy_fails_and_writes_nothing(self):
 		site = FakeSite()
