@@ -223,6 +223,11 @@ chmod 0440 /etc/sudoers.d/${deploy_user}
 # rather than left to stop nginx. It lives in conf.d, not in bench's own
 # nginx.conf, because `bench setup nginx` regenerates that file. The reload
 # below picks it up.
+# A rollback keeps the old copy and works, so nothing looks wrong. On prod and its
+# TEST copy it happened on every boot: prod's frappe.conf used a log format that only
+# the hand-written copy defined (found 2026-12-01). client_ip.check_realip_install
+# compares the two files daily and quotes the WARNING line below, so keep its wording.
+# Steps: infra/docs/nginx-realip.md.
 # (No brace-style shell variables here: this file is a Terraform templatefile.)
 REALIP_SRC=/home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/nginx-realip.conf
 REALIP_DST=/etc/nginx/conf.d/00-realip.conf

@@ -409,6 +409,13 @@ stay quiet on purpose: the scheduler is paused for good on a copy.
 or a maintenance event leaves TEST answering 503. Release it each time with
 `sudo systemctl start frappe-bench` (it stays disabled at boot until step 9 lifts the isolation).
 
+**TEST's client addresses come from prod's hand-written nginx realip file until you install the
+repo's.** On the first boot (2026-12-01) the startup script's install of
+`infra/configs/nginx-realip.conf` failed `nginx -t`, because prod's server block writes a probe log
+in a format only prod's own copy defines. The script put prod's copy back, and that copy probably
+does not trust TEST's load balancer. [nginx-realip.md](nginx-realip.md) has the steps: TEST first,
+then prod.
+
 ### 8. Record it
 
 Post the final `--check` output on TASK-2026-00915 (WI-022), or tell Claude "TEST is up" and paste
