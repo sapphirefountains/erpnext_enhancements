@@ -49,12 +49,11 @@ CONTAINER_CHECK = Path(__file__).resolve().parent / "data" / "deploy_sudo_contai
 
 BENCH_RUN = "/usr/local/lib/sapphire-deploy/bench-run"
 RESTART = "/usr/bin/systemctl restart frappe-bench"
-#: The sudoers file's patterns for the two verbs that take arguments, as written there.
-#: A dot is "[.]" there: sudo 1.9.15 (CI's visudo) refuses "\." in a pattern as an illegal escape,
-#: though 1.9.13 (Debian 12, production) takes both.
-UPSTREAM_ARGS = r"^upstream v16[.][0-9]+[.][0-9]+ v16[.][0-9]+[.][0-9]+$"
-_TIME = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}\:[0-9]{2}\:[0-9]{2}"
-HEALTH_ARGS = rf"^health {_TIME}( {_TIME})?$"
+#: The sudoers file's arguments for the two verbs that take them: a wildcard each, which leaves the
+#: check to bench-run. Not regular expressions: CI's visudo refuses them ("regular expressions are
+#: not supported"), so whether a sudo accepts them depends on its build.
+UPSTREAM_ARGS = "upstream *"
+HEALTH_ARGS = "health *"
 #: What each remote command's bench-run branch says when the deploy account could still sudo a
 #: root shell (tests/test_pre_migrate_backup.py holds the same text).
 ROOT_SHELL_WARNING = (
@@ -158,41 +157,22 @@ class SudoersTests(unittest.TestCase):
 				("frappe", f"{BENCH_RUN} {HEALTH_ARGS}"),
 			},
 		)
-		self.assertNotIn("*", SUDOERS.read_text(encoding="utf-8").split("deploy ALL=(frappe)", 1)[1])
+		self.assertEqual(SUDOERS.read_text(encoding="utf-8").split("deploy ALL=(frappe)", 1)[1].count("*"), 2)
 
-	def test_the_argument_patterns_take_what_bench_run_takes_and_nothing_else(self):
-		"""sudo (1.9.10 and later) matches an argument list that starts with ^ and ends with $ as one
-		POSIX extended regular expression over the arguments joined by spaces. sudoers needs a colon
-		escaped, so `\\:` there is `:` in the expression. bench-run checks the same shapes again."""
-		upstream = re.compile(UPSTREAM_ARGS.replace("\\:", ":"))
-		health = re.compile(HEALTH_ARGS.replace("\\:", ":"))
-		for good in ("upstream v16.61.0 v16.61.1", "upstream v16.9.12 v16.10.0"):
-			self.assertTrue(upstream.fullmatch(good), good)
-		for bad in (
-			"upstream v16.61.0",
-			"upstream v16.61.0 v16.61.1 v16.61.2",
-			"upstream v16.61.0 v16.61.1;id",
-			"upstream v16.61.0 main",
-			"upstream v15.1.0 v16.61.0",
-			"upstream v16.61.0 v16.61.1\nid",
-		):
-			self.assertFalse(upstream.fullmatch(bad), bad)
-		for good in ("health 2026-12-01T02:45:00", "health 2026-12-01T02:45:00 2026-11-28T02:50:01"):
-			self.assertTrue(health.fullmatch(good), good)
-		for bad in (
-			"health",
-			"health yesterday",
-			"health 2026-12-01",
-			"health 2026-12-01T02:45:00 x",
-			"health 2026-12-01T02:45:00;id",
-			"health 2026-12-01T02:45:00 2026-12-01T02:45:00 2026-12-01T02:45:00",
-		):
-			self.assertFalse(health.fullmatch(bad), bad)
-		tag = _sh_assignment(BENCH_RUN_SRC, "TAG_RE").strip("^$").replace("\\.", "[.]")
-		self.assertEqual(UPSTREAM_ARGS, f"^upstream {tag} {tag}$")
-		self.assertNotIn("\\.", SUDOERS.read_text(encoding="utf-8").split("deploy ALL=(frappe)", 1)[1])
-		time = _sh_assignment(BENCH_RUN_SRC, "TIME_RE").strip("^$").replace(":", "\\:")
-		self.assertEqual(HEALTH_ARGS, f"^health {time}( {time})?$")
+	def test_the_two_wildcards_leave_the_arguments_to_bench_run(self):
+		"""`upstream *` and `health *` let any arguments past sudo; bench-run checks them, with
+		bench_update.sh's own patterns, before anything runs (BenchRunTests here, and the container
+		check runs each refused shape for real). Regular expressions in sudoers would check them twice,
+		but CI's visudo refuses them ("regular expressions are not supported"), so a sudo's support
+		for them depends on its build, and losing it would stop every deploy."""
+		frappe_side = SUDOERS.read_text(encoding="utf-8").split("deploy ALL=(frappe)", 1)[1]
+		self.assertNotIn(" ^", frappe_side)
+		self.assertNotIn("$,", frappe_side)
+		code = _code(BENCH_RUN_SRC.read_text(encoding="utf-8"))
+		self.assertIn("[[ $2 =~ $TAG_RE ]] && [[ $3 =~ $TAG_RE ]]", code)
+		self.assertIn("[[ $2 =~ $TIME_RE ]] && [[ ${3:-$2} =~ $TIME_RE ]]", code)
+		self.assertIn('[ "$#" -eq 3 ]', code)
+		self.assertIn('{ [ "$#" -eq 2 ] || [ "$#" -eq 3 ]; }', code)
 
 	def test_the_deploy_accounts_environment_is_sudos(self):
 		"""Nothing the deploy account sets reaches bench-run: not ALLOW_DOWNGRADE, not BENCH_DIR,

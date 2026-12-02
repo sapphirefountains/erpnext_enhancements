@@ -29,14 +29,14 @@ frappe ALL=(ALL:ALL) !ALL
 
 # deploy: nothing, then the restart as root and bench-run's five verbs as frappe. These are every
 # command infra/cloudbuild-deploy.yaml, infra/cloudbuild-upstream.yaml and infra/upstream_auto.py
-# run with sudo. The arguments of `upstream` (two release tags) and `health` (one or two of the
-# site's times) are regular expressions, which sudo matches from 1.9.10 (Debian 12 has 1.9.13);
-# bench-run checks the same shapes again. A "\:" is a colon, which sudoers needs escaped; a dot is
-# written "[.]", because sudo 1.9.15 refuses "\." in a pattern as an illegal escape.
+# run with sudo. bench-run checks the arguments of `upstream` (two release tags) and `health` (one
+# or two of the site's times) itself; the two "*" leave that to it. Regular expressions here would
+# check them twice, but whether sudo accepts them depends on how it was built (CI's visudo refuses
+# them outright), and a sudo that stopped accepting them would stop every deploy.
 deploy ALL=(ALL:ALL) !ALL
 deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart frappe-bench
 deploy ALL=(frappe) NOPASSWD: /usr/local/lib/sapphire-deploy/bench-run deploy, \
-	/usr/local/lib/sapphire-deploy/bench-run ^upstream v16[.][0-9]+[.][0-9]+ v16[.][0-9]+[.][0-9]+$, \
+	/usr/local/lib/sapphire-deploy/bench-run upstream *, \
 	/usr/local/lib/sapphire-deploy/bench-run state, \
 	/usr/local/lib/sapphire-deploy/bench-run record, \
-	/usr/local/lib/sapphire-deploy/bench-run ^health [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}\:[0-9]{2}\:[0-9]{2}( [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}\:[0-9]{2}\:[0-9]{2})?$
+	/usr/local/lib/sapphire-deploy/bench-run health *

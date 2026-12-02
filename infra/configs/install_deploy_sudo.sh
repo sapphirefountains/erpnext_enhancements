@@ -184,8 +184,6 @@ no $DEPLOY_USER root $BENCH_RUN deploy
 no $DEPLOY_USER $BENCH_USER /bin/bash
 no $DEPLOY_USER $BENCH_USER /usr/bin/bash -c id
 no $DEPLOY_USER $BENCH_USER $BENCH_RUN deploy now
-no $DEPLOY_USER $BENCH_USER $BENCH_RUN upstream v16.60.2 main
-no $DEPLOY_USER $BENCH_USER $BENCH_RUN health yesterday
 no $BENCH_USER root /bin/bash
 no $BENCH_USER root /usr/bin/systemctl restart frappe-bench
 no $BENCH_USER $DEPLOY_USER /bin/bash

@@ -29,7 +29,7 @@ With them in place, as far as sudo goes:
   - `bench-run state`;
   - `bench-run record`;
   - `bench-run health <since> [<until>]`.
-- sudo itself checks the tags and times against patterns, and bench-run checks them again.
+- bench-run checks the tags and times itself; sudo leaves them to it.
 - `frappe` has no sudo rules, including the `%sudo` rule it had through the `sudo` group.
 - **Every other account's sudo, yours included, is unchanged.** The file names only `deploy` and
   `frappe`.
@@ -176,8 +176,8 @@ for f in install_deploy_sudo.sh deploy_sudo/sudoers deploy_sudo/bench-run; do
   sudo curl -fsSL -o "$D/$f" "https://raw.githubusercontent.com/sapphirefountains/erpnext_enhancements/$C/infra/configs/$f"
 done
 sudo sh -c "cd '$D' && sha256sum -c" <<'SUMS'
-eae6bcf0c47f662ce8482cf80fed2c5ffb66e56515b91f22bf05fba907067646  install_deploy_sudo.sh
-6cf97a8377a5fa388371ea9ef3a55fc5b37e5ab5056df0287ccb1f974a908055  deploy_sudo/sudoers
+ff7559816bc8f38b3e5997930485626e1828d05460de93ab0c410e96d235003c  install_deploy_sudo.sh
+8a7521ed2762a7796cdb308dada53280d144182fa6e05c9a3eb256e007330584  deploy_sudo/sudoers
 e3d0f39acbb25286d9d4a185d774b31d1b9e3467e0cf230696e83b2d4362dc94  deploy_sudo/bench-run
 SUMS
 ```
@@ -232,10 +232,10 @@ It does these steps in order:
 8. Has `deploy` run one real, read-only `bench-run state`. That is the only way to show that
    sudo needs no password for it.
 
-Each answer prints as `ok` or `WRONG`. There are 20 sudo answers:
+Each answer prints as `ok` or `WRONG`. There are 18 sudo answers:
 
 - the restart and the five verbs for `deploy`;
-- refusals for `deploy`, including bad tags and times;
+- refusals for `deploy`;
 - refusals for `frappe`;
 - your own account still reaching root.
 
@@ -260,7 +260,7 @@ sudo -n true && echo "my own sudo still works"
 
 - `(ALL : ALL) !ALL`
 - the restart
-- bench-run's verbs (two of them as patterns)
+- bench-run's verbs (`upstream` and `health` with a `*`)
 
 That is expected. sudo uses the last rule that matches, so the `!ALL` cancels the line above it.
 The `sudo -l -U deploy <command>` lines are the real answer for any one command: exit 0 means

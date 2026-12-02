@@ -31,8 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - The lines after them allow `deploy` the restart as root, and bench-run's five verbs as
       `frappe`. `frappe` gets no sudo rules, the `%sudo` group's rule included. People restart or
       reboot from their own account, never from a `frappe` shell; the runbook says so.
-    - The arguments of `upstream` and `health` are regular expressions there. sudo has matched
-      those since 1.9.10; Debian 12 has 1.9.13.
+    - `upstream` and `health` take `*`: bench-run checks their arguments. Not regular
+      expressions, because CI's visudo refuses them, so whether a sudo accepts them depends on
+      its build, and a sudo that stopped would stop every deploy.
     - No other account is named, so everyone else's sudo is unchanged.
     - This narrows sudo; it is not by itself a complete root boundary.
   - **Groups that reach root without sudo.**
@@ -88,9 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - It also says which of `docker`, `lxd` and `disk` it will take each account out of.
     - **Then it installs:** it takes the groups away, the two files go in atomically, and
       `visudo -c` runs over the whole configuration.
-    - **Then it asks sudo 20 questions** with `sudo -l -U <account> <command>`, which runs nothing:
+    - **Then it asks sudo 18 questions** with `sudo -l -U <account> <command>`, which runs nothing:
       - the deploy's commands must be yes;
-      - shells, bad tags and times, and other commands for `deploy` and `frappe` must be no;
+      - shells and other commands for `deploy` and `frappe` must be no;
       - the admin's root must be yes.
     - **Then it checks** that neither account is left in those groups.
     - **Then `deploy` runs one real, read-only `bench-run state`,** detached from the terminal.
@@ -104,13 +105,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Tests.**
     - `tests/test_deploy_sudo.py` has its own CI step, with `REQUIRE_DEPLOY_SUDO_TOOLS`. It checks
       that the sudoers file, bench-run, the installer, both Cloud Build files and `upstream_auto.py`
-      agree on one bench-run path, one set of verbs, one restart and one warning. It checks the
-      sudoers patterns against bench-run's. It runs `visudo -c -f` and shellcheck, and checks the
-      runbook's sha256 values.
+      agree on one bench-run path, one set of verbs, one restart and one warning. It runs
+      `visudo -c -f` and shellcheck, and checks the runbook's sha256 values.
     - It runs `tests/data/deploy_sudo_container_check.sh` in a debian:12 container set up the way
       the guest agent leaves a VM. The installer runs for real there from a copy under `/root`.
       Then each rule is checked both by asking sudo and by running the deploy account's commands:
-      - bad tags and times are refused by sudo, and by bench-run itself;
+      - bad tags and times are refused by bench-run;
       - only bench-run's own environment reaches `bench_update.sh`, even with `env_keep` set;
       - the admin keeps root;
       - copies other accounts can write are refused;

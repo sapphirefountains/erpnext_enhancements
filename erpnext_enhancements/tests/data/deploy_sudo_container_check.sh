@@ -7,7 +7,7 @@
 # startup script's old rule for deploy. Then it copies infra/configs/install_deploy_sudo.sh and its
 # two files into a directory under /root, as the runbook does, runs the installer, and asks sudo,
 # then runs as the deploy account, what each account may do: the restart and bench-run's five
-# verbs, and nothing else; arguments refused by sudo and by bench-run; only bench-run's own
+# verbs, and nothing else; bad arguments refused by bench-run; only bench-run's own
 # environment reaching bench_update.sh, even when sudo is told to keep more; the admin keeping
 # root. Then the installer's refusals, an install cut off by a hangup, and its rollback.
 # One line per check, "ok - ..." or "not ok - ..."; the exit status is the number that failed.
@@ -192,12 +192,6 @@ refused deploy frappe /usr/bin/git status
 refused deploy frappe "$W"
 refused deploy frappe "$W" deploy now
 refused deploy frappe "$W" clear-mark
-refused deploy frappe "$W" upstream v16.61.0
-refused deploy frappe "$W" upstream v16.61.0 "v16.61.1;id"
-refused deploy frappe "$W" upstream v16.61.0 v16.61.1 v16.61.2
-refused deploy frappe "$W" upstream version-16 v16.61.1
-refused deploy frappe "$W" health yesterday
-refused deploy frappe "$W" health 2026-12-01T02:45:00 "x;id"
 refused deploy nik /bin/bash
 # frappe is in sudo ((ALL : ALL) ALL, with a password) as well as google-sudoers: !ALL covers both.
 check "frappe is in both sudo and google-sudoers here, as on production" in_groups frappe sudo google-sudoers
@@ -236,7 +230,7 @@ check "bench-run upstream passes two release tags" holds "$out" "args=[upstream 
 for args in "upstream v16.61.0" "upstream v16.61.0 v16.61.1 v16.61.2" "upstream v16.61.0 'v16.61.1;id'" "upstream v16.61.0 \$'v16.61.1\\nid'" "upstream version-16 v16.61.1" "upstream 'v16.61.0 v16.61.1'" "health 2026-12-01" "health 2026-12-01T02:45:00 'x;id'" "health 2026-12-01T02:45:00 2026-12-01T02:45:00 x"; do
 	out=$(as deploy "sudo -n -u frappe $W $args" 2>&1)
 	status=$?
-	if [ "$status" -ne 0 ] && [[ $out != *stub* ]]; then ok "refused, by sudo or bench-run: $args"; else bad "refused, by sudo or bench-run: $args (exit $status): $out"; fi
+	if [ "$status" -ne 0 ] && [[ $out != *stub* ]]; then ok "refused by bench-run: $args"; else bad "refused by bench-run: $args (exit $status): $out"; fi
 done
 # Past sudo (as root, the way only a person could), bench-run refuses the same shapes itself.
 for args in "upstream v16.61.0 'v16.61.1;id'" "upstream 'v16.61.0 v16.61.1'" "health 'x;id'" "clear-mark"; do
