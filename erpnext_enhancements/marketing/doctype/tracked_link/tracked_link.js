@@ -37,7 +37,7 @@ frappe.ui.form.on("Tracked Link", {
 			win.document.close();
 			win.focus();
 			win.print();
-		});
+		}, __("Actions"));
 		frm.add_custom_button(__("Results"), () =>
 			frappe.call({
 				method: "erpnext_enhancements.marketing.performance.links.get_link_results",

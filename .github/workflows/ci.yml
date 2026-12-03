@@ -2737,6 +2737,16 @@ jobs:
       # holding another Item. Runs the real files against a stub of the v16 pieces they hook.
       - name: New records from a grid keep what was typed (bench-free, node)
         run: node scripts/test_new_item_prefill.mjs
+      # v1.876.0 (Nik, 2026-12-03): at most two buttons in a form's top-right button area. The
+      # source half reads every form script hooks.py doctype_js and each app DocType ships, and
+      # fails when a form adds more than two ungrouped add_custom_button calls (counted per
+      # frappe.ui.form.on block, with the reviewed one-of sets and dynamic labels in the file).
+      # The runtime half runs the real global_enhancements/form_toolbar.js in a vm against a
+      # stand-in for frappe 16.61's toolbar markup, the Accounts (Customer) toolbar from prod
+      # first: one item stays, the rest fold into an Actions dropdown that clicks the hidden
+      # originals. Reads files only; no frappe stub.
+      - name: Form toolbars show at most two buttons (bench-free, node)
+        run: node scripts/test_form_toolbar.mjs
       # v1.830.0: record values in rendered HTML. The boot JSON of the kiosk, wall display,
       # itinerary and training preview goes through one script-safe encoder; the rentals page
       # escapes every record value (the real template body is rendered); the child-task tree

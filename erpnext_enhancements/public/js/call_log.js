@@ -18,10 +18,10 @@
 frappe.ui.form.on("Call Log", {
 	refresh(frm) {
 		if (frm.doc.custom_communication) {
-			frm.add_custom_button(__("View Transcript"), () => show_transcript(frm));
+			frm.add_custom_button(__("View Transcript"), () => show_transcript(frm), __("View"));
 			frm.add_custom_button(__("Open Communication"), () => {
 				frappe.set_route("Form", "Communication", frm.doc.custom_communication);
-			});
+			}, __("View"));
 		}
 
 		const number = frm.doc.type === "Incoming" ? frm.doc.from : frm.doc.to;

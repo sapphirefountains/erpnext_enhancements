@@ -65,11 +65,14 @@ frappe.ui.form.on("Sapphire Maintenance Contract", {
 			);
 			const signed_copy = frm.doc.__onload && frm.doc.__onload.signed_copy;
 			if (signed_copy) {
-				frm.add_custom_button(__("Signed copy"), () =>
-					erpnext_enhancements.contract_viewer.open_signed_copy(signed_copy, {
-						template_key: "maintenance",
-						on_filed: () => frm.reload_doc(),
-					})
+				frm.add_custom_button(
+					__("Signed copy"),
+					() =>
+						erpnext_enhancements.contract_viewer.open_signed_copy(signed_copy, {
+							template_key: "maintenance",
+							on_filed: () => frm.reload_doc(),
+						}),
+					__("View")
 				);
 			}
 		}

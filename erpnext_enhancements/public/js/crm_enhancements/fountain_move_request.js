@@ -177,7 +177,7 @@ function add_triage_buttons(frm) {
 					frm.reload_doc();
 				},
 			});
-		});
+		}, __("Actions"));
 	}
 }
 

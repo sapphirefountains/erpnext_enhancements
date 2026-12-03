@@ -67,7 +67,7 @@ frappe.ui.form.on("Confined Space Entry Permit", {
 			);
 		}
 		if (["Draft", "Open"].includes(frm.doc.status)) {
-			frm.add_custom_button(__("Abandon the entry"), () => frm.trigger("ee_cancel"));
+			frm.add_custom_button(__("Abandon the entry"), () => frm.trigger("ee_cancel"), __("Actions"));
 		}
 	},
 

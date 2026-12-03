@@ -94,15 +94,20 @@ class TestProjectToolbarGrouping(unittest.TestCase):
 		self.assertIn("open_mapped_doc", create_call)
 		self.assertIn('__("Create")', create_call)
 
-	def test_drive_folder_button_groups_only_on_project(self):
-		"""Customer and Opportunity keep the plain button -- no one-item dropdown."""
+	def test_drive_folder_button_groups_under_view(self):
+		"""Under View on all three since v1.876.0: at most two buttons in a form's page head.
+
+		Customer and Opportunity kept a plain button until then, to avoid a one-item dropdown;
+		both already carry a View group of their own (ERPNext's on Customer, Estimates on
+		Opportunity), so the button joins it.
+		"""
 		source = _read("global_enhancements/drive_folder_button.js")
 		groups = re.search(r"const DOCTYPE_GROUPS = \{(.*?)\};", source, re.S)
 		self.assertIsNotNone(groups, "DOCTYPE_GROUPS mapping not found")
 		body = groups.group(1)
 		self.assertRegex(body, r"Project:\s*\"View\"")
-		self.assertRegex(body, r"Customer:\s*null")
-		self.assertRegex(body, r"Opportunity:\s*null")
+		self.assertRegex(body, r"Customer:\s*\"View\"")
+		self.assertRegex(body, r"Opportunity:\s*\"View\"")
 
 	def test_no_script_hides_a_toolbar_group_wholesale(self):
 		"""Unwanted buttons come off one label at a time, never by hiding the group.

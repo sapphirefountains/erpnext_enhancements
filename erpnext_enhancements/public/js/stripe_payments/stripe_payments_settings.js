@@ -36,7 +36,7 @@ frappe.ui.form.on("Stripe Payments Settings", {
 		if (frm.doc.webhook_url) {
 			frm.add_custom_button(__("Copy Webhook URL"), () => {
 				frappe.utils.copy_to_clipboard(frm.doc.webhook_url);
-			});
+			}, __("Actions"));
 		}
 	},
 });

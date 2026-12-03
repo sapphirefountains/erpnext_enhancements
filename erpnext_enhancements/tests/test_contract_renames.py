@@ -424,7 +424,8 @@ class TestContractButton(unittest.TestCase):
 		# Project: the Scope tab's pane. Customer: the page head.
 		self.assertIn('tab.df.fieldname === "custom_scope"', code)
 		self.assertIn("tab.wrapper.prepend($bar)", code)
-		self.assertIn('frm.add_custom_button(__("Contract"), () => on_press(frm))', code)
+		# Under View since v1.876.0: at most two buttons in a form's page head.
+		self.assertIn('frm.add_custom_button(__("Contract"), () => on_press(frm), __("View"))', code)
 		# Routes only; never a window.open or a reload, so Back and Forward keep working.
 		for own in ("window.open", "location.reload", "location.href"):
 			self.assertNotIn(own, code)

@@ -51,10 +51,13 @@ frappe.ui.form.on("Social Publish Job", {
 			);
 		}
 		if (state === "Unconfirmed" || state === "Failed" || state === "Pending") {
-			frm.add_custom_button(__("Cancel"), () =>
-				frappe.confirm(__("Stop this job? The post will not go to this account."), () =>
-					social_resolve(frm, "cancel")
-				)
+			frm.add_custom_button(
+				__("Cancel"),
+				() =>
+					frappe.confirm(__("Stop this job? The post will not go to this account."), () =>
+						social_resolve(frm, "cancel")
+					),
+				__("Actions")
 			);
 		}
 	},

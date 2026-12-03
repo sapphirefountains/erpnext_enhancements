@@ -352,7 +352,7 @@ frappe.ui.form.on("Plaid Banking Settings", {
 					showResult(frm, r.message || {}, __("Balances refreshed."), __("Could not refresh."));
 				},
 			});
-		});
+		}, __("Actions"));
 
 		frm.add_custom_button(__("Map Plaid accounts"), () => {
 			frappe.call({

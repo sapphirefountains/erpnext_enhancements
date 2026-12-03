@@ -66,22 +66,27 @@ frappe.ui.form.on("Social Post", {
 					"blue"
 				);
 			}
-			frm.add_custom_button(__("Send Back"), () =>
-				social_with_reason(frm, "send_back", __("Send back to Draft"), __("What should change?"))
+			frm.add_custom_button(
+				__("Send Back"),
+				() => social_with_reason(frm, "send_back", __("Send back to Draft"), __("What should change?")),
+				__("Actions")
 			);
 		}
 		if (SOCIAL_CANCELABLE.includes(status)) {
-			frm.add_custom_button(__("Cancel Post"), () =>
-				social_with_reason(
-					frm,
-					"cancel",
-					__("Cancel this post"),
-					status === "Draft" || status === "Pending Approval"
-						? __("Why? (optional)")
-						: __(
-								"Why? (optional) Canceling stops what has not gone out yet; it cannot take down anything already published."
-						  )
-				)
+			frm.add_custom_button(
+				__("Cancel Post"),
+				() =>
+					social_with_reason(
+						frm,
+						"cancel",
+						__("Cancel this post"),
+						status === "Draft" || status === "Pending Approval"
+							? __("Why? (optional)")
+							: __(
+									"Why? (optional) Canceling stops what has not gone out yet; it cannot take down anything already published."
+							  )
+					),
+				__("Actions")
 			);
 		}
 	},

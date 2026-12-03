@@ -51,7 +51,7 @@
 					__("Find suppliers"),
 					__("Search")
 				);
-			});
+			}, __("Tools"));
 		},
 	});
 })();

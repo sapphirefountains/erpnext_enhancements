@@ -213,6 +213,11 @@ import "./global_enhancements/attachment_preview_nav.js";
 // goes to the Projects Dashboard, Opportunity's to the Opportunity Kanban, and a Task's trail reads
 // Projects > its project > the task. Wraps frappe 16.53's frappe.ui.form.get_breadcrumbs. See the file.
 import "./global_enhancements/breadcrumb_targets.js";
+// At most two buttons in a form's top-right button area (v1.876.0, Nik 2026-12-03): past two, one
+// stays and the rest fold into an "Actions" dropdown that clicks the hidden originals, ERPNext's
+// buttons included. Removes nothing; folds nothing on a frappe whose toolbar markup it does not
+// recognise. scripts/test_form_toolbar.mjs.
+import "./global_enhancements/form_toolbar.js";
 
 // v1.686.0: installed for the form scripts (see record_actions / party_sources above). Plain objects
 // copied from the module namespaces: erpnext_enhancements.record_actions.open_reminder and so on.
