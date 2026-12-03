@@ -1,0 +1,31 @@
+{
+ "doctype": "Journal Entry",
+ "layout": [
+  {
+   "section": "entry_type_and_date"
+  },
+  {
+   "section": "section_break_tcvw"
+  },
+  {
+   "section": "2_add_edit_gl_entries"
+  },
+  {
+   "section": "section_break_ouaq"
+  },
+  {
+   "section": "section_break99"
+  },
+  {
+   "section": "auto_repeat_section"
+  },
+  {
+   "tab": "tax_withholding_tab"
+  },
+  {
+   "tab": "more_info_tab"
+  },
+  "custom_comments",
+  "custom_comments_field"
+ ]
+}

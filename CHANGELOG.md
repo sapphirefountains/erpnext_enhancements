@@ -7,6 +7,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.875.1] - 2026-12-03
+
+### Fixed
+- **Sales Invoice and Journal Entry sections hold their own fields again.** Both forms take their
+  layout from a `field_order` Property Setter, and both setters were saved by hand long ago. They
+  were exact snapshots of ERPNext v14 (Sales Invoice) and v13 (Journal Entry), with no field moved
+  on purpose. Between them they still named 14 fields the forms no longer have (`campaign`,
+  `paid_loan`, an old `comments_tab` and others), and they left out 49 of 16.61's fields and
+  breaks.
+  - frappe 16.61 (`Meta.sort_fields`) puts each standard field a setter leaves out right after
+    its neighbour in the doctype JSON. So each new section swallowed the fields that followed it
+    in the old order:
+    - **Journal Entry:** Total Debit, Total Credit, Difference and Make Difference Entry sat under
+      an "Auto Repeat" heading.
+    - **Sales Invoice:** In Words, Total Advance and Outstanding Amount sat under "Totals
+      (Company Currency)". The company-currency totals sat under "Totals".
+  - This was cosmetic only, and so is the fix. No field becomes hidden, and no required field
+    changes break condition. The only field under a new condition is Sales Invoice's Title,
+    which now shows once a customer is set, as ERPNext lays it out. v1.875.0 already fixed the one
+    functional case, Payment Entry's reference fields.
+  - **Rebuilt from ERPNext 16.61.0's own `field_order`**, the release prod runs. Two new specs in
+    `scripts/layout/specs/` produce the setters through `generate_field_order.py`, as Purchase
+    Invoice's already was. The Custom Fields keep their place: the maintenance record after
+    Customer, the rental and pay-application links after Project, Stripe's status and dunning
+    fields after Status, Exempt From Sales Tax at the top of Taxes, and the Comments tab last.
+    Sales Invoice now matches ERPNext's plain layout exactly. Journal Entry differs only in keeping
+    its Comments tab last, as it is today.
+  - **Visible change on Journal Entry.** 16.61 puts Reference, Printing Settings, Write Off and
+    Additional Info on the **More Info** tab, so 14 fields move there from the first tab: Remark and
+    Edit Remark, Is Opening, Mode of Payment, From Template, the bill fields, Reversal Of, Paid To
+    or Received From, Letter Head and the write-off fields. Amended From and the two visible
+    Periodic Accounting fields move to the first tab. To keep a field on the first tab, move it in
+    `specs/journal_entry.json` and re-run the generator. On Sales Invoice, only Title moves, from
+    the top to More Info.
+  - **Stripe and US regional fields registered.** Stripe's eight Sales Invoice fields and ERPNext's
+    US regional `exempt_from_sales_tax` are created on the site, not by fixtures. They are now in
+    `scripts/layout/code_owned_fields.json`, so the setter covers them and
+    `test_layout_field_order_coverage` holds them in place.
+  - **The generator runs again.** `generate_field_order.py` refused every run, `--check` included,
+    because `property_setter.json` has not been sorted by name since September 2026 (WI-073's
+    Employee permlevels, v1.451.0's quality setters). Only bisect-inserting a *new* label or
+    collapsible setter needs the order, so only that refuses now. v1.682.0 worked around the same
+    refusal by hand.
+
+### Added
+- **`test_finance_form_trims` checks the setters themselves.** Sales Invoice, Purchase Invoice and
+  Journal Entry must list every standard field and break of the 16.61 snapshot. They must name
+  nothing the form lacks, except the registered Custom Fields. Sales Invoice and Journal Entry must
+  also keep ERPNext's order. A canary rebuilds a stale setter and expects both failures. Payment
+  Entry is left out: its hand-saved setter still lacks 16.61's tax-withholding fields. Its two
+  visible misplacements (Bank Account in the party section, Auto Repeat under a conditional
+  section; neither is required) are listed in `accounting_intake/README.md`.
+- `test_layout_field_order_coverage` now covers nine generator-owned forms, adding Sales Invoice and
+  Journal Entry.
+
 ## [1.875.0] - 2026-12-03
 
 ### Changed

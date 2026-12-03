@@ -20,6 +20,29 @@ python scripts/layout/generate_field_order.py --bench-root /path/to/frappe-bench
 Default `--bench-root` is the WSL dev bench (`\\wsl$\Ubuntu-26.04\home\nbbsh\frappe-bench`);
 the script only reads doctype JSONs from it.
 
+**Generate against prod's release, not whatever a bench has checked out.** Prod's version moves
+with every `bench update`, so read it first:
+``SELECT app_name, app_version FROM `tabInstalled Application` ``. Then point `--bench-root` at
+a folder holding that tag's JSON at the same relative paths. An erpnext checkout with tags is
+enough; no bench is needed. v1.875.1 was generated this way:
+
+```
+mkdir -p /tmp/erpnext-tag/apps/erpnext/erpnext/accounts/doctype/journal_entry
+git -C ../erpnext show v16.61.0:erpnext/accounts/doctype/journal_entry/journal_entry.json \
+  > /tmp/erpnext-tag/apps/erpnext/erpnext/accounts/doctype/journal_entry/journal_entry.json
+python scripts/layout/generate_field_order.py --bench-root /tmp/erpnext-tag --only "Journal Entry"
+```
+
+Only a *new* label or collapsible setter needs `property_setter.json` sorted by name, because it is
+inserted in its place. Since September 2026 the file's tail has been out of order. So a spec that
+adds one fails with "not name-sorted", while `--check` and field_order updates still run.
+
+Sales Invoice and Journal Entry (since v1.875.1) keep ERPNext's own order. Their specs are one
+`{"tab": ...}` or `{"section": ...}` per block, in the JSON's order. Wherever a Custom Field sits,
+the block is listed field by field instead. After an upgrade, new fields in a macro block come in
+on their own. In a block listed field by field, lint 1 names them; put each where the new
+release's JSON has it.
+
 ## Spec files (`specs/*.json`)
 
 ```jsonc
