@@ -462,5 +462,61 @@
    "hidden": 0,
    "reqd": 0
   }
+ ],
+ "Sales Invoice": [
+  {
+   "fieldname": "custom_stripe_payment_status",
+   "fieldtype": "Select",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_stripe_payment_link",
+   "fieldtype": "Small Text",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_dunning_state",
+   "fieldtype": "Select",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_dunning_attempts",
+   "fieldtype": "Int",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_dunning_next_retry",
+   "fieldtype": "Date",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_dunning_opened_on",
+   "fieldtype": "Date",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_dunning_last_attempt",
+   "fieldtype": "Datetime",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_dunning_last_error",
+   "fieldtype": "Small Text",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "exempt_from_sales_tax",
+   "fieldtype": "Check",
+   "hidden": 0,
+   "reqd": 0
+  }
  ]
 }

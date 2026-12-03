@@ -1,11 +1,11 @@
 """Bench-free guard: every custom field on a generator-owned form is in that form's field_order.
 
 The seven procurement forms (Item, Material Request, Purchase Order, Purchase Receipt, Purchase
-Invoice, Supplier Quotation, Request for Quotation) take their field order from a
-``<DocType>-main-field_order`` Property Setter that ``scripts/layout/generate_field_order.py``
-writes from ``scripts/layout/specs/*.json``. A custom field added later and left out of that
-array is not lost: v16 places it by its ``insert_after``. But a **Section Break** placed that way
-lands in the middle of whatever section it follows, and every field after it, up to the next
+Invoice, Supplier Quotation, Request for Quotation), and since v1.875.2 Sales Invoice and Journal
+Entry, take their field order from a ``<DocType>-main-field_order`` Property Setter that
+``scripts/layout/generate_field_order.py`` writes from ``scripts/layout/specs/*.json``. A custom
+field added later and left out of that array is not lost: v16 places it by its ``insert_after``.
+But a **Section Break** placed that way lands in the middle of whatever section it follows, and every field after it, up to the next
 break, renders under the new heading. On prod's Item form (found 2026-10-14, fixed in v1.682.0) Default UOM, Image,
 Disabled, Maintain Stock and the fixed-asset ticks sat under "Maintenance Billing", because the
 Safety Data and Maintenance Billing sections (inserted after Item Group) never reached the array.
@@ -15,11 +15,11 @@ failed; the forms just read wrong.
 
 This suite fails the build when that can happen again:
 
-* every Custom Field in ``fixtures/custom_field.json`` on one of the seven doctypes is in its
+* every Custom Field in ``fixtures/custom_field.json`` on one of these doctypes is in its
   field_order array and placed explicitly in its spec (the generator never pulls custom fields in
   by macro);
 * every field in ``scripts/layout/code_owned_fields.json`` is too;
-* every field the app creates in code with ``create_custom_fields`` on one of the seven doctypes
+* every field the app creates in code with ``create_custom_fields`` on one of these doctypes
   (the aquatic-equipment block on Item, the approval stamp on Purchase Order, the store-run fields
   on Purchase Receipt) is registered in ``code_owned_fields.json``. Field names are read from the
   source with ``ast``: a string literal, a module-level string constant, or a ``field_definition()``
@@ -162,16 +162,18 @@ class TestLayoutFieldOrderCoverage(unittest.TestCase):
 		cls.custom_fields = _load(APP / "fixtures" / "custom_field.json")
 		cls.registry = _load(LAYOUT / "code_owned_fields.json")
 
-	def test_the_seven_procurement_forms_are_covered(self):
+	def test_the_generator_owned_forms_are_covered(self):
 		self.assertEqual(
 			self.doctypes,
 			[
 				"Item",
+				"Journal Entry",
 				"Material Request",
 				"Purchase Invoice",
 				"Purchase Order",
 				"Purchase Receipt",
 				"Request for Quotation",
+				"Sales Invoice",
 				"Supplier Quotation",
 			],
 		)

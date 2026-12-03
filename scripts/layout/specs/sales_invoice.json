@@ -1,0 +1,155 @@
+{
+ "doctype": "Sales Invoice",
+ "reqd_after_first_tab_ok": [
+  "debit_to"
+ ],
+ "layout": [
+  "customer_section",
+  "company",
+  "company_tax_id",
+  "naming_series",
+  "customer",
+  "custom_maintenance_record",
+  "customer_name",
+  "tax_id",
+  "column_break1",
+  "posting_date",
+  "posting_time",
+  "set_posting_time",
+  "due_date",
+  "column_break_14",
+  "is_pos",
+  "pos_profile",
+  "is_consolidated",
+  "is_return",
+  "return_against",
+  "update_outstanding_for_self",
+  "update_billed_amount_in_sales_order",
+  "update_billed_amount_in_delivery_note",
+  "is_debit_note",
+  "apply_tds",
+  "amended_from",
+  "is_created_using_pos",
+  "pos_closing_entry",
+  "has_subcontracted",
+  "accounting_dimensions_section",
+  "cost_center",
+  "dimension_col_break",
+  "project",
+  "custom_rental_booking",
+  "custom_rental_invoice_kind",
+  "custom_pay_application",
+  {
+   "section": "currency_and_price_list"
+  },
+  {
+   "section": "items_section"
+  },
+  {
+   "section": "section_break_42"
+  },
+  {
+   "section": "section_break_30"
+  },
+  "taxes_section",
+  "exempt_from_sales_tax",
+  "tax_category",
+  "taxes_and_charges",
+  "column_break_38",
+  "shipping_rule",
+  "column_break_55",
+  "incoterm",
+  "named_place",
+  {
+   "section": "section_break_40"
+  },
+  {
+   "section": "section_break_43"
+  },
+  {
+   "section": "totals_section"
+  },
+  {
+   "section": "base_totals_section"
+  },
+  {
+   "section": "section_break_pxwz"
+  },
+  {
+   "section": "section_tax_withholding_entry"
+  },
+  {
+   "section": "additional_discount_section"
+  },
+  {
+   "section": "sec_tax_breakup"
+  },
+  {
+   "section": "pricing_rule_details"
+  },
+  {
+   "section": "packing_list"
+  },
+  {
+   "section": "time_sheet_list"
+  },
+  {
+   "section": "section_break_104"
+  },
+  {
+   "tab": "payments_tab"
+  },
+  {
+   "tab": "contact_and_address_tab"
+  },
+  {
+   "tab": "terms_tab"
+  },
+  "more_info_tab",
+  {
+   "section": "customer_po_details"
+  },
+  {
+   "section": "more_info"
+  },
+  {
+   "section": "commission_section"
+  },
+  {
+   "section": "sales_team_section"
+  },
+  {
+   "section": "edit_printing_settings"
+  },
+  {
+   "section": "subscription_section"
+  },
+  {
+   "section": "automation_section"
+  },
+  {
+   "section": "utm_analytics_section"
+  },
+  "more_information",
+  "status",
+  "custom_stripe_payment_status",
+  "custom_stripe_payment_link",
+  "custom_dunning_state",
+  "custom_dunning_attempts",
+  "custom_dunning_next_retry",
+  "custom_dunning_opened_on",
+  "custom_dunning_last_attempt",
+  "custom_dunning_last_error",
+  "remarks",
+  "customer_group",
+  "title",
+  "column_break_imbx",
+  "is_internal_customer",
+  "represents_company",
+  "inter_company_invoice_reference",
+  "is_discounted",
+  "connections_tab",
+  "custom_comments",
+  "custom_comments_field"
+ ]
+}
