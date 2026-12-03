@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.876.1] - 2026-12-03
+
+### Fixed
+- **The 1.875.0 note on the Payment Entry type was wrong: a new entry still opens as Receive.**
+  1.875.0 dropped a Receive default for `payment_type` in review, and its CHANGELOG entry and the
+  finance-forms README said the type would then start blank. They also said an import or API
+  insert that left it out would fail. Neither is true, so dropping the default changed nothing.
+  The README section "Collapsed, and why nothing is defaulted" in `accounting_intake/README.md`
+  is corrected. Docs only; no behavior changes.
+  - **Cause.** frappe gives a Select field with no `default` its first option, and ERPNext lists
+    Receive first. frappe 16.61 does this in `get_static_default_value`
+    (`frappe/model/create_new.py`) and in the matching branch of `create_new.js`. That reaches
+    the Desk form, an API insert (`Document._set_defaults`) and Data Import (whose importer
+    builds rows with `frappe.new_doc`).
+  - **Found in the browser on TEST** at v1.875.3 on 2026-12-03, during the post-merge check of the
+    finance forms.
+  - **Not changed.** Making people choose a type would take a blank first line in `payment_type`'s
+    options, so the required field refuses an entry with no type. That is a decision for later,
+    noted in the README.
+
 ## [1.876.0] - 2026-12-03
 
 ### Changed
@@ -304,11 +324,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     release, those columns no longer match. The importer skips them with a warning unless someone
     maps each one by hand, so download a fresh template. A template whose headers are field names
     (`posting_date`) is unaffected.
-  - **No default for the Payment Entry type.** Every existing Payment Entry is a receipt, but only
-    because supplier payments still go through QuickBooks. A Receive default would record a
-    supplier payment as a receipt for anyone who doesn't change it after January 1. It would also
-    quietly turn an import or API insert that leaves `payment_type` out into a receipt, when today
-    that fails. The guided "record a payment" flow (phase 2) will set the type from the task.
+  - **No default for the Payment Entry type.** (Corrected in 1.876.1: a new entry still opens as
+    Receive, frappe's first-option fallback for a Select field.) Every existing Payment Entry is a
+    receipt, but only because supplier payments still go through QuickBooks. A Receive default
+    would record a supplier payment as a receipt for anyone who doesn't change it after January 1.
+    It would also quietly turn an import or API insert that leaves `payment_type` out into a
+    receipt, when today that fails. The guided "record a payment" flow (phase 2) will set the type
+    from the task.
   - **Defaults not added.** Company, currency and naming series already hold one value on every
     document, filled from the company's defaults.
 - **Some fields stay visible on purpose.**
