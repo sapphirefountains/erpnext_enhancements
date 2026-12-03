@@ -3183,7 +3183,8 @@ class TestContracts(unittest.TestCase):
 		# the page did not read would open the list instead, with no error.
 		form = _strip_js_comments(_read(os.path.join(APP_DIR, "public", "js", "travel_trip.js")))
 		self.assertIn("frappe.set_route('plan-a-trip', { copy: frm.doc.name });", form)
-		self.assertIn("frm.add_custom_button(__('Copy trip'), () => copy_trip(frm));", form)
+		# Under Create since v1.876.0: at most two buttons in a form's page head.
+		self.assertIn("frm.add_custom_button(__('Copy trip'), () => copy_trip(frm), __('Create'));", form)
 		# ...for a saved trip only: after refresh's return for a new one.
 		refresh = re.search(r"\n\trefresh\(frm\) \{(.*?)\n\t\},\n", form, re.S).group(1)
 		self.assertLess(refresh.index("if (frm.is_new()) return;"), refresh.index("__('Copy trip')"))

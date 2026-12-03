@@ -207,7 +207,7 @@ function add_availability_button(frm) {
 			.then(({ message }) => show_availability(frm, message));
 	});
 	if (frm.doc.rental_package) {
-		frm.add_custom_button(__("Apply Package"), () => apply_package(frm));
+		frm.add_custom_button(__("Apply Package"), () => apply_package(frm), __("Actions"));
 	}
 }
 

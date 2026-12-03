@@ -96,11 +96,11 @@ frappe.ui.form.on("Time Off Request", {
 			frm.add_custom_button(__("Approve"), () => frm.trigger("ee_approve")).addClass(
 				"btn-primary"
 			);
-			frm.add_custom_button(__("Decline"), () => frm.trigger("ee_decline"));
+			frm.add_custom_button(__("Decline"), () => frm.trigger("ee_decline"), __("Actions"));
 		}
 
 		if (["Draft", "Requested", "Approved"].includes(doc.status) && (mine || decider)) {
-			frm.add_custom_button(__("Cancel request"), () => frm.trigger("ee_cancel"));
+			frm.add_custom_button(__("Cancel request"), () => frm.trigger("ee_cancel"), __("Actions"));
 		}
 	},
 

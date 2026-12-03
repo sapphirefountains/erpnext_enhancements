@@ -77,7 +77,7 @@ frappe.ui.form.on("Tier Review", {
 			frm.add_custom_button(__("Promote"), () => frm.trigger("ee_promote")).addClass(
 				"btn-primary"
 			);
-			frm.add_custom_button(__("Not yet"), () => frm.trigger("ee_not_yet"));
+			frm.add_custom_button(__("Not yet"), () => frm.trigger("ee_not_yet"), __("Actions"));
 		}
 
 		if (doc.status === "Decided" && doc.decision === "Promote" && !doc.applied_on && decider && !mine) {
@@ -87,7 +87,7 @@ frappe.ui.form.on("Tier Review", {
 		}
 
 		if (!doc.applied_on && doc.status !== "Canceled" && (mine || decider)) {
-			frm.add_custom_button(__("Cancel review"), () => frm.trigger("ee_cancel"));
+			frm.add_custom_button(__("Cancel review"), () => frm.trigger("ee_cancel"), __("Actions"));
 		}
 	},
 

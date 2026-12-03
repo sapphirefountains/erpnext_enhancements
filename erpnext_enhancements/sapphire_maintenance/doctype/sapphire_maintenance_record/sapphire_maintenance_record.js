@@ -117,7 +117,7 @@ function ee_setup_dictation(frm) {
 			frm._ee_recognition = null;
 		};
 		recognition.start();
-	});
+	}, __("Tools"));
 }
 
 // Tiny inline SVG sparkline for the dashboard chemistry trends.

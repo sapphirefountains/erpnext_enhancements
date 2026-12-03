@@ -15,13 +15,13 @@ frappe.ui.form.on("Calendar Cutover Item", {
 		if (status !== "Applied") {
 			if (status !== "Approved") frm.add_custom_button(__("Approve"), () => cci_set_status(frm, "Approved"));
 			if (status !== "Ignored") frm.add_custom_button(__("Ignore"), () => cci_set_status(frm, "Ignored"));
-			if (status !== "Pending") frm.add_custom_button(__("Back to Pending"), () => cci_set_status(frm, "Pending"));
+			if (status !== "Pending") frm.add_custom_button(__("Back to Pending"), () => cci_set_status(frm, "Pending"), __("Actions"));
 		}
 		const link = frm.doc.html_link || "";
 		if (CCI_GOOGLE.some((prefix) => link.startsWith(prefix))) {
-			frm.add_custom_button(__("Open in Google Calendar"), () => window.open(link, "_blank", "noopener"));
+			frm.add_custom_button(__("Open in Google Calendar"), () => window.open(link, "_blank", "noopener"), __("View"));
 		}
-		frm.add_custom_button(__("All cutover items"), () => frappe.set_route("List", "Calendar Cutover Item"));
+		frm.add_custom_button(__("All cutover items"), () => frappe.set_route("List", "Calendar Cutover Item"), __("View"));
 	},
 });
 

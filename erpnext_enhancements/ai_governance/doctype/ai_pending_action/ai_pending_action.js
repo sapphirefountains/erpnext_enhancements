@@ -71,7 +71,7 @@ frappe.ui.form.on("AI Pending Action", {
 		// sealed. reveal_sealed returns them to the two people allowed to decide.
 		const sealed = Boolean(frm.doc.sealed_arguments);
 		if (sealed) {
-			frm.add_custom_button(__("Show Hidden Values"), () => show_hidden_values(frm));
+			frm.add_custom_button(__("Show Hidden Values"), () => show_hidden_values(frm), __("View"));
 		}
 
 		frm.add_custom_button(__("Confirm & Execute"), () => {

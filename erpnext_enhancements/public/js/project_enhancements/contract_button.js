@@ -188,7 +188,7 @@
 	frappe.ui.form.on("Customer", {
 		refresh(frm) {
 			if (frm.is_new()) return;
-			frm.add_custom_button(__("Contract"), () => on_press(frm));
+			frm.add_custom_button(__("Contract"), () => on_press(frm), __("View"));
 		},
 	});
 })();

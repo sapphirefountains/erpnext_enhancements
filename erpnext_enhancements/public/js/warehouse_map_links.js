@@ -16,7 +16,7 @@
 		refresh(frm) {
 			if (frm.is_new() || !frm.doc.is_stock_item || !frappe.boot.ee_warehouse_map) return;
 			if (!ROLES.some((role) => frappe.user.has_role(role))) return;
-			frm.add_custom_button(__("Show on map"), () => frappe.set_route("warehouse-map", { item: frm.doc.name }));
+			frm.add_custom_button(__("Show on map"), () => frappe.set_route("warehouse-map", { item: frm.doc.name }), __("View"));
 		},
 	});
 })();

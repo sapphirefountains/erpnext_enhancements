@@ -54,11 +54,11 @@ frappe.ui.form.on("Platform Update", {
 					__(
 						"Never install this release automatically? A newer release gets its own record."
 					)
-				)
+				), __("Actions")
 			);
 		}
 		if (doc.build_url && doc.build_url.startsWith("https://console.cloud.google.com/")) {
-			frm.add_custom_button(__("Build Log"), () => window.open(doc.build_url, "_blank", "noopener"));
+			frm.add_custom_button(__("Build Log"), () => window.open(doc.build_url, "_blank", "noopener"), __("View"));
 		}
 
 		if (doc.status === "Waiting for Approval" && doc.hold_reason) {

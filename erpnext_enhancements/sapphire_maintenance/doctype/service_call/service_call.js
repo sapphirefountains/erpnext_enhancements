@@ -81,7 +81,7 @@ function ee_svc_buttons(frm) {
 	if (doc.opportunity) frm.add_custom_button(__("Opportunity"), () => frappe.set_route("Form", "Opportunity", doc.opportunity), __("View"));
 	if (doc.sales_invoice) frm.add_custom_button(__("Sales Invoice"), () => frappe.set_route("Form", "Sales Invoice", doc.sales_invoice), __("View"));
 	if (!["Done", "Invoiced", "Canceled"].includes(doc.status)) {
-		frm.add_custom_button(__("Cancel Service Call"), () => ee_svc_cancel(frm), null);
+		frm.add_custom_button(__("Cancel Service Call"), () => ee_svc_cancel(frm), __("Actions"));
 	}
 }
 

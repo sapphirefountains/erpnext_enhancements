@@ -409,7 +409,7 @@ frappe.ui.form.on('Travel Trip', {
 		);
 		frm.add_custom_button(__('View as'), () => open_trip_view_as(frm), __('Trip views'));
 		// A saved trip only (refresh returns above for a new one): the copy screen reads it by name.
-		frm.add_custom_button(__('Copy trip'), () => copy_trip(frm));
+		frm.add_custom_button(__('Copy trip'), () => copy_trip(frm), __('Create'));
 
 		// HRMS is optional: the Expense Claim / Employee Advance / Vehicle Log
 		// actions need its doctypes (api.py also guards them). Hide the buttons
@@ -430,8 +430,10 @@ frappe.ui.form.on('Travel Trip', {
 		frm.add_custom_button(__('Send Itinerary'), () => send_itinerary(frm));
 
 		if (frm.doc.status === 'Closed') {
-			frm.add_custom_button(__('Reopen Trip'), () =>
-				call_and_reload(frm, 'reopen_trip', { trip: frm.doc.name }, () => __('Trip reopened'))
+			frm.add_custom_button(
+				__('Reopen Trip'),
+				() => call_and_reload(frm, 'reopen_trip', { trip: frm.doc.name }, () => __('Trip reopened')),
+				__('Actions')
 			);
 		}
 	},

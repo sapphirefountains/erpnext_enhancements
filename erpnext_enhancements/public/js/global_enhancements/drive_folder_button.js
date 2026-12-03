@@ -16,15 +16,16 @@
  * on click would cost a network round-trip before every open.
  */
 (function () {
-	// Toolbar placement per doctype. Project's toolbar is crowded and ERPNext gives
-	// it a native "View" group (Gantt Chart / Kanban Board), so the button folds in
-	// there. Customer and Opportunity have no such group: putting it in one would
-	// mint a dropdown holding a single item, which costs a click and reads worse
-	// than the plain button it replaced. They keep it top-level.
+	// Toolbar placement per doctype: under View on all three (v1.876.0). Until then Customer
+	// and Opportunity kept it top-level, because a group there would have held only this
+	// button. Nik asked for at most two buttons in a form's page head (2026-12-03), and
+	// those two toolbars had four and five. Customer has ERPNext's own View group
+	// (Accounts Receivable, Accounting Ledger); on Opportunity it joins the Estimates entry.
+	// Past two items, form_toolbar.js folds the rest anyway.
 	const DOCTYPE_GROUPS = {
 		Project: "View",
-		Customer: null,
-		Opportunity: null,
+		Customer: "View",
+		Opportunity: "View",
 	};
 	Object.entries(DOCTYPE_GROUPS).forEach(([doctype, group]) => {
 		frappe.ui.form.on(doctype, {
@@ -44,7 +45,7 @@
 				frm.add_custom_button(
 					missing ? __("Drive Folder Missing") : __("Open Drive Folder"),
 					() => actions.open_drive_folder(folder_id, missing),
-					group ? __(group) : undefined
+					__(group)
 				);
 			},
 		});

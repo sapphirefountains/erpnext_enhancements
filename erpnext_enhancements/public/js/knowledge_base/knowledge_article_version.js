@@ -67,10 +67,10 @@ frappe.ui.form.on("Knowledge Article Version", {
 			frm.add_custom_button(__("Approve and Publish"), () => kb_approve(frm)).addClass("btn-primary");
 		}
 		if (can.has("request_changes")) {
-			frm.add_custom_button(__("Request Changes"), () => kb_request_changes(frm));
+			frm.add_custom_button(__("Request Changes"), () => kb_request_changes(frm), __("Actions"));
 		}
 		if (can.has("review_diff")) {
-			frm.add_custom_button(__("View Changes"), () => kb_show_diff(frm));
+			frm.add_custom_button(__("View Changes"), () => kb_show_diff(frm), __("View"));
 		}
 		if (can.has("withdraw")) {
 			frm.add_custom_button(__("Withdraw"), () => kb_withdraw(frm), __("Actions"));
@@ -79,14 +79,16 @@ frappe.ui.form.on("Knowledge Article Version", {
 			frm.add_custom_button(__("Discard"), () => kb_discard(frm), __("Actions"));
 		}
 		if (frm.doc.article) {
-			frm.add_custom_button(__("Open Article {0}", [frm.doc.article]), () =>
-				frappe.set_route("Form", "Knowledge Article", frm.doc.article)
+			frm.add_custom_button(
+				__("Open Article {0}", [frm.doc.article]),
+				() => frappe.set_route("Form", "Knowledge Article", frm.doc.article),
+				__("View")
 			);
 		}
 		// can_print_doc, not can_print: a version is submittable, and v16 refuses to print a draft
 		// when Print Settings says so (model.js can_print_doc), which would open an error page.
 		if (frappe.model.can_print_doc(frm)) {
-			frm.add_custom_button(__("Preview"), () => kb_preview(frm));
+			frm.add_custom_button(__("Preview"), () => kb_preview(frm), __("View"));
 		}
 	},
 

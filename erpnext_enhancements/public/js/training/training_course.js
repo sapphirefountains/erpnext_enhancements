@@ -91,14 +91,18 @@ function backfill_rule_doctypes(frm) {
 function render_actions(frm, draft, is_manager) {
 	frm.clear_custom_buttons();
 
+	// v1.876.0: the draft's own doors sit under a Draft dropdown, so the page head shows at most
+	// two buttons (Edit Visually, and Publish for a manager). See form_toolbar.js.
 	if (!draft) {
-		frm.add_custom_button(__("New Draft Version"), () => new_draft(frm));
+		frm.add_custom_button(__("New Draft Version"), () => new_draft(frm), __("Draft"));
 	} else {
-		frm.add_custom_button(__("Open Draft {0}", [`V${draft.version_number}`]), () =>
-			frappe.set_route("Form", "Training Course Version", draft.name)
+		frm.add_custom_button(
+			__("Open Draft {0}", [`V${draft.version_number}`]),
+			() => frappe.set_route("Form", "Training Course Version", draft.name),
+			__("Draft")
 		);
 		if (!draft.submitted_for_review) {
-			frm.add_custom_button(__("Send For Review"), () => submit_for_review(frm, draft));
+			frm.add_custom_button(__("Send For Review"), () => submit_for_review(frm, draft), __("Draft"));
 		}
 		if (is_manager) {
 			frm.add_custom_button(__("Publish"), () => publish(frm, draft)).addClass("btn-primary");
@@ -148,7 +152,7 @@ function add_triton_authoring_button(frm) {
 				"I'd like to author a new training course. Ask me what it should cover and any specifics, then draft it with draft_course_spec; once I'm happy, create it with author_training_course. It will be created as an unpublished draft for me to review before publishing."
 			)
 		);
-	});
+	}, __("Create"));
 }
 
 function open_canvas(frm) {

@@ -7,6 +7,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.876.0] - 2026-12-03
+
+### Changed
+- **A form shows at most two buttons in its top-right button area.** Nik, 2026-12-03: "On
+  Accounts and other DocTypes there are a lot of buttons in the top right corner. They need to be
+  condensed and only have 2 buttons max." Accounts (Customer) showed eight there: ERPNext's View,
+  Create and Actions dropdowns, this app's Stripe dropdown, and four loose buttons from this app
+  (Send SMS, Call via Triton, Open Drive Folder, Contract). It now shows **Create** and one
+  **Actions** dropdown.
+  - **What counts.** Only the form's custom-button strip, frappe's `page.inner_toolbar`
+    (`.custom-actions`). Each loose `frm.add_custom_button` is one item there, and each group is
+    one dropdown. Save / Submit, the "..." menu, the print icon and a Workflow's own Actions
+    button sit beside the strip. They are frappe's chrome and are not counted.
+  - **How it folds** (`public/js/global_enhancements/form_toolbar.js`, in the main bundle). When
+    more than two items show, one stays and the rest go into one dropdown, called "Actions", or
+    "More" when a Workflow already shows an Actions button.
+    - The one that stays is the form's pick in `KEEP` (Create on most sales and buying forms;
+      Open in Planner on Project; Receive Items on Purchase Order; Create Opportunity on Lead;
+      Find suppliers on Item; Call via Triton on Contact; Reply on Communication; Stock Scan on
+      Warehouse; Publish on Training Course). Otherwise it's a button the form styled primary,
+      then the first loose button, then the first item. **The picks are judgment calls**, made
+      from what each form exists to do. They're one line each to change.
+    - In the dropdown the folded loose buttons come first, with the items of a folded group of the
+      same name. Each other folded group follows under its own heading (View, Stripe, Status...).
+    - It runs after every change to the strip, through a MutationObserver, so buttons a form adds
+      late, after a server call, are folded too. A pass over a strip that is already folded
+      changes nothing, so the observer cannot loop.
+  - **Nothing is removed, so no capability is lost.** A folded item is only hidden, by a class,
+    and each dropdown row clicks the hidden original. Its handler, permission checks, conditions
+    and frappe's busy state all run as before, and a disabled or busy button gives a disabled
+    row. frappe's own calls on the original keep working too: `frm.remove_custom_button`,
+    `change_custom_button_type`, `set_inner_btn_group_as_primary`. The dropdown is rebuilt from
+    the originals each time it opens.
+  - **Phones don't change.** frappe hides the strip on small screens and lists the same buttons
+    in the "..." menu, which this leaves alone.
+  - **Fails safe.** If a frappe upgrade changes the strip's markup or removes
+    `frappe.ui.Dropdown`, nothing folds and the strip looks as it did before.
+- **This app's form scripts add at most two loose buttons each**, whether or not the fold runs.
+  48 `add_custom_button` calls in 29 files gained a group. Each kept its label, handler and
+  conditions. The groups are Create, View, Actions, Tools and, on Training Course, Draft.
+  - Contract and Open Drive Folder on Accounts, and Open Drive Folder on Opportunity, went under
+    View. Those two forms had kept the Drive button loose to avoid a one-item dropdown; both
+    already have a View group now.
+  - Copy trip on Travel Trip went under Create. Find suppliers on Purchase Order went under
+    Tools. Show on map on Item, and the transcript and communication links on Call Log, went
+    under View.
+  - Cancel, Decline, Reject, Skip, Abandon, Disconnect and similar went under Actions. That
+    covers Service Call, Time Off Request, Tier Review, Social Post, Social Publish Job,
+    Confined Space Entry Permit, Platform Update, Document Intake and QuickBooks Online Settings.
+  - The calls that frappe drives as busy while their promise is pending still return that
+    promise, so the busy state is unchanged.
+
+### Added
+- **`scripts/test_form_toolbar.mjs`**, a new bench-free node step in CI ("Form toolbars show at
+  most two buttons"). It has two halves.
+  - **Static.** It reads every form script (each `doctype_js` in `hooks.py` and each
+    `doctype/<x>/<x>.js`) and fails when one adds more than two loose custom buttons to a form.
+    A call counts as loose when its group is missing, null, undefined, empty or might be any of
+    those. Buttons on mutually exclusive branches count once, through a short reviewed
+    allowlist (`ONE_OF`: Tier Review, Service Call, Project Contract). Labels computed at
+    runtime are named in `DYNAMIC`.
+  - **Runtime.** It runs the real `form_toolbar.js` in `vm` against stand-ins for frappe's strip.
+    It checks the Accounts fold, that every dropdown row reaches its original button, the
+    idempotent second pass, that a fold undoes itself, disabled and busy rows, the "More" label
+    beside a Workflow, that nothing folds without `frappe.ui.Dropdown`, and that every `KEEP`
+    label exists on its form.
+- Three older tests pinned the loose calls that moved (`test_contract_renames`,
+  `test_project_toolbar`, `test_travel_planner`). They now expect the group.
+
+### Notes
+- **Not yet verified in a browser.** The fold has been checked only by the node test, against
+  stand-ins built from frappe 16.61.0's `page.js` and `dropdown.js`. Before this is merged,
+  look at Accounts, Sales Order, Purchase Order and Project on TEST.
+
 ## [1.875.1] - 2026-12-03
 
 ### Changed

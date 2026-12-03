@@ -76,7 +76,7 @@ function add_review_buttons(frm) {
 				__("Reject Document"),
 				__("Reject"),
 			);
-		});
+		}, __("Actions"));
 	}
 
 	if (["Failed", "Needs Review", "Needs Item Review"].includes(status)) {
@@ -84,7 +84,7 @@ function add_review_buttons(frm) {
 			call(frm, "reprocess", {}, () => {
 				frappe.show_alert({ message: __("Re-extraction queued"), indicator: "blue" }, 5);
 			});
-		});
+		}, __("Actions"));
 	}
 }
 

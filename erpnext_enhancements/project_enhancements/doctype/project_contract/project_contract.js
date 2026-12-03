@@ -173,13 +173,16 @@ frappe.ui.form.on("Project Contract", {
 		// where the language comes from. Printing lives inside the dialog,
 		// offered once there is a saved document to print.
 		if (frm.doc.contract_template) {
-			frm.add_custom_button(__("Preview Contract"), () =>
-				erpnext_enhancements.contract_viewer.open({
-					doc: frm.doc,
-					template_key: frm.doc.template_key,
-					print_name: frm.is_new() ? null : frm.doc.name,
-					title: __("Preview — {0}", [frm.doc.title || frm.doc.name]),
-				})
+			frm.add_custom_button(
+				__("Preview Contract"),
+				() =>
+					erpnext_enhancements.contract_viewer.open({
+						doc: frm.doc,
+						template_key: frm.doc.template_key,
+						print_name: frm.is_new() ? null : frm.doc.name,
+						title: __("Preview — {0}", [frm.doc.title || frm.doc.name]),
+					}),
+				__("View")
 			);
 		}
 
@@ -220,7 +223,7 @@ frappe.ui.form.on("Project Contract", {
 				} else {
 					ee_pull_scope(frm);
 				}
-			});
+			}, __("Actions"));
 		}
 	},
 

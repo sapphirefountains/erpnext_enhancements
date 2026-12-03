@@ -56,7 +56,7 @@ frappe.ui.form.on("Project Folder Google Drive Settings", {
 					});
 				}
 			);
-		});
+		}, __("Actions"));
 
 		frm.add_custom_button(__("Check Drive Links"), () => {
 			frappe.call({
@@ -67,7 +67,7 @@ frappe.ui.form.on("Project Folder Google Drive Settings", {
 					indicator: "green",
 				});
 			});
-		});
+		}, __("Actions"));
 
 		// The reviewed, fuzzy-matched alternative to the blind backfill above.
 		frm.add_custom_button(__("Drive Link Manager"), () => {

@@ -35,7 +35,7 @@ frappe.ui.form.on("Knowledge Article", {
 		kb_article_intro(frm, kb);
 		kb_draw_document(frm, kb);
 		if (frappe.model.can_print(frm.doctype, frm)) {
-			frm.add_custom_button(__("Print / PDF"), () => frm.print_doc());
+			frm.add_custom_button(__("Print / PDF"), () => frm.print_doc(), __("View"));
 		}
 
 		if (can.has("start_revision")) {
