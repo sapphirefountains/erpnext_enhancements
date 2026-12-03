@@ -23,7 +23,10 @@ Native **Property Setter** (hidden, reqd, in_list_view, default properties) — 
 - Accountant re-walkthrough sign-off: each target form shows only agreed fields.
 
 ## Rollback
-Remove the entries from the fixture JSON and redeploy; Property Setters are non-destructive (fields reappear).
+Set each entry's `value` back (`"0"` for `hidden`, the old text for `label`) and redeploy; Property Setters are non-destructive (fields reappear). Removing an entry from the fixture JSON does **not** remove it from the site (fixture sync only creates and updates; see `fixtures/README.md`).
+
+## Progress
+- **2026-12-03, v1.875.0 — first pass (Simpler financials P1).** Sales Invoice, Purchase Invoice, Payment Entry and Journal Entry, plus their line tables: 149 hidden fields, 23 plain labels, 1 collapsed section (the Payment Entry type default was dropped in review). Every hide was checked empty-or-default on all prod documents first. The list, evidence and counts are in `accounting_intake/README.md` ("The finance forms"); `tests/test_finance_form_trims.py` guards it. Quotation, Sales Order and Purchase Order are not done yet, and neither is the accountant walkthrough sign-off (Lisa, Dec 9 on TEST).
 
 ## Explicitly NOT in this work item
 Custom Fields (none needed here); DocType JSON edits; hiding anything on custom-app doctypes; print formats (WI-020).

@@ -462,6 +462,14 @@ jobs:
       # insert_after on the tab agreeing with the array. Reads fixtures only, no frappe stub.
       - name: Project Budget tab layout (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_project_budget_tab_layout -v
+      # Finance form trims (v1.875.0): Sales/Purchase Invoice, Payment Entry and Journal Entry hide
+      # the ERPNext features Sapphire never used. A hidden field is still saved, so three hides are
+      # traps: a required field with no default (or a mandatory_depends_on) makes the form
+      # unsaveable; a field this app's code writes becomes a value nobody can see or fix; and a
+      # setter ERPNext's settings own gets taken over. Checks against a 16.61.0 snapshot and the
+      # app's own source; no frappe stub.
+      - name: Finance form trims (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_finance_form_trims -v
       # Project ID mirror (v1.816.2): project.js shows the name in custom_project_id on every refresh.
       # It used to use frm.set_value, which dirties the form whenever the stored value differs, so
       # Projects opened as "Not Saved" and a reload asked "Leave site?". Runs the real script under
