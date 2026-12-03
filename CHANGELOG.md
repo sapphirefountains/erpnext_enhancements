@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.875.1] - 2026-12-03
+## [1.875.2] - 2026-12-03
 
 ### Fixed
 - **Sales Invoice and Journal Entry sections hold their own fields again.** Both forms take their
@@ -61,6 +61,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   section; neither is required) are listed in `accounting_intake/README.md`.
 - `test_layout_field_order_coverage` now covers nine generator-owned forms, adding Sales Invoice and
   Journal Entry.
+
+## [1.875.1] - 2026-12-03
+
+### Changed
+
+- **The website commerce plan gains a Google Shopping, free listings and ads section** (docs only,
+  `docs/website-commerce/plan.md` section 11; Sources becomes section 12). Nikolas shared an outside
+  research guide on running Google Shopping and ads for the Stillwater E-Stop and asked for it to
+  be folded into the store plan ("Yes, fold it in"). The section keeps the 2026-11-30 picks,
+  including D11 (free listings first, Shopping ads only after a month of clean listings, ad spend
+  is his call), with one amendment, below.
+  - **D9 amended (2026-12-03, D9 + restocking fee).** The live Return Policy page charges a 10%
+    restocking fee that D9 did not have. Nikolas: "Keep the 10% fee". Returns stay at 30 days, less
+    10%, and Merchant Center's return policy is set to match the page. The page still has to be made
+    indexable and linked in the footer.
+  - **Where the E-Stop page is today** (checked 2026-12-03 with signed-out GETs): no price and no
+    Add to Cart, a quote form, no Product or Offer structured data, the store's own entry priced at
+    0 and not purchasable, no shipping or warranty page, a return policy that is noindexed and not
+    in the footer, and a privacy policy silent on the Google tag and ads.
+  - **The order of steps:** the store live, then the policy pages, Merchant Center, free listings,
+    the Google Ads account, tracking, and paused campaigns.
+  - **The signup credit:** create the Google Ads account at Google's own signup page, never through
+    the Google for WooCommerce plugin, because Google gives one promotional credit per customer. A
+    new advertiser qualifies only when its first ad impression comes no more than 14 days before
+    the code is entered, so check past web vendors and the three tag containers for any earlier
+    account before signing up, and create the account only when ads are about to run. Expert mode
+    with no campaign, a US billing address, automatic payments. Google's own terms were checked on
+    2026-12-03; the guide's offer tiers, review times and bids are marked unverified.
+  - **The product feed from the ERPNext Item:** the Item code as the stable `id` (also the
+    WooCommerce SKU), brand Sapphire Fountains with our own `mpn` and no GTIN, and real weight and
+    size. Only fixed-price, stocked configurations go in Shopping; the rest go to the quote path.
+  - **Conversion tracking**, a later build: the quote form's GCLID stored on the Lead or
+    Opportunity, and an offline conversion uploaded through Google's Data Manager API when the
+    Sales Order is submitted.
 
 ## [1.875.0] - 2026-12-03
 

@@ -186,7 +186,7 @@ def field_order_gaps(standard, setter, custom):
 	frappe puts a standard field the setter leaves out right after its neighbour in the doctype
 	JSON, so a break an upgrade added swallows the fields that follow it in the setter. A name the
 	form lacks is a field an upgrade removed (``comments_tab``, ``campaign``, ``paid_loan`` were in
-	the hand-saved setters until v1.875.1); frappe drops it, but its presence means the setter was
+	the hand-saved setters until v1.875.2); frappe drops it, but its presence means the setter was
 	saved against another release.
 	"""
 	listed = set(setter)
@@ -595,7 +595,7 @@ class TestFinanceFormTrims(unittest.TestCase):
 		self.assertIn("reference_date under section_tax_withholding_entry (eval: doc.apply_tds)", problems)
 
 	def test_field_order_setters_list_every_standard_field(self):
-		"""v1.875.1: the hand-saved Sales Invoice and Journal Entry setters were snapshots of ERPNext
+		"""v1.875.2: the hand-saved Sales Invoice and Journal Entry setters were snapshots of ERPNext
 		v14 and v13. 16.61's new sections fell in after their old neighbours: Journal Entry's Total
 		Debit, Total Credit and Difference sat under "Auto Repeat", and Sales Invoice's In Words, Total
 		Advance and Outstanding Amount under "Totals (Company Currency)". After an ERPNext upgrade,
