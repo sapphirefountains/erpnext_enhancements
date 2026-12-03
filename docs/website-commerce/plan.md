@@ -893,6 +893,10 @@ Each has a recommendation first.
 - **D9** As recommended: 30 days, unused, in the original box; buyer pays return shipping unless
   defective; installed or special-order units are final sale; defects go through the 1-year
   warranty.
+  - **Amended 2026-12-03 (D9 + restocking fee):** Nik, on the conflict found in
+    [section 11.1](#111-where-the-e-stop-page-is-today): "Keep the 10% fee". A return within 30 days
+    is refunded less a 10% restocking fee, as the live Return Policy page already says. Merchant
+    Center's return policy is set to match: 30 days, 10% restocking fee.
 - **D14** The official Stripe plugin on Sapphire's own account: card, Apple Pay, Google Pay and
   Link. Klarna, Cash App Pay, Amazon Pay and ACH are off on the website (a bank debit takes days to
   clear, and the order would wait).
@@ -937,9 +941,9 @@ What Google's own pages say was checked on 2026-12-03 and is marked *(Google, ch
 is marked *(guide, unverified)*. For any signup offer, the Promotions page inside the account is
 the authority: Google tailors offers to the visitor and changes them often.
 
-Nothing here changes the picks in [section 10](#10-decisions-for-nik). In particular **D11 stands**:
-free listings first, Shopping ads only after a month of clean listings, ad spend is Nik's call,
-and UCP is not now.
+The picks in [section 10](#10-decisions-for-nik) stand, with one amendment: D9 now keeps the 10%
+restocking fee (Nik, 2026-12-03). In particular **D11 stands**: free listings first, Shopping ads
+only after a month of clean listings, ad spend is Nik's call, and UCP is not now.
 
 ### 11.1 Where the E-Stop page is today
 
@@ -958,9 +962,11 @@ Checked 2026-12-03 with signed-out GETs only:
   - `/privacy-policy/` and `/terms/` are linked in the footer.
   - There is no shipping page and no warranty page (both addresses answer 404).
   - The privacy policy does not mention the Google tag, analytics or advertising.
-- **The return policy conflicts with D9.** The page charges a 10% restocking fee on every return
-  and points to a "warranty policy" that has no page. D9 has no restocking fee. One of the two
-  changes before Merchant Center, which compares its own return settings with the page.
+- **The return policy and D9 disagreed on a restocking fee.** The page charges a 10% restocking
+  fee on every return; D9 had none. **Resolved 2026-12-03:** Nik kept the 10% fee, and D9 is
+  amended ([section 10](#10-decisions-for-nik)). Two things on the page still need fixing:
+  - It must be indexable and linked in the footer, because Merchant Center reads it.
+  - It points to a "warranty policy" that has no page yet.
 
 So Google can neither list nor advertise the E-Stop yet: free listings need a product that can
 actually be bought on the site ([section 3](#3-google-what-exists-what-it-needs-and-what-fits)).
@@ -971,7 +977,7 @@ actually be bought on the site ([section 3](#3-google-what-exists-what-it-needs-
    price and Add to Cart, the Stripe checkout works, and shipping cost appears before the last step.
 2. **Policy pages**, all linked in the footer:
    - Shipping;
-   - Returns & Refunds (D9);
+   - Returns & Refunds: 30 days with the 10% restocking fee (D9 as amended), made indexable;
    - Warranty (the one-year warranty);
    - Terms, Privacy and Contact.
    The privacy policy also gets updated for the Google tag, ads and conversion data.
@@ -979,7 +985,7 @@ actually be bought on the site ([section 3](#3-google-what-exists-what-it-needs-
    - Business details exactly as in the site footer.
    - The domain verified and claimed. Claiming fails if another account already claimed it.
    - A US shipping service that matches checkout.
-   - A return policy that matches the Returns page.
+   - A return policy that matches the Returns page: 30 days, 10% restocking fee.
    - Tax left to the checkout. Google does not require it in the US
      ([section 3](#3-google-what-exists-what-it-needs-and-what-fits)).
 4. **Free listings.** Google for WooCommerce is connected to the *existing* Merchant Center account,

@@ -14,14 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The website commerce plan gains a Google Shopping, free listings and ads section** (docs only,
   `docs/website-commerce/plan.md` section 11; Sources becomes section 12). Nikolas shared an outside
   research guide on running Google Shopping and ads for the Stillwater E-Stop and asked for it to
-  be folded into the store plan ("Yes, fold it in"). The section keeps every 2026-11-30 pick,
-  including D11: free listings first, Shopping ads only after a month of clean listings, ad spend
-  is his call.
+  be folded into the store plan ("Yes, fold it in"). The section keeps the 2026-11-30 picks,
+  including D11 (free listings first, Shopping ads only after a month of clean listings, ad spend
+  is his call), with one amendment, below.
+  - **D9 amended (2026-12-03, D9 + restocking fee).** The live Return Policy page charges a 10%
+    restocking fee that D9 did not have. Nikolas: "Keep the 10% fee". Returns stay at 30 days, less
+    10%, and Merchant Center's return policy is set to match the page. The page still has to be made
+    indexable and linked in the footer.
   - **Where the E-Stop page is today** (checked 2026-12-03 with signed-out GETs): no price and no
     Add to Cart, a quote form, no Product or Offer structured data, the store's own entry priced at
     0 and not purchasable, no shipping or warranty page, a return policy that is noindexed and not
-    in the footer, and a privacy policy silent on the Google tag and ads. The return page's 10%
-    restocking fee conflicts with D9, and one of the two has to change before Merchant Center.
+    in the footer, and a privacy policy silent on the Google tag and ads.
   - **The order of steps:** the store live, then the policy pages, Merchant Center, free listings,
     the Google Ads account, tracking, and paused campaigns.
   - **The signup credit:** create the Google Ads account at Google's own signup page, never through
