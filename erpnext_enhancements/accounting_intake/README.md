@@ -243,7 +243,18 @@ template whose headers are field names (`posting_date`) still works.
 ### Collapsed, and why nothing is defaulted
 
 - **Collapsed:** the Sales Invoice "Pricing Rules" section. Its table is filled only by ERPNext, and no invoice has a row.
-- **Payment Entry type has no default.** Every existing entry is a receipt, but only because supplier payments still go through QuickBooks. After January 1, a Receive default would record a supplier payment as a receipt for anyone who doesn't change it. It would also quietly turn an import or API insert that leaves `payment_type` out into a receipt, when today that fails. The guided "record a payment" flow (phase 2) will set the type from the task.
+- **Payment Entry type: a new entry opens as Receive anyway.** This app sets no default for `payment_type`. Until v1.876.1 this note said the type therefore started blank, and that an import or API insert leaving it out would fail. Both claims were wrong.
+  - **Why it is Receive.** frappe gives a Select field with no `default` its first option, and ERPNext lists Receive first (`Receive`, `Pay`, `Internal Transfer`). frappe 16.61 does this in two places:
+    - `get_static_default_value` in `frappe/model/create_new.py`, used by `frappe.new_doc`;
+    - the matching branch in `create_new.js`.
+  - **It covers every path:**
+    - the Desk form;
+    - an API insert, through `Document._set_defaults`;
+    - Data Import, whose importer builds each row with `frappe.new_doc`.
+  - **Checked** in the browser on TEST at v1.875.3 on 2026-12-03: a new Payment Entry opens as Receive.
+  - **Why it matters.** Every existing entry is a receipt only because supplier payments still go through QuickBooks. After January 1, anyone recording a supplier payment who doesn't change the type records a receipt.
+  - **Making people choose** would take a Property Setter giving `payment_type`'s `options` a blank first line. The field is required, so the form would then refuse to save until someone picks a type. An import or API insert that leaves the type out would be refused too. Before doing that, check what ERPNext's own Payment Entry script does while the type is blank.
+  - **This is a decision, not yet made.** The guided "record a payment" flow (phase 2) will set the type from the task either way.
 - **Company, currency and naming series** already hold one value on every document, filled from the company's defaults. A Property Setter would add nothing.
 
 ### Kept on purpose

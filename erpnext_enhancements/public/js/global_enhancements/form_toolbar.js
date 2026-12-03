@@ -77,7 +77,7 @@
 	};
 
 	// Buttons that never take the one visible place while anything else could, and that go last
-	// among the dropdown's loose rows (v1.876.1). merge_tool.js adds "Merge into…" to every saved,
+	// among the dropdown's loose rows (v1.876.2). merge_tool.js adds "Merge into…" to every saved,
 	// unsubmitted form but Project, on form-refresh, before the form's own scripts run, so it is
 	// the first loose button on all of them. Every form without a KEEP entry therefore showed
 	// Merge into… and folded its own main button away: Open Visit Wizard on a Sapphire
