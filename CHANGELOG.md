@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.876.2] - 2026-12-03
+
+### Fixed
+- **The form toolbar no longer gives its one visible place to "Merge into…".** Seen on TEST
+  the evening v1.876.0 went live: Sapphire Maintenance Record showed **Merge into…** and
+  **More**, and folded away Open Visit Wizard. Travel Trip showed **Merge into…** and
+  **Actions**, and folded away Plan step by step.
+  - **Why.** `merge_tool.js` adds Merge into… as a loose button to every saved, unsubmitted
+    form except Project. It does this on `form-refresh`, before the form's own scripts run, so it
+    is the first loose button on all of them. On a form with no `KEEP` pick and no
+    primary-styled button, v1.876.0 kept the first loose button, which was always Merge into….
+  - **The fix.** `form_toolbar.js` now has a `LAST_RESORT` list, holding only Merge into….
+    Such an item is kept only when nothing else is showing. A `KEEP` entry that names it would
+    still win. In the dropdown it now comes last among the loose rows: it merges another record
+    into this one and deletes that record, so it's a rare clean-up rather than what the form is
+    opened for.
+  - Forms with a `KEEP` pick (Accounts, the sales and buying forms, Project and the others)
+    don't change.
+- **`scripts/test_form_toolbar.mjs`** now has 22 checks, four of them new.
+  - **The order frappe really runs in.** A button added to every form arrives first, on
+    `form-refresh`, before the form's own buttons. The test adds them in that order through the
+    observer: Merge into… shows while it's alone, then gives up the place to the form's own button
+    when that arrives, and keeps losing it as a later server call adds more. Until now the source
+    half of the test never saw a button a bundle script adds to every form, and the runtime half
+    never added one first.
+  - **The strips as TEST drew them.** It replays Sapphire Maintenance Record and Travel Trip, plus
+    the Accounts strip, which must not change.
+  - **A form whose only button is Merge into… still shows it.** So does a form with one other
+    item, because two items fit and nothing folds.
+  - **The rule itself.**
+    - A group beats Merge into…, and a primary-styled Merge into… still yields.
+    - It stays when it's the only candidate, and a `KEEP` entry naming it wins.
+    - The label must be the one `merge_tool.js` really adds, so a rename there can't quietly
+      undo this.
+  - The checks from v1.876.0 all still pass: "More" on Workflow forms, the busy-row guard and
+    the observer batching. The test's header now says the source half doesn't count buttons a
+    bundle script adds to every form.
+  - **Checked on TEST before merge, not yet deployed anywhere.** TEST runs main, so this
+    branch's `form_toolbar.js` was loaded into an open TEST page in place of the deployed one.
+    Sapphire Maintenance Record then showed **Open Visit Wizard** and **More**, and Travel Trip
+    **Plan step by step** and **Actions**, with Merge into… last among each dropdown's loose
+    rows. Nothing was saved. Check the same two forms once it deploys.
+
 ## [1.876.1] - 2026-12-03
 
 ### Fixed
