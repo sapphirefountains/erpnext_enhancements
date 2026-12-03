@@ -29,6 +29,7 @@ DOCTYPE_PATHS = {
     "Request for Quotation": "apps/erpnext/erpnext/buying/doctype/request_for_quotation/request_for_quotation.json",
     "Sales Invoice": "apps/erpnext/erpnext/accounts/doctype/sales_invoice/sales_invoice.json",
     "Journal Entry": "apps/erpnext/erpnext/accounts/doctype/journal_entry/journal_entry.json",
+    "Payment Entry": "apps/erpnext/erpnext/accounts/doctype/payment_entry/payment_entry.json",
 }
 
 BREAKS = {"Section Break", "Column Break", "Tab Break"}

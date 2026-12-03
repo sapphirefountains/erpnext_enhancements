@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.875.3] - 2026-12-03
+
+### Fixed
+- **Payment Entry's layout is rebuilt from ERPNext 16.61, the last finance form still on a
+  hand-saved `field_order` setter.** The setter predated 16.61. It left out 8 of the release's
+  fields and breaks, among them the Tax Withholding Entry and Auto Repeat sections, and it still
+  named 11 fields the form no longer has (`party_balance`, `apply_tax_withholding_amount`, an old
+  `comments_tab` and others). frappe 16.61 (`Meta.sort_fields`) slots each standard field a setter
+  leaves out after its neighbour in the doctype JSON, so new sections take whatever follows them.
+  v1.875.0 already fixed the one case that blocked a save: Check or Reference No and Date sat under
+  "Tax Withholding Entry" and could not be filled for a bank payment.
+  - **Generated, like Sales Invoice's and Journal Entry's in v1.875.2.** A new
+    `scripts/layout/specs/payment_entry.json` keeps ERPNext 16.61.0's own order, the release prod
+    runs, and only places the Custom Fields in it. They keep their neighbours from prod's meta:
+    Workflow State first (hidden), Source Document Intake and QuickBooks ID after Company, Stripe's
+    Payment Intent and Charge ID after Check or Reference No, and the Comments tab last. Check or
+    Reference No and Date stay where v1.875.0 put them, which is where 16.61 has them.
+  - **Four fields change section.** None is required, and no required field changes condition.
+    - Company Bank Account moves from Payment From / To up to Type of Payment, under Payment
+      Method. It still shows only for Receive or Pay; that is the field's own condition in ERPNext.
+    - Auto Repeat moves from the collapsed More Information section, which shows only once both
+      accounts and both amounts are filled, to its own Auto Repeat section at the bottom. It is
+      hidden in the same release (see Changed), so that section does not appear.
+    - Tax Withholding Category moves from Taxes and Charges to Payment From / To. It shows only when
+      `apply_tds` is ticked, and the fixtures hide `apply_tds`.
+    - Title moves from the bottom into More Information. It is hidden.
+  - On 2026-12-03 none of prod's 1,502 Payment Entries had Company Bank Account, Auto Repeat,
+    `apply_tds` or Tax Withholding Category set.
+  - **Code-owned fields registered.** The four Payment Entry fields app code creates (Stripe's two in
+    `stripe_payments/setup.py`, and Source Document Intake and QuickBooks ID in
+    `accounting_intake/setup.py`), plus the framework's `workflow_state`, are now in
+    `scripts/layout/code_owned_fields.json`, so the setter covers them.
+
+### Changed
+- **Auto Repeat is hidden on Payment Entry and Journal Entry.** ERPNext 16.61 gives Auto Repeat a
+  section of its own with no condition, and prod draws empty read-only fields
+  (`hide_empty_read_only_fields` is off). So every Journal Entry since v1.875.2, and every Payment
+  Entry with this release, would show an empty "Auto Repeat" section at the bottom. That runs
+  against Simpler financials' goal. Two `hidden` Property Setters hide the `auto_repeat` link, the
+  only field in that section, and frappe 16.61 drops a section with nothing visible in it
+  (`refresh_sections` in `form/layout.js`). This follows #1553, which hid fields, never breaks.
+  - Checked on prod on 2026-12-03, read-only: `auto_repeat` is empty on all 1,502 Payment Entries
+    and all 14,117 Journal Entries, and no Auto Repeat record names either doctype. This app's code
+    never writes the field.
+  - Auto Repeat itself still works. Both doctypes keep `allow_auto_repeat`, so the form's
+    **Repeat** menu still sets one up, and the sidebar shows "Repeats …" once a document has one.
+    Sales and Purchase Invoices keep the field visible.
+- `test_finance_form_trims` now holds Payment Entry to the same checks as the other three finance
+  forms: its setter must list every standard field and break of the 16.61 snapshot, name nothing
+  the form lacks, and keep ERPNext's order. The v1.875.0 canary now inserts the reference fields
+  right after the Tax Withholding Entry break, because the setter lists that break now.
+- `test_layout_field_order_coverage` covers ten generator-owned forms, adding Payment Entry.
+
 ## [1.875.2] - 2026-12-03
 
 ### Fixed
