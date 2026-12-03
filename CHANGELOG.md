@@ -44,8 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The checks from v1.876.0 all still pass: "More" on Workflow forms, the busy-row guard and
     the observer batching. The test's header now says the source half doesn't count buttons a
     bundle script adds to every form.
-  - **Not yet verified in a browser.** v1.876.0's behavior was checked on TEST; this change is
-    checked only by the node test.
+  - **Checked on TEST before merge, not yet deployed anywhere.** TEST runs main, so this
+    branch's `form_toolbar.js` was loaded into an open TEST page in place of the deployed one.
+    Sapphire Maintenance Record then showed **Open Visit Wizard** and **More**, and Travel Trip
+    **Plan step by step** and **Actions**, with Merge into… last among each dropdown's loose
+    rows. Nothing was saved. Check the same two forms once it deploys.
 
 ## [1.876.1] - 2026-12-03
 
