@@ -914,6 +914,53 @@ test("the global Merge into… never takes the visible place while anything else
 	assert.deepEqual(visible(cust), ["Create", "[Actions]"]);
 });
 
+test("a button added to every form before the form's own loses the place once they arrive", () => {
+	// The order frappe really runs things in: form-refresh fires (this file's watch, then
+	// merge_tool.js adds Merge into…), and only then do the form's own scripts add their buttons,
+	// some after a server call. The observer sees each batch; the global button must not keep the
+	// place it held while it was alone.
+	const { sandbox, dropdowns, doc_handlers, observers, flush } = make_sandbox({ frames: "queue" });
+	const bar = strip();
+	const frm = frm_for("Travel Trip", bar);
+	doc_handlers["form-refresh"][0]({}, frm);
+	add_button(bar, "Merge into…");
+	flush();
+	// alone it shows: nothing to fold
+	assert.deepEqual(visible(bar), ["Merge into…"]);
+	const observer = observers[0];
+	// the form's script runs
+	add_button(bar, "Plan step by step");
+	add_group(bar, "Trip views", [["Overview"]]);
+	observer.fire([{ type: "childList", target: bar }]);
+	flush();
+	assert.deepEqual(visible(bar), ["Plan step by step", "[Actions]"]);
+	// its server call answers and adds more: still the form's own button
+	add_button(bar, "Send Itinerary");
+	add_group(bar, "Create", [["Copy trip"]]);
+	observer.fire([{ type: "childList", target: bar }]);
+	flush();
+	assert.deepEqual(visible(bar), ["Plan step by step", "[Actions]"]);
+	assert.equal(dropdowns.filter((d) => !d.destroyed).length, 1);
+	const rows = plain(dropdowns.find((d) => !d.destroyed).opts.options());
+	assert.equal(rows[0].options[rows[0].options.length - 1].label, "Merge into…");
+});
+
+test("a form whose only button is Merge into… still shows it, and so does one with a single other item", () => {
+	const { sandbox, dropdowns } = make_sandbox();
+	const ft = sandbox.erpnext_enhancements.form_toolbar;
+	const only = strip();
+	add_button(only, "Merge into…");
+	ft.apply(frm_for("Anything", only));
+	assert.deepEqual(visible(only), ["Merge into…"]);
+	const pair = strip();
+	add_button(pair, "Merge into…");
+	add_group(pair, "View", [["Ledger"]]);
+	ft.apply(frm_for("Anything", pair));
+	// two items fit: nothing folds, so nothing is hidden
+	assert.deepEqual(visible(pair), ["Merge into…", "View"]);
+	assert.equal(dropdowns.length, 0);
+});
+
 test("Merge into… stays only when nothing else could, and a KEEP entry naming it would win", () => {
 	const { sandbox } = make_sandbox();
 	const { plan: vm_plan, LAST_RESORT } = sandbox.erpnext_enhancements.form_toolbar;

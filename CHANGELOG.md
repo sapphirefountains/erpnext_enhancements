@@ -25,14 +25,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     opened for.
   - Forms with a `KEEP` pick (Accounts, the sales and buying forms, Project and the others)
     don't change.
-- **`scripts/test_form_toolbar.mjs`** now has 20 checks, two of them new.
-  - The first replays both strips as TEST drew them, and the Accounts strip.
-  - The second covers the rule itself: a group beats Merge into…, a primary-styled Merge
-    into… still yields, it stays when nothing else is showing, and a `KEEP` entry naming it
-    wins. It also asserts the label is the one `merge_tool.js` really adds, so a rename there
-    can't quietly undo this.
-  - The test's header now says the source half doesn't count buttons a bundle script adds to
-    every form.
+- **`scripts/test_form_toolbar.mjs`** now has 22 checks, four of them new.
+  - **The order frappe really runs in.** A button added to every form arrives first, on
+    `form-refresh`, before the form's own buttons. The test adds them in that order through the
+    observer: Merge into… shows while it's alone, then gives up the place to the form's own button
+    when that arrives, and keeps losing it as a later server call adds more. Until now the source
+    half of the test never saw a button a bundle script adds to every form, and the runtime half
+    never added one first.
+  - **The strips as TEST drew them.** It replays Sapphire Maintenance Record and Travel Trip, plus
+    the Accounts strip, which must not change.
+  - **A form whose only button is Merge into… still shows it.** So does a form with one other
+    item, because two items fit and nothing folds.
+  - **The rule itself.**
+    - A group beats Merge into…, and a primary-styled Merge into… still yields.
+    - It stays when it's the only candidate, and a `KEEP` entry naming it wins.
+    - The label must be the one `merge_tool.js` really adds, so a rename there can't quietly
+      undo this.
+  - The checks from v1.876.0 all still pass: "More" on Workflow forms, the busy-row guard and
+    the observer batching. The test's header now says the source half doesn't count buttons a
+    bundle script adds to every form.
   - **Not yet verified in a browser.** v1.876.0's behavior was checked on TEST; this change is
     checked only by the node test.
 
