@@ -15,13 +15,16 @@
  * late, after a server call, are caught too): when more than two items are showing, it keeps
  * one (the form's choice in KEEP below, else a button its script styled primary, else the first
  * ungrouped button, else the first item) and folds the rest into one dropdown, "Actions"
- * (or "More" when a Workflow already shows an "Actions" button). In that dropdown the folded
+ * (or "More" on a form with a Workflow, whose own "Actions" button shows beside the strip, and
+ * wherever frappe's Actions menu is showing). In that dropdown the folded
  * ungrouped buttons and the items of a folded group of the same name come first, and every
  * other folded group follows under its own heading (View, Stripe, Status...).
  *
  * Nothing is removed, so no capability can be. A folded item is only hidden (the
  * `sf-toolbar-folded` class), and each row of the dropdown clicks the hidden original, so its
- * handler, its permission checks and the busy state frappe gives it all run as before. That
+ * handler and its permission checks run as before. A row whose original is busy (an action's
+ * returned promise still pending, which frappe marks aria-busy) is drawn disabled and refuses a
+ * click, whether the original was a loose button or a row of a folded group. That
  * also keeps every frappe API on the original working: `frm.remove_custom_button`,
  * `change_custom_button_type`, `set_inner_btn_group_as_primary`, a script holding the button
  * it was given. The dropdown is read from the originals each time it opens, so a row a script
@@ -112,9 +115,17 @@
 		return kids.find((k) => k.tagName === "BUTTON") || null;
 	}
 
+	const busy = (el) => el.getAttribute && el.getAttribute("aria-busy") === "true";
+
 	// The rows a group's dropdown would show, read the way frappe's own
 	// build_inner_group_options reads them (page.js, 16.61): bare <a> children of the hidden
 	// store, skipping hidden and empty ones; a row's click is a click on the store item.
+	//
+	// One thing frappe's own group menu does not do: refuse a second click while the first is
+	// still running. add_inner_button marks the store <a> aria-busy while an action's returned
+	// promise is pending (btn_disable_enable), but on a hidden <a> that shows and blocks nothing.
+	// Here a busy row is drawn disabled, and its click is checked again when it lands, since the
+	// menu may have been opened before the first click's promise settled.
 	function group_rows(group_el) {
 		const store = group_store(group_el);
 		if (!store) return [];
@@ -126,9 +137,12 @@
 			const cls = el.classList;
 			rows.push({
 				label,
-				disabled: !!(cls && cls.contains("disabled")),
+				disabled: !!(cls && cls.contains("disabled")) || busy(el),
 				theme: cls && (cls.contains("btn-danger") || cls.contains("text-danger")) ? "red" : undefined,
-				onclick: () => el.click(),
+				onclick: () => {
+					if (busy(el)) return;
+					el.click();
+				},
 			});
 		}
 		return rows;
@@ -137,10 +151,10 @@
 	function button_row(btn) {
 		return {
 			label: (btn.textContent || "").trim() || decoded_label(btn),
-			disabled: !!btn.disabled || btn.getAttribute("aria-busy") === "true",
+			disabled: !!btn.disabled || busy(btn),
 			theme: btn.getAttribute("data-theme") === "red" ? "red" : undefined,
 			onclick: () => {
-				if (btn.disabled || btn.getAttribute("aria-busy") === "true") return;
+				if (btn.disabled || busy(btn)) return;
 				btn.click();
 			},
 		};
@@ -206,10 +220,31 @@
 		return out.concat(sections);
 	}
 
-	function overflow_label(page, kept) {
-		const workflow_actions = page && page.actions_btn_group && page.actions_btn_group[0];
+	// "More" wherever frappe's own "Actions" menu (page.actions_btn_group, beside the strip) can
+	// show. On a form with a Workflow that is decided from the doctype, never from whether the
+	// menu is showing at fold time: frappe 16.61's workflow.refresh() hides the menu at once and
+	// refills it only when frappe.workflow.get_transitions answers, so a fold in between would
+	// name the dropdown "Actions" and the Workflow's "Actions" would then appear beside it.
+	// has_workflow gives the same answer on every pass. A form without one can still show that
+	// menu through page.add_action_item; it counts while showing, and watch() observes it, so the
+	// menu appearing later re-runs the fold.
+	function has_workflow(doctype) {
+		try {
+			return !!(frappe.model && typeof frappe.model.has_workflow === "function" && frappe.model.has_workflow(doctype));
+		} catch (e) {
+			return false;
+		}
+	}
+
+	function actions_menu(page) {
+		return (page && page.actions_btn_group && page.actions_btn_group[0]) || null;
+	}
+
+	function overflow_label(frm, kept) {
+		const menu = actions_menu(frm.page);
 		const clash =
-			(workflow_actions && !app_hidden(workflow_actions)) ||
+			has_workflow(frm.doctype) ||
+			(menu && !app_hidden(menu)) ||
 			kept.some((i) => norm(i.label) === norm(tr("Actions")));
 		return clash ? tr("More") : tr("Actions");
 	}
@@ -273,7 +308,7 @@
 			if (overflow) drop_overflow(overflow);
 			return;
 		}
-		const label = overflow_label(page, kept);
+		const label = overflow_label(frm, kept);
 		if (overflow && overflow.getAttribute("data-sf-label") !== label) {
 			drop_overflow(overflow);
 			overflow = null;
@@ -319,6 +354,9 @@
 				attributes: true,
 				attributeFilter: ["class", "style", "hidden"],
 			});
+			// frappe's own Actions menu showing or hiding can change the dropdown's name.
+			const menu = actions_menu(page);
+			if (menu) observer.observe(menu, { attributes: true, attributeFilter: ["class", "style", "hidden"] });
 			page.__sf_toolbar_observer = observer;
 		}
 		schedule(frm);

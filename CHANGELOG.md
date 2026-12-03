@@ -22,7 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     button sit beside the strip. They are frappe's chrome and are not counted.
   - **How it folds** (`public/js/global_enhancements/form_toolbar.js`, in the main bundle). When
     more than two items show, one stays and the rest go into one dropdown, called "Actions", or
-    "More" when a Workflow already shows an Actions button.
+    "More" on any form with a Workflow.
+    - The "More" name is decided from `frappe.model.has_workflow`, not from whether the
+      Workflow's Actions button is showing when the fold runs. frappe 16.61's
+      `workflow.refresh()` hides that button at once and refills it only when
+      `frappe.workflow.get_transitions` answers. A fold that ran in between would take the name
+      "Actions", and the Workflow's Actions would then appear beside it.
+    - On a form without a Workflow, frappe's Actions menu can still show through
+      `page.add_action_item`. It counts while showing, and the observer watches it, so the menu
+      appearing later renames the dropdown.
     - The one that stays is the form's pick in `KEEP` (Create on most sales and buying forms;
       Open in Planner on Project; Receive Items on Purchase Order; Create Opportunity on Lead;
       Find suppliers on Item; Call via Triton on Contact; Reply on Communication; Stock Scan on
@@ -32,14 +40,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - In the dropdown the folded loose buttons come first, with the items of a folded group of the
       same name. Each other folded group follows under its own heading (View, Stripe, Status...).
     - It runs after every change to the strip, through a MutationObserver, so buttons a form adds
-      late, after a server call, are folded too. A pass over a strip that is already folded
-      changes nothing, so the observer cannot loop.
+      late, after a server call, are folded too. A burst of changes before the next paint runs
+      one pass, and changes inside the dropdown itself run none. A pass over a strip that is
+      already folded changes nothing, so the observer cannot loop.
   - **Nothing is removed, so no capability is lost.** A folded item is only hidden, by a class,
-    and each dropdown row clicks the hidden original. Its handler, permission checks, conditions
-    and frappe's busy state all run as before, and a disabled or busy button gives a disabled
-    row. frappe's own calls on the original keep working too: `frm.remove_custom_button`,
-    `change_custom_button_type`, `set_inner_btn_group_as_primary`. The dropdown is rebuilt from
-    the originals each time it opens.
+    and each dropdown row clicks the hidden original. Its handler, permission checks and
+    conditions run as before. frappe's own calls on the original keep working too:
+    `frm.remove_custom_button`, `change_custom_button_type`, `set_inner_btn_group_as_primary`.
+    The dropdown is rebuilt from the originals each time it opens.
+  - **A second click while the first is still running.** When an action returns a promise,
+    frappe marks the button `aria-busy` until it settles (`btn_disable_enable`).
+    - A loose button shows the spinner and blocks the click.
+    - A row in a group's dropdown gets the same mark on the group's hidden `<a>`, where it shows
+      and blocks nothing. frappe 16.61 behaves this way on its own groups.
+    - In this fold's dropdown a busy original is drawn disabled and its click is refused, both
+      for a folded loose button and for a row of a folded group. The click is checked again when
+      it lands, because the menu may have been opened before the first call settled.
+    - A group that stays in the strip is frappe's own dropdown and still blocks nothing.
   - **Phones don't change.** frappe hides the strip on small screens and lists the same buttons
     in the "..." menu, which this leaves alone.
   - **Fails safe.** If a frappe upgrade changes the strip's markup or removes
@@ -56,8 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cancel, Decline, Reject, Skip, Abandon, Disconnect and similar went under Actions. That
     covers Service Call, Time Off Request, Tier Review, Social Post, Social Publish Job,
     Confined Space Entry Permit, Platform Update, Document Intake and QuickBooks Online Settings.
-  - The calls that frappe drives as busy while their promise is pending still return that
-    promise, so the busy state is unchanged.
+  - Moving a button into a group changes what a second click does while the first is still
+    running, as described above. A loose button blocked it. In a group the click is blocked only
+    when the group is folded. Of the 48 moved calls, Reopen Trip on Travel Trip is one whose
+    action is a server call that returns its promise. Its Actions group is always folded on that
+    form (Travel Trip shows at least four items), so Reopen Trip is guarded there.
 
 ### Added
 - **`scripts/test_form_toolbar.mjs`**, a new bench-free node step in CI ("Form toolbars show at
@@ -69,17 +89,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     allowlist (`ONE_OF`: Tier Review, Service Call, Project Contract). Labels computed at
     runtime are named in `DYNAMIC`.
   - **Runtime.** It runs the real `form_toolbar.js` in `vm` against stand-ins for frappe's strip.
-    It checks the Accounts fold, that every dropdown row reaches its original button, the
-    idempotent second pass, that a fold undoes itself, disabled and busy rows, the "More" label
-    beside a Workflow, that nothing folds without `frappe.ui.Dropdown`, and that every `KEEP`
-    label exists on its form.
+    It checks:
+    - the Accounts fold, and that every dropdown row reaches its original button;
+    - the idempotent second pass, and that a fold undoes itself;
+    - disabled and busy rows, including a busy row of a folded group clicked from a menu opened
+      before the call settled;
+    - the "More" label on a Workflow form while the Workflow's button is still hidden;
+    - the observer: a button that arrives after the first fold, a burst batched into one pass,
+      and changes inside the dropdown ignored;
+    - that nothing folds without `frappe.ui.Dropdown`;
+    - that every `KEEP` label exists on its form.
 - Three older tests pinned the loose calls that moved (`test_contract_renames`,
   `test_project_toolbar`, `test_travel_planner`). They now expect the group.
 
 ### Notes
 - **Not yet verified in a browser.** The fold has been checked only by the node test, against
   stand-ins built from frappe 16.61.0's `page.js` and `dropdown.js`. Before this is merged,
-  look at Accounts, Sales Order, Purchase Order and Project on TEST.
+  look on TEST at Accounts, Sales Order, Purchase Order, Project and Sapphire Maintenance Record
+  (the one active Workflow).
 
 ## [1.875.2] - 2026-12-03
 

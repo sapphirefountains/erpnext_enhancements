@@ -533,8 +533,13 @@ class El {
 	}
 }
 
-function make_sandbox({ dropdown = true } = {}) {
+// workflows: doctypes frappe.model.has_workflow answers yes for.
+// frames: "sync" runs a requestAnimationFrame callback at once; "queue" holds it in `frames`
+// until the test calls flush(), the way a browser batches mutations before the next paint.
+function make_sandbox({ dropdown = true, workflows = [], frames: frame_mode = "sync" } = {}) {
 	const dropdowns = [];
+	const observers = [];
+	const frames = [];
 	const doc_handlers = {};
 	const data = new WeakMap();
 	const head = new El("head");
@@ -566,6 +571,9 @@ function make_sandbox({ dropdown = true } = {}) {
 			let o = sandbox;
 			for (const part of ns.split(".")) o = o[part] = o[part] || {};
 		},
+		model: {
+			has_workflow: (doctype) => (workflows.includes(doctype) ? 1 : 0),
+		},
 		ui: {
 			button(opts) {
 				const b = new El("button");
@@ -594,9 +602,21 @@ function make_sandbox({ dropdown = true } = {}) {
 		document,
 		console,
 		__: (s) => s,
-		requestAnimationFrame: (fn) => fn(),
+		requestAnimationFrame: (fn) => (frame_mode === "queue" ? frames.push(fn) : fn()),
+		// A stand-in a test can fire: fire(records) calls the observer's callback the way a
+		// browser delivers a batch of mutation records.
 		MutationObserver: class {
-			observe() {}
+			constructor(cb) {
+				this.cb = cb;
+				this.targets = [];
+				observers.push(this);
+			}
+			observe(target, opts) {
+				this.targets.push([target, opts]);
+			}
+			fire(records) {
+				this.cb(records, this);
+			}
 		},
 	};
 	sandbox.window = sandbox;
@@ -606,7 +626,10 @@ function make_sandbox({ dropdown = true } = {}) {
 		sandbox,
 		{ filename: "form_toolbar.js" }
 	);
-	return { sandbox, dropdowns, doc_handlers, $ };
+	const flush = () => {
+		while (frames.length) frames.shift()();
+	};
+	return { sandbox, dropdowns, doc_handlers, $, observers, frames, flush };
 }
 
 // frappe 16.61 page.js shapes
@@ -792,6 +815,37 @@ test("a row reflects its original when the menu opens: disabled, busy, hidden, r
 	assert.deepEqual(clicks, [], "a busy original (a call still running) must not run twice");
 });
 
+test("a row of a folded group refuses a second click while the first call is still running", () => {
+	// frappe marks the group's hidden <a> aria-busy while the action's returned promise is pending
+	// (page.js btn_disable_enable). On a hidden <a> that blocks nothing, so the dropdown must.
+	const { sandbox, dropdowns } = make_sandbox();
+	const ft = sandbox.erpnext_enhancements.form_toolbar;
+	const clicks = [];
+	const bar = strip();
+	add_button(bar, "Plan step by step");
+	add_button(bar, "Send Itinerary");
+	const actions = add_group(bar, "Actions", [["Reopen Trip", () => clicks.push("reopen")]]);
+	ft.apply(frm_for("Travel Trip", bar));
+	assert.deepEqual(visible(bar), ["Plan step by step", "[Actions]"]);
+	// the menu was opened before the first click's promise settled...
+	const open = run_rows(dropdowns[0].opts.options());
+	const reopen = open.find((r) => r.label === "Reopen Trip");
+	assert.equal(reopen.disabled, false);
+	reopen.onclick();
+	assert.deepEqual(clicks, ["reopen"]);
+	// ...the call is running now
+	actions.links["Reopen Trip"].setAttribute("aria-busy", "true");
+	reopen.onclick();
+	assert.deepEqual(clicks, ["reopen"], "a second click while busy ran the action again");
+	// and a menu opened now shows the row disabled
+	const again = run_rows(dropdowns[0].opts.options()).find((r) => r.label === "Reopen Trip");
+	assert.equal(again.disabled, true);
+	// once it settles (frappe removes the attribute) the row works again
+	delete actions.links["Reopen Trip"].attrs["aria-busy"];
+	run_rows(dropdowns[0].opts.options()).find((r) => r.label === "Reopen Trip").onclick();
+	assert.deepEqual(clicks, ["reopen", "reopen"]);
+});
+
 test("which item stays", () => {
 	const { sandbox } = make_sandbox();
 	const { plan: vm_plan } = sandbox.erpnext_enhancements.form_toolbar;
@@ -842,6 +896,81 @@ test("next to a Workflow's Actions button the dropdown is called More", () => {
 	ft.apply(frm_for("Sapphire Maintenance Record", bar, { workflow: wf }));
 	assert.deepEqual(visible(bar), ["Open Visit Wizard", "[More]"]);
 	assert.equal(dropdowns.length, 1);
+});
+
+test("on a form with a Workflow the dropdown is called More before the Workflow's button appears", () => {
+	// frappe 16.61's workflow.refresh() hides its Actions menu at once and refills it only when
+	// get_transitions answers. A fold that runs in between must not take the name "Actions".
+	const { sandbox, dropdowns } = make_sandbox({ workflows: ["Sapphire Maintenance Record"] });
+	const ft = sandbox.erpnext_enhancements.form_toolbar;
+	const bar = strip();
+	add_button(bar, "Open Visit Wizard");
+	add_button(bar, "Email Client to Sign Off");
+	add_group(bar, "Tools", [["Dictate Note"]]);
+	const wf = hidden_workflow(); // transitions not back yet
+	const frm = frm_for("Sapphire Maintenance Record", bar, { workflow: wf });
+	ft.apply(frm);
+	assert.deepEqual(visible(bar), ["Open Visit Wizard", "[More]"]);
+	// the transitions arrive and the Workflow's Actions shows: the name does not change
+	wf.classList.remove("hide");
+	ft.apply(frm);
+	assert.deepEqual(visible(bar), ["Open Visit Wizard", "[More]"]);
+	assert.equal(dropdowns.length, 1, "the dropdown was rebuilt");
+	// a form without a Workflow, same strip: "Actions"
+	const bar2 = strip();
+	add_button(bar2, "One");
+	add_button(bar2, "Two");
+	add_group(bar2, "Tools", [["Three"]]);
+	ft.apply(frm_for("Anything", bar2));
+	assert.deepEqual(visible(bar2), ["One", "[Actions]"]);
+});
+
+test("the observer folds a button that arrives after the first fold, and batches a burst", () => {
+	const { sandbox, dropdowns, doc_handlers, observers, frames, flush } = make_sandbox({ frames: "queue" });
+	const bar = strip();
+	add_button(bar, "Plan step by step");
+	add_group(bar, "Trip views", [["Overview"]]);
+	const wf = hidden_workflow();
+	const frm = frm_for("Travel Trip", bar, { workflow: wf });
+	doc_handlers["form-refresh"][0]({}, frm);
+	flush();
+	// two items: nothing folds yet
+	assert.deepEqual(visible(bar), ["Plan step by step", "Trip views"]);
+	assert.equal(observers.length, 1);
+	const observer = observers[0];
+	// it watches the strip, children and attributes, and frappe's Actions menu beside it
+	assert.equal(observer.targets[0][0], bar);
+	assert.equal(observer.targets[0][1].childList, true);
+	assert.equal(observer.targets[0][1].subtree, true);
+	assert.equal(observer.targets[1][0], wf);
+	// a script's server call answers and adds two more buttons: the browser delivers one batch
+	const late = add_button(bar, "Send Itinerary");
+	add_group(bar, "Create", [["Copy trip"]]);
+	observer.fire([
+		{ type: "childList", target: bar },
+		{ type: "childList", target: bar },
+	]);
+	observer.fire([{ type: "attributes", target: late }]);
+	assert.equal(frames.length, 1, "a burst of records must schedule one pass, not one per batch");
+	flush();
+	assert.deepEqual(visible(bar), ["Plan step by step", "[Actions]"]);
+	assert.equal(dropdowns.length, 1);
+	// the pass's own changes and the dropdown's trigger opening come back as records inside the
+	// dropdown: they must not schedule another pass
+	const overflow = bar.children.find((c) => c.classList.contains("sf-toolbar-overflow"));
+	observer.fire([{ type: "attributes", target: overflow.children[0] }]);
+	assert.equal(frames.length, 0, "a change inside the dropdown scheduled a pass");
+	// a later form-refresh does not add a second observer
+	doc_handlers["form-refresh"][0]({}, frm);
+	flush();
+	assert.equal(observers.length, 1);
+	// a script removes the late button: the next batch unfolds back to two items
+	late.remove();
+	bar.children.find((c) => decodeURIComponent(c.getAttribute("data-label") || "") === "Create").remove();
+	observer.fire([{ type: "childList", target: bar }]);
+	flush();
+	assert.deepEqual(visible(bar), ["Plan step by step", "Trip views"]);
+	assert.equal(dropdowns[0].destroyed, true);
 });
 
 test("no frappe.ui.Dropdown (an upgrade changed it): nothing folds", () => {

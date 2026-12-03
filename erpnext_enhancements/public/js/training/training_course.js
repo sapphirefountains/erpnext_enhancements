@@ -91,8 +91,10 @@ function backfill_rule_doctypes(frm) {
 function render_actions(frm, draft, is_manager) {
 	frm.clear_custom_buttons();
 
-	// v1.876.0: the draft's own doors sit under a Draft dropdown, so the page head shows at most
-	// two buttons (Edit Visually, and Publish for a manager). See form_toolbar.js.
+	// v1.876.0: the draft's own doors sit under a Draft dropdown, so this script adds at most two
+	// loose buttons (Edit Visually, and Publish for a manager). The page head shows fewer: with
+	// the Draft, Learners and Create groups beside them, form_toolbar.js keeps one item (Publish,
+	// else Edit Visually) and folds the rest into its dropdown.
 	if (!draft) {
 		frm.add_custom_button(__("New Draft Version"), () => new_draft(frm), __("Draft"));
 	} else {
