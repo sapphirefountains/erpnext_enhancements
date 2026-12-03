@@ -121,7 +121,10 @@ Purchase Invoices are few so far. Their hides rest on the feature being unused, 
 Each hidden field was also searched for in this app's code.
 [`tests/test_finance_form_trims.py`](../tests/test_finance_form_trims.py) fails the build if a
 hidden field is required with no default, is conditionally required, is a Custom Field of this
-app, is written by this app's code, or is a setter ERPNext's settings own.
+app, is written by this app's code, or is a setter ERPNext's settings own. "Required" also counts a
+`reqd` added by a fixture Property Setter or a Custom Field, and the Link a required field fetches
+its value through. The same test fails if a hidden Tab, Section or Column Break would hide such a
+field.
 
 **Visible inputs per form.** These are fields a person can see, not counting layout breaks.
 
@@ -163,6 +166,7 @@ The counts use the method of the 2026-12 forms study. Fields that show only unde
   - Subscriptions: `subscription`, `from_date`, `to_date`.
   - Shipping rules and trade terms: `shipping_rule`, `incoterm`, `named_place`, `total_net_weight`, `dispatch_address`, `dispatch_address_display`.
   - Other: `use_transaction_date_exchange_rate`, `claimed_landed_cost_amount`, `use_company_roundoff_cost_center`, `group_same_items`, `select_print_heading`, `sender`.
+  - **Note on the ships-from address.** `dispatch_address` and `dispatch_address_display` are empty on every Purchase Invoice, but ERPNext's Purchase Order → Purchase Invoice and Purchase Receipt → Purchase Invoice mappers copy them. On 2026-12-03, 8 Purchase Orders and 4 Purchase Receipts held one. So a bill made from one of those carries a ships-from address nobody sees on the form. It isn't money data and doesn't print. If the accountant wants to see it, unhide both fields (see "Bringing a field back").
 - **Purchase Invoice Item (16)**
   - Tax withholding: `tax_withholding_category`, `apply_tds`.
   - Deferred expense: `deferred_expense_account`, `enable_deferred_expense`, `service_start_date`, `service_end_date`, `service_stop_date`.
@@ -213,6 +217,9 @@ The counts use the method of the 2026-12 forms study. Fields that show only unde
 | Journal Entry | `pay_to_recd_from` | Pay To / Recd From | Paid To or Received From |
 | Journal Entry | `custom_remark` | Custom Remark | Edit Remark |
 
+On Purchase Invoice lines, "Quantity" is ERPNext's Accepted Qty, the part of the delivery that
+was kept. Rejected Qty stays beside it and is what supplier returns fill.
+
 The Payment Entry party fields say "Payer or Payee", not "Customer", for two reasons:
 
 - A Payment Entry also pays suppliers.
@@ -221,11 +228,18 @@ The Payment Entry party fields say "Payer or Payee", not "Customer", for two rea
 "Applied" and "Unapplied" are QuickBooks' words for the same amounts. ERPNext still adds the
 currency in brackets to the amount labels, as before.
 
-### Collapsed and defaulted
+**Re-download Data Import templates after this ships.** Data Import matches a CSV column to a field
+by its label (or its field name), so every relabel above changes that field's column header. Some
+examples: "Posting Date" is now "Invoice Date", "Accepted Qty (Items)" is "Quantity (Items)", and
+"Cheque/Reference No" is "Check or Reference No". In a template saved earlier, those columns no
+longer match, and the importer skips them with a warning unless each one is mapped by hand. A
+template whose headers are field names (`posting_date`) still works.
+
+### Collapsed, and why nothing is defaulted
 
 - **Collapsed:** the Sales Invoice "Pricing Rules" section. Its table is filled only by ERPNext, and no invoice has a row.
-- **Default:** Payment Entry `payment_type` is now Receive. All 1,502 existing entries are receipts. Supplier payments still pick Pay.
-- **Not defaulted:** company, currency and naming series already hold a single value on every document, filled from the company's defaults. A Property Setter would add nothing.
+- **Payment Entry type has no default.** Every existing entry is a receipt, but only because supplier payments still go through QuickBooks. After January 1, a Receive default would record a supplier payment as a receipt for anyone who doesn't change it. It would also quietly turn an import or API insert that leaves `payment_type` out into a receipt, when today that fails. The guided "record a payment" flow (phase 2) will set the type from the task.
+- **Company, currency and naming series** already hold one value on every document, filled from the company's defaults. A Property Setter would add nothing.
 
 ### Kept on purpose
 

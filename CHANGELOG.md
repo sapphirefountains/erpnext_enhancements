@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The four everyday finance forms are shorter.** This is phase 1 of Simpler financials, a first
   pass at WI-019. Sales Invoice, Purchase Invoice, Payment Entry and Journal Entry, and their line
   tables, hide 149 fields from ERPNext features Sapphire has never used, relabel 23 jargon labels in
-  plain words, collapse one section, and default one field.
-  - It's done with Property Setters only (`fixtures/property_setter.json`, 174 new records). There is
+  plain words, and collapse one section.
+  - It's done with Property Setters only (`fixtures/property_setter.json`, 173 new records). There is
     no permission, Custom Field, validation, ledger or data change, so documents save and post
     exactly as before.
   - **Visible inputs.** Sales Invoice 155 → 108, Purchase Invoice 131 → 103, Payment Entry 62 → 48,
@@ -46,15 +46,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Supplier returns write `rejected_qty` on debit-note lines.
   - **Plain labels.**
     - Sales Invoice: Invoice Date, Receivable Account, Credit Note (Return), Original Invoice.
-    - Purchase Invoice: Payable Account, Payment Method, Expense Account, Quantity.
+    - Purchase Invoice: Payable Account, Payment Method, Expense Account, Quantity. On the lines,
+      Quantity is ERPNext's Accepted Qty; Rejected Qty stays beside it.
     - Payment Entry: Payer or Payee, Check or Reference No (American spelling), Total Applied, and
       Unapplied Amount, which are QuickBooks' words.
     - Journal Entry: Paid To or Received From, Edit Remark.
   - **Why not "Customer".** On Payment Entry the party label is "Payer or Payee", because the
     entry also pays suppliers. Also, this site's en-US Translation turns "Customer" into "Accounts",
     so a bare "Customer" label would read "Accounts".
-  - **New default.** Payment Entry `payment_type` defaults to Receive, because all 1,502 existing
-    entries are receipts.
+  - **Re-download Data Import templates.** Data Import matches a CSV column to a field by its
+    label (or its field name), so a relabeled field changes its column header: "Posting Date" is
+    now "Invoice Date", "Accepted Qty" is "Quantity", "Cheque/Reference No" is "Check or Reference
+    No", and so on through the relabel table in the README. In a template saved before this
+    release, those columns no longer match. The importer skips them with a warning unless someone
+    maps each one by hand, so download a fresh template. A template whose headers are field names
+    (`posting_date`) is unaffected.
+  - **No default for the Payment Entry type.** Every existing Payment Entry is a receipt, but only
+    because supplier payments still go through QuickBooks. A Receive default would record a
+    supplier payment as a receipt for anyone who doesn't change it after January 1. It would also
+    quietly turn an import or API insert that leaves `payment_type` out into a receipt, when today
+    that fails. The guided "record a payment" flow (phase 2) will set the type from the task.
   - **Defaults not added.** Company, currency and naming series already hold one value on every
     document, filled from the company's defaults.
 - **Some fields stay visible on purpose.**
@@ -78,13 +89,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **`tests/test_finance_form_trims.py` (bench-free).** It fails the build if a hidden finance field
   is any of these:
-  - required with no default, or conditionally required;
+  - required with no default, or conditionally required. That counts ERPNext's own rules, a
+    `reqd` or `mandatory_depends_on` added by a fixture Property Setter or by one of this app's
+    Custom Fields, and the Link a required field fetches its value through (`fetch_from`; Purchase
+    Invoice lines fetch the required item name through `item_code`);
+  - inside a hidden Tab, Section or Column Break, when the field is required in that sense. The
+    suite places every field the way frappe 16.61's `Meta.sort_fields` does: the fixtures'
+    `field_order` setter first, then the Custom Fields' `insert_after`. Review found that hiding
+    `Sales Invoice.currency_and_price_list` or `Payment Entry.payment_accounts_section` got past
+    the first version; both are now canaries;
   - a Custom Field of this app;
   - written by this app's code, judged by write-shaped uses in files that name the doctype;
   - a setter ERPNext's settings own.
 
   It also fails on a hide that names a field missing from `tests/data/finance_form_fields_v16_61.json`.
-  That file is a snapshot of ERPNext 16.61.0's doctype JSON, the release prod runs. Regenerate it
+  That file is a snapshot of ERPNext 16.61.0's doctype JSON, the release prod runs: each form's
+  field order, field types, defaults, fetches and required rules. Regenerate it
   after an upgrade, because a new field's rules should be read before it is hidden.
   - **Same-named fields.** A text scan can't tell a field from a same-named one on another doctype
     (`taxes`, `from_date`, `sender`, `paid_amount`). Those were read by hand and are listed with
