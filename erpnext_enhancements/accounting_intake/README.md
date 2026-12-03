@@ -314,8 +314,9 @@ of Payment, From Template, the bill fields, Reversal Of, Paid To or Received Fro
 and the write-off fields. Amended From and the two visible Periodic Accounting fields move the
 other way, from More Info to the first tab.
 
-To keep any of them on the first tab, move it in `scripts/layout/specs/journal_entry.json` and
-re-run the generator.
+This is on purpose. On 2026-12-03 Nik chose ERPNext's own layout over pinning Remark, Is Opening
+or the others to the first tab. To pin one later, move it in
+`scripts/layout/specs/journal_entry.json` and re-run the generator.
 
 Payment Entry's setter still lacks 16.61's tax-withholding fields and still lists removed ones.
 Because of that, two fields show under a condition that ERPNext's layout does not set:

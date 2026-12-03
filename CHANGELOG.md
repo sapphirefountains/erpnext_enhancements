@@ -38,9 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Additional Info on the **More Info** tab, so 14 fields move there from the first tab: Remark and
     Edit Remark, Is Opening, Mode of Payment, From Template, the bill fields, Reversal Of, Paid To
     or Received From, Letter Head and the write-off fields. Amended From and the two visible
-    Periodic Accounting fields move to the first tab. To keep a field on the first tab, move it in
-    `specs/journal_entry.json` and re-run the generator. On Sales Invoice, only Title moves, from
-    the top to More Info.
+    Periodic Accounting fields move to the first tab. Nik chose ERPNext's layout over pinning any
+    of them to the first tab (2026-12-03). To pin one later, move it in `specs/journal_entry.json`
+    and re-run the generator. On Sales Invoice, only Title moves, from the top to More Info.
   - **Stripe and US regional fields registered.** Stripe's eight Sales Invoice fields and ERPNext's
     US regional `exempt_from_sales_tax` are created on the site, not by fixtures. They are now in
     `scripts/layout/code_owned_fields.json`, so the setter covers them and
