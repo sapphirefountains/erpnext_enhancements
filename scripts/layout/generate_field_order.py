@@ -27,6 +27,8 @@ DOCTYPE_PATHS = {
     "Purchase Invoice": "apps/erpnext/erpnext/accounts/doctype/purchase_invoice/purchase_invoice.json",
     "Supplier Quotation": "apps/erpnext/erpnext/buying/doctype/supplier_quotation/supplier_quotation.json",
     "Request for Quotation": "apps/erpnext/erpnext/buying/doctype/request_for_quotation/request_for_quotation.json",
+    "Sales Invoice": "apps/erpnext/erpnext/accounts/doctype/sales_invoice/sales_invoice.json",
+    "Journal Entry": "apps/erpnext/erpnext/accounts/doctype/journal_entry/journal_entry.json",
 }
 
 BREAKS = {"Section Break", "Column Break", "Tab Break"}
@@ -252,8 +254,11 @@ def apply_to_fixtures(results, check_only):
     ps = load_json(PS_PATH)
     by_name = {r["name"]: r for r in ps}
     names_sorted = [r["name"] for r in ps]
-    if names_sorted != sorted(names_sorted):
-        raise LintError("property_setter.json is not name-sorted")
+    # Only a NEW setter needs the file sorted (it is bisect-inserted). Since September 2026
+    # (WI-073's Employee permlevels, v1.451.0's quality setters) the file's tail has been
+    # appended out of order, and refusing every run over that blocked --check and plain
+    # value updates too, which never touch the order.
+    file_is_sorted = names_sorted == sorted(names_sorted)
 
     changes = []
     for doctype, (order, setters) in results.items():
@@ -272,6 +277,11 @@ def apply_to_fixtures(results, check_only):
                                 property_type=s.get("property_type", "Check"))
             existing = by_name.get(new["name"])
             if existing is None:
+                if not file_is_sorted:
+                    raise LintError(
+                        f"property_setter.json is not name-sorted, so {new['name']} cannot be "
+                        "inserted in its place; sort the file first"
+                    )
                 pos = bisect.bisect_left(names_sorted, new["name"])
                 ps.insert(pos, new)
                 names_sorted.insert(pos, new["name"])
