@@ -397,6 +397,38 @@
    "reqd": 0
   }
  ],
+ "Payment Entry": [
+  {
+   "fieldname": "workflow_state",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_source_document_intake",
+   "fieldtype": "Link",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_qbo_id",
+   "fieldtype": "Data",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_stripe_payment_intent",
+   "fieldtype": "Data",
+   "hidden": 0,
+   "reqd": 0
+  },
+  {
+   "fieldname": "custom_stripe_charge_id",
+   "fieldtype": "Data",
+   "hidden": 0,
+   "reqd": 0
+  }
+ ],
  "Purchase Invoice": [
   {
    "fieldname": "custom_source_document_intake",

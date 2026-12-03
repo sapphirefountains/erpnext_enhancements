@@ -1,10 +1,11 @@
 """Bench-free guard: every custom field on a generator-owned form is in that form's field_order.
 
 The seven procurement forms (Item, Material Request, Purchase Order, Purchase Receipt, Purchase
-Invoice, Supplier Quotation, Request for Quotation), and since v1.875.2 Sales Invoice and Journal
-Entry, take their field order from a ``<DocType>-main-field_order`` Property Setter that
-``scripts/layout/generate_field_order.py`` writes from ``scripts/layout/specs/*.json``. A custom
-field added later and left out of that array is not lost: v16 places it by its ``insert_after``.
+Invoice, Supplier Quotation, Request for Quotation), since v1.875.2 Sales Invoice and Journal
+Entry, and since v1.875.3 Payment Entry, take their field order from a
+``<DocType>-main-field_order`` Property Setter that ``scripts/layout/generate_field_order.py``
+writes from ``scripts/layout/specs/*.json``. A custom field added later and left out of that array
+is not lost: v16 places it by its ``insert_after``.
 But a **Section Break** placed that way lands in the middle of whatever section it follows, and every field after it, up to the next
 break, renders under the new heading. On prod's Item form (found 2026-10-14, fixed in v1.682.0) Default UOM, Image,
 Disabled, Maintain Stock and the fixed-asset ticks sat under "Maintenance Billing", because the
@@ -169,6 +170,7 @@ class TestLayoutFieldOrderCoverage(unittest.TestCase):
 				"Item",
 				"Journal Entry",
 				"Material Request",
+				"Payment Entry",
 				"Purchase Invoice",
 				"Purchase Order",
 				"Purchase Receipt",

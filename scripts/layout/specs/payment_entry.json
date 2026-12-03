@@ -1,0 +1,65 @@
+{
+ "doctype": "Payment Entry",
+ "layout": [
+  "workflow_state",
+  "type_of_payment",
+  "naming_series",
+  "payment_type",
+  "payment_order_status",
+  "column_break_5",
+  "posting_date",
+  "company",
+  "custom_source_document_intake",
+  "custom_qbo_id",
+  "mode_of_payment",
+  "bank_account",
+  {
+   "section": "party_section"
+  },
+  "payment_accounts_section",
+  "paid_from",
+  "paid_from_account_type",
+  "paid_from_account_currency",
+  "reference_no",
+  "custom_stripe_payment_intent",
+  "custom_stripe_charge_id",
+  "column_break_18",
+  "paid_to",
+  "paid_to_account_type",
+  "paid_to_account_currency",
+  "reference_date",
+  "clearance_date",
+  {
+   "section": "payment_amounts_section"
+  },
+  {
+   "section": "section_break_14"
+  },
+  {
+   "section": "section_break_34"
+  },
+  {
+   "section": "taxes_and_charges_section"
+  },
+  {
+   "section": "section_break_60"
+  },
+  {
+   "section": "deductions_or_loss_section"
+  },
+  {
+   "section": "section_tax_withholding_entry"
+  },
+  {
+   "section": "accounting_dimensions_section"
+  },
+  {
+   "section": "section_break_12"
+  },
+  {
+   "section": "auto_repeat_section"
+  },
+  "custom_comments",
+  "custom_comments_field"
+ ]
+}
