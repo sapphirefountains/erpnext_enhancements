@@ -26,6 +26,11 @@ curated exports and are unchanged by this scheme.
 does NOT delete it from the database — fixture sync only creates/updates. Also write a
 one-shot patch (`frappe.delete_doc("Custom Field", name)`) for the deletion.
 
+**To undo a Property Setter, change its value instead of deleting it:** `"0"` for `hidden`,
+the old text for `label`. That takes one step and no patch. The finance-form hides
+(v1.875.0) are listed, with how to bring each back, in
+[`accounting_intake/README.md`](../accounting_intake/README.md#the-finance-forms-whats-hidden-and-why).
+
 ## Re-export spec
 
 The fixture content is produced from the live site by exporting **Custom Field** and

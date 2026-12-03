@@ -7,6 +7,92 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.875.0] - 2026-12-03
+
+### Changed
+- **The four everyday finance forms are shorter.** This is phase 1 of Simpler financials, a first
+  pass at WI-019. Sales Invoice, Purchase Invoice, Payment Entry and Journal Entry, and their line
+  tables, hide 149 fields from ERPNext features Sapphire has never used, relabel 23 jargon labels in
+  plain words, collapse one section, and default one field.
+  - It's done with Property Setters only (`fixtures/property_setter.json`, 174 new records). There is
+    no permission, Custom Field, validation, ledger or data change, so documents save and post
+    exactly as before.
+  - **Visible inputs.** Sales Invoice 155 → 108, Purchase Invoice 131 → 103, Payment Entry 62 → 48,
+    Journal Entry 43 → 28.
+  - **What's hidden.** The features are:
+    - POS and counter payments, and loyalty;
+    - tax withholding, which is India's TDS;
+    - inter-company and internal customers;
+    - subscriptions and timesheet billing;
+    - shipping rules, Incoterms and item weights;
+    - coupons;
+    - deferred revenue and expense;
+    - subcontracting;
+    - multi-currency journals;
+    - payment requests and payment orders;
+    - Payment Entry taxes;
+    - print headings.
+
+    The full list, by form, is in `accounting_intake/README.md`, under "The finance forms".
+  - **How each hide was chosen.** Each field was checked on prod, read-only, on 2026-12-03. It was
+    empty or at its default on every document, drafts included: 1,685 Sales Invoices, 10 Purchase
+    Invoices, 1,502 Payment Entries and 14,116 Journal Entries, and all of their rows. Each field
+    was also searched for in this app's code.
+  - **What the code search kept visible.**
+    - Website and counter sales ship stock from the invoice, and the product-fulfillment QC gate
+      reads Sales Invoice serials and packed items.
+    - The receipt-price check reads the Purchase Invoice free-item and zero-valuation flags and
+      pricing rules.
+    - Supplier returns write `rejected_qty` on debit-note lines.
+  - **Plain labels.**
+    - Sales Invoice: Invoice Date, Receivable Account, Credit Note (Return), Original Invoice.
+    - Purchase Invoice: Payable Account, Payment Method, Expense Account, Quantity.
+    - Payment Entry: Payer or Payee, Check or Reference No (American spelling), Total Applied, and
+      Unapplied Amount, which are QuickBooks' words.
+    - Journal Entry: Paid To or Received From, Edit Remark.
+  - **Why not "Customer".** On Payment Entry the party label is "Payer or Payee", because the
+    entry also pays suppliers. Also, this site's en-US Translation turns "Customer" into "Accounts",
+    so a bare "Customer" label would read "Accounts".
+  - **New default.** Payment Entry `payment_type` defaults to Receive, because all 1,502 existing
+    entries are receipts.
+  - **Defaults not added.** Company, currency and naming series already hold one value on every
+    document, filled from the company's defaults.
+- **Some fields stay visible on purpose.**
+  - A required field with no default would make the form unsaveable. That covers the currency,
+    exchange rate and price list fields and the Payment Entry account currencies. ERPNext's own
+    form scripts already hide them on USD documents.
+  - A field with `mandatory_depends_on` becomes required the moment its condition holds. That
+    covers `tax_withholding_category` on Payment Entry and Journal Entry, and
+    `periodic_entry_difference_account`.
+  - Some fields hold no data yet but are likely needed at cutover: credit notes, the customer PO
+    number, project and cost center, advances, write-offs, Auto Repeat, payment method and terms,
+    opening entries, and tax templates (pending the sales tax decision).
+  - **The tax ID, barcode and rounded-total setters are left alone.** ERPNext writes those itself
+    from Selling, Stock and Global Defaults settings (`is_system_generated = 1`). A fixture with
+    the same name would take the record over and break the setting. To hide them, change the
+    setting instead.
+- **Bringing a field back** takes one step, not the usual two. Set the record's `value` to `"0"`,
+  or to the old label, and fixture sync updates it in place. To try it on TEST first, untick it in
+  Customize Form; the next deploy that touches the fixtures reverts that change.
+
+### Added
+- **`tests/test_finance_form_trims.py` (bench-free).** It fails the build if a hidden finance field
+  is any of these:
+  - required with no default, or conditionally required;
+  - a Custom Field of this app;
+  - written by this app's code, judged by write-shaped uses in files that name the doctype;
+  - a setter ERPNext's settings own.
+
+  It also fails on a hide that names a field missing from `tests/data/finance_form_fields_v16_61.json`.
+  That file is a snapshot of ERPNext 16.61.0's doctype JSON, the release prod runs. Regenerate it
+  after an upgrade, because a new field's rules should be read before it is hidden.
+  - **Same-named fields.** A text scan can't tell a field from a same-named one on another doctype
+    (`taxes`, `from_date`, `sender`, `paid_amount`). Those were read by hand and are listed with
+    where the writes really go.
+  - **Canary.** A built-in check confirms the scan still sees the QuickBooks mapper's Payment Entry
+    writes.
+  - **CI.** It runs as its own step in `ci.yml`.
+
 ## [1.874.1] - 2026-12-02
 
 ### Fixed
