@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.876.1] - 2026-12-03
+
+### Fixed
+- **The form toolbar no longer gives its one visible place to "Merge into…".** Seen on TEST
+  the evening v1.876.0 went live: Sapphire Maintenance Record showed **Merge into…** and
+  **More**, and folded away Open Visit Wizard. Travel Trip showed **Merge into…** and
+  **Actions**, and folded away Plan step by step.
+  - **Why.** `merge_tool.js` adds Merge into… as a loose button to every saved, unsubmitted
+    form except Project. It does this on `form-refresh`, before the form's own scripts run, so it
+    is the first loose button on all of them. On a form with no `KEEP` pick and no
+    primary-styled button, v1.876.0 kept the first loose button, which was always Merge into….
+  - **The fix.** `form_toolbar.js` now has a `LAST_RESORT` list, holding only Merge into….
+    Such an item is kept only when nothing else is showing. A `KEEP` entry that names it would
+    still win. In the dropdown it now comes last among the loose rows: it merges another record
+    into this one and deletes that record, so it's a rare clean-up rather than what the form is
+    opened for.
+  - Forms with a `KEEP` pick (Accounts, the sales and buying forms, Project and the others)
+    don't change.
+- **`scripts/test_form_toolbar.mjs`** now has 20 checks, two of them new.
+  - The first replays both strips as TEST drew them, and the Accounts strip.
+  - The second covers the rule itself: a group beats Merge into…, a primary-styled Merge
+    into… still yields, it stays when nothing else is showing, and a `KEEP` entry naming it
+    wins. It also asserts the label is the one `merge_tool.js` really adds, so a rename there
+    can't quietly undo this.
+  - The test's header now says the source half doesn't count buttons a bundle script adds to
+    every form.
+  - **Not yet verified in a browser.** v1.876.0's behavior was checked on TEST; this change is
+    checked only by the node test.
+
 ## [1.876.0] - 2026-12-03
 
 ### Changed

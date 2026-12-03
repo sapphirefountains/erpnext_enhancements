@@ -14,7 +14,8 @@
  * What it does, after every change to that strip (a MutationObserver, so buttons a form adds
  * late, after a server call, are caught too): when more than two items are showing, it keeps
  * one (the form's choice in KEEP below, else a button its script styled primary, else the first
- * ungrouped button, else the first item) and folds the rest into one dropdown, "Actions"
+ * ungrouped button, else the first item; never the global "Merge into…" while anything else
+ * could stay, see LAST_RESORT) and folds the rest into one dropdown, "Actions"
  * (or "More" on a form with a Workflow, whose own "Actions" button shows beside the strip, and
  * wherever frappe's Actions menu is showing). In that dropdown the folded
  * ungrouped buttons and the items of a folded group of the same name come first, and every
@@ -74,6 +75,16 @@
 		Warehouse: ["Stock Scan"],
 		"Training Course": ["Publish", "Edit Visually"],
 	};
+
+	// Buttons that never take the one visible place while anything else could, and that go last
+	// among the dropdown's loose rows (v1.876.1). merge_tool.js adds "Merge into…" to every saved,
+	// unsubmitted form but Project, on form-refresh, before the form's own scripts run, so it is
+	// the first loose button on all of them. Every form without a KEEP entry therefore showed
+	// Merge into… and folded its own main button away: Open Visit Wizard on a Sapphire
+	// Maintenance Record, Plan step by step on a Travel Trip (seen on TEST, 2026-12-03). It
+	// merges another record into this one and deletes that record: a rare clean-up, not what a
+	// form is opened for. A KEEP entry naming it would still win.
+	const LAST_RESORT = ["Merge into…"];
 
 	const norm = (s) =>
 		String(s == null ? "" : s)
@@ -181,6 +192,9 @@
 		return items;
 	}
 
+	const is_last_resort = (item) =>
+		LAST_RESORT.some((want) => [norm(want), norm(tr(want))].includes(norm(item.label)));
+
 	/**
 	 * Which items stay and which fold. Pure: items are {kind, label, primary}.
 	 * At most `max` places, and the dropdown takes one of them when anything folds.
@@ -196,7 +210,10 @@
 			if (hit) kept.push(hit);
 		}
 		if (!kept.length) {
-			kept.push(items.find((i) => i.primary) || items.find((i) => i.kind === "button") || items[0]);
+			// LAST_RESORT stays only when nothing else is showing to keep.
+			const fair = items.filter((i) => !is_last_resort(i));
+			const pool = fair.length ? fair : items;
+			kept.push(pool.find((i) => i.primary) || pool.find((i) => i.kind === "button") || pool[0]);
 		}
 		return { kept, folded: items.filter((i) => !kept.includes(i)) };
 	}
@@ -204,10 +221,11 @@
 	/** The dropdown's rows, from the folded items. Pure apart from reading their rows. */
 	function overflow_options(folded, overflow_label) {
 		const loose = [];
+		const last = [];
 		const sections = [];
 		for (const item of folded) {
 			if (item.kind === "button") {
-				loose.push(button_row(item.el));
+				(is_last_resort(item) ? last : loose).push(button_row(item.el));
 				continue;
 			}
 			const rows = group_rows(item.el);
@@ -215,6 +233,7 @@
 			if (norm(item.label) === norm(overflow_label)) loose.push(...rows);
 			else sections.push({ group: item.label, options: rows });
 		}
+		loose.push(...last);
 		if (!sections.length) return loose;
 		const out = loose.length ? [{ group: "", hide_label: true, options: loose }] : [];
 		return out.concat(sections);
@@ -377,6 +396,7 @@
 	Object.assign(erpnext_enhancements.form_toolbar, {
 		MAX_TOP,
 		KEEP,
+		LAST_RESORT,
 		plan,
 		overflow_options,
 		top_items,

@@ -19,6 +19,9 @@
  *      DYNAMIC - an ungrouped label that is not a literal, known to be exactly one button.
  *    A new ungrouped label with any other non-literal source fails: a variable label can hide a
  *    loop of buttons.
+ *    Not counted here: a button a bundle script adds to EVERY form on form-refresh, which is
+ *    merge_tool.js's "Merge into…" (loose on every saved, unsubmitted form but Project). The
+ *    runtime half holds it instead: it never takes the one visible place (LAST_RESORT).
  *
  * 2. RUNTIME. public/js/global_enhancements/form_toolbar.js, run in a vm against a stand-in for
  *    frappe 16.61's toolbar markup (page.js add_inner_button / get_or_add_inner_group_button),
@@ -867,6 +870,74 @@ test("which item stays", () => {
 	assert.equal(plan(no_primary.slice(0, 2), ["View"]).folded.length, 0);
 	// matching is by label, case and spacing aside
 	assert.deepEqual(plan(no_primary, ["  actions "]).kept.map((i) => i.label), ["Actions"]);
+});
+
+test("the global Merge into… never takes the visible place while anything else can stay", () => {
+	// Both strips as TEST drew them on 2026-12-03 (v1.876.0): merge_tool.js adds Merge into… on
+	// form-refresh, before the form's own scripts, so it is the first loose button, and v1.876.0
+	// kept it, folding Open Visit Wizard and Plan step by step away.
+	const { sandbox, dropdowns } = make_sandbox({ workflows: ["Sapphire Maintenance Record"] });
+	const ft = sandbox.erpnext_enhancements.form_toolbar;
+	const smr = strip();
+	add_button(smr, "Merge into…");
+	add_button(smr, "Open Visit Wizard");
+	add_group(smr, "Tools", [["🎤 Dictate Note"]]);
+	ft.apply(frm_for("Sapphire Maintenance Record", smr));
+	assert.deepEqual(visible(smr), ["Open Visit Wizard", "[More]"]);
+	assert.deepEqual(
+		plain(dropdowns[0].opts.options()).map((s) => [s.group, s.options.map((r) => r.label)]),
+		[
+			["", ["Merge into…"]],
+			["Tools", ["🎤 Dictate Note"]],
+		]
+	);
+	const trip = strip();
+	add_button(trip, "Merge into…");
+	add_button(trip, "Plan step by step");
+	add_group(trip, "Trip views", [["Overview"], ["Crew grid"]]);
+	add_group(trip, "Create", [["Copy trip"]]);
+	add_button(trip, "Send Itinerary");
+	add_group(trip, "Actions", [["Reopen Trip"]]);
+	ft.apply(frm_for("Travel Trip", trip));
+	assert.deepEqual(visible(trip), ["Plan step by step", "[Actions]"]);
+	// and it goes last among the loose rows: a rare clean-up that deletes the other record
+	assert.deepEqual(
+		plain(dropdowns[1].opts.options())[0].options.map((r) => r.label),
+		["Send Itinerary", "Reopen Trip", "Merge into…"]
+	);
+	// a form whose KEEP pick is showing keeps that, as before (Accounts: Create)
+	const cust = strip();
+	add_button(cust, "Merge into…");
+	add_group(cust, "View", [["Accounting Ledger"]]);
+	add_group(cust, "Create", [["Quotation"]]);
+	ft.apply(frm_for("Customer", cust));
+	assert.deepEqual(visible(cust), ["Create", "[Actions]"]);
+});
+
+test("Merge into… stays only when nothing else could, and a KEEP entry naming it would win", () => {
+	const { sandbox } = make_sandbox();
+	const { plan: vm_plan, LAST_RESORT } = sandbox.erpnext_enhancements.form_toolbar;
+	const plan = (...a) => plain(vm_plan(...a));
+	const it = (kind, label, primary = false) => ({ kind, label, primary });
+	const merge = it("button", "Merge into…");
+	// only groups beside it: the first group stays, not the merge button
+	assert.deepEqual(plan([merge, it("group", "View"), it("group", "Create")], undefined).kept.map((i) => i.label), ["View"]);
+	// a primary-styled merge button still yields to anything else
+	assert.deepEqual(
+		plan([it("button", "Merge into…", true), it("button", "Send"), it("group", "View")], undefined).kept.map((i) => i.label),
+		["Send"]
+	);
+	// nothing else showing at all: it stays (three copies only to get past two items)
+	assert.deepEqual(plan([merge, merge, merge], undefined).kept.map((i) => i.label), ["Merge into…"]);
+	// a form that asks for it by name gets it
+	assert.deepEqual(plan([merge, it("button", "Send"), it("group", "View")], ["Merge into…"]).kept.map((i) => i.label), [
+		"Merge into…",
+	]);
+	// the label is the one merge_tool.js really adds, so a rename there cannot quietly undo this
+	const merge_tool = fs.readFileSync(path.join(APP, "public/js/merge_tool/merge_tool.js"), "utf8");
+	for (const label of LAST_RESORT) {
+		assert.ok(merge_tool.includes(`__("${label}")`), `merge_tool.js no longer adds "${label}"`);
+	}
 });
 
 test("hidden items do not count, and empty groups do not count", () => {
