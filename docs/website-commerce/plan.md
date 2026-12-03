@@ -3,7 +3,8 @@
 **Status:** written 2026-10-28, merged 2026-11-23. Counts and findings are as of October.
 **Nik made the decisions on 2026-11-30** ([section 10](#10-decisions-for-nik), "Nik's picks"), and
 the build has started: part 1 of the sync is [`erpnext_enhancements/web_store/`](../../erpnext_enhancements/web_store/README.md)
-(v1.848.0). The ERPNext tracker is TASK-2026-03234 and the Tasks under it.
+(v1.848.0). The ERPNext tracker is TASK-2026-03234 and the Tasks under it. **Google Shopping,
+free listings and ads** were folded in on 2026-12-03 ([section 11](#11-google-shopping-free-listings-and-ads)).
 
 Nik asked for three things on `www.sapphirefountains.com`:
 
@@ -18,7 +19,7 @@ change, and a Search Console tool comes to ERPNext's MCP later.
 
 All research was read-only: public fetches of the live site, Google's and vendors' published
 documentation, and read-only queries on production ERPNext. Every outside claim carries a
-source and a date in [§11](#11-sources).
+source and a date in [§12](#12-sources).
 
 ---
 
@@ -34,7 +35,8 @@ source and a date in [§11](#11-sources).
 8. [Phases and effort](#8-phases-and-effort)
 9. [What Nik sets up himself](#9-what-nik-sets-up-himself)
 10. [Decisions for Nik](#10-decisions-for-nik)
-11. [Sources](#11-sources)
+11. [Google Shopping, free listings and ads](#11-google-shopping-free-listings-and-ads)
+12. [Sources](#12-sources)
 
 ---
 
@@ -163,7 +165,7 @@ app is **not** installed, and neither is any WooCommerce connector.
 **Chemicals** (acid, chlorine liquid, tablets and granular, algaecide, defoamer) are sold today
 as a per-visit line on maintenance invoices. Calcium hypochlorite is a Division 5.1 oxidizer and
 muriatic acid a Class 8 corrosive. Shipping them means hazmat packaging, labels and carrier
-rules ([§11](#11-sources)), so this plan keeps them **off** the web store at launch
+rules ([§12](#12-sources)), so this plan keeps them **off** the web store at launch
 ([D10](#10-decisions-for-nik)).
 
 **Most Items are non-stock.** About 490 enabled Items are locked that way because submitted
@@ -891,6 +893,10 @@ Each has a recommendation first.
 - **D9** As recommended: 30 days, unused, in the original box; buyer pays return shipping unless
   defective; installed or special-order units are final sale; defects go through the 1-year
   warranty.
+  - **Amended 2026-12-03 (D9 + restocking fee):** Nik, on the conflict found in
+    [section 11.1](#111-where-the-e-stop-page-is-today): "Keep the 10% fee". A return within 30 days
+    is refunded less a 10% restocking fee, as the live Return Policy page already says. Merchant
+    Center's return policy is set to match: 30 days, 10% restocking fee.
 - **D14** The official Stripe plugin on Sapphire's own account: card, Apple Pay, Google Pay and
   Link. Klarna, Cash App Pay, Amazon Pay and ACH are off on the website (a bank debit takes days to
   clear, and the order would wait).
@@ -927,7 +933,185 @@ The table below is the decision record as it was put to him.
 
 ---
 
-## 11. Sources
+## 11. Google Shopping, free listings and ads
+
+Added 2026-12-03, at Nik's request ("Yes, fold it in"), from an outside research guide he shared
+on running Google Shopping and ads for the Stillwater E-Stop. **The guide is research, not fact.**
+What Google's own pages say was checked on 2026-12-03 and is marked *(Google, checked)*; the rest
+is marked *(guide, unverified)*. For any signup offer, the Promotions page inside the account is
+the authority: Google tailors offers to the visitor and changes them often.
+
+The picks in [section 10](#10-decisions-for-nik) stand, with one amendment: D9 now keeps the 10%
+restocking fee (Nik, 2026-12-03). In particular **D11 stands**: free listings first, Shopping ads
+only after a month of clean listings, ad spend is Nik's call, and UCP is not now.
+
+### 11.1 Where the E-Stop page is today
+
+Checked 2026-12-03 with signed-out GETs only:
+
+- **The product page** (`/product/stillwater-e-stop/`) shows no price and no Add to Cart. It has a
+  CONTACT US button, a spec sheet PDF and the site's quote form. The template hides the Add to
+  Cart buttons of the related products with CSS.
+- **No Product or Offer structured data** on the page.
+- **The store's own data** (the WooCommerce Store API) has SKU `PDT-0040`, price 0, not
+  purchasable. The ERPNext Item the store should sell is `PDT-0040-1-1-1-2-0`, created on
+  2026-11-30.
+- **Related-product images carry internal codes** as their alt text ("Pdt 0020").
+- **Policy pages:**
+  - `/return-policy/` exists, but it is set to noindex and is not linked in the footer.
+  - `/privacy-policy/` and `/terms/` are linked in the footer.
+  - There is no shipping page and no warranty page (both addresses answer 404).
+  - The privacy policy does not mention the Google tag, analytics or advertising.
+- **The return policy and D9 disagreed on a restocking fee.** The page charges a 10% restocking
+  fee on every return; D9 had none. **Resolved 2026-12-03:** Nik kept the 10% fee, and D9 is
+  amended ([section 10](#10-decisions-for-nik)). Two things on the page still need fixing:
+  - It must be indexable and linked in the footer, because Merchant Center reads it.
+  - It points to a "warranty policy" that has no page yet.
+
+So Google can neither list nor advertise the E-Stop yet: free listings need a product that can
+actually be bought on the site ([section 3](#3-google-what-exists-what-it-needs-and-what-fits)).
+
+### 11.2 The order of steps
+
+1. **The store is live** ([section 8](#8-phases-and-effort), phase 4). The E-Stop page shows a
+   price and Add to Cart, the Stripe checkout works, and shipping cost appears before the last step.
+2. **Policy pages**, all linked in the footer:
+   - Shipping;
+   - Returns & Refunds: 30 days with the 10% restocking fee (D9 as amended), made indexable;
+   - Warranty (the one-year warranty);
+   - Terms, Privacy and Contact.
+   The privacy policy also gets updated for the Google tag, ads and conversion data.
+3. **Merchant Center.**
+   - Business details exactly as in the site footer.
+   - The domain verified and claimed. Claiming fails if another account already claimed it.
+   - A US shipping service that matches checkout.
+   - A return policy that matches the Returns page: 30 days, 10% restocking fee.
+   - Tax left to the checkout. Google does not require it in the US
+     ([section 3](#3-google-what-exists-what-it-needs-and-what-fits)).
+4. **Free listings.** Google for WooCommerce is connected to the *existing* Merchant Center account,
+   and products go live once Google approves them.
+5. **The Google Ads account** ([11.3](#113-signup-credits-and-the-account)) is created only when ads
+   are about to run, after a month of clean free listings (D11). Advertiser verification starts at
+   once.
+6. **Tracking** ([11.6](#116-conversion-tracking)), then campaigns built paused, then switched on.
+7. **Optional:** Microsoft Advertising, importing the catalog from Merchant Center.
+8. **Later:** the UCP interest form, once the store is stable (D11: look again in mid-2027).
+
+### 11.3 Signup credits and the account
+
+- **Create the Google Ads account directly at Google's own Ads signup page, never through the
+  Google for WooCommerce plugin.**
+  - Google gives "one promotional credit per customer" *(Google, checked)*.
+  - The plugin applies its own offer when it creates an account *(guide, unverified)*, which
+    would spend that one offer on whatever the plugin picks.
+  - Create the account at the signup page, choose the best offer shown there, and then link the
+    existing account in the plugin.
+- **A prior Google Ads account for the business can cost the credit.**
+  - Google's terms make a new advertiser eligible when the first ad impression from its first
+    Ads account comes no more than 14 days before the code is entered. An existing customer
+    qualifies only in the ways a specific voucher states *(Google, checked)*.
+  - The site carries Site Kit, a site-verification tag and three Google Tag Manager containers,
+    which point to past web vendors.
+  - So before anyone signs up, ask those vendors, and look inside the containers, for any earlier
+    Google Ads or Merchant Center account.
+- **The 14-day rule sets the timing.** Create the account only when ads are ready to run, or the
+  window closes before the first impression.
+- **Expert mode, no campaign**, so no automatic campaign spends money before tracking exists
+  *(guide)*.
+  - Billing country US (the offer needs a US billing address, *Google, checked*).
+  - Time zone Mountain and currency USD. The guide says neither can be changed later.
+  - Automatic payments: Google says an offer may be restricted to automatic payments billing
+    *(Google, checked)*.
+  - The legal name and address exactly as registered.
+  - A company Google account, not a personal one.
+- **The offer itself.**
+  - The guide reports spend-match tiers starting at a $500 match, varying by visitor
+    *(unverified)*.
+  - Google says the credit is typically applied within 35 days of meeting the requirement and
+    expires 60 days after it is applied, unless the offer says otherwise *(Google, checked)*.
+  - Meeting the spend is ad spend, so it is Nik's call (D11).
+- **Advertiser verification.** The guide says there are 30 days once Google asks *(unverified)*.
+  Have a D-U-N-S number, the state business registration or the EIN letter, and a representative's
+  photo ID ready.
+- **Microsoft Advertising** is optional. The guide reports a new-customer spend-match offer there
+  *(unverified)*.
+
+### 11.4 The product feed comes from the ERPNext Item
+
+Google for WooCommerce reads WooCommerce, and part 2 of the sync fills WooCommerce from ERPNext.
+So every feed value is set in ERPNext or on the website page, never typed into Google.
+
+| Feed attribute | Where it comes from |
+|---|---|
+| `id` | The ERPNext Item code, for example `PDT-0040-1-1-1-2-0`. It never changes, and it is also the WooCommerce SKU the sync matches orders on |
+| `title` | The product and its configuration in words, with no internal codes |
+| `description` | The website product page (Marketing approves, D12) |
+| `link` | The product page |
+| `image_link` | A product photo with no overlay, at least 500 × 500 (required from 2027-01-31, [section 3](#3-google-what-exists-what-it-needs-and-what-fits)) |
+| `availability` | Finished units on the shelf, through part 2's stock push |
+| `price` | The Website price. It must match the page, the structured data and checkout exactly |
+| `brand` | Sapphire Fountains |
+| `mpn` | Our own part number, which is the Item code |
+| `gtin` | None. Our own product is identified by brand + mpn ([section 3](#3-google-what-exists-what-it-needs-and-what-fits)) |
+| `condition` | new |
+| `item_group_id` | `PDT-0040`, shared by its configurations |
+| `shipping_weight`, dimensions | The boxed weight and size of one unit, still to be measured |
+
+### 11.5 What goes in Shopping
+
+- **Only fixed-price, stocked configurations.** Today that is `PDT-0040-1-1-1-2-0`.
+- **Every other configuration goes to the quote path.** That means the website configurator page
+  (E-Stop phase P2), promoted through Search and measured by leads, not by Shopping.
+- **Ad and page claims stay factual:** what the unit does when the button is pressed. Never a
+  compliance claim we cannot document (UL 508A is still an open question).
+
+### 11.6 Conversion tracking
+
+- **On the website:**
+  - One Google Tag Manager container instead of three, carrying the Google tag and GA4.
+  - The Google Ads Purchase conversion as the primary one, with value, USD and the order id.
+  - Nothing tagged twice between the container and the plugin.
+  - Enhanced conversions on *(guide)*.
+- **The quote path** is a later build in this repo, not part of the store launch:
+  1. The website quote form captures the GCLID in a hidden field.
+  2. The lead intake ([`../website-capture/`](../website-capture/)) stores it on the ERPNext Lead or
+     Opportunity.
+  3. When the resulting Sales Order is submitted, ERPNext uploads an offline conversion with its
+     value through Google's Data Manager API.
+  4. Google calls the Data Manager API "the new standard for data integration" with its ad
+     products and lists offline conversions among what it accepts *(Google, checked)*. It names
+     no date by which new integrations must use it.
+- **The privacy policy** covers the Google tag, ads and conversion data. The guide advises counsel
+  for the wording.
+
+### 11.7 Campaign shape, for later
+
+These are the guide's suggestions, not a plan:
+
+- Standard Shopping with manual bidding for the first two to three months, US only, search
+  partners off.
+- Search on core product terms, with negatives for consumer fountains and for the place names
+  that share "Stillwater".
+- Performance Max only after about 30 conversions a month.
+
+Its bid and budget figures are its own estimates, and the spend is Nik's call (D11).
+
+### 11.8 Who does what
+
+Nik's steps are Tasks under TASK-2026-03234, each with a ToDo:
+
+- check for any earlier Google Ads or Merchant Center account;
+- the Shipping, Returns and Warranty pages and the privacy policy update;
+- Merchant Center once the store is live;
+- the Google Ads account;
+- advertiser verification documents;
+- Microsoft Advertising, if wanted.
+
+The GCLID capture and offline conversion upload is a later build Task with no ToDo.
+
+---
+
+## 12. Sources
 
 Read on 2026-10-28. The date is the page's own publish or "updated" date; "no date" means the page
 shows none. Trade press is marked as such and was used only where Google's pages are silent.
@@ -980,6 +1164,13 @@ shows none. Trade press is marked as such and was used only where Google's pages
 - [Mismatched checkout URL domains](https://support.google.com/merchants/answer/14994242) and [mismatched domains](https://support.google.com/merchants/answer/12158934), Merchant Center Help, no date: the cart or checkout domain should match the landing page's; the landing page must be on the registered domain.
 - [Login-required listings no longer disapproved](https://www.seroundtable.com/google-merchant-center-login-required-restricted-purchase-33826.html), Search Engine Roundtable (trade press), 2022: active but with limited visibility.
 - [WooCommerce accounts and privacy settings](https://woocommerce.com/document/configuring-woocommerce-settings/accounts-and-privacy/) and [removing personal data from orders](https://woocommerce.com/document/managing-orders/removing-personal-data-from-orders/), WooCommerce docs, no date: guest checkout and retention of completed orders (anonymized).
+
+**Google Shopping and ads** (section 11, read 2026-12-03)
+
+- The outside guide Nik shared on 2026-12-03, on Google Shopping, free listings and ads for the E-Stop. It is not published, and its figures (offer tiers, review times, bids, budgets) are its own and unverified.
+- [Promotional credit terms](https://www.google.com/ads/coupons/terms/), Google Ads, no date: one promotional credit per customer; a new advertiser qualifies when the first impression from its first account is no more than 14 days before the code is entered; US billing address only; an offer may be restricted to automatic payments; the credit is typically applied within 35 days and expires 60 days after it is applied, unless stated otherwise.
+- [Data Manager API](https://developers.google.com/data-manager/api) and [its events guide](https://developers.google.com/data-manager/api/devguides/events), Google for Developers, no date: "the new standard for data integration" with Google's ad products; offline conversions are among the events it accepts; no date is given for new integrations to move to it.
+- The live site, read with signed-out GETs: the E-Stop product page, its Store API entry, and the return, privacy and terms pages.
 
 **Tax, payments and shipping**
 
