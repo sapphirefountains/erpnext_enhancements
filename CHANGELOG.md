@@ -86,6 +86,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or to the old label, and fixture sync updates it in place. To try it on TEST first, untick it in
   Customize Form; the next deploy that touches the fixtures reverts that change.
 
+### Fixed
+- **A bank Payment Entry can be saved from the form again.** The `Payment Entry-main-field_order`
+  Property Setter in the fixtures predates ERPNext 16.61. It still named the removed
+  `transaction_references` section, and it left out 16.61's new "Tax Withholding Entry" section.
+  frappe places a standard field the setter omits right after its old neighbour, so that section
+  landed after `deductions`. Check or Reference No, Check or Reference Date and Clearance Date then
+  fell inside it, and that section shows only when `apply_tds` is ticked (`eval: doc.apply_tds`),
+  which a customer receipt never is.
+  - **Why it blocked saving.** ERPNext's `validate_transaction_reference` refuses a receipt whose
+    Account Paid To, or a payment whose Account Paid From, is a Bank account unless both reference
+    fields are filled, and nobody could see them.
+  - **How prod got here.** It went unnoticed because every Payment Entry on prod so far was made
+    in code (QuickBooks sync, Stripe, remittance intake), never through the form. Prod's meta was
+    checked to confirm the order.
+  - **The fix.** The setter now puts the three fields where ERPNext 16.61's own JSON does:
+    reference number under Account Paid From, and the dates under Account Paid To. It is a value
+    change to an existing fixture record, so fixture sync updates it in place.
+  - **The guard.** `test_finance_form_trims` now compares every required field's place with
+    ERPNext's own layout and fails if a `field_order` setter puts it behind a condition ERPNext
+    doesn't. ERPNext's own progressive sections, such as the price list section that waits for a
+    customer, are allowed. A canary rebuilds the old placement.
+  - **Not fixed here: the Sales Invoice and Journal Entry setters are stale too.** That is
+    cosmetic only; no condition hides anything. Journal Entry's Total Debit and Total Credit sit
+    under an "Auto Repeat" heading, and Sales Invoice's totals are split across 16.61's new totals
+    sections.
+
 ### Added
 - **`tests/test_finance_form_trims.py` (bench-free).** It fails the build if a hidden finance field
   is any of these:

@@ -18,7 +18,9 @@ kinds of hide dangerous, and this suite fails the build on each:
   required field fetches its value through (``fetch_from``): hide the Link and the required field
   never fills. A hidden Tab, Section or Column Break hides every field inside it, so a required
   field inside a hidden break fails too, wherever the fixtures' ``field_order`` setter and the
-  Custom Fields' ``insert_after`` put it.
+  Custom Fields' ``insert_after`` put it. So does a required field that a stale ``field_order``
+  setter puts behind a break's ``depends_on`` when ERPNext's own layout doesn't (Payment Entry's
+  reference fields, fixed in v1.875.0).
 * **A field this app writes.** The QuickBooks sync, Stripe, the estimator and pay applications,
   rentals and maintenance billing all create these documents in code. A value they set on a
   field nobody can see is a value nobody can check or correct.
@@ -271,6 +273,37 @@ def hidden_by_break(order, types, hidden):
 	return out
 
 
+def enclosing_breaks(order, types, among):
+	"""``{field: {break}}``: for each field, the breaks in ``among`` whose tab, section or column holds it."""
+	tab = section = column = None
+	out = {}
+	for name in order:
+		kind = types.get(name)
+		if kind == "Tab Break":
+			tab, section, column = name, None, None
+		elif kind == "Section Break":
+			section, column = name, None
+		elif kind == "Column Break":
+			column = name
+		else:
+			out[name] = {brk for brk in (tab, section, column) if brk and brk in among}
+	return out
+
+
+def break_conditions(standard, setters):
+	"""``{break: depends_on}``: ERPNext's conditional breaks, plus any a fixture Property Setter adds."""
+	conditions = dict(standard["break_depends_on"])
+	for row in setters:
+		name = row["field_name"]
+		if (
+			row["property"] == "depends_on"
+			and row.get("value")
+			and standard["fieldtypes"].get(name, "").endswith("Break")
+		):
+			conditions[name] = row["value"]
+	return conditions
+
+
 def required_fields(standard, custom_rows, setters):
 	"""``{field: why}`` for every field a save can demand, and every field such a field fetches through.
 
@@ -381,6 +414,31 @@ class TestFinanceFormTrims(unittest.TestCase):
 		order, types = form_layout(standard, rows, self.field_orders.get(doctype))
 		return order, types, required_fields(standard, rows, mine)
 
+	def misplaced_required(self, doctype, field_order=None):
+		"""``["field under break (depends_on)"]``: required fields the layout puts behind a condition ERPNext doesn't.
+
+		ERPNext shows some sections only once a prerequisite is filled (the price list once there
+		is a customer, the amounts once both accounts are set), and the required fields inside them
+		belong there. The danger is a stale ``field_order`` setter: frappe slots a break that an
+		upgrade added after its old neighbour, and the fields that follow in the setter fall under
+		it. Each required field is compared with ERPNext's own layout, the same Custom Fields placed
+		without the setter. ``field_order`` replaces the fixture's setter, for the canary.
+		"""
+		standard = self.snapshot[doctype]
+		rows = self.custom_rows.get(doctype, [])
+		mine = [row for row in self.setters if row["doc_type"] == doctype]
+		setter = self.field_orders.get(doctype) if field_order is None else field_order
+		order, types = form_layout(standard, rows, setter)
+		plain_order, plain_types = form_layout(standard, rows)
+		conditions = break_conditions(standard, mine)
+		placed = enclosing_breaks(order, types, set(conditions))
+		plain = enclosing_breaks(plain_order, plain_types, set(standard["break_depends_on"]))
+		return [
+			f"{f} under {brk} ({conditions[brk]})"
+			for f in sorted(required_fields(standard, rows, mine))
+			for brk in sorted(placed.get(f, set()) - plain.get(f, set()))
+		]
+
 	def break_problems(self, hidden=None):
 		"""``["Doctype.break hides field (why)"]`` for required fields inside a hidden break.
 
@@ -472,6 +530,31 @@ class TestFinanceFormTrims(unittest.TestCase):
 		self.assertIn("Sales Invoice.more_info_tab hides debit_to (required, no default)", problems)
 		self.assertIn("Sales Invoice.column_break2 hides selling_price_list (required, no default)", problems)
 		self.assertNotIn("Sales Invoice.column_break2 hides currency (required, no default)", problems)
+
+	def test_no_required_field_falls_behind_a_condition(self):
+		"""v1.875.0 fix: the Payment Entry setter predated ERPNext 16.61 and put Check or Reference No
+		and Date under "Tax Withholding Entry" (``eval: doc.apply_tds``). ERPNext refuses a bank
+		payment without both, so a bank Payment Entry could not be saved from the form."""
+		bad = [f"{dt}.{problem}" for dt in FINANCE_DOCTYPES for problem in self.misplaced_required(dt)]
+		self.assertEqual(
+			bad,
+			[],
+			"A field_order setter puts these required fields behind a condition ERPNext's layout doesn't. "
+			"Move them in the setter to where ERPNext's JSON has them.",
+		)
+
+	def test_the_condition_check_sees_the_old_payment_entry_order(self):
+		"""Canary: rebuild the stale placement (the three fields after ``deductions``) and expect a failure."""
+		stale = [
+			f
+			for f in self.field_orders["Payment Entry"]
+			if f not in ("reference_no", "reference_date", "clearance_date")
+		]
+		at = stale.index("deductions") + 1
+		stale[at:at] = ["reference_no", "reference_date", "clearance_date"]
+		problems = self.misplaced_required("Payment Entry", field_order=stale)
+		self.assertIn("reference_no under section_tax_withholding_entry (eval: doc.apply_tds)", problems)
+		self.assertIn("reference_date under section_tax_withholding_entry (eval: doc.apply_tds)", problems)
 
 	def test_the_layout_places_every_field_once(self):
 		for doctype in FINANCE_DOCTYPES:

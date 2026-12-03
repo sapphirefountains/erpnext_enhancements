@@ -269,6 +269,26 @@ from the test's expectations, if any.
 
 A label goes back the same way: set `value` to the old label shown in the table.
 
+### Field order setters go stale on ERPNext upgrades
+
+Sales Invoice, Purchase Invoice, Payment Entry and Journal Entry each take their layout from a
+`<DocType>-main-field_order` Property Setter in the fixtures. Only the Purchase Invoice one is
+generated, by `scripts/layout`, and `test_layout_field_order_coverage` guards it. The other three
+were saved by hand before ERPNext 16.61. frappe drops the names an upgrade removed, and it puts
+each standard field the setter leaves out right after its old neighbour, so a section an upgrade
+added can swallow the fields that follow it in the setter.
+
+On Payment Entry that hid Check or Reference No and Date inside the "Tax Withholding Entry"
+section, which shows only when `apply_tds` is ticked. ERPNext refuses a bank payment without
+both, so no bank Payment Entry could be saved from the form. v1.875.0 moved the three fields in
+the setter to where ERPNext 16.61 puts them, and `test_finance_form_trims` now fails if a setter
+puts a required field behind a condition ERPNext's own layout doesn't.
+
+The Sales Invoice and Journal Entry setters are stale in the same way, but only cosmetically:
+Journal Entry's totals sit under an "Auto Repeat" heading, and Sales Invoice's totals are split
+across 16.61's new totals sections. Regenerating those two setters against the running ERPNext
+release is still to do.
+
 ## Related
 
 Triton exposes a `document_intake_queue` MCP tool over this pipeline; ownership of Document

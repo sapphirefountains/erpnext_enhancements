@@ -1,5 +1,11 @@
 {
  "Journal Entry": {
+  "break_depends_on": {
+   "section_break_tcvw": "eval:doc.voucher_type === \"Periodic Accounting Entry\"",
+   "section_tax_withholding_entry": "eval: doc.apply_tds",
+   "tax_withholding_tab": "eval: doc.apply_tds",
+   "write_off": "eval:doc.voucher_type == 'Write Off Entry'"
+  },
   "defaults": {
    "apply_tds": "0",
    "custom_remark": "0",
@@ -256,6 +262,7 @@
   ]
  },
  "Journal Entry Account": {
+  "break_depends_on": {},
   "defaults": {
    "cost_center": ":Company",
    "is_tax_withholding_account": "0"
@@ -369,6 +376,14 @@
   ]
  },
  "Payment Entry": {
+  "break_depends_on": {
+   "deductions_or_loss_section": "eval:(doc.paid_amount && doc.received_amount)",
+   "party_section": "eval:in_list([\"Receive\", \"Pay\"], doc.payment_type)",
+   "payment_amounts_section": "eval:(doc.paid_to && doc.paid_from)",
+   "section_break_12": "eval:(doc.paid_from && doc.paid_to && doc.paid_amount && doc.received_amount)",
+   "section_break_14": "eval:(doc.party && doc.paid_from && doc.paid_to && doc.paid_amount && doc.received_amount)",
+   "section_tax_withholding_entry": "eval: doc.apply_tds"
+  },
   "defaults": {
    "apply_tds": "0",
    "book_advance_payments_in_separate_party_account": "0",
@@ -693,6 +708,7 @@
   ]
  },
  "Payment Entry Reference": {
+  "break_depends_on": {},
   "defaults": {},
   "fetch_from": {},
   "field_order": [
@@ -771,6 +787,11 @@
   ]
  },
  "Purchase Invoice": {
+  "break_depends_on": {
+   "payments_section": "eval:doc.is_paid===1||(doc.advances && doc.advances.length>0)",
+   "sb_14": "eval:doc.on_hold",
+   "section_tax_withholding_entry": "eval: doc.apply_tds"
+  },
   "defaults": {
    "allocate_advances_automatically": "0",
    "apply_discount_on": "Grand Total",
@@ -1422,6 +1443,10 @@
   ]
  },
  "Purchase Invoice Item": {
+  "break_depends_on": {
+   "section_break_rqbe": "eval:!doc.is_fixed_asset && doc.use_serial_batch_fields === 1 && parent.update_stock === 1",
+   "warehouse_section": "eval:parent.update_stock"
+  },
   "defaults": {
    "allow_zero_valuation_rate": "0",
    "apply_tds": "1",
@@ -1810,6 +1835,16 @@
   ]
  },
  "Sales Invoice": {
+  "break_depends_on": {
+   "currency_and_price_list": "customer",
+   "more_information": "customer",
+   "packing_list": "packed_items",
+   "payments_section": "eval:doc.is_pos===1",
+   "section_break_104": "eval:doc.total_billing_amount > 0 || doc.total_billing_hours > 0",
+   "section_break_88": "is_pos",
+   "section_tax_withholding_entry": "eval: doc.apply_tds",
+   "write_off_section": "is_pos"
+  },
   "defaults": {
    "allocate_advances_automatically": "0",
    "apply_discount_on": "Grand Total",
@@ -2577,6 +2612,11 @@
   ]
  },
  "Sales Invoice Item": {
+  "break_depends_on": {
+   "internal_transfer_section": "eval:parent.is_internal_customer == 1",
+   "section_break_eoec": "eval:doc.use_serial_batch_fields === 1 && parent.update_stock === 1",
+   "warehouse_and_reference": "eval:parent.update_stock"
+  },
   "defaults": {
    "allow_zero_valuation_rate": "0",
    "apply_tds": "1",
@@ -2973,5 +3013,5 @@
    "uom"
   ]
  },
- "_source": "erpnext v16.61.0 doctype JSON (prod runs frappe and erpnext 16.61.0 on 2026-12-03). field_order is the standard order; fieldtypes, defaults and fetch_from feed the layout and required-field checks."
+ "_source": "erpnext v16.61.0 doctype JSON (prod runs frappe and erpnext 16.61.0 on 2026-12-03). field_order is the standard order; fieldtypes, break_depends_on, defaults and fetch_from feed the layout and required-field checks."
 }
