@@ -3,7 +3,7 @@
 
 """Visit Review history (v1.849.0): the visits a reviewer has decided, and what happened to each.
 
-Nik, 2026-11-30: "have the Visit Review have a history view to see previous entries and approvals
+The operations manager, 2026-11-30: "have the Visit Review have a history view to see previous entries and approvals
 and what not". The queue (``api/maintenance_review.py``) lists only what is waiting. This module
 answers ``/desk/visit-review/history`` and the Review history block on each visit's screen.
 
@@ -22,14 +22,14 @@ it on 2026-11-30), so a review's record is the timeline its decisions already wr
   Request says when a sign-off link was emailed.
 
 **Which visits.** One row per visit with at least one decision (approved or sent back), newest
-decision first. The filters choose *decisions*: "sent back by Nik in November" lists every visit
-Nik sent back in November, whatever happened to it later. The date range goes into SQL; the other
+decision first. The filters choose *decisions*: "sent back by the operations manager in November" lists every visit
+the operations manager sent back in November, whatever happened to it later. The date range goes into SQL; the other
 filters are applied here, over at most :data:`SCAN_LIMIT` decisions (the answer says when it hit
 that, and a narrower range reaches further back).
 
 **Who sees what.** ``api/maintenance_review`` decides the scope; this module applies it. A
 reviewer, supervisor or System Manager sees every visit. A Maintenance User sees only the visits
-they did, as technician or crew (Nik, 2026-11-30), the same test ``did_the_visit`` uses to
+they did, as technician or crew (the operations manager, 2026-11-30), the same test ``did_the_visit`` uses to
 withhold Approve. **That narrowing is what this screen shows, not a security boundary**:
 Maintenance User is in ``permissions.VIEW_ALL_ROLES`` and holds read on the doctype, so a
 technician can already open every visit in the Desk. The visits themselves are read with

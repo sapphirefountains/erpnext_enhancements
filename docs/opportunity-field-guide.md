@@ -39,7 +39,7 @@ update the fields — don't let the latest truth live only in a comment thread.
 
 Every field the Opportunity shows now has a one-line hint under it and a longer explanation behind
 its ⓘ. The text is in `erpnext_enhancements/form_kit/help_text/opportunity.json`, and each hint is
-also the field's description. Change both by PR, like the layout. Nik reviewed and approved all of it
+also the field's description. Change both by PR, like the layout. The operations manager reviewed and approved all of it
 on 2026-10-13.
 
 From the same review:

@@ -1,6 +1,6 @@
 """The Products tab's rules (v1.824.0): what is a product order, and which stage it is in.
 
-Nikolas, 2026-11-18 (vault decisions/2026-11-18-estop-product-line.md): a product sale is a
+Norman, 2026-11-18 (vault decisions/2026-11-18-estop-product-line.md): a product sale is a
 Sales Order. The Projects Dashboard's Products tab shows those orders by stage (Ordered / Paid ->
 Building -> Testing -> Ready -> Delivered), the product pipeline, stock and shortages, and the
 control panel projects. ``erpnext_enhancements/product_orders.py`` holds every rule the tab's
@@ -53,7 +53,7 @@ class TestProductLine(unittest.TestCase):
 			with self.subTest(code=code):
 				self.assertEqual(po.product_line(code), po.LINE_ESTOPS)
 
-	def test_the_control_panels_nikolas_listed(self):
+	def test_the_control_panels_norman_listed(self):
 		for code in (
 			"PDT-0000",  # Splash Wizard Basic
 			"PDT-0003",  # Splash Wizard Industrial
@@ -74,7 +74,7 @@ class TestProductLine(unittest.TestCase):
 
 	def test_sapphire_connect_hardware_is_a_product(self):
 		# PDT-0030 "BUILD - SAPPHIRE CONNECT HARDWARE" reads like a billing catch-all, but
-		# Nikolas ruled on 2026-11-18 that it is a product.
+		# Norman ruled on 2026-11-18 that it is a product.
 		self.assertEqual(po.product_line("PDT-0030"), po.LINE_OTHER)
 		self.assertNotIn("0030", po.NOT_PRODUCT_FAMILIES)
 

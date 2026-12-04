@@ -5,7 +5,7 @@
  *
  * Until v1.746.0 the contact and address tables in unified_tab_controller.js each had a
  * "Linked To" column listing every party a record is linked to, by ID, so someone on five
- * jobs showed five Projects and Opportunities beside the one company they work for. Nik
+ * jobs showed five Projects and Opportunities beside the one company they work for. The operations manager
  * asked for "this contact belongs to this customer, or this contact belongs to this
  * supplier", and then for the address table to match. Both tables now draw the column with
  * `accounts_cell`, from the `accounts` that `sync_contact.get_contacts_for_context` and

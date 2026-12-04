@@ -295,7 +295,7 @@ class CustomerDecision(unittest.TestCase):
 		self.assertEqual(self.decide(), ("create", None))
 
 	def test_a_matching_email_is_never_used_by_itself(self):
-		# Nikolas, 2026-11-30: every checkout is a guest checkout, so the email is typed, not verified.
+		# Norman, 2026-11-30: every checkout is a guest checkout, so the email is typed, not verified.
 		decision, reason = self.decide(matches=[{"customer": "Pat Rivera", "customer_type": "Individual"}])
 		self.assertEqual(decision, "review")
 		self.assertIn("Pat Rivera", reason)

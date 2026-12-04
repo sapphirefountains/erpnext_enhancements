@@ -124,10 +124,10 @@ APPROVER_SIDEBAR = AUTHOR_SIDEBAR | {"Integrity check"}
 SENTINELS = ("DRAFT-TITLE-7Q", "DRAFT-BODY-7Q", "DRAFT-SUMMARY-7Q", "DRAFT-KEYWORD-7Q", "DRAFT-NOTE-7Q")
 TEXT_FIELDS = ("title", "summary", "keywords", "body", "change_note", "review_note")
 
-PARKER = "parker@example.com"
-JAMES = "james@example.com"
-NIK = "nik@example.com"
-LISA = "lisa@example.com"
+PIPER = "piper@example.com"
+JARED = "jared@example.com"
+NOAH = "noah@example.com"
+LENA = "lena@example.com"
 TODAY = datetime.date(2026, 9, 28)
 
 
@@ -381,9 +381,9 @@ def corpus():
 		"version_number": 2,
 		"live_version": "KBV-00003",
 		"content_hash": C.content_hash(LIVE_TEXT),
-		"approved_by": JAMES,
-		"author": PARKER,
-		"process_owner": PARKER,
+		"approved_by": JARED,
+		"author": PIPER,
+		"process_owner": PIPER,
 		"review_by": datetime.date(2027, 3, 28),
 		"body_md": "Open the PO",
 		# PR 5: the article's kind is its live version's.
@@ -400,10 +400,10 @@ def corpus():
 			"review_state": "Superseded",
 			"docstatus": 1,
 			"version_number": 1,
-			"owner": PARKER,
-			"submitted_by": PARKER,
-			"contributors": PARKER,
-			"approved_by": NIK,
+			"owner": PIPER,
+			"submitted_by": PIPER,
+			"contributors": PIPER,
+			"approved_by": NOAH,
 		},
 		{
 			**base,
@@ -413,9 +413,9 @@ def corpus():
 			"review_state": "Discarded",
 			"docstatus": 0,
 			"version_number": 0,
-			"owner": LISA,
+			"owner": LENA,
 			"submitted_by": None,
-			"contributors": LISA,
+			"contributors": LENA,
 			"approved_by": None,
 		},
 		{
@@ -426,10 +426,10 @@ def corpus():
 			"review_state": "Published",
 			"docstatus": 1,
 			"version_number": 2,
-			"owner": PARKER,
-			"submitted_by": PARKER,
-			"contributors": f"{PARKER}\n{LISA}",
-			"approved_by": JAMES,
+			"owner": PIPER,
+			"submitted_by": PIPER,
+			"contributors": f"{PIPER}\n{LENA}",
+			"approved_by": JARED,
 		},
 		{
 			**base,
@@ -439,9 +439,9 @@ def corpus():
 			"review_state": "Draft",
 			"docstatus": 0,
 			"version_number": 3,
-			"owner": PARKER,
+			"owner": PIPER,
 			"submitted_by": None,
-			"contributors": PARKER,
+			"contributors": PIPER,
 			"approved_by": None,
 		},
 		{
@@ -452,9 +452,9 @@ def corpus():
 			"review_state": "In Review",
 			"docstatus": 0,
 			"version_number": 0,
-			"owner": PARKER,
-			"submitted_by": PARKER,
-			"contributors": PARKER,
+			"owner": PIPER,
+			"submitted_by": PIPER,
+			"contributors": PIPER,
 			"approved_by": None,
 			"department_block": "02 Design",
 		},
@@ -1020,16 +1020,16 @@ class TestSavedLayouts(unittest.TestCase):
 
 	def test_a_layout_saved_before_the_tile_gets_it_after_the_persons_own(self):
 		before = saved(("Training", 3, 0), ("Travel", 5, 0), ("Finance Hub", 9, 1))
-		site = _Site({"james@example.com": before})
+		site = _Site({"jared@example.com": before})
 		self.run_sync(site)
 
-		self.assertEqual(site.layout_writes(), [("Desktop Layout", "james@example.com", "layout", False)])
-		after = json.loads(site.layouts["james@example.com"])
+		self.assertEqual(site.layout_writes(), [("Desktop Layout", "jared@example.com", "layout", False)])
+		after = json.loads(site.layouts["jared@example.com"])
 		self.assertEqual(after[:3], json.loads(before), "the person's own entries are untouched")
 		(added,) = after[3:]
 		self.assertEqual(added, {**icon_row(WORKSPACE), "idx": 10})
 		self.assertEqual(added["logo_url"], "/assets/erpnext_enhancements/desktop_icons/knowledge_base.svg")
-		self.assertEqual(drawn(site.layouts["james@example.com"]), ["Training", "Travel", WORKSPACE])
+		self.assertEqual(drawn(site.layouts["jared@example.com"]), ["Training", "Travel", WORKSPACE])
 		self.assertEqual(set(site.cleared), {"desktop_icons", "bootinfo"})
 
 	def test_every_saved_layout_is_reached(self):
@@ -1133,8 +1133,8 @@ class TestEmailedReports(unittest.TestCase):
 		"Loop B": {"module": "Accounts", "report_type": "Custom Report", "reference_report": "Loop A"},
 	}
 	ROLES = {
-		NIK: {"KB Approver", "KB Author", "System Manager"},
-		PARKER: {"KB Author"},
+		NOAH: {"KB Approver", "KB Author", "System Manager"},
+		PIPER: {"KB Author"},
 		"reports@example.com": {"Report Manager"},
 		"sysman@example.com": {"System Manager", "Report Manager"},
 		"Administrator": None,  # every role, as v16's get_roles gives it (permissions.py:546-547)
@@ -1183,8 +1183,8 @@ class TestEmailedReports(unittest.TestCase):
 		)
 
 	def test_a_kb_approver_may_email_the_integrity_report_to_themselves(self):
-		self.save(INTEGRITY_REPORT, NIK, by=NIK)
-		self.save(INTEGRITY_REPORT, NIK, by="Administrator")
+		self.save(INTEGRITY_REPORT, NOAH, by=NOAH)
+		self.save(INTEGRITY_REPORT, NOAH, by="Administrator")
 
 	def test_a_report_manager_without_a_kb_role_is_refused(self):
 		with self.assertRaises(_Refused) as refused:
@@ -1194,16 +1194,16 @@ class TestEmailedReports(unittest.TestCase):
 
 	def test_naming_an_approver_as_the_user_does_not_get_round_it(self):
 		with self.assertRaises(_Refused):
-			self.save(INTEGRITY_REPORT, NIK, by="sysman@example.com")
+			self.save(INTEGRITY_REPORT, NOAH, by="sysman@example.com")
 
 	def test_an_approver_cannot_make_it_run_as_someone_without_the_role(self):
 		with self.assertRaises(_Refused):
-			self.save(INTEGRITY_REPORT, "reports@example.com", by=NIK)
+			self.save(INTEGRITY_REPORT, "reports@example.com", by=NOAH)
 
 	def test_a_kb_author_is_refused_the_integrity_report_and_allowed_due_for_review(self):
 		with self.assertRaises(_Refused):
-			self.save(INTEGRITY_REPORT, PARKER, by=PARKER)
-		self.save(DUE_REPORT, PARKER, by=PARKER)
+			self.save(INTEGRITY_REPORT, PIPER, by=PIPER)
+		self.save(DUE_REPORT, PIPER, by=PIPER)
 		with self.assertRaises(_Refused):
 			self.save(DUE_REPORT, "reports@example.com", by="reports@example.com")
 
@@ -1211,7 +1211,7 @@ class TestEmailedReports(unittest.TestCase):
 		"""v16 runs a Custom Report as the report it refers to (``query_report.get_reference_report``)."""
 		with self.assertRaises(_Refused):
 			self.save("My Integrity", "reports@example.com", by="reports@example.com")
-		self.save("My Integrity", NIK, by=NIK)
+		self.save("My Integrity", NOAH, by=NOAH)
 
 	def test_any_other_report_is_left_alone_after_one_read(self):
 		self.save("General Ledger", "reports@example.com", by="reports@example.com")
@@ -1417,7 +1417,7 @@ class TestDueReportRuns(_ReportRun):
 				"title": f"Article {index + 1}",
 				"status": "Published",
 				"department_block": "06 Operations",
-				"process_owner": PARKER if index % 2 else JAMES,
+				"process_owner": PIPER if index % 2 else JARED,
 				"review_by": review_by,
 				"body": f"<p>{SENTINELS[1]}</p>",
 				"summary": SENTINELS[2],
@@ -1440,7 +1440,7 @@ class TestDueReportRuns(_ReportRun):
 		self.assertEqual([r["kb_number"] for r in rows], ["SOP-06-9002", "SOP-06-9001", "SOP-06-9003"])
 		self.assertEqual([r["state"] for r in rows], [R.NO_REVIEW_DATE, R.OVERDUE, R.DUE_SOON])
 		self.assertEqual(rows[1]["days_left"], -27)
-		self.assertEqual(rows[1]["process_owner"], JAMES)
+		self.assertEqual(rows[1]["process_owner"], JARED)
 		self.assertIsNone(message)
 		((query, values),) = SQL_CALLS
 		self.assertEqual(values, {"status": "Published"})
@@ -1451,7 +1451,7 @@ class TestDueReportRuns(_ReportRun):
 		self._articles(datetime.date(2026, 10, 5), datetime.date(2026, 10, 20))
 		_c, rows, _m = due_report.execute({"within_days": 10})
 		self.assertEqual([r["kb_number"] for r in rows], ["SOP-06-9001"])
-		_c, rows, _m = due_report.execute({"process_owner": PARKER.upper()})
+		_c, rows, _m = due_report.execute({"process_owner": PIPER.upper()})
 		self.assertEqual([r["kb_number"] for r in rows], ["SOP-06-9002"])
 
 	def test_nothing_due_says_so(self):
@@ -1678,9 +1678,9 @@ class TestIntegrity(unittest.TestCase):
 
 	def test_an_approver_with_a_hand_in_it(self):
 		for approver, did in (
-			(PARKER, "created it, submitted it for review and changed its content"),
-			(LISA, "changed its content"),
-			(PARKER.upper(), "created it"),
+			(PIPER, "created it, submitted it for review and changed its content"),
+			(LENA, "changed its content"),
+			(PIPER.upper(), "created it"),
 		):
 			with self.subTest(approver=approver):
 				data = corpus()
@@ -1691,7 +1691,7 @@ class TestIntegrity(unittest.TestCase):
 				self.assertIn(did, problems[0]["detail"])
 
 	def test_the_ai_requester_may_not_approve(self):
-		self.live["ai_requested_by"] = JAMES
+		self.live["ai_requested_by"] = JARED
 		(problem,) = self.assertOnly(R.CHECK_APPROVER)
 		self.assertIn("asked an AI to draft it", problem["detail"])
 
@@ -1708,7 +1708,7 @@ class TestIntegrity(unittest.TestCase):
 		self.assertOnly(R.CHECK_APPROVER)
 
 	def test_the_article_and_version_disagree_on_the_approver(self):
-		self.live["approved_by"] = NIK
+		self.live["approved_by"] = NOAH
 		self.assertOnly(R.CHECK_APPROVER)
 
 	# --- the versions
@@ -1781,9 +1781,9 @@ class TestIntegrity(unittest.TestCase):
 	def test_no_row_ever_quotes_text(self):
 		"""Every mutation above at once, with sentinel text in every draft and the live text known:
 		not one word of either appears in a row."""
-		self.article.update(status="Retired", version_number=4, content_hash="0" * 64, approved_by=PARKER)
+		self.article.update(status="Retired", version_number=4, content_hash="0" * 64, approved_by=PIPER)
 		self.article["body"] = f"<p>{SENTINELS[1]}</p>"
-		self.live.update(docstatus=1, ai_requested_by=PARKER)
+		self.live.update(docstatus=1, ai_requested_by=PIPER)
 		version(self.data, "KBV-00001")["review_state"] = "Published"
 		version(self.data, "KBV-00002").update(article="SOP-06-9012", review_state="In Review")
 		version(self.data, "KBV-00005")["article"] = "SOP-02-9099"

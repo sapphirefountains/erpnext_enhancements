@@ -4,7 +4,7 @@
 // The Training Course list view — and specifically, the moment somebody decides
 // to build a course.
 //
-// Nik's ask was that authoring be simple enough that anyone can do it. Most of
+// The operations manager's ask was that authoring be simple enough that anyone can do it. Most of
 // what stops people is not the editor: it is pressing "New", getting an empty
 // form, and having to invent the content and the shape at the same time. So the
 // list offers three ways in, in the order they are actually useful:

@@ -257,7 +257,7 @@ def checked_visit_date(value, scheduled=None):
     ago it was. The window is for unscheduled work, where a mistyped year would roll the
     contract cadence to a nonsense date; a scheduled visit's own day is not a typo. Until
     v1.774.1 the window refused it: PRJ-00744-2026-V002, scheduled 96 days back, could only be
-    dated on the desk form (Nik, 2026-11-02).
+    dated on the desk form (the operations manager, 2026-11-02).
 
     A Maintenance Reviewer has no window: the desk form already lets them set any date, and
     the wizard now agrees with it. The future is refused for everyone.
@@ -640,7 +640,7 @@ def save_visit(record, patch, modified=None):
         if field not in ALLOWED_PARENT_FIELDS:
             continue
         if field == "visit_date":
-            # Filling in a form for an earlier day (Nik, 2026-10-12: "Sometimes the workers
+            # Filling in a form for an earlier day (the operations manager, 2026-10-12: "Sometimes the workers
             # might forget a visit wizard form"). Empty means "the day it is submitted".
             value = checked_visit_date(value, doc.get("scheduled_visit_date")) if value else None
             clock_cleared = _clear_clock_from_another_day(doc, value) or clock_cleared
@@ -1007,7 +1007,7 @@ def _date_existing_draft(name, visit_date):
 
     Until v1.592.0 :func:`create_visit` returned the open draft and dropped the date picked in
     Log a visit, so a technician filling in a form they forgot (the scheduler had already
-    drafted it) could not say which day the work was done (Nik, 2026-10-12). A draft that
+    drafted it) could not say which day the work was done (the operations manager, 2026-10-12). A draft that
     already carries a date keeps it: that is somebody's answer, and the wizard's Wrap-up step
     can change it. So does one past Draft, which a technician may not edit (the workflow gives
     Pending Review to the Maintenance Reviewer).

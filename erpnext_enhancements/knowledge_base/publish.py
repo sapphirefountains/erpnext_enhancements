@@ -310,7 +310,7 @@ def body_markdown(version):
 	``log_error`` inserts the Error Log in the request's own transaction unless ``defer_insert``
 	(``utils/error.py:95-98``), ``application()`` rolls that transaction back on the throw
 	(``app.py:181-184``), and a 417 gets no snapshot of its own (``app.py:448``: 500 and up only).
-	Written the plain way, the row the message sends Nik to never existed (v1.556.1). Deferred, it
+	Written the plain way, the row the message sends the operations manager to never existed (v1.556.1). Deferred, it
 	goes to redis and the scheduler's ``deferred_insert.save_to_db`` writes it within minutes, which
 	is how prod's own request errors arrive (and, like theirs, a deploy in those minutes loses it).
 	"""
@@ -327,7 +327,7 @@ def body_markdown(version):
 	frappe.throw(
 		_(
 			"{0} was not published: its text could not be turned into the plain copy the AI tools "
-			"read. Nothing was changed. Nik can find the details in the Error Log."
+			"read. Nothing was changed. The operations manager can find the details in the Error Log."
 		).format(version.name),
 		title=_("Not published"),
 	)

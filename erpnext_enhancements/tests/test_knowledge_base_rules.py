@@ -81,8 +81,8 @@ VERSION_JSON = MODULE_DIR / "doctype" / "knowledge_article_version" / "knowledge
 ARTICLE_JSON = MODULE_DIR / "doctype" / "knowledge_article" / "knowledge_article.json"
 LAYOUT_TYPES = {"Section Break", "Column Break", "Tab Break", "HTML", "Button", "Heading", "Fold"}
 
-AUTHOR = "parker@example.com"
-APPROVER = "james@example.com"
+AUTHOR = "piper@example.com"
+APPROVER = "jared@example.com"
 OPENED = "2026-09-25 10:15:00.123456"
 
 
@@ -203,7 +203,7 @@ class TestConstantsAgree(unittest.TestCase):
 
 
 class TestKind(unittest.TestCase):
-	"""WI-080 PR 5: Policy, Process or SOP, the register's three document types (Nik, 2026-09-28)."""
+	"""WI-080 PR 5: Policy, Process or SOP, the register's three document types (the operations manager, 2026-09-28)."""
 
 	def test_kind_is_a_content_field_after_the_department(self):
 		"""So a revision copies it, changing it makes the saver a contributor, and it is frozen once
@@ -326,7 +326,7 @@ class TestApproval(unittest.TestCase):
 		self.assertIn("browser", problems[0])
 
 	def test_an_ai_gate_card_cannot_approve_even_when_confirmed(self):
-		"""Nik confirming a card runs the tool in HIS browser session, so the browser test alone
+		"""The operations manager confirming a card runs the tool in HIS browser session, so the browser test alone
 		passes: the gate's own flags are what give it away."""
 		for gate in (
 			{"ai_gate_pending": "AIPA-0001"},
@@ -364,8 +364,8 @@ class TestApproval(unittest.TestCase):
 				self.assertIn("different", problems[0])
 
 	def test_identity_is_compared_without_case_or_stray_space(self):
-		self.assertTrue(_approve(_in_review(owner=" James@Example.com ")))
-		self.assertTrue(_approve(_in_review(contributors=f"{AUTHOR}, JAMES@example.com")))
+		self.assertTrue(_approve(_in_review(owner=" Jared@Example.com ")))
+		self.assertTrue(_approve(_in_review(contributors=f"{AUTHOR}, JARED@example.com")))
 
 	def test_the_author_approving_their_own_draft_hears_every_reason_in_one_sentence(self):
 		problems = _approve(_in_review(), user=AUTHOR)
@@ -697,7 +697,7 @@ class TestNextArticleNumber(unittest.TestCase):
 
 class TestKindAndDepartmentAreFixed(unittest.TestCase):
 	"""A published article's number never changes and is never reused, and it carries the kind and
-	the department, so a revision keeps both (Nik, 2026-09-29)."""
+	the department, so a revision keeps both (the operations manager, 2026-09-29)."""
 
 	ARTICLE = {"name": "SOP-06-9001", "status": "Published", "kind": "SOP", "department_block": "06 Operations"}
 
@@ -1091,9 +1091,9 @@ QUILL_STRUCTURE = (
 	'<tr><td data-row="row-9f2c">Nozzle</td><td data-row="row-9f2c" style="text-align: right;">4</td></tr>'
 	"</tbody></table>"
 	'<p><img src="/private/files/slip.png" width="300"></p>'
-	'<p>Ask <span class="mention" data-id="james@example.com" data-value="James" '
+	'<p>Ask <span class="mention" data-id="jared@example.com" data-value="Jared" '
 	'data-denotation-char="@" data-is-group="false">﻿<span contenteditable="false">'
-	'<span class="ql-mention-denotation-char">@</span><span>James</span></span>﻿</span> first.</p>'
+	'<span class="ql-mention-denotation-char">@</span><span>Jared</span></span>﻿</span> first.</p>'
 	"</div>"
 )
 
@@ -1739,7 +1739,7 @@ class TestSecretFindings(unittest.TestCase):
 	def test_ordinary_knowledge_base_prose_is_not_a_secret(self):
 		for text in (
 			"The Wi-Fi password is kept in 1Password under Shop.",
-			"Password: ask Nik, or look in the password manager.",
+			"Password: ask Noah, or look in the password manager.",
 			"Password: ********",
 			"The password is stored in the vault.",
 			"Reset it at https://accounts.google.com/signin/recovery",
@@ -1748,7 +1748,7 @@ class TestSecretFindings(unittest.TestCase):
 			"https://docs.google.com/document/d/1aB2cD3eF4gH5iJ6kL7mN8oP9qR0sT1uV2wX3yZ4a5B6/edit",
 			"The publishable key starts pk" + "_live_ and is public.",
 			"Basic maintenance is monthly. The bearer of the key signs for it.",
-			"API key: stored in 1Password (ask James).",
+			"API key: stored in 1Password (ask Jared).",
 			"Scan the QR code, then press Receive.",
 			# "Basic" then 16+ letters and slashes: base64 characters, but not user:password.
 			"Basic Maintenance/Cleaning",
@@ -1864,7 +1864,7 @@ class TestContentHash(unittest.TestCase):
 			{"keywords": "qbo;po, PO\n"},
 			{"body": '<p style="text-align: center; color: red;">Scan it.</p><pre>a  b</pre>'},
 			{"body": '<p style="text-align: center;" class="ql-bg-red">Scan it.</p><pre>a  b</pre>\n'},
-			{"version_number": 7, "approved_by": "nik@example.com", "review_by": "2027-03-25"},
+			{"version_number": 7, "approved_by": "noah@example.com", "review_by": "2027-03-25"},
 		):
 			with self.subTest(changes=changes):
 				self.assertEqual(self._hash(**changes), same)

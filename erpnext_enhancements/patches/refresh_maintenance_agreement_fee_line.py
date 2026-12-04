@@ -1,6 +1,6 @@
 """Give the live Maintenance Services Agreement its per-period Service Fee line (v1.724.0).
 
-Nik, 2026-10-22: "add a monthly (per-period) fee line to the maintenance agreement template, filled
+The operations manager, 2026-10-22: "add a monthly (per-period) fee line to the maintenance agreement template, filled
 from the linked maintenance contract's Recurring Amount when set". Three changes to Service Plan
 Selection, nothing else in the body:
 

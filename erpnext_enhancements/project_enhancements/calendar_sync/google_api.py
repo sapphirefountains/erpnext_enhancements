@@ -3,7 +3,7 @@
 
 """Google sign-in and the Calendar v3 REST calls calendar sync makes, with ``requests``.
 
-**Identity** (Nik, 2026-10-12, "for now"): one Google account, Nik's, signed in through OAuth with
+**Identity** (the operations manager, 2026-10-12, "for now"): one Google account, the operations manager's, signed in through OAuth with
 the OAuth client already in **Google Settings** (Frappe's). A service account cannot do it: Google
 Workspace caps sharing outside the domain at "See all event details", so it could never be given
 edit rights on the three calendars. The refresh token lives in Calendar Sync Settings' Password

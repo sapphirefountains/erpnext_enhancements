@@ -3,7 +3,7 @@
 
 """The rate table Service Calls copy from (v1.778.0).
 
-One row per service type and rate kind. Nikolas fills it on prod (decision 2026-11-03: "rates are
+One row per service type and rate kind. The operations manager fills it on prod (decision 2026-11-03: "rates are
 entered on prod, never in the repo"), so this doctype ships empty and no fixture or patch writes a
 figure into it. A Service Call copies the matching row's rate at creation
 (``sapphire_maintenance/service_calls.copy_rates``); editing a row later changes nothing already

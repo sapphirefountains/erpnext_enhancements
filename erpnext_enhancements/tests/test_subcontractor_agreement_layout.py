@@ -1,6 +1,6 @@
 """Bench-free tests for the Master Subcontractor Agreement and Statement of Work in the maintenance theme.
 
-Nik, 2026-10-13: "do the contract builder and building for all contract types, not just the ones
+The operations manager, 2026-10-13: "do the contract builder and building for all contract types, not just the ones
 we have so far. Style wise they should follow the same theme as the current Maintenance Services
 Agreement." This suite pins what would otherwise fail silently for the two subcontractor templates:
 
@@ -481,7 +481,7 @@ class TestRender(unittest.TestCase):
 
 
 class TestMsaTermAndRates(unittest.TestCase):
-    """Nik, 2026-10-13: "yes print them": the MSA's term and rate schedule, which it never printed."""
+    """The operations manager, 2026-10-13: "yes print them": the MSA's term and rate schedule, which it never printed."""
 
     def test_the_term_prints_in_months_or_as_its_own_end_date(self):
         default = _render(MSA, _empty("msa"))
@@ -630,7 +630,7 @@ def _visibility():
 
 
 class TestEveryPrintedFieldHasAnInput(unittest.TestCase):
-    """Nik: "the matching should come from inputted information. If we are missing check boxes or
+    """The operations manager: "the matching should come from inputted information. If we are missing check boxes or
     fields or addresses or whatever, we need inputs for those so we can set them." """
 
     def check(self, template_key, path):

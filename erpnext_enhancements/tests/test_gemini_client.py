@@ -96,7 +96,7 @@ _frappe_utils = types.ModuleType("frappe.utils")
 _frappe_utils.cint = lambda value=0, *a, **k: int(float(value or 0))
 _frappe_utils.now_datetime = lambda: "2026-09-17 06:30:00"
 _frappe.utils = _frappe_utils
-_frappe.session = types.SimpleNamespace(user="brian.morisseau@sapphirefountains.com")
+_frappe.session = types.SimpleNamespace(user="blake.moore@sapphirefountains.com")
 _frappe.db = types.SimpleNamespace(get_single_value=lambda doctype, field: STATE["usage_tracking"])
 _frappe.get_doc = lambda data: _InsertingDoc(data)
 _frappe.log_error = lambda *a, **k: STATE["logged"].append((a, k))

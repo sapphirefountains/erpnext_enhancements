@@ -1,6 +1,6 @@
 """Desk dates read ``10/14/2026`` and Desk times read ``14:00`` (form kit P2-A).
 
-Nik's call: the site's date format moves from ``mm-dd-yyyy`` to ``mm/dd/yyyy`` and its time
+The operations manager's call: the site's date format moves from ``mm-dd-yyyy`` to ``mm/dd/yyyy`` and its time
 format from ``HH:mm:ss`` to ``HH:mm``. Frappe v16 offers no 12-hour Desk time (only
 ``HH:mm:ss`` and ``HH:mm``), so Desk times stay 24-hour; print, email and SMS show
 ``10/14/2026 2:00 PM`` through ``utils/normalize.py`` instead (``utils/date_display.py``).

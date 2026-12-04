@@ -97,7 +97,7 @@ class TestWatchedLogin(unittest.TestCase):
 
     def test_other_users_are_ignored(self):
         # The whole point is a low-noise alert; ordinary staff logins must not fire.
-        self.assertFalse(security_alerts.is_watched_login("Login", "nikolas@example.com"))
+        self.assertFalse(security_alerts.is_watched_login("Login", "norman@example.com"))
 
     def test_non_login_operations_are_ignored(self):
         # Activity Log carries far more than authentication rows.

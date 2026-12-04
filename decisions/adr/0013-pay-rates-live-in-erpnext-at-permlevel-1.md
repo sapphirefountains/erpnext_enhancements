@@ -20,7 +20,7 @@ Tracked* on every project since the budget lines shipped. The costing path was f
 carried nothing, for a year, because the one input it depended on lived outside the system and
 nobody owned entering it.
 
-Second, Nik asked, in so many words, for pay rate and position to reach finance from the kiosk
+Second, the operations manager asked, in so many words, for pay rate and position to reach finance from the kiosk
 "for helping finance do payroll and job costing analysis". Position was already there:
 `Employee.custom_position` on the WI-072 ladder, set on 14 of 15 active employees. Pay was not,
 and there was nowhere for it to go. ERPNext core's `Employee.ctc` / `salary_mode` /

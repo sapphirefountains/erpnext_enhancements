@@ -523,7 +523,7 @@ import { detectPageContext } from "../capture/page_context.js";
 		//
 		// There is no saved choice in that list, on purpose (v1.802.2). The
 		// pick used to be kept in localStorage for good, so a model chosen once
-		// was the model of every later chat in that browser: Nikolas's widget
+		// was the model of every later chat in that browser: the operations manager's widget
 		// went on opening on Flash 3.8 after Argon became Triton's default
 		// (2026-11-11), and nothing on screen said why. The Triton site does not keep the
 		// pick either (its `stores/models.ts`: an explicit model on every turn

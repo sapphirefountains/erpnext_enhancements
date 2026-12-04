@@ -1,5 +1,5 @@
 """Bench-free tests for ``patches/enable_ai_write_gate`` (v1.525.0): the patch that switches the
-AI write gate on, with the exemptions Nik chose on 2026-09-23.
+AI write gate on, with the exemptions the operations manager chose on 2026-09-23.
 
 What must hold, because a mistake here is either a deploy that aborts or a gate that is quietly
 not what was decided:

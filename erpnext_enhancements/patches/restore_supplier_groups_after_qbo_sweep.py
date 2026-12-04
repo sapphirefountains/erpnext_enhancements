@@ -10,7 +10,7 @@ answered "the leaf somebody created most recently"; the update path re-applied i
 re-sync. All 911 QBO-linked Suppliers were moved en bloc each time anyone added a Supplier
 Group: Staffing (2026-06-18) -> Event Decor -> Encapsulant -> Labels -> Garbage & Junk
 Removal (2026-09-16, 906 rows). The forward fix is in ``core/mapping.py``; this patch is the
-data half, and it applies Nik's rule of 2026-09-22: **a wrong group is worse than no group.**
+data half, and it applies the operations manager's rule of 2026-09-22: **a wrong group is worse than no group.**
 
 What it does
 ------------

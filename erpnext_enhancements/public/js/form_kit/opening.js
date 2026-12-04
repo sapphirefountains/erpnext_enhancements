@@ -1,5 +1,5 @@
 /*
- * form kit P5.2: where a record of a guided DocType opens. Nik, 2026-10-13: "I want these guided
+ * form kit P5.2: where a record of a guided DocType opens. The operations manager, 2026-10-13: "I want these guided
  * setups to be the default for new and existing documents of the DocTypes we are making guided
  * setups for." So a Form route for one of them goes to the guided page instead, unless the
  * person asked for the full form. Pure: no frappe, no DOM. public/js/guided_default.js applies it

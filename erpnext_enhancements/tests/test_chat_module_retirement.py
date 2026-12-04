@@ -3,7 +3,7 @@
 
 """The Google Chat mirror and the coworker chat product are gone (ADR 0011, v1.426.0).
 
-Nikolas's call on 2026-09-13: the integration was buggy and troublesome, and the
+Norman's call on 2026-09-13: the integration was buggy and troublesome, and the
 ERPNext-side chat product it existed to feed had no audience without the mirror. Staff keep
 using Google Chat directly, on their phones, outside ERPNext. What ERPNext keeps is
 **chatting with Triton** — the floating Desk widget, which was always a separate surface.

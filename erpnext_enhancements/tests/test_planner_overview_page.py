@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """P9 of the Planner UX redesign: the Project Planner's Overview tab, page side
-(``docs/planner-ux-redesign.md`` §4.7; Nik's D3, D14 and D16).
+(``docs/planner-ux-redesign.md`` §4.7; the operations manager's D3, D14 and D16).
 
 The behaviour runs in ``scripts/test_planner_overview.js`` (the real page script: the chart's rows, the
 header, Needs attention, the foot, the widget it mounts, every control) and, for the landing and

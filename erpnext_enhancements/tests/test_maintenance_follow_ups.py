@@ -3,13 +3,13 @@
 
 """Bench-free tests: follow-ups and parts needed, from the visit to an Opportunity (v1.600.0).
 
-D3 of Phase D (TASK-2026-02488). Lisa, 2026-10-12: "say Austin talked to someone and told them
+D3 of Phase D (TASK-2026-02488). Lena, 2026-10-12: "say Avery talked to someone and told them
 you need a new manifold, and then he adds it to the form with a follow up and then I can get
-it over to Brian and follow it through until the new part is installed and invoiced."
+it over to Blake and follow it through until the new part is installed and invoiced."
 
 * the visit tidies its follow-ups and keeps each on a water feature it covers;
 * approval makes one Maintenance Follow-Up per row, linked back, and only once;
-* the Opportunity is for the customer, owned by the setting's person (Brian) or the clicker,
+* the Opportunity is for the customer, owned by the setting's person (Blake) or the clicker,
   in the Service value stream, with the part as its item, made once, by someone allowed to;
 * the follow-up's title is its first line, shortened.
 
@@ -106,7 +106,7 @@ def setUpModule():
 	frappe.throw = _throw
 	frappe.get_doc = lambda arg, name=None: _Doc(arg) if isinstance(arg, dict) else STATE["docs"][(arg, name)]
 	frappe.has_permission = lambda doctype, ptype="read", *a, **k: STATE["can_create"]
-	frappe.session = types.SimpleNamespace(user="lisa@example.com")
+	frappe.session = types.SimpleNamespace(user="lena@example.com")
 	frappe.defaults = types.SimpleNamespace(get_user_default=lambda key: "Sapphire Fountains, LLC")
 
 	def _get_value(doctype, name, field):
@@ -192,7 +192,7 @@ def _reset():
 			"db_set": [],
 			"set_values": [],
 			"can_create": True,
-			"owner_setting": "brian.morisseau@example.com",
+			"owner_setting": "blake.moore@example.com",
 			"files": set(),
 			"saved": [],
 		}
@@ -205,7 +205,7 @@ def _visit(rows, **extra):
 		customer="CUST-HARDWARE",
 		project="PRJ-00228",
 		serial_no=None,
-		technician="austin@example.com",
+		technician="avery@example.com",
 		owner="Administrator",
 		visit_date="2026-10-19",
 		scheduled_visit_date="2026-10-19",
@@ -329,7 +329,7 @@ class TestOnApproval(unittest.TestCase):
 				"project": "PRJ-00228",
 				"serial_no": "SN-EAST",
 				"visit": "PRJ-00228-2026-V001",
-				"raised_by": "austin@example.com",
+				"raised_by": "avery@example.com",
 				"raised_on": "2026-10-19",
 			},
 		)
@@ -429,7 +429,7 @@ class TestTheOpportunity(unittest.TestCase):
 				"party_name": "CUST-HARDWARE",
 				"company": "Sapphire Fountains, LLC",
 				"status": "Qualification",
-				"opportunity_owner": "brian.morisseau@example.com",
+				"opportunity_owner": "blake.moore@example.com",
 				"custom_opportunity_name": "Hardware Apartments Downtown Salt Lake City: New manifold",
 			},
 		)
@@ -451,7 +451,7 @@ class TestTheOpportunity(unittest.TestCase):
 		STATE["owner_setting"] = None
 		_tracked()
 		name = follow_ups.make_opportunity("MFU-9")
-		self.assertEqual(STATE["docs"][("Opportunity", name)].opportunity_owner, "lisa@example.com")
+		self.assertEqual(STATE["docs"][("Opportunity", name)].opportunity_owner, "lena@example.com")
 
 	def test_a_long_project_name_is_cut_to_the_field(self):
 		_tracked(title="x" * 80, project="PRJ-LONG")

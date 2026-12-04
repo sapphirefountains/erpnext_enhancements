@@ -3,7 +3,7 @@
 
 """Percent-complete accounting (cost-to-cost), as arithmetic. No frappe.
 
-Nik's pick on the 2026-11-04 concept page, card 15: full percent-complete accounting at launch rather
+The operations manager's pick on the 2026-11-04 concept page, card 15: full percent-complete accounting at launch rather
 than "report first". Three parts, and this module is the arithmetic of all three, so
 ``tests/test_wip_accounting.py`` runs it without a bench:
 
@@ -73,7 +73,7 @@ COVERAGE_NONE = "No cost recorded"
 #: The roles that may see cost (the September rule, TASK-2026-02149): they keep the EAC.
 COST_ROLES = ("System Manager", "Estimator", "Finance Team", "Executive Team")
 
-#: The roles that may see revenue and margin (Nik, 2026-11-19 and 2026-11-27; the same set as
+#: The roles that may see revenue and margin (the operations manager, 2026-11-19 and 2026-11-27; the same set as
 #: ``kpi_dashboards.money.REVENUE_ROLES``, held equal by test). The WIP Schedule shows earned revenue
 #: and projected margin, so it admits only these, and so does the month-end entry, which books revenue.
 REPORT_ROLES = ("Accounts Manager", "System Manager")

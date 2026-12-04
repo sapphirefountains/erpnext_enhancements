@@ -288,7 +288,7 @@ def tearDownModule():
 
 PAT = "pat@sapphirefountains.com"  # participant
 OUTSIDER = "sam@sapphirefountains.com"  # System User, not on the list
-NIK = "nik@sapphirefountains.com"  # System Manager, not on the list
+NOAH = "noah@sapphirefountains.com"  # System Manager, not on the list
 TRITON = "triton@sapphirefountains.com"
 CUSTOMER = "buyer@example.com"  # Website User
 
@@ -325,11 +325,11 @@ def importer():
 def _seed(status="Open"):
 	global DB
 	DB = FakeDB()
-	DB.system_users = {PAT, OUTSIDER, NIK, TRITON, "Administrator"}
+	DB.system_users = {PAT, OUTSIDER, NOAH, TRITON, "Administrator"}
 	DB.roles = {
 		PAT: ["Desk User"],
 		OUTSIDER: ["Desk User"],
-		NIK: ["Desk User", "System Manager"],
+		NOAH: ["Desk User", "System Manager"],
 		TRITON: ["Desk User", "System Manager"],
 		"Administrator": ["System Manager"],
 		CUSTOMER: [],
@@ -456,7 +456,7 @@ class TestStatus(unittest.TestCase):
 			service.set_status("DR-2026-001", "Open")
 
 	def test_open_needs_content_and_participants(self):
-		DB.user = NIK
+		DB.user = NOAH
 		DB.add("Design Review", name="DR-2026-002", title="Empty", status="Draft", participants=[Row(user=PAT)])
 		with self.assertRaises(ValidationError):
 			service.set_status("DR-2026-002", "Open")
@@ -480,19 +480,19 @@ class TestAiTools(unittest.TestCase):
 				self.ai.submit({"bundle_json": json.dumps(_content_bundle())})
 
 	def test_a_person_imports_and_gets_a_link(self):
-		DB.user = NIK
+		DB.user = NOAH
 		self.assertEqual(self.ai.precheck({"bundle_json": json.dumps(_content_bundle())}), [])
 		report = self.ai.submit({"bundle_json": json.dumps(_content_bundle()), "review": "DR-2026-001"})
 		self.assertEqual((report["revision"], report["link"]), (2, "/review/DR-2026-001"))
 
 	def test_the_bundle_comes_from_exactly_one_place(self):
-		DB.user = NIK
+		DB.user = NOAH
 		self.assertFalse(self.ai.check({})["ok"])
 		self.assertFalse(self.ai.check({"bundle_json": "{}", "file_name": "x"})["ok"])
 		self.assertIn("MB", self.ai.check({"bundle_json": " " * (self.ai.MAX_INLINE_BYTES + 1)})["error"])
 
 	def test_a_bundle_file_must_be_private(self):
-		DB.user = NIK
+		DB.user = NOAH
 		DB.add("File", name="pub-1", is_private=0, is_folder=0, content=json.dumps(_content_bundle()))
 		DB.add("File", name="priv-1", is_private=1, is_folder=0, content=json.dumps(_content_bundle()))
 		self.assertIn("private", self.ai.check({"file_name": "pub-1"})["error"])
@@ -519,8 +519,8 @@ class TestReadGate(unittest.TestCase):
 	def test_participant_and_moderator_can_read(self):
 		DB.user = PAT
 		self.assertEqual(service.require_reader("DR-2026-001"), PAT)
-		DB.user = NIK
-		self.assertEqual(service.require_reader("DR-2026-001"), NIK)
+		DB.user = NOAH
+		self.assertEqual(service.require_reader("DR-2026-001"), NOAH)
 
 
 class TestParticipantWrites(unittest.TestCase):
@@ -528,7 +528,7 @@ class TestParticipantWrites(unittest.TestCase):
 		_seed()
 
 	def test_outsider_and_non_participant_moderator_cannot_vote_or_note(self):
-		for user in (OUTSIDER, NIK, CUSTOMER):
+		for user in (OUTSIDER, NOAH, CUSTOMER):
 			DB.user = user
 			with self.assertRaises((PermissionError_, DoesNotExistError)):
 				service.cast_vote("DR-2026-001", "learner", ["L1", "L2", "L3"])
@@ -616,12 +616,12 @@ class TestPromotion(unittest.TestCase):
 		self.assertEqual(DB.filed, [])
 
 	def test_a_person_promotes_through_file_request_already_approved(self):
-		DB.user = NIK
+		DB.user = NOAH
 		out = service.promote_decision("DD-2026-0001", 1, 0)
 		self.assertEqual(out["request"], "ER-2026-00099")
 		filed = DB.filed[0]
 		self.assertEqual(filed["source"], "Design Review")
-		self.assertEqual(filed["requested_by"], NIK)
+		self.assertEqual(filed["requested_by"], NOAH)
 		self.assertTrue(filed["approve"])
 		self.assertEqual((filed["source_doctype"], filed["source_ref"]), ("Design Decision", "DD-2026-0001"))
 		self.assertEqual(filed["target_erpnext"], 1)
@@ -629,11 +629,11 @@ class TestPromotion(unittest.TestCase):
 		decision = DB.rows("Design Decision")[0]
 		self.assertEqual(
 			(decision["status"], decision["promoted_request"], decision["promoted_by"]),
-			("Promoted", "ER-2026-00099", NIK),
+			("Promoted", "ER-2026-00099", NOAH),
 		)
 
 	def test_a_decision_is_promoted_once(self):
-		DB.user = NIK
+		DB.user = NOAH
 		service.promote_decision("DD-2026-0001", 1, 0)
 		with self.assertRaises(ValidationError):
 			service.promote_decision("DD-2026-0001", 1, 0)

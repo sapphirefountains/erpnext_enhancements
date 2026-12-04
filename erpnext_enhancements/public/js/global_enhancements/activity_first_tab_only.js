@@ -23,7 +23,7 @@
  * unit: the class goes on `.layout-main-section-wrapper`, and the tabs are read from inside it.
  *
  * WHICH FORMS. Only the doctypes named in `HOME_TABS`, each with the tab the feed belongs on:
- * Project -> its Comments tab (Nik, 2026-10-22: "move the Activity Log to only display under
+ * Project -> its Comments tab (the operations manager, 2026-10-22: "move the Activity Log to only display under
  * Comments tab of the Project view"). Every other form is left exactly as it is, the feed on every
  * tab, as it has always really behaved. The task that first asked for "first tab only on every
  * tabbed form" was never visible to anyone, so turning it on for all of them is a decision to take

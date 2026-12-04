@@ -5,7 +5,7 @@
  * v16.53.0, the tag prod runs). Loaded via: erpnext_enhancements.bundle.js (global); the CSS half is
  * desk_enhancements.bundle.css ("Attachment preview arrows").
  *
- * Nikolas, 2026-11-03: "when clicking an attachment in a doctype the side preview opens just great.
+ * The operations manager, 2026-11-03: "when clicking an attachment in a doctype the side preview opens just great.
  * I'd like to be able to navigate from here too, so two arrows, pointing left and right, to toggle
  * between file previews and all attachments of the document." Picked with him the same day: every
  * file of the document in the sidebar's order, the ones behind "Show all" included; wrap at the
@@ -65,7 +65,7 @@
  *     setup_preview_area() is the signal: when the instance that was open has no pane in the
  *     document any more, it is released before the new one is set up.
  *
- * NO HISTORY ENTRY, on purpose. Nik's rule is that custom UI never breaks the browser's Back and
+ * NO HISTORY ENTRY, on purpose. The operations manager's rule is that custom UI never breaks the browser's Back and
  * Forward. An earlier draft pushed one URL-less history entry per open pane so that Back closed it.
  * At v16.53.0 that cannot be made clean: router.js:18-22 registers a popstate listener that calls
  * frappe.router.route() on EVERY popstate with no same-path check, and route() reaches

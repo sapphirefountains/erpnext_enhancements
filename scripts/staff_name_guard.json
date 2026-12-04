@@ -1,0 +1,212 @@
+{
+ "_doc": "Salted SHA-256 digests of staff names; see scripts/check_staff_names.py. Never put a name here in plain text.",
+ "salt": "2e2e708ba644567555eedd814a83ea13",
+ "block": [
+  "058dbbaa26dedf0d640d1e91a2905827294b8422a96ef043019d7400ab85ddb6",
+  "084265995cf02ea0c4e4dc9a1a3da20030af925863edfa94504cc4575061cd1e",
+  "08aa4159f679162fb35491a7648f7797501fbf9c4414d6b6aa03f83c07167cf8",
+  "08f53cfb134bd8380c7bc02254208467c7b867bf2950e508e0a9092ec6da39fe",
+  "145f5d73a7a8f793b5140984c22bd2dac7e1595ad6d7823190db2511f561ebee",
+  "145f806dfa9e9026ba96a76b79140ef73240fdb8b0833b1256a23331fec7a1a5",
+  "15326ae0a4261cc68f523045c11a05df782f6cb67253eaf43372389ece906ceb",
+  "166bf3c9c2a9a03e5cd87e817e024959e561879d58bc90add6c68800c4e2204e",
+  "18dcbf0b124724d813e01cb8950eba96295e95f88bf3b286b8b793a520ebc8b0",
+  "1c404b05aec9477ae939a603ec989988dc83e69b307adc46dca3d765d9884b1b",
+  "2377a438692b5c812b35924db0daf05668f26430b6401a731d996b656cff788e",
+  "29da3428169d3e9a560cf5fb8e0f5baae38df106a8eb5a847361a433e6ae01a6",
+  "35698364787762ea6ba0879b1e7487ae9c3a73bea0d949f710a304514a1cf637",
+  "38ee9d877c9a351683b581f71fd1cbfbb6a1159b64fb944609e912ea2039298b",
+  "3a9710f9e7f384874c380fcd3ea0a04e16de6e1d1122a19c0d295a7c9ca67105",
+  "3be645145a6cfdc97e562c21efded7d00d3defbeb73889b7a30b2c4481bfaeff",
+  "3f00923f420dbfd63b8ec158fd6794d745a0f166d0da1fe2428fa2106716258b",
+  "48e8511c3d7b92d6f943a9ba96d1d719c83492a655f9162fd090052f4f425f97",
+  "4cf349d3170b5c7f6bf056914388d76e3c2c6cec210ffc9e9135fa9284a2696a",
+  "51fde994041981e2730bb9e4abbb35181e06a330296c2a834325453f974587ee",
+  "5513fc828ae95c32069b6bc6ceaf0ad595851987e4181ccbe4cb50c9b8702a32",
+  "5f7b4cc227deefc3a2176cc890c5f5c1bfb6c6216651a16de5ed86f991f8fc99",
+  "5fffa1f887978ae12b53033bf4f95dfee765cfd6c2e84ba9193f269b9946d37c",
+  "618e21b1206597e51a25d2507b45edc1cd45e1c8f27e3675f22b4b86c13cbbeb",
+  "6a5ffc3077fc12d051a4e5e0e889e498b51ee793b4eff739e51beef43800746a",
+  "6bd6ba499dedc597b8595e4636dc804590963068bf2376b290902f2e460cf730",
+  "6dcdb41693fa2e2a030aece68db686bb14b2462ac1869dffdae5a2f52b9cbe12",
+  "711b9fe8f7cf75285e06b997f33e89fbc46f82047a8c6dcc6dfaef1371950a58",
+  "76a014dc0705a3664bc026cd0e66c6bb144afe70507ebb46e784dd7b1d3a02af",
+  "76e7d42d3f5a1d5f1c7b85711258558da4fa4f751d3fe1f2b98b8fdaf66e61ba",
+  "795b6f4025568c9a082551eeb0db76a16f4cfd89583c100ea77cd846d0ab8f49",
+  "7a88ec96d0fd894b8d4821e53866dc9e8d0751718b52c45b468dca5d93b5b573",
+  "7b4d11785e459eb7bc45c8692fff5dbe6c6a965888dcc707a00fb877a8009058",
+  "81c41d6b65e3ea29c5982f0a3783547ae74f3c3d7aebfbc515eac7f44058a0b2",
+  "8517cf11f46090b6007de9565036442d5ff3bc5c5b3da81dfcbb6a8c64211858",
+  "90c17c15a917dd202684a3648d5538d2caf42a320cf278cc13982c6655d3eebe",
+  "90d973f2b0b5084362a948413cd529b85364d59de6b0d16809866df515159482",
+  "91956e72036062b7073af4ac3d50394d6a2a8abcd49ecef743554738224b887c",
+  "9d19f41d5474a4723ef7c6587f16e14f74ea8f4994bd2daa303c9ba3b0d00de1",
+  "a598c5e7d0acde00754acdf3d9ebe18f43972ecfef79ff9366f4ae7bc7f2692c",
+  "a6a7602a34e2dcf4adad09cb321df89e0379484985ef91ba7438ff3ffb2676e8",
+  "a73b9bc69143333d565cbf797050d0f43c0895bcf7d61e39611b74c74a3a5bcc",
+  "aa036b983f143250e0e34eaab73fe5c9c7ed57ec91d3c631667f6794deeb86cf",
+  "ac21705b9c1874e7c5b2ba13112622d58cb684a8eb59a0b05344860f2bb41d24",
+  "afdb9a585c5bab373e97cc95a5848792a46faef38bced7c9ed772deddfdde5fd",
+  "b846761a257a7410ea2302dd1614f5b6dfbbaefc087b6c387b694f299cb47c10",
+  "ba4f2b82066febdc097a9b91bb904c65cc9b49304c2c3d610e11b081af589b77",
+  "be22a7c9f2082b3104c425e343d4fb91ee13769494f09e3d6f50549976fc6938",
+  "c23e5414b39612f986dac231fe313c050508fb529474c810a9412d107a1e2992",
+  "c376cd67babc5cec5d7bf5dd1fa82ad1af2f432d4b30869c02c68c2c509a5bc8",
+  "cbaa2a91a176ff5aee7396077ec4b3201182a7ea03207097525b0d37513f460a",
+  "cf31c607e18a1bc143c6db07fb1600a356d1dfe9582d35529413d1624f68e37c",
+  "cf468e1278f4b7659bc4f71256a74fc96832df41323cc1899272cbcb29657621",
+  "d6dfe376515cd6f6bad00d30a420722b54f3b6968e6cba21ce31dc1d0a4484bb",
+  "d700470475c6e62d42e8c8d897981e88a2f32b7755c49b802660c36f92e4790f",
+  "d75877a672005d323a9e9a82b7e8a698e9f594ffeb6fbe35f1da8b0c5cd522fd",
+  "dcf46d6523762f4a1d21f52470860bd595ed6a8bc27393d65e8548e529973e26",
+  "e03360549f18172aec8a8322334ae381f469928755f3a6e83e297bf19a6af370",
+  "e05b062c6fbd873938490056f8d82f788d4d72e85a777a1a51e681b8fbb4f9cd",
+  "ebcfd268daf4be59ed1fb4bc1891df4ce84bfb9afccb3f2e6fca646d0fe77aad",
+  "edd9c4a3e4a4855c1d56d28f70adc9ea3a6ee262f9ec08dbd802a880ee2a7b94",
+  "f243075278223f011853be1f519fea8248b58013a7f48431eb72590ab50cf6ae"
+ ],
+ "skip_paths": [
+  "*/public/js/*/lib/*",
+  "*.min.js",
+  "*.min.css"
+ ],
+ "allow": [
+  {
+   "digest": "72e3f4476681ba3d6e61e3fbd7cfa51bf4c48890b3a1d44ceafdec69157554eb",
+   "paths": [
+    "docs/fountain-designer/catalog/jurisdictions.json",
+    "erpnext_enhancements/water_engineering/engine/data/jurisdictions.json"
+   ],
+   "why": "An airport weather station, not a person."
+  },
+  {
+   "digest": "592d02433da84a8c8008919618b99f9f269e13ac7d50499195b79d882d47ead3",
+   "paths": [
+    "docs/fountain-designer/catalog/jurisdictions.json",
+    "erpnext_enhancements/water_engineering/engine/data/jurisdictions.json"
+   ],
+   "why": "An airport weather station, not a person."
+  },
+  {
+   "digest": "9faf33f9552c222822ec4934aa2db9cd65f7e7be12c346a76d0011d98d8ea331",
+   "paths": [
+    "CHANGELOG.md",
+    "erpnext_enhancements/crm_enhancements/party_link_cleanup.py",
+    "erpnext_enhancements/public/js/global_enhancements/contact_address_quick_entry.js",
+    "erpnext_enhancements/tests/test_party_link_cleanup.py",
+    "erpnext_enhancements/tests/test_contact_account_rule.py",
+    "scripts/test_contact_quick_entry.mjs"
+   ],
+   "why": "A customer's contact, not staff; the cleanup matches the Contact record by name."
+  },
+  {
+   "digest": "76bbdcdb97f74bcd4079329cc891894a44d9f9fdc0caf59bee128a4dea7861c4",
+   "paths": [
+    "erpnext_enhancements/crm_enhancements/pay_period_reports.py",
+    "erpnext_enhancements/tests/test_pay_period_reports.py"
+   ],
+   "why": "Part of the name of a live report record that the code looks up; renaming it needs a patch on prod."
+  },
+  {
+   "digest": "864447076e9d8f2e55ddc1971a67e990379ae2464a60888baba02117085dd7d2",
+   "paths": [
+    "erpnext_enhancements/crm_enhancements/pay_period_reports.py",
+    "erpnext_enhancements/tests/test_pay_period_reports.py"
+   ],
+   "why": "Part of the name of a live report record that the code looks up; renaming it needs a patch on prod."
+  },
+  {
+   "digest": "8517cf11f46090b6007de9565036442d5ff3bc5c5b3da81dfcbb6a8c64211858",
+   "paths": [
+    "erpnext_enhancements/templates/contracts/architect_agreement.html"
+   ],
+   "why": "The notice block of a contract template that is sent to customers; changing it changes the contract."
+  },
+  {
+   "digest": "7f6571dce41ea5e5453557a2f03ee382ae04021c81f2957e1ef3e26cae5440a8",
+   "paths": [
+    "erpnext_enhancements/api/telephony.py",
+    "erpnext_enhancements/public/js/telephony_client.js",
+    "erpnext_enhancements/api/README.md"
+   ],
+   "why": "Part of a legacy Twilio client identity the softphone still registers under; changing it needs a matching change in Triton."
+  },
+  {
+   "digest": "12cb29ed6334c39d9e13ed519e4e6306ab486a39d82e29f660ca0a852a17d541",
+   "paths": [
+    "docs/fountain-designer/catalog/approved.json"
+   ],
+   "why": "The User id the catalog seed writes into each Item's verified-by link; a value that is not a User leaves it blank."
+  },
+  {
+   "digest": "1241c40ee3deeb1abae79edc61d10729d91bf93d9bb7f19d5a035c59e7510cae",
+   "paths": [
+    "infra/configs/deploy_sudo/sudoers"
+   ],
+   "why": "A comment in a file whose SHA-256 the deploy runbook publishes and the VM install checks; editing the comment changes that hash."
+  },
+  {
+   "digest": "b9092e8354eb003323bd4eb7b92f3eba5396a17fd85d36352fc29d48d79931c6",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "aa724a1cbe7ae2f803496a835f1f638220373cbe012aa5d6fc3c955757ed657e",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "57b7d1dc955e68b0e4ab258fa6077e6495e773ad287a445e0e582d3f996d45d7",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "0336b63a5e0e04f08c62c0540d1966a0455a60f795f7219cb3eb366fbe97d108",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "7c74c8803d346bf18a68c1518345f5663bf85c8024f1d681b1484bdd5489368c",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "1085e7eb58733e365abddac6686015a093adeaba0d8802a9fa0fa0f0c21bcd01",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "bbc66c5a55940f98f0075975de57268b3c23f62a63ac92f7ef148515df1e36ef",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "ca724bbf722435127e830ded0858efc64aa563b44e8e5e766ac5acacb0ccdbc0",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "0bbedb88d4c35f848566e1098c564d5385704bfea3354d07555451a03ca9ba5c",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  }
+ ]
+}

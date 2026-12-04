@@ -33,7 +33,7 @@
  * path (reason prompt, Undo). The renderers are pure, for tests/test_planner_phase6a.py.
  *
  * A booking with a record behind it (`ctx.record_of`, records.js: a task, a visit, a trip) is also
- * marked `data-pk-open="<doctype>" data-pk-open-name="<name>"`, and a tap on it opens that record (Nik,
+ * marked `data-pk-open="<doctype>" data-pk-open-name="<name>"`, and a tap on it opens that record (the operations manager,
  * 2026-10-27). Both drawers hand the tap to `opts.on_open(record)` when the page passes one (a page
  * ignores the click that ends a drag out of the drawer), else open it through `records.open`.
  */

@@ -23,6 +23,110 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `scripts/test_customer_related_lists.mjs` gains a check that both links name the List view and
     carry the account's filters (14 checks). The `customer.js` on main fails it.
 
+## [1.876.8] - 2026-12-04
+
+### Changed
+- **Staff names are out of the public files, replaced by roles.** This repository is public, and
+  its files named Sapphire's staff throughout: in this changelog, the docs, work items, ADRs,
+  READMEs, code comments, docstrings and a few messages people see. Each person is now written as
+  a role ("the Finance & Accounting Manager", "a senior technician", "the outside CPA", "the operations manager"),
+  or as "a staff member" where no role fit. Customer, supplier and place names stay. Git history
+  is not rewritten, so the old text is still in earlier commits; this changes the current files
+  only.
+  - **Tests use fictional names.** Where a test needs a person, it uses an invented one (Avery
+    Hayes, Kurt Jewell, Piper Barlow…) with the same shape as the real case: a nickname, a
+    four-part name, two people with one first name. A test comment that records a decision names
+    the role that made it, as the rest of the repository does, so an invented name never stands in
+    for a real person's decision.
+  - **One title per person.** The finance lead is written by the title prod's Employee record
+    gives, "the Finance & Accounting Manager", everywhere.
+  - **No real phone number in the test data.** The call-routing vectors and three docstrings in
+    `call_routing.py` and `call_routing_match.py` used a staff member's mobile as their example
+    number; they use a 555-01xx test number now. A routing rule in the same vectors was named
+    after a staff member and is now "Service to the service lead".
+  - **Applied patches keep no personal data.** Four one-time patches carried it as constants, and
+    each is recorded in prod's `tabPatch Log`, so `bench migrate` never runs it again. The data is
+    gone and each patch now does nothing on a fresh site, with a comment saying where the values
+    came from:
+    - `seed_payroll_employee_numbers.PROVIDER_RECORDS` is empty. Its 16 rows (ran 2026-08-04)
+      tied each named employee to a payroll number, a salaried or hourly classification and a
+      stipend. That is more than a name, and it is the change most worth a second look.
+    - `remove_accountant_workspace_manager.ACCOUNTANT`, `grant_learner_role_to_assigned_users.NAMED_GRANTS`
+      and `seed_naming_digest_recipient.RECIPIENT` are empty. The last also returns early when
+      it has no address.
+  - **`party_link_cleanup.WRONG_LINKS` drops two entries** that named a person's own Contact.
+    Prod has already removed every link they listed (checked by row name on 2026-12-04), so a
+    re-run had nothing left to do for them.
+  - **New Month-End Close checklists name roles.** `DEFAULT_TASKS` fills Responsible with "Finance
+    & Accounting Manager" and "Outside CPA" instead of people. It applies in `before_insert` only,
+    so existing checklists keep what they have.
+  - **Messages people see name a role.** The portal invite refusals, the knowledge base's
+    numbering, approver and publish-failure messages, the Record Matching workbook's instructions, the QC gate's
+    note and two Maintenance Planner placeholders now say "the operations manager", "a
+    technician" or "Tech A" where they named someone.
+  - **DocType descriptions.** Call Routing Rule, Calendar Sync Settings and Pay Application Line
+    had a name in a field description, and their `modified` is bumped. Nineteen DocType JSONs had a
+    person's address as `owner` and `modified_by`; those now read `Administrator`. All 22 files
+    re-import once on the next `bench migrate`: Frappe 16.61 compares each DocType file's hash
+    with the `migration_hash` stored at its last import, not only its `modified`, so any change to
+    the file triggers it. The re-import writes back the same fields and permissions with the new
+    descriptions, so nobody sees a difference.
+  - **The human-only runbook is renamed `docs/operations-manager-runbook.md`.** Its old name was a
+    first name.
+
+### Added
+- **`scripts/check_staff_names.py`, a CI step that fails on a staff name in any tracked file.**
+  The list is in `scripts/staff_name_guard.json` as salted SHA-256 digests, never as text. Every
+  tracked file is split into lower-case words, so an email address or a username splits into its
+  parts, and each word and each pair of adjacent words is hashed and checked. Each file's path is
+  checked the same way, because a file can be named after somebody.
+  - **A file it cannot read fails the build.** A text file over 64 MiB (the largest tracked file,
+    this changelog, is about 5.5 MB), or one that cannot be opened, is reported and fails the
+    check rather than passing unread. A binary file (a NUL byte in its first 8 KiB) has only its
+    path checked, and the summary line counts them.
+  - **Why digests, and what they buy.** The salt is public, so anyone can hash a list of first
+    names and learn which are on it. That reveals far less than the sentences this release
+    removed, and it needs no secret, so the check runs the same on a laptop as in CI. A list kept
+    in a GitHub Actions secret would hide the names fully, but the check could then run only in
+    CI, from a setting nobody can review in a pull request.
+  - **When it fires.** Write the role, or a fictional name in a test. A word that is not staff (a
+    customer's contact, a weather station, a record the code must find by name) gets an `allow`
+    entry: the digest of the shortest phrase that pins it down (up to four words, such as the
+    record name or the identifier, so the bare name still fails elsewhere in the same file), the
+    paths where it may appear, and a `why` that names nobody. `python scripts/check_staff_names.py
+    --digest "some phrase"` prints the digest. A listed word and a listed pair are checked
+    separately, so a phrase that excuses a word does not also excuse a listed pair starting with it.
+  - **Public names that share a word with a listed name pass everywhere**: two equipment brands,
+    a Utah ski resort, Utah place names and a Texas city, each allowed as the full phrase.
+  - **Escapes count as separators.** A newline, return or tab escape written inside a string
+    splits words, so a name written straight after one, as in a recipients list held in one
+    string, is still found. The replacement pass missed three such names, and tests caught them.
+  - **Its limit.** The scan is per line, so a two-word name split across a line break is not seen
+    as a pair. The cleanup rejoined every wrapped name it touched.
+  - `tests/test_staff_name_guard.py` is its proof, using an invented salt and invented names. It
+    checks addresses and usernames, pairs, allow paths and phrases, the public names above, file
+    paths, the size cap, and that no `why` in the real file names anybody. It has its own unittest
+    step.
+
+### Not changed, on purpose
+- **Two live report records have a first name in their names**: the Closed Won commission report
+  and its Auto Email Report. `pay_period_reports.py` finds them by name, so the constants stay and
+  the guard allows them in that file and its test. Renaming them needs a patch on prod.
+- **The architect agreement template's notice block** names the company's notice contact. It is
+  part of a contract sent to customers, so it stays until someone decides what the notice line
+  should say.
+- **A legacy Twilio client identity** in `api/telephony.py` and `telephony_client.js`, and **the
+  catalog approver's User id** in `docs/fountain-designer/catalog/approved.json`, which the seed
+  writes into each Item's verified-by link. Both are values the code uses.
+- **A comment in `infra/configs/deploy_sudo/sudoers`** still names the operations manager. The
+  deploy runbook publishes that file's SHA-256 and the VM install checks it, so editing even a
+  comment would change the hash.
+- **Triton's copy of `tests/data/call_routing_vectors.json`.** This release changes 25 lines of
+  that file in 17 places: five name values (two target labels, a softphone client identity in two
+  places and its address), the routing rule's name in three places, and the phone number wherever
+  it appeared. Triton keeps a byte-identical copy that its own tests read; it needs the same
+  changes in a Triton commit, and until then the two copies differ.
+
 ## [1.876.7] - 2026-12-04
 
 ### Fixed
@@ -255,7 +359,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.876.0] - 2026-12-03
 
 ### Changed
-- **A form shows at most two buttons in its top-right button area.** Nik, 2026-12-03: "On
+- **A form shows at most two buttons in its top-right button area.** The operations manager, 2026-12-03: "On
   Accounts and other DocTypes there are a lot of buttons in the top right corner. They need to be
   condensed and only have 2 buttons max." Accounts (Customer) showed eight there: ERPNext's View,
   Create and Actions dropdowns, this app's Stripe dropdown, and four loose buttons from this app
@@ -437,7 +541,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Additional Info on the **More Info** tab, so 14 fields move there from the first tab: Remark and
     Edit Remark, Is Opening, Mode of Payment, From Template, the bill fields, Reversal Of, Paid To
     or Received From, Letter Head and the write-off fields. Amended From and the two visible
-    Periodic Accounting fields move to the first tab. Nik chose ERPNext's layout over pinning any
+    Periodic Accounting fields move to the first tab. The operations manager chose ERPNext's layout over pinning any
     of them to the first tab (2026-12-03). To pin one later, move it in `specs/journal_entry.json`
     and re-run the generator. On Sales Invoice, only Title moves, from the top to More Info.
   - **Stripe and US regional fields registered.** Stripe's eight Sales Invoice fields and ERPNext's
@@ -466,13 +570,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The website commerce plan gains a Google Shopping, free listings and ads section** (docs only,
-  `docs/website-commerce/plan.md` section 11; Sources becomes section 12). Nikolas shared an outside
+  `docs/website-commerce/plan.md` section 11; Sources becomes section 12). The operations manager shared an outside
   research guide on running Google Shopping and ads for the Stillwater E-Stop and asked for it to
   be folded into the store plan ("Yes, fold it in"). The section keeps the 2026-11-30 picks,
   including D11 (free listings first, Shopping ads only after a month of clean listings, ad spend
   is his call), with one amendment, below.
   - **D9 amended (2026-12-03, D9 + restocking fee).** The live Return Policy page charges a 10%
-    restocking fee that D9 did not have. Nikolas: "Keep the 10% fee". Returns stay at 30 days, less
+    restocking fee that D9 did not have. The operations manager: "Keep the 10% fee". Returns stay at 30 days, less
     10%, and Merchant Center's return policy is set to match the page. The page still has to be made
     indexable and linked in the footer.
   - **Where the E-Stop page is today** (checked 2026-12-03 with signed-out GETs): no price and no
@@ -688,7 +792,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **The Estimate editor never draws without its styles.** Nik's screenshot of a New Estimate showed
+- **The Estimate editor never draws without its styles.** The operations manager's screenshot of a New Estimate showed
   the editor raw: huge "Lines" and "Totals" headings, a giant chevron, the totals run together, and
   SAVE / ISSUE QUOTATION as plain words.
   - **Cause:** `frappe.require` (frappe v16.61, `assets.js`) resolves a stylesheet on `link.onerror`
@@ -716,7 +820,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The Estimate form, closer to the approved v2 mockup** (Nik's picks, 2026-12-02: "Fixes plus C, D,
+- **The Estimate form, closer to the approved v2 mockup** (the operations manager's picks, 2026-12-02: "Fixes plus C, D,
   F" from the gap list).
   - **Phases start folded**, each with its one-line summary. A short estimate (under 14 lines) still
     opens whole. A longer one opens only the first place with a line still needing a cost.
@@ -779,7 +883,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.873.1] - 2026-12-02
 
 ### Changed
-- **`infra/test.tfvars` now says `test_vm_isolation = false`, matching the live TEST VM.** Nik
+- **`infra/test.tfvars` now says `test_vm_isolation = false`, matching the live TEST VM.** The operations manager
   lifted TEST's lockdown on 2026-12-02 (rebuild procedure step 9), after a fresh
   `isolate_test_copy.py --check` read 0 FAIL, with
   `terraform apply -var-file=test.tfvars -var=test_vm_isolation=false`.
@@ -815,7 +919,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Redis, so a stale cache would keep refusing passwords until the next restart.
 - **`--otp-enroll USER`** gives one allow-listed user a new, TEST-only authenticator seed and shows
   its QR code in the terminal (PyQRCode, a frappe dependency), with the key for typing in by hand.
-  Nik shows it to that person in person.
+  The operations manager shows it to that person in person.
   - It refuses before the copy is isolated (so it can never show a seed copied from prod), for
     anyone off the allow-list, and off the test VM.
   - It marks set-up done, so frappe doesn't try to email the QR code at the first sign-in.
@@ -824,7 +928,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   impossible "sign in with your prod password".
   - **7b:** set each UAT person's TEST password with `bench set-password`, at its prompt. Never on
     the command line or in a chat.
-  - **7c:** enroll each person's authenticator with `--otp-enroll`, in person. Nik enrolls himself
+  - **7c:** enroll each person's authenticator with `--otp-enroll`, in person. The operations manager enrolls himself
     too, since his prod seed can't be read on the copy.
 - Tests cover the new switch and table line, the cache cleared on `--apply` and never on
   `--check`, and every enroll path: success with prod's seed replaced and never printed, and
@@ -835,11 +939,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **The TEST isolation script could never clear `admin_alert_recipients` from a copy of prod.**
-  Nik's first real `--apply` on TEST ended `97 OK, 1 FAIL`, and the failure was
+  The operations manager's first real `--apply` on TEST ended `97 OK, 1 FAIL`, and the failure was
   `site_config admin_alert_recipients set`.
   - **Why:** on prod and its copies, the key lives in `common_site_config.json`. The script
     deleted it from the site's `site_config.json` only. But its check reads frappe's merged view,
-    which includes the common file, so `--apply` could never make that line pass. Nik cleared it
+    which includes the common file, so `--apply` could never make that line pass. The operations manager cleared it
     by hand.
   - **Now:** `infra/isolate_test_copy.py` reads each config file on its own and deletes a removal
     key from every file that holds it, through frappe's own `update_site_config`
@@ -867,7 +971,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     check saw nothing.
   - **What TEST is running.** Prod's copy, which predates TEST's forwarding-rule address in the
     repo's file (v1.500.0) and so probably does not list it. The runbook's step 0 shows it.
-  - **Decision (recommended, Nik's to confirm): retire the probe.** Removing the one `access_log`
+  - **Decision (recommended, the operations manager's to confirm): retire the probe.** Removing the one `access_log`
     line from the server block lets the repo's file install as it is. The reasons:
     - The daily `check_client_ip_derivation` has watched for a regression since v1.500.0.
     - The 2026-09-22 spoof test used the rate limiter's keys, not the probe log.
@@ -875,7 +979,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Defining the format in the repo's file instead would tie a reviewed, boot-replaced file to a
       hand edit that exists only on prod and its copies.
 
-    That alternative is written up too, with what to paste if Nik prefers it. This is a host change
+    That alternative is written up too, with what to paste if the operations manager prefers it. This is a host change
     on each VM; the steps are in the new `infra/docs/nginx-realip.md`, TEST first, then prod,
     read-only first. The repo's realip file gains only a comment.
   - **Traps the steps cover.** Each is a way to leave a server block on disk that `nginx -t`
@@ -898,7 +1002,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **A real check after.** Step 3 sends one request with a forged `X-Forwarded-For` and a one-off
     marker in its query string, then reads that request's line in nginx's access log. The marker
     keeps a health check, a monitor or another visitor from being read by mistake. The logged
-    address must be Nik's own. This is the first time the repo's file goes live on prod.
+    address must be the operations manager's own. This is the first time the repo's file goes live on prod.
   - The realip file's header no longer implies that its 2026-09-22 verification ran on it: that
     test ran on prod's hand-written copy.
 
@@ -914,7 +1018,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     drift.
   - **Where it runs.** It skips a machine where the startup script never ran (no `conf.d`, or neither
     the file nor the startup log), so a developer's bench with nginx installed stays quiet.
-  - **What to expect.** It deploys with the app, so it works before any Terraform apply. Until Nik's
+  - **What to expect.** It deploys with the app, so it works before any Terraform apply. Until the operations manager's
     steps are done, prod gets one row a day; that is the point.
   - A change to the repo's file is reported the day after its deploy, until it is installed. Until
     then nginx is not running the reviewed file.
@@ -950,7 +1054,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The TEST rebuild's isolation commands called a Python that isn't there on a copy of prod.**
   `infra/docs/test-environment.md` steps 6 and 7 ran `cd ~/frappe-bench/sites && ../env/bin/python
   …`. On prod and every copy of it, `~/frappe-bench/sites` is a symlink to `/data/frappe-sites` on
-  the data disk. The kernel resolves `..` physically, so `..` is `/data`, and Nik's first real
+  the data disk. The kernel resolves `..` physically, so `..` is `/data`, and the operations manager's first real
   rebuild failed with `../env/bin/python: No such file or directory`.
   - Every such line, and the usage examples in `infra/isolate_test_copy.py`'s docstring, now call
     `~/frappe-bench/env/bin/python`.
@@ -963,7 +1067,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - So the script runs unchanged from `/data/frappe-sites`.
 - **The isolation report printed stored credential values.** Its read-only `--check` showed each
   switch's current value. On TEST on 2026-12-01 that put the maps key
-  (`Travel Settings.google_maps_api_key`) in full into output Nik pastes into chats and Tasks,
+  (`Travel Settings.google_maps_api_key`) in full into output the operations manager pastes into chats and Tasks,
   along with the QuickBooks realm id and the Drive folder id. The maps key is the
   referrer-restricted browser key, which is public in page source, so the risk was low.
   - The report now prints a stored value only for numbers and two enumerations: QuickBooks
@@ -982,7 +1086,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Where:** new `infra/configs/deploy_sudo/sudoers`, `infra/configs/deploy_sudo/bench-run` and
     `infra/configs/install_deploy_sudo.sh`. Runbook `infra/docs/deploy-sudo.md`. ERPNext
     TASK-2026-03352 under TASK-2026-03237.
-  - **Installing them on a VM is Nik's step.** Nothing on a VM changes until he does.
+  - **Installing them on a VM is the operations manager's step.** Nothing on a VM changes until he does.
   - **Why an override.**
     - Google's guest agent puts the accounts that have a key in the `ssh-keys` metadata into its
       `google-sudoers` group, whose sudo grant is far wider than a deploy needs.
@@ -1117,7 +1221,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **The TEST rebuild's plan step could not have applied.** `infra/docs/test-environment.md` step 2
   replaced the two test disks with `-replace=google_compute_disk.spot_{boot,data}_from_snapshot[0]`.
-  - **What Nik's real plan on 2026-12-01 showed:** both as `+/- create replacement and then
+  - **What the operations manager's real plan on 2026-12-01 showed:** both as `+/- create replacement and then
     destroy`. The compute-vm module declares `create_before_destroy`
     (`modules/compute-vm/template.tf`), and Terraform carries it to the resources it depends on.
   - **Why that fails:** the replacement has the same name as the old disk (`…-boot-restored`,
@@ -1143,7 +1247,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Supplier portal step S1: suppliers answer Requests for Quotation on `/supplier`** (new
   `portals/supplier.py`, page `www/supplier.html` + `www/supplier.py`, plan `docs/portals/plan.md`,
-  ERPNext TASK-2026-03340 under TASK-2026-03337). Nik, 2026-12-01: replacing QuickBooks means
+  ERPNext TASK-2026-03340 under TASK-2026-03337). The operations manager, 2026-12-01: replacing QuickBooks means
   suppliers get accounts where they fill out and reply to quotation requests. A supplier's contact
   signs in with an emailed link and sees the submitted Requests for Quotation sent to their
   Suppliers, each marked To answer, Answered or Closed. A request opens with its lines (item, quantity and
@@ -1276,13 +1380,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Customer portal step 1: `/my-account`** (new module `portals/`, plan `docs/portals/plan.md`,
-  ERPNext TASK-2026-03339 under TASK-2026-03337). Nik, 2026-12-01: replacing QuickBooks means
+  ERPNext TASK-2026-03339 under TASK-2026-03337). The operations manager, 2026-12-01: replacing QuickBooks means
   customers get an account where they see their own information. The page shows the signed-in
   customer's invoices to pay (linking to `/pay`), past invoices with "View invoice (PDF)", orders
   (Sales Orders, with the web order number), maintenance visits and rentals. Every list is the
   customer's own submitted records, scoped by `get_portal_customers` like every other customer page,
   and names the fields it reads. A guest is sent to sign in, staff to the Desk. There are no projects
-  (Nik's pick). Server-rendered: no script and no form. The shared portal nav bar gains **My
+  (the operations manager's pick). Server-rendered: no script and no form. The shared portal nav bar gains **My
   Account**, and so does the portal menu.
 - **The portal home moves from `/desk` to `/my-account`** (patch `portal_home_and_stock_menu_off`,
   commerce plan D21, TASK-2026-03307). In frappe 16.61.0 an emailed sign-in link sends a Website
@@ -1304,7 +1408,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/Sales Order` are both caught. Staff and guests are untouched: the Desk prints through
   `/printview`, and a shared document link opens `/printview?key=` for someone signed out. It does
   not overlap the `tasks`, `issues` and `addresses` web-form guard, and it never raises.
-- **Invite to customer portal** on a Contact (`portals.invite`, Nik's pick: a staff button that he
+- **Invite to customer portal** on a Contact (`portals.invite`, the operations manager's pick: a staff button that he
   unlocks). It makes or reuses the person's portal account through `ensure_portal_user` and emails
   an invitation from the shared email shell (`templates/emails/portals/invite.html`). The invitation
   carries no sign-in key: it links to `/my-account`, which sends a ten-minute link, so a mail filter
@@ -1323,7 +1427,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`portals.access.grant_portal_access`); System Manager reads and deletes it; Sales Manager and
   Accounts Manager read it. See Security below.
 - **Portal Access Settings** (Single, module Portals, System Manager writes, Accounts Manager reads):
-  - **Invitations Open**: ticked by Nik after the opening gate in plan section 6;
+  - **Invitations Open**: ticked by the operations manager after the opening gate in plan section 6;
   - **Customers See Invoices From**: the history cut-off Accounts reconciles (commerce plan D17).
 
   Both read safely before the first save (closed, no cut-off), so no backfill patch is needed, and
@@ -1441,7 +1545,7 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
   D17). Every Sales Invoice on production before the cutover came from QuickBooks, and 163 still show
   a balance, some from 2010. Many are likely payments QuickBooks recorded that never became Payment
   Entries, and `/pay` listed them all as payable.
-  - **Until the cut-off is set** (Accounts names the date, Nik enters it): an invoice with a `QuickBooks Sync Mapping` row is hidden
+  - **Until the cut-off is set** (Accounts names the date, the operations manager enters it): an invoice with a `QuickBooks Sync Mapping` row is hidden
     from `/pay` and `/my-account`, and `portal_create_payment`, the card price step, `/pay-card` and
     `portal_invoice_pdf` refuse it. They give the same answer as for another customer's invoice
     (`core.api._portal_shows`), so typing its number pays and opens nothing. Invoices made in
@@ -1480,7 +1584,7 @@ Customer. Both are closed by `portals/parties.py` and `portals/access.py`.
 
 The automatic Frappe/ERPNext update gets what Sapphire Manager's second review of #1531 asked for
 before it is switched on (TASK-2026-03319 and TASK-2026-03346). #1531 shipped in v1.864.0 with the
-automation off. Nik's Terraform apply (TASK-2026-03327) waits for this release. An independent review
+automation off. The operations manager's Terraform apply (TASK-2026-03327) waits for this release. An independent review
 of this PR (#1541) at 32220454 found no critical issue; its seven findings and the nits are fixed here
 too ("Fixed", below).
 
@@ -1516,7 +1620,7 @@ too ("Fixed", below).
   - Whether a user-specified account needs that read-token role is not proven yet; the dry run shows it.
 - **pyarrow's allocator is in the repo (G).**
   - The startup script writes `ARROW_DEFAULT_MEMORY_POOL=system` as a systemd drop-in on every boot.
-  - While the VM runs honcho, it goes on `frappe-bench.service`, where Nik put it by hand.
+  - While the VM runs honcho, it goes on `frappe-bench.service`, where the operations manager put it by hand.
   - Once the VM is cut over, it goes on each unit that runs Python, and the honcho-era drop-in is
     removed, because `install_bench_units.sh --check` calls that a BLOCKER.
 
@@ -1571,7 +1675,7 @@ too ("Fixed", below).
     the units have it from their first start and every boot's refresh keeps it.
   - `production-web-tier.md` step 6 removes the honcho-era drop-in once the old unit is stopped (the
     installer refuses it, and now says what it is), and verifies the setting at step 8.
-  - `install_bench_units.sh --rollback` writes Nik's drop-in back: the same path and the same two lines.
+  - `install_bench_units.sh --rollback` writes the operations manager's drop-in back: the same path and the same two lines.
   - The startup script keeps that drop-in under honcho, written only when the line is missing. On a VM
     that is cut over it removes a leftover one **before** the units' refresh, which would refuse it.
     It no longer writes per-unit drop-ins.
@@ -1632,12 +1736,12 @@ too ("Fixed", below).
 ### Added
 - **An access gate on TEST: Identity-Aware Proxy in front of beta's load balancer backend, so its
   sign-in page is not public.** TEST is now a copy of production's disks (1.862.0), personal data
-  included, and `beta.erp.sapphirefountains.com` is on the internet. On 2026-12-01 Nik chose two
+  included, and `beta.erp.sapphirefountains.com` is on the internet. On 2026-12-01 the operations manager chose two
   limits: the isolation script's `--allow-users` now (only the UAT people can sign in to Frappe),
   and this gate next (only they can reach Frappe at all). New shared-state variables, all off or
   empty by default and all set in `shared.tfvars`, never in this public repository:
   `spot_lb_iap_enabled`, `spot_lb_iap_members`, and an optional custom OAuth client
-  (`spot_lb_iap_oauth2_client_id` / `_secret`). Nik applies it; the steps, each with its check,
+  (`spot_lb_iap_oauth2_client_id` / `_secret`). The operations manager applies it; the steps, each with its check,
   are in [`infra/docs/test-environment.md`](infra/docs/test-environment.md), "Close beta to the
   internet". ERPNext TASK-2026-03348.
   - **IAP, not a Cloud Armor allowlist.** The UAT people are a handful of named people, not one
@@ -1703,24 +1807,24 @@ too ("Fixed", below).
   - **The trigger warning stays, and now says why.** `infra-test-apply` runs a plain
     `terraform apply -var-file=test.tfvars`. It cannot pass prod's snapshot names or the
     `-replace` flags, so it would reattach the old July test disks, or fail looking up a snapshot,
-    instead of building TEST from prod's snapshots. The rebuild runs from Nik's PC.
+    instead of building TEST from prod's snapshots. The rebuild runs from the operations manager's PC.
   - Docs only; no code changes.
 
 ## [1.864.0] - 2026-12-01
 
 Frappe and ERPNext updates can now reach production on their own, on a schedule, through the one
-supported path (TASK-2026-03319). Nik asked for this on 2026-11-30, after `bench update --reset`
+supported path (TASK-2026-03319). The operations manager asked for this on 2026-11-30, after `bench update --reset`
 failed on production. That failure is by design: since v1.839.0 the apps sit on detached release
 tags, and `infra/bench_update.sh upstream` is the only way to move them.
 
-Nik's picks:
+The operations manager's picks:
 - **Schedule:** Monday to Thursday nights at 02:45 Mountain.
 - **Soak:** 2 days after a release is published.
 - **Approval:** automatic, but a release the pre-flight report flags waits for his Approve.
 - **Test VM:** production holds when the test VM can't be updated first; Approve sends that release
   to production without test.
 
-**Nothing changes until Nik turns it on.** The settings ship switched off, and the schedule, trigger
+**Nothing changes until the operations manager turns it on.** The settings ship switched off, and the schedule, trigger
 and alert exist only once he applies the shared Terraform state.
 
 **The test VM does not exist today.** It has been NOT_FOUND on every deploy since September. Until it
@@ -1803,7 +1907,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
 
 ### Added
 
-- **Percent-complete accounting for contracted jobs, off by default.** This is Nik's pick on the
+- **Percent-complete accounting for contracted jobs, off by default.** This is the operations manager's pick on the
   2026-11-04 estimating concept page (card 15): full percent-complete accounting at launch rather
   than "report first". It uses the cost-to-cost method: percent complete is cost to date divided by
   the estimated cost at completion (EAC). It has three parts.
@@ -1874,7 +1978,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
       now is the CPA's call).
     - **Total row.** The report computes its own: frappe's would average the percent columns.
     - **Roles: Accounts Manager and System Manager.** The report shows earned revenue and projected
-      margin, so it follows Nik's revenue rule (`kpi_dashboards.money.REVENUE_ROLES`, 2026-11-19 and
+      margin, so it follows the operations manager's revenue rule (`kpi_dashboards.money.REVENUE_ROLES`, 2026-11-19 and
       2026-11-27), not the cost wall; both roles read Schedules of Values and Pay Applications and may
       report on the EAC. Finance Team, Executive Team and Estimator keep the EAC but do not get the
       report. Anyone else who reaches it (a role added to the report by hand in the Desk) gets no
@@ -1922,7 +2026,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
 ### Added
 - **TEST can be rebuilt as an isolated copy of production.** The December finance UAT (WI-022,
   cutover runbook section 2) needs TEST restored from prod, and the test VM was gone. The new
-  procedure is [`infra/docs/test-environment.md`](infra/docs/test-environment.md): Nik's ordered
+  procedure is [`infra/docs/test-environment.md`](infra/docs/test-environment.md): the operations manager's ordered
   steps with a check after each, and the monthly cost up front (about $95-100 while the UAT runs,
   about $30 with the VM stopped).
   - **Built from prod's own disk snapshots**, not a fresh install and a backup restore. The copy
@@ -1966,7 +2070,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
     server segfaulted in pyarrow on prod, and each crash restarted the whole bench. So the
     procedure's step 5 runs `install_bench_units.sh` (production-web-tier.md steps 3, 6 and 7)
     before the bench first starts.
-    - `ARROW_DEFAULT_MEMORY_POOL=system`, the setting Nik applied on prod, goes into per-unit
+    - `ARROW_DEFAULT_MEMORY_POOL=system`, the setting the operations manager applied on prod, goes into per-unit
       systemd drop-ins (web, scheduler, both workers). The units themselves carry only PATH,
       the installer refuses environment set the honcho way, and the boot-time refresh of the
       units leaves drop-ins alone.
@@ -1993,7 +2097,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
       after it, such as a Stripe test key for the UAT, is reported, never deleted, and passes.
     - **`--allow-users`** disables every user but the named ones (Administrator stays) and stores
       the list, which later checks hold TEST to. TEST holds all of prod's data behind a public
-      URL. On 2026-12-01 Nik chose both measures: the allow-list now (procedure step 6, with the
+      URL. On 2026-12-01 the operations manager chose both measures: the allow-list now (procedure step 6, with the
       ids on TASK-2026-03320 rather than in this public repository), and IAP or a Cloud Armor
       allowlist on beta's backend in a follow-up PR.
     - **It refuses to run on any machine but `test-erpnext-spot-vm`**, by the GCE metadata
@@ -2063,7 +2167,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
     grows, work and stored together) and any retainage this application releases (positive). On a
     pure Retainage Release application the invoice is one 0-rate line plus the release row, so its
     total is the release; a Final application's carries the last work and everything still held.
-  - **It bills the amount certified**: Nik's call, 2026-12-01 ("Only the certified"). Certified in full, that
+  - **It bills the amount certified**: the operations manager's call, 2026-12-01 ("Only the certified"). Certified in full, that
     is G702 line 8 exactly. **Certified short**, each of the application's own lines and retainage
     rows is billed at the same fraction, in whole cents with the largest remainder, so the invoice is
     the amount certified to the cent and the retainage on the uncertified part is not booked either.
@@ -2144,7 +2248,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
 ### Added
 
 - **A submitted Purchase Order's line price and target warehouse can be changed without canceling
-  and amending it** (ER-2026-1360779, TASK-2026-03329 and TASK-2026-03330). Parker asked for this:
+  and amending it** (ER-2026-1360779, TASK-2026-03329 and TASK-2026-03330). The purchasing agent asked for this:
   once an order was submitted he could not correct a cost he had forgotten to update, or a line sent
   to the wrong receiving warehouse. A **Change Price or Warehouse** button on the submitted order opens
   one dialog with every line's Rate and Warehouse. A field that can't change is read-only, and the
@@ -2157,7 +2261,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
     Required By. It refuses an order that is Closed, On Hold or Delivered, and a rate that would
     leave a line below what is already billed. It **never changes an existing line's warehouse**:
     it sets one only on a line it adds. And its button disappears once the order is fully received
-    (`per_received < 100`), which on prod is 182 of the 191 submitted orders that are not Closed. That is why Parker
+    (`per_received < 100`), which on prod is 182 of the 191 submitted orders that are not Closed. That is why the purchasing agent
     found nothing to edit.
   - **A rate goes through ERPNext's own Update Items**, the way the receiving screens already price
     an order (`receipt_price.price_order_lines`). Every line is sent as it is except the new rates,
@@ -2200,7 +2304,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
       rate, and says how: cancel the receipt, change the rate, receive it again. It reads Buying
       Settings each time. With the check off or set to Warn, or for a person holding the override
       role, a received line's rate changes as ERPNext allows. Return receipts don't count.
-      Nik chose on 2026-12-01 to keep this refusal rather than allow the change with a warning,
+      The operations manager chose on 2026-12-01 to keep this refusal rather than allow the change with a warning,
       because the receipt could not be invoiced in ERPNext after the January 1 go-live.
     - **A warehouse on a received line** (received or returned quantity above 0). The goods are
       already in the old place; move them with a stock transfer.
@@ -2268,7 +2372,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
 ### Added
 
 - **The Project Shelf is now a set of locations, so the new bays are part of it** (TASK-2026-03331,
-  ER-2026-1360793). In the week of 2026-11-23 Parker built two groups, `Project Shelf 1` and
+  ER-2026-1360793). In the week of 2026-11-23 the purchasing agent built two groups, `Project Shelf 1` and
   `Project Shelf 2`, with four bays each, and counted the old `Project Shelf - SF` down to zero so the
   parts could be recounted into the bays. Until now the app knew one shelf warehouse. A bay showed no
   Project Shelf badge in the Bin Manager, and the Bin Manager offered Keep, Add existing item and New
@@ -2317,7 +2421,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
       at the bays (PS2-Bay 2: 2, PS2-Bay 3: 9, PS2-Bay 4: 2, made on 2026-11-30 when the parts were put there)
       and 52 left at the old shelf from when it was Stores. They stay "assigned" to places the Bin Manager now
       refuses as bins, and ERPNext's own *Apply Putaway Rule* on a receipt would still route those items into
-      the bays. Disabling them waits for Nik's yes (a follow-up Task); this release changes none.
+      the bays. Disabling them waits for the operations manager's yes (a follow-up Task); this release changes none.
     - Once anything is ticked it writes nothing, so a tick someone removes on purpose is never put back.
     - It never raises, and it is named in `after_install` for a fresh site.
   - **What changes on production at deploy.** The bays already hold stock moved there on 2026-11-30.
@@ -2383,7 +2487,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
       G702 lines and any retainage released. Every figure is the stored one, as a number.
     - The amount certified (accounting's, permlevel 1) is not in it.
     - frappe's `make_xlsx` writes a typed value that starts like a formula as literal text.
-    - Concept card 04 (Nik, 2026-11-04).
+    - Concept card 04 (the operations manager, 2026-11-04).
   - **Tested by rendering, not by grepping** (`tests/test_pay_app_print.py`, its own CI step).
     - All three formats render through jinja2 against a sample with change orders both ways and a
       line by others. Every stored figure is checked in the output.
@@ -2472,7 +2576,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
   - `infra/configs/startup_script.sh` installs that file on every boot from the app checkout, the
     same way it installs the nginx realip file. It installs only where the agent exists and only when
     the file differs, and restores the previous copy if the agent won't restart with the new one.
-  - Nik chose this over removing the agent (2026-11-30). The cost is metrics billed past 150 MiB a
+  - The operations manager chose this over removing the agent (2026-11-30). The cost is metrics billed past 150 MiB a
     month and logs past 50 GiB a month per project. In return there is an off-VM copy of the logs,
     and disk alerts that work while the bench is down.
   - **What it ships, said plainly.** Once `logWriter` lands, the agent sends `/var/log/syslog` (and
@@ -2504,7 +2608,7 @@ The design and its reasons are in `docs/automatic-upstream-updates.md`. The runb
   | `/home/frappe/frappe-bench/logs/worker.log` | 0.9 GB | Never rotated: no logrotate rule covers the bench's logs |
   | `/var/cache/apt` | 0.8 GB | Downloaded packages |
 
-  The rest is the bench's code and virtualenv (about 7.5 GB), `/usr` (4.9 GB) and small items. Nik's
+  The rest is the bench's code and virtualenv (about 7.5 GB), `/usr` (4.9 GB) and small items. The operations manager's
   cleanup steps are on ERPNext Task TASK-2026-03326.
 - **No Terraform change for the disks, on purpose.** (The Ops Agent's IAM grant above is the only
   Terraform in this release.) `prod.tfvars` attaches both production disks by self-link
@@ -2654,7 +2758,7 @@ step (it installs its own frappe stub).
 
 ## [1.849.0] - 2026-11-30
 
-Visit Review gets a history view (TASK-2026-03314). Nik asked for it on 2026-11-30: "have the
+Visit Review gets a history view (TASK-2026-03314). The operations manager asked for it on 2026-11-30: "have the
 Visit Review have a history view to see previous entries and approvals and what not". Until now the
 page listed only visits waiting for review. Once a visit was decided, the page dropped it and
 nothing showed who had approved it.
@@ -2662,7 +2766,7 @@ nothing showed who had approved it.
 ### Added
 
 - **`/desk/visit-review/history`** lists every visit already approved or sent back, newest decision
-  first, 50 at a time with Load more. Nik chose to show all of it, not a recent window.
+  first, 50 at a time with Load more. The operations manager chose to show all of it, not a recent window.
   - Each row shows the site, the visit date, the technician and crew, and the newest decision (by
     whom and when).
   - It also shows the days in review, how often the visit was sent back, and whether it is now back
@@ -2673,16 +2777,16 @@ nothing showed who had approved it.
   - Back from a visit returns to the list as deep as it was read, with the same timelines open.
 - **Each visit's review screen now has a Review history block** with the same timeline, so a
   reviewer opening a resubmitted visit can see the note it was sent back with.
-- **Filters**, all four that Nik picked:
+- **Filters**, all four that the operations manager picked:
   - decided from and to;
   - outcome (approved or sent back);
   - reviewer;
   - technician (the crew counts too) and a site, account or visit name.
-  - The first three choose *decisions*. So "sent back by Nik in November" lists every visit Nik
+  - The first three choose *decisions*. So "sent back by the operations manager in November" lists every visit the operations manager
     sent back that month, even if it was approved later.
 - New endpoint `api.maintenance_review.get_review_history` (GET, POST), and a new module
   `sapphire_maintenance/review_history.py` behind it.
-- **Technicians see the history of their own visits** (Nik's choice). Maintenance User is now on the
+- **Technicians see the history of their own visits** (the operations manager's choice). Maintenance User is now on the
   Visit Review Page for this, and only this.
   - Such a user sees only the visits they did as technician or crew. That is the same test
     `did_the_visit` already uses to withhold Approve.
@@ -2753,7 +2857,7 @@ nothing showed who had approved it.
 
 - **The Product Configurator no longer overwrites a list price that is already set.** Generating a
   configuration's records (`erp_integration.generate`, which every Create Quotation runs) upserted
-  the Item's Standard Selling price at the configurator's calculated figure, every time. Nikolas has
+  the Item's Standard Selling price at the configurator's calculated figure, every time. The operations manager has
   now set the E-Stop's Retail list price by hand (TASK-2026-03223), while the configurator's
   cost-plus figure has not been re-priced yet (TASK-2026-03224), so the first configurator quote of
   that build would have reset the list price without a word. Now `_upsert_selling_price` writes the
@@ -2810,7 +2914,7 @@ ships switched off.
 
 ### Added
 
-- **Website orders into ERPNext, part 1 (TASK-2026-03304).** Nikolas made the website commerce
+- **Website orders into ERPNext, part 1 (TASK-2026-03304).** The operations manager made the website commerce
   plan's decisions on 2026-11-30 (TASK-2026-02996): WooCommerce takes the order and the card on
   `www.sapphirefountains.com`, ERPNext keeps the customer, the order, the invoice and the money, and
   the two are joined by our own sync rather than the WooCommerce Fusion app (D1, D3). He chose to
@@ -2850,7 +2954,7 @@ ships switched off.
     its charge must carry no refund and no dispute; and it must not already be on another Web Order,
     another Stripe Payment row or a Payment Entry. Order meta is something a shop manager, or a
     compromised WordPress account, can edit, so it is never trusted on its own.
-  - **The customer (D6, narrowed by Nikolas on 2026-11-30).** A buyer whose email is on no customer
+  - **The customer (D6, narrowed by the operations manager on 2026-11-30).** A buyer whose email is on no customer
     gets a new Individual customer in their state's Territory, with a Contact and the order's
     addresses. **An email that matches an existing customer is never used by itself**: every checkout
     is a guest checkout, so the email is typed, not verified, and a mistyped or borrowed one would
@@ -2904,7 +3008,7 @@ ships switched off.
 
 ### Changed
 
-- **The website commerce plan records Nikolas's picks** (`docs/website-commerce/plan.md`, section
+- **The website commerce plan records the operations manager's picks** (`docs/website-commerce/plan.md`, section
   10): D7 WooCommerce Tax for Utah with the CPA's written confirmation first, D8 pickup plus one flat
   parcel rate, D9 the recommended 30-day policy, D14 card, Apple Pay, Google Pay and Link only, and
   every other decision as recommended.
@@ -2914,7 +3018,7 @@ ships switched off.
 - **Nothing changes on prod until someone switches it on.** The sync ships off, with no key, no
   webhook and no shipping item or tax account. To set before the store opens: the `erpnext-sync`
   Shop Manager user and its Read key, the two order webhooks and their secret, the shipping item and
-  the tax account (Nikolas's steps); the customer portal (TASK-2026-03306), the Stripe plugin
+  the tax account (the operations manager's steps); the customer portal (TASK-2026-03306), the Stripe plugin
   (TASK-2026-03308), the store settings (TASK-2026-03309), the CPA's answer (TASK-2026-03311) and a
   tested unit on the shelf (TASK-2026-03310).
 - **If Test Connection answers with a Cloudflare challenge page**, the store's bot protection is
@@ -3003,7 +3107,7 @@ ships switched off.
 ### Changed
 
 - **ERPNext's revenue, cost and margin totals on Project are for Accounts Manager and System Manager
-  only.** This applies Nikolas's 2026-11-19 rule, already in force on the KPI dashboards since
+  only.** This applies the operations manager's 2026-11-19 rule, already in force on the KPI dashboards since
   v1.836.6: revenue and margin figures go to those two roles. On 2026-11-27 he chose all eight of
   ERPNext's totals on Project:
   - Sales Order total, timesheet billable, billed;
@@ -3051,7 +3155,7 @@ ships switched off.
   - A `before_request` hook, `project_revenue.seal_original`, takes ERPNext's original off the
     whitelist while the override is in place, as `fieldlevel_read` does for frappe's functions.
 - **Four reports leave billed revenue out for anyone without Accounts Manager or System Manager**
-  (Nikolas, 2026-11-27, "Hide in all"). Each reads `total_billed_amount` in SQL, which doesn't meet
+  (the operations manager, 2026-11-27, "Hide in all"). Each reads `total_billed_amount` in SQL, which doesn't meet
   the field's permission level, so each applies the rule itself through
   `kpi_dashboards.money.can_see_revenue`. The columns are left out, not zeroed, and the billed
   amount isn't read at all.
@@ -3097,7 +3201,7 @@ ships switched off.
 
 - **One-tap complete, and its Undo, for a Task shown outside its own form**
   (`api/task_completion.py`: `complete_task`, `reopen_task`; both POST). These back the check
-  buttons on the new first page of Triton's Projects Dashboard. Nikolas asked on 2026-11-25 for that
+  buttons on the new first page of Triton's Projects Dashboard. The operations manager asked on 2026-11-25 for that
   page to be "driven by deadlines, milestones and task due dates", with people able to mark a task
   or milestone complete from it, and he picked the Countdown lanes concept. Triton calls these as
   the person who pressed the check, over their own ERPNext sign-in. Domain rules stay in ERPNext,
@@ -3179,7 +3283,7 @@ ships switched off.
   our array, was prepended, so every Project opened on it instead of Details. The live form's meta
   matched this exactly before the change.
 
-  **What changed.** Nikolas chose the layout on 2026-11-25. The array now places all twelve fields
+  **What changed.** The operations manager chose the layout on 2026-11-25. The array now places all twelve fields
   explicitly:
   - The Budget tab runs, top to bottom: procurement tracker; Procurement buttons; Material Pickup;
     Project Estimated Amount (Total Time Elapsed back in it); Budget Notes; Project Estimated Cost;
@@ -3230,9 +3334,9 @@ ships switched off.
   only; no code, fixture or patch changes). The WI-051 runbook still walked the Aug 31 clean-cut path
   (S4 draft-mirror delete, S5 chart rebuild, S7–S8 opening trial-balance JE and opening AR/AP) under
   an amendment note, although the full history had been kept and posted (OD-6 reversal, 2026-08-31)
-  and the live chart kept (WI-029 canceled the same day). On 2026-11-25 Nikolas settled the rest:
+  and the live chart kept (WI-029 canceled the same day). On 2026-11-25 the operations manager settled the rest:
   keep Jan 1 with a hold-or-move check on Dec 11 and a Feb 1 fallback, cancel the opening-balance
-  entries, restore the TEST site by Dec 2, post 2026 in three waves, and have James approve bills and
+  entries, restore the TEST site by Dec 2, post 2026 in three waves, and have the CEO approve bills and
   payments. Clock-in (decision 5) is still open.
   - **`docs/migration/wi051-cutover-runbook.md`, rewritten.** Three posting waves as QuickBooks months
     lock: Jan–Sep on Dec 9, Oct–Nov on Dec 18, December on Jan 14. Each runs the backlog runbook's §5
@@ -3242,7 +3346,7 @@ ships switched off.
     on Jan 29. The abort path (now with the Feb 1 fallback) and the bulk-write appendix are kept.
   - **Why the waves only post QBO-linked drafts.** Purchasing has run in ERPNext since about
     September, so a 2026 draft made natively in ERPNext may duplicate a QuickBooks transaction. Each
-    wave counts only drafts named on a live `QuickBooks Sync Mapping` row; Lisa decides any other
+    wave counts only drafts named on a live `QuickBooks Sync Mapping` row; the Finance & Accounting Manager decides any other
     draft one by one.
   - **Why every wave checks for zero autopay customers.** Stripe is enabled and Live.
     `auto_charge_on_invoice_submit` skips only invoices older than `AUTO_CHARGE_MAX_AGE_DAYS` (365
@@ -3251,7 +3355,7 @@ ships switched off.
   - **Why the QuickBooks sync now stays on until Jan 29.** The early webhook delete and
     `sync_enabled=0` protected a draft delete that no longer exists. December's late QuickBooks
     entries must reach ERPNext as drafts for Wave 3, and the tie-out's `compare_account_balances`
-    calls the live API. QuickBooks users go reports-only on Jan 1, except Lisa and John, and the
+    calls the live API. QuickBooks users go reports-only on Jan 1, except the Finance & Accounting Manager and the outside CPA, and the
     runbook adds a daily January check that no QuickBooks-imported document is dated 2027.
   - **January receipts.** December invoices stay drafts until Wave 3, so customer payments received
     Jan 4–14 against them are recorded unapplied and cleared with Payment Reconciliation after Wave 3.
@@ -4017,7 +4121,7 @@ Refs: ER-2026-1358314, TASK-2026-03290
   draft schedules* is ticked, because a draft is not a contract yet.
 - **The reports read live figures.** There is no as-of or month-end view, and no company or
   date-range filter yet.
-- **Progress Billing card** on the Project Enhancements workspace and, at Nik's request ("Yes
+- **Progress Billing card** on the Project Enhancements workspace and, at the operations manager's request ("Yes
   finance hub too", 2026-11-23), on the **Finance Hub**. The card links Schedule of Values, Pay
   Application and the three reports. The Finance Hub is limited to Accounts Manager, Accounts User,
   Finance Team and System Manager, and every one of those roles may open all three reports (a test
@@ -4034,7 +4138,7 @@ Refs: ER-2026-1358314, TASK-2026-03290
 ### Changed
 
 - **A database backup comes before every migrate, and Frappe and ERPNext move only to named
-  releases (hardening).** Nikolas, 2026-11-19: "Backup first, named versions." Both rules live in
+  releases (hardening).** The operations manager, 2026-11-19: "Backup first, named versions." Both rules live in
   one script, `infra/bench_update.sh`, run as the `frappe` user; the runbook is in
   `infra/README.md`, section 13.
   - **App deploys take a backup first, and take a few minutes longer.** After the fetch and
@@ -4202,7 +4306,7 @@ Refs: ER-2026-1358314, TASK-2026-03290
 
 - **Retainage release and the final pay application (estimating B9, TASK-2026-02073).** Since
   milestone 2 (1.834.0), retainage has been held line by line and kept at the rate it was held at
-  (Nik, 2026-11-19: "Keep holding it"). Until now nothing could release it, so a job's last
+  (the operations manager, 2026-11-19: "Keep holding it"). Until now nothing could release it, so a job's last
   application could never pay out what it held. This has to ship before any job reaches that point.
   - **Three kinds of pay application.** New field Pay Application > **Application Type**:
     - **Progress**, the monthly one. It can release retainage too, as general contractors often do
@@ -4342,7 +4446,7 @@ Refs: ER-2026-1358314, TASK-2026-03290
 ### Documentation
 
 - **WI-036 now carries the expected sales-tax matrix by stream, and the questions for the CPA.**
-  Nikolas collected research on Utah sales tax for each of Sapphire's four kinds of work (Build,
+  The operations manager collected research on Utah sales tax for each of Sapphire's four kinds of work (Build,
   Design, Maintenance & Repair, Rentals). The work item now records what that research says for
   each kind of line:
   - Design fees: not taxed.
@@ -4517,9 +4621,9 @@ Refs: ER-2026-1358314, TASK-2026-03290
 ERPNext Task TASK-2026-02996 (PRJ-00580, Marketing Tools).
 
 ### Added
-- **A plan for selling on www.sapphirefountains.com, for Nik to decide from**
+- **A plan for selling on www.sapphirefountains.com, for the operations manager to decide from**
   (`docs/website-commerce/plan.md`). Docs only: nothing is built, and no executable behavior
-  changes. Nik asked for better SEO, our products on Google (including Google's "Universal Cart"),
+  changes. The operations manager asked for better SEO, our products on Google (including Google's "Universal Cart"),
   and a website checkout whose orders reach ERPNext as real sales records with stock tracked. All
   research was read-only: the live site's public pages and catalog API, Google's and vendors'
   documentation, and read-only queries on production ERPNext.
@@ -4555,7 +4659,7 @@ ERPNext Task TASK-2026-02996 (PRJ-00580, Marketing Tools).
       contact page and policy-page findings. They also corrected one fix: WooCommerce's real cart and
       checkout are `/cart-2/` and `/checkout-2/`. So the old `/cart/` and `/checkout/` are the pages
       to delete, and the plan no longer tells anyone to delete the pages checkout runs on.
-  - **The customer's account lives in ERPNext, not the website** (section 6, added at Nik's request
+  - **The customer's account lives in ERPNext, not the website** (section 6, added at the operations manager's request
     the same day).
     - The shopper checks out as a guest, and the order creates a portal account on
       `erp.sapphirefountains.com`: a Website User with the Customer role only, signing in by email
@@ -4574,7 +4678,7 @@ ERPNext Task TASK-2026-02996 (PRJ-00580, Marketing Tools).
     - Re-weighing the options against this requirement keeps WooCommerce guest checkout. An
       ERPNext checkout would keep customer data in fewer places, but Google flags a checkout on
       another domain from the product pages, and it goes down with every deploy.
-  - **Also in the plan:** phases with effort, what Nik sets up himself (Merchant Center, the
+  - **Also in the plan:** phases with effort, what the operations manager sets up himself (Merchant Center, the
     Business Profile, the Stripe gateway, the policies, the CPA note, Cloudflare rate limits), and
     21 decisions.
   - Written 2026-10-28 and 29, merged 2026-11-23. Before the merge, §6.6 (Security) was cut back to
@@ -4588,7 +4692,7 @@ ERPNext Task TASK-2026-02996 (PRJ-00580, Marketing Tools).
 - **Estimating, milestone 2: the Schedule of Values and the Pay Application.** The contract broken
   into the lines the customer signed, and one period's AIA progress billing (G702 and G703) against
   it, replacing the pay application workbook. Follows the 2026-11-04 concept decisions, the v2 PayApp
-  and SOV mockups, Nik's picks of 2026-11-06 and the B-series plan (TASK-2026-02065 to -02073).
+  and SOV mockups, the operations manager's picks of 2026-11-06 and the B-series plan (TASK-2026-02065 to -02073).
   - **Schedule of Values.** Typed by hand (the day-one path: most jobs have no estimate) or filled
     from an Estimate with **Create > Schedule of Values**, one row per phase and cost type by default
     or one per line, editable afterwards. The fill is an exact partition: the rows are the
@@ -4607,7 +4711,7 @@ ERPNext Task TASK-2026-02996 (PRJ-00580, Marketing Tools).
     one open application per schedule. **The link and the number are derived again on every save**:
     read_only is not enforced on a save at frappe v16.56 (`client.set_value` and the REST update just
     save), and a blanked link would have priced every line from nothing, billing the whole job again. **The project manager types this period's percent per line**
-    (Nik, 2026-11-06) in a phone-usable editor: phases with work this period open, the rest folded; a
+    (the operations manager, 2026-11-06) in a phone-usable editor: phases with work this period open, the rest folded; a
     REST button bills what is left; a line pushed past its scheduled value turns red. Send to
     Accounting marks it To Review; accounting reviews the amount due and **certifies**, which submits
     it. Milestone billing bills a milestone's percent of every base line, each milestone once, and the
@@ -4623,7 +4727,7 @@ ERPNext Task TASK-2026-02996 (PRJ-00580, Marketing Tools).
   - **Retainage** (D16) resolves line → application → the schedule's rate → none, and may **step
     down** (for example 10% until 50% complete, then 5%), chosen by the percent complete at the
     **start** of the period so a month's own work never changes the rate it is billed at. **A step-down
-    keeps holding** (Nik, 2026-11-19: "Keep holding it"): work billed before the step stays held at the
+    keeps holding** (the operations manager, 2026-11-19: "Keep holding it"): work billed before the step stays held at the
     old rate until final release, and only work after it is held at the new rate. So retainage on work
     is cumulative per line, what the earlier applications held plus this period's work at the rate in
     force, never `(D + E) x` today's rate, which would have paid out half of everything held in the
@@ -4805,7 +4909,7 @@ Hardening changes released together. Each was written and reviewed as its own pu
   - A locate request adds a Comment to the device's timeline naming who asked and when, written
     before the request is sent, and Device Managers get a notification the same way as for a
     wipe or a lock. If the Comment cannot be written, nothing is sent.
-  - **A personally owned (BYOD) device accepts Locate and Lock only** (Nikolas, 2026-11-19). A
+  - **A personally owned (BYOD) device accepts Locate and Lock only** (the operations manager, 2026-11-19). A
     wipe in either mode, a reboot, a script, a patch and any action added later are refused before
     any provider call and recorded in the Device Action Log (`actions.BYOD_ACTIONS` is the list).
     Before, a BYOD device took a selective wipe. The device form no longer draws Remote Wipe,
@@ -4919,7 +5023,7 @@ Hardening changes released together. Each was written and reviewed as its own pu
   - New bench-free suite `tests/test_approval_stamps.py` (own CI step) runs both controllers and
     their endpoints over a stand-in `frappe`.
 - **A visit's sign-off link may still go to any single address; one that is not on file is now
-  recorded and the office is told (hardening).** Decided by Nik, 2026-11-19: "Any address, but the
+  recorded and the office is told (hardening).** Decided by the operations manager, 2026-11-19: "Any address, but the
   office gets a notice naming the address whenever it is not one on file."
   - **What counts as on file.** `sign_off.is_on_file` compares case-insensitively after trimming
     against the Customer's `email_id` and its two custom email fields, the visit Project's customer
@@ -4936,7 +5040,7 @@ Hardening changes released together. Each was written and reviewed as its own pu
     (no token, no link) and the send and the Finish go on. Who may send, the token, its lifetime and
     the signing page are unchanged.
 - **Revenue and margin figures on the KPI dashboards go to Accounts Manager and System Manager
-  only (Nikolas, 2026-11-19).** Cash collected (30 days) is counted with revenue, by his
+  only (the operations manager, 2026-11-19).** Cash collected (30 days) is counted with revenue, by his
   answer the same day. Every other role that may open a department's dashboard keeps
   everything else that department shows, other money figures included: receivables, payables,
   spend, stock value, pipeline, closed-won value, deal size, backlog,
@@ -4975,7 +5079,7 @@ Hardening changes released together. Each was written and reviewed as its own pu
     margin is not restricted; it runs the rule through each read path, and runs the KPI Snapshot
     and KPI Target list conditions in SQLite against sample rows.
 - **Fountain Move: a public-form request that matches an existing customer waits for staff
-  (hardening; Nik's decision of 2026-11-19).** When a request from the public `/fountain-move` form
+  (hardening; the operations manager's decision of 2026-11-19).** When a request from the public `/fountain-move` form
   matches an existing Customer, Contact or Lead (by email or phone), the conversion now records the
   match as a suggestion and parks the request in **Duplicate Review**. Nothing is created, attached
   or written: the existing Customer, its Contacts, its Addresses and its Drive folder stay as they
@@ -5003,7 +5107,7 @@ Hardening changes released together. Each was written and reviewed as its own pu
     over an hour old. Retry on the request starts it again.
   - New bench-free suite `tests/test_fountain_move_public_match.py`, in its own CI step.
 - **Signing a contract online now starts with a code emailed to the customer (hardening).**
-  Nik, 2026-11-19: "Emailed code. When they start signing, email a short code to the address on
+  The operations manager, 2026-11-19: "Emailed code. When they start signing, email a short code to the address on
   file and ask them to type it." The typed-email step on `/contract-sign` is replaced by it.
   - **What the customer sees.** Above the agreement, "Confirm it's you": *Email me a code* sends a
     6-digit code to the address the agreement was sent to, shown as `j•••@example.com`. They type
@@ -5130,13 +5234,13 @@ Hardening changes released together. Each was written and reviewed as its own pu
 
 - **Estimating, milestone 1: the Estimate (new module Estimating).** Priced lines grouped by phase,
   built quickly from a job-kind template, issuing a native draft Quotation. The first step of the full
-  concept Nik chose at the 2026-11-19 Weekly Operations Review (estimate → schedule of values → pay
+  concept the operations manager chose at the 2026-11-19 Weekly Operations Review (estimate → schedule of values → pay
   applications); it follows TASK-2026-02149 (D15–D18, the Estimator role and the cost wall), the
   2026-11-04 concept page and the v2 mockups.
   - **Templates by job kind.** Design-Build (phase 100 holds the four design stages as **110 to 140**,
     the Design Project template's Predesign, Schematic design, Design development and Construction
     documents), Build, Event (no phases: each line is its own quotation line) and Custom Panel (no
-    rough-in or vessel). Applying one shows its checklist with the usual lines ticked, as James
+    rough-in or vessel). Applying one shows its checklist with the usual lines ticked, as the CEO
     asked ("a conscious decision to include or not"). Phases are integers because
     `Task.custom_phase_number` is an Int; the concept page's "100.1 to 100.4" would not fit a Task.
   - **Pricing (policy A with D15).** Cost (with use tax on material and equipment, a cost, never an
@@ -5150,7 +5254,7 @@ Hardening changes released together. Each was written and reviewed as its own pu
     made (banker's, after float noise: 2.10 × 2.45 is 5.14), so a price is exactly the sum of its parts.
   - **A line with a sheet price and no cost** is priced at its sheet price and flagged; **back-fill**
     (one line or all) turns the price into the unit cost that reproduces it under the line's rates
-    (Nik, 2026-11-06), trying the cent either side so it lands on the price where the cents allow.
+    (the operations manager, 2026-11-06), trying the cent either side so it lands on the price where the cents allow.
   - **Cost and margin behind the wall.** Cost, markup, margin, commission and every rate are at
     permlevel 1, readable only by **Estimator, Finance Team, Executive Team and System Manager**; in
     this release those are also the only roles that can open an Estimate, template or rate card.
@@ -5314,8 +5418,8 @@ sheet (#1496).
     `tests/test_reorder_board.py` (its existing CI step).
 
 - **Product orders on the Products tab's order board get a build priority, a percent complete and
-  an expected end.** These take the place of a job's company and value-stream priority. James and
-  Nik asked for them at the 2026-11-19 Weekly Operations Review. A product order is tracked by its
+  an expected end.** These take the place of a job's company and value-stream priority. The CEO and
+  the operations manager asked for them at the 2026-11-19 Weekly Operations Review. A product order is tracked by its
   Sales Order number and has no Project, so the three facts are kept on or worked out from the
   Sales Order and its Work Orders.
   - **Build priority** says which open product order to build first, 1 first.
@@ -5327,8 +5431,8 @@ sheet (#1496).
     - **The save** goes to a new POST endpoint, `project_dashboard.set_build_priority`. It checks:
       - the page gate;
       - write on that Sales Order and, once it's submitted, submit too, which is what saving an
-        allow-on-submit field on the order's own form needs (Sales User has both; so do Logan,
-        Brian, James, Nathan and Nikolas);
+        allow-on-submit field on the order's own form needs (Sales User has both; so do the electrical designer,
+        the account executive, the CEO, the junior designer and the operations manager);
       - that the value is a whole number from 1 to 999, or blank;
       - that the order isn't cancelled.
     - **The write** is a `db.set_value` that leaves `modified` alone. A full save of a submitted
@@ -5419,8 +5523,8 @@ sheet (#1496).
     `tests/test_bin_views.py` (the job's first movement, and a failed read never failing the view).
 
 - **New Service jobs are numbered `SRV-#####` and new Events jobs `EVT-#####`.** Design, Build and
-  every other type keep `PRJ-#####`. At the 2026-11-19 Weekly Operations Review, James said 35 open
-  Service projects make the design/build backlog look bigger than it is, and Nik picked these
+  every other type keep `PRJ-#####`. At the 2026-11-19 Weekly Operations Review, the CEO said 35 open
+  Service projects make the design/build backlog look bigger than it is, and the operations manager picked these
   prefixes. **Only new jobs change.** No Project is renamed, so the 35 open Service and 3 open Events
   projects keep their PRJ numbers.
   - **How it works.** Production doesn't name Projects from the naming series. It uses one Document
@@ -5526,7 +5630,7 @@ sheet (#1496).
     `data-` attributes through one click handler instead of inline `onclick` strings.
     `api.procurement.save_item_link` now stores only an address that
     `item_flow_rules.purchase_url_problem` accepts (the rule `api.item_flow.save_supplier` already
-    applies). Who may save one (Nikolas, 2026-11-19): Purchase User, Purchase Manager and
+    applies). Who may save one (the operations manager, 2026-11-19): Purchase User, Purchase Manager and
     Purchase Master Manager as before, without write permission on the Item; Item Manager and
     System Manager now only on an Item they may write. Nobody else, as before.
   - **Child-task tree.** `get_child_tasks_html` escapes the status, the assignee and an error
@@ -5536,7 +5640,7 @@ sheet (#1496).
 
 ### Added
 
-- **Getting a product order to the customer (TASK-2026-03231).** Nikolas, 2026-11-18 (pick 7): at
+- **Getting a product order to the customer (TASK-2026-03231).** The operations manager, 2026-11-18 (pick 7): at
   launch a product order is picked up at the shop, shipped by a carrier, or delivered by Sapphire, with
   no commissioning add-on.
   - **The Delivery Note records the method.** A new **Fulfillment** field (`custom_fulfillment_method`:
@@ -5597,7 +5701,7 @@ sheet (#1496).
 
 ### Added
 
-- **Build a product unit from a Work Order (TASK-2026-03229).** Nikolas, 2026-11-18: the Sales Order
+- **Build a product unit from a Work Order (TASK-2026-03229).** The operations manager, 2026-11-18: the Sales Order
   is the record of an E-Stop sale; 2-3 units of the common configuration `1-1-1-2-0` wait on a Build
   Room shelf and every other configuration is built to order. A new module, **Product Fulfillment**
   (`product_fulfillment/`), carries a product order from the Sales Order to a tested unit.
@@ -5625,7 +5729,7 @@ sheet (#1496).
     (`Item._get_linked_submitted_documents`: any submitted Delivery Note, Purchase Receipt, Stock
     Entry, Stock Reconciliation or stock-moving invoice).
   - **No hard-coded warehouse.** A new Single, **Product Build Settings**, holds the build,
-    work-in-progress and finished units warehouses, all empty until Nikolas picks the Build Room
+    work-in-progress and finished units warehouses, all empty until the operations manager picks the Build Room
     shelves, and says on the page what each one is for. Empty, they fall back to Manufacturing
     Settings' defaults (also empty on prod) and, for the finished units, the order line's own
     warehouse. Once a finished units warehouse is set, product lines on a draft order deliver from it,
@@ -5673,7 +5777,7 @@ sheet (#1496).
     "Products — Pre-Shipment Functional Test" needs a Project, which an E-Stop sale does not have, and
     it is written for engineered control panels.
   - **The starter checks** (a patch, insert-only): the template "Pre-Shipment Functional Test -
-    E-Stop" with 12 checks drawn from the configurator's QC steps and the quality strawman, for Logan
+    E-Stop" with 12 checks drawn from the configurator's QC steps and the quality strawman, for the electrical designer
     to refine on the template. Pass checks reject a blank reading, so nothing passes by being left
     alone. The timer, contactor and relay checks accept Pass or N/A, because a configuration can have
     none. The control voltage is a reading of 24 VDC within ten percent (21.6 to 26.4).
@@ -5727,7 +5831,7 @@ sheet (#1496).
 - **To set before the first build:** the three warehouses in Product Build Settings, and Quality
   Inspection rights for each tester. Only the Quality Manager role may create or submit a Quality
   Inspection (ERPNext's own permissions), and on 2026-11-18 only one of the two builders held it. That
-  grant is Nikolas's call and is not shipped as a permission fixture, because a Custom DocPerm row would replace
+  grant is the operations manager's call and is not shipped as a permission fixture, because a Custom DocPerm row would replace
   ERPNext's whole permission set for the doctype.
 - A configured Item that moved stock before this release keeps Has Serial No off, because ERPNext
   refuses to change it then.
@@ -6137,7 +6241,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
   or System Manager, or the named reviewer while they are in `progression.eligible_reviewers`
   for that person, the same predicate `send_to_reviewer` uses.
 - **OAuth client registration is limited to allow-listed redirect addresses, at a limited rate.**
-  Nikolas, 2026-11-18: dynamic client registration (RFC 7591) stays on, because Claude and Google's
+  The operations manager, 2026-11-18: dynamic client registration (RFC 7591) stays on, because Claude and Google's
   connector both register themselves before they connect to this site's MCP server, but only for
   clients whose redirect addresses are on an allow-list. A new `before_request` hook,
   `oauth_registration.guard_registration`, judges every POST to a method path
@@ -6309,7 +6413,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Added
 
-- **A Products tab on the Projects Dashboard, version 1.** Nikolas, 2026-11-18: the shop is turning
+- **A Products tab on the Projects Dashboard, version 1.** The operations manager, 2026-11-18: the shop is turning
   its configure-to-order E-Stop panel into a product line, and "the Sales Order is the record": a
   product sale gets no Project. Custom-engineered control panels stay Projects of type "Products".
   The tab is the sixth, after Summary, for the four people who run the line. Its four sections:
@@ -6346,7 +6450,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
     `PDT-00040 (deleted)` and `PDT-00XX` do not. **PDT-0701 and PDT-0400 are left out.** Prod, read
     on 2026-11-18, has PDT-0701 ("SERVICE - FOUNTAIN MATERIALS & EQUIPMENT") on 325 invoice lines
     and PDT-0400 (chemicals) on 178, nearly all of them service work. PDT-0030 ("BUILD - SAPPHIRE
-    CONNECT HARDWARE") looks like the same kind of catch-all billing line, but Nikolas ruled the
+    CONNECT HARDWARE") looks like the same kind of catch-all billing line, but the operations manager ruled the
     same day that Sapphire Connect hardware is a product, so it counts, in the Other line. **The
     item group "Configured Products" is not a rule on its own.** On prod it holds 13 hand-made Items
     that are not products (a first aid kit, a pipe union, a heat exchanger), and none of them carries
@@ -6373,7 +6477,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
     orders can share one Project. When the two links disagree (P1 names order A, while A names P2),
     the order's own link wins and A is listed once. A Canceled Project is no project. Without a
     Project, the order is its own row, "No project yet". No sale is listed twice, and none is lost.
-  - **The lines.** E-Stops is PDT-0040. Control Panels are the families Nikolas listed for phase P4:
+  - **The lines.** E-Stops is PDT-0040. Control Panels are the families the operations manager listed for phase P4:
     Splash Wizard, VFD Bypass, Pool & Fountain Center, Level Master and Activation Bollard. Every
     other product family is Other, and so is a configured Item whose code has no PDT family.
   - **Which orders the board shows** (`on_board`). A product order is on the board when it is
@@ -6418,7 +6522,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
     each section asks for read on the doctypes it shows: Sales Order, Quotation, Quotation plus
     Opportunity, Item plus Bin, and Project. A section the person cannot read comes back
     `{"allowed": false}` and draws the no-access panel, and the other sections still draw. The paid
-    chip also needs Sales Invoice read: Logan builds the units and holds no accounts role. Work
+    chip also needs Sales Invoice read: the electrical designer builds the units and holds no accounts role. Work
     Order and Delivery Note names are sent only to someone who can read those doctypes. The reads
     are SQL, so per-record User Permissions do not narrow them, the same choice `get_project_data`
     makes for the portfolio. A section whose read raises is logged and comes back
@@ -6621,7 +6725,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Changed
 
-- **The Opportunity Kanban shows the newest Opportunity at the top of its column.** Nikolas,
+- **The Opportunity Kanban shows the newest Opportunity at the top of its column.** The operations manager,
   2026-11-16: "newest Opportunity at the top of each column, not the bottom." This is the classic
   board at `/desk/crm/opportunity/view/kanban/Opportunity`.
   - **Why new ones were at the bottom** (read at frappe v16.56.0). The server already pages every
@@ -6650,7 +6754,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
     the saved order with the newest-first first page, a deliberate manual order does not survive
     it, and reverting this version does not bring it back (what the revert leaves is a saved order
     that is newest first, until someone drags). Above 200 loaded cards the engine skips the
-    open-time save and only a drag writes. Nik asked for newest first; this is the price.
+    open-time save and only a drag writes. The operations manager asked for newest first; this is the price.
   - **A drag inside a column snaps back almost at once**, not at the next refresh: the drag's save
     publishes `kanban_board_update`, the view queues a refresh during the drag and flushes it when
     the drag settles. Dragging a card to *another* column still changes the deal's status exactly
@@ -6675,7 +6779,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Added
 
-- **Warehouse Map, slice 3: the Free space view and the walk for a count.** Nikolas's purposes,
+- **Warehouse Map, slice 3: the Free space view and the walk for a count.** The operations manager's purposes,
   2026-11-12: "plan where stock goes" and "walk a count or train"; 2026-11-16: "build map slices
   2 and 3".
   - **Free space** is a view of the map (`?view=free`, its own history entry). A bin is free
@@ -6702,7 +6806,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
   the mirror).** A box more than twice the usual height forms no row of its own; it joins the row
   nearest its middle. A box drawn inside a bigger room box belongs to that room: the room is one
   stop, and the racks inside it are walked as their own snake before the walk leaves the room.
-  Nikolas's map has large room boxes beside racks, and his bays will most likely be drawn inside
+  The operations manager's map has large room boxes beside racks, and his bays will most likely be drawn inside
   the Inventory Room's box.
 - **Never free with stock on order or a negative balance (S3).** On order to a bin makes it kept
   for an item; a negative balance makes it in use. Two reads of Bin, through `get_all`.
@@ -6798,7 +6902,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Added
 
-- **Warehouse Map, slice 2: make a bay, a shelf or a bin from the map's editor.** Nikolas,
+- **Warehouse Map, slice 2: make a bay, a shelf or a bin from the map's editor.** The operations manager,
   2026-11-12, when the map was planned: "Editor can also create bins"; 2026-11-16: "build map
   slices 2 and 3". The editor's bar has **New bay**, and the picked box's *Order as you face it*
   has a **+** at the end of each shelf and **Add a shelf**. Each opens a dialog that shows the
@@ -6814,7 +6918,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 ### Why it is built this way
 
 - **The map editor's rule is the permission, and only the permission is skipped.** On production
-  only Item Manager may create a Warehouse. Nikolas's pick means a map editor can make a bin
+  only Item Manager may create a Warehouse. The operations manager's pick means a map editor can make a bin
   without that role, so `create_location` checks the editor's rule (the Stock Scan gate, read on
   the map, the map's own write and create) and read on the parent, and then inserts with
   `frappe.get_doc({...}).insert(ignore_permissions=True)`. ERPNext's own `Warehouse.validate`
@@ -7065,7 +7169,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 ## [1.818.0] - 2026-11-13
 
 ### Added
-- **A map of the warehouse.** Nikolas, 2026-11-12: "we need a map for the location bins and a way to
+- **A map of the warehouse.** The operations manager, 2026-11-12: "we need a map for the location bins and a way to
   edit and create the map for our warehouse locations at our office. I'll provide the floor plan
   layout and you help me create the map from that." A new page, **Warehouse Map**
   (`/desk/warehouse-map`), and a **Map** tab on the Bin Manager that opens it.
@@ -7181,9 +7285,9 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Added
 - **The Project Shelf: parts bought for a job are received onto one shared shelf, and stop
-  counting as stock the shop has.** Nikolas, 2026-11-12: "If we are doing an item in a PO and
+  counting as stock the shop has.** The operations manager, 2026-11-12: "If we are doing an item in a PO and
   receiving it have it default warehouse to Stores, but then change Stores to Project Shelf. So
-  everything is received for Project Shelf by default but Parker can then change what location
+  everything is received for Project Shelf by default but the purchasing agent can then change what location
   the item is going to if he'd like upon receiving it. So everything but overhead items should
   default to Project Shelf. … when it hits the project shelf it should be removed from QTY in
   inventory. … I want to keep a historical record of each projects items and what was ordered
@@ -7330,7 +7434,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
     when its stock is moved
     off the shelf with *Make … this item's bin* ticked. A new item's bin is never the shelf or a
     job site (`_quick_item`).
-  - **Items that do not maintain stock lose the shelf as their default warehouse.** Nikolas,
+  - **Items that do not maintain stock lose the shelf as their default warehouse.** The operations manager,
     2026-11-12: "Blank the 705". ERPNext gave every new item an Item Default naming `Stores`,
     so after the rename about 700 items that are bought and never stocked would say their
     default warehouse is the Project Shelf. The patch's sixth step blanks `default_warehouse`
@@ -7576,7 +7680,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Added
 - **Saved views for the Procurement Tracker: presets, your own, a column picker, and filters on
-  columns.** Nikolas, 2026-11-12: "allow users to create special views and columns they see. That
+  columns.** The operations manager, 2026-11-12: "allow users to create special views and columns they see. That
   would let them create a view for auditing location of bins, or seeing financial information. These
   views should have some default presets, but everyone should be able to make custom views just for
   them and the browser remembers the last used layout. Column picking and filtering should be a
@@ -7635,7 +7739,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 ## [1.814.0] - 2026-11-12
 
 ### Added
-- **The Procurement Tracker shows what was spent.** Nikolas, 2026-11-12: "on the procurement
+- **The Procurement Tracker shows what was spent.** The operations manager, 2026-11-12: "on the procurement
   tracker, there should be another column for the price of the item we spent." This is one reading
   of that, and it can be corrected. ERPNext holds no bills (they are entered in QuickBooks), so the
   only price it has is the purchase order line's rate: **Spent is what was ordered**, and nothing on
@@ -7707,7 +7811,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Added
 - **The Bin Manager has filters on its picker and three more views: By project, Job sites and
-  Problems.** Nikolas, 2026-11-12: "In the Bin Manager page, having more filters and different
+  Problems.** The operations manager, 2026-11-12: "In the Bin Manager page, having more filters and different
   views would be good. So for example I want to be able to see by Project which items are at the
   Job Site, etc."
   - **Filters on the picker.** The kind of place (shop bins, Project Shelf, job sites, Boneyard,
@@ -7802,7 +7906,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Added
 - **The Procurement Tracker says where each item is now, filters by place, status and supplier,
-  and can be read by item.** Nikolas, 2026-11-12: "In the Procurement Tracker it'd be nice to
+  and can be read by item.** The operations manager, 2026-11-12: "In the Procurement Tracker it'd be nice to
   see what's where for items. So enhanced filtering and formatting of data." The tracker is the
   procurement tree on the Project form's Budget tab.
   - **Where it is now.** The Warehouse column showed where a line was *received*. A part
@@ -7912,7 +8016,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 ### Added
 - **Maintain Stock is on for new items, can be turned on for an item on an open purchase order,
   and can be turned on for the existing physical items from a list a person approves. A stock
-  item can no longer be received without a price.** Nik's decisions of 2026-11-12, so that stock
+  item can no longer be received without a price.** The operations manager's decisions of 2026-11-12, so that stock
   shows what is at each location and what belongs to each project. On that day 1,102 of 1,586
   enabled items kept no stock, so most purchase receipts added nothing to it, and 373 of the 543
   Purchase Order lines of the last 180 days had a rate of 0.
@@ -7934,7 +8038,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
     fee, freight, rent or any other service. Otherwise a service created by an assistant would
     quietly become a stock item, and that can't be undone from the form once the item is used.
 - **Switch Items to Maintain Stock** (`/desk/maintain-stock-switch`; for a Stock Manager or an Item
-  Manager who may edit Items, which on production means the Item Managers). Nik: "Go
+  Manager who may edit Items, which on production means the Item Managers). The operations manager: "Go
   in and check every Maintain Stock for every item to Yes or Checked"; decided scope, physical
   items only, with a list he approves. It is a page, not a migrate patch: nothing switches until a
   person presses *Switch N items* and confirms.
@@ -7952,7 +8056,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
     three items with only a number for a name. A switch can't be undone from the form once the
     item has a submitted document, so the rule now refuses to guess: nothing whose name does not
     say what it is switches by rule, and in the catch-all group only a product code does.
-    **Office staying non-stock by default is Nik's decision of 2026-11-12** (the tuple is
+    **Office staying non-stock by default is the operations manager's decision of 2026-11-12** (the tuple is
     `CONSUMABLE_GROUPS`; any one item can still be switched on the page). Words were added by reading every
     name on production; "tips", "repair", "winterizing" and "charge" are left out, each because
     a real part there carries it (nozzle tips, a repair coupling, a winterizing plug).
@@ -7996,7 +8100,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Changed
 - **"Turn on Maintain Stock" now works for an item on an open Purchase Order or Material
-  Request.** Nik: "I can't change Maintain Stock to yes or checked, when the item is in an active
+  Request.** The operations manager: "I can't change Maintain Stock to yes or checked, when the item is in an active
   PO. I'd like to be able to do that". 13 items on production were stopped by this on the day.
   Read from ERPNext v16.54.0, three things go wrong when a non-stock item with an open order line
   starts keeping stock, and the switch now handles each instead of refusing:
@@ -8046,7 +8150,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
     moment the price is written, because *Update Items* deletes any row it is not sent.
   - **Who may price, and who may say "no charge".** Pricing needs write on the order. Marking a
     line no charge is held to the same people and needs a reason, which goes into a Comment on
-    the order. **Nik decided both on 2026-11-12**
+    the order. **The operations manager decided both on 2026-11-12**
     (`NO_CHARGE_NEEDS_ORDER_WRITE`, `NO_CHARGE_NEEDS_REASON` in `receipt_price_rules`; each is
     one constant). The first draft let any receiver mark a line free, and its dialog told the
     people who could not price to do just that, which made the refusal one tap to get past.
@@ -8100,7 +8204,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 ## [1.808.0] - 2026-11-12
 
 ### Added
-- **The one-year Certificate of Warranty is in the Contract Builder.** Nikolas, 2026-11-12: "I need
+- **The one-year Certificate of Warranty is in the Contract Builder.** The operations manager, 2026-11-12: "I need
   this added to the Contract Builder", attaching Sapphire's Word certificate. It is a ninth Contract
   Template (`warranty`, "Certificate of Warranty (One Year)", series `SF-WAR-YYYY-####`), added the
   way the other eight were: a template record, a section of fields on Project Contract, a step in
@@ -8195,7 +8299,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Added
 - **Supplier Returns: sending something we bought back to the supplier, tracked from the request
-  to the money.** Nikolas, 2026-11-12: "we need to come up with a systemized way to process
+  to the money.** The operations manager, 2026-11-12: "we need to come up with a systemized way to process
   returning items we purchased. Help me come up with a return process that is simple and tracked
   ... like Supplier Quotation, we have a new DocType (unless one exists) that we can use to email
   vendors and return to our suppliers ... a way to return them and track them and know if we got
@@ -8356,7 +8460,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Added
 - **Four inventory reports: what is at each location and what should be, where an item is, what was
-  bought for a job, and what is at each job site.** Nikolas, 2026-11-12: "We need to create reports
+  bought for a job, and what is at each job site.** The operations manager, 2026-11-12: "We need to create reports
   for Inventory, where a user can query what's at each location and see what items should be in
   there ... I want to keep a historical record of each projects items and what was ordered for
   them. I want to be able to view what's at the Job Site, and have it be useful so it filters by
@@ -8418,7 +8522,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
     balance last rose from nothing, so parts all used and sent again are not counted from the first
     delivery; a count is read from its balance, because ERPNext 16 stores a Stock Reconciliation
     row with `actual_qty = 0`.
-  - **The Project Shelf before it is set up.** Nikolas decided on one shared shelf, named in
+  - **The Project Shelf before it is set up.** The operations manager decided on one shared shelf, named in
     `Inventory Scanner Settings.project_shelf_warehouse`, a field a separate change adds. These
     reports read it from the settings document with `.get`, so before the field exists (or while it
     is blank, or names a group or a disabled warehouse) nothing is the Project Shelf: that
@@ -8507,7 +8611,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
 
 ### Changed
 - **The Triton widget's model picker opens the way the Triton site's does: on Auto, with the
-  site's names for the models.** Nikolas, 2026-11-12: "On the Triton widget of ERPNext I'm still
+  site's names for the models.** The operations manager, 2026-11-12: "On the Triton widget of ERPNext I'm still
   not seeing Argon and the default model is 3.8 Flash. It should match the Triton site". This is
   the classic widget; the framed widget shows the site's own picker and needed nothing.
   - **What he saw.** The widget opened on "Flash 3.8". The server was not the cause: *Default
@@ -8599,7 +8703,7 @@ Twilio auth token, the Stripe signing secret and the QuickBooks tokens are all c
   - **Why.** The parity audit of 2026-11-11 found the widget and the Triton site are two separate
     chat programs sharing only a backend: about 3,000 lines of hand-written JavaScript here plus a
     16-method relay, against a Vue app there, each ahead of the other in places and every new
-    Triton feature built twice. Nik's decision is to keep in the Desk only what the Desk alone can
+    Triton feature built twice. The operations manager's decision is to keep in the Desk only what the Desk alone can
     do (the button, the panel, the open record, the sign-in, the clock-in card) and show Triton's
     own compact chat page (`/embed.html`, served by Triton) in a frame where the transcript used
     to be. This release is the ERPNext loader. The page it frames shipped as Triton 0.88.0
@@ -8891,7 +8995,7 @@ writes to a record by itself.
     `/assistant/models/catalog`, which the widget does not read, and moving to it is a feature
     change this release does not make.
   - **The default stays Auto** (`_DEFAULT_MODEL = ""`), deliberately. Auto is the one value that
-    cannot go stale; an Auto turn is already answered by the model Nikolas chose as Triton's default
+    cannot go stale; an Auto turn is already answered by the model the operations manager chose as Triton's default
     (`gemini-4-argon` at medium); and an explicit id on a request moves a Triton turn off its
     deployed agent onto the in-process path, which a pinned default would do to every turn.
   - **The truth is in the Triton repository**, `backend/app/core/model_catalog.py`.
@@ -8958,7 +9062,7 @@ catalog at 0.86.0, not from Google.
 
 ### Added
 - **Job-site warehouses: material sent to a Build job goes to that job's own warehouse, and stops
-  reading as stock the shop has.** Nik's decision of 2026-11-11, after a measured look at how stock
+  reading as stock the shop has.** The operations manager's decision of 2026-11-11, after a measured look at how stock
   leaves today: one warehouse per project, not one generic "Job Site". The module README has the
   whole design under [Job sites](erpnext_enhancements/inventory_enhancements/README.md#job-sites-v18010).
   - **Why one per project.** ERPNext keeps on-hand by item and warehouse (`tabBin`) and has no
@@ -9067,7 +9171,7 @@ catalog at 0.86.0, not from Google.
 ## [1.800.0] - 2026-11-11
 
 ### Changed
-- **The QuickBooks sync links, it never overwrites. Two behaviors are gone.** Nik's decision of
+- **The QuickBooks sync links, it never overwrites. Two behaviors are gone.** The operations manager's decision of
   2026-10-06, "Party links ask instead of guessing; QuickBooks sync links, never overwrites". Both
   halves ship here; the details are in
   [`quickbooks_online/README.md`](erpnext_enhancements/quickbooks_online/README.md) under "The sync
@@ -9203,7 +9307,7 @@ catalog at 0.86.0, not from Google.
     `link_existing_record`). The page already posts.
   - *"Fill blank fields from QBO" is refused when another QuickBooks record already links the
     picked record.* The link itself still goes ahead without it (two QuickBooks records on one
-    ERPNext record stays a warning, not a refusal: Nik, 2026-10-22).
+    ERPNext record stays a warning, not a refusal: the operations manager, 2026-10-22).
 
 ### Added
 - **Review of "QuickBooks changed" records on the QuickBooks Record Matching page.** Roles System
@@ -9338,7 +9442,7 @@ catalog at 0.86.0, not from Google.
 - **104 of the 129 Custom Fields the UI field audit graded Hide are hidden; nothing is deleted.**
   PR 2 of the hiding plan in
   [`docs/audits/ui-field-audit-2026-11.md`](docs/audits/ui-field-audit-2026-11.md) ("Hides in
-  bulk"; PR 1 was v1.799.0, the six Rank fields). Nik's rule, 2026-11-08: no Custom Field is ever
+  bulk"; PR 1 was v1.799.0, the six Rank fields). The operations manager's rule, 2026-11-08: no Custom Field is ever
   deleted; a field nothing uses gets `hidden: 1` and keeps its column and its data. The Merge table
   of the audit (steps 3 and 4, where data moves first) is untouched by this release.
   - **How.** 108 of the 129 are fixture-managed: `fixtures/custom_field.json` now carries
@@ -9408,7 +9512,7 @@ catalog at 0.86.0, not from Google.
     had hidden, such as Project `custom_address__contact`, are not touched by this release.)
   - **Kept visible: Purchase Order Item `custom_item_status`**, because a feedback-ER test
     (`test_po_received_qty_column`, ER-2026-458194) asserts it stays on the row form after it was
-    taken off the grid; the manager will raise it with Nik.
+    taken off the grid; the manager will raise it with the operations manager.
   - **Code that wrote a hidden field stops writing it.** The recurring-task generator
     (`tasks.generate_next_task` and its two helpers, the Task `on_update` hook) is gone: it read
     `custom_is_recurring`, which was 0 on all 8,703 tasks, so it never fired, and it was the only
@@ -9448,7 +9552,7 @@ catalog at 0.86.0, not from Google.
 ### Changed
 - **The Scope, Schedule and Budget Rank fields are hidden, and Closed Won no longer demands them.**
   PR 1 of the UI field audit's hiding plan
-  ([`docs/audits/ui-field-audit-2026-11.md`](docs/audits/ui-field-audit-2026-11.md), "Nik's example";
+  ([`docs/audits/ui-field-audit-2026-11.md`](docs/audits/ui-field-audit-2026-11.md), "the operations manager's example";
   the audit itself lands with #1433). The six Select fields `custom_scope_rank`,
   `custom_schedule_rank` and `custom_budget_rank` on Opportunity and on Project are now `hidden: 1`
   in `fixtures/custom_field.json`, with nothing else about them changed.
@@ -9459,7 +9563,7 @@ catalog at 0.86.0, not from Google.
     read a rank value: no report, chart, Kanban card, Number Card, Notification, print format,
     dashboard block or page. The Projects Dashboard ranks by `custom_company_priority`, a different
     field, and it is untouched. The field was filled under compulsion and read by nobody.
-  - **Hidden, not deleted.** Nik, 2026-11-08: "the ones that aren't used at all should just be hidden
+  - **Hidden, not deleted.** The operations manager, 2026-11-08: "the ones that aren't used at all should just be hidden
     rather than deleting something". The columns and their values stay; no `delete_doc`, no patch. A
     hidden field keeps its data and comes back with one fixture change.
   - **What goes with the gate.** The validator and its `hooks.py` entry; the migrated client script's
@@ -9488,7 +9592,7 @@ catalog at 0.86.0, not from Google.
 ## [1.798.3] - 2026-11-08
 
 ### Changed
-- **UI field audit: nothing is deleted (docs only).** Nikolas, 2026-11-08, on the re-graded draft:
+- **UI field audit: nothing is deleted (docs only).** The operations manager, 2026-11-08, on the re-graded draft:
   "I think the ones that aren't used at all should just be hidden rather than deleting something."
   [`docs/audits/ui-field-audit-2026-11.md`](docs/audits/ui-field-audit-2026-11.md) now has no Remove
   grade: every field that was Remove is Hide (`hidden: 1` in the fixture record, or a patch that sets
@@ -9503,7 +9607,7 @@ catalog at 0.86.0, not from Google.
 ## [1.798.2] - 2026-11-08
 
 ### Changed
-- **UI field audit re-graded under Nik's rule (docs only).** Nikolas, 2026-11-08, on the first draft:
+- **UI field audit re-graded under the operations manager's rule (docs only).** The operations manager, 2026-11-08, on the first draft:
   "Why delete fields and such when there could be data in some fields?" The accepted rule: Remove
   only when no row holds a value, or the values are not information (defaults written on every row,
   or values a validator nothing reads compels, which keeps the six Rank fields on Remove); every other
@@ -9517,7 +9621,7 @@ catalog at 0.86.0, not from Google.
 ## [1.798.1] - 2026-11-08
 
 ### Added
-- **UI field audit (docs only).** Nikolas, 2026-11-08: "do a full audit of the UI of ERPNext and look for
+- **UI field audit (docs only).** The operations manager, 2026-11-08: "do a full audit of the UI of ERPNext and look for
   inconsistencies and duplicate fields and unused fields and recommend fields to get rid of. Like the
   Scope Rank, Schedule Rank, and Budget Rank is never used in practicality."
   [`docs/audits/ui-field-audit-2026-11.md`](docs/audits/ui-field-audit-2026-11.md) audits every Custom
@@ -9539,7 +9643,7 @@ catalog at 0.86.0, not from Google.
 ## [1.798.0] - 2026-11-06
 
 ### Changed
-- **Projects Dashboard: the stream chips combine.** Nikolas, 2026-11-06, as a side project: "On the
+- **Projects Dashboard: the stream chips combine.** The operations manager, 2026-11-06, as a side project: "On the
   Projects Dashboard, being able to select multiple value streams would be good, rather than just one at
   a time." Comparing Build and Service meant two visits. Block files only
   (`custom_html_blocks/projects_dashboard.{html,js}`, seeded on migrate by `setup/custom_html_blocks.py`);
@@ -9574,7 +9678,7 @@ catalog at 0.86.0, not from Google.
 ## [1.797.3] - 2026-11-06
 
 ### Fixed
-- **On a phone, the bottom bar's More button opens the module drawer.** Nikolas, 2026-11-06: "the More
+- **On a phone, the bottom bar's More button opens the module drawer.** The operations manager, 2026-11-06: "the More
   button on the bottom of the screen on mobile doesn't work now that we moved the Triton button." The
   move (v1.794.1) only uncovered it: until then the Triton button sat on top of More, so nobody had tapped
   More. The button called frappe's `Sidebar.open()` and nothing else, and two things in frappe 16.53 undid
@@ -9600,8 +9704,8 @@ catalog at 0.86.0, not from Google.
 ## [1.797.2] - 2026-11-05
 
 ### Added
-- **WI-082: receipt, bill and PO capture, scoped.** Nikolas, 2026-11-04, after the Salt Air reality check
-  found that prod holds almost no cost actuals for build jobs: scope "a way for Lisa, the technicians and
+- **WI-082: receipt, bill and PO capture, scoped.** The operations manager, 2026-11-04, after the Salt Air reality check
+  found that prod holds almost no cost actuals for build jobs: scope "a way for the Finance & Accounting Manager, the technicians and
   anyone else to upload receipts, supplier invoices and POs, have them read by OCR or AI, filed into
   Google Drive, and matched to the right Project, Purchase Order, Supplier and phase", as its own project.
   [`work-items/WI-082-receipt-and-bill-capture.md`](work-items/WI-082-receipt-and-bill-capture.md) is the
@@ -9622,17 +9726,17 @@ catalog at 0.86.0, not from Google.
     from corrections, and a sweep for rows a deploy's Redis flush strands. One schema change of note:
     `custom_phase_number` on Purchase Order Item and Purchase Invoice Item, per the 2026-11-04 decision
     that purchases carry phase only.
-  - Four phases (foundations S, Lisa's inbox M, technician receipts M, matching and reporting M), twelve
-    open questions for Lisa, the CPA, Nikolas and James, acceptance criteria as queries, and the risk
+  - Four phases (foundations S, the Finance & Accounting Manager's inbox M, technician receipts M, matching and reporting M), twelve
+    open questions for the Finance & Accounting Manager, the CPA, the operations manager and the CEO, acceptance criteria as queries, and the risk
     list. No QuickBooks integration of any kind; nothing is ever auto-submitted.
-  - **Nikolas answered all twelve questions on 2026-11-05**, on the plan page where each carried a
+  - **The operations manager answered all twelve questions on 2026-11-05**, on the plan page where each carried a
     recommendation; the work item now records them as decisions. Nine follow the recommendation. Three
     do not: both inbound channels (the mailbox and the Drive scan folder) go live together in Phase 1;
     every document is opened and approved in full, with no one-click approval at any amount; and source
     documents are kept permanently. That last one adds a rule to the plan: Frappe deletes a document's
     attached Files with the document, so rebuilding a standalone draft invoice from its PO re-attaches
     the source File before the draft is deleted. The kiosk Receipt button works with or without a
-    clock-in, so Phase 2 no longer waits for the crew to use the kiosk for hours. Still open: Lisa's list
+    clock-in, so Phase 2 no longer waits for the crew to use the kiosk for hours. Still open: the Finance & Accounting Manager's list
     of company cards, and the CPA's confirmation of the sales-tax and reimbursement answers before
     go-live.
 
@@ -9642,7 +9746,7 @@ catalog at 0.86.0, not from Google.
 - **Only System Manager can change other people's User records again.** On 2026-05-28 a `Custom DocPerm`
   row was added on production through Role Permissions Manager. It gave the **Production Team** role read,
   write, create, delete, report, export, print and email on **User**, which put every other person's
-  account in the hands of everyone holding the role. Nik chose to remove it with a patch rather than by
+  account in the hands of everyone holding the role. The operations manager chose to remove it with a patch rather than by
   hand in the Desk (2026-11-05), so the removal is versioned.
   - **The patch, `remove_production_team_user_docperm` (post_model_sync).** Deletes every `Custom DocPerm`
     row with `parent = 'User'` and `role = 'Production Team'`, at any permlevel, exactly as Role
@@ -9682,7 +9786,7 @@ catalog at 0.86.0, not from Google.
 - **Warehouse Transactions: every stock movement and the person who made it.** The purchasing lead,
   through the feedback form on 2026-11-05: "I would like a page where I can look at all the removals and additions
   that have been made to any warehouse… what object was changed, by how much, where it was removed, at
-  what time, and by who", filterable by person, item and date range. Nik turned it into two tasks the
+  what time, and by who", filterable by person, item and date range. The operations manager turned it into two tasks the
   same morning: the report, and a link from the Inventory hub. New report
   `inventory_enhancements/report/warehouse_transactions/` at `/desk/query-report/Warehouse Transactions`.
   - **One row per Stock Ledger Entry:** the date and time, the item code and name, the **Qty Change**
@@ -9774,7 +9878,7 @@ Refs: ER-2026-1330007, TASK-2026-03136, TASK-2026-03137
 ## [1.796.0] - 2026-11-04
 
 ### Added
-- **Planners: managers can move done work onto old dates, as a historical record.** Nik, 2026-11-04:
+- **Planners: managers can move done work onto old dates, as a historical record.** The operations manager, 2026-11-04:
   "In the Maintenance Planner and Project Planner and such I need to be able to move previously done
   tasks and such to old dates for historical reasons." He picked every place offered and the
   recommended answer to the rest: the Project Planner's Gantt, its Calendar and Crew grids, and the
@@ -9848,7 +9952,7 @@ Refs: ER-2026-1330007, TASK-2026-03136, TASK-2026-03137
 ## [1.795.0] - 2026-11-04
 
 ### Added
-- **The Desk search box (Ctrl+K) lists records first, grouped, with a preview** (Nik, 2026-11-04:
+- **The Desk search box (Ctrl+K) lists records first, grouped, with a preview** (the operations manager, 2026-11-04:
   "Searching in ERPNext sucks": typing a customer's first name to reach her project or contact
   info listed DocType names first). What prod (frappe 16.53.0, erpnext 16.52.1) did that
   afternoon, measured in the box itself: sixteen screen names sat above her Contact, because
@@ -9860,7 +9964,7 @@ Refs: ER-2026-1330007, TASK-2026-03136, TASK-2026-03137
   ~0.46 s and returned rows in table order: a longer name sharing her first letters before her,
   emails and Files mixed in, her Account at row 31. The index itself held all of her records; the
   box was the problem.
-  Nik picked the features and record types on 2026-11-04:
+  The operations manager picked the features and record types on 2026-11-04:
   - **Records first, as you type.** `api/desk_search.search` (POST, read-only, runs as the person
     typing) reads the name, phone and email columns of Contact and Lead, Customer, Project,
     Opportunity, Quotation, Sales Order, Sales Invoice, Serial No, Sapphire Maintenance Contract and
@@ -9957,7 +10061,7 @@ Refs: ER-2026-1330007, TASK-2026-03136, TASK-2026-03137
 ## [1.794.1] - 2026-11-04
 
 ### Fixed
-- **On a phone, the Triton button no longer covers the bottom bar's More.** Nikolas, 2026-11-04,
+- **On a phone, the Triton button no longer covers the bottom bar's More.** The operations manager, 2026-11-04,
   from a Project form on his phone: "The Triton button covers the more button on mobile, please
   fix". The button is fixed at the bottom right (`triton_widget.css`: `bottom: 16px` below 480px,
   `24px` up to it, z-index 1040), and v1.793.0's phone bottom bar (`.ee-quick-bar`, below 768px,
@@ -9975,7 +10079,7 @@ Refs: ER-2026-1330007, TASK-2026-03136, TASK-2026-03137
 
 ### Changed
 - **Opportunity Kanban card: no navy fill, no tag pills, no comment count, no heart; the contact's
-  name and phone on one row.** Nikolas, 2026-11-03, on the live board: "there is dark blue cards.
+  name and phone on one row.** The operations manager, 2026-11-03, on the live board: "there is dark blue cards.
   I'd like to redo these cards too. So I want the dark blue removed since it makes it difficult to
   read. It seems like some info is duplicated. So the pills for Build Design etc from the tags is
   showing, but also is a little dot showing which value streams. So we need to pick the little dots
@@ -9987,7 +10091,7 @@ Refs: ER-2026-1330007, TASK-2026-03136, TASK-2026-03137
   - **The navy fill on deals over 4000 is withdrawn.** v1.779.0 (#1413) had restored it when it
     rebuilt the customization on the 16.53 hooks (it had been silently dead since the 16.50
     upgrade); on the live board — 12 cards of 92, white on `#00263E` — it was the one thing
-    Nikolas asked to lose. `.opportunity-high-value`, its dark-theme lift and its tag and link
+    the operations manager asked to lose. `.opportunity-high-value`, its dark-theme lift and its tag and link
     overrides are deleted, and `opportunity_amount` is no longer added to the board's query by this
     file (the board's own field list draws the amount). No replacement marker for now; if one is
     wanted later it will be a small accent, not a fill.
@@ -10032,7 +10136,7 @@ Refs: ER-2026-1330007, TASK-2026-03136, TASK-2026-03137
 
 ### Added
 - **The Desk module sidebar folds to an icon rail beside the dock, the rows you use first (Mock C).**
-  Nikolas, 2026-11-03: "make it useful and adaptive ... visible but not taking up large screen real
+  The operations manager, 2026-11-03: "make it useful and adaptive ... visible but not taking up large screen real
   estate ... just the icon being visible and then when you hover over the icon it displays the name".
   He picked, from the canvas at `claude.ai/artifact/QUt39tdosD4nAyJuogtfbW`, the icon rail with hover
   labels and a pin (A) plus the adaptive extras (C): the rows a person opens most first, count
@@ -10070,7 +10174,7 @@ Refs: ER-2026-1330007, TASK-2026-03136, TASK-2026-03137
     it, a Report Builder report `List/<ref>/Report/<name>`, a URL row through `frappe.router.routes`),
     never its label. The module's landing page is unaffected: `module_landing_route` reads the boot
     order. "Put the rows I use first" / "Keep the standard order instead" at the foot of the Recent
-    list is each person's own switch. For Clegg in Projects that is Home (291), Project Planner (37),
+    list is each person's own switch. For the project manager in Projects that is Home (291), Project Planner (37),
     Task (16) and Timesheet (6) ahead of Reports and Setup.
   - **Badges on the icons**, because frappe folds `.sidebar-item-suffix` to width 0 in the rail:
     Task shows the open tasks assigned to you (red when one is past its expected end), Pending
@@ -10094,7 +10198,7 @@ Refs: ER-2026-1330007, TASK-2026-03136, TASK-2026-03137
     read directly, since on a phone frappe's `page_allows_sidebar()` is always true) and off a page
     with a bottom bar of its own (the visit wizard's Next button sits at z-index 5), hides under a
     dialog and while an input has focus, and the page gets room under it so a list's last row is
-    never behind it. Austin opened the visit wizard 193 times in 90 days from a phone, every hop to
+    never behind it. A technician opened the visit wizard 193 times in 90 days from a phone, every hop to
     another page through the hamburger.
   - **Two sidebar rows from the route audit** (`setup/workspace_tweaks.py`): the Customer row moves
     up under the Opportunity Kanban in CRM, relabelled **Accounts** as the doctype is on this site
@@ -10137,7 +10241,7 @@ Refs: ER-2026-1330007, TASK-2026-03136, TASK-2026-03137
   (`tests/test_planner_six_picks.py` pins the two rules and the phone reset).
 ## [1.791.0] - 2026-11-03
 
-Nikolas, 2026-11-03, on the live Tasks Tree right after #1418 (v1.787.0) deployed: "I think we need
+The operations manager, 2026-11-03, on the live Tasks Tree right after #1418 (v1.787.0) deployed: "I think we need
 to rethink this layout for Tasks Tree. Perhaps an Actions button that displays all three options.
 Also perhaps a good horizontal scroll would help with smaller screens and what not. Also the column
 headers should allow us to sort the table by ascending or descending their columns and sorting that
@@ -10164,7 +10268,7 @@ them via drag and drop."
   (`document.elementFromPoint`) on each `dragover` (a document listener in the **capture** phase:
   SortableJS calls `stopPropagation` on every dragover it finishes handling, so a bubble-phase
   listener hears nothing during a native drag and the pill would have followed the pointer only
-  where `onMove` happened to fire; the review of #1423 caught it), and the zones are what Nikolas asked for: the
+  where `onMove` happened to fire; the review of #1423 caught it), and the zones are what the operations manager asked for: the
   whole body of a row nests (a wash and a *Nest under <task>* pill), only a thin band at each edge
   (a quarter of the row, 6 to 10 px) reorders, drawn as a 3 px line. A line always means "before the
   lower row": under an open parent it is the first subtask, under the last subtask of a group it is
@@ -10209,7 +10313,7 @@ them via drag and drop."
   scrolled. The Add task / Add from template / Select toolbar and the filter row wrap at phone width.
 
 ### Removed
-- **The inline "Add root task…" and "Add subtask…" rows.** Nikolas, 2026-11-03: "Get rid of the Add
+- **The inline "Add root task…" and "Add subtask…" rows.** The operations manager, 2026-11-03: "Get rid of the Add
   root task and Add subtask lines in the Tasks tree." The row under the header and the placeholder row
   inside every open parent are gone, with the `create_inline_task` call they made; a task is added with
   the toolbar's *Add task*, a row's *Actions → Add subtask*, or *Add from template*, each a dialog that
@@ -10239,7 +10343,7 @@ them via drag and drop."
 
 ### Added
 - **Lookahead: a month band over the day headings** (both planners asked for; the Maintenance Planner
-  has no Lookahead, see below). Nikolas, 2026-11-03: "In Lookahead don't just show the weeks, but also
+  has no Lookahead, see below). The operations manager, 2026-11-03: "In Lookahead don't just show the weeks, but also
   the month." One cell a month across its days ("November"; the short name where fewer than four of its
   days are on screen, the full name on hover; the year said only when the window holds two), sticky at
   the top with the day headings sticking just under it, the way the Gantt's timeline reads. A week start
@@ -10248,7 +10352,7 @@ them via drag and drop."
   each day heading there already carries its month and the month view's title is the month), so there
   was nothing to mirror.
 - **"Open task in new tab" / "Open project in new tab" on the Project Planner's right-click menu, and
-  Ctrl+Enter (⌘Enter) on a focused card, task name or project name.** Nikolas: "Open Link in New Tab for
+  Ctrl+Enter (⌘Enter) on a focused card, task name or project name.** The operations manager: "Open Link in New Tab for
   right click of the project planner." The items sit after *Open task* and *Open project* (a card's menu,
   a project name's menu on the Lookahead, the Overview's rows); the Maintenance Planner has *Open visit in
   new tab* / *Open contract in new tab* and the same key. The kit does the opening
@@ -10258,7 +10362,7 @@ them via drag and drop."
   A drafted new task has no record to open, so neither item nor key does anything for it. A Ctrl-click
   stays the multi-select. The "?" help lists the key.
 - **A hover card on every chip, shared by both planners** (`planner_kit.popover`,
-  `planner_kit/popover.js`, `.pk-pop` in the kit's stylesheet). Nikolas: "on the popup when hovering have
+  `planner_kit/popover.js`, `.pk-pop` in the kit's stylesheet). The operations manager: "on the popup when hovering have
   times and other details." After a short delay with the mouse at rest on a task's card (Calendar, Crew
   board, a Lookahead bar), another planner's booking, or a Maintenance Planner card, a styled card says
   the task and its project (the site and the visit there), its days, the time slot when one is set or
@@ -10271,7 +10375,7 @@ them via drag and drop."
   and the chip says `aria-describedby` to the card meanwhile. Every value is set as text.
 
 ### Changed
-- **Expanding or collapsing a project or a phase keeps the scroll position.** Nikolas: "When expanding
+- **Expanding or collapsing a project or a phase keeps the scroll position.** The operations manager: "When expanding
   an arrow of the Phase or Project in the Project Planner, it refreshes the view bringing you to the
   top." `render()` empties the grid and builds it again: the board's own pane started over at 0, and
   while the page was short the browser clamped the window's scroll, which the redraw did not undo. The
@@ -10280,17 +10384,17 @@ them via drag and drop."
   (`.pp-scroll`), every scrolling ancestor and the window before the redraw and puts them back after it,
   in a `finally`.
 - **The view tabs (Lookahead, Gantt, Crew, Calendar, Overview) sit at the toolbar's right end**, after
-  + Add, More, Undo, ? and refresh; ‹ Today › and the range stay left. Nikolas: "Float right for the side
+  + Add, More, Undo, ? and refresh; ‹ Today › and the range stay left. The operations manager: "Float right for the side
   for the Lookahead, Gantt, Crew, Calendar, and Overview tabs." The Calendar tab's Week/Month switch
   follows the tabs. The Maintenance Planner's Month/Week/Crew tabs and its My day button move the same
   way. It is DOM order, not a CSS `order`, so the tablist, the keyboard order and the phone's compact row
   (whose "Filters and tools" button is appended after the tabs, so it still ends the row) all follow.
 - **The Crew board orders a person's day by project name, then task name**, as the Calendar's cards
-  already were (`compare`); Nikolas: "On Crew calendar the events should go in order of Project Name,
+  already were (`compare`); the operations manager: "On Crew calendar the events should go in order of Project Name,
   Task Name." A drive and a personal block come first (the day's padding and the person's own time), then
   every booking, another planner's among them by the names it came with (`booking_order`). The Calendar's
   foreign items take the same order. Before this the chips came in the engine's insertion order.
-- **The pencil is the only hours shown when it covers the free hours.** Nikolas: "Pencil should be the
+- **The pencil is the only hours shown when it covers the free hours.** The operations manager: "Pencil should be the
   only hours displayed when something is tentative." A day that read "8h free · +8h pencil" reads
   "8h pencil"; one whose pencil is under its free hours reads "4h free · 2h pencil", without the old
   plus sign. Full, Over, Off and a holiday keep the pencil after them ("Full · 2h pencil"). The same
@@ -10331,8 +10435,8 @@ them via drag and drop."
 ## [1.787.0] - 2026-11-03
 
 ### Added
-- **Tasks Tree: drag any task under another, and see what the drop will do.** Nikolas, 2026-11-03,
-  from the meeting with James and Clegg: "Make any task a parent by simple drag and drop over on the
+- **Tasks Tree: drag any task under another, and see what the drop will do.** The operations manager, 2026-11-03,
+  from the meeting with the CEO and the project manager: "Make any task a parent by simple drag and drop over on the
   Tasks Tree view." The Scope tab's tree (`public/js/project_enhancements/task_tree_manager.js`) has
   nested by drag since it was built, but nothing on screen said so and a drop onto a leaf task was
   refused every time (see Fixed). Now, while a row is dragged, the row under the pointer says what the
@@ -10341,7 +10445,7 @@ them via drag and drop."
   on; a hint bar above the grid says the same in words. **Move under…** on every row (the indent icon) is
   the no-mouse path: a dialog with a Link to a task of the project, or empty for the top level. A leaf
   task dropped on becomes a group on the spot (the alert says so).
-- **A parent task's dates follow its subtasks.** Nikolas: "for the parent child tasks, make rigid start
+- **A parent task's dates follow its subtasks.** The operations manager: "for the parent child tasks, make rigid start
   and end dates based off the child tasks so a child task is always within the range of its parent
   task." A task with subtasks has the earliest subtask `exp_start_date` and the latest subtask
   `exp_end_date`, up every ancestor, recomputed whenever a subtask is saved, moved or deleted
@@ -10403,7 +10507,7 @@ them via drag and drop."
 
 ### Changed
 - **Projects Dashboard: one slim band, the tiles on the Summary tab, the Columns button on the chips
-  row.** Nikolas, 2026-11-03, after seeing v1.781.0 (Mock B, #1415) live: "I dig the design and what
+  row.** The operations manager, 2026-11-03, after seeing v1.781.0 (Mock B, #1415) live: "I dig the design and what
   not, but there is a lot of header space before you even see the projects. Perhaps we move the 4
   cards at the top to Summary and move the ... button above the table, to that top row so it's not
   taking up a row by itself wasting screen real estate." His three picks, block files only
@@ -10449,7 +10553,7 @@ them via drag and drop."
 
 ## [1.783.0] - 2026-11-03
 
-Nikolas, from the meeting with James and Clegg on 2026-11-03: "Add Contract button to Scope to
+The operations manager, from the meeting with the CEO and the project manager on 2026-11-03: "Add Contract button to Scope to
 view contract. If no contract is listed, then it asks and opens the Contract Builder. Remove the
 contract tab in Project DocType and just make that button the new primary way to view and create
 contracts. Change Architect Agreement to Design Agreement. Rental Agreement change to Events
@@ -10543,7 +10647,7 @@ Payment Percentage as the name in the Budget tab instead of First Invoice Percen
 ## [1.781.0] - 2026-11-03
 
 ### Changed
-- **Projects Dashboard: navy head band, live tiles, stream chips, one table style (Mock B).** Nikolas,
+- **Projects Dashboard: navy head band, live tiles, stream chips, one table style (Mock B).** The operations manager,
   2026-11-03: the tabs' contents had "variable styles, difficult to read"; he asked for designs on the
   brand colours and picked **Mock B** from the canvas (`claude.ai/artifact/RYRLkRpP86Eeu1sKQ4Lbeh`,
   `B-light` / `B-dark`). This is the one page 12 of 14 Desk users open — 734 visits in 90 days — so the
@@ -10554,7 +10658,7 @@ Payment Percentage as the name in the Budget tab instead of First Invoice Percen
     **"Updated N min ago"** beside it (relative to the last successful fetch, re-read each minute while the
     block is in the document), the "+" menu (New Project / New Master Project, unchanged), and **four live
     tiles** — **Active**, **Past expected end**, **Due in 30 days**, **No company rank** — tallied on the
-    client from the rows `get_project_data` already returns. Nikolas declined a "value in flight" tile.
+    client from the rows `get_project_data` already returns. The operations manager declined a "value in flight" tile.
     Each tile is a real `<button>` that filters the Priority Overview: Past expected end is
     `expected_end_date` before today and `percent_complete` < 100; Due in 30 days is `expected_end_date`
     within the next 30 days; No company rank is `custom_company_priority` empty or "Not Assigned"; Active
@@ -10642,7 +10746,7 @@ Payment Percentage as the name in the Budget tab instead of First Invoice Percen
     phone layout and the inline select are checked on prod after the migrate.
 ## [1.780.0] - 2026-11-03
 
-**Previous / next arrows in the form sidebar's attachment preview.** Nikolas, 2026-11-03: "when
+**Previous / next arrows in the form sidebar's attachment preview.** The operations manager, 2026-11-03: "when
 clicking an attachment in a doctype the side preview opens just great. I'd like to be able to
 navigate from here too, so two arrows, pointing left and right, to toggle between file previews and
 all attachments of the document." Picked with him the same day: every file of the document in the
@@ -10674,7 +10778,7 @@ while the pane is open; and a "3 of 12" counter in the pane's header.
   row is the oldest File record and "Show all" reveals the newer ones below it**: checked on prod's
   PRJ-00754 (41 files) on 2026-11-03, the opposite of the "newest first" the sidebar reads as. "3 of
   41" beside ten rows is the third row on screen; 11 to 41 are reached by stepping while they have
-  no row to point at (Nik's pick, "Show all included"), and "Show all" draws them in that same order.
+  no row to point at (the operations manager's pick, "Show all included"), and "Show all" draws them in that same order.
   Reading the rows rather than recomputing them keeps the counter on the row where frappe's order
   differs from the array's: `render_attachments` slices the last ten *before* it de-duplicates, and
   an upload (`add_to_attachments` pushes onto the array's end) sits at the top row until
@@ -10700,7 +10804,7 @@ while the pane is open; and a "3 of 12" counter in the pane's header.
   `Sidebar.make()` empties `page.sidebar`, deleting the old pane, and constructs a new
   `Attachments`), handled in the new instance's `setup_preview_area()`: an open instance whose pane
   is no longer in the document is released before the new one is set up.
-- **No history entry, on purpose.** Nik's rule: custom UI never breaks the browser's Back and
+- **No history entry, on purpose.** The operations manager's rule: custom UI never breaks the browser's Back and
   Forward. The first draft of this release pushed one URL-less history entry per open pane so that
   Back closed it. Review round 1 showed, from the 16.53.0 source, that this cannot be made clean on
   the Desk: `router.js:18-22` registers a `popstate` listener that calls `frappe.router.route()` on
@@ -10745,7 +10849,7 @@ pane open and press Right (nothing should move), and open a dialog with the pane
 ## [1.779.0] - 2026-11-03
 
 **Desk navigation, round one of the 2026-11-03 route audit: form breadcrumbs that lead to this app's pages,
-two dead ends in the Projects sidebar, and three shortcuts the paths asked for.** Nikolas, 2026-11-03: "being
+two dead ends in the Projects sidebar, and three shortcuts the paths asked for.** The operations manager, 2026-11-03: "being
 in the Project document, when I click Project in the top right corner it takes me to the Project DocType List
 view. I'd like it to go to our custom Projects Dashboard we have instead", then "let's look at usability and
 ease of navigation", with a research round over 90 days of `tabRoute History` (8,996 rows, 14 users,
@@ -10755,7 +10859,7 @@ vault decision `2026-11-03-desk-navigation-and-projects-dashboard`; the attachme
 Projects Dashboard restyle (Mock B) are the two PRs beside this one.
 
 What the data said, in short: the Projects Dashboard (the Projects workspace) is the one page 12 of 14 people
-open, 734 visits (Clegg 291, Nikolas 134, James 118, Parker 78, Logan 60); the Project list had 184 from
+open, 734 visits (the project manager 291, the operations manager 134, the CEO 118, the purchasing agent 78, the electrical designer 60); the Project list had 184 from
 four people, and thirteen of those were a dashboard-to-list-and-straight-back bounce within a minute; the
 Opportunity Kanban was the busiest route of all, 868 visits from six people, and the Kanban-to-Customer-list
 hop ran 47 times one way and 42 back, eleven of them within a minute; ERPNext's stock Project dashboard
@@ -10780,7 +10884,7 @@ was reachable from a form only through the View menu.
   synchronously, so a Task's project crumb shows the project's id first and swaps in its title once
   `frappe.db.get_value` answers (a Project already in locals is titled at once); the repaint goes through
   `frm.page.set_breadcrumbs` only while the same document is still on that form, titles are cached per page
-  load, one fetch per project. Nikolas's picks: Project and Opportunity and Task, the Task trail with both
+  load, one fetch per project. The operations manager's picks: Project and Opportunity and Task, the Task trail with both
   links. Review round 1: the Projects crumb is substituted only when the person's boot carries the Projects
   workspace (`frappe.workspaces.projects`; the route falls through to "page not found" otherwise), else the
   stock list crumb stays; and the Opportunity crumb names no board (`/desk/opportunity/view/kanban`, which
@@ -10857,7 +10961,7 @@ was reachable from a form only through the View menu.
 ## [1.778.0] - 2026-11-03
 
 **Service Calls: a one-off maintenance visit, startup, winterization or small repair for a client with
-no Maintenance Services Agreement.** Nikolas, 2026-11-03 (vault decision
+no Maintenance Services Agreement.** The operations manager, 2026-11-03 (vault decision
 `2026-11-03-service-call-one-off-jobs`). On that day prod had 361 Service-type Projects, every one made
 from an Opportunity and carrying the eleven-task build template (every task Overdue on day one), and
 almost none had a Maintenance Record, because a Record required a Maintenance Contract and a Serial
@@ -10874,7 +10978,7 @@ No. The visit itself was going undocumented.
 - **`Service Call Rate`**: one row per service type and rate kind. Startup, Winterization and Maintenance
   Visit are flat; a Small Repair is time and materials at the As-needed, Emergency or After-hours
   Emergency hourly rate. **The table ships empty.** The repository is public, so no figure is in it:
-  Nikolas fills the rows on prod. A new call copies its row's rate once, so a later edit to the table
+  The operations manager fills the rows on prod. A new call copies its row's rate once, so a later edit to the table
   never changes a call already quoted (`service_calls.copy_rates`).
 - **`Service Call Approval Request`**: one emailed or texted approval link and its evidence, read-only,
   made by `service_call_approval.py` only, built like Visit Sign-Off Request (token hash only, Sent /
@@ -10931,7 +11035,7 @@ No. The visit itself was going undocumented.
   visit within three days, a past visit or no date. The copied rates are read-only once the call has
   left Requested; Send for Approval refuses a call with no rate (copying one entered since first). After
   Create the empty new form's history entry is replaced, so Back does not reopen the dialog.
-- **A Service Call's deal closes without ranks and without the hand-off gate** (Nikolas, 2026-11-03:
+- **A Service Call's deal closes without ranks and without the hand-off gate** (the operations manager, 2026-11-03:
   "skip ranks"). `validate_ranks_on_won` and `handoff.stamp_handoff_gate` return early for an
   Opportunity that a Service Call points at (`service_calls.belongs_to_service_call`, which never
   raises, so a site without the table is unchanged). Without this the approval on the link could not
@@ -10958,7 +11062,7 @@ section type. The approval page says "plus parts and materials" rather than "par
 bills parts at the Item's selling price, and the page must not promise otherwise.
 ## [1.777.0] - 2026-11-03
 
-**The Project form's Scope tab, rethought around the Tasks Tree.** Nikolas, 2026-11-03: "I need the
+**The Project form's Scope tab, rethought around the Tasks Tree.** The operations manager, 2026-11-03: "I need the
 Scope tab to be rethought. The Tasks Tree should probably be at the top, and I'd like a way to import
 entire templates of tasks via the Tasks Tree. Make the Add a new task button have a good flow without
 leaving the project page." And later that day: "Also a way to mass delete tasks from the Project page
@@ -11035,7 +11139,7 @@ of the Scope tab." Tracked as TASK-2026-03067.
 
 ## [1.776.0] - 2026-11-02
 
-**The Fountain Designer catalog says where each Item can be bought and for how much.** Nikolas, 2026-11-02:
+**The Fountain Designer catalog says where each Item can be bought and for how much.** The operations manager, 2026-11-02:
 prices and purchase links come from public sellers that list the item online, the prices go on the buying
 list "Reference List 2026" (his list prices, not Standard Buying), a seller that is not yet a Supplier
 becomes one, and all of it lives in the repo and loads with the seed loader, so it can be reviewed and run
@@ -11074,7 +11178,7 @@ again.
   A dry run reports the same counts a write would make, and the summary gains a `purchasing` block. Each
   value is checked against its column's length, as the loader already did for every other field.
 
-**Refusals, so Nikolas decides rather than the loader.**
+**Refusals, so the operations manager decides rather than the loader.**
 
 - **A seller name that matches an existing Supplier once case and spaces are ignored** (`Inyo Pools`
   against `INYO Pools`) is refused, never adopted or duplicated. Prod has many such near-duplicates
@@ -11112,7 +11216,7 @@ again.
 ## [1.775.0] - 2026-11-02
 
 **The Fountain Designer catalog's Items are coded by the manufacturer's part number, and a new endpoint
-renames the 380 already on prod.** Nik, 2026-11-02, catalog item codes: "I'd like the item IDs to match
+renames the 380 already on prod.** The operations manager, 2026-11-02, catalog item codes: "I'd like the item IDs to match
 the manufacturer ID for the items (for what you put in with the pumps lights and other items added)."
 
 **Why.** The loader coded every Item from a slug of its manufacturer and model
@@ -11154,7 +11258,7 @@ a datasheet is no use at a supplier counter.
   That includes a write round with nothing left to rename. Before review that round skipped the
   repair, so a design saved after the last rename could never be fixed. A JSON column that the
   database returns already parsed, rather than as text, is rewritten too; it was skipped before.
-- **Merges into an Item Sapphire already had.** Nikolas decided, after the first dry run, to merge
+- **Merges into an Item Sapphire already had.** The operations manager decided, after the first dry run, to merge
   the three Pentair rows rather than leave them; `approved.json` now gives each an `item_code`.
   - When that code names an existing Item and the loader's own Item for the row is still on the
     site, the endpoint plans a merge rather than a rename. It is listed in `merges` with the old code,
@@ -11203,9 +11307,9 @@ the cache, so the endpoint returns `seconds` and the first round should be `limi
 ## [1.774.3] - 2026-11-02
 
 **The Fountain Designer's catalog loader can load every approved row, and its dry run refuses the rows a
-write would.** Nik, 2026-11-02, catalog seed on prod.
+write would.** The operations manager, 2026-11-02, catalog seed on prod.
 
-**What happened.** Nikolas found the designer's pump picker empty ("Nothing in the catalog matches"):
+**What happened.** The operations manager found the designer's pump picker empty ("Nothing in the catalog matches"):
 `catalog_seed.load_catalog` had never been run on prod. The dry run came back clean. The write then
 loaded **260 of the 380 approved rows** (72 pumps, 169 nozzles, 19 lights) and refused 120 with Frappe's
 length error, e.g. `Item PUMP-PENTAIR-WHISPERFLOXF-…: 'Spec Revision' (Pentair Pool 2024 Product Catalog
@@ -11259,7 +11363,7 @@ nozzles and 16 lights created, 260 unchanged, 0 errors.
 ## [1.774.2] - 2026-11-02
 
 **The committed-secrets gate scans what a pull request adds, and the full-history walk skips blobs it
-has already scanned clean.** Nikolas asked on 2026-11-02 whether the scan could be quicker, and whether a
+has already scanned clean.** The operations manager asked on 2026-11-02 whether the scan could be quicker, and whether a
 PR could scan only what changed, with a local check first. CI and tooling only; nothing deployed changes.
 
 **Why it had become slow.** `scripts/check_no_committed_secrets.py` reads every blob reachable from every
@@ -11350,7 +11454,7 @@ credential shapes, which GitHub's patterns do not. The script's docstring and th
 
 ## [1.774.1] - 2026-11-02
 
-Nik, 2026-11-02: "when a tech is backfilling the visit information, it won't let them go past their
+The operations manager, 2026-11-02: "when a tech is backfilling the visit information, it won't let them go past their
 scheduled visit so we can't go back in the past very far and add an entry." Visit PRJ-00744-2026-V002 was
 scheduled for 2026-07-29, 96 days back, and the Visit Wizard refused that day, so it was dated on the desk
 form by hand. **A scheduled visit's own date was being refused by a window meant for unscheduled work.**
@@ -11390,7 +11494,7 @@ roll the contract cadence to a nonsense date; a visit's scheduled day is not a t
 
 ERPNext: PRJ-00580, under TASK-2026-03034, task TASK-2026-03035. **The Fountain Designer's Site step
 suggests the fountain's address as it is typed, and the state, the point and the lookups follow from the
-pick.** Nikolas asked on 2026-11-02 for an address autocomplete rather than only a list of states. Until
+pick.** The operations manager asked on 2026-11-02 for an address autocomplete rather than only a list of states. Until
 now the designer typed the address and picked the state separately, and nothing tied the two together.
 (1.773.0 went to PR #1388.)
 
@@ -11462,7 +11566,7 @@ server key only on the elevation, beside the USGS seismic lookup.
 
 ## [1.773.0] - 2026-11-02
 
-ERPNext: TASK-2026-03017 (PRJ-00580, under TASK-2026-02640). Nik went over PRO-0206 *Design Process*
+ERPNext: TASK-2026-03017 (PRJ-00580, under TASK-2026-02640). The operations manager went over PRO-0206 *Design Process*
 (v1.0, 2026-05-25) on 2026-10-30 and asked, for now, for just its four stages as the template for new
 Design projects, chosen instead of the old *Design Project Template*. Checked against erpnext 16.52.1
 and frappe 16.53.0, prod's versions.
@@ -11470,7 +11574,7 @@ and frappe 16.53.0, prod's versions.
 **What the deploy does.**
 - **One patch runs**, `seed_design_project_template`:
   - It creates the Project Template **Design Project (PRO-0206)** (type Design) and its four template
-    Tasks. It is insert-only by name, so the template is Nik's to edit afterwards.
+    Tasks. It is insert-only by name, so the template is the operations manager's to edit afterwards.
   - Then, and only once that template exists, it ticks **Disabled** on the old *Design Project
     Template*. That is a field write and nothing else. The old template's 40 template Tasks and the 16
     projects made from it are not touched.
@@ -11479,7 +11583,7 @@ and frappe 16.53.0, prod's versions.
 
 ### Added
 - **The Design Project (PRO-0206) template.** It has four tasks, nothing under them, in order. Each
-  stage waits on the one before, and the dates count from the project's start, using Nik's rough
+  stage waits on the one before, and the dates count from the project's start, using the operations manager's rough
   lengths:
 
   | Stage | Days | About |
@@ -11498,13 +11602,13 @@ and frappe 16.53.0, prod's versions.
     build phases (decision 2026-10-12, `planner_templates.phase_number`), so the stages never start
     with a three-digit number.
   - **The planners' Simple mode shows the four stages as the job's items.** That is the "layout for new
-    projects" Nik picked. A job with no phase work lists its top-level tasks with their dates, so this
+    projects" the operations manager picked. A job with no phase work lists its top-level tasks with their dates, so this
     needed no new code.
   - **Each description is a one-line summary plus "Process: PRO-0206 Design Process."** This repository
     is public and PRO-0206 is an internal document, so the procedure itself is not copied here.
 - **The Create Project dialog prefills the template for a Design-only deal.** The template field had
   no default before. Now `design_projects.opportunity_defaults` picks the new template only when Design
-  is the Opportunity's **only** value stream (Nik, 2026-11-02):
+  is the Opportunity's **only** value stream (the operations manager, 2026-11-02):
   - A Build + Design deal opens the dialog with the template empty. On prod, 8 of the 118
     Opportunities with a Design stream have Design alone; most of the rest are Build + Design or
     Build + Design + Service jobs, which the four design stages do not describe.
@@ -11520,7 +11624,7 @@ and frappe 16.53.0, prod's versions.
   - It skips a missing or disabled template, and never raises.
 
 ### Changed
-- **The old *Design Project Template* is disabled.** Nik chose this on 2026-10-30. Frappe's link
+- **The old *Design Project Template* is disabled.** The operations manager chose this on 2026-10-30. Frappe's link
   search (`search_widget`) leaves disabled records out, so neither the dialog nor the Project form
   offers it again. The 16 projects that name it still save: ERPNext 16.52.1's
   `Project.validate_project_template` throws "Project Template {0} is disabled" only when
@@ -11547,7 +11651,7 @@ and frappe 16.53.0, prod's versions.
 ## [1.772.0] - 2026-11-01
 
 ERPNext: PRJ-00580, under TASK-2026-03018 (Fountain Designer rebuild), task TASK-2026-03033. This is
-phase J: **the Fountain Designer is jurisdiction-aware for the 48 contiguous states.** Nikolas decided
+phase J: **the Fountain Designer is jurisdiction-aware for the 48 contiguous states.** The operations manager decided
 2026-11-01 to extend it beyond Utah with a per-state table (codes, regulation, climate, licensing; state
 level now, metro overrides later), to look up USGS seismic design values and Google elevations by
 address, and to ship every row cited. `docs/fountain-designer/PLAN.md` section 8 is the design.
@@ -11678,7 +11782,7 @@ Utah designs no longer carry the confirm-the-codes issue.
   5 °F was chosen so Salt Lake City reproduces the engine's 70 °F.
 - **`climate.cites` has two keys beyond the brief's list,** `water_temp_f` and `winterize`, so every
   number has a cite.
-- **Utah's hardness is now 212 ppm, not 250.** Nikolas's rule is that cited values ship. The SLC 2026
+- **Utah's hardness is now 212 ppm, not 250.** The operations manager's rule is that cited values ship. The SLC 2026
   Water Quality Report gives 136–212 ppm across the treatment plants and never 250, so the row takes the
   upper bound, for scaling conservatism, and its cite says so. Utah's design air stays at the engine's
   95 °F against ASHRAE 2025's 96.4 °F, an open question the research lists.
@@ -11906,7 +12010,7 @@ stored drawing has been through `drawings.page_svg`.
   formatted and every cell styled, so no template formats a number. It reads what the derive stored
   and never recomputes the engine; its only arithmetic is presentation (sums of stored rows, and volume
   divided by flow for the turnover line). It imports no frappe.
-- **Seven views of a design, in the house style.** Nikolas asked for "a printable report view and other
+- **Seven views of a design, in the house style.** The operations manager asked for "a printable report view and other
   views with design information for printing and emailing" that match the other print formats.
   - **The house style.** Every view is the print design system's chrome (`print_style`, the Design
     pillar):
@@ -11953,7 +12057,7 @@ stored drawing has been through `drawings.page_svg`.
     - a line with no Item, no Item price or no labor rate says so.
 
     Prices are Sapphire's own Item prices on the selling price list, and labor uses the house rule. No
-    published cost-per-square-foot figure is used (Nikolas, 2026-11-01).
+    published cost-per-square-foot figure is used (the operations manager, 2026-11-01).
   - **Operations and Winterization**:
     - cost per year;
     - where the water goes (evaporation, spray, drain and refill, at the Settings rates; these add up to
@@ -12243,7 +12347,7 @@ automation ladder runs on every save, and the Fountain Designer page gets its se
   `db.set_value` without touching `modified`, deletes nothing, and never raises: a design it cannot
   convert gets "Not converted to the Fountain Designer model" in its notes, and the controller then
   reports it as one blocker instead of deriving it. A failure to read its child rows is logged and
-  leaves the design unconverted. It is never stamped "converted from 0 rows". Nikolas said the one record (WFD-2026-209315)
+  leaves the design unconverted. It is never stamped "converted from 0 rows". The operations manager said the one record (WFD-2026-209315)
   may be dropped; it is converted anyway, because the conversion costs nothing and loses nothing.
 - **The old wizard keeps working until phase H.** `get_design_state` reads the new record (model
   counts, the model-2 issues, the fitting schedule from the model's segments, the canvas from the
@@ -12277,7 +12381,7 @@ automation ladder runs on every save, and the Fountain Designer page gets its se
       this, every kit's volume and O&M changed on the second save.
     - Features: `engine.families`.
     - Regulated minimums: `aquatic.minimum_flow_rate` for pools and spas, judged at the operating
-      flow (Nikolas: checks run at the flow that actually circulates). The design flow is used when
+      flow (the operations manager: checks run at the flow that actually circulates). The design flow is used when
       no network was solved. "Regulated" is an allow-list: a pool or spa venue, or a Utah
       interactive feature (R392-302). `aquatic.is_regulated` is a deny-list of fountain venues, so a
       pond, a lake or an event rental came out as a pool and got a spa's code-minimum blocker.
@@ -12330,7 +12434,7 @@ automation ladder runs on every save, and the Fountain Designer page gets its se
   - **The Hazen-Williams cross-check (PLAN.md 1.8).** The DOC-0049 figure is computed beside the
     governing Darcy friction over every solved segment. Phase A found C=130 reads 15-35% above Darcy
     on PVC, so a warning would need a signature on nearly every design: a spread over 10% is an
-    advisory. If Nikolas wants it to warn, it is one severity in `derive.py`.
+    advisory. If the operations manager wants it to warn, it is one severity in `derive.py`.
 - **`issues.py`, the schema-2 producers.** Every typed check from every phase becomes a
   `DesignIssue`: model validation, the families and system modules, phase B's network, basin, surge
   and BOM checks, phase S's structural checks, phase L's NEC 680 checklist failures and notes (one
@@ -12406,7 +12510,7 @@ imports the new code yet; phase E wires it into `derive` and the API. There are 
 or fixtures.
 
 ### Added
-- **The network solver (`engine/hydraulics/network.py`)** carries out Nikolas's decision of
+- **The network solver (`engine/hydraulics/network.py`)** carries out the operations manager's decision of
   2026-11-01 that **multi-pump headers and ring mains are in version one** (PLAN.md section 1,
   decision 7). The engine audit had deferred that ("a tree or loop network is deliberately not in
   the first cut").
@@ -12527,7 +12631,7 @@ or fixtures.
 ## [1.766.0] - 2026-11-01
 
 ERPNext: TASK-2026-03031 (PRJ-00580, under TASK-2026-03018 Fountain Designer rebuild). This is phase
-S part 2, stacked on 1.765.0. Nikolas widened phase S the same day, from the basin shells to "the
+S part 2, stacked on 1.765.0. The operations manager widened phase S the same day, from the basin shells to "the
 structure in general".
 
 **What the deploy does.** Nothing at runtime, as with 1.765.0. This is pure engine code (stdlib
@@ -12598,7 +12702,7 @@ only, never imports frappe): no migration, fixture, patch or hook. Nothing runs 
 
 ## [1.765.0] - 2026-11-01
 
-ERPNext: PRJ-00580, under TASK-2026-03018 (Fountain Designer rebuild), phase S. Nikolas asked on
+ERPNext: PRJ-00580, under TASK-2026-03018 (Fountain Designer rebuild), phase S. The operations manager asked on
 2026-11-01 how much rebar and concrete a basin of a given size needs. This adds the engine package
 that answers it. Nothing is wired to a page, an endpoint or a DocType yet; phase E's `derive()` will
 call it.
@@ -12637,13 +12741,13 @@ The change is pure engine code (stdlib only, never imports frappe) and its tests
   - Every rule is a key in `defaults.DEFAULT_RULES` with its source in `RULE_SOURCES`, ready for
     Water Engineering Settings. Unit costs stay `None`, because the cost register has none yet.
 - `engine/structural/README.md`: every structural rule DOC-0119 states, paraphrased, with its
-  section, and the rules it does not state, which Nikolas and the designers should set as house
+  section, and the rules it does not state, which the operations manager and the designers should set as house
   rules. It also records where DOC-0119 contradicts itself or ACI:
   - "4 to 6 in" stem walls appear beside an 8 in / 10 in wall table.
   - A 4 in wall cannot hold 2 in cover around crossing #4 bars.
   - #4 at 16–18 in is lighter than ACI 350's shrinkage minimum.
 - `engine/data/rebar.py`: ASTM A615 diameters, areas and weights for bars #3 to #8.
-- Tests: `test_structural_takeoff.py` has hand goldens for Nikolas's example basin (10 × 6 ft,
+- Tests: `test_structural_takeoff.py` has hand goldens for the operations manager's example basin (10 × 6 ft,
   18 in deep, 6 in slab, 8 in walls):
   - 2.823 yd³ net, ordered as 3.25 yd³ in one truck;
   - 328.33 ft and 219.33 lb of #4, bought as 18 bars of 20 ft (240.48 lb);
@@ -12676,7 +12780,7 @@ The change is pure engine code (stdlib only, never imports frappe) and its tests
 ## [1.764.0] - 2026-11-01
 
 ERPNext: TASK-2026-03030 (under TASK-2026-03018), phase L, PR 2. It is stacked on 1.763.0, the
-electrical package. Nikolas, 2026-11-01: the electrical phase must also help design the controller
+electrical package. The operations manager, 2026-11-01: the electrical phase must also help design the controller
 and the pump control scheme, with a VFD with bypass included.
 
 ### Added: `engine/controls/` package
@@ -12793,7 +12897,7 @@ New modules:
 
 ## [1.763.0] - 2026-11-01
 
-ERPNext: TASK-2026-03018 "Fountain Designer rebuild" (PRJ-00580), phase L. Nikolas, 2026-11-01:
+ERPNext: TASK-2026-03018 "Fountain Designer rebuild" (PRJ-00580), phase L. The operations manager, 2026-11-01:
 electrical calculations as a first-class deliverable (PLAN.md sections 1, 2.2 step 10, 3.1 and 4).
 
 ### Fixed: the motor "breaker" was the conductor rule
@@ -12809,7 +12913,7 @@ number belongs to a different rule.
 - **What it changes for a 5 HP, 230 V pump.** The old rule gave a 35 A breaker, which often trips
   when the pump starts. The code allows up to 70 A, still on #8 conductors.
 
-The audit (research-engine-audit.md section 1.16, decision D6) flagged this, and Nikolas decided
+The audit (research-engine-audit.md section 1.16, decision D6) flagged this, and the operations manager decided
 on 2026-11-01 that the 430.52 maxima govern.
 
 **What changed in the code.**
@@ -13055,7 +13159,7 @@ deploy has no migrate work, no patches and no fixtures.
 
   Each calculation has an `*_si` kernel, which is the port, plus a US-unit envelope that returns the
   usual `CalcResult`. `hydraulics/README.md` maps every module to its JS source and golden file.
-- **Why Darcy governs** (Nikolas, 2026-11-01).
+- **Why Darcy governs** (the operations manager, 2026-11-01).
   - `engine/pump.select_pump` only checks `head(design flow) >= TDH`. It cannot say what flow a pump
     actually delivers, what the pump draws, its NPSH margin, or whether an oversized pump runs out past
     the VGB suction-cover rating. That last gap is a safety blind spot. The operating point answers all
@@ -13255,7 +13359,7 @@ them in. Numbered 1.759.0 because phase D's PR (the catalog) takes 1.758.0 and m
 
 ## [1.758.0] - 2026-11-01
 
-ERPNext: phase D of the Fountain Designer rebuild (PRJ-00580, group task TASK-2026-03018). Nikolas decided on
+ERPNext: phase D of the Fountain Designer rebuild (PRJ-00580, group task TASK-2026-03018). The operations manager decided on
 2026-11-01 that the designer's catalog comes from digitized public manufacturer data, cited per row and approved by
 him before it is seeded, plus the designers' own entries, anchored on the ERPNext Item so BOM, prices and purchasing
 keep working. This release is the schema, the loader and the editor. **It seeds nothing**: no catalog row reaches a
@@ -13313,7 +13417,7 @@ site until someone runs the loader, and the loader only loads rows listed in `ap
   - Keyed on each row's `id`: the loader stamps it on the Item, Pump Curve and Nozzle Profile and finds them by it
     first, so a corrected model name updates the same records. `confidence`, `method`, `error_band_pct` and the `source`
     block (first source as URL, document and page; any further sources listed in the notes) go into the provenance
-    fields of every record. Nikolas's `approved.json` (2026-11-01, every row id) is the gate; a row added later stays
+    fields of every record. The operations manager's `approved.json` (2026-11-01, every row id) is the gate; a row added later stays
     unseeded until its id is appended.
   - Approvals name a row by `"Manufacturer|Model"` or by its `id`. Where several rows share a manufacturer + model (nine
     in the research data, e.g. WhisperFlo 1 HP as a 1-phase -INT and a 3-phase part number), each is told apart by its
@@ -13349,7 +13453,7 @@ site until someone runs the loader, and the loader only loads rows listed in `ap
 
 ### Added
 
-- **Fountain Designer rebuild: the research and the plan** (`docs/fountain-designer/`). Nikolas
+- **Fountain Designer rebuild: the research and the plan** (`docs/fountain-designer/`). The operations manager
   asked on 2026-11-01 for the Fountain Designer to do most of the work, with a simpler flow and
   many more calculators, rebuilt from the ground up where needed. Two research reports and the plan
   land here so the coding sessions share one source:
@@ -13368,12 +13472,12 @@ site until someone runs the loader, and the loader only loads rows listed in `ap
     version one), the design model, the API contract, the page, and ten phases, each its own draft
     PR: the eight of the first cut plus electrical (NEC loads, conductors, voltage drop, OCPD,
     feeders, the Article 680 checklist) and structural (basin slab and walls, rebar schedule,
-    concrete, gravel and waterproofing quantities), which Nikolas added the same day. Nothing
+    concrete, gravel and waterproofing quantities), which the operations manager added the same day. Nothing
     executable changes in this release.
 
 ## [1.757.0] - 2026-10-29
 
-ERPNext: TASK-2026-03015 (PRJ-00580, under TASK-2026-00866). Nik's
+ERPNext: TASK-2026-03015 (PRJ-00580, under TASK-2026-00866). The operations manager's
 starred picks of 2026-10-29, as a second PR stacked on the Marketing Performance PR (1.756.0) and built
 on the history it keeps. Checked against frappe 16.53.0 and erpnext 16.52.1, prod's versions.
 
@@ -13462,7 +13566,7 @@ on the history it keeps. Checked against frappe 16.53.0 and erpnext 16.52.1, pro
     - A unique `auto_key` means the fill never adds a row twice.
   - Agents log their own edits through `log_marketing_event`: a POST endpoint, and an assistant tool
     of the same name. The tool is gated, Low risk.
-  - No prod rows were written. The hand-back lists the SEO session's three edits of 2026-10-29 for Nik
+  - No prod rows were written. The hand-back lists the SEO session's three edits of 2026-10-29 for the operations manager
     to add.
 - **F2 Monday digest:** a marketing section in the morning briefing, on Mondays only, for recipients
   who may open the page.
@@ -13607,7 +13711,7 @@ called them since 1.756.0, and the nightly snapshot calls them in-process.
 
 ## [1.756.0] - 2026-10-29
 
-ERPNext: TASK-2026-03013 (PRJ-00580). Nik, 2026-10-29: Google Analytics 4 and Search Console merged
+ERPNext: TASK-2026-03013 (PRJ-00580). The operations manager, 2026-10-29: Google Analytics 4 and Search Console merged
 into one marketing view, with inbound calls, Google Business Profile, ad spend and social page stats
 beside them, on **one new page that replaces the old ones**. Checked against frappe 16.53.0 and
 erpnext 16.52.1, prod's versions, and against prod's data read-only.
@@ -13651,7 +13755,7 @@ erpnext 16.52.1, prod's versions, and against prod's data read-only.
   - **Inbound calls**, **unsourced inquiries**, **ad spend and ROAS**, **Google Business Profile**,
     **social pages** and **source health**.
   - **Every read is from stored rows.** Nothing calls Google when the page loads.
-- **GA4 and Search Console stored by day, kept forever** (`marketing/performance/web_sync.py`). Nik,
+- **GA4 and Search Console stored by day, kept forever** (`marketing/performance/web_sync.py`). The operations manager,
   2026-10-29: "let's make sure we are keeping a history". Past each API's window, these rows are the
   only copy, so they are stored at the finest grain a later report could want.
   - **GA4, by date:** site total, landing page, channel, landing page × session source / medium,
@@ -13764,7 +13868,7 @@ erpnext 16.52.1, prod's versions, and against prod's data read-only.
 - **The YouTube Publishing connection also requests `youtube.readonly`.** Google's Analytics
   reference now names it for `reports.query`. The scope is read-only, and nothing is connected yet,
   so nobody has to reconnect.
-- **Empty sources read "not set up yet", not as faults.** Nik, 2026-10-29: "We haven't built out our
+- **Empty sources read "not set up yet", not as faults.** The operations manager, 2026-10-29: "We haven't built out our
   marketing efforts yet."
 - **Marketing Connections gains a Google Business Profile section.** Marketing Sync Log's platform
   options gain Google Analytics 4, Search Console, Google Business Profile and Social Pages.
@@ -13792,7 +13896,7 @@ erpnext 16.52.1, prod's versions, and against prod's data read-only.
   - Their four `marketing_*_enabled` toggles stay on ERPNext Enhancements Settings, unread.
     Dropping a field from a Single deletes nothing.
 
-### Nik's steps (their own Task on PRJ-00580, assigned to Nik)
+### The operations manager's steps (their own Task on PRJ-00580, assigned to the operations manager)
 1. Install the WordPress capture (`docs/website-capture/README.md`). None of the 108 Opportunities
    in the last 180 days carries a UTM, gclid, landing page or referrer.
 2. Apply for Google Business Profile API access
@@ -13848,7 +13952,7 @@ on frappe's Not Found page (404). Nothing is written to the database.
 ## [1.755.3] - 2026-10-29
 
 ERPNext Task on PRJ-00580, under Misc Tasks (TASK-2026-02157): the review of how employee
-reimbursements work, which Nik asked for on 2026-10-28.
+reimbursements work, which the operations manager asked for on 2026-10-28.
 
 ### Fixed
 - **The Unclaimed Travel Expenses report no longer asks for an Expense Claim on a site that cannot
@@ -13857,7 +13961,7 @@ reimbursements work, which Nik asked for on 2026-10-28.
   a claim. Every row still showed "No claim" beside an empty Link to Expense Claim, a doctype
   production doesn't have. A coordinator reading it was told a claim was missing when there was
   never one to file. Without HRMS the two claim columns are now dropped. The amount is called
-  *To Reimburse*, the words the expense nudge already uses. That matches Nik's 2026-09-28 rule:
+  *To Reimburse*, the words the expense nudge already uses. That matches the operations manager's 2026-09-28 rule:
   the traveler attaches receipts to the trip, and accounting reimburses from the trip. With HRMS
   the report is unchanged. `tests/test_travel_views.py` covers both cases, and the new tests error
   against the old report.
@@ -14195,7 +14299,7 @@ ERPNext Task on PRJ-00580, under Inventory Mapping (TASK-2026-00873).
     - **A person at a screen.** A request with an `Authorization` header (an API key or a token), a
       background job and the console are refused. This reuses `marketing.publish.workflow
       .signed_in_browser`, the rule the knowledge base and the marketing approvals already use.
-    - **A Stock Manager or an Item Manager** (`maintain_stock_rules.SWITCH_ROLES`, for Nik to
+    - **A Stock Manager or an Item Manager** (`maintain_stock_rules.SWITCH_ROLES`, for the operations manager to
       confirm). Service accounts are refused whatever they hold: `triton@` holds both roles for its
       sync work, and `Administrator` is the account the 2026-08-02 compromise came through.
     - **Who may write the Item.** On production Stock Manager can only read Item (a Custom
@@ -14321,7 +14425,7 @@ ERPNext or another app, would not be guarded.
 ## [1.753.3] - 2026-10-28
 
 ERPNext: PRJ-00580, under Platform Hygiene & CI (TASK-2026-01566): TASK-2026-02994 for this
-PR, and TASK-2026-02995, assigned to Nik, for the VM steps.
+PR, and TASK-2026-02995, assigned to the operations manager, for the VM steps.
 
 **Nothing changes on a VM when this merges.** It ships files and a runbook,
 `infra/docs/production-web-tier.md`, which has two parts:
@@ -14415,7 +14519,7 @@ the cutovers can land in any order.
   `get_redis_subscriber()`, whose default is `redis_queue`.
 - **The runbook covers:**
   - what behaves differently: requests killed at `http_timeout`; the Triton chat stream cut at
-    120 s under sync workers, with the options left to Nik; a fixed worker pool; per-process
+    120 s under sync workers, with the options left to the operations manager; a fixed worker pool; per-process
     state; two job workers;
   - the beta-only `_dev_server` difference;
   - what never to run on these VMs;
@@ -14512,7 +14616,7 @@ ERPNext Task TASK-2026-02993 (PRJ-00580, Misc Tasks).
         rejected `other_person`, which is transient, so the points stay queued.
       - Before, Pat's unsent points, flushed after Sam signed in, were filed as Sam's
         `Time Kiosk Log` rows with no interval.
-      - **Another person's points wait for them.** Nik decided on 2026-10-27: "Keep them until
+      - **Another person's points wait for them.** The operations manager decided on 2026-10-27: "Keep them until
         the previous person signs in again, then upload them." The worker uploads only the points
         of the person whose kiosk has the phone now. Everybody else's stay queued, still tagged,
         with no expiry, and go up the next time their own person's kiosk opens on the phone:
@@ -14597,13 +14701,13 @@ ERPNext Task TASK-2026-02993 (PRJ-00580, Misc Tasks).
 ERPNext Task TASK-2026-02992 (PRJ-00580, Misc Tasks).
 
 **This release carries a patch that writes production data on deploy: it moves 6 stored files
-and updates 16 File rows and 3 photo rows, and tags 3 Files. Nik approves the merge explicitly.**
+and updates 16 File rows and 3 photo rows, and tags 3 Files. The operations manager approves the merge explicitly.**
 
 ### Security
 - **The Time Kiosk's "Add files" button uploads privately, and the files it already stored
   publicly are made private** (`public/js/kiosk/app.js`, `api/time_kiosk.py`,
   `workforce/kiosk_files.py`, `patches/privatize_kiosk_attachment_files.py`). Found while scoping
-  the kiosk Photos tab (#1374); Nik decided on 2026-10-27 that it ships on its own. An independent
+  the kiosk Photos tab (#1374); the operations manager decided on 2026-10-27 that it ships on its own. An independent
   review confirmed each point on production (frappe 16.53.0).
   - **Public uploads.** `uploadFile` sent `is_private '0'`, so every file landed under
     `/files/`, where anybody holding the URL could download it without signing in. These are
@@ -14702,7 +14806,7 @@ and updates 16 File rows and 3 photo rows, and tags 3 Files. Nik approves the me
 ERPNext Task TASK-2026-02991 (PRJ-00580, Planner UX).
 
 ### Changed
-- **A tap on a planner item opens its record.** Nik asked on 2026-10-27: "When using the Project
+- **A tap on a planner item opens its record.** The operations manager asked on 2026-10-27: "When using the Project
   Planner or other planners, tapping the task should take you to the task, tapping the project should
   take you to the project, and so on." Until now a tap on a task opened the quick-edit side panel, a
   project's name opened "Project at a glance", and a person's name opened their week. On a phone or
@@ -14710,14 +14814,14 @@ ERPNext Task TASK-2026-02991 (PRJ-00580, Planner UX).
   through four questions:
   - **The record opens in the same tab**, the Desk norm. It goes through the kit's
     `drawer.navigate`, so an open drawer's history entry is replaced rather than stacked on. Back
-    returns to the planner on the same tab, dates and filters (Nik's Back/Forward rule).
+    returns to the planner on the same tab, dates and filters (the operations manager's Back/Forward rule).
   - **What a tap opened before is on the hold / right-click menu**, so nothing is lost:
     - **Quick edit** (the side panel) comes first on a card's menu, then *Open task*, *Open visit*
       or *Open contract*.
     - *Project at a glance* and *See their week* stay on the menus.
     - A project's name off a card has its own menu: Open project, Project at a glance, Show only
       this project, Open in Gantt, Highlight.
-    - Nik declined a pencil button on every bar and dropping the panel.
+    - The operations manager declined a pencil button on every bar and dropping the panel.
   - **Tap to move is off by default on a touch screen.** It is still in More ▸ Tools and on a card's
     menu as *Move with taps…*. A device that chose it keeps it.
   - **Also opened on a tap:**
@@ -14867,7 +14971,7 @@ ERPNext Task TASK-2026-02990 (PRJ-00580, Misc Tasks).
 
 ### Added
 - **A Photos tab in the Time Kiosk: the job photos the signed-in technician has taken, by day and
-  job.** Nik asked on 2026-10-27 for "an easy way for technicians to see the photos they've
+  job.** The operations manager asked on 2026-10-27 for "an easy way for technicians to see the photos they've
   uploaded through the Time Kiosk", and picked every recommended option: a tab of its own
   (Clock · My Day · **Photos** · Map · Settings), the last 7 days by default, own photos only,
   view only.
@@ -14975,7 +15079,7 @@ ERPNext Task TASK-2026-02989 (PRJ-00580, Misc Tasks).
 
 ### Added
 - **Field technicians see eight things on the Desk home grid, and the same eight on their Dock
-  rail.** Nik asked for "Maintenance, Morning Briefing, CRM, Project and Time Kiosk as the only
+  rail.** The operations manager asked for "Maintenance, Morning Briefing, CRM, Project and Time Kiosk as the only
   icons they see when they login". He then asked to "match them to each other" and added Travel,
   Training and Stock Scan. Both now read, in order: Maintenance, Morning Briefing, CRM, Projects,
   Time Kiosk, Travel, Training, Stock Scan. One tuple, `setup/dock_profiles.FIELD_TECH`, pairs
@@ -15009,12 +15113,12 @@ ERPNext Task TASK-2026-02989 (PRJ-00580, Misc Tasks).
     `location.replace`, the way `/desk/time-kiosk` already sends it to `/kiosk`. A rail row opens
     through `frappe.set_route`, which reads any path as a desk route. A row naming `/stock-scan`
     would land on `/desk/stock-scan` and find nothing. `location.replace` keeps the page out of
-    history, so Back returns to where the rail was clicked (Nik's Back/Forward rule). It takes the
+    history, so Back returns to where the rail was clicked (the operations manager's Back/Forward rule). It takes the
     same roles as Stock Scan itself (`stock_scan_rules.SCAN_ROLES`).
   - **Known edges.**
     - **Where login lands.** After login frappe sends a System User to `frappe.apps.get_default_path()`.
       With `User.default_app` set to `erpnext` that is ERPNext's `app_home`, the Home workspace at
-      `/desk/home`, not the grid. One technician had that on 2026-10-27, and Nik is clearing it in
+      `/desk/home`, not the grid. One technician had that on 2026-10-27, and the operations manager is clearing it in
       the Desk. The other four land on `/desk` only because the apps screen lists two desk apps:
       ERPNext and Frappe Assistant Core, whose `add_to_apps_screen` entry counts while its
       `can_use_faco` returns a non-empty dict. With one app, `get_default_path` returns that app's
@@ -15034,7 +15138,7 @@ ERPNext Task TASK-2026-02989 (PRJ-00580, Misc Tasks).
       whole grid. Nobody was in that position on 2026-10-27.
   - A failure inside `trim_home_grid` writes one Error Log per worker process, not one per page
     load: it runs for every non-manager on every boot.
-  - Tests: `tests/test_dock_profiles.py` (existing CI step) pins Nik's list and order on both the
+  - Tests: `tests/test_dock_profiles.py` (existing CI step) pins the operations manager's list and order on both the
     rail and the grid. It covers who is trimmed and who is not, that a refused tile is never
     added, that frappe's list is copied rather than changed, the two redirect pages, and the boot
     wiring.
@@ -15046,7 +15150,7 @@ ERPNext Task TASK-2026-02986 (PRJ-00580, Marketing Tools).
 ### Added
 - **Phase 1 of AI-assisted SEO for www.sapphirefountains.com: a read-only WordPress mu-plugin of
   Sapphire SEO abilities, with its install guide and a Claude connection guide**
-  (`docs/website-seo/`). Nik agreed a three-phase plan on 2026-10-27: (1) an AI audits the site
+  (`docs/website-seo/`). The operations manager agreed a three-phase plan on 2026-10-27: (1) an AI audits the site
   over MCP, (2) it proposes changes that a Marketing Manager approves in wp-admin, (3) a Search
   Console tool in ERPNext's MCP. He chose to keep Slim SEO over Yoast, to avoid migrating titles,
   descriptions, schema and redirects. Nothing here runs in ERPNext. Like `docs/website-capture/`,
@@ -15183,7 +15287,7 @@ ERPNext Task TASK-2026-02986 (PRJ-00580, Marketing Tools).
     `Read-Host -AsSecureString`, which works in Windows PowerShell 5.1 as well as 7, and refuses an
     empty one. `-MaskInput` would fail in 5.1 and save a blank password. Its `curl` examples
     prompt for the password.
-  - **Still open, Nik's call:** hiding Slim SEO's `update-*` abilities from MCP altogether, through
+  - **Still open, the operations manager's call:** hiding Slim SEO's `update-*` abilities from MCP altogether, through
     core's `wp_register_ability_args` filter, as a second line for anyone who connects an AI as a
     real Editor.
 
@@ -15191,7 +15295,7 @@ ERPNext Task TASK-2026-02986 (PRJ-00580, Marketing Tools).
 
 ### Fixed
 - **A Project made from an Opportunity gets one copy of each attachment, not two or four.** Found
-  while verifying v1.749.0 on prod. Brian's PRJ-00777 (09:23 that morning) held 4 rows of "Design
+  while verifying v1.749.0 on prod. The account executive's PRJ-00777 (09:23 that morning) held 4 rows of "Design
   Specs - Waterfall Feature.pdf" and 2 of each of its other three files. Across production, 20
   Projects held 71 extra File rows. 67 came from this; the other 4, on three Projects, are one file
   uploaded to the Project twice, which Frappe stores once and points both rows at.
@@ -15210,7 +15314,7 @@ ERPNext Task TASK-2026-02986 (PRJ-00580, Marketing Tools).
     after the hook ran, so it adds only what the hook did not.
   - **A failed copy still stops the creation** at the attachments step, with the reason in the
     progress dialog, exactly as v1.749.0 reports it. Only *which* files are copied changed.
-  - **The stored extras are removed** by the one-shot patch `dedupe_project_attachment_rows`. Nik
+  - **The stored extras are removed** by the one-shot patch `dedupe_project_attachment_rows`. The operations manager
     approved it on 2026-10-27: "keep one of each, never delete the actual files".
     - For each Project it keeps the oldest File row of each exact `file_url` (`creation`, then
       `name`) and deletes the rest with `frappe.db.delete`. That is a plain `DELETE`, so
@@ -15244,7 +15348,7 @@ ERPNext Task TASK-2026-02984 (PRJ-00580, Misc Tasks).
 
 ### Added
 - **"Create Project in PM System" shows its progress, and the page refreshes when it is done.**
-  Nik, 2026-10-27: "create a progress bar to show it's current progress in creation and auto
+  The operations manager, 2026-10-27: "create a progress bar to show it's current progress in creation and auto
   refresh the page when it's done so the new fields show up." Until now the Create Project
   dialog said "started in the background" and closed, and the Created Project link appeared only
   after a manual reload, unless a realtime event happened to arrive.
@@ -15282,7 +15386,7 @@ ERPNext Task TASK-2026-02984 (PRJ-00580, Misc Tasks).
   - Closing the dialog only stops the watching. The job carries on, and the surfaces' own
     listeners report the outcome as before. Opening the dialog again during a creation shows that
     creation, not a form that would start a second one.
-- **The next step: "Build out from a planner template".** Nik approved this on 2026-10-27 ("Yes
+- **The next step: "Build out from a planner template".** The operations manager approved this on 2026-10-27 ("Yes
   go with your recommendation"). The Create Project dialog's template list stays job templates
   only. Created from scratch, the Project Planner's phase templates and bundles
   (`custom_template_kind` set) would date every task on the project's first day. They go onto a
@@ -15441,7 +15545,7 @@ ERPNext Task TASK-2026-02984 (PRJ-00580, Misc Tasks).
 
 ### Added
 - **The guided page lists a record's attachments in the right-hand column too, in the record tools'
-  Attachments group.** Nik, 2026-10-27, asked whether he expected them there: "Yes: I expect the
+  Attachments group.** The operations manager, 2026-10-27, asked whether he expected them there: "Yes: I expect the
   attachments in the right-hand column on the guided page." He had been finding attachments on
   Opportunities "only sometimes". Nothing failed to load: a check on a production Opportunity that
   day loaded them four times out of four, with nothing in the Error Log. The cause was where they
@@ -15481,7 +15585,7 @@ ERPNext Task TASK-2026-02984 (PRJ-00580, Misc Tasks).
     field they were typing in, without scrolling the page. It acts only while focus has fallen to the
     page or to a dialog already hidden, and it waits for a dialog that is still open. Anyone who has
     moved on keeps their focus.
-  - **Unchanged:** the middle section and the head band's chip, which Nik chose in v1.711.0 for
+  - **Unchanged:** the middle section and the head band's chip, which the operations manager chose in v1.711.0 for
     phones and for people who collapse the tools. The chip still opens and scrolls to the section.
     Drop-to-attach works anywhere on the page, and while a file is dragged over it both lists are
     outlined. The board's side panel has no section and is not `.ge-app`, so its Attachments group
@@ -15501,7 +15605,7 @@ ERPNext Task TASK-2026-02984 (PRJ-00580, Misc Tasks).
 ## [1.746.1] - 2026-10-27
 
 ### Changed
-- **Project: the Department field is hidden on the Details tab.** Nik, 2026-10-27: "On the Project
+- **Project: the Department field is hidden on the Details tab.** The operations manager, 2026-10-27: "On the Project
   DocType hide the Department field on the Details tab." The new Property Setter
   `Project-department-hidden` is in `fixtures/property_setter.json`. Display only:
   - **No data changes.** The 79 Projects that have a Department keep it, and List view filters and
@@ -15517,7 +15621,7 @@ ERPNext Task TASK-2026-02984 (PRJ-00580, Misc Tasks).
 - **The Contact and Address Directories, and the guided page's People & places, say whose person,
   or whose address, each row is** (TASK-2026-02942). Their "Linked To" columns are now **Account / Supplier**. "Linked To" listed
   every record a Contact or Address is linked to, by ID, so someone on five jobs showed five
-  Projects and Opportunities beside the one company they work for. Nik asked for "this contact
+  Projects and Opportunities beside the one company they work for. The operations manager asked for "this contact
   belongs to this customer, or this contact belongs to this supplier" instead (2026-10-27), and
   then for the address table to match. The directories are the two tables on the Customer,
   Supplier, Opportunity, Project and Master Project forms (`unified_tab_controller.js`); the
@@ -15551,7 +15655,7 @@ ERPNext Task TASK-2026-02984 (PRJ-00580, Misc Tasks).
     and the board's side panel, which runs the same editor) put "Linked to CUST-0042 (Customer),
     PROJ-0118 (Project), ..." under each contact and address. That line is now "Account /
     Supplier:" with the same entries: display names linked to their records, the Supplier tag,
-    "This account" / "This supplier" on that record's own page, "None" for neither. Nik approved
+    "This account" / "This supplier" on that record's own page, "None" for neither. The operations manager approved
     it on the same day. One rule decides both faces: `party_sources.account_entries`, in the
     module the Desk widget and the record tools already share. The Desk writes its entries as
     escaped HTML; the guided page writes them with `.text()` and `.attr()`. A Desk tab still on a
@@ -15676,7 +15780,7 @@ ERPNext Task TASK-2026-02984 (PRJ-00580, Misc Tasks).
 
 ### Fixed
 - **The Certificate of Electronic Signature printed the proxy's address, 127.0.0.1, as the
-  signer's IP.** Nik noticed it on the first contract signed by email link, SF-MAINT-2026-0010
+  signer's IP.** The operations manager noticed it on the first contract signed by email link, SF-MAINT-2026-0010
   (CSR-2026-00003, signed 2026-10-26 08:30). `esign/lifecycle.completion_certificate` printed
   `signer_ip_peer`, and on this host the peer is never the signer.
   - **Why the peer is always local nginx.** Traffic reaches the app through Google's load
@@ -15733,7 +15837,7 @@ ERPNext Task TASK-2026-02984 (PRJ-00580, Misc Tasks).
 ## [1.744.0] - 2026-10-26
 
 ### Added
-- **"Signed copy": one click from a signed contract to what was signed.** Nik asked how to easily
+- **"Signed copy": one click from a signed contract to what was signed.** The operations manager asked how to easily
   view a signed agreement. Until now the only way to an e-signed contract's PDF was the form's
   Attachments sidebar. `esign/lifecycle._build_signed_pdf` attaches a private `<name>-signed.pdf`
   and records it on the Contract Signature Request as `signed_document`, and nothing in the Desk
@@ -15786,7 +15890,7 @@ ERPNext Task TASK-2026-02984 (PRJ-00580, Misc Tasks).
 
 ### Changed
 - **A draft's date warnings now come from ERPNext's own Task controller, whatever version prod runs**
-  (Nik: "run ERPNext's own Task validators on a copy (whatever version prod runs) and turn
+  (the operations manager: "run ERPNext's own Task validators on a copy (whatever version prod runs) and turn
   InvalidDates into warnings").
   - **Why:** v1.742.0 copied ERPNext 16.50.0's date rules into `erpnext_date_problems` by hand.
     About 17:57 the same day, `app-upstream-prod` (`bench update --pull`, which follows the
@@ -16152,7 +16256,7 @@ Overdue tray's Reschedule also left the tasks that follow where they were.
   - `bulk_update(..., draft=None)` drafts each task whose project schedule is Draft, or every task
     while *Hold all my changes* is on (`draft=1`). The draft goes through
     `planner_actions._draft_many`, the path `move_many` drafts by. Nothing is copied.
-  - **A follower moves only when it is in the way** (Nik, 2026-10-23: "A drafted overdue
+  - **A follower moves only when it is in the way** (the operations manager, 2026-10-23: "A drafted overdue
     Reschedule moves a follower only when it would otherwise start before the task's new end (to
     the next working day), leaving the rest where they are").
     - A follower moves when it starts, as drafted or else as stored, on or before the new last day
@@ -16225,7 +16329,7 @@ Overdue tray's Reschedule also left the tasks that follow where they were.
     still saves.
   - The page adds both methods to `PP3B.draft_methods`, so it sends `draft="auto"`, or `1` under
     the hold.
-- **Mark done and Cancel stay live, and the tray warns first** (Nik, 2026-10-23: "Keep Mark done and
+- **Mark done and Cancel stay live, and the tray warns first** (the operations manager, 2026-10-23: "Keep Mark done and
   Cancel live, but warn on the tray when the task has a pending drafted reschedule").
   - They record what happened to a task, not when it is planned, and a Draft row holds no status.
   - The confirmation names each selected task that has a drafted reschedule not yet published. It
@@ -16300,7 +16404,7 @@ Overdue tray's Reschedule also left the tasks that follow where they were.
 - **The ToDo form named only you.** v1.739.1 showed names in Assigned To and Assigned By through
   `frappe.user.full_name`, which reads boot's `user_info`, and Frappe v16 boots that for the session
   user alone (on prod `Object.keys(frappe.boot.user_info).length` is 1). Your own to-dos read "You",
-  but one assigned to Brian, or assigned by Lisa, still showed the address. Nik approved fetching the
+  but one assigned to the account executive, or assigned by the Finance & Accounting Manager, still showed the address. The operations manager approved fetching the
   names from the server.
   - `api/my_work.get_todo_view` now returns `people`, `{user: full name}` for the two fields,
     with blanks left out.
@@ -16346,7 +16450,7 @@ shipped.
 
 ## [1.739.0] - 2026-10-23
 
-Assignment links now open the assignment, and the ToDo form leads with it. On 2026-10-23 Nik asked for the
+Assignment links now open the assignment, and the ToDo form leads with it. On 2026-10-23 the operations manager asked for the
 assignment email to open "the ToDo and or Task that is specifically that ToDo or Task, and not the My Work
 homepage by default", and for some love on the ToDo form. He picked the link rule and the form changes from
 a list drawn from production.
@@ -16399,7 +16503,7 @@ a list drawn from production.
 
 Fixes from the independent review of the Count Desk (#1316, v1.737.0), which merged before they were
 made. Four would lose or misplace counts without anything saying so. The fifth, a paper count posting
-against the wrong baseline, needed a new field, *Counted At*. Parker runs counts from a laptop as a Stock
+against the wrong baseline, needed a new field, *Counted At*. The purchasing agent runs counts from a laptop as a Stock
 Manager, so his posts take the submit path, the one finding 1 is about.
 
 ### Fixed
@@ -16496,7 +16600,7 @@ Manager, so his posts take the submit path, the one finding 1 is about.
 
 ## [1.737.1] - 2026-10-23
 
-The naming banner on Opportunity now checks the Opportunity Name, the name the form shows. Nik reported
+The naming banner on Opportunity now checks the Opportunity Name, the name the form shows. The operations manager reported
 "Naming: FIX — separator_missing" on CRM-OPP-2026-00173 and "many other things", although its title,
 *Summit Vista - Circulation Pump*, plainly has the separator.
 
@@ -16564,8 +16668,8 @@ The naming banner on Opportunity now checks the Opportunity Name, the name the f
 ## [1.737.0] - 2026-10-23
 
 ### Added
-- **The Count Desk: inventory counts and audits on a laptop** (`/desk/count-desk`; Nik, 2026-10-20: "the
-  desktop view of doing an inventory audit sucks. Come up with a better tool and interface for Parker to do
+- **The Count Desk: inventory counts and audits on a laptop** (`/desk/count-desk`; the operations manager, 2026-10-20: "the
+  desktop view of doing an inventory audit sucks. Come up with a better tool and interface for the purchasing agent to do
   inventory counts and audits via his laptop that is built for a power user for him, while still simple to
   use"). The Inventory Scanner Audit page is a phone screen. On a laptop it is a 680 px column that shows one
   scanned item at a time, and nothing until something is scanned. The Count Desk is built for a keyboard.
@@ -16575,7 +16679,7 @@ The naming banner on Opportunity now checks the Opportunity Name, the name the f
     items on hand, stock value and how many of its bins are due. A bin's "last counted" is the later of two
     dates: a submitted Stock Reconciliation in its ledger (the Operations KPI's definition, so the two agree)
     and a finalized count's line there. The second is needed because a count where everything matched posts
-    nothing to the ledger. Parker ticks a row, bay, shelf or bin, or uses a preset (*Never counted*, *Not
+    nothing to the ledger. The purchasing agent ticks a row, bay, shelf or bin, or uses a preset (*Never counted*, *Not
     counted in 90 days*, *10 most valuable of those*). A count may be blind. Open counts that already cover
     a ticked bin are named before and after the start; they are not refused, because two people may split a
     big shelf. Open and recent counts are listed with their accuracy and reconciliation.
@@ -16625,7 +16729,7 @@ The naming banner on Opportunity now checks the Opportunity Name, the name the f
       Without them, *Send for review* makes a **draft**, inserted past permissions after the role gate (the
       phone page's rule since v1.29.0). Its posting time is fixed when it is drafted (`set_posting_time`), so
       a Stock Manager who submits it later does not wipe out the takes and receipts in between; ERPNext reposts
-      them on top. Parker's documented target access (WI-011: Purchase plus Inventory Clerk) is this path, so
+      them on top. The purchasing agent's documented target access (WI-011: Purchase plus Inventory Clerk) is this path, so
       the counter and the approver stay separate people.
     - A retried post finds the count Finalized and answers `repeated`, so nothing posts twice.
   - **Who**: `count_desk_rules.COUNT_ROLES`, the phone page's counting roles (System Manager, Stock Manager,
@@ -16666,8 +16770,8 @@ The naming banner on Opportunity now checks the Opportunity Name, the name the f
 
 ## [1.736.0] - 2026-10-23
 
-James gets a dock of his own, a follow-up to the dock profiles of v1.734.0. Nik, 2026-10-23: "Also make
-James modules be Projects, Opportunities, CRM, Supplier, Accounts (Customer) instead of all those ones."
+The CEO gets a dock of his own, a follow-up to the dock profiles of v1.734.0. The operations manager, 2026-10-23: "Also make
+the CEO's modules be Projects, Opportunities, CRM, Supplier, Accounts (Customer) instead of all those ones."
 
 ### Added
 - **Suppliers and Accounts (Customers) on the dock.** Two new URL rows in this app's own dock: `/desk/supplier`
@@ -16691,7 +16795,7 @@ James modules be Projects, Opportunities, CRM, Supplier, Accounts (Customer) ins
 - Model sync re-imports this app's dock with the two new rows.
 - `apply_dock_profiles` adds the two rows as hidden to the site's layer and to all 15 personal layers.
   All 16 layers were still the app's on 2026-10-23, so no one's own arrangement is touched.
-- James keeps Management until his User's Dock Profile is switched to CEO. The manager files that User
+- The CEO keeps Management until his User's Dock Profile is switched to CEO. The manager files that User
   change after deploy. The User `on_update` hook then rewrites his layer at once.
 
 ## [1.735.0] - 2026-10-23
@@ -16700,7 +16804,7 @@ CRM now opens on the Opportunity Kanban, and the Buying sidebar lists Purchase O
 Request first. These are the two sidebar changes the dock usage audit in [1.734.0] recommended and left
 out of that release. The audit covered 90 days of Route History:
 - The Opportunity Kanban had 836 visits from six people. The CRM dashboard that CRM opened on had 189.
-- The Purchase Order list had 916 visits, 878 of them Parker's. The Material Request list had 133
+- The Purchase Order list had 916 visits, 878 of them the purchasing agent's. The Material Request list had 133
   from four people.
 
 ### Changed
@@ -16761,10 +16865,10 @@ out of that release. The audit covered 90 days of Route History:
 ## [1.734.0] - 2026-10-23
 
 The Dock, the icon rail on the left, now shows one rail across ERPNext and our own modules, starts with
-Buying, Stock, Projects and the Opportunities Kanban, and is arranged for each person's job. Nik,
+Buying, Stock, Projects and the Opportunities Kanban, and is arranged for each person's job. The operations manager,
 2026-10-23: "The ERPNext dock should have the following entries: Buying, Stock, Projects, Opportunities
 Kanban (CRM), and do an audit to make sure we are surfacing the most used modules and doctypes", then
-"customizing it so everyone has their relevant modules ... Brian the Account Executive has CRM and maybe
+"customizing it so everyone has their relevant modules ... The account executive has CRM and maybe
 Selling and Projects, but he wouldn't need Buying". He chose the four options below the same morning:
 dock profiles rather than Module Profiles, keep a layout someone arranged themselves, the stock Kanban
 rather than the new board, and one rail.
@@ -16786,13 +16890,13 @@ rather than the new board, and one rail.
 
   | Profile | Rail | Who, by Role Profile |
   |---|---|---|
-  | Sales | Opportunities, CRM, Selling, Projects | Sales, Sales Team, Sales & Marketing (Brian, Rich) |
-  | Finance | Accounts, QuickBooks, Selling, Projects, Maintenance | Finance, Finance Team, Accounting (Lisa, Marlene) |
-  | Purchasing | Buying, Stock, Projects | Purchase, Inventory; Parker by his User form |
-  | Production Lead | Projects, Opportunities, Buying, Stock, Maintenance | Projects & Operations (Clegg) |
-  | Design | Projects, Opportunities, Buying, Water Engineering | Design Team (Logan, Nathan) |
-  | Field Tech | Maintenance, Projects, Travel, Training | Production Team, Technician (Austin, Korben, Jesse, Daniel R., Jim) |
-  | Management | Buying, Stock, Projects, Opportunities, CRM, Selling, Accounts, Maintenance, Travel, Training, KPI Dashboards, QuickBooks, AI Governance | Executive; Nik and James by their User forms |
+  | Sales | Opportunities, CRM, Selling, Projects | Sales, Sales Team, Sales & Marketing (the account executive, the marketing specialist) |
+  | Finance | Accounts, QuickBooks, Selling, Projects, Maintenance | Finance, Finance Team, Accounting (the Finance & Accounting Manager, a finance team member) |
+  | Purchasing | Buying, Stock, Projects | Purchase, Inventory; the purchasing agent by his User form |
+  | Production Lead | Projects, Opportunities, Buying, Stock, Maintenance | Projects & Operations (the project manager) |
+  | Design | Projects, Opportunities, Buying, Water Engineering | Design Team (the electrical designer, the junior designer) |
+  | Field Tech | Maintenance, Projects, Travel, Training | Production Team, Technician (the field technicians) |
+  | Management | Buying, Stock, Projects, Opportunities, CRM, Selling, Accounts, Maintenance, Travel, Training, KPI Dashboards, QuickBooks, AI Governance | Executive; the operations manager and the CEO by their User forms |
 
   The first matching row wins, so someone holding Design Team and Production Team is a designer. A new
   **Dock Profile** field on the User form (Roles & Permissions, beside Role Profiles) overrides the match.
@@ -16808,7 +16912,7 @@ rather than the new board, and one rail.
   layer is never managed.
 
 ### Changed
-- **The shared dock is Buying, Stock, Projects, Opportunities, CRM** (patch `set_dock_site_layer`). Nik had
+- **The shared dock is Buying, Stock, Projects, Opportunities, CRM** (patch `set_dock_site_layer`). The operations manager had
   set the site's layer by hand that morning to Buying, Stock, Projects and CRM. The patch writes the same
   layer with the Opportunities Kanban after Projects, plus every other entry named as hidden, and
   overwrites his hand-made layer once on purpose. Without that, the "keep their own" rule would keep it
@@ -16822,11 +16926,11 @@ excluded.
 
 | Most visited | Visits | People |
 |---|---:|---:|
-| Purchase Order list | 916 | 3 (Parker 878) |
-| Opportunity Kanban (`/desk/opportunity/view/kanban/Opportunity`) | 836 | 6 (Brian 343, James 259) |
+| Purchase Order list | 916 | 3 (the purchasing agent 878) |
+| Opportunity Kanban (`/desk/opportunity/view/kanban/Opportunity`) | 836 | 6 (the account executive 343, the CEO 259) |
 | Projects workspace | 755 | 13, the widest reach of any page |
-| Customer list | 280 | 4 (Brian 206) |
-| AI Pending Action list | 269 | 1 (Nik) |
+| Customer list | 280 | 4 (the account executive 206) |
+| AI Pending Action list | 269 | 1 (the operations manager) |
 | Guided entry: Opportunity | 264 | 5 |
 | Buying workspace | 203 | 6 |
 | CRM dashboard (the CRM sidebar's landing page) | 189 | 6 |
@@ -16836,18 +16940,18 @@ excluded.
 | Sapphire Maintenance workspace | 124 | 7 |
 | Home / Travel / KPI Dashboards workspaces | 93 / 89 / 66 | 8 / 6 / 9 |
 | Stock / Selling / Accounting workspaces | 34 / 34 / 29 | 5 / 7 / 5 |
-| Opportunity Board page (`/desk/opportunity-board`) | 25 | 2, nearly all Nik |
+| Opportunity Board page (`/desk/opportunity-board`) | 25 | 2, nearly all the operations manager |
 
-Most edited: Task 4,073, Journal Entry 3,197 (Nik's QBO work), AI Pending Action 3,035, Supplier 1,837,
+Most edited: Task 4,073, Journal Entry 3,197 (the operations manager's QBO work), AI Pending Action 3,035, Supplier 1,837,
 Sales Invoice 1,149, Project 1,049, Opportunity 607, ToDo 387, Purchase Order 361, Customer 313,
 Item 242. Most created: Task 1,200, Item 513, ToDo 385, Purchase Receipt 152, Purchase Order 150,
 Stock Entry 102, Contact 78, Opportunity 50, Customer 30.
 
 **By job.**
-- Brian lives in the Kanban, Customers, guided Opportunity entry, the CRM dashboard and ToDo, with zero
+- The account executive lives in the Kanban, Customers, guided Opportunity entry, the CRM dashboard and ToDo, with zero
   Buying visits.
-- Parker lives in Purchase Orders, the Buying workspace, Material Requests, Items and Projects.
-- Clegg is in the Projects workspace (331 visits), then Opportunities, the CRM dashboard and the crew
+- The purchasing agent lives in Purchase Orders, the Buying workspace, Material Requests, Items and Projects.
+- The project manager is in the Projects workspace (331 visits), then Opportunities, the CRM dashboard and the crew
   planner.
 - The field techs touch Maintenance, Travel, Training and Projects at low volume.
 - Finance works QuickBooks Online, the General Ledger, Bank Reconciliation and the Chart of Accounts.
@@ -16860,7 +16964,7 @@ Stock Entry 102, Contact 78, Opportunity 50, Customer 30.
 - Surfaced but unused, now off the default rails and still one click away in Manage Dock: Manufacturing,
   Portal and Support (fewer than 8 visits each), Assets (10) and Quality (9). On the old second rail:
   Google Drive, Integration Hub, Devices, Product Configurator, Morning Briefing, Process Documentation,
-  Shipping and Task Enhancements, mostly Nik's own admin visits.
+  Shipping and Task Enhancements, mostly the operations manager's own admin visits.
 
 **Workspace shortcuts recommended, not changed here.**
 - Put Purchase Order and Material Request first on Buying.
@@ -16872,7 +16976,7 @@ Stock Entry 102, Contact 78, Opportunity 50, Customer 30.
 - Model sync imports this app's dock and mounts it on ERPNext's.
 - The patch rewrites the shared layer.
 - Fixture sync adds `User.custom_dock_profile`.
-- `apply_dock_profiles` writes layers for 12 people from their Role Profiles. Nik, James and Parker hold
+- `apply_dock_profiles` writes layers for 12 people from their Role Profiles. The operations manager, the CEO and the purchasing agent hold
   none and stay on the shared dock until their Dock Profile is set on the User form: Management, Management
   and Purchasing.
 - No one held a layer of their own on 2026-10-23, so no personal arrangement is overwritten.
@@ -16880,14 +16984,14 @@ Stock Entry 102, Contact 78, Opportunity 50, Customer 30.
 ## [1.733.0] - 2026-10-23
 
 The Closed-Won hand-off meeting and the project launch meeting are now real Google Calendar events. Each is one
-shared event: every guest can see the others and RSVP, it has a Google Meet link, and Google sends the invites. Nik,
+shared event: every guest can see the others and RSVP, it has a Google Meet link, and Google sends the invites. The operations manager,
 2026-10-23: the old invite "doesn't show up as a typical event. It is individually on our calendars and you can't see
 who the other guests are". It was an ERPNext Event plus an email with a `METHOD:PUBLISH` `.ics` attached, which is a
 file to add to your own calendar, so each person got a private copy. One new Settings field, one new Custom Field
 (`Project.custom_launch_event`), one Event hook, no patch, and existing Events are untouched.
 
 ### Added
-- **Who organizes the meeting, in order** (`crm_enhancements/handoff_calendar.py`, Nik's choice): first the person
+- **Who organizes the meeting, in order** (`crm_enhancements/handoff_calendar.py`, the operations manager's choice): first the person
   who clicks Schedule, once they have connected their Google Calendar. Then the shared calendar in the new setting
   **ERPNext Enhancements Settings → Hand-Off Fallback Google Calendar** (`handoff_fallback_google_calendar`, a Link to
   Google Calendar). Then email. A calendar is used only when it is enabled, set to push, and authorized (it has a
@@ -16990,7 +17094,7 @@ file to add to your own calendar, so each person got a private copy. One new Set
   `frappe.throw` on a bad calendar, and a throw queues its message before raising, so a caught failure would still
   show the user a red modal.
 
-### Manual steps (Nik)
+### Manual steps (the operations manager)
 - On the Google Cloud OAuth client used by **Google Settings**, add this **Authorized redirect URI** exactly:
   `https://erp.sapphirefountains.com?cmd=frappe.integrations.doctype.google_calendar.google_calendar.google_callback`.
   v16's `authorize_access` builds the redirect as the site root plus `?cmd=`, not `/api/method/`. Until it is added,
@@ -17134,8 +17238,8 @@ endpoint, no patch, no data change.
     run. Sapphire Maintenance Record now gives Finance Team **read + report** only, and that DocPerm exists
     so the report can run, not as a privacy measure. The record's `has_permission` hook and its `1=0` permission
     query condition (`sapphire_maintenance/permissions.py`) keep visits hidden only from a **Finance-only**
-    user, and none exists today: all six Finance Team holders (Administrator, james.harris, lisa.symanski,
-    marlene.legaspi, nikolas.bradshaw, triton) also hold Maintenance User, so they already see every visit.
+    user, and none exists today: all six Finance Team holders (Administrator, the CEO, the Finance & Accounting Manager,
+    a finance team member, the operations manager, triton) also hold Maintenance User, so they already see every visit.
     (If a Custom DocPerm is ever added for Sapphire Maintenance Record on the site it replaces these rows
     wholesale, and Finance Team would need re-adding there.)
   - **Containers column.** Beside Quantity, the sum of each line's *Containers* field ("how many containers
@@ -17162,8 +17266,7 @@ endpoint, no patch, no data change.
 ## [1.730.0] - 2026-10-22
 
 ### Added
-- **The Reorder Board, and ERPNext no longer raises Material Requests on its own** (ER-2026-1323810, Parker
-  Bailey, approved by Nik 2026-10-22; TASK-2026-02922 to -02926). Parker: "Instead I would like it to send me an
+- **The Reorder Board, and ERPNext no longer raises Material Requests on its own** (ER-2026-1323810, the purchasing agent, approved by the operations manager 2026-10-22; TASK-2026-02922 to -02926). The purchasing agent: "Instead I would like it to send me an
   alert letting me know an item has fallen below the reorder point ... I think having more control over requests
   being sent and made instead of just automatically clogging the material request table would be a lot more
   helpful, and would allow greater control to potentially ignore items that are not pressing but still remember
@@ -17171,7 +17274,7 @@ endpoint, no patch, no data change.
   - **Why auto-indent goes off.** With `Stock Settings.auto_indent` on, ERPNext's nightly `reorder_item` job made
     and *submitted* a Material Request for every item at or below its reorder point, whether or not anyone wanted
     it (six on production, Oct 17-22, owner Administrator). The board replaces it, and running both would make
-    every short item twice. `patches/disable_auto_material_requests` sets `auto_indent` to 0, which Nik signs off
+    every short item twice. `patches/disable_auto_material_requests` sets `auto_indent` to 0, which the operations manager signs off
     at merge. ERPNext's job begins `if cint(get_single_value("Stock Settings", "auto_indent")): return
     _reorder_item()` (checked on the v16.50.0 tag production runs, and on the `version-16` branch), so with 0 it
     reads no rule, makes no request and never reaches its `reorder_email_notify` email. The requests auto-indent already made are untouched; the three
@@ -17262,7 +17365,7 @@ endpoint, no patch, no data change.
     workspace's Purchasing card, beside Find a Supplier. The workspace file's `modified` is bumped past v1.726.0's,
     so model sync imports it; no patch is needed.
   - **Where the brief and the Tasks differ, the brief wins** (the Task texts were AI-written): the alert is a
-    **daily** digest, not the hourly check TASK-2026-02926 suggests (Nik's decision); the endpoints live in a new
+    **daily** digest, not the hourly check TASK-2026-02926 suggests (the operations manager's decision); the endpoints live in a new
     `api/reorder_board.py`, not `api/item_flow.py` as TASK-2026-02923 and -02925 say, because another change in
     flight edits that file; the page is built on `sf_kit` (state panels, chips, toasts, the quiet call) as
     TASK-2026-02924 asks.
@@ -17289,9 +17392,9 @@ endpoint, no patch, no data change.
 ## [1.729.0] - 2026-10-22
 
 ### Added
-- **Feedback: a reviewer can overrule the AI's duplicate flag, and add a task by hand.** Nik, 2026-10-22: "when it
+- **Feedback: a reviewer can overrule the AI's duplicate flag, and add a task by hand.** The operations manager, 2026-10-22: "when it
   thinks there is a duplicate task, it won't create a new task that is a duplicate of an existing task even if I know
-  it's not a duplicate". The case was ER-2026-1323804, Parker's report that the reorder level refuses 0. The
+  it's not a duplicate". The case was ER-2026-1323804, the purchasing agent's report that the reorder level refuses 0. The
   breakdown came back in `Breakdown Ready` with no proposed tasks, one High-confidence duplicate (TASK-2026-02912,
   "Bin Manager rejects 0 as a valid quantity", a different bug) and the summary "no new development tasks are
   needed". The reviewer had two buttons, "Close as duplicate of this" and Reject.
@@ -17389,7 +17492,7 @@ endpoint, no patch, no data change.
 ## [1.728.0] - 2026-10-22
 
 ### Fixed
-- **The Bin Manager's Move button opens its dialog again** (TASK-2026-02919, Parker's report ER-2026-1323788:
+- **The Bin Manager's Move button opens its dialog again** (TASK-2026-02919, the purchasing agent's report ER-2026-1323788:
   "in the bin manager clicking the move button on an item doesn't have any function", release 1.727.1). The
   task text guessed a missing click handler; the handler was there. `move_dialog` listened for changes on the
   "Make <bin> this item's bin" box's `$input` while building the dialog, but that box starts hidden and Frappe
@@ -17408,7 +17511,7 @@ endpoint, no patch, no data change.
     the Move tests throw on the old code; new tests walk the whole move.
 
 ### Changed
-- **"Reorder at" can be 0** (reverses part of the #1338 review). Nik, 2026-10-22: "The reorder at line is
+- **"Reorder at" can be 0** (reverses part of the #1338 review). The operations manager, 2026-10-22: "The reorder at line is
   refusing to be assigned a 0 even though running out of all stock is a very normal spot to reorder items."
   The review had refused a level of 0 because it raises a request "whenever stock reaches 0"; that is the point.
   ERPNext's trigger (`erpnext/stock/reorder_item.py`, version-16) is `if (reorder_level or reorder_qty) and
@@ -17424,7 +17527,7 @@ endpoint, no patch, no data change.
   counted as stocked there; whether they should say "has a rule" instead is a separate decision.
 
 ### Added
-- **The reorder boxes are hidden until you turn them on** (TASK-2026-02920, Parker's ER-2026-1323805). Nik,
+- **The reorder boxes are hidden until you turn them on** (TASK-2026-02920, the purchasing agent's ER-2026-1323805). The operations manager,
   2026-10-22: "I would like the reorder values to be hidden or toggleable, it's not information I need to see
   constantly. Ideally I would only need to change and alter once." Both screens now open with a clean list: the
   Bin Manager without its Reorder column, the Inventory Scanner Audit's item card without the Reorder at / Buy
@@ -17466,7 +17569,7 @@ endpoint, no patch, no data change.
 
 ### Fixed
 - **The AI connector's `list_documents` no longer writes an Error Log row on every call, and its `total_count` is
-  filled in again.** Nik, 2026-10-22: "go ahead and fix this." Every `list_documents` call from Triton or any other
+  filled in again.** The operations manager, 2026-10-22: "go ahead and fix this." Every `list_documents` call from Triton or any other
   MCP client wrote one Error Log row titled "list_documents: count query failed for <DocType>". That day the rows
   came for Task, Customer, Project, Sales Invoice and Sales Order. The documents still came back. Only the total was
   lost: `total_count` was `null`, and `has_more` was a guess from the page size.
@@ -17526,7 +17629,7 @@ endpoint, no patch, no data change.
     `before_request` and `before_job`, because v16 serves hooks from the redis cache, so the bottom of `hooks.py`
     does not run in every worker. MCP calls are ordinary web requests, so the patch is in place before FAC first
     imports the module in a fresh worker.
-  - **Not changed.** Existing Error Log rows stay. Nik can clear them. No data is written. The write gate,
+  - **Not changed.** Existing Error Log rows stay. The operations manager can clear them. No data is written. The write gate,
     `_safe_execute` and every other FAC tool are untouched.
   - Tests: `tests/test_fac_list_documents_count.py` (bench-free, its own CI step). Its `frappe` stub validates
     every string field with Frappe 16.50's own `_validate_select_field` rule, whose two regexes
@@ -17547,7 +17650,7 @@ endpoint, no patch, no data change.
 
 ### Added
 - **Adding stock to an item with no cost now asks "What does one cost?" instead of turning the person away**
-  (TASK-2026-02914, Nik: "fix please"). ERPNext will not post stock for an item it has no cost for (a Material
+  (TASK-2026-02914, the operations manager: "fix please"). ERPNext will not post stock for an item it has no cost for (a Material
   Receipt is refused with "Valuation Rate Missing", a Stock Reconciliation row with "Valuation Rate required"),
   and `/stock-scan`'s *Add without a purchase order* and the Bin Manager's *Change quantity* up from an empty bin
   met that with a sentence, "ask a Stock Manager to set its Valuation Rate". The task named
@@ -17572,7 +17675,7 @@ endpoint, no patch, no data change.
     not offered. These are raw reads, so each source is used only when the person may read its doctype (a
     Stock User has no Purchase Invoice and no Item Price read here) and the document it names is one they can
     open; a rate and a document number they could not see are never shown.
-  - **What the price may be.** Positive and at most **100,000 per unit** (Nik's cap; the dearest purchase unit
+  - **What the price may be.** Positive and at most **100,000 per unit** (the operations manager's cap; the dearest purchase unit
     cost on file is about 7,015): zero, negative, `nan`, `inf`, text and "2,5" are refused in words, on both
     sides, and a refused price is not answered with the prompt again. **And a total cap: quantity times the
     typed cost may be at most 25,000** (`MAX_ADD_VALUE`; independent review of #1343: with the quantity and the
@@ -17605,7 +17708,7 @@ endpoint, no patch, no data change.
 ## [1.726.0] - 2026-10-22
 
 ### Added
-- **Find a Supplier (`/desk/supplier-finder`): who sells this, or has sold it to us.** Nik, 2026-10-22: "say I know
+- **Find a Supplier (`/desk/supplier-finder`): who sells this, or has sold it to us.** The operations manager, 2026-10-22: "say I know
   we need a pump, but I don't remember all our pump suppliers ... what if we have two pump categories and one pump
   supplier I'm looking for is in a different supplier group." That cannot be answered with the Supplier Group field.
   Measured on prod that day:
@@ -17626,7 +17729,7 @@ endpoint, no patch, no data change.
   - **Duplicate supplier records fold into one row**, with the others listed as aliases. Prod had about 50 pairs
     where the same company was entered twice, with and without "Inc." or ".com". Nothing is merged, because 918 suppliers are mapped to QuickBooks
     vendors and merging would rewrite records the sync still owns.
-  - **The AI step only expands the query** (Nik's ruling). With "Let AI broaden the search" ticked, Gemini rewrites
+  - **The AI step only expands the query** (the operations manager's ruling). With "Let AI broaden the search" ticked, Gemini rewrites
     a fuzzy search into search phrases and Supplier Group names.
     - It sees only what was typed and the list of group names, never a supplier, an item or a price. The ranking is
       deterministic.
@@ -17634,7 +17737,7 @@ endpoint, no patch, no data change.
       for: the keyword results come back with a one-line note. The Error Log row names the exception's class, never
       the search.
     - It is skipped for a model or part number, and cached for a day per search.
-  - **Where it lives** (Nik's choice):
+  - **Where it lives** (the operations manager's choice):
     - the page, linked from a new *Purchasing* card on the Inventory Enhancements workspace;
     - a **Find suppliers** button on the Item form, and on the Purchase Order form, which asks which item when the
       order has several;
@@ -17656,7 +17759,7 @@ endpoint, no patch, no data change.
     covers matching, group matching, folding and ranking. `tests/test_supplier_search_api.py` covers the AI
     fallback, what the model sees, prices and permissions, and the tool. Both are their own CI steps.
   - Design and the measured data are in `docs/supplier-finder.md`.
-  - Not in this release, both pending Nik's sign-off:
+  - Not in this release, both pending the operations manager's sign-off:
     - phase 2, an index of the pre-ERPNext QuickBooks bill line descriptions, which only survive in
       `QuickBooks Raw Payload`;
     - the Supplier Group and duplicate-supplier cleanup.
@@ -17664,7 +17767,7 @@ endpoint, no patch, no data change.
 ## [1.725.0] - 2026-10-22
 
 ### Added
-- **Reorder level and quantity, editable in place on both inventory audit screens.** Nik, 2026-10-22: "From the
+- **Reorder level and quantity, editable in place on both inventory audit screens.** The operations manager, 2026-10-22: "From the
   Inventory audit screen include the reorder threshold amount so each items reorder amount can be adjusted
   easily without leaving the screen." He chose *both* screens that answer to that name. The **Bin Manager** has
   a new **Reorder** column on each item of a bin, and the **Inventory Scanner Audit** shows the same two boxes
@@ -17727,7 +17830,7 @@ endpoint, no patch, no data change.
 
 ### Fixed
 - **The Bin Manager's Change quantity no longer says "Enter the quantity you counted, 0 or more." to a person who
-  typed 0** (TASK-2026-02912, "Bin Manager rejects 0 as a valid quantity"; Nik chose *error after Save* and the
+  typed 0** (TASK-2026-02912, "Bin Manager rejects 0 as a valid quantity"; the operations manager chose *error after Save* and the
   sentence is that one). The code accepted 0 everywhere that matters (`logic.check_values`, `rules.check_count`,
   `set_count`, all with tests); the cause was in how the dialog was read. Frappe's primary button reads the
   dialog once (`FieldGroup.get_values`) and hands the result to the action, and in that read a required field
@@ -17743,11 +17846,11 @@ endpoint, no patch, no data change.
 ## [1.724.0] - 2026-10-22
 
 ### Added
-- **The maintenance agreement prints its per-period Service Fee.** Nik, 2026-10-22: "add a monthly (per-period)
+- **The maintenance agreement prints its per-period Service Fee.** The operations manager, 2026-10-22: "add a monthly (per-period)
   fee line to the maintenance agreement template, filled from the linked maintenance contract's Recurring Amount
   when set, plus fix SF-MAINT-2026-0018 so Day Dairy prints $1,490 per month." Service Plan Selection priced only
   per visit, per event and the Annual Service Fee Total, so `recurring_amount`, the amount the recurring-billing
-  job actually invoices, appeared nowhere on the agreement. Day Dairy's agreement printed no fee at all. Nik then
+  job actually invoices, appeared nowhere on the agreement. Day Dairy's agreement printed no fee at all. The operations manager then
   set Day Dairy's price at $1,465.00 ("make it $1,465.00 instead of $1,490.00"), the figure MNT-CON-2026-00002
   already carried.
   - **The line.** "Service Fee: **$1,465.00 per month**, billed May through September." Per month, quarter or
@@ -17809,7 +17912,7 @@ endpoint, no patch, no data change.
   bills a flat $1,118 a month. That mismatch is for whoever priced it. Every other maintenance agreement renders
   as before.
 - **Day Dairy's Exhibit A** (`custom_plan_details`) said $1,330.00 per month. It was changed to $1,465.00 on
-  2026-10-22, with Nik's approval, through AI Pending Action AI-PA-2026-1323674. That was a data change on prod,
+  2026-10-22, with the operations manager's approval, through AI Pending Action AI-PA-2026-1323674. That was a data change on prod,
   not part of this release. Agreement and maintenance contract now state the same figure.
 - **Don't change a maintenance contract's monthly amount, billing frequency or season while its agreement is
   out for signature.** The Service Fee is read from the maintenance contract every time the agreement renders,
@@ -17824,7 +17927,7 @@ endpoint, no patch, no data change.
 
 ### Added
 - **Simple mode for both planners: every job (or site), what is done and what is coming up, on one quiet page.**
-  Nik, 2026-10-22: "Add an easy view that is simple and doesn't overwhelm the user, but enables them to quickly and
+  The operations manager, 2026-10-22: "Add an easy view that is simple and doesn't overwhelm the user, but enables them to quickly and
   easily see all the data in a simple view, both historical data and future data." Designed with him first; his
   fourteen answers (S1–S14) and the production figures behind them are `docs/planner-simple-mode.md`. The planner
   UX redesign's main complaint was "too much to learn", so this is the opposite of a sixth tab: one switch, one
@@ -17887,14 +17990,14 @@ endpoint, no patch, no data change.
 ## [1.721.0] - 2026-10-22
 
 ### Added
-- **The QuickBooks Record Matching page exports to Excel and imports the worked file back.** Nik, 2026-10-22: "I
-  need an excel export of the QuickBooks Record Matching screens so Meg can work on them in Excel and later I can
+- **The QuickBooks Record Matching page exports to Excel and imports the worked file back.** The operations manager, 2026-10-22: "I
+  need an excel export of the QuickBooks Record Matching screens so the bookkeeper can work on them in Excel and later I can
   take her work and reimport it into ERPNext". Two buttons on the page (`core/matching_excel.py`, four endpoints
   in `core/api.py`, all behind the page's own System Manager / Accounts Manager gate):
   - **Export to Excel** asks which rows (the page's status filters, *Needs decision* by default, less *Unmapped
     payloads*, which have no mapping row to come back to), which record types, and whether to add the parked
     transactions. It builds one workbook: an Instructions sheet in plain words, a sheet per master type with the
-    same rows, facts and up to five suggestions the Masters tab shows, and a Parked transactions sheet. Meg fills
+    same rows, facts and up to five suggestions the Masters tab shows, and a Parked transactions sheet. The bookkeeper fills
     yellow columns: **Decision** (a dropdown of the page's own Link / Keep / Retry; blank leaves the row alone),
     **Link to** (a per-row dropdown of that row's suggestion IDs, pre-filled with the best one as the page's picker
     is; any other ID may be typed), **Fill blank fields from QBO** and **Notes**. Hidden columns carry the mapping's
@@ -17920,7 +18023,7 @@ endpoint, no patch, no data change.
     an offset already read. A job a deploy kills reads as lost once it outlives its RQ timeout, not as running.
   - **Hardened after the manager's review of the PR (2026-10-22):**
     - *No formulas from QuickBooks data.* openpyxl stores any string that starts with `=` as a formula, so a
-      QuickBooks name like `=HYPERLINK(...)` would have run in Meg's Excel. Every string cell is now written as text
+      QuickBooks name like `=HYPERLINK(...)` would have run in the bookkeeper's Excel. Every string cell is now written as text
       (`data_type = "s"`), and one starting with `=`, `+`, `-` or `@` also gets Excel's quote prefix.
     - *Link and Keep only on master records.* A row's kind came from whether its sheet had a "Link to" header, so a
       header pasted onto the Parked sheet made Link on an Invoice call `decide()` against a Sales Invoice. The kind
@@ -17954,7 +18057,7 @@ endpoint, no patch, no data change.
     - *Key columns are locked.* Each data sheet is protected, with no password: only the yellow cells are
       unlocked. Filtering and column widths still work; sorting is off, since it would move locked cells. The Row
       ID / QBO type / QBO ID cross-check stays as the backstop.
-  - Nik's three calls: the decisions are the page's three, not new ones (Keep on a record the import created
+  - The operations manager's three calls: the decisions are the page's three, not new ones (Keep on a record the import created
     already means "keep the new record"; blank is "ignore"); a note is saved as a Comment on the row's QuickBooks
     Sync Mapping, with or without a decision; and two QBO records linked to one ERPNext record -- the usual QBO
     duplicate -- is a warning on both rows, not a refusal.
@@ -17964,7 +18067,7 @@ endpoint, no patch, no data change.
     in a comment). Importing the same file twice changes nothing the second time.
   - **Why the staleness check is not `modified`.** The Row version fingerprints what a decision depends on -- the
     link, `match_status`, `conflict_status`, `reviewed_on` -- because `modified` moves on every CDC touch of the QBO
-    record, and keying on it would throw away Meg's afternoon because a phone number changed in QuickBooks. A moved
+    record, and keying on it would throw away the bookkeeper's afternoon because a phone number changed in QuickBooks. A moved
     `modified` is shown as a warning instead. `reviewed_on` is the one that matters most and `modified` would have
     missed it: `_stamp_reviewed` writes it with `update_modified=False`. An unlinked row's doctype and a parked
     transaction's review fields are left out, since the page rows they are exported from never carry them.
@@ -17979,7 +18082,7 @@ endpoint, no patch, no data change.
 ## [1.719.0] - 2026-10-22
 
 ### Changed
-- **Projects Dashboard: View More, one "+" button and an icon Columns button.** Nik, 2026-10-22: "get rid of
+- **Projects Dashboard: View More, one "+" button and an icon Columns button.** The operations manager, 2026-10-22: "get rid of
   the Dashboard tab, and make a View More button that shows the Active Internal Projects, and Completed
   Projects. Also on the Dashboard make the New Project and New Master Project be a plus button that you
   select which you're making. Also get rid of the Reset widths button and change the columns button should be
@@ -17995,8 +18098,8 @@ endpoint, no patch, no data change.
     menu; the search box above them is shared by all the list tabs, as it always was. The two list tabs keep their old definitions: Active Internal is an active project of an internal
     type, Completed is every inactive project (its status column says Completed, Paid, Canceled ...).
   - **The Dashboard tab is gone, and nothing it showed was lost.** Its six number cards and three breakdowns (by
-    status, type and completion) were on no other page, and Nik's rule is "we shouldn't have lost any
-    fidelity", so they are the **Summary** tab behind View More (Nik picked that). Same figures, same code.
+    status, type and completion) were on no other page, and the operations manager's rule is "we shouldn't have lost any
+    fidelity", so they are the **Summary** tab behind View More (the operations manager picked that). Same figures, same code.
   - **New Project and New Master Project are one "+" button** at the right of the toolbar, opening a two-item
     menu. Each item does exactly what its old button did (`frappe.new_doc`, which gives the form its own history
     entry, so Back returns to the dashboard). Escape or a click elsewhere closes the menu, the arrow keys move
@@ -18023,7 +18126,7 @@ endpoint, no patch, no data change.
 ## [1.717.0] - 2026-10-22
 
 ### Added
-- **A sidebar you hide stays hidden on every page until you show it again** (Nik, 2026-10-22: "if they toggle
+- **A sidebar you hide stays hidden on every page until you show it again** (the operations manager, 2026-10-22: "if they toggle
   the sidebar once and then hide the menu picker on the left side, it should globally do that until they change
   it back"). Decided with him the same day: the left Desk sidebar is "the menu picker"; two settings, one for the
   left navigation and one for the record sidebar; kept **in this browser only** (localStorage), not on the user's
@@ -18095,7 +18198,7 @@ endpoint, no patch, no data change.
 ## [1.716.2] - 2026-10-22
 
 ### Changed
-Three changes to the Project form, all Nik's, 2026-10-22.
+Three changes to the Project form, all the operations manager's, 2026-10-22.
 - **The "Planner schedule" section is hidden.** "hide the planner schedule from the form view of Projects as well."
   Asked which block he meant, he answered: just the *Planner schedule* section on the Schedule tab, the one holding
   *Schedule status* (Draft or Published), *Schedule published on* and *Baseline set on*. It is now `hidden: 1` on the
@@ -18141,7 +18244,7 @@ Three changes to the Project form, all Nik's, 2026-10-22.
     **Every other doctype is unchanged: the feed stays on every tab, which is what it has really done all along.**
     The original "first tab of every tabbed form" rule is still in the code behind `FIRST_TAB_FOR_ALL = false`.
     Turning that on would change every tabbed form on the site at once (Task, Customer,
-    and so on) for the first time, so it is Nik's call and not a side effect of a Project change.
+    and so on) for the first time, so it is the operations manager's call and not a side effect of a Project change.
     A footer that a doctype already moves inside a tab pane (ERPNext's CRM doctypes) is left alone as before.
   - **Pinned** in `tests/test_project_form_hides.py`, which runs `scripts/test_activity_home_tab.js`: the real script
     against a fake DOM rebuilt from the v16 structure (footer beside `.layout-main-section`, not under
@@ -18159,7 +18262,7 @@ data change. The feed change is a JS change in the global bundle.
 ## [1.716.1] - 2026-10-22
 
 ### Fixed
-- **The Project Planner's Crew tray now scrolls by itself.** Nik, 2026-10-22: "On the Crew page of the Project
+- **The Project Planner's Crew tray now scrolls by itself.** The operations manager, 2026-10-22: "On the Crew page of the Project
   Planner the side bar of the tasks, should scroll independently of the other scroll so that way you can select a
   task or view a task without needing to scroll the entire page." The Not scheduled and Needs crew trays sit in a
   260px column beside the Crew board (P7), and the column was part of the page's flow: a long list meant
@@ -18179,7 +18282,7 @@ data change. The feed change is a JS change in the global bundle.
 
 ### Added
 - **A short first-visit tour for each planner, and "?" rewritten for the new tabs** (P12 of the Planner UX
-  redesign, the last of twelve; `docs/planner-ux-redesign.md` §7). Nik, 2026-10-21: "When we are close to
+  redesign, the last of twelve; `docs/planner-ux-redesign.md` §7). The operations manager, 2026-10-21: "When we are close to
   finishing, I'd like a brief and simple tutorial on the planner for every first time visitor." Stacked on #1331
   (P10) and #1332 (P9): merge after both.
   - **The tour.** A few steps in one small dialog, in plain words, one idea each; skippable at every step (Esc,
@@ -18274,9 +18377,9 @@ data change. The feed change is a JS change in the global bundle.
 
 ### Added
 - **The Project Planner's Overview tab, and the weekly summary** (P9 of the Planner UX redesign,
-  `docs/planner-ux-redesign.md` §4.7; Nik's D3, D14 and D16 of 2026-10-21). For James and the approvers:
+  `docs/planner-ux-redesign.md` §4.7; the operations manager's D3, D14 and D16 of 2026-10-21). For the CEO and the approvers:
   every active customer job on one timeline, what needs a manager, and a one-page summary to print or to
-  email on Mondays. The Monday email is **OFF** and stays off until Nik ticks a box.
+  email on Mondays. The Monday email is **OFF** and stays off until the operations manager ticks a box.
   - **The timeline** is the app's DHTMLX widget, **read-only** (no drag, no link, no write hook). One row
     per Active customer job with a bar for its whole span; open it (or *Expand all*) and each **phase** is
     a bar coloured by its number and drawn over its **baseline** ghost, with `+4d` in a *Behind* column
@@ -18332,12 +18435,12 @@ data change. The feed change is a JS change in the global bundle.
     the same week, and run late (the scheduler was down Monday, so it runs Tuesday or after) it is still
     this week's summary under this week's key, so the following Monday finds its own key free and sends.
     *Send me a weekly summary preview* on the Settings form emails the caller alone the email as it would
-    go (the box need not be ticked, no week is claimed), so Nik can read it before anybody is named. It
+    go (the box need not be ticked, no week is claimed), so the operations manager can read it before anybody is named. It
     always answers: a caller whose User record has no usable address (Administrator) gets
     `{sent: false, reason: "no_email"}` and nothing is built, a build or send that raises is logged and
     answered `{sent: false, reason: "failed"}`, so the form's "No preview sent" branch always has something
     to say.
-  - **The landing** (Nik, 2026-10-22). An **Executive Team** member's desktop *first* visit opens the
+  - **The landing** (the operations manager, 2026-10-22). An **Executive Team** member's desktop *first* visit opens the
     Overview instead of the Lookahead; after that the per-device last-used tab applies like everyone
     else's. The Overview joins P8's remembered tabs (`PP8.tabs`); the role is read from the boot, nothing is
     fetched. A phone's first visit is still Today. A link that names a filter never lands on the Overview
@@ -18368,7 +18471,7 @@ data change. The feed change is a JS change in the global bundle.
 ### Changed
 - **The Maintenance Planner is simpler: project work is a thin strip, Resources available is one line,
   the legend row is in "?" only, and a technician has a My day link** (P10 of the Planner UX redesign,
-  `docs/planner-ux-redesign.md` §4.9, D9 "Keep as is, simplify" and D13 "Busy strip per day"; Nik approved the
+  `docs/planner-ux-redesign.md` §4.9, D9 "Keep as is, simplify" and D13 "Busy strip per day"; the operations manager approved the
   redesign on 2026-10-21 and started this PR on 2026-10-22). The Month, Week and Crew views, the cards, drags,
   projected and seasonal visits, Fountain Move cards, Draft mode, pencil visits, "Notify crew?", the technician
   filter in the address and Back and Forward are untouched. The page is `maintenance_planner.js` (a new `MP10`
@@ -18395,8 +18498,8 @@ data change. The feed change is a JS change in the global bundle.
     Undo are unchanged and it is not in the strip. The printed page draws the strips too (one grey line a
     technician-day), so "prints exactly what is on screen" still holds: a site highlight fades the cards in
     print as on screen, and no strip, because on screen it does not.
-  - **Resources available starts collapsed to one line.** "This week: Austin: 3h free Tue · Off Thu–Fri,
-    Korben: 8h free Tue …": per technician the days with hours free (equal hours are one stretch, "8h free
+  - **Resources available starts collapsed to one line.** "This week: Tech A: 3h free Tue · Off Thu–Fri,
+    Tech B: 8h free Tue …": per technician the days with hours free (equal hours are one stretch, "8h free
     Mon–Wed"; more than three stretches end "+N more"), "Fully booked", "Over 2h Wed", "Booked on a day off Sun"
     (a danger) and "Off Thu–Fri" (weekends left out of the days off). The week is the one on screen, or in the
     month the week holding today; days already gone are left out of the week that is still going. One technician
@@ -18418,7 +18521,7 @@ data change. The feed change is a JS change in the global bundle.
     would only show them a note. **It does touch the Project Planner's per-device tab memory:** opening Today
     from here records it as that browser's last-used tab (`p8_remember_tab("today")`, written whenever Today
     opens), so a scheduler who uses *My day* will land on Today the next time they open a bare
-    `/project-planner` on that device. That is P8's rule (Nik: "remember the last-used tab per device"), kept as
+    `/project-planner` on that device. That is P8's rule (the operations manager: "remember the last-used tab per device"), kept as
     it is; this change adds no landing code and changes none of the Project Planner's.
   - **The hint under the grid** says how project work is drawn now (a strip, or the cards, or nothing).
 - `api/planner_views_prefs.SCHEMA["maintenance"]` replaces `panel` with `resources` and adds `project_cards`. The
@@ -18440,7 +18543,7 @@ data change. The feed change is a JS change in the global bundle.
 
 ### Added
 - **The Project Planner's Crew tab counts in days, and Capacity replaces the Heatmap and Utilization tabs**
-  (P7 of the Planner UX redesign, `docs/planner-ux-redesign.md` §4.5 and D12; Nik approved the redesign
+  (P7 of the Planner UX redesign, `docs/planner-ux-redesign.md` §4.5 and D12; the operations manager approved the redesign
   on 2026-10-21). The page is `project_planner.js` and its CSS; there is no server change beyond one
   accepted saved-view value.
   - **Crew board in days.** A task is a bar along a person's row: its chips on neighboring days are drawn
@@ -18453,7 +18556,7 @@ data change. The feed change is a JS change in the global bundle.
     its own dates, the same count as the calendar card's "5 days" (`duration_text`, P11), not how many of
     those days a person is booked. **It is not yet one true bar:** a multi-day task is still drawn as one
     chip per day, joined visually, because the chip is what is dragged, resized and tapped; a single
-    spanning bar is a possible follow-up for Nik.
+    spanning bar is a possible follow-up for the operations manager.
   - **Side tray.** *Not scheduled* and *Needs crew* sit beside the board on a laptop and above it on a
     phone (`.pp-main-crew`; the trays and the grid now share a `.pp-main` box).
   - **Capacity** is the Crew tab's second screen, switched from a *Board | Capacity* header, at
@@ -18499,7 +18602,7 @@ data change. The feed change is a JS change in the global bundle.
 
 ## [1.712.0] - 2026-10-21
 
-Nik, 2026-10-21: "Make the Sanctuary maintenance form not have the alkalinity and other
+The operations manager, 2026-10-21: "Make the Sanctuary maintenance form not have the alkalinity and other
 measurement. Chemical controller only shows pH and ORP. and add option for what size tabits (1" or
 3") add scaletech to chemicals used, and save state of scroll position for tab bar on visit
 wizard", and then "the tabit size should reflect across all maintenance forms that have chemicals
@@ -18509,7 +18612,7 @@ or items used or added". TASK-2026-02901.
 - **Chemicals sold in sizes: chlorine tablets are 1" or 3" on every visit**
   (`sapphire_maintenance/item_sizes.py`).
   - **Why two Items.** The two sizes are bought, stocked and priced apart. So each size is its own
-    Item, and Nik chose that over one item with a size on the visit line. A size field would have
+    Item, and the operations manager chose that over one item with a size on the visit line. A size field would have
     kept one stock bucket and one Price per Dose, and billed a 3" tablet like a 1" one.
   - **Two new Item fields** in the Maintenance Billing section: **Size Family** (`custom_size_family`)
     and **Size** (`custom_size`). Items with the same family are one product in different sizes.
@@ -18547,7 +18650,7 @@ or items used or added". TASK-2026-02901.
   not overwrite the remembered place. Back/Forward are untouched: the strip's position is not a
   history entry. Five tests in `scripts/test_wizard_back_forward.mjs` cover it.
 
-### Changed (production data, done with Nik's sign-off on 2026-10-21; nothing in this release writes it)
+### Changed (production data, done with the operations manager's sign-off on 2026-10-21; nothing in this release writes it)
 - **Sanctuary asks for pH and ORP only.** Its controller shows nothing else. The readings a site
   collects already come from its own form template, so no new setting was built. The section
   "Water Balance - Sanitizer & Alkalinity" was removed from the template "Sanctuary - Equipment
@@ -18567,7 +18670,7 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **The guided layout surfaces a record's attachments and, on an Opportunity, its stage in the head
-  band** (form kit P4.9; Nik, 2026-10-21: "Need to surface attachments and show stage of opportunity at
+  band** (form kit P4.9; the operations manager, 2026-10-21: "Need to surface attachments and show stage of opportunity at
   the top header for the new guided layout.").
   - **Attachments up front, on every guided DocType.** They already existed, as a group inside the
     *Record tools* block (v1.686.0), which a person may collapse or place away from the form, and which
@@ -18619,13 +18722,13 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **The Gantt tab: one project from start to finish** (P6 of the Planner UX redesign,
-  `docs/planner-ux-redesign.md` §4.3; Nik's D1 "Gantt: phases + deps", D5, D8, D10 and D14).
+  `docs/planner-ux-redesign.md` §4.3; the operations manager's D1 "Gantt: phases + deps", D5, D8, D10 and D14).
   - **Where.** `/desk/project-planner/gantt/<project>`, the second of the planner's tabs. A bare
     `/gantt` offers a project picker. The tab opens the Project filter's project, else the one this
     device opened last (remembered per signed-in user). Each project opened is a history entry, so Back
     and Forward step through them; the zoom and a collapsed phase are not.
   - **A bare `/project-planner` reopens the Gantt where this device left it** (the Sapphire Manager,
-    2026-10-21: Nik's "last-used tab per device" rule applied without an exception, so not put to him
+    2026-10-21: the operations manager's "last-used tab per device" rule applied without an exception, so not put to him
     again). The Gantt is one of P8's remembered tabs, and its project is kept beside it in this browser
     (`ee_project_planner_gantt:<user>`). The bare address is replaced, never pushed, by
     `/gantt/<that project>`, so Back leaves the planner. With no project stored, or one the server will
@@ -18717,7 +18820,7 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **The Lookahead, the Project Planner's new home tab** (P5 of the Planner UX redesign,
-  `docs/planner-ux-redesign.md` §4.2; Nik's D2 of 2026-10-21: "the screen a PM lands on").
+  `docs/planner-ux-redesign.md` §4.2; the operations manager's D2 of 2026-10-21: "the screen a PM lands on").
   - **What it shows.** Rows are projects, then their phases, then tasks. The next three weeks run
     across, starting on the site's first weekday (Sunday on production). The range picker offers 2, 3, 4
     or 6 weeks, and ‹ › step one week.
@@ -18771,7 +18874,7 @@ or items used or added". TASK-2026-02901.
   digests, Google Calendar event links) are **replaced**, never pushed, by their `/calendar/…`
   addresses, with the filters and any other query keys. Back from the new address goes where Back
   from the old one would have.
-- **Every tab, week and range is a history entry** (Nik's rule: never break Back/Forward). Collapsing
+- **Every tab, week and range is a history entry** (the operations manager's rule: never break Back/Forward). Collapsing
   a row and the Needs crew chip change nothing in the address.
 - The Project form's *Open in Project Planner* sends a project that starts later to the Lookahead on its
   start week, instead of the week view.
@@ -18791,7 +18894,7 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **Today, the phone view of the Project Planner** (P8 of the Planner UX redesign,
-  `docs/planner-ux-redesign.md` §4.4; Nik approved the redesign on 2026-10-21, D4: "Today + tomorrow
+  `docs/planner-ux-redesign.md` §4.4; the operations manager approved the redesign on 2026-10-21, D4: "Today + tomorrow
   list", "Today's route map", "Block my own time"). `/desk/project-planner/today/<date>` lists the
   signed-in person's stops for the day and the day after, in route order. Each stop shows its **leave-by
   and arrival times**, the site, what the work is ("Excavate basin · day 2/3", "Visit, 2h"), the address
@@ -18806,7 +18909,7 @@ or items used or added". TASK-2026-02901.
     ping say the same), `miles`, `weather`, `equipment`, `day_of` (the n-th of a multi-day task's working
     days) and `fountain_move`; the answer carries today's whole `route_payload` for the map, and the
     person's blocks and day notes. It writes nothing.
-  - **Landing** (Nik, 2026-10-21: "Use the spec's landing rule for P8: everyone lands on the tab they used
+  - **Landing** (the operations manager, 2026-10-21: "Use the spec's landing rule for P8: everyone lands on the tab they used
     last, or Today the first time", then "Remember the last-used tab per device: my phone keeps its own
     last tab (Today the first time) and my desktop keeps its own. Filters can stay per person."). A bare
     `/project-planner` opens **the tab this device last showed**: week, month, crew, heatmap or Today,
@@ -18827,7 +18930,7 @@ or items used or added". TASK-2026-02901.
     Back).
   - **Read-only.** The only write is the person's own block. A Fountain Move task (v1.703.0) shows a
     *Move* chip and stays the Maintenance Planner's to schedule. The "running late" / "can't make it"
-    buttons and the phone ICS feed are declined (Nik, 2026-10-21) and are not here.
+    buttons and the phone ICS feed are declined (the operations manager, 2026-10-21) and are not here.
   - **Miles.** Distances on Today are miles; routing still measures in km underneath, as the route view
     does.
 - Tests: `tests/test_planner_today.py` (bench-free: the arithmetic, `get_today` against the Phase 3B
@@ -18858,7 +18961,7 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **Moving a task moves the tasks that follow it, later or earlier** (P4 of the Planner UX redesign,
-  `docs/planner-ux-redesign.md`; Nik's D10 and D15 of 2026-10-21).
+  `docs/planner-ux-redesign.md`; the operations manager's D10 and D15 of 2026-10-21).
   - **What moves, and by how much.** A drag, a resize, a dialog's dates, *Next free day*, a booked
     suggestion and *Tap to move* now send `dependents=1` on `save_task` and `swap_crew`. The server
     moves every open, dated task that waits on the moved one, directly or through others. Each moves
@@ -18885,7 +18988,7 @@ or items used or added". TASK-2026-02901.
   - **Drafted followers warn.** Their new overbooking comes from one batch check for the lot and is
     shown as a warning. A draft never asks for a reason.
   - This replaces the "Shift N tasks that follow?" offer. `shift_successors` is still an endpoint.
-- **A Draft schedule drafts every write** (Nik's D8). The page now sends `draft="auto"` on
+- **A Draft schedule drafts every write** (the operations manager's D8). The page now sends `draft="auto"` on
   `save_task`, `add_crew`, `swap_crew` and `move_many`, unless *Hold all my changes* is on. The
   server drafts a task whose project schedule is Draft (blank counts as Draft) and saves the rest.
   `move_many` splits one batch between the two, and followers are drafted along.
@@ -18893,7 +18996,7 @@ or items used or added". TASK-2026-02901.
     published schedule, and a live save never reaches into a Draft one.
   - Quick add, duplicate, build out and the AI draft are drafted on a Draft schedule's project.
   - The planner now always reads with the drafts. Another scheduler's draft shows as "Draft ·
-    Clegg" (`drafted_by`), and `drafts.projects` counts the drafts per project, out-of-date ones
+    the project manager" (`drafted_by`), and `drafts.projects` counts the drafts per project, out-of-date ones
     included.
 - **A line per project with drafts in the strip under the toolbar.**
   - A Draft schedule's line offers *Publish…*. After a confirmation, it runs
@@ -18904,7 +19007,7 @@ or items used or added". TASK-2026-02901.
     *Discard*.
   - The project peek offers *Publish schedule…* and *Set baseline…* / *Reset baseline…*. A reset
     does a dry run first, then a confirmation that names how many tasks change.
-- **"Notify crew?"** (Nik's D11), on both planners. On a published schedule, a change to the dates
+- **"Notify crew?"** (the operations manager's D11), on both planners. On a published schedule, a change to the dates
   or crew of a task somebody is on asks once per gesture, however many tasks it moves. That includes
   the crews of the tasks that follow, on screen.
   - **Notify is the default** when the change touches today through the 14th day, counting the old
@@ -18919,11 +19022,11 @@ or items used or added". TASK-2026-02901.
     move asks once for all of its visits.
 
 ### Changed
-- **The board-wide switch is called "Hold all my changes" everywhere** (Nik, 2026-10-21). That is
+- **The board-wide switch is called "Hold all my changes" everywhere** (the operations manager, 2026-10-21). That is
   the menu, the strip ("Holding your changes: N not published yet") and the toast. "Draft" now
   means only a project's Draft schedule.
 - **Every active customer job is published on this deploy** (patch `publish_active_job_schedules`;
-  Nik, 2026-10-21: "Keep Draft/Published as designed; publish the 47 active Draft jobs before P4
+  the operations manager, 2026-10-21: "Keep Draft/Published as designed; publish the 47 active Draft jobs before P4
   merges"). P4 drafts every write to a Draft project, so this runs first, after P3's
   `mark_project_schedule_states`.
   - **The rule:** `status` Active, a customer job by the planner's own rule
@@ -18991,7 +19094,7 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **The Project Planner shows phase and crew work only** (P2 of the Planner UX redesign,
-  `docs/planner-ux-redesign.md` D6; Nik approved the redesign on 2026-10-21). A customer job carries
+  `docs/planner-ux-redesign.md` D6; the operations manager approved the redesign on 2026-10-21). A customer job carries
   about 40 template admin and billing tasks, all dated its first day, and they filled the week and the
   Unscheduled tray. `get_planner` now leaves out an open task unless it sits **under a phase group** (a
   group Task whose subject starts with a three-digit phase number, `planner_templates.phase_number`,
@@ -19026,12 +19129,12 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **Fountain Move jobs: a project can be a move, it gets a simple move template, and the Maintenance
-  Planner schedules it.** Nik, 2026-10-21: "the Maintenance planner also handles Fountain Moves" (first
+  Planner schedules it.** The operations manager, 2026-10-21: "the Maintenance planner also handles Fountain Moves" (first
   job: PRJ-00775, Michelle Ainge - 4 Pots Moved). `project_enhancements/fountain_move_jobs.py`.
   - **A move job is a Service project with the new Check *Fountain Move*** (`Project.custom_is_fountain_move`,
-    in the list's standard filters). Not a Project Type of its own, by Nik's choice, so Service reports and
+    in the list's standard filters). Not a Project Type of its own, by the operations manager's choice, so Service reports and
     KPIs keep counting moves, and the planners' customer-job set needed no change (Service is in it).
-  - **The Fountain Move template** (Project Template "Fountain Move", type Service), seeded once and Nik's
+  - **The Fountain Move template** (Project Template "Fountain Move", type Service), seeded once and the operations manager's
     to edit: *Confirm move date with customer* (office, 0 h), *Move day* (drain, disconnect, load,
     transport, set, reconnect, fill, startup test and walkthrough; 4 h for the crew, so 2 h each for the
     crew of 2; Outdoor, so the weather flags apply) and *Invoice the move* (office, 0 h).
@@ -19056,7 +19159,7 @@ or items used or added". TASK-2026-02901.
     (save, add or swap crew, drafts), the Overdue tray's *Reschedule* reports it as failed, and *move
     successors* skips it. Copy week still copies one (that makes new tasks, it moves nothing).
 - **Patches.** `seed_fountain_move_template` creates the template and its three template Tasks only when
-  no template of that name exists, in one savepoint. `make_prj_00775_a_move_job`, approved by Nik on
+  no template of that name exists, in one savepoint. `make_prj_00775_a_move_job`, approved by the operations manager on
   2026-10-21, makes PRJ-00775 the first move job: it creates the Fountain Move Custom Field from its
   fixture when missing (patches run before fixture sync); sets `project_type` Build -> Service, ticks the
   box and sets the template, with `db.set_value` so no Project hook re-runs; sets each of the project's 11
@@ -19069,7 +19172,7 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **Per-project schedule state and baseline for the Project Planner** (P3 of the Planner UX redesign,
-  `docs/planner-ux-redesign.md` §4.8; Nik's D5, D8 and D11 of 2026-10-21). This is the back end
+  `docs/planner-ux-redesign.md` §4.8; the operations manager's D5, D8 and D11 of 2026-10-21). This is the back end
   only. The page that calls it is P4, so nothing on screen changes yet.
   - **Fields.** On Project: `custom_schedule_status` (*Draft* / *Published*, default Draft),
     `custom_schedule_published_on` and `custom_baseline_set_on`, in a *Planner schedule* section on
@@ -19102,7 +19205,7 @@ or items used or added". TASK-2026-02901.
 
 ### Changed
 - **A Draft project's drafts are shared between schedulers.** Today a Planner Draft Change row
-  belongs to its author, so a schedule Nik drafts is invisible to Clegg. On a project whose
+  belongs to its author, so a schedule the operations manager drafts is invisible to the project manager. On a project whose
   schedule is still Draft, `_draft_rows` now also returns the other schedulers' rows (raw SQL after
   the role gate). The planner builds on them, so there is one row per task, and publishes them
   with the project. This is the one change to an existing path. It touches nothing until someone
@@ -19148,7 +19251,7 @@ or items used or added". TASK-2026-02901.
 
 ### Changed
 - **Planner toolbar v2: one bar with the same structure in both planners** (P1 of the planner UX
-  redesign, `docs/planner-ux-redesign.md`, approved by Nik on 2026-10-21 with "Approve as is"). The
+  redesign, `docs/planner-ux-redesign.md`, approved by the operations manager on 2026-10-21 with "Approve as is"). The
   four menus of v1.687.0 (Views, Display, Edit, Print) are now two: **+ Add ▾** and **More ▾**.
   Nothing was removed; every control moved to a place the spec's feature map names.
   - **+ Add ▾** holds *Quick add task…* (the double-click dialog, opened on today or the first day on
@@ -19184,7 +19287,7 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **Planner UX redesign proposal** (`docs/planner-ux-redesign.md`, R1 of the Planner UX rethink,
-  TASK-2026-02828/02829). Docs only; no code or behavior changes. Nik asked on 2026-10-21 for the
+  TASK-2026-02828/02829). Docs only; no code or behavior changes. The operations manager asked on 2026-10-21 for the
   Project and Maintenance Planners to "mimic behavior of other Construction Project Management
   tools". The proposal rests on three things: a read-only production usage audit, a benchmark of
   construction and field-service schedulers, and five rounds of his decisions.
@@ -19204,7 +19307,7 @@ or items used or added". TASK-2026-02901.
 
 ### Fixed
 - **The Project Planner opened to a blank page, toolbar only, for anyone whose saved Color by was
-  "person"** (seen live 2026-10-21, v1.699.0; only Nik had that setting on production). No calendar
+  "person"** (seen live 2026-10-21, v1.699.0; only the operations manager had that setting on production). No calendar
   and no `get_planner` request, and the console said `TypeError: Cannot read properties of null
   (reading 'resources')`. The v1.687.0 toolbar redesign builds the Display menu, Color by key
   included, from page state on every `tb_render`. In "person" mode the key lists
@@ -19222,7 +19325,7 @@ or items used or added". TASK-2026-02901.
 ## [1.699.0] - 2026-10-20
 
 ### Added
-- **Done on a Task completes the Task** (WI-081 follow-on; Nik, 2026-10-20: "when marking a Task as
+- **Done on a Task completes the Task** (WI-081 follow-on; the operations manager, 2026-10-20: "when marking a Task as
   Done it should also change the task's status to Completed, marked as completed on that day, and by
   the person marking it done"). Pressing Done on My Work or on the record's banner closes your
   assignment and sets the Task to Completed. `completed_on` is today and `completed_by` is you.
@@ -19233,7 +19336,7 @@ or items used or added". TASK-2026-02901.
   the Task Completed, today, by you." before you press Done, and the message after names the Task. A
   Task form left open with unsaved edits is told to reload, since a save would now fail on the stale
   copy (`api.my_work.complete`, `_task_to_complete`, `_complete_task`).
-  - **A Task ERPNext will not complete refuses the Done** (Nik's call, from three options). ERPNext's
+  - **A Task ERPNext will not complete refuses the Done** (the operations manager's call, from three options). ERPNext's
     `validate_status` will not complete a Task while one it depends on is anything but Completed or
     Cancelled. On production that was 59 of the 179 open Task assignments. My Work checks this first,
     so nothing changes and the message names the Task in the way: "Not marked done: TASK-1 depends on
@@ -19271,7 +19374,7 @@ or items used or added". TASK-2026-02901.
 
 ### Notes
 - **WI-081 (My Work) is complete.** Docs only; no code changes. All three phases are live (v1.696.0 to
-  v1.698.0), and Nik applied the backlog triage on production on 2026-10-20 as batch
+  v1.698.0), and the operations manager applied the backlog triage on production on 2026-10-20 as batch
   `triage-20261020-121428`. It closed 970 of 1,310 open ToDos (291 on finished records as Done; 288
   follow-ups for customers no longer prospects, 286 on Administrator, 104 untouched for 90 days and 1
   on a deleted record, all as Cancelled), and 340 are left open. No open ToDo is on Administrator. No
@@ -19283,7 +19386,7 @@ or items used or added". TASK-2026-02901.
 ## [1.698.0] - 2026-10-20
 
 ### Added
-- **My Work, Phase 3: teams and structure** (WI-081; Nik, 2026-10-20: "create the PR, merge, and begin
+- **My Work, Phase 3: teams and structure** (WI-081; the operations manager, 2026-10-20: "create the PR, merge, and begin
   phase 3").
   - **Team queues, on native pieces.** A team is a Role named "… Team". Production already has nine:
     Support (14 people), Production (13), Sales (9), Design (7), Finance (6), Operations (4), Executive
@@ -19292,8 +19395,8 @@ or items used or added". TASK-2026-02901.
     and every member gets a bell. Members see it on My Work's tab, renamed **Unclaimed & queues**, with
     a team chip, and the first to press Take it owns it. Nobody outside the team, other than a lead,
     sees or takes it. User Groups were passed over: production's eight are partial (Finance has one
-    member). The record's timeline says "Nik put this in the Sales queue" and "Ann took this from the
-    Sales queue" instead of Frappe's "Nik assigned Nik", which is what an assignee-less ToDo reads as
+    member). The record's timeline says "the operations manager put this in the Sales queue" and "Ann took this from the
+    Sales queue" instead of Frappe's "the operations manager assigned the operations manager", which is what an assignee-less ToDo reads as
     (`api.my_work.todo_queue_comment`, a ToDo `before_save`).
   - **The Team board** (`/desk/my-work/team`), for leads: System Manager, President, Executive Team,
     Operations Manager and Production Manager (`api.my_work.LEAD_ROLES`). It has a column per person
@@ -19335,7 +19438,7 @@ or items used or added". TASK-2026-02901.
 ## [1.697.0] - 2026-10-20
 
 ### Added
-- **My Work, Phase 2: assigning and alerts** (WI-081; Nik, 2026-10-20: "create the PR, merge, and then
+- **My Work, Phase 2: assigning and alerts** (WI-081; the operations manager, 2026-10-20: "create the PR, merge, and then
   begin phase 2"). What production showed decided two things before any code: the Morning Briefing
   reaches **two** people while 19 hold open assignments, and most assignees were getting **two emails
   per assignment** (231 from the "New ToDo Created" Notification and 78 from Frappe's own Assignment
@@ -19391,15 +19494,15 @@ or items used or added". TASK-2026-02901.
 ## [1.696.0] - 2026-10-20
 
 ### Added
-- **My Work: one place to see and act on what you have been assigned** (WI-081 Phase 1; Nik,
+- **My Work: one place to see and act on what you have been assigned** (WI-081 Phase 1; the operations manager,
   2026-10-20: "If I get assigned a task, I get a ToDo notification, which takes me to a weird doctype
   that links to the actual thing I've been assigned to, but that is buried on the bottom"). Built **on
-  top of Frappe's own assignments**, which Nik asked for by name: an assignment is still a ToDo made by
+  top of Frappe's own assignments**, which the operations manager asked for by name: an assignment is still a ToDo made by
   the sidebar's Assign To, an Assignment Rule, the crew mirrors, Triton or the AI follow-up tool, and
   every one of them shows up here unchanged. Nothing is stored anywhere else.
   - **The My Work page** (`/desk/my-work`, `task_enhancements/page/my_work`). Three tabs: Assigned to
     me, Assigned by me (with Nudge and Take back) and **Unclaimed**. Each row leads with the *record* —
-    "Smith Residence rebuild · Opportunity · Amount $48,000 · From James" — and what was asked, not
+    "Smith Residence rebuild · Opportunity · Amount $48,000 · From the CEO" — and what was asked, not
     "Assignment for Opportunity CRM-OPP-2026-00187". Rows sit in Overdue, Today, No due date, This week
     and Later, and each has Done (with an optional note that goes on the record's timeline and to the
     assigner), Snooze, Reassign, Reply and Take it, as forms inside the row rather than dialogs. Drag a
@@ -19473,7 +19576,7 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **A new record made from a grid keeps what was typed** (ER-2026-520743, TASK-2026-02052 and
-  02053; Nik, 2026-10-14: "Desk form now + P8.2", meaning the guided Purchase Order flow will do
+  02053; the operations manager, 2026-10-14: "Desk form now + P8.2", meaning the guided Purchase Order flow will do
   the same for its own lines later).
   - **"Add multiple" → "Create a new Item" opens the Item with the search text as its code**, and
     once it is saved from Quick Entry it is added to the grid, asking for the quantity the way picking
@@ -19514,8 +19617,8 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **The guided Item flow can suggest a new item's code family and its POL-0602 name from a plain
-  description (ER-2026-1320546).** Parker Bailey (purchasing): "An AI assisted way to create new item
-  codes for items that don't have codes." Nik, 2026-10-14 (on TASK-2026-02790): an AI *suggest* step
+  description (ER-2026-1320546).** The purchasing agent: "An AI assisted way to create new item
+  codes for items that don't have codes." The operations manager, 2026-10-14 (on TASK-2026-02790): an AI *suggest* step
   on top of form kit P8.1's rule-based guided Item flow. The AI does not replace the rules. On a new
   Item, above the code helper, a *Describe it* card takes what the item is in plain words, an optional
   vendor part number and an optional photo. It answers with one row per field, each with a short
@@ -19712,7 +19815,7 @@ or items used or added". TASK-2026-02901.
 - **The guided Item flow puts the item on the bin it saves, not only as its default.** v1.683.0's
   stock step (`api.item_flow.save_stock`) recorded the bin only as the Item Default's
   `default_warehouse`. Since v1.689.0, an item is assigned to a bin by an enabled Putaway Rule,
-  per Nik's 2026-10-14 decision.
+  per the operations manager's 2026-10-14 decision.
   - Before this change, Stock Scan's bin list showed such an item only as the default
     (`is_default`), not as `assigned`.
   - A new item with no stock there yet dropped off the bin as soon as its default changed.
@@ -19984,7 +20087,7 @@ or items used or added". TASK-2026-02901.
 ## [1.688.0] - 2026-10-14
 
 ### Added
-- **The Opportunity board has Closed Won and Lost columns.** Nik, 2026-10-14: "I don't see a Closed
+- **The Opportunity board has Closed Won and Lost columns.** The operations manager, 2026-10-14: "I don't see a Closed
   Won column or Lost column. Put Lost last and On Hold second to last." The columns now run: the open
   stages, Closed Won, On Hold, Lost (`opportunity_board._stages`; the move panel lists them in the
   same order).
@@ -20014,10 +20117,10 @@ or items used or added". TASK-2026-02901.
 
 ### Changed
 - **Every board column is the same width, and the board scrolls sideways when they do not fit.**
-  Nik: "Make the Kanban columns uniform width, and scroll horizontally if not all columns fit on the
+  The operations manager: "Make the Kanban columns uniform width, and scroll horizontally if not all columns fit on the
   page." Columns are `minmax(280px, 1fr)` each (`--ob-col-min`). A folded On Hold no longer takes a
   narrow column of its own (the per-column `--ob-template` is gone).
-- **The board no longer makes the page as long as its longest column.** Nik: "we see every
+- **The board no longer makes the page as long as its longest column.** The operations manager: "we see every
   Opportunity so the scrolling is way long." Every column used to stretch to the tallest: 3,989px
   on prod, with the sideways scrollbar at the very bottom of the page.
   - On a wide screen the board now sits in a box the height of the screen under the sticky page
@@ -20041,7 +20144,7 @@ or items used or added". TASK-2026-02901.
 
 ### Changed
 
-- **Planner toolbar redesign** (Project Planner and Maintenance Planner, picked by Nik from a
+- **Planner toolbar redesign** (Project Planner and Maintenance Planner, picked by the operations manager from a
   mockup). Every phase had appended its own buttons to the bar, so it had become one long flat
   row. It is still one bar, made shorter by four menus, **Views ▾**, **Display ▾**, **Edit ▾** and
   **Print ▾**, from a new planner-kit module, `planner_kit/toolbar.js`.
@@ -20139,7 +20242,7 @@ or items used or added". TASK-2026-02901.
 ### Changed
 - **The guided page's Notes list reads every notes store a DocType has, not only ERPNext's CRM
   Notes.** Notes and Comments are separate stores, and some DocTypes keep notes in more than one
-  place. Nik, 2026-10-14: "just include both where appropriate". `record_notes` now finds the stores
+  place. The operations manager, 2026-10-14: "just include both where appropriate". `record_notes` now finds the stores
   from the DocType's meta (`_note_sources`):
   - a table of CRM Note (Opportunity, Lead, Prospect);
   - a table of Project Notes (Project's imported history, `custom_comments_table`, 283 rows on prod,
@@ -20162,7 +20265,7 @@ or items used or added". TASK-2026-02901.
 ## [1.686.0] - 2026-10-14
 
 ### Added
-- **The Desk form's record tools are on the guided page and the board's side panel.** Nik,
+- **The Desk form's record tools are on the guided page and the board's side panel.** The operations manager,
   2026-10-14: "We shouldn't have lost any fidelity or information on any of the UI/UX changes."
   The guided page is the default way an Opportunity opens, and it had none of the form's sidebar,
   timeline, dashboard or toolbar: files are attached to 169 Opportunities (11 this month), and the
@@ -20243,7 +20346,7 @@ or items used or added". TASK-2026-02901.
 
 ### Fixed
 - **The guided page's inputs are the Desk form's again: the same choices, the same required
-  marks, the same labels, and Ctrl+S saves.** Nik, 2026-10-14: "We shouldn't have lost any
+  marks, the same labels, and Ctrl+S saves.** The operations manager, 2026-10-14: "We shouldn't have lost any
   fidelity or information on any of the UI/UX changes, and the inputs should be the same." The
   guided page (the default way every Opportunity opens since v1.644.0) and the board's side panel
   draw a step in a `frappe.ui.FieldGroup`, which has no `frm`. Everything the form's scripts do
@@ -20346,13 +20449,13 @@ or items used or added". TASK-2026-02901.
 ## [1.684.0] - 2026-10-14
 
 ### Added
-- **A saved record on the guided page is laid out the way each person chooses** (Nik, 2026-10-14:
+- **A saved record on the guided page is laid out the way each person chooses** (the operations manager, 2026-10-14:
   "once a document has been created via the flow, the presentation could be better ... Let's make
   it somewhat flexible and customizable by the user and their preferences"). A **View** button (a
   gear) in a saved record's band opens the settings, applied as they change, with *Reset to
   defaults*. A new record's setup flow is unchanged, and so is the rest of the walk its step 1
   starts, until the person leaves the record. Settings, per DocType, first value the default:
-  - **Layout**: *One page* (Nik's default: "all sections on one page, but leave the ability for tabs
+  - **Layout**: *One page* (the operations manager's default: "all sections on one page, but leave the ability for tabs
     to be used and visible"; every step a section under its Desk tab, the tab bar a sticky jump menu
     with scroll-spy, sections collapse), *Tabs* (one tab at a time; a tab is a route, so Back and
     Forward walk the tabs and Next/Back move between them), *Step by step* (the setup flow's page).
@@ -20387,7 +20490,7 @@ or items used or added". TASK-2026-02901.
   refused, and read on it is checked. One person's choices never change anyone else's page.
 
 ### Changed
-- **The guided page's fields, tightened, in every layout and in the board's side panel** (Nik's
+- **The guided page's fields, tightened, in every layout and in the board's side panel** (the operations manager's
   review of the Events schedule step, 2026-10-14: "the layouts and such need to be tightened up").
   The (i) stays on its label's line, so the inputs of a row start level (it wrapped alone under
   two of four labels); a form's columns wrap at about 240px (four on a wide stage, two on a medium
@@ -20441,7 +20544,7 @@ Form kit P8.1 (TASK-2026-02790, under P8 "Procurement flows"): **a guided Item f
 add a part named the POL-0602 way, with its supplier, last price, bin, reorder rule and bin label,
 from a phone or a desk, without opening the Item form; a fixed-asset item lands with its Asset, so
 the two never come apart (the inline Item the old Asset form offered vanished from its own field,
-ER-2026-420503). **It is not where an Item opens.** Parker and Clegg use the Item form daily and
+ER-2026-420503). **It is not where an Item opens.** The purchasing agent and the project manager use the Item form daily and
 nobody has reviewed this flow yet, so an Item still opens in its form; the flow is reached from the
 form's new *Guided* button, the guided page's start screen, or `/desk/guided-entry/Item/new`.
 
@@ -20748,7 +20851,7 @@ form's new *Guided* button, the guided page's start screen, or `/desk/guided-ent
   - every render added another `document.body` click listener, and these stacked up.
   It is now on sf_kit (panels, chips, ticket), uses the `--sf-*` status tokens instead of its
   gradients, and reloads when you come back to the workspace.
-  - **This replaces a block Nik built and edited by hand on the site** (25 Version rows, last
+  - **This replaces a block the operations manager built and edited by hand on the site** (25 Version rows, last
     edited 2026-02-07), so it needs his sign-off. The repo holds a rewrite, not the old code
     (the repo is public). The old version stays recoverable from the block's Version history:
     the seeder writes with `db.set_value`, which adds no Version rows and removes none.
@@ -20970,7 +21073,7 @@ byte-for-byte what it was, and a test now pins each one by SHA-256.
 
 ### Fixed
 - **An Opportunity's notes and comments are back on the guided page, and on the board's side
-  panel.** Nik, 2026-10-14: "I can't see comments which are extremely important." Since v1.644.0
+  panel.** The operations manager, 2026-10-14: "I can't see comments which are extremely important." Since v1.644.0
   the guided page has been the default way to open an Opportunity. It replaced the Desk form, and
   with it the form's Notes tab and timeline, where a deal's history lives. Both now sit under the
   steps, on every step, for any saved record:
@@ -20987,7 +21090,7 @@ byte-for-byte what it was, and a test now pins each one by SHA-256.
   - **Comments:** the Desk's own Comments App (`public/js/comments.js`), mounted with a stand-in
     `frm` that carries only what it reads (`doc.doctype`, `doc.name` and the wrapper). It reads and
     writes the same native Comment rows as the form's timeline.
-- **The same goes for every DocType given a guided view, now and later** (Nik: "We need the
+- **The same goes for every DocType given a guided view, now and later** (the operations manager: "We need the
   comments visible for every doctype we are making the views for now and in the future"). It all
   lives in the shared record editor, and whether a DocType has notes is read from its meta, never
   its name. `tests/test_guided_entry.py TestTheCommentsAreShown` fails if the editor singles a
@@ -21000,7 +21103,7 @@ byte-for-byte what it was, and a test now pins each one by SHA-256.
 ### Fixed
 - **The Lead Source field can be picked again** on Lead, Opportunity and Customer, and in the
   guided Opportunity flow. Picking one failed with "Insufficient Permission for Lead Source",
-  System Managers included (Nik, 2026-10-14).
+  System Managers included (the operations manager, 2026-10-14).
   - **Cause:** the port of 17 DB-only DocTypes into the app (2026-06-09) declared `Lead Source`
     a **child table** (`istable: 1`, no permissions), although its 24 records were always
     standalone, with no parent. A child table has no permissions of its own, so frappe refuses
@@ -21202,7 +21305,7 @@ account, and re-suggested when the account changes. The server half (the block r
   - **A pick replaces, a screen pushes.** Picking a filter rewrites the entry on screen in place
     (`write_filter_url`, `history.replaceState`, each page's one history write). A filter is not a
     screen. A push per pick would make Back step through every select change before it reached the
-    week before, and Nik's rule is one entry per screen. Because the entry keeps saying what it
+    week before, and the operations manager's rule is one entry per screen. Because the entry keeps saying what it
     shows, Back onto it, a reload and a copied link all show it again. A week, month, view, heatmap,
     My week or a person's route is a screen. It moves by `set_route` as before, now carrying the
     filters (`filter_options`), so Back and Forward walk the screens, each with the filters it had.
@@ -21282,7 +21385,7 @@ account, and re-suggested when the account changes. The server half (the block r
 Form kit P4.4 part 2, P6.6 and P6.7 (ERPNext TASK-2026-02762, -02780, -02781): **the side panel**,
 and on the Opportunity board **tap to edit, required fields on a drop, quick add and bulk
 actions**. Still out of scope: P6.10, retiring the stock Kanban's patches and the list's redirect,
-which waits for Nik's sign-off on the board.
+which waits for the operations manager's sign-off on the board.
 
 ### Added
 
@@ -21658,7 +21761,7 @@ No UI changes: the Party entry component is next, once the side panel (P4.4) has
   - On production on 2026-10-14, 9 Opportunities had the two fields set to different contacts. The
     plan counted 8 on 2026-10-13. Another 20 had only the hidden field set and 11 only the visible
     one.
-  - **Nothing is fixed yet.** As with the normalization cleanup, Nik approves this list first. The
+  - **Nothing is fixed yet.** As with the normalization cleanup, the operations manager approves this list first. The
     fix will then ship as a patch that runs the same rule.
 
 ### Not changed, on purpose
@@ -21917,7 +22020,7 @@ Still out of scope:
 
 - **P6.6:** the side panel.
 - **P6.7:** quick add and bulk.
-- **P6.10:** retiring the stock Kanban's patches and the list's redirect, which waits for Nik's
+- **P6.10:** retiring the stock Kanban's patches and the list's redirect, which waits for the operations manager's
   sign-off on the board. The Kanban, its patches and the redirect are untouched.
 
 ### Added
@@ -22548,7 +22651,7 @@ User, Sales Manager, System Manager.
   Service and Events, then Products and Delivery, then any other stream, then "No value stream".
   - A deal with several streams appears in each of its rows, marked "Also in …".
   - Each row's total counts the deal in full. The column heads and the overall total count it once
-    (Nik, 2026-10-13), so they match the plain board's.
+    (the operations manager, 2026-10-13), so they match the plain board's.
 - **The forecast strip** (P6.5). For each stage it shows the deals, their value, and their value
   weighted by each deal's own `probability`, which is P5.5's stage default or Sales' override.
   - On Hold is left out of the weighted figure and shows "Not forecast".
@@ -22579,7 +22682,7 @@ User, Sales Manager, System Manager.
   - Checked at 390px: nothing is wider than the screen, and every button is at least 44px.
 - **History.** Every view is a route: the layout, the phone's stage tab, and the move panel
   (`…/move/<name>`). The panel is pushed over the view it opened from, so Back closes it before it
-  changes the view (Nik's rule: never break Back/Forward).
+  changes the view (the operations manager's rule: never break Back/Forward).
 - **`get_board`**, a new whitelisted GET endpoint, sends the open deals with exactly what the cards,
   rows and strip read.
   - It reads through `frappe.get_list`, so the caller's own permissions apply. The TV board reads
@@ -22896,7 +22999,7 @@ Shortcuts asks the server nothing and has no panel to convert.
 
 ## [1.648.0] - 2026-10-13
 
-Form kit P4.7 (TASK-2026-02765): **the guided page keeps working when the signal drops.** Nik asked for forms that work offline (2026-10-13), because field staff lose signal on sites. This covers the page being open when the signal goes. Opening ERPNext from cold with no connection is the P4.8 spike, written up in `docs/offline-cold-start-spike.md` for Nik to decide on.
+Form kit P4.7 (TASK-2026-02765): **the guided page keeps working when the signal drops.** The operations manager asked for forms that work offline (2026-10-13), because field staff lose signal on sites. This covers the page being open when the signal goes. Opening ERPNext from cold with no connection is the P4.8 spike, written up in `docs/offline-cold-start-spike.md` for the operations manager to decide on.
 
 ### Added
 
@@ -23113,7 +23216,7 @@ when a server call failed now show `sf_kit`'s states. Step 3 moves pages onto th
 ## [1.644.0] - 2026-10-13
 
 Form kit P5.2 and P4.5 (TASK-2026-02742): **the guided page is where an Opportunity opens, new or
-existing,** and it now does what the form's own scripts did. Nik, 2026-10-13: "I want these guided
+existing,** and it now does what the form's own scripts did. The operations manager, 2026-10-13: "I want these guided
 setups to be the default for new and existing documents of the DocTypes we are making guided
 setups for." Before this, the only way in was a *Guided* button on a saved Opportunity, which on a
 phone sits in the form's ⋯ menu.
@@ -23291,17 +23394,17 @@ tokens, and the on-screen check the polling blocks use exists once.
 - **Opening the Opportunity Kanban board re-sent the Closed Won hand-off email** (reported 2026-10-13:
   "I keep getting this email over and over"). CRM-OPP-2026-00178, *NACE - Primal at Natural History
   Museum 11/5/26*, sent "Email Team on Opportunity Won" to the operations, billing, production and
-  sales inboxes 25 times: once when Brian won it on 10-12, then 24 more times on 10-13.
+  sales inboxes 25 times: once when the account executive won it on 10-12, then 24 more times on 10-13.
   - **What prod showed.** Each extra email sits behind a pair of saves 90–210 ms apart, Closed Won →
     Needs Analysis → Closed Won, by whoever had the **Opportunity Kanban board** open at that second
-    (Route History, and three of the board's own Version rows in the same seconds). Brian's five pairs
-    came at 07:56–07:58 and Nik's nineteen from 08:35 into the evening. The second save of each pair is a real
+    (Route History, and three of the board's own Version rows in the same seconds). The account executive's five pairs
+    came at 07:56–07:58 and the operations manager's nineteen from 08:35 into the evening. The second save of each pair is a real
     status change into Closed Won, so the Value Change notification fired every time.
   - **The cause is frappe v16.50.0's board.** On every open, `init()` calls `update_order` with each
     column's card list, and the server runs `frappe.set_value` on every card listed under a column
     that is not its stored value. Up to 16.49 the client built those lists from the cards on screen,
     so the write never fired. 16.50.0 builds them from the board's **saved** order, which only a drag
-    rewrites. Brian moved 00178 Needs Analysis → Negotiation/Review → Closed Won **on the form** on
+    rewrites. The account executive moved 00178 Needs Analysis → Negotiation/Review → Closed Won **on the form** on
     10-12, so the saved order still listed it under Needs Analysis. Every board open after that
     listed it twice. The server saved it into Needs Analysis, then back into Closed Won (the column
     listed last wins), then re-saved both lists with the duplicate still in them. So it never cleared.
@@ -23386,7 +23489,7 @@ Address rows two imports left behind. Approved 2026-10-13.
 
 ### Changed
 
-- **The Guided Entry page no longer shows Series** (Nik, 2026-10-13: "it doesn't change").
+- **The Guided Entry page no longer shows Series** (the operations manager, 2026-10-13: "it doesn't change").
   - The Opportunity has one naming series, and it is fixed once the deal exists, so on every step
     it was a field nobody could change.
   - It is now in the flow's `skip_fields` (`form_kit/config/opportunity.py`). A deal created from
@@ -23447,7 +23550,7 @@ unchanged until P5.2.
   - Phones, emails, websites and numbers get the right `inputmode` for the phone's keyboard.
   - The Customer Requests and Deliverables tables, and any table with a single text column, are a
     list of text boxes with Add, Remove and Move up/down, instead of a grid.
-- **Field help as Nik chose it:** each field's hint is always visible under it. Its (i) opens the
+- **Field help as the operations manager chose it:** each field's hint is always visible under it. Its (i) opens the
   longer explanation inline, with *Learn more* when the article exists. `field_description_icons.js`
   gains one narrow opt-out (`df.ee_desc_inline`), which only this page sets, so the Desk's ⓘ tooltips
   elsewhere are unchanged.
@@ -23564,7 +23667,7 @@ follow it.
 
 ## [1.633.0] - 2026-10-13
 
-Two follow-ups from Nik's Opportunity field review (2026-10-13, TASK-2026-02771) that change behavior, so they
+Two follow-ups from the operations manager's Opportunity field review (2026-10-13, TASK-2026-02771) that change behavior, so they
 ship on their own.
 
 ### Added
@@ -23650,7 +23753,7 @@ requirements for its quiet path, all met here.
 
 ## [1.631.0] - 2026-10-13
 
-Form kit P4.3 and P5.4 (TASK-2026-02761, 02771): field help, and the Opportunity's help text as Nik reviewed
+Form kit P4.3 and P5.4 (TASK-2026-02761, 02771): field help, and the Opportunity's help text as the operations manager reviewed
 it. He approved all 86 fields and 13 step introductions on the review page on 2026-10-13, and his answers to
 the review's questions change the form too.
 
@@ -23660,9 +23763,9 @@ the review's questions change the form too.
   `form_kit/field_help.py`.
   - Each field has a short `hint` (always visible under the field) and a longer `help` (behind the
     ⓘ). The file also names the Knowledge Article the *Learn more* links open.
-  - This follows Nik's 2026-10-13 decision: help text lives in the repo and changes by PR, with no
+  - This follows the operations manager's 2026-10-13 decision: help text lives in the repo and changes by PR, with no
     Desk-editable Field Help.
-- **The Opportunity's help text: 77 fields, each with a hint and an explanation.** That is the 76 from Nik's
+- **The Opportunity's help text: 77 fields, each with a hint and an explanation.** That is the 76 from the operations manager's
   review plus v1.629.0's Historical flag, whose text was agreed with that PR.
   - Before this, 32 of the 86 fields the flow shows had any description at all.
   - The text was drafted from `docs/opportunity-field-guide.md`, the form scripts and the server
@@ -23710,7 +23813,7 @@ the review's questions change the form too.
 
 ## [1.629.0] - 2026-10-13
 
-Historical Opportunities (WI-024, TASK-2026-00917). Nik, 2026-10-13: the Closed-Won-but-no-project
+Historical Opportunities (WI-024, TASK-2026-00917). The operations manager, 2026-10-13: the Closed-Won-but-no-project
 warnings should stop for deals from before ERPNext, "Julyish of 2025 or older", unless someone has
 worked them recently, and those deals should be left out of the KPIs. On prod that day 190 old won
 deals had no project, against 10 newer ones that are real follow-ups. While measuring it, twelve
@@ -23795,7 +23898,7 @@ deals turned out to carry a won date nobody entered, 06-30-2026.
 - **Chemicals bill per dose, as a whole container, or not at all, chosen when a visit is approved.**
   - **Why.** Since v1.594.0 a visit records chemicals as the technician counts them ("1 cap full",
     "2 tablets"). Both invoice builders still billed `qty` of the item at its selling price, so a cap of
-    acid billed a bottle. Nik, 2026-10-13: it "depends on the agreement and such of the items as
+    acid billed a bottle. The operations manager, 2026-10-13: it "depends on the agreement and such of the items as
     sometimes a full bottle needs to be billed because we can't use it after it cures or something, so
     it's entirely situational". He chose to decide at visit approval.
   - **On the Visit Review page.** A visit with chemicals shows **Chemicals to bill**: each chemical, what
@@ -23846,7 +23949,7 @@ deals turned out to carry a won date nobody entered, 06-30-2026.
 ## [1.627.0] - 2026-10-13
 
 Form kit P5.5 (TASK-2026-02772): a default forecast probability for each Opportunity stage, which Sales
-can override per deal. These are Nik's numbers of 2026-10-13: Qualification 10%, Needs Analysis 25%,
+can override per deal. These are the operations manager's numbers of 2026-10-13: Qualification 10%, Needs Analysis 25%,
 Proposal/Price Quote 50%, Negotiation/Review 75%.
 
 ### Added
@@ -23946,7 +24049,7 @@ top of it (boundary agreed with the form-kit session on 2026-10-13).
 
 ## [1.625.1] - 2026-10-13
 
-Opportunity form and guided-flow config. These are item 2 of Nik's 2026-10-13 decisions on TASK-2026-02742.
+Opportunity form and guided-flow config. These are item 2 of the operations manager's 2026-10-13 decisions on TASK-2026-02742.
 
 ### Fixed
 
@@ -23970,17 +24073,17 @@ Opportunity form and guided-flow config. These are item 2 of Nik's 2026-10-13 de
 
 ### Changed
 
-- **The guided flow no longer shows Scope Contributors.** Nik, 2026-10-13: Primary Contact and the
+- **The guided flow no longer shows Scope Contributors.** The operations manager, 2026-10-13: Primary Contact and the
   general scope description are shown although the form hides them; Contributors stays hidden in
   both places. `show_hidden` is updated, and the test pins both.
-- The Lost stage's completeness list is the Qualification basics plus a lost reason, as Nik confirmed
+- The Lost stage's completeness list is the Qualification basics plus a lost reason, as the operations manager confirmed
   (7 items). It is unchanged in behavior; now cited in the config and pinned by its total in the test.
 
 ## [1.625.0] - 2026-10-13
 
 ### Added
 
-- **Billing seasons for recurring maintenance billing.** Nik, 2026-10-13: "add the season limit to recurring
+- **Billing seasons for recurring maintenance billing.** The operations manager, 2026-10-13: "add the season limit to recurring
   billing". The recurring-billing job billed a Monthly contract's base fee every month of the year. Valley
   Fair Mall's agreement ("service starts May 1st through September 30th, billed monthly", $7,920) and Day
   Dairy's ($1,330) would have been billed through the winter. Valley Fair's first period, 9 September to
@@ -24029,7 +24132,7 @@ Opportunity form and guided-flow config. These are item 2 of Nik's 2026-10-13 de
 ## [1.624.0] - 2026-10-13
 
 Form kit P2-C, part two (TASK-2026-02752): what replaces typing the fields, and fixes for the values
-the cleanup could not read. Both follow Nik's decisions of 2026-10-13, recorded on TASK-2026-02742.
+the cleanup could not read. Both follow the operations manager's decisions of 2026-10-13, recorded on TASK-2026-02742.
 
 ### Added
 
@@ -24084,7 +24187,7 @@ the cleanup could not read. Both follow Nik's decisions of 2026-10-13, recorded 
 
 ## [1.623.0] - 2026-10-13
 
-Custom pages, step 1 of 7 (TASK-2026-02802, step S1 = TASK-2026-02803). Nik picked the scope on
+Custom pages, step 1 of 7 (TASK-2026-02802, step S1 = TASK-2026-02803). The operations manager picked the scope on
 2026-10-13 from two rounds of questions built from three read-only audits of the 29 Desk pages, the
 workspaces, the dashboard blocks and the www pages, coordinated with the form-kit and
 maintenance-agreement sessions working in the repo the same day. Step 1 is the set of fixes that needs
@@ -24204,7 +24307,7 @@ the page is P4-B.
   Frappe module. `form_kit/README.md` gives the payload shapes.
   - **`steps.flow_steps`** reads the meta the way the Desk lays the form out (tabs, sections) and
     turns it into steps using a per-DocType config in code.
-    - Every field the form shows stays in the flow: Nik chose "keep showing everything". A section
+    - Every field the form shows stays in the flow: the operations manager chose "keep showing everything". A section
       no step claims becomes a step of its own, so a field added later appears with no code change.
     - `tests/test_form_kit.py` compares the flow with the form field by field.
   - **Permissions per field are the Desk's own.**
@@ -24242,7 +24345,7 @@ the page is P4-B.
 
 ## [1.621.0] - 2026-10-13
 
-Form kit P2-C, part one: the one-time cleanup of stored contact values (TASK-2026-02752). Nik approved
+Form kit P2-C, part one: the one-time cleanup of stored contact values (TASK-2026-02752). The operations manager approved
 it from the Data Normalization Preview report on 2026-10-13 with no exceptions (TASK-2026-02751).
 
 ### Added
@@ -24251,7 +24354,7 @@ it from the Data Normalization Preview report on 2026-10-13 with no exceptions (
   parts and names stored before v1.618.0 began normalizing on save, so a phone already on file reads
   `+18015550100` like a new one. The logic is `utils/normalize_cleanup.py`; the patch only runs it.
   - **It writes exactly the report's *Will change* rows.** Its plan is the report's own `collect()`,
-    now able to return each row's write target (`targets=True`, never sent to the browser), so what Nik
+    now able to return each row's write target (`targets=True`, never sent to the browser), so what the operations manager
     approved is what runs.
   - **It leaves alone:**
     - the 84 *Can't normalize* values (test numbers, international numbers without a +, text in phone
@@ -24283,7 +24386,7 @@ it from the Data Normalization Preview report on 2026-10-13 with no exceptions (
 
 ## [1.620.0] - 2026-10-13
 
-Two of the follow-ups Nik picked from the custom-pages brainstorm (2026-10-13), after v1.619.0 made
+Two of the follow-ups the operations manager picked from the custom-pages brainstorm (2026-10-13), after v1.619.0 made
 the visit form match the maintenance agreement.
 
 ### Added
@@ -24351,7 +24454,7 @@ v1.619.0 because they touch the same files.
 
 ## [1.619.0] - 2026-10-13
 
-The visit form matches the maintenance agreement. Nik, 2026-10-13, after Valley Fair Mall's and
+The visit form matches the maintenance agreement. The operations manager, 2026-10-13, after Valley Fair Mall's and
 Village at Day Dairy's agreements were brought into ERPNext (SF-MAINT-2026-0010 and -0018): "update the
 maintenance visit wizards and such so they'll match what's covered in the contract". Most of that was
 data (below). Two things a visit template could not say were code.
@@ -24394,7 +24497,7 @@ data (below). Two things a visit template could not say were code.
     is not re-read.
 - `tests/test_visit_agreement_match.py` (bench-free, own CI step) covers both.
 
-### Changed (production data, AI Pending Actions confirmed by Nik)
+### Changed (production data, AI Pending Actions confirmed by the operations manager)
 
 New reusable sections follow the agreement's numbering:
 - **Standard Service - Cleaning** and **Standard Service - Inspection** (2.1, the standard visit);
@@ -24430,7 +24533,7 @@ scope:
 Form kit **P2-B** (ERPNext TASK-2026-02749; parent TASK-2026-02746). From this release on, every new or
 edited phone, email, website and address part in a registered field is **stored the one way**. The Desk
 **shows** phones the way people read them, so nobody sees a raw `+18015550100` in a form, a list or a
-report. Existing values change only when their record is next saved. The bulk cleanup is P2-C, after Nik
+report. Existing values change only when their record is next saved. The bulk cleanup is P2-C, after the operations manager
 approves the Data Normalization Preview (TASK-2026-02751).
 
 ### Added
@@ -24522,7 +24625,7 @@ The rest of the audit found nothing that breaks:
 
 ## [1.617.0] - 2026-10-13
 
-Form kit **P2-A** (ERPNext TASK-2026-02746; P2.1 02747, P2.2 02748, P2.4 02750). Nik, 2026-10-13: "let's
+Form kit **P2-A** (ERPNext TASK-2026-02746; P2.1 02747, P2.2 02748, P2.4 02750). The operations manager, 2026-10-13: "let's
 make scripts or something to normalize phone entry and email entry and website entry and other bits of
 information. Dates and times too", so that forms, reports and print collect and show the same information
 the same way. Prod shows why. Of the 827 Contact mobiles that are set, 563 read `801-555-0100`, 194
@@ -24531,7 +24634,7 @@ format was cleaning that up on its own: `print_style` had a phone formatter, cal
 party matching a third. This release adds the rules and the dry run. **No stored value changes yet**
 except the Desk's two format settings:
 - P2-B normalizes on save, together with the Desk display, so nobody sees a raw `+1801…` in a form.
-- P2-C is the cleanup, after Nik approves the report (TASK-2026-02751).
+- P2-C is the cleanup, after the operations manager approves the report (TASK-2026-02751).
 
 ### Added
 
@@ -24570,9 +24673,9 @@ except the Desk's two format settings:
     listed.
   - It runs one query per doctype. Identifiers come only from the registry. A missing table or
     column is skipped.
-  - **This is the list Nik approves the cleanup from (TASK-2026-02751).**
+  - **This is the list the operations manager approves the cleanup from (TASK-2026-02751).**
 - **The Desk moves to `10/14/2026` dates and `14:00` times** (`patches/set_desk_date_and_time_format`).
-  Nik chose `mm/dd/yyyy` with the seconds dropped. Desk times stay 24-hour, because Frappe v16 offers
+  The operations manager chose `mm/dd/yyyy` with the seconds dropped. Desk times stay 24-hour, because Frappe v16 offers
   only `HH:mm:ss` and `HH:mm`.
   - **It writes two places.** The patch writes the System Settings Single **and** the global default,
     because the boot payload the Desk reads comes from `tabDefaultValue`, not the Single; writing only
@@ -24587,7 +24690,7 @@ except the Desk's two format settings:
   (`utils/date_display.py`), giving `10/14/2026 2:00 PM` whatever the Desk's format is. No existing
   format calls them yet.
 - **Start/end dates out of order warn once and never block** (`utils/date_pairs.py`, a `validate` hook).
-  It is the same rule as the planners, and Nik chose it.
+  It is the same rule as the planners, and the operations manager chose it.
   - **Covered:** Opportunity and Project (requested start/end, and the delivery → setup → event →
     take-down schedule); Lead's rental window; Task's planner start/end; Sapphire Maintenance
     Contract; Training Batch; Project Contract (rental window, and mobilization → substantial → final
@@ -24626,7 +24729,7 @@ as is. The Events schedule genuinely uses its times. Details are on TASK-2026-02
 ### Added
 
 - **App design tokens: the Sapphire Fountains Design System for the Desk's own screens** (form kit P1;
-  ERPNext TASK-2026-02742, P1.1 02744 and P1.2 02745). Nik, 2026-10-13, planning one form-filling kit for
+  ERPNext TASK-2026-02742, P1.1 02744 and P1.2 02745). The operations manager, 2026-10-13, planning one form-filling kit for
   Opportunity and then many doctypes: "Use the Sapphire Fountains Design System to help with UI colors and
   such", a navy head band over a light body, "and make it theme aware". Print and email already had their
   translations of the system ([print-design-system.md](docs/print-design-system.md),
@@ -24648,11 +24751,11 @@ as is. The Events schedule genuinely uses its times. Details are on TASK-2026-02
     FormField notes ask for 3:1), and the 2016 guide's red and yellow as status fills, as print uses them;
   - **Lato, the brand's body face, is vendored.** `public/fonts/lato_regular.woff2` (400) and
     `lato_bold.woff2` (700) are Google Fonts' Lato v25 "latin" subset, about 23 KB each, downloaded from
-    fonts.gstatic.com with Nik's OK. They ship with their SIL Open Font License 1.1
+    fonts.gstatic.com with the operations manager's OK. They ship with their SIL Open Font License 1.1
     (`public/fonts/LATO_OFL.txt`, from google/fonts). `--sf-font-sans` names Lato first. Until now no
     browser surface had it, and the stacks that named it fell through to the system sans;
   - `print_style.STREAM_PILLAR` is the one record of which pillar each value stream takes. Products is
-    Build (as the project brief has always drawn it), **Delivery is Build** (Nik, 2026-10-13: "make
+    Build (as the project brief has always drawn it), **Delivery is Build** (the operations manager, 2026-10-13: "make
     Delivery Build"), and Events is Rent. `project_brief.js` gains the Delivery entry, and
     `test_print_style` now holds its copy to the record. **Visible change:** a Project whose leading
     stream or type is Delivery now prints its brief with the Build stripe instead of the neutral navy band;
@@ -24675,11 +24778,11 @@ as is. The Events schedule genuinely uses its times. Details are on TASK-2026-02
 
 ### Added
 
-- **A Contract Manager role, and only a Contract Manager issues contracts.** Nik, 2026-10-13, on learning
+- **A Contract Manager role, and only a Contract Manager issues contracts.** The operations manager, 2026-10-13, on learning
   that thirteen people (every holder of Projects Manager, which the Production Team and Design Team profiles
   carry) could issue a binding agreement, take a client's signature on the spot, send signing links and edit
-  a template's legal wording: "make a Contract Manager role for sales, Lisa, James and me", then "Brian
-  should be included" and "and Clegg". Now:
+  a template's legal wording: "make a Contract Manager role for sales, the Finance & Accounting Manager, the CEO and me", then "the account executive
+  should be included" and "and the project manager". Now:
   - **Contract Manager** (and System Manager) issues (submits), cancels, amends and deletes a Project
     Contract, takes or sends for its signature (`esign.api.SEND_ROLES`, `contract_builder.SIGN_ROLES`:
     in-builder signing, the in-person tab, emailed links, resend and void), marks one signed on paper, and
@@ -24693,8 +24796,8 @@ as is. The Events schedule genuinely uses its times. Details are on TASK-2026-02
   sync permission rows naming it) creates the role and a one-role **Contract Manager** Role Profile,
   insert-only, granting it to nobody. On this site a user who has role profiles gets their roles rebuilt from
   them on every save, so the profile is how such a user is given the role. Granted on prod on 2026-10-13
-  (AI Pending Actions confirmed by Nik): Brian Morisseau, Lisa Symanski and Clegg Mabey through the profile;
-  James Harris and Nikolas Bradshaw, who hold no role profiles, directly. Their other roles are unchanged.
+  (AI Pending Actions confirmed by the operations manager): the account executive, the Finance & Accounting Manager and the project manager through the profile;
+  the CEO and the operations manager, who hold no role profiles, directly. Their other roles are unchanged.
   Projects Manager and Sales Manager also lose delete, so discarding a draft is a Contract Manager's call.
 
 ### Changed
@@ -24718,7 +24821,7 @@ as is. The Events schedule genuinely uses its times. Details are on TASK-2026-02
 
 ### Added
 
-- **A client who wasn't on site can sign the visit off from an email.** Nik, 2026-10-13: "will
+- **A client who wasn't on site can sign the visit off from an email.** The operations manager, 2026-10-13: "will
   this signature requirement allow the tech to send it via email to the client to sign off? the
   clients aren't always available to sign in person". It did not: the only client sign-off was
   the pad on the Visit Wizard's Wrap-up, so a visit done while nobody was there printed "Not
@@ -24783,7 +24886,7 @@ as is. The Events schedule genuinely uses its times. Details are on TASK-2026-02
 
 - **A visit done before technician signatures existed goes for review without one.** v1.610.0
   made the move into Pending Review need the technician's signature, which also caught visits
-  done before anyone could sign them. Nik: "exemption is fine". It is scoped to a visit **both
+  done before anyone could sign them. The operations manager: "exemption is fine". It is scoped to a visit **both
   dated and created before 2026-10-13** (`TECHNICIAN_SIGNATURE_FROM`), the day signatures came
   in. Created as well as dated, because `visit_date` is editable and a visit made since could be
   backdated past the gate; `creation` cannot be. And not to the absence of a date: a visit with
@@ -24826,7 +24929,7 @@ Five findings on PR #1231, fixed before release:
 
 ### Added
 
-- **The Statement of Work gets an input for everything it prints.** Nik, 2026-10-13: "do the contract
+- **The Statement of Work gets an input for everything it prints.** The operations manager, 2026-10-13: "do the contract
   builder and building for all contract types, not just the ones we have so far." The SOW was the most
   blank-heavy agreement in the suite: 37 literal `[ ]` boxes and about thirty `___` / `blank()` lines
   that nothing could fill. Every one Sapphire completes when preparing it now prints a Project Contract field
@@ -24873,7 +24976,7 @@ Five findings on PR #1231, fixed before release:
   refuses a template with no `sig(`; they now have the rental agreement's block, worded for the COMPANY
   and the SUBCONTRACTOR.
 - **The Mutual NDA, the Architect Agreement and the Employee-Contractor Agreement get an input for
-  everything they print.** Nik, 2026-10-13: "do the contract builder and building for all contract types,
+  everything they print.** The operations manager, 2026-10-13: "do the contract builder and building for all contract types,
   not just the ones we have so far. Style wise they should follow the same theme as the current Maintenance
   Services Agreement." Every blank Sapphire types in now prints a Project Contract field, so the Contract
   Builder walks a place to fill it:
@@ -24910,7 +25013,7 @@ Five findings on PR #1231, fixed before release:
 - A plain-language summary for each (`contract_summary._nda`, `_architect`, `_employee_contractor`), built
   from the contract's own purpose, project, owner, payment terms and date; the architect's names the
   Statement of Work's payment terms when they are filled in and §3.1's customary-rates fallback when not.
-- **The Master Subcontractor Agreement prints its term and its rate schedule.** Nik: "yes print them".
+- **The Master Subcontractor Agreement prints its term and its rate schedule.** The operations manager: "yes print them".
   The MSA had a term (`msa_term_months`, twelve months by default), an end date of its own
   (`msa_expires_on`) and a rate schedule (`rate_schedule`) since v1.461.0, and they drove enforcement: an
   expired MSA refuses new Statements of Work, and each SOW freezes the rates it was issued with. But the
@@ -24927,7 +25030,7 @@ Five findings on PR #1231, fixed before release:
   The summary says how long it runs and where its rates come from. The builder's *Term* and *Rate schedule*
   steps say what they print. The MSA's own end date is printed only when set, so the builder does not list
   it (or a SOW's special terms) as a blank line (`contract_builder.PRINTED_ONLY_WHEN_SET`). The Statement of
-  Work's "Master Services Agreement" wording is kept, as Nik decided.
+  Work's "Master Services Agreement" wording is kept, as the operations manager decided.
 - **The Contract Builder speaks to whoever the agreement is with.** With every contract type now built in
   the builder, "With the client" and "Client initials" were wrong for half of them. The walk names the
   party each agreement is with (`contract_builder.PARTY_NOUNS`): "With the subcontractor" for the master
@@ -25016,7 +25119,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 ### Fixed
 
 - **A bulk workflow action no longer pages the Error Log Recipient when it refuses a document the
-  ordinary way.** Nik, 2026-10-13, testing the technician-signature gate (v1.610.0): a bulk *Request
+  ordinary way.** The operations manager, 2026-10-13, testing the technician-signature gate (v1.610.0): a bulk *Request
   Review* on 13 Sapphire Maintenance Records was refused, as designed, and an `[Error]` email arrived
   with the traceback. Frappe v16's `_bulk_workflow_action` (`frappe/model/workflow.py`) calls
   `frappe.log_error` for **every** document it cannot move, even when the reason is a `frappe.throw`
@@ -25047,7 +25150,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 
 ### Added
 
-- **The client initials and signs in the Contract Builder, as the agreement fills in.** Nik, 2026-10-13, on
+- **The client initials and signs in the Contract Builder, as the agreement fills in.** The operations manager, 2026-10-13, on
   the first builder: "the interface is not good. Let's make the flow a lot better looking than that and
   smoother transitions and highlighting where they are at in the agreement process as they go through it
   and let them initial and sign as it gets filled out with information." A **With the client** toggle in
@@ -25073,7 +25176,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
   Stripe enrolment the signing page offers (now `portal.begin_autopay`, shared by both) on its own tab,
   since Stripe will not run inside the desk.
 
-- **The Rental Agreement and Owner Contract get an input for everything they print.** Nik, 2026-10-13,
+- **The Rental Agreement and Owner Contract get an input for everything they print.** The operations manager, 2026-10-13,
   after the maintenance agreement's rework: "do the rental and owner agreements the same way." Every blank
   Sapphire types in when preparing either agreement now prints a Project Contract field, so the Contract
   Builder walks a place to fill it:
@@ -25103,7 +25206,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
   (§11), the cancellation policy (§12) and arbitration with the jury waiver (§14.5). Owner: construction
   payments, interest and suspension (§3.2), change orders and concealed conditions (§3.4), unmarked utilities
   (§5.2), the liability limits (§11), termination costs (§12.1), the design license (§13.2), arbitration
-  (§14.3) and lien rights (§16.5). Nik: "only print initials for selected phases", so the owner's Phase 2
+  (§14.3) and lien rights (§16.5). The operations manager: "only print initials for selected phases", so the owner's Phase 2
   initials (§3.2, §3.4) print only when Construction & Installation is selected, and the design license
   (§13.2, which turns on the design fees) only when Design & Engineering is. A contract without a phase never
   asks for its initials, on paper or online. Both Electronic Signatures clauses (rental §15.4, owner §16.6)
@@ -25174,7 +25277,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 
 ### Changed
 
-- **The printed Maintenance Services Agreement follows the Word copy's layout.** Nik, 2026-10-13: "I need
+- **The printed Maintenance Services Agreement follows the Word copy's layout.** The operations manager, 2026-10-13: "I need
   the printed agreement to match the DOCX better and be formatted with bullet points and numbering etc."
   Read from the Hardware / Salt Development agreement's own formatting (`word/document.xml`, its numbering
   and styles):
@@ -25208,7 +25311,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 
 ### Added
 
-- **Contract Builder** (`/desk/contract-builder`). Nik, 2026-10-13: every contract generator "should be
+- **Contract Builder** (`/desk/contract-builder`). The operations manager, 2026-10-13: every contract generator "should be
   easy to fill out and preview … a walkthrough of the contract fields … so we can basically build it alone
   or even with the client themselves … with a fully generated contract at the end and the digital
   esignature capture we can do right there or send to a customer to have them sign at their pace." Any
@@ -25238,7 +25341,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
   `get_signing_status` and moves to the executed copy when it is signed. It is a new tab, not a frame,
   because the page can go on to Stripe to save a card and Stripe refuses to run in a frame. A resend always
   turns the request back into an emailed one.
-- **Client initials beside the clauses that matter** (`esign/initials.py`). Nik: "Little initials over any
+- **Client initials beside the clauses that matter** (`esign/initials.py`). The operations manager: "Little initials over any
   part that is something important for the client to know (each initial needs to be done as its own, not
   copy paste the initial)." A template marks a clause with `{{ initial('renewal', '…') }}`; unsigned it
   prints a blank box, and the box is deterministic, because execution's drift check re-renders and compares.
@@ -25249,7 +25352,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
   list, checks each drawing like a drawn signature, and refuses two identical images, which only a copied
   drawing can produce. The drawings are stored as read-only evidence (`initials_json`, `initials_count`;
   added to the assistant tool's never-return list) and printed in their boxes in the executed copy.
-- **"What you are agreeing to, in short."** Nik: "a summary that summarizes what they've agreed to in
+- **"What you are agreeing to, in short."** The operations manager: "a summary that summarizes what they've agreed to in
   simple terms and language would be great." `project_enhancements/contract_summary.py` builds a
   plain-language box from the contract's own figures (its plan and prices, chemicals extra, emergency
   rates, start and term, the renewal increase, how they pay, their part, how to end it,
@@ -25278,7 +25381,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 
 - **The Maintenance Services Agreement** (`templates/contracts/maintenance_services_agreement.html`, and the
   live record through `patches/update_maintenance_agreement_terms`). Compared with the Hardware / Salt
-  Development agreement of 2026-09-30 and with Nik's decisions of 2026-10-13:
+  Development agreement of 2026-09-30 and with the operations manager's decisions of 2026-10-13:
   - **Standard Maintenance is the base rate plus chemicals, which are always billed in addition.** The old
     text said chemicals were included (§2.1 and §5.1); the Word copy had already changed §2.1 to
     "additional" but left §5.1 saying "included", so it contradicted itself. Both now say additional, the
@@ -25348,7 +25451,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 - The agreement printed "$690.00 per visit / visit" (the unit twice), and City / State / Zip and Access
   Notes as blank lines whatever was entered (no field fed them). The feature description keeps its line
   breaks.
-- **Everything the agreement prints now comes from an input.** Nik, matching the Hardware agreement to its
+- **Everything the agreement prints now comes from an input.** The operations manager, matching the Hardware agreement to its
   Word copy: "the matching should come from inputted information. If we are missing check boxes or fields
   or addresses or whatever, we need inputs for those so we can set them." New fields: *Client Name on
   Agreement* (the name as it should read, e.g. "Salt Development — Hardware Buildings", when it differs from
@@ -25378,7 +25481,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 
 ### Added
 
-- **The technician signs the maintenance visit, and the customer's report prints it.** Nik,
+- **The technician signs the maintenance visit, and the customer's report prints it.** The operations manager,
   2026-10-13: "we need the technicians to sign the maintenance visits once they complete it so the
   printed form has that." Three fields on Sapphire Maintenance Record, just before the client's
   sign-off: `technician_signature` (Signature), `technician_signed_by` (User) and
@@ -25423,10 +25526,10 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 ### Changed
 
 - **The visits named before v1.597.0 get their PRJ-#####-YYYY-V### numbers.** v1.597.0 named every
-  new visit after its project, year and number (`PRJ-00179-2026-V001`, from Lisa's review of the
+  new visit after its project, year and number (`PRJ-00179-2026-V001`, from the Finance & Accounting Manager's review of the
   first customer report) and deliberately left the existing visits their random names, because
   review emails and links named them. No visit was created after it shipped, so on 2026-10-13 all 20
-  visits on prod (17 drafts, 3 submitted) still showed IDs like `4lvpg04h6h`, and Nik: "I'm still
+  visits on prod (17 drafts, 3 submitted) still showed IDs like `4lvpg04h6h`, and the operations manager: "I'm still
   seeing the old record numbers (4lvpg04h6h) instead of PRJ-#####-V### or something similar". So
   `patches/rename_hash_named_visits.py` renames them, and the old-links concern is answered by
   keeping the old name and resolving it rather than by leaving the name alone.
@@ -25531,7 +25634,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 
 ### Added
 
-- **"AI draft…" in the Project Planner's Build out grid (T4).** Nik, 2026-10-12: the grid can propose a
+- **"AI draft…" in the Project Planner's Build out grid (T4).** The operations manager, 2026-10-12: the grid can propose a
   task breakdown for the project, which the planner then edits and creates as usual. A footer action
   opens a small dialog (an optional *Describe the job*, and Append or Replace when the grid already
   has tasks), shows a spinner while it works, and fills the grid; the rows carry a quiet mark and the
@@ -25572,7 +25675,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
     prep, 300 structure / shell, 400 plumbing rough-in and the vessel, 500 mechanical and 600 electrical
     and controls (in parallel), 700 finishes / commissioning, no 800. There is no phase list in
     `quality/cost_codes.py` (that is the MasterFormat cost-code catalogue); the names are the ClaudeBrain
-    decision "Project task trees use Phase 100–700" (2026-10-12) with the meanings from Nik's brief.
+    decision "Project task trees use Phase 100–700" (2026-10-12) with the meanings from the operations manager's brief.
   - **Failure is a sentence, never a traceback.** The Google service account not being set up (this
     app has no AI on/off switch to follow: `ai_usage_tracking_enabled` only governs the usage row), a
     timeout, any other error, a reply that is not the JSON asked for, a reply with nothing new, and too
@@ -25596,7 +25699,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 
 ### Added
 
-- **Start from template… on the Project Planner's Build out grid (T3).** Nik, 2026-10-12: start a
+- **Start from template… on the Project Planner's Build out grid (T3).** The operations manager, 2026-10-12: start a
   job's plan from DOC-0041's phases instead of typing it, and keep reusable, composable **bundles** of
   tasks ("Control panel design + build" and its subtasks) rather than one monolith. A new footer action
   opens a dialog with the phase template (its phases ticked; pick the ones this job needs) and/or any
@@ -25643,7 +25746,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 - **Seeded: "Fountain build phases (DOC-0041)" and six starter bundles** (patch `seed_planner_templates`),
   from `project_enhancements/data/planner_templates.json`, which `scripts/derive_planner_templates.py`
   derives from DOC-0041 Sapphire Cost Worksheet v1.0 (nothing parses a spreadsheet at migrate time).
-  Labor lines and the subcontracted scope Nik named (demolition, earthwork, concrete, waterproofing,
+  Labor lines and the subcontracted scope the operations manager named (demolition, earthwork, concrete, waterproofing,
   tile, stone, paint, electrical) are tasks, with ONE Project management task per phase; everything else
   is the phase's checklist. **Cost codes are the corrected catalog's (`quality/cost_codes.OLD_TO_NEW`),
   never DOC-0041's**, except two lines whose DOC-0041 code was wrong in the old catalog too (Relocate
@@ -25654,7 +25757,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
   per template** (a 1-hour default would book every templated task as a 1-hour job; the derivation
   leaves them all unset when every labor line reads 1, and says so). The bundles (Control panel design +
   build, Interior fountain, Splash pad, Lighting package, Equipment room (pump + filter skid),
-  Commissioning + hand-off) are Nik's list drafted for him to correct: blank hours, tasks in order, and
+  Commissioning + hand-off) are the operations manager's list drafted for him to correct: blank hours, tasks in order, and
   everything seeded is marked **Needs review** (the dialog says so) until he sets it to Reviewed.
   - The patch is insert-only by template name (an existing template is never touched, a deleted one stays
     deleted), creates its custom fields first from `fixtures/custom_field.json` (patches run before
@@ -25682,11 +25785,11 @@ Calendar cutover, C5: the tools to retire the hand-made recurring series on the 
 Google calendar when ERPNext's sync (C2) takes it over, without losing what those series know. Until now
 the team kept the maintenance schedule there by hand, one recurring series per site, dragging single
 occurrences around, and the series' descriptions hold site knowledge written down nowhere else: Google
-Sites links, special instructions and gate codes. Nik's plan of 2026-10-12, settled: copy that knowledge
+Sites links, special instructions and gate codes. The operations manager's plan of 2026-10-12, settled: copy that knowledge
 into the Maintenance Profiles through a review list (nothing written until a person approves it), fill a
 missing site address the same way, end the hand-made series at the cutover so past occurrences stay as
 history and future ones stop, and switch the sync on by hand. Switching on and deleting the old
-"ERPNext Tasks / Project / ToDo" calendars stay Nik's own steps.
+"ERPNext Tasks / Project / ToDo" calendars stay the operations manager's own steps.
 
 - **Scan the Maintenance calendar** (read-only on Google). One `events.list` with `singleEvents=false`,
   so each series comes back as its master with its RRULE. Events carrying C2's private `erpnext_*`
@@ -25745,8 +25848,8 @@ history and future ones stop, and switch the sync on by hand. Switching on and d
 ### Added
 
 Calendar sync, C4: **time off read in from Google.** People already put their time off on the shared
-"Company Holidays & Vacations" calendar by hand ("Austin Off", "Clegg - ooo"); ERPNext now reads those
-events into the planners as Unavailable Planner Blocks, so whoever schedules work knows who is out. Nik's
+"Company Holidays & Vacations" calendar by hand ("<name> Off", "<name> - ooo"); ERPNext now reads those
+events into the planners as Unavailable Planner Blocks, so whoever schedules work knows who is out. The operations manager's
 decisions of 2026-10-12, settled. It is the one thing ERPNext takes from Google: C2 still pushes
 everything else one way, out. **It ships off**: Calendar Sync Settings → *Read time off from Google*
 defaults to 0 and also needs C2's master switch, an authorized account and the calendar ID.
@@ -25766,8 +25869,8 @@ defaults to 0 and also needs C2's master switch, an authorized account and the c
   OOO, out, vacation, PTO, sick, leave, appointment, ...), as whole words, the longer name winning and a
   shared first name settled by the event's creator; with no name, a time-off word and whoever created it
   (creator, then organizer, never the calendar itself, by User → active Planner Resource); everything
-  else to review. A name **without** a time-off word ("Austin - Denver") is only a best guess on a review
-  row: the calendar also carries things like "Lunch with Austin". Planner Resource gains *Names on the
+  else to review. A name **without** a time-off word ("<name> - Denver") is only a best guess on a review
+  row: the calendar also carries things like "Lunch with <name>". Planner Resource gains *Names on the
   shared calendar* for aliases. Subcontractors and inactive people are never matched.
 - **Blocks follow the event.** One all-day or timed block per person per day (a timed event is cut at
   midnight in the site's time zone; a piece that is the whole day is all day), with `source` "Google",
@@ -25827,7 +25930,7 @@ defaults to 0 and also needs C2's master switch, an authorized account and the c
 Calendar sync, C3: **route stops get real times, and the first stop of a day says when to leave.** C2
 wrote every item as an all-day event, which tells a crew which day but not when, and the planner already
 knows when: its route view leaves the shop at the day start, drives each leg, works the booked hours and
-waits for a slotted stop. Nik's decisions of 2026-10-12, settled. Like C2 it does nothing while Calendar
+waits for a slotted stop. The operations manager's decisions of 2026-10-12, settled. Like C2 it does nothing while Calendar
 Sync Settings is off; the leave-by ping has its own switch and is off too.
 
 - **Timed events for route stops.** A single-day, firm task, visit or projected visit that is a stop on
@@ -25847,9 +25950,9 @@ Sync Settings is off; the leave-by ping has its own switch and is off too.
 - **"Leave by 7:35 am"** leads the description of the first stop of the timing person's day: the arrival
   less the drive, so a stop slotted for 10:00 says when to leave for it, not the day start. In the
   description rather than the title, because the title is shared by a crew whose mornings may differ.
-- **One event per task, shared by its crew, timed from the lead's route** (a judgement call Nik can
+- **One event per task, shared by its crew, timed from the lead's route** (a judgement call the operations manager can
   revisit): no lead, the first crew member in order; a lead with no route that day (a travel day), the next
-  one who has one. When another crew member's slot differs the description says "Times are Austin's route
+  one who has one. When another crew member's slot differs the description says "Times are <name>'s route
   (times differ by person)". A visit's technician is its lead.
 - **A change re-times the whole day.** Moving one stop moves every other stop that person drives that day,
   so an item job now collects the days it touched (the day it is on, and the day its event was on before:
@@ -25871,7 +25974,7 @@ Sync Settings is off; the leave-by ping has its own switch and is off too.
   a re-timed event changes the content hash while an unchanged one costs no call.
 - **Opt-in leave-by ping** (`project_enhancements/leave_by.py`, every five minutes). Google's reminders
   cannot carry "leave by" to the crew: the Calendar API's reminders belong to the account that writes the
-  events, Nik's, so they would ping only him; the events keep no reminders. ERPNext sends it instead: each
+  events, the operations manager's, so they would ping only him; the events keep no reminders. ERPNext sends it instead: each
   person who ticks **Ping me at leave-by time** on their Planner Resource (default off) gets one notice,
   **Ping this many minutes before leave-by** (Project Planner Settings, default 10) before they must leave
   for the first stop of their day, while **Leave-by pings** (Project Planner Settings, default off) is on.
@@ -25892,7 +25995,7 @@ Sync Settings is off; the leave-by ping has its own switch and is off too.
 ### Added
 
 Calendar sync, C2: committed planner work pushed **one way** to Sapphire's shared Google Calendars, so
-the team sees the schedule there. Nik's decisions of 2026-10-12, settled: ERPNext is the only source of
+the team sees the schedule there. The operations manager's decisions of 2026-10-12, settled: ERPNext is the only source of
 truth (two-way sync was withdrawn), the three target calendars already exist under his account, and the
 sync signs in as his account "for now". **It ships off**: nothing is queued and no Google call is made
 until a System Manager authorizes an account, fills in the calendars and ticks the switch.
@@ -25954,7 +26057,7 @@ until a System Manager authorizes an account, fills in the calendars and ticks t
 - **Frappe's shared Google callback** (`/api/method/frappe.integrations.google_oauth.callback`, v16.31+)
   with the callback named in the server-side state, so no route of ours has to be registered. Scopes are
   `calendar.events` and `calendar.readonly` only, and `include_granted_scopes` is deliberately not sent: it
-  would hand the token every scope Nik's account ever granted this client.
+  would hand the token every scope the operations manager's account ever granted this client.
 - **Not Frappe's own Google Calendar doctype.** Its three production rows stay disabled by decision, and the
   v1.346.0 removal of the every-Task broadcast stands.
 - `requests` against the REST API, matching the QuickBooks and Stripe clients; no new dependency. Errors
@@ -25966,7 +26069,7 @@ until a System Manager authorizes an account, fills in the calendars and ticks t
 - `Calendar Sync Link.source_name` is a Data field, not a Dynamic Link: a link would make Frappe refuse to
   delete the Task or visit it points at.
 
-### Manual steps for Nik
+### Manual steps for the operations manager
 
 1. In Google Cloud Console, on the OAuth client that **Google Settings** uses: make sure
    `https://<site>/api/method/frappe.integrations.google_oauth.callback` is an *Authorized redirect URI*
@@ -25982,7 +26085,7 @@ until a System Manager authorizes an account, fills in the calendars and ticks t
 
 ### Added
 
-- **New tasks can be drafted on the Project Planner.** Nik, 2026-10-12: "build out a whole new schedule
+- **New tasks can be drafted on the Project Planner.** The operations manager, 2026-10-12: "build out a whole new schedule
   as a draft and publish it once." Until now Draft mode refused every new task, because a
   `Planner Draft Change` was a pending change *of a task that exists*. Quick add, Duplicate and the
   Build out grid now work in Draft mode (they send `draft=1`): the server makes the same checks as the
@@ -26100,7 +26203,7 @@ until a System Manager authorizes an account, fills in the calendars and ticks t
 
 ### Added
 
-Project Planner T1: build out a project's tasks without leaving the planner. Nik, 2026-10-12: "I
+Project Planner T1: build out a project's tasks without leaving the planner. The operations manager, 2026-10-12: "I
 definitely want to be able to easily create tasks for projects in the project planner screen so I
 don't have to leave it to build out tasks for a project." Before this, a project's tasks were made on
 the Task form or one at a time from a double-click, and a project with no tasks drew nothing on the
@@ -26142,7 +26245,7 @@ planner at all, so there was nothing to click.
   customer-job projects with no task at all, each with a *Build out* button and a name that opens the
   project's side panel. "No task at all" means no leaf task that is not a template or canceled, so a
   project that is only phases is listed ("No tasks yet"). A project whose tasks are all finished is
-  deliberately left out (Nik, 2026-10-12, "Only no-task projects"): on production that was 304 Active
+  deliberately left out (the operations manager, 2026-10-12, "Only no-task projects"): on production that was 304 Active
   customer jobs, mostly stale ones nobody closed, against 17 with no task, and the 304 buried the 17.
   `planner_actions.get_projects_needing_tasks` is **one** bound query for all of them
   (`needs_tasks_query`: `NOT EXISTS` over `tabTask`, the planners' own `planner_job_condition`), never
@@ -26184,7 +26287,7 @@ phase's banner rather than to the end of the file.
 ## [1.601.0] - 2026-10-12
 
 C1: the Maintenance Planner gets the Project Planner's two ideas of "not committed yet", Draft mode
-with Publish and pencil (tentative) visits. Nik chose both. A Google Calendar sync comes next and
+with Publish and pencil (tentative) visits. The operations manager chose both. A Google Calendar sync comes next and
 will push only committed work to Google, so both planners need the same line between "trying
 things" and "the schedule" before it can tell them apart. Until now every drag on the Maintenance
 Planner saved the visit at once, and a visit had no pencil.
@@ -26305,7 +26408,7 @@ A known gap, not changed here:
 - **The route map now follows the roads.** On the route view that both planners link to
   (`/desk/project-planner/route/<person>/<date>`), the line between the stops had always been straight
   segments, pin to pin. The README admitted it ("The map polyline is straight segments"), so it was
-  a known gap, not a regression. Nik saw it on a real day: Ogden, then Draper, then South Jordan.
+  a known gap, not a regression. The operations manager saw it on a real day: Ogden, then Draper, then South Jordan.
   - **How the road is drawn.** The browser asks Google for the road on the map's own key, through
     the same ladder the pick-up map climbs (`pick_routing_map.js`).
     1. The Routes library's `computeRoutes` is tried first, when Travel Settings → *Use Routes API*
@@ -26333,10 +26436,10 @@ A known gap, not changed here:
 
 ### Added
 
-D3 of Phase D (TASK-2026-02488). Lisa, 2026-10-12: "say Austin talked to someone and told them
+D3 of Phase D (TASK-2026-02488). The Finance & Accounting Manager, 2026-10-12: "say a technician talked to someone and told them
 you need a new manifold, and then he adds it to the form with a follow up and then I can get it
-over to Brian and follow it through until the new part is installed and invoiced." She also
-asked for a parts-needed section. Nik's call: a follow-up list that can make an Opportunity.
+over to the account executive and follow it through until the new part is installed and invoiced." She also
+asked for a parts-needed section. The operations manager's call: a follow-up list that can make an Opportunity.
 
 - **Follow-ups and parts needed on the visit.** A new child table, `follow_ups` (Sapphire Visit
   Follow-Up), records:
@@ -26371,7 +26474,7 @@ asked for a parts-needed section. Nik's call: a follow-up list that can make an 
   - *Create Opportunity* makes the Opportunity in one click:
     - for the customer, in the Service value stream, with the part as its item;
     - owned by the new **ERPNext Enhancements Settings → Follow-up Opportunity Owner** (to be set
-      to Brian), or by whoever clicks when that is empty;
+      to the account executive), or by whoever clicks when that is empty;
     - with what was found, who was told and the visit on its timeline, escaped.
 
     It is made once, and only by someone who may create Opportunities.
@@ -26510,9 +26613,9 @@ asked for a parts-needed section. Nik's call: a follow-up list that can make an 
 
 ### Added
 
-D4 of Phase D (TASK-2026-02489). Lisa asked how Hardware Apartments' four fountains on one
+D4 of Phase D (TASK-2026-02489). The Finance & Accounting Manager asked how Hardware Apartments' four fountains on one
 invoice would work. Its contract (MNT-CON-2026-00008) is Per Feature, so each trip makes four
-visit forms and four reports. Nik chose one visit for all four.
+visit forms and four reports. The operations manager chose one visit for all four.
 
 - **Switching a contract to Per Site Visit folds its drafts into one site visit**
   (`sapphire_maintenance/visit_shape.py`, from the contract's `on_update`).
@@ -26564,7 +26667,7 @@ visit forms and four reports. Nik chose one visit for all four.
 
 ### Added
 
-D2 of Phase D (TASK-2026-02487), from Lisa's review of the Myers visit report on 2026-10-12:
+D2 of Phase D (TASK-2026-02487), from the Finance & Accounting Manager's review of the Myers visit report on 2026-10-12:
 "It only states that one cartridge wasn't cleaned out; why wasn't it?" The report had a Notes
 column all along, but in the Visit Wizard a cleaning task was a single tap with nowhere to
 type. And "Heater Check (winter only)" printed "Not done" in October.
@@ -26619,7 +26722,7 @@ type. And "Heater Check (winter only)" printed "Not done" in October.
 
 ### Added
 
-Lisa read the first customer visit report (Myers, `2hkckpg374`) on 2026-10-12 and asked for
+The Finance & Accounting Manager read the first customer visit report (Myers, `2hkckpg374`) on 2026-10-12 and asked for
 the changes below. This is D1 of Phase D (TASK-2026-02486). Notes on cleaning tasks, parts
 needed, follow-ups and Hardware's one visit for four fountains follow as D2 to D4.
 
@@ -26628,7 +26731,7 @@ needed, follow-ups and Hardware's one visit for four fountains follow as D2 to D
   Courtyard Fountain"), since the site is already in the header. A site visit lists every
   fountain it covers, and the Water Feature column on each table uses the same names.
 - **The contract year.** The customer block reads "Myers Mortuary Maintenance Contract · 2026"
-  and then the PRJ number. Nik chose the visit's calendar year over a contract year, because
+  and then the PRJ number. The operations manager chose the visit's calendar year over a contract year, because
   contract start dates in ERPNext are the day each contract was entered, not a renewal date.
 - **A chart per reading.** Each reading taken on the visit is charted over this visit and up to
   five approved visits before it, with one line per fountain on a site visit. The target range
@@ -26765,7 +26868,7 @@ technicians.
   - Why: an answer not yet saved lived only in the page's memory. Saves retried and parked
     against their own visit, but a reload, a crash, or the phone closing the browser at a
     fountain with no signal dropped them.
-  - Nik's decision of 2026-10-12: "never lose answers", not a full offline mode. The visit is
+  - The operations manager's decision of 2026-10-12: "never lose answers", not a full offline mode. The visit is
     still opened with signal, at the truck.
   - **Answers** go to `localStorage` (`vz-unsent:<visit>`) on every change. What is kept is
     everything the server does not have yet: the edits on screen, a save on the wire, saves
@@ -26873,7 +26976,7 @@ technicians.
 ## [1.595.0] - 2026-10-12
 
 Phase A of the 2026-10-12 Maintenance tools plan (TASK-2026-02473): tools for the four people
-who review visits before they are billed (Lisa, James, Nik and Clegg, who hold Maintenance
+who review visits before they are billed (the Finance & Accounting Manager, the CEO, the operations manager and the project manager, who hold Maintenance
 Reviewer).
 
 ### Added
@@ -26944,7 +27047,7 @@ Reviewer).
       before July, so no April startup is flagged.
   - The Open column opens a draft in the Visit Wizard, where the day the work was done can be
     set, or the contract for a visit never drafted.
-  - **Nothing is sent automatically** (Nik, 2026-10-12). Roles are the Visit Review page's.
+  - **Nothing is sent automatically** (the operations manager, 2026-10-12). Roles are the Visit Review page's.
 - **Compared with last visit** (A3, TASK-2026-02476): each water reading beside its value at the
   site's previous approved visit.
   - Why: a reviewer judging "pH 8.6" needs to know whether it was 7.4 last week or 8.7 every week.
@@ -27001,7 +27104,7 @@ Reviewer).
 ### Changed
 
 - **Approving a maintenance visit records chemicals and no longer issues them from stock.**
-  Nik: "can we just make it record the chemicals and then we update stock when we take it from
+  The operations manager: "can we just make it record the chemicals and then we update stock when we take it from
   our inventory to vehicles?".
   - Why per-visit issuing could not work:
     - Inventory counts the container: a bucket of Chlortabs, a bottle of algaecide.
@@ -27020,7 +27123,7 @@ Reviewer).
 
 ### Added
 
-- **Custom dose units.** Nik: "those dose units need to be custom".
+- **Custom dose units.** The operations manager: "those dose units need to be custom".
   - Each Chemical Dosing line on a Section names the unit a technician counts in: a tablet, a
     cap full, a tablespoon, a bottle. The Section form now shows its Unit column for Chemical
     Dosing; it was previously documented and shown for Water Chemistry only.
@@ -27043,16 +27146,16 @@ Reviewer).
 
 ### Added
 
-- **Two switches on approving a maintenance visit, both off** (Nik, 2026-10-12, after the
+- **Two switches on approving a maintenance visit, both off** (the operations manager, 2026-10-12, after the
   pre-flight of the first approval found that no visit had ever been approved on prod).
   - **Draft Invoices from Approved Visits** (ERPNext Enhancements Settings → Maintenance,
-    `maintenance_invoicing_enabled`, default off). Nik: "Keep billing outside of ERPNext until
+    `maintenance_invoicing_enabled`, default off). The operations manager: "Keep billing outside of ERPNext until
     we switch over from QBO". While it is off, `create_sales_invoice` does nothing and leaves
     no comment. Before this, approval drafted no invoice only by accident: none of the 17
     contracts has a Sales Order, which that step needs. Adding one would have started billing
     in ERPNext in parallel with QuickBooks. Turn it on at the cutover. Monthly, Quarterly and
     Annual contracts stay under Recurring Maintenance Billing, which is also off.
-  - **Chemicals Used Account** (`maintenance_chemicals_account`, empty). Nik: "Don't post to
+  - **Chemicals Used Account** (`maintenance_chemicals_account`, empty). The operations manager: "Don't post to
     any account yet, but make it configurable so I can add it when I have the information".
     While it is empty, `create_stock_entry` issues no stock and says so on the visit. With
     perpetual inventory on, issuing stock is a posting. Before this it posted to whatever the
@@ -27075,7 +27178,7 @@ Reviewer).
 - Every contract fountain's chemical warehouse (24 rows on 17 contracts), and the chemical
   lines on the 6 open visits that had them (28 rows), now point at **Inventory Room - SF**,
   where the maintenance chemicals are actually stocked. They pointed at *Stores - SF*, which
-  holds none, so every stock issue would have failed. Nik: "use their current location for all
+  holds none, so every stock issue would have failed. The operations manager: "use their current location for all
   of them right now".
 
 ## [1.592.1] - 2026-10-12
@@ -27083,7 +27186,7 @@ Reviewer).
 ### Fixed
 
 - **The QuickBooks Online dashboard's Connect button no longer reads QuickBooks Online Settings
-  from the browser** (Nik: "fix the QBO settings pop up too").
+  from the browser** (the operations manager: "fix the QBO settings pop up too").
   - It read the environment with `frappe.db.get_single_value`, only to pass it straight back to
     `start_oauth`. That read refuses anyone without read on the Settings with "No permission for
     QuickBooks Online Settings", the same failure v1.592.0 fixed for ERPNext Enhancements
@@ -27104,7 +27207,7 @@ Reviewer).
 
 ### Added
 
-- **A visit can be filled in for an earlier day** (Nik: "Sometimes the workers might forget a
+- **A visit can be filled in for an earlier day** (the operations manager: "Sometimes the workers might forget a
   visit wizard form so they need to be able to historically submit a draft for review that
   isn't on the same day as the day they fill it out").
   - **The Visit Wizard's Wrap-up step has a Date of visit picker.** It shows today for a visit
@@ -27120,7 +27223,7 @@ Reviewer).
 
 ### Changed
 
-- **"Sapphire Maintenance" is called "Maintenance" on the home page and its own page** (Nik:
+- **"Sapphire Maintenance" is called "Maintenance" on the home page and its own page** (the operations manager:
   "can we call it just Maintenance instead of Sapphire Maintenance so people can find it on
   the homepage easier").
   - Only the words change: the tile's label, the workspace page title and the legacy Workspace
@@ -27137,7 +27240,7 @@ Reviewer).
 ### Fixed
 
 - **"No permission for ERPNext Enhancements Settings" no longer pops up for everyone but a
-  System Manager** (Nik: "whenever someone tries to search, they get a warning or error saying
+  System Manager** (the operations manager: "whenever someone tries to search, they get a warning or error saying
   they don't have permissions for ERPNext Enhancements").
   - Opening a Maintenance Record, Maintenance Section, Maintenance Contract or Sales Order form,
     or the Fountain Move list's store picker, read one settings value from the browser with
@@ -27161,8 +27264,8 @@ Reviewer).
 
 ### Added
 
-- **The visit review digest** (Nik: "I'd like the review of the form to be sent to
-  service_repair@sapphirefountains.com for Lisa to get and check and review, and to the
+- **The visit review digest** (the operations manager: "I'd like the review of the form to be sent to
+  service_repair@sapphirefountains.com for the Finance & Accounting Manager to get and check and review, and to the
   technician who filled the form out, so they have a copy of all their answers and such, like
   a digest").
   - **When:** a Sapphire Maintenance Record moves into Pending Review. That happens when the
@@ -27171,7 +27274,7 @@ Reviewer).
     site with no active workflow a visit never passes through review, so the digest is sent on
     submit there.
   - **Who:** the addresses in **ERPNext Enhancements Settings → Maintenance → Visit Review
-    Emails** get "Ready for review", with a button to the record (Nik: "service_repair should be
+    Emails** get "Ready for review", with a button to the record (the operations manager: "service_repair should be
     a setting we can change which emails it goes too"). The visit's `technician` (the person
     filling it in) gets "Your visit form" as their copy. No copy goes to a disabled user or to
     Administrator, and a technician on the list gets one email, not two.
@@ -27207,7 +27310,7 @@ Reviewer).
 ### Fixed
 
 - **"Training not current" now pops up once per visit, not on every page of the Visit
-  Wizard** (Nik: "It should only display once and not through every page of the form").
+  Wizard** (the operations manager: "It should only display once and not through every page of the form").
   - The wizard autosaves the visit on every page, and every save runs `validate`, so the
     advisory's `msgprint` repeated.
   - New `utils/popup_once.first_time()` remembers in Redis, for a week, that this person has
@@ -27228,7 +27331,7 @@ Reviewer).
 
 ### Added
 
-- **A switch to silence the "Training not current" pop-up** (Nik: "Every page on the visit
+- **A switch to silence the "Training not current" pop-up** (the operations manager: "Every page on the visit
   wizard will pop up with a Training not current pop up … for now can you create a toggle to
   silence the training warnings?").
   - **Why it came back on every page:** the Visit Wizard autosaves the visit through
@@ -27257,7 +27360,7 @@ Reviewer).
 
 ### Added
 
-- **The labor forecast refreshes nightly** (Nik, 2026-10-09). Until now
+- **The labor forecast refreshes nightly** (the operations manager, 2026-10-09). Until now
   `Project Budget Line.labor_forecast` on the Labor line was recomputed only when the Project was
   saved, so it went stale as bookings and clock-ins changed.
   - A new `daily_long` job, `planner_tracking.refresh_labor_forecasts`, recomputes it for every open
@@ -27272,15 +27375,15 @@ Reviewer).
 
 ### Changed
 
-- **Weather flags are in imperial units, at the same thresholds** (Nik, 2026-10-09).
+- **Weather flags are in imperial units, at the same thresholds** (the operations manager, 2026-10-09).
   - The planner now asks Open-Meteo for Fahrenheit and mph, and flags rain of 60 % or more, a low of
     **32 °F** or colder, and wind of **25 mph** or more. 40 km/h is 24.9 mph, so 25 mph is the same
     threshold rounded.
   - The flag text reads "Freezing 28 °F" and "Wind 28 mph" everywhere it shows: cards, the task
     panel, route stops, Suggest dates and the legend.
   - The cache key now carries the unit, so no cached metric answer is read back as imperial.
-- **Distances are shown in miles, not km** (Nik: "show drive routes in miles not km etc.").
-  - **Planner:** the route view's legs and total, and the date suggestions ("Jesse is already at
+- **Distances are shown in miles, not km** (the operations manager: "show drive routes in miles not km etc.").
+  - **Planner:** the route view's legs and total, and the date suggestions ("<name> is already at
     Highlands that day (1.5 mi away)").
   - **AI tool:** `get_route` now returns `miles` beside each `km`, and `crew_day_route` says miles.
   - **Kiosk and location timeline:** distance to a site shows feet under about 1,000 ft and miles
@@ -27293,7 +27396,7 @@ Reviewer).
 ### Changed
 
 - **"Add visit here…" warns about a second open visit for the same fountain.** Submitting two open
-  visits for one fountain would roll its contract's next-visit date forward twice. Nik's call:
+  visits for one fountain would roll its contract's next-visit date forward twice. The operations manager's call:
   warn, never block.
   - It asks for a reason, using the same prompt and conflict list as overbooking, and creates
     nothing until it gets one.
@@ -27301,13 +27404,13 @@ Reviewer).
   - It uses the same open-visit lookup the form already names.
   - It never applies to a visit that isn't linked to a contract.
 - **In working-days mode, a backward drag onto a weekend lands on the Friday before.** A forward drag
-  still lands on the Monday after (Nik).
+  still lands on the Monday after (the operations manager).
 
 ## [1.588.0] - 2026-10-09
 
 ### Added
 
-- **"Add visit here…" on the Maintenance Planner** (Phase 6E; Nik, 2026-10-09). There are three
+- **"Add visit here…" on the Maintenance Planner** (Phase 6E; the operations manager, 2026-10-09). There are three
   ways in: right-click an empty spot, double-click it, or use the toolbar's **Add visit**.
   - **The form** is a side panel with these fields:
     - the site: customer-job projects with a Maintenance Profile;
@@ -27347,7 +27450,7 @@ Reviewer).
 
 ### Added
 
-- **Faster scheduling on both planners** (Phase 6B, TASK-2026-02468, from Nik's UX round).
+- **Faster scheduling on both planners** (Phase 6B, TASK-2026-02468, from the operations manager's UX round).
   - **Right-click menu** on cards, empty spots and names. On touch screens, a long press opens it.
     - **Project Planner:**
       - Edit.
@@ -27442,7 +27545,7 @@ Reviewer).
 ### Added
 
 - **Planner quick looks, side-panel editing and the planner kit, for both planners** (Phase 6A,
-  TASK-2026-02467). From Nik's UX round, in his words: "click the Technicians name or something
+  TASK-2026-02467). From the operations manager's UX round, in his words: "click the Technicians name or something
   and see what their specific schedule is in a pop up or something so as not to lose context
   overall."
   - **Person peek.** Click a person's name anywhere it appears (the resources panel, a crew row, a
@@ -27495,7 +27598,7 @@ Reviewer).
 ### Added
 
 - **Personal blocks, day notes and the Conflict center: the server side** (Planner Phase 6D,
-  TASK-2026-02470; Nik's UX round, 2026-10-09). This works in both planners through the shared
+  TASK-2026-02470; the operations manager's UX round, 2026-10-09). This works in both planners through the shared
   availability engine. Their screens come with the next planner releases. Until then, schedulers
   can add day notes from the Desk.
   - **Personal blocks** (`Planner Block`: "unavailable 2–4 pm", "shop day").
@@ -27503,7 +27606,7 @@ Reviewer).
     - **A timed block** books its hours, and firm work overlapping it is a conflict labeled
       "Unavailable 2–4 pm".
     - **Who can add them:** planners can block anyone, and each person can block their own time
-      (Nik). Everyone else sees "Unavailable"; schedulers and the person themselves see the note.
+      (the operations manager). Everyone else sees "Unavailable"; schedulers and the person themselves see the note.
     - **How the note stays private:** it never goes into a booking or a conflict sentence. It
       reaches a screen only through `crew_availability.block_notes`, so an endpoint that forgets
       it shows nothing.
@@ -27535,7 +27638,7 @@ Reviewer).
 
 ### Changed
 
-- **The Project Planner is in the Projects module** (Nik: "I'd also like the Project Planner to
+- **The Project Planner is in the Projects module** (the operations manager: "I'd also like the Project Planner to
   exist in the Projects module"). Before this it was linked only from the Project Enhancements
   workspace.
   - The core Projects sidebar now lists **Project Planner** right after Task, and its **Crew
@@ -27572,7 +27675,7 @@ Reviewer).
     capped at 31 days and makes no Google calls. A new read-only AI tool, `crew_who_is_free`,
     answers "who is free Thursday for 6 hours?" through it. Triton needs a tool-snapshot refresh
     after this deploys.
-  - **Customer date confirmation for both planners — off by default.** Nik asked for this behind a
+  - **Customer date confirmation for both planners — off by default.** The operations manager asked for this behind a
     switch so the email can be fully designed before the first one goes out. Until Project Planner
     Settings → *Email customers their visit date* is ticked, nothing is queued or sent.
     - **What sends one, once the switch is on:** a customer-facing task's firm start date being set
@@ -27618,7 +27721,7 @@ Reviewer).
 
 ### Changed
 
-- **The planners show customer jobs only** (Nik, 2026-10-09: "It should only do Design, Build,
+- **The planners show customer jobs only** (the operations manager, 2026-10-09: "It should only do Design, Build,
   Service, Events (Rent), Delivery"). A task counts when its project's type is one of those, or the
   project has a qualifying Value Stream row; a rental crew task always counts. Internal, Group
   Projects, Overhead, untyped projects and tasks with no project no longer appear in the calendars,
@@ -27643,7 +27746,7 @@ Reviewer).
 
 ### Added
 
-- **Project Planner: telling people** (Phase 3B, TASK-2026-02441). These are the features Nik
+- **Project Planner: telling people** (Phase 3B, TASK-2026-02441). These are the features the operations manager
   picked on 2026-10-08 for how people hear about their schedule.
   - **Draft and publish.** With *Draft mode* on, a planner can rearrange a week freely. Each change
     is stored as a `Planner Draft Change`, the planner shows the drafts overlaid, and nobody is
@@ -27689,7 +27792,7 @@ Reviewer).
 
 ### Added
 
-- **Project Planner planning helpers** (Phase 3A, TASK-2026-02441). These are the features Nik
+- **Project Planner planning helpers** (Phase 3A, TASK-2026-02441). These are the features the operations manager
   picked on 2026-10-08 for making the planner fast to plan with.
   - **Pencil (tentative) bookings.** A new *Tentative (pencil)* box on Task. The task's hours show
     as soft load, hatched on the planner, and count against nobody's free hours or conflicts.
@@ -27731,25 +27834,25 @@ Reviewer).
 
 ### Added
 
-- **Maintenance visits with a crew and a length** (P1.8). Nik, on TASK-2026-02465: "Some
+- **Maintenance visits with a crew and a length** (P1.8). The operations manager, on TASK-2026-02465: "Some
   maintenance jobs take multiple people, and some even take the entire day of multiple people."
   Until now a visit had one technician and the planners booked every visit at 2 hours.
   - **A crew beside the technician.** A visit has a Crew table (person, own hours), Planned hours
     and Full day. `technician` keeps its meaning: the person filling in the visit, which drives
     clock autofill, the timesheet, the consumable warehouse and kiosk attribution.
-  - **Site defaults, editable per visit** (Nik's call). The Maintenance Profile has Default crew,
+  - **Site defaults, editable per visit** (the operations manager's call). The Maintenance Profile has Default crew,
     Visit hours and Full day. The nightly scheduler and the Sales Order drafting path copy them
     onto every new draft, projected visits on the planners carry them, and a planner can change
     any one visit.
   - **Exceptions that start with one person, on purpose.** Visits started on site (*Log a visit*,
     *Do visit today*) and chemistry follow-ups start with just the person who opened them. Copying
     the site's crew there would book and notify people who may not be present.
-  - **Helpers are told like the lead** (Nik's call). Each crew member gets an assignment and the
-    visit in their 6 AM digest ("with Austin Healey"). The SMS is billed, so the once-a-day stamp
+  - **Helpers are told like the lead** (the operations manager's call). Each crew member gets an assignment and the
+    visit in their 6 AM digest ("with <name>"). The SMS is billed, so the once-a-day stamp
     is a persisted date per person (`digest_sent_on` on the crew row) rather than Redis, which every
     deploy flushes and would re-text everyone after each merge. Crew edits are mirrored into
     assignments, adding only people new to the crew and removing only people taken off it.
-  - **Any crew member can fill in the visit** (Nik's call). Their kiosk *Today's Visits* and the
+  - **Any crew member can fill in the visit** (the operations manager's call). Their kiosk *Today's Visits* and the
     visit lookups include crew visits. A crew member who is clocked into the project, opening a
     visit whose technician is not, takes the form, and the displaced technician moves into the
     crew rather than off the visit.
@@ -27804,7 +27907,7 @@ Reviewer).
   - **Fix:** the legs are now named `lat,lng~lat,lng`, and cache writes run with
     `frappe.flags.mute_messages`, so a refused write in the future is logged rather than shown to
     the user.
-  - **Clean-up:** nothing was ever stored under the old name, so none is needed. Reported by Nik
+  - **Clean-up:** nothing was ever stored under the old name, so none is needed. Reported by the operations manager
     on first load, 2026-10-09.
   - **Also stopped:** storing a point's drive to itself. A matrix block asks every origin against
     every destination, so Google answers the diagonal too. The two failed writes in the Error Log
@@ -27818,7 +27921,7 @@ Reviewer).
 ### Added
 
 - **Daily routes and drive time on the planners** (Project Planner Phase 2, TASK-2026-02435).
-  Nik asked on 2026-10-08 for travel time to be padded onto visits and tasks using Google Maps,
+  The operations manager asked on 2026-10-08 for travel time to be padded onto visits and tasks using Google Maps,
   for each person to see their route for the day, and for the planner (or Triton) to suggest
   dates that group nearby jobs so a crew does not backtrack across the valley.
   - **Every person's day is a route from the shop and back**: 85 W 300 S, Bountiful, the same
@@ -27840,9 +27943,9 @@ Reviewer).
     per leg, and *Open in Google Maps* for the phone.
   - **Suggest dates** on a task card and the trays: the next ten days ranked by how much driving
     the task would add to each person's route, among people with the free hours, each with a plain
-    reason ("Jesse is already at Highlands that day (4 km away): +9 min driving") and a *Book*
+    reason ("<name> is already at Highlands that day (4 km away): +9 min driving") and a *Book*
     button that goes through the same reason prompt as a drag. It suggests **when**; it does not
-    pick a crew on its own, which Nik declined. The same suggestions, and a day's route, are
+    pick a crew on its own, which the operations manager declined. The same suggestions, and a day's route, are
     read-only AI tools for Triton: `crew_schedule_suggestions` and `crew_day_route`.
   - **Where stops are**: a task's own address, else its project's site; a rental task's venue; a
     visit's site. Most sites had no coordinates on 2026-10-09 (none of the five Active projects
@@ -27853,7 +27956,7 @@ Reviewer).
     08:00, long-drive minutes), with `patches/backfill_project_planner_route_settings.py`: a new
     field on an existing Single never receives its JSON default, so the patch fills only fields
     with no stored row and never overwrites one.
-- **The Maintenance Planner gets the Project Planner's tools** (TASK P1.7). Nik asked on
+- **The Maintenance Planner gets the Project Planner's tools** (TASK P1.7). The operations manager asked on
   2026-10-09 for "all the same features as the Project Planner, so it shows days off and
   resources":
   - a Resources available panel (free hours, days off, drive time per technician per day), with
@@ -27865,7 +27968,7 @@ Reviewer).
     block);
   - Undo, and a route link for each technician-day.
   A projected visit still cannot change technician, because it follows the site's Maintenance
-  Profile. Austin is the only full-time maintenance technician and works Monday to Wednesday, so
+  Profile. One technician is the only full-time maintenance technician and works Monday to Wednesday, so
   a visit on a Thursday or Friday shows as booked on his day off; that is meant to prompt a move.
 
 ### Fixed
@@ -27894,7 +27997,7 @@ Reviewer).
 ### Added
 
 - **Project Planner: a calendar for scheduling project Tasks and booking people by the hour**
-  (`/app/project-planner`, Projects workspace). Nik asked for it on 2026-10-08, modeled on the
+  (`/app/project-planner`, Projects workspace). The operations manager asked for it on 2026-10-08, modeled on the
   Maintenance Planner, with one change: where the Maintenance Planner has an Unscheduled tray,
   this one has a **Resources available** panel, so a PM can see who is free before booking and
   cannot send a technician to two places at once without being told. Scope came from three rounds
@@ -27923,7 +28026,7 @@ Reviewer).
     Trip days, company holidays and approved Time Off Requests. Work Restrictions show as
     warnings. Time off never shows its type or reason: everyone who opens a planner sees it.
 - **One availability engine for both planners**, `project_enhancements/crew_availability.py`.
-  Nik's rule was that Maintenance and Projects each see the other's bookings and move only their
+  The operations manager's rule was that Maintenance and Projects each see the other's bookings and move only their
   own, and that a technician's free hours are the same number in both. The engine is the only
   place that number is worked out. The Maintenance Planner now shows each technician's project,
   rental and travel work as read-only cards and, with one technician picked, their free hours in
@@ -27931,7 +28034,7 @@ Reviewer).
 - **Planner Resource**: who can be booked. A person or an outside crew rather than an Employee,
   because subcontractors have no HR record and only some staff are booked at all. Each has a group
   (Field, PM, Design, Subcontractor), a home team and a **weekly work pattern** with optional date
-  ranges for a seasonal schedule (Austin works Monday to Wednesday). One active resource per
+  ranges for a seasonal schedule (one technician works Monday to Wednesday). One active resource per
   employee: two would split a person's bookings across two rows and silence the overbooking check.
   `patches/seed_planner_resources.py` creates one for each active technician, Project Manager and
   Design employee, insert-only and keyed on the employee; work patterns are entered by hand.
@@ -27957,7 +28060,7 @@ Reviewer).
 - **Adding someone to a crew emails them.** Frappe v16's `assign_to.add` has no switch for it, so
   each new crew member gets the standard "New ToDo Created" email, exactly as a sidebar assignment
   does. Sending one notice per planning session is Phase 3 (draft and publish, TASK-2026-02448).
-- **Every Maintenance Profile defaults to Austin** (all 17 Active contracts on 2026-10-09), so every
+- **Every Maintenance Profile defaults to the same technician** (all 17 Active contracts on 2026-10-09), so every
   projected visit lands on him and the planner will show him overbooked on future weeks, and on
   Thursdays and Fridays once his Monday-to-Wednesday pattern is entered. That is the data being
   honest, not the engine; the fix is in the profiles.
@@ -28016,8 +28119,8 @@ Reviewer).
   billed. Approve & Submit was given to **Projects Manager**, and every technician holds that
   role, so a technician could approve a colleague's visit. A technician could also approve their
   own visit whenever the nightly scheduler had drafted it: the self-approval rule only compares
-  against the record's owner, which is then Administrator. On 2026-10-07 Nik named the reviewers:
-  Lisa Symanski, James Harris, Nikolas Bradshaw and Clegg Mabey.
+  against the record's owner, which is then Administrator. On 2026-10-07 the operations manager named the reviewers:
+  The Finance & Accounting Manager, the CEO, the operations manager and the project manager.
   - A new role, **Maintenance Reviewer**, now runs Approve & Submit and edits a visit in Pending
     Review.
   - It also gets a new **Send Back** action (Pending Review to Draft), so a reviewer can return a
@@ -28026,9 +28129,9 @@ Reviewer).
     Action Master. It runs in `post_model_sync`, because `workflow.json` sorts before
     `workflow_action_master.json` in fixture sync and links to both. It grants the role to
     nobody.
-  - **Until the reviewers hold the role, nobody can approve a visit.** Lisa and Clegg have Role
+  - **Until the reviewers hold the role, nobody can approve a visit.** The Finance & Accounting Manager and the project manager have Role
     Profiles, and a profiled user's roles are rebuilt from those profiles on every save, so they
-    receive it through a one-role "Maintenance Reviewer" profile. James and Nik receive it
+    receive it through a one-role "Maintenance Reviewer" profile. The CEO and the operations manager receive it
     directly.
   - `finish_visit` no longer considers a transition back to the first state. A reviewer who
     started a visit may not approve it, and the wizard's Finish would otherwise have sent their
@@ -28150,7 +28253,7 @@ that was already open needs a reload.
 - **Maintenance Planner: a calendar where people drag visits to another day**
   (`/app/maintenance-planner`, Sapphire Maintenance workspace). It has month and week views,
   a technician filter, and an **Unscheduled** tray for drafts with no date. Asked for so that
-  Austin, Lisa and the rest of the team can plan maintenance by moving cards around rather
+  a technician, the Finance & Accounting Manager and the rest of the team can plan maintenance by moving cards around rather
   than editing dates record by record. Dragging uses pointer events instead of HTML5 drag
   and drop, which phones and tablets do not support. On a touch screen the finger has to rest
   on a card for a moment before it lifts, so a swipe still scrolls the page. Clicking a card
@@ -28180,8 +28283,8 @@ that was already open needs a reload.
   - **Seasonal visits** that are not drafted yet, on the 1st of their month.
 
   The technician filter and the technician picker list the people visits go to. That is an
-  active employee with a Technician designation who holds Maintenance User: Austin, Korben,
-  Jesse and Daniel today. The role alone would have listed the office as well. Lisa holds
+  active employee with a Technician designation who holds Maintenance User: four technicians
+  today. The role alone would have listed the office as well. The Finance & Accounting Manager holds
   it because she reviews visits before billing, and she can move cards on the planner, but
   visits are not assigned to her.
 
@@ -28192,7 +28295,7 @@ that was already open needs a reload.
 
 ### Fixed
 
-- **A technician can send a visit they started for review.** Austin could not submit his
+- **A technician can send a visit they started for review.** A technician could not submit his
   visits. The "Sapphire Maintenance Workflow" fixture left `allow_self_approval` off both
   transitions. Frappe's default for the field is 1, but a fixture import sets
   `frappe.flags.in_import`, and `Document._set_defaults` returns early under it, so both
@@ -28201,12 +28304,12 @@ that was already open needs a reload.
   Do Visit Today or a new record) therefore could not even **Request Review**. The form
   showed them no action at all, and the Visit Wizard's Finish answered "Self approval is not
   allowed". Visits the scheduler drafted are owned by Administrator, so they went through.
-  2hkckpg374 (Myers Mortuary, an Extra Visit Austin started on 2026-10-06) is the one that
-  stuck; it reached Pending Review only when Nik moved it by hand. On 2026-10-07 production
+  2hkckpg374 (Myers Mortuary, an Extra Visit a technician started on 2026-10-06) is the one that
+  stuck; it reached Pending Review only when the operations manager moved it by hand. On 2026-10-07 production
   held no submitted maintenance record at all.
   - **Request Review** now allows self-approval, so whoever did the visit can send it in.
   - **Approve & Submit** still refuses the visit's own creator, now stated explicitly. The
-    office reviews every visit before it is billed (Lisa), so a technician approving their
+    office reviews every visit before it is billed (the Finance & Accounting Manager), so a technician approving their
     own visit would skip that review.
   - `finish_visit` applies the first transition the user may actually apply, rather than the
     first one their roles list. When the self-approval rule is the only thing in the way, it
@@ -28281,11 +28384,11 @@ that was already open needs a reload.
   and to its stakeholder general contractor Layton Construction, all in one save.
 
   A read-only audit of production on 2026-10-06 traced 15 people and 2 addresses to 25 such
-  links, 24 of them still on prod (James Harris unlinked Nathan from Layton by hand that
+  links, 24 of them still on prod (the CEO unlinked Brooks from Layton by hand that
   morning). They came from 17 saves between 2026-06-07 and 2026-10-01. Three independent
   reviewers re-checked every link against prod. Each one has evidence that the record belongs
   to another company, came from a fan-out save, and is used by no document. The exception is
-  Nathan's Layton link, which draft quotation SAL-QTN-2026-01918 still names; that link was
+  Brooks's Layton link, which draft quotation SAL-QTN-2026-01918 still names; that link was
   already removed by hand on prod, and the quotation is left for the office. A sixteenth person,
   the company's outside CPA linked to its own Customer record from the internal migration
   project, was removed too on the user's decision (one more link). Of the first 27 wrong
@@ -28415,9 +28518,8 @@ that was already open needs a reload.
   member's own contact.** frappe's `Address.link_address` runs on every save. For an address
   with no links it copies every link of the Contact whose email is the address's **creator**
   (`owner`). That is meant for portal customers, whose own Contact is their account. For
-  staff it is a silent misfiling. A stray Lead on James Harris's Contact filed eight company
-  addresses (MGM Grand, CenterCal, Big-D Ogden and more) under that Lead in 2025, and Nikolas
-  Bradshaw's Contact carries a Customer, a Lead and an Opportunity left from Fountain Move
+  staff it is a silent misfiling. A stray Lead on the CEO's Contact filed eight company
+  addresses (MGM Grand, CenterCal, Big-D Ogden and more) under that Lead in 2025, and the operations manager's Contact carries a Customer, a Lead and an Opportunity left from Fountain Move
   testing. An address created by a System User now stays unlinked, visibly, for a person to
   file, whether it is made in the full form, over REST or by Data Import. Portal (Website
   User) addresses keep frappe's behaviour.
@@ -28435,7 +28537,7 @@ that was already open needs a reload.
 
 - **`crm_enhancements/party_link_cleanup.py`**: a one-off `bench execute` script that removes
   the reviewed wrong links (`WRONG_LINKS`: 16 contacts and 2 addresses, 26 links, of which 25
-  are on prod), and, decided 2026-10-06, the three links on Nikolas Bradshaw's own staff
+  are on prod), and, decided 2026-10-06, the three links on the operations manager's own staff
   contact: a renamed telephony placeholder Customer and a Fountain Move test Lead and
   Opportunity. Frappe files every email a contact sends or receives under all of its links, so
   10,541 emails had been timeline-linked to those test records. That entry has no company or job
@@ -28461,8 +28563,8 @@ that was already open needs a reload.
     contact while Nathan Brooks is still linked to Harwood would strip his Health Department
     primary flag. The list: the duplicate "Jaxon
     Kier-Lowe Property Group" (delete it, do not merge, or Document Merge copies its wrong
-    Lowe link onto the real one); draft quotation SAL-QTN-2026-01918, which names Nathan
-    Brooks as Layton's contact; Harwood's primary contact; "Test Address-Billing-1"; and the
+    Lowe link onto the real one); draft quotation SAL-QTN-2026-01918, which names
+    Nathan Brooks as Layton's contact; Harwood's primary contact; "Test Address-Billing-1"; and the
     job sites already filed under a job's Customer (Saltair under Wadman and the Stenmark lot
     under Hess by the New Address dialog, two older Hess sites by the stock New Address, and
     the Rob Wise residence under Kodiak America by the same 2026-10-01 Link Existing save this
@@ -28805,7 +28907,7 @@ Text fields. On production the screens were visibly broken. The cause is in Frap
 app's sanitizer: v16's `BaseDocument._sanitize_content` runs `sanitize_html` over every Long Text
 field on save, and that cleaner knows nothing about SVG or current CSS. It stripped `gap` from
 195 of 195 screens, path geometry from 186 and circles from 121. That happened after
-`design_review/sanitize.py` had already made them safe, so the damage bought no safety. Nik chose
+`design_review/sanitize.py` had already made them safe, so the damage bought no safety. The operations manager chose
 to keep ERPNext as the backend and give reviews their own front end, keeping the JSON bundle as a
 format that Claude, Triton or a script can write and submit.
 
@@ -28899,7 +29001,7 @@ format that Claude, Triton or a script can write and submit.
 
 ## [1.570.0] - 2026-10-01
 
-**Design reviews move into ERPNext: the Review Room (WI-079 slice 5, ADR 0016 §2).** Nik asked for the
+**Design reviews move into ERPNext: the Review Room (WI-079 slice 5, ADR 0016 §2).** The operations manager asked for the
 training UX votes and notes to live in ERPNext instead of claude.ai artifacts. The September concept
 reviews ran as artifact ballots that kept their votes outside ERPNext and needed proxy voting because
 the company has no Claude accounts. Now everyone who votes signs in to the Desk.
@@ -28979,7 +29081,7 @@ Tests: `tests/test_knowledge_base_template_guard.py` (own CI step); the document
 
 ## [1.569.0] - 2026-09-30
 
-**Knowledge articles print, preview and open as the company register's templates.** Nik asked whether
+**Knowledge articles print, preview and open as the company register's templates.** The operations manager asked whether
 articles "can be printed and previewed and viewed as the templates in the google drive", and said
 "please proceed 1-3": the print and PDF, a draft's preview, and the article's form, each laid out as the
 register's template for the article's kind (POL-0002 Policy, POL-0003 Process, POL-0004 SOP). WI-080,
@@ -29066,7 +29168,7 @@ and the reader's document naming nothing of an open revision.
 
 ## [1.568.0] - 2026-09-30
 
-**Knowledge articles are numbered by kind and department: `SOP-06-0001`, not `KB-0601`.** Nik, on
+**Knowledge articles are numbered by kind and department: `SOP-06-0001`, not `KB-0601`.** The operations manager, on
 2026-09-29: "Also I feel like KB-#### is too limiting." Offered the choices, he chose "SOP-06-0001 by
 kind": the prefix follows the kind, so the number says what the document is, as the Drive register's
 numbers do. The format is `<PREFIX>-<DD>-<NNNN>`: `POL` for a Policy, `PRO` for a Process, `SOP` for an
@@ -29078,7 +29180,7 @@ Why:
   is. The new number carries the kind, and each `(prefix, department)` has its own four-digit sequence.
 - **A published article's number never changes, and a number is never reused.** Its kind and department
   are part of it, so they are fixed at first publish. To reclassify or move an article, publish a new one
-  and retire the old one, naming the new one, so old citations still resolve. Nik was told this rule when
+  and retire the old one, naming the new one, so old citations still resolve. The operations manager was told this rule when
   he chose, and did not object.
 
 **Nothing is migrated, and no retired number maps to anything.** Checked read-only on prod before this
@@ -29407,7 +29509,7 @@ five rental PRs.
 ## [1.566.0] - 2026-09-30
 
 **Event rentals, part 4: the crew, their checklists, releasing the deposit, and customer reminders.**
-Nik's calls, 2026-09-29:
+The operations manager's calls, 2026-09-29:
 - the crew is picked per booking;
 - the deposit is released through drafts and then a one-click Stripe refund;
 - every customer reminder ships switched off.
@@ -29468,7 +29570,7 @@ Nik's calls, 2026-09-29:
 ## [1.565.0] - 2026-09-29
 
 **Event rentals, part 3b: the customer portal, email-link sign-in, and a public rental request
-form.** This follows Nik's design from 2026-09-29:
+form.** This follows the operations manager's design from 2026-09-29:
 - Customers sign in with an emailed link.
 - Sign-up stays off. An account is created only when a customer signs a Rental Agreement or staff
   invite a contact.
@@ -29524,7 +29626,7 @@ It is stacked on v1.564.0.
 ## [1.564.0] - 2026-09-29
 
 **Event rentals, part 3a: holds that expire, an e-signed Rental Agreement, and deposit and balance
-invoices.** Nik's calls, 2026-09-29:
+invoices.** The operations manager's calls, 2026-09-29:
 - invoices are drafted, and nothing posts to the books until a person presses Submit & Send;
 - the security deposit is its own line on the balance invoice, booked to a liability account;
 - tax comes from a Rental Settings template, or there is none while Utah's rental tax (OD-2) is
@@ -29586,7 +29688,7 @@ Stacked on v1.563.0. The public request page and the customer portal follow in 3
 
 **Event rentals, part 2: the Rental Planner.** This adds a desk page with a fleet timeline and a
 guided four-step flow for booking a rental. It is the "simple to operate, with a flow" half of
-Nik's brief; PR 1 (v1.562.0) built the booking model it drives.
+the operations manager's brief; PR 1 (v1.562.0) built the booking model it drives.
 
 ### Added
 
@@ -29631,8 +29733,8 @@ Nik's brief; PR 1 (v1.562.0) built the booking model it drives.
 
 **The Error Log alert emails a dedicated role, not every System Manager.** Every new Error Log row
 emailed everyone holding System Manager. So the only way to stop someone getting the error emails
-was to take away their admin rights. Nik asked for James Harris and the `triton@` service account
-to stop getting them, and chose to keep both on System Manager: James needs the admin rights, and
+was to take away their admin rights. The operations manager asked for the CEO and the `triton@` service account
+to stop getting them, and chose to keep both on System Manager: the CEO needs the admin rights, and
 removing the role from `triton@` would break its background syncs until the purpose-built role
 planned in WI-011 exists (`docs/migration/wi011-triton-role-scope.md`).
 
@@ -29662,7 +29764,7 @@ Booking** ties one event to a Customer and a Project and holds its fountains and
 the dates, without double booking. Before this there was an Asset Booking with an overlap check
 but no customer, project or status. The rental's commercial details sat on the Project and on the
 Rental Agreement, whose equipment list is free text, so nothing connected the ten fleet fountains
-to the events they were going to. Design calls from Nik, 2026-09-29:
+to the events they were going to. Design calls from the operations manager, 2026-09-29:
 - fountains are booked individually, and accessories come from counted pools;
 - a quote places a tentative hold, which becomes firm when the agreement is signed;
 - the blocked window is the event schedule plus each fountain's own buffers.
@@ -30000,7 +30102,7 @@ for every other login.
 
 **The published knowledge base can be mirrored as Markdown files into the company's private knowledge
 repo, which pulls them from one read-only endpoint.** WI-080 PR 8, the ERPNext side of Slice 6 (step 5
-of the AI-first order Nik approved on 2026-09-28, run every 6 hours plus on demand). Every Published
+of the AI-first order the operations manager approved on 2026-09-28, run every 6 hours plus on demand). Every Published
 article becomes `kb/<NN-department>/<KB number>.md` there, with exactly the header and text
 `fetch_knowledge_article` returns, so Claude Code and Antigravity read the same approved text the tools
 serve. **Pull, not push**: a scheduled job in the private repo calls the endpoint; ERPNext holds no
@@ -30169,7 +30271,7 @@ mirror, disable the account.
 
 **An AI can draft a knowledge base article, and submit it for review, through an approval card that
 only the person who asked may confirm.** WI-080 PR 6b, the drafting half of the AI-first redesign.
-Nik approved it on 2026-09-28: "Yes, but they can submit as well". A KB Author or KB Approver asks
+The operations manager approved it on 2026-09-28: "Yes, but they can submit as well". A KB Author or KB Approver asks
 Claude for a draft (a new article, or a revision of a published one); nothing is written until they
 confirm the card in ERPNext themselves; then a **Draft** exists, marked AI Drafted, and with
 `submit_for_review` it is also **In Review**, with the usual review ToDos for the other KB Approvers.
@@ -30388,7 +30490,7 @@ either way, and `start_revision` loses the two keyword arguments nothing else pa
 ## [1.559.0] - 2026-09-28
 
 **AI assistants can search, read and list the company knowledge base.** WI-080 PR 6a, the second
-slice of the AI-first redesign Nik approved on 2026-09-28. Three read-only tools reach every
+slice of the AI-first redesign the operations manager approved on 2026-09-28. Three read-only tools reach every
 assistant that talks to ERPNext through Frappe Assistant Core (Claude on the web, desktop and phone,
 Claude Code, and Triton once its own PR lands): `search_company_knowledge`, `fetch_knowledge_article`
 and `list_company_knowledge`. Each reads the **published** Knowledge Article as the person asking,
@@ -30542,7 +30644,7 @@ v1.558.0 (PR 5), which it needs for search and the article's kind.
 - ``SELECT COUNT(*) FROM `tabError Log` WHERE method LIKE '%Knowledge base%' AND creation > '<deploy time>'`` = 0.
   (A deferred Error Log is written by the scheduler minutes after the call it describes.)
 
-### Manual follow-up (Nik): Triton
+### Manual follow-up (the operations manager): Triton
 
 The Triton side is a separate PR in the triton repo, and this release does nothing to Triton by itself.
 After this release is live:
@@ -30571,9 +30673,9 @@ which no tool reads once the tools are gone.
 ## [1.558.0] - 2026-09-28
 
 **Every knowledge base article has a kind, and the search bar finds articles from two letters.**
-WI-080 PR 5, the first slice of the AI-first redesign Nik approved on 2026-09-28. An article is now a
+WI-080 PR 5, the first slice of the AI-first redesign the operations manager approved on 2026-09-28. An article is now a
 **Policy**, a **Process** or an **SOP**, the three document types of the company's document register
-(Nik: "SOP, Policy, and Process"); a draft needs one before it can be submitted for review. And
+(the operations manager: "SOP, Policy, and Process"); a draft needs one before it can be submitted for review. And
 typing **PO**, **QBO**, **SOP** or a KB number such as **KB-0612** in the search bar at the top of any
 page lists the matching published articles, for every staff user, as that user. Nothing in this
 release writes at runtime: every state change is still PR 3's, and search keeps its index in each
@@ -30744,7 +30846,7 @@ paragraph goes back with the revert only if the revert moves the workspace's `mo
 ## [1.557.0] - 2026-09-28
 
 **The company knowledge base is on the home screen.** WI-080 PR 4. Until now the only way to an
-article was to type `/desk/knowledge-article`; Nik, the same day the KB roles were granted: "I can't
+article was to type `/desk/knowledge-article`; the operations manager, the same day the KB roles were granted: "I can't
 access the KB or whatever right now because its not on my home screen". Now there is a **Knowledge
 Base** tile on the Desk home screen, **Help > Company Knowledge Base**, a `Knowledge Base` workspace
 with its sidebar, and two reports. **Every staff user** sees the tile (including anyone who had
@@ -30879,13 +30981,13 @@ version: every state change is still PR 3's.
   `/assets/erpnext_enhancements/desktop_icons/knowledge_base.svg`.
 - ``SELECT name FROM `tabDesktop Layout` WHERE layout LIKE '[{%' AND layout NOT LIKE '%"label": "Knowledge Base"%'``
   returns no row: every saved home-screen layout holds the tile (five rows existed at review, and
-  Nik's account has none).
+  the operations manager's account has none).
 - ``SELECT name, ref_doctype, prepared_report FROM tabReport WHERE module='Knowledge Base'`` returns the
   two reports with `prepared_report = 0`; ``SELECT parent, role FROM `tabHas Role` WHERE parenttype='Report' AND parent LIKE 'Knowledge%'``
   gives Due for Review KB Author and KB Approver, and Integrity KB Approver only.
 - As a technician with no KB role, on a phone: the home screen shows the Knowledge Base tile; Help >
   Company Knowledge Base opens the workspace; it shows Published articles and Newest articles and no
-  KB-only item; an article opened from it goes Back to the workspace. As Nik: every item, and the
+  KB-only item; an article opened from it goes Back to the workspace. As the operations manager: every item, and the
   Integrity check.
 - **Publish the first article, then run Knowledge Base Integrity: 0 rows.** Its approved-text check
   assumes v16's `sanitize_html` leaves its own output unchanged (the article is sanitized again on
@@ -30983,7 +31085,7 @@ Briefing, the KPI Cockpit and My Training) except My Travel, which had fixed it 
 ## [1.556.2] - 2026-09-28
 
 **No meal receipts for per diem, a closing warning that fits production, and no "All trips" for
-people who cannot open it.** Three loose ends from the travel work, all asked for by Nik on
+people who cannot open it.** Three loose ends from the travel work, all asked for by the operations manager on
 2026-09-28. The first is his words: "Meal receipts shouldn't be required if paid by per diem."
 
 ### Changed
@@ -31086,8 +31188,8 @@ without a database edit.
   (`publish.article_onload`). What leaked was a name and the fact of a draft, never its text.
   `test_no_kb_role_is_refused_before_anything_is_read` left retire out, which is how it got past CI;
   it now covers it and asserts that no lock is taken and no SQL runs.
-- **The Error Log a failed publish points Nik to now exists.** When `to_markdown` fails,
-  `publish.body_markdown` logs the exception's type and refuses with "Nik can find the details in the
+- **The Error Log a failed publish points the operations manager to now exists.** When `to_markdown` fails,
+  `publish.body_markdown` logs the exception's type and refuses with "the operations manager can find the details in the
   Error Log". v16's `log_error` inserts the row in the request's own transaction unless
   `defer_insert` (`utils/error.py:95-98`), the refusal makes `application()` roll that transaction
   back (`app.py:181-184`), and a 417 gets no snapshot of its own (`app.py:448`, 500 and up only), so
@@ -31121,7 +31223,7 @@ without a database edit.
 
 **Anyone on staff can see anyone's trips, on the itinerary pages.** On the Travel hub, *My trips*
 (the desk list of your own trips) is now **Trips**. It opens `/itinerary?view=trips`, a list of
-every trip, and each trip opens on its non-desk itinerary page. Nik asked for this on
+every trip, and each trip opens on its non-desk itinerary page. The operations manager asked for this on
 2026-09-28: "Change it from My Trips to just Trips so anyone can see anyone's trips — should link
 to the non-desk form of it automatically". He chose **itinerary pages only**. The desk Travel
 Trip list, form, Report view and REST stay row-scoped, because money is permlevel 0 there, and
@@ -31214,7 +31316,7 @@ widening them would have shown every trip's costs to all crew.
 
 ## [1.555.1] - 2026-09-28
 
-**The mileage rate can be $0.725 a mile.** Nik reported on 2026-09-28 that 0.725 is the
+**The mileage rate can be $0.725 a mile.** The operations manager reported on 2026-09-28 that 0.725 is the
 correct rate and Travel Settings would not accept it. Both mileage rate fields now keep three
 decimal places. **After this deploys, someone must open Travel Settings and enter 0.725 in
 Mileage Rate (per mile) again.** The fix does not change the 0.72 that is stored there now.
@@ -31281,7 +31383,7 @@ KB Author drafts a version and submits it; every KB Approver who had no hand in 
 of them reads the change, sends it back with a note or approves it from a signed-in browser; and in
 one transaction the article gets its KB number, its text, its pictures and its review date, the
 version is submitted, and the version it replaces is superseded. Articles can be revised, confirmed
-still accurate, and retired. **Nothing happens on prod until Nik grants the KB roles in the Desk**
+still accurate, and retired. **Nothing happens on prod until the operations manager grants the KB roles in the Desk**
 (below): nobody holds one yet. Still no workspace, report or AI tool; those are PRs 4 to 6.
 
 ### Why
@@ -31419,14 +31521,14 @@ still accurate, and retired. **Nothing happens on prod until Nik grants the KB r
   open who asks an assistant about "this page" shows it the draft. The server cannot see which page
   is open. Recorded in WI-080 with the options.
 
-### After deploy: Nik, in the Desk
+### After deploy: the operations manager, in the Desk
 
 Nobody holds a KB role yet, so until these are done every KB button is hidden and every action is
 refused. No code grants a role.
 
-1. **Parker**: User form -> check Role Profiles is empty -> tick **KB Author** -> Save.
-2. **James and Nik**: the same with **KB Approver** (if either has a Role Profile, use step 3).
-3. **Lisa Symanski**: User form -> Role Profiles -> **add "KB Approvers"**, keeping "Finance Team"
+1. **The purchasing agent**: User form -> check Role Profiles is empty -> tick **KB Author** -> Save.
+2. **The CEO and the operations manager**: the same with **KB Approver** (if either has a Role Profile, use step 3).
+3. **The Finance & Accounting Manager**: User form -> Role Profiles -> **add "KB Approvers"**, keeping "Finance Team"
    -> Save. Never tick the role directly: a profiled user's roles are rebuilt on every save.
 4. Check: ``SELECT parent, role FROM `tabHas Role` WHERE parenttype='User' AND role IN
    ('KB Author','KB Approver') ORDER BY parent`` lists exactly those four people.
@@ -31436,11 +31538,11 @@ refused. No code grants a role.
 - ``SELECT app_version FROM `tabInstalled Application` WHERE app_name='erpnext_enhancements'`` = 1.555.0.
 - ``SELECT COUNT(*) FROM `tabDeleted Document` WHERE deleted_doctype='DocType' AND deleted_name
   LIKE 'Knowledge%'`` is still 0 (the controllers imported).
-- Opening a published article as a technician shows no KB button, and as Parker shows Start
+- Opening a published article as a technician shows no KB button, and as the purchasing agent shows Start
   Revision.
-- Then the WI-080 person test (Parker drafts with a screenshot and a table and submits; James and
-  Lisa and Nik get to-dos; Parker's and Administrator's approve attempts are refused by name; James
-  requests changes, edits a word, Parker resubmits and James can no longer approve; Nik approves;
+- Then the WI-080 person test (the purchasing agent drafts with a screenshot and a table and submits; the CEO and
+  the Finance & Accounting Manager and the operations manager get to-dos; the purchasing agent's and Administrator's approve attempts are refused by name; the CEO
+  requests changes, edits a word, the purchasing agent resubmits and the CEO can no longer approve; the operations manager approves;
   a technician reads the article and its image on a phone). After it:
   ``SELECT name, author, approved_by, version_number FROM `tabKnowledge Article` `` shows
   `approved_by <> author`; ``SELECT COUNT(*) FROM tabComment WHERE comment_type='Comment' AND
@@ -31452,9 +31554,9 @@ refused. No code grants a role.
 **The Travel hub now opens on your own trip.** `/desk/travel` is rebuilt for someone who has
 never used the system. Your current or next trip comes first, with one tap to your itinerary,
 your trip sheet, your documents and who to call. Below it: your other trips, a plain-language
-"I want to…" row, and four steps explaining how a work trip works. Nik asked for it on
+"I want to…" row, and four steps explaining how a work trip works. The operations manager asked for it on
 2026-09-28: "someone who has no idea where to go to find their information could navigate it".
-In the prod Route History, the two travelers on the one live trip (Korben and Brian) opened
+In the prod Route History, the two travelers on the one live trip (a technician and the account executive) opened
 the old hub. It showed them a calendar, a planner and three reports, and nothing that said
 "your trip".
 
@@ -31482,7 +31584,7 @@ the old hub. It showed them a calendar, a planner and three reports, and nothing
     and the trips you organize but don't travel on, with *Keep planning*.
   - **Receipts reminder.** It appears 1–7 days after your own last day on a trip: "Attach your
     receipts to the trip within a week of getting back, and accounting will reimburse you." That
-    is Nik's 2026-09-28 decision. HRMS is not installed, so there is no claim to submit.
+    is the operations manager's 2026-09-28 decision. HRMS is not installed, so there is no claim to submit.
   - **Needs attention, for coordinators only.** It lists:
     - trips starting within 14 days that are still Planning;
     - the checklist's missing items and missing files;
@@ -31546,7 +31648,7 @@ the old hub. It showed them a calendar, a planner and three reports, and nothing
   - The name "Travel", the route, the desk tile and the module are unchanged. `modified` is
     bumped.
 
-- **Crew can no longer open Travel Trip Cost Summary** (Nik, 2026-09-28: "remove Trip Cost
+- **Crew can no longer open Travel Trip Cost Summary** (the operations manager, 2026-09-28: "remove Trip Cost
   Summary from crew").
   - **Why:** the report is nothing but money: Estimated, Actual, Variance, Company Paid, Employee
     Paid, Claimed and Unclaimed. Until now its roles included Employee, so any crew member could
@@ -31637,7 +31739,7 @@ A Travel POI has always had a *Notes* field. The travel guidelines' "In the syst
 tells people to put parking and access details there, because pinned POIs "show on everyone's
 mobile itinerary". The notes never did. `api/travel.shape_itinerary` read a POI's name,
 category, map point and Address, and never its `notes`, so the gate code someone typed in for
-the crew reached nobody. Nik's call on 2026-09-28 was to make that sentence true rather than
+the crew reached nobody. The operations manager's call on 2026-09-28 was to make that sentence true rather than
 take it out. A stop's place now carries its notes, and the crew sees them on the stop's card,
 in the day map's marker popup, and in the copy saved on the phone for when there is no
 signal.
@@ -31750,7 +31852,7 @@ Create button that no traveler on production has ever seen.
     `travel_management.expense_claims_available()` is False, and the Travel Trip form hides
     Create → Expense Claim / Employee Advance / Vehicle Log. The text described the HRMS path,
     which never runs there. HRMS was **not** installed to make the text true.
-  - **Fix:** Nik decided the process on 2026-09-28: travelers attach each itemized receipt to
+  - **Fix:** the operations manager decided the process on 2026-09-28: travelers attach each itemized receipt to
     its cost on the Travel Trip (the row's *Receipt* field, fieldname `attachment`), and
     accounting reimburses employee-paid costs, per diem and mileage from there. The traveler
     has no claim to submit. Section 6's "In the system" callout now says exactly that and
@@ -31808,7 +31910,7 @@ Create button that no traveler on production has ever seen.
 **A copied trip now remembers which trip it was copied from, so Plan a Trip's copy screen still
 says a copy exists after a reload, or when someone else made it.** Until now only the page's
 memory knew. Reload the page, or have a colleague copy the same trip, and the copy screen said
-nothing, so a second copy of the same job could be made without a word. Nik asked for this on
+nothing, so a second copy of the same job could be made without a word. The operations manager asked for this on
 2026-09-28, after PR 4 of the Plan a Trip program (v1.549.0) left it as an open question.
 
 ### Added
@@ -31986,12 +32088,12 @@ deletes it: a cookie of the page's own marks whose it is, where frappe's session
 not. (An iPhone home-screen app keeps its own cookies apart from Safari, so a sign-out in Safari
 does not reach it: see **Security**.)
 Also fixed: the Time Kiosk's and the Wall Display's service workers deleted every other cache on
-the site whenever they updated. This is PR 4, the last of the four-PR program Nik set out on
+the site whenever they updated. This is PR 4, the last of the four-PR program the operations manager set out on
 2026-09-26, on top of PR 1 (1.546.0), PR 2 (1.547.0) and PR 3 (1.548.0).
 
 ### Why
 
-- **Change alerts have their own switch, and it is off (Nik, 2026-09-27).** Travel notifications
+- **Change alerts have their own switch, and it is off (the operations manager, 2026-09-27).** Travel notifications
   were already on in production, and the Kapture trip was In Progress. An alert that rode *Send
   Travel Notifications* would have emailed that crew on the first edit after the deploy. *Send
   Change Alerts* (`change_alerts_enabled`) is a new Check with **no default**. Travel Settings is
@@ -32117,7 +32219,7 @@ the site whenever they updated. This is PR 4, the last of the four-PR program Ni
   one mis-tick brought the same dead end back). The first save replaces those cards with the
   server's, which ends it.
 - **Back from a copy nobody has touched keeps it unsaved** (found in review; the fixing
-  engineer's call, which Nik can reverse). Back is the natural undo for a copy made on the wrong
+  engineer's call, which the operations manager can reverse). Back is the natural undo for a copy made on the wrong
   day, and it saved the copy as a trip in Planning: the crew saw it on `/itinerary` at once, the
   daily auto-advance moved it to In Progress on its start day, and the pre-travel reminders and
   the expense nudge then emailed them about a trip that was not happening. An untouched copy
@@ -32126,7 +32228,7 @@ the site whenever they updated. This is PR 4, the last of the four-PR program Ni
   worked on is saved on the way out like any trip, and the copy screen offers to open it. Those
   notes are the page's memory, so after a reload nothing says a copy was made: storing where a
   copy came from, so a second copy could be asked about, needs a new Travel Trip field and is
-  left for Nik. A save still on its way when Back drew "Carry on" redraws the screen when it
+  left for the operations manager. A save still on its way when Back drew "Carry on" redraws the screen when it
   lands, and "Carry on" opens the trip it became.
 - **A copy re-dated on the trip step moves with its new first day** (found in review). The copy
   screen offers the next weekday and the page then says "Check the dates"; a new First day moved
@@ -32532,7 +32634,7 @@ the site whenever they updated. This is PR 4, the last of the four-PR program Ni
 1. `bench migrate`, then check that **Trip Change Alert** exists (Travel Management) and that
    **Travel Settings** shows **Send Change Alerts** unticked beside *Send Travel Notifications*.
    Nothing is recorded or sent until it is ticked.
-2. **Tick Send Change Alerts when you are ready.** It is off on purpose (Nik's call of
+2. **Tick Send Change Alerts when you are ready.** It is off on purpose (the operations manager's call of
    2026-09-27): travel notifications are already on and the Kapture trip is In Progress. From the
    moment it is ticked, an edit to that trip's flights, rooms, rides, shipments or stops emails
    the crew members it affects, 10 minutes after the last edit. Tell the travel desk first.
@@ -32602,7 +32704,7 @@ sheet. Plan a Trip also tells apart two bookings with the same name (two rooms a
 Suites") in its paperwork notes, Files step and gap text. And a bug from v1.15.0 is fixed:
 `/itinerary`, Plan a Trip and the calendar invite showed a hotel's Address *record name*
 ("Harborview Suites-Billing") where its street address belonged; addresses now read as one line,
-"1 Harbor Dr, San Diego, CA 92101". This is PR 3 of the four-PR program Nik set out on 2026-09-26, on top of PR 1
+"1 Harbor Dr, San Diego, CA 92101". This is PR 3 of the four-PR program the operations manager set out on 2026-09-26, on top of PR 1
 (1.546.0) and PR 2 (#1136, 1.547.0).
 
 ### Why
@@ -32617,7 +32719,7 @@ Suites") in its paperwork notes, Files step and gap text. And a bug from v1.15.0
   the cost total, is printed only on a **travel coordinator's whole-trip sheet**. A person's sheet
   carries none, even when a coordinator prints it, because it is printed to be handed to that
   person.
-- **The Trip Sheet is the default print format (Nik, 2026-09-27), set in code, not a fixture.**
+- **The Trip Sheet is the default print format (the operations manager, 2026-09-27), set in code, not a fixture.**
   `setup_print_formats._make_default` writes the `Travel Trip-main-default_print_format` Property
   Setter right after the upsert, only once the format exists and only when the default says
   something else. The fixture route, which the Sapphire sales and procurement formats use, was
@@ -32665,13 +32767,13 @@ Suites") in its paperwork notes, Files step and gap text. And a bug from v1.15.0
   field of the trip, costs included, to anyone who can print it; the Employee role can print
   every trip it can see. The default only changes what the Print button opens on. That is the
   same limit PR 1 stated for the form, the Plan a Trip steps and REST.
-- **The `/itinerary` Contacts card starts shut (Nik, 2026-09-27).** It is the first thing on the
+- **The `/itinerary` Contacts card starts shut (the operations manager, 2026-09-27).** It is the first thing on the
   trip, above the day list a crew member opened the page for, and on a phone it is several
   screens of buttons. Shut, it is one line that says what is in it, "Contacts & emergency ·
   travel desk, trip lead, site, 2 hotels, 911": only the parts the card has, and 911 always last,
   which is also why the line wraps on a narrow phone instead of ending in an ellipsis. A tap
   opens it, and a trip someone opened stays open for them.
-- **Contacts are not money, but a crew member's own details are not the trip's (Nik, 2026-09-26).**
+- **Contacts are not money, but a crew member's own details are not the trip's (the operations manager, 2026-09-26).**
   The card goes to anyone who can read the trip. It reads records the crew cannot open themselves (a
   colleague's Employee record, the customer's Contact) without a permission check, so it names every
   field it reads and returns only its own keys. It **never** carries a crew member's personal phone
@@ -32719,7 +32821,7 @@ Suites") in its paperwork notes, Files step and gap text. And a bug from v1.15.0
   `use_routes_api`, but that is the Pick Routing Map's Travel Settings check and never reaches this
   view (`get_maps_config` sends the key and the Map IDs only), so it could never run, and its
   comments said the check switched this map to it. It was removed before release.
-- Nik's standing rule holds on both pages: the Map is a view with its own history entry. Its day
+- The operations manager's standing rule holds on both pages: the Map is a view with its own history entry. Its day
   chips, its redraw when the desk theme flips, the sheet links and opening or shutting the
   contacts card write no history.
 - **Why a room's address printed as a record name, for so long.** Trip Accommodation's `address` is
@@ -33028,7 +33130,7 @@ boarding pass shown at the gate), a PDF opens in the phone's own viewer, and a n
 screen lists every file that person can see. The trip checklist notes a booking that is made but
 whose paperwork is not attached, as a **separate, quieter tally** ("10 files not attached yet"),
 never counted with what is missing and never in red; it blocks nothing. This is PR 2 of the four-PR
-program Nik set out on 2026-09-26, on top of PR 1 (#1135, 1.546.0).
+program the operations manager set out on 2026-09-26, on top of PR 1 (#1135, 1.546.0).
 
 ### Why
 
@@ -33046,11 +33148,11 @@ program Nik set out on 2026-09-26, on top of PR 1 (#1135, 1.546.0).
 - **No data patch.** Prod held no attachment on any travel row when this was built (checked
   2026-09-26), so there is nothing to move from the old field into Trip Documents. The field keeps
   its fieldname (`attachment`); only its label and place changed.
-- **The paperwork flag fires only for a booking that is already made.** Nik's rule: the booking is
+- **The paperwork flag fires only for a booking that is already made.** The operations manager's rule: the booking is
   made, so its paperwork should be here. A booking with no confirmation number (a shipment, no
   tracking number) is already flagged for that, and one flag is enough. Flights are checked per
   person, because a boarding pass is per person. Flags only; nothing is blocked.
-- **Paperwork is a separate, quieter tally, not a missing item (Nik, 2026-09-26).** The checklist
+- **Paperwork is a separate, quieter tally, not a missing item (the operations manager, 2026-09-26).** The checklist
   had just been made to stop crying wolf: #1133 (1.544.0) took the first real trip,
   TRIP-2026-00001, from six flags to none (six to one by its new rules, the last cleared by adding
   the one-night guest to his colleague's room). Every flight and room on that trip has its number
@@ -33372,7 +33474,7 @@ program Nik set out on 2026-09-26, on top of PR 1 (#1135, 1.546.0).
 side-by-side column per person, and "View as" any crew member, with their itinerary email and
 calendar invite shown exactly as they would get them, without sending anything.** On `/itinerary`,
 anyone who can open a trip can now switch between their own view, the whole crew and any crew
-member's (`?trip=X&as=EMPLOYEE`). This is PR 1 of the four-PR program Nik set out on 2026-09-26.
+member's (`?trip=X&as=EMPLOYEE`). This is PR 1 of the four-PR program the operations manager set out on 2026-09-26.
 It also fixes two bugs: a crew member's "Email everyone their itinerary" always failed, and the
 emails and calendar invites linked to bare `/itinerary`, so an owner who was not on the crew
 landed on an empty page.
@@ -33381,9 +33483,9 @@ landed on an empty page.
 
 - The office booking a crew had no single place to check a trip. They had to open each booking
   card, or each person's phone, to see who is on what, which night someone has no bed, and whose
-  confirmation number is missing. Nik asked for four ways to look at a trip, and for any of them
+  confirmation number is missing. The operations manager asked for four ways to look at a trip, and for any of them
   to be open to anyone who can open the trip.
-- **"All but money" (Nik, 2026-09-26).** Anyone who can open a trip (the crew, its owner, the
+- **"All but money" (the operations manager, 2026-09-26).** Anyone who can open a trip (the crew, its owner, the
   travel coordinators) sees every person's bookings, times, confirmation numbers and booking files
   on the new views. Money is for coordinators only on those views: cost, estimated cost, who paid,
   billable, per diem, expense claims, advances, rollups and totals, mileage, and the claimed flags.
@@ -33396,7 +33498,7 @@ landed on an empty page.
   crew member therefore still sees costs on the trip form, on the existing Plan a Trip steps (the
   cost fields and the Review step's "Booked so far") and through REST. Those are unchanged by this
   release. Moving money behind a permlevel is a separate decision that has not been made.
-- Nik's standing rule holds on both pages: every screen gets its own browser history entry, and
+- The operations manager's standing rule holds on both pages: every screen gets its own browser history entry, and
   Back/Forward never break.
 
 ### Added
@@ -33669,7 +33771,7 @@ merged as 1.544.0.
 - **What happened.** On 2026-09-25 the nightly reorder job raised Material Request
   MAT-MR-2026-00014 for 218 PVC fittings, far more than the shelves hold. An assistant proposed
   cancelling it with `update_document` and `{"docstatus": 2}`, which is the shape `_gate.py`'s own
-  comments described as a cancel. Nik approved the card (AI-PA-2026-880995), and it failed at
+  comments described as a cancel. The operations manager approved the card (AI-PA-2026-880995), and it failed at
   execution with `[ToolReportedError] Cannot modify submitted document Material Request
   MAT-MR-2026-00014`.
 - **Why it could never have worked.** Frappe Assistant Core 3.0.0 has `submit_document` but no
@@ -34346,7 +34448,7 @@ the read-only queries below before the next.
   - `approval_problems(version, user, roles, *, user_type, browser, gate_flags, opened_modified)`
     refuses when the approver lacks KB Approver; the approver is not a named person with a staff
     login (see below); the request is not from a signed-in browser; `ai_gate_pending` or
-    `ai_gate_bypass` is set (Nik confirming a card runs the tool in his own browser session, so the
+    `ai_gate_bypass` is set (the operations manager confirming a card runs the tool in his own browser session, so the
     browser test alone would pass); the version is not In Review; the approver is the owner, the
     submitter, a contributor or the AI requester (compared without case); or the stored `modified`
     is not the value the approver opened. Every broken rule is reported, in one sentence naming it.
@@ -34586,8 +34688,8 @@ queries below before the next one merges.
 
 ### Why
 
-- Nik wants one knowledge base that people and every AI tool Sapphire uses read from the same
-  place, so that Parker, James and the crews can keep the company running without him.
+- The operations manager wants one knowledge base that people and every AI tool Sapphire uses read from the same
+  place, so that the purchasing agent, the CEO and the crews can keep the company running without him.
 - On 2026-09-25 he decided "we do our own". **ADR 0017 moves from Proposed to Accepted** with this
   release, and Frappe Wiki is dropped rather than kept as a fallback.
 - The central rule of the design: **published text and drafts are different doctypes.** A draft
@@ -34635,7 +34737,7 @@ queries below before the next one merges.
     (Company Documentation - Guiding Principles) mandates a review every six months and lists the
     Knowledge Base among the company's document types. The number lives once, in
     `constants.DEFAULT_REVIEW_EVERY_MONTHS`, and the schema test asserts both JSON defaults equal it,
-    so Nik can change the cadence in one reviewed place. No backfill: neither table has a row yet,
+    so the operations manager can change the cadence in one reviewed place. No backfill: neither table has a row yet,
     and on a normal doctype a new column's default reaches existing rows through the `ALTER`
     anyway. A later change of default reaches new drafts only.
 - **Both doctypes are private by construction:** `has_web_view 0`, `allow_guest_to_view 0`,
@@ -34681,9 +34783,9 @@ queries below before the next one merges.
 - **The same patch creates a one-role "KB Approvers" Role Profile** with no members.
   - Plural, like this repo's other one-role profiles: "PO Approvers" holds the "PO Approver"
     role and "PO Creators" holds "PO Creator". The role keeps its singular name, KB Approver.
-  - It exists for Lisa Symanski, the fourth approver, whom James approved on 2026-09-25. She holds
+  - It exists for the Finance & Accounting Manager, the fourth approver, whom the CEO approved on 2026-09-25. She holds
     "Finance Team", and this site rebuilds a profiled user's roles from their profiles on every
-    save, so a direct grant of KB Approver would be wiped. Nik adds this profile to her in the Desk
+    save, so a direct grant of KB Approver would be wiped. The operations manager adds this profile to her in the Desk
     as her second profile.
   - Not in `fixtures/role_profile.json`, because fixture sync re-inserts every listed profile on
     every migrate. Insert-only means a Desk edit to it survives.
@@ -34715,8 +34817,8 @@ queries below before the next one merges.
   made after the plan was written:
   - the native build is decided;
   - the precondition "if the editor is unworkable, stop and reopen the Wiki" is struck, and
-    Parker's Phase 0 test now decides only whether PR 4a, the Markdown import, is built;
-  - Lisa Symanski is the named fourth approver, through the "KB Approvers" Role Profile;
+    the purchasing agent's Phase 0 test now decides only whether PR 4a, the Markdown import, is built;
+  - The Finance & Accounting Manager is the named fourth approver, through the "KB Approvers" Role Profile;
   - the Restricted Drive runbook's "grant or revoke KB roles as Administrator" step is tracked as
     ERPNext task TASK-2026-02297 ("Continuity 3: write the restricted-access runbook") on
     PRJ-00580, because the runbook does not exist yet;
@@ -34823,10 +34925,10 @@ with `LIKE 'Knowledge Article%'`.
 - `curl -s -o /dev/null -w '%{http_code}' https://erp.sapphirefountains.com/api/resource/Knowledge%20Article`
   with no cookie returns 403.
 
-Then two Desk steps for Nik:
+Then two Desk steps for the operations manager:
 - Grant KB Author and KB Approver directly to users who have no Role Profile. Never give such a user
   a profile for this: it wipes their direct roles.
-- Add "KB Approvers" to Lisa Symanski as a second Role Profile, on her User form. That save rebuilds
+- Add "KB Approvers" to the Finance & Accounting Manager as a second Role Profile, on her User form. That save rebuilds
   her roles from her profiles there and then (v16 `User.populate_role_profile_roles`), so her
   `tabHas Role` rows include KB Approver straight away. A later edit to the *profile itself* is
   different: it reaches members through a queued job, which a deploy's FLUSHDB can kill.
@@ -34943,10 +35045,10 @@ page had never been used on prod before, so this bug had been there since the pa
 ## [1.537.0] - 2026-09-25
 
 **One invoice can no longer be paid twice through Stripe, and the phone's Back button works on the
-card payment page, `/itinerary` and `/contract-sign`.** This is the last batch of Nik's
+card payment page, `/itinerary` and `/contract-sign`.** This is the last batch of the operations manager's
 Back/Forward rule (v1.534.0), held back from v1.536.2. A review found that the first Back/Forward
 version of `/pay-card` could charge a card twice when the connection to Stripe dropped mid-charge,
-so the page's fix grew into a payment-safety change built on Nik's decisions of 2026-09-24.
+so the page's fix grew into a payment-safety change built on the operations manager's decisions of 2026-09-24.
 
 ### Why
 
@@ -35048,7 +35150,7 @@ Before this release, several paths could take a second payment for the same invo
 
 **Browser Back and Forward now work on Marketing, Feedback, the course preview and six more Desk
 pages, and "Report a problem" asks before Back discards a report on `/feedback` too.** This is
-batch 3 of Nik's rule from v1.534.0: *we shouldn't break basic browser functionality with back or
+batch 3 of the operations manager's rule from v1.534.0: *we shouldn't break basic browser functionality with back or
 forward navigation.* The payment and contract pages (`/pay-card`, `/pay`, `/contract-sign`) and
 `/itinerary` are held back for a release of their own, because their fix changes how card
 payments are guarded.
@@ -35120,7 +35222,7 @@ payments are guarded.
 ## [1.536.1] - 2026-09-24
 
 **Browser Back and Forward now work on the Inspection Wizard, the Visit Wizard, Plan a Trip and
-the training Desk pages.** Batch 2 of Nik's rule from v1.534.0: *we shouldn't break basic browser
+the training Desk pages.** Batch 2 of the operations manager's rule from v1.534.0: *we shouldn't break basic browser
 functionality with back or forward navigation.* Each step, section or lesson is now a history
 entry: Back returns to the previous one, Forward restores it, and Back from the page's first
 screen leaves it.
@@ -35211,7 +35313,7 @@ first, so nobody makes a duplicate.
 Crews make about 19 unplanned counter purchases a month (231 QuickBooks card charges at the
 flagged stores in the 12 months to 2026-09-24, $19,551.55), and until now the only record of one
 was that card charge, reaching QuickBooks about four weeks later with no item, no job and no
-reason. Nik approved option B of the inventory plan on 2026-09-24, and POL-0602 §4.7 says to
+reason. The operations manager approved option B of the inventory plan on 2026-09-24, and POL-0602 §4.7 says to
 record every run **the same day, on this page**: the store, the items, the quantities, the
 prices, the job and the reason, with a photo of the receipt. §4.8 lets a technician create a
 quick Item while doing it, reviewed weekly by the Purchasing Agent. Without the reason, Purchasing
@@ -35330,7 +35432,7 @@ cannot tell a minimum set too low ("A stocked item was out") from a part the kit
   weeks later, after Accounting matched it. Nobody can tick *Reviewed* on a store run they
   recorded.
 
-### For Accounting (Lisa)
+### For Accounting (the Finance & Accounting Manager)
 
 1. **What posts.** Each store-run line's receipt posts Dr `1410 - Stock In Hand - SF` / Cr `2210 -
    Stock Received But Not Billed - SF` at quantity × the price before tax, cost center `Main - SF`,
@@ -35376,7 +35478,7 @@ cannot tell a minimum set too low ("A stocked item was out") from a part the kit
    *Expenses Included In Valuation* set (5118 exists; the field is blank). Your call — and it also
    decides where the tax in (2) goes.
 
-### For Purchasing (Parker)
+### For Purchasing (the purchasing agent)
 
 - **Weekly**: Inventory Scanner Settings → *Stock Scan Saves to Review* (every unreviewed store-run
   line and Add Without PO) and *New Items From Store Runs* (Items technicians created, which survive
@@ -35390,9 +35492,9 @@ cannot tell a minimum set too low ("A stocked item was out") from a part the kit
   purchase of an Item with no Standard Buying price, ERPNext inserts one at the store's retail rate
   (Stock Settings *auto_insert_price_list_rate_if_missing* is on). Standard Buying is company-wide,
   so it pre-fills every later PO line for that item from any supplier. On 2026-09-24 the Purchase
-  Master Manager role that allows this is held by Cedrik, James, Lisa, Logan, Nathan, Nikolas,
-  Parker and Triton. Submitting a receipt also updates the Item's *Last Purchase Rate*.
-- **Item Manager** is needed to create a quick Item; Shellyce and Lisa lack it and are told to ask
+  Master Manager role that allows this is held by an office contractor, the CEO, the Finance & Accounting Manager, the electrical designer, the junior designer, the operations manager,
+  the purchasing agent and Triton. Submitting a receipt also updates the Item's *Last Purchase Rate*.
+- **Item Manager** is needed to create a quick Item; a staff member and the Finance & Accounting Manager lack it and are told to ask
   you.
 
 ### Notes
@@ -35428,8 +35530,8 @@ is documentation only. It contains no code, fixture, patch or schema change.
 ### Added
 
 - **[WI-080](work-items/WI-080-company-knowledge-base.md): Company knowledge base (native).**
-  - Nik wants people and every AI tool Sapphire uses (Claude, Triton, Gemini) to read the same
-    approved knowledge, so that Parker Bailey can back him up.
+  - The operations manager wants people and every AI tool Sapphire uses (Claude, Triton, Gemini) to read the same
+    approved knowledge, so that the purchasing agent can back him up.
   - On 2026-09-24 he chose ERPNext as its home. After a comparison with Frappe Wiki v3, the plan
     is a narrow module built in this app.
   - The work item carries the native-first check against:
@@ -35461,7 +35563,7 @@ is documentation only. It contains no code, fixture, patch or schema change.
     one-way copy in Drive.
   - **Restricted continuity material** stays out of ERPNext.
   - **Training** integrates one way, as pointers only. It never returns lesson text through the
-    AI tools, never embeds live, and never produces a publish card, because Nik batch-approves
+    AI tools, never embeds live, and never produces a publish card, because the operations manager batch-approves
     every card.
 - Its row in `decisions/adr/README.md`.
 
@@ -35482,7 +35584,7 @@ is documentation only. It contains no code, fixture, patch or schema change.
 prints the party's address, phone and email; email type is the reader's own system font instead
 of a squished stand-in; Sales Invoice keeps one designed format (plus frappe's built-in
 Standard, which no record can disable), and the three sales formats become their doctypes'
-defaults.** Nik's three asks of 2026-09-24. A read-only field audit of the nine
+defaults.** The operations manager's three asks of 2026-09-24. A read-only field audit of the nine
 Sapphire formats against ERPNext v16 and production data, run the same day, found the rest:
 two formats printed wrong numbers or the wrong thing, and none of the designed table spacing had
 ever reached a page. Tracked as TASK-2026-02277 (subtasks 02278–02283) on PRJ-00580.
@@ -35546,7 +35648,7 @@ ever reached a page. Tracked as TASK-2026-02277 (subtasks 02278–02283) on PRJ-
 ### Changed
 
 - **Email type is the platform's own UI face — San Francisco, Segoe UI, Roboto — for headings
-  and body alike.** Nik: the design system's font does not reach email, "so instead of a
+  and body alike.** The operations manager: the design system's font does not reach email, "so instead of a
   similar font, let's just use better fonts that are designed better and don't have a squished
   look". It cannot reach it: frappe inlines every email through premailer 3.10, which drops
   `@font-face` (its `_parse_style_rules` keeps `@media` and nothing else), so titles named Big
@@ -35649,7 +35751,7 @@ false statements in the 1.529.0 entry, now marked *(Corrected in v1.534.1)* in p
 common thread: the browser's email regex (`frappe.utils.validate_type(..., "email")`, v16
 `utils.js`) is looser than the server's `validate_email_address` / `EMAIL_MATCH_PATTERN`. It
 also accepts accented and quoted local parts (`josé@…`, `"a b"@…`), IP literals
-(`a@[1.2.3.4]`) and domain labels with a hyphen at the edge (`nik@sapphirefountains-.com`),
+(`a@[1.2.3.4]`) and domain labels with a hyphen at the edge (`someone@sapphirefountains-.com`),
 all of which the server rejects. So the new client-side checks were never the whole answer,
 and each path had to handle a server refusal properly.
 
@@ -35715,7 +35817,7 @@ Back leaves the page as it always did.
 
 ### Why
 
-Nik reported that pressing Back on `/stock-scan` "just takes you out of the app", and set the
+The operations manager reported that pressing Back on `/stock-scan` "just takes you out of the app", and set the
 rule: *we shouldn't break basic browser functionality with back or forward navigation.* The
 cause was the same on both pages. Every screen change was an in-memory swap with no history
 entry, so the page owned exactly one entry, and Back always left it. On the kiosk that also
@@ -35808,7 +35910,7 @@ On 2026-09-24 an assistant queued 21 `update_document` cards (AI-PA-2026-798956 
 This site's options are Open, Working, Invoiced, Completed, **Canceled**, Pending Review, Overdue
 and Template.
 
-- Nik confirmed all 21 in one batch at 11:20, and every one failed on execution with
+- The operations manager confirmed all 21 in one batch at 11:20, and every one failed on execution with
   `Status cannot be "Cancelled"`.
 - The same cancels were queued again with the correct spelling (AI-PA-2026-799036–799056) and
   confirmed a second time.
@@ -35905,7 +36007,7 @@ covered 21 writes, none of which could succeed.
 
 **Inventory guardrails: from 2026-10-01 two naming defects refuse a new Item, the rest go to
 the Purchasing Agent weekly, a $0 Purchase Order line warns on submit, and the inventory KPIs get
-their approved targets.** Nik decided each rule on 2026-09-24. They are recorded on
+their approved targets.** The operations manager decided each rule on 2026-09-24. They are recorded on
 TASK-2026-02238 and in policy POL-0602 v1.0, effective 2026-10-01. Before this release the naming
 rules were advice everywhere. There was no `Item` doc_event, and nothing reported new Items that
 broke the schema unless somebody opened the Item Naming Audit.
@@ -35999,8 +36101,8 @@ broke the schema unless somebody opened the Item Naming Audit.
     a person's address in the DocType JSON and reach every fresh install. Blank sends nothing.
   - **A week with nothing failing sends nothing.** An "all clear" every Monday trains its reader
     to delete the email unread, and the week that matters would go the same way.
-- **`patches/seed_naming_digest_recipient`** writes `parker.bailey@sapphirefountains.com`, the
-  Purchasing Agent, into that field **only where `tabSingles` has no row for it**. This is the
+- **`patches/seed_naming_digest_recipient`** writes the purchasing agent's company email address
+  into that field **only where `tabSingles` has no row for it**. This is the
   CLAUDE.md Singles rule: a new field's default never reaches an existing Single's row. The rule
   applies here even though the field has no default, because the one-time value has to be written
   as data. An edited or deliberately emptied list is a decision and is never overwritten. A
@@ -36016,7 +36118,7 @@ broke the schema unless somebody opened the Item Naming Audit.
   unpublished (None) until the first such Item exists, because 100% of nothing would read as the
   target met. It reuses the backlog figure's audit and has its own `try`, so its failure cannot
   sink that figure or the department. Its 100% target is seeded, below.
-- **`patches/seed_inventory_kpi_targets`: the KPI Targets Nik approved on 2026-09-24**
+- **`patches/seed_inventory_kpi_targets`: the KPI Targets the operations manager approved on 2026-09-24**
   ("go with your recommendations", TASK-2026-02238). Operations: `store_runs_30` 4 (the 12
   months to 2026-09-24 had 202, about 17 a month), `items_below_reorder` 5, `stocked_items_out`
   0, `stocked_items_counted_90` 100%, `placeholder_cost_stock_lines` 0 and `unpriced_po_lines_90`
@@ -36038,7 +36140,7 @@ broke the schema unless somebody opened the Item Naming Audit.
 
 ### Changed
 
-- **Category vocabulary: Nik approved `INSERT`, `SHIM` and `PANEL`** (Tier 1, as
+- **Category vocabulary: the operations manager approved `INSERT`, `SHIM` and `PANEL`** (Tier 1, as
   `_TIER1_APPROVED_2026_09_24`, so they reach the reference vocabulary served to the MCP tool). UNI
   is a vendor product line, not a category, so two Tier 3 rows send `UNI-INSERT` to `INSERT, UNI`
   and `UNI-SHIM` to `SHIM, UNI`. Declaring `PANEL` also makes the SOP's own `SUBPANELT` →
@@ -36340,7 +36442,7 @@ and `TASK-…` ids, so this line moves nothing.
 ## [1.530.0] - 2026-09-24
 
 **Maintenance moves to a Service dashboard under Production, and Operations becomes the
-inventory dashboard, with a KPI for store runs.** Nik, 2026-09-24: maintenance does not belong
+inventory dashboard, with a KPI for store runs.** The operations manager, 2026-09-24: maintenance does not belong
 under Operations, anything inventory does, and unscheduled purchasing needs a number. The
 example was many small PVC fittings bought on separate runs to several stores. Measured the
 same day, crews made 206 card transactions at Home Depot and Lowe's in 12 months (2 of them
@@ -36433,7 +36535,7 @@ logged without stopping the migrate:
 ## [1.529.0] - 2026-09-24
 
 **A project created from an Opportunity now notifies the billing, operations, production and
-sales inboxes by default.** Nik asked on 2026-09-24 for those four group inboxes to be the default
+sales inboxes by default.** The operations manager asked on 2026-09-24 for those four group inboxes to be the default
 "Users to Notify" in the Create Project dialog, replacing the Account Executive + Project Manager
 role holders. None of them is a desk user: on prod, `operations@` and `production@` have no User
 at all, `sales@` is a Website User and `billing@` is a disabled System User. So the default is
@@ -36496,7 +36598,7 @@ clean, but found that it silently dropped malformed attendees.
   `schedule_handoff_meeting` and `schedule_project_meeting` pass the dialog's attendees through
   `_parse_attendees` → `_dedupe()`, which skips anything `validate_email_address` rejects. Nothing
   reported it: the alert said "Meeting created and invites sent", and a typo such as
-  `nik@sapphirefountains` (no TLD) meant that person was never invited. `primary_action` in
+  `someone@sapphirefountains` (no TLD) meant that person was never invited. `primary_action` in
   `handoff_meeting_dialog.js` now checks each attendee with `frappe.utils.validate_type(...,
   "email")` and lists the bad ones before anything is sent, with the dialog still open. The
   client regex needs a TLD of two or more letters, and the server's `EMAIL_MATCH_PATTERN` needs a
@@ -36523,7 +36625,7 @@ clean, but found that it silently dropped malformed attendees.
 
 ## [1.528.0] - 2026-09-24
 
-**AI Pending Actions can be confirmed or cancelled in batches, but only your own.** Nik asked on
+**AI Pending Actions can be confirmed or cancelled in batches, but only your own.** The operations manager asked on
 2026-09-23 for a batch way to approve some or all of the pending actions assigned to him. With the
 write gate on since v1.525.0, an assistant working through a list leaves one card per write, and
 each card had to be opened, read and confirmed on its own. The single-card flow is unchanged, except
@@ -36870,8 +36972,8 @@ row.**
 The first Job Interval on prod is from 2026-09-18, and Error Log goes back to June. So the
 10 `record_job_photo` errors are every failure there has been:
 
-- **Five camera captures, all failed.** Two by Jesse Griffin on `JOB-INT-00019` (Sep 21,
-  16:22–16:23) and three by James Harris on `JOB-INT-00021` (Sep 23, 20:30, 20:32 and 21:04).
+- **Five camera captures, all failed.** Two by a senior technician on `JOB-INT-00019` (Sep 21,
+  16:22–16:23) and three by the CEO on `JOB-INT-00021` (Sep 23, 20:30, 20:32 and 21:04).
   The other five errors are the device queue retrying the same captures. It retries only
   when the app opens, when the signal returns, or on a manual flush. There is no timer, so
   there was no retry storm. There are no `Job Interval
@@ -36889,7 +36991,7 @@ The first Job Interval on prod is from 2026-09-18, and Error Log goes back to Ju
   So it believed the gate was met and never offered the skip-reason sheet. The server counted
   0 and refused Stop/Switch (`require_job_photos` and `require_skip_reason` are both on).
   `JOB-INT-00019` was later auto-closed by the sweeper, marked Skipped. `JOB-INT-00021` is
-  Paused, so its Stop is refused until this deploys and James's phone replays the queue.
+  Paused, so its Stop is refused until this deploys and the CEO's phone replays the queue.
 
 ### Tests
 
@@ -37067,7 +37169,7 @@ annotated screenshot. They see all of it before it is sent, and it never leaves 
 **The AI write gate switches on, with exemptions that carry the routine work: permanent ones for
 low-risk records, and time-boxed windows for bulk jobs.** ADR 0016 §6, WI-079. It was held since
 v1.524.0. `run_python_code` proved not read-only, so it stays gated, and `confirm_action` ran the
-redacted card, which v1.524.1 fixed. On 2026-09-23 Nik chose to carry the load with exemptions.
+redacted card, which v1.524.1 fixed. On 2026-09-23 the operations manager chose to carry the load with exemptions.
 
 ### Added
 
@@ -37076,7 +37178,7 @@ redacted card, which v1.524.1 fixed. On 2026-09-23 Nik chose to carry the load w
   (maintenance checklists and their instructions), Serial No, and Training Lesson. Sapphire
   Maintenance Profile was left out on review. It is not catalog data: it is per-project site data
   holding the site's access codes, the Time Kiosk geofence coordinates and the default technician.
-  Nik can add it with one row on the settings page.
+  The operations manager can add it with one row on the settings page.
   - Rows are appended to the Single's child table and inserted row by row with `db_insert`, because
     saving the Single would run its whole `validate()`.
   - Rows already present are left alone, and a doctype missing from the site is skipped.
@@ -37318,19 +37420,19 @@ read-only, and verification found it is not (see *Held*).
 ### Held
 
 - **`ai_write_gating_enabled` stays 0, and the `Comment` exemption row is not added.** WI-079 made
-  the switch conditional on Nik's call on `run_python_code`, and he chose to ungate it only if its
+  the switch conditional on the operations manager's call on `run_python_code`, and he chose to ungate it only if its
   sandbox proved read-only. It is not: as deployed (FAC 3.0.0) the child process gets the whole
   `frappe` module and `frappe.get_doc` on a normal read-write connection, only the local `db`
   variable is wrapped, and `frappe.os` and `frappe.get_module` reach the operating system.
   Production holds rows it created — 19 successful calls with `db.commit` in 30 days, and 6 Items,
   10 Assets and a Comment on 2026-09-14. So it stays gated, and the gate's re-measured load under the
   scoped rules is about 928 confirmations per 30 days plus about 1,600 `run_python_code` calls. How
-  to carry that is Nik's call before the flag goes on; WI-079 slice 1 records the numbers.
+  to carry that is the operations manager's call before the flag goes on; WI-079 slice 1 records the numbers.
 
 ## [1.523.1] - 2026-09-23
 
 **Docs only: the plan for capture-anywhere feedback, Design Review in ERPNext, and a task
-generator that reads the code.** No behavior changes. Nik asked on 2026-09-23 for a feedback
+generator that reads the code.** No behavior changes. The operations manager asked on 2026-09-23 for a feedback
 widget on every surface (screenshot with annotation, page state, console errors, failed network
 requests), for the concept-review ballots to move into ERPNext as a generic Design Review module
 with voting gated to ERPNext users, for approved design notes and decisions to go through the
@@ -37349,9 +37451,9 @@ day; this release records them.
   request is about, read from the installed app, and stops receiving document names. Captured
   screenshots and page data stay in ERPNext and are never sent to a model. The AI write gate is to be
   turned on, scoped: creating a Task or closing one over the MCP tools waits for a human, while other
-  Task updates and Comments do not; how `run_python_code` is treated is Nik's call before the switch.
+  Task updates and Comments do not; how `run_python_code` is treated is the operations manager's call before the switch.
 - **[WI-079](work-items/WI-079-feedback-capture-and-design-review.md)**, the build in five slices,
-  with acceptance criteria per slice. It also records the two calls Nik made with it: captured
+  with acceptance criteria per slice. It also records the two calls the operations manager made with it: captured
   screenshots and the context file are deleted 180 days after a request closes (the text stays), and
   the widget starts on signed-in pages only — the Desk, `/kiosk`, `/feedback`, `/itinerary` and
   `/travel_guidelines`. (`/training` was proposed and left off: it sends every Desk user to the Desk
@@ -37387,7 +37489,7 @@ Read-only against production on 2026-09-23:
 
 **Stock Scan is on the Desk.** Nearly everyone who touches inventory will work it through the
 Stock Scan page (`/stock-scan`, v1.521.0), so it now has the same two doors the Time Kiosk has
-instead of living two clicks deep in the Inventory Enhancements workspace. Asked for by Nik on
+instead of living two clicks deep in the Inventory Enhancements workspace. Asked for by the operations manager on
 2026-09-23, the day the page merged.
 
 ### Added
@@ -37497,7 +37599,7 @@ camera opens `/stock-scan` on that location: the items kept there, each with a b
 Save. A technician scans a bin, taps − for what they grabbed and saves; a receiver scans, taps +
 and saves; either one taps **Scan next** for the next shelf, or **Search** for an item by name.
 Every save changes inventory the moment it returns, and can be undone from the page. Asked for by
-Nik on 2026-09-23, who also made the three accounting calls this is built on: "+" receives against
+the operations manager on 2026-09-23, who also made the three accounting calls this is built on: "+" receives against
 the item's open purchase order, a take can be charged to a job, and saves post immediately.
 
 ### Added
@@ -38193,7 +38295,7 @@ print view.
 **Marketing P2: engagement pull-back and post attribution.** TASK-2026-01488, the last P2 item,
 closes the loop from post to performance. Each published post's engagement is now read back
 nightly, and every link to our own site goes out tagged so a lead can name the post that brought
-it. A new report puts both beside revenue. Nik decided on 2026-09-22 to **tag links automatically
+it. A new report puts both beside revenue. The operations manager decided on 2026-09-22 to **tag links automatically
 at publish**.
 
 ### Added
@@ -38420,7 +38522,7 @@ goes out until the switches are on and a platform's approval clears.
 ## [1.514.0] - 2026-09-22
 
 **Marketing P2: draft → approve → publish, and the marketing roles.** TASK-2026-01486, decision 9:
-nothing reaches a public account by accident. Nik's calls on 2026-09-22: **Marketing Manager
+nothing reaches a public account by accident. The operations manager's calls on 2026-09-22: **Marketing Manager
 approves**, and **never a post they wrote**. This is the piece that lets an approved post go out
 at all. On prod nothing will, until the switches are on and a platform's approval clears.
 
@@ -38680,7 +38782,7 @@ and 100 in one place in the guide.
     unchanged. The bucket stays private.
   - **Private** files and **Drive** are refused before approval: Meta cannot fetch them.
 - **First comments:** `pages_manage_engagement` and `instagram_manage_comments` added to what Meta
-  Publishing requests, and to the approvals packet (Nik's call, 2026-09-22). Neither can touch spend.
+  Publishing requests, and to the approvals packet (the operations manager's call, 2026-09-22). Neither can touch spend.
   They were added now because the submission is not filed yet, and adding them later would mean a
   second review round.
 - The publishing allowlist gains Meta's publishing calls. It still names no ad endpoint, deletes
@@ -38843,7 +38945,7 @@ are kept alive daily. Nothing publishes yet: no publisher is installed, and ever
 switch ships off. Also fixes two bugs in the ad connectors' shared token code, both found by
 the new tests.
 
-Decisions of 2026-09-22 (Nik):
+Decisions of 2026-09-22 (the operations manager):
 
 - **Instagram publishes through the Facebook Page**, one Meta connection for both networks, as
   the approvals packet files it.
@@ -39164,7 +39266,7 @@ both.
 ### Docs
 
 - The Search Console sections of `marketing-spend-runbook.md`, `error-log-runbook.md`,
-  `attribution-runbook.md`, `nik-runbook.md` and `marketing-platform-plan.md` now split the
+  `attribution-runbook.md`, `operations-manager-runbook.md` and `marketing-platform-plan.md` now split the
   cause into the request (fixed here) and the grant (still to do), with the grant steps and
   the backfill commands. Granting the service account on any form of the property is now
   enough.
@@ -39180,7 +39282,7 @@ Closed-Won hand-off.
 
 ### Added
 
-- **`marketing/core/roas.py`**, standard library only, with the decisions of 2026-09-22 (Nik):
+- **`marketing/core/roas.py`**, standard library only, with the decisions of 2026-09-22 (the operations manager):
   - **Campaign resolution (TASK-2026-01570, A + D):** `custom_utm_id` → `Ad Campaign.external_id`
     first. An ID that exists on two platforms is settled by `utm_source`, or left unjoined rather
     than guessed. Then `custom_gclid` → `Ad Click` → campaign.
@@ -39249,7 +39351,7 @@ not a live account.
   LinkedIn ever gets a non-GET.
   - Google Ads has no read-only OAuth scope: its one scope is full access. So the runbook
     also requires connecting as a Google user whose Ads access level is **Read only**
-    (Nik's decision, 2026-09-22).
+    (the operations manager's decision, 2026-09-22).
   - Meta uses `ads_read`, and LinkedIn `r_ads` + `r_ads_reporting`.
 - **The sync:**
   - Each run restates the last `restate_days` (default 7), since platforms revise closed days.
@@ -39263,9 +39365,9 @@ not a live account.
     removed since, keeps its spend.
 - **Decision D (TASK-2026-01570): new `Ad Click` doctype**, gclid → campaign and date, from
   Google's `click_view`, one day per query. Google keeps click data only 90 days, so every
-  click is stored, and pruned after 180 days unless a Lead carries the gclid (Nik's choice,
+  click is stored, and pruned after 180 days unless a Lead carries the gclid (the operations manager's choice,
   2026-09-22).
-- **Connect buttons (Nik's choice over pasted-in secrets).** New Single **Marketing
+- **Connect buttons (the operations manager's choice over pasted-in secrets).** New Single **Marketing
   Connections**, System Manager only: Marketing Settings is readable by Sales Manager, so no
   secret lives there. (Not "Marketing Credentials": the repo's `.gitignore` rule
   `*credentials*.json`, which exists to keep service-account keys out of git, silently
@@ -39446,16 +39548,16 @@ the checklist is for the person who does.
   - **Rollback now says to untick the specific `require_lead_source_on_*` box, not the master
     switch.** The old "Turning it off" advice (untick the master switch) would also close the
     website ingress, turning a sales complaint into lost enquiries.
-- The Nik runbook row for TASK-2026-01472 points at the checklist.
+- The operations manager runbook row for TASK-2026-01472 points at the checklist.
 
 ### Notes
 
-- Set on production on 2026-09-22 at Nik's request, outside this release:
+- Set on production on 2026-09-22 at the operations manager's request, outside this release:
   - **Company default Holiday List** moved from `Utah, USA Holidays 2025` to
     `Utah, USA Holidays 2026`. The 2026 list already existed, created 2026-08-06 with
     13 holidays; only the company default pointed at the old year.
-  - **Website Lead Owner** = Brian Morisseau and **Escalate Unanswered Leads To** =
-    Nikolas Bradshaw, set once v1.502.0's fields had migrated.
+  - **Website Lead Owner** = the account executive and **Escalate Unanswered Leads To** =
+    the operations manager, set once v1.502.0's fields had migrated.
 - `tests/test_attribution_gaps.py` (9 tests, own CI step).
 
 ## [1.502.0] - 2026-09-22
@@ -39465,7 +39567,7 @@ chase.** TASK-2026-01473 (Marketing P1, item 4). Between 2026-08-01 and today th
 1 Lead against 29 Opportunities. Sales skips the Lead stage, so contact rate, speed to lead and
 lead-to-opportunity conversion cannot be computed, and website attribution has nothing to
 attach to. On 2026-08-13 the decision was to keep the Lead stage and fix the process. This
-release is the part of the process software can hold. Defaults chosen by Nik on 2026-09-22:
+release is the part of the process software can hold. Defaults chosen by the operations manager on 2026-09-22:
 one named triage owner with a role rotation as backup, 1 working hour to first response, and
 escalation at 4.
 
@@ -39678,7 +39780,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   runbook's pre-flight (step 3 now says how to check it rather than to distrust it), the
   website-capture README, the `web_lead.py` and fountain-move `intake.py` docstrings, the
   crm_enhancements README pre-flight, the marketing platform plan §1.7 and its open question,
-  the e-sign attempt-cap comment, and the Nik runbook row. The rule survives in a narrower
+  the e-sign attempt-cap comment, and the operations manager runbook row. The rule survives in a narrower
   form: **an address is a rate-limit key, never an authentication factor.** The bearer secret
   stays the web-lead ingress's actual gate.
 
@@ -39777,7 +39879,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   `patches/restore_customer_groups_after_qbo_sweep` runs `core/party_group_remediation.py`
   over both fields: the OLD value of the first `tabVersion` change whose NEW value is a
   landing value is the pre-sweep value — restored when real (1 group, ~63 territories),
-  otherwise **cleared** to NULL (a wrong group is worse than no group — Nik, 2026-09-22); a
+  otherwise **cleared** to NULL (a wrong group is worse than no group — the operations manager, 2026-09-22); a
   blank territory whose history shows the sweep is a candidate too, which is how the lost
   Utahs come back; a no-history record is cleared as well, because every candidate is
   QBO-linked and the landing value is the sync's default; a record a person re-set afterwards
@@ -39813,7 +39915,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   that first merge shipped; everything #1071 changed is described here.
 - **The QuickBooks importer files a new Supplier or Customer into no group, and never writes a
   group or territory on update.** `constants.DEFAULT_PARTY_GROUP` is `None` instead of
-  `"Uncategorized"` (Nik, 2026-09-22: a wrong group is worse than no group), and
+  `"Uncategorized"` (the operations manager, 2026-09-22: a wrong group is worse than no group), and
   `_drop_party_groups_on_update` (was `_protect_existing_party_groups`) strips
   `supplier_group`, `customer_group` and `territory` from every in-place update whatever the
   record holds, a blank included — the 1.496.0 draft back-filled a blank with `Uncategorized`
@@ -39997,7 +40099,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   and a thinner one along the bottom, the wordmark on white with our address and phone, an
   eyebrow naming the pillar and the document in the pillar's closing stop, a display-face
   title in deep-sea-blue, ruled tables, a running footer line. It is the *Pillar Stripe*
-  concept Nik picked on 2026-09-21 from the four on the design canvas, built from the
+  concept the operations manager picked on 2026-09-21 from the four on the design canvas, built from the
   Sapphire Fountains design system's own tokens and nothing else.
 
   Two doors, one implementation: the Python-composed sales formats call the functions at
@@ -40078,7 +40180,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   estimate always reads forward. Nothing is seeded yet; this is the authority the seed patch will read.
 
   Context in v1.492.1: the old catalog was MasterFormat **1995** numbers wearing the post-2004
-  format, so codes read as current sections and pointed at unrelated ones. Nik ruled that where
+  format, so codes read as current sections and pointed at unrelated ones. The operations manager ruled that where
   Sapphire's usage conflicts with the standard, the standard wins, and the PM approved the
   renumbering.
 
@@ -41298,7 +41400,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
 
 ### Added
 
-- **The Time Kiosk's final pass before adoption.** One release, scoped with Nik on 2026-09-17
+- **The Time Kiosk's final pass before adoption.** One release, scoped with the operations manager on 2026-09-17
   from a menu of options (everything offered except an SMS nudge), against the live state of
   the thing: 0 Job Intervals, 0 location points, 0 Timesheets, 0 Activity Cost rows, 15 active
   employees all Hourly and all with a login, and 0 project sites with coordinates. What follows
@@ -41384,7 +41486,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
 - **Pay rates and labour costing — [ADR 0013](decisions/adr/0013-pay-rates-live-in-erpnext-at-permlevel-1.md).**
   WI-016 had kept pay out of ERPNext and waited for burdened rates from the payroll firm; a
   year on, `tabActivity Cost` had 0 rows and the `Labor` budget category reported Not Tracked
-  on every project. Nik reversed it. `Employee Pay Rate` is an effective-dated child table on
+  on every project. The operations manager reversed it. `Employee Pay Rate` is an effective-dated child table on
   Employee (`custom_pay_rates`, fixture, **permlevel 1**): hourly or salaried, the rate or the
   annual salary (÷ 2080), a burden %, an effective-from date; the Employee validate hook
   refuses two rows on one date. `patches/seed_employee_pay_visibility` grants the permlevel-1
@@ -41447,7 +41549,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   [WI-076](work-items/WI-076-kiosk-native-app.md) — what a Capacitor shell with a
   background-geolocation plugin would add (a trail with the screen off, and only that), what it
   would cost (the store accounts and the annual rebuild, not the code), and the decision gate:
-  measured coverage after a full pay period on this release. Nik prefers the browser where it
+  measured coverage after a full pay period on this release. The operations manager prefers the browser where it
   can work; this is the record of where it cannot.
 - Tests, all bench-free and all in `ci.yml`: `test_kiosk_theme`, `test_kiosk_frontend`,
   `test_location_timeline_page`, `test_workforce_tracking_health`, `test_workforce_overtime`,
@@ -41500,7 +41602,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
 
 - **`% Received` sits beside the status pill in the Purchase Order list** (ER-2026-458194,
   TASK-2026-02047; the third and last task from that request). The list is where the buyer
-  hunts for what is still outstanding — Parker's saved views filter on `status = To Receive
+  hunts for what is still outstanding — the purchasing agent's saved views filter on `status = To Receive
   and Bill` and a stage other than Received — and the pill alone cannot say *how much* of an
   order is still to come. erpnext's own doctype marks `per_received` `in_list_view`, but the
   pinned column set from v1.336.0 deliberately reproduced the five columns the list showed
@@ -41541,7 +41643,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   "Received" option is what the new column now says with a number; it stays on the row form,
   editable after submit, for Delayed / On the way / Different supplier. Buy at 1 unit was the
   alternative and would have wrapped its buttons. Anyone who wants a different set still picks
-  columns from the grid's gear icon; Parker has no saved grid columns, so the default is what
+  columns from the grid's gear icon; the purchasing agent has no saved grid columns, so the default is what
   they see. `tests/test_po_received_qty_column.py` pins all of it, including that the columns
   before Rate still sum to 12.
 
@@ -41551,7 +41653,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
 
 - **Receive Items on the Purchase Order: type what arrived and get a real Purchase Receipt**
   (ER-2026-458194, TASK-2026-02045). A submitted, not-yet-fully-received order now carries a
-  *Receive Items* button beside ERPNext's own *Update Items* — which is where Parker went
+  *Receive Items* button beside ERPNext's own *Update Items* — which is where the purchasing agent went
   looking for it, and the one place it could not go: Update Items rewrites the order, and its
   server half refuses a quantity below what was received. The button opens one table — Item,
   Ordered, Received, Arriving now (pre-filled with what is still pending) — plus a received-on
@@ -41754,7 +41856,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
 - **The Record Matching page could not load on production.** Both of its queue queries counted
   rows with `frappe.get_all(..., fields=["count(name) as total"])`, and Frappe 16's query engine
   refuses a SQL function written as a string field: *"SQL functions are not allowed as strings in
-  SELECT … Use dict syntax like {'COUNT': '*'} instead."* Nik hit it minutes after v1.474.0
+  SELECT … Use dict syntax like {'COUNT': '*'} instead."* The operations manager hit it minutes after v1.474.0
   deployed. Nothing bench-free could have caught it — the test stub's `get_all` accepts anything,
   ruff sees a plain string, and the whole local CI run was green. Both counts are now bound raw
   SQL through `frappe.db.sql`, the way `status_counts` and `latest_payloads` in the same module
@@ -46570,7 +46672,7 @@ doing *more* than asked, so the sweep looked like it was working.
   ADR 0009 and both its addenda). 277 files, ~103,500 lines of Python, ~7,500 of browser
   code, 23 DocTypes, 56 test suites and 58 CI steps.
 
-  Nikolas's call: the integration was buggy and troublesome. The bugs are on the record —
+  The operations manager's call: the integration was buggy and troublesome. The bugs are on the record —
   1.340.1/1.340.2 documents that **no subscription renewal this app ever issued had ever
   succeeded** (sixteen consecutive failures apiece, `last_renewed` still equal to the create
   date), and four subscriptions later found `DELETED` with no code path able to recreate them.
@@ -46968,7 +47070,7 @@ that to save milliseconds is how a tree gets corrupted.
 
 ### Removed
 
-- **The classic Training Builder is deleted** (WI-074 D / R3), approved by Nik on 2026-09-12.
+- **The classic Training Builder is deleted** (WI-074 D / R3), approved by the operations manager on 2026-09-12.
   The page, its 3,842-line JS, its 1,141-line CSS, its Page JSON, the `classic_builder_retired`
   flag that gated it, and the 50-test suite that guarded its internals. **One-way.**
 
@@ -47048,7 +47150,7 @@ irreversible capability loss dressed as tidying, and nothing in CI would have no
 
 ### Changed
 
-- **Sales Pipeline staleness thresholds calibrated: 7/14 -> 45/90 days.** Chosen by Nik from
+- **Sales Pipeline staleness thresholds calibrated: 7/14 -> 45/90 days.** Chosen by the operations manager from
   four measured options after v1.419.0 made the board light up for the first time.
 
 ### Notes
@@ -47149,7 +47251,7 @@ superseded orphans are deleted rather than left as a second copy of a live secre
 
 ### Added
 
-- **The morning briefing's Gemini narrative is on** (Nik, 2026-09-12). Its own patch, because
+- **The morning briefing's Gemini narrative is on** (the operations manager, 2026-09-12). Its own patch, because
   it is a **spend** decision — a Vertex call per recipient every weekday — kept out of
   `restore_drifted_single_defaults` so it can be reverted alone and so a later edit cannot fold
   a spend decision into a data-hygiene backfill. A test asserts both sides of that.
@@ -48207,7 +48309,7 @@ the "credential gap register" needs, and it is the next piece of WI-074 F.
 ### Changed
 
 - The `routing` payload resolves Employees to **E.164** numbers before sending them. This is
-  not decoration: production stores `Employee.cell_number` as bare digits (`"7025214969"`),
+  not decoration: production stores `Employee.cell_number` as bare digits (`"7025550112"`),
   which Twilio will not reliably accept on a `<Number>`. Compiling here also means an
   unreachable target is reported while somebody is *editing the rule* rather than being
   discovered as a phone that did not ring — which matters more than it sounds, because on
@@ -48230,7 +48332,7 @@ the "credential gap register" needs, and it is the next piece of WI-074 F.
   that does not ring, for one caller in ten, noticed weeks later.
 - **Three behaviours that will otherwise surprise somebody.** A matching rule is
   *authoritative* about who rings, because an additive rule could never narrow anything and
-  "send Saturday calls to Brian only" would be inexpressible — the safety valve is per-rule
+  "send Saturday calls to the account executive only" would be inexpressible — the safety valve is per-rule
   (`also_ring_softphones` defaults on). No match means *today's* behaviour, not silence:
   every softphone plus the default forward number, and the same for `paused`, an empty rule
   set, a payload from a newer ERPNext, or anything that raises, because the mistake people
@@ -48282,7 +48384,7 @@ carry `custom_zoho_crm_opportunity_id`); customers and their invoices had loaded
 earlier. Two "Update Existing Records" spreadsheet re-imports on 2025-08-16 and 2025-08-20
 (596 and 599 rows) then promoted rows out of `Closed` into `Closed Won` and `Lost`. **The 144
 are the ones those passes did not promote** — 31 of a 32-row sample have no `tabVersion` row
-at all. Nik ran those passes and ruled that what was left behind was lost.
+at all. The operations manager ran those passes and ruled that what was left behind was lost.
 
 That also disposes of the one signal pointing the other way. `Closed` tracks `Closed Won`
 almost exactly on whether the party was ever invoiced — 62.5% against 60.0%, with `Lost` at
@@ -48951,7 +49053,7 @@ more useful half.
   logged in as them could type it, but because the failure it catches is *somebody else's*
   name being typed — a manager helpfully signing on their behalf. That is real, common, the
   one thing that makes the register worthless, and invisible afterwards. The match is exact
-  after casefolding and punctuation-stripping: every leniency that lets "J Griffin" through
+  after casefolding and punctuation-stripping: every leniency that lets "J Doe" through
   also lets a colleague's surname through. The name is **not prefilled on the form**, because
   a prefilled name is a name nobody typed and typing it is the act being recorded.
 
@@ -49262,12 +49364,10 @@ shaped by the regulation rather than by what would be tidy.
   paid for it out of their own pocket. The merchant is preserved in `remarks`.
 
 - **The Supplier is resolved from an explicit link, never from its name — and that is the
-  decision this change turns on.** The seven on prod are `Jesse Griffin Reimbursement`,
-  `Danny Rosser Reimbursement`, `Employee Clegg Mabey Reimbursement`,
-  `Nathan Cox Reimbursement`, `Lisa Symanski Reimbursement`, `Lian Silva Reimbursement` and
-  `Logan Penrod Employee Reimbursement`: **three different naming shapes**, and two that do
-  not contain their Employee's name as stored — `Danny Rosser` is Employee *Daniel Rosser*,
-  `Lian Silva` is Employee *Lian Jentz Da Silva*. Nine of the sixteen staff have none at all.
+  decision this change turns on.** The seven on prod are five named `<Name> Reimbursement`, one
+  `Employee <Name> Reimbursement` and one `<Name> Employee Reimbursement`: **three different naming
+  shapes**, and two that do not contain their Employee's name as stored (the Supplier of a senior
+  technician and the Supplier of a former technician). Nine of the sixteen staff have none at all.
 
   Matching on the name was the obvious route and it is the wrong one, for a reason worth
   keeping: there are **1,180 Suppliers** on this site. A near-match that lands on a real
@@ -49353,8 +49453,8 @@ the mistake is more instructive than the feature.
 
 - **Two Suppliers normalising to one key both wrote, and the last one won.** The seeding
   patch's never-overwrite guard reads the Employee row as it was *loaded*, so a second write
-  for the same person did not see the first. `Clegg Mabey Reimbursement` beside
-  `Employee Clegg Mabey Reimbursement` — exactly the duplicate a hand-maintained vendor list
+  for the same person did not see the first. a `<Name> Reimbursement` Supplier beside
+  an `Employee <Name> Reimbursement` one — exactly the duplicate a hand-maintained vendor list
   accumulates — would have resolved by row order. It now groups by key first and refuses
   ambiguity **from both directions**: two vendors for one person is the same problem as two
   people for one vendor.
@@ -49641,7 +49741,7 @@ broken in the direction that does not announce itself.
   the blanket sign-off set. Deliberately **not** on Course Version, Lesson, Content Block,
   Chapter, Checkpoint, Question, Answer Option or Quiz Question — that is authoring, and
   `Training Answer Option` holds `is_correct`. Known and accepted: `triton@` holds HR
-  Manager, so the assistant identity gains attestation authority too; Nik declined trimming
+  Manager, so the assistant identity gains attestation authority too; the operations manager declined trimming
   those roles when asked.
 
 ### Added
@@ -49975,7 +50075,7 @@ broken in the direction that does not announce itself.
   reporting, so **changing a Designation changes no authority**. Not a `tier` field on
   `Employee`, which would put rank on the person rather than the position and give the
   org-chart ask nothing. And not `Employee.reports_to` — on this site the reporting tree
-  says the *opposite* of the ladder: Jesse Griffin is the one Senior Technician and has
+  says the *opposite* of the ladder: the one Senior Technician has
   **zero direct reports**, while all four Junior Technicians report to the Project Manager,
   as does he. Routing sign-off through `reports_to` cannot reach the one person who has
   actually watched them work. `Employee` is already a nested set on `reports_to` in v16
@@ -51201,7 +51301,7 @@ nothing calls — the assertion that found the second one.
 
 ### Added
 
-- **Training LMS expansion — plan-of-record (WI-071) and Phase A batch data model.** Nik reviewed
+- **Training LMS expansion — plan-of-record (WI-071) and Phase A batch data model.** The operations manager reviewed
   Frappe LMS and asked for its feature set in ours. Our training module already exceeds Frappe LMS on
   the things that matter to a compliance programme (content versioning, in-video checkpoints,
   watch-coverage telemetry, gamification, the auto-assignment/escalation engine, supervisor sign-off);
@@ -52789,7 +52889,7 @@ for the standing items (GSC grant, Finance calendar share, MDM credentials).
 
   **Corrected timeline**, since 1.340.1 got it wrong: renewals began failing 2026-08-19 ~14:32 (the
   first `renew_after`), alerts fired from 15:28, and the subscriptions stayed *alive* until their
-  expiry on 2026-08-20 at 14:32:03 (james.harris@) and 14:47:48 (nikolas.bradshaw@). Actual inbound
+  expiry on 2026-08-20 at 14:32:03 (the CEO's mailbox) and 14:47:48 (the operations manager@). Actual inbound
   sync outage: ~1.5 hours, not ~24.
 
 ### Added
@@ -54742,7 +54842,7 @@ was already satisfied by `backfill_po_order_stage` in v1.289.0.
   against v16 that `get_filtered_data` passes rows through untouched when no User Permission
   applies, so the aggregate still returns.
 
-  Stated because it was a decision and not a detail, and it was **put to Nik explicitly**: `report`
+  Stated because it was a decision and not a detail, and it was **put to the operations manager explicitly**: `report`
   also lets a System Manager author their *own* Query Report over the table and select the columns
   this report deliberately never reads. That widening was chosen over the narrower Chat Auditor
   grant.
@@ -55165,7 +55265,7 @@ either leaving two meanings in one column or re-chaining the log. The defect was
 claiming more than it knew, not the filing. Fixing the claim costs no migration and takes no
 position on history.
 
-Decided under TASK-2026-01581 on delegation rather than by Nik choosing, so it is a reversible
+Decided under TASK-2026-01581 on delegation rather than by the operations manager choosing, so it is a reversible
 call and should be cited that way.
 
 ### Tests
@@ -56164,7 +56264,7 @@ bench-free suite caught it before it left the branch.
 
 **Eight permission hooks handed an unrestricted scope to the oversight role and to
 `Administrator`. The audited oversight path never used it; three unaudited things used all of
-it.** Phase 6 §4.D / G6-7, and a decision Nik took explicitly before this was written.
+it.** Phase 6 §4.D / G6-7, and a decision the operations manager took explicitly before this was written.
 
 ### Fixed
 
@@ -56403,7 +56503,7 @@ Closes TASK-2026-01568.
 
 ### Changed
 
-Docs only; no executable change. `docs/nik-runbook.md` was written at v1.288.5 and its §0 had
+Docs only; no executable change. `docs/operations-manager-runbook.md` was written at v1.288.5 and its §0 had
 gone stale in the way that matters most for a document somebody reads top-down: it listed four
 already-merged PRs as "open", and cited version numbers eleven releases behind. §0 is rewritten
 against the current state, and now also records what the second reconciliation found.
@@ -57007,7 +57107,7 @@ is a deep link.
     row would look like a queue that had considered the message and declined, and would build a
     backlog nobody drains;
   - **the five most likely incidents**, each starting from `chat.health.report`'s alert panel;
-  - **the pilot note to send before anyone starts**, drafted for Nikolas to send. Four things,
+  - **the pilot note to send before anyone starts**, drafted for the operations manager to send. Four things,
     plainly: an administrator can read anything and it is recorded; you can see those records;
     the assistant reads across your rooms; nothing is deleted. Somebody who was not told cannot
     have consented, which is what makes this phase's governance decisions real;
@@ -58118,7 +58218,7 @@ addendum 2 is explicit that neither migrates into the other and no third table a
 
 ### Added
 
-- **`docs/nik-runbook.md`** — the human-only remainder of PRJ-00580 and PRJ-00755, ordered by
+- **`docs/operations-manager-runbook.md`** — the human-only remainder of PRJ-00580 and PRJ-00755, ordered by
   lead time rather than by importance, because the items at the top have queues measured in
   weeks and half of them gate the other half.
 
@@ -58822,7 +58922,7 @@ their tests, with **nothing writing to it yet**.
 ## [1.284.0] - 2026-08-13
 
 **The gate has exactly two doors, and the employee chat app is no longer one of them.** A
-governance decision, settled with Nikolas on 2026-08-13, not an agent's tidy-up.
+governance decision, settled with the operations manager on 2026-08-13, not an agent's tidy-up.
 
 ### Changed
 
@@ -61262,7 +61362,7 @@ answers "why didn't Jane get this" without anybody reading the code.
   writes nothing.
 - **The ADR contradicts itself on whether a mention pierces a muted room** (§H.1
   row 9 / §H.2.3 say no; CQ-8's ship-default says yes). Shipped as the table
-  says, with the other reading one Chat Settings flag away. Nikolas to settle.
+  says, with the other reading one Chat Settings flag away. The operations manager to settle.
 - Five ADR `VERIFY:` items closed against production: `get_url()` returns the
   external HTTPS origin (so deep links in push are safe), `tabNotification Log`
   **does** carry a `for_user` index, `Notification Log.type` is a Link to a real
@@ -65961,10 +66061,10 @@ stub-installing suites).
 ### Added
 
 **The commission report now keeps its own dates and goes out on the pay periods it
-already claimed to.** "Brian Commissions Report" has told its recipients since the day
+already claimed to.** The commissions Auto Email Report has told its recipients since the day
 it was written that reports arriving on the 16th cover the 1st–15th and reports arriving
 on the 1st cover the 16th–end of the previous month. Nothing implemented that. The
-underlying `Brian's Closed Won` report is a Report Builder report whose saved filters
+underlying Closed Won commission report is a Report Builder report whose saved filters
 carried a hand-retyped `custom_date_closed_won > 2026-07-16`, and the email went out
 weekly on Mondays — so the window only moved when somebody remembered to move it, and
 the send day matched neither half of the promise.
@@ -66012,7 +66112,7 @@ consecutive ones.
 
 ### Changed
 
-- The Weekly/Monday schedule on "Brian Commissions Report" is **disabled** by
+- The Weekly/Monday schedule on the commissions Auto Email Report is **disabled** by
   `patches/switch_commission_report_to_pay_periods.py`. That is what takes Frappe's
   `send_weekly` off the doc — left enabled, billing would receive both the weekly mail
   and the new pay-period one. The doc itself is still in active use for its recipients,
@@ -67332,8 +67432,8 @@ the real Frappe source where a bench checkout is present.
   backstop for later saves and now also verifies the target record actually exists.
 
 - **Role Profile rules silently matched nobody.** The rule compared against the legacy scalar
-  `User.role_profile_name`, but users here hold several profiles at once (Brian is Sales + Sales
-  Team; Lian is Production Team + Technician) — and this module's own patch adds a
+  `User.role_profile_name`, but users here hold several profiles at once (the account executive is Sales + Sales
+  Team; a former technician is Production Team + Technician) — and this module's own patch adds a
   "Training Learner" profile alongside everybody's real one, so secondary profiles are the norm
   on this site rather than the exception. A rule targeting a secondary profile assigned nobody
   and reported nothing. Now resolved against the `User Role Profile` child rows, with the scalar
@@ -69100,7 +69200,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 
   <what moves with it: ERPNext gates the PO **Close / Hold / Re-open** buttons on
   `submit` permission (`update_status`, purchase_order.py), not `write` — so closing a PO
-  out is now a `PO Creator` action too. Lisa (AP) and Parker (the main purchaser) both
+  out is now a `PO Creator` action too. The Finance & Accounting Manager (AP) and the purchasing agent (the main purchaser) both
   hold the role, so the people who actually do it still can.>
 
   Request for Quotation and Supplier Quotation are untouched and stay on standard
@@ -69112,7 +69212,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 ### Added
 
 - **Version-controls the `PO Approvers` role profile** (WI-066 follow-up). WI-066 gave
-  Lisa Symanski the `PO Approver` role so a Purchase Order consolidating requests from
+  the Finance & Accounting Manager the `PO Approver` role so a Purchase Order consolidating requests from
   the only two existing approvers could not become unsubmittable by anyone but
   `Administrator`. Because she carries a role profile, Frappe rebuilds her roles from the
   union of her profiles on every save — a direct grant would not have survived — so the
@@ -69140,8 +69240,8 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
   PO creation for purchasing. It did not: it granted create/write/submit to
   **`Purchase User`**, and four Role Profiles carry that role — Production Team, Design
   Team, Finance Team and Sales Team. The effective permission set let **sixteen enabled
-  users commit company money.** Five people actually buy (Parker 74 POs, James 24,
-  Nikolas 23, Daniel 3, Clegg 2), so the fix costs almost nothing operationally and
+  users commit company money.** Five people actually buy (the purchasing agent 74 POs, the CEO 24,
+  the operations manager 23, a former electrical designer 3, the project manager 2), so the fix costs almost nothing operationally and
   closes a control that until now existed only on paper.
 
   This release is the **additive half** and takes nothing away. It seeds the role, adds
@@ -69156,9 +69256,9 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
   before `role.json`, and a permission row would name a Role that does not exist yet.
   **And a user who carries a Role Profile cannot hold a direct role at all:**
   `User.validate` rebuilds `roles` from the union of their profiles on *every* save, and
-  the Desk disables the Roles grid outright. So Clegg and Lisa get the role through a
+  the Desk disables the Roles grid outright. So the project manager and the Finance & Accounting Manager get the role through a
   new single-role **`PO Creators`** profile added alongside their existing one (Frappe
-  unions multiple profiles, already in live use here), while James, Nikolas and Parker —
+  unions multiple profiles, already in live use here), while the CEO, the operations manager and the purchasing agent —
   who have no profile — take it directly. Giving *them* a profile would have wiped
   `System Manager` and `PO Approver`.
 
@@ -69185,13 +69285,12 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
   re-measure for exactly that reason.
 
 - **Anyone employed here can now raise a Material Request.** `Employee Self Service`
-  gains create/write/submit on Material Request and joins the `HR` role profile. Kendalyn
-  Harris held none of the five roles with MR access and literally could not file a
+  gains create/write/submit on Material Request and joins the `HR` role profile. A staff member held none of the five roles with MR access and literally could not file a
   request — which contradicted the rule the whole purchasing flow rests on. Deliberately
   not granted to role `All`, which includes Guest and Website Users and would have
   exposed request creation to the portal.
 
-- **Lisa Symanski is now a third `PO Approver`.** Above the threshold only an approver may
+- **The Finance & Accounting Manager is now a third `PO Approver`.** Above the threshold only an approver may
   submit, and the new SoD gate does not exempt them — so a PO built from one approver's
   own request could only be submitted by the other, and a PO consolidating requests from
   both by nobody but `Administrator`. 37 POs a year worth $221,685 (97% of PO spend) sat
@@ -70048,7 +70147,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
   over-granted finance/admin roles by reassigning lean Role Profiles) and
   **Group B** (CEO sign-off — the preparer≠approver split with approver = CEO,
   plus service-account scoping). Records the `role_profile_name` replace-on-assign
-  mechanism and the profile-bloat caveat, and marks John (CPA) as
+  mechanism and the profile-bloat caveat, and marks the outside CPA as
   keep-access / never-`PO Approver` in the access matrix.
 
 ## [1.169.2] - 2026-07-24
@@ -70649,7 +70748,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 
   Details that came out of adversarial review of the first cut:
   - *Filled-but-invalid* fields (weight `112.5` against `step=1`, email
-    `john@`) get their own hint naming the field and the problem — the
+    `name@`) get their own hint naming the field and the problem — the
     generic "fill in the required fields" line is a lie in that state, and
     with the button disabled, onSubmit's focus-and-name diagnosis can never
     run. The hint is the button's `aria-describedby` and a polite live region
@@ -71423,7 +71522,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 ## [1.132.0] - 2026-06-26
 
 ### Added
-- **Remaining-department process maps (Phase 5 — completes the process-mapping program).** Seeded a `Process Document` (Mermaid flow + `Process Document Step` RACI grid) for the six departments not covered in Phase 0: **Sales** (Lead → Closed-Won → hand-off), **Design** (Water Feature Design: create → calc → review → issue → control panel), **Operations** (maintenance visit lifecycle), **Marketing** (lead-source + spend → CPL/web KPIs), **Product Management** (catalog/SKUs, inventory/reorder, rentals), and **Executive** (nightly KPI rollup → review → approve). People are from the Jun 2026 process interview (e.g. Sales = Brian; Design = Daniel Blass / Nathan Cox with James Harris reviewing; Maintenance crew of 7 with Austin Healey / Clegg Mabey approving; Marketing = Richard Hansen; Product = Parker Bailey; Executive sign-off = James Harris).
+- **Remaining-department process maps (Phase 5 — completes the process-mapping program).** Seeded a `Process Document` (Mermaid flow + `Process Document Step` RACI grid) for the six departments not covered in Phase 0: **Sales** (Lead → Closed-Won → hand-off), **Design** (Water Feature Design: create → calc → review → issue → control panel), **Operations** (maintenance visit lifecycle), **Marketing** (lead-source + spend → CPL/web KPIs), **Product Management** (catalog/SKUs, inventory/reorder, rentals), and **Executive** (nightly KPI rollup → review → approve). People are from the Jun 2026 process interview (e.g. Sales = the account executive; Design = a former electrical designer / the junior designer with the CEO reviewing; Maintenance crew of 7 with a technician / the project manager approving; Marketing = the marketing specialist; Product = the purchasing agent; Executive sign-off = the CEO).
   - Most steps are already automated in the app, so the maps document **who owns each step and how it's enforced** (coverage is largely *Built / Existing*); design review and executive sign-off are flagged *Manual / Process-Only*. Insert-only patch (site edits survive); `erpnext_doctype` links guarded against missing doctypes. With Phase 0 this brings all **8 departments** under documented, RACI-backed process maps.
 
 ## [1.131.0] - 2026-06-26
@@ -71447,16 +71546,16 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 ### Added
 - **Department Role Profiles + process-map visibility (Phase 1 of the process-mapping program).** Seeded four onboarding **Role Profiles** — *Finance*, *Sales & Marketing*, *Projects & Operations*, *Executive* — each bundling the standard ERPNext roles for that department, so a new hire gets the right access from a single profile. Role-existence-guarded and insert-only (optional roles like Marketing Manager / Maintenance Manager are skipped on sites where that module isn't installed; site-side edits survive). **No new roles created** — the small team reuses the standard Accounts / Sales / Projects / Maintenance roles.
   - Opened **`Process Document` read access to `Employee`** (read / report / print / email / share) so the Phase 0 process maps + RACI are visible to the team; `System Manager` keeps full control.
-  - `DEPARTMENT_ROLES` (`api/kpi.py`) reviewed against the org RACI — already correct, left unchanged. Assigning the profiles/roles to the actual users (Lisa, James, Brian, Clegg) is an operator step (User form) — the people's accounts aren't created in code.
+  - `DEPARTMENT_ROLES` (`api/kpi.py`) reviewed against the org RACI — already correct, left unchanged. Assigning the profiles/roles to the actual users (the Finance & Accounting Manager, the CEO, the account executive, the project manager) is an operator step (User form) — the people's accounts aren't created in code.
 
 ## [1.128.0] - 2026-06-26
 
 ### Added
-- **Finance approval workflows (Phase 2 of the process-mapping program) — Purchase Invoice + Payment Entry.** Two Frappe Workflows that route bills and payments **Draft → Pending Approval → Approved** (with a **Rejected** branch that loops back for resubmission), role-gated to match the small-team RACI from the Finance process maps: `Accounts User` submits for approval, `Accounts Manager` approves/rejects (the Approve transition submits the document). Models "Lisa drafts → James (or Lisa) approves", with the external accountant as the compensating reviewer.
+- **Finance approval workflows (Phase 2 of the process-mapping program) — Purchase Invoice + Payment Entry.** Two Frappe Workflows that route bills and payments **Draft → Pending Approval → Approved** (with a **Rejected** branch that loops back for resubmission), role-gated to match the small-team RACI from the Finance process maps: `Accounts User` submits for approval, `Accounts Manager` approves/rejects (the Approve transition submits the document). Models "the Finance & Accounting Manager drafts → the CEO (or the Finance & Accounting Manager) approves", with the external accountant as the compensating reviewer.
   - **Shipped dormant (`is_active: 0`).** The workflows exist after `bench migrate` but enforce nothing until switched on per-doctype in the Workflow list. This is deliberate: activating a workflow on Purchase Invoice / Payment Entry changes how every user submits those documents **and can interfere with the QuickBooks importer/sync**, which creates and submits these documents programmatically. Enable once roles are confirmed and (ideally) after the QBO cutover.
   - **Enabler:** widened the `Workflow` / `Workflow State` / `Workflow Action Master` fixture filters in `hooks.py` (previously scoped to the Sapphire Maintenance Record workflow only) so these definitions are version-controlled; added the new states (Pending Approval / Approved / Rejected, styled) and actions (Submit for Approval / Approve / Reject) to the fixture files; excluded the engine-created `Purchase Invoice-workflow_state` / `Payment Entry-workflow_state` custom fields from export, matching the maintenance precedent.
-  - **Self-approval is allowed** (`allow_self_approval: 1`) so one person can both draft and approve when needed — the small team's reality (Lisa drafts and may approve), with the external accountant as the compensating reviewer. Set it to `0` on the Approve transition later for a hard two-person rule.
-  - **No payment threshold** (single approver per the process interview — James, no $ limit set yet); a per-amount second-approver tier can be added later via transition `condition` strings. **Expense Claim approval deferred** (HRMS-dependent; not guaranteed installed on production).
+  - **Self-approval is allowed** (`allow_self_approval: 1`) so one person can both draft and approve when needed — the small team's reality (the Finance & Accounting Manager drafts and may approve), with the external accountant as the compensating reviewer. Set it to `0` on the Approve transition later for a hard two-person rule.
+  - **No payment threshold** (single approver per the process interview — the CEO, no $ limit set yet); a per-amount second-approver tier can be added later via transition `condition` strings. **Expense Claim approval deferred** (HRMS-dependent; not guaranteed installed on production).
 
 ## [1.127.0] - 2026-06-26
 
@@ -71820,7 +71919,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 ## [1.86.0] - 2026-06-22
 
 ### Fixed
-- **QuickBooks sync no longer re-parks a record over a pre-existing invalid Link it doesn't manage.** When the sync **re-saves an existing record** (an update, or an auto-link), ERPNext re-validates *every* field on the document — including ones the sync never set. A live example: a `Project` (linked to a QBO job) whose `custom_project_owner` field (label **"Project Manager"**, a Link to **Employee**) was left holding an **email** (`james.harris@…`) by an earlier data load. ERPNext rejected the save with *"Could not find Project Manager: …@…"*, so the job was routed to manual review — and re-parked on **every** subsequent import, undoing the job→Project mapping each run (the Projects themselves were never harmed). `_persist_or_manual_review` now sets `doc.flags.ignore_links` on the **save** path so the sync doesn't fail on (and doesn't alter) such latent invalid links — the sync's own links are already resolved to real records via `_linked_name`, so nothing unvalidated is introduced. **Inserts (brand-new records) still validate links normally.** (Operationally, the ~351 Project Manager values that mapped to a real Employee were also corrected; ~64 with no Employee record were left for manual review — this fix is what stops them re-parking jobs in the meantime.)
+- **QuickBooks sync no longer re-parks a record over a pre-existing invalid Link it doesn't manage.** When the sync **re-saves an existing record** (an update, or an auto-link), ERPNext re-validates *every* field on the document — including ones the sync never set. A live example: a `Project` (linked to a QBO job) whose `custom_project_owner` field (label **"Project Manager"**, a Link to **Employee**) was left holding an **email** (the CEO's address) by an earlier data load. ERPNext rejected the save with *"Could not find Project Manager: …@…"*, so the job was routed to manual review — and re-parked on **every** subsequent import, undoing the job→Project mapping each run (the Projects themselves were never harmed). `_persist_or_manual_review` now sets `doc.flags.ignore_links` on the **save** path so the sync doesn't fail on (and doesn't alter) such latent invalid links — the sync's own links are already resolved to real records via `_linked_name`, so nothing unvalidated is introduced. **Inserts (brand-new records) still validate links normally.** (Operationally, the ~351 Project Manager values that mapped to a real Employee were also corrected; ~64 with no Employee record were left for manual review — this fix is what stops them re-parking jobs in the meantime.)
 
 ## [1.85.0] - 2026-06-22
 
@@ -72843,13 +72942,13 @@ The SOW's scope of work now comes from the meeting's scope model instead of free
 
 ## [1.5.0] - 2026-06-10
 
-Phase 4 contract generation: Brian's revised agreement suite (Apr 2026) generates inside ERPNext — auto-populated, print-friendly, revision-tracked. Five agreements: Master Subcontractor Agreement, Statement of Work, Owner Contract, Rental Agreement, Maintenance Services Agreement. (The sixth document in the packet, the Contract Comparison Report, is an internal review doc — not a generation target.)
+Phase 4 contract generation: the account executive's revised agreement suite (Apr 2026) generates inside ERPNext — auto-populated, print-friendly, revision-tracked. Five agreements: Master Subcontractor Agreement, Statement of Work, Owner Contract, Rental Agreement, Maintenance Services Agreement. (The sixth document in the packet, the Contract Comparison Report, is an internal review doc — not a generation target.)
 
 ### Added
 - **Templates as data: new `Contract Template` doctype** holding each agreement as Jinja HTML, seeded **insert-only** by the `seed_contract_templates` patch from `templates/contracts/*.html` — legal-text edits happen on the site record, no deploy. The bodies were converted **mechanically** from the .docx sources (never retyped — legal text transfers verbatim) by a two-step pipeline preserved in `scripts/contract_templates/` (docx→HTML converter + an assertion-checked Jinja injector whose every replacement asserts its expected match count, so a future docx revision that moves a fill point fails loudly instead of shipping a dead blank). Every template parses and renders against both an empty and a fully populated context (tested).
 - **`Project Contract` — the generated, revision-tracked instance** (submittable, ~110 fields, per-type sections via `template_key`). Structured deal data per the meeting decision: child tables for Owner phases (fee/retainer per Design/Construction/Maintenance), payment **milestones** (SOW compensation + Owner construction schedule), rental **equipment items**, and maintenance **service options** — with computed totals (`total_contract_value`, `total_due_at_signing`, `total_rental_amount`, `total_design_fee`, `milestones_total`) that only count included phases. **Revision tracking** is native: submit = issued; cancel + amend = Revision N (`revision` increments off the predecessor, `amended_from` keeps the lineage, the print shows "Revision N (supersedes …)"), and `track_changes` records field-level draft history. Naming series per type: `SF-MSA-` / `SF-SOW-` / `SF-OC-` / `SF-RA-` / `SF-MAINT-` (`SF-SOW` is the templates' own convention).
 - **The MSA→SOW sequencing rule, enforced.** A Statement of Work validates that its linked MSA (a) is an MSA, (b) belongs to the same Supplier (the party model matches ERPNext's Subcontracting module), (c) is submitted **and Signed** — and stamps the MSA effective date into the SOW header. The Supplier-side button checks `get_signed_msa` up front and offers to create the MSA first instead of letting the user fill a doomed form.
-- **Generation buttons** (`public/js/contracts.js`, added to Opportunity/Project/Supplier `doctype_js`): Create > Generate Contract → type picker → whitelisted `create_contract` prefils the draft from the source: party, contacts, billing/site addresses (directory model), project name/description (Opportunity summary), **value streams preselect the Owner Contract phases**, rental dates from delivery/take-down datetimes, and rent-deliverable rows become equipment lines. Owner Contracts can be generated from a won Opportunity *before* the project exists (Brian's "on your phone in front of them" flow) or from the Project (the PRO-0204 nominal flow).
+- **Generation buttons** (`public/js/contracts.js`, added to Opportunity/Project/Supplier `doctype_js`): Create > Generate Contract → type picker → whitelisted `create_contract` prefils the draft from the source: party, contacts, billing/site addresses (directory model), project name/description (Opportunity summary), **value streams preselect the Owner Contract phases**, rental dates from delivery/take-down datetimes, and rent-deliverable rows become equipment lines. Owner Contracts can be generated from a won Opportunity *before* the project exists (the account executive's "on your phone in front of them" flow) or from the Project (the PRO-0204 nominal flow).
 - **Print-friendly output**: "Project Contract Print" Jinja print format (fixtures, hooks filter extended) renders `doc.render_body()` with serif contract styling, bordered tables that never split across pages, headings that keep their content, and — the paper-fallback guarantee — **every empty field prints as a classic fillable line**, so a half-filled contract is still usable on a clipboard. Checkboxes render as ☒/☐ from the structured data (MSA tier, property type, visit/invoicing frequency, phase selection).
 - **Card data never enters ERPNext.** The Maintenance Agreement's payment-authorization section is driven by a per-contract choice: *Payment Link* prints secure-link/QR instructions (pairs with Phase 5 text-to-pay), *Manual Card Authorization* prints the blank handwritten form, *Both* prints both — in every case the card-number/CVV fields are blank lines on paper only.
 - **Project Contract form** (`project_contract.js`): MSA link filtered to the party's Signed MSAs, a "Mark as Signed" action on submitted contracts (stamps signed by/on — the paper flow until e-sign lands), and a Preview/Print shortcut.
@@ -72893,7 +72992,7 @@ Phase 3 of the Jun 9 Projects/Invoice-processing meeting: the PRO-0204 "Won Oppo
 - **The Opportunity→Project forward link is now actually persisted — it never was.** Both conversion paths were audited while wiring the engine's seeding trigger: the desk path (`opportunity_enhancements.make_project` override) stamped `custom_sales_opportunity`, **a field that does not exist on the site** (no Custom Field record, no column — verified against production) so the value was silently dropped on insert; the background creator (`crm_enhancements.api.create_project_from_opportunity_background`) set no forward link at all, only the reverse `Opportunity.custom_created_project`. Knock-on casualty: `sync_attachments_from_opportunity` (Project `after_save`) keyed on the phantom field, so Opportunity→Project attachment sync only ever worked *within the creation request* and was dead on every subsequent save. Both paths now stamp the real `Project.custom_opportunity` Link field before insert; the attachment sync reads it (it was already idempotent by file name, so per-save re-runs just pick up late additions — and a stale-client fallback to the legacy in-memory attribute is kept); and the one-shot `backfill_project_opportunity_link` patch fills the link for existing projects from the reverse stamp. AE resolution for payment/step alerts no longer depends on the reverse-lookup fallback for new projects.
 
 ### Notes
-- Behavior-neutral until configured: set **Settings → Hand-Off Process → Accounts Receivable Rep** (Lisa) — without it, AR-step notifications simply have no recipient. Templates are editable under *Process Step Template*.
+- Behavior-neutral until configured: set **Settings → Hand-Off Process → Accounts Receivable Rep** (the Finance & Accounting Manager) — without it, AR-step notifications simply have no recipient. Templates are editable under *Process Step Template*.
 - Existing projects show the "Start Hand-Off Process" button rather than gaining steps automatically.
 - Fixtures changed again this release (~785 records re-import on migrate).
 
@@ -73000,14 +73099,14 @@ Deploy-staleness audit, kiosk edition. Verified first that the **server and desk
 - **The last load-bearing DB-only custom DocTypes are now app DocTypes**: `Process Document` (Mermaid.js process docs, 11 documents, form script already shipped in `public/js/process_document.js`) → Enhancements Core; `Sales Activity Settings` (Single) → CRM Enhancements; `Additional Supplier Group` (child table behind `Supplier.custom_additional_supplier_groups`) → Global Enhancements. Generated with frappe's canonical export serializer from the live definitions (only `custom`/`module`/`modified` differ), same as the v0.7.0 port.
 
 ### Changed
-- **`customer_inactivity_reminder` now has a global fallback.** Customers without a positive per-customer `custom_reminder_days` fall back to the `inactivity_threshold` from the now-shipped Sales Activity Settings Single (live value: 90 days); `custom_reminder_days = -1` opts a customer out, and setting the global threshold to 0 disables the fallback site-wide. Previously such customers were skipped entirely. **Measured against live data, the first daily run after deploy creates ~694 follow-up ToDos** (the backlog of long-inactive customers — 286 owned by Administrator, 212 brian.morisseau, 183 nikolas.bradshaw, the rest spread thin); warn those owners, set the global threshold to 0 until ready, or prune by owner afterwards. (The old DB Server Script "Customer Inactivity Notification" that read this Single is already disabled; app code is now its only consumer.)
+- **`customer_inactivity_reminder` now has a global fallback.** Customers without a positive per-customer `custom_reminder_days` fall back to the `inactivity_threshold` from the now-shipped Sales Activity Settings Single (live value: 90 days); `custom_reminder_days = -1` opts a customer out, and setting the global threshold to 0 disables the fallback site-wide. Previously such customers were skipped entirely. **Measured against live data, the first daily run after deploy creates ~694 follow-up ToDos** (the backlog of long-inactive customers — 286 owned by Administrator, 212 the account executive, 183 the operations manager, the rest spread thin); warn those owners, set the global threshold to 0 until ready, or prune by owner afterwards. (The old DB Server Script "Customer Inactivity Notification" that read this Single is already disabled; app code is now its only consumer.)
 
 ### Fixed
 - **Follow-up ToDos are now actually assigned.** The ported reminder (and the original server script before it) set `assigned_to`, a field that does not exist on Frappe v16's ToDo — the key was silently dropped, leaving every follow-up ToDo it ever created unassigned and invisible in assignees' lists (confirmed on live: existing Open customer ToDos all have `allocated_to = NULL`). The insert now sets `allocated_to` (the Customer's owner).
 - **`setup/supplier_groups.py` no longer creates the "Additional Supplier Group" DocType at runtime** — it ships with the app and is synced by doctype sync before the `after_migrate` hook runs.
 
 ### Removed
-- **Three abandoned DB-only DocTypes are deleted by patch `delete_abandoned_doctypes`** (sign-off: Nikolas, 2026-06-09): `Materials` (0 rows), `Rental Status` (0 rows), `Water Feature Types` (1 orphan row; superseded by the Serial No migration). All three were referenced by nothing — no DocField, Custom Field, script, or repo code. The patch also deletes the disabled "Mermaid.js Render" Client Script, superseded by the app's Process Document form script. **Deleting a DocType drops its table.**
+- **Three abandoned DB-only DocTypes are deleted by patch `delete_abandoned_doctypes`** (sign-off: the operations manager, 2026-06-09): `Materials` (0 rows), `Rental Status` (0 rows), `Water Feature Types` (1 orphan row; superseded by the Serial No migration). All three were referenced by nothing — no DocField, Custom Field, script, or repo code. The patch also deletes the disabled "Mermaid.js Render" Client Script, superseded by the app's Process Document form script. **Deleting a DocType drops its table.**
 
 ## [0.7.0] - 2026-06-09
 

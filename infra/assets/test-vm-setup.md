@@ -380,7 +380,7 @@ gcloud compute backend-services get-health spot-glb-spot-vm-backend \
 | Site DB password | `<stored in the password manager>` |
 | Site DB user | `_800b9f9415173cf2` |
 | Backup encryption key | User-provided |
-| IAP tunnel access | `user:sinjini@d3vtech.com` |
+| IAP tunnel access | `user:<GCP partner contractor email>` |
 | Administrator password | Set during `bench new-site` (not Frappe Cloud password) |
 
 ---

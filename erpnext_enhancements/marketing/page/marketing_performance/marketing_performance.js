@@ -1,4 +1,4 @@
-// Marketing Performance (v1.756.0). Nik, 2026-10-29: Google Analytics 4 and Search Console merged into
+// Marketing Performance (v1.756.0). The operations manager, 2026-10-29: Google Analytics 4 and Search Console merged into
 // one marketing view, with inbound calls, Google Business Profile, ad spend and social page stats beside
 // them, on one page that replaces the GA4 Dashboard and the Marketing Dashboard widgets.
 //

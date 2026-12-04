@@ -500,7 +500,7 @@ class TestCoursesPassedAreDerivedFromDates(unittest.TestCase):
         self.fake.get_meta = lambda doctype: _MetaStub({"revoked_on", "attested_on"})
         self.person = types.SimpleNamespace(
             name="HR-EMP-0001",
-            employee_name="Jim Junior",
+            employee_name="Jody Junior",
             user_id="junior@x",
             relieving_date=None,
         )

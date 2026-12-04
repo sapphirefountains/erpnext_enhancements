@@ -18,7 +18,7 @@ The G703, per line *i* of application *n* (TASK-2026-02125)::
 
     C scheduled value         the line's value on the schedule (a change order row carries its own)
     D from previous           = work completed on line i in applications 1..n-1  (NOT their column G)
-    E this period             = C x this period's percent       (the only monthly input, Nik 2026-11-06)
+    E this period             = C x this period's percent       (the only monthly input, the operations manager 2026-11-06)
     F stored materials        a BALANCE on hand now, not an accumulation; off unless the job turns it on
     G completed and stored    = D + E + F
     H percent                 = G / C        (None when C is 0: never 0%, never a huge number)
@@ -53,7 +53,7 @@ chosen by the **cumulative percent complete at the START of the period**, i.e. c
 contract sum to date before this period's work, so a month's own progress never changes the rate it
 is billed at.
 
-**Keep holding (Nik, 2026-11-19).** Retainage on work is cumulative: each application holds what the
+**Keep holding (the operations manager, 2026-11-19).** Retainage on work is cumulative: each application holds what the
 one before it held on the line, plus this period's work at the rate in force now. So when retainage
 steps down from 10% to 5% at 50% complete, the work billed before the step stays held at 10% until
 final release, and only work after it is held at 5%; a step-down, or an override, never releases
@@ -320,7 +320,7 @@ def price_application(schedule, application, lines, previous):
 			work_pct, stored_pct = 0.0, 0.0
 		work_pct = job_work if work_pct is None else work_pct
 		stored_pct = job_stored if stored_pct is None else stored_pct
-		# Keep holding (Nik, 2026-11-19): what was held stays held at the rate it was held at, and only this
+		# Keep holding (the operations manager, 2026-11-19): what was held stays held at the rate it was held at, and only this
 		# period's work is held at the rate in force now. A step-down never releases earlier retainage.
 		if held is None:
 			held = share(d, work_pct)  # an opening balance with no history: held at today's rate

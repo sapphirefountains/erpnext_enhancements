@@ -26,7 +26,7 @@ does not touch. The "My Travel" block itself is created by ``sync_custom_html_bl
 ``ignore_links``.
 
 It also reloads the **Travel Trip Cost Summary** report, whose roles no longer include Employee:
-crew see every part of a trip but its money, and this report is nothing but money (Nik,
+crew see every part of a trip but its money, and this report is nothing but money (the operations manager,
 2026-09-28). Its JSON carries a new stamp for the same age gate.
 """
 
@@ -55,7 +55,7 @@ def execute() -> None:
 			title="Workspace sidebar reload failed: Travel",
 			message=frappe.get_traceback(),
 		)
-	# Crew no longer open Travel Trip Cost Summary (Nik, 2026-09-28): the report's JSON dropped the
+	# Crew no longer open Travel Trip Cost Summary (the operations manager, 2026-09-28): the report's JSON dropped the
 	# Employee role and got a new stamp, and a Report is timestamp-gated on import like the rest.
 	# reload_doc(force=True) replaces the stored row, roles table included.
 	try:

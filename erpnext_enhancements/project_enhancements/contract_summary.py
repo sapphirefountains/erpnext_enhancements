@@ -1,6 +1,6 @@
 """A plain-language summary of what the client is agreeing to, printed at the top of the agreement.
 
-Nik, 2026-10-13: "a summary that summarizes what they've agreed to in simple terms and
+The operations manager, 2026-10-13: "a summary that summarizes what they've agreed to in simple terms and
 language would be great."
 
 A template calls ``{{ summary() }}`` right after its title (``project_contract._render_context``
@@ -152,7 +152,7 @@ def _maintenance(doc, period_fee=None):
 			"current prices, and listed on each invoice.",
 		)
 	)
-	# No yearly estimate here (Nik, 2026-10-13: "remove the About a year from the summary").
+	# No yearly estimate here (the operations manager, 2026-10-13: "remove the About a year from the summary").
 	# §5.2, §8.1
 	rows.append(
 		(

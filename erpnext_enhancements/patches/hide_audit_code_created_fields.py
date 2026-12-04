@@ -3,7 +3,7 @@
 Why
 ---
 The UI field audit (``docs/audits/ui-field-audit-2026-11.md``, "Hiding plan") graded 129 Custom
-Fields Hide. Nik's rule, 2026-11-08: no Custom Field is ever deleted; a field nothing uses gets
+Fields Hide. The operations manager's rule, 2026-11-08: no Custom Field is ever deleted; a field nothing uses gets
 ``hidden: 1`` and keeps its column and its data. 108 of the 129 are fixture-managed, and the
 fixture edit in ``fixtures/custom_field.json`` hides those on the next ``bench migrate``. The
 other 21 were never in the fixtures: setup code, an old migration or another app created them on

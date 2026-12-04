@@ -9,7 +9,7 @@ Boneyard, which are vehicles, and whose stock is on the shelf. They are read her
 four reports cannot give four answers. What the rows mean is decided in
 ``inventory_report_rules`` (no Frappe, tested bench-free).
 
-**The Project Shelf, before and after it is set up.** Nik's decision of 2026-11-12 is one shared
+**The Project Shelf, before and after it is set up.** The operations manager's decision of 2026-11-12 is one shared
 shelf for stock bought for jobs: one warehouse, named in
 ``Inventory Scanner Settings.project_shelf_warehouse``. That field is added by a separate change.
 :func:`project_shelf` reads it from the settings document with ``.get``, so on a site where the

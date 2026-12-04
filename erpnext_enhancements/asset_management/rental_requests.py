@@ -3,7 +3,7 @@
 
 """The public rental request form, ``/rent-a-fountain`` (v1.565.0).
 
-Nik's call, 2026-09-29: **a request form only** — the event, its dates, the venue and who to call
+The operations manager's call, 2026-09-29: **a request form only** — the event, its dates, the venue and who to call
 back become an Events **Lead**, and nothing about the fleet's availability is shown publicly (the
 schedule is a competitor's map of our calendar). Sales then books it on the Rental Planner.
 

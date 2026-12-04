@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Nikolas's six planner picks of 2026-11-03 (v1.788.0), run under node against the REAL kit modules
+ * Norman's six planner picks of 2026-11-03 (v1.788.0), run under node against the REAL kit modules
  * (records.js, popover.js) and the REAL Project and Maintenance Planner page scripts:
  *
  *   1. The Lookahead's month band: PPL_PURE.month_bands, the band's cells over the day headings, the
@@ -93,7 +93,7 @@ function loadPage(file, cls) {
 		pages: new Proxy({}, { get: (t, k) => (t[k] = t[k] || {}) }),
 		boot: { sysdefaults: { first_day_of_the_week: "Sunday" } },
 		datetime: { get_today: () => "2026-11-03" },
-		session: { user: "nik@example.com" },
+		session: { user: "noah@example.com" },
 		route_flags: {},
 		utils: {
 			escape_html: (v) =>
@@ -297,7 +297,7 @@ function maintenance(extra) {
 		draft_on: false,
 		by_key: {},
 		p6a: { kit: { records: d.records } },
-		tech_name: (user) => ({ "austin@example.com": "Austin Reed", "jesse@example.com": "Jesse Cole" })[user] || user,
+		tech_name: (user) => ({ "avery@example.com": "Avery Reed", "jett@example.com": "Jett Cole" })[user] || user,
 		visit_people: (card) => [card.technician].concat(card.crew || []).filter(Boolean),
 		cell_of: () => null,
 		open_card: (card) => seen.push(["panel", card.key]),
@@ -430,7 +430,7 @@ test("Project Planner: Open task / Open project in new tab on the menus, Ctrl+En
 
 test("Maintenance Planner: Open visit / Open contract in new tab, Ctrl+Enter's record of each card kind", () => {
 	const { mp, d } = maintenance();
-	const visit = { kind: "visit", name: "SMR-1", key: "v1", status: "draft", movable: true, technician: "austin@example.com" };
+	const visit = { kind: "visit", name: "SMR-1", key: "v1", status: "draft", movable: true, technician: "avery@example.com" };
 	const projected = { kind: "projected", key: "p1", contract: "CON-1", movable: false };
 	const move = { kind: "move", name: "TASK-9", key: "m1" };
 	const booking = { kind: "booking", key: "b1", ref: "TASK-5", booking_kind: "task", open: true };
@@ -814,8 +814,8 @@ test("Maintenance Planner: the card for a visit, a projected visit and project w
 		date: "2026-11-03",
 		slot: ["9:00", "11:00"],
 		planned_hours: 2,
-		technician: "austin@example.com",
-		crew: ["jesse@example.com"],
+		technician: "avery@example.com",
+		crew: ["jett@example.com"],
 		status: "draft",
 		tentative: true,
 		overdue: true,
@@ -829,13 +829,13 @@ test("Maintenance Planner: the card for a visit, a projected visit and project w
 		["When", "Tue, Nov 3"],
 		["Time", "9:00–11:00"],
 		["Hours", "2h each"],
-		["Crew", "Austin Reed, Jesse Cole"],
+		["Crew", "Avery Reed, Jett Cole"],
 		["Record", "SMR-1"],
 	]);
 	check("what is wrong with it", desc.warnings, ["Overdue", "Chemistry flagged"]);
-	const projected = mp.mph_card({ kind: "projected", key: "p1", site: "Tanner", frequency: "Monthly", hours: 4, movable: true, technician: "austin@example.com" });
-	check("a projected visit", [projected.tags, projected.rows[0], projected.rows[1], projected.rows[3], projected.rows[4]], [["Next visit"], ["Visit", "Monthly"], ["When", "Not scheduled"], ["Hours", "4h"], ["Who", "Austin Reed"]]);
-	const work = mp.mph_card({ kind: "booking", key: "b1", ref: "TASK-5", label: "Dig", project: "Riverwalk", booking_kind: "task", hours: 6, technician: "jesse@example.com", date: "2026-11-04" });
+	const projected = mp.mph_card({ kind: "projected", key: "p1", site: "Tanner", frequency: "Monthly", hours: 4, movable: true, technician: "avery@example.com" });
+	check("a projected visit", [projected.tags, projected.rows[0], projected.rows[1], projected.rows[3], projected.rows[4]], [["Next visit"], ["Visit", "Monthly"], ["When", "Not scheduled"], ["Hours", "4h"], ["Who", "Avery Reed"]]);
+	const work = mp.mph_card({ kind: "booking", key: "b1", ref: "TASK-5", label: "Dig", project: "Riverwalk", booking_kind: "task", hours: 6, technician: "jett@example.com", date: "2026-11-04" });
 	check("project work, read-only", [work.title, work.subtitle, work.tags, work.rows[3], work.rows[5], work.notes], ["Dig", "Riverwalk", ["Project"], ["Hours", "6h"], ["Record", "TASK-5"], ["Read-only. Move it on the Project Planner."]]);
 	const root = new Node(".mp-wrap");
 	const chip = new Node(".mp-card", { "data-key": "v1" }, root);

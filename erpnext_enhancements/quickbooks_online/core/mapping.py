@@ -598,7 +598,7 @@ def link_existing_record(
 
 	owned_values = {}
 	if apply_qbo_data:
-		# Two QuickBooks records linked to one ERPNext record is allowed (Nik, 2026-10-22:
+		# Two QuickBooks records linked to one ERPNext record is allowed (the operations manager, 2026-10-22:
 		# a warning, not a refusal). Writing the second one's data onto it is not: that
 		# record is already another QuickBooks record's, and its blanks are not this one's
 		# to fill. The link itself goes ahead without "Fill blank fields".
@@ -704,7 +704,7 @@ def get_mapping(entity_type: str, qbo_id: str):
 # ---------------------------------------------------------------------------
 # The already-linked path (v1.800.0): compare, flag, never save.
 #
-# Nik's decision of 2026-10-06 -- "QuickBooks sync links, never overwrites". Until then
+# The operations manager's decision of 2026-10-06 -- "QuickBooks sync links, never overwrites". Until then
 # the sync applied every mapped value to a linked record on every pass and saved it.
 # For a QuickBooks job linked to a Project that meant status, customer and company: one
 # import reopened 338 Projects and re-pointed 13 to another company, and the hourly CDC
@@ -4232,7 +4232,7 @@ def _default_group(doctype: str):
 	911 QBO-linked Suppliers on the next scheduled run: Staffing (the 2026-06-18 vendor
 	import), then Event Decor (07-21), Encapsulant (08-19), Labels (09-09) and Garbage &
 	Junk Removal (09-16, 906 rows); 466 Customers landed in "Government" the same way.
-	Nik's call (2026-09-22): a wrong group is worse than no group, so the importer files a
+	The operations manager's call (2026-09-22): a wrong group is worse than no group, so the importer files a
 	new party into no group at all (none of the three Links is ``reqd`` on v16) and leaves
 	the choice to a person. ``apply_values`` skips a None, so nothing is written.
 	"""
@@ -4583,7 +4583,7 @@ def _drop_party_groups_on_update(erpnext_doctype: str, values: dict, doc):
 	``_default_group``), that moved all 911 QBO-linked Suppliers en bloc each time somebody
 	added a Supplier Group. Drop each of the ``ERPNEXT_OWNED_PARTY_FIELDS`` from ``values``
 	on every update, a blank record included: a person clearing a group means "no group",
-	not "fill it for me" (Nik, 2026-09-22), so the fields are ERPNext's from the moment the
+	not "fill it for me" (the operations manager, 2026-09-22), so the fields are ERPNext's from the moment the
 	record exists -- excluded from conflict detection, the field write and the owned-field
 	snapshot alike. Same shape as ``_protect_existing_project_title``; ``doc`` is accepted
 	for that symmetry and left unread.

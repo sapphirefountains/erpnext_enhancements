@@ -333,7 +333,7 @@
 		advanceFrom(box);
 	}
 
-	/* Nik, 2026-10-13: "when doing one initial can you have it auto scroll to the next and
+	/* The operations manager, 2026-10-13: "when doing one initial can you have it auto scroll to the next and
 	 * the next". After each set of initials the agreement scrolls to the next box still
 	 * waiting, after this one in reading order (then any skipped earlier), and highlights it.
 	 * It does not open the pad by itself: the client should read the clause first. Once the

@@ -10,7 +10,7 @@ DOC-0049 ``H - TDH`` figure (Hazen-Williams, C = 130, fixed K) is the workbook's
 method: an empirical fit for water near 60 F in turbulent flow and larger pipe,
 unreliable in small bores and warm water. :func:`segment_loss` returns it as a
 cross-check card beside the Darcy cards; a difference over 10% marks the card
-``Diverges`` so ``issues.py`` can raise it (Nikolas, 2026-11-01, decision 8).
+``Diverges`` so ``issues.py`` can raise it (the operations manager, 2026-11-01, decision 8).
 
 What this adds to DRC: equipment curves on a segment (``components``), applied at
 the segment's own flow and scaled by the clog factor when they are filters, and

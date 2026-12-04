@@ -8,7 +8,7 @@ availability engine (``project_enhancements/crew_availability``), where an all-d
 day like a day off and a timed one books its hours, so a PM dragging work onto it is asked for a
 reason exactly as for any other conflict.
 
-Nik's rules (2026-10-09), and where each is kept:
+The operations manager's rules (2026-10-09), and where each is kept:
 
 * **Planners can block anyone; each person can block their own time** (from My week). The
   planners are ``crew_availability.SCHEDULER_ROLES``. Technicians have no Desk permission on this

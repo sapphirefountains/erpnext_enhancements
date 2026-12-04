@@ -22,7 +22,7 @@ cannot be resolved is reported *at configuration time*, in :func:`compile_rules`
 ``warnings``, instead of being discovered as a phone that did not ring.
 
 That last point is not hypothetical. On 2026-09-11 exactly **2 of 20** Employee records had
-a ``cell_number`` at all, and the ones that did stored it as bare digits (``"7025214969"``).
+a ``cell_number`` at all, and the ones that did stored it as bare digits (``"7025550112"``).
 An Employee target is therefore much more likely to resolve to nothing than you would
 guess, which is why the warnings are surfaced on the form, in the preview, and in the
 payload rather than merely logged.

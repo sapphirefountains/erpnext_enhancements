@@ -1,6 +1,6 @@
 /**
  * desk_search.js: the Desk search box (Ctrl+K) lists records first, grouped, with a preview
- * (v1.795.0; Nik, 2026-11-04).
+ * (v1.795.0; the operations manager, 2026-11-04).
  *
  * The problem, measured on prod (frappe 16.53.0): typing a customer's first name listed sixteen
  * screen names ("Drive Link Candidate" 200, "Report Cheques and Deposits Incorrectly cleared"
@@ -8,7 +8,7 @@
  * live search (api/search.py, wired from erpnext_enhancements.js) gave every record a flat 150.
  * Her records sat at rows 17 to 36, under the fold of a 300px list.
  *
- * What this does, as Nik picked it:
+ * What this does, as the operations manager picked it:
  *   - As you type (two characters, 120 ms after the last key), records come first, grouped under
  *     headings: People, Accounts, Projects, Opportunities, Quotes/orders/invoices, Fountains and
  *     maintenance, Suppliers, Items. api/desk_search.py ranks and groups them; best group first.

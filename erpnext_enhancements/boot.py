@@ -265,7 +265,7 @@ def _settings_for_forms():
 	**Read here, never from the browser.** Those forms used to ask for these values with
 	``frappe.db.get_single_value`` and ``frappe.client.get``, which require read permission on
 	the settings, a System Manager doctype. Everybody else got "No permission for ERPNext
-	Enhancements Settings" every time one of those forms or lists opened (Nik, 2026-10-12:
+	Enhancements Settings" every time one of those forms or lists opened (the operations manager, 2026-10-12:
 	"they get a warning or error saying they don't have permissions for ERPNext
 	Enhancements"). None of the three values is sensitive: an Item Group, an Item code and the
 	names of the stores. The server-side code that acts on them reads the settings itself.

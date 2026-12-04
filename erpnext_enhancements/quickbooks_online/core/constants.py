@@ -115,7 +115,7 @@ DEFAULT_SALES_TAX_ACCOUNT_NUMBER = "25010"
 # leaf" meant "the leaf somebody created most recently". Every Supplier Group anyone added
 # became, for the next sync, the group of all 911 QBO-linked Suppliers at once (Staffing ->
 # Event Decor -> Encapsulant -> Labels -> Garbage & Junk Removal, 2026-06-18 to
-# 2026-09-16), and 466 Customers sat in "Government" for the same reason. Nik's call,
+# 2026-09-16), and 466 Customers sat in "Government" for the same reason. The operations manager's call,
 # 2026-09-22: a wrong group is worse than no group, so a party the importer creates gets
 # NO group (none of the three Links is ``reqd`` on v16) and a person files it. If a named
 # default is ever wanted, put its NAME here -- ``_default_group`` resolves it with
@@ -133,7 +133,7 @@ ERPNEXT_OWNED_PARTY_FIELDS = {
 }
 
 # ``QuickBooks Sync Mapping.conflict_status`` for a linked record whose QuickBooks side has
-# moved on and no longer agrees with ERPNext (v1.800.0, Nik's 2026-10-06 decision: the sync
+# moved on and no longer agrees with ERPNext (v1.800.0, the operations manager's 2026-10-06 decision: the sync
 # links, never overwrites). The sync sets it and stores the differences in ``qbo_changes``;
 # only a person on the Record Matching page clears it (Keep ERPNext / Use QuickBooks values /
 # Refresh draft). It is an option in the doctype's own JSON. ``Conflict`` is the status the

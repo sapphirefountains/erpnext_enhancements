@@ -20,7 +20,7 @@ The rules, and why:
   account, a negative total, or anything ERPNext refuses leaves the application certified, says why
   on screen and on the application's timeline, and is retried with **Make Sales Invoice**. The
   attempt runs inside a savepoint, so a refused insert leaves nothing half-written.
-* **It bills the amount certified** (Nik, 2026-12-01). A short certification bills each of its lines
+* **It bills the amount certified** (the operations manager, 2026-12-01). A short certification bills each of its lines
   and retainage rows at the same fraction and carries the rest to the next application, whose line 8
   includes it (``invoice_math``; the carried amounts are worked out again from the chain, :func:`plan_for`).
 * **The total is checked before the insert and again after it**, in whole cents: the components

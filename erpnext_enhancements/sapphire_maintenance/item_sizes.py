@@ -1,6 +1,6 @@
 """One product in several sizes, chosen on a visit's chemical line (v1.712.0).
 
-Nik, 2026-10-21: "add option for what size tabits (1" or 3")", and "the tabit size should
+The operations manager, 2026-10-21: "add option for what size tabits (1" or 3")", and "the tabit size should
 reflect across all maintenance forms that have chemicals or items used or added". Chlorine
 tablets come in 1" and 3" buckets, which are bought, stocked and priced apart, so each size is
 its own Item (his choice that day, over a size field on one item that would bill a 3" tablet

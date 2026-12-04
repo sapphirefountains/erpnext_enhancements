@@ -46,7 +46,7 @@ can be revoked without touching anyone's login, and anything it does is labelled
   **Users → seo-agent → Role → Contributor → Update User**. Its application passwords keep
   working, so nobody needs to reconnect.
 - **Sign-in: an application password, one per person and machine.** Go to **Users → seo-agent →
-  Application Passwords**. Name it after who and where, e.g. `Claude Code - Nik - desktop`, and
+  Application Passwords**. Name it after who and where, e.g. `Claude Code - the operations manager - desktop`, and
   choose **Add New Application Password**.
 - **WordPress shows the password once,** as six groups of four characters. WordPress ignores the
   spaces, so you can paste it with or without them.

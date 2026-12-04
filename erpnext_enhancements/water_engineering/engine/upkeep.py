@@ -51,7 +51,7 @@ L_PER_GAL = 3.785411784
 
 # Natural bodies of water: the cycles-of-concentration drain-and-refill rule is for recirculating
 # decorative features; a pond or lake (and a floating aerator, which only ever sits in one) is never
-# drained and refilled. Sapphire standard, 2026-11-01 (Nikolas, via the phase G review).
+# drained and refilled. Sapphire standard, 2026-11-01 (the operations manager, via the phase G review).
 NATURAL_VENUE_WORDS = ("pond", "lake")
 NATURAL_FAMILIES = frozenset({"aerator"})
 CIT_NATURAL = "Sapphire standard 2026-11-01: a pond or lake is never drained; its make-up is evaporation and spray only"

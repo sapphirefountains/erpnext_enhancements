@@ -74,7 +74,7 @@ class TestEngineHooks(unittest.TestCase):
 		# server half that keeps a non-writer's return cleared is tested in test_kanban_order.py.
 
 	def test_the_navy_fill_is_gone(self):
-		# v1.779.0 restored the dark card on deals over 4000; Nikolas found it unreadable and
+		# v1.779.0 restored the dark card on deals over 4000; Norman found it unreadable and
 		# v1.794.0 withdrew it. Neither the class nor the threshold may come back by accident.
 		# Comments may still tell the story (the CSS block's does); code and selectors may not,
 		# and the harness asserts the same of the module's source.

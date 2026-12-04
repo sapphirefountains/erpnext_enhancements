@@ -13,7 +13,7 @@ a page in four ways, and each now has one rule:
 
 ``api/procurement.save_item_link`` is also covered here: it stores only an address the guided Item
 flow would accept, and it saves past the Item's own permission check for a purchasing role only
-(Nikolas, 2026-11-19: "Item or purchase roles").
+(Norman, 2026-11-19: "Item or purchase roles").
 
 Each suite loads the one function it needs from the source file with ``ast`` over a stand-in
 ``frappe``, so nothing here installs a ``frappe`` stub for other suites to inherit.
@@ -259,7 +259,7 @@ class TestChildTaskTree(unittest.TestCase):
 class TestSaveItemLink(unittest.TestCase):
 	"""What may be saved as a purchase link, and who may save one.
 
-	Nikolas, 2026-11-19: "Item or purchase roles". A purchasing role saves a link without write
+	Norman, 2026-11-19: "Item or purchase roles". A purchasing role saves a link without write
 	permission on the Item; the page's other roles (Item Manager, System Manager) need Item write;
 	nobody else reaches the save at all. The roles are read from the source file, not copied here.
 	"""

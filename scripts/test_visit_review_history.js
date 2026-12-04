@@ -114,11 +114,11 @@ async function main() {
 		const { vr } = makeDesk(["Maintenance Reviewer"]);
 		const events = [
 			{ kind: "submitted", at: "2026-11-03 08:00:00", by_name: NASTY, again: false },
-			{ kind: "sent_back", at: "2026-11-03 08:10:00", by_name: "Nik", note: `fix ${NASTY}` },
-			{ kind: "note", at: "2026-11-03 10:00:00", by_name: "Nik", note: NASTY },
-			{ kind: "chemicals", at: "2026-11-26 13:37:54", by_name: "Lisa", text: NASTY },
+			{ kind: "sent_back", at: "2026-11-03 08:10:00", by_name: "Noah", note: `fix ${NASTY}` },
+			{ kind: "note", at: "2026-11-03 10:00:00", by_name: "Noah", note: NASTY },
+			{ kind: "chemicals", at: "2026-11-26 13:37:54", by_name: "Lena", text: NASTY },
 			{ kind: "client_signed", at: "2026-11-03 07:55:00", by_name: NASTY, method: "By email" },
-			{ kind: "sign_off_sent", at: "2026-11-19 16:05:00", by_name: "Korben", status: NASTY },
+			{ kind: "sign_off_sent", at: "2026-11-19 16:05:00", by_name: "Kurt", status: NASTY },
 			{ kind: "technician_signed", at: "2026-11-02 14:00:00", by_name: NASTY },
 		];
 		const html = vr.timeline_html(events);
@@ -155,8 +155,8 @@ async function main() {
 		ok("the timeline is hidden until opened", card.includes('class="vr-hist-events" hidden'));
 		vr.history_open.add(row.name);
 		check("an opened card stays open when redrawn", vr.history_card_html(row).includes('class="vr-hist-events" hidden'), false);
-		const approved = vr.history_card_html(Object.assign({}, row, { decision: { kind: "approved", at: "2026-11-26 13:37:55", by_name: "Lisa" }, state: "approved", days_in_review: 0, send_backs: 0, client_sign_off: "" }));
-		ok("approved by whom and when", approved.includes("Approved by Lisa, user(2026-11-26)"));
+		const approved = vr.history_card_html(Object.assign({}, row, { decision: { kind: "approved", at: "2026-11-26 13:37:55", by_name: "Lena" }, state: "approved", days_in_review: 0, send_backs: 0, client_sign_off: "" }));
+		ok("approved by whom and when", approved.includes("Approved by Lena, user(2026-11-26)"));
 		ok("decided the same day", approved.includes("Decided the day it was sent"));
 		ok("no signature says so", approved.includes("Client did not sign"));
 	}

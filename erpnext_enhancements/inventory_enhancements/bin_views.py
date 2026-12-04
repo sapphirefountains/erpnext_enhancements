@@ -5,7 +5,7 @@
 a project has on the Project Shelf and at its job site, and where the records disagree with the
 shelves.
 
-Nik, 2026-11-12: "In the Bin Manager page, having more filters and different views would be
+The operations manager, 2026-11-12: "In the Bin Manager page, having more filters and different views would be
 good. So for example I want to be able to see by Project which items are at the Job Site, etc."
 
 Everything here is a **read**. The page's writes are the ones it already had

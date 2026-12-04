@@ -1,6 +1,6 @@
 """Step 1 of the contract-template pipeline: docx -> raw HTML.
 
-Converts Brian's agreement .docx files into ordered, clean HTML under
+Converts the account executive's agreement .docx files into ordered, clean HTML under
 erpnext_enhancements/templates/contracts/ — paragraphs and tables interleaved
 in body order, headings preserved, bold/italic kept, and every run of 6+
 underscores normalized to a literal ``{{ BLANK }}`` token for step 2

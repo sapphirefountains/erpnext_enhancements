@@ -7,7 +7,7 @@
 
 ## Why
 
-Nik asked on 2026-09-23 for four things, and settled the open choices the same day by taking the
+The operations manager asked on 2026-09-23 for four things, and settled the open choices the same day by taking the
 recommended defaults:
 
 1. A **feedback capture on every surface** — Desk, PWAs, SPA pages and web pages — that takes a
@@ -25,7 +25,7 @@ requesters since 2026-08-17, **none of them with a captured page**; the pipeline
 is used; its intake is blind and its planner is blind. ADR 0016 records the reasoning; this item is
 the build.
 
-The defaults Nik accepted:
+The defaults the operations manager accepted:
 
 | Question | Decision |
 |---|---|
@@ -82,7 +82,7 @@ Checked against Frappe and ERPNext `version-16` (`git show origin/version-16:…
     status is not `Completed` or `Canceled`; needs a human for everything else.
   - `Comment` added to the exempt doctypes. `Task` never is: the exemption step applies to create
     and update alike.
-  - **Nik decides `run_python_code`** before the patch runs: gated (every probe a confirmation) or
+  - **The operations manager decides `run_python_code`** before the patch runs: gated (every probe a confirmation) or
     ungated through a decider, which is defensible only once its sandbox is verified read-only.
   - Then `ai_write_gating_enabled` is turned on through a patch, recorded in the changelog.
 
@@ -96,21 +96,21 @@ and the `NEVER_EXEMPT` guard are in `_gate.py` and dormant while the flag is 0. 
   local `db` variable is wrapped, and `db._original_db` gets past even that. `frappe.os` and
   `frappe.get_module` reach the operating system. Production holds rows it created: in the 30 days
   to 2026-09-23, 19 successful calls contained `db.commit`, and on 2026-09-14 calls created 6 Items,
-  10 Assets and a Comment. It is arbitrary code for any System Manager (Administrator, Nik,
+  10 Assets and a Comment. It is arbitrary code for any System Manager (Administrator, the operations manager,
   `triton@`), and ungating it would also ungate every Task create and close the gate exists for.
   It stays gated; `test_ai_gate_per_call` now pins `PER_CALL_GATED` disjoint from `HIGH_RISK`.
 - **The gate's load is larger than the inventory above said.** Re-measured on 2026-09-23, the last
   30 days under the §6 scope hold about **928** confirmations — 245 Task creates, 233 Task closes and
   about 450 other writes (maintenance templates, Training Lessons, ToDos, Serial Nos…), which ADR
   0006's default gates — plus about 1,600 `run_python_code` calls while it stays gated. Before the
-  flag goes on, Nik chooses how to carry that load (for example routine diagnostics through the
+  flag goes on, the operations manager chooses how to carry that load (for example routine diagnostics through the
   SELECT-only `run_database_query`, which the gate already lets through).
 - Found alongside, and outside this slice: `tabAssistant Audit Log` row
   `ASST-AUDIT-2026-09-17-00048` holds the site database user's password hash in its output, readable
   by anyone who can read that log; and `gating_api.confirm_action` re-executes the *sanitized*
   arguments stored on the Pending Action, so a confirmed write whose data key contains a sensitive
   substring (for example `author`) would write `***REDACTED***`.
-  - **Update, v1.525.0:** the gate switches on (patch `enable_ai_write_gate`). Nik chose
+  - **Update, v1.525.0:** the gate switches on (patch `enable_ai_write_gate`). The operations manager chose
     exemptions: permanent for Comment, ToDo, Sapphire Maintenance Template and Section, Serial No
     and Training Lesson (Maintenance Profile dropped on review: site access codes and geofence), plus time-boxed windows (`exempt_until`) for bulk jobs. `NEVER_EXEMPT` now also covers
     the gate's own records. `run_python_code` stays gated, and AI sessions move their diagnostics
@@ -118,7 +118,7 @@ and the `NEVER_EXEMPT` guard are in `_gate.py` and dormant while the flag is 0. 
   - **Update, v1.524.1:** `confirm_action` is fixed. The redacted values are sealed in a Password
     field and restored at confirm, and the action fails closed if they can't be. This blocker to
     switching the gate on is gone. The same hash is also in `ASST-AUDIT-2026-09-23-00365`, the
-    audit record of the query that found it. Nik approved redacting both rows on 2026-09-23.
+    audit record of the query that found it. The operations manager approved redacting both rows on 2026-09-23.
 
 ### Slice 2 — Capture anywhere, v1 [M]
 
@@ -416,7 +416,7 @@ Not yet:
 visibly broken. Frappe v16 runs `sanitize_html` over every Long Text field on save, which stripped
 CSS `gap` from 195 of 195 screens, SVG path geometry from 186 and circles from 121. That happened
 after this module's own sanitizer had already made them safe. The Desk chrome also fought the
-Concept Viewer's layout. Nik chose (2026-10-01) to keep ERPNext as the backend and give the review
+Concept Viewer's layout. The operations manager chose (2026-10-01) to keep ERPNext as the backend and give the review
 its own front end, while keeping the JSON bundle as a format any AI can write and submit. What
 changed:
 
@@ -491,7 +491,7 @@ place when disabled; removing them later is the two-step deletion in `fixtures/R
 - **Guest or proxy voting on live design reviews.**
 - **Automatic `Completed`.** A person closes shipped work.
 
-## Decided with the item (Nik, 2026-09-23)
+## Decided with the item (the operations manager, 2026-09-23)
 
 1. **Retention of captured artifacts.** Screenshots and the context file are deleted 180 days after
    the request reaches a terminal state (`Tasks Created`, `Rejected` or `Duplicate`); the request's

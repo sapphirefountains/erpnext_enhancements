@@ -2377,7 +2377,7 @@ class BulkNameRuleTest(unittest.TestCase):
 				self.assertEqual(self.rule(code, name, group), expected)
 
 	def test_office_supplies_stay_until_someone_says_otherwise(self):
-		"""Nik's decision of 2026-11-12: office supplies stay non-stock by default."""
+		"""The operations manager's decision of 2026-11-12: office supplies stay non-stock by default."""
 		self.assertEqual(bulk_rules.CONSUMABLE_GROUPS, ("Office",))
 		for name in (
 			"TRAIL MIX, MULTIPACK, 15 OZ",

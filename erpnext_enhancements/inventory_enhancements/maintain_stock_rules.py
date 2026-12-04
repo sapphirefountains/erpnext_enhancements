@@ -23,7 +23,7 @@ them except one: the receipts.
   recomputed from. A finished line counts for nothing there, so it refuses nothing here. That is
   one place this module is looser than ``cant_change``, and on purpose: nearly every item has a
   fully received Purchase Order behind it.
-* An *open* **Purchase Order or Material Request** line no longer refuses (v1.809.0; Nik,
+* An *open* **Purchase Order or Material Request** line no longer refuses (v1.809.0; the operations manager,
   2026-11-12: "I can't change Maintain Stock ... when the item is in an active PO. I'd like to be
   able to do that"). Read from ERPNext v16.54.0, three things go wrong when a non-stock item with
   an open order line starts keeping stock, and the switch handles each:
@@ -110,7 +110,7 @@ from __future__ import annotations
 import ast
 import textwrap
 
-#: Who may switch an item. Either role is enough. Proposed to Nik in the v1.754.0 PR. The form
+#: Who may switch an item. Either role is enough. Proposed to the operations manager in the v1.754.0 PR. The form
 #: script ``public/js/item_maintain_stock.js`` holds a copy to decide whether to show the action,
 #: and ``tests/test_maintain_stock.py`` fails the build when the two differ. The endpoint is the
 #: gate; the copy only hides a button.

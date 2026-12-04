@@ -1,6 +1,6 @@
 """Turn on Login with Email Link, for the customer portal (v1.565.0).
 
-Nik's call, 2026-09-29: customers sign in to ``/rentals`` and ``/pay`` with a one-time link emailed
+The operations manager's call, 2026-09-29: customers sign in to ``/rentals`` and ``/pay`` with a one-time link emailed
 to them. The site's only sign-in until now was Google, which fails for the many event planners and
 venues on Outlook or work mail. Sign-up stays disabled: an account exists only when a customer signs
 a Rental Agreement or staff invite a contact (``portal_login.ensure_portal_user``), and frappe mints

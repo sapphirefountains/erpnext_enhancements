@@ -1,5 +1,5 @@
 # Automatic Frappe and ERPNext updates. The Cloud Scheduler job in infra/upstream_schedule.tf
-# publishes to the app-upstream-auto Pub/Sub topic on Nik's schedule (Monday to Thursday nights,
+# publishes to the app-upstream-auto Pub/Sub topic on the operations manager's schedule (Monday to Thursday nights,
 # 02:45 Mountain), the topic starts the trigger of the same name on main, and this runs
 # infra/upstream_auto.py, which:
 #   - stays away when another build is running or finished in the last 30 minutes, when the
@@ -8,7 +8,7 @@
 #     left Failed or Running, an app has local changes, or prod's code and database disagree;
 #   - picks the newest published v16 release pair that has soaked (never lower than installed);
 #   - writes a pre-flight report of the upstream changes that touch our customizations, holds a
-#     flagged release for Nik's approval, and refuses a Frappe outside ERPNext's declared range;
+#     flagged release for the operations manager's approval, and refuses a Frappe outside ERPNext's declared range;
 #   - updates the test VM, checks it, reads every gate again, then updates prod and checks it, each
 #     with exactly the remote command infra/cloudbuild-upstream.yaml uses (bench_update.sh upstream);
 #   - records the run as a Platform Update on prod, and ERPNext emails the result.

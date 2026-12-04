@@ -1,7 +1,7 @@
 """Put open Opportunities on their stage's default probability (form kit P5.5).
 
 Every open deal reads 100%, ERPNext's field default, so the forecast counted each one as won.
-The dry run Nik approved (TASK-2026-02772, 2026-10-13) applies one rule, and this patch runs
+The dry run the operations manager approved (TASK-2026-02772, 2026-10-13) applies one rule, and this patch runs
 exactly that rule against the deals as they stand when it runs:
 
 * a deal **in a stage with a default** (Qualification, Needs Analysis, Proposal/Price Quote,

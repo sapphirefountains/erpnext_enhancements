@@ -52,7 +52,7 @@ function check(label, actual, expected) {
 	const { scrubText, scrubPath, looksLikeToken } = S;
 
 	console.log('\nemails');
-	check('plain', scrubText('Mail nik@sapphirefountains.com now'), 'Mail [email] now');
+	check('plain', scrubText('Mail noah@sapphirefountains.com now'), 'Mail [email] now');
 	check('plus tag and subdomains', scrubText('to: a.b+tag@mail.example.co.uk,'), 'to: [email],');
 	check('two in one line', scrubText('x@y.io and z@w.org'), '[email] and [email]');
 
@@ -141,7 +141,7 @@ function check(label, actual, expected) {
 		scrubPath('/itinerary/9f8e7d6c5b4a39281706f5e4d3c2b1a0/day/2'),
 		'/itinerary/[token]/day/2'
 	);
-	check('percent-encoded email', scrubPath('/desk/user/nik%40example.com'), '/desk/user/[email]');
+	check('percent-encoded email', scrubPath('/desk/user/noah%40example.com'), '/desk/user/[email]');
 	check('doc names survive', scrubPath('/desk/sales-invoice/ACC-SINV-2026-00001'), '/desk/sales-invoice/ACC-SINV-2026-00001');
 	check('dotted method path survives', scrubPath('/api/method/frappe.desk.form.load.getdoc'), '/api/method/frappe.desk.form.load.getdoc');
 	check('data URL', scrubPath('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA'), 'data:');

@@ -1,6 +1,6 @@
 """save_knowledge_source — save a link to the knowledge base's reference library (gated write, 2026-11-25).
 
-Nik, 2026-11-25: "submit links for the AI to fetch and save the articles
+The operations manager, 2026-11-25: "submit links for the AI to fetch and save the articles
 information to ERPNext". A person gives an assistant a link; this saves it as a
 new Knowledge Source, and ERPNext reads it in the background
 (``knowledge_base/sources.py``: the guarded fetch, a private copy, the text,

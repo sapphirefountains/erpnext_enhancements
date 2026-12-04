@@ -3,7 +3,7 @@
 
 """Project Planner T4 (v1.609.0): an AI-drafted task breakdown for the Build out grid.
 
-Nik, 2026-10-12: an "AI draft..." action in the grid proposes a task breakdown, which the planner then
+The operations manager, 2026-10-12: an "AI draft..." action in the grid proposes a task breakdown, which the planner then
 edits and creates as usual. No real model is called anywhere here; ``api.gemini`` is replaced by a fake
 that returns whatever a test says. What this pins, because each part can fail quietly:
 
@@ -154,21 +154,21 @@ class TestValidateBreakdown(unittest.TestCase):
 
 	def test_only_the_five_grid_keys_ever_come_back(self):
 		forbidden = {
-			"assignee": "Austin",
-			"assigned_to": "austin@example.com",
-			"crew": ["Danny", "Jesse"],
+			"assignee": "Avery",
+			"assigned_to": "avery@example.com",
+			"crew": ["Dewey", "Jett"],
 			"custom_crew": [{"resource": "RES-1"}],
 			"employee": "EMP-1",
 			"resource": "RES-2",
-			"person": "Korben",
-			"owner": "nik@example.com",
+			"person": "Kurt",
+			"owner": "noah@example.com",
 			"start_date": "2026-10-20",
 			"end_date": "2026-10-22",
 			"exp_start_date": "2026-10-20",
 			"exp_end_date": "2026-10-22",
 			"date": "2026-10-20",
 			"due_date": "2026-10-21",
-			"lead": "Danny",
+			"lead": "Dewey",
 			"parent_task": "TASK-P1",
 		}
 		out = self.check([task("Dig the basin", depends_on=[], **forbidden)])
@@ -176,16 +176,16 @@ class TestValidateBreakdown(unittest.TestCase):
 		self.assertEqual(set(row), GRID_KEYS)
 		self.assertEqual(out["dropped"]["extra_keys"], len(forbidden))
 		dumped = json.dumps(out)
-		for value in ("Austin", "Danny", "RES-1", "2026-10-20", "nik@example.com", "TASK-P1"):
+		for value in ("Avery", "Dewey", "RES-1", "2026-10-20", "noah@example.com", "TASK-P1"):
 			self.assertNotIn(value, dumped)
 		self.assertIn("people, crew, dates", draft.drop_note(out["dropped"]))
 
 	def test_crew_size_is_a_number_never_names(self):
 		out = self.check(
 			[
-				task("A", crew_size=["Danny", "Jesse"]),
-				task("B", crew_size="Danny"),
-				task("C", crew_size={"name": "Danny"}),
+				task("A", crew_size=["Dewey", "Jett"]),
+				task("B", crew_size="Dewey"),
+				task("C", crew_size={"name": "Dewey"}),
 				task("D", crew_size=2.7),
 				task("E", crew_size="3"),
 				task("F", crew_size=99),
@@ -531,13 +531,13 @@ class TestDraftTaskBreakdown(_AiSite):
 				"tasks": [
 					task(
 						"Excavate",
-						assignee="Austin Healey",
+						assignee="Avery Hayes",
 						start_date="2026-10-20",
-						crew=["Danny"],
+						crew=["Dewey"],
 						phase="Phase 200",
 					),
 					task(
-						"Pour slab", depends_on=["row:1"], owner="nik@example.com", exp_end_date="2026-10-30"
+						"Pour slab", depends_on=["row:1"], owner="noah@example.com", exp_end_date="2026-10-30"
 					),
 				]
 			}
@@ -547,7 +547,7 @@ class TestDraftTaskBreakdown(_AiSite):
 		for row in answer["rows"]:
 			self.assertEqual(set(row), GRID_KEYS)
 		dumped = json.dumps(answer)
-		for value in ("Austin", "Danny", "2026-10-20", "nik@example.com", "2026-10-30"):
+		for value in ("Avery", "Dewey", "2026-10-20", "noah@example.com", "2026-10-30"):
 			self.assertNotIn(value, dumped)
 		self.assertEqual(answer["rows"][1]["needs"], ["row:1"])
 		self.assertIn("people, crew, dates", answer["note"])
@@ -635,8 +635,8 @@ class TestDraftTaskBreakdown(_AiSite):
 		for query in self.frappe.queries:
 			if query[0] == "sql":
 				self.assertNotRegex(query[1], r"Planner Resource|tabEmployee|tabContact|tabAddress|ToDo")
-		self.assertNotIn("Austin", prompt)
-		self.assertNotIn("Korben", prompt)
+		self.assertNotIn("Avery", prompt)
+		self.assertNotIn("Kurt", prompt)
 
 	def test_the_prompt_tells_the_model_not_to_pick_people_or_dates(self):
 		self.ask()

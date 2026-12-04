@@ -3,10 +3,10 @@
 
 """Bench-free tests for what the customer's visit report adds (``sapphire_maintenance/visit_report.py``).
 
-D1 of Phase D (TASK-2026-02486), from Lisa's review of the first report on 2026-10-12:
+D1 of Phase D (TASK-2026-02486), from Lena's review of the first report on 2026-10-12:
 
 * water features print by name ("East Courtyard Fountain"), not ID (``MAINT-HARDWARE-East-Courtyard``);
-* the contract line carries the visit's calendar year (Nik's choice);
+* the contract line carries the visit's calendar year (the operations manager's choice);
 * each reading gets a chart over the site's recent approved visits, one line per fountain,
   the target range shaded, and red where it was out of range;
 * the technician's "fountain as we left it" photo is inlined, shrunk, as a data URI;

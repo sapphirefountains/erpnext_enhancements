@@ -129,7 +129,7 @@ def test_the_file_keeps_the_shared_schema():
 
 
 def test_every_value_on_file_is_cited():
-    """Nikolas, 2026-11-01: ship every cited row. A value with no cite is left null."""
+    """Norman, 2026-11-01: ship every cited row. A value with no cite is left null."""
     for code, row in jurisdictions.table().items():
         for key in ("nec", "ibc", "irc", "ispsc"):
             c = row["codes"][key]

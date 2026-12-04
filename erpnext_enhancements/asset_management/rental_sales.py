@@ -13,7 +13,7 @@
    it can never be allowed to raise: a refusal (the fountains were taken by someone else while the
    agreement was out) is caught in a savepoint, logged, commented on the booking and sent to the
    booking's owner. The signature itself always stands.
-3. **Invoices** are drafted, never posted, per Nik's call on 2026-09-29: the deposit when the booking
+3. **Invoices** are drafted, never posted, per the operations manager's call on 2026-09-29: the deposit when the booking
    becomes Confirmed, the balance ``balance_days_before_delivery`` days before delivery (daily
    sweep). :func:`submit_and_send` is the one click that posts one and emails the customer its pay
    link.
@@ -345,7 +345,7 @@ def draft_invoice(booking, kind):
 			row.income_account = conf.security_deposit_account
 		if conf.cost_center:
 			row.cost_center = conf.cost_center
-	# Tax is Rental Settings' template or nothing (Nik, 2026-09-29, pending OD-2): never a party's
+	# Tax is Rental Settings' template or nothing (the operations manager, 2026-09-29, pending OD-2): never a party's
 	# or company's default, which set_missing_values may have picked up.
 	si.taxes_and_charges = conf.taxes_and_charges or None
 	si.set("taxes", [])

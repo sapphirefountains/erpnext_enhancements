@@ -4,7 +4,7 @@
 """Change alerts: when a booked trip changes, email only the people it affects, with what it
 was and what it is now ("Departs: 7:05 AM → 9:40 AM") and an updated calendar invite.
 
-Nik's call (2026-09-26, PR 4 of the Plan a Trip program; the switch 2026-09-27).
+The operations manager's call (2026-09-26, PR 4 of the Plan a Trip program; the switch 2026-09-27).
 
 **When.** Only on a trip that was Booked or In Progress before the save and still is after it.
 A trip being planned changes all the time and nobody holds a ticket yet; the move into Booked

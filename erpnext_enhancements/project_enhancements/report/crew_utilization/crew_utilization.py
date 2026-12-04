@@ -14,7 +14,7 @@ weekday, System Settings ``first_day_of_the_week``, Sunday on production) or per
   crew work, travel and driving (the drive padding the planner adds). Pencilled work is not
   booked; it is not a commitment.
 * **Actual**: hours clocked at the kiosk (Job Intervals, net of pauses) on customer jobs, the
-  same set the planner shows (Nik, 2026-10-09: Design, Build, Service, Events/Rent, Delivery).
+  same set the planner shows (the operations manager, 2026-10-09: Design, Build, Service, Events/Rent, Delivery).
   Clocked time on anything else (internal projects, shop time with no project) is **Other
   clocked**, its own column, never dropped and never mixed in.
 * **Utilization %** is booked ÷ capacity and **Actual %** is actual ÷ capacity, None (blank) when

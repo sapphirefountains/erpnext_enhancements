@@ -3,7 +3,7 @@
 
 """Service Calls: one-off maintenance, startup, winterization and small repairs (v1.778.0).
 
-Nikolas, 2026-11-03 (vault decision ``2026-11-03-service-call-one-off-jobs``): on that day prod had
+The operations manager, 2026-11-03 (vault decision ``2026-11-03-service-call-one-off-jobs``): on that day prod had
 361 Service-type Projects, every one made from an Opportunity and carrying the eleven-task build
 template (every task Overdue on day one), and almost none had a Maintenance Record, because a
 Record required a Maintenance Contract and a Serial No. The visit itself went undocumented. A

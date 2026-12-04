@@ -242,7 +242,7 @@ class TestNotifyRecipients(FrappeTestCase):
 
 	def test_enqueue_refuses_something_that_is_not_an_address(self):
 		# The field is free text now; a typo must not reach the queue.
-		for raw in ("billing@sapphirefountains.com, Nik Bradshaw", "sales@", "Administrator"):
+		for raw in ("billing@sapphirefountains.com, Noah Brandt", "sales@", "Administrator"):
 			with patch.object(frappe, "enqueue") as enqueue:
 				with self.assertRaises(frappe.ValidationError, msg=raw):
 					enqueue_project_creation("OPP-0001", users=raw, project_template="PT-0001")

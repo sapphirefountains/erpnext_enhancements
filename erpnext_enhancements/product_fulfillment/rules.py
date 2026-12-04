@@ -1,8 +1,8 @@
 """The rules behind building, testing and shipping a product unit, with no Frappe in them.
 
-Nikolas, 2026-11-18 (vault ``decisions/2026-11-18-estop-product-line.md``): a product sale is a
+The operations manager, 2026-11-18 (vault ``decisions/2026-11-18-estop-product-line.md``): a product sale is a
 Sales Order. Each unit is built from a Work Order, gets a serial number, and must pass the
-Pre-Shipment Functional Test before it can ship. Logan Penrod or Nathan Cox builds each unit and the
+Pre-Shipment Functional Test before it can ship. The electrical designer or the junior designer builds each unit and the
 other one tests it: **the tester is never the builder.** Two or three units of the common
 configuration wait on a Build Room shelf; every other configuration is built to order.
 
@@ -22,7 +22,7 @@ bench:
 * ``order_qc``, ``stock_qc``: the Products tab's Testing column.
 
 Users are compared without case or surrounding spaces: ERPNext user ids are email addresses, and
-``Logan@...`` and ``logan@...`` are one person.
+``Pat@...`` and ``pat@...`` are one person.
 """
 
 import math
@@ -115,7 +115,7 @@ def resolve_warehouses(settings, line_warehouse=None, manufacturing=None):
 	"""The warehouses one Work Order gets, and whether it can be submitted with them.
 
 	``settings``: Product Build Settings (``build_warehouse``, ``wip_warehouse``,
-	``finished_warehouse``). All three default to empty: Nikolas picks the Build Room shelves later,
+	``finished_warehouse``). All three default to empty: the operations manager picks the Build Room shelves later,
 	and nothing here hard-codes a warehouse. ``manufacturing``: Manufacturing Settings'
 	``default_wip_warehouse`` and ``default_fg_warehouse`` (both empty on prod, read 2026-11-18).
 
@@ -409,7 +409,7 @@ def stock_qc(passed_on_hand, pending_qty):
 #: in 2026: short enough for a label, unique across every product, and the year says the unit's age.
 DEFAULT_SERIAL_SERIES = "SF-.YY.-.#####"
 
-#: Warranty: 1 year parts and labor at the shop from the delivery date (Nikolas, 2026-11-18).
+#: Warranty: 1 year parts and labor at the shop from the delivery date (the operations manager, 2026-11-18).
 DEFAULT_WARRANTY_DAYS = 365
 
 

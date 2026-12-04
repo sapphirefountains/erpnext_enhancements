@@ -1,7 +1,7 @@
 # Fountain Designer catalog seed data (research draft)
 
 Research output, 2026-11-01. Cited pump curves, nozzle tables and underwater light data, gathered from public
-manufacturer documents for the Fountain Designer rebuild in `erpnext_enhancements/water_engineering/`. Nikolas chose
+manufacturer documents for the Fountain Designer rebuild in `erpnext_enhancements/water_engineering/`. The operations manager chose
 on 2026-11-01 to seed the catalogs from public manufacturer data, cited per row, and to approve rows before anything
 is seeded.
 
@@ -200,7 +200,7 @@ The full rule is in `erpnext_enhancements/water_engineering/README.md`, Seeding 
 
 ## Purchasing (`purchasing.json`)
 
-Where each row can be bought online, and the price that seller advertised. Nikolas asked for this on
+Where each row can be bought online, and the price that seller advertised. The operations manager asked for this on
 2026-11-02: public sellers only, prices on the buying list "Reference List 2026", and each new seller
 created as a Supplier. The seed loader writes it as one Supplier per seller, an Item Supplier row and an
 Item Price; `erpnext_enhancements/water_engineering/README.md` says exactly how.
@@ -597,7 +597,7 @@ The chart pages left undigitized in documents already opened are listed below. T
 
 ## Jurisdiction table (`jurisdictions.json`)
 
-Research output, 2026-11-01. Nikolas decided that day to extend the Fountain Designer from Utah to all 48 contiguous
+Research output, 2026-11-01. The operations manager decided that day to extend the Fountain Designer from Utah to all 48 contiguous
 states, at state level now (county and city overrides later), and to ship every cited row without a review pass. The
 phase J loader in `water_engineering/` reads this file; until it merges, nothing in the app reads it.
 
@@ -1449,7 +1449,7 @@ Each row's cites name the exact pages. The per-state lists below are what each s
 
 Cross-cutting:
 - **Utah hardness** (settled in v1.772.0). The engine's 250 ppm was above every SLC treatment plant in the 2026 report
-  (136–212 ppm); only some wells and springs run higher (154–571). Nikolas's rule that cited values ship set it to 212.
+  (136–212 ppm); only some wells and springs run higher (154–571). The operations manager's rule that cited values ship set it to 212.
 - **Utah air temperature.** The engine's 95 °F is below ASHRAE 2025's 96.4 °F (2021: 95.9 °F) for SLC International.
 - **Water temperature** is a Sapphire basis (wet-bulb + 5 °F), not a published figure. Confirm it with the designers.
 - **`iwf_like_utah` needs all four elements.** Ohio, Kentucky, Wisconsin, North Carolina, Iowa and Indiana each meet

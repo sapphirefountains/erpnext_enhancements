@@ -9,13 +9,13 @@
 > defect. What actually stood between us and bank feeds was a DocType-name collision (below).
 
 ## Update 2026-11-24: production keys, ERPNext 16.60.0, and the cards (v1.842.0)
-Nik has a pay-as-you-go **production** Plaid account, so the long pole below is gone. Prod
+the operations manager has a pay-as-you-go **production** Plaid account, so the long pole below is gone. Prod
 runs ERPNext 16.60.0. Before anything was configured (read-only checks): native
 `Plaid Settings` disabled on sandbox with no keys, the hourly native sync job running cleanly,
 no Bank holding a token, all 8 masters unlinked, 0 Bank Transactions, and every 2026 bank and
 card entry still a QuickBooks draft (the ledger is posted through 2025-12-31).
 
-Nik approved this plan (2026-11-24):
+The operations manager approved this plan (2026-11-24):
 - **Accounts.** One Link per institution, every account shared in that one session: US Bank
   (checking, savings, the company Mastercard), Key Bank (3), America First (3); later, once
   the cards are released, Capital One (Spark, 22500) and American Express (Prime 1008, 22600). Native ERPNext keeps one token per
@@ -42,7 +42,7 @@ Nik approved this plan (2026-11-24):
   opt-in (off by default, and refused by the server without `allow_card_ledgers`). See the
   README's "Credit cards".
 
-Nik's steps are an ERPNext Task with a ToDo. The procedure is in
+The operations manager's steps are an ERPNext Task with a ToDo. The procedure is in
 `erpnext_enhancements/plaid_banking/README.md` ("Operating procedure"), which supersedes the
 CONFIG list below where they differ (cards, the cutover date, and the duplicates being
 folded in by the dialog instead of by hand).

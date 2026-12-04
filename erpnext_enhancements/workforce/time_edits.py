@@ -12,7 +12,7 @@ approves it:
 * ``api.time_kiosk.sync_interval_to_timesheet`` writes no Timesheet line for it, so it
   is not submitted with the day and does not reach a project's labour actuals.
 
-Who decides is :func:`may_approve` (Nikolas, 2026-11-19): the user of the employee named
+Who decides is :func:`may_approve` (the operations manager, 2026-11-19): the user of the employee named
 in the interval's employee's ``reports_to``, or anyone holding HR Manager or System
 Manager, and never the interval's own employee or the person who made the edit. It is
 its own rule, not the Time Correction Request's (``permissions.can_review``, whose

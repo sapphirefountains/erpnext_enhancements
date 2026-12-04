@@ -8,7 +8,7 @@ carries the authority of the company that issued it, an inspector works through 
 somebody chose those items on purpose, and an invented one is indistinguishable from a real one
 right up until it fails to catch something.*
 
-Nik asked for strawmen to correct rather than a blank page, so this is the compromise that keeps
+The operations manager asked for strawmen to correct rather than a blank page, so this is the compromise that keeps
 that reasoning intact:
 
 **Every template here is seeded ``Draft``, and a Draft template can generate nothing.**

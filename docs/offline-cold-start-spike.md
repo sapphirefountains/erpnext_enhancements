@@ -82,7 +82,7 @@ One gap remains. With one bar of signal right after a deploy, the 6 s fallback c
 
 On Android Chrome, everything above works in a normal tab too.
 
-## 5. Risks, and what Nik must decide
+## 5. Risks, and what the operations manager must decide
 
 **Risks:**
 
@@ -90,7 +90,7 @@ On Android Chrome, everything above works in a normal tab too.
 - iPhone home-screen behavior is untested.
 - The shared-phone exposure of a kept boot.
 
-**Decisions for Nik:**
+**Decisions for the operations manager:**
 
 1. Accept the narrow worker with the proof as a go/no-go gate, or go straight to B.
 2. How many recent records to read ahead (suggested: 20, kept 7 days), and whether offline Link lookups are needed or "checked when back online" is enough.

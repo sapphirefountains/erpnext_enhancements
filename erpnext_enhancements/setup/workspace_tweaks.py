@@ -119,7 +119,7 @@ def _hide_sidebar_items():
 
 
 # (sidebar name, [item, ...]) links this app adds to a core (app-owned) sidebar. Each item is
-# placed right after its ``after`` row, matched on (link_type, link_to). Nik, 2026-10-09: "I'd
+# placed right after its ``after`` row, matched on (link_type, link_to). The operations manager, 2026-10-09: "I'd
 # also like the Project Planner to exist in the Projects module". Crew Utilization is the
 # planner's own report, so it goes beside the module's other reports.
 _ADDED_SIDEBAR_ITEMS = {
@@ -141,7 +141,7 @@ _ADDED_SIDEBAR_ITEMS = {
 			"after": ("Report", "Project wise Stock Tracking"),
 		},
 	],
-	# Nik, 2026-10-13: "I don't see an easy way to navigate to the guided opportunity setup." The
+	# The operations manager, 2026-10-13: "I don't see an easy way to navigate to the guided opportunity setup." The
 	# guided page's start screen (New, and the person's own open deals) sits under Opportunity.
 	"CRM": [
 		# The dock usage audit (v1.734.0): the stock Opportunity Kanban had 836 visits from six people
@@ -281,13 +281,13 @@ def _add_sidebar_items():
 
 # (sidebar name, (anchor, [row, ...])) rows of a core sidebar moved up to sit right under the anchor,
 # in this order, every other row keeping its own. The dock usage audit (v1.734.0), over the 90 days
-# to 2026-10-23: the Purchase Order list had 916 visits (Parker 878) and the Material Request list 133
+# to 2026-10-23: the Purchase Order list had 916 visits (the purchasing agent 878) and the Material Request list 133
 # from four people, and ERPNext lists both below Dashboard and Supplier, Purchase Order below the two
 # quotation lists as well. Home stays first, so Buying still opens on its workspace (203 visits from
 # six people).
 _PROMOTED_SIDEBAR_ITEMS = {
 	"Buying": (("Workspace", "Buying"), [("DocType", "Purchase Order"), ("DocType", "Material Request")]),
-	# Nik, 2026-11-03 (the sidebar rail round): the Opportunity Kanban to the Customer list and back
+	# The operations manager, 2026-11-03 (the sidebar rail round): the Opportunity Kanban to the Customer list and back
 	# is the busiest two-step on the Desk in the 90 days to that day (47 + 42 hops, eleven of them a
 	# bounce inside a minute, four people), and Customer sat seventh in CRM, under Guided Entry and
 	# the Opportunity Board. It goes right under the Kanban, which the add step above has already
@@ -309,7 +309,7 @@ _RELABELED_SIDEBAR_ITEMS = {
 # (sidebar name, [row, ...]) rows that go FIRST, ahead of everything the sidebar had, in this
 # order. frappe 16.50 opens a module on its first sidebar row that leads anywhere
 # (`sidebar.module_landing_route`; there is no landing setting), so this is how a module opens on
-# a list instead of its workspace. Nik, 2026-11-03, from the route audit: AI Governance to its
+# a list instead of its workspace. The operations manager, 2026-11-03, from the route audit: AI Governance to its
 # Pending Confirmations list 80 times in 90 days, eleven of them a bounce straight back, so the
 # module opens on the list. The row is ERPNext-style (`type` Link, a DocType), not a URL row, so
 # frappe's own permission filter applies to it. The sidebar is this app's, written on prod by

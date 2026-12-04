@@ -1,16 +1,16 @@
 # Planner UX redesign: the Project and Maintenance Planners as construction PM tools
 
-Status: **approved by Nik on 2026-10-21 ("Approve as is")**. This is R1 of the Planner UX rethink (TASK-2026-02828 /
+Status: **approved by the operations manager on 2026-10-21 ("Approve as is")**. This is R1 of the Planner UX rethink (TASK-2026-02828 /
 TASK-2026-02829 on PRJ-00580). **Built.** All twelve PRs of the build plan ([section 7](#7-build-plan)) were written
 between 2026-10-21 and 2026-10-22, P12 (help, legend, tips and the first-visit tour) last, in v1.716.0. The table in
 section 7 says which PR built each row; [Built, and where it differs](#built-and-where-it-differs) lists what the
 build does differently from the text below. The text itself is left as it was approved, so it reads as the design
 and the section 7 table and that list read as what shipped.
 Written 2026-10-21 from a production usage audit, a benchmark of construction and field-service
-scheduling tools, the planner code at v1.699.0, and five rounds of questions answered by Nik Bradshaw.
+scheduling tools, the planner code at v1.699.0, and five rounds of questions answered by the operations manager.
 This document changes no code.
 
-Scope, as Nik set it: **rework the UX only.** The data model and back end stay. That covers Planner
+Scope, as the operations manager set it: **rework the UX only.** The data model and back end stay. That covers Planner
 Resource and its work patterns, the availability engine (`crew_availability.py`), Planner Draft Change,
 Planner Block, Planner Day Note, routing and drive time, calendar sync, digests and the APIs. The few
 back-end additions the new views need are listed in [What the back end needs](#what-the-back-end-needs).
@@ -18,7 +18,7 @@ They are small, additive, and change no existing behavior.
 
 ## 1. Why
 
-Nik, 2026-10-21: "Ideally this tool would mimic behavior of other Construction Project Management
+The operations manager, 2026-10-21: "Ideally this tool would mimic behavior of other Construction Project Management
 tools out there." He also said there is too much to learn, and the planners don't fit how Sapphire plans.
 
 The planners were built in about ten rounds, v1.576.0 to v1.687.0, from 2026-10-07 to 2026-10-14.
@@ -33,9 +33,9 @@ would recognise that model on day one.
 
 | Measure | Number | What it says |
 |---|---|---|
-| Project Planner page views (Route History) | 104: Nikolas 91 over 5 days, Clegg 10, James 2, Korben 1 | Nik is about 88% of the use. Clegg is the only other real user. |
-| Maintenance Planner page views | 38: Nikolas 24 (last on 10-12), Clegg 13 (one session on 10-20), Austin 1 | Nik's use stopped on 10-12. |
-| Lisa Symanski | 0 page views | She is one of the two people who set maintenance dates, and she doesn't use the planner. |
+| Project Planner page views (Route History) | 104: the operations manager 91 over 5 days, the project manager 10, the CEO 2, a technician 1 | The operations manager is about 88% of the use. The project manager is the only other real user. |
+| Maintenance Planner page views | 38: the operations manager 24 (last on 10-12), the project manager 13 (one session on 10-20), a technician 1 | The operations manager's use stopped on 10-12. |
+| The Finance & Accounting Manager | 0 page views | The Finance & Accounting Manager is one of the two people who set maintenance dates, and doesn't use the planner. |
 | Views used (Project Planner) | week 43, route 22, month 13, my-week 9, heatmap 9, crew 7, utilization 1 | The week calendar is the work view. Utilization is untouched. |
 | Views used (Maintenance Planner) | week 17, crew 13, month 8 | |
 | Weekly trend (project / maintenance) | 32/17 → 48/8 → 24/13 (the last week is partial) | Flat to falling, not growing. |
@@ -44,7 +44,7 @@ would recognise that model on day one.
 | Named saved views | **0** (9 people have only the automatic "last used") | Saved views are unused. |
 | Planner Day Note, Planner Conflict Ack | 1 / 1 | Effectively unused. Conflicts are seen, and one was kept on purpose. |
 | Digests, change alerts, leave-by pings | 0 log rows | Switched off in Settings. |
-| Task date changes in `tabVersion` since launch | 19, all Nik's, all on 10-12 within two hours, then reversed | Scripted bulk edits, not planning. **No interactive rescheduling shows in the data.** |
+| Task date changes in `tabVersion` since launch | 19, all the operations manager's, all on 10-12 within two hours, then reversed | Scripted bulk edits, not planning. **No interactive rescheduling shows in the data.** |
 
 Route History is flushed in batches and doesn't log Form routes, so the counts are relative, not
 absolute. The full queries are in the session notes.
@@ -60,16 +60,16 @@ absolute. The full queries are in the session notes.
 | … with dependencies | 359 | Mostly from templates and the 10/1 schedule import. |
 | … with a crew row / an assignee | 39 / 158 | Crewing is rare. |
 | Customer projects' template tasks | About 40 "Design Project Template" tasks per job (Stage 1–4, Billing, "Add to Accounting", approvals), **all dated on the project's start day** | The calendar fills with admin checklists stacked on one day. |
-| Planner Resources | 8 people, one work pattern (Austin, Mon–Wed) | The resource model is barely configured. |
+| Planner Resources | 8 people, one work pattern (one technician, Mon–Wed) | The resource model is barely configured. |
 | Maintenance Records | 29. Technician and date are always set; `planned_hours` is set on 0 | |
 
-### 2.3 How Sapphire plans today (Nik, interview round 1)
+### 2.3 How Sapphire plans today (the operations manager, interview round 1)
 
 - **Where a PM's plan takes shape:** "Head / whiteboard / paper", "Spreadsheet or estimate", and
   "Google Calendar / texts". Not the Project Planner.
 - **The horizon schedulers think in:** all four. The next 2–3 weeks, the whole project from start to finish,
   today and tomorrow, and the month at a glance.
-- **Who sets the maintenance schedule week to week:** Lisa, and Austin himself. Neither uses the
+- **Who sets the maintenance schedule week to week:** the Finance & Accounting Manager, and a technician for their own work. Neither uses the
   Maintenance Planner. People drag the hand-made Google Calendar events instead (noted 2026-10-12).
 
 ### 2.4 What construction and field-service tools do (benchmark)
@@ -106,15 +106,15 @@ resource panel; those are PRO features. Auto-shift therefore stays the planner's
 See [Appendix A](#appendix-a-walkthrough). The live screenshots were taken read-only. Nothing was
 dragged, saved or published.
 
-## 3. Nik's decisions (2026-10-21)
+## 3. The operations manager's decisions (2026-10-21)
 
 Quoted from his answers. Where an answer picked one of several options, the option's own text follows the quote.
 
-| # | Question | Nik's answer |
+| # | Question | The operations manager's answer |
 |---|---|---|
 | D1 | Which construction behaviors first | **All four:** "Gantt: phases + deps", "2–3 week lookahead", "Crew/resource board", "Phone 'My schedule'" |
 | D2 | The screen a PM lands on | **"Lookahead (all jobs)"**: rows are projects, then phases, then tasks; the next 3 weeks run across, with crew initials on the bars |
-| D3 | James's big picture | **"All jobs on a timeline", "Exceptions only", "A weekly summary"**. Not crew capacity |
+| D3 | The CEO's big picture | **"All jobs on a timeline", "Exceptions only", "A weekly summary"**. Not crew capacity |
 | D4 | The phone | **"Today + tomorrow list", "Today's route map", "Block my own time"**. Not the whole week as the main screen |
 | D5 | Baseline | **"Yes, set on publish"**, with "a 'reset baseline' button for re-plans" |
 | D6 | Which tasks the schedule shows | **"Phases + crew work only"**: tasks under Phase 100–700 and anything with a crew or assignee. Admin and billing checklist tasks stay on the project, off the schedule, behind a "show all" switch |
@@ -127,7 +127,7 @@ Quoted from his answers. Where an answer picked one of several options, the opti
 | D13 | Project work on the Maintenance Planner | **"Busy strip per day"**: each tech-day shows a thin grey "Project: 8h" bar (hover for details); full project cards via More ▸ Display |
 | D14 | The old week/month calendar | **"Keep Calendar tab"**: five tabs, Lookahead, Gantt, Crew, Calendar, Overview. "Nothing familiar disappears" |
 | D15 | A task moved *earlier* | **"Yes, both ways"**: linked tasks move together in either direction (Ctrl/⌘ still opts out) |
-| D16 | How the weekly summary reaches James | **"Print + optional email"**: printable from Overview; a Monday email to chosen managers behind a Settings switch, OFF until Nik turns it on |
+| D16 | How the weekly summary reaches the CEO | **"Print + optional email"**: printable from Overview; a Monday email to chosen managers behind a Settings switch, OFF until the operations manager turns it on |
 
 **Standing rules that still hold:**
 - Overbooking warns and never blocks.
@@ -161,7 +161,7 @@ Quoted from his answers. Where an answer picked one of several options, the opti
 | **Gantt** | `/project-planner/gantt/<project>` | A PM planning one job from start to finish | Nothing in the planner; reuses the app's DHTMLX widget, adds editing |
 | **Crew** | `/project-planner/crew/<date>` | Schedulers: who is where, overbooking | The crew view; Heatmap and Utilization move inside it as **Capacity** |
 | **Calendar** | `/project-planner/calendar/<week\|month>/<date>` | People used to today's week and month grid | The week and month views, unchanged in behavior |
-| **Overview** | `/project-planner/overview/<date>` | James and the approvers | The portfolio Gantt on the Projects Dashboard, plus exceptions and the weekly summary |
+| **Overview** | `/project-planner/overview/<date>` | The CEO and the approvers | The portfolio Gantt on the Projects Dashboard, plus exceptions and the weekly summary |
 
 Two screens sit outside the tabs, as they do today:
 
@@ -193,14 +193,14 @@ and **More ▾**, then ?. The phone keeps the bottom sheet from v1.687.0.
 ```
  Lookahead · next 3 weeks            Sun 19  Mon 20  Tue 21 … Sat 25 │ Sun 26 … │ Sun 2 … Sat 8
  ─────────────────────────────────────────────────────────────────────┼──────────┼──────────────
- ▾ PRJ-00597 Riverwalk Plaza  · PM Clegg      ● Published Oct 21      │          │
+ ▾ PRJ-00597 Riverwalk Plaza  · PM <name>     ● Published Oct 21      │          │
    ▾ Phase 300 — Rough-in                                             │          │
        Excavate basin          ░░░████████ KJ JG ░░░                  │          │       ← ghost = baseline
        Set forms                           ─────▶██████ KJ            │          │       ← arrow = depends on
        Pour slab ⚠ conflict                               ████ KJ AH  │          │
    ▸ Phase 400 — Mechanical (6 tasks, 2 unscheduled)                  │  ██████  │  ████
    ⋯ Not scheduled: Pull wire · Set vault                [drag onto a day]
- ▾ PRJ-00754 Tanner Park  · PM Nik            ◐ Draft schedule  [Publish…]
+ ▾ PRJ-00754 Tanner Park  · PM the operations manager            ◐ Draft schedule  [Publish…]
    ▾ Phase 100 — Design         (pencil = hatched)  ▨▨▨▨▨▨ JP          │          │
  ▸ PRJ-00699 Myers-Roy  · No tasks yet                     [Build out]
 ```
@@ -300,7 +300,7 @@ and **More ▾**, then ?. The phone keeps the bottom sheet from v1.687.0.
 - The side tray holds **Not scheduled** and **Needs crew**, which are today's trays, to drag from. Dragging a bar onto
   another row hands the task over (`swap_crew`).
 - The team capacity strip, day notes, personal blocks, peeks, *Assign to…* and *Pick someone who's free* stay as they
-  are (Nik's rule: nobody is picked for anyone).
+  are (the operations manager's rule: nobody is picked for anyone).
 - **Capacity** (D12) is a switch in the Crew tab's header: *Board | Capacity*. Capacity shows the 8-week heatmap on top
   and the Utilization table under it (the Crew Utilization report's rows, report-gated as today), so the two
   barely used views become one.
@@ -319,12 +319,12 @@ the job-type default color.
  ┌ Needs attention (5) ────────────────────────────────────────────────────────────┐
  │ ▲ Riverwalk Plaza: Phase 300 is 4 working days behind its baseline               │
  │ ⏱ Tanner Park: "Set vault" is running over (14h of 8h)                           │
- │ ⚠ 3 conflicts next week (Austin double-booked Thu)    ⌛ 6 overdue tasks          │
+ │ ⚠ 3 conflicts next week (Tech A double-booked Thu)    ⌛ 6 overdue tasks          │
  └──────────────────────────────────────────────────────────────────────────────────┘
   Job                     PM     Oct   Nov   Dec   Jan   Feb   Mar
-  Riverwalk Plaza         Clegg  ▓▓▓▓██████▒▒▒▒░░          ◆ hand-off
-  Tanner Park ◐ draft     Nik         ▨▨▨▨▨▨▨▨▨▨
-  Sanctuary               Clegg  ████████████████████████████
+  Riverwalk Plaza         PM A   ▓▓▓▓██████▒▒▒▒░░          ◆ hand-off
+  Tanner Park ◐ draft     the operations manager         ▨▨▨▨▨▨▨▨▨▨
+  Sanctuary               PM A   ████████████████████████████
 ```
 
 - **All jobs on one timeline** (D3). There is one row per active customer job with a bar per phase, colored by phase
@@ -371,10 +371,10 @@ the job-type default color.
 - **Project work is a busy strip** (D13). Each technician-day shows one thin grey bar ("Project: 8h", with the
   task list on hover) instead of the read-only project cards that fill the October grid today. *More ▸ Display ▸
   Project work as cards* brings the cards back. Free hours count the project work either way.
-- **Resources available** is collapsed by default to one summary line ("Austin: 3h free Tue · Off Thu–Fri"), and
+- **Resources available** is collapsed by default to one summary line ("Tech A: 3h free Tue · Off Thu–Fri"), and
   opens on a click. The visit-kind legend lives only in "?".
-- **Techs use Today** (§4.4), which already lists their visits. Lisa keeps the desktop week view with
-  *Unscheduled* and *Overdue* in view. No dispatch board or merged crew board (Nik declined both).
+- **Techs use Today** (§4.4), which already lists their visits. The Finance & Accounting Manager keeps the desktop week view with
+  *Unscheduled* and *Overdue* in view. No dispatch board or merged crew board (the operations manager declined both).
 
 ## 5. Feature-by-feature map
 
@@ -512,7 +512,7 @@ unless the new argument is passed.
 | `get_lookahead(start, weeks, project, pm, group, all_tasks, draft)`: the project → phase → task tree with bars, crew, baseline, chips, and the projects with no tasks | `api/project_planner.py` (or a new `api/planner_lookahead.py`), reusing `read_tasks`, `build_card` and the engine with `google=False` | §4.2 |
 | Schedule state and baseline fields: Project `custom_schedule_status` (Draft / Published), `custom_schedule_published_on`, `custom_baseline_set_on`; Task `custom_baseline_start`, `custom_baseline_end` (Date) | Fixtures + one patch that marks existing projects (Published when they have dated, crewed work) | D5, D8 |
 | `publish_drafts(project=…)` and `discard_drafts(project=…)` filters; `publish_project_schedule(project, reason)` = publish that project's drafts, then set its baseline and status; `reset_baseline(project)` | `api/project_planner.py` | D5, D8 |
-| **Shared drafts for a Draft project.** Today a draft row belongs to its author, so a schedule Nik drafts is invisible to Clegg. For a project in *Draft*, every scheduler should see and publish its rows | `_draft_rows` / `_draft_overlay` scoped by project for Draft projects | D8. This is the one behavioral change to an existing path. It applies only to projects in *Draft*, which none are until the patch runs |
+| **Shared drafts for a Draft project.** Today a draft row belongs to its author, so a schedule the operations manager drafts is invisible to the project manager. For a project in *Draft*, every scheduler should see and publish its rows | `_draft_rows` / `_draft_overlay` scoped by project for Draft projects | D8. This is the one behavioral change to an existing path. It applies only to projects in *Draft*, which none are until the patch runs |
 | `notify` argument on the live writes (`save_task`, `add_crew`, `swap_crew`, `move_many`, `shift_successors`, `move_visit`) → `planner_notices.send_publish_notices` for the affected people | `api/project_planner.py`, `api/maintenance_planner.py` | D11 |
 | `add_dependency` / `remove_dependency(task, depends_on, modified)` through the same save path (conflict and "starts before" checks) | `api/planner_actions.py` | §4.3 link-by-drag |
 | A write hook on the Gantt widget: `config.on_write(row, changes) → Promise` replaces `update_gantt_row` for an embed that supplies it | `public/js/gantt_widget/gantt_widget.js` | §4.3: planner writes keep their checks |
@@ -521,7 +521,7 @@ unless the new argument is passed.
 ## 7. Build plan
 
 Each PR is independent once its dependencies have merged. Each one ships with the version bump,
-changelog entry, README updates and tests the repo requires. Model sizes follow Nik's rule: Haiku for
+changelog entry, README updates and tests the repo requires. Model sizes follow the operations manager's rule: Haiku for
 mechanical work, Sonnet for medium, Opus for cross-cutting.
 
 | # | PR | Scope | Main files | Depends on | Model | Built |
@@ -583,9 +583,9 @@ text above:
   - A copy is a drafted new task.
   - A split is refused until the schedule is published, since no draft can hold one.
   - A Reschedule is drafted. It moves a follower only when the follower would otherwise start by
-    the task's new end, to the working day after (Nik, 2026-10-23). This is unlike a drag (D10),
+    the task's new end, to the working day after (the operations manager, 2026-10-23). This is unlike a drag (D10),
     because an overdue task is weeks late.
-  - *Mark done* and *Cancel* stay live (Nik, 2026-10-23), and warn first about a drafted reschedule.
+  - *Mark done* and *Cancel* stay live (the operations manager, 2026-10-23), and warn first about a drafted reschedule.
 - **Draft hardening** (v1.742.0).
   - Every planner write treats a missing draft flag as "auto", so §4.8's "every write to its tasks is
     drafted" holds for any client, not only the page.
@@ -601,7 +601,7 @@ text above:
 - **The Overview** draws a job's milestones as diamonds when the job is expanded, not on its collapsed bar (P9).
 - **Today's help.** Today has no toolbar, so it has no "?"; P12 gave it a "?" button beside *Planner*, so the
   phone's help and tour are not two screens away.
-- **A tap opens the record** (v1.753.0; Nik, 2026-10-27: "tapping the task should take you to the task,
+- **A tap opens the record** (v1.753.0; the operations manager, 2026-10-27: "tapping the task should take you to the task,
   tapping the project should take you to the project, and so on"). This replaces §4.2's "clicking a bar opens
   the task in the side panel" and "clicking the project name opens the existing project peek", and 6A's "click
   a name to see their week", on both planners. A bar opens its Task, a project's name its Project, a visit its
@@ -610,7 +610,7 @@ text above:
   beside *Project at a glance* and *See their week*. Tap to move is off by default on a touch screen (§4.2's
   "works as it does today" for tablets). See "A tap opens the record" in `project_enhancements/README.md`.
 
-What P12 added beyond the table's scope, because Nik asked on 2026-10-21 ("When we are close to finishing, I'd
+What P12 added beyond the table's scope, because the operations manager asked on 2026-10-21 ("When we are close to finishing, I'd
 like a brief and simple tutorial on the planner for every first time visitor"): the **first-visit tour** for each
 planner. Four to six short steps, a desktop's and a phone's apart; shown once per person, with the flag in the
 person's own `__UserSettings` row for that planner (never frappe's Redis-only user_settings); skippable at every
@@ -620,11 +620,11 @@ history entry. See "The first-visit tour and the help" in `project_enhancements/
 
 ## Appendix A: Walkthrough
 
-This was done on production on 2026-10-21, signed in as Nik, at 1440, 834 and 390 px. It was look-only:
+This was done on production on 2026-10-21, signed in as the operations manager, at 1440, 834 and 390 px. It was look-only:
 scrolling, view tabs and screenshots. Nothing was dragged, saved or published. Opening a view does call
 `save_last_view`, which records the "last used" view; that is the planner's own automatic behavior.
 
-**Project Planner, desktop (crew view, as Nik's last-used view opened it):**
+**Project Planner, desktop (crew view, as the operations manager's last-used view opened it):**
 - **The calendar starts about three screens down.** First come the *Overdue (200)* banner, then *Needs crew (15)* as a grid of
   cards, then *Unscheduled (109)*, then *Needs tasks (3)*. Only after those does the crew board begin.
 - Most of the 109 unscheduled cards are the cost-worksheet lines of one job ("Audio and Video", "Cast-in-Place Concrete",
@@ -632,10 +632,10 @@ scrolling, view tabs and screenshots. Nothing was dragged, saved or published. O
   "Quarterly Maintenance Contract").
 - Every card carries a *Suggest dates* button. This is the D6 problem in pixels.
 - **A multi-day task is drawn as a separate card on each day** of each crew member's row ("Precast rings" four
-  times in Jesse's row). It is not one bar, so the crew view does not read as a schedule.
+  times in a senior technician's row). It is not one bar, so the crew view does not read as a schedule.
 - The toolbar after the v1.687.0 cleanup is tidy (Views ▾, Display ▾, Edit ▾, Print ▾, ?, ↻ and the alert chips), but
   its five view tabs (Month, Week, Crew, Heatmap, Utilization) are the old model.
-- **Bug found:** with *Color by = Person* (Nik's saved choice) the planner loads **blank**. The v1.687.0 toolbar builds
+- **Bug found:** with *Color by = Person* (the operations manager's saved choice) the planner loads **blank**. The v1.687.0 toolbar builds
   the person color key from `this.data.resources` before the data has loaded. That throws inside `handle_route`,
   so `get_planner` is never called. It reproduces on a direct `/week/<date>` link and then on every open. It is
   reported as a separate hotfix, not part of this redesign.

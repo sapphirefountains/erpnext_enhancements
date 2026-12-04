@@ -3,7 +3,7 @@
 
 """Visit Sign-Off Request: one emailed link for a client to sign off a maintenance visit (v1.614.0).
 
-Nik, 2026-10-13: "will this signature requirement allow the tech to send it via email to the
+The operations manager, 2026-10-13: "will this signature requirement allow the tech to send it via email to the
 client to sign off? the clients aren't always available to sign in person". Everything here is
 made and moved on by ``sapphire_maintenance/sign_off.py``: the technician's Finish or the visit
 form's button sends one, the public page ``/visit-sign-off`` signs it, and a resend supersedes

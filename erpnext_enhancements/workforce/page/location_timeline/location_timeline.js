@@ -185,7 +185,7 @@ frappe.pages['location-timeline'].on_page_show = function (wrapper) {
         return fmtDuration(minutes * 60);
     }
 
-    // Metres in, imperial out: feet under about 1,000 ft, miles above (Nik, 2026-10-09).
+    // Metres in, imperial out: feet under about 1,000 ft, miles above (the operations manager, 2026-10-09).
     function fmtDistance(metres) {
         if (metres == null || !isFinite(metres)) return '—';
         if (metres >= 305) return __('{0} mi', [(metres / 1609.344).toFixed(1)]);

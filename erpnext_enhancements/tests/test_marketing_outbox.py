@@ -547,23 +547,23 @@ class ResolveTests(unittest.TestCase):
 	def test_published_records_who_said_so(self):
 		store, name = self.unconfirmed()
 		self.assertEqual(
-			O.resolve(store, name, "published", "nik@example.com", T0, permalink="https://fb/9"), O.PUBLISHED
+			O.resolve(store, name, "published", "noah@example.com", T0, permalink="https://fb/9"), O.PUBLISHED
 		)
-		self.assertEqual(store.jobs[name]["resolved_by"], "nik@example.com")
+		self.assertEqual(store.jobs[name]["resolved_by"], "noah@example.com")
 
 	def test_retry_starts_over(self):
 		store, name = self.unconfirmed()
-		self.assertEqual(O.resolve(store, name, "retry", "nik@example.com", T0), O.PENDING)
+		self.assertEqual(O.resolve(store, name, "retry", "noah@example.com", T0), O.PENDING)
 		self.assertEqual((store.jobs[name]["attempts"], store.jobs[name]["dispatched_at"]), (0, None))
 
 	def test_cancel_and_the_transitions_that_are_refused(self):
 		store, name = self.unconfirmed()
-		self.assertEqual(O.resolve(store, name, "cancel", "nik@example.com", T0), O.CANCELED)
+		self.assertEqual(O.resolve(store, name, "cancel", "noah@example.com", T0), O.CANCELED)
 		with self.assertRaises(ValueError):
-			O.resolve(store, name, "retry", "nik@example.com", T0)
+			O.resolve(store, name, "retry", "noah@example.com", T0)
 		store, name = claimed_job()
 		with self.assertRaises(ValueError):
-			O.resolve(store, name, "published", "nik@example.com", T0)
+			O.resolve(store, name, "published", "noah@example.com", T0)
 
 
 class AttemptLogTests(unittest.TestCase):
@@ -644,9 +644,9 @@ class AttemptLogTests(unittest.TestCase):
 		):
 			store, name = claimed_job()
 			dispatch(store, name, send=fails(502))
-			O.resolve(store, name, outcome, "nik@example.com", T0, permalink="https://fb/9")
+			O.resolve(store, name, outcome, "noah@example.com", T0, permalink="https://fb/9")
 			self.assertEqual(outcomes(store, name), [O.LOG_UNCONFIRMED, logged], outcome)
-			self.assertEqual(store.logs[name][-1]["by_user"], "nik@example.com")
+			self.assertEqual(store.logs[name][-1]["by_user"], "noah@example.com")
 			if outcome == "published":
 				self.assertIn("https://fb/9", store.logs[name][-1]["message"])
 
@@ -669,15 +669,15 @@ class CancelPostTests(unittest.TestCase):
 
 	def test_a_post_with_nothing_queued_is_simply_canceled(self):
 		store = MemoryStore(post={"status": O.POST_DRAFT})
-		self.assertEqual(O.cancel_post(store, "SPOST-00001", "nik@example.com", T0), O.POST_CANCELED)
+		self.assertEqual(O.cancel_post(store, "SPOST-00001", "noah@example.com", T0), O.POST_CANCELED)
 		self.assertEqual(store.post_statuses, [O.POST_CANCELED])
 
 	def test_pending_jobs_are_canceled_with_who_and_a_log_entry(self):
 		store, jobs = self.queued()
-		self.assertEqual(O.cancel_post(store, "SPOST-00001", "nik@example.com", T0), O.POST_CANCELED)
+		self.assertEqual(O.cancel_post(store, "SPOST-00001", "noah@example.com", T0), O.POST_CANCELED)
 		for name in jobs.values():
 			self.assertEqual(
-				(store.jobs[name]["state"], store.jobs[name]["resolved_by"]), (O.CANCELED, "nik@example.com")
+				(store.jobs[name]["state"], store.jobs[name]["resolved_by"]), (O.CANCELED, "noah@example.com")
 			)
 			self.assertEqual(outcomes(store, name), [O.LOG_CANCELED])
 		self.assertEqual(store.target_values["row-fb"]["status"], O.CANCELED)
@@ -688,20 +688,20 @@ class CancelPostTests(unittest.TestCase):
 		fb, li = jobs["Facebook"], jobs["LinkedIn"]
 		store.claim(fb, "L1", T0, T0 + datetime.timedelta(minutes=30))
 		dispatch(store, fb, send=lambda: {"external_post_id": "1_2"})
-		self.assertEqual(O.cancel_post(store, "SPOST-00001", "nik@example.com", T0), O.POST_PUBLISHED)
+		self.assertEqual(O.cancel_post(store, "SPOST-00001", "noah@example.com", T0), O.POST_PUBLISHED)
 		self.assertEqual((store.jobs[fb]["state"], store.jobs[li]["state"]), (O.PUBLISHED, O.CANCELED))
 		store, jobs = self.queued()
 		fb = jobs["Facebook"]
 		store.claim(fb, "L1", T0, T0 + datetime.timedelta(minutes=30))
 		dispatch(store, fb, send=fails(502))
-		O.cancel_post(store, "SPOST-00001", "nik@example.com", T0)
+		O.cancel_post(store, "SPOST-00001", "noah@example.com", T0)
 		self.assertEqual(store.jobs[fb]["state"], O.UNCONFIRMED, "a person still has to look")
 
 	def test_refused_while_a_request_may_be_leaving(self):
 		store, jobs = self.queued()
 		store.claim(jobs["Facebook"], "L1", T0, T0 + datetime.timedelta(minutes=30))
 		with self.assertRaises(ValueError):
-			O.cancel_post(store, "SPOST-00001", "nik@example.com", T0)
+			O.cancel_post(store, "SPOST-00001", "noah@example.com", T0)
 		self.assertEqual(store.jobs[jobs["LinkedIn"]]["state"], O.PENDING, "nothing half-canceled")
 
 

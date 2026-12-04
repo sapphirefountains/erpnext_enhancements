@@ -205,8 +205,8 @@ class TestTheSupplierIsNeverMatchedByName(unittest.TestCase):
     """The decision this whole change turns on.
 
     Prod: three naming shapes across seven Suppliers, two that do not contain
-    their Employee's name as stored (`Danny Rosser` is Daniel Rosser, `Lian Silva`
-    is Lian Jentz Da Silva), nine staff with none at all, and 1,180 Suppliers to
+    their Employee's name as stored (`Benny Ruiz` is Benjamin Ruiz, `Leah Sousa`
+    is Leah Jaynes Da Sousa), nine staff with none at all, and 1,180 Suppliers to
     collide with.
     """
 
@@ -263,7 +263,7 @@ class TestTheSupplierIsNeverMatchedByName(unittest.TestCase):
         This was `assertNotIn("difflib", ...)` and four more names, which the
         adversarial review correctly called a five-name denylist that any
         hand-rolled matcher walks straight past -- a token-subset check written
-        inline would have passed it while linking `Lian Silva` to somebody else.
+        inline would have passed it while linking `Leah Sousa` to somebody else.
 
         So it drives the real `_normalise` and `_NOISE` against the seven Supplier
         names and sixteen Employee names that are actually on prod, and pins the
@@ -274,19 +274,19 @@ class TestTheSupplierIsNeverMatchedByName(unittest.TestCase):
         normalise, noise = _matcher()
 
         suppliers = [
-            "Jesse Griffin Reimbursement",
-            "Danny Rosser Reimbursement",
-            "Employee Clegg Mabey Reimbursement",
-            "Nathan Cox Reimbursement",
-            "Lisa Symanski Reimbursement",
-            "Lian Silva Reimbursement",
-            "Logan Penrod Employee Reimbursement",
+            "Jett Gibbs Reimbursement",
+            "Benny Ruiz Reimbursement",
+            "Employee Cody Marlow Reimbursement",
+            "Neal Cole Reimbursement",
+            "Lena Sutter Reimbursement",
+            "Leah Sousa Reimbursement",
+            "Liam Parrish Employee Reimbursement",
         ]
         employees = [
-            "Cedrik Del Rosario", "Logan Penrod", "Korben Jessop", "Lian Jentz Da Silva",
-            "Nathan Cox", "Daniel Rosser", "Lisa Symanski", "Clegg Mabey", "Parker Bailey",
-            "Jesse Griffin", "Brian Morisseau", "Austin Healey", "Daniel Blass",
-            "Richard Hansen", "Nikolas Bradshaw", "James Harris",
+            "Cass Del Rio", "Liam Parrish", "Kurt Jewell", "Leah Jaynes Da Sousa",
+            "Neal Cole", "Benjamin Ruiz", "Lena Sutter", "Cody Marlow", "Piper Barlow",
+            "Jett Gibbs", "Blake Moore", "Avery Hayes", "Benjamin Bligh",
+            "Robert Hale", "Norman Brandt", "Jared Hart",
         ]
         by_name = {}
         for e in employees:
@@ -301,22 +301,22 @@ class TestTheSupplierIsNeverMatchedByName(unittest.TestCase):
         self.assertEqual(
             linked,
             {
-                "Jesse Griffin Reimbursement": "Jesse Griffin",
-                "Employee Clegg Mabey Reimbursement": "Clegg Mabey",
-                "Nathan Cox Reimbursement": "Nathan Cox",
-                "Lisa Symanski Reimbursement": "Lisa Symanski",
-                "Logan Penrod Employee Reimbursement": "Logan Penrod",
+                "Jett Gibbs Reimbursement": "Jett Gibbs",
+                "Employee Cody Marlow Reimbursement": "Cody Marlow",
+                "Neal Cole Reimbursement": "Neal Cole",
+                "Lena Sutter Reimbursement": "Lena Sutter",
+                "Liam Parrish Employee Reimbursement": "Liam Parrish",
             },
         )
 
     def test_the_two_nicknames_are_left_for_a_human(self):
-        """`Danny Rosser` is Employee *Daniel Rosser* and `Lian Silva` is *Lian
-        Jentz Da Silva*. Both are obvious to a person and neither is safe for a
+        """`Benny Ruiz` is Employee *Benjamin Ruiz* and `Leah Sousa` is *Leah
+        Jaynes Da Sousa*. Both are obvious to a person and neither is safe for a
         matcher: the same leniency that catches them reaches other names too, and
         there are 1,180 Suppliers to reach."""
         normalise, noise = _matcher()
-        employees = {normalise(e) for e in ("Daniel Rosser", "Lian Jentz Da Silva")}
-        for supplier in ("Danny Rosser Reimbursement", "Lian Silva Reimbursement"):
+        employees = {normalise(e) for e in ("Benjamin Ruiz", "Leah Jaynes Da Sousa")}
+        for supplier in ("Benny Ruiz Reimbursement", "Leah Sousa Reimbursement"):
             with self.subTest(supplier=supplier):
                 self.assertNotIn(normalise(noise.sub(" ", supplier)), employees)
 
@@ -324,8 +324,8 @@ class TestTheSupplierIsNeverMatchedByName(unittest.TestCase):
         """The failure that matters is not a miss, it is a wrong hit."""
         normalise, noise = _matcher()
         keys = [normalise(noise.sub(" ", s)) for s in (
-            "Daniel Blass Reimbursement", "Daniel Rosser Reimbursement",
-            "James Harris Reimbursement", "Jesse Griffin Reimbursement",
+            "Benjamin Bligh Reimbursement", "Benjamin Ruiz Reimbursement",
+            "Jared Hart Reimbursement", "Jett Gibbs Reimbursement",
         )]
         self.assertEqual(len(set(keys)), len(keys), "two different people share a key")
 

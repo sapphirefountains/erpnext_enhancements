@@ -9,7 +9,7 @@ A browser cannot read GPS with the screen off on iOS or Android. The v1.480.0 ki
 foreground tracking honest — wake lock on by default, a deliberate high-accuracy fix at every
 clock event, per-interval gap accounting a manager can see — and that is the ceiling of what a
 web page can do. If the business needs a continuous trail *between* clock events with the phone
-in a pocket, the only route is a native shell with a background-location plugin. Nik asked on
+in a pocket, the only route is a native shell with a background-location plugin. The operations manager asked on
 2026-09-17 for the design to be written so the choice is a decision rather than a discovery; he
 also said a browser solution is preferred where it can work. This item exists so the design is
 not lost and is not built by accident.

@@ -261,7 +261,7 @@ def test_fallback_labels_are_the_live_list_s_labels(monkeypatch):
 
 def test_each_model_has_the_name_the_triton_site_gives_it(monkeypatch):
 	"""Until v1.802.2 the widget said "Argon 4" and the site said "4 Argon".
-	Nikolas, 2026-11-12, looking for Argon in the widget: "It should match the
+	Norman, 2026-11-12, looking for Argon in the widget: "It should match the
 	Triton site". Every catalog model is checked, so a new one whose id does not
 	fit the rule fails here and gets looked at."""
 	triton_chat = _load(monkeypatch)

@@ -204,7 +204,7 @@ class _Feed(unittest.TestCase):
 		self.under = {"T1", "T2", "T3", "T4"}
 		pp = h.api
 		engine = h.engine
-		crews = {"CREWED": [h._Doc(resource="RES-1", hours=0, is_lead=1, resource_name="Austin Healey")]}
+		crews = {"CREWED": [h._Doc(resource="RES-1", hours=0, is_lead=1, resource_name="Avery Hayes")]}
 		patches = [
 			mock.patch.object(pg, "_project_rows", lambda project: [dict(r) for r in ROWS]),
 			mock.patch.object(engine, "read_crews", lambda names: (crews, {})),
@@ -265,7 +265,7 @@ class TestTheFeed(_Feed):
 		self.assertEqual(by["T1"]["span_days"], 4)
 		self.assertEqual(by["T2"]["depends_on"], ["T1"])
 		self.assertEqual([m["booked"] for m in by["CREWED"]["crew"]], [None])
-		self.assertEqual(by["CREWED"]["crew"][0]["label"], "Austin Healey")
+		self.assertEqual(by["CREWED"]["crew"][0]["label"], "Avery Hayes")
 
 	def test_the_project_and_its_schedule(self):
 		answer = self.feed()
@@ -282,7 +282,7 @@ class TestTheFeed(_Feed):
 			"exclude": {"T2"},
 			"extra": [(state, [h._Doc(resource="RES-2", hours=0, is_lead=1)]), (new, [])],
 			"drafted": {
-				"T2": {"credentials": [], "by": "clegg@example.com"},
+				"T2": {"credentials": [], "by": "cody@example.com"},
 				"draft-new:PDC-9": {"credentials": [], "new": True, "depends_on": ["T2"], "parent_task": "G-300"},
 			},
 			"stale": [],
@@ -293,7 +293,7 @@ class TestTheFeed(_Feed):
 		by = {c["name"]: c for c in answer["tasks"]}
 		self.assertEqual((by["T2"]["start"], by["T2"]["end"]), ("2026-11-02", "2026-11-03"))
 		self.assertTrue(by["T2"]["drafted"])
-		self.assertEqual(by["T2"]["drafted_by"], "clegg@example.com")
+		self.assertEqual(by["T2"]["drafted_by"], "cody@example.com")
 		self.assertEqual([m["resource"] for m in by["T2"]["crew"]], ["RES-2"])
 		self.assertEqual(by["T2"]["project_title"], "Riverwalk")
 		self.assertTrue(by["draft-new:PDC-9"]["new_task"])

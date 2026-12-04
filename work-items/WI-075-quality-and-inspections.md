@@ -1,6 +1,6 @@
 # WI-075 — Scope that can be inspected, and failures that get re-checked
 
-**Status:** complete — all fourteen sub-phases A–N plus the four training courses, v1.446.0 → v1.464.0 (A–F renumbered on rebase; `main` had taken 1.444/1.445). Slice 1 and Slice 2 are complete. I delivered the trigger engine; the master checklists followed as **strawmen seeded Draft** at Nik's request (v1.457.0), J made a period review compute its own numbers (v1.458.0), K made `Change Order` a real record whose added criteria reach inspections (v1.460.0), L gave a subcontractor agreement an expiry, a rate schedule and a printed hold-point list (v1.461.0), M gave a project budget categories a reallocation cannot quietly drain (v1.462.0), and N gave subcontractors a scorecard that refuses to call them flawless on no evidence (v1.463.0). The four training courses followed at v1.464.0, each written after the feature it teaches and each seeded **Draft** — which matters more than the plan expected, because the dormancy it relied on is gone (see below). Everything from v1.456.0 shifted up one when `main` took 1.455.0 for the feedback batch.
+**Status:** complete — all fourteen sub-phases A–N plus the four training courses, v1.446.0 → v1.464.0 (A–F renumbered on rebase; `main` had taken 1.444/1.445). Slice 1 and Slice 2 are complete. I delivered the trigger engine; the master checklists followed as **strawmen seeded Draft** at the operations manager's request (v1.457.0), J made a period review compute its own numbers (v1.458.0), K made `Change Order` a real record whose added criteria reach inspections (v1.460.0), L gave a subcontractor agreement an expiry, a rate schedule and a printed hold-point list (v1.461.0), M gave a project budget categories a reallocation cannot quietly drain (v1.462.0), and N gave subcontractors a scorecard that refuses to call them flawless on no evidence (v1.463.0). The four training courses followed at v1.464.0, each written after the feature it teaches and each seeded **Draft** — which matters more than the plan expected, because the dormancy it relied on is gone (see below). Everything from v1.456.0 shifted up one when `main` took 1.455.0 for the feedback batch.
 **Branch:** `claude/quality-inspections-planning-691339` (off `main` at v1.443.0)
 **Tracked:** PRJ-00580, TASK-2026-02013 with a child per deliverable (A–N)
 **Decides:** [ADR-0012](../decisions/adr/0012-project-inspections-do-not-use-quality-inspection.md)
@@ -99,7 +99,7 @@ A related trap sits next to it: erpnext's daily `review()` branches on Daily, We
 Quarterly and has **no `Annual` branch**. Adding `Annual` by Property Setter yields a goal that
 generates nothing, forever, with no error. Annual reviews are owned by a scheduler job of ours.
 
-## Decisions (Nik, 2026-09-14 — do not re-litigate)
+## Decisions (the operations manager, 2026-09-14 — do not re-litigate)
 
 1. **The inspection engine is a new `Quality` module of our own**, modelled on the
    `sapphire_maintenance` shape. `sapphire_maintenance` itself is **not refactored** and keeps

@@ -538,7 +538,7 @@ def _upsert_selling_price(cfg, item_code):
 		},
 	)
 	if name:
-		# An existing list price is never overwritten (Nikolas, 2026-11-30). The list price is set by
+		# An existing list price is never overwritten (the operations manager, 2026-11-30). The list price is set by
 		# hand (Retail pricing, TASK-2026-03223), while the configurator's figure is a cost-plus
 		# calculation that has not been re-priced yet (TASK-2026-03224). Overwriting it here reset
 		# the hand-set price every time anyone quoted the configuration. The calculated figure is

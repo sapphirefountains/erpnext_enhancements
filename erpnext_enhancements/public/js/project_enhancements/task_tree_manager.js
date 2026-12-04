@@ -30,7 +30,7 @@
  * so the client only holds the branches the user expanded. Shared branding and
  * the print window live in public/js/export_utils.js.
  *
- * Drag-to-parent (v1.787.0, Nikolas 2026-11-03: "Make any task a parent by simple
+ * Drag-to-parent (v1.787.0, the operations manager 2026-11-03: "Make any task a parent by simple
  * drag and drop"; redone in v1.791.0 after it still only reordered on prod): while
  * a row is dragged NOTHING on screen moves. The row under the pointer says what the
  * drop will do -- a "Nest under <task>" wash over its body, a line on the thin band
@@ -73,7 +73,7 @@ frappe.provide("erpnext_enhancements");
  */
 erpnext_enhancements.task_tree_rules = {
 	// ---- drop zones -------------------------------------------------------------------
-	// Nikolas, 2026-11-03: the whole row body nests; only a thin band between rows reorders.
+	// the operations manager, 2026-11-03: the whole row body nests; only a thin band between rows reorders.
 	// The band is a quarter of the row, held between 6 and 10 px: on the 45 px rows the Desk
 	// draws it is 10 px, so 25 px of every row nest, and the 20 px straddling a border reorder.
 	EDGE_BAND_MAX: 10,
@@ -859,7 +859,7 @@ erpnext_enhancements.TaskTreeManager = class TaskTreeManager {
 		visit(this.tasks);
 	}
 
-	// The inline "Add root task…" / "Add subtask…" rows are gone (v1.791.0, Nikolas: "Get rid of
+	// The inline "Add root task…" / "Add subtask…" rows are gone (v1.791.0, the operations manager: "Get rid of
 	// the Add root task and Add subtask lines in the Tasks tree"). A task is added with the
 	// toolbar's Add task, a row's Actions → Add subtask, or Add from template, each a dialog
 	// that asks for the fields a bare subject could not carry.

@@ -4,7 +4,7 @@
 
 ## Why
 
-Nik asked (2026-09-10) for the Training module to be reachable and useful: a single HR area an
+The operations manager asked (2026-09-10) for the Training module to be reachable and useful: a single HR area an
 employee opens to see their own record, tiered sign-off so a Senior Technician can attest for a
 Junior, a company position tree, a WYSIWYG that a non-technical author can actually use, and a
 light social layer. Every decision below was taken with him and is **not** to be re-litigated;
@@ -18,19 +18,19 @@ that the reasons are not the ones the ask assumed. These are verified against pr
   `auto_assign = 0` on all six courses; five `Training Assignment` records exist in total, ever;
   three completions; **two of sixteen active employees have any training record at all**. A
   learner profile built today shows fourteen people an empty room.
-- **The HR person cannot see Training.** Kendalyn Harris holds HR Manager, HR User, Expense
+- **The HR person cannot see Training.** One staff member holds HR Manager, HR User, Expense
   Approver, Leave Approver and nothing else. **No Training DocType grants HR Manager any
   DocPerm**, and Frappe hides a workspace whose module is not in `allow_modules`, silently
-  (`frappe origin/version-16:frappe/desk/desktop.py:38-44`, swallowed at `:421`). For her,
+  (`frappe origin/version-16:frappe/desk/desktop.py:38-44`, swallowed at `:421`). For that user,
   Training is not hard to find; it is absent, and clicking its desk tile is a PermissionError.
-  She also has no `Employee` record.
+  That user also has no `Employee` record.
 - **The org tree already exists.** `Employee` is a full nested set on `reports_to` in ERPNext
   v16 core (`is_tree: 1`, `nsm_parent_field: reports_to`), as is `Department`. What is missing
   is a *position* ladder — `Designation` is flat, two fields, no rank — and a visual chart
   (hrms ships one; hrms is not installed).
-- **The ladder contradicts the reporting line.** Jesse Griffin (Senior Technician) has **zero
-  direct reports**. All four Junior Technicians report to Clegg Mabey (Project Manager) — and so
-  does Jesse. `Reports To` routing can never reach the one person who has actually watched them
+- **The ladder contradicts the reporting line.** The one Senior Technician has **zero
+  direct reports**. All four Junior Technicians report to the Project Manager — and so
+  does the Senior Technician. `Reports To` routing can never reach the one person who has actually watched them
   work. This is why authority must be tier-based rather than `reports_to`-based.
 - **Sign-off does not close the loop.** `Training Signoff` has no `on_submit`; recording
   *Competent* never moves the assignment to Completed. And `competent_signoff_name`
@@ -59,7 +59,7 @@ that the reasons are not the ones the ask assumed. These are verified against pr
   "Draining a Fountain Basin Safely", two lessons. Ninety-seven lessons across four *unpublished*
   courses are all about using ERPNext.
 
-## Decisions (taken with Nik 2026-09-10 — do not re-litigate)
+## Decisions (taken with the operations manager 2026-09-10 — do not re-litigate)
 
 1. **New Frappe module `HR Enhancements`, labelled "HR". Move no existing DocType.** A module
    move is a per-doctype migration against `tests/test_doctype_modules.py` plus ~177
@@ -75,8 +75,8 @@ that the reasons are not the ones the ask assumed. These are verified against pr
 3. **Sign-off authority = strictly higher `tier` within the same `job_family`, company-wide.**
    No department constraint. **Never a same-tier peer** — otherwise two Junior Technicians sign
    each other's basin course.
-4. **Sign-off must work on a phone as well as the desk.** Jesse is a field technician; authority
-   he can only exercise from a desk he does not sit at is not authority.
+4. **Sign-off must work on a phone as well as the desk.** The Senior Technician is a field technician; authority
+   that can only be exercised from a desk he does not sit at is not authority.
 5. **All sixteen proposed features are in scope** (see Deliverables).
 6. **Promotion: the system proposes, a human promotes.** Auto-promotion is privilege escalation
    directly into the sign-off predicate — a learner could complete their way into authority over
@@ -85,14 +85,14 @@ that the reasons are not the ones the ask assumed. These are verified against pr
 8. **A sign-off expires with the course's recertification window.**
 9. **Desk navigation = per-role home grids.**
 10. **HR Manager gains real DocPerms and blanket sign-off authority. `triton@` is left as-is** —
-    Nik declined trimming the service account's HR Manager / Training Manager / Training Author
+    the operations manager declined trimming the service account's HR Manager / Training Manager / Training Author
     roles. Consequence accepted and recorded here: the AI identity can attest to human competency.
-11. **Assignment: build the "Assign to…" UI *and* seed sensible default rules** for Nik to review.
+11. **Assignment: build the "Assign to…" UI *and* seed sensible default rules** for the operations manager to review.
 12. **Uncertified dispatch stays advisory (warn), but is rewritten so it actually fires** — today
     `_uncertified()` only produces a finding from an OPEN assignment or a lapsed completion, so a
     Required course a person was never assigned yields nothing, and with zero rules configured it
     has never fired for anyone.
-13. **Delivery: one branch, one release.** Nik chose this over incremental PRs knowing the
+13. **Delivery: one branch, one release.** The operations manager chose this over incremental PRs knowing the
     tradeoff (long time to first landing, large review surface, and the privacy leak in §Why
     stays open for the duration — it is therefore the **first commit** on the branch so it can be
     cherry-picked out at any moment).
@@ -236,7 +236,7 @@ which is separate work with its own risk (see [[frappe-role-audit-traps]]: never
 
 The other half — retiring the empty hand-made `HR Hub`, `Operations Hub` and `Production
 Hub` workspaces, which carry `content = "[]"` and no links — means deleting records
-somebody created by hand in the Desk. That is Nik's data and his call, not a thing to do
+somebody created by hand in the Desk. That is the operations manager's data and his call, not a thing to do
 unasked. **Needs a decision from him**, with a proposed before/after list.
 
 **The canvas port (D7).** `training_canvas.js` is now reachable and its defects are fixed,

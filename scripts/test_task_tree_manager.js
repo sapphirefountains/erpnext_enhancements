@@ -26,7 +26,7 @@
  *   7. What the file promises the browser: SortableJS refused on every move, a canceled native
  *      drag (dragend without drop) saves nothing, the sort lives in localStorage inside try/catch
  *      and never in frappe's user_settings, no route change and no history write, and the inline
- *      "Add root task…" / "Add subtask…" rows gone (Nikolas, 2026-11-03).
+ *      "Add root task…" / "Add subtask…" rows gone (Norman, 2026-11-03).
  */
 
 const fs = require("fs");
@@ -148,7 +148,7 @@ check(same(rules.nextSort({ key: "status", dir: "desc" }, "priority"), { key: "p
 check(same(rules.nextSort({ key: "status", dir: "asc" }, "bogus"), { key: "status", dir: "asc" }), "an unknown column changes nothing");
 check(
 	same(Object.keys(rules.SORT_LABELS), ["subject", "assigned_to", "status", "priority", "exp_start_date", "exp_end_date", "progress", "expected_time"]),
-	"the eight columns Nikolas named sort"
+	"the eight columns Norman named sort"
 );
 
 // ---- 5. sorting within parents --------------------------------------------------------------
@@ -230,7 +230,7 @@ check(!/aria-sort/.test(code) && /aria-label/.test(code), "the sort direction is
 check(/me\.closeRowMenu\(true\);/.test(code) && /addEventListener\("scroll", me\._onMenuScroll, true\)/.test(code), "Escape and Tab both return the focus to the button; a scroll closes the menu");
 check(/dragLockReason\(\)/.test(code) && /filtersActive\(\)/.test(code), "drag is off while a sort or a filter is on");
 check(/Nest under \{0\}/.test(code), "the pill says Nest under <task>");
-check(!/quick-add/.test(code) && !/createQuickAddRow/.test(code) && !/create_inline_task/.test(code), "the inline Add root task / Add subtask rows are gone (Nikolas, 2026-11-03)");
+check(!/quick-add/.test(code) && !/createQuickAddRow/.test(code) && !/create_inline_task/.test(code), "the inline Add root task / Add subtask rows are gone (Norman, 2026-11-03)");
 check(/\.add-task-btn/.test(code) && /action === "add-subtask"/.test(code) && /\.add-template-btn/.test(code), "the three ways left to add: Add task, a row's Actions → Add subtask, Add from template");
 // v1.797.1: staff outside System Manager hold only Desk User's Select on User, and 16.x lets Select
 // return `name` and the search field `full_name`, nothing else. Asking for `email` refuses the whole

@@ -1,5 +1,5 @@
 /*
- * Planner kit: a tap on something a planner draws opens its own record, in the same tab (Nik,
+ * Planner kit: a tap on something a planner draws opens its own record, in the same tab (the operations manager,
  * 2026-10-27: "tapping the task should take you to the task, tapping the project should take you to
  * the project, and so on"). A task opens the Task, a project the Project, a maintenance visit its
  * Sapphire Maintenance Record, a person their Employee record. The quick looks and the quick-edit side
@@ -10,7 +10,7 @@
  *   planner_kit.records.open_item(kind, item)   -> both at once
  *   planner_kit.records.url(record)             -> "/desk/task/TASK-2026-00001": the Desk address `open`
  *                                                  would route to, for a link or a new tab
- *   planner_kit.records.open_new_tab(record)    -> the record in a new tab (Nikolas, 2026-11-03: "Open
+ *   planner_kit.records.open_new_tab(record)    -> the record in a new tab (the operations manager, 2026-11-03: "Open
  *                                                  Link in New Tab for right click"); the planner, its
  *                                                  history and its drafts stay as they are
  *

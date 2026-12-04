@@ -17,7 +17,7 @@ asks permission and leaves its record. The runbook is
 | [`api.py`](api.py) | The three buttons: POST only, System Manager only |
 | [`rules.py`](rules.py) | The record's rules with no frappe import: name, status moves, which fields a run writes, when to email |
 
-## Nik's picks (2026-11-30)
+## The operations manager's picks (2026-11-30)
 
 - **Schedule:** Monday to Thursday nights at 02:45 Mountain (Tuesday to Friday mornings), after
   the 02:00 offsite backup and with somebody at work the next morning. Set in Terraform

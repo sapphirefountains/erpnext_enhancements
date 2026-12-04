@@ -1,4 +1,4 @@
-"""Seed Sales Activity Settings' stage probability table with Nik's numbers (form kit P5.5).
+"""Seed Sales Activity Settings' stage probability table with the operations manager's numbers (form kit P5.5).
 
 Qualification 10, Needs Analysis 25, Proposal/Price Quote 50, Negotiation/Review 75
 (`opportunity_probability.DEFAULTS`, decided 2026-10-13).

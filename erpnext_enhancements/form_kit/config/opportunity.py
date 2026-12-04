@@ -58,7 +58,7 @@ NEEDS_ANALYSIS = [
 PROPOSAL = [
 	*NEEDS_ANALYSIS,
 	{"field": "opportunity_amount", "positive": True, "label": "Opportunity Amount"},
-	# The job site only: customer_address is the Billing Address (Nik, 2026-10-13).
+	# The job site only: customer_address is the Billing Address (the operations manager, 2026-10-13).
 	{"field": "primary_address", "label": "A site address"},
 ]
 # Lost can happen at any stage, so it asks for the basics and the reason, not a proposal's
@@ -68,7 +68,7 @@ PROPOSAL = [
 LOST = [*QUALIFICATION, {"field": "lost_reasons", "row_field": "lost_reason", "label": "A lost reason"}]
 
 #: Website and lead attribution, written by the capture and copied from the Lead: read-only on
-#: the Desk form and left out of the flow (Nik, 2026-10-13), since typing into them rewrites
+#: the Desk form and left out of the flow (the operations manager, 2026-10-13), since typing into them rewrites
 #: where the deal came from.
 ATTRIBUTION_FIELDS = (
 	"custom_utm_source",
@@ -82,9 +82,9 @@ ATTRIBUTION_FIELDS = (
 	"custom_first_referrer",
 	"custom_attribution_captured_on",
 )
-_ATTRIBUTION = "Nik, 2026-10-13: attribution history from the website capture; read-only on the Desk form."
+_ATTRIBUTION = "Operations manager, 2026-10-13: attribution history from the website capture; read-only on the Desk form."
 _COMPANY_CURRENCY = (
-	"Nik, 2026-10-13: deals are always in the company currency, so it only repeats Opportunity "
+	"Operations manager, 2026-10-13: deals are always in the company currency, so it only repeats Opportunity "
 	"Amount; the Desk form hides it too."
 )
 
@@ -103,10 +103,10 @@ CONFIG = {
 		"open_activities_html": "ERPNext's CRM open-activities widget.",
 		"all_activities_html": "ERPNext's CRM activity timeline widget.",
 		"notes_html": "ERPNext's CRM notes widget.",
-		# Fields the Desk form keeps that the flow leaves out (Nik's review, 2026-10-13).
-		"language": "Nik, 2026-10-13: not needed in the flow; it stays on the Desk form.",
+		# Fields the Desk form keeps that the flow leaves out (the operations manager's review, 2026-10-13).
+		"language": "Operations manager, 2026-10-13: not needed in the flow; it stays on the Desk form.",
 		# frappe.new_doc fills it with the one option there is, so a new record still gets its ID.
-		"naming_series": "Nik, 2026-10-13: one series that never changes; it stays on the Desk form.",
+		"naming_series": "Operations manager, 2026-10-13: one series that never changes; it stays on the Desk form.",
 		"conversion_rate": _COMPANY_CURRENCY,
 		"base_opportunity_amount": _COMPANY_CURRENCY,
 		**{fieldname: _ATTRIBUTION for fieldname in ATTRIBUTION_FIELDS},
@@ -158,7 +158,7 @@ CONFIG = {
 			"company": "frappe.new_doc sets it from the user's or the global default company.",
 		},
 		# Hidden fields a deal started elsewhere arrives with (the guided page is where every new
-		# Opportunity opens, Nik, 2026-10-13), taken on create alongside the flow's own fields.
+		# Opportunity opens, the operations manager, 2026-10-13), taken on create alongside the flow's own fields.
 		# A hidden unique column holding the guided page's id for the create that made the deal
 		# (form kit P4.7): a create resent after a lost answer finds it rather than making two.
 		"client_id_field": "custom_guided_client_id",
@@ -203,7 +203,7 @@ CONFIG = {
 	# ERPNext's opportunity.js clears the party when its type changes. No ``distinct`` rule is left.
 	"clears": {"opportunity_from": ["party_name"]},
 	# Every set_query the Opportunity form's scripts set on a field the flow shows, as data the guided
-	# page applies to its own controls (v1.685.0). Nik, 2026-10-14: "the inputs should be the same".
+	# page applies to its own controls (v1.685.0). The operations manager, 2026-10-14: "the inputs should be the same".
 	# The page's controls have no frm, so frm.set_query never reached them: Opportunity From offered
 	# every DocType and the account's search was Frappe's plain one. tests/test_form_kit_inputs.py
 	# reads ERPNext's opportunity.js (at version-16) and every script hooks.py loads on the form, and
@@ -406,7 +406,7 @@ CONFIG = {
 			"link": {"label": "Open the Hand-Off Process tab", "tab": "custom_process_tab"},
 		},
 	],
-	# The head band's stage chip (v1.711.0). Nik, 2026-10-21: "show stage of opportunity at the top
+	# The head band's stage chip (v1.711.0). The operations manager, 2026-10-21: "show stage of opportunity at the top
 	# header". The stage is the ``status`` field, the one the Opportunity board's columns are made
 	# from (``sales_pipeline._stage_columns`` reads its options; ``board.js`` carries the same words),
 	# and the one ``stages`` below measures completeness by. The tones echo the board's column kinds:

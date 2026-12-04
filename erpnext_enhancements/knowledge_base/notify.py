@@ -180,7 +180,7 @@ def _close(name):
 def _quietly(fn, *args, what):
 	"""Run one ToDo write inside a savepoint, with messages muted. True if it was written.
 
-	``what`` names the write for the Error Log ("raise a review to-do for james@... on KBV-00012");
+	``what`` names the write for the Error Log ("raise a review to-do for someone@... on KBV-00012");
 	the traceback is v16's plain one (``get_traceback()``, no frame locals)."""
 	muted = frappe.flags.mute_messages
 	frappe.flags.mute_messages = True

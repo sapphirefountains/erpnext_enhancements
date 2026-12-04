@@ -1,12 +1,12 @@
 # Website commerce plan: SEO, Google listings, and buying online
 
 **Status:** written 2026-10-28, merged 2026-11-23. Counts and findings are as of October.
-**Nik made the decisions on 2026-11-30** ([section 10](#10-decisions-for-nik), "Nik's picks"), and
+**The operations manager made the decisions on 2026-11-30** ([section 10](#10-decisions-for-the-operations-manager), "the operations manager's picks"), and
 the build has started: part 1 of the sync is [`erpnext_enhancements/web_store/`](../../erpnext_enhancements/web_store/README.md)
 (v1.848.0). The ERPNext tracker is TASK-2026-03234 and the Tasks under it. **Google Shopping,
 free listings and ads** were folded in on 2026-12-03 ([section 11](#11-google-shopping-free-listings-and-ads)).
 
-Nik asked for three things on `www.sapphirefountains.com`:
+The operations manager asked for three things on `www.sapphirefountains.com`:
 
 1. **Better SEO.**
 2. **Our products on Google**, including Google's "Universal Cart" if we can integrate with it.
@@ -33,8 +33,8 @@ source and a date in [§12](#12-sources).
 6. [The customer's account lives in ERPNext](#6-the-customers-account-lives-in-erpnext)
 7. [Failure modes and how the design handles them](#7-failure-modes-and-how-the-design-handles-them)
 8. [Phases and effort](#8-phases-and-effort)
-9. [What Nik sets up himself](#9-what-nik-sets-up-himself)
-10. [Decisions for Nik](#10-decisions-for-nik)
+9. [What the operations manager sets up himself](#9-what-the-operations-manager-sets-up)
+10. [Decisions for the operations manager](#10-decisions-for-the-operations-manager)
 11. [Google Shopping, free listings and ads](#11-google-shopping-free-listings-and-ads)
 12. [Sources](#12-sources)
 
@@ -81,8 +81,8 @@ source and a date in [§12](#12-sources).
 - **Re-weighed, the recommendation holds.** Checking out on ERPNext would keep customer data in
   fewer places. But Google flags a checkout on another domain from the product pages, and an
   ERPNext checkout goes down with every deploy.
-- **Nik decides 21 things** ([§10](#10-decisions-for-nik)) and sets up Merchant Center, the Business
-  Profile, the Stripe gateway and the policies ([§9](#9-what-nik-sets-up-himself)).
+- **The operations manager decides 21 things** ([§10](#10-decisions-for-the-operations-manager)) and sets up Merchant Center, the Business
+  Profile, the Stripe gateway and the policies ([§9](#9-what-the-operations-manager-sets-up)).
 
 ---
 
@@ -117,13 +117,13 @@ Code Snippets. Audited read-only on 2026-10-28 with about 145 GET requests; the 
   confirmed by a person.
 - **Google for WooCommerce is installed.** Its REST namespace (`wc/gla`) is live, and the site's
   Google tag setup references it. Whether it is linked to a Merchant Center account, and what that
-  account holds, needs Nik's login to see.
+  account holds, needs the operations manager's login to see.
 - **No product structured data reaches the page.** Product pages carry only Slim SEO's WebPage and
   breadcrumb markup. WooCommerce's own Product markup is not in the HTML, so something (most likely
   the Bricks single-product template) is not emitting it.
 - **A return policy page exists** (`/return-policy/`), along with terms and a rental policy, but all
   three are set to `noindex`. Google can still read a noindexed policy page; the text needs
-  checking against what we decide in [D9](#10-decisions-for-nik).
+  checking against what we decide in [D9](#10-decisions-for-the-operations-manager).
 
 ### 2.2 ERPNext: is anything ready to sell online?
 
@@ -166,7 +166,7 @@ app is **not** installed, and neither is any WooCommerce connector.
 as a per-visit line on maintenance invoices. Calcium hypochlorite is a Division 5.1 oxidizer and
 muriatic acid a Class 8 corrosive. Shipping them means hazmat packaging, labels and carrier
 rules ([§12](#12-sources)), so this plan keeps them **off** the web store at launch
-([D10](#10-decisions-for-nik)).
+([D10](#10-decisions-for-the-operations-manager)).
 
 **Most Items are non-stock.** About 490 enabled Items are locked that way because submitted
 documents already use them. PR #1378 adds a checked "Turn on Maintain Stock" button for Item
@@ -183,7 +183,7 @@ What matters for web orders:
 - **Money lands in `Stripe Clearing - SF`.** A customer Payment Entry debits clearing. When
   Stripe pays out, `payouts.py` posts the payout Journal Entry that moves net + fees out of
   clearing into the bank and the fee account.
-- **One invoice is never paid twice** (Nik's rules of 2026-09-24). Every payment path shares
+- **One invoice is never paid twice** (the operations manager's rules of 2026-09-24). Every payment path shares
   `card_element.invoice_payment_block` and `invoice_lock`. Any new path must extend that guard,
   never route around it.
 - **Events are idempotent by design.** A `Stripe Event` is named by Stripe's event id, so a
@@ -220,7 +220,7 @@ this was written.
 |---|---|---|---|
 | **Merchant Center free listings** | Our products in the Shopping tab, Search, Images and Maps at no cost | Live, open to anyone | **Yes, once the store can actually sell.** The first Google step |
 | **Product structured data (merchant listings)** | Price, stock and shipping in our own search results | Live | **Yes.** Needs Product markup we do not output today |
-| **Shopping ads** | Paid product ads (Performance Max) | Live | Yes, later, and it spends money (Nik's call) |
+| **Shopping ads** | Paid product ads (Performance Max) | Live | Yes, later, and it spends money (the operations manager's call) |
 | **Universal Cart** | A cart in AI Mode and the Gemini app that holds items from many stores | **Launched in the US 2026-10-15** | **Not as a merchant integration we can build today.** See below |
 | **UCP checkout** (Universal Commerce Protocol) | Google Pay checkout inside AI Mode, Gemini and Universal Cart, run against the merchant's own API | **Early access, US, Google picks the merchants** | **No for now.** No WooCommerce support, and our freight, custom and rental items are excluded anyway |
 | **Business Agent** | A branded AI chat on our brand profile in Search | Early US rollout | Later: needs **50 approved free listings** |
@@ -276,25 +276,25 @@ through the merchant's own processor. Google's merchant page (updated 2026-10-28
 **Recommendation:** not now. Get free listings live and clean first, since UCP requires them anyway.
 Look again in mid-2027, or as soon as WooCommerce or Google for WooCommerce ships UCP support.
 Building the endpoints ourselves for a handful of parcel-size parts is not worth it today. This is
-[D11](#10-decisions-for-nik).
+[D11](#10-decisions-for-the-operations-manager).
 
 ### Merchant Center free listings: what Google needs from us
 
 | Requirement | What Google asks | Where we are |
 |---|---|---|
-| **Account** | A Merchant Center account (Merchant Center Next was renamed plain "Merchant Center" in July 2026), signed into at least once every 14 months | Google for WooCommerce is installed, so an account may exist. Nik checks |
+| **Account** | A Merchant Center account (Merchant Center Next was renamed plain "Merchant Center" in July 2026), signed into at least once every 14 months | Google for WooCommerce is installed, so an account may exist. The operations manager checks |
 | **Website** | Verified and claimed; contact details visible; a stated return and refund policy; **products buyable through a working add-to-cart and checkout**; SSL; full costs shown | **Fails today:** nothing can be bought. This is why checkout comes before listings |
 | **Product data** | A feed, a Google Sheet, the Merchant API, or Google crawling our Product markup. Google for WooCommerce (v3.10.0, 2026-10-20) syncs through the Merchant API | Use the plugin. The old Content API for Shopping was sunset on 2026-08-18 |
 | **Price** | Required and above zero; for the US, before tax | 20 of 24 WooCommerce products are at $0. Quote-only items cannot be listed at all |
 | **Shipping** | **Shipping costs are required in the US**: flat, free over a threshold, weight-based, a rate table, or carrier-calculated (UPS, FedEx, USPS). Labels group oversized items | We have no shipping rules and no Item weights |
-| **Return policy** | Set at account level (window, method, who pays, restocking fee, URL) | A `/return-policy/` page exists; the terms need deciding ([D9](#10-decisions-for-nik)) |
+| **Return policy** | Set at account level (window, method, who pays, restocking fee, URL) | A `/return-policy/` page exists; the terms need deciding ([D9](#10-decisions-for-the-operations-manager)) |
 | **Tax** | **Not required in the US since 2025-07-01** | Nothing to do on Google's side |
 | **Identifiers** | Our own brand: `brand` = Sapphire Fountains plus our own `mpn` (the ERPNext item code). Resold parts: the manufacturer's GTIN where one exists | No brand records and no barcodes in ERPNext |
 | **Images** | No watermarks or overlays; about 1500 × 1500 recommended; **500 × 500 minimum from 2027-01-31** | WooCommerce has photos for all 24 products; ERPNext has none |
 | **What is not allowed** | **Services**, including services bundled with goods (Google's examples include maintenance and repair), and anything without a price | Design, build, service and rental stay off Merchant Center. They belong on the website and the Business Profile |
 
 **Chemicals.** Google's dangerous-products policy does not name pool chemicals either way. Carrier
-hazmat rules are the real limit ([D10](#10-decisions-for-nik)).
+hazmat rules are the real limit ([D10](#10-decisions-for-the-operations-manager)).
 
 ### Product structured data and Search Console
 
@@ -380,9 +380,9 @@ site directly.
 "fountain rental Utah", but not the site itself, and found nothing for "fountain repair Salt Lake
 City" or "fountain design Utah". Treat that as a reason to look in Search Console, not as a
 measurement. A **Google Business Profile** matters more than any page for local queries: the site
-links to Google Maps with two different short links and never to a Business Profile. Nik should
+links to Google Maps with two different short links and never to a Business Profile. The operations manager should
 confirm the profile exists, is verified, and lists the services and the service area
-([§9](#9-what-nik-sets-up-himself)).
+([§9](#9-what-the-operations-manager-sets-up)).
 
 ### Fit with the agreed SEO approval model
 
@@ -478,7 +478,7 @@ patterns this repo already has: a durable row per event (like `Stripe Event`), a
 and a re-drive sweep (like `poll_pending` and `retry_failed`), a signed webhook, and Payment
 Entries into clearing (like `reconcile.finalize_payment`). It covers only what we need for a pilot
 of 20 to 50 products. Fusion stays a fallback if the catalog ever grows into thousands of items
-with variants. This is [D3](#10-decisions-for-nik).
+with variants. This is [D3](#10-decisions-for-the-operations-manager).
 
 ### Option B — checkout hosted by ERPNext
 
@@ -542,7 +542,7 @@ C is a future add-on, not an alternative.
 
 ## 6. The customer's account lives in ERPNext
 
-Nik, 2026-10-28: *"show them their order's status, shipping status, and customer history portal
+The operations manager, 2026-10-28: *"show them their order's status, shipping status, and customer history portal
 all within ERPNext. This way users don't have to make an account for
 https://sapphirefountains.com but can use the https://erp.sapphirefountains.com account tools so
 it's all integrated customer information wise."*
@@ -589,9 +589,9 @@ Checked read-only on production and in this repo on 2026-10-28.
    sitemap.
    - Google does not require shopper accounts. It stopped disapproving "login required" listings
      in 2022, though they get less visibility.
-   - Guest checkout is the safe side of that rule, and it is what Nik asked for.
+   - Guest checkout is the safe side of that rule, and it is what the operations manager asked for.
 2. **The order reaches ERPNext** (§5, option A). The order sync then:
-   - matches or creates the Customer and Contact ([D6](#10-decisions-for-nik));
+   - matches or creates the Customer and Contact ([D6](#10-decisions-for-the-operations-manager));
    - calls `ensure_portal_user` for the buyer's email.
    A buyer whose email already belongs to a **staff** account gets no portal account; the order is
    flagged instead.
@@ -621,9 +621,9 @@ Checked read-only on production and in this repo on 2026-10-28.
 |---|---|---|
 | **My orders** (`/my-orders`) | Every Sales Order: date, items, total, status in plain words (Paid · Being packed · Shipped · Delivered or picked up · Returned), and for web orders the WooCommerce order number | Sales Order, scoped by `get_portal_customers` |
 | **Order detail** | Lines, totals, addresses, each shipment with carrier and **tracking link**, the invoice with "View invoice (PDF)" (the existing customer print format), and "Ask about this order" | Sales Order, Delivery Note, Sales Invoice |
-| **Shipments** | Inside the order: carrier, tracking number and a tracking link. They live on the **Delivery Note's** own `transporter` and `lr_no` fields ([D18](#10-decisions-for-nik)). ERPNext v16.52.1 has no "shipped" email and shows no tracking on its own portal, so both are ours | Delivery Note |
+| **Shipments** | Inside the order: carrier, tracking number and a tracking link. They live on the **Delivery Note's** own `transporter` and `lr_no` fields ([D18](#10-decisions-for-the-operations-manager)). ERPNext v16.52.1 has no "shipped" email and shows no tracking on its own portal, so both are ours | Delivery Note |
 | **Invoices** | The existing `/pay` list, extended to paid invoices. Paying stays on `/pay-card` and `/pay` | Sales Invoice |
-| **History** | Past orders and invoices, from a cut-off date ([D17](#10-decisions-for-nik)) | Sales Invoice |
+| **History** | Past orders and invoices, from a cut-off date ([D17](#10-decisions-for-the-operations-manager)) | Sales Invoice |
 | **Rentals, maintenance** | Already there: `/rentals`, `/maintenance-records` | — |
 | **Support** | "Ask about this order" opens an **Issue** linked to the Customer and the order, and the customer sees its replies | Issue |
 
@@ -637,7 +637,7 @@ production came from QuickBooks, from 2009 to 2025, except a $1 test.
 - **This already applies to `/pay`**, which lists a portal customer's unpaid invoices. No customer
   has used it yet.
 - So the portal shows history only from a cut-off date that Accounts has reconciled
-  ([D17](#10-decisions-for-nik)), and Accounts reviews those 162 before any customer signs in.
+  ([D17](#10-decisions-for-the-operations-manager)), and Accounts reviews those 162 before any customer signs in.
 
 ### 6.4 How records are scoped to a customer
 
@@ -663,7 +663,7 @@ Read in source at the production tags, frappe **v16.53.0** and erpnext **v16.52.
   linked to.
   - Production has **2 email addresses** on Contacts linked to two different Customers each.
   - The order sync must never link a web buyer to an existing company Customer by email alone. A
-    match is flagged for a person ([D6](#10-decisions-for-nik)).
+    match is flagged for a person ([D6](#10-decisions-for-the-operations-manager)).
 - **Two settings must stay as they are on production:**
   - Portal Settings `default_role` must stay **blank**. When it says "Customer", ERPNext creates a
     new Customer at sign-in for any customer-role user it cannot match, which would duplicate
@@ -688,7 +688,7 @@ business:
 - **Address list:** shows only addresses the customer typed in themselves, so the order's own
   addresses are missing.
 
-The specifics are in a note to Nik, not in this public repository.
+The specifics are in a note to the operations manager, not in this public repository.
 
 **Hiding a menu item does not close its page.** Portal Settings' menu only drives the sidebar.
 `/project`, `/timesheets`, `/material-requests` and the order pages still render for anyone who
@@ -705,7 +705,7 @@ The stock Issues, Tasks and Addresses web forms are already unpublished: shipped
 
 | Setting | Today | Change to | Why |
 |---|---|---|---|
-| `default_portal_home` | `/desk` | `/my-orders` (or the Customer role's `home_page`) | **An email-link sign-in lands on the portal home** (frappe's `redirect_post_login` passes no target), unless an installed app offers Website Users an app screen. A Website User cannot open `/desk`. So customers who sign in today, rental customers included, very likely end on "not permitted". One test sign-in confirms it; the fix is worth making now, with or without a web store ([D21](#10-decisions-for-nik)). |
+| `default_portal_home` | `/desk` | `/my-orders` (or the Customer role's `home_page`) | **An email-link sign-in lands on the portal home** (frappe's `redirect_post_login` passes no target), unless an installed app offers Website Users an app screen. A Website User cannot open `/desk`. So customers who sign in today, rental customers included, very likely end on "not permitted". One test sign-in confirms it; the fix is worth making now, with or without a web store ([D21](#10-decisions-for-the-operations-manager)). |
 | Stock Customer menu items | 9 enabled | All off; this app's nav bar is the menu | 6.5 above |
 | Stock web forms `issues`, `tasks`, `addresses` | Unpublished: shipped in v1.755.0 (#1383) | No change | Replaced by this app's own "Ask about this order" form |
 | `default_role` | Blank | Stays blank | 6.4 |
@@ -718,7 +718,7 @@ to track the order.
 ### 6.6 Security
 
 Read at the production tags. These are the controls the portal needs before a real customer gets
-an account. The detailed findings went to Nik directly instead of this public document, per this
+an account. The detailed findings went to the operations manager directly instead of this public document, per this
 repository's rule on unfixed gaps.
 
 - **Opening gate.** No customer portal invitations until the items below are done.
@@ -754,7 +754,7 @@ repository's rule on unfixed gaps.
 | Question | A. WooCommerce guest checkout + ERPNext portal | B. Checkout on `erp.` + ERPNext portal |
 |---|---|---|
 | **Where the shopper's details live** | ERPNext (Customer, Contact, Address), Stripe, **and the WooCommerce order** (name, email, phone, addresses) | ERPNext and Stripe only |
-| **Can the duplicate be trimmed?** | Yes. WooCommerce's "personal data retention" anonymizes completed orders after a set time. With ERPNext holding the legal record, 90 days is enough ([D19](#10-decisions-for-nik)) | Nothing to trim |
+| **Can the duplicate be trimmed?** | Yes. WooCommerce's "personal data retention" anonymizes completed orders after a set time. With ERPNext holding the legal record, 90 days is enough ([D19](#10-decisions-for-the-operations-manager)) | Nothing to trim |
 | **Accounts on the website** | None (guest checkout) | None |
 | **One sign-in for everything** | Yes, the ERPNext portal | Yes, and a signed-in customer could check out with their details already filled |
 | **Merchant Center** | Cart and checkout on `www.`, the same host as the product pages | Google flags a checkout that renders on another domain from the product page as "mismatched checkout URL domains" and asks for them to match. Its help does not say whether a subdomain of the same site counts as matching. B therefore needs the product pages on `erp.` too, which gives up WordPress for the pages Google ranks, or it risks the warning |
@@ -805,28 +805,28 @@ separately in people's time where the work is not code. Phases 1 and 2 can run s
 
 | Phase | What | Who | Effort | Done when |
 |---|---|---|---|---|
-| **0. Decide** | The 21 decisions; the pilot product list; return and shipping policy text; the CPA note on online sales tax; Accounts reviews the 162 QuickBooks-era invoices that still show a balance, and sets the history cut-off (D17) | Nik, with the shop and Accounts | 1 to 2 weeks of elapsed time | Decisions recorded on the ERPNext Task |
+| **0. Decide** | The 21 decisions; the pilot product list; return and shipping policy text; the CPA note on online sales tax; Accounts reviews the 162 QuickBooks-era invoices that still show a balance, and sets the history cut-off (D17) | The operations manager, with the shop and Accounts | 1 to 2 weeks of elapsed time | Decisions recorded on the ERPNext Task |
 | **0a. Portal home fix** (D21) | One test sign-in as a Website User; if it lands on "not permitted", a patch sets `default_portal_home` to the portal | A work session, 1 small PR | Half a day | A test customer signs in by email link and lands on a portal page |
 | **1. SEO fixes** | The High items in [§4](#4-seo-audit-of-the-live-site) on staging then live: contact page indexable, project cards as real links and the duplicate posts redirected, one sitemap, LocalBusiness markup, the `/contact-us/` redirect. Business Profile checked | A WordPress administrator; AI drafts the copy | 1 to 2 days of admin time | Search Console shows the new sitemap read, and `/contact/` is indexable |
 | **2. Catalog ready in ERPNext** | Pilot Items switched to Maintain Stock (PR #1378's button); a `Website` selling Price List; weights, photos, brand (our own = Sapphire Fountains) and GTINs for resold parts; a "listed on website" flag and safety stock per Item; WooCommerce SKUs changed to ERPNext item codes; prices confirmed by a person | Item Manager in ERPNext; 1 PR for the custom fields and a "Web catalog" readiness report | 1 to 2 days build; the data work depends on the list | The readiness report shows every pilot Item complete |
 | **3. The sync** | A `web_store` module in this app: WooCommerce REST client on `requests` (no SDK, like Stripe and QuickBooks); settings Single with encrypted keys; ERPNext → WooCommerce price, stock and publish pushes; `Web Order` DocType; signed webhook; hourly poll; 15-minute re-drive sweep; Customer, Sales Order and `Stripe Payment` + `finalize_payment`; shipment and tracking back to WooCommerce; the `invoice_payment_block` extension. Bench-free tests in CI | Work sessions, draft PRs, reviewed and merged by the Sapphire Manager | About 4 PRs, 6 to 10 days | A test order on staging produces the full ERPNext trail, twice delivered, once recorded |
 | **3b. The customer portal** ([§6](#6-the-customers-account-lives-in-erpnext)) | `ensure_portal_user` at the first order; "Track your order" and "Your order has shipped" emails; `/my-orders` with order detail, shipments and tracking, invoices (paying stays on `/pay-card`), history from the cut-off, and "Ask about this order"; carrier and tracking on the Delivery Note; Portal Settings patch (menu off, home); a route guard for the stock portal routes; a sign-in page that a mail scanner cannot spend; the DocPerm audit for All, Guest and Customer. Ownership tests pinned bench-free. Shipped in v1.755.0 (#1383): the three stock web forms unpublished; the Voice Call Settings permissions; the wider staff sign-in guard | Work sessions, draft PRs | About 3 PRs, 5 to 8 days | A test customer signs in by email link, sees only their own order with tracking, cannot reach any stock portal route, and every ownership test passes |
-| **4. Open the store** | **Gate:** the [§6.6](#66-security) controls are in place, Cloudflare rate-limits the sign-in endpoints, and 3b is live. WooCommerce settings: guest checkout only (no accounts, `/my-account/` off), personal-data retention, the Stripe gateway on our account, WooCommerce Tax, shipping zones (weight table, local pickup), add-to-cart and a cart icon on the Bricks templates, WooCommerce's receipt kept and its completed and account emails off, the policy pages linked, a "My orders" link in the header; freight items set to "Request a quote" | WordPress administrator; Nik connects Stripe | 1 to 2 days | **One small live order** paid on a phone, tracked in the portal, shipped and recorded, verified from the records (Nik's Stripe rollout rule) |
-| **5. Google listings** | Merchant Center linked through Google for WooCommerce; shipping and return settings; Product markup fixed on product pages; Search Console merchant-listings report clean | Nik (accounts); WordPress administrator; AI checks the feed diagnostics | 1 to 3 days, then Google's review | Pilot products approved for free listings |
-| **6. Later** | Shopping ads (spend, Nik's call); Business Agent once 50 listings are approved; UCP when WooCommerce supports it; location landing pages; the Search Console tool in ERPNext's MCP (SEO phase 3) | — | — | — |
+| **4. Open the store** | **Gate:** the [§6.6](#66-security) controls are in place, Cloudflare rate-limits the sign-in endpoints, and 3b is live. WooCommerce settings: guest checkout only (no accounts, `/my-account/` off), personal-data retention, the Stripe gateway on our account, WooCommerce Tax, shipping zones (weight table, local pickup), add-to-cart and a cart icon on the Bricks templates, WooCommerce's receipt kept and its completed and account emails off, the policy pages linked, a "My orders" link in the header; freight items set to "Request a quote" | WordPress administrator; the operations manager connects Stripe | 1 to 2 days | **One small live order** paid on a phone, tracked in the portal, shipped and recorded, verified from the records (the operations manager's Stripe rollout rule) |
+| **5. Google listings** | Merchant Center linked through Google for WooCommerce; shipping and return settings; Product markup fixed on product pages; Search Console merchant-listings report clean | The operations manager (accounts); WordPress administrator; AI checks the feed diagnostics | 1 to 3 days, then Google's review | Pilot products approved for free listings |
+| **6. Later** | Shopping ads (spend, the operations manager's call); Business Agent once 50 listings are approved; UCP when WooCommerce supports it; location landing pages; the Search Console tool in ERPNext's MCP (SEO phase 3) | — | — | — |
 
 **What the sync is not:** it never creates Items from WooCommerce, never edits product copy, and
 never touches WordPress pages. Items are born in ERPNext; copy and photos are born in WordPress
 under the Marketing approval rule.
 
 **WooCommerce access for ERPNext:** a REST API key with read/write on products and orders only,
-created by Nik in wp-admin for a dedicated `erpnext-sync` user with the Shop Manager role, and
-pasted by Nik into the ERPNext settings form. It is never sent through chat, and never the
+created by the operations manager in wp-admin for a dedicated `erpnext-sync` user with the Shop Manager role, and
+pasted by the operations manager into the ERPNext settings form. It is never sent through chat, and never the
 `seo-agent` user, which stays a Contributor.
 
 ---
 
-## 9. What Nik sets up himself
+## 9. What the operations manager sets up
 
 Accounts, policies and anything that signs in. Nothing here needs a password in chat.
 
@@ -873,16 +873,16 @@ Accounts, policies and anything that signs in. Nothing here needs a password in 
 16. **The pilot list.** With the shop: which 20 to 50 products, their prices, weights and photos,
    and the manufacturer's GTIN for resold parts.
 
-Each of these becomes an ERPNext Task with a ToDo for Nik once he has picked, so they show on his
+Each of these becomes an ERPNext Task with a ToDo for the operations manager once he has picked, so they show on his
 list instead of in this document.
 
 ---
 
-## 10. Decisions for Nik
+## 10. Decisions for the operations manager
 
 Each has a recommendation first.
 
-**Nik's picks, 2026-11-30**, made through question cards and recorded on TASK-2026-02996:
+**The operations manager's picks, 2026-11-30**, made through question cards and recorded on TASK-2026-02996:
 
 - **No interim path.** The store takes payment only once the automatic sync is built and
   reviewed; nobody records web orders by hand in the meantime.
@@ -893,7 +893,7 @@ Each has a recommendation first.
 - **D9** As recommended: 30 days, unused, in the original box; buyer pays return shipping unless
   defective; installed or special-order units are final sale; defects go through the 1-year
   warranty.
-  - **Amended 2026-12-03 (D9 + restocking fee):** Nik, on the conflict found in
+  - **Amended 2026-12-03 (D9 + restocking fee):** the operations manager, on the conflict found in
     [section 11.1](#111-where-the-e-stop-page-is-today): "Keep the 10% fee". A return within 30 days
     is refunded less a 10% restocking fee, as the live Return Policy page already says. Merchant
     Center's return policy is set to match: 30 days, 10% restocking fee.
@@ -917,9 +917,9 @@ The table below is the decision record as it was put to him.
 | **D6** | The web customer record | One Customer per buyer, matched on email · one shared "Web Customer" | **One per buyer**, matched on email, new ones as Individual in their state's Territory. A buyer naming a company, or whose email is already on a company Customer's Contact, is flagged and never auto-linked: a portal account shows every Customer it is linked to. |
 | **D7** | Sales tax at checkout | WooCommerce Tax (free) · Stripe Tax (0.5%) · our own rate table | **WooCommerce Tax**, Utah only at launch, subject to the CPA's matrix (OD-2). Utah's Tax Commission says goods shipped out of state are not Utah-taxable, and a new store starts far below other states' remote-seller thresholds (commonly $100,000 a year into that state). |
 | **D8** | Shipping | Weight-based parcel table + local pickup · live carrier rates · flat rate | **Weight table + local pickup** at launch. Live carrier rates later if orders justify it. Freight items are quote-only. |
-| **D9** | Return policy | Nik writes the terms | **30 days, unused, in original packaging; buyer pays return shipping on non-defective returns; special-order and electrical items that were installed are final sale.** Google needs a published policy before any listing. |
+| **D9** | Return policy | The operations manager writes the terms | **30 days, unused, in original packaging; buyer pays return shipping on non-defective returns; special-order and electrical items that were installed are final sale.** Google needs a published policy before any listing. |
 | **D10** | Chemicals online | Not at launch · local pickup only · ship as hazmat | **Not at launch.** Chlorine is a 5.1 oxidizer and acid a Class 8 corrosive; shipping needs hazmat packaging and training. Local pickup could come later. |
-| **D11** | Google surfaces | Free listings only · free listings + Shopping ads · also apply for UCP checkout now | **Free listings first**, through Merchant Center and Google for WooCommerce, once the store sells. Shopping ads only after a month of clean listings, and any ad spend is Nik's call, per the marketing rule that nothing touches spend. **UCP and Universal Cart checkout: not now**; look again in mid-2027 or when WooCommerce supports it. |
+| **D11** | Google surfaces | Free listings only · free listings + Shopping ads · also apply for UCP checkout now | **Free listings first**, through Merchant Center and Google for WooCommerce, once the store sells. Shopping ads only after a month of clean listings, and any ad spend is the operations manager's call, per the marketing rule that nothing touches spend. **UCP and Universal Cart checkout: not now**; look again in mid-2027 or when WooCommerce supports it. |
 | **D12** | Who approves product pages and prices | Marketing Manager in wp-admin (copy, photos) and an Item Manager in ERPNext (price, stock, what is listed) · one person for both | **Split as written.** It matches the agreed rule: AI drafts, a Marketing Manager approves, nobody approves their own change. |
 | **D13** | The SEO fixes in [§4](#4-seo-audit-of-the-live-site) | Do the High ones by hand now · wait for phase 2's approved-write path | **By hand now** for the High items (mostly settings, not copy), staging first; page-by-page copy through phase 2. |
 | **D14** | How WooCommerce takes the card | WooCommerce's official Stripe gateway on **our** Stripe account · WooPayments · a separate Stripe account | **The official Stripe gateway on our account**, card plus Apple Pay and Google Pay, surcharging off (OD-7). One account means one payout stream, which our module already reconciles. WooPayments and a second account would each split the money away from `Stripe Clearing`. |
@@ -928,22 +928,22 @@ The table below is the decision record as it was put to him.
 | **D17** | How far back the portal shows history | From a cut-off date Accounts has reconciled · everything since 2009 · only orders placed after launch | **From a reconciled cut-off.** All 1,324 QuickBooks-era invoices came across, and 162 of them still show an open balance as Overdue, some from 2010–2013. Accounts reviews those first; nothing before the cut-off shows a balance or a Pay button. `/pay` already lists unpaid invoices to portal customers, so this applies there too. |
 | **D18** | Where carrier and tracking live | The Delivery Note's own `transporter` (a Supplier per carrier) and `lr_no`, relabeled "Tracking number" · two new custom fields · ERPNext's Shipment DocType | **The Delivery Note's own fields**, relabeled, with a carrier-to-tracking-URL map. No schema change, and they print on the Delivery Note already. Shipment is built for carrier-API booking (pickup parties, parcels), has 0 records, and is not on the portal. |
 | **D19** | Customer data left on the website | Guest checkout only, and WooCommerce anonymizes completed orders after 90 days · keep WooCommerce orders as they are | **Guest only, anonymize after 90 days.** ERPNext holds the legal record; WooCommerce's copy is only needed until the order is complete and settled. |
-| **D20** | How a customer asks for help | "Ask about this order" in the portal, creating an Issue they can follow · email only | **The portal form**, built by this app, since the stock Issues form is switched off (§6.5). Nik names who answers them. |
+| **D20** | How a customer asks for help | "Ask about this order" in the portal, creating an Issue they can follow · email only | **The portal form**, built by this app, since the stock Issues form is switched off (§6.5). The operations manager names who answers them. |
 | **D21** | The portal home page, which looks broken today | Fix it now in its own small PR · fix it with the portal build | **Fix it now**, after one test sign-in as a Website User confirms it. In source, an email-link sign-in lands on Portal Settings' home (`/desk`, which refuses customers) unless an installed app offers Website Users an app screen. So rental customers likely already end on "not permitted". |
 
 ---
 
 ## 11. Google Shopping, free listings and ads
 
-Added 2026-12-03, at Nik's request ("Yes, fold it in"), from an outside research guide he shared
+Added 2026-12-03, at the operations manager's request ("Yes, fold it in"), from an outside research guide he shared
 on running Google Shopping and ads for the Stillwater E-Stop. **The guide is research, not fact.**
 What Google's own pages say was checked on 2026-12-03 and is marked *(Google, checked)*; the rest
 is marked *(guide, unverified)*. For any signup offer, the Promotions page inside the account is
 the authority: Google tailors offers to the visitor and changes them often.
 
-The picks in [section 10](#10-decisions-for-nik) stand, with one amendment: D9 now keeps the 10%
-restocking fee (Nik, 2026-12-03). In particular **D11 stands**: free listings first, Shopping ads
-only after a month of clean listings, ad spend is Nik's call, and UCP is not now.
+The picks in [section 10](#10-decisions-for-the-operations-manager) stand, with one amendment: D9 now keeps the 10%
+restocking fee (the operations manager, 2026-12-03). In particular **D11 stands**: free listings first, Shopping ads
+only after a month of clean listings, ad spend is the operations manager's call, and UCP is not now.
 
 ### 11.1 Where the E-Stop page is today
 
@@ -963,8 +963,8 @@ Checked 2026-12-03 with signed-out GETs only:
   - There is no shipping page and no warranty page (both addresses answer 404).
   - The privacy policy does not mention the Google tag, analytics or advertising.
 - **The return policy and D9 disagreed on a restocking fee.** The page charges a 10% restocking
-  fee on every return; D9 had none. **Resolved 2026-12-03:** Nik kept the 10% fee, and D9 is
-  amended ([section 10](#10-decisions-for-nik)). Two things on the page still need fixing:
+  fee on every return; D9 had none. **Resolved 2026-12-03:** the operations manager kept the 10% fee, and D9 is
+  amended ([section 10](#10-decisions-for-the-operations-manager)). Two things on the page still need fixing:
   - It must be indexable and linked in the footer, because Merchant Center reads it.
   - It points to a "warranty policy" that has no page yet.
 
@@ -1029,7 +1029,7 @@ actually be bought on the site ([section 3](#3-google-what-exists-what-it-needs-
     *(unverified)*.
   - Google says the credit is typically applied within 35 days of meeting the requirement and
     expires 60 days after it is applied, unless the offer says otherwise *(Google, checked)*.
-  - Meeting the spend is ad spend, so it is Nik's call (D11).
+  - Meeting the spend is ad spend, so it is the operations manager's call (D11).
 - **Advertiser verification.** The guide says there are 30 days once Google asks *(unverified)*.
   Have a D-U-N-S number, the state business registration or the EIN letter, and a representative's
   photo ID ready.
@@ -1094,11 +1094,11 @@ These are the guide's suggestions, not a plan:
   that share "Stillwater".
 - Performance Max only after about 30 conversions a month.
 
-Its bid and budget figures are its own estimates, and the spend is Nik's call (D11).
+Its bid and budget figures are its own estimates, and the spend is the operations manager's call (D11).
 
 ### 11.8 Who does what
 
-Nik's steps are Tasks under TASK-2026-03234, each with a ToDo:
+The operations manager's steps are Tasks under TASK-2026-03234, each with a ToDo:
 
 - check for any earlier Google Ads or Merchant Center account;
 - the Shipping, Returns and Warranty pages and the privacy policy update;
@@ -1167,7 +1167,7 @@ shows none. Trade press is marked as such and was used only where Google's pages
 
 **Google Shopping and ads** (section 11, read 2026-12-03)
 
-- The outside guide Nik shared on 2026-12-03, on Google Shopping, free listings and ads for the E-Stop. It is not published, and its figures (offer tiers, review times, bids, budgets) are its own and unverified.
+- The outside guide the operations manager shared on 2026-12-03, on Google Shopping, free listings and ads for the E-Stop. It is not published, and its figures (offer tiers, review times, bids, budgets) are its own and unverified.
 - [Promotional credit terms](https://www.google.com/ads/coupons/terms/), Google Ads, no date: one promotional credit per customer; a new advertiser qualifies when the first impression from its first account is no more than 14 days before the code is entered; US billing address only; an offer may be restricted to automatic payments; the credit is typically applied within 35 days and expires 60 days after it is applied, unless stated otherwise.
 - [Data Manager API](https://developers.google.com/data-manager/api) and [its events guide](https://developers.google.com/data-manager/api/devguides/events), Google for Developers, no date: "the new standard for data integration" with Google's ad products; offline conversions are among the events it accepts; no date is given for new integrations to move to it.
 - The live site, read with signed-out GETs: the E-Stop product page, its Store API entry, and the return, privacy and terms pages.

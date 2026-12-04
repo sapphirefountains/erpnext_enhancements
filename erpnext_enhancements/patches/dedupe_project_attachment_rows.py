@@ -4,7 +4,7 @@ Creating a Project from an Opportunity copied each attachment twice: once from t
 ``on_update`` hook ``sync_attachments_from_opportunity`` inside the creation's insert, and again
 from the creation job's own loop in ``crm_enhancements/api.py``. A file the Opportunity held twice
 came over four times. ``utils/attachment_copies.files_to_copy`` stops new copies; this removes the
-ones already stored. Nik approved removing them on 2026-10-27: "keep one of each, never delete the
+ones already stored. The operations manager approved removing them on 2026-10-27: "keep one of each, never delete the
 actual files".
 
 **What it changes.** For each Project with more than one File row pointing at the same stored file
