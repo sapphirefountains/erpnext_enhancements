@@ -1,4 +1,4 @@
-"""Previous / next arrows in the form sidebar's attachment preview (v1.780.0, Noah 2026-11-03).
+"""Previous / next arrows in the form sidebar's attachment preview (v1.780.0, the operations manager, 2026-11-03).
 
 The behavior is executed, not grepped, in ``scripts/test_attachment_preview_nav.js``: the module
 runs under node against a stubbed frappe (``frappe.ui.form.Attachments`` with the five methods it

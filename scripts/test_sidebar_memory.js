@@ -3,7 +3,7 @@
  * Sidebar memory (sidebar_memory.js, v1.717.0), executed against a stubbed DOM, jQuery, storage
  * and frappe rather than grepped.
  *
- * Noah, 2026-10-22: a sidebar a person hides must stay hidden on every page until they show it
+ * The operations manager, 2026-10-22: a sidebar a person hides must stay hidden on every page until they show it
  * again. Every rule below fails silently in production -- nothing throws, a sidebar is simply open
  * again, or a button is missing, or a phone is stranded:
  *

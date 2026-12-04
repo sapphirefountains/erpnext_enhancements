@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""A tap on a planner item opens its record (Noah, 2026-10-27: "When using the Project Planner or other
+"""A tap on a planner item opens its record (the operations manager, 2026-10-27: "When using the Project Planner or other
 planners, tapping the task should take you to the task, tapping the project should take you to the
 project, and so on.").
 
@@ -23,7 +23,7 @@ What this pins, and what would fail quietly otherwise:
   rules. Each payload a tap reads marks it: a person's ``open_as``, a booking's ``open``. Unit tests
   below run the module against a stub whose ``get_list`` refuses rows the way production does.
 * **Opening goes through ``drawer.navigate``**, in the same tab, so an open drawer's history entry is
-  replaced rather than stacked on (Noah's Back/Forward rule), and **asks first** when the side panel holds
+  replaced rather than stacked on (the operations manager's Back/Forward rule), and **asks first** when the side panel holds
   edits that are not saved; a page's own ``set_value`` is never an edit.
 * **Both pages and the quick looks route every tap through it**, run under node against the real page
   scripts in ``scripts/test_planner_tap_opens.js``; here, the wiring: the bundle, the payloads that carry

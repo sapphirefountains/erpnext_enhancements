@@ -4,7 +4,7 @@
 """The $0 Purchase Order line warning (POL-0602 §4.6). Bench-free.
 
 ``po_price_check.warn_zero_rate_lines`` runs on Purchase Order ``before_submit`` (v1.532.0;
-Noah, 2026-09-24, TASK-2026-02238). It must WARN and never block: 281 of 327 submitted lines
+the operations manager, 2026-09-24, TASK-2026-02238). It must WARN and never block: 281 of 327 submitted lines
 in the 90 days to 2026-09-24 were $0, so anything that raised would stop purchasing outright.
 Asserted here by making the message itself fail and checking the submit still goes through.
 

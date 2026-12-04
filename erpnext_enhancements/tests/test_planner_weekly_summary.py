@@ -3,7 +3,7 @@
 
 """P9 of the Planner UX redesign: the weekly summary, its printout, its Monday email and the Settings
 that switch it on (``project_enhancements/planner_weekly_summary.py``; ``docs/planner-ux-redesign.md``
-§4.7, and Noah's D16: "Print + optional email ... behind a Settings switch, OFF until Noah turns it on").
+§4.7, and the operations manager's D16: "Print + optional email ... behind a Settings switch, OFF until the operations manager turns it on").
 
 What this pins, and what would fail quietly otherwise:
 

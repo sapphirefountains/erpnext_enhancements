@@ -1,6 +1,6 @@
 """The Visit Review page's backend: every visit waiting for review, and the two decisions on it.
 
-TASK-2026-02474 (A1 of the 2026-10-12 Maintenance tools plan). Reviewers (the AP/AR lead, the CEO, the operations manager
+TASK-2026-02474 (A1 of the 2026-10-12 Maintenance tools plan). Reviewers (the Finance & Accounting Manager, the CEO, the operations manager
 and the project manager, who hold **Maintenance Reviewer**) had no list of what was waiting, only the
 review emails and the raw record list. The page ``sapphire_maintenance/page/visit_review``
 (``/desk/visit-review``) shows the queue oldest first, and ``/desk/visit-review/<visit>``
@@ -286,7 +286,7 @@ def send_back_visit(record, note=None, modified=None):
 @frappe.whitelist()
 def get_follow_ups(include_closed=0):
 	"""The Maintenance Follow-Ups still being worked (Open to Installed), oldest first, or with
-	``include_closed`` the invoiced and canceled ones too. D3 of Phase D: the AP/AR lead follows each one
+	``include_closed`` the invoiced and canceled ones too. D3 of Phase D: the Finance & Accounting Manager follows each one
 	"through until the new part is installed and invoiced"."""
 	_check_access()
 	statuses = follow_ups.STATUSES if cint(include_closed) else follow_ups.OPEN_STATUSES

@@ -4,7 +4,7 @@
 """Multi-person maintenance visits (P1.8): crews, their hours, their ToDos, their digests.
 
 "Some maintenance jobs take multiple people, and some even take the entire day of multiple
-people" (Noah, 2026-10-09). A visit record now carries a ``crew`` table beside ``technician`` (who
+people" (the operations manager, 2026-10-09). A visit record now carries a ``crew`` table beside ``technician`` (who
 stays the person filling it in), plus ``planned_hours`` and ``full_day``; a site's Maintenance
 Profile carries the default crew, length and full-day flag every drafted visit starts from.
 
@@ -1335,7 +1335,7 @@ class TestAddCrew(unittest.TestCase):
 
 
 class TestFillingInAnEarlierDay(unittest.TestCase):
-	"""Noah, 2026-10-12: "Sometimes the workers might forget a visit wizard form so they need to be
+	"""The operations manager, 2026-10-12: "Sometimes the workers might forget a visit wizard form so they need to be
 	able to historically submit a draft for review that isn't on the same day as the day they fill
 	it out." A draft the scheduler made could not be re-dated: the wizard would not write
 	``visit_date``, and Log a visit returned the site's open draft and dropped the chosen date."""
@@ -1360,7 +1360,7 @@ class TestFillingInAnEarlierDay(unittest.TestCase):
 			with self.subTest(day=bad), self.assertRaises(_Throw):
 				visit.checked_visit_date(bad)
 
-	# Noah, 2026-11-02: PRJ-00744-2026-V002 was scheduled for 2026-07-29, 96 days back, and the
+	# The operations manager, 2026-11-02: PRJ-00744-2026-V002 was scheduled for 2026-07-29, 96 days back, and the
 	# wizard would not date it to that day. A scheduled visit may go back to its own day.
 	LONG_AGO = TODAY - datetime.timedelta(days=96)
 

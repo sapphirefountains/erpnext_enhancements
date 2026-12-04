@@ -4,7 +4,7 @@
 
 * **the schema**: the statuses are the rules' (and ``infra/upstream_auto.py``'s), every field a
   run writes exists, every setting the automation reads exists, the settings ship switched off
-  with Noah's picks (2-day soak, flagged releases held, test-site hold), and only System Manager
+  with the operations manager's picks (2-day soak, flagged releases held, test-site hold), and only System Manager
   can read either DocType;
 * **the rules**: a pair is four v16 tags and never a downgrade, a dry run never moves a record a
   person or a live run moved, when an email goes out, the log's cap, what an install overtakes;
@@ -558,7 +558,7 @@ class AgentRecordTests(unittest.TestCase):
 		self.assertEqual(row["started_on"], "2026-12-01 02:50:00.000000")
 
 	def test_the_way_back_is_prods_own_and_survives_a_rerun(self):
-		# Re-review of #1541: the test VM fails (the run sends no backup or commits for it), Noah
+		# Re-review of #1541: the test VM fails (the run sends no backup or commits for it), the operations manager
 		# presses Retry, prod fails after its switch: the record names prod's backup and commits.
 		frappe = _reset()
 		test_failed = {"finished": 1, "test_result": "the update failed on test (exit 1)"}

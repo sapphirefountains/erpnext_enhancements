@@ -5,7 +5,7 @@
 
 v1.490.0 let an AI decide a Short Answer with **no human sign-off in front of
 it** — a deliberate departure from this module's standing rule that a model may
-draft and a named human must accept (Noah, 2026-09-19; ADR 0015). Two properties
+draft and a named human must accept (the operations manager, 2026-09-19; ADR 0015). Two properties
 are what make that defensible, and this file exists to stop either being lost in
 a refactor, because neither fails loudly:
 

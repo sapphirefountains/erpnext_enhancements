@@ -859,7 +859,7 @@ test("Project Planner: no filter is left in route_options to leak into the next 
 
 test("Project Planner: the device's tab replaces a bare address; the person's last-used filters are restored; a link's filters win", () => {
 	// (A link's filters win over the person's, and the device's calendar tab still applies to them.)
-	// The tab is the device's (P8, Noah 2026-10-21): an old row's `view` is ignored.
+	// The tab is the device's (P8, the operations manager, 2026-10-21): an old row's `view` is ignored.
 	const desk = makeDesk({ start: "/desk/project/PRJ-00001" });
 	desk.tabs["ee_project_planner_tab:"] = "month";
 	const last = { view: "crew", project: "PRJ-OLD", pm: "pm@example.com", group: "PM" };

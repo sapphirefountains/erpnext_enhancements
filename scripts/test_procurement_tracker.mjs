@@ -16,7 +16,7 @@
  *   prices         (v1.814.0) the Rate, Amount, Unit price and Spent columns, "No price" and "No charge",
  *                  a range when lines differ, the total following the filters, sorting with blanks last
  *
- * Noah's rule: a view a person can return to is in the address, and Back and Forward still work.
+ * The operations manager's rule: a view a person can return to is in the address, and Back and Forward still work.
  * The widget writes the address with history.replaceState and never pushes; the last test reads
  * the form script to hold it to that.
  *
@@ -359,7 +359,7 @@ test("the form script draws every column from the registries and never pushes hi
 
 // ------------------------------------------------------------------ prices (v1.814.0)
 //
-// Noah, 2026-11-12: "on the procurement tracker, there should be another column for the price of the
+// The operations manager, 2026-11-12: "on the procurement tracker, there should be another column for the price of the
 // item we spent." Every figure below is made up. ERPNext holds no bills, so nothing here is billed or
 // paid; Spent is what was ordered.
 

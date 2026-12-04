@@ -428,7 +428,7 @@ class TestAuthorityBasis(unittest.TestCase):
         self.assertEqual(basis, authority.OBSERVED)
 
     def test_a_senior_may_sign_a_junior_on_the_same_ladder(self):
-        """Noah's rule, and the one the reporting tree cannot express: on prod the
+        """The operations manager's rule, and the one the reporting tree cannot express: on prod the
         Senior Technician has zero direct reports."""
         self.assertEqual(
             authority.authority_basis(_doc("junior@x"), "senior@x"), authority.TIER

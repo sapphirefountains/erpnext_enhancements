@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Simple mode for both planners (docs/planner-simple-mode.md; Noah, 2026-10-22), run under node against the REAL
+ * Simple mode for both planners (docs/planner-simple-mode.md; the operations manager, 2026-10-22), run under node against the REAL
  * kit module (erpnext_enhancements/public/js/planner_kit/simple.js) and the REAL Maintenance Planner script.
  *
  *   1. The pure pieces: initials, a day and a span as people read them, one item (its mark, its words, who, the

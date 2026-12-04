@@ -3,7 +3,7 @@
 
 """Project Planner T4 (v1.609.0): an AI-drafted task breakdown for the Build out grid.
 
-Noah, 2026-10-12: an "AI draft..." action in the grid proposes a task breakdown, which the planner then
+The operations manager, 2026-10-12: an "AI draft..." action in the grid proposes a task breakdown, which the planner then
 edits and creates as usual. No real model is called anywhere here; ``api.gemini`` is replaced by a fake
 that returns whatever a test says. What this pins, because each part can fail quietly:
 

@@ -657,7 +657,7 @@ class TestThePageFiles(unittest.TestCase):
 				self.assertRegex(sources[module], rf"@frappe\.whitelist\([^)]*\)\ndef {name}\(")
 
 	def test_a_filter_is_written_in_place_and_a_view_is_a_route(self):
-		"""Noah's rule, read from the source: the page's only history write of its own is a
+		"""The operations manager's rule, read from the source: the page's only history write of its own is a
 		replaceState, the tabs go through the router, and the views module is in the bundle."""
 		page = _code(PAGE_JS)
 		self.assertIn("window.history.replaceState(", page)

@@ -273,7 +273,7 @@
 	//
 	// Where the names come from (v1.739.2): get_todo_view's `people`, because v16 boots user_info
 	// for the session user alone -- frappe.user.full_name knew "You" and nobody else, so the account executive's
-	// and the AP/AR lead's to-dos still read as addresses. Then a person picked in the field: the dropdown
+	// and the Finance & Accounting Manager's to-dos still read as addresses. Then a person picked in the field: the dropdown
 	// item's description is their full name (User's search field), and Frappe's own select handler
 	// validates before it redraws the field, so the name is recorded in time. Then
 	// frappe.user.full_name ("You"), then the address. frappe.boot.user_info is left alone: its

@@ -11,8 +11,9 @@ was filed as a Harwood and a Layton Construction contact, and ``contacts_ux`` th
 :data:`WRONG_LINKS` is that list, after independent review, minus anything the office has to
 decide (e.g. the duplicate Jaxon Kier contact,
 the draft quotation SAL-QTN-2026-01918 that names Nathan Brooks as Layton's contact, and the
-job-site links in :data:`FOR_THE_OFFICE`). It also clears the operations manager's own staff contact of
-the test and placeholder records it was linked to, at his request.
+job-site links in :data:`FOR_THE_OFFICE`). It also cleared the operations manager's own staff contact of
+the test and placeholder records it was linked to, at his request; prod has none of those links
+left, so that entry is gone (v1.876.4).
 
 **This only removes links, and only the ones listed, and only the rows the review saw.** It never
 adds a link, never touches a link that is not on the list, and leaves every record's link to its
@@ -77,7 +78,7 @@ WRONG_LINKS = (
 		"remove": (
 			("Customer", "Harwoo", ("odncm9k2ie", "359vd90rli")),
 			# Removed by hand on prod 2026-10-06 10:35; still present on a mirror restored earlier.
-			# Draft quotation SAL-QTN-2026-01918 names the junior designer as Layton's contact: on such a mirror
+			# Draft quotation SAL-QTN-2026-01918 names the county health inspector as Layton's contact: on such a mirror
 			# the quotation then fails validate_party_contact until the office repoints it.
 			("Customer", "Layton Construction Company", ("359idf5ch7",)),
 		),

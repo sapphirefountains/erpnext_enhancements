@@ -19,7 +19,7 @@
 * the report writes nothing, compares in Python (a trailing space is a difference, which a SQL
   ``<>`` under PAD SPACE would miss), proposes exactly what the save rule would do, and leaves a
   row alone when the contact it would copy no longer exists;
-* no patch changes the data yet: Noah approves the dry run first.
+* no patch changes the data yet: the operations manager approves the dry run first.
 
 A minimal ``frappe`` stub is installed in ``setUpModule`` and removed afterwards.
 
@@ -468,7 +468,7 @@ class HookWiringTest(unittest.TestCase):
 		self.assertLess(hooks.index(rule), hooks.index(copies))
 
 	def test_no_patch_rewrites_the_stored_rows_yet(self):
-		"""Noah approves the Party Mirror Preview first (as with P2.4's dry run)."""
+		"""The operations manager approves the Party Mirror Preview first (as with P2.4's dry run)."""
 		patches = (APP / "patches.txt").read_text(encoding="utf-8")
 		self.assertNotIn("party_mirror", patches)
 		for path in (APP / "patches").glob("*.py"):

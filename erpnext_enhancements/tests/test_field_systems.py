@@ -399,7 +399,7 @@ def test_qualified_ot_and_the_providers_amount_columns_are_never_populated():
 
 
 def test_overtime_hours_are_the_weekly_split_and_nothing_more():
-	"""v1.480.0 (Noah, 2026-09-17): Regular and Overtime HOURS carry the FLSA
+	"""v1.480.0 (the operations manager, 2026-09-17): Regular and Overtime HOURS carry the FLSA
 	workweek split from ``workforce/overtime.py``. Hours only — the premium is
 	still the firm's arithmetic, which is why Qualified OT above stays blank.
 	Pins that the Overtime column IS written (a split that never reaches the sheet

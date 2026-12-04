@@ -979,7 +979,7 @@ def _technicians(cards):
 	"""The people visits go to, plus anyone already on a card.
 
 	Holding the Maintenance User role is not enough: on this site the office
-	holds it too (the AP/AR lead reviews visits before billing, she does not do them), as
+	holds it too (the Finance & Accounting Manager reviews visits before billing, she does not do them), as
 	do service accounts. A technician is an active employee whose designation
 	says so (Junior/Senior Technician) and who holds the role.
 	"""

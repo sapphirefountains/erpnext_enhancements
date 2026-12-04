@@ -1,6 +1,6 @@
 """Bench-free tests for the guided page's view settings (v1.684.0).
 
-Noah, 2026-10-14: a saved record on the guided page is laid out the way each person chooses (One
+The operations manager, 2026-10-14: a saved record on the guided page is laid out the way each person chooses (One
 page, Tabs or Step by step; where the steps sit; the summary; notes and comments; the record tools;
 density, hints, text size, contrast, focus mode; pinned sections and where a record opens; fields
 and sections put away; summary fields; presets; shortcuts), "saved to their instance and not change

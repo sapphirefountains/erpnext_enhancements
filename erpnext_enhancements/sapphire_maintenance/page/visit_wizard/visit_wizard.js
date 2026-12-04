@@ -3959,7 +3959,7 @@ class VisitWizard {
 	}
 
 	// Tap the task for done, N/A for a task this visit does not need (v1.598.0), and a note for
-	// anything worth saying, above all why a task was not done: the AP/AR lead, on the Myers report, "It
+	// anything worth saying, above all why a task was not done: the Finance & Accounting Manager, on the Myers report, "It
 	// only states that one cartridge wasn't cleaned out; why wasn't it?" The note was on the
 	// form all along, but the card was a single tap with nowhere to type.
 	task_card(row) {
@@ -4220,7 +4220,7 @@ class VisitWizard {
 	}
 
 	// Follow-ups and parts needed (v1.600.0): what the site needs after today, for the office
-	// to take on. The AP/AR lead: "say a technician talked to someone and told them you need a new manifold,
+	// to take on. The Finance & Accounting Manager: "say a technician talked to someone and told them you need a new manifold,
 	// and then he adds it to the form with a follow up and then I can get it over to the account executive".
 	// Each becomes a tracked Maintenance Follow-Up when the visit is approved. Added here they
 	// are kept on the phone like any answer until the server has them; a photo can be added
@@ -4328,7 +4328,7 @@ class VisitWizard {
 		dialog.show();
 	}
 
-	// The fountain as the technician leaves it (v1.597.0): the AP/AR lead asked for a picture of the
+	// The fountain as the technician leaves it (v1.597.0): the Finance & Accounting Manager asked for a picture of the
 	// customer's fountain on their visit report, and a photo of it running as we left is the
 	// one worth sending. Kept on this phone like any photo until it uploads.
 	render_fountain_photo() {

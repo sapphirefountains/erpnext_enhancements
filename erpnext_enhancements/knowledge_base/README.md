@@ -30,7 +30,7 @@ never changes and is never reused; see "Article numbers (2026-09-29)". **Since v
 article prints, previews and opens as its kind's company register template** (POL-0002 Policy, POL-0003
 Process, POL-0004 SOP), with a Revision History drawn from the approved versions; see "The document:
 print, preview and the form (2026-09-30)". **The KB roles were granted on 2026-09-28**: the purchasing agent, the operations manager and the CEO
-hold KB Author and KB Approver, and the AP/AR lead holds KB Approver through the "KB Approvers" profile (see
+hold KB Author and KB Approver, and the Finance & Accounting Manager holds KB Approver through the "KB Approvers" profile (see
 "Roles, and how a person gets one"). **Since 2026-11-25 there is a reference library beside the articles**:
 a Knowledge Source is a saved link or an uploaded file, whose text ERPNext reads, keeps and has Gemini
 summarize, for the AI and everyone to read as unreviewed reference (never as an article). See "The
@@ -966,7 +966,7 @@ Granting is a Desk step, and only a System Manager can do it:
   the purchasing agent had none when WI-066 checked on 2026-07-28): add the role directly on the User. **Never**
   give such a user a Role Profile to do this; it regenerates their roles from the profile and wipes
   System Manager and everything else they hold directly.
-- **A user with a Role Profile**: add "KB Approvers" as an additional profile. The AP/AR lead, the
+- **A user with a Role Profile**: add "KB Approvers" as an additional profile. The Finance & Accounting Manager, the
   fourth approver (approved by the CEO on 2026-09-25), holds "Finance Team", so this is that user's route.
 - **Revoking** is the same step in reverse. The fast rollback of the whole Knowledge Base is to
   remove KB Approver from everyone: nothing can publish, and published articles stay readable.
@@ -979,7 +979,7 @@ Granting is a Desk step, and only a System Manager can do it:
   refuse Guest and any account that is not a System User: an approval is always a named person's.
 
 **Done on 2026-09-28, with v1.556.1 live:** the purchasing agent, the operations manager and the CEO hold KB Author and KB Approver, and
-the AP/AR lead holds KB Approver through the "KB Approvers" profile. Step 4 below is the check to repeat after
+the Finance & Accounting Manager holds KB Approver through the "KB Approvers" profile. Step 4 below is the check to repeat after
 any change.
 
 **The Desk steps after PR 3 deploys (the operations manager).** Until these are
@@ -987,18 +987,18 @@ done every KB button is hidden and every action is refused. **Do them once v1.55
 fixes, is live**, not on PR 3 alone: before it, one click on the form menu's own Discard left an
 article that could never be revised or retired again (see "Fixed after PR 3's review"). No code
 grants a role: a seeded grant
-would bypass the Role Profile rule above for the AP/AR lead, and who may approve company knowledge is a
+would bypass the Role Profile rule above for the Finance & Accounting Manager, and who may approve company knowledge is a
 person's decision. The people WI-080 names:
 
 1. **The purchasing agent** (drafts): open that User form, check that **Role Profiles is empty**, tick **KB
    Author** under Roles, and save.
 2. **The CEO and the operations manager** (approve): the same, with **KB Approver** (it also lets them write drafts; the
    DocPerm is the same). If either has a Role Profile, use step 3 instead.
-3. **The AP/AR lead** (the fourth approver, approved by the CEO on 2026-09-25): open that User form and
+3. **The Finance & Accounting Manager** (the fourth approver, approved by the CEO on 2026-09-25): open that User form and
    **add "KB Approvers" to Role Profiles, keeping "Finance Team"**, then save. Never tick the role
    directly: the roles are rebuilt from the profiles on every save.
 4. **Check** (read-only): ``SELECT parent, role FROM `tabHas Role` WHERE parenttype='User' AND role
-   IN ('KB Author','KB Approver') ORDER BY parent`` lists exactly the people above, and the AP/AR lead's row
+   IN ('KB Author','KB Approver') ORDER BY parent`` lists exactly the people above, and the Finance & Accounting Manager's row
    says KB Approver. A technician (no KB role) appears nowhere.
 
 A KB Approver may write drafts too; the rules only stop them approving one they had a hand in. With

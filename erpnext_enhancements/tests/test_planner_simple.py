@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """Simple mode for both planners (``api/planner_simple.py``, ``planner_kit/simple.js``,
-``docs/planner-simple-mode.md``; Noah, 2026-10-22).
+``docs/planner-simple-mode.md``; the operations manager, 2026-10-22).
 
 What this pins, and what would fail quietly otherwise:
 

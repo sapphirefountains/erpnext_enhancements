@@ -1,6 +1,6 @@
 """Bench-free tests for the default forecast probability per Opportunity stage (form kit P5.5).
 
-Noah, 2026-10-13: Qualification 10, Needs Analysis 25, Proposal/Price Quote 50, Negotiation/Review
+The operations manager, 2026-10-13: Qualification 10, Needs Analysis 25, Proposal/Price Quote 50, Negotiation/Review
 75; Sales can override any deal, and a hand-set number survives a stage change. Held here:
 
 * the save rule (``crm_enhancements.opportunity_probability``): entering a stage takes its

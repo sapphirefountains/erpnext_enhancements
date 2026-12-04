@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """P5 of the Planner UX redesign: the Project Planner's Lookahead tab, page side
-(``docs/planner-ux-redesign.md`` §4.2; Noah's D2, 2026-10-21: the screen a PM lands on).
+(``docs/planner-ux-redesign.md`` §4.2; the operations manager's D2, 2026-10-21: the screen a PM lands on).
 
 The behaviour runs in ``scripts/test_planner_lookahead.js`` against the real page script (the board,
 its bars and chips, the filters, the phone's list, print, the call ``load()`` makes and the drop
@@ -121,7 +121,7 @@ class TestTheBlock(unittest.TestCase):
 		code = self.code
 		self.assertIn('default_view: "lookahead",', code)
 		self.assertIn('view: ["enum", ["week", "month", "crew", "heatmap", "capacity", "lookahead"]],', code)
-		# The tab is the device's (P8's store, Noah 2026-10-21): the Lookahead is one of its tabs, and the
+		# The tab is the device's (P8's store, the operations manager, 2026-10-21): the Lookahead is one of its tabs, and the
 		# landing writes a remembered tab's own address (/calendar/week/…, /lookahead/…).
 		# P9 added the Overview as the last of them.
 		self.assertIn(

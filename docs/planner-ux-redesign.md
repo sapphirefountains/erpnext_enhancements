@@ -35,7 +35,7 @@ would recognise that model on day one.
 |---|---|---|
 | Project Planner page views (Route History) | 104: the operations manager 91 over 5 days, the project manager 10, the CEO 2, a technician 1 | The operations manager is about 88% of the use. The project manager is the only other real user. |
 | Maintenance Planner page views | 38: the operations manager 24 (last on 10-12), the project manager 13 (one session on 10-20), a technician 1 | The operations manager's use stopped on 10-12. |
-| The AP/AR lead | 0 page views | The AP/AR lead is one of the two people who set maintenance dates, and doesn't use the planner. |
+| The Finance & Accounting Manager | 0 page views | The Finance & Accounting Manager is one of the two people who set maintenance dates, and doesn't use the planner. |
 | Views used (Project Planner) | week 43, route 22, month 13, my-week 9, heatmap 9, crew 7, utilization 1 | The week calendar is the work view. Utilization is untouched. |
 | Views used (Maintenance Planner) | week 17, crew 13, month 8 | |
 | Weekly trend (project / maintenance) | 32/17 → 48/8 → 24/13 (the last week is partial) | Flat to falling, not growing. |
@@ -69,7 +69,7 @@ absolute. The full queries are in the session notes.
   "Google Calendar / texts". Not the Project Planner.
 - **The horizon schedulers think in:** all four. The next 2–3 weeks, the whole project from start to finish,
   today and tomorrow, and the month at a glance.
-- **Who sets the maintenance schedule week to week:** the AP/AR lead, and a technician for their own work. Neither uses the
+- **Who sets the maintenance schedule week to week:** the Finance & Accounting Manager, and a technician for their own work. Neither uses the
   Maintenance Planner. People drag the hand-made Google Calendar events instead (noted 2026-10-12).
 
 ### 2.4 What construction and field-service tools do (benchmark)
@@ -373,7 +373,7 @@ the job-type default color.
   Project work as cards* brings the cards back. Free hours count the project work either way.
 - **Resources available** is collapsed by default to one summary line ("Tech A: 3h free Tue · Off Thu–Fri"), and
   opens on a click. The visit-kind legend lives only in "?".
-- **Techs use Today** (§4.4), which already lists their visits. The AP/AR lead keeps the desktop week view with
+- **Techs use Today** (§4.4), which already lists their visits. The Finance & Accounting Manager keeps the desktop week view with
   *Unscheduled* and *Overdue* in view. No dispatch board or merged crew board (the operations manager declined both).
 
 ## 5. Feature-by-feature map

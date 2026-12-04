@@ -7,7 +7,7 @@ The page is a drag-and-drop calendar, so most of what can break it is wiring rat
 and every one of these breaks silently: a Page whose roles leave out the Maintenance team just
 is not in their sidebar; a Workspace named like the Page stops the Page from rendering at all; a
 workspace JSON whose ``modified`` did not move is skipped by ``bench migrate`` so the shortcut
-never appears; a view change that is not a route breaks Back and Forward (Noah's rule); a call to
+never appears; a view change that is not a route breaks Back and Forward (the operations manager's rule); a call to
 an endpoint the API does not have fails only when somebody drags something; and HTML5 drag and
 drop looks fine on a desktop and does nothing on the phones the crew leads plan from.
 
@@ -253,7 +253,7 @@ class TestRouting(unittest.TestCase):
 		self.assertIn("$map.hide()", code)
 
 	def test_the_route_map_draws_the_road_not_a_straight_line(self):
-		# v1.600.1: Noah saw straight pin-to-pin lines on both planners' route view. The line now comes
+		# v1.600.1: the operations manager saw straight pin-to-pin lines on both planners' route view. The line now comes
 		# from Google on the map's own key: Routes when Travel Settings allows it, else Directions,
 		# and straight segments only as a last resort that says so.
 		code = _code_without_comments()

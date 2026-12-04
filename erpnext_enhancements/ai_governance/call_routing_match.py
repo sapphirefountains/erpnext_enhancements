@@ -108,8 +108,8 @@ def digits(raw: Any) -> str:
 def national(raw: Any) -> str:
 	"""The 10-digit North American national number, or ``""``.
 
-	``"+1 (702) 521-4969"``, ``"7025214969"`` and ``"17025214969"`` all reduce to
-	``"7025214969"``. Anything that is not recognisably NANP returns ``""``; callers treat
+	``"+1 (702) 555-0112"``, ``"7025550112"`` and ``"17025550112"`` all reduce to
+	``"7025550112"``. Anything that is not recognisably NANP returns ``""``; callers treat
 	that as "cannot compare" rather than "no match", which matters because
 	:func:`number_matches` must not claim a match it cannot justify.
 	"""
@@ -122,7 +122,7 @@ def national(raw: Any) -> str:
 def to_e164(raw: Any) -> str:
 	"""``raw`` as a dialable E.164 string, or ``""`` when it cannot be made one.
 
-	Production stores ``Employee.cell_number`` as bare digits (``"7025214969"``), which
+	Production stores ``Employee.cell_number`` as bare digits (``"7025550112"``), which
 	Twilio will not reliably accept on a ``<Number>``; everything therefore goes through
 	here on the way into a dial plan. An explicit ``+`` is trusted and passed through so a
 	non-US number is not mangled into a US one.

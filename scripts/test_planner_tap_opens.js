@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * A tap on a planner item opens its record (Noah, 2026-10-27: "tapping the task should take you to the
+ * A tap on a planner item opens its record (the operations manager, 2026-10-27: "tapping the task should take you to the
  * task, tapping the project should take you to the project, and so on"), run under node against the REAL
  * kit modules (planner_kit/records.js, panel.js, peeks.js) and the REAL Project and Maintenance Planner
  * page scripts.

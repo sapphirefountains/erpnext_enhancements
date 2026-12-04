@@ -3,7 +3,7 @@
 Authors one ``Process Document`` per mapped process — the human-readable Mermaid
 flow plus the structured ``Process Document Step`` RACI grid that drives the
 later access-control / workflow phases. People are from the owner's process
-interview (Jun 2026): the AP/AR lead (finance), the CEO (approver/principal),
+interview (Jun 2026): the Finance & Accounting Manager (finance), the CEO (approver/principal),
 the account executive (sales), the project manager (PM/production), the operations manager (admin/QC),
 the outside CPA (external accountant — compensating reviewer).
 

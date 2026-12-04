@@ -3,7 +3,7 @@
 
 """Project Planner T1 (v1.602.0): build out a project's tasks without leaving the planner.
 
-Noah, 2026-10-12: "I definitely want to be able to easily create tasks for projects in the project
+The operations manager, 2026-10-12: "I definitely want to be able to easily create tasks for projects in the project
 planner screen so I don't have to leave it to build out tasks for a project." Three things, and what
 this pins, because each can fail quietly:
 
@@ -198,7 +198,7 @@ class TestHelpers(unittest.TestCase):
 			self.assertIn(needle, sql)
 		self.assertEqual(values["active"], "Active")
 		# Only canceled work and templates are "not a task": a project whose tasks are all finished has
-		# had tasks, so it is NOT listed (Noah, 2026-10-12), and the query no longer tests finished at all.
+		# had tasks, so it is NOT listed (the operations manager, 2026-10-12), and the query no longer tests finished at all.
 		self.assertEqual(tuple(values["not_a_task"]), ("Canceled", "Cancelled", "Template"))
 		for finished in ("Completed", "Invoiced"):
 			self.assertNotIn(finished, values["not_a_task"])

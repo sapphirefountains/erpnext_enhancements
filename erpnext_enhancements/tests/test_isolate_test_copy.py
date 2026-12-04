@@ -360,7 +360,7 @@ class IsolatorTests(unittest.TestCase):
 
 	def test_a_key_only_in_the_common_config_is_found_and_removed(self):
 		# Prod's copy keeps admin_alert_recipients in common_site_config.json, where deleting it
-		# from the site's file could never reach it: Noah's first --apply ended 97 OK, 1 FAIL.
+		# from the site's file could never reach it: the operations manager's first --apply ended 97 OK, 1 FAIL.
 		site = FakeSite()
 		site.conf.pop("admin_alert_recipients")
 		site.common["admin_alert_recipients"] = ["ops@example.com"]

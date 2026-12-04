@@ -450,7 +450,7 @@ class TestThePatch(unittest.TestCase):
 
 
 class TestTheReportNumber(unittest.TestCase):
-	"""Lena (2026-10-12): could the report number be the PRJ number? Noah: with the year."""
+	"""Lena (2026-10-12): could the report number be the PRJ number? The operations manager: with the year."""
 
 	def setUp(self):
 		_reset()
@@ -515,7 +515,7 @@ class TestTheReportNumber(unittest.TestCase):
 
 
 class TestTheTechnicianSigns(unittest.TestCase):
-	"""v1.610.0. Noah, 2026-10-13: "we need the technicians to sign the maintenance visits once
+	"""v1.610.0. The operations manager, 2026-10-13: "we need the technicians to sign the maintenance visits once
 	they complete it so the printed form has that." Required on the move into review only."""
 
 	def setUp(self):
@@ -604,7 +604,7 @@ class TestTheTechnicianSigns(unittest.TestCase):
 
 
 class TestVisitsFromBeforeSignatures(unittest.TestCase):
-	"""v1.614.0. Noah: "exemption is fine": a visit done before signatures existed (v1.610.0,
+	"""v1.614.0. The operations manager: "exemption is fine": a visit done before signatures existed (v1.610.0,
 	2026-10-13) goes for review without one. A blank scheduler draft does not: thirteen of them,
 	0% complete and undated, were sent for review in one bulk Request Review on 2026-10-13, and
 	the move would have dated them today and, on approval, rolled their contracts forward."""

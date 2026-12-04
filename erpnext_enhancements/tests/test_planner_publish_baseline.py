@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """P3 of the Planner UX redesign: per-project schedule state, baseline, shared drafts and the
-"Notify crew?" answer (``docs/planner-ux-redesign.md`` §4.8; Noah's D5, D8 and D11, 2026-10-21).
+"Notify crew?" answer (``docs/planner-ux-redesign.md`` §4.8; the operations manager's D5, D8 and D11, 2026-10-21).
 
 What this pins, because each of them fails quietly:
 
@@ -714,7 +714,7 @@ class TestFixtures(unittest.TestCase):
 		self.assertEqual((status["options"], status["default"]), ("Draft\nPublished", "Draft"))
 
 	def test_the_planner_schedule_section_is_hidden_on_the_project_form(self):
-		# Noah, 2026-10-22: "hide the planner schedule from the form view of Projects". The whole
+		# The operations manager, 2026-10-22: "hide the planner schedule from the form view of Projects". The whole
 		# section goes (status, published on, baseline set on) -- hiding the Section Break hides
 		# what it holds -- but the fields stay: the planner reads and writes them straight from the
 		# database, and a hidden field still takes its default on a new Project.

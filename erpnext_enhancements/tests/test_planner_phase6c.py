@@ -717,7 +717,7 @@ class TestPages(unittest.TestCase):
 			self.assertNotIn("setTimeout(() => this.p6c_arm", block)
 			# Taken before the quick looks and the card's own click see it.
 			self.assertIn('document.addEventListener("click", (e) => this.p6c_tap_click(e), true);', block)
-			# Off unless this device turned it on: a tap opens the record since v1.753.0 (Noah,
+			# Off unless this device turned it on: a tap opens the record since v1.753.0 (the operations manager,
 			# 2026-10-27), so a touch screen no longer starts in Tap to move.
 			self.assertNotIn('matchMedia("(pointer: coarse)")', block)
 			self.assertIn('"") === "1";', _obj_method(block, "p6c_tap_default"))
@@ -1398,7 +1398,7 @@ class TestUnderNode(unittest.TestCase):
 
 	def test_a_bare_route_is_replaced_by_the_saved_view_once(self):
 		pp = self.out["pp"]
-		# P8 (Noah, 2026-10-21): the Project Planner's tab is the DEVICE's (scripts/test_planner_today.js),
+		# P8 (the operations manager, 2026-10-21): the Project Planner's tab is the DEVICE's (scripts/test_planner_today.js),
 		# so an old row's saved view no longer replaces the bare route. Its filters and colors still do.
 		self.assertIs(pp["bare_taken"], False)
 		self.assertEqual(pp["bare_calls"], [])

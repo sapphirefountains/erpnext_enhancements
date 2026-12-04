@@ -3,7 +3,7 @@
 
 """Planner Phase 6A (TASK-2026-02467): quick looks and polish on both planners, and the planner kit.
 
-Noah, 2026-10-09: "click the Technicians name or something and see what their specific schedule is in
+The operations manager, 2026-10-09: "click the Technicians name or something and see what their specific schedule is in
 a pop up or something so as not to lose context overall." What this pins, because each part fails
 quietly:
 
@@ -1106,7 +1106,7 @@ class TestPages(unittest.TestCase):
 		self.assertIn("Object.assign(MaintenancePlanner.prototype, MP6A_METHODS);", self.mp)
 
 	def test_every_name_opens_the_person(self):
-		# Since 2026-10-27 (Noah: a tap opens the record) a name opens the person's Employee record through
+		# Since 2026-10-27 (the operations manager: a tap opens the record) a name opens the person's Employee record through
 		# ppr_open_person / mpr_open_person, which fall back to this person peek when there is no record to
 		# open; the peek itself is "See their week" on the name's menu. tests/test_planner_tap_opens.py has
 		# the rest.

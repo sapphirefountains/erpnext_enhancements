@@ -429,7 +429,7 @@ class TestWhenItSends(unittest.TestCase):
 
 
 class TestWhoReviewsIsASetting(unittest.TestCase):
-	"""ERPNext Enhancements Settings → Visit Review Emails (Noah: "service_repair should be a
+	"""ERPNext Enhancements Settings → Visit Review Emails (the operations manager: "service_repair should be a
 	setting we can change which emails it goes to")."""
 
 	def setUp(self):

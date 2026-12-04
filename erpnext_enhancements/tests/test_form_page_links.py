@@ -19,7 +19,7 @@ Each form opens the page that works on the same record, in the right state:
   (``/desk/visit-review/<visit>``), and the toolbar opens the Maintenance Planner's week for the
   day shown.
 
-Every link is a route, so it is a history entry and Back returns to where it was pressed (Noah's
+Every link is a route, so it is a history entry and Back returns to where it was pressed (the operations manager's
 rule), and is shown only to those whose roles open the target page (``frappe.boot.page_info``).
 None is an ``/app/`` link.
 

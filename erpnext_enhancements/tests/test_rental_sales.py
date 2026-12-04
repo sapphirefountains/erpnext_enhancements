@@ -11,7 +11,7 @@ The ones that matter most:
 * :meth:`TestSigning.test_confirming_can_never_undo_a_signature` — the hook runs inside the
   signer's transaction on /contract-sign. A raise there would roll back the customer's signature
   because the fountains had been taken meanwhile.
-* :meth:`TestInvoices.test_drafting_never_posts` — Noah's call: nothing reaches the books until a
+* :meth:`TestInvoices.test_drafting_never_posts` — the operations manager's call: nothing reaches the books until a
   person presses Submit & Send.
 * :meth:`TestInvoices.test_tax_is_the_settings_template_or_nothing` — ERPNext's party defaults
   would otherwise put a tax on rental invoices while the Utah decision (OD-2) is open.

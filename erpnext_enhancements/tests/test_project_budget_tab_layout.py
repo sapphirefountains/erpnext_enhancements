@@ -64,7 +64,7 @@ BUDGET_SECTIONS = (
 #: Sections that sit after the visible ones on the Budget tab. Each is hidden or holds nothing.
 HIDDEN_TAIL = ("custom_section_break_kyvkd", "accounting_section", "project_details", "margin")
 
-#: Noah's answers: hidden, never deleted (Custom Fields and standard fields alike).
+#: The operations manager's answers: hidden, never deleted (Custom Fields and standard fields alike).
 HIDDEN_TABS = ("overview_tab", "tasks_tab", "budgets_tab")
 
 #: Every field in ERPNext v16.60.0's ``projects/doctype/project/project.json``, in its own order

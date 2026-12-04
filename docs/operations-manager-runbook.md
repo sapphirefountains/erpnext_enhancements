@@ -1,4 +1,4 @@
-# The the operations manager runbook — what only you can do
+# The operations manager runbook — what only you can do
 
 **Written 2026-08-14**, after reconciling all 149 open task records on PRJ-00580 and PRJ-00755
 against the actual code on `main` in both repositories. **Re-reconciled 2026-08-15** across the

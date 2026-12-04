@@ -54,7 +54,7 @@ MODULE = "erpnext_enhancements.crm_enhancements.page.opportunity_board.opportuni
 TODAY = "2026-10-13"
 THRESHOLDS = {"amber": 7, "red": 14}
 
-# v1.688.0: the order get_board sends (Noah, 2026-10-14: "Put Lost last and On Hold second to last").
+# v1.688.0: the order get_board sends (the operations manager, 2026-10-14: "Put Lost last and On Hold second to last").
 STAGES = [
 	{"label": "Qualification", "kind": "open"},
 	{"label": "Needs Analysis", "kind": "open"},
@@ -342,7 +342,7 @@ class TestTheBoardUnderNode(unittest.TestCase):
 				("negotiation-review", "open"),
 				# An open status the options no longer list gets its own column, after the open stages.
 				("replied", "other"),
-				# v1.688.0, Noah: "Put Lost last and On Hold second to last."
+				# v1.688.0, the operations manager: "Put Lost last and On Hold second to last."
 				("closed-won", "close"),
 				("on-hold", "parked"),
 				("lost", "close"),
@@ -1453,7 +1453,7 @@ class TestThePage(unittest.TestCase):
 
 
 class TestTheColumnsLayout(unittest.TestCase):
-	"""v1.688.0. Noah, 2026-10-14: "Make the Kanban columns uniform width, and scroll horizontally if
+	"""v1.688.0. The operations manager, 2026-10-14: "Make the Kanban columns uniform width, and scroll horizontally if
 	not all columns fit on the page", and the page ran as long as its longest column (3,989px)."""
 
 	def test_every_column_is_the_same_width(self):

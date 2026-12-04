@@ -1,6 +1,6 @@
 """Bench-free pytest suite: a public fountain-move submission that matches an existing party waits for staff.
 
-Noah, 2026-11-19: when a request from the public form matches an existing customer (by email or
+The operations manager, 2026-11-19: when a request from the public form matches an existing customer (by email or
 phone), the request is saved on its own and marked as a possible match; a staff member confirms
 before it joins the customer's record, and nothing the visitor typed changes an existing Customer,
 Contact or Address. A public request that matches nobody, and a request staff started themselves

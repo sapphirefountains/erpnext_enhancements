@@ -1,6 +1,6 @@
 """P12 of the planner UX redesign: the first-visit tour and "?" for the new tabs.
 
-Noah, 2026-10-21: "When we are close to finishing, I'd like a brief and simple tutorial on the planner
+The operations manager, 2026-10-21: "When we are close to finishing, I'd like a brief and simple tutorial on the planner
 for every first time visitor." ``docs/planner-ux-redesign.md`` section 7, P12: "?" sections for the new
 tabs, first-run tips, README sections for both modules, the doc marked as built.
 

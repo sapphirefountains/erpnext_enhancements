@@ -1178,7 +1178,7 @@ class FakeTask(Row):
 
 
 class TestDoneCompletesTheTask(unittest.TestCase):
-	"""Noah, 2026-10-20: Done on a Task completes it, dated today, by whoever pressed Done; a Task
+	"""The operations manager, 2026-10-20: Done on a Task completes it, dated today, by whoever pressed Done; a Task
 	ERPNext will not complete yet refuses the Done before anything changes."""
 
 	def setUp(self):
@@ -1431,7 +1431,7 @@ class TestPhaseThreeWiring(unittest.TestCase):
 
 # ---------------------------------------------------------------------------
 # v1.739.0: every link about an assignment opens that assignment, and the ToDo form leads with it
-# (Noah, 2026-10-23: "link to the ToDo and or Task that is specifically that ToDo or Task, and not
+# (the operations manager, 2026-10-23: "link to the ToDo and or Task that is specifically that ToDo or Task, and not
 # the My Work homepage by default"; a Task or a visit opens the record, anything else its ToDo).
 
 

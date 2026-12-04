@@ -19,7 +19,7 @@ On most sites the two roles already exist when this runs. v16 model sync calls
 names, with ``desk_access = 1``. This patch is what the Knowledge Base relies on rather than that
 side effect, and it states the ``desk_access`` requirement in one place.
 
-**The "KB Approvers" Role Profile.** The fourth approver, the AP/AR lead (approved by the CEO,
+**The "KB Approvers" Role Profile.** The fourth approver, the Finance & Accounting Manager (approved by the CEO,
 2026-09-25), has the Role Profile "Finance Team". On this site ``User.validate`` rebuilds a
 profiled user's ``roles`` from the union of their profiles on every save, so a role granted to her
 directly would be wiped on her next save. The only way to give her KB Approver is a profile that

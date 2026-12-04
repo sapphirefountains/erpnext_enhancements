@@ -6,8 +6,8 @@
 
 > **On acceptance (2026-09-25).** The operations manager chose the native build, so Frappe Wiki is dropped rather than
 > held as a fallback, and the purchasing agent's Phase 0 editor test no longer decides between the two: it decides
-> only whether the Markdown import (WI-080 PR 4a) is built. The fourth KB Approver is the AP/AR lead,
-> approved by the CEO; because the AP/AR lead holds a Role Profile, the role arrives through a one-role
+> only whether the Markdown import (WI-080 PR 4a) is built. The fourth KB Approver is the Finance & Accounting Manager,
+> approved by the CEO; because the Finance & Accounting Manager holds a Role Profile, the role arrives through a one-role
 > "KB Approvers" profile. The text below was edited where those facts appear (the roles bullet in §2,
 > the Quill consequence, the follow-ups and the revisit list) and is otherwise as proposed.
 
@@ -222,7 +222,7 @@ The rules that hold at every tier:
 
 **Follow-ups**
 - Exclude `run_python_code` cards from batch approval, as an amendment to ADR 0014.
-- ~~Name a 4th KB Approver.~~ Done 2026-09-25: the AP/AR lead, approved by the CEO, through the "KB Approvers" Role Profile.
+- ~~Name a 4th KB Approver.~~ Done 2026-09-25: the Finance & Accounting Manager, approved by the CEO, through the "KB Approvers" Role Profile.
 - Add "grant or revoke KB roles as Administrator" to the Restricted Drive runbook. The runbook does not exist yet, so the step is tracked as ERPNext task TASK-2026-02297 ("Continuity 3: write the restricted-access runbook") on PRJ-00580.
 - Regenerate the Triton agent snapshot and run `deploy_agents` after the tools ship.
 - Build the markdown import if the purchasing agent's export test shows that images arrive embedded and tables survive; skip it if they break.

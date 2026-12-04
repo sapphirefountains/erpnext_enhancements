@@ -1,4 +1,4 @@
-"""Two things Noah had taken off the Project form (v1.716.2, 2026-10-22).
+"""Two things the operations manager had taken off the Project form (v1.716.2, 2026-10-22).
 
 * "Production tracking section in the project doctype needs to be hidden as well": the
   ``Production Tracking`` Section Break (``custom_production_section``) is ``hidden: 1``. Hiding a

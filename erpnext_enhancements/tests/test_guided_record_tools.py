@@ -1,6 +1,6 @@
 """Bench-free tests for the guided page's record tools (v1.686.0).
 
-Noah, 2026-10-14: "We shouldn't have lost any fidelity or information on any of the UI/UX changes."
+The operations manager, 2026-10-14: "We shouldn't have lost any fidelity or information on any of the UI/UX changes."
 The guided page (and the board's side panel, which runs the same editor) replaced the Desk form and
 with it the form's sidebar, timeline, dashboard and toolbar. ``public/js/form_kit/ui/record_tools.js``
 brings them back for any saved record of any guided DocType; its decisions are the pure module
@@ -751,7 +751,7 @@ class TestTheShellsAndTheEditor(unittest.TestCase):
 
 
 class TestEveryGuidedDocType(unittest.TestCase):
-	"""Noah, 2026-10-14: "now and in the future": decided by meta, permissions and values."""
+	"""The operations manager, 2026-10-14: "now and in the future": decided by meta, permissions and values."""
 
 	def test_the_tools_never_single_out_a_doctype(self):
 		code = _code(UI_JS)
@@ -1138,7 +1138,7 @@ class TestReplyFollowsTheRecord(unittest.TestCase):
 
 
 # v1.748.0: on the guided page the record's files are listed twice, in the files section under the steps
-# (v1.711.0) and in the tools' Attachments group in the side column. Noah, 2026-10-27: "I expect the
+# (v1.711.0) and in the tools' Attachments group in the side column. The operations manager, 2026-10-27: "I expect the
 # attachments in the right-hand column on the guided page." The real RecordTools runs here, mount to
 # render, against a small stand-in for jQuery and the DOM (enough of both for what the files code calls)
 # and a stand-in server, so an attach, a remove, a drop and a reload are each followed into both lists.

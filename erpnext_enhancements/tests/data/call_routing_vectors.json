@@ -18,9 +18,9 @@
   ],
 
   "e164": [
-    { "in": "7025214969", "out": "+17025214969", "why": "how production actually stores Employee.cell_number" },
-    { "in": "+1 (702) 521-4969", "out": "+17025214969", "why": "punctuation and spaces" },
-    { "in": "17025214969", "out": "+17025214969", "why": "already carries the country code" },
+    { "in": "7025550112", "out": "+17025550112", "why": "how production actually stores Employee.cell_number" },
+    { "in": "+1 (702) 555-0112", "out": "+17025550112", "why": "punctuation and spaces" },
+    { "in": "17025550112", "out": "+17025550112", "why": "already carries the country code" },
     { "in": "+442071838750", "out": "+442071838750", "why": "an explicit + is trusted, not re-homed to the US" },
     { "in": "555", "out": "", "why": "too short to dial — dropped rather than guessed at" },
     { "in": "", "out": "", "why": "empty" },
@@ -42,13 +42,13 @@
     "schema_version": 1,
     "paused": false,
     "timezone": "America/Denver",
-    "default_forward_number": "+17025214969",
+    "default_forward_number": "+17025550112",
     "default_ring_seconds": 30,
     "voicemail_message": "",
     "holidays": ["2026-11-26"],
     "rules": [
       {
-        "name": "Service to Rich",
+        "name": "Service to the service lead",
         "priority": 10,
         "intent": "Service",
         "caller_scope": "Any caller",
@@ -91,7 +91,7 @@
         "ring_seconds": 0,
         "also_ring_softphones": false,
         "targets": [
-          { "type": "number", "value": "+17025214969", "label": "Blake Moore" },
+          { "type": "number", "value": "+17025550112", "label": "Blake Moore" },
           { "type": "client", "value": "erpnext_blake_moore_sapphirefountains_com", "label": "blake.moore@sapphirefountains.com" }
         ]
       },
@@ -118,7 +118,7 @@
       "name": "weekday business hours, Service selected",
       "facts": { "weekday": 1, "minutes": 600, "intent": "Service", "from_number": "+13035550000", "known_caller": false, "is_holiday": false },
       "expect": {
-        "rule": "Service to Rich",
+        "rule": "Service to the service lead",
         "voicemail": false,
         "numbers": ["+18015550111"],
         "clients": [],
@@ -134,7 +134,7 @@
       "expect": {
         "rule": null,
         "voicemail": false,
-        "numbers": ["+17025214969"],
+        "numbers": ["+17025550112"],
         "clients": [],
         "include_softphones": true,
         "account_manager": true,
@@ -146,7 +146,7 @@
       "name": "weekday evening falls to after hours",
       "facts": { "weekday": 1, "minutes": 1140, "intent": "Service", "from_number": "+13035550000", "known_caller": false, "is_holiday": false },
       "expect": { "rule": "After hours", "voicemail": true, "numbers": [], "clients": [], "include_softphones": false, "account_manager": false },
-      "why": "19:00 is outside the 08:00-17:00 window, so Service to Rich is passed over"
+      "why": "19:00 is outside the 08:00-17:00 window, so Service to the service lead is passed over"
     },
     {
       "name": "the after-hours window wraps past midnight",
@@ -160,7 +160,7 @@
       "expect": {
         "rule": "Weekend on-call",
         "voicemail": false,
-        "numbers": ["+17025214969"],
+        "numbers": ["+17025550112"],
         "clients": ["erpnext_blake_moore_sapphirefountains_com"],
         "include_softphones": false,
         "account_manager": false,
@@ -188,7 +188,7 @@
       "expect": {
         "rule": null,
         "voicemail": false,
-        "numbers": ["+17025214969"],
+        "numbers": ["+17025550112"],
         "clients": [],
         "include_softphones": true,
         "account_manager": true,
@@ -202,7 +202,7 @@
         "schema_version": 1,
         "paused": false,
         "timezone": "America/Denver",
-        "default_forward_number": "+17025214969",
+        "default_forward_number": "+17025550112",
         "default_ring_seconds": 30,
         "holidays": [],
         "rules": [
@@ -224,7 +224,7 @@
         ]
       },
       "facts": { "weekday": 1, "minutes": 600, "intent": "General", "from_number": "+13035550000", "known_caller": false, "is_holiday": false },
-      "expect": { "rule": null, "voicemail": false, "numbers": ["+17025214969"], "clients": [], "include_softphones": true, "account_manager": true }
+      "expect": { "rule": null, "voicemail": false, "numbers": ["+17025550112"], "clients": [], "include_softphones": true, "account_manager": true }
     },
     {
       "name": "custom days are parsed from free text",
@@ -294,7 +294,7 @@
         "schema_version": 1,
         "paused": false,
         "timezone": "America/Denver",
-        "default_forward_number": "+17025214969",
+        "default_forward_number": "+17025550112",
         "default_ring_seconds": 30,
         "holidays": [],
         "rules": [
@@ -316,7 +316,7 @@
         ]
       },
       "facts": { "weekday": 1, "minutes": 600, "intent": "General", "from_number": "", "known_caller": false, "is_holiday": false },
-      "expect": { "rule": null, "voicemail": false, "numbers": ["+17025214969"], "clients": [], "include_softphones": true, "account_manager": true },
+      "expect": { "rule": null, "voicemail": false, "numbers": ["+17025550112"], "clients": [], "include_softphones": true, "account_manager": true },
       "why": "every Employee target was dropped at compile time for having no cell number — a live risk, since only 2 of 20 records had one"
     },
     {
@@ -325,7 +325,7 @@
         "schema_version": 1,
         "paused": false,
         "timezone": "America/Denver",
-        "default_forward_number": "+17025214969",
+        "default_forward_number": "+17025550112",
         "default_ring_seconds": 30,
         "holidays": [],
         "rules": [
@@ -356,7 +356,7 @@
         "schema_version": 1,
         "paused": true,
         "timezone": "America/Denver",
-        "default_forward_number": "+17025214969",
+        "default_forward_number": "+17025550112",
         "default_ring_seconds": 30,
         "holidays": [],
         "rules": [
@@ -378,14 +378,14 @@
         ]
       },
       "facts": { "weekday": 1, "minutes": 600, "intent": "General", "from_number": "", "known_caller": false, "is_holiday": false },
-      "expect": { "rule": null, "voicemail": false, "numbers": ["+17025214969"], "clients": [], "include_softphones": true, "account_manager": true }
+      "expect": { "rule": null, "voicemail": false, "numbers": ["+17025550112"], "clients": [], "include_softphones": true, "account_manager": true }
     },
     {
       "name": "a payload from a newer ERPNext is refused rather than half-read",
       "routing": {
         "schema_version": 99,
         "paused": false,
-        "default_forward_number": "+17025214969",
+        "default_forward_number": "+17025550112",
         "default_ring_seconds": 30,
         "rules": [
           {
@@ -400,14 +400,14 @@
         ]
       },
       "facts": { "weekday": 1, "minutes": 600, "intent": "General", "from_number": "", "known_caller": false, "is_holiday": false },
-      "expect": { "rule": null, "voicemail": false, "numbers": ["+17025214969"], "clients": [], "include_softphones": true, "account_manager": true },
+      "expect": { "rule": null, "voicemail": false, "numbers": ["+17025550112"], "clients": [], "include_softphones": true, "account_manager": true },
       "why": "the deploys are independent, so either side can be newer"
     },
     {
       "name": "garbage fails open",
-      "routing": { "schema_version": 1, "paused": false, "default_forward_number": "+17025214969", "default_ring_seconds": 30, "rules": "not a list" },
+      "routing": { "schema_version": 1, "paused": false, "default_forward_number": "+17025550112", "default_ring_seconds": 30, "rules": "not a list" },
       "facts": { "weekday": 1, "minutes": 600, "intent": "General", "from_number": "", "known_caller": false, "is_holiday": false },
-      "expect": { "rule": null, "voicemail": false, "numbers": ["+17025214969"], "clients": [], "include_softphones": true, "account_manager": true },
+      "expect": { "rule": null, "voicemail": false, "numbers": ["+17025550112"], "clients": [], "include_softphones": true, "account_manager": true },
       "why": "a configuration mistake must never route every caller to voicemail"
     }
   ]

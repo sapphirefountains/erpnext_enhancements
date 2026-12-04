@@ -589,7 +589,7 @@ class StartupRealipBlockTests(unittest.TestCase):
 		self.assertIn('unknown log format "xffprobe"', logged[0][1])
 
 	def test_with_the_probe_retired_the_repo_file_goes_in(self):
-		# Noah's step 1 (probe line gone, the hand-written copy still in place), then a boot.
+		# The operations manager's step 1 (probe line gone, the hand-written copy still in place), then a boot.
 		self.installed.write_text(HAND_WRITTEN)
 		self.frappe_block(probe=False)
 		out = self.boot()
@@ -646,7 +646,7 @@ class StartupRealipBlockTests(unittest.TestCase):
 		self.assertEqual((again.returncode, again.stdout), (0, ""))
 
 	def test_the_runbooks_sed_removes_exactly_the_probe(self):
-		# The one command Noah runs on prod's server block. Taken from the runbook, so the
+		# The one command the operations manager runs on prod's server block. Taken from the runbook, so the
 		# two cannot drift, and run with the same GNU sed the VM has.
 		lines = [line for line in RUNBOOK.read_text(encoding="utf-8").splitlines() if "sed -i '" in line]
 		self.assertTrue(lines, "no sed -i line in the runbook")

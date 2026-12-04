@@ -6,7 +6,7 @@
 When a technician finishes a visit in the Visit Wizard, or presses Request Review on the
 desk form, the record moves from Draft to Pending Review. It then waits for a Maintenance
 Reviewer to approve it before it is billed. The operations manager, 2026-10-12: send that review to
-``service_repair@`` for the AP/AR lead to check, and to the technician who filled the form out, "so
+``service_repair@`` for the Finance & Accounting Manager to check, and to the technician who filled the form out, "so
 they have a copy of all their answers and such, like a digest".
 
 **Two emails, one body.** The review list gets it as "ready for review": ERPNext
@@ -273,7 +273,7 @@ def build_context(doc):
 		if cint(row.get("out_of_range")) and flt(row.get("reading_value"))
 	]
 	unanswered = _unanswered(doc, labels)
-	# Left not done with nothing said about why (v1.598.0, the AP/AR lead: "why wasn't it?"). A required
+	# Left not done with nothing said about why (v1.598.0, the Finance & Accounting Manager: "why wasn't it?"). A required
 	# task is already in ``unanswered``, so it is not named twice.
 	unexplained = [
 		_tagged(doc, row, labels, row.get("task"))

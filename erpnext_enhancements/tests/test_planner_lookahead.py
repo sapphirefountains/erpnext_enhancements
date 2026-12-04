@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """P5 of the Planner UX redesign: the Lookahead's server side (``api/planner_lookahead.py``,
-``docs/planner-ux-redesign.md`` §4.2; Noah's D2, 2026-10-21).
+``docs/planner-ux-redesign.md`` §4.2; the operations manager's D2, 2026-10-21).
 
 What this pins:
 

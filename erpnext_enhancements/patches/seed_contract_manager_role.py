@@ -1,6 +1,6 @@
 """Seed the "Contract Manager" role and its one-role profile (v1.615.0).
 
-The operations manager, 2026-10-13: "make a Contract Manager role for sales, the AP/AR lead, the CEO and me" (and the project manager). Issuing a
+The operations manager, 2026-10-13: "make a Contract Manager role for sales, the Finance & Accounting Manager, the CEO and me" (and the project manager). Issuing a
 contract, taking or sending for its signature, cancelling or amending it, and editing a Contract
 Template's wording are the Contract Manager's (with System Manager); building and saving drafts stays
 open to Projects Manager, Sales Manager and Sales User. See the Project Contract, Contract Template and

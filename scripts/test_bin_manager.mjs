@@ -11,7 +11,7 @@
  * frappe.route_options, and on_page_show runs. A browser Back or Forward lands on an entry and does
  * the same. Dialogs never touch history: the router closes an open one on a route change.
  *
- * Noah's rule: every screen is its own history entry; dialogs and state panels are not.
+ * The operations manager's rule: every screen is its own history entry; dialogs and state panels are not.
  *
  * Since v1.812.0 the page has four tabs (Bins, By project, Job sites, Problems), each a route and so
  * an entry, and the picker has filters, which are NOT entries: they are written into the picker's own

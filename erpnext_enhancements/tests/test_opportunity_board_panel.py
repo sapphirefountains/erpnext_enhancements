@@ -932,7 +932,7 @@ class TestTheBulkEndpoint(unittest.TestCase):
 
 	def test_get_board_says_what_each_closing_stage_needs(self):
 		closing = [s for s in self.mod._stages() if s["kind"] == "close"]
-		# v1.688.0: Closed Won before On Hold, Lost last (Noah, 2026-10-14).
+		# v1.688.0: Closed Won before On Hold, Lost last (the operations manager, 2026-10-14).
 		self.assertEqual(
 			closing,
 			[

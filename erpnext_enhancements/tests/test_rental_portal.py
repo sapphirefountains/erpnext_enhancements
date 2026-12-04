@@ -340,7 +340,7 @@ class TestPublicRequest(unittest.TestCase):
 		self.assertIn("for key, target in LEAD_FIELDS.items()", body)
 
 	def test_no_availability_is_exposed(self):
-		"""Noah, 2026-09-29: the fleet's schedule is not public."""
+		"""The operations manager, 2026-09-29: the fleet's schedule is not public."""
 		for path in (self.REQUESTS, APP / "www" / "rent_a_fountain.py", APP / "www" / "rent-a-fountain.html"):
 			text = path.read_text(encoding="utf-8")
 			for token in ("get_availability", "Asset Booking", "rental_availability"):

@@ -25,14 +25,14 @@ What now holds, oldest first:
 | 2026-11-25 (2) | Cancel the opening-balance entries. The posted history through 2026-12-31 **is** the opening position; WI-035 ties it to QBO's December close and books any residual as one JE that the outside CPA approves. An opening JE on top would double-count. | WI-032 / WI-033 **superseded**. |
 | 2026-11-25 (3) | Restore the TEST site from a fresh prod backup by Dec 2, for the finance UAT. | §2, WI-022. |
 | 2026-11-25 (4) | Post 2026 in three waves as QBO months lock, not in one run after the December close. Cost accepted: a QBO edit to a month already posted becomes a manual cancel-and-amend in ERPNext. | §3. |
-| 2026-11-25 (6) | The CEO approves vendor bills and payments, the operations manager backs him up, the AP/AR lead prepares only. | WI-044, §5, §6. |
+| 2026-11-25 (6) | The CEO approves vendor bills and payments, the operations manager backs him up, the Finance & Accounting Manager prepares only. | WI-044, §5, §6. |
 | 2026-11-25 (7) | If the outside CPA's tax matrix misses Dec 15, go live with manual tax: the three existing templates, picked by hand. | §5. |
 
 **Still open:**
 
 - **Clock-in (decision 5).** Whether the Time Kiosk (WI-021), labor costing (WI-016) and the QuickBooks Time subscription move off the go-live path is not decided. None of them is a books gate. The QuickBooks Time **guest webhook still dies at the cutover release** regardless (WI-046, review correction C10).
-- **2026 stock postings that QBO never saw.** ERPNext's 2026 GL already holds Purchase Receipt, Stock Entry and Stock Reconciliation postings with no QBO counterpart. WI-035 needs a call before Jan 22: book them in QBO's December close, reverse them in ERPNext, or accept them as a written variance. Owner: the outside CPA, with the AP/AR lead.
-- **2027 naming series** (WI-030): the AP/AR lead picks by Dec 18; must exist before the first 2027 document.
+- **2026 stock postings that QBO never saw.** ERPNext's 2026 GL already holds Purchase Receipt, Stock Entry and Stock Reconciliation postings with no QBO counterpart. WI-035 needs a call before Jan 22: book them in QBO's December close, reverse them in ERPNext, or accept them as a written variance. Owner: the outside CPA, with the Finance & Accounting Manager.
+- **2027 naming series** (WI-030): the Finance & Accounting Manager picks by Dec 18; must exist before the first 2027 document.
 
 ---
 
@@ -40,7 +40,7 @@ What now holds, oldest first:
 
 - **Every step = Owner + timestamp + verification.** No step is done until its machine check passes and the owner initials it.
 - **Machine check** = an exact SQL statement, a settings value, a named report that must render, or an HTTP response code. Copy it at execution time; do not paraphrase.
-- **Owners:** **The CEO** (Accounts Manager; approves bills and payments, chairs go/no-go). **The AP/AR lead** (Accounts User; preparer; checks each posting stage). **The operations manager** (implementation lead; runs the scripts; backs the CEO up as approver). **The outside CPA** (external CPA; signs the tie-out). **The purchasing agent** (purchasing). **The bookkeeper** (Record Matching queue triage; the AP/AR lead decides).
+- **Owners:** **The CEO** (Accounts Manager; approves bills and payments, chairs go/no-go). **The Finance & Accounting Manager** (Accounts User; preparer; checks each posting stage). **The operations manager** (implementation lead; runs the scripts; backs the CEO up as approver). **The outside CPA** (external CPA; signs the tie-out). **The purchasing agent** (purchasing). **The bookkeeper** (Record Matching queue triage; the Finance & Accounting Manager decides).
 - **`— SF`** on an account name is the ERPNext abbreviation for the single company, Sapphire Fountains.
 - **"QBO-linked draft"** = a draft whose name appears as `erpnext_name` on a `QuickBooks Sync Mapping` row with `deleted=0`. Only these are posted in the waves (§3.0).
 
@@ -52,21 +52,21 @@ What now holds, oldest first:
 |---|---|---|---|
 | by Mon Nov 30 | Decisions recorded; Task changes applied on PRJ-00739. | The operations manager | — |
 | Wed Dec 2 | TEST site restored from a prod backup and **isolated** (§2). | The operations manager | Finance UAT |
-| Fri Dec 4 | QBO closed and locked through **2026-09-30**, bank recs done (WI-003). WI-068 2026-window group-account lines = 0. Jan–Sep Record Matching queue cleared. | The AP/AR lead (the outside CPA reviews); the operations manager; the bookkeeper | Wave 1 |
-| Mon Dec 7 – Fri Dec 18 | Finance UAT on TEST (WI-022). | The AP/AR lead, the CEO | Dec 22 |
-| Tue Dec 8 – Wed Dec 9 | **Wave 1**: Jan–Sep 2026, plus pre-2026 leftovers (§3). | The operations manager; the AP/AR lead checks | Dec 11 |
+| Fri Dec 4 | QBO closed and locked through **2026-09-30**, bank recs done (WI-003). WI-068 2026-window group-account lines = 0. Jan–Sep Record Matching queue cleared. | The Finance & Accounting Manager (the outside CPA reviews); the operations manager; the bookkeeper | Wave 1 |
+| Mon Dec 7 – Fri Dec 18 | Finance UAT on TEST (WI-022). | The Finance & Accounting Manager, the CEO | Dec 22 |
+| Tue Dec 8 – Wed Dec 9 | **Wave 1**: Jan–Sep 2026, plus pre-2026 leftovers (§3). | The operations manager; the Finance & Accounting Manager checks | Dec 11 |
 | **Fri Dec 11** | **Hold-or-move check** (§4). | The operations manager, the CEO | Jan 1 or Feb 1 |
-| Wed Dec 16 | QBO closed and locked through **2026-11-30**. Oct–Nov queue cleared. | The AP/AR lead; the bookkeeper | Wave 2 |
-| Thu Dec 17 – Fri Dec 18 | **Wave 2**: Oct–Nov 2026. | The operations manager; the AP/AR lead checks | Dec 22 |
+| Wed Dec 16 | QBO closed and locked through **2026-11-30**. Oct–Nov queue cleared. | The Finance & Accounting Manager; the bookkeeper | Wave 2 |
+| Thu Dec 17 – Fri Dec 18 | **Wave 2**: Oct–Nov 2026. | The operations manager; the Finance & Accounting Manager checks | Dec 22 |
 | **Tue Dec 22** | **Go/no-go** (§5). | The CEO chairs | Go-live |
 | Mon Dec 28 – Thu Dec 31 | Cutover release and config replays (§6). | The operations manager | Go-live |
-| **Fri Jan 1** | **Go-live** (§7). QBO users reports-only except the AP/AR lead and the outside CPA; CDC sync stays on. | The operations manager | — |
-| Mon Jan 4 – Thu Jan 14 | Receipts for December invoices recorded **unapplied** (§7.5). | The AP/AR lead | Tie-out |
+| **Fri Jan 1** | **Go-live** (§7). QBO users reports-only except the Finance & Accounting Manager and the outside CPA; CDC sync stays on. | The operations manager | — |
+| Mon Jan 4 – Thu Jan 14 | Receipts for December invoices recorded **unapplied** (§7.5). | The Finance & Accounting Manager | Tie-out |
 | by Fri Jan 8 | Day-1 existence checks (§7.6). | Business owners | Two-week review |
-| Wed Jan 13 | December closed and locked in QBO. | The AP/AR lead (the outside CPA reviews) | Wave 3 |
-| Wed Jan 13 – Thu Jan 14 | **Wave 3**: December 2026. | The operations manager; the AP/AR lead checks | Tie-out |
-| Fri Jan 15 | WI-034 open POs re-keyed (only QBO POs missing from ERPNext). | The purchasing agent; the AP/AR lead | Tie-out |
-| Fri Jan 15 – Fri Jan 22 | **Tie-out** (WI-035): posted ledger at 2026-12-31 = QBO's December close; then freeze 2026-12-31 (§8.2). | The AP/AR lead; the outside CPA signs | Disconnect |
+| Wed Jan 13 | December closed and locked in QBO. | The Finance & Accounting Manager (the outside CPA reviews) | Wave 3 |
+| Wed Jan 13 – Thu Jan 14 | **Wave 3**: December 2026. | The operations manager; the Finance & Accounting Manager checks | Tie-out |
+| Fri Jan 15 | WI-034 open POs re-keyed (only QBO POs missing from ERPNext). | The purchasing agent; the Finance & Accounting Manager | Tie-out |
+| Fri Jan 15 – Fri Jan 22 | **Tie-out** (WI-035): posted ledger at 2026-12-31 = QBO's December close; then freeze 2026-12-31 (§8.2). | The Finance & Accounting Manager; the outside CPA signs | Disconnect |
 | **Fri Jan 29** | **Disconnect** (WI-045, §8.4). | The operations manager | — |
 
 ---
@@ -75,8 +75,8 @@ What now holds, oldest first:
 
 | # | Step | Owner | Machine check / evidence |
 |---|---|---|---|
-| 1.1 | Announce the calendar to every QBO user and to finance staff: the three lock dates; **no edit to a locked month**; QBO goes reports-only on Jan 1 except the AP/AR lead and the outside CPA; **nobody enters a 2027-dated transaction in QBO**, ever. Circulate the unapplied-receipt procedure (§7.5). | The operations manager | Email sent; acknowledgements recorded on TASK-2026-00944. |
-| 1.2 | Put the Dec 11 check and the Dec 22 go/no-go on the CEO's, the outside CPA's, the AP/AR lead's and the operations manager's calendars. | The operations manager | Invites accepted. |
+| 1.1 | Announce the calendar to every QBO user and to finance staff: the three lock dates; **no edit to a locked month**; QBO goes reports-only on Jan 1 except the Finance & Accounting Manager and the outside CPA; **nobody enters a 2027-dated transaction in QBO**, ever. Circulate the unapplied-receipt procedure (§7.5). | The operations manager | Email sent; acknowledgements recorded on TASK-2026-00944. |
+| 1.2 | Put the Dec 11 check and the Dec 22 go/no-go on the CEO's, the outside CPA's, the Finance & Accounting Manager's and the operations manager's calendars. | The operations manager | Invites accepted. |
 | 1.3 | **Backup capability** per [`backlog-gl-posting-runbook.md`](backlog-gl-posting-runbook.md) §1: encryption key escrowed off the VM, an off-box backup, test-restored. Then rehearse Wave 1 end to end on the refreshed local mirror and record its wall-clock and failure list. | The operations manager | Restored copy shows prod's draft counts; rehearsal failure list empty or every row explained on TASK-2026-01236. |
 | 1.4 | **No-merge windows.** A merge to `main` FLUSHDBs both redis instances and restarts the bench, destroying queued jobs mid-run. No `main` deploy during a wave (Dec 8–9, Dec 17–18, Jan 13–14) or between the cutover release and go-live, except the planned release itself (§6). | The operations manager | Deploy log shows no `main` merge inside a window. |
 | 1.5 | **WI-050**: `ERPNext Enhancements Settings.ai_write_gating_enabled = 1` (on in production since v1.525.0, patch `enable_ai_write_gate`, ADR 0016 §6; do not revert it). Confirm one AI write to a non-exempt doctype, for example a Note, yields an `AI Pending Action` instead of a mutation (Comment, ToDo, Sapphire Maintenance Template/Section, Serial No and Training Lesson are permanently exempt and would execute at once). For the bulk writes in Appendix A, the operations manager opens a time-boxed exemption window (**Exempt Until**) on the settings page rather than turning the gate off. | The operations manager | `tabSingles` `ai_write_gating_enabled=1`; one `AI Pending Action` row from the test write. |
@@ -99,7 +99,7 @@ TEST (`beta.erp.sapphirefountains.com`) is restored from a fresh prod backup for
 | 2.6 | **Plaid off:** native `Plaid Settings.enabled=0` and `automatic_sync=0`; `Plaid Banking Settings.plaid_enabled=0`. | The operations manager | All three read 0 on TEST. |
 | 2.7 | **Stripe off:** `Stripe Payments Settings.enabled=0`. The backup carries the Live keys, so a Sales Invoice submitted on TEST could charge a real card and a TEST payment link could take real money. If the UAT needs Stripe, enter Stripe **test-mode** keys and set `environment='Test'` first. | The operations manager | `enabled=0`, or `environment='Test'` with test keys. |
 | 2.8 | **Every other outbound integration off**: Drive folder provisioning (`Project Folder Google Drive Settings.create_customer_folders` / `create_opportunity_folders`), Google Calendar sync, SMS. Anything that writes to an outside system stays off unless the UAT needs it and points it at a test target. | The operations manager | Each setting read and recorded on the WI-022 Task. |
-| 2.9 | Only now: `bench --site <test-site> migrate` if TEST's code is ahead of the backup, start the workers, lift `maintenance_mode`. Keep `pause_scheduler`. Post the isolation record on TASK-2026-00915 (WI-022). | The operations manager | Migrate completes; comment posted; the AP/AR lead and the CEO can sign in. |
+| 2.9 | Only now: `bench --site <test-site> migrate` if TEST's code is ahead of the backup, start the workers, lift `maintenance_mode`. Keep `pause_scheduler`. Post the isolation record on TASK-2026-00915 (WI-022). | The operations manager | Migrate completes; comment posted; the Finance & Accounting Manager and the CEO can sign in. |
 
 ---
 
@@ -121,10 +121,10 @@ Replace `<start>` / `<end>` with the wave's dates (Wave 1's `<start>` is the ear
 
 | # | Check | Owner | Machine check |
 |---|---|---|---|
-| G1 | QBO closed and locked through `<end>`, bank recs done for the wave's months. | The AP/AR lead; the outside CPA reviews | Screenshot of the new QBO close date on TASK-2026-00896 (WI-003). |
-| G2 | Record Matching queue clear for transactions dated in the wave. | The bookkeeper; the AP/AR lead decides | The QuickBooks Record Matching page shows 0 Pending Review, 0 QuickBooks changed and 0 Conflict rows dated `<start>`–`<end>`, or each held row is listed on TASK-2026-01236 with the AP/AR lead's reason. |
+| G1 | QBO closed and locked through `<end>`, bank recs done for the wave's months. | The Finance & Accounting Manager; the outside CPA reviews | Screenshot of the new QBO close date on TASK-2026-00896 (WI-003). |
+| G2 | Record Matching queue clear for transactions dated in the wave. | The bookkeeper; the Finance & Accounting Manager decides | The QuickBooks Record Matching page shows 0 Pending Review, 0 QuickBooks changed and 0 Conflict rows dated `<start>`–`<end>`, or each held row is listed on TASK-2026-01236 with the Finance & Accounting Manager's reason. |
 | G3 | Population counted and recorded (QBO-linked drafts only). | The operations manager | For each of `Sales Invoice`, `Purchase Invoice`, `Payment Entry`, `Journal Entry`: ``SELECT COUNT(*) FROM `tab<doctype>` d WHERE d.docstatus=0 AND d.posting_date BETWEEN '<start>' AND '<end>' AND EXISTS (SELECT 1 FROM `tabQuickBooks Sync Mapping` m WHERE m.erpnext_doctype='<doctype>' AND m.erpnext_name=d.name AND m.deleted=0)``. Counts written on TASK-2026-01236. |
-| G4 | Drafts **not** linked to QBO in the wave's dates are listed, not posted. They were made natively in ERPNext; posting one that QBO also holds would count it twice. | The AP/AR lead | Same query with `NOT EXISTS`; each row decided by the AP/AR lead (post only if QBO has no matching transaction) and recorded. |
+| G4 | Drafts **not** linked to QBO in the wave's dates are listed, not posted. They were made natively in ERPNext; posting one that QBO also holds would count it twice. | The Finance & Accounting Manager | Same query with `NOT EXISTS`; each row decided by the Finance & Accounting Manager (post only if QBO has no matching transaction) and recorded. |
 | G5 | WI-068: no draft JE line in the wave names a group account. | The operations manager | ``SELECT COUNT(*) FROM `tabJournal Entry Account` a JOIN `tabJournal Entry` j ON j.name=a.parent JOIN `tabAccount` acc ON acc.name=a.account WHERE j.docstatus=0 AND j.posting_date BETWEEN '<start>' AND '<end>' AND acc.is_group=1`` = 0. |
 | G6 | **Autopay: zero customers enrolled.** Stripe is enabled and Live. `auto_charge_on_invoice_submit` skips only invoices older than `AUTO_CHARGE_MAX_AGE_DAYS` (365 days), and **every 2026 invoice is younger than that at its wave**, so submitting it would charge an enrolled customer's saved card. No Pending `Stripe Autopay Consent` is completed before §8.3. | The operations manager | `SELECT COUNT(*) FROM tabCustomer WHERE custom_stripe_autopay_enabled=1` = 0. |
 | G7 | Reminders that would email customers about newly posted invoices are off. | The operations manager | `SELECT value FROM tabSingles WHERE doctype='ERPNext Enhancements Settings' AND field='dunning_enabled'` → `0` or no row; finance-doctype Notifications re-checked inert ([`backlog-gl-posting-runbook.md`](backlog-gl-posting-runbook.md) §3, "Also"). |
@@ -132,11 +132,11 @@ Replace `<start>` / `<end>` with the wave's dates (Wave 1's `<start>` is the ear
 | G9 | Named backup taken immediately before the first submit and copied off-box. | The operations manager | Filename on TASK-2026-01236. |
 | G10 | Finance users told to pause entry for the run, and the no-merge window (§1.4) announced. | The operations manager | Message sent. |
 | G11 | Wave 1 only: the §1.3 rehearsal passed. | The operations manager | Rehearsal record on TASK-2026-01236. |
-| G12 | Every QBO-linked draft Sales Invoice in the wave (QuickBooks Invoices and Sales Receipts) totals what QuickBooks says. G2 cannot see this: a draft whose mapping is Clean is on no Record Matching list. On 2026-11-30, 39 Clean drafts (33 in Wave 1, 6 in Wave 2) totaled more than QuickBooks, because a QuickBooks line with no amount was priced at its item's list price before the v1.800.0 mapper fix. | The operations manager; the AP/AR lead checks | The **QuickBooks Invoice Total Check** report for `<start>`–`<end>`, Invoice Status *Draft*, *Only Totals That Differ* ticked: its *Keeping gate G12 red* figure is **0**, meaning no row whose *What to do* is "Refresh draft", "Edited in ERPNext since the last sync" or "QuickBooks' stored data has no total". Clear "Refresh draft" rows with the report's **Refresh Clean drafts** button (rebuilds each draft from the stored QuickBooks payload; drafts only), then run it again. An edited draft is fixed by hand, after checking the edit. A no-total row means the newest stored payload is sparse: resync that record before anything else, because a refresh would rebuild the draft from that payload. "Rounding: within a cent per line" is the mapper's own allowance and passes. Rows marked "Decide on the Record Matching page" belong to G2. Counts on TASK-2026-01236. |
+| G12 | Every QBO-linked draft Sales Invoice in the wave (QuickBooks Invoices and Sales Receipts) totals what QuickBooks says. G2 cannot see this: a draft whose mapping is Clean is on no Record Matching list. On 2026-11-30, 39 Clean drafts (33 in Wave 1, 6 in Wave 2) totaled more than QuickBooks, because a QuickBooks line with no amount was priced at its item's list price before the v1.800.0 mapper fix. | The operations manager; the Finance & Accounting Manager checks | The **QuickBooks Invoice Total Check** report for `<start>`–`<end>`, Invoice Status *Draft*, *Only Totals That Differ* ticked: its *Keeping gate G12 red* figure is **0**, meaning no row whose *What to do* is "Refresh draft", "Edited in ERPNext since the last sync" or "QuickBooks' stored data has no total". Clear "Refresh draft" rows with the report's **Refresh Clean drafts** button (rebuilds each draft from the stored QuickBooks payload; drafts only), then run it again. An edited draft is fixed by hand, after checking the edit. A no-total row means the newest stored payload is sparse: resync that record before anything else, because a refresh would rebuild the draft from that payload. "Rounding: within a cent per line" is the mapper's own allowance and passes. Rows marked "Decide on the Record Matching page" belong to G2. Counts on TASK-2026-01236. |
 
 ### 3.1 Run order — every wave
 
-The order and the submit loop are [`backlog-gl-posting-runbook.md`](backlog-gl-posting-runbook.md) §5, unchanged, restricted to the wave's dates and to QBO-linked drafts: an error-tolerant console loop that commits per document and records failures (not the Desk bulk action). **Stop after each stage. A non-empty failure list means a precondition was missed: do not continue.** The AP/AR lead checks each stage before the next starts.
+The order and the submit loop are [`backlog-gl-posting-runbook.md`](backlog-gl-posting-runbook.md) §5, unchanged, restricted to the wave's dates and to QBO-linked drafts: an error-tolerant console loop that commits per document and records failures (not the Desk bulk action). **Stop after each stage. A non-empty failure list means a precondition was missed: do not continue.** The Finance & Accounting Manager checks each stage before the next starts.
 
 | Stage | Action | Machine check |
 |---|---|---|
@@ -151,13 +151,13 @@ The order and the submit loop are [`backlog-gl-posting-runbook.md`](backlog-gl-p
 |---|---|---|---|
 | A1 | Nothing QBO-linked is left in draft in the wave's dates, except the rows held at G2. | The operations manager | G3 query returns 0 per doctype, or exactly the held rows. |
 | A2 | The GL balances for the wave's dates. | The operations manager | ``SELECT SUM(debit)-SUM(credit) FROM `tabGL Entry` WHERE is_cancelled=0 AND posting_date BETWEEN '<start>' AND '<end>'`` = 0. |
-| A3 | Tied to QBO at `<end>` (Waves 1 and 2; Wave 3's tie is WI-035). | The AP/AR lead | `compare_account_balances(as_of_date='<end>')`: 0 accounts in mismatched / qb_only / erp_only, or each listed with a reason. The 2026 stock postings (§0, still open) are an expected residual: list them, do not fix them per wave. |
+| A3 | Tied to QBO at `<end>` (Waves 1 and 2; Wave 3's tie is WI-035). | The Finance & Accounting Manager | `compare_account_balances(as_of_date='<end>')`: 0 accounts in mismatched / qb_only / erp_only, or each listed with a reason. The 2026 stock postings (§0, still open) are an expected residual: list them, do not fix them per wave. |
 | A4 | Fresh backup taken after the run, copied off-box before the on-box sweep. | The operations manager | Filename on TASK-2026-01236. |
 | A5 | Record of the wave on TASK-2026-01236: counts per stage, failures, held rows, backups. | The operations manager | Comment posted; finance users told they can resume. |
 
 ### 3.3 A QBO edit to a month already posted
 
-The cost decision 4 accepted. QBO's lock should make it rare. When QBO changes a transaction whose ERPNext copy is submitted, the sync never touches the posted document: it flags the mapping `Pending Review` and the Record Matching page lists it under *QuickBooks changed*. The AP/AR lead then cancels and amends the ERPNext document to match QBO, chooses **Keep ERPNext** on the Record Matching page, and logs it on TASK-2026-01236. Before each later wave and before the tie-out, the *QuickBooks changed* list holds no posted record.
+The cost decision 4 accepted. QBO's lock should make it rare. When QBO changes a transaction whose ERPNext copy is submitted, the sync never touches the posted document: it flags the mapping `Pending Review` and the Record Matching page lists it under *QuickBooks changed*. The Finance & Accounting Manager then cancels and amends the ERPNext document to match QBO, chooses **Keep ERPNext** on the Record Matching page, and logs it on TASK-2026-01236. Before each later wave and before the tie-out, the *QuickBooks changed* list holds no posted record.
 
 ---
 
@@ -165,9 +165,9 @@ The cost decision 4 accepted. QBO's lock should make it rare. When QBO changes a
 
 | Check | Owner | Evidence |
 |---|---|---|
-| QBO closed and locked through 2026-09-30, with bank recs. | The AP/AR lead | G1 screenshot. |
-| Wave 1 posted and tied to QBO at 2026-09-30. | The operations manager, the AP/AR lead | §3.2 A1–A3 green. |
-| Finance UAT running on TEST. | The AP/AR lead, the CEO | WI-022 tracker shows the AP and AR scripts started. |
+| QBO closed and locked through 2026-09-30, with bank recs. | The Finance & Accounting Manager | G1 screenshot. |
+| Wave 1 posted and tied to QBO at 2026-09-30. | The operations manager, the Finance & Accounting Manager | §3.2 A1–A3 green. |
+| Finance UAT running on TEST. | The Finance & Accounting Manager, the CEO | WI-022 tracker shows the AP and AR scripts started. |
 
 **All three green → hold Jan 1. Any miss → move to Feb 1** (§9.1). The CEO and the operations manager record the call on TASK-2026-00944 the same day.
 
@@ -177,12 +177,12 @@ The cost decision 4 accepted. QBO's lock should make it rare. When QBO changes a
 
 | Check | Owner | Evidence |
 |---|---|---|
-| Wave 2 posted and tied to QBO at 2026-11-30. | The operations manager, the AP/AR lead | §3.2 green for Wave 2. |
-| Finance UAT passed: ≥95% of scripts passed, zero open Sev-1. | The AP/AR lead | WI-022 tracker. |
-| Approver list per decision 6: the CEO approves bills and payments, the operations manager backs up, the AP/AR lead prepares only. The Accounts Manager list is confirmed with the CEO so that no preparer can approve their own work. On TEST a bill and a payment were approved by someone other than their creator, and self-approval failed. | The CEO, the operations manager | WI-044 Task comment. |
-| 2027 naming series chosen (WI-030). | The AP/AR lead | Series recorded on the WI-030 Task. |
-| Payroll Summary Journal Entry Template ready (WI-047). | The AP/AR lead | Template exists on TEST. |
-| Month-End Close dry run done (WI-049). | The AP/AR lead | Dry-run record. |
+| Wave 2 posted and tied to QBO at 2026-11-30. | The operations manager, the Finance & Accounting Manager | §3.2 green for Wave 2. |
+| Finance UAT passed: ≥95% of scripts passed, zero open Sev-1. | The Finance & Accounting Manager | WI-022 tracker. |
+| Approver list per decision 6: the CEO approves bills and payments, the operations manager backs up, the Finance & Accounting Manager prepares only. The Accounts Manager list is confirmed with the CEO so that no preparer can approve their own work. On TEST a bill and a payment were approved by someone other than their creator, and self-approval failed. | The CEO, the operations manager | WI-044 Task comment. |
+| 2027 naming series chosen (WI-030). | The Finance & Accounting Manager | Series recorded on the WI-030 Task. |
+| Payroll Summary Journal Entry Template ready (WI-047). | The Finance & Accounting Manager | Template exists on TEST. |
+| Month-End Close dry run done (WI-049). | The Finance & Accounting Manager | Dry-run record. |
 | Sales tax: the outside CPA's matrix landed, **or** go live with manual tax (decision 7). Not a no-go item. | The outside CPA; the operations manager chases | Matrix, or a note that the three templates are picked by hand. |
 | Explicit **GO**, signed by the CEO, the outside CPA and the operations manager. | The CEO | Minutes archived on TASK-2026-00944. |
 
@@ -197,8 +197,8 @@ One planned deploy inside the freeze window (§1.4), plus hand-applied config th
 | 6.1 | **WI-046** — the QuickBooks Time guest webhook dies at this release, whatever decision 5 settles. | The operations manager | `POST /api/method/erpnext_enhancements.quickbooks_time.api.qb_timesheet_webhook` returns 404/403 on prod; no `allow_guest=True` left in `erpnext_enhancements/quickbooks_time/`. |
 | 6.2 | QuickBooks Time vendor subscription: follows decision 5 (open). Cancel it, or record a signed rule-4 exception with an end date. | The operations manager | Cancellation, or a signed exception with its date, on the WI-046 Task. |
 | 6.3 | **WI-011** — the user / employee / role-profile matrix is live; Accounts Manager matches decision 6. | The operations manager | `SELECT COUNT(*) FROM tabUser WHERE enabled=1 AND user_type='System User' AND IFNULL(role_profile_name,'')=''` = 0 (or the documented direct-role users); the Accounts Manager holders match the list the CEO confirmed (§5), plus documented service accounts. |
-| 6.4 | **WI-018** — Finance Hub renders; `Workspace Manager` removed from the accountant. | The operations manager, the AP/AR lead | `"Workspace Manager" in frappe.get_roles(<accountant>)` is False; `tests/test_workspaces.py` passes. |
-| 6.5 | **WI-047** — `Payroll Summary — <frequency>` Journal Entry Template on prod (blank amounts). | The AP/AR lead | ``SELECT COUNT(*) FROM `tabJournal Entry Template` WHERE name LIKE 'Payroll Summary%'`` = 1; ``SELECT COUNT(*) FROM `tabSalary Slip` `` = 0 (rule 3). |
+| 6.4 | **WI-018** — Finance Hub renders; `Workspace Manager` removed from the accountant. | The operations manager, the Finance & Accounting Manager | `"Workspace Manager" in frappe.get_roles(<accountant>)` is False; `tests/test_workspaces.py` passes. |
+| 6.5 | **WI-047** — `Payroll Summary — <frequency>` Journal Entry Template on prod (blank amounts). | The Finance & Accounting Manager | ``SELECT COUNT(*) FROM `tabJournal Entry Template` WHERE name LIKE 'Payroll Summary%'`` = 1; ``SELECT COUNT(*) FROM `tabSalary Slip` `` = 0 (rule 3). |
 | 6.6 | **WI-030** — FY 2027 exists and is enabled; the 2027 naming series are set before the first 2027 document. FY 2025 and 2026 stay enabled (Wave 3 posts into 2026). Disabling FY 2008–2024 waits until no draft dated in them is left. | The operations manager | ``SELECT disabled FROM `tabFiscal Year` WHERE name='2027'`` = 0; the new prefixes appear in the doctypes' naming-series options. |
 | 6.7 | **WI-031** — every enabled Mode of Payment has a default account on the live chart. `Stripe` and `ACH` keep their names and accounts (Stripe settings reference them by name). | The operations manager | ``SELECT COUNT(*) FROM `tabMode of Payment` mp WHERE mp.enabled=1 AND NOT EXISTS (SELECT 1 FROM `tabMode of Payment Account` a WHERE a.parent=mp.name AND IFNULL(a.default_account,'')<>'')`` = 0. |
 | 6.8 | **WI-016** Activity Cost rates: costing, not the books; timing follows decision 5. Not a go-live gate. | — | — |
@@ -212,10 +212,10 @@ One planned deploy inside the freeze window (§1.4), plus hand-applied config th
 | # | Step | Owner | Machine check / evidence |
 |---|---|---|---|
 | 7.1 | ERPNext is the book of record for every transaction dated 2027-01-01 or later. | — | — |
-| 7.2 | Set every QBO user to **reports-only**, **except the AP/AR lead and the outside CPA**, who finish the December close. | The operations manager (Intuit admin) | Intuit user list screenshot on TASK-2026-00938 (WI-045); a spot-check user cannot create or edit. |
-| 7.3 | **QBO CDC sync stays on** through the December close: `sync_enabled=1`, hourly CDC. The AP/AR lead and the outside CPA's December entries must reach ERPNext as drafts for Wave 3. Nothing is switched off until §8.4. | The operations manager | Hourly `tabQuickBooks Sync Log` rows `Completed`. |
-| 7.4 | **No QBO-imported document dated 2027.** Anything dated 2027 belongs in ERPNext only, so a QBO import dated 2027 duplicates an ERPNext entry. Delete the ERPNext draft (never submit it) and have the AP/AR lead void it in QBO, or the next CDC run brings it back. Check daily in January. | The AP/AR lead, the operations manager | For each of `Sales Invoice`, `Purchase Invoice`, `Payment Entry`, `Journal Entry`: ``SELECT d.name FROM `tab<doctype>` d JOIN `tabQuickBooks Sync Mapping` m ON m.erpnext_doctype='<doctype>' AND m.erpnext_name=d.name AND m.deleted=0 WHERE d.posting_date>='2027-01-01'`` → 0 rows. |
-| 7.5 | **Unapplied receipts, Jan 4–14** (below). | The AP/AR lead | Below. |
+| 7.2 | Set every QBO user to **reports-only**, **except the Finance & Accounting Manager and the outside CPA**, who finish the December close. | The operations manager (Intuit admin) | Intuit user list screenshot on TASK-2026-00938 (WI-045); a spot-check user cannot create or edit. |
+| 7.3 | **QBO CDC sync stays on** through the December close: `sync_enabled=1`, hourly CDC. The Finance & Accounting Manager and the outside CPA's December entries must reach ERPNext as drafts for Wave 3. Nothing is switched off until §8.4. | The operations manager | Hourly `tabQuickBooks Sync Log` rows `Completed`. |
+| 7.4 | **No QBO-imported document dated 2027.** Anything dated 2027 belongs in ERPNext only, so a QBO import dated 2027 duplicates an ERPNext entry. Delete the ERPNext draft (never submit it) and have the Finance & Accounting Manager void it in QBO, or the next CDC run brings it back. Check daily in January. | The Finance & Accounting Manager, the operations manager | For each of `Sales Invoice`, `Purchase Invoice`, `Payment Entry`, `Journal Entry`: ``SELECT d.name FROM `tab<doctype>` d JOIN `tabQuickBooks Sync Mapping` m ON m.erpnext_doctype='<doctype>' AND m.erpnext_name=d.name AND m.deleted=0 WHERE d.posting_date>='2027-01-01'`` → 0 rows. |
+| 7.5 | **Unapplied receipts, Jan 4–14** (below). | The Finance & Accounting Manager | Below. |
 | 7.6 | Day-1 existence checks (below). | Business owners | Below. |
 | 7.7 | Week-1 support starts (§7.7 table). | The operations manager | Below. |
 
@@ -225,7 +225,7 @@ December invoices stay drafts in ERPNext until Wave 3 posts them on Jan 13–14,
 
 1. A payment received Jan 4–14 against a **December** invoice (or against any 2026 invoice held back from a wave) is recorded as an **unapplied Payment Entry**: party set, no invoice reference, posting date = the day it was received.
 2. Payments against invoices already posted in Waves 1–2 reference them as normal.
-3. After Wave 3, the AP/AR lead clears the unapplied entries against the December invoices with native **Payment Reconciliation**.
+3. After Wave 3, the Finance & Accounting Manager clears the unapplied entries against the December invoices with native **Payment Reconciliation**.
 4. Stripe autopay enrollment stays closed until the freeze (§8.3).
 
 Checks:
@@ -260,7 +260,7 @@ SELECT COUNT(*) FROM `tabJob Interval`   WHERE start_time                       
 
 ### 8.1 Wave 3 — Wed Jan 13 – Thu Jan 14
 
-QBO's December close locked by the AP/AR lead on Jan 13 (the outside CPA reviews), then Wave 3 exactly as §3, **including every gate line** (G6 autopay = 0 again). WI-034's open-PO list comes from the same close.
+QBO's December close locked by the Finance & Accounting Manager on Jan 13 (the outside CPA reviews), then Wave 3 exactly as §3, **including every gate line** (G6 autopay = 0 again). WI-034's open-PO list comes from the same close.
 
 ### 8.2 Tie-out — WI-035, Fri Jan 15 – Fri Jan 22
 
@@ -268,13 +268,13 @@ The posted ledger at 2026-12-31 equals QBO's December close. Run every compariso
 
 | # | Check | Owner | Machine check |
 |---|---|---|---|
-| T1 | Per-account comparison. | The AP/AR lead | `compare_account_balances(as_of_date='2026-12-31')`: 0 accounts in mismatched / qb_only / erp_only, or each residual has a written accepted-variance note. |
-| T2 | Trial Balance, AR aging, AP aging and every bank account at 2026-12-31 match QBO's December close package. | The AP/AR lead | Native Trial Balance, Accounts Receivable, Accounts Payable and General Ledger reports against the QBO reports, each pair archived. |
-| T3 | The 2026 stock postings QBO never saw are settled per the decision in §0. | The outside CPA, the AP/AR lead | Decision recorded; the residual follows it. |
-| T4 | Any remaining residual is booked as **one** Journal Entry dated 2026-12-31 that the outside CPA approves (decision 2). | The AP/AR lead; the outside CPA approves | At most one such JE, with the outside CPA's approval on its timeline. |
+| T1 | Per-account comparison. | The Finance & Accounting Manager | `compare_account_balances(as_of_date='2026-12-31')`: 0 accounts in mismatched / qb_only / erp_only, or each residual has a written accepted-variance note. |
+| T2 | Trial Balance, AR aging, AP aging and every bank account at 2026-12-31 match QBO's December close package. | The Finance & Accounting Manager | Native Trial Balance, Accounts Receivable, Accounts Payable and General Ledger reports against the QBO reports, each pair archived. |
+| T3 | The 2026 stock postings QBO never saw are settled per the decision in §0. | The outside CPA, the Finance & Accounting Manager | Decision recorded; the residual follows it. |
+| T4 | Any remaining residual is booked as **one** Journal Entry dated 2026-12-31 that the outside CPA approves (decision 2). | The Finance & Accounting Manager; the outside CPA approves | At most one such JE, with the outside CPA's approval on its timeline. |
 | T5 | No balance left on the Temporary account. | The operations manager | ``SELECT SUM(debit)-SUM(credit) FROM `tabGL Entry` WHERE is_cancelled=0 AND account IN (SELECT name FROM tabAccount WHERE account_type='Temporary')`` → 0, or NULL when no such account has entries. |
-| T6 | Unapplied January receipts reconciled (§7.5). | The AP/AR lead | §7.5 "after Wave 3" check. |
-| T7 | No posted record on the Record Matching page's *QuickBooks changed* list (§3.3). | The bookkeeper; the AP/AR lead | Page shows none. |
+| T6 | Unapplied January receipts reconciled (§7.5). | The Finance & Accounting Manager | §7.5 "after Wave 3" check. |
+| T7 | No posted record on the Record Matching page's *QuickBooks changed* list (§3.3). | The bookkeeper; the Finance & Accounting Manager | Page shows none. |
 | T8 | **Freeze 2026**: `Company.accounts_frozen_till_date = '2026-12-31'`, `role_allowed_for_frozen_entries = 'Accounts Manager'`. | The operations manager | `SELECT accounts_frozen_till_date, role_allowed_for_frozen_entries FROM tabCompany WHERE name='Sapphire Fountains'` → `2026-12-31`, `Accounts Manager`. |
 | T9 | The outside CPA's written sign-off archived. | The outside CPA | Sign-off on TASK-2026-00928. |
 
@@ -291,7 +291,7 @@ In this order, after T9:
 | D1 | One final CDC run lands clean, and no new 2026 draft arrived after the freeze. | The operations manager | Latest `tabQuickBooks Sync Log` row `Completed` with `failed_count=0`; no QBO-linked draft dated 2026. |
 | D2 | `QuickBooks Online Settings.sync_enabled = 0`. | The operations manager | `sync_enabled=0`. |
 | D3 | Delete the Intuit webhook subscription for `erp.sapphirefountains.com` in the Intuit developer portal (webhooks bypass `sync_enabled`). | The operations manager (Intuit admin) | Portal shows no active subscription. |
-| D4 | Every QBO user, the AP/AR lead and the outside CPA included, set to read-only. | The operations manager (Intuit admin) | Intuit user list. |
+| D4 | Every QBO user, the Finance & Accounting Manager and the outside CPA included, set to read-only. | The operations manager (Intuit admin) | Intuit user list. |
 | D5 | `erpnext_enhancements.quickbooks_online.core.api.disconnect`: revokes at Intuit, clears tokens and `realm_id`, sets `status='Not Connected'`. | The operations manager | `tabSingles`: `realm_id` empty, `sync_enabled=0`, `status='Not Connected'`. |
 | D6 | Neutralize residual Failed logs (WI-001 step 2); confirm `Accounting Intake Settings.qbo_writeback_enabled=0`. | The operations manager | ``SELECT COUNT(*) FROM `tabQuickBooks Sync Log` WHERE creation > '<D5 timestamp>'`` = 0 after 7 days; `QuickBooks Sync Mapping` / `Sync Log` / `Raw Payload` counts unchanged. The 3 hourly QBO hooks stay in `hooks.py`, inert, until WI-052. |
 

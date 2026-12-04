@@ -1,6 +1,6 @@
 """The planner toolbar redesign (v1.687.0) and toolbar v2 (P1 of the planner UX redesign).
 
-Noah picked the first from a mockup on 2026-10-14. Every phase had appended its own buttons to the
+The operations manager picked the first from a mockup on 2026-10-14. Every phase had appended its own buttons to the
 bar, which had grown into one long flat row; v1.687.0 folded them into four menus. On 2026-10-21 he
 approved the planner UX redesign ("Approve as is"), whose first PR (P1) folds those four into two for
 BOTH planners, so the bar is the same structure on every screen. It is still one bar, made shorter by:

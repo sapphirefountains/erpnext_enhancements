@@ -8,7 +8,7 @@ no per-role layer, so ``setup/dock_profiles.py`` writes the site's and each pers
 Two ways for that to go quietly wrong are pinned here. A profile naming an entry the rail does not
 hold is skipped without a word, so a typo in an entry would just be missing from somebody's dock.
 And a layer written whole replaces the rail, so writing over one a person arranged would throw
-their arrangement away (Noah, 2026-10-23: "Keep their own").
+their arrangement away (the operations manager, 2026-10-23: "Keep their own").
 
 Since v1.751.0 the field technicians' profile also decides their Desk home grid
 (``trim_home_grid``), and the rail and the grid must list the same eight things. Pinned here too,
@@ -378,11 +378,11 @@ class TheProfilesTest(unittest.TestCase):
 					self.assertIn(key, rail)
 
 	def test_the_site_default_is_what_noah_asked_for(self):
-		"""Noah, 2026-10-23: "Buying, Stock, Projects, Opportunities Kanban (CRM)"."""
+		"""The operations manager, 2026-10-23: "Buying, Stock, Projects, Opportunities Kanban (CRM)"."""
 		self.assertEqual(dp.SITE_DEFAULT[:4], (dp.BUYING, dp.STOCK, dp.PROJECTS, dp.OPPORTUNITIES))
 
 	def test_the_ceo_profile_is_what_noah_asked_for(self):
-		"""Noah, 2026-10-23: "Projects, Opportunities, CRM, Supplier, Accounts (Customer)"."""
+		"""The operations manager, 2026-10-23: "Projects, Opportunities, CRM, Supplier, Accounts (Customer)"."""
 		self.assertEqual(
 			dp.PROFILES["CEO"], (dp.PROJECTS, dp.OPPORTUNITIES, dp.CRM, dp.SUPPLIERS, dp.CUSTOMERS)
 		)
@@ -395,7 +395,7 @@ class TheProfilesTest(unittest.TestCase):
 		self.assertEqual(dp.profile_for("CEO", {"Executive"}), "CEO")
 
 	def test_sales_has_crm_selling_and_projects_but_not_buying(self):
-		"""Noah's example: Blake 'has CRM and maybe Selling and Projects, but he wouldn't need Buying'."""
+		"""The operations manager's example: Blake 'has CRM and maybe Selling and Projects, but he wouldn't need Buying'."""
 		sales = dp.PROFILES["Sales"]
 		for key in (dp.CRM, dp.SELLING, dp.PROJECTS, dp.OPPORTUNITIES):
 			self.assertIn(key, sales)
@@ -499,7 +499,7 @@ class SiteLayerTest(unittest.TestCase):
 		self.assertEqual(layer["modified_by"], "Administrator")
 
 	def test_the_patch_replaces_niks_hand_made_layer_once(self):
-		"""Prod, 2026-10-23 08:56: Buying, Stock, Projects, CRM, saved by Noah in Manage Dock."""
+		"""Prod, 2026-10-23 08:56: Buying, Stock, Projects, CRM, saved by the operations manager in Manage Dock."""
 		hand = [dp.BUYING, dp.STOCK, dp.PROJECTS, dp.CRM]
 		_arranged_by("", "norman.brandt@sapphirefountains.com", hand)
 		self.assertEqual(dp.write_site_layer(), "kept")
@@ -748,7 +748,7 @@ class UserSaveTest(unittest.TestCase):
 
 # --- the field technicians' home grid (v1.751.0) ----------------------------------------------
 
-# Noah, 2026-10-27, in his order, then the three he added: the rail's entry and the home grid's tile.
+# The operations manager, 2026-10-27, in his order, then the three he added: the rail's entry and the home grid's tile.
 NIKS_FIELD_TECH_DESK = [
 	(("Workspace", "Sapphire Maintenance"), "Sapphire Maintenance"),
 	(("Workspace", "Morning Briefing"), "Morning Briefing"),

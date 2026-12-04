@@ -6,7 +6,7 @@ Utilization report, and vehicle and equipment booking.
 
 What this pins, because each of them fails quietly:
 
-* **Customer jobs only** (Noah, 2026-10-09). A task counts when its project's type is Design,
+* **Customer jobs only** (the operations manager, 2026-10-09). A task counts when its project's type is Design,
   Build, Service, Events, Rent or Delivery, or the project has a Design/Build/Service/Events/
   Delivery value-stream row in either column; internal projects, a blank type with no stream and
   a task with no project are out, a rental crew task is always in. Every reader that lists tasks

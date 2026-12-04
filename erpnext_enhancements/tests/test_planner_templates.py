@@ -8,7 +8,7 @@ What this pins, because each part can fail quietly:
 * **The seed is DOC-0041, corrected.** Phases 100-700 only (800 is the maintenance contracts'), no
   "Merchanical", no second "Exterior Fountains", only the corrected catalog's cost codes (never one of
   DOC-0041's), one Project management task per phase, and materials on each phase's procurement
-  checklist, never as tasks. The six starter bundles are Noah's list, in order, hours blank, marked
+  checklist, never as tasks. The six starter bundles are the operations manager's list, in order, hours blank, marked
   *Needs review*.
 * **The sequence.** Inside a phase or bundle the tasks run in order (PM aside); a phase's first tasks
   wait on the last tasks of the nearest picked phases before it; 500 and 600 both wait on 400 and 700
@@ -267,7 +267,7 @@ class TestSeed(unittest.TestCase):
 		):
 			self.assertNotIn(material, subjects, material)
 			self.assertTrue(any(material in line for p in self.phases for line in p["checklist"]), material)
-		# Noah's subcontracted scope is tasks.
+		# The operations manager's subcontracted scope is tasks.
 		for scope in (
 			"Site Demolition",
 			"Earthwork",
@@ -1265,7 +1265,7 @@ class TestPhasesByNumber(_SeededSite):
 		(template,) = api().get_planner_templates()["phase_templates"]
 		self.assertEqual(template["phases"][0]["label"], "Phase 100 — Full System Overview")
 		self.assertEqual(template["phases"][4]["title"], "Phase 500")
-		# A phase Noah spells "300 Rough-in" in the Desk is still "Phase 300" on a project.
+		# A phase the operations manager spells "300 Rough-in" in the Desk is still "Phase 300" on a project.
 		groups[2]["subject"], groups[2]["description"] = "300 Rough-in", None
 		groups[2]["custom_phase_number"] = None
 		phase = api().get_planner_templates()["phase_templates"][0]["phases"][2]

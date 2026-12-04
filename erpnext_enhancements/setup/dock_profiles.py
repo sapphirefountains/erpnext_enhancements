@@ -154,7 +154,7 @@ UNTRIMMED_ROLES = frozenset({"System Manager", "Workspace Manager"})
 _home_grid_failure_logged = False
 
 # Role Profile -> dock profile for a User whose Dock Profile is blank. First match wins, so the
-# order is the precedence: the electrical designer holds Design Team and Production Team and is a designer, the AP/AR lead
+# order is the precedence: the electrical designer holds Design Team and Production Team and is a designer, the Finance & Accounting Manager
 # holds Finance Team and Production Team and works in finance, and the project manager holds Production Team
 # and Projects & Operations and runs production. The operations manager, the CEO and the purchasing agent hold no Role Profile and
 # are set on their User forms.

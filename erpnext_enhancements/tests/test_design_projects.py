@@ -1,13 +1,13 @@
 """Bench-free pytest suite for the Design project template (``project_enhancements/design_projects.py``).
 
-Noah, 2026-10-30: PRO-0206's four design stages (PD, SD, DD, CD) as four tasks, in order, with rough
+The operations manager, 2026-10-30: PRO-0206's four design stages (PD, SD, DD, CD) as four tasks, in order, with rough
 lengths; the old "Design Project Template" disabled; the Create Project dialog prefilling the new one
-for Design deals. Noah, 2026-11-02: only for a deal whose **only** value stream is Design.
+for Design deals. The operations manager, 2026-11-02: only for a deal whose **only** value stream is Design.
 
 What fails expensively and quietly here, and so is pinned:
 
 * a seed patch that **raises** (it aborts ``bench migrate``, which is the deploy) or that **re-seeds
-  over Noah's edits** on a later migrate;
+  over the operations manager's edits** on a later migrate;
 * the old template **disabled while the new one is missing**, which would leave Design projects with no
   template to pick, or anything about the old template changing **beyond its Disabled box**;
 * stage dates that **overlap or leave gaps**, or a stage named like a build phase (``Phase 300``),
@@ -174,7 +174,7 @@ def test_each_stage_starts_the_day_after_the_one_before_ends(dp):
 
 
 def test_noah_rough_lengths_about_twelve_weeks(dp):
-	# PD about 2 weeks, SD 3, DD 4, CD 3 (Noah, 2026-10-30).
+	# PD about 2 weeks, SD 3, DD 4, CD 3 (the operations manager, 2026-10-30).
 	weeks = [round((s["duration"] + 1) / 7) for s in dp.STAGES]
 	assert weeks == [2, 3, 4, 3]
 	last = dp.STAGES[-1]
@@ -304,7 +304,7 @@ def test_patch_is_registered_post_model_sync():
 
 
 def test_only_a_deal_whose_only_stream_is_design_is_design_only(dp):
-	# Noah, 2026-11-02: Design alone, in either column; a blank row is not a stream.
+	# The operations manager, 2026-11-02: Design alone, in either column; a blank row is not a stream.
 	assert dp.is_design_only_deal([{"value_stream": "Design"}])
 	assert dp.is_design_only_deal([{"value_stream": None, "value_streams": "Design "}])
 	assert dp.is_design_only_deal([{"value_stream": "Design"}, {"value_streams": "Design"}])

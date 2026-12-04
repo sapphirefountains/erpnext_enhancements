@@ -236,7 +236,7 @@ class TestWorkspaceSidebarBefore1650(unittest.TestCase):
 
 # ---------------------------------------------------------------- add_core_sidebar_items
 #
-# Noah, 2026-10-09: "I'd also like the Project Planner to exist in the Projects module". The rows
+# The operations manager, 2026-10-09: "I'd also like the Project Planner to exist in the Projects module". The rows
 # are production's "Projects" Sidebar, read on 2026-10-09 (Project already hidden by the hook above).
 
 ICON_NAMES = Path(__file__).resolve().parent / "data" / "desk_icon_names.txt"
@@ -834,7 +834,7 @@ class TestBuyingOrder(unittest.TestCase):
 
 # ------------------------------------------- AI Governance opens on Pending Confirmations (v1.779.0)
 #
-# Noah, 2026-11-03, from the route audit (90 days of Route History): the AI Governance workspace to
+# The operations manager, 2026-11-03, from the route audit (90 days of Route History): the AI Governance workspace to
 # its Pending Confirmations list 80 times, eleven of them a bounce straight back within a minute.
 # The rows are production's "AI Governance" Sidebar, read on 2026-11-03, in idx order. It is this
 # app's module, written by frappe's workspace-to-sidebar conversion (`app` is empty); no Custom

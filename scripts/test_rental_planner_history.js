@@ -13,7 +13,7 @@
  * and its click handler, so a test clicks a button by its label. FieldGroup holds values the
  * test sets.
  *
- * Noah's rule: every screen of a multi-screen page is its own history entry, Back never loses
+ * The operations manager's rule: every screen of a multi-screen page is its own history entry, Back never loses
  * work, and Forward restores the screen.
  *
  * S3.6 (v1.656.0) adds the keyboard: `press` models Enter and Space as the browser handles them,

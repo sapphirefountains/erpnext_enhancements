@@ -733,7 +733,7 @@ class SelfDuplicateTest(unittest.TestCase):
 
 
 class BlockingFindingsTest(unittest.TestCase):
-	"""The two findings that refuse a NEW Item (Noah, 2026-09-24, TASK-2026-02238), and the
+	"""The two findings that refuse a NEW Item (the operations manager, 2026-09-24, TASK-2026-02238), and the
 	much longer list of findings that must NOT."""
 
 	EXISTING = [row["item_code"] for row in CORPUS]

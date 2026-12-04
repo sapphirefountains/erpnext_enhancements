@@ -19,7 +19,7 @@ Four things make the hub, and each can drift in silence:
 Since v1.556.0 the hub's "Trips" (the shortcut, the sidebar item and a link in the block) opens
 everyone's trips on the web itinerary, ``/itinerary?view=trips``, where any staff member may open
 any trip with the money left out. The desk Travel Trip list stays scoped to the viewer's own
-trips, so "My trips" pointing at it could never show a colleague's (Noah, 2026-09-28).
+trips, so "My trips" pointing at it could never show a colleague's (the operations manager, 2026-09-28).
 
 Reads files only, except for runs of the patches against a stub ``frappe`` that is removed again
 afterwards — which is why it has a CI step of its own — and runs of the block's script in node,
@@ -582,7 +582,7 @@ class TestTheWorkspace(unittest.TestCase):
 						self.assertNotIn(key, row)
 
 	def test_trips_opens_everyones_trips_not_the_desk_list(self):
-		"""v1.556.0 (Noah, 2026-09-28): "Change it from My Trips to just Trips so anyone can see
+		"""v1.556.0 (the operations manager, 2026-09-28): "Change it from My Trips to just Trips so anyone can see
 		anyone's trips". The desk list shows a crew member only the trips they own or travel on, and
 		its form carries the money, so "Trips" is the web itinerary's list of every trip instead."""
 		rows = {row["label"]: row for row in workspace()["shortcuts"]}
@@ -969,7 +969,7 @@ class TestTheCostReportIsForCoordinators(unittest.TestCase):
 	"""Crew see every part of a trip but its money, and Travel Trip Cost Summary is nothing but
 	money: estimated, actual, variance, who paid, claimed, unclaimed. Its roles included Employee
 	until v1.554.0, so any crew member could open it from the hub's Reports card (scoped to their own
-	trips). Noah, 2026-09-28: "remove Trip Cost Summary from crew"."""
+	trips). The operations manager, 2026-09-28: "remove Trip Cost Summary from crew"."""
 
 	PATH = APP / "travel_management" / "report" / "travel_trip_cost_summary" / "travel_trip_cost_summary.json"
 

@@ -3573,7 +3573,7 @@ jobs:
       - name: HR availability (who can I send, and who cannot go)
         run: python -m unittest erpnext_enhancements.tests.test_hr_availability -v
       # When a visit goes to Pending Review, every answer on it is emailed to the review
-      # inbox (the AP/AR lead checks visits before billing) and a copy to the technician. Pins when
+      # inbox (the Finance & Accounting Manager checks visits before billing) and a copy to the technician. Pins when
       # it sends (only on the move INTO review), what it says (by the record's own rules:
       # a zero reading is "not recorded"), that it never raises (a digest that fails must
       # not stop a visit going for review), and the HTML a reader actually gets.
@@ -3649,7 +3649,7 @@ jobs:
       # never raised. Own step for its own frappe stub.
       - name: Hash-named visits renamed into the visit numbers
         run: python -m unittest erpnext_enhancements.tests.test_rename_hash_named_visits -v
-      # The customer's visit report (v1.597.0, the AP/AR lead's review of the first one): water features
+      # The customer's visit report (v1.597.0, the Finance & Accounting Manager's review of the first one): water features
       # by name, the contract with the visit's calendar year, a chart per reading over recent
       # visits, and the "fountain as we left it" photo inlined. Never raises: a part that fails
       # is logged and left out. Pillow is what Frappe v16 itself pins; installed here so the

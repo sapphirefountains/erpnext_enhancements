@@ -13,9 +13,9 @@ Third, one staff member's user holds none of the five roles with Material Reques
 Role + Custom DocPerm is native and SUFFICIENT for the access half. The segregation half has **no native equivalent**: Authorization Rules key on amount, role and doctype — never on document lineage — so there is no native way to express "not if you own the linked Material Request". A `before_submit` hook is therefore justified APP_CODE, and follows the precedent set by WI-013's `po_approval.enforce_threshold` rather than introducing a second mechanism.
 
 ## Preconditions
-- CEO sign-off on the five PO Creators and on **the AP/AR lead as a third `PO Approver`** (decision below).
+- CEO sign-off on the five PO Creators and on **the Finance & Accounting Manager as a third `PO Approver`** (decision below).
 - Confirmation that the former electrical designer's user loses PO create/submit (it keeps Material Request, Supplier, RFQ/Supplier Quotation and PO read/print) — **confirmed**.
-- Acceptance that **Close / Hold / Re-open** move with the role: ERPNext gates `update_status` on `submit` permission (`erpnext/buying/doctype/purchase_order/purchase_order.py:948`), so only PO Creators can close a PO out — **confirmed**, the AP/AR lead (AP) and the purchasing agent are both on the list.
+- Acceptance that **Close / Hold / Re-open** move with the role: ERPNext gates `update_status` on `submit` permission (`erpnext/buying/doctype/purchase_order/purchase_order.py:948`), so only PO Creators can close a PO out — **confirmed**, the Finance & Accounting Manager (AP) and the purchasing agent are both on the list.
 
 ## Scope
 - Seed a **`PO Creator`** Role via `patches/seed_po_creator_role.py` (not a fixture — fixtures import in alphabetical filename order, so `custom_docperm.json` lands before `role.json`).
@@ -29,8 +29,8 @@ Role + Custom DocPerm is native and SUFFICIENT for the access half. The segregat
 ## Acceptance criteria
 - `SELECT COUNT(*) FROM \`tabCustom DocPerm\` WHERE parent='Purchase Order' AND permlevel=0 AND role<>'PO Creator' AND (\`create\`=1 OR \`write\`=1 OR \`submit\`=1)` = **0**.
 - `SELECT DISTINCT parent FROM \`tabHas Role\` WHERE parenttype='User' AND role='PO Creator'` = exactly the five.
-- `SELECT parent FROM \`tabUser Role Profile\` WHERE role_profile='PO Creators'` = the project manager + the AP/AR lead, and each survives a second `User` save (the durability proof — Frappe regenerates `roles` from profiles on every save).
-- `SELECT parent FROM \`tabHas Role\` WHERE parenttype='User' AND role='PO Approver'` = the CEO, the operations manager, the AP/AR lead.
+- `SELECT parent FROM \`tabUser Role Profile\` WHERE role_profile='PO Creators'` = the project manager + the Finance & Accounting Manager, and each survives a second `User` save (the durability proof — Frappe regenerates `roles` from profiles on every save).
+- `SELECT parent FROM \`tabHas Role\` WHERE parenttype='User' AND role='PO Approver'` = the CEO, the operations manager, the Finance & Accounting Manager.
 - The staff member from the Why section holds a role with `Material Request.create` = 1.
 - `SELECT COUNT(*) FROM \`tabCustom DocPerm\` WHERE parent IN ('Request for Quotation','Supplier Quotation')` = **0** — those two stay on standard perms deliberately.
 - On TEST: a `PO Creator` who owns the linked MR is blocked at Submit; a second `PO Creator` submits the same draft; a user holding **both** `PO Creator` and `PO Approver` who owns the MR is **still blocked**.

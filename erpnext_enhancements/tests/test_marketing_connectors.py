@@ -780,7 +780,7 @@ class TaskShimTests(unittest.TestCase):
 		self.assertEqual((kw["queue"], kw["job_id"], kw["deduplicate"]), ("long", C.SYNC_JOB_ID, True))
 
 	def test_prune_deletes_raw_payloads_and_nothing_else(self):
-		# v1.756.0 (Noah, 2026-10-29: keep a history): Ad Click is the only copy past Google's 90 days.
+		# v1.756.0 (the operations manager, 2026-10-29: keep a history): Ad Click is the only copy past Google's 90 days.
 		reset()
 		from erpnext_enhancements.marketing.core import sync
 

@@ -676,7 +676,7 @@ class TestWriting(unittest.TestCase):
 		self.assertEqual(STATE["saves"], [])
 
 	def test_a_reorder_level_of_zero_is_a_rule_on_an_existing_rule(self):
-		"""Noah, 2026-10-22: 'The reorder at line is refusing to be assigned a 0 even though running out of
+		"""The operations manager, 2026-10-22: 'The reorder at line is refusing to be assigned a 0 even though running out of
 		all stock is a very normal spot to reorder items.' ERPNext reorders when projected stock <= the level."""
 		out = self.save(level="0", qty="12")
 		self.assertTrue(out["saved"])

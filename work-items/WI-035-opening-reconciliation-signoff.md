@@ -1,7 +1,7 @@
 # WI-035: Tie-out of the posted ledger to QuickBooks' December close, freeze and sign-off
 **Phase:** 1   **Type:** DATA   **Size:** S
 **Blocked by:** Wave 3 of the 2026 posting (TASK-2026-01236, Jan 13–14); WI-003 December close locked (Jan 13); WI-034   **Blocks:** WI-045 (the Disconnect is gated on this sign-off); Stripe autopay enrollment (WI-039)
-**Re-scoped 2026-11-25** (the operations manager's cutover decision 2). WI-032 and WI-033 are superseded, so this item no longer reconciles opening entries. It proves that the **posted ledger at 2026-12-31 equals QuickBooks' December close**, books any residual as one JE the outside CPA approves, and freezes 2026. Due **2027-01-22**; the AP/AR lead runs it, the outside CPA signs. Procedure: WI-051 runbook §8.2. ERPNext Task: TASK-2026-00928.
+**Re-scoped 2026-11-25** (the operations manager's cutover decision 2). WI-032 and WI-033 are superseded, so this item no longer reconciles opening entries. It proves that the **posted ledger at 2026-12-31 equals QuickBooks' December close**, books any residual as one JE the outside CPA approves, and freezes 2026. Due **2027-01-22**; the Finance & Accounting Manager runs it, the outside CPA signs. Procedure: WI-051 runbook §8.2. ERPNext Task: TASK-2026-00928.
 
 ## Why
 One item owns the proof that ERPNext's books equal QuickBooks' closed books: the CPA-facing artifact that lets QuickBooks go read-only and be disconnected with confidence.
@@ -10,9 +10,9 @@ One item owns the proof that ERPNext's books equal QuickBooks' closed books: the
 Native Trial Balance, Accounts Receivable, Accounts Payable, General Ledger and Balance Sheet reports are the statutory numbers (rule 6). Supplemented by the app's `reconcile.compare_account_balances(as_of_date, tolerance)` / 'QuickBooks Balance Comparison' report for an automated per-account QuickBooks-vs-ERPNext diff while QuickBooks is still connected. Verdict: native reports + existing tool; nothing built.
 
 ## Preconditions
-- All three posting waves done (WI-051 runbook §3): no QBO-linked draft dated 2026 left, except rows the AP/AR lead held with a written reason.
+- All three posting waves done (WI-051 runbook §3): no QBO-linked draft dated 2026 left, except rows the Finance & Accounting Manager held with a written reason.
 - QuickBooks still connected (the Disconnect, WI-045, comes after this item).
-- The open decision on the 2026 stock postings that QuickBooks never saw (Purchase Receipts, Stock Entries and Stock Reconciliations already in ERPNext's 2026 GL) taken by the outside CPA and the AP/AR lead: book them in QuickBooks' December close, reverse them in ERPNext, or accept a written variance.
+- The open decision on the 2026 stock postings that QuickBooks never saw (Purchase Receipts, Stock Entries and Stock Reconciliations already in ERPNext's 2026 GL) taken by the outside CPA and the Finance & Accounting Manager: book them in QuickBooks' December close, reverse them in ERPNext, or accept a written variance.
 
 ## Scope
 - Run `compare_account_balances(as_of_date='2026-12-31')`: every account in the matched bucket within $0.01; investigate any mismatched / qb_only / erp_only row.

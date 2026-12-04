@@ -1,6 +1,6 @@
 """Bench-free pytest suite for Fountain Move jobs (``project_enhancements/fountain_move_jobs.py``).
 
-Noah, 2026-10-21: a move job is a Service project with ``custom_is_fountain_move`` ticked; ticking it
+The operations manager, 2026-10-21: a move job is a Service project with ``custom_is_fountain_move`` ticked; ticking it
 on a new project fills the Fountain Move template, its tasks are moved on the Maintenance Planner
 and are read-only on the Project Planner, and PRJ-00775 is converted by a one-shot patch.
 
@@ -9,7 +9,7 @@ What fails expensively and quietly here, and so is pinned:
 * the type -> template default **overriding a template somebody chose** (a Build job created from
   its own template would silently get move tasks instead);
 * a seed or conversion patch that **raises** (it aborts ``bench migrate``, which is the deploy) or
-  that **re-seeds over Noah's edits** on a later migrate;
+  that **re-seeds over the operations manager's edits** on a later migrate;
 * the conversion **canceling a task somebody started** on PRJ-00775, or adding the move tasks twice;
 * the planners' customer-job set **dropping Service**, which would take every move job off both;
 * a move task becoming **movable on the Project Planner** or **not movable on the Maintenance
@@ -199,7 +199,7 @@ def test_template_list_is_noah_compact_list(fm):
 		"Invoice the move",
 	]
 	move_day = fm.TEMPLATE_TASKS[1]
-	# 4 h for the whole crew (2 h each), crew of 2, Outdoor (Noah, 2026-10-21).
+	# 4 h for the whole crew (2 h each), crew of 2, Outdoor (the operations manager, 2026-10-21).
 	assert (move_day["hours"], move_day["crew_size"], move_day["outdoor"]) == (4, 2, 1)
 	assert [t["hours"] for t in fm.TEMPLATE_TASKS if t is not move_day] == [0, 0]
 	assert fm.template_task_values(move_day) == {

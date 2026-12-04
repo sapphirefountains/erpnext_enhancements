@@ -1,7 +1,7 @@
 """Queue-time validation in the AI write gate (v1.533.0).
 
 On 2026-09-24 an assistant queued 21 `update_document` cards, each setting a Task's status
-to "Cancelled", which is not an option on this site ("Canceled"). Noah confirmed all 21 in one
+to "Cancelled", which is not an option on this site ("Canceled"). The operations manager confirmed all 21 in one
 batch and every one failed on execution. These tests pin the fix: a create/update whose Select
 value Frappe would refuse on save gets that error back at once and no card is created, a
 valid one is queued exactly as before, and a pre-check that itself fails still queues the card.

@@ -114,7 +114,7 @@ class SapphireMaintenanceRecord(Document):
 	def autoname(self):
 		"""``PRJ-00179-2026-V001``: the project, the visit's year, and its number that year.
 
-		The AP/AR lead, reviewing the first customer report on 2026-10-12: the report number (a random
+		The Finance & Accounting Manager, reviewing the first customer report on 2026-10-12: the report number (a random
 		ID such as ``2hkckpg374``) meant nothing; could it be the PRJ number? A project has
 		many visits, so the project and the year lead and the visit's number follows (the operations manager:
 		"add the year"). The year is the visit's own, its date or else the scheduled date, so

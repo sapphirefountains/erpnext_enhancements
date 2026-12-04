@@ -1,4 +1,4 @@
-"""A hidden sidebar stays hidden on every page (v1.717.0, Noah 2026-10-22).
+"""A hidden sidebar stays hidden on every page (v1.717.0, the operations manager, 2026-10-22).
 
 Bench-free: reads files only. The behaviour is executed, not grepped, in
 ``scripts/test_sidebar_memory.js``; this suite holds the seams that harness cannot see -- that the

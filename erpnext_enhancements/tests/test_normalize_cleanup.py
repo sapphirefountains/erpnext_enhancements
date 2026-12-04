@@ -1,7 +1,7 @@
 """Bench-free tests for the normalization cleanup (form kit P2-C).
 
 The cleanup rewrites stored phones, emails, websites, address parts and names across the
-site, once, on deploy. Noah approved exactly what the Data Normalization Preview report listed
+site, once, on deploy. The operations manager approved exactly what the Data Normalization Preview report listed
 as "Will change", so the tests hold it to that and to everything it must leave alone:
 
 * it writes the report's "Will change" rows and nothing else — never a "Can't normalize"

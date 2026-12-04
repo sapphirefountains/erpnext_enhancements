@@ -4,7 +4,7 @@ A maintenance visit is reviewed before it is billed. Until now the Sapphire Main
 let **Projects Manager** approve, and every technician holds Projects Manager, so a technician
 could approve a colleague's visit, or their own whenever the nightly scheduler had drafted it (the
 self-approval rule only looks at the record's owner, which is then Administrator). On 2026-10-07
-the operations manager named the reviewers: the AP/AR lead, the CEO, the operations manager and the project manager. The
+the operations manager named the reviewers: the Finance & Accounting Manager, the CEO, the operations manager and the project manager. The
 workflow now gives Approve & Submit, editing a visit in Pending Review, and the new Send Back
 (Pending Review -> Draft, so a technician can fix a visit) to this role alone.
 

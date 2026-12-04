@@ -27,7 +27,7 @@ from erpnext_enhancements.project_enhancements.esign.providers import (
 from erpnext_enhancements.project_enhancements.esign.tokens import text_fingerprint
 
 #: Who may issue a signing link, resend or void one, or take a signature in person (v1.615.0):
-#: the Contract Manager role (the operations manager, 2026-10-13: "make a Contract Manager role for sales, the AP/AR lead, the CEO
+#: the Contract Manager role (the operations manager, 2026-10-13: "make a Contract Manager role for sales, the Finance & Accounting Manager, the CEO
 #: and me", and the project manager). Building and saving a draft stays open to the wider project and sales roles.
 SEND_ROLES = ("System Manager", "Contract Manager")
 SENDABLE_CONTRACT_STATUSES = ("Draft", "Out for Signature")

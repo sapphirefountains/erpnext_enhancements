@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Planner Phase 6E (TASK-2026-02471): four follow-ups Noah decided on 2026-10-09.
+"""Planner Phase 6E (TASK-2026-02471): four follow-ups the operations manager decided on 2026-10-09.
 
 1. **Move by calendar days or working days** (both planners, a field of the Move… panel). Calendar days stay
    the default; working days count Monday to Friday from each task's own start, send the weekend to the
@@ -1877,7 +1877,7 @@ class TestCreateVisit(_VisitCase):
 		)
 		self.assertTrue(any(t.startswith("Added on the Maintenance Planner") for t in texts))
 
-	# ---- a second open visit for the same fountain warns (Noah, 2026-10-09: warn, never block)
+	# ---- a second open visit for the same fountain warns (the operations manager, 2026-10-09: warn, never block)
 
 	def open_visit(self, **row):
 		"""An existing visit on the site, open unless the row says otherwise."""

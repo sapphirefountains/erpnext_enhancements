@@ -3,7 +3,7 @@
 
 """Planner Phase 6B (TASK-2026-02468): faster scheduling on both planners.
 
-Noah picked four things on 2026-10-09: a right-click menu (assign to, move to the next free day,
+The operations manager picked four things on 2026-10-09: a right-click menu (assign to, move to the next free day,
 pencil / firm, duplicate, split), drag-to-resize with double-click quick add, moving several tasks
 at once, and search with keyboard shortcuts. What this pins, because each part can fail quietly:
 

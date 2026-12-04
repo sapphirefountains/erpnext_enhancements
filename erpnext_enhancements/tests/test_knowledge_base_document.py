@@ -4,7 +4,7 @@
 """An article as the company register's template, printed, previewed and on its form (2026-09-30).
 Bench-free.
 
-Noah: "can those be printed and previewed and viewed as the templates in the google drive", then
+The operations manager: "can those be printed and previewed and viewed as the templates in the google drive", then
 "please proceed 1-3". What this holds:
 
 * **The templates' sections** (``constants.KIND_SECTIONS``): the three kinds, in the register's

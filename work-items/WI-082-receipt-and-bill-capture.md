@@ -5,7 +5,7 @@
 becomes its own PR when the operations manager says to start building.
 **Phase:** 2   **Type:** APP_CODE + CONFIG   **Size:** L (four phases: 0 = S, 1 = M, 2 = M, 3 = M)
 **Blocked by:** nothing for Phase 0; Phase 1 needs the Document AI processors provisioned in Triton
-(approved, decision 12), an inbound Email Account on prod and the AP/AR lead's card list (decision 2); Phase 2
+(approved, decision 12), an inbound Email Account on prod and the Finance & Accounting Manager's card list (decision 2); Phase 2
 needs the phase-number field on purchasing lines (Phase 0 here). It no longer waits for the crew to use
 the kiosk for hours, because the Receipt button works without a clock-in (decision 11)
 **Blocks:** WI-078 actual cost per phase (the SOV and pay-application design assumes it exists); the
@@ -40,7 +40,7 @@ the operations manager chose for launch, needs **actual cost per phase**. The Sa
   (v1.536.0: a Purchase Receipt with no PO, the receipt photo and the receipt total) has **0 rows** on
   prod, and the kiosk has recorded 15 Job Intervals since August.
 
-Sapphire is leaving QuickBooks. Once it has, there is no second system where the AP/AR lead can key the bill, so
+Sapphire is leaving QuickBooks. Once it has, there is no second system where the Finance & Accounting Manager can key the bill, so
 the capture door has to exist in ERPNext before the cutover, and it has to be usable by a technician
 standing at a counter, not only by accounting at a desk.
 
@@ -92,10 +92,10 @@ Verified against the live instance on 2026-11-04 (frappe 16.53, erpnext 16.52) a
    `custom_phase_number`, after the backfill from the "Phase N00" subjects); when more than one phase is
    open the row is marked *Needs Attribution* for the project manager, who picks the phase from the
    project's own list. A receipt is never posted to phase 0 or to no phase.
-5. The AP/AR lead sees it in the review queue with the photo beside the fields, approves, and a **draft Purchase
+5. The Finance & Accounting Manager sees it in the review queue with the photo beside the fields, approves, and a **draft Purchase
    Invoice** appears: supplier = the store, `is_paid = 1`, Mode of Payment = that card, one expense line
    per receipt (or the extracted lines when they read cleanly) on the project's job-cost expense account,
-   project and phase on every line. The AP/AR lead submits it in the normal flow.
+   project and phase on every line. The Finance & Accounting Manager submits it in the normal flow.
 6. The receipt image is filed in the project's Drive folder under *Accounting & Legal*, with a shortcut
    in the Supplier's folder, and a File link sits on the Purchase Invoice, the Project and the Supplier.
 
@@ -103,9 +103,9 @@ If the technician recorded the parts on the Stock Scan page as a store run (so s
 receipt matches that Purchase Receipt (same store, same day, same total) and the Purchase Invoice is made
 from it, so the goods are never counted twice.
 
-### B. The AP/AR lead receives a supplier invoice by email
+### B. The Finance & Accounting Manager receives a supplier invoice by email
 
-1. The AP/AR lead forwards the email (or the supplier is told to send to the intake address) to the intake mailbox.
+1. The Finance & Accounting Manager forwards the email (or the supplier is told to send to the intake address) to the intake mailbox.
    The attachment is queued within the mail poll interval; the body is kept as the Communication, so the
    email thread is still readable from the queue row.
 2. Extraction reads supplier, invoice number, dates, PO number, totals and lines.
@@ -113,7 +113,7 @@ from it, so the goods are never counted twice.
    ranked by amount proximity, then by project and date window. Project and phase come from the PO's
    lines. A PO with stock items yields a draft Purchase Receipt first (3-way match), as the module does
    today.
-4. New Items proposed on lines go to the Stock Manager gate (unchanged); the AP/AR lead approves the document.
+4. New Items proposed on lines go to the Stock Manager gate (unchanged); the Finance & Accounting Manager approves the document.
 5. Draft Purchase Invoice against the PO, with `bill_no` and `bill_date` from the invoice, unpaid, for
    the normal payment run. Filed to Drive as in A.
 
@@ -124,7 +124,7 @@ row's **Match** action while it is still a draft: the invoice is rebuilt from th
 and the standalone draft is deleted, so the PO's billed percentage is right. Nothing is done to a
 submitted invoice; that is an accountant's cancel-and-amend, out of this item.
 
-### D. The AP/AR lead scans a stack of paper
+### D. The Finance & Accounting Manager scans a stack of paper
 
 Drop the scans in the **Receipts Inbox** Drive folder. The hourly watcher queues each file and moves it
 to *Processed*. Same review as B.
@@ -134,9 +134,9 @@ to *Processed*. Same review as B.
 | Channel | Who | Exists? | Decision |
 |---|---|---|---|
 | **Kiosk Receipt button** (`/kiosk`, Clock tab, beside *Take photo*) | technicians, PMs on site | No. `channels.ingest_mobile_photo` exists but is role-gated to Accounts, and the kiosk has no door to it | **Build (Phase 2).** The endpoint takes the employee from the session like every kiosk call, accepts only the caller's own File, and writes project, payer and payment method onto the queue row. Works whether or not the person is clocked in (decision 11) |
-| **Desk upload** (Document Intake list, *Upload Document*) | The AP/AR lead, purchasing | Yes | **Keep.** Add *Attach a bill* on the Purchase Order form (pre-fills supplier and PO) and on the Project form (pre-fills project) |
-| **Email inbox** | The AP/AR lead, suppliers who email invoices | Code yes; **no inbound Email Account on prod** (1 account, outgoing only) | **Configure (Phase 1).** A dedicated mailbox in the company's Google Workspace, incoming enabled, pointed at by `Accounting Intake Settings.email_account`. Credentials live in the Email Account record on prod, never in the repo |
-| **Drive folder watch** | The AP/AR lead (scans), anyone with Drive | Code yes; no folder configured | **Configure (Phase 1).** A *Receipts Inbox* and *Processed* pair in the Shared Drive |
+| **Desk upload** (Document Intake list, *Upload Document*) | The Finance & Accounting Manager, purchasing | Yes | **Keep.** Add *Attach a bill* on the Purchase Order form (pre-fills supplier and PO) and on the Project form (pre-fills project) |
+| **Email inbox** | The Finance & Accounting Manager, suppliers who email invoices | Code yes; **no inbound Email Account on prod** (1 account, outgoing only) | **Configure (Phase 1).** A dedicated mailbox in the company's Google Workspace, incoming enabled, pointed at by `Accounting Intake Settings.email_account`. Credentials live in the Email Account record on prod, never in the repo |
+| **Drive folder watch** | The Finance & Accounting Manager (scans), anyone with Drive | Code yes; no folder configured | **Configure (Phase 1).** A *Receipts Inbox* and *Processed* pair in the Shared Drive |
 | MMS to the Triton number | technicians | `telephony.receive_mms` exists; no intake adapter | **Later, optional (Phase 4).** Convenient, but the sender's phone must map to an Employee and the photo arrives with no job context |
 | Chat | — | retired v1.426.0 | **No.** The `Chat` option on `source_channel` stays as dead data |
 
@@ -196,7 +196,7 @@ All matches are **advisory**; the reviewer decides; a no-match never blocks. Sco
 | **Phase** | 1. the matched PO line's `custom_phase_number`. 2. the project's phase group (Task with `custom_phase_number`, `is_group`) whose expected dates contain the document date; exactly one open phase → High, several → `Needs Attribution`. 3. the project manager's pick. A phase number outside 100 to 800 is refused on save | `tabTask.custom_phase_number`, after the backfill |
 | **Employee (who paid)** | kiosk session; email sender's `Employee.user_id` (existing); the reviewer | `tabEmployee` |
 
-A document whose Supplier is Medium or lower and whose PO is None goes to the AP/AR lead with the candidates
+A document whose Supplier is Medium or lower and whose PO is None goes to the Finance & Accounting Manager with the candidates
 listed; a document whose Project is below High goes to `Needs Attribution` **first**, so the PM answers
 the one question only they can answer before accounting spends time on it.
 
@@ -208,7 +208,7 @@ Three roles, three questions, in this order:
 |---|---|---|---|
 | Attribution | Projects Manager (17) and the project's own PM | Which job and which phase? Only when the match is not High | `Needs Attribution` (new) |
 | Items | Stock Manager (17) and Purchasing's weekly store-run review (POL-0602 §4.8) | Are the proposed new Items real, and coded right? | `Needs Item Review` (existing) |
-| Posting | Accounts Manager (8); in practice the AP/AR lead | Is this a bill we owe, or a card purchase we made, at these figures? | `Needs Review` → `Approved` → `Posted` (existing) |
+| Posting | Accounts Manager (8); in practice the Finance & Accounting Manager | Is this a bill we owe, or a card purchase we made, at these figures? | `Needs Review` → `Approved` → `Posted` (existing) |
 
 Nothing posts without the last gate; nothing is ever submitted by the pipeline. At about 220 documents a
 month the posting gate is roughly ten approvals per working day for one person. **Every document is
@@ -259,7 +259,7 @@ Two thirds of the volume. The rule:
    unless the receipt lines resolve to stock Items **and** a store-run Purchase Receipt exists for them;
    then the invoice is made from that receipt.
 2. **Company card, overhead** (fuel, shop supplies, meals): the same shape against the Overhead project
-   the technician or the AP/AR lead picks, phase blank is allowed only on an Overhead project.
+   the technician or the Finance & Accounting Manager picks, phase blank is allowed only on an Overhead project.
 3. **Own money:** the existing *Create Reimbursement Bill* handler, a draft Purchase Invoice to the
    employee's reimbursement Supplier (`Employee.custom_reimbursement_supplier`; 9 of 15 active Employees
    linked), project and phase on the line, merchant in the remarks. Unlinked employees are refused with
@@ -284,7 +284,7 @@ recommendation; he answered all twelve on 2026-11-05. Three differ from the reco
 | 2 | Company cards | **One Mode of Payment per card**, each tied to that card's liability account, **last four digits stamped** on the invoice | as recommended |
 | 3 | Who answers "which job?" when the system cannot tell | **The project manager** (the `Needs Attribution` gate) | as recommended |
 | 4 | One-click approval for clean card receipts under a threshold | **No. Every document is opened and approved in full**, at any amount | differs (recommended yes under $250) |
-| 5 | The 36 near-duplicate Supplier groups | **Aliases first**; a merge later, from a list the AP/AR lead approves | as recommended |
+| 5 | The 36 near-duplicate Supplier groups | **Aliases first**; a merge later, from a list the Finance & Accounting Manager approves | as recommended |
 | 6 | Amazon invoices | **Match a PO when one exists, otherwise post against the project** | as recommended |
 | 7 | Sales tax on receipts | **Job cost**; accrue **use tax** when an out-of-state seller charged none | as recommended |
 | 8 | Card purchases | **Paid invoices straight against each card's liability account**, cleared by the statement payment; no clearing account | as recommended |
@@ -295,7 +295,7 @@ recommendation; he answered all twelve on 2026-11-05. Three differ from the reco
 
 What the decisions leave open:
 
-- **The card list itself** (decision 2): which cards exist and who carries each, names only. The AP/AR lead supplies
+- **The card list itself** (decision 2): which cards exist and who carries each, names only. The Finance & Accounting Manager supplies
   it when the Modes of Payment are created in Phase 0. Card numbers never go in this repository.
 - **CPA confirmation of 7 and 9.** The operations manager answered the questions written for the CPA. The sales-tax and
   reimbursement treatment should still be confirmed by the CPA before go-live, the same sign-off gate the
@@ -306,8 +306,8 @@ What the decisions leave open:
 
 | Phase | Size | What ships | Done when |
 |---|---|---|---|
-| **0. Foundations** | S | `custom_phase_number` on Purchase Order Item and Purchase Invoice Item (fixture) with header-to-line cascade like project, validated 100 to 800; a patch backfilling `Task.custom_phase_number` from "Phase N00" subjects; `Document Intake` gains `project`, `phase_number`, `payment_method`, `job_interval`, `Needs Attribution`; the stranded-row sweep; Modes of Payment for the cards (CONFIG, the AP/AR lead); Document AI processors provisioned in Triton's deployment (CONFIG, Triton repo); an inbound Email Account and the two Drive inbox folders (CONFIG, prod) | `SELECT COUNT(*) FROM \`tabTask\` WHERE is_group=1 AND subject LIKE 'Phase %' AND custom_phase_number=0` = 0; a test upload reaches `Needs Review` with fields filled instead of `Failed` |
-| **1. The AP/AR lead's inbox** | M | Email and Drive channels live; Supplier normalization and aliases; PO matching narrowed by project and date; project and phase proposed from the PO; card-paid posting shape; Drive filing into the project folder with the Supplier shortcut and the links back; *Attach a bill* on PO and Project forms; the review form shows the image beside supplier, total, project and phase, with a keyboard path to the next document | Ten real supplier invoices and ten card receipts flow inbox → draft Purchase Invoice with project and phase and no re-keyed header; each has a Drive link that opens |
+| **0. Foundations** | S | `custom_phase_number` on Purchase Order Item and Purchase Invoice Item (fixture) with header-to-line cascade like project, validated 100 to 800; a patch backfilling `Task.custom_phase_number` from "Phase N00" subjects; `Document Intake` gains `project`, `phase_number`, `payment_method`, `job_interval`, `Needs Attribution`; the stranded-row sweep; Modes of Payment for the cards (CONFIG, the Finance & Accounting Manager); Document AI processors provisioned in Triton's deployment (CONFIG, Triton repo); an inbound Email Account and the two Drive inbox folders (CONFIG, prod) | `SELECT COUNT(*) FROM \`tabTask\` WHERE is_group=1 AND subject LIKE 'Phase %' AND custom_phase_number=0` = 0; a test upload reaches `Needs Review` with fields filled instead of `Failed` |
+| **1. The Finance & Accounting Manager's inbox** | M | Email and Drive channels live; Supplier normalization and aliases; PO matching narrowed by project and date; project and phase proposed from the PO; card-paid posting shape; Drive filing into the project folder with the Supplier shortcut and the links back; *Attach a bill* on PO and Project forms; the review form shows the image beside supplier, total, project and phase, with a keyboard path to the next document | Ten real supplier invoices and ten card receipts flow inbox → draft Purchase Invoice with project and phase and no re-keyed header; each has a Drive link that opens |
 | **2. Technician receipts** | M | Kiosk Receipt button and endpoint (session employee, own File only, offline-tolerant, with or without a clock-in); the `Needs Attribution` gate for PMs with a phone-friendly page; store-run Purchase Receipt matching; the Overhead rule | A technician photographs a receipt at a counter and it is in the queue with project and payer within two minutes; the PM answers an attribution from a phone |
 | **3. Matching and reporting** | M | Match-later from the queue (journey C); a *Job cost by phase* query report over submitted Purchase Invoice lines plus kiosk labor (`Job Interval.labor_cost`), the figure WI-078 reads; an exceptions report: queue rows older than 7 days by gate, posted but unfiled, projects with spend and no open phase; the capture count as a KPI on the Operations dashboard | WI-078's SOV page shows actual cost per phase for Salt Air from these records; the exceptions report is empty or every row has an owner |
 | **4. Later, optional** | S each | MMS channel through Triton; Gemini fallback for low-confidence extractions | only if the pilot numbers ask for them |
@@ -320,7 +320,7 @@ mirror's bill count for the same month.
 
 - **Volume parity:** in the pilot month, `SELECT COUNT(*) FROM \`tabDocument Intake\` WHERE status='Posted'`
   is at least 80% of the same month's distinct `qbo_id` count for Bill + Purchase in
-  `tabQuickBooks Raw Payload` (while QuickBooks still runs; after the cutover, parity with the AP/AR lead's own count).
+  `tabQuickBooks Raw Payload` (while QuickBooks still runs; after the cutover, parity with the Finance & Accounting Manager's own count).
 - **Attribution:** of the Purchase Invoices created from the queue in the pilot month, at least 90% have a
   project on every line and at least 90% of the job (non-Overhead) ones have a phase on every line
   (`SELECT COUNT(*) FROM \`tabPurchase Invoice Item\` WHERE parent IN (...) AND (COALESCE(project,'')=''
@@ -358,7 +358,7 @@ left alone.
 - **Phase on tasks is 0 on prod** for every phase group checked (Salt Air, 2026-11-04). Until the
   backfill patch runs, phase proposals fall to `Needs Attribution`; the item ships the patch first.
 - **Supplier duplicates** make PO matching miss (a bill from "Crystal Fountains Inc." against a PO on
-  "Crystal Fountains"). Aliases cover the matching; the data stays duplicated until the AP/AR lead approves a merge.
+  "Crystal Fountains"). Aliases cover the matching; the data stays duplicated until the Finance & Accounting Manager approves a merge.
 - **Overhead projects have no Drive folders**; filing to them silently becomes record-only until they are
   provisioned. Phase 0 checklist item.
 - **Inbound mail into Frappe** means a mailbox credential on prod. It lives in the Email Account record
@@ -387,7 +387,7 @@ left alone.
 - Supplier payment runs, AP aging, 1099 reporting.
 - Customer remittances (the `customer_remittance` handler exists and is left as is) and packing slips
   beyond the 3-way match the module already performs.
-- Executing the Supplier merge (a later DATA task, from a list the AP/AR lead approves; decision 5).
+- Executing the Supplier merge (a later DATA task, from a list the Finance & Accounting Manager approves; decision 5).
 - The estimate, SOV and pay-application records themselves (WI-077, WI-078); this item supplies their
   actual-cost side only.
 - Expense Claims, hrms, per diem and the Travel Trip money flow.

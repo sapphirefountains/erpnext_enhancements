@@ -71,7 +71,7 @@ REVIEWED_WRITERS = {
 	"Platform Update Settings": {"System Manager"},
 	# v1.869.0 (customer portal step 1): Invitations Open lets staff email customers an account, and
 	# the invoice cut-off decides which invoices customers can see and pay, so System Manager only.
-	# Accounts Manager reads it; Accounts gives Noah the cut-off date.
+	# Accounts Manager reads it; Accounts gives the operations manager the cut-off date.
 	"Portal Access Settings": {"System Manager"},
 }
 

@@ -13,13 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Staff names are out of the public files, replaced by roles.** This repository is public, and
   its files named Sapphire's staff throughout: in this changelog, the docs, work items, ADRs,
   READMEs, code comments, docstrings and a few messages people see. Each person is now written as
-  a role ("the AP/AR lead", "a senior technician", "the outside CPA", "the operations manager"),
+  a role ("the Finance & Accounting Manager", "a senior technician", "the outside CPA", "the operations manager"),
   or as "a staff member" where no role fit. Customer, supplier and place names stay. Git history
   is not rewritten, so the old text is still in earlier commits; this changes the current files
   only.
   - **Tests use fictional names.** Where a test needs a person, it uses an invented one (Avery
     Hayes, Kurt Jewell, Piper Barlow…) with the same shape as the real case: a nickname, a
-    four-part name, two people with one first name.
+    four-part name, two people with one first name. A test comment that records a decision names
+    the role that made it, as the rest of the repository does, so an invented name never stands in
+    for a real person's decision.
+  - **One title per person.** The finance lead is written by the title prod's Employee record
+    gives, "the Finance & Accounting Manager", everywhere.
+  - **No real phone number in the test data.** The call-routing vectors and three docstrings in
+    `call_routing.py` and `call_routing_match.py` used a staff member's mobile as their example
+    number; they use a 555-01xx test number now. A routing rule in the same vectors was named
+    after a staff member and is now "Service to the service lead".
   - **Applied patches keep no personal data.** Four one-time patches carried it as constants, and
     each is recorded in prod's `tabPatch Log`, so `bench migrate` never runs it again. The data is
     gone and each patch now does nothing on a fresh site, with a comment saying where the values
@@ -41,9 +49,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     note and two Maintenance Planner placeholders now say "the operations manager", "a
     technician" or "Tech A" where they named someone.
   - **DocType descriptions.** Call Routing Rule, Calendar Sync Settings and Pay Application Line
-    had a name in a field description; their `modified` is bumped so `bench migrate` syncs the new
-    text. Nineteen DocType JSONs had a person's address as `owner` and `modified_by`; those now
-    read `Administrator`, which changes nothing on sync.
+    had a name in a field description, and their `modified` is bumped. Nineteen DocType JSONs had a
+    person's address as `owner` and `modified_by`; those now read `Administrator`. All 22 files
+    re-import once on the next `bench migrate`: Frappe 16.61 compares each DocType file's hash
+    with the `migration_hash` stored at its last import, not only its `modified`, so any change to
+    the file triggers it. The re-import writes back the same fields and permissions with the new
+    descriptions, so nobody sees a difference.
   - **The human-only runbook is renamed `docs/operations-manager-runbook.md`.** Its old name was a
     first name.
 
@@ -51,7 +62,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`scripts/check_staff_names.py`, a CI step that fails on a staff name in any tracked file.**
   The list is in `scripts/staff_name_guard.json` as salted SHA-256 digests, never as text. Every
   tracked file is split into lower-case words, so an email address or a username splits into its
-  parts, and each word and each pair of adjacent words is hashed and checked.
+  parts, and each word and each pair of adjacent words is hashed and checked. Each file's path is
+  checked the same way, because a file can be named after somebody.
+  - **A file it cannot read fails the build.** A text file over 64 MiB (the largest tracked file,
+    this changelog, is about 5.5 MB), or one that cannot be opened, is reported and fails the
+    check rather than passing unread. A binary file (a NUL byte in its first 8 KiB) has only its
+    path checked, and the summary line counts them.
   - **Why digests, and what they buy.** The salt is public, so anyone can hash a list of first
     names and learn which are on it. That reveals far less than the sentences this release
     removed, and it needs no secret, so the check runs the same on a laptop as in CI. A list kept
@@ -59,17 +75,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     CI, from a setting nobody can review in a pull request.
   - **When it fires.** Write the role, or a fictional name in a test. A word that is not staff (a
     customer's contact, a weather station, a record the code must find by name) gets an `allow`
-    entry: the digest of the word or two-word phrase, the paths where it may appear, and a `why`
-    that names nobody. `python scripts/check_staff_names.py --digest "some phrase"` prints the
-    digest.
+    entry: the digest of the shortest phrase that pins it down (up to four words, such as the
+    record name or the identifier, so the bare name still fails elsewhere in the same file), the
+    paths where it may appear, and a `why` that names nobody. `python scripts/check_staff_names.py
+    --digest "some phrase"` prints the digest. A listed word and a listed pair are checked
+    separately, so a phrase that excuses a word does not also excuse a listed pair starting with it.
+  - **Public names that share a word with a listed name pass everywhere**: two equipment brands,
+    a Utah ski resort, Utah place names and a Texas city, each allowed as the full phrase.
   - **Escapes count as separators.** A newline, return or tab escape written inside a string
     splits words, so a name written straight after one, as in a recipients list held in one
     string, is still found. The replacement pass missed three such names, and tests caught them.
   - **Its limit.** The scan is per line, so a two-word name split across a line break is not seen
     as a pair. The cleanup rejoined every wrapped name it touched.
   - `tests/test_staff_name_guard.py` is its proof, using an invented salt and invented names. It
-    checks addresses and usernames, pairs, allow paths, and that no `why` in the real file names
-    anybody. It has its own unittest step.
+    checks addresses and usernames, pairs, allow paths and phrases, the public names above, file
+    paths, the size cap, and that no `why` in the real file names anybody. It has its own unittest
+    step.
 
 ### Not changed, on purpose
 - **Two live report records have a first name in their names**: the Closed Won commission report
@@ -84,8 +105,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A comment in `infra/configs/deploy_sudo/sudoers`** still names the operations manager. The
   deploy runbook publishes that file's SHA-256 and the VM install checks it, so editing even a
   comment would change the hash.
-- `tests/data/call_routing_vectors.json` changed one label. Triton keeps a byte-identical copy,
-  which needs the same one-word change.
+- **Triton's copy of `tests/data/call_routing_vectors.json`.** This release changes 25 lines of
+  that file in 17 places: five name values (two target labels, a softphone client identity in two
+  places and its address), the routing rule's name in three places, and the phone number wherever
+  it appeared. Triton keeps a byte-identical copy that its own tests read; it needs the same
+  changes in a Triton commit, and until then the two copies differ.
 
 ## [1.876.3] - 2026-12-04
 
@@ -3192,7 +3216,7 @@ ships switched off.
     on Jan 29. The abort path (now with the Feb 1 fallback) and the bulk-write appendix are kept.
   - **Why the waves only post QBO-linked drafts.** Purchasing has run in ERPNext since about
     September, so a 2026 draft made natively in ERPNext may duplicate a QuickBooks transaction. Each
-    wave counts only drafts named on a live `QuickBooks Sync Mapping` row; the AP/AR lead decides any other
+    wave counts only drafts named on a live `QuickBooks Sync Mapping` row; the Finance & Accounting Manager decides any other
     draft one by one.
   - **Why every wave checks for zero autopay customers.** Stripe is enabled and Live.
     `auto_charge_on_invoice_submit` skips only invoices older than `AUTO_CHARGE_MAX_AGE_DAYS` (365
@@ -3201,7 +3225,7 @@ ships switched off.
   - **Why the QuickBooks sync now stays on until Jan 29.** The early webhook delete and
     `sync_enabled=0` protected a draft delete that no longer exists. December's late QuickBooks
     entries must reach ERPNext as drafts for Wave 3, and the tie-out's `compare_account_balances`
-    calls the live API. QuickBooks users go reports-only on Jan 1, except the AP/AR lead and the outside CPA, and the
+    calls the live API. QuickBooks users go reports-only on Jan 1, except the Finance & Accounting Manager and the outside CPA, and the
     runbook adds a daily January check that no QuickBooks-imported document is dated 2027.
   - **January receipts.** December invoices stay drafts until Wave 3, so customer payments received
     Jan 4–14 against them are recorded unapplied and cleared with Payment Reconciliation after Wave 3.
@@ -9551,7 +9575,7 @@ catalog at 0.86.0, not from Google.
 
 ### Added
 - **WI-082: receipt, bill and PO capture, scoped.** The operations manager, 2026-11-04, after the Salt Air reality check
-  found that prod holds almost no cost actuals for build jobs: scope "a way for the AP/AR lead, the technicians and
+  found that prod holds almost no cost actuals for build jobs: scope "a way for the Finance & Accounting Manager, the technicians and
   anyone else to upload receipts, supplier invoices and POs, have them read by OCR or AI, filed into
   Google Drive, and matched to the right Project, Purchase Order, Supplier and phase", as its own project.
   [`work-items/WI-082-receipt-and-bill-capture.md`](work-items/WI-082-receipt-and-bill-capture.md) is the
@@ -9572,8 +9596,8 @@ catalog at 0.86.0, not from Google.
     from corrections, and a sweep for rows a deploy's Redis flush strands. One schema change of note:
     `custom_phase_number` on Purchase Order Item and Purchase Invoice Item, per the 2026-11-04 decision
     that purchases carry phase only.
-  - Four phases (foundations S, the AP/AR lead's inbox M, technician receipts M, matching and reporting M), twelve
-    open questions for the AP/AR lead, the CPA, the operations manager and the CEO, acceptance criteria as queries, and the risk
+  - Four phases (foundations S, the Finance & Accounting Manager's inbox M, technician receipts M, matching and reporting M), twelve
+    open questions for the Finance & Accounting Manager, the CPA, the operations manager and the CEO, acceptance criteria as queries, and the risk
     list. No QuickBooks integration of any kind; nothing is ever auto-submitted.
   - **The operations manager answered all twelve questions on 2026-11-05**, on the plan page where each carried a
     recommendation; the work item now records them as decisions. Nine follow the recommendation. Three
@@ -9582,7 +9606,7 @@ catalog at 0.86.0, not from Google.
     documents are kept permanently. That last one adds a rule to the plan: Frappe deletes a document's
     attached Files with the document, so rebuilding a standalone draft invoice from its PO re-attaches
     the source File before the draft is deleted. The kiosk Receipt button works with or without a
-    clock-in, so Phase 2 no longer waits for the crew to use the kiosk for hours. Still open: the AP/AR lead's list
+    clock-in, so Phase 2 no longer waits for the crew to use the kiosk for hours. Still open: the Finance & Accounting Manager's list
     of company cards, and the CPA's confirmation of the sales-tax and reimbursement answers before
     go-live.
 
@@ -16250,7 +16274,7 @@ Overdue tray's Reschedule also left the tasks that follow where they were.
 - **The ToDo form named only you.** v1.739.1 showed names in Assigned To and Assigned By through
   `frappe.user.full_name`, which reads boot's `user_info`, and Frappe v16 boots that for the session
   user alone (on prod `Object.keys(frappe.boot.user_info).length` is 1). Your own to-dos read "You",
-  but one assigned to the account executive, or assigned by the AP/AR lead, still showed the address. The operations manager approved fetching the
+  but one assigned to the account executive, or assigned by the Finance & Accounting Manager, still showed the address. The operations manager approved fetching the
   names from the server.
   - `api/my_work.get_todo_view` now returns `people`, `{user: full name}` for the two fields,
     with blanks left out.
@@ -16737,7 +16761,7 @@ rather than the new board, and one rail.
   | Profile | Rail | Who, by Role Profile |
   |---|---|---|
   | Sales | Opportunities, CRM, Selling, Projects | Sales, Sales Team, Sales & Marketing (the account executive, the marketing specialist) |
-  | Finance | Accounts, QuickBooks, Selling, Projects, Maintenance | Finance, Finance Team, Accounting (the AP/AR lead, a finance team member) |
+  | Finance | Accounts, QuickBooks, Selling, Projects, Maintenance | Finance, Finance Team, Accounting (the Finance & Accounting Manager, a finance team member) |
   | Purchasing | Buying, Stock, Projects | Purchase, Inventory; the purchasing agent by his User form |
   | Production Lead | Projects, Opportunities, Buying, Stock, Maintenance | Projects & Operations (the project manager) |
   | Design | Projects, Opportunities, Buying, Water Engineering | Design Team (the electrical designer, the junior designer) |
@@ -17084,7 +17108,7 @@ endpoint, no patch, no data change.
     run. Sapphire Maintenance Record now gives Finance Team **read + report** only, and that DocPerm exists
     so the report can run, not as a privacy measure. The record's `has_permission` hook and its `1=0` permission
     query condition (`sapphire_maintenance/permissions.py`) keep visits hidden only from a **Finance-only**
-    user, and none exists today: all six Finance Team holders (Administrator, the CEO, the AP/AR lead,
+    user, and none exists today: all six Finance Team holders (Administrator, the CEO, the Finance & Accounting Manager,
     a finance team member, the operations manager, triton) also hold Maintenance User, so they already see every visit.
     (If a Custom DocPerm is ever added for Sapphire Maintenance Record on the site it replaces these rows
     wholesale, and Finance Team would need re-adding there.)
@@ -24627,7 +24651,7 @@ as is. The Events schedule genuinely uses its times. Details are on TASK-2026-02
 - **A Contract Manager role, and only a Contract Manager issues contracts.** The operations manager, 2026-10-13, on learning
   that thirteen people (every holder of Projects Manager, which the Production Team and Design Team profiles
   carry) could issue a binding agreement, take a client's signature on the spot, send signing links and edit
-  a template's legal wording: "make a Contract Manager role for sales, the AP/AR lead, the CEO and me", then "the account executive
+  a template's legal wording: "make a Contract Manager role for sales, the Finance & Accounting Manager, the CEO and me", then "the account executive
   should be included" and "and the project manager". Now:
   - **Contract Manager** (and System Manager) issues (submits), cancels, amends and deletes a Project
     Contract, takes or sends for its signature (`esign.api.SEND_ROLES`, `contract_builder.SIGN_ROLES`:
@@ -24642,7 +24666,7 @@ as is. The Events schedule genuinely uses its times. Details are on TASK-2026-02
   sync permission rows naming it) creates the role and a one-role **Contract Manager** Role Profile,
   insert-only, granting it to nobody. On this site a user who has role profiles gets their roles rebuilt from
   them on every save, so the profile is how such a user is given the role. Granted on prod on 2026-10-13
-  (AI Pending Actions confirmed by the operations manager): the account executive, the AP/AR lead and the project manager through the profile;
+  (AI Pending Actions confirmed by the operations manager): the account executive, the Finance & Accounting Manager and the project manager through the profile;
   the CEO and the operations manager, who hold no role profiles, directly. Their other roles are unchanged.
   Projects Manager and Sales Manager also lose delete, so discarding a draft is a Contract Manager's call.
 
@@ -25372,7 +25396,7 @@ and Exhibit C Project Risk Register (kept per job, after signing).
 ### Changed
 
 - **The visits named before v1.597.0 get their PRJ-#####-YYYY-V### numbers.** v1.597.0 named every
-  new visit after its project, year and number (`PRJ-00179-2026-V001`, from the AP/AR lead's review of the
+  new visit after its project, year and number (`PRJ-00179-2026-V001`, from the Finance & Accounting Manager's review of the
   first customer report) and deliberately left the existing visits their random names, because
   review emails and links named them. No visit was created after it shipped, so on 2026-10-13 all 20
   visits on prod (17 drafts, 3 submitted) still showed IDs like `4lvpg04h6h`, and the operations manager: "I'm still
@@ -26282,7 +26306,7 @@ A known gap, not changed here:
 
 ### Added
 
-D3 of Phase D (TASK-2026-02488). The AP/AR lead, 2026-10-12: "say a technician talked to someone and told them
+D3 of Phase D (TASK-2026-02488). The Finance & Accounting Manager, 2026-10-12: "say a technician talked to someone and told them
 you need a new manifold, and then he adds it to the form with a follow up and then I can get it
 over to the account executive and follow it through until the new part is installed and invoiced." She also
 asked for a parts-needed section. The operations manager's call: a follow-up list that can make an Opportunity.
@@ -26459,7 +26483,7 @@ asked for a parts-needed section. The operations manager's call: a follow-up lis
 
 ### Added
 
-D4 of Phase D (TASK-2026-02489). The AP/AR lead asked how Hardware Apartments' four fountains on one
+D4 of Phase D (TASK-2026-02489). The Finance & Accounting Manager asked how Hardware Apartments' four fountains on one
 invoice would work. Its contract (MNT-CON-2026-00008) is Per Feature, so each trip makes four
 visit forms and four reports. The operations manager chose one visit for all four.
 
@@ -26513,7 +26537,7 @@ visit forms and four reports. The operations manager chose one visit for all fou
 
 ### Added
 
-D2 of Phase D (TASK-2026-02487), from the AP/AR lead's review of the Myers visit report on 2026-10-12:
+D2 of Phase D (TASK-2026-02487), from the Finance & Accounting Manager's review of the Myers visit report on 2026-10-12:
 "It only states that one cartridge wasn't cleaned out; why wasn't it?" The report had a Notes
 column all along, but in the Visit Wizard a cleaning task was a single tap with nowhere to
 type. And "Heater Check (winter only)" printed "Not done" in October.
@@ -26568,7 +26592,7 @@ type. And "Heater Check (winter only)" printed "Not done" in October.
 
 ### Added
 
-The AP/AR lead read the first customer visit report (Myers, `2hkckpg374`) on 2026-10-12 and asked for
+The Finance & Accounting Manager read the first customer visit report (Myers, `2hkckpg374`) on 2026-10-12 and asked for
 the changes below. This is D1 of Phase D (TASK-2026-02486). Notes on cleaning tasks, parts
 needed, follow-ups and Hardware's one visit for four fountains follow as D2 to D4.
 
@@ -26822,7 +26846,7 @@ technicians.
 ## [1.595.0] - 2026-10-12
 
 Phase A of the 2026-10-12 Maintenance tools plan (TASK-2026-02473): tools for the four people
-who review visits before they are billed (the AP/AR lead, the CEO, the operations manager and the project manager, who hold Maintenance
+who review visits before they are billed (the Finance & Accounting Manager, the CEO, the operations manager and the project manager, who hold Maintenance
 Reviewer).
 
 ### Added
@@ -27111,7 +27135,7 @@ Reviewer).
 ### Added
 
 - **The visit review digest** (the operations manager: "I'd like the review of the form to be sent to
-  service_repair@sapphirefountains.com for the AP/AR lead to get and check and review, and to the
+  service_repair@sapphirefountains.com for the Finance & Accounting Manager to get and check and review, and to the
   technician who filled the form out, so they have a copy of all their answers and such, like
   a digest").
   - **When:** a Sapphire Maintenance Record moves into Pending Review. That happens when the
@@ -27966,7 +27990,7 @@ Reviewer).
   role, so a technician could approve a colleague's visit. A technician could also approve their
   own visit whenever the nightly scheduler had drafted it: the self-approval rule only compares
   against the record's owner, which is then Administrator. On 2026-10-07 the operations manager named the reviewers:
-  The AP/AR lead, the CEO, the operations manager and the project manager.
+  The Finance & Accounting Manager, the CEO, the operations manager and the project manager.
   - A new role, **Maintenance Reviewer**, now runs Approve & Submit and edits a visit in Pending
     Review.
   - It also gets a new **Send Back** action (Pending Review to Draft), so a reviewer can return a
@@ -27975,7 +27999,7 @@ Reviewer).
     Action Master. It runs in `post_model_sync`, because `workflow.json` sorts before
     `workflow_action_master.json` in fixture sync and links to both. It grants the role to
     nobody.
-  - **Until the reviewers hold the role, nobody can approve a visit.** The AP/AR lead and the project manager have Role
+  - **Until the reviewers hold the role, nobody can approve a visit.** The Finance & Accounting Manager and the project manager have Role
     Profiles, and a profiled user's roles are rebuilt from those profiles on every save, so they
     receive it through a one-role "Maintenance Reviewer" profile. The CEO and the operations manager receive it
     directly.
@@ -28099,7 +28123,7 @@ that was already open needs a reload.
 - **Maintenance Planner: a calendar where people drag visits to another day**
   (`/app/maintenance-planner`, Sapphire Maintenance workspace). It has month and week views,
   a technician filter, and an **Unscheduled** tray for drafts with no date. Asked for so that
-  a technician, the AP/AR lead and the rest of the team can plan maintenance by moving cards around rather
+  a technician, the Finance & Accounting Manager and the rest of the team can plan maintenance by moving cards around rather
   than editing dates record by record. Dragging uses pointer events instead of HTML5 drag
   and drop, which phones and tablets do not support. On a touch screen the finger has to rest
   on a card for a moment before it lifts, so a swipe still scrolls the page. Clicking a card
@@ -28130,7 +28154,7 @@ that was already open needs a reload.
 
   The technician filter and the technician picker list the people visits go to. That is an
   active employee with a Technician designation who holds Maintenance User: four technicians
-  today. The role alone would have listed the office as well. The AP/AR lead holds
+  today. The role alone would have listed the office as well. The Finance & Accounting Manager holds
   it because she reviews visits before billing, and she can move cards on the planner, but
   visits are not assigned to her.
 
@@ -28155,7 +28179,7 @@ that was already open needs a reload.
   held no submitted maintenance record at all.
   - **Request Review** now allows self-approval, so whoever did the visit can send it in.
   - **Approve & Submit** still refuses the visit's own creator, now stated explicitly. The
-    office reviews every visit before it is billed (the AP/AR lead), so a technician approving their
+    office reviews every visit before it is billed (the Finance & Accounting Manager), so a technician approving their
     own visit would skip that review.
   - `finish_visit` applies the first transition the user may actually apply, rather than the
     first one their roles list. When the self-approval rule is the only thing in the way, it
@@ -31374,7 +31398,7 @@ refused. No code grants a role.
 
 1. **The purchasing agent**: User form -> check Role Profiles is empty -> tick **KB Author** -> Save.
 2. **The CEO and the operations manager**: the same with **KB Approver** (if either has a Role Profile, use step 3).
-3. **The AP/AR lead**: User form -> Role Profiles -> **add "KB Approvers"**, keeping "Finance Team"
+3. **The Finance & Accounting Manager**: User form -> Role Profiles -> **add "KB Approvers"**, keeping "Finance Team"
    -> Save. Never tick the role directly: a profiled user's roles are rebuilt on every save.
 4. Check: ``SELECT parent, role FROM `tabHas Role` WHERE parenttype='User' AND role IN
    ('KB Author','KB Approver') ORDER BY parent`` lists exactly those four people.
@@ -31387,7 +31411,7 @@ refused. No code grants a role.
 - Opening a published article as a technician shows no KB button, and as the purchasing agent shows Start
   Revision.
 - Then the WI-080 person test (the purchasing agent drafts with a screenshot and a table and submits; the CEO and
-  the AP/AR lead and the operations manager get to-dos; the purchasing agent's and Administrator's approve attempts are refused by name; the CEO
+  the Finance & Accounting Manager and the operations manager get to-dos; the purchasing agent's and Administrator's approve attempts are refused by name; the CEO
   requests changes, edits a word, the purchasing agent resubmits and the CEO can no longer approve; the operations manager approves;
   a technician reads the article and its image on a phone). After it:
   ``SELECT name, author, approved_by, version_number FROM `tabKnowledge Article` `` shows
@@ -34629,7 +34653,7 @@ queries below before the next one merges.
 - **The same patch creates a one-role "KB Approvers" Role Profile** with no members.
   - Plural, like this repo's other one-role profiles: "PO Approvers" holds the "PO Approver"
     role and "PO Creators" holds "PO Creator". The role keeps its singular name, KB Approver.
-  - It exists for the AP/AR lead, the fourth approver, whom the CEO approved on 2026-09-25. She holds
+  - It exists for the Finance & Accounting Manager, the fourth approver, whom the CEO approved on 2026-09-25. She holds
     "Finance Team", and this site rebuilds a profiled user's roles from their profiles on every
     save, so a direct grant of KB Approver would be wiped. The operations manager adds this profile to her in the Desk
     as her second profile.
@@ -34664,7 +34688,7 @@ queries below before the next one merges.
   - the native build is decided;
   - the precondition "if the editor is unworkable, stop and reopen the Wiki" is struck, and
     the purchasing agent's Phase 0 test now decides only whether PR 4a, the Markdown import, is built;
-  - The AP/AR lead is the named fourth approver, through the "KB Approvers" Role Profile;
+  - The Finance & Accounting Manager is the named fourth approver, through the "KB Approvers" Role Profile;
   - the Restricted Drive runbook's "grant or revoke KB roles as Administrator" step is tracked as
     ERPNext task TASK-2026-02297 ("Continuity 3: write the restricted-access runbook") on
     PRJ-00580, because the runbook does not exist yet;
@@ -34774,7 +34798,7 @@ with `LIKE 'Knowledge Article%'`.
 Then two Desk steps for the operations manager:
 - Grant KB Author and KB Approver directly to users who have no Role Profile. Never give such a user
   a profile for this: it wipes their direct roles.
-- Add "KB Approvers" to the AP/AR lead as a second Role Profile, on her User form. That save rebuilds
+- Add "KB Approvers" to the Finance & Accounting Manager as a second Role Profile, on her User form. That save rebuilds
   her roles from her profiles there and then (v16 `User.populate_role_profile_roles`), so her
   `tabHas Role` rows include KB Approver straight away. A later edit to the *profile itself* is
   different: it reaches members through a queued job, which a deploy's FLUSHDB can kill.
@@ -35278,7 +35302,7 @@ cannot tell a minimum set too low ("A stocked item was out") from a part the kit
   weeks later, after Accounting matched it. Nobody can tick *Reviewed* on a store run they
   recorded.
 
-### For Accounting (the AP/AR lead)
+### For Accounting (the Finance & Accounting Manager)
 
 1. **What posts.** Each store-run line's receipt posts Dr `1410 - Stock In Hand - SF` / Cr `2210 -
    Stock Received But Not Billed - SF` at quantity × the price before tax, cost center `Main - SF`,
@@ -35338,9 +35362,9 @@ cannot tell a minimum set too low ("A stocked item was out") from a part the kit
   purchase of an Item with no Standard Buying price, ERPNext inserts one at the store's retail rate
   (Stock Settings *auto_insert_price_list_rate_if_missing* is on). Standard Buying is company-wide,
   so it pre-fills every later PO line for that item from any supplier. On 2026-09-24 the Purchase
-  Master Manager role that allows this is held by an office contractor, the CEO, the AP/AR lead, the electrical designer, the junior designer, the operations manager,
+  Master Manager role that allows this is held by an office contractor, the CEO, the Finance & Accounting Manager, the electrical designer, the junior designer, the operations manager,
   the purchasing agent and Triton. Submitting a receipt also updates the Item's *Last Purchase Rate*.
-- **Item Manager** is needed to create a quick Item; a staff member and the AP/AR lead lack it and are told to ask
+- **Item Manager** is needed to create a quick Item; a staff member and the Finance & Accounting Manager lack it and are told to ask
   you.
 
 ### Notes
@@ -39394,7 +39418,7 @@ the checklist is for the person who does.
   - **Rollback now says to untick the specific `require_lead_source_on_*` box, not the master
     switch.** The old "Turning it off" advice (untick the master switch) would also close the
     website ingress, turning a sales complaint into lost enquiries.
-- The the operations manager runbook row for TASK-2026-01472 points at the checklist.
+- The operations manager runbook row for TASK-2026-01472 points at the checklist.
 
 ### Notes
 
@@ -39626,7 +39650,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   runbook's pre-flight (step 3 now says how to check it rather than to distrust it), the
   website-capture README, the `web_lead.py` and fountain-move `intake.py` docstrings, the
   crm_enhancements README pre-flight, the marketing platform plan §1.7 and its open question,
-  the e-sign attempt-cap comment, and the the operations manager runbook row. The rule survives in a narrower
+  the e-sign attempt-cap comment, and the operations manager runbook row. The rule survives in a narrower
   form: **an address is a rate-limit key, never an authentication factor.** The bearer secret
   stays the web-lead ingress's actual gate.
 
@@ -48155,7 +48179,7 @@ the "credential gap register" needs, and it is the next piece of WI-074 F.
 ### Changed
 
 - The `routing` payload resolves Employees to **E.164** numbers before sending them. This is
-  not decoration: production stores `Employee.cell_number` as bare digits (`"7025214969"`),
+  not decoration: production stores `Employee.cell_number` as bare digits (`"7025550112"`),
   which Twilio will not reliably accept on a `<Number>`. Compiling here also means an
   unreachable target is reported while somebody is *editing the rule* rather than being
   discovered as a phone that did not ring — which matters more than it sounds, because on
@@ -69046,7 +69070,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 
   <what moves with it: ERPNext gates the PO **Close / Hold / Re-open** buttons on
   `submit` permission (`update_status`, purchase_order.py), not `write` — so closing a PO
-  out is now a `PO Creator` action too. The AP/AR lead (AP) and the purchasing agent (the main purchaser) both
+  out is now a `PO Creator` action too. The Finance & Accounting Manager (AP) and the purchasing agent (the main purchaser) both
   hold the role, so the people who actually do it still can.>
 
   Request for Quotation and Supplier Quotation are untouched and stay on standard
@@ -69058,7 +69082,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 ### Added
 
 - **Version-controls the `PO Approvers` role profile** (WI-066 follow-up). WI-066 gave
-  the AP/AR lead the `PO Approver` role so a Purchase Order consolidating requests from
+  the Finance & Accounting Manager the `PO Approver` role so a Purchase Order consolidating requests from
   the only two existing approvers could not become unsubmittable by anyone but
   `Administrator`. Because she carries a role profile, Frappe rebuilds her roles from the
   union of her profiles on every save — a direct grant would not have survived — so the
@@ -69102,7 +69126,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
   before `role.json`, and a permission row would name a Role that does not exist yet.
   **And a user who carries a Role Profile cannot hold a direct role at all:**
   `User.validate` rebuilds `roles` from the union of their profiles on *every* save, and
-  the Desk disables the Roles grid outright. So the project manager and the AP/AR lead get the role through a
+  the Desk disables the Roles grid outright. So the project manager and the Finance & Accounting Manager get the role through a
   new single-role **`PO Creators`** profile added alongside their existing one (Frappe
   unions multiple profiles, already in live use here), while the CEO, the operations manager and the purchasing agent —
   who have no profile — take it directly. Giving *them* a profile would have wiped
@@ -69136,7 +69160,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
   not granted to role `All`, which includes Guest and Website Users and would have
   exposed request creation to the portal.
 
-- **The AP/AR lead is now a third `PO Approver`.** Above the threshold only an approver may
+- **The Finance & Accounting Manager is now a third `PO Approver`.** Above the threshold only an approver may
   submit, and the new SoD gate does not exempt them — so a PO built from one approver's
   own request could only be submitted by the other, and a PO consolidating requests from
   both by nobody but `Administrator`. 37 POs a year worth $221,685 (97% of PO spend) sat
@@ -71392,15 +71416,15 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 ### Added
 - **Department Role Profiles + process-map visibility (Phase 1 of the process-mapping program).** Seeded four onboarding **Role Profiles** — *Finance*, *Sales & Marketing*, *Projects & Operations*, *Executive* — each bundling the standard ERPNext roles for that department, so a new hire gets the right access from a single profile. Role-existence-guarded and insert-only (optional roles like Marketing Manager / Maintenance Manager are skipped on sites where that module isn't installed; site-side edits survive). **No new roles created** — the small team reuses the standard Accounts / Sales / Projects / Maintenance roles.
   - Opened **`Process Document` read access to `Employee`** (read / report / print / email / share) so the Phase 0 process maps + RACI are visible to the team; `System Manager` keeps full control.
-  - `DEPARTMENT_ROLES` (`api/kpi.py`) reviewed against the org RACI — already correct, left unchanged. Assigning the profiles/roles to the actual users (the AP/AR lead, the CEO, the account executive, the project manager) is an operator step (User form) — the people's accounts aren't created in code.
+  - `DEPARTMENT_ROLES` (`api/kpi.py`) reviewed against the org RACI — already correct, left unchanged. Assigning the profiles/roles to the actual users (the Finance & Accounting Manager, the CEO, the account executive, the project manager) is an operator step (User form) — the people's accounts aren't created in code.
 
 ## [1.128.0] - 2026-06-26
 
 ### Added
-- **Finance approval workflows (Phase 2 of the process-mapping program) — Purchase Invoice + Payment Entry.** Two Frappe Workflows that route bills and payments **Draft → Pending Approval → Approved** (with a **Rejected** branch that loops back for resubmission), role-gated to match the small-team RACI from the Finance process maps: `Accounts User` submits for approval, `Accounts Manager` approves/rejects (the Approve transition submits the document). Models "the AP/AR lead drafts → the CEO (or the AP/AR lead) approves", with the external accountant as the compensating reviewer.
+- **Finance approval workflows (Phase 2 of the process-mapping program) — Purchase Invoice + Payment Entry.** Two Frappe Workflows that route bills and payments **Draft → Pending Approval → Approved** (with a **Rejected** branch that loops back for resubmission), role-gated to match the small-team RACI from the Finance process maps: `Accounts User` submits for approval, `Accounts Manager` approves/rejects (the Approve transition submits the document). Models "the Finance & Accounting Manager drafts → the CEO (or the Finance & Accounting Manager) approves", with the external accountant as the compensating reviewer.
   - **Shipped dormant (`is_active: 0`).** The workflows exist after `bench migrate` but enforce nothing until switched on per-doctype in the Workflow list. This is deliberate: activating a workflow on Purchase Invoice / Payment Entry changes how every user submits those documents **and can interfere with the QuickBooks importer/sync**, which creates and submits these documents programmatically. Enable once roles are confirmed and (ideally) after the QBO cutover.
   - **Enabler:** widened the `Workflow` / `Workflow State` / `Workflow Action Master` fixture filters in `hooks.py` (previously scoped to the Sapphire Maintenance Record workflow only) so these definitions are version-controlled; added the new states (Pending Approval / Approved / Rejected, styled) and actions (Submit for Approval / Approve / Reject) to the fixture files; excluded the engine-created `Purchase Invoice-workflow_state` / `Payment Entry-workflow_state` custom fields from export, matching the maintenance precedent.
-  - **Self-approval is allowed** (`allow_self_approval: 1`) so one person can both draft and approve when needed — the small team's reality (the AP/AR lead drafts and may approve), with the external accountant as the compensating reviewer. Set it to `0` on the Approve transition later for a hard two-person rule.
+  - **Self-approval is allowed** (`allow_self_approval: 1`) so one person can both draft and approve when needed — the small team's reality (the Finance & Accounting Manager drafts and may approve), with the external accountant as the compensating reviewer. Set it to `0` on the Approve transition later for a hard two-person rule.
   - **No payment threshold** (single approver per the process interview — the CEO, no $ limit set yet); a per-amount second-approver tier can be added later via transition `condition` strings. **Expense Claim approval deferred** (HRMS-dependent; not guaranteed installed on production).
 
 ## [1.127.0] - 2026-06-26
@@ -72838,7 +72862,7 @@ Phase 3 of the Jun 9 Projects/Invoice-processing meeting: the PRO-0204 "Won Oppo
 - **The Opportunity→Project forward link is now actually persisted — it never was.** Both conversion paths were audited while wiring the engine's seeding trigger: the desk path (`opportunity_enhancements.make_project` override) stamped `custom_sales_opportunity`, **a field that does not exist on the site** (no Custom Field record, no column — verified against production) so the value was silently dropped on insert; the background creator (`crm_enhancements.api.create_project_from_opportunity_background`) set no forward link at all, only the reverse `Opportunity.custom_created_project`. Knock-on casualty: `sync_attachments_from_opportunity` (Project `after_save`) keyed on the phantom field, so Opportunity→Project attachment sync only ever worked *within the creation request* and was dead on every subsequent save. Both paths now stamp the real `Project.custom_opportunity` Link field before insert; the attachment sync reads it (it was already idempotent by file name, so per-save re-runs just pick up late additions — and a stale-client fallback to the legacy in-memory attribute is kept); and the one-shot `backfill_project_opportunity_link` patch fills the link for existing projects from the reverse stamp. AE resolution for payment/step alerts no longer depends on the reverse-lookup fallback for new projects.
 
 ### Notes
-- Behavior-neutral until configured: set **Settings → Hand-Off Process → Accounts Receivable Rep** (the AP/AR lead) — without it, AR-step notifications simply have no recipient. Templates are editable under *Process Step Template*.
+- Behavior-neutral until configured: set **Settings → Hand-Off Process → Accounts Receivable Rep** (the Finance & Accounting Manager) — without it, AR-step notifications simply have no recipient. Templates are editable under *Process Step Template*.
 - Existing projects show the "Start Hand-Off Process" button rather than gaining steps automatically.
 - Fixtures changed again this release (~785 records re-import on migrate).
 

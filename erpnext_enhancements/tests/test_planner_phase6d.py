@@ -1624,7 +1624,7 @@ class TestDigests(unittest.TestCase):
 			[line["what"] for line in digest.digest_lines(dict(work, day_notes=[note], blocks=[block]))],
 			["Note: Shop meeting 7 am", "Unavailable 2–4 pm: Dentist", "Pump set"],
 		)
-		# Phase 6E (Noah, 2026-10-09): a note rides along with a message the person gets anyway; it
+		# Phase 6E (the operations manager, 2026-10-09): a note rides along with a message the person gets anyway; it
 		# never causes one (tests/test_planner_phase6e.py pins the sends).
 		self.assertEqual(digest.digest_lines({"day_notes": [note]}), [])
 		self.assertEqual(digest.digest_lines({"day_notes": [note], "blocks": [block]}), [])

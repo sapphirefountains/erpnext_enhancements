@@ -3,7 +3,7 @@
  * The Desk search box (desk_search.js, v1.795.0), executed against a stub of frappe 16.53's
  * AwesomeBar and Awesomplete and a small fake DOM rather than grepped.
  *
- * Noah, 2026-11-04: typing a customer's first name must show their records before screen names, grouped,
+ * The operations manager, 2026-11-04: typing a customer's first name must show their records before screen names, grouped,
  * with a preview, call and email buttons, related links, and recent records on an empty box. Each
  * rule below fails silently in production (a row lands in the wrong place, a button selects its
  * row instead, a stale answer replaces a fresh one), so each is executed here:

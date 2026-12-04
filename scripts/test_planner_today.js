@@ -847,7 +847,7 @@ test("landing: Back and Forward step through the tabs, each its own entry", asyn
 
 // ------------------------------------------------------------------ P6: the Gantt is a remembered tab too
 //
-// Approved by the Sapphire Manager on 2026-10-21 (Noah's "last-used tab per device", no exception): the
+// Approved by the Sapphire Manager on 2026-10-21 (the operations manager's "last-used tab per device", no exception): the
 // Gantt is one of the device's tabs, and the device keeps its project beside it.
 
 const GANTT_KEY = "ee_project_planner_gantt:noah@example.com";
@@ -1056,7 +1056,7 @@ test("landing (P6): Back and Forward step between the Gantt and the other tabs",
 
 // ------------------------------------------------------------------ P9: the Executive Team's first visit is the Overview
 //
-// Noah, 2026-10-22: an Executive Team member's desktop FIRST visit opens the Overview instead of the
+// The operations manager, 2026-10-22: an Executive Team member's desktop FIRST visit opens the Overview instead of the
 // Lookahead. After that the per-device last-used tab applies like everyone else's. The Overview is one of
 // the device's tabs (PP8.tabs); redirects replace, never push; a link that names a filter never lands on it.
 

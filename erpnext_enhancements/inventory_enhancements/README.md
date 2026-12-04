@@ -528,7 +528,7 @@ red once the guard is in force, amber before 1 October), and the rest as collaps
 created **inside the save's transaction, as the user** — no `ignore_permissions`, no
 `ignore_naming_guard` — with `is_stock_item = 1` (the site's Property Setter defaults it to 0) and an
 Item Default of **the bin it went into**, not `Stores - SF`. Item Manager is needed to create one;
-without it the page says to ask Purchasing (a staff member and the AP/AR lead lack it). A concurrent retry blocks on
+without it the page says to ask Purchasing (a staff member and the Finance & Accounting Manager lack it). A concurrent retry blocks on
 the Item's primary key and gets a 409; the page keeps the reference (it does not retry by itself),
 so tapping Save again returns the first save.
 
@@ -544,7 +544,7 @@ recorded the day after it was bought.
 2720): the picker shows the newer usable one and the KPI counts them as one store
 (`stock_scan_rules.store_key`); merging the records is Purchasing's call. When the person recording
 the first purchase of an Item with no Standard Buying price can write Item Price (the Purchase
-Master Manager role: an office contractor, the CEO, the AP/AR lead, the electrical designer, the junior designer, the operations manager, the purchasing agent, Triton), ERPNext inserts a
+Master Manager role: an office contractor, the CEO, the Finance & Accounting Manager, the electrical designer, the junior designer, the operations manager, the purchasing agent, Triton), ERPNext inserts a
 Standard Buying price at the store's retail rate (`auto_insert_price_list_rate_if_missing` is on),
 and Standard Buying is company-wide, so it pre-fills every later PO line for that item from any
 supplier. Submitting a receipt also updates the Item's `last_purchase_rate`.

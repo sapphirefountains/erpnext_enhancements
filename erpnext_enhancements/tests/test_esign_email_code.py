@@ -1,6 +1,6 @@
 """Bench-free tests for the emailed signing code on ``/contract-sign`` (v1.833.0).
 
-Noah, 2026-11-19: before a customer signs online, the server emails a short code to the
+The operations manager, 2026-11-19: before a customer signs online, the server emails a short code to the
 address on file and the customer types it back. These cases RUN the code, over a stand-in
 ``frappe`` with an in-memory cache and a clock the tests move:
 

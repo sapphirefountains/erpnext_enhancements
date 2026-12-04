@@ -197,7 +197,7 @@ class _FakeDB:
 
 
 class TestTheMaintenanceTileIsCalledMaintenance(unittest.TestCase):
-	"""Noah, 2026-10-12: "can we call it just Maintenance instead of Sapphire Maintenance so people can
+	"""The operations manager, 2026-10-12: "can we call it just Maintenance instead of Sapphire Maintenance so people can
 	find it on the homepage easier". Only the words change. Every docname and URL stays."""
 
 	@classmethod

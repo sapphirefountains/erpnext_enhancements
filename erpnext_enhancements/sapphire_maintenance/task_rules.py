@@ -4,7 +4,7 @@
 """What a cleaning task's three states mean (v1.598.0, D2 of Phase D, TASK-2026-02487).
 
 A task is **done**, **N/A** (not needed on this visit, such as a winter-only heater check in
-October), or **not done**. A task left not done should say why in its ``notes``: the AP/AR lead, reading
+October), or **not done**. A task left not done should say why in its ``notes``: the Finance & Accounting Manager, reading
 the Myers report on 2026-10-12, "It only states that one cartridge wasn't cleaned out; why
 wasn't it?" The Visit Wizard asks for that reason at wrap-up.
 

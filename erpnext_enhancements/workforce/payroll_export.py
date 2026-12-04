@@ -425,7 +425,7 @@ def _optional_employee_fields():
 
 
 def _provider_name(employee):
-	"""``The AP/AR lead  the AP/AR lead J.`` — last name, TWO spaces, first name, middle initial.
+	"""``The Finance & Accounting Manager  the Finance & Accounting Manager J.`` — last name, TWO spaces, first name, middle initial.
 
 	The double space is not a typo in the source file; it is how the provider's
 	own export writes it, and a clerk eyeballing two files side by side notices

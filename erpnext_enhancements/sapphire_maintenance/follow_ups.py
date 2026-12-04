@@ -3,7 +3,7 @@
 
 """Follow-ups and parts needed: from the technician's visit to installed and invoiced (v1.600.0).
 
-D3 of Phase D (TASK-2026-02488). The AP/AR lead, 2026-10-12: "say a technician talked to someone and told them
+D3 of Phase D (TASK-2026-02488). The Finance & Accounting Manager, 2026-10-12: "say a technician talked to someone and told them
 you need a new manifold, and then he adds it to the form with a follow up and then I can get
 it over to the account executive and follow it through until the new part is installed and invoiced." The operations manager's
 call: a follow-up list that can make an Opportunity.
@@ -121,7 +121,7 @@ def on_visit_submit(doc, method=None):
 
 def on_visit_cancel(doc, method=None):
 	"""A canceled visit's follow-ups still being worked are Canceled too, with a note saying why,
-	so they leave the AP/AR lead's list. One already Invoiced or Canceled is left as it is."""
+	so they leave the Finance & Accounting Manager's list. One already Invoiced or Canceled is left as it is."""
 	for name in frappe.get_all(
 		DOCTYPE, filters={"visit": doc.name, "status": ["in", list(OPEN_STATUSES)]}, pluck="name"
 	):
