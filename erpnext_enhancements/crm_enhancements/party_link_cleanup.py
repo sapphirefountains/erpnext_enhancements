@@ -200,7 +200,7 @@ WRONG_LINKS = (
 	# PRJ-00739, ERPNext Accounting Migration (customer Sapphire Fountains, the company itself).
 	# Removed on the operations manager's decision (2026-10-06): the company's outside CPA is not a person of its
 	# own Customer record. That entry named the CPA's own Contact; the run on prod removed the link
-	# (row 9fd7lf0nn0 no longer exists), and the entry was dropped in v1.876.3 because this
+	# (row 9fd7lf0nn0 no longer exists), and the entry was dropped in v1.876.4 because this
 	# repository is public. A re-run has nothing left to do for it.
 	# Addresses: PRJ-00219's stakeholder suppliers, PRJ-00695's stakeholders.
 	{
@@ -230,7 +230,7 @@ WRONG_LINKS = (
 	# A staff member's OWN contact (decided 2026-10-06). The operations manager's Contact carried a
 	# renamed telephony placeholder Customer and a Fountain Move test Lead and Opportunity. The run
 	# on prod removed all three links (rows d28pqqvmn4, qpd7gmgdm3 and qpm99mhed1 no longer exist),
-	# and the entry was dropped in v1.876.3 because this repository is public. `staff_user` entries
+	# and the entry was dropped in v1.876.4 because this repository is public. `staff_user` entries
 	# still work the same way for any later one.
 )
 

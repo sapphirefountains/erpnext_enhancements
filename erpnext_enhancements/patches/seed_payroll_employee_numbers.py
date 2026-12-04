@@ -38,7 +38,7 @@ import frappe
 #:
 #: Empty on purpose. The 16 rows ran once, on prod, on 2026-08-04 (TEST is a copy of
 #: prod's database, so it has them too), and every write was conditional on a blank
-#: field, so a re-run could change nothing. They were removed in v1.876.3: this
+#: field, so a re-run could change nothing. They were removed in v1.876.4: this
 #: repository is public, and each row tied a named employee to a payroll number, a
 #: salaried or hourly classification and a stipend. A fresh site has none of those
 #: employees, so the patch is a no-op there. To seed a new site, fill this from the

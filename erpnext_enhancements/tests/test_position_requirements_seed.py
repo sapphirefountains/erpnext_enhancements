@@ -211,7 +211,7 @@ class TestTheLeaverBackfillIsLeaversOnly(unittest.TestCase):
         self.assertIn('"Employee"', code)
         self.assertIn("status", code)
         # Not a list of people: no Employee ids and no `name in (...)` filter. This used
-        # to check for the four leavers' surnames, which v1.876.3 took out of this public
+        # to check for the four leavers' surnames, which v1.876.4 took out of this public
         # repository; scripts/check_staff_names.py keeps names out of every file now.
         self.assertNotIn("HR-EMP-", code)
         self.assertNotRegex(code, r'\[\s*"name"\s*,\s*"in"')

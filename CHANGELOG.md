@@ -7,6 +7,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.876.4] - 2026-12-04
+
+### Changed
+- **Staff names are out of the public files, replaced by roles.** This repository is public, and
+  its files named Sapphire's staff throughout: in this changelog, the docs, work items, ADRs,
+  READMEs, code comments, docstrings and a few messages people see. Each person is now written as
+  a role ("the AP/AR lead", "a senior technician", "the outside CPA", "the operations manager"),
+  or as "a staff member" where no role fit. Customer, supplier and place names stay. Git history
+  is not rewritten, so the old text is still in earlier commits; this changes the current files
+  only.
+  - **Tests use fictional names.** Where a test needs a person, it uses an invented one (Avery
+    Hayes, Kurt Jewell, Piper Barlow…) with the same shape as the real case: a nickname, a
+    four-part name, two people with one first name.
+  - **Applied patches keep no personal data.** Four one-time patches carried it as constants, and
+    each is recorded in prod's `tabPatch Log`, so `bench migrate` never runs it again. The data is
+    gone and each patch now does nothing on a fresh site, with a comment saying where the values
+    came from:
+    - `seed_payroll_employee_numbers.PROVIDER_RECORDS` is empty. Its 16 rows (ran 2026-08-04)
+      tied each named employee to a payroll number, a salaried or hourly classification and a
+      stipend. That is more than a name, and it is the change most worth a second look.
+    - `remove_accountant_workspace_manager.ACCOUNTANT`, `grant_learner_role_to_assigned_users.NAMED_GRANTS`
+      and `seed_naming_digest_recipient.RECIPIENT` are empty. The last also returns early when
+      it has no address.
+  - **`party_link_cleanup.WRONG_LINKS` drops two entries** that named a person's own Contact.
+    Prod has already removed every link they listed (checked by row name on 2026-12-04), so a
+    re-run had nothing left to do for them.
+  - **New Month-End Close checklists name roles.** `DEFAULT_TASKS` fills Responsible with "Finance
+    & Accounting Manager" and "Outside CPA" instead of people. It applies in `before_insert` only,
+    so existing checklists keep what they have.
+  - **Messages people see name a role.** The portal invite refusals, the knowledge base's
+    numbering, approver and publish-failure messages, the Record Matching workbook's instructions, the QC gate's
+    note and two Maintenance Planner placeholders now say "the operations manager", "a
+    technician" or "Tech A" where they named someone.
+  - **DocType descriptions.** Call Routing Rule, Calendar Sync Settings and Pay Application Line
+    had a name in a field description; their `modified` is bumped so `bench migrate` syncs the new
+    text. Nineteen DocType JSONs had a person's address as `owner` and `modified_by`; those now
+    read `Administrator`, which changes nothing on sync.
+  - **The human-only runbook is renamed `docs/operations-manager-runbook.md`.** Its old name was a
+    first name.
+
+### Added
+- **`scripts/check_staff_names.py`, a CI step that fails on a staff name in any tracked file.**
+  The list is in `scripts/staff_name_guard.json` as salted SHA-256 digests, never as text. Every
+  tracked file is split into lower-case words, so an email address or a username splits into its
+  parts, and each word and each pair of adjacent words is hashed and checked.
+  - **Why digests, and what they buy.** The salt is public, so anyone can hash a list of first
+    names and learn which are on it. That reveals far less than the sentences this release
+    removed, and it needs no secret, so the check runs the same on a laptop as in CI. A list kept
+    in a GitHub Actions secret would hide the names fully, but the check could then run only in
+    CI, from a setting nobody can review in a pull request.
+  - **When it fires.** Write the role, or a fictional name in a test. A word that is not staff (a
+    customer's contact, a weather station, a record the code must find by name) gets an `allow`
+    entry: the digest of the word or two-word phrase, the paths where it may appear, and a `why`
+    that names nobody. `python scripts/check_staff_names.py --digest "some phrase"` prints the
+    digest.
+  - **Its limit.** The scan is per line, so a two-word name split across a line break is not seen
+    as a pair. The cleanup rejoined every wrapped name it touched.
+  - `tests/test_staff_name_guard.py` is its proof, using an invented salt and invented names. It
+    checks addresses and usernames, pairs, allow paths, and that no `why` in the real file names
+    anybody. It has its own unittest step.
+
+### Not changed, on purpose
+- **Two live report records have a first name in their names**: the Closed Won commission report
+  and its Auto Email Report. `pay_period_reports.py` finds them by name, so the constants stay and
+  the guard allows them in that file and its test. Renaming them needs a patch on prod.
+- **The architect agreement template's notice block** names the company's notice contact. It is
+  part of a contract sent to customers, so it stays until someone decides what the notice line
+  should say.
+- **A legacy Twilio client identity** in `api/telephony.py` and `telephony_client.js`, and **the
+  catalog approver's User id** in `docs/fountain-designer/catalog/approved.json`, which the seed
+  writes into each Item's verified-by link. Both are values the code uses.
+- `tests/data/call_routing_vectors.json` changed one label. Triton keeps a byte-identical copy,
+  which needs the same one-word change.
+
 ## [1.876.3] - 2026-12-04
 
 ### Changed
