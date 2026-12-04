@@ -1066,6 +1066,14 @@ jobs:
       # and no typed text interpolated into the page without escaping.
       - name: Estimate editor and its pricing twin (node)
         run: node scripts/test_estimate_math.mjs
+      # The form head band (v1.879.0) on the Estimate, Schedule of Values and Pay Application: the
+      # three real form scripts are run with a deep-frozen doc and must never mark the form "Not
+      # Saved" (a dirty form blocks ERPNext's Create menu), each REQUIRED_BAND_LEVEL must equal the
+      # bundle's VERSION, the three stylesheets must read only --sf-* tokens with no shadow or literal
+      # color, and every token they read must resolve in both the light and the dark theme with the
+      # text and boundary pairs measured against WCAG contrast.
+      - name: Form head band and the estimating screens' design (node)
+        run: node scripts/test_form_band.mjs
       # The audit roster answers a DATE, not today. Every derived-status write in the
       # HR and Training modules goes through db_set(update_modified=False), which never
       # reaches save_version() -- so a stored status is a fact about TODAY and

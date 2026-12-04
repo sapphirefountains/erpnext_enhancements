@@ -137,7 +137,7 @@ function rowHtml(frm, line, priced, can) {
 		: can
 		? `<input type="text" inputmode="decimal" data-f="pct" aria-label="${esc(__("This period %"))}" value="${esc(
 				line.this_period_pct ? Number(line.this_period_pct) : ""
-		  )}" placeholder="0"><small>%</small><button class="btn-fill" type="button" data-act="rest" title="${esc(
+		  )}" placeholder="0"><small>%</small><button class="sf-btn sf-btn--quiet est-xs" type="button" data-act="rest" title="${esc(
 				__("Bill what is left")
 		  )}">${esc(__("REST"))}</button>`
 		: `<span>${esc(pctText(line.this_period_pct))}</span>`;
@@ -167,7 +167,7 @@ function sideHtml(frm, totals) {
 	const certified = frm.doc.certified_less
 		? `<div class="muted">${esc(__("Certified by the general contractor for {0}.", [money(frm.doc.amount_certified)]))}</div>`
 		: "";
-	return `<div class="card"><h2>${esc(__("Amount due"))}</h2>
+	return `<div class="sf-card est-card"><h2>${esc(__("Amount due"))}</h2>
 		<div class="kv">
 			<span class="k">${esc(__("Work completed to date"))}</span><span class="v" data-t="completed">${money(totals.total_completed_stored)}</span>
 			<span class="k">${esc(__("Less retainage"))}${esc(ret)}</span><span class="v" data-t="ret">−${money(totals.total_retainage)}</span>
@@ -179,13 +179,13 @@ function sideHtml(frm, totals) {
 		<div class="muted">${esc(__("Contract sum to date {0} · {1} complete", [money(totals.contract_sum_to_date), pctText(totals.percent_complete)]))}</div>
 		<div class="muted">${esc(__("Retainage rate from: {0}", [totals.retainage_source]))}</div>
 		<div class="muted">${esc(__("Retainage released to date {0}", [money(totals.retainage_released_to_date)]))}</div>
-		${can_release(frm) ? `<button class="btn sm" type="button" data-act="release">${esc(__("RELEASE RETAINAGE"))}</button>` : ""}
+		${can_release(frm) ? `<button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="release">${esc(__("RELEASE RETAINAGE"))}</button>` : ""}
 	</div>`;
 }
 
 function barHtml(frm, totals) {
 	const btn = (act, label, primary) =>
-		`<button class="btn${primary ? " primary" : ""}" type="button" data-act="${act}">${esc(label)}</button>`;
+		`<button class="sf-btn ${primary ? "sf-btn--primary" : "sf-btn--secondary"}" type="button" data-act="${act}">${esc(label)}</button>`;
 	const parts = [`<span class="bar-total">${esc(__("This period"))} <span data-t="this">${money(totals.this_period_total)}</span></span>`];
 	if (frm.doc.docstatus === 0 && frm.perm[0] && frm.perm[0].write) {
 		parts.push(btn("save", __("SAVE")));
@@ -210,7 +210,7 @@ export function draw(frm) {
 	const priced = compute(frm);
 	if (!priced) {
 		field.$wrapper.html(
-			`<div class="alert alert-warning">${esc(__("A retainage override is not a percent. Correct it in the table below."))}</div>`
+			`<div class="sf-est sf-pay"><div class="banner warn">${esc(__("A retainage override is not a percent. Correct it in the table below."))}</div></div>`
 		);
 		return;
 	}
@@ -243,7 +243,7 @@ export function draw(frm) {
 				? __("Open a phase and type the percent of each line completed this period. The amount follows.")
 				: __("As the project manager marked them.")
 		)}</span>
-		<span class="tools">${can && progress && kind(frm) !== pm.RELEASE && frm.doc.previous_application ? `<button class="btn sm" type="button" data-act="copy">${esc(__("COPY LAST MONTH"))}</button>` : ""}</span></div>
+		<span class="tools">${can && progress && kind(frm) !== pm.RELEASE && frm.doc.previous_application ? `<button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="copy">${esc(__("COPY LAST MONTH"))}</button>` : ""}</span></div>
 		${type_note ? `<div class="banner">${esc(type_note)}</div>` : ""}
 		<div class="banner warn" data-over ${overCount ? "" : "hidden"}>${esc(overText(overCount))}</div>`;
 	const body = grouped
@@ -267,7 +267,7 @@ export function draw(frm) {
 	const total = `<div class="ph total"><span class="sp"></span><span class="t">${esc(__("All phases"))}</span>
 		<span class="s">${money(t.scheduled_total)}</span><span class="a" data-t="this2">${money(t.this_period_total)}</span></div>`;
 	root.innerHTML = `<div class="sf-est sf-pay"><div class="cols">
-		<div class="main"><div class="card lines-card">${head}${body}${total}</div></div>
+		<div class="main"><div class="sf-card est-card lines-card">${head}${body}${total}</div></div>
 		<div class="side">${sideHtml(frm, t)}</div></div>${barHtml(frm, t)}</div>`;
 	bind(frm, root);
 }

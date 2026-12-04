@@ -586,10 +586,79 @@ saving are form kit P4's, specified in the Components table above and built on t
 (they import its modules). sf_kit stays the small shared base: a piece goes in it only when more
 than one kind of page needs it.
 
+### The form head band
+
+v1.879.0 added the Head band to plain Desk forms. Before that only the guided page drew it, so a
+form with our own editor in it (Estimate, Schedule of Values, Pay Application) opened under the
+Desk's gray page head and looked like another product. One band serves every DocType that opts
+in:
+
+- **The pure part is `public/js/form_kit/form_band.js`.** It makes every decision: the eyebrow,
+  the title, the status chip and its tone, the facts and their links, the stripe's pillar and
+  the escaping. It reuses the guided page's `header_status` and `pillar_for`.
+- **The Desk part is `public/js/sf_form_band.bundle.js`**, styled by
+  `public/css/sf_form_band.bundle.css`.
+- **The tests are `scripts/test_form_band.mjs`.**
+
+**What it shows:**
+
+| Part | Content |
+|---|---|
+| Eyebrow | The DocType and the record's number (`Estimate · EST-26-0004`), or `New Estimate`. |
+| Title | The record's own title in the display face, else its number. |
+| Status | sf_kit's chip, with a tone chosen per status option. Every option the DocType has is given a tone, and the test checks this against the JSON. |
+| Facts | A short row of the links and values a reader looks for first (Account, Project, Valid until). A blank one is left out, not drawn empty. A link goes to `/desk/<doctype>/<name>` and is underlined. |
+| Stripe | 6px in the record's pillar. Estimating is **Build** unless the record says otherwise: an Estimate whose Job kind is Event is **Rent** (the Events stream). |
+
+**Opting a DocType in:**
+
+1. Add a `FORM_BANDS` entry in `form_band.js`. `fields` names every field the band reads, so a
+   typed change redraws it.
+2. Call it from the form's `refresh`:
+
+   ```js
+   const REQUIRED_BAND_LEVEL = 1;
+   frappe.require(["sf_form_band.bundle.js", "sf_form_band.bundle.css", "sf_kit.bundle.css"], () => {
+       const band = window.sf_form_band;
+       if (band && band.version >= REQUIRED_BAND_LEVEL) band.mount(frm);
+   });
+   ```
+
+**The rules it keeps:**
+
+- **It never touches the record.** A form script that writes to `frm.doc` on load marks the form
+  "Not Saved", and ERPNext's Create menu then refuses with "You have unsaved changes in this
+  form". The band reads `frm.doc` and writes only its own element. The test runs the three real
+  form scripts over a deep-frozen doc and records every `set_value`, `add_child`, `clear_table`
+  and `dirty`.
+- **It follows what is typed without a handler per field.** It registers one
+  `frappe.model.on(doctype, "*")` per DocType, filtered to `fields`, with one redraw per tick.
+- **Its slot is the first child of `.form-layout`.** That puts it above the form page and above
+  banners other scripts prepend there, such as My Work's. It moves back to the top on every
+  refresh.
+- **No stylesheet means no band.** `frappe.require` resolves a sheet that failed to load as well
+  as one that loaded. The sheet sets `--sf-form-band-css: 1`, and the bundle draws nothing
+  without it: the band is decoration, so a missing band is the right failure.
+- **It reads the same in both themes.** The band is navy in light and dark. A chip on it takes
+  the dark theme's edges, scoped to `.sf-form-band`, because Build's and Neutral's light edges
+  and danger's red fill sink into the navy. The link focus ring is `--sf-on-band`, since the
+  light theme's `--sf-focus` is 2.4:1 on the band. The test resolves every token through
+  `sf_tokens.bundle.css` for both themes and measures each pair: 4.5:1 for text, 3:1 for a
+  boundary.
+- **Bump the level with the bundle.** `REQUIRED_BAND_LEVEL` in each opted-in form script equals
+  the bundle's `VERSION`, and the test fails the build when they differ. A tab open across a
+  deploy then skips the band instead of throwing.
+
+The Estimate and Pay Application editors and the Schedule of Values reconciliation were moved
+onto the tokens in the same release. They use sf_kit's buttons, cards and chips, square corners,
+hairlines and no shadows, and keep their phone behavior: container queries at 820px and 720px,
+the sticky bar, 16px inputs and targets of 40px or more (44px under the query).
+
 ### Before you push
 
 ```bash
 node scripts/test_sf_kit.mjs
+node scripts/test_form_band.mjs
 python -m unittest erpnext_enhancements.tests.test_sf_kit -v
 ```
 

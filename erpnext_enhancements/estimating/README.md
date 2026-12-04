@@ -116,7 +116,16 @@ as one "Estimating seed: <step>" Error Log that says what to do by hand.
 - **The editor's stylesheet is checked too.** frappe resolves a stylesheet that failed to load as well as
   one that loaded, so during a deploy's asset rebuild the editor would draw unstyled. The stylesheet sets
   `--sf-est-css: 1` on `.sf-est`, and both form scripts (Estimate, Pay Application) probe it after the
-  require and show a "reload" note when it is missing.
+  require and show a "reload" note when it is missing. The probe also needs sf_kit's stylesheet
+  (an `.sf-btn` must measure 44px), since the editor's buttons, cards and chips are sf_kit's.
+- **The three forms open under the app design system's navy head band** (v1.879.0). The band shows the
+  record's title, its number and status, and its main links, with a Build stripe (Rent for an Event
+  estimate). It is drawn by `sf_form_band.bundle.js` from `refresh`, never writes to the record, and
+  is gated on `REQUIRED_BAND_LEVEL` = the bundle's `VERSION`. See "The form head band" in
+  `docs/app-design-system.md`; `scripts/test_form_band.mjs` holds it.
+- **The editors are on the `--sf-*` tokens** (v1.879.0): sf_kit buttons, cards and chips, square, no
+  shadows, both themes. Keep it that way: `scripts/test_form_band.mjs` fails the build on a literal
+  color, a shadow, a Desk variable or a non-token radius in either editor stylesheet.
 
 ## Schedule of Values and Pay Application (milestone 2)
 
