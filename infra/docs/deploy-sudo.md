@@ -91,9 +91,10 @@ Redis flushes.
 
 **`bench-run deploy <commit>` (bench-run 2, v1.878.0).** A prod build waits for approval
 ([`WORKFLOW.md`](../WORKFLOW.md), "Approving a prod deploy") and installs exactly its own commit.
-Its trigger checks twice that the commit is still the tip of `main`, but bench-run 1 then fetches
-`main` itself, so a commit merged in the second between the last check and that fetch would still be
-installed. bench-run 2 closes that gap:
+Its trigger checks twice that the commit is still the tip of `main`. But bench-run 1 then waits up
+to 900s for the bench's lock and fetches `main` itself, so a commit merged between the last check and
+that fetch would still be installed. The build's check after the restart only sees that afterwards,
+with exit 4. bench-run 2 closes that gap:
 
 1. It checks the argument before anything else: exactly one, matching `^[0123456789abcdef]{40}$`
    (forty lowercase hex digits, spelled out so no locale can widen the range). Anything else exits
@@ -110,7 +111,7 @@ installed. bench-run 2 closes that gap:
 `deploy` with no commit works as in version 1: TEST builds send none. `cloudbuild-deploy.yaml`
 sends the commit only when the VM's bench-run declares version 2 or later in its
 `BENCH_RUN_VERSION` line. A VM still on version 1 gets `deploy` alone and a `NOTE:` line in the
-build log, and keeps the two checks of `main`.
+build log. It keeps the two checks of `main` before the deploy and the one after the restart.
 
 **Why sudo allows `deploy *`, not the commit's exact shape.** C sudo could match forty `[0-9a-f]`
 classes, but sudo-rs, which newer Ubuntu releases ship, forbids every wildcard in arguments except

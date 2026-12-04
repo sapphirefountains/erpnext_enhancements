@@ -50,28 +50,40 @@
 # before the restart had run.
 # Runbook: infra/README.md, section 13.
 #
-# A prod build installs exactly its own commit (v1.877.0). The app-deploy-prod trigger waits for
-# approval (infra/cloud_build.tf) and sets _TARGET=prod; app-deploy-test sets neither and deploys
-# at once. A build that waits can be approved after newer commits have merged, and the VM fetches
-# main, not a commit, so approving an older build would install the newer commits, which nobody
-# has checked on TEST. So a prod build first checks that $COMMIT_SHA is still the tip of main and
-# refuses otherwise, before anything touches the VM ("prod pin" below). It checks again on the VM
-# once the deploy user's lock is held, because a run can wait up to 900s there for another to end
-# and a commit can merge meanwhile. Both refusals change nothing: the newest waiting build is the
-# one to approve. This is a guard against approving the wrong build, not against a person: anyone
-# who can run the trigger can also blank _TARGET.
+# A prod build installs only the commit that was approved (v1.877.0), once the shared terraform
+# apply has given the app-deploy-prod trigger its approval gate and _TARGET=prod (infra/cloud_build.tf).
+# Until that apply _TARGET is blank on both triggers, none of the pin below runs, and prod deploys
+# main on every merge as before. app-deploy-test never sets _TARGET and deploys at once.
+#
+# A build that waits for approval can be approved after newer commits have merged, and the VM fetches
+# main, not a commit, so approving an older build would install the newer commits, which nobody has
+# checked on TEST. So a prod build:
+#   1. checks that $COMMIT_SHA is still the tip of main before anything touches the VM, and refuses
+#      otherwise ("prod pin" below);
+#   2. checks again on the VM once the deploy user's lock is held, because a run can wait up to 900s
+#      there for another to end and a commit can merge meanwhile;
+#   3. after the restart, reads back the commit the bench now runs (`bench-run state`, app_commit) and
+#      fails the build (exit 4) when it is not $COMMIT_SHA.
+# The first two refusals change nothing; approve the newest waiting build, the one whose SHORT_SHA
+# matches the tip of main. The third comes after the change: prod then runs a commit nobody approved,
+# and the build log says which. It can happen because the second check is not the fetch: bench-run
+# (or the chain below) then waits up to 900s more for the bench's lock before it fetches main, and a
+# commit merged during that wait is installed. Closing that needs bench-run to fetch a named commit,
+# which means installing a new bench-run as root (infra/docs/deploy-sudo.md). On a VM without bench-run
+# the third check cannot read the commit, and warns instead.
+# This guards against approving the wrong build, not against a person: anyone who can run the
+# trigger can also blank _TARGET.
 # Runbook: infra/WORKFLOW.md, "Approving a prod deploy".
 #
-# The second check comes a second or two before the fetch, so a commit merged inside that gap would
-# still be installed by a bench-run that fetches main and takes no commit. bench-run 2 (v1.878.0)
-# closes the gap: `bench-run deploy <commit>` fetches under the bench's lock, exits 3 with nothing
-# changed unless the fetched main is that commit, and deploys exactly it. So a prod build passes
-# $PIN to bench-run when the VM's bench-run declares version 2 or later (its BENCH_RUN_VERSION line,
-# which the deploy user can read: the file is root's, mode 0755). A VM still on version 1 gets
-# `deploy` alone, its sudoers allowing nothing else, and the two checks above are all it has: the
-# build log says so with a NOTE line. A TEST build has no $PIN and runs `deploy` alone on any
-# version. The chain for a VM without bench-run cannot pin either; it is the same two checks.
-# Installing bench-run 2 is a person's step as root (infra/docs/deploy-sudo.md).
+# bench-run 2 (v1.878.0) is that new bench-run, and it closes the gap on a VM that has it:
+# `bench-run deploy <commit>` fetches main under the bench's lock, exits 3 with nothing changed unless
+# the fetched main is that commit, and deploys exactly it. So a prod build passes $PIN to bench-run
+# when the VM's bench-run declares version 2 or later (its BENCH_RUN_VERSION line, which the deploy
+# user can read: the file is root's, mode 0755). The third check then stays as a backstop. A VM still
+# on version 1 gets `deploy` alone, its sudoers allowing nothing else, and keeps the gap: the build
+# log says so with a NOTE line, and the third check is what catches a commit that slipped in. A TEST
+# build has no $PIN and runs `deploy` alone on any version. The chain for a VM without bench-run
+# cannot pin either. Installing bench-run 2 is a person's step as root (infra/docs/deploy-sudo.md).
 steps:
   - name: 'google/cloud-sdk:latest'
     id: 'Deploy'
@@ -96,10 +108,10 @@ steps:
             exit 1
           fi
           if [ "$$TIP" != "$$PIN" ]; then
-            echo "❌  this build is for $$PIN, but main is now at $$TIP: a newer commit is on main; approve the newest waiting build instead. Nothing was changed."
+            echo "❌  this build is for $$PIN, but main is now at $$TIP: a newer commit is on main; approve the newest waiting build instead (the one whose SHORT_SHA is $$(printf '%s' "$$TIP" | cut -c1-7)). Nothing was changed."
             exit 1
           fi
-          echo "📌  $$PIN is the tip of main; this build installs exactly that commit"
+          echo "📌  $$PIN is the tip of main; this build deploys it, and checks again on the VM and after the restart"
         elif [ -n "$_TARGET" ]; then
           echo "❌  _TARGET must be prod or blank, not '$_TARGET'. Nothing was changed."
           exit 1
@@ -134,7 +146,7 @@ steps:
           --command="exec 9>>\$$HOME/.frappe-bench-deploy.lock && \
             flock --verbose -w 900 9 && \
             if [ -n '$$PIN' ] && [ \"\$$(git ls-remote $$APP_REPO refs/heads/main | cut -c1-40)\" != '$$PIN' ]; then \
-            echo 'main has moved past $$PIN while this build waited for the deploy lock (or GitHub could not be read from the VM): a newer commit is on main; approve the newest waiting build instead. Nothing was changed.' >&2 && exit 3; fi && \
+            echo 'main has moved past $$PIN while this build waited for the deploy lock (or GitHub could not be read from the VM): a newer commit is on main; approve the newest waiting build instead (the one whose SHORT_SHA matches the tip of main). Nothing was changed.' >&2 && exit 3; fi && \
             if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then \
             if sudo -n -l /bin/bash >/dev/null 2>&1; then \
             echo 'WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && \
@@ -143,7 +155,7 @@ steps:
             PINNED= && \
             if [ -n '$$PIN' ] && grep -Eqx 'readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)' /usr/local/lib/sapphire-deploy/bench-run; then \
             PINNED='$$PIN'; elif [ -n '$$PIN' ]; then \
-            echo 'NOTE: bench-run on this VM is older than version 2 and takes no commit, so this deploy has only the two checks of main above: a commit merged in the second before its fetch would still be installed (infra/docs/deploy-sudo.md)' >&2; fi && \
+            echo 'NOTE: bench-run on this VM is older than version 2 and takes no commit, so a commit merged while this deploy waits for the bench lock would still be installed, and only the check after the restart would see it (infra/docs/deploy-sudo.md)' >&2; fi && \
             sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy \$${PINNED:+\"\$$PINNED\"}; else \
             sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && \
             export PATH=\$$PATH:/home/frappe/.local/bin && \
@@ -159,6 +171,13 @@ steps:
             redis-cli -p 13000 FLUSHDB 9>&- && \
             redis-cli -p 11000 FLUSHDB 9>&-'; fi && \
             sudo systemctl restart frappe-bench && \
+            if [ -n '$$PIN' ]; then \
+            if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then \
+            NOW=\$$(sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run state 2>/dev/null | grep -Eo '\"app_commit\":\"[0-9a-f]{40}\"' | grep -Eo '[0-9a-f]{40}' | head -n 1) && \
+            if [ \"\$$NOW\" != '$$PIN' ]; then \
+            echo \"DEPLOYED THE WRONG COMMIT: prod now runs '\$$NOW', not $$PIN, the commit that was approved. A commit merged while this build waited for the bench's lock, or the code did not move, or its commit could not be read. Check prod against TEST now (infra/WORKFLOW.md, Approving a prod deploy).\" >&2 && exit 4; fi && \
+            echo 'prod now runs $$PIN, the commit that was approved' >&2; else \
+            echo 'WARNING: there is no bench-run on this VM, so the commit prod now runs was not checked against $$PIN' >&2; fi; fi && \
             exec 9>&-"
         echo "✅  $$VM updated"
 
@@ -166,13 +185,21 @@ steps:
 # finish (one lock wait: a second one can only stack when a person is running an update by
 # hand as well). A timeout ends the SSH session mid-migrate.
 timeout: '2100s'
+# 604800s (7 days) in the queue, up from Cloud Build's default of 3600s. queueTtl counts from the
+# build's creation, and the docs do not say whether time spent waiting for approval counts. If it does,
+# the default would expire (EXPIRED) every prod build approved more than an hour after its merge. No
+# maximum is documented. A TEST build starts at once, so it costs that nothing, and a value Cloud Build
+# refused would show on the first merge after this one, on TEST and prod alike, before the gate is on.
+queueTtl: '604800s'
 options:
   logging: CLOUD_LOGGING_ONLY
 
-# _TARGET is 'prod' on the app-deploy-prod trigger only (see "prod pin" above). It is declared
-# here so that app-deploy-test, which does not set it, still matches the file: Cloud Build refuses
-# a build whose file uses a substitution that is neither given nor declared, and one whose trigger
-# gives a substitution the file never uses. So merge this file before the trigger gains _TARGET.
+# _TARGET is 'prod' on the app-deploy-prod trigger only (see "prod pin" above) and blank here, so a
+# build that does not set it (app-deploy-test, a `gcloud builds submit`) runs without the pin. Merge
+# this file before the terraform apply that gives the prod trigger _TARGET and the approval gate. The
+# other order turns the gate on while main's deploy file has no pin, and approving an older waiting
+# build would then install the newer commits nobody checked on TEST. (A trigger's builds run with
+# ALLOW_LOOSE, which cannot be turned off, so a substitution the file does not use fails nothing.)
 substitutions:
   _ALLOW_SKIP: 'false'
   _TARGET: ''

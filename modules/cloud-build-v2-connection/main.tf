@@ -167,9 +167,13 @@ resource "google_cloudbuild_trigger" "triggers" {
   }
   # Builds from a trigger with approval_required wait in Cloud Build until someone holding
   # roles/cloudbuild.builds.approver approves them (infra/WORKFLOW.md, "Approving a prod deploy").
-  # The block is written only for such a trigger: the provider computes approval_config, so
-  # leaving it out keeps every other trigger's plan empty, where writing
-  # `approval_required = false` on each of them would show a change on all of them.
+  # The block is written only for such a trigger: the provider computes approval_config
+  # (Optional and Computed, google provider 7.x), so leaving it out keeps every other trigger's
+  # plan empty, where writing `approval_required = false` on each of them would show a change on
+  # all of them. The same property cuts the other way: setting approval_required back to false
+  # drops the block, and a dropped computed block plans EMPTY, so the gate would stay on. To turn
+  # it off, write `approval_config { approval_required = false }` for that trigger explicitly,
+  # apply, and check `gcloud builds triggers describe` before removing it again.
   dynamic "approval_config" {
     for_each = each.value.approval_required ? [""] : []
     content {

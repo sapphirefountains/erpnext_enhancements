@@ -908,8 +908,11 @@ state() {
 	run_version=${run_version//[^0-9]/}
 	# bench_run: the version of bench-run that started this (infra/configs/deploy_sudo/bench-run),
 	# blank when a person or the old chain ran it. Digits only reach the JSON.
-	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","bench_run":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s},"units":%s,"upstream":%s,"versions":%s}\n' \
-		"$MARKER" "$site" "$lock" "$busy" "$run_version" \
+	# app_commit: the commit of this app the bench runs (v1.877.0). A prod deploy compares it with the
+	# commit that was approved (infra/cloudbuild-deploy.yaml), and the automatic update holds while it
+	# is not the commit the update's own pre-flight reads (infra/upstream_auto.py).
+	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","bench_run":"%s","app_commit":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s},"units":%s,"upstream":%s,"versions":%s}\n' \
+		"$MARKER" "$site" "$lock" "$busy" "$run_version" "$(app_commit_or_blank erpnext_enhancements)" \
 		"$(app_version_or_blank frappe)" "$(app_commit_or_blank frappe)" \
 		"$(app_version_or_blank erpnext)" "$(app_commit_or_blank erpnext)" \
 		"$(dirty_json frappe)" "$(dirty_json erpnext)" \

@@ -256,9 +256,11 @@ the VM. How to choose the tags, run the update by hand, find the backups and res
 
 ### Approving a prod deploy
 
-Since v1.877.0 a merge to `main` deploys TEST at once and **prod waits**. `app-deploy-prod` has
-`approval_required = true` ([`cloud_build.tf`](cloud_build.tf)), so its build sits in Cloud Build
-as Pending until someone approves or rejects it. Nothing reaches prod before that.
+From the shared `terraform apply` that follows v1.877.0's merge, a merge to `main` deploys TEST at
+once and **prod waits**. That apply gives `app-deploy-prod` `approval_required = true` and
+`_TARGET=prod` ([`cloud_build.tf`](cloud_build.tf)), so its build sits in Cloud Build as Pending until
+someone approves or rejects it. Nothing reaches prod before that. Until the apply has run, prod still
+deploys `main` on every merge, unpinned.
 
 **The flow.**
 1. A PR merges, on the owner's OK.
@@ -290,30 +292,56 @@ as Pending until someone approves or rejects it. Nothing reaches prod before tha
 - Cloud Build sends no notice of a waiting build. A Pub/Sub notifier filtered on PENDING would; none
   is built yet.
 
-**Approve or reject.** GA gcloud has no `builds approve` (checked on SDK 594, 2026-12-04), so use
-`beta`. Give the full build name: a bare ID is looked up in the global region, where these builds
-are not.
+**Approve.** Only the alpha track can approve a regional build (checked in SDK 594.0.1's own command
+definitions, 2026-12-04). GA has no `builds approve`. Beta's takes only a global
+`projects/<p>/builds/<id>` name, and a bare ID is looked up there too, where these builds are not.
+`gcloud components install alpha` once, if `gcloud alpha` is missing.
 
 ```bash
-gcloud beta builds approve projects/erpnext-465317/locations/us-east1/builds/BUILD_ID \
+gcloud alpha builds approve projects/erpnext-465317/locations/us-east1/builds/BUILD_ID \
   --comment="TEST checked at <short sha>: version, Error Log, no deleted DocTypes"
-gcloud beta builds reject projects/erpnext-465317/locations/us-east1/builds/BUILD_ID \
-  --comment="TEST shows <what>; fix to follow"
+```
+
+**Reject.** No gcloud command can reject a us-east1 build: `builds reject` is global-only on both
+the alpha and beta tracks. Reject it in the console (above), or call the API, whose approve method
+takes the decision:
+
+```bash
+curl -sS -X POST \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  -H "Content-Type: application/json" \
+  -d '{"approvalResult":{"decision":"REJECTED","comment":"TEST shows <what>; fix to follow"}}' \
+  "https://cloudbuild.googleapis.com/v1/projects/erpnext-465317/locations/us-east1/builds/BUILD_ID:approve"
 ```
 
 The approver needs `roles/cloudbuild.builds.approver` (given through `cloud_build_approvers` in the
 gitignored `shared.tfvars`) or a project Owner or Editor role, which also hold the permission.
 
-**Approve only the newest waiting build.** Every merge makes its own waiting build, and the newest
-one installs everything merged since the last prod deploy. A prod build installs exactly its own
-commit (`$COMMIT_SHA`), and only while that commit is still the tip of `main`. An older build refuses
-before it touches the VM with "a newer commit is on main; approve the newest waiting build
-instead". It refuses again on the VM if `main` moves while it waits for the deploy lock, and, where
-the VM has bench-run 2, a third time inside bench-run, after its fetch, with exit 3. So approving
-the wrong one only fails, but don't rely on that. Reject the older builds with a
-comment such as "superseded by <short sha>", and check that TEST's version is the newest commit's
-before approving. If the build you approved refuses, a newer commit merged in the meantime: check
-TEST at that commit and approve its build.
+**Approve only the newest waiting build, by its commit.** Every merge makes its own waiting build,
+and the newest installs everything merged since the last prod deploy. Before approving, check that
+the build's `SHORT_SHA` (the list above shows it) is the start of `main`'s tip, and that TEST runs
+that commit:
+
+```bash
+git ls-remote https://github.com/sapphirefountains/erpnext_enhancements.git refs/heads/main
+```
+
+A prod build installs only its own commit (`$COMMIT_SHA`), and only while that commit is still the
+tip of `main`. An older build refuses before it touches the VM with "a newer commit is on main;
+approve the newest waiting build instead", followed by the SHORT_SHA to approve. It refuses again on
+the VM if `main` moves while it waits for the deploy user's lock, and, where the VM has bench-run 2,
+a third time inside bench-run, after its fetch, with exit 3. So approving the wrong one usually only
+fails, but don't rely on that. Reject the older builds with a comment such as "superseded by
+<short sha>". If the build you approved refuses, a newer commit merged in the meantime: check TEST at
+that commit and approve its build.
+
+**If a prod build ends "DEPLOYED THE WRONG COMMIT" (exit 4).** After the restart, a prod build reads
+back the commit the bench runs (`bench-run state`) and fails loudly when it is not the approved one.
+Prod then runs a commit nobody checked on TEST: most likely one that merged while the build waited
+up to 900s for the bench's lock, on a VM still on bench-run 1 (see below; bench-run 2 refuses that
+case with exit 3 instead). Check TEST at the commit the message names, at once. If
+it is good, there is nothing to undo. If it is not, merge the fix or revert and approve its build as a
+hotfix.
 
 **When the TEST spot VM is stopped**, `app-deploy-test` skips ("… is TERMINATED — skipping") and
 goes green anyway. Nothing was checked. Do not approve on the strength of that check. Either:
@@ -331,35 +359,55 @@ on the owner's explicit OK as above. Then approve its build.
 `gcloud builds triggers run app-deploy-prod --region=us-east1 --branch=main` makes a new build for
 `main`'s tip. Expect it to wait for approval like any other; the first live run confirms it.
 
+**The automatic Frappe/ERPNext update holds while prod is behind `main`.** Its pre-flight judges a
+release against `main`'s fixtures and hooks, so `upstream_auto.py` ends SKIPPED, installing nothing
+on TEST or prod, while prod's commit of this app (`bench-run state`, `app_commit`) is not the commit
+its build checked out. Approving or rejecting the waiting prod deploy lets the next night's run go on.
+
 **What the gate does not cover.**
-- The pin is a guard against approving the wrong build, not against a person. Anyone who can run
-  the trigger can also blank `_TARGET`. A `gcloud builds submit` of the deploy file skips the
-  trigger, and so the approval, altogether; that takes Cloud Build edit rights plus the deploy key.
-- **On a VM still on bench-run 1,** the VM's check comes a second or two before the fetch, and a
-  commit merged inside that gap would still be installed. Since v1.878.0 a prod build passes its
-  commit to a bench-run of version 2 or later (`bench-run deploy <commit>`). bench-run then fetches
-  under the bench's lock, exits 3 with nothing changed unless the fetched `main` is that commit, and
-  deploys exactly it. The build log shows `bench-run 2: deploy` and "deploying exactly that commit";
-  a VM still on version 1 prints a `NOTE:` line instead. Installing version 2 is a root step on each
-  VM ([`docs/deploy-sudo.md`](docs/deploy-sudo.md), "Installing bench-run 2").
-- Upstream updates (`app-upstream-prod`, `app-upstream-auto`) do not wait for this approval and do
-  not get around it: they move frappe and erpnext only. This app stays at the commit last
-  deployed, and they run the VM's own deployed `bench_update.sh`. But their driver files,
-  `cloudbuild-upstream.yaml`, `cloudbuild-upstream-auto.yaml` and `upstream_auto.py`, run from
-  `main`'s tip. A change to them reaches prod at their next run (the automatic one runs on weeknights)
-  with no approval.
+- **Files that run from `main` without an approval.** Treat a PR that touches any of these as a prod
+  change and review it harder before merging; the approval gate will not stop it:
+  - `cloudbuild-deploy.yaml`: `app-deploy-test` runs `main`'s copy at once on every merge, as
+    `sa-terraform-provisioner`, which holds `roles/cloudbuild.admin`. A change there could approve its
+    own prod build or take the gate off the trigger before anyone looks at TEST;
+  - `cloudbuild-upstream.yaml`, `cloudbuild-upstream-auto.yaml` and `upstream_auto.py`: the
+    automatic update runs `main`'s copies on its next weeknight, with the deploy key, and the deploy
+    account's sudo rules let that key run `bench-run deploy` as well as `upstream` (`configs/deploy_sudo/sudoers`);
+  - `cloudbuild.yaml`: the `infra-*` triggers run `main`'s copy, as the same service account,
+    whenever a person runs one.
+- **The pin guards against approving the wrong build, not against a person.** Anyone who can run the
+  trigger can also blank `_TARGET`. A `gcloud builds submit` of the deploy file skips the trigger, and
+  so the approval, altogether; that takes Cloud Build edit rights plus the deploy key.
+- **On a VM still on bench-run 1, the pin is two checks, not the fetch.** After the VM's check,
+  `bench-run deploy` (or the old chain) can still wait up to 900s for the bench's lock before it
+  fetches `main`, and a commit merged during that wait is installed. The check after the restart
+  catches that, but only afterwards. bench-run 2 (v1.878.0) closes it:
+  - a prod build passes its commit to a bench-run of version 2 or later (`bench-run deploy <commit>`);
+  - bench-run then fetches under the bench's lock and exits 3 with nothing changed unless the fetched
+    `main` is that commit, then deploys exactly it;
+  - the build log shows `bench-run 2: deploy` and "deploying exactly that commit". A VM still on
+    version 1 prints a `NOTE:` line instead.
+
+  Installing version 2 is a root step on each VM
+  ([`docs/deploy-sudo.md`](docs/deploy-sudo.md), "Installing bench-run 2").
+- **Upstream updates move frappe and erpnext only.** `app-upstream-prod` and `app-upstream-auto` do
+  not wait for this approval. This app stays at the commit last deployed, and they run the VM's own
+  deployed `bench_update.sh`. Their driver files are the exception above.
 
 **Rolling it out, and what to watch on the first run.** Merge the deploy file first, then run the
-shared `terraform apply`. A trigger that gives `_TARGET` to a file that does not declare it fails
-every build, since Cloud Build refuses a substitution the file never uses. Watch the first merge
-afterwards end to end. These things are not in the Cloud Build docs, so that run settles them:
-- whether the build's `timeout` (2100s) counts from approval, or from when the build was created;
-- whether a waiting build expires sooner than the two months the docs give. `queueTtl` counts from
-  creation, and the file sets none;
+shared `terraform apply`. The other order turns the gate on while `main`'s deploy file has no pin, and
+approving an older waiting build would then install newer commits nobody checked on TEST. (It would
+not fail the build: a trigger's builds run with ALLOW_LOOSE, so a substitution the file does not use is
+ignored.) Watch the first merge after the apply end to end, and **approve its build more than an hour
+after the merge** at least once: that shows whether `queueTtl` counts the wait for approval. The file
+sets 7 days; Cloud Build's default is one hour from creation. Also still to see:
 - whether a manual trigger run also waits;
 - what the GitHub check shows while the build waits;
-- that `git` works in `google/cloud-sdk:latest` and for the `deploy` account on the VM. If it does
-  not, every prod build refuses: safely, but the gate is then a stop rather than a gate.
+- that `git` works for the `deploy` account on the VM (it is in `google/cloud-sdk:latest`). If it
+  does not, every prod build refuses: safely, but the gate is then a stop rather than a gate.
+
+The build's `timeout` (2100s) counts from `startTime`, which is after the approval, so a long wait
+does not eat into it.
 
 ### One-time: adding deploy SSH key to project metadata
 

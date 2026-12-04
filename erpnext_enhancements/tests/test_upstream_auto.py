@@ -590,6 +590,12 @@ def _policy(**overrides):
 	return policy
 
 
+#: The commit of this app the build checked out ($COMMIT_SHA) and, unless a test says otherwise,
+#: the one prod runs (bench_update.sh state's app_commit, v1.877.0).
+APP_HEAD = "c" * 40
+OTHER_HEAD = "d" * 40
+
+
 class FakeRunner:
 	"""gcloud, ssh and GitHub as a scenario says they answer. Records every remote command, and
 	keeps each record's status the way the agent would (rules.next_status)."""
@@ -630,6 +636,7 @@ class FakeRunner:
 			"db_versions": {},
 			"build_start": "2026-12-01T09:44:50Z",
 			"watch": None,
+			"app_commit": APP_HEAD,
 		}
 		self.s.update(scenario)
 		self.updates = []
@@ -704,6 +711,7 @@ class FakeRunner:
 			"site": "erp.example",
 			"lock": self.s["lock"],
 			"busy": self.s["busy"],
+			"app_commit": self.s["app_commit"],
 			"apps": {
 				"frappe": {"version": frappe, "commit": "a" * 40},
 				"erpnext": {"version": erpnext, "commit": "b" * 40},
@@ -721,6 +729,8 @@ class FakeRunner:
 			},
 		}
 		del bench["apps_commits"]
+		if bench["app_commit"] is None:  # bench_update.sh from before v1.877.0
+			del bench["app_commit"]
 		if bench["units"] is None:  # bench_update.sh from before the units were reported
 			del bench["units"]
 		site = {
@@ -784,7 +794,7 @@ class RunTests(unittest.TestCase):
 			"frappe_range": ">=16.60.0,<17.0.0",
 		}
 
-	def go(self, dry_run=False, **scenario):
+	def go(self, dry_run=False, commit=APP_HEAD, **scenario):
 		runner = FakeRunner(self, **scenario)
 		config = u.Config(
 			project="p",
@@ -796,6 +806,7 @@ class RunTests(unittest.TestCase):
 			test_zone="us-central1-a",
 			ssh_key="/k",
 			dry_run=dry_run,
+			commit=commit,
 		)
 		from contextlib import redirect_stdout
 		from io import StringIO
@@ -831,6 +842,43 @@ class RunTests(unittest.TestCase):
 		)
 		running = [r for r in runner.records if r["fields"].get("backup_dir")]
 		self.assertEqual(running[-1]["fields"]["backup_dir"], "/b/pre-migrate-backups/20261201T094600Z")
+
+	def test_it_holds_while_prod_is_behind_main(self):
+		"""Since v1.877.0 a merge reaches prod only once its app-deploy-prod build is approved, and
+		the pre-flight reads main's fixtures and hooks. Until prod runs the build's own commit, the
+		run installs nothing, on TEST or prod, and says why."""
+		code, last, runner = self.go(app_commit=OTHER_HEAD)
+		self.assertEqual((code, runner.updates, runner.records), (0, [], []))
+		self.assertTrue(
+			last.startswith("UPSTREAM-AUTO: SKIPPED prod runs erpnext_enhancements ddddddd and main is at ccccccc"),
+			last,
+		)
+		self.assertIn("waiting for its prod approval", last)
+
+	def test_a_commit_it_cannot_read_on_either_side_is_attention(self):
+		for words, kwargs in (
+			("this build names no commit", {"commit": ""}),
+			("this build names no commit", {"commit": "main"}),
+			("prod does not report which commit", {"app_commit": None}),
+			("prod does not report which commit", {"app_commit": ""}),
+		):
+			with self.subTest(**{k: repr(v) for k, v in kwargs.items()}):
+				code, last, runner = self.go(**kwargs)
+				self.assertEqual((code, runner.updates), (1, []))
+				self.assertTrue(last.startswith("UPSTREAM-AUTO: ATTENTION"), last)
+				self.assertIn(words, last)
+
+	def test_a_dry_run_notes_a_prod_behind_main_and_goes_on(self):
+		code, last, runner = self.go(dry_run=True, app_commit=OTHER_HEAD)
+		self.assertEqual((code, runner.updates), (0, []))
+		self.assertTrue(last.startswith("UPSTREAM-AUTO: DONE dry run"), last)
+
+	def test_the_commit_comes_from_the_build(self):
+		env = {"PROJECT_ID": "p", "REGION": "r", "PROD_VM": "v", "PROD_ZONE": "z", "SSH_KEY_FILE": "/k"}
+		self.assertEqual(u.Config.from_env({**env, "COMMIT": APP_HEAD.upper() + "\n"}).commit, APP_HEAD)
+		self.assertEqual(u.Config.from_env(env).commit, "")
+		yaml_text = (REPO_ROOT / "infra" / "cloudbuild-upstream-auto.yaml").read_text(encoding="utf-8")
+		self.assertIn("      - 'COMMIT=$COMMIT_SHA'\n", yaml_text)
 
 	def test_switched_off_does_nothing(self):
 		code, last, runner = self.go(policy=_policy(enabled=False))
@@ -873,7 +921,7 @@ class RunTests(unittest.TestCase):
 					return 1, "ERROR: (gcloud.builds.list) PERMISSION_DENIED"
 				return super().run(args, **kw)
 
-		config = u.Config("p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False)
+		config = u.Config("p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False, APP_HEAD)
 		runner = NoList(self)
 		from contextlib import redirect_stdout
 		from io import StringIO
@@ -1040,7 +1088,7 @@ class RunTests(unittest.TestCase):
 					return 0, json.dumps([{"id": "d", "substitutions": {"TRIGGER_NAME": "app-deploy-prod"}}])
 				return super().run(args, **kw)
 
-		config = u.Config("p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False)
+		config = u.Config("p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False, APP_HEAD)
 		runner = Busy(self)
 		runner_holder["r"] = runner
 		from contextlib import redirect_stdout
@@ -1941,6 +1989,8 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 		self.assertEqual(bench["apps"]["frappe"]["version"], "16.61.0")
 		self.assertEqual(bench["apps"]["erpnext"]["version"], "16.60.0")
 		self.assertRegex(bench["apps"]["erpnext"]["commit"], r"^[0-9a-f]{40}$")
+		# This app's own commit (v1.877.0); the scratch bench has no checkout of it.
+		self.assertEqual(bench["app_commit"], "")
 		self.assertEqual(site, {"kind": "site", "now": "x"})
 		self.assertEqual(bench["busy"], "")
 		self.assertEqual(bench["dirty"], {"frappe": [], "erpnext": []})
