@@ -637,8 +637,11 @@ class FakeRunner:
 			"build_start": "2026-12-01T09:44:50Z",
 			"watch": None,
 			"app_commit": APP_HEAD,
+			# What `git ls-remote <repo> refs/heads/main` answers: (exit code, output), or "raise".
+			"ls_remote": (0, f"{APP_HEAD}\trefs/heads/main\n"),
 		}
 		self.s.update(scenario)
+		self.ls_remotes = []
 		self.updates = []
 		self.records = []
 		self.healths = []
@@ -646,6 +649,11 @@ class FakeRunner:
 		self.status = {}
 
 	def run(self, args, *, timeout, stdin=None, echo=True):
+		if args[:2] == ["git", "ls-remote"]:
+			self.ls_remotes.append(args)
+			if self.s["ls_remote"] == "raise":
+				raise OSError("git is not installed")
+			return self.s["ls_remote"]
 		if args[:3] == ["gcloud", "builds", "list"]:
 			return 0, json.dumps(self.s["ongoing"] if "--ongoing" in args else self.s["recent"])
 		if args[:3] == ["gcloud", "builds", "describe"]:
@@ -814,7 +822,8 @@ class RunTests(unittest.TestCase):
 		buffer = StringIO()
 		with redirect_stdout(buffer):
 			code = u.Orchestrator(config, runner=runner, now=lambda: NOW).run()
-		last = buffer.getvalue().strip().splitlines()[-1]
+		runner.output = buffer.getvalue()
+		last = runner.output.strip().splitlines()[-1]
 		return code, last, runner
 
 	def statuses(self, runner):
@@ -850,15 +859,20 @@ class RunTests(unittest.TestCase):
 		code, last, runner = self.go(app_commit=OTHER_HEAD)
 		self.assertEqual((code, runner.updates, runner.records), (0, [], []))
 		self.assertTrue(
-			last.startswith("UPSTREAM-AUTO: SKIPPED prod runs erpnext_enhancements ddddddd and main is at ccccccc"),
+			last.startswith(
+				"UPSTREAM-AUTO: SKIPPED prod runs erpnext_enhancements ddddddd and main is at ccccccc"
+			),
 			last,
 		)
 		self.assertIn("waiting for its prod approval", last)
 
 	def test_a_commit_it_cannot_read_on_either_side_is_attention(self):
+		unreadable = {"ls_remote": (128, "fatal: unable to access the repository\n")}
 		for words, kwargs in (
-			("this build names no commit", {"commit": ""}),
-			("this build names no commit", {"commit": "main"}),
+			("this build names no commit", {"commit": "", **unreadable}),
+			("this build names no commit", {"commit": "main", **unreadable}),
+			("this build names no commit", {"commit": "", "ls_remote": "raise"}),
+			("this build names no commit", {"commit": "", "ls_remote": (0, "")}),
 			("prod does not report which commit", {"app_commit": None}),
 			("prod does not report which commit", {"app_commit": ""}),
 		):
@@ -867,6 +881,68 @@ class RunTests(unittest.TestCase):
 				self.assertEqual((code, runner.updates), (1, []))
 				self.assertTrue(last.startswith("UPSTREAM-AUTO: ATTENTION"), last)
 				self.assertIn(words, last)
+
+	def test_a_blank_commit_reads_mains_tip_from_github(self):
+		"""Whether Cloud Build fills $COMMIT_SHA for the Pub/Sub trigger was not known when this was
+		written. A blank one must not stop every night's run: the script reads main's tip itself and
+		holds prod to that, and the log says which path it took."""
+		code, last, runner = self.go(commit="")
+		self.assertEqual(runner.ls_remotes, [["git", "ls-remote", u.APP_REPO, "refs/heads/main"]])
+		self.assertEqual((code, runner.updates), (0, ["test-vm", "prod-vm"]))
+		self.assertTrue(last.startswith("UPSTREAM-AUTO: DONE"), last)
+		self.assertIn(
+			"this build's commit of erpnext_enhancements: ccccccc (COMMIT_SHA is blank, so main's tip, read from GitHub)",
+			runner.output,
+		)
+		# And prod behind that tip is held, exactly as with a commit the build named.
+		code, last, runner = self.go(commit="", app_commit=OTHER_HEAD)
+		self.assertEqual((code, runner.updates), (0, []))
+		self.assertTrue(
+			last.startswith("UPSTREAM-AUTO: SKIPPED prod runs erpnext_enhancements ddddddd"), last
+		)
+
+	def test_a_commit_the_build_names_is_used_without_asking_github(self):
+		code, last, runner = self.go()
+		self.assertEqual((code, runner.ls_remotes), (0, []))
+		self.assertIn(
+			"this build's commit of erpnext_enhancements: ccccccc (the build's COMMIT_SHA)", runner.output
+		)
+
+	def test_main_tip_keeps_only_the_line_for_main(self):
+		class Answers:
+			def __init__(self, answer):
+				self.answer = answer
+				self.calls = []
+
+			def run(self, args, **kw):
+				self.calls.append((args, kw))
+				if self.answer == "raise":
+					raise OSError("no git")
+				return self.answer
+
+		tip = APP_HEAD.upper()
+		for answer, want in (
+			((0, f"{APP_HEAD}\trefs/heads/main\n"), APP_HEAD),
+			((0, f"warning: redirecting to https://github.com/x.git/\n{tip}\trefs/heads/main\n"), APP_HEAD),
+			((0, f"{OTHER_HEAD}\trefs/heads/mainline\n"), ""),
+			((0, "c" * 39 + "\trefs/heads/main\n"), ""),
+			((0, ""), ""),
+			((128, f"{APP_HEAD}\trefs/heads/main\n"), ""),
+			("raise", ""),
+		):
+			with self.subTest(answer=answer):
+				runner = Answers(answer)
+				self.assertEqual(u.main_tip(runner), want)
+				args, kw = runner.calls[0]
+				self.assertEqual(args, ["git", "ls-remote", u.APP_REPO, "refs/heads/main"])
+				self.assertEqual((kw["timeout"], kw["echo"]), (60, False))
+
+	def test_the_repository_is_read_in_one_place(self):
+		"""Once the repository is private, a read with credentials replaces main_tip and nothing else."""
+		text = (REPO_ROOT / "infra" / "upstream_auto.py").read_text(encoding="utf-8")
+		self.assertEqual(text.count("APP_REPO"), 2)  # the constant and main_tip's read
+		self.assertEqual(text.count('"ls-remote"'), 1)
+		self.assertEqual(u.APP_REPO, "https://github.com/sapphirefountains/erpnext_enhancements.git")
 
 	def test_a_dry_run_notes_a_prod_behind_main_and_goes_on(self):
 		code, last, runner = self.go(dry_run=True, app_commit=OTHER_HEAD)
@@ -921,7 +997,9 @@ class RunTests(unittest.TestCase):
 					return 1, "ERROR: (gcloud.builds.list) PERMISSION_DENIED"
 				return super().run(args, **kw)
 
-		config = u.Config("p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False, APP_HEAD)
+		config = u.Config(
+			"p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False, APP_HEAD
+		)
 		runner = NoList(self)
 		from contextlib import redirect_stdout
 		from io import StringIO
@@ -1088,7 +1166,9 @@ class RunTests(unittest.TestCase):
 					return 0, json.dumps([{"id": "d", "substitutions": {"TRIGGER_NAME": "app-deploy-prod"}}])
 				return super().run(args, **kw)
 
-		config = u.Config("p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False, APP_HEAD)
+		config = u.Config(
+			"p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False, APP_HEAD
+		)
 		runner = Busy(self)
 		runner_holder["r"] = runner
 		from contextlib import redirect_stdout

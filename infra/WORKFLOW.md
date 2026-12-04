@@ -365,6 +365,11 @@ on the owner's explicit OK as above. Then approve its build.
 release against `main`'s fixtures and hooks, so `upstream_auto.py` ends SKIPPED, installing nothing
 on TEST or prod, while prod's commit of this app (`bench-run state`, `app_commit`) is not the commit
 its build checked out. Approving or rejecting the waiting prod deploy lets the next night's run go on.
+The build's commit is its `$COMMIT_SHA`. If Cloud Build leaves that blank for the Pub/Sub trigger,
+the script reads `main`'s tip from GitHub instead (`main_tip()` in `upstream_auto.py`), and ends
+ATTENTION only if that read fails too. Each run logs the line `this build's commit of
+erpnext_enhancements: <sha> (<where it came from>)`; **read it on the first scheduled run** to learn
+which path Cloud Build gives, and note it here.
 
 **What the gate does not cover.**
 - **Files that run from `main` without an approval.** Treat a PR that touches any of these as a prod
