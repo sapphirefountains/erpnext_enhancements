@@ -14,7 +14,8 @@
  * handler a form opening fires. The stub's add_child / clear_table / set_value / dirty do what
  * frappe 16.61's do to __unsaved (set_value only on a change, model.js), so the old file fails the
  * first check. Then: what the lists request and draw (links, escaping with 16.61's own escape_html,
- * the Opportunity name over its title, the 20-row limit and View all, a silent request), the
+ * the Opportunity name over its title, the 20-row limit and View all (always the List view, never
+ * the user's last view, which can be a Kanban board), a silent request), the
  * loading, empty, failed and no-permission states, a fault in the lists that must not cost the
  * Create menu, a reply that lands after a move to another account, and a site that has not migrated
  * the fields yet.
@@ -307,8 +308,31 @@ await check("past 20 records a list shows 20 and a View all link to the filtered
 	const projects = html_of(frm, "custom_projects_html");
 	assert.equal((projects.match(/<li /g) || []).length, 20);
 	assert.ok(!projects.includes("Job 20"));
-	assert.match(projects, /href="\/desk\/project\?customer&#x3D;Lake\+%26\+Sons">View all</);
+	assert.match(projects, /href="\/desk\/project\/view\/list\?customer&#x3D;Lake\+%26\+Sons">View all</);
 	assert.match(html_of(frm, "custom_opportunities_html"), /No opportunities for this account yet\./);
+});
+
+// A bare /desk/<doctype> opens the user's last view of it. On a Kanban board the added filters show
+// as unsaved board settings ("Not Saved"), which anyone allowed to edit the board could save onto
+// it. Seen on TEST with Opportunity. Both View all links name the List view.
+await check("both View all links open the plain List view, never the user's last view", async () => {
+	const deals = Array.from({ length: 25 }, (_, i) => ({ name: `CRM-OPP-2026-${String(i).padStart(5, "0")}`, title: `Deal ${i}` }));
+	const jobs = Array.from({ length: 21 }, (_, i) => ({ name: `PRJ-${String(i).padStart(5, "0")}`, project_name: `Job ${i}` }));
+	const world = make_world({ reply: replies({ Project: jobs, Opportunity: deals }) });
+	const frm = make_frm(world, { name: "Lake & Sons" });
+	await open(world, frm);
+	const hrefs = ["custom_projects_html", "custom_opportunities_html"].map((field) => {
+		const match = html_of(frm, field).match(/<a class="small" href="([^"]*)">View all<\/a>/);
+		assert.ok(match, `${field} has a View all link`);
+		return match[1].replace(/&#x3D;/g, "=").replace(/&amp;/g, "&");
+	});
+	assert.deepEqual(hrefs, [
+		"/desk/project/view/list?customer=Lake+%26+Sons",
+		"/desk/opportunity/view/list?opportunity_from=Customer&party_name=Lake+%26+Sons",
+	]);
+	for (const href of hrefs) {
+		assert.ok(!/\/view\/(kanban|report|calendar|gantt|dashboard|image|map)\b/.test(href), href);
+	}
 });
 
 // ---- 3. loading, failure, permission, a new record, a site before migrate ----------------------
