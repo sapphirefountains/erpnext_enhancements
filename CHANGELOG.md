@@ -7,6 +7,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.879.0] - 2026-12-04
+
+### Added
+- **The form head band: the app design system's navy Head band on a plain Desk form.** The operations
+  manager asked why the Estimate, Schedule of Values and Pay Application screens lacked the design
+  system's look and its dark banner. The answer was that only the guided page drew the band: a form with
+  our own editor inside it opened under the Desk's gray page head and looked like another product. One
+  band now serves any DocType that opts in:
+  - **Where it lives.** The decisions are in `public/js/form_kit/form_band.js`, which is pure and runs
+    under node. It reuses the guided page's `header_status` and `pillar_for`. The Desk half is
+    `sf_form_band.bundle.js`, styled by `sf_form_band.bundle.css`.
+  - **What it shows.**
+    - An eyebrow with the DocType and the number.
+    - The title in the display face.
+    - sf_kit's status chip, with a tone for every status option the DocType has.
+    - A short row of facts: Account, Project, Valid until, the period.
+    - A 6px pillar stripe: Build for estimating, Rent for an Event estimate.
+  - **Opted in.** The Estimate, Schedule of Values and Pay Application are opted in. Each form script
+    checks `REQUIRED_BAND_LEVEL` against the bundle's `VERSION`, so a tab open across a deploy skips the
+    band instead of throwing.
+  - **It never writes to the record.** A form script that writes to `frm.doc` on load marks the form
+    "Not Saved", and ERPNext's Create menu then refuses to open (the v1.876.5 Customer bug). So the band
+    reads the doc, writes only its own element, and follows typed changes through one
+    `frappe.model.on(doctype, "*")`.
+  - **No stylesheet, no band.** `frappe.require` resolves a stylesheet that failed to load as well as one
+    that loaded. The sheet carries a sentinel property, `--sf-form-band-css`, and without it the bundle
+    draws nothing rather than raw text over the form.
+  - **The same in both themes.** The band is navy in light and dark. A chip on it takes band-scoped edges
+    (sky-200 for Build and Neutral, off-white for danger), because the light theme's edges and danger's
+    red fill sink into the navy. The link focus ring is the band's own text color, because the light
+    theme's focus blue is 2.4:1 on it.
+- **`scripts/test_form_band.mjs`**, in CI as "Form head band and the estimating screens' design
+  (node)":
+  - It runs the three real form scripts, with the real editors, the way frappe runs a doctype_js. That is
+    sloppy mode, where a write to a frozen object is dropped without a word, so the doc is a recording
+    proxy: every set, define and delete at any depth counts as a write, as do `frm.dirty`, `set_value`,
+    `add_child` and `clear_table`. A canary check proves a sloppy-mode `frm.doc.__unsaved = 1` is caught.
+    Planting a `frm.dirty()` in the band, or a write to `frm.doc` in a form script's `refresh`, fails the
+    build.
+  - It runs the real Pay Application editor through a bad retainage override and its correction (below).
+  - It escapes a hostile record name and link value in the eyebrow, the title and a fact's `href`.
+  - The editors run on a small DOM stub that parses the markup they write (no jsdom, as in the other node
+    suites), so their selectors are evaluated for real.
+  - It holds each `REQUIRED_BAND_LEVEL` equal to the bundle's `VERSION`.
+  - It holds the three stylesheets to `--sf-*` tokens only: no literal color, shadow, Desk variable or
+    non-token radius.
+  - It holds the editor's phone rules: container queries at 820px and 720px, the sticky bar, 16px inputs,
+    and 40px+ targets.
+  - It resolves every token the three stylesheets read through `sf_tokens.bundle.css` for both themes,
+    and measures each text pair at 4.5:1 and each boundary pair at 3:1.
+
+### Changed
+- **The Estimate and Pay Application editors and the Schedule of Values reconciliation are on the app
+  design system.**
+  - `estimate_editor.bundle.css` and `pay_app_editor.bundle.css` read only `--sf-*` tokens, and so follow
+    the Desk theme.
+  - Corners are square, edges are hairlines, and there are no shadows.
+  - Section titles are in the display face.
+  - Buttons are sf_kit's: one primary per screen (Issue Quotation; Send to Accounting, then Certify), secondary and quiet for
+    the rest.
+  - Cards are `.sf-card`.
+  - "No cost code", "Lines without a cost yet" and the reconciliation's difference are sf_kit chips, so a
+    status always carries its word.
+  - A missing cost is a dashed danger edge on the field, and a line billed past its scheduled value is a
+    danger bar and tint. Never red text, because `--sf-danger` is 2.8:1 on a dark-theme card.
+  - The phone behavior is unchanged: container queries at 820px and 720px, the sticky Save bar with
+    safe-area padding, 16px inputs, and 44px targets under the query.
+  - The stylesheet probe in `estimate.js` and `pay_application.js` now also requires sf_kit's sheet. The
+    Schedule of Values reconciliation dropped its Bootstrap table and its `text-danger` / `text-success`
+    colors for the estimating card.
+  - REMOVE LINE is a danger fill under its own label color, edged in `--sf-chip-edge-danger` like a
+    danger chip, so it never looks like + ADD LINE. (Main drew it in red text, which the tokens rule out on
+    a dark card.)
+  - **Both editors decide "is the editor drawn?" by its lines card**, `.sf-pay .lines-card` and
+    `.sf-est .lines-card`, not by the wrapper class. The Pay Application's "retainage override is not a
+    percent" notice is drawn inside an `.sf-est` wrapper so it takes the design system's banner. In this
+    change's first cut it also carried `.sf-pay`, which `numbers()` read as a drawn editor. A corrected
+    override then updated an editor that was not there, and the notice stayed until a save or a reload. It
+    was caught in review before any release; the test above holds it.
+
+### Notes
+- **An audit of which other screens should carry the band** is in the pull request and on the
+  ERPNext Task.
+  - Of 41 Pages, only Guided Entry draws a head band.
+  - About 22 are already on the tokens and miss only the band.
+  - 8 are half on the tokens, with Desk variables, rounded corners and shadows.
+  - 10 are off the system entirely.
+  - Ten Desk forms have our own panels and could opt into the form band.
+  - Which of these come next is the owner's call, so none are changed here.
+
 ## [1.878.0] - 2026-12-04
 
 ### Added

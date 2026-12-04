@@ -22,6 +22,7 @@
  */
 
 import * as em from "./estimate_math.js";
+import { chip } from "../sf_kit/chip.js";
 
 /** Default phase labels; the twin of rules.DEFAULT_PHASE_LABELS (the node suite holds them equal). */
 export const DEFAULT_PHASE_LABELS = {
@@ -179,7 +180,7 @@ function tagLineHtml(line, more) {
 	]
 		.filter(Boolean)
 		.join(" · ");
-	const codeText = line.cost_code ? esc(line.cost_code) : `<span class="nocode">no cost code</span>`;
+	const codeText = line.cost_code ? esc(line.cost_code) : chip("no cost code", "warn");
 	return `<button type="button" class="tagline" data-act="more" data-row="${esc(line.name)}" aria-expanded="${!!more}"
 		title="Cost type, cost code and basis"><span class="tag t-${esc(String(line.cost_type || "").toLowerCase())}${
 			byOthers ? " t-oth" : ""
@@ -221,7 +222,7 @@ function lineRow(frm, line, result, cost) {
 				  )}" data-field="unit_cost" class="${needs ? "need" : ""}" value="${
 						line.unit_cost ? esc(line.unit_cost) : ""
 				  }" placeholder="needed"${dis}>`
-		}<button type="button" class="btn-fill" data-act="fill" data-row="${esc(line.name)}"${
+		}<button type="button" class="sf-btn sf-btn--quiet est-xs" data-act="fill" data-row="${esc(line.name)}"${
 			needs && line.sheet_price && !ro ? "" : " hidden"
 		}>FROM PRICE</button></span>`;
 	}
@@ -257,7 +258,7 @@ function lineRow(frm, line, result, cost) {
 			<label class="chk"><input type="checkbox" data-key="${k("by_others")}" data-field="by_others"${
 				byOthers ? " checked" : ""
 			}${dis}><span>By others (not billed)</span></label>
-			${ro ? "" : `<button type="button" class="btn sm danger" data-act="delete" data-row="${esc(line.name)}">REMOVE LINE</button>`}
+			${ro ? "" : `<button type="button" class="sf-btn est-sm est-danger" data-act="delete" data-row="${esc(line.name)}">REMOVE LINE</button>`}
 		</div>`
 		: "";
 
@@ -281,7 +282,7 @@ function lineRow(frm, line, result, cost) {
 		<span class="n"><span class="lab">Unit price</span><span data-cell="unit_price"></span></span>
 		<span class="n"><span class="lab">Line total</span><b data-cell="amount"></b></span>
 		${cost ? `<span class="n"><span class="lab">Margin</span><span data-cell="margin"></span></span>` : ""}
-		<span class="act"><button type="button" class="btn-more" data-act="more" data-row="${esc(
+		<span class="act"><button type="button" class="sf-btn sf-btn--quiet est-xs" data-act="more" data-row="${esc(
 			line.name
 		)}" aria-expanded="${more}" title="More">${more ? "LESS" : "MORE"}</button></span>
 		${moreBlock}
@@ -319,7 +320,7 @@ function phaseBlock(frm, number, nested, linesHere, cost) {
 			linesHere.map((l) => lineRow(frm, l, null, cost)).join("") +
 			(ro
 				? ""
-				: `<div class="addrow"><button class="btn sm" type="button" data-act="add" data-phase="${number}">+ ADD LINE${
+				: `<div class="addrow"><button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="add" data-phase="${number}">+ ADD LINE${
 						number ? ` TO ${number}` : ""
 				  }</button></div>`);
 	}
@@ -370,32 +371,32 @@ function draw(frm) {
 		${frm.doc.status === "Superseded" ? `<div class="banner"><span><b>Superseded.</b> This revision stays as it was quoted; change the newer one.</span></div>` : ""}
 		<div class="cols">
 			<div class="main">
-				<div class="card lines-card">
+				<div class="sf-card est-card lines-card">
 					<div class="cardhead">
 						<h2>Lines</h2>
 						<span class="muted" data-cell="linecount"></span>
 						<span class="tools">
-							${ro ? "" : `<button class="btn sm" type="button" data-act="template">APPLY TEMPLATE</button>`}
-							${ro ? "" : `<button class="btn sm" type="button" data-act="addphase">+ PHASE</button>`}
+							${ro ? "" : `<button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="template">APPLY TEMPLATE</button>`}
+							${ro ? "" : `<button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="addphase">+ PHASE</button>`}
 						</span>
 					</div>
 					<div class="banner fillall" data-cell="fillall" hidden><span data-cell="filltext"></span>
-						<button class="btn sm amber" type="button" data-act="fillall">BACK-FILL ALL FROM PRICE</button></div>
+						<button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="fillall">BACK-FILL ALL FROM PRICE</button></div>
 					${blocks}
 					<div class="ph total"><span class="sp"></span><span class="t">All phases</span><span class="s" data-cell="allsum"></span><span class="a" data-cell="alltotal"></span></div>
 				</div>
 			</div>
 			<div class="side">
-				<div class="card" data-cell="totals"></div>
-				<div class="card" data-cell="ready"></div>
+				<div class="sf-card est-card" data-cell="totals"></div>
+				<div class="sf-card est-card" data-cell="ready"></div>
 			</div>
 		</div>
 		${
 			ro
 				? ""
 				: `<div class="bar"><span class="bar-total" data-cell="bartotal"></span>
-			<button class="btn" type="button" data-act="save">SAVE</button>
-			<button class="btn primary" type="button" data-act="issue">ISSUE QUOTATION</button></div>`
+			<button class="sf-btn sf-btn--secondary" type="button" data-act="save">SAVE</button>
+			<button class="sf-btn sf-btn--primary" type="button" data-act="issue">ISSUE QUOTATION</button></div>`
 		}
 		<datalist id="sf-est-codes">${(s.codes || [])
 			.map((c) => `<option value="${esc(c.code)}">${esc(c.title)}</option>`)
@@ -479,7 +480,7 @@ function numbers(frm) {
 			<span class="k">Margin after commission</span><span class="v">${t.priced_amount ? `${money(t.net_margin_amount)} · ${pct(t.net_margin_pct)}` : "—"}</span>`
 					: ""
 			}
-			<span class="k">Lines without a cost yet</span><span class="v ${t.missing_cost ? "bad" : "good"}">${t.missing_cost}</span>
+			<span class="k">Lines without a cost yet</span><span class="v">${chip(String(t.missing_cost), t.missing_cost ? "danger" : "good")}</span>
 		</div>${
 			cost
 				? `<div class="muted">Markup by cost type, then contingency ${esc(frm.doc.contingency_pct || 0)}%, insurance ${esc(
@@ -835,7 +836,7 @@ export async function mount(frm) {
 
 /** Refresh only the numbers (a rate changed in the Rates section, a row edited in the table view). */
 export function refresh(frm) {
-	if (frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper.find(".sf-est").length) numbers(frm);
+	if (frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper.find(".sf-est .lines-card").length) numbers(frm);
 	else draw(frm);
 }
 

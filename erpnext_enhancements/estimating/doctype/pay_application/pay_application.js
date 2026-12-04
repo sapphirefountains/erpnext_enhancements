@@ -13,21 +13,29 @@
 // script with an older bundle, so it asks first and draws a "reload" note rather than throwing.
 const REQUIRED_PAY_EDITOR_LEVEL = 2;
 
+// The form head band's API level (public/js/sf_form_band.bundle.js VERSION; scripts/test_form_band.mjs holds
+// them equal). An older bundle in a tab open across a deploy means no band, never an error: it is decoration.
+const REQUIRED_BAND_LEVEL = 1;
+
 // frappe.require resolves a stylesheet that failed to load too (frappe v16.61 assets.js), so the editor could
 // draw unstyled during a deploy's asset rebuild. The shared stylesheet sets --sf-est-css on .sf-est (see
-// estimate.js stylesheet_loaded, the same probe).
+// estimate.js stylesheet_loaded, the same probe). The buttons and chips are sf_kit's, so sf_kit.bundle.css is
+// probed too: a .sf-btn is 44px tall only when that stylesheet is there.
 function pay_stylesheet_loaded() {
 	const probe = document.createElement("div");
 	probe.className = "sf-est";
 	probe.style.display = "none";
+	probe.innerHTML = '<button type="button" class="sf-btn"></button>';
 	document.body.appendChild(probe);
-	const ok = getComputedStyle(probe).getPropertyValue("--sf-est-css").trim() === "1";
+	const ok =
+		getComputedStyle(probe).getPropertyValue("--sf-est-css").trim() === "1" &&
+		getComputedStyle(probe.firstChild).minHeight === "44px";
 	probe.remove();
 	return ok;
 }
 
 function with_pay_editor(frm, fn) {
-	frappe.require(["pay_app_editor.bundle.js", "estimate_editor.bundle.css", "pay_app_editor.bundle.css"], () => {
+	frappe.require(["pay_app_editor.bundle.js", "estimate_editor.bundle.css", "pay_app_editor.bundle.css", "sf_kit.bundle.css"], () => {
 		const ed = window.sf_pay_app_editor;
 		const note = (text) => {
 			const wrap = frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper;
@@ -45,8 +53,18 @@ function with_pay_editor(frm, fn) {
 	});
 }
 
+// The navy head band over the form (public/js/sf_form_band.bundle.js): application number, status, period and
+// the Build stripe. It reads frm.doc and writes only its own element, so the form never turns "Not Saved".
+function draw_band(frm) {
+	frappe.require(["sf_form_band.bundle.js", "sf_form_band.bundle.css", "sf_kit.bundle.css"], () => {
+		const band = window.sf_form_band;
+		if (band && band.version >= REQUIRED_BAND_LEVEL) band.mount(frm);
+	});
+}
+
 frappe.ui.form.on("Pay Application", {
 	refresh(frm) {
+		draw_band(frm);
 		with_pay_editor(frm, (ed) => ed.mount(frm));
 		if (frm.doc.schedule_of_values) {
 			frm.add_custom_button(

@@ -1,0 +1,148 @@
+/*
+ * The form head band (v1.879.0): the app design system's Head band at the top of a plain Desk form
+ * (docs/app-design-system.md, "The form head band"). Drawn by public/js/sf_form_band.bundle.js into the
+ * first child of the form's `.form-layout`; the status inside it is sf_kit's chip, so a form loads
+ * sf_kit.bundle.css beside this file.
+ *
+ * Only --sf-* tokens (sf_tokens.bundle.css, on every Desk page). The band is navy in both themes, the
+ * same as the guided page's: --sf-band under --sf-on-band, with a 6px pillar stripe. Square, no shadow;
+ * scripts/test_form_band.mjs resolves every token here in the light and the dark theme and measures the
+ * pairs.
+ */
+.sf-form-band {
+	/* The sentinel the bundle reads before it draws: frappe.require resolves a stylesheet that failed to
+	   load too, and a band without this file would be raw text over the form. */
+	--sf-form-band-css: 1;
+	/* The band is a dark ground in both themes, so a chip on it takes the dark theme's edges: Build's and
+	   Neutral's light edges (bahama-blue, deep-sea-blue) and danger's red fill all sink into the navy. */
+	--sf-chip-edge-build: var(--sf-sky-200);
+	--sf-chip-edge-neutral: var(--sf-sky-200);
+	--sf-chip-edge-danger: var(--sf-off-white);
+	--sf-chip-edge-warn: var(--sf-warn);
+	margin: 0 0 var(--sf-space-15);
+	border-radius: var(--sf-radius-none);
+	font-family: var(--sf-font-sans);
+}
+.sf-form-band:empty {
+	display: none;
+}
+.sf-form-band-inner {
+	padding: var(--sf-space-20) var(--sf-space-20) var(--sf-space-15);
+	background: var(--sf-band);
+	color: var(--sf-on-band);
+}
+.sf-form-band-eyebrow {
+	color: var(--sf-on-band-muted);
+	font-size: var(--sf-text-sm);
+	font-weight: var(--sf-weight-bold);
+	line-height: var(--sf-leading-body);
+	overflow-wrap: anywhere;
+}
+.sf-form-band-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--sf-space-5) var(--sf-space-15);
+	margin-top: var(--sf-space-5);
+}
+.sf-form-band-title {
+	margin: 0;
+	min-width: 0;
+	font-family: var(--sf-font-display);
+	font-size: var(--sf-display-md);
+	font-weight: var(--sf-weight-regular);
+	line-height: var(--sf-leading-display);
+	color: var(--sf-on-band);
+	overflow-wrap: anywhere;
+}
+.sf-form-band-status .sf-chip {
+	font-size: var(--sf-text-sm);
+	padding: 3px var(--sf-space-15);
+}
+.sf-form-band-sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
+.sf-form-band-facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--sf-space-5) var(--sf-space-20);
+	margin: var(--sf-space-10) 0 0;
+	padding: 0;
+	list-style: none;
+	font-size: var(--sf-text-sm);
+	line-height: var(--sf-leading-body);
+}
+.sf-form-band-fact {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.sf-form-band-key {
+	color: var(--sf-on-band-muted);
+}
+.sf-form-band-value,
+.sf-form-band-link {
+	color: var(--sf-on-band);
+	font-weight: var(--sf-weight-bold);
+}
+/* A link is underlined, never told by color alone; class plus pseudo-class (0,2,0) so the Desk's
+   a:hover / a:focus (0,1,1, color var(--text-color)) cannot turn it gray on the navy. */
+.sf-form-band-link,
+.sf-form-band-link:hover,
+.sf-form-band-link:focus {
+	color: var(--sf-on-band);
+	text-decoration: underline;
+}
+.sf-form-band-link:hover {
+	color: var(--sf-on-band-muted);
+}
+/* The theme's focus color is bahama-blue in light, 2.4:1 on the band: the ring is the band's own text
+   color instead, in both themes. */
+.sf-form-band-link:focus-visible {
+	outline: var(--sf-border-control) solid var(--sf-on-band);
+	outline-offset: 2px;
+}
+.sf-form-band-stripe {
+	height: 6px;
+	background: var(--sf-gradient-neutral);
+}
+.sf-form-band-stripe--design {
+	background: var(--sf-gradient-design);
+}
+.sf-form-band-stripe--build {
+	background: var(--sf-gradient-build);
+}
+.sf-form-band-stripe--service {
+	background: var(--sf-gradient-service);
+}
+.sf-form-band-stripe--rent {
+	background: var(--sf-gradient-rent);
+}
+.sf-form-band-stripe--neutral {
+	background: var(--sf-gradient-neutral);
+}
+
+@media (max-width: 767px) {
+	.sf-form-band {
+		margin-bottom: var(--sf-space-10);
+	}
+	.sf-form-band-inner {
+		padding: var(--sf-space-15);
+	}
+	.sf-form-band-title {
+		font-size: var(--sf-display-sm);
+	}
+	.sf-form-band-facts {
+		gap: var(--sf-space-5) var(--sf-space-15);
+	}
+}
+
+@media print {
+	.sf-form-band {
+		display: none;
+	}
+}
