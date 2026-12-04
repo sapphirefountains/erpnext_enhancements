@@ -1768,3 +1768,9 @@ erpnext_enhancements.patches.add_project_shelf_locations
 # themselves are closed to portal accounts by portals.route_guard (page_renderer). Post model sync, so /my-account's
 # controller ships in the same migrate. Never raises, safe twice.
 erpnext_enhancements.patches.portal_home_and_stock_menu_off
+# v1.876.7 -- the Customer form's two hidden snapshot tables emptied (owner approval 2026-12-04). Deletes only
+# Accounts Project rows with parenttype Customer / parentfield custom_projects and Accounts Opportunity rows with
+# parenttype Customer / parentfield custom_opportunities, one frappe.db.delete each; no Customer is loaded or saved,
+# and the Custom Fields and child DocTypes stay. Production on 2026-12-04: 189 and 528 rows. Skips a missing table,
+# prints the counts, never raises, safe twice.
+erpnext_enhancements.patches.clear_customer_related_snapshot_rows
