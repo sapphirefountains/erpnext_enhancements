@@ -89,7 +89,9 @@ class AllowTests(unittest.TestCase):
 
 	def test_an_allowed_listed_pair_excuses_the_pair(self):
 		self.assertEqual(scan("Attention: Quillon Vandermeer", "templates/contract.html", self.allow), [])
-		self.assertEqual(scan("Attention: Quillon Vandermeer", "docs/x.md", self.allow), [(1, "quillon vandermeer")])
+		self.assertEqual(
+			scan("Attention: Quillon Vandermeer", "docs/x.md", self.allow), [(1, "quillon vandermeer")]
+		)
 
 	def test_a_star_path_allows_anywhere(self):
 		allow = {guard.digest(SALT, "zorblax"): ["*"]}

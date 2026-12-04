@@ -48,7 +48,7 @@ MAX_BYTES = 8 * 1024 * 1024
 def digest(salt, phrase):
 	"""The salted SHA-256 of a lower-case word or space-joined phrase."""
 	normal = " ".join(WORD.findall(phrase.lower()))
-	return hashlib.sha256(f"{salt}\0{normal}".encode("utf-8")).hexdigest()
+	return hashlib.sha256(f"{salt}\0{normal}".encode()).hexdigest()
 
 
 def load_config(path=None):
@@ -94,9 +94,9 @@ def scan_text(text, path, salt, block, allow, memo=None):
 
 
 def tracked_files():
-	out = subprocess.run(
-		["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True
-	).stdout.decode("utf-8")
+	out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode(
+		"utf-8"
+	)
 	return [p for p in out.split("\0") if p]
 
 
@@ -132,7 +132,9 @@ def main(argv):
 			continue
 		for number, word in scan_text(text, path, salt, block, allow, memo):
 			total += 1
-			print(f"{path}:{number}: a staff name ({word!r}) — write the role instead (see {os.path.basename(__file__)})")
+			print(
+				f"{path}:{number}: a staff name ({word!r}): write the role instead (see {os.path.basename(__file__)})"
+			)
 	if total:
 		print(f"\n{total} staff name(s) found in tracked files. This repository is public.", file=sys.stderr)
 		return 1
