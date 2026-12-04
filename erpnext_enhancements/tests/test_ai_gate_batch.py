@@ -57,7 +57,7 @@ _gate = None
 gating_api = None
 
 NOW = datetime(2026, 9, 23, 12, 0, 0)
-ME = "nik@x"
+ME = "noah@x"
 SOMEONE_ELSE = "jordan@x"
 
 

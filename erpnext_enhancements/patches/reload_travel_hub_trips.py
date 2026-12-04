@@ -8,7 +8,7 @@ trips on the web itinerary (``/itinerary?view=trips``) instead of the desk Trave
 * the sidebar item (``workspace_sidebar/travel.json``) is a URL item.
 
 Any staff member may open any trip there, money left out; the desk list, form and Report view stay
-row-scoped, because on the desk a trip's costs are readable by whoever can read the trip (Nik,
+row-scoped, because on the desk a trip's costs are readable by whoever can read the trip (the operations manager,
 2026-09-28: "Change it from My Trips to just Trips so anyone can see anyone's trips").
 
 Both records are **timestamp-gated** on import, so each file carries a new stamp; this patch is the

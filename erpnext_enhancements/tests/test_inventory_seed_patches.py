@@ -7,7 +7,7 @@
   whole value is the two branches it does NOT write: a Single that has never been saved (one
   written row would stop it loading its declared defaults), and a field that already has a
   row, even an empty one (somebody emptied the list to stop the email; that is a decision).
-* ``seed_inventory_kpi_targets`` gives Nik's approved targets to the inventory and new-item
+* ``seed_inventory_kpi_targets`` gives the operations manager's approved targets to the inventory and new-item
   naming KPIs. A row that exists wins, and every key must be one its department's snapshot
   actually publishes, graded in the direction the snapshot grades it -- a target on a
   misspelt key sits in the table grading nothing, and nobody sees it.
@@ -118,17 +118,28 @@ class DigestRecipientSeedTest(unittest.TestCase):
 
 	def test_a_saved_single_without_the_field_gets_the_address_once(self):
 		STATE["singles_rows"] = ["camera_enabled", "default_warehouse"]
-		self.assertTrue(recipient.seed())
+		original, recipient.RECIPIENT = recipient.RECIPIENT, "buyer@example.com"
+		try:
+			self.assertTrue(recipient.seed())
+		finally:
+			recipient.RECIPIENT = original
 		self.assertEqual(
 			STATE["written"],
 			[
 				(
 					"Inventory Scanner Settings",
 					"naming_digest_recipients",
-					"parker.bailey@sapphirefountains.com",
+					"buyer@example.com",
 				)
 			],
 		)
+
+	def test_the_public_repo_carries_no_address(self):
+		"""The real address ran on prod in v1.532.0 and was removed in v1.876.8 (public repo)."""
+		self.assertEqual(recipient.RECIPIENT, "")
+		STATE["singles_rows"] = ["camera_enabled", "default_warehouse"]
+		self.assertFalse(recipient.seed())
+		self.assertEqual(STATE["written"], [])
 
 	def test_a_never_saved_single_is_left_alone(self):
 		STATE["singles_rows"] = []
@@ -159,10 +170,12 @@ class DigestRecipientSeedTest(unittest.TestCase):
 			raise RuntimeError("db gone")
 
 		db.sql = broken
+		original_recipient, recipient.RECIPIENT = recipient.RECIPIENT, "buyer@example.com"
 		try:
 			recipient.execute()
 		finally:
 			db.sql = original
+			recipient.RECIPIENT = original_recipient
 		self.assertEqual(len(STATE["errors"]), 1)
 
 

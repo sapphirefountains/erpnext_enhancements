@@ -652,7 +652,7 @@ class AccountColumnTest(Base):
 		self.assertQuiet()
 
 	def test_projects_opportunities_and_leads_are_left_out(self):
-		"""Nik's request: not a list of every job the person was added to."""
+		"""The operations manager's request: not a list of every job the person was added to."""
 		STATE["Dynamic Link"].append(_link("C-NW-2", "Contact", "Lead", "LEAD-0001"))
 		grant("Customer", "Northwind Fountains", "read")
 		grant("Project", "PROJ-0001", "select")

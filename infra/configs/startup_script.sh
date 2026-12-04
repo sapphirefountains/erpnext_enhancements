@@ -141,7 +141,7 @@ fi
 
 # ── pyarrow's allocator ──────────────────────────────────
 # On 2026-12-01 pyarrow 25 segfaulted the development server fifteen times, and each crash took the
-# whole bench and both Redis instances down. ARROW_DEFAULT_MEMORY_POOL=system stopped it. Nik set it
+# whole bench and both Redis instances down. ARROW_DEFAULT_MEMORY_POOL=system stopped it. The operations manager set it
 # by hand as a drop-in on frappe-bench.service. On a VM still on honcho this keeps that drop-in, on
 # every boot and on a rebuilt VM: the same path and the same two lines, written only when the line
 # is missing. The production units carry the setting themselves (the units' frappe-bench.service

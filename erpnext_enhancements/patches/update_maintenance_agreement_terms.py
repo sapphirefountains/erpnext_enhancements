@@ -1,6 +1,6 @@
 """Bring the live Maintenance Services Agreement up to the 2026-10-13 terms.
 
-Nik, comparing the Hardware / Salt Development agreement of 2026-09-30 with what
+The operations manager, comparing the Hardware / Salt Development agreement of 2026-09-30 with what
 ERPNext generates (2026-10-13), set the terms the template now carries:
 
 * **Base + chemicals.** Standard Maintenance is the base labor rate per visit,

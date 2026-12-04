@@ -3,7 +3,7 @@
 //
 // When an employee changes the start or end of their own Job Interval, adds time by hand or
 // starts work backdated, the entry waits and is left out of payroll until somebody else
-// approves it. Who decides (Nikolas, 2026-11-19): the employee's reports_to supervisor, or an
+// approves it. Who decides (the operations manager, 2026-11-19): the employee's reports_to supervisor, or an
 // HR Manager or System Manager, never the employee or the person who made the edit. This page
 // is where they do it. The server picks what is listed (time_edits.get_waiting_edits): a
 // supervisor sees their direct reports' entries, an HR Manager or System Manager everyone's.

@@ -65,7 +65,7 @@ export function hash_color(key) {
 	return HASH_PALETTE[hash_index(key, HASH_PALETTE.length)];
 }
 
-// The job a card is part of, from its project's type: what Nik means by Design / Build / Service /
+// The job a card is part of, from its project's type: what the operations manager means by Design / Build / Service /
 // Events. A rental crew task, and a Rent project, are Events; a project whose type is blank (it counts
 // on the planners through a value stream) is Other.
 export const JOB_TYPES = [

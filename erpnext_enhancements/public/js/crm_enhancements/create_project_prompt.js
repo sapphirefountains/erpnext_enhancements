@@ -196,7 +196,7 @@ frappe.provide("erpnext_enhancements.crm");
 				.catch(function () {
 					return {};
 				}),
-			// Design projects (Nik, 2026-10-30): a deal whose only value stream is Design (2026-11-02)
+			// Design projects (the operations manager, 2026-10-30): a deal whose only value stream is Design (2026-11-02)
 			// preselects the Design Project (PRO-0206) template. A Fountain Move intake's template wins.
 			// Advisory too.
 			frappe
@@ -472,7 +472,7 @@ frappe.provide("erpnext_enhancements.crm");
 	// -----------------------------------------------------------------------
 	// The next step: Build out from a planner template (v1.749.0, TASK-2026-02984)
 	//
-	// Nik kept this dialog's template list to job templates: the Project Planner's phase templates
+	// The operations manager kept this dialog's template list to job templates: the Project Planner's phase templates
 	// and bundles (Project Template custom_template_kind) would have every task dated on the
 	// project's first day if a project were created from them. They go onto a job that exists,
 	// through the planner's Build out > Start from template…. So once the Project is made, the
@@ -831,7 +831,7 @@ frappe.provide("erpnext_enhancements.crm");
 		};
 
 		// Set from handoff_state before asking: a deal still on a Lead gets a warning above the
-		// question (Nik, 2026-10-13), since its Project would take the Lead as its customer.
+		// question (the operations manager, 2026-10-13), since its Project would take the Lead as its customer.
 		let lead_warning = "";
 
 		const ask = function (question, on_yes) {

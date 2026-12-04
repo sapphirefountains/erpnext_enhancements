@@ -2,7 +2,7 @@
  * Project form: the "Open in Planner" button (custom pages S5b, v1.667.0; its own button since
  * v1.779.0).
  *
- * Nik, 2026-11-03, from the route audit: the planner had 190 visits from six people in 90 days
+ * The operations manager, 2026-11-03, from the route audit: the planner had 190 visits from six people in 90 days
  * and was reachable from a form only through the View menu. The button now stands on its own in
  * the page head, beside the trail, rather than under View, so it is one click and visible.
  *
@@ -22,7 +22,7 @@
  * to) that is not Completed or Canceled. And only for those whose roles open the page:
  * frappe.boot.page_info lists the Pages a person's roles reach.
  *
- * v1.796.0 (Nik, 2026-11-04): a Completed job gets the button too, for the managers who may move done
+ * v1.796.0 (the operations manager, 2026-11-04): a Completed job gets the button too, for the managers who may move done
  * work onto old dates (api/planner_history.py BACKDATE_ROLES): its Gantt is where they correct when the
  * work was done. A Canceled job never does.
  *

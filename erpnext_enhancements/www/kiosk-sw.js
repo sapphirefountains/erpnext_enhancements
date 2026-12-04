@@ -259,7 +259,7 @@ async function flushQueue() {
     // Only the points of the person whose kiosk has the phone now (the marker the
     // page last configured, 'owner'), sent with that marker as offline_key, plus
     // points queued before markers existed. Anybody else's stay queued, untouched,
-    // until their own person's kiosk configures the worker again (Nik, 2026-10-27:
+    // until their own person's kiosk configures the worker again (the operations manager, 2026-10-27:
     // "Keep them until the previous person signs in again, then upload them"). They
     // never leave the phone under somebody else's session: if 'owner' is stale, the
     // server refuses the batch (other_person, a transient reject) as the backstop.

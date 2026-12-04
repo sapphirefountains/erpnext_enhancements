@@ -23,7 +23,7 @@ planner's own :func:`project_planner.build_card`. A card is the same shape as ev
   every project, so the page's strip stays whole on this tab.
 * **Finished work stays on the chart, read-only.** Completed tasks are part of a job's history, so
   they draw but never move. Canceled and template tasks are left out.
-  **Except by a manager, by its dates** (v1.796.0, Nik 2026-11-04): a Completed task carries
+  **Except by a manager, by its dates** (v1.796.0, the operations manager 2026-11-04): a Completed task carries
   ``backdate`` when the caller may move done work onto old dates (``planner_history``), and the page
   sends that move to ``planner_history.move_done_task``, not ``save_task``. A done task's crew is who it
   was assigned to, closed assignments included, and a Completed job's chart shows every task, whatever

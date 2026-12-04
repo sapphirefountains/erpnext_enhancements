@@ -6,7 +6,7 @@
 # AUTOMATIC FRAPPE/ERPNEXT UPDATES: THE TRIGGER, THE SCHEDULE AND THE ALERT
 # ============================================================================
 # A Cloud Scheduler job publishes to one Pub/Sub topic on var.upstream_auto_schedule (Monday to
-# Thursday nights at 02:45 Mountain by default, Nik's pick of 2026-11-30), and the topic starts
+# Thursday nights at 02:45 Mountain by default, the operations manager's pick of 2026-11-30), and the topic starts
 # the app-upstream-auto Cloud Build trigger, which runs infra/upstream_auto.py on main. The
 # script decides for itself whether there is anything to install; on most nights it ends "up to
 # date" in under a minute. Runbook: infra/README.md, section 13, "Automatic updates".

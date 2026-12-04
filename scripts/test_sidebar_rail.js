@@ -3,7 +3,7 @@
  * The sidebar rail (sidebar_rail.js, v1.793.0), executed against a stub of frappe 16.53's Sidebar
  * prototype, storage and jQuery rather than grepped.
  *
- * Nik, 2026-11-03: the module sidebar beside the dock should be an icon rail with hover labels and
+ * The operations manager, 2026-11-03: the module sidebar beside the dock should be an icon rail with hover labels and
  * a pin, the rows a person uses most first, count badges, a Recent list, the rail by default, and a
  * bottom bar on phones. Every rule below fails silently in production (the sidebar simply hides, or
  * a row is drawn in the wrong place, or a count is wrong), so each is executed here:
@@ -134,7 +134,7 @@ function makeWorld(options) {
 	const world = { handlers: [], storage: makeStorage(options.storage), mobile: !!options.mobile, fetches: [], warnings: [], fetch_impl: null };
 	const Sidebar = options.no_sidebar ? null : makeSidebarClass(options);
 	const frappe = {
-		session: { user: options.user === undefined ? "clegg@sapphirefountains.com" : options.user },
+		session: { user: options.user === undefined ? "cody@sapphirefountains.com" : options.user },
 		boot: {},
 		is_mobile: () => world.mobile,
 		ui: Sidebar ? { Sidebar } : {},
@@ -176,7 +176,7 @@ function makeWorld(options) {
 	return world;
 }
 
-const USER = "clegg@sapphirefountains.com";
+const USER = "cody@sapphirefountains.com";
 
 // ---------------------------------------------------------------- 1. the wrapper
 {
@@ -274,7 +274,7 @@ const USER = "clegg@sapphirefountains.com";
 	const child = { type: "Link", link_type: "Report", link_to: "Crew Utilization", child: 1, label: "Crew Utilization" };
 	const setup = { type: "Section Break", label: "Setup" };
 	const items = [home, hiddenRow, task, planner, timesheet, reports, child, setup];
-	// Clegg in Projects, 90 days to 2026-11-03: Home 291, Planner 37, Task 16, Timesheet 6.
+	// Cody in Projects, 90 days to 2026-11-03: Home 291, Planner 37, Task 16, Timesheet 6.
 	const counts = new Map([[home, 291], [task, 16], [planner, 37], [timesheet, 6], [hiddenRow, 500], [child, 999]]);
 	const result = api.arrange(items, (item) => counts.get(item) || 0);
 	check(same(result.items.map((i) => i.label), ["Home", "Project Planner", "Task", "Timesheet", "Project", "Reports", "Crew Utilization", "Setup"]), "used-most first, then the rest in frappe's order");

@@ -1611,7 +1611,7 @@ class RunTests(unittest.TestCase):
 	DONE = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
 
 	def late(self, **extra):
-		# Nik pressed Retry at 08:00 site time (15:00 UTC), after the 09:46 UTC mark.
+		# The operations manager pressed Retry at 08:00 site time (15:00 UTC), after the 09:46 UTC mark.
 		return self.approved(
 			frappe_from="v16.61.0",
 			erpnext_from="v16.60.0",
@@ -1708,7 +1708,7 @@ class RunTests(unittest.TestCase):
 			with self.subTest(status):
 				code, last, runner = self.go(upstream=marker, runs=self.approved(status=status))
 				if status == "Failed":
-					# A Failed record blocks first (SKIPPED, nothing new to report: Nik was emailed when
+					# A Failed record blocks first (SKIPPED, nothing new to report: the operations manager was emailed when
 					# it failed); the button text is the one `_what_to_press` gives, checked below.
 					self.assertEqual(code, 0)
 					self.assertIn("is Failed", last)
@@ -1938,7 +1938,7 @@ class WiringTests(unittest.TestCase):
 		return log.read_text().splitlines() if log.exists() else []
 
 	def test_the_startup_script_keeps_the_pyarrow_setting(self):
-		"""ARROW_DEFAULT_MEMORY_POOL=system lived only as Nik's hand-made drop-in on prod (2026-12-01).
+		"""ARROW_DEFAULT_MEMORY_POOL=system lived only as the operations manager's hand-made drop-in on prod (2026-12-01).
 		Under honcho the startup script keeps that drop-in (same path, same two lines, written only when
 		missing). After the cutover the units carry it, and the honcho-era drop-in goes, before the
 		units' refresh, whose preflight refuses it (review 3 of #1541)."""
@@ -1951,10 +1951,10 @@ class WiringTests(unittest.TestCase):
 			self.assertEqual(self.arrow_block(systemd), ["daemon-reload"])
 			self.assertEqual(dropin.read_text(), "[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n")
 			self.assertEqual(self.arrow_block(systemd), ["daemon-reload"], "nothing new the second time")
-			# Nik's own file, however he laid it out, is never rewritten.
-			dropin.write_text("# Nik, 2026-12-01\n[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n")
+			# The operations manager's own file, however he laid it out, is never rewritten.
+			dropin.write_text("# Noah, 2026-12-01\n[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n")
 			self.arrow_block(systemd)
-			self.assertTrue(dropin.read_text().startswith("# Nik"))
+			self.assertTrue(dropin.read_text().startswith("# Noah"))
 			# cut over: the drop-in goes.
 			(systemd / "frappe-bench.service").write_text("# erpnext_enhancements: production process units\n")
 			calls = self.arrow_block(systemd)

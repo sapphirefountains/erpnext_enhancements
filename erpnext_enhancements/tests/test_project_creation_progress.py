@@ -1,6 +1,6 @@
 """Bench-free tests for the progress of "Create Project in PM System" (v1.749.0).
 
-Nik, 2026-10-27: "create a progress bar to show it's current progress in creation and auto
+The operations manager, 2026-10-27: "create a progress bar to show it's current progress in creation and auto
 refresh the page when it's done so the new fields show up." The bar is drawn from what the
 background job reports, so these run the real job
 (``crm_enhancements.api.create_project_from_opportunity_background``), the real enqueue and the

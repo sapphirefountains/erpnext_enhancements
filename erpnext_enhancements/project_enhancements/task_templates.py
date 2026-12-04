@@ -28,7 +28,7 @@ Things this module is careful about, some of which look like bugs:
   every ``on_update`` hook on a half-made task).
 * **Only from a real template.** The source must be a Task with ``is_template`` set, which is what
   ERPNext's Project Template links to; a ``template_task`` pointing anywhere else is ignored.
-* **Crew is never copied.** Who goes is decided on the planner (Nik declined "suggest a crew").
+* **Crew is never copied.** Who goes is decided on the planner (the operations manager declined "suggest a crew").
 * **Defensive, and never raises.** ``doc_events`` fire during ERPNext's own test bootstrap, before
   this app's custom fields exist, so every optional column is checked with ``has_column`` first,
   and a failure is logged and the Task still inserts.

@@ -665,7 +665,7 @@ def _append_features_from_project_serials(doc, project):
 def _agreed_increase(project_contract):
 	"""The renewal increase a new operational contract starts with: its agreement's, or 0.
 
-	§9.2 (Nik, 2026-10-13: "12% increase yoy on renew (adjustable but that's the standard
+	§9.2 (the operations manager, 2026-10-13: "12% increase yoy on renew (adjustable but that's the standard
 	rate of increase yoy)") is a term of the signed agreement, where 12% is the default. A
 	contract made with no agreement behind it (from a Sales Order or a Project, for an
 	arrangement nobody signed) has nothing that allows an automatic increase, so it starts at 0

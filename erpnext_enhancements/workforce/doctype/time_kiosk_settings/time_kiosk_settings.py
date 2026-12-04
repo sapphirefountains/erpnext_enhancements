@@ -32,7 +32,7 @@ DEFAULTS = {
 	"high_accuracy": 0,
 	"min_accuracy_m": 100,
 	"max_batch_size": 50,
-	# Both flipped 2026-09-17 (v1.480.0), Nik's decision: a sleeping phone stops
+	# Both flipped 2026-09-17 (v1.480.0), the operations manager's decision: a sleeping phone stops
 	# reporting, and a 90-day purge deleted the trail before anyone asked about it.
 	"keep_wake_lock": 1,
 	"retention_days": 0,

@@ -18,7 +18,7 @@
  * Bootstrap's `.tab("show")` runs and Bootstrap returns early on an active link. The script has to
  * notice the switch from the class change alone.
  *
- * Project's home for the feed is its Comments tab (Nik, 2026-10-22). Every other doctype is left as
+ * Project's home for the feed is its Comments tab (the operations manager, 2026-10-22). Every other doctype is left as
  * it is (the feed on every tab).
  *
  * Run: node scripts/test_activity_home_tab.js

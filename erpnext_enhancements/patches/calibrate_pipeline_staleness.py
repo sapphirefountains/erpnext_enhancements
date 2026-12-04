@@ -25,7 +25,7 @@ being a queue and becomes wallpaper. 45/90 is the only setting where all three t
 distinguish anything, and it falls on the gap in the data rather than on a round number
 somebody liked.
 
-Chosen by Nik on 2026-09-12 from those four measured options. Deliberately **not** picked to
+Chosen by the operations manager on 2026-09-12 from those four measured options. Deliberately **not** picked to
 make the board look calm: the numbers were computed first and the split shown before the
 choice, because quietly widening a threshold until the red goes away reproduces the v1.419.0
 failure in a politer form.

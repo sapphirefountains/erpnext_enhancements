@@ -1,4 +1,4 @@
-// Warehouse Map (v1.818.0). Nik, 2026-11-12: "we need a map for the location bins and a way to edit
+// Warehouse Map (v1.818.0). The operations manager, 2026-11-12: "we need a map for the location bins and a way to edit
 // and create the map for our warehouse locations at our office."
 //
 // A map is one floor: a floor plan picture with boxes over it, each box a Warehouse (a bay, a room).
@@ -37,7 +37,7 @@
 // options object as two arguments is not a form the router unwraps.
 //
 // THE EDITOR changes one Warehouse Floor Map record: no Putaway Rule, no stock. Since v1.820.0 (slice 2) it
-// can also MAKE a bay, a shelf or a bin (Nikolas, 2026-11-12: "Editor can also create bins"): "New bay" on the
+// can also MAKE a bay, a shelf or a bin (the operations manager, 2026-11-12: "Editor can also create bins"): "New bay" on the
 // bar, "Add a shelf" and a + on each shelf in the picked box's "Order as you face it". Each opens a dialog
 // that shows the name first (api.warehouse_map.suggest_location, the siblings' pattern) and says the place is
 // made at once; "Make it" calls api.warehouse_map.create_location, which inserts the Warehouse through the

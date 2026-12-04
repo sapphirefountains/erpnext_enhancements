@@ -7,7 +7,7 @@ Phase 5 added ``customer_date_confirmations`` (default ``0``) and ``customer_con
 while the JSON says ``0``.
 
 ``None`` already means off to every reader (``customer_confirmations.enabled`` reads it through
-``cint``), and off is the point: Nik wants the feature dark until the email is designed. The row
+``cint``), and off is the point: the operations manager wants the feature dark until the email is designed. The row
 is written anyway, for the reason ``materialize_defaults`` exists: a Single with some rows and not
 others is the state that switched drive padding and Google Routes off by themselves in v1.578.1.
 

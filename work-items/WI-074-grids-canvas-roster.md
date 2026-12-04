@@ -60,7 +60,7 @@ every edit.** See below.
    `_derive_status` to read — which is exactly what C adds. Fixing it in A alone would have
    shipped a worse bug than the one it fixed.
 
-## Decisions (Nik, 2026-09-11 — do not re-litigate)
+## Decisions (the operations manager, 2026-09-11 — do not re-litigate)
 
 1. **Fill the six empty Hub workspaces, do not delete them.** They are his records.
 2. **Create a `Support Hub`** — Support Team is the largest on the site at 13 and had none.

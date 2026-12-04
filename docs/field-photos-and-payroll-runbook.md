@@ -202,7 +202,7 @@ callout. Splitting it would be defensible, but it would silently disagree with h
 ## Retention
 
 **Location logs are kept forever as of v1.480.0.** `Time Kiosk Settings.retention_days` is
-`0` (Nik, 2026-09-17): the trail is the evidence behind a corrected timesheet and a labour-cost
+`0` (the operations manager, 2026-09-17): the trail is the evidence behind a corrected timesheet and a labour-cost
 dispute, and the 90-day purge had already deleted the first sixteen points before anyone asked
 about them. Setting a number of days re-enables `purge_old_location_logs`.
 

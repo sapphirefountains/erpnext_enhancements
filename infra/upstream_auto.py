@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Automatic Frappe and ERPNext updates: pick a soaked release pair, check it, install it on test, then prod.
 
-Cloud Scheduler publishes to the `app-upstream-auto` Pub/Sub topic on Nik's schedule (Monday to
+Cloud Scheduler publishes to the `app-upstream-auto` Pub/Sub topic on the operations manager's schedule (Monday to
 Thursday nights at 02:45 Mountain, picked 2026-11-30). The topic starts the Cloud Build trigger of the
 same name, and infra/cloudbuild-upstream-auto.yaml runs this file. It installs nothing itself: every
 update goes through infra/bench_update.sh `upstream`, the one supported path, with the same remote
@@ -30,7 +30,7 @@ command infra/cloudbuild-upstream.yaml uses. What this file adds is the choosing
    Frappe's own minor, when Frappe is already ahead), because the two release in step every week. An
    ERPNext release whose Frappe partner has not finished its soak waits for it.
 3. **The pre-flight report.** For each app that moves, a shallow fetch of both tags and a diff. It
-   flags, and a flagged release waits for Nik's approval:
+   flags, and a flagged release waits for the operations manager's approval:
    - new or removed fields on a DocType whose field order we set (Project broke this way at 16.60);
    - removed fields our Custom Fields are placed after;
    - changed default permissions on a DocType we give Custom DocPerms;
@@ -45,12 +45,12 @@ command infra/cloudbuild-upstream.yaml uses. What this file adds is the choosing
    bundle from assets.json is on disk and served, `tabInstalled Application` shows the new versions,
    no new kind of Error Log appeared (a retry counts from its first attempt), and no DocType was
    force-deleted (CLAUDE.md's `remove_orphan_doctypes` trap). When the test VM is not running, prod
-   holds until Nik presses Approve (Platform Update Settings can say otherwise). The test VM has
+   holds until the operations manager presses Approve (Platform Update Settings can say otherwise). The test VM has
    been NOT_FOUND since 2026-09, so an approved release goes to prod untested.
 5. **The record.** One `Platform Update` per release pair on prod, written as Running before any VM
    is touched, with the report, the results, the backup directory and the commits each app was on.
-   ERPNext emails Nik when it waits for him, succeeds or fails. A failure stops every later run until
-   Nik presses Retry or Skip on it. An update that refused before changing anything (a dirty tree,
+   ERPNext emails the operations manager when it waits for him, succeeds or fails. A failure stops every later run until
+   the operations manager presses Retry or Skip on it. An update that refused before changing anything (a dirty tree,
    a lock, Redis down before the backup) is "not started", not a failure.
 
 Every outcome ends on one of these lines, which the log-based alert in infra/upstream_schedule.tf
@@ -137,7 +137,7 @@ FAILED = "Failed"
 SKIPPED = "Skipped"
 DRY_RUN = "Dry Run"
 STATUSES = (WAITING, APPROVED, QUEUED, RUNNING, SUCCEEDED, FAILED, SKIPPED, DRY_RUN)
-#: A record in one of these stops every later run until Nik presses Retry or Skip on it.
+#: A record in one of these stops every later run until the operations manager presses Retry or Skip on it.
 BLOCKING = (FAILED, RUNNING)
 
 #: Platform Update Settings.test_policy's two options.

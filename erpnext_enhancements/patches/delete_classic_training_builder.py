@@ -3,7 +3,7 @@
 
 """R3: remove the classic Training Builder page and the flag that gated it.
 
-The end of a staged retirement, approved by Nik on 2026-09-12:
+The end of a staged retirement, approved by the operations manager on 2026-09-12:
 
 * **R1** (v1.416.0) unlinked it — no button anywhere, URL still reachable.
 * **v1.417.0** ported video registration, the last capability that existed only there.

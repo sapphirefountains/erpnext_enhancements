@@ -11,7 +11,7 @@
  *   panel.show({ kind: "new", stage })           quick add, created through create_record
  *   panel.hide(how) · panel.request_close() · panel.is_open() · panel.key()
  *
- * The page owns the address (Nik's rule, 2026-09-24: never break Back/Forward). Every panel is a
+ * The page owns the address (the operations manager's rule, 2026-09-24: never break Back/Forward). Every panel is a
  * route of the page's own, so reload reopens it and Back closes it; the drawer is opened with
  * `history: false` and pushes nothing of its own. The panel tells the page what happened through
  * `host`, and the page changes the route:

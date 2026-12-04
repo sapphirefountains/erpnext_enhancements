@@ -5079,7 +5079,7 @@ def _pdf_links(html):
 
 
 def test_the_invoice_pdf_is_only_ever_the_customers_own_submitted_invoice(monkeypatch):
-	"""Nik: "On the /pay page they should see a PDF copy of their invoice available to review."
+	"""The operations manager: "On the /pay page they should see a PDF copy of their invoice available to review."
 	portal_invoice_pdf serves an invoice only when the signed-in user's Customer owns it (the rule
 	/pay and /pay-card use: one of get_portal_customers()) and it is submitted — a draft is not yet
 	the customer's bill and a canceled one no longer is. Someone else's, a draft, a canceled one, a

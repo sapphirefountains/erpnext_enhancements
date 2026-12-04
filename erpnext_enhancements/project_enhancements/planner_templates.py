@@ -3,7 +3,7 @@
 
 """Phase templates and task bundles for the Build out grid (Project Planner T3, v1.608.0).
 
-Nik, 2026-10-12: start a job's plan from DOC-0041's phases instead of typing it, and keep reusable
+The operations manager, 2026-10-12: start a job's plan from DOC-0041's phases instead of typing it, and keep reusable
 **bundles** of tasks ("Control panel design + build" and its subtasks) to add to any phase. Both are
 ERPNext **Project Templates** whose tasks are template Tasks (``is_template``), so they are edited in
 the Desk like any template; four Task fields and three Project Template fields (fixtures) carry what
@@ -11,7 +11,7 @@ ERPNext's model has no place for:
 
 * ``Project Template.custom_template_kind``: *Phase template* or *Bundle* (blank: an ordinary ERPNext
   project template, which the planner never offers). ``custom_review_status``: *Needs review* until
-  Nik has corrected a seeded one. ``custom_template_notes``: where it came from.
+  the operations manager has corrected a seeded one. ``custom_template_notes``: where it came from.
 * A phase is a **group** template Task named ``Phase 300`` (the name a project's own phase group has,
   decision 2026-10-12; its descriptive name is its description), with ``custom_phase_number`` (300),
   ``custom_phase_runs_after`` ("500, 600": the phases it waits on) and ``custom_procurement_checklist``

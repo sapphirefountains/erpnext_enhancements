@@ -388,10 +388,10 @@ class TestPlannerResource(unittest.TestCase):
 		base = {
 			"doctype": "Planner Resource",
 			"name": "RES-00002",
-			"resource_name": "Austin",
+			"resource_name": "Avery",
 			"resource_type": "Employee",
 			"employee": "HR-EMP-1",
-			"user": "austin@x",
+			"user": "avery@x",
 			"is_active": 1,
 			"work_patterns": [],
 		}

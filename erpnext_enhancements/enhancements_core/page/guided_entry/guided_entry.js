@@ -8,7 +8,7 @@
 // A new record started somewhere else (the Customer form's Create > Opportunity) arrives with
 // route options, which become step 1's starting values (form_kit/opening.js split_prefill).
 //
-// Screens, each its own history entry so the phone's Back and Forward walk the steps (Nik's rule,
+// Screens, each its own history entry so the phone's Back and Forward walk the steps (the operations manager's rule,
 // 2026-09-24: never break Back/Forward):
 //
 //   /desk/guided-entry                              nothing chosen: how to start

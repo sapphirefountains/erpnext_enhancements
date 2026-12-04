@@ -1,7 +1,7 @@
 """Change the price or the warehouse of a line on a submitted Purchase Order (ER-2026-1360779).
 
 TASK-2026-03329 (this module) and TASK-2026-03330 (the dialog, ``public/js/po_line_edit.js``).
-Parker asked to correct an item's cost and the warehouse it is going to after the order was
+The purchasing agent asked to correct an item's cost and the warehouse it is going to after the order was
 submitted, without canceling and amending it. Every rule and every sentence is
 ``po_line_edit_rules`` (no Frappe, tested bench-free); this module reads the facts and talks to
 ERPNext. Read at erpnext and frappe **v16.61.0**, prod's version on 2026-12-01.

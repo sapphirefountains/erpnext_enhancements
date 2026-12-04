@@ -1,6 +1,6 @@
 """The Conflict center for both planners (Project Planner Phase 6D, TASK-2026-02470).
 
-One list of everything wrong right now (Nik, 2026-10-09): double bookings, people over their
+One list of everything wrong right now (the operations manager, 2026-10-09): double bookings, people over their
 hours, work on a day off, work on a personal block, vehicle and equipment clashes, and missing
 qualifications, each with its one-click fixes.
 
@@ -18,7 +18,7 @@ qualifications, each with its one-click fixes.
   Rental Booking and travel its trip, so they are never anyone's here, and only owned items get
   fixes.
 * **"Pick someone who's free" never picks.** The fix carries the date and hours for
-  ``project_planner.who_is_free``; a person chooses (Nik declined "suggest a crew").
+  ``project_planner.who_is_free``; a person chooses (the operations manager declined "suggest a crew").
 * **"Keep it with a reason"** (:func:`acknowledge_conflict`) stores a ``Planner Conflict Ack`` and a
   timeline comment on every owned item, like the drag prompt's reason. The acknowledgement hides the
   conflict only while its fingerprint (the involved records' ``modified`` stamps, any block's, and

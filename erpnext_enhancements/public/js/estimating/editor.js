@@ -8,7 +8,7 @@
  *
  * What it is careful about:
  *
- *   - Phones (Nik, 2026-11-06: every screen fully usable on a phone). Below 720px of its own width the
+ *   - Phones (the operations manager, 2026-11-06: every screen fully usable on a phone). Below 720px of its own width the
  *     line grid becomes labelled cards, inputs are 44px tall with a 16px font (smaller makes iOS zoom),
  *     and Save / Issue quotation stick to the bottom.
  *   - Typing never loses a tap. An edit updates the numbers in place; when it must redraw (a line moves
@@ -63,7 +63,7 @@ const RATE_FIELDS = [
 export const OPEN_ALL_UNDER = 14;
 
 /**
- * Which phases start open (the v2 mockup, Nik 2026-11-06: phases collapsed by default, each with its
+ * Which phases start open (the v2 mockup, the operations manager 2026-11-06: phases collapsed by default, each with its
  * one-line summary). A short estimate opens whole. Otherwise only the FIRST phase with work to do (a
  * line still needing a cost) opens, with its parent, so the estimator lands on the next thing to price
  * instead of a scroll of every phase: a fresh estimate from a template has no costs at all, and opening
@@ -167,7 +167,7 @@ async function loadCodes(frm) {
 
 // ------------------------------------------------------------------------------------------ drawing
 
-// The row's classification as one tap target (the v2 mockup's single tag line, Nik 2026-11-06): the cost
+// The row's classification as one tap target (the v2 mockup's single tag line, the operations manager 2026-11-06): the cost
 // type badge, the cost code ("no cost code" when blank) and the basis flags. Its editors are in MORE,
 // which a new line opens on its own. Redrawn in place on a type, code or basis edit (refreshTag).
 function tagLineHtml(line, more) {

@@ -1,4 +1,4 @@
-"""Seed the three-task "Service Call" Project Template (Nikolas, 2026-11-03).
+"""Seed the three-task "Service Call" Project Template (the operations manager, 2026-11-03).
 
 A Service Call's Project (``sapphire_maintenance/service_calls.py``) is made on this template:
 **Approval received**, **Service visit** and **Invoice sent** (``service_calls.TASKS``), each a
@@ -8,7 +8,7 @@ template's offsets; the intake then re-dates them from the scheduled visit
 for Build and Design.
 
 * **Insert-only, by name.** When a Project Template called "Service Call" exists the seed does
-  nothing: once seeded it is Nikolas's to edit in the Desk, and a deleted one stays deleted.
+  nothing: once seeded it is the operations manager's to edit in the Desk, and a deleted one stays deleted.
 * **All or nothing.** The three Tasks and the template go in under one savepoint.
 * **Cannot raise.** A patch that raises aborts ``bench migrate``, which on this repo is the deploy.
   A failure is logged; re-run with

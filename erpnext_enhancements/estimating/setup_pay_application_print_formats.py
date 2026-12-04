@@ -29,7 +29,7 @@ Decisions, each for a reason:
   its paper must not move when anything else does.
 * **Line 7 is "amounts certified on earlier applications"**, because that is what it is here: a
   short certification carries forward (agreed 2026-11-04).
-* **Retainage rates are per line** (keep holding, Nik 2026-11-19), so the G702 prints the
+* **Retainage rates are per line** (keep holding, the operations manager 2026-11-19), so the G702 prints the
   retainage amounts, not a single rate, and points at the continuation sheet for the rates.
 * **``doc.get`` for every field**, so a print on a site that has not finished migrating shows a
   dash rather than failing, and **every typed value is escaped**.

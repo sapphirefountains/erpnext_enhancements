@@ -26,7 +26,7 @@ So the split is: employees file freely, **nothing reaches a Project without an a
 the tedious half — turning a paragraph of complaint into properly shaped tasks — is done by a
 model and then *reviewed* before it is written.
 
-Nikolas settled the product questions before any code: the SPA lives in ERPNext at `/feedback`;
+The operations manager settled the product questions before any code: the SPA lives in ERPNext at `/feedback`;
 anybody signed in may file; `System Manager` approves; the approver is told by desk bell and
 email; the AI's breakdown is **reviewed before it writes**; the model proposes which board(s)
 a request targets and the reviewer can override; likely duplicates against existing tasks are
@@ -165,5 +165,5 @@ on any site where it did not.
 
 - **Nothing here decides whether an approval card belongs in Google Chat.**
   [ADR 0009](0009-erpnext-google-chat-triton.md) §I.12 carries that as an unresolved question
-  for Nikolas and this record does not pick a branch. The chat module also ships dormant on
+  for the operations manager and this record does not pick a branch. The chat module also ships dormant on
   every site, which is why the notification path here is bell + email.

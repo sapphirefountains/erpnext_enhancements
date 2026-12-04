@@ -1,7 +1,7 @@
 """Seed the Estimate Templates by job kind (v1.832.0, estimating milestone 1).
 
 Four templates from ``estimating/data/estimate_templates.json``: Design-Build (phase 100 holds the
-design stages 110 to 140), Build, Event (no phases) and Custom Panel (no rough-in). The test Nik set
+design stages 110 to 140), Build, Event (no phases) and Custom Panel (no rough-in). The test the operations manager set
 for 2026-11-23 needs the first, third and fourth; Build is the design-build template without design.
 
 Insert-only, keyed on the template name: a template somebody has edited in the Desk is never

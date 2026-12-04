@@ -14,7 +14,7 @@ desk notification goes out, and the model receives an anti-fabrication envelope 
 the action has **not** run and how a human confirms it.
 
 The field defaults to **off**. On production the v1.525.0 patch `enable_ai_write_gate` turns it
-**on**, after seeding the permanent exemptions Nik chose on 2026-09-23 from the 30-day audit log.
+**on**, after seeding the permanent exemptions the operations manager chose on 2026-09-23 from the 30-day audit log.
 
 ## A write that cannot run gets no card (v1.533.0)
 
@@ -284,7 +284,7 @@ That matters more than it sounds: on 2026-09-11, **2 of 20** Employee records ha
 dropped target in the payload, the form, and the preview.
 
 **Ringing several phones at once is one rule.** Twilio rings every leg of a `<Dial>`
-simultaneously and bridges whoever answers first, so "ring Brian's cell, the office line and
+simultaneously and bridges whoever answers first, so "ring the account executive's cell, the office line and
 every desk softphone together" is a single rule matching any caller at any time, with one
 target per phone and `also_ring_softphones` ticked. The `Phone Number` target exists for the
 numbers that have no Employee record behind them (a shared line, a contractor, a spouse's

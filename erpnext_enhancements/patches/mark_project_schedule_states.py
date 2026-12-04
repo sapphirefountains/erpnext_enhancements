@@ -1,6 +1,6 @@
 """Give every Project a planner schedule state (P3 of the Planner UX redesign).
 
-Nik, 2026-10-21 (D8, ``docs/planner-ux-redesign.md`` §4.8): each project publishes its own
+The operations manager, 2026-10-21 (D8, ``docs/planner-ux-redesign.md`` §4.8): each project publishes its own
 schedule. ``Project.custom_schedule_status`` is *Draft* (private: the planner drafts every write to
 the project's tasks and shares those drafts between schedulers) or *Published* (crews see it, edits
 are live). A new project starts Draft. An existing one is **Published, without a baseline**, when it

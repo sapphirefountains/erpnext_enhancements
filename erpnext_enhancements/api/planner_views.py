@@ -4,7 +4,7 @@
 """Quick looks for both planners (Phase 6A, TASK-2026-02467): one person's week, one day, one
 project, one maintenance site.
 
-Nik, 2026-10-09: "be able to click the Technicians name or something and see what their specific
+The operations manager, 2026-10-09: "be able to click the Technicians name or something and see what their specific
 schedule is in a pop up or something so as not to lose context overall." Both planner pages open
 these answers in a side drawer (``public/js/planner_kit``) while the calendar stays usable behind
 it, so nothing here moves anything: every endpoint is a plain read.

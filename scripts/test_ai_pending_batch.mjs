@@ -223,7 +223,7 @@ class FakeDialog {
 
 const frappe = {
 	listview_settings: {},
-	session: { user: "nik@x" },
+	session: { user: "noah@x" },
 	utils: {
 		escape_html: (txt) => (txt == null ? "" : String(txt).replace(/[&<>"'`=]/g, (ch) => ESCAPES[ch] || ch)),
 		get_form_link: (doctype, name) =>
@@ -537,21 +537,21 @@ test("skipped results carry the note that says why nothing happened to them", ()
 
 test("selected rows count as runnable only when my_pending_actions says so", () => {
 	const rows = [
-		{ name: "A", requested_by: "nik@x", status: "Pending", summary: "mine" },
-		{ name: "B", requested_by: "nik@x", status: "Pending", summary: "mine, but expired" },
+		{ name: "A", requested_by: "noah@x", status: "Pending", summary: "mine" },
+		{ name: "B", requested_by: "noah@x", status: "Pending", summary: "mine, but expired" },
 		{ name: "C", requested_by: "jordan@x", status: "Pending", summary: "theirs" },
-		{ name: "D", requested_by: "nik@x", status: "Executed", summary: "decided" },
+		{ name: "D", requested_by: "noah@x", status: "Executed", summary: "decided" },
 	];
 	const pending = [{ name: "A", has_hidden: true, risk: "High" }];
-	const runnable = h.runnable_rows(rows, pending, "nik@x");
+	const runnable = h.runnable_rows(rows, pending, "noah@x");
 	assert.deepEqual(runnable.map((row) => row.name), ["A"]);
 	assert.equal(runnable[0].has_hidden, true, "the server's flags are merged in");
 	// my_pending_actions did not answer: the list columns decide.
-	assert.deepEqual(h.runnable_rows(rows, null, "nik@x").map((row) => row.name), ["A", "B"]);
+	assert.deepEqual(h.runnable_rows(rows, null, "noah@x").map((row) => row.name), ["A", "B"]);
 	// It answered with its limit, so a row newer than those it returned falls back to the columns.
 	const full = many(100).map((row) => ({ name: row.name }));
-	const newer = { name: "AI-PA-999", requested_by: "nik@x", status: "Pending" };
-	assert.deepEqual(h.runnable_rows([newer, rows[2]], full, "nik@x").map((row) => row.name), ["AI-PA-999"]);
+	const newer = { name: "AI-PA-999", requested_by: "noah@x", status: "Pending" };
+	assert.deepEqual(h.runnable_rows([newer, rows[2]], full, "noah@x").map((row) => row.name), ["AI-PA-999"]);
 });
 
 test("the list sends one action per request, and chunk_names still splits any size", () => {
@@ -827,8 +827,8 @@ test("the selected-rows path asks through a Dialog and counts only what will run
 	reset();
 	const listview = fake_listview();
 	listview.get_checked_items = () => [
-		{ name: "A", requested_by: "nik@x", status: "Pending", summary: "mine" },
-		{ name: "B", requested_by: "nik@x", status: "Pending", summary: "expired" },
+		{ name: "A", requested_by: "noah@x", status: "Pending", summary: "mine" },
+		{ name: "B", requested_by: "noah@x", status: "Pending", summary: "expired" },
 	];
 	h.decide_selected(listview, "confirm");
 	answer_ok(state.calls[0], [{ name: "A", risk: "Low", has_hidden: false }]);

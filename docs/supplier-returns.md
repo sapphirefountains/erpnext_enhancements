@@ -1,7 +1,7 @@
 # Supplier Returns
 
 How something we bought goes back to the supplier, and how we know the money came back.
-Shipped in v1.807.0 (Nik, 2026-11-12: "a return process that is simple and tracked").
+Shipped in v1.807.0 (the operations manager, 2026-11-12: "a return process that is simple and tracked").
 
 Code: [`inventory_enhancements/supplier_return_rules.py`](../erpnext_enhancements/inventory_enhancements/supplier_return_rules.py)
 (every judgement, no Frappe),
@@ -322,7 +322,7 @@ Run as a Purchase Manager who also holds Accounts Manager. Use a supplier whose 
     quantity and reason. A Draft appears in the list. Back closes each sheet.
 17. **Back and Forward** through the form, the list with Waiting on Money, and the report.
 
-## Open questions for Nik
+## Open questions for the operations manager
 
 1. **Approval above an amount.** Today nobody approves a return. Recommendation: none for now. A
    return gives money back, and the Purchase Order threshold already gates the spending. Revisit
@@ -342,7 +342,7 @@ Run as a Purchase Manager who also holds Accounts Manager. Use a supplier whose 
 4. **Who may mark money received.** Built as asked: Accounts User, Accounts Manager, Purchase
    Manager. On production 18 people hold Accounts User and 16 hold Purchase Manager, so this
    gates almost nobody. Recommendation: move it to the Finance Team role (10 holders) in a small
-   follow-up once Nik confirms.
+   follow-up once the operations manager confirms.
 5. **A return with no receipt.** A return needs a submitted Purchase Receipt. 104 submitted orders
    on production are Closed, many never receipted. Recommendation: receive first, then return, so
    stock and the order stay true; do not add a receipt-less return.

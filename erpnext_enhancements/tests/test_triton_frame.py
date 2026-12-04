@@ -172,7 +172,7 @@ def test_page_context_off_is_passed_on(monkeypatch):
 def test_pilot_mode_is_framed_only_for_the_people_listed(monkeypatch):
 	behavior = {
 		"widget_mode": "Framed for pilot users",
-		"framed_pilot_users": _rows("nik@example.com", USER, " ", None),
+		"framed_pilot_users": _rows("noah@example.com", USER, " ", None),
 	}
 	triton_frame, frappe, _ = _load(monkeypatch, behavior=behavior)
 
@@ -199,12 +199,12 @@ def test_the_master_switch_wins(monkeypatch):
 
 
 def test_the_allow_list_wins(monkeypatch):
-	behavior = {"restrict_to_whitelist": 1, "allowed_users": _rows("nik@example.com")}
+	behavior = {"restrict_to_whitelist": 1, "allowed_users": _rows("noah@example.com")}
 	triton_frame, frappe, _ = _load(monkeypatch, behavior=behavior)
 
 	assert triton_frame.frame_config() is None, "the framed widget went around the allow-list"
 
-	frappe.session.user = "nik@example.com"
+	frappe.session.user = "noah@example.com"
 	assert triton_frame.frame_config() is not None
 
 
@@ -213,9 +213,9 @@ def test_the_allow_list_wins(monkeypatch):
 	[
 		{"widget_mode": None},
 		{"widget_mode": "Classic"},
-		{"widget_mode": "Framed for pilot users", "framed_pilot_users": _rows("nik@example.com")},
+		{"widget_mode": "Framed for pilot users", "framed_pilot_users": _rows("noah@example.com")},
 		{"enabled": 0},
-		{"restrict_to_whitelist": 1, "allowed_users": _rows("nik@example.com")},
+		{"restrict_to_whitelist": 1, "allowed_users": _rows("noah@example.com")},
 	],
 )
 def test_the_shared_secret_is_not_decrypted_for_anyone_off_the_framed_widget(monkeypatch, behavior):
@@ -238,10 +238,10 @@ def test_the_shared_secret_is_not_decrypted_for_anyone_off_the_framed_widget(mon
 def test_the_early_answer_and_the_deciding_one_use_the_same_allow_list_rule(monkeypatch):
 	"""The cheap check may only say "classic" sooner. Whoever it lets through is still asked the
 	classic widget's own question, with the classic widget's own settings."""
-	behavior = {"restrict_to_whitelist": 1, "allowed_users": _rows("nik@example.com", " ", None)}
+	behavior = {"restrict_to_whitelist": 1, "allowed_users": _rows("noah@example.com", " ", None)}
 	triton_frame, frappe, state = _load(monkeypatch, behavior=behavior)
 
-	frappe.session.user = "nik@example.com"
+	frappe.session.user = "noah@example.com"
 	assert triton_frame.frame_config() is not None
 	assert state.connection.get("decrypted", 0) >= 1
 
@@ -389,9 +389,9 @@ def test_a_guest_cannot_get_a_ticket(monkeypatch):
 	[
 		{"widget_mode": None},
 		{"widget_mode": "Classic"},
-		{"widget_mode": "Framed for pilot users", "framed_pilot_users": _rows("nik@example.com")},
+		{"widget_mode": "Framed for pilot users", "framed_pilot_users": _rows("noah@example.com")},
 		{"enabled": 0},
-		{"restrict_to_whitelist": 1, "allowed_users": _rows("nik@example.com")},
+		{"restrict_to_whitelist": 1, "allowed_users": _rows("noah@example.com")},
 	],
 )
 def test_nobody_off_the_framed_widget_can_get_a_ticket(monkeypatch, behavior):
@@ -483,7 +483,7 @@ def test_too_many_requests_in_a_minute_stops_asking_triton(monkeypatch):
 	assert len(state.posts) == triton_frame.TICKET_LIMIT
 
 	# One person's limit is not another's.
-	frappe.session.user = "nik@example.com"
+	frappe.session.user = "noah@example.com"
 	assert triton_frame.get_ticket()["ok"] is True
 
 

@@ -4,7 +4,7 @@ Shipped in v1.726.0. Tracked as ERPNext TASK-2026-02911 (PRJ-00580, under *Purch
 
 ## The problem
 
-Nik, 2026-10-22:
+The operations manager, 2026-10-22:
 
 > "Supplier Groups also should be easier to find. … say I know we need a pump, but I don't remember all our pump
 > suppliers. So I could search in the Supplier DocType for Supplier Group - "Pumps", but what if we have two pump
@@ -34,19 +34,19 @@ Production on the same day (read-only queries):
 The conclusion is that a Supplier Group cannot say who sells a pump. Purchase evidence can, and the item name is the
 best text there is to search. POL-0602 names lead with the category, as in "PUMP, PENTAIR …".
 
-## Nik's decisions (2026-10-22)
+## The operations manager's decisions (2026-10-22)
 
 1. **Where it lives:** a Desk page, *Find a Supplier* (`/desk/supplier-finder`). There is a **Find suppliers**
    button on the Item and Purchase Order forms that opens the page on one Item. There is also an MCP assistant tool,
-   `supplier_search`, so Triton and Claude can answer "who sells X". It is for Nik, purchasing and PMs.
+   `supplier_search`, so Triton and Claude can answer "who sells X". It is for the operations manager, purchasing and PMs.
 2. **How much AI:** *query expansion only*. When the "Let AI broaden the search" box is ticked, Gemini rewrites a
    fuzzy search into search phrases and Supplier Group names. The model sees **only what was typed and the list of
    group names**. It never sees a supplier, an item or a price. Ranking is deterministic. If the AI is not set up, is
    rate-limited, times out or answers something unusable, the keyword results come back with a one-line note.
 3. **QuickBooks history:** *later, as phase 2*. Phase 2 is a derived index of the QBO bill and purchase line
-   descriptions, built by a background job. That is a production write and is shown to Nik before it runs.
+   descriptions, built by a background job. That is a production write and is shown to the operations manager before it runs.
 4. **Supplier Group and duplicate-supplier cleanup:** *proposal only*. The search already folds duplicate supplier
-   records into one row as aliases. A cleanup sheet goes to Nik, and nothing is written until he signs off.
+   records into one row as aliases. A cleanup sheet goes to the operations manager, and nothing is written until he signs off.
 
 ## How a search works
 
@@ -142,6 +142,6 @@ A group chip opens the Supplier list filtered by that group. The list's existing
 
 ## Not in this version
 
-- Phase 2: an index of the QuickBooks line descriptions (prod write; needs Nik's sign-off).
-- The Supplier Group and duplicate-supplier cleanup itself, which needs Nik's sign-off on the proposal sheet.
+- Phase 2: an index of the QuickBooks line descriptions (prod write; needs the operations manager's sign-off).
+- The Supplier Group and duplicate-supplier cleanup itself, which needs the operations manager's sign-off on the proposal sheet.
 - Lead times. Nothing records them yet: PO `schedule_date` is a requested date, not a promised one.

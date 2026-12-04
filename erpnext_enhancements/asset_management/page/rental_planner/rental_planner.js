@@ -10,7 +10,7 @@
 //   /desk/rental-planner/new/customer        3. customer, contact, project
 //   /desk/rental-planner/new/review          4. fees, then place the hold (or book it confirmed)
 //
-// Every screen is a route, so Back and Forward step through the flow (Nik's rule: never break
+// Every screen is a route, so Back and Forward step through the flow (the operations manager's rule: never break
 // Back/Forward). The page moves between screens only with frappe.set_route; frappe's router owns
 // history, and Back/Forward re-render the route through on_page_show -> handle_route. There is no
 // popstate listener.
@@ -470,7 +470,7 @@ class RentalPlanner {
 		data.fountains.forEach((f) => {
 			const $row = $('<div class="rp-row"></div>').appendTo($t);
 			const $label = $('<div class="rp-label"></div>').appendTo($row);
-			// The fountain's name opens its Asset, as a bar opens its booking (Nik, 2026-10-27: a tap on
+			// The fountain's name opens its Asset, as a bar opens its booking (the operations manager, 2026-10-27: a tap on
 			// anything a planner draws opens its record). A real button, like the bars.
 			$('<button type="button" class="rp-asset"></button>')
 				.text(f.asset_name || f.asset)

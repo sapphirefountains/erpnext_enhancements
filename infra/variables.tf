@@ -528,7 +528,7 @@ variable "cloudbuild_upstream_auto_yaml_path" {
 
 # --- Automatic Frappe/ERPNext updates (upstream_schedule.tf) ---
 variable "upstream_auto_schedule" {
-  # Nik, 2026-11-30: Monday to Thursday nights, so somebody is at work the next morning, and
+  # The operations manager, 2026-11-30: Monday to Thursday nights, so somebody is at work the next morning, and
   # after the 02:00-02:15 offsite backup. Days 2-5 are Tuesday to Friday mornings. Set it to ""
   # to create no scheduler job at all.
   description = "Cron schedule for the automatic Frappe/ERPNext update (in upstream_auto_time_zone). Empty creates no job."

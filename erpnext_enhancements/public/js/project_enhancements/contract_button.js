@@ -1,7 +1,7 @@
 /**
  * @file The Contract button — the one way into a Project's or a Customer's agreements.
  * @description
- * Nikolas, 2026-11-03: "Add Contract button to Scope to view contract. If no contract is listed,
+ * The operations manager, 2026-11-03: "Add Contract button to Scope to view contract. If no contract is listed,
  * then it asks and opens the Contract Builder. Remove the contract tab in Project DocType and just
  * make that button the new primary way to view and create contracts." (v1.783.0; the Contracts
  * tab of v1.181.0–v1.745.0 is retired with its two Custom Fields on each form.)

@@ -39,13 +39,17 @@ import frappe
 # person and not a policy: she is the only Sapphire staff member with **no
 # Employee record**, which is exactly why `grant_training_learner_to_employees`
 # skipped her in v1.208.0 and why the sweep below -- keyed on owing a course --
-# does not reach her either. Granted on Nik's instruction, 2026-09-13.
+# does not reach her either. Granted on the operations manager's instruction, 2026-09-13.
 #
 # A one-off list in a patch is a record of a decision. Widening the rule to reach
 # her ("every enabled System User", "anyone on the company domain") would have
 # swept in two external addresses that should not hold it, to avoid writing one
 # name down.
-NAMED_GRANTS = ("kendalyn.harris@sapphirefountains.com",)
+#
+# The one address ran here on prod on 2026-09-13 (TEST is a copy of prod's database) and was
+# removed in v1.876.8, because this repository is public. Empty, the loop below grants nothing,
+# which is what a fresh site (no such user) got anyway.
+NAMED_GRANTS = ()
 
 
 def execute():

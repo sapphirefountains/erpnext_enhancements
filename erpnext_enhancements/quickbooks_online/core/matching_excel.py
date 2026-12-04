@@ -1,6 +1,6 @@
 """Excel round trip for the QuickBooks Record Matching page (v1.721.0).
 
-Nik, 2026-10-22: *"I need an excel export of the QuickBooks Record Matching screens so Meg
+The operations manager, 2026-10-22: *"I need an excel export of the QuickBooks Record Matching screens so the bookkeeper
 can work on them in Excel and later I can take her work and reimport it into ERPNext."*
 
 **Export** writes one workbook: an Instructions sheet in plain words, one sheet per QBO
@@ -34,24 +34,24 @@ Things this module is careful about:
 * **The stale check is a fingerprint of what the decision depends on**, not ``modified``
   alone: the link (doctype, name), ``match_status``, ``conflict_status`` and ``reviewed_on``.
   ``modified`` moves on every CDC touch of the QBO record, and keying on it would throw away
-  an afternoon of Meg's work because a customer's phone number changed in QuickBooks. A
+  an afternoon of the bookkeeper's work because a customer's phone number changed in QuickBooks. A
   moved ``modified`` with an unchanged fingerprint is reported as a warning instead. Note
   that ``reviewed_on`` is in the fingerprint and ``_stamp_reviewed`` writes it with
   ``update_modified=False`` -- so it is precisely the change ``modified`` would have missed.
 * **"Already done" is decided before "stale".** Applying a row changes its fingerprint, so a
   second import of the same file would otherwise report every row stale; it checks whether
   the row already holds the decision's outcome first, and reports it unchanged.
-* **Two QBO records linked to one ERPNext record is a warning, not a refusal** (Nik,
+* **Two QBO records linked to one ERPNext record is a warning, not a refusal** (the operations manager,
   2026-10-22): QBO duplicates are the common case, and the merge policy folds each import
   copy into the chosen record exactly as two clicks on the page would.
-* **Notes are saved as a Comment on the Sync Mapping row** (Nik, 2026-10-22), and a note is
+* **Notes are saved as a Comment on the Sync Mapping row** (the operations manager, 2026-10-22), and a note is
   "already saved" when an existing comment on that row contains its text, so importing the
   same file twice adds no second comment.
 * **The export runs as a background job** and the page polls for it. The Masters queue is
   ~2,700 rows on production, and every row costs the matcher, a similar-name query and a
   title lookup; done in one web request it would race the gateway timeout. The file is a
   private File owned by the person who asked for it.
-* **Columns are found by their header text**, so Meg may sort, filter, reorder, add columns
+* **Columns are found by their header text**, so the bookkeeper may sort, filter, reorder, add columns
   or add her own sheets. A sheet without a ``Row ID`` header is not a matching sheet and is
   ignored.
 * **Built with openpyxl**, which ships with Frappe (``openpyxl~=3.1.5`` on v16), for the
@@ -421,7 +421,7 @@ def instructions(meta) -> list:
 		"the best suggestion; change it if that is not the right one.",
 		"Fill blank fields from QBO -- 'Yes' copies the QuickBooks details into the ERPNext record's empty "
 		"fields when linking. Only used with Link.",
-		"Notes -- anything you want Nik to see. Notes are saved on the row in ERPNext when the file is "
+		"Notes -- anything you want the operations manager to see. Notes are saved on the row in ERPNext when the file is "
 		"imported, with or without a decision.",
 		"",
 		"Suggestions: the percentage is how closely the names match (100% = the same name).",
@@ -430,8 +430,8 @@ def instructions(meta) -> list:
 		"columns are how ERPNext finds the row again. Filtering and column widths still work; sorting is "
 		"turned off because it would move the protected cells. You can add your own tabs.",
 		"",
-		"When you are done, save the file as an Excel workbook (.xlsx, not .csv) and send it to Nik. "
-		"Nothing changes in ERPNext until Nik imports it, checks the preview, and clicks Apply. If a row "
+		"When you are done, save the file as an Excel workbook (.xlsx, not .csv) and send it to the operations manager. "
+		"Nothing changes in ERPNext until the operations manager imports it, checks the preview, and clicks Apply. If a row "
 		"changes in ERPNext in the meantime, the import skips that row and says so.",
 		"",
 		f"Exported {meta.get('exported_on') or ''} by {meta.get('exported_by') or ''}.",
@@ -444,7 +444,7 @@ def instructions(meta) -> list:
 
 def _put(sheet, row, column, value):
 	"""Write one cell. Every string is stored as text: openpyxl writes a string that starts
-	with ``=`` as a FORMULA, so a QuickBooks name like ``=HYPERLINK(...)`` would run in Meg's
+	with ``=`` as a FORMULA, so a QuickBooks name like ``=HYPERLINK(...)`` would run in the bookkeeper's
 	Excel. A string with a formula lead also gets Excel's quote prefix, so it stays text when
 	the cell is edited or the sheet is pasted elsewhere."""
 	cell = sheet.cell(row=row, column=column)
@@ -563,7 +563,7 @@ def build_workbook(sheets, meta) -> bytes:
 
 
 def parse_workbook(content) -> dict:
-	"""``{"rows": [...], "errors": [...]}`` from an export Meg has worked on. Pure: no
+	"""``{"rows": [...], "errors": [...]}`` from an export the bookkeeper has worked on. Pure: no
 	database. Each row carries the sheet, the row number Excel shows, its kind (``master``
 	or ``txn``) and the cells the import reads."""
 	from openpyxl import load_workbook
@@ -629,7 +629,7 @@ def parse_workbook(content) -> dict:
 			if key and key not in columns:
 				columns[key] = position
 		if "row_id" not in columns:
-			continue  # one of Meg's own sheets
+			continue  # one of the bookkeeper's own sheets
 		found = True
 		missing = [key for key in ("qbo_type", "qbo_id", "decision", "row_version") if key not in columns]
 		if missing:
@@ -845,7 +845,7 @@ def duplicate_rows(rows, results) -> dict:
 	"""``{index: (category, message)}`` for rows whose Row ID appears more than once with
 	something filled in -- a copied sheet, a pasted row. If every copy says the same, the first
 	stands and the rest are reported as the same row. If they disagree, none is applied: the
-	file says two different things about one record, and only Meg knows which she meant.
+	file says two different things about one record, and only the bookkeeper knows which she meant.
 	Mutates ``results`` so the preview shows it; the caller keeps the map so apply honours it."""
 	by_id: dict = {}
 	for index, (row, result) in enumerate(zip(rows, results, strict=True)):
@@ -885,7 +885,7 @@ def _already(decision, current) -> str:
 
 def shared_target_warnings(rows, results) -> None:
 	"""Add a warning to every Link that shares its target with another row in the file
-	(Nik, 2026-10-22: warn, still apply). Mutates ``results``."""
+	(the operations manager, 2026-10-22: warn, still apply). Mutates ``results``."""
 	claims: dict = {}
 	for index, (row, result) in enumerate(zip(rows, results, strict=True)):
 		if result.get("action") == LINK:

@@ -197,7 +197,7 @@ class _FakeDB:
 
 
 class TestTheMaintenanceTileIsCalledMaintenance(unittest.TestCase):
-	"""Nik, 2026-10-12: "can we call it just Maintenance instead of Sapphire Maintenance so people can
+	"""The operations manager, 2026-10-12: "can we call it just Maintenance instead of Sapphire Maintenance so people can
 	find it on the homepage easier". Only the words change. Every docname and URL stays."""
 
 	@classmethod
@@ -267,14 +267,14 @@ class TestTheMaintenanceTileIsCalledMaintenance(unittest.TestCase):
 
 		db = self._site(
 			layouts={
-				"lisa@example.com": [
+				"lena@example.com": [
 					{"name": "Sapphire Maintenance", "label": "Sapphire Maintenance", "idx": 3},
 					{"name": "Fleet Maintenance", "label": "Fleet Maintenance", "idx": 4},
 				]
 			}
 		)
 		self.icons._sync_display_labels()
-		entries = json.loads(db.layouts["lisa@example.com"])
+		entries = json.loads(db.layouts["lena@example.com"])
 		self.assertEqual(
 			entries[0],
 			{
@@ -295,7 +295,7 @@ class TestTheMaintenanceTileIsCalledMaintenance(unittest.TestCase):
 
 	def test_a_second_run_writes_nothing(self):
 		db = self._site(
-			layouts={"lisa@example.com": [{"name": "Sapphire Maintenance", "label": "Sapphire Maintenance"}]}
+			layouts={"lena@example.com": [{"name": "Sapphire Maintenance", "label": "Sapphire Maintenance"}]}
 		)
 		self.icons._sync_display_labels()
 		db.writes.clear()

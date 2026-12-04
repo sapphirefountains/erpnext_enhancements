@@ -315,7 +315,7 @@ class TestPlaceProjectsLayout(unittest.TestCase):
 		return ns["_place_projects_layout"]()
 
 	def test_production_on_2026_10_07(self):
-		# Prod as found: the stock content, and the one row Nikolas added that day.
+		# Prod as found: the stock content, and the one row Norman added that day.
 		db = _FakeDb(ERPNEXT_16_50_PROJECTS_CONTENT, ["Projects Dashboard"], PRE_UPGRADE_LAYOUT)
 		self.assertTrue(self.run_place(db))
 		self.assertEqual(len(db.writes), 1)

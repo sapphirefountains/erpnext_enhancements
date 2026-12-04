@@ -3,7 +3,7 @@
 
 """Time off read IN from the Company Holidays & Vacations calendar (C4).
 
-People already put their time off on that shared Google calendar by hand ("Austin Off", "Clegg -
+People already put their time off on that shared Google calendar by hand ("Tech A Off", "Tech B -
 ooo"). This reads those events and turns each into **Unavailable Planner Blocks**, so both planners
 know who is out. It is the one place ERPNext takes anything from Google: C2 pushes everything else
 one way, out.
@@ -582,7 +582,7 @@ def _bell(user, subject, lines, doctype=None, name=None):
 
 
 def alert_lines(alerts):
-	"""``["Austin is off Thu Oct 15 (“Austin Off”): booked on Highlands pump set"]``."""
+	"""``["Tech A is off Thu Oct 15 (“Tech A Off”): booked on Highlands pump set"]``."""
 	out = []
 	for alert in alerts:
 		day = alert["date"]

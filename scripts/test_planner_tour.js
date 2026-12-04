@@ -520,7 +520,7 @@ function loadPage(file, env) {
 		},
 		datetime: { get_today: () => "2026-10-22" },
 		boot: { sysdefaults: { first_day_of_the_week: "Sunday" } },
-		session: { user: env.user || "nik@example.com" },
+		session: { user: env.user || "noah@example.com" },
 		user: { has_role: (role) => user_roles.includes(role) },
 		// The Desk's boot permission list, which every screen has; a test leaves it out to say it is not there.
 		model: env.can_write === undefined ? undefined : { can_write: (doctype) => doctype === "Task" && !!env.can_write },
@@ -1184,16 +1184,16 @@ test("PP: a request that fails tells this browser instead, so the tour does not 
 	env.flush();
 	await settle();
 	check("shown, the request failed", [env.kit.tour.is_open(), server.marks], [true, []]);
-	check("this browser is told, per person and device kind", [...env.store.entries()], [["ee_project_planner_tour:nik@example.com:desktop", "1"]]);
+	check("this browser is told, per person and device kind", [...env.store.entries()], [["ee_project_planner_tour:noah@example.com:desktop", "1"]]);
 	// Next visit: the server still says unseen (the request failed), the browser says seen.
 	const again = ppPage({ server });
-	again.store.set("ee_project_planner_tour:nik@example.com:desktop", "1");
+	again.store.set("ee_project_planner_tour:noah@example.com:desktop", "1");
 	again.pp.tour_take({ desktop: false, phone: false });
 	again.flush();
 	check("the next visit does not show it", again.kit.tour.is_open(), false);
 	// Another person on the same browser is not that person.
-	const other = ppPage({ server, user: "clegg@example.com" });
-	other.store.set("ee_project_planner_tour:nik@example.com:desktop", "1");
+	const other = ppPage({ server, user: "cody@example.com" });
+	other.store.set("ee_project_planner_tour:noah@example.com:desktop", "1");
 	other.pp.tour_take({ desktop: false, phone: false });
 	other.flush();
 	check("another person's visit still shows it", other.kit.tour.is_open(), true);
@@ -1384,9 +1384,9 @@ test("MP: a failing request tells this browser; the help's sections", async () =
 	env.mp.tour_take(server.rows.maintenance);
 	env.flush();
 	await settle();
-	check("shown; the request failed; the browser is told", [env.kit.tour.is_open(), [...env.store.entries()]], [true, [["ee_maintenance_planner_tour:nik@example.com:desktop", "1"]]]);
+	check("shown; the request failed; the browser is told", [env.kit.tour.is_open(), [...env.store.entries()]], [true, [["ee_maintenance_planner_tour:noah@example.com:desktop", "1"]]]);
 	const again = mpPage({ server });
-	again.store.set("ee_maintenance_planner_tour:nik@example.com:desktop", "1");
+	again.store.set("ee_maintenance_planner_tour:noah@example.com:desktop", "1");
 	again.mp.tour_take({ desktop: false, phone: false });
 	again.flush();
 	check("next visit: not shown", again.kit.tour.is_open(), false);

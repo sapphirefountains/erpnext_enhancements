@@ -3,7 +3,7 @@
 Prod had no product Sales Order when the tab shipped, so the endpoint's first job is to answer an
 empty site with every section present and empty, never a raise. Its second is to keep what it must
 not show: a section the person cannot read comes back {"allowed": False}, the paid chip needs Sales
-Invoice read on top of Sales Order (Logan builds the units and holds no accounts role), Work Order
+Invoice read on top of Sales Order (Liam builds the units and holds no accounts role), Work Order
 and Delivery Note names need their own read, and the shelf commitments it works out for the stock
 section never reach the browser. Its third, since the manager review of #1464: judge a document on
 ALL its lines (``product_orders.classify_lines``), so a fountain job carrying one Splash Wizard stays
@@ -929,8 +929,8 @@ def test_row(serial, item, status, by, day="2026-11-17", template="Pre-Shipment 
 
 
 CONFIGURED = "PDT-0040-1-1-1-2-0"
-LOGAN = "logan@example.com"
-NATHAN = "nathan@example.com"
+LIAM = "liam@example.com"
+NEAL = "neal@example.com"
 
 
 class TestTheTestingColumn(Base):
@@ -956,9 +956,9 @@ class TestTheTestingColumn(Base):
 			}
 		]
 		SITE.tables["on_hand"] = {CONFIGURED: 2}  # SO-10's built unit, plus one built ahead
-		SITE.tables["serials_wo"] = [unit("SN-1", CONFIGURED, LOGAN, work_order="WO-10")]
-		SITE.tables["serials_active"] = [unit("SN-2", CONFIGURED, NATHAN)]
-		SITE.tables["tests"] = [test_row("SN-2", CONFIGURED, "Accepted", LOGAN)]
+		SITE.tables["serials_wo"] = [unit("SN-1", CONFIGURED, LIAM, work_order="WO-10")]
+		SITE.tables["serials_active"] = [unit("SN-2", CONFIGURED, NEAL)]
+		SITE.tables["tests"] = [test_row("SN-2", CONFIGURED, "Accepted", LIAM)]
 
 	def rows(self):
 		answer = self.answer()
@@ -970,27 +970,27 @@ class TestTheTestingColumn(Base):
 		self.assertEqual((row["stage"], row["note"]), ("testing", "Waiting for the pre-shipment test"))
 
 	def test_passed_by_someone_else_is_ready(self):
-		SITE.tables["tests"].append(test_row("SN-1", CONFIGURED, "Accepted", NATHAN))
+		SITE.tables["tests"].append(test_row("SN-1", CONFIGURED, "Accepted", NEAL))
 		self.assertEqual(self.rows()["SO-10"]["stage"], "ready")
 
 	def test_tested_by_its_builder_does_not_count(self):
-		SITE.tables["tests"].append(test_row("SN-1", CONFIGURED, "Accepted", LOGAN))
+		SITE.tables["tests"].append(test_row("SN-1", CONFIGURED, "Accepted", LIAM))
 		self.assertEqual(self.rows()["SO-10"]["stage"], "testing")
 
 	def test_a_failed_test_says_so(self):
-		SITE.tables["tests"].append(test_row("SN-1", CONFIGURED, "Rejected", NATHAN))
+		SITE.tables["tests"].append(test_row("SN-1", CONFIGURED, "Rejected", NEAL))
 		row = self.rows()["SO-10"]
 		self.assertEqual((row["stage"], row["note"]), ("testing", "Test failed"))
 
 	def test_fixed_and_tested_again_is_ready(self):
 		SITE.tables["tests"] += [
-			test_row("SN-1", CONFIGURED, "Rejected", NATHAN, day="2026-11-16"),
-			test_row("SN-1", CONFIGURED, "Accepted", NATHAN, day="2026-11-17"),
+			test_row("SN-1", CONFIGURED, "Rejected", NEAL, day="2026-11-16"),
+			test_row("SN-1", CONFIGURED, "Accepted", NEAL, day="2026-11-17"),
 		]
 		self.assertEqual(self.rows()["SO-10"]["stage"], "ready")
 
 	def test_a_test_on_another_template_does_not_count(self):
-		SITE.tables["tests"].append(test_row("SN-1", CONFIGURED, "Accepted", NATHAN, template="Incoming"))
+		SITE.tables["tests"].append(test_row("SN-1", CONFIGURED, "Accepted", NEAL, template="Incoming"))
 		self.assertEqual(self.rows()["SO-10"]["stage"], "testing")
 
 	def test_from_the_shelf_a_tested_unit_on_hand_makes_it_ready(self):
@@ -1003,8 +1003,8 @@ class TestTheTestingColumn(Base):
 
 	def test_a_unit_built_for_another_order_is_not_shelf_stock(self):
 		# SN-1 is SO-10's own unit: passing it must not make SO-11's shelf unit read tested.
-		SITE.tables["serials_active"].append(unit("SN-1", CONFIGURED, LOGAN, work_order="WO-10"))
-		SITE.tables["tests"] = [test_row("SN-1", CONFIGURED, "Accepted", NATHAN)]
+		SITE.tables["serials_active"].append(unit("SN-1", CONFIGURED, LIAM, work_order="WO-10"))
+		SITE.tables["tests"] = [test_row("SN-1", CONFIGURED, "Accepted", NEAL)]
 		rows = self.rows()
 		self.assertEqual((rows["SO-10"]["stage"], rows["SO-11"]["stage"]), ("ready", "testing"))
 

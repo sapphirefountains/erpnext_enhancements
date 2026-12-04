@@ -99,7 +99,7 @@ def send_post_trip_expense_nudges():
 				# Receipts, not a claim: HRMS (and Expense Claim) is absent on production, and
 				# accounting reimburses from the receipts on the trip (expense_nudge.html). Only a
 				# cost they paid themselves takes a receipt: someone owed nothing but per diem or
-				# mileage has nothing to attach, and is not asked to (Nik, 2026-09-28).
+				# mileage has nothing to attach, and is not asked to (the operations manager, 2026-09-28).
 				receipts_due = bool(_unclaimed_costs(doc, recipient.row))
 				subject = (
 					_("Attach your travel receipts: {0}")

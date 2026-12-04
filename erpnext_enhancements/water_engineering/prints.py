@@ -37,7 +37,7 @@ from erpnext_enhancements.water_engineering.svg_safe import clean_svg
 DOCTYPE = "Water Feature Design"
 PILLAR = "design"
 
-# The views Nikolas asked for (2026-11-01): "a printable report view and other views with design
+# The views the operations manager asked for (2026-11-01): "a printable report view and other views with design
 # information for printing and emailing". The Design Report is the doctype's default format
 # (setup_print_formats.set_default_report, once the format exists).
 PF_REPORT = "Water Feature Design - Design Report"

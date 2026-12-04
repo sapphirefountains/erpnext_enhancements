@@ -17,7 +17,7 @@ raw SQL: ``frappe.db.get_value("Singles", …)`` compiles to ``ORDER BY creation
 that has no such column and raises on every site (CLAUDE.md), and a patch that raises aborts
 ``bench migrate``, which on this repo is the deploy.
 
-Part two is a **documented one-time policy change, decided by Nik on 2026-09-17**, and it is
+Part two is a **documented one-time policy change, decided by the operations manager on 2026-09-17**, and it is
 unconditional on purpose: ``keep_wake_lock`` goes from 0 to **1** (a phone that sleeps in a
 pocket stops reporting, and the tracking gaps that produced cost more than the battery does)
 and ``retention_days`` goes from 90 to **0** — keep forever (the trail is the evidence behind a
@@ -34,7 +34,7 @@ from frappe.model import no_value_fields
 
 SETTINGS_DOCTYPE = "Time Kiosk Settings"
 
-#: Nik's 2026-09-17 decisions, applied unconditionally once.
+#: the operations manager's 2026-09-17 decisions, applied unconditionally once.
 POLICY_FLIPS = {
 	"keep_wake_lock": 1,
 	"retention_days": 0,

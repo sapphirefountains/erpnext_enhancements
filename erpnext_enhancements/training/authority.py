@@ -38,7 +38,7 @@ attestation, it is no attestation at all.
   a reporting-line change between the request and the sign-off must not silently
   move who is allowed to sign.
 * ``Position Tier`` — the caller's ``Position`` strictly outranks the learner's,
-  **inside the same job family**. Never a same-tier peer. This is the rule Nik
+  **inside the same job family**. Never a same-tier peer. This is the rule the operations manager
   asked for, and it exists because on this site the reporting tree cannot express
   it: the one Senior Technician has zero direct reports, and the four Junior
   Technicians he would be attesting for all report to the Project Manager.

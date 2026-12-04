@@ -4,7 +4,7 @@
  * Targets: the Project, Opportunity and Task forms (and their print views). Loaded via
  * erpnext_enhancements.bundle.js (global).
  *
- * Nik, 2026-11-03: "being in the Project document, when I click Project in the top right corner
+ * The operations manager, 2026-11-03: "being in the Project document, when I click Project in the top right corner
  * it takes me to the Project DocType List view. I'd like it to go to our custom Projects Dashboard
  * we have instead." The route data behind it (90 days of Route History to 2026-11-03): the
  * Projects Dashboard (the Projects workspace) had 734 visits from 12 of 14 people, the Project

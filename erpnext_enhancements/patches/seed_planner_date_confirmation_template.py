@@ -1,9 +1,9 @@
 """Seed the Email Template "Planner Date Confirmation" (Project Planner Phase 5, P5.4).
 
 The customer date confirmation (``project_enhancements/customer_confirmations.py``) is worded by
-this Email Template so Nik can design the message in the Desk without a release. This patch
+this Email Template so the operations manager can design the message in the Desk without a release. This patch
 creates it once with the module's built-in default, and **only when it does not exist**: once it
-is there it is Nik's, and a later migrate must never put the default wording back over his edits.
+is there it is the operations manager's, and a later migrate must never put the default wording back over his edits.
 Renaming or deleting it is safe too: the module then falls back to the same built-in default, and
 the preview says so.
 

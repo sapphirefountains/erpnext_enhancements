@@ -1,4 +1,4 @@
-"""The Scope tab's task actions (v1.777.0; Nik, 2026-11-03): a Project Template's tasks into the
+"""The Scope tab's task actions (v1.777.0; the operations manager, 2026-11-03): a Project Template's tasks into the
 Tasks Tree, a new task from an in-page dialog, and a mass delete, all without leaving the Project
 form.
 

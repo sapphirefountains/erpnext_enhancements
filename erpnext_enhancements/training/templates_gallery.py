@@ -3,7 +3,7 @@
 
 """Starter courses — the answer to "an empty page is where authoring stops".
 
-Nik's ask was that building a training be simple enough that anyone can do it.
+The operations manager's ask was that building a training be simple enough that anyone can do it.
 Most of what stops people is not the editor: it is opening a blank course and
 having to invent both the *content* and the *shape* at once. A starter gives away
 the shape.

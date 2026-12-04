@@ -428,7 +428,7 @@ class TestAuthorityBasis(unittest.TestCase):
         self.assertEqual(basis, authority.OBSERVED)
 
     def test_a_senior_may_sign_a_junior_on_the_same_ladder(self):
-        """Nik's rule, and the one the reporting tree cannot express: on prod the
+        """The operations manager's rule, and the one the reporting tree cannot express: on prod the
         Senior Technician has zero direct reports."""
         self.assertEqual(
             authority.authority_basis(_doc("junior@x"), "senior@x"), authority.TIER
@@ -504,14 +504,14 @@ class TestSignableLearnerUsers(unittest.TestCase):
         _rung("Senior Designer", "Design", 2)
         for user in ("j1@x", "j2@x", "j3@x", "j4@x"):
             _place(user, "Junior Technician")
-        _place("jesse@x", "Senior Technician")
+        _place("jett@x", "Senior Technician")
         _place("designer@x", "Senior Designer")
 
     def test_a_senior_sees_every_junior_on_their_ladder(self):
         """The prod case exactly: four Junior Technicians, one Senior, and not one
         of them reports to him."""
         self.assertEqual(
-            sorted(authority.signable_learner_users("jesse@x")), ["j1@x", "j2@x", "j3@x", "j4@x"]
+            sorted(authority.signable_learner_users("jett@x")), ["j1@x", "j2@x", "j3@x", "j4@x"]
         )
 
     def test_it_does_not_reach_another_ladder(self):
@@ -521,8 +521,8 @@ class TestSignableLearnerUsers(unittest.TestCase):
         self.assertEqual(authority.signable_learner_users("j1@x"), [])
 
     def test_it_never_includes_yourself(self):
-        _place("jesse@x", "Junior Technician")
-        self.assertNotIn("jesse@x", authority.signable_learner_users("jesse@x"))
+        _place("jett@x", "Junior Technician")
+        self.assertNotIn("jett@x", authority.signable_learner_users("jett@x"))
 
     def test_no_position_means_nobody(self):
         self.assertEqual(authority.signable_learner_users("nobody@x"), [])
@@ -554,7 +554,7 @@ class TestTheSnapshotNamesTheRightPerson(unittest.TestCase):
         _rung("Junior Technician", "Technician", 1)
         _rung("Senior Technician", "Technician", 2)
         _rung("Project Manager", "Management", 4)
-        _place("junior@x", "Junior Technician", "Jim Junior")
+        _place("junior@x", "Junior Technician", "Jody Junior")
         self.senior = _place("senior@x", "Senior Technician", "Sam Senior")
         self.pm = _place("pm@x", "Project Manager", "Pat Manager")
         _login("typist@x", "Tina Typist")
@@ -630,7 +630,7 @@ class TestTheSnapshotNamesTheRightPerson(unittest.TestCase):
         doc = _SignoffDoc(user="senior@x", supervisor=self.pm, supervisor_user="pm@x")
         self.assertIsNone(authority.snapshot_positions(doc, "junior@x"))
         self.assertEqual(doc.get("authority_basis"), "")
-        self.assertEqual(doc.get("recorded_by_at_time"), "Jim Junior")
+        self.assertEqual(doc.get("recorded_by_at_time"), "Jody Junior")
 
 
 class TestTheSnapshotReadsTheDocumentNotTheSession(unittest.TestCase):

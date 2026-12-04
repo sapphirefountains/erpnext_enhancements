@@ -1,6 +1,6 @@
 """Contract Builder: a contract filled in one step at a time, then signed or sent.
 
-Nik, 2026-10-13: "the Maintenance Contract and all Contract generators should be easy
+The operations manager, 2026-10-13: "the Maintenance Contract and all Contract generators should be easy
 to fill out and preview … an interface that is a walkthrough of the contract fields
 … so we can basically build it alone or even with the client themselves … with a
 fully generated contract at the end and the digital esignature capture we can do
@@ -24,7 +24,7 @@ a second contract system beside the one that exists:
   ``esign.api.send_for_signature``; this module only issues (submits) the contract
   first, because a contract must be submitted before it can be signed.
 
-Nik, 2026-10-13, on the first version: "the interface is not good. Let's make the flow a
+The operations manager, 2026-10-13, on the first version: "the interface is not good. Let's make the flow a
 lot better looking than that and smoother transitions and highlighting where they are at
 in the agreement process as they go through it and let them initial and sign as it gets
 filled out with information." So the payload also says where each field prints in the

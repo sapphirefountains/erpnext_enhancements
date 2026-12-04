@@ -1,6 +1,6 @@
 """Bench-free tests for the Contract Builder and the 2026-10-13 maintenance terms.
 
-Nik, 2026-10-13, comparing the Hardware / Salt Development agreement with what ERPNext
+The operations manager, 2026-10-13, comparing the Hardware / Salt Development agreement with what ERPNext
 generates, asked for: a step-by-step builder for every contract type with the agreement
 previewed as it is filled in; sign-here or send at the end; client initials on the
 clauses that matter, each drawn on its own; Standard Maintenance as base rate plus
@@ -236,7 +236,7 @@ class TestInitialsValidation(unittest.TestCase):
         self.assertIn("2 of 3", error)
 
     def test_a_copied_drawing_is_refused(self):
-        """Nik: "each initial needs to be done as its own, not copy paste the initial"."""
+        """The operations manager: "each initial needs to be done as its own, not copy paste the initial"."""
         same = _png("same")
         captured, error = initials.validate_initials(
             json.dumps({"access": same, "payment": same}), self.snapshot("access", "payment"), _accept
@@ -390,7 +390,7 @@ class TestMaintenanceTemplate(unittest.TestCase):
         self.assertIn("Due within 30 days of the invoice date", html)
 
     def test_everything_the_word_copy_fills_in_has_an_input(self):
-        """Nik: "the matching should come from inputted information. If we are missing check boxes or
+        """The operations manager: "the matching should come from inputted information. If we are missing check boxes or
         fields or addresses or whatever, we need inputs for those so we can set them." Matching the
         Hardware / Salt Development agreement of 2026-09-30 needs each of these."""
         html = self.render(
@@ -449,7 +449,7 @@ TEMPLATES = APP / "templates" / "contracts"
 
 
 class TestSummary(unittest.TestCase):
-    """Nik: "a summary that summarizes what they've agreed to in simple terms and language"."""
+    """The operations manager: "a summary that summarizes what they've agreed to in simple terms and language"."""
 
     def maintenance(self, **overrides):
         doc = _Doc(
@@ -492,7 +492,7 @@ class TestSummary(unittest.TestCase):
         ):
             self.assertIn(fact, html)
         self.assertNotIn("spring startup", html)  # not ticked, not summarized
-        self.assertNotIn("About a year", html)  # Nik asked for no yearly estimate
+        self.assertNotIn("About a year", html)  # The operations manager asked for no yearly estimate
         self.assertNotIn("$17,940.00", html)
 
     def test_follows_the_choices(self):
@@ -559,7 +559,7 @@ class TestSummary(unittest.TestCase):
         self.assertIn("construction and installation ($50,000.00)", owner)
         self.assertIn("signed Change Order", owner)
         self.assertNotIn("Design:", owner)
-        # Since v1.613.0 every contract type has one (Nik: "do the contract builder and building for all
+        # Since v1.613.0 every contract type has one (the operations manager: "do the contract builder and building for all
         # contract types"); an unknown type still has none.
         for key in ("msa", "sow", "nda", "architect", "employee_contractor"):
             self.assertIn("where the two differ, the agreement governs", summary.summary_html(_Doc(template_key=key)), key)
@@ -615,7 +615,7 @@ class TestSummary(unittest.TestCase):
 
 
 class TestWordCopyLayout(unittest.TestCase):
-    """Nik: "I need the printed agreement to match the DOCX better and be formatted with bullet points
+    """The operations manager: "I need the printed agreement to match the DOCX better and be formatted with bullet points
     and numbering etc." The Word copy numbers every clause, bullets the lists under §2.1-§2.4, indents
     the plan options and shades the label column of its tables."""
 
@@ -981,7 +981,7 @@ class TestInitialsClauses(unittest.TestCase):
 
 
 class TestContractManagerRole(unittest.TestCase):
-    """Nik, 2026-10-13: "make a Contract Manager role for sales, Lisa, James and me" (and Clegg).
+    """The operations manager, 2026-10-13: "make a Contract Manager role for sales, Lena, Jared and me" (and Cody).
     Issuing, signing, sending, cancelling, amending and template wording are the Contract Manager's;
     building and saving drafts stays open."""
 
@@ -1110,7 +1110,7 @@ class TestShownFields(unittest.TestCase):
 
 
 class TestPartyWording(unittest.TestCase):
-    """Nik, 2026-10-13: the builder for every contract type, so "With the client" and "Client
+    """The operations manager, 2026-10-13: the builder for every contract type, so "With the client" and "Client
     initials" must name the party each agreement is actually with."""
 
     def test_each_agreement_names_its_own_party(self):
@@ -1253,7 +1253,7 @@ class TestSignHere(unittest.TestCase):
         # Every set of initials starts from an empty pad, and a copied drawing is refused.
         self.assertIn("requestAnimationFrame(() => pad.reset());", js)
         self.assertIn("Each set of initials has to be drawn separately.", js)
-        # Nik: "auto scroll to the next and the next".
+        # The operations manager: "auto scroll to the next and the next".
         self.assertIn("this.advance_from(box);", js)
         self.assertNotIn("history.pushState", js)
         self.assertNotIn("history.replaceState", js)
@@ -1309,7 +1309,7 @@ class TestSchema(unittest.TestCase):
         self.assertIn("pendingInitials().length", js)
         # Every set starts from an empty pad.
         self.assertIn("resetInitialPad();", js)
-        # Nik: "auto scroll to the next and the next": every apply moves on to the next box.
+        # The operations manager: "auto scroll to the next and the next": every apply moves on to the next box.
         apply = js[js.index("function applyInitial()"):js.index("function advanceFrom(")]
         self.assertIn("advanceFrom(box);", apply)
         self.assertIn('$("cs-signature")', js)

@@ -1,6 +1,6 @@
 """Bench-free tests for the guided page's head band and its files section (v1.711.0).
 
-Nik, 2026-10-21: "Need to surface attachments and show stage of opportunity at the top header for the
+The operations manager, 2026-10-21: "Need to surface attachments and show stage of opportunity at the top header for the
 new guided layout."
 
 * The stage chip: a DocType declares ``header.status`` in its form kit config; ``get_flow`` sends it;

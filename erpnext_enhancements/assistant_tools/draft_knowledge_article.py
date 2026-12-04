@@ -4,7 +4,7 @@ Only imported by frappe_assistant_core's tool loader via the assistant_tools
 hook; see the package docstring for the FAC-optional invariant.
 
 The one dedicated path by which an AI writes to the company knowledge base
-(ADR 0017's 2026-09-28 amendment; Nik, 2026-09-28: "Yes, but they can submit as
+(ADR 0017's 2026-09-28 amendment; the operations manager, 2026-09-28: "Yes, but they can submit as
 well"). A thin wrapper: ``knowledge_base/ai_draft.py`` holds every rule and the
 one write.
 

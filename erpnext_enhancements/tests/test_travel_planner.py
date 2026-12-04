@@ -645,8 +645,8 @@ class TestTheKaptureTrip(unittest.TestCase):
 
 	def test_the_day_tripper_needs_no_bed(self):
 		t = self.real_trip()
-		brian = t.travelers[2]
-		start, end = completeness.stay_window(t, brian)
+		blake = t.travelers[2]
+		start, end = completeness.stay_window(t, blake)
 		self.assertEqual((start, end), (date(2026, 9, 28), date(2026, 9, 28)))
 		gaps = checks(completeness.lodging_gaps(t), "lodging")
 		self.assertEqual([(g["employee"], g["nights"]) for g in gaps], [("EMP-L", ["2026-09-28"])])
@@ -682,15 +682,15 @@ class TestTheKaptureTrip(unittest.TestCase):
 
 	def test_the_guest_fills_the_last_gap_and_pays_nothing(self):
 		t = self.with_the_guest()
-		jesse, logan, korben = t.accommodations
-		self.assertEqual((jesse.cost, logan["cost"], korben.cost), (942.88, 0.0, 942.88))
-		self.assertEqual(logan["guest"], 1)
+		jett, liam, kurt = t.accommodations
+		self.assertEqual((jett.cost, liam["cost"], kurt.cost), (942.88, 0.0, 942.88))
+		self.assertEqual(liam["guest"], 1)
 		# His own night, so his itinerary does not have him checking in before he flies out.
-		self.assertEqual((logan["check_in_date"], logan["check_out_date"]), ("2026-09-28", "2026-09-29"))
-		self.assertEqual((jesse.check_in_date, jesse.check_out_date), ("2026-09-27", "2026-10-02"))
+		self.assertEqual((liam["check_in_date"], liam["check_out_date"]), ("2026-09-28", "2026-09-29"))
+		self.assertEqual((jett.check_in_date, jett.check_out_date), ("2026-09-27", "2026-10-02"))
 		# Changed on purpose twice with trip files (was: find_gaps == []). The checklist gained a
 		# fifth check, paperwork, and this trip has every confirmation number and no files, so
-		# each booking asks for its own: eight flights (one person each) and two rooms. Then Nik
+		# each booking asks for its own: eight flights (one person each) and two rooms. Then the operations manager
 		# made paperwork a separate, quieter tally: the checklist still COUNTS nothing on this
 		# trip, as it did after 1.544.0, and the ten are counted apart, as files.
 		gaps = completeness.find_gaps(t)
@@ -1654,7 +1654,7 @@ class TestPaperworkGaps(unittest.TestCase):
 
 
 class TestTheQuieterTally(unittest.TestCase):
-	"""Nik, 2026-09-26: paperwork is a separate, quieter tally. find_gaps keeps it as data; what
+	"""The operations manager, 2026-09-26: paperwork is a separate, quieter tally. find_gaps keeps it as data; what
 	a headline counts is counted_gaps, and the paperwork is counted on its own, as files."""
 
 	def mixed(self):
@@ -2653,7 +2653,7 @@ class TestCopyATrip(unittest.TestCase):
 
 	# ------------------------------------------------------------------ where a copy came from
 	#
-	# v1.550.0 (Nik, 2026-09-28): the copy stores the trip it was made from, so the copy screen can
+	# v1.550.0 (the operations manager, 2026-09-28): the copy stores the trip it was made from, so the copy screen can
 	# still name it after a reload, or when someone else made it. Before, only the page's memory
 	# knew, and a reload let a second copy be made without a word.
 
@@ -2886,7 +2886,7 @@ class TestContracts(unittest.TestCase):
 		source = _read(os.path.join(PAGE_DIR, "plan_a_trip.js"))
 		planner_source = _read(os.path.join(TRAVEL_DIR, "planner.py"))
 		called = set(re.findall(r"travel_management\.planner\.(\w+)", source))
-		# Changed on purpose in PR 4 (Nik, 2026-09-26): "Copy a past trip" lists the trips to copy
+		# Changed on purpose in PR 4 (the operations manager, 2026-09-26): "Copy a past trip" lists the trips to copy
 		# (get_copyable_trips) and asks for the copy (copy_plan).
 		self.assertEqual(
 			called,
@@ -2911,7 +2911,7 @@ class TestContracts(unittest.TestCase):
 		page = _read(os.path.join(PAGE_DIR, "plan_a_trip.js"))
 		form = _read(os.path.join(APP_DIR, "public", "js", "travel_trip.js"))
 		views = re.findall(r'"(\w+)"', re.search(r"const TP_VIEWS = \[(.*?)\];", page, re.S).group(1))
-		# The Map joined the four views in PR 3 of the program (Nik, 2026-09-26).
+		# The Map joined the four views in PR 3 of the program (the operations manager, 2026-09-26).
 		self.assertEqual(views, ["overview", "grid", "compare", "person", "map"])
 		block = re.search(r"const TRIP_VIEWS = \[(.*?)\n\];", form, re.S).group(1)
 		offered = re.findall(r"\['(\w+)', __\(", block) + re.findall(r"open_trip_view\(frm, '(\w+)'", form)
@@ -3193,7 +3193,7 @@ class TestContracts(unittest.TestCase):
 		self.assertIn('copy: pick("copy")', body)
 
 	def test_the_copy_list_and_screen_show_no_money(self):
-		# "All but money" (Nik, 2026-09-26): the past trips on the list and the copy screen's
+		# "All but money" (the operations manager, 2026-09-26): the past trips on the list and the copy screen's
 		# account of what a trip had name no cost, payer or bill — the copy leaves them behind,
 		# and a crew member can open this page. (The words "costs are left behind" are fine.)
 		code = _strip_js_comments(_read(os.path.join(PAGE_DIR, "plan_a_trip.js")))

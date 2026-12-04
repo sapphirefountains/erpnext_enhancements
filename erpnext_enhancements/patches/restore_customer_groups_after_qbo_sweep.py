@@ -13,7 +13,7 @@ real group before (Commercial); and 355 Customers had their territory written to
 2026-06-18 import -- 63 of them over a real value, 45 of those Utah -- then blanked by a manual
 clear on 06-23 (real values included), then 178 re-filed under "United States of America" by the
 08-19 sync once that leaf was the newest. The forward fix is in ``core/mapping.py`` (v1.496.0);
-this patch is the Customer data half of Nik's rule of 2026-09-22: **a wrong group is worse than
+this patch is the Customer data half of the operations manager's rule of 2026-09-22: **a wrong group is worse than
 no group.**
 
 What it does

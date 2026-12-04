@@ -56,7 +56,7 @@
  * only when it is one, and the server's map links become links only when they are https. The
  * card starts shut, as one line that says what is in it ("Contacts & emergency · travel desk,
  * trip lead, site, 2 hotels, 911": only the parts it has, 911 always last), and a tap opens it
- * (Nik, 2026-09-27). That is not a history entry, so Back never opens or shuts it. This
+ * (the operations manager, 2026-09-27). That is not a history entry, so Back never opens or shuts it. This
  * browser remembers it open for that trip, so a trip someone opened stays open (localStorage
  * where the browser allows it, else for as long as the page is open). An answer with no
  * `contacts` draws no card.
@@ -67,7 +67,7 @@
  * (`my_sheet_url`, `sheet_url`) and leaves money off the sheet for anyone but a travel
  * coordinator. The link writes no history.
  *
- * Offline (Nik, 2026-09-26): the itinerary and its files still open in airplane mode or at a
+ * Offline (the operations manager, 2026-09-26): the itinerary and its files still open in airplane mode or at a
  * job site with no signal. Every answer get_trip_itinerary sends is kept on this phone, in
  * IndexedDB (database "sapphire-itinerary", store "answers", key "<user>|<trip>|<as>"), with the
  * boot's trip list. After the first trip loads, the person's own upcoming trips (in progress,
@@ -103,7 +103,7 @@
  * at all, everything. No money is in any of it: the answer has none. No IndexedDB, no service
  * worker, storage that throws or refuses: the page is exactly what it was without them.
  *
- * All trips (Nik, 2026-09-28: "Change it from My Trips to just Trips so anyone can see anyone's
+ * All trips (the operations manager, 2026-09-28: "Change it from My Trips to just Trips so anyone can see anyone's
  * trips"): ?view=trips, with no ?trip=, is a screen of its own listing every trip, from
  * get_all_trips (staff only; every status; at most 300, with `more` saying how many were left
  * off; no money, no confirmation numbers, no files). Rows sit under "On the road now", "Coming up"
@@ -124,7 +124,7 @@
  * offers them only when showSaved would show a saved copy, and refuses as showSaved does
  * otherwise: the boot's trips are the person's, not the phone's.
  *
- * Someone else's trip: any staff member may open any trip here (Nik chose "Itinerary pages only":
+ * Someone else's trip: any staff member may open any trip here (the operations manager chose "Itinerary pages only":
  * the desk's Travel Trip list, form and report stay row-scoped, because money is on them). A
  * person who is not on the trip, does not own it and does not coordinate travel gets it with
  * `limited: true`: the same itinerary, with no confirmation, booking or tracking number, no file

@@ -3,16 +3,16 @@
 
 """Seed the Fountain Designer catalog from digitized manufacturer data, approved rows only.
 
-Nikolas decided on 2026-11-01 that the designer's catalog comes from public manufacturer
+The operations manager decided on 2026-11-01 that the designer's catalog comes from public manufacturer
 data, cited per row and approved by him before it reaches the site. The data lives in the
 repo, in ``docs/fountain-designer/catalog/``:
 
 * ``pumps.json``, ``nozzles.json``, ``lights.json`` — the digitized rows, each with its source.
 * ``purchasing.json`` — where each row can be bought and for how much, by row id (optional).
-* ``approved.json`` — the rows Nikolas approved, by ``"Manufacturer|Model"`` key::
+* ``approved.json`` — the rows the operations manager approved, by ``"Manufacturer|Model"`` key::
 
 	{
-	  "approved_by": "nikolas.bradshaw@sapphirefountains.com",
+	  "approved_by": "approver@example.com",
 	  "approved_on": "2026-11-05",
 	  "pumps":   ["pentair-eq-eq500", "Atlantic|TT1500", {"key": "Atlantic|A-21", "item_code": "500141"}],
 	  "nozzles": ["OASE|Geyser 35-10 E"],
@@ -37,7 +37,7 @@ What it is careful about:
 * **Only approved rows, and never on migrate.** A row whose key is not in ``approved.json`` is
   reported and skipped. Nothing here is wired to ``after_migrate``: the catalog reaches a site
   when a person runs this, not when a deploy happens.
-* **The Item code is the manufacturer's part number** (Nikolas, 2026-11-02; :func:`item_code_for`):
+* **The Item code is the manufacturer's part number** (the operations manager, 2026-11-02; :func:`item_code_for`):
   the row's ``part_no`` without its trailing note (``340030 (EQ500 1-ph)`` -> ``340030``), else,
   when there is none, it names a range, or another row holds it too, the model as written
   (``NBS 015-090``). An ``approved.json`` ``item_code`` always wins. Codes are judged across all
@@ -401,7 +401,7 @@ def model_code(model):
 
 
 def item_code_for(row, approval=None, shared=()):
-	"""``(code, basis)`` for one row: the rule every catalog Item code follows (Nikolas, 2026-11-02).
+	"""``(code, basis)`` for one row: the rule every catalog Item code follows (the operations manager, 2026-11-02).
 
 	* an ``approved.json`` entry's ``item_code`` always wins (that is how a row is attached to a
 	  Sapphire Item that already exists);
@@ -1216,7 +1216,7 @@ def apply_profile(item_code, plan, verified_by, dry_run):
 
 
 # ----------------------------------------------------------------------------- purchasing
-# Nikolas, 2026-11-02: each catalog Item says where to buy it and what that seller asks. The data
+# the operations manager, 2026-11-02: each catalog Item says where to buy it and what that seller asks. The data
 # is ``purchasing.json`` beside the catalog (one entry per row id, from public seller pages), and
 # reaches the site as a Supplier per seller, an Item Supplier row and an Item Price on the buying
 # list the file names ("Reference List 2026").
@@ -1365,7 +1365,7 @@ def ensure_supplier(offer, book, dry_run):
 
 	A name that matches an existing Supplier only once case and spacing are ignored ("Inyo pools"
 	against "INYO Pools") is refused, never adopted or created alongside: which one is right is
-	Nikolas's call.
+	the operations manager's call.
 	"""
 	seller = offer["seller"]
 	if seller in book["names"]:
@@ -1781,7 +1781,7 @@ def seed_catalog(dry_run=1):
 
 
 # ----------------------------------------------------------------------------- renaming
-# Nikolas, 2026-11-02: the catalog Items' codes are the manufacturer's part numbers. The 380
+# the operations manager, 2026-11-02: the catalog Items' codes are the manufacturer's part numbers. The 380
 # Items loaded that day carry the old rule's codes (PUMP-PENTAIR-EQ500-EQK500), so this renames
 # them, in rounds, from a person's request: nothing here runs on migrate and nothing is enqueued.
 
@@ -1849,7 +1849,7 @@ def plan_renames(items, codes, existing_names):
 	A merge has the same shape. It is planned where ``approved.json`` gives the row an
 	``item_code`` that an existing Item holds exactly (case aside), and the loader's Item for the
 	row still sits under its old code: that Item is folded into the existing one
-	(:func:`merge_item`) rather than renamed onto it. Nikolas, 2026-11-02, for the three Pentair
+	(:func:`merge_item`) rather than renamed onto it. The operations manager, 2026-11-02, for the three Pentair
 	pumps Sapphire already stocked under their part numbers. The existing Item is refused when it
 	is another catalog row's Item.
 	"""

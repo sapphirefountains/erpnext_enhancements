@@ -71,7 +71,7 @@ There are three deliberate departures from a bare bench:
 - **The worker class is gunicorn's default, `sync`**, as bench leaves it.
 - **Every unit carries `ARROW_DEFAULT_MEMORY_POOL=system`**, pyarrow's allocator setting that ended
   the 2026-12-01 crash loop. Under honcho it is a drop-in on `frappe-bench.service`
-  (`frappe-bench.service.d/arrow-memory-pool.conf`, which Nik wrote by hand and the startup script
+  (`frappe-bench.service.d/arrow-memory-pool.conf`, which the operations manager wrote by hand and the startup script
   keeps). That drop-in is what `--check` calls a BLOCKER at step 3. Step 6 moves it aside once the old
   unit is stopped, and the units carry the setting from the moment they start. `--rollback` writes
   it back.
@@ -134,7 +134,7 @@ never starts or stops anything. It refuses to install while any of these is true
    - **Why it worked before.** Under the development server neither happened. nginx's
      `proxy_read_timeout` only limits the gap between reads, and the load balancer's backend
      timeout is 3600 s.
-   - **The options, which are Nik's call** (nothing here changes the worker class):
+   - **The options, which are the operations manager's call** (nothing here changes the worker class):
      - raise `http_timeout`, which also lengthens how long every runaway request holds a worker;
      - run gthread workers (`--worker-class gthread --threads N`, what Frappe Cloud does), under
        which a long request is not killed at all. That also changes the premise of
@@ -246,7 +246,7 @@ sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/ngin
 
 The guard can stay after the cutover. Under gunicorn there is no debugger, so it never fires.
 
-## Cutover runbook (Nik)
+## Cutover runbook (the operations manager)
 
 Before you start:
 
@@ -272,32 +272,32 @@ Before you start:
 ### 0. Beta only: make sure the spot VM is up and current
 
 ```bash
-gcloud compute instances list --project erpnext-465317 --account nikolas.bradshaw@sapphirefountains.com --filter="name=test-erpnext-spot-vm" --format="value(name,zone,status)"
+gcloud compute instances list --project erpnext-465317 --account <your-account> --filter="name=test-erpnext-spot-vm" --format="value(name,zone,status)"
 ```
 
 If it is not `RUNNING`, start it:
 
 ```bash
-gcloud compute instances start test-erpnext-spot-vm --project erpnext-465317 --zone us-central1-a --account nikolas.bradshaw@sapphirefountains.com
+gcloud compute instances start test-erpnext-spot-vm --project erpnext-465317 --zone us-central1-a --account <your-account>
 ```
 
 If it was stopped when the PR deployed, its checkout is behind. Run the test deploy and wait for
 it to finish:
 
 ```bash
-gcloud builds triggers run app-deploy-test --branch=main --project erpnext-465317 --region us-east1 --account nikolas.bradshaw@sapphirefountains.com
+gcloud builds triggers run app-deploy-test --branch=main --project erpnext-465317 --region us-east1 --account <your-account>
 ```
 
 **Prod only:** check that no deploy is running. This should print nothing:
 
 ```bash
-gcloud builds list --ongoing --project erpnext-465317 --region us-east1 --account nikolas.bradshaw@sapphirefountains.com
+gcloud builds list --ongoing --project erpnext-465317 --region us-east1 --account <your-account>
 ```
 
 ### 1. Connect
 
 ```bash
-gcloud compute ssh test-erpnext-spot-vm --project erpnext-465317 --zone us-central1-a --tunnel-through-iap --account nikolas.bradshaw@sapphirefountains.com
+gcloud compute ssh test-erpnext-spot-vm --project erpnext-465317 --zone us-central1-a --tunnel-through-iap --account <your-account>
 ```
 
 For prod, use `production-erpnext-standard-vm` and `--zone us-east4-a`.
@@ -469,7 +469,7 @@ Then in the browser:
   - `tail -n 20 /home/frappe/frappe-bench/logs/worker.error.log` (frappe) shows nothing new.
 - [ ] **Beta only: a long Triton turn.** Ask Triton something that needs several tools and runs
   for over two minutes. If the answer stops at about 120 s, that is item 2 of "What behaves
-  differently". Note it for Nik's decision before prod. It is not a reason to roll back.
+  differently". Note it for the operations manager's decision before prod. It is not a reason to roll back.
 
 Then mark your Task's beta (or prod) step done and tell Claude what you saw.
 
@@ -488,7 +488,7 @@ The last command should show the development server again. The rollback:
 
 - puts the saved unit back (`/var/backups/frappe-bench.service.pre-gunicorn`);
 - writes pyarrow's drop-in on it again (`frappe-bench.service.d/arrow-memory-pool.conf`), the same
-  two lines Nik wrote, so the development server is not back on the allocator that crashed it;
+  two lines the operations manager wrote, so the development server is not back on the allocator that crashed it;
 - removes the new units;
 - leaves the backup in place, so a later install still finds it.
 
@@ -538,7 +538,7 @@ Apply it when the infra state is otherwise clean. Read `terraform plan` first; d
 `infra-prod-apply` blind. To tell which script a VM has (1 means the old one, 0 the new):
 
 ```bash
-gcloud compute instances describe production-erpnext-standard-vm --zone us-east4-a --project erpnext-465317 --account nikolas.bradshaw@sapphirefountains.com --format="value(metadata.items.startup-script)" | grep -c "bench setup production frappe --yes"
+gcloud compute instances describe production-erpnext-standard-vm --zone us-east4-a --project erpnext-465317 --account <your-account> --format="value(metadata.items.startup-script)" | grep -c "bench setup production frappe --yes"
 ```
 
 **A managed instance group would need changes first.** `infra/mig.tf` health-checks

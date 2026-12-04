@@ -5,7 +5,7 @@
 
 WI-016 chose **costing-rate-only**: keep pay out of ERPNext, give each employee an
 Activity Cost row with a costing rate somebody types in, and let Timesheets cost from
-that. Nik reversed that on 2026-09-17. Pay now lives on the Employee as effective-dated
+that. The operations manager reversed that on 2026-09-17. Pay now lives on the Employee as effective-dated
 ``Employee Pay Rate`` rows, held at **permission level 1** (HR Manager, Accounts Manager,
 System Manager), and everything downstream is *derived* from it:
 

@@ -6,7 +6,7 @@
 A configured product line on a submitted Sales Order gets one Work Order per unit to build, from the
 Item's default BOM (the configurator submits one when it generates the Item). When finished units of
 the same Item sit on the shelf and no other open order claims them, the line ships from stock
-instead (Nikolas, 2026-11-18: 2-3 built-ahead units of ``PDT-0040-1-1-1-2-0``, everything else
+instead (the operations manager, 2026-11-18: 2-3 built-ahead units of ``PDT-0040-1-1-1-2-0``, everything else
 built to order). ``rules.plan_line`` decides; this module gathers the facts and makes the records.
 
 **One Work Order per unit**, not one per line. Each unit then has its own builder, its own

@@ -3,7 +3,7 @@
 
 """Customer reminder emails for event rentals (v1.566.0).
 
-Four emails to the booking's contact, **each off until it is turned on** in Rental Settings (Nik,
+Four emails to the booking's contact, **each off until it is turned on** in Rental Settings (the operations manager,
 2026-09-29 — emailing customers automatically is a choice made on purpose, not a default):
 
 * ``remind_week_out`` — seven days before delivery, with the schedule and the portal link;

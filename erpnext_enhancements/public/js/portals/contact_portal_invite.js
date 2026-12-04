@@ -2,7 +2,7 @@
 // For license information, please see license.txt
 //
 // "Invite to customer portal" / "Invite to supplier portal" / "Invite to portal" on a Contact
-// (portals steps C1 and S1, Nik's pick 2026-12-01).
+// (portals steps C1 and S1, the operations manager's pick 2026-12-01).
 //
 // The server decides everything (portals/invite.py): whether invitations are open, who may press
 // it for a customer's or a supplier's contact, and every reason to refuse. This only asks first and

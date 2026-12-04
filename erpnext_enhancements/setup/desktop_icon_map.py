@@ -145,7 +145,7 @@ TILES = {
 	"Quality Control": ("quality_control", "shield-check", DELIVERY),
 }
 
-# What a tile is CALLED, where that differs from its docname. Nik, 2026-10-12: "can we call it
+# What a tile is CALLED, where that differs from its docname. The operations manager, 2026-10-12: "can we call it
 # just Maintenance instead of Sapphire Maintenance so people can find it on the homepage easier".
 #
 # Only the words change. The Desktop Icon's docname, the Workspace's name (its `label`, which is

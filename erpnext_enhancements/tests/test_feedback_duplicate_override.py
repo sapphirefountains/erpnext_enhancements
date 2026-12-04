@@ -65,7 +65,7 @@ task_writer = None
 states = None
 STATE = None
 
-REVIEWER = "nik@example.com"
+REVIEWER = "noah@example.com"
 ERPNEXT = "PRJ-00580"
 TRITON_PROJECT = "PRJ-00755"
 WRONG_DUPLICATE = "TASK-2026-02912"
@@ -115,7 +115,7 @@ class FakeRequest:
 		self.context_url = ""
 		self.context_doctype = "Item"
 		self.context_app_version = "1.727.1"
-		self.requested_by = "parker@example.com"
+		self.requested_by = "piper@example.com"
 		self.decided_by = REVIEWER
 		self.target_erpnext = 1
 		self.target_triton = 0
@@ -469,9 +469,9 @@ class TestDismissDuplicate(Base):
 			feedback.dismiss_duplicate(REQUEST, WRONG_DUPLICATE)
 
 	def test_a_second_ruling_keeps_the_first_stamp(self):
-		doc = self.request(candidates=(flagged(dismissed=1, dismissed_by="lisa@example.com"),))
+		doc = self.request(candidates=(flagged(dismissed=1, dismissed_by="lena@example.com"),))
 		feedback.dismiss_duplicate(REQUEST, WRONG_DUPLICATE)
-		self.assertEqual(doc.duplicate_candidates[0].dismissed_by, "lisa@example.com")
+		self.assertEqual(doc.duplicate_candidates[0].dismissed_by, "lena@example.com")
 
 
 class TestPlanAsNewWork(Base):

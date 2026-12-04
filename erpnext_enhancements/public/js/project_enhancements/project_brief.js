@@ -40,7 +40,7 @@
  * tests/test_print_style.py holds the two in agreement. The pillar is the job's
  * leading stream; a job outside the six streams takes the brand's dark band.
  * STREAM_PILLAR is likewise a copy of print_style.STREAM_PILLAR (Products and
- * Delivery are drawn as Build; Nik, 2026-10-13, for Delivery).
+ * Delivery are drawn as Build; the operations manager, 2026-10-13, for Delivery).
  *
  * Raw /assets paths, deliberately: both files are immutable by content (the
  * wordmark SVG the contracts inline, the design system's woff2), so the 1-year

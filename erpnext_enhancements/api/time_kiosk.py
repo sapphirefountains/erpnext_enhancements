@@ -2048,7 +2048,7 @@ def log_geolocation_batch(points, offline_key=None):
     point rejected ``other_person``, so a shared phone never files one person's
     unsent positions as another's. The worker uploads only the points of the person
     whose kiosk has the phone and keeps everybody else's, tagged, until their own
-    person comes back (Nik, 2026-10-27), so this refusal is the backstop for a
+    person comes back (the operations manager, 2026-10-27), so this refusal is the backstop for a
     worker that is wrong about who that is. No key (a point queued before
     v1.753.2) is accepted as before.
 

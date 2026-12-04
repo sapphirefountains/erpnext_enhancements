@@ -152,7 +152,7 @@ def _names_match(typed, actual):
 	"""Casefolded, punctuation-stripped, whitespace-collapsed. Nothing fuzzier.
 
 	Deliberately not a partial or token-subset match: the failure being caught is
-	*a different person's name*, and every leniency that lets "J Griffin" through
+	*a different person's name*, and every leniency that lets "J Smith" through
 	also lets a colleague's surname through.
 	"""
 	import re

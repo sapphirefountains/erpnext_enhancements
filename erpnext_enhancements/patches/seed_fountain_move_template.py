@@ -1,7 +1,7 @@
-"""Seed the Fountain Move Project Template (Fountain Move jobs, Nik 2026-10-21).
+"""Seed the Fountain Move Project Template (Fountain Move jobs, the operations manager 2026-10-21).
 
 Creates, as an ERPNext **Project Template** (project type Service) made of three template Tasks
-(``is_template``), Nik's compact move job (``fountain_move_jobs.TEMPLATE_TASKS``):
+(``is_template``), the operations manager's compact move job (``fountain_move_jobs.TEMPLATE_TASKS``):
 
 1. *Confirm move date with customer*: office, 0 h.
 2. *Move day*: drain, disconnect, load, transport, set, reconnect, fill, startup test and walkthrough;
@@ -9,7 +9,7 @@ Creates, as an ERPNext **Project Template** (project type Service) made of three
 3. *Invoice the move*: office, 0 h.
 
 * **Insert-only, by name.** When a Project Template called "Fountain Move" exists the patch does
-  nothing at all: once seeded it is Nik's to edit in the Desk, and a deleted one stays deleted.
+  nothing at all: once seeded it is the operations manager's to edit in the Desk, and a deleted one stays deleted.
 * **All or nothing.** The three Tasks and the template go in under one savepoint; a failure rolls
   them back together, so no orphan template Task is left behind.
 * **Cannot raise.** A patch that raises aborts ``bench migrate``, which on this repo is the deploy.

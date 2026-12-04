@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * "Create Project in PM System" shows its progress and refreshes the page (v1.749.0), executed
- * against a stubbed frappe rather than grepped. Nik, 2026-10-27: "create a progress bar to show
+ * against a stubbed frappe rather than grepped. The operations manager, 2026-10-27: "create a progress bar to show
  * it's current progress in creation and auto refresh the page when it's done so the new fields
  * show up."
  *

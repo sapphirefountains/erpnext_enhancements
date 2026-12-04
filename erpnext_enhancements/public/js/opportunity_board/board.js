@@ -7,7 +7,7 @@
  * What lives here, and why each one is a decision rather than drawing:
  *
  *   routes          /desk/opportunity-board/<layout>[/<stage>][/move/<name>], each screen its own
- *                   history entry (Nik's rule, 2026-09-24: never break Back/Forward)
+ *                   history entry (the operations manager's rule, 2026-09-24: never break Back/Forward)
  *   prepare         the server payload (get_board) as the board's model: stage columns from the
  *                   status options, plus a column for any open status the options no longer list
  *                   (so every open deal is on the board, and the totals add up)
@@ -15,7 +15,7 @@
  *                   Sales Pipeline Dashboard thresholds; On Hold never glows, as on the TV board
  *   rows (P6.2)     a deal with several value streams is in every row it belongs to, marked "also
  *                   in ...", and each row counts it in full; the overall total counts it once
- *                   (Nik, 2026-10-13)
+ *                   (the operations manager, 2026-10-13)
  *   forecast (P6.5) per stage: deals, value, and value weighted by each deal's own probability
  *                   (P5.5's stage default or Sales' override); On Hold is left out of the weighted
  *                   figure; and the deals expected to close this month and next
@@ -26,7 +26,7 @@
  *                   `closed` (closed in its last `closed_days` days), kept apart from `deals`, so
  *                   no open total, forecast, table, timeline, attention count or selection includes
  *                   them. Column order is the server's: open stages, Closed Won, On Hold, Lost
- *                   (Nik, 2026-10-14: "Put Lost last and On Hold second to last")
+ *                   (the operations manager, 2026-10-14: "Put Lost last and On Hold second to last")
  *
  * Part C (v1.675.0):
  *

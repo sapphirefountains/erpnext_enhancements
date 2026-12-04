@@ -3,7 +3,7 @@
 
 """Bench-free tests for the inventory screens' reorder switch (v1.728.0, TASK-2026-02920).
 
-Nik, 2026-10-22: "I would like the reorder values to be hidden or toggleable, it's not information I
+The operations manager, 2026-10-22: "I would like the reorder values to be hidden or toggleable, it's not information I
 need to see constantly. Ideally I would only need to change and alter once." The Bin Manager and the
 Inventory Scanner Audit open with a clean list; a switch in each toolbar shows the reorder boxes; the
 choice is the person's for good, on any device.
@@ -41,7 +41,7 @@ SCANNER_PY = APP / "api" / "inventory_scanner.py"
 BIN_PAGE = APP / "inventory_enhancements" / "page" / "bin_manager" / "bin_manager.js"
 ISA_PAGE = APP / "inventory_enhancements" / "page" / "inventory_scanner_audit" / "inventory_scanner_audit.js"
 PREFS = "erpnext_enhancements.api.planner_views_prefs"
-USER = "parker@example.com"
+USER = "piper@example.com"
 ROW = "Inventory Screens"
 
 _saved_modules = {}
@@ -184,7 +184,7 @@ class TestTheStore(unittest.TestCase):
 		self.frappe.table.rows[(USER, ROW)] = json.dumps({"something_else": {"keep": 1}})
 		self.prefs.set_show_reorder("bin_manager", 1)
 		self.assertEqual(self.row()["something_else"], {"keep": 1})
-		self.frappe.session.user = "lisa@example.com"
+		self.frappe.session.user = "lena@example.com"
 		self.assertFalse(self.prefs.show_reorder("bin_manager"), "another person's choice is not hers")
 		self.prefs.set_show_reorder("scanner_audit", 1)
 		self.assertEqual(

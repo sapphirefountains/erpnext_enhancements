@@ -1253,7 +1253,7 @@ async function visitWizardSuite() {
 		assert.equal(server.sent("finish_visit")[0].args.technician_signature, null, "the one on the visit stands");
 	});
 
-	// v1.614.0, Nik: "the clients aren't always available to sign in person".
+	// v1.614.0, the operations manager: "the clients aren't always available to sign in person".
 	await test("the client not on site: Finish sends the address to email them a link, checked first", async () => {
 		visitServer({ "MNT-1": visit() });
 		boot("visit-wizard", "/desk/visit-wizard/MNT-1");
@@ -1319,24 +1319,24 @@ async function visitWizardSuite() {
 		visitServer({ "MNT-1": visit({ technician_signature: null }) });
 		boot("visit-wizard", "/desk/visit-wizard/MNT-1");
 		await settle();
-		F.session = { user: "austin@example.com", user_fullname: "Austin Healey" };
+		F.session = { user: "avery@example.com", user_fullname: "Avery Hayes" };
 		const w = wizard();
 		const pads = [];
 		w.setup_signature = (_card, field) => pads.push(field); // the canvas itself needs a DOM
 		let html = drawn(() => w.render_technician_signature()).join("\n");
 		assert.ok(html.includes("Technician signature"), html);
-		assert.ok(html.includes("Signing as Austin Healey."), html);
+		assert.ok(html.includes("Signing as Avery Hayes."), html);
 		assert.ok(html.includes('<canvas class="vz-sig">'), "a pad to sign on");
 		assert.deepEqual(pads, ["technician_signature"], "its own pad, not the client's");
 		w.doc.workflow_state = "Pending Review";
 		w.doc.technician_signature = "data:image/png;base64,TECH";
-		w.doc.technician_signed_by = "korben@example.com";
-		F.session = { user: "lisa@example.com", user_fullname: "Lisa Symanski" };
+		w.doc.technician_signed_by = "kurt@example.com";
+		F.session = { user: "lena@example.com", user_fullname: "Lena Sutter" };
 		html = drawn(() => w.render_technician_signature()).join("\n");
 		assert.ok(!html.includes("<canvas"), "a reviewer gets no pad");
 		assert.ok(html.includes('src="data:image/png;base64,TECH"'), html);
-		assert.ok(html.includes("Signed by korben@example.com"), html);
-		assert.ok(!html.includes("Lisa"), "the reviewer is not named as the signer");
+		assert.ok(html.includes("Signed by kurt@example.com"), html);
+		assert.ok(!html.includes("Lena"), "the reviewer is not named as the signer");
 		assert.deepEqual(pads, ["technician_signature"], "no second pad");
 	});
 
@@ -2454,7 +2454,7 @@ async function visitWizardKeptSuite() {
 			first_visit: false,
 			name: "MNT-0",
 			day: "2026-10-06",
-			technician_name: "Austin Healey",
+			technician_name: "Avery Hayes",
 			notes: "Pump was loud.",
 			groups: [
 				{
@@ -2474,7 +2474,7 @@ async function visitWizardKeptSuite() {
 		const html = drawn(() => wizard().render_last_visit()).join("\n");
 		for (const text of [
 			"Last visit here",
-			"2026-10-06 · Austin Healey · 1 out of range · 1 to look at",
+			"2026-10-06 · Avery Hayes · 1 out of range · 1 to look at",
 			"ORP",
 			"400 mV · out of range",
 			"Nozzles",
@@ -4355,7 +4355,7 @@ async function planATripSuite() {
 		assert.equal(later.length, 0);
 	});
 
-	// Paperwork (completeness.document_gaps, check "documents") is a separate, quieter tally (Nik,
+	// Paperwork (completeness.document_gaps, check "documents") is a separate, quieter tally (the operations manager,
 	// 2026-09-26): shown on the card, the Files step and Review, counted as files, muted, and never
 	// in a tab's badge, "Mark as booked"'s count, a red card or the Overview's "Still missing".
 	const PAPER = {
@@ -4663,7 +4663,7 @@ async function planATripSuite() {
 		assert.ok(ui.drawn.join("\n").includes("&#128196; 1"), "Side by side counts a booking's files");
 	});
 
-	// ---- PR 3 (Nik, 2026-09-26): the Map, who to call, the trip sheet, and bookings of one name
+	// ---- PR 3 (the operations manager, 2026-09-26): the Map, who to call, the trip sheet, and bookings of one name
 
 	await test("the Map is a view: one entry to open it; Back, Forward, a reload and the form's button come back to it", async () => {
 		tripServer({ "TRIP-5": MAP_TRIP });
@@ -5641,7 +5641,7 @@ async function planATripSuite() {
 		assert.equal(p.copy.source.trip.end_date, "2026-10-05");
 	});
 
-	// v1.550.0 (Nik, 2026-09-28): a copy stores the trip it came from, so the copy screen still
+	// v1.550.0 (the operations manager, 2026-09-28): a copy stores the trip it came from, so the copy screen still
 	// names it after a reload, and names a copy someone else made. Before, only the page's memory
 	// knew, and a reload let a second copy be made without a word.
 	await test("a reload of the copy screen still names the copy made before it, and a colleague's; a finished one is left off", async () => {

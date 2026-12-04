@@ -180,7 +180,7 @@ def tearDownModule():
 def _reset():
 	frappe.roles = ["Projects User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[], flags=types.SimpleNamespace())
 	frappe.flags = types.SimpleNamespace()
 	frappe.table = _FakeTable()
@@ -199,7 +199,7 @@ def _reset():
 	)
 
 
-def _row(user="nik@example.com", doctype="Project Planner"):
+def _row(user="noah@example.com", doctype="Project Planner"):
 	text = frappe.table.rows.get((user, doctype))
 	return json.loads(text) if text else None
 
@@ -388,16 +388,16 @@ class TestEndpoints(unittest.TestCase):
 		self.assertEqual(answer["saved"], "Field crew, Build only")
 		((sql, values),) = frappe.table.writes
 		self.assertIn("ON DUPLICATE KEY UPDATE", sql["mariadb"])
-		self.assertEqual(values[:2], ("nik@example.com", "Project Planner"))
+		self.assertEqual(values[:2], ("noah@example.com", "Project Planner"))
 		row = _row()
 		self.assertEqual(row["planner_views"]["views"][0]["data"], {"view": "crew", "group": "Field"})
 		self.assertEqual(row["planner_views"]["version"], prefs.STORE_VERSION)
 		# The cached copy frappe's sync would write back is dropped.
-		self.assertEqual(frappe.dropped, [("_user_settings", "Project Planner::nik@example.com")])
+		self.assertEqual(frappe.dropped, [("_user_settings", "Project Planner::noah@example.com")])
 		# Another person's views are another row.
-		frappe.session.user = "lisa@example.com"
+		frappe.session.user = "lena@example.com"
 		self.assertEqual(prefs.get_views("project")["views"], [])
-		self.assertEqual(frappe.table.reads[-1][1], ("lisa@example.com", "Project Planner"))
+		self.assertEqual(frappe.table.reads[-1][1], ("lena@example.com", "Project Planner"))
 
 	def test_get_views_answers_last_and_named_views(self):
 		prefs.save_view("project", "B view", {"view": "month"})
@@ -418,16 +418,16 @@ class TestEndpoints(unittest.TestCase):
 		self.assertEqual(len(frappe.table.writes), 2)
 
 	def test_other_keys_of_the_row_are_kept(self):
-		frappe.table.rows[("nik@example.com", "Project Planner")] = json.dumps({"List": {"x": 1}})
+		frappe.table.rows[("noah@example.com", "Project Planner")] = json.dumps({"List": {"x": 1}})
 		prefs.save_view("project", "Mine", {"view": "week"})
 		row = _row()
 		self.assertEqual(row["List"], {"x": 1})
 		self.assertIn("planner_views", row)
 
 	def test_a_garbled_row_reads_as_empty(self):
-		frappe.table.rows[("nik@example.com", "Project Planner")] = "{not json"
+		frappe.table.rows[("noah@example.com", "Project Planner")] = "{not json"
 		self.assertEqual(prefs.get_views("project")["views"], [])
-		frappe.table.rows[("nik@example.com", "Project Planner")] = "[1]"
+		frappe.table.rows[("noah@example.com", "Project Planner")] = "[1]"
 		self.assertEqual(prefs.get_views("project")["views"], [])
 
 	def test_delete_removes_one_view_case_aside(self):
@@ -452,7 +452,7 @@ class TestEndpoints(unittest.TestCase):
 
 	def test_each_planner_has_its_own_row_and_its_own_gate(self):
 		frappe.roles = ["Maintenance User"]
-		prefs.save_view("maintenance", "Austin", {"view": "crew", "technician": "austin@example.com"})
+		prefs.save_view("maintenance", "Avery", {"view": "crew", "technician": "avery@example.com"})
 		self.assertIsNotNone(_row(doctype="Maintenance Planner"))
 		self.assertIsNone(_row(doctype="Project Planner"))
 		# Projects User may use the Project Planner but not the Maintenance Planner.
@@ -469,7 +469,7 @@ class TestEndpoints(unittest.TestCase):
 		with self.assertRaises(_Throw):
 			prefs.get_views("payroll")
 		frappe.roles = ["Maintenance User"]
-		self.assertEqual(prefs.get_views("maintenance")["views"][0]["name"], "Austin")
+		self.assertEqual(prefs.get_views("maintenance")["views"][0]["name"], "Avery")
 
 	def test_the_print_chrome_is_the_print_design_systems_and_escapes(self):
 		answer = prefs.get_print_chrome(
@@ -717,7 +717,7 @@ class TestPages(unittest.TestCase):
 			self.assertNotIn("setTimeout(() => this.p6c_arm", block)
 			# Taken before the quick looks and the card's own click see it.
 			self.assertIn('document.addEventListener("click", (e) => this.p6c_tap_click(e), true);', block)
-			# Off unless this device turned it on: a tap opens the record since v1.753.0 (Nik,
+			# Off unless this device turned it on: a tap opens the record since v1.753.0 (the operations manager,
 			# 2026-10-27), so a touch screen no longer starts in Tap to move.
 			self.assertNotIn('matchMedia("(pointer: coarse)")', block)
 			self.assertIn('"") === "1";', _obj_method(block, "p6c_tap_default"))
@@ -1021,7 +1021,7 @@ function pp_instance(env) {
 	const out_mp = {};
 	let m = pp_instance(env);
 	m.view = "month";
-	m.p6c.last = { view: "month", technician: "austin@example.com", projected: false };
+	m.p6c.last = { view: "month", technician: "avery@example.com", projected: false };
 	env.frappe.route_flags = {};
 	out_mp.default_taken = m.p6c_before_route();
 	out_mp.default_calls = env.calls.set_route.splice(0);
@@ -1043,7 +1043,7 @@ function pp_instance(env) {
 	m.range_days = () => ["2026-10-11", "2026-10-12"];
 	m.title = () => "Oct 11 – 17, 2026";
 	out_mp.team_all = m.p6c_team_sum("2026-10-12");
-	m.technician = "austin@example.com";
+	m.technician = "avery@example.com";
 	out_mp.team_one = m.p6c_team_sum("2026-10-12");
 	out_mp.team_label = m.p6c_team_label();
 	m.view = "crew";
@@ -1079,7 +1079,7 @@ HASH_KEYS = [
 	"PRJ-00612",
 	"PRJ-00001",
 	"",
-	"Lisa Tessier",
+	"Lena Tessier",
 	"Riverwalk Plaza — Phase 2",
 	"😀 emoji",
 	"SMC-2026-0001",
@@ -1112,9 +1112,9 @@ def _pp_data():
 		"today": "2026-10-09",
 		"can_edit": True,
 		"resources": [
-			{"name": "RES-1", "label": "Austin Healey", "group": "Field", "color": "#16a34a"},
-			{"name": "RES-2", "label": "Korben Dallas", "group": "Field", "color": None},
-			{"name": "RES-3", "label": "Lisa Tessier", "group": "PM", "color": "#2563eb"},
+			{"name": "RES-1", "label": "Avery Hayes", "group": "Field", "color": "#16a34a"},
+			{"name": "RES-2", "label": "Kurt Dallas", "group": "Field", "color": None},
+			{"name": "RES-3", "label": "Lena Tessier", "group": "PM", "color": "#2563eb"},
 		],
 		"days": {
 			"RES-1": {"2026-10-11": cell(0, 0, off="Not a work day"), "2026-10-12": cell(8, 6, soft=2)},
@@ -1122,7 +1122,7 @@ def _pp_data():
 			"RES-3": {"2026-10-11": cell(0, 0, off="Not a work day"), "2026-10-12": cell(8, 0, off=None)},
 		},
 		"projects": [
-			{"name": "PRJ-1", "title": "Riverwalk <Plaza>", "pm": "Lisa Tessier"},
+			{"name": "PRJ-1", "title": "Riverwalk <Plaza>", "pm": "Lena Tessier"},
 			{"name": "PRJ-2", "title": "Hotel Fountain", "pm": None},
 		],
 		"tasks": [
@@ -1136,7 +1136,7 @@ def _pp_data():
 				"start": "2026-10-12",
 				"end": "2026-10-13",
 				"expected_time": 6,
-				"crew": [{"resource": "RES-1", "label": "Austin Healey", "is_lead": True}],
+				"crew": [{"resource": "RES-1", "label": "Avery Hayes", "is_lead": True}],
 				"color": None,
 				"overdue": False,
 			},
@@ -1175,15 +1175,15 @@ def _mp_data():
 		"today": "2026-10-09",
 		"technicians": [
 			{
-				"user": "austin@example.com",
-				"name": "Austin Healey",
+				"user": "avery@example.com",
+				"name": "Avery Hayes",
 				"enabled": True,
 				"resource": "RES-1",
 				"color": "#16a34a",
 			},
 			{
-				"user": "jesse@example.com",
-				"name": "Jesse Pinkman",
+				"user": "jett@example.com",
+				"name": "Jett Pinkman",
 				"enabled": True,
 				"resource": "RES-4",
 				"color": None,
@@ -1204,8 +1204,8 @@ def _mp_data():
 			},
 		],
 		"bookings": {
-			"austin@example.com": {"2026-10-12": cell(8, 2, soft=1)},
-			"jesse@example.com": {"2026-10-12": cell(8, 8)},
+			"avery@example.com": {"2026-10-12": cell(8, 2, soft=1)},
+			"jett@example.com": {"2026-10-12": cell(8, 8)},
 			"old@example.com": {"2026-10-12": cell(8, 0)},
 		},
 		"visits": [
@@ -1219,7 +1219,7 @@ def _mp_data():
 				"customer": "CUST-1",
 				"site": "Hotel <Lobby>",
 				"site_full": "Hotel <Lobby> Fountain",
-				"technician": "austin@example.com",
+				"technician": "avery@example.com",
 				"status": "draft",
 				"movable": True,
 				"overdue": False,
@@ -1246,11 +1246,11 @@ def _mp_data():
 				"contract": "SMC-1",
 				"site": "Hotel <Lobby>",
 				"site_full": "Hotel <Lobby> Fountain",
-				"technician": "jesse@example.com",
+				"technician": "jett@example.com",
 				"status": "done",
 				"movable": False,
 				"overdue": False,
-				"crew": [{"user": "austin@example.com", "name": "Austin Healey", "hours": None}],
+				"crew": [{"user": "avery@example.com", "name": "Avery Hayes", "hours": None}],
 				"flagged": True,
 			},
 		],
@@ -1331,7 +1331,7 @@ class TestUnderNode(unittest.TestCase):
 		self.assertEqual(colors["job_type"], ["#ea580c", "#db2777"])  # Build, Rent -> Events
 		palette = self.out["palette"]
 		self.assertEqual(colors["project"], [palette[_fnv("PRJ-1", 12)], palette[_fnv("PRJ-2", 12)]])
-		self.assertEqual(colors["pm"], [palette[_fnv("Lisa Tessier", 12)], "#94a3b8"])
+		self.assertEqual(colors["pm"], [palette[_fnv("Lena Tessier", 12)], "#94a3b8"])
 		self.assertEqual(colors["status"], ["#2563eb", "#dc2626"])  # Open; Working but overdue
 		legend = self.out["pp"]["legend"]
 		self.assertEqual([entry["key"] for entry in legend], ["PRJ-2", "PRJ-1"])
@@ -1391,14 +1391,14 @@ class TestUnderNode(unittest.TestCase):
 		)
 		self.assertEqual(mp["team_all"]["soft"], 1)
 		self.assertEqual(mp["team_one"]["people"], 1)
-		self.assertEqual(mp["team_label"], "Austin Healey")
+		self.assertEqual(mp["team_label"], "Avery Hayes")
 		self.assertEqual(mp["team_crew"], 2)
 
 	# ------------------------------------------------------------------ saved views and the route
 
 	def test_a_bare_route_is_replaced_by_the_saved_view_once(self):
 		pp = self.out["pp"]
-		# P8 (Nik, 2026-10-21): the Project Planner's tab is the DEVICE's (scripts/test_planner_today.js),
+		# P8 (the operations manager, 2026-10-21): the Project Planner's tab is the DEVICE's (scripts/test_planner_today.js),
 		# so an old row's saved view no longer replaces the bare route. Its filters and colors still do.
 		self.assertIs(pp["bare_taken"], False)
 		self.assertEqual(pp["bare_calls"], [])
@@ -1425,7 +1425,7 @@ class TestUnderNode(unittest.TestCase):
 		mp = self.out["mp"]
 		self.assertIs(mp["default_taken"], False)
 		self.assertEqual(mp["default_calls"], [])
-		self.assertEqual(mp["default_state"], ["austin@example.com", False])
+		self.assertEqual(mp["default_state"], ["avery@example.com", False])
 		self.assertIs(mp["crew_taken"], True)
 		self.assertEqual(
 			mp["crew_calls"], [{"args": ["maintenance-planner", "crew", "2026-10-09"], "replace": True}]

@@ -68,7 +68,7 @@
   },
   {
    "columns": 1,
-   "description": "The percent of this line completed this period (Nik, 2026-11-06).",
+   "description": "The percent of this line completed this period (operations manager, 2026-11-06).",
    "fieldname": "this_period_pct",
    "fieldtype": "Float",
    "in_list_view": 1,
@@ -234,7 +234,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-11-23 12:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Pay Application Line",

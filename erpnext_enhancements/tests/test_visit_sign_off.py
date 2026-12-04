@@ -3,7 +3,7 @@
 
 """Bench-free tests: the client's sign-off by email (v1.614.0).
 
-Nik, 2026-10-13: "will this signature requirement allow the tech to send it via email to the
+The operations manager, 2026-10-13: "will this signature requirement allow the tech to send it via email to the
 client to sign off? the clients aren't always available to sign in person". The technician (at
 Finish) or a reviewer (from the visit form) emails the client a link; the client reads the
 service report on ``/visit-sign-off``, types their name, signs and confirms; the signature lands
@@ -246,8 +246,8 @@ def _reset():
 					"project": "PRJ-1",
 					"customer": "CUST-1",
 					"maintenance_contract": "SMC-1",
-					"technician": "austin@example.com",
-					"crew": [_Dict(user="korben@example.com")],
+					"technician": "avery@example.com",
+					"crew": [_Dict(user="kurt@example.com")],
 					"visit_date": "2026-10-13",
 					"client_sign_off": None,
 				}
@@ -256,7 +256,7 @@ def _reset():
 				("Project", "PRJ-1", "project_name"): "Myers Mortuary",
 				("Sapphire Maintenance Contract", "SMC-1", "project_contract"): "PC-1",
 				("Project Contract", "PC-1", "contact_email"): "Owner@Myers.example.com",
-				("User", "austin@example.com", "full_name"): "Austin Tech",
+				("User", "avery@example.com", "full_name"): "Avery Tech",
 			},
 			"company_email": "office@sapphire.example.com",
 			# What the on-file check may read besides the visit and its agreement (v1.833.0).
@@ -273,9 +273,9 @@ def _reset():
 			"errors": [],
 			"savepoints": [],
 			"rollbacks": [],
-			"user": "austin@example.com",
-			"roles": {"austin@example.com": ["Maintenance User"], "lisa@example.com": ["Maintenance Reviewer"]},
-			"perms": {("austin@example.com", "write"), ("lisa@example.com", "read"), ("bob@example.com", "read")},
+			"user": "avery@example.com",
+			"roles": {"avery@example.com": ["Maintenance User"], "lena@example.com": ["Maintenance Reviewer"]},
+			"perms": {("avery@example.com", "write"), ("lena@example.com", "read"), ("bob@example.com", "read")},
 			"unreadable": set(),
 			"ip": "203.0.113.9",
 			"ua": "Mozilla/5.0 (iPhone)",
@@ -488,7 +488,7 @@ class TestSending(unittest.TestCase):
 		row = STATE["requests"][status["request"]]
 		self.assertEqual(
 			(row["status"], row["email"], row["visit"], row["customer"], row["sent_by"]),
-			("Sent", "owner@myers.example.com", "PRJ-1-2026-V001", "CUST-1", "austin@example.com"),
+			("Sent", "owner@myers.example.com", "PRJ-1-2026-V001", "CUST-1", "avery@example.com"),
 		)
 		self.assertEqual(row["expires_on"] - row["sent_on"], datetime.timedelta(days=14))
 		self.assertEqual(so.LINK_DAYS, 14)
@@ -506,7 +506,7 @@ class TestSending(unittest.TestCase):
 		self.assertEqual(body["template"], so.TEMPLATE)
 		self.assertEqual(body["chrome"]["pillar"], "service")
 		self.assertTrue(body["chrome"]["tagline"])
-		self.assertEqual(body["context"]["technician"], "Austin Tech")
+		self.assertEqual(body["context"]["technician"], "Avery Tech")
 
 	def test_an_earlier_visit_is_not_called_todays(self):
 		STATE["visits"]["PRJ-1-2026-V001"]["visit_date"] = "2026-10-10"
@@ -542,8 +542,8 @@ class TestWhoMaySend(unittest.TestCase):
 
 	def test_the_technician_the_crew_and_the_reviewers(self):
 		visit = _visit()
-		for user in ("austin@example.com", "lisa@example.com", "korben@example.com"):
-			if user == "korben@example.com":
+		for user in ("avery@example.com", "lena@example.com", "kurt@example.com"):
+			if user == "kurt@example.com":
 				STATE["perms"].add((user, "read"))
 			with self.subTest(user=user):
 				self.assertTrue(so.can_send(visit, user))
@@ -554,9 +554,9 @@ class TestWhoMaySend(unittest.TestCase):
 
 	def test_not_once_signed_or_canceled(self):
 		STATE["visits"]["PRJ-1-2026-V001"]["client_sign_off"] = _png()
-		self.assertFalse(so.can_send(_visit(), "lisa@example.com"))
+		self.assertFalse(so.can_send(_visit(), "lena@example.com"))
 		STATE["visits"]["PRJ-1-2026-V001"].update(client_sign_off=None, docstatus=2)
-		self.assertFalse(so.can_send(_visit(), "lisa@example.com"))
+		self.assertFalse(so.can_send(_visit(), "lena@example.com"))
 
 	def test_the_form_endpoint_refuses_without_it(self):
 		STATE["user"] = "bob@example.com"
@@ -594,8 +594,8 @@ class TestOnlyAFinishedVisit(unittest.TestCase):
 			with self.subTest(state=state):
 				self._set(docstatus, state)
 				self.assertFalse(so.finished(_visit()))
-				self.assertFalse(so.can_send(_visit(), "lisa@example.com"))
-		STATE["user"] = "lisa@example.com"
+				self.assertFalse(so.can_send(_visit(), "lena@example.com"))
+		STATE["user"] = "lena@example.com"
 		with self.assertRaises(_Thrown) as caught:
 			so.send_sign_off_request("PRJ-1-2026-V001", "owner@myers.example.com")
 		self.assertIn("send it for review", str(caught.exception))
@@ -607,11 +607,11 @@ class TestOnlyAFinishedVisit(unittest.TestCase):
 		for docstatus, state in ((0, "Pending Review"), (1, "Approved"), (1, None)):
 			with self.subTest(docstatus=docstatus, state=state):
 				self._set(docstatus, state)
-				self.assertTrue(so.can_send(_visit(), "lisa@example.com"))
+				self.assertTrue(so.can_send(_visit(), "lena@example.com"))
 
 	def test_the_form_hides_its_button_on_a_draft(self):
 		self._set(0, "Draft")
-		STATE["user"] = "lisa@example.com"
+		STATE["user"] = "lena@example.com"
 		self.assertFalse(so.get_sign_off_status("PRJ-1-2026-V001")["can_send"])
 		self._set(0, "Pending Review")
 		self.assertTrue(so.get_sign_off_status("PRJ-1-2026-V001")["can_send"])
@@ -679,7 +679,7 @@ class TestAddressNotOnFile(unittest.TestCase):
 		comments = self._off_file_comments()
 		self.assertEqual(len(comments), 1)
 		self.assertIn(self.OFF, comments[0])
-		self.assertIn("Austin Tech", comments[0])
+		self.assertIn("Avery Tech", comments[0])
 		self.assertIn("<2026-10-13 15:00:00>", comments[0])
 		notice = STATE["mail"][1]
 		self.assertEqual(notice["recipients"], ["service_repair@sapphire.example.com"])
@@ -698,7 +698,7 @@ class TestAddressNotOnFile(unittest.TestCase):
 				"customer": "CUST-1",
 				"visit": "PRJ-1-2026-V001",
 				"address": self.OFF,
-				"sender": "Austin Tech",
+				"sender": "Avery Tech",
 				"sent_on": "<2026-10-13 15:00:00>",
 				"visit_url": "https://erp.example.com/app/Sapphire Maintenance Record/PRJ-1-2026-V001",
 			},
@@ -711,7 +711,7 @@ class TestAddressNotOnFile(unittest.TestCase):
 		self.assertNotIn(so.ROUTE, notice["message"])
 
 	def test_the_notice_goes_to_the_review_list(self):
-		STATE["review_emails"] = ["service_repair@sapphire.example.com", "lisa@sapphire.example.com"]
+		STATE["review_emails"] = ["service_repair@sapphire.example.com", "lena@sapphire.example.com"]
 		so.send_request(_visit(), self.OFF)
 		self.assertEqual(STATE["mail"][1]["recipients"], STATE["review_emails"])
 
@@ -1090,7 +1090,7 @@ class TestThePage(unittest.TestCase):
 	def test_the_report(self):
 		_status, token = _send()
 		report = self._context(token).report
-		self.assertEqual((report["site"], report["technician"], report["number"]), ("Myers Mortuary", "Austin Tech", "PRJ-1-2026-V001"))
+		self.assertEqual((report["site"], report["technician"], report["number"]), ("Myers Mortuary", "Avery Tech", "PRJ-1-2026-V001"))
 		self.assertEqual(report["readings"][0]["range"], "7.2–7.8")
 		self.assertTrue(report["out_of_range"])
 		self.assertEqual([t["status"] for t in report["tasks"]], ["Done", "N/A"])
@@ -1215,7 +1215,7 @@ class TestTheShape(unittest.TestCase):
 			customer="CUST-1",
 			visit="PRJ-1-2026-V001",
 			address="a&b@x.example.com",
-			sender="Austin Tech",
+			sender="Avery Tech",
 			sent_on="Oct 13",
 			visit_url="https://erp.example.com/app/sapphire-maintenance-record/PRJ-1-2026-V001",
 		)

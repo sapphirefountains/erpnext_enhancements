@@ -9,7 +9,7 @@ mileage, and unclaimed per diem. The expense-nudge scheduler job
 Without HRMS — production, where it cannot be installed
 (accounting_intake/actions/receipt_expense.py) — nothing is ever on a claim, so
 every row is simply what the trip says the company owes that traveler, and
-accounting reimburses from the trip (Nik, 2026-09-28). The two claim columns
+accounting reimburses from the trip (the operations manager, 2026-09-28). The two claim columns
 are dropped there and the amount is called *To Reimburse*, the expense nudge's
 own words. Until v1.755.3 every row read "No claim" beside an empty Link to
 Expense Claim, a doctype the site does not have — which told a coordinator a

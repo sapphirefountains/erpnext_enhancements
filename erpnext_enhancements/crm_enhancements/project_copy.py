@@ -1,6 +1,6 @@
 """What a new Project copies from its Opportunity: the job site, the billing address and the budget.
 
-Nik's answers in the Opportunity field review (2026-10-13): *Primary Address* is the job site
+The operations manager's answers in the Opportunity field review (2026-10-13): *Primary Address* is the job site
 and is copied onto the Project, a billing address is kept alongside it and copied too, and the
 budget fields are copied when the Project is first created. Before this they stayed on the
 Opportunity, so a PM had to look them up there.

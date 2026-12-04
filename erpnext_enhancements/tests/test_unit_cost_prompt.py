@@ -313,7 +313,7 @@ class TestTheRule(unittest.TestCase):
 				self.assertIn("unit cost", problem)
 				self.assertIn("per Unit", problem)
 
-	def test_the_cap_is_what_nik_said(self):
+	def test_the_cap_is_what_the_operations_manager_said(self):
 		self.assertEqual(rules.MAX_UNIT_COST, 100000)
 
 

@@ -1,6 +1,6 @@
 """Marketing Performance takes over from the GA4 Dashboard and the Marketing widgets (v1.756.0).
 
-Nik, 2026-10-29: one Marketing Performance page in place of the old ones. The code side is the
+The operations manager, 2026-10-29: one Marketing Performance page in place of the old ones. The code side is the
 page, its endpoint and the GA4 Dashboard's redirect. This patch does what a code change cannot
 do on its own, each step guarded so one failure stops neither the rest nor the migrate:
 

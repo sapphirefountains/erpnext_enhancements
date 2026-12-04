@@ -244,7 +244,7 @@ rest was silently dropped.
 
 ## Notes and comments, on every guided DocType (v1.678.2)
 
-**Rule (Nik, 2026-10-14): "We need the comments visible for every doctype we are making the views
+**Rule (the operations manager, 2026-10-14): "We need the comments visible for every doctype we are making the views
 for now and in the future."** A guided view replaces the Desk form, and with it the form's timeline,
 so the record's history has to come with it. Both shells draw an empty `.ge-comments` section under
 the steps, the guided page always and the side panel on every edit, and the shared editor fills it
@@ -252,7 +252,7 @@ the steps, the guided page always and the side panel on every edit, and the shar
 
 - **Notes**: every notes store the DocType has, through `record_notes` (GET; the registry check and
   read on the record; plain text only, written with `.text()`). Notes and Comments are separate
-  stores and both show (Nik, 2026-10-14: "just include both where appropriate"). The stores
+  stores and both show (the operations manager, 2026-10-14: "just include both where appropriate"). The stores
   (`_note_sources`, `NOTE_TABLES`):
   - a table of **CRM Note**, ERPNext's Notes tab (an Opportunity has 1,049 notes on 235 deals on
     prod; Lead and Prospect have the table too);
@@ -281,7 +281,7 @@ the editor singles a DocType out, or if the Comments App starts reading more of 
 
 ## The head band and the files (v1.711.0)
 
-**Nik, 2026-10-21:** "Need to surface attachments and show stage of opportunity at the top header for
+**The operations manager, 2026-10-21:** "Need to surface attachments and show stage of opportunity at the top header for
 the new guided layout." Both are for the guided page's band and body; the decisions are
 `public/js/form_kit/header.js` (pure, run under node by `tests/test_guided_header.py`), the drawing is
 `guided_entry.js` and `ui/record_tools.js`.
@@ -306,7 +306,7 @@ the new guided layout." Both are for the guided page's band and body; the decisi
   the same list, the same **Attach a file**, the same **Remove** (`rules.can_add_file`,
   `can_remove_files`, `protect_attached_files`, `max_attachments`, frappe's own question), so the rules
   were not touched. **Since v1.748.0 the guided page lists them in the tools' Attachments group as
-  well.** Nik, 2026-10-27: "I expect the attachments in the right-hand column on the guided page." The
+  well.** The operations manager, 2026-10-27: "I expect the attachments in the right-hand column on the guided page." The
   Desk sidebar and the board's side panel keep them on the side, so a page that had them only in the
   middle read as "only sometimes". `render_files` decides once (the files, `can_add_file`,
   `can_remove_files`) and `draw_files` draws that answer into every list `file_lists` returns, so the
@@ -332,7 +332,7 @@ the new guided layout." Both are for the guided page's band and body; the decisi
 
 ## The record tools, on every guided DocType (v1.686.0)
 
-**Rule (Nik, 2026-10-14): "We shouldn't have lost any fidelity or information on any of the UI/UX
+**Rule (the operations manager, 2026-10-14): "We shouldn't have lost any fidelity or information on any of the UI/UX
 changes."** Beyond the timeline's comments, the Desk form carries a sidebar (attachments, assigned
 to, tags, follow, shared with), the rest of its timeline (versions, emails, logs), ERPNext's CRM
 Activities tab, its dashboard's connections, the Contact & Address directory and a toolbar. The
@@ -399,7 +399,7 @@ route; this record's own form keeps it, and its files are then not passed twice.
 
 ## The inputs are the form's (v1.685.0)
 
-**Rule (Nik, 2026-10-14): "We shouldn't have lost any fidelity or information on any of the UI/UX
+**Rule (the operations manager, 2026-10-14): "We shouldn't have lost any fidelity or information on any of the UI/UX
 changes, and the inputs should be the same."** The editor draws a step in a `frappe.ui.FieldGroup`,
 which has no `frm`, so anything a form script does through `frm` never reaches it. Each such thing
 is carried as data and applied by the editor (`editor.js control_def`, `render_fields`), on the
@@ -458,7 +458,7 @@ currency, so the system currency is the same), Dynamic Link (`get_options` reads
 
 ## View settings (v1.684.0)
 
-**Nik, 2026-10-14:** "once a document has been created via the flow, the presentation could be
+**The operations manager, 2026-10-14:** "once a document has been created via the flow, the presentation could be
 better ... Let's make it somewhat flexible and customizable by the user and their preferences", with
 "all sections on one page, but leave the ability for tabs to be used and visible" as the default for
 a saved record, and "Preferences should be saved to their instance and not change it for everyone
@@ -553,7 +553,7 @@ Opening ERPNext from cold with no connection is a separate problem: see
 
 ## Where a record opens
 
-Nik, 2026-10-13: "I want these guided setups to be the default for new and existing documents of
+The operations manager, 2026-10-13: "I want these guided setups to be the default for new and existing documents of
 the DocTypes we are making guided setups for." So for anyone who may open the guided page, a
 configured DocType's records open there; the form is the fallback. `public/js/guided_default.js`
 (global, in `erpnext_enhancements.bundle.js`) does it with v16's own hooks:
@@ -605,7 +605,7 @@ budgets, the initial invoice, contributors, deliverables) are deliberately not c
 
 ## Field help
 
-Nik, 2026-10-13: every field gets a short hint, always visible under it, and a longer explanation
+The operations manager, 2026-10-13: every field gets a short hint, always visible under it, and a longer explanation
 behind an (i); the text lives in the repository and changes by PR, never from the Desk.
 `help_text/<doctype>.json` holds `{"article", "fields": {fieldname: {"hint", "help"}}}`.
 
@@ -656,7 +656,7 @@ Decisions:
   Money has no app print helper because Frappe's currency formatting is already the one answer.
 - **Party's address is the Billing Address; Site is the job site.** The plan wrote Party as
   `party_name` + `primary_contact` + `primary_address`, before v1.633.0 made `customer_address` the
-  visible *Billing Address* and kept Primary Address as the job site (Nik, 2026-10-13). So Party
+  visible *Billing Address* and kept Primary Address as the job site (the operations manager, 2026-10-13). So Party
   carries the account, the contact and where invoices go, and Site carries where the work is. The
   P3.2 component picks both.
 - **Mirrors.** `mirrors` names a hidden stock field kept equal to a visible one, read by
@@ -809,8 +809,8 @@ an Item; + Add Item still opens the form.
 
 ### Describe it: the AI suggest step (v1.694.0)
 
-ER-2026-1320546, Parker Bailey (purchasing): "An AI assisted way to create new item codes for items
-that don't have codes." Nik, 2026-10-14: an AI suggest step on top of the rule-based flow; the AI does
+ER-2026-1320546, the purchasing agent: "An AI assisted way to create new item codes for items
+that don't have codes." The operations manager, 2026-10-14: an AI suggest step on top of the rule-based flow; the AI does
 not replace the rules. On a new Item, above the code helper, the card takes a plain-words
 description, an optional vendor part number and an optional photo (scaled to 1600px in the browser,
 sent as base64, never stored), and *Suggest* posts them to `api.item_suggest.suggest_item` (sf_kit's

@@ -15,9 +15,9 @@ on top of it.** What it pins:
 
 * **Every endpoint** is whitelisted with its method (POST, and GET for ``review_diff``) and checks,
   in order, a KB role, the document's permission, and the rules, before it writes.
-* **The whole person test** of WI-080 (Parker drafts with a picture and submits; the approvers get
-  ToDos; Parker, Administrator and a token are refused; James requests changes, edits, and is then
-  refused as a contributor; Nik approves from a browser) through the endpoints.
+* **The whole person test** of WI-080 (Piper drafts with a picture and submits; the approvers get
+  ToDos; Piper, Administrator and a token are refused; Jared requests changes, edits, and is then
+  refused as a contributor; Noah approves from a browser) through the endpoints.
 * **The publish transaction's steps, in order**: the article number under ``FOR UPDATE`` with the
   ``%`` inside the bound parameter; the article written from the stored version under
   ``flags.kb_action``, with ``body_md`` and ``content_hash`` from the stored body; the used Files
@@ -79,10 +79,10 @@ if str(REPO_ROOT) not in sys.path:
 
 ARTICLE = "Knowledge Article"
 VERSION = "Knowledge Article Version"
-AUTHOR = "parker@example.com"
-APPROVER = "james@example.com"
-SECOND = "lisa@example.com"
-NIK = "nik@example.com"
+AUTHOR = "piper@example.com"
+APPROVER = "jared@example.com"
+SECOND = "lena@example.com"
+NOAH = "noah@example.com"
 TECH = "tech@example.com"
 
 TITLE = "Receiving a PO against a packing slip"
@@ -242,7 +242,7 @@ def _reset():
 		(AUTHOR, ("KB Author",)),
 		(APPROVER, ("KB Approver",)),
 		(SECOND, ("KB Approver",)),
-		(NIK, ("KB Approver", "System Manager")),
+		(NOAH, ("KB Approver", "System Manager")),
 		(TECH, ()),
 		("disabled@example.com", ("KB Approver",)),
 		("portal@example.com", ("KB Approver",)),
@@ -1094,7 +1094,7 @@ def submitted(name, user=AUTHOR):
 	request(api.submit_for_review, name, user=user)
 
 
-def approve(name, user=NIK, **kwargs):
+def approve(name, user=NOAH, **kwargs):
 	return request(api.approve_and_publish, name, opened(name), user=user, **kwargs)
 
 
@@ -1152,51 +1152,51 @@ class TestEndpointsAreWhitelistedByMethod(Base):
 class TestThePersonTest(Base):
 	"""WI-080 acceptance, "Person test", steps 1-5, through the endpoints."""
 
-	def test_parker_drafts_james_sends_back_nik_publishes(self):
+	def test_piper_drafts_jared_sends_back_noah_publishes(self):
 		name = draft()
 		self.assertEqual(version(name)["contributors"], AUTHOR)
 
-		# 1-2. Parker submits; every KB Approver who may approve gets a ToDo, Parker none.
+		# 1-2. Piper submits; every KB Approver who may approve gets a ToDo, Piper none.
 		out = request(api.submit_for_review, name, user=AUTHOR)
 		self.assertEqual(out["review_state"], "In Review")
-		self.assertEqual(sorted(p["user"] for p in out["notified"]), [APPROVER, SECOND, NIK])
-		self.assertEqual(open_todos(name), [APPROVER, SECOND, NIK])
+		self.assertEqual(sorted(p["user"] for p in out["notified"]), [APPROVER, SECOND, NOAH])
+		self.assertEqual(open_todos(name), [APPROVER, SECOND, NOAH])
 		self.assertEqual(version(name)["submitted_by"], AUTHOR)
 
-		# 3. Parker's own approval, and Administrator's, are refused, naming the rule.
+		# 3. Piper's own approval, and Administrator's, are refused, naming the rule.
 		message = refused(self, api.approve_and_publish, name, opened(name), user=AUTHOR)
 		self.assertIn("only a KB Approver can approve a version", message)
 		message = refused(self, api.approve_and_publish, name, opened(name), user="Administrator")
 		self.assertIn("Administrator is a shared account, not a person", message)
 		self.assertIn("a named KB Approver must approve it", message)
 
-		# 4. James requests changes; review ToDos close; Parker gets one; the note stays on the version.
+		# 4. Jared requests changes; review ToDos close; Piper gets one; the note stays on the version.
 		request(api.request_changes, name, "Fix step 2. " + SENTINELS["review_note"], user=APPROVER)
 		self.assertEqual(version(name)["review_state"], "Draft")
 		self.assertEqual(version(name)["reviewer"], APPROVER)
 		self.assertIn(SENTINELS["review_note"], version(name)["review_note"])
 		self.assertEqual(open_todos(name), [AUTHOR])
-		# James edits one word, and Parker resubmits: James is now a contributor, so not asked.
+		# Jared edits one word, and Piper resubmits: Jared is now a contributor, so not asked.
 		edit(name, APPROVER, body=BODY.replace("Scan the slip.", "Scan the packing slip."))
 		self.assertEqual(version(name)["contributors"], f"{AUTHOR}\n{APPROVER}")
 		out = request(api.submit_for_review, name, user=AUTHOR)
-		self.assertEqual(sorted(p["user"] for p in out["notified"]), [SECOND, NIK])
-		self.assertEqual(open_todos(name), [SECOND, NIK])
+		self.assertEqual(sorted(p["user"] for p in out["notified"]), [SECOND, NOAH])
+		self.assertEqual(open_todos(name), [SECOND, NOAH])
 		message = refused(self, api.approve_and_publish, name, opened(name), user=APPROVER)
 		self.assertIn("you changed its content, so a different KB Approver must approve it", message)
 		# Content edits while In Review are refused for everyone.
-		for user in (AUTHOR, APPROVER, NIK):
+		for user in (AUTHOR, APPROVER, NOAH):
 			with self.subTest(user=user):
 				message = refused(self, edit, name, user, body="<p>changed</p>")
 				self.assertIn("In Review", message)
 
-		# 5. Nik approves from a browser.
+		# 5. Noah approves from a browser.
 		out = approve(name)
 		self.assertEqual(out["article"], "SOP-06-0001")
 		self.assertEqual(out["version_number"], 1)
 		self.assertEqual(open_todos(), [])
 		article = _row(ARTICLE, "SOP-06-0001")
-		self.assertEqual(article["approved_by"], NIK)
+		self.assertEqual(article["approved_by"], NOAH)
 		self.assertEqual(article["author"], AUTHOR)
 		self.assertNotEqual(article["approved_by"], article["author"])
 		self.assertEqual(version(name)["review_state"], "Published")
@@ -1284,7 +1284,7 @@ class TestPublishTransaction(Base):
 		self.assertEqual(article["status"], "Published")
 		self.assertEqual(article["version_number"], 1)
 		self.assertEqual(article["review_every_months"], 6)
-		self.assertEqual(article["last_reviewed_by"], NIK)
+		self.assertEqual(article["last_reviewed_by"], NOAH)
 		self.assertEqual(article["review_by"], datetime.date(2027, 3, 28))
 		self.assertIsNotNone(article["first_published_on"])
 
@@ -1307,9 +1307,9 @@ class TestPublishTransaction(Base):
 		self.assertEqual(_db()[ARTICLE], {})
 		self.assertEqual(_db()["File"], before["File"])
 		self.assertEqual(version(name)["review_state"], "In Review")
-		self.assertEqual(open_todos(name), [APPROVER, SECOND, NIK])
+		self.assertEqual(open_todos(name), [APPROVER, SECOND, NOAH])
 		# Only the exception's type is logged, never the text. And the log outlives the refusal: the
-		# message sends Nik to it, and the request it was written in has just been rolled back.
+		# message sends Noah to it, and the request it was written in has just been rolled back.
 		self.assertTrue(any("AttributeError" in (m or "") for _t, m in logged()))
 		self.assertFalse(any(SENTINELS["body"] in (m or "") for _t, m in logged()))
 		self.assertIn("Error Log", message)
@@ -1343,18 +1343,18 @@ class TestPublishTransaction(Base):
 		name = draft()
 		submitted(name)
 		STATE["writes"].clear()
-		refused(self, api.approve_and_publish, name, "2020-01-01 00:00:00", user=NIK)
+		refused(self, api.approve_and_publish, name, "2020-01-01 00:00:00", user=NOAH)
 		self.assertEqual(STATE["writes"], [])
 		self.assertEqual(_db()[ARTICLE], {})
 
 	def test_user_type_is_read_from_the_user_row_at_approval(self):
 		name = draft()
 		submitted(name)
-		_db()["User"][NIK]["user_type"] = "Website User"
+		_db()["User"][NOAH]["user_type"] = "Website User"
 		STATE["user_type_reads"].clear()
 		message = refused(self, approve, name)
 		self.assertIn("only a System User (a staff login) can approve", message)
-		self.assertIn(NIK, STATE["user_type_reads"])
+		self.assertIn(NOAH, STATE["user_type_reads"])
 
 
 class TestNumbersAndConcurrency(Base):
@@ -1438,8 +1438,8 @@ class TestNumbersAndConcurrency(Base):
 		name = draft()
 		submitted(name)
 		page = opened(name)
-		request(api.approve_and_publish, name, page, user=NIK)
-		message = refused(self, api.approve_and_publish, name, page, user=NIK)
+		request(api.approve_and_publish, name, page, user=NOAH)
+		message = refused(self, api.approve_and_publish, name, page, user=NOAH)
 		self.assertIn("it is Published, not In Review", message)
 		self.assertIn("it changed after you opened it", message)
 		self.assertEqual(len(_db()[ARTICLE]), 1)
@@ -1487,7 +1487,7 @@ class TestRevisions(Base):
 			{"doctype": "ToDo", "allocated_to": SECOND, "reference_type": VERSION, "reference_name": first, "description": "x"}
 		)
 		notify_todo.flags.kb_action = True
-		request(notify_todo.insert, user=NIK)
+		request(notify_todo.insert, user=NOAH)
 		revision = request(api.start_revision, "SOP-06-0001", user=AUTHOR)["version"]
 		edit(revision, AUTHOR, body=BODY + "<p>One more step.</p>", change_note="Added a step")
 		submitted(revision)
@@ -1513,7 +1513,7 @@ class TestRevisions(Base):
 		self.assertEqual(len(rows), 1)
 		self.assertEqual(
 			(rows[0]["version_number"], rows[0]["author"], rows[0]["approved_by"], rows[0]["change_note"]),
-			(1, AUTHOR, NIK, "Initial release"),
+			(1, AUTHOR, NOAH, "Initial release"),
 		)
 		self.assertEqual(rows[0]["approved_on"], _row(ARTICLE, "SOP-06-0001")["approved_on"])
 		revision = request(api.start_revision, "SOP-06-0001", user=AUTHOR)["version"]
@@ -1523,7 +1523,7 @@ class TestRevisions(Base):
 		rows = _row(ARTICLE, "SOP-06-0001")["revisions"]
 		self.assertEqual(
 			[(r["version_number"], r["approved_by"], r["change_note"]) for r in rows],
-			[(1, NIK, "Initial release"), (2, APPROVER, "Added a step")],
+			[(1, NOAH, "Initial release"), (2, APPROVER, "Added a step")],
 		)
 
 	def _revise(self, note, approver):
@@ -1541,14 +1541,14 @@ class TestRevisions(Base):
 		approve(first)
 		self._revise("Added a step", APPROVER)
 		_db()[ARTICLE]["SOP-06-0001"]["revisions"] = []  # as published before the child table existed
-		self._revise("Fixed a typo", NIK)
+		self._revise("Fixed a typo", NOAH)
 		rows = _row(ARTICLE, "SOP-06-0001")["revisions"]
 		self.assertEqual(
 			[(r["version_number"], r["author"], r["approved_by"], r["change_note"]) for r in rows],
 			[
-				(1, AUTHOR, NIK, "Initial release"),
+				(1, AUTHOR, NOAH, "Initial release"),
 				(2, AUTHOR, APPROVER, "Added a step"),
-				(3, AUTHOR, NIK, "Fixed a typo"),
+				(3, AUTHOR, NOAH, "Fixed a typo"),
 			],
 		)
 		self.assertEqual(rows[0]["approved_on"], version(first)["approved_on"])
@@ -1659,7 +1659,7 @@ class TestEveryTransitionThroughTheEndpoints(Base):
 		cases = (
 			(api.withdraw, (name,), AUTHOR, "it is Draft"),
 			(api.request_changes, (name, "note"), APPROVER, "it is Draft"),
-			(api.approve_and_publish, (name, None), NIK, "it is Draft, not In Review"),
+			(api.approve_and_publish, (name, None), NOAH, "it is Draft, not In Review"),
 		)
 		for fn, args, user, phrase in cases:
 			with self.subTest(fn=fn.__name__):
@@ -1755,13 +1755,13 @@ class TestFrappesOwnDiscardIsRefused(Base):
 		self.assertIn("cannot be discarded from the menu", self._native_discard(name, AUTHOR))
 		self.assertEqual((version(name)["docstatus"], version(name)["review_state"]), (0, "Draft"))
 		submitted(name)
-		for user in (AUTHOR, NIK):
+		for user in (AUTHOR, NOAH):
 			with self.subTest(user=user):
 				self.assertIn("cannot be discarded from the menu", self._native_discard(name, user))
 				self.assertEqual(
 					(version(name)["docstatus"], version(name)["review_state"]), (0, "In Review")
 				)
-		self.assertEqual(open_todos(name), [APPROVER, SECOND, NIK])
+		self.assertEqual(open_todos(name), [APPROVER, SECOND, NOAH])
 		self.assertEqual([w for w in STATE["writes"] if w["action"] == "discard"], [])
 		# The KB's own moves still work on it.
 		self.assertEqual(approve(name)["article"], "SOP-06-0001")
@@ -1819,7 +1819,7 @@ class TestTheApprovalPathRefusesTokens(Base):
 					(api.request_changes, (self.name, "x")),
 					(api.review_diff, (self.name,)),
 				):
-					message = refused(self, fn, *args, user=NIK, token=token, browser=browser)
+					message = refused(self, fn, *args, user=NOAH, token=token, browser=browser)
 					self.assertIn("browser", message)
 		self.assertEqual(version(self.name)["review_state"], "In Review")
 
@@ -1832,7 +1832,7 @@ class TestTheApprovalPathRefusesTokens(Base):
 	def test_an_ai_gate_card_cannot_approve_even_confirmed(self):
 		for flags in ({"ai_gate_bypass": True}, {"ai_gate_pending": "AIPA-0001"}):
 			with self.subTest(flags=flags):
-				message = refused(self, api.approve_and_publish, self.name, opened(self.name), user=NIK, flags=flags)
+				message = refused(self, api.approve_and_publish, self.name, opened(self.name), user=NOAH, flags=flags)
 				self.assertIn("AI assistant", message)
 
 	def test_author_actions_do_not_need_a_browser(self):
@@ -1900,7 +1900,7 @@ class TestArticleActions(Base):
 			doc.title = "Edited"
 			doc.save(ignore_permissions=True)
 
-		self.assertIn("cannot be edited directly", refused(self, direct, user=NIK))
+		self.assertIn("cannot be edited directly", refused(self, direct, user=NOAH))
 
 
 # ------------------------------------------------------------------ review_diff
@@ -1963,15 +1963,15 @@ class TestReviewToDos(Base):
 	def test_raised_for_every_eligible_approver_only(self):
 		name = draft(ai_requested_by=SECOND)
 		request(api.submit_for_review, name, user=APPROVER)
-		# Parker created it, James submitted it, Lisa asked an AI; disabled and portal users and
+		# Piper created it, Jared submitted it, Lena asked an AI; disabled and portal users and
 		# Administrator are never asked.
-		self.assertEqual(open_todos(name), [NIK])
+		self.assertEqual(open_todos(name), [NOAH])
 
 	def test_nobody_free_to_approve_is_said_not_refused(self):
-		name = draft(user=NIK)
+		name = draft(user=NOAH)
 		for user in (APPROVER, SECOND):
 			edit(name, user, keywords=f"edited by {user}")
-		out = request(api.submit_for_review, name, user=NIK)
+		out = request(api.submit_for_review, name, user=NOAH)
 		self.assertEqual(out["notified"], [])
 		self.assertEqual(version(name)["review_state"], "In Review")
 
@@ -1989,10 +1989,10 @@ class TestReviewToDos(Base):
 			out = request(api.submit_for_review, name, user=AUTHOR)
 		finally:
 			notify._raise = original
-		self.assertEqual(sorted(p["user"] for p in out["notified"]), [APPROVER, NIK])
-		self.assertEqual(open_todos(name), [APPROVER, NIK])
+		self.assertEqual(sorted(p["user"] for p in out["notified"]), [APPROVER, NOAH])
+		self.assertEqual(open_todos(name), [APPROVER, NOAH])
 		self.assertEqual(frappe_module().local.message_log, [])
-		self.assertTrue(any("raise a review to-do for lisa" in (m or "") for _t, m in logged()))
+		self.assertTrue(any("raise a review to-do for lena" in (m or "") for _t, m in logged()))
 
 	def test_a_todo_failure_stays_logged_when_a_later_step_refuses(self):
 		"""v1.556.1: the to-do log is deferred, so the rollback of a later refusal in the same action
@@ -2000,12 +2000,12 @@ class TestReviewToDos(Base):
 
 		def action():
 			notify._quietly(
-				lambda: frappe_module().throw("ToDo broke"), what="raise a review to-do for lisa on KBV-00001"
+				lambda: frappe_module().throw("ToDo broke"), what="raise a review to-do for lena on KBV-00001"
 			)
 			frappe_module().throw("a later step refused")
 
 		refused(self, action)
-		self.assertTrue(any("raise a review to-do for lisa" in (m or "") for _t, m in logged()))
+		self.assertTrue(any("raise a review to-do for lena" in (m or "") for _t, m in logged()))
 
 	def test_a_deadlock_inside_a_todo_write_is_not_swallowed(self):
 		name = draft()
@@ -2184,9 +2184,9 @@ class TestTheFormsOfferTheRules(Base):
 		submitted(name)
 		self.assertEqual(self._version_buttons(name, AUTHOR)["actions"], ["withdraw", "review_diff"])
 		self.assertEqual(
-			self._version_buttons(name, NIK)["actions"], ["approve_and_publish", "request_changes", "review_diff"]
+			self._version_buttons(name, NOAH)["actions"], ["approve_and_publish", "request_changes", "review_diff"]
 		)
-		self.assertEqual(self._version_buttons(name, NIK, token="token abc:def")["actions"], [])
+		self.assertEqual(self._version_buttons(name, NOAH, token="token abc:def")["actions"], [])
 		blocked = self._version_buttons(name, "Administrator")
 		self.assertNotIn("approve_and_publish", blocked["actions"])
 		self.assertTrue(any("Administrator" in b for b in blocked["approve_blockers"]))
@@ -2215,7 +2215,7 @@ class TestTheFormsOfferTheRules(Base):
 		self.assertEqual(load(AUTHOR)["actions"], ["start_revision"])
 		self.assertEqual(load(AUTHOR)["open_version"], revision)
 		self.assertEqual(load(SECOND)["actions"], ["start_revision", "confirm_still_accurate"])
-		self.assertEqual(load(NIK)["actions"], ["start_revision", "confirm_still_accurate"])
+		self.assertEqual(load(NOAH)["actions"], ["start_revision", "confirm_still_accurate"])
 
 
 # ------------------------------------------------------------------ the article's kind (PR 5)
@@ -2277,7 +2277,7 @@ class TestTheArticleKind(Base):
 		edit(name, AUTHOR, kind="SOP", title=TITLE)
 		submitted(name)
 		self.assertEqual(self._onload(name, AUTHOR)["submit_blockers"], [])
-		self.assertEqual(self._onload(name, NIK)["submit_blockers"], [])
+		self.assertEqual(self._onload(name, NOAH)["submit_blockers"], [])
 
 	def test_a_version_already_in_review_with_no_kind_is_not_published(self):
 		"""Until 2026-09-29 a version In Review when PR 5 deployed was published unclassified. The
@@ -2289,7 +2289,7 @@ class TestTheArticleKind(Base):
 		STATE["committed"] = copy.deepcopy(_db())
 		self.assertIn("it has no kind, so it cannot be numbered", refused(self, approve, name))
 		self.assertEqual(_db()[ARTICLE], {})
-		blockers = self._onload(name, NIK)["approve_blockers"]
+		blockers = self._onload(name, NOAH)["approve_blockers"]
 		self.assertIn("it has no kind, so it cannot be numbered", blockers)
 
 	def test_the_approve_confirmation_is_given_the_scope_not_a_number(self):
@@ -2320,7 +2320,7 @@ class SearchServiceTest(Base):
 		search_service._STATE.clear()
 		frappe_module().local.site = "kb.example.com"
 
-	def _publish(self, title=TITLE, body=BODY, user=AUTHOR, approver=NIK, **values):
+	def _publish(self, title=TITLE, body=BODY, user=AUTHOR, approver=NOAH, **values):
 		name = draft(user=user, title=title, body=body, **values)
 		submitted(name, user=user)
 		return approve(name, user=approver)["article"]
@@ -2339,7 +2339,7 @@ class SearchServiceTest(Base):
 		self.assertEqual(result["kind"], "SOP")
 		self.assertEqual(result["department"], "06 Operations")
 		self.assertEqual(result["version"], 1)
-		self.assertEqual(result["approved_by"], "Nik Example")
+		self.assertEqual(result["approved_by"], "Noah Example")
 		self.assertEqual(result["url"], f"https://erp.example.com/desk/knowledge-article/{number}")
 		self.assertIn("carton", result["snippet"])
 		self.assertFalse(result["review_overdue"])
@@ -2403,7 +2403,7 @@ class SearchServiceTest(Base):
 		request(api.approve_and_publish, revision, opened(revision), user=APPROVER)
 		reopened = request(api.start_revision, number, user=AUTHOR)["version"]
 		edit(reopened, AUTHOR, body=body, title=f"{self.SENTINEL} title")
-		for user in (TECH, AUTHOR, NIK):
+		for user in (TECH, AUTHOR, NOAH):
 			for query in (self.SENTINEL, self.SENTINEL.lower(), f"{self.SENTINEL} steps"):
 				with self.subTest(user=user, query=query):
 					out = self._search(query, user=user)
@@ -2629,7 +2629,7 @@ class AiToolPayloadsTest(Base):
 		search_service._STATE.clear()
 		frappe_module().local.site = "kb.example.com"
 
-	def _publish(self, title=TITLE, body=BODY, user=AUTHOR, approver=NIK, **values):
+	def _publish(self, title=TITLE, body=BODY, user=AUTHOR, approver=NOAH, **values):
 		name = draft(user=user, title=title, body=body, **values)
 		submitted(name, user=user)
 		return approve(name, user=approver)["article"]
@@ -2673,7 +2673,7 @@ class AiToolPayloadsTest(Base):
 		self.assertEqual(result["result_type"], "article")
 		self.assertEqual((result["kb_number"], result["version"], result["cite_as"]), (number, 1, f"{number} v1"))
 		self.assertEqual((result["kind"], result["department"]), ("SOP", "06 Operations"))
-		self.assertEqual(result["approved_by"], "Nik Example")
+		self.assertEqual(result["approved_by"], "Noah Example")
 		self.assertEqual(result["approved_on"], "2026-09-28")
 		self.assertFalse(result["review_overdue"])
 		self.assertFalse(result["ai_drafted"])
@@ -2775,7 +2775,7 @@ class AiToolPayloadsTest(Base):
 			[line.split(":")[0] for line in header[1:12]], list(ai_tools.markdown.HEADER_KEYS)
 		)
 		self.assertIn(f'kb_number: "{number}"', header)
-		self.assertIn('approved_by: "Nik Example"', header)
+		self.assertIn('approved_by: "Noah Example"', header)
 		self.assertIn('kind: "SOP"', header)
 		self.assertIn(f'url: "https://erp.example.com/desk/knowledge-article/{number}"', header)
 		self.assertIn("Scan the slip.", out["markdown"])
@@ -2805,7 +2805,7 @@ class AiToolPayloadsTest(Base):
 		returns exactly that for an article under the cap."""
 		number = self._publish()
 		row = dict(_row(ARTICLE, number))
-		row.update(kb_number=number, approved_by_name="Nik Example")
+		row.update(kb_number=number, approved_by_name="Noah Example")
 		expected = ai_tools.markdown.article_markdown(row, base_url="https://erp.example.com")
 		self.assertEqual(self._call("fetch_payload", {"kb_number": number})["markdown"], expected)
 
@@ -2952,10 +2952,10 @@ class AiToolPayloadsTest(Base):
 	def test_an_approver_with_no_name_is_never_shown_by_email(self):
 		"""v16's get_fullname answers the user id, an email address, for a user with no first or last
 		name. No payload shows it."""
-		_db()["User"][NIK].update(first_name=None, last_name="")
+		_db()["User"][NOAH].update(first_name=None, last_name="")
 		STATE["committed"] = copy.deepcopy(_db())
 		number = self._publish()
-		self.assertEqual(_get_fullname(NIK), NIK)  # the stub falls back as v16 does
+		self.assertEqual(_get_fullname(NOAH), NOAH)  # the stub falls back as v16 does
 		searched = self._call("search_payload", {"query": "PO"})
 		fetched = self._call("fetch_payload", {"kb_number": number})
 		listed = self._call("contents_payload", {"include_summaries": True})
@@ -2998,7 +2998,7 @@ class AiToolPayloadsTest(Base):
 		articles = sorted(_db()[ARTICLE])
 		ids = articles + sorted(_db()[VERSION]) + [word, word.lower()]
 
-		for user in (TECH, AUTHOR, NIK):
+		for user in (TECH, AUTHOR, NOAH):
 			outputs = []
 			for query in (word, word.lower(), f"{word} steps", "steps", "PO", number, "plain"):
 				for kind in (None, "SOP", "Policy"):
@@ -3086,7 +3086,7 @@ class AiToolPayloadsTest(Base):
 		self.assertIsNone(out["departments"][0]["articles"][0]["kind"])
 		self.assertEqual(out["note"], "Titles only. Call fetch_knowledge_article to read one; cite as 'SOP-06-0001 v3'.")
 		# An approver's list includes what the reader's leaves out.
-		self.assertEqual(self._call("contents_payload", {}, user=NIK)["total"], 5)
+		self.assertEqual(self._call("contents_payload", {}, user=NOAH)["total"], 5)
 		self.assertNotIn(hidden, json.dumps(out))
 
 	def test_paging(self):
@@ -3155,7 +3155,7 @@ class AiToolPayloadsTest(Base):
 		say the article was retired."""
 		_ops, policy, _process, _old, _hidden, retired = self._contents_site()
 		self.assertEqual(_row(ARTICLE, retired)["status"], "Retired")
-		for user in (TECH, NIK):
+		for user in (TECH, NOAH):
 			for args in (
 				{},
 				{"include_summaries": True},
@@ -3171,8 +3171,8 @@ class AiToolPayloadsTest(Base):
 					self.assertNotIn("01 Executive", out["counts"]["by_department"])
 					self.assertEqual(out["total"], len(listed))
 					self.assertEqual(sum(out["counts"]["by_kind"].values()), out["total"])
-		self.assertEqual(self._call("contents_payload", {"department": "01"}, user=NIK)["total"], 0)
-		self.assertEqual(self._call("contents_payload", {"kind": "Policy"}, user=NIK)["total"], 1)
+		self.assertEqual(self._call("contents_payload", {"department": "01"}, user=NOAH)["total"], 0)
+		self.assertEqual(self._call("contents_payload", {"kind": "Policy"}, user=NOAH)["total"], 1)
 
 		# "Pro 2 1000" is a product's name shaped like PRO-02-1000, and no citation (review of v1.568.0).
 		body = (
@@ -3184,7 +3184,7 @@ class AiToolPayloadsTest(Base):
 			title="Signing off a purchase", body=body, department_block="01 Executive", kind="Policy"
 		)
 		self.assertNotIn(citing, (retired, "SOP-01-0099"))
-		for user in (TECH, NIK):
+		for user in (TECH, NOAH):
 			with self.subTest(user=user):
 				related = self._call("fetch_payload", {"kb_number": citing}, user=user)["related"]
 				self.assertEqual([entry["kb_number"] for entry in related], [retired, policy, "SOP-01-0099"])
@@ -3196,7 +3196,7 @@ class AiToolPayloadsTest(Base):
 				)
 				self.assertIs(related[1]["available"], True)
 		# And the retired article itself is the same not-found as any other number.
-		self.assertIs(self._call("fetch_payload", {"kb_number": retired}, user=NIK)["found"], False)
+		self.assertIs(self._call("fetch_payload", {"kb_number": retired}, user=NOAH)["found"], False)
 
 	# ---- the wrappers' failure path
 
@@ -3294,7 +3294,7 @@ AI_SENTINELS = {
 	"body": "SENTINEL-" + "AI-BODY-4b1d",
 	"change_note": "SENTINEL-" + "AI-NOTE-4b1d",
 }
-REFUSED_ONLY = "Only James Example, who asked for this draft, can confirm it. Nothing was written."
+REFUSED_ONLY = "Only Jared Example, who asked for this draft, can confirm it. Nothing was written."
 
 
 def ai_args(**changes):
@@ -3454,12 +3454,12 @@ class AiDraftTest(Base):
 		for submit in (False, True):
 			with self.subTest(submit_for_review=submit):
 				name = queued(queue(ai_args(submit_for_review=submit)))
-				# Nik is a System Manager with KB Approver: gating_api lets him decide the card; the tool
+				# Noah is a System Manager with KB Approver: gating_api lets him decide the card; the tool
 				# refuses to run for him.
-				message = refused(self, gating_api.confirm_action, name, user=NIK)
+				message = refused(self, gating_api.confirm_action, name, user=NOAH)
 				self.assertIn(REFUSED_ONLY, message)
 				row = card_row(name)
-				self.assertEqual((row["status"], row["decided_by"], row.get("target_name")), ("Failed", NIK, None))
+				self.assertEqual((row["status"], row["decided_by"], row.get("target_name")), ("Failed", NOAH, None))
 				# What WI-080's acceptance reads: the card stores FAC's report as it is; only the message the
 				# confirming person sees carries "Execution failed: " (corrected in PR 6b's review).
 				self.assertEqual(row["error"], f"[ToolReportedError] {REFUSED_ONLY} (execution_time: 0.0s)")
@@ -3470,7 +3470,7 @@ class AiDraftTest(Base):
 		name = queued(queue(ai_args(article_title="Cleaning a skimmer basket")))
 		refused(self, gating_api.confirm_action, name, user=AUTHOR, exc=PermissionRefused)
 		self.assertEqual(card_row(name)["status"], "Pending")
-		request(gating_api.cancel_action, name, user=NIK)
+		request(gating_api.cancel_action, name, user=NOAH)
 		self.assertEqual(card_row(name)["status"], "Cancelled")
 		self.assertEqual(_db()[VERSION], {})
 
@@ -3575,7 +3575,7 @@ class AiDraftTest(Base):
 		number = self._publish()
 		stale = copy.deepcopy(publish.article_row(number))
 		name = queued(queue(ai_args(kb_number=number)))
-		request(api.retire, number, "No longer done this way", user=NIK)
+		request(api.retire, number, "No longer done this way", user=NOAH)
 		versions = set(_db()[VERSION])
 		STATE["locks"].clear()
 		with mock.patch.object(publish, "article_row", lambda n: copy.deepcopy(stale) if n == number else None):
@@ -3624,12 +3624,12 @@ class AiDraftTest(Base):
 		self.assertEqual(row["review_state"], "In Review")
 		self.assertEqual((row["submitted_by"], row["owner"], row["ai_requested_by"]), (APPROVER, APPROVER, APPROVER))
 		# The review ToDos go to the other KB Approvers, never to the requester.
-		self.assertEqual(open_todos(version_name), sorted([SECOND, NIK]))
+		self.assertEqual(open_todos(version_name), sorted([SECOND, NOAH]))
 		self.assertEqual(
 			(result["submitted"], result["review_state"], result["reviewers_asked"]), (True, "In Review", 2)
 		)
 		self.assertEqual(result["next_step"], ai_draft.NEXT_STEP_IN_REVIEW)
-		self.assertNoText(json.dumps(result), AI_TITLE, SECOND, NIK, "Lisa", "Example")
+		self.assertNoText(json.dumps(result), AI_TITLE, SECOND, NOAH, "Lena", "Example")
 
 		# The requester cannot approve it, and the refusal says why.
 		message = refused(self, api.approve_and_publish, version_name, opened(version_name), user=APPROVER)
@@ -3639,16 +3639,16 @@ class AiDraftTest(Base):
 			message,
 		)
 		# Nobody approves while a gate card runs, whoever confirmed it.
-		for user, flag in ((NIK, "ai_gate_pending"), (SECOND, "ai_gate_bypass")):
+		for user, flag in ((NOAH, "ai_gate_pending"), (SECOND, "ai_gate_bypass")):
 			with self.subTest(user=user, flag=flag):
 				message = refused(
 					self, api.approve_and_publish, version_name, opened(version_name), user=user, flags={flag: "AI-PA-1"}
 				)
 				self.assertIn("an AI assistant's action cannot approve a version, even once it is confirmed", message)
 		# A different KB Approver, a System User in a browser with no gate flag, publishes it.
-		out = approve(version_name, user=NIK)
+		out = approve(version_name, user=NOAH)
 		article = _row(ARTICLE, out["article"])
-		self.assertEqual((article["approved_by"], article["author"], article["ai_drafted"]), (NIK, APPROVER, 1))
+		self.assertEqual((article["approved_by"], article["author"], article["ai_drafted"]), (NOAH, APPROVER, 1))
 		self.assertEqual(open_todos(), [])
 
 	def test_submitting_a_revision_leaves_the_live_text_until_someone_approves(self):
@@ -3665,7 +3665,7 @@ class AiDraftTest(Base):
 		self.assertEqual((row["article"], row["base_version"], row["version_number"]), (number, before["live_version"], 2))
 		self.assertEqual((row["ai_drafted"], row["ai_requested_by"], row["submitted_by"]), (1, APPROVER, APPROVER))
 		self.assertEqual(_row(ARTICLE, number), before)
-		self.assertEqual(open_todos(result["name"]), sorted([SECOND, NIK]))
+		self.assertEqual(open_todos(result["name"]), sorted([SECOND, NOAH]))
 
 	def test_a_revision_keeps_the_article_and_its_own_pictures(self):
 		number = self._publish()
@@ -3714,7 +3714,7 @@ class AiDraftTest(Base):
 					submitted(opened_version)
 				out = queue(ai_args(kb_number=number))
 				self.assertIn(
-					f"{number} already has an open version ({opened_version}, {state}), started by Parker Example; "
+					f"{number} already has an open version ({opened_version}, {state}), started by Piper Example; "
 					f"finish or discard it in the Desk, then ask again: {url}",
 					out["error"],
 				)
@@ -3724,7 +3724,7 @@ class AiDraftTest(Base):
 		request(api.withdraw, opened_version, user=AUTHOR)
 		request(api.discard, opened_version, user=AUTHOR)
 		second = self._publish(title="Cleaning a skimmer basket")
-		request(api.retire, second, "Replaced by SOP-06-0001", user=NIK)
+		request(api.retire, second, "Replaced by SOP-06-0001", user=NOAH)
 		retired = queue(ai_args(kb_number=second))
 		self.assertEqual(retired["error"], unknown["error"].replace("SOP-06-0099", second))
 		self.assertEqual(_db()["AI Pending Action"], {})
@@ -3743,7 +3743,7 @@ class AiDraftTest(Base):
 		# The article is retired after the card was queued.
 		number = self._publish()
 		name = queued(queue(ai_args(kb_number=number, submit_for_review=True)))
-		request(api.retire, number, "No longer done this way", user=NIK)
+		request(api.retire, number, "No longer done this way", user=NOAH)
 		versions = set(_db()[VERSION])
 		message = refused(self, gating_api.confirm_action, name, user=APPROVER)
 		self.assertIn(f"{number} is not a published article", message)
@@ -3870,7 +3870,7 @@ class AiDraftTest(Base):
 	def test_nothing_goes_to_the_error_log(self):
 		"""Every outcome above is a return: a refusal, a Failed card and a success leave no Error Log."""
 		confirm(queued(queue(ai_args(submit_for_review=True))))
-		refused(self, gating_api.confirm_action, queued(queue(ai_args(article_title="Other"))), user=NIK)
+		refused(self, gating_api.confirm_action, queued(queue(ai_args(article_title="Other"))), user=NOAH)
 		queue(ai_args(kind="Guide"))
 		self.assertEqual(logged(), [])
 		self.assertEqual(STATE["deferred_docs"], [])
@@ -3937,7 +3937,7 @@ class MirrorSnapshotTest(Base):
 			return request(mirror.snapshot, user=user, browser=False, token=MIRROR_TOKEN, **kwargs)
 
 	def _fetched(self, number):
-		return request(ai_tools.fetch_payload, {"kb_number": number}, user=NIK)
+		return request(ai_tools.fetch_payload, {"kb_number": number}, user=NOAH)
 
 	# ---- who may call it
 
@@ -3961,7 +3961,7 @@ class MirrorSnapshotTest(Base):
 	def test_refused_without_the_role_before_anything_is_read(self):
 		self._publish()
 		portal = "portal@example.com"
-		for user in (TECH, AUTHOR, APPROVER, NIK, portal, "Guest"):
+		for user in (TECH, AUTHOR, APPROVER, NOAH, portal, "Guest"):
 			for browser in (True, False):
 				with self.subTest(user=user, browser=browser):
 					self.reads.clear()
@@ -3978,8 +3978,8 @@ class MirrorSnapshotTest(Base):
 						)
 					self.assertEqual(message, "Only the knowledge base mirror may read this snapshot.")
 					self.assertEqual(self.reads, [])
-		# NIK holds System Manager: no role but KB Mirror opens it.
-		self.assertIn("System Manager", _roles(NIK))
+		# NOAH holds System Manager: no role but KB Mirror opens it.
+		self.assertIn("System Manager", _roles(NOAH))
 
 	def test_the_mirror_and_administrator_may_call_it(self):
 		number = self._publish()
@@ -4172,8 +4172,8 @@ class MirrorSnapshotTest(Base):
 	def test_the_stamp_changes_when_an_approver_s_name_changes(self):
 		number = self._publish()
 		before = self._snapshot()
-		self.assertIn('approved_by: "Nik Example"', before["articles"][0]["markdown"])
-		_db()["User"][NIK]["first_name"] = "Nicola"
+		self.assertIn('approved_by: "Noah Example"', before["articles"][0]["markdown"])
+		_db()["User"][NOAH]["first_name"] = "Nicola"
 		STATE["committed"] = copy.deepcopy(_db())
 		after = self._snapshot()
 		self.assertNotEqual(after["stamp"], before["stamp"])
@@ -4432,7 +4432,7 @@ class MirrorConfinementTest(Base):
 		"""Staff (a System Manager, and a staff login given KB Mirror by mistake, which is therefore never
 		locked out of the Desk), Administrator, a portal user, a guest and a request with no user."""
 		self.assertIn("KB Mirror", _roles(STAFF_WITH_MIRROR))
-		users = (TECH, AUTHOR, APPROVER, NIK, STAFF_WITH_MIRROR, "Administrator", CUSTOMER, "Guest", "", None)
+		users = (TECH, AUTHOR, APPROVER, NOAH, STAFF_WITH_MIRROR, "Administrator", CUSTOMER, "Guest", "", None)
 		paths = [
 			"/api/method/" + self.APP_METHODS[0],
 			"/api/resource/Contact",
@@ -4456,7 +4456,7 @@ class MirrorConfinementTest(Base):
 		"""Never a pass: the lookup is frappe's own, and a request whose roles cannot be read fails, as it
 		would at its first permission check."""
 		with mock.patch.object(frappe_module(), "get_roles", side_effect=RuntimeError("redis gone")):
-			for user in (MIRROR, NIK):
+			for user in (MIRROR, NOAH):
 				with self.subTest(user=user), self.assertRaises(RuntimeError):
 					self._ask("/api/method/" + self.APP_METHODS[0], user=user)
 
@@ -4499,7 +4499,7 @@ class MirrorConfinementTest(Base):
 		):
 			self.assertEqual(self._ask(mirror_guard.SNAPSHOT_PATH), "dispatched")
 			self._refused("/api/method/" + self.APP_METHODS[0])
-			self.assertEqual(self._ask("/me", user=NIK), "dispatched")
+			self.assertEqual(self._ask("/me", user=NOAH), "dispatched")
 		self.assertEqual(_db(), before)
 		self.assertEqual((len(STATE["writes"]), len(STATE["sql"])), (writes, sql))
 		self.assertEqual(logged(), [])
@@ -4668,7 +4668,7 @@ function sandbox() {
 		ui: { form: { on: (doctype, handlers) => { state.handlers = handlers; } } },
 		call: (opts) => {
 			state.calls.push(opts.method.split(".").pop());
-			return Promise.resolve({ message: { notified: [{ user: "nik@example.com", full_name: "Nik" }] } });
+			return Promise.resolve({ message: { notified: [{ user: "noah@example.com", full_name: "Noah" }] } });
 		},
 		show_alert: () => {},
 		msgprint: (m) => state.messages.push(m),
@@ -4738,7 +4738,7 @@ async function submitCase(outcome, dirty) {
 	out.intro = {
 		blocked: intro({}, { submit_blockers: ["it has no kind"] }, "Draft"),
 		noted: intro(
-			{ review_note: "Fix step 2", reviewer: "james@example.com" },
+			{ review_note: "Fix step 2", reviewer: "jared@example.com" },
 			{ submit_blockers: ["it has no kind", "it has no text"] },
 			"Draft"
 		),
@@ -4817,7 +4817,7 @@ class TestTheVersionFormScript(unittest.TestCase):
 		self.assertEqual(
 			noted["text"].split("<br>"),
 			[
-				"Last review note, from james@example.com: Fix step 2",
+				"Last review note, from jared@example.com: Fix step 2",
 				"Before it can be submitted for review: it has no kind; it has no text.",
 			],
 		)

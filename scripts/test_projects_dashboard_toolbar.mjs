@@ -601,7 +601,7 @@ await test("a chip narrows the rows to its stream and is marked pressed", async 
 });
 
 await test("a second chip adds its stream: the rows are the union, both chips pressed, All not", async () => {
-	// Nikolas, 2026-11-06: "being able to select multiple value streams would be good, rather
+	// Norman, 2026-11-06: "being able to select multiple value streams would be good, rather
 	// than just one at a time". Build then Service: Alpha and Charlie, Bravo (Design) left out.
 	const run = await runBlock();
 	pressChip(run, "Build");

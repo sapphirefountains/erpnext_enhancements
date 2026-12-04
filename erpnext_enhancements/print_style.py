@@ -8,7 +8,7 @@ from four Python-composed format modules and two fixtures that shared no
 letterhead, no palette and no type, and the customer-facing ones (WI-020) shipped
 in a generic grey Helvetica look with the site's Letter Head pasted top-right.
 This module is the one place the *Pillar Stripe* concept lives for paper — the
-concept Nik picked on 2026-09-21 from the four on the design canvas.
+concept the operations manager picked on 2026-09-21 from the four on the design canvas.
 
 The look, in the design system's own terms (its tokens are the only colours here):
 
@@ -108,7 +108,7 @@ NEUTRAL = {"name": "", "open": DEEP_SEA_BLUE, "deep": BAHAMA_BLUE}
 
 # Each Value Stream's pillar. A job is filed under value streams, and the brand has
 # four pillars, so three streams borrow one: Products and Delivery are Build's (the
-# project brief has always drawn Products that way; Nik chose Build for Delivery on
+# project brief has always drawn Products that way; the operations manager chose Build for Delivery on
 # 2026-10-13, form kit P1.2, TASK-2026-02745) and Events is Rent's. A stream mapped
 # to None would take the neutral band. project_brief.js carries a copy, held to this
 # by tests/test_print_style.py; tests/test_app_design_tokens.py checks every prod

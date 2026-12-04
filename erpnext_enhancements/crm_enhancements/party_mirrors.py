@@ -11,7 +11,7 @@ Which pairs are kept equal is the Party block's ``mirrors`` in ``form_kit/blocks
 ``{visible: hidden}``. Today that is only Opportunity's ``primary_contact -> contact_person``.
 
 **Not the address pair.** ERPNext's ``customer_address`` was hidden too, and the plan paired it
-with Primary Address. Since v1.633.0 it is the visible **Billing Address** (Nik, 2026-10-13), a
+with Primary Address. Since v1.633.0 it is the visible **Billing Address** (the operations manager, 2026-10-13), a
 different fact from Primary Address, which is the job site, and the Quotation's billing address is
 exactly what *Create > Quotation* copies it into. Copying the job site over it would undo that
 decision, so the two addresses are left independent.
@@ -48,7 +48,7 @@ must be (CLAUDE.md): a field the meta does not have yet, during ERPNext's own te
 skipped, and the hook never raises, because a mirror is not worth a failed save.
 
 The rows that disagree today are listed by the *Party Mirror Preview* report, a dry run built on
-:func:`plan_stored`. Fixing them waits for Nik's approval; no patch writes them yet.
+:func:`plan_stored`. Fixing them waits for the operations manager's approval; no patch writes them yet.
 """
 
 import frappe

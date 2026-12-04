@@ -1,7 +1,7 @@
 /*
  * form kit: how a saved record is laid out on the guided page, chosen by each person (v1.684.0).
  *
- * Nik, 2026-10-14: "once a document has been created via the flow, the presentation could be
+ * The operations manager, 2026-10-14: "once a document has been created via the flow, the presentation could be
  * better ... somewhat flexible and customizable by the user and their preferences", and "all
  * sections on one page, but leave the ability for tabs to be used and visible ... Preferences
  * should be saved to their instance and not change it for everyone else's views." Later the same

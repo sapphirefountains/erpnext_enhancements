@@ -40,7 +40,7 @@ Things this module is careful about, some of which look like bugs:
   every ``log_error`` here passes a ``message``: called without one, ``log_error`` records
   ``get_traceback(with_context=True)``, which publishes frame locals. This app has leaked a secret
   exactly that way before.
-* **Google failing is an ordinary state.** Nik enabled Routes API on the server key on 2026-10-09
+* **Google failing is an ordinary state.** The operations manager enabled Routes API on the server key on 2026-10-09
   ("I think"), and the key may still be the referrer-restricted browser key on some sites. Any
   HTTP error or exception sets ``ee_planner_routes_down`` in the cache for an hour, logs once, and
   every leg falls back to :func:`estimate_minutes`; each answer says which source it used.
@@ -872,7 +872,7 @@ def drive_matrix(pairs, settings=None, google=True):
 def routes_status():
 	"""``{"google": bool, "detail": str}``: does Google Routes answer for this site's key now?
 
-	One 1×1 matrix (the shop to a point 0.01° north), ignoring the cache and the down flag, so Nik
+	One 1×1 matrix (the shop to a point 0.01° north), ignoring the cache and the down flag, so the operations manager
 	can confirm a Cloud console change without reading a key. Success clears the down flag.
 	"""
 	if not _has_key():

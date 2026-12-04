@@ -1,4 +1,4 @@
-"""Seed the Design Project (PRO-0206) template and retire the old one (Nik, 2026-10-30).
+"""Seed the Design Project (PRO-0206) template and retire the old one (the operations manager, 2026-10-30).
 
 Creates, as an ERPNext **Project Template** (project type Design) made of four template Tasks
 (``is_template``), PRO-0206's design stages (``design_projects.STAGES``), each waiting on the one
@@ -7,7 +7,7 @@ Construction Documents (CD) 63-83. Then disables the old "Design Project Templat
 Project dialog and the Project form stop offering it.
 
 * **Insert-only, by name.** When a Project Template called "Design Project (PRO-0206)" exists the seed
-  does nothing: once seeded it is Nik's to edit in the Desk, and a deleted one stays deleted.
+  does nothing: once seeded it is the operations manager's to edit in the Desk, and a deleted one stays deleted.
 * **All or nothing.** The four Tasks and the template go in under one savepoint; a failure rolls them
   back together, so no orphan template Task is left behind.
 * **The old template is disabled only when the new one exists.** Nothing else about it changes: its

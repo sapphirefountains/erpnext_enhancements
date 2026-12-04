@@ -1,7 +1,7 @@
 /*
  * Planner kit: the Conflict center (Phase 6D UI, TASK-2026-02470), shared by both planners.
  *
- * Nik, 2026-10-09: "one list of everything wrong right now" (double bookings, people over their
+ * The operations manager, 2026-10-09: "one list of everything wrong right now" (double bookings, people over their
  * hours, work on a day off or on a personal block, truck and equipment clashes, missing
  * qualifications) with one-click fixes. The list is `api/planner_conflicts.get_conflicts(start, end,
  * planner)`: the server works out every conflict AND every fix, naming the existing endpoint and the
@@ -16,7 +16,7 @@
  *     run_fix: ({conflict, fix, args, picked}) => Promise,   // the page's own write path
  *     open_item: (conflict, item) => ...,              // its side panel, or a read-only link elsewhere
  *     exclude: (conflict, fix) => ({key: reason}),     // who cannot be picked (already on it)
- *     pick_context: (conflict, fix) => text,           // "In place of Austin on Dig"
+ *     pick_context: (conflict, fix) => text,           // "In place of Tech A on Dig"
  *     on_list: (list) => ...,                          // the toolbar count, the markers on cards
  *   });
  *   center.open(focus)  // focus: {key} | {ref} | {date}

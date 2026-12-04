@@ -1,6 +1,6 @@
 """Delete the Contracts tab's Custom Fields from Project and Customer (v1.783.0).
 
-Nikolas, 2026-11-03: "Remove the contract tab in Project DocType and just make that button the
+The operations manager, 2026-11-03: "Remove the contract tab in Project DocType and just make that button the
 new primary way to view and create contracts." The tab was two Custom Fields on each form — a
 Tab Break and the HTML host ``contracts_tab.js`` rendered into — created by
 ``add_project_contracts_tab`` (v1.181.0) and ``add_customer_contracts_tab`` (v1.182.0). Neither

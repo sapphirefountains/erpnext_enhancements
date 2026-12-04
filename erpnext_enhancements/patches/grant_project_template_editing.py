@@ -1,6 +1,6 @@
 """Let Projects Manager edit Project Templates: the planner's phase templates and bundles (T3, v1.608.0).
 
-Nik, 2026-10-12: the planner's templates are edited in ERPNext as Project Templates, by a System
+The operations manager, 2026-10-12: the planner's templates are edited in ERPNext as Project Templates, by a System
 Manager or a Projects Manager. ERPNext v16's own Project Template permissions give System Manager
 everything but Projects Manager (and Projects User) only *select*, so a Projects Manager could pick a
 template and never change one.

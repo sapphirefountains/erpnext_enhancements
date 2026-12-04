@@ -3,7 +3,7 @@
 
 """Keep Google in step with ERPNext: reconcile one item, repair a window, snap back Google edits.
 
-**One way, ERPNext is the truth** (Nik, 2026-10-12, settled). Nothing here ever writes a Google
+**One way, ERPNext is the truth** (the operations manager, 2026-10-12, settled). Nothing here ever writes a Google
 change back into ERPNext. Every path ends in :func:`reconcile`, which compares what the item says
 now with the ``Calendar Sync Link`` row of what was last written, and makes at most one or two
 Google calls: none when the content hash matches.

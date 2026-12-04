@@ -10,7 +10,7 @@ leaves them equal (``crm_enhancements/party_mirrors.py``). A save that changes n
 pair that already disagreed exactly as it is, so the rows saved before that, and rows written past
 ``save()`` (``db.set_value``, an import), wait here. This lists each of them with both values as
 stored and what the fix would make them (the visible contact, else the hidden one copied up), so
-Nik can approve the fix before
+the operations manager can approve the fix before
 anything is written, the way the Data Normalization Preview came before the P2-C cleanup.
 
 Which pairs are walked is the Party block's ``mirrors`` (``form_kit/blocks.py``); what each row

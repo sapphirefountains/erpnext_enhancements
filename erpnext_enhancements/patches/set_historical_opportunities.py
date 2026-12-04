@@ -1,6 +1,6 @@
 """Flag the historical Opportunities for the first time (v1.629.0, WI-024).
 
-Nik, 2026-10-13: an Opportunity created before 2025-08-01 that no person has worked on in 90
+The operations manager, 2026-10-13: an Opportunity created before 2025-08-01 that no person has worked on in 90
 days is *historical*. It raises no "Closed Won but no linked Project" warning and is left out
 of the KPIs. The rule, the activity test and every call site are documented in
 ``crm_enhancements/historical.py``; this patch only runs that module's own nightly job once,

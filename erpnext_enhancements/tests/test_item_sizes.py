@@ -3,7 +3,7 @@
 
 """A chemical sold in sizes is chosen by size on a visit, and every form says which (v1.712.0).
 
-Nik, 2026-10-21: "add option for what size tabits (1" or 3")", and "the tabit size should
+The operations manager, 2026-10-21: "add option for what size tabits (1" or 3")", and "the tabit size should
 reflect across all maintenance forms that have chemicals or items used or added". Each size is
 its own Item, tied to the others by the Item's Size Family and Size. Pinned here, through the
 real module:

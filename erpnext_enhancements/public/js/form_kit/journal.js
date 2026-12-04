@@ -1,7 +1,7 @@
 /*
  * form kit P4.7: what the guided page keeps on the phone while it cannot reach the server.
  *
- * Nik, 2026-10-13: forms keep working when the connection drops (field staff lose signal on
+ * The operations manager, 2026-10-13: forms keep working when the connection drops (field staff lose signal on
  * sites). The guided page was open when the signal went, so the record is on screen; what has
  * not reached the server must not be lost to a reload, a crash, or the phone closing the browser.
  * The Visit Wizard's journal (v1.596.0) settled how, and this follows it:

@@ -1,6 +1,6 @@
 """Seed the SRV- and EVT- Document Naming Rules for new Service and Events jobs (v1.831.0).
 
-Nik, 2026-11-19: new Service jobs are numbered ``SRV-#####``, new Events jobs ``EVT-#####``, and
+The operations manager, 2026-11-19: new Service jobs are numbered ``SRV-#####``, new Events jobs ``EVT-#####``, and
 everything else keeps ``PRJ-#####``. Only new jobs: no Project is renamed. Why a Document Naming Rule,
 how the rules are tried, and why each prefix counts on its own are in
 ``project_enhancements/job_prefixes.py``.
