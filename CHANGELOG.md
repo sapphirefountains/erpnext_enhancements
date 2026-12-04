@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.876.9] - 2026-12-04
+
+### Fixed
+- **An account's "View all" links always open the plain list.** The Projects and Opportunities
+  lists on the Customer form (1.876.5) show 20 rows. Past that, a "View all" link opens the full
+  list filtered to the account. The link went to `/desk/<doctype>?…`, which opens whatever view of
+  that DocType the user last used.
+  - Found in the 1.876.5 browser check on TEST. For Opportunity that was the Kanban board, which
+    showed the filters as unsaved board settings ("Not Saved"). Anyone allowed to edit the shared
+    board could have saved one account's filter onto it for everyone.
+  - Both links now go to `/desk/<doctype>/view/list?…` (`ee_customer_view_all_href` in
+    `customer.js`). On TEST both URLs opened the List view with the filters applied and no
+    "Not Saved": 20 of 31 Opportunities and 20 of 20 Projects for the account checked.
+  - `scripts/test_customer_related_lists.mjs` gains a check that both links name the List view and
+    carry the account's filters (14 checks). The `customer.js` on main fails it.
+
 ## [1.876.7] - 2026-12-04
 
 ### Fixed
