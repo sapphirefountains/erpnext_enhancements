@@ -5,6 +5,14 @@ the prod and TEST deploys, CI, releases and the scheduled framework updates all 
 page lists everything that reads the repository, says what each one needs, and gives the owner's
 steps in order. Changing the visibility is the owner's step; nothing in this repository does it.
 
+**The order matters more than the date.** The change that readies the repository (v1.880.0) merges
+first, while the repository is still public. Then the shared Terraform apply, then one approved,
+pinned prod deploy, and only then the flip. Until that apply no pin runs and no token is made, so
+nothing has proved the token path. **The flip waits until the apply is done and one pinned prod
+deploy has passed.** If they slip, the flip date moves; the order never does. There are no merges on
+December 8 and 9, so the last day to merge the change is December 7.
+([The owner's steps](#the-owners-steps-in-order).)
+
 Written for v1.880.0. It builds on the prod approval gate (v1.877.0) and lands after bench-run 2
 (v1.878.0); see [`../WORKFLOW.md`](../WORKFLOW.md), "Approving a prod deploy".
 
@@ -24,9 +32,9 @@ signs in.
 | --- | --- | --- | --- |
 | Each VM's deploy fetch: `bench-run deploy` (version 1, and version 2's `deploy <commit>`), or the chain in `cloudbuild-deploy.yaml` | `git fetch upstream main` as `frappe`, over the anonymous HTTPS URL | Needs a credential on the VM | **Owner step:** a read-only deploy key per VM ([below](#install-a-deploy-key-on-a-vm)). No code changes: the fetch names the remote, and the remote's URL and `core.sshCommand` live in the checkout's own git config. bench-run clears every variable it is handed but sets `HOME=/home/frappe`, so git still reads that config |
 | The prod pin's read of main's tip, in the build container | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.880.0):** a read token minted by the Cloud Build GitHub connection |
-| The prod pin's second read, on the VM under the deploy lock | the same | Needs a credential | **Handled (v1.880.0):** the same token, handed over on the ssh session's standard input |
+| The prod pin's second read, on the VM under the deploy lock | the same | Needs a credential | **Handled (v1.880.0):** the same token, handed over on the ssh session's standard input, and only to a VM whose bench-run is older than version 2 or missing. A VM on bench-run 2 makes no such read and gets no token: bench-run checks main itself after its fetch |
 | The prod check after the restart (`bench-run state`) | reads the bench, not GitHub | Unchanged | Unaffected |
-| Cloud Build fetching the build files for every trigger | the 2nd-gen GitHub connection (a GitHub App) | Works with private repositories | **Owner check:** the app's installation must include this repository ([step 5](#the-owners-steps-in-order)) |
+| Cloud Build fetching the build files for every trigger | the 2nd-gen GitHub connection (a GitHub App) | Works with private repositories | **Owner check:** the app's installation must include this repository, and is best limited to the repositories Cloud Build builds ([step 3](#the-owners-steps-in-order)) |
 | `app-upstream-test`, `app-upstream-prod`, `app-upstream-auto` | fetch only frappe and erpnext release tags from the public `github.com/frappe` repositories | Unchanged | Unaffected. Their build files come through the connection |
 | `app-upstream-auto`'s read of main's tip (`main_tip()` in `upstream_auto.py`), used only when the build's `$COMMIT_SHA` is blank | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.880.0):** the same connection read token, asked for by the build's own account |
 | `startup_script.sh` | never clones the app | Unchanged | Unaffected |
@@ -43,7 +51,7 @@ signs in.
 
 ### Pre-flip checklist
 
-Every anonymous read of this repository, with its fix. Tick each before step 4 of
+Every anonymous read of this repository, with its fix. Tick each before step 7 of
 [the owner's steps](#the-owners-steps-in-order). A read that is not on this list and not ticked
 breaks on the day of the flip.
 
@@ -57,8 +65,11 @@ breaks on the day of the flip.
   - the chain in `cloudbuild-deploy.yaml` on a VM without bench-run;
   - `deploy-sudo.md`'s private-repository "Get the files" fetch.
 - [ ] **TEST VM's fetch:** the same on TEST, with TEST's own key, not a copy of prod's.
-- [ ] **Prod pin, both reads:** this PR (v1.880.0) is on main. Once the approval gate is on, a
-  pinned prod deploy has passed (step 3).
+- [ ] **Hard precondition: the shared apply is done and one pinned prod deploy has passed**
+  (steps 4 to 6). This PR (v1.880.0) is on main. The shared Terraform apply has given
+  `app-deploy-prod` its approval gate and `_TARGET=prod`. One approved prod build has then run with
+  the pin and passed: its log shows "📌 … is the tip of main" and ends "prod now runs <commit>, the
+  commit that was approved". Without both, nothing has used the token, and the flip waits.
 - [ ] **Automatic update's `main_tip`:** this PR is on main. A run whose log says "the build's
   COMMIT_SHA" never reads GitHub. One that says "main's tip, read from GitHub" has proved the
   signed-in read.
@@ -66,7 +77,7 @@ breaks on the day of the flip.
   v1.878.0), which reads the files from the VM's checkout, not from `raw.githubusercontent.com`.
   It fetches with the VM's deploy key, so it needs the item above first.
 - [ ] **Cloud Build's connection:** the Google Cloud Build GitHub App's repository access includes
-  `erpnext_enhancements` (step 5 says where to look; check it now too).
+  `erpnext_enhancements`, and is limited to the repositories Cloud Build builds (step 3).
 - [ ] **CI and Release:** the Team plan and the Actions budget are in place (step 1).
 - [ ] **Secret scanning:** buy Secret Protection, or accept that it switches off.
 - [ ] **No new reader since this list was made.** On main, run:
@@ -124,8 +135,13 @@ POST https://cloudbuild.googleapis.com/v2/<repository>:accessReadToken   (body {
 where `<repository>` is `gcloud builds triggers describe "$TRIGGER_NAME" --region="$LOCATION"
 --format='value(repositoryEventConfig.repository)'`. (There is no `gcloud` command for this in
 SDK 594; the build calls the API.) The same token then goes to the VM for its second check, as the
-one line of the ssh session's standard input. It is never an argument of any program, never in the
-build log, never in the ssh command:
+one line of the ssh session's standard input, but only to a VM that makes that check. A VM on
+bench-run 2 does not: bench-run checks main against the commit itself, after its fetch and under
+the bench's lock, which is later than the VM's check and makes it needless. So the build first asks
+the VM which bench-run it has, in an ssh session of its own that sends nothing, and sends the token
+only to a VM older than version 2 or without bench-run. An answer it cannot read is a refusal with
+nothing changed. The token is never an argument of any program, never in the build log, never in
+the ssh command:
 
 - `curl` reads the OAuth header from standard input (`--config -`);
 - git gets the token as an extra header through `GIT_CONFIG_COUNT`/`KEY_0`/`VALUE_0`, which are
@@ -135,8 +151,15 @@ build log, never in the ssh command:
 - the deploy user's shell reads the line with `read`, uses it for its one `git ls-remote` and
   `unset`s it before anything else runs.
 
-`tests/test_pre_migrate_backup.py` (`ProdPinTests`, `VmPinTests`, `DeployChainRunTests`) runs both
-halves with stand-ins that log every program's arguments, and fails if a token shows up in any.
+Each step of getting the token names itself when it fails, with the tool's own error above that
+line: reading the trigger's repository, the access token, the `accessReadToken` call, and reading
+the token out of the answer. On the VM, a token that was refused or never arrived reads differently
+from main having moved. The first means fix the token path, and approving another build would only
+be refused the same way. The second means approve the newest build.
+
+`tests/test_pre_migrate_backup.py` (`ProdPinTests`, `VmProbeTests`, `VmPinTests`,
+`DeployChainRunTests`) runs both halves with stand-ins that log every program's arguments, and fails
+if a token shows up in any.
 
 **The automatic update reads main's tip the same way** (`main_tip()` in `upstream_auto.py`), when
 its build's `$COMMIT_SHA` is blank. It runs as `sa-upstream-auto-build`, which holds
@@ -154,7 +177,10 @@ In Python rather than shell:
   process.
 
 `tests/test_upstream_auto.py` checks every argument it passes and every step's failure. Any failed
-step gives a blank tip, which the run reports as ATTENTION.
+step gives a blank tip, which the run reports as ATTENTION, and the run's log names the step:
+"main's tip could not be read from GitHub: <step> exited 1", or "raised HTTPError (HTTP 403)". The
+line carries an exit code or an exception's type, never a command's output, because the access
+token step's output is the token.
 
 A failure to get or use the token is a refusal with nothing changed, never a fall-back to an
 anonymous read. So a prod deploy that pins while the repository is still public has proved the
@@ -308,13 +334,17 @@ What v1.880.0 changed, and what it did not:
 
 ## The owner's steps, in order
 
+Steps 1 to 6 happen while the repository is public, and each proves something before the flip
+depends on it. Step 7 is the flip itself. It waits until steps 5 and 6 are done.
+
 1. **Billing.** Move the organization to Team (three seats) and set an Actions budget of $75 to
    $100 a month with alerts at 75% and 90%. Before the flip; it changes nothing while the repository
    is public.
 2. **Deploy keys, proved while public.** On prod and on TEST, follow
    [Install a deploy key on a VM](#install-a-deploy-key-on-a-vm). Then let one deploy run on each
-   (any merge to main deploys TEST; prod deploys once approved) and check its log fetched without
-   error. The remote now uses the key, so a deploy that works has proved it.
+   (any merge to main deploys TEST; prod deploys on each merge until the shared apply, and once
+   approved after it) and check its log fetched without error. The remote now uses the key, so a
+   deploy that works has proved it.
    **Optional proof of the build's read token**, from your own PC, printing no token:
 
    ```powershell
@@ -326,13 +356,41 @@ What v1.880.0 changed, and what it did not:
    `app-upstream-auto` in place of `app-deploy-prod` and `sourceToBuild.repository` in place of
    `repositoryEventConfig.repository`. That proves the connection, from your account, not the
    build account's roles. The build's first signed-in read proves those.
-3. **Merge this PR, and watch one prod deploy.** Not before December 10. Once the shared Terraform
-   apply has turned the approval gate on, an approved prod build's log shows "📌 … is the tip of
-   main", and the VM check passes (no "main has moved past"). That run proved the token path. Before
-   that apply there is no pin and nothing to watch beyond a normal deploy.
-4. **Flip the visibility.** *Settings → General → Danger Zone → Change repository visibility →
+3. **Limit the Cloud Build GitHub App to selected repositories** (recommended). The builds' read
+   token comes from the Google Cloud Build GitHub App's installation on the organization. Google's
+   documentation does not say whether a token asked for one repository is limited to it. With the
+   installation limited to the repositories Cloud Build builds, a token that leaked could read only
+   those. In the organization's *Settings → GitHub Apps → Google Cloud Build → Configure*, set
+   *Repository access* to *Only select repositories* and include `erpnext_enhancements`. First list
+   what the triggers build, in every Google Cloud project with a connection to this organization:
+   a repository left out stops building. For this project:
+
+   ```powershell
+   gcloud builds triggers list --region=us-east1 --project erpnext-465317 --format="value(name,repositoryEventConfig.repository,sourceToBuild.repository)"
+   ```
+
+4. **Merge this PR while the repository is public.** Any day before the flip. There are no merges
+   on December 8 and 9, so December 7 is the last day. Merging changes nothing a person can see:
+   until the shared apply, `_TARGET` is blank, no pin runs, no token is made, and prod deploys as
+   before.
+5. **The shared Terraform apply.** Run it the usual way ([`../WORKFLOW.md`](../WORKFLOW.md)). It
+   gives `app-deploy-prod` its approval gate and `_TARGET=prod` (v1.877.0). From then on a merge
+   deploys TEST at once and prod only once approved, and every prod build pins.
+6. **One approved, pinned prod deploy.** After a merge, check TEST, then approve the newest waiting
+   `app-deploy-prod` build ([`../WORKFLOW.md`](../WORKFLOW.md), "Approving a prod deploy"). Its log
+   must show, in order:
+   - "📌 <commit> is the tip of main": the build's own read with the token worked;
+   - either "📌 <VM> has bench-run 2 or later, … this build sends the VM no token", or "📌 <VM> has
+     no bench-run 2, so it checks main itself before the deploy, with the read token this build
+     sends it" and then no refusal (the token also worked on the VM);
+   - at the end, "prod now runs <commit>, the commit that was approved".
+
+   That run proved the token path while the repository is still public. A refusal names the step
+   that failed: fix it ([If the token path breaks](#if-the-token-path-breaks)) and repeat this step.
+   **Do not go on to step 7 until steps 5 and 6 are done.**
+7. **Flip the visibility.** *Settings → General → Danger Zone → Change repository visibility →
    Make private.* Read the one-way effects below first.
-5. **Verify, the same day:**
+8. **Verify, the same day:**
    - **The connection still reads the repository.** In the organization's *Settings → GitHub Apps →
      Google Cloud Build → Configure*, *Repository access* is "All repositories" or lists
      `erpnext_enhancements`.
@@ -345,8 +403,52 @@ What v1.880.0 changed, and what it did not:
      reason that is not GitHub. `COMMIT_SHA is blank, and main's tip could not be read from GitHub`
      is GitHub: the signed-in read failed (see the account's roles above).
    - **Secret scanning:** decide whether to buy Secret Protection ([below](#what-going-private-changes-for-good)).
-6. **Rollback, if anything above fails:** flip the visibility back to public (same menu). Every
-   reader works again at once, the anonymous ones included. Stars and watchers do not come back.
+9. **If a prod build cannot get or use the token** after the flip: see
+   [If the token path breaks](#if-the-token-path-breaks).
+10. **Rollback, if anything above fails:** flip the visibility back to public (same menu). Every
+    reader works again at once, the anonymous ones included. Stars and watchers do not come back.
+
+## If the token path breaks
+
+A prod build that cannot get or use the read token refuses with nothing changed, and names where it
+stopped:
+
+- in the build, "could not get a read token for this trigger's repository, so the tip of main
+  cannot be read: <step>", or "could not read the tip of main from … with the read token". The
+  tool's own error is just above that line;
+- on a VM older than bench-run 2, "could not read the tip of main from GitHub on this VM with the
+  read token this build sent".
+
+Neither means main has moved, so approving another build is refused the same way. Run the trigger
+once more, since a single request can fail. If it fails the same way, take one of these:
+
+1. **Deploy unpinned for now: blank `_TARGET`.** In the Cloud console, *Cloud Build → Triggers →
+   app-deploy-prod → Edit → Substitution variables*, clear `_TARGET`, save, and run the trigger. With
+   `_TARGET` blank no pin runs and no token is made, so prod deploys main the way it did before the
+   pin. The VM still fetches with its deploy key, which does not depend on the token. The approval
+   gate is a setting of the trigger, not of `_TARGET`, so builds still wait for approval. What is
+   lost is the check that the approved build is still main's tip, so compare the build's
+   `SHORT_SHA` with main's tip by hand before you approve ([`../WORKFLOW.md`](../WORKFLOW.md)). The
+   next shared Terraform apply sets `_TARGET=prod` again, so fix the token path before that.
+2. **Flip the repository back to public** (step 10). Every reader works again at once, the pin's
+   included.
+
+Where to look, by the step the build names:
+
+- **Reading the trigger's repository:** the trigger's account cannot read its own trigger, or the
+  trigger no longer names a repository of the connection.
+- **The access token:** the build's account has no credentials in the build.
+- **The `accessReadToken` call:** curl's line gives the HTTP status. A 403 means the account lacks
+  `cloudbuild.repositories.accessReadToken` on the connection. It can also mean the GitHub App's
+  installation no longer includes this repository (step 3). A 404 means the repository resource is
+  wrong.
+- **On the VM:** the build read main with the same token moments earlier, so look first at the
+  VM's own route to GitHub.
+
+The automatic update (`app-upstream-auto`) reads main only when its `$COMMIT_SHA` is blank. A failed
+read there ends the night ATTENTION, and its log names the step the same way
+("main's tip could not be read from GitHub: …"). There is nothing to blank there: while it cannot
+read main, it updates nothing.
 
 ## What going private changes for good
 

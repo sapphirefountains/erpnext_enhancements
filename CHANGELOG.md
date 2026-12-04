@@ -13,7 +13,10 @@ Readying the repository to go private on December 10 or later. A private reposit
 "Repository not found" to every read without a credential, so each anonymous reader would fail on
 the day of the flip. The inventory, the owner's steps in order and the rollback are in the new
 runbook, [`infra/docs/private-repo.md`](infra/docs/private-repo.md). Built on the prod approval
-gate (v1.877.0) and lands after bench-run 2 (v1.878.0); not to merge before December 10.
+gate (v1.877.0) and lands after bench-run 2 (v1.878.0). It merges before the flip, while the
+repository is still public. The flip then waits for the shared Terraform apply and one approved,
+pinned prod deploy: until that apply no pin runs and no token is made, so nothing has proved the
+token path.
 
 ### Changed
 
@@ -33,9 +36,21 @@ gate (v1.877.0) and lands after bench-run 2 (v1.878.0); not to merge before Dece
     `GIT_CONFIG_COUNT`/`KEY_0`/`VALUE_0`, which are environment. The header is built with the
     shell's own `printf`.
   - **The VM's second check gets the same token on the ssh session's standard input,** a single
-    line a TEST build does not send. The deploy user's shell `read`s it after taking the deploy
-    lock, uses it for its one `ls-remote` and `unset`s it before anything else runs. It is never a
-    word of the ssh command.
+    line, and only where that check runs. The deploy user's shell `read`s it after taking the
+    deploy lock, uses it for its one `ls-remote` and `unset`s it before anything else runs. It is
+    never a word of the ssh command.
+  - **A VM on bench-run 2 gets no token.** bench-run 2 checks main against the commit itself,
+    after its fetch and under the bench's lock, which is later than the VM's check and makes it
+    needless. So a prod build first asks the VM which bench-run it has, in an ssh session of its
+    own that sends nothing. Only a VM on bench-run 1, or without bench-run, gets the VM's check and
+    the token. An answer the build cannot read is a refusal with nothing changed. A TEST build
+    sends nothing, as before.
+  - **Each failed step names itself.** Getting the token is four steps: the trigger's repository,
+    the access token, the `accessReadToken` call, and the token in its answer. Each one that fails
+    is named in the build log, and its tool's error is no longer sent to `/dev/null`, since none of
+    those errors holds a token. On the VM, a token that was refused or never arrived no longer
+    reads as "main has moved past". That message sends a person to approve another build, which
+    would be refused the same way.
   - **A token that cannot be had or is refused is a refusal with nothing changed,** never a
     fall-back to an anonymous read. So a prod deploy that pins while the repository is still public
     has proved the token path. Until the shared apply turns the gate on, `_TARGET` is blank, no
@@ -44,7 +59,12 @@ gate (v1.877.0) and lands after bench-run 2 (v1.878.0); not to merge before Dece
   `infra/upstream_auto.py`). v1.877.0 added a third anonymous read: when the build's `$COMMIT_SHA`
   is blank, the script reads `main`'s tip from GitHub to hold prod to it. Once private, that read
   would fail and every such night would end ATTENTION. It keeps its signature (callers may now
-  pass `project` and `region`) and still returns `""` on any failure.
+  pass `project`, `region` and `say`) and still returns `""` on any failure.
+  - **It says which step failed** through `say`, which the run passes: "main's tip could not be
+    read from GitHub: <step> exited 1", or "raised HTTPError (HTTP 403)". The line carries an exit
+    code or an exception's type, never a command's output or an exception's text, because the
+    access token step's output is the token. It used to give `""` from a bare `except`, and the log
+    said only that the tip could not be read.
   - **How it signs in:** the repository comes from its own trigger (`gcloud builds triggers
     describe app-upstream-auto`, `sourceToBuild.repository`, since a Pub/Sub trigger names its
     source there). The build account's access token goes in the `Authorization` header of an
@@ -59,8 +79,10 @@ gate (v1.877.0) and lands after bench-run 2 (v1.878.0); not to merge before Dece
 - **CI's small jobs run on `ubuntu-slim`** (`.github/workflows/ci.yml`). A private repository's
   Actions minutes are billed past the plan's included amount, and GitHub stops the runs there when
   no payment method or budget is set. `ubuntu-slim` is a one-vCPU runner billed at a third of the
-  two-core rate, with a 15-minute cap on each job. Lint, eslint, undefined-names, version-sync and
-  the secret scan's PR range each take a minute or two, so they moved. Two jobs stay on
+  two-core rate, with a 15-minute cap on each job. Lint, eslint, undefined-names and version-sync
+  each take a minute or less, and the secret scan's PR range two to three (125 to 189 seconds on
+  this change's own runs), so they moved. The secret scan keeps `timeout-minutes: 60` for its full
+  walk; on `ubuntu-slim` the runner's own cap ends a job first. Two jobs stay on
   `ubuntu-latest` because the cap would cancel them: the unit tests (6.5 to 7.5 minutes of steps
   plus GitHub's closing lag) and the secret scan's full walk (17 minutes after a rule change). The
   concurrency rules are unchanged: superseded PR runs are canceled, a run on main never is.
@@ -80,9 +102,15 @@ gate (v1.877.0) and lands after bench-run 2 (v1.878.0); not to merge before Dece
   - Actions billing figures;
   - a pre-flip checklist of every anonymous read with its fix, ending in a `git grep` that finds
     any reader added after this list;
-  - the owner's six steps in order, with the rollback (flip back to public) and the one-way effects:
-    stars and watchers are erased, outside forks stay public, and secret scanning becomes a paid
-    add-on.
+  - the owner's steps in order: this change merges while the repository is public, then the
+    shared apply, then one approved and pinned prod deploy, and only then the flip, which waits for
+    the last two. No merges happen on December 8 and 9, so December 7 is the last day to merge it;
+  - limiting the Google Cloud Build GitHub App to the repositories Cloud Build builds, since the
+    builds' read token comes from its installation;
+  - what to do if the token path breaks after the flip: blank `_TARGET` and deploy unpinned, or
+    flip back to public. Where to look, by the step the build names;
+  - the rollback (flip back to public) and the one-way effects: stars and watchers are erased,
+    outside forks stay public, and secret scanning becomes a paid add-on.
 
   Linked from `infra/README.md`, `infra/WORKFLOW.md` (approvers' `ls-remote` needs a sign-in once
   private), `infra/docs/test-environment.md` step 9, `README.md` (secret scanning, which is on as
@@ -92,11 +120,17 @@ gate (v1.877.0) and lands after bench-run 2 (v1.878.0); not to merge before Dece
   repository and the Cloud Build API do. Wrappers log the arguments of every program either half
   runs, `printf` included, and the tests fail if a token or the header shows up in any of them. The
   new `VmPinTests` runs the VM's check exactly as the deploy user's shell receives it, under `sh`
-  and `bash`: with the right token, a moved `main`, no token and a refused one. The real-remote
-  `DeployChainRunTests` now feed prod runs the token on standard input.
+  and `bash`: with the right token, a moved `main`, no token and a refused one, each refusal in its
+  own words. The new `VmProbeTests` run the build's question to the VM: bench-run 2 gets no token
+  and no check, bench-run 1 and none get both, an unreadable answer refuses. The probe's own
+  command is also run against a scratch bench-run of each version. The real-remote
+  `DeployChainRunTests` feed a prod run the token only on a VM older than bench-run 2; the
+  bench-run 2 runs send nothing and make no `ls-remote`. `ProdPinTests` names every failed step of
+  getting the token, with no token in any output.
 - **Tests of `main_tip`'s signed-in read** (`tests/test_upstream_auto.py`):
   - every argument it passes, with no token in any of them;
-  - each step's failure giving `""` without reaching git;
+  - each step's failure giving `""` without reaching git, and naming that step through `say` with
+    no token, output or exception text in the line;
   - `Runner.run` handing extra environment to the child alone.
 
   The run-level stand-in now answers `git ls-remote` as a private repository does unless the read

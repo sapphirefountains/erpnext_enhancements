@@ -138,18 +138,29 @@ PIN_REFUSAL = "a newer commit is on main; approve the newest waiting build inste
 #: Since v1.880.0 the check reads GitHub with the read token the build container sends as the ssh
 #: session's one line of standard input (the repository goes private): `read` takes it, git gets it
 #: as an extra header through GIT_CONFIG_* environment, never as an argument, and `unset` drops it
-#: before anything else runs. No line, a bad token or an unreadable GitHub is the same refusal.
+#: before anything else runs. It runs, and the token is sent, only where the build's probe found a
+#: bench-run older than version 2 or none ($VM_CHECK, which is then $PIN): bench-run 2 checks main
+#: itself, later. No line, a refused token or an unreadable GitHub is one refusal, and main having
+#: moved is another, each in its own words.
 PIN_CHECK = (
-	r"""if [ -n '$$PIN' ] && ! { IFS= read -r T && """
-	r"""A=\$$(printf 'x-access-token:%s' \"\$$T\" | base64 | tr -d '\n') && """
-	r"""[ \"\$$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader """
-	r"""GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic \$$A\" git ls-remote $$APP_REPO refs/heads/main | cut -c1-40)\" """
-	r"""= '$$PIN' ]; }; then """
-	r"""echo 'main has moved past $$PIN while this build waited for the deploy lock (or GitHub could not be """
-	r"""read from the VM with the read token this build sent): a newer commit is on main; approve the newest """
-	r"""waiting build instead (the one whose SHORT_SHA matches the tip of main). Nothing was changed.' >&2 """
-	r"""&& exit 3; fi && unset T A && """
+	r"""if [ -n '$$VM_CHECK' ]; then VMTIP= && """
+	r"""if IFS= read -r T; then A=\$$(printf 'x-access-token:%s' \"\$$T\" | base64 | tr -d '\n') && """
+	r"""VMTIP=\$$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader """
+	r"""GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic \$$A\" git ls-remote $$APP_REPO refs/heads/main | cut -c1-40); fi; """
+	r"""unset T A; """
+	r"""if [ -z \"\$$VMTIP\" ]; then """
+	r"""echo 'could not read the tip of main from GitHub on this VM with the read token this build sent (none """
+	r"""arrived, GitHub refused it, or GitHub could not be reached), so it is not known whether $$PIN is still """
+	r"""the newest commit. Nothing was changed; run app-deploy-prod again, and if it fails the same way see """
+	r"""infra/docs/private-repo.md, \"If the token path breaks\".' >&2; exit 3; fi; """
+	r"""if [ \"\$$VMTIP\" != '$$PIN' ]; then """
+	r"""echo \"main has moved past $$PIN to \$$VMTIP while this build waited for the deploy lock: a newer """
+	r"""commit is on main; approve the newest waiting build instead (the one whose SHORT_SHA matches the """
+	r"""tip of main). Nothing was changed.\" >&2; exit 3; fi; fi && """
 )
+#: What the VM's check says when it could not read main at all (no token, a refused one, no GitHub),
+#: as against PIN_REFUSAL, when main has moved.
+VM_TIP_UNREAD = "could not read the tip of main from GitHub on this VM with the read token this build sent"
 #: The bench-run branch's step after ROOT_SHELL_WARNING (v1.878.0), as the deploy file writes it. On
 #: a prod build whose VM has bench-run 2 or later, PINNED becomes the build's commit and goes to
 #: `bench-run deploy` as its one argument, and bench-run checks the fetched main against it under the
@@ -331,15 +342,15 @@ class DeployYamlTests(unittest.TestCase):
 			"bench --site all migrate 9>&- && ",
 			remote,
 		)
-		# A TEST build: $PIN is blank, so the pin check's `[ -n '' ]` is false and nothing in it runs.
+		# A TEST build: $VM_CHECK is blank, so the pin check's `[ -n '' ]` is false and nothing in it runs.
 		self.assertTrue(
 			remote.startswith(
-				"exec 9>>$HOME/.frappe-bench-deploy.lock && flock --verbose -w 900 9 && if [ -n '' ] && "
+				"exec 9>>$HOME/.frappe-bench-deploy.lock && flock --verbose -w 900 9 && if [ -n '' ]; then "
 			),
 			remote,
 		)
 		self.assertIn(
-			"exit 3; fi && unset T A && "
+			"exit 3; fi; fi && "
 			f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}{PIN_PICK_TEST}{BENCH_RUN_DEPLOY_REMOTE}; else sudo -u frappe ",
 			remote,
 		)
@@ -356,16 +367,28 @@ class DeployYamlTests(unittest.TestCase):
 		self.assertEqual(command.count(PIN_CHECK), 1)
 		self.assertIn(f"flock --verbose -w 900 9 && {PIN_CHECK}if [ -x {BENCH_RUN} ]; then ", command)
 		self.assertEqual(command.count("ls-remote"), 1)
-		prod = _remote_string(self, self.block, PIN=PIN_SHA, APP_REPO=APP_REPO_URL)
+		prod = _remote_string(self, self.block, PIN=PIN_SHA, VM_CHECK=PIN_SHA, APP_REPO=APP_REPO_URL)
 		self.assertIn(
-			f"flock --verbose -w 900 9 && if [ -n '{PIN_SHA}' ] && ! {{ IFS= read -r T && "
+			f"flock --verbose -w 900 9 && if [ -n '{PIN_SHA}' ]; then VMTIP= && if IFS= read -r T; then "
 			"A=$(printf 'x-access-token:%s' \"$T\" | base64 | tr -d '\\n') && "
-			'[ "$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader '
-			f'GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $A" git ls-remote {APP_REPO_URL} refs/heads/main | cut -c1-40)" '
-			f"= '{PIN_SHA}' ]; }}; then echo 'main has moved past {PIN_SHA} while this build waited",
+			"VMTIP=$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader "
+			f'GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $A" git ls-remote {APP_REPO_URL} refs/heads/main | cut -c1-40); '
+			f'fi; unset T A; if [ -z "$VMTIP" ]; then echo \'{VM_TIP_UNREAD} (none arrived',
+			prod,
+		)
+		self.assertIn(
+			f"""if [ "$VMTIP" != '{PIN_SHA}' ]; then echo "main has moved past {PIN_SHA} to $VMTIP while this """
+			"build waited for the deploy lock: a newer commit is on main",
 			prod,
 		)
 		self.assertIn(PIN_REFUSAL, prod)
+		# The two refusals are told apart: a refused token never reads as main having moved.
+		unread = prod[prod.index(VM_TIP_UNREAD) : prod.index("exit 3", prod.index(VM_TIP_UNREAD))]
+		self.assertNotIn(PIN_REFUSAL, unread)
+		self.assertNotIn("moved", unread)
+		# A VM the probe found on bench-run 2: the build's $PIN, no $VM_CHECK, and so no check at all.
+		pinned = _remote_string(self, self.block, PIN=PIN_SHA, APP_REPO=APP_REPO_URL)
+		self.assertIn("flock --verbose -w 900 9 && if [ -n '' ]; then VMTIP= && ", pinned)
 
 	def test_the_vm_checks_the_commit_it_ended_on_after_the_restart(self):
 		"""bench-run waits up to 900s for the bench's lock after the second check and then fetches
@@ -395,12 +418,14 @@ class DeployYamlTests(unittest.TestCase):
 		self.assertEqual(line, "queueTtl: '604800s'")
 
 	def test_the_read_token_reaches_the_vm_on_standard_input_alone(self):
-		"""v1.880.0: the token goes as the ssh session's input, on prod builds only. It is never a
-		word of the ssh command line, which the build log and the VM's process list can show."""
+		"""v1.880.0: the token goes as the ssh session's input, on prod builds only, and only to a VM
+		whose own check needs it ($VM_CHECK, which the probe sets). It is never a word of the ssh
+		command line, which the build log and the VM's process list can show."""
 		self.assertIn(
-			"""{ if [ -n "$$PIN" ]; then printf '%s\\n' "$$GH_TOKEN"; fi; } | gcloud compute ssh deploy@"$$VM" \\\n""",
+			"""{ if [ -n "$$VM_CHECK" ]; then printf '%s\\n' "$$GH_TOKEN"; fi; } | gcloud compute ssh deploy@"$$VM" \\\n""",
 			self.block,
 		)
+		self.assertEqual(self.block.count("printf '%s\\n' \"$$GH_TOKEN\""), 1)
 		command = _remote_command(self.block)
 		for name in ("GH_TOKEN", "GH_AUTH", "DEPLOY_SSH_KEY"):
 			self.assertNotIn(name, command, name)
@@ -543,9 +568,11 @@ case "$1 $2 $3" in
 "builds triggers describe")
 	[ "$4" = "$STUB_TRIGGER" ] && [ "$5" = "--region=$STUB_LOCATION" ] &&
 		[ "$6" = "--format=value(repositoryEventConfig.repository)" ] || { echo "ERROR: bad call" >&2; exit 1; }
+	[ -z "${STUB_NO_REPOSITORY:-}" ] || { echo; exit 0; }
 	[ -n "$STUB_REPO_RES" ] || { echo "ERROR: (gcloud.builds.triggers.describe) NOT_FOUND" >&2; exit 1; }
 	printf '%s\n' "$STUB_REPO_RES" ;;
 "auth print-access-token ")
+	[ -n "$STUB_ACCESS" ] || { echo "ERROR: (gcloud.auth.print-access-token) no credentials" >&2; exit 1; }
 	printf '%s\n' "$STUB_ACCESS" ;;
 *)
 	exit 1 ;;
@@ -566,6 +593,8 @@ last=""
 for arg in "$@"; do last=$arg; done
 [ "$last" = "https://cloudbuild.googleapis.com/v2/$STUB_REPO_RES:accessReadToken" ] || { echo "curl: (22) 404" >&2; exit 22; }
 [ -n "$STUB_READ_TOKEN" ] || { echo "curl: (22) The requested URL returned error: 403" >&2; exit 22; }
+# STUB_ANSWER, when set, is the whole answer instead: a garbled or unexpected one.
+if [ -n "${STUB_ANSWER:-}" ]; then printf '%s\n' "$STUB_ANSWER"; exit 0; fi
 printf '{"token": "%s", "expirationTime": "2026-12-10T00:00:00Z"}\n' "$STUB_READ_TOKEN"
 """
 
@@ -716,16 +745,62 @@ class ProdPinTests(unittest.TestCase):
 		self.assertEqual(called, [f"ls-remote {APP_REPO_URL} refs/heads/main"])
 
 	def test_a_prod_build_refuses_when_no_read_token_can_be_had(self):
-		for why, env in (
-			("the trigger cannot be read", {"STUB_REPO_RES": ""}),
-			("the connection refuses a token", {"STUB_READ_TOKEN": ""}),
-			("gcloud has no access token", {"STUB_ACCESS": ""}),
+		"""Each step names itself when it fails, and its tool's own error stays in the log (v1.880.0):
+		a token path that broke after the flip is then found from the build log, not guessed at. None
+		of it prints a token, the access token included, nor the connection's answer."""
+		for why, env, step in (
+			(
+				"the trigger cannot be read",
+				{"STUB_REPO_RES": ""},
+				"reading the trigger's repository (gcloud builds triggers describe app-deploy-prod) failed",
+			),
+			(
+				"the trigger names no repository",
+				{"STUB_NO_REPOSITORY": "1"},
+				"the trigger app-deploy-prod names no repository of the Cloud Build GitHub connection",
+			),
+			(
+				"gcloud has no access token",
+				{"STUB_ACCESS": ""},
+				"asking gcloud for this build's access token (gcloud auth print-access-token) failed",
+			),
+			(
+				"the connection refuses a token",
+				{"STUB_READ_TOKEN": ""},
+				"asking the Cloud Build GitHub connection for a read token "
+				f"(accessReadToken for {REPO_RESOURCE}) failed",
+			),
+			(
+				"the answer is not JSON",
+				{"STUB_ANSWER": "<html>" + READ_TOKEN},
+				"reading the read token out of the connection's answer failed",
+			),
+			(
+				"the answer holds no token",
+				{"STUB_ANSWER": '{"error": {"code": 403}}'},
+				"the connection's answer held no token of the expected shape",
+			),
+			(
+				"the token has a space in it",
+				{"STUB_ANSWER": '{"token": "two words"}'},
+				"the connection's answer held no token of the expected shape",
+			),
 		):
 			result, called, _ = self.run_pin("prod", PIN_SHA, PIN_SHA, **env)
 			self.assertEqual(result.returncode, 1, why)
-			self.assertIn("could not get a read token", result.stdout, why)
-			self.assertIn("Nothing was changed", result.stdout, why)
+			self.assertIn(
+				"could not get a read token for this trigger's repository, so the tip of main cannot be "
+				f"read: {step}. Nothing was changed",
+				result.stdout,
+				why,
+			)
+			self.assertIn("If the token path breaks", result.stdout, why)
 			self.assertEqual(called, [], why)
+			for secret in (READ_TOKEN, ACCESS_TOKEN, "two words"):
+				self.assertNotIn(secret, result.stdout + result.stderr, why)
+		# The tool's own words stay in the log beside the named step.
+		result, _, _ = self.run_pin("prod", PIN_SHA, PIN_SHA, STUB_READ_TOKEN="")
+		self.assertIn("curl: (22) The requested URL returned error: 403", result.stderr)
 
 	def test_a_prod_build_without_a_full_commit_refuses(self):
 		for commit in ("", PIN_SHA[:7], PIN_SHA.upper(), PIN_SHA + "0", f"{PIN_SHA}\n{PIN_SHA}", "$(true)"):
@@ -750,11 +825,14 @@ class VmPinTests(unittest.TestCase):
 	def setUp(self):
 		self.block = _script_block(DEPLOY_YAML)
 
-	def run_check(self, shell, pin, stdin, tip, auth=None):
+	def run_check(self, shell, pin, stdin, tip, auth=None, vm_check=None):
+		"""`vm_check` is what the build's probe set: the pin (a VM on bench-run 1 or none, the default)
+		or blank (a VM on bench-run 2)."""
 		_tool_or_skip(self, sys.platform != "win32" and shutil.which(shell), shell)
-		remote = _remote_string(self, self.block, PIN=pin, APP_REPO=APP_REPO_URL)
+		vm_check = pin if vm_check is None else vm_check
+		remote = _remote_string(self, self.block, PIN=pin, VM_CHECK=vm_check, APP_REPO=APP_REPO_URL)
 		start = remote.index("if [ -n '")
-		end = remote.index("unset T A && ") + len("unset T A && ")
+		end = remote.index("exit 3; fi; fi && ") + len("exit 3; fi; fi && ")
 		check = remote[start:end] + 'echo "PASSED T=[${T-unset}] A=[${A-unset}]"'
 		with tempfile.TemporaryDirectory() as tmp:
 			bin_dir = _stub_bin(self, tmp, {"git": STUB_CONTAINER_GIT})
@@ -790,20 +868,40 @@ class VmPinTests(unittest.TestCase):
 			result, _, _ = self.run_check(shell, PIN_SHA, READ_TOKEN + "\n", OTHER_SHA)
 			self.assertEqual(result.returncode, 3, shell)
 			self.assertIn(PIN_REFUSAL, result.stderr, shell)
+			self.assertIn(f"main has moved past {PIN_SHA} to {OTHER_SHA} while", result.stderr, shell)
+			self.assertNotIn(VM_TIP_UNREAD, result.stderr, shell)
 			self.assertNotIn("PASSED", result.stdout, shell)
 
-	def test_no_token_or_a_refused_one_ends_it_too(self):
+	def test_no_token_or_a_refused_one_ends_it_too_in_words_of_its_own(self):
+		"""Not "main has moved": a person reading that would approve another build, which would be
+		refused the same way. These say the token or GitHub is the trouble."""
 		for shell in ("sh", "bash"):
-			result, called, _ = self.run_check(shell, PIN_SHA, "", PIN_SHA)
-			self.assertEqual(result.returncode, 3, shell)
+			for stdin, tip, auth, called_once in (
+				("", PIN_SHA, None, False),
+				(READ_TOKEN + "\n", PIN_SHA, _basic_auth("another"), True),
+				(READ_TOKEN + "\n", "", None, True),
+			):
+				why = (shell, stdin, tip, auth)
+				result, called, _ = self.run_check(shell, PIN_SHA, stdin, tip, auth)
+				self.assertEqual(result.returncode, 3, why)
+				self.assertEqual(
+					called, [f"ls-remote {APP_REPO_URL} refs/heads/main"] if called_once else [], why
+				)
+				self.assertIn(VM_TIP_UNREAD, result.stderr, why)
+				self.assertIn("If the token path breaks", result.stderr, why)
+				self.assertNotIn(PIN_REFUSAL, result.stderr, why)
+				self.assertNotIn("moved", result.stderr, why)
+				self.assertNotIn("PASSED", result.stdout, why)
+				self.assertNotIn(READ_TOKEN, result.stdout + result.stderr, why)
+
+	def test_a_vm_on_bench_run_2_is_sent_nothing_and_asks_nobody(self):
+		"""The build's probe found bench-run 2, which checks main itself after its fetch: the VM's own
+		check does not run, so it reads no token and asks GitHub nothing."""
+		for shell in ("sh", "bash"):
+			result, called, _ = self.run_check(shell, PIN_SHA, "", OTHER_SHA, vm_check="")
+			self.assertEqual(result.returncode, 0, shell + result.stderr)
+			self.assertEqual(result.stdout.strip(), "PASSED T=[unset] A=[unset]", shell)
 			self.assertEqual(called, [], shell)
-			self.assertNotIn("PASSED", result.stdout, shell)
-			result, called, _ = self.run_check(
-				shell, PIN_SHA, READ_TOKEN + "\n", PIN_SHA, _basic_auth("another")
-			)
-			self.assertEqual(result.returncode, 3, shell)
-			self.assertEqual(called, [f"ls-remote {APP_REPO_URL} refs/heads/main"], shell)
-			self.assertIn(PIN_REFUSAL, result.stderr, shell)
 
 	def test_a_test_build_reads_nothing_and_asks_nobody(self):
 		for shell in ("sh", "bash"):
@@ -811,6 +909,143 @@ class VmPinTests(unittest.TestCase):
 			self.assertEqual(result.returncode, 0, shell + result.stderr)
 			self.assertEqual(result.stdout.strip(), "PASSED T=[unset] A=[unset]", shell)
 			self.assertEqual(called, [], shell)
+
+
+#: The probe's question to the VM, as the deploy file writes it: which bench-run it has, in words
+#: the build reads back. Nothing in it is the build's, so it is single-quoted and sends nothing.
+PROBE_COMMAND = (
+	f"if [ ! -x {BENCH_RUN} ]; then echo bench-run=none; elif grep -Eqx "
+	f'"readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)" {BENCH_RUN}; then echo bench-run=2+; '
+	"else echo bench-run=1; fi"
+)
+
+#: A stand-in for gcloud's `compute ssh` in the build container: the probe's answer (STUB_PROBE), or
+#: an ssh failure when STUB_PROBE_FAILS is set. Its arguments are logged, and what it was sent on
+#: standard input is kept in STUB_STDIN.
+STUB_PROBE_GCLOUD = r"""#!/bin/sh
+printf 'gcloud %s\n' "$*" >> "$STUB_ARGV"
+cat >> "$STUB_STDIN"
+[ "$1 $2" = "compute ssh" ] || exit 1
+if [ -n "${STUB_PROBE_FAILS:-}" ]; then
+	echo "ERROR: (gcloud.compute.ssh) [/usr/bin/ssh] exited with return code [255]." >&2
+	exit 255
+fi
+printf '%s' "$STUB_PROBE"
+"""
+
+
+class VmProbeTests(unittest.TestCase):
+	"""The build container asks a prod build's VM which bench-run it has before the deploy (v1.880.0),
+	so that the read token goes only to a VM whose own check of main needs it: bench-run 2 checks main
+	itself, after its fetch, and gets none. Run here with `sh`, a stand-in gcloud on PATH."""
+
+	def setUp(self):
+		self.block = _script_block(DEPLOY_YAML)
+
+	def probe_block(self):
+		block = _cloud_build(self.block)
+		return block[block.index("# vm probe: begin") : block.index("# vm probe: end")]
+
+	def test_it_runs_after_the_vm_is_found_running_and_before_the_deploy(self):
+		self.assertLess(
+			self.block.index('if [ "$$STATUS" != "RUNNING" ]'), self.block.index("# vm probe: begin")
+		)
+		self.assertLess(self.block.index("# vm probe: end"), self.block.index('echo "🚀 Deploying to $$VM"'))
+		probe = self.probe_block()
+		self.assertIn(f"--command='{PROBE_COMMAND}' \\\n", probe)
+		self.assertIn('< /dev/null) || BENCH_RUN_AT=""', probe)
+		self.assertNotIn('GH_TOKEN"', probe.replace('GH_TOKEN=""', ""))
+		self.assertEqual(probe.count("gcloud compute ssh"), 1)
+
+	def run_probe(self, pin, **env):
+		"""(result, gcloud's calls, what gcloud was sent on standard input)."""
+		_tool_or_skip(self, sys.platform != "win32" and shutil.which("sh"), "a POSIX sh")
+		with tempfile.TemporaryDirectory() as tmp:
+			bin_dir = _stub_bin(self, tmp, {"gcloud": STUB_PROBE_GCLOUD})
+			argv, sent = Path(tmp) / "argv", Path(tmp) / "stdin"
+			result = subprocess.run(
+				[
+					"sh",
+					"-c",
+					"set -e\n"
+					+ self.probe_block()
+					+ 'echo "VM_CHECK=[$VM_CHECK] TOKEN=[${GH_TOKEN:+held}]"\n',
+				],
+				env={
+					"PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+					"PIN": pin,
+					"GH_TOKEN": READ_TOKEN if pin else "",
+					"VM": "prod-vm",
+					"ZONE": "us-east1-b",
+					"STUB_ARGV": str(argv),
+					"STUB_STDIN": str(sent),
+					**env,
+				},
+				input="nothing the build would send\n",
+				capture_output=True,
+				text=True,
+			)
+			gcloud = [line for line in _read_log(argv) if line.startswith("gcloud ")]
+			return result, gcloud, sent.read_text() if sent.exists() else ""
+
+	def test_a_test_build_asks_the_vm_nothing(self):
+		result, gcloud, _ = self.run_probe("")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(gcloud, [])
+		self.assertIn("VM_CHECK=[] TOKEN=[]", result.stdout)
+
+	def test_a_vm_on_bench_run_2_gets_no_token_and_no_check(self):
+		result, gcloud, sent = self.run_probe(PIN_SHA, STUB_PROBE="bench-run=2+\n")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("VM_CHECK=[] TOKEN=[]", result.stdout)
+		self.assertIn("prod-vm has bench-run 2 or later", result.stdout)
+		self.assertIn("this build sends the VM no token", result.stdout)
+		(call,) = gcloud
+		self.assertTrue(
+			call.startswith(
+				"gcloud compute ssh deploy@prod-vm --zone=us-east1-b --ssh-key-file=/root/.ssh/id_rsa "
+				"--tunnel-through-iap --command="
+			),
+			call,
+		)
+		self.assertEqual(sent, "")  # the probe's session is sent nothing, not even the build's input
+		self.assertNotIn(READ_TOKEN, call + result.stdout + result.stderr)
+
+	def test_a_vm_on_bench_run_1_or_none_gets_the_check_and_the_token(self):
+		for answer in ("bench-run=1\n", "bench-run=none\n", "Warning: a notice\nbench-run=1\n"):
+			result, _, sent = self.run_probe(PIN_SHA, STUB_PROBE=answer)
+			self.assertEqual(result.returncode, 0, answer + result.stderr)
+			self.assertIn(f"VM_CHECK=[{PIN_SHA}] TOKEN=[held]", result.stdout, answer)
+			self.assertIn("with the read token this build sends it", result.stdout, answer)
+			self.assertEqual(sent, "", answer)
+
+	def test_an_answer_it_cannot_read_is_a_refusal_with_nothing_changed(self):
+		for env in ({"STUB_PROBE": ""}, {"STUB_PROBE": "bench-run=3\n"}, {"STUB_PROBE_FAILS": "1"}):
+			result, _, _ = self.run_probe(PIN_SHA, **env)
+			self.assertEqual(result.returncode, 1, env)
+			self.assertIn("could not ask prod-vm which bench-run it has", result.stdout, env)
+			self.assertIn("Nothing was changed", result.stdout, env)
+			self.assertNotIn("VM_CHECK=[", result.stdout, env)
+
+	def test_the_question_is_answered_right_on_a_vm(self):
+		"""The probe's own command, run against a scratch bench-run: version 2 and later, version 1 and
+		earlier, and none at all."""
+		_tool_or_skip(self, sys.platform != "win32" and shutil.which("bash"), "bash")
+		with tempfile.TemporaryDirectory() as tmp:
+			path = Path(tmp) / "bench-run"
+			command = PROBE_COMMAND.replace(BENCH_RUN, str(path))
+			for version, answer in (("2", "2+"), ("10", "2+"), ("1", "1"), ("0", "1"), (None, "none")):
+				if version is None:
+					path.unlink()
+				else:
+					path.write_text(f"#!/usr/bin/env bash\nreadonly BENCH_RUN_VERSION={version}\n")
+					path.chmod(0o755)
+				result = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
+				self.assertEqual(result.stdout, f"bench-run={answer}\n", version)
+		self.assertIn(
+			"readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)", PROBE_COMMAND
+		)  # the same test PIN_PICK makes on the VM
+		self.assertIn("'readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)'", PIN_PICK)
 
 
 class UpstreamYamlTests(unittest.TestCase):
@@ -2615,9 +2850,16 @@ class DeployChainRunTests(_ScratchBench):
 		infra.mkdir(parents=True)
 		shutil.copy(SCRIPT, infra / "bench_update.sh")
 		self.outer_lock = self.tmp / ".frappe-bench-deploy.lock"
-		# What a TEST build sends (no pin), and what a prod build for PIN_SHA sends.
+		# What a TEST build sends (no pin), and what a prod build for PIN_SHA sends: with the VM's own
+		# check (a VM the probe found on bench-run 1 or none, which is also sent the read token), or
+		# without it (bench-run 2, sent nothing).
 		self.remote = self.localized(_remote_string(self, _script_block(DEPLOY_YAML)))
-		self.prod_remote = self.localized(
+		self.checked_remote = self.localized(
+			_remote_string(
+				self, _script_block(DEPLOY_YAML), PIN=PIN_SHA, VM_CHECK=PIN_SHA, APP_REPO=APP_REPO_URL
+			)
+		)
+		self.pinned_remote = self.localized(
 			_remote_string(self, _script_block(DEPLOY_YAML), PIN=PIN_SHA, APP_REPO=APP_REPO_URL)
 		)
 
@@ -2634,6 +2876,18 @@ class DeployChainRunTests(_ScratchBench):
 	def bench_run_path(self):
 		"""Where the remote command looks for bench-run: nowhere, here, so the old chain runs."""
 		return self.tmp / "no-bench-run"
+
+	def vm_checks_main(self):
+		"""Whether the build's probe finds this VM older than bench-run 2 (or without it), so that a
+		prod build checks main on the VM itself, with the read token it sends (v1.880.0)."""
+		return True
+
+	def run_prod(self, **env):
+		"""A prod build for PIN_SHA, as the build runs it on this VM: the remote command and the
+		session's input the probe's answer chooses."""
+		if self.vm_checks_main():
+			return self.run_chain(remote=self.checked_remote, stdin=READ_TOKEN + "\n", **env)
+		return self.run_chain(remote=self.pinned_remote, stdin="", **env)
 
 	def one_site(self):
 		"""Prod has one site, and bench_update.sh `state`, which the post-restart check asks,
@@ -2660,13 +2914,7 @@ class DeployChainRunTests(_ScratchBench):
 	def test_a_prod_build_for_the_tip_of_main_deploys(self):
 		"""The VM's check asks GitHub once, holding the deploy user's lock and not yet the bench's,
 		and the deploy then runs exactly as a TEST build's does."""
-		result = self.run_chain(
-			remote=self.prod_remote,
-			stdin=READ_TOKEN + "\n",
-			STUB_MAIN_TIP=PIN_SHA,
-			STUB_APP_HEAD=PIN_SHA,
-			**self.one_site(),
-		)
+		result = self.run_prod(STUB_MAIN_TIP=PIN_SHA, STUB_APP_HEAD=PIN_SHA, **self.one_site())
 		self.assertEqual(result.returncode, 0, result.stderr)
 		calls = self.call_log()
 		self.assertEqual(
@@ -2689,13 +2937,7 @@ class DeployChainRunTests(_ScratchBench):
 	def test_a_prod_build_whose_bench_ends_on_another_commit_fails_loudly_after_the_restart(self):
 		"""A commit merged while bench-run waited for the bench's lock is installed; the build must
 		say so rather than end green. Where bench-run cannot be asked, it warns instead."""
-		result = self.run_chain(
-			remote=self.prod_remote,
-			stdin=READ_TOKEN + "\n",
-			STUB_MAIN_TIP=PIN_SHA,
-			STUB_APP_HEAD=OTHER_SHA,
-			**self.one_site(),
-		)
+		result = self.run_prod(STUB_MAIN_TIP=PIN_SHA, STUB_APP_HEAD=OTHER_SHA, **self.one_site())
 		self.assertIn(self.RESTART, self.call_log())
 		self.assertTrue(self.lock_is_free(self.run_lock))
 		self.assertTrue(self.lock_is_free(self.outer_lock))
@@ -2710,9 +2952,7 @@ class DeployChainRunTests(_ScratchBench):
 	def test_a_prod_build_that_cannot_read_the_commit_it_ended_on_says_so(self):
 		"""`state` that names no commit (here, two sites, which it refuses to speak for) is not a wrong
 		commit of '': the build says it could not check, and still fails."""
-		result = self.run_chain(
-			remote=self.prod_remote, stdin=READ_TOKEN + "\n", STUB_MAIN_TIP=PIN_SHA, STUB_APP_HEAD=PIN_SHA
-		)
+		result = self.run_prod(STUB_MAIN_TIP=PIN_SHA, STUB_APP_HEAD=PIN_SHA)
 		self.assertIn(self.RESTART, self.call_log())
 		self.assertTrue(self.lock_is_free(self.run_lock))
 		self.assertTrue(self.lock_is_free(self.outer_lock))
@@ -2725,24 +2965,26 @@ class DeployChainRunTests(_ScratchBench):
 
 	def test_a_prod_build_that_main_has_moved_past_stops_on_the_vm_with_nothing_run(self):
 		"""Main moved while the build waited for the deploy user's lock, or GitHub cannot be read:
-		the remote shell ends with exit 3 before the fetch, the backup or the restart."""
+		the remote shell ends with exit 3 before the fetch, the backup or the restart. The check is
+		the one a VM older than bench-run 2 gets; each refusal says which of the two it is."""
 		token = READ_TOKEN + "\n"
 		asked = [f"git ls-remote {APP_REPO_URL} refs/heads/main [bench lock free, deploy user lock held]"]
+		moved, unread = f"main has moved past {PIN_SHA} to {OTHER_SHA}", VM_TIP_UNREAD
 		# Main moved; GitHub unreadable; GitHub refusing the token; and no token sent at all, where
 		# the check ends before it asks (v1.880.0).
-		for stdin, tip, auth, called in (
-			(token, OTHER_SHA, None, asked),
-			(token, "", None, asked),
-			(token, PIN_SHA, _basic_auth("another-token"), asked),
-			("", PIN_SHA, None, []),
+		for stdin, tip, auth, called, said in (
+			(token, OTHER_SHA, None, asked, moved),
+			(token, "", None, asked, unread),
+			(token, PIN_SHA, _basic_auth("another-token"), asked, unread),
+			("", PIN_SHA, None, [], unread),
 		):
 			why = repr((stdin, tip, auth))
 			self.calls.unlink(missing_ok=True)
 			env = {"STUB_AUTH": auth} if auth else {}
-			result = self.run_chain(remote=self.prod_remote, stdin=stdin, STUB_MAIN_TIP=tip, **env)
+			result = self.run_chain(remote=self.checked_remote, stdin=stdin, STUB_MAIN_TIP=tip, **env)
 			self.assertEqual(result.returncode, 3, why)
-			self.assertIn(PIN_REFUSAL, result.stderr, why)
-			self.assertIn(f"main has moved past {PIN_SHA}", result.stderr, why)
+			self.assertIn(said, result.stderr, why)
+			self.assertEqual(PIN_REFUSAL in result.stderr, said == moved, why)
 			self.assertEqual(self.call_log(), called, why)
 			self.assertEqual(self.runs(), [], why)
 			self.assertTrue(self.lock_is_free(self.run_lock), why)
@@ -2903,6 +3145,9 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 		self.write_bench_run(wait)
 		return super().run_chain(wait, remote, stdin, **env)
 
+	def vm_checks_main(self):
+		return int(self.installed_version or _bench_run_version()) < 2
+
 	def test_a_root_shell_still_allowed_is_warned_about_and_the_deploy_goes_on(self):
 		quiet = self.run_chain()
 		self.assertEqual(quiet.returncode, 0, quiet.stderr)
@@ -2943,17 +3188,13 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 	# --- A prod build on bench-run 2: exactly its own commit (v1.878.0) ---------------------------
 
 	def test_a_prod_build_for_the_tip_of_main_deploys(self):
-		"""On bench-run 2 the VM's check is followed by bench-run's own, after its fetch and under the
-		bench's lock. The script comes out of the commit itself, and the reset names the commit, never
-		FETCH_HEAD, which any later fetch in the checkout would rewrite. The check after the restart
-		(v1.877.0's backstop) then finds the bench on that commit."""
-		result = self.run_chain(
-			remote=self.prod_remote,
-			stdin=READ_TOKEN + "\n",
-			STUB_MAIN_TIP=PIN_SHA,
-			STUB_APP_HEAD=PIN_SHA,
-			**self.one_site(),
-		)
+		"""On bench-run 2 the check of main is bench-run's own, after its fetch and under the bench's
+		lock; the VM makes none before it and is sent no token (v1.880.0). The script comes out of the
+		commit itself, and the reset names the commit, never FETCH_HEAD, which any later fetch in the
+		checkout would rewrite. The check after the restart (v1.877.0's backstop) then finds the bench
+		on that commit."""
+		self.assertFalse(self.vm_checks_main())
+		result = self.run_prod(STUB_MAIN_TIP=PIN_SHA, STUB_APP_HEAD=PIN_SHA, **self.one_site())
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertIn(f"bench-run {_bench_run_version()}: deploy", result.stderr)
 		self.assertIn(
@@ -2967,7 +3208,6 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 		self.assertEqual(
 			calls[: calls.index(self.RESTART) + 1],
 			[
-				f"git ls-remote {APP_REPO_URL} refs/heads/main [bench lock free, deploy user lock held]",
 				f"{app} fetch upstream main {self.BOTH}",
 				f"{app} rev-parse --verify --quiet FETCH_HEAD^{{commit}} {self.BOTH}",
 				f"{app} checkout {PIN_SHA} -- infra/bench_update.sh {self.BOTH}",
@@ -3001,9 +3241,7 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 		app = "git -C apps/erpnext_enhancements"
 		for fetched, shown in ((OTHER_SHA, OTHER_SHA), ("", "a commit that could not be read")):
 			self.calls.unlink(missing_ok=True)
-			result = self.run_chain(
-				remote=self.prod_remote, stdin=READ_TOKEN + "\n", STUB_MAIN_TIP=PIN_SHA, STUB_FETCHED=fetched
-			)
+			result = self.run_prod(STUB_MAIN_TIP=PIN_SHA, STUB_FETCHED=fetched)
 			self.assertEqual(result.returncode, 3, result.stderr)
 			self.assertIn(f"bench-run: main is at {shown}, not {PIN_SHA}", result.stderr)
 			self.assertIn(PIN_REFUSAL, result.stderr)
@@ -3011,7 +3249,6 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 			self.assertEqual(
 				self.call_log(),
 				[
-					f"git ls-remote {APP_REPO_URL} refs/heads/main [bench lock free, deploy user lock held]",
 					f"{app} fetch upstream main {self.BOTH}",
 					f"{app} rev-parse --verify --quiet FETCH_HEAD^{{commit}} {self.BOTH}",
 				],
@@ -3025,15 +3262,15 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 		"""Version 1's sudoers allows `deploy` alone, so the commit is not sent: the deploy is the one
 		v1.877.0 made, guarded by the two checks of main, and the build log says the gap is open."""
 		self.installed_version = "1"
-		result = self.run_chain(
-			remote=self.prod_remote,
-			stdin=READ_TOKEN + "\n",
-			STUB_MAIN_TIP=PIN_SHA,
-			STUB_APP_HEAD=PIN_SHA,
-			**self.one_site(),
-		)
+		self.assertTrue(self.vm_checks_main())
+		result = self.run_prod(STUB_MAIN_TIP=PIN_SHA, STUB_APP_HEAD=PIN_SHA, **self.one_site())
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertIn("bench-run 1: deploy", result.stderr)
+		# The VM's own check ran first, with the token the build sent it.
+		self.assertEqual(
+			self.call_log()[0],
+			f"git ls-remote {APP_REPO_URL} refs/heads/main [bench lock free, deploy user lock held]",
+		)
 		self.assertIn(
 			"NOTE: bench-run on this VM does not declare version 2 or later, so this deploy sends it no commit",
 			result.stderr,

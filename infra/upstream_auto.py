@@ -676,7 +676,22 @@ def _check_watched(git, app, old, new, path, entries, flags, notes):
 		)
 
 
-def main_tip(runner: Runner, *, project: str = "", region: str = "") -> str:
+class _TipStepFailed(Exception):
+	"""main_tip's way out of a failed step: which step, and why, in words safe for the build log."""
+
+	def __init__(self, step: str, why: str):
+		super().__init__(step, why)
+		self.step, self.why = step, why
+
+
+def _failure(exc: BaseException) -> str:
+	"""An exception as main_tip logs it: its type, and an HTTP status where it has one. Never its text,
+	which for some exceptions quotes what the command or the server said."""
+	code = getattr(exc, "code", None)
+	return f"raised {type(exc).__name__}" + (f" (HTTP {code})" if isinstance(code, int) else "")
+
+
+def main_tip(runner: Runner, *, project: str = "", region: str = "", say=None) -> str:
 	"""The commit at the tip of this repository's main branch, read from GitHub, or "" when it cannot
 	be read. A build whose $COMMIT_SHA is blank holds prod to this instead (Orchestrator._build_commit).
 
@@ -692,40 +707,61 @@ def main_tip(runner: Runner, *, project: str = "", region: str = "") -> str:
 	"", and there is no anonymous read to fall back on: a fallback would hide a credential that had
 	stopped working until the day the repository went private. It reads one ref with a short timeout
 	and keeps only a line that is exactly a commit and that ref: git's warnings share the output
-	(Runner merges stderr in)."""
-	if not (project and region):
-		return ""
+	(Runner merges stderr in).
+
+	When it gives up it tells `say` which step failed (v1.880.0), so that a token path that has broken
+	is found from the build log rather than guessed at. The line holds the step's name and an exit code
+	or an exception's type, never a command's output or an exception's text: the access token step's
+	output is the token itself, and one rule for every step keeps that from changing by accident."""
 	try:
-		code, out = runner.run(
-			[
-				"gcloud",
-				"builds",
-				"triggers",
-				"describe",
-				UPSTREAM_TRIGGER,
-				f"--project={project}",
-				f"--region={region}",
-				"--format=value(sourceToBuild.repository)",
-			],
-			timeout=60,
-			echo=False,
-		)
-		repository = _last_matching_line(out, REPOSITORY_RE) if code == 0 else ""
+		if not (project and region):
+			raise _TipStepFailed("naming this build's trigger", "needs the project and the region, and one is blank")
+
+		def run(step: str, args: list[str], **extra) -> str:
+			try:
+				code, out = runner.run(args, timeout=60, echo=False, **extra)
+			except Exception as exc:
+				raise _TipStepFailed(step, _failure(exc)) from None
+			if code != 0:
+				raise _TipStepFailed(step, f"exited {code}")
+			return out
+
+		step = f"reading the repository the {UPSTREAM_TRIGGER} trigger builds (gcloud builds triggers describe)"
+		describe = [
+			"gcloud",
+			"builds",
+			"triggers",
+			"describe",
+			UPSTREAM_TRIGGER,
+			f"--project={project}",
+			f"--region={region}",
+			"--format=value(sourceToBuild.repository)",
+		]
+		repository = _last_matching_line(run(step, describe), REPOSITORY_RE)
 		if not repository:
-			return ""
-		code, out = runner.run(["gcloud", "auth", "print-access-token"], timeout=60, echo=False)
-		access = _last_matching_line(out, TOKEN_RE) if code == 0 else ""
+			raise _TipStepFailed(step, "printed no repository of the Cloud Build GitHub connection")
+		step = "asking gcloud for this build's access token (gcloud auth print-access-token)"
+		access = _last_matching_line(run(step, ["gcloud", "auth", "print-access-token"]), TOKEN_RE)
 		if not access:
-			return ""
-		answer = json.loads(runner.http_post(READ_TOKEN_URL.format(repository=repository), bearer=access))
+			raise _TipStepFailed(step, "printed nothing shaped like a token")
+		step = "asking the Cloud Build GitHub connection for a read token (accessReadToken)"
+		try:
+			answer = runner.http_post(READ_TOKEN_URL.format(repository=repository), bearer=access)
+		except Exception as exc:
+			raise _TipStepFailed(step, _failure(exc)) from None
+		step = "reading the read token out of the connection's answer"
+		try:
+			answer = json.loads(answer)
+		except Exception as exc:
+			raise _TipStepFailed(step, _failure(exc)) from None
 		token = answer.get("token") if isinstance(answer, dict) else None
 		if not isinstance(token, str) or not TOKEN_RE.match(token):
-			return ""
+			raise _TipStepFailed(step, "found no token of the expected shape in it")
 		basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-		code, out = runner.run(
+		step = "reading main from GitHub with the read token (git ls-remote)"
+		out = run(
+			step,
 			["git", "ls-remote", APP_REPO, "refs/heads/main"],
-			timeout=60,
-			echo=False,
 			env={
 				"GIT_TERMINAL_PROMPT": "0",
 				"GIT_CONFIG_COUNT": "1",
@@ -733,17 +769,16 @@ def main_tip(runner: Runner, *, project: str = "", region: str = "") -> str:
 				"GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
 			},
 		)
-	except Exception:
-		# A refused or garbled answer at any step (urllib's errors, JSON, a missing program) means the
-		# tip cannot be read, which the caller turns into ATTENTION; nothing is hidden by catching it.
+		for line in out.splitlines():
+			commit, _, ref = line.strip().partition("\t")
+			if ref == "refs/heads/main" and COMMIT_RE.match(commit.lower()):
+				return commit.lower()
+		raise _TipStepFailed(step, "printed no line for refs/heads/main")
+	except _TipStepFailed as failed:
+		# The caller turns "" into ATTENTION; this line says where the read stopped.
+		if say is not None:
+			say(f"main's tip could not be read from GitHub: {failed.step} {failed.why}")
 		return ""
-	if code != 0:
-		return ""
-	for line in out.splitlines():
-		commit, _, ref = line.strip().partition("\t")
-		if ref == "refs/heads/main" and COMMIT_RE.match(commit.lower()):
-			return commit.lower()
-	return ""
 
 
 def _last_matching_line(out: str, pattern: re.Pattern) -> str:
@@ -1907,7 +1942,9 @@ class Orchestrator:
 			if COMMIT_RE.match(self.config.commit):
 				self._commit = (self.config.commit, "the build's COMMIT_SHA")
 			else:
-				tip = main_tip(self.runner, project=self.config.project, region=self.config.region)
+				tip = main_tip(
+					self.runner, project=self.config.project, region=self.config.region, say=self.say
+				)
 				self._commit = (
 					(tip, "COMMIT_SHA is blank, so main's tip, read from GitHub")
 					if tip

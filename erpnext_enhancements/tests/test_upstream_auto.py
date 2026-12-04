@@ -968,6 +968,8 @@ class RunTests(unittest.TestCase):
 		def _answer(self, step):
 			if self.answers[step] == "raise":
 				raise OSError(f"{step} failed")
+			if isinstance(self.answers[step], BaseException):
+				raise self.answers[step]
 			return self.answers[step]
 
 		def run(self, args, **kw):
@@ -985,8 +987,10 @@ class RunTests(unittest.TestCase):
 			return self._answer("read")
 
 	def _tip(self, **answers):
+		"""(main_tip's answer, the runner); what main_tip told `say` is in runner.said."""
 		runner = self.TipAnswers(**answers)
-		return u.main_tip(runner, project="p", region="us-east1"), runner
+		runner.said = []
+		return u.main_tip(runner, project="p", region="us-east1", say=runner.said.append), runner
 
 	def test_main_tip_keeps_only_the_line_for_main(self):
 		tip = APP_HEAD.upper()
@@ -1043,31 +1047,97 @@ class RunTests(unittest.TestCase):
 				self.assertFalse(any(secret in a for a in args), (secret, args))
 
 	def test_main_tip_gives_up_at_any_failed_step_and_never_reads_anonymously(self):
+		"""Each refusal names its step in the build log (v1.880.0), with an exit code or an exception's
+		type: a broken token path is then found from the log, not guessed at."""
+		describe = (
+			"reading the repository the app-upstream-auto trigger builds (gcloud builds triggers describe)"
+		)
+		access = "asking gcloud for this build's access token (gcloud auth print-access-token)"
+		post = "asking the Cloud Build GitHub connection for a read token (accessReadToken)"
+		answer = "reading the read token out of the connection's answer"
+		forbidden = urllib.error.HTTPError(u.READ_TOKEN_URL, 403, "Forbidden", None, None)
 		cases = {
-			"trigger unreadable": {
-				"repository": (1, "ERROR: (gcloud.builds.triggers.describe) PERMISSION_DENIED\n")
-			},
-			"trigger names no repository": {"repository": (0, "\n")},
-			"trigger names something else": {"repository": (0, "infra-repo\n")},
-			"gcloud missing": {"repository": "raise"},
-			"no access token": {"access": (1, "ERROR: (gcloud.auth.print-access-token) no credentials\n")},
-			"access token with a space": {"access": (0, "not a token\n")},
-			"read token refused": {"read": "raise"},
-			"read token answer not JSON": {"read": "<html>"},
-			"read token answer without a token": {"read": json.dumps({"error": {"code": 403}})},
-			"read token answer a list": {"read": json.dumps(["x"])},
-			"read token with a quote": {"read": json.dumps({"token": 'a"b'})},
+			"trigger unreadable": (
+				{"repository": (1, "ERROR: (gcloud.builds.triggers.describe) PERMISSION_DENIED\n")},
+				f"{describe} exited 1",
+			),
+			"trigger names no repository": (
+				{"repository": (0, "\n")},
+				f"{describe} printed no repository of the Cloud Build GitHub connection",
+			),
+			"trigger names something else": (
+				{"repository": (0, "infra-repo\n")},
+				f"{describe} printed no repository of the Cloud Build GitHub connection",
+			),
+			"gcloud missing": ({"repository": "raise"}, f"{describe} raised OSError"),
+			"no access token": (
+				{"access": (1, "ERROR: (gcloud.auth.print-access-token) no credentials\n")},
+				f"{access} exited 1",
+			),
+			"access token with a space": (
+				{"access": (0, "not a token\n")},
+				f"{access} printed nothing shaped like a token",
+			),
+			"read token unreachable": ({"read": "raise"}, f"{post} raised OSError"),
+			"read token refused": ({"read": forbidden}, f"{post} raised HTTPError (HTTP 403)"),
+			"read token answer not JSON": ({"read": "<html>"}, f"{answer} raised JSONDecodeError"),
+			"read token answer without a token": (
+				{"read": json.dumps({"error": {"code": 403}})},
+				f"{answer} found no token of the expected shape in it",
+			),
+			"read token answer a list": (
+				{"read": json.dumps(["x"])},
+				f"{answer} found no token of the expected shape in it",
+			),
+			"read token with a quote": (
+				{"read": json.dumps({"token": 'a"b'})},
+				f"{answer} found no token of the expected shape in it",
+			),
 		}
-		for name, answers in cases.items():
+		for name, (answers, step) in cases.items():
 			with self.subTest(name):
 				got, runner = self._tip(**answers)
 				self.assertEqual(got, "")
 				self.assertFalse([c for c in runner.calls if c[0][:2] == ["git", "ls-remote"]], runner.calls)
+				self.assertEqual(runner.said, [f"main's tip could not be read from GitHub: {step}"])
+				for secret in (TIP_ACCESS, TIP_READ, 'a"b', "not a token", "PERMISSION_DENIED", "Forbidden"):
+					self.assertNotIn(secret, runner.said[0], name)
+		# GitHub itself refusing, or answering without main, is the last step's failure.
+		ls_remote = "reading main from GitHub with the read token (git ls-remote)"
+		for answer, why in (
+			((128, "remote: Repository not found.\nfatal: repository not found\n"), "exited 128"),
+			((0, f"{OTHER_HEAD}\trefs/heads/mainline\n"), "printed no line for refs/heads/main"),
+			("raise", "raised OSError"),
+		):
+			with self.subTest(ls_remote=answer):
+				got, runner = self._tip(ls_remote=answer)
+				self.assertEqual(got, "")
+				self.assertEqual(
+					runner.said, [f"main's tip could not be read from GitHub: {ls_remote} {why}"]
+				)
 		# Without a project and a region it cannot name the trigger, so it asks nothing at all.
 		for project, region in (("", "us-east1"), ("p", ""), ("", "")):
-			runner = self.TipAnswers()
-			self.assertEqual(u.main_tip(runner, project=project, region=region), "")
+			runner, said = self.TipAnswers(), []
+			self.assertEqual(u.main_tip(runner, project=project, region=region, say=said.append), "")
 			self.assertEqual(runner.calls, [])
+			self.assertEqual(
+				said,
+				[
+					"main's tip could not be read from GitHub: naming this build's trigger needs the project "
+					"and the region, and one is blank"
+				],
+			)
+		# Nobody to tell is no reason to fail.
+		self.assertEqual(u.main_tip(self.TipAnswers(read="raise"), project="p", region="us-east1"), "")
+
+	def test_a_tip_it_cannot_read_names_the_failed_step_in_the_runs_log(self):
+		code, last, runner = self.go(commit="", tip_read="raise")
+		self.assertTrue(last.startswith("UPSTREAM-AUTO: ATTENTION"), last)
+		self.assertIn(
+			"main's tip could not be read from GitHub: asking the Cloud Build GitHub connection for a read "
+			"token (accessReadToken) raised URLError",
+			runner.output,
+		)
 
 	def test_the_runner_hands_extra_environment_to_the_command_only(self):
 		code, out = u.Runner().run(

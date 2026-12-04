@@ -69,8 +69,10 @@ permissions:
 # Actions minutes are free; a private one's are billed past the plan's included amount
 # (infra/docs/private-repo.md has the figures and the owner's billing choice). The small jobs run on
 # `ubuntu-slim`, the one-vCPU runner billed at a third of the two-core one, which caps a job at
-# 15 minutes: lint, eslint, undefined-names and version-sync each finish in one or two, and so does
-# the secret scan's PR range. Two jobs stay on `ubuntu-latest` because the cap would cancel them:
+# 15 minutes: lint, eslint, undefined-names and version-sync each finish in a minute or less, and
+# the secret scan's PR range in two to three (125 to 189 seconds on v1.880.0's own runs: about a
+# minute of scanning, the rest the full-history checkout and Python's setup). Two jobs stay on
+# `ubuntu-latest` because the cap would cancel them:
 # the unit tests (6.5-7.5 minutes of steps and GitHub's closing lag, timeout 20) and the secret
 # scan's full walk on main and nightly (17 minutes after a rule change, timeout 60). The concurrency
 # rules above are unchanged: cancel superseded PR runs, never a run on main.
@@ -5737,7 +5739,9 @@ jobs:
   # ---------------------------------------------------------------------------
   secret-scan:
     name: ${{ github.event_name == 'pull_request' && 'No committed secrets (PR range)' || 'No committed secrets (full history)' }}
-    # The PR range scans in seconds, inside ubuntu-slim's 15-minute cap; the full walk does not.
+    # The PR range job takes two to three minutes on ubuntu-slim (125 to 189 seconds on v1.880.0's
+    # runs), well inside that runner's 15-minute cap; the full walk does not fit it. The 60 minutes
+    # below are for the full walk alone: on ubuntu-slim the runner's own cap ends a job first.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-slim' || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
