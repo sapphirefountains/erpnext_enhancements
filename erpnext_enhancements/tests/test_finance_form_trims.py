@@ -30,9 +30,14 @@ kinds of hide dangerous, and this suite fails the build on each:
   for one). A fixture with the same name would take that record over, and the settings checkbox
   would stop working.
 
-The required, mandatory, default, fetch and layout facts come from a snapshot of ERPNext 16.61.0's
-doctype JSON in ``tests/data/finance_form_fields_v16_61.json``, the release prod ran on 2026-12-03
-(frappe 16.61.0 too, whose field ordering ``form_layout`` copies). A hide that
+One setter here is not a hide. A new Payment Entry opens with no type (v1.876.3): frappe gives a
+Select field with no default its first option, ERPNext lists Receive first, and so every new entry
+was a receipt unless someone changed it. The fixtures give ``payment_type`` a blank first option
+and keep it required, and ``payment_type_problems`` fails the build if either is undone.
+
+The required, mandatory, default, fetch, layout and Select-option facts come from a snapshot of
+ERPNext 16.61.0's doctype JSON in ``tests/data/finance_form_fields_v16_61.json``, the release prod
+ran on 2026-12-03 (frappe 16.61.0 too, whose field ordering ``form_layout`` copies). A hide that
 names a field missing from the snapshot also fails: either a typo, which hides nothing, or a field
 an upgrade added, whose rules should be read before it is hidden. After an ERPNext upgrade,
 regenerate the snapshot from the new tag's JSON.
@@ -395,6 +400,36 @@ def required_fields(standard, custom_rows, setters):
 	return required
 
 
+def payment_type_problems(setters, standard):
+	"""``[problem]`` if a new Payment Entry could get a type nobody picked (v1.876.3).
+
+	frappe fills a Select field that has no default with its first option: ``get_static_default_value``
+	for ``frappe.new_doc`` and so for an API insert and Data Import, and the same rule in the Desk
+	form. ERPNext lists Receive first, so every new entry was a receipt unless someone changed it.
+	The fixtures give ``payment_type`` a blank first option, and ``reqd`` then refuses an entry with
+	no type. ``setters`` are the Payment Entry fixture rows; ``standard`` is its snapshot entry.
+	"""
+	mine = {row["property"]: row for row in setters if row["field_name"] == "payment_type"}
+	if "options" not in mine:
+		return ["no options setter: frappe makes ERPNext's first option, Receive, the type"]
+	problems = []
+	lines = str(mine["options"].get("value") or "").split("\n")
+	erpnext = standard["select_options"]["payment_type"].split("\n")
+	if lines[0] != "":
+		problems.append(f"the first option is {lines[0]!r}, not blank: frappe makes it the type")
+	if lines[1:] != erpnext:
+		problems.append(f"the options after the blank are {lines[1:]}, not ERPNext's {erpnext}")
+	if "default" in mine and mine["default"].get("value") not in (None, ""):
+		problems.append("a default setter picks the type again")
+	if "reqd" in mine and str(mine["reqd"].get("value")) != "1":
+		problems.append("reqd is switched off: an entry with no type would save")
+	if "hidden" in mine and str(mine["hidden"].get("value")) == "1":
+		problems.append("the type is hidden: nobody could pick one")
+	if "payment_type" not in standard["required_without_default"]:
+		problems.append("ERPNext no longer requires payment_type without a default: reread its rules")
+	return problems
+
+
 def app_sources():
 	"""``(relative path, text)`` for this app's own Python and JavaScript, tests and fixtures excluded."""
 	for path in sorted(APP.rglob("*")):
@@ -648,6 +683,31 @@ class TestFinanceFormTrims(unittest.TestCase):
 		_o, _t, required = self.form("Purchase Invoice Item")
 		self.assertIn("item_code", required)
 		self.assertIn("item_name", required["item_code"])
+
+	def test_a_new_payment_entry_has_no_type_until_one_is_picked(self):
+		"""The type opens blank and stays required, so nobody records a receipt by not choosing."""
+		mine = [row for row in self.setters if row["doc_type"] == "Payment Entry"]
+		self.assertEqual(payment_type_problems(mine, self.snapshot["Payment Entry"]), [])
+
+	def test_the_type_check_sees_each_way_back_to_receive(self):
+		"""Canaries, with made-up records: each would give a new entry a type, or let it save blank."""
+		standard = self.snapshot["Payment Entry"]
+		blank = {
+			"field_name": "payment_type",
+			"property": "options",
+			"value": "\nReceive\nPay\nInternal Transfer",
+		}
+		self.assertEqual(payment_type_problems([blank], standard), [])
+		self.assertNotEqual(payment_type_problems([], standard), [])
+		cases = {
+			"ERPNext's own options": [{**blank, "value": standard["select_options"]["payment_type"]}],
+			"an option dropped": [{**blank, "value": "\nReceive\nPay"}],
+			"a default": [blank, {"field_name": "payment_type", "property": "default", "value": "Receive"}],
+			"reqd off": [blank, {"field_name": "payment_type", "property": "reqd", "value": "0"}],
+			"hidden": [blank, {"field_name": "payment_type", "property": "hidden", "value": "1"}],
+		}
+		for case, setters in cases.items():
+			self.assertNotEqual(payment_type_problems(setters, standard), [], case)
 
 	def test_no_app_owned_custom_field_is_hidden(self):
 		owned = app_custom_fields()

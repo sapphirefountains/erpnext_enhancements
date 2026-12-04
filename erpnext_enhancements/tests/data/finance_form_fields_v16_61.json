@@ -259,7 +259,13 @@
    "company",
    "naming_series",
    "posting_date"
-  ]
+  ],
+  "select_options": {
+   "is_opening": "No\nYes",
+   "naming_series": "ACC-JV-.YYYY.-",
+   "voucher_type": "Journal Entry\nInter Company Journal Entry\nBank Entry\nCash Entry\nCredit Card Entry\nDebit Note\nCredit Note\nContra Entry\nExcise Entry\nWrite Off Entry\nOpening Entry\nDepreciation Entry\nAsset Disposal\nPeriodic Accounting Entry\nExchange Rate Revaluation\nExchange Gain Or Loss\nDeferred Revenue\nDeferred Expense",
+   "write_off_based_on": "Accounts Receivable\nAccounts Payable"
+  }
  },
  "Journal Entry Account": {
   "break_depends_on": {},
@@ -373,7 +379,11 @@
   "mandatory_depends_on": {},
   "required_without_default": [
    "account"
-  ]
+  ],
+  "select_options": {
+   "is_advance": "No\nYes",
+   "reference_type": "\nSales Invoice\nPurchase Invoice\nJournal Entry\nSales Order\nPurchase Order\nExpense Claim\nAsset\nLoan\nPayroll Entry\nEmployee Advance\nExchange Rate Revaluation\nInvoice Discounting\nFees\nFull and Final Statement\nPayment Entry\nBank Transaction"
+  }
  },
  "Payment Entry": {
   "break_depends_on": {
@@ -705,7 +715,14 @@
    "received_amount",
    "source_exchange_rate",
    "target_exchange_rate"
-  ]
+  ],
+  "select_options": {
+   "is_opening": "No\nYes",
+   "naming_series": "ACC-PAY-.YYYY.-",
+   "payment_order_status": "Initiated\nPayment Ordered",
+   "payment_type": "Receive\nPay\nInternal Transfer",
+   "status": "\nDraft\nSubmitted\nCancelled"
+  }
  },
  "Payment Entry Reference": {
   "break_depends_on": {},
@@ -784,7 +801,8 @@
   "required_without_default": [
    "reference_doctype",
    "reference_name"
-  ]
+  ],
+  "select_options": {}
  },
  "Purchase Invoice": {
   "break_depends_on": {
@@ -1440,7 +1458,13 @@
    "items",
    "naming_series",
    "supplier"
-  ]
+  ],
+  "select_options": {
+   "apply_discount_on": "\nGrand Total\nNet Total",
+   "is_opening": "No\nYes",
+   "naming_series": "ACC-PINV-.YYYY.-\nACC-PINV-RET-.YYYY.-",
+   "status": "\nDraft\nReturn\nDebit Note Issued\nSubmitted\nPaid\nPartly Paid\nUnpaid\nOverdue\nCancelled\nInternal Transfer"
+  }
  },
  "Purchase Invoice Item": {
   "break_depends_on": {
@@ -1832,7 +1856,10 @@
    "rate",
    "stock_qty",
    "uom"
-  ]
+  ],
+  "select_options": {
+   "margin_type": "\nPercentage\nAmount"
+  }
  },
  "Sales Invoice": {
   "break_depends_on": {
@@ -2609,7 +2636,13 @@
    "plc_conversion_rate",
    "price_list_currency",
    "selling_price_list"
-  ]
+  ],
+  "select_options": {
+   "apply_discount_on": "\nGrand Total\nNet Total",
+   "is_opening": "No\nYes",
+   "naming_series": "ACC-SINV-.YYYY.-\nACC-SINV-RET-.YYYY.-",
+   "status": "\nDraft\nReturn\nCredit Note Issued\nSubmitted\nPaid\nPartly Paid\nUnpaid\nUnpaid and Discounted\nPartly Paid and Discounted\nOverdue and Discounted\nOverdue\nCancelled\nInternal Transfer"
+  }
  },
  "Sales Invoice Item": {
   "break_depends_on": {
@@ -3011,7 +3044,10 @@
    "item_name",
    "rate",
    "uom"
-  ]
+  ],
+  "select_options": {
+   "margin_type": "\nPercentage\nAmount"
+  }
  },
- "_source": "erpnext v16.61.0 doctype JSON (prod runs frappe and erpnext 16.61.0 on 2026-12-03). field_order is the standard order; fieldtypes, break_depends_on, defaults and fetch_from feed the layout and required-field checks."
+ "_source": "erpnext v16.61.0 doctype JSON (prod runs frappe and erpnext 16.61.0 on 2026-12-03). field_order is the standard order; fieldtypes, break_depends_on, defaults and fetch_from feed the layout and required-field checks; select_options is each Select field's options as ERPNext ships them."
 }
