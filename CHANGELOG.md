@@ -7,6 +7,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.879.0] - 2026-12-04
+
+Readying the repository to go private on December 10 or later. A private repository answers
+"Repository not found" to every read without a credential, so each anonymous reader would fail on
+the day of the flip. The inventory, the owner's steps in order and the rollback are in the new
+runbook, [`infra/docs/private-repo.md`](infra/docs/private-repo.md). Built on the prod approval
+gate (v1.877.0) and lands beside bench-run 2 (v1.878.0); not to merge before December 10.
+
+### Changed
+
+- **The prod pin reads `main` with a read token, so it keeps working once the repository is
+  private** (`infra/cloudbuild-deploy.yaml`). Both of v1.877.0's checks of `main`'s tip used an
+  anonymous `git ls-remote`, which a private repository refuses, and a refused read is a refusal:
+  every approved prod build would have stopped with "could not read the tip of main". The build now
+  asks the Cloud Build GitHub connection for a read token for its own trigger's repository
+  (`POST .../repositories/<repo>:accessReadToken`, the repository taken from
+  `gcloud builds triggers describe "$TRIGGER_NAME"`). There is no `gcloud` command for that call in
+  SDK 594, so the build calls the API with `curl`. The trigger's account,
+  `sa-terraform-provisioner`, holds `roles/cloudbuild.admin`, which carries
+  `cloudbuild.repositories.accessReadToken`, so no IAM change was needed.
+  - **No token is ever an argument of a program,** so neither shows in the build log, in a process
+    list or in an error message. `curl` reads the OAuth header from standard input
+    (`--config -`). git gets the read token as an extra header through
+    `GIT_CONFIG_COUNT`/`KEY_0`/`VALUE_0`, which are environment. The header is built with the
+    shell's own `printf`.
+  - **The VM's second check gets the same token on the ssh session's standard input,** a single
+    line a TEST build does not send. The deploy user's shell `read`s it after taking the deploy
+    lock, uses it for its one `ls-remote` and `unset`s it before anything else runs. It is never a
+    word of the ssh command.
+  - **A token that cannot be had or is refused is a refusal with nothing changed,** never a
+    fall-back to an anonymous read. So a prod deploy that pins while the repository is still public
+    has proved the token path. Until the shared apply turns the gate on, `_TARGET` is blank, no
+    token is minted, and prod deploys as before.
+- **CI's small jobs run on `ubuntu-slim`** (`.github/workflows/ci.yml`). A private repository's
+  Actions minutes are billed past the plan's included amount, and GitHub stops the runs there when
+  no payment method or budget is set. `ubuntu-slim` is a one-vCPU runner billed at a third of the
+  two-core rate, with a 15-minute cap on each job. Lint, eslint, undefined-names, version-sync and
+  the secret scan's PR range each take a minute or two, so they moved. Two jobs stay on
+  `ubuntu-latest` because the cap would cancel them: the unit tests (6.5 to 7.5 minutes of steps
+  plus GitHub's closing lag) and the secret scan's full walk (17 minutes after a rule change). The
+  concurrency rules are unchanged: superseded PR runs are canceled, a run on main never is.
+  Estimated from the last two weeks of runs: about $64 a month at a busy week's rate before, about
+  $47.50 after ($43 and $31 on the two-week average).
+
+### Added
+
+- **[`infra/docs/private-repo.md`](infra/docs/private-repo.md), "Making the repo private".** It
+  covers:
+  - every reader of the repository, with what each needs once it is private;
+  - why the VMs fetch with a read-only deploy key each rather than a token from the deploy build.
+    `bench-run` drops its environment and the deploy user's sudo reaches nothing else, and the
+    automatic upstream job and people's own updates fetch too, with no token to pass;
+  - installing a key as `frappe`, with GitHub's host keys pinned by fingerprint, and replacing
+    prod's copied key after a TEST rebuild;
+  - Actions billing figures;
+  - the owner's six steps in order, with the rollback (flip back to public) and the one-way effects:
+    stars and watchers are erased, outside forks stay public, and secret scanning becomes a paid
+    add-on.
+
+  Linked from `infra/README.md`, `infra/WORKFLOW.md` (approvers' `ls-remote` needs a sign-in once
+  private), `infra/docs/test-environment.md` step 9, `README.md` (secret scanning, which is on as
+  of today, not off) and a new `CLAUDE.md` gotcha.
+- **Tests that run both halves of the pin with the token**
+  (`tests/test_pre_migrate_backup.py`). Stand-ins for git, gcloud and curl answer the way a private
+  repository and the Cloud Build API do. Wrappers log the arguments of every program either half
+  runs, `printf` included, and the tests fail if a token or the header shows up in any of them. The
+  new `VmPinTests` runs the VM's check exactly as the deploy user's shell receives it, under `sh`
+  and `bash`: with the right token, a moved `main`, no token and a refused one. The real-remote
+  `DeployChainRunTests` now feed prod runs the token on standard input.
+
+### Not changed
+
+- **`bench-run`, the sudoers file and the VM's fetch.** They name the remote `upstream`, and its URL
+  lives in `frappe`'s git config, so installing the deploy key changes no file in this repository.
+  bench-run 2's PR (v1.878.0) covers `deploy-sudo.md`'s "Get the files" step, whose
+  `raw.githubusercontent.com` fetch answers 404 once the repository is private.
+
 ## [1.877.0] - 2026-12-04
 
 ### Added

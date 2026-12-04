@@ -482,6 +482,11 @@ prod's sessions, OAuth bearer tokens, OAuth authorization codes and API keys, an
 the UAT is as meaningful as the first one. Once the lockdown is gone, a prod credential left on the
 copy would work against prod.
 
+**Replace the GitHub deploy key too.** The copy carries prod's `frappe` home, so it holds prod's
+read-only deploy key for this repository. Give TEST its own before lifting the lockdown, as in
+[`private-repo.md`](private-repo.md), "TEST rebuilt from prod's snapshots". Once the repository is
+private, TEST cannot fetch at all without one.
+
 Then look at what the copy tried to reach. Logs Explorer, last 24 hours, with
 `jsonPayload.connection.dest_ip` and `jsonPayload.connection.dest_port` added as summary fields:
 

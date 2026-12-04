@@ -326,6 +326,10 @@ that commit:
 git ls-remote https://github.com/sapphirefountains/erpnext_enhancements.git refs/heads/main
 ```
 
+Once the repository is private this needs your own GitHub sign-in (Git asks for it, or uses the one
+it has saved); `gh api repos/sapphirefountains/erpnext_enhancements/commits/main --jq .sha` gives the
+same answer ([`docs/private-repo.md`](docs/private-repo.md)).
+
 A prod build installs only its own commit (`$COMMIT_SHA`), and only while that commit is still the
 tip of `main`. An older build refuses before it touches the VM with "a newer commit is on main;
 approve the newest waiting build instead", followed by the SHORT_SHA to approve. It refuses again on

@@ -50,6 +50,24 @@
 # before the restart had run.
 # Runbook: infra/README.md, section 13.
 #
+# Reading GitHub once the repository is private (v1.879.0). Nothing here reads it anonymously:
+#   * the VM's fetch (bench-run's, or the chain's below) is the frappe user's `git fetch upstream
+#     main`, and frappe's own git config names that remote. Each VM's `upstream` is the SSH URL with
+#     a read-only deploy key of its own (core.sshCommand in the app checkout's .git/config), which a
+#     person installs as frappe; this file, bench-run and the sudoers rules do not change for it;
+#   * the prod pin's two reads of main's tip use a read token for this trigger's own repository,
+#     minted by the Cloud Build GitHub connection (POST .../repositories/<repo>:accessReadToken; the
+#     trigger's account holds roles/cloudbuild.admin, which carries cloudbuild.repositories.
+#     accessReadToken). git gets it as an extra header through GIT_CONFIG_COUNT/KEY/VALUE, which
+#     are environment, so the token is never a word on a command line, in the build log or in the
+#     ssh command. The build container uses it, then hands it to the VM as the one line of the ssh
+#     session's standard input; the deploy user's shell reads that line before anything else reads
+#     its input, uses it for its own check and unsets it. A TEST build mints none and sends nothing.
+# Either read failing is a refusal with nothing changed, never a fall-back to an anonymous read: a
+# prod deploy pinned while the repository is still public proves the token path works. The check
+# after the restart reads the bench, not GitHub, and needs neither.
+# Runbook: infra/docs/private-repo.md.
+#
 # A prod build installs only the commit that was approved (v1.877.0), once the shared terraform
 # apply has given the app-deploy-prod trigger its approval gate and _TARGET=prod (infra/cloud_build.tf).
 # Until that apply _TARGET is blank on both triggers, none of the pin below runs, and prod deploys
@@ -86,15 +104,33 @@ steps:
         # prod pin: begin
         APP_REPO=https://github.com/sapphirefountains/erpnext_enhancements.git
         PIN=""
+        GH_TOKEN=""
         if [ "$_TARGET" = "prod" ]; then
           PIN="$COMMIT_SHA"
           if [ "$${#PIN}" != 40 ] || ! printf '%s' "$$PIN" | grep -Eqx '[0-9a-f]{40}'; then
             echo "❌  this prod build names no full commit (COMMIT_SHA='$$PIN'), so it cannot be pinned; start it from the app-deploy-prod trigger. Nothing was changed."
             exit 1
           fi
-          TIP=$$(git ls-remote "$$APP_REPO" refs/heads/main | cut -c1-40)
+          # A read token for this trigger's own repository (see "Reading GitHub" above). printf is the
+          # shell's own, so neither token is ever an argument of a program; the response is never printed.
+          REPO_RES=$$(gcloud builds triggers describe "$TRIGGER_NAME" --region="$LOCATION" \
+            --format='value(repositoryEventConfig.repository)' 2>/dev/null) || REPO_RES=""
+          if [ -n "$$REPO_RES" ]; then
+            GH_TOKEN=$$(printf 'header = "Authorization: Bearer %s"\n' "$$(gcloud auth print-access-token)" |
+              curl -fsS -X POST -H 'Content-Type: application/json' -d '{}' --config - \
+                "https://cloudbuild.googleapis.com/v2/$$REPO_RES:accessReadToken" |
+              python3 -c 'import json, sys; print(json.load(sys.stdin).get("token") or "")' 2>/dev/null) || GH_TOKEN=""
+          fi
+          if [ -z "$$GH_TOKEN" ]; then
+            echo "❌  could not get a read token for this trigger's repository ('$$REPO_RES') from the Cloud Build GitHub connection, so the tip of main cannot be read. Nothing was changed; run app-deploy-prod again (infra/docs/private-repo.md)."
+            exit 1
+          fi
+          GH_AUTH=$$(printf 'x-access-token:%s' "$$GH_TOKEN" | base64 | tr -d '\n')
+          TIP=$$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $$GH_AUTH" git ls-remote "$$APP_REPO" refs/heads/main | cut -c1-40)
+          GH_AUTH=""
           if [ -z "$$TIP" ]; then
-            echo "❌  could not read the tip of main from $$APP_REPO, so this build cannot tell whether $$PIN is still the newest. Nothing was changed; run app-deploy-prod again."
+            echo "❌  could not read the tip of main from $$APP_REPO with the read token, so this build cannot tell whether $$PIN is still the newest. Nothing was changed; run app-deploy-prod again (infra/docs/private-repo.md)."
             exit 1
           fi
           if [ "$$TIP" != "$$PIN" ]; then
@@ -129,14 +165,19 @@ steps:
         fi
 
         echo "🚀 Deploying to $$VM"
-        gcloud compute ssh deploy@"$$VM" \
+        # A prod build's read token goes as the session's one line of standard input, for the VM's own
+        # check of main below; a TEST build sends nothing.
+        { if [ -n "$$PIN" ]; then printf '%s\n' "$$GH_TOKEN"; fi; } | gcloud compute ssh deploy@"$$VM" \
           --zone="$$ZONE" \
           --ssh-key-file=/root/.ssh/id_rsa \
           --tunnel-through-iap \
           --command="exec 9>>\$$HOME/.frappe-bench-deploy.lock && \
             flock --verbose -w 900 9 && \
-            if [ -n '$$PIN' ] && [ \"\$$(git ls-remote $$APP_REPO refs/heads/main | cut -c1-40)\" != '$$PIN' ]; then \
-            echo 'main has moved past $$PIN while this build waited for the deploy lock (or GitHub could not be read from the VM): a newer commit is on main; approve the newest waiting build instead (the one whose SHORT_SHA matches the tip of main). Nothing was changed.' >&2 && exit 3; fi && \
+            if [ -n '$$PIN' ] && ! { IFS= read -r T && \
+            A=\$$(printf 'x-access-token:%s' \"\$$T\" | base64 | tr -d '\n') && \
+            [ \"\$$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic \$$A\" git ls-remote $$APP_REPO refs/heads/main | cut -c1-40)\" = '$$PIN' ]; }; then \
+            echo 'main has moved past $$PIN while this build waited for the deploy lock (or GitHub could not be read from the VM with the read token this build sent): a newer commit is on main; approve the newest waiting build instead (the one whose SHORT_SHA matches the tip of main). Nothing was changed.' >&2 && exit 3; fi && \
+            unset T A && \
             if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then \
             if sudo -n -l /bin/bash >/dev/null 2>&1; then \
             echo 'WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && \
