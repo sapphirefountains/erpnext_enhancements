@@ -244,7 +244,9 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 			text = yaml.read_text(encoding="utf-8")
 			self.assertEqual(text.count(f"if [ -x {BENCH_RUN} ]; then"), times, yaml.name)
 			self.assertEqual(text.count(f"sudo -n -u frappe {BENCH_RUN} "), times, yaml.name)
-		self.assertIn(f"sudo -n -u frappe {BENCH_RUN} state 2>/dev/null | ", DEPLOY_YAML.read_text(encoding="utf-8"))
+		self.assertIn(
+			f"sudo -n -u frappe {BENCH_RUN} state 2>/dev/null | ", DEPLOY_YAML.read_text(encoding="utf-8")
+		)
 		for rule in _grants("deploy"):
 			if rule[0] == "frappe":
 				self.assertTrue(rule[1].startswith(f"{BENCH_RUN} "), rule)
@@ -273,7 +275,9 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 		for yaml in (DEPLOY_YAML, UPSTREAM_YAML):
 			joined = " ".join(yaml.read_text(encoding="utf-8").replace("\\\n", " ").split())
 			self.assertIn("sudo systemctl restart frappe-bench && ", joined, yaml.name)
-			self.assertTrue(_after_the_restart(joined, yaml == DEPLOY_YAML).startswith('exec 9>&-"'), yaml.name)
+			self.assertTrue(
+				_after_the_restart(joined, yaml == DEPLOY_YAML).startswith('exec 9>&-"'), yaml.name
+			)
 		self.assertIn("&& sudo systemctl restart frappe-bench && ", UPSTREAM_AUTO.read_text(encoding="utf-8"))
 		self.assertIn(f'default     = "{RESTART}"', VARIABLES_TF.read_text(encoding="utf-8"))
 		self.assertIn(("root", RESTART), _grants("deploy"))

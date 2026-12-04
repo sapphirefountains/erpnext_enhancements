@@ -174,8 +174,10 @@ steps:
             if [ -n '$$PIN' ]; then \
             if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then \
             NOW=\$$(sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run state 2>/dev/null | grep -Eo '\"app_commit\":\"[0-9a-f]{40}\"' | grep -Eo '[0-9a-f]{40}' | head -n 1) && \
+            if [ -z \"\$$NOW\" ]; then \
+            echo \"COULD NOT CHECK THE DEPLOYED COMMIT: bench-run state did not say which commit prod now runs, so it is not known whether that is $$PIN, the commit that was approved. Check prod against TEST now (infra/WORKFLOW.md, Approving a prod deploy).\" >&2 && exit 4; fi && \
             if [ \"\$$NOW\" != '$$PIN' ]; then \
-            echo \"DEPLOYED THE WRONG COMMIT: prod now runs '\$$NOW', not $$PIN, the commit that was approved. A commit merged while this build waited for the bench's lock, or the code did not move, or its commit could not be read. Check prod against TEST now (infra/WORKFLOW.md, Approving a prod deploy).\" >&2 && exit 4; fi && \
+            echo \"DEPLOYED THE WRONG COMMIT: prod now runs '\$$NOW', not $$PIN, the commit that was approved. A commit merged while this build waited for the bench's lock, or the code did not move. Check prod against TEST now (infra/WORKFLOW.md, Approving a prod deploy).\" >&2 && exit 4; fi && \
             echo 'prod now runs $$PIN, the commit that was approved' >&2; else \
             echo 'WARNING: there is no bench-run on this VM, so the commit prod now runs was not checked against $$PIN' >&2; fi; fi && \
             exec 9>&-"
@@ -188,8 +190,9 @@ timeout: '2100s'
 # 604800s (7 days) in the queue, up from Cloud Build's default of 3600s. queueTtl counts from the
 # build's creation, and the docs do not say whether time spent waiting for approval counts. If it does,
 # the default would expire (EXPIRED) every prod build approved more than an hour after its merge. No
-# maximum is documented. A TEST build starts at once, so it costs that nothing, and a value Cloud Build
-# refused would show on the first merge after this one, on TEST and prod alike, before the gate is on.
+# maximum is documented. A TEST build starts at once, so it costs that nothing. A push trigger reads
+# the pushed commit's own file, so a value Cloud Build refused would show on this change's own merge,
+# on TEST and prod alike, before the gate is on.
 queueTtl: '604800s'
 options:
   logging: CLOUD_LOGGING_ONLY

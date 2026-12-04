@@ -538,7 +538,14 @@ read counts as closed.
      - the offsite backup is running;
      - it is outside the update window (02:30-05:00 site time by default);
      - a bench unit (`frappe-bench.service`, and `frappe-bench-frappe-web.service` once the VM is
-       cut over) was restarted by a person or a deploy less than 30 minutes ago: it is left to settle.
+       cut over) was restarted by a person or a deploy less than 30 minutes ago: it is left to settle;
+     - prod does not run this build's commit of `erpnext_enhancements` (v1.877.0): a merge is waiting
+       for its prod approval, and the pre-flight reads `main`'s fixtures and hooks, not prod's. The
+       build's commit is its `$COMMIT_SHA`, or `main`'s tip read from GitHub when that is blank; prod's
+       is `app_commit` from `bench_update.sh state`. It is checked after every ATTENTION gate below,
+       so those still alert while prod is behind, and an approved Retry of an unfinished update is not
+       held by it. Approving the waiting deploy clears it; rejecting it does not, until a fix or revert
+       is merged and approved (`WORKFLOW.md`, "Approving a prod deploy").
    - **ATTENTION:**
      - a record is left **Running**: only a killed build leaves one;
      - a bench unit **restarted itself** in the last 30 minutes (systemd's `NRestarts` above 0), is
@@ -566,6 +573,8 @@ read counts as closed.
        `tabInstalled Application`. For frappe and erpnext that is a half-finished update. For another
        app (on 2026-12-01, erpnext_enhancements at 1.851.0 on a database at 1.849.1) it is a deploy
        whose migrate stopped: re-run `app-deploy-prod`;
+     - this build's commit of `erpnext_enhancements` cannot be read (`$COMMIT_SHA` blank and GitHub
+       unreadable), or prod does not report its own (`bench_update.sh` older than v1.877.0);
      - a build list or prod's state cannot be read.
 
    For an unfinished frappe/erpnext update, the message names the button that settles it: **Retry**
