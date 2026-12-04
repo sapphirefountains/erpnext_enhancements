@@ -6,7 +6,7 @@
 # (infra/configs/deploy_sudo/sudoers) lets the deploy account run it as frappe with these verbs,
 # and nothing else as anyone but `systemctl restart frappe-bench`. Runbook: infra/docs/deploy-sudo.md.
 #
-#   bench-run deploy                                an app deploy (infra/cloudbuild-deploy.yaml)
+#   bench-run deploy [<commit>]                     an app deploy (infra/cloudbuild-deploy.yaml)
 #   bench-run upstream <frappe-tag> <erpnext-tag>   an upstream update (infra/cloudbuild-upstream.yaml)
 #   bench-run state
 #   bench-run record                                (one JSON document on standard input)
@@ -30,6 +30,18 @@
 # is not here: the deploy account runs `sudo systemctl restart frappe-bench` itself, under its
 # own lock, once this has ended.
 #
+# `deploy <commit>` (version 2, v1.878.0) deploys exactly that commit or nothing. A prod build waits
+# for a person's approval and passes its own commit; by then main may have moved on, and approving
+# the older build must not install commits nobody has checked on TEST. The commit must be 40
+# lowercase hex digits and the only argument; sudoers lets `deploy *` through (sudo-rs takes no
+# narrower pattern), so this is the check that counts, and it comes before the lock. After the fetch,
+# under the lock, main must be that commit: otherwise it exits 3 with the checkout untouched. Then
+# bench_update.sh comes out of that commit, and its `deploy <commit>` resets the code to that commit,
+# not to FETCH_HEAD, which a fetch by anyone else could have moved. Under the bench's lock nothing
+# of ours fetches again, so the commit that was checked is the commit that is deployed. `deploy`
+# with no commit is version 1's: whatever main is when it is fetched (TEST, and any VM the trigger
+# finds with an older bench-run).
+#
 # BENCH_RUN_VERSION goes up with every change to this file. It is printed on each run and passed to
 # bench_update.sh, whose `state` reports it, so a VM still on an older copy can be told apart.
 # A change here changes what a stolen deploy key can do as frappe, and reaches a VM only when a
@@ -37,7 +49,7 @@
 # (tests/test_deploy_sudo.py holds them equal).
 set -euo pipefail
 
-readonly BENCH_RUN_VERSION=1
+readonly BENCH_RUN_VERSION=2
 readonly BENCH_USER=frappe
 readonly BENCH_HOME=/home/frappe
 readonly BENCH=/home/frappe/frappe-bench
@@ -48,6 +60,8 @@ readonly RUN_LOCK=.deploy.lock
 readonly LOCK_WAIT_S=900
 readonly TAG_RE='^v16\.[0-9]+\.[0-9]+$'
 readonly TIME_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$'
+# Spelled out rather than [0-9a-f], so no locale's collation can widen the range.
+readonly COMMIT_RE='^[0123456789abcdef]{40}$'
 
 # Every variable the caller handed over goes, then the few this needs are set.
 while read -r name; do
@@ -62,6 +76,13 @@ refuse() {
 	exit 2
 }
 
+# deploy <commit>, when the fetched main is another commit (or none could be read): exit 3, the
+# status infra/cloudbuild-deploy.yaml's own check on the VM uses, with nothing checked out.
+moved() {
+	printf 'bench-run: main is at %s, not %s, the commit this deploy is for: a newer commit is on main; approve the newest waiting build instead. Nothing was deployed.\n' "$2" "$1" >&2
+	exit 3
+}
+
 printf 'bench-run %s: %s\n' "$BENCH_RUN_VERSION" "${1:-}" >&2
 # As root, the fetch below would leave root-owned files in frappe's checkout.
 [ "$(id -un)" = "$BENCH_USER" ] || refuse "run it as $BENCH_USER: sudo -n -u $BENCH_USER $0 <verb>"
@@ -69,12 +90,25 @@ cd "$BENCH" || refuse "there is no bench at $BENCH"
 
 case "${1:-}" in
 deploy)
-	[ "$#" -eq 1 ] || refuse "deploy takes no arguments"
+	if [ "$#" -eq 1 ]; then
+		pin=""
+	elif [ "$#" -eq 2 ] && [[ $2 =~ $COMMIT_RE ]]; then
+		pin=$2
+	else
+		refuse "deploy takes no argument, or one full commit (40 lowercase hex digits)"
+	fi
 	exec 8>>"$RUN_LOCK"
 	flock --verbose -w "$LOCK_WAIT_S" 8
 	git -C "$APP" fetch upstream main 8>&-
-	git -C "$APP" checkout FETCH_HEAD -- infra/bench_update.sh 8>&-
-	exec bash "$SCRIPT" deploy
+	if [ -z "$pin" ]; then
+		git -C "$APP" checkout FETCH_HEAD -- infra/bench_update.sh 8>&-
+		exec bash "$SCRIPT" deploy
+	fi
+	fetched=$(git -C "$APP" rev-parse --verify --quiet 'FETCH_HEAD^{commit}' 8>&-) || fetched="a commit that could not be read"
+	[ "$fetched" = "$pin" ] || moved "$pin" "$fetched"
+	printf 'bench-run: main is at %s, the commit this deploy is for; deploying exactly that commit\n' "$pin" >&2
+	git -C "$APP" checkout "$pin" -- infra/bench_update.sh 8>&-
+	exec bash "$SCRIPT" deploy "$pin"
 	;;
 upstream)
 	{ [ "$#" -eq 3 ] && [[ $2 =~ $TAG_RE ]] && [[ $3 =~ $TAG_RE ]]; } ||

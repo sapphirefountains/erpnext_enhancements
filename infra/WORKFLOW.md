@@ -308,8 +308,9 @@ gitignored `shared.tfvars`) or a project Owner or Editor role, which also hold t
 one installs everything merged since the last prod deploy. A prod build installs exactly its own
 commit (`$COMMIT_SHA`), and only while that commit is still the tip of `main`. An older build refuses
 before it touches the VM with "a newer commit is on main; approve the newest waiting build
-instead". It refuses again on the VM if `main` moves while it waits for the deploy lock. So
-approving the wrong one only fails, but don't rely on that. Reject the older builds with a
+instead". It refuses again on the VM if `main` moves while it waits for the deploy lock, and, where
+the VM has bench-run 2, a third time inside bench-run, after its fetch, with exit 3. So approving
+the wrong one only fails, but don't rely on that. Reject the older builds with a
 comment such as "superseded by <short sha>", and check that TEST's version is the newest commit's
 before approving. If the build you approved refuses, a newer commit merged in the meantime: check
 TEST at that commit and approve its build.
@@ -334,9 +335,13 @@ on the owner's explicit OK as above. Then approve its build.
 - The pin is a guard against approving the wrong build, not against a person. Anyone who can run
   the trigger can also blank `_TARGET`. A `gcloud builds submit` of the deploy file skips the
   trigger, and so the approval, altogether; that takes Cloud Build edit rights plus the deploy key.
-- The VM's check comes a second or two before the fetch. A commit merged inside that gap would
-  still be installed. `bench-run deploy` takes no commit, so closing the gap means a new bench-run
-  and a root install ([`docs/deploy-sudo.md`](docs/deploy-sudo.md)).
+- **On a VM still on bench-run 1,** the VM's check comes a second or two before the fetch, and a
+  commit merged inside that gap would still be installed. Since v1.878.0 a prod build passes its
+  commit to a bench-run of version 2 or later (`bench-run deploy <commit>`). bench-run then fetches
+  under the bench's lock, exits 3 with nothing changed unless the fetched `main` is that commit, and
+  deploys exactly it. The build log shows `bench-run 2: deploy` and "deploying exactly that commit";
+  a VM still on version 1 prints a `NOTE:` line instead. Installing version 2 is a root step on each
+  VM ([`docs/deploy-sudo.md`](docs/deploy-sudo.md), "Installing bench-run 2").
 - Upstream updates (`app-upstream-prod`, `app-upstream-auto`) do not wait for this approval and do
   not get around it: they move frappe and erpnext only. This app stays at the commit last
   deployed, and they run the VM's own deployed `bench_update.sh`. But their driver files,

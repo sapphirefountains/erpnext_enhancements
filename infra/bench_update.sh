@@ -15,7 +15,7 @@
 #       `sudo systemctl restart frappe-bench` (the trigger does that itself). It refuses a
 #       tag lower than the version an app has now, unless ALLOW_DOWNGRADE=1 is set.
 #
-#   bash bench_update.sh deploy
+#   bash bench_update.sh deploy [<commit>]
 #       An app deploy's steps after the fetch: the Redis check, the same backup, a reset of this
 #       app's checkout to the fetched commit (FETCH_HEAD), `bench --site all migrate`, `bench
 #       build` and a flush of both Redis instances, stopping at the first that fails. bench-run
@@ -24,6 +24,10 @@
 #       and checks this script alone out of the fetched commit first, then runs it with the lock
 #       still held on descriptor 8. Without that lock this refuses. A VM without bench-run runs
 #       the same steps as infra/cloudbuild-deploy.yaml's chain.
+#       With a commit (40 lowercase hex digits; bench-run 2 passes the commit a prod build was
+#       approved for, once it has seen that main is that commit), the reset is to that commit
+#       itself, never to FETCH_HEAD, and the commit must already be in the checkout. Both are
+#       checked before the Redis check, so a refusal changes nothing.
 #
 #   bash bench_update.sh redis
 #       Checks that both Redis instances the bench is configured for answer, and changes
@@ -145,6 +149,9 @@ readonly RUN_LOCK_NAME=.deploy.lock
 readonly UPSTREAM_APPS=(frappe erpnext)
 readonly MARKER='UPSTREAM-AUTO-JSON '
 readonly SINCE_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$'
+# A full commit, as `deploy <commit>` takes it; spelled out, as bench-run's COMMIT_RE is, so no
+# locale's collation can widen the range.
+readonly COMMIT_RE='^[0123456789abcdef]{40}$'
 readonly SITE_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 readonly SAFE_PATH_RE='^/[A-Za-z0-9/._-]+$'
 readonly RECORD_MAX_BYTES=1048576
@@ -190,7 +197,7 @@ usage() {
 	cat >&2 <<EOF
 usage: bash $PROG backup
        bash $PROG upstream <frappe-tag> <erpnext-tag>    (release tags, for example v16.60.2 v16.60.0)
-       bash $PROG deploy                                 (only under bench-run's lock)
+       bash $PROG deploy [<commit>]                      (only under bench-run's lock)
        bash $PROG redis
        bash $PROG clear-mark
        bash $PROG state
@@ -728,13 +735,26 @@ holds_run_lock() {
 # Redis flushes. bench-run took the bench's lock before its fetch, because the fetch replaces this
 # script, and hands it over on descriptor 8. So this never takes the lock itself; it refuses to run
 # without it, and `run` keeps it from every command started here.
+#
+# With a commit, the code goes to exactly that commit. bench-run 2 has already seen that the fetched
+# main is it, and FETCH_HEAD is only a file that any later `git fetch` in the checkout rewrites, so
+# the reset names the commit instead. The commit must already be in the checkout: this never fetches.
 deploy() {
+	local target=FETCH_HEAD
 	check_bench
 	holds_run_lock ||
 		die "deploy runs only under the bench's lock ($RUN_LOCK_NAME on descriptor 8), as bench-run takes it: sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy; nothing was changed"
+	if [ "$#" -eq 1 ]; then
+		[[ $1 =~ $COMMIT_RE ]] ||
+			die "deploy takes one full commit (40 lowercase hex digits), not '$1'; nothing was changed"
+		run git -C apps/erpnext_enhancements cat-file -e "$1^{commit}" ||
+			die "commit $1 is not in this app's checkout (bench-run fetches main before it runs this); nothing was changed"
+		target=$1
+		say "deploying exactly $1"
+	fi
 	check_redis "nothing was changed"
 	take_backup
-	run git -C apps/erpnext_enhancements reset --hard FETCH_HEAD
+	run git -C apps/erpnext_enhancements reset --hard "$target"
 	run bench --site all migrate
 	run bench build
 	run redis-cli -p 13000 FLUSHDB
@@ -1050,8 +1070,9 @@ main() {
 		upstream "$@"
 		;;
 	deploy)
-		[ "$#" -eq 1 ] || usage
-		deploy
+		{ [ "$#" -eq 1 ] || [ "$#" -eq 2 ]; } || usage
+		shift
+		deploy "$@"
 		;;
 	redis)
 		[ "$#" -eq 1 ] || usage

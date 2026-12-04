@@ -56,6 +56,11 @@ RESTART = "/usr/bin/systemctl restart frappe-bench"
 #: Ubuntu releases, and the CI runner's visudo) refuses them, and a VM moved to it would stop deploying.
 UPSTREAM_ARGS = "upstream *"
 HEALTH_ARGS = "health *"
+#: A prod deploy's commit (bench-run 2, v1.878.0): the same trailing wildcard. sudo-rs forbids every
+#: other wildcard in arguments, so forty [0-9a-f] classes would stop a VM moved to it from deploying.
+DEPLOY_ARGS = "deploy *"
+#: The one argument bench-run's `deploy` takes, as bench-run and bench_update.sh both spell it.
+COMMIT_RE = "^[0123456789abcdef]{40}$"
 #: What each remote command's bench-run branch says when the deploy account could still sudo a
 #: root shell (tests/test_pre_migrate_backup.py holds the same text).
 ROOT_SHELL_WARNING = (
@@ -153,28 +158,40 @@ class SudoersTests(unittest.TestCase):
 			{
 				("root", RESTART),
 				("frappe", f"{BENCH_RUN} deploy"),
+				("frappe", f"{BENCH_RUN} {DEPLOY_ARGS}"),
 				("frappe", f"{BENCH_RUN} {UPSTREAM_ARGS}"),
 				("frappe", f"{BENCH_RUN} state"),
 				("frappe", f"{BENCH_RUN} record"),
 				("frappe", f"{BENCH_RUN} {HEALTH_ARGS}"),
 			},
 		)
-		self.assertEqual(SUDOERS.read_text(encoding="utf-8").split("deploy ALL=(frappe)", 1)[1].count("*"), 2)
-
-	def test_the_two_wildcards_leave_the_arguments_to_bench_run(self):
-		"""`upstream *` and `health *` let any arguments past sudo; bench-run checks them, with
-		bench_update.sh's own patterns, before anything runs (BenchRunTests here, and the container
-		check runs each refused shape for real). Regular expressions in sudoers would check them twice,
-		but only C sudo 1.9.10 and later reads them: sudo-rs, which newer Ubuntu releases ship (the CI
-		runner's visudo is sudo-rs), refuses them, and a VM moved to it would stop every deploy."""
 		frappe_side = SUDOERS.read_text(encoding="utf-8").split("deploy ALL=(frappe)", 1)[1]
+		self.assertEqual(_code(frappe_side).count("*"), 3)
+
+	def test_the_three_wildcards_leave_the_arguments_to_bench_run(self):
+		"""`upstream *`, `health *` and `deploy *` let any arguments past sudo; bench-run checks them,
+		with bench_update.sh's own patterns, before anything runs (BenchRunTests here, the run tests in
+		test_pre_migrate_backup, and the container check, which runs each refused shape for real).
+		Regular expressions in sudoers would check them twice, but only C sudo 1.9.10 and later reads
+		them: sudo-rs, which newer Ubuntu releases ship (the CI runner's visudo is sudo-rs), refuses
+		them, and a VM moved to it would stop every deploy. Character classes are the same story: C sudo
+		reads them, sudo-rs allows no wildcard in arguments but a final "*"."""
+		frappe_side = _code(SUDOERS.read_text(encoding="utf-8").split("deploy ALL=(frappe)", 1)[1])
 		self.assertNotIn(" ^", frappe_side)
 		self.assertNotIn("$,", frappe_side)
+		self.assertNotIn("[", frappe_side)
+		self.assertNotIn("?", frappe_side)
+		for line in frappe_side.splitlines():
+			if "*" in line:
+				self.assertRegex(line, r" \*(, \\)?$", line)
 		code = _code(BENCH_RUN_SRC.read_text(encoding="utf-8"))
 		self.assertIn("[[ $2 =~ $TAG_RE ]] && [[ $3 =~ $TAG_RE ]]", code)
 		self.assertIn("[[ $2 =~ $TIME_RE ]] && [[ ${3:-$2} =~ $TIME_RE ]]", code)
 		self.assertIn('[ "$#" -eq 3 ]', code)
 		self.assertIn('{ [ "$#" -eq 2 ] || [ "$#" -eq 3 ]; }', code)
+		self.assertIn('elif [ "$#" -eq 2 ] && [[ $2 =~ $COMMIT_RE ]]; then', code)
+		self.assertEqual(_sh_assignment(BENCH_RUN_SRC, "COMMIT_RE"), COMMIT_RE)
+		self.assertEqual(_sh_assignment(BENCH_UPDATE, "COMMIT_RE"), COMMIT_RE)
 
 	def test_the_deploy_accounts_environment_is_sudos(self):
 		"""Nothing the deploy account sets reaches bench-run: not ALLOW_DOWNGRADE, not BENCH_DIR,
@@ -227,7 +244,7 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 	def test_every_verb_the_triggers_use_is_allowed(self):
 		deploy = DEPLOY_YAML.read_text(encoding="utf-8")
 		upstream = UPSTREAM_YAML.read_text(encoding="utf-8")
-		self.assertIn(f"sudo -n -u frappe {BENCH_RUN} deploy;", deploy)
+		self.assertIn(f'sudo -n -u frappe {BENCH_RUN} deploy \\$${{PINNED:+\\"\\$$PINNED\\"}};', deploy)
 		self.assertIn(f"sudo -n -u frappe {BENCH_RUN} upstream $$FRAPPE_TAG $$ERPNEXT_TAG;", upstream)
 		used = set(
 			re.findall(
@@ -248,11 +265,9 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 	def test_each_command_warns_when_a_root_shell_is_still_allowed(self):
 		"""Where bench-run is installed, every remote command first asks sudo whether the deploy
 		account could still get a root shell and says so in the build log, then goes on."""
-		for yaml in (DEPLOY_YAML, UPSTREAM_YAML):
+		for yaml, after in ((DEPLOY_YAML, "PINNED= && "), (UPSTREAM_YAML, "sudo -n -u frappe ")):
 			joined = " ".join(yaml.read_text(encoding="utf-8").replace("\\\n", " ").split())
-			self.assertIn(
-				f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}sudo -n -u frappe ", joined, yaml.name
-			)
+			self.assertIn(f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}{after}", joined, yaml.name)
 		self.assertIn(
 			f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}sudo -n -u frappe {BENCH_RUN} state; else ",
 			self.upstream_auto().frappe_command("state"),
@@ -333,7 +348,13 @@ class BenchRunTests(unittest.TestCase):
 		execs = re.findall(r"^\s*exec bash (.+)$", self.code, re.M)
 		self.assertEqual(
 			execs,
-			['"$SCRIPT" deploy', '"$SCRIPT" upstream "$2" "$3"', '"$SCRIPT" "$1"', '"$SCRIPT" "$@"'],
+			[
+				'"$SCRIPT" deploy',
+				'"$SCRIPT" deploy "$pin"',
+				'"$SCRIPT" upstream "$2" "$3"',
+				'"$SCRIPT" "$1"',
+				'"$SCRIPT" "$@"',
+			],
 		)
 
 	def test_it_drops_the_callers_environment_and_sets_its_own(self):
@@ -374,21 +395,57 @@ class BenchRunTests(unittest.TestCase):
 		self.assertEqual(
 			steps,
 			[
-				'[ "$#" -eq 1 ] || refuse "deploy takes no arguments"',
+				'if [ "$#" -eq 1 ]; then',
+				'pin=""',
+				'elif [ "$#" -eq 2 ] && [[ $2 =~ $COMMIT_RE ]]; then',
+				"pin=$2",
+				"else",
+				'refuse "deploy takes no argument, or one full commit (40 lowercase hex digits)"',
+				"fi",
 				'exec 8>>"$RUN_LOCK"',
 				'flock --verbose -w "$LOCK_WAIT_S" 8',
 				'git -C "$APP" fetch upstream main 8>&-',
+				'if [ -z "$pin" ]; then',
 				'git -C "$APP" checkout FETCH_HEAD -- infra/bench_update.sh 8>&-',
 				'exec bash "$SCRIPT" deploy',
+				"fi",
+				"fetched=$(git -C \"$APP\" rev-parse --verify --quiet 'FETCH_HEAD^{commit}' 8>&-) || "
+				'fetched="a commit that could not be read"',
+				'[ "$fetched" = "$pin" ] || moved "$pin" "$fetched"',
+				"printf 'bench-run: main is at %s, the commit this deploy is for; deploying exactly that commit\\n' "
+				'"$pin" >&2',
+				'git -C "$APP" checkout "$pin" -- infra/bench_update.sh 8>&-',
+				'exec bash "$SCRIPT" deploy "$pin"',
 			],
 		)
 		script = _code(BENCH_UPDATE.read_text(encoding="utf-8"))
 		deploy = script[script.index("deploy() {") : script.index("\n}\n", script.index("deploy() {"))]
 		self.assertIn("holds_run_lock ||", deploy)
 		self.assertNotIn("acquire_run_lock", deploy)
+		self.assertNotIn(" fetch ", deploy)
+		self.assertIn("local target=FETCH_HEAD", deploy)
+		self.assertLess(deploy.index("holds_run_lock"), deploy.index("[[ $1 =~ $COMMIT_RE ]]"))
+		self.assertLess(deploy.index("[[ $1 =~ $COMMIT_RE ]]"), deploy.index('cat-file -e "$1^{commit}"'))
+		self.assertLess(deploy.index('cat-file -e "$1^{commit}"'), deploy.index("target=$1"))
+		self.assertLess(deploy.index("target=$1"), deploy.index("check_redis"))
 		self.assertLess(deploy.index("check_redis"), deploy.index("take_backup"))
-		self.assertLess(deploy.index("take_backup"), deploy.index("reset --hard FETCH_HEAD"))
-		self.assertLess(deploy.index("reset --hard FETCH_HEAD"), deploy.index("--site all migrate"))
+		self.assertLess(deploy.index("take_backup"), deploy.index('reset --hard "$target"'))
+		self.assertLess(deploy.index('reset --hard "$target"'), deploy.index("--site all migrate"))
+
+	def test_deploy_with_a_commit_exits_3_before_anything_is_checked_out(self):
+		"""The refusal infra/cloudbuild-deploy.yaml's own VM check uses (exit 3, the same words), and
+		it comes after the fetch, under the lock, and before the checkout of the script."""
+		moved = self.code[
+			self.code.index("moved() {") : self.code.index("\n}\n", self.code.index("moved() {"))
+		]
+		self.assertIn("exit 3", moved)
+		self.assertIn("a newer commit is on main; approve the newest waiting build instead", moved)
+		self.assertIn("Nothing was deployed", moved)
+		block = self.code[self.code.index("deploy)") : self.code.index(";;")]
+		self.assertLess(block.index("flock --verbose"), block.index("fetch upstream main"))
+		self.assertLess(block.index("fetch upstream main"), block.index("rev-parse --verify --quiet"))
+		self.assertLess(block.index('moved "$pin" "$fetched"'), block.index('checkout "$pin" --'))
+		self.assertEqual(block.count(" fetch "), 1)
 
 	def test_shellcheck(self):
 		_tool_or_skip(self, shutil.which("shellcheck"), "shellcheck")
@@ -426,10 +483,16 @@ class InstallerTests(unittest.TestCase):
 				verb,
 			)
 		self.assertIn(("$ADMIN", "root", "/bin/bash"), yes)
+		commit = "0123456789abcdef0123456789abcdef01234567"
+		self.assertRegex(commit, COMMIT_RE)
+		self.assertIn(("$DEPLOY_USER", "$BENCH_USER", f"$BENCH_RUN deploy {commit}"), yes)
 		for refused in (
 			("$DEPLOY_USER", "root", "/bin/bash"),
 			("$DEPLOY_USER", "$BENCH_USER", "/bin/bash"),
 			("$DEPLOY_USER", "root", "$BENCH_RUN deploy"),
+			("$DEPLOY_USER", "root", f"$BENCH_RUN deploy {commit}"),
+			("$DEPLOY_USER", "$BENCH_USER", "$BENCH_RUN clear-mark"),
+			("$DEPLOY_USER", "$BENCH_USER", "$BENCH_RUN deploynow"),
 			("$BENCH_USER", "root", "/bin/bash"),
 		):
 			self.assertIn(refused, no)
