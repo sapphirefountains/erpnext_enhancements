@@ -46,19 +46,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Robustness.** Every value is escaped. A list the user can't read is left empty and never
     requested. A failed request says so, rather than showing "Loading" forever:
     `frappe.db.get_list` never settles when its request fails, so the request goes through
-    `frappe.call` and settles on its promise. A reply that arrives after the form has moved to
-    another account, or after a newer refresh, is dropped. A new account shows nothing.
+    `frappe.call` and settles on its promise. The request is `silent`, so a server message (a 417
+    such as "Field not permitted in query") can't put frappe's dialog over the list's own note. A
+    reply that arrives after the form has moved to another account, or after a newer refresh, is
+    dropped. A new account shows nothing. A fault while drawing the lists is caught and logged with
+    `console.error`, and both fields show the note: it can't stop the Create menu, which the same
+    `refresh` builds next.
   - **The two tables are hidden, not deleted** (custom fields are hidden, never deleted). The rows
     earlier saves stored stay in the database untouched; nothing writes or reads them now. Removing
     them would be a separate data change. The field order Property Setter places each HTML field
     right after its table.
-- **`scripts/test_customer_related_lists.mjs`** (new, 11 checks, its own CI step) runs the real
+- **`scripts/test_customer_related_lists.mjs`** (new, 13 checks, its own CI step) runs the real
   `customer.js` in a vm. Its stub's `add_child`, `clear_table`, `set_value` and `dirty` do what
-  frappe 16.61's do to `__unsaved`. The test fires every handler a form opening fires and fails if
-  the form ends up dirty or its stored rows change. The 1.876.3 file fails this check on the first
-  run. The test also covers the requests, the escaping, the limit, the failed, no-permission,
-  new-record and not-yet-migrated states, a late reply after a move to another account, and the
-  fixtures.
+  frappe 16.61's do to `__unsaved` (`set_value` only on a change). The test fires every handler a
+  form opening fires and fails if the form ends up dirty or its stored rows change. The 1.876.3
+  file fails this check on the first run.
+  - **Every Customer form script at once.** It also joins all the Customer `doctype_js` files
+    `hooks.py` lists and runs them in one function scope, as frappe 16.61 does: `meta.py` joins
+    them into `__js`, and `script_manager.js` runs `new Function(__js)()`. It runs them over a
+    permissive stub, so a dirtying `onload` or `refresh` in any of those files fails the check, and
+    so does a top-level name declared twice across them. Both were tried by planting each in
+    another Customer script. The vendored `vue.global.js` is left out; it registers no handler.
+  - **Also covered:** the requests (silent, filtered, newest first) and the escaping, through
+    frappe 16.61's own `escape_html` rules, which leave `/` alone. Then the limit; the failed,
+    no-permission, new-record and not-yet-migrated states; a fault that must leave the Create menu
+    in place; a late reply after a move to another account; and the fixtures.
 - **Same pattern elsewhere: no twin.** The other form scripts that call `clear_table` or `add_child`
   were checked. Two do it while a form loads:
   - the Vehicle Maintenance Log fills a new log's checklist;

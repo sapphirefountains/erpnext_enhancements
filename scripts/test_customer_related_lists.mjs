@@ -12,12 +12,20 @@
  *
  * Runs the real customer.js in a vm over a stub of the frappe pieces it calls, then fires every
  * handler a form opening fires. The stub's add_child / clear_table / set_value / dirty do what
- * frappe's do to __unsaved, so the old file fails the first check. Then: what the lists request
- * and draw (links, escaping, the Opportunity name over its title, the 20-row limit and View all),
- * the loading, empty, failed and no-permission states, a reply that lands after a move to another
- * account, and a site that has not migrated the fields yet. Last, the fixtures: the two HTML fields
- * exist and show, the two tables are hidden but still there, and the field order holds the new
- * fields beside them. Every name here is invented.
+ * frappe 16.61's do to __unsaved (set_value only on a change, model.js), so the old file fails the
+ * first check. Then: what the lists request and draw (links, escaping with 16.61's own escape_html,
+ * the Opportunity name over its title, the 20-row limit and View all, a silent request), the
+ * loading, empty, failed and no-permission states, a fault in the lists that must not cost the
+ * Create menu, a reply that lands after a move to another account, and a site that has not migrated
+ * the fields yet.
+ *
+ * Then every Customer doctype_js file hooks.py lists, joined into one script and run in one
+ * function scope the way frappe 16.61 does it (meta.py _add_code, script_manager.js
+ * `new Function(__js)()`), over a permissive stub: a duplicate top-level name fails here, and so
+ * does any Customer onload/refresh, in any of those files, that leaves the form dirty.
+ *
+ * Last, the fixtures: the two HTML fields exist and show, the two tables are hidden but still
+ * there, and the field order holds the new fields beside them. Every name here is invented.
  *
  * Run: node scripts/test_customer_related_lists.mjs
  *      node scripts/test_customer_related_lists.mjs path/to/customer.js   (check another copy)
@@ -31,7 +39,9 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
-const SCRIPT = process.argv[2] || path.join(ROOT, "erpnext_enhancements", "public", "js", "customer.js");
+const APP = path.join(ROOT, "erpnext_enhancements");
+const CUSTOMER_JS = path.join(APP, "public", "js", "customer.js");
+const SCRIPT = process.argv[2] ? path.resolve(process.argv[2]) : CUSTOMER_JS;
 const SOURCE = fs.readFileSync(SCRIPT, "utf8");
 
 let passed = 0;
@@ -51,15 +61,21 @@ const settle = async () => {
 
 // ---- the stubbed frappe -----------------------------------------------------------------------
 
+// frappe 16.61 utils.js escape_html (lines 234-247), verbatim in behaviour: `/` is NOT escaped.
 function escape_html(txt) {
-	// frappe/public/js/frappe/utils/utils.js escape_html
-	const map = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "/": "&#x2F;", "`": "&#x60;", "=": "&#x3D;" };
-	return String(txt == null ? "" : txt).replace(/[&<>"'`=/]/g, (c) => map[c]);
+	if (txt == null) return "";
+	const map = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#x60;", "=": "&#x3D;" };
+	return String(txt).replace(/[&<>"'`=]/g, (c) => map[c] || c);
 }
 
-function make_world({ readable = ["Project", "Opportunity"], reply } = {}) {
+// frappe 16.61 utils.js get_form_link, route form only.
+const get_form_link = (doctype, name) =>
+	`/desk/${encodeURIComponent(doctype.toLowerCase().replace(/ /g, "-"))}/${encodeURIComponent(name)}`;
+
+function make_world({ readable = ["Project", "Opportunity"], reply, can_read } = {}) {
 	const handlers = {};
 	const calls = [];
+	const errors = [];
 	const frappe = {
 		ui: {
 			form: {
@@ -68,13 +84,8 @@ function make_world({ readable = ["Project", "Opportunity"], reply } = {}) {
 				},
 			},
 		},
-		model: { can_read: (dt) => readable.includes(dt) },
-		utils: {
-			escape_html,
-			// frappe 16.61 utils.js get_form_link, route form only
-			get_form_link: (doctype, name) =>
-				`/desk/${encodeURIComponent(doctype.toLowerCase().replace(/ /g, "-"))}/${encodeURIComponent(name)}`,
-		},
+		model: { can_read: can_read || ((dt) => readable.includes(dt)) },
+		utils: { escape_html, get_form_link },
 		call(opts) {
 			calls.push(opts);
 			return reply(opts);
@@ -96,14 +107,14 @@ function make_world({ readable = ["Project", "Opportunity"], reply } = {}) {
 		frappe,
 		__: (s, args) => (args ? String(s).replace(/\{(\d+)\}/g, (m, i) => args[i]) : s),
 		erpnext_enhancements: { render_comments_app() {}, telephony: {} },
-		console,
+		console: { log() {}, warn() {}, error: (...args) => errors.push(args) },
 		Promise,
 		URLSearchParams,
 		encodeURIComponent,
 	};
 	vm.createContext(sandbox);
 	vm.runInContext(SOURCE, sandbox, { filename: SCRIPT });
-	return { handlers: handlers.Customer || [], calls, sandbox };
+	return { handlers: handlers.Customer || [], calls, errors, sandbox };
 }
 
 function fake_wrapper() {
@@ -142,12 +153,14 @@ function make_frm(world, { name = "Lakeside Parks", is_new = false, with_fields 
 		fields_dict.custom_opportunities_html = { $wrapper: fake_wrapper() };
 	}
 	const touched = [];
+	const buttons = [];
 	const frm = {
 		doc,
 		doctype: "Customer",
 		fields_dict,
 		dashboard: { hide() {} },
 		is_new: () => !!frm.doc.__islocal,
+		is_dirty: () => !!frm.doc.__unsaved,
 		// These four do to __unsaved what frappe 16.61's do.
 		dirty() {
 			touched.push("dirty");
@@ -165,18 +178,28 @@ function make_frm(world, { name = "Lakeside Parks", is_new = false, with_fields 
 			frm.doc[field] = [];
 		},
 		set_value(field, value) {
+			// model.js set_value: nothing happens unless the value changes (`doc[key] !== value`).
+			if (typeof field === "object") {
+				return Promise.all(Object.entries(field).map(([f, v]) => frm.set_value(f, v)));
+			}
 			touched.push(`set_value:${field}`);
-			frm.doc[field] = value;
-			frm.dirty();
+			if (frm.doc[field] !== value) {
+				frm.doc[field] = value;
+				frm.dirty();
+			}
 			return Promise.resolve();
 		},
 		refresh_field() {},
 		set_df_property() {},
-		add_custom_button: () => fake_button(),
+		add_custom_button(label, action, group) {
+			buttons.push(group ? `${group} > ${label}` : label);
+			return fake_button();
+		},
 		trigger(event) {
 			return run(world, frm, event);
 		},
 		touched,
+		buttons,
 	};
 	return frm;
 }
@@ -240,7 +263,7 @@ await check("the same holds on a second refresh, the one after a save", async ()
 
 // ---- 2. what the lists ask for and draw --------------------------------------------------------
 
-await check("each list asks for this account's records only, newest first, one past the limit", async () => {
+await check("each list asks quietly for this account's records only, newest first, one past the limit", async () => {
 	const world = make_world({ reply: replies({ Project: PROJECTS, Opportunity: OPPORTUNITIES }) });
 	await open(world, make_frm(world));
 	const by = Object.fromEntries(world.calls.filter((c) => !c.legacy_get_list).map((c) => [c.args.doctype, c]));
@@ -248,6 +271,8 @@ await check("each list asks for this account's records only, newest first, one p
 	for (const c of Object.values(by)) {
 		assert.equal(c.method, "frappe.desk.reportview.get_list");
 		assert.equal(c.type, "GET");
+		// A 417 (e.g. "Field not permitted in query") must not put frappe's dialog over the note.
+		assert.equal(c.silent, true, "the request is silent");
 		assert.equal(c.args.order_by, "creation desc");
 		assert.equal(c.args.limit, 21);
 	}
@@ -263,7 +288,7 @@ await check("the lists link every record, escape every value, and name an Opport
 	const projects = html_of(frm, "custom_projects_html");
 	const opps = html_of(frm, "custom_opportunities_html");
 	assert.match(projects, />Projects</);
-	assert.match(projects, /<a href="&#x2F;desk&#x2F;project&#x2F;PRJ-00410">Lobby fountain<\/a>/);
+	assert.match(projects, /<a href="\/desk\/project\/PRJ-00410">Lobby fountain<\/a>/);
 	assert.match(projects, /PRJ-00410 · Open/);
 	assert.ok(!projects.includes("<img"), "a record value is never markup");
 	assert.match(projects, /Plaza &lt;img src&#x3D;x onerror&#x3D;alert\(1\)&gt;/);
@@ -282,7 +307,7 @@ await check("past 20 records a list shows 20 and a View all link to the filtered
 	const projects = html_of(frm, "custom_projects_html");
 	assert.equal((projects.match(/<li /g) || []).length, 20);
 	assert.ok(!projects.includes("Job 20"));
-	assert.match(projects, /href="&#x2F;desk&#x2F;project\?customer&#x3D;Lake\+%26\+Sons">View all</);
+	assert.match(projects, /href="\/desk\/project\?customer&#x3D;Lake\+%26\+Sons">View all</);
 	assert.match(html_of(frm, "custom_opportunities_html"), /No opportunities for this account yet\./);
 });
 
@@ -294,6 +319,24 @@ await check("a failed request says so instead of loading forever, and the form s
 	await open(world, frm);
 	assert.match(html_of(frm, "custom_projects_html"), /could not be loaded/);
 	assert.match(html_of(frm, "custom_opportunities_html"), /could not be loaded/);
+	assert.equal(frm.doc.__unsaved, undefined);
+});
+
+await check("a fault in the lists still leaves the account its Create menu, and says so", async () => {
+	const world = make_world({
+		reply: replies({}),
+		can_read: () => {
+			throw new TypeError("boom");
+		},
+	});
+	const frm = make_frm(world);
+	await open(world, frm);
+	for (const label of ["Contact", "Address", "Lead", "Prospect", "Opportunity", "Project"]) {
+		assert.ok(frm.buttons.includes(`Create > ${label}`), `Create > ${label} is still added`);
+	}
+	assert.match(html_of(frm, "custom_projects_html"), /Projects<\/div>.*could not be loaded/);
+	assert.match(html_of(frm, "custom_opportunities_html"), /Opportunities<\/div>.*could not be loaded/);
+	assert.ok(world.errors.some((args) => String(args[1]).includes("boom")), "the fault is logged with console.error");
 	assert.equal(frm.doc.__unsaved, undefined);
 });
 
@@ -320,13 +363,13 @@ await check("a site that has not migrated the two fields yet opens without error
 	await open(world, frm);
 	assert.equal(world.calls.length, 0);
 	assert.equal(frm.doc.__unsaved, undefined);
+	assert.deepEqual(world.errors, []);
 });
 
 await check("a reply that lands after a move to another account is dropped", async () => {
 	const pending = [];
 	const world = make_world({
-		reply: (opts) =>
-			new Promise((resolve) => pending.push({ opts, resolve })),
+		reply: (opts) => new Promise((resolve) => pending.push({ opts, resolve })),
 	});
 	const frm = make_frm(world, { name: "First Account" });
 	await open(world, frm);
@@ -350,10 +393,186 @@ await check("a reply that lands after a move to another account is dropped", asy
 	assert.match(html_of(frm, "custom_opportunities_html"), /Loading/);
 });
 
-// ---- 4. the fixtures ---------------------------------------------------------------------------
+// ---- 4. every Customer form script, joined as frappe joins them --------------------------------
+
+// The doctype_js files hooks.py lists for Customer, in order. vue.global.js is left out: it is the
+// vendored Vue build, which only defines window.Vue and registers no form handler.
+function customer_doctype_js() {
+	const hooks = fs.readFileSync(path.join(APP, "hooks.py"), "utf8");
+	const block = hooks.match(/\n\t"Customer": \[([\s\S]*?)\n\t\],/);
+	assert.ok(block, 'hooks.py has a doctype_js "Customer" list');
+	const files = [...block[1].matchAll(/^\t\t"([^"]+\.js)",/gm)].map((m) => m[1]);
+	assert.ok(files.includes("public/js/customer.js"), "customer.js is in the list");
+	return files.filter((f) => !f.endsWith("vue.global.js"));
+}
+
+// A stand-in for anything the other scripts reach for that this test does not model: callable,
+// constructible, indexable, empty when iterated or printed, and never a thenable (so `await` on it
+// returns at once and `.then` on it throws, inside the handler that asked).
+function anything(label = "stub") {
+	const fn = function () {};
+	return new Proxy(fn, {
+		get(target, prop) {
+			if (prop === Symbol.toPrimitive) return () => "";
+			if (prop === Symbol.iterator) return function* () {};
+			if (prop === "then" || typeof prop === "symbol") return undefined;
+			if (prop === "length") return 0;
+			if (prop === "toString" || prop === "valueOf") return () => "";
+			return anything(`${label}.${prop}`);
+		},
+		apply: () => anything(`${label}()`),
+		construct: () => anything(`new ${label}`),
+	});
+}
+
+// A real object whose missing members are `anything`, except names starting with "_" (frappe's own
+// flags, such as frm.__ee_utc_events_bound, read as unset).
+function permissive(target, label) {
+	return new Proxy(target, {
+		get(t, prop) {
+			if (prop in t) return t[prop];
+			if (typeof prop === "symbol" || prop === "then" || String(prop).startsWith("_")) return undefined;
+			return anything(`${label}.${String(prop)}`);
+		},
+	});
+}
+
+async function open_with_every_customer_script(customer_js_source) {
+	const files = customer_doctype_js();
+	const handlers = [];
+	const threw = [];
+	let current = null;
+	const rows = { Project: PROJECTS, Opportunity: OPPORTUNITIES };
+	const frappe = permissive(
+		{
+			ui: permissive(
+				{
+					form: permissive(
+						{
+							on(doctype, events) {
+								if (doctype === "Customer") handlers.push({ file: current, events });
+							},
+						},
+						"frappe.ui.form"
+					),
+				},
+				"frappe.ui"
+			),
+			model: permissive({ can_read: () => true }, "frappe.model"),
+			utils: permissive({ escape_html, get_form_link }, "frappe.utils"),
+			call(opts) {
+				const doctype = opts && opts.args && opts.args.doctype;
+				const reply = Promise.resolve({ message: doctype in rows ? rows[doctype] : anything("message") });
+				if (opts && typeof opts.callback === "function") reply.then(opts.callback).catch(() => {});
+				return reply;
+			},
+			provide(dotted) {
+				let obj = sandbox;
+				for (const part of dotted.split(".")) {
+					if (!Object.prototype.hasOwnProperty.call(obj, part) && !(obj[part] && obj[part].__ee_real)) {
+						obj[part] = permissive({ __ee_real: true }, part);
+					}
+					obj = obj[part];
+				}
+				return obj;
+			},
+		},
+		"frappe"
+	);
+	const sandbox = {
+		frappe,
+		__: (s) => s,
+		console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
+		window: permissive({}, "window"),
+		document: anything("document"),
+		$: anything("$"),
+		jQuery: anything("jQuery"),
+		Vue: anything("Vue"),
+		locals: {},
+		setTimeout: () => 0,
+		clearTimeout() {},
+		setInterval: () => 0,
+		clearInterval() {},
+		requestAnimationFrame: () => 0,
+		Promise,
+		URLSearchParams,
+		encodeURIComponent,
+		__ee_test_file(file) {
+			current = file;
+		},
+	};
+	sandbox.erpnext_enhancements = permissive({ __ee_real: true }, "erpnext_enhancements");
+	vm.createContext(sandbox);
+
+	// meta.py _add_code: each file after a comment naming it, then one sourceURL; the marker call
+	// is this test's own, so a handler can be traced to its file.
+	const joined = files
+		.map((f) => {
+			const source = f === "public/js/customer.js" ? customer_js_source : fs.readFileSync(path.join(APP, f), "utf8");
+			return `\n\n/* Adding ${f} */\n\n__ee_test_file(${JSON.stringify(f)});\n${source}`;
+		})
+		.join("");
+	// script_manager.js: `new Function(client_script)()`, one function scope for all of them.
+	vm.runInContext(`(function () {${joined}\n\n//# sourceURL=customer__js\n})();`, sandbox, {
+		filename: "customer__js",
+	});
+
+	const world = { handlers: [] };
+	const base = make_frm(world);
+	const frm = new Proxy(base, {
+		get(t, prop) {
+			if (prop in t) return t[prop];
+			if (typeof prop === "symbol" || prop === "then" || String(prop).startsWith("_")) return undefined;
+			return anything(`frm.${String(prop)}`);
+		},
+	});
+	base.fields_dict = permissive(base.fields_dict, "frm.fields_dict");
+	sandbox.cur_frm = frm;
+	for (const event of ["setup", "onload", "refresh", "onload_post_render"]) {
+		for (const { file, events } of handlers) {
+			if (typeof events[event] !== "function") continue;
+			try {
+				await events[event](frm);
+			} catch (e) {
+				threw.push(`${file} ${event}: ${e && e.message}`);
+			}
+		}
+	}
+	await settle();
+	return { files, handlers, threw, frm: base };
+}
+
+await check("every Customer form script, joined as frappe joins them, opens the form clean", async () => {
+	const { files, handlers, threw, frm } = await open_with_every_customer_script(SOURCE);
+	const registered = new Set(handlers.map((h) => h.file));
+	for (const f of files.filter((f) => !f.endsWith("comments.js"))) {
+		// comments.js only provides render_comments_app; every other file registers on Customer.
+		assert.ok(registered.has(f), `${f} registers a Customer handler`);
+	}
+	assert.equal(frm.doc.__unsaved, undefined, `the form was marked dirty: ${frm.touched.join(", ")}`);
+	assert.deepEqual(
+		frm.touched.filter((t) => /^(dirty|add_child|clear_table)/.test(t)),
+		[],
+		"no Customer script adds or clears rows or calls dirty() as the form opens"
+	);
+	// customer.js's own handlers must run to the end over this stub too.
+	assert.deepEqual(
+		threw.filter((t) => t.startsWith("public/js/customer.js")),
+		[],
+		"customer.js's handlers run without throwing"
+	);
+	assert.match(frm.fields_dict.custom_projects_html.$wrapper._html, /Lobby fountain/);
+	// A handler stopped early by this stub's limits is coverage lost, not a failure: say so.
+	console.log(
+		`  joined Customer scripts: ${handlers.length} handler sets from ${registered.size} files` +
+			(threw.length ? `; stopped early (stub limits): ${threw.join("; ")}` : "; none stopped early")
+	);
+});
+
+// ---- 5. the fixtures ---------------------------------------------------------------------------
 
 await check("the fixtures add two shown HTML fields and hide, never delete, the two tables", async () => {
-	const fields = JSON.parse(fs.readFileSync(path.join(ROOT, "erpnext_enhancements", "fixtures", "custom_field.json"), "utf8"));
+	const fields = JSON.parse(fs.readFileSync(path.join(APP, "fixtures", "custom_field.json"), "utf8"));
 	const by = Object.fromEntries(fields.filter((f) => f.dt === "Customer").map((f) => [f.fieldname, f]));
 	for (const [table, html] of [
 		["custom_projects", "custom_projects_html"],
@@ -367,7 +586,7 @@ await check("the fixtures add two shown HTML fields and hide, never delete, the 
 		assert.equal(by[html].hidden, 0, `${html} shows`);
 		assert.equal(by[html].insert_after, table);
 	}
-	const setters = JSON.parse(fs.readFileSync(path.join(ROOT, "erpnext_enhancements", "fixtures", "property_setter.json"), "utf8"));
+	const setters = JSON.parse(fs.readFileSync(path.join(APP, "fixtures", "property_setter.json"), "utf8"));
 	const order = JSON.parse(setters.find((s) => s.name === "Customer-main-field_order").value);
 	assert.equal(order[order.indexOf("custom_projects") + 1], "custom_projects_html");
 	assert.equal(order[order.indexOf("custom_opportunities") + 1], "custom_opportunities_html");

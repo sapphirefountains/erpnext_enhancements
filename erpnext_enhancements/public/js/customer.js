@@ -105,7 +105,13 @@ frappe.ui.form.on("Customer", {
     refresh: function (frm) {
         // The Projects / Opportunities lists (see ee_customer_render_related below). Drawn on
         // every refresh, a new record included, so they never show another account's rows.
-        ee_customer_render_related(frm);
+        // A fault in them must not cost the account the Create menu built below.
+        try {
+            ee_customer_render_related(frm);
+        } catch (e) {
+            console.error("Customer Projects / Opportunities lists:", e);
+            ee_customer_show_failed(frm);
+        }
 
         if (frm.is_new()) {
             return;
@@ -276,18 +282,38 @@ function ee_customer_render_related(frm) {
                     return;
                 }
                 $wrapper.html(ee_customer_list_html(list, result));
-            });
+            })
+            .catch((e) => console.error("Customer Projects / Opportunities lists:", e));
     });
+}
+
+// The note a failed list shows, in both fields, for a fault before any request is made.
+function ee_customer_show_failed(frm) {
+    try {
+        [
+            ["custom_projects_html", __("Projects")],
+            ["custom_opportunities_html", __("Opportunities")],
+        ].forEach(([field, label]) => {
+            const control = frm.fields_dict && frm.fields_dict[field];
+            if (control) {
+                control.$wrapper.html(ee_customer_list_html({ label }, { failed: true }));
+            }
+        });
+    } catch (e) {
+        // The console.error before this call already says what went wrong.
+    }
 }
 
 // The request frappe.db.get_list makes, settled on frappe.call's own promise instead:
 // get_list's promise never settles when the request fails, which would leave "Loading" up.
-// One row past the limit says whether there are more.
+// `silent` keeps frappe's server-message dialog (a 417 such as "Field not permitted in
+// query") from covering the list's own note. One row past the limit says whether there are more.
 function ee_customer_fetch_list(list) {
     return Promise.resolve(
         frappe.call({
             method: "frappe.desk.reportview.get_list",
             type: "GET",
+            silent: true,
             args: {
                 doctype: list.doctype,
                 filters: list.filters,

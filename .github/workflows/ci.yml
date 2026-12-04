@@ -2753,10 +2753,13 @@ jobs:
       # Payment Entry refused it. The lists now draw into two HTML fields. Runs the real
       # customer.js in a vm over a stub whose add_child / clear_table / set_value / dirty do what
       # frappe 16.61's do to __unsaved, fires every handler a form opening fires, and fails if the
-      # form ends up dirty or its stored rows change (the old file fails here). Also the lists'
-      # requests, escaping, 20-row limit, failed / no-permission / new-record / not-migrated
-      # states, a late reply after a move to another account, and the fixtures (two HTML fields
-      # shown, the two tables hidden, never deleted). Reads files only.
+      # form ends up dirty or its stored rows change (the old file fails here). Then every
+      # Customer doctype_js file hooks.py lists, joined into one function scope as frappe 16.61
+      # runs them: a dirtying onload/refresh in any of them, or a top-level name declared twice,
+      # fails. Also the lists' requests (silent), escaping, 20-row limit, failed / no-permission /
+      # new-record / not-migrated states, a fault that must leave the Create menu, a late reply
+      # after a move to another account, and the fixtures (two HTML fields shown, the two tables
+      # hidden, never deleted). Reads files only.
       - name: Customer form opens without unsaved changes (bench-free, node)
         run: node scripts/test_customer_related_lists.mjs
       # v1.830.0: record values in rendered HTML. The boot JSON of the kiosk, wall display,
