@@ -62,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     entry: the digest of the word or two-word phrase, the paths where it may appear, and a `why`
     that names nobody. `python scripts/check_staff_names.py --digest "some phrase"` prints the
     digest.
+  - **Escapes count as separators.** A newline, return or tab escape written inside a string
+    splits words, so a name written straight after one, as in a recipients list held in one
+    string, is still found. The replacement pass missed three such names, and tests caught them.
   - **Its limit.** The scan is per line, so a two-word name split across a line break is not seen
     as a pair. The cleanup rejoined every wrapped name it touched.
   - `tests/test_staff_name_guard.py` is its proof, using an invented salt and invented names. It
@@ -78,6 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A legacy Twilio client identity** in `api/telephony.py` and `telephony_client.js`, and **the
   catalog approver's User id** in `docs/fountain-designer/catalog/approved.json`, which the seed
   writes into each Item's verified-by link. Both are values the code uses.
+- **A comment in `infra/configs/deploy_sudo/sudoers`** still names the operations manager. The
+  deploy runbook publishes that file's SHA-256 and the VM install checks it, so editing even a
+  comment would change the hash.
 - `tests/data/call_routing_vectors.json` changed one label. Triton keeps a byte-identical copy,
   which needs the same one-word change.
 

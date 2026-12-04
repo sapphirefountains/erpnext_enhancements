@@ -42,6 +42,9 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, "scripts", "staff_name_guard.json")
 WORD = re.compile(r"[a-z]+")
+#: A backslash escape written in source (\n, \r, \t) separates words. Without this,
+#: "a@x.com\nsam@x.com" reads as the word "nsam", and a name right after it is missed.
+ESCAPE = re.compile(r"\\[nrt]")
 MAX_BYTES = 8 * 1024 * 1024
 
 
@@ -76,7 +79,7 @@ def scan_text(text, path, salt, block, allow, memo=None):
 
 	findings = []
 	for number, line in enumerate(text.lower().splitlines(), 1):
-		words = WORD.findall(line)
+		words = WORD.findall(ESCAPE.sub(" ", line))
 		for i, word in enumerate(words):
 			if h(word) in block:
 				prev_pair = f"{words[i - 1]} {word}" if i else None

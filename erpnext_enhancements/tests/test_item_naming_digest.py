@@ -226,7 +226,7 @@ class FormattingTest(unittest.TestCase):
 
 class SendTest(unittest.TestCase):
 	def test_sends_one_email_to_the_configured_recipients(self):
-		_reset(recipients="piper.barlow@sapphirefountains.com\nnik@example.com")
+		_reset(recipients="piper.barlow@sapphirefountains.com\nnoah@example.com")
 		digest.send_weekly_digest()
 		self.assertEqual(len(STATE["sent"]), 1)
 		mail = STATE["sent"][0]

@@ -58,6 +58,12 @@ class ScanTests(unittest.TestCase):
 		text = "Ask Zorblax.\nzorblax.smith@example.com\nuser zorblax_erp\nZORBLAX"
 		self.assertEqual([n for n, _w in scan(text)], [1, 2, 3, 4])
 
+	def test_a_name_after_an_escape_in_source_is_found(self):
+		# A recipients list written as one string: the backslash-n is a separator, so the
+		# word after it is "zorblax", not "nzorblax".
+		self.assertEqual(scan(r'recipients="a@x.com\nzorblax@x.com"'), [(1, "zorblax")])
+		self.assertEqual(scan(r"col\tZorblax"), [(1, "zorblax")])
+
 	def test_a_word_inside_a_longer_word_is_not_found(self):
 		self.assertEqual(scan("zorblaxian zorblaxes"), [])
 

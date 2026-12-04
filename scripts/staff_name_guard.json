@@ -129,6 +129,13 @@
     "docs/fountain-designer/catalog/approved.json"
    ],
    "why": "The User id the catalog seed writes into each Item's verified-by link; a value that is not a User leaves it blank."
+  },
+  {
+   "digest": "1c404b05aec9477ae939a603ec989988dc83e69b307adc46dca3d765d9884b1b",
+   "paths": [
+    "infra/configs/deploy_sudo/sudoers"
+   ],
+   "why": "A comment in a file whose SHA-256 the deploy runbook publishes and the VM install checks; editing the comment changes that hash."
   }
  ]
 }
