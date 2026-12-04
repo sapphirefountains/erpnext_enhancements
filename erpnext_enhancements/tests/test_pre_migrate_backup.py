@@ -151,9 +151,10 @@ PIN_CHECK = (
 PIN_PICK = (
 	r"""PINNED= && if [ -n '$$PIN' ] && grep -Eqx 'readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)' """
 	f"{BENCH_RUN}; then "
-	r"""PINNED='$$PIN'; elif [ -n '$$PIN' ]; then echo 'NOTE: bench-run on this VM is older than version 2 """
-	r"""and takes no commit, so a commit merged while this deploy waits for the bench lock would still be """
-	r"""installed, and only the check after the restart would see it (infra/docs/deploy-sudo.md)' >&2; fi && """
+	r"""PINNED='$$PIN'; elif [ -n '$$PIN' ]; then echo 'NOTE: bench-run on this VM does not declare version 2 """
+	r"""or later, so this deploy sends it no commit: a commit merged while it waits for the bench lock would """
+	r"""still be installed, and only the check after the restart would see it (infra/docs/deploy-sudo.md)' >&2; """
+	r"""fi && """
 )
 #: The bench-run branch's one call to bench-run, as the deploy file writes it: `deploy`, and the
 #: commit as one more word when PIN_PICK set PINNED.
@@ -2760,7 +2761,10 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 		)
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertIn("bench-run 1: deploy", result.stderr)
-		self.assertIn("NOTE: bench-run on this VM is older than version 2 and takes no commit", result.stderr)
+		self.assertIn(
+			"NOTE: bench-run on this VM does not declare version 2 or later, so this deploy sends it no commit",
+			result.stderr,
+		)
 		calls = self.call_log()
 		# No look at what the fetch brought, and no commit check; `rev-parse HEAD` after the restart is
 		# the post-restart check's `state`, which runs on every version.

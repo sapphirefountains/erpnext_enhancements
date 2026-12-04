@@ -58,8 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     new "Installing bench-run 2" section in `infra/docs/deploy-sudo.md`: fetch the three files at
     the merge commit, check their sha256, `--check`, install, look, then prove it on the next prod
     deploy. Do prod first, then the TEST VM. Every order is safe:
-    - this merged, a VM still on version 1: a `NOTE:` line, otherwise v1.877.0's behavior;
-    - version 2 installed: every prod deploy pinned;
+    - this merged, a VM still on version 1: v1.877.0's behavior, plus a `NOTE:` line once the shared
+      terraform apply has set `_TARGET=prod`;
+    - version 2 installed: every prod deploy pinned once the apply has run. Before it, prod builds
+      send no commit, like TEST, so the log shows `bench-run 2: deploy` alone and no `NOTE:` line;
     - version 2 and an older deploy file (a revert of this): `deploy` alone, which works.
 
     The deploy file that sends a commit and the `bench_update.sh` that takes one arrive in the same
@@ -75,7 +77,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - If the merge commit is missing, it is fetched under the bench's lock first.
     - Both ways end in the same sha256 check, which is what makes a copy read from a
       `frappe`-writable checkout safe to install.
-  - **Stacked on v1.877.0** (the approval gate), which it extends. Merge that first.
+  - Built on v1.877.0 (the approval gate), which merged first.
+  - **Before the shared terraform apply sets `_TARGET=prod`, a prod build sends no commit, like
+    TEST.** It does not wait for approval and prints no `NOTE:` line, so a VM on bench-run 2 shows
+    only `bench-run 2: deploy`. The runbook's install and proof steps (`infra/docs/deploy-sudo.md`)
+    and `infra/WORKFLOW.md` now say so, so an install done before the apply is not mistaken for a
+    failed one.
+  - The runbook's private-repo way of getting the files says where the sha256 values must come from:
+    GitHub or a trusted clone, never the VM's `frappe`-writable checkout.
+  - The `NOTE:` line says the VM's bench-run "does not declare version 2 or later" rather than "is
+    older than version 2", because a failed version check can have another cause.
+  - `scripts/staff_name_guard.json` drops its allow entry for the sudoers comment, which this change
+    replaced with a role. The whole-repository scan is clean without it.
   - Seen while checking: Ubuntu 24.04's sudo-rs 0.2.2 `visudo` refuses the file's two existing
     `Defaults:deploy` lines ("expected parameter"). This change did not cause that, and it accepts
     `deploy *`. Prod runs C sudo, where the whole file parses.

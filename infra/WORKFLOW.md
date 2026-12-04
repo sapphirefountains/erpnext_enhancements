@@ -399,7 +399,8 @@ which path Cloud Build gives, and note it here.
   - bench-run then fetches under the bench's lock and exits 3 with nothing changed unless the fetched
     `main` is that commit, then deploys exactly it;
   - the build log shows `bench-run 2: deploy` and "deploying exactly that commit". A VM still on
-    version 1 prints a `NOTE:` line instead.
+    version 1 prints a `NOTE:` line instead. All of this needs `_TARGET=prod` from the shared apply:
+    before it, prod builds send no commit, like TEST.
 
   Installing version 2 is a root step on each VM
   ([`docs/deploy-sudo.md`](docs/deploy-sudo.md), "Installing bench-run 2").

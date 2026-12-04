@@ -139,13 +139,6 @@
    "why": "The User id the catalog seed writes into each Item's verified-by link; a value that is not a User leaves it blank."
   },
   {
-   "digest": "1241c40ee3deeb1abae79edc61d10729d91bf93d9bb7f19d5a035c59e7510cae",
-   "paths": [
-    "infra/configs/deploy_sudo/sudoers"
-   ],
-   "why": "A comment in a file whose SHA-256 the deploy runbook publishes and the VM install checks; editing the comment changes that hash."
-  },
-  {
    "digest": "b9092e8354eb003323bd4eb7b92f3eba5396a17fd85d36352fc29d48d79931c6",
    "paths": [
     "*"

@@ -155,7 +155,7 @@ steps:
             PINNED= && \
             if [ -n '$$PIN' ] && grep -Eqx 'readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)' /usr/local/lib/sapphire-deploy/bench-run; then \
             PINNED='$$PIN'; elif [ -n '$$PIN' ]; then \
-            echo 'NOTE: bench-run on this VM is older than version 2 and takes no commit, so a commit merged while this deploy waits for the bench lock would still be installed, and only the check after the restart would see it (infra/docs/deploy-sudo.md)' >&2; fi && \
+            echo 'NOTE: bench-run on this VM does not declare version 2 or later, so this deploy sends it no commit: a commit merged while it waits for the bench lock would still be installed, and only the check after the restart would see it (infra/docs/deploy-sudo.md)' >&2; fi && \
             sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy \$${PINNED:+\"\$$PINNED\"}; else \
             sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && \
             export PATH=\$$PATH:/home/frappe/.local/bin && \

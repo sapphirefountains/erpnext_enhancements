@@ -108,10 +108,11 @@ with exit 4. bench-run 2 closes that gap:
    then resets the code to the commit itself, never to `FETCH_HEAD`, which any other fetch in the
    checkout would rewrite.
 
-`deploy` with no commit works as in version 1: TEST builds send none. `cloudbuild-deploy.yaml`
-sends the commit only when the VM's bench-run declares version 2 or later in its
-`BENCH_RUN_VERSION` line. A VM still on version 1 gets `deploy` alone and a `NOTE:` line in the
-build log. It keeps the two checks of `main` before the deploy and the one after the restart.
+`deploy` with no commit works as in version 1: TEST builds send none, and neither do prod builds
+until the shared terraform apply sets `_TARGET=prod`. After that, `cloudbuild-deploy.yaml` sends the
+commit only when the VM's bench-run declares version 2 or later in its `BENCH_RUN_VERSION` line. A
+VM still on version 1 then gets `deploy` alone and a `NOTE:` line in the build log. It keeps the two
+checks of `main` before the deploy and the one after the restart.
 
 **Why sudo allows `deploy *`, not the commit's exact shape.** C sudo could match forty `[0-9a-f]`
 classes, but sudo-rs, which newer Ubuntu releases ship, forbids every wildcard in arguments except
@@ -246,6 +247,9 @@ done
   cannot land in the middle of one. Nothing else in the checkout changes.
 - **The check below catches any difference.** `frappe` can write that checkout, so read a copy from
   it only together with the check.
+- **Take the sha256 values from GitHub** (this page at the merge commit, signed in) **or a clone you
+  trust, never from the VM's checkout.** `frappe` could change this page there as easily as the
+  files, and a check against values from the same place proves nothing.
 
 Then, whichever way you fetched them:
 
@@ -355,11 +359,20 @@ From Cloud Shell or your PC:
 gcloud builds triggers run app-deploy-prod --branch=main --project erpnext-465317 --region us-east1
 ```
 
-Since v1.877.0 that build waits for approval: approve it as [`WORKFLOW.md`](../WORKFLOW.md),
-"Approving a prod deploy", says. Watch the build to the end (`✅ … updated`). The log shows
-`bench-run 2: deploy` and "main is at <commit>, the commit this deploy is for; deploying exactly that
-commit". There must be **no** `NOTE:` line (that means the VM's bench-run is still version 1), and
-**no** `WARNING:` line about a root shell or about `docker`, `lxd` or `disk`. Then, on the VM:
+What that build does depends on whether the shared terraform apply has given `app-deploy-prod` its
+approval gate and `_TARGET=prod` ([`WORKFLOW.md`](../WORKFLOW.md), "Approving a prod deploy"):
+
+- **After the apply,** the build waits for approval: approve it as that section says. The log shows
+  `bench-run 2: deploy` and "main is at <commit>, the commit this deploy is for; deploying exactly
+  that commit". There must be **no** `NOTE:` line, which would mean the VM's bench-run is still
+  version 1.
+- **Before the apply,** `PIN` is blank, so a prod build sends no commit, exactly like a TEST build.
+  It runs at once with no approval. The log shows `bench-run 2: deploy` with no "deploying exactly"
+  line and no `NOTE:` line. That is the expected result, not a failed install: the commit goes to
+  bench-run from the first prod build after the apply.
+
+Either way, watch the build to the end (`✅ … updated`). There must be **no** `WARNING:` line about a
+root shell or about `docker`, `lxd` or `disk`. Then, on the VM:
 
 ```bash
 sudo journalctl _COMM=sudo --since '-30 min' -o cat --no-pager | grep -E '^ *(deploy|frappe) :'
@@ -367,8 +380,8 @@ sudo journalctl _COMM=sudo --since '-30 min' -o cat --no-pager | grep -E '^ *(de
 
 You should see:
 
-- `deploy : … USER=frappe ; COMMAND=/usr/local/lib/sapphire-deploy/bench-run deploy <commit>` (a TEST
-  deploy shows `deploy` alone);
+- `deploy : … USER=frappe ; COMMAND=/usr/local/lib/sapphire-deploy/bench-run deploy <commit>`. A TEST
+  deploy, or a prod deploy before the apply, shows `deploy` alone;
 - `deploy : … USER=root ; COMMAND=/usr/bin/systemctl restart frappe-bench`;
 - no `command not allowed`.
 
@@ -399,8 +412,9 @@ which works there because `deploy` still has the broad grant.
 
 This is a reinstall over the version 1 install of 2026-12-02. The steps are the ones above, with the
 new commit's files. Do it on prod, then on `test-erpnext-spot-vm` when it is running. Nothing on a VM
-changes until you do: until then a prod build gets `deploy` alone and prints a `NOTE:` line, as
-before.
+changes until you do: until then a prod build gets `deploy` alone, as before. After the shared
+terraform apply (which sets `_TARGET=prod`), it also prints a `NOTE:` line. Before that apply, prod
+builds send no commit, like TEST, so no `NOTE:` line appears on either version.
 
 1. **Wait for the merge.** Merging deploys only the code. The installer's check that the bench's
    `bench_update.sh` has the `deploy` subcommand already passes on a VM that has version 1.
@@ -408,7 +422,7 @@ before.
    files into `/root/deploy-sudo-$C`, and check the sha256 values (every line `OK`). If the
    repository has gone private by then (planned for December 10 or later), use that section's
    "Once it is private" block, which reads them from the VM's own checkout. Keep the version 1
-   directory as well: re-running its installer is the way back (step 7).
+   directory as well: re-running its installer is the way back ("Going back to version 1" below).
 3. **Keep a root shell open** in a second window (`sudo -i`), as in "Before you start".
 4. **Check:** `sudo bash "$D/install_deploy_sudo.sh" --check`. It reports the installed bench-run as
    version 1 against the copy's 2. Every check line must say `ok`.
@@ -424,15 +438,16 @@ before.
    ```
 
    Then close the root shell.
-7. **Prove it on the next prod deploy** (step 4 above): the log shows `bench-run 2: deploy` and
-   "deploying exactly that commit", and no `NOTE:` line. The TEST VM shows `bench-run 2: deploy`
-   with no commit; TEST builds never send one.
+7. **Prove it on the next prod deploy** (Step 4 above). After the shared terraform apply, the log
+   shows `bench-run 2: deploy` and "deploying exactly that commit", and no `NOTE:` line. Before the
+   apply, prod builds send no commit, like TEST, so the log shows `bench-run 2: deploy` alone; that
+   is expected. The TEST VM shows `bench-run 2: deploy` with no commit; TEST builds never send one.
 
 **Going back to version 1** without dropping the rules: run the installer from the version 1
 directory kept from 2026-12-02 (`sudo bash /root/deploy-sudo-<v1 commit>/install_deploy_sudo.sh`),
 or fetch that commit's three files again and check them against that commit's copy of this page. It
-replaces both files with version 1's, and the next prod build finds version 1 and sends no commit. `--rollback` removes the
-rules altogether, as below.
+replaces both files with version 1's, and the next prod build finds version 1 and sends no commit.
+`--rollback` removes the rules altogether, as below.
 
 ## Rollback
 
