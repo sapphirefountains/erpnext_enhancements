@@ -77,6 +77,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `upstream_auto.py` now ends SKIPPED, installing nothing, while prod's `app_commit` is not the
     build's `$COMMIT_SHA` (passed as `COMMIT` by `cloudbuild-upstream-auto.yaml`). If either commit
     cannot be read, it ends ATTENTION. `bench_update.sh state` reports `app_commit` for both uses.
+    The hold comes after every check that ends ATTENTION (a crash loop, sudo rules wider than
+    allowed, a dirty tree, drift, an unreadable or unfinished update), so those still alert while a
+    deploy waits; read first, it would have turned all of them into a silent SKIPPED. An approved
+    Retry of an unfinished update is not held: it finishes prod's half-switched frappe and erpnext,
+    and leaving prod half-updated until a merge is approved is worse. The hold is read again before
+    prod. Approving the waiting deploy clears it; rejecting it does not, until a fix or a revert is
+    merged and its deploy approved.
   - **A blank `$COMMIT_SHA` does not stop the automatic update.** `app-upstream-auto` is a Pub/Sub
     trigger that builds `main` from `source_to_build`, and whether Cloud Build fills `$COMMIT_SHA`
     for it is not documented. Had it been blank, the hold above would have ended ATTENTION every
@@ -85,7 +92,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     too does it end ATTENTION. Every run logs which commit it used and where it came from; the first
     scheduled run after the schedule's apply should show which path it took. `main_tip()` is the one
     place the script reads the repository, so the read with credentials the repository needs once it
-    is private replaces that function and nothing else.
+    is private replaces that function and nothing else. It sets `GIT_TERMINAL_PROMPT=0`, so a
+    repository that asks for credentials fails at once.
+  - **The private-repository switch has to change the pin too.** The deploy file's two `git
+    ls-remote` reads of `main` (in the build container and on the VM) are anonymous, like
+    `main_tip()`. Against a private repository every gated prod build would refuse. `WORKFLOW.md`
+    says so, next to the rollout, so the switch carries an authenticated read for all three.
+  - When `bench-run state` cannot say which commit prod runs after the restart, a prod build ends
+    "COULD NOT CHECK THE DEPLOYED COMMIT" (exit 4) instead of claiming a wrong commit of `''`.
   - **Some paths are not behind the gate, and the runbook names them.** `app-deploy-test` runs
     `main`'s deploy file at once on every merge, as `sa-terraform-provisioner`, which holds
     `roles/cloudbuild.admin`: a change there could approve its own prod build or remove the gate.
@@ -124,7 +138,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     commit is not the build's, and stops (ATTENTION) when either cannot be read;
   - a blank `$COMMIT_SHA` reads `main`'s tip and runs (or holds) on it, a named one never asks
     GitHub, `main_tip()` keeps only a well-formed `refs/heads/main` line and gives up on a failed or
-    missing git, and `upstream_auto.py` reads the repository in that one function.
+    missing git, and `upstream_auto.py` reads the repository in that one function;
+  - with prod behind `main`, a crash loop, wide sudo, a dirty tree, drift, an unreadable mark and an
+    unfinished update still end ATTENTION, an approved Retry still runs, and a prod deploy approved
+    during the test stage stops prod (read once from GitHub);
+  - an unreadable deployed commit ends exit 4 with its own message.
 
 ### Changed
 - `CLAUDE.md`'s note on what a merge does now says prod will wait for approval once the shared apply

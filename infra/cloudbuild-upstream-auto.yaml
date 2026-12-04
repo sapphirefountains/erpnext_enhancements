@@ -6,6 +6,9 @@
 #     bench's lock is held or a migrate is running, when the offsite backup is running, when the
 #     automation is switched off in ERPNext (Platform Update Settings), or when an earlier run is
 #     left Failed or Running, an app has local changes, or prod's code and database disagree;
+#   - after those, also stays away while prod does not run this build's commit of this app (its
+#     $COMMIT_SHA, or main's tip when that is blank): a merge waiting for its prod approval
+#     (SKIPPED), or either commit cannot be read (ATTENTION). An approved Retry is not held by it;
 #   - picks the newest published v16 release pair that has soaked (never lower than installed);
 #   - writes a pre-flight report of the upstream changes that touch our customizations, holds a
 #     flagged release for Nik's approval, and refuses a Frappe outside ERPNext's declared range;

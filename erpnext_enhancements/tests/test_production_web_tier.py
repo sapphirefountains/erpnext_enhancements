@@ -1070,7 +1070,9 @@ class DeployTests(unittest.TestCase):
 			text = yaml.read_text(encoding="utf-8")
 			joined = " ".join(text.replace("\\\n", " ").split())
 			self.assertIn("sudo systemctl restart frappe-bench && ", joined, yaml.name)
-			self.assertTrue(_after_the_restart(joined, yaml == DEPLOY_YAML).startswith('exec 9>&-"'), yaml.name)
+			self.assertTrue(
+				_after_the_restart(joined, yaml == DEPLOY_YAML).startswith('exec 9>&-"'), yaml.name
+			)
 			self.assertEqual(text.count("sudo systemctl "), 1, yaml.name)
 		self.assertIn(
 			'default     = "/usr/bin/systemctl restart frappe-bench"',
