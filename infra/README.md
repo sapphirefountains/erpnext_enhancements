@@ -94,7 +94,7 @@ Automatically deploys Frappe app updates to test/production VMs when code is pus
 **How it works:**
 - **14 triggers** created in Cloud Build:
   - 9 manual infra triggers: `infra-{shared,test,prod}-{apply,destroy,refresh}`
-  - 2 auto app deploy triggers: `app-deploy-test`, `app-deploy-prod` (prod is disabled by default)
+  - 2 auto app deploy triggers: `app-deploy-test`, `app-deploy-prod` (prod waits for approval; [WORKFLOW.md](WORKFLOW.md), "Approving a prod deploy")
   - 2 manual upstream triggers: `app-upstream-test`, `app-upstream-prod`
   - 1 scheduled upstream trigger: `app-upstream-auto`, started through Pub/Sub by the Cloud Scheduler job, both in [`upstream_schedule.tf`](upstream_schedule.tf) (see "Automatic updates" below)
 - Each app trigger SSHes into the target VM via IAP as the `deploy` user, runs bench commands, and restarts `frappe-bench.service`.

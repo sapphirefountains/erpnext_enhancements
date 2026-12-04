@@ -280,6 +280,19 @@ resource "google_project_iam_member" "iap_tunnel_user" {
   member   = each.value
 }
 
+# Who may approve a waiting app-deploy-prod build (approval_required in cloud_build.tf). The
+# role holds three permissions: approve, get and list builds. It can start nothing, and approving
+# lets a build run with the configuration and substitutions it was created with, which for
+# app-deploy-prod means installing exactly that build's commit or refusing (infra/cloudbuild-
+# deploy.yaml). Shared state only, beside the triggers. Additive, like the bindings above: it
+# never removes anyone else's. Runbook: infra/WORKFLOW.md, "Approving a prod deploy".
+resource "google_project_iam_member" "cloud_build_approver" {
+  for_each = (var.deployment_mode == "shared" && var.provision_cloud_build) ? toset(var.cloud_build_approvers) : toset([])
+  project  = module.project.project_id
+  role     = "roles/cloudbuild.builds.approver"
+  member   = each.value
+}
+
 # Grant IAP Tunnel access to Cloud Build SA for app deployment CI/CD
 resource "google_project_iam_member" "cloudbuild_iap_tunnel" {
   count   = var.deployment_mode == "shared" && var.provision_iam && var.provision_cloud_build ? 1 : 0

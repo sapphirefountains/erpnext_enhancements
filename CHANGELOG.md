@@ -7,6 +7,88 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.877.0] - 2026-12-04
+
+### Added
+- **The prod deploy waits for approval, so a change is tried on TEST first.** The owner's decision
+  (2026-12-04), picked over a long-lived `test` branch (it queues changes and doubles every merge)
+  and over deploying pull requests to TEST before merge. Until now one push to `main` started
+  `app-deploy-test` and `app-deploy-prod` together, so prod got every change at the same moment as
+  TEST and nothing was tried first. Now:
+  1. A merge deploys TEST at once.
+  2. The `app-deploy-prod` build sits in Cloud Build as Pending.
+  3. Once TEST has been checked (version, Error Log, deleted DocTypes, the change's own checks),
+     an approver approves it, in the console or with `gcloud beta builds approve`.
+  4. If TEST looks wrong, the build is rejected and a fix goes through the same flow.
+
+  The runbook is "Approving a prod deploy" in `infra/WORKFLOW.md`. **Nothing changes until the
+  operations manager runs the shared `terraform apply`**; until then every merge still deploys
+  prod, pinned as below.
+  - **The gate was never wired.** `modules/cloud-build-v2-connection` has declared
+    `approval_required` on each trigger since it was vendored, but its `google_cloudbuild_trigger`
+    never wrote an `approval_config` block, so setting the flag would have gated nothing. The
+    module now writes the block, and only for a trigger with the flag set. The provider fills that
+    block in itself, and writing `approval_required = false` on the other twelve triggers would
+    have put all twelve in the plan.
+  - **Who may approve:** the new variable `cloud_build_approvers` (default empty) grants
+    `roles/cloudbuild.builds.approver` (approve, get and list builds; nothing else) in
+    `infra/iam.tf`, shared state only. The members go in the gitignored `shared.tfvars`, never
+    in this public repository. `gcloud iam roles describe` shows that `roles/owner` and
+    `roles/editor` hold `cloudbuild.builds.approve` too, so a project Owner or Editor can approve
+    without being listed. `roles/cloudbuild.builds.editor` cannot.
+  - **A prod build installs exactly its own commit.** The deploy fetches `main` on the VM, not a
+    commit. With builds that wait, approving an older one would have installed every newer
+    commit on `main`, none of them checked on TEST. That had already happened by accident:
+    builds that GitHub delivered late have shipped later merges under an earlier commit's name.
+    The prod trigger now sets `_TARGET=prod`, and `infra/cloudbuild-deploy.yaml` checks twice,
+    each time refusing with "a newer commit is on main; approve the newest waiting build
+    instead" and changing nothing:
+    - in the build container, before anything touches the VM: `$COMMIT_SHA` must be a full commit
+      id and the tip of `main` (`git ls-remote` against the public repository). If `main` cannot
+      be read, the build refuses as well;
+    - on the VM, as soon as the deploy user's lock is held, because a run can wait up to 900s
+      there for another to end, and a commit can merge meanwhile.
+
+    TEST sets no `_TARGET`. It runs neither check and its remote command does nothing new (a
+    `[ -n '' ]` that is false).
+  - **One gap stays open.** The VM's check comes a second or two before the fetch. Prod deploys
+    through `bench-run deploy` (installed on both VMs since 2026-12-02), and bench-run takes no
+    commit, so making the fetch itself exact needs a new bench-run and a root install. A commit
+    merged inside that gap would still be installed.
+  - **Upstream updates do not get around the gate.** `app-upstream-prod` and the automatic
+    update move frappe and erpnext only (`bench_update.sh`'s `UPSTREAM_APPS`). This app stays at
+    the commit last deployed, and the `bench_update.sh` that runs is the VM's deployed copy.
+    Their own driver files (`cloudbuild-upstream.yaml`, `cloudbuild-upstream-auto.yaml`,
+    `upstream_auto.py`) do run from `main`'s tip, so a change to them reaches prod at their next
+    run without an approval. The runbook says so.
+  - **Order matters when rolling out.** Cloud Build refuses a build whose trigger gives a
+    substitution the file never uses, so the trigger gaining `_TARGET` before `main`'s deploy
+    file declares it would fail every prod build. Merge this first; it is safe on its own. Before
+    the apply, a build that `main` has moved past refuses, and the newer build deploys. Then
+    apply.
+  - **Still to be seen on the first live run:**
+    - whether the 2100s timeout counts from approval;
+    - whether a waiting build expires sooner than the docs' two months (`queueTtl` counts from
+      creation);
+    - whether a manual trigger run waits too;
+    - what the GitHub check shows while a build waits.
+- **Tests** (`test_pre_migrate_backup`):
+  - only `app-deploy-prod` sets `approval_required`, and the module turns the flag into an
+    `approval_config` block;
+  - only that trigger sets `_TARGET`;
+  - the approver binding and its variable, with no member in any committed tfvars file;
+  - the container check, run with `sh` against a stand-in git, for a TEST build, the tip of
+    `main`, a moved `main`, an unreadable `main`, a malformed commit and an unknown target;
+  - the VM check in place under the deploy user's lock;
+  - the deploy's remote command run for real, on both the bench-run path and the old chain: a
+    prod build at the tip deploys, one that `main` has moved past ends with exit 3 before the
+    fetch, and a TEST build never asks GitHub.
+
+### Changed
+- `CLAUDE.md`'s note on what a merge does now says prod waits for approval. `infra/README.md` and
+  `infra/WORKFLOW.md` no longer say `app-deploy-prod` is disabled by default; it has been enabled
+  for months.
+
 ## [1.876.3] - 2026-12-04
 
 ### Changed

@@ -245,6 +245,14 @@ Verified, and all of them expensive to rediscover:
   do with the change being merged; it is the confirmed cause of a batch of Drive folders
   that were never created. If a change enqueues work that matters, it must be re-drivable
   after a deploy rather than assumed to have run.
+  **And since v1.877.0 a merge reaches prod only once someone approves it** (in force from
+  the shared `terraform apply` that followed it; until then prod still deploys on merge, now
+  pinned to its own commit). A merge deploys the TEST VM at once. The `app-deploy-prod` build waits in Cloud Build until an approver
+  approves it, after TEST has been checked. So "merged" no longer means "live on prod":
+  check prod's `tabInstalled Application` before saying a change is live. A prod build
+  installs exactly its own commit and refuses when `main` has moved past it, so only the
+  newest waiting build can be approved. The flush and restart above happen at approval, not
+  at merge. Runbook: [`infra/WORKFLOW.md`](infra/WORKFLOW.md), "Approving a prod deploy".
 - **Frappe 16 refuses a SQL function written as a string field in `get_all`/`get_list`.**
   `fields=["count(name) as n"]` raises `SQL functions are not allowed as strings in SELECT` from
   `frappe/database/query.py`, and nothing bench-free can see it: the test stub's `get_all`
