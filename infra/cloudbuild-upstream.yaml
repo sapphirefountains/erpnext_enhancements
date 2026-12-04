@@ -29,6 +29,18 @@
 # `bench-run upstream <tags>`, the one program the deploy user may run as frappe there; it
 # checks both tags again and runs the same script. Elsewhere it is the `bash -c` below, as
 # before. See the note in infra/cloudbuild-deploy.yaml.
+#
+# Not behind the prod deploy's approval (v1.877.0). As written, neither this file nor the automatic
+# update (infra/upstream_auto.py, which runs the same remote command) moves this app:
+# bench_update.sh's `upstream` checks out frappe and erpnext alone (UPSTREAM_APPS), so
+# erpnext_enhancements stays at the commit last deployed, and `bench setup requirements`, `migrate`
+# and `build` run that code. The bench_update.sh that runs is the VM's copy, the deployed one, on
+# both branches below; nothing here fetches it. But this file, cloudbuild-upstream-auto.yaml and
+# upstream_auto.py are themselves taken from main's tip (a run names --branch=main, and the schedule
+# runs on main), with the deploy key, and the deploy account's sudo rules let that key run
+# `bench-run deploy` as well as `upstream`. So a merged change to any of them reaches prod on its
+# next run with no approval, and could deploy main from there: review a PR that touches them as a
+# prod change. Runbook: infra/WORKFLOW.md, "Approving a prod deploy".
 steps:
   - name: 'google/cloud-sdk:latest'
     id: 'Update Upstream Apps'

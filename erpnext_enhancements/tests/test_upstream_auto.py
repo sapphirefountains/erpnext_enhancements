@@ -590,6 +590,12 @@ def _policy(**overrides):
 	return policy
 
 
+#: The commit of this app the build checked out ($COMMIT_SHA) and, unless a test says otherwise,
+#: the one prod runs (bench_update.sh state's app_commit, v1.877.0).
+APP_HEAD = "c" * 40
+OTHER_HEAD = "d" * 40
+
+
 class FakeRunner:
 	"""gcloud, ssh and GitHub as a scenario says they answer. Records every remote command, and
 	keeps each record's status the way the agent would (rules.next_status)."""
@@ -630,8 +636,12 @@ class FakeRunner:
 			"db_versions": {},
 			"build_start": "2026-12-01T09:44:50Z",
 			"watch": None,
+			"app_commit": APP_HEAD,
+			# What `git ls-remote <repo> refs/heads/main` answers: (exit code, output), or "raise".
+			"ls_remote": (0, f"{APP_HEAD}\trefs/heads/main\n"),
 		}
 		self.s.update(scenario)
+		self.ls_remotes = []
 		self.updates = []
 		self.records = []
 		self.healths = []
@@ -639,6 +649,11 @@ class FakeRunner:
 		self.status = {}
 
 	def run(self, args, *, timeout, stdin=None, echo=True):
+		if "ls-remote" in args:
+			self.ls_remotes.append(args)
+			if self.s["ls_remote"] == "raise":
+				raise OSError("git is not installed")
+			return self.s["ls_remote"]
 		if args[:3] == ["gcloud", "builds", "list"]:
 			return 0, json.dumps(self.s["ongoing"] if "--ongoing" in args else self.s["recent"])
 		if args[:3] == ["gcloud", "builds", "describe"]:
@@ -704,6 +719,7 @@ class FakeRunner:
 			"site": "erp.example",
 			"lock": self.s["lock"],
 			"busy": self.s["busy"],
+			"app_commit": later.get("app_commit", self.s["app_commit"]),
 			"apps": {
 				"frappe": {"version": frappe, "commit": "a" * 40},
 				"erpnext": {"version": erpnext, "commit": "b" * 40},
@@ -721,6 +737,8 @@ class FakeRunner:
 			},
 		}
 		del bench["apps_commits"]
+		if bench["app_commit"] is None:  # bench_update.sh from before v1.877.0
+			del bench["app_commit"]
 		if bench["units"] is None:  # bench_update.sh from before the units were reported
 			del bench["units"]
 		site = {
@@ -784,7 +802,7 @@ class RunTests(unittest.TestCase):
 			"frappe_range": ">=16.60.0,<17.0.0",
 		}
 
-	def go(self, dry_run=False, **scenario):
+	def go(self, dry_run=False, commit=APP_HEAD, **scenario):
 		runner = FakeRunner(self, **scenario)
 		config = u.Config(
 			project="p",
@@ -796,6 +814,7 @@ class RunTests(unittest.TestCase):
 			test_zone="us-central1-a",
 			ssh_key="/k",
 			dry_run=dry_run,
+			commit=commit,
 		)
 		from contextlib import redirect_stdout
 		from io import StringIO
@@ -803,7 +822,8 @@ class RunTests(unittest.TestCase):
 		buffer = StringIO()
 		with redirect_stdout(buffer):
 			code = u.Orchestrator(config, runner=runner, now=lambda: NOW).run()
-		last = buffer.getvalue().strip().splitlines()[-1]
+		runner.output = buffer.getvalue()
+		last = runner.output.strip().splitlines()[-1]
 		return code, last, runner
 
 	def statuses(self, runner):
@@ -831,6 +851,177 @@ class RunTests(unittest.TestCase):
 		)
 		running = [r for r in runner.records if r["fields"].get("backup_dir")]
 		self.assertEqual(running[-1]["fields"]["backup_dir"], "/b/pre-migrate-backups/20261201T094600Z")
+
+	def test_it_holds_while_prod_is_behind_main(self):
+		"""Since v1.877.0 a merge reaches prod only once its app-deploy-prod build is approved, and
+		the pre-flight reads main's fixtures and hooks. Until prod runs the build's own commit, the
+		run installs nothing, on TEST or prod, and says why."""
+		code, last, runner = self.go(app_commit=OTHER_HEAD)
+		self.assertEqual((code, runner.updates, runner.records), (0, [], []))
+		self.assertTrue(
+			last.startswith(
+				"UPSTREAM-AUTO: SKIPPED prod runs erpnext_enhancements ddddddd and main is at ccccccc"
+			),
+			last,
+		)
+		self.assertIn("waiting for its prod approval", last)
+
+	def test_a_commit_it_cannot_read_on_either_side_is_attention(self):
+		unreadable = {"ls_remote": (128, "fatal: unable to access the repository\n")}
+		for words, kwargs in (
+			("this build names no commit", {"commit": "", **unreadable}),
+			("this build names no commit", {"commit": "main", **unreadable}),
+			("this build names no commit", {"commit": "", "ls_remote": "raise"}),
+			("this build names no commit", {"commit": "", "ls_remote": (0, "")}),
+			("prod does not report which commit", {"app_commit": None}),
+			("prod does not report which commit", {"app_commit": ""}),
+		):
+			with self.subTest(**{k: repr(v) for k, v in kwargs.items()}):
+				code, last, runner = self.go(**kwargs)
+				self.assertEqual((code, runner.updates), (1, []))
+				self.assertTrue(last.startswith("UPSTREAM-AUTO: ATTENTION"), last)
+				self.assertIn(words, last)
+
+	def test_a_blank_commit_reads_mains_tip_from_github(self):
+		"""Whether Cloud Build fills $COMMIT_SHA for the Pub/Sub trigger was not known when this was
+		written. A blank one must not stop every night's run: the script reads main's tip itself and
+		holds prod to that, and the log says which path it took."""
+		code, last, runner = self.go(commit="")
+		self.assertEqual(
+			runner.ls_remotes,
+			[["env", "GIT_TERMINAL_PROMPT=0", "git", "ls-remote", u.APP_REPO, "refs/heads/main"]],
+		)
+		self.assertEqual((code, runner.updates), (0, ["test-vm", "prod-vm"]))
+		self.assertTrue(last.startswith("UPSTREAM-AUTO: DONE"), last)
+		self.assertIn(
+			"this build's commit of erpnext_enhancements: ccccccc (COMMIT_SHA is blank, so main's tip, read from GitHub)",
+			runner.output,
+		)
+		# And prod behind that tip is held, exactly as with a commit the build named.
+		code, last, runner = self.go(commit="", app_commit=OTHER_HEAD)
+		self.assertEqual((code, runner.updates), (0, []))
+		self.assertTrue(
+			last.startswith("UPSTREAM-AUTO: SKIPPED prod runs erpnext_enhancements ddddddd"), last
+		)
+
+	def test_a_commit_the_build_names_is_used_without_asking_github(self):
+		code, last, runner = self.go()
+		self.assertEqual((code, runner.ls_remotes), (0, []))
+		self.assertIn(
+			"this build's commit of erpnext_enhancements: ccccccc (the build's COMMIT_SHA)", runner.output
+		)
+
+	def test_main_tip_keeps_only_the_line_for_main(self):
+		class Answers:
+			def __init__(self, answer):
+				self.answer = answer
+				self.calls = []
+
+			def run(self, args, **kw):
+				self.calls.append((args, kw))
+				if self.answer == "raise":
+					raise OSError("no git")
+				return self.answer
+
+		tip = APP_HEAD.upper()
+		for answer, want in (
+			((0, f"{APP_HEAD}\trefs/heads/main\n"), APP_HEAD),
+			((0, f"warning: redirecting to https://github.com/x.git/\n{tip}\trefs/heads/main\n"), APP_HEAD),
+			((0, f"{OTHER_HEAD}\trefs/heads/mainline\n"), ""),
+			((0, "c" * 39 + "\trefs/heads/main\n"), ""),
+			((0, ""), ""),
+			((128, f"{APP_HEAD}\trefs/heads/main\n"), ""),
+			("raise", ""),
+		):
+			with self.subTest(answer=answer):
+				runner = Answers(answer)
+				self.assertEqual(u.main_tip(runner), want)
+				args, kw = runner.calls[0]
+				self.assertEqual(
+					args, ["env", "GIT_TERMINAL_PROMPT=0", "git", "ls-remote", u.APP_REPO, "refs/heads/main"]
+				)
+				self.assertEqual((kw["timeout"], kw["echo"]), (60, False))
+
+	def test_the_repository_is_read_in_one_place(self):
+		"""Once the repository is private, a read with credentials replaces main_tip and nothing else."""
+		text = (REPO_ROOT / "infra" / "upstream_auto.py").read_text(encoding="utf-8")
+		self.assertEqual(text.count("APP_REPO"), 2)  # the constant and main_tip's read
+		self.assertEqual(text.count('"ls-remote"'), 1)
+		self.assertEqual(u.APP_REPO, "https://github.com/sapphirefountains/erpnext_enhancements.git")
+
+	def test_what_needs_a_person_still_alerts_while_prod_is_behind_main(self):
+		"""The hold is SKIPPED, which sends no alert, and prod can be behind main for days while a
+		deploy waits. Every check that needs a person must come before it, or a crash loop, a dirty tree
+		or a half-finished update would skip in silence every night (re-review of #1562)."""
+		loop = [{"unit": "frappe-bench.service", "active": "active", "restarts": 15, "active_for_s": 40}]
+		sudo = "WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)"
+		half = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
+		cases = {
+			"crash loop": ({"units": loop}, "restarted itself (15 automatic restarts)"),
+			"wide sudo": (
+				{"sudo_warnings": {"prod-vm": [sudo]}},
+				"reaches more than its narrow sudo rules allow",
+			),
+			"dirty tree": (
+				{"dirty": {"erpnext": ["erpnext/hooks.py"], "frappe": []}},
+				"has changes to tracked files",
+			),
+			"drift": ({"db_versions": {"erpnext_enhancements": "1.849.1"}}, "Re-run app-deploy-prod"),
+			"unreadable mark": (
+				{"upstream": {"phase": "unreadable"}},
+				"upstream-state on prod cannot be read",
+			),
+			"unfinished update": (
+				{"upstream": self.MARK, "versions": self.DONE},
+				"switched the code and never finished",
+			),
+			"code and database": (
+				{"versions": half, "db": {"prod-vm": ("16.61.0", "16.60.0")}},
+				"code and database disagree",
+			),
+		}
+		for name, (scenario, words) in cases.items():
+			with self.subTest(name):
+				code, last, runner = self.go(app_commit=OTHER_HEAD, **scenario)
+				self.assertEqual((code, runner.updates), (1, []))
+				self.assertTrue(last.startswith("UPSTREAM-AUTO: ATTENTION"), last)
+				self.assertIn(words, last)
+
+	def test_an_approved_retry_goes_on_while_prod_is_behind_main(self):
+		"""Finishing prod's half-switched frappe and erpnext with the tags a person approved after the
+		failure is not held by a deploy waiting for approval: upstream does not move this app."""
+		code, last, runner = self.go(
+			upstream=self.MARK, versions=self.DONE, runs=self.late(), app_commit=OTHER_HEAD
+		)
+		self.assertEqual((code, runner.updates), (0, ["prod-vm"]), last)
+		self.assertIn("approved Retry of an unfinished update, so it goes on", runner.output)
+		self.assertIn("its pre-flight report describes main's customizations, not prod's", runner.output)
+
+	def test_a_prod_deploy_approved_during_the_test_stage_keeps_prod_away(self):
+		code, last, runner = self.go(after_test={"app_commit": OTHER_HEAD})
+		self.assertEqual((code, runner.updates), (0, ["test-vm"]))
+		self.assertTrue(
+			last.startswith(
+				"UPSTREAM-AUTO: SKIPPED prod not started: prod runs erpnext_enhancements ddddddd"
+			),
+			last,
+		)
+		# GitHub is asked once a run, not again before prod.
+		code, last, runner = self.go(commit="", after_test={"app_commit": OTHER_HEAD})
+		self.assertEqual((len(runner.ls_remotes), runner.updates), (1, ["test-vm"]))
+		self.assertEqual(runner.output.count("this build's commit of erpnext_enhancements:"), 1)
+
+	def test_a_dry_run_notes_a_prod_behind_main_and_goes_on(self):
+		code, last, runner = self.go(dry_run=True, app_commit=OTHER_HEAD)
+		self.assertEqual((code, runner.updates), (0, []))
+		self.assertTrue(last.startswith("UPSTREAM-AUTO: DONE dry run"), last)
+
+	def test_the_commit_comes_from_the_build(self):
+		env = {"PROJECT_ID": "p", "REGION": "r", "PROD_VM": "v", "PROD_ZONE": "z", "SSH_KEY_FILE": "/k"}
+		self.assertEqual(u.Config.from_env({**env, "COMMIT": APP_HEAD.upper() + "\n"}).commit, APP_HEAD)
+		self.assertEqual(u.Config.from_env(env).commit, "")
+		yaml_text = (REPO_ROOT / "infra" / "cloudbuild-upstream-auto.yaml").read_text(encoding="utf-8")
+		self.assertIn("      - 'COMMIT=$COMMIT_SHA'\n", yaml_text)
 
 	def test_switched_off_does_nothing(self):
 		code, last, runner = self.go(policy=_policy(enabled=False))
@@ -873,7 +1064,9 @@ class RunTests(unittest.TestCase):
 					return 1, "ERROR: (gcloud.builds.list) PERMISSION_DENIED"
 				return super().run(args, **kw)
 
-		config = u.Config("p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False)
+		config = u.Config(
+			"p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False, APP_HEAD
+		)
 		runner = NoList(self)
 		from contextlib import redirect_stdout
 		from io import StringIO
@@ -1040,7 +1233,9 @@ class RunTests(unittest.TestCase):
 					return 0, json.dumps([{"id": "d", "substitutions": {"TRIGGER_NAME": "app-deploy-prod"}}])
 				return super().run(args, **kw)
 
-		config = u.Config("p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False)
+		config = u.Config(
+			"p", "us-east1", "this-build", "prod-vm", "z", "test-vm", "z", "/k", False, APP_HEAD
+		)
 		runner = Busy(self)
 		runner_holder["r"] = runner
 		from contextlib import redirect_stdout
@@ -1941,6 +2136,8 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 		self.assertEqual(bench["apps"]["frappe"]["version"], "16.61.0")
 		self.assertEqual(bench["apps"]["erpnext"]["version"], "16.60.0")
 		self.assertRegex(bench["apps"]["erpnext"]["commit"], r"^[0-9a-f]{40}$")
+		# This app's own commit (v1.877.0); the scratch bench has no checkout of it.
+		self.assertEqual(bench["app_commit"], "")
 		self.assertEqual(site, {"kind": "site", "now": "x"})
 		self.assertEqual(bench["busy"], "")
 		self.assertEqual(bench["dirty"], {"frappe": [], "erpnext": []})

@@ -48,6 +48,12 @@ destroy_branch_regex       = "refs/heads/master"
 # --- IAP ---
 iap_tunnel_members = ["user:you@example.com"]
 
+# --- Who may approve a waiting app-deploy-prod build ---
+# infra/WORKFLOW.md, "Approving a prod deploy". A project Owner or Editor can approve without
+# being listed. After changing this, update the SECRET_TFVARS secret too (see WORKFLOW.md,
+# "Security"), or the next infra-shared-apply run removes the grant again.
+# cloud_build_approvers = ["user:you@example.com"]
+
 # --- Access gate on the TEST load balancer (IAP, Google sign-in) ---
 # infra/docs/test-environment.md, "Close beta to the internet". Off unless spot_lb_iap_enabled.
 # Leave the two client lines out to use the Google-managed OAuth client (organization accounts

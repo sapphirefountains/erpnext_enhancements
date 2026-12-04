@@ -7,6 +7,148 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.877.0] - 2026-12-04
+
+### Added
+- **The prod deploy waits for approval, so a change is tried on TEST first.** The owner's decision
+  (2026-12-04), picked over a long-lived `test` branch (it queues changes and doubles every merge)
+  and over deploying pull requests to TEST before merge. Until now one push to `main` started
+  `app-deploy-test` and `app-deploy-prod` together, so prod got every change at the same moment as
+  TEST and nothing was tried first. Once the shared `terraform apply` has run:
+  1. A merge deploys TEST at once.
+  2. The `app-deploy-prod` build sits in Cloud Build as Pending.
+  3. Once TEST has been checked (version, Error Log, deleted DocTypes, the change's own checks),
+     an approver approves it, in the console or with
+     `gcloud alpha builds approve projects/erpnext-465317/locations/us-east1/builds/<id>`.
+  4. If TEST looks wrong, the build is rejected and a fix goes through the same flow.
+
+  The runbook is "Approving a prod deploy" in `infra/WORKFLOW.md`. **Nothing in this entry is in
+  force until the operations manager runs the shared `terraform apply`**, which gives the prod
+  trigger both the gate and `_TARGET=prod`. Until then every merge still deploys prod at once and
+  unpinned, as before: the pin below runs only when `_TARGET` is `prod`.
+  - **The gate was never wired.** `modules/cloud-build-v2-connection` has declared
+    `approval_required` on each trigger since it was vendored, but its `google_cloudbuild_trigger`
+    never wrote an `approval_config` block, so setting the flag would have gated nothing. The
+    module now writes the block, and only for a trigger with the flag set. The provider computes
+    that block, so writing `approval_required = false` on the other twelve triggers would have put
+    all twelve in the plan. The same property means that taking the flag off later plans empty and
+    leaves the gate on: turning it off needs an explicit `approval_config { approval_required = false }`.
+    The module says so.
+  - **Who may approve:** the new variable `cloud_build_approvers` (default empty) grants
+    `roles/cloudbuild.builds.approver` in `infra/iam.tf`, shared state only and behind
+    `provision_iam` like its neighbours. Besides approving, that role reads builds, Cloud Build's
+    locations and operations, the project, and remote build blobs; it cannot start, cancel or change
+    a build or a trigger. The members go in the gitignored `shared.tfvars`, never in this public
+    repository. `gcloud iam roles describe` shows that `roles/owner` and `roles/editor` hold
+    `cloudbuild.builds.approve` too, so a project Owner or Editor can approve without being listed.
+    `roles/cloudbuild.builds.editor` cannot.
+  - **Approving and rejecting from a shell.** In SDK 594.0.1 only the alpha track's
+    `builds approve` takes a regional build name; beta's, and `builds reject` on both tracks, take
+    only a global `projects/<p>/builds/<id>`. Nothing in gcloud can reject a us-east1 build, so the
+    runbook rejects in the console or through the API's `:approve` method with
+    `"decision":"REJECTED"`.
+  - **A prod build installs only the commit that was approved.** The deploy fetches `main` on the
+    VM, not a commit. With builds that wait, approving an older one would have installed every newer
+    commit on `main`, none of them checked on TEST. That had already happened by accident: builds
+    that GitHub delivered late have shipped later merges under an earlier commit's name. With
+    `_TARGET=prod`, `infra/cloudbuild-deploy.yaml` checks three times:
+    - in the build container, before anything touches the VM: `$COMMIT_SHA` must be a full commit
+      id and the tip of `main` (`git ls-remote` against the public repository). If `main` cannot
+      be read, the build refuses as well;
+    - on the VM, as soon as the deploy user's lock is held, because a run can wait up to 900s
+      there for another to end, and a commit can merge meanwhile;
+    - after the restart, through `bench-run state`'s new `app_commit`: the build fails with exit 4,
+      "DEPLOYED THE WRONG COMMIT", when prod does not run the approved commit.
+
+    The first two refuse with "a newer commit is on main; approve the newest waiting build instead",
+    followed by the SHORT_SHA to approve, and change nothing. TEST sets no `_TARGET`. It runs none of
+    the three, and its remote command does nothing new (`[ -n '' ]` is false).
+  - **The pin is not the fetch.** After the VM's check, `bench-run deploy` (installed on both VMs
+    since 2026-12-02) can still wait up to 900s for the bench's lock before it fetches `main`, and a
+    commit merged during that wait is installed. The third check catches it, but only afterwards.
+    bench-run takes no commit, so making the fetch itself exact needs a new bench-run and a root
+    install.
+  - **`queueTtl` is set to 7 days.** Cloud Build's default is one hour from the build's creation,
+    and the docs do not say whether the wait for approval counts. If it does, every prod build
+    approved more than an hour after its merge would have expired. No maximum is documented.
+  - **The automatic Frappe/ERPNext update holds while prod is behind `main`.** Its pre-flight judges
+    a release against this checkout's fixtures and `hooks.py`, which is `main`'s tip. With the gate,
+    prod can run an older commit for hours, and the report would then not describe prod.
+    `upstream_auto.py` now ends SKIPPED, installing nothing, while prod's `app_commit` is not the
+    build's `$COMMIT_SHA` (passed as `COMMIT` by `cloudbuild-upstream-auto.yaml`). If either commit
+    cannot be read, it ends ATTENTION. `bench_update.sh state` reports `app_commit` for both uses.
+    The hold comes after every check that ends ATTENTION (a crash loop, sudo rules wider than
+    allowed, a dirty tree, drift, an unreadable or unfinished update), so those still alert while a
+    deploy waits; read first, it would have turned all of them into a silent SKIPPED. An approved
+    Retry of an unfinished update is not held: it finishes prod's half-switched frappe and erpnext,
+    and leaving prod half-updated until a merge is approved is worse. The hold is read again before
+    prod. Approving the waiting deploy clears it; rejecting it does not, until a fix or a revert is
+    merged and its deploy approved.
+  - **A blank `$COMMIT_SHA` does not stop the automatic update.** `app-upstream-auto` is a Pub/Sub
+    trigger that builds `main` from `source_to_build`, and whether Cloud Build fills `$COMMIT_SHA`
+    for it is not documented. Had it been blank, the hold above would have ended ATTENTION every
+    night and nothing would ever have installed. Instead `upstream_auto.py` reads `main`'s tip from
+    GitHub (`git ls-remote`, as the deploy pin does) and holds prod to that. Only when that read fails
+    too does it end ATTENTION. Every run logs which commit it used and where it came from; the first
+    scheduled run after the schedule's apply should show which path it took. `main_tip()` is the one
+    place the script reads the repository, so the read with credentials the repository needs once it
+    is private replaces that function and nothing else. It sets `GIT_TERMINAL_PROMPT=0`, so a
+    repository that asks for credentials fails at once.
+  - **The private-repository switch has to change the pin too.** The deploy file's two `git
+    ls-remote` reads of `main` (in the build container and on the VM) are anonymous, like
+    `main_tip()`. Against a private repository every gated prod build would refuse. `WORKFLOW.md`
+    says so, next to the rollout, so the switch carries an authenticated read for all three.
+  - When `bench-run state` cannot say which commit prod runs after the restart, a prod build ends
+    "COULD NOT CHECK THE DEPLOYED COMMIT" (exit 4) instead of claiming a wrong commit of `''`.
+  - **Some paths are not behind the gate, and the runbook names them.** `app-deploy-test` runs
+    `main`'s deploy file at once on every merge, as `sa-terraform-provisioner`, which holds
+    `roles/cloudbuild.admin`: a change there could approve its own prod build or remove the gate.
+    The automatic update runs `main`'s `cloudbuild-upstream-auto.yaml` and `upstream_auto.py` on
+    its next weeknight with the deploy key, and the deploy account's sudo rules let that key run
+    `bench-run deploy`. `app-upstream-prod` runs `main`'s `cloudbuild-upstream.yaml`. The upstream
+    updates themselves move frappe and erpnext only (`UPSTREAM_APPS`), so this app stays at the
+    commit last deployed. The rule in the runbook: review a PR touching any of those files as a prod
+    change before merging it.
+  - **Order matters when rolling out: merge first, then apply.** The other order turns the gate on
+    while `main`'s deploy file has no pin, and approving an older waiting build would then install
+    newer commits nobody checked on TEST. It would not fail the build: a trigger's builds always run
+    with ALLOW_LOOSE, so a substitution the file does not use is ignored. Merging first is safe:
+    until the apply nothing reads `_TARGET`.
+  - **Checked by review (2026-12-04):** `git` is in `google/cloud-sdk:latest`; the VM's `ls-remote`
+    needs no sudo; a build's `timeout` counts from `startTime`, after the approval. **Still to be seen
+    on the first live run:** whether a waiting build expires at `queueTtl` (approve one more than an
+    hour after its merge), whether a manual trigger run waits too, and what the GitHub check shows
+    while a build waits.
+- **Tests** (`test_pre_migrate_backup`, `test_upstream_auto`):
+  - only `app-deploy-prod` sets `approval_required`, and the module turns the flag into an
+    `approval_config` block;
+  - only that trigger sets `_TARGET`;
+  - the approver binding and its variable, behind `provision_iam`, with no member in any committed
+    tfvars file;
+  - the deploy file sets `queueTtl`;
+  - the container check, run with `sh` against a stand-in git, for a TEST build, the tip of
+    `main`, a moved `main`, an unreadable `main`, a malformed commit and an unknown target;
+  - the VM check in place under the deploy user's lock, and the post-restart check in place after
+    the restart;
+  - the deploy's remote command run for real, on both the bench-run path and the old chain: a
+    prod build at the tip deploys, one that `main` has moved past ends with exit 3 before the
+    fetch, one whose bench ends up on another commit ends with exit 4 after the restart, and a TEST
+    build never asks GitHub;
+  - `bench_update.sh state` reports `app_commit`; the automatic update holds (SKIPPED) while prod's
+    commit is not the build's, and stops (ATTENTION) when either cannot be read;
+  - a blank `$COMMIT_SHA` reads `main`'s tip and runs (or holds) on it, a named one never asks
+    GitHub, `main_tip()` keeps only a well-formed `refs/heads/main` line and gives up on a failed or
+    missing git, and `upstream_auto.py` reads the repository in that one function;
+  - with prod behind `main`, a crash loop, wide sudo, a dirty tree, drift, an unreadable mark and an
+    unfinished update still end ATTENTION, an approved Retry still runs, and a prod deploy approved
+    during the test stage stops prod (read once from GitHub);
+  - an unreadable deployed commit ends exit 4 with its own message.
+
+### Changed
+- `CLAUDE.md`'s note on what a merge does now says prod will wait for approval once the shared apply
+  has run. `infra/README.md` and `infra/WORKFLOW.md` no longer say `app-deploy-prod` is disabled by
+  default; it has been enabled for months.
+
 ## [1.876.9] - 2026-12-04
 
 ### Fixed

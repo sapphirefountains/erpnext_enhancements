@@ -205,14 +205,31 @@ class SudoersTests(unittest.TestCase):
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+def _after_the_restart(joined, is_deploy):
+	"""What the remote command does after `sudo systemctl restart frappe-bench`. On the deploy that
+	is first a prod build's check of the commit it deployed (v1.877.0; POST_CHECK in
+	tests/test_pre_migrate_backup.py runs it), one `if` that does nothing on TEST; then, on both
+	files, only the command that closes the deploy user's lock."""
+	after = joined.split("sudo systemctl restart frappe-bench && ", 1)[1]
+	if is_deploy:
+		assert after.startswith("if [ -n '$$PIN' ]; then "), after[:80]
+		after = after[after.index(" fi; fi && ") + len(" fi; fi && ") :]
+	return after
+
+
 class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 	def test_bench_run_is_one_path_everywhere(self):
 		self.assertEqual(_sh_assignment(INSTALLER, "BENCH_RUN_DIR") + "/bench-run", BENCH_RUN)
 		self.assertIn(f'BENCH_RUN = "{BENCH_RUN}"', UPSTREAM_AUTO.read_text(encoding="utf-8"))
-		for yaml in (DEPLOY_YAML, UPSTREAM_YAML):
+		# The deploy asks bench-run twice: `deploy`, and after the restart a prod build's `state`
+		# (the commit it deployed, v1.877.0), each behind its own `if [ -x ]`.
+		for yaml, times in ((DEPLOY_YAML, 2), (UPSTREAM_YAML, 1)):
 			text = yaml.read_text(encoding="utf-8")
-			self.assertEqual(text.count(f"if [ -x {BENCH_RUN} ]; then"), 1, yaml.name)
-			self.assertEqual(text.count(f"sudo -n -u frappe {BENCH_RUN} "), 1, yaml.name)
+			self.assertEqual(text.count(f"if [ -x {BENCH_RUN} ]; then"), times, yaml.name)
+			self.assertEqual(text.count(f"sudo -n -u frappe {BENCH_RUN} "), times, yaml.name)
+		self.assertIn(
+			f"sudo -n -u frappe {BENCH_RUN} state 2>/dev/null | ", DEPLOY_YAML.read_text(encoding="utf-8")
+		)
 		for rule in _grants("deploy"):
 			if rule[0] == "frappe":
 				self.assertTrue(rule[1].startswith(f"{BENCH_RUN} "), rule)
@@ -240,7 +257,10 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 	def test_the_restart_is_the_one_the_triggers_run(self):
 		for yaml in (DEPLOY_YAML, UPSTREAM_YAML):
 			joined = " ".join(yaml.read_text(encoding="utf-8").replace("\\\n", " ").split())
-			self.assertIn('sudo systemctl restart frappe-bench && exec 9>&-"', joined, yaml.name)
+			self.assertIn("sudo systemctl restart frappe-bench && ", joined, yaml.name)
+			self.assertTrue(
+				_after_the_restart(joined, yaml == DEPLOY_YAML).startswith('exec 9>&-"'), yaml.name
+			)
 		self.assertIn("&& sudo systemctl restart frappe-bench && ", UPSTREAM_AUTO.read_text(encoding="utf-8"))
 		self.assertIn(f'default     = "{RESTART}"', VARIABLES_TF.read_text(encoding="utf-8"))
 		self.assertIn(("root", RESTART), _grants("deploy"))

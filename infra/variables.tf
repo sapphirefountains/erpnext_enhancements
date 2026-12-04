@@ -812,6 +812,25 @@ variable "iap_tunnel_members" {
   default     = []
 }
 
+variable "cloud_build_approvers" {
+  # Who may approve a waiting app-deploy-prod build (roles/cloudbuild.builds.approver, iam.tf).
+  # Shared state only. The real members go in the gitignored shared.tfvars and in the
+  # SECRET_TFVARS secret the infra-shared-* triggers read: this repository is public, so no
+  # person's address belongs in a committed file. Empty grants the role to nobody, but it is not
+  # the only way in: roles/owner and roles/editor both hold cloudbuild.builds.approve (checked with
+  # `gcloud iam roles describe` on 2026-12-04), so a project Owner or Editor can approve without
+  # being listed here. roles/cloudbuild.builds.editor cannot. This list is for an approver who
+  # holds neither basic role. Runbook: infra/WORKFLOW.md, "Approving a prod deploy".
+  type        = list(string)
+  description = "Members granted roles/cloudbuild.builds.approver, who may approve a waiting app-deploy-prod build: 'user:...', 'group:...' or 'serviceAccount:...'."
+  default     = []
+
+  validation {
+    condition     = alltrue([for m in var.cloud_build_approvers : can(regex("^(user|group|serviceAccount):[^@\\s]+@[^@\\s]+$", m))])
+    error_message = "Each cloud_build_approvers entry must be 'user:<address>', 'group:<address>' or 'serviceAccount:<address>'."
+  }
+}
+
 # ============================================================================
 # Access gate on the TEST load balancer (IAP on spot-glb's backend service)
 # ============================================================================

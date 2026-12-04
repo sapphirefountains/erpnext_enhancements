@@ -6,6 +6,9 @@
 #     bench's lock is held or a migrate is running, when the offsite backup is running, when the
 #     automation is switched off in ERPNext (Platform Update Settings), or when an earlier run is
 #     left Failed or Running, an app has local changes, or prod's code and database disagree;
+#   - after those, also stays away while prod does not run this build's commit of this app (its
+#     $COMMIT_SHA, or main's tip when that is blank): a merge waiting for its prod approval
+#     (SKIPPED), or either commit cannot be read (ATTENTION). An approved Retry is not held by it;
 #   - picks the newest published v16 release pair that has soaked (never lower than installed);
 #   - writes a pre-flight report of the upstream changes that touch our customizations, holds a
 #     flagged release for the operations manager's approval, and refuses a Frappe outside ERPNext's declared range;
@@ -28,6 +31,10 @@ steps:
     env:
       - 'PROJECT_ID=$PROJECT_ID'
       - 'BUILD_ID=$BUILD_ID'
+      # The commit this build checked out (main's tip), which upstream_auto.py holds prod to (v1.877.0).
+      # If Cloud Build leaves it blank for this Pub/Sub trigger, the script reads main's tip from
+      # GitHub instead (main_tip) and says so in the log.
+      - 'COMMIT=$COMMIT_SHA'
       - 'REGION=$LOCATION'
       - 'PROD_VM=$_PROD_VM_NAME'
       - 'PROD_ZONE=$_PROD_VM_ZONE'

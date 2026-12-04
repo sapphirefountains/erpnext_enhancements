@@ -328,6 +328,10 @@ module "cloud_build_connection" {
         }
 
         # --- App Deploy Triggers ---
+        # One push to main starts both. TEST deploys at once; prod waits for approval
+        # (approval_required below), so a change is tried on the isolated copy of prod first.
+        # Who may approve: var.cloud_build_approvers (iam.tf). How, and the rule that only the
+        # newest waiting build is approved: infra/WORKFLOW.md, "Approving a prod deploy".
         "app-deploy-test" = {
           description     = "Deploy erpnext_enhancements app to test VM"
           service_account = local.cb_service_account
@@ -343,11 +347,18 @@ module "cloud_build_connection" {
           tags = ["app", "deploy", "test"]
         }
 
+        # _TARGET = "prod" turns on infra/cloudbuild-deploy.yaml's pin: the build deploys only
+        # the commit it was started for ($COMMIT_SHA), refuses before it touches the VM when main
+        # has moved past that commit, and fails loudly after the restart if prod still ended up on
+        # another (bench-run fetches main, not a commit). Without it, approving an older waiting
+        # build would install whatever main is by then, which nobody checked on TEST. Apply this
+        # only once main's deploy file has the pin (infra/WORKFLOW.md, "Approving a prod deploy").
         "app-deploy-prod" = {
-          description     = "Deploy erpnext_enhancements app to production VM"
-          disabled        = false
-          service_account = local.cb_service_account
-          filename        = var.cloudbuild_deploy_yaml_path
+          description       = "Deploy erpnext_enhancements app to production VM (waits for approval)"
+          disabled          = false
+          approval_required = true
+          service_account   = local.cb_service_account
+          filename          = var.cloudbuild_deploy_yaml_path
           push = {
             branch = var.cloud_build_deploy_branch
           }
@@ -355,6 +366,7 @@ module "cloud_build_connection" {
             _VM_NAME    = var.standard_vm_name
             _VM_ZONE    = local.standalone_vm_zone
             _ALLOW_SKIP = "false"
+            _TARGET     = "prod"
           }
           tags = ["app", "deploy", "production"]
         }
