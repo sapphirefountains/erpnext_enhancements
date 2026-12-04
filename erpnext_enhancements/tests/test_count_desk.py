@@ -745,7 +745,7 @@ def _scan_stub():
 	scan._items_at = items_at
 	scan._warehouse = lambda name: next((_Dict(r) for r in STATE["tables"]["Warehouse"] if r["name"] == name), None)
 	scan._location_problem = lambda row, name="": None if row and not row.get("is_group") else f"No {name}."
-	scan._full_name = lambda user: {"piper@example.com": "Piper Bailey", "sam@example.com": "Sam"}.get(user, user)
+	scan._full_name = lambda user: {"piper@example.com": "Piper Barlow", "sam@example.com": "Sam"}.get(user, user)
 	scan._difference_account = lambda company, item_code, configured=None: "5119 - Stock Adjustment - SF"
 	scan._cost_center = lambda configured, company: "Main - SF" if configured else None
 	scan._receipt_rate = lambda item_code, warehouse, company: STATE["rates"].get(item_code, 0)
@@ -825,7 +825,7 @@ def _reset(roles=("Inventory Clerk",), perms=()):
 				dict(item_code="A", warehouse=W1, actual_qty=10, reserved_stock=0, valuation_rate=2),
 				dict(item_code="B", warehouse=W1, actual_qty=4, reserved_stock=0, valuation_rate=3),
 			],
-			"User": [dict(name=USER, full_name="Piper Bailey"), dict(name=OTHER, full_name="Sam")],
+			"User": [dict(name=USER, full_name="Piper Barlow"), dict(name=OTHER, full_name="Sam")],
 			"Stock Reconciliation": [],
 		},
 		listing={W1: [dict(item_code="A", item_name="AY", stock_uom="Unit"), dict(item_code="B", item_name="BEE", stock_uom="Unit")]},
@@ -951,7 +951,7 @@ class TestBoot(unittest.TestCase):
 			self.assertEqual(CD.boot()["open_counts"], [])
 			STATE["roles"] = ["Stock Manager"]
 			(count,) = CD.boot()["open_counts"]
-			self.assertEqual((count["counted_by_name"], count["mine"], count["scope"]), ("Piper Bailey", False, [W1, W2, W10]))
+			self.assertEqual((count["counted_by_name"], count["mine"], count["scope"]), ("Piper Barlow", False, [W1, W2, W10]))
 		finally:
 			FRAPPE.session.user = USER
 
@@ -974,7 +974,7 @@ class TestStart(unittest.TestCase):
 		first = _start([W1])["name"]
 		out = _start([W1, W2], title="Mine")
 		self.assertEqual(STATE["sessions"][out["name"]].count_title, "Mine")
-		self.assertEqual(out["overlaps"], [{"name": first, "title": "Bin A1-1-1", "counted_by_name": "Piper Bailey", "bins": 1}])
+		self.assertEqual(out["overlaps"], [{"name": first, "title": "Bin A1-1-1", "counted_by_name": "Piper Barlow", "bins": 1}])
 
 
 class TestSheet(unittest.TestCase):
@@ -1097,7 +1097,7 @@ class TestPost(unittest.TestCase):
 		((doctype, name, kind, text),) = STATE["comments"]
 		self.assertEqual((doctype, name, kind), ("Stock Reconciliation", sr_name, "Comment"))
 		link = f"https://erp.example.com/desk/inventory-count-session/{self.name}"
-		self.assertIn(f'From count <a href="{link}">{self.name}</a> (Bin A1-1-1 and Bin A1-1-2), counted by Piper Bailey', text)
+		self.assertIn(f'From count <a href="{link}">{self.name}</a> (Bin A1-1-1 and Bin A1-1-2), counted by Piper Barlow', text)
 		self.assertIn("Reasons: Used and not recorded: 1", text)
 		self.assertIn("A at Bin A1-1-1 - SF: Used and not recorded - &lt;b&gt;truck&lt;/b&gt;", text)
 		self.assertNotIn("<b>truck", text, "a typed note is escaped")

@@ -35,7 +35,7 @@ would recognise that model on day one.
 |---|---|---|
 | Project Planner page views (Route History) | 104: Nikolas 91 over 5 days, the project manager 10, the CEO 2, a technician 1 | Nik is about 88% of the use. The project manager is the only other real user. |
 | Maintenance Planner page views | 38: Nikolas 24 (last on 10-12), the project manager 13 (one session on 10-20), a technician 1 | Nik's use stopped on 10-12. |
-| The AP/AR lead | 0 page views | She is one of the two people who set maintenance dates, and she doesn't use the planner. |
+| The AP/AR lead | 0 page views | The AP/AR lead is one of the two people who set maintenance dates, and doesn't use the planner. |
 | Views used (Project Planner) | week 43, route 22, month 13, my-week 9, heatmap 9, crew 7, utilization 1 | The week calendar is the work view. Utilization is untouched. |
 | Views used (Maintenance Planner) | week 17, crew 13, month 8 | |
 | Weekly trend (project / maintenance) | 32/17 → 48/8 → 24/13 (the last week is partial) | Flat to falling, not growing. |
@@ -60,7 +60,7 @@ absolute. The full queries are in the session notes.
 | … with dependencies | 359 | Mostly from templates and the 10/1 schedule import. |
 | … with a crew row / an assignee | 39 / 158 | Crewing is rare. |
 | Customer projects' template tasks | About 40 "Design Project Template" tasks per job (Stage 1–4, Billing, "Add to Accounting", approvals), **all dated on the project's start day** | The calendar fills with admin checklists stacked on one day. |
-| Planner Resources | 8 people, one work pattern (a technician, Mon–Wed) | The resource model is barely configured. |
+| Planner Resources | 8 people, one work pattern (one technician, Mon–Wed) | The resource model is barely configured. |
 | Maintenance Records | 29. Technician and date are always set; `planned_hours` is set on 0 | |
 
 ### 2.3 How Sapphire plans today (Nik, interview round 1)
@@ -69,7 +69,7 @@ absolute. The full queries are in the session notes.
   "Google Calendar / texts". Not the Project Planner.
 - **The horizon schedulers think in:** all four. The next 2–3 weeks, the whole project from start to finish,
   today and tomorrow, and the month at a glance.
-- **Who sets the maintenance schedule week to week:** the AP/AR lead, and a technician himself. Neither uses the
+- **Who sets the maintenance schedule week to week:** the AP/AR lead, and a technician for their own work. Neither uses the
   Maintenance Planner. People drag the hand-made Google Calendar events instead (noted 2026-10-12).
 
 ### 2.4 What construction and field-service tools do (benchmark)
@@ -193,7 +193,7 @@ and **More ▾**, then ?. The phone keeps the bottom sheet from v1.687.0.
 ```
  Lookahead · next 3 weeks            Sun 19  Mon 20  Tue 21 … Sat 25 │ Sun 26 … │ Sun 2 … Sat 8
  ─────────────────────────────────────────────────────────────────────┼──────────┼──────────────
- ▾ PRJ-00597 Riverwalk Plaza  · PM the project manager      ● Published Oct 21      │          │
+ ▾ PRJ-00597 Riverwalk Plaza  · PM <name>     ● Published Oct 21      │          │
    ▾ Phase 300 — Rough-in                                             │          │
        Excavate basin          ░░░████████ KJ JG ░░░                  │          │       ← ghost = baseline
        Set forms                           ─────▶██████ KJ            │          │       ← arrow = depends on
@@ -319,12 +319,12 @@ the job-type default color.
  ┌ Needs attention (5) ────────────────────────────────────────────────────────────┐
  │ ▲ Riverwalk Plaza: Phase 300 is 4 working days behind its baseline               │
  │ ⏱ Tanner Park: "Set vault" is running over (14h of 8h)                           │
- │ ⚠ 3 conflicts next week (a technician double-booked Thu)    ⌛ 6 overdue tasks          │
+ │ ⚠ 3 conflicts next week (Tech A double-booked Thu)    ⌛ 6 overdue tasks          │
  └──────────────────────────────────────────────────────────────────────────────────┘
   Job                     PM     Oct   Nov   Dec   Jan   Feb   Mar
-  Riverwalk Plaza         the project manager  ▓▓▓▓██████▒▒▒▒░░          ◆ hand-off
+  Riverwalk Plaza         PM A   ▓▓▓▓██████▒▒▒▒░░          ◆ hand-off
   Tanner Park ◐ draft     Nik         ▨▨▨▨▨▨▨▨▨▨
-  Sanctuary               the project manager  ████████████████████████████
+  Sanctuary               PM A   ████████████████████████████
 ```
 
 - **All jobs on one timeline** (D3). There is one row per active customer job with a bar per phase, colored by phase
@@ -371,7 +371,7 @@ the job-type default color.
 - **Project work is a busy strip** (D13). Each technician-day shows one thin grey bar ("Project: 8h", with the
   task list on hover) instead of the read-only project cards that fill the October grid today. *More ▸ Display ▸
   Project work as cards* brings the cards back. Free hours count the project work either way.
-- **Resources available** is collapsed by default to one summary line ("a technician: 3h free Tue · Off Thu–Fri"), and
+- **Resources available** is collapsed by default to one summary line ("Tech A: 3h free Tue · Off Thu–Fri"), and
   opens on a click. The visit-kind legend lives only in "?".
 - **Techs use Today** (§4.4), which already lists their visits. The AP/AR lead keeps the desktop week view with
   *Unscheduled* and *Overdue* in view. No dispatch board or merged crew board (Nik declined both).

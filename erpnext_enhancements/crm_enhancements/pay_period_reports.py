@@ -1,14 +1,14 @@
 """Semi-monthly pay-period delivery of the sales commission report.
 
 Commission is paid on semi-monthly pay periods — the **1st–15th** and the
-**16th–end of month** — and the "Brian Commissions Report" Auto Email Report has
-said so in its own description since it was written:
+**16th–end of month** — and the commissions Auto Email Report
+(``AUTO_EMAIL_REPORT_NAME``) has said so in its own description since it was written:
 
 	*Reports received on the 16th: covers the 1st through the 15th of the current
 	month. Reports received on the 1st: covers the 16th through the end of the
 	previous month.*
 
-Nothing implemented it. ``Brian's Closed Won`` is a **Report Builder** report
+Nothing implemented it. The Closed Won report (``REPORT_NAME``) is a **Report Builder** report
 whose saved filters carried a hard-coded ``custom_date_closed_won > 2026-07-16``,
 retyped by hand each period, and the email went out weekly on Mondays. This
 module is the missing half: it moves that date window on its own and sends on

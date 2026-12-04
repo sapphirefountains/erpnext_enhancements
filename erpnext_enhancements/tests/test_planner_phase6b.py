@@ -1313,7 +1313,7 @@ class TestSearch(unittest.TestCase):
 		frappe.tables["Planner Resource"] += [
 			{
 				"name": f"RES-K{i}",
-				"resource_name": f"Kor{i}",
+				"resource_name": f"Ku{i}",
 				"user": None,
 				"is_active": 1,
 				"resource_group": "Field",
@@ -1321,9 +1321,9 @@ class TestSearch(unittest.TestCase):
 			for i in range(8)
 		]
 		frappe.sql_rows["FROM `tabTask` t"] = [
-			self._task_row(f"TASK-{i}", "2026-10-12", subject=f"Kor task {i}") for i in range(30)
+			self._task_row(f"TASK-{i}", "2026-10-12", subject=f"Ku task {i}") for i in range(30)
 		]
-		answer = actions.search_planner("kor")
+		answer = actions.search_planner("ku")
 		self.assertEqual(len(answer["results"]), 20)
 		self.assertEqual(sum(r["kind"] == "person" for r in answer["results"]), 5)
 		self.assertTrue(answer["truncated"])

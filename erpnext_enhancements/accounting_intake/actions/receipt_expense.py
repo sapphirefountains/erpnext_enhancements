@@ -22,15 +22,15 @@ Supplier, through the same builder `vendor_bill` uses, and lands in the same
 place as every other payable.
 
 **The Supplier is resolved from an explicit link, never from its name**, and that
-is the decision worth reading twice. The seven on prod are:
+is the decision worth reading twice. The seven on prod come in three shapes:
 
-    A senior technician Reimbursement            a senior technician Reimbursement
-    Employee the project manager Reimbursement     the junior designer Reimbursement
-    the AP/AR lead Reimbursement            a former technician Reimbursement
-    the electrical designer Employee Reimbursement
+    <Name> Reimbursement                  (five of them)
+    Employee <Name> Reimbursement
+    <Name> Employee Reimbursement
 
-Three different naming shapes; `Dewey Ruiz` against an Employee called **a senior technician**; `Leah Silva` against an Employee called **a former technician**; and
-nine of the sixteen staff have none at all. A `LIKE` across 1,180 Suppliers would
+Three different naming shapes; one Supplier uses a nickname where its Employee
+record has the full first name, and another uses two of its Employee's four name
+parts; and nine of the sixteen staff have none at all. A `LIKE` across 1,180 Suppliers would
 miss two of the seven outright and — far worse — could match a real vendor, which
 posts somebody's lunch receipt as a bill against a company you actually owe money
 to. Nobody would notice until it was paid.

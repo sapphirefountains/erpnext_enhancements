@@ -396,7 +396,7 @@ def _send_tech_digest(technician, visits, today):
                 "customer": visit.customer or "",
                 "project": project_name,
                 "what": what,
-                # A helper's line says who they are with ("with a technician", or "crew" when the
+                # A helper's line says who they are with ("with Tech A", or "crew" when the
                 # visit has no technician yet); the technician's names their crew, if any.
                 "with": visit.get("with_text") or "",
             }

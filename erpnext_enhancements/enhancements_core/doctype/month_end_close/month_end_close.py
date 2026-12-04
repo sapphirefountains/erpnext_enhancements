@@ -20,17 +20,18 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import formatdate, now_datetime
 
-# Default close checklist, from the Finance — Month-End Close process map.
+# Default close checklist, from the Finance — Month-End Close process map. Responsible
+# names the role, not the person (v1.876.3), so a staff change never leaves it stale.
 DEFAULT_TASKS = [
-	("Reconcile all bank accounts", "Lisa Symanski"),
-	("Reconcile credit card accounts", "Lisa Symanski"),
-	("Post accruals & adjusting journal entries", "Lisa Symanski"),
-	("Review AR aging", "Lisa Symanski"),
-	("Review AP aging", "Lisa Symanski"),
-	("Reconcile vs QuickBooks Balance Comparison", "Lisa Symanski"),
-	("Review P&L and Balance Sheet", "Lisa Symanski"),
-	("External accountant review", "John Juntunen"),
-	("Approve financial statements", "Lisa Symanski"),
+	("Reconcile all bank accounts", "Finance & Accounting Manager"),
+	("Reconcile credit card accounts", "Finance & Accounting Manager"),
+	("Post accruals & adjusting journal entries", "Finance & Accounting Manager"),
+	("Review AR aging", "Finance & Accounting Manager"),
+	("Review AP aging", "Finance & Accounting Manager"),
+	("Reconcile vs QuickBooks Balance Comparison", "Finance & Accounting Manager"),
+	("Review P&L and Balance Sheet", "Finance & Accounting Manager"),
+	("External accountant review", "Outside CPA"),
+	("Approve financial statements", "Finance & Accounting Manager"),
 ]
 
 _OPEN = "Open"

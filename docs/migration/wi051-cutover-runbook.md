@@ -40,7 +40,7 @@ What now holds, oldest first:
 
 - **Every step = Owner + timestamp + verification.** No step is done until its machine check passes and the owner initials it.
 - **Machine check** = an exact SQL statement, a settings value, a named report that must render, or an HTTP response code. Copy it at execution time; do not paraphrase.
-- **Owners:** **the CEO** (CEO; Accounts Manager; approves bills and payments, chairs go/no-go). **The AP/AR lead** (Accounts User; preparer; checks each posting stage). **Nikolas** Bradshaw (implementation lead; runs the scripts; backs the CEO up as approver). **The outside CPA** (external CPA; signs the tie-out). **The purchasing agent** (purchasing). **The bookkeeper** (Record Matching queue triage; the AP/AR lead decides).
+- **Owners:** **The CEO** (Accounts Manager; approves bills and payments, chairs go/no-go). **The AP/AR lead** (Accounts User; preparer; checks each posting stage). **Nikolas** Bradshaw (implementation lead; runs the scripts; backs the CEO up as approver). **The outside CPA** (external CPA; signs the tie-out). **The purchasing agent** (purchasing). **The bookkeeper** (Record Matching queue triage; the AP/AR lead decides).
 - **`— SF`** on an account name is the ERPNext abbreviation for the single company, Sapphire Fountains.
 - **"QBO-linked draft"** = a draft whose name appears as `erpnext_name` on a `QuickBooks Sync Mapping` row with `deleted=0`. Only these are posted in the waves (§3.0).
 

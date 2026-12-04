@@ -26,7 +26,10 @@ import frappe
 
 SETTINGS_DOCTYPE = "Inventory Scanner Settings"
 FIELD = "naming_digest_recipients"
-RECIPIENT = "parker.bailey@sapphirefountains.com"
+# The Purchasing Agent's address was written on prod on 2026-09-24 (TEST is a copy of prod's
+# database). It was removed in v1.876.3 because this repository is public. Empty, the patch
+# writes nothing; a fresh site's never-saved Single was skipped anyway.
+RECIPIENT = ""
 
 
 def execute() -> None:
@@ -40,6 +43,8 @@ def execute() -> None:
 
 def seed() -> bool:
 	"""Write the recipient where the field has no row. Returns True when it wrote."""
+	if not RECIPIENT:
+		return False
 	if not frappe.db.exists("DocType", SETTINGS_DOCTYPE):
 		return False
 	if not frappe.get_meta(SETTINGS_DOCTYPE).get_field(FIELD):

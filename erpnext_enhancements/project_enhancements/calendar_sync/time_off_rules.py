@@ -119,7 +119,7 @@ END_OF_DAY = "23:59:00"
 def normalize(text):
 	"""Lower case, possessives dropped, every run of punctuation one space.
 
-	``"The project manager - OOO"`` → ``"clegg ooo"``, ``"a technician's B-Day!"`` → ``"austin b day"``. Letters with
+	``"Pat - OOO"`` → ``"pat ooo"``, ``"Sam's B-Day!"`` → ``"sam b day"``. Letters with
 	accents are kept, so "José" still matches "José".
 	"""
 	text = str(text or "").lower().replace("’", "'").replace("‘", "'")

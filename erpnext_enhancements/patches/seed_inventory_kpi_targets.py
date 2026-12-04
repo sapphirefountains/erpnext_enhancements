@@ -69,7 +69,7 @@ TARGETS = (
 		"count",
 		"Lower is better",
 		"Opening stock went in at a $0.01 placeholder rate on 2026-09-23; every line needs a real "
-		"cost, to be reached by 2026-11-01 (costing with Lisa, TASK-2026-02214).",
+		"cost, to be reached by 2026-11-01 (costing with the AP/AR lead, TASK-2026-02214).",
 	),
 	(
 		"Operations",

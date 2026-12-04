@@ -1,6 +1,6 @@
 """The guided Item flow's AI suggest step (ER-2026-1320546, on form kit P8.1's TASK-2026-02790).
 
-The purchasing agent (purchasing): "An AI assisted way to create new item codes for items that don't have
+The purchasing agent: "An AI assisted way to create new item codes for items that don't have
 codes." Nik, 2026-10-14: an AI *suggest* step on top of the rule-based guided Item flow; the AI does
 not replace the rules. :func:`suggest_item` is the one endpoint. The guided page's *Describe it*
 card (``public/js/guided_item/extension.js``) and the ``item_naming_suggest`` assistant tool both

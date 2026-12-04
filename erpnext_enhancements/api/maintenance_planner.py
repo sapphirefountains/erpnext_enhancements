@@ -444,7 +444,7 @@ def move_fountain_move(task, modified, date=None, crew=None, reason=None):
 # "drive" padding is not a card either, it only shows as the day's drive time.
 FOREIGN_BOOKING_KINDS = ("task", "rental", "travel")
 
-# The Planner Resource group whose people help with visits (a technician, a senior technician and Daniel are Field
+# The Planner Resource group whose people help with visits (the junior and senior technicians are Field
 # techs on a project team). They are offered as technicians so a visit can be handed to them.
 HELPER_GROUP = "Field"
 
@@ -1472,7 +1472,7 @@ def _message_text(message):
 
 
 def conflict_summary(conflicts):
-	"""``{"A technician": ["2026-10-12: Over by 2h"]}`` as one sentence for a timeline comment."""
+	"""``{"Tech A": ["2026-10-12: Over by 2h"]}`` as one sentence for a timeline comment."""
 	return "; ".join(f"{label}: {', '.join(messages)}" for label, messages in (conflicts or {}).items())
 
 

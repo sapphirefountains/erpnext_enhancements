@@ -45,7 +45,11 @@ import frappe
 # her ("every enabled System User", "anyone on the company domain") would have
 # swept in two external addresses that should not hold it, to avoid writing one
 # name down.
-NAMED_GRANTS = ("kendalyn.harris@sapphirefountains.com",)
+#
+# The one address ran here on prod on 2026-09-13 (TEST is a copy of prod's database) and was
+# removed in v1.876.3, because this repository is public. Empty, the loop below grants nothing,
+# which is what a fresh site (no such user) got anyway.
+NAMED_GRANTS = ()
 
 
 def execute():

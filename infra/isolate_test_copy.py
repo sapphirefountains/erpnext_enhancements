@@ -22,13 +22,13 @@ site from the current directory.
     ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com           # read only
     ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply   # switch off, re-check
     ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --apply \
-        --allow-users lisa@example.com,james@example.com                                # and only these sign in
+        --allow-users pat@example.com,sam@example.com                                # and only these sign in
 
 After the isolation, each allow-listed person enrolls an authenticator app on TEST (two-factor sign-in
 stays on: beta is public). The copy cannot email the setup QR code, so the script shows it in the
 terminal instead, for Nik to show that person in person:
 
-    ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --otp-enroll lisa@example.com
+    ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --otp-enroll pat@example.com
 
 Exit status 0 means every line reads off; 1 means at least one does not; 2 means it refused to run.
 

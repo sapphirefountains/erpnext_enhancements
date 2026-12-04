@@ -1,6 +1,6 @@
 # WI-036 — Utah sales-tax guidance from the CPA, and what it settles
 
-**Source:** the outside CPA, CPA (external), relayed 2026-08-03. This file is the audit-trail record of the guidance; OD-2 named the CPA's written confirmation as the go-live sign-off gate, so what he actually said is reproduced first and unedited.
+**Source:** the outside CPA (external), relayed 2026-08-03. This file is the audit-trail record of the guidance; OD-2 named the CPA's written confirmation as the go-live sign-off gate, so what he actually said is reproduced first and unedited.
 
 ## The guidance, verbatim
 

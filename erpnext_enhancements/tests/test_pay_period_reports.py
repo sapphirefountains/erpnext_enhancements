@@ -66,7 +66,7 @@ def _reset_state(report_filters=None, today="2026-08-16"):
 			"reports": {REPORT: {"json": _report_json(report_filters or list(BASE_FILTERS))}},
 			"auto_email_reports": {
 				AUTO_EMAIL_REPORT: {
-					"email_to": "billing@sapphirefountains.com\nbrian.moore@sapphirefountains.com",
+					"email_to": "billing@sapphirefountains.com\nblake.moore@sapphirefountains.com",
 					# HTML the doc would render; falsy stands in for "no rows and
 					# send_if_data is set", which frappe signals the same way.
 					"content": "<table>rows</table>",

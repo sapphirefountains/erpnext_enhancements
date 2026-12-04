@@ -158,7 +158,7 @@ def first_line(text, limit=120):
 
 
 def first_name(label):
-	"""``"A technician Smith"`` → ``"a technician"``. A blank label is blank."""
+	"""``"Avery Smith"`` → ``"Avery"``. A blank label is blank."""
 	label = str(label or "").strip()
 	return label.split()[0] if label else ""
 

@@ -231,7 +231,7 @@ layer, so a dock that differs by job is written one person at a time.
   the precedence: Design before Field Tech for someone holding both Design Team and Production
   Team. Site Default, or no match, means no layer of their own. Nik, the CEO and the purchasing agent hold no
   Role Profile and are set by hand. **CEO** (Projects, Opportunities, CRM, Suppliers, Accounts
-  (Customers); the CEO, v1.736.0) is only ever chosen on the User form: no Role Profile maps to it,
+  (Customers); for the CEO, v1.736.0) is only ever chosen on the User form: no Role Profile maps to it,
   and Executive stays with Management.
 - **Nothing is blocked.** The rail only stops *offering* an entry. Search, links and Manage Dock
   still reach every module, and frappe's own reach gate (module visibility, workspace roles)

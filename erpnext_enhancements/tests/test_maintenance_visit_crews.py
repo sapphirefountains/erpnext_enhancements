@@ -324,7 +324,7 @@ def _users():
 		{"name": AVERY, "full_name": "Avery Hayes", "enabled": 1, "email": AVERY},
 		{"name": KURT, "full_name": "Kurt Dallas", "enabled": 1, "email": KURT},
 		{"name": JETT, "full_name": "Jett Pinkman", "enabled": 1, "email": JETT},
-		{"name": DEVIN, "full_name": "Daniel Gone", "enabled": 0, "email": DEVIN},
+		{"name": DEVIN, "full_name": "Devin Gone", "enabled": 0, "email": DEVIN},
 		{"name": LENA, "full_name": "Lena Office", "enabled": 1, "email": LENA},
 	]
 
@@ -719,10 +719,10 @@ class TestDigest(unittest.TestCase):
 	def test_every_crew_member_gets_one_digest_with_who_they_are_with(self):
 		dispatch.send_morning_digests()
 		texts = dict(frappe.sms)
-		# Avery (lead) and Kurt (on two visits) get one text each; Daniel is disabled.
+		# Avery (lead) and Kurt (on two visits) get one text each; Devin is disabled.
 		self.assertEqual(set(texts), {"+1801000001", "+1801000002"})
 		self.assertIn("1 maintenance visit(s)", texts["+1801000001"])
-		self.assertIn("with Kurt Dallas, Daniel Gone", texts["+1801000001"])
+		self.assertIn("with Kurt Dallas, Devin Gone", texts["+1801000001"])
 		self.assertIn("2 maintenance visit(s)", texts["+1801000002"])
 		self.assertIn("with Avery Hayes", texts["+1801000002"])
 		self.assertIn("— crew", texts["+1801000002"])  # SMR-2 has no technician yet

@@ -2,7 +2,7 @@
 
 Nikolas, 2026-11-18 (vault decisions/2026-11-18-estop-product-line.md): each E-Stop is built from
 a Work Order, gets a serial number, and must pass the Pre-Shipment Functional Test before it ships.
-Liam Parrish or Neal Cox builds each unit and the other tests it: **the tester is never the
+Liam Parrish or Neal Cole builds each unit and the other tests it: **the tester is never the
 builder.** Two or three units of the common configuration wait on a shelf; the rest are built to
 order. ``erpnext_enhancements/product_fulfillment/rules.py`` holds every decision, with no Frappe in
 it, so this suite runs bench-free and stub-free.

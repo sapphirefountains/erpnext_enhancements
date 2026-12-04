@@ -210,9 +210,11 @@ class TestTheLeaverBackfillIsLeaversOnly(unittest.TestCase):
         # the spelling of a filter rather than the fact it was written to protect.
         self.assertIn('"Employee"', code)
         self.assertIn("status", code)
-        for person in ("Finch", "Brower", "Shaw", "Larsen"):
-            with self.subTest(name=person):
-                self.assertNotIn(person, code)
+        # Not a list of people: no Employee ids and no `name in (...)` filter. This used
+        # to check for the four leavers' surnames, which v1.876.3 took out of this public
+        # repository; scripts/check_staff_names.py keeps names out of every file now.
+        self.assertNotIn("HR-EMP-", code)
+        self.assertNotRegex(code, r'\[\s*"name"\s*,\s*"in"')
 
     def test_it_selects_who_has_left_rather_than_who_is_not_active(self):
         """`status != "Active"` selected MORE people than "has left" means, twice over.

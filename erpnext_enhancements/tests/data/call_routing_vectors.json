@@ -60,7 +60,7 @@
         "skip_on_holidays": true,
         "ring_seconds": 0,
         "also_ring_softphones": true,
-        "targets": [{ "type": "number", "value": "+18015550111", "label": "Rich Hansen" }]
+        "targets": [{ "type": "number", "value": "+18015550111", "label": "Rob Hale" }]
       },
       {
         "name": "VIP line",

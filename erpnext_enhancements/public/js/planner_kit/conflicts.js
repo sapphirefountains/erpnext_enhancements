@@ -16,7 +16,7 @@
  *     run_fix: ({conflict, fix, args, picked}) => Promise,   // the page's own write path
  *     open_item: (conflict, item) => ...,              // its side panel, or a read-only link elsewhere
  *     exclude: (conflict, fix) => ({key: reason}),     // who cannot be picked (already on it)
- *     pick_context: (conflict, fix) => text,           // "In place of a technician on Dig"
+ *     pick_context: (conflict, fix) => text,           // "In place of Tech A on Dig"
  *     on_list: (list) => ...,                          // the toolbar count, the markers on cards
  *   });
  *   center.open(focus)  // focus: {key} | {ref} | {date}

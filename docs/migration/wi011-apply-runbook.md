@@ -4,10 +4,10 @@ Companion to [`wi011-access-matrix.md`](wi011-access-matrix.md). This is the exa
 
 ## Application status (2026-07-24) — ✅ complete
 
-- **Group A — ✅ applied.** the purchasing agent via API; the account executive / the marketing specialist / lian.silva in Desk. Verified: none of the four holds Accounts Manager or Accounts User.
+- **Group A — ✅ applied.** the purchasing agent via API; the account executive, the marketing specialist and a former technician in Desk. Verified: none of the four holds Accounts Manager or Accounts User.
 - **Group B — ✅ applied** (by admin). Verified SoD: **the AP/AR lead = Accounts User (preparer), NOT Accounts Manager**; **the CEO = Accounts Manager (approver)** → preparer ≠ approver holds. `billing@` disabled.
-- **Decisions:** `triton@` kept as-is (active service account); `shellycekeyes@gmail` + `a staff member` **retained** (future users, not disabled).
-- **✅ Resolved:** `john@skylinepathway.com` (CPA) had `PO Approver` removed. Verified: `PO Approver` holders are now **the CEO + Nikolas Bradshaw only**. WI-011 role cleanup is complete.
+- **Decisions:** `triton@` kept as-is (active service account); the accounts of two staff members (one on a personal Gmail address) **retained** (future users, not disabled).
+- **✅ Resolved:** The outside CPA's external account had `PO Approver` removed. Verified: `PO Approver` holders are now **the CEO + Nikolas Bradshaw only**. WI-011 role cleanup is complete.
 
 ## Mechanism & API limitation (verified 2026-07-24)
 
@@ -24,28 +24,28 @@ For each user below: open `Users & Permissions → User → <person>`, **clear t
 
 | User | Clear profile | Uncheck roles |
 |---|---|---|
-| the purchasing agent (Purchasing Agent) | (was null) | ✅ **DONE** — System Manager, Script Manager, Accounts Manager, Accounts User, Accounts Receivable, Auditor, Finance Team, Executive Team, HR Manager |
+| the purchasing agent | (was null) | ✅ **DONE** — System Manager, Script Manager, Accounts Manager, Accounts User, Accounts Receivable, Auditor, Finance Team, Executive Team, HR Manager |
 | the account executive (Sales Rep) | `Sales` (stray) | Accounts Manager, Accounts User |
 | the marketing specialist (Marketing) | `Sales Team` | Accounts Manager, Accounts User |
-| lian.silva (Junior Tech) | `Production Team` | Accounts User (stray) |
+| a former technician (Junior Tech) | `Production Team` | Accounts User (stray) |
 
-Unchecking `Accounts Manager` removes payment-approval (Payment Entry submit) — the SoD goal. No change needed for `the project manager` / `a technician` (no finance/admin roles) or the designers / other technicians; their broad-but-benign role sets are a Phase-2 profile trim, not a security risk.
+Unchecking `Accounts Manager` removes payment-approval (Payment Entry submit) — the SoD goal. No change needed for the project manager or Tech A (no finance/admin roles) or the designers / other technicians; their broad-but-benign role sets are a Phase-2 profile trim, not a security risk.
 
 ## Group B — needs CEO sign-off (changes approval authority / admin)
 
-1. **The AP/AR lead — make her the AP/AR *preparer* only.** Remove the `Finance Team` profile; set direct roles: `Accounts User`, `Purchase Manager`, `Purchase User`, `Stock User`, `Employee`, `Employee Self Service`, `System User`. **Removes `Accounts Manager`** so she can enter but not approve payments.
-2. **The CEO (CEO) — the *approver*.** Keep `Accounts Manager` + `System Manager` + `PO Approver`. (Confirms preparer ≠ approver: the AP/AR lead prepares, the CEO approves.)
+1. **The AP/AR lead — make the AP/AR *preparer* only.** Remove the `Finance Team` profile; set direct roles: `Accounts User`, `Purchase Manager`, `Purchase User`, `Stock User`, `Employee`, `Employee Self Service`, `System User`. **Removes `Accounts Manager`** so that user can enter but not approve payments.
+2. **The CEO — the *approver*.** Keep `Accounts Manager` + `System Manager` + `PO Approver`. (Confirms preparer ≠ approver: the AP/AR lead prepares, the CEO approves.)
 3. **Nikolas Bradshaw — sys-admin.** Keep `System Manager` + `PO Approver`.
-4. **The outside CPA (CPA) — keep access; NOT `PO Approver`** (already true). *Per direction, the outside CPA retains broad access.* **Optional tightening (recommended for an external party):** swap the `System Manager` profile for a scoped set — `Auditor` (read-all) + `Accounts Manager` + `Accounts User` + `Report Manager` + `Analytics` — which removes `Script Manager` (run server code) and user-management while keeping full accounting/reporting visibility. Decision: keep-as-is vs scope-down.
+4. **The outside CPA — keep access; NOT `PO Approver`** (already true). *Per direction, the outside CPA retains broad access.* **Optional tightening (recommended for an external party):** swap the `System Manager` profile for a scoped set — `Auditor` (read-all) + `Accounts Manager` + `Accounts User` + `Report Manager` + `Analytics` — which removes `Script Manager` (run server code) and user-management while keeping full accounting/reporting visibility. Decision: keep-as-is vs scope-down.
 5. **Service / uncertain accounts** (decisions 2026-07-24):
    - `triton@sapphirefountains.com` — **kept as-is** (active service account, 72 roles; per direction, not scoped).
    - `poseidon@sapphirefountains.com` — active service account (used today, 12 roles); leave as-is, revisit in a Phase-2 review if desired.
-   - `shellycekeyes@gmail.com` + `kendalyn.harris@sapphirefountains.com` — **retained** (future users; not disabled, per direction).
+   - The accounts of two staff members (one on a personal Gmail address, one on a company address) — **retained** (future users; not disabled, per direction).
    - `billing@sapphirefountains.com` — disabled ✅.
 
 ## Acceptance check after apply
 
-- `enabled=1 System User` with null `role_profile_name` = 0 — **note:** the AP/AR lead/James/Nik/John are intentionally direct-role-managed (they need role sets no single profile provides), so if the criterion is read strictly as "every enabled user has a profile," either assign them a base profile + document the direct additions, or record them as approved direct-managed exceptions. **CEO to choose** which reading applies.
+- `enabled=1 System User` with null `role_profile_name` = 0 — **note:** the AP/AR lead, the CEO, Nik and the outside CPA are intentionally direct-role-managed (they need role sets no single profile provides), so if the criterion is read strictly as "every enabled user has a profile," either assign them a base profile + document the direct additions, or record them as approved direct-managed exceptions. **CEO to choose** which reading applies.
 - ≥1 `Accounts Manager` who is not the daily preparer → the CEO (approver) ≠ the AP/AR lead (preparer). ✅ once Group B lands.
 - Kiosk `Employee.user_id` for the 15 active employees → already set. ✅
 

@@ -129,7 +129,7 @@ PROFILES = {
 		QUICKBOOKS,
 		AI_GOVERNANCE,
 	),
-	# The CEO, the CEO. Nik, 2026-10-23: "make the CEO modules be Projects, Opportunities, CRM,
+	# The CEO. Nik, 2026-10-23: "make the CEO's modules be Projects, Opportunities, CRM,
 	# Supplier, Accounts (Customer) instead of all those ones." Set on his User form only: no Role
 	# Profile maps here, and Executive stays with Management.
 	"CEO": (PROJECTS, OPPORTUNITIES, CRM, SUPPLIERS, CUSTOMERS),

@@ -403,12 +403,12 @@ erpnext_enhancements.patches.grant_training_learner_to_employees
 # post_model_sync so the new fieldtype is already applied. Idempotent.
 erpnext_enhancements.patches.encrypt_drive_service_account_json
 # v1.232.0 crm: put the commission report on semi-monthly pay periods. Disables
-# the Weekly/Monday "Brian Commissions Report" so Frappe's send_weekly stops
+# the Weekly/Monday commissions Auto Email Report so Frappe's send_weekly stops
 # firing a doc the new pay_period_reports job now drives on the 1st and 16th --
 # leaving it enabled sends billing two statements. The doc stays (recipients,
 # description, rendering); disabled is the OFF switch, not a deletion marker.
 # Also replaces the hand-typed `custom_date_closed_won > <date>` window on
-# "Brian's Closed Won" so the report is right at migrate rather than at the next
+# the Closed Won commission report so the report is right at migrate rather than at the next
 # 07:00 tick -- and inclusive, which the `>` was not.
 erpnext_enhancements.patches.switch_commission_report_to_pay_periods
 # v1.238.0 WI-018 part two: take "Workspace Manager" off the accountant. The role
@@ -1194,7 +1194,7 @@ erpnext_enhancements.patches.enable_ai_write_gate
 erpnext_enhancements.patches.split_service_kpi_dashboard
 # v1.532.0: the Monday Item naming digest (Nik, 2026-09-24, TASK-2026-02238) goes to the Purchasing
 # Agent. Inventory Scanner Settings.naming_digest_recipients has no default on purpose, so this writes
-# parker.bailey@sapphirefountains.com ONLY where tabSingles has no row for the field (an edited or
+# the purchasing agent's address ONLY where tabSingles has no row for the field (an edited or
 # emptied list is a decision and is kept) and never on a never-saved Single. Reads tabSingles by its own
 # shape, never db.get_value("Singles"). Direct write, no validate; cannot raise, safe twice.
 erpnext_enhancements.patches.seed_naming_digest_recipient

@@ -241,8 +241,8 @@ frappe.provide("erpnext_enhancements.contacts_ux");
 	 * field) means "a person (address) of THAT row's party". Until v1.575.0 the
 	 * dialog took its context from the route alone, so on a Harwood project a new
 	 * contact typed into the Summit County Health row was pre-filled with Account
-	 * Harwood and filed under Harwood, the exact shape of the audited the junior designer
-	 * Brooks record. frappe's link control sets frappe._from_link (the doc it was
+	 * Harwood and filed under Harwood, the exact shape of the audited
+	 * Nathan Brooks record. frappe's link control sets frappe._from_link (the doc it was
 	 * called from) synchronously before it opens quick entry, and always passes an
 	 * after_insert; frappe.new_doc (the directory's own New Contact) passes none.
 	 * Requiring both, and a Project Stakeholder row of the form on screen, keeps a

@@ -2247,7 +2247,7 @@ scheduler_events = {
 		# it. tests/test_hooks_integrity.py exists for exactly this.
 		# Semi-monthly commission report — 07:00 site TZ, DAILY on purpose even
 		# though it only emails on the 1st and the 16th. The job also owns the
-		# saved date window on the "Brian's Closed Won" Report Builder report, and
+		# saved date window on the Closed Won commission Report Builder report, and
 		# running every day is what repairs that window after a missed tick or a
 		# send that died half-way; gate it to "0 7 1,16 * *" and a bad day leaves
 		# the desk report showing the wrong period for up to sixteen days.

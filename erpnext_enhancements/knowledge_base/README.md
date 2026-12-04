@@ -967,7 +967,7 @@ Granting is a Desk step, and only a System Manager can do it:
   give such a user a Role Profile to do this; it regenerates their roles from the profile and wipes
   System Manager and everything else they hold directly.
 - **A user with a Role Profile**: add "KB Approvers" as an additional profile. The AP/AR lead, the
-  fourth approver (approved by the CEO on 2026-09-25), holds "Finance Team", so this is her route.
+  fourth approver (approved by the CEO on 2026-09-25), holds "Finance Team", so this is that user's route.
 - **Revoking** is the same step in reverse. The fast rollback of the whole Knowledge Base is to
   remove KB Approver from everyone: nothing can publish, and published articles stay readable.
   Then delete any Auto Email Report on the two KB reports that the person made or that runs as
@@ -990,13 +990,13 @@ grants a role: a seeded grant
 would bypass the Role Profile rule above for the AP/AR lead, and who may approve company knowledge is a
 person's decision. The people WI-080 names:
 
-1. **The purchasing agent** (drafts): open his User form, check that **Role Profiles is empty**, tick **KB
+1. **The purchasing agent** (drafts): open that User form, check that **Role Profiles is empty**, tick **KB
    Author** under Roles, and save.
 2. **The CEO and Nik** (approve): the same, with **KB Approver** (it also lets them write drafts; the
    DocPerm is the same). If either has a Role Profile, use step 3 instead.
-3. **The AP/AR lead** (the fourth approver, approved by the CEO on 2026-09-25): open her User form and
+3. **The AP/AR lead** (the fourth approver, approved by the CEO on 2026-09-25): open that User form and
    **add "KB Approvers" to Role Profiles, keeping "Finance Team"**, then save. Never tick the role
-   directly: her roles are rebuilt from her profiles on every save.
+   directly: the roles are rebuilt from the profiles on every save.
 4. **Check** (read-only): ``SELECT parent, role FROM `tabHas Role` WHERE parenttype='User' AND role
    IN ('KB Author','KB Approver') ORDER BY parent`` lists exactly the people above, and the AP/AR lead's row
    says KB Approver. A technician (no KB role) appears nowhere.

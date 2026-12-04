@@ -22,7 +22,7 @@ bench:
 * ``order_qc``, ``stock_qc``: the Products tab's Testing column.
 
 Users are compared without case or surrounding spaces: ERPNext user ids are email addresses, and
-``Logan@...`` and ``logan@...`` are one person.
+``Pat@...`` and ``pat@...`` are one person.
 """
 
 import math

@@ -27,8 +27,8 @@ pumps and live electrical, and it is worth writing down because the instinct wou
 to start at BambooHR.
 
 **The ladder WI-072 built has a single point of failure, today.** Prod carries 4 Junior
-Technicians and exactly one Senior — a senior technician. Sign-off authority is strictly-higher
-tier within the same job family, so a senior technician is the only person in the company who can attest
+Technicians and exactly one Senior. Sign-off authority is strictly-higher
+tier within the same job family, so the Senior Technician is the only person in the company who can attest
 for any of the four, and the only fallback is blanket `HR Manager` authority. WI-072 shipped
 the gate and not the route through it: nothing says what a Junior must hold to become a
 Senior, and nothing produces evidence for the promotion. Deliverable A is that route.

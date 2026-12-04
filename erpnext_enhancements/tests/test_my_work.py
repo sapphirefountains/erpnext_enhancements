@@ -774,10 +774,10 @@ class TestAlertRules(unittest.TestCase):
 
 	def test_the_text_keeps_its_link_and_fits(self):
 		url = "https://erp.test/desk/opportunity/CRM-OPP-2026-00187"
-		text = rules.sms_text("Jared Harris", "Smith Residence", "word " * 200, url)
+		text = rules.sms_text("Jared Hart", "Smith Residence", "word " * 200, url)
 		self.assertLessEqual(len(text), rules.SMS_LIMIT)
 		self.assertTrue(text.endswith(url))
-		self.assertTrue(text.startswith("High priority from Jared Harris: Smith Residence - "))
+		self.assertTrue(text.startswith("High priority from Jared Hart: Smith Residence - "))
 		self.assertEqual(rules.sms_text(None, "T", "T", None), "High priority: T")
 
 

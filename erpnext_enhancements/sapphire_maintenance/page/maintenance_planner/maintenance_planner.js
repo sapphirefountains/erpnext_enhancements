@@ -5172,7 +5172,7 @@ const MP6C_METHODS = {
 					label: __("Name"),
 					reqd: 1,
 					default: current ? current.name : "",
-					description: __("For example: Austin, this week. Only you see your views."),
+					description: __("For example: Field crew, this week. Only you see your views."),
 				},
 			],
 			(values) => {
@@ -8205,7 +8205,7 @@ const MP10_METHODS = {
 				items: [
 					item(
 						"",
-						"Closed, it is one line for the week: who has hours free which days, and who is off (Austin: 3h free Tue · Off Thu–Fri). Show opens each technician's free hours day by day."
+						"Closed, it is one line for the week: who has hours free which days, and who is off (Tech A: 3h free Tue · Off Thu–Fri). Show opens each technician's free hours day by day."
 					),
 					item("", "Drag a name from the line or the table onto a visit to add them to its crew. Click a name to open their employee record; hold it for their week."),
 				],

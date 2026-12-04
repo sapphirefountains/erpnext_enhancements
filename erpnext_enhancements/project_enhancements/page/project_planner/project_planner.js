@@ -1629,7 +1629,7 @@ class ProjectPlanner {
 		return String(pa).localeCompare(String(pb)) || String(ta).localeCompare(String(tb));
 	}
 
-	// What is wrong on the days this task is booked: "a technician, Tue Oct 13: Over by 2h".
+	// What is wrong on the days this task is booked: "Tech A, Tue Oct 13: Over by 2h".
 	task_conflicts(card) {
 		const out = [];
 		(this.task_days[card.name] || []).forEach(({ resource, ymd, day }) => {
@@ -14766,7 +14766,7 @@ Object.assign(ProjectPlanner.prototype, PPO_METHODS);
 //   - **A Draft schedule drafts every write** (D8). A project whose schedule is not published (P3's
 //     Project.custom_schedule_status; blank reads Draft) keeps every change to its tasks as a draft:
 //     send() adds draft="auto" and the server decides per task, so nothing needs switching on. The page
-//     always reads with draft=1, so drafts show, another scheduler's too ("Draft · the project manager"). The strip
+//     always reads with draft=1, so drafts show, another scheduler's too ("Draft · <name>"). The strip
 //     under the toolbar lists each project with drafts: Publish… on a Draft schedule runs
 //     publish_project_schedule (one reason for the lot, the baseline set, the crew told once), and
 //     Discard drops its drafts. The project peek offers Publish schedule… and Set/Reset baseline….

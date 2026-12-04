@@ -3,7 +3,7 @@
 Two site records have to change the moment the code lands, and neither can wait
 for the first scheduler tick:
 
-1. **The weekly Monday email must stop.** "Brian Commissions Report" is a
+1. **The weekly Monday email must stop.** The commissions report is a
    Weekly/Monday Auto Email Report that Frappe's own ``send_weekly`` fires. The
    new job in ``crm_enhancements.pay_period_reports`` drives that same doc on the
    1st and the 16th, so leaving it enabled means billing gets both — a duplicate
@@ -11,7 +11,7 @@ for the first scheduler tick:
    takes Frappe's scheduler off the doc; the doc itself is still very much in
    use, for its recipient list, description and rendering. **Do not delete it.**
 
-2. **The hard-coded date window must go.** "Brian's Closed Won" carried
+2. **The hard-coded date window must go.** The Closed Won report carried
    ``custom_date_closed_won > 2026-07-16``, retyped by hand each period. Left
    alone until 07:00 the next morning, anyone opening the report between the
    deploy and that tick still sees the stale window — and the `>` in it excludes

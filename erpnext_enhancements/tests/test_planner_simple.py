@@ -176,7 +176,7 @@ class TestAJobCard(unittest.TestCase):
 			task("ADMIN", "Add to Accounting", "Open", start="2026-10-01", end="2026-10-01"),
 			task("CREW", "Deliver pumps", "Open", start="2026-10-20", end="2026-10-20"),
 		]
-		who = {"T-done": ["Kurt Jewell"], "CREW": ["Jett Griffin"]}
+		who = {"T-done": ["Kurt Jewell"], "CREW": ["Jett Gibbs"]}
 		card = ps.build_job_card(project(), rows, TODAY, who, crewed={"CREW"})
 		self.assertEqual(card["mode"], "work")
 		self.assertEqual(names(card["done"]), ["T-done"])
@@ -447,7 +447,7 @@ class TestTheReads(unittest.TestCase):
 						"parent": "T1",
 						"parenttype": "Task",
 						"resource": "RES-J",
-						"resource_name": "Jett Griffin",
+						"resource_name": "Jett Gibbs",
 					}
 				],
 				"ToDo": [
@@ -484,7 +484,7 @@ class TestTheReads(unittest.TestCase):
 		)
 		who, crewed = ps._read_who(["T1", "T2", "T3", "T4", "T5"])
 		self.assertEqual(
-			who, {"T1": ["Jett Griffin"], "T2": ["Kurt Jewell"], "T3": ["Kurt Jewell"], "T4": ["Office"]}
+			who, {"T1": ["Jett Gibbs"], "T2": ["Kurt Jewell"], "T3": ["Kurt Jewell"], "T4": ["Office"]}
 		)
 		# A crew row, or an OPEN assignee who is a Planner Resource: a closed ToDo is who did it, not a booking.
 		self.assertEqual(crewed, {"T1", "T2"})

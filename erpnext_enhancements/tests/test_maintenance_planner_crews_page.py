@@ -223,7 +223,7 @@ vm.runInContext(code + "\nthis.MaintenancePlanner = MaintenancePlanner;", ctx);
 
 const make = () => {
 	const p = Object.create(ctx.MaintenancePlanner.prototype);
-	p.tech_names = { avery: "Avery Lee", kurt: "Kurt Fox", jett: "Jett Day<b>", devin: "Daniel Poe" };
+	p.tech_names = { avery: "Avery Lee", kurt: "Kurt Fox", jett: "Jett Day<b>", devin: "Devin Poe" };
 	p.tech_by_user = {};
 	p.modified = {};
 	p.by_key = {};

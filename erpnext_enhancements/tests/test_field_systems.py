@@ -344,11 +344,11 @@ def test_employee_names_use_the_providers_double_space_format():
 		{"last_name": "Sutter", "first_name": "Lena", "middle_name": "Jane"}
 	) == "Sutter  Lena J."
 	assert payroll_export._provider_name(
-		{"last_name": "Bailey", "first_name": "Piper", "middle_name": ""}
-	) == "Bailey  Piper"
+		{"last_name": "Barlow", "first_name": "Piper", "middle_name": ""}
+	) == "Barlow  Piper"
 	assert payroll_export._provider_name(
-		{"last_name": "", "first_name": "", "employee_name": "Shay Keyes", "name": "HR-EMP-1"}
-	) == "Shay Keyes"
+		{"last_name": "", "first_name": "", "employee_name": "Shay Kerr", "name": "HR-EMP-1"}
+	) == "Shay Kerr"
 
 
 def _workbook_assigned_columns():
@@ -418,7 +418,12 @@ def test_payroll_seed_refuses_ambiguous_name_matches():
 	assert "refusing to set number" in source
 
 
-def test_payroll_seed_covers_every_row_of_the_submitted_file():
+def test_payroll_seed_carries_no_payroll_data_in_the_public_repo():
+	"""The 16 provider rows ran on prod on 2026-08-04 and were removed in v1.876.3: each
+	tied a named employee to a payroll number, a classification and a stipend, and this
+	repository is public. The patch must stay a no-op mapping, so nothing like them
+	comes back in a later commit. (The checks that pinned those rows to the submitted
+	file's totals went with them.)"""
 	source = (ROOT / "patches" / "seed_payroll_employee_numbers.py").read_text(encoding="utf-8")
 	tree = ast.parse(source)
 	records = next(
@@ -426,47 +431,12 @@ def test_payroll_seed_covers_every_row_of_the_submitted_file():
 		if isinstance(node, ast.Assign)
 		and getattr(node.targets[0], "id", None) == "PROVIDER_RECORDS"
 	)
-	numbers = {
-		element.values[0].value
-		for element in records.value.values
-	}
-	# The 16 employee rows of 5813 7-16-2026 to 7-31-2026.
-	assert numbers == {"22", "7", "17", "27", "21", "14", "3", "15",
-	                   "29", "30", "20", "25", "19", "31", "28", "24"}
+	assert isinstance(records.value, ast.Dict) and not records.value.keys, "PROVIDER_RECORDS must stay empty"
 
 
-def test_the_four_salaried_employees_match_the_submitted_file():
-	source = (ROOT / "patches" / "seed_payroll_employee_numbers.py").read_text(encoding="utf-8")
-	tree = ast.parse(source)
-	records = next(
-		node for node in tree.body
-		if isinstance(node, ast.Assign)
-		and getattr(node.targets[0], "id", None) == "PROVIDER_RECORDS"
-	)
-	salaried = set()
-	for key, value in zip(records.value.keys, records.value.values):
-		fields = {k.value: v.value for k, v in zip(value.keys, value.values)}
-		if fields["classification"] == "Salaried":
-			salaried.add(fields["number"])
-	# Bligh (7), Harris (3), Marlow (25), Moore (19) carry 86.67 in the file.
-	assert salaried == {"7", "3", "25", "19"}
-	# 4 x 86.67 = 346.68, the Regular Hours total on the submitted sheet.
+def test_salaried_period_hours_still_match_the_submitted_file():
+	# 4 salaried x 86.67 = 346.68, the Regular Hours total on the 2026-07-31 sheet.
 	assert round(4 * payroll_export.SALARIED_PERIOD_HOURS, 2) == 346.68
-
-
-def test_healthcare_stipends_total_the_submitted_figure():
-	source = (ROOT / "patches" / "seed_payroll_employee_numbers.py").read_text(encoding="utf-8")
-	tree = ast.parse(source)
-	records = next(
-		node for node in tree.body
-		if isinstance(node, ast.Assign)
-		and getattr(node.targets[0], "id", None) == "PROVIDER_RECORDS"
-	)
-	total = 0
-	for value in records.value.values:
-		fields = {k.value: v.value for k, v in zip(value.keys, value.values)}
-		total += fields["stipend"]
-	assert total == 375, "the submitted file totals 375 in the HlthS column"
 
 
 def test_payroll_export_is_role_gated():

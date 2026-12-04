@@ -38,7 +38,10 @@ that nothing alerts if someone does, and her sidebar silently returns to 61.
 import frappe
 
 ROLE = "Workspace Manager"
-ACCOUNTANT = "lisa.symanski@sapphirefountains.com"
+# The accountant's address ran here once, on prod (Patch Log, 2026-08-03; TEST is a copy of
+# prod's database). It was removed in v1.876.3 because this repository is public; empty, the
+# `exists` check below returns at once, which is what a fresh site (no such user) did anyway.
+ACCOUNTANT = ""
 
 
 def execute():

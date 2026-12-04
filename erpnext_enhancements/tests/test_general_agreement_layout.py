@@ -305,7 +305,7 @@ class TestRender(unittest.TestCase):
             architect_owner="City of Ogden",
             architect_owner_agreement_date="2026-09-01",
             project_title="Plaza Fountain",
-            sapphire_contact="Jared Harris",
+            sapphire_contact="Jared Hart",
             sapphire_contact_email="jared@example.com",
             scope_of_work="<p>Design the plaza fountain.</p>",
             architect_services="Site survey\nStructural drawings",
@@ -317,7 +317,7 @@ class TestRender(unittest.TestCase):
         for text in (
             "<b>Attention:</b></td><td>Legal Department",
             "<b>Primary Contact:</b></td><td>Dana Lee",
-            "<b>Sapphire Primary Contact:</b></td><td>Jared Harris",
+            "<b>Sapphire Primary Contact:</b></td><td>Jared Hart",
             "<b>Sapphire Email:</b></td><td>jared@example.com",
             "agreement with <b>City of Ogden</b> (“<u>Owner</u>”) dated 2026-09-01",
             "<b>SOW No.</b></td><td>SF-ARCH-2026-0001",

@@ -16485,7 +16485,7 @@ The naming banner on Opportunity now checks the Opportunity Name, the name the f
 ## [1.736.0] - 2026-10-23
 
 The CEO gets a dock of his own, a follow-up to the dock profiles of v1.734.0. Nik, 2026-10-23: "Also make
-the CEO modules be Projects, Opportunities, CRM, Supplier, Accounts (Customer) instead of all those ones."
+the CEO's modules be Projects, Opportunities, CRM, Supplier, Accounts (Customer) instead of all those ones."
 
 ### Added
 - **Suppliers and Accounts (Customers) on the dock.** Two new URL rows in this app's own dock: `/desk/supplier`
@@ -16582,7 +16582,7 @@ The Dock, the icon rail on the left, now shows one rail across ERPNext and our o
 Buying, Stock, Projects and the Opportunities Kanban, and is arranged for each person's job. Nik,
 2026-10-23: "The ERPNext dock should have the following entries: Buying, Stock, Projects, Opportunities
 Kanban (CRM), and do an audit to make sure we are surfacing the most used modules and doctypes", then
-"customizing it so everyone has their relevant modules ... The account executive the Account Executive has CRM and maybe
+"customizing it so everyone has their relevant modules ... The account executive has CRM and maybe
 Selling and Projects, but he wouldn't need Buying". He chose the four options below the same morning:
 dock profiles rather than Module Profiles, keep a layout someone arranged themselves, the stock Kanban
 rather than the new board, and one rail.
@@ -16604,12 +16604,12 @@ rather than the new board, and one rail.
 
   | Profile | Rail | Who, by Role Profile |
   |---|---|---|
-  | Sales | Opportunities, CRM, Selling, Projects | Sales, Sales Team, Sales & Marketing (the account executive, Rich) |
+  | Sales | Opportunities, CRM, Selling, Projects | Sales, Sales Team, Sales & Marketing (the account executive, the marketing specialist) |
   | Finance | Accounts, QuickBooks, Selling, Projects, Maintenance | Finance, Finance Team, Accounting (the AP/AR lead, a finance team member) |
   | Purchasing | Buying, Stock, Projects | Purchase, Inventory; the purchasing agent by his User form |
   | Production Lead | Projects, Opportunities, Buying, Stock, Maintenance | Projects & Operations (the project manager) |
   | Design | Projects, Opportunities, Buying, Water Engineering | Design Team (the electrical designer, the junior designer) |
-  | Field Tech | Maintenance, Projects, Travel, Training | Production Team, Technician (a technician, a technician, a senior technician, a senior technician, a senior technician) |
+  | Field Tech | Maintenance, Projects, Travel, Training | Production Team, Technician (the field technicians) |
   | Management | Buying, Stock, Projects, Opportunities, CRM, Selling, Accounts, Maintenance, Travel, Training, KPI Dashboards, QuickBooks, AI Governance | Executive; Nik and the CEO by their User forms |
 
   The first matching row wins, so someone holding Design Team and Production Team is a designer. A new
@@ -18212,8 +18212,8 @@ data change. The feed change is a JS change in the global bundle.
     Undo are unchanged and it is not in the strip. The printed page draws the strips too (one grey line a
     technician-day), so "prints exactly what is on screen" still holds: a site highlight fades the cards in
     print as on screen, and no strip, because on screen it does not.
-  - **Resources available starts collapsed to one line.** "This week: a technician: 3h free Tue · Off Thu–Fri,
-    a technician: 8h free Tue …": per technician the days with hours free (equal hours are one stretch, "8h free
+  - **Resources available starts collapsed to one line.** "This week: Tech A: 3h free Tue · Off Thu–Fri,
+    Tech B: 8h free Tue …": per technician the days with hours free (equal hours are one stretch, "8h free
     Mon–Wed"; more than three stretches end "+N more"), "Fully booked", "Over 2h Wed", "Booked on a day off Sun"
     (a danger) and "Off Thu–Fri" (weekends left out of the days off). The week is the one on screen, or in the
     month the week holding today; days already gone are left out of the week that is still going. One technician
@@ -19331,7 +19331,7 @@ or items used or added". TASK-2026-02901.
 
 ### Added
 - **The guided Item flow can suggest a new item's code family and its POL-0602 name from a plain
-  description (ER-2026-1320546).** The purchasing agent (purchasing): "An AI assisted way to create new item
+  description (ER-2026-1320546).** The purchasing agent: "An AI assisted way to create new item
   codes for items that don't have codes." Nik, 2026-10-14 (on TASK-2026-02790): an AI *suggest* step
   on top of form kit P8.1's rule-based guided Item flow. The AI does not replace the rules. On a new
   Item, above the code helper, a *Describe it* card takes what the item is in plain words, an optional
@@ -25562,7 +25562,7 @@ history and future ones stop, and switch the sync on by hand. Switching on and d
 ### Added
 
 Calendar sync, C4: **time off read in from Google.** People already put their time off on the shared
-"Company Holidays & Vacations" calendar by hand ("a technician Off", "the project manager - ooo"); ERPNext now reads those
+"Company Holidays & Vacations" calendar by hand ("<name> Off", "<name> - ooo"); ERPNext now reads those
 events into the planners as Unavailable Planner Blocks, so whoever schedules work knows who is out. Nik's
 decisions of 2026-10-12, settled. It is the one thing ERPNext takes from Google: C2 still pushes
 everything else one way, out. **It ships off**: Calendar Sync Settings → *Read time off from Google*
@@ -25583,8 +25583,8 @@ defaults to 0 and also needs C2's master switch, an authorized account and the c
   OOO, out, vacation, PTO, sick, leave, appointment, ...), as whole words, the longer name winning and a
   shared first name settled by the event's creator; with no name, a time-off word and whoever created it
   (creator, then organizer, never the calendar itself, by User → active Planner Resource); everything
-  else to review. A name **without** a time-off word ("a technician - Denver") is only a best guess on a review
-  row: the calendar also carries things like "Lunch with a technician". Planner Resource gains *Names on the
+  else to review. A name **without** a time-off word ("<name> - Denver") is only a best guess on a review
+  row: the calendar also carries things like "Lunch with <name>". Planner Resource gains *Names on the
   shared calendar* for aliases. Subcontractors and inactive people are never matched.
 - **Blocks follow the event.** One all-day or timed block per person per day (a timed event is cut at
   midnight in the site's time zone; a piece that is the whole day is all day), with `source` "Google",
@@ -25666,7 +25666,7 @@ Sync Settings is off; the leave-by ping has its own switch and is off too.
   description rather than the title, because the title is shared by a crew whose mornings may differ.
 - **One event per task, shared by its crew, timed from the lead's route** (a judgement call Nik can
   revisit): no lead, the first crew member in order; a lead with no route that day (a travel day), the next
-  one who has one. When another crew member's slot differs the description says "Times are a technician's route
+  one who has one. When another crew member's slot differs the description says "Times are <name>'s route
   (times differ by person)". A visit's technician is its lead.
 - **A change re-times the whole day.** Moving one stop moves every other stop that person drives that day,
   so an item job now collects the days it touched (the day it is on, and the day its event was on before:
@@ -27097,7 +27097,7 @@ Reviewer).
     panel, route stops, Suggest dates and the legend.
   - The cache key now carries the unit, so no cached metric answer is read back as imperial.
 - **Distances are shown in miles, not km** (Nik: "show drive routes in miles not km etc.").
-  - **Planner:** the route view's legs and total, and the date suggestions ("a senior technician is already at
+  - **Planner:** the route view's legs and total, and the date suggestions ("<name> is already at
     Highlands that day (1.5 mi away)").
   - **AI tool:** `get_route` now returns `miles` beside each `km`, and `crew_day_route` says miles.
   - **Kiosk and location timeline:** distance to a site shows feet under about 1,000 ft and miles
@@ -27562,7 +27562,7 @@ Reviewer).
     *Do visit today*) and chemistry follow-ups start with just the person who opened them. Copying
     the site's crew there would book and notify people who may not be present.
   - **Helpers are told like the lead** (Nik's call). Each crew member gets an assignment and the
-    visit in their 6 AM digest ("with a technician"). The SMS is billed, so the once-a-day stamp
+    visit in their 6 AM digest ("with <name>"). The SMS is billed, so the once-a-day stamp
     is a persisted date per person (`digest_sent_on` on the crew row) rather than Redis, which every
     deploy flushes and would re-text everyone after each merge. Crew edits are mirrored into
     assignments, adding only people new to the crew and removing only people taken off it.
@@ -27657,7 +27657,7 @@ Reviewer).
     per leg, and *Open in Google Maps* for the phone.
   - **Suggest dates** on a task card and the trays: the next ten days ranked by how much driving
     the task would add to each person's route, among people with the free hours, each with a plain
-    reason ("a senior technician is already at Highlands that day (4 km away): +9 min driving") and a *Book*
+    reason ("<name> is already at Highlands that day (4 km away): +9 min driving") and a *Book*
     button that goes through the same reason prompt as a drag. It suggests **when**; it does not
     pick a crew on its own, which Nik declined. The same suggestions, and a day's route, are
     read-only AI tools for Triton: `crew_schedule_suggestions` and `crew_day_route`.
@@ -27682,7 +27682,7 @@ Reviewer).
     block);
   - Undo, and a route link for each technician-day.
   A projected visit still cannot change technician, because it follows the site's Maintenance
-  Profile. A technician is the only full-time maintenance technician and works Monday to Wednesday, so
+  Profile. One technician is the only full-time maintenance technician and works Monday to Wednesday, so
   a visit on a Thursday or Friday shows as booked on his day off; that is meant to prompt a move.
 
 ### Fixed
@@ -27748,7 +27748,7 @@ Reviewer).
 - **Planner Resource**: who can be booked. A person or an outside crew rather than an Employee,
   because subcontractors have no HR record and only some staff are booked at all. Each has a group
   (Field, PM, Design, Subcontractor), a home team and a **weekly work pattern** with optional date
-  ranges for a seasonal schedule (a technician works Monday to Wednesday). One active resource per
+  ranges for a seasonal schedule (one technician works Monday to Wednesday). One active resource per
   employee: two would split a person's bookings across two rows and silence the overbooking check.
   `patches/seed_planner_resources.py` creates one for each active technician, Project Manager and
   Design employee, insert-only and keyed on the employee; work patterns are entered by hand.
@@ -27774,7 +27774,7 @@ Reviewer).
 - **Adding someone to a crew emails them.** Frappe v16's `assign_to.add` has no switch for it, so
   each new crew member gets the standard "New ToDo Created" email, exactly as a sidebar assignment
   does. Sending one notice per planning session is Phase 3 (draft and publish, TASK-2026-02448).
-- **Every Maintenance Profile defaults to a technician** (all 17 Active contracts on 2026-10-09), so every
+- **Every Maintenance Profile defaults to the same technician** (all 17 Active contracts on 2026-10-09), so every
   projected visit lands on him and the planner will show him overbooked on future weeks, and on
   Thursdays and Fridays once his Monday-to-Wednesday pattern is entered. That is the data being
   honest, not the engine; the fix is in the profiles.
@@ -27997,8 +27997,8 @@ that was already open needs a reload.
   - **Seasonal visits** that are not drafted yet, on the 1st of their month.
 
   The technician filter and the technician picker list the people visits go to. That is an
-  active employee with a Technician designation who holds Maintenance User: a technician, a technician,
-  a senior technician and Daniel today. The role alone would have listed the office as well. The AP/AR lead holds
+  active employee with a Technician designation who holds Maintenance User: four technicians
+  today. The role alone would have listed the office as well. The AP/AR lead holds
   it because she reviews visits before billing, and she can move cards on the planner, but
   visits are not assigned to her.
 
@@ -28098,11 +28098,11 @@ that was already open needs a reload.
   and to its stakeholder general contractor Layton Construction, all in one save.
 
   A read-only audit of production on 2026-10-06 traced 15 people and 2 addresses to 25 such
-  links, 24 of them still on prod (the CEO unlinked the junior designer from Layton by hand that
+  links, 24 of them still on prod (the CEO unlinked Brooks from Layton by hand that
   morning). They came from 17 saves between 2026-06-07 and 2026-10-01. Three independent
   reviewers re-checked every link against prod. Each one has evidence that the record belongs
   to another company, came from a fan-out save, and is used by no document. The exception is
-  the junior designer's Layton link, which draft quotation SAL-QTN-2026-01918 still names; that link was
+  Brooks's Layton link, which draft quotation SAL-QTN-2026-01918 still names; that link was
   already removed by hand on prod, and the quotation is left for the office. A sixteenth person,
   the company's outside CPA linked to its own Customer record from the internal migration
   project, was removed too on the user's decision (one more link). Of the first 27 wrong
@@ -28278,8 +28278,8 @@ that was already open needs a reload.
     contact while Nathan Brooks is still linked to Harwood would strip his Health Department
     primary flag. The list: the duplicate "Jaxon
     Kier-Lowe Property Group" (delete it, do not merge, or Document Merge copies its wrong
-    Lowe link onto the real one); draft quotation SAL-QTN-2026-01918, which names the junior designer
-    Brooks as Layton's contact; Harwood's primary contact; "Test Address-Billing-1"; and the
+    Lowe link onto the real one); draft quotation SAL-QTN-2026-01918, which names
+    Nathan Brooks as Layton's contact; Harwood's primary contact; "Test Address-Billing-1"; and the
     job sites already filed under a job's Customer (Saltair under Wadman and the Stenmark lot
     under Hess by the New Address dialog, two older Hess sites by the stock New Address, and
     the Rob Wise residence under Kodiak America by the same 2026-10-01 Link Existing save this
@@ -35816,8 +35816,8 @@ broke the schema unless somebody opened the Item Naming Audit.
     a person's address in the DocType JSON and reach every fresh install. Blank sends nothing.
   - **A week with nothing failing sends nothing.** An "all clear" every Monday trains its reader
     to delete the email unread, and the week that matters would go the same way.
-- **`patches/seed_naming_digest_recipient`** writes `parker.bailey@sapphirefountains.com`, the
-  Purchasing Agent, into that field **only where `tabSingles` has no row for it**. This is the
+- **`patches/seed_naming_digest_recipient`** writes the purchasing agent's company email address
+  into that field **only where `tabSingles` has no row for it**. This is the
   CLAUDE.md Singles rule: a new field's default never reaches an existing Single's row. The rule
   applies here even though the field has no default, because the one-time value has to be written
   as data. An edited or deliberately emptied list is a decision and is never overwritten. A
@@ -48768,7 +48768,7 @@ more useful half.
   logged in as them could type it, but because the failure it catches is *somebody else's*
   name being typed — a manager helpfully signing on their behalf. That is real, common, the
   one thing that makes the register worthless, and invisible afterwards. The match is exact
-  after casefolding and punctuation-stripping: every leniency that lets "J Griffin" through
+  after casefolding and punctuation-stripping: every leniency that lets "J Doe" through
   also lets a colleague's surname through. The name is **not prefilled on the form**, because
   a prefilled name is a name nobody typed and typing it is the act being recorded.
 
@@ -49079,12 +49079,10 @@ shaped by the regulation rather than by what would be tidy.
   paid for it out of their own pocket. The merchant is preserved in `remarks`.
 
 - **The Supplier is resolved from an explicit link, never from its name — and that is the
-  decision this change turns on.** The seven on prod are `a senior technician Reimbursement`,
-  `a senior technician Reimbursement`, `Employee the project manager Reimbursement`,
-  `the junior designer Reimbursement`, `the AP/AR lead Reimbursement`, `a former technician Reimbursement` and
-  `the electrical designer Employee Reimbursement`: **three different naming shapes**, and two that do
-  not contain their Employee's name as stored — `a senior technician` is Employee *a senior technician*,
-  `a former technician` is Employee *a former technician*. Nine of the sixteen staff have none at all.
+  decision this change turns on.** The seven on prod are five named `<Name> Reimbursement`, one
+  `Employee <Name> Reimbursement` and one `<Name> Employee Reimbursement`: **three different naming
+  shapes**, and two that do not contain their Employee's name as stored (the Supplier of a senior
+  technician and the Supplier of a former technician). Nine of the sixteen staff have none at all.
 
   Matching on the name was the obvious route and it is the wrong one, for a reason worth
   keeping: there are **1,180 Suppliers** on this site. A near-match that lands on a real
@@ -49170,8 +49168,8 @@ the mistake is more instructive than the feature.
 
 - **Two Suppliers normalising to one key both wrote, and the last one won.** The seeding
   patch's never-overwrite guard reads the Employee row as it was *loaded*, so a second write
-  for the same person did not see the first. `The project manager Reimbursement` beside
-  `Employee the project manager Reimbursement` — exactly the duplicate a hand-maintained vendor list
+  for the same person did not see the first. a `<Name> Reimbursement` Supplier beside
+  an `Employee <Name> Reimbursement` one — exactly the duplicate a hand-maintained vendor list
   accumulates — would have resolved by row order. It now groups by key first and refuses
   ambiguity **from both directions**: two vendors for one person is the same problem as two
   people for one vendor.
@@ -49792,7 +49790,7 @@ broken in the direction that does not announce itself.
   reporting, so **changing a Designation changes no authority**. Not a `tier` field on
   `Employee`, which would put rank on the person rather than the position and give the
   org-chart ask nothing. And not `Employee.reports_to` — on this site the reporting tree
-  says the *opposite* of the ladder: a senior technician is the one Senior Technician and has
+  says the *opposite* of the ladder: the one Senior Technician has
   **zero direct reports**, while all four Junior Technicians report to the Project Manager,
   as does he. Routing sign-off through `reports_to` cannot reach the one person who has
   actually watched them work. `Employee` is already a nested set on `reports_to` in v16
@@ -52606,7 +52604,7 @@ for the standing items (GSC grant, Finance calendar share, MDM credentials).
 
   **Corrected timeline**, since 1.340.1 got it wrong: renewals began failing 2026-08-19 ~14:32 (the
   first `renew_after`), alerts fired from 15:28, and the subscriptions stayed *alive* until their
-  expiry on 2026-08-20 at 14:32:03 (the CEO@) and 14:47:48 (nikolas.bradshaw@). Actual inbound
+  expiry on 2026-08-20 at 14:32:03 (the CEO's mailbox) and 14:47:48 (nikolas.bradshaw@). Actual inbound
   sync outage: ~1.5 hours, not ~24.
 
 ### Added
@@ -65778,10 +65776,10 @@ stub-installing suites).
 ### Added
 
 **The commission report now keeps its own dates and goes out on the pay periods it
-already claimed to.** "Brian Commissions Report" has told its recipients since the day
+already claimed to.** The commissions Auto Email Report has told its recipients since the day
 it was written that reports arriving on the 16th cover the 1st–15th and reports arriving
 on the 1st cover the 16th–end of the previous month. Nothing implemented that. The
-underlying `Brian's Closed Won` report is a Report Builder report whose saved filters
+underlying Closed Won commission report is a Report Builder report whose saved filters
 carried a hand-retyped `custom_date_closed_won > 2026-07-16`, and the email went out
 weekly on Mondays — so the window only moved when somebody remembered to move it, and
 the send day matched neither half of the promise.
@@ -65829,7 +65827,7 @@ consecutive ones.
 
 ### Changed
 
-- The Weekly/Monday schedule on "Brian Commissions Report" is **disabled** by
+- The Weekly/Monday schedule on the commissions Auto Email Report is **disabled** by
   `patches/switch_commission_report_to_pay_periods.py`. That is what takes Frappe's
   `send_weekly` off the doc — left enabled, billing would receive both the weekly mail
   and the new pay-period one. The doc itself is still in active use for its recipients,
@@ -68958,7 +68956,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
   **`Purchase User`**, and four Role Profiles carry that role — Production Team, Design
   Team, Finance Team and Sales Team. The effective permission set let **sixteen enabled
   users commit company money.** Five people actually buy (the purchasing agent 74 POs, the CEO 24,
-  Nikolas 23, Daniel 3, the project manager 2), so the fix costs almost nothing operationally and
+  Nikolas 23, a former electrical designer 3, the project manager 2), so the fix costs almost nothing operationally and
   closes a control that until now existed only on paper.
 
   This release is the **additive half** and takes nothing away. It seeds the role, adds
@@ -69864,7 +69862,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
   over-granted finance/admin roles by reassigning lean Role Profiles) and
   **Group B** (CEO sign-off — the preparer≠approver split with approver = CEO,
   plus service-account scoping). Records the `role_profile_name` replace-on-assign
-  mechanism and the profile-bloat caveat, and marks the outside CPA (CPA) as
+  mechanism and the profile-bloat caveat, and marks the outside CPA as
   keep-access / never-`PO Approver` in the access matrix.
 
 ## [1.169.2] - 2026-07-24
@@ -70465,7 +70463,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 
   Details that came out of adversarial review of the first cut:
   - *Filled-but-invalid* fields (weight `112.5` against `step=1`, email
-    `john@`) get their own hint naming the field and the problem — the
+    `name@`) get their own hint naming the field and the problem — the
     generic "fill in the required fields" line is a lie in that state, and
     with the button disabled, onSubmit's focus-and-name diagnosis can never
     run. The hint is the button's `aria-describedby` and a polite live region
@@ -71636,7 +71634,7 @@ A fix, not a feature — but it adds a module and a CI step, so it is a MINOR bu
 ## [1.86.0] - 2026-06-22
 
 ### Fixed
-- **QuickBooks sync no longer re-parks a record over a pre-existing invalid Link it doesn't manage.** When the sync **re-saves an existing record** (an update, or an auto-link), ERPNext re-validates *every* field on the document — including ones the sync never set. A live example: a `Project` (linked to a QBO job) whose `custom_project_owner` field (label **"Project Manager"**, a Link to **Employee**) was left holding an **email** (`the CEO@…`) by an earlier data load. ERPNext rejected the save with *"Could not find Project Manager: …@…"*, so the job was routed to manual review — and re-parked on **every** subsequent import, undoing the job→Project mapping each run (the Projects themselves were never harmed). `_persist_or_manual_review` now sets `doc.flags.ignore_links` on the **save** path so the sync doesn't fail on (and doesn't alter) such latent invalid links — the sync's own links are already resolved to real records via `_linked_name`, so nothing unvalidated is introduced. **Inserts (brand-new records) still validate links normally.** (Operationally, the ~351 Project Manager values that mapped to a real Employee were also corrected; ~64 with no Employee record were left for manual review — this fix is what stops them re-parking jobs in the meantime.)
+- **QuickBooks sync no longer re-parks a record over a pre-existing invalid Link it doesn't manage.** When the sync **re-saves an existing record** (an update, or an auto-link), ERPNext re-validates *every* field on the document — including ones the sync never set. A live example: a `Project` (linked to a QBO job) whose `custom_project_owner` field (label **"Project Manager"**, a Link to **Employee**) was left holding an **email** (the CEO's address) by an earlier data load. ERPNext rejected the save with *"Could not find Project Manager: …@…"*, so the job was routed to manual review — and re-parked on **every** subsequent import, undoing the job→Project mapping each run (the Projects themselves were never harmed). `_persist_or_manual_review` now sets `doc.flags.ignore_links` on the **save** path so the sync doesn't fail on (and doesn't alter) such latent invalid links — the sync's own links are already resolved to real records via `_linked_name`, so nothing unvalidated is introduced. **Inserts (brand-new records) still validate links normally.** (Operationally, the ~351 Project Manager values that mapped to a real Employee were also corrected; ~64 with no Employee record were left for manual review — this fix is what stops them re-parking jobs in the meantime.)
 
 ## [1.85.0] - 2026-06-22
 

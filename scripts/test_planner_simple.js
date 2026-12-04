@@ -196,10 +196,10 @@ test("words: initials, a day, a span", () => {
 
 test("an item: its mark, its words, who, and the record it opens; everything escaped", () => {
 	const mod = loadSimple([]);
-	const done = mod.item_html(item({ state: "done", date: "2026-10-20", label: "Excavate <b>basin</b>", who: ["Kurt Jewell", "Jett \"JG\" Griffin"] }), "2026-10-22");
+	const done = mod.item_html(item({ state: "done", date: "2026-10-20", label: "Excavate <b>basin</b>", who: ["Kurt Jewell", "Jett \"JG\" Gibbs"] }), "2026-10-22");
 	check("done is ✓, grey by its class", [done.includes("pk-simple-done"), done.includes(">✓<")], [true, true]);
 	check("the label is escaped", [done.includes("&lt;b&gt;basin&lt;/b&gt;"), done.includes("<b>")], [true, false]);
-	check("who as initials, the names on hover, escaped", [done.includes(">KJ JG<"), done.includes('title="Kurt Jewell, Jett &quot;JG&quot; Griffin"')], [true, true]);
+	check("who as initials, the names on hover, escaped", [done.includes(">KJ JG<"), done.includes('title="Kurt Jewell, Jett &quot;JG&quot; Gibbs"')], [true, true]);
 	check("it opens its Task", done.includes('data-pk-simple-open="Task" data-pk-simple-name="TASK-1"'), true);
 	const late = mod.item_html(item({ state: "late", date: "2026-10-01", end: "2026-10-20" }), "2026-10-22");
 	check("late says so, and its days", [late.includes("pk-simple-late"), late.includes(">late<"), late.includes("Oct 1 – Oct 20")], [true, true, true]);

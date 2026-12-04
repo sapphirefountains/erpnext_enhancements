@@ -19,7 +19,7 @@ stored event with no Google call; the deploy's ``FLUSHDB`` can lose that job, an
 read applies every decision again.
 
 Rows are made only by the read (Desk create is System Manager only). An Open row whose event becomes
-clear (renamed "a technician off") or disappears is removed by the read; a decided row stays, because it
+clear (renamed "Tech A off") or disappears is removed by the read; a decided row stays, because it
 is the decision.
 
 The class name is the one Frappe derives (``doctype.replace(" ", "")``).

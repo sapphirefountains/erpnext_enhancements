@@ -269,7 +269,7 @@ def _sheet(**values):
 		number="SOP-06-0001",
 		version=2,
 		date=datetime.date(2026, 10, 2),
-		owner="Piper Bailey",
+		owner="Piper Barlow",
 		owner_role="Purchasing Agent/Inventory Clerk",
 		group="Operations",
 		body=SOP_BODY,
@@ -277,7 +277,7 @@ def _sheet(**values):
 			D.Revision(
 				2, datetime.date(2026, 10, 2), "Nik Bradshaw", "Lena Sutter", "Added the damaged-goods step"
 			),
-			D.Revision(1, datetime.date(2026, 9, 30), "Nik Bradshaw", "Jared Harris", "Initial release"),
+			D.Revision(1, datetime.date(2026, 9, 30), "Nik Bradshaw", "Jared Hart", "Initial release"),
 		],
 	)
 	for key, value in values.items():
@@ -383,9 +383,9 @@ class TestRender(unittest.TestCase):
 
 	def test_the_owner_row_leads_with_the_role(self):
 		page = D.render(_sheet())
-		self.assertIn("<td>Purchasing Agent/Inventory Clerk (Piper Bailey)</td>", page)
+		self.assertIn("<td>Purchasing Agent/Inventory Clerk (Piper Barlow)</td>", page)
 		self.assertIn("<td>Operations</td>", page)
-		self.assertEqual(D.owner_text("Piper Bailey", ""), "Piper Bailey")
+		self.assertEqual(D.owner_text("Piper Barlow", ""), "Piper Barlow")
 		self.assertEqual(D.owner_text("", "Operations Manager"), "Operations Manager")
 		self.assertEqual(D.owner_text(None, None), "Not set")
 		self.assertIn("<td>Not set</td>", D.render(_sheet(owner="", owner_role="", group="")))
@@ -395,7 +395,7 @@ class TestRender(unittest.TestCase):
 		self.assertIn('<span class="kb-number">4.</span> Revision History</h2>', page)
 		self.assertLess(page.index("Initial release"), page.index("Added the damaged-goods step"))
 		self.assertIn(
-			"<tr><td>1</td><td>09/30/2026</td><td>Nik Bradshaw</td><td>Jared Harris</td><td>Initial release</td></tr>",
+			"<tr><td>1</td><td>09/30/2026</td><td>Nik Bradshaw</td><td>Jared Hart</td><td>Initial release</td></tr>",
 			page,
 		)
 		for column in D.REVISION_COLUMNS:
@@ -403,7 +403,7 @@ class TestRender(unittest.TestCase):
 
 	def test_a_pending_line_says_so_and_names_no_approver(self):
 		sheet = _sheet(
-			revisions=[D.Revision(1, None, "Nik Bradshaw", "Jared Harris", "First draft", pending=True)]
+			revisions=[D.Revision(1, None, "Nik Bradshaw", "Jared Hart", "First draft", pending=True)]
 		)
 		page = D.render(sheet)
 		self.assertIn(
@@ -528,7 +528,7 @@ def _reset():
 			"readable": {"Knowledge Article", "Knowledge Article Version"},
 			"permission_asked": [],
 			"employees": {OWNER: "Purchasing Agent/Inventory Clerk"},
-			"names": {AUTHOR: "Piper Bailey", APPROVER: "Jared Harris", "nik@example.com": "Nik Bradshaw"},
+			"names": {AUTHOR: "Piper Barlow", APPROVER: "Jared Hart", "nik@example.com": "Nik Bradshaw"},
 			"contents": {},
 			"paths": {},
 			"content_reads": [],
@@ -742,7 +742,7 @@ class TestKbDocumentDrawsTheSavedRecord(GlueBase):
 		page = printing.kb_document(_Doc({"doctype": "Knowledge Article", "name": "SOP-06-0001"}))
 		self.assertIn("Document ID: SOP-06-0001", page)
 		self.assertIn("Last Updated: 09/30/2026", page)
-		self.assertIn("<td>Purchasing Agent/Inventory Clerk (Piper Bailey)</td>", page)
+		self.assertIn("<td>Purchasing Agent/Inventory Clerk (Piper Barlow)</td>", page)
 		self.assertIn("<td>Operations</td>", page)
 		self.assertIn(
 			"SOP-06-0001 version 1, printed 10/03/2026. A printed copy is not controlled: the current "
@@ -772,7 +772,7 @@ class TestTheArticlesHistory(GlueBase):
 		]
 		lines = printing.article_revisions(_Doc(_article(version_number=2, revisions=rows)))
 		self.assertEqual([line.version for line in lines], [1, 2])
-		self.assertEqual((lines[0].author, lines[0].approved_by), ("Nik Bradshaw", "Jared Harris"))
+		self.assertEqual((lines[0].author, lines[0].approved_by), ("Nik Bradshaw", "Jared Hart"))
 		self.assertEqual(lines[1].date, datetime.date(2026, 10, 2))
 
 	def test_an_article_published_before_the_rows_shows_its_live_line(self):
@@ -780,7 +780,7 @@ class TestTheArticlesHistory(GlueBase):
 		self.assertEqual(len(lines), 1)
 		self.assertEqual(
 			(lines[0].version, lines[0].author, lines[0].approved_by, lines[0].note),
-			(1, "Nik Bradshaw", "Jared Harris", "Initial release"),
+			(1, "Nik Bradshaw", "Jared Hart", "Initial release"),
 		)
 
 	def test_a_retired_article_says_so(self):
@@ -825,7 +825,7 @@ class TestTheDraftPreview(GlueBase):
 		self.assertIn('<div class="kb-notice-heading">Draft - not approved</div>', page)
 		self.assertIn('<div class="kb-watermark">DRAFT</div>', page)
 		self.assertIn(
-			'<tr class="kb-pending"><td>1 (draft)</td><td>Not yet approved</td><td>Piper Bailey</td>', page
+			'<tr class="kb-pending"><td>1 (draft)</td><td>Not yet approved</td><td>Piper Barlow</td>', page
 		)
 		self.assertIn(
 			"A preview of KBV-00002, printed 10/03/2026. It is not company guidance until it is published.",
@@ -856,7 +856,7 @@ class TestTheDraftPreview(GlueBase):
 		page = self._page("KBV-00001")
 		self.assertNotIn("kb-notice", page.split("</style>", 1)[1])
 		self.assertNotIn('<div class="kb-watermark">', page)
-		self.assertIn("<td>1</td><td>09/30/2026</td><td>Piper Bailey</td><td>Jared Harris</td>", page)
+		self.assertIn("<td>1</td><td>09/30/2026</td><td>Piper Barlow</td><td>Jared Hart</td>", page)
 		self.assertIn("KBV-00001, published as SOP-06-0001 version 1, printed 10/03/2026.", page)
 
 	def test_in_review_says_so(self):

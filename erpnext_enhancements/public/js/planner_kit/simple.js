@@ -33,7 +33,7 @@ export const SHOWN = 3;
 export const SEARCH_MS = 300;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-// "A technician" -> "KJ", "Nik" -> "N", "jesse.griffin@x.com" -> "JG". Two letters at most.
+// "Kurt Jones" -> "KJ", "Nik" -> "N", "jamie.gray@x.com" -> "JG". Two letters at most.
 export function initials(name) {
 	const text = String(name || "").split("@")[0].trim();
 	if (!text) return "";

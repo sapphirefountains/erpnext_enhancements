@@ -134,7 +134,7 @@ function sheet_payload(rows, extra) {
 				title: "Shelf A1-1",
 				status: "Open",
 				counted_by: "piper@example.com",
-				counted_by_name: "Piper Bailey",
+				counted_by_name: "Piper Barlow",
 				mine: true,
 				blind: false,
 				scoped: true,

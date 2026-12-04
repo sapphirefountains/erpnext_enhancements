@@ -199,14 +199,9 @@ WRONG_LINKS = (
 	},
 	# PRJ-00739, ERPNext Accounting Migration (customer Sapphire Fountains, the company itself).
 	# Removed on the user's decision (2026-10-06): the company's outside CPA is not a person of its
-	# own Customer record.
-	{
-		"doctype": "Contact",
-		"name": "John Juntunen-Skyline Pathway CPAs",
-		"home": ("Supplier", "Skyline Pathway CPAs"),
-		"job": ("Project", "PRJ-00739"),
-		"remove": (("Customer", "Sapphire Fountains", ("9fd7lf0nn0",)),),
-	},
+	# own Customer record. That entry named the CPA's own Contact; the run on prod removed the link
+	# (row 9fd7lf0nn0 no longer exists), and the entry was dropped in v1.876.3 because this
+	# repository is public. A re-run has nothing left to do for it.
 	# Addresses: PRJ-00219's stakeholder suppliers, PRJ-00695's stakeholders.
 	{
 		"doctype": "Address",

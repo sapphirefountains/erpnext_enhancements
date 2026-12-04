@@ -7,7 +7,7 @@
 > **On acceptance (2026-09-25).** Nik chose the native build, so Frappe Wiki is dropped rather than
 > held as a fallback, and the purchasing agent's Phase 0 editor test no longer decides between the two: it decides
 > only whether the Markdown import (WI-080 PR 4a) is built. The fourth KB Approver is the AP/AR lead,
-> approved by the CEO; because she holds a Role Profile, she gets the role through a one-role
+> approved by the CEO; because the AP/AR lead holds a Role Profile, the role arrives through a one-role
 > "KB Approvers" profile. The text below was edited where those facts appear (the roles bullet in §2,
 > the Quill consequence, the follow-ups and the revisit list) and is otherwise as proposed.
 
@@ -75,7 +75,7 @@
 
 ## Context
 
-**The goal is continuity.** Nik holds most of how Sapphire runs in his head, and he is the only engineer. The purchasing agent, the purchasing agent and inventory clerk, is to become his backup. The purchasing agent is not an engineer, and the CEO approves. The knowledge base therefore has to be something:
+**The goal is continuity.** Nik holds most of how Sapphire runs in his head, and he is the only engineer. The purchasing agent, who is also the inventory clerk, is to become his backup. The purchasing agent is not an engineer, and the CEO approves. The knowledge base therefore has to be something:
 - a non-engineer can write;
 - a second person approves;
 - every staff member can read on a phone;

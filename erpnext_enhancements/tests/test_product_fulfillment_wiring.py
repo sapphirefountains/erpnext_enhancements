@@ -318,7 +318,7 @@ class _FakeFrappe:
 
 	@staticmethod
 	def get_fullname(user):
-		return {"liam@example.com": "Liam Parrish", "neal@example.com": "Neal Cox"}.get(user, user)
+		return {"liam@example.com": "Liam Parrish", "neal@example.com": "Neal Cole"}.get(user, user)
 
 
 class _Doc(_Dict):
@@ -393,7 +393,7 @@ class TestThePrintFormats(unittest.TestCase):
 		for text in (
 			"Result: PASSED",
 			"Liam Parrish",
-			"Neal Cox",
+			"Neal Cole",
 			"SF-26-00001",
 			"21.6 to 26.4",
 			"24.2",

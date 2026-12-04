@@ -2660,7 +2660,7 @@ Nik's D8, D10, D11 and D15 (2026-10-21). The page side is the `PPAS` block at th
   wrong the same day. Publish saves a parent before its children when they end on the same day
   (`_publish_order`), so a child is never checked against its parent's old end.
 - **The read always asks for drafts** (`get_planner(draft=1)`), so a Draft schedule's drafts are seen by
-  everyone, another scheduler's with a "Draft · the project manager" chip (`drafted_by`). `drafts.projects` counts the
+  everyone, another scheduler's with a "Draft · <name>" chip (`drafted_by`). `drafts.projects` counts the
   rows per project (`shared`: how many are other people's). **The strip under the toolbar** has one line
   per project with drafts. A Draft schedule's line offers *Publish…*, which runs
   `publish_project_schedule` after a confirmation, sets the baseline and tells each person once, and
@@ -3113,7 +3113,7 @@ Calendars so the team can see the schedule there. Nik's decisions of 2026-10-12,
 | Maintenance visit | Maintenance | the Maintenance Planner's own day (scheduled while a draft; the visit date once done or in review) | pencil (`tentative`), "✎ " | canceled, unscheduled, deleted |
 | Projected contract visit (`api/maintenance_planner._projections` + `_decorate`) | Maintenance | the projected day | always, "(projected)" | no longer projected: drafted, moved, paused, ended, or the customer is on service hold |
 | Day note (`Planner Day Note`) | Projects | its date | no | deleted |
-| Unavailable block (`Planner Block`) | Company Holidays & Vacations | its date ("a technician — Unavailable 2 pm–4 pm") | no | deleted |
+| Unavailable block (`Planner Block`) | Company Holidays & Vacations | its date ("<name> — Unavailable 2 pm–4 pm") | no | deleted |
 
 Finished work (a task Completed or Invoiced, or on a Completed / Invoiced / Paid project; a visit
 submitted or in Pending Review) **keeps its event with "✓ "** in front.
@@ -3190,7 +3190,7 @@ client's backoff and the wiring.
 
 ### Time off read in from Google (C4, v1.606.0)
 
-People already put their own time off on **Company Holidays & Vacations** by hand ("a technician Off", "the project manager -
+People already put their own time off on **Company Holidays & Vacations** by hand ("<name> Off", "<name> -
 ooo"). `calendar_sync/time_off.py` reads those events into the planners as **Unavailable Planner Blocks**
 (Nik, 2026-10-12, settled). Off by default: Calendar Sync Settings → *Read time off from Google*, which
 also needs the master switch, an authorized account and the calendar ID.

@@ -6,16 +6,13 @@
 Prod carries seven reimbursement Suppliers against sixteen active staff, and they
 were created by hand over time, so they do not share a shape:
 
-    A senior technician Reimbursement            <name> Reimbursement
-    a senior technician Reimbursement             <name> Reimbursement    (nickname!)
-    Employee the project manager Reimbursement     Employee <name> Reimbursement
-    the junior designer Reimbursement               <name> Reimbursement
-    the AP/AR lead Reimbursement            <name> Reimbursement
-    a former technician Reimbursement               <name> Reimbursement    (partial name!)
-    The electrical designer Employee Reimbursement    <name> Employee Reimbursement
+    <name> Reimbursement                  five of them, one a nickname, one a partial name
+    Employee <name> Reimbursement
+    <name> Employee Reimbursement
 
-Three shapes, and two that do not contain their Employee's name as stored:
-`Dewey Ruiz` is Employee **a senior technician**, and `Leah Silva` is Employee **a former technician**.
+Three shapes, and two that do not contain their Employee's name as stored: one
+Supplier uses a nickname where the Employee has the full first name, and one uses
+two of its Employee's four name parts.
 
 **So this patch deliberately does not try to be clever.** It strips the
 ``Employee`` and ``Reimbursement`` words, compares what is left against
@@ -97,8 +94,8 @@ def link_reimbursement_suppliers():
 			by_name.setdefault(key, []).append(row)
 
 	# Grouped by key FIRST, so ambiguity is refused from both directions. Two
-	# Suppliers that normalise to the same key -- "the project manager Reimbursement" and
-	# "Employee the project manager Reimbursement", say, which is exactly the kind of
+	# Suppliers that normalise to the same key -- "<Name> Reimbursement" and
+	# "Employee <Name> Reimbursement", say, which is exactly the kind of
 	# duplicate a hand-maintained vendor list accumulates -- would otherwise both
 	# pass the per-Supplier check and write in turn. The second write does not even
 	# hit the never-overwrite guard, because `by_name` holds the row as it was READ

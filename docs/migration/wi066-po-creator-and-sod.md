@@ -5,7 +5,7 @@
 > - **v1.191.0 additive** deployed: role, `PO Creators` profile, `PO Creator` permission rows, `Employee Self Service` on Material Request, the segregation gate (**enabled**), docs and diagram fixes.
 > - **Roles applied in production.** `PO Creator`: the CEO, Nikolas Bradshaw, the purchasing agent (direct — they hold no role profile), the project manager and the AP/AR lead (via the `PO Creators` profile). `PO Approver`: the CEO, Nikolas, **the AP/AR lead**. Verified no collateral loss — `System Manager`, `Accounts Manager` and `Production Team` all survived, and `Finance Team` does **not** carry `PO Approver`.
 > - **v1.192.0** version-controlled the `PO Approvers` profile; **v1.193.0** is the subtractive release below.
-> - **⚠️ Open:** `a staff member@` still lacks `Employee Self Service` and cannot raise a Material Request. The `HR` profile carries the role; her user never re-derived it. Fix: open her User, remove `HR` from Role Profiles, save, re-add it, save.
+> - **⚠️ Open:** One staff member's user still lacks `Employee Self Service` and cannot raise a Material Request. The `HR` profile carries the role; that user never re-derived it. Fix: open that User, remove `HR` from Role Profiles, save, re-add it, save.
 > - **Note for future applies:** MCP/REST **cannot** write `User.role_profiles` at all — it is a Table MultiSelect and the tool passes raw dicts, failing with `'dict' object has no attribute 'is_new'` in both patch and replace mode. The plain `roles` table writes fine. Profile assignment is Desk-only.
 
 Two controls on the same document. **Who may commit company money** is narrowed from sixteen people to five. **Whoever asked for the materials may not also be the one who buys them.**
@@ -100,7 +100,7 @@ The role must be **held** before the old grant is removed. Role assignment is a 
 > ⚠️ Do not confuse **`PO Creators`** with the pre-existing **`Purchase`** profile.
 > Save each user a **second** time and re-check that `PO Creator` is still present. That round-trip is the durability proof this whole mechanism exists for.
 
-**Step 3 — the AP/AR lead also gets `PO Approver`,** via a second single-role profile: **`PO Approvers`**. She ends up on `Finance Team + PO Creators + PO Approvers`.
+**Step 3 — the AP/AR lead also gets `PO Approver`,** via a second single-role profile: **`PO Approvers`**. That user ends up on `Finance Team + PO Creators + PO Approvers`.
 
 > **Why not just put `PO Approver` into `Finance Team`?** That was the original plan and it is wrong. `Finance Team` is a *departmental* profile with one member today, so it looked harmless — but it would mean every future finance hire silently gains authority to approve POs over the threshold, with nobody deciding it. That is precisely how `Purchase User` grew to sixteen holders and made this work item necessary. An authority gets its own single-role profile, handed to named people.
 
@@ -119,18 +119,18 @@ The role must be **held** before the old grant is removed. Role assignment is a 
 SELECT COUNT(*) FROM `tabCustom DocPerm` WHERE parent='Purchase Order' AND permlevel=0
   AND role<>'PO Creator' AND (`create`=1 OR `write`=1 OR `submit`=1);
 
--- expect the five / 'PO Creators' / clegg + lisa
+-- expect the five / 'PO Creators' / the project manager + the AP/AR lead
 SELECT DISTINCT parent FROM `tabHas Role` WHERE parenttype='User' AND role='PO Creator';
 SELECT parent FROM `tabHas Role` WHERE parenttype='Role Profile' AND role='PO Creator';
 SELECT parent FROM `tabUser Role Profile` WHERE role_profile='PO Creators';
 
--- expect james, nikolas, lisa
+-- expect the CEO, nikolas, the AP/AR lead
 SELECT parent FROM `tabHas Role` WHERE parenttype='User' AND role='PO Approver';
 
--- expect >= 1 — a staff member can raise a Material Request
+-- expect >= 1 — the staff member from the open item above can raise a Material Request
 SELECT COUNT(*) FROM `tabCustom DocPerm` p
 JOIN `tabHas Role` r ON r.role=p.role AND r.parenttype='User'
-WHERE r.parent='kendalyn.harris@sapphirefountains.com'
+WHERE r.parent='<user email>'
   AND p.parent='Material Request' AND p.`create`=1;
 
 -- expect 0 — RFQ and Supplier Quotation stay on standard perms
@@ -151,7 +151,7 @@ WHERE IFNULL(material_request,'')<>'';
 - [ ] A user holding **both `PO Creator` and `PO Approver`** who owns the MR: **still blocked**.
 - [ ] Same PO over the threshold, submitted by a `PO Creator` without `PO Approver`: gets WI-013's "Approval Required" — proving the second gate still runs.
 - [ ] `PO Creator` on a PO with no MR link: submits normally.
-- [ ] a staff member creates and submits a Material Request.
+- [ ] The staff member from the open item above creates and submits a Material Request.
 - [ ] `+ Request Quote` on a Project still opens a new RFQ for a `Purchase User`.
 - [ ] Unticking **Enforce PO Separation of Duties** lets the blocked submit through immediately.
 

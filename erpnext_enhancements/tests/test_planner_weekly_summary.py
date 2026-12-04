@@ -216,7 +216,7 @@ class TestFoldDateChanges(unittest.TestCase):
 
 class TestRecipients(unittest.TestCase):
 	def test_split_on_commas_semicolons_and_lines_distinct_and_in_order(self):
-		good, bad = settings_mod.parse_recipients("jared@x.com, Lena@x.com;nik@x.com\nJAMES@x.com\r\n  \n")
+		good, bad = settings_mod.parse_recipients("jared@x.com, Lena@x.com;nik@x.com\nJARED@x.com\r\n  \n")
 		self.assertEqual(good, ["jared@x.com", "Lena@x.com", "nik@x.com"])
 		self.assertEqual(bad, [])
 
