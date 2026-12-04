@@ -100,12 +100,20 @@
    "why": "A customer's contact, not staff; the cleanup matches the Contact record by name."
   },
   {
-   "digest": "c376cd67babc5cec5d7bf5dd1fa82ad1af2f432d4b30869c02c68c2c509a5bc8",
+   "digest": "76bbdcdb97f74bcd4079329cc891894a44d9f9fdc0caf59bee128a4dea7861c4",
    "paths": [
     "erpnext_enhancements/crm_enhancements/pay_period_reports.py",
     "erpnext_enhancements/tests/test_pay_period_reports.py"
    ],
-   "why": "Part of the names of two live report records that the code looks up; renaming them needs a patch on prod."
+   "why": "Part of the name of a live report record that the code looks up; renaming it needs a patch on prod."
+  },
+  {
+   "digest": "864447076e9d8f2e55ddc1971a67e990379ae2464a60888baba02117085dd7d2",
+   "paths": [
+    "erpnext_enhancements/crm_enhancements/pay_period_reports.py",
+    "erpnext_enhancements/tests/test_pay_period_reports.py"
+   ],
+   "why": "Part of the name of a live report record that the code looks up; renaming it needs a patch on prod."
   },
   {
    "digest": "8517cf11f46090b6007de9565036442d5ff3bc5c5b3da81dfcbb6a8c64211858",
@@ -115,7 +123,7 @@
    "why": "The notice block of a contract template that is sent to customers; changing it changes the contract."
   },
   {
-   "digest": "38ee9d877c9a351683b581f71fd1cbfbb6a1159b64fb944609e912ea2039298b",
+   "digest": "7f6571dce41ea5e5453557a2f03ee382ae04021c81f2957e1ef3e26cae5440a8",
    "paths": [
     "erpnext_enhancements/api/telephony.py",
     "erpnext_enhancements/public/js/telephony_client.js",
@@ -131,11 +139,74 @@
    "why": "The User id the catalog seed writes into each Item's verified-by link; a value that is not a User leaves it blank."
   },
   {
-   "digest": "1c404b05aec9477ae939a603ec989988dc83e69b307adc46dca3d765d9884b1b",
+   "digest": "1241c40ee3deeb1abae79edc61d10729d91bf93d9bb7f19d5a035c59e7510cae",
    "paths": [
     "infra/configs/deploy_sudo/sudoers"
    ],
    "why": "A comment in a file whose SHA-256 the deploy runbook publishes and the VM install checks; editing the comment changes that hash."
+  },
+  {
+   "digest": "b9092e8354eb003323bd4eb7b92f3eba5396a17fd85d36352fc29d48d79931c6",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "aa724a1cbe7ae2f803496a835f1f638220373cbe012aa5d6fc3c955757ed657e",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "57b7d1dc955e68b0e4ab258fa6077e6495e773ad287a445e0e582d3f996d45d7",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "0336b63a5e0e04f08c62c0540d1966a0455a60f795f7219cb3eb366fbe97d108",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "7c74c8803d346bf18a68c1518345f5663bf85c8024f1d681b1484bdd5489368c",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "1085e7eb58733e365abddac6686015a093adeaba0d8802a9fa0fa0f0c21bcd01",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "bbc66c5a55940f98f0075975de57268b3c23f62a63ac92f7ef148515df1e36ef",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "ca724bbf722435127e830ded0858efc64aa563b44e8e5e766ac5acacb0ccdbc0",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
+  },
+  {
+   "digest": "0bbedb88d4c35f848566e1098c564d5385704bfea3354d07555451a03ca9ba5c",
+   "paths": [
+    "*"
+   ],
+   "why": "A public name (an equipment brand, a place) that only shares a word with a listed name."
   }
  ]
 }

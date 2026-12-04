@@ -103,6 +103,20 @@ class AllowTests(unittest.TestCase):
 		allow = {guard.digest(SALT, "zorblax"): ["*"]}
 		self.assertEqual(scan("zorblax", "any/where.py", allow), [])
 
+	def test_a_longer_phrase_excuses_only_itself(self):
+		# A record name or identifier is allowed exactly, so the bare name still fails.
+		allow = {guard.digest(SALT, "zorblax s closed won"): ["crm/report.py"]}
+		self.assertEqual(scan("REPORT = 'Zorblax's Closed Won'", "crm/report.py", allow), [])
+		self.assertEqual(scan("ask Zorblax", "crm/report.py", allow), [(1, "zorblax")])
+		self.assertEqual(scan("Zorblax's report", "crm/report.py", allow), [(1, "zorblax")])
+
+	def test_a_listed_pair_after_an_allowed_pair_is_still_found(self):
+		# The word is excused by the phrase before it; the listed pair it starts is not.
+		block = BLOCK | {guard.digest(SALT, "zorblax quint")}
+		allow = {guard.digest(SALT, "dr zorblax"): ["*"]}
+		found = guard.scan_text("dr zorblax quint", "docs/x.md", SALT, block, allow)
+		self.assertEqual(found, [(1, "zorblax quint")])
+
 
 class ConfigTests(unittest.TestCase):
 	def setUp(self):
@@ -129,6 +143,25 @@ class ConfigTests(unittest.TestCase):
 			with self.subTest(digest=entry["digest"][:12]):
 				self.assertEqual(guard.scan_text(entry["why"], "why", self.salt, self.block, {}), [])
 
+	def test_public_names_that_share_a_word_with_a_listed_name_pass(self):
+		# Equipment brands and places, allowed everywhere. Public phrases, so naming them here
+		# discloses nothing.
+		for phrase in (
+			"Parker Hannifin fittings",
+			"a John Deere loader",
+			"skiing at Brian Head",
+			"Logan, UT",
+			"Logan, Utah",
+			"North Logan",
+			"Logan Canyon",
+			"Austin, TX",
+			"Austin, Texas",
+		):
+			with self.subTest(phrase=phrase):
+				self.assertEqual(
+					guard.scan_text(phrase, "docs/any.md", self.salt, self.block, self.allow), []
+				)
+
 	def test_digest_mode_prints_the_digest_an_allow_entry_needs(self):
 		out = io.StringIO()
 		with contextlib.redirect_stdout(out):
@@ -137,23 +170,51 @@ class ConfigTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
-	def test_a_file_with_a_listed_name_fails_and_a_clean_one_passes(self):
+	"""``main`` over files in a scratch repository root, with the invented list."""
+
+	def run_main(self, files, argv, max_bytes=None):
 		with tempfile.TemporaryDirectory() as tmp:
 			os.makedirs(os.path.join(tmp, "scripts"))
 			config = os.path.join(tmp, "scripts", "staff_name_guard.json")
 			with open(config, "w", encoding="utf-8") as fh:
 				json.dump({"salt": SALT, "block": sorted(BLOCK), "allow": []}, fh)
-			for name, body in (("dirty.md", "Thanks, Zorblax.\n"), ("clean.md", "Thanks, the CEO.\n")):
-				with open(os.path.join(tmp, name), "w", encoding="utf-8") as fh:
+			for name, body in files.items():
+				with open(os.path.join(tmp, name), "wb") as fh:
 					fh.write(body)
-			old = guard.ROOT, guard.CONFIG
+			old = guard.ROOT, guard.CONFIG, guard.MAX_BYTES
 			guard.ROOT, guard.CONFIG = tmp, config
+			if max_bytes is not None:
+				guard.MAX_BYTES = max_bytes
+			out = io.StringIO()
 			try:
-				with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-					self.assertEqual(guard.main(["dirty.md"]), 1)
-					self.assertEqual(guard.main(["clean.md"]), 0)
+				with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+					return guard.main(argv), out.getvalue()
 			finally:
-				guard.ROOT, guard.CONFIG = old
+				guard.ROOT, guard.CONFIG, guard.MAX_BYTES = old
+
+	def test_a_file_with_a_listed_name_fails_and_a_clean_one_passes(self):
+		files = {"dirty.md": b"Thanks, Zorblax.\n", "clean.md": b"Thanks, the CEO.\n"}
+		self.assertEqual(self.run_main(files, ["dirty.md"])[0], 1)
+		self.assertEqual(self.run_main(files, ["clean.md"])[0], 0)
+
+	def test_a_text_file_over_the_cap_fails_rather_than_passing_unread(self):
+		code, out = self.run_main({"big.md": b"the CEO " * 10}, ["big.md"], max_bytes=16)
+		self.assertEqual(code, 1)
+		self.assertIn("not scanned", out)
+
+	def test_a_binary_file_over_the_cap_is_skipped_by_content(self):
+		code, _out = self.run_main(
+			{"photo.png": b"\x89PNG\x00" + b"zorblax " * 10}, ["photo.png"], max_bytes=16
+		)
+		self.assertEqual(code, 0)
+
+	def test_a_name_in_the_path_fails(self):
+		code, out = self.run_main({"zorblax-notes.md": b"Thanks, the CEO.\n"}, ["zorblax-notes.md"])
+		self.assertEqual(code, 1)
+		self.assertIn("file's path", out)
+
+	def test_a_missing_file_fails(self):
+		self.assertEqual(self.run_main({}, ["gone.md"])[0], 1)
 
 
 if __name__ == "__main__":
