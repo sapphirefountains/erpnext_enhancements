@@ -679,6 +679,25 @@ class RunbookTests(unittest.TestCase):
 		for name, path in PUBLISHED.items():
 			self.assertEqual(listed[name], hashlib.sha256(path.read_bytes()).hexdigest(), name)
 
+	def test_a_private_repository_still_has_a_way_to_get_the_files(self):
+		"""raw.githubusercontent.com answers 404 once the repository is private, so the runbook also
+		reads the files out of the VM's own checkout: git as frappe (root never runs git in a checkout
+		another account owns), the bytes written by root, and one sha256 block that both ways share."""
+		text = RUNBOOK.read_text(encoding="utf-8")
+		section = text[text.index("## Get the files") : text.index("## Step 1: check")]
+		self.assertIn(
+			'sudo -u frappe git -C "$A" cat-file blob "$C:infra/configs/$f" | sudo tee "$D/$f"', section
+		)
+		self.assertIn(
+			'sudo -u frappe flock /home/frappe/frappe-bench/.deploy.lock git -C "$A" fetch upstream main',
+			section,
+		)
+		self.assertNotRegex(section, r"(?m)^\s*sudo git ")
+		self.assertEqual(text.count("<<'SUMS'"), 1)
+		self.assertLess(section.index("cat-file blob"), section.index("<<'SUMS'"))
+		self.assertLess(section.index("raw.githubusercontent.com"), section.index("<<'SUMS'"))
+		self.assertIn('"Once it is private" block', text[text.index("## Installing bench-run 2") :])
+
 
 class ContainerTests(unittest.TestCase):
 	"""The rules tried for real: tests/data/deploy_sudo_container_check.sh as root in a throwaway

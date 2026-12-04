@@ -205,17 +205,50 @@ What to look for:
 owns that checkout, and the installer runs as root. The installer refuses to run from anywhere
 another account could write.
 
-This block fetches the three files from GitHub at the PR's merge commit into a directory under
-`/root`, then checks them against the sha256 values below. Set `C` to the full merge commit SHA from
-the PR page:
+Copy the three files at the PR's merge commit into a directory under `/root`, then check them
+against the sha256 values below. Set `C` to the full merge commit SHA from the PR page, and make the
+directory:
 
 ```bash
 C=<the merge commit's full SHA>
 D=/root/deploy-sudo-$C
 sudo install -d -m 0700 "$D" "$D/deploy_sudo"
+```
+
+**While the repository is public,** fetch them from GitHub:
+
+```bash
 for f in install_deploy_sudo.sh deploy_sudo/sudoers deploy_sudo/bench-run; do
   sudo curl -fsSL -o "$D/$f" "https://raw.githubusercontent.com/sapphirefountains/erpnext_enhancements/$C/infra/configs/$f"
 done
+```
+
+**Once it is private,** that address answers 404 without a credential. Read the files out of the
+VM's own checkout instead. That works once the VM has fetched the merge commit, which every deploy
+does:
+
+```bash
+A=/home/frappe/frappe-bench/apps/erpnext_enhancements
+sudo -u frappe git -C "$A" cat-file -e "$C^{commit}" && echo "commit present" ||
+  sudo -u frappe flock /home/frappe/frappe-bench/.deploy.lock git -C "$A" fetch upstream main
+for f in install_deploy_sudo.sh deploy_sudo/sudoers deploy_sudo/bench-run; do
+  sudo -u frappe git -C "$A" cat-file blob "$C:infra/configs/$f" | sudo tee "$D/$f" >/dev/null
+done
+```
+
+- **Git runs as `frappe`,** because root never runs git in a checkout another account owns: that
+  account's hooks and config would run as root. `frappe` only reads; the copy is written by root
+  into the root-only directory.
+- **`cat-file blob` hands over the stored bytes as they are,** with no filter or line-ending
+  conversion.
+- **A missing commit is fetched** under the bench's lock, the same fetch a deploy makes, so it
+  cannot land in the middle of one. Nothing else in the checkout changes.
+- **The check below catches any difference.** `frappe` can write that checkout, so read a copy from
+  it only together with the check.
+
+Then, whichever way you fetched them:
+
+```bash
 sudo sh -c "cd '$D' && sha256sum -c" <<'SUMS'
 f44b0be4a95cf4b6edbb14041c6c7a1b58fc5d225e739706e0af5c9488026df6  install_deploy_sudo.sh
 8c11888110b79cd30b832457fe1d2b62da580787af9effe7965b3d31ce454ade  deploy_sudo/sudoers
@@ -370,9 +403,11 @@ before.
 
 1. **Wait for the merge.** Merging deploys only the code. The installer's check that the bench's
    `bench_update.sh` has the `deploy` subcommand already passes on a VM that has version 1.
-2. **Get the files** at the PR's merge commit, as in "Get the files": set `C`, fetch the three
-   files into `/root/deploy-sudo-$C`, and check the sha256 values (every line `OK`). Keep the
-   version 1 directory as well: re-running its installer is the way back (step 7).
+2. **Get the files** at the PR's merge commit, as in "Get the files": set `C`, copy the three
+   files into `/root/deploy-sudo-$C`, and check the sha256 values (every line `OK`). If the
+   repository has gone private by then (planned for December 10 or later), use that section's
+   "Once it is private" block, which reads them from the VM's own checkout. Keep the version 1
+   directory as well: re-running its installer is the way back (step 7).
 3. **Keep a root shell open** in a second window (`sudo -i`), as in "Before you start".
 4. **Check:** `sudo bash "$D/install_deploy_sudo.sh" --check`. It reports the installed bench-run as
    version 1 against the copy's 2. Every check line must say `ok`.

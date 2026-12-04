@@ -62,6 +62,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     The deploy file that sends a commit and the `bench_update.sh` that takes one arrive in the same
     commit, so no order sends a commit to a script that cannot take it. Were one to, the script
     would exit 2 (usage) before the Redis check and the backup.
+  - **The runbook's "Get the files" works once the repository is private.**
+    `raw.githubusercontent.com` answers 404 without a credential then, and the reinstall may come
+    after the change (planned for December 10 or later).
+    - The second way reads the three files out of the VM's own checkout with
+      `git cat-file blob`, run as `frappe`. Root never runs git in a checkout another account owns,
+      because that account's hooks and config would run as root.
+    - Root writes the copy into the root-only directory.
+    - If the merge commit is missing, it is fetched under the bench's lock first.
+    - Both ways end in the same sha256 check, which is what makes a copy read from a
+      `frappe`-writable checkout safe to install.
   - **Stacked on v1.877.0** (the approval gate), which it extends. Merge that first.
   - Seen while checking: Ubuntu 24.04's sudo-rs 0.2.2 `visudo` refuses the file's two existing
     `Defaults:deploy` lines ("expected parameter"). This change did not cause that, and it accepts
