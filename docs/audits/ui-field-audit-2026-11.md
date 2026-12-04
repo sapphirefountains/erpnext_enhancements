@@ -555,10 +555,10 @@ Customer is relabeled 'Account' on prod. It carries the hidden `custom_primary_*
 | `address_and_contact` | Address and Contact | HTML | not in fixtures | - |  |  | 1 code | **Keep** | rendered by code (1 files) |
 | `location_map_html` | Location Map HTML | HTML | not in fixtures | - |  |  | 2 code | **Keep** | rendered by code (2 files) |
 | `custom_section_break_evswr` | Other Links | Section Break |  | - |  |  | none | **Keep** | read-only link lists maintained by customer.js; they stand in for the hidden Connections tab |
-| `custom_projects` | Projects | Table MultiSelect | read-only | 82/1722 (5%) | 2026-11-07 |  | 1 code | **Keep** | read-only link lists maintained by customer.js; they stand in for the hidden Connections tab |
+| `custom_projects` | Projects | Table MultiSelect | read-only | 82/1722 (5%) | 2026-11-07 |  | 1 code | **Keep** | read-only link lists maintained by customer.js; they stand in for the hidden Connections tab. Hidden in v1.876.5: filling it on load marked the form dirty, so the lists now draw into `custom_projects_html` |
 | `custom_leads` | Leads | Table MultiSelect | read-only | 0/1722 (0%) |  |  | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1722 rows in the read-only Leads list |
 | `custom_column_break_xxa0r` |  | Column Break |  | - |  |  | none | **Keep** | read-only link lists maintained by customer.js; they stand in for the hidden Connections tab |
-| `custom_opportunities` | Opportunities | Table MultiSelect | read-only | 211/1722 (12%) | 2026-11-07 |  | 2 code | **Keep** | read-only link lists maintained by customer.js; they stand in for the hidden Connections tab |
+| `custom_opportunities` | Opportunities | Table MultiSelect | read-only | 211/1722 (12%) | 2026-11-07 |  | 2 code | **Keep** | read-only link lists maintained by customer.js; they stand in for the hidden Connections tab. Hidden in v1.876.5: filling it on load marked the form dirty, so the lists now draw into `custom_opportunities_html` |
 | `custom_activity_reminder` | Activity Reminder | Section Break |  | - |  |  | none | **Keep** | holds 3 custom field(s) |
 | `custom_reminder_days` | Reminder Days | Int |  | 40/1722 (2%) | 2026-11-07 | 18 (18 by people) | 3 code | **Keep** | code reads/writes it (3 files) |
 | `custom_column_break_nqigy` |  | Column Break |  | - |  |  | none | **Keep** | layout |
