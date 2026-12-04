@@ -284,7 +284,7 @@ That matters more than it sounds: on 2026-09-11, **2 of 20** Employee records ha
 dropped target in the payload, the form, and the preview.
 
 **Ringing several phones at once is one rule.** Twilio rings every leg of a `<Dial>`
-simultaneously and bridges whoever answers first, so "ring Brian's cell, the office line and
+simultaneously and bridges whoever answers first, so "ring the account executive's cell, the office line and
 every desk softphone together" is a single rule matching any caller at any time, with one
 target per phone and `also_ring_softphones` ticked. The `Phone Number` target exists for the
 numbers that have no Employee record behind them (a shared line, a contractor, a spouse's

@@ -214,7 +214,7 @@ class TestRuleValidate(unittest.TestCase):
 
 	def test_a_non_number_refuses_the_save(self) -> None:
 		with self.assertRaises(_Thrown):
-			_rule(_row("Phone Number", "call Brian"))._normalise_phone_targets()
+			_rule(_row("Phone Number", "call Blake"))._normalise_phone_targets()
 
 	def test_a_number_with_an_extension_refuses_the_save(self) -> None:
 		for typed in ("+18015550134,12", "801-555-0134 x12"):

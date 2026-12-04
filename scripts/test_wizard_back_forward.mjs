@@ -1319,24 +1319,24 @@ async function visitWizardSuite() {
 		visitServer({ "MNT-1": visit({ technician_signature: null }) });
 		boot("visit-wizard", "/desk/visit-wizard/MNT-1");
 		await settle();
-		F.session = { user: "austin@example.com", user_fullname: "Austin Healey" };
+		F.session = { user: "avery@example.com", user_fullname: "Avery Hayes" };
 		const w = wizard();
 		const pads = [];
 		w.setup_signature = (_card, field) => pads.push(field); // the canvas itself needs a DOM
 		let html = drawn(() => w.render_technician_signature()).join("\n");
 		assert.ok(html.includes("Technician signature"), html);
-		assert.ok(html.includes("Signing as Austin Healey."), html);
+		assert.ok(html.includes("Signing as Avery Hayes."), html);
 		assert.ok(html.includes('<canvas class="vz-sig">'), "a pad to sign on");
 		assert.deepEqual(pads, ["technician_signature"], "its own pad, not the client's");
 		w.doc.workflow_state = "Pending Review";
 		w.doc.technician_signature = "data:image/png;base64,TECH";
-		w.doc.technician_signed_by = "korben@example.com";
-		F.session = { user: "lisa@example.com", user_fullname: "Lisa Symanski" };
+		w.doc.technician_signed_by = "kurt@example.com";
+		F.session = { user: "lena@example.com", user_fullname: "Lena Sutter" };
 		html = drawn(() => w.render_technician_signature()).join("\n");
 		assert.ok(!html.includes("<canvas"), "a reviewer gets no pad");
 		assert.ok(html.includes('src="data:image/png;base64,TECH"'), html);
-		assert.ok(html.includes("Signed by korben@example.com"), html);
-		assert.ok(!html.includes("Lisa"), "the reviewer is not named as the signer");
+		assert.ok(html.includes("Signed by kurt@example.com"), html);
+		assert.ok(!html.includes("Lena"), "the reviewer is not named as the signer");
 		assert.deepEqual(pads, ["technician_signature"], "no second pad");
 	});
 
@@ -2454,7 +2454,7 @@ async function visitWizardKeptSuite() {
 			first_visit: false,
 			name: "MNT-0",
 			day: "2026-10-06",
-			technician_name: "Austin Healey",
+			technician_name: "Avery Hayes",
 			notes: "Pump was loud.",
 			groups: [
 				{
@@ -2474,7 +2474,7 @@ async function visitWizardKeptSuite() {
 		const html = drawn(() => wizard().render_last_visit()).join("\n");
 		for (const text of [
 			"Last visit here",
-			"2026-10-06 · Austin Healey · 1 out of range · 1 to look at",
+			"2026-10-06 · Avery Hayes · 1 out of range · 1 to look at",
 			"ORP",
 			"400 mV · out of range",
 			"Nozzles",

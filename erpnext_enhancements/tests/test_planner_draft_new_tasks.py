@@ -265,7 +265,7 @@ class TestWhichPlannerReadsWhich(_Site):
 		self.seed("CH", task="TASK-1")
 		self.seed("VI", visit="SMR-1", subject="Highlands")
 		self.seed("NEW-MINE", kind="New task", project="PRJ-1", subject="Mine")
-		self.seed("NEW-HERS", kind="New task", project="PRJ-1", subject="Hers", owner="lisa@example.com")
+		self.seed("NEW-HERS", kind="New task", project="PRJ-1", subject="Hers", owner="lena@example.com")
 		self.seed("NEW-GONE", kind="New task", project="PRJ-1", subject="Gone", status="Discarded")
 		self.seed("NEW-DONE", kind="New task", project="PRJ-1", subject="Done", status="Published")
 
@@ -386,11 +386,11 @@ class TestDraftingMakesNoTask(_Site):
 		self.assertEqual(self.frappe.inserted, [])
 
 	def test_a_conflict_is_a_warning_and_never_a_reason_prompt(self):
-		self.answers = [{"Austin Healey": ["2026-10-13: Over by 2h"]}]
+		self.answers = [{"Avery Hayes": ["2026-10-13: Over by 2h"]}]
 		result = self.quick(resource="RES-1")
 		self.assertNotIn("needs_reason", result)
-		self.assertEqual(result["warnings"], ["Not published yet. Austin Healey: 2026-10-13: Over by 2h"])
-		self.assertEqual(result["conflicts"], {"Austin Healey": ["2026-10-13: Over by 2h"]})
+		self.assertEqual(result["warnings"], ["Not published yet. Avery Hayes: 2026-10-13: Over by 2h"])
+		self.assertEqual(result["conflicts"], {"Avery Hayes": ["2026-10-13: Over by 2h"]})
 		self.assertEqual(len(self.new_rows()), 1)
 
 	def test_a_phase_and_a_wait_on_an_existing_task_are_kept_in_the_spec(self):
@@ -776,7 +776,7 @@ class TestEditingAndRemoving(_Site):
 
 	def test_a_draft_of_another_person_is_not_editable(self):
 		ref, modified = self.drafted()
-		self.frappe.docs[(DRAFT, ref[len(REF) :])]["owner"] = "lisa@example.com"
+		self.frappe.docs[(DRAFT, ref[len(REF) :])]["owner"] = "lena@example.com"
 		with self.assertRaises(_Throw):
 			self.api.save_task(ref, modified, start="2026-10-20", draft=1)
 
@@ -940,10 +940,10 @@ class TestPublish(_Site):
 
 	def test_all_or_nothing_on_conflicts(self):
 		self.quick(resource="RES-1", hours=12)
-		self.batch = {"Austin Healey": ["2026-10-13: Over by 4h"]}
+		self.batch = {"Avery Hayes": ["2026-10-13: Over by 4h"]}
 		result = self.published()
 		self.assertTrue(result["needs_reason"])
-		self.assertEqual(result["conflicts"], {"Austin Healey": ["2026-10-13: Over by 4h"]})
+		self.assertEqual(result["conflicts"], {"Avery Hayes": ["2026-10-13: Over by 4h"]})
 		self.assertEqual(result["count"], 1)
 		self.assertEqual(self.created(), [])
 		self.assertEqual(len(self.new_rows()), 1)  # still a Draft
@@ -960,12 +960,12 @@ class TestPublish(_Site):
 	def test_conflict_lines_name_a_new_task_by_its_subject(self):
 		plans = [{"ref": f"{REF}DRAFT-1", "subject": "Dig"}, {"ref": f"{REF}DRAFT-10", "subject": "Wire"}]
 		fixed = self.api._name_new_tasks(
-			{"Austin": [f"2026-10-13: Double-booked ({REF}DRAFT-10, {REF}DRAFT-1)"], "Equipment": ["x"]},
+			{"Avery": [f"2026-10-13: Double-booked ({REF}DRAFT-10, {REF}DRAFT-1)"], "Equipment": ["x"]},
 			plans,
 		)
 		self.assertEqual(
 			fixed,
-			{"Austin": ["2026-10-13: Double-booked (Wire (new), Dig (new))"], "Equipment": ["x"]},
+			{"Avery": ["2026-10-13: Double-booked (Wire (new), Dig (new))"], "Equipment": ["x"]},
 		)
 		self.assertEqual(self.api._name_new_tasks({}, plans), {})
 
@@ -987,14 +987,14 @@ class TestPublish(_Site):
 						str(TUE): {"bookings": [{"ref": ref, "kind": "task"}], "conflicts": ["Over by 2h"]}
 					}
 				},
-				"resources": [{"name": "RES-1", "label": "Austin Healey"}],
+				"resources": [{"name": "RES-1", "label": "Avery Hayes"}],
 				"equipment_conflicts": {},
 			}
 
 		with mock.patch.object(self.api, "_batch_check", self.real_batch_check):
 			with mock.patch.object(base.engine, "_compute", compute):
 				conflicts = self.api._batch_check([plan])
-		self.assertEqual(conflicts, {"Austin Healey": [f"{TUE}: Over by 2h"]})
+		self.assertEqual(conflicts, {"Avery Hayes": [f"{TUE}: Over by 2h"]})
 		(_before_people, before_kwargs), (_after_people, after_kwargs) = calls
 		self.assertNotIn("extra", before_kwargs)
 		self.assertEqual(after_kwargs["exclude"], {plan["name"]})
@@ -1084,7 +1084,7 @@ class TestPublish(_Site):
 			kind="New task",
 			project="PRJ-1",
 			subject="Hers",
-			owner="lisa@example.com",
+			owner="lena@example.com",
 			payload=json.dumps({"values": {"subject": "Hers", "project": "PRJ-1"}}),
 		)
 		self.published()
@@ -1114,7 +1114,7 @@ class TestPublish(_Site):
 		def change_lines(before, after, window=None, long=False):
 			calls.append((before, after))
 			return {
-				"austin@example.com": [{"task": after["task"], "text": "You're on it", "day": "2026-10-13"}]
+				"avery@example.com": [{"task": after["task"], "text": "You're on it", "day": "2026-10-13"}]
 			}
 
 		notices.change_lines = change_lines
@@ -1132,14 +1132,14 @@ class TestPublish(_Site):
 		self.assertEqual(len(calls), 1)
 		before, after = calls[0]
 		self.assertIsNone(before)
-		self.assertEqual(after["users"], ["austin@example.com"])
+		self.assertEqual(after["users"], ["avery@example.com"])
 		((out, user),) = sent
 		self.assertEqual(user, ME)
 		dig = next(
 			t for t, name in zip(self.created(), self._created_names(), strict=True) if t["subject"] == "Dig"
 		)
 		dig_name = self._created_names()[self.created().index(dig)]
-		self.assertEqual(out["austin@example.com"]["task"], dig_name)
+		self.assertEqual(out["avery@example.com"]["task"], dig_name)
 		self.assertFalse(dig_name.startswith(REF))
 
 
@@ -1268,7 +1268,7 @@ class TestCopyPlan(unittest.TestCase):
 				description="<p>Gate code 1234, ask for Mrs. Smith</p>",
 				custom_locationaddress_of_task="ADDR-1",
 				custom_crew=[{"resource": "RES-1"}],
-				owner="lisa@example.com",
+				owner="lena@example.com",
 				custom_tentative=1,
 			)
 		]

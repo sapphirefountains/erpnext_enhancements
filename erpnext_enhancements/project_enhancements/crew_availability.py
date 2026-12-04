@@ -8,7 +8,7 @@ onto visits. Nik's rule (2026-10-08) is that the two must agree to the hour abou
 neither keeps its own arithmetic: both call :func:`availability`, which answers for a set of
 **Planner Resources** over a date range.
 
-A person's day starts from their **work pattern** (Austin works Monday to Wednesday), then loses
+A person's day starts from their **work pattern** (a technician works Monday to Wednesday), then loses
 capacity to a company **holiday** (0) and to approved **time off** (0, or half for a half day).
 Against that capacity it sets everything that uses their hours:
 

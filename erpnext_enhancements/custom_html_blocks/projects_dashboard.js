@@ -2038,7 +2038,7 @@
     // ----- PRODUCTS TAB (v1.824.0) -----
     //
     // Nikolas, 2026-11-18: a product sale is a Sales Order, not a Project; the Stillwater
-    // E-Stop first, control panels and the rest after. Four sections, for Logan, James, Brian
+    // E-Stop first, control panels and the rest after. Four sections, for the electrical designer, the CEO, the account executive
     // and him: the order board, the sales pipeline, stock and shortages, and the control panel
     // projects. One answer, get_products_data, on its own ticket (products_turns), so a project
     // refresh landing in between never retires it and it never retires the projects. What is a

@@ -444,7 +444,7 @@ def move_fountain_move(task, modified, date=None, crew=None, reason=None):
 # "drive" padding is not a card either, it only shows as the day's drive time.
 FOREIGN_BOOKING_KINDS = ("task", "rental", "travel")
 
-# The Planner Resource group whose people help with visits (Korben, Jesse and Daniel are Field
+# The Planner Resource group whose people help with visits (a technician, a senior technician and Daniel are Field
 # techs on a project team). They are offered as technicians so a visit can be handed to them.
 HELPER_GROUP = "Field"
 
@@ -979,7 +979,7 @@ def _technicians(cards):
 	"""The people visits go to, plus anyone already on a card.
 
 	Holding the Maintenance User role is not enough: on this site the office
-	holds it too (Lisa reviews visits before billing, she does not do them), as
+	holds it too (the AP/AR lead reviews visits before billing, she does not do them), as
 	do service accounts. A technician is an active employee whose designation
 	says so (Junior/Senior Technician) and who holds the role.
 	"""
@@ -1472,7 +1472,7 @@ def _message_text(message):
 
 
 def conflict_summary(conflicts):
-	"""``{"Austin": ["2026-10-12: Over by 2h"]}`` as one sentence for a timeline comment."""
+	"""``{"A technician": ["2026-10-12: Over by 2h"]}`` as one sentence for a timeline comment."""
 	return "; ".join(f"{label}: {', '.join(messages)}" for label, messages in (conflicts or {}).items())
 
 

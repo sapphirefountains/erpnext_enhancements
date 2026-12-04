@@ -78,12 +78,12 @@ _modules_before = set()
 frappe = None
 visit_crew = dispatch = tasks = visit = kiosk = engine = planner = None
 
-AUSTIN, KORBEN, JESSE, DANIEL, LISA = (
-	"austin@example.com",
-	"korben@example.com",
-	"jesse@example.com",
-	"daniel@example.com",
-	"lisa@example.com",
+AVERY, KURT, JETT, DEVIN, LENA = (
+	"avery@example.com",
+	"kurt@example.com",
+	"jett@example.com",
+	"devin@example.com",
+	"lena@example.com",
 )
 
 
@@ -246,7 +246,7 @@ def setUpModule():
 	frappe.PermissionError = _PermissionError
 	frappe.parse_json = lambda value: json.loads(value) if isinstance(value, str) else value
 	frappe.get_traceback = lambda: "traceback"
-	frappe.session = types.SimpleNamespace(user=AUSTIN)
+	frappe.session = types.SimpleNamespace(user=AVERY)
 	frappe.local = types.SimpleNamespace(message_log=[])
 
 	assign_to = types.ModuleType("frappe.desk.form.assign_to")
@@ -321,17 +321,17 @@ def tearDownModule():
 
 def _users():
 	return [
-		{"name": AUSTIN, "full_name": "Austin Healey", "enabled": 1, "email": AUSTIN},
-		{"name": KORBEN, "full_name": "Korben Dallas", "enabled": 1, "email": KORBEN},
-		{"name": JESSE, "full_name": "Jesse Pinkman", "enabled": 1, "email": JESSE},
-		{"name": DANIEL, "full_name": "Daniel Gone", "enabled": 0, "email": DANIEL},
-		{"name": LISA, "full_name": "Lisa Office", "enabled": 1, "email": LISA},
+		{"name": AVERY, "full_name": "Avery Hayes", "enabled": 1, "email": AVERY},
+		{"name": KURT, "full_name": "Kurt Dallas", "enabled": 1, "email": KURT},
+		{"name": JETT, "full_name": "Jett Pinkman", "enabled": 1, "email": JETT},
+		{"name": DEVIN, "full_name": "Daniel Gone", "enabled": 0, "email": DEVIN},
+		{"name": LENA, "full_name": "Lena Office", "enabled": 1, "email": LENA},
 	]
 
 
 def _reset():
 	frappe.flags = types.SimpleNamespace()
-	frappe.session.user = AUSTIN
+	frappe.session.user = AVERY
 	frappe.local.message_log = []
 	frappe.roles = ["Maintenance User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
@@ -383,7 +383,7 @@ def _todo(name, user):
 	)
 
 
-def _record(name="SMR-1", technician=AUSTIN, crew=(), before=None, **values):
+def _record(name="SMR-1", technician=AVERY, crew=(), before=None, **values):
 	doc = _Doc(
 		name=name,
 		doctype=RECORD,
@@ -470,26 +470,26 @@ class TestValidateCrew(unittest.TestCase):
 		_reset()
 
 	def test_the_technician_and_repeats_are_dropped_and_hours_rounded(self):
-		doc = _record(crew=[AUSTIN, {"user": KORBEN, "hours": 3.333}, {"user": KORBEN, "hours": 1}, JESSE])
+		doc = _record(crew=[AVERY, {"user": KURT, "hours": 3.333}, {"user": KURT, "hours": 1}, JETT])
 		visit_crew.validate_crew(doc)
-		self.assertEqual([(r.user, r.hours) for r in doc.crew], [(KORBEN, 3.33), (JESSE, 0)])
+		self.assertEqual([(r.user, r.hours) for r in doc.crew], [(KURT, 3.33), (JETT, 0)])
 
 	def test_negative_hours_are_refused(self):
 		with self.assertRaises(_Throw):
-			visit_crew.validate_crew(_record(crew=[{"user": KORBEN, "hours": -1}]))
+			visit_crew.validate_crew(_record(crew=[{"user": KURT, "hours": -1}]))
 		with self.assertRaises(_Throw):
 			visit_crew.validate_crew(_record(planned_hours=-2))
 
 	def test_the_profile_drops_its_default_technician(self):
-		profile = _Doc(default_technician=AUSTIN, default_crew=[_Doc(user=AUSTIN), _Doc(user=KORBEN)])
+		profile = _Doc(default_technician=AVERY, default_crew=[_Doc(user=AVERY), _Doc(user=KURT)])
 		visit_crew.validate_crew(
 			profile, table="default_crew", lead_field="default_technician", hours_field="visit_hours"
 		)
-		self.assertEqual([r.user for r in profile.default_crew], [KORBEN])
+		self.assertEqual([r.user for r in profile.default_crew], [KURT])
 
 	def test_it_reads_safely_before_the_field_exists(self):
-		visit_crew.validate_crew(_Doc(technician=AUSTIN))
-		self.assertEqual(visit_crew.crew_users(_Doc(technician=AUSTIN)), [])
+		visit_crew.validate_crew(_Doc(technician=AVERY))
+		self.assertEqual(visit_crew.crew_users(_Doc(technician=AVERY)), [])
 
 
 # ---------------------------------------------------------------------- assignment mirror
@@ -500,46 +500,46 @@ class TestCrewMirror(unittest.TestCase):
 		_reset()
 
 	def test_a_new_visit_assigns_its_whole_crew(self):
-		doc = _record(crew=[KORBEN, JESSE])
+		doc = _record(crew=[KURT, JETT])
 		visit_crew.on_record_update(doc)
-		self.assertEqual(frappe.assigned, [("add", "SMR-1", JESSE), ("add", "SMR-1", KORBEN)])
+		self.assertEqual(frappe.assigned, [("add", "SMR-1", JETT), ("add", "SMR-1", KURT)])
 
 	def test_only_people_new_to_the_crew_are_assigned(self):
-		_todo("SMR-1", KORBEN)
-		doc = _record(crew=[KORBEN, JESSE], before=_record(crew=[KORBEN]))
+		_todo("SMR-1", KURT)
+		doc = _record(crew=[KURT, JETT], before=_record(crew=[KURT]))
 		visit_crew.on_record_update(doc)
-		self.assertEqual(frappe.assigned, [("add", "SMR-1", JESSE)])
+		self.assertEqual(frappe.assigned, [("add", "SMR-1", JETT)])
 
 	def test_someone_already_holding_a_todo_is_not_assigned_twice(self):
-		_todo("SMR-1", JESSE)
-		visit_crew.on_record_update(_record(crew=[JESSE]))
+		_todo("SMR-1", JETT)
+		visit_crew.on_record_update(_record(crew=[JETT]))
 		self.assertEqual(frappe.assigned, [])
 
 	def test_only_people_who_left_the_crew_are_unassigned(self):
-		_todo("SMR-1", KORBEN)
-		_todo("SMR-1", LISA)  # assigned from the sidebar, never on the crew
-		doc = _record(crew=[], before=_record(crew=[KORBEN]))
+		_todo("SMR-1", KURT)
+		_todo("SMR-1", LENA)  # assigned from the sidebar, never on the crew
+		doc = _record(crew=[], before=_record(crew=[KURT]))
 		visit_crew.on_record_update(doc)
-		self.assertEqual(frappe.assigned, [("remove", "SMR-1", KORBEN)])
+		self.assertEqual(frappe.assigned, [("remove", "SMR-1", KURT)])
 
 	def test_a_sidebar_assignee_is_never_touched(self):
-		_todo("SMR-1", LISA)
-		doc = _record(crew=[KORBEN], before=_record(crew=[KORBEN]))
+		_todo("SMR-1", LENA)
+		doc = _record(crew=[KURT], before=_record(crew=[KURT]))
 		visit_crew.on_record_update(doc)
 		self.assertEqual(frappe.assigned, [])
 
 	def test_a_claim_swap_keeps_both_todos(self):
-		# Korben (crew) took the form; Austin moved into the crew. Neither loses their ToDo.
-		_todo("SMR-1", AUSTIN)
-		_todo("SMR-1", KORBEN)
-		doc = _record(technician=KORBEN, crew=[AUSTIN], before=_record(technician=AUSTIN, crew=[KORBEN]))
+		# Kurt (crew) took the form; Avery moved into the crew. Neither loses their ToDo.
+		_todo("SMR-1", AVERY)
+		_todo("SMR-1", KURT)
+		doc = _record(technician=KURT, crew=[AVERY], before=_record(technician=AVERY, crew=[KURT]))
 		visit_crew.on_record_update(doc)
 		self.assertEqual(frappe.assigned, [])
 
 	def test_finished_visits_and_migrates_are_skipped(self):
-		visit_crew.on_record_update(_record(crew=[KORBEN], docstatus=1))
+		visit_crew.on_record_update(_record(crew=[KURT], docstatus=1))
 		frappe.flags.in_migrate = True
-		visit_crew.on_record_update(_record(crew=[KORBEN]))
+		visit_crew.on_record_update(_record(crew=[KURT]))
 		self.assertEqual(frappe.assigned, [])
 
 	def test_it_never_raises(self):
@@ -547,33 +547,33 @@ class TestCrewMirror(unittest.TestCase):
 			raise RuntimeError("disabled user")
 
 		with mock.patch.object(sys.modules["frappe.desk.form.assign_to"], "add", boom):
-			visit_crew.on_record_update(_record(crew=[KORBEN]))
+			visit_crew.on_record_update(_record(crew=[KURT]))
 		self.assertEqual(frappe.errors[0][1]["title"], "Maintenance visit crew assignment failed")
 		frappe.get_all = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db down"))
-		visit_crew.on_record_update(_record(crew=[KORBEN]))
+		visit_crew.on_record_update(_record(crew=[KURT]))
 		self.assertEqual(frappe.errors[-1][1]["title"], "Maintenance visit crew sync failed")
 
 	def test_set_crew_keeps_a_staying_persons_row_and_stamp(self):
-		doc = _record(crew=[{"user": KORBEN, "hours": 0, "digest_sent_on": TODAY}])
-		korben_row = doc.crew[0]
-		self.assertTrue(visit_crew.set_crew(doc, [{"user": KORBEN, "hours": 4}, {"user": JESSE}]))
-		self.assertIs(doc.crew[0], korben_row)
+		doc = _record(crew=[{"user": KURT, "hours": 0, "digest_sent_on": TODAY}])
+		kurt_row = doc.crew[0]
+		self.assertTrue(visit_crew.set_crew(doc, [{"user": KURT, "hours": 4}, {"user": JETT}]))
+		self.assertIs(doc.crew[0], kurt_row)
 		self.assertEqual((doc.crew[0].hours, doc.crew[0].digest_sent_on), (4, TODAY))
-		self.assertEqual(doc.crew[1].user, JESSE)
-		self.assertFalse(visit_crew.set_crew(doc, [{"user": KORBEN, "hours": 4}, {"user": JESSE}]))
+		self.assertEqual(doc.crew[1].user, JETT)
+		self.assertFalse(visit_crew.set_crew(doc, [{"user": KURT, "hours": 4}, {"user": JETT}]))
 
 
 # ---------------------------------------------------------------------- profile defaults + drafting
 
 
 def _profile_tables(
-	crew=((KORBEN, 0), (AUSTIN, 0), (DANIEL, 0), (JESSE, 2.5), (KORBEN, 1)), hours=4, full_day=1
+	crew=((KURT, 0), (AVERY, 0), (DEVIN, 0), (JETT, 2.5), (KURT, 1)), hours=4, full_day=1
 ):
 	frappe.tables[PROFILE] = [
 		{
 			"name": "PROF-1",
 			"project": "PRJ-1",
-			"default_technician": AUSTIN,
+			"default_technician": AVERY,
 			"visit_hours": hours,
 			"visit_full_day": full_day,
 		}
@@ -593,8 +593,8 @@ class TestDefaultCrew(unittest.TestCase):
 		self.assertEqual(
 			dispatch.default_crew_for("PRJ-1"),
 			{
-				"crew": [KORBEN, JESSE],
-				"rows": [{"user": KORBEN, "hours": None}, {"user": JESSE, "hours": 2.5}],
+				"crew": [KURT, JETT],
+				"rows": [{"user": KURT, "hours": None}, {"user": JETT, "hours": 2.5}],
 				"hours": 4.0,
 				"full_day": True,
 			},
@@ -616,10 +616,10 @@ class TestDefaultCrew(unittest.TestCase):
 		self.assertEqual(frappe.errors[0][1]["title"], "Maintenance default crew lookup failed")
 
 	def test_an_assignment_is_skipped_for_someone_who_holds_one(self):
-		_todo("SMR-1", KORBEN)
-		dispatch.assign_to_technician("SMR-1", KORBEN)
-		dispatch.assign_to_technician("SMR-1", JESSE)
-		self.assertEqual(frappe.assigned, [("add", "SMR-1", JESSE)])
+		_todo("SMR-1", KURT)
+		dispatch.assign_to_technician("SMR-1", KURT)
+		dispatch.assign_to_technician("SMR-1", JETT)
+		self.assertEqual(frappe.assigned, [("add", "SMR-1", JETT)])
 
 
 class TestDrafting(unittest.TestCase):
@@ -630,21 +630,21 @@ class TestDrafting(unittest.TestCase):
 		_profile_tables()
 		contract = _Doc(name="CON-1", customer="Highlands", project="PRJ-1", project_contract=None)
 		record = tasks._draft_maintenance_record(contract, scheduled_date=TODAY, exact_date=True)
-		self.assertEqual(record.technician, AUSTIN)
-		self.assertEqual([(r.user, r.hours) for r in record.crew], [(KORBEN, 0), (JESSE, 2.5)])
+		self.assertEqual(record.technician, AVERY)
+		self.assertEqual([(r.user, r.hours) for r in record.crew], [(KURT, 0), (JETT, 2.5)])
 		self.assertEqual((record.planned_hours, record.full_day), (4.0, 1))
 		self.assertEqual(
 			frappe.assigned,
-			[("add", record.name, AUSTIN), ("add", record.name, KORBEN), ("add", record.name, JESSE)],
+			[("add", record.name, AVERY), ("add", record.name, KURT), ("add", record.name, JETT)],
 		)
 
 	def test_a_site_with_no_crew_drafts_as_before(self):
-		frappe.tables[PROFILE] = [{"name": "PROF-1", "project": "PRJ-1", "default_technician": AUSTIN}]
+		frappe.tables[PROFILE] = [{"name": "PROF-1", "project": "PRJ-1", "default_technician": AVERY}]
 		contract = _Doc(name="CON-1", customer="Highlands", project="PRJ-1", project_contract=None)
 		record = tasks._draft_maintenance_record(contract, scheduled_date=TODAY, exact_date=True)
 		self.assertEqual(record.get("crew") or [], [])
 		self.assertNotIn("planned_hours", record)
-		self.assertEqual(frappe.assigned, [("add", record.name, AUSTIN)])
+		self.assertEqual(frappe.assigned, [("add", record.name, AVERY)])
 
 
 # ---------------------------------------------------------------------- digest
@@ -655,9 +655,9 @@ class TestDigest(unittest.TestCase):
 		_reset()
 		frappe.singles[("ERPNext Enhancements Settings", "maintenance_dispatch_digests")] = 1
 		frappe.tables["Employee"] = [
-			{"user_id": AUSTIN, "cell_number": "+1801000001"},
-			{"user_id": KORBEN, "cell_number": "+1801000002"},
-			{"user_id": DANIEL, "cell_number": "+1801000004"},
+			{"user_id": AVERY, "cell_number": "+1801000001"},
+			{"user_id": KURT, "cell_number": "+1801000002"},
+			{"user_id": DEVIN, "cell_number": "+1801000004"},
 		]
 		frappe.tables["Project"] = [
 			{"name": "PRJ-1", "project_name": "Highlands"},
@@ -666,7 +666,7 @@ class TestDigest(unittest.TestCase):
 		frappe.tables[RECORD] = [
 			{
 				"name": "SMR-1",
-				"technician": AUSTIN,
+				"technician": AVERY,
 				"project": "PRJ-1",
 				"customer": "Highlands HOA",
 				"scheduled_visit_date": TODAY,
@@ -688,7 +688,7 @@ class TestDigest(unittest.TestCase):
 				"name": "row-k1",
 				"parent": "SMR-1",
 				"parenttype": RECORD,
-				"user": KORBEN,
+				"user": KURT,
 				"digest_sent_on": None,
 				"idx": 1,
 			},
@@ -696,7 +696,7 @@ class TestDigest(unittest.TestCase):
 				"name": "row-d1",
 				"parent": "SMR-1",
 				"parenttype": RECORD,
-				"user": DANIEL,
+				"user": DEVIN,
 				"digest_sent_on": None,
 				"idx": 2,
 			},
@@ -704,7 +704,7 @@ class TestDigest(unittest.TestCase):
 				"name": "row-k2",
 				"parent": "SMR-2",
 				"parenttype": RECORD,
-				"user": KORBEN,
+				"user": KURT,
 				"digest_sent_on": None,
 				"idx": 1,
 			},
@@ -719,14 +719,14 @@ class TestDigest(unittest.TestCase):
 	def test_every_crew_member_gets_one_digest_with_who_they_are_with(self):
 		dispatch.send_morning_digests()
 		texts = dict(frappe.sms)
-		# Austin (lead) and Korben (on two visits) get one text each; Daniel is disabled.
+		# Avery (lead) and Kurt (on two visits) get one text each; Daniel is disabled.
 		self.assertEqual(set(texts), {"+1801000001", "+1801000002"})
 		self.assertIn("1 maintenance visit(s)", texts["+1801000001"])
-		self.assertIn("with Korben Dallas, Daniel Gone", texts["+1801000001"])
+		self.assertIn("with Kurt Dallas, Daniel Gone", texts["+1801000001"])
 		self.assertIn("2 maintenance visit(s)", texts["+1801000002"])
-		self.assertIn("with Austin Healey", texts["+1801000002"])
+		self.assertIn("with Avery Hayes", texts["+1801000002"])
 		self.assertIn("— crew", texts["+1801000002"])  # SMR-2 has no technician yet
-		self.assertEqual(sorted(m["recipients"][0] for m in frappe.mails), [AUSTIN, KORBEN])
+		self.assertEqual(sorted(m["recipients"][0] for m in frappe.mails), [AVERY, KURT])
 
 	def test_each_send_is_stamped_on_a_persisted_row_before_it_goes(self):
 		dispatch.send_morning_digests()
@@ -754,12 +754,12 @@ class TestDigest(unittest.TestCase):
 				"name": "row-j1",
 				"parent": "SMR-1",
 				"parenttype": RECORD,
-				"user": JESSE,
+				"user": JETT,
 				"digest_sent_on": None,
 				"idx": 3,
 			}
 		)
-		frappe.tables["Employee"].append({"user_id": JESSE, "cell_number": "+1801000003"})
+		frappe.tables["Employee"].append({"user_id": JETT, "cell_number": "+1801000003"})
 		dispatch.send_morning_digests()
 		self.assertEqual([number for number, _text in frappe.sms], ["+1801000003"])
 
@@ -781,15 +781,15 @@ class TestDigest(unittest.TestCase):
 class TestKiosk(unittest.TestCase):
 	def setUp(self):
 		_reset()
-		frappe.session.user = KORBEN
+		frappe.session.user = KURT
 		frappe.tables[RECORD] = lambda filters=None, or_filters=None: [
 			{"name": "SMR-1", "project": "PRJ-1", "serial_no": None, "visit_label": None}
 		]
 		frappe.tables["Project"] = [{"name": "PRJ-1", "project_name": "Highlands"}]
-		frappe.tables["Employee"] = [{"name": "HR-EMP-KORBEN", "user_id": KORBEN}]
+		frappe.tables["Employee"] = [{"name": "HR-EMP-KURT", "user_id": KURT}]
 
 		def sql(query, values):
-			if "tabSapphire Visit Crew Member" in query and values.get("user") == KORBEN:
+			if "tabSapphire Visit Crew Member" in query and values.get("user") == KURT:
 				return [{"name": "SMR-1", "modified": "2026-10-12 09:00:00"}]
 			return []
 
@@ -800,7 +800,7 @@ class TestKiosk(unittest.TestCase):
 		self.assertEqual([v["name"] for v in visits], ["SMR-1"])
 		_doctype, query = next(q for q in frappe.queries if q[0] == RECORD)
 		self.assertIn(["name", "in", ["SMR-1"]], query["or_filters"])
-		self.assertIn(["technician", "=", KORBEN], query["or_filters"])
+		self.assertIn(["technician", "=", KURT], query["or_filters"])
 		sql = next(q for q in frappe.queries if q[0] == "sql")
 		self.assertEqual(sql[2]["docstatus"], 0)
 		self.assertIn("LIMIT %(limit)s", sql[1])
@@ -822,7 +822,7 @@ class TestKiosk(unittest.TestCase):
 class TestClaim(unittest.TestCase):
 	def setUp(self):
 		_reset()
-		frappe.session.user = KORBEN
+		frappe.session.user = KURT
 		self.clocked = set()
 		patcher = mock.patch.object(
 			visit, "_clocked_into_project", lambda user, project: user in self.clocked
@@ -832,40 +832,40 @@ class TestClaim(unittest.TestCase):
 
 	def test_a_crew_member_takes_the_form_and_the_technician_joins_the_crew(self):
 		doc = _record(
-			crew=[{"user": KORBEN, "hours": 3, "digest_sent_on": TODAY}, JESSE],
+			crew=[{"user": KURT, "hours": 3, "digest_sent_on": TODAY}, JETT],
 			dispatch_digest_sent_on=TODAY - datetime.timedelta(days=1),
 		)
-		self.clocked = {KORBEN}
+		self.clocked = {KURT}
 		self.assertEqual(visit._claim_visit(doc), "")  # "" -> no ToDo to move: both hold one
-		self.assertEqual(doc.technician, KORBEN)
-		self.assertEqual([r.user for r in doc.crew], [JESSE, AUSTIN])
-		austin = doc.crew[1]
-		# Austin joins with the visit's length, and the digest stamps swap with the places.
-		self.assertEqual((austin.hours, austin.digest_sent_on), (0, TODAY - datetime.timedelta(days=1)))
+		self.assertEqual(doc.technician, KURT)
+		self.assertEqual([r.user for r in doc.crew], [JETT, AVERY])
+		avery = doc.crew[1]
+		# Avery joins with the visit's length, and the digest stamps swap with the places.
+		self.assertEqual((avery.hours, avery.digest_sent_on), (0, TODAY - datetime.timedelta(days=1)))
 		self.assertEqual(doc.dispatch_digest_sent_on, TODAY)
 
 	def test_a_clocked_in_technician_is_never_displaced(self):
-		doc = _record(crew=[KORBEN])
-		self.clocked = {KORBEN, AUSTIN}
+		doc = _record(crew=[KURT])
+		self.clocked = {KURT, AVERY}
 		self.assertIsNone(visit._claim_visit(doc))
-		self.assertEqual(doc.technician, AUSTIN)
+		self.assertEqual(doc.technician, AVERY)
 
 	def test_a_crew_member_peeking_before_clocking_in_does_not_claim(self):
-		doc = _record(crew=[KORBEN])
+		doc = _record(crew=[KURT])
 		self.assertIsNone(visit._claim_visit(doc))
-		self.assertEqual([r.user for r in doc.crew], [KORBEN])
+		self.assertEqual([r.user for r in doc.crew], [KURT])
 
 	def test_a_substitute_from_outside_the_crew_still_replaces_the_technician(self):
-		doc = _record(crew=[JESSE])
-		self.clocked = {KORBEN}
-		self.assertEqual(visit._claim_visit(doc), AUSTIN)  # truthy: the caller moves the ToDo
-		self.assertEqual([r.user for r in doc.crew], [JESSE])
+		doc = _record(crew=[JETT])
+		self.clocked = {KURT}
+		self.assertEqual(visit._claim_visit(doc), AVERY)  # truthy: the caller moves the ToDo
+		self.assertEqual([r.user for r in doc.crew], [JETT])
 
 	def test_an_unassigned_visit_is_taken_by_the_crew_member(self):
-		doc = _record(technician=None, crew=[KORBEN, JESSE])
+		doc = _record(technician=None, crew=[KURT, JETT])
 		self.assertEqual(visit._claim_visit(doc), "")
-		self.assertEqual(doc.technician, KORBEN)
-		self.assertEqual([r.user for r in doc.crew], [JESSE])
+		self.assertEqual(doc.technician, KURT)
+		self.assertEqual([r.user for r in doc.crew], [JETT])
 
 
 # ---------------------------------------------------------------------- engine
@@ -915,7 +915,7 @@ class TestEngineVisits(unittest.TestCase):
 		self.addCleanup(lambda: setattr(planner, "_projections", self.saved[0]))
 		self.addCleanup(lambda: setattr(planner, "_decorate", self.saved[1]))
 
-	def _row(self, name, technician=AUSTIN, **values):
+	def _row(self, name, technician=AVERY, **values):
 		row = {
 			"name": name,
 			"project": "PRJ-1",
@@ -942,21 +942,21 @@ class TestEngineVisits(unittest.TestCase):
 			self._row("SMR-3"),
 		]
 		self.crews = [
-			{"parent": "SMR-1", "user": KORBEN, "hours": 0},
-			{"parent": "SMR-1", "user": JESSE, "hours": 1.5},
-			{"parent": "SMR-2", "user": KORBEN, "hours": 0},
-			{"parent": "SMR-3", "user": KORBEN, "hours": 0},
+			{"parent": "SMR-1", "user": KURT, "hours": 0},
+			{"parent": "SMR-1", "user": JETT, "hours": 1.5},
+			{"parent": "SMR-2", "user": KURT, "hours": 0},
+			{"parent": "SMR-3", "user": KURT, "hours": 0},
 		]
 		self.assertEqual(
-			self._hours([AUSTIN, KORBEN, JESSE]),
+			self._hours([AVERY, KURT, JETT]),
 			{
-				("SMR-1", AUSTIN): (3.0, False),
-				("SMR-1", KORBEN): (3.0, False),
-				("SMR-1", JESSE): (1.5, False),
-				("SMR-2", AUSTIN): (None, True),  # full day: _compute turns it into capacity
-				("SMR-2", KORBEN): (None, True),
-				("SMR-3", AUSTIN): (2.0, True),
-				("SMR-3", KORBEN): (2.0, True),
+				("SMR-1", AVERY): (3.0, False),
+				("SMR-1", KURT): (3.0, False),
+				("SMR-1", JETT): (1.5, False),
+				("SMR-2", AVERY): (None, True),  # full day: _compute turns it into capacity
+				("SMR-2", KURT): (None, True),
+				("SMR-3", AVERY): (2.0, True),
+				("SMR-3", KURT): (2.0, True),
 			},
 		)
 
@@ -964,16 +964,16 @@ class TestEngineVisits(unittest.TestCase):
 		self.records = [
 			self._row("SMR-1", clock_in_time="2026-10-12 08:00:00", clock_out_time="2026-10-12 12:30:00")
 		]
-		self.crews = [{"parent": "SMR-1", "user": KORBEN, "hours": 0}]
-		got = engine._read_visits([AUSTIN, KORBEN], TODAY, TODAY, _settings())
+		self.crews = [{"parent": "SMR-1", "user": KURT, "hours": 0}]
+		got = engine._read_visits([AVERY, KURT], TODAY, TODAY, _settings())
 		by_user = {v["user"]: v for v in got}
-		self.assertEqual((by_user[AUSTIN]["hours"], by_user[AUSTIN]["slot"]), (4.5, ["08:00", "12:30"]))
-		self.assertEqual((by_user[KORBEN]["hours"], by_user[KORBEN]["slot"]), (2.0, None))
+		self.assertEqual((by_user[AVERY]["hours"], by_user[AVERY]["slot"]), (4.5, ["08:00", "12:30"]))
+		self.assertEqual((by_user[KURT]["hours"], by_user[KURT]["slot"]), (2.0, None))
 
 	def test_a_helper_is_booked_even_when_the_technician_is_not_asked_about(self):
 		self.records = [self._row("SMR-1")]
-		self.crews = [{"parent": "SMR-1", "user": KORBEN, "hours": 4}]
-		self.assertEqual(self._hours([KORBEN]), {("SMR-1", KORBEN): (4.0, False)})
+		self.crews = [{"parent": "SMR-1", "user": KURT, "hours": 4}]
+		self.assertEqual(self._hours([KURT]), {("SMR-1", KURT): (4.0, False)})
 		query = next(q for q in frappe.queries if q[0] == "sql" and "plan_date BETWEEN" in q[1])
 		self.assertIn("tabSapphire Visit Crew Member", query[1])  # the crew counts in the WHERE
 
@@ -995,10 +995,10 @@ class TestEngineVisits(unittest.TestCase):
 			for card in cards:
 				card.update(
 					site="Highlands",
-					technician=AUSTIN,
+					technician=AVERY,
 					crew=[
-						{"user": KORBEN, "name": "Korben", "hours": None},
-						{"user": JESSE, "name": "J", "hours": 1},
+						{"user": KURT, "name": "Kurt", "hours": None},
+						{"user": JETT, "name": "J", "hours": 1},
 					],
 					planned_hours=None,
 					full_day=True,
@@ -1006,18 +1006,18 @@ class TestEngineVisits(unittest.TestCase):
 
 		planner._projections, planner._decorate = projections, decorate
 		self.assertEqual(
-			self._hours([AUSTIN, KORBEN, JESSE]),
-			{("C1", AUSTIN): (None, True), ("C1", KORBEN): (None, True), ("C1", JESSE): (1.0, False)},
+			self._hours([AVERY, KURT, JETT]),
+			{("C1", AVERY): (None, True), ("C1", KURT): (None, True), ("C1", JETT): (1.0, False)},
 		)
 
 	def test_compute_turns_a_full_day_into_each_persons_capacity(self):
 		people = [
-			_Doc(name="RES-A", user=AUSTIN, employee="EMP-A", resource_name="Austin", resource_group="Field"),
-			_Doc(name="RES-K", user=KORBEN, employee="EMP-K", resource_name="Korben", resource_group="Field"),
+			_Doc(name="RES-A", user=AVERY, employee="EMP-A", resource_name="Avery", resource_group="Field"),
+			_Doc(name="RES-K", user=KURT, employee="EMP-K", resource_name="Kurt", resource_group="Field"),
 		]
 		visits = [
 			{
-				"user": AUSTIN,
+				"user": AVERY,
 				"date": TODAY,
 				"ref": "SMR-1",
 				"label": "Highlands",
@@ -1028,7 +1028,7 @@ class TestEngineVisits(unittest.TestCase):
 				"full_day": True,
 			},
 			{
-				"user": KORBEN,
+				"user": KURT,
 				"date": TODAY,
 				"ref": "SMR-1",
 				"label": "Highlands",
@@ -1083,7 +1083,7 @@ class TestPlannerCards(unittest.TestCase):
 					customer="H",
 					serial_no=None,
 					visit_label=None,
-					technician=AUSTIN,
+					technician=AVERY,
 					visit_date=None,
 					completion_percent=0,
 					has_out_of_range_readings=0,
@@ -1107,7 +1107,7 @@ class TestPlannerCards(unittest.TestCase):
 					customer="H",
 					serial_no=None,
 					visit_label=None,
-					technician=AUSTIN,
+					technician=AVERY,
 					visit_date=None,
 					completion_percent=0,
 					has_out_of_range_readings=0,
@@ -1126,16 +1126,16 @@ class TestPlannerCards(unittest.TestCase):
 				{
 					"name": "r1",
 					"parent": "SMR-1",
-					"user": KORBEN,
-					"full_name": "Korben Dallas",
+					"user": KURT,
+					"full_name": "Kurt Dallas",
 					"hours": 0,
 					"idx": 1,
 				},
 				{
 					"name": "r2",
 					"parent": "SMR-1",
-					"user": JESSE,
-					"full_name": "Jesse Pinkman",
+					"user": JETT,
+					"full_name": "Jett Pinkman",
 					"hours": 2,
 					"idx": 2,
 				},
@@ -1145,12 +1145,12 @@ class TestPlannerCards(unittest.TestCase):
 		)
 		planner._attach_crews(cards)
 		with mock.patch.object(planner, "_hour_settings", lambda: (2.0, 8.0)):
-			planner._set_lead_hours(cards, {AUSTIN: {str(TODAY): {"capacity": 6.0}}})
+			planner._set_lead_hours(cards, {AVERY: {str(TODAY): {"capacity": 6.0}}})
 		self.assertEqual(
 			cards[0]["crew"],
 			[
-				{"user": KORBEN, "name": "Korben Dallas", "hours": None},
-				{"user": JESSE, "name": "Jesse Pinkman", "hours": 2.0},
+				{"user": KURT, "name": "Kurt Dallas", "hours": None},
+				{"user": JETT, "name": "Jett Pinkman", "hours": 2.0},
 			],
 		)
 		self.assertEqual((cards[0]["full_day"], cards[0]["hours"]), (True, 6.0))
@@ -1161,12 +1161,12 @@ class TestPlannerCards(unittest.TestCase):
 		frappe.tables["Project"] = [{"name": "PRJ-1", "project_name": "Highlands Maintenance Contract"}]
 		cards = [{"kind": "projected", "project": "PRJ-1", "contract": "C1", "date": str(TODAY)}]
 		planner._decorate(cards)
-		self.assertEqual(cards[0]["technician"], AUSTIN)
+		self.assertEqual(cards[0]["technician"], AVERY)
 		self.assertEqual(
 			cards[0]["crew"],
 			[
-				{"user": KORBEN, "name": "Korben Dallas", "hours": None},
-				{"user": JESSE, "name": "Jesse Pinkman", "hours": 2.5},
+				{"user": KURT, "name": "Kurt Dallas", "hours": None},
+				{"user": JETT, "name": "Jett Pinkman", "hours": 2.5},
 			],
 		)
 		self.assertEqual((cards[0]["planned_hours"], cards[0]["full_day"]), (4.0, True))
@@ -1174,8 +1174,8 @@ class TestPlannerCards(unittest.TestCase):
 	def test_crew_members_get_a_row_in_the_crew_view(self):
 		frappe.tables["Has Role"] = []
 		frappe.tables["Employee"] = []
-		people = planner._technicians([{"technician": AUSTIN, "crew": [{"user": KORBEN}]}])
-		self.assertEqual({p["user"] for p in people}, {AUSTIN, KORBEN})
+		people = planner._technicians([{"technician": AVERY, "crew": [{"user": KURT}]}])
+		self.assertEqual({p["user"] for p in people}, {AVERY, KURT})
 
 
 class _Conflicts:
@@ -1199,78 +1199,78 @@ class TestMoveVisit(unittest.TestCase):
 		self.addCleanup(patcher.stop)
 
 	def test_a_date_move_checks_every_person_on_the_visit(self):
-		_record(crew=[KORBEN, {"user": JESSE, "hours": 1}], planned_hours=3)
+		_record(crew=[KURT, {"user": JETT, "hours": 1}], planned_hours=3)
 		planner.move_visit("SMR-1", date="2026-10-14")
 		self.assertEqual(
-			self.conflicts.calls, [(AUSTIN, 3.0, False), (KORBEN, 3.0, False), (JESSE, 1.0, False)]
+			self.conflicts.calls, [(AVERY, 3.0, False), (KURT, 3.0, False), (JETT, 1.0, False)]
 		)
 
 	def test_a_full_day_visit_checks_each_persons_whole_day(self):
-		_record(crew=[KORBEN], full_day=1)
+		_record(crew=[KURT], full_day=1)
 		planner.move_visit("SMR-1", date="2026-10-14")
-		self.assertEqual(self.conflicts.calls, [(AUSTIN, None, True), (KORBEN, None, True)])
+		self.assertEqual(self.conflicts.calls, [(AVERY, None, True), (KURT, None, True)])
 
 	def test_adding_to_the_crew_checks_only_the_new_person_and_asks_for_a_reason(self):
-		_record(crew=[KORBEN])
-		self.conflicts.over = {JESSE}
-		result = planner.move_visit("SMR-1", crew=json.dumps([KORBEN, {"user": JESSE, "hours": 2}]))
-		self.assertEqual(self.conflicts.calls, [(JESSE, 2.0, False)])
-		self.assertEqual(result, {"needs_reason": True, "conflicts": {JESSE: ["2026-10-12: Over"]}})
+		_record(crew=[KURT])
+		self.conflicts.over = {JETT}
+		result = planner.move_visit("SMR-1", crew=json.dumps([KURT, {"user": JETT, "hours": 2}]))
+		self.assertEqual(self.conflicts.calls, [(JETT, 2.0, False)])
+		self.assertEqual(result, {"needs_reason": True, "conflicts": {JETT: ["2026-10-12: Over"]}})
 		self.assertEqual(frappe.saved, [])
-		_record(crew=[KORBEN])  # the page asks again with the reason; each request loads afresh
+		_record(crew=[KURT])  # the page asks again with the reason; each request loads afresh
 		result = planner.move_visit(
-			"SMR-1", crew=json.dumps([KORBEN, {"user": JESSE, "hours": 2}]), reason="Big job"
+			"SMR-1", crew=json.dumps([KURT, {"user": JETT, "hours": 2}]), reason="Big job"
 		)
 		self.assertEqual(
 			result["crew"],
-			[{"user": KORBEN, "name": KORBEN, "hours": None}, {"user": JESSE, "name": JESSE, "hours": 2.0}],
+			[{"user": KURT, "name": KURT, "hours": None}, {"user": JETT, "name": JETT, "hours": 2.0}],
 		)
 		self.assertIn("Reason: Big job", frappe.comments[0][2])
 
 	def test_changing_the_length_checks_everyone(self):
-		_record(crew=[KORBEN])
+		_record(crew=[KURT])
 		result = planner.move_visit("SMR-1", planned_hours="5", full_day=0)
-		self.assertEqual(self.conflicts.calls, [(AUSTIN, 5.0, False), (KORBEN, 5.0, False)])
+		self.assertEqual(self.conflicts.calls, [(AVERY, 5.0, False), (KURT, 5.0, False)])
 		self.assertEqual((result["planned_hours"], result["full_day"]), (5.0, False))
 		result = planner.move_visit("SMR-1", full_day="true")
 		self.assertTrue(result["full_day"])
 
 	def test_an_unchanged_crew_saves_nothing(self):
-		_record(crew=[KORBEN])
-		planner.move_visit("SMR-1", crew=[KORBEN], planned_hours="", full_day=0)
+		_record(crew=[KURT])
+		planner.move_visit("SMR-1", crew=[KURT], planned_hours="", full_day=0)
 		self.assertEqual((frappe.saved, self.conflicts.calls), ([], []))
 
 	def test_dragging_a_helper_swaps_that_helper_only(self):
-		_record(crew=[{"user": KORBEN, "hours": 3}])
-		result = planner.move_visit("SMR-1", technician=JESSE, from_user=KORBEN)
-		self.assertEqual(result["technician"], AUSTIN)
-		self.assertEqual(result["crew"], [{"user": JESSE, "name": JESSE, "hours": 3.0}])
-		self.assertEqual(self.conflicts.calls, [(JESSE, 3.0, False)])
+		_record(crew=[{"user": KURT, "hours": 3}])
+		result = planner.move_visit("SMR-1", technician=JETT, from_user=KURT)
+		self.assertEqual(result["technician"], AVERY)
+		self.assertEqual(result["crew"], [{"user": JETT, "name": JETT, "hours": 3.0}])
+		self.assertEqual(self.conflicts.calls, [(JETT, 3.0, False)])
 		# Assignments follow through the on_update mirror; the technician's ToDo is not moved.
 		self.assertEqual(frappe.assigned, [])
 
 	def test_dragging_the_technician_hands_the_visit_over(self):
-		_record(crew=[KORBEN])
-		result = planner.move_visit("SMR-1", technician=JESSE, from_user=AUSTIN)
-		self.assertEqual((result["technician"], [c["user"] for c in result["crew"]]), (JESSE, [KORBEN]))
-		self.assertEqual(frappe.assigned, [("remove", "SMR-1", AUSTIN), ("add", "SMR-1", JESSE)])
+		_record(crew=[KURT])
+		result = planner.move_visit("SMR-1", technician=JETT, from_user=AVERY)
+		self.assertEqual((result["technician"], [c["user"] for c in result["crew"]]), (JETT, [KURT]))
+		self.assertEqual(frappe.assigned, [("remove", "SMR-1", AVERY), ("add", "SMR-1", JETT)])
 
 	def test_a_technician_handed_over_who_stays_as_crew_keeps_their_todo(self):
-		_record(crew=[KORBEN])
-		_todo("SMR-1", AUSTIN)
-		_todo("SMR-1", KORBEN)
-		planner.move_visit("SMR-1", technician=KORBEN, crew=[AUSTIN])
+		_record(crew=[KURT])
+		_todo("SMR-1", AVERY)
+		_todo("SMR-1", KURT)
+		planner.move_visit("SMR-1", technician=KURT, crew=[AVERY])
 		self.assertEqual(frappe.assigned, [])
 
 	def test_a_helper_who_left_meanwhile_is_refused(self):
-		_record(crew=[KORBEN])
+		_record(crew=[KURT])
 		with self.assertRaises(_Throw):
-			planner.move_visit("SMR-1", technician=JESSE, from_user=LISA)
+			planner.move_visit("SMR-1", technician=JETT, from_user=LENA)
 
 	def test_an_inactive_crew_member_is_refused(self):
 		_record()
 		with self.assertRaises(_Throw):
-			planner.move_visit("SMR-1", crew=[DANIEL])
+			planner.move_visit("SMR-1", crew=[DEVIN])
 
 
 class TestAddCrew(unittest.TestCase):
@@ -1284,25 +1284,25 @@ class TestAddCrew(unittest.TestCase):
 		frappe.tables["Sapphire Maintenance Contract"] = [{"name": "C1"}]
 
 	def test_a_helper_is_added(self):
-		_record(crew=[KORBEN])
-		result = planner.add_crew("SMR-1", JESSE, "2026-10-12 09:00:00")
-		self.assertEqual([c["user"] for c in result["crew"]], [KORBEN, JESSE])
-		self.assertEqual(self.conflicts.calls, [(JESSE, None, False)])
+		_record(crew=[KURT])
+		result = planner.add_crew("SMR-1", JETT, "2026-10-12 09:00:00")
+		self.assertEqual([c["user"] for c in result["crew"]], [KURT, JETT])
+		self.assertEqual(self.conflicts.calls, [(JETT, None, False)])
 		self.assertEqual(len(frappe.saved), 1)
 
 	def test_an_overbooking_asks_for_a_reason(self):
 		_record()
-		self.conflicts.over = {JESSE}
-		self.assertTrue(planner.add_crew("SMR-1", JESSE)["needs_reason"])
+		self.conflicts.over = {JETT}
+		self.assertTrue(planner.add_crew("SMR-1", JETT)["needs_reason"])
 		self.assertEqual(frappe.saved, [])
 		_record()
-		planner.add_crew("SMR-1", JESSE, reason="Heavy pump")
+		planner.add_crew("SMR-1", JETT, reason="Heavy pump")
 		self.assertEqual(len(frappe.saved), 1)
 
 	def test_someone_already_on_the_visit_changes_nothing(self):
-		_record(crew=[KORBEN])
-		planner.add_crew("SMR-1", KORBEN)
-		planner.add_crew("SMR-1", AUSTIN)
+		_record(crew=[KURT])
+		planner.add_crew("SMR-1", KURT)
+		planner.add_crew("SMR-1", AVERY)
 		self.assertEqual(frappe.saved, [])
 
 	def test_refusals(self):
@@ -1317,13 +1317,13 @@ class TestAddCrew(unittest.TestCase):
 			with self.subTest(record=record, values=values):
 				_record(**values)
 				with self.assertRaises(_Throw) as caught:
-					planner.add_crew(record, JESSE)
+					planner.add_crew(record, JETT)
 				self.assertIn(message, str(caught.exception))
 		_record()
 		with self.assertRaises(_Throw):
-			planner.add_crew("SMR-1", DANIEL)  # disabled
+			planner.add_crew("SMR-1", DEVIN)  # disabled
 		with self.assertRaises(_Throw):
-			planner.add_crew("SMR-1", JESSE, modified="2026-10-01 00:00:00")  # stale
+			planner.add_crew("SMR-1", JETT, modified="2026-10-01 00:00:00")  # stale
 		self.assertEqual(frappe.saved, [])
 
 	def test_it_is_post_only(self):
@@ -1579,7 +1579,7 @@ class TestFinishTakesTheTechniciansSignature(unittest.TestCase):
 
 	def test_a_reviewer_approving_never_signs_as_the_technician(self):
 		doc = _finishable(workflow_state="Pending Review")
-		frappe.session.user = LISA
+		frappe.session.user = LENA
 		visit.finish_visit("SMR-1", technician_signature=SIGNED)
 		self.assertNotIn("technician_signature", doc)
 		self.assertEqual(frappe.saved, [], "nothing to save before the approval")

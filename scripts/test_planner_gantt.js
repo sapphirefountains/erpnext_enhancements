@@ -492,7 +492,7 @@ function answer() {
 		unscheduled: [card("U1", { subject: "Pull wire", gantt_parent: "G400", depends_on: ["T2"] })],
 		resources: [{ name: "RES-1", label: "Kyle Jones", group: "Field" }],
 		projects: [
-			{ name: "PRJ-1", title: "Riverwalk", pm: "Clegg", schedule: { status: "Draft", published_on: null, baseline_set_on: null } },
+			{ name: "PRJ-1", title: "Riverwalk", pm: "Cody", schedule: { status: "Draft", published_on: null, baseline_set_on: null } },
 			{ name: "PRJ-2", title: '<script>alert("x")</script>', pm: "Nik", schedule: { status: "Published" } },
 		],
 		drafts: { projects: { "PRJ-1": { count: 2, shared: 1 } } },

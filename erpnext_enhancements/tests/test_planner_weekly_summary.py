@@ -216,14 +216,14 @@ class TestFoldDateChanges(unittest.TestCase):
 
 class TestRecipients(unittest.TestCase):
 	def test_split_on_commas_semicolons_and_lines_distinct_and_in_order(self):
-		good, bad = settings_mod.parse_recipients("james@x.com, Lisa@x.com;nik@x.com\nJAMES@x.com\r\n  \n")
-		self.assertEqual(good, ["james@x.com", "Lisa@x.com", "nik@x.com"])
+		good, bad = settings_mod.parse_recipients("jared@x.com, Lena@x.com;nik@x.com\nJAMES@x.com\r\n  \n")
+		self.assertEqual(good, ["jared@x.com", "Lena@x.com", "nik@x.com"])
 		self.assertEqual(bad, [])
 
 	def test_what_is_not_an_address_is_named(self):
-		good, bad = settings_mod.parse_recipients("james@x.com, James, nobody@, a b@c.com, <a@b.co>")
-		self.assertEqual(good, ["james@x.com"])
-		self.assertEqual(bad, ["James", "nobody@", "a b@c.com", "<a@b.co>"])
+		good, bad = settings_mod.parse_recipients("jared@x.com, Jared, nobody@, a b@c.com, <a@b.co>")
+		self.assertEqual(good, ["jared@x.com"])
+		self.assertEqual(bad, ["Jared", "nobody@", "a b@c.com", "<a@b.co>"])
 
 	def test_blank_is_nobody(self):
 		for blank in (None, "", "  \n ,, ;"):
@@ -238,11 +238,11 @@ class TestRecipients(unittest.TestCase):
 			doc.validate()
 
 		validate(None)
-		validate("james@x.com")
+		validate("jared@x.com")
 		with self.assertRaises(h._Throw) as caught:
-			validate("james@x.com, James")
-		self.assertIn("James", str(caught.exception))
-		self.assertNotIn("james@x.com", str(caught.exception).replace("James", ""))
+			validate("jared@x.com, Jared")
+		self.assertIn("Jared", str(caught.exception))
+		self.assertNotIn("jared@x.com", str(caught.exception).replace("Jared", ""))
 
 
 # ====================================================================== the read
@@ -265,7 +265,7 @@ def found(jobs=None, **kw):
 	return base
 
 
-def job(name="PRJ-1", title="Riverwalk Plaza", pm="Clegg", published_on=None, **kw):
+def job(name="PRJ-1", title="Riverwalk Plaza", pm="Cody", published_on=None, **kw):
 	base = {
 		"name": name,
 		"title": title,
@@ -323,8 +323,8 @@ class TestBuildSummary(unittest.TestCase):
 				ws,
 				"_places",
 				lambda first, last, skip=(): (
-					[("Austin Healey", [(D(2026, 10, 26), D(2026, 10, 28), ("Riverwalk Plaza",))])],
-					["Lisa Park"],
+					[("Avery Hayes", [(D(2026, 10, 26), D(2026, 10, 28), ("Riverwalk Plaza",))])],
+					["Lena Park"],
 				),
 			),
 			mock.patch.object(
@@ -375,8 +375,8 @@ class TestBuildSummary(unittest.TestCase):
 
 	def test_people_and_those_free_all_week(self):
 		data = ws.build_summary("2026-10-26", today="2026-10-26")
-		self.assertEqual([p["label"] for p in data["people"]], ["Austin Healey"])
-		self.assertEqual(data["free"], ["Lisa Park"])
+		self.assertEqual([p["label"] for p in data["people"]], ["Avery Hayes"])
+		self.assertEqual(data["free"], ["Lena Park"])
 
 	def test_what_moved_and_what_was_published(self):
 		data = ws.build_summary("2026-10-26", today="2026-10-26")
@@ -470,8 +470,8 @@ class TestPlaces(unittest.TestCase):
 		}
 		computed = {
 			"resources": [
-				{"name": "RES-1", "label": "Austin"},
-				{"name": "RES-2", "label": "Lisa"},
+				{"name": "RES-1", "label": "Avery"},
+				{"name": "RES-2", "label": "Lena"},
 				{"name": "RES-3", "label": "Nik"},
 			],
 			"days": self.cells,
@@ -489,8 +489,8 @@ class TestPlaces(unittest.TestCase):
 		self.assertEqual(
 			text,
 			{
-				"Austin": ["Mon Oct 26: Riverwalk Plaza"],
-				"Lisa": ["Mon Oct 26: Visit: Sanctuary, Riverwalk Plaza (pencil)"],
+				"Avery": ["Mon Oct 26: Riverwalk Plaza"],
+				"Lena": ["Mon Oct 26: Visit: Sanctuary, Riverwalk Plaza (pencil)"],
 			},
 		)
 		# Someone whose only bookings were Draft schedules' (listed, unlisted, or with no state) is free
@@ -780,7 +780,7 @@ class TestThePrintout(unittest.TestCase):
 		data = summary(
 			people=[
 				{
-					"label": "Austin Healey",
+					"label": "Avery Hayes",
 					"segments": [
 						(D(2026, 10, 26), D(2026, 10, 28), ("Riverwalk Plaza",)),
 						(D(2026, 10, 29), D(2026, 10, 29), ("Tanner Park", "Visit: Sanctuary")),
@@ -811,7 +811,7 @@ class TestTheEmail(unittest.TestCase):
 				{
 					"name": "P",
 					"title": "Riverwalk Plaza",
-					"pm": "Clegg",
+					"pm": "Cody",
 					"lines": [
 						{"subject": "Excavate", "start": "2026-10-26", "end": "2026-10-28", "crew": ["Kyle"]}
 					],
@@ -819,7 +819,7 @@ class TestTheEmail(unittest.TestCase):
 				}
 			],
 			people=[
-				{"label": "Austin", "segments": [(D(2026, 10, 26), D(2026, 10, 26), ("Riverwalk Plaza",))]}
+				{"label": "Avery", "segments": [(D(2026, 10, 26), D(2026, 10, 26), ("Riverwalk Plaza",))]}
 			],
 			moved=[
 				{
@@ -894,7 +894,7 @@ class TestTheMondayJob(unittest.TestCase):
 		h._settings(weekly_summary_email=on, weekly_summary_recipients=recipients)
 
 	def test_off_it_does_nothing_before_any_query(self):
-		self.settings(0, "james@x.com")
+		self.settings(0, "jared@x.com")
 		h.frappe.queries.clear()
 		ws.send_weekly_summary()
 		self.assertEqual(self.build.call_count, 0)
@@ -917,16 +917,16 @@ class TestTheMondayJob(unittest.TestCase):
 		self.assertEqual(h.frappe.sent, [])
 
 	def test_on_it_sends_one_email_to_the_named_managers(self):
-		self.settings(1, "james@x.com, lisa@x.com")
+		self.settings(1, "jared@x.com, lena@x.com")
 		ws.send_weekly_summary()
 		self.assertEqual(len(h.frappe.sent), 1)
-		self.assertEqual(h.frappe.sent[0]["recipients"], ["james@x.com", "lisa@x.com"])
+		self.assertEqual(h.frappe.sent[0]["recipients"], ["jared@x.com", "lena@x.com"])
 		self.assertTrue(h.frappe.sent[0]["subject"].startswith("Weekly schedule summary: week of"))
 		# Monday's week is the week holding Monday (Sunday-first), built for that week and that day.
 		self.assertEqual(self.build.call_args[0], (D(2026, 10, 25), D(2026, 10, 26)))
 
 	def test_the_week_is_claimed_before_it_is_sent_and_a_second_run_sends_nothing(self):
-		self.settings(1, "james@x.com")
+		self.settings(1, "jared@x.com")
 		ws.send_weekly_summary()
 		rows = h.frappe.tables["Planner Digest Log"]
 		self.assertEqual([r["log_key"] for r in rows], ["weekly-summary|2026-10-25"])
@@ -937,7 +937,7 @@ class TestTheMondayJob(unittest.TestCase):
 		self.assertEqual(len(h.frappe.sent), 1)
 
 	def test_a_claim_that_fails_sends_nothing(self):
-		self.settings(1, "james@x.com")
+		self.settings(1, "jared@x.com")
 		h.frappe.fail_insert["Planner Digest Log"] = RuntimeError("duplicate key")
 		ws.send_weekly_summary()
 		self.assertEqual(h.frappe.sent, [])
@@ -945,7 +945,7 @@ class TestTheMondayJob(unittest.TestCase):
 		self.assertEqual(self.build.call_count, 1)
 
 	def test_a_week_already_claimed_is_skipped_before_the_costly_read(self):
-		self.settings(1, "james@x.com")
+		self.settings(1, "jared@x.com")
 		h.frappe.tables["Planner Digest Log"].append(
 			{"name": "weekly-summary|2026-10-25", "log_key": "weekly-summary|2026-10-25"}
 		)
@@ -953,7 +953,7 @@ class TestTheMondayJob(unittest.TestCase):
 		self.assertEqual((self.build.call_count, h.frappe.sent), (0, []))
 
 	def test_a_failure_while_building_is_logged_never_raised_and_does_not_spend_the_week(self):
-		self.settings(1, "james@x.com")
+		self.settings(1, "jared@x.com")
 		self.build.side_effect = RuntimeError("engine fell over")
 		ws.send_weekly_summary()
 		self.assertEqual(h.frappe.sent, [])
@@ -966,7 +966,7 @@ class TestTheMondayJob(unittest.TestCase):
 		self.assertEqual(len(h.frappe.sent), 1)
 
 	def test_a_failed_send_is_not_retried_this_week(self):
-		self.settings(1, "james@x.com")
+		self.settings(1, "jared@x.com")
 		original = h.frappe.sendmail
 		h.frappe.sendmail = mock.MagicMock(side_effect=RuntimeError("smtp down"))
 		try:
@@ -980,7 +980,7 @@ class TestTheMondayJob(unittest.TestCase):
 	def test_a_catch_up_run_describes_and_claims_the_week_that_holds_today_not_the_next(self):
 		"""The scheduler was down Monday and the job runs Tuesday. The week-ahead rule would have sent a
 		summary of NEXT week, claimed next week's key and silenced the following Monday."""
-		self.settings(1, "james@x.com")
+		self.settings(1, "jared@x.com")
 		self.today = D(2026, 10, 27)  # Tuesday of the week that began Sunday Oct 25
 		ws.send_weekly_summary()
 		self.assertEqual(
@@ -990,7 +990,7 @@ class TestTheMondayJob(unittest.TestCase):
 		self.assertEqual(len(h.frappe.sent), 1)
 
 	def test_the_next_monday_after_a_tuesday_catch_up_still_sends(self):
-		self.settings(1, "james@x.com")
+		self.settings(1, "jared@x.com")
 		self.today = D(2026, 10, 27)
 		ws.send_weekly_summary()
 		self.today = D(2026, 11, 2)  # the Monday of the next week, which began Sunday Nov 1
@@ -1009,7 +1009,7 @@ class TestTheMondayJob(unittest.TestCase):
 	def test_every_day_of_a_week_claims_that_weeks_key(self):
 		for offset in range(7):
 			h._reset()
-			h._settings(weekly_summary_email=1, weekly_summary_recipients="james@x.com")
+			h._settings(weekly_summary_email=1, weekly_summary_recipients="jared@x.com")
 			self.today = D(2026, 10, 25) + datetime.timedelta(days=offset)
 			ws.send_weekly_summary()
 			self.assertEqual(
@@ -1019,7 +1019,7 @@ class TestTheMondayJob(unittest.TestCase):
 			)
 
 	def test_a_monday_first_site_claims_the_week_that_began_that_monday(self):
-		self.settings(1, "james@x.com")
+		self.settings(1, "jared@x.com")
 		self.today = D(2026, 10, 28)  # a Wednesday
 		with mock.patch.object(h.api, "_site_first_weekday", lambda: 0):
 			ws.send_weekly_summary()
@@ -1028,7 +1028,7 @@ class TestTheMondayJob(unittest.TestCase):
 		)
 
 	def test_a_preview_goes_to_the_caller_alone_and_claims_nothing(self):
-		self.settings(0, "james@x.com")
+		self.settings(0, "jared@x.com")
 		answer = ws.send_preview("nik@example.com")
 		self.assertTrue(answer["sent"])
 		self.assertEqual(answer["reason"], "")
@@ -1039,7 +1039,7 @@ class TestTheMondayJob(unittest.TestCase):
 
 	def test_a_caller_with_no_usable_email_is_answered_not_raised_at(self):
 		"""Administrator's User.email is not an address; the Settings button needs a branch to show."""
-		self.settings(0, "james@x.com")
+		self.settings(0, "jared@x.com")
 		for person in ("Administrator", ""):
 			self.build.reset_mock()
 			answer = ws.send_preview(person)

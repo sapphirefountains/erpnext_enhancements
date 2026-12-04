@@ -167,7 +167,7 @@ requires the raw path only when the bundle lacks the class.
 
 ### Drag any task under another; a parent's dates follow its subtasks (v1.787.0)
 
-Nikolas, 2026-11-03, from the meeting with James and Clegg: "Make any task a parent by simple drag and
+Nikolas, 2026-11-03, from the meeting with the CEO and the project manager: "Make any task a parent by simple drag and
 drop over on the Tasks Tree view. So for the parent child tasks, make rigid start and end dates based
 off the child tasks so a child task is always within the range of its parent task."
 
@@ -1307,7 +1307,7 @@ includes subcontractors, who have no HR record, and only some staff (field techs
 designers). `patches/seed_planner_resources` created one for each active technician, Project
 Manager and Design employee; anyone else is added by hand. Each has a weekly **work pattern** —
 hours per weekday, optionally between two dates for a seasonal schedule. With no pattern rows a
-person works Monday to Friday at the Settings' full-day hours. Austin works Monday to Wednesday.
+person works Monday to Friday at the Settings' full-day hours. A technician works Monday to Wednesday.
 
 **How a task books hours** (`crew_availability.allocate_task`):
 
@@ -2660,7 +2660,7 @@ Nik's D8, D10, D11 and D15 (2026-10-21). The page side is the `PPAS` block at th
   wrong the same day. Publish saves a parent before its children when they end on the same day
   (`_publish_order`), so a child is never checked against its parent's old end.
 - **The read always asks for drafts** (`get_planner(draft=1)`), so a Draft schedule's drafts are seen by
-  everyone, another scheduler's with a "Draft · Clegg" chip (`drafted_by`). `drafts.projects` counts the
+  everyone, another scheduler's with a "Draft · the project manager" chip (`drafted_by`). `drafts.projects` counts the
   rows per project (`shared`: how many are other people's). **The strip under the toolbar** has one line
   per project with drafts. A Draft schedule's line offers *Publish…*, which runs
   `publish_project_schedule` after a confirmation, sets the baseline and tells each person once, and
@@ -2806,7 +2806,7 @@ from its first task to its last. It is the page's `PPG` block, the app's DHTMLX 
 
 ### The Overview tab and the weekly summary (P9, v1.715.0, Planner UX redesign)
 
-Nik's D3 and D16 of 2026-10-21 (`docs/planner-ux-redesign.md` §4.7), for James and the approvers: "All jobs
+Nik's D3 and D16 of 2026-10-21 (`docs/planner-ux-redesign.md` §4.7), for the CEO and the approvers: "All jobs
 on a timeline", "Exceptions only", "A weekly summary". It is the page's `PPO` block,
 `api/planner_overview.get_overview` and `planner_weekly_summary.py`.
 
@@ -3113,7 +3113,7 @@ Calendars so the team can see the schedule there. Nik's decisions of 2026-10-12,
 | Maintenance visit | Maintenance | the Maintenance Planner's own day (scheduled while a draft; the visit date once done or in review) | pencil (`tentative`), "✎ " | canceled, unscheduled, deleted |
 | Projected contract visit (`api/maintenance_planner._projections` + `_decorate`) | Maintenance | the projected day | always, "(projected)" | no longer projected: drafted, moved, paused, ended, or the customer is on service hold |
 | Day note (`Planner Day Note`) | Projects | its date | no | deleted |
-| Unavailable block (`Planner Block`) | Company Holidays & Vacations | its date ("Austin — Unavailable 2 pm–4 pm") | no | deleted |
+| Unavailable block (`Planner Block`) | Company Holidays & Vacations | its date ("a technician — Unavailable 2 pm–4 pm") | no | deleted |
 
 Finished work (a task Completed or Invoiced, or on a Completed / Invoiced / Paid project; a visit
 submitted or in Pending Review) **keeps its event with "✓ "** in front.
@@ -3190,7 +3190,7 @@ client's backoff and the wiring.
 
 ### Time off read in from Google (C4, v1.606.0)
 
-People already put their own time off on **Company Holidays & Vacations** by hand ("Austin Off", "Clegg -
+People already put their own time off on **Company Holidays & Vacations** by hand ("a technician Off", "the project manager -
 ooo"). `calendar_sync/time_off.py` reads those events into the planners as **Unavailable Planner Blocks**
 (Nik, 2026-10-12, settled). Off by default: Calendar Sync Settings → *Read time off from Google*, which
 also needs the master switch, an authorized account and the calendar ID.

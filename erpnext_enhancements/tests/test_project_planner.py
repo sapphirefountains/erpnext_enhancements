@@ -236,7 +236,7 @@ def _get_cached_doc(doctype, name=None):
 def _person(name="RES-1", **values):
 	row = {
 		"name": name,
-		"resource_name": values.pop("label", "Austin Healey"),
+		"resource_name": values.pop("label", "Avery Hayes"),
 		"resource_type": "Employee",
 		"employee": f"EMP-{name}",
 		"user": f"{name.lower()}@example.com",
@@ -310,11 +310,11 @@ class TestPatternHours(unittest.TestCase):
 		self.assertEqual(engine.pattern_hours([], SUN, 10), 0.0)
 
 	def test_an_undated_row_is_the_standing_pattern(self):
-		# Austin works Monday to Wednesday.
-		austin = [{"monday": 10, "tuesday": 10, "wednesday": 10, "thursday": 0, "friday": 0}]
-		self.assertEqual(engine.pattern_hours(austin, MON), 10.0)
-		self.assertEqual(engine.pattern_hours(austin, THU), 0.0)
-		self.assertEqual(engine.pattern_hours(austin, SAT), 0.0)
+		# Avery works Monday to Wednesday.
+		avery = [{"monday": 10, "tuesday": 10, "wednesday": 10, "thursday": 0, "friday": 0}]
+		self.assertEqual(engine.pattern_hours(avery, MON), 10.0)
+		self.assertEqual(engine.pattern_hours(avery, THU), 0.0)
+		self.assertEqual(engine.pattern_hours(avery, SAT), 0.0)
 
 	def test_a_dated_row_beats_an_undated_one(self):
 		rows = [
@@ -484,10 +484,10 @@ class TestAllocateTask(unittest.TestCase):
 		self.assertEqual(got, [("A", SAT, 7.5, True)])
 
 	def test_a_member_books_only_their_working_days(self):
-		# Austin works Monday only this week; the 12 hours all land on Monday.
-		austin = lambda resource, day: 10.0 if day == MON else 0.0  # noqa: E731
+		# Avery works Monday only this week; the 12 hours all land on Monday.
+		avery = lambda resource, day: 10.0 if day == MON else 0.0  # noqa: E731
 		got = engine.allocate_task(
-			_task(start=MON, end=WED, expected_time=12), [{"resource": "A"}], austin, _settings()
+			_task(start=MON, end=WED, expected_time=12), [{"resource": "A"}], avery, _settings()
 		)
 		self.assertEqual(got, [("A", MON, 12.0, False)])
 
@@ -607,22 +607,22 @@ class TestClosedProjects(unittest.TestCase):
 class TestResolveCrew(unittest.TestCase):
 	def test_crew_rows_win_and_a_blank_hours_is_a_share(self):
 		rows = [
-			{"resource": "RES-1", "resource_name": "Austin", "hours": 0, "is_lead": 1},
-			{"resource": "RES-2", "resource_name": "Lisa", "hours": 3.5},
-			{"resource": "RES-1", "resource_name": "Austin", "hours": 9},
+			{"resource": "RES-1", "resource_name": "Avery", "hours": 0, "is_lead": 1},
+			{"resource": "RES-2", "resource_name": "Lena", "hours": 3.5},
+			{"resource": "RES-1", "resource_name": "Avery", "hours": 9},
 		]
-		crew = engine.resolve_crew(rows, ["james@example.com"], {"james@example.com": "RES-3"})
+		crew = engine.resolve_crew(rows, ["jared@example.com"], {"jared@example.com": "RES-3"})
 		self.assertEqual(
 			crew,
 			[
-				{"resource": "RES-1", "hours": None, "is_lead": True, "label": "Austin"},
-				{"resource": "RES-2", "hours": 3.5, "is_lead": False, "label": "Lisa"},
+				{"resource": "RES-1", "hours": None, "is_lead": True, "label": "Avery"},
+				{"resource": "RES-2", "hours": 3.5, "is_lead": False, "label": "Lena"},
 			],
 		)
 
 	def test_without_rows_the_open_assignees_who_are_resources(self):
 		crew = engine.resolve_crew(
-			[], ["austin@example.com", "office@example.com"], {"austin@example.com": "RES-1"}
+			[], ["avery@example.com", "office@example.com"], {"avery@example.com": "RES-1"}
 		)
 		self.assertEqual(crew, [{"resource": "RES-1", "hours": None, "is_lead": False, "label": None}])
 
@@ -769,19 +769,19 @@ class TestReadTimeOff(unittest.TestCase):
 
 	def test_approved_time_off_by_user_else_employee_never_its_type(self):
 		people = [
-			_person("RES-1", user="austin@example.com", employee="EMP-1"),
+			_person("RES-1", user="avery@example.com", employee="EMP-1"),
 			_person("RES-2", user=None, employee="EMP-2"),
 		]
 		frappe.tables["Time Off Request"] = [
 			{
-				"user": "austin@example.com",
+				"user": "avery@example.com",
 				"employee": "EMP-1",
 				"from_date": MON,
 				"to_date": TUE,
 				"half_day": 0,
 			},
 			{
-				"user": "austin@example.com",
+				"user": "avery@example.com",
 				"employee": "EMP-1",
 				"from_date": TUE,
 				"to_date": TUE,
@@ -789,14 +789,14 @@ class TestReadTimeOff(unittest.TestCase):
 			},
 			{"user": None, "employee": "EMP-2", "from_date": THU, "to_date": None, "half_day": 1},
 			{
-				"user": "austin@example.com",
+				"user": "avery@example.com",
 				"employee": "EMP-1",
 				"from_date": None,
 				"to_date": WED,
 				"half_day": 0,
 			},
 			{
-				"user": "austin@example.com",
+				"user": "avery@example.com",
 				"employee": "EMP-1",
 				"from_date": D(2026, 10, 1),
 				"to_date": D(2026, 10, 2),
@@ -1093,9 +1093,9 @@ class TestAvailability(unittest.TestCase):
 		_reset()
 
 	def test_one_week_of_one_person(self):
-		austin = _person("RES-1", user="austin@example.com", employee="EMP-1")
+		avery = _person("RES-1", user="avery@example.com", employee="EMP-1")
 		with _Readers(
-			[austin],
+			[avery],
 			patterns={"RES-1": [{"monday": 10, "tuesday": 10, "wednesday": 10, "thursday": 0, "friday": 0}]},
 			tasks=[
 				_task("T-EST", start=MON, end=TUE, expected_time=12),
@@ -1108,12 +1108,12 @@ class TestAvailability(unittest.TestCase):
 				),
 			],
 			crew_rows={"T-EST": [{"resource": "RES-1", "hours": 0}], "T-SLOT": [{"resource": "RES-1"}]},
-			todos={"T-TODO": ["austin@example.com", "office@example.com"]},
+			todos={"T-TODO": ["avery@example.com", "office@example.com"]},
 			holidays={"RES-1": {WED: {"description": "Columbus Day", "half_day": False}}},
 			restrictions={"RES-1": {MON: ["On restricted duty: no heights"]}},
 			visits=[
 				{
-					"user": "austin@example.com",
+					"user": "avery@example.com",
 					"date": MON,
 					"ref": "SMR-1",
 					"label": "Highlands",
@@ -1129,8 +1129,8 @@ class TestAvailability(unittest.TestCase):
 		):
 			data = engine.availability(MON, THU)
 		self.assertEqual(set(data), {"resources", "days", "user_to_resource"})
-		self.assertEqual(data["user_to_resource"], {"austin@example.com": "RES-1"})
-		self.assertEqual(data["resources"][0]["label"], "Austin Healey")
+		self.assertEqual(data["user_to_resource"], {"avery@example.com": "RES-1"})
+		self.assertEqual(data["resources"][0]["label"], "Avery Hayes")
 		days = data["days"]["RES-1"]
 
 		monday = days["2026-10-12"]
@@ -1210,7 +1210,7 @@ class TestPreviewConflicts(unittest.TestCase):
 			moved = dict(stored, exp_start_date=TUE)
 			self.assertEqual(
 				engine.preview_conflicts(moved, [{"resource": "RES-1"}]),
-				{"Austin Healey": ["2026-10-13: Over by 2h"]},
+				{"Avery Hayes": ["2026-10-13: Over by 2h"]},
 			)
 
 	def test_a_double_booking_between_two_other_tasks_is_not_this_ones(self):
@@ -1251,14 +1251,14 @@ class TestApiHelpers(unittest.TestCase):
 		self.assertEqual(api.on_date(None, FRI), "2026-10-16")
 
 	def test_only_new_conflicts_need_a_reason(self):
-		before = {"Austin": ["2026-10-12: Over by 2h"]}
+		before = {"Avery": ["2026-10-12: Over by 2h"]}
 		after = {
-			"Austin": ["2026-10-12: Over by 2h", "2026-10-13: Over by 1h"],
-			"Lisa": ["2026-10-13: Booked on a day off"],
+			"Avery": ["2026-10-12: Over by 2h", "2026-10-13: Over by 1h"],
+			"Lena": ["2026-10-13: Booked on a day off"],
 		}
 		self.assertEqual(
 			api.conflict_delta(before, after),
-			{"Austin": ["2026-10-13: Over by 1h"], "Lisa": ["2026-10-13: Booked on a day off"]},
+			{"Avery": ["2026-10-13: Over by 1h"], "Lena": ["2026-10-13: Booked on a day off"]},
 		)
 		self.assertEqual(api.conflict_delta(after, before), {})
 
@@ -1283,7 +1283,7 @@ class TestApiHelpers(unittest.TestCase):
 			project_title="Vegas Water Wall",
 			color="#123456",
 		)
-		crew = [{"resource": "RES-1", "label": "Austin", "hours": None, "is_lead": True}]
+		crew = [{"resource": "RES-1", "label": "Avery", "hours": None, "is_lead": True}]
 		card = api.build_card(task, crew, {"RES-1": 12}, ["Forklift"], TODAY, True)
 		self.assertEqual(
 			{
@@ -1314,7 +1314,7 @@ class TestApiHelpers(unittest.TestCase):
 		)
 		self.assertEqual(
 			card["crew"],
-			[{"resource": "RES-1", "label": "Austin", "hours": None, "is_lead": True, "booked": 12.0, "actual": 0.0}],
+			[{"resource": "RES-1", "label": "Avery", "hours": None, "is_lead": True, "booked": 12.0, "actual": 0.0}],
 		)
 		self.assertEqual(card["credentials"], ["Forklift"])
 		self.assertEqual(card["modified"], "2026-10-08 09:00:00")
@@ -1367,7 +1367,7 @@ class _TaskDoc(_Doc):
 
 	def save(self):
 		frappe.saved.append(json.loads(json.dumps(dict(self), default=str)))
-		frappe.local.message_log.append({"message": "<b>Austin Healey</b> has approved time off."})
+		frappe.local.message_log.append({"message": "<b>Avery Hayes</b> has approved time off."})
 		self.modified = "2026-10-08 10:00:01"
 
 	def add_comment(self, kind, text):
@@ -1379,8 +1379,8 @@ class TestWrites(unittest.TestCase):
 		_reset()
 		frappe.saved, frappe.comments, frappe.calls, frappe.previews = [], [], [], []
 		frappe.tables["Planner Resource"] = [
-			{"name": "RES-1", "resource_name": "Austin Healey", "user": "austin@example.com", "is_active": 1},
-			{"name": "RES-2", "resource_name": "Lisa", "user": "lisa@example.com", "is_active": 1},
+			{"name": "RES-1", "resource_name": "Avery Hayes", "user": "avery@example.com", "is_active": 1},
+			{"name": "RES-2", "resource_name": "Lena", "user": "lena@example.com", "is_active": 1},
 			{"name": "RES-3", "resource_name": "Retired", "user": None, "is_active": 0},
 		]
 		frappe.values[("Project", "PRJ-1", "project_name")] = "Vegas Water Wall"
@@ -1406,7 +1406,7 @@ class TestWrites(unittest.TestCase):
 			_task("TASK-1", start="2026-10-12 08:00:00", end="2026-10-14 17:00:00", expected_time=12)
 		)
 		doc["doctype"] = "Task"
-		doc["custom_crew"] = [_Doc(resource="RES-1", resource_name="Austin Healey", hours=0, is_lead=1)]
+		doc["custom_crew"] = [_Doc(resource="RES-1", resource_name="Avery Hayes", hours=0, is_lead=1)]
 		doc["custom_required_credentials"] = []
 		doc.update(values)
 		frappe.docs[("Task", "TASK-1")] = doc
@@ -1452,31 +1452,31 @@ class TestWrites(unittest.TestCase):
 
 	def test_a_new_conflict_without_a_reason_comes_back_unsaved(self):
 		self._doc()
-		self.conflicts[D(2026, 10, 19)] = {"Austin Healey": ["2026-10-19: Over by 2h"]}
+		self.conflicts[D(2026, 10, 19)] = {"Avery Hayes": ["2026-10-19: Over by 2h"]}
 		result = api.save_task("TASK-1", "2026-10-08 09:00:00", start="2026-10-19")
 		self.assertEqual(
-			result, {"needs_reason": True, "conflicts": {"Austin Healey": ["2026-10-19: Over by 2h"]}}
+			result, {"needs_reason": True, "conflicts": {"Avery Hayes": ["2026-10-19: Over by 2h"]}}
 		)
 		self.assertEqual(frappe.saved, [])
 		self.assertEqual(frappe.comments, [])
 
 	def test_with_a_reason_it_saves_and_the_reason_goes_on_the_timeline(self):
 		self._doc()
-		self.conflicts[D(2026, 10, 19)] = {"Austin Healey": ["2026-10-19: Over by 2h"]}
+		self.conflicts[D(2026, 10, 19)] = {"Avery Hayes": ["2026-10-19: Over by 2h"]}
 		result = api.save_task(
 			"TASK-1", "2026-10-08 09:00:00", start="2026-10-19", reason="Client <deadline>"
 		)
 		self.assertEqual(len(frappe.saved), 1)
 		kind, text = frappe.comments[0]
 		self.assertEqual(kind, "Comment")
-		self.assertIn("Austin Healey: 2026-10-19: Over by 2h", text)
+		self.assertIn("Avery Hayes: 2026-10-19: Over by 2h", text)
 		self.assertIn("Reason: Client &lt;deadline&gt;", text)
-		self.assertEqual(result["warnings"], ["Austin Healey has approved time off."])
+		self.assertEqual(result["warnings"], ["Avery Hayes has approved time off."])
 		self.assertEqual(frappe.local.message_log, [])  # taken off, so no dialog pops up as well
 
 	def test_a_conflict_that_was_already_there_needs_no_reason(self):
 		self._doc()
-		self.conflicts[MON] = {"Austin Healey": ["2026-10-12: Over by 2h"]}
+		self.conflicts[MON] = {"Avery Hayes": ["2026-10-12: Over by 2h"]}
 		api.save_task(
 			"TASK-1", "2026-10-08 09:00:00", expected_time="12.0", crew='[{"resource": "RES-1", "hours": 0}]'
 		)
@@ -1521,8 +1521,8 @@ class TestWrites(unittest.TestCase):
 			[
 				{
 					"resource": "RES-2",
-					"resource_name": "Lisa",
-					"user": "lisa@example.com",
+					"resource_name": "Lena",
+					"user": "lena@example.com",
 					"hours": 3.0,
 					"is_lead": 1,
 				}
@@ -1541,12 +1541,12 @@ class TestWrites(unittest.TestCase):
 		result = api.add_crew("TASK-1", "RES-1", "2026-10-08 09:00:00")
 		self.assertEqual((frappe.saved, result["name"]), ([], "TASK-1"))  # already on it
 		self._doc(custom_crew=[])
-		frappe.tables["ToDo"] = [{"allocated_to": "austin@example.com"}]
+		frappe.tables["ToDo"] = [{"allocated_to": "avery@example.com"}]
 		api.add_crew("TASK-1", "RES-2", "2026-10-08 09:00:00")
 		self.assertEqual([row["resource"] for row in frappe.saved[0]["custom_crew"]], ["RES-1", "RES-2"])
 
 	def test_swap_crew_hands_the_place_over(self):
-		self._doc(custom_crew=[_Doc(resource="RES-1", resource_name="Austin Healey", hours=5, is_lead=1)])
+		self._doc(custom_crew=[_Doc(resource="RES-1", resource_name="Avery Hayes", hours=5, is_lead=1)])
 		api.swap_crew("TASK-1", "RES-1", "RES-2", "2026-10-08 09:00:00", date="2026-10-19")
 		saved = frappe.saved[0]
 		self.assertEqual(
@@ -1579,12 +1579,12 @@ class TestGetPlanner(unittest.TestCase):
 		_reset()
 
 	def test_tasks_trays_and_the_bookings_it_does_not_own(self):
-		austin = _person("RES-1", user="austin@example.com", employee="EMP-1")
+		avery = _person("RES-1", user="avery@example.com", employee="EMP-1")
 		frappe.sql_rows["INNER JOIN `tabProject` p"] = [_task("T-UNDATED", start=None, project_title="Vegas")]
 		frappe.sql_rows["FROM `tabProject` p"] = [{"name": "PRJ-1", "title": "Vegas", "pm": "Nik Bradshaw"}]
 		frappe.tables["Task Required Credential"] = [{"parent": "T-SHORT", "credential_type": "Forklift"}]
 		with _Readers(
-			[austin],
+			[avery],
 			tasks=[
 				_task("T-SHORT", start=MON, expected_time=4, custom_crew_size=2),
 				_task("T-NOBODY", start=TUE),
@@ -1599,7 +1599,7 @@ class TestGetPlanner(unittest.TestCase):
 			crew_rows={"T-SHORT": [{"resource": "RES-1"}], "T-RENTAL": [{"resource": "RES-1"}]},
 			visits=[
 				{
-					"user": "austin@example.com",
+					"user": "avery@example.com",
 					"date": MON,
 					"ref": "SMR-1",
 					"label": "Highlands",
@@ -1618,7 +1618,7 @@ class TestGetPlanner(unittest.TestCase):
 		self.assertEqual(
 			(short["short"], short["credentials"], short["crew"][0]["booked"]), (1, ["Forklift"], 4.0)
 		)
-		self.assertEqual(short["crew"][0]["label"], "Austin Healey")
+		self.assertEqual(short["crew"][0]["label"], "Avery Hayes")
 		self.assertEqual(data["needs_crew"], ["T-SHORT", "T-NOBODY"])
 		self.assertEqual([card["name"] for card in data["unscheduled"]], ["T-UNDATED"])
 		self.assertEqual(
@@ -1629,7 +1629,7 @@ class TestGetPlanner(unittest.TestCase):
 				("visit", "SMR-1", "2026-10-12", "RES-1"),
 			],
 		)
-		# v1.753.0: what a tap opens for this caller (api/planner_open): Austin's Employee, the visit.
+		# v1.753.0: what a tap opens for this caller (api/planner_open): Avery's Employee, the visit.
 		self.assertEqual([(r["name"], r["open_as"]) for r in data["resources"]], [("RES-1", "Employee")])
 		self.assertEqual({f["ref"]: (f.get("open"), f.get("projected")) for f in data["foreign"]}["SMR-1"], (True, False))
 		# v1.788.0: each foreign item carries its project (an ID) and its time slot, for the Calendar's
@@ -1698,7 +1698,7 @@ class TestDisplayRule(unittest.TestCase):
 
 	def setUp(self):
 		_reset()
-		self.austin = _person("RES-1", user="austin@example.com", employee="EMP-1")
+		self.avery = _person("RES-1", user="avery@example.com", employee="EMP-1")
 
 	def read(self, **kwargs):
 		tasks = [
@@ -1729,10 +1729,10 @@ class TestDisplayRule(unittest.TestCase):
 			("U-PHASED", "Order stone", "PH-300"),
 		)
 		with _Readers(
-			[self.austin],
+			[self.avery],
 			tasks=tasks,
 			crew_rows={"T-CREWED": [{"resource": "RES-1"}], "U-CREWED": [{"resource": "RES-1"}]},
-			todos={"T-ASSIGNED": ["austin@example.com"], "T-STRANGER": ["office@example.com"]},
+			todos={"T-ASSIGNED": ["avery@example.com"], "T-STRANGER": ["office@example.com"]},
 		):
 			return api.get_planner("2026-10-12", "2026-10-18", **kwargs)
 
@@ -1777,7 +1777,7 @@ class TestDisplayRule(unittest.TestCase):
 		# must not reset because of the rule).
 		self.assertEqual([p["name"] for p in hidden["projects"]], [p["name"] for p in whole["projects"]])
 		frappe.sql_rows["FROM `tabProject` p"] = [{"name": "PRJ-1", "title": "Vegas", "pm": "Nik Bradshaw"}]
-		with _Readers([self.austin], tasks=[_task("T-ADMIN", start=MON)]):
+		with _Readers([self.avery], tasks=[_task("T-ADMIN", start=MON)]):
 			only_admin = api.get_planner("2026-10-12", "2026-10-18")
 		self.assertEqual(only_admin["tasks"], [])
 		self.assertEqual([p["name"] for p in only_admin["projects"]], ["PRJ-1"])
@@ -1899,7 +1899,7 @@ class TestDrivePadding(unittest.TestCase):
 		self.assertFalse(next(b for b in monday["bookings"] if b["kind"] == "drive")["estimated"])
 
 	def test_one_drive_matrix_call_for_every_person_day(self):
-		people = [_person("RES-1", employee="EMP-1"), _person("RES-2", employee="EMP-2", label="Lisa")]
+		people = [_person("RES-1", employee="EMP-1"), _person("RES-2", employee="EMP-2", label="Lena")]
 		tasks = [_task(f"T-{i}", start=MON, end=FRI, expected_time=10) for i in range(4)]
 		crew_rows = {f"T-{i}": [{"resource": "RES-1"}, {"resource": "RES-2"}] for i in range(4)}
 		points = {"T-0": HIGHLANDS, "T-1": OGDEN, "T-2": NEAR_HIGHLANDS, "T-3": HIGHLANDS}
@@ -1966,8 +1966,8 @@ class TestDrivePadding(unittest.TestCase):
 		):
 			moved = dict(stored, exp_start_date=MON)
 			got = engine.preview_conflicts(moved, [{"resource": "RES-1"}])
-		self.assertEqual(list(got), ["Austin Healey"])
-		self.assertTrue(got["Austin Healey"][0].startswith("2026-10-12: Over by"))
+		self.assertEqual(list(got), ["Avery Hayes"])
+		self.assertTrue(got["Avery Hayes"][0].startswith("2026-10-12: Over by"))
 
 
 class TestSettingsWithRoutes(unittest.TestCase):
@@ -2005,7 +2005,7 @@ class TestGetRoute(unittest.TestCase):
 
 	def _readers(self, **kwargs):
 		return _Readers(
-			[_person("RES-1", label="Jesse Pinkman", employee="EMP-1")],
+			[_person("RES-1", label="Jett Pinkman", employee="EMP-1")],
 			tasks=[
 				_task("T-O", start=MON, expected_time=2, project="PRJ-O", subject="Install pump"),
 				_task(
@@ -2048,7 +2048,7 @@ class TestGetRoute(unittest.TestCase):
 	def test_the_day_as_a_drive(self):
 		with self._readers():
 			got = api.get_route("RES-1", "2026-10-12")
-		self.assertEqual((got["resource"], got["label"], got["date"]), ("RES-1", "Jesse Pinkman", "2026-10-12"))
+		self.assertEqual((got["resource"], got["label"], got["date"]), ("RES-1", "Jett Pinkman", "2026-10-12"))
 		self.assertEqual(
 			got["start"],
 			{"label": "Shop", "address": "85 W 300 S, Bountiful, UT 84010", "lat": SHOP[0], "lng": SHOP[1]},
@@ -2144,7 +2144,7 @@ class TestGetRoute(unittest.TestCase):
 
 	def test_a_projected_visits_stop_says_so(self):
 		# Its ref is its contract: "Open visit" must open the contract, never a record named after it.
-		person = {"name": "RES-1", "label": "Austin Healey"}
+		person = {"name": "RES-1", "label": "Avery Hayes"}
 		projected = {"kind": "visit", "ref": "MNT-CON-1", "label": "Projected visit: Highlands", "hours": 2, "projected": {"contract": "MNT-CON-1"}}
 		stored = {"kind": "visit", "ref": "SMR-1", "label": "Highlands", "hours": 2}
 		unrouted = api.route_payload(person, MON, {"bookings": [projected, stored]}, None, {}, {}, {}, {}, None)
@@ -2181,7 +2181,7 @@ class TestSuggestDates(unittest.TestCase):
 
 	def _readers(self, points):
 		return _Readers(
-			[_person("RES-1", label="Jesse Pinkman"), _person("RES-2", label="Korben Dallas")],
+			[_person("RES-1", label="Jett Pinkman"), _person("RES-2", label="Kurt Dallas")],
 			tasks=[_task("T-H", start=TUE, expected_time=2, project="PRJ-H")],
 			crew_rows={"T-H": [{"resource": "RES-1"}]},
 			points=points,
@@ -2194,10 +2194,10 @@ class TestSuggestDates(unittest.TestCase):
 		self.assertEqual((got["task"], got["subject"], got["hours_needed"], got["note"]), ("T-NEW", "Replace lights", 4.0, None))
 		self.assertEqual(got["site"], {"lat": NEAR_HIGHLANDS[0], "lng": NEAR_HIGHLANDS[1], "label": "Highlands East"})
 		best = got["suggestions"][0]
-		self.assertEqual((best["date"], best["resource"], best["label"]), ("2026-10-13", "RES-1", "Jesse Pinkman"))
+		self.assertEqual((best["date"], best["resource"], best["label"]), ("2026-10-13", "RES-1", "Jett Pinkman"))
 		self.assertEqual(best["nearby"], [{"ref": "T-H", "label": "Highlands", "km": 2.4}])
 		self.assertLess(best["added_minutes"], 15)
-		self.assertTrue(best["reason"].startswith("Jesse is already at Highlands that day (1.5 mi away): +"))
+		self.assertTrue(best["reason"].startswith("Jett is already at Highlands that day (1.5 mi away): +"))
 		self.assertEqual(best["source"], "estimate")
 		# Everyone else has an empty day: a round trip from the shop, same score, by date then name.
 		rest = got["suggestions"][1:]
@@ -2205,7 +2205,7 @@ class TestSuggestDates(unittest.TestCase):
 			[(s["date"], s["resource"]) for s in rest],
 			[("2026-10-12", "RES-1"), ("2026-10-12", "RES-2"), ("2026-10-13", "RES-2"), ("2026-10-14", "RES-1"), ("2026-10-14", "RES-2")],
 		)
-		self.assertTrue(rest[0]["reason"].startswith("Nobody is near; Jesse's day is empty: +"))
+		self.assertTrue(rest[0]["reason"].startswith("Nobody is near; Jett's day is empty: +"))
 		self.assertTrue(all(s["score"] > best["score"] for s in rest))
 		self.assertEqual(
 			set(best),
@@ -2220,8 +2220,8 @@ class TestSuggestDates(unittest.TestCase):
 		first = got["suggestions"][0]
 		self.assertEqual((first["added_minutes"], first["source"], first["score"]), (None, None, 0.0))
 		self.assertEqual(first["free_hours"], 8.0)
-		self.assertEqual(first["reason"], "Jesse has 8h free.")
-		# Jesse's Tuesday (2h booked plus the drive) has the least free time, so it comes last.
+		self.assertEqual(first["reason"], "Jett has 8h free.")
+		# Jett's Tuesday (2h booked plus the drive) has the least free time, so it comes last.
 		self.assertEqual((got["suggestions"][-1]["resource"], got["suggestions"][-1]["date"]), ("RES-1", "2026-10-13"))
 
 	def test_the_past_is_never_suggested_and_the_window_is_capped(self):
@@ -2311,7 +2311,7 @@ class TestTentativeEngine(unittest.TestCase):
 			self.assertEqual(engine._preview(moved, crew)[1], {"RES-1": 4.0})  # its card still shows hours
 			self.assertEqual(
 				engine.preview_conflicts(dict(moved, custom_tentative=0), crew),
-				{"Austin Healey": ["2026-10-12: Over by 2h"]},
+				{"Avery Hayes": ["2026-10-12: Over by 2h"]},
 			)
 
 	def test_pencilled_work_is_not_driven_to(self):
@@ -2339,7 +2339,7 @@ class TestTentativeEngine(unittest.TestCase):
 					(dict(second, exp_start_date=MON, custom_tentative=1), crew),
 				]
 			)
-		self.assertEqual(got, {"Austin Healey": ["2026-10-12: Over by 2h"]})
+		self.assertEqual(got, {"Avery Hayes": ["2026-10-12: Over by 2h"]})
 		self.assertEqual(pencilled, {})  # the pencil is soft, so the firm one fits
 		self.assertEqual(engine.preview_batch([]), {})
 
@@ -2498,7 +2498,7 @@ MODIFIED = "2026-10-08 09:00:00"
 def _tdoc(name, start, end=None, **values):
 	doc = _Task3A(_task(name, start=start, end=end, **values))
 	doc["doctype"] = "Task"
-	doc.setdefault("custom_crew", [_Doc(resource="RES-1", resource_name="Austin Healey", hours=0, is_lead=1)])
+	doc.setdefault("custom_crew", [_Doc(resource="RES-1", resource_name="Avery Hayes", hours=0, is_lead=1)])
 	doc.setdefault("custom_required_credentials", [])
 	doc.setdefault("depends_on", [])
 	frappe.docs[("Task", name)] = doc
@@ -2514,8 +2514,8 @@ class _Phase3AWrites(unittest.TestCase):
 		frappe.db.savepoint = lambda name: frappe.savepoints.append(("savepoint", name))
 		frappe.db.rollback = lambda save_point=None: frappe.savepoints.append(("rollback", save_point))
 		frappe.tables["Planner Resource"] = [
-			{"name": "RES-1", "resource_name": "Austin Healey", "user": "austin@example.com", "is_active": 1},
-			{"name": "RES-2", "resource_name": "Lisa", "user": "lisa@example.com", "is_active": 1},
+			{"name": "RES-1", "resource_name": "Avery Hayes", "user": "avery@example.com", "is_active": 1},
+			{"name": "RES-2", "resource_name": "Lena", "user": "lena@example.com", "is_active": 1},
 		]
 		frappe.values[("Project", "PRJ-1", "project_name")] = "Vegas Water Wall"
 		# ERPNext's dependency table as (task that depends, the task it depends on) pairs, and the
@@ -2564,9 +2564,9 @@ class _Phase3AWrites(unittest.TestCase):
 class TestTentativeWrites(_Phase3AWrites):
 	def test_firming_up_a_pencil_is_checked_like_any_change(self):
 		_tdoc("TASK-1", "2026-10-12 08:00:00", "2026-10-14 17:00:00", expected_time=12, custom_tentative=1)
-		self.conflicts[MON] = {"Austin Healey": ["2026-10-12: Over by 2h"]}
+		self.conflicts[MON] = {"Avery Hayes": ["2026-10-12: Over by 2h"]}
 		result = api.save_task("TASK-1", MODIFIED, tentative="false")
-		self.assertEqual(result, {"needs_reason": True, "conflicts": {"Austin Healey": ["2026-10-12: Over by 2h"]}})
+		self.assertEqual(result, {"needs_reason": True, "conflicts": {"Avery Hayes": ["2026-10-12: Over by 2h"]}})
 		self.assertEqual(frappe.saved, [])
 		result = api.save_task("TASK-1", MODIFIED, tentative=0, reason="Client confirmed")
 		self.assertEqual(frappe.saved[0]["custom_tentative"], 0)
@@ -2574,7 +2574,7 @@ class TestTentativeWrites(_Phase3AWrites):
 
 	def test_pencilling_needs_no_reason_and_unset_leaves_it_alone(self):
 		_tdoc("TASK-1", "2026-10-12 08:00:00", "2026-10-14 17:00:00", expected_time=12)
-		self.conflicts[MON] = {"Austin Healey": ["2026-10-12: Over by 2h"]}
+		self.conflicts[MON] = {"Avery Hayes": ["2026-10-12: Over by 2h"]}
 		result = api.save_task("TASK-1", MODIFIED, tentative="true")
 		self.assertEqual(frappe.saved[0]["custom_tentative"], 1)
 		self.assertTrue(result["card"]["tentative"])
@@ -2665,10 +2665,10 @@ class TestDependencyWrites(_Phase3AWrites):
 
 	def test_shift_successors_is_all_or_nothing(self):
 		self._chain()
-		self.batch = [{}, {"Lisa": ["2026-10-14: Over by 1h"]}]  # before, after
+		self.batch = [{}, {"Lena": ["2026-10-14: Over by 1h"]}]  # before, after
 		result = api.shift_successors("TASK-1", 2, MODIFIED)
 		self.assertTrue(result["needs_reason"])
-		self.assertEqual(result["conflicts"], {"Lisa": ["2026-10-14: Over by 1h"]})
+		self.assertEqual(result["conflicts"], {"Lena": ["2026-10-14: Over by 1h"]})
 		self.assertEqual(
 			[(m["task"], m["from"], m["to"], m["to_end"]) for m in result["moves"]],
 			[("TASK-2", "2026-10-12", "2026-10-14", "2026-10-15"), ("TASK-3", "2026-10-16", "2026-10-20", "2026-10-20")],
@@ -2679,7 +2679,7 @@ class TestDependencyWrites(_Phase3AWrites):
 
 	def test_shift_successors_saves_every_one_furthest_first(self):
 		self._chain()
-		self.batch = [{}, {"Lisa": ["2026-10-14: Over by 1h"]}]
+		self.batch = [{}, {"Lena": ["2026-10-14: Over by 1h"]}]
 		result = api.shift_successors("TASK-1", "2", MODIFIED, reason="Pump is late")
 		self.assertEqual([s["name"] for s in frappe.saved], ["TASK-3", "TASK-2"])
 		task3 = frappe.saved[0]
@@ -2753,7 +2753,7 @@ class TestBulkUpdate(_LiveSchedules):
 		)
 		self.assertEqual(frappe.local.message_log, [])  # no dialogs on top of the report
 		self.assertIn(("rollback", "planner_bulk_1"), frappe.savepoints)
-		self.assertEqual(result["warnings"], ["Austin Healey has approved time off."])
+		self.assertEqual(result["warnings"], ["Avery Hayes has approved time off."])
 		frappe.saved.clear()
 		frappe.failing, frappe.denied = set(), set()
 		api.bulk_update(["TASK-A"], "cancel")
@@ -2761,7 +2761,7 @@ class TestBulkUpdate(_LiveSchedules):
 
 	def test_reschedule_keeps_lengths_and_asks_once_for_a_reason(self):
 		self._three()
-		self.batch = [{"Austin Healey": ["2026-10-19: Over by 4h"]}]
+		self.batch = [{"Avery Hayes": ["2026-10-19: Over by 4h"]}]
 		result = api.bulk_update('["TASK-A", "TASK-B"]', "reschedule", date="2026-10-19")
 		self.assertTrue(result["needs_reason"])
 		self.assertEqual(
@@ -2770,7 +2770,7 @@ class TestBulkUpdate(_LiveSchedules):
 		)
 		self.assertEqual(frappe.saved, [])
 		self._three()
-		self.batch = [{"Austin Healey": ["2026-10-19: Over by 4h"]}]
+		self.batch = [{"Avery Hayes": ["2026-10-19: Over by 4h"]}]
 		result = api.bulk_update('["TASK-A", "TASK-B"]', "reschedule", date="2026-10-19", reason="Catch-up week")
 		self.assertEqual(
 			[(s["exp_start_date"], s["exp_end_date"]) for s in frappe.saved],
@@ -2817,7 +2817,7 @@ class TestCopyWeek(_LiveSchedules):
 			custom_locationaddress_of_task="ADDR-1",
 			color="#123456",
 			custom_crew=[
-				_Doc(resource="RES-1", resource_name="Austin Healey", hours=0, is_lead=1),
+				_Doc(resource="RES-1", resource_name="Avery Hayes", hours=0, is_lead=1),
 				_Doc(resource="RES-9", resource_name="Retired", hours=3, is_lead=0),
 			],
 			custom_required_credentials=[_Doc(credential_type="Forklift")],
@@ -2830,13 +2830,13 @@ class TestCopyWeek(_LiveSchedules):
 
 	def test_a_dry_run_previews_and_writes_nothing(self):
 		self._source()
-		self.batch = [{"Austin Healey": ["2026-10-19: Over by 2h"]}]
+		self.batch = [{"Avery Hayes": ["2026-10-19: Over by 2h"]}]
 		result = api.copy_week("2026-10-14", "2026-10-21", '["TASK-1", "TASK-OLD", "TASK-R"]')
 		self.assertEqual(
 			result["copies"],
 			[{"task": "TASK-1", "subject": "Subject TASK-1", "to_start": "2026-10-19", "to_end": "2026-10-21", "tentative": True}],
 		)
-		self.assertEqual(result["conflicts"], {"Austin Healey": ["2026-10-19: Over by 2h"]})
+		self.assertEqual(result["conflicts"], {"Avery Hayes": ["2026-10-19: Over by 2h"]})
 		self.assertEqual([s["task"] for s in result["skipped"]], ["TASK-OLD", "TASK-R"])
 		self.assertTrue(result["dry_run"])
 		self.assertEqual((result["week_start"], result["target_week_start"]), ("2026-10-11", "2026-10-18"))
@@ -2847,11 +2847,11 @@ class TestCopyWeek(_LiveSchedules):
 
 	def test_a_real_run_creates_new_tasks_and_needs_a_reason_over_a_conflict(self):
 		self._source()
-		self.batch = [{"Austin Healey": ["2026-10-19: Over by 2h"]}]
+		self.batch = [{"Avery Hayes": ["2026-10-19: Over by 2h"]}]
 		result = api.copy_week("2026-10-12", "2026-10-19", '["TASK-1"]', dry_run=0)
 		self.assertEqual(result["needs_reason"], True)
 		self.assertEqual(frappe.inserted, [])
-		self.batch = [{"Austin Healey": ["2026-10-19: Over by 2h"]}]
+		self.batch = [{"Avery Hayes": ["2026-10-19: Over by 2h"]}]
 		result = api.copy_week("2026-10-12", "2026-10-19", '["TASK-1"]', dry_run="0", reason="Same again")
 		(new,) = frappe.inserted
 		self.assertEqual(
@@ -2872,7 +2872,7 @@ class TestCopyWeek(_LiveSchedules):
 		self.assertEqual(new["description"], "<p>Pump set</p><p>Copied from TASK-1 on the Project Planner</p>")
 		self.assertEqual(
 			[(r["resource"], r["user"], r["hours"], r["is_lead"]) for r in new["custom_crew"]],
-			[("RES-1", "austin@example.com", 0.0, 1), ("RES-9", None, 3.0, 0)],  # inactive, but on the original
+			[("RES-1", "avery@example.com", 0.0, 1), ("RES-9", None, 3.0, 0)],  # inactive, but on the original
 		)
 		self.assertEqual(new["custom_required_credentials"], [{"credential_type": "Forklift"}])
 		self.assertEqual(
@@ -2915,7 +2915,7 @@ class TestPhase3AReads(unittest.TestCase):
 		_reset()
 
 	def test_cards_carry_dependencies_and_qualification_gaps(self):
-		austin = _person("RES-1", user="austin@example.com", employee="EMP-1")
+		avery = _person("RES-1", user="avery@example.com", employee="EMP-1")
 		frappe.tables["Task Required Credential"] = [
 			{"parent": "T-JOB", "credential_type": "Forklift"},
 			{"parent": "T-JOB", "credential_type": "Confined Space Entry"},
@@ -2926,7 +2926,7 @@ class TestPhase3AReads(unittest.TestCase):
 			{"employee": "EMP-1", "user": None, "credential_type": "Forklift", "status": "Valid", "expires_on": None}
 		]
 		with _Readers(
-			[austin],
+			[avery],
 			tasks=[_task("T-JOB", start=TUE, expected_time=4, custom_tentative=1)],
 			crew_rows={"T-JOB": [{"resource": "RES-1"}]},
 		):
@@ -2977,7 +2977,7 @@ class TestPhase3AReads(unittest.TestCase):
 		# Production's System Settings: first_day_of_the_week = Sunday (blank reads the same).
 		frappe.singles[("System Settings", "first_day_of_the_week")] = "Sunday"
 		with _Readers(
-			[_person(), _person("RES-2", label="Lisa")],
+			[_person(), _person("RES-2", label="Lena")],
 			patterns={"RES-2": [{"sunday": 8, "monday": 8}]},
 			tasks=[_task("T-SUN", start=D(2026, 10, 18), expected_time=6)],
 			crew_rows={"T-SUN": [{"resource": "RES-2"}]},
@@ -3043,11 +3043,11 @@ class TestPhase3AReads(unittest.TestCase):
 			_task("T-RENTAL", start=D(2026, 10, 1), custom_rental_booking="RB-1", project_title="Vegas"),
 			_task("T-3", start=D(2026, 10, 7), project="PRJ-2", project_title="Highlands"),
 		]
-		frappe.tables["Task Crew Member"] = [{"parent": "T-1", "resource": "RES-2", "resource_name": "Lisa", "hours": 0}]
-		frappe.tables["ToDo"] = [{"reference_name": "T-2", "allocated_to": "austin@example.com"}]
+		frappe.tables["Task Crew Member"] = [{"parent": "T-1", "resource": "RES-2", "resource_name": "Lena", "hours": 0}]
+		frappe.tables["ToDo"] = [{"reference_name": "T-2", "allocated_to": "avery@example.com"}]
 		frappe.tables["Planner Resource"] = [
-			{"name": "RES-1", "resource_name": "Austin Healey", "user": "austin@example.com"},
-			{"name": "RES-2", "resource_name": "Lisa", "user": "lisa@example.com"},
+			{"name": "RES-1", "resource_name": "Avery Hayes", "user": "avery@example.com"},
+			{"name": "RES-2", "resource_name": "Lena", "user": "lena@example.com"},
 		]
 		data = api.get_overdue()
 		self.assertEqual((data["today"], data["total"]), ("2026-10-08", 3))
@@ -3064,12 +3064,12 @@ class TestPhase3AReads(unittest.TestCase):
 				"status": "Open",
 				"start": "2026-09-28",
 				"end": "2026-10-01",
-				"crew": ["Lisa"],
+				"crew": ["Lena"],
 				"tentative": False,
 				"modified": "2026-10-08 09:00:00",
 			},
 		)
-		self.assertEqual(data["projects"][0]["tasks"][1]["crew"], ["Austin Healey"])  # from the assignment
+		self.assertEqual(data["projects"][0]["tasks"][1]["crew"], ["Avery Hayes"])  # from the assignment
 		sql = next(q[1] for q in frappe.queries if q[0] == "sql" and "< %(today)s" in q[1])
 		self.assertNotIn("t.project = %(project)s", sql)
 		api.get_overdue(project="PRJ-2", limit=9999)

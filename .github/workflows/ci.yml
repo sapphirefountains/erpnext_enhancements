@@ -1163,7 +1163,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_maintenance_visit_drafts -v
       # The Project Planner books people by the hour, and its free-hours figure is the only
       # thing standing between a PM and sending one technician to two sites at once. Wrong
-      # arithmetic here does not error: it reports Austin free on a Thursday he never works,
+      # arithmetic here does not error: it reports a technician free on a Thursday he never works,
       # books a no-estimate task as zero hours instead of a full day, or counts a rental
       # delivery as eight. Also pins the save contract: a conflict without a reason must come
       # back as needs_reason and never save. Bench-free, own frappe stub, own step.
@@ -2241,8 +2241,8 @@ jobs:
       # extension point): the name builder's punctuation held to item_naming_rules.check_name, the
       # code helper's families held to classify_code_family, only the guard's two findings shown as
       # refusals, Done after the core steps, and an Item that keeps opening in its form while
-      # Opportunity still opens on the guided page. Get the last one wrong and the Item form Parker
-      # and Clegg use every day is replaced overnight by a flow nobody reviewed. Pure node, no stub.
+      # Opportunity still opens on the guided page. Get the last one wrong and the Item form the purchasing agent
+      # and the project manager use every day is replaced overnight by a flow nobody reviewed. Pure node, no stub.
       - name: Guided Item flow page (bench-free, node)
         run: python -m unittest erpnext_enhancements.tests.test_guided_item -v
       # Form kit P8.1, the guided Item flow's endpoints (api/item_flow.py) and their pure rules
@@ -3573,7 +3573,7 @@ jobs:
       - name: HR availability (who can I send, and who cannot go)
         run: python -m unittest erpnext_enhancements.tests.test_hr_availability -v
       # When a visit goes to Pending Review, every answer on it is emailed to the review
-      # inbox (Lisa checks visits before billing) and a copy to the technician. Pins when
+      # inbox (the AP/AR lead checks visits before billing) and a copy to the technician. Pins when
       # it sends (only on the move INTO review), what it says (by the record's own rules:
       # a zero reading is "not recorded"), that it never raises (a digest that fails must
       # not stop a visit going for review), and the HTML a reader actually gets.
@@ -3649,7 +3649,7 @@ jobs:
       # never raised. Own step for its own frappe stub.
       - name: Hash-named visits renamed into the visit numbers
         run: python -m unittest erpnext_enhancements.tests.test_rename_hash_named_visits -v
-      # The customer's visit report (v1.597.0, Lisa's review of the first one): water features
+      # The customer's visit report (v1.597.0, the AP/AR lead's review of the first one): water features
       # by name, the contract with the visit's calendar year, a chart per reading over recent
       # visits, and the "fountain as we left it" photo inlined. Never raises: a part that fails
       # is logged and left out. Pillow is what Frappe v16 itself pins; installed here so the

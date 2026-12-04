@@ -645,8 +645,8 @@ class TestTheKaptureTrip(unittest.TestCase):
 
 	def test_the_day_tripper_needs_no_bed(self):
 		t = self.real_trip()
-		brian = t.travelers[2]
-		start, end = completeness.stay_window(t, brian)
+		blake = t.travelers[2]
+		start, end = completeness.stay_window(t, blake)
 		self.assertEqual((start, end), (date(2026, 9, 28), date(2026, 9, 28)))
 		gaps = checks(completeness.lodging_gaps(t), "lodging")
 		self.assertEqual([(g["employee"], g["nights"]) for g in gaps], [("EMP-L", ["2026-09-28"])])
@@ -682,12 +682,12 @@ class TestTheKaptureTrip(unittest.TestCase):
 
 	def test_the_guest_fills_the_last_gap_and_pays_nothing(self):
 		t = self.with_the_guest()
-		jesse, logan, korben = t.accommodations
-		self.assertEqual((jesse.cost, logan["cost"], korben.cost), (942.88, 0.0, 942.88))
-		self.assertEqual(logan["guest"], 1)
+		jett, liam, kurt = t.accommodations
+		self.assertEqual((jett.cost, liam["cost"], kurt.cost), (942.88, 0.0, 942.88))
+		self.assertEqual(liam["guest"], 1)
 		# His own night, so his itinerary does not have him checking in before he flies out.
-		self.assertEqual((logan["check_in_date"], logan["check_out_date"]), ("2026-09-28", "2026-09-29"))
-		self.assertEqual((jesse.check_in_date, jesse.check_out_date), ("2026-09-27", "2026-10-02"))
+		self.assertEqual((liam["check_in_date"], liam["check_out_date"]), ("2026-09-28", "2026-09-29"))
+		self.assertEqual((jett.check_in_date, jett.check_out_date), ("2026-09-27", "2026-10-02"))
 		# Changed on purpose twice with trip files (was: find_gaps == []). The checklist gained a
 		# fifth check, paperwork, and this trip has every confirmation number and no files, so
 		# each booking asks for its own: eight flights (one person each) and two rooms. Then Nik

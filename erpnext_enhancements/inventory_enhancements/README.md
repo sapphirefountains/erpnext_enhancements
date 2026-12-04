@@ -528,13 +528,13 @@ red once the guard is in force, amber before 1 October), and the rest as collaps
 created **inside the save's transaction, as the user** — no `ignore_permissions`, no
 `ignore_naming_guard` — with `is_stock_item = 1` (the site's Property Setter defaults it to 0) and an
 Item Default of **the bin it went into**, not `Stores - SF`. Item Manager is needed to create one;
-without it the page says to ask Purchasing (Shellyce and Lisa lack it). A concurrent retry blocks on
+without it the page says to ask Purchasing (a staff member and the AP/AR lead lack it). A concurrent retry blocks on
 the Item's primary key and gets a 409; the page keeps the reference (it does not retry by itself),
 so tapping Save again returns the first save.
 
 **The review.** Every line sets `needs_review`. Inventory Scanner Settings has two buttons: *Stock
 Scan Saves to Review* (every unreviewed Posted save without a PO) and *New Items From Store Runs*
-(`created_item = 1`, unreviewed, undone or not — the Item survives an Undo). Parker ticks *Reviewed*
+(`created_item = 1`, unreviewed, undone or not — the Item survives an Undo). The purchasing agent ticks *Reviewed*
 once the purchase and any Item are checked; nobody can review a store run they recorded
 (`StockScanLog._stamp_review`), and a reviewed line can no longer be undone from the page. The Monday
 naming digest keeps flagging any new Item that fails the naming rules. `recorded_late` marks a line
@@ -544,7 +544,7 @@ recorded the day after it was bought.
 2720): the picker shows the newer usable one and the KPI counts them as one store
 (`stock_scan_rules.store_key`); merging the records is Purchasing's call. When the person recording
 the first purchase of an Item with no Standard Buying price can write Item Price (the Purchase
-Master Manager role: Cedrik, James, Lisa, Logan, Nathan, Nikolas, Parker, Triton), ERPNext inserts a
+Master Manager role: an office contractor, the CEO, the AP/AR lead, the electrical designer, the junior designer, Nikolas, the purchasing agent, Triton), ERPNext inserts a
 Standard Buying price at the store's retail rate (`auto_insert_price_list_rate_if_missing` is on),
 and Standard Buying is company-wide, so it pre-fills every later PO line for that item from any
 supplier. Submitting a receipt also updates the Item's `last_purchase_rate`.
@@ -744,7 +744,7 @@ safe twice.
 ### The Project Shelf (v1.817.0)
 
 The owner's decision of 2026-11-12: "everything is received for Project Shelf by default but
-Parker can then change what location the item is going to", "everything but overhead items should
+the purchasing agent can then change what location the item is going to", "everything but overhead items should
 default to Project Shelf", and "when it hits the project shelf it should be removed from QTY in
 inventory". Every judgement is in `project_shelf_rules.py` (no Frappe, tested bench-free);
 `project_shelf.py` reads the database.
@@ -1038,7 +1038,7 @@ the table (`inventory_report_rules.shelf_over`); and what counts took off a job 
 
 In the week of 2026-11-23 the shop built bays for the shelf: two groups, `Project Shelf 1` and
 `Project Shelf 2`, with four bays each (`PS1-Bay 1` .. `PS2-Bay 4`), and counted the old
-`Project Shelf - SF` down to zero to recount the parts into the bays. Parker asked for the bays to
+`Project Shelf - SF` down to zero to recount the parts into the bays. The purchasing agent asked for the bays to
 carry the Project Shelf tag (ER-2026-1360793, TASK-2026-03331).
 
 **What makes a location part of the shelf.** The warehouse the setting names (still where a job's
@@ -1243,7 +1243,7 @@ rule each, 83 on `Inventory Room - SF`, 33 on a bin).
 
 ### The Reorder Board (v1.730.0)
 
-ER-2026-1323810, Parker Bailey, approved by Nik 2026-10-22: instead of ERPNext raising a Material
+ER-2026-1323810, the purchasing agent, approved by Nik 2026-10-22: instead of ERPNext raising a Material
 Request on its own whenever an item reaches its reorder point, tell the buyers, list what is below,
 and let them choose what to request; then follow each request to the receipt. Tasks
 TASK-2026-02922 to -02926.

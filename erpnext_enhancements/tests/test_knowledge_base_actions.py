@@ -15,8 +15,8 @@ on top of it.** What it pins:
 
 * **Every endpoint** is whitelisted with its method (POST, and GET for ``review_diff``) and checks,
   in order, a KB role, the document's permission, and the rules, before it writes.
-* **The whole person test** of WI-080 (Parker drafts with a picture and submits; the approvers get
-  ToDos; Parker, Administrator and a token are refused; James requests changes, edits, and is then
+* **The whole person test** of WI-080 (Piper drafts with a picture and submits; the approvers get
+  ToDos; Piper, Administrator and a token are refused; Jared requests changes, edits, and is then
   refused as a contributor; Nik approves from a browser) through the endpoints.
 * **The publish transaction's steps, in order**: the article number under ``FOR UPDATE`` with the
   ``%`` inside the bound parameter; the article written from the stored version under
@@ -79,9 +79,9 @@ if str(REPO_ROOT) not in sys.path:
 
 ARTICLE = "Knowledge Article"
 VERSION = "Knowledge Article Version"
-AUTHOR = "parker@example.com"
-APPROVER = "james@example.com"
-SECOND = "lisa@example.com"
+AUTHOR = "piper@example.com"
+APPROVER = "jared@example.com"
+SECOND = "lena@example.com"
 NIK = "nik@example.com"
 TECH = "tech@example.com"
 
@@ -1152,31 +1152,31 @@ class TestEndpointsAreWhitelistedByMethod(Base):
 class TestThePersonTest(Base):
 	"""WI-080 acceptance, "Person test", steps 1-5, through the endpoints."""
 
-	def test_parker_drafts_james_sends_back_nik_publishes(self):
+	def test_piper_drafts_jared_sends_back_nik_publishes(self):
 		name = draft()
 		self.assertEqual(version(name)["contributors"], AUTHOR)
 
-		# 1-2. Parker submits; every KB Approver who may approve gets a ToDo, Parker none.
+		# 1-2. Piper submits; every KB Approver who may approve gets a ToDo, Piper none.
 		out = request(api.submit_for_review, name, user=AUTHOR)
 		self.assertEqual(out["review_state"], "In Review")
 		self.assertEqual(sorted(p["user"] for p in out["notified"]), [APPROVER, SECOND, NIK])
 		self.assertEqual(open_todos(name), [APPROVER, SECOND, NIK])
 		self.assertEqual(version(name)["submitted_by"], AUTHOR)
 
-		# 3. Parker's own approval, and Administrator's, are refused, naming the rule.
+		# 3. Piper's own approval, and Administrator's, are refused, naming the rule.
 		message = refused(self, api.approve_and_publish, name, opened(name), user=AUTHOR)
 		self.assertIn("only a KB Approver can approve a version", message)
 		message = refused(self, api.approve_and_publish, name, opened(name), user="Administrator")
 		self.assertIn("Administrator is a shared account, not a person", message)
 		self.assertIn("a named KB Approver must approve it", message)
 
-		# 4. James requests changes; review ToDos close; Parker gets one; the note stays on the version.
+		# 4. Jared requests changes; review ToDos close; Piper gets one; the note stays on the version.
 		request(api.request_changes, name, "Fix step 2. " + SENTINELS["review_note"], user=APPROVER)
 		self.assertEqual(version(name)["review_state"], "Draft")
 		self.assertEqual(version(name)["reviewer"], APPROVER)
 		self.assertIn(SENTINELS["review_note"], version(name)["review_note"])
 		self.assertEqual(open_todos(name), [AUTHOR])
-		# James edits one word, and Parker resubmits: James is now a contributor, so not asked.
+		# Jared edits one word, and Piper resubmits: Jared is now a contributor, so not asked.
 		edit(name, APPROVER, body=BODY.replace("Scan the slip.", "Scan the packing slip."))
 		self.assertEqual(version(name)["contributors"], f"{AUTHOR}\n{APPROVER}")
 		out = request(api.submit_for_review, name, user=AUTHOR)
@@ -1963,7 +1963,7 @@ class TestReviewToDos(Base):
 	def test_raised_for_every_eligible_approver_only(self):
 		name = draft(ai_requested_by=SECOND)
 		request(api.submit_for_review, name, user=APPROVER)
-		# Parker created it, James submitted it, Lisa asked an AI; disabled and portal users and
+		# Piper created it, Jared submitted it, Lena asked an AI; disabled and portal users and
 		# Administrator are never asked.
 		self.assertEqual(open_todos(name), [NIK])
 
@@ -1992,7 +1992,7 @@ class TestReviewToDos(Base):
 		self.assertEqual(sorted(p["user"] for p in out["notified"]), [APPROVER, NIK])
 		self.assertEqual(open_todos(name), [APPROVER, NIK])
 		self.assertEqual(frappe_module().local.message_log, [])
-		self.assertTrue(any("raise a review to-do for lisa" in (m or "") for _t, m in logged()))
+		self.assertTrue(any("raise a review to-do for lena" in (m or "") for _t, m in logged()))
 
 	def test_a_todo_failure_stays_logged_when_a_later_step_refuses(self):
 		"""v1.556.1: the to-do log is deferred, so the rollback of a later refusal in the same action
@@ -2000,12 +2000,12 @@ class TestReviewToDos(Base):
 
 		def action():
 			notify._quietly(
-				lambda: frappe_module().throw("ToDo broke"), what="raise a review to-do for lisa on KBV-00001"
+				lambda: frappe_module().throw("ToDo broke"), what="raise a review to-do for lena on KBV-00001"
 			)
 			frappe_module().throw("a later step refused")
 
 		refused(self, action)
-		self.assertTrue(any("raise a review to-do for lisa" in (m or "") for _t, m in logged()))
+		self.assertTrue(any("raise a review to-do for lena" in (m or "") for _t, m in logged()))
 
 	def test_a_deadlock_inside_a_todo_write_is_not_swallowed(self):
 		name = draft()
@@ -3294,7 +3294,7 @@ AI_SENTINELS = {
 	"body": "SENTINEL-" + "AI-BODY-4b1d",
 	"change_note": "SENTINEL-" + "AI-NOTE-4b1d",
 }
-REFUSED_ONLY = "Only James Example, who asked for this draft, can confirm it. Nothing was written."
+REFUSED_ONLY = "Only Jared Example, who asked for this draft, can confirm it. Nothing was written."
 
 
 def ai_args(**changes):
@@ -3629,7 +3629,7 @@ class AiDraftTest(Base):
 			(result["submitted"], result["review_state"], result["reviewers_asked"]), (True, "In Review", 2)
 		)
 		self.assertEqual(result["next_step"], ai_draft.NEXT_STEP_IN_REVIEW)
-		self.assertNoText(json.dumps(result), AI_TITLE, SECOND, NIK, "Lisa", "Example")
+		self.assertNoText(json.dumps(result), AI_TITLE, SECOND, NIK, "Lena", "Example")
 
 		# The requester cannot approve it, and the refusal says why.
 		message = refused(self, api.approve_and_publish, version_name, opened(version_name), user=APPROVER)
@@ -3714,7 +3714,7 @@ class AiDraftTest(Base):
 					submitted(opened_version)
 				out = queue(ai_args(kb_number=number))
 				self.assertIn(
-					f"{number} already has an open version ({opened_version}, {state}), started by Parker Example; "
+					f"{number} already has an open version ({opened_version}, {state}), started by Piper Example; "
 					f"finish or discard it in the Desk, then ask again: {url}",
 					out["error"],
 				)
@@ -4738,7 +4738,7 @@ async function submitCase(outcome, dirty) {
 	out.intro = {
 		blocked: intro({}, { submit_blockers: ["it has no kind"] }, "Draft"),
 		noted: intro(
-			{ review_note: "Fix step 2", reviewer: "james@example.com" },
+			{ review_note: "Fix step 2", reviewer: "jared@example.com" },
 			{ submit_blockers: ["it has no kind", "it has no text"] },
 			"Draft"
 		),
@@ -4817,7 +4817,7 @@ class TestTheVersionFormScript(unittest.TestCase):
 		self.assertEqual(
 			noted["text"].split("<br>"),
 			[
-				"Last review note, from james@example.com: Fix step 2",
+				"Last review note, from jared@example.com: Fix step 2",
 				"Before it can be submitted for review: it has no kind; it has no text.",
 			],
 		)

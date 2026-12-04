@@ -322,7 +322,7 @@ def _install_frappe_stub():
 		return wrap(dargs[0]) if dargs and callable(dargs[0]) else wrap
 
 	frappe.whitelist = whitelist
-	frappe.session = types.SimpleNamespace(user="parker@example.com")
+	frappe.session = types.SimpleNamespace(user="piper@example.com")
 	STATE = {}
 	frappe.get_roles = lambda user=None: list(STATE["roles"])
 

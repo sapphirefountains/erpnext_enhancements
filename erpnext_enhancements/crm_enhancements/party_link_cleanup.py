@@ -47,8 +47,7 @@ details up onto the Projects it is primary contact of: no detail changes, and a 
 not cascade into Project saves.
 
 Values are compared in Python: MariaDB's collation is case-insensitive and ignores trailing spaces,
-Python's comparison does neither. Nathan Brooks' Harwood row has two audited names, because James
-Harris's Unlink on 2026-10-06 rebuilt his rows under new names (prod has the new one, a mirror
+Python's comparison does neither. Nathan Brooks' Harwood row has two audited names, because the CEO's Unlink on 2026-10-06 rebuilt his rows under new names (prod has the new one, a mirror
 restored before then the old one).
 
 Run it (dry run first, always; the mirror before production)::
@@ -78,7 +77,7 @@ WRONG_LINKS = (
 		"remove": (
 			("Customer", "Harwoo", ("odncm9k2ie", "359vd90rli")),
 			# Removed by hand on prod 2026-10-06 10:35; still present on a mirror restored earlier.
-			# Draft quotation SAL-QTN-2026-01918 names Nathan as Layton's contact: on such a mirror
+			# Draft quotation SAL-QTN-2026-01918 names the junior designer as Layton's contact: on such a mirror
 			# the quotation then fails validate_party_contact until the office repoints it.
 			("Customer", "Layton Construction Company", ("359idf5ch7",)),
 		),

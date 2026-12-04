@@ -1540,8 +1540,8 @@ test("Project Planner: a refusal from the server is a panel, not frappe's red di
 
 test("Project Planner: Utilization's table keeps every column and flags Planned % only", async () => {
 	const rows = [
-		{ resource: "R1", label: "Austin", group: "Field", period: "Week of Sep 28", capacity: 24, booked: 24.1, actual: 30, utilization: 100.4, actual_pct: 125 },
-		{ resource: "R1", label: "Austin", group: "Field", period: "Week of Oct 5", capacity: 40, booked: 10, actual: 8, utilization: 25, actual_pct: 20 },
+		{ resource: "R1", label: "Avery", group: "Field", period: "Week of Sep 28", capacity: 24, booked: 24.1, actual: 30, utilization: 100.4, actual_pct: 125 },
+		{ resource: "R1", label: "Avery", group: "Field", period: "Week of Oct 5", capacity: 40, booked: 10, actual: 8, utilization: 25, actual_pct: 20 },
 	];
 	const page = utilizationPage(() => Promise.resolve({ result: rows }));
 	await page.pp.load_utilization(0);
@@ -1952,7 +1952,7 @@ test("Project Planner: the whole crew board draws a bar of days along the person
 	ctx.moment = richMoment;
 	pp.range_days = () => week;
 	pp.today = () => "2026-10-14";
-	pp.resources = () => [{ name: "R1", label: "Austin", group: "Field" }];
+	pp.resources = () => [{ name: "R1", label: "Avery", group: "Field" }];
 	pp.resource_color = () => "#123456";
 	pp.avail_state = () => ({ cls: "pp-green", text: "Full", ratio: 1, soft: 0, soft_ratio: 0 });
 	pp.day_tip = () => "";
@@ -2049,7 +2049,7 @@ function capacityPage(report) {
 			return Promise.resolve({
 				message: {
 					weeks: [week("2026-10-11"), week("2026-10-18")],
-					resources: [{ name: "R1", label: "Austin", group: "Field" }],
+					resources: [{ name: "R1", label: "Avery", group: "Field" }],
 					cells: {
 						R1: {
 							"2026-10-11": { capacity: 40, booked: 44, soft_booked: 0, over_days: 1, off_days: 0, level: "red" },
@@ -2065,7 +2065,7 @@ function capacityPage(report) {
 }
 
 test("Project Planner: Capacity loads the heatmap and the Utilization table together, each into its own box", async () => {
-	const rows = [{ resource: "R1", label: "Austin", group: "Field", period: "Week of Oct 11", capacity: 40, booked: 44, actual: 30, utilization: 110, actual_pct: 75 }];
+	const rows = [{ resource: "R1", label: "Avery", group: "Field", period: "Week of Oct 11", capacity: 40, booked: 44, actual: 30, utilization: 110, actual_pct: 75 }];
 	const env = capacityPage(() => Promise.resolve({ result: rows }));
 	env.ctx.moment = richMoment;
 	const { pp, asked } = env;
@@ -2228,8 +2228,8 @@ function miniMoment(value) {
 }
 
 // The week of Sun Oct 18 to Sat Oct 24 2026 on a Maintenance Planner with two technicians and their project
-// work: Austin is booked 8h Monday (a task and travel), has 3h free Tuesday and is off Thursday and Friday;
-// Korben has a rental crew task all of Monday.
+// work: Avery is booked 8h Monday (a task and travel), has 3h free Tuesday and is off Thursday and Friday;
+// Kurt has a rental crew task all of Monday.
 function simplifyPage(extra) {
 	const env = maintenancePlanner();
 	const { mp, $ } = env;
@@ -2237,7 +2237,7 @@ function simplifyPage(extra) {
 	delete mp.booking_cards;
 	const day = (capacity, booked, items) => ({ capacity, booked, free: Math.max(0, capacity - booked), items: items || [], blocks: [] });
 	const bookings = {
-		"austin@x.com": {
+		"avery@x.com": {
 			"2026-10-18": day(0, 0),
 			"2026-10-19": day(8, 8, [
 				{ kind: "task", ref: "TASK-1", label: "Underground rough-in", project: "Riverwalk Plaza", hours: 6 },
@@ -2249,14 +2249,14 @@ function simplifyPage(extra) {
 			"2026-10-23": day(0, 0),
 			"2026-10-24": day(0, 0),
 		},
-		"korben@x.com": {
+		"kurt@x.com": {
 			"2026-10-19": day(8, 8, [{ kind: "rental", ref: "TASK-3", label: "Rental crew", hours: 8 }]),
 			"2026-10-20": day(8, 0),
 		},
 	};
 	const technicians = [
-		{ user: "austin@x.com", name: "Austin Healey", enabled: true, resource: "R-A", group: "Field" },
-		{ user: "korben@x.com", name: "Korben Dallas", enabled: true, resource: "R-K", group: "Field" },
+		{ user: "avery@x.com", name: "Avery Hayes", enabled: true, resource: "R-A", group: "Field" },
+		{ user: "kurt@x.com", name: "Kurt Dallas", enabled: true, resource: "R-K", group: "Field" },
 	];
 	Object.assign(mp, {
 		view: "week",
@@ -2265,8 +2265,8 @@ function simplifyPage(extra) {
 		show_project_work: true,
 		show_project_cards: false,
 		panel_open: false,
-		tech_names: { "austin@x.com": "Austin Healey", "korben@x.com": "Korben Dallas" },
-		tech_by_user: { "austin@x.com": technicians[0], "korben@x.com": technicians[1] },
+		tech_names: { "avery@x.com": "Avery Hayes", "kurt@x.com": "Kurt Dallas" },
+		tech_by_user: { "avery@x.com": technicians[0], "kurt@x.com": technicians[1] },
 		by_key: {},
 		day_cards: {},
 		$panel: $("<div></div>").appendTo(env.doc.body),
@@ -2285,12 +2285,12 @@ const strips = (html) => (html.match(/class="mp-busy[ "]/g) || []).length;
 
 test("Maintenance Planner: project work is a busy strip by default, cards when asked, and nothing when off", () => {
 	const { mp } = simplifyPage();
-	const booking = { kind: "booking", technician: "austin@x.com" };
+	const booking = { kind: "booking", technician: "avery@x.com" };
 	check("the default is the strip", [mp.project_work_mode(), mp.show_project_cards], ["strip", false]);
 	check("a strip day: no booking is a card", mp.visible(booking), false);
 	mp.show_project_cards = true;
 	check("cards: the booking is a card again", [mp.project_work_mode(), mp.visible(booking)], ["cards", true]);
-	mp.technician = "korben@x.com";
+	mp.technician = "kurt@x.com";
 	check("and a filter on another technician hides it", mp.visible(booking), false);
 	mp.technician = "__none__";
 	check("Unassigned has no project work", mp.visible(booking), false);
@@ -2302,15 +2302,15 @@ test("Maintenance Planner: project work is a busy strip by default, cards when a
 test("Maintenance Planner: a day's strips, one a technician, in the technicians' order", () => {
 	const { mp } = simplifyPage();
 	const html = mp.p10_day_strips_html("2026-10-19");
-	check("two strips, Austin's first", [strips(html), html.indexOf("Austin") < html.indexOf("Korben")], [2, true]);
+	check("two strips, Avery's first", [strips(html), html.indexOf("Avery") < html.indexOf("Kurt")], [2, true]);
 	check("the words: hours, and the kind when there is only one", [html.includes("Project: 8h"), html.includes("Rental: 8h")], [true, true]);
-	check("with All technicians each strip names the person", [html.includes('class="mp-busy-name">Austin<'), html.includes('class="mp-busy-name">Korben<')], [true, true]);
-	check("a strip is a button to the person's week: role, focus, the person and the day", [html.includes('role="button" tabindex="0"'), html.includes('data-busy-user="austin@x.com"'), html.includes('data-busy-date="2026-10-19"')], [true, true, true]);
-	check("it lights up with the person's name", html.includes('data-pk-persons="austin%40x.com"'), true);
+	check("with All technicians each strip names the person", [html.includes('class="mp-busy-name">Avery<'), html.includes('class="mp-busy-name">Kurt<')], [true, true]);
+	check("a strip is a button to the person's week: role, focus, the person and the day", [html.includes('role="button" tabindex="0"'), html.includes('data-busy-user="avery@x.com"'), html.includes('data-busy-date="2026-10-19"')], [true, true, true]);
+	check("it lights up with the person's name", html.includes('data-pk-persons="avery%40x.com"'), true);
 	check("hover lists the tasks", [html.includes("• Underground rough-in (Project, 6h, Riverwalk Plaza)"), html.includes("• Travel: Kapture Events (Travel, 2h)")], [true, true]);
-	mp.technician = "austin@x.com";
+	mp.technician = "avery@x.com";
 	const one = mp.p10_day_strips_html("2026-10-19");
-	check("a picked technician: their strip only, and no name (the column says who)", [strips(one), one.includes("mp-busy-name"), one.includes("Korben")], [1, false, false]);
+	check("a picked technician: their strip only, and no name (the column says who)", [strips(one), one.includes("mp-busy-name"), one.includes("Kurt")], [1, false, false]);
 	check("a day without project work has none", mp.p10_day_strips_html("2026-10-21"), "");
 	mp.technician = "__none__";
 	check("Unassigned has none", mp.p10_day_strips_html("2026-10-19"), "");
@@ -2334,7 +2334,7 @@ test("Maintenance Planner: a strip escapes what people typed, and pencilled hour
 	check("no hours at all counts the items", text([{ kind: "task" }, { kind: "task" }]), "Project: 2 items");
 	check("and says what they are when mixed", text([{ kind: "task" }, { kind: "travel" }]), "Project + Travel: 2 items");
 	const pencil = simplifyPage({ show_project_cards: false });
-	pencil.mp.data.bookings["austin@x.com"]["2026-10-20"].items = [{ kind: "task", ref: "T", label: "Soft", hours: 4, tentative: true }];
+	pencil.mp.data.bookings["avery@x.com"]["2026-10-20"].items = [{ kind: "task", ref: "T", label: "Soft", hours: 4, tentative: true }];
 	const soft = pencil.mp.p10_day_strips_html("2026-10-20");
 	check("an all-pencil strip is hatched", soft.includes('class="mp-busy mp-busy-pencil"'), true);
 	check("and the tooltip says pencil", soft.includes("pencil)"), true);
@@ -2350,11 +2350,11 @@ test("Maintenance Planner: a click on a strip opens the person's week, the day s
 	mp.init_p10();
 	const strip = doc.createElement("div");
 	strip.className = "mp-busy";
-	strip.setAttribute("data-busy-user", "austin@x.com");
+	strip.setAttribute("data-busy-user", "avery@x.com");
 	strip.setAttribute("data-busy-date", "2026-10-19");
 	mp.$body[0].appendChild(strip);
 	strip.click();
-	check("a click", opened, [["austin@x.com", "2026-10-19"]]);
+	check("a click", opened, [["avery@x.com", "2026-10-19"]]);
 	const enter = key(strip, "Enter");
 	check("Enter does the same and is not left to the browser", [opened.length, enter.defaultPrevented], [2, true]);
 	key(strip, "a");
@@ -2386,7 +2386,7 @@ test("Maintenance Planner: the calendar draws strips in the days, cards in cards
 	check("the week's bookings are cards in the data either way", cards.filter((card) => card.kind === "booking").length, 4);
 	mp.render_calendar(cards);
 	const monday = days().find(([ymd]) => ymd === "2026-10-19")[1];
-	check("strip mode: Monday has Austin's and Korben's strips and no booking cards", [strips(monday), monday.includes("<card bk|")], [2, false]);
+	check("strip mode: Monday has Avery's and Kurt's strips and no booking cards", [strips(monday), monday.includes("<card bk|")], [2, false]);
 	check("a day without project work has no strip", strips(days().find(([ymd]) => ymd === "2026-10-21")[1]), 0);
 	mp.show_project_cards = true;
 	mp.render_calendar(mp.all_cards());
@@ -2398,7 +2398,7 @@ test("Maintenance Planner: the calendar draws strips in the days, cards in cards
 	// Fountain Move cards are not bookings: a strip mode day still draws them.
 	mp.show_project_work = true;
 	mp.show_project_cards = false;
-	mp.data.moves = [{ key: "move|TASK-9", kind: "move", name: "TASK-9", date: "2026-10-19", technician: "austin@x.com", crew: [], site: "Move", movable: true, hours: 8 }];
+	mp.data.moves = [{ key: "move|TASK-9", kind: "move", name: "TASK-9", date: "2026-10-19", technician: "avery@x.com", crew: [], site: "Move", movable: true, hours: 8 }];
 	mp.render_calendar(mp.all_cards());
 	const withMove = days().find(([ymd]) => ymd === "2026-10-19")[1];
 	check("a Fountain Move card is still a card beside the strips", [withMove.includes("<card move|TASK-9>"), strips(withMove)], [true, 2]);
@@ -2417,7 +2417,7 @@ test("Maintenance Planner: the crew view puts the strip in the person's cell", (
 	check("strips in the cells with project work, none in the others", strips(html()), 3);
 	check("none of them names the person (the row does)", html().includes("mp-busy-name"), false);
 	check("and no booking card", html().includes("<card bk|"), false);
-	mp.technician = "korben@x.com";
+	mp.technician = "kurt@x.com";
 	mp.render_crew(mp.all_cards());
 	check("the crew view ignores the technician filter, as it always did", strips(html()), 3);
 	mp.technician = "";
@@ -2459,10 +2459,10 @@ test("Maintenance Planner: Resources available is one line for the week until it
 	const line = panel.querySelector(".mp-res-sum");
 	check("closed, the heading holds the summary", !!line, true);
 	check("it says which week, and keeps today's onward", line.innerHTML.includes("This week"), true);
-	check("Austin: 3h free Tuesday, off Thursday and Friday (the weekend is left out)", line.innerHTML.includes("3h free Tue · Off Thu–Fri"), true);
-	check("Korben: free 8h on Tuesday only, Monday fully booked", line.innerHTML.includes("8h free Tue"), true);
-	check("the names are the table's own chips, draggable and clickable", [line.innerHTML.includes('class="mp-person"'), line.innerHTML.includes('data-user="austin@x.com"')], [true, true]);
-	check("the title carries all of it", line.getAttribute("title").includes("Austin Healey: 3h free Tue · Off Thu–Fri"), true);
+	check("Avery: 3h free Tuesday, off Thursday and Friday (the weekend is left out)", line.innerHTML.includes("3h free Tue · Off Thu–Fri"), true);
+	check("Kurt: free 8h on Tuesday only, Monday fully booked", line.innerHTML.includes("8h free Tue"), true);
+	check("the names are the table's own chips, draggable and clickable", [line.innerHTML.includes('class="mp-person"'), line.innerHTML.includes('data-user="avery@x.com"')], [true, true]);
+	check("the title carries all of it", line.getAttribute("title").includes("Avery Hayes: 3h free Tue · Off Thu–Fri"), true);
 	check("closed, no table", panel.querySelector(".mp-res-grid"), null);
 	const toggle = panel.querySelector(".btn");
 	check("Show says it is closed", [toggle.textContent, toggle.getAttribute("aria-expanded")], ["Show", "false"]);
@@ -2477,10 +2477,10 @@ test("Maintenance Planner: Resources available is one line for the week until it
 	check("Hide says it is open", [open.querySelector(".btn").textContent, open.querySelector(".btn").getAttribute("aria-expanded")], ["Hide", "true"]);
 	// A picked technician: only theirs.
 	mp.panel_open = false;
-	mp.technician = "korben@x.com";
+	mp.technician = "kurt@x.com";
 	mp.render_panel();
-	const korben = mp.$panel.nodes[0].querySelector(".mp-res-sum").innerHTML;
-	check("a picked technician is the only one in the line", [korben.includes("Korben"), korben.includes("Austin")], [true, false]);
+	const kurt = mp.$panel.nodes[0].querySelector(".mp-res-sum").innerHTML;
+	check("a picked technician is the only one in the line", [kurt.includes("Kurt"), kurt.includes("Avery")], [true, false]);
 	// The crew view has no panel.
 	mp.view = "crew";
 	mp.render_panel();
@@ -2525,8 +2525,8 @@ test("Maintenance Planner: My day is the technician's way to Today on the Projec
 	const { mp, route, frappe, ctx } = simplifyPage();
 	const routed = [];
 	mp.p6a_route = (fn) => routed.push(fn) && fn();
-	frappe.session = { user: "austin@x.com" };
-	check("Austin is a technician with a Planner Resource: he has a day", mp.p10_has_day(), true);
+	frappe.session = { user: "avery@x.com" };
+	check("Avery is a technician with a Planner Resource: he has a day", mp.p10_has_day(), true);
 	check("it is in More > Tools", find(section(mp, "tools"), "My day") !== null, true);
 	mp.data.can_schedule = false;
 	find(section(mp, "tools"), "My day").on_click();
@@ -2542,16 +2542,16 @@ test("Maintenance Planner: My day is the technician's way to Today on the Projec
 	check("a scheduler does not (it is still in Tools)", bar.style.display, "none");
 	check("and still has it in Tools", find(section(mp, "tools"), "My day") !== null, true);
 	// Someone with no day of their own is offered nothing.
-	frappe.session = { user: "lisa@x.com" };
-	check("Lisa is not on the technician list: no day", [mp.p10_has_day(), find(section(mp, "tools"), "My day")], [false, null]);
+	frappe.session = { user: "lena@x.com" };
+	check("Lena is not on the technician list: no day", [mp.p10_has_day(), find(section(mp, "tools"), "My day")], [false, null]);
 	mp.data.can_schedule = false;
 	mp.p10_sync_myday();
 	check("and no bar link either", bar.style.display, "none");
 	route.set.length = 0;
 	mp.p10_open_today();
 	check("and the click does nothing", route.set, []);
-	frappe.session = { user: "austin@x.com" };
-	mp.tech_by_user["austin@x.com"].resource = "";
+	frappe.session = { user: "avery@x.com" };
+	mp.tech_by_user["avery@x.com"].resource = "";
 	check("a technician with no Planner Resource has no Today either", mp.p10_has_day(), false);
 	check("the link goes only to Today: never the Project Planner's landing", vm.runInContext("MP10.today_view", ctx), "today");
 });
@@ -2561,7 +2561,7 @@ test("Maintenance Planner: the help is one provider function, with the kinds, th
 	mp.p6c_legend_sections = () => [];
 	mp.p6d_legend_sections = () => [];
 	mp.p6a_tip_section = () => ({ title: "Tips", items: [] });
-	frappe.session = { user: "lisa@x.com" };
+	frappe.session = { user: "lena@x.com" };
 	const titles = () => mp.legend_sections().map((section) => section.title);
 	// P12's three sections (the views, moving a visit, Draft mode and Notify crew?) sit right after the tips.
 	check(
@@ -2570,7 +2570,7 @@ test("Maintenance Planner: the help is one provider function, with the kinds, th
 		["Tips", "The views", "Moving a visit", "Draft mode and Notify crew?", "Quick looks", "Visit cards", "Project work", "Resources available"]
 	);
 	check("no 'Your day' for someone with no day", titles().includes("Your day"), false);
-	frappe.session = { user: "austin@x.com" };
+	frappe.session = { user: "avery@x.com" };
 	check("a technician's help says what My day is", titles().includes("Your day"), true);
 	const strip = mp.legend_sections().find((s) => s.title === "Project work").items[0];
 	check("the strip's sample is the real strip class", strip.sample_html.includes('class="mp-busy mp-p10-sample"'), true);
@@ -2597,7 +2597,7 @@ test("Maintenance Planner: saved views carry the two new switches, and an old vi
 	check("applying a view sets them; a stored 'panel' is not read", [mp.show_project_cards, mp.panel_open], [true, true]);
 	mp.p6c_apply_state({ project_cards: false, resources: false }, { render: false });
 	check("and back", [mp.show_project_cards, mp.panel_open], [false, false]);
-	mp.p6c_apply_state({ technician: "austin@x.com" }, { render: false });
+	mp.p6c_apply_state({ technician: "avery@x.com" }, { render: false });
 	check("a view that says nothing about them leaves them as they are", [mp.show_project_cards, mp.panel_open], [false, false]);
 	// A view saved before P10 has no say about the two newer switches, so it still matches the screen.
 	mp.technician = "";
@@ -2622,12 +2622,12 @@ test("Maintenance Planner: the printed page shows the strips beside the visits, 
 	const { mp } = simplifyPage();
 	mp.p6c.highlight = null;
 	const day = mp.p10_print_items("2026-10-19", null);
-	check("a day: a line a technician, with the person in the second line", day.map((item) => [item.title, item.sub]), [["Project: 8h", "Austin Healey"], ["Rental: 8h", "Korben Dallas"]]);
+	check("a day: a line a technician, with the person in the second line", day.map((item) => [item.title, item.sub]), [["Project: 8h", "Avery Hayes"], ["Rental: 8h", "Kurt Dallas"]]);
 	check("plain: not dashed, no marks, not faded, not lit", [day[0].dashed, day[0].marks, day[0].faded, day[0].highlight], [false, [], false, false]);
-	mp.technician = "austin@x.com";
+	mp.technician = "avery@x.com";
 	check("a picked technician: theirs, without the name", mp.p10_print_items("2026-10-19", null).map((item) => [item.title, item.sub]), [["Project: 8h", ""]]);
 	mp.technician = "";
-	check("the crew sheet's cell is that person's", mp.p10_print_items("2026-10-19", "korben@x.com").map((item) => item.title), ["Rental: 8h"]);
+	check("the crew sheet's cell is that person's", mp.p10_print_items("2026-10-19", "kurt@x.com").map((item) => item.title), ["Rental: 8h"]);
 	mp.p6c.highlight = { key: "PRJ-1" };
 	check("with a site highlighted the strip is not faded: on screen the highlight fades cards, never the strip", mp.p10_print_items("2026-10-19", null).map((item) => item.faded), [false, false]);
 	check("the hint names the strip", mp.p10_hint_note().includes("thin grey strip"), true);
@@ -2644,22 +2644,22 @@ test("Maintenance Planner: a click on a strip in the month opens the week of the
 	mp.p6a = { kit: { peeks: { person: (opts) => (peeks.push(opts), { is_open: () => true }) }, drawer: {} } };
 	mp.p6d_person_actions = () => [];
 	mp.range = () => (mp.view === "month" ? { start: miniMoment("2026-09-27"), end: miniMoment("2026-11-07") } : { start: miniMoment("2026-10-18"), end: miniMoment("2026-10-24") });
-	mp.data.bookings["austin@x.com"]["2026-10-29"] = { capacity: 8, booked: 4, free: 4, items: [{ kind: "task", ref: "TASK-7", label: "Late October", hours: 4 }], blocks: [] };
+	mp.data.bookings["avery@x.com"]["2026-10-29"] = { capacity: 8, booked: 4, free: 4, items: [{ kind: "task", ref: "TASK-7", label: "Late October", hours: 4 }], blocks: [] };
 	mp.view = "month";
 	mp.anchor = "2026-10-01";
 	const strip = (ymd) => {
 		const el = doc.createElement("div");
-		el.setAttribute("data-busy-user", "austin@x.com");
+		el.setAttribute("data-busy-user", "avery@x.com");
 		el.setAttribute("data-busy-date", ymd);
 		return el;
 	};
 	mp.p10_open_busy(strip("2026-10-29"));
-	check("a strip on Thursday the 29th: the peek starts on that week's Sunday and selects the 29th", [peeks[0].start, peeks[0].selected, peeks[0].user], ["2026-10-25", "2026-10-29", "austin@x.com"]);
+	check("a strip on Thursday the 29th: the peek starts on that week's Sunday and selects the 29th", [peeks[0].start, peeks[0].selected, peeks[0].user], ["2026-10-25", "2026-10-29", "avery@x.com"]);
 	mp.p10_open_busy(strip("2026-10-20"));
 	check("a strip in today's week: today's week", [peeks[1].start, peeks[1].selected], ["2026-10-18", "2026-10-20"]);
 	mp.p10_open_busy(strip("2026-09-28"));
 	check("a strip in the month's leading days: its own week, in the month before", [peeks[2].start, peeks[2].selected], ["2026-09-27", "2026-09-28"]);
-	check("clicking a technician's name (no day) still opens the week on screen: in the month, the one holding today", (mp.p6a_open_person("austin@x.com"), [peeks[3].start, peeks[3].selected]), ["2026-10-18", null]);
+	check("clicking a technician's name (no day) still opens the week on screen: in the month, the one holding today", (mp.p6a_open_person("avery@x.com"), [peeks[3].start, peeks[3].selected]), ["2026-10-18", null]);
 	check("the Resources summary still speaks of today's week in the month", mp.p6a_week_start(), "2026-10-18");
 	mp.view = "week";
 	mp.anchor = "2026-10-20";
@@ -2670,9 +2670,9 @@ test("Maintenance Planner: a click on a strip in the month opens the week of the
 
 test("Maintenance Planner: a disabled technician keeps their crew row while they have project work, in the crew view and the print", () => {
 	const { mp } = simplifyPage();
-	mp.data.technicians.push({ user: "jesse@x.com", name: "Jesse Pinkman", enabled: false, resource: "R-J", group: "Field" });
-	mp.tech_names["jesse@x.com"] = "Jesse Pinkman";
-	mp.data.bookings["jesse@x.com"] = { "2026-10-19": { capacity: 8, booked: 8, free: 0, items: [{ kind: "task", ref: "TASK-8", label: "Last week of work", hours: 8 }], blocks: [] } };
+	mp.data.technicians.push({ user: "jett@x.com", name: "Jett Pinkman", enabled: false, resource: "R-J", group: "Field" });
+	mp.tech_names["jett@x.com"] = "Jett Pinkman";
+	mp.data.bookings["jett@x.com"] = { "2026-10-19": { capacity: 8, booked: 8, free: 0, items: [{ kind: "task", ref: "TASK-8", label: "Last week of work", hours: 8 }], blocks: [] } };
 	mp.view = "crew";
 	mp.range_days = () => ["2026-10-19", "2026-10-20"];
 	mp.p6d_crew_notes_row = () => "";
@@ -2682,23 +2682,23 @@ test("Maintenance Planner: a disabled technician keeps their crew row while they
 	const crew = () => mp.$grid_wrap.nodes[0].querySelector(".mp-crew").innerHTML;
 	const printed = () => mp.p6c_print_crew().rows.map((row) => row.label);
 	mp.render_crew(mp.all_cards());
-	check("strip mode: the row is there, with its strip", [crew().includes('data-user="jesse@x.com"'), strips(crew())], [true, 4]);
-	check("and so is the printed row", printed().includes("Jesse Pinkman"), true);
+	check("strip mode: the row is there, with its strip", [crew().includes('data-user="jett@x.com"'), strips(crew())], [true, 4]);
+	check("and so is the printed row", printed().includes("Jett Pinkman"), true);
 	mp.show_project_cards = true;
 	mp.render_crew(mp.all_cards());
-	check("cards mode: the row is there, with its card", [crew().includes('data-user="jesse@x.com"'), crew().includes("<card bk|jesse@x.com")], [true, true]);
-	check("and in the print", printed().includes("Jesse Pinkman"), true);
+	check("cards mode: the row is there, with its card", [crew().includes('data-user="jett@x.com"'), crew().includes("<card bk|jett@x.com")], [true, true]);
+	check("and in the print", printed().includes("Jett Pinkman"), true);
 	mp.show_project_work = false;
 	mp.render_crew(mp.all_cards());
-	check("project work off: nothing keeps a disabled person's row", [crew().includes('data-user="jesse@x.com"'), printed().includes("Jesse Pinkman")], [false, false]);
+	check("project work off: nothing keeps a disabled person's row", [crew().includes('data-user="jett@x.com"'), printed().includes("Jett Pinkman")], [false, false]);
 	mp.show_project_work = true;
 	mp.show_project_cards = false;
-	mp.data.bookings["jesse@x.com"]["2026-10-19"].items = [];
+	mp.data.bookings["jett@x.com"]["2026-10-19"].items = [];
 	mp.render_crew(mp.all_cards());
-	check("with nothing on the week there is no row either", [crew().includes('data-user="jesse@x.com"'), printed().includes("Jesse Pinkman")], [false, false]);
-	mp.data.technicians.find((person) => person.user === "jesse@x.com").enabled = true;
+	check("with nothing on the week there is no row either", [crew().includes('data-user="jett@x.com"'), printed().includes("Jett Pinkman")], [false, false]);
+	mp.data.technicians.find((person) => person.user === "jett@x.com").enabled = true;
 	mp.render_crew(mp.all_cards());
-	check("an enabled technician always has one", crew().includes('data-user="jesse@x.com"'), true);
+	check("an enabled technician always has one", crew().includes('data-user="jett@x.com"'), true);
 });
 
 // ------------------------------------------------------------------ run

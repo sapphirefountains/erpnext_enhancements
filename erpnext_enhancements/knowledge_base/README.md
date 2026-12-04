@@ -2,7 +2,7 @@
 
 The company knowledge base: short, approved articles that people and every AI tool Sapphire uses
 read from the same place, so that an answer from Claude and an answer from Triton cite the same
-approved text. The goal is continuity: Parker, James and the crews keep the company running without
+approved text. The goal is continuity: the purchasing agent, the CEO and the crews keep the company running without
 Nik.
 
 Programme: [WI-080](../../work-items/WI-080-company-knowledge-base.md).
@@ -29,8 +29,8 @@ v1.568.0 (2026-09-29) an article is numbered by its kind and department**, `SOP-
 never changes and is never reused; see "Article numbers (2026-09-29)". **Since v1.569.0 (2026-09-30) an
 article prints, previews and opens as its kind's company register template** (POL-0002 Policy, POL-0003
 Process, POL-0004 SOP), with a Revision History drawn from the approved versions; see "The document:
-print, preview and the form (2026-09-30)". **The KB roles were granted on 2026-09-28**: Parker, Nik and James
-hold KB Author and KB Approver, and Lisa holds KB Approver through the "KB Approvers" profile (see
+print, preview and the form (2026-09-30)". **The KB roles were granted on 2026-09-28**: the purchasing agent, Nik and the CEO
+hold KB Author and KB Approver, and the AP/AR lead holds KB Approver through the "KB Approvers" profile (see
 "Roles, and how a person gets one"). **Since 2026-11-25 there is a reference library beside the articles**:
 a Knowledge Source is a saved link or an uploaded file, whose text ERPNext reads, keeps and has Gemini
 summarize, for the AI and everyone to read as unreviewed reference (never as an article). See "The
@@ -962,12 +962,12 @@ KB Approver through a profile of its own.
 
 Granting is a Desk step, and only a System Manager can do it:
 
-- **A user with no Role Profile** (check the User form's Role Profiles field first; James, Nik and
-  Parker had none when WI-066 checked on 2026-07-28): add the role directly on the User. **Never**
+- **A user with no Role Profile** (check the User form's Role Profiles field first; the CEO, Nik and
+  the purchasing agent had none when WI-066 checked on 2026-07-28): add the role directly on the User. **Never**
   give such a user a Role Profile to do this; it regenerates their roles from the profile and wipes
   System Manager and everything else they hold directly.
-- **A user with a Role Profile**: add "KB Approvers" as an additional profile. Lisa Symanski, the
-  fourth approver (approved by James on 2026-09-25), holds "Finance Team", so this is her route.
+- **A user with a Role Profile**: add "KB Approvers" as an additional profile. The AP/AR lead, the
+  fourth approver (approved by the CEO on 2026-09-25), holds "Finance Team", so this is her route.
 - **Revoking** is the same step in reverse. The fast rollback of the whole Knowledge Base is to
   remove KB Approver from everyone: nothing can publish, and published articles stay readable.
   Then delete any Auto Email Report on the two KB reports that the person made or that runs as
@@ -978,8 +978,8 @@ Granting is a Desk step, and only a System Manager can do it:
   Administrator holds every role implicitly, so the approval rules refuse it by name, as they
   refuse Guest and any account that is not a System User: an approval is always a named person's.
 
-**Done on 2026-09-28, with v1.556.1 live:** Parker, Nik and James hold KB Author and KB Approver, and
-Lisa holds KB Approver through the "KB Approvers" profile. Step 4 below is the check to repeat after
+**Done on 2026-09-28, with v1.556.1 live:** the purchasing agent, Nik and the CEO hold KB Author and KB Approver, and
+the AP/AR lead holds KB Approver through the "KB Approvers" profile. Step 4 below is the check to repeat after
 any change.
 
 **The Desk steps after PR 3 deploys (Nik).** Until these are
@@ -987,22 +987,22 @@ done every KB button is hidden and every action is refused. **Do them once v1.55
 fixes, is live**, not on PR 3 alone: before it, one click on the form menu's own Discard left an
 article that could never be revised or retired again (see "Fixed after PR 3's review"). No code
 grants a role: a seeded grant
-would bypass the Role Profile rule above for Lisa, and who may approve company knowledge is a
+would bypass the Role Profile rule above for the AP/AR lead, and who may approve company knowledge is a
 person's decision. The people WI-080 names:
 
-1. **Parker** (drafts): open his User form, check that **Role Profiles is empty**, tick **KB
+1. **The purchasing agent** (drafts): open his User form, check that **Role Profiles is empty**, tick **KB
    Author** under Roles, and save.
-2. **James and Nik** (approve): the same, with **KB Approver** (it also lets them write drafts; the
+2. **The CEO and Nik** (approve): the same, with **KB Approver** (it also lets them write drafts; the
    DocPerm is the same). If either has a Role Profile, use step 3 instead.
-3. **Lisa Symanski** (the fourth approver, approved by James on 2026-09-25): open her User form and
+3. **The AP/AR lead** (the fourth approver, approved by the CEO on 2026-09-25): open her User form and
    **add "KB Approvers" to Role Profiles, keeping "Finance Team"**, then save. Never tick the role
    directly: her roles are rebuilt from her profiles on every save.
 4. **Check** (read-only): ``SELECT parent, role FROM `tabHas Role` WHERE parenttype='User' AND role
-   IN ('KB Author','KB Approver') ORDER BY parent`` lists exactly the people above, and Lisa's row
+   IN ('KB Author','KB Approver') ORDER BY parent`` lists exactly the people above, and the AP/AR lead's row
    says KB Approver. A technician (no KB role) appears nowhere.
 
 A KB Approver may write drafts too; the rules only stop them approving one they had a hand in. With
-three approvers besides the author, any one of them can approve Parker's draft; an approver's own
+three approvers besides the author, any one of them can approve the purchasing agent's draft; an approver's own
 draft needs one of the other two.
 
 **KB Mirror** (PR 8) is a third role, and not a person's. `patches/seed_knowledge_base_mirror_role.py`

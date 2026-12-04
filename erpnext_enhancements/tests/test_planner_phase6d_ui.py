@@ -746,7 +746,7 @@ const keep = (key) => ({ type: "keep", label: "Keep it with a reason", method: "
 const pick = { type: "pick_free", label: "Pick someone who's free", doctype: "Task", name: "TASK-1", resource: "RES-1", who_is_free: { method: PPM + "who_is_free", args: { start: "2026-10-13", hours: 8 } }, method: PPM + "swap_crew", args: { task: "TASK-1", modified: "m1", from_resource: "RES-1" }, pick: { arg: "to_resource", field: "resource" } };
 const next = { type: "next_free_day", label: "Move to Thu Oct 15", doctype: "Task", name: "TASK-1", method: PPM + "save_task", args: { task: "TASK-1", modified: "m1", start: "2026-10-15" } };
 const list = [
-	{ key: "overbooked|2026-10-13|RES-1|a", kind: "overbooked", date: "2026-10-13", resource: "RES-1", resource_label: "Austin <A>", user: "a@x", sentence: "Over by 2h", message: "Austin: Over by 2h",
+	{ key: "overbooked|2026-10-13|RES-1|a", kind: "overbooked", date: "2026-10-13", resource: "RES-1", resource_label: "Avery <A>", user: "a@x", sentence: "Over by 2h", message: "Avery: Over by 2h",
 		items: [{ doctype: "Task", name: "TASK-1", title: "Dig <script>", planner: "project", own: true, kind: "task", hours: 8, slot: ["09:00", "17:00"] },
 			{ doctype: "Sapphire Maintenance Record", name: "SMR-1", title: "Visit", planner: "maintenance", own: false, kind: "visit", hours: 2 }],
 		fixes: [next, pick, { type: "pencil", label: "Make it pencil", doctype: "Task", name: "TASK-1", method: PPM + "save_task", args: { task: "TASK-1", modified: "m1", tentative: 1 } }, keep("overbooked|2026-10-13|RES-1|a")],
@@ -754,9 +754,9 @@ const list = [
 	{ key: "equipment|2026-10-15|Fleet Vehicle:T3|b", kind: "equipment", date: "2026-10-15", resource: null, resource_label: "Truck 3", equipment: { type: "Fleet Vehicle", name: "T3", label: "Truck <3>" }, sentence: "Truck 3 is on TASK-1 and TASK-2", message: "Truck 3 is on TASK-1 and TASK-2",
 		items: [{ doctype: "Task", name: "TASK-2", title: "Pour", planner: "rental", own: false, kind: "rental" }, { doctype: "Travel Trip", name: "TRIP-1", title: "Expo", planner: "travel", own: false, kind: "travel" }],
 		fixes: [keep("equipment|2026-10-15|Fleet Vehicle:T3|b")], acknowledged: null, own: false, fingerprint: "fp2", block: null },
-	{ key: "day_off|2026-10-13|RES-2|c", kind: "day_off", date: "2026-10-13", resource: "RES-2", resource_label: "Korben", sentence: "Booked on a day off (Time off)", message: "Korben: Booked on a day off (Time off)",
+	{ key: "day_off|2026-10-13|RES-2|c", kind: "day_off", date: "2026-10-13", resource: "RES-2", resource_label: "Kurt", sentence: "Booked on a day off (Time off)", message: "Kurt: Booked on a day off (Time off)",
 		items: [{ doctype: "Task", name: "TASK-3", title: "Set", planner: "project", own: true, kind: "task" }], fixes: [keep("day_off|2026-10-13|RES-2|c")],
-		acknowledged: { reason: "Client <r>", by: "lisa@x", by_name: "Lisa", on: "2026-10-09 10:00:00" }, own: true, fingerprint: "fp3", block: null },
+		acknowledged: { reason: "Client <r>", by: "lena@x", by_name: "Lena", on: "2026-10-09 10:00:00" }, own: true, fingerprint: "fp3", block: null },
 ];
 out.open = C.open_count(list);
 out.kept = C.kept_count(list);
@@ -778,22 +778,22 @@ out.fixes_for = J(C.fixes_for_item(list[0], list[0].items[0]).map((f) => f.index
 out.index = J(C.index_by_ref(list));
 out.args_pick_none = C.fix_args(pick, null);
 out.args_pick_blank = C.fix_args(pick, { resource: "" });
-out.args_pick = J(C.fix_args(pick, { resource: "RES-3", user: "u3", label: "Lisa" }));
+out.args_pick = J(C.fix_args(pick, { resource: "RES-3", user: "u3", label: "Lena" }));
 out.args_next = J(C.fix_args(next, null));
 out.args_untouched = J(pick.args);
 out.args_bad = C.fix_args({ type: "pencil" }, null);
 const answer = { days: [{ date: "2026-10-13",
-	free: [{ resource: "RES-3", label: "Lisa <i>", user: "lisa@x", free_hours: 6 }, { resource: "RES-2", label: "Korben", user: "korben@x", free_hours: 8 }, { resource: "RES-4", label: "Ann", user: null, free_hours: 6 }],
-	not_free: [{ resource: "RES-1", label: "Austin", user: "a@x", free_hours: 0, reason: "Only 0h free (8h booked of 8h)" }, { resource: "RES-5", label: "Bo", user: "bo@x", free_hours: 0, reason: "Unavailable" }] }] };
+	free: [{ resource: "RES-3", label: "Lena <i>", user: "lena@x", free_hours: 6 }, { resource: "RES-2", label: "Kurt", user: "kurt@x", free_hours: 8 }, { resource: "RES-4", label: "Ann", user: null, free_hours: 6 }],
+	not_free: [{ resource: "RES-1", label: "Avery", user: "a@x", free_hours: 0, reason: "Only 0h free (8h booked of 8h)" }, { resource: "RES-5", label: "Bo", user: "bo@x", free_hours: 0, reason: "Unavailable" }] }] };
 out.people = J(C.free_people(answer));
 const multi = { days: [
-	{ date: "2026-10-13", free: [{ resource: "RES-2", label: "Korben", free_hours: 8 }, { resource: "RES-3", label: "Lisa", free_hours: 6 }], not_free: [] },
-	{ date: "2026-10-14", free: [{ resource: "RES-2", label: "Korben", free_hours: 4 }], not_free: [{ resource: "RES-3", label: "Lisa", reason: "Time off" }] },
-	{ date: "2026-10-15", free: [{ resource: "RES-2", label: "Korben", free_hours: 5 }], not_free: [] },
+	{ date: "2026-10-13", free: [{ resource: "RES-2", label: "Kurt", free_hours: 8 }, { resource: "RES-3", label: "Lena", free_hours: 6 }], not_free: [] },
+	{ date: "2026-10-14", free: [{ resource: "RES-2", label: "Kurt", free_hours: 4 }], not_free: [{ resource: "RES-3", label: "Lena", reason: "Time off" }] },
+	{ date: "2026-10-15", free: [{ resource: "RES-2", label: "Kurt", free_hours: 5 }], not_free: [] },
 ] };
 out.people_multi = J(C.free_people(multi));
 out.people_none = J(C.free_people(null));
-out.picker = C.picker_html(C.free_people(answer), { field: "resource", exclude: { "RES-1": "Booked on it now", "RES-3": "Already on it" }, title: "Who is free on Tue, Oct 13 for 8h", context: "In place of Austin on Dig <x>" });
+out.picker = C.picker_html(C.free_people(answer), { field: "resource", exclude: { "RES-1": "Booked on it now", "RES-3": "Already on it" }, title: "Who is free on Tue, Oct 13 for 8h", context: "In place of Avery on Dig <x>" });
 out.picker_user = C.picker_html(C.free_people(answer), { field: "user", exclude: {} });
 out.picker_loading = C.picker_html(undefined, { loading: true });
 out.picker_failed = C.picker_html(null, {});
@@ -804,7 +804,7 @@ out.kinds = Object.keys(C.KIND_INFO);
 
 out.windows = [B.block_window(["14:00", "16:00"]), B.block_window(["11:00", "13:30"]), B.block_window(["09:00", "10:15"]), B.block_window(["12:00", "13:00"]), B.block_window(["x", "y"])];
 out.texts = [B.block_text({ slot: ["14:00", "16:00"] }), B.block_text({ all_day: 1 }), B.block_text({ all_day: 0, from_time: "09:00:00", to_time: "11:30:00" }), B.block_text({ all_day: 0, from_time: "12:00", to_time: "11:00" }), B.block_text({})];
-out.chip = B.chip_html({ ref: "BLK-1", slot: ["14:00", "16:00"], note: "SECRET-ON-THE-BLOCK" }, { who: "Austin <A>", note: "Dentist <b>", date: "2026-10-13", resource: "RES-1", person: "RES 1", editable: true });
+out.chip = B.chip_html({ ref: "BLK-1", slot: ["14:00", "16:00"], note: "SECRET-ON-THE-BLOCK" }, { who: "Avery <A>", note: "Dentist <b>", date: "2026-10-13", resource: "RES-1", person: "RES 1", editable: true });
 out.chip_plain = B.chip_html({ name: "BLK-2", all_day: true, note: "SECRET" }, {});
 out.chip_compact = B.chip_html({ ref: "BLK-3", slot: ["09:00", "11:00"] }, { who: "AH", compact: true, note: "not in month" });
 const evil = { name: "N1", note: "<img src=x onerror=alert(1)>", audience: "Field", project: "PRJ-1", project_title: "River<walk>" };
@@ -842,7 +842,7 @@ const forms = B.create_blocks({ frappe: fake, toast: (m, o) => toasts.push([Stri
 	out.self_secondary = d.cfg.secondary_action_label || null;
 	await d.cfg.primary_action({ resource: "RES-9", date: "2026-10-13", all_day: 1, note: "Shop day" });
 	out.self_call = calls.pop();
-	forms.form({ people: [{ value: "RES-1", label: "Austin" }, { value: "RES-2", label: "Korben" }], resource: "RES-1", block: { name: "BLK-1", date: "2026-10-13", slot: ["14:00", "16:00"] }, note: "Dentist" });
+	forms.form({ people: [{ value: "RES-1", label: "Avery" }, { value: "RES-2", label: "Kurt" }], resource: "RES-1", block: { name: "BLK-1", date: "2026-10-13", slot: ["14:00", "16:00"] }, note: "Dentist" });
 	d = dialogs.pop();
 	out.edit_fields = J(d.cfg.fields.filter((f) => f.fieldname).map((f) => [f.fieldname, f.default === undefined ? null : f.default]));
 	out.edit_secondary = d.cfg.secondary_action_label;
@@ -935,8 +935,8 @@ class TestKitUnderNode(unittest.TestCase):
 		self.assertIn("Tue, Oct 13", html)
 		self.assertIn("2 to look at", html)
 		self.assertIn("Show kept (1)", html)
-		self.assertNotIn("Korben", html)  # kept: behind the toggle
-		self.assertIn("Austin &lt;A&gt;", html)
+		self.assertNotIn("Kurt", html)  # kept: behind the toggle
+		self.assertIn("Avery &lt;A&gt;", html)
 		self.assertIn("Truck &lt;3&gt;", html)  # equipment shows the vehicle
 		self.assertIn("Over hours", html)
 		self.assertIn("<svg", html)
@@ -963,7 +963,7 @@ class TestKitUnderNode(unittest.TestCase):
 		html = self.out["html_kept"]
 		self.assertIn("Hide kept (1)", html)
 		self.assertIn('aria-pressed="true"', html)
-		self.assertIn("Kept by Lisa on Fri, Oct 9: Client &lt;r&gt;", html)
+		self.assertIn("Kept by Lena on Fri, Oct 9: Client &lt;r&gt;", html)
 		self.assertIn("pk-cc-kept", html)
 		kept = html[html.index('data-pk-cc-key="day_off') :]
 		self.assertNotIn("Keep it with a reason", kept[: kept.index("</article>")])
@@ -1020,16 +1020,16 @@ class TestKitUnderNode(unittest.TestCase):
 
 	def test_who_is_free_lists_free_people_first_and_never_picks(self):
 		people = self.out["people"]
-		self.assertEqual([p["label"] for p in people], ["Korben", "Ann", "Lisa <i>", "Austin", "Bo"])
+		self.assertEqual([p["label"] for p in people], ["Kurt", "Ann", "Lena <i>", "Avery", "Bo"])
 		self.assertEqual([p["free"] for p in people], [True, True, True, False, False])
 		self.assertEqual(people[3]["reason"], "Only 0h free (8h booked of 8h)")
 		picker = self.out["picker"]
 		self.assertIn("Back to the conflicts", picker)
-		self.assertIn("In place of Austin on Dig &lt;x&gt;", picker)
+		self.assertIn("In place of Avery on Dig &lt;x&gt;", picker)
 		self.assertIn("Nobody is picked for you", picker)
 		self.assertIn("Free (3)", picker)
 		self.assertIn("Busy (2)", picker)
-		self.assertIn("Lisa &lt;i&gt;", picker)
+		self.assertIn("Lena &lt;i&gt;", picker)
 		self.assertIn("8h free", picker)
 		for word in ("checked", "selected", "autofocus", 'aria-pressed="true"'):
 			self.assertNotIn(word, picker)
@@ -1039,9 +1039,9 @@ class TestKitUnderNode(unittest.TestCase):
 		)
 		self.assertEqual(len(buttons), 5)
 		by_index = {int(index): (cls, rest) for cls, index, rest in buttons}
-		self.assertNotIn("disabled", by_index[0][1])  # Korben: free
-		self.assertIn("disabled", by_index[2][1])  # Lisa: already on it
-		self.assertIn("disabled", by_index[3][1])  # Austin: booked on it now
+		self.assertNotIn("disabled", by_index[0][1])  # Kurt: free
+		self.assertIn("disabled", by_index[2][1])  # Lena: already on it
+		self.assertIn("disabled", by_index[3][1])  # Avery: booked on it now
 		self.assertIn("pk-cc-busy", by_index[4][0])  # Bo: greyed, busy...
 		self.assertNotIn(
 			"disabled", by_index[4][1]
@@ -1060,7 +1060,7 @@ class TestKitUnderNode(unittest.TestCase):
 
 	def test_several_days_count_free_only_on_every_day(self):
 		people = self.out["people_multi"]
-		self.assertEqual(people[0]["label"], "Korben")
+		self.assertEqual(people[0]["label"], "Kurt")
 		self.assertTrue(people[0]["free"])
 		self.assertEqual(people[0]["free_hours"], 4)
 		self.assertFalse(people[1]["free"])
@@ -1088,7 +1088,7 @@ class TestKitUnderNode(unittest.TestCase):
 
 	def test_a_block_chip_shows_the_page_note_escaped_and_never_drags(self):
 		chip = self.out["chip"]
-		self.assertIn("Austin &lt;A&gt; · Unavailable 2–4 pm", chip)
+		self.assertIn("Avery &lt;A&gt; · Unavailable 2–4 pm", chip)
 		self.assertIn("Dentist &lt;b&gt;", chip)
 		self.assertNotIn("SECRET", chip)
 		self.assertIn('data-pk-block="BLK-1"', chip)

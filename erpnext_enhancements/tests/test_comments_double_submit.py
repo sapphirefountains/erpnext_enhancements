@@ -128,7 +128,7 @@ def _install_frappe_stub():
 	frappe.ValidationError = StubValidationError
 	frappe.DuplicateEntryError = StubDuplicateEntryError
 	frappe.PermissionError = type("PermissionError", (Exception,), {})
-	frappe.session = types.SimpleNamespace(user="brian@example.com")
+	frappe.session = types.SimpleNamespace(user="blake@example.com")
 	frappe.has_permission = lambda *a, **k: True
 	frappe.new_doc = lambda doctype: FakeComment(doctype=doctype)
 
@@ -169,9 +169,9 @@ class TestOneNotePerSubmission(unittest.TestCase):
 		self.frappe = sys.modules["frappe"]
 		self.frappe.cache = FakeRedis()
 		self.frappe.db.after_rollback.reset()
-		self.frappe.session.user = "brian@example.com"
+		self.frappe.session.user = "blake@example.com"
 		STATE.clear()
-		STATE.update(user="brian@example.com", inserted=[], fail_next_insert=False, fail_user_read=False)
+		STATE.update(user="blake@example.com", inserted=[], fail_next_insert=False, fail_user_read=False)
 
 	def _add(self, doctype="Customer", name="Polynesian Pools", text=NOTE, parent=None):
 		return comments.add_comment(doctype, name, text, parent_comment=parent)

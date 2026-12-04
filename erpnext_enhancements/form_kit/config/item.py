@@ -18,7 +18,7 @@ buyer adding a part needs, each with a block the Item extension draws above the 
 Everything after them is a ``more`` step: the rest of the Item form, a tap away in the rail and
 behind *More details*, while Next on the last core step offers Done.
 
-**Not the default yet.** Parker and Clegg use the Item form every day and the flow has not been
+**Not the default yet.** The purchasing agent and the project manager use the Item form every day and the flow has not been
 reviewed, so ``open_by_default`` is False: an Item opens in the form as before, and the guided
 page is reached on purpose (the form's *Guided* button, the guided page's start screen,
 ``/desk/guided-entry/Item/new``).

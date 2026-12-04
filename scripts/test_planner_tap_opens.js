@@ -329,11 +329,11 @@ test("The side panel: a page's own controls in it count too (the Maintenance Pla
 	const panel = kit.create_panel(env);
 	const p = panel({ title: "Plaza", fields: [] });
 	p.show();
-	const crew = [{ user: "austin@example.com", hours: null }];
+	const crew = [{ user: "avery@example.com", hours: null }];
 	p.add_values(() => crew.slice());
 	p.container.fire("pointerdown"); // the finger lands on a helper's box
 	check("nothing ticked yet", panel.unsaved(), false);
-	crew.push({ user: "jesse@example.com", hours: null }); // the tick
+	crew.push({ user: "jett@example.com", hours: null }); // the tick
 	check("a helper ticked is an unsaved edit", panel.unsaved(), true);
 	p.add_values(() => {
 		throw new Error("a control that is gone");
@@ -831,12 +831,12 @@ function maintenance(opts) {
 	Object.assign(mp, {
 		data: { can_move_visits: true },
 		click_blocked_until: 0,
-		// What the server marked for this caller: Austin's Employee opens; Jesse's is refused (his own User
-		// Permission), so his week shows; Lisa is on no planner resource.
+		// What the server marked for this caller: Avery's Employee opens; Jett's is refused (his own User
+		// Permission), so his week shows; Lena is on no planner resource.
 		tech_by_user: {
-			"austin@example.com": { user: "austin@example.com", employee: "HR-EMP-7", resource: "RES-7", open_as: "Employee" },
-			"jesse@example.com": { user: "jesse@example.com", employee: "HR-EMP-9", resource: "RES-9", open_as: null },
-			"lisa@example.com": { user: "lisa@example.com", open_as: null },
+			"avery@example.com": { user: "avery@example.com", employee: "HR-EMP-7", resource: "RES-7", open_as: "Employee" },
+			"jett@example.com": { user: "jett@example.com", employee: "HR-EMP-9", resource: "RES-9", open_as: null },
+			"lena@example.com": { user: "lena@example.com", open_as: null },
 		},
 		p6a: o.no_kit
 			? { kit: null }
@@ -888,22 +888,22 @@ test("Maintenance Planner: a visit, a projected visit, a move and project work o
 
 test("Maintenance Planner: a technician's name opens their Employee record", () => {
 	const { mp, routes, seen } = maintenance();
-	mp.mpr_open_person("austin@example.com");
-	mp.mpr_open_person("jesse@example.com");
-	mp.mpr_open_person("lisa@example.com");
+	mp.mpr_open_person("avery@example.com");
+	mp.mpr_open_person("jett@example.com");
+	mp.mpr_open_person("lena@example.com");
 	check(
 		"the Employee; one this person may not open, and someone on no planner resource: their week",
 		[routes(), seen],
-		[[["Employee", "HR-EMP-7"]], [["week", "jesse@example.com"], ["week", "lisa@example.com"]]]
+		[[["Employee", "HR-EMP-7"]], [["week", "jett@example.com"], ["week", "lena@example.com"]]]
 	);
-	const e = event(new El("span.mp-tech", { "data-pk-person": encodeURIComponent("austin@example.com") }, new El("div.mp-card", { "data-key": "SMR-1" })));
+	const e = event(new El("span.mp-tech", { "data-pk-person": encodeURIComponent("avery@example.com") }, new El("div.mp-card", { "data-key": "SMR-1" })));
 	mp.p6a_click(e);
 	check("initials on a visit go there", routes()[1], ["Employee", "HR-EMP-7"]);
 	mp.$body = [new El("div.mp-wrap")];
 	mp.p6b_resource = () => null;
 	const visit = new El("div.mp-card", { "data-key": "SMR-1" }, mp.$body[0]);
-	const helper = mp.p6b_target(new El("span.mp-tech", { "data-pk-person": encodeURIComponent("jesse@example.com") }, visit));
-	check("a helper's initials hold their own week, not the lead's", [helper.kind, helper.user], ["person", "jesse@example.com"]);
+	const helper = mp.p6b_target(new El("span.mp-tech", { "data-pk-person": encodeURIComponent("jett@example.com") }, visit));
+	check("a helper's initials hold their own week, not the lead's", [helper.kind, helper.user], ["person", "jett@example.com"]);
 });
 
 test("Maintenance Planner: a Fountain Move's Open project and a fallback close the Undo toast", () => {
@@ -955,7 +955,7 @@ test("Maintenance Planner: an Undo whose visit changed on its form is dropped", 
 test("Maintenance Planner: Quick edit first, the record next; Tap to move is off unless chosen", () => {
 	const { mp, routes, seen } = maintenance();
 	const labels = (items) => items.filter((item) => !item.divider).map((item) => item.label);
-	const visit = { kind: "visit", name: "SMR-1", movable: true, status: "draft", project: "PRJ-1", technician: "austin@example.com", date: "2026-10-27" };
+	const visit = { kind: "visit", name: "SMR-1", movable: true, status: "draft", project: "PRJ-1", technician: "avery@example.com", date: "2026-10-27" };
 	const items = mp.p6b_card_items({ kind: "card", card: visit });
 	check("a visit", labels(items).slice(0, 2), ["Quick edit", "Open visit"]);
 	items[1].on_click();

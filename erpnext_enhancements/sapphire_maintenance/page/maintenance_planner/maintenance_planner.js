@@ -44,7 +44,7 @@
 // never works them out itself. Projects moves its own bookings on the Project Planner.
 //
 // What a scheduler sees and can do, the same as on the Project Planner:
-//   - "Resources available" above the calendar    one summary line ("Austin: 3h free Tue · Off Thu–Fri");
+//   - "Resources available" above the calendar    one summary line ("a technician: 3h free Tue · Off Thu–Fri");
 //                                                 Show opens each technician's hours free, Full, Over,
 //                                                 Holiday, Time off or Not a work day, per day
 //   - days off on the calendar                    one technician picked: their days off are shaded
@@ -7768,7 +7768,7 @@ Object.assign(MaintenancePlanner.prototype, MPS_METHODS);
 //     are the engine's, which counts the work whether it is drawn as a strip, as cards or not at all.
 //     A Fountain Move task is not a booking here (the server drops it from `items`): its card is
 //     unchanged by any of this.
-//   - "Resources available" starts collapsed to one line for the week ("Austin: 3h free Tue · Off
+//   - "Resources available" starts collapsed to one line for the week ("a technician: 3h free Tue · Off
 //     Thu–Fri"); Show opens the full table exactly as it was. The names in the line are the table's
 //     own chips, so a click still opens a person's week and a drag onto a visit still adds them.
 //   - The key of the visit kinds lives in "?" only (legend_sections, in 6A's block), with the strip

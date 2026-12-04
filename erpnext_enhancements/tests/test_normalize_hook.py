@@ -136,7 +136,7 @@ class TestDraftSave(_Reset):
         self.assertEqual(doc.get("mobile_no"), "+18015550100")
 
     def test_a_value_that_cannot_be_normalized_is_left_exactly_as_typed(self):
-        for typed in ("65-688-000-88", "555-0100", "1-800-FLOWERS", " call Brian ", "a@b.com; c@d.com"):
+        for typed in ("65-688-000-88", "555-0100", "1-800-FLOWERS", " call Blake ", "a@b.com; c@d.com"):
             field = "email_id" if "@" in typed else "mobile_no"
             doc = FakeDoc("Contact", **{field: typed})
             with self.subTest(typed=typed):

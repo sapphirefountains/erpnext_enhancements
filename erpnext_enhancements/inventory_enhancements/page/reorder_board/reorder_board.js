@@ -1,4 +1,4 @@
-// Reorder Board (v1.730.0, ER-2026-1323810; TASK-2026-02924, -02925). Parker Bailey, approved by Nik
+// Reorder Board (v1.730.0, ER-2026-1323810; TASK-2026-02924, -02925). The purchasing agent, approved by Nik
 // 2026-10-22: "a page that has a list of all the items below their reorder point and how much they've
 // been set to be reordered. From there I would like to be able to select all or some of the items ...
 // and be able to create a material request form." ERPNext's own auto-indent is switched off in the same

@@ -210,7 +210,7 @@ class TestTheLeaverBackfillIsLeaversOnly(unittest.TestCase):
         # the spelling of a filter rather than the fact it was written to protect.
         self.assertIn('"Employee"', code)
         self.assertIn("status", code)
-        for person in ("Farris", "Brimley", "Shefchik", "Larsen"):
+        for person in ("Finch", "Brower", "Shaw", "Larsen"):
             with self.subTest(name=person):
                 self.assertNotIn(person, code)
 

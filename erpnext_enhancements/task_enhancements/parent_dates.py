@@ -3,7 +3,7 @@
 
 """A parent task's expected dates follow its subtasks (v1.787.0).
 
-Nikolas, 2026-11-03, after the meeting with James and Clegg: "for the parent child tasks, make rigid
+Nikolas, 2026-11-03, after the meeting with the CEO and the project manager: "for the parent child tasks, make rigid
 start and end dates based off the child tasks so a child task is always within the range of its
 parent task."
 

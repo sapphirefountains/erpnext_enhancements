@@ -87,14 +87,14 @@ Companion documents:
 
 ### Cutover sequence (binding, encoded in WI-051's runbook) — rewritten 2026-11-25
 
-The 14 Jul clean cut (final sync → partial kill → WI-028 draft delete → WI-029 chart rebuild → WI-032/WI-033 opening entries in January) no longer applies. Three decisions replaced it: the [OD-6 reversal](decisions/OPEN-DECISIONS.md) (2026-08-31: carry full history; pre-2026 posted that day), keeping the live chart (2026-08-31: WI-029 canceled), and Nikolas's cutover decisions of 2026-11-25 (Jan 1 held with a Dec 11 check and a Feb 1 fallback; WI-032/WI-033 canceled; TEST restored by Dec 2; 2026 posted in waves; James approves bills and payments).
+The 14 Jul clean cut (final sync → partial kill → WI-028 draft delete → WI-029 chart rebuild → WI-032/WI-033 opening entries in January) no longer applies. Three decisions replaced it: the [OD-6 reversal](decisions/OPEN-DECISIONS.md) (2026-08-31: carry full history; pre-2026 posted that day), keeping the live chart (2026-08-31: WI-029 canceled), and Nikolas's cutover decisions of 2026-11-25 (Jan 1 held with a Dec 11 check and a Feb 1 fallback; WI-032/WI-033 canceled; TEST restored by Dec 2; 2026 posted in waves; the CEO approves bills and payments).
 
 ```
 WI-003 QBO locked through Sep 30 (Dec 4)  →  Wave 1: Jan–Sep 2026 + pre-2026 leftovers (Dec 9)
   →  hold-or-move check (Dec 11; any miss → Feb 1)
   →  WI-003 locked through Nov 30 (Dec 16)  →  Wave 2: Oct–Nov (Dec 18)
   →  go/no-go (Dec 22)  →  cutover release + config replays (Dec 28–31)
-  →  GO-LIVE Jan 1 (first working day Jan 4): QBO users reports-only except Lisa and John; CDC sync stays ON
+  →  GO-LIVE Jan 1 (first working day Jan 4): QBO users reports-only except the AP/AR lead and the outside CPA; CDC sync stays ON
   →  WI-003 December close locked (Jan 13)  →  Wave 3: December (Jan 14)
   →  WI-035 tie-out: posted ledger at 2026-12-31 == QBO December close; freeze 2026-12-31 (Jan 22)
   →  WI-045 full kill: sync off, webhook deleted, QBO read-only, Disconnect (Jan 29)
@@ -191,10 +191,10 @@ The brief's §8 chain appears explicitly: **WI-021** (kiosk = source of hours) +
 
 1. **Ledger chain (longest, least compressible):** WI-003 QuickBooks locks (through Sep 30 by Dec 4, through Nov 30 by Dec 16, December by Jan 13) → the three posting waves (Dec 9, Dec 18, Jan 14) → WI-035 tie-out and freeze (Jan 22) → WI-045 Disconnect (Jan 29). On 2026-11-25 no 2026 month was closed in QuickBooks and every 2026 document in ERPNext was a draft, so **the first QuickBooks lock (Dec 4) and Wave 1 (Dec 9) are the binding dates**: the Dec 11 hold-or-move check tests exactly them. Wave 1 also needs WI-068's 2026-window group-account lines at 0, the 2026 Record Matching queue cleared for Jan–Sep, a tested backup and a rehearsal on the refreshed local mirror.
 2. **The go-live position is the posted ledger.** No opening entries (WI-032/WI-033 superseded). The company transacts live in ERPNext from Jan 1 on top of the ledger posted through Nov 30; December posts on Jan 14. Customer payments received Jan 4–14 for December invoices are recorded unapplied and reconciled after Wave 3.
-3. **QuickBooks stays connected through the December close.** WI-001/WI-002 are done: QuickBooks is connected and its hourly CDC healthy (verified 2026-11-25). Users go reports-only on Jan 1 except Lisa and John; the full kill waits for the tie-out.
-4. **Finance UAT chain:** TEST restored from a prod backup and isolated by Dec 2 → WI-022 finance UAT, Dec 7–18 (Lisa and James) → WI-051 go/no-go (Dec 22). WI-044's approver list (James approves, Nikolas backs up, Lisa prepares only) is confirmed on TEST. The kiosk (WI-021) is not on this chain: clock-in timing is decision 5, still open.
+3. **QuickBooks stays connected through the December close.** WI-001/WI-002 are done: QuickBooks is connected and its hourly CDC healthy (verified 2026-11-25). Users go reports-only on Jan 1 except the AP/AR lead and the outside CPA; the full kill waits for the tie-out.
+4. **Finance UAT chain:** TEST restored from a prod backup and isolated by Dec 2 → WI-022 finance UAT, Dec 7–18 (the AP/AR lead and the CEO) → WI-051 go/no-go (Dec 22). WI-044's approver list (the CEO approves, Nikolas backs up, the AP/AR lead prepares only) is confirmed on TEST. The kiosk (WI-021) is not on this chain: clock-in timing is decision 5, still open.
 5. **Stripe chain:** WI-040 code is live and closes on the first live payout JE. Autopay enrollment opens only after the WI-035 freeze, and every wave is gated on 0 enrolled customers.
-6. **Everything else** (tax automation if John's matrix misses Dec 15: go live with the three existing templates picked by hand; segment reporting; Plaid card feeds; surcharge; doc-AI) has a documented manual fallback or lives in Phase 2.
+6. **Everything else** (tax automation if the outside CPA's matrix misses Dec 15: go live with the three existing templates picked by hand; segment reporting; Plaid card feeds; surcharge; doc-AI) has a documented manual fallback or lives in Phase 2.
 7. **Fallback (replaces the OD-5 "finishing sooner" note):** a miss at the Dec 11 check, or a no-go on Dec 22, moves go-live to **Feb 1**, cut at the Jan 31 close with the same steps a month later: December posts as Wave 3, January 2027 as a fourth wave, and the tie-out moves to 2027-01-31. The window for finishing sooner than Jan 1 has passed.
 
 ---
@@ -246,7 +246,7 @@ The brief's §8 chain appears explicitly: **WI-021** (kiosk = source of hours) +
 | [WI-041](work-items/WI-041-stripe-refund-dispute-handling.md) | Stripe refund-reversal PE + dispute alerting | 1 | APP_CODE | M | WI-005/039 |
 | [WI-042](work-items/WI-042-bank-masters.md) | Bank + Bank Account masters | 1 | CONFIG | S | account list from finance |
 | [WI-043](work-items/WI-043-bank-reconciliation-runbook.md) | Bank rec runbook: statement import + payout matching | 1 | CONFIG | M | WI-042 (WI-040 for auto-match) |
-| [WI-044](work-items/WI-044-pi-pe-workflow-activation.md) | Activate PI/PE approval workflows w/ real SoD | 1 | FIXTURE | M | WI-015, WI-011, approver list (James approves), Stripe-PE test; never active while a wave posts payments |
+| [WI-044](work-items/WI-044-pi-pe-workflow-activation.md) | Activate PI/PE approval workflows w/ real SoD | 1 | FIXTURE | M | WI-015, WI-011, approver list (the CEO approves), Stripe-PE test; never active while a wave posts payments |
 | [WI-045](work-items/WI-045-qbo-retirement-kill-checklist.md) | QBO retirement kill checklist (reports-only Jan 1; full kill Jan 29) | 1 | CONFIG | S | WI-035 |
 | [WI-046](work-items/WI-046-qb-time-retirement.md) | QB Time retirement + guest-webhook removal | 1 | APP_CODE | M | WI-021 adoption gate (webhook dies at cutover regardless) |
 | [WI-047](work-items/WI-047-payroll-summary-je.md) | Payroll summary-JE return (template + mapping) | 1 | CONFIG | S | WI-017 |

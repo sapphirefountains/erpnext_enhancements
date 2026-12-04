@@ -129,7 +129,7 @@ def environment(context):
 def render(spf, name, print_format, doc_extra=None):
     out, stored = designed(name)
     doc = {"name": f"WFD-{name}", "design_title": f"{name.title()} & Co. design", "status": "Derived", "project": "PRJ-1",
-           "customer": "Acme & Sons", "docstatus": 0, "issue_date": None, "modified": "2026-11-01 10:00:00", "designer": "Logan"}
+           "customer": "Acme & Sons", "docstatus": 0, "issue_date": None, "modified": "2026-11-01 10:00:00", "designer": "Liam"}
     doc.update(doc_extra or {})
 
     def context(sheets):
@@ -578,7 +578,7 @@ def test_every_view_wears_the_print_design_system(spf, print_format):
     assert f"color:{prints.ps.VIOLET_DEEP}" in page and "DESIGN" in text, "the Design pillar's eyebrow"
     for label in ("CUSTOMER", "PROJECT AND SITE", "DESIGNER"):
         assert label in text
-    assert "Acme & Sons" in text and "PRJ-1" in text and "Logan" in text
+    assert "Acme & Sons" in text and "PRJ-1" in text and "Liam" in text
     assert "DRAFT" in text and "11/01/2026" in text
     assert "@page{size:letter}" in page
     assert "Sapphire Fountains, LLC" in text and "www.sapphirefountains.com" in text

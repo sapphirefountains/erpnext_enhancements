@@ -81,8 +81,8 @@ VERSION_JSON = MODULE_DIR / "doctype" / "knowledge_article_version" / "knowledge
 ARTICLE_JSON = MODULE_DIR / "doctype" / "knowledge_article" / "knowledge_article.json"
 LAYOUT_TYPES = {"Section Break", "Column Break", "Tab Break", "HTML", "Button", "Heading", "Fold"}
 
-AUTHOR = "parker@example.com"
-APPROVER = "james@example.com"
+AUTHOR = "piper@example.com"
+APPROVER = "jared@example.com"
 OPENED = "2026-09-25 10:15:00.123456"
 
 
@@ -364,8 +364,8 @@ class TestApproval(unittest.TestCase):
 				self.assertIn("different", problems[0])
 
 	def test_identity_is_compared_without_case_or_stray_space(self):
-		self.assertTrue(_approve(_in_review(owner=" James@Example.com ")))
-		self.assertTrue(_approve(_in_review(contributors=f"{AUTHOR}, JAMES@example.com")))
+		self.assertTrue(_approve(_in_review(owner=" Jared@Example.com ")))
+		self.assertTrue(_approve(_in_review(contributors=f"{AUTHOR}, JARED@example.com")))
 
 	def test_the_author_approving_their_own_draft_hears_every_reason_in_one_sentence(self):
 		problems = _approve(_in_review(), user=AUTHOR)
@@ -1091,9 +1091,9 @@ QUILL_STRUCTURE = (
 	'<tr><td data-row="row-9f2c">Nozzle</td><td data-row="row-9f2c" style="text-align: right;">4</td></tr>'
 	"</tbody></table>"
 	'<p><img src="/private/files/slip.png" width="300"></p>'
-	'<p>Ask <span class="mention" data-id="james@example.com" data-value="James" '
+	'<p>Ask <span class="mention" data-id="jared@example.com" data-value="Jared" '
 	'data-denotation-char="@" data-is-group="false">﻿<span contenteditable="false">'
-	'<span class="ql-mention-denotation-char">@</span><span>James</span></span>﻿</span> first.</p>'
+	'<span class="ql-mention-denotation-char">@</span><span>Jared</span></span>﻿</span> first.</p>'
 	"</div>"
 )
 
@@ -1748,7 +1748,7 @@ class TestSecretFindings(unittest.TestCase):
 			"https://docs.google.com/document/d/1aB2cD3eF4gH5iJ6kL7mN8oP9qR0sT1uV2wX3yZ4a5B6/edit",
 			"The publishable key starts pk" + "_live_ and is public.",
 			"Basic maintenance is monthly. The bearer of the key signs for it.",
-			"API key: stored in 1Password (ask James).",
+			"API key: stored in 1Password (ask Jared).",
 			"Scan the QR code, then press Receive.",
 			# "Basic" then 16+ letters and slashes: base64 characters, but not user:password.
 			"Basic Maintenance/Cleaning",

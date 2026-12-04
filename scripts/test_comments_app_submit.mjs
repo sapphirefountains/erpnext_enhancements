@@ -100,7 +100,7 @@ function harness() {
 		msgprint(message) {
 			messages.push(message);
 		},
-		session: { user: "brian@example.com" },
+		session: { user: "blake@example.com" },
 		utils: { escape_html: (s) => String(s) },
 		datetime: { str_to_user: (s) => s },
 	};
@@ -185,7 +185,7 @@ check("a repeat the server refused closes once the reloaded list shows the note"
 	assert.equal(dialog.hidden, false, "the dialog closed before the list said the note was saved");
 	// The server may tidy the HTML it stores; the visible text is what is compared.
 	sent(LIST)[0].callback({
-		message: [{ name: "c1", owner: "brian@example.com", content: "<p>Phone  call</p>", creation: "x" }],
+		message: [{ name: "c1", owner: "blake@example.com", content: "<p>Phone  call</p>", creation: "x" }],
 	});
 	assert.equal(dialog.hidden, true, "the dialog stayed open over a note the list shows");
 });

@@ -26,7 +26,7 @@ insert-only, by ``patches/seed_planner_date_confirmation_template.py``), so Nik 
 message without a release. Its subject and body are Jinja with these variables: ``customer``,
 ``contact_name``, ``site``, ``site_address``, ``date``, ``date_iso``, ``arrival_window``,
 ``arrival_start``, ``arrival_end`` (blank unless the task has a time slot), ``crew`` (first names),
-``crew_names`` ("Austin, Korben and Jesse"), ``contact_phone``, ``company`` and ``kind``
+``crew_names`` ("a technician, a technician and a senior technician"), ``contact_phone``, ``company`` and ``kind``
 ("project" or "maintenance"). The body is content only: it is wrapped in the shared email shell
 (``email_style.wrap``) like every email this app sends. When the record is missing the built-in
 default below is used.
@@ -158,7 +158,7 @@ def first_name(label):
 
 
 def join_names(names):
-	"""``"Austin"``, ``"Austin and Korben"``, ``"Austin, Korben and Jesse"``."""
+	"""``"A technician"``, ``"a technician and a technician"``, ``"a technician, a technician and a senior technician"``."""
 	names = [n for n in names or [] if n]
 	if len(names) < 2:
 		return names[0] if names else ""

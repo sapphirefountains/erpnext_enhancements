@@ -267,7 +267,7 @@ Suggested order of merges: D (independent, small), C, L, S, A, B, F (page agains
 - Draft PR, version + CHANGELOG, an ERPNext task comment at each milestone, a line in the vault journal.
 - American English in every label ("Canceled", "color").
 
-## 6. Open items for the designers (Logan, Nathan)
+## 6. Open items for the designers (the electrical designer, the junior designer)
 
 Collected for one conversation, none blocks a phase: the exact pump models Sapphire buys; the house
 rules in §2.3; whether sequenced shows with several pumps on one header are common (they are in scope

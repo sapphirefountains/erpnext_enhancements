@@ -354,10 +354,10 @@ def test_decide_links_then_folds_only_the_import_created_copy(monkeypatch):
 		frappe,
 		previous={"erpnext_doctype": "Supplier", "erpnext_name": "ABC Supply Co", "match_status": "Created"},
 	)
-	result = matching.decide("Vendor", "5", " ABC Supply ", fill_blanks=True, user="lisa@example.com")
+	result = matching.decide("Vendor", "5", " ABC Supply ", fill_blanks=True, user="lena@example.com")
 
 	assert calls["link"] == [("Vendor", "5", "Supplier", "ABC Supply", True)]
-	assert calls["stamp"] == [("QBO-MAP-Vendor-5", "lisa@example.com")]
+	assert calls["stamp"] == [("QBO-MAP-Vendor-5", "lena@example.com")]
 	assert len(calls["rename"]) == 1
 	doctype, old, new, kwargs = calls["rename"][0]
 	assert (doctype, old, new) == ("Supplier", "ABC Supply Co", "ABC Supply")
@@ -367,7 +367,7 @@ def test_decide_links_then_folds_only_the_import_created_copy(monkeypatch):
 	), "one global-search rebuild per click is a queued job for nothing"
 	assert result["merge"]["status"] == "merged"
 	assert result["linked"] == {"doctype": "Supplier", "name": "ABC Supply"}
-	assert result["reviewed_by"] == "lisa@example.com"
+	assert result["reviewed_by"] == "lena@example.com"
 	# The link committed before the merge, and the merge committed on its own.
 	assert calls["commits"] == 2
 
@@ -381,7 +381,7 @@ def test_decide_reports_a_refused_merge_and_keeps_the_link(monkeypatch):
 		previous={"erpnext_doctype": "Customer", "erpnext_name": "Acme Copy", "match_status": "Created"},
 		rename_raises=Exception("<b>Acme Copy</b> and Acme have different currencies"),
 	)
-	result = matching.decide("Customer", "9", "Acme", user="lisa@example.com")
+	result = matching.decide("Customer", "9", "Acme", user="lena@example.com")
 
 	assert calls["link"] and calls["stamp"], "the decision itself landed"
 	assert result["merge"]["status"] == "failed"
@@ -401,7 +401,7 @@ def test_decide_never_merges_a_record_the_import_did_not_create(monkeypatch, sta
 		frappe,
 		previous={"erpnext_doctype": "Customer", "erpnext_name": "Real Customer", "match_status": status},
 	)
-	result = matching.decide("Customer", "9", "Other Customer", user="lisa@example.com")
+	result = matching.decide("Customer", "9", "Other Customer", user="lena@example.com")
 	assert calls["rename"] == []
 	assert result["merge"]["status"] == "skipped"
 	assert status in result["merge"]["reason"]
@@ -415,7 +415,7 @@ def test_decide_leaves_the_copy_in_place_when_merging_is_declined(monkeypatch):
 		frappe,
 		previous={"erpnext_doctype": "Customer", "erpnext_name": "Acme Copy", "match_status": "Created"},
 	)
-	result = matching.decide("Customer", "9", "Acme", merge_duplicate=False, user="lisa@example.com")
+	result = matching.decide("Customer", "9", "Acme", merge_duplicate=False, user="lena@example.com")
 	assert calls["rename"] == []
 	assert result["merge"] == {"status": "skipped", "reason": "merge not requested", "duplicate": "Acme Copy"}
 
@@ -429,7 +429,7 @@ def test_decide_skips_a_copy_that_no_longer_exists(monkeypatch):
 		previous={"erpnext_doctype": "Customer", "erpnext_name": "Acme Copy", "match_status": "Created"},
 		exists=False,
 	)
-	result = matching.decide("Customer", "9", "Acme", user="lisa@example.com")
+	result = matching.decide("Customer", "9", "Acme", user="lena@example.com")
 	assert calls["rename"] == []
 	assert result["merge"]["status"] == "skipped" and "no longer exists" in result["merge"]["reason"]
 
@@ -446,7 +446,7 @@ def test_decide_refuses_an_account_merge_erpnext_would_refuse(monkeypatch):
 			"New - SF": {"is_group": 0, "root_type": "Asset", "company": "SF", "account_currency": "USD"},
 		},
 	)
-	result = matching.decide("Account", "77", "New - SF", user="lisa@example.com")
+	result = matching.decide("Account", "77", "New - SF", user="lena@example.com")
 	assert calls["rename"] == [], "rename_doc alone would have folded a Liability into an Asset"
 	assert result["merge"]["status"] == "failed"
 	assert "root_type" in result["merge"]["error"]
@@ -456,10 +456,10 @@ def test_decide_requires_a_target_and_a_stored_payload(monkeypatch):
 	matching, frappe = _matching()
 	_wire_decide(monkeypatch, matching, frappe, previous={})
 	with pytest.raises(Exception, match="Choose the ERPNext record"):
-		matching.decide("Customer", "9", "   ", user="lisa@example.com")
+		matching.decide("Customer", "9", "   ", user="lena@example.com")
 	monkeypatch.setattr(matching, "latest_payloads", lambda pairs: {})
 	with pytest.raises(Exception, match="No QuickBooks payload"):
-		matching.decide("Customer", "9", "Acme", user="lisa@example.com")
+		matching.decide("Customer", "9", "Acme", user="lena@example.com")
 
 
 def test_decide_many_isolates_one_failure(monkeypatch):
@@ -482,7 +482,7 @@ def test_decide_many_isolates_one_failure(monkeypatch):
 			{"entity_type": "Vendor", "qbo_id": "3", "erpnext_name": "C"},
 			None,
 		],
-		user="lisa@example.com",
+		user="lena@example.com",
 	)
 	assert [result["ok"] for result in results] == [True, False, True, False]
 	assert results[1]["error"] == "Supplier Nope does not exist."
@@ -504,7 +504,7 @@ def test_decide_many_lets_a_row_carry_its_own_fill_blanks(monkeypatch):
 			{"entity_type": "Vendor", "qbo_id": "3", "erpnext_name": "C"},
 		],
 		fill_blanks=False,
-		user="lisa@example.com",
+		user="lena@example.com",
 	)
 	assert [(call[1], call[4]) for call in calls["link"]] == [("1", True), ("2", False), ("3", False)]
 
@@ -512,7 +512,7 @@ def test_decide_many_lets_a_row_carry_its_own_fill_blanks(monkeypatch):
 	matching.decide_many(
 		[{"entity_type": "Vendor", "qbo_id": "4", "erpnext_name": "D"}],
 		fill_blanks=True,
-		user="lisa@example.com",
+		user="lena@example.com",
 	)
 	assert calls["link"][0][4] is True, "no per-row flag: the call-level one applies"
 
@@ -536,7 +536,7 @@ def test_confirm_many_reports_a_row_with_no_mapping_and_carries_on(monkeypatch):
 			{"entity_type": "Customer", "qbo_id": "3"},
 			None,
 		],
-		user="lisa@example.com",
+		user="lena@example.com",
 	)
 	assert [result["ok"] for result in results] == [True, False, True, False]
 	assert results[1]["qbo_id"] == "2" and "No mapping exists" in results[1]["error"]
@@ -556,14 +556,14 @@ def test_confirm_stamps_and_changes_no_status(monkeypatch):
 	)
 	monkeypatch.setattr(matching, "_stamp_reviewed", lambda name, user: stamped.append((name, user)))
 	monkeypatch.setattr(frappe.db, "commit", lambda: None, raising=False)
-	assert matching.confirm("Customer", "1", user="lisa@example.com") == {
+	assert matching.confirm("Customer", "1", user="lena@example.com") == {
 		"mapping": "QBO-MAP-Customer-1",
-		"reviewed_by": "lisa@example.com",
+		"reviewed_by": "lena@example.com",
 	}
-	assert stamped == [("QBO-MAP-Customer-1", "lisa@example.com")]
+	assert stamped == [("QBO-MAP-Customer-1", "lena@example.com")]
 	monkeypatch.setattr(matching, "get_mapping", lambda entity_type, qbo_id: None)
 	with pytest.raises(Exception, match="No mapping exists"):
-		matching.confirm("Customer", "404", user="lisa@example.com")
+		matching.confirm("Customer", "404", user="lena@example.com")
 
 
 # ---------------------------------------------------------------------------

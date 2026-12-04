@@ -3,9 +3,9 @@
 > ## Application status (2026-07-28) — ✅ complete
 >
 > - **v1.191.0 additive** deployed: role, `PO Creators` profile, `PO Creator` permission rows, `Employee Self Service` on Material Request, the segregation gate (**enabled**), docs and diagram fixes.
-> - **Roles applied in production.** `PO Creator`: James Harris, Nikolas Bradshaw, Parker Bailey (direct — they hold no role profile), Clegg Mabey and Lisa Symanski (via the `PO Creators` profile). `PO Approver`: James, Nikolas, **Lisa**. Verified no collateral loss — `System Manager`, `Accounts Manager` and `Production Team` all survived, and `Finance Team` does **not** carry `PO Approver`.
+> - **Roles applied in production.** `PO Creator`: the CEO, Nikolas Bradshaw, the purchasing agent (direct — they hold no role profile), the project manager and the AP/AR lead (via the `PO Creators` profile). `PO Approver`: the CEO, Nikolas, **the AP/AR lead**. Verified no collateral loss — `System Manager`, `Accounts Manager` and `Production Team` all survived, and `Finance Team` does **not** carry `PO Approver`.
 > - **v1.192.0** version-controlled the `PO Approvers` profile; **v1.193.0** is the subtractive release below.
-> - **⚠️ Open:** `kendalyn.harris@` still lacks `Employee Self Service` and cannot raise a Material Request. The `HR` profile carries the role; her user never re-derived it. Fix: open her User, remove `HR` from Role Profiles, save, re-add it, save.
+> - **⚠️ Open:** `a staff member@` still lacks `Employee Self Service` and cannot raise a Material Request. The `HR` profile carries the role; her user never re-derived it. Fix: open her User, remove `HR` from Role Profiles, save, re-add it, save.
 > - **Note for future applies:** MCP/REST **cannot** write `User.role_profiles` at all — it is a Table MultiSelect and the tool passes raw dicts, failing with `'dict' object has no attribute 'is_new'` in both patch and replace mode. The plain `roles` table writes fine. Profile assignment is Desk-only.
 
 Two controls on the same document. **Who may commit company money** is narrowed from sixteen people to five. **Whoever asked for the materials may not also be the one who buys them.**
@@ -31,12 +31,12 @@ The role restriction is not configurable: it is Custom DocPerm, applied by `benc
 | `Stock Manager` | create / write / submit | (no access) |
 | `External Contractor` — subcontractors | create / write / submit | read-only |
 
-**`PO Creator` holders (5):** James Harris, Lisa Symanski, Clegg Mabey, Nikolas Bradshaw, Parker Bailey.
-**`PO Approver` holders (3):** James Harris, Nikolas Bradshaw, **Lisa Symanski** — added by WI-066; see [Why a third approver](#why-a-third-approver).
+**`PO Creator` holders (5):** the CEO, the AP/AR lead, the project manager, Nikolas Bradshaw, the purchasing agent.
+**`PO Approver` holders (3):** the CEO, Nikolas Bradshaw, **the AP/AR lead** — added by WI-066; see [Why a third approver](#why-a-third-approver).
 
 Because Custom DocPerm fully overrides a doctype's standard perms, the 13 rows in the fixture are the **complete** effective permission set for both doctypes.
 
-> **Close / Hold / Re-open move with the role.** ERPNext gates `update_status` on `submit` permission (`purchase_order.py:948`), not `write` — so after WI-066 only a `PO Creator` can close out a PO. Lisa (AP) and Parker (the main purchaser) are both on the list, so the people who actually do it still can. This is a coupling, not a bug.
+> **Close / Hold / Re-open move with the role.** ERPNext gates `update_status` on `submit` permission (`purchase_order.py:948`), not `write` — so after WI-066 only a `PO Creator` can close out a PO. The AP/AR lead (AP) and the purchasing agent (the main purchaser) are both on the list, so the people who actually do it still can. This is a coupling, not a bug.
 
 ## Standard flow (SOP)
 
@@ -58,9 +58,9 @@ Written down because these are design boundaries, not defects:
 
 ## Why a third approver
 
-Above the threshold only a `PO Approver` may submit. With two holders and no segregation bypass, a PO built from James's Material Request must be submitted by Nik and vice versa — and a PO consolidating Material Requests from **both** would be submittable by nobody but `Administrator`. That is a hard deadlock, and it becomes reachable the moment several MRs are consolidated onto one supplier PO, which is the normal reason to link MRs at all.
+Above the threshold only a `PO Approver` may submit. With two holders and no segregation bypass, a PO built from the CEO's Material Request must be submitted by Nik and vice versa — and a PO consolidating Material Requests from **both** would be submittable by nobody but `Administrator`. That is a hard deadlock, and it becomes reachable the moment several MRs are consolidated onto one supplier PO, which is the normal reason to link MRs at all.
 
-37 POs a year, worth $221,685 — 97% of PO spend — sat behind exactly two people's availability. Adding Lisa removes the deadlock and the bus factor without weakening the rule for anyone.
+37 POs a year, worth $221,685 — 97% of PO spend — sat behind exactly two people's availability. Adding the AP/AR lead removes the deadlock and the bus factor without weakening the rule for anyone.
 
 ## Version control
 
@@ -91,20 +91,20 @@ The role must be **held** before the old grant is removed. Role assignment is a 
 
 **Step 0 — snapshot.** For each of the five, record `role_profile_name`, the `role_profiles` rows and the full `roles[]` list. This is the rollback artifact.
 
-**Step 1 — the three users with no role profile.** James Harris, Nikolas Bradshaw, Parker Bailey: open **Users & Permissions → User**, tick **`PO Creator`** in the Roles grid, Save.
+**Step 1 — the three users with no role profile.** The CEO, Nikolas Bradshaw, the purchasing agent: open **Users & Permissions → User**, tick **`PO Creator`** in the Roles grid, Save.
 
 > ⚠️ **Never assign a Role Profile to these three.** They hold direct roles including `System Manager` and `PO Approver`. Setting any profile makes `User.validate` regenerate `roles` from the profile alone — the CEO would lose `PO Approver` and the sys-admin would lose `System Manager`.
 
-**Step 2 — the two users who have a role profile.** Clegg Mabey (Production Team) and Lisa Symanski (Finance Team): add **`PO Creators`** as a **second** entry in the Role Profiles table, keeping the existing one. Frappe unions the roles of multiple profiles, and the Desk disables the Roles grid outright once a profile is set — so this is the only route, not merely the preferred one.
+**Step 2 — the two users who have a role profile.** The project manager (Production Team) and the AP/AR lead (Finance Team): add **`PO Creators`** as a **second** entry in the Role Profiles table, keeping the existing one. Frappe unions the roles of multiple profiles, and the Desk disables the Roles grid outright once a profile is set — so this is the only route, not merely the preferred one.
 
 > ⚠️ Do not confuse **`PO Creators`** with the pre-existing **`Purchase`** profile.
 > Save each user a **second** time and re-check that `PO Creator` is still present. That round-trip is the durability proof this whole mechanism exists for.
 
-**Step 3 — Lisa Symanski also gets `PO Approver`,** via a second single-role profile: **`PO Approvers`**. She ends up on `Finance Team + PO Creators + PO Approvers`.
+**Step 3 — the AP/AR lead also gets `PO Approver`,** via a second single-role profile: **`PO Approvers`**. She ends up on `Finance Team + PO Creators + PO Approvers`.
 
 > **Why not just put `PO Approver` into `Finance Team`?** That was the original plan and it is wrong. `Finance Team` is a *departmental* profile with one member today, so it looked harmless — but it would mean every future finance hire silently gains authority to approve POs over the threshold, with nobody deciding it. That is precisely how `Purchase User` grew to sixteen holders and made this work item necessary. An authority gets its own single-role profile, handed to named people.
 
-**Step 4 — Daniel Blass.** Reassign or delete his one $0 draft Purchase Order (`PO-2026-00029`) before the subtractive release; afterwards he can read it but not write, discard or delete it.
+**Step 4 — a former electrical designer.** Reassign or delete his one $0 draft Purchase Order (`PO-2026-00029`) before the subtractive release; afterwards he can read it but not write, discard or delete it.
 
 **Step 5 — nobody else needs editing.** The other eleven lose PO create/submit at the DocPerm level. Do **not** strip `Purchase User` from anyone — they still need it for Material Request, Supplier, Item and RFQ access.
 
@@ -127,7 +127,7 @@ SELECT parent FROM `tabUser Role Profile` WHERE role_profile='PO Creators';
 -- expect james, nikolas, lisa
 SELECT parent FROM `tabHas Role` WHERE parenttype='User' AND role='PO Approver';
 
--- expect >= 1 — Kendalyn can raise a Material Request
+-- expect >= 1 — a staff member can raise a Material Request
 SELECT COUNT(*) FROM `tabCustom DocPerm` p
 JOIN `tabHas Role` r ON r.role=p.role AND r.parenttype='User'
 WHERE r.parent='kendalyn.harris@sapphirefountains.com'
@@ -151,7 +151,7 @@ WHERE IFNULL(material_request,'')<>'';
 - [ ] A user holding **both `PO Creator` and `PO Approver`** who owns the MR: **still blocked**.
 - [ ] Same PO over the threshold, submitted by a `PO Creator` without `PO Approver`: gets WI-013's "Approval Required" — proving the second gate still runs.
 - [ ] `PO Creator` on a PO with no MR link: submits normally.
-- [ ] kendalyn.harris creates and submits a Material Request.
+- [ ] a staff member creates and submits a Material Request.
 - [ ] `+ Request Quote` on a Project still opens a new RFQ for a `Purchase User`.
 - [ ] Unticking **Enforce PO Separation of Duties** lets the blocked submit through immediately.
 

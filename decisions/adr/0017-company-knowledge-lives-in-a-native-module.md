@@ -5,9 +5,9 @@
 - **Work item:** [WI-080](../../work-items/WI-080-company-knowledge-base.md)
 
 > **On acceptance (2026-09-25).** Nik chose the native build, so Frappe Wiki is dropped rather than
-> held as a fallback, and Parker's Phase 0 editor test no longer decides between the two: it decides
-> only whether the Markdown import (WI-080 PR 4a) is built. The fourth KB Approver is Lisa Symanski,
-> approved by James; because she holds a Role Profile, she gets the role through a one-role
+> held as a fallback, and the purchasing agent's Phase 0 editor test no longer decides between the two: it decides
+> only whether the Markdown import (WI-080 PR 4a) is built. The fourth KB Approver is the AP/AR lead,
+> approved by the CEO; because she holds a Role Profile, she gets the role through a one-role
 > "KB Approvers" profile. The text below was edited where those facts appear (the roles bullet in §2,
 > the Quill consequence, the follow-ups and the revisit list) and is otherwise as proposed.
 
@@ -75,7 +75,7 @@
 
 ## Context
 
-**The goal is continuity.** Nik holds most of how Sapphire runs in his head, and he is the only engineer. Parker, the purchasing agent and inventory clerk, is to become his backup. Parker is not an engineer, and James approves. The knowledge base therefore has to be something:
+**The goal is continuity.** Nik holds most of how Sapphire runs in his head, and he is the only engineer. The purchasing agent, the purchasing agent and inventory clerk, is to become his backup. The purchasing agent is not an engineer, and the CEO approves. The knowledge base therefore has to be something:
 - a non-engineer can write;
 - a second person approves;
 - every staff member can read on a phone;
@@ -96,7 +96,7 @@ The constraints that shaped the decision, measured 2026-09-24 (prod read-only, F
 
 **Options considered:**
 
-- **Drive-canonical** (Google Docs in a shared drive, plus two FAC tools over a mirror). This was the first recommendation: Gemini reads it natively, and Parker already drafts in Docs. It lost when Nik chose ERPNext as home. Drive enforces no second approver, and Claude and Triton would read a mirror of it anyway.
+- **Drive-canonical** (Google Docs in a shared drive, plus two FAC tools over a mirror). This was the first recommendation: Gemini reads it natively, and the purchasing agent already drafts in Docs. It lost when Nik chose ERPNext as home. Drive enforces no second approver, and Claude and Triton would read a mirror of it anyway.
 - **Frappe Wiki v3** (v3.2.1). It has the best in-ERPNext editor and a page tree. Against that:
   - five unsafe defaults: a roleless space is portal-readable, uploads are public, Wiki User gives portal users Desk access, routes can shadow site pages, and a frontend build runs on every deploy;
   - self-merge, and Desk/API edits that skip review;
@@ -104,7 +104,7 @@ The constraints that shaped the decision, measured 2026-09-24 (prod read-only, F
   - upgrades need server shell access.
   
   The two tools and a Drive copy are needed either way, so it would save about 4–6 days.
-- **Confluence Cloud.** It is the only SaaS KB that Gemini in Workspace can read (through the Rovo connector). But native Google Docs already give Gemini that access, and Confluence adds a vendor account Parker would inherit and a second register to reconcile.
+- **Confluence Cloud.** It is the only SaaS KB that Gemini in Workspace can read (through the Rovo connector). But native Google Docs already give Gemini that access, and Confluence adds a vendor account the purchasing agent would inherit and a second register to reconcile.
 - **FAC Skills.** Never read (see above), and no approval step.
 - **Core Help Article.** 0 rows. It has `allow_guest_to_view=1`, so published articles leak to guests through `web_search` and `sitemap.xml`. It has no draft/published split, no approver and no KB metadata. Frappe Helpdesk's HD Article is the same shape inside an app that is not installed.
 - **Build our own**, narrowly. About 3–4 days more than the Wiki up front; private by construction, review enforced in code, deployed through CI.
@@ -180,7 +180,7 @@ A version is published only by `approve_and_publish`. The server refuses unless 
 
 - **What gets written:** each published article is exported as a Google Doc into a dedicated "Sapphire Knowledge Base" shared drive. A dedicated service account writes it.
 - **Healing:** a nightly reconcile keyed on the content hash heals what the deploy's FLUSHDB kills, and a watchdog emails when it stalls.
-- **Direction:** ERPNext → Drive only. Edits happen in ERPNext, and only James and Nik may change the drive's sharing.
+- **Direction:** ERPNext → Drive only. Edits happen in ERPNext, and only the CEO and Nik may change the drive's sharing.
 
 ### 5. Restricted material stays out of ERPNext
 
@@ -213,21 +213,21 @@ The rules that hold at every tier:
 - **The tool contract survives a change of backend.** If Sapphire later moves to the Wiki, the names and fields stay.
 
 **Negative**
-- **Parker writes in Quill, not TipTap.** There is no slash menu, callouts or autosave. This is the Wiki's real advantage. Nik accepted it on 2026-09-25; Parker's Phase 0 test now decides only whether the Markdown import is built.
+- **The purchasing agent writes in Quill, not TipTap.** There is no slash menu, callouts or autosave. This is the Wiki's real advantage. Nik accepted it on 2026-09-25; the purchasing agent's Phase 0 test now decides only whether the Markdown import is built.
 - **More code for one engineer to own.** v1 is 8.5–11 engineer-days of build, 12.5–17.5 with the fix tail this repo sees on live features. The Drive copy adds 4–4.5. The repo's history suggests a ~50% chance that one of the first deploys breaks.
 - **The riskiest behavior can only be tested on prod.** That covers private-image access after re-attach and the permission rows: CI has no bench job and the test VM is down. Every PR carries read-only verification queries.
 - **The denylist has side effects.** It refuses any MCP SQL that names the Version doctype, including the operators' own integrity checks, which therefore live in a Script Report.
 - **Approval continuity.** With approver ≠ author and three people, losing two stops publishing, and only Nik can grant roles.
-- **Content dominates the cost.** The first 40 articles take about 46–62 person-hours, and James's review time sets the calendar.
+- **Content dominates the cost.** The first 40 articles take about 46–62 person-hours, and the CEO's review time sets the calendar.
 
 **Follow-ups**
 - Exclude `run_python_code` cards from batch approval, as an amendment to ADR 0014.
-- ~~Name a 4th KB Approver.~~ Done 2026-09-25: Lisa Symanski, approved by James, through the "KB Approvers" Role Profile.
+- ~~Name a 4th KB Approver.~~ Done 2026-09-25: the AP/AR lead, approved by the CEO, through the "KB Approvers" Role Profile.
 - Add "grant or revoke KB roles as Administrator" to the Restricted Drive runbook. The runbook does not exist yet, so the step is tracked as ERPNext task TASK-2026-02297 ("Continuity 3: write the restricted-access runbook") on PRJ-00580.
 - Regenerate the Triton agent snapshot and run `deploy_agents` after the tools ship.
-- Build the markdown import if Parker's export test shows that images arrive embedded and tables survive; skip it if they break.
+- Build the markdown import if the purchasing agent's export test shows that images arrive embedded and tables survive; skip it if they break.
 - The Help Article role cleanup: the leak is latent (0 articles). If done, it must be a patch, because Role Profile propagation is queued and FLUSHDB kills it.
 - **Revisit:**
   - if the scope grows toward the /kb site, digests, synonyms and deep Training embedding (~25 days), where the Wiki is cheaper;
-  - ~~if Parker rejects the editor~~ (withdrawn on acceptance: the native build is decided);
+  - ~~if the purchasing agent rejects the editor~~ (withdrawn on acceptance: the native build is decided);
   - if Gemini in Workspace gains custom-tool access, which would remove the Gemini reason for the Drive copy but not the outage reason.

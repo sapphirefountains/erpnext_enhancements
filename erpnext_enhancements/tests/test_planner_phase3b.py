@@ -405,8 +405,8 @@ def _settings(**values):
 
 
 PEOPLE = [
-	{"name": "RES-1", "resource_name": "Austin Healey", "user": "austin@example.com", "is_active": 1},
-	{"name": "RES-2", "resource_name": "Lisa Park", "user": "lisa@example.com", "is_active": 1},
+	{"name": "RES-1", "resource_name": "Avery Hayes", "user": "avery@example.com", "is_active": 1},
+	{"name": "RES-2", "resource_name": "Lena Park", "user": "lena@example.com", "is_active": 1},
 	{"name": "RES-3", "resource_name": "Nik Bradshaw", "user": "nik@example.com", "is_active": 1},
 ]
 
@@ -550,8 +550,8 @@ class TestBatchConflicts(unittest.TestCase):
 				"2026-10-13": self._cell(["T-OTHER"], ["Over by 2h"]),
 			}
 		}
-		out = api.batch_conflicts(before, after, ["T-1"], {"RES-1": "Austin Healey"})
-		self.assertEqual(out, {"Austin Healey": ["2026-10-12: Over by 5h"]})
+		out = api.batch_conflicts(before, after, ["T-1"], {"RES-1": "Avery Hayes"})
+		self.assertEqual(out, {"Avery Hayes": ["2026-10-12: Over by 5h"]})
 
 	def test_two_drafts_that_overbook_together_are_caught(self):
 		after = {"RES-1": {"2026-10-12": self._cell(["T-1", "T-2"], ["Over by 4h"])}}
@@ -597,13 +597,13 @@ class TestDaysAndLinks(unittest.TestCase):
 			"RES-2": {"2026-10-12": {"bookings": [{"kind": "task", "ref": "T-1"}]}},
 		}
 		crews = {"T-1": [{"resource": "RES-9", "label": "Sub Contractor"}]}
-		out = api.crewmates(days, {"RES-1": "Austin", "RES-2": "Lisa"}, crews, {"SMR-1": ["Ben"]})
-		self.assertEqual(out[("task", "T-1")], ["Austin", "Lisa", "Sub Contractor"])
+		out = api.crewmates(days, {"RES-1": "Avery", "RES-2": "Lena"}, crews, {"SMR-1": ["Ben"]})
+		self.assertEqual(out[("task", "T-1")], ["Avery", "Lena", "Sub Contractor"])
 		self.assertEqual(out[("visit", "SMR-1")], ["Ben"])
 		self.assertNotIn(("drive", None), out)
 
 	def test_day_entry_orders_stops_like_the_route_and_leaves_the_person_out(self):
-		person = {"name": "RES-1", "label": "Austin Healey"}
+		person = {"name": "RES-1", "label": "Avery Hayes"}
 		cell = {
 			"capacity": 8,
 			"booked": 5,
@@ -630,7 +630,7 @@ class TestDaysAndLinks(unittest.TestCase):
 			],
 		}
 		details = {"T-1": {"point": None, "address": "1 Main St"}}
-		mates = {("task", "T-1"): ["Austin Healey", "Lisa Park"]}
+		mates = {("task", "T-1"): ["Avery Hayes", "Lena Park"]}
 		entry = api.day_entry(
 			person,
 			MON,
@@ -645,7 +645,7 @@ class TestDaysAndLinks(unittest.TestCase):
 		self.assertEqual([i["ref"] for i in entry["items"]], ["T-1", "SMR-1"])
 		first = entry["items"][0]
 		self.assertEqual(
-			(first["time"], first["crew"], first["notes"]), ("09:00", ["Lisa Park"], "Bring the pump")
+			(first["time"], first["crew"], first["notes"]), ("09:00", ["Lena Park"], "Bring the pump")
 		)
 		self.assertEqual(first["project_title"], "Highlands")
 		self.assertIn("query=1+Main+St", first["maps_url"])
@@ -654,7 +654,7 @@ class TestDaysAndLinks(unittest.TestCase):
 
 
 class TestWording(unittest.TestCase):
-	def _snap(self, start, end=None, users=("austin@example.com",), slot=None, hours=None, expected=8):
+	def _snap(self, start, end=None, users=("avery@example.com",), slot=None, hours=None, expected=8):
 		state = {
 			"name": "T-1",
 			"subject": "Highlands pump set",
@@ -674,26 +674,26 @@ class TestWording(unittest.TestCase):
 
 	def test_a_move_in_both_wordings(self):
 		before, after = self._snap(THU), self._snap(FRI, slot=("08:00", "10:00"))
-		short = notices.change_lines(before, after)["austin@example.com"][0]
+		short = notices.change_lines(before, after)["avery@example.com"][0]
 		self.assertEqual(short["text"], "Highlands pump set moved from Thu Oct 15 to Fri Oct 16 8:00")
 		self.assertEqual(short["day"], "2026-10-15")
-		long = notices.change_lines(before, after, long=True)["austin@example.com"][0]
+		long = notices.change_lines(before, after, long=True)["avery@example.com"][0]
 		self.assertEqual(long["text"], "Highlands pump set moved to Friday 8:00")
 
 	def test_added_removed_hours_and_nothing(self):
 		before = self._snap(
-			THU, users=("austin@example.com", "lisa@example.com"), hours={"lisa@example.com": 2}
+			THU, users=("avery@example.com", "lena@example.com"), hours={"lena@example.com": 2}
 		)
-		after = self._snap(THU, users=("lisa@example.com", "ben@example.com"), hours={"lisa@example.com": 4})
+		after = self._snap(THU, users=("lena@example.com", "ben@example.com"), hours={"lena@example.com": 4})
 		lines = notices.change_lines(before, after)
-		self.assertEqual(lines["austin@example.com"][0]["text"], "You're off Highlands pump set (Thu Oct 15)")
+		self.assertEqual(lines["avery@example.com"][0]["text"], "You're off Highlands pump set (Thu Oct 15)")
 		self.assertEqual(lines["ben@example.com"][0]["text"], "You're on Highlands pump set: Thu Oct 15")
 		self.assertEqual(
-			lines["lisa@example.com"][0]["text"], "Highlands pump set (Thu Oct 15): your hours changed"
+			lines["lena@example.com"][0]["text"], "Highlands pump set (Thu Oct 15): your hours changed"
 		)
 		self.assertEqual(notices.change_lines(self._snap(THU), self._snap(THU)), {})
 		self.assertEqual(
-			notices.change_lines(None, self._snap(THU))["austin@example.com"][0]["day"], "2026-10-15"
+			notices.change_lines(None, self._snap(THU))["avery@example.com"][0]["day"], "2026-10-15"
 		)
 
 	def test_the_window_keeps_only_the_next_48_hours(self):
@@ -701,7 +701,7 @@ class TestWording(unittest.TestCase):
 		self.assertEqual(window, (D(2026, 10, 8), D(2026, 10, 10)))
 		self.assertEqual(notices.change_lines(self._snap(MON), self._snap(TUE), window), {})
 		lines = notices.change_lines(self._snap(D(2026, 10, 9)), self._snap(MON), window, long=True)
-		self.assertEqual(lines["austin@example.com"][0]["day"], "2026-10-09")
+		self.assertEqual(lines["avery@example.com"][0]["day"], "2026-10-09")
 
 	def test_the_alert_headline(self):
 		entries = [
@@ -730,7 +730,7 @@ class TestWording(unittest.TestCase):
 					"project_title": "Highlands",
 					"time": "08:30",
 					"address": "1 Main St",
-					"crew": ["Lisa"],
+					"crew": ["Lena"],
 					"hours": 3,
 				},
 				{
@@ -750,7 +750,7 @@ class TestWording(unittest.TestCase):
 				"time": "8:30",
 				"what": "Highlands: Pump set",
 				"where": "1 Main St",
-				"with": "Lisa",
+				"with": "Lena",
 				"hours": 3.0,
 			},
 		)
@@ -759,7 +759,7 @@ class TestWording(unittest.TestCase):
 			TODAY, lines, "https://erp.example.com/app/project-planner/route/RES-1/2026-10-08"
 		)
 		self.assertTrue(text.startswith("Sapphire Fountains — your day, Thu 10/8 (2):"))
-		self.assertIn("1. 8:30 Highlands: Pump set — 1 Main St (with Lisa)", text)
+		self.assertIn("1. 8:30 Highlands: Pump set — 1 Main St (with Lena)", text)
 		self.assertIn("2. Lake Site", text)
 		self.assertTrue(
 			text.endswith("Route: https://erp.example.com/app/project-planner/route/RES-1/2026-10-08")
@@ -810,11 +810,11 @@ class TestDrafting(_Base):
 
 	def test_conflicts_are_information_while_drafting(self):
 		_task()
-		self.conflicts[D(2026, 10, 19)] = {"Austin Healey": ["2026-10-19: Over by 2h"]}
+		self.conflicts[D(2026, 10, 19)] = {"Avery Hayes": ["2026-10-19: Over by 2h"]}
 		result = api.save_task("TASK-1", BASE, start="2026-10-19", draft=1)
 		self.assertNotIn("needs_reason", result)
-		self.assertEqual(result["conflicts"], {"Austin Healey": ["2026-10-19: Over by 2h"]})
-		self.assertEqual(result["warnings"], ["Not published yet. Austin Healey: 2026-10-19: Over by 2h"])
+		self.assertEqual(result["conflicts"], {"Avery Hayes": ["2026-10-19: Over by 2h"]})
+		self.assertEqual(result["warnings"], ["Not published yet. Avery Hayes: 2026-10-19: Over by 2h"])
 		self.assertEqual(len(self._drafts()), 1)
 
 	def test_a_draft_of_a_task_changed_since_starts_again(self):
@@ -944,7 +944,7 @@ class TestOverlay(_Base):
 		_draft_row("TASK-3", {"start": "2026-10-15"})  # undated in the database, drafted onto Thursday
 		_draft_row("TASK-4", {"start": "2026-10-16"}, base="2026-09-30 00:00:00")  # changed since
 		_draft_row("TASK-5", {"start": "2026-10-26", "end": "2026-10-26"})  # drafted out of the week
-		_draft_row("TASK-2", {"start": "2026-10-16"}, owner="lisa@example.com")  # somebody else's
+		_draft_row("TASK-2", {"start": "2026-10-16"}, owner="lena@example.com")  # somebody else's
 		# all_tasks: the fake tasks here have no crew, and this test is about the overlay, not the display rule.
 		data = api.get_planner("2026-10-11", "2026-10-17", draft="1", all_tasks="1")
 
@@ -955,7 +955,7 @@ class TestOverlay(_Base):
 		self.assertEqual(
 			(cards["TASK-1"]["start"], cards["TASK-1"]["credentials"]), ("2026-10-14", ["Forklift"])
 		)
-		self.assertNotIn("drafted", cards["TASK-2"])  # Lisa's draft is not Nik's
+		self.assertNotIn("drafted", cards["TASK-2"])  # Lena's draft is not Nik's
 		self.assertEqual(cards["TASK-3"]["start"], "2026-10-15")
 		self.assertEqual([c["name"] for c in data["unscheduled"]], [])  # it left the tray
 		self.assertEqual(data["drafts"]["count"], 4)
@@ -1017,10 +1017,10 @@ class TestPublish(_Base):
 		self.assertEqual(frappe.comments, [])  # no reason was needed
 		((sent, publisher),) = self.notified
 		self.assertEqual(publisher, "nik@example.com")
-		# Austin and Lisa are told; Nik is on TASK-2 too but published it himself.
-		self.assertEqual(set(sent), {"austin@example.com", "lisa@example.com"})
+		# Avery and Lena are told; Nik is on TASK-2 too but published it himself.
+		self.assertEqual(set(sent), {"avery@example.com", "lena@example.com"})
 		self.assertEqual(
-			sent["austin@example.com"]["lines"][0]["text"],
+			sent["avery@example.com"]["lines"][0]["text"],
 			"Subject TASK-1 moved from Mon Oct 12 – Wed Oct 14 to Mon Oct 19 – Wed Oct 21",
 		)
 		self.assertEqual(result["notified"], 2)
@@ -1035,7 +1035,7 @@ class TestPublish(_Base):
 		}
 		result = api.publish_drafts()
 		self.assertEqual(result["needs_reason"], True)
-		self.assertEqual(result["conflicts"], {"Austin Healey": ["2026-10-19: Over by 3h"]})
+		self.assertEqual(result["conflicts"], {"Avery Hayes": ["2026-10-19: Over by 3h"]})
 		self.assertEqual(frappe.saved, [])
 		self.assertEqual(len(self._drafts("Draft")), 2)
 		self.assertEqual(self.notified, [])
@@ -1043,7 +1043,7 @@ class TestPublish(_Base):
 		result = api.publish_drafts(reason="Customer moved the date")
 		self.assertEqual(len(frappe.saved), 2)
 		self.assertEqual({r["reason"] for r in self._drafts("Published")}, {"Customer moved the date"})
-		self.assertEqual(result["conflicts"], {"Austin Healey": ["2026-10-19: Over by 3h"]})
+		self.assertEqual(result["conflicts"], {"Avery Hayes": ["2026-10-19: Over by 3h"]})
 
 	def test_a_task_changed_since_it_was_drafted_is_skipped_and_reported(self):
 		frappe.docs[("Task", "TASK-2")]["modified"] = "2026-10-08 09:30:00"
@@ -1058,7 +1058,7 @@ class TestPublish(_Base):
 		def hook(task, crew, span):
 			if task.get("name") == "TASK-1" and span and span[0] == D(2026, 10, 19):
 				if not any(s["name"] == "TASK-2" for s in frappe.saved):
-					return {"Austin Healey": ["2026-10-19: Over by 1h"]}
+					return {"Avery Hayes": ["2026-10-19: Over by 1h"]}
 			return {}
 
 		self.conflicts["hook"] = hook
@@ -1105,7 +1105,7 @@ class TestPublishNotices(_Base):
 		):
 			told = notices.send_publish_notices(
 				{
-					"austin@example.com": {
+					"avery@example.com": {
 						"lines": [
 							{"text": "Pump set moved from Thu Oct 15 to Fri Oct 16", "day": "2026-10-15"}
 						],
@@ -1123,7 +1123,7 @@ class TestPublishNotices(_Base):
 		((method, kwargs),) = frappe.enqueued
 		self.assertEqual(method, notices.TEXT_JOB)
 		self.assertTrue(kwargs["enqueue_after_commit"])
-		self.assertIn("Pump set moved", kwargs["texts"]["austin@example.com"])
+		self.assertIn("Pump set moved", kwargs["texts"]["avery@example.com"])
 
 	def test_an_urgent_change_heads_the_notice_with_the_alert(self):
 		subjects = []
@@ -1133,7 +1133,7 @@ class TestPublishNotices(_Base):
 		):
 			notices.send_publish_notices(
 				{
-					"austin@example.com": {
+					"avery@example.com": {
 						"lines": [{"text": "x", "day": "2026-10-09"}],
 						"urgent": [{"text": "Pump set moved to Monday", "day": "2026-10-09"}],
 						"task": "TASK-1",
@@ -1145,9 +1145,9 @@ class TestPublishNotices(_Base):
 		self.assertEqual(subjects, ["Your Friday changed: Pump set moved to Monday"])
 
 	def test_the_email_goes_through_the_shell(self):
-		frappe.values[("User", "austin@example.com", "email")] = "austin@example.com"
-		notices._email("austin@example.com", "Subj", "Intro", ["a line"], "https://erp.example.com/x", "Open")
-		self.assertEqual(frappe.sent[0]["recipients"], ["austin@example.com"])
+		frappe.values[("User", "avery@example.com", "email")] = "avery@example.com"
+		notices._email("avery@example.com", "Subj", "Intro", ["a line"], "https://erp.example.com/x", "Open")
+		self.assertEqual(frappe.sent[0]["recipients"], ["avery@example.com"])
 		self.assertTrue(frappe.sent[0]["message"].startswith("<shell>"))
 		self.assertIn("wrap", [c[0] for c in email_style.calls])
 
@@ -1183,7 +1183,7 @@ class TestChangeAlerts(_Base):
 		self.assertEqual(
 			kwargs["alerts"],
 			{
-				"austin@example.com": [
+				"avery@example.com": [
 					{"task": "TASK-1", "text": "Subject TASK-1 moved to Tuesday", "day": "2026-10-09"}
 				]
 			},
@@ -1221,7 +1221,7 @@ class TestChangeAlerts(_Base):
 		self.assertEqual(frappe.errors[0][1]["title"], "Project Planner: change alert not queued")
 
 	def test_the_job_texts_and_falls_back_to_email(self):
-		frappe.values[("Employee", (("user_id", "austin@example.com"),), "cell_number")] = "+18015550100"
+		frappe.values[("Employee", (("user_id", "avery@example.com"),), "cell_number")] = "+18015550100"
 		bells, emails = [], []
 		with (
 			mock.patch.object(notices, "_bell", lambda *a: bells.append(a)),
@@ -1239,10 +1239,10 @@ class TestChangeAlerts(_Base):
 			):
 				notices.send_change_alerts(
 					{
-						"austin@example.com": [
+						"avery@example.com": [
 							{"task": "T-1", "text": "Pump set moved to Monday", "day": "2026-10-09"}
 						],
-						"lisa@example.com": [
+						"lena@example.com": [
 							{"task": "T-1", "text": "You're off Pump set (Friday)", "day": "2026-10-09"}
 						],
 					}
@@ -1250,7 +1250,7 @@ class TestChangeAlerts(_Base):
 		self.assertEqual(len(bells), 2)
 		self.assertEqual(sent_sms[0][0], "+18015550100")
 		self.assertIn("Your Friday changed: Pump set moved to Monday", sent_sms[0][1])
-		self.assertEqual([e[0] for e in emails], ["lisa@example.com"])  # no cell number: email instead
+		self.assertEqual([e[0] for e in emails], ["lena@example.com"])  # no cell number: email instead
 
 
 # ====================================================================== the 6 AM digest
@@ -1260,8 +1260,8 @@ class TestDigest(_Base):
 	def setUp(self):
 		super().setUp()
 		frappe.tables["User"] = [
-			{"name": "austin@example.com", "enabled": 1},
-			{"name": "lisa@example.com", "enabled": 1},
+			{"name": "avery@example.com", "enabled": 1},
+			{"name": "lena@example.com", "enabled": 1},
 			{"name": "nik@example.com", "enabled": 0},
 		]
 		self.entries = {
@@ -1311,7 +1311,7 @@ class TestDigest(_Base):
 
 	def test_covered_users_are_the_enabled_planner_people(self):
 		_settings(combined_morning_digest=1)
-		self.assertEqual(digest.covered_users(), {"austin@example.com", "lisa@example.com"})
+		self.assertEqual(digest.covered_users(), {"avery@example.com", "lena@example.com"})
 
 	def test_claim_then_send_once_and_skip_an_empty_day(self):
 		_settings(combined_morning_digest=1)
@@ -1319,19 +1319,19 @@ class TestDigest(_Base):
 		(log,) = frappe.tables["Planner Digest Log"]
 		self.assertEqual(
 			(log["log_key"], log["user"], log["bookings"]),
-			("austin@example.com|2026-10-08", "austin@example.com", 1),
+			("avery@example.com|2026-10-08", "avery@example.com", 1),
 		)
-		self.assertEqual([m["recipients"] for m in frappe.sent], [["austin@example.com"]])  # Lisa had nothing
+		self.assertEqual([m["recipients"] for m in frappe.sent], [["avery@example.com"]])  # Lena had nothing
 		seq = frappe.sequence
 		self.assertLess(seq.index("insert:Planner Digest Log"), seq.index("commit"))
 		self.assertLess(seq.index("commit"), seq.index("sendmail"))
-		self.assertEqual(self.texts[0][0], "austin@example.com")
+		self.assertEqual(self.texts[0][0], "avery@example.com")
 		self.assertIn("route/RES-1/2026-10-08", self.texts[0][1])
 		self.assertTrue(frappe.sent[0]["message"].startswith("<shell>"))
 		self.assertIn(
 			(
 				"set_value",
-				("Planner Digest Log", "austin@example.com|2026-10-08", "channels", "text, email"),
+				("Planner Digest Log", "avery@example.com|2026-10-08", "channels", "text, email"),
 				{"update_modified": False},
 			),
 			frappe.db_calls,
@@ -1351,17 +1351,17 @@ class TestDigest(_Base):
 		self.assertIn(("rollback", None), frappe.db_calls)
 
 	def test_the_preview_emails_only_the_caller_and_records_nothing(self):
-		frappe.session.user = "austin@example.com"
-		result = digest.send_preview("austin@example.com", TODAY)
+		frappe.session.user = "avery@example.com"
+		result = digest.send_preview("avery@example.com", TODAY)
 		self.assertTrue(result["sent"])
-		self.assertEqual(frappe.sent[0]["recipients"], ["austin@example.com"])
+		self.assertEqual(frappe.sent[0]["recipients"], ["avery@example.com"])
 		self.assertTrue(frappe.sent[0]["subject"].startswith("Preview: "))
 		self.assertEqual(self.texts, [])
 		self.assertEqual(frappe.tables["Planner Digest Log"], [])
 		self.assertIn("code", [c[0] for c in email_style.calls])  # the text it would send
 
 	def test_the_preview_explains_an_empty_day_and_a_missing_person(self):
-		self.assertFalse(digest.send_preview("lisa@example.com", TODAY)["sent"])
+		self.assertFalse(digest.send_preview("lena@example.com", TODAY)["sent"])
 		self.assertFalse(digest.send_preview("stranger@example.com", TODAY)["sent"])
 		self.assertEqual(frappe.sent, [])
 
@@ -1370,7 +1370,7 @@ class TestDigest(_Base):
 		with self.assertRaises(_PermissionError):
 			api.send_digest_preview()
 		frappe.roles = ["Projects Manager"]
-		frappe.session.user = "austin@example.com"
+		frappe.session.user = "avery@example.com"
 		self.assertTrue(api.send_digest_preview()["sent"])
 
 
@@ -1418,20 +1418,20 @@ class TestMyWeek(_Base):
 		self.assertEqual((answer["start"], answer["end"]), ("2026-10-11", "2026-10-17"))
 
 	def test_the_week_of_the_signed_in_person(self):
-		frappe.session.user = "austin@example.com"
+		frappe.session.user = "avery@example.com"
 		frappe.roles = ["Maintenance User"]  # technicians can open it
 		seen = []
 
 		def people_days(start, end, resources=None):
 			seen.append((start, end, resources))
-			return {"resources": [{"name": "RES-1", "label": "Austin Healey"}]}, {
+			return {"resources": [{"name": "RES-1", "label": "Avery Hayes"}]}, {
 				"RES-1": [{"date": "2026-10-11", "items": []}]
 			}
 
 		with mock.patch.object(api, "_people_days", people_days):
 			answer = api.get_my_week("2026-10-14")
 		self.assertEqual(seen, [(D(2026, 10, 11), D(2026, 10, 17), ["RES-1"])])
-		self.assertEqual((answer["resource"], answer["label"]), ("RES-1", "Austin Healey"))
+		self.assertEqual((answer["resource"], answer["label"]), ("RES-1", "Avery Hayes"))
 		self.assertEqual(answer["days"], [{"date": "2026-10-11", "items": []}])
 
 	def test_it_needs_a_planner_role(self):
@@ -1461,14 +1461,14 @@ class TestCrewSheet(_Base):
 					"arrive": None,
 					"hours": 2,
 					"address": "1 Main St",
-					"crew": ["Lisa Park"],
+					"crew": ["Lena Park"],
 				}
 			],
 		)
 		busy[2] = day(2, off="Time off")
 		busy[3] = day(3, travel="Travel: Vegas")
 		return [
-			{"label": "Austin Healey", "days": busy},
+			{"label": "Avery Hayes", "days": busy},
 			{"label": "Idle Ian", "days": [day(i) for i in range(7)]},
 		]
 
@@ -1479,7 +1479,7 @@ class TestCrewSheet(_Base):
 		self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html)
 		self.assertIn("Highlands &amp; Co", html)
 		self.assertIn("08:00–10:00 · 2h", html)
-		self.assertIn("with Lisa Park", html)
+		self.assertIn("with Lena Park", html)
 		self.assertIn("Time off", html)
 		self.assertIn("Travel: Vegas", html)
 		self.assertEqual(html.count("<th "), 8)  # the person column and seven days

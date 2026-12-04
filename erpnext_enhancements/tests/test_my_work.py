@@ -384,7 +384,7 @@ class TestTriageRules(unittest.TestCase):
 	def row(self, **kw):
 		base = {
 			"allocated_to": "nik@example.com",
-			"assigned_by": "james@example.com",
+			"assigned_by": "jared@example.com",
 			"reference_type": "Task",
 			"reference_name": "TASK-1",
 			"description": "Do the thing",
@@ -459,7 +459,7 @@ class TestTriageRules(unittest.TestCase):
 			reference_type="Customer", assigned_by=None, description="Follow up with Vestar (Vestar)", ref=ref
 		)
 		self.assertEqual(rules.triage_rule(row, NOW), "not_a_prospect")
-		self.assertIsNone(rules.triage_rule(dict(row, assigned_by="brian@example.com"), NOW))
+		self.assertIsNone(rules.triage_rule(dict(row, assigned_by="blake@example.com"), NOW))
 		self.assertIsNone(rules.triage_rule(dict(row, ref=dict(ref, prospect=True)), NOW))
 
 	def test_every_rule_has_a_label_and_a_status(self):
@@ -585,7 +585,7 @@ class TestCustomerReminder(unittest.TestCase):
 	def setUp(self):
 		_reset()
 		fake.db.values[("Sales Activity Settings", None, "inactivity_threshold")] = 90
-		fake.db.users = {"brian@example.com": {"enabled": 1}, "gone@example.com": {"enabled": 0}}
+		fake.db.users = {"blake@example.com": {"enabled": 1}, "gone@example.com": {"enabled": 0}}
 
 	def prospect(self, **kw):
 		base = {
@@ -593,7 +593,7 @@ class TestCustomerReminder(unittest.TestCase):
 			"customer_name": "Vestar",
 			"custom_last_activity_date": D(2026, 6, 1),
 			"custom_reminder_days": 0,
-			"custom_reminder_assignee": "brian@example.com",
+			"custom_reminder_assignee": "blake@example.com",
 			"owner": "Administrator",
 		}
 		base.update(kw)
@@ -606,7 +606,7 @@ class TestCustomerReminder(unittest.TestCase):
 
 	def test_a_due_prospect_gets_a_follow_up(self):
 		inserted = self.run_reminder(self.prospect())
-		self.assertEqual([d["allocated_to"] for d in inserted], ["brian@example.com"])
+		self.assertEqual([d["allocated_to"] for d in inserted], ["blake@example.com"])
 
 	def test_administrator_gets_nothing(self):
 		self.assertEqual(self.run_reminder(self.prospect(custom_reminder_assignee=None)), [])
@@ -774,10 +774,10 @@ class TestAlertRules(unittest.TestCase):
 
 	def test_the_text_keeps_its_link_and_fits(self):
 		url = "https://erp.test/desk/opportunity/CRM-OPP-2026-00187"
-		text = rules.sms_text("James Harris", "Smith Residence", "word " * 200, url)
+		text = rules.sms_text("Jared Harris", "Smith Residence", "word " * 200, url)
 		self.assertLessEqual(len(text), rules.SMS_LIMIT)
 		self.assertTrue(text.endswith(url))
-		self.assertTrue(text.startswith("High priority from James Harris: Smith Residence - "))
+		self.assertTrue(text.startswith("High priority from Jared Harris: Smith Residence - "))
 		self.assertEqual(rules.sms_text(None, "T", "T", None), "High priority: T")
 
 
@@ -1618,15 +1618,15 @@ class TestTodoView(unittest.TestCase):
 	def test_it_names_the_assignee_and_the_assigner(self):
 		"""v1.739.2: v16 boots user_info for the session user alone, so the form cannot name anyone
 		else; the server does, for the two people fields only."""
-		names = {"crew@x": "Brian Morisseau", "boss@x": "Lisa Symanski"}
+		names = {"crew@x": "Blake Moore", "boss@x": "Lena Sutter"}
 		saved = api.get_fullname
 		api.get_fullname = lambda user: names.get(user, user)
 		try:
 			people = api.get_todo_view("T1")["people"]
-			self.assertEqual(people, {"crew@x": "Brian Morisseau", "boss@x": "Lisa Symanski"})
+			self.assertEqual(people, {"crew@x": "Blake Moore", "boss@x": "Lena Sutter"})
 			# blanks are left out, never sent as None
 			self.row["assigned_by"] = None
-			self.assertEqual(api.get_todo_view("T1")["people"], {"crew@x": "Brian Morisseau"})
+			self.assertEqual(api.get_todo_view("T1")["people"], {"crew@x": "Blake Moore"})
 			self.row["allocated_to"] = ""
 			self.assertEqual(api.get_todo_view("T1")["people"], {})
 		finally:
@@ -1635,13 +1635,13 @@ class TestTodoView(unittest.TestCase):
 	def test_it_names_people_on_a_todo_that_is_not_yours(self):
 		fake.session.user = "boss@x"
 		api_names = api.get_fullname
-		api.get_fullname = lambda user: {"crew@x": "Brian Morisseau"}.get(user, user)
+		api.get_fullname = lambda user: {"crew@x": "Blake Moore"}.get(user, user)
 		try:
 			view = api.get_todo_view("T1")
 		finally:
 			api.get_fullname = api_names
 		self.assertIsNone(view["item"])
-		self.assertEqual(view["people"]["crew@x"], "Brian Morisseau")
+		self.assertEqual(view["people"]["crew@x"], "Blake Moore")
 
 
 class TestRecordFactsAndNames(unittest.TestCase):

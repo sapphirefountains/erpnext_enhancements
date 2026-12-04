@@ -1629,7 +1629,7 @@ class ProjectPlanner {
 		return String(pa).localeCompare(String(pb)) || String(ta).localeCompare(String(tb));
 	}
 
-	// What is wrong on the days this task is booked: "Austin, Tue Oct 13: Over by 2h".
+	// What is wrong on the days this task is booked: "a technician, Tue Oct 13: Over by 2h".
 	task_conflicts(card) {
 		const out = [];
 		(this.task_days[card.name] || []).forEach(({ resource, ymd, day }) => {
@@ -14074,7 +14074,7 @@ Object.assign(ProjectPlanner.prototype, PPG_METHODS);
 //   /desk/project-planner/overview/2026-10-21/12  twelve months (3, 6, 9 or 12; 6 is not written)
 //
 // P9 of the planner UX redesign (docs/planner-ux-redesign.md §4.7; Nik's D3, D14 and D16, 2026-10-21):
-// "All jobs on a timeline", "Exceptions only", "A weekly summary", for James and the approvers. The
+// "All jobs on a timeline", "Exceptions only", "A weekly summary", for the CEO and the approvers. The
 // tab has three parts, one answer (api/planner_overview.get_overview):
 //
 //   - Needs attention: what a manager has to act on, one line each, worst first: a phase behind its
@@ -14766,7 +14766,7 @@ Object.assign(ProjectPlanner.prototype, PPO_METHODS);
 //   - **A Draft schedule drafts every write** (D8). A project whose schedule is not published (P3's
 //     Project.custom_schedule_status; blank reads Draft) keeps every change to its tasks as a draft:
 //     send() adds draft="auto" and the server decides per task, so nothing needs switching on. The page
-//     always reads with draft=1, so drafts show, another scheduler's too ("Draft · Clegg"). The strip
+//     always reads with draft=1, so drafts show, another scheduler's too ("Draft · the project manager"). The strip
 //     under the toolbar lists each project with drafts: Publish… on a Draft schedule runs
 //     publish_project_schedule (one reason for the lot, the baseline set, the crew told once), and
 //     Discard drops its drafts. The project peek offers Publish schedule… and Set/Reset baseline….

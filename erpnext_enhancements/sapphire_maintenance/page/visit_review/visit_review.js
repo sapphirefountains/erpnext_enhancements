@@ -1,6 +1,6 @@
 // Visit Review: every maintenance visit waiting for review, and the two decisions on it.
 //
-// A desk Page for Maintenance Reviewers (Lisa, James, Nik, Clegg), Maintenance Supervisors and
+// A desk Page for Maintenance Reviewers (the AP/AR lead, the CEO, Nik, the project manager), Maintenance Supervisors and
 // System Managers (v1.595.0, TASK-2026-02473). Two screens, each its own history entry, so Back
 // and Forward move between them:
 //
@@ -297,7 +297,7 @@ class VisitReview {
 
 	// ------------------------------------------------------------------ follow-ups (v1.600.0)
 
-	// Lisa, 2026-10-12: "I can get it over to Brian and follow it through until the new part is
+	// The AP/AR lead, 2026-10-12: "I can get it over to the account executive and follow it through until the new part is
 	// installed and invoiced." Each follow-up a technician raised, from the visit's approval on.
 	show_follow_ups() {
 		this.page.set_title(__("Follow-ups and parts needed"));

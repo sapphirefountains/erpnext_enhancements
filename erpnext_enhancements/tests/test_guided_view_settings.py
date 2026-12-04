@@ -787,7 +787,7 @@ class TestTheStore(unittest.TestCase):
 
 	def test_only_the_caller_s_row(self):
 		self.prefs.save_guided_view("Opportunity", {"prefs": {"layout": "steps"}})
-		self.frappe.session.user = "lisa@example.com"
+		self.frappe.session.user = "lena@example.com"
 		self.assertEqual(
 			self.prefs.get_guided_view()["doctypes"], {}, "one person's choices are theirs alone"
 		)
@@ -796,7 +796,7 @@ class TestTheStore(unittest.TestCase):
 			self._row(USER)["guided_view"]["doctypes"]["Opportunity"]["prefs"]["layout"], "steps"
 		)
 		self.assertEqual(
-			self._row("lisa@example.com")["guided_view"]["doctypes"]["Opportunity"]["prefs"]["layout"], "tabs"
+			self._row("lena@example.com")["guided_view"]["doctypes"]["Opportunity"]["prefs"]["layout"], "tabs"
 		)
 
 	def test_the_rest_of_the_row_is_kept(self):

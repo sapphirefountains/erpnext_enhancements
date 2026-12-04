@@ -20,7 +20,7 @@ Runbook (Process Documentation module is the natural home — repo_app_inventory
 3. Stripe payout matching: each bank credit from Stripe matches the WI-040 payout JE's bank leg (JE stamped with the `po_...` payout id; match on amount+date+reference). Until WI-040 ships: match the net deposit manually against a hand-built clearing-sweep JE (same three-leg shape, keyed off the Stripe dashboard payout report).
 4. Month-end: run Bank Reconciliation Statement; attach to the Month-End Close task for the period.
 
-Named operators: the Finance process map assigns Lisa Symanski / John Juntunen to close tasks (repo_ops) — confirm with the controller.
+Named operators: the Finance process map assigns the AP/AR lead / the outside CPA to close tasks (repo_ops) — confirm with the controller.
 
 ## Acceptance criteria
 - One full statement month imported and reconciled on TEST: `SELECT COUNT(*) FROM \`tabBank Transaction\`` > 0 and unallocated amount = 0 for the period; Bank Reconciliation Statement shows zero unexplained difference.

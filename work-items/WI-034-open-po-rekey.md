@@ -1,7 +1,7 @@
 # WI-034: Re-key QuickBooks purchase orders missing from ERPNext (and confirm zero open Sales Orders)
 **Phase:** 1   **Type:** DATA   **Size:** S
 **Blocked by:** WI-003 (the open-PO list from QuickBooks' December close, locked 2027-01-13)   **Blocks:** WI-035
-**Re-scoped 2026-11-25.** Purchasing already runs in ERPNext, so this item no longer re-keys every open order. It re-keys only the QuickBooks purchase orders open at 2026-12-31 that have no ERPNext counterpart. Due **2027-01-15**; Parker keys, Lisa checks. The old dependencies on WI-029 (chart rebuild, canceled) and WI-025 (Item Group rollout, moved to Phase 2) are gone: orders land on the live chart and items. ERPNext Task: TASK-2026-00927.
+**Re-scoped 2026-11-25.** Purchasing already runs in ERPNext, so this item no longer re-keys every open order. It re-keys only the QuickBooks purchase orders open at 2026-12-31 that have no ERPNext counterpart. Due **2027-01-15**; the purchasing agent keys, the AP/AR lead checks. The old dependencies on WI-029 (chart rebuild, canceled) and WI-025 (Item Group rollout, moved to Phase 2) are gone: orders land on the live chart and items. ERPNext Task: TASK-2026-00927.
 
 ## Why
 Commitments that straddle the cutover must live in ERPNext to be received and billed against in 2027. Since about September 2026 purchase orders have been raised in ERPNext directly (on 2026-11-25 prod held 183 open submitted POs, 140 of them created since September), so most open commitments are already there. What can still be missing is a purchase order raised only in QuickBooks: the Record Matching page had 31 QuickBooks PO records Pending Review on 2026-11-25, 8 of them dated 2026. Sales Orders: QuickBooks has no Sales Order concept and nothing to migrate; open customer work is represented by Projects.
@@ -11,7 +11,7 @@ Native Purchase Order entry / Data Import. Verdict: native, no tooling.
 
 ## Preconditions
 - WI-003: QuickBooks' open-PO list as of 2026-12-31, exported from the December close.
-- The QuickBooks PO records on the Record Matching page triaged (Meg; Lisa decides): each is linked to the ERPNext PO it duplicates, or marked as missing from ERPNext.
+- The QuickBooks PO records on the Record Matching page triaged (the bookkeeper; the AP/AR lead decides): each is linked to the ERPNext PO it duplicates, or marked as missing from ERPNext.
 
 ## Scope
 - For each QuickBooks PO open at 2026-12-31 **with no ERPNext counterpart**: enter one ERPNext Purchase Order (2027-side naming per WI-030, original expected dates, `project` where applicable) on the live chart.

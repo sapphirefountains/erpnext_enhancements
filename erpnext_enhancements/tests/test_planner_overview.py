@@ -89,7 +89,7 @@ def tasks(*rows):
 PROJECT = {
 	"name": "PRJ-1",
 	"title": "Riverwalk Plaza",
-	"pm": "Clegg",
+	"pm": "Cody",
 	"schedule": {
 		"status": "Published",
 		"published_on": "2026-10-01 09:00:00",
@@ -431,8 +431,8 @@ class TestExceptionLines(unittest.TestCase):
 
 	def test_conflicts_are_one_line_with_the_first_few_spelled_out(self):
 		conflicts = [
-			{"date": "2026-10-15", "label": "Austin", "message": "Austin: double-booked"},
-			{"date": "2026-10-16", "label": "Lisa", "message": "Lisa: over her hours"},
+			{"date": "2026-10-15", "label": "Avery", "message": "Avery: double-booked"},
+			{"date": "2026-10-16", "label": "Lena", "message": "Lena: over her hours"},
 			{"date": "2026-10-16", "label": "Nik", "message": "Nik: on a day off"},
 			{"date": "2026-10-20", "label": "Kyle", "message": "Kyle: double-booked"},
 		]
@@ -441,7 +441,7 @@ class TestExceptionLines(unittest.TestCase):
 		self.assertEqual(lines[0]["kind"], "conflicts")
 		self.assertEqual(lines[0]["date"], "2026-10-15")
 		self.assertIn(
-			"4 unresolved conflicts in the next two weeks: Oct 15: Austin: double-booked;", lines[0]["text"]
+			"4 unresolved conflicts in the next two weeks: Oct 15: Avery: double-booked;", lines[0]["text"]
 		)
 		self.assertTrue(lines[0]["text"].endswith("and 1 more"))
 		self.assertIsNone(lines[0]["project"])
@@ -586,7 +586,7 @@ class TestCollect(unittest.TestCase):
 			{
 				"name": "PRJ-1",
 				"title": "Riverwalk Plaza",
-				"pm": "Clegg",
+				"pm": "Cody",
 				"schedule": {
 					"status": "Published",
 					"published_on": "2026-10-01 09:00:00",
@@ -613,8 +613,8 @@ class TestCollect(unittest.TestCase):
 				lambda today, exclude=(), cached=True: [
 					{
 						"date": "2026-10-09",
-						"label": "Austin",
-						"message": "Austin: double-booked",
+						"label": "Avery",
+						"message": "Avery: double-booked",
 						"projects": [],
 					}
 				],
@@ -665,7 +665,7 @@ class TestCollect(unittest.TestCase):
 		self.assertEqual(
 			answer["no_dates"],
 			[
-				{"name": "PRJ-1", "title": "Riverwalk Plaza", "pm": "Clegg"},
+				{"name": "PRJ-1", "title": "Riverwalk Plaza", "pm": "Cody"},
 				{"name": "PRJ-2", "title": "Tanner Park", "pm": "Nik"},
 			],
 		)
@@ -771,15 +771,15 @@ class TestTheConflictsRead(unittest.TestCase):
 			return [
 				{
 					"date": "2026-10-09",
-					"resource_label": "Austin",
-					"message": "Austin: double-booked",
+					"resource_label": "Avery",
+					"message": "Avery: double-booked",
 					"acknowledged": None,
 					"items": [{"project": "PRJ-1"}, {"project": "PRJ-2"}],
 				},
 				{
 					"date": "2026-10-10",
-					"resource_label": "Lisa",
-					"message": "Lisa: over her hours",
+					"resource_label": "Lena",
+					"message": "Lena: over her hours",
 					"acknowledged": None,
 					"items": [{"project": "PRJ-1"}, {"doctype": "Task"}],
 				},
@@ -803,7 +803,7 @@ class TestTheConflictsRead(unittest.TestCase):
 		second = ov._conflicts(TODAY)
 		self.assertEqual(self.passes, 1)
 		self.assertEqual(first, second)
-		self.assertEqual([c["message"] for c in first], ["Austin: double-booked", "Lisa: over her hours"])
+		self.assertEqual([c["message"] for c in first], ["Avery: double-booked", "Lena: over her hours"])
 		self.assertEqual(first[0]["projects"], ["PRJ-1", "PRJ-2"])
 		self.assertEqual(first[1]["projects"], ["PRJ-1"])
 
@@ -828,7 +828,7 @@ class TestTheConflictsRead(unittest.TestCase):
 			both = ov._conflicts(TODAY)
 			self.assertEqual(len(both), 2)
 			self.assertEqual(
-				[c["message"] for c in ov._conflicts(TODAY, published_only=True)], ["Lisa: over her hours"]
+				[c["message"] for c in ov._conflicts(TODAY, published_only=True)], ["Lena: over her hours"]
 			)
 			h.frappe.sql_rows["FROM `tabProject` WHERE name IN"][0]["custom_schedule_status"] = ""
 			self.assertEqual(ov._conflicts(TODAY, published_only=True), [])
@@ -846,8 +846,8 @@ class TestTheConflictsRead(unittest.TestCase):
 			return [
 				{
 					"date": "2026-10-09",
-					"resource_label": "Austin",
-					"message": "Austin: on a day off",
+					"resource_label": "Avery",
+					"message": "Avery: on a day off",
 					"acknowledged": None,
 					"items": [{"doctype": "Task"}],
 				}
@@ -859,7 +859,7 @@ class TestTheConflictsRead(unittest.TestCase):
 			mock.patch.object(h.api, "_has_schedule_columns", lambda: True),
 		):
 			got = ov._conflicts(TODAY, published_only=True, cached=False)
-		self.assertEqual([c["message"] for c in got], ["Austin: on a day off"])
+		self.assertEqual([c["message"] for c in got], ["Avery: on a day off"])
 		self.assertEqual([q for kind, q in h.frappe.queries if kind == "sql"], [])
 
 	def test_a_cache_that_is_down_is_no_cache(self):

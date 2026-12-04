@@ -129,7 +129,7 @@ PROFILES = {
 		QUICKBOOKS,
 		AI_GOVERNANCE,
 	),
-	# James, the CEO. Nik, 2026-10-23: "make James modules be Projects, Opportunities, CRM,
+	# The CEO, the CEO. Nik, 2026-10-23: "make the CEO modules be Projects, Opportunities, CRM,
 	# Supplier, Accounts (Customer) instead of all those ones." Set on his User form only: no Role
 	# Profile maps here, and Executive stays with Management.
 	"CEO": (PROJECTS, OPPORTUNITIES, CRM, SUPPLIERS, CUSTOMERS),
@@ -154,9 +154,9 @@ UNTRIMMED_ROLES = frozenset({"System Manager", "Workspace Manager"})
 _home_grid_failure_logged = False
 
 # Role Profile -> dock profile for a User whose Dock Profile is blank. First match wins, so the
-# order is the precedence: Logan holds Design Team and Production Team and is a designer, Lisa
-# holds Finance Team and Production Team and works in finance, and Clegg holds Production Team
-# and Projects & Operations and runs production. Nik, James and Parker hold no Role Profile and
+# order is the precedence: the electrical designer holds Design Team and Production Team and is a designer, the AP/AR lead
+# holds Finance Team and Production Team and works in finance, and the project manager holds Production Team
+# and Projects & Operations and runs production. Nik, the CEO and the purchasing agent hold no Role Profile and
 # are set on their User forms.
 BY_ROLE_PROFILE = (
 	("Management", frozenset({"Executive"})),

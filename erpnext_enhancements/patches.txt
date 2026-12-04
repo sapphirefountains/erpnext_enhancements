@@ -1220,7 +1220,7 @@ erpnext_enhancements.patches.delete_orphan_docperms
 # plus a one-role "KB Approvers" Role Profile with no members. NOT fixtures: custom_docperm.json imports
 # before role.json, and fixture sync re-inserts a Role Profile on every migrate. The profile exists
 # because a profiled user's roles are rebuilt from their profiles on every save, so the 4th approver
-# (Lisa Symanski, profile "Finance Team") can hold KB Approver only through a second profile, added
+# (the AP/AR lead, profile "Finance Team") can hold KB Approver only through a second profile, added
 # in the Desk. Insert-only: an existing role or profile is never touched. Each step commits alone;
 # cannot raise, safe twice.
 erpnext_enhancements.patches.seed_knowledge_base_roles
@@ -1289,7 +1289,7 @@ erpnext_enhancements.patches.heal_desk_icon_names
 erpnext_enhancements.patches.seed_maintenance_reviewer_role
 # v1.577.0 Project Planner: seed a Planner Resource for each active technician, project manager and design
 # employee, so the planner opens with people on it. Insert-only, keyed on employee, no work-pattern rows
-# (Austin's Mon-Wed week is entered by hand). Cannot raise, safe twice.
+# (a technician's Mon-Wed week is entered by hand). Cannot raise, safe twice.
 erpnext_enhancements.patches.seed_planner_resources
 # v1.578.0 Project Planner Routes: the Routes section added four fields to Project Planner Settings, a Single saved
 # since v1.577.0. A default never reaches a row that already exists, so fill each only where no tabSingles row
@@ -1707,7 +1707,7 @@ erpnext_enhancements.patches.backfill_carrier_tracking_settings_defaults
 erpnext_enhancements.patches.swap_inventory_room_names
 # v1.828.0 -- Product build, test and ship (TASK-2026-03230): seed the Quality Inspection Template "Pre-Shipment
 # Functional Test - E-Stop" (the default Product Build Settings names) and its 12 Quality Inspection Parameters, a
-# starter draft for Logan to refine: Pass checks (Value "Pass"), configuration-dependent checks that accept Pass or N/A
+# starter draft for the electrical designer to refine: Pass checks (Value "Pass"), configuration-dependent checks that accept Pass or N/A
 # through an acceptance formula, and the control voltage as a numeric reading 21.6 to 26.4 VDC. Insert-only: an existing
 # parameter or template is left exactly as it is, so edits on the site survive. Cannot raise (logs), safe twice.
 erpnext_enhancements.patches.seed_estop_pre_shipment_test

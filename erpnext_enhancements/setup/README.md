@@ -229,9 +229,9 @@ layer, so a dock that differs by job is written one person at a time.
 - **Who gets which.** `custom_dock_profile` (Select, on the User form beside Role Profiles) wins.
   Blank means the first `BY_ROLE_PROFILE` rule the person's Role Profiles match, and the order is
   the precedence: Design before Field Tech for someone holding both Design Team and Production
-  Team. Site Default, or no match, means no layer of their own. Nik, James and Parker hold no
+  Team. Site Default, or no match, means no layer of their own. Nik, the CEO and the purchasing agent hold no
   Role Profile and are set by hand. **CEO** (Projects, Opportunities, CRM, Suppliers, Accounts
-  (Customers); James, v1.736.0) is only ever chosen on the User form: no Role Profile maps to it,
+  (Customers); the CEO, v1.736.0) is only ever chosen on the User form: no Role Profile maps to it,
   and Executive stays with Management.
 - **Nothing is blocked.** The rail only stops *offering* an entry. Search, links and Manage Dock
   still reach every module, and frappe's own reach gate (module visibility, workspace roles)

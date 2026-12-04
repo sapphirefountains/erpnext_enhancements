@@ -18,7 +18,7 @@ that the reasons are not the ones the ask assumed. These are verified against pr
   `auto_assign = 0` on all six courses; five `Training Assignment` records exist in total, ever;
   three completions; **two of sixteen active employees have any training record at all**. A
   learner profile built today shows fourteen people an empty room.
-- **The HR person cannot see Training.** Kendalyn Harris holds HR Manager, HR User, Expense
+- **The HR person cannot see Training.** A staff member holds HR Manager, HR User, Expense
   Approver, Leave Approver and nothing else. **No Training DocType grants HR Manager any
   DocPerm**, and Frappe hides a workspace whose module is not in `allow_modules`, silently
   (`frappe origin/version-16:frappe/desk/desktop.py:38-44`, swallowed at `:421`). For her,
@@ -28,9 +28,9 @@ that the reasons are not the ones the ask assumed. These are verified against pr
   v16 core (`is_tree: 1`, `nsm_parent_field: reports_to`), as is `Department`. What is missing
   is a *position* ladder — `Designation` is flat, two fields, no rank — and a visual chart
   (hrms ships one; hrms is not installed).
-- **The ladder contradicts the reporting line.** Jesse Griffin (Senior Technician) has **zero
-  direct reports**. All four Junior Technicians report to Clegg Mabey (Project Manager) — and so
-  does Jesse. `Reports To` routing can never reach the one person who has actually watched them
+- **The ladder contradicts the reporting line.** A senior technician (Senior Technician) has **zero
+  direct reports**. All four Junior Technicians report to the project manager (Project Manager) — and so
+  does a senior technician. `Reports To` routing can never reach the one person who has actually watched them
   work. This is why authority must be tier-based rather than `reports_to`-based.
 - **Sign-off does not close the loop.** `Training Signoff` has no `on_submit`; recording
   *Competent* never moves the assignment to Completed. And `competent_signoff_name`
@@ -75,7 +75,7 @@ that the reasons are not the ones the ask assumed. These are verified against pr
 3. **Sign-off authority = strictly higher `tier` within the same `job_family`, company-wide.**
    No department constraint. **Never a same-tier peer** — otherwise two Junior Technicians sign
    each other's basin course.
-4. **Sign-off must work on a phone as well as the desk.** Jesse is a field technician; authority
+4. **Sign-off must work on a phone as well as the desk.** A senior technician is a field technician; authority
    he can only exercise from a desk he does not sit at is not authority.
 5. **All sixteen proposed features are in scope** (see Deliverables).
 6. **Promotion: the system proposes, a human promotes.** Auto-promotion is privilege escalation

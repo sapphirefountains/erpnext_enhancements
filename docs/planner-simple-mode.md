@@ -41,7 +41,7 @@ alert chips, + Add and More. Simple mode is the opposite: one switch, one search
 
 ```
  Project Planner                                      🔍 Search jobs…            [ Simple ● ]   ?
- ┌ Sonnenburg Reflection Pool · PM Clegg · Oct 1 2026 – Apr 28 2027                     Active ┐
+ ┌ Sonnenburg Reflection Pool · PM the project manager · Oct 1 2026 – Apr 28 2027                     Active ┐
  │ DONE (14)                          │ COMING UP (25)                                          │
  │ ✓ Oct 20  Excavate basin       KJ  │ ! Oct 21  Survey re-check (late)     NC                 │
  │ ✓ Oct 14  Survey site          NC  │   Oct 24  Set forms                  KJ                 │

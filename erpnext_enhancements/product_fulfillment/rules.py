@@ -2,7 +2,7 @@
 
 Nikolas, 2026-11-18 (vault ``decisions/2026-11-18-estop-product-line.md``): a product sale is a
 Sales Order. Each unit is built from a Work Order, gets a serial number, and must pass the
-Pre-Shipment Functional Test before it can ship. Logan Penrod or Nathan Cox builds each unit and the
+Pre-Shipment Functional Test before it can ship. The electrical designer or the junior designer builds each unit and the
 other one tests it: **the tester is never the builder.** Two or three units of the common
 configuration wait on a Build Room shelf; every other configuration is built to order.
 

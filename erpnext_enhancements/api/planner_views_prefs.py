@@ -764,7 +764,7 @@ def mark_guided_intro_seen():
 
 # ---------------------------------------------------------------------- the inventory screens' switches
 #
-# TASK-2026-02920 (Parker's ER-2026-1323805; Nik, 2026-10-22: "I would like the reorder values to be hidden or
+# TASK-2026-02920 (the purchasing agent's ER-2026-1323805; Nik, 2026-10-22: "I would like the reorder values to be hidden or
 # toggleable, it's not information I need to see constantly. Ideally I would only need to change and alter
 # once."). The Bin Manager and the Inventory Scanner Audit open with a clean list and show the reorder boxes
 # only once a person turns them on, on each screen, and the choice is theirs from then on, on any device.

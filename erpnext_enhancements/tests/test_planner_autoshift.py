@@ -305,21 +305,21 @@ class TestTheTasksThatFollowMoveWithIt(_P4):
 			names = [state.get("name") for state, _crew in changes]
 			spans = {state.get("name"): h.engine.task_span(state) for state, _crew in changes}
 			if "TASK-2" in names and spans["TASK-2"][0] == D(2026, 10, 19):
-				return {"Lisa Park": ["2026-10-19: Over by 4h"]}
+				return {"Lena Park": ["2026-10-19: Over by 4h"]}
 			return {}
 
 		self.batch_hook = hook
 		result = self.api.save_task("TASK-1", BASE, start="2026-10-14", dependents=1)
 		self.assertTrue(result["needs_reason"])
-		self.assertEqual(result["conflicts"], {"Lisa Park": ["2026-10-19: Over by 4h"]})
+		self.assertEqual(result["conflicts"], {"Lena Park": ["2026-10-19: Over by 4h"]})
 		self.assertEqual([m["task"] for m in result["moves"]], ["TASK-2", "TASK-3"])
 		self.assertEqual(self.frappe.saved, [])
 		# The batch is the task and its followers, before and after.
 		self.assertEqual([len(batch) for batch in self.batches], [3, 3])
 
-		result = self.api.save_task("TASK-1", BASE, start="2026-10-14", dependents=1, reason="Lisa is fine")
+		result = self.api.save_task("TASK-1", BASE, start="2026-10-14", dependents=1, reason="Lena is fine")
 		self.assertEqual(self._saves(), ["TASK-3", "TASK-2", "TASK-1"])
-		reasons = [name for name, _kind, text in self.frappe.comments if "Lisa is fine" in text]
+		reasons = [name for name, _kind, text in self.frappe.comments if "Lena is fine" in text]
 		self.assertEqual(sorted(reasons), ["TASK-1", "TASK-2", "TASK-3"])
 
 	def test_a_finished_rental_or_undated_follower_stays_and_is_named(self):
@@ -405,8 +405,8 @@ class TestNotifyCoversTheFollowers(_P4):
 		result = self.api.save_task("TASK-1", BASE, start="2026-10-14", dependents=1, notify="1")
 		((out, publisher),) = self.notified
 		self.assertEqual(publisher, "nik@example.com")
-		# Austin (TASK-1) and Lisa (TASK-2 and TASK-3), each once; never the person editing.
-		self.assertEqual(set(out), {"austin@example.com", "lisa@example.com"})
+		# Avery (TASK-1) and Lena (TASK-2 and TASK-3), each once; never the person editing.
+		self.assertEqual(set(out), {"avery@example.com", "lena@example.com"})
 		self.assertEqual(result["notified"], 2)
 
 	def test_dont_notify_tells_nobody(self):
@@ -518,7 +518,7 @@ class TestMoveMany(_P4):
 		self.assertEqual([row["task"] for row in self._drafts()], ["TASK-8"])
 		# The notice is the saved move's only: a draft tells nobody until it is published.
 		((out, _publisher),) = self.notified
-		self.assertEqual(set(out), {"austin@example.com"})
+		self.assertEqual(set(out), {"avery@example.com"})
 
 	def test_all_drafted_when_every_move_is_on_a_draft_schedule(self):
 		self._chain()
@@ -654,14 +654,14 @@ class TestDraftedFollowersWarn(_P4):
 		def hook(changes):
 			spans = {state.get("name"): h.engine.task_span(state) for state, _crew in changes}
 			if spans.get("TASK-2") and spans["TASK-2"][0] == D(2026, 10, 19):
-				return {"Lisa Park": ["2026-10-19: Over by 4h"]}
+				return {"Lena Park": ["2026-10-19: Over by 4h"]}
 			return {}
 
 		self.batch_hook = hook
 		result = self.api.save_task("TASK-1", BASE, start="2026-10-14", draft="auto", dependents=1)
 		self.assertTrue(result["drafted"])
-		self.assertEqual(result["conflicts"]["Lisa Park"], ["2026-10-19: Over by 4h"])
-		self.assertIn("Not published yet. Lisa Park: 2026-10-19: Over by 4h", result["warnings"])
+		self.assertEqual(result["conflicts"]["Lena Park"], ["2026-10-19: Over by 4h"])
+		self.assertIn("Not published yet. Lena Park: 2026-10-19: Over by 4h", result["warnings"])
 		# One batch: the task and both followers, stored against drafted.
 		self.assertEqual([len(batch) for batch in self.batches], [3, 3])
 
@@ -831,7 +831,7 @@ class TestDraftsPerProject(unittest.TestCase):
 			overlay,
 			[
 				("PRJ-1", {"owner": "nik@example.com"}),
-				("PRJ-1", {"owner": "clegg@example.com", "shared": True}),
+				("PRJ-1", {"owner": "cody@example.com", "shared": True}),
 				("PRJ-2", {"owner": "nik@example.com"}),
 				(None, {"owner": "nik@example.com"}),
 			],
@@ -839,7 +839,7 @@ class TestDraftsPerProject(unittest.TestCase):
 		self.assertEqual(
 			overlay["projects"], {"PRJ-1": {"count": 2, "shared": 1}, "PRJ-2": {"count": 1, "shared": 0}}
 		)
-		self.assertEqual(api._shared_by({"owner": "clegg@example.com", "shared": True}), "clegg@example.com")
+		self.assertEqual(api._shared_by({"owner": "cody@example.com", "shared": True}), "cody@example.com")
 		self.assertIsNone(api._shared_by({"owner": "nik@example.com"}))
 
 	def test_a_shared_card_says_whose_and_the_drafts_carry_the_counts(self):
@@ -850,13 +850,13 @@ class TestDraftsPerProject(unittest.TestCase):
 			"needs_crew": [],
 		}
 		overlay = {
-			"drafted": {"TASK-1": {"credentials": [], "by": "clegg@example.com"}},
+			"drafted": {"TASK-1": {"credentials": [], "by": "cody@example.com"}},
 			"stale": [],
 			"phases": [],
 			"projects": {"PRJ-2": {"count": 1, "shared": 1}},
 		}
 		out = api._with_drafts(result, overlay, D(2026, 10, 11), D(2026, 10, 17))
-		self.assertEqual(out["tasks"][0]["drafted_by"], "clegg@example.com")
+		self.assertEqual(out["tasks"][0]["drafted_by"], "cody@example.com")
 		self.assertEqual(out["drafts"]["projects"], {"PRJ-2": {"count": 1, "shared": 1}})
 
 
@@ -1074,7 +1074,7 @@ class TestTheOverdueTrayReschedule(_P4):
 	def test_a_live_conflict_without_a_reason_drafts_nothing_either(self):
 		h._task("TASK-1", crew=("RES-1",))
 		h._task("TASK-8", crew=("RES-2",), project="PRJ-2")
-		self.batch_hook = lambda changes: {"Austin Healey": ["Over on Mon"]}
+		self.batch_hook = lambda changes: {"Avery Hayes": ["Over on Mon"]}
 		result = self.api.bulk_update(
 			json.dumps(["TASK-1", "TASK-8"]), "reschedule", "2026-10-19", draft="auto"
 		)
@@ -1394,9 +1394,9 @@ class TestOneLinePerWarning(_OverdueFollowers):
 		h._task("TASK-R", start="2026-09-28", end="2026-09-30", crew=("RES-1",), project="PRJ-2")
 		self._follower("TASK-F", "2026-10-27", "2026-10-27")
 		self._depends("TASK-F", "TASK-R")
-		# Lisa is overbooked wherever F is drafted away from its stored day: both passes say so.
+		# Lena is overbooked wherever F is drafted away from its stored day: both passes say so.
 		self.batch_hook = lambda changes: (
-			{"Lisa Park": ["Over on Thu"]}
+			{"Lena Park": ["Over on Thu"]}
 			if any(
 				state.get("name") == "TASK-F"
 				and not str(state.get("exp_start_date")).startswith("2026-10-27")
@@ -2004,7 +2004,7 @@ class TestTheDraftRoom(_P4):
 				self.api.bulk_update(json.dumps(["TASK-9"]), "reschedule", "2026-10-26")
 
 	def test_room_is_counted_on_the_callers_task_rows_only(self):
-		h._draft_row("TASK-X", {"start": "2026-10-20"}, owner="clegg@example.com")
+		h._draft_row("TASK-X", {"start": "2026-10-20"}, owner="cody@example.com")
 		h._draft_row("TASK-Y", {"start": "2026-10-20"}, status="Published")
 		with mock.patch.object(self.api, "DRAFT_LIMIT", 1):
 			result = self.api.bulk_update(json.dumps(["TASK-8"]), "reschedule", "2026-10-26")
@@ -2054,7 +2054,7 @@ class TestCopyWeekOnADraftSchedule(_P4):
 
 	def test_the_dry_run_says_which_copies_will_be_drafts(self):
 		self.batch_hook = lambda changes: (
-			{"Lisa Park": ["Over on Mon"]}
+			{"Lena Park": ["Over on Mon"]}
 			if any(state.get("name") == "TASK-8 (copy)" for state, _c in changes)
 			else {}
 		)
@@ -2064,7 +2064,7 @@ class TestCopyWeekOnADraftSchedule(_P4):
 		self.assertTrue(copies["TASK-8"]["drafted"])
 		# The drafted copy's overbooking is information, never a reason the live copy must give.
 		self.assertEqual(result["conflicts"], {})
-		self.assertEqual(result["drafted_conflicts"], {"Lisa Park": ["Over on Mon"]})
+		self.assertEqual(result["drafted_conflicts"], {"Lena Park": ["Over on Mon"]})
 		self.assertEqual((self._inserted(), self._drafts()), ([], []))
 
 	def test_a_live_copy_and_a_drafted_one_that_double_book_someone_warn(self):
@@ -2072,17 +2072,17 @@ class TestCopyWeekOnADraftSchedule(_P4):
 
 		def hook(changes):
 			names = {state.get("name") for state, _crew in changes}
-			out = {"Austin Healey": ["Over on Tue"]} if "TASK-1 (copy)" in names else {}
+			out = {"Avery Hayes": ["Over on Tue"]} if "TASK-1 (copy)" in names else {}
 			if both <= names:
-				out["Lisa Park"] = ["In two places on Mon"]
+				out["Lena Park"] = ["In two places on Mon"]
 			return out
 
 		self.batch_hook = hook
 		result = self._copy(["TASK-1", "TASK-8"], draft="auto")
 		# The live copy's own conflict asks for a reason, as before; what the two make together is the
 		# drafted copy's information, and the live line is not said twice.
-		self.assertEqual(result["conflicts"], {"Austin Healey": ["Over on Tue"]})
-		self.assertEqual(result["drafted_conflicts"], {"Lisa Park": ["In two places on Mon"]})
+		self.assertEqual(result["conflicts"], {"Avery Hayes": ["Over on Tue"]})
+		self.assertEqual(result["drafted_conflicts"], {"Lena Park": ["In two places on Mon"]})
 
 	def test_a_drafted_copy_keeps_what_a_copy_keeps(self):
 		self.frappe.docs[("Task", "TASK-8")].update(

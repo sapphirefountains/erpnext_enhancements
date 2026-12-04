@@ -441,7 +441,7 @@ class TestPlannerOpen(unittest.TestCase):
 		self.assertEqual(sorted(c[0] for c in sys.modules["frappe"].calls), ["Employee", "Planner Resource"])
 		# The Maintenance Planner keys a person by user and names the resource `resource`.
 		_allow({})
-		techs = [{"user": "a@x.com", "name": "Austin", "resource": "RES-A", "employee": None}]
+		techs = [{"user": "a@x.com", "name": "Avery", "resource": "RES-A", "employee": None}]
 		planner_open.mark_people(techs, resource_key="resource")
 		self.assertEqual(techs[0]["open_as"], "Planner Resource")
 

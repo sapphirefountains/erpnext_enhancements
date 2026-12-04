@@ -809,7 +809,7 @@ an Item; + Add Item still opens the form.
 
 ### Describe it: the AI suggest step (v1.694.0)
 
-ER-2026-1320546, Parker Bailey (purchasing): "An AI assisted way to create new item codes for items
+ER-2026-1320546, the purchasing agent (purchasing): "An AI assisted way to create new item codes for items
 that don't have codes." Nik, 2026-10-14: an AI suggest step on top of the rule-based flow; the AI does
 not replace the rules. On a new Item, above the code helper, the card takes a plain-words
 description, an optional vendor part number and an optional photo (scaled to 1600px in the browser,

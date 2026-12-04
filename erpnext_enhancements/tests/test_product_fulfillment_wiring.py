@@ -85,7 +85,7 @@ def setUpModule():
 	frappe.whitelist = lambda *a, **k: (lambda fn: fn) if not (a and callable(a[0])) else a[0]
 	frappe.PermissionError = PermissionError
 	frappe.DoesNotExistError = LookupError
-	frappe.session = types.SimpleNamespace(user="nathan.cox@example.com")
+	frappe.session = types.SimpleNamespace(user="neal.cole@example.com")
 	frappe.db = types.SimpleNamespace(savepoint=lambda *a, **k: None, rollback=lambda *a, **k: None)
 	utils = types.ModuleType("frappe.utils")
 	utils.cint = lambda v=0, *a, **k: int(float(v or 0))
@@ -318,7 +318,7 @@ class _FakeFrappe:
 
 	@staticmethod
 	def get_fullname(user):
-		return {"logan@example.com": "Logan Penrod", "nathan@example.com": "Nathan Cox"}.get(user, user)
+		return {"liam@example.com": "Liam Parrish", "neal@example.com": "Neal Cox"}.get(user, user)
 
 
 class _Doc(_Dict):
@@ -370,8 +370,8 @@ def _certificate_doc(docstatus=1, status="Accepted"):
 		status=status,
 		item_code="PDT-0040-1-1-1-2-0",
 		item_serial_no="SF-26-00001",
-		custom_built_by="logan@example.com",
-		inspected_by="nathan@example.com",
+		custom_built_by="liam@example.com",
+		inspected_by="neal@example.com",
 		report_date="2026-11-18",
 		quality_inspection_template="Pre-Shipment Functional Test - E-Stop",
 		readings=[reading, volts],
@@ -392,8 +392,8 @@ class TestThePrintFormats(unittest.TestCase):
 		html = _render("CERTIFICATE_HTML", _certificate_doc())
 		for text in (
 			"Result: PASSED",
-			"Logan Penrod",
-			"Nathan Cox",
+			"Liam Parrish",
+			"Neal Cox",
 			"SF-26-00001",
 			"21.6 to 26.4",
 			"24.2",
@@ -423,8 +423,8 @@ CONFIGURED = {
 	"source_configuration": "PCFG-2026-00001",
 	"default_bom": "BOM-1",
 }
-LOGAN = "logan.penrod@example.com"
-NATHAN = "nathan.cox@example.com"
+LIAM = "liam.parrish@example.com"
+NEAL = "neal.cole@example.com"
 
 
 def _qi(status, by, day="2026-11-18"):
@@ -468,14 +468,14 @@ class TestTheGateOnAStub(unittest.TestCase):
 		return {"idx": idx, "item_code": item, "stock_qty": qty, "qty": qty, "serial_no": serial_no}
 
 	def test_a_passed_unit_ships(self):
-		self.tests["SF-26-00001"] = [_qi("Accepted", NATHAN)]
-		self.builders["SF-26-00001"] = LOGAN
+		self.tests["SF-26-00001"] = [_qi("Accepted", NEAL)]
+		self.builders["SF-26-00001"] = LIAM
 		qc_gate.delivery_note_before_submit(
 			_dn([self.line(), self.line(idx=2, item="SRV-105", serial_no="")])
 		)
 
 	def test_an_untested_unit_is_refused_with_the_reason(self):
-		self.builders["SF-26-00001"] = LOGAN
+		self.builders["SF-26-00001"] = LIAM
 		with self.assertRaises(Thrown) as caught:
 			qc_gate.delivery_note_before_submit(_dn([self.line()]))
 		self.assertIn(
@@ -483,8 +483,8 @@ class TestTheGateOnAStub(unittest.TestCase):
 		)
 
 	def test_a_unit_tested_by_its_builder_is_refused(self):
-		self.tests["SF-26-00001"] = [_qi("Accepted", LOGAN)]
-		self.builders["SF-26-00001"] = LOGAN
+		self.tests["SF-26-00001"] = [_qi("Accepted", LIAM)]
+		self.builders["SF-26-00001"] = LIAM
 		with self.assertRaises(Thrown) as caught:
 			qc_gate.delivery_note_before_submit(_dn([self.line()]))
 		self.assertIn("tested by the person who built it", str(caught.exception))
@@ -501,7 +501,7 @@ class TestTheGateOnAStub(unittest.TestCase):
 		self.assertIn("has no serial numbers", str(caught.exception))
 
 	def test_a_unit_inside_a_product_bundle_is_checked_too(self):
-		self.builders["SF-26-00009"] = LOGAN
+		self.builders["SF-26-00009"] = LIAM
 		doc = _dn([self.line(item="SRV-105", serial_no="")])
 		doc["packed_items"] = [_Row(idx=1, item_code="PDT-0040-1-1-1-2-0", qty=1, serial_no="SF-26-00009")]
 		with self.assertRaises(Thrown) as caught:
@@ -672,7 +672,7 @@ class TestTheBuilderStampOnAStub(unittest.TestCase):
 			(doctype, name, field if isinstance(field, dict) else {field: value})
 		)
 		frappe_stub.db.get_value = (
-			lambda doctype, name, field, *a, **k: "logan.penrod@example.com"
+			lambda doctype, name, field, *a, **k: "liam.parrish@example.com"
 			if field == "custom_built_by"
 			else None
 		)
@@ -702,7 +702,7 @@ class TestTheBuilderStampOnAStub(unittest.TestCase):
 				(
 					"Serial No",
 					"SF-26-00001",
-					{"custom_built_by": "logan.penrod@example.com", "work_order": "WO-1"},
+					{"custom_built_by": "liam.parrish@example.com", "work_order": "WO-1"},
 				)
 			],
 		)
@@ -717,7 +717,7 @@ class TestTheBuilderGuardOnAStub(unittest.TestCase):
 	could rewrite Built By. Any change through a document save is refused, but by a System Manager."""
 
 	def setUp(self):
-		self.stored = {"WO-1": "logan.penrod@example.com"}
+		self.stored = {"WO-1": "liam.parrish@example.com"}
 		frappe_stub.db.get_value = lambda doctype, name, field, *a, **k: self.stored.get(name)
 		frappe_stub.flags = _Dict()
 		frappe_stub.get_roles = lambda *a, **k: ["Manufacturing Manager", "Stock Manager"]
@@ -734,7 +734,7 @@ class TestTheBuilderGuardOnAStub(unittest.TestCase):
 
 	def test_a_change_is_refused(self):
 		with self.assertRaises(Thrown):
-			serials.guard_builder(self.doc("WO-1", "nathan.cox@example.com"))
+			serials.guard_builder(self.doc("WO-1", "neal.cole@example.com"))
 
 	def test_clearing_it_is_refused_too(self):
 		with self.assertRaises(Thrown):
@@ -742,15 +742,15 @@ class TestTheBuilderGuardOnAStub(unittest.TestCase):
 
 	def test_a_new_record_cannot_arrive_with_one(self):
 		with self.assertRaises(Thrown):
-			serials.guard_builder(self.doc("WO-NEW", "nathan.cox@example.com", new=True))
+			serials.guard_builder(self.doc("WO-NEW", "neal.cole@example.com", new=True))
 
 	def test_an_unchanged_value_saves(self):
-		serials.guard_builder(self.doc("WO-1", "logan.penrod@example.com"))
+		serials.guard_builder(self.doc("WO-1", "liam.parrish@example.com"))
 		serials.guard_builder(self.doc("WO-2", None, new=True))
 
 	def test_a_system_manager_may_correct_it(self):
 		frappe_stub.get_roles = lambda *a, **k: ["System Manager"]
-		serials.guard_builder(self.doc("WO-1", "nathan.cox@example.com"))
+		serials.guard_builder(self.doc("WO-1", "neal.cole@example.com"))
 
 	def test_the_hooks_cover_draft_and_submitted_work_orders_and_serials(self):
 		hooks = (APP / "hooks.py").read_text(encoding="utf-8")
@@ -828,7 +828,7 @@ class TestClaimingABuildOnAStub(unittest.TestCase):
 	def setUp(self):
 		self.checklist = importlib.import_module("erpnext_enhancements.product_fulfillment.checklist")
 		self.writes = []
-		self.doc = _Row(name="WO-1", custom_built_by="logan.penrod@example.com")
+		self.doc = _Row(name="WO-1", custom_built_by="liam.parrish@example.com")
 		self.doc.add_comment = lambda *a, **k: None
 		self.saved = {
 			n: getattr(self.checklist, n)
@@ -840,7 +840,7 @@ class TestClaimingABuildOnAStub(unittest.TestCase):
 		self.checklist.get_build = lambda name: "build"
 		self.checklist._full_name = lambda user: user
 		frappe_stub.db.set_value = lambda *a, **k: self.writes.append(a)
-		frappe_stub.session.user = "nathan.cox@example.com"
+		frappe_stub.session.user = "neal.cole@example.com"
 
 	def tearDown(self):
 		for name, fn in self.saved.items():
@@ -862,7 +862,7 @@ class TestClaimingABuildOnAStub(unittest.TestCase):
 	def test_a_system_manager_can_correct_it(self):
 		frappe_stub.get_roles = lambda *a, **k: ["System Manager"]
 		self.assertEqual(self.checklist.claim_build("WO-1"), "build")
-		self.assertEqual(self.writes[0][2:4], ("custom_built_by", "nathan.cox@example.com"))
+		self.assertEqual(self.writes[0][2:4], ("custom_built_by", "neal.cole@example.com"))
 
 	def test_an_unclaimed_unit_is_anyones(self):
 		self.doc["custom_built_by"] = None

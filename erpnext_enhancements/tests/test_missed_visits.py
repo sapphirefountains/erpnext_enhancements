@@ -187,7 +187,7 @@ def _draft(name, day=None, completion=0, state="Draft", label=None, serial=None,
 		visit_label=label,
 		project=project,
 		serial_no=serial,
-		technician="austin@example.com",
+		technician="avery@example.com",
 		visit_date=None,
 		scheduled_visit_date=day,
 		completion_percent=completion,
@@ -228,11 +228,11 @@ class _Base(unittest.TestCase):
 		ROWS.clear()
 		HOLDS.clear()
 		ROWS["Sapphire Maintenance Profile"] = [
-			_Dict(project="PRJ-1", default_technician="austin@example.com")
+			_Dict(project="PRJ-1", default_technician="avery@example.com")
 		]
 		ROWS["Project"] = [_Dict(name="PRJ-1", project_name="Highlands Plaza")]
 		ROWS["Serial No"] = [_Dict(name="SN-EAST", item_name="East Fountain")]
-		ROWS["User"] = [_Dict(name="austin@example.com", full_name="Austin Healey")]
+		ROWS["User"] = [_Dict(name="avery@example.com", full_name="Avery Hayes")]
 
 	def rows(self, **kwargs):
 		return missed.missed_visits(TODAY, **kwargs)
@@ -248,7 +248,7 @@ class TestLateDrafts(_Base):
 		self.assertEqual(
 			(row["kind"], row["days_late"], row["due_date"]), (missed.KIND_NOT_STARTED, 5, D(2026, 10, 7))
 		)
-		self.assertEqual((row["site"], row["technician_name"]), ("Highlands Plaza", "Austin Healey"))
+		self.assertEqual((row["site"], row["technician_name"]), ("Highlands Plaza", "Avery Hayes"))
 
 	def test_a_past_draft_with_answers_is_started_not_sent(self):
 		_draft("V-1", "2026-10-09", completion=40)

@@ -957,7 +957,7 @@ class TestMaintenanceRecordPrintFixture(unittest.TestCase):
         self.assertNotIn("None", out)
 
     def test_features_print_by_name_and_the_contract_by_year(self):
-        """v1.597.0, Lisa's review: names rather than serials, the contract with its calendar
+        """v1.597.0, Lena's review: names rather than serials, the contract with its calendar
         year, and the PRJ number that the report number is now built from."""
         out = self.render(
             _record(serial_no=None, maintenance_contract="SMC-2026-0042"),
@@ -1065,13 +1065,13 @@ class TestMaintenanceRecordPrintFixture(unittest.TestCase):
         out = self.render(
             _record(
                 technician_signature="data:image/png;base64,VEVDSA==",
-                technician_signed_by="korben@example.com",
+                technician_signed_by="kurt@example.com",
                 technician_signed_on="2026-10-13 15:42:00",
             )
         )
         tech = out[out.index(">TECHNICIAN</div>"):]
         self.assertIn('<img src="data:image/png;base64,VEVDSA==" alt="Technician signature"', tech)
-        self.assertIn("korben@example.com full_name &middot; Sapphire Fountains", tech)
+        self.assertIn("kurt@example.com full_name &middot; Sapphire Fountains", tech)
         self.assertIn("Signed [2026-10-13 15:42:00]", tech)
         self.assertNotIn('<div style="height:44px;"></div>', tech, "the image takes the blank line's place")
         self.assertNotIn("None", out)

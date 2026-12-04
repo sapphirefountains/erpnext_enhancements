@@ -337,18 +337,18 @@ def test_period_and_sheet_labels_match_the_submitted_file():
 
 
 def test_employee_names_use_the_providers_double_space_format():
-	"""``Symanski  Lisa J.`` — two spaces, middle initial with a period. Not a typo
+	"""``Sutter  Lena J.`` — two spaces, middle initial with a period. Not a typo
 	in the source: it is how the provider's own export writes it, and a clerk
 	comparing two files notices single-spaced names as a difference."""
 	assert payroll_export._provider_name(
-		{"last_name": "Symanski", "first_name": "Lisa", "middle_name": "Jane"}
-	) == "Symanski  Lisa J."
+		{"last_name": "Sutter", "first_name": "Lena", "middle_name": "Jane"}
+	) == "Sutter  Lena J."
 	assert payroll_export._provider_name(
-		{"last_name": "Bailey", "first_name": "Parker", "middle_name": ""}
-	) == "Bailey  Parker"
+		{"last_name": "Bailey", "first_name": "Piper", "middle_name": ""}
+	) == "Bailey  Piper"
 	assert payroll_export._provider_name(
-		{"last_name": "", "first_name": "", "employee_name": "Shellyce Keyes", "name": "HR-EMP-1"}
-	) == "Shellyce Keyes"
+		{"last_name": "", "first_name": "", "employee_name": "Shay Keyes", "name": "HR-EMP-1"}
+	) == "Shay Keyes"
 
 
 def _workbook_assigned_columns():
@@ -448,7 +448,7 @@ def test_the_four_salaried_employees_match_the_submitted_file():
 		fields = {k.value: v.value for k, v in zip(value.keys, value.values)}
 		if fields["classification"] == "Salaried":
 			salaried.add(fields["number"])
-	# Blass (7), Harris (3), Mabey (25), Morisseau (19) carry 86.67 in the file.
+	# Bligh (7), Harris (3), Marlow (25), Moore (19) carry 86.67 in the file.
 	assert salaried == {"7", "3", "25", "19"}
 	# 4 x 86.67 = 346.68, the Regular Hours total on the submitted sheet.
 	assert round(4 * payroll_export.SALARIED_PERIOD_HOURS, 2) == 346.68

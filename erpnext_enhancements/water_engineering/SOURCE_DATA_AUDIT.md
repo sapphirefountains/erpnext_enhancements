@@ -16,8 +16,8 @@ replaced both, so every item that was still open below is closed here: **done** 
 did it), **dropped** (with why), or **moved to the backlog**. The tables further down are kept as
 the record of the audit; read this section for where each item stands.
 
-**Backlog**: `docs/fountain-designer/PLAN.md` section 6, "Open items for the designers (Logan,
-Nathan)". The items moved there are tagged *(backlog)*.
+**Backlog**: `docs/fountain-designer/PLAN.md` section 6, "Open items for the designers (the electrical designer,
+the junior designer)". The items moved there are tagged *(backlog)*.
 
 | Item | Outcome |
 |---|---|

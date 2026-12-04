@@ -4,7 +4,7 @@
  * Targets: the "Purchase Order" doctype form.
  * Loaded via: hooks.py `doctype_js["Purchase Order"]`.
  *
- * ER-2026-458194 (TASK-2026-02045). Parker went looking for "the number we received" in
+ * ER-2026-458194 (TASK-2026-02045). The purchasing agent went looking for "the number we received" in
  * ERPNext's Update Items dialog, which is the one place it cannot go: that dialog rewrites
  * the order, and its server half refuses a quantity below what was received. The receipt is
  * a Purchase Receipt. Create > Purchase Receipt already makes one, pre-filled with the whole

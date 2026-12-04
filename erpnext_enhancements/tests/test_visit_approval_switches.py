@@ -76,7 +76,7 @@ def _visit():
 	return _Doc(
 		name="SMR-1",
 		project="PRJ-1",
-		technician="austin@example.com",
+		technician="avery@example.com",
 		serial_no="SN-1",
 		maintenance_contract=None,
 		consumables=[_Row(item="CON-SRV-FLOCCULANT", qty=1.0, uom="cap full", serial_no="SN-1")],

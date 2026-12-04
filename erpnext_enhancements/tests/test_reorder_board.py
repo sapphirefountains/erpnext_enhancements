@@ -111,7 +111,7 @@ class TestErpnextRule(unittest.TestCase):
 						self.assertAlmostEqual(rules.suggested_qty(level, qty, projected), want)
 
 	def test_level_zero_is_a_real_rule(self):
-		# Parker: "reorder when out of stock". Level 0, qty 4: fires at 0 and below, not at 1.
+		# Piper: "reorder when out of stock". Level 0, qty 4: fires at 0 and below, not at 1.
 		self.assertTrue(rules.is_below(0, 4, 0))
 		self.assertEqual(rules.suggested_qty(0, 4, 0), 4)
 		self.assertTrue(rules.is_below(0, 4, -2))

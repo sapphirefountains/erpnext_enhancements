@@ -3,7 +3,7 @@
 
 """What the AI item suggester decides (ER-2026-1320546). **No Frappe, no I/O.**
 
-Parker Bailey (purchasing) asked for "an AI assisted way to create new item codes for items that
+The purchasing agent (purchasing) asked for "an AI assisted way to create new item codes for items that
 don't have codes". Nik's ruling (2026-10-14, ERPNext TASK-2026-02790): an AI *suggest* step on top
 of the guided Item flow's rule-based helper. The AI never replaces the rules. This module is
 everything about that step that can be decided without a site, so the bench-free tests run it on

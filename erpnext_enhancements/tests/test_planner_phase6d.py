@@ -58,7 +58,7 @@ NOW = datetime.datetime(2026, 10, 9, 6, 0, 0)
 MON, TUE, WED, THU, FRI = (D(2026, 10, 12) + datetime.timedelta(days=i) for i in range(5))
 SAT, SUN = D(2026, 10, 17), D(2026, 10, 18)
 
-AUSTIN, KORBEN, LISA = "austin@example.com", "korben@example.com", "lisa@example.com"
+AVERY, KURT, LENA = "avery@example.com", "kurt@example.com", "lena@example.com"
 PM = "pm@example.com"
 NOTE = "Dentist appointment"
 OTHER_NOTE = "School pickup"
@@ -407,9 +407,9 @@ def _delete_doc(doctype, name, ignore_permissions=False, **kwargs):
 def _reset():
 	frappe.user_roles = {
 		PM: ["Projects Manager"],
-		AUSTIN: ["Maintenance User"],
-		KORBEN: ["Maintenance User"],
-		LISA: ["Projects User"],
+		AVERY: ["Maintenance User"],
+		KURT: ["Maintenance User"],
+		LENA: ["Projects User"],
 		"tech-only@example.com": ["Maintenance User"],
 		"stranger@example.com": ["Accounts User"],
 	}
@@ -461,24 +461,24 @@ def _reset():
 PEOPLE = [
 	{
 		"name": "RES-1",
-		"resource_name": "Austin Healey",
-		"user": AUSTIN,
+		"resource_name": "Avery Hayes",
+		"user": AVERY,
 		"employee": "EMP-1",
 		"resource_group": "Field",
 		"is_active": 1,
 	},
 	{
 		"name": "RES-2",
-		"resource_name": "Korben Fox",
-		"user": KORBEN,
+		"resource_name": "Kurt Fox",
+		"user": KURT,
 		"employee": "EMP-2",
 		"resource_group": "Field",
 		"is_active": 1,
 	},
 	{
 		"name": "RES-3",
-		"resource_name": "Lisa Park",
-		"user": LISA,
+		"resource_name": "Lena Park",
+		"user": LENA,
 		"employee": "EMP-3",
 		"resource_group": "PM",
 		"is_active": 1,
@@ -497,9 +497,9 @@ PEOPLE = [
 def _people_table():
 	frappe.tables["Planner Resource"] = [dict(p) for p in PEOPLE]
 	frappe.tables["User"] = [
-		{"name": AUSTIN, "full_name": "Austin Healey", "enabled": 1},
-		{"name": KORBEN, "full_name": "Korben Fox", "enabled": 1},
-		{"name": LISA, "full_name": "Lisa Park", "enabled": 1},
+		{"name": AVERY, "full_name": "Avery Hayes", "enabled": 1},
+		{"name": KURT, "full_name": "Kurt Fox", "enabled": 1},
+		{"name": LENA, "full_name": "Lena Park", "enabled": 1},
 		{"name": PM, "full_name": "Pat Manager", "enabled": 1},
 	]
 
@@ -827,17 +827,17 @@ class TestEngineBlocks(unittest.TestCase):
 			onto = engine.preview_conflicts(
 				dict(tasks[1], exp_start_date=str(TUE), exp_end_date=str(TUE)), [{"resource": "RES-1"}]
 			)
-		self.assertEqual(onto, {"Austin Healey": ["2026-10-13: Booked on a day off (Unavailable)"]})
+		self.assertEqual(onto, {"Avery Hayes": ["2026-10-13: Booked on a day off (Unavailable)"]})
 
 	def test_who_is_free_says_unavailable(self):
 		block = engine.block_bookings(
 			[{"name": "B1", "all_day": 0, "from_time": "08:00", "to_time": "15:00"}], 8
 		)[0]
-		person = {"name": "RES-1", "label": "Austin Healey", "group": "Field", "user": AUSTIN}
+		person = {"name": "RES-1", "label": "Avery Hayes", "group": "Field", "user": AVERY}
 		ok, entry = pp.free_entry(person, {"capacity": 8, "free": 1, "booked": 7, "bookings": [block]}, 2)
 		self.assertFalse(ok)
 		self.assertEqual(entry["reason"], "Unavailable 8 am–3 pm; only 1h free")
-		self.assertEqual(entry["user"], AUSTIN)
+		self.assertEqual(entry["user"], AVERY)
 		ok, entry = pp.free_entry(
 			person, {"capacity": 0, "free": 0, "booked": 0, "off": "Unavailable", "bookings": []}, 1
 		)
@@ -863,7 +863,7 @@ class TestEngineBlocks(unittest.TestCase):
 			}
 		}
 		periods = [{"key": "w", "label": "Week", "start": MON, "end": MON}]
-		(row,) = report.aggregate([{"name": "RES-1", "label": "Austin"}], days, {}, {}, periods)
+		(row,) = report.aggregate([{"name": "RES-1", "label": "Avery"}], days, {}, {}, periods)
 		self.assertEqual((row["capacity"], row["booked"], row["project"]), (6.0, 5.0, 5.0))
 
 
@@ -919,7 +919,7 @@ class TestNextFreeDay(unittest.TestCase):
 
 	def test_the_endpoint_makes_one_google_free_pass_without_the_task(self):
 		_reset()
-		frappe.session.user = AUSTIN
+		frappe.session.user = AVERY
 		calls = []
 		real = engine._compute
 
@@ -961,17 +961,17 @@ class TestBlockNotes(unittest.TestCase):
 		self.assertEqual(engine.block_notes(["PBLK-2"], "Administrator"), {"PBLK-2": OTHER_NOTE})
 
 	def test_a_technician_reads_only_their_own(self):
-		self.assertEqual(engine.block_notes(["PBLK-1", "PBLK-2"], AUSTIN), {"PBLK-1": NOTE})
-		frappe.session.user = KORBEN
+		self.assertEqual(engine.block_notes(["PBLK-1", "PBLK-2"], AVERY), {"PBLK-1": NOTE})
+		frappe.session.user = KURT
 		self.assertEqual(engine.block_notes(["PBLK-1", "PBLK-2"]), {"PBLK-2": OTHER_NOTE})
 		# Owned through the Planner Resource's user, not a stale copy on the block.
-		frappe.tables["Planner Block"][0]["user"] = KORBEN
-		self.assertEqual(engine.block_notes(["PBLK-1"], KORBEN), {})
-		self.assertEqual(engine.block_notes(["PBLK-1"], AUSTIN), {"PBLK-1": NOTE})
+		frappe.tables["Planner Block"][0]["user"] = KURT
+		self.assertEqual(engine.block_notes(["PBLK-1"], KURT), {})
+		self.assertEqual(engine.block_notes(["PBLK-1"], AVERY), {"PBLK-1": NOTE})
 		self.assertEqual(engine.block_notes(["PBLK-1"], "stranger@example.com"), {})
 
 	def test_get_blocks_shows_unavailable_and_only_the_notes_you_may_read(self):
-		frappe.session.user = AUSTIN
+		frappe.session.user = AVERY
 		answer = blocks.get_blocks(str(MON), str(FRI))
 		self.assertFalse(answer["can_schedule"])
 		by_name = {b["name"]: b for b in answer["blocks"]}
@@ -981,8 +981,8 @@ class TestBlockNotes(unittest.TestCase):
 		self.assertEqual((by_name["PBLK-1"]["own"], by_name["PBLK-1"]["can_edit"]), (True, True))
 		self.assertEqual((by_name["PBLK-2"]["own"], by_name["PBLK-2"]["can_edit"]), (False, False))
 		self.assertNotIn(OTHER_NOTE, json.dumps(answer))
-		frappe.session.user = LISA
-		answer = blocks.get_blocks(str(MON), str(FRI), user=KORBEN)
+		frappe.session.user = LENA
+		answer = blocks.get_blocks(str(MON), str(FRI), user=KURT)
 		self.assertTrue(answer["can_schedule"])
 		self.assertEqual(
 			{b["name"]: b["note"] for b in answer["blocks"]}, {"PBLK-2": OTHER_NOTE, "PBLK-3": None}
@@ -1012,10 +1012,10 @@ class TestBlockWrites(unittest.TestCase):
 			return blocks.save_block(**kwargs)
 
 	def test_a_technician_blocks_their_own_time(self):
-		frappe.session.user = AUSTIN
+		frappe.session.user = AVERY
 		answer = self.save(date=str(WED), from_time="14:00", to_time="16:00", note="  Dentist  ")
 		block = answer["block"]
-		self.assertEqual((block["resource"], block["user"], block["all_day"]), ("RES-1", AUSTIN, False))
+		self.assertEqual((block["resource"], block["user"], block["all_day"]), ("RES-1", AVERY, False))
 		self.assertEqual(
 			(block["slot"], block["window"], block["hours"]), (["14:00", "16:00"], "2–4 pm", 2.0)
 		)
@@ -1030,11 +1030,11 @@ class TestBlockWrites(unittest.TestCase):
 		self.assertNotIn(">", block["name"])
 
 	def test_a_technician_may_not_touch_anyone_elses_block(self):
-		frappe.session.user = AUSTIN
+		frappe.session.user = AVERY
 		with self.assertRaises(_PermissionError):
 			self.save(date=str(WED), resource="RES-2")
 		with self.assertRaises(_PermissionError):
-			self.save(date=str(WED), user=KORBEN)
+			self.save(date=str(WED), user=KURT)
 		with self.assertRaises(_PermissionError):
 			self.save(date=str(WED), name="PBLK-2", note="mine now")
 		with self.assertRaises(_PermissionError):
@@ -1043,7 +1043,7 @@ class TestBlockWrites(unittest.TestCase):
 		self.assertEqual(frappe.deleted, [])
 
 	def test_a_scheduler_blocks_anyone_and_edits_and_deletes(self):
-		frappe.session.user = LISA
+		frappe.session.user = LENA
 		answer = self.save(date=str(WED), resource="RES-2")
 		self.assertTrue(answer["block"]["all_day"])
 		self.assertTrue(answer["block"]["can_edit"])
@@ -1058,7 +1058,7 @@ class TestBlockWrites(unittest.TestCase):
 
 	def test_a_technician_edits_and_deletes_their_own(self):
 		_block("PBLK-7", "RES-1", WED, note="old")
-		frappe.session.user = AUSTIN
+		frappe.session.user = AVERY
 		answer = self.save(date=str(WED), name="PBLK-7", note="new")
 		self.assertEqual(answer["block"]["note"], "new")
 		self.assertTrue(blocks.delete_block("PBLK-7")["deleted"])
@@ -1079,13 +1079,13 @@ class TestBlockWrites(unittest.TestCase):
 			self.save(date=str(WED))
 
 	def test_a_past_day_saves_with_a_warning(self):
-		frappe.session.user = AUSTIN
+		frappe.session.user = AVERY
 		answer = self.save(date=str(TODAY - datetime.timedelta(days=3)))
 		self.assertEqual(answer["warnings"], ["This block is on a day that has already passed."])
 		self.assertEqual(frappe.local.message_log, [])
 
 	def test_a_block_over_booked_work_is_saved_and_says_what_it_overlaps(self):
-		frappe.session.user = AUSTIN
+		frappe.session.user = AVERY
 		tasks = [_task("T-4", WED, slot=("13:00", "15:00"), subject="Dig at Riverwalk")]
 		with _engine(tasks, {"T-4": ["RES-1"]}):
 			answer = blocks.save_block(date=str(WED), from_time="14:00", to_time="16:00", note=NOTE)
@@ -1125,7 +1125,7 @@ class TestDayNotes(unittest.TestCase):
 		self.assertEqual([e["name"] for e in blocks.notes_for_audience(entries, None)], ["PDN-1"])
 
 	def test_everyone_reads_and_mine_filters_by_group(self):
-		frappe.session.user = AUSTIN
+		frappe.session.user = AVERY
 		answer = blocks.get_day_notes(str(MON), str(FRI))
 		self.assertEqual(
 			{d: [n["name"] for n in notes] for d, notes in answer["notes"].items()},
@@ -1136,7 +1136,7 @@ class TestDayNotes(unittest.TestCase):
 		self.assertEqual([n["name"] for notes in mine["notes"].values() for n in notes], ["PDN-1", "PDN-3"])
 
 	def test_only_schedulers_write(self):
-		frappe.session.user = AUSTIN
+		frappe.session.user = AVERY
 		with self.assertRaises(_PermissionError):
 			blocks.save_day_note(str(WED), "Mine")
 		with self.assertRaises(_PermissionError):
@@ -1190,7 +1190,7 @@ class TestPayloads(unittest.TestCase):
 				(pp.planner_tracking, "task_actuals", lambda names: ({}, {})),
 			):
 				stack.enter_context(mock.patch.object(target, name, value))
-			frappe.session.user = AUSTIN
+			frappe.session.user = AVERY
 			tech = pp.get_planner(str(MON), str(FRI))
 			frappe.session.user = PM
 			boss = pp.get_planner(str(MON), str(FRI))
@@ -1205,8 +1205,8 @@ class TestPayloads(unittest.TestCase):
 	def test_maintenance_planner_get_planner_carries_them_too(self):
 		data = self.engine_days()
 		techs = [
-			{"user": AUSTIN, "name": "Austin Healey", "enabled": True},
-			{"user": KORBEN, "name": "Korben Fox", "enabled": True},
+			{"user": AVERY, "name": "Avery Hayes", "enabled": True},
+			{"user": KURT, "name": "Kurt Fox", "enabled": True},
 		]
 		with contextlib.ExitStack() as stack:
 			for name, value in (
@@ -1224,19 +1224,19 @@ class TestPayloads(unittest.TestCase):
 					lambda *a, **k: {key: data[key] for key in ("resources", "days", "user_to_resource")},
 				)
 			)
-			frappe.session.user = KORBEN
+			frappe.session.user = KURT
 			answer = mp.get_planner(str(MON), str(FRI))
 		self.assertEqual(answer["block_notes"], {"PBLK-2": OTHER_NOTE})
 		self.assertEqual(answer["day_notes"][str(MON)][0]["name"], "PDN-1")
 		self.assertFalse(answer["can_schedule"])
-		self.assertEqual([b["ref"] for b in answer["bookings"][AUSTIN][str(TUE)]["blocks"]], ["PBLK-1"])
-		self.assertEqual(answer["bookings"][AUSTIN][str(TUE)]["off"], "Unavailable")
+		self.assertEqual([b["ref"] for b in answer["bookings"][AVERY][str(TUE)]["blocks"]], ["PBLK-1"])
+		self.assertEqual(answer["bookings"][AVERY][str(TUE)]["off"], "Unavailable")
 		self.assertNotIn(NOTE, json.dumps(answer, default=str))
 		self.assertEqual(frappe.errors, [])
 
 	def test_my_week_has_my_blocks_with_my_notes_and_my_groups_day_notes(self):
 		_day_note("PDN-2", MON, "PM budget review", audience="PM")
-		frappe.session.user = AUSTIN
+		frappe.session.user = AVERY
 		extras = blocks.my_week_extras("RES-1", MON, SUN)
 		self.assertEqual([(b["name"], b["note"]) for b in extras["blocks"]], [("PBLK-1", NOTE)])
 		self.assertEqual([n["name"] for n in extras["day_notes"][str(MON)]], ["PDN-1"])
@@ -1289,7 +1289,7 @@ class ConflictSite:
 	}
 	VISITS = [
 		{
-			"user": KORBEN,
+			"user": KURT,
 			"date": MON,
 			"ref": "SMR-1",
 			"key": "SMR-1",
@@ -1391,7 +1391,7 @@ class TestConflictCenter(unittest.TestCase):
 			self.assertEqual(len(digest_), 16)
 			self.assertLessEqual(len(row["key"]), 140)  # a Data field
 		over = self.find(rows, "overbooked", MON, "RES-1")
-		self.assertEqual(over["message"], "Austin Healey: Over by 4h")
+		self.assertEqual(over["message"], "Avery Hayes: Over by 4h")
 		self.assertEqual(sorted(i["name"] for i in over["items"]), ["T-1", "T-2"])
 		day_off = self.find(rows, "blocked", TUE, "RES-1")
 		self.assertEqual(day_off["sentence"], "Booked on a day off (Unavailable)")
@@ -1469,7 +1469,7 @@ class TestConflictCenter(unittest.TestCase):
 		self.assertEqual(named, {"T-7", None})
 
 	def test_the_maintenance_planner_owns_visits_with_no_pencil(self):
-		rows = self.load("maintenance", user=KORBEN)
+		rows = self.load("maintenance", user=KURT)
 		mixed = self.find(rows, "overbooked", MON, "RES-2")
 		owners = {i["name"]: i["own"] for i in mixed["items"]}
 		self.assertEqual(owners, {"T-7": False, "T-R": False, "SMR-1": True})
@@ -1481,7 +1481,7 @@ class TestConflictCenter(unittest.TestCase):
 			move["args"], {"record": "SMR-1", "modified": "2026-10-02 08:00:00", "date": str(TUE)}
 		)
 		pick = next(f for f in mixed["fixes"] if f["type"] == "pick_free")
-		self.assertEqual(pick["args"]["from_user"], KORBEN)
+		self.assertEqual(pick["args"]["from_user"], KURT)
 		self.assertEqual(pick["pick"], {"arg": "technician", "field": "user"})
 		over = self.find(rows, "overbooked", MON, "RES-1")
 		self.assertFalse(over["own"])
@@ -1489,21 +1489,21 @@ class TestConflictCenter(unittest.TestCase):
 
 	def test_a_started_or_finished_visit_offers_no_move(self):
 		frappe.tables["Sapphire Maintenance Record"][0].update(visit_date=str(MON))
-		rows = self.load("maintenance", user=KORBEN)
+		rows = self.load("maintenance", user=KURT)
 		mixed = self.find(rows, "overbooked", MON, "RES-2")
 		self.assertEqual(sorted(f["type"] for f in mixed["fixes"]), ["keep", "pick_free"])
 		frappe.tables["Sapphire Maintenance Record"][0].update(docstatus=1)
-		rows = self.load("maintenance", user=KORBEN)
+		rows = self.load("maintenance", user=KURT)
 		self.assertEqual([f["type"] for f in self.find(rows, "overbooked", MON, "RES-2")["fixes"]], ["keep"])
 
 	def test_block_notes_only_for_who_may_read_them_and_never_in_the_words(self):
 		boss = self.load(user=PM)
 		self.assertEqual(self.find(boss, "blocked", TUE, "RES-1")["block"]["note"], NOTE)
-		tech = self.load("maintenance", user=KORBEN)
+		tech = self.load("maintenance", user=KURT)
 		self.assertIsNone(self.find(tech, "blocked", TUE, "RES-1")["block"]["note"])
 		self.assertNotIn(NOTE, json.dumps(tech, default=str))
 		self.assertNotIn(OTHER_NOTE, json.dumps(tech, default=str))
-		own = self.load("maintenance", user=AUSTIN)
+		own = self.load("maintenance", user=AVERY)
 		self.assertEqual(self.find(own, "blocked", WED, "RES-1")["block"]["note"], OTHER_NOTE)
 		for row in boss:
 			self.assertNotIn(NOTE, row["message"])
@@ -1515,7 +1515,7 @@ class TestConflictCenter(unittest.TestCase):
 			conflicts.get_conflicts(str(MON), str(MON + datetime.timedelta(days=60)))
 		with self.assertRaises(_Throw):
 			conflicts.get_conflicts(str(MON), str(FRI), planner="rental")
-		frappe.session.user = LISA  # Projects User: the Project Planner only
+		frappe.session.user = LENA  # Projects User: the Project Planner only
 		with self.assertRaises(_PermissionError):
 			conflicts.get_conflicts(str(MON), str(FRI), planner="maintenance")
 		frappe.session.user = "stranger@example.com"
@@ -1547,7 +1547,7 @@ class TestConflictCenter(unittest.TestCase):
 		self.assertEqual((doctype, kind), ("Task", "Comment"))
 		self.assertEqual(
 			text,
-			"Kept a conflict on Mon Oct 12: Austin Healey: Over by 4h. Reason: &lt;b&gt;crew&lt;/b&gt; agreed",
+			"Kept a conflict on Mon Oct 12: Avery Hayes: Over by 4h. Reason: &lt;b&gt;crew&lt;/b&gt; agreed",
 		)
 		self.assertIn(("check_permission", "write", "Task", "T-1"), frappe.calls)
 		(ack,) = [d for d in frappe.inserted if d.get("doctype") == "Planner Conflict Ack"]
@@ -1584,15 +1584,15 @@ class TestConflictCenter(unittest.TestCase):
 		self.assertFalse([d for d in frappe.inserted if d.get("doctype") == "Planner Conflict Ack"])
 
 	def test_each_planner_keeps_only_through_its_own_records(self):
-		over = self.find(self.load("maintenance", user=KORBEN), "overbooked", MON, "RES-1")
+		over = self.find(self.load("maintenance", user=KURT), "overbooked", MON, "RES-1")
 		with self.assertRaises(_PermissionError):
-			self.keep(over, user=KORBEN, planner="maintenance")  # nothing of the maintenance planner's in it
-		frappe.user_roles[KORBEN] = ["Maintenance User", "Maintenance Supervisor"]
-		answer = self.keep(over, user=KORBEN, planner="maintenance")
+			self.keep(over, user=KURT, planner="maintenance")  # nothing of the maintenance planner's in it
+		frappe.user_roles[KURT] = ["Maintenance User", "Maintenance Supervisor"]
+		answer = self.keep(over, user=KURT, planner="maintenance")
 		self.assertEqual(answer["commented"], [])
 		self.assertEqual(frappe.comments, [])
-		mixed = self.find(self.load("maintenance", user=KORBEN), "overbooked", MON, "RES-2")
-		answer = self.keep(mixed, user=KORBEN, planner="maintenance")
+		mixed = self.find(self.load("maintenance", user=KURT), "overbooked", MON, "RES-2")
+		answer = self.keep(mixed, user=KURT, planner="maintenance")
 		self.assertEqual(answer["commented"], [{"doctype": "Sapphire Maintenance Record", "name": "SMR-1"}])
 		self.assertEqual([c[:2] for c in frappe.comments], [("Sapphire Maintenance Record", "SMR-1")])
 
@@ -1650,11 +1650,11 @@ class TestDigests(unittest.TestCase):
 			r for r in frappe.tables["Planner Day Note"] if r["name"] == "PDN-1"
 		]
 		frappe.tables["Planner Block"] = []
-		person = {"name": "RES-3", "resource_name": "Lisa Park", "user": LISA}
+		person = {"name": "RES-3", "resource_name": "Lena Park", "user": LENA}
 		sends = []
 
 		def people_days(start, end, resources=None):
-			data = {"resources": [{"name": "RES-3", "label": "Lisa Park"}]}
+			data = {"resources": [{"name": "RES-3", "label": "Lena Park"}]}
 			return data, {
 				"RES-3": [{"date": str(MON), "items": [{"label": "Pump set", "time": "09:00", "hours": 3}], "off": None}]
 			}
@@ -1675,16 +1675,16 @@ class TestDigests(unittest.TestCase):
 		):
 			digest.send_daily_digests()
 			digest.send_daily_digests()
-		self.assertEqual(sends, [(LISA, ["Note: Shop meeting 7 am", "Pump set"])])
-		self.assertTrue(frappe.docs.get(("Planner Digest Log", f"{LISA}|{MON}")))
+		self.assertEqual(sends, [(LENA, ["Note: Shop meeting 7 am", "Pump set"])])
+		self.assertTrue(frappe.docs.get(("Planner Digest Log", f"{LENA}|{MON}")))
 
 	def test_the_maintenance_digest_carries_notes_and_own_blocks(self):
 		frappe.tables["Project"] = [{"name": "PRJ-2", "project_name": "Highlands"}]
-		frappe.tables["Employee"] = [{"name": "EMP-1", "user_id": AUSTIN, "cell_number": "555-0100"}]
+		frappe.tables["Employee"] = [{"name": "EMP-1", "user_id": AVERY, "cell_number": "555-0100"}]
 		visit = _Doc(
 			{"project": "PRJ-2", "customer": "HOA", "serial_no": None, "visit_label": None, "with_text": ""}
 		)
-		dispatch._send_tech_digest(AUSTIN, [visit], MON)
+		dispatch._send_tech_digest(AVERY, [visit], MON)
 		(number, text) = telephony.sent[0]
 		self.assertIn("Note: Shop meeting 7 am", text)
 		self.assertIn("Note (Riverwalk): Inspection", text)
@@ -1707,10 +1707,10 @@ class TestDigests(unittest.TestCase):
 
 	def test_a_broken_note_reader_never_stops_a_digest(self):
 		with mock.patch.object(blocks, "digest_extras", side_effect=RuntimeError("boom")):
-			self.assertEqual(blocks.digest_note_lines(AUSTIN, MON), [])
+			self.assertEqual(blocks.digest_note_lines(AVERY, MON), [])
 		with mock.patch.object(blocks, "digest_note_lines", side_effect=RuntimeError("boom")):
-			self.assertEqual(dispatch._planner_notes(AUSTIN, MON), [])
-			self.assertEqual(rental._planner_notes(AUSTIN, MON), [])
+			self.assertEqual(dispatch._planner_notes(AVERY, MON), [])
+			self.assertEqual(rental._planner_notes(AVERY, MON), [])
 
 
 # ====================================================================== doctypes, AI tool, wiring
@@ -1834,8 +1834,8 @@ class TestToolAndWiring(unittest.TestCase):
 		row = {
 			"date": str(TUE),
 			"kind": "blocked",
-			"resource_label": "Austin Healey",
-			"message": "Austin Healey: Booked on a day off (Unavailable)",
+			"resource_label": "Avery Hayes",
+			"message": "Avery Hayes: Booked on a day off (Unavailable)",
 			"items": [{"doctype": "Task", "name": "T-3", "title": "Dig"}],
 			"block": {"name": "PBLK-1", "note": NOTE},
 			"fixes": [{"type": "keep"}],

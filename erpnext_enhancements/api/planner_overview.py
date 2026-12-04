@@ -1,7 +1,7 @@
 """The Project Planner's Overview tab (P9 of the planner UX redesign, ``docs/planner-ux-redesign.md``
 §4.7): every active customer job on one timeline, and what needs a manager.
 
-Nik's D3 (2026-10-21), for James and the approvers: "All jobs on a timeline", "Exceptions only", "A
+Nik's D3 (2026-10-21), for the CEO and the approvers: "All jobs on a timeline", "Exceptions only", "A
 weekly summary". Not crew capacity. :func:`get_overview` answers the first two; the weekly summary
 (:func:`weekly_summary_html`, and the Monday email in ``project_enhancements/planner_weekly_summary.py``)
 is the third and shares this module's read, so the page, the printout and the email cannot disagree.

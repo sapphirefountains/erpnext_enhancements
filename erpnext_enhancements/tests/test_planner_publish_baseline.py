@@ -312,7 +312,7 @@ class TestPublishProjectSchedule(_P3):
 		self.assertEqual(result["baselined"], 2)
 		self.assertIn("2 given a baseline", self.comments[0])
 		((out, publisher),) = self.notified  # the publish notice, once
-		self.assertEqual((set(out), publisher), ({"austin@example.com"}, "nik@example.com"))
+		self.assertEqual((set(out), publisher), ({"avery@example.com"}, "nik@example.com"))
 
 	def test_a_baseline_is_copied_once_and_republishing_keeps_it(self):
 		self.api.publish_project_schedule("PRJ-1")
@@ -330,7 +330,7 @@ class TestPublishProjectSchedule(_P3):
 	def test_a_publish_that_needs_a_reason_changes_nothing(self):
 		self.batch["after"] = {"RES-1": {"2026-10-19": {"conflicts": ["Over by 4h"]}}}
 		with mock.patch.object(
-			self.api, "batch_conflicts", lambda *a: {"Austin Healey": ["Mon: Over by 4h"]}
+			self.api, "batch_conflicts", lambda *a: {"Avery Hayes": ["Mon: Over by 4h"]}
 		):
 			result = self.api.publish_project_schedule("PRJ-1")
 		self.assertTrue(result["needs_reason"])
@@ -476,11 +476,11 @@ class TestSharedDrafts(_P3):
 		super().setUp()
 		h._task("TASK-1", crew=("RES-1",))
 		h._task("TASK-2", start="2026-10-13 08:00:00", end="2026-10-13 17:00:00", crew=("RES-2",))
-		# Lisa's draft of TASK-2, on PRJ-1, whose schedule is Draft: the SQL returns it.
-		self.lisa = h._draft_row(
-			"TASK-2", {"start": "2026-10-20", "end": "2026-10-20"}, owner="lisa@example.com"
+		# Lena's draft of TASK-2, on PRJ-1, whose schedule is Draft: the SQL returns it.
+		self.lena = h._draft_row(
+			"TASK-2", {"start": "2026-10-20", "end": "2026-10-20"}, owner="lena@example.com"
 		)
-		self.frappe.sql_rows[SHARED_MARKER] = [dict(self.lisa, creation="2026-10-08 08:00:00")]
+		self.frappe.sql_rows[SHARED_MARKER] = [dict(self.lena, creation="2026-10-08 08:00:00")]
 
 	def test_the_query_shares_only_other_peoples_rows_on_draft_projects(self):
 		self.api._draft_rows()
@@ -495,17 +495,17 @@ class TestSharedDrafts(_P3):
 		rows, _dups = self.api._draft_rows()
 		((row,),) = [[r for r in rows if r["task"] == "TASK-2"]]
 		self.assertTrue(row["shared"])
-		self.assertEqual(row["name"], self.lisa["name"])
+		self.assertEqual(row["name"], self.lena["name"])
 
 	def test_editing_a_shared_task_builds_on_that_row_not_a_new_one(self):
 		result = self.api.save_task("TASK-2", BASE, expected_time=4, draft=1)
 		self.assertTrue(result["drafted"])
 		drafts = self._drafts("Draft")
-		self.assertEqual([r["name"] for r in drafts], [self.lisa["name"]])  # still one row
-		self.assertEqual(json.loads(drafts[0]["payload"])["start"], "2026-10-20")  # built on Lisa's
+		self.assertEqual([r["name"] for r in drafts], [self.lena["name"]])  # still one row
+		self.assertEqual(json.loads(drafts[0]["payload"])["start"], "2026-10-20")  # built on Lena's
 		self.assertEqual(json.loads(drafts[0]["payload"])["expected_time"], 4.0)
 		self.assertIn(
-			("save_ignoring_permissions", "Planner Draft Change", self.lisa["name"]), self.frappe.calls
+			("save_ignoring_permissions", "Planner Draft Change", self.lena["name"]), self.frappe.calls
 		)
 
 	def test_the_projects_publish_includes_it_and_the_board_wide_one_does_not(self):
@@ -513,7 +513,7 @@ class TestSharedDrafts(_P3):
 		self.assertEqual(self.api.discard_drafts(), {"discarded": 0})
 		result = self.api.publish_drafts(project="PRJ-1")
 		self.assertEqual([p["task"] for p in result["published"]], ["TASK-2"])
-		self.assertEqual(self._drafts("Published")[0]["name"], self.lisa["name"])
+		self.assertEqual(self._drafts("Published")[0]["name"], self.lena["name"])
 
 	def test_the_projects_discard_includes_it(self):
 		self.assertEqual(self.api.discard_drafts(project="PRJ-1"), {"discarded": 1})
@@ -558,8 +558,8 @@ class TestNotify(_P3):
 		result = self.api.save_task("TASK-1", BASE, start="2026-10-19", notify="1")
 		self.assertEqual(result["notified"], 1)
 		((out, publisher),) = self.notified
-		self.assertEqual(set(out), {"austin@example.com"})
-		self.assertIn("moved from", out["austin@example.com"]["lines"][0]["text"])
+		self.assertEqual(set(out), {"avery@example.com"})
+		self.assertIn("moved from", out["avery@example.com"]["lines"][0]["text"])
 		self.assertEqual(publisher, "nik@example.com")
 		self.assertEqual(self.flags_at_save, [True])  # no 48-hour alert on top
 		self.assertEqual(self.frappe.flags.planner_publishing, "outer")  # put back
@@ -584,7 +584,7 @@ class TestNotify(_P3):
 		self.assertEqual(len(self.notified), 1)
 
 	def test_a_change_that_needs_a_reason_tells_nobody(self):
-		self.conflicts[D(2026, 10, 19)] = {"Austin Healey": ["Over by 4h"]}
+		self.conflicts[D(2026, 10, 19)] = {"Avery Hayes": ["Over by 4h"]}
 		result = self.api.save_task("TASK-1", BASE, start="2026-10-19", notify=1)
 		self.assertTrue(result["needs_reason"])
 		self.assertNotIn("notified", result)
@@ -593,10 +593,10 @@ class TestNotify(_P3):
 	def test_add_and_swap_crew_take_it(self):
 		self.assertEqual(self.api.add_crew("TASK-1", "RES-2", BASE, notify=1)["notified"], 1)
 		((out, _publisher),) = self.notified
-		self.assertEqual(set(out), {"lisa@example.com"})  # newly on it
+		self.assertEqual(set(out), {"lena@example.com"})  # newly on it
 		h._task("TASK-5", crew=("RES-1",))
 		self.api.swap_crew("TASK-5", "RES-1", "RES-2", BASE, notify=1)
-		self.assertEqual(set(self.notified[1][0]), {"austin@example.com", "lisa@example.com"})
+		self.assertEqual(set(self.notified[1][0]), {"avery@example.com", "lena@example.com"})
 
 	def test_a_draft_ignores_it(self):
 		result = self.api.save_task("TASK-1", BASE, start="2026-10-19", draft=1, notify=1)
@@ -618,7 +618,7 @@ class TestShiftSuccessorsNotify(_P3):
 		result = self.api.shift_successors("TASK-1", 2, BASE, notify="auto")
 		self.assertEqual([m["task"] for m in result["moved"]], ["TASK-2"])
 		self.assertEqual(result["notified"], 1)
-		self.assertEqual(set(self.notified[0][0]), {"lisa@example.com"})
+		self.assertEqual(set(self.notified[0][0]), {"lena@example.com"})
 
 	def test_without_an_answer_it_is_unchanged(self):
 		result = self.api.shift_successors("TASK-1", 2, BASE)
@@ -904,8 +904,8 @@ class TestReviewFollowUps(_P3):
 		h._task("TASK-2", start="2026-10-13", end="2026-10-13", crew=("RES-2",))
 		mine = h._draft_row("TASK-2", {"start": "2026-10-19"})
 		mine["modified"] = "2026-10-08 07:00:00"
-		lisa = h._draft_row("TASK-2", {"start": "2026-10-20"}, owner="lisa@example.com")
-		self.frappe.sql_rows[SHARED_MARKER] = [dict(lisa, creation="2026-10-08 08:00:00")]
+		lena = h._draft_row("TASK-2", {"start": "2026-10-20"}, owner="lena@example.com")
+		self.frappe.sql_rows[SHARED_MARKER] = [dict(lena, creation="2026-10-08 08:00:00")]
 		result = self.api.publish_drafts()
 		self.assertEqual(result["published"], [])
 		self.assertEqual([s["task"] for s in result["skipped"]], ["TASK-2"])

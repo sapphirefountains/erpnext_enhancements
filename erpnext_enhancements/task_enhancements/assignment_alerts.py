@@ -4,7 +4,7 @@ Nik chose, on 2026-10-20: a daily digest instead of an email per assignment, ind
 for High priority, a reminder on the due date, the assigner told after N days overdue, and a text
 for urgent work. What production showed decided the shape:
 
-* **The Morning Briefing reaches two people** (Briefing Recipients: Nik emailed, James not), while
+* **The Morning Briefing reaches two people** (Briefing Recipients: Nik emailed, the CEO not), while
   19 people held open assignments. So the summary is folded into the briefing for whoever is
   emailed the briefing (``api/briefing._user_todos`` now reads My Work's rules), and everyone else
   with something to say gets the same summary as a short "My Work" email. Nobody gets both.

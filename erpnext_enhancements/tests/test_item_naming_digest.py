@@ -76,7 +76,7 @@ STATE = {}
 digest = None
 
 
-def _reset(recipients="parker.bailey@sapphirefountains.com", recent=None, corpus=None, sendmail_raises=False):
+def _reset(recipients="piper.barlow@sapphirefountains.com", recent=None, corpus=None, sendmail_raises=False):
 	STATE.clear()
 	STATE.update(
 		recipients=recipients,
@@ -173,10 +173,10 @@ class ParseRecipientsTest(unittest.TestCase):
 			self.assertEqual(digest.parse_recipients(value), [], repr(value))
 
 	def test_duplicates_dropped_case_insensitively_keeping_the_first(self):
-		self.assertEqual(digest.parse_recipients("Parker@X.com, parker@x.com"), ["Parker@X.com"])
+		self.assertEqual(digest.parse_recipients("Piper@X.com, piper@x.com"), ["Piper@X.com"])
 
 	def test_junk_is_dropped_rather_than_sinking_the_send(self):
-		self.assertEqual(digest.parse_recipients("parker, not an@email, ok@x.com"), ["ok@x.com"])
+		self.assertEqual(digest.parse_recipients("piper, not an@email, ok@x.com"), ["ok@x.com"])
 
 
 class SelectionTest(unittest.TestCase):
@@ -226,11 +226,11 @@ class FormattingTest(unittest.TestCase):
 
 class SendTest(unittest.TestCase):
 	def test_sends_one_email_to_the_configured_recipients(self):
-		_reset(recipients="parker.bailey@sapphirefountains.com\nnik@example.com")
+		_reset(recipients="piper.barlow@sapphirefountains.com\nnik@example.com")
 		digest.send_weekly_digest()
 		self.assertEqual(len(STATE["sent"]), 1)
 		mail = STATE["sent"][0]
-		self.assertEqual(mail["recipients"], ["parker.bailey@sapphirefountains.com", "nik@example.com"])
+		self.assertEqual(mail["recipients"], ["piper.barlow@sapphirefountains.com", "nik@example.com"])
 		self.assertIn("2 new Item(s) to fix", mail["subject"])
 		self.assertTrue(mail["message"].startswith("[wrap "), "the body must go through email_style.wrap")
 		headers, rows = STATE["tables"][0]

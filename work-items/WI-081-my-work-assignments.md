@@ -94,7 +94,7 @@ Two departures from the options as offered, both made because the data said so a
 Built 2026-10-20, right after Phase 1 merged (Nik: "create the PR, merge, and then begin phase 2").
 Two facts from production shaped it:
 
-- **The Morning Briefing reaches two people** (Briefing Recipients: Nik with email, James without)
+- **The Morning Briefing reaches two people** (Briefing Recipients: Nik with email, the CEO without)
   while 19 people hold open assignments. So "fold the digest into the briefing" became: the briefing
   carries it (`api/briefing._user_todos`, on My Work's rules), and everyone *not* emailed the
   briefing gets the same summary as a short "My Work" email at 06:40. Nobody gets both.

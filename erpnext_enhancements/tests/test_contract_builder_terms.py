@@ -981,7 +981,7 @@ class TestInitialsClauses(unittest.TestCase):
 
 
 class TestContractManagerRole(unittest.TestCase):
-    """Nik, 2026-10-13: "make a Contract Manager role for sales, Lisa, James and me" (and Clegg).
+    """Nik, 2026-10-13: "make a Contract Manager role for sales, Lena, Jared and me" (and Cody).
     Issuing, signing, sending, cancelling, amending and template wording are the Contract Manager's;
     building and saving drafts stays open."""
 

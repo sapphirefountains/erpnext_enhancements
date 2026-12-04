@@ -1,8 +1,8 @@
 """Maintenance Follow-Up: one thing a visit found needs doing, tracked until it is invoiced.
 
 Made from a visit's ``follow_ups`` rows when the visit is approved
-(``sapphire_maintenance/follow_ups.py``, v1.600.0, D3 of Phase D). Lisa wanted to "get it over
-to Brian and follow it through until the new part is installed and invoiced": the status runs
+(``sapphire_maintenance/follow_ups.py``, v1.600.0, D3 of Phase D). The AP/AR lead wanted to "get it over
+to the account executive and follow it through until the new part is installed and invoiced": the status runs
 Open, Quoted, Ordered, Installed, Invoiced (or Canceled), and the Visit Review page's
 follow-up list moves it on and makes the Opportunity. "Invoiced" is set by hand until
 invoicing moves from QuickBooks to ERPNext.

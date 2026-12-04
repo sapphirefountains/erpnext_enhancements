@@ -104,7 +104,7 @@ def _reset(today=TODAY, now=NOW):
 			"errors": [],
 			"series": {},
 			"files": [],
-			"user": "austin@example.com",
+			"user": "avery@example.com",
 		}
 	)
 
@@ -133,7 +133,7 @@ def _interval(status, start, end=None, paused=0):
 	STATE["intervals"].append(
 		_Dict(
 			name=f"JI-{len(STATE['intervals'])}",
-			employee="EMP-AUSTIN",
+			employee="EMP-AVERY",
 			project="PRJ-1",
 			status=status,
 			start_time=start,
@@ -145,7 +145,7 @@ def _interval(status, start, end=None, paused=0):
 
 def _get_value(doctype, filters, fields=None, order_by=None, as_dict=False, **kwargs):
 	if doctype == "Employee":
-		return "EMP-AUSTIN" if filters == {"user_id": "austin@example.com"} else None
+		return "EMP-AVERY" if filters == {"user_id": "avery@example.com"} else None
 	if doctype == "Job Interval":
 		rows = [
 			row
@@ -292,7 +292,7 @@ def _visit(state="Draft", changed=("workflow_state",), **fields):
 		"docstatus": 0,
 		"workflow_state": state,
 		"project": "PRJ-1",
-		"technician": "austin@example.com",
+		"technician": "avery@example.com",
 		"serial_no": None,
 		"visit_date": None,
 		"scheduled_visit_date": "2026-10-12",
@@ -450,7 +450,7 @@ class TestThePatch(unittest.TestCase):
 
 
 class TestTheReportNumber(unittest.TestCase):
-	"""Lisa (2026-10-12): could the report number be the PRJ number? Nik: with the year."""
+	"""Lena (2026-10-12): could the report number be the PRJ number? Nik: with the year."""
 
 	def setUp(self):
 		_reset()
@@ -546,33 +546,33 @@ class TestTheTechnicianSigns(unittest.TestCase):
 
 	def test_a_new_signature_is_stamped_with_who_saved_it_and_when(self):
 		"""The session's user, not the visit's technician: a substitute signs as themselves."""
-		STATE["user"] = "korben@example.com"
+		STATE["user"] = "kurt@example.com"
 		doc = _visit(changed=("technician_signature",))
 		doc.validate()
 		self.assertEqual(
-			(doc.technician_signed_by, doc.technician_signed_on), ("korben@example.com", NOW)
+			(doc.technician_signed_by, doc.technician_signed_on), ("kurt@example.com", NOW)
 		)
 
 	def test_a_signature_left_as_it_was_keeps_its_stamp(self):
-		before = _Dict(technician_signed_by="austin@example.com", technician_signed_on=DT(2026, 10, 9, 7, 0))
-		STATE["user"] = "lisa@example.com"
+		before = _Dict(technician_signed_by="avery@example.com", technician_signed_on=DT(2026, 10, 9, 7, 0))
+		STATE["user"] = "lena@example.com"
 		doc = _visit(
 			state="Pending Review",
 			changed=(),
 			_before=before,
-			technician_signed_by="lisa@example.com",
+			technician_signed_by="lena@example.com",
 			technician_signed_on=NOW,
 		)
 		doc.validate()
 		self.assertEqual(
-			(doc.technician_signed_by, doc.technician_signed_on), ("austin@example.com", DT(2026, 10, 9, 7, 0))
+			(doc.technician_signed_by, doc.technician_signed_on), ("avery@example.com", DT(2026, 10, 9, 7, 0))
 		)
 
 	def test_clearing_it_clears_the_stamp(self):
 		doc = _visit(
 			technician_signature="",
 			changed=("technician_signature",),
-			technician_signed_by="austin@example.com",
+			technician_signed_by="avery@example.com",
 			technician_signed_on=NOW,
 		)
 		doc.validate()
@@ -686,7 +686,7 @@ class TestTheFountainPhoto(unittest.TestCase):
 	def setUp(self):
 		_reset()
 
-	def _file(self, url, owner="lisa@example.com", attached=(None, None)):
+	def _file(self, url, owner="lena@example.com", attached=(None, None)):
 		STATE["files"].append(
 			_Dict(file_url=url, owner=owner, attached_to_doctype=attached[0], attached_to_name=attached[1])
 		)
@@ -697,10 +697,10 @@ class TestTheFountainPhoto(unittest.TestCase):
 
 	def test_a_photo_attached_to_this_visit_or_uploaded_by_the_saver_is_kept(self):
 		self._file("/private/files/a.jpg", attached=("Sapphire Maintenance Record", "SMR-1"))
-		self._file("/private/files/b.jpg", owner="austin@example.com")
+		self._file("/private/files/b.jpg", owner="avery@example.com")
 		self._file(
 			"/private/files/c.jpg",
-			owner="austin@example.com",
+			owner="avery@example.com",
 			attached=("Sapphire Maintenance Record", "new-1"),
 		)
 		for url in ("/private/files/a.jpg", "/private/files/b.jpg", "/private/files/c.jpg", None, ""):
@@ -732,7 +732,7 @@ class TestTheFountainPhoto(unittest.TestCase):
 
 
 class TestCleaningTaskStates(unittest.TestCase):
-	"""v1.598.0 (D2): done, N/A, or not done with a note saying why. Lisa, on the Myers report:
+	"""v1.598.0 (D2): done, N/A, or not done with a note saying why. Lena, on the Myers report:
 	"It only states that one cartridge wasn't cleaned out; why wasn't it?"
 	"""
 

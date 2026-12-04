@@ -1,6 +1,6 @@
 """Seed the eight Contract Template records from templates/contracts/*.html.
 
-The Jinja bodies are faithful conversions of Brian's revised agreement suite
+The Jinja bodies are faithful conversions of the account executive's revised agreement suite
 (Apr 2026, see scripts/contract_templates/README.md for the regeneration
 pipeline). **Insert-only**: an existing template (by ``template_key``) is left
 untouched, so legal-text edits made on the site survive re-migrations and

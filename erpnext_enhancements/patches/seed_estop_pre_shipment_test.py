@@ -5,7 +5,7 @@ someone other than its builder. The test is ERPNext's own Quality Inspection (AD
 checks are a Quality Inspection Template: **"Pre-Shipment Functional Test - E-Stop"**, the default
 Product Build Settings names.
 
-These checks are a **starter draft for Logan Penrod to refine** on the template itself. They are
+These checks are a **starter draft for the electrical designer to refine** on the template itself. They are
 drawn from the configurator's QC steps for PDT-0040 (``product_configurator/seed_data.py``: timer,
 e-stop, buzzer, indicator, terminals, labels, glands, drawing package) and from the strawman
 "Products - Pre-Shipment Functional Test" in ``quality/draft_catalog.py`` (control voltage, every
@@ -21,7 +21,7 @@ How each check reads, in ERPNext's own terms:
   "Pass" or "N/A" through an acceptance formula.
 * **Control voltage** is a numeric reading: 24 VDC within ten percent, 21.6 to 26.4.
 
-Insert-only: a parameter or template that already exists is left exactly as it is, so Logan's
+Insert-only: a parameter or template that already exists is left exactly as it is, so the electrical designer's
 edits survive every later migrate. Cannot raise; safe to run twice.
 """
 

@@ -423,16 +423,16 @@ def tearDownModule():
 STAFF = [
 	{
 		"name": "RES-1",
-		"resource_name": "Austin Smith",
+		"resource_name": "Avery Smith",
 		"resource_type": "Employee",
-		"user": "austin@sf.com",
+		"user": "avery@sf.com",
 		"is_active": 1,
 	},
 	{
 		"name": "RES-2",
-		"resource_name": "Clegg Jones",
+		"resource_name": "Cody Jones",
 		"resource_type": "Employee",
-		"user": "clegg@sf.com",
+		"user": "cody@sf.com",
 		"is_active": 1,
 	},
 	{
@@ -481,8 +481,8 @@ def _people():
 
 
 BY_EMAIL = {
-	"austin@sf.com": "RES-1",
-	"clegg@sf.com": "RES-2",
+	"avery@sf.com": "RES-1",
+	"cody@sf.com": "RES-2",
 	"chrisl@sf.com": "RES-3",
 	"chrisp@sf.com": "RES-4",
 }
@@ -495,7 +495,7 @@ def _event(summary, start="2026-10-15", end=None, eid="evt1", **extra):
 		"summary": summary,
 		"start": {"date": start},
 		"end": {"date": end or str(datetime.date.fromisoformat(start) + datetime.timedelta(days=1))},
-		"creator": {"email": "lisa@sf.com"},
+		"creator": {"email": "lena@sf.com"},
 		"organizer": {"email": HOLIDAYS, "self": True},
 	}
 	event.update(extra)
@@ -569,13 +569,13 @@ def _apply(event, dry_run=False, run=None):
 class TitleMatching(unittest.TestCase):
 	def test_name_and_word(self):
 		for title, who in (
-			("Austin Off", ["RES-1"]),
-			("Clegg - ooo", ["RES-2"]),
-			("Austin's vacation", ["RES-1"]),
-			("AUSTIN PTO", ["RES-1"]),
-			("Clegg out sick", ["RES-2"]),
-			("Austin & Clegg out", ["RES-1", "RES-2"]),
-			("Austin Smith on leave", ["RES-1"]),
+			("Avery Off", ["RES-1"]),
+			("Cody - ooo", ["RES-2"]),
+			("Avery's vacation", ["RES-1"]),
+			("AVERY PTO", ["RES-1"]),
+			("Cody out sick", ["RES-2"]),
+			("Avery & Cody out", ["RES-1", "RES-2"]),
+			("Avery Smith on leave", ["RES-1"]),
 			("Parky off", ["RES-4"]),
 			("CP - dentist appt", ["RES-4"]),
 		):
@@ -586,7 +586,7 @@ class TitleMatching(unittest.TestCase):
 				self.assertEqual(answer["resources"], who)
 
 	def test_whole_words_only(self):
-		# "Austin" inside "Austintown" is not Austin; "off" inside "office" is not off.
+		# "Avery" inside "Austintown" is not Avery; "off" inside "office" is not off.
 		self.assertEqual(_classify(_event("Austintown office party"))["outcome"], rules.REVIEW)
 
 	def test_longer_name_wins_and_shared_first_name_goes_to_review(self):
@@ -600,7 +600,7 @@ class TitleMatching(unittest.TestCase):
 		self.assertEqual((answer["outcome"], answer["resources"]), (rules.IMPORT, ["RES-4"]))
 
 	def test_name_without_a_time_off_word_is_a_guess(self):
-		answer = _classify(_event("Austin - Denver"))
+		answer = _classify(_event("Avery - Denver"))
 		self.assertEqual(answer["outcome"], rules.REVIEW)
 		self.assertEqual(answer["suggested"], "RES-1")
 
@@ -614,30 +614,30 @@ class TitleMatching(unittest.TestCase):
 
 class CreatorFallback(unittest.TestCase):
 	def test_word_without_a_name_is_the_creator(self):
-		answer = _classify(_event("OOO", creator={"email": "clegg@sf.com"}))
+		answer = _classify(_event("OOO", creator={"email": "cody@sf.com"}))
 		self.assertEqual(
 			(answer["outcome"], answer["how"], answer["resources"]),
 			(rules.IMPORT, rules.HOW_CREATOR, ["RES-2"]),
 		)
 
 	def test_organizer_when_no_creator_but_never_the_calendar_itself(self):
-		event = _event("Out sick", creator={}, organizer={"email": "austin@sf.com"})
+		event = _event("Out sick", creator={}, organizer={"email": "avery@sf.com"})
 		self.assertEqual(_classify(event)["resources"], ["RES-1"])
 		event = _event("Out sick", creator={"email": "nobody@else.com"})
 		self.assertEqual(_classify(event)["outcome"], rules.REVIEW)
 
 	def test_no_word_no_name_is_review_with_the_creator_as_a_guess(self):
-		answer = _classify(_event("Thanksgiving", creator={"email": "austin@sf.com"}))
+		answer = _classify(_event("Thanksgiving", creator={"email": "avery@sf.com"}))
 		self.assertEqual(answer["outcome"], rules.REVIEW)
 		self.assertEqual(answer["suggested"], "RES-1")
 
 
 class Skips(unittest.TestCase):
 	def test_birthdays(self):
-		for title in ("Austin's Birthday", "Clegg bday", "B-Day: Chris Park", "birthdays"):
+		for title in ("Avery's Birthday", "Cody bday", "B-Day: Chris Park", "birthdays"):
 			with self.subTest(title=title):
 				self.assertEqual(_classify(_event(title))["how"], rules.HOW_BIRTHDAY)
-		self.assertEqual(_classify(_event("Austin", eventType="birthday"))["how"], rules.HOW_BIRTHDAY)
+		self.assertEqual(_classify(_event("Avery", eventType="birthday"))["how"], rules.HOW_BIRTHDAY)
 
 	def test_company_holiday_is_everyone(self):
 		answer = _classify(_event("Company Holiday - Thanksgiving"))
@@ -647,13 +647,13 @@ class Skips(unittest.TestCase):
 
 	def test_erpnext_events_are_never_read(self):
 		ours = _event(
-			"Austin — Unavailable",
+			"Avery — Unavailable",
 			extendedProperties={"private": {"erpnext_site": SITE, "erpnext_doctype": "Planner Block"}},
 		)
 		self.assertEqual(_classify(ours)["how"], rules.HOW_OURS)
-		staging = _event("Austin off", extendedProperties={"private": {"erpnext_site": "staging.test"}})
+		staging = _event("Avery off", extendedProperties={"private": {"erpnext_site": "staging.test"}})
 		self.assertEqual(_classify(staging)["how"], rules.HOW_OURS)
-		footer = _event("Austin off", description="x\n\n" + payload.FOOTER.format(link="https://x"))
+		footer = _event("Avery off", description="x\n\n" + payload.FOOTER.format(link="https://x"))
 		self.assertEqual(_classify(footer)["how"], rules.HOW_OURS)
 
 	def test_the_property_keys_are_c2s(self):
@@ -661,15 +661,15 @@ class Skips(unittest.TestCase):
 		self.assertTrue(payload.FOOTER.startswith(rules.ERPNEXT_FOOTER))
 
 	def test_a_deleted_event_is_gone(self):
-		self.assertEqual(_classify(_event("Austin off", status="cancelled"))["outcome"], rules.GONE)
+		self.assertEqual(_classify(_event("Avery off", status="cancelled"))["outcome"], rules.GONE)
 
 
 class Decisions(unittest.TestCase):
 	def test_event_decision_wins(self):
 		decisions = {"evt1": {"status": "Assigned", "resource": "RES-2"}}
-		answer = _classify(_event("Austin off"), decisions=decisions)
+		answer = _classify(_event("Avery off"), decisions=decisions)
 		self.assertEqual((answer["how"], answer["resources"]), (rules.HOW_DECISION, ["RES-2"]))
-		ignored = _classify(_event("Austin off"), decisions={"evt1": {"status": "Ignored"}})
+		ignored = _classify(_event("Avery off"), decisions={"evt1": {"status": "Ignored"}})
 		self.assertEqual((ignored["outcome"], ignored["how"]), (rules.SKIP, rules.HOW_IGNORED))
 		everyone = _classify(_event("Party"), decisions={"evt1": {"status": "Everyone"}})
 		self.assertTrue(everyone["everyone"])
@@ -681,7 +681,7 @@ class Decisions(unittest.TestCase):
 		self.assertEqual(rules.title_key("Thanksgiving 2026"), "thanksgiving")
 
 	def test_an_open_row_decides_nothing(self):
-		answer = _classify(_event("Austin off"), decisions={"evt1": {"status": "Open"}})
+		answer = _classify(_event("Avery off"), decisions={"evt1": {"status": "Open"}})
 		self.assertEqual(answer["how"], rules.HOW_TITLE)
 
 
@@ -755,13 +755,13 @@ class Blocks(unittest.TestCase):
 		frappe.flags[time_off.IMPORT_FLAG] = True
 
 	def test_create_update_delete(self):
-		_apply(_event("Austin Off", end="2026-10-17"))
+		_apply(_event("Avery Off", end="2026-10-17"))
 		blocks = _blocks("Google")
 		self.assertEqual(sorted(b["date"] for b in blocks), ["2026-10-15", "2026-10-16"])
 		self.assertTrue(all(b["resource"] == "RES-1" and b["google_event_id"] == "evt1" for b in blocks))
-		self.assertTrue(all(b["note"] == "From Google Calendar: Austin Off" for b in blocks))
+		self.assertTrue(all(b["note"] == "From Google Calendar: Avery Off" for b in blocks))
 
-		timed = _event("Austin off")
+		timed = _event("Avery off")
 		timed["start"] = {"dateTime": "2026-10-15T13:00:00-06:00"}
 		timed["end"] = {"dateTime": "2026-10-15T15:00:00-06:00"}
 		_apply(timed)
@@ -771,15 +771,15 @@ class Blocks(unittest.TestCase):
 			(blocks[0]["all_day"], blocks[0]["from_time"], blocks[0]["to_time"]), (0, "13:00:00", "15:00:00")
 		)
 
-		_apply(_event("Austin off", status="cancelled"))
+		_apply(_event("Avery off", status="cancelled"))
 		self.assertEqual(_blocks("Google"), [])
 
 	def test_hand_made_blocks_untouched(self):
 		_hand_made("PBLK-HAND", "RES-1", "2026-10-15")
 		_hand_made("PBLK-NULL", "RES-1", "2026-10-15", source=None)  # a row from before the column
 		before = {k: dict(v) for k, v in frappe.site.table("Planner Block").items()}
-		_apply(_event("Austin Off"))
-		_apply(_event("Austin Off", status="cancelled"))
+		_apply(_event("Avery Off"))
+		_apply(_event("Avery Off", status="cancelled"))
 		run = _run()
 		time_off.remove_vanished(run)
 		for name in ("PBLK-HAND", "PBLK-NULL"):
@@ -799,17 +799,17 @@ class Blocks(unittest.TestCase):
 		people = sorted(b["resource"] for b in _blocks("Google"))
 		self.assertEqual(
 			people, ["RES-1", "RES-3", "RES-4"]
-		)  # not Clegg (already a holiday), not Acme, not Dana
+		)  # not Cody (already a holiday), not Acme, not Dana
 
 	def test_outside_the_window_makes_nothing(self):
-		_apply(_event("Austin off", start="2028-01-05"))
+		_apply(_event("Avery off", start="2028-01-05"))
 		self.assertEqual(_blocks(), [])
 
 	def test_birthday_and_erpnext_events_make_nothing(self):
-		_apply(_event("Austin's birthday"))
+		_apply(_event("Avery's birthday"))
 		_apply(
 			_event(
-				"Austin — Unavailable",
+				"Avery — Unavailable",
 				eid="erp1",
 				extendedProperties={"private": {"erpnext_site": SITE, "erpnext_doctype": "Planner Block"}},
 			)
@@ -838,7 +838,7 @@ class ReviewList(unittest.TestCase):
 		self.assertEqual(len(run.new_reviews), 1)
 		self.assertEqual(_blocks(), [])
 
-		# A planner assigns Clegg: the stored event becomes his block, without Google.
+		# A planner assigns Cody: the stored event becomes his block, without Google.
 		row = rows[0]
 		frappe.site.table("Calendar Time Off Review")[row["name"]].update(status="Assigned", resource="RES-2")
 		with mock.patch.object(time_off, "_conflicts_for", return_value=[]):
@@ -877,7 +877,7 @@ class ReviewList(unittest.TestCase):
 	def test_open_row_closes_when_the_event_becomes_clear(self):
 		_apply(_event("Denver", eid="c"))
 		self.assertEqual(len(self._rows()), 1)
-		_apply(_event("Austin off", eid="c"))
+		_apply(_event("Avery off", eid="c"))
 		self.assertEqual(self._rows(), [])
 		self.assertEqual(len(_blocks("Google")), 1)
 
@@ -903,34 +903,34 @@ class ConflictAlert(unittest.TestCase):
 		_reset()
 		frappe.flags[time_off.IMPORT_FLAG] = True
 		frappe.site.settings["time_off_alert_recipients"] = [
-			{"user": "lisa@sf.com"},
-			{"user": "james@sf.com"},
+			{"user": "lena@sf.com"},
+			{"user": "jared@sf.com"},
 		]
 
 	def test_alerts_once_per_block(self):
 		conflict = [
 			{"date": "2026-10-15", "label": "Booked on a day off", "items": [{"title": "Riverwalk pump set"}]}
 		]
-		event = _event("Austin off")
+		event = _event("Avery off")
 		with mock.patch.object(time_off, "_conflicts_for", return_value=conflict) as check:
 			run = _run()
 			time_off.handle_event(run, event, [])
 			time_off.notify(run)
 			self.assertEqual(check.call_count, 1)
 			# The same event read again (and edited to a timed slot on the same day): no second alert.
-			for title in ("Austin off", "Austin off 1-3"):
+			for title in ("Avery off", "Avery off 1-3"):
 				run = _run()
 				existing = time_off.imported_blocks(["evt1"], run.start, run.end).get("evt1") or []
 				time_off.handle_event(run, _event(title), existing)
 				time_off.notify(run)
-		self.assertEqual(sorted(b["for_user"] for b in frappe.site.bells), ["james@sf.com", "lisa@sf.com"])
+		self.assertEqual(sorted(b["for_user"] for b in frappe.site.bells), ["jared@sf.com", "lena@sf.com"])
 		self.assertIn("Riverwalk pump set", frappe.site.bells[0]["email_content"])
 		self.assertEqual(_blocks("Google")[0]["time_off_alerted"], 1)
 
 	def test_no_conflict_no_alert_and_past_days_not_checked(self):
 		with mock.patch.object(time_off, "_conflicts_for", return_value=[]) as check:
 			run = _run()
-			time_off.handle_event(run, _event("Austin off", start="2026-10-01"), [])
+			time_off.handle_event(run, _event("Avery off", start="2026-10-01"), [])
 			time_off.notify(run)
 		check.assert_not_called()
 		self.assertEqual(frappe.site.bells, [])
@@ -951,13 +951,13 @@ class LoopGuard(unittest.TestCase):
 		frappe.site.table("Planner Block")["PBLK-G"] = {
 			"name": "PBLK-G",
 			"resource": "RES-1",
-			"resource_name": "Austin Smith",
+			"resource_name": "Avery Smith",
 			"date": "2026-10-15",
 			"all_day": 1,
 			"source": "Google",
 		}
 		_hand_made("PBLK-H", "RES-1", "2026-10-15")
-		frappe.site.table("Planner Block")["PBLK-H"]["resource_name"] = "Austin Smith"
+		frappe.site.table("Planner Block")["PBLK-H"]["resource_name"] = "Avery Smith"
 		self.assertEqual(sources.block_item("PBLK-G")["state"], payload.STATE_GONE)
 		self.assertEqual(sources.block_item("PBLK-H")["state"], payload.STATE_ACTIVE)
 
@@ -1094,7 +1094,7 @@ class Switches(unittest.TestCase):
 		self.assertEqual(requests_stub.calls, [])
 
 	def test_incremental_read_stores_its_own_token(self):
-		requests_stub.script = [_listing([_event("Austin off")], sync="tok-9")]
+		requests_stub.script = [_listing([_event("Avery off")], sync="tok-9")]
 		with mock.patch.object(time_off, "_conflicts_for", return_value=[]):
 			time_off.incremental_read()
 		method, url, kwargs = requests_stub.calls[0]
@@ -1119,10 +1119,10 @@ class Switches(unittest.TestCase):
 
 	def test_full_read_removes_vanished_imported_blocks_only(self):
 		frappe.flags[time_off.IMPORT_FLAG] = True
-		_apply(_event("Austin off", eid="gone1"))
+		_apply(_event("Avery off", eid="gone1"))
 		frappe.flags[time_off.IMPORT_FLAG] = False
 		_hand_made("PBLK-HAND", "RES-1", "2026-10-15")
-		requests_stub.script = [_listing([_event("Clegg off", eid="still")])]
+		requests_stub.script = [_listing([_event("Cody off", eid="still")])]
 		with mock.patch.object(time_off, "_conflicts_for", return_value=[]):
 			time_off.nightly_read()
 		params = requests_stub.calls[0][2]["params"]
@@ -1135,7 +1135,7 @@ class Switches(unittest.TestCase):
 
 	def test_incomplete_full_read_deletes_nothing(self):
 		frappe.flags[time_off.IMPORT_FLAG] = True
-		_apply(_event("Austin off", eid="keep"))
+		_apply(_event("Avery off", eid="keep"))
 		frappe.flags[time_off.IMPORT_FLAG] = False
 		with mock.patch.object(time_off, "PAGES", 1):
 			requests_stub.script = [_listing([], page="more")]
@@ -1184,9 +1184,9 @@ class DryRun(unittest.TestCase):
 		requests_stub.script = [
 			_listing(
 				[
-					_event("Austin off", eid="a"),
+					_event("Avery off", eid="a"),
 					_event("Denver trip", eid="b"),
-					_event("Clegg's birthday", eid="c"),
+					_event("Cody's birthday", eid="c"),
 				]
 			)
 		]
@@ -1202,7 +1202,7 @@ class DryRun(unittest.TestCase):
 		)
 		self.assertEqual([c[0] for c in requests_stub.calls], ["GET"])
 		actions = sorted((r["action"], r["person"]) for r in result["rows"])
-		self.assertEqual(actions, [("create", "Austin Smith"), ("delete", "Clegg Jones")])
+		self.assertEqual(actions, [("create", "Avery Smith"), ("delete", "Cody Jones")])
 		self.assertEqual([r["title"] for r in result["review"]], ["Denver trip"])
 		self.assertEqual(result["counts"].get("birthday"), 1)
 		self.assertFalse(result["enabled"])

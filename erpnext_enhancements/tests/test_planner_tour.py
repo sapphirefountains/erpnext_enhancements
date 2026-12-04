@@ -254,12 +254,12 @@ class TestTheTourFlags(unittest.TestCase):
 
 	def test_only_the_callers_own_row(self):
 		self.prefs.mark_tour_seen("project", "desktop")
-		self.frappe.session.user = "lisa@example.com"
+		self.frappe.session.user = "lena@example.com"
 		self.assertEqual(self.prefs.get_views("project")["tour"], {"desktop": False, "phone": False})
 		self.prefs.mark_tour_seen("project", "phone")
 		self.assertEqual(self._row("Project Planner", USER)["planner_tour"]["seen"], {"desktop": True, "phone": False})
 		self.assertEqual(
-			self._row("Project Planner", "lisa@example.com")["planner_tour"]["seen"],
+			self._row("Project Planner", "lena@example.com")["planner_tour"]["seen"],
 			{"desktop": False, "phone": True},
 		)
 

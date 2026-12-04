@@ -374,7 +374,7 @@ lookups and title lookups are likewise batched per doctype.
 ## Excel round trip (v1.721.0)
 
 The page's **Export to Excel** and **Import from Excel** buttons let someone work the queue in a
-spreadsheet (Meg, for Nik, 2026-10-22) and bring the decisions back. Logic in
+spreadsheet (the bookkeeper, for Nik, 2026-10-22) and bring the decisions back. Logic in
 `core/matching_excel.py`; endpoints `start_matching_export`, `get_matching_export_status`,
 `preview_matching_import`, `apply_matching_import`, behind the same operator gate.
 
@@ -386,7 +386,7 @@ spreadsheet (Meg, for Nik, 2026-10-22) and bring the decisions back. Logic in
   dropdown of the row's suggestion IDs, pre-filled with the best), **Fill blank fields from QBO**,
   **Notes**. Hidden: Row ID, Row version, `modified`, the exported link and status, the suggestion
   IDs the dropdown reads. Unmapped payloads are not exported: they have no Row ID to come back by.
-- **Import** reads the uploaded private File, finds columns by header text (Meg may sort, reorder
+- **Import** reads the uploaded private File, finds columns by header text (the bookkeeper may sort, reorder
   and add sheets), and previews each row as *change*, *unchanged* (already done), *stale* (changed
   in ERPNext since the export) or *invalid*. **Nothing is written until Apply**, which sends
   `APPLY_CHUNK` rows per request (a Retry alone, as the page's own Retry); each row is classified

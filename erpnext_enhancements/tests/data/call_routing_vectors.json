@@ -91,8 +91,8 @@
         "ring_seconds": 0,
         "also_ring_softphones": false,
         "targets": [
-          { "type": "number", "value": "+17025214969", "label": "Brian Morisseau" },
-          { "type": "client", "value": "erpnext_brian_morisseau_sapphirefountains_com", "label": "brian.morisseau@sapphirefountains.com" }
+          { "type": "number", "value": "+17025214969", "label": "Blake Moore" },
+          { "type": "client", "value": "erpnext_blake_moore_sapphirefountains_com", "label": "blake.moore@sapphirefountains.com" }
         ]
       },
       {
@@ -161,7 +161,7 @@
         "rule": "Weekend on-call",
         "voicemail": false,
         "numbers": ["+17025214969"],
-        "clients": ["erpnext_brian_morisseau_sapphirefountains_com"],
+        "clients": ["erpnext_blake_moore_sapphirefountains_com"],
         "include_softphones": false,
         "account_manager": false,
         "ring_seconds": 30

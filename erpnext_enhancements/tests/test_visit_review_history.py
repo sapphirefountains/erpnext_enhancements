@@ -81,9 +81,9 @@ def _reset():
 			"projects": {"P1": "North Plaza", "P2": "South Court"},
 			"customers": {"CUST-3": "Example Account"},
 			"users": {
-				"austin@example.com": "Austin Tech",
-				"korben@example.com": "Korben Tech",
-				"lisa@example.com": "Lisa Reviewer",
+				"avery@example.com": "Avery Tech",
+				"kurt@example.com": "Kurt Tech",
+				"lena@example.com": "Lena Reviewer",
 				"nik@example.com": "Nik Reviewer",
 			},
 		}
@@ -95,7 +95,7 @@ def _visit(name, **fields):
 		name=name,
 		project=None,
 		customer=None,
-		technician="austin@example.com",
+		technician="avery@example.com",
 		visit_date=None,
 		scheduled_visit_date=None,
 		visit_label=None,
@@ -135,7 +135,7 @@ def _workflow(visit, state, owner, when):
 def _seed():
 	"""Three decided visits, one waiting and never decided, and a deleted visit's comment.
 
-	V1 approved by Lisa; V2 sent back by Nik (with a note), resubmitted, approved by Lisa;
+	V1 approved by Lena; V2 sent back by Nik (with a note), resubmitted, approved by Lena;
 	V3 sent back by Nik and still a draft; V4 only sent for review.
 	"""
 	_visit(
@@ -147,22 +147,22 @@ def _seed():
 		has_out_of_range_readings=1,
 		sales_invoice="SINV-1",
 		technician_signed_on=_at("2026-11-02 14:00:00"),
-		technician_signed_by="austin@example.com",
+		technician_signed_by="avery@example.com",
 	)
-	_workflow("V1", "Pending Review", "austin@example.com", "2026-11-02 14:04:34.111313")
+	_workflow("V1", "Pending Review", "avery@example.com", "2026-11-02 14:04:34.111313")
 	_comment(
 		"V1",
 		"Comment",
 		"Chemicals billed as: ACID, GALLON: per dose (2 Gallon).",
-		"lisa@example.com",
+		"lena@example.com",
 		"2026-11-26 13:37:54",
 	)
-	_workflow("V1", "Final/Submitted", "lisa@example.com", "2026-11-26 13:37:55.324412")
+	_workflow("V1", "Final/Submitted", "lena@example.com", "2026-11-26 13:37:55.324412")
 	_comment(
 		"V1",
 		"Comment",
 		"Out-of-range water chemistry readings: pH",
-		"lisa@example.com",
+		"lena@example.com",
 		"2026-11-26 13:38:00",
 	)
 
@@ -177,8 +177,8 @@ def _seed():
 		client_signed_on=_at("2026-11-03 07:55:00"),
 		client_signed_by="A. Client",
 	)
-	STATE["crew"].append(_Dict(parenttype=RECORD, parent="V2", user="korben@example.com", idx=1))
-	_workflow("V2", "Pending Review", "austin@example.com", "2026-11-03 08:00:00")
+	STATE["crew"].append(_Dict(parenttype=RECORD, parent="V2", user="kurt@example.com", idx=1))
+	_workflow("V2", "Pending Review", "avery@example.com", "2026-11-03 08:00:00")
 	_workflow("V2", "Draft", "nik@example.com", "2026-11-03 08:10:00")
 	_comment(
 		"V2",
@@ -187,18 +187,18 @@ def _seed():
 		"nik@example.com",
 		"2026-11-03 08:10:01",
 	)
-	_workflow("V2", "Pending Review", "austin@example.com", "2026-11-03 09:30:00")
-	_workflow("V2", "Final/Submitted", "lisa@example.com", "2026-11-05 07:00:00")
+	_workflow("V2", "Pending Review", "avery@example.com", "2026-11-03 09:30:00")
+	_workflow("V2", "Final/Submitted", "lena@example.com", "2026-11-05 07:00:00")
 
-	_visit("V3", customer="CUST-3", technician="korben@example.com", visit_date=datetime.date(2026, 11, 19))
-	_workflow("V3", "Pending Review", "korben@example.com", "2026-11-19 16:00:00")
+	_visit("V3", customer="CUST-3", technician="kurt@example.com", visit_date=datetime.date(2026, 11, 19))
+	_workflow("V3", "Pending Review", "kurt@example.com", "2026-11-19 16:00:00")
 	_workflow("V3", "Draft", "nik@example.com", "2026-11-20 09:00:00")
 
 	_visit("V4", project="P1", workflow_state="Pending Review")
-	_workflow("V4", "Pending Review", "austin@example.com", "2026-11-28 10:00:00")
+	_workflow("V4", "Pending Review", "avery@example.com", "2026-11-28 10:00:00")
 
 	# A visit since deleted: its comments outlive it.
-	_workflow("GONE", "Final/Submitted", "lisa@example.com", "2026-11-29 10:00:00")
+	_workflow("GONE", "Final/Submitted", "lena@example.com", "2026-11-29 10:00:00")
 
 
 # ------------------------------------------------------------------ stubs
@@ -391,10 +391,10 @@ class TestTheRules(_Base):
 			[(e["kind"], e["by_name"]) for e in events],
 			[
 				("client_signed", "A. Client"),
-				("submitted", "Austin Tech"),
+				("submitted", "Avery Tech"),
 				("sent_back", "Nik Reviewer"),
-				("submitted", "Austin Tech"),
-				("approved", "Lisa Reviewer"),
+				("submitted", "Avery Tech"),
+				("approved", "Lena Reviewer"),
 			],
 		)
 		self.assertEqual([e.get("again") for e in events if e["kind"] == "submitted"], [False, True])
@@ -443,7 +443,7 @@ class TestTheRules(_Base):
 		approval = _Dict(
 			comment_type="Workflow",
 			content="Final/Submitted",
-			owner="lisa@example.com",
+			owner="lena@example.com",
 			creation=_at("2026-11-26 13:37:55"),
 		)
 		forged = [
@@ -451,14 +451,14 @@ class TestTheRules(_Base):
 			_Dict(
 				comment_type="Comment",
 				content="Chemicals billed as: ACID: not billed.",
-				owner="lisa@example.com",
+				owner="lena@example.com",
 				creation=_at("2026-11-27 09:00:00"),
 			),
 			# Someone else, in the same second.
 			_Dict(
 				comment_type="Comment",
 				content="Chemicals billed as: ACID: not billed.",
-				owner="austin@example.com",
+				owner="avery@example.com",
 				creation=_at("2026-11-26 13:37:54"),
 			),
 		]
@@ -474,7 +474,7 @@ class TestTheRules(_Base):
 		real = _Dict(
 			comment_type="Comment",
 			content="Chemicals billed as: ACID: per dose (1 Gallon).",
-			owner="lisa@example.com",
+			owner="lena@example.com",
 			creation=_at("2026-11-26 13:37:54"),
 		)
 		events = history.timeline([approval, real], None, [], history.DEFAULT_STATES, STATE["users"])
@@ -490,7 +490,7 @@ class TestTheRules(_Base):
 			_Dict(
 				comment_type="Workflow",
 				content="Draft",
-				owner="lisa@example.com",
+				owner="lena@example.com",
 				creation=_at("2026-11-03 08:00:00"),
 			),
 			_Dict(
@@ -506,13 +506,13 @@ class TestTheRules(_Base):
 	def test_an_emailed_sign_off_link_is_an_event(self):
 		requests = [
 			_Dict(
-				visit="V3", status="Viewed", sent_on=_at("2026-11-19 16:05:00"), sent_by="korben@example.com"
+				visit="V3", status="Viewed", sent_on=_at("2026-11-19 16:05:00"), sent_by="kurt@example.com"
 			)
 		]
 		events = history.timeline([], None, requests, history.DEFAULT_STATES, STATE["users"])
 		self.assertEqual(
 			[(e["kind"], e["by_name"], e["status"]) for e in events],
-			[("sign_off_sent", "Korben Tech", "Viewed")],
+			[("sign_off_sent", "Kurt Tech", "Viewed")],
 		)
 
 	def test_the_summary_is_the_newest_decision_and_the_submission_it_answered(self):
@@ -521,7 +521,7 @@ class TestTheRules(_Base):
 			history.timeline(comments, None, [], history.DEFAULT_STATES, STATE["users"])
 		)
 		self.assertEqual(
-			summary["decision"], {"kind": "approved", "at": "2026-11-05 07:00:00", "by_name": "Lisa Reviewer"}
+			summary["decision"], {"kind": "approved", "at": "2026-11-05 07:00:00", "by_name": "Lena Reviewer"}
 		)
 		self.assertEqual(summary["submitted"]["at"], "2026-11-03 09:30:00")
 		self.assertEqual(summary["days_in_review"], 2)
@@ -551,13 +551,13 @@ class TestTheList(_Base):
 	def test_a_row_carries_what_happened(self):
 		rows = self.by_name(self.rows())
 		self.assertEqual(rows["V1"]["site"], "North Plaza")
-		self.assertEqual(rows["V1"]["decision"]["by_name"], "Lisa Reviewer")
+		self.assertEqual(rows["V1"]["decision"]["by_name"], "Lena Reviewer")
 		self.assertEqual(rows["V1"]["days_in_review"], 24)
 		self.assertEqual(rows["V1"]["state"], "approved")
 		self.assertTrue(rows["V1"]["out_of_range"])
 		self.assertEqual(rows["V1"]["sales_invoice"], "SINV-1")
 		self.assertEqual(rows["V1"]["client_sign_off"], "")
-		self.assertEqual(rows["V2"]["crew"], ["Korben Tech"])
+		self.assertEqual(rows["V2"]["crew"], ["Kurt Tech"])
 		self.assertEqual(rows["V2"]["send_backs"], 1)
 		self.assertEqual(rows["V2"]["client_sign_off"], "on_site")
 		self.assertEqual(rows["V2"]["visit_label"], "Winterization")
@@ -576,16 +576,16 @@ class TestTheList(_Base):
 				visit="V3",
 				status="Sent",
 				sent_on=_at("2026-11-19 16:05:00"),
-				sent_by="korben@example.com",
+				sent_by="kurt@example.com",
 				creation=_at("2026-11-19 16:05:00"),
 			)
 		)
 		self.assertEqual(self.by_name(self.rows())["V3"]["client_sign_off"], "emailed")
 
 	def test_the_filters_choose_decisions(self):
-		# V2 was sent back by Nik and later approved by Lisa: found under both.
+		# V2 was sent back by Nik and later approved by Lena: found under both.
 		self.assertEqual({r["name"] for r in self.rows(reviewer="nik@example.com")}, {"V2", "V3"})
-		self.assertEqual({r["name"] for r in self.rows(reviewer="lisa@example.com")}, {"V1", "V2"})
+		self.assertEqual({r["name"] for r in self.rows(reviewer="lena@example.com")}, {"V1", "V2"})
 		self.assertEqual({r["name"] for r in self.rows(outcome="sent_back")}, {"V2", "V3"})
 		self.assertEqual(
 			{r["name"] for r in self.rows(outcome="approved", reviewer="nik@example.com")}, set()
@@ -614,8 +614,8 @@ class TestTheList(_Base):
 			history.history(from_date="last tuesday")
 
 	def test_the_technician_filter_matches_the_crew(self):
-		self.assertEqual({r["name"] for r in self.rows(technician="korben@example.com")}, {"V2", "V3"})
-		self.assertEqual({r["name"] for r in self.rows(technician="austin@example.com")}, {"V1", "V2"})
+		self.assertEqual({r["name"] for r in self.rows(technician="kurt@example.com")}, {"V2", "V3"})
+		self.assertEqual({r["name"] for r in self.rows(technician="avery@example.com")}, {"V1", "V2"})
 
 	def test_the_site_filter_matches_names_case_blind(self):
 		self.assertEqual({r["name"] for r in self.rows(site="north")}, {"V1"})
@@ -635,9 +635,9 @@ class TestTheList(_Base):
 
 	def test_the_filters_offer_who_decided_and_who_did_the_work(self):
 		options = history.history()["options"]
-		self.assertEqual([o["label"] for o in options["reviewers"]], ["Lisa Reviewer", "Nik Reviewer"])
+		self.assertEqual([o["label"] for o in options["reviewers"]], ["Lena Reviewer", "Nik Reviewer"])
 		self.assertEqual(
-			[o["value"] for o in options["technicians"]], ["austin@example.com", "korben@example.com"]
+			[o["value"] for o in options["technicians"]], ["avery@example.com", "kurt@example.com"]
 		)
 		self.assertEqual(options["outcomes"], ["approved", "sent_back"])
 
@@ -656,12 +656,12 @@ class TestTheList(_Base):
 		saved = history.SCAN_LIMIT
 		history.SCAN_LIMIT = 3
 		try:
-			data = history.history(own="korben@example.com")
+			data = history.history(own="kurt@example.com")
 		finally:
 			history.SCAN_LIMIT = saved
-		# The three newest decisions are read, all the cap allows; Korben's scope keeps one (V3).
+		# The three newest decisions are read, all the cap allows; Kurt's scope keeps one (V3).
 		self.assertTrue(data["truncated"])
-		self.assertFalse(history.history(own="korben@example.com")["truncated"])
+		self.assertFalse(history.history(own="kurt@example.com")["truncated"])
 
 	def test_a_deleted_visits_comments_are_ignored(self):
 		self.assertNotIn("GONE", {r["name"] for r in self.rows()})
@@ -674,27 +674,27 @@ class TestTheList(_Base):
 
 class TestTheTechniciansScope(_Base):
 	def test_a_technician_sees_only_the_visits_they_did(self):
-		data = history.history(own="korben@example.com")
+		data = history.history(own="kurt@example.com")
 		# V2 as crew, V3 as technician; never V1.
 		self.assertEqual({r["name"] for r in data["rows"]}, {"V2", "V3"})
 		self.assertEqual(data["scope"], "own")
 
 	def test_a_technician_gets_no_technician_filter_and_no_invoice(self):
-		data = history.history(own="austin@example.com", technician="korben@example.com")
+		data = history.history(own="avery@example.com", technician="kurt@example.com")
 		self.assertEqual({r["name"] for r in data["rows"]}, {"V1", "V2"})
 		self.assertEqual(data["options"]["technicians"], [])
 		self.assertTrue(all("sales_invoice" not in row for row in data["rows"]))
 		# Only the reviewers of their own visits are offered.
 		self.assertEqual(
-			[o["label"] for o in data["options"]["reviewers"]], ["Lisa Reviewer", "Nik Reviewer"]
+			[o["label"] for o in data["options"]["reviewers"]], ["Lena Reviewer", "Nik Reviewer"]
 		)
 		self.assertEqual(
-			[o["label"] for o in history.history(own="korben@example.com")["options"]["reviewers"]],
-			["Lisa Reviewer", "Nik Reviewer"],
+			[o["label"] for o in history.history(own="kurt@example.com")["options"]["reviewers"]],
+			["Lena Reviewer", "Nik Reviewer"],
 		)
 
 	def test_someone_who_did_no_visit_sees_none(self):
-		data = history.history(own="lisa@example.com")
+		data = history.history(own="lena@example.com")
 		self.assertEqual((data["rows"], data["total"]), ([], 0))
 
 
@@ -715,7 +715,7 @@ class TestNothingSecretIsRead(_Base):
 				visit="V3",
 				status="Sent",
 				sent_on=_at("2026-11-19 16:05:00"),
-				sent_by="korben@example.com",
+				sent_by="kurt@example.com",
 				creation=_at("2026-11-19 16:05:00"),
 			)
 		)

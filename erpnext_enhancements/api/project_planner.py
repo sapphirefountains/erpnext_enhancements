@@ -6333,7 +6333,7 @@ def _phase6d():
 # * **A project's schedule is Draft or Published** (``Project.custom_schedule_status``). A Draft
 #   project's schedule is private: the page (P4) drafts every write to its tasks, and its Draft rows
 #   are **shared** by every scheduler (:func:`_shared_draft_rows`), so a schedule Nik drafts is one
-#   Clegg can see, edit and publish. A Published project's rows stay their author's, as the
+#   the project manager can see, edit and publish. A Published project's rows stay their author's, as the
 #   board-wide draft mode always kept them. A blank status reads Draft: the field is ``no_copy``, so
 #   a copied project starts over.
 # * :func:`publish_project_schedule` publishes the project's drafts through :func:`publish_drafts`

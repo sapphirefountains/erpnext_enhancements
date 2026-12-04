@@ -161,7 +161,7 @@ function answer() {
 			{ name: "RES-2", label: "Ana Hill", group: "PM" },
 		],
 		projects: [
-			{ name: "PRJ-1", title: "Riverwalk", pm: "Clegg", schedule: { status: "Published", published_on: "2026-10-21 09:00:00" } },
+			{ name: "PRJ-1", title: "Riverwalk", pm: "Cody", schedule: { status: "Published", published_on: "2026-10-21 09:00:00" } },
 			{ name: "PRJ-2", title: "Tanner", pm: "Nik", schedule: { status: "Draft" } },
 			{ name: "PRJ-3", title: "Myers-Roy", pm: "Nik", schedule: { status: "Draft" } },
 			{ name: "PRJ-5", title: "Aspen", pm: "Nik", schedule: { status: "Draft" } },
@@ -177,7 +177,7 @@ function answer() {
 				{
 					name: "PRJ-1",
 					title: "Riverwalk",
-					pm: "Clegg",
+					pm: "Cody",
 					no_tasks: false,
 					fountain_move: false,
 					phases: [
@@ -357,7 +357,7 @@ test("The project row: its schedule, Publish… through P4, Build out for no tas
 	const label = (h, name) => rows(h).find((r) => r.includes(`data-pk-project="${name}"`)) || "";
 	check("published, and when", label(html, "PRJ-1").includes("● Published Oct 21"), true);
 	check("the name opens the project's peek", label(html, "PRJ-1").includes('class="ppl-project-name" data-pk-project="PRJ-1"'), true);
-	check("its PM", label(html, "PRJ-1").includes("PM Clegg"), true);
+	check("its PM", label(html, "PRJ-1").includes("PM Cody"), true);
 	check("no tasks yet, with Build out", [label(html, "PRJ-3").includes("No tasks yet"), label(html, "PRJ-3").includes('data-ppl-build="PRJ-3"')], [true, true]);
 	// A Draft schedule offers Publish… (P4's own confirmation) to someone who may write.
 	pp.data.lookahead.projects[1].fountain_move = false;
@@ -432,7 +432,7 @@ test("The filters: Needs crew, Project, PM and Group", () => {
 	check("and no project with no tasks", project_rows(html), ["PRJ-1"]);
 	pp = planner({ project: "PRJ-2" });
 	check("Project", project_rows(grid(pp)), ["PRJ-2"]);
-	pp = planner({ pm: "Clegg" });
+	pp = planner({ pm: "Cody" });
 	check("PM", project_rows(grid(pp)), ["PRJ-1"]);
 	pp = planner({ group: "PM" });
 	html = grid(pp);

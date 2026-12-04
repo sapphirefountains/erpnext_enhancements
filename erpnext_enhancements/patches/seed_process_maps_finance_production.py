@@ -3,9 +3,9 @@
 Authors one ``Process Document`` per mapped process — the human-readable Mermaid
 flow plus the structured ``Process Document Step`` RACI grid that drives the
 later access-control / workflow phases. People are from the owner's process
-interview (Jun 2026): Lisa Symanski (finance), James Harris (approver/principal),
-Brian Morisseau (sales), Clegg Mabey (PM/production), Nikolas Bradshaw (admin/QC),
-John Juntunen (external accountant — compensating reviewer).
+interview (Jun 2026): the AP/AR lead (finance), the CEO (approver/principal),
+the account executive (sales), the project manager (PM/production), Nikolas Bradshaw (admin/QC),
+the outside CPA (external accountant — compensating reviewer).
 
 **Insert-only**: a Process Document whose title already exists is left untouched,
 so site-side edits (renaming people, retitling steps, filling more names) survive

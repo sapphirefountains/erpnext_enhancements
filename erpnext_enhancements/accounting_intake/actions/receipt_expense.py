@@ -24,13 +24,12 @@ place as every other payable.
 **The Supplier is resolved from an explicit link, never from its name**, and that
 is the decision worth reading twice. The seven on prod are:
 
-    Jesse Griffin Reimbursement            Danny Rosser Reimbursement
-    Employee Clegg Mabey Reimbursement     Nathan Cox Reimbursement
-    Lisa Symanski Reimbursement            Lian Silva Reimbursement
-    Logan Penrod Employee Reimbursement
+    A senior technician Reimbursement            a senior technician Reimbursement
+    Employee the project manager Reimbursement     the junior designer Reimbursement
+    the AP/AR lead Reimbursement            a former technician Reimbursement
+    the electrical designer Employee Reimbursement
 
-Three different naming shapes; `Danny Rosser` against an Employee called **Daniel
-Rosser**; `Lian Silva` against an Employee called **Lian Jentz Da Silva**; and
+Three different naming shapes; `Dewey Ruiz` against an Employee called **a senior technician**; `Leah Silva` against an Employee called **a former technician**; and
 nine of the sixteen staff have none at all. A `LIKE` across 1,180 Suppliers would
 miss two of the seven outright and — far worse — could match a real vendor, which
 posts somebody's lunch receipt as a bill against a company you actually owe money

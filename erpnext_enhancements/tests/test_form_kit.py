@@ -1711,7 +1711,7 @@ class TestGuidedBoot(unittest.TestCase):
         self.assertEqual(out["Opportunity"]["accepts"], sorted(out["Opportunity"]["accepts"]))
 
     def test_opportunity_still_opens_on_the_guided_page_and_item_does_not(self):
-        """P8.1: Parker and Clegg use the Item form daily and nobody has reviewed the Item flow, so
+        """P8.1: Piper and Cody use the Item form daily and nobody has reviewed the Item flow, so
         an Item keeps opening in the form; Opportunity is the default it has been since v1.640.0."""
         out = self._run({})
         self.assertEqual((out["Opportunity"]["default"], out["Opportunity"]["default_new"]), (1, 1))

@@ -366,7 +366,7 @@ def test_conversion_cancels_only_untouched_tasks_and_adds_the_move_tasks(fm, mon
 		fm,
 		[
 			_task("T1", "TT-SVC-1"),
-			_task("T2", "TT-SVC-2", assign=["austin@example.com"]),
+			_task("T2", "TT-SVC-2", assign=["avery@example.com"]),
 			_task("T3", "TT-SVC-3", hours=1.5),
 			_task("T4", "TT-SVC-1", status="Working"),
 			_task("T5", "TT-SVC-2"),

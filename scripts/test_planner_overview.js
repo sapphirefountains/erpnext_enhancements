@@ -267,7 +267,7 @@ function job(extra) {
 		{
 			name: "PRJ-1",
 			title: "Riverwalk Plaza",
-			pm: "Clegg",
+			pm: "Cody",
 			schedule: { status: "Published", published_on: "2026-10-01 09:00:00" },
 			draft: false,
 			first: "2026-09-28",
@@ -304,7 +304,7 @@ function answer(extra) {
 			phases: [{ key: "G200", name: "G200", subject: "Phase 200", number: 200, start: "2026-11-02", end: "2027-01-20", baseline: null, slip_days: null, tasks: 4, done: 0, open: 4, progress: 0 }],
 			milestones: [],
 		}),
-		job({ name: "PRJ-3", title: "Sanctuary", pm: "Clegg", first: "2026-10-01", last: "2027-03-31", source: "project", phases: [], milestones: [], base_first: null, base_last: null, counts: { tasks: 0, done: 0, baselined: 0 } }),
+		job({ name: "PRJ-3", title: "Sanctuary", pm: "Cody", first: "2026-10-01", last: "2027-03-31", source: "project", phases: [], milestones: [], base_first: null, base_last: null, counts: { tasks: 0, done: 0, baselined: 0 } }),
 	];
 	return Object.assign(
 		{
@@ -320,7 +320,7 @@ function answer(extra) {
 			exceptions: [
 				{ kind: "behind", severity: 2, project: "PRJ-1", project_title: "Riverwalk Plaza", phase: "G300", task: null, subject: "Phase 300 — Rough-in", days: 6, count: 1, date: null, text: "Riverwalk Plaza: Phase 300 — Rough-in is 6 working days behind its baseline" },
 				{ kind: "over", severity: 2, project: "PRJ-2", project_title: "Tanner Park", phase: null, task: "T9", subject: "Set vault", days: null, count: 1, date: null, text: "Tanner Park: “Set vault” is running over (14h of 8h)" },
-				{ kind: "conflicts", severity: 3, project: null, project_title: null, phase: null, task: null, subject: "x", days: null, count: 3, date: "2026-10-22", text: "3 unresolved conflicts in the next two weeks: Oct 22: Austin: double-booked" },
+				{ kind: "conflicts", severity: 3, project: null, project_title: null, phase: null, task: null, subject: "x", days: null, count: 3, date: "2026-10-22", text: "3 unresolved conflicts in the next two weeks: Oct 22: Avery: double-booked" },
 				{ kind: "overdue", severity: 1, project: "PRJ-1", project_title: "Riverwalk Plaza", phase: null, task: null, subject: "Order pumps", days: null, count: 6, date: "2026-10-03", text: "Riverwalk Plaza: 6 tasks overdue (the oldest was due Oct 3: Order pumps)" },
 			],
 			more_exceptions: 0,
@@ -328,9 +328,9 @@ function answer(extra) {
 			conflicts_ok: true,
 			behind_days: 2,
 			projects: [
-				{ name: "PRJ-1", title: "Riverwalk Plaza", pm: "Clegg", schedule: { status: "Published" } },
+				{ name: "PRJ-1", title: "Riverwalk Plaza", pm: "Cody", schedule: { status: "Published" } },
 				{ name: "PRJ-2", title: "Tanner Park", pm: "Nik", schedule: { status: "Draft" } },
-				{ name: "PRJ-3", title: "Sanctuary", pm: "Clegg", schedule: { status: "Published" } },
+				{ name: "PRJ-3", title: "Sanctuary", pm: "Cody", schedule: { status: "Published" } },
 			],
 			drafts: { count: 3, projects: { "PRJ-2": { count: 3, shared: 1 } } },
 		},
@@ -449,7 +449,7 @@ test("Rows: a bar per job for its whole span, its phases under it, milestones as
 	].filter((id) => !id.startsWith("job:PRJ-2") && !id.startsWith("job:PRJ-3")).concat(["job:PRJ-2", "job:PRJ-3"]));
 	const j = byId(rows, "job:PRJ-1");
 	check("the job's own days (clipped to the window), as the widget's wire format", [j.start_date, j.end_date, j.parent, j.type], ["2026-10-01 00:00", "2026-12-16 00:00", 0, "task"]);
-	check("read-only, its project, PM, dates and progress", [j.ee_readonly, j.ee_project, j.ee_pm, j.ee_dates, j.progress], [true, "PRJ-1", "Clegg", "Sep 28 – Dec 15", 0.4]);
+	check("read-only, its project, PM, dates and progress", [j.ee_readonly, j.ee_project, j.ee_pm, j.ee_dates, j.progress], [true, "PRJ-1", "Cody", "Sep 28 – Dec 15", 0.4]);
 	check("the job's baseline ghost", [j.ee_baseline_start, j.ee_baseline_end, j.ee_base], ["2026-10-05", "2026-11-20", "Baseline Oct 5 – Nov 20"]);
 	const p = byId(rows, "phase:PRJ-1:G300");
 	check("a phase is a bar under its job, with its own ghost", [p.parent, p.start_date, p.end_date, p.ee_baseline_start, p.ee_baseline_end], ["job:PRJ-1", "2026-10-12 00:00", "2026-12-01 00:00", "2026-10-12", "2026-11-20"]);
@@ -520,7 +520,7 @@ test("The header: Draft schedules with Publish…, only for someone who can chan
 	pp.data.can_edit = false;
 	check("no Publish… without the right to change tasks", pp.ppo_head_html().includes("data-ppo-publish"), false);
 	pp.data.can_edit = true;
-	pp.pm = "Clegg";
+	pp.pm = "Cody";
 	check("a PM filter that leaves no draft shows no line", pp.ppo_head_html().includes("Draft schedules"), false);
 });
 
@@ -582,7 +582,7 @@ test("The foot: jobs with no dates, jobs outside, how many have a baseline, and 
 	const names = planner({ data: answer({ no_dates: Array.from({ length: 10 }, (_x, i) => ({ name: `N${i}`, title: i ? `Job ${i}` : "<i>x</i>", pm: "Nik" })) }) }).ppo_foot_html();
 	check("ten with no dates: eight named, escaped, the rest counted", [names.includes("10 jobs have no dates yet:"), names.includes("&lt;i&gt;x&lt;/i&gt;"), names.includes("and 2 more.")], [true, true, true]);
 	const filtered = planner();
-	filtered.pm = "Clegg";
+	filtered.pm = "Cody";
 	check("a PM filter narrows the no-date list", filtered.ppo_foot_html().includes("have no dates yet"), false);
 });
 
@@ -678,7 +678,7 @@ test("Render: a new answer or a new filter refreshes the chart; it is never moun
 	pp.data = answer({ jobs: [] });
 	pp.ppo_render();
 	check("a new answer", [ctx.__state.mounts.length, widget.refreshed], [1, 1]);
-	pp.pm = "Clegg";
+	pp.pm = "Cody";
 	pp.ppo_render();
 	check("a new filter", widget.refreshed, 2);
 	pp.ppo_render();

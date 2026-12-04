@@ -6,10 +6,10 @@
 Five Employees on this site have `status != Active`. One already has a Leaving checklist;
 **four do not**, because they left before `hr_enhancements/onboarding.py` existed:
 
-    Josh Farris       relieved 2025-09-23
-    Laura Brimley     relieved 2025-12-01
-    Jacob Shefchik    relieved 2025-12-04
-    Angie Larsen      relieved 2026-02-09
+    A former technician       relieved 2025-09-23
+    a former AP/AR and purchasing manager     relieved 2025-12-01
+    a former designer    relieved 2025-12-04
+    a former finance manager      relieved 2026-02-09
 
 --------------------------------------------------------------------------------------
 Leavers, not joiners — and that was the decision, not an omission

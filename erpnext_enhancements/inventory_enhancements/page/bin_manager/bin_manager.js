@@ -1758,7 +1758,7 @@ class BinManagerPage {
 		// is shown (ControlBaseInput.refresh_input: make_input() is inside `if (disp_status != "None")`, and a
 		// hidden df is "None"). So its $input does not exist when the dialog is built, and listening on it then
 		// threw, which stopped the dialog from ever opening: the Move button did nothing (TASK-2026-02919,
-		// Parker's report, on every release since v1.693.0). The listener is attached the first time the box
+		// the purchasing agent's report, on every release since v1.693.0). The listener is attached the first time the box
 		// is shown, once its input exists. A programmatic set_value does not fire a DOM `change`, so only the
 		// person's own tick counts as touching it.
 		let home_bound = false;

@@ -50,7 +50,7 @@ frappe.pages["training-insights"].on_page_load = function (wrapper) {
 	// The dashboard's own gap, and the one a manager actually arrives with. Every
 	// number on this page is aggregated by course, by cohort or org-wide: a manager
 	// who reads "7 overdue" can open the list of assignment documents, but there was
-	// no way to ask "how is Brian doing" and get an answer.
+	// no way to ask "how is the account executive doing" and get an answer.
 	page.add_menu_item(__("Look up a person"), () => ti_person_lookup());
 };
 

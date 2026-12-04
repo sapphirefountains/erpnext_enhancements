@@ -4,7 +4,7 @@
 """What the customer's visit report shows beyond the record's own fields (v1.597.0, D1).
 
 The report is the "Maintenance Record Print" format (``fixtures/print_format.json``): the
-PDF the customer is emailed when a visit is approved, and what Lisa reviews. Reading the
+PDF the customer is emailed when a visit is approved, and what the AP/AR lead reviews. Reading the
 first one (2hkckpg374, Myers) on 2026-10-12 she asked for:
 
 * **names, not IDs**: the Water Feature column printed ``MAINT-MYERS-Fountain``. Every water

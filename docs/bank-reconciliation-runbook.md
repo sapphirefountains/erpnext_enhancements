@@ -61,11 +61,11 @@ and the WI-011 role matrix. **Confirm with the controller before the first live 
 
 | What | Proposed owner | When |
 |---|---|---|
-| Export statements, import, match (§3–§6), all eight accounts | Lisa Symanski (Accounts User, preparer) | Weekly — Monday, for the week just ended |
-| Review vouchers the preparer *created* from the tool (§5) | James Harris (Accounts Manager) | Weekly, from the tool's own audit trail |
+| Export statements, import, match (§3–§6), all eight accounts | The AP/AR lead (Accounts User, preparer) | Weekly — Monday, for the week just ended |
+| Review vouchers the preparer *created* from the tool (§5) | The CEO (Accounts Manager) | Weekly, from the tool's own audit trail |
 | Stripe payout review alerts (§6) | Whoever holds `Accounts Manager` — the code notifies that role | As they arrive |
-| Bank Reconciliation Statement per account, attached to the close (§7) | Lisa Symanski | Month-end, before the "Reconcile all bank accounts" task is marked Done |
-| External review of the close | John Juntunen, CPA | Month-end, after §7 |
+| Bank Reconciliation Statement per account, attached to the close (§7) | The AP/AR lead | Month-end, before the "Reconcile all bank accounts" task is marked Done |
+| External review of the close | The outside CPA, CPA | Month-end, after §7 |
 
 The review row exists because the tool lets the preparer **create and submit** a voucher in
 one click (§5) — fine for bank fees, but a customer receipt created that way bypasses the

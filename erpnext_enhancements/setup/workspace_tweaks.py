@@ -281,7 +281,7 @@ def _add_sidebar_items():
 
 # (sidebar name, (anchor, [row, ...])) rows of a core sidebar moved up to sit right under the anchor,
 # in this order, every other row keeping its own. The dock usage audit (v1.734.0), over the 90 days
-# to 2026-10-23: the Purchase Order list had 916 visits (Parker 878) and the Material Request list 133
+# to 2026-10-23: the Purchase Order list had 916 visits (the purchasing agent 878) and the Material Request list 133
 # from four people, and ERPNext lists both below Dashboard and Supplier, Purchase Order below the two
 # quotation lists as well. Home stays first, so Buying still opens on its workspace (203 visits from
 # six people).

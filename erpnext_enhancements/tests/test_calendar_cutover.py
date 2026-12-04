@@ -649,7 +649,7 @@ class TestScan(unittest.TestCase):
 	def test_rescan_never_clobbers_reviewed_rows(self):
 		cutover.scan(client=self.google, today=TODAY)
 		cutover.set_status([_items()["ser1"]["name"]], cutover.APPROVED)
-		_set("ser1", proposed_instructions="Edited by Lisa.", proposed_access_codes="")
+		_set("ser1", proposed_instructions="Edited by Lena.", proposed_access_codes="")
 		cutover.set_status([_items()["ser_staff"]["name"]], cutover.IGNORED)
 		_set("ser_belmar", profile="PROF-BW", match_quality=cutover.BY_HAND)
 		before = copy.deepcopy(_items())
@@ -662,7 +662,7 @@ class TestScan(unittest.TestCase):
 		for field in (*cutover.PROPOSAL_FIELDS, "status", "profile", "reviewed_by", "reviewed_on"):
 			self.assertEqual(after["ser1"].get(field), before["ser1"].get(field), field)
 			self.assertEqual(after["ser_staff"].get(field), before["ser_staff"].get(field), field)
-		self.assertEqual(after["ser1"]["proposed_instructions"], "Edited by Lisa.")
+		self.assertEqual(after["ser1"]["proposed_instructions"], "Edited by Lena.")
 		# A Pending row IS refreshed...
 		self.assertIn("Completely new text", after["ser2"]["proposed_instructions"])
 		# ...but a profile picked by hand survives it.
@@ -1026,7 +1026,7 @@ class TestEndSeries(_EndBase):
 		self.assertEqual(self.google.writes, [])
 
 	def test_an_invitation_copy_is_not_touched(self):
-		self.google.events["ser1"]["organizer"] = {"email": "lisa@sapphirefountains.com"}
+		self.google.events["ser1"]["organizer"] = {"email": "lena@sapphirefountains.com"}
 		plan = self.end()
 		self.assertNotIn("ser1", [c["series_id"] for c in plan["changes"]])
 		self.assertIn("invitation copy", {s["title"]: s["reason"] for s in plan["skipped"]}["Riverwalk - monthly fountain cleaning"])

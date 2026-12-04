@@ -301,7 +301,7 @@ def _owner_row(sheet, labels):
 
 def owner_text(name, role):
 	"""The owner cell: the template asks for a role, and a person changes jobs, so the role leads and
-	the name follows, ``Purchasing Agent/Inventory Clerk (Parker Bailey)``."""
+	the name follows, ``Purchasing Agent/Inventory Clerk (the purchasing agent)``."""
 	name, role = (name or "").strip(), (role or "").strip()
 	if name and role:
 		return f"{role} ({name})"

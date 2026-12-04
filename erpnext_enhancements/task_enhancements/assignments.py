@@ -382,7 +382,7 @@ def digest_worth_sending(sections):
 def sms_text(assigner_name, title, ask, url, limit=SMS_LIMIT):
 	"""The High-priority assignment text: who, what, and the link, cut to fit two segments.
 
-	"High priority from James Harris: Smith Residence rebuild - Send revised quote. <url>". The
+	"High priority from the CEO: Smith Residence rebuild - Send revised quote. <url>". The
 	link is never cut; the ask gives way first.
 	"""
 	head = f"High priority from {assigner_name}: " if assigner_name else "High priority: "

@@ -144,10 +144,10 @@ class TestNearestPhase(unittest.TestCase):
 
 class TestTheTree(unittest.TestCase):
 	PROJECTS = {
-		"PRJ-1": {"name": "PRJ-1", "title": "Riverwalk", "pm": "Clegg", "schedule": {"status": "Published"}},
+		"PRJ-1": {"name": "PRJ-1", "title": "Riverwalk", "pm": "Cody", "schedule": {"status": "Published"}},
 		"PRJ-2": {"name": "PRJ-2", "title": "Tanner Park", "pm": "Nik", "schedule": {"status": "Draft"}},
 		"PRJ-3": {"name": "PRJ-3", "title": "Myers-Roy", "pm": "Nik", "schedule": {"status": "Draft"}},
-		"PRJ-4": {"name": "PRJ-4", "title": "Aspen", "pm": "Clegg", "schedule": {"status": "Draft"}},
+		"PRJ-4": {"name": "PRJ-4", "title": "Aspen", "pm": "Cody", "schedule": {"status": "Draft"}},
 	}
 	PHASES = {"P300": "Phase 300 — Rough-in", "P100": "Phase 100 — Design", "P400": "Phase 400"}
 
@@ -248,7 +248,7 @@ class TestGetLookahead(h._Base):
 			],
 			"unscheduled": [_card("T3", "PRJ-2"), _card("T4", "PRJ-2", crew=("RES-2",))],
 			"projects": [
-				{"name": "PRJ-1", "title": "Riverwalk", "pm": "Clegg", "schedule": {"status": "Published"}},
+				{"name": "PRJ-1", "title": "Riverwalk", "pm": "Cody", "schedule": {"status": "Published"}},
 				{"name": "PRJ-2", "title": "Tanner", "pm": "Nik", "schedule": {"status": "Draft"}},
 			],
 			"resources": [{"name": "RES-1", "group": "Field"}, {"name": "RES-2", "group": "PM"}],

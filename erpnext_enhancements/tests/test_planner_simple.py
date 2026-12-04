@@ -88,7 +88,7 @@ def task(name, subject=None, status="Open", parent=None, group=0, start=None, en
 
 def project(name="PRJ-1", status="Active", **kw):
 	return dict(
-		{"name": name, "title": f"Job {name}", "status": status, "customer": "Cust", "pm": "Clegg"}, **kw
+		{"name": name, "title": f"Job {name}", "status": status, "customer": "Cust", "pm": "Cody"}, **kw
 	)
 
 
@@ -176,7 +176,7 @@ class TestAJobCard(unittest.TestCase):
 			task("ADMIN", "Add to Accounting", "Open", start="2026-10-01", end="2026-10-01"),
 			task("CREW", "Deliver pumps", "Open", start="2026-10-20", end="2026-10-20"),
 		]
-		who = {"T-done": ["Korben Jessop"], "CREW": ["Jesse Griffin"]}
+		who = {"T-done": ["Kurt Jewell"], "CREW": ["Jett Griffin"]}
 		card = ps.build_job_card(project(), rows, TODAY, who, crewed={"CREW"})
 		self.assertEqual(card["mode"], "work")
 		self.assertEqual(names(card["done"]), ["T-done"])
@@ -186,7 +186,7 @@ class TestAJobCard(unittest.TestCase):
 		self.assertEqual(card["coming"][0]["state"], "late")
 		self.assertEqual(card["coming"][1]["phase"], "Phase 300 Rough-in")
 		self.assertIsNone(card["coming"][2]["phase"])
-		self.assertEqual(card["done"][0]["who"], ["Korben Jessop"])
+		self.assertEqual(card["done"][0]["who"], ["Kurt Jewell"])
 		self.assertEqual(card["counts"], {"done": 1, "coming": 4, "late": 1})
 		self.assertEqual((card["first"], card["last"]), ("2026-10-02", "2026-10-20"))
 		self.assertFalse(card["finished"])
@@ -298,7 +298,7 @@ class TestASiteCard(unittest.TestCase):
 			task("OPEN", "Admin", "Open", start="2019-11-01", end="2019-11-01"),
 			task("GRP", "Service Visit(s)", "Completed", group=1),
 		]
-		who = {"V-done": ["Austin Healey"], "MNT-1||2026-11-01": ["Austin Healey"]}
+		who = {"V-done": ["Avery Hayes"], "MNT-1||2026-11-01": ["Avery Hayes"]}
 		card = ps.build_site_card(project(), visits, projected, history, TODAY, who)
 		self.assertEqual(card["mode"], "site")
 		self.assertEqual(names(card["done"]), ["V-review", "V-done", "OLD"])
@@ -313,7 +313,7 @@ class TestASiteCard(unittest.TestCase):
 				projected_item["label"],
 				projected_item["who"],
 			),
-			("projected", "Sapphire Maintenance Contract", "Visit: Main pool", ["Austin Healey"]),
+			("projected", "Sapphire Maintenance Contract", "Visit: Main pool", ["Avery Hayes"]),
 		)
 		self.assertEqual(card["coming"][2]["label"], "Startup")
 		self.assertEqual(names(card["unscheduled"]), ["V-none"])
@@ -441,26 +441,26 @@ class TestTheReads(unittest.TestCase):
 	def test_who_crew_and_assignees_and_the_planners_crew_rule(self):
 		h.frappe.tables.update(
 			{
-				"Planner Resource": [{"name": "RES-K", "user": "korben@x.com", "is_active": 1}],
+				"Planner Resource": [{"name": "RES-K", "user": "kurt@x.com", "is_active": 1}],
 				"Task Crew Member": [
 					{
 						"parent": "T1",
 						"parenttype": "Task",
 						"resource": "RES-J",
-						"resource_name": "Jesse Griffin",
+						"resource_name": "Jett Griffin",
 					}
 				],
 				"ToDo": [
 					{
 						"reference_type": "Task",
 						"reference_name": "T2",
-						"allocated_to": "korben@x.com",
+						"allocated_to": "kurt@x.com",
 						"status": "Open",
 					},
 					{
 						"reference_type": "Task",
 						"reference_name": "T3",
-						"allocated_to": "korben@x.com",
+						"allocated_to": "kurt@x.com",
 						"status": "Closed",
 					},
 					{
@@ -472,19 +472,19 @@ class TestTheReads(unittest.TestCase):
 					{
 						"reference_type": "Task",
 						"reference_name": "T5",
-						"allocated_to": "korben@x.com",
+						"allocated_to": "kurt@x.com",
 						"status": "Cancelled",
 					},
 				],
 				"User": [
-					{"name": "korben@x.com", "full_name": "Korben Jessop"},
+					{"name": "kurt@x.com", "full_name": "Kurt Jewell"},
 					{"name": "office@x.com", "full_name": "Office"},
 				],
 			}
 		)
 		who, crewed = ps._read_who(["T1", "T2", "T3", "T4", "T5"])
 		self.assertEqual(
-			who, {"T1": ["Jesse Griffin"], "T2": ["Korben Jessop"], "T3": ["Korben Jessop"], "T4": ["Office"]}
+			who, {"T1": ["Jett Griffin"], "T2": ["Kurt Jewell"], "T3": ["Kurt Jewell"], "T4": ["Office"]}
 		)
 		# A crew row, or an OPEN assignee who is a Planner Resource: a closed ToDo is who did it, not a booking.
 		self.assertEqual(crewed, {"T1", "T2"})
@@ -580,7 +580,7 @@ class TestTheEndpoints(unittest.TestCase):
 			{
 				"name": "V1",
 				"project": "PRJ-9",
-				"technician": "austin@x.com",
+				"technician": "avery@x.com",
 				"docstatus": 1,
 				"plan_date": "2026-10-01",
 			}
@@ -592,7 +592,7 @@ class TestTheEndpoints(unittest.TestCase):
 					"contract": "C1",
 					"project": "PRJ-9",
 					"date": "2026-10-20",
-					"technician": "austin@x.com",
+					"technician": "avery@x.com",
 				}
 			]
 		}
@@ -604,12 +604,12 @@ class TestTheEndpoints(unittest.TestCase):
 			mock.patch.object(ps, "_read_history", lambda names: []),
 			mock.patch.object(ps, "_projected", lambda names, today: entries),
 			mock.patch.object(ps, "_read_who", lambda names: ({}, set())),
-			mock.patch.object(ps.mp, "_full_names", lambda users: {"austin@x.com": "Austin Healey"}),
+			mock.patch.object(ps.mp, "_full_names", lambda users: {"avery@x.com": "Avery Hayes"}),
 		):
 			answer = ps.get_simple_sites()
 		card = answer["cards"][0]
 		self.assertEqual(
-			(card["done"][0]["who"], card["coming"][0]["who"]), (["Austin Healey"], ["Austin Healey"])
+			(card["done"][0]["who"], card["coming"][0]["who"]), (["Avery Hayes"], ["Avery Hayes"])
 		)
 		self.assertFalse(answer["more"])
 

@@ -1053,7 +1053,7 @@ doc_events = {
 			"erpnext_enhancements.project_enhancements.customer_confirmations.on_visit_update",
 			# The visit review digest: when a visit moves into Pending Review, every answer on it
 			# is emailed to ERPNext Enhancements Settings -> Visit Review Emails (seeded with
-			# service_repair@, where Lisa reviews visits before billing) and, as their
+			# service_repair@, where the AP/AR lead reviews visits before billing) and, as their
 			# copy, to the technician who filled it in. Again on a resubmission after Send Back.
 			# Inline sendmail, so it commits with the state change. Never raises. See
 			# sapphire_maintenance/review_digest.py.
@@ -1932,7 +1932,7 @@ doc_events = {
 		"on_update": [
 			"erpnext_enhancements.training.assignment.on_user_roles_changed",
 			# Dock (v1.734.0): rewrite this person's Dock layer when their Dock Profile, Role
-			# Profiles or enabled flag change, so choosing Parker's profile shows on his next
+			# Profiles or enabled flag change, so choosing the purchasing agent's profile shows on his next
 			# page load rather than the next deploy. Returns at once when none of the three
 			# moved; a chosen profile is applied even over a layer the person arranged, a Role
 			# Profile change is not. Never raises (setup/dock_profiles.py).

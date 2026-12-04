@@ -117,7 +117,7 @@ class TestTodayItems(base._Base):
 		return {
 			"date": "2026-10-08",
 			"items": [
-				{"kind": "task", "ref": "TASK-1", "label": "Excavate basin", "crew": ["Jesse"], "address": "1 Main"},
+				{"kind": "task", "ref": "TASK-1", "label": "Excavate basin", "crew": ["Jett"], "address": "1 Main"},
 				{"kind": "visit", "ref": "VIS-1", "label": "Sequoia fountain", "crew": []},
 				{"kind": "task", "ref": "TASK-MOVE", "label": "Move day", "crew": []},
 			],
@@ -153,7 +153,7 @@ class TestTodayItems(base._Base):
 		self.assertEqual(first["weather"], ["Wind 28 mph"])
 		self.assertEqual(first["equipment"], ["Skid steer"])
 		self.assertEqual(first["day_of"], [2, 3])
-		self.assertEqual(first["crew"], ["Jesse"])  # day_entry's own fields are kept
+		self.assertEqual(first["crew"], ["Jett"])  # day_entry's own fields are kept
 		self.assertFalse(first["fountain_move"])
 		self.assertEqual((visit["leave_by"], visit["equipment"], visit["day_of"]), ("10:40", [], None))
 		self.assertTrue(move["fountain_move"])
@@ -176,7 +176,7 @@ class TestTodayItems(base._Base):
 class TestGetToday(base._Base):
 	def setUp(self):
 		super().setUp()
-		base.frappe.session.user = "austin@example.com"
+		base.frappe.session.user = "avery@example.com"
 		base.frappe.roles = ["Maintenance User"]  # technicians can open it
 		self.asked = {}
 		self.entries = [
@@ -184,7 +184,7 @@ class TestGetToday(base._Base):
 			{"date": "2026-10-09", "off": None, "travel": None, "drive_minutes": 0, "items": []},
 		]
 		self.data = {
-			"resources": [{"name": "RES-1", "label": "Austin Healey"}],
+			"resources": [{"name": "RES-1", "label": "Avery Hayes"}],
 			"days": {"RES-1": {"2026-10-08": {"bookings": [{"kind": "task", "ref": "TASK-1", "project": "PRJ-1"}]}, "2026-10-09": {"bookings": []}}},
 			"routes": {},
 			"settings": {},
@@ -242,7 +242,7 @@ class TestGetToday(base._Base):
 	def test_the_day_asked_and_the_next_for_the_signed_in_person(self):
 		answer = base.api.get_today("2026-10-08")
 		self.assertEqual(self.asked["people_days"], (TODAY, TOMORROW, ["RES-1"]))
-		self.assertEqual((answer["resource"], answer["label"]), ("RES-1", "Austin Healey"))
+		self.assertEqual((answer["resource"], answer["label"]), ("RES-1", "Avery Hayes"))
 		self.assertEqual((answer["date"], answer["tomorrow"], answer["today"]), ("2026-10-08", "2026-10-09", "2026-10-08"))
 		self.assertEqual([entry["date"] for entry in answer["days"]], ["2026-10-08", "2026-10-09"])
 
@@ -319,7 +319,7 @@ class TestWithTheRealRoutePayload(base._Base):
 	"""A travel day has no route: ``route_payload`` lists the stops unrouted. Today still reads them."""
 
 	def test_unrouted_stops_have_no_leave_by_and_no_miles_to_invent(self):
-		person = {"name": "RES-1", "label": "Austin Healey"}
+		person = {"name": "RES-1", "label": "Avery Hayes"}
 		cell = {"bookings": [{"kind": "task", "ref": "TASK-1", "label": "Excavate basin", "project": "PRJ-1", "hours": 4}]}
 		payload = base.api.route_payload(person, TODAY, cell, None, {}, {}, {}, {}, None)
 		entry = {"date": str(TODAY), "items": [{"kind": "task", "ref": "TASK-1", "label": "Excavate basin"}]}

@@ -152,7 +152,7 @@ class _Doc:
 
 # frappe.db.get_value answers, keyed (doctype, name, field).
 _DB = {
-    ("User", "lisa@example.com", "full_name"): "Lisa Carter",
+    ("User", "lena@example.com", "full_name"): "Lena Carter",
     ("User", "Administrator", "full_name"): "Administrator",
     ("Project", "PRJ-00706", "project_name"): "Riverside Commons Entry Fountain",
     ("Project", "PRJ-00580", "project_name"): "PRJ-00580",  # a project named after itself
@@ -255,7 +255,7 @@ def _sample(doctype, rows, discount=0.0, charges=(), **overrides):
         quotation_to="Customer",
         customer_name="A Customer",
         customer_address="A Customer-Billing",
-        owner="lisa@example.com",
+        owner="lena@example.com",
         address_display="1 Street<br>Salt Lake City<br>",
         contact_display="A Person",
         company_address_display="2 Other Street",
@@ -651,7 +651,7 @@ class TestFacts(_RenderCase):
         out = _render(html, _sample("Quotation", 2, owner="Administrator"))
         self.assertIn("Sapphire Fountains", out[out.index("PREPARED BY") :][:400])
         self.assertNotIn(">Administrator<", out)
-        self.assertIn("Lisa Carter", _render(html, _sample("Quotation", 2)))
+        self.assertIn("Lena Carter", _render(html, _sample("Quotation", 2)))
         self.assertIn("someone@example.com", _render(html, _sample("Quotation", 2, owner="someone@example.com")))
 
     def test_valid_until_only_when_there_is_a_date(self):

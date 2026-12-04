@@ -250,7 +250,7 @@ class TestRicherQuickAdd(_Site):
 		new = self.new()
 		self.assertEqual(
 			[(r["resource"], r["user"], r["is_lead"]) for r in new["custom_crew"]],
-			[("RES-1", "austin@example.com", 1), ("RES-2", "korben@example.com", 0), ("RES-4", None, 0)],
+			[("RES-1", "avery@example.com", 1), ("RES-2", "kurt@example.com", 0), ("RES-4", None, 0)],
 		)
 		((preview, crew),) = self.batches[0]
 		self.assertEqual([m["resource"] for m in crew], ["RES-1", "RES-2", "RES-4"])
@@ -263,14 +263,14 @@ class TestRicherQuickAdd(_Site):
 		)
 
 	def test_any_overbooked_person_asks_for_a_reason_and_creates_nothing(self):
-		self.answers = [{"Korben": ["2026-10-13: Over by 2h"]}]
+		self.answers = [{"Kurt": ["2026-10-13: Over by 2h"]}]
 		result = self.quick(resource="RES-1", crew=["RES-2"])
 		self.assertTrue(result["needs_reason"])
 		self.assertEqual(self.frappe.inserted, [])
-		self.answers = [{"Korben": ["2026-10-13: Over by 2h"]}]
-		self.quick(resource="RES-1", crew=["RES-2"], reason="Korben swaps shifts")
+		self.answers = [{"Kurt": ["2026-10-13: Over by 2h"]}]
+		self.quick(resource="RES-1", crew=["RES-2"], reason="Kurt swaps shifts")
 		self.assertEqual(len(self.frappe.inserted), 1)
-		self.assertIn("Reason: Korben swaps shifts", self.frappe.comments[0][2])
+		self.assertIn("Reason: Kurt swaps shifts", self.frappe.comments[0][2])
 		# The two checks saw both people.
 		self.assertEqual(
 			{m["resource"] for batch in self.batches for _task, crew in batch for m in crew},
@@ -635,7 +635,7 @@ class TestBuildOutReads(_Site):
 				_Doc(
 					name="PRJ-1",
 					title="Plaza",
-					pm="Lisa",
+					pm="Lena",
 					project_type="Build",
 					planner_stream=0,
 					expected_start_date=base.D(2026, 11, 2),
@@ -666,7 +666,7 @@ class TestBuildOutReads(_Site):
 				{
 					"name": "PRJ-1",
 					"title": "Plaza",
-					"pm": "Lisa",
+					"pm": "Lena",
 					"expected_start": "2026-11-02",
 					"expected_end": None,
 				},
@@ -762,7 +762,7 @@ class TestUndoBuildOut(_Site):
 		self.refused("TASK-P: it was changed after it was added")
 
 	def test_someone_elses_task_stops_it(self):
-		self.frappe.docs[("Task", "TASK-A")]["owner"] = "lisa@example.com"
+		self.frappe.docs[("Task", "TASK-A")]["owner"] = "lena@example.com"
 		self.refused("only the person who added it")
 
 	def test_a_task_outside_the_build_out_that_waits_on_one_stops_it(self):
@@ -897,12 +897,12 @@ out.paste = [
 ];
 out.counts = [P.summary(0, 0), P.summary(1, 0), P.summary(5, 1), P.summary(7, 3), P.counts(2, 0)];
 out.needs = [
-	P.needs_visible({ name: "PRJ-1", pm: "Lisa" }, "", ""),
-	P.needs_visible({ name: "PRJ-1", pm: "Lisa" }, "PRJ-1", ""),
-	P.needs_visible({ name: "PRJ-1", pm: "Lisa" }, "PRJ-2", ""),
-	P.needs_visible({ name: "PRJ-1", pm: "Lisa" }, "", "Lisa"),
-	P.needs_visible({ name: "PRJ-1", pm: "Lisa" }, "", "James"),
-	P.needs_visible({ name: "PRJ-1", pm: null }, "", "James"),
+	P.needs_visible({ name: "PRJ-1", pm: "Lena" }, "", ""),
+	P.needs_visible({ name: "PRJ-1", pm: "Lena" }, "PRJ-1", ""),
+	P.needs_visible({ name: "PRJ-1", pm: "Lena" }, "PRJ-2", ""),
+	P.needs_visible({ name: "PRJ-1", pm: "Lena" }, "", "Lena"),
+	P.needs_visible({ name: "PRJ-1", pm: "Lena" }, "", "Jared"),
+	P.needs_visible({ name: "PRJ-1", pm: null }, "", "Jared"),
 ];
 process.stdout.write(JSON.stringify(out, (k, v) => (v instanceof Set ? [...v] : v)));
 """
@@ -1085,9 +1085,9 @@ const out = {};
 	out.menu = [page.t1_menu_items({ kind: "card", card: { project: "PRJ-1" } }).map((i) => i.label), page.t1_menu_items({ kind: "cell" }), page.t1_menu_items({ kind: "card", card: {} })];
 	out.legend = page.t1_legend_sections().map((s) => s.title);
 	// The Needs tasks tray rows: filters, and nothing without permission to create.
-	page.t1.needs = { can_create: true, projects: [{ name: "PRJ-1", pm: "Lisa" }, { name: "PRJ-2", pm: "James" }] };
+	page.t1.needs = { can_create: true, projects: [{ name: "PRJ-1", pm: "Lena" }, { name: "PRJ-2", pm: "Jared" }] };
 	out.rows = [page.t1_needs_rows().map((r) => r.name)];
-	page.pm = "Lisa";
+	page.pm = "Lena";
 	out.rows.push(page.t1_needs_rows().map((r) => r.name));
 	page.pm = "";
 	page.project = "PRJ-2";

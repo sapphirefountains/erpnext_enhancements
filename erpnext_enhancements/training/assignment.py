@@ -283,8 +283,8 @@ def _matching_rule(course, user):
 
 		if rule.applies_to == "Role Profile":
 			# Against the child table, NOT the scalar ``User.role_profile_name``.
-			# Users here hold several profiles at once (Brian is Sales + Sales
-			# Team; Lian is Production Team + Technician), and the scalar only
+			# Users here hold several profiles at once (the account executive is Sales + Sales
+			# Team; a former technician is Production Team + Technician), and the scalar only
 			# ever reflects one of them — so matching on it would silently assign
 			# nobody for every secondary profile. This module makes that worse by
 			# design: ``training/roles.py`` adds a "Training Learner" profile

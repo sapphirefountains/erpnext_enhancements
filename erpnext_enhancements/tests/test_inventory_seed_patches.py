@@ -125,7 +125,7 @@ class DigestRecipientSeedTest(unittest.TestCase):
 				(
 					"Inventory Scanner Settings",
 					"naming_digest_recipients",
-					"parker.bailey@sapphirefountains.com",
+					"piper.barlow@sapphirefountains.com",
 				)
 			],
 		)

@@ -24,7 +24,7 @@ copy has to be hand-maintained, and the vectors stop proving anything.
 Two decisions encoded here that will otherwise surprise somebody:
 
 * **A matching rule is authoritative about who rings.** If it were additive, a rule could
-  never *narrow* anything and "send Saturday calls to Brian only" would be inexpressible.
+  never *narrow* anything and "send Saturday calls to the account executive only" would be inexpressible.
   The safety valve is per-rule: ``also_ring_softphones`` defaults on, so a rule written
   without thinking about it still rings the desk. Unticking it is the deliberate choice.
 * **No match means today's behaviour**, not silence: every softphone plus the default

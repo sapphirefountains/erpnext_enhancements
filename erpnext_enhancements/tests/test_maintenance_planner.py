@@ -10,12 +10,12 @@ rows. Those projections have to agree with the roll-forward (``maintenance_sched
 pause included. Otherwise the calendar promises visits that will never be drafted. Moving one also
 has to rewrite exactly the rows the scheduler will read.
 
-The second half pins the reason Austin could not submit his visits. The fixture for the
+The second half pins the reason Avery could not submit his visits. The fixture for the
 "Sapphire Maintenance Workflow" left ``allow_self_approval`` out. Frappe's field default is 1, but
 a fixture import sets ``frappe.flags.in_import``, and ``Document._set_defaults`` returns early under
 it, so both transitions landed on prod as 0. Frappe checks self-approval on *every* transition, so
 a technician who had started a visit themselves (Log a Visit, Do Visit Today) could not even send it
-for review. Request Review now allows it. Approve & Submit still does not: the office (Lisa) reviews
+for review. Request Review now allows it. Approve & Submit still does not: the office (Lena) reviews
 every visit before it is billed. Every workflow transition in the fixtures has to state the flag.
 
 The Maintenance Planner has the Project Planner's features (P1.7): a Resources available panel,
@@ -154,7 +154,7 @@ def setUpModule():
 	frappe.whitelist = lambda *a, **k: (a[0] if a and callable(a[0]) else (lambda fn: fn))
 	frappe.throw = _throw
 	frappe.PermissionError = _PermissionError
-	frappe.session = types.SimpleNamespace(user="austin@example.com")
+	frappe.session = types.SimpleNamespace(user="avery@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[])
 	frappe.parse_json = json.loads
 	frappe.log_error = lambda *a, **k: None
@@ -526,7 +526,7 @@ class _Record(_Doc):
 	def save(self):
 		frappe.saved.append(dict(self))
 		frappe.local.message_log.append(
-			{"message": "<b>Austin Healey</b> has approved time off.", "title": "Check who is going"}
+			{"message": "<b>Avery Hayes</b> has approved time off.", "title": "Check who is going"}
 		)
 		self.modified = "2026-10-07 10:00:01"
 
@@ -544,7 +544,7 @@ class TestMoveVisit(unittest.TestCase):
 			workflow_state="Draft",
 			scheduled_visit_date=D(2026, 10, 12),
 			visit_date=None,
-			technician="austin@example.com",
+			technician="avery@example.com",
 			modified="2026-10-07 10:00:00",
 		)
 		doc.update(values)
@@ -555,21 +555,21 @@ class TestMoveVisit(unittest.TestCase):
 		self._record()
 		result = planner.move_visit("REC-1", date="2026-10-15", modified="2026-10-07 10:00:00")
 		self.assertEqual(frappe.saved[0]["scheduled_visit_date"], D(2026, 10, 15))
-		self.assertEqual(result["warnings"], ["Austin Healey has approved time off."])
+		self.assertEqual(result["warnings"], ["Avery Hayes has approved time off."])
 		# Taken off the log, so frappe does not also pop them up as a dialog.
 		self.assertEqual(frappe.local.message_log, [])
 
 	def test_handing_a_visit_over_moves_the_assignment(self):
 		self._record()
-		planner.move_visit("REC-1", technician="lisa@example.com")
+		planner.move_visit("REC-1", technician="lena@example.com")
 		self.assertEqual(
 			frappe.calls,
-			[("unassign", "REC-1", "austin@example.com"), ("assign", "REC-1", "lisa@example.com")],
+			[("unassign", "REC-1", "avery@example.com"), ("assign", "REC-1", "lena@example.com")],
 		)
 
 	def test_an_unchanged_visit_is_not_saved(self):
 		self._record()
-		planner.move_visit("REC-1", date="2026-10-12", technician="austin@example.com")
+		planner.move_visit("REC-1", date="2026-10-12", technician="avery@example.com")
 		self.assertEqual(frappe.saved, [])
 
 	def test_refusals(self):
@@ -591,7 +591,7 @@ class TestMoveVisit(unittest.TestCase):
 class TestGetPlanner(unittest.TestCase):
 	def setUp(self):
 		_reset()
-		frappe.defaults = {"PRJ-1": "austin@example.com"}
+		frappe.defaults = {"PRJ-1": "avery@example.com"}
 
 	def test_cards_carry_their_status_and_only_unstarted_drafts_move(self):
 		def row(name, docstatus, state, plan_date, visit_date=None):
@@ -602,7 +602,7 @@ class TestGetPlanner(unittest.TestCase):
 				maintenance_contract="MNT-CON-1",
 				serial_no=None,
 				visit_label=None,
-				technician="austin@example.com",
+				technician="avery@example.com",
 				scheduled_visit_date=plan_date,
 				visit_date=visit_date,
 				docstatus=docstatus,
@@ -644,22 +644,22 @@ class TestGetPlanner(unittest.TestCase):
 		self.assertEqual(cards["R-DRAFT"]["site"], "Highlands")
 
 	def test_only_technicians_are_offered_as_technicians(self):
-		# The office holds Maintenance User too (Lisa reviews visits; she does not do them).
+		# The office holds Maintenance User too (Lena reviews visits; she does not do them).
 		seen = {}
 
 		def get_all(doctype, **kwargs):
 			seen[doctype] = kwargs.get("filters")
 			if doctype == "Has Role":
-				return ["austin@example.com", "lisa@example.com"]
+				return ["avery@example.com", "lena@example.com"]
 			if doctype == "Employee":
-				return ["austin@example.com"]
-			return [_Doc(name="austin@example.com", full_name="Austin Healey", enabled=1)]
+				return ["avery@example.com"]
+			return [_Doc(name="avery@example.com", full_name="Avery Hayes", enabled=1)]
 
 		frappe.get_all = get_all
 		people = planner._technicians([])
 		self.assertEqual(seen["Employee"]["designation"], ["like", "%Technician%"])
 		self.assertEqual(seen["Employee"]["status"], "Active")
-		self.assertEqual(people, [{"user": "austin@example.com", "name": "Austin Healey", "enabled": True}])
+		self.assertEqual(people, [{"user": "avery@example.com", "name": "Avery Hayes", "enabled": True}])
 
 	def test_ranges_are_bounded(self):
 		with self.assertRaises(_Throw):
@@ -680,8 +680,8 @@ class TestProjectBookings(unittest.TestCase):
 	"""
 
 	TECHS = [
-		{"user": "austin@example.com", "name": "Austin Healey", "enabled": True},
-		{"user": "lisa@example.com", "name": "Lisa", "enabled": True},
+		{"user": "avery@example.com", "name": "Avery Hayes", "enabled": True},
+		{"user": "lena@example.com", "name": "Lena", "enabled": True},
 	]
 
 	def setUp(self):
@@ -708,7 +708,7 @@ class TestProjectBookings(unittest.TestCase):
 
 		self.result = {
 			"resources": [],
-			"user_to_resource": {"austin@example.com": "RES-1"},
+			"user_to_resource": {"avery@example.com": "RES-1"},
 			"days": {
 				"RES-1": {
 					"2026-10-12": {
@@ -754,9 +754,9 @@ class TestProjectBookings(unittest.TestCase):
 		bookings = planner._project_bookings(self.TECHS, D(2026, 10, 12), D(2026, 10, 13))
 		# One engine call for the range, whatever the number of technicians.
 		self.assertEqual(self.calls, [(D(2026, 10, 12), D(2026, 10, 13), None)])
-		# Lisa has no Planner Resource: absent, so the planner shows no free hours for her.
-		self.assertEqual(list(bookings), ["austin@example.com"])
-		day = bookings["austin@example.com"]["2026-10-12"]
+		# Lena has no Planner Resource: absent, so the planner shows no free hours for her.
+		self.assertEqual(list(bookings), ["avery@example.com"])
+		day = bookings["avery@example.com"]["2026-10-12"]
 		self.assertEqual(
 			{k: day[k] for k in ("capacity", "booked", "free", "off", "conflicts")},
 			{"capacity": 8.0, "booked": 10.0, "free": 0.0, "off": None, "conflicts": ["Over by 2h"]},
@@ -773,8 +773,8 @@ class TestProjectBookings(unittest.TestCase):
 				"slot": ["09:00", "15:00"],
 			},
 		)
-		self.assertEqual(bookings["austin@example.com"]["2026-10-13"]["off"], "Not a work day")
-		self.assertEqual(bookings["austin@example.com"]["2026-10-13"]["items"], [])
+		self.assertEqual(bookings["avery@example.com"]["2026-10-13"]["off"], "Not a work day")
+		self.assertEqual(bookings["avery@example.com"]["2026-10-13"]["items"], [])
 
 	def test_get_planner_returns_the_bookings(self):
 		names = ("_records_between", "_unscheduled_drafts", "_projections", "_decorate", "_technicians")
@@ -790,8 +790,8 @@ class TestProjectBookings(unittest.TestCase):
 			for name, value in saved.items():
 				setattr(planner, name, value)
 		self.assertEqual([t["user"] for t in data["technicians"]], [t["user"] for t in self.TECHS])
-		self.assertEqual(list(data["bookings"]), ["austin@example.com"])
-		self.assertEqual(len(data["bookings"]["austin@example.com"]["2026-10-12"]["items"]), 3)
+		self.assertEqual(list(data["bookings"]), ["avery@example.com"])
+		self.assertEqual(len(data["bookings"]["avery@example.com"]["2026-10-12"]["items"]), 3)
 
 	def test_an_engine_failure_returns_no_bookings_and_logs(self):
 		self.result = RuntimeError("project side broke")
@@ -930,10 +930,10 @@ class _FakeEngine:
 		self.logged = []
 		frappe.get_traceback = lambda: "traceback"
 		frappe.log_error = lambda *a, **k: self.logged.append(k)
-		# Planner Resources by user: Austin and Lisa have one, nobody else does.
+		# Planner Resources by user: Avery and Lena have one, nobody else does.
 		resources = {
-			"austin@example.com": {"name": "RES-1", "resource_name": "Austin Healey"},
-			"lisa@example.com": {"name": "RES-2", "resource_name": "Lisa"},
+			"avery@example.com": {"name": "RES-1", "resource_name": "Avery Hayes"},
+			"lena@example.com": {"name": "RES-2", "resource_name": "Lena"},
 		}
 
 		def get_all(doctype, **kwargs):
@@ -1027,7 +1027,7 @@ class TestMoveVisitReason(unittest.TestCase):
 			project="PRJ-1",
 			scheduled_visit_date=D(2026, 10, 12),
 			visit_date=None,
-			technician="austin@example.com",
+			technician="avery@example.com",
 			modified="2026-10-07 10:00:00",
 		)
 		doc.update(values)
@@ -1040,7 +1040,7 @@ class TestMoveVisitReason(unittest.TestCase):
 		result = planner.move_visit("REC-1", date="2026-10-15")
 		self.assertEqual(
 			result,
-			{"needs_reason": True, "conflicts": {"Austin Healey": ["2026-10-15: Over by 1h"]}},
+			{"needs_reason": True, "conflicts": {"Avery Hayes": ["2026-10-15: Over by 1h"]}},
 		)
 		self.assertEqual(frappe.saved, [])
 		self.assertEqual(frappe.comments, [])
@@ -1054,11 +1054,11 @@ class TestMoveVisitReason(unittest.TestCase):
 		result = planner.move_visit("REC-1", date="2026-10-15", reason="  Pump is failing, <b>urgent</b>  ")
 		self.assertEqual(frappe.saved[0]["scheduled_visit_date"], D(2026, 10, 15))
 		self.assertNotIn("needs_reason", result)
-		self.assertEqual(result["conflicts"], {"Austin Healey": ["2026-10-15: Over by 1h"]})
+		self.assertEqual(result["conflicts"], {"Avery Hayes": ["2026-10-15: Over by 1h"]})
 		name, kind, text = frappe.comments[0]
 		self.assertEqual((name, kind), ("REC-1", "Comment"))
 		self.assertIn("Scheduled over a conflict on the Maintenance Planner", text)
-		self.assertIn("Austin Healey: 2026-10-15: Over by 1h", text)
+		self.assertIn("Avery Hayes: 2026-10-15: Over by 1h", text)
 		self.assertIn("Reason: Pump is failing, &lt;b&gt;urgent&lt;/b&gt;", text)
 
 	def test_a_move_that_fits_saves_without_asking_or_commenting(self):
@@ -1074,7 +1074,7 @@ class TestMoveVisitReason(unittest.TestCase):
 		self.engine.cells = {"RES-1": {"2026-10-16": _cell(0, [], "Not a work day")}}
 		result = planner.move_visit("REC-1", date="2026-10-16")
 		self.assertEqual(
-			result["conflicts"], {"Austin Healey": ["2026-10-16: Booked on a day off (Not a work day)"]}
+			result["conflicts"], {"Avery Hayes": ["2026-10-16: Booked on a day off (Not a work day)"]}
 		)
 
 	def test_a_conflict_the_day_already_had_does_not_ask_again(self):
@@ -1091,16 +1091,16 @@ class TestMoveVisitReason(unittest.TestCase):
 			"RES-1": {"2026-10-12": _cell(8, [])},
 			"RES-2": {"2026-10-12": _cell(8, [_task(7)])},
 		}
-		result = planner.move_visit("REC-1", technician="lisa@example.com")
-		self.assertEqual(result["conflicts"], {"Lisa": ["2026-10-12: Over by 1h"]})
+		result = planner.move_visit("REC-1", technician="lena@example.com")
+		self.assertEqual(result["conflicts"], {"Lena": ["2026-10-12: Over by 1h"]})
 		self.assertEqual(frappe.saved, [])
 		self.assertEqual(frappe.calls, [])  # no assignment moved either
 		self.assertEqual(self.engine.availability_calls, [(D(2026, 10, 12), D(2026, 10, 12), ["RES-2"])])
 		self._record()  # the page asks again with the reason; each request loads the record afresh
-		planner.move_visit("REC-1", technician="lisa@example.com", reason="Austin is out sick")
+		planner.move_visit("REC-1", technician="lena@example.com", reason="Avery is out sick")
 		self.assertEqual(len(frappe.saved), 1)
-		self.assertEqual(frappe.calls[-1], ("assign", "REC-1", "lisa@example.com"))
-		self.assertIn("Reason: Austin is out sick", frappe.comments[0][2])
+		self.assertEqual(frappe.calls[-1], ("assign", "REC-1", "lena@example.com"))
+		self.assertIn("Reason: Avery is out sick", frappe.comments[0][2])
 
 	def test_a_technician_with_no_planner_resource_has_no_hours_to_overbook(self):
 		self._record()
@@ -1112,7 +1112,7 @@ class TestMoveVisitReason(unittest.TestCase):
 		self._record()
 		planner.move_visit("REC-1", technician="")
 		self._record()
-		planner.move_visit("REC-1", date="2026-10-12", technician="austin@example.com")
+		planner.move_visit("REC-1", date="2026-10-12", technician="avery@example.com")
 		self.assertEqual(self.engine.availability_calls, [])
 
 	def test_an_engine_failure_never_blocks_a_move(self):
@@ -1131,7 +1131,7 @@ class TestMoveProjectedReason(unittest.TestCase):
 		self.engine = _FakeEngine()
 		self.engine.install()
 		self.addCleanup(self.engine.restore)
-		frappe.defaults = {"PRJ-1": "austin@example.com"}
+		frappe.defaults = {"PRJ-1": "avery@example.com"}
 		real = tasks._draft_maintenance_record
 		tasks._draft_maintenance_record = lambda *a, **k: _Doc(name="NEW-1")
 		self.addCleanup(setattr, tasks, "_draft_maintenance_record", real)
@@ -1144,7 +1144,7 @@ class TestMoveProjectedReason(unittest.TestCase):
 		self.engine.cells = {"RES-1": {"2026-11-03": _cell(8, [_task(7)])}}
 		result = planner.move_projected("MNT-CON-1", "2026-10-20", "2026-11-03")
 		self.assertEqual(
-			result, {"needs_reason": True, "conflicts": {"Austin Healey": ["2026-11-03: Over by 1h"]}}
+			result, {"needs_reason": True, "conflicts": {"Avery Hayes": ["2026-11-03: Over by 1h"]}}
 		)
 		self.assertEqual(frappe.writes, [])
 		self.assertEqual(contract.comments, [])
@@ -1156,7 +1156,7 @@ class TestMoveProjectedReason(unittest.TestCase):
 		result = planner.move_projected("MNT-CON-1", "2026-10-20", "2026-11-03", reason="Customer asked")
 		self.assertEqual(self._next_dates(), {"r1": D(2026, 11, 3)})
 		self.assertEqual(result["moved"], 1)
-		self.assertEqual(result["conflicts"], {"Austin Healey": ["2026-11-03: Over by 1h"]})
+		self.assertEqual(result["conflicts"], {"Avery Hayes": ["2026-11-03: Over by 1h"]})
 		self.assertEqual(len(contract.comments), 2)  # the move note, then the reason
 		self.assertIn("Scheduled over a conflict on the Maintenance Planner", contract.comments[1])
 		self.assertIn("Reason: Customer asked", contract.comments[1])
@@ -1190,28 +1190,28 @@ class TestTechnicianView(unittest.TestCase):
 		self.engine = _FakeEngine()
 		self.engine.install()
 		self.addCleanup(self.engine.restore)
-		self.techs = [{"user": "austin@example.com", "name": "Austin Healey", "enabled": True}]
+		self.techs = [{"user": "avery@example.com", "name": "Avery Hayes", "enabled": True}]
 		self.resources = [
 			{
 				"name": "RES-1",
-				"label": "Austin",
+				"label": "Avery",
 				"group": "PM",
-				"user": "austin@example.com",
+				"user": "avery@example.com",
 				"color": "#2563eb",
 			},
 			{
 				"name": "RES-3",
-				"label": "Korben",
+				"label": "Kurt",
 				"group": "Field",
-				"user": "korben@example.com",
+				"user": "kurt@example.com",
 				"color": None,
 				"employee": "HR-EMP-00003",
 			},
 			{
 				"name": "RES-4",
-				"label": "Jesse",
+				"label": "Jett",
 				"group": "Field",
-				"user": "jesse@example.com",
+				"user": "jett@example.com",
 				"color": "#0d9488",
 			},
 			{"name": "RES-5", "label": "Ana", "group": "Design", "user": "ana@example.com", "color": None},
@@ -1235,19 +1235,19 @@ class TestTechnicianView(unittest.TestCase):
 		# The technician first, then the Field helpers by name; a Design resource or one with no user is not offered.
 		self.assertEqual(
 			[p["user"] for p in view["technicians"]],
-			["austin@example.com", "jesse@example.com", "korben@example.com"],
+			["avery@example.com", "jett@example.com", "kurt@example.com"],
 		)
-		self.assertEqual(people["austin@example.com"]["resource"], "RES-1")
-		self.assertEqual(people["austin@example.com"]["group"], "PM")
-		self.assertEqual(people["austin@example.com"]["color"], "#2563eb")
-		self.assertNotIn("helper", people["austin@example.com"])
+		self.assertEqual(people["avery@example.com"]["resource"], "RES-1")
+		self.assertEqual(people["avery@example.com"]["group"], "PM")
+		self.assertEqual(people["avery@example.com"]["color"], "#2563eb")
+		self.assertNotIn("helper", people["avery@example.com"])
 		# The Employee is what a tap on a name opens (v1.753.0); a resource without one says None.
-		self.assertIsNone(people["austin@example.com"]["employee"])
+		self.assertIsNone(people["avery@example.com"]["employee"])
 		self.assertEqual(
-			people["korben@example.com"],
+			people["kurt@example.com"],
 			{
-				"user": "korben@example.com",
-				"name": "Korben",
+				"user": "kurt@example.com",
+				"name": "Kurt",
 				"enabled": True,
 				"resource": "RES-3",
 				"group": "Field",
@@ -1258,31 +1258,31 @@ class TestTechnicianView(unittest.TestCase):
 			},
 		)
 		# What a tap on a name opens is this caller's to decide (api/planner_open): someone whose own
-		# Employee User Permission refuses Korben's record opens his Planner Resource, else his week.
+		# Employee User Permission refuses Kurt's record opens his Planner Resource, else his week.
 		frappe.readable = {"Employee": set()}
 		view = planner._project_view(self.techs, D(2026, 10, 12), D(2026, 10, 12))
-		self.assertEqual({p["user"]: p["open_as"] for p in view["technicians"]}["korben@example.com"], "Planner Resource")
+		self.assertEqual({p["user"]: p["open_as"] for p in view["technicians"]}["kurt@example.com"], "Planner Resource")
 		frappe.readable = {"Employee": set(), "Planner Resource": set()}
 		view = planner._project_view(self.techs, D(2026, 10, 12), D(2026, 10, 12))
 		self.assertEqual({p["open_as"] for p in view["technicians"]}, {None})
 		# Their hours are in the same response.
 		self.assertEqual(
-			sorted(view["bookings"]), ["austin@example.com", "jesse@example.com", "korben@example.com"]
+			sorted(view["bookings"]), ["avery@example.com", "jett@example.com", "kurt@example.com"]
 		)
 
 	def test_a_field_technician_is_not_listed_twice(self):
-		self.techs.append({"user": "korben@example.com", "name": "Korben Dallas", "enabled": True})
+		self.techs.append({"user": "kurt@example.com", "name": "Kurt Dallas", "enabled": True})
 		view = planner._project_view(self.techs, D(2026, 10, 12), D(2026, 10, 12))
-		korben = [p for p in view["technicians"] if p["user"] == "korben@example.com"]
-		self.assertEqual(len(korben), 1)
-		self.assertEqual(korben[0]["name"], "Korben Dallas")
+		kurt = [p for p in view["technicians"] if p["user"] == "kurt@example.com"]
+		self.assertEqual(len(kurt), 1)
+		self.assertEqual(kurt[0]["name"], "Kurt Dallas")
 
 	def test_day_cells_carry_drive_time_only_when_the_engine_does(self):
 		bookings = planner._project_bookings(self.techs, D(2026, 10, 12), D(2026, 10, 12))
-		with_drive = bookings["austin@example.com"]["2026-10-12"]
+		with_drive = bookings["avery@example.com"]["2026-10-12"]
 		self.assertEqual((with_drive["drive_minutes"], with_drive["long_drive"]), (70, True))
 		self.assertNotIn("drive_source", with_drive)  # not invented
-		plain = bookings["korben@example.com"]["2026-10-12"]
+		plain = bookings["kurt@example.com"]["2026-10-12"]
 		for key in ("drive_minutes", "drive_source", "long_drive", "unlocated"):
 			self.assertNotIn(key, plain)
 		self.assertEqual(plain["warnings"], [])
@@ -1297,7 +1297,7 @@ class TestTechnicianView(unittest.TestCase):
 			"slot": None,
 		}
 		self.days["RES-1"]["2026-10-12"] = _cell(8, [_task(6), drive])
-		cell = planner._project_bookings(self.techs, D(2026, 10, 12), D(2026, 10, 12))["austin@example.com"][
+		cell = planner._project_bookings(self.techs, D(2026, 10, 12), D(2026, 10, 12))["avery@example.com"][
 			"2026-10-12"
 		]
 		self.assertEqual([item["kind"] for item in cell["items"]], ["task"])
@@ -1317,7 +1317,7 @@ class TestTechnicianView(unittest.TestCase):
 		sys.modules[ENGINE_MODULE].availability = broken
 		view = planner._project_view(self.techs, D(2026, 10, 12), D(2026, 10, 12))
 		self.assertEqual(view["bookings"], {})
-		self.assertEqual([p["user"] for p in view["technicians"]], ["austin@example.com"])
+		self.assertEqual([p["user"] for p in view["technicians"]], ["avery@example.com"])
 		self.assertIsNone(view["technicians"][0]["resource"])
 		self.assertEqual(len(self.engine.logged), 1)
 
@@ -1612,7 +1612,7 @@ class TestReviewerWorkflow(unittest.TestCase):
 
 	Every technician holds Projects Manager, so approval keyed on it let a technician approve a
 	colleague's visit, or their own whenever the scheduler had drafted it. The reviewers named on
-	2026-10-07 (Lisa, James, Nik, Clegg) hold "Maintenance Reviewer" instead.
+	2026-10-07 (Lena, Jared, Nik, Cody) hold "Maintenance Reviewer" instead.
 	"""
 
 	def _maintenance(self):

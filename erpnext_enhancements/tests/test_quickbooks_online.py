@@ -496,7 +496,7 @@ def test_account_based_bill_maps_to_journal_entry(monkeypatch):
 		if doctype == "QuickBooks Sync Mapping":
 			f = filters or {}
 			if f.get("qbo_entity_type") == "Vendor":
-				return "Clegg Mabey Reimbursement"
+				return "Cody Marlow Reimbursement"
 			if f.get("qbo_entity_type") == "Account":
 				return {"800": "Build Materials - SF", "801": "Shop Supplies - SF"}.get(f.get("qbo_id"))
 		return None
@@ -522,7 +522,7 @@ def test_account_based_bill_maps_to_journal_entry(monkeypatch):
 	ap = accounts[0]
 	assert ap["account"] == "2110 - Creditors - SF"
 	assert ap["credit_in_account_currency"] == 150.0
-	assert ap["party_type"] == "Supplier" and ap["party"] == "Clegg Mabey Reimbursement"
+	assert ap["party_type"] == "Supplier" and ap["party"] == "Cody Marlow Reimbursement"
 	debits = {a["account"]: a["debit_in_account_currency"] for a in accounts[1:]}
 	assert debits == {"Build Materials - SF": 100.0, "Shop Supplies - SF": 50.0}
 

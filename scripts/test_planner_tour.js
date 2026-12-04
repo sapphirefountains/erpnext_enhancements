@@ -1192,7 +1192,7 @@ test("PP: a request that fails tells this browser instead, so the tour does not 
 	again.flush();
 	check("the next visit does not show it", again.kit.tour.is_open(), false);
 	// Another person on the same browser is not that person.
-	const other = ppPage({ server, user: "clegg@example.com" });
+	const other = ppPage({ server, user: "cody@example.com" });
 	other.store.set("ee_project_planner_tour:nik@example.com:desktop", "1");
 	other.pp.tour_take({ desktop: false, phone: false });
 	other.flush();
