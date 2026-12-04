@@ -363,8 +363,9 @@ def propagate_to_customer(doc, method=None):
 
 	erpnext's ``make_customer`` stamps ``lead_name`` on the Customer it builds, so
 	that is the reliable back-link. When it is absent we try the Opportunity
-	back-link ``custom_opportunities`` is *not* consulted -- it is a child table
-	populated after insert, so it is empty at the moment this runs.
+	back-link ``custom_opportunities`` is *not* consulted -- it is a hidden child
+	table that nothing has filled since v1.876.5 (before that, a snapshot of what
+	the form showed at its last save), so it says nothing reliable.
 	"""
 	if not _has_attribution_fields("Customer"):
 		return

@@ -184,6 +184,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `infra/WORKFLOW.md` no longer say `app-deploy-prod` is disabled by default; it has been enabled
   for months.
 
+## [1.876.5] - 2026-12-04
+
+### Fixed
+- **An account (Customer) now opens without unsaved changes, so ERPNext's Create menu works on
+  it.** Found on TEST while checking 1.876.3. Every account with a Project or an Opportunity
+  opened as **Not Saved**, and three of ERPNext's Create items refused to run:
+  - **Quotation**, **Opportunity** and **Payment Entry** stopped with "You have unsaved changes in
+    this form. Please save before you continue." All three go through
+    `frappe.model.open_mapped_doc`, which refuses a document whose `__unsaved` is set. Confirmed by
+    clicking each on a TEST account. Sales Order, Pricing Rule, Bank Account and this app's own
+    Contact, Address, Lead, Prospect and Project items open a new form directly, with no such check,
+    so they kept working. This app's Opportunity item never shows: ERPNext's, added first under the
+    same label, takes the place.
+  - On TEST, each of the 36 most recently invoiced accounts has a Project or Opportunity, so the
+    AP/AR walkthrough would have hit it on every one. An account with neither opened clean, which
+    showed nothing else dirties the form.
+- **Why it happened.** `customer.js` (the old "Accounts (Customer) Tables" Client Script, moved
+  into the app) filled the read-only Table MultiSelects `custom_projects` and
+  `custom_opportunities` in `onload`, with `frm.clear_table` and `frm.add_child`. frappe's
+  `add_child` marks the form dirty: `create_new.js` in 16.61 runs
+  `if (cur_frm && cur_frm.doc == parent_doc) cur_frm.dirty()`. The fill was asynchronous, so the
+  form opened clean and turned **Not Saved** a moment later.
+  - **Saving such an account stored the rows.** It sent them as new rows, so frappe deleted the
+    previous set and inserted the new one each time. Prod holds 189 project rows on 85 accounts and
+    528 opportunity rows on 217, each a snapshot of the last save. No server code reads them; the
+    two places that mention `custom_opportunities` (`crm_enhancements/attribution.py` and its hook
+    note in `hooks.py`) say they don't consult it.
+- **The fix: the lists no longer live in the document.** Two new HTML fields,
+  `custom_projects_html` and `custom_opportunities_html`, sit beside the tables in the Other Links
+  section. On each refresh, `ee_customer_render_related` asks for the account's Projects and
+  Opportunities and writes links into the fields' wrappers. It never touches `frm.doc`, so the form
+  stays clean, and a save sends back exactly the rows it loaded, writing and wiping nothing.
+  - **Each line shows** the record's name, its ID and its status. An Opportunity is named by
+    `custom_opportunity_name`, its link title on this site; its `title` is usually the customer's
+    name again. Newest first. Past 20, a **View all** link opens the filtered list. The old fill
+    stopped at 20 with no sign that there were more (`frappe.db.get_list`'s default limit).
+  - **Robustness.** Every value is escaped. A list the user can't read is left empty and never
+    requested. A failed request says so, rather than showing "Loading" forever:
+    `frappe.db.get_list` never settles when its request fails, so the request goes through
+    `frappe.call` and settles on its promise. The request is `silent`, so a server message (a 417
+    such as "Field not permitted in query") can't put frappe's dialog over the list's own note. A
+    reply that arrives after the form has moved to another account, or after a newer refresh, is
+    dropped. A new account shows nothing. A fault while drawing the lists is caught and logged with
+    `console.error`, and both fields show the note: it can't stop the Create menu, which the same
+    `refresh` builds next.
+  - **The two tables are hidden, not deleted** (custom fields are hidden, never deleted). The rows
+    earlier saves stored stay in the database untouched; nothing writes or reads them now. Removing
+    them would be a separate data change. The field order Property Setter places each HTML field
+    right after its table.
+- **`scripts/test_customer_related_lists.mjs`** (new, 13 checks, its own CI step) runs the real
+  `customer.js` in a vm. Its stub's `add_child`, `clear_table`, `set_value` and `dirty` do what
+  frappe 16.61's do to `__unsaved` (`set_value` only on a change). The test fires every handler a
+  form opening fires and fails if the form ends up dirty or its stored rows change. The 1.876.3
+  file fails this check on the first run.
+  - **Every Customer form script at once.** It also joins all the Customer `doctype_js` files
+    `hooks.py` lists and runs them in one function scope, as frappe 16.61 does: `meta.py` joins
+    them into `__js`, and `script_manager.js` runs `new Function(__js)()`. It runs them over a
+    permissive stub, so a dirtying `onload` or `refresh` in any of those files fails the check, and
+    so does a top-level name declared twice across them. Both were tried by planting each in
+    another Customer script. The vendored `vue.global.js` is left out; it registers no handler.
+  - **Also covered:** the requests (silent, filtered, newest first) and the escaping, through
+    frappe 16.61's own `escape_html` rules, which leave `/` alone. Then the limit; the failed,
+    no-permission, new-record and not-yet-migrated states; a fault that must leave the Create menu
+    in place; a late reply after a move to another account; and the fixtures.
+- **Same pattern elsewhere: no twin.** The other form scripts that call `clear_table` or `add_child`
+  were checked. Two do it while a form loads:
+  - the Vehicle Maintenance Log fills a new log's checklist;
+  - the Maintenance Record fills a scheduler-drafted visit whose four section tables are empty.
+
+  Both write rows that are meant to be saved, so marking the form dirty is right. Every other call
+  runs on a click, a dialog or a field change.
+- **Checked on TEST before merge, not yet deployed anywhere.** The new render code was run inside
+  an open TEST account, over stand-ins for the two fields, and drew both lists in the Other Links
+  section. The View all link opened the Opportunity list filtered to that account. Nothing was
+  saved. The real check, an account opening clean with Create > Payment Entry working, happens on
+  TEST after merge.
+
 ## [1.876.3] - 2026-12-04
 
 ### Changed
