@@ -2353,6 +2353,13 @@ jobs:
       # hooks.py wires; plus the one-shot cleanup patch against an in-memory table. Own stub.
       - name: Contact phone dedupe (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_contact_phone_dedupe -v
+      # The Customer form's two hidden snapshot tables emptied (patches/
+      # clear_customer_related_snapshot_rows, v1.876.7) against in-memory child tables: only rows
+      # with parenttype Customer AND the matching parentfield go, a site without the tables is a
+      # no-op (the stub's has_column raises on an unknown table, as frappe's does), one table's
+      # failure leaves the other, and no document is loaded or saved. Own stub.
+      - name: Customer snapshot rows cleanup patch (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_customer_snapshot_rows_cleanup -v
       # One copy of each file on a Project made from an Opportunity (utils/attachment_copies.py,
       # v1.749.1). The Project on_update hook and the creation job both copied every attachment,
       # so each arrived twice, four times when the Opportunity held it twice. The rules, the hook

@@ -111,6 +111,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it appeared. Triton keeps a byte-identical copy that its own tests read; it needs the same
   changes in a Triton commit, and until then the two copies differ.
 
+## [1.876.7] - 2026-12-04
+
+### Fixed
+- **The Customer form's two hidden snapshot tables are emptied on deploy.** The owner approved
+  this on 2026-12-04, after 1.876.5. Until 1.876.5 the form script refilled the read-only tables
+  `custom_projects` (child DocType Accounts Project) and `custom_opportunities` (Accounts
+  Opportunity) on every load, and each save stored them. So every account kept a copy of its
+  Projects and Opportunities as of its last save. 1.876.5 hid both tables and draws the lists
+  live, so nothing writes or reads these rows any more. They could not just be left, for two
+  reasons:
+  - **Some were wrong.** On prod, 17 project rows and 4 opportunity rows pointed at records that
+    now belong to a different account.
+  - **Each row is a Link.** If the record a row names is ever deleted or renamed, that account
+    stops saving, with an error about a field nobody can see.
+- **What the patch does.** `patches/clear_customer_related_snapshot_rows` (post model sync)
+  deletes only rows with `parenttype` Customer and the matching `parentfield`:
+  `custom_projects` in `tabAccounts Project`, `custom_opportunities` in
+  `tabAccounts Opportunity`. It uses one `frappe.db.delete` per table and loads or saves no
+  Customer, so no Version, `modified` stamp or doc_event is written.
+  - The two Custom Fields and both child DocTypes stay; the fields stay hidden, per the repo's
+    rule that Custom Fields are hidden, never deleted.
+  - A site without a table skips it. It asks `table_exists` before `has_column`, which raises on
+    an unknown table.
+  - Each table is handled on its own. It prints the counts, never raises, and is safe to run twice.
+- **Expected counts**, read-only on 2026-12-04, each site proved by its System Settings first:
+  - **Prod:** 189 project rows on 85 accounts, and 528 opportunity rows on 217.
+  - **TEST:** 189 and 527.
+  - On both sites no other parent or field uses either child DocType, and no row is orphaned.
+- **Tests.** `tests/test_customer_snapshot_rows_cleanup.py` (13 checks, its own CI step) runs the
+  patch against in-memory tables.
+  - It checks that rows matching only one filter stay, that a site without the tables is a no-op,
+    and that one table's failure leaves the other.
+  - It checks that the patch names the tables the Customer Custom Fields point at, and that it is
+    registered post model sync.
+  - It fails on a parenttype-only filter, on `has_column` asked before `table_exists`, and on a
+    missing per-table guard.
+
 ## [1.876.5] - 2026-12-04
 
 ### Fixed
