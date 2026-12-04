@@ -51,8 +51,8 @@ def digest(salt, phrase):
 	return hashlib.sha256(f"{salt}\0{normal}".encode("utf-8")).hexdigest()
 
 
-def load_config(path=CONFIG):
-	with open(path, encoding="utf-8") as fh:
+def load_config(path=None):
+	with open(path or CONFIG, encoding="utf-8") as fh:
 		config = json.load(fh)
 	allow = {}
 	for entry in config.get("allow", []):

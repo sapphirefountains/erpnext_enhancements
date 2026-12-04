@@ -4305,6 +4305,17 @@ jobs:
       # broken this way from the day it was written until v1.159.10.
       - name: www controller filenames must be importable
         run: python scripts/check_www_controllers.py
+      # This repository is public, and v1.876.4 took the staff's names out of it, writing
+      # roles instead. The list is in scripts/staff_name_guard.json as salted SHA-256
+      # digests, never as text: the script hashes every word and word pair of every tracked
+      # file and fails on a listed one. When it fires, write the role, or a fictional name
+      # in a test. A word that is not staff (a customer's contact, a place, a record the code
+      # must match by name) gets an `allow` entry; `--digest` prints the digest it needs.
+      # The step after it is the guard's own proof, with an invented list.
+      - name: No staff names in tracked files (hashed list)
+        run: python scripts/check_staff_names.py
+      - name: Staff-name guard (digests, word pairs, allow entries)
+        run: python -m unittest erpnext_enhancements.tests.test_staff_name_guard -v
       # The committed-secrets gate's own proof (the `secret-scan` job runs the script; this
       # proves the script). Throwaway git repos with planted fakes: the full walk and the PR
       # range each find a service-account key, an OAuth client secret and a googleapis token,
