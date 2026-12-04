@@ -377,7 +377,7 @@ crash loop, sudo rules wider than allowed, a dirty tree, drift, an unreadable or
 and an approved Retry of an unfinished update still runs. The hold is read again before prod.
 The build's commit is its `$COMMIT_SHA`. If Cloud Build leaves that blank for the Pub/Sub trigger,
 the script reads `main`'s tip from GitHub instead (`main_tip()` in `upstream_auto.py`, signed in
-with the Cloud Build connection's read token since v1.879.0, so it works once the repository is
+with the Cloud Build connection's read token since v1.880.0, so it works once the repository is
 private), and ends ATTENTION only if that read fails too. Each run logs the line `this build's commit of
 erpnext_enhancements: <sha> (<where it came from>)`; **read it on the first scheduled run** to learn
 which path Cloud Build gives, and note it here.
@@ -438,7 +438,7 @@ relies on were anonymous and would fail:
 - `main_tip()` in `infra/upstream_auto.py`, read only when the automatic update's `$COMMIT_SHA` is
   blank. It would then end ATTENTION every night.
 
-All three read signed in since v1.879.0, with the Cloud Build GitHub connection's read token, and
+All three read signed in since v1.880.0, with the Cloud Build GitHub connection's read token, and
 none falls back to an anonymous read. The VMs' own fetch needs a deploy key each, which is an
 owner step. Both are in [`docs/private-repo.md`](docs/private-repo.md), with the checklist to run
 before the switch.

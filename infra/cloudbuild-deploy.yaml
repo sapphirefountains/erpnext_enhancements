@@ -50,7 +50,7 @@
 # before the restart had run.
 # Runbook: infra/README.md, section 13.
 #
-# Reading GitHub once the repository is private (v1.879.0). Nothing here reads it anonymously:
+# Reading GitHub once the repository is private (v1.880.0). Nothing here reads it anonymously:
 #   * the VM's fetch (bench-run's, or the chain's below) is the frappe user's `git fetch upstream
 #     main`, and frappe's own git config names that remote. Each VM's `upstream` is the SSH URL with
 #     a read-only deploy key of its own (core.sshCommand in the app checkout's .git/config), which a

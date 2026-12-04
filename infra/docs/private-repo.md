@@ -5,7 +5,7 @@ the prod and TEST deploys, CI, releases and the scheduled framework updates all 
 page lists everything that reads the repository, says what each one needs, and gives the owner's
 steps in order. Changing the visibility is the owner's step; nothing in this repository does it.
 
-Written for v1.879.0. It builds on the prod approval gate (v1.877.0) and lands after bench-run 2
+Written for v1.880.0. It builds on the prod approval gate (v1.877.0) and lands after bench-run 2
 (v1.878.0); see [`../WORKFLOW.md`](../WORKFLOW.md), "Approving a prod deploy".
 
 **Two different keys are called "deploy key" in this repository.** On this page it always means
@@ -23,12 +23,12 @@ signs in.
 | Reader | How it reads today | Once private | Status |
 | --- | --- | --- | --- |
 | Each VM's deploy fetch: `bench-run deploy` (version 1, and version 2's `deploy <commit>`), or the chain in `cloudbuild-deploy.yaml` | `git fetch upstream main` as `frappe`, over the anonymous HTTPS URL | Needs a credential on the VM | **Owner step:** a read-only deploy key per VM ([below](#install-a-deploy-key-on-a-vm)). No code changes: the fetch names the remote, and the remote's URL and `core.sshCommand` live in the checkout's own git config. bench-run clears every variable it is handed but sets `HOME=/home/frappe`, so git still reads that config |
-| The prod pin's read of main's tip, in the build container | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.879.0):** a read token minted by the Cloud Build GitHub connection |
-| The prod pin's second read, on the VM under the deploy lock | the same | Needs a credential | **Handled (v1.879.0):** the same token, handed over on the ssh session's standard input |
+| The prod pin's read of main's tip, in the build container | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.880.0):** a read token minted by the Cloud Build GitHub connection |
+| The prod pin's second read, on the VM under the deploy lock | the same | Needs a credential | **Handled (v1.880.0):** the same token, handed over on the ssh session's standard input |
 | The prod check after the restart (`bench-run state`) | reads the bench, not GitHub | Unchanged | Unaffected |
 | Cloud Build fetching the build files for every trigger | the 2nd-gen GitHub connection (a GitHub App) | Works with private repositories | **Owner check:** the app's installation must include this repository ([step 5](#the-owners-steps-in-order)) |
 | `app-upstream-test`, `app-upstream-prod`, `app-upstream-auto` | fetch only frappe and erpnext release tags from the public `github.com/frappe` repositories | Unchanged | Unaffected. Their build files come through the connection |
-| `app-upstream-auto`'s read of main's tip (`main_tip()` in `upstream_auto.py`), used only when the build's `$COMMIT_SHA` is blank | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.879.0):** the same connection read token, asked for by the build's own account |
+| `app-upstream-auto`'s read of main's tip (`main_tip()` in `upstream_auto.py`), used only when the build's `$COMMIT_SHA` is blank | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.880.0):** the same connection read token, asked for by the build's own account |
 | `startup_script.sh` | never clones the app | Unchanged | Unaffected |
 | A VM built from scratch (`bench get-app`) | anonymous clone | Needs the deploy key | **Owner step**, when it happens: [below](#a-vm-built-from-scratch) |
 | TEST rebuilt from prod's snapshots | carries prod's `frappe` home, so prod's deploy key | Works, but with prod's key | **Owner step** after each rebuild: [below](#test-rebuilt-from-prods-snapshots) |
@@ -57,7 +57,7 @@ breaks on the day of the flip.
   - the chain in `cloudbuild-deploy.yaml` on a VM without bench-run;
   - `deploy-sudo.md`'s private-repository "Get the files" fetch.
 - [ ] **TEST VM's fetch:** the same on TEST, with TEST's own key, not a copy of prod's.
-- [ ] **Prod pin, both reads:** this PR (v1.879.0) is on main. Once the approval gate is on, a
+- [ ] **Prod pin, both reads:** this PR (v1.880.0) is on main. Once the approval gate is on, a
   pinned prod deploy has passed (step 3).
 - [ ] **Automatic update's `main_tip`:** this PR is on main. A run whose log says "the build's
   COMMIT_SHA" never reads GitHub. One that says "main's tip, read from GitHub" has proved the
@@ -283,14 +283,14 @@ What CI uses, measured from the last two weeks of runs (to December 4):
 
 | | Busy week's rate | Two-week average |
 | --- | --- | --- |
-| Before v1.879.0, all on `ubuntu-latest` | about 10,650 minutes a month, **$64** | about 7,100, **$43** |
-| After v1.879.0 (small jobs on `ubuntu-slim`) | about **$47.50** (7,900 two-core equivalent) | about **$31** (5,200) |
+| Before v1.880.0, all on `ubuntu-latest` | about 10,650 minutes a month, **$64** | about 7,100, **$43** |
+| After v1.880.0 (small jobs on `ubuntu-slim`) | about **$47.50** (7,900 two-core equivalent) | about **$31** (5,200) |
 | On Team, after the $18 included | about $30 over | about $13 over |
 
 So Team costs about **$25 to $42 a month** all in, for this repository's CI. Set an Actions budget
 of $75 to $100 a month with alerts, so a busy month cannot stop CI.
 
-What v1.879.0 changed, and what it did not:
+What v1.880.0 changed, and what it did not:
 
 - **Moved to `ubuntu-slim`:** lint, eslint, undefined-names, version-sync, and the secret scan's PR
   range. Each takes a minute or two.

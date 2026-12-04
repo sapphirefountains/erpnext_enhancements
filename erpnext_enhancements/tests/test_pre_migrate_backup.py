@@ -135,7 +135,7 @@ PIN_REFUSAL = "a newer commit is on main; approve the newest waiting build inste
 #: `;` and `exit 3` are one `if` that either ends the remote shell, with nothing changed, or does
 #: nothing, so the tests below that look for a `;` or `||` letting a step run after a failure take
 #: it out first, and test_the_vm_checks_main_again_under_the_deploy_users_lock checks it in place.
-#: Since v1.879.0 the check reads GitHub with the read token the build container sends as the ssh
+#: Since v1.880.0 the check reads GitHub with the read token the build container sends as the ssh
 #: session's one line of standard input (the repository goes private): `read` takes it, git gets it
 #: as an extra header through GIT_CONFIG_* environment, never as an argument, and `unset` drops it
 #: before anything else runs. No line, a bad token or an unreadable GitHub is the same refusal.
@@ -395,7 +395,7 @@ class DeployYamlTests(unittest.TestCase):
 		self.assertEqual(line, "queueTtl: '604800s'")
 
 	def test_the_read_token_reaches_the_vm_on_standard_input_alone(self):
-		"""v1.879.0: the token goes as the ssh session's input, on prod builds only. It is never a
+		"""v1.880.0: the token goes as the ssh session's input, on prod builds only. It is never a
 		word of the ssh command line, which the build log and the VM's process list can show."""
 		self.assertIn(
 			"""{ if [ -n "$$PIN" ]; then printf '%s\\n' "$$GH_TOKEN"; fi; } | gcloud compute ssh deploy@"$$VM" \\\n""",
@@ -520,7 +520,7 @@ class DeployYamlTests(unittest.TestCase):
 
 
 #: A stand-in for git, in the build container and on the VM alike: `ls-remote` prints STUB_TIP as
-#: main's tip, or nothing (as when GitHub cannot be read) when it is blank. Since v1.879.0 it is also
+#: main's tip, or nothing (as when GitHub cannot be read) when it is blank. Since v1.880.0 it is also
 #: GitHub refusing a private repository: it answers only when the read token arrives as the extra
 #: header the deploy file builds, through GIT_CONFIG_* environment. Every call's arguments are logged.
 STUB_CONTAINER_GIT = r"""#!/bin/sh
@@ -601,7 +601,7 @@ class ProdPinTests(unittest.TestCase):
 	and sets _TARGET=prod; the VM fetches main, not a commit, so a prod build goes on only while its
 	own commit is the tip of main, and refuses before anything touches the VM otherwise. The check
 	runs here with `sh`, Cloud Build's substitutions given as variables and stand-ins for git, gcloud
-	and curl on PATH. Since v1.879.0 it reads main with a read token from the Cloud Build GitHub
+	and curl on PATH. Since v1.880.0 it reads main with a read token from the Cloud Build GitHub
 	connection, so it works once the repository is private."""
 
 	def setUp(self):
@@ -742,7 +742,7 @@ class ProdPinTests(unittest.TestCase):
 
 
 class VmPinTests(unittest.TestCase):
-	"""The VM's half of the prod pin, run for real (v1.879.0): the remote command's check exactly
+	"""The VM's half of the prod pin, run for real (v1.880.0): the remote command's check exactly
 	as the deploy user's shell receives it, under `sh` and `bash`, fed the read token on standard
 	input the way the build pipes it into `gcloud compute ssh`, with the stand-in git and the
 	argument-logging wrappers on PATH."""
@@ -2565,7 +2565,7 @@ state() { if flock -n "$1" true 2>/dev/null; then echo free; else echo held; fi;
 printf '%s %s [bench lock %s, deploy user lock %s]\n' \
 	"$name" "$*" "$(state "$STUB_RUN_LOCK")" "$(state "$STUB_OUTER_LOCK")" >> "$STUB_CALLS"
 # A prod build's check on the VM asks GitHub for main's tip: STUB_MAIN_TIP here, or nothing at all
-# (as when GitHub cannot be read) when that is blank. Since v1.879.0 the repository is private to
+# (as when GitHub cannot be read) when that is blank. Since v1.880.0 the repository is private to
 # it, too: no tip without the read token the build sent, as the header the deploy file builds.
 if [ "$name" = git ] && [ "$1" = ls-remote ] && [ -n "${STUB_MAIN_TIP:-}" ] &&
 	[ "${GIT_CONFIG_VALUE_0:-}" = "${STUB_AUTH:-}" ]; then
@@ -2729,7 +2729,7 @@ class DeployChainRunTests(_ScratchBench):
 		token = READ_TOKEN + "\n"
 		asked = [f"git ls-remote {APP_REPO_URL} refs/heads/main [bench lock free, deploy user lock held]"]
 		# Main moved; GitHub unreadable; GitHub refusing the token; and no token sent at all, where
-		# the check ends before it asks (v1.879.0).
+		# the check ends before it asks (v1.880.0).
 		for stdin, tip, auth, called in (
 			(token, OTHER_SHA, None, asked),
 			(token, "", None, asked),

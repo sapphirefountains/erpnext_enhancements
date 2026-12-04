@@ -272,7 +272,7 @@ Verified, and all of them expensive to rediscover:
   API call that works today fails on the day of the flip, in whatever deploy, job or runbook
   step holds it. The VMs fetch with a read-only deploy key each, set in the app checkout's own
   `.git/config`; the prod pin reads `main` with a read token from the Cloud Build GitHub
-  connection, passed through environment and standard input, never as an argument (v1.879.0).
+  connection, passed through environment and standard input, never as an argument (v1.880.0).
   Add a reader of this repository through one of those, never as a bare URL.
   Runbook: [`infra/docs/private-repo.md`](infra/docs/private-repo.md).
 

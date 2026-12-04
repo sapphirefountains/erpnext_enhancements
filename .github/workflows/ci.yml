@@ -65,7 +65,7 @@ concurrency:
 permissions:
   contents: read
 
-# Runners, and what they cost once the repository is private (v1.879.0). A public repository's
+# Runners, and what they cost once the repository is private (v1.880.0). A public repository's
 # Actions minutes are free; a private one's are billed past the plan's included amount
 # (infra/docs/private-repo.md has the figures and the owner's billing choice). The small jobs run on
 # `ubuntu-slim`, the one-vCPU runner billed at a third of the two-core one, which caps a job at
@@ -1075,6 +1075,14 @@ jobs:
       # and no typed text interpolated into the page without escaping.
       - name: Estimate editor and its pricing twin (node)
         run: node scripts/test_estimate_math.mjs
+      # The form head band (v1.879.0) on the Estimate, Schedule of Values and Pay Application: the
+      # three real form scripts are run with a deep-frozen doc and must never mark the form "Not
+      # Saved" (a dirty form blocks ERPNext's Create menu), each REQUIRED_BAND_LEVEL must equal the
+      # bundle's VERSION, the three stylesheets must read only --sf-* tokens with no shadow or literal
+      # color, and every token they read must resolve in both the light and the dark theme with the
+      # text and boundary pairs measured against WCAG contrast.
+      - name: Form head band and the estimating screens' design (node)
+        run: node scripts/test_form_band.mjs
       # The audit roster answers a DATE, not today. Every derived-status write in the
       # HR and Training modules goes through db_set(update_modified=False), which never
       # reaches save_version() -- so a stored status is a fact about TODAY and

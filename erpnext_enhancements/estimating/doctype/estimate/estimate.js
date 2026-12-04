@@ -12,6 +12,10 @@
 // script with an older bundle, so it asks first and draws a "reload" note rather than throwing.
 const REQUIRED_EDITOR_LEVEL = 1;
 
+// The form head band's API level (public/js/sf_form_band.bundle.js VERSION; scripts/test_form_band.mjs holds
+// them equal). An older bundle in a tab open across a deploy means no band, never an error: it is decoration.
+const REQUIRED_BAND_LEVEL = 1;
+
 const RATE_FIELDS = [
 	"labor_rate",
 	"tax_pct",
@@ -30,12 +34,17 @@ const RATE_FIELDS = [
 // assets.js: link.onerror resolves "for backward compatibility"), so during a deploy's asset rebuild, or in
 // a tab whose asset map is older than the build, the editor would draw with no styling at all. The bundle's
 // stylesheet sets --sf-est-css on .sf-est; a probe reads it back.
+// The editor's buttons and status chips are sf_kit's (v1.879.0), so sf_kit.bundle.css is probed too: a
+// .sf-btn is 44px tall only when that stylesheet is there.
 function stylesheet_loaded() {
 	const probe = document.createElement("div");
 	probe.className = "sf-est";
 	probe.style.display = "none";
+	probe.innerHTML = '<button type="button" class="sf-btn"></button>';
 	document.body.appendChild(probe);
-	const ok = getComputedStyle(probe).getPropertyValue("--sf-est-css").trim() === "1";
+	const ok =
+		getComputedStyle(probe).getPropertyValue("--sf-est-css").trim() === "1" &&
+		getComputedStyle(probe.firstChild).minHeight === "44px";
 	probe.remove();
 	return ok;
 }
@@ -46,7 +55,7 @@ function reload_note(frm, text) {
 }
 
 function with_editor(frm, fn) {
-	frappe.require(["estimate_editor.bundle.js", "estimate_editor.bundle.css"], () => {
+	frappe.require(["estimate_editor.bundle.js", "estimate_editor.bundle.css", "sf_kit.bundle.css"], () => {
 		const ed = window.sf_estimate_editor;
 		if (!ed || !(ed.version >= REQUIRED_EDITOR_LEVEL)) {
 			reload_note(frm, __("The estimate editor was updated. Reload this page to use it."));
@@ -57,6 +66,15 @@ function with_editor(frm, fn) {
 			return;
 		}
 		fn(ed);
+	});
+}
+
+// The navy head band over the form (public/js/sf_form_band.bundle.js): title, number, status and the Build
+// stripe. It reads frm.doc and writes only its own element, so the form never turns "Not Saved".
+function draw_band(frm) {
+	frappe.require(["sf_form_band.bundle.js", "sf_form_band.bundle.css", "sf_kit.bundle.css"], () => {
+		const band = window.sf_form_band;
+		if (band && band.version >= REQUIRED_BAND_LEVEL) band.mount(frm);
 	});
 }
 
@@ -78,6 +96,7 @@ frappe.ui.form.on("Estimate", {
 	},
 
 	refresh(frm) {
+		draw_band(frm);
 		with_editor(frm, (ed) => ed.mount(frm));
 		const editable = frm.doc.status !== "Superseded" && frm.perm[0] && frm.perm[0].write;
 		if (!frm.is_new() && editable) {

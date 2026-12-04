@@ -1,20 +1,26 @@
 /*
  * The pay application lines editor (public/js/estimating/pay_app_editor.js), after the v2 "PayApp2"
- * mockup. Loaded on top of estimate_editor.bundle.css: the cards, phase headers, rows, banner and sticky
- * action bar are the estimate editor's, so the two screens read as one family. This file only sets the
- * pay application's own row grid and the "past its scheduled value" highlight. Below 820px of the lines
- * column the rows turn into labelled cards (the shared container query), usable on a phone.
+ * mockup. Loaded on top of estimate_editor.bundle.css (and sf_kit.bundle.css): the cards, phase headers,
+ * rows, banner and sticky action bar are the estimate editor's, so the two screens read as one family, on
+ * the app design system's tokens since v1.879.0. This file only sets the pay application's own row grid
+ * and the "past its scheduled value" mark. Below 820px of the lines column the rows turn into labeled
+ * cards (the shared container query), usable on a phone.
  */
 .sf-est.sf-pay .row { grid-template-columns: minmax(170px, 2.6fr) 100px 76px 150px 100px; }
 .sf-est.sf-pay .row .q input { max-width: 72px; }
-.sf-est.sf-pay .row .q .btn-fill { margin-left: 4px; }
-.sf-est.sf-pay .row.over { background: color-mix(in srgb, var(--est-bad) 8%, transparent); }
-.sf-est.sf-pay .row.over .amt { color: var(--est-bad); font-weight: 700; }
-.sf-est.sf-pay .row .amt { font-weight: 600; }
+.sf-est.sf-pay .row .q .sf-btn { margin-left: var(--sf-space-5); }
+.sf-est.sf-pay .row .amt { color: var(--sf-text-strong); font-weight: var(--sf-weight-bold); }
+/* A line billed past its scheduled value: a danger bar at its start and a tint, with the banner above
+   saying how many in words. Never red text: --sf-danger is a fill, 2.8:1 on a dark-theme card. */
+.sf-est.sf-pay .row.over {
+	padding-left: var(--sf-space-10);
+	border-left: 4px solid var(--sf-danger);
+	background: color-mix(in srgb, var(--sf-danger) 10%, transparent);
+}
 
 @container (max-width: 820px) {
 	.sf-est.sf-pay .row { grid-template-columns: 1fr 1fr; }
 	.sf-est.sf-pay .row .q { grid-column: 1 / -1; }
 	.sf-est.sf-pay .row .q input { max-width: none; flex: 1 1 120px; }
-	.sf-est.sf-pay .row .q .btn-fill { min-height: 44px; padding: 0 12px; }
+	.sf-est.sf-pay .row .q .sf-btn { min-height: 44px; padding: 0 var(--sf-space-10); }
 }

@@ -75,7 +75,7 @@ resource "google_secret_manager_secret_iam_member" "upstream_auto_builder_deploy
 }
 
 # Also how upstream_auto.py main_tip reads main's tip once the repository is private: it asks this
-# connection for a read token (v1.879.0, infra/docs/private-repo.md).
+# connection for a read token (v1.880.0, infra/docs/private-repo.md).
 resource "google_cloudbuildv2_connection_iam_member" "upstream_auto_builder_read_token" {
   count    = local.upstream_auto_build_sa ? 1 : 0
   project  = module.project.project_id
