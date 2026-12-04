@@ -326,6 +326,10 @@ that commit:
 git ls-remote https://github.com/sapphirefountains/erpnext_enhancements.git refs/heads/main
 ```
 
+Once the repository is private this needs your own GitHub sign-in (Git asks for it, or uses the one
+it has saved); `gh api repos/sapphirefountains/erpnext_enhancements/commits/main --jq .sha` gives the
+same answer ([`docs/private-repo.md`](docs/private-repo.md)).
+
 A prod build deploys only while its own commit (`$COMMIT_SHA`) is still the tip of `main`. On a VM
 with bench-run 2 it then installs exactly that commit. On a VM still on bench-run 1 it installs what
 bench-run fetches, which is `main` after a wait of up to 900s for the bench's lock, and the check after
@@ -372,8 +376,9 @@ deploy approved. While it holds, the checks that need a person still come first 
 crash loop, sudo rules wider than allowed, a dirty tree, drift, an unreadable or unfinished update),
 and an approved Retry of an unfinished update still runs. The hold is read again before prod.
 The build's commit is its `$COMMIT_SHA`. If Cloud Build leaves that blank for the Pub/Sub trigger,
-the script reads `main`'s tip from GitHub instead (`main_tip()` in `upstream_auto.py`), and ends
-ATTENTION only if that read fails too. Each run logs the line `this build's commit of
+the script reads `main`'s tip from GitHub instead (`main_tip()` in `upstream_auto.py`, signed in
+with the Cloud Build connection's read token since v1.880.0, so it works once the repository is
+private), and ends ATTENTION only if that read fails too. Each run logs the line `this build's commit of
 erpnext_enhancements: <sha> (<where it came from>)`; **read it on the first scheduled run** to learn
 which path Cloud Build gives, and note it here.
 
@@ -425,7 +430,7 @@ The build's `timeout` (2100s) counts from `startTime`, which is after the approv
 does not eat into it.
 
 **When the repository goes private** (planned after Dec 9), three reads of `main` that this gate
-relies on are anonymous and will fail:
+relies on were anonymous and would fail:
 - `infra/cloudbuild-deploy.yaml`: the `git ls-remote https://github.com/...` in the build container
   (the first check) and the same read on the VM (the second check). Against a private repository
   both come back empty, so **every gated prod build refuses**: nothing breaks, but no prod deploy
@@ -433,9 +438,10 @@ relies on are anonymous and will fail:
 - `main_tip()` in `infra/upstream_auto.py`, read only when the automatic update's `$COMMIT_SHA` is
   blank. It would then end ATTENTION every night.
 
-All three must switch to an authenticated read before, or together with, the switch to private.
-That is the private-repository work's job (it carries its own PR); this section is here so the
-pin is not missed.
+All three read signed in since v1.880.0, with the Cloud Build GitHub connection's read token, and
+none falls back to an anonymous read. The VMs' own fetch needs a deploy key each, which is an
+owner step. Both are in [`docs/private-repo.md`](docs/private-repo.md), with the checklist to run
+before the switch.
 
 ### One-time: adding deploy SSH key to project metadata
 

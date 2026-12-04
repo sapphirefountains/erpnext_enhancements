@@ -23,6 +23,7 @@ Nothing else runs these files before a merge puts them in charge of production's
 Run: python -m unittest erpnext_enhancements.tests.test_upstream_auto -v
 """
 
+import base64
 import datetime as dt
 import importlib.util
 import json
@@ -35,6 +36,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import urllib.error
 from pathlib import Path
 
 from erpnext_enhancements.platform_updates import rules
@@ -594,6 +596,22 @@ def _policy(**overrides):
 #: the one prod runs (bench_update.sh state's app_commit, v1.877.0).
 APP_HEAD = "c" * 40
 OTHER_HEAD = "d" * 40
+# main_tip's credentials, all invented: the repository the trigger builds, the build's access token
+# and the connection's read token for it.
+TIP_REPOSITORY = "projects/p/locations/us-east1/connections/github/repositories/erpnext_enhancements"
+TIP_ACCESS = "tok-access-not-a-real-token-0003"
+TIP_READ = "tok-read-not-a-real-token-0004"
+
+
+def _tip_env():
+	"""The environment main_tip must hand git: the read token as a basic-auth header, and no prompt."""
+	basic = base64.b64encode(f"x-access-token:{TIP_READ}".encode()).decode()
+	return {
+		"GIT_TERMINAL_PROMPT": "0",
+		"GIT_CONFIG_COUNT": "1",
+		"GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+		"GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
+	}
 
 
 class FakeRunner:
@@ -637,8 +655,13 @@ class FakeRunner:
 			"build_start": "2026-12-01T09:44:50Z",
 			"watch": None,
 			"app_commit": APP_HEAD,
-			# What `git ls-remote <repo> refs/heads/main` answers: (exit code, output), or "raise".
+			# What `git ls-remote <repo> refs/heads/main` answers, signed in: (exit code, output), or
+			# "raise". Without the read token it answers as GitHub does for a private repository.
 			"ls_remote": (0, f"{APP_HEAD}\trefs/heads/main\n"),
+			# main_tip's steps before that: the trigger's repository, the access token, the read token.
+			"tip_repository": (0, TIP_REPOSITORY + "\n"),
+			"tip_access": (0, TIP_ACCESS + "\n"),
+			"tip_read": json.dumps({"token": TIP_READ, "expirationTime": "2026-12-01T10:44:50Z"}),
 		}
 		self.s.update(scenario)
 		self.ls_remotes = []
@@ -648,12 +671,19 @@ class FakeRunner:
 		self.order = []
 		self.status = {}
 
-	def run(self, args, *, timeout, stdin=None, echo=True):
-		if "ls-remote" in args:
+	def run(self, args, *, timeout, stdin=None, echo=True, env=None):
+		if args[:2] == ["git", "ls-remote"]:
 			self.ls_remotes.append(args)
 			if self.s["ls_remote"] == "raise":
 				raise OSError("git is not installed")
+			if env != _tip_env():
+				return 128, "remote: Repository not found.\nfatal: repository not found\n"
 			return self.s["ls_remote"]
+		if args[:4] == ["gcloud", "builds", "triggers", "describe"]:
+			self.test.assertEqual(args[4:7], ["app-upstream-auto", "--project=p", "--region=us-east1"])
+			return self.s["tip_repository"]
+		if args == ["gcloud", "auth", "print-access-token"]:
+			return self.s["tip_access"]
 		if args[:3] == ["gcloud", "builds", "list"]:
 			return 0, json.dumps(self.s["ongoing"] if "--ongoing" in args else self.s["recent"])
 		if args[:3] == ["gcloud", "builds", "describe"]:
@@ -788,6 +818,14 @@ class FakeRunner:
 	def http_get(self, url, *, accept):
 		return json.dumps(FRAPPE_API if "/frappe/releases" in url else ERPNEXT_API)
 
+	def http_post(self, url, *, bearer, body="{}"):
+		self.test.assertEqual(
+			(url, bearer, body), (u.READ_TOKEN_URL.format(repository=TIP_REPOSITORY), TIP_ACCESS, "{}")
+		)
+		if self.s["tip_read"] == "raise":
+			raise urllib.error.URLError("refused")
+		return self.s["tip_read"]
+
 
 class RunTests(unittest.TestCase):
 	def setUp(self):
@@ -873,6 +911,11 @@ class RunTests(unittest.TestCase):
 			("this build names no commit", {"commit": "main", **unreadable}),
 			("this build names no commit", {"commit": "", "ls_remote": "raise"}),
 			("this build names no commit", {"commit": "", "ls_remote": (0, "")}),
+			("this build names no commit", {"commit": "", "tip_read": "raise"}),
+			(
+				"this build names no commit",
+				{"commit": "", "tip_repository": (1, "ERROR: PERMISSION_DENIED\n")},
+			),
 			("prod does not report which commit", {"app_commit": None}),
 			("prod does not report which commit", {"app_commit": ""}),
 		):
@@ -887,10 +930,7 @@ class RunTests(unittest.TestCase):
 		written. A blank one must not stop every night's run: the script reads main's tip itself and
 		holds prod to that, and the log says which path it took."""
 		code, last, runner = self.go(commit="")
-		self.assertEqual(
-			runner.ls_remotes,
-			[["env", "GIT_TERMINAL_PROMPT=0", "git", "ls-remote", u.APP_REPO, "refs/heads/main"]],
-		)
+		self.assertEqual(runner.ls_remotes, [["git", "ls-remote", u.APP_REPO, "refs/heads/main"]])
 		self.assertEqual((code, runner.updates), (0, ["test-vm", "prod-vm"]))
 		self.assertTrue(last.startswith("UPSTREAM-AUTO: DONE"), last)
 		self.assertIn(
@@ -911,18 +951,48 @@ class RunTests(unittest.TestCase):
 			"this build's commit of erpnext_enhancements: ccccccc (the build's COMMIT_SHA)", runner.output
 		)
 
+	class TipAnswers:
+		"""Answers main_tip's four steps. `answers` overrides one by name: repository, access, read
+		(http_post's text) or ls_remote; "raise" makes that step raise. Records every call."""
+
+		def __init__(self, **answers):
+			self.answers = {
+				"repository": (0, f"WARNING: a gcloud notice\n{TIP_REPOSITORY}\n"),
+				"access": (0, f"WARNING: a gcloud notice\n{TIP_ACCESS}\n"),
+				"read": json.dumps({"token": TIP_READ, "expirationTime": "2026-12-01T10:44:50Z"}),
+				"ls_remote": (0, f"{APP_HEAD}\trefs/heads/main\n"),
+				**answers,
+			}
+			self.calls = []
+
+		def _answer(self, step):
+			if self.answers[step] == "raise":
+				raise OSError(f"{step} failed")
+			if isinstance(self.answers[step], BaseException):
+				raise self.answers[step]
+			return self.answers[step]
+
+		def run(self, args, **kw):
+			self.calls.append((args, kw))
+			if args[:4] == ["gcloud", "builds", "triggers", "describe"]:
+				return self._answer("repository")
+			if args == ["gcloud", "auth", "print-access-token"]:
+				return self._answer("access")
+			if args[:2] == ["git", "ls-remote"]:
+				return self._answer("ls_remote")
+			raise AssertionError(f"unexpected command: {args}")
+
+		def http_post(self, url, *, bearer, body="{}"):
+			self.calls.append(([url], {"bearer": bearer, "body": body}))
+			return self._answer("read")
+
+	def _tip(self, **answers):
+		"""(main_tip's answer, the runner); what main_tip told `say` is in runner.said."""
+		runner = self.TipAnswers(**answers)
+		runner.said = []
+		return u.main_tip(runner, project="p", region="us-east1", say=runner.said.append), runner
+
 	def test_main_tip_keeps_only_the_line_for_main(self):
-		class Answers:
-			def __init__(self, answer):
-				self.answer = answer
-				self.calls = []
-
-			def run(self, args, **kw):
-				self.calls.append((args, kw))
-				if self.answer == "raise":
-					raise OSError("no git")
-				return self.answer
-
 		tip = APP_HEAD.upper()
 		for answer, want in (
 			((0, f"{APP_HEAD}\trefs/heads/main\n"), APP_HEAD),
@@ -934,20 +1004,172 @@ class RunTests(unittest.TestCase):
 			("raise", ""),
 		):
 			with self.subTest(answer=answer):
-				runner = Answers(answer)
-				self.assertEqual(u.main_tip(runner), want)
-				args, kw = runner.calls[0]
+				got, runner = self._tip(ls_remote=answer)
+				self.assertEqual(got, want)
+				args, kw = runner.calls[-1]
+				self.assertEqual(args, ["git", "ls-remote", u.APP_REPO, "refs/heads/main"])
+				self.assertEqual((kw["timeout"], kw["echo"], kw["env"]), (60, False, _tip_env()))
+
+	def test_main_tip_signs_in_with_the_connections_read_token_and_shows_it_nowhere(self):
+		"""Once the repository is private an anonymous read fails, so main_tip asks the Cloud Build
+		connection for a read token for the repository its own trigger builds. Neither that token nor
+		the access token that pays for it may be an argument (any process on the box can read
+		those) or reach the build log."""
+		got, runner = self._tip()
+		self.assertEqual(got, APP_HEAD)
+		(describe, d_kw), (access, a_kw), (post, p_kw), (ls_remote, l_kw) = runner.calls
+		self.assertEqual(
+			describe,
+			[
+				"gcloud",
+				"builds",
+				"triggers",
+				"describe",
+				"app-upstream-auto",
+				"--project=p",
+				"--region=us-east1",
+				"--format=value(sourceToBuild.repository)",
+			],
+		)
+		self.assertEqual(access, ["gcloud", "auth", "print-access-token"])
+		self.assertEqual(
+			(post, p_kw),
+			(
+				[f"https://cloudbuild.googleapis.com/v2/{TIP_REPOSITORY}:accessReadToken"],
+				{"bearer": TIP_ACCESS, "body": "{}"},
+			),
+		)
+		self.assertEqual(l_kw["env"], _tip_env())
+		for args, kw in ((describe, d_kw), (access, a_kw), (ls_remote, l_kw)):
+			self.assertFalse(kw["echo"], args)
+			self.assertNotIn("stdin", kw)
+			for secret in (TIP_ACCESS, TIP_READ, _tip_env()["GIT_CONFIG_VALUE_0"].split()[-1]):
+				self.assertFalse(any(secret in a for a in args), (secret, args))
+
+	def test_main_tip_gives_up_at_any_failed_step_and_never_reads_anonymously(self):
+		"""Each refusal names its step in the build log (v1.880.0), with an exit code or an exception's
+		type: a broken token path is then found from the log, not guessed at."""
+		describe = (
+			"reading the repository the app-upstream-auto trigger builds (gcloud builds triggers describe)"
+		)
+		access = "asking gcloud for this build's access token (gcloud auth print-access-token)"
+		post = "asking the Cloud Build GitHub connection for a read token (accessReadToken)"
+		answer = "reading the read token out of the connection's answer"
+		forbidden = urllib.error.HTTPError(u.READ_TOKEN_URL, 403, "Forbidden", None, None)
+		cases = {
+			"trigger unreadable": (
+				{"repository": (1, "ERROR: (gcloud.builds.triggers.describe) PERMISSION_DENIED\n")},
+				f"{describe} exited 1",
+			),
+			"trigger names no repository": (
+				{"repository": (0, "\n")},
+				f"{describe} printed no repository of the Cloud Build GitHub connection",
+			),
+			"trigger names something else": (
+				{"repository": (0, "infra-repo\n")},
+				f"{describe} printed no repository of the Cloud Build GitHub connection",
+			),
+			"gcloud missing": ({"repository": "raise"}, f"{describe} raised OSError"),
+			"no access token": (
+				{"access": (1, "ERROR: (gcloud.auth.print-access-token) no credentials\n")},
+				f"{access} exited 1",
+			),
+			"access token with a space": (
+				{"access": (0, "not a token\n")},
+				f"{access} printed nothing shaped like a token",
+			),
+			"read token unreachable": ({"read": "raise"}, f"{post} raised OSError"),
+			"read token refused": ({"read": forbidden}, f"{post} raised HTTPError (HTTP 403)"),
+			"read token answer not JSON": ({"read": "<html>"}, f"{answer} raised JSONDecodeError"),
+			"read token answer without a token": (
+				{"read": json.dumps({"error": {"code": 403}})},
+				f"{answer} found no token of the expected shape in it",
+			),
+			"read token answer a list": (
+				{"read": json.dumps(["x"])},
+				f"{answer} found no token of the expected shape in it",
+			),
+			"read token with a quote": (
+				{"read": json.dumps({"token": 'a"b'})},
+				f"{answer} found no token of the expected shape in it",
+			),
+		}
+		for name, (answers, step) in cases.items():
+			with self.subTest(name):
+				got, runner = self._tip(**answers)
+				self.assertEqual(got, "")
+				self.assertFalse([c for c in runner.calls if c[0][:2] == ["git", "ls-remote"]], runner.calls)
+				self.assertEqual(runner.said, [f"main's tip could not be read from GitHub: {step}"])
+				for secret in (TIP_ACCESS, TIP_READ, 'a"b', "not a token", "PERMISSION_DENIED", "Forbidden"):
+					self.assertNotIn(secret, runner.said[0], name)
+		# GitHub itself refusing, or answering without main, is the last step's failure.
+		ls_remote = "reading main from GitHub with the read token (git ls-remote)"
+		for answer, why in (
+			((128, "remote: Repository not found.\nfatal: repository not found\n"), "exited 128"),
+			((0, f"{OTHER_HEAD}\trefs/heads/mainline\n"), "printed no line for refs/heads/main"),
+			("raise", "raised OSError"),
+		):
+			with self.subTest(ls_remote=answer):
+				got, runner = self._tip(ls_remote=answer)
+				self.assertEqual(got, "")
 				self.assertEqual(
-					args, ["env", "GIT_TERMINAL_PROMPT=0", "git", "ls-remote", u.APP_REPO, "refs/heads/main"]
+					runner.said, [f"main's tip could not be read from GitHub: {ls_remote} {why}"]
 				)
-				self.assertEqual((kw["timeout"], kw["echo"]), (60, False))
+		# Without a project and a region it cannot name the trigger, so it asks nothing at all.
+		for project, region in (("", "us-east1"), ("p", ""), ("", "")):
+			runner, said = self.TipAnswers(), []
+			self.assertEqual(u.main_tip(runner, project=project, region=region, say=said.append), "")
+			self.assertEqual(runner.calls, [])
+			self.assertEqual(
+				said,
+				[
+					"main's tip could not be read from GitHub: naming this build's trigger needs the project "
+					"and the region, and one is blank"
+				],
+			)
+		# Nobody to tell is no reason to fail.
+		self.assertEqual(u.main_tip(self.TipAnswers(read="raise"), project="p", region="us-east1"), "")
+
+	def test_a_tip_it_cannot_read_names_the_failed_step_in_the_runs_log(self):
+		code, last, runner = self.go(commit="", tip_read="raise")
+		self.assertTrue(last.startswith("UPSTREAM-AUTO: ATTENTION"), last)
+		self.assertIn(
+			"main's tip could not be read from GitHub: asking the Cloud Build GitHub connection for a read "
+			"token (accessReadToken) raised URLError",
+			runner.output,
+		)
+
+	def test_the_runner_hands_extra_environment_to_the_command_only(self):
+		code, out = u.Runner().run(
+			[
+				sys.executable,
+				"-c",
+				"import os; print(os.environ['UPSTREAM_AUTO_TEST_VALUE'], os.environ.get('PATH') is not None)",
+			],
+			timeout=60,
+			echo=False,
+			env={"UPSTREAM_AUTO_TEST_VALUE": "handed"},
+		)
+		self.assertEqual((code, out.split()), (0, ["handed", "True"]))
+		self.assertNotIn("UPSTREAM_AUTO_TEST_VALUE", os.environ)
 
 	def test_the_repository_is_read_in_one_place(self):
-		"""Once the repository is private, a read with credentials replaces main_tip and nothing else."""
+		"""main_tip is the only reader of this repository in the file, and it reads signed in."""
 		text = (REPO_ROOT / "infra" / "upstream_auto.py").read_text(encoding="utf-8")
 		self.assertEqual(text.count("APP_REPO"), 2)  # the constant and main_tip's read
 		self.assertEqual(text.count('"ls-remote"'), 1)
+		self.assertEqual(text.count("sapphirefountains/erpnext_enhancements"), 1)
+		self.assertEqual(text.count('"GIT_CONFIG_VALUE_0"'), 1)
 		self.assertEqual(u.APP_REPO, "https://github.com/sapphirefountains/erpnext_enhancements.git")
+		self.assertEqual(
+			u.READ_TOKEN_URL, "https://cloudbuild.googleapis.com/v2/{repository}:accessReadToken"
+		)
+		self.assertEqual(u.UPSTREAM_TRIGGER, "app-upstream-auto")
+		# The trigger it asks about is the one cloudbuild-upstream-auto.yaml runs under.
+		self.assertIn(
+			'name            = "app-upstream-auto"',
+			(REPO_ROOT / "infra" / "upstream_schedule.tf").read_text(encoding="utf-8"),
+		)
 
 	def test_what_needs_a_person_still_alerts_while_prod_is_behind_main(self):
 		"""The hold is SKIPPED, which sends no alert, and prod can be behind main for days while a

@@ -65,6 +65,17 @@ concurrency:
 permissions:
   contents: read
 
+# Runners, and what they cost once the repository is private (v1.880.0). A public repository's
+# Actions minutes are free; a private one's are billed past the plan's included amount
+# (infra/docs/private-repo.md has the figures and the owner's billing choice). The small jobs run on
+# `ubuntu-slim`, the one-vCPU runner billed at a third of the two-core one, which caps a job at
+# 15 minutes: lint, eslint, undefined-names and version-sync each finish in a minute or less, and
+# the secret scan's PR range in two to three (125 to 189 seconds on v1.880.0's own runs: about a
+# minute of scanning, the rest the full-history checkout and Python's setup). Two jobs stay on
+# `ubuntu-latest` because the cap would cancel them:
+# the unit tests (6.5-7.5 minutes of steps and GitHub's closing lag, timeout 20) and the secret
+# scan's full walk on main and nightly (17 minutes after a rule change, timeout 60). The concurrency
+# rules above are unchanged: cancel superseded PR runs, never a run on main.
 jobs:
   # ---------------------------------------------------------------------------
   # Lint — advisory, but much closer to a gate than it was.
@@ -104,7 +115,7 @@ jobs:
   lint:
     name: Lint (ruff, advisory)
     if: github.event_name != 'schedule' # the nightly run is for secret-scan alone
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -139,7 +150,7 @@ jobs:
   eslint:
     name: Lint JS (eslint, errors are a gate)
     if: github.event_name != 'schedule' # the nightly run is for secret-scan alone
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
@@ -178,7 +189,7 @@ jobs:
   undefined-names:
     name: No undefined names (F821)
     if: github.event_name != 'schedule' # the nightly run is for secret-scan alone
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -5623,7 +5634,7 @@ jobs:
   version-sync:
     name: Version sync (__init__.py == package.json)
     if: github.event_name != 'schedule' # the nightly run is for secret-scan alone
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v5
       - name: Compare versions
@@ -5728,7 +5739,10 @@ jobs:
   # ---------------------------------------------------------------------------
   secret-scan:
     name: ${{ github.event_name == 'pull_request' && 'No committed secrets (PR range)' || 'No committed secrets (full history)' }}
-    runs-on: ubuntu-latest
+    # The PR range job takes two to three minutes on ubuntu-slim (125 to 189 seconds on v1.880.0's
+    # runs), well inside that runner's 15-minute cap; the full walk does not fit it. The 60 minutes
+    # below are for the full walk alone: on ubuntu-slim the runner's own cap ends a job first.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-slim' || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
