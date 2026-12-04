@@ -1045,18 +1045,32 @@ class StartupNginxBlockTests(unittest.TestCase):
 		self.assertNotIn("systemctl reload nginx", calls)
 
 
+def _after_the_restart(joined, is_deploy):
+	"""What the remote command does after `sudo systemctl restart frappe-bench`. On the deploy that
+	is first a prod build's check of the commit it deployed (v1.877.0; POST_CHECK in
+	tests/test_pre_migrate_backup.py runs it), one `if` that does nothing on TEST; then, on both
+	files, only the command that closes the deploy user's lock."""
+	after = joined.split("sudo systemctl restart frappe-bench && ", 1)[1]
+	if is_deploy:
+		assert after.startswith("if [ -n '$$PIN' ]; then "), after[:80]
+		after = after[after.index(" fi; fi && ") + len(" fi; fi && ") :]
+	return after
+
+
 class DeployTests(unittest.TestCase):
 	def test_the_deploy_restarts_the_umbrella_by_name(self):
 		# Renaming frappe-bench.service would break every deploy: the yaml restarts it by
 		# name, and that exact command is the deploy user's one sudo rule as root (beside
 		# bench-run as frappe, infra/configs/deploy_sudo/sudoers; tests/test_deploy_sudo.py).
-		# The restart is followed only by the command that closes the deploy user's lock: a shell
-		# runs its last command in its own place, so the restart must not be the last, or the
-		# lock would be let go before it ran (tests/test_pre_migrate_backup.py runs the chain).
+		# The restart is followed only by the command that closes the deploy user's lock (on the
+		# deploy, after a prod build's check of the commit it deployed): a shell runs its last
+		# command in its own place, so the restart must not be the last, or the lock would be let
+		# go before it ran (tests/test_pre_migrate_backup.py runs the chain).
 		for yaml in (DEPLOY_YAML, UPSTREAM_YAML):
 			text = yaml.read_text(encoding="utf-8")
 			joined = " ".join(text.replace("\\\n", " ").split())
-			self.assertIn('sudo systemctl restart frappe-bench && exec 9>&-"', joined, yaml.name)
+			self.assertIn("sudo systemctl restart frappe-bench && ", joined, yaml.name)
+			self.assertTrue(_after_the_restart(joined, yaml == DEPLOY_YAML).startswith('exec 9>&-"'), yaml.name)
 			self.assertEqual(text.count("sudo systemctl "), 1, yaml.name)
 		self.assertIn(
 			'default     = "/usr/bin/systemctl restart frappe-bench"',

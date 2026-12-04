@@ -347,10 +347,12 @@ module "cloud_build_connection" {
           tags = ["app", "deploy", "test"]
         }
 
-        # _TARGET = "prod" turns on infra/cloudbuild-deploy.yaml's pin: the build installs
-        # exactly the commit it was started for ($COMMIT_SHA), and refuses before it touches the
-        # VM when main has moved past that commit. Without it, approving an older waiting build
-        # would install whatever main is by then, which nobody checked on TEST.
+        # _TARGET = "prod" turns on infra/cloudbuild-deploy.yaml's pin: the build deploys only
+        # the commit it was started for ($COMMIT_SHA), refuses before it touches the VM when main
+        # has moved past that commit, and fails loudly after the restart if prod still ended up on
+        # another (bench-run fetches main, not a commit). Without it, approving an older waiting
+        # build would install whatever main is by then, which nobody checked on TEST. Apply this
+        # only once main's deploy file has the pin (infra/WORKFLOW.md, "Approving a prod deploy").
         "app-deploy-prod" = {
           description       = "Deploy erpnext_enhancements app to production VM (waits for approval)"
           disabled          = false

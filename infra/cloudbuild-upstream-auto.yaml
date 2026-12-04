@@ -28,6 +28,8 @@ steps:
     env:
       - 'PROJECT_ID=$PROJECT_ID'
       - 'BUILD_ID=$BUILD_ID'
+      # The commit this build checked out (main's tip), which upstream_auto.py holds prod to (v1.877.0).
+      - 'COMMIT=$COMMIT_SHA'
       - 'REGION=$LOCATION'
       - 'PROD_VM=$_PROD_VM_NAME'
       - 'PROD_ZONE=$_PROD_VM_ZONE'

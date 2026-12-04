@@ -15,7 +15,11 @@ command infra/cloudbuild-upstream.yaml uses. What this file adds is the choosing
    - an earlier run is left Failed (SKIPPED) or Running (ATTENTION: only a killed build leaves one);
    - an app has changes to tracked files (ATTENTION: `upstream` would refuse);
    - prod's code and database disagree, from an update that switched the code and did not finish its
-     migrate (ATTENTION). Retry on that record runs `upstream` again with the same tags.
+     migrate (ATTENTION). Retry on that record runs `upstream` again with the same tags;
+   - prod does not run this app's commit that the build checked out, main's tip (SKIPPED). Since
+     v1.877.0 a merge reaches prod only once its app-deploy-prod build is approved, and the
+     pre-flight below reads main's fixtures and hooks, not prod's. Either commit unreadable is
+     ATTENTION.
    A gate that cannot be read counts as closed.
 2. **The pair.** The newest published v16 release of each app (from GitHub's releases, never a
    prerelease or a draft) that is at least `soak_days` old, not above a pin, and never lower than
@@ -90,6 +94,7 @@ APPS = ("frappe", "erpnext")
 TAG_RE = re.compile(r"^v16\.(\d+)\.(\d+)$")
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 MARKER = "UPSTREAM-AUTO-JSON "
+COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 #: How long after another build finishes this one stays away.
 DEPLOY_GAP_MINUTES = 30
 #: The remote update's own budget: 2400 s for the update and its backup plus one 900 s lock wait,
@@ -888,6 +893,9 @@ class Config:
 	test_zone: str
 	ssh_key: str
 	dry_run: bool
+	#: The commit of this repository the build runs ($COMMIT_SHA): the fixtures and hooks.py the
+	#: pre-flight reads (customizations()). Prod must run the same commit (_prod_lags_main).
+	commit: str = ""
 
 	@classmethod
 	def from_env(cls, env=os.environ) -> Config:
@@ -906,6 +914,7 @@ class Config:
 			test_zone=env.get("TEST_ZONE", ""),
 			ssh_key=env["SSH_KEY_FILE"],
 			dry_run=(env.get("DRY_RUN", "").strip().lower() == "true"),
+			commit=env.get("COMMIT", "").strip().lower(),
 		)
 
 
@@ -1220,6 +1229,12 @@ class Orchestrator:
 		busy = self._busy(prod)
 		if busy and not cfg.dry_run:
 			raise skipped(busy)
+		lag = self._prod_lags_main(prod)
+		if lag:
+			kind, why = lag
+			if not cfg.dry_run:
+				raise Outcome(kind, why)
+			notes.append(f"Prod: {why}.")
 		unit_problem = self._units(prod)
 		if unit_problem:
 			kind, why = unit_problem
@@ -1705,6 +1720,37 @@ class Orchestrator:
 			return f"{state['bench']['busy']} on prod"
 		if state["site"].get("offsite_backup_running"):
 			return "the offsite backup is running"
+		return None
+
+	def _prod_lags_main(self, state: dict) -> tuple[str, str] | None:
+		"""(kind, why) when prod does not run the commit of this app that this build checked out.
+
+		The pre-flight judges a release against this checkout's fixtures and hooks.py, which is main's
+		tip. Since v1.877.0 a merge reaches prod only once someone approves its app-deploy-prod build,
+		so prod can be behind main for hours, and a report about main's customizations would then not
+		be a report about prod's. That is the normal state while a deploy waits, so it is SKIPPED; a
+		commit that cannot be read on either side is ATTENTION, since nothing can then be judged."""
+		want = self.config.commit
+		have = str(state["bench"].get("app_commit") or "")
+		if not COMMIT_RE.match(want):
+			return (
+				"ATTENTION",
+				"this build names no commit of erpnext_enhancements (COMMIT is blank), so it cannot tell "
+				"whether prod runs the code its pre-flight reads",
+			)
+		if not COMMIT_RE.match(have):
+			return (
+				"ATTENTION",
+				"prod does not report which commit of erpnext_enhancements it runs (its bench_update.sh "
+				"predates v1.877.0, or the checkout cannot be read), so the pre-flight cannot be matched to it",
+			)
+		if have != want:
+			return (
+				"SKIPPED",
+				f"prod runs erpnext_enhancements {have[:7]} and main is at {want[:7]}: a merged change is "
+				"waiting for its prod approval (infra/WORKFLOW.md, \"Approving a prod deploy\"). The "
+				"pre-flight reads main's fixtures and hooks, so nothing installs until prod runs main's tip",
+			)
 		return None
 
 	@staticmethod
