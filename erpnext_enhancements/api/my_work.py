@@ -685,7 +685,7 @@ def _task_to_complete(doc):
 	or its Task is gone or already finished (Completed, Canceled, Invoiced, Template). When the
 	Task depends on another that is not Completed or Cancelled, ERPNext's ``validate_status``
 	refuses to complete it; that is checked here first, so the person is told which Task is in
-	the way and nothing has changed (Nik, 2026-10-20: refuse the Done rather than close the
+	the way and nothing has changed (the operations manager, 2026-10-20: refuse the Done rather than close the
 	assignment and leave the Task open). 59 of the 179 open Task assignments were in that state.
 	"""
 	if not assignments.done_completes_task(doc.reference_type, getattr(doc, "custom_repeat", None)):
@@ -1129,8 +1129,8 @@ def todo_queue_comment(doc, method=None):
 
 	Frappe's ``ToDo.validate`` words a new assignment "{assigner} assigned {assignee}: ...", and with
 	nobody assigned ``get_fullname(None)`` falls back to the session user, so a team queue item read
-	"Nik assigned Nik: ...". ``before_save`` runs after the controller's ``validate`` and before its
-	``on_update`` writes the comment, so the text is replaced here: "Nik put this in the Sales queue:
+	"the operations manager assigned the operations manager: ...". ``before_save`` runs after the controller's ``validate`` and before its
+	``on_update`` writes the comment, so the text is replaced here: "the operations manager put this in the Sales queue:
 	...", and "Ann took this from the Sales queue" when someone claims it. Never raises.
 	"""
 	try:

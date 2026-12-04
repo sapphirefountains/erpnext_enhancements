@@ -3,7 +3,7 @@
 TEST is a copy of production's disks, personal data included, behind the shared state's
 `spot-glb` load balancer. `spot_lb_iap_enabled` puts Identity-Aware Proxy (Google sign-in) on
 that load balancer's backend service so the sign-in page is not public. Nothing runs this
-Terraform before Nik applies it from his PC, and the same module call builds production's load
+Terraform before the operations manager applies it from his PC, and the same module call builds production's load
 balancer, so these hold the shape of the change in place:
 
 * IAP is attached by load balancer name AND backend key, never to production-glb's backend, and

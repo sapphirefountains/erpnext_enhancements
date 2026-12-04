@@ -89,7 +89,7 @@ Print reads the stored form too: `print_style.format_phone` uses `phone_display`
 
 Trimmed, a leading `mailto:` dropped, lowercased: `Sales@SapphireFountains.COM` →
 `sales@sapphirefountains.com`. Reported rather than guessed: two addresses in one field
-(`a@b.com; c@d.com`), a display-name form (`Nik Bradshaw <nik@example.com>`), and anything that
+(`a@b.com; c@d.com`), a display-name form (`Noah Brandt <noah@example.com>`), and anything that
 is not `something@domain.tld`.
 
 ## Websites
@@ -167,7 +167,7 @@ link to their parent document.
 3. **P2-C:** the one-time cleanup, run only after the product owner has read the preview and
    approved it, with the same rules and the same exclusions — below. Approved 2026-10-13
    (TASK-2026-02751), no exceptions.
-4. **The fields are not typed `Phone`, `Email` or `URL`** (Nik, 2026-10-13, replacing the plan's
+4. **The fields are not typed `Phone`, `Email` or `URL`** (the operations manager, 2026-10-13, replacing the plan's
    last step). Frappe v16 validates a typed Data field on **every save**, so a typed field turns a
    bad value from the QuickBooks sync or a web form into a hard error — and freezes every record
    already holding one, as a website field once froze 408 records. Instead the Desk shows a **soft

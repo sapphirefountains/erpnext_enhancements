@@ -3,7 +3,7 @@
  * Attachment preview arrows (global_enhancements/attachment_preview_nav.js, v1.780.0), executed
  * against a stubbed frappe, jQuery, DOM, router and browser history rather than grepped.
  *
- * Nik, 2026-11-03: Previous / Next arrows and a "3 of 12" counter in the form sidebar's attachment
+ * The operations manager, 2026-11-03: Previous / Next arrows and a "3 of 12" counter in the form sidebar's attachment
  * preview, every file in the sidebar's order, wrapping at the ends, and Left / Right keys while the
  * pane is open. Every rule below fails silently in production -- a wrong row, a counter off by one,
  * a key that types into a field, arrow keys hijacked on a list after leaving the form:

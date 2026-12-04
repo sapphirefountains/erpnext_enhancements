@@ -223,7 +223,7 @@ vm.runInContext(code + "\nthis.MaintenancePlanner = MaintenancePlanner;", ctx);
 
 const make = () => {
 	const p = Object.create(ctx.MaintenancePlanner.prototype);
-	p.tech_names = { austin: "Austin Lee", korben: "Korben Fox", jesse: "Jesse Day<b>", daniel: "Daniel Poe" };
+	p.tech_names = { avery: "Avery Lee", kurt: "Kurt Fox", jett: "Jett Day<b>", devin: "Devin Poe" };
 	p.tech_by_user = {};
 	p.modified = {};
 	p.by_key = {};
@@ -248,10 +248,10 @@ const visit = (extra) =>
 			name: "V1",
 			site: "Hotel",
 			date: "2026-10-12",
-			technician: "austin",
+			technician: "avery",
 			crew: [
-				{ user: "korben", name: "Korben Fox", hours: null },
-				{ user: "jesse", name: "Jesse Day", hours: 3 },
+				{ user: "kurt", name: "Kurt Fox", hours: null },
+				{ user: "jett", name: "Jett Day", hours: 3 },
 			],
 			planned_hours: null,
 			full_day: 0,
@@ -271,11 +271,11 @@ out.badges = p.people_badges(v, false);
 out.solo_badges = p.people_badges(visit({ crew: [] }), false);
 out.row_solo = p.people_badges(visit({ crew: [] }), true);
 out.row_multi = p.people_badges(v, true);
-out.markup = p.card_row_html(v, "korben");
+out.markup = p.card_row_html(v, "kurt");
 out.markup_plain = p.card_html(v);
 out.visible_helper = (() => {
 	const q = make();
-	q.technician = "jesse";
+	q.technician = "jett";
 	return q.visible(v);
 })();
 
@@ -286,12 +286,12 @@ const onto = (card) => {
 	q.by_key = { [card.key]: card };
 	return (user) => q.plan_drop(chip(user), { key: card.key });
 };
-out.chip_adds = onto(v)("daniel");
-out.chip_already_crew = onto(v)("korben");
-out.chip_already_lead = onto(v)("austin");
-out.chip_unassigned = onto(visit({ technician: "", crew: [] }))("daniel");
-out.chip_projected = onto(visit({ kind: "projected" }))("daniel");
-out.chip_started = onto(visit({ movable: false }))("daniel");
+out.chip_adds = onto(v)("devin");
+out.chip_already_crew = onto(v)("kurt");
+out.chip_already_lead = onto(v)("avery");
+out.chip_unassigned = onto(visit({ technician: "", crew: [] }))("devin");
+out.chip_projected = onto(visit({ kind: "projected" }))("devin");
+out.chip_started = onto(visit({ movable: false }))("devin");
 
 // ---- visit drags in the crew view
 const drag = (card, from_user, target) => {
@@ -299,14 +299,14 @@ const drag = (card, from_user, target) => {
 	return q.plan_drop({ kind: "card", card, from_user }, target);
 };
 const cell = (user, date) => ({ row: true, user, date: date || "2026-10-12" });
-out.lead_to_row = drag(v, "austin", cell("daniel"));
-out.helper_to_row = drag(v, "jesse", cell("daniel"));
-out.helper_to_lead_row = drag(v, "jesse", cell("austin"));
-out.helper_to_crew_row = drag(v, "jesse", cell("korben"));
-out.helper_to_unassigned = drag(v, "jesse", cell(""));
-out.helper_new_day = drag(v, "jesse", cell("jesse", "2026-10-14"));
-out.helper_row_and_day = drag(v, "jesse", cell("daniel", "2026-10-14"));
-out.helper_projected = drag(visit({ kind: "projected" }), "jesse", cell("daniel"));
+out.lead_to_row = drag(v, "avery", cell("devin"));
+out.helper_to_row = drag(v, "jett", cell("devin"));
+out.helper_to_lead_row = drag(v, "jett", cell("avery"));
+out.helper_to_crew_row = drag(v, "jett", cell("kurt"));
+out.helper_to_unassigned = drag(v, "jett", cell(""));
+out.helper_new_day = drag(v, "jett", cell("jett", "2026-10-14"));
+out.helper_row_and_day = drag(v, "jett", cell("devin", "2026-10-14"));
+out.helper_projected = drag(visit({ kind: "projected" }), "jett", cell("devin"));
 out.calendar_move = drag(v, null, { date: "2026-10-14" });
 out.past = drag(v, null, { date: "2026-10-01" });
 
@@ -315,7 +315,7 @@ out.past = drag(v, null, { date: "2026-10-01" });
 	const q = make();
 	const card = visit();
 	q.by_key = { V1: card };
-	q.save_move(card, { crew: [{ user: "korben", hours: null }], full_day: true, planned_hours: 4 }, q.snapshot_of(card));
+	q.save_move(card, { crew: [{ user: "kurt", hours: null }], full_day: true, planned_hours: 4 }, q.snapshot_of(card));
 	out.save_args = q.sent[0].args;
 	out.save_snapshot = q.sent[0].opts.snapshot;
 })();
@@ -324,7 +324,7 @@ out.past = drag(v, null, { date: "2026-10-01" });
 	const card = visit();
 	q.by_key = { V1: card };
 	q.modified.V1 = "m9";
-	q.add_to_crew(card, "daniel");
+	q.add_to_crew(card, "devin");
 	out.add_sent = q.sent[0];
 	out.add_optimistic = card.crew.map((m) => m.user);
 })();
@@ -332,7 +332,7 @@ out.past = drag(v, null, { date: "2026-10-01" });
 	const q = make();
 	const card = visit();
 	q.by_key = { V1: card };
-	return q.apply(card, { technician: "daniel", from_user: "jesse" }).then(() => {
+	return q.apply(card, { technician: "devin", from_user: "jett" }).then(() => {
 		out.swap_args = q.sent[0].args;
 		out.swap_optimistic = card.crew.map((m) => m.user);
 		out.swap_lead = card.technician;
@@ -342,7 +342,7 @@ out.past = drag(v, null, { date: "2026-10-01" });
 	const q = make();
 	const card = visit();
 	q.by_key = { V1: card };
-	q.apply(card, { technician: "jesse" });
+	q.apply(card, { technician: "jett" });
 	out.handover_crew = card.crew.map((m) => m.user);
 	out.handover_lead = card.technician;
 })();
@@ -351,14 +351,14 @@ out.past = drag(v, null, { date: "2026-10-01" });
 (() => {
 	const q = make();
 	const was = visit();
-	q.by_key = { V1: visit({ crew: [{ user: "korben", hours: null }], planned_hours: 6, full_day: 1 }) };
+	q.by_key = { V1: visit({ crew: [{ user: "kurt", hours: null }], planned_hours: 6, full_day: 1 }) };
 	q.modified.V1 = "m2";
 	q.undo_stack.push({
 		kind: "visit",
 		site: "Hotel",
 		record: "V1",
 		date: "2026-10-12",
-		technician: "austin",
+		technician: "avery",
 		crew: q.crew_rows(was),
 		planned_hours: 0,
 		full_day: 0,
@@ -376,7 +376,7 @@ out.past = drag(v, null, { date: "2026-10-01" });
 		site: "Hotel",
 		record: "V1",
 		date: "2026-10-12",
-		technician: "austin",
+		technician: "avery",
 		crew: q.crew_rows(same),
 		planned_hours: 0,
 		full_day: 0,
@@ -407,8 +407,8 @@ class TestCrewsPageBehavior(unittest.TestCase):
 
 	def test_everyone_on_a_visit_is_shown_with_the_lead_first(self):
 		out = self.out
-		self.assertEqual(out["people"], ["austin", "korben", "jesse"])
-		self.assertEqual(out["rows"], [{"user": "korben", "hours": None}, {"user": "jesse", "hours": 3}])
+		self.assertEqual(out["people"], ["avery", "kurt", "jett"])
+		self.assertEqual(out["rows"], [{"user": "kurt", "hours": None}, {"user": "jett", "hours": 3}])
 		badges = re.findall(r'<span class="mp-tech([^"]*)"[^>]*>([^<]*)</span>', out["badges"])
 		self.assertEqual([initials for _, initials in badges], ["AL", "KF", "JD"])
 		# Only the lead is ringed, and only when there is a crew.
@@ -422,16 +422,16 @@ class TestCrewsPageBehavior(unittest.TestCase):
 	def test_names_are_escaped_and_a_row_card_knows_its_row(self):
 		out = self.out
 		self.assertNotIn("<b>", out["markup"])
-		self.assertIn('data-row-user="korben"', out["markup"])
+		self.assertIn('data-row-user="kurt"', out["markup"])
 		self.assertNotIn("data-row-user", out["markup_plain"])
-		self.assertIn("Crew: Austin Lee, Korben Fox, Jesse Day&lt;b&gt;", out["markup"])
+		self.assertIn("Crew: Avery Lee, Kurt Fox, Jett Day&lt;b&gt;", out["markup"])
 
 	def test_the_technician_filter_finds_a_helpers_visits(self):
 		self.assertTrue(self.out["visible_helper"])
 
 	def test_a_chip_dropped_on_a_visit_joins_its_crew(self):
 		out = self.out
-		self.assertEqual(out["chip_adds"], {"card": out["chip_adds"]["card"], "add_crew": "daniel"})
+		self.assertEqual(out["chip_adds"], {"card": out["chip_adds"]["card"], "add_crew": "devin"})
 		self.assertNotIn("change", out["chip_adds"])
 		self.assertIn("refuse", out["chip_already_crew"])
 		self.assertIn("refuse", out["chip_already_lead"])
@@ -439,7 +439,7 @@ class TestCrewsPageBehavior(unittest.TestCase):
 
 	def test_a_chip_dropped_on_a_visit_with_nobody_becomes_its_technician(self):
 		plan = self.out["chip_unassigned"]
-		self.assertEqual(plan["change"], {"technician": "daniel"})
+		self.assertEqual(plan["change"], {"technician": "devin"})
 		self.assertNotIn("add_crew", plan)
 
 	def test_a_projected_or_started_visit_refuses_a_chip(self):
@@ -450,14 +450,14 @@ class TestCrewsPageBehavior(unittest.TestCase):
 
 	def test_the_lead_chip_hands_the_visit_over(self):
 		plan = self.out["lead_to_row"]
-		self.assertEqual(plan["change"], {"technician": "daniel"})
+		self.assertEqual(plan["change"], {"technician": "devin"})
 
 	def test_a_helpers_chip_moves_only_that_helper(self):
 		out = self.out
-		self.assertEqual(out["helper_to_row"]["change"], {"technician": "daniel", "from_user": "jesse"})
+		self.assertEqual(out["helper_to_row"]["change"], {"technician": "devin", "from_user": "jett"})
 		self.assertEqual(
 			out["helper_row_and_day"]["change"],
-			{"date": "2026-10-14", "technician": "daniel", "from_user": "jesse"},
+			{"date": "2026-10-14", "technician": "devin", "from_user": "jett"},
 		)
 		# Staying in their own row, a helper's chip just moves the visit's day.
 		self.assertEqual(out["helper_new_day"]["change"], {"date": "2026-10-14"})
@@ -474,39 +474,39 @@ class TestCrewsPageBehavior(unittest.TestCase):
 	def test_a_crew_edit_sends_only_what_the_dialog_changed(self):
 		args = self.out["save_args"]
 		self.assertEqual(args["record"], "V1")
-		self.assertEqual(json.loads(args["crew"]), [{"user": "korben", "hours": None}])
+		self.assertEqual(json.loads(args["crew"]), [{"user": "kurt", "hours": None}])
 		self.assertEqual(args["full_day"], 1)
 		self.assertEqual(args["planned_hours"], 4)
 		self.assertNotIn("technician", args)
 		self.assertNotIn("date", args)
 		snap = self.out["save_snapshot"]
-		self.assertEqual(snap["crew"], [{"user": "korben", "hours": None}, {"user": "jesse", "hours": 3}])
+		self.assertEqual(snap["crew"], [{"user": "kurt", "hours": None}, {"user": "jett", "hours": 3}])
 		self.assertEqual((snap["planned_hours"], snap["full_day"]), (0, 0))
 
 	def test_add_crew_sends_the_record_the_user_and_the_stamp(self):
 		sent = self.out["add_sent"]
 		self.assertEqual(sent["method"], "add_crew")
-		self.assertEqual(sent["args"], {"record": "V1", "user": "daniel", "modified": "m9"})
+		self.assertEqual(sent["args"], {"record": "V1", "user": "devin", "modified": "m9"})
 		self.assertEqual(sent["opts"]["noun"], "visit")
-		self.assertEqual([row["user"] for row in sent["opts"]["snapshot"]["crew"]], ["korben", "jesse"])
-		self.assertEqual(self.out["add_optimistic"], ["korben", "jesse", "daniel"])
+		self.assertEqual([row["user"] for row in sent["opts"]["snapshot"]["crew"]], ["kurt", "jett"])
+		self.assertEqual(self.out["add_optimistic"], ["kurt", "jett", "devin"])
 
 	def test_a_helper_swap_sends_from_user_and_keeps_the_rest(self):
 		out = self.out
 		args = out["swap_args"]
-		self.assertEqual((args["technician"], args["from_user"]), ("daniel", "jesse"))
-		self.assertEqual(out["swap_lead"], "austin")
-		self.assertEqual(out["swap_optimistic"], ["korben", "daniel"])
+		self.assertEqual((args["technician"], args["from_user"]), ("devin", "jett"))
+		self.assertEqual(out["swap_lead"], "avery")
+		self.assertEqual(out["swap_optimistic"], ["kurt", "devin"])
 
 	def test_handing_the_visit_to_a_crew_member_does_not_list_them_twice(self):
-		self.assertEqual(self.out["handover_lead"], "jesse")
-		self.assertEqual(self.out["handover_crew"], ["korben"])
+		self.assertEqual(self.out["handover_lead"], "jett")
+		self.assertEqual(self.out["handover_crew"], ["kurt"])
 
 	def test_undo_sends_the_old_crew_hours_and_full_day_back(self):
 		args = self.out["undo_args"]
 		self.assertEqual(args["record"], "V1")
-		self.assertEqual(args["technician"], "austin")
-		self.assertEqual(json.loads(args["crew"]), [{"user": "korben", "hours": None}, {"user": "jesse", "hours": 3}])
+		self.assertEqual(args["technician"], "avery")
+		self.assertEqual(json.loads(args["crew"]), [{"user": "kurt", "hours": None}, {"user": "jett", "hours": 3}])
 		self.assertEqual(args["planned_hours"], 0)
 		self.assertEqual(args["full_day"], 0)
 		self.assertEqual(self.out["undo_opts"]["noun"], "visit")

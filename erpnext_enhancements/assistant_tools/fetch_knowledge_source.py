@@ -6,7 +6,7 @@ hook; see the package docstring for the FAC-optional invariant.
 A thin wrapper: ``knowledge_base/source_tools.fetch_payload`` does the work. It
 reads one Knowledge Source (a saved link or an uploaded file) **as the caller**
 and returns its text (at most 40,000 characters), summary, link and reading
-state. Every answer is labeled as unreviewed reference: Nik chose "Answer,
+state. Every answer is labeled as unreviewed reference: the operations manager chose "Answer,
 labeled" on 2026-11-25, so an AI may quote the library as long as it says
 nobody reviewed it. An unknown or unreadable id is one ``found: false``.
 Read-only (``_gate.EXPLICIT_READONLY``).

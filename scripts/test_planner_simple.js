@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Simple mode for both planners (docs/planner-simple-mode.md; Nik, 2026-10-22), run under node against the REAL
+ * Simple mode for both planners (docs/planner-simple-mode.md; the operations manager, 2026-10-22), run under node against the REAL
  * kit module (erpnext_enhancements/public/js/planner_kit/simple.js) and the REAL Maintenance Planner script.
  *
  *   1. The pure pieces: initials, a day and a span as people read them, one item (its mark, its words, who, the
@@ -171,7 +171,7 @@ const card = (over) =>
 			name: "PRJ-1",
 			title: "Riverwalk Plaza",
 			customer: "City of Riverwalk",
-			pm: "Clegg Mabey",
+			pm: "Cody Marlow",
 			status: "Active",
 			finished: false,
 			first: "2026-10-01",
@@ -189,17 +189,17 @@ const answer = (cards, over) => Object.assign({ today: "2026-10-22", total: card
 
 test("words: initials, a day, a span", () => {
 	const mod = loadSimple([]);
-	check("initials", ["Korben Jessop", "Nik", "jesse.griffin@x.com", "Mary Ann de la Cruz", "", null].map(mod.initials), ["KJ", "N", "JG", "MC", "", ""]);
+	check("initials", ["Kurt Jewell", "Noah", "jett.gaines@x.com", "Mary Ann de la Cruz", "", null].map(mod.initials), ["KJ", "N", "JG", "MC", "", ""]);
 	check("a day this year, and another year's", [mod.day_text("2026-10-20", "2026-10-22"), mod.day_text("2025-03-02", "2026-10-22"), mod.day_text("", "2026-10-22")], ["Oct 20", "Mar 2, 2025", ""]);
 	check("a span, always with the year", [mod.span_text("2026-10-01", "2027-04-28"), mod.span_text("2026-10-01", "2026-10-01"), mod.span_text(null, null)], ["Oct 1, 2026 – Apr 28, 2027", "Oct 1, 2026", ""]);
 });
 
 test("an item: its mark, its words, who, and the record it opens; everything escaped", () => {
 	const mod = loadSimple([]);
-	const done = mod.item_html(item({ state: "done", date: "2026-10-20", label: "Excavate <b>basin</b>", who: ["Korben Jessop", "Jesse \"JG\" Griffin"] }), "2026-10-22");
+	const done = mod.item_html(item({ state: "done", date: "2026-10-20", label: "Excavate <b>basin</b>", who: ["Kurt Jewell", "Jett \"JG\" Gibbs"] }), "2026-10-22");
 	check("done is ✓, grey by its class", [done.includes("pk-simple-done"), done.includes(">✓<")], [true, true]);
 	check("the label is escaped", [done.includes("&lt;b&gt;basin&lt;/b&gt;"), done.includes("<b>")], [true, false]);
-	check("who as initials, the names on hover, escaped", [done.includes(">KJ JG<"), done.includes('title="Korben Jessop, Jesse &quot;JG&quot; Griffin"')], [true, true]);
+	check("who as initials, the names on hover, escaped", [done.includes(">KJ JG<"), done.includes('title="Kurt Jewell, Jett &quot;JG&quot; Gibbs"')], [true, true]);
 	check("it opens its Task", done.includes('data-pk-simple-open="Task" data-pk-simple-name="TASK-1"'), true);
 	const late = mod.item_html(item({ state: "late", date: "2026-10-01", end: "2026-10-20" }), "2026-10-22");
 	check("late says so, and its days", [late.includes("pk-simple-late"), late.includes(">late<"), late.includes("Oct 1 – Oct 20")], [true, true, true]);
@@ -221,7 +221,7 @@ test("a card: Done and Coming up, three of each, Show all and Show fewer, Coming
 	const html = mod.card_html(c, "2026-10-22", new Set(), false);
 	check("three done shown, two left for Show all", [["Done 1", "Done 2", "Done 3", "Done 4"].map((t) => html.includes(t)), html.includes("Show all 5")], [[true, true, true, false], true]);
 	check("coming has room for its two; the waiting one is counted, not listed", [html.includes("Next 2"), html.includes("Pull wire"), html.includes("1 not scheduled"), html.includes("Show all 3")], [true, false, true, true]);
-	check("the title escaped, the facts", [html.includes("Riverwalk &lt;Plaza&gt;"), html.includes("PM Clegg Mabey · City of Riverwalk · Oct 1, 2026 – Apr 28, 2027")], [true, true]);
+	check("the title escaped, the facts", [html.includes("Riverwalk &lt;Plaza&gt;"), html.includes("PM Cody Marlow · City of Riverwalk · Oct 1, 2026 – Apr 28, 2027")], [true, true]);
 	check("the name opens the Project", html.includes('data-pk-simple-open="Project" data-pk-simple-name="PRJ-1"'), true);
 	check("Done comes first on a desktop", html.indexOf("pk-simple-done\"") < html.indexOf("pk-simple-coming\""), true);
 	const phone = mod.card_html(c, "2026-10-22", new Set(), true);
@@ -397,7 +397,7 @@ function maintenancePage() {
 	const flags = [];
 	const frappe = {
 		pages: new Proxy({}, { get: (t, k) => (t[k] = t[k] || {}) }),
-		session: { user: "lisa@example.com" },
+		session: { user: "lena@example.com" },
 		route_options: null,
 		route_flags: {},
 		datetime: { get_today: () => "2026-10-22" },
@@ -432,7 +432,7 @@ function maintenancePage() {
 	return { mp, prefs, writes, routes, flags, frappe, classes };
 }
 
-const KEY = "ee_maintenance_planner_simple:lisa@example.com";
+const KEY = "ee_maintenance_planner_simple:lena@example.com";
 
 test("Maintenance Planner: the device flag is written only when it changes", () => {
 	const { mp, writes, classes } = maintenancePage();
@@ -450,7 +450,7 @@ test("Maintenance Planner: a bare address on a device that used Simple last open
 	check("no flag: the planner's own landing", [page.mp.mps_landing(), page.routes], [false, []]);
 	page.prefs[KEY] = "1";
 	check("the flag: Simple, replacing the bare address", [page.mp.mps_landing(), page.routes, page.flags], [true, [["maintenance-planner", "simple"]], [true]]);
-	page.frappe.route_options = { technician: "austin@example.com" };
+	page.frappe.route_options = { technician: "avery@example.com" };
 	check("a link that names a technician is a calendar's", page.mp.mps_landing(), false);
 });
 

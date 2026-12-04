@@ -6,7 +6,7 @@ Utilization report, and vehicle and equipment booking.
 
 What this pins, because each of them fails quietly:
 
-* **Customer jobs only** (Nik, 2026-10-09). A task counts when its project's type is Design,
+* **Customer jobs only** (the operations manager, 2026-10-09). A task counts when its project's type is Design,
   Build, Service, Events, Rent or Delivery, or the project has a Design/Build/Service/Events/
   Delivery value-stream row in either column; internal projects, a blank type with no stream and
   a task with no project are out, a rental crew task is always in. Every reader that lists tasks
@@ -222,7 +222,7 @@ def _exists(doctype, name=None):
 def _reset():
 	frappe.roles = ["Projects User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
-	frappe.session.user = "nik@example.com"
+	frappe.session.user = "noah@example.com"
 	frappe.local.message_log = []
 	frappe.tables = {}
 	frappe.queries = []
@@ -281,7 +281,7 @@ def setUpModule():
 	frappe.throw = _throw
 	frappe.PermissionError = _PermissionError
 	frappe.DoesNotExistError = KeyError
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[])
 	frappe.flags = types.SimpleNamespace()
 	frappe.get_traceback = lambda *a, **k: "traceback"
@@ -583,8 +583,8 @@ class TestActuals(unittest.TestCase):
 			{"name": "T-1", "expected_time": 12, "status": "Open"},
 			{"RES-1": 6, "RES-2": 6},
 			actual["T-1"],
-			{"RES-1": "Austin", "RES-2": "Lisa", "employee:EMP-9": "Pat Doe"},
-			[{"resource": "RES-1", "hours": None, "label": "Austin"}, {"resource": "RES-2", "hours": 4}],
+			{"RES-1": "Avery", "RES-2": "Lena", "employee:EMP-9": "Pat Doe"},
+			[{"resource": "RES-1", "hours": None, "label": "Avery"}, {"resource": "RES-2", "hours": 4}],
 		)
 		self.assertEqual(summary["planned"], 12.0)
 		self.assertEqual(summary["actual"], 15.0)
@@ -592,15 +592,15 @@ class TestActuals(unittest.TestCase):
 		self.assertEqual(
 			summary["by_person"],
 			[
-				{"resource": "RES-1", "label": "Austin", "planned": 6.0, "actual": 13.0},
-				{"resource": "RES-2", "label": "Lisa", "planned": 4.0, "actual": 0.0},
+				{"resource": "RES-1", "label": "Avery", "planned": 6.0, "actual": 13.0},
+				{"resource": "RES-2", "label": "Lena", "planned": 4.0, "actual": 0.0},
 				{"resource": None, "label": "Pat Doe", "planned": 0.0, "actual": 2.0},
 			],
 		)
 
 	def test_a_card_carries_actuals_equipment_and_its_conflicts(self):
 		task = _task("T-1", start=MON, end=TUE, expected_time=10)
-		crew = [{"resource": "RES-1", "label": "Austin", "hours": None, "is_lead": True}]
+		crew = [{"resource": "RES-1", "label": "Avery", "hours": None, "is_lead": True}]
 		card = api.build_card(
 			task,
 			crew,
@@ -638,8 +638,8 @@ class TestActuals(unittest.TestCase):
 		frappe.tables["Planner Resource"] = [
 			{
 				"name": "RES-1",
-				"resource_name": "Austin",
-				"user": "austin@example.com",
+				"resource_name": "Avery",
+				"user": "avery@example.com",
 				"employee": "EMP-1",
 				"is_active": 1,
 			},
@@ -673,7 +673,7 @@ class TestActuals(unittest.TestCase):
 		self.assertFalse(result["T-1"]["over_plan"])
 		self.assertEqual(
 			result["T-1"]["by_person"],
-			[{"resource": "RES-1", "label": "Austin", "planned": 16.0, "actual": 10.0}],
+			[{"resource": "RES-1", "label": "Avery", "planned": 16.0, "actual": 10.0}],
 		)
 
 	def test_get_actuals_needs_the_planner_gate_and_a_target(self):
@@ -744,14 +744,14 @@ class TestRates(unittest.TestCase):
 
 
 def _forecast_site():
-	"""PRJ-1 (Build): Austin (rates, the change on 10-09), Lisa (no rate), a subcontractor, and Pat
+	"""PRJ-1 (Build): Avery (rates, the change on 10-09), Lena (no rate), a subcontractor, and Pat
 	(clocked, not a Planner Resource, no rate)."""
 	frappe.tables["Task"] = [dict(_task("T-1", start=TODAY, end=D(2026, 10, 9)), is_group=0, is_template=0)]
 	frappe.tables["Project"] = [{"name": "PRJ-1"}]
 	frappe.tables["Planner Resource"] = [
 		{
 			"name": "RES-1",
-			"resource_name": "Austin Healey",
+			"resource_name": "Avery Hayes",
 			"employee": "EMP-1",
 			"resource_type": "Employee",
 			"is_active": 1,
@@ -832,7 +832,7 @@ def _forecast_site():
 		calls.append({"start": start, "end": end, "google": google})
 		return {
 			"resources": [
-				{"name": "RES-1", "label": "Austin Healey", "employee": "EMP-1", "type": "Employee"},
+				{"name": "RES-1", "label": "Avery Hayes", "employee": "EMP-1", "type": "Employee"},
 				{"name": "RES-SUB", "label": "Sub Co", "employee": None, "type": "Subcontractor"},
 			],
 			"days": days,
@@ -856,10 +856,10 @@ class TestLaborForecast(unittest.TestCase):
 		self.assertTrue(result["can_see_cost"])
 		self.assertEqual(self.calls, [{"start": TODAY, "end": D(2026, 10, 9), "google": False}])
 		self.assertEqual(result["through"], "2026-10-09")
-		# Austin: today 8 booked less 3 clocked = 5, plus 8 tomorrow; Sub Co 6. Pencils and other
+		# Avery: today 8 booked less 3 clocked = 5, plus 8 tomorrow; Sub Co 6. Pencils and other
 		# projects' visits and driving are not this project's labor.
 		self.assertEqual(result["booked_hours"], 19.0)
-		self.assertEqual(result["actual_hours"], 13.0)  # Austin 3 + 8, Pat 2; PRJ-2 is not counted
+		self.assertEqual(result["actual_hours"], 13.0)  # Avery 3 + 8, Pat 2; PRJ-2 is not counted
 		# 5h at $30 today, 8h at $40 from the 9th, 11h clocked at $30.
 		self.assertEqual(result["booked_cost"], 470.0)
 		self.assertEqual(result["actual_cost"], 330.0)
@@ -869,9 +869,9 @@ class TestLaborForecast(unittest.TestCase):
 		self.assertEqual(result["no_rate"], ["Pat Doe", "Sub Co"])
 		people = {row["label"]: row for row in result["by_person"]}
 		self.assertEqual(
-			people["Austin Healey"],
+			people["Avery Hayes"],
 			{
-				"label": "Austin Healey",
+				"label": "Avery Hayes",
 				"booked": 13.0,
 				"actual": 11.0,
 				"rate": 30.0,
@@ -1047,7 +1047,7 @@ class TestNoGoogle(unittest.TestCase):
 
 		person = {
 			"name": "RES-1",
-			"resource_name": "Austin",
+			"resource_name": "Avery",
 			"user": "a@x",
 			"employee": "EMP-1",
 			"resource_type": "Employee",
@@ -1115,7 +1115,7 @@ class TestCrewUtilization(unittest.TestCase):
 		)
 
 	def test_aggregate_splits_booked_hours_and_leaves_pencils_out(self):
-		people = [{"name": "RES-1", "label": "Austin", "group": "Field"}, {"name": "RES-2", "label": "Lisa"}]
+		people = [{"name": "RES-1", "label": "Avery", "group": "Field"}, {"name": "RES-2", "label": "Lena"}]
 		days = {
 			"RES-1": {
 				"2026-10-12": _cell(
@@ -1134,10 +1134,10 @@ class TestCrewUtilization(unittest.TestCase):
 		other = {"RES-1": {MON: 1.5}}
 		periods = [{"key": "w", "label": "Week of Oct 11", "start": MON, "end": TUE}]
 		rows = report.aggregate(people, days, actual, other, periods)
-		austin, lisa = rows
+		avery, lena = rows
 		self.assertEqual(
 			{
-				k: austin[k]
+				k: avery[k]
 				for k in (
 					"capacity",
 					"booked",
@@ -1167,12 +1167,12 @@ class TestCrewUtilization(unittest.TestCase):
 			},
 		)
 		# No capacity: a percentage of nothing is blank, not 0%.
-		self.assertIsNone(lisa["utilization"])
-		self.assertIsNone(lisa["actual_pct"])
+		self.assertIsNone(lena["utilization"])
+		self.assertIsNone(lena["actual_pct"])
 		chart = report.chart(rows)
 		self.assertEqual(chart["type"], "bar")
 		self.assertEqual(chart["barOptions"], {"stacked": 1})
-		self.assertEqual(chart["data"]["labels"], ["Austin", "Lisa"])
+		self.assertEqual(chart["data"]["labels"], ["Avery", "Lena"])
 		self.assertEqual(
 			[d["name"] for d in chart["data"]["datasets"]],
 			["Project", "Maintenance", "Rental", "Travel", "Drive"],
@@ -1231,7 +1231,7 @@ class TestCrewUtilization(unittest.TestCase):
 			self.assertFalse(google)
 			self.assertEqual((start, end), (D(2026, 10, 1), D(2026, 10, 31)))  # this month by default
 			return {
-				"resources": [{"name": "RES-1", "label": "Austin", "group": "Field", "employee": "EMP-1"}],
+				"resources": [{"name": "RES-1", "label": "Avery", "group": "Field", "employee": "EMP-1"}],
 				"days": {"RES-1": {"2026-10-12": _cell(8, 4, {"kind": "task", "hours": 4})}},
 			}
 

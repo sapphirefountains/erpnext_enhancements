@@ -7,7 +7,7 @@ Standard library only, so every rule here is tested without a bench
 (``tests/test_marketing_performance.py``). ``api.py`` fetches rows and hands them here;
 ``web_sync.py`` uses the window and record-name helpers.
 
-## Who sees what (Nik, 2026-10-29)
+## Who sees what (the operations manager, 2026-10-29)
 
 * **The page, traffic, search and call counts:** the three marketing roles (System Manager,
   Marketing Manager, Marketing Team) plus Sales Manager.
@@ -69,7 +69,7 @@ def views_for(roles):
 # ---------------------------------------------------------------- dates
 
 DEFAULT_RANGE_DAYS = 28
-#: The page reads stored history, which is kept forever (Nik, 2026-10-29: "let's make sure we are
+#: The page reads stored history, which is kept forever (the operations manager, 2026-10-29: "let's make sure we are
 #: keeping a history"), so a range may reach back years. Ten is far more than any source holds today.
 MAX_RANGE_DAYS = 3660
 

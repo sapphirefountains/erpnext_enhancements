@@ -11,7 +11,7 @@ Native alternatives: manual `Company.accounts_frozen_till_date` + `role_allowed_
 ## Preconditions
 - WI-011 done (accountant holds Accounts Manager; at least one Accounts Manager role-holder confirmed).
 - WI-035 signed off (opening reconciliation complete; books frozen through 2026-12-31).
-- Seeded 9-task checklist (from the Finance process map, responsibles Lisa Symanski / John Juntunen — repo_ops §6) reviewed and task list updated for post-QBO reality (e.g., drop the 'QuickBooks comparison' task after retirement, add Stripe payout reconciliation once the payments workstream lands it — WI-040).
+- Seeded 9-task checklist (from the Finance process map, responsibles the Finance & Accounting Manager / the outside CPA — repo_ops §6) reviewed and task list updated for post-QBO reality (e.g., drop the 'QuickBooks comparison' task after retirement, add Stripe payout reconciliation once the payments workstream lands it — WI-040).
 
 ## Scope
 - Decision record: Month-End Close IS the monthly close vehicle starting with the January 2027 close (period_end_date 2027-01-31, executed/submitted by ~2027-02-10) — one Month-End Close record per month per company from then on.

@@ -151,7 +151,7 @@
    "non_negative": 1
   },
   {
-   "description": "Read the time off people put on the Company Holidays & Vacations calendar by hand (\"Austin Off\", \"Clegg - ooo\") into the planners as Unavailable blocks. Needs the switch above on, an authorized account and the Company Holidays & Vacations calendar ID.",
+   "description": "Read the time off people put on the Company Holidays & Vacations calendar by hand (\"Tech A Off\", \"Tech B - ooo\") into the planners as Unavailable blocks. Needs the switch above on, an authorized account and the Company Holidays & Vacations calendar ID.",
    "fieldname": "section_time_off",
    "fieldtype": "Section Break",
    "label": "Time off from Google"
@@ -267,7 +267,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-10-13 13:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Project Enhancements",
  "name": "Calendar Sync Settings",

@@ -345,7 +345,7 @@ def _effective_status(row):
 
 
 def _initials(full_name):
-	"""``Nikolas Bradshaw`` → ``N.B.`` — enough to confirm the person in front of
+	"""``The operations manager`` → ``N.B.`` — enough to confirm the person in front of
 	you is the person on the certificate, not enough to identify a stranger."""
 	parts = [p for p in (full_name or "").replace(".", " ").split() if p]
 	return "".join(f"{p[0].upper()}." for p in parts[:3])

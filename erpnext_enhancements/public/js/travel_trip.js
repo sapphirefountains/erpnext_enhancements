@@ -313,7 +313,7 @@ function open_trip_view_as(frm) {
 }
 
 // What the headline counts. Paperwork (check "documents") is not here on purpose: it is a
-// separate, quieter tally (Nik, 2026-09-26), the muted line under the headline.
+// separate, quieter tally (the operations manager, 2026-09-26), the muted line under the headline.
 const CHECKLIST_LABELS = {
 	travel: __('a way there or back'),
 	lodging: __('a bed for the night'),

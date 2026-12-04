@@ -5,7 +5,7 @@
 
 ``assistant_tools/draft_knowledge_article.py`` is a thin Frappe Assistant Core wrapper over this
 module: its ``precheck`` method is :func:`precheck` for the session user, which the AI write gate asks
-before it queues a card, and its ``execute`` is :func:`from_card`. Nik approved the tool on 2026-09-28
+before it queues a card, and its ``execute`` is :func:`from_card`. The operations manager approved the tool on 2026-09-28
 ("Yes, but they can submit as well"): an AI may write a **Draft**, a new article or a revision, and may
 submit that Draft for review in the same card. Nothing here approves, publishes, sends back, withdraws,
 discards, supersedes, retires or confirms anything; the only move it makes is Draft -> In Review, on the

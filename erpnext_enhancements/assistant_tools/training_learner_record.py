@@ -118,7 +118,7 @@ class TrainingLearnerRecord(BaseTool):
     def _resolve(self, who):
         """Employee + user for a docname, an email, or a person's name.
 
-        Tolerant on purpose — an operator asking about "Lian" should not have to
+        Tolerant on purpose — an operator asking about "Tech A" by first name should not have to
         know an Employee docname to get an answer.
         """
         if frappe.db.exists("Employee", who):

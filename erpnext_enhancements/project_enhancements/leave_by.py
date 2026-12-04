@@ -5,7 +5,7 @@
 
 The shared Google Calendar events of C3 say "Leave by 7:35 am" on the first stop of a day, but
 Google's reminders cannot carry it to the crew: the Calendar API's reminders belong to the account
-that writes the events (Nik's), so they would only ever ping him. So ERPNext sends it itself.
+that writes the events (the operations manager's), so they would only ever ping him. So ERPNext sends it itself.
 
 **Who gets one.** Each person who ticks *Ping me at leave-by time* on their Planner Resource (off by
 default), while Project Planner Settings **Leave-by pings** is on (off by default). One notice, at

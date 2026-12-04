@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Sapphire Fountains and contributors
 // For license information, please see license.txt
 //
-// "Who is out that week" — the half of Nik's PTO ask that is not the approval
+// "Who is out that week" — the half of the operations manager's PTO ask that is not the approval
 // flow, and the half dispatch actually opens. Frappe's own calendar view, so it
 // costs a config object rather than a page: /desk/time-off-request/view/calendar.
 //

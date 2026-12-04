@@ -4,7 +4,7 @@
  * enhancements_core/page/guided_entry/guided_entry.js (refresh_chrome); the files they count are
  * ./ui/record_tools.js.
  *
- * Nik, 2026-10-21: "Need to surface attachments and show stage of opportunity at the top header for
+ * The operations manager, 2026-10-21: "Need to surface attachments and show stage of opportunity at the top header for
  * the new guided layout."
  *
  *   header_status  the stage chip: the value of the field the DocType's config names under `header`

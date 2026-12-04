@@ -21,7 +21,7 @@
 // and as named views on request, so it survives a reload and follows the person to another
 // device. A bare /desk/opportunity-board opens the last-used view; any other address wins.
 //
-// THE COLUMNS (v1.688.0, Nik, 2026-10-14: "I don't see a Closed Won column or Lost column. Put Lost
+// THE COLUMNS (v1.688.0, the operations manager, 2026-10-14: "I don't see a Closed Won column or Lost column. Put Lost
 // last and On Hold second to last ... Make the Kanban columns uniform width, and scroll horizontally
 // if not all columns fit on the page"). The open stages, Closed Won, On Hold, then Lost, every column
 // the same width; the board scrolls sideways inside its own box when they do not fit. Closed Won and
@@ -36,7 +36,7 @@
 // opportunity_board.bundle.js (window.sf_opportunity_board) and run under node by
 // tests/test_opportunity_board.py. This file draws and wires.
 //
-// Screens, each its own history entry so Back and Forward walk them (Nik's rule, 2026-09-24):
+// Screens, each its own history entry so Back and Forward walk them (the operations manager's rule, 2026-09-24):
 //
 //   /desk/opportunity-board[/<layout>]                     the board: stages | streams (rows by stream)
 //   /desk/opportunity-board/<layout>/<stage>               the phone's stage tab

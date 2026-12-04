@@ -9,7 +9,7 @@ site, the advisory fired for nobody, ever, and reported clean while doing it.
 
 v1.386.0 gives it a fourth source (a Required course this person's rules say they
 owe, never assigned) and gives the site actual assignment rules, so the check now
-has something to say. Nik chose "warn only, but make it fire" when asked, and a
+has something to say. The operations manager chose "warn only, but make it fire" when asked, and a
 switch left off is the check not firing.
 
 **Warn, never block**, and that was the right call: a hard gate on dispatch does

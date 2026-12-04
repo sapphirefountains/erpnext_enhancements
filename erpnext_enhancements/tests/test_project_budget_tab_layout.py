@@ -9,7 +9,7 @@ tab. The procurement tracker, the procurement buttons, Material Pickup and Budge
 on ERPNext's Budgets tab, and its "Accounting" section took the Total Time Elapsed field. Overview,
 prepended as the first tab, became the tab every Project opened on.
 
-Nikolas, 2026-11-25: procurement tracker at the top of the Budget tab, the rest by use (he approved
+Norman, 2026-11-25: procurement tracker at the top of the Budget tab, the rest by use (he approved
 the order below, which was ranked from six months of prod data). Hide Overview, hide Tasks, and put
 ERPNext's Budgets list at the bottom of the Budget tab.
 
@@ -64,7 +64,7 @@ BUDGET_SECTIONS = (
 #: Sections that sit after the visible ones on the Budget tab. Each is hidden or holds nothing.
 HIDDEN_TAIL = ("custom_section_break_kyvkd", "accounting_section", "project_details", "margin")
 
-#: Nik's answers: hidden, never deleted (Custom Fields and standard fields alike).
+#: The operations manager's answers: hidden, never deleted (Custom Fields and standard fields alike).
 HIDDEN_TABS = ("overview_tab", "tasks_tab", "budgets_tab")
 
 #: Every field in ERPNext v16.60.0's ``projects/doctype/project/project.json``, in its own order

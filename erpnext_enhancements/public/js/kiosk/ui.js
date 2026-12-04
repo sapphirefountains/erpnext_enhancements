@@ -721,7 +721,7 @@
     catch (e) { return toISODate(d); }
   }
 
-  // Metres in, imperial out: feet under about 1,000 ft, miles above (Nik, 2026-10-09).
+  // Metres in, imperial out: feet under about 1,000 ft, miles above (the operations manager, 2026-10-09).
   function distance(m) {
     if (m == null || isNaN(m)) return '';
     if (m < 305) return Math.round(m * 3.28084) + ' ft';

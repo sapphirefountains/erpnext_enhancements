@@ -329,7 +329,7 @@ def check_count(value, whole_number=False, uom=""):
 
 
 #: The most one unit of anything may be given as costing, when a person types its cost (TASK-2026-02914).
-#: Nik, 2026-10-22: 100,000. The dearest purchase unit cost on file that day was about 7,015, so this stops
+#: the operations manager, 2026-10-22: 100,000. The dearest purchase unit cost on file that day was about 7,015, so this stops
 #: a typo or a barcode scanned into the box and never a real price.
 MAX_UNIT_COST = 100000
 

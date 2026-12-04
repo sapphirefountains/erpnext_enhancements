@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Planner Phase 6E (TASK-2026-02471): four follow-ups Nik decided on 2026-10-09.
+"""Planner Phase 6E (TASK-2026-02471): four follow-ups the operations manager decided on 2026-10-09.
 
 1. **Move by calendar days or working days** (both planners, a field of the Move… panel). Calendar days stay
    the default; working days count Monday to Friday from each task's own start, send the weekend to the
@@ -172,7 +172,7 @@ out.moves = {
 };
 out.args = ctx.MP.create_args(
 	{ project: "PRJ-2", date: "2026-10-14", technician: "", hours: "3.5", full_day: 0, serial_no: "S-1", template: "TPL-1", extra: "x" },
-	[{ user: "jesse@x.com", hours: null }]
+	[{ user: "jett@x.com", hours: null }]
 );
 out.args_minimal = ctx.MP.create_args({ project: "PRJ-2", date: "2026-10-14", technician: "a@x.com", hours: "", full_day: 1 }, null);
 process.stdout.write(JSON.stringify(out));
@@ -325,7 +325,7 @@ class TestWorkingDaysMaths(unittest.TestCase):
 
 	def test_the_create_visit_arguments_from_the_form(self):
 		args = dict(self.out["args"])
-		self.assertEqual(json.loads(args.pop("crew")), [{"user": "jesse@x.com", "hours": None}])
+		self.assertEqual(json.loads(args.pop("crew")), [{"user": "jett@x.com", "hours": None}])
 		self.assertEqual(
 			args,
 			{
@@ -421,7 +421,7 @@ const ctx = {
 	PP: { route: "project-planner", api: "erpnext_enhancements.api.project_planner", views: ["week", "month", "crew"], drag_px: 6, undo_reason: "Undo on the Project Planner" },
 	MP: { route: "maintenance-planner", views: ["month", "week", "crew"], methods: { move_visit: "m.move_visit" }, undo_reason: "Undo on the Maintenance Planner" },
 	frappe: {
-		call: (opts) => { calls.push(opts); return Promise.resolve({ message: opts.method.endsWith("get_visit_defaults") ? { project: "PRJ-2", title: "Hotel", technician: "austin@x.com", technician_name: "Austin", crew: [{ user: "korben@x.com", name: "Korben", hours: 2 }], hours: 3, full_day: false, contract: "MNT-CON-1", features: [{ serial_no: "S-1", template: "TPL-1" }, { serial_no: "S-2", template: "TPL-2" }], serial_no: "S-1", template: "TPL-1", open_visit: null } : null }); },
+		call: (opts) => { calls.push(opts); return Promise.resolve({ message: opts.method.endsWith("get_visit_defaults") ? { project: "PRJ-2", title: "Hotel", technician: "avery@x.com", technician_name: "Avery", crew: [{ user: "kurt@x.com", name: "Kurt", hours: 2 }], hours: 3, full_day: false, contract: "MNT-CON-1", features: [{ serial_no: "S-1", template: "TPL-1" }, { serial_no: "S-2", template: "TPL-2" }], serial_no: "S-1", template: "TPL-1", open_visit: null } : null }); },
 		show_alert: (opts) => alerts.push(typeof opts === "string" ? opts : opts.message),
 		msgprint: (m) => alerts.push(typeof m === "string" ? m : m.message),
 		confirm: (m, fn) => fn(),
@@ -502,8 +502,8 @@ const buttons = (bar) => bar.node.kids.flatMap((k) => k.node.kids).filter((k) =>
 	const mprefs = {};
 	const mrendered = [];
 	const panels = [];
-	const technicians = [{ user: "austin@x.com", name: "Austin", enabled: 1 }, { user: "jesse@x.com", name: "Jesse", enabled: 1 }, { user: "old@x.com", name: "Old", enabled: 0 }];
-	const visit = (key, date) => ({ kind: "visit", key, name: key, site: key, date, technician: "austin@x.com", movable: true, status: "draft", crew: [] });
+	const technicians = [{ user: "avery@x.com", name: "Avery", enabled: 1 }, { user: "jett@x.com", name: "Jett", enabled: 1 }, { user: "old@x.com", name: "Old", enabled: 0 }];
+	const visit = (key, date) => ({ kind: "visit", key, name: key, site: key, date, technician: "avery@x.com", movable: true, status: "draft", crew: [] });
 	const mp = Object.assign(Object.create(ctx.MPM), {
 		view: "week", anchor: "2026-10-12", technician: "",
 		data: { can_move_visits: true, can_create_visits: true, technicians },
@@ -516,7 +516,7 @@ const buttons = (bar) => bar.node.kids.flatMap((k) => k.node.kids).filter((k) =>
 		save_pref: (key, value) => { mprefs[key] = value; },
 		p6b_render_bar() { mrendered.push(this.p6e_unit()); },
 		site_of: (c) => c.site,
-		tech_name: (user) => ({ "austin@x.com": "Austin", "jesse@x.com": "Jesse" })[user] || user,
+		tech_name: (user) => ({ "avery@x.com": "Avery", "jett@x.com": "Jett" })[user] || user,
 		today: () => "2026-10-05",
 		render: () => null,
 		load() { this.loaded = (this.loaded || 0) + 1; return Promise.resolve(); },
@@ -527,10 +527,10 @@ const buttons = (bar) => bar.node.kids.flatMap((k) => k.node.kids).filter((k) =>
 		mpas_ask: (notify) => Promise.resolve(notify ? "1" : "0"),
 		send: (method, args, opts) => { msent.push([method, args, opts]); return Promise.resolve(method === "create_visit" ? { name: "SMR-NEW", modified: "mod-1", date: args.date } : { removed: "SMR-NEW" }); },
 		build_crew_editor: () => null,
-		read_crew_editor: (panel, lead) => [{ user: "korben@x.com", hours: 2 }].filter((row) => row.user !== lead),
+		read_crew_editor: (panel, lead) => [{ user: "kurt@x.com", hours: 2 }].filter((row) => row.user !== lead),
 		p6b_panel: (opts) => {
 			const panel = {
-				opts, values: { project: "PRJ-2", date: "2026-10-14", technician: "austin@x.com" }, set: [], html: [], shown: false, hidden: false,
+				opts, values: { project: "PRJ-2", date: "2026-10-14", technician: "avery@x.com" }, set: [], html: [], shown: false, hidden: false,
 				fields_dict: { technician: { df: {} } },
 				$wrapper: { find: () => ({ empty() {}, html(h) { panel.html.push(h); } }) },
 				get_value(name) { return this.values[name]; },
@@ -557,7 +557,7 @@ const buttons = (bar) => bar.node.kids.flatMap((k) => k.node.kids).filter((k) =>
 	out.mp_past_sent = msent.length;
 
 	// ---- Add visit here
-	const cell = { kind: "cell", ymd: "2026-10-14", user: "jesse@x.com" };
+	const cell = { kind: "cell", ymd: "2026-10-14", user: "jett@x.com" };
 	const items = mp.p6e_menu_items(cell);
 	out.mp_menu = items.map((i) => [i.label, i.hint, !!i.disabled]);
 	out.mp_menu_past = mp.p6e_menu_items({ kind: "cell", ymd: "2026-09-30" }).map((i) => [i.label, i.hint, !!i.disabled]);
@@ -581,7 +581,7 @@ const buttons = (bar) => bar.node.kids.flatMap((k) => k.node.kids).filter((k) =>
 
 	// The toolbar's button (no spot): today or the week on screen; and the form.
 	out.mp_start_user = [mp.p6e_start_user(cell), mp.p6e_start_user({ kind: "cell", user: "old@x.com" }), mp.p6e_start_user(null)];
-	mp.technician = "jesse@x.com";
+	mp.technician = "jett@x.com";
 	out.mp_start_user_filter = mp.p6e_start_user(null);
 	mp.technician = "";
 	const panel = mp.p6e_add_visit(cell);
@@ -601,7 +601,7 @@ const buttons = (bar) => bar.node.kids.flatMap((k) => k.node.kids).filter((k) =>
 		shown: panel.shown,
 	};
 	// The site is picked: its defaults fill the form; the spot's technician stays.
-	await mp.p6e_load_defaults(panel, { token: 0, defaults: null, cell_user: "jesse@x.com", serials: [] });
+	await mp.p6e_load_defaults(panel, { token: 0, defaults: null, cell_user: "jett@x.com", serials: [] });
 	out.mp_defaults_call = calls.filter((c) => /get_visit_defaults/.test(c.method)).map((c) => [c.method, c.args]);
 	out.mp_defaults_set = panel.set.slice();
 	out.mp_note = panel.html.slice();
@@ -620,7 +620,7 @@ const buttons = (bar) => bar.node.kids.flatMap((k) => k.node.kids).filter((k) =>
 	out.mp_save_blank = mp.p6e_add_visit_save(panel, { defaults: null }, { project: "", date: "2026-10-14" });
 	out.mp_save_past = (() => { alerts.length = 0; const r = mp.p6e_add_visit_save(panel, { defaults: null }, { project: "PRJ-2", date: "2026-09-01" }); return [r, alerts.slice()]; })();
 	msent.length = 0; pushed.length = 0; mp.loaded = 0;
-	await mp.p6e_add_visit_save(panel, { defaults: { title: "Hotel" } }, { project: "PRJ-2", date: "2026-10-14", technician: "austin@x.com", hours: "2", full_day: 0, serial_no: "S-1", template: "TPL-1" });
+	await mp.p6e_add_visit_save(panel, { defaults: { title: "Hotel" } }, { project: "PRJ-2", date: "2026-10-14", technician: "avery@x.com", hours: "2", full_day: 0, serial_no: "S-1", template: "TPL-1" });
 	await flush();
 	out.mp_created = { sent: msent.map((s) => [s[0], s[1], Object.keys(s[2]).sort(), s[2].noun, s[2].message]), snapshot: msent[0][2].snapshot, flash: mp.p6b.flash, hidden: panel.hidden, loaded: mp.loaded, went: mp.went || null };
 	// A visit created on a day outside the weeks on screen goes there instead.
@@ -811,13 +811,13 @@ class TestPagesUnderNode(unittest.TestCase):
 
 	def test_a_double_click_on_an_empty_cell_opens_the_form_and_nothing_else_does(self):
 		self.assertEqual(
-			self.out["mp_dblclick"], [{"kind": "cell", "ymd": "2026-10-14", "user": "jesse@x.com"}]
+			self.out["mp_dblclick"], [{"kind": "cell", "ymd": "2026-10-14", "user": "jett@x.com"}]
 		)
 
 	def test_the_form_is_prefilled_from_the_spot(self):
 		form = self.out["mp_form"]
 		self.assertEqual(form["title"], "Add a visit")
-		self.assertEqual(form["subtitle"], "Jesse · when(2026-10-14)")
+		self.assertEqual(form["subtitle"], "Jett · when(2026-10-14)")
 		self.assertEqual(
 			form["names"],
 			[
@@ -835,15 +835,15 @@ class TestPagesUnderNode(unittest.TestCase):
 		kind, options, required, query = form["project"]
 		self.assertEqual((kind, options, required), ("Link", "Project", True))
 		self.assertEqual(query, {"query": "erpnext_enhancements.api.maintenance_actions.sites_query"})
-		self.assertEqual((form["date"], form["technician"]), ("2026-10-14", "jesse@x.com"))
+		self.assertEqual((form["date"], form["technician"]), ("2026-10-14", "jett@x.com"))
 		self.assertEqual(
-			form["technician_options"], ["", "austin@x.com", "jesse@x.com"]
+			form["technician_options"], ["", "avery@x.com", "jett@x.com"]
 		)  # enabled people only
 		self.assertEqual(form["serial"], ["Serial No", {}])
 		self.assertEqual(form["template"], "Sapphire Maintenance Template")
 		self.assertEqual((form["primary"], form["shown"]), ("Add visit", True))
-		self.assertEqual(self.out["mp_start_user"], ["jesse@x.com", "", ""])
-		self.assertEqual(self.out["mp_start_user_filter"], "jesse@x.com")
+		self.assertEqual(self.out["mp_start_user"], ["jett@x.com", "", ""])
+		self.assertEqual(self.out["mp_start_user_filter"], "jett@x.com")
 
 	def test_picking_a_site_fills_in_its_defaults(self):
 		self.assertEqual(
@@ -851,13 +851,13 @@ class TestPagesUnderNode(unittest.TestCase):
 			["erpnext_enhancements.api.maintenance_actions.get_visit_defaults", {"project": "PRJ-2"}],
 		)
 		by_name = dict(self.out["mp_defaults_set"])
-		# The spot named Jesse, so the site's default technician does not take his place.
-		self.assertEqual(by_name["technician"], "jesse@x.com")
+		# The spot named Jett, so the site's default technician does not take his place.
+		self.assertEqual(by_name["technician"], "jett@x.com")
 		self.assertEqual((by_name["hours"], by_name["full_day"]), (3, 0))
 		self.assertEqual((by_name["serial_no"], by_name["template"]), ("S-1", "TPL-1"))
 		self.assertIn("Linked to the active contract MNT-CON-1", self.out["mp_note"][0])
 		# With no spot the site's technician is the default; the fountains are what the field offers.
-		self.assertEqual(self.out["mp_defaults_set_bare"], [["technician", "austin@x.com"]])
+		self.assertEqual(self.out["mp_defaults_set_bare"], [["technician", "avery@x.com"]])
 		self.assertEqual(self.out["mp_serials"], ["S-1", "S-2"])
 		self.assertEqual(
 			self.out["mp_fountain"], [["template", "TPL-2"]]
@@ -874,13 +874,13 @@ class TestPagesUnderNode(unittest.TestCase):
 		self.assertEqual(opts, ["message", "noun", "snapshot"])
 		self.assertEqual(message, "Hotel visit added on when(2026-10-14)")
 		args = dict(args)
-		self.assertEqual(json.loads(args.pop("crew")), [{"user": "korben@x.com", "hours": 2}])
+		self.assertEqual(json.loads(args.pop("crew")), [{"user": "kurt@x.com", "hours": 2}])
 		self.assertEqual(
 			args,
 			{
 				"project": "PRJ-2",
 				"date": "2026-10-14",
-				"technician": "austin@x.com",
+				"technician": "avery@x.com",
 				"hours": 2,
 				"full_day": 0,
 				"serial_no": "S-1",
@@ -1067,14 +1067,14 @@ class _DigestCase(unittest.TestCase):
 
 class TestDigestsNeverSendOnANoteAlone(_DigestCase):
 	def run_combined(self, entries, runs=2):
-		"""``send_daily_digests`` for Lisa (RES-3) over ``entries`` (her day entry), run ``runs`` times;
+		"""``send_daily_digests`` for Lena (RES-3) over ``entries`` (her day entry), run ``runs`` times;
 		what it sent."""
 		t6d.frappe.session.user = "Administrator"
-		person = {"name": "RES-3", "resource_name": "Lisa Park", "user": t6d.LISA}
+		person = {"name": "RES-3", "resource_name": "Lena Park", "user": t6d.LENA}
 		sends = []
 
 		def people_days(start, end, resources=None):
-			data = {"resources": [{"name": "RES-3", "label": "Lisa Park"}]}
+			data = {"resources": [{"name": "RES-3", "label": "Lena Park"}]}
 			return data, {"RES-3": [dict(entries, date=str(t6d.MON), off=None)]}
 
 		with (
@@ -1100,18 +1100,18 @@ class TestDigestsNeverSendOnANoteAlone(_DigestCase):
 		sends = self.run_combined({"items": []})
 		self.assertEqual(sends, [])
 		# No claim either: switching the digest on mid-morning, or a booking arriving, still reaches her.
-		self.assertFalse(t6d.frappe.docs.get(("Planner Digest Log", f"{t6d.LISA}|{t6d.MON}")))
+		self.assertFalse(t6d.frappe.docs.get(("Planner Digest Log", f"{t6d.LENA}|{t6d.MON}")))
 
 	def test_the_note_is_added_to_a_day_with_a_booking_and_it_is_still_once_a_day(self):
 		t6d.frappe.tables["Planner Block"] = []
 		sends = self.run_combined({"items": [{"label": "Pump set", "time": "09:00", "hours": 3}]})
-		self.assertEqual(sends, [(t6d.LISA, ["Note: Shop meeting 7 am", "Pump set"])])
-		self.assertTrue(t6d.frappe.docs.get(("Planner Digest Log", f"{t6d.LISA}|{t6d.MON}")))
+		self.assertEqual(sends, [(t6d.LENA, ["Note: Shop meeting 7 am", "Pump set"])])
+		self.assertTrue(t6d.frappe.docs.get(("Planner Digest Log", f"{t6d.LENA}|{t6d.MON}")))
 
 	def test_a_travel_day_counts_as_a_booking(self):
 		t6d.frappe.tables["Planner Block"] = []
 		sends = self.run_combined({"items": [], "travel": "Travel: Vegas"})
-		self.assertEqual(sends, [(t6d.LISA, ["Note: Shop meeting 7 am", "Travel: Vegas"])])
+		self.assertEqual(sends, [(t6d.LENA, ["Note: Shop meeting 7 am", "Travel: Vegas"])])
 
 	def test_her_own_block_rides_along_but_never_sends_by_itself(self):
 		t6d.frappe.tables["Planner Day Note"] = []
@@ -1135,14 +1135,14 @@ class TestDigestsNeverSendOnANoteAlone(_DigestCase):
 		t6d.frappe.session.user = "Administrator"
 
 		def people_days(start, end, resources=None):
-			data = {"resources": [{"name": "RES-3", "label": "Lisa Park"}]}
+			data = {"resources": [{"name": "RES-3", "label": "Lena Park"}]}
 			return data, {"RES-3": [{"date": str(t6d.MON), "items": [], "off": None}]}
 
 		with (
 			mock.patch.object(t6d.digest.notices, "resource_of", lambda user: "RES-3"),
 			mock.patch.object(t6d.pp, "_people_days", people_days),
 		):
-			answer = t6d.digest.send_preview(t6d.LISA, t6d.MON)
+			answer = t6d.digest.send_preview(t6d.LENA, t6d.MON)
 		self.assertFalse(answer["sent"])
 		self.assertEqual(t6d.frappe.sent, [])
 
@@ -1160,7 +1160,7 @@ class TestTheOlderDigestsNeverSendOnANoteEither(_DigestCase):
 	def test_a_technician_with_only_a_note_is_not_messaged(self):
 		dispatch, frappe = t6d.dispatch, t6d.frappe
 		frappe.db.get_single_value = lambda *a, **k: 1
-		frappe.tables["Employee"] = [{"name": "EMP-1", "user_id": t6d.AUSTIN, "cell_number": "555-0100"}]
+		frappe.tables["Employee"] = [{"name": "EMP-1", "user_id": t6d.AVERY, "cell_number": "555-0100"}]
 		with mock.patch.object(dispatch, "nowdate", lambda: str(t6d.MON)):
 			dispatch.send_morning_digests()
 		self.assertEqual(t6d.telephony.sent, [])
@@ -1171,11 +1171,11 @@ class TestTheOlderDigestsNeverSendOnANoteEither(_DigestCase):
 		dispatch, frappe = t6d.dispatch, t6d.frappe
 		frappe.db.get_single_value = lambda *a, **k: 1
 		frappe.tables["Project"] = [{"name": "PRJ-2", "project_name": "Highlands"}]
-		frappe.tables["Employee"] = [{"name": "EMP-1", "user_id": t6d.AUSTIN, "cell_number": "555-0100"}]
+		frappe.tables["Employee"] = [{"name": "EMP-1", "user_id": t6d.AVERY, "cell_number": "555-0100"}]
 		frappe.tables["Sapphire Maintenance Record"] = [
 			{
 				"name": "SMR-1",
-				"technician": t6d.AUSTIN,
+				"technician": t6d.AVERY,
 				"project": "PRJ-2",
 				"customer": "HOA",
 				"serial_no": None,
@@ -1199,13 +1199,13 @@ class TestTheOlderDigestsNeverSendOnANoteEither(_DigestCase):
 		rental, frappe = t6d.rental, t6d.frappe
 		real = frappe.get_all
 		frappe.get_all = lambda doctype, *a, **k: list(tasks) if doctype == "Task" else real(doctype, *a, **k)
-		frappe.tables["Employee"] = [{"name": "EMP-8", "user_id": t6d.AUSTIN, "cell_number": "555-0199"}]
+		frappe.tables["Employee"] = [{"name": "EMP-8", "user_id": t6d.AVERY, "cell_number": "555-0199"}]
 		frappe.tables["ToDo"] = [
 			{
 				"reference_type": "Task",
 				"reference_name": "TASK-R1",
 				"status": "Open",
-				"allocated_to": t6d.AUSTIN,
+				"allocated_to": t6d.AVERY,
 			}
 		]
 		with (
@@ -1437,7 +1437,7 @@ class TestSplitDependents(t6b._Writes):
 	def undo_setup(self, dependents=("TASK-9",), extra=()):
 		"""The state after a split: the second half (TASK-NEW-1) waits on TASK-1 and the moved tasks wait on it."""
 		t6b._task(
-			"TASK-NEW-1", owner="nik@example.com", modified=t6b.SAVED, depends_on=[t6b._Doc(task="TASK-1")]
+			"TASK-NEW-1", owner="noah@example.com", modified=t6b.SAVED, depends_on=[t6b._Doc(task="TASK-1")]
 		)
 		t6b._task(
 			"TASK-1",
@@ -1611,7 +1611,7 @@ class _VisitCase(unittest.TestCase):
 				"name": "PROF-2",
 				"project": "PRJ-2",
 				"customer": "HOA",
-				"default_technician": t6d.AUSTIN,
+				"default_technician": t6d.AVERY,
 				"visit_hours": 4,
 				"visit_full_day": 0,
 			},
@@ -1628,7 +1628,7 @@ class _VisitCase(unittest.TestCase):
 			{
 				"parenttype": "Sapphire Maintenance Profile",
 				"parent": "PROF-2",
-				"user": t6d.KORBEN,
+				"user": t6d.KURT,
 				"hours": 2,
 				"idx": 1,
 			}
@@ -1669,7 +1669,7 @@ class _VisitCase(unittest.TestCase):
 				else {}
 			)
 
-		frappe.person_label = lambda user: {t6d.AUSTIN: "Austin", t6d.KORBEN: "Korben"}.get(user, user)
+		frappe.person_label = lambda user: {t6d.AVERY: "Avery", t6d.KURT: "Kurt"}.get(user, user)
 		frappe.new_doc = new_doc
 		frappe.delete_doc = lambda doctype, name, **kwargs: (
 			self.deleted.append((doctype, name, kwargs)),
@@ -1753,11 +1753,11 @@ class TestCreateVisit(_VisitCase):
 		# scheduler's builder; nothing the page sent.
 		self.create()
 		doc = self.inserted()
-		self.assertEqual(doc["technician"], t6d.AUSTIN)
-		self.assertEqual([(r["user"], r["hours"]) for r in doc["crew"]], [(t6d.KORBEN, 2)])
+		self.assertEqual(doc["technician"], t6d.AVERY)
+		self.assertEqual([(r["user"], r["hours"]) for r in doc["crew"]], [(t6d.KURT, 2)])
 		self.assertEqual(doc["planned_hours"], 4)
 		self.assertFalse(doc.get("full_day"))
-		self.assertEqual(self.assigned, [("DOC-00001", t6d.AUSTIN), ("DOC-00001", t6d.KORBEN)])
+		self.assertEqual(self.assigned, [("DOC-00001", t6d.AVERY), ("DOC-00001", t6d.KURT)])
 
 	def test_a_full_day_site_default_carries_over(self):
 		self.create(project="PRJ-3")
@@ -1767,15 +1767,15 @@ class TestCreateVisit(_VisitCase):
 
 	def test_the_planner_can_override_who_and_for_how_long(self):
 		self.create(
-			technician=t6d.KORBEN,
-			crew=json.dumps([{"user": t6d.AUSTIN, "hours": 1.5}]),
+			technician=t6d.KURT,
+			crew=json.dumps([{"user": t6d.AVERY, "hours": 1.5}]),
 			hours=3,
 			full_day=None,
 			template="TPL-2",
 		)
 		doc = self.inserted()
-		self.assertEqual(doc["technician"], t6d.KORBEN)
-		self.assertEqual([(r["user"], r["hours"]) for r in doc["crew"]], [(t6d.AUSTIN, 1.5)])
+		self.assertEqual(doc["technician"], t6d.KURT)
+		self.assertEqual([(r["user"], r["hours"]) for r in doc["crew"]], [(t6d.AVERY, 1.5)])
 		self.assertEqual((doc["planned_hours"], doc.get("full_day")), (3, 0))
 		self.assertEqual(doc["template"], "TPL-2")
 
@@ -1785,9 +1785,9 @@ class TestCreateVisit(_VisitCase):
 
 	def test_the_technician_is_never_also_crew(self):
 		# Handing the visit to someone on the site's default crew moves them out of the crew.
-		self.create(technician=t6d.KORBEN)
+		self.create(technician=t6d.KURT)
 		doc = self.inserted()
-		self.assertEqual(doc["technician"], t6d.KORBEN)
+		self.assertEqual(doc["technician"], t6d.KURT)
 		self.assertEqual([r["user"] for r in doc["crew"]], [])
 
 	def test_zero_hours_is_the_settings_length_and_full_day_can_be_set(self):
@@ -1847,27 +1847,27 @@ class TestCreateVisit(_VisitCase):
 			(record["customer"], record["project"], record["serial_no"]), ("HOA", "PRJ-2", "S-1")
 		)
 		self.assertEqual(str(record["scheduled_visit_date"]), "2026-10-12")
-		self.assertEqual(record["technician"], t6d.AUSTIN)
-		self.assertEqual([r["user"] for r in record["crew"]], [t6d.KORBEN])
-		self.assertEqual(self.assigned, [(record["name"], t6d.AUSTIN), (record["name"], t6d.KORBEN)])
+		self.assertEqual(record["technician"], t6d.AVERY)
+		self.assertEqual([r["user"] for r in record["crew"]], [t6d.KURT])
+		self.assertEqual(self.assigned, [(record["name"], t6d.AVERY), (record["name"], t6d.KURT)])
 
 	def test_overbooking_asks_for_a_reason_and_creates_nothing(self):
-		self.conflicting = {t6d.AUSTIN: [f"{t6d.FRI}: Over by 2h"]}
+		self.conflicting = {t6d.AVERY: [f"{t6d.FRI}: Over by 2h"]}
 		answer = self.create()
-		self.assertEqual(answer, {"needs_reason": True, "conflicts": {"Austin": [f"{t6d.FRI}: Over by 2h"]}})
+		self.assertEqual(answer, {"needs_reason": True, "conflicts": {"Avery": [f"{t6d.FRI}: Over by 2h"]}})
 		self.assertEqual([d for d in self.created_docs if d.get("name")], [])
 		self.assertEqual(t6d.frappe.inserted, [])
 		# Everyone on the visit is checked, on its day, with the visit's own hours.
 		users = [call[0] for call in self.conflict_calls]
-		self.assertEqual(users, [t6d.AUSTIN, t6d.KORBEN])
+		self.assertEqual(users, [t6d.AVERY, t6d.KURT])
 		self.assertEqual({call[1] for call in self.conflict_calls}, {str(t6d.FRI)})
 		self.assertEqual({call[2] for call in self.conflict_calls}, {self.actions.NEW_REF})
 
 	def test_with_a_reason_it_saves_and_the_reason_is_on_the_timeline(self):
-		self.conflicting = {t6d.KORBEN: [f"{t6d.FRI}: Booked on a day off (Time off)"]}
+		self.conflicting = {t6d.KURT: [f"{t6d.FRI}: Booked on a day off (Time off)"]}
 		result = self.create(reason="  Customer insisted  ")
 		doc = self.inserted()
-		self.assertEqual(result["conflicts"], {"Korben": [f"{t6d.FRI}: Booked on a day off (Time off)"]})
+		self.assertEqual(result["conflicts"], {"Kurt": [f"{t6d.FRI}: Booked on a day off (Time off)"]})
 		texts = [text for _dt, name, _kind, text in t6d.frappe.comments if name == doc["name"]]
 		self.assertTrue(
 			any(
@@ -1877,7 +1877,7 @@ class TestCreateVisit(_VisitCase):
 		)
 		self.assertTrue(any(t.startswith("Added on the Maintenance Planner") for t in texts))
 
-	# ---- a second open visit for the same fountain warns (Nik, 2026-10-09: warn, never block)
+	# ---- a second open visit for the same fountain warns (the operations manager, 2026-10-09: warn, never block)
 
 	def open_visit(self, **row):
 		"""An existing visit on the site, open unless the row says otherwise."""
@@ -1978,16 +1978,16 @@ class TestCreateVisit(_VisitCase):
 
 	def test_the_duplicate_line_sits_in_the_same_list_as_an_overbooking(self):
 		self.open_visit()
-		self.conflicting = {t6d.AUSTIN: [f"{t6d.FRI}: Over by 2h"]}
+		self.conflicting = {t6d.AVERY: [f"{t6d.FRI}: Over by 2h"]}
 		answer = self.create(serial_no="S-1")
-		self.assertEqual(list(answer["conflicts"]), [self.actions.DUPLICATE_KEY, "Austin"])
-		self.assertEqual(answer["conflicts"]["Austin"], [f"{t6d.FRI}: Over by 2h"])
+		self.assertEqual(list(answer["conflicts"]), [self.actions.DUPLICATE_KEY, "Avery"])
+		self.assertEqual(answer["conflicts"]["Avery"], [f"{t6d.FRI}: Over by 2h"])
 		self.assertEqual([d for d in self.created_docs if d.get("name")], [])
 		# One reason answers both, and both are on the timeline.
 		result = self.create(serial_no="S-1", reason="Customer asked")
 		texts = [text for _dt, name, _kind, text in t6d.frappe.comments if name == self.inserted()["name"]]
-		self.assertTrue(any("Duplicate visit" in t and "Austin" in t and "Customer asked" in t for t in texts))
-		self.assertEqual(set(result["conflicts"]), {self.actions.DUPLICATE_KEY, "Austin"})
+		self.assertTrue(any("Duplicate visit" in t and "Avery" in t and "Customer asked" in t for t in texts))
+		self.assertEqual(set(result["conflicts"]), {self.actions.DUPLICATE_KEY, "Avery"})
 
 	def test_a_visit_with_a_dateless_open_one_still_warns(self):
 		self.open_visit(scheduled_visit_date=None)
@@ -2023,7 +2023,7 @@ class TestCreateVisit(_VisitCase):
 			lambda doc, users: (seen.append((doc.name, list(users))), real(doc, users))[1],
 		):
 			self.create()
-		self.assertEqual(seen, [(self.actions.NEW_REF, [t6d.AUSTIN, t6d.KORBEN])])
+		self.assertEqual(seen, [(self.actions.NEW_REF, [t6d.AVERY, t6d.KURT])])
 
 	def test_a_visit_nobody_works_on_has_no_conflict_to_check(self):
 		self.create(project="PRJ-3")
@@ -2064,7 +2064,7 @@ class TestCreateVisit(_VisitCase):
 			({"date": ""}, "Pick the day"),
 			({"date": "2026-10-01"}, "Pick today or a later day"),
 			({"technician": "off@example.com"}, "not an active user"),
-			({"crew": json.dumps([t6d.LISA, "off@example.com"])}, "not an active user"),
+			({"crew": json.dumps([t6d.LENA, "off@example.com"])}, "not an active user"),
 			({"template": "TPL-404"}, "was not found"),
 		]
 		t6d.frappe.tables["Project"].append(
@@ -2093,14 +2093,14 @@ class TestCreateVisit(_VisitCase):
 		):
 			self.assertIn(key, result)
 		self.assertEqual(result["date"], str(t6d.FRI))
-		self.assertEqual(result["technician"], t6d.AUSTIN)
-		self.assertEqual(result["crew"], [{"user": t6d.KORBEN, "name": t6d.KORBEN, "hours": 2.0}])
+		self.assertEqual(result["technician"], t6d.AVERY)
+		self.assertEqual(result["crew"], [{"user": t6d.KURT, "name": t6d.KURT, "hours": 2.0}])
 
 	def test_validate_warnings_come_back_as_text_rather_than_popping_up(self):
 		original = _Visit.insert
 
 		def insert(self, **kwargs):
-			t6d.frappe.local.message_log.append(json.dumps({"message": "<b>Austin</b> is on time off"}))
+			t6d.frappe.local.message_log.append(json.dumps({"message": "<b>Avery</b> is on time off"}))
 			return original(self, **kwargs)
 
 		_Visit.insert = insert
@@ -2108,7 +2108,7 @@ class TestCreateVisit(_VisitCase):
 			result = self.create()
 		finally:
 			_Visit.insert = original
-		self.assertEqual(result["warnings"], ["Austin is on time off"])
+		self.assertEqual(result["warnings"], ["Avery is on time off"])
 		self.assertEqual(t6d.frappe.local.message_log, [])
 
 	def test_the_endpoints_are_posts_where_they_write(self):
@@ -2126,8 +2126,8 @@ class TestVisitDefaultsAndSites(_VisitCase):
 		answer = self.actions.get_visit_defaults("PRJ-2")
 		self.assertEqual(answer["project"], "PRJ-2")
 		self.assertEqual(answer["title"], "Highlands")
-		self.assertEqual((answer["technician"], answer["hours"], answer["full_day"]), (t6d.AUSTIN, 4, False))
-		self.assertEqual(answer["crew"], [{"user": t6d.KORBEN, "name": "Korben Fox", "hours": 2}])
+		self.assertEqual((answer["technician"], answer["hours"], answer["full_day"]), (t6d.AVERY, 4, False))
+		self.assertEqual(answer["crew"], [{"user": t6d.KURT, "name": "Kurt Fox", "hours": 2}])
 		self.assertEqual((answer["contract"], answer["visit_shape"]), ("MNT-CON-1", "Per Feature"))
 		# The fountain due soonest is the starting point; every covered fountain is on offer.
 		self.assertEqual(answer["serial_no"], "S-2")
@@ -2248,13 +2248,13 @@ class TestRemoveCreatedVisit(_VisitCase):
 					"reference_doctype": table,
 					"reference_name": name,
 					"comment_type": "Comment",
-					"owner": t6d.LISA,
+					"owner": t6d.LENA,
 					"name": "C2",
 				}
 			]
 
 		setups = {
-			"someone else's": lambda doc, name: doc.update(owner=t6d.LISA),
+			"someone else's": lambda doc, name: doc.update(owner=t6d.LENA),
 			"changed": lambda doc, name: doc.update(modified="2026-10-09 11:11:11"),
 			"submitted": lambda doc, name: doc.update(docstatus=1),
 			"pending review": lambda doc, name: doc.update(workflow_state="Pending Review"),

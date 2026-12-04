@@ -1,6 +1,6 @@
 """Getting a product unit to the customer (v1.829.0, TASK-2026-03231).
 
-Nikolas, 2026-11-18 (vault decisions/2026-11-18-estop-product-line.md, pick 7): a product order is
+Norman, 2026-11-18 (vault decisions/2026-11-18-estop-product-line.md, pick 7): a product order is
 picked up at the shop, shipped by a carrier, or delivered by Sapphire. The Delivery Note records
 which; the carrier and tracking number go in its own ``transporter`` and ``lr_no`` (relabeled
 "Tracking Number"); the customer contact gets "Ready for pickup" or "Shipped" with the tracking link.

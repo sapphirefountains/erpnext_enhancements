@@ -1082,7 +1082,7 @@ class TestGuidedEntryUnderNode(unittest.TestCase):
 			self.out["journal"]["try_later"], [True, True, True, True, True, True, False, False, False, False, True]
 		)
 
-	# ---- where a record opens (P5.2). Nik, 2026-10-13: "I want these guided setups to be the
+	# ---- where a record opens (P5.2). The operations manager, 2026-10-13: "I want these guided setups to be the
 	# default for new and existing documents of the DocTypes we are making guided setups for."
 
 	def test_opening_an_existing_record_opens_on_the_guided_page(self):
@@ -1524,7 +1524,7 @@ class TestWhatTheFormScriptsDid(unittest.TestCase):
 
 
 class TestTheCommentsAreShown(unittest.TestCase):
-	"""Nik, 2026-10-14: "I can't see comments which are extremely important." The guided page
+	"""The operations manager, 2026-10-14: "I can't see comments which are extremely important." The guided page
 	replaced the Desk form and with it the form's timeline, where an Opportunity's comments live.
 	The page and the side panel now mount the Desk's own Comments App under the steps."""
 
@@ -1568,7 +1568,7 @@ class TestTheCommentsAreShown(unittest.TestCase):
 		self.assertIn("white-space: pre-wrap;", css)
 
 	def test_every_guided_doctype_gets_them_now_and_later(self):
-		# Nik, 2026-10-14: "We need the comments visible for every doctype we are making the views for
+		# The operations manager, 2026-10-14: "We need the comments visible for every doctype we are making the views for
 		# now and in the future." They live in the shared editor, which every guided DocType runs, and
 		# nothing in it may single one out: the only thing that hides them is a record not yet saved.
 		editor = _code(EDITOR_JS)

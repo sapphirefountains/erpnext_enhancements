@@ -3,7 +3,7 @@
 
 """The Warehouse Map page's endpoints (v1.818.0): a drawn map of where the bins are.
 
-Nik, 2026-11-12: "we need a map for the location bins and a way to edit and create the map for
+The operations manager, 2026-11-12: "we need a map for the location bins and a way to edit and create the map for
 our warehouse locations at our office. I'll provide the floor plan layout and you help me create
 the map from that."
 
@@ -61,7 +61,7 @@ Things this module is careful about:
   refused as "Could not find Row #3: Warehouse", and a ``warehouse`` that is not text would trip
   an ``assert``. :func:`save_map` therefore cleans the boxes with the rules first.
 * **Making a location is the map editor's right, and goes through the Warehouse itself.**
-  Nikolas, 2026-11-12, asked that the editor "can also create bins". On production only Item
+  The operations manager, 2026-11-12, asked that the editor "can also create bins". On production only Item
   Manager may create a Warehouse, so :func:`create_location` checks the map editor's rule (the
   same one every save checks) and read on the parent warehouse, and then inserts with
   ``frappe.get_doc({...}).insert(ignore_permissions=True)``: the permission is the only thing
@@ -726,7 +726,7 @@ def create_location(parent, kind, warehouse_name, children=0):
 
 	Who: the map editor's rule (``_require_edit``: the Stock Scan gate, read on the map, and the
 	map's own write and create) and read on ``parent``. Not create on Warehouse: that is the point
-	of the editor making bins (Nikolas, 2026-11-12). What: new Warehouses, through
+	of the editor making bins (the operations manager, 2026-11-12). What: new Warehouses, through
 	``Document.insert``, so ERPNext's and this app's rules all hold. Each is the company of
 	``parent``; nothing else is copied from it.
 

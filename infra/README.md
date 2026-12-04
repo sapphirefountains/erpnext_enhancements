@@ -465,7 +465,7 @@ site's backup encryption key (read at frappe v16.60.2, `frappe/commands/site.py:
 #### Runbook: automatic updates
 
 Since v1.864.0, Frappe and ERPNext can update themselves on a schedule. They use the same script
-and the same remote command as the upstream trigger above. Nik picked the policy on 2026-11-30:
+and the same remote command as the upstream trigger above. The operations manager picked the policy on 2026-11-30:
 
 - **Schedule:** Monday to Thursday nights at 02:45 Mountain, which means Tuesday to Friday
   mornings. That is after the 02:00-02:15 offsite backup, with somebody at work the next morning.
@@ -510,7 +510,7 @@ source from a 2nd-gen repository, for the role). If the dry run fails before the
 `upstream_auto_build_sa = false` to fall back to the provisioner meanwhile.
 
 **pyarrow's allocator.** `ARROW_DEFAULT_MEMORY_POOL=system`, the setting that ended the 2026-12-01
-crash loop, is in the repository now. While the VM runs honcho, the startup script keeps Nik's
+crash loop, is in the repository now. While the VM runs honcho, the startup script keeps the operations manager's
 hand-made drop-in on `frappe-bench.service` (the same path and the same two lines) on every boot.
 Every production unit carries the setting itself (`infra/configs/systemd/`), so the gunicorn cutover
 does not lose it: its step 6 removes the honcho-era drop-in, which `install_bench_units.sh` refuses,
@@ -532,7 +532,7 @@ read counts as closed.
        started within about 30 minutes of another has failed before; a merge starts a deploy within
        seconds, so this covers a merge in flight too);
      - the automation is switched off;
-     - a Platform Update is left **Failed** (Nik was emailed when it failed);
+     - a Platform Update is left **Failed** (the operations manager was emailed when it failed);
      - the bench's lock is held, or a migrate holds `sites/<site>/locks/bench_migrate.lock`, or a
        `bench migrate` process is running (a migrate VM-side work outlives its build);
      - the offsite backup is running;
@@ -631,7 +631,7 @@ read counts as closed.
 Every run ends on one line in the build log: `UPSTREAM-AUTO: DONE`, `SKIPPED`, `FAILED` or
 `ATTENTION`. The build fails on the last two, and the alert fires.
 
-**Turning it on** (the steps are on Nik's Task in ERPNext, with the exact commands):
+**Turning it on** (the steps are on the operations manager's Task in ERPNext, with the exact commands):
 
 1. Merge the PR; the deploy installs the Platform Updates module.
 2. Apply the shared state (`terraform apply -var-file=shared.tfvars` in `infra/`, with
@@ -759,7 +759,7 @@ low.
   compute-vm module) holds no project roles. So every metric and log write is refused with
   `PermissionDenied`, and the agent logs each refusal, with a stack trace, to syslog and the
   journal. Those were the largest growing files on the boot disk.
-- **The fix (Nik chose it on 2026-11-30: keep the agent, make it work, no per-process metrics).**
+- **The fix (the operations manager chose it on 2026-11-30: keep the agent, make it work, no per-process metrics).**
   - `iam.tf` (`compute_vm_observability`) grants that service account `roles/logging.logWriter` and
     `roles/monitoring.metricWriter`, the pair the Ops Agent documents and `mig.tf` grants the MIG's
     account. `prod.tfvars` turns it on (`grant_vm_observability_roles`). The VM already has the

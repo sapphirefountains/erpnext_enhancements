@@ -34,7 +34,7 @@ def _move(doc, status: str, line: str, **fields) -> dict:
 @frappe.whitelist(methods=["POST"])
 def approve(name: str) -> dict:
 	"""Install this pair at the next scheduled run, even if it is flagged, and even without the
-	test site when the test VM is not running (Nik, 2026-11-30). It cannot override a refusal: a
+	test site when the test VM is not running (the operations manager, 2026-11-30). It cannot override a refusal: a
 	Frappe outside the range ERPNext declares is never installed."""
 	doc = _load(name)
 	if doc.status not in rules.APPROVABLE:

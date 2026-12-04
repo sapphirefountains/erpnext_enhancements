@@ -189,8 +189,8 @@ class AddressLinkGuard:
 	is the point: their own Contact is their account, so an address they add lands there.
 	For staff it is a silent misfiling. A staff member's own Contact can be linked to
 	anything, and every address they ever create without a link inherits it. A stray Lead
-	on James Harris's Contact filed eight company addresses (MGM Grand, CenterCal, Big-D…)
-	under that Lead in 2025, and Nikolas Bradshaw's Contact carries a Customer, a Lead and an
+	on the CEO's Contact filed eight company addresses (MGM Grand, CenterCal, Big-D…)
+	under that Lead in 2025, and the operations manager's Contact carries a Customer, a Lead and an
 	Opportunity left over from Fountain Move testing. A linkless address is reachable from the
 	Desk: New Address on a form that has not been saved yet has no record to link to.
 

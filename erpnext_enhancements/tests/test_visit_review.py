@@ -138,7 +138,7 @@ def _reset():
 	STATE.clear()
 	STATE.update(
 		{
-			"user": "lisa@example.com",
+			"user": "lena@example.com",
 			"roles": ["Maintenance Reviewer", "Maintenance Supervisor", "Maintenance User"],
 			"visits": {},
 			"workflow_comments": [],
@@ -159,7 +159,7 @@ def _reset():
 			"names": {
 				"Project": {"PRJ-00228": "Hardware Apartments"},
 				"Serial No": {"SN-EAST": "Hardware Apartments - East Courtyard Fountain"},
-				"User": {"austin@example.com": "Austin Healey"},
+				"User": {"avery@example.com": "Avery Hayes"},
 			},
 		}
 	)
@@ -175,7 +175,7 @@ def _add_visit(name, modified, owner="Administrator", state="Pending Review", do
 		modified=modified,
 		project="PRJ-1",
 		completion_percent=extra.pop("completion", 100),
-		technician=extra.pop("technician", "austin@example.com"),
+		technician=extra.pop("technician", "avery@example.com"),
 		**extra,
 	)
 
@@ -244,7 +244,7 @@ def _add_follow_up(name, status="Open", creation="2026-10-12 09:00:00", **extra)
 		description="New manifold for the east basin",
 		project="PRJ-00228",
 		serial_no="SN-EAST",
-		raised_by="austin@example.com",
+		raised_by="avery@example.com",
 		**extra,
 	)
 
@@ -346,10 +346,10 @@ def setUpModule():
 		return {
 			"site": "Highlands Plaza",
 			"visit_date": "10-12-2026",
-			"technician_name": "Austin Healey",
+			"technician_name": "Avery Hayes",
 			"url": f"/desk/sapphire-maintenance-record/{doc.name}",
 			"warnings": ["Warning: 1 reading out of range: pH."],
-			"summary": [("Visit", doc.name), ("Crew", "Korben Jessop")],
+			"summary": [("Visit", doc.name), ("Crew", "Kurt Jewell")],
 			"blocks": [],
 			"notes_heading": "Visit notes",
 			"notes": None,
@@ -361,7 +361,7 @@ def setUpModule():
 
 	def _send_sent_back(doc, note, reviewer=None):
 		STATE["emailed"].append((doc.name, note, reviewer))
-		return ["austin@example.com"]
+		return ["avery@example.com"]
 
 	digest.build_context = _build_context
 	digest.send_sent_back = _send_sent_back
@@ -399,7 +399,7 @@ def setUpModule():
 	def _visit_history(doc):
 		if STATE.get("history_raises"):
 			raise RuntimeError("history on fire")
-		return [{"kind": "submitted", "at": "2026-10-12 07:30:00", "by_name": "Austin Healey"}]
+		return [{"kind": "submitted", "at": "2026-10-12 07:30:00", "by_name": "Avery Hayes"}]
 
 	hist.history = _history
 	hist.visit_history = _visit_history
@@ -480,7 +480,7 @@ class TestTheRoleGate(_Base):
 			lambda: review.approve_visit("OLD"),
 			lambda: review.send_back_visit("OLD", note="fix it"),
 			lambda: review.get_follow_ups(),
-			# Someone else's visit: austin@example.com did OLD, the user is lisa@example.com.
+			# Someone else's visit: avery@example.com did OLD, the user is lena@example.com.
 			lambda: review.get_review_visit("OLD"),
 		)
 		for call in calls:
@@ -514,12 +514,12 @@ class TestTheHistory(_Base):
 	"""v1.849.0: the endpoint decides the scope; review_history applies it."""
 
 	def test_a_reviewer_sees_every_visit(self):
-		data = review.get_review_history(outcome="approved", reviewer="lisa@example.com", start="50")
+		data = review.get_review_history(outcome="approved", reviewer="lena@example.com", start="50")
 		self.assertEqual(data["scope"], "all")
 		call = STATE["history_calls"][-1]
 		self.assertIsNone(call["own"])
 		self.assertEqual(
-			(call["outcome"], call["reviewer"], call["start"]), ("approved", "lisa@example.com", "50")
+			(call["outcome"], call["reviewer"], call["start"]), ("approved", "lena@example.com", "50")
 		)
 
 	def test_a_supervisor_or_system_manager_sees_every_visit_even_with_the_technician_role(self):
@@ -531,10 +531,10 @@ class TestTheHistory(_Base):
 
 	def test_a_technician_sees_only_their_own(self):
 		STATE["roles"] = ["Maintenance User"]
-		STATE["user"] = "austin@example.com"
-		data = review.get_review_history(technician="korben@example.com")
+		STATE["user"] = "avery@example.com"
+		data = review.get_review_history(technician="kurt@example.com")
 		self.assertEqual(data["scope"], "own")
-		self.assertEqual(STATE["history_calls"][-1]["own"], "austin@example.com")
+		self.assertEqual(STATE["history_calls"][-1]["own"], "avery@example.com")
 
 	def test_a_guest_holding_the_role_is_still_refused(self):
 		STATE["roles"] = ["Maintenance User"]
@@ -549,7 +549,7 @@ class TestATechniciansOwnVisit(_Base):
 	def setUp(self):
 		super().setUp()
 		STATE["roles"] = ["Maintenance User"]
-		STATE["user"] = "austin@example.com"
+		STATE["user"] = "avery@example.com"
 
 	def test_the_technician_sees_it_read_only(self):
 		data = review.get_review_visit("NEW")
@@ -565,12 +565,12 @@ class TestATechniciansOwnVisit(_Base):
 		self.assertIn(("NEW", "read"), STATE["checked"])
 
 	def test_a_crew_member_counts(self):
-		STATE["user"] = "korben@example.com"
-		STATE["visits"]["NEW"].crew = [_Dict(user="korben@example.com")]
+		STATE["user"] = "kurt@example.com"
+		STATE["visits"]["NEW"].crew = [_Dict(user="kurt@example.com")]
 		self.assertEqual(review.get_review_visit("NEW")["scope"], "own")
 
 	def test_anyone_elses_visit_is_refused(self):
-		STATE["user"] = "korben@example.com"
+		STATE["user"] = "kurt@example.com"
 		with self.assertRaises(PermissionError_):
 			review.get_review_visit("NEW")
 
@@ -580,7 +580,7 @@ class TestTheVisitScreensHistory(_Base):
 		data = review.get_review_visit("NEW")
 		self.assertEqual(data["scope"], "all")
 		self.assertEqual(
-			data["history"], [{"kind": "submitted", "at": "2026-10-12 07:30:00", "by_name": "Austin Healey"}]
+			data["history"], [{"kind": "submitted", "at": "2026-10-12 07:30:00", "by_name": "Avery Hayes"}]
 		)
 
 	def test_a_failure_leaves_the_block_out_and_is_logged(self):
@@ -608,8 +608,8 @@ class TestTheQueue(_Base):
 			},
 			{
 				"site": "Highlands Plaza",
-				"technician_name": "Austin Healey",
-				"crew": "Korben Jessop",
+				"technician_name": "Avery Hayes",
+				"crew": "Kurt Jewell",
 				"out_of_range": ["pH"],
 				"photo_count": 2,
 				"completion": 100,
@@ -629,7 +629,7 @@ class TestTheQueue(_Base):
 				"visit_label": None,
 				"due_date": datetime.date(2026, 10, 7),
 				"days_late": 5,
-				"technician_name": "Austin Healey",
+				"technician_name": "Avery Hayes",
 				"completion": 0,
 				"record": "V-9",
 				"contract": None,
@@ -676,7 +676,7 @@ class TestOneVisit(_Base):
 			self.assertRegex(expression, r"^(esc\(|list\(|__\()", expression)
 
 	def test_the_person_who_started_it_cannot_approve_it(self):
-		STATE["visits"]["NEW"].owner = "lisa@example.com"
+		STATE["visits"]["NEW"].owner = "lena@example.com"
 		data = review.get_review_visit("NEW")
 		self.assertFalse(data["can_approve"])
 		self.assertTrue(data["can_send_back"], "Send Back allows self approval in the fixture")
@@ -685,7 +685,7 @@ class TestOneVisit(_Base):
 	def test_the_technician_or_crew_of_a_scheduler_drafted_visit_cannot_approve_it(self):
 		visit = STATE["visits"]["NEW"]
 		self.assertEqual(visit.owner, "Administrator")
-		for change in ({"technician": "lisa@example.com"}, {"crew": [_Dict(user="lisa@example.com")]}):
+		for change in ({"technician": "lena@example.com"}, {"crew": [_Dict(user="lena@example.com")]}):
 			_reset()
 			_add_visit("NEW", "2026-10-12 08:00:00", **change)
 			with self.subTest(change=change):
@@ -697,7 +697,7 @@ class TestOneVisit(_Base):
 				)
 
 	def test_another_reviewer_may_approve_it(self):
-		STATE["visits"]["NEW"].technician = "james@example.com"
+		STATE["visits"]["NEW"].technician = "jared@example.com"
 		self.assertTrue(review.get_review_visit("NEW")["can_approve"])
 
 	def test_a_supervisor_who_is_not_a_reviewer_is_offered_nothing(self):
@@ -727,7 +727,7 @@ class TestOneVisit(_Base):
 class TestApprove(_Base):
 	def test_it_applies_the_approve_transition_as_the_reviewer(self):
 		result = review.approve_visit("OLD", modified="2026-10-12 09:00:00")
-		self.assertEqual(STATE["applied"], [("OLD", "Approve & Submit", "lisa@example.com")])
+		self.assertEqual(STATE["applied"], [("OLD", "Approve & Submit", "lena@example.com")])
 		self.assertEqual(
 			(result["state"], result["docstatus"], result["next"]), ("Final/Submitted", 1, "NEW")
 		)
@@ -780,7 +780,7 @@ class TestApprove(_Base):
 			review.approve_visit("DRAFT")
 
 	def test_the_person_who_started_it_is_refused(self):
-		STATE["visits"]["OLD"].owner = "lisa@example.com"
+		STATE["visits"]["OLD"].owner = "lena@example.com"
 		with self.assertRaisesRegex(PermissionError_, "You started this visit"):
 			review.approve_visit("OLD", modified="2026-10-12 09:00:00")
 		self.assertEqual(STATE["applied"], [])
@@ -788,7 +788,7 @@ class TestApprove(_Base):
 	def test_the_person_who_did_a_scheduler_drafted_visit_is_refused(self):
 		"""Owner Administrator (the nightly scheduler), technician the reviewer: the workflow's
 		own rule would allow it (review of PR #1204)."""
-		STATE["visits"]["OLD"].technician = "lisa@example.com"
+		STATE["visits"]["OLD"].technician = "lena@example.com"
 		with self.assertRaisesRegex(PermissionError_, "You did this visit"):
 			review.approve_visit("OLD", modified="2026-10-12 09:00:00")
 		self.assertEqual(STATE["applied"], [])
@@ -807,13 +807,13 @@ class TestApprove(_Base):
 class TestSendBack(_Base):
 	def test_it_sends_back_with_the_note_on_the_timeline_and_to_the_technician(self):
 		result = review.send_back_visit("OLD", note="  pH <looks> off  ", modified="2026-10-12 09:00:00")
-		self.assertEqual(STATE["applied"], [("OLD", "Send Back", "lisa@example.com")])
+		self.assertEqual(STATE["applied"], [("OLD", "Send Back", "lena@example.com")])
 		self.assertEqual(
 			STATE["comments"], [("OLD", "Comment", "Sent back for changes: pH &lt;looks&gt; off")]
 		)
-		self.assertEqual(STATE["emailed"], [("OLD", "pH <looks> off", "lisa@example.com")])
+		self.assertEqual(STATE["emailed"], [("OLD", "pH <looks> off", "lena@example.com")])
 		self.assertEqual(
-			(result["state"], result["emailed"], result["next"]), ("Draft", ["austin@example.com"], "NEW")
+			(result["state"], result["emailed"], result["next"]), ("Draft", ["avery@example.com"], "NEW")
 		)
 
 	def test_a_note_is_required(self):
@@ -838,7 +838,7 @@ class TestDecidedByAnOldName(_Base):
 
 	def test_approve(self):
 		result = review.approve_visit("4lvpg04h6h", modified="2026-10-12 09:00:00")
-		self.assertEqual(STATE["applied"], [("OLD", "Approve & Submit", "lisa@example.com")])
+		self.assertEqual(STATE["applied"], [("OLD", "Approve & Submit", "lena@example.com")])
 		self.assertEqual((result["name"], result["state"], result["next"]), ("OLD", "Final/Submitted", "NEW"))
 
 	def test_send_back(self):
@@ -937,7 +937,7 @@ class TestFollowUps(unittest.TestCase):
 		self.assertEqual([row["name"] for row in rows], ["MFU-1", "MFU-2"])
 		self.assertEqual(rows[0]["site"], "Hardware Apartments")
 		self.assertEqual(rows[0]["feature"], "East Courtyard Fountain")
-		self.assertEqual(rows[0]["raised_by_name"], "Austin Healey")
+		self.assertEqual(rows[0]["raised_by_name"], "Avery Hayes")
 		self.assertEqual(data["statuses"][-2:], ["Invoiced", "Canceled"])
 		self.assertTrue(data["can_make_opportunity"])
 

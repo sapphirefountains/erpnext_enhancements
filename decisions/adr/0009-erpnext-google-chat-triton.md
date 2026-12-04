@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-08-07
 
-> **CQ-1 is resolved. Nikolas approved this record on 2026-08-08 and chose to keep human
+> **CQ-1 is resolved. The operations manager approved this record on 2026-08-08 and chose to keep human
 > attribution.** The relay authors messages as the real person via domain-wide delegation; Google
 > Chat's own notification therefore fires for anyone running the native Chat client, and that is
 > accepted. **Locked decision #3 is restated for the whole project as:** *"Exactly two
@@ -43,11 +43,11 @@ convention. (`DECISIONS.md` D0.)
 Two further placement decisions follow from the same reasoning:
 
 - **The open questions for the human stay inside this record**, as the `CQ-n` register in
-  [§K.2](#k2-the-cq-register--questions-only-nikolas-can-answer). They are deliberately *not*
+  [§K.2](#k2-the-cq-register--questions-only-the-operations-manager-can-answer). They are deliberately *not*
   written into [`decisions/OPEN-DECISIONS.md`](../OPEN-DECISIONS.md), whose `OD-n` numbering is
   scoped to the ERPNext migration and is load-bearing for work items. Lifting any `CQ` into that
-  register is Nikolas's option, not ours.
-- **Status is Proposed.** The checkpoint asks Nikolas to answer CQ-1 and move this to Accepted. An
+  register is the operations manager's option, not ours.
+- **Status is Proposed.** The checkpoint asks the operations manager to answer CQ-1 and move this to Accepted. An
   ADR is immutable once accepted, so revisiting any decision below means a new record that
   supersedes this one.
 
@@ -119,7 +119,7 @@ Stated compactly here; each headline has its full argument in the section named.
    `roles/iam.serviceAccountTokenCreator` between them and assertions signed by IAM Credentials
    `signJwt`, so no private key ever lands on disk. The trade-off table, the keyless finding and the
    Workspace admin runbook: [§E](#e-google-auth). (`DECISIONS.md` D3.)
-   **This is also the one decision that carries an escalation to Nikolas** — see the trilemma at
+   **This is also the one decision that carries an escalation to the operations manager** — see the trilemma at
    [§E.3](#e3-the-trilemma--the-finding-that-changes-the-product) and CQ-1.
 4. **Embeddings are stored on the chunk DocType and scored with in-process `numpy` cosine over the
    permission-filtered candidate set, behind a two-method `VectorBackend` adapter** so the backend is
@@ -184,8 +184,8 @@ The body is eleven sections in three groups, exactly as they were drafted:
 
 **Two registers, and conflating them is how a checkpoint becomes unreadable.**
 [§K.1](#k1-the-verify-register) is `VERIFY` — facts nobody has established yet, each with a
-settlement method, owned by a phase. [§K.2](#k2-the-cq-register--questions-only-nikolas-can-answer)
-is `CQ` — judgements only Nikolas can make, owned by the human. **Phase 1 should not start until
+settlement method, owned by a phase. [§K.2](#k2-the-cq-register--questions-only-the-operations-manager-can-answer)
+is `CQ` — judgements only the operations manager can make, owned by the human. **Phase 1 should not start until
 CQ-1 has an answer.**
 
 ## Resolved seams between the three drafts
@@ -3870,7 +3870,7 @@ conversation; it is a log feed.**
 
 **Do not present the app-auth "Option A" as satisfying the locked decisions. It does not.**
 
-**Our recommendation to Nikolas:** **keep human attribution (DWD), and accept Chat-native
+**Our recommendation to the operations manager:** **keep human attribution (DWD), and accept Chat-native
 notifications for people who run the native Google Chat client.**
 
 **Proposed restatement of locked decision #3:**
@@ -8216,7 +8216,7 @@ Two alternatives were considered and are recorded so they close once:
 > `notes_close_repo.md` §1.6, which lists `Chat Room` among the zero-DocPerm set, and it narrows
 > `notes_close_frappe.md` §1.7, which recommends a minimal DocPerm on *all* chat DocTypes. Neither
 > note had the other's finding in front of it. Phase 1 must not write a DocType JSON until this split
-> is confirmed by Nikolas or by the Phase 1 reviewer.
+> is confirmed by the operations manager or by the Phase 1 reviewer.
 
 #### H.4.3 Two residuals of the join-time-only model, stated rather than hidden
 
@@ -8425,12 +8425,12 @@ states only its notification consequence and states it unambiguously:
 > **Under the recommended DWD/human-attribution design (`DECISIONS.md` D3), locked decision #3 is at
 > risk for native-client users, and no server-side mechanism in this ADR closes that gap.** A
 > coworker running the native Google Chat client receives ERPNext's two notifications *and* Chat's
-> own. The restatement we recommend Nikolas adopt is: *"exactly two ERPNext-fired notifications;
+> own. The restatement we recommend the operations manager adopt is: *"exactly two ERPNext-fired notifications;
 > users running the native Google Chat client additionally receive Chat's own notification, which is
 > documented and accepted."* Phase 0 §4.I explicitly authorises this outcome.
 
 Four further fences on `_SILENT`, all quoted at `notes_google_verify.md:95-108`, which matter even if
-Nikolas chooses app auth: it does not apply to **external users**; **mentions degrade to plain text**
+the operations manager chooses app auth: it does not apply to **external users**; **mentions degrade to plain text**
 inside a silent message; **you cannot start or reply to a thread** with one; and it is **unsupported
 in DMs**. Combined with `spaceThreadingState` being **Output only**
 (`notes_google_verify.md:575-623`) and app auth being **unable to upload attachments**
@@ -8483,7 +8483,7 @@ At ~4.6 KB/row that third row is **~2 GB/year on a table with no retention and n
    `clear_old_logs(days)` staticmethod**, or `remove_unsupported_doctypes()` deletes the row on the
    next daily run and retention silently stops.
    **This last item fixes a pre-existing, unrelated 13-month leak and is independent of chat** — it is
-   offered to Nikolas as a standalone improvement (**CQ-21**), not smuggled in.
+   offered to the operations manager as a standalone improvement (**CQ-21**), not smuggled in.
 
 > `VERIFY: whether tabNotification Log has an index on for_user after the v16 migration` — the v16 `notification_log.json` carries `"search_index": 1` on `for_user`, but the measured prod table did not have it (`notes_infra.md:302-305`; `notes_close_frappe.md` §4.5). Re-run the `information_schema.STATISTICS` query. **Blocks:** only whether Phase 4 adds it itself via `frappe.db.add_index("Notification Log", ["for_user", "read"])` — signature confirmed at `notes_gap_report.md` §0-5.
 
@@ -8814,7 +8814,7 @@ grounds:
    on a delete) or build a shared corpus Triton does not have.
 2. **Decision #6's gate must live in ERPNext** (§I.1). Moving the index out moves the filter out.
 
-**If Nikolas prefers the Vertex route anyway**, the honest cost is a shared-corpus feature in Triton
+**If the operations manager prefers the Vertex route anyway**, the honest cost is a shared-corpus feature in Triton
 that does not exist today, plus a re-answer to how §I.7's invalidation reaches a corpus ERPNext does
 not own — deletion propagation being the hard part. → **CQ-23**.
 
@@ -9158,7 +9158,7 @@ changes behaviour on the in-process path (currently substring-filtered) and on t
 `triton:backend/app/core/orchestrator.py:224`. Changing one is how you get a citation protocol that
 works for some users and not others, split by whether they picked a persona.
 
-Two ways to satisfy "preserved exactly", and **the choice is Nikolas's, not ours**:
+Two ways to satisfy "preserved exactly", and **the choice is the operations manager's, not ours**:
 
 - **(a) Strict preservation.** The chip row keeps rendering exactly what it renders today — the same
   hybrid, path-dependent array — and inline `[[ref:N]]` links are purely additive. Zero regression risk;
@@ -9281,7 +9281,7 @@ onto it so it cannot widen by accident:
    recorded". Triton already logs non-mutating tool executions from `_execute_tool`
    (`intelligence.py:1507-1515`), so this is a small extension, not a new mechanism.
 
-→ **CQ-18.** If Nikolas declines the exemption, the answer is not "gate it anyway" — it is that **Phase
+→ **CQ-18.** If the operations manager declines the exemption, the answer is not "gate it anyway" — it is that **Phase
 5 must build an approval surface inside Google Chat** (R3), which is a design task with a schedule, and
 Appendix B must carry it as such.
 
@@ -9688,7 +9688,7 @@ These are **two different registers** and conflating them is how a checkpoint be
 - **§K.1, the VERIFY register**, is *facts we have not yet established*. Every item has a settlement
   method that a person or an agent can execute; none of them requires a judgement call. They are owned
   by phases.
-- **§K.2, the CQ register**, is *decisions only Nikolas can make*. No amount of further research settles
+- **§K.2, the CQ register**, is *decisions only the operations manager can make*. No amount of further research settles
   them, because they are product, cost or risk-appetite choices. They are owned by the human, and Phase
   1 should not start until CQ-1 has an answer.
 
@@ -9817,12 +9817,12 @@ Everything below is *new* in §H–§K or materially sharpened by them. Items al
 | **P3-7** | Whether the existing Google OAuth scope set in Triton includes any Chat scope (§I.12 requirement 9) | Read `triton:backend/app/core/config.py` / `google_workspace.py` scope lists against the Chat API's documented scopes | Whether a Triton-side Chat post forces re-consent for existing users. **Do not guess a scope string** |
 | **P3-8** | The deployed desk bundle's `get_item_link` matches the `version-16` source (§H.5.1) | One read-only `grep` on the VM (`notes_infra.md` V-3) | Nothing under "set both `link` and `document_type`" — converts a strong inference into a fact |
 
-### K.2 The CQ register — questions only Nikolas can answer
+### K.2 The CQ register — questions only the operations manager can answer
 
 Each is phrased as a question, carries **our recommendation**, and states **the cost of each option**.
 Per `DECISIONS.md` D0 these stay **inside this ADR**; they are deliberately *not* written into
 `decisions/OPEN-DECISIONS.md`, whose `OD-n` numbering is scoped to the ERPNext migration and is
-load-bearing for work items. Lifting any of them into that register is Nikolas's option, not our
+load-bearing for work items. Lifting any of them into that register is the operations manager's option, not our
 default.
 
 **CQ-1 is a gate. Phase 1 should not start until it has an answer**, because it determines the Google
@@ -9974,7 +9974,7 @@ call?**
 - **Cost of the alternative (fail closed):** the same outage becomes a **total, unannounced notification
   blackout**. Nobody is told; nothing logs it as an incident; people discover it days later.
 - The asymmetry is the argument: a duplicate ping is visible, self-correcting and reported; a suppressed
-  message is invisible to everyone. **Choose loud over silent.** If Nikolas prefers quiet, the honest
+  message is invisible to everyone. **Choose loud over silent.** If the operations manager prefers quiet, the honest
   version is "we accept that a Redis outage silently stops all chat notifications", and that sentence
   should be in the ADR rather than implied.
 
@@ -10028,7 +10028,7 @@ The limit is **32,000 bytes for the whole message including cards**, in bytes no
   to, and R03's rule 8 says a webhook that cannot map a Google sender to an ERPNext user **must fail the
   turn, never fall back to a service identity**; and decision #12's oversight/audit story would then
   cover people who are not employees, which is a legal question, not an engineering one.
-- If Nikolas wants external spaces, the honest sequencing is: V1 refuses them, V2 designs the identity
+- If the operations manager wants external spaces, the honest sequencing is: V1 refuses them, V2 designs the identity
   mapping and the retention/oversight policy for non-employees **first**, then enables them.
 
 ---
@@ -10106,7 +10106,7 @@ write pressure is ~730 `Version` rows/day (`notes_infra.md:227-244`).
 - **Cost of true per-message receipts:** the read-receipt table becomes the largest in the database, and
   it is pure write amplification with a `Version` row behind it unless `track_changes = 0` is set
   explicitly (R02-V04, still unverified).
-- **The question for Nikolas is narrower than it looks:** is "seen up to here" sufficient for DMs, or
+- **The question for the operations manager is narrower than it looks:** is "seen up to here" sufficient for DMs, or
   does anyone actually need per-message granularity? We believe the former; it is worth thirty seconds
   of his time to confirm before Phase 1 sizes the schema.
 
@@ -10121,7 +10121,7 @@ write pressure is ~730 `Version` rows/day (`notes_infra.md:227-244`).
 - **Cost of a higher ceiling:** cost and latency scale with input tokens on **every** `@triton` mention,
   and recall past a few tens of thousands of tokens is not free — a claim that is itself unmeasured for
   the pinned model (R03-V01, deferred to Phase 5).
-- This is genuinely a cost/quality dial and Nikolas owns the cost side. The engineering commitment is
+- This is genuinely a cost/quality dial and the operations manager owns the cost side. The engineering commitment is
   that the ladder is deterministic and the truncation is *surfaced*, whatever the number.
 
 ---

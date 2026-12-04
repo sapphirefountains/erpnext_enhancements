@@ -50,7 +50,7 @@ TABLE_TYPES = {"Table", "Table MultiSelect"}
 TOP = "_top"
 
 #: The docfield keys that shape a control on the page. ``read_only`` is recomputed per user.
-#: v1.685.0 added the ones v16's controls read from the docfield itself (Nik, 2026-10-14: "the
+#: v1.685.0 added the ones v16's controls read from the docfield itself (the operations manager, 2026-10-14: "the
 #: inputs should be the same"): ``link_filters`` (ControlLink.set_custom_query applies it with no
 #: ``frm``; Opportunity From's Property Setter limits it to Lead, Customer and Prospect),
 #: ``ignore_user_permissions`` (search_link's own flag, which the form reads from the meta the page

@@ -97,7 +97,7 @@ should be `FILAMENT, PRINTER`; `SHARPIES` (2) — a brand and a plural; `UNI-INS
 replacement fails its own Step 4.1. Route all of it to the Process Owner; do not invent
 categories to close it.
 
-*Partly ruled 2026-09-24 (Nik, TASK-2026-02238; applied in v1.532.0):* `INSERT`, `SHIM` and
+*Partly ruled 2026-09-24 (the operations manager, TASK-2026-02238; applied in v1.532.0):* `INSERT`, `SHIM` and
 `PANEL` are approved, and `UNI-INSERT` → `INSERT, UNI`, `UNI-SHIM` → `SHIM, UNI` are Tier 3 rows,
 which also makes `SUBPANELT → PANEL, SUB` valid. Still open: `PRINTER FILAMENT` and `SHARPIES`
 have no Tier 3 row, and TASK-2026-02215 holds further rulings (`PLMB`, `BRUSH`, `BOTTLE`). The

@@ -21,7 +21,7 @@ Security:
 	  against the crew and never looked up (``_crew_member_or_throw``).
 	  ``get_trip_itinerary`` also answers other staff, less fully (next point).
 	- On the itinerary pages, and only there, any member of staff sees any trip
-	  (Nik, 2026-09-28: "anyone can see anyone's trips"). Staff (``_is_staff``)
+	  (the operations manager, 2026-09-28: "anyone can see anyone's trips"). Staff (``_is_staff``)
 	  means a coordinator or the Employee role, never Guest or a Website User.
 	  ``get_all_trips`` lists every trip, gated before it reads anything, and
 	  ``get_trip_itinerary`` gives a staff member who cannot read the trip the
@@ -101,7 +101,7 @@ def _is_staff():
 	"""True for a member of staff: a coordinator (``_is_coordinator``) or anyone holding the
 	Employee role. Staff may list every trip (``get_all_trips``) and open any of them on
 	``/itinerary`` — money-free, and without confirmation numbers or files when they are not on
-	it (``get_trip_itinerary``'s outsider view). Nik, 2026-09-28: "anyone can see anyone's
+	it (``get_trip_itinerary``'s outsider view). The operations manager, 2026-09-28: "anyone can see anyone's
 	trips".
 
 	"Anyone" never meant Guest or a Website User: a customer or supplier signed in to the portal
@@ -371,7 +371,7 @@ _ALL_TRIPS_FIELDS = [
 
 @frappe.whitelist()
 def get_all_trips():
-	"""Every Travel Trip, Closed included, for ``/itinerary?view=trips``. Nik, 2026-09-28: "Change
+	"""Every Travel Trip, Closed included, for ``/itinerary?view=trips``. The operations manager, 2026-09-28: "Change
 	it from My Trips to just Trips so anyone can see anyone's trips". Returns ``{"trips": [row],
 	"more": n}``. Each row has exactly these keys:
 
@@ -554,7 +554,7 @@ def _site_titles(rows):
 
 #: What a staff member who can see a trip only because they are staff (``_is_staff``: not on
 #: it, did not make it, not a coordinator) is not sent when they open it on /itinerary
-#: (``get_trip_itinerary``, Nik 2026-09-28). The crew sees these, and so does anyone who can
+#: (``get_trip_itinerary``, the operations manager 2026-09-28). The crew sees these, and so does anyone who can
 #: read the trip on the desk. Every other key goes as it is. The sets are complete for what
 #: ``shape_itinerary`` and ``get_trip_itinerary`` send today, and
 #: ``tests/test_travel_views.py`` fails on any key they start to send that is in neither this
@@ -630,7 +630,7 @@ def get_trip_itinerary(trip: str, as_employee: str | None = None):
 
 	No money in any of them.
 
-	Who may ask (Nik, 2026-09-28: "anyone can see anyone's trips", on the itinerary pages only):
+	Who may ask (the operations manager, 2026-09-28: "anyone can see anyone's trips", on the itinerary pages only):
 
 	* anyone who can read the trip (``frappe.has_permission``: its crew, its owner and
 	  coordinators, per ``travel_management.permissions``) gets the answer above, with

@@ -68,8 +68,8 @@ rollback that leaves the others alone. Every check reads the **Attribution Gaps*
 
 - [ ] v1.502.1 or later is installed (`bench --site erp.sapphirefountains.com execute frappe.get_attr --args "['erpnext_enhancements.__version__']"`).
 - [ ] The client address is real: step 3 of [Checks before enabling the ingress](#checks-before-enabling-the-ingress) reports `"proxy": 0`.
-- [ ] Settings: `web_lead_shared_secret` set (32+ characters). **Website Lead Owner** = Brian,
-      **Escalate Unanswered Leads To** = Nikolas (both set 2026-09-22).
+- [ ] Settings: `web_lead_shared_secret` set (32+ characters). **Website Lead Owner** = the account executive,
+      **Escalate Unanswered Leads To** = the operations manager (both set 2026-09-22).
 - [ ] WordPress side installed and wired, ingress still off: [website-capture/README.md](website-capture/README.md)
       steps 1–3 and 5 (plugin, hidden fields, webhook, `utm_id` on the ads).
 - [ ] **Record the baseline.** Attribution Gaps → *Created From* `2026-08-01`, *Only live gaps* ticked.
@@ -84,7 +84,7 @@ Nothing is blocked in this stage.
 
 - [ ] **Same day:** run the acceptance test ([website-capture/README.md](website-capture/README.md), step 6).
 - [ ] **Daily:** Attribution Gaps → *Created From* = the stage-1 date, *Only live gaps* ticked.
-  - **No Lead owned by the website owner (Brian) may appear as No source.** Every website Lead
+  - **No Lead owned by the website owner (the account executive) may appear as No source.** Every website Lead
     gets at least *Website*, derived from its landing page, so a sourceless one means the
     webhook is not mapping the hidden fields (the README's "trap").
   - Opportunities keep appearing as **No source** at about the baseline rate (≈2.5 a week).

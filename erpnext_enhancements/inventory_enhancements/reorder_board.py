@@ -3,7 +3,7 @@
 
 """The Reorder Board's reads and writes (v1.730.0, ER-2026-1323810).
 
-Parker Bailey asked, and Nik approved on 2026-10-22, for "more control over requests being sent
+The purchasing agent asked, and the operations manager approved on 2026-10-22, for "more control over requests being sent
 and made instead of just automatically clogging the material request table". So:
 
 * ``patches/disable_auto_material_requests`` switches ERPNext's own auto-indent off
@@ -51,7 +51,7 @@ from erpnext_enhancements.inventory_enhancements.doctype.reorder_watch.reorder_w
 
 #: Who may open the board and ask for a Draft request. The buyers (Purchase Manager, Purchase
 #: User), the stock manager who owns the reorder rules, and System Manager. Not Stock User: a
-#: technician or clerk takes and counts stock, and choosing what to buy is not theirs. Parker
+#: technician or clerk takes and counts stock, and choosing what to buy is not theirs. The purchasing agent
 #: holds all four of Purchase Manager, Purchase User, Stock Manager and Stock User.
 BOARD_ROLES = ("Purchase Manager", "Purchase User", "Stock Manager", "System Manager")
 

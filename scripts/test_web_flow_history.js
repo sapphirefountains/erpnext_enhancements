@@ -1412,7 +1412,7 @@ function tripAContacts(viewing) {
 	return {
 		emergency: "911",
 		office: { label: "Sapphire travel desk", phone: "(602) 555-0100 ext. 12", email: "travel@example.com" },
-		booked_by: { name: "Nik", phone: null, email: "nik@example.com" },
+		booked_by: { name: "Noah", phone: null, email: "noah@example.com" },
 		lead: { name: "Pat", phone: "602-555-0111" },
 		site: null,
 		hotels: viewing ? (HOTELS[viewing] ? [HOTELS[viewing]] : []) : Object.values(HOTELS),
@@ -2546,12 +2546,12 @@ async function testItineraryContacts() {
 	check(
 		"...with Pat's own hotel only, its address one line of text",
 		[p.contactNames(), p.contactSubs()],
-		[["Sapphire travel desk", "Nik", "Pat", "Hampton Inn"], ["1 Main St, Las Vegas, NV"]]
+		[["Sapphire travel desk", "Noah", "Pat", "Hampton Inn"], ["1 Main St, Las Vegas, NV"]]
 	);
 	check(
 		"every phone is a tel: link of its digits alone (an extension dropped, 911 included), every email a mailto:, then the hotel's map links",
 		p.contactLinks().map((l) => l.href),
-		["tel:911", "tel:6025550100", "mailto:travel@example.com", "mailto:nik@example.com", "tel:6025550111", "tel:7025550142", URGENT + "1%20Main%20St", DIRECTIONS + "1%20Main%20St"]
+		["tel:911", "tel:6025550100", "mailto:travel@example.com", "mailto:noah@example.com", "tel:6025550111", "tel:7025550142", URGENT + "1%20Main%20St", DIRECTIONS + "1%20Main%20St"]
 	);
 	check(
 		"...showing 911 as 'Call 911', every other number as it was typed, and an email as a short 'Email'",
@@ -2565,7 +2565,7 @@ async function testItineraryContacts() {
 			"Call 911",
 			"Call Sapphire travel desk, (602) 555-0100 ext. 12",
 			"Email Sapphire travel desk, travel@example.com",
-			"Email Nik, nik@example.com",
+			"Email Noah, noah@example.com",
 			"Call Pat, 602-555-0111",
 			"Call Hampton Inn, (702) 555-0142",
 			"Urgent care near Hampton Inn (opens in a new tab)",

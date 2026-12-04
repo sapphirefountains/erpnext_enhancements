@@ -3,7 +3,7 @@
 
 """Bench-free tests: the visits named before v1.597.0 get PRJ-#####-YYYY-V### names (v1.610.0).
 
-Nik, 2026-10-13: "I'm still seeing the old record numbers (4lvpg04h6h) instead of PRJ-#####-V###".
+The operations manager, 2026-10-13: "I'm still seeing the old record numbers (4lvpg04h6h) instead of PRJ-#####-V###".
 ``patches/rename_hash_named_visits.py`` renames them. Pinned here, through the real patch
 against a fake database:
 
@@ -416,13 +416,13 @@ class TestWhatFollowsTheRename(unittest.TestCase):
 
 	def test_its_calendar_rows_follow_with_the_same_google_event(self):
 		_link("CSL-1", "4lvpg04h6h")
-		_link("CSL-2", "4lvpg04h6h", key="crew|korben@example.com")
+		_link("CSL-2", "4lvpg04h6h", key="crew|kurt@example.com")
 		_link("CSL-3", "someoneelse")
 		_run()
 		links = STATE["links"]
 		self.assertEqual(links["CSL-1"].source_name, "PRJ-00179-2026-V001")
 		self.assertEqual(links["CSL-1"].source_ref, f"{DOCTYPE}|PRJ-00179-2026-V001|")
-		self.assertEqual(links["CSL-2"].source_ref, f"{DOCTYPE}|PRJ-00179-2026-V001|crew|korben@example.com")
+		self.assertEqual(links["CSL-2"].source_ref, f"{DOCTYPE}|PRJ-00179-2026-V001|crew|kurt@example.com")
 		self.assertEqual(links["CSL-1"].event_id, "erp123", "the same Google event, not a new one")
 		self.assertEqual(links["CSL-1"].content_hash, "", "the next sync writes the event again")
 		self.assertEqual(links["CSL-3"].source_ref, f"{DOCTYPE}|someoneelse|")

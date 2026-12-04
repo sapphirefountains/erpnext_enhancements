@@ -1,6 +1,6 @@
 """Publish the schedule of every active customer job before P4 drafts their edits (Planner UX redesign).
 
-Nik, 2026-10-21: "Keep Draft/Published as designed; publish the 47 active Draft jobs before P4
+The operations manager, 2026-10-21: "Keep Draft/Published as designed; publish the 47 active Draft jobs before P4
 merges." P4 makes every planner write to a Draft project's tasks a draft, which reaches nobody until
 someone presses *Publish…*. P3's patch (``mark_project_schedule_states``) published only the projects
 with dated, crewed work (10 of 661), so on the day P4 deploys the jobs the office is running today

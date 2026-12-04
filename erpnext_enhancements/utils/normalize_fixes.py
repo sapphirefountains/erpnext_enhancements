@@ -5,7 +5,7 @@
 
 ``utils/normalize.py`` stores a value the one way only when it is sure; everything else is left
 exactly as typed and listed as "Can't normalize — needs a person" by the Data Normalization
-Preview report (84 values on prod after the 2026-10-13 cleanup). Nik chose (2026-10-13) to have
+Preview report (84 values on prod after the 2026-10-13 cleanup). The operations manager chose (2026-10-13) to have
 a fix *proposed* for each, reviewed, and applied only where he approves. This module proposes;
 the report shows the proposals next to the values, and a System Manager ticks the rows to apply
 (``normalize_cleanup.apply_fixes``). Nothing here writes.

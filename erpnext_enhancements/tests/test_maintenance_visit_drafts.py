@@ -44,9 +44,9 @@ D = datetime.date
 TODAY = base.TODAY  # a Monday
 RECORD = base.RECORD
 DRAFT = "Planner Draft Change"
-AUSTIN, KORBEN, JESSE, LISA = base.AUSTIN, base.KORBEN, base.JESSE, base.LISA
+AVERY, KURT, JETT, LENA = base.AVERY, base.KURT, base.JETT, base.LENA
 STORED = "2026-10-12 09:00:00"
-NIK = "nik@example.com"
+NOAH = "noah@example.com"
 
 frappe = planner = drafts = engine = visit_crew = confirmations = dispatch = None
 
@@ -112,7 +112,7 @@ def _reset():
 	frappe.tables[DRAFT] = []
 	frappe.tables["Project"] = [{"name": "PRJ-1", "project_name": "Highlands Maintenance Contract"}]
 	frappe.get_doc = _get_doc
-	frappe.session.user = NIK
+	frappe.session.user = NOAH
 	frappe.roles = ["Maintenance Supervisor"]
 	frappe.db.savepoint = lambda name: frappe.writes.append(("savepoint", name))
 	frappe.db.rollback = lambda save_point=None: frappe.writes.append(("rollback", save_point))
@@ -177,13 +177,13 @@ class TestPayload(unittest.TestCase):
 
 class TestDrafting(_Base):
 	def test_a_drafted_move_saves_nothing_and_keeps_one_row(self):
-		_visit(crew=[KORBEN])
+		_visit(crew=[KURT])
 		result = planner.move_visit("SMR-1", date="2026-10-15", modified=STORED, draft=1)
 		self.assertTrue(result["draft_saved"])
 		self.assertEqual(result["date"], "2026-10-15")
 		self.assertEqual((frappe.saved, frappe.assigned, frappe.comments), ([], [], []))
 		(row,) = _rows()
-		self.assertEqual((row["visit"], row["status"], row["owner"]), ("SMR-1", "Draft", NIK))
+		self.assertEqual((row["visit"], row["status"], row["owner"]), ("SMR-1", "Draft", NOAH))
 		self.assertEqual(row["base_modified"], STORED)
 		self.assertNotIn("task", row)
 		self.assertEqual(json.loads(row["payload"]), {"date": "2026-10-15"})
@@ -192,14 +192,14 @@ class TestDrafting(_Base):
 		)
 
 	def test_re_drafting_merges_and_builds_on_the_draft(self):
-		_visit(crew=[KORBEN])
+		_visit(crew=[KURT])
 		planner.move_visit("SMR-1", date="2026-10-15", modified=STORED, draft=1)
-		result = planner.move_visit("SMR-1", technician=JESSE, modified=STORED, draft=1)
-		self.assertEqual((result["date"], result["technician"]), ("2026-10-15", JESSE))
+		result = planner.move_visit("SMR-1", technician=JETT, modified=STORED, draft=1)
+		self.assertEqual((result["date"], result["technician"]), ("2026-10-15", JETT))
 		(row,) = _rows()
 		self.assertEqual(
 			json.loads(row["payload"]),
-			{"date": "2026-10-15", "technician": JESSE, "crew": [{"user": KORBEN, "hours": None}]},
+			{"date": "2026-10-15", "technician": JETT, "crew": [{"user": KURT, "hours": None}]},
 		)
 		self.assertEqual(frappe.saved, [])
 
@@ -211,22 +211,22 @@ class TestDrafting(_Base):
 		self.assertEqual([r["status"] for r in _rows()], ["Discarded"])
 
 	def test_a_drafted_helper_joins_the_drafted_crew_only(self):
-		_visit(crew=[KORBEN])
+		_visit(crew=[KURT])
 		frappe.tables[RECORD] = [{"name": "SMR-1"}]
-		result = planner.add_crew("SMR-1", JESSE, modified=STORED, draft=1)
-		self.assertEqual([c["user"] for c in result["crew"]], [KORBEN, JESSE])
+		result = planner.add_crew("SMR-1", JETT, modified=STORED, draft=1)
+		self.assertEqual([c["user"] for c in result["crew"]], [KURT, JETT])
 		self.assertEqual(
 			json.loads(_rows()[0]["payload"])["crew"],
-			[{"user": KORBEN, "hours": None}, {"user": JESSE, "hours": None}],
+			[{"user": KURT, "hours": None}, {"user": JETT, "hours": None}],
 		)
 		self.assertEqual((frappe.saved, frappe.assigned), ([], []))
 
 	def test_the_drafting_check_is_information_never_a_question(self):
-		_visit(crew=[KORBEN])
-		self.conflicts.over = {KORBEN}
+		_visit(crew=[KURT])
+		self.conflicts.over = {KURT}
 		result = planner.move_visit("SMR-1", date="2026-10-15", modified=STORED, draft=1)
 		self.assertNotIn("needs_reason", result)
-		self.assertEqual(result["conflicts"], {KORBEN: ["2026-10-15: Over"]})
+		self.assertEqual(result["conflicts"], {KURT: ["2026-10-15: Over"]})
 		self.assertIn("Not published yet.", result["warnings"][0])
 
 	def test_a_stale_page_is_refused_as_a_live_move_is(self):
@@ -239,10 +239,10 @@ class TestDrafting(_Base):
 		_visit()
 		planner.move_visit("SMR-1", date="2026-10-15", modified=STORED, draft=1)
 		frappe.docs[(RECORD, "SMR-1")]["modified"] = "2026-10-12 11:00:00"  # someone saved it
-		result = planner.move_visit("SMR-1", technician=JESSE, modified="2026-10-12 11:00:00", draft=1)
+		result = planner.move_visit("SMR-1", technician=JETT, modified="2026-10-12 11:00:00", draft=1)
 		self.assertIn("replaced", result["warnings"][0])
 		(row,) = _rows("Draft")
-		self.assertEqual(json.loads(row["payload"]), {"technician": JESSE, "crew": []})
+		self.assertEqual(json.loads(row["payload"]), {"technician": JETT, "crew": []})
 		self.assertEqual(row["base_modified"], "2026-10-12 11:00:00")
 
 	def test_new_visits_and_projected_moves_are_refused_in_draft_mode(self):
@@ -269,8 +269,8 @@ class TestOwnRowsOnly(_Base):
 	def test_the_maintenance_planner_never_touches_task_drafts(self):
 		_visit()
 		frappe.tables[DRAFT] = [
-			{"name": "T", "task": "TASK-1", "visit": None, "status": "Draft", "owner": NIK, "modified": "1"},
-			{"name": "V", "task": None, "visit": "SMR-1", "status": "Draft", "owner": NIK, "modified": "1"},
+			{"name": "T", "task": "TASK-1", "visit": None, "status": "Draft", "owner": NOAH, "modified": "1"},
+			{"name": "V", "task": None, "visit": "SMR-1", "status": "Draft", "owner": NOAH, "modified": "1"},
 		]
 		rows, _dups = drafts._draft_rows()
 		self.assertEqual([r["name"] for r in rows], ["V"])
@@ -306,7 +306,7 @@ class TestOwnRowsOnly(_Base):
 		self.assertIn('"Planner Draft Change"]', hooks[hooks.index("ignore_links_on_delete =") :][:120])
 
 	def test_add_visits_undo_waits_for_a_draft_of_it(self):
-		frappe.tables[DRAFT] = [{"name": "V", "visit": "SMR-1", "status": "Draft", "owner": LISA}]
+		frappe.tables[DRAFT] = [{"name": "V", "visit": "SMR-1", "status": "Draft", "owner": LENA}]
 		self.assertTrue(drafts.has_open_draft("SMR-1"))
 		self.assertFalse(drafts.has_open_draft("SMR-2"))
 
@@ -331,7 +331,7 @@ class TestOverlay(_Base):
 		self.assertEqual(overlay["stale"][0]["visit"], "SMR-3")
 		self.assertIn("Changed by someone else", overlay["stale"][0]["reason"])
 		row = overlay["engine"]["SMR-1"]
-		self.assertEqual((row["plan_date"], row["tentative"], row["technician"]), ("2026-10-15", 1, AUSTIN))
+		self.assertEqual((row["plan_date"], row["tentative"], row["technician"]), ("2026-10-15", 1, AVERY))
 		day = TODAY + datetime.timedelta(days=2)
 		visits, tray = drafts.with_drafts(
 			[self._card("SMR-1", day), self._card("SMR-2", day), self._card("SMR-9", day)],
@@ -357,7 +357,7 @@ class TestOverlay(_Base):
 			"name": "SMR-1",
 			"project": "PRJ-1",
 			"visit_label": None,
-			"technician": AUSTIN,
+			"technician": AVERY,
 			"clock_in_time": None,
 			"clock_out_time": None,
 			"planned_hours": 0,
@@ -368,22 +368,22 @@ class TestOverlay(_Base):
 		}
 		frappe.sql_handler = lambda query, values: [stored] if "plan_date BETWEEN" in query else []
 		with mock.patch.multiple(planner, _projections=lambda *a: [], _decorate=lambda cards: None):
-			plain = engine._read_visits([AUSTIN, KORBEN], TODAY, D(2026, 10, 16), base._settings())
+			plain = engine._read_visits([AVERY, KURT], TODAY, D(2026, 10, 16), base._settings())
 			drafted = engine._read_visits(
-				[AUSTIN, KORBEN],
+				[AVERY, KURT],
 				TODAY,
 				D(2026, 10, 16),
 				base._settings(),
 				overrides={
 					"SMR-1": dict(
-						stored, plan_date="2026-10-14", tentative=1, crew=[(KORBEN, 3)], project_title="H"
+						stored, plan_date="2026-10-14", tentative=1, crew=[(KURT, 3)], project_title="H"
 					)
 				},
 			)
-		self.assertEqual([(v["user"], v["date"]) for v in plain], [(AUSTIN, TODAY)])
+		self.assertEqual([(v["user"], v["date"]) for v in plain], [(AVERY, TODAY)])
 		self.assertEqual(
 			[(v["user"], str(v["date"]), v["hours"], v.get("tentative")) for v in drafted],
-			[(AUSTIN, "2026-10-14", 2.0, True), (KORBEN, "2026-10-14", 3.0, True)],
+			[(AVERY, "2026-10-14", 2.0, True), (KURT, "2026-10-14", 3.0, True)],
 		)
 
 
@@ -405,28 +405,28 @@ class TestPublish(_Base):
 		self.addCleanup(patcher.stop)
 
 	def test_publish_saves_through_the_live_path_and_tells_each_person_once(self):
-		_visit(crew=[KORBEN])
-		_visit("SMR-2", technician=JESSE)
+		_visit(crew=[KURT])
+		_visit("SMR-2", technician=JETT)
 		planner.move_visit("SMR-1", date="2026-10-15", modified=STORED, draft=1)
-		planner.move_visit("SMR-2", technician=KORBEN, modified=STORED, draft=1)
+		planner.move_visit("SMR-2", technician=KURT, modified=STORED, draft=1)
 		with mock.patch.object(drafts, "_batch_check", lambda plans: {}):
 			result = drafts.publish_drafts()
 		self.assertEqual([p["visit"] for p in result["published"]], ["SMR-1", "SMR-2"])
 		self.assertEqual((result["skipped"], result["failed"]), ([], []))
 		saved = {doc["name"]: doc for doc in frappe.saved}
 		self.assertEqual(saved["SMR-1"]["scheduled_visit_date"], "2026-10-15")
-		self.assertEqual(saved["SMR-2"]["technician"], KORBEN)
+		self.assertEqual(saved["SMR-2"]["technician"], KURT)
 		# The live path's dispatch ToDo moved with the technician (maintenance_planner._move_assignment).
-		self.assertIn(("remove", "SMR-2", JESSE), frappe.assigned)
-		self.assertIn(("add", "SMR-2", KORBEN), frappe.assigned)
+		self.assertIn(("remove", "SMR-2", JETT), frappe.assigned)
+		self.assertIn(("add", "SMR-2", KURT), frappe.assigned)
 		self.assertEqual({r["status"] for r in _rows()}, {"Published"})
 		self.assertFalse(frappe.flags.planner_publishing)
 		((out, publisher, planner_name),) = self.notices
-		self.assertEqual((publisher, planner_name), (NIK, "Maintenance Planner"))
-		self.assertEqual(sorted(out), [AUSTIN, JESSE, KORBEN])
-		self.assertEqual(out[AUSTIN]["doctype"], RECORD)
-		self.assertIn("moved from", out[AUSTIN]["lines"][0]["text"])
-		self.assertIn("You're off", out[JESSE]["lines"][0]["text"])
+		self.assertEqual((publisher, planner_name), (NOAH, "Maintenance Planner"))
+		self.assertEqual(sorted(out), [AVERY, JETT, KURT])
+		self.assertEqual(out[AVERY]["doctype"], RECORD)
+		self.assertIn("moved from", out[AVERY]["lines"][0]["text"])
+		self.assertIn("You're off", out[JETT]["lines"][0]["text"])
 
 	def test_a_visit_changed_since_it_was_drafted_is_skipped_and_kept(self):
 		_visit()
@@ -444,19 +444,19 @@ class TestPublish(_Base):
 		_visit("SMR-2")
 		planner.move_visit("SMR-1", date="2026-10-15", modified=STORED, draft=1)
 		planner.move_visit("SMR-2", date="2026-10-15", modified=STORED, draft=1)
-		over = {"Austin": ["2026-10-15: Over by 2h"]}
+		over = {"Avery": ["2026-10-15: Over by 2h"]}
 		with mock.patch.object(drafts, "_batch_check", lambda plans: over):
 			asked = drafts.publish_drafts()
 			self.assertEqual((asked["needs_reason"], asked["conflicts"], asked["count"]), (True, over, 2))
 			self.assertEqual(frappe.saved, [])
-			result = drafts.publish_drafts(reason="Busy week, Lisa approved")
+			result = drafts.publish_drafts(reason="Busy week, Lena approved")
 		self.assertEqual(len(result["published"]), 2)
-		self.assertEqual({r["reason"] for r in _rows()}, {"Busy week, Lisa approved"})
+		self.assertEqual({r["reason"] for r in _rows()}, {"Busy week, Lena approved"})
 
 	def test_the_batch_check_judges_every_draft_together(self):
 		_visit()
 		planner.move_visit("SMR-1", date="2026-10-15", modified=STORED, draft=1)
-		frappe.tables["Planner Resource"] = [{"name": "RES-A", "user": AUSTIN, "is_active": 1}]
+		frappe.tables["Planner Resource"] = [{"name": "RES-A", "user": AVERY, "is_active": 1}]
 		calls = []
 
 		def availability(start, end, resources=None, google=True, visit_overrides=None):
@@ -466,12 +466,12 @@ class TestPublish(_Base):
 				days = {"RES-A": {"2026-10-15": {"bookings": [booking], "conflicts": ["Over by 2h"]}}}
 			else:
 				days = {"RES-A": {"2026-10-14": {"bookings": [booking], "conflicts": []}}}
-			return {"resources": [{"name": "RES-A", "label": "Austin"}], "days": days}
+			return {"resources": [{"name": "RES-A", "label": "Avery"}], "days": days}
 
 		with mock.patch.object(engine, "availability", availability):
 			plans = [drafts._publish_plan(row)[0] for row in drafts._draft_rows()[0]]
 			found = drafts._batch_check(plans)
-		self.assertEqual(found, {"Austin": ["2026-10-15: Over by 2h"]})
+		self.assertEqual(found, {"Avery": ["2026-10-15: Over by 2h"]})
 		self.assertEqual(calls[0][:3], ("2026-10-14", "2026-10-15", ["RES-A"]))
 		self.assertEqual(calls[1][3], ["SMR-1"])
 
@@ -503,8 +503,8 @@ class TestPublish(_Base):
 
 class TestPencil(_Base):
 	def test_a_pencil_never_asks_and_firming_up_checks_everyone(self):
-		_visit(crew=[KORBEN])
-		self.conflicts.over = {AUSTIN, KORBEN}
+		_visit(crew=[KURT])
+		self.conflicts.over = {AVERY, KURT}
 		result = planner.move_visit("SMR-1", tentative=1, modified=STORED)
 		self.assertTrue(result["tentative"])
 		self.assertEqual(self.conflicts.calls, [])
@@ -514,30 +514,30 @@ class TestPencil(_Base):
 		self.assertNotIn("needs_reason", result)  # a pencil moves freely
 		result = planner.move_visit("SMR-1", tentative=0, modified=frappe.docs[(RECORD, "SMR-1")]["modified"])
 		self.assertTrue(result["needs_reason"])
-		self.assertEqual(sorted(self.conflicts.calls), [AUSTIN, KORBEN])
+		self.assertEqual(sorted(self.conflicts.calls), [AVERY, KURT])
 
 	def test_a_pencil_handed_over_assigns_nobody_new(self):
 		_visit(tentative=1)
-		planner.move_visit("SMR-1", technician=JESSE, modified=STORED)
-		self.assertEqual(frappe.assigned, [("remove", "SMR-1", AUSTIN)])
+		planner.move_visit("SMR-1", technician=JETT, modified=STORED)
+		self.assertEqual(frappe.assigned, [("remove", "SMR-1", AVERY)])
 
 	def test_the_mirror_assigns_nobody_on_a_pencil_and_everyone_when_firmed_up(self):
-		visit_crew.on_record_update(base._record(crew=[KORBEN, JESSE], tentative=1))
+		visit_crew.on_record_update(base._record(crew=[KURT, JETT], tentative=1))
 		self.assertEqual(frappe.assigned, [])
-		before = base._record(crew=[KORBEN, JESSE], tentative=1)
-		visit_crew.on_record_update(base._record(crew=[KORBEN, JESSE], tentative=0, before=before))
+		before = base._record(crew=[KURT, JETT], tentative=1)
+		visit_crew.on_record_update(base._record(crew=[KURT, JETT], tentative=0, before=before))
 		self.assertEqual(
-			frappe.assigned, [("add", "SMR-1", AUSTIN), ("add", "SMR-1", JESSE), ("add", "SMR-1", KORBEN)]
+			frappe.assigned, [("add", "SMR-1", AVERY), ("add", "SMR-1", JETT), ("add", "SMR-1", KURT)]
 		)
 
 	def test_pencilling_a_firm_visit_removes_nothing_but_leaving_a_pencil_does(self):
-		base._todo("SMR-1", KORBEN)
-		before = base._record(crew=[KORBEN], tentative=0)
-		visit_crew.on_record_update(base._record(crew=[KORBEN], tentative=1, before=before))
+		base._todo("SMR-1", KURT)
+		before = base._record(crew=[KURT], tentative=0)
+		visit_crew.on_record_update(base._record(crew=[KURT], tentative=1, before=before))
 		self.assertEqual(frappe.assigned, [])
-		before = base._record(crew=[KORBEN], tentative=1)
+		before = base._record(crew=[KURT], tentative=1)
 		visit_crew.on_record_update(base._record(crew=[], tentative=1, before=before))
-		self.assertEqual(frappe.assigned, [("remove", "SMR-1", KORBEN)])
+		self.assertEqual(frappe.assigned, [("remove", "SMR-1", KURT)])
 
 	def test_a_pencil_has_no_customer_date_until_firmed_up(self):
 		firm = base._record(scheduled_visit_date=TODAY)
@@ -557,7 +557,7 @@ class TestPencil(_Base):
 			"name": "SMR-1",
 			"project": "PRJ-1",
 			"visit_label": None,
-			"technician": AUSTIN,
+			"technician": AVERY,
 			"clock_in_time": None,
 			"clock_out_time": None,
 			"planned_hours": 3,
@@ -573,24 +573,24 @@ class TestPencil(_Base):
 			if "plan_date BETWEEN" in query:
 				return [row]
 			if "FROM `tabSapphire Visit Crew Member`" in query:
-				return [{"parent": "SMR-1", "user": KORBEN, "hours": 0}]
+				return [{"parent": "SMR-1", "user": KURT, "hours": 0}]
 			return []
 
 		frappe.sql_handler = sql
 		with mock.patch.multiple(planner, _projections=lambda *a: [], _decorate=lambda cards: None):
-			got = engine._read_visits([AUSTIN, KORBEN], TODAY, TODAY, base._settings())
-		self.assertEqual([(v["user"], v.get("tentative")) for v in got], [(AUSTIN, True), (KORBEN, True)])
+			got = engine._read_visits([AVERY, KURT], TODAY, TODAY, base._settings())
+		self.assertEqual([(v["user"], v.get("tentative")) for v in got], [(AVERY, True), (KURT, True)])
 		self.assertIn("r.tentative AS tentative", queries[0])
 		# Before the migrate adds the column, every visit reads firm instead of the query failing.
 		frappe.db.has_column = lambda doctype, column: False
 		queries.clear()
 		with mock.patch.multiple(planner, _projections=lambda *a: [], _decorate=lambda cards: None):
-			engine._read_visits([AUSTIN], TODAY, TODAY, base._settings())
+			engine._read_visits([AVERY], TODAY, TODAY, base._settings())
 		self.assertIn("0 AS tentative", queries[0])
 
 		people = [
-			base._Doc(name="RES-A", user=AUSTIN, employee=None, resource_name="Austin"),
-			base._Doc(name="RES-K", user=KORBEN, employee=None, resource_name="Korben"),
+			base._Doc(name="RES-A", user=AVERY, employee=None, resource_name="Avery"),
+			base._Doc(name="RES-K", user=KURT, employee=None, resource_name="Kurt"),
 		]
 		visits = [
 			{
@@ -605,7 +605,7 @@ class TestPencil(_Base):
 				"full_day": False,
 				"tentative": True,
 			}
-			for u in (AUSTIN, KORBEN)
+			for u in (AVERY, KURT)
 		]
 		routed = []
 		with (
@@ -641,7 +641,7 @@ class TestPencil(_Base):
 		frappe.tables[RECORD] = [
 			{
 				"name": "SMR-1",
-				"technician": AUSTIN,
+				"technician": AVERY,
 				"project": "PRJ-1",
 				"scheduled_visit_date": TODAY,
 				"docstatus": 0,
@@ -649,7 +649,7 @@ class TestPencil(_Base):
 			},
 			{
 				"name": "SMR-2",
-				"technician": KORBEN,
+				"technician": KURT,
 				"project": "PRJ-1",
 				"scheduled_visit_date": TODAY,
 				"docstatus": 0,
@@ -664,7 +664,7 @@ class TestPencil(_Base):
 			_send_tech_digest=lambda person, visits, today: sent.append((person, [v.name for v in visits])),
 		):
 			dispatch.send_morning_digests()
-		self.assertEqual(sent, [(KORBEN, ["SMR-2"])])
+		self.assertEqual(sent, [(KURT, ["SMR-2"])])
 
 	def test_the_record_carries_the_pencil_field(self):
 		path = base.DOCTYPES / "sapphire_maintenance_record" / "sapphire_maintenance_record.json"

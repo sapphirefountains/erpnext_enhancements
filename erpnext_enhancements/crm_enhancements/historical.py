@@ -3,7 +3,7 @@
 
 """Historical Opportunities: deals that predate ERPNext and nobody is working (v1.629.0).
 
-Decision (Nik, 2026-10-13, TASK-2026-00917 / WI-024): historical Opportunities stop raising
+Decision (the operations manager, 2026-10-13, TASK-2026-00917 / WI-024): historical Opportunities stop raising
 "Closed Won but no linked Project" warnings and are left out of KPI measurements. Most of the
 won-without-project backlog is Zoho history -- imported 2025-07-14, won in the previous CRM,
 delivered long before anybody could have linked a Project here -- and a daily alert or a KPI

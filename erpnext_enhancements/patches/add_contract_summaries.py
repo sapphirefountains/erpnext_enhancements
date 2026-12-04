@@ -1,6 +1,6 @@
 """Put the plain-language summary at the top of the live Rental and Owner agreements.
 
-Nik, 2026-10-13: "a summary that summarizes what they've agreed to in simple terms and
+The operations manager, 2026-10-13: "a summary that summarizes what they've agreed to in simple terms and
 language would be great." The summary is ``{{ summary() }}`` (built by
 ``project_enhancements/contract_summary.py`` from each contract's own figures), placed
 right after the title. The maintenance agreement gets it with the rest of its 2026-10-13

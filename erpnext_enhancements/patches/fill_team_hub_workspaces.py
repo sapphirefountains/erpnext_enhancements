@@ -25,7 +25,7 @@ Both reasons are verified against ``origin/version-16``:
 * ``Workspace.is_permitted`` (``frappe/desk/desktop.py``) skips the module gate
   entirely when ``module`` is NULL. These are cross-functional hubs — assigning any
   one module would hide the hub from everyone who happens to hold no DocPerm in it,
-  which is exactly how `Kendalyn Harris` ended up unable to see the Training
+  which is exactly how a staff member ended up unable to see the Training
   workspace at all.
 * ``remove_orphan_entities`` filters on
   ``{"public": 1, "module": ["is", "set"], "app": ["is", "set"]}``, so a module-less

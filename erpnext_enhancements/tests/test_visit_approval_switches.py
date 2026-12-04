@@ -4,7 +4,7 @@
 """What approving a maintenance visit does, and does not, do. Bench-free.
 
 Approve & Submit runs ``api/maintenance_workflow.process_maintenance_submission``. On
-2026-10-12, before and right after the first visits were approved on prod, Nik decided:
+2026-10-12, before and right after the first visits were approved on prod, the operations manager decided:
 
 * **"Keep billing outside of ERPNext until we switch over from QBO."** ERPNext Enhancements
   Settings → *Draft Invoices from Approved Visits* ships off, and while it is off
@@ -76,7 +76,7 @@ def _visit():
 	return _Doc(
 		name="SMR-1",
 		project="PRJ-1",
-		technician="austin@example.com",
+		technician="avery@example.com",
 		serial_no="SN-1",
 		maintenance_contract=None,
 		consumables=[_Row(item="CON-SRV-FLOCCULANT", qty=1.0, uom="cap full", serial_no="SN-1")],
@@ -207,7 +207,7 @@ class TestBillingStaysInQuickBooks(unittest.TestCase):
 
 
 class TestDoseUnitsAreTheTechniciansOwn(unittest.TestCase):
-	"""Nik: "those dose units need to be custom. For example adding flocculant we only do a cap
+	"""The operations manager: "those dose units need to be custom. For example adding flocculant we only do a cap
 	full or about a tablespoon out of a bottle"."""
 
 	def _field(self, doctype_folder, fieldname):

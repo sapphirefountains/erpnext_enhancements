@@ -100,7 +100,7 @@ def _db_sql(query, params, as_dict=False):
 def _db_get_value(doctype, name, fields, as_dict=False, **kwargs):
 	"""A record's header (technician, notes) and a user's full name."""
 	if doctype == "User":
-		return {"austin@example.com": "Austin Healey"}.get(name)
+		return {"avery@example.com": "Avery Hayes"}.get(name)
 	row = next((r for r in ROWS.get(doctype, []) if r.name == name), None)
 	if row is None:
 		return None
@@ -387,7 +387,7 @@ class TestLastVisitHere(_Base):
 		)
 
 	def test_the_previous_approved_visit_with_readings_problems_and_notes(self):
-		_record("PREV", "2026-10-06", technician="austin@example.com", visit_notes="  Pump was loud.  ")
+		_record("PREV", "2026-10-06", technician="avery@example.com", visit_notes="  Pump was loud.  ")
 		_reading("PREV", "pH", 7.4)
 		_reading("PREV", "ORP", 400, uom="mV")
 		_reading("PREV", "Alkalinity", 0)  # not measured
@@ -404,7 +404,7 @@ class TestLastVisitHere(_Base):
 				"first_visit": False,
 				"name": "PREV",
 				"day": "2026-10-06",
-				"technician_name": "Austin Healey",
+				"technician_name": "Avery Hayes",
 				"notes": "Pump was loud.",
 			},
 		)

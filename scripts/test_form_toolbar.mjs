@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * At most two buttons in a Desk form's top-right button area (v1.876.0; Nik, 2026-12-03: "On
+ * At most two buttons in a Desk form's top-right button area (v1.876.0; the operations manager, 2026-12-03: "On
  * Accounts and other DocTypes there are a lot of buttons in the top right corner. They need to be
  * condensed and only have 2 buttons max.").
  *

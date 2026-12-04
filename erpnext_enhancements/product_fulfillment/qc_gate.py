@@ -205,7 +205,7 @@ def quality_inspection_validate(doc, method=None):
 	if problem == rules.TESTER_IS_BUILDER:
 		frappe.throw(
 			_(
-				"{0} built unit {1}, so someone else must test it. Logan and Nathan check each other's "
+				"{0} built unit {1}, so someone else must test it. The designers check each other's "
 				"units: the tester is never the builder."
 			).format(frappe.bold(builder), serial),
 			title=_("Pre-Shipment Test"),

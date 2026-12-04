@@ -1,4 +1,4 @@
-"""Seed the "Small Repair" visit template and its sections (Nikolas, 2026-11-03).
+"""Seed the "Small Repair" visit template and its sections (the operations manager, 2026-11-03).
 
 The fourth service type of a Service Call. The other three use the generic templates
 ``seed_maintenance_sections`` made (Seasonal Startup, Winterization, Standard Fountain

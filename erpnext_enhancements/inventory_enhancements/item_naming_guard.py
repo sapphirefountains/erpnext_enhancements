@@ -3,7 +3,7 @@
 
 """Refuse a new Item for two naming defects, and only those two.
 
-Wired as the ``Item`` → ``validate`` doc_event in ``hooks.py``. Nik decided the scope on
+Wired as the ``Item`` → ``validate`` doc_event in ``hooks.py``. The operations manager decided the scope on
 2026-09-24 (TASK-2026-02238; POL-0602 v1.0, effective 2026-10-01):
 
 * **Refuse** saving a *new* Item when its code matches an existing Item's code once case

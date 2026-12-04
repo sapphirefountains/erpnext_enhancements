@@ -4,7 +4,7 @@
 """Estimate Rate Card: the company's estimating rates (D15 level one: rate card -> estimate -> phase -> line).
 
 An Estimate copies these when it is made and never reads them again, so editing a card changes
-future estimates only. Finance owns the numbers in the Desk (Nik, 2026-09-21); the seed patch makes
+future estimates only. Finance owns the numbers in the Desk (the operations manager, 2026-09-21); the seed patch makes
 one empty "Standard" card and never writes a rate, because this repository is public.
 """
 

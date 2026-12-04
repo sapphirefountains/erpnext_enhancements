@@ -7,7 +7,7 @@ Pure: no frappe import. ``time_off.py`` reads Google and ERPNext and calls :func
 :func:`event_days` and :func:`diff_blocks`; ``tests/test_calendar_time_off.py`` runs them without a
 bench.
 
-**The rules, in the order they are tried** (Nik, 2026-10-12). The first one that answers wins.
+**The rules, in the order they are tried** (the operations manager, 2026-10-12). The first one that answers wins.
 
 1. **ERPNext's own events are never read.** An event carrying C2's private extended properties
    (``erpnext_site`` / ``erpnext_doctype``, any site's) or C2's "Managed by ERPNext" footer is the
@@ -23,16 +23,16 @@ bench.
 6. **"Company holiday"** in the title means everyone is off.
 7. **A name in the title plus a time-off word.** A person's first name, full name, or an alias from
    their Planner Resource ("Names on the shared calendar"), as a whole word, with one of
-   :data:`TIME_OFF_WORDS` ("off", "OOO", "out", "vacation", "PTO", "sick", "leave", ...). "Austin
-   Off", "Clegg - ooo", "Austin's vacation", "Austin & Clegg out" all match. The longer name wins
-   ("Austin Smith" over "Austin"), and a first name two people share is settled by a full name, an
+   :data:`TIME_OFF_WORDS` ("off", "OOO", "out", "vacation", "PTO", "sick", "leave", ...). "A technician
+   Off", "the project manager - ooo", "a technician's vacation", "a technician & the project manager out" all match. The longer name wins
+   ("a technician Smith" over "a technician"), and a first name two people share is settled by a full name, an
    alias, or who created the event; otherwise it goes to review.
 8. **No name, but a time-off word: whoever created the event** ("OOO", "Out sick"), by the creator's
    address (then the organizer's, unless the organizer is the calendar itself) → User → active
    Planner Resource.
 9. **Everything else goes to the review list** with the reason and, where there is one, a best
-   guess: a name without a time-off word ("Austin - Denver") is a guess, not a match, because the
-   calendar also carries things like "Lunch with Austin".
+   guess: a name without a time-off word ("a technician - Denver") is a guess, not a match, because the
+   calendar also carries things like "Lunch with a technician".
 
 A wrong automatic match is corrected where the truth lives, in Google: rename the event, or add an
 alias to the person. The block in ERPNext is read-only.
@@ -119,7 +119,7 @@ END_OF_DAY = "23:59:00"
 def normalize(text):
 	"""Lower case, possessives dropped, every run of punctuation one space.
 
-	``"Clegg - OOO"`` → ``"clegg ooo"``, ``"Austin's B-Day!"`` → ``"austin b day"``. Letters with
+	``"Pat - OOO"`` → ``"pat ooo"``, ``"Sam's B-Day!"`` → ``"sam b day"``. Letters with
 	accents are kept, so "José" still matches "José".
 	"""
 	text = str(text or "").lower().replace("’", "'").replace("‘", "'")
@@ -211,8 +211,8 @@ def match_names(title, people, index=None):
 	"""``(matched, ambiguous)``: the resources named in ``title``, and for each name two or more
 	people share and nothing else settles, the set of them.
 
-	A name inside a longer name that also matched is not counted on its own: "Austin Smith off"
-	matches Austin Smith, not every Austin.
+	A name inside a longer name that also matched is not counted on its own: "a technician Smith off"
+	matches a technician Smith, not every a technician.
 	"""
 	index = name_index(people) if index is None else index
 	norm = normalize(title)

@@ -1,6 +1,6 @@
 # WI-036 — Utah sales-tax guidance from the CPA, and what it settles
 
-**Source:** John Juntunen, CPA (external), relayed 2026-08-03. This file is the audit-trail record of the guidance; OD-2 named the CPA's written confirmation as the go-live sign-off gate, so what he actually said is reproduced first and unedited.
+**Source:** the outside CPA (external), relayed 2026-08-03. This file is the audit-trail record of the guidance; OD-2 named the CPA's written confirmation as the go-live sign-off gate, so what he actually said is reproduced first and unedited.
 
 ## The guidance, verbatim
 
@@ -87,7 +87,7 @@ Proposed: on Customer, an attachment plus `Exemption Certificate Expiry`, and a 
 
 - [x] CPA guidance received and recorded (this file).
 - [x] Expected matrix by stream, and the questions for the CPA, recorded in WI-036 (2026-11-23, from research summaries, not a ruling).
-- [ ] **Real-property / Build treatment confirmed** — blocks WI-036 and the WI-029 chart freeze. Direction since: Build is treated as real-property improvement (Nikolas, 2026-10-06), and the 2026-11-23 research agrees; the CPA has still to confirm it in writing.
+- [ ] **Real-property / Build treatment confirmed** — blocks WI-036 and the WI-029 chart freeze. Direction since: Build is treated as real-property improvement (the operations manager, 2026-10-06), and the 2026-11-23 research agrees; the CPA has still to confirm it in writing.
 - [ ] Rates and jurisdictions supplied. The rate source is now identified: the Utah State Tax Commission's quarterly combined rate chart (2026 Q4 chart in hand, in effect 2026-10-01).
 - [ ] Per-rate vs per-jurisdiction leaves resolved — **before 26 Dec**.
 - [ ] Exemption-certificate handling agreed and added to scope.

@@ -4,7 +4,7 @@
 """Weather flags for outdoor work on the Project Planner (Phase 5, P5.2).
 
 Which days ahead look bad for a task marked *Outdoor work* (``Task.custom_outdoor``)? The answer
-comes from **Open-Meteo**'s daily forecast (Nik's choice, 2026-10-09: free, and it needs no API
+comes from **Open-Meteo**'s daily forecast (the operations manager's choice, 2026-10-09: free, and it needs no API
 key). A day is flagged when the forecast crosses one of three lines (the constants below):
 
 * precipitation probability of 60% or more → ``"Rain 70%"``;
@@ -12,7 +12,7 @@ key). A day is flagged when the forecast crosses one of three lines (the constan
   more than most outdoor work does: a pump test or a fill on a night that freezes is wasted;
 * wind of 25 mph or more → ``"Wind 28 mph"``.
 
-**Units are imperial** (Nik, 2026-10-09: "keep the weather thresholds but use imperial"). The
+**Units are imperial** (the operations manager, 2026-10-09: "keep the weather thresholds but use imperial"). The
 request asks Open-Meteo for Fahrenheit and mph itself (``temperature_unit=fahrenheit``,
 ``wind_speed_unit=mph``), so nothing here converts and every number on screen is the number the
 forecast gave. The thresholds are the same lines as before: 32 °F is freezing, as 0 degrees

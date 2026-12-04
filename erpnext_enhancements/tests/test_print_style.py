@@ -172,7 +172,7 @@ class TestChrome(unittest.TestCase):
     def test_an_eyebrow_that_only_repeats_the_title_is_dropped(self):
         """From v1.494.0 every neutral document printed its own name twice, one line
         apart -- `INVOICE` over `INVOICE`, the display face being all capitals -- because
-        the eyebrow exists to name a pillar and a neutral document has none. Nik spotted
+        the eyebrow exists to name a pillar and a neutral document has none. The operations manager spotted
         it on 2026-09-24."""
         neutral = ps.letterhead(None, "QUOTATION", "Quotation", "")
         self.assertNotIn(">QUOTATION<", neutral)
@@ -957,7 +957,7 @@ class TestMaintenanceRecordPrintFixture(unittest.TestCase):
         self.assertNotIn("None", out)
 
     def test_features_print_by_name_and_the_contract_by_year(self):
-        """v1.597.0, Lisa's review: names rather than serials, the contract with its calendar
+        """v1.597.0, Lena's review: names rather than serials, the contract with its calendar
         year, and the PRJ number that the report number is now built from."""
         out = self.render(
             _record(serial_no=None, maintenance_contract="SMC-2026-0042"),
@@ -1038,7 +1038,7 @@ class TestMaintenanceRecordPrintFixture(unittest.TestCase):
         self.assertNotIn("<img", out)
 
     def test_the_client_sign_off_says_how_it_was_signed(self):
-        """v1.614.0, Nik: "the clients aren't always available to sign in person". On site with
+        """v1.614.0, the operations manager: "the clients aren't always available to sign in person". On site with
         the time; by email with the name the client typed (escaped: a public page took it); and a
         link sent but not signed yet."""
         out = self.render(
@@ -1059,19 +1059,19 @@ class TestMaintenanceRecordPrintFixture(unittest.TestCase):
         self.assertNotIn("Not signed on site", out)
 
     def test_the_technicians_signature_prints_with_who_signed_and_when(self):
-        """v1.610.0, Nik: "we need the technicians to sign the maintenance visits once they
+        """v1.610.0, the operations manager: "we need the technicians to sign the maintenance visits once they
         complete it so the printed form has that." The signer, not the visit's technician: a
         substitute covering the site signs as themselves."""
         out = self.render(
             _record(
                 technician_signature="data:image/png;base64,VEVDSA==",
-                technician_signed_by="korben@example.com",
+                technician_signed_by="kurt@example.com",
                 technician_signed_on="2026-10-13 15:42:00",
             )
         )
         tech = out[out.index(">TECHNICIAN</div>"):]
         self.assertIn('<img src="data:image/png;base64,VEVDSA==" alt="Technician signature"', tech)
-        self.assertIn("korben@example.com full_name &middot; Sapphire Fountains", tech)
+        self.assertIn("kurt@example.com full_name &middot; Sapphire Fountains", tech)
         self.assertIn("Signed [2026-10-13 15:42:00]", tech)
         self.assertNotIn('<div style="height:44px;"></div>', tech, "the image takes the blank line's place")
         self.assertNotIn("None", out)

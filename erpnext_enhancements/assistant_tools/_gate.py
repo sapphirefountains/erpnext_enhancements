@@ -1585,7 +1585,7 @@ def _error_response(message, error_type="AIGateError"):
 #
 # A card spends a human's attention, so it must not be spent on a write that cannot run. On
 # 2026-09-24 an assistant queued 21 `update_document` cards, each setting a Task's status to
-# "Cancelled". This site's option is "Canceled". Nik confirmed all 21 in one batch and every
+# "Cancelled". This site's option is "Canceled". The operations manager confirmed all 21 in one batch and every
 # one failed on execution with Frappe's own `Status cannot be "Cancelled"` error, so the
 # confirmations were wasted and the cards had to be queued again (v1.533.0).
 #

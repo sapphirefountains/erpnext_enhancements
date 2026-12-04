@@ -19,15 +19,14 @@ Designation changes no authority** — say that out loud to anyone who asks.
 
 Why this is not a field on ``Employee`` either
 ----------------------------------------------
-Nik's rule is that a *Senior Technician* may sign off a *Junior Technician* — the
+The operations manager's rule is that a *Senior Technician* may sign off a *Junior Technician* — the
 authority belongs to the position, not to the person holding it. A ``tier`` on
 Employee would also give the org-chart half of the ask nothing.
 
 Why it is not ``Employee.reports_to``
 -------------------------------------
-Because on this site the reporting tree says the opposite of the ladder. Jesse
-Griffin is the one Senior Technician and has **zero direct reports**: all four
-Junior Technicians report to the Project Manager, and so does Jesse. Routing
+Because on this site the reporting tree says the opposite of the ladder. The one Senior Technician has **zero direct reports**: all four
+Junior Technicians report to the Project Manager, and so does the Senior Technician. Routing
 sign-off through ``reports_to`` therefore cannot reach the one person who has
 actually watched them work. Both trees are real and they answer different
 questions — ``reports_to`` is who runs your week, ``Position`` is who is

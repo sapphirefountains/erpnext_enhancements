@@ -5,7 +5,7 @@
 
 Built from scratch because ``hrms`` is not installed on this site and installing
 it now would collide with the ``HR`` module name and with six ``Training *``
-doctype names. Scoped to exactly what Nik asked for: **request → approve →
+doctype names. Scoped to exactly what the operations manager asked for: **request → approve →
 calendar**. No balances, no accrual, no carryover.
 
 That scope is a decision, not an omission. Balances are where the real complexity

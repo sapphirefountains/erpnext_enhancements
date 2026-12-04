@@ -3,7 +3,7 @@
 
 """Suggested reorder levels from real usage (v1.831.0). No Frappe, no I/O.
 
-From the 2026-11-19 operations review: Nik's next inventory job is setting reorder points, from
+From the 2026-11-19 operations review: the operations manager's next inventory job is setting reorder points, from
 what is actually used rather than a guess. The Reorder Board's **Reorder levels** tab shows, next to
 each item's reorder rule, a suggested level and quantity, the basis it rests on, and an Apply button;
 ``reorder_suggestions`` reads the ledger and writes the rule, and every judgement is here.

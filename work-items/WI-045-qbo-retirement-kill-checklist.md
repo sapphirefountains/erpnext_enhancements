@@ -19,7 +19,7 @@ N/A native feature — this is decommissioning of the custom integration. Verdic
 Ordered checklist (all against prod; WI-051 runbook §7.2–§7.4 and §8.4):
 
 **Stage A — Jan 1, at go-live:**
-1. Set every QuickBooks user to **reports-only**, **except Lisa and John**, who finish the December close.
+1. Set every QuickBooks user to **reports-only**, **except the Finance & Accounting Manager and the outside CPA**, who finish the December close.
 2. Leave the sync **on**: `sync_enabled=1`, hourly CDC, webhook subscription in place.
 3. From Jan 1, nothing dated 2027 is entered in QuickBooks. A QuickBooks import dated 2027 duplicates an ERPNext entry: delete the ERPNext draft (never submit it) and void it in QuickBooks (WI-051 runbook §7.4).
 
@@ -27,7 +27,7 @@ Ordered checklist (all against prod; WI-051 runbook §7.2–§7.4 and §8.4):
 4. Run one final CDC and verify it lands clean (`failed_count`=0), with no new 2026 draft after the freeze.
 5. Set `sync_enabled`=0.
 6. Delete the webhook subscription for the prod endpoint in the Intuit developer portal (webhooks bypass `sync_enabled`).
-7. Set every QuickBooks user, Lisa and John included, to read-only.
+7. Set every QuickBooks user, the Finance & Accounting Manager and the outside CPA included, to read-only.
 8. Execute `erpnext_enhancements.quickbooks_online.core.api.disconnect` — revokes at Intuit, clears `access_token`/`refresh_token`/`realm_id`, sets `sync_enabled`=0, `status`='Not Connected'.
 9. Verify `Accounting Intake Settings.qbo_writeback_enabled` = 0 (default OFF); the 'Push to QuickBooks' button path dies with the tokens regardless.
 10. Neutralize any residual Failed logs exactly as in WI-001 step 2 (so hourly `retry_failed_syncs` — still hooked until WI-052 — has nothing to chew; with `realm_id` NULL its runs would only error).
@@ -36,7 +36,7 @@ Ordered checklist (all against prod; WI-051 runbook §7.2–§7.4 and §8.4):
 **Never on TEST:** a TEST site restored from a prod backup holds prod's tokens. There the tokens are cleared locally with `core.utils.clear_oauth_tokens`, never with `disconnect`, which would revoke prod's grant (WI-051 runbook §2.5).
 
 ## Acceptance criteria
-- After Stage A: every QuickBooks user except Lisa and John is reports-only (Intuit user list on the Task); hourly CDC logs still `Completed`.
+- After Stage A: every QuickBooks user except the Finance & Accounting Manager and the outside CPA is reports-only (Intuit user list on the Task); hourly CDC logs still `Completed`.
 - After Stage B: tabSingles `realm_id` IS NULL, `sync_enabled`=0, `status`='Not Connected'; Intuit developer portal shows no active webhook subscription for erp.sapphirefountains.com; every QuickBooks user read-only.
 - `SELECT COUNT(*) FROM \`tabQuickBooks Sync Log\` WHERE creation > <disconnect timestamp>` = 0 after 7 days.
 - `QuickBooks Sync Mapping` / `Sync Log` / `Raw Payload` row counts unchanged post-kill (audit data retained).

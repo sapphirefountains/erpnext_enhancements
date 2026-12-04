@@ -229,7 +229,7 @@ def portal_create_payment(sales_invoice, method=None):
 def _portal_shows(sales_invoice, customers):
 	"""True when the portal shows this invoice to these customers (commerce plan D17, portals step 1).
 
-	Until Nik enters Accounts' reconciled date in ``Portal Access Settings.invoice_history_from``
+	Until the operations manager enters Accounts' reconciled date in ``Portal Access Settings.invoice_history_from``
 	(System Manager writes it; Accounts Manager reads it), an invoice that came from
 	QuickBooks is hidden: many of the 163 that still showed a balance at the cutover are likely
 	payments QuickBooks recorded and ERPNext never got. Once the date is set, only invoices dated on

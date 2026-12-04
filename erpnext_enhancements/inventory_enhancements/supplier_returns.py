@@ -3,7 +3,7 @@
 
 """Supplier Return: the reads, the steps, the standard documents and the email (v1.807.0).
 
-Nik, 2026-11-12: "a return process that is simple and tracked", using ERPNext's own pieces where
+The operations manager, 2026-11-12: "a return process that is simple and tracked", using ERPNext's own pieces where
 they exist. ERPNext already returns goods (a Purchase Receipt with ``is_return``), lowers a bill (a
 Purchase Invoice with ``is_return``, the Debit Note) and takes a refund (a Payment Entry). It has
 no record of the *request*: what we emailed the supplier, the return number they gave, the

@@ -29,10 +29,10 @@ are held by **eight human users** and this account has **zero**.
 
 | user | tool calls | window |
 |---|---:|---|
-| nikolas.bradshaw@ | 8,671 | 2026-05-18 → 2026-08-15 |
-| logan.penrod@ | 146 | 2026-08-10 → 2026-08-13 |
+| the operations manager@ | 8,671 | 2026-05-18 → 2026-08-15 |
+| the electrical designer | 146 | 2026-08-10 → 2026-08-13 |
 | **triton@** | **86** | **2026-05-14 → 2026-05-25 only** |
-| clegg.mabey@ | 6 | 2026-05-27 |
+| the project manager | 6 | 2026-05-27 |
 
 So the 90 roles are not buying the product its reach. When someone asks Triton a business
 question, it runs under *their* roles. The service account has made no MCP tool call in 82 days.

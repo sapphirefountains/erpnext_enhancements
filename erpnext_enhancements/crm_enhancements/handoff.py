@@ -1302,7 +1302,7 @@ def handoff_state(opportunity):
 	# never asks about one just because the gate fields are missing.
 	historical = is_historical(opportunity)
 	# A deal still on a Lead cannot hand off cleanly: the Project takes the Lead as its customer
-	# and no Google Drive folder is made. The Closed Won prompt warns (Nik, 2026-10-13).
+	# and no Google Drive folder is made. The Closed Won prompt warns (the operations manager, 2026-10-13).
 	on_lead = frappe.db.get_value("Opportunity", opportunity, "opportunity_from") == "Lead"
 	# Product sale (v1.827.0, product_sale.py): a person's tick, which linked quotes can overrule.
 	# is_product_sale: the prompt asks nothing and the tab offers only Create Project Anyway.
@@ -1542,7 +1542,7 @@ def stamp_handoff_gate(doc, method=None):
 	v1.629.0) — the deadlines are measured from the transition itself, so both
 	stamps describe the same moment.
 
-	Not for a Service Call's deal (v1.778.0; Nikolas, 2026-11-03): a one-off service client's
+	Not for a Service Call's deal (v1.778.0; the operations manager, 2026-11-03): a one-off service client's
 	approval on the link wins the deal, and there is no hand-off meeting to hold for a pump swap.
 	The guard never raises (:func:`_is_service_call_deal`).
 

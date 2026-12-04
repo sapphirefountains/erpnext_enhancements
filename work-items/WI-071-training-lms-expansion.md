@@ -3,7 +3,7 @@
 **Blocked by:** nothing (Training Phases 1–4 are live)   **Blocks:** nothing
 
 ## Why
-Nik reviewed [Frappe LMS](https://github.com/frappe/lms) and asked for its feature set in our LMS.
+the operations manager reviewed [Frappe LMS](https://github.com/frappe/lms) and asked for its feature set in our LMS.
 Our training module already **exceeds** Frappe LMS on the things that matter to a compliance
 programme: submittable content **versioning** (draft→published→retired with content hashes so a typo
 fix does not invalidate completions), **in-video checkpoints**, **watch-coverage telemetry** (real

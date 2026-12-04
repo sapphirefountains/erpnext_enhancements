@@ -31,7 +31,7 @@ tracks `Closed Won` on whether the party was ever invoiced (62.5% vs 60.0%, agai
 promoted subset was chosen a month *after* the invoice data was already in the system, so
 the label is downstream of the revenue knowledge rather than independent of it.
 
-Nik ran those passes and has ruled that what was left behind was lost. `Prospecting` and
+The operations manager ran those passes and has ruled that what was left behind was lost. `Prospecting` and
 `Value Proposition` — Zoho stage names that were never valid in ERPNext either, on four
 untouched rows with no amount — go the same way, so there is one rule rather than two.
 

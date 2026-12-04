@@ -8,9 +8,10 @@ from anything on this site — ``Employee.employee_number`` was null for all 15
 active employees. Without the mapping, ``workforce/payroll_export.py`` produces a
 file with a blank first column, which the provider cannot import.
 
-**This is a transcription, not an inference.** Every pair below is read directly
-off the submitted file for the 2026-07-16 to 2026-07-31 period, which lists these
-exact people with these exact numbers. The same source supplies the salaried /
+**This is a transcription, not an inference.** Every pair was read directly off
+the submitted file for the 2026-07-16 to 2026-07-31 period, which lists those
+exact people with those exact numbers (the pairs are no longer in this file: see
+the note on ``PROVIDER_RECORDS``). The same source supplies the salaried /
 hourly classification and the three healthcare stipends. Nothing here is guessed
 from a name, a title, or a pay rate.
 
@@ -34,24 +35,15 @@ import frappe
 
 #: (last_name, first_name) -> provider record, from the submitted workbook.
 #: `stipend` is the flat per-period Healthcare Stipend amount (HlthS column).
-PROVIDER_RECORDS = {
-	("bailey", "parker"): {"number": "22", "classification": "Hourly", "stipend": 0},
-	("blass", "daniel"): {"number": "7", "classification": "Salaried", "stipend": 0},
-	("bradshaw", "nikolas"): {"number": "17", "classification": "Hourly", "stipend": 125},
-	("cox", "nathan"): {"number": "27", "classification": "Hourly", "stipend": 0},
-	("griffin", "jesse"): {"number": "21", "classification": "Hourly", "stipend": 0},
-	("hansen", "richard"): {"number": "14", "classification": "Hourly", "stipend": 0},
-	("harris", "james"): {"number": "3", "classification": "Salaried", "stipend": 0},
-	("healey", "austin"): {"number": "15", "classification": "Hourly", "stipend": 0},
-	("jentz da silva", "lian"): {"number": "29", "classification": "Hourly", "stipend": 0},
-	("jessop", "korben"): {"number": "30", "classification": "Hourly", "stipend": 0},
-	("keyes", "shellyce"): {"number": "20", "classification": "Hourly", "stipend": 0},
-	("mabey", "clegg"): {"number": "25", "classification": "Salaried", "stipend": 0},
-	("morisseau", "brian"): {"number": "19", "classification": "Salaried", "stipend": 125},
-	("penrod", "logan"): {"number": "31", "classification": "Hourly", "stipend": 0},
-	("rosser", "daniel"): {"number": "28", "classification": "Hourly", "stipend": 0},
-	("symanski", "lisa"): {"number": "24", "classification": "Hourly", "stipend": 125},
-}
+#:
+#: Empty on purpose. The 16 rows ran once, on prod, on 2026-08-04 (TEST is a copy of
+#: prod's database, so it has them too), and every write was conditional on a blank
+#: field, so a re-run could change nothing. They were removed in v1.876.8: this
+#: repository is public, and each row tied a named employee to a payroll number, a
+#: salaried or hourly classification and a stipend. A fresh site has none of those
+#: employees, so the patch is a no-op there. To seed a new site, fill this from the
+#: provider's file in a private branch, never in a commit to the public repository.
+PROVIDER_RECORDS = {}
 
 
 def execute():

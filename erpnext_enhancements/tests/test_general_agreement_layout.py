@@ -1,6 +1,6 @@
 """Bench-free tests for the NDA, Architect and Employee-Contractor agreements given the maintenance theme.
 
-Nik, 2026-10-13: "do the contract builder and building for all contract types, not just the ones
+The operations manager, 2026-10-13: "do the contract builder and building for all contract types, not just the ones
 we have so far. Style wise they should follow the same theme as the current Maintenance Services
 Agreement." This suite pins what would otherwise fail silently, for all three:
 
@@ -305,8 +305,8 @@ class TestRender(unittest.TestCase):
             architect_owner="City of Ogden",
             architect_owner_agreement_date="2026-09-01",
             project_title="Plaza Fountain",
-            sapphire_contact="James Harris",
-            sapphire_contact_email="james@example.com",
+            sapphire_contact="Jared Hart",
+            sapphire_contact_email="jared@example.com",
             scope_of_work="<p>Design the plaza fountain.</p>",
             architect_services="Site survey\nStructural drawings",
             architect_sow_term="Through construction documents",
@@ -317,8 +317,8 @@ class TestRender(unittest.TestCase):
         for text in (
             "<b>Attention:</b></td><td>Legal Department",
             "<b>Primary Contact:</b></td><td>Dana Lee",
-            "<b>Sapphire Primary Contact:</b></td><td>James Harris",
-            "<b>Sapphire Email:</b></td><td>james@example.com",
+            "<b>Sapphire Primary Contact:</b></td><td>Jared Hart",
+            "<b>Sapphire Email:</b></td><td>jared@example.com",
             "agreement with <b>City of Ogden</b> (“<u>Owner</u>”) dated 2026-09-01",
             "<b>SOW No.</b></td><td>SF-ARCH-2026-0001",
             "<div><p>Design the plaza fountain.</p></div>",
@@ -515,7 +515,7 @@ def _visibility():
 
 
 class TestEveryPrintedFieldHasAnInput(unittest.TestCase):
-    """Nik: "the matching should come from inputted information. If we are missing check boxes or
+    """The operations manager: "the matching should come from inputted information. If we are missing check boxes or
     fields or addresses or whatever, we need inputs for those so we can set them." """
 
     def test_every_printed_field_is_shown_for_its_contract_type(self):

@@ -14,7 +14,7 @@ What else names the role, and what that does from this release:
   existed, so it granted nothing to it: the Project form's ``labor_forecast`` field (permlevel 2)
   stays **hidden** from an Estimator until somebody grants that permlevel by hand or a new patch does.
 
-Insert-only and idempotent. It grants the role to nobody: Nik assigns it in the Desk. It cannot
+Insert-only and idempotent. It grants the role to nobody: the operations manager assigns it in the Desk. It cannot
 raise (``estimating.seed.run``): a failure is an Error Log row, and the doctypes then sync without
 the Estimator permission rows until the role is made by hand and the doctypes are reloaded.
 """

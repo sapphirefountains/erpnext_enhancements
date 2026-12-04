@@ -2,7 +2,7 @@
 
 The card links the Schedule of Values, the Pay Application and the three progress-billing reports
 (Retainage Held, Pay Applications Outstanding, Billed vs Scheduled). It sits on the **Project
-Enhancements** workspace and, at Nik's request (2026-11-23), on the **Finance Hub**. Workspaces are
+Enhancements** workspace and, at the operations manager's request (2026-11-23), on the **Finance Hub**. Workspaces are
 imported only when the file is newer than the stored row (``import_file`` compares ``modified``), so
 both JSONs' ``modified`` is bumped, and ``reload_doc(force=True)`` covers a row somebody edited in the
 Desk since, which would otherwise stay newer than the file forever.

@@ -3,7 +3,7 @@
 
 """Planner Phase 6A (TASK-2026-02467): quick looks and polish on both planners, and the planner kit.
 
-Nik, 2026-10-09: "click the Technicians name or something and see what their specific schedule is in
+The operations manager, 2026-10-09: "click the Technicians name or something and see what their specific schedule is in
 a pop up or something so as not to lose context overall." What this pins, because each part fails
 quietly:
 
@@ -232,7 +232,7 @@ def _sql(query, values=None, as_dict=False, **kwargs):
 def _reset():
 	frappe.roles = ["Projects User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[], flags=types.SimpleNamespace())
 	frappe.flags = types.SimpleNamespace()
 	frappe.tables = {}
@@ -257,7 +257,7 @@ def _reset():
 	)
 
 
-def _person(name="RES-00001", label="Austin Healey", user="austin@example.com", **extra):
+def _person(name="RES-00001", label="Avery Hayes", user="avery@example.com", **extra):
 	row = {
 		"name": name,
 		"resource_name": label,
@@ -384,7 +384,7 @@ class TestPureHelpers(unittest.TestCase):
 		self.assertIsNone(views.tel_number("555"))
 		self.assertIsNone(views.tel_number(""))
 		self.assertIsNone(views.tel_number(None))
-		self.assertEqual(views.clean_email("austin@example.com"), "austin@example.com")
+		self.assertEqual(views.clean_email("avery@example.com"), "avery@example.com")
 		self.assertIsNone(views.clean_email("not an email"))
 		self.assertIsNone(views.clean_email('a"b@example.com'))
 
@@ -456,13 +456,13 @@ class TestPureHelpers(unittest.TestCase):
 class TestPersonSchedule(unittest.TestCase):
 	def setUp(self):
 		_reset()
-		self.austin = _person()
+		self.avery = _person()
 		frappe.tables["Planner Resource"] = [
-			self.austin,
-			_person("RES-00002", "Korben Fox", "korben@example.com"),
+			self.avery,
+			_person("RES-00002", "Kurt Fox", "kurt@example.com"),
 		]
 		frappe.tables["Employee"] = [
-			{"name": "EMP-1", "cell_number": "8015551234", "company_email": "austin@sf.com"}
+			{"name": "EMP-1", "cell_number": "8015551234", "company_email": "avery@sf.com"}
 		]
 		self.calls = []
 		self.days = {
@@ -487,7 +487,7 @@ class TestPersonSchedule(unittest.TestCase):
 		self.tasks = [_task("TASK-1")]
 		self.patches = [
 			mock.patch.object(
-				engine, "_compute", _compute_factory([self.austin], self.days, self.tasks, self.calls)
+				engine, "_compute", _compute_factory([self.avery], self.days, self.tasks, self.calls)
 			),
 			mock.patch.object(routing, "locate", lambda bookings, detail=False: {}),
 		]
@@ -510,10 +510,10 @@ class TestPersonSchedule(unittest.TestCase):
 		self.assertEqual(views.VIEW_ROLES, pp.PLANNER_ROLES | mp.PLANNER_ROLES)
 
 	def test_a_user_resolves_to_their_planner_resource(self):
-		answer = views.get_person_schedule(user="austin@example.com", start="2026-10-11", days=3)
+		answer = views.get_person_schedule(user="avery@example.com", start="2026-10-11", days=3)
 		self.assertEqual(answer["resource"], "RES-00001")
-		self.assertEqual(answer["user"], "austin@example.com")
-		self.assertEqual(answer["label"], "Austin Healey")
+		self.assertEqual(answer["user"], "avery@example.com")
+		self.assertEqual(answer["label"], "Avery Hayes")
 		self.assertEqual((answer["group"], answer["home_team"]), ("Field", "Maintenance"))
 		self.assertEqual(self.calls[-1]["resources"], ["RES-00001"])
 		unknown = views.get_person_schedule(user="nobody@example.com")
@@ -522,7 +522,7 @@ class TestPersonSchedule(unittest.TestCase):
 		self.assertEqual(unknown["days"], [])
 
 	def test_an_inactive_person_has_no_schedule(self):
-		self.austin["is_active"] = 0
+		self.avery["is_active"] = 0
 		answer = views.get_person_schedule(resource="RES-00001")
 		self.assertFalse(answer["active"])
 		self.assertIn("not active", answer["message"])
@@ -546,7 +546,7 @@ class TestPersonSchedule(unittest.TestCase):
 		answer = views.get_person_schedule(resource="RES-00001", start="2026-10-11", days=3)
 		self.assertEqual([d["off"] for d in answer["days"]], ["Not a work day", None, "Off"])
 		self.assertEqual(
-			answer["contact"], {"phone": "(801) 555-1234", "tel": "+18015551234", "email": "austin@sf.com"}
+			answer["contact"], {"phone": "(801) 555-1234", "tel": "+18015551234", "email": "avery@sf.com"}
 		)
 		monday = answer["days"][1]
 		self.assertEqual(monday["bookings"][0]["ref"], "TASK-1")
@@ -574,7 +574,7 @@ class TestDayOverview(unittest.TestCase):
 		self.people = [
 			_person("RES-00003", "Zed Designer", "zed@example.com", resource_group="Design"),
 			_person(),
-			_person("RES-00002", "Korben Fox", "korben@example.com"),
+			_person("RES-00002", "Kurt Fox", "kurt@example.com"),
 		]
 		frappe.tables["Planner Resource"] = self.people
 		self.calls = []
@@ -598,7 +598,7 @@ class TestDayOverview(unittest.TestCase):
 		self.assertEqual(self.calls[0]["start"], self.calls[0]["end"])
 		# The panel's order: Field before Design, then by name.
 		self.assertEqual(
-			[p["label"] for p in answer["people"]], ["Austin Healey", "Korben Fox", "Zed Designer"]
+			[p["label"] for p in answer["people"]], ["Avery Hayes", "Kurt Fox", "Zed Designer"]
 		)
 		self.assertEqual(answer["people"][0]["free"], 6)
 
@@ -647,7 +647,7 @@ class TestProjectOverview(unittest.TestCase):
 			},
 			{"name": "PRJ-INT", "project_name": "Shop cleanup", "project_type": "Internal"},
 		]
-		frappe.tables["Employee"] = [{"name": "EMP-9", "employee_name": "Clegg Mabey"}]
+		frappe.tables["Employee"] = [{"name": "EMP-9", "employee_name": "Cody Marlow"}]
 		frappe.tables["Customer"] = [{"name": "CUST-1", "customer_name": "Highlands HOA"}]
 		frappe.tables["Planner Resource"] = [_person()]
 		self.tasks = [
@@ -670,7 +670,7 @@ class TestProjectOverview(unittest.TestCase):
 					"burdened": False,
 				}
 			}
-			return tracking.forecast_answer(project, people, {"RES-00001": "Austin Healey"}, with_cost, TODAY)
+			return tracking.forecast_answer(project, people, {"RES-00001": "Avery Hayes"}, with_cost, TODAY)
 
 		self.actuals = mock.patch.object(
 			pp,
@@ -698,7 +698,7 @@ class TestProjectOverview(unittest.TestCase):
 		self.assertTrue(answer["on_planner"])
 		self.assertEqual(
 			(answer["title"], answer["customer_name"], answer["pm"]),
-			("Highlands Plaza", "Highlands HOA", "Clegg Mabey"),
+			("Highlands Plaza", "Highlands HOA", "Cody Marlow"),
 		)
 		self.assertEqual([c["name"] for c in answer["tasks"]], ["TASK-1", "TASK-2"])
 		self.assertEqual([c["name"] for c in answer["undated"]], ["TASK-3"])
@@ -746,7 +746,7 @@ class TestProjectOverview(unittest.TestCase):
 				"parenttype": "Task",
 				"idx": 1,
 				"resource": "RES-00001",
-				"resource_name": "Austin Healey",
+				"resource_name": "Avery Hayes",
 				"hours": 0,
 				"is_lead": 1,
 			}
@@ -765,7 +765,7 @@ class TestProjectOverview(unittest.TestCase):
 # ====================================================================== one maintenance site
 
 
-def _record(name, plan_date, status="draft", technician="austin@example.com", **extra):
+def _record(name, plan_date, status="draft", technician="avery@example.com", **extra):
 	row = _Doc(
 		{
 			"name": name,
@@ -809,7 +809,7 @@ class TestSiteOverview(unittest.TestCase):
 			{
 				"name": "PROF-1",
 				"project": "PRJ-SITE",
-				"default_technician": "austin@example.com",
+				"default_technician": "avery@example.com",
 				"visit_hours": 3,
 				"visit_full_day": 0,
 				"access_codes": "1234#",
@@ -818,7 +818,7 @@ class TestSiteOverview(unittest.TestCase):
 		frappe.tables["Sapphire Maintenance Contract"] = [
 			{"name": "MNT-CON-1", "project": "PRJ-SITE", "status": "Active"}
 		]
-		frappe.tables["User"] = [{"name": "austin@example.com", "full_name": "Austin Healey"}]
+		frappe.tables["User"] = [{"name": "avery@example.com", "full_name": "Avery Hayes"}]
 		records = [
 			_record("REC-3", "2026-10-15"),
 			_record("REC-2", "2026-10-01", status="done"),
@@ -835,7 +835,7 @@ class TestSiteOverview(unittest.TestCase):
 				"date": "2026-11-01",
 				"contract": "MNT-CON-1",
 				"crew": [],
-				"technician": "austin@example.com",
+				"technician": "avery@example.com",
 				"movable": True,
 			}
 		]
@@ -848,7 +848,7 @@ class TestSiteOverview(unittest.TestCase):
 				"_default_crews",
 				lambda projects: {
 					"PRJ-SITE": {
-						"members": [{"user": "korben@example.com", "name": "Korben Fox", "hours": None}]
+						"members": [{"user": "kurt@example.com", "name": "Kurt Fox", "hours": None}]
 					}
 				},
 			),
@@ -867,10 +867,10 @@ class TestSiteOverview(unittest.TestCase):
 		self.assertEqual([v["name"] for v in answer["recent"]], ["REC-2", "REC-1"])
 		self.assertEqual([v["key"] for v in answer["projected"]], ["MNT-CON-1||2026-11-01"])
 		self.assertEqual(answer["recent"][0]["status"], "done")
-		self.assertEqual(answer["upcoming"][0]["technician_name"], "Austin Healey")
+		self.assertEqual(answer["upcoming"][0]["technician_name"], "Avery Hayes")
 		profile = answer["profile"]
-		self.assertEqual((profile["name"], profile["default_technician_name"]), ("PROF-1", "Austin Healey"))
-		self.assertEqual([m["user"] for m in profile["crew"]], ["korben@example.com"])
+		self.assertEqual((profile["name"], profile["default_technician_name"]), ("PROF-1", "Avery Hayes"))
+		self.assertEqual([m["user"] for m in profile["crew"]], ["kurt@example.com"])
 		# The drawer only links to the profile: no access codes or safety notes in the answer.
 		self.assertNotIn("1234#", json.dumps(answer))
 		self.assertNotIn("access_codes", json.dumps(answer))
@@ -1106,7 +1106,7 @@ class TestPages(unittest.TestCase):
 		self.assertIn("Object.assign(MaintenancePlanner.prototype, MP6A_METHODS);", self.mp)
 
 	def test_every_name_opens_the_person(self):
-		# Since 2026-10-27 (Nik: a tap opens the record) a name opens the person's Employee record through
+		# Since 2026-10-27 (the operations manager: a tap opens the record) a name opens the person's Employee record through
 		# ppr_open_person / mpr_open_person, which fall back to this person peek when there is no record to
 		# open; the peek itself is "See their week" on the name's menu. tests/test_planner_tap_opens.py has
 		# the rest.
@@ -1329,9 +1329,9 @@ out.legend = kit.legend_html([
 ]);
 
 const data = {
-	resource: "RES-1", user: "a@x.com", label: "Austin <Healey>", group: "Field", home_team: "Maintenance",
+	resource: "RES-1", user: "a@x.com", label: "Avery <Hayes>", group: "Field", home_team: "Maintenance",
 	today: "2026-10-12", estimate_note: "Estimates.",
-	contact: { tel: "+18015551234", phone: "801 555 1234", email: "austin@sf.com" },
+	contact: { tel: "+18015551234", phone: "801 555 1234", email: "avery@sf.com" },
 	days: [
 		{ date: "2026-10-12", capacity: 8, booked: 10, free: 0, soft_booked: 0, off: null, conflicts: ["Over by 2h"], warnings: [],
 			drive_minutes: 70, long_drive: true,
@@ -1340,7 +1340,7 @@ const data = {
 				{ kind: "visit", ref: "V-1", key: "V-1", label: "Hotel", hours: 2 },
 				{ kind: "drive", label: "Driving", hours: 1.17, estimated: true },
 			],
-			stops: [{ kind: "task", ref: "TASK-1", label: "Dig <now>", arrive: "09:00", address: "1 Main", maps_url: "https://www.google.com/maps/search/?api=1&query=1+Main", crew: ["Korben"] },
+			stops: [{ kind: "task", ref: "TASK-1", label: "Dig <now>", arrive: "09:00", address: "1 Main", maps_url: "https://www.google.com/maps/search/?api=1&query=1+Main", crew: ["Kurt"] },
 				{ kind: "visit", ref: "V-1", label: "Hotel", address: "2 Elm", maps_url: "javascript:alert(1)" }] },
 		{ date: "2026-10-13", capacity: 0, booked: 0, free: 0, off: "Off", conflicts: [], bookings: [], stops: [] },
 	],
@@ -1357,7 +1357,7 @@ out.states = [
 	kit.day_state({ capacity: 0, booked: 3, off: "Off" }),
 ];
 out.day = kit.day_overview_html({ estimate_note: "E", people: [
-	{ resource: "RES-1", user: "a@x.com", label: "Austin <H>", capacity: 8, booked: 2, free: 6, drive_minutes: 30, bookings: [
+	{ resource: "RES-1", user: "a@x.com", label: "Avery <H>", capacity: 8, booked: 2, free: 6, drive_minutes: 30, bookings: [
 		{ kind: "task", ref: "TASK-1", key: "TASK-1", label: "Dig", hours: 2 },
 		{ kind: "travel", ref: "TRIP-1", label: "Denver trip", hours: 8 }],
 		stops: [{ kind: "task", ref: "TASK-1", label: "Dig", arrive: "08:30" }] },
@@ -1661,7 +1661,7 @@ console.log(JSON.stringify(ctx.kit));
 		self.assertNotIn("<now>", html)
 		self.assertIn('href="tel:+18015551234"', html)
 		self.assertIn('href="sms:+18015551234"', html)
-		self.assertIn('href="mailto:austin@sf.com"', html)
+		self.assertIn('href="mailto:avery@sf.com"', html)
 		# Only the bookings the page owns carry drag attributes; the drive is never one.
 		self.assertEqual(html.count('data-pk-drag="1"'), 1)
 		self.assertIn('data-pk-ref="TASK-1"', html)
@@ -1679,7 +1679,7 @@ console.log(JSON.stringify(ctx.kit));
 		self.assertIn('data-pk-full-route="2026-10-12"', html)
 		self.assertIn('href="https://www.google.com/maps/search/?api=1&amp;query=1+Main"', html)
 		self.assertNotIn("javascript:", html)
-		self.assertIn("With Korben", html)
+		self.assertIn("With Kurt", html)
 		self.assertIn("Estimates.", html)
 		self.assertIn("pk-day-off", html)
 		self.assertIn("Not on the list &lt;x&gt;", self.out["person_message"])
@@ -1700,7 +1700,7 @@ console.log(JSON.stringify(ctx.kit));
 	def test_the_day_overview(self):
 		html = self.out["day"]
 		self.assertIn('data-pk-person-open="a@x.com"', html)
-		self.assertIn("Austin &lt;H&gt;", html)
+		self.assertIn("Avery &lt;H&gt;", html)
 		self.assertIn("2h of 8h booked · 30m drive", html)
 		self.assertIn("Denver trip", html)
 		self.assertNotIn('data-pk-drag="1"', html)

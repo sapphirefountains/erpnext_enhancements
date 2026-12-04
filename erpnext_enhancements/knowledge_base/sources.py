@@ -3,7 +3,7 @@
 
 """Reading a reference-library source: fetch or open it, keep its text, and ask Gemini to summarize it.
 
-Nik, 2026-11-25: "I'd like the ability to submit links for the AI to fetch and save the articles
+The operations manager, 2026-11-25: "I'd like the ability to submit links for the AI to fetch and save the articles
 information to ERPNext, as well as uploading documents and files for analysis and reference." A
 **Knowledge Source** (``doctype/knowledge_source``) is one link or one uploaded file. Saving one
 queues :func:`extract_source`, which:

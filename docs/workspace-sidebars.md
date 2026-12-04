@@ -123,4 +123,4 @@ the Task, Pending Confirmations and My Work icons, a Recent row, and a phone bot
 calls frappe's `open()`/`close()`, which `tests/test_frappe_16_50_desk_compat.py` forbids every other
 file from doing; that test names the allowance and its reason. Phones keep frappe's drawer. Per-person
 memory of the fold is `sidebar_memory.js`'s (v1.717.0); the rail is the default once per person per
-browser. The mocks Nik picked from: `claude.ai/artifact/QUt39tdosD4nAyJuogtfbW`.
+browser. The mocks the operations manager picked from: `claude.ai/artifact/QUt39tdosD4nAyJuogtfbW`.

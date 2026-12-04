@@ -3,7 +3,7 @@
 
 """Releasing a rental's security deposit (v1.566.0).
 
-Nik's call, 2026-09-29: **drafts, then a one-click Stripe refund.** The deposit was collected as its
+The operations manager's call, 2026-09-29: **drafts, then a one-click Stripe refund.** The deposit was collected as its
 own line on the balance invoice, posted to a liability account (``rental_sales.draft_invoice``).
 Giving it back is three documents, each posted by a person:
 

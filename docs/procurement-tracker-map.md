@@ -12,7 +12,7 @@ usually the part worth keeping.
 
 ## v1.811.0: where it is now, filters, and the tracker by item
 
-Nik, 2026-11-12: *"it'd be nice to see what's where for items. So enhanced filtering and
+The operations manager, 2026-11-12: *"it'd be nice to see what's where for items. So enhanced filtering and
 formatting of data."* Read this section first; it is the current shape.
 
 | Layer | Where |
@@ -127,7 +127,7 @@ renamed or removed.
 
 ## v1.814.0: what was spent
 
-Nik, 2026-11-12: *"on the procurement tracker, there should be another column for the price of the
+The operations manager, 2026-11-12: *"on the procurement tracker, there should be another column for the price of the
 item we spent."* A reading of it, built and open to correction; read it after the v1.811.0 section.
 
 | Layer | Where |
@@ -185,7 +185,7 @@ item we spent."* A reading of it, built and open to correction; read it after th
 
 ## v1.816.0: saved views, the column picker and filters on columns
 
-Nik, 2026-11-12: *"for the Procurement Tracker, allow users to create special views and columns they
+The operations manager, 2026-11-12: *"for the Procurement Tracker, allow users to create special views and columns they
 see. That would let them create a view for auditing location of bins, or seeing financial information.
 These views should have some default presets, but everyone should be able to make custom views just for
 them and the browser remembers the last used layout. Column picking and filtering should be a thing."*

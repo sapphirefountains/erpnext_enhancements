@@ -5,7 +5,7 @@
 
 Until v1.756.0 the only stored web figures were the nightly snapshot's 30-day totals
 (``Marketing Web Snapshot``), and the GA4 Dashboard page asked Google live on every load for
-the last 30 days, nothing older. Nik, 2026-10-29: "having all these analytics and the history of
+the last 30 days, nothing older. The operations manager, 2026-10-29: "having all these analytics and the history of
 them is great, so let's make sure we are keeping a history". So every day is kept, **forever**
 (nothing here or anywhere prunes these tables), at the finest grain the page or a later report could
 want, because once a source's own window has passed our rows are the only copy:

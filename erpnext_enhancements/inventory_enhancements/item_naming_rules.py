@@ -15,7 +15,7 @@ Nothing here raises, and nothing here decides what a finding *means*. Callers de
 This module is **advisory** by design. It reports; a human acts. The one caller that
 refuses anything is :mod:`item_naming_guard`, and it refuses a *new* Item for exactly the
 two findings :func:`blocking_findings` returns — a code that duplicates an existing one
-after :func:`normalise`, and a name that is just the code (Nik, 2026-09-24,
+after :func:`normalise`, and a name that is just the code (the operations manager, 2026-09-24,
 TASK-2026-02238, POL-0602). Every other finding here stays advice, including the STOPs;
 see :data:`BLOCKING_CODES` for why.
 
@@ -1299,7 +1299,7 @@ def evaluate(
 
 #: The two findings that stop a NEW Item being saved. Every other finding is advice.
 #:
-#: Nik's decision of 2026-09-24 (TASK-2026-02238, POL-0602). The obvious rule — refuse any
+#: the operations manager's decision of 2026-09-24 (TASK-2026-02238, POL-0602). The obvious rule — refuse any
 #: STOP — was considered and rejected, and the reason is in the vocabulary rather than in
 #: the code: the STOP set includes `name_category_unapproved`, and several category words
 #: are still waiting on a ruling (TASK-2026-02215: PLMB, BRUSH, BOTTLE). Blocking the whole
@@ -1495,7 +1495,7 @@ def summarise(rows) -> dict:
 
 #: Items created on or after this date are held to 100% compliance; the whole-catalogue
 #: KPI stays the backlog measure. It is POL-0602's effective date (v1.0, effective
-#: 2026-10-01; Nik's decision of 2026-09-24, TASK-2026-02238). One constant, because two
+#: 2026-10-01; the operations manager's decision of 2026-09-24, TASK-2026-02238). One constant, because two
 #: surfaces that disagree about which items are "new" would report two different figures
 #: for the same week. Compared against ``Item.creation``, which is site-local time.
 NAMING_GO_LIVE: Final[str] = "2026-10-01"

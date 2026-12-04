@@ -75,7 +75,7 @@ def setUpModule() -> None:
 	# only thing needed here, and it must stay the same one the desk softphone registers.
 	telephony = types.ModuleType("erpnext_enhancements.api.telephony")
 	telephony._softphone_identity = lambda email: "erpnext_" + (email or "").replace("@", "_").replace(".", "_")
-	telephony.LEGACY_SOFTPHONE_IDENTITY = "nikolas_erpnext"
+	telephony.LEGACY_SOFTPHONE_IDENTITY = "norman_erpnext"
 	telephony._softphone_users = lambda settings: []
 	sys.modules["erpnext_enhancements.api.telephony"] = telephony
 

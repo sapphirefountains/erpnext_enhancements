@@ -6,7 +6,7 @@ without losing what their descriptions know.
 
 Until ERPNext's sync (C2) took over, the maintenance schedule lived on the shared "Maintenance" Google
 calendar as one hand-made **recurring series per site**, and the series' descriptions hold site
-knowledge nobody wrote down anywhere else: **Google Sites links** and **special instructions**. Nik's
+knowledge nobody wrote down anywhere else: **Google Sites links** and **special instructions**. The operations manager's
 cutover plan (2026-10-12, settled), and the four steps this module provides for it:
 
 1. **Scan** (:func:`scan`, read-only Google). One ``events.list`` pass over the Maintenance calendar with
@@ -32,7 +32,7 @@ cutover plan (2026-10-12, settled), and the four steps this module provides for 
 4. **Undo** (:func:`undo_end`). Every rewrite is logged in **Calendar Cutover Log** with the original
    recurrence; undo puts it back, but only on a series whose rule is still the one we wrote.
 
-Switching the sync on, and deleting the old "ERPNext Tasks/Project/ToDo" calendars, are Nik's own
+Switching the sync on, and deleting the old "ERPNext Tasks/Project/ToDo" calendars, are the operations manager's own
 steps and are not automated here.
 
 RRULE handling (:func:`rewrite_recurrence`): an open rule gets UNTIL appended; an UNTIL already on or

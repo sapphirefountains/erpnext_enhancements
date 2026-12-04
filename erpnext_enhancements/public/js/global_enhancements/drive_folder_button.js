@@ -18,7 +18,7 @@
 (function () {
 	// Toolbar placement per doctype: under View on all three (v1.876.0). Until then Customer
 	// and Opportunity kept it top-level, because a group there would have held only this
-	// button. Nik asked for at most two buttons in a form's page head (2026-12-03), and
+	// button. The operations manager asked for at most two buttons in a form's page head (2026-12-03), and
 	// those two toolbars had four and five. Customer has ERPNext's own View group
 	// (Accounts Receivable, Accounting Ledger); on Opportunity it joins the Estimates entry.
 	// Past two items, form_toolbar.js folds the rest anyway.

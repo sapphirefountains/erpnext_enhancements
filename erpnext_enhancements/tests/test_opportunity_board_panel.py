@@ -48,7 +48,7 @@ PAGE_JS = APP / "crm_enhancements" / "page" / "opportunity_board" / "opportunity
 GUIDED_JS = APP / "enhancements_core" / "page" / "guided_entry" / "guided_entry.js"
 MODULE = "erpnext_enhancements.crm_enhancements.page.opportunity_board.opportunity_board"
 SAVER = "erpnext_enhancements.form_kit.saver"
-USER = "nik@example.com"
+USER = "noah@example.com"
 TODAY = "2026-10-14"
 
 
@@ -107,8 +107,8 @@ out.extras = fk.create_extras(
 	{ custom_opportunity_name: "X", custom_opportunity_summary: "A pond", probability: "100", territory: "West", custom_value_stream: [{ value_stream: "Design" }] },
 	{ probability: 100, custom_opportunity_summary: null }
 );
-out.quick = fk.quick_start(input.new_flow, "nik@example.com", "Needs Analysis");
-out.quick_owner_kept = fk.quick_start(Object.assign({}, input.new_flow, { values: { opportunity_owner: "lisa@example.com" } }), "nik@example.com", "").values.opportunity_owner;
+out.quick = fk.quick_start(input.new_flow, "noah@example.com", "Needs Analysis");
+out.quick_owner_kept = fk.quick_start(Object.assign({}, input.new_flow, { values: { opportunity_owner: "lena@example.com" } }), "noah@example.com", "").values.opportunity_owner;
 out.quick_none = fk.quick_start({ values: {} }, "u", "s");
 out.keys = [
 	fk.panel_key({ kind: "edit", name: "A", step: "x" }),
@@ -204,7 +204,7 @@ const many = { by_name: {} };
 for (let i = 0; i < 150; i++) many.by_name["D" + i] = { name: "D" + i };
 out.clean_cap = kit.clean_picks(many, Object.keys(many.by_name)).length;
 out.bulk_stages = kit.bulk_stages(model).map((s) => s.key);
-out.request = kit.bulk_request(model, ["B", "GONE", "A"], "owner", { owner: "lisa@example.com" });
+out.request = kit.bulk_request(model, ["B", "GONE", "A"], "owner", { owner: "lena@example.com" });
 const big = { by_name: {} };
 for (let i = 0; i < 40; i++) big.by_name["D" + i] = { name: "D" + i, modified: "m" };
 const picks40 = Object.keys(big.by_name);
@@ -245,7 +245,7 @@ def _deal(name, status):
 		"streams": ["Design"],
 		"completeness": None,
 		"owner": USER,
-		"owner_name": "Nik",
+		"owner_name": "Noah",
 		"snoozed_until": None,
 		"snooze_reason": "",
 	}
@@ -381,7 +381,7 @@ class TestThePanelsDecisions(unittest.TestCase):
 		self.assertEqual(q["values"]["opportunity_from"], "Customer", "fixed wins over the default")
 		self.assertEqual(q["values"]["opportunity_owner"], USER, "the person adding, when blank")
 		self.assertEqual(q["carry"], {"status": "Needs Analysis"})
-		self.assertEqual(self.out["quick_owner_kept"], "lisa@example.com", "a default owner is kept")
+		self.assertEqual(self.out["quick_owner_kept"], "lena@example.com", "a default owner is kept")
 		self.assertIsNone(self.out["quick_none"])
 
 	def test_panel_keys(self):
@@ -508,7 +508,7 @@ class TestTheBoardsPartC(unittest.TestCase):
 		req = self.out["request"]
 		self.assertEqual(req["names"], ["B", "A"])
 		self.assertEqual(req["modified"], {"B": "2026-10-13 09:00:00.B", "A": "2026-10-13 09:00:00.A"})
-		self.assertEqual((req["action"], req["values"]), ("owner", {"owner": "lisa@example.com"}))
+		self.assertEqual((req["action"], req["values"]), ("owner", {"owner": "lena@example.com"}))
 		self.assertEqual(req["over"], 0)
 
 	def test_a_stage_move_takes_smaller_batches_and_says_when_a_selection_is_over(self):
@@ -774,7 +774,7 @@ class TestTheBulkEndpoint(unittest.TestCase):
 				"no_write": set(),
 				"not_writable": set(),
 				"deny": set(),
-				"users": {"lisa@example.com": "System User", "portal@example.com": "Website User"},
+				"users": {"lena@example.com": "System User", "portal@example.com": "Website User"},
 				"calls": [],
 				"perm": [],
 				"saves": [],
@@ -792,17 +792,17 @@ class TestTheBulkEndpoint(unittest.TestCase):
 		self.assertFalse(self.mod.bulk_update.whitelisted["allow_guest"])
 		STATE["deny"].add("write")
 		with self.assertRaises(sys.modules["frappe"].PermissionError):
-			self.bulk(["A"], "owner", {"owner": "lisa@example.com"})
+			self.bulk(["A"], "owner", {"owner": "lena@example.com"})
 		self.assertEqual(STATE["saves"], [], "nothing is touched")
 
 	def test_every_deal_takes_the_single_change_path_with_its_own_lock(self):
-		results = self.bulk(["A", "B"], "owner", {"owner": "lisa@example.com"}, {"A": MOD, "B": MOD})
+		results = self.bulk(["A", "B"], "owner", {"owner": "lena@example.com"}, {"A": MOD, "B": MOD})
 		self.assertEqual([r["ok"] for r in results], [1, 1])
 		self.assertEqual(
 			[s[:4] for s in STATE["saves"]],
 			[
-				("save_step", "A", {"opportunity_owner": "lisa@example.com"}, MOD),
-				("save_step", "B", {"opportunity_owner": "lisa@example.com"}, MOD),
+				("save_step", "A", {"opportunity_owner": "lena@example.com"}, MOD),
+				("save_step", "B", {"opportunity_owner": "lena@example.com"}, MOD),
 			],
 		)
 		self.assertIn(("A", "write"), STATE["perm"])
@@ -827,7 +827,7 @@ class TestTheBulkEndpoint(unittest.TestCase):
 		self.assertEqual(STATE["docs"]["A"].values["expected_closing"], "2026-12-15")
 
 	def test_a_change_without_its_lock_is_refused(self):
-		results = self.bulk(["A"], "owner", {"owner": "lisa@example.com"}, {})
+		results = self.bulk(["A"], "owner", {"owner": "lena@example.com"}, {})
 		self.assertEqual(results[0]["ok"], 0)
 		self.assertIn("which version", results[0]["message"])
 
@@ -885,13 +885,13 @@ class TestTheBulkEndpoint(unittest.TestCase):
 		self.assertEqual(STATE["saves"], [], "no save, so no new modified for anyone else")
 
 	def test_a_closed_deal_is_not_changed(self):
-		results = self.bulk(["W"], "owner", {"owner": "lisa@example.com"})
+		results = self.bulk(["W"], "owner", {"owner": "lena@example.com"})
 		self.assertEqual(results[0]["ok"], 0)
 		self.assertIn("closed", results[0]["message"])
 
 	def test_a_field_the_person_cannot_write_is_a_refusal_not_a_success(self):
 		STATE["not_writable"].add("opportunity_owner")
-		results = self.bulk(["A"], "owner", {"owner": "lisa@example.com"})
+		results = self.bulk(["A"], "owner", {"owner": "lena@example.com"})
 		self.assertEqual(results[0]["ok"], 0)
 		self.assertIn("cannot change", results[0]["message"])
 
@@ -906,11 +906,11 @@ class TestTheBulkEndpoint(unittest.TestCase):
 	def test_the_request_shape_is_checked(self):
 		ValidationError = sys.modules["frappe"].ValidationError
 		with self.assertRaises(ValidationError):
-			self.bulk([], "owner", {"owner": "lisa@example.com"})
+			self.bulk([], "owner", {"owner": "lena@example.com"})
 		with self.assertRaises(ValidationError):
 			self.bulk(["A"], "delete", {})
 		with self.assertRaises(ValidationError):
-			self.bulk([f"D{i}" for i in range(self.mod.MAX_BULK + 1)], "owner", {"owner": "lisa@example.com"})
+			self.bulk([f"D{i}" for i in range(self.mod.MAX_BULK + 1)], "owner", {"owner": "lena@example.com"})
 		with self.assertRaises(ValidationError):
 			self.mod.bulk_update("not json", "owner", "{}", "{}")
 
@@ -932,7 +932,7 @@ class TestTheBulkEndpoint(unittest.TestCase):
 
 	def test_get_board_says_what_each_closing_stage_needs(self):
 		closing = [s for s in self.mod._stages() if s["kind"] == "close"]
-		# v1.688.0: Closed Won before On Hold, Lost last (Nik, 2026-10-14).
+		# v1.688.0: Closed Won before On Hold, Lost last (the operations manager, 2026-10-14).
 		self.assertEqual(
 			closing,
 			[

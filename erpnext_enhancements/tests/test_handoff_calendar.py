@@ -1063,12 +1063,12 @@ class TestReviewFixes(unittest.TestCase):
 	def test_the_email_organizer_stays_whoever_first_booked(self):
 		name = _opportunity()
 		_book(name)
-		sys.modules["frappe"].session.user = "nik@example.com"
+		sys.modules["frappe"].session.user = "noah@example.com"
 		STATE["sent"].clear()
 		_book(name, starts_on="2026-09-26 10:00:00")
 		ics = STATE["sent"][0]["attachments"][0]["fcontent"].replace("\r\n ", "")
 		self.assertIn("ORGANIZER:mailto:ae@example.com", ics)
-		self.assertNotIn("nik@example.com", ics.split("ORGANIZER")[1].split("\r\n")[0])
+		self.assertNotIn("noah@example.com", ics.split("ORGANIZER")[1].split("\r\n")[0])
 
 
 class TestFallbackIsNobodysOwn(unittest.TestCase):

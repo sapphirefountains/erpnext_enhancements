@@ -1,7 +1,7 @@
 # Product Fulfillment
 
 Building, testing and shipping product units: the Stillwater E-Stop (PDT-0040) first, then any
-product the Product Configurator makes. A product sale is a Sales Order (Nikolas, 2026-11-18, vault
+product the Product Configurator makes. A product sale is a Sales Order (the operations manager, 2026-11-18, vault
 `decisions/2026-11-18-estop-product-line.md`); this module carries it from the order to a tested,
 serial-numbered unit ready to ship.
 

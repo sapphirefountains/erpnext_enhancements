@@ -2,7 +2,7 @@
 
 The five Contract Template bodies under
 [`erpnext_enhancements/templates/contracts/`](../../erpnext_enhancements/templates/contracts/)
-are **generated** from Brian's agreement .docx suite (Apr 2026 revision) by the
+are **generated** from the account executive's agreement .docx suite (Apr 2026 revision) by the
 two scripts here — never hand-retyped, so the legal text is transferred verbatim.
 
 ## When the source agreements are revised

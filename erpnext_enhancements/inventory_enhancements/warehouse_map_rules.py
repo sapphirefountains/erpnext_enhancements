@@ -3,7 +3,7 @@
 
 """Every judgement the Warehouse Map makes (v1.818.0). No Frappe, no I/O.
 
-Nik, 2026-11-12: "we need a map for the location bins and a way to edit and create the map for
+The operations manager, 2026-11-12: "we need a map for the location bins and a way to edit and create the map for
 our warehouse locations at our office."
 
 A map is one floor or area: a picture of the floor plan with boxes placed over it. A box stands
@@ -1008,7 +1008,7 @@ def auto_walk(shapes):
 	  one, so a big room beside rows of racks does not turn the walk round (review S2).
 	* **A room's box holds what is drawn inside it.** A box whose middle is inside a bigger room box
 	  belongs to the smallest such room: the room is one stop, and the racks inside it are walked as
-	  their own snake right after it, before the walk leaves the room. Nikolas's bays will most
+	  their own snake right after it, before the walk leaves the room. The operations manager's bays will most
 	  likely be drawn inside the Inventory Room's box.
 	"""
 	boxes = _geometry(shapes)

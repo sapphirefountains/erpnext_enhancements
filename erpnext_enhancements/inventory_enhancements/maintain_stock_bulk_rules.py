@@ -3,7 +3,7 @@
 
 """Which existing items get Maintain Stock turned on, in bulk (v1.809.0). No Frappe, no I/O.
 
-Nik, 2026-11-12: "Go in and check every Maintain Stock for every item to Yes or Checked". The
+The operations manager, 2026-11-12: "Go in and check every Maintain Stock for every item to Yes or Checked". The
 decided scope is physical items only, and it is not a migrate patch: a person sees the list, can
 change any line, and then applies it (the *Switch Items to Maintain Stock* page,
 ``maintain_stock_bulk.py``). Each item still goes through the single-item switch and every one of
@@ -36,7 +36,7 @@ ERPNext itself refuses to stock.
    and a switch can't be undone from the form once the item is used.
 5. The Service item group (:data:`SERVICE_GROUPS`).
 6. A group of things bought to be used up, not kept as stock (:data:`CONSUMABLE_GROUPS`:
-   Office). **Decided by Nik on 2026-11-12**: office supplies stay non-stock by default. Any
+   Office). **Decided by the operations manager on 2026-11-12**: office supplies stay non-stock by default. Any
    one of them can still be switched on the page. Emptying that tuple would undo the decision.
 7. A code starting with ``SRV-``, the company's service codes (:data:`SERVICE_CODE_PREFIXES`).
 8. A name that starts with a value stream and a dash, such as ``BUILD - Consulting`` or
@@ -87,7 +87,7 @@ STATUS_REFUSED = "Refused"
 SERVICE_GROUPS = ("Service", "Services")
 
 #: Item groups of things bought to be used, not kept as stock: paper, ink, soap, snacks.
-#: Decided by Nik on 2026-11-12: these stay non-stock by default. ``()`` would let them switch.
+#: Decided by the operations manager on 2026-11-12: these stay non-stock by default. ``()`` would let them switch.
 CONSUMABLE_GROUPS = ("Office",)
 
 #: The group the QuickBooks import filed everything under, products and services alike.

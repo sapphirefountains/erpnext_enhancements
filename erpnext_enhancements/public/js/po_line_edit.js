@@ -4,7 +4,7 @@
  * Targets: the "Purchase Order" doctype form.
  * Loaded via: hooks.py `doctype_js["Purchase Order"]`.
  *
- * ER-2026-1360779 (TASK-2026-03330). Parker could not correct an item's cost or the warehouse it is
+ * ER-2026-1360779 (TASK-2026-03330). The purchasing agent could not correct an item's cost or the warehouse it is
  * going to once the order was submitted. ERPNext's own Update Items changes a rate but never a
  * warehouse, and its button disappears once an order is fully received, which on this site is
  * nearly every submitted order. This button opens one dialog with every line: its rate and its

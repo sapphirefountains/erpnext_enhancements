@@ -15,7 +15,7 @@
 
 ## Context
 
-Nikolas's call, 2026-09-13: *"I'd like to remove the Google Chat integration from this. It's
+The operations manager's call, 2026-09-13: *"I'd like to remove the Google Chat integration from this. It's
 buggy and a troublesome system. I'd like the widget and other chat related functions to not
 have Google Chat anymore but just chatting with Triton."*
 
@@ -44,7 +44,7 @@ Google Chat app on their phones and will keep using it. So the choice was never
 
 That is why this record retires the coworker product too, and not just the transport.
 
-**Chat was never enabled on production.** Confirmed by Nikolas, 2026-09-13, and consistent
+**Chat was never enabled on production.** Confirmed by the operations manager, 2026-09-13, and consistent
 with how it shipped: `enabled = 0`, `dry_run_mode = 1`, `restrict_to_whitelist = 1`,
 `google_sync_enabled = 0`, both relay switches off.
 

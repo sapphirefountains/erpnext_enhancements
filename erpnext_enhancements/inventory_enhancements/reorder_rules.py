@@ -3,7 +3,7 @@
 
 """The Reorder Board's judgements (v1.730.0, ER-2026-1323810). No Frappe, no I/O.
 
-Parker Bailey, approved by Nik 2026-10-22: instead of ERPNext raising a Material Request on its
+The purchasing agent, approved by the operations manager 2026-10-22: instead of ERPNext raising a Material Request on its
 own every night, tell the buyers what fell below its reorder point and let them choose what to
 request, then follow each request through the purchase order to the receipt. Everything the
 board, the daily digest and the Material Request endpoint *decide* is here, so one definition
@@ -14,7 +14,7 @@ serves all three and the tests can hold it without a bench:
   (``add_to_material_request``), which cannot be imported, **as production runs it: ERPNext
   v16.50.0** (``tabInstalled Application``, 2026-10-22). The rule fires when
   ``(reorder_level or reorder_qty) and projected_qty <= reorder_level``, so a level of 0 with a
-  quantity is a real rule ("reorder when out of stock", Parker); and the quantity is the larger of
+  quantity is a real rule ("reorder when out of stock", the purchasing agent); and the quantity is the larger of
   the rule's ``reorder_qty`` and the deficiency ``reorder_level - projected_qty``. The board agrees
   with what auto-indent would have done on this site. NB the ``version-16`` branch has since changed
   the quantity (``reorder_qty += reorder_level - projected_qty`` when ``projected + reorder_qty``

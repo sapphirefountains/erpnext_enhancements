@@ -11,7 +11,7 @@ the approve action, after a second person has approved the post, and never by th
       +------send back-------+
     Draft, Pending Approval, Approved, Scheduled, Publishing --cancel--> Canceled
 
-Roles, decided by Nik on 2026-09-22:
+Roles, decided by the operations manager on 2026-09-22:
 
 * **Marketing Team drafts.** It creates and edits posts, uploads media and submits them for
   approval. It grants nothing outside the Marketing module -- no customers, no invoices, no

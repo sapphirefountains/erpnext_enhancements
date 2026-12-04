@@ -12,7 +12,7 @@ Nothing here is stored on a task or visit: times are computed on read, every tim
 reconciled. :func:`attach` puts a ``timing`` dict on the item (``payload.event_times`` turns it into
 ``dateTime`` start and end) or leaves the item all-day.
 
-Which items are timed (Nik, 2026-10-12):
+Which items are timed (the operations manager, 2026-10-12):
 
 * A **single-day, firm, active** task, visit or projected visit **in the near window** (Calendar Sync
   Settings ``timed_days_ahead``, default 14 days, today included) that is a stop on its timing
@@ -26,7 +26,7 @@ Which items are timed (Nik, 2026-10-12):
   still on that day, so a ✓ added to yesterday's job leaves its slot alone, and the nightly repair
   never prices a route in the past.
 
-**One event per task, shared by its crew; the crew's routes may differ** (a judgement call Nik can
+**One event per task, shared by its crew; the crew's routes may differ** (a judgement call the operations manager can
 revisit). The event is timed from the **lead's** route; with no lead, from the first crew member in
 order; if that person has no route that day (a travel day), from the next one who does. When
 another crew member's slot differs, the description says "(times differ by person)". A leave-by line
