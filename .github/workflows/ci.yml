@@ -2747,6 +2747,18 @@ jobs:
       # originals. Reads files only; no frappe stub.
       - name: Form toolbars show at most two buttons (bench-free, node)
         run: node scripts/test_form_toolbar.mjs
+      # v1.876.5: the Customer form opens clean. customer.js's onload filled the read-only
+      # Projects / Opportunities tables with add_child, which marks the form dirty, so every
+      # account with either opened "Not Saved" and ERPNext's Create > Quotation, Opportunity and
+      # Payment Entry refused it. The lists now draw into two HTML fields. Runs the real
+      # customer.js in a vm over a stub whose add_child / clear_table / set_value / dirty do what
+      # frappe 16.61's do to __unsaved, fires every handler a form opening fires, and fails if the
+      # form ends up dirty or its stored rows change (the old file fails here). Also the lists'
+      # requests, escaping, 20-row limit, failed / no-permission / new-record / not-migrated
+      # states, a late reply after a move to another account, and the fixtures (two HTML fields
+      # shown, the two tables hidden, never deleted). Reads files only.
+      - name: Customer form opens without unsaved changes (bench-free, node)
+        run: node scripts/test_customer_related_lists.mjs
       # v1.830.0: record values in rendered HTML. The boot JSON of the kiosk, wall display,
       # itinerary and training preview goes through one script-safe encoder; the rentals page
       # escapes every record value (the real template body is rendered); the child-task tree
