@@ -40,8 +40,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     theme's focus blue is 2.4:1 on it.
 - **`scripts/test_form_band.mjs`**, in CI as "Form head band and the estimating screens' design
   (node)":
-  - It runs the three real form scripts over a deep-frozen doc and records every write that dirties a
-    form. Planting a `frm.dirty()` in the bundle fails five checks.
+  - It runs the three real form scripts, with the real editors, the way frappe runs a doctype_js. That is
+    sloppy mode, where a write to a frozen object is dropped without a word, so the doc is a recording
+    proxy: every set, define and delete at any depth counts as a write, as do `frm.dirty`, `set_value`,
+    `add_child` and `clear_table`. A canary check proves a sloppy-mode `frm.doc.__unsaved = 1` is caught.
+    Planting a `frm.dirty()` in the band, or a write to `frm.doc` in a form script's `refresh`, fails the
+    build.
+  - It runs the real Pay Application editor through a bad retainage override and its correction (below).
+  - It escapes a hostile record name and link value in the eyebrow, the title and a fact's `href`.
+  - The editors run on a small DOM stub that parses the markup they write (no jsdom, as in the other node
+    suites), so their selectors are evaluated for real.
   - It holds each `REQUIRED_BAND_LEVEL` equal to the bundle's `VERSION`.
   - It holds the three stylesheets to `--sf-*` tokens only: no literal color, shadow, Desk variable or
     non-token radius.
@@ -69,6 +77,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The stylesheet probe in `estimate.js` and `pay_application.js` now also requires sf_kit's sheet. The
     Schedule of Values reconciliation dropped its Bootstrap table and its `text-danger` / `text-success`
     colors for the estimating card.
+  - REMOVE LINE is a danger fill under its own label color, edged in `--sf-chip-edge-danger` like a
+    danger chip, so it never looks like + ADD LINE. (Main drew it in red text, which the tokens rule out on
+    a dark card.)
+  - **Both editors decide "is the editor drawn?" by its lines card**, `.sf-pay .lines-card` and
+    `.sf-est .lines-card`, not by the wrapper class. The Pay Application's "retainage override is not a
+    percent" notice is drawn inside an `.sf-est` wrapper so it takes the design system's banner. In this
+    change's first cut it also carried `.sf-pay`, which `numbers()` read as a drawn editor. A corrected
+    override then updated an editor that was not there, and the notice stayed until a save or a reload. It
+    was caught in review before any release; the test above holds it.
 
 ### Notes
 - **An audit of which other screens should carry the band** is in the pull request and on the

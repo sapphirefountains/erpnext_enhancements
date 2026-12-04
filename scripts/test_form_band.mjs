@@ -9,11 +9,14 @@
  *      facts and their links, the pillar of the stripe, and escaping.
  *   2. sf_form_band.bundle.js, the Desk half, over a stub DOM and a stub frappe: it draws into the first
  *      child of .form-layout, reuses its slot, follows a typed change through frappe.model.on, and never
- *      writes to the record. The doc is deep-frozen (the bundle is an ES module, so strict: a write throws)
- *      and compared before and after.
- *   3. The three real form scripts run the way frappe 16.61 runs a doctype_js (one function scope over the
- *      Desk's globals), with their onload and refresh fired: the band is drawn and the form is never dirty.
- *      The writes that make a form "Not Saved" (set_value, add_child, clear_table, dirty) are recorded.
+ *      writes to the record. The doc is a recording proxy (every set, define and delete at any depth is a
+ *      write) and is compared before and after.
+ *   3. The three real form scripts, with the real editors, run the way frappe 16.61 runs a doctype_js (one
+ *      sloppy-mode function scope over the Desk's globals, which is why the doc records writes rather than
+ *      being frozen), with their onload and refresh fired: the band is drawn and the form is never dirty.
+ *      The writes that make a form "Not Saved" (set_value, add_child, clear_table, dirty) are recorded too.
+ *      The real Pay Application editor is also run through a bad retainage override and its correction.
+ *      The DOM is a small stub that parses the markup written into it (below), so selectors run for real.
  *   4. Every REQUIRED_BAND_LEVEL equals the bundle's VERSION (a tab open across a deploy, CLAUDE.md).
  *   5. The three stylesheets: --sf-* tokens only, no literal color, no shadow, structure square, the
  *      sentinels the form scripts probe, and the phone rules the editor already had (container queries at
@@ -52,57 +55,194 @@ const settle = async () => {
 };
 
 // ------------------------------------------------------------------------------------------ stub DOM
-// Just what the bundle and the form scripts' stylesheet probes touch.
-class El {
-	constructor(tag) {
-		this.tagName = String(tag || "div").toUpperCase();
-		this.children = [];
+// A small DOM that really parses the markup written into it, so the band, the stylesheet probes and the
+// real editors all run on one tree: querySelector/All, matches and closest over compound selectors
+// (tag, .class, [attr], [attr="value"]) joined by the descendant combinator, which is every selector
+// the band and the two editors use. Repo convention: plain node, no jsdom.
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const decode = (s) =>
+	String(s).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) =>
+		e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENTITIES[e.toLowerCase()] ?? m
+	);
+
+class Text {
+	constructor(data) {
+		this.nodeType = 3;
+		this.data = data;
 		this.parent = null;
-		this.className = "";
+	}
+	get textContent() {
+		return this.data;
+	}
+	remove() {
+		if (!this.parent) return;
+		this.parent.childNodes = this.parent.childNodes.filter((c) => c !== this);
+		this.parent = null;
+	}
+}
+
+function matches_compound(el, compound) {
+	const m = /^([a-zA-Z][\w-]*|\*)?((?:\.[\w-]+|\[[^\]]+\])*)$/.exec(compound);
+	if (!m) throw new Error(`stub DOM: unsupported selector "${compound}"`);
+	if (m[1] && m[1] !== "*" && el.tagName !== m[1].toUpperCase()) return false;
+	for (const part of m[2].match(/\.[\w-]+|\[[^\]]+\]/g) || []) {
+		if (part[0] === ".") {
+			if (!el.classList.contains(part.slice(1))) return false;
+			continue;
+		}
+		const a = /^\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]$/.exec(part);
+		if (!a) throw new Error(`stub DOM: unsupported selector "${part}"`);
+		if (!(a[1] in el.attrs)) return false;
+		const want = a[2] ?? a[3] ?? a[4];
+		if (want !== undefined && el.attrs[a[1]] !== want.replace(/\\(.)/g, "$1")) return false;
+	}
+	return true;
+}
+function matches_chain(el, parts) {
+	if (!matches_compound(el, parts[parts.length - 1])) return false;
+	let i = parts.length - 2;
+	for (let n = el.parent; i >= 0 && n && n.nodeType === 1; n = n.parent) if (matches_compound(n, parts[i])) i -= 1;
+	return i < 0;
+}
+
+class El {
+	constructor(tag, attrs = {}) {
+		this.nodeType = 1;
+		this.tagName = String(tag || "div").toUpperCase();
+		this.attrs = { ...attrs };
+		this.childNodes = [];
+		this.parent = null;
 		this.style = {};
 		this._html = "";
 		this.html_writes = 0;
 	}
+	get className() {
+		return this.attrs.class || "";
+	}
+	set className(v) {
+		this.attrs.class = String(v);
+	}
 	get classList() {
-		return { contains: (c) => this.className.split(/\s+/).includes(c) };
+		const list = () => this.className.split(/\s+/).filter(Boolean);
+		const toggle = (c, on) => {
+			const l = list();
+			const want = on === undefined ? !l.includes(c) : !!on;
+			this.attrs.class = (want ? [...new Set([...l, c])] : l.filter((x) => x !== c)).join(" ");
+			return want;
+		};
+		return { contains: (c) => list().includes(c), toggle, add: (c) => toggle(c, true), remove: (c) => toggle(c, false) };
+	}
+	get dataset() {
+		const out = {};
+		for (const [k, v] of Object.entries(this.attrs)) {
+			if (k.startsWith("data-")) out[k.slice(5).replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v;
+		}
+		return out;
+	}
+	get hidden() {
+		return "hidden" in this.attrs;
+	}
+	set hidden(v) {
+		if (v) this.attrs.hidden = "";
+		else delete this.attrs.hidden;
+	}
+	get value() {
+		return this.attrs.value ?? "";
+	}
+	set value(v) {
+		this.attrs.value = String(v);
+	}
+	getAttribute(n) {
+		return n in this.attrs ? this.attrs[n] : null;
+	}
+	setAttribute(n, v) {
+		this.attrs[n] = String(v);
+	}
+	get children() {
+		return this.childNodes.filter((n) => n.nodeType === 1);
 	}
 	get firstElementChild() {
 		return this.children[0] || null;
 	}
 	get firstChild() {
-		return this.children[0] || null;
+		return this.childNodes[0] || null;
 	}
-	appendChild(el) {
-		el.remove();
-		this.children.push(el);
-		el.parent = this;
-		return el;
+	appendChild(node) {
+		node.remove();
+		this.childNodes.push(node);
+		node.parent = this;
+		return node;
 	}
-	prepend(el) {
-		el.remove();
-		this.children.unshift(el);
-		el.parent = this;
+	prepend(node) {
+		node.remove();
+		this.childNodes.unshift(node);
+		node.parent = this;
 	}
 	remove() {
 		if (!this.parent) return;
-		this.parent.children = this.parent.children.filter((c) => c !== this);
+		this.parent.childNodes = this.parent.childNodes.filter((c) => c !== this);
 		this.parent = null;
 	}
-	set innerHTML(value) {
-		this._html = String(value);
+	get textContent() {
+		return this.childNodes.map((n) => n.textContent).join("");
+	}
+	set textContent(v) {
+		this.childNodes = [];
+		this.appendChild(new Text(String(v)));
+	}
+	// The getter returns the markup last written, which is what the band assertions read.
+	set innerHTML(html) {
+		this._html = String(html);
 		this.html_writes += 1;
-		this.children = [];
-		// The editors' stylesheet probe writes one sf-btn and reads it back.
-		const m = /^<button type="button" class="([^"]+)"><\/button>$/.exec(this._html);
-		if (m) {
-			const b = new El("button");
-			b.className = m[1];
-			this.appendChild(b);
+		this.childNodes = [];
+		const re =
+			/<!--[\s\S]*?-->|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s=>/"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(\/?)>|([^<]+)|</g;
+		let cur = this;
+		for (const m of this._html.matchAll(re)) {
+			if (m[1]) {
+				let n = cur;
+				while (n !== this && n.tagName !== m[1].toUpperCase()) n = n.parent;
+				if (n !== this) cur = n.parent;
+			} else if (m[2]) {
+				const attrs = {};
+				for (const a of m[3].matchAll(/([^\s=>/"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) {
+					attrs[a[1].toLowerCase()] = decode(a[2] ?? a[3] ?? a[4] ?? "");
+				}
+				const el = cur.appendChild(new El(m[2], attrs));
+				if (!m[4] && !VOID.has(m[2].toLowerCase())) cur = el;
+			} else if (m[5] !== undefined || m[0] === "<") {
+				cur.appendChild(new Text(decode(m[5] ?? "<")));
+			}
 		}
 	}
 	get innerHTML() {
 		return this._html;
 	}
+	matches(selector) {
+		return selector.split(",").some((s) => matches_chain(this, s.trim().split(/\s+/)));
+	}
+	closest(selector) {
+		for (let n = this; n && n.nodeType === 1; n = n.parent) if (n.matches(selector)) return n;
+		return null;
+	}
+	querySelectorAll(selector) {
+		const out = [];
+		const walk = (n) => {
+			for (const c of n.children) {
+				if (c.matches(selector)) out.push(c);
+				walk(c);
+			}
+		};
+		walk(this);
+		return out;
+	}
+	querySelector(selector) {
+		return this.querySelectorAll(selector)[0] || null;
+	}
+	addEventListener() {}
+	removeEventListener() {}
+	focus() {}
 }
 
 // Which stylesheets "loaded": the probes read these through getComputedStyle.
@@ -121,18 +261,43 @@ function computed(el) {
 	};
 }
 
-const deep_freeze = (o) => {
-	if (o && typeof o === "object" && !Object.isFrozen(o)) {
-		Object.freeze(o);
-		Object.values(o).forEach(deep_freeze);
-	}
-	return o;
-};
-
 // ------------------------------------------------------------------------------------------ globals
 const model_handlers = [];
 const writes = [];
+
+// A doc that records every write instead of making it. Freezing is not enough: frappe runs a doctype_js
+// through new Function (script_manager.js), in sloppy mode, where a write to a frozen object is dropped
+// without a word, so `frm.doc.__unsaved = 1` in a form script passed a frozen-doc check. Every set,
+// define and delete, at any depth (child rows too), lands in `writes` as "doc.<path>", and the doc
+// itself never changes, so a before/after comparison still holds.
+const watched_proxies = new WeakMap();
+function watched(target, where = "doc") {
+	if (!target || typeof target !== "object") return target;
+	if (watched_proxies.has(target)) return watched_proxies.get(target);
+	const proxy = new Proxy(target, {
+		get(t, k, r) {
+			const v = Reflect.get(t, k, r);
+			return typeof k === "symbol" ? v : watched(v, `${where}.${String(k)}`);
+		},
+		set(t, k) {
+			writes.push(`${where}.${String(k)}`);
+			return true;
+		},
+		defineProperty(t, k) {
+			writes.push(`${where}.${String(k)}`);
+			return true;
+		},
+		deleteProperty(t, k) {
+			writes.push(`delete ${where}.${String(k)}`);
+			return true;
+		},
+	});
+	watched_proxies.set(target, proxy);
+	return proxy;
+}
+
 globalThis.window = globalThis;
+globalThis.CSS = { escape: (s) => String(s).replace(/["\\]/g, "\\$&") };
 globalThis.document = { createElement: (t) => new El(t), body: new El("body") };
 globalThis.getComputedStyle = computed;
 globalThis.__ = (text, args) => String(text).replace(/\{(\d+)\}/g, (m, i) => (args && args[i] != null ? args[i] : m));
@@ -158,8 +323,12 @@ globalThis.frappe = {
 
 const band = await import(pathToFileURL(path.join(APP, "public/js/form_kit/form_band.js")).href);
 await import(pathToFileURL(path.join(APP, "public/js/sf_form_band.bundle.js")).href);
+await import(pathToFileURL(path.join(APP, "public/js/estimate_editor.bundle.js")).href);
+await import(pathToFileURL(path.join(APP, "public/js/pay_app_editor.bundle.js")).href);
 const sf_kit = await import(pathToFileURL(path.join(APP, "public/js/sf_kit/index.js")).href);
 const live = globalThis.sf_form_band;
+// The real editors, as the bundles install them; the form scripts mount these unless a test swaps one.
+const REAL_EDITORS = { sf_estimate_editor: globalThis.sf_estimate_editor, sf_pay_app_editor: globalThis.sf_pay_app_editor };
 
 const fmt = (v, kind) => (kind === "Date" ? `D(${v})` : kind === "Currency" ? `C(${v})` : v);
 
@@ -171,14 +340,21 @@ function make_frm(doctype, doc, opts = {}) {
 	layout.appendChild(page);
 	const field = () => {
 		const el = new El("div");
-		return { el, $wrapper: { html: (h) => (el.innerHTML = h), get: () => el, empty: () => (el.innerHTML = "") } };
+		const $wrapper = {
+			html: (h) => ((el.innerHTML = h), $wrapper),
+			get: () => el,
+			empty: () => (el.innerHTML = ""),
+			find: (sel) => ({ length: el.querySelectorAll(sel).length }),
+		};
+		return { el, $wrapper };
 	};
+	const plain = JSON.parse(JSON.stringify(doc));
 	const frm = {
 		doctype,
-		doc: deep_freeze(JSON.parse(JSON.stringify(doc))),
+		doc: opts.mutable ? plain : watched(plain),
 		layout: { wrapper: { get: () => layout } },
 		fields_dict: { lines_editor: field(), reconcile_html: field() },
-		perm: [{ write: 1, submit: 1 }],
+		perm: [{ read: 1, write: 1, submit: 1 }, { read: 1, write: 1 }],
 		is_new: () => !!opts.is_new,
 		is_dirty: () => false,
 		dirty: () => writes.push("dirty"),
@@ -342,6 +518,31 @@ await check("the band's markup escapes everything and draws the status as sf_kit
 	assert.match(band.band_html({ pillar: '"><script>' }), /sf-form-band-stripe--neutral/);
 });
 
+await check("a hostile record name or link value never escapes its text or its attribute", () => {
+	const evil = `EST-"><img src=x onerror=alert(1)>`;
+	const hostile = { ...ESTIMATE, name: evil, title: "", customer: `Acme" onmouseover="alert(1)` };
+	const html = band.band_html(band.band_model("Estimate", hostile, { format: fmt }));
+	// no raw tag, and no quote that closes an attribute (escaped text may still read "onerror=")
+	assert.ok(!/<img|" onmouseover=/.test(html), html);
+	// the name in the eyebrow and, with no title, as the title: escaped text
+	assert.ok(html.includes(`Estimate · EST-&quot;&gt;&lt;img src=x onerror=alert(1)&gt;</div>`), "the eyebrow");
+	assert.ok(html.includes(`<h2 class="sf-form-band-title">EST-&quot;&gt;&lt;img src=x onerror=alert(1)&gt;</h2>`), "the title");
+	// the link: percent-encoded into the path, its text escaped
+	assert.ok(html.includes(`href="/desk/customer/Acme%22%20onmouseover%3D%22alert(1)">Acme&quot; onmouseover=&quot;alert(1)</a>`));
+	// band_html is the escaping layer whatever built the model: a raw href with a quote, and every text
+	const raw = band.band_html({
+		eyebrow: "<b>eye</b>",
+		title: "<i>t</i>",
+		status: { label: "<s>", value: "<u>v</u>", tone: "good" },
+		facts: [
+			{ label: "<k>", value: "<v>", href: `/x" onclick="alert(1)` },
+			{ label: "k2", value: "<plain>" },
+		],
+	});
+	assert.ok(!/<(b|i|s|u|k|v|plain)>|" onclick=/.test(raw), raw);
+	assert.ok(raw.includes(`href="/x&quot; onclick=&quot;alert(1)"`), "a quote in an href stays inside it");
+});
+
 await check("band_fields names every field a band reads", () => {
 	for (const [dt, config] of Object.entries(band.FORM_BANDS)) {
 		const fields = band.band_fields(dt);
@@ -407,8 +608,8 @@ await check("a typed change to a field the band shows redraws it once; other fie
 	assert.equal(hooks[0].field, "*");
 	const el = band_el(layout);
 	const writes_before = el.html_writes;
-	// frappe sets the value on the doc, then triggers (model.js); the doc here is a fresh frozen copy
-	frm.doc = deep_freeze({ ...frm.doc, application_no: 2, status: "To Review" });
+	// frappe sets the value on the doc, then triggers (model.js); the doc here is a fresh watched copy
+	frm.doc = watched({ ...JSON.parse(JSON.stringify(frm.doc)), application_no: 2, status: "To Review" });
 	hooks[0].fn("application_no", 2, frm.doc);
 	hooks[0].fn("status", "To Review", frm.doc);
 	await settle();
@@ -423,42 +624,99 @@ await check("a typed change to a field the band shows redraws it once; other fie
 });
 
 // ------------------------------------------------------------------------------------------ 3. form scripts
-// frappe 16.61 runs a doctype_js inside new Function (script_manager.js), over the Desk's globals.
-function run_form_script(rel, doctype, editor) {
+// frappe 16.61 runs a doctype_js inside new Function (script_manager.js), over the Desk's globals, in
+// sloppy mode; the watched doc (above) is what catches a direct write there. The editors are the real
+// bundles unless a test passes a stand-in.
+function run_form_script(rel, doctype, editor = null) {
 	const handlers = {};
 	frappe.ui.form.on = (dt, map) => {
 		if (dt !== doctype || typeof map !== "object") return;
 		for (const [k, fn] of Object.entries(map)) (handlers[k] = handlers[k] || []).push(fn);
 	};
-	globalThis.sf_estimate_editor = editor;
-	globalThis.sf_pay_app_editor = editor;
+	globalThis.sf_estimate_editor = editor || REAL_EDITORS.sf_estimate_editor;
+	globalThis.sf_pay_app_editor = editor || REAL_EDITORS.sf_pay_app_editor;
 	globalThis.sf_kit = { chip: sf_kit.chip, esc: sf_kit.esc };
 	new Function(read(rel))();
 	return handlers;
 }
 const fake_editor = { version: 99, mount: () => {}, copy_rates: () => {}, refresh: () => {}, redraw: () => {}, numbers: () => {} };
 
-for (const [rel, doctype, doc] of [
-	["estimating/doctype/estimate/estimate.js", "Estimate", ESTIMATE],
+await check("the watched doc catches a form script writing to the record, even in sloppy mode", () => {
+	writes.length = 0;
+	const { frm } = make_frm("Estimate", { ...ESTIMATE, lines: [{ name: "L1", qty: 1 }] });
+	const before = JSON.stringify(frm.doc);
+	// the writes a careless refresh could make, run the way frappe runs a form script
+	new Function("frm", "frm.doc.__unsaved = 1; frm.doc.title = 'x'; frm.doc.lines[0].qty = 2; delete frm.doc.status;")(frm);
+	assert.deepEqual(writes, ["doc.__unsaved", "doc.title", "doc.lines.0.qty", "delete doc.status"]);
+	assert.equal(JSON.stringify(frm.doc), before, "and the doc itself is unchanged");
+	writes.length = 0;
+});
+
+const BILLING = JSON.stringify({ billing_mode: "Progress", retainage_applies: 1, retainage_pct: 10, stored_retainage_pct: 10, stored_materials: 0, steps: [] });
+const pay_line = (key, scheduled, previous, pct, extra = {}) => ({
+	name: `row-${key}`,
+	line_key: key,
+	item_no: key,
+	phase_number: 1,
+	description: `Line ${key}`,
+	scheduled_value: scheduled,
+	from_previous: previous,
+	retainage_previous: previous / 10,
+	this_period_pct: pct,
+	...extra,
+});
+const OPEN_DOCS = [
+	[
+		"estimating/doctype/estimate/estimate.js",
+		"Estimate",
+		{
+			...ESTIMATE,
+			status: "Draft",
+			docstatus: 0,
+			rate_card: "Standard",
+			labor_rate: 85,
+			markup_material: 25,
+			fee_pct: 8,
+			phases: [{ name: "ph1", phase_number: 1, label: "Design" }, { name: "ph2", phase_number: 2, label: "Equipment" }],
+			lines: [
+				{ name: "l1", idx: 1, phase_number: 1, description: "Design", cost_type: "Labor", cost_code: "01 30 00", qty: 40, uom: "hr", unit_cost: 85 },
+				{ name: "l2", idx: 2, phase_number: 2, description: "Lights", cost_type: "Material", cost_code: "", qty: 12, uom: "ea", unit_cost: 0, sheet_price: 320 },
+			],
+		},
+		".sf-est .lines-card .row[data-row]",
+	],
 	[
 		"estimating/doctype/schedule_of_values/schedule_of_values.js",
 		"Schedule of Values",
 		{ name: "SOV-26-0001", title: "Salt Air", status: "Draft", contract_sum: 1000, lines: [{ scheduled_value: 400 }] },
+		null,
 	],
 	[
 		"estimating/doctype/pay_application/pay_application.js",
 		"Pay Application",
-		{ name: "PAY-26-0002", application_no: 2, status: "Draft", docstatus: 0, project: "PRJ-00001" },
+		{
+			name: "PAY-26-0002",
+			application_no: 2,
+			status: "Draft",
+			docstatus: 0,
+			project: "PRJ-00001",
+			application_type: "Progress",
+			billing_context: BILLING,
+			lines: [pay_line("k1", 1000, 500, 20), pay_line("k2", 600, 540, 20)],
+		},
+		".sf-pay .lines-card .row[data-key]",
 	],
-]) {
-	await check(`${doctype}: opening the form draws the band and leaves the form clean`, async () => {
+];
+
+for (const [rel, doctype, doc, editor_rows] of OPEN_DOCS) {
+	await check(`${doctype}: opening the form, real editor included, draws the band and leaves the form clean`, async () => {
 		writes.length = 0;
 		const required = [];
 		frappe.require = (items, cb) => {
 			required.push(...items);
 			cb();
 		};
-		const handlers = run_form_script(rel, doctype, fake_editor);
+		const handlers = run_form_script(rel, doctype);
 		const { frm, layout } = make_frm(doctype, doc);
 		const before = JSON.stringify(frm.doc);
 		for (const event of ["setup", "onload", "refresh", "onload_post_render"]) {
@@ -467,6 +725,10 @@ for (const [rel, doctype, doc] of [
 		await settle();
 		const el = band_el(layout);
 		assert.ok(el && el.innerHTML.includes(doc.name), "the band is drawn");
+		if (editor_rows) {
+			const rows = frm.fields_dict.lines_editor.el.querySelectorAll(editor_rows);
+			assert.equal(rows.length, doc.lines.length, "the real editor drew every line");
+		}
 		assert.equal(JSON.stringify(frm.doc), before, "the record is untouched");
 		assert.deepEqual(writes, [], "nothing that marks a form Not Saved");
 		assert.equal(frm.doc.__unsaved, undefined);
@@ -476,6 +738,53 @@ for (const [rel, doctype, doc] of [
 		assert.ok(!required.some((a) => a.startsWith("/assets")), "bundles, never raw /assets paths");
 	});
 }
+
+await check("Pay Application: a bad retainage override shows the notice, and correcting it brings the editor back", () => {
+	// The real editor, as the table view drives it: frappe sets the value, then the form script calls
+	// numbers(). v1.879.0's first cut wrapped the notice in .sf-pay, which numbers() took for a drawn
+	// editor, so the notice stayed until a save or a reload.
+	const ed = REAL_EDITORS.sf_pay_app_editor;
+	const { frm } = make_frm(
+		"Pay Application",
+		{
+			name: "PAY-26-0004",
+			docstatus: 0,
+			status: "Draft",
+			application_type: "Progress",
+			billing_context: BILLING,
+			work_retainage_override: "ten",
+			lines: [pay_line("k1", 1000, 500, 20), pay_line("k2", 600, 540, 20)],
+		},
+		{ mutable: true }
+	);
+	const root = frm.fields_dict.lines_editor.el;
+	ed.draw(frm);
+	assert.match(root.querySelector(".banner.warn").textContent, /not a percent/);
+	assert.equal(root.querySelector(".lines-card"), null, "the notice, not the editor");
+	assert.ok(!/class="alert/.test(root.innerHTML), "the design system's banner, not Bootstrap's alert");
+
+	frm.doc.work_retainage_override = "10";
+	ed.numbers(frm);
+	const card = root.querySelector(".sf-pay .lines-card");
+	assert.ok(card, "the editor is back after the correction");
+	assert.equal(root.querySelectorAll(".row[data-key]").length, 2);
+	assert.ok(!/not a percent/.test(root.textContent), "and the notice is gone");
+
+	// once drawn, a typed percent updates in place: same card, new amount, and the "past its scheduled
+	// value" mark and banner follow (540 + 20% of 600 = 660 > 600)
+	frm.doc.lines[0].this_period_pct = 50;
+	ed.numbers(frm);
+	assert.equal(root.querySelector(".sf-pay .lines-card"), card, "updated in place, not redrawn");
+	assert.match(root.querySelector('.row[data-key="k1"] [data-v="amt"]').textContent, /500\.00/);
+	assert.ok(root.querySelector('.row[data-key="k2"]').classList.contains("over"));
+	assert.ok(!root.querySelector(".lines-card [data-over]").hidden, "the over-billing banner shows");
+
+	// and a bad override typed again goes back to the notice
+	frm.doc.work_retainage_override = "ten";
+	ed.numbers(frm);
+	assert.equal(root.querySelector(".lines-card"), null);
+	assert.match(root.textContent, /not a percent/);
+});
 
 await check("Schedule of Values: the reconciliation is the estimating card, the difference sf_kit's chip", async () => {
 	frappe.require = (items, cb) => cb();
@@ -591,6 +900,7 @@ await check("the editors' markup is sf_kit's: buttons, cards and status chips, n
 	const ed = read("public/js/estimating/editor.js");
 	assert.ok(ed.includes('import { chip } from "../sf_kit/chip.js";'));
 	assert.equal((ed.match(/sf-btn--primary/g) || []).length, 1, "one primary button on the estimate");
+	assert.match(ed, /class="sf-btn est-sm est-danger" data-act="delete"[^>]*>REMOVE LINE</, "REMOVE LINE looks destructive, not like + ADD LINE");
 });
 
 // ------------------------------------------------------------------------------------------ 6. themes
@@ -704,6 +1014,8 @@ await check("the editors' text, fields and status marks clear their contrast in 
 		assert.ok(ratio(hex("--sf-field-border", theme), field) >= 3, `${theme_name}: a field's edge`);
 		assert.ok(ratio(hex("--sf-danger", theme), field) >= 3, `${theme_name}: a missing cost's edge`);
 		assert.ok(ratio(hex("--sf-on-primary", theme), hex("--sf-primary", theme)) >= 4.5, `${theme_name}: the primary button`);
+		// REMOVE LINE: its label on the danger fill (its boundary is the danger mark checked above)
+		assert.ok(ratio(hex("--sf-on-danger", theme), hex("--sf-danger", theme)) >= 4.5, `${theme_name}: the REMOVE LINE label`);
 	}
 });
 

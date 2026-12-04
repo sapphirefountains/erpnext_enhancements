@@ -16,7 +16,7 @@
  *   - It never touches the record. Writing to frm.doc on load (frm.set_value, frm.add_child,
  *     frm.clear_table) marks a form "Not Saved", and then ERPNext's Create menu refuses with "You have
  *     unsaved changes in this form" (v1.876.5, the Customer form). The band reads frm.doc and writes
- *     only the element it owns. scripts/test_form_band.mjs runs it over a frozen doc to prove it.
+ *     only the element it owns. scripts/test_form_band.mjs runs it over a doc that records every write.
  *   - It follows what is typed, saved or not, without a form handler per field: one
  *     frappe.model.on(doctype, "*") per DocType (frappe v16.61 model.js trigger runs it after the value
  *     is set), filtered to the fields the band reads, coalesced to one redraw per tick.

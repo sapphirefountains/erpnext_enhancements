@@ -10,7 +10,7 @@
  * The form above it carries the navy head band (sf_form_band.bundle.css).
  *
  * Phones (the operations manager, 2026-11-06: every screen fully usable on a phone): below 820px of the
- * lines column the grid turns into labelled cards, and below 720px of the editor's own width the side panel
+ * lines column the grid turns into labeled cards, and below 720px of the editor's own width the side panel
  * stacks and the action bar's buttons share the row. Both are container queries, not the window. Inputs are
  * 16px everywhere (smaller makes iOS zoom), and every target under the container query is at least 40px.
  */
@@ -46,6 +46,14 @@
 /* Buttons are sf_kit's; these two sizes fit them into a toolbar and a grid row. */
 .sf-est .sf-btn.est-sm { min-height: 40px; padding: 0 var(--sf-space-15); font-size: var(--sf-text-sm); }
 .sf-est .sf-btn.est-xs { min-height: 32px; padding: 0 var(--sf-space-5); font-size: var(--sf-text-xs); }
+/* REMOVE LINE is destructive, so it must never look like + ADD LINE. A danger fill under its own label
+   color, edged in --sf-chip-edge-danger: the red fill is 2.8:1 on a dark-theme card, so the edge (off-white
+   in dark) carries the boundary, the same rule as a danger chip. Never red text on the card. Class plus
+   pseudo-class so sf_kit's .sf-btn:hover (0,2,0) cannot turn the label to --sf-text. */
+.sf-est .sf-btn.est-danger,
+.sf-est .sf-btn.est-danger:hover,
+.sf-est .sf-btn.est-danger:focus { border-color: var(--sf-chip-edge-danger); background: var(--sf-danger); color: var(--sf-on-danger); }
+.sf-est .sf-btn.est-danger:not(:disabled):hover { filter: brightness(0.9); }
 
 /* A notice: a change of ground and a hairline, with a bar at its start. A warning's bar is the warn fill
    and its edge the warn chip's (navy in light, where the yellow is 1.6:1 on the page; yellow in dark). */

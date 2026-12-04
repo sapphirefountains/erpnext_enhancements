@@ -210,7 +210,7 @@ export function draw(frm) {
 	const priced = compute(frm);
 	if (!priced) {
 		field.$wrapper.html(
-			`<div class="sf-est sf-pay"><div class="banner warn">${esc(__("A retainage override is not a percent. Correct it in the table below."))}</div></div>`
+			`<div class="sf-est"><div class="banner warn">${esc(__("A retainage override is not a percent. Correct it in the table below."))}</div></div>`
 		);
 		return;
 	}
@@ -279,7 +279,9 @@ export function numbers(frm) {
 	const root = field.$wrapper.get(0);
 	const lines = frm.doc.lines || [];
 	const priced = compute(frm);
-	if (!priced || !root.querySelector(".sf-pay")) {
+	// Redraw unless the editor itself is on screen: its lines card, not the .sf-est wrapper, which the
+	// "not a percent" notice and the "save to bring in" note also draw.
+	if (!priced || !root.querySelector(".sf-pay .lines-card")) {
 		draw(frm);
 		return;
 	}

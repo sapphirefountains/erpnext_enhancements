@@ -258,7 +258,7 @@ function lineRow(frm, line, result, cost) {
 			<label class="chk"><input type="checkbox" data-key="${k("by_others")}" data-field="by_others"${
 				byOthers ? " checked" : ""
 			}${dis}><span>By others (not billed)</span></label>
-			${ro ? "" : `<button type="button" class="sf-btn sf-btn--secondary est-sm" data-act="delete" data-row="${esc(line.name)}">REMOVE LINE</button>`}
+			${ro ? "" : `<button type="button" class="sf-btn est-sm est-danger" data-act="delete" data-row="${esc(line.name)}">REMOVE LINE</button>`}
 		</div>`
 		: "";
 
@@ -836,7 +836,7 @@ export async function mount(frm) {
 
 /** Refresh only the numbers (a rate changed in the Rates section, a row edited in the table view). */
 export function refresh(frm) {
-	if (frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper.find(".sf-est").length) numbers(frm);
+	if (frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper.find(".sf-est .lines-card").length) numbers(frm);
 	else draw(frm);
 }
 

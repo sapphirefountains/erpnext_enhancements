@@ -629,8 +629,9 @@ in:
 - **It never touches the record.** A form script that writes to `frm.doc` on load marks the form
   "Not Saved", and ERPNext's Create menu then refuses with "You have unsaved changes in this
   form". The band reads `frm.doc` and writes only its own element. The test runs the three real
-  form scripts over a deep-frozen doc and records every `set_value`, `add_child`, `clear_table`
-  and `dirty`.
+  form scripts, with the real editors, over a doc that records every write at any depth (frappe
+  runs a form script in sloppy mode, where a write to a frozen doc vanishes silently), plus every
+  `set_value`, `add_child`, `clear_table` and `dirty`.
 - **It follows what is typed without a handler per field.** It registers one
   `frappe.model.on(doctype, "*")` per DocType, filtered to `fields`, with one redraw per tick.
 - **Its slot is the first child of `.form-layout`.** That puts it above the form page and above

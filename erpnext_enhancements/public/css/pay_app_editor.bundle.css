@@ -3,7 +3,7 @@
  * mockup. Loaded on top of estimate_editor.bundle.css (and sf_kit.bundle.css): the cards, phase headers,
  * rows, banner and sticky action bar are the estimate editor's, so the two screens read as one family, on
  * the app design system's tokens since v1.879.0. This file only sets the pay application's own row grid
- * and the "past its scheduled value" mark. Below 820px of the lines column the rows turn into labelled
+ * and the "past its scheduled value" mark. Below 820px of the lines column the rows turn into labeled
  * cards (the shared container query), usable on a phone.
  */
 .sf-est.sf-pay .row { grid-template-columns: minmax(170px, 2.6fr) 100px 76px 150px 100px; }
