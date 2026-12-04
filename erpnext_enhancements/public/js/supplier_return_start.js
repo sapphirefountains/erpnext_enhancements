@@ -5,7 +5,7 @@
  * Project form (whose Procurement Tracker calls the launcher).
  * Loaded via: hooks.py `doctype_js` for each of those five.
  *
- * v1.807.0 (Nik, 2026-11-12). A return starts from what was received, so nobody retypes a line:
+ * v1.807.0 (the operations manager, 2026-11-12). A return starts from what was received, so nobody retypes a line:
  *
  *  - **Purchase Receipt**: Create > Return to Supplier. With rows ticked in the items grid, only
  *    those lines; otherwise every line that can still go back.

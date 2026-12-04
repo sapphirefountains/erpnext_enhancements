@@ -1,6 +1,6 @@
 """What the Desk form's sidebar and timeline know about a record, for the guided page's record tools.
 
-Nik, 2026-10-14: "We shouldn't have lost any fidelity or information on any of the UI/UX changes."
+The operations manager, 2026-10-14: "We shouldn't have lost any fidelity or information on any of the UI/UX changes."
 The guided page (and the board's side panel) replaced the Desk form, and with it the form's sidebar
 (attachments, assigned to, tags, follow, shared) and its timeline (versions, emails, assignment and
 attachment logs). The form reads all of that from ONE call, ``frappe.desk.form.load.get_docinfo``,

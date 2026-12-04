@@ -1,6 +1,6 @@
 """Planner T4 (v1.609.0), an AI-drafted task breakdown for the Build out grid.
 
-Nik, 2026-10-12: in the build-out grid, an "AI draft..." action proposes a task breakdown for the
+The operations manager, 2026-10-12: in the build-out grid, an "AI draft..." action proposes a task breakdown for the
 project, which the planner then edits and creates as usual. :func:`draft_task_breakdown` is the one
 endpoint, and the rules it keeps are the point of it:
 
@@ -83,7 +83,7 @@ PROMPT_MAX = 24000
 #: The house phase vocabulary. Not in ``quality/cost_codes.py`` (that is the MasterFormat catalogue of
 #: cost codes, not phases); the names are the ClaudeBrain decision "Project task trees use Phase
 #: 100-700" (2026-10-12) -- the top-level tasks of a project are group tasks named ``Phase 100`` ...
-#: ``Phase 700`` -- with the meanings from Nik's brief for this feature. 500 and 600 run in parallel; there
+#: ``Phase 700`` -- with the meanings from the operations manager's brief for this feature. 500 and 600 run in parallel; there
 #: is no phase 800 (maintenance contracts own that).
 PHASES = (
 	("Phase 100", "Pre-construction / design: design, submittals, permits, sub contracts"),

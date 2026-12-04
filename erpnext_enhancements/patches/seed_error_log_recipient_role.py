@@ -2,7 +2,7 @@
 
 The ``Error Log`` alert (``fixtures/notification.json``) used to email **every System Manager**, so
 anyone who needed admin rights also got every error email, and the only way to stop the emails was
-to take the rights away. Nik asked on 2026-09-29 for James Harris and the ``triton@`` service
+to take the rights away. The operations manager asked on 2026-09-29 for the CEO and the ``triton@`` service
 account to stop getting them, and chose to keep both on System Manager. The alert now emails this
 role instead: who administers the system and who reads its errors are separate decisions.
 

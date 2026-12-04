@@ -2,7 +2,7 @@
 
 Sapphire's estimating tool: an **Estimate** is priced lines grouped by phase, built quickly from a
 job-kind template, and it issues a native draft **Quotation**. This is milestone 1 of the full
-concept Nik chose at the 2026-11-19 Weekly Operations Review (Estimate → schedule of values → pay
+concept the operations manager chose at the 2026-11-19 Weekly Operations Review (Estimate → schedule of values → pay
 applications with percent-complete billing). The plan is the ERPNext task tree **TASK-2026-02056**;
 the decisions it follows are TASK-2026-02149 (D15–D18, the Estimator role and the cost wall), the
 2026-11-04 concept page and the v2 mockups (keep it simple, no toggle wall, every screen usable on a
@@ -54,7 +54,7 @@ Account, Opportunity and Project pickers need read on those doctypes.
 
 | File | Purpose | Wiring |
 |---|---|---|
-| `estimate_math.py` | The pricing engine: `price_line`, `price_estimate`, `backfill_unit_cost` (cost from a sheet price, Nik 2026-11-06), banker's rounding, D15 rate resolution. Pure | the Estimate controller; twin in `public/js/estimating/estimate_math.js` |
+| `estimate_math.py` | The pricing engine: `price_line`, `price_estimate`, `backfill_unit_cost` (cost from a sheet price, the operations manager 2026-11-06), banker's rounding, D15 rate resolution. Pure | the Estimate controller; twin in `public/js/estimating/estimate_math.js` |
 | `rules.py` | Cost codes checked against `quality/cost_codes.py` (FEE and `01 2116` refused: computed), default phase labels, missing phase rows, and the Quotation's rows (one per phase, allowances named, "by others" as exclusions). Pure | the controller, `api/estimating.py` |
 | `doctype/estimate/` | **Estimate** (`EST-.YY.-.####`): header, rates, phases, lines, totals; every save prices it again. Status Draft → Issued → Superseded (a superseded revision is read-only). `estimate.js` mounts the lines editor | form; `api/estimating.py` |
 | `doctype/estimate_line/`, `doctype/estimate_phase/` | Child tables: a priced line (inputs, overrides, every computed amount) and a phase (label, customer-facing scope, overrides, totals) | Estimate |
@@ -188,7 +188,7 @@ retainage released + released on this application            Actual row, Retaina
 grand total        = the amount certified (= line 8 when certified in full)
 ```
 
-- **A short certification invoices only the amount certified** (Nik, 2026-12-01). Each of the
+- **A short certification invoices only the amount certified** (the operations manager, 2026-12-01). Each of the
   application's own lines and retainage rows is billed at the same fraction (whole cents, largest
   remainder), so retainage on the uncertified part is not booked either. The rest of each is carried:
   line 7 sums what was certified, so the next line 8 includes the shortfall, and the next invoice bills
@@ -236,7 +236,7 @@ grand total        = the amount certified (= line 8 when certified in full)
 
 - **Column D is work completed, never column G.** Carrying G forward counts stored materials twice;
   the old workbook does.
-- **Retainage steps by the percent complete at the start of the period, and keeps holding** (Nik,
+- **Retainage steps by the percent complete at the start of the period, and keeps holding** (the operations manager,
   2026-11-19, "Keep holding it"). When 10% steps down to 5% at 50% complete, work billed before the
   step stays held at 10% until final release and only later work is held at 5%. Each line carries what
   the earlier applications held (`retainage_previous`) and adds this period's work at the rate in force;
@@ -321,7 +321,7 @@ application. There is no company or date-range filter yet.
 
 ## Percent-complete accounting (cost-to-cost)
 
-Nik's pick on the 2026-11-04 concept page, card 15: full percent-complete accounting at launch. It has
+The operations manager's pick on the 2026-11-04 concept page, card 15: full percent-complete accounting at launch. It has
 three parts: a maintained **EAC** per job, the **WIP Schedule** report, and a **month-end draft
 journal entry** for over- and under-billing. Behind a switch, **off by default**.
 
@@ -380,7 +380,7 @@ Locked or Closed schedule as of a date.
 - **Not counted:** purchase orders, which are commitments, and stock or assets bought for the job
   until they are issued (the coverage line names the amount).
 - **Who can run it: Accounts Manager and System Manager**, the revenue roles
-  (`kpi_dashboards.money.REVENUE_ROLES`, Nik 2026-11-19 and 11-27): it shows earned revenue and
+  (`kpi_dashboards.money.REVENUE_ROLES`, the operations manager 2026-11-19 and 11-27): it shows earned revenue and
   projected margin. Finance Team, Executive Team and Estimator keep the EAC but do not get the report.
   Anyone else who reaches it (a role added by hand) gets no rows: contract, EAC and percent complete
   together would give earned revenue and margin away.

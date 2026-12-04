@@ -482,7 +482,7 @@ def test_the_shell_carries_the_pillar_stripe():
 # ---------------------------------------------------------------------------
 # Type. Email is set in the reader's own platform face, declared once. premailer
 # drops @font-face, so the design system's display face never reached an inbox
-# and its stack fell to Arial Narrow, which read squashed; Nik's call on
+# and its stack fell to Arial Narrow, which read squashed; the operations manager's call on
 # 2026-09-24 was a well-designed system face over a look-alike.
 
 SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif"

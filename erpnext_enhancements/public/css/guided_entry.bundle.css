@@ -479,7 +479,7 @@
 }
 
 /* Fields: the label above, 16px text (iOS zooms into anything smaller), the hint under it.
-   v1.684.0 tightened all of it, for every step in every layout and in the side panel (Nik's review
+   v1.684.0 tightened all of it, for every step in every layout and in the side panel (the operations manager's review
    of the Events schedule step, 2026-10-14): the (i) kept on the label's line, columns that wrap at
    240px instead of four squeezed ones, inputs at the Desk's height with a visible edge, text boxes
    that start small and grow, hints clamped to two lines, a tighter rhythm, and the fields' left
@@ -2402,7 +2402,7 @@ body.ge-page-active .triton-fab {
 }
 
 /* ---- The head band's chips and the files section (v1.711.0) ----
-   Nik, 2026-10-21: "surface attachments and show stage of opportunity at the top header". The stage
+   the operations manager, 2026-10-21: "surface attachments and show stage of opportunity at the top header". The stage
    chip is sf_kit's chip (it carries its own fill and edge, so it holds on the navy band); the files
    chip is a button, 44px tall, because it is the only way to the files section on a phone without
    scrolling past every step. */
@@ -2523,7 +2523,7 @@ body.ge-page-active .triton-fab {
 }
 
 /* ---- The files in the record tools as well (v1.748.0) ----
-   Nik, 2026-10-27: "I expect the attachments in the right-hand column on the guided page." The tools'
+   the operations manager, 2026-10-27: "I expect the attachments in the right-hand column on the guided page." The tools'
    Attachments group lists what the files section lists (record_tools.js file_lists). It shows only
    where the tools sit in the side column beside the form, as the Desk sidebar keeps a record's files.
    Below the form, behind their bar (focus mode puts them there too), or under 1024px, where the side

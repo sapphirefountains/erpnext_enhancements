@@ -6,7 +6,7 @@ Sub-phases C and I both declined to seed these, and the reasoning has not change
 carries the authority of the company that issued it, and an invented one is indistinguishable
 from a real one right up until it fails to catch something.
 
-What changed is that Nik asked for strawmen to correct rather than a blank page. The compromise
+What changed is that the operations manager asked for strawmen to correct rather than a blank page. The compromise
 that keeps the reasoning intact is the ``status`` field that already exists:
 
 **Every template here is created ``Draft``, and a Draft template generates nothing.**

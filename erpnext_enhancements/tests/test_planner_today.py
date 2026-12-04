@@ -5,7 +5,7 @@
 
 On a phone the Project Planner opens on **Today**: the signed-in person's stops for the day and the day
 after, in route order, each with its leave-by and arrival times, the site, what the work is, the address,
-crewmates, equipment and weather, then the day's route map and *Block my time*. Nik's D4 (2026-10-21):
+crewmates, equipment and weather, then the day's route map and *Block my time*. The operations manager's D4 (2026-10-21):
 "Today + tomorrow list", "Today's route map", "Block my own time". Declined and absent: the "running
 late" / "can't make it" field buttons and the phone ICS feed.
 
@@ -19,7 +19,7 @@ What this pins, because each of them fails quietly:
 * **Distances are imperial** on the screen (``mi``, never ``km``); routing stays in km underneath.
 * **The page's rules** (landing, history, Back, Block my time) run in ``scripts/test_planner_today.js``
   against the real page script. This pins the wiring around them: the hooks are where the other suites
-  expect them, Today adds no write, and the landing opens the tab this DEVICE showed last, or Today the first time on a phone (Nik, 2026-10-21; the tab is per device, the filters per person).
+  expect them, Today adds no write, and the landing opens the tab this DEVICE showed last, or Today the first time on a phone (the operations manager, 2026-10-21; the tab is per device, the filters per person).
 
 Server tests are bench-free: they reuse ``test_planner_phase3b``'s ``frappe`` stub and the real modules.
 
@@ -117,7 +117,7 @@ class TestTodayItems(base._Base):
 		return {
 			"date": "2026-10-08",
 			"items": [
-				{"kind": "task", "ref": "TASK-1", "label": "Excavate basin", "crew": ["Jesse"], "address": "1 Main"},
+				{"kind": "task", "ref": "TASK-1", "label": "Excavate basin", "crew": ["Jett"], "address": "1 Main"},
 				{"kind": "visit", "ref": "VIS-1", "label": "Sequoia fountain", "crew": []},
 				{"kind": "task", "ref": "TASK-MOVE", "label": "Move day", "crew": []},
 			],
@@ -153,7 +153,7 @@ class TestTodayItems(base._Base):
 		self.assertEqual(first["weather"], ["Wind 28 mph"])
 		self.assertEqual(first["equipment"], ["Skid steer"])
 		self.assertEqual(first["day_of"], [2, 3])
-		self.assertEqual(first["crew"], ["Jesse"])  # day_entry's own fields are kept
+		self.assertEqual(first["crew"], ["Jett"])  # day_entry's own fields are kept
 		self.assertFalse(first["fountain_move"])
 		self.assertEqual((visit["leave_by"], visit["equipment"], visit["day_of"]), ("10:40", [], None))
 		self.assertTrue(move["fountain_move"])
@@ -176,7 +176,7 @@ class TestTodayItems(base._Base):
 class TestGetToday(base._Base):
 	def setUp(self):
 		super().setUp()
-		base.frappe.session.user = "austin@example.com"
+		base.frappe.session.user = "avery@example.com"
 		base.frappe.roles = ["Maintenance User"]  # technicians can open it
 		self.asked = {}
 		self.entries = [
@@ -184,7 +184,7 @@ class TestGetToday(base._Base):
 			{"date": "2026-10-09", "off": None, "travel": None, "drive_minutes": 0, "items": []},
 		]
 		self.data = {
-			"resources": [{"name": "RES-1", "label": "Austin Healey"}],
+			"resources": [{"name": "RES-1", "label": "Avery Hayes"}],
 			"days": {"RES-1": {"2026-10-08": {"bookings": [{"kind": "task", "ref": "TASK-1", "project": "PRJ-1"}]}, "2026-10-09": {"bookings": []}}},
 			"routes": {},
 			"settings": {},
@@ -242,7 +242,7 @@ class TestGetToday(base._Base):
 	def test_the_day_asked_and_the_next_for_the_signed_in_person(self):
 		answer = base.api.get_today("2026-10-08")
 		self.assertEqual(self.asked["people_days"], (TODAY, TOMORROW, ["RES-1"]))
-		self.assertEqual((answer["resource"], answer["label"]), ("RES-1", "Austin Healey"))
+		self.assertEqual((answer["resource"], answer["label"]), ("RES-1", "Avery Hayes"))
 		self.assertEqual((answer["date"], answer["tomorrow"], answer["today"]), ("2026-10-08", "2026-10-09", "2026-10-08"))
 		self.assertEqual([entry["date"] for entry in answer["days"]], ["2026-10-08", "2026-10-09"])
 
@@ -319,7 +319,7 @@ class TestWithTheRealRoutePayload(base._Base):
 	"""A travel day has no route: ``route_payload`` lists the stops unrouted. Today still reads them."""
 
 	def test_unrouted_stops_have_no_leave_by_and_no_miles_to_invent(self):
-		person = {"name": "RES-1", "label": "Austin Healey"}
+		person = {"name": "RES-1", "label": "Avery Hayes"}
 		cell = {"bookings": [{"kind": "task", "ref": "TASK-1", "label": "Excavate basin", "project": "PRJ-1", "hours": 4}]}
 		payload = base.api.route_payload(person, TODAY, cell, None, {}, {}, {}, {}, None)
 		entry = {"date": str(TODAY), "items": [{"kind": "task", "ref": "TASK-1", "label": "Excavate basin"}]}
@@ -352,7 +352,7 @@ class TestThePageScript(unittest.TestCase):
 			self.assertEqual(self.code.count(line), 1, line)
 
 	def test_the_landing_waits_for_the_saved_filters_and_never_reads_a_saved_view(self):
-		"""Nik, 2026-10-21: the tab is per device; the filters stay per person."""
+		"""The operations manager, 2026-10-21: the tab is per device; the filters stay per person."""
 		body = self.code[self.code.index("\tp6c_before_route() {") :]
 		body = body[: body.index("\n\t},")]
 		# After the person's saved views are in and their filters are applied...
@@ -409,7 +409,7 @@ class TestThePageScript(unittest.TestCase):
 		for forbidden in ("save_task", "add_crew", "swap_crew", "this.send(", "shift_successors", "bulk_update", "with_draft", "draft_args"):
 			self.assertNotIn(forbidden, self.block, forbidden)
 
-	def test_the_field_buttons_nik_declined_are_not_here(self):
+	def test_the_field_buttons_noah_declined_are_not_here(self):
 		lowered = self.block.lower()
 		for declined in ("running late", "can't make it", "cannot make it", ".ics", "webcal"):
 			self.assertNotIn(declined, lowered, declined)

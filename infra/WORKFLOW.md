@@ -330,8 +330,9 @@ Once the repository is private this needs your own GitHub sign-in (Git asks for 
 it has saved); `gh api repos/sapphirefountains/erpnext_enhancements/commits/main --jq .sha` gives the
 same answer ([`docs/private-repo.md`](docs/private-repo.md)).
 
-A prod build installs only its own commit (`$COMMIT_SHA`), and only while that commit is still the
-tip of `main`. An older build refuses before it touches the VM with "a newer commit is on main;
+A prod build deploys only while its own commit (`$COMMIT_SHA`) is still the tip of `main`; what it
+then installs is what bench-run fetches, which is `main` after a wait of up to 900s for the bench's
+lock, and the check after the restart tells you if that moved (below). An older build refuses before it touches the VM with "a newer commit is on main;
 approve the newest waiting build instead", followed by the SHORT_SHA to approve. It refuses again on
 the VM if `main` moves while it waits for the deploy user's lock. So approving the wrong one usually
 only fails, but don't rely on that. Reject the older builds with a comment such as "superseded by
@@ -340,7 +341,8 @@ that commit and approve its build.
 
 **If a prod build ends "DEPLOYED THE WRONG COMMIT" (exit 4).** After the restart, a prod build reads
 back the commit the bench runs (`bench-run state`) and fails loudly when it is not the approved one.
-Prod then runs a commit nobody checked on TEST: most likely one that merged while the build waited
+If it cannot read it at all, it ends "COULD NOT CHECK THE DEPLOYED COMMIT", also exit 4: read
+`tabInstalled Application` and the bench's checkout by hand. Prod then runs a commit nobody checked on TEST: most likely one that merged while the build waited
 up to 900s for the bench's lock (see below). Check TEST at the commit the message names, at once. If
 it is good, there is nothing to undo. If it is not, merge the fix or revert and approve its build as a
 hotfix.
@@ -364,7 +366,11 @@ on the owner's explicit OK as above. Then approve its build.
 **The automatic Frappe/ERPNext update holds while prod is behind `main`.** Its pre-flight judges a
 release against `main`'s fixtures and hooks, so `upstream_auto.py` ends SKIPPED, installing nothing
 on TEST or prod, while prod's commit of this app (`bench-run state`, `app_commit`) is not the commit
-its build checked out. Approving or rejecting the waiting prod deploy lets the next night's run go on.
+its build checked out. Approving the waiting prod deploy lets the next night's run go on. Rejecting it
+does not: `main` still differs from prod, so the hold stays until a fix or a revert is merged and its
+deploy approved. While it holds, the checks that need a person still come first and still alert (a
+crash loop, sudo rules wider than allowed, a dirty tree, drift, an unreadable or unfinished update),
+and an approved Retry of an unfinished update still runs. The hold is read again before prod.
 The build's commit is its `$COMMIT_SHA`. If Cloud Build leaves that blank for the Pub/Sub trigger,
 the script reads `main`'s tip from GitHub instead (`main_tip()` in `upstream_auto.py`, signed in
 with the Cloud Build connection's read token since v1.879.0, so it works once the repository is
@@ -404,11 +410,26 @@ after the merge** at least once: that shows whether `queueTtl` counts the wait f
 sets 7 days; Cloud Build's default is one hour from creation. Also still to see:
 - whether a manual trigger run also waits;
 - what the GitHub check shows while the build waits;
-- that `git` works for the `deploy` account on the VM (it is in `google/cloud-sdk:latest`). If it
-  does not, every prod build refuses: safely, but the gate is then a stop rather than a gate.
+- that `git` is installed for the `deploy` account on the VM, where the second check runs. (The first
+  check runs in the build container, whose `google/cloud-sdk:latest` image has `git`.) If the VM has
+  none, every prod build refuses there with exit 3: safely, but the gate is then a stop.
 
 The build's `timeout` (2100s) counts from `startTime`, which is after the approval, so a long wait
 does not eat into it.
+
+**When the repository goes private** (planned after Dec 9), three reads of `main` that this gate
+relies on were anonymous and would fail:
+- `infra/cloudbuild-deploy.yaml`: the `git ls-remote https://github.com/...` in the build container
+  (the first check) and the same read on the VM (the second check). Against a private repository
+  both come back empty, so **every gated prod build refuses**: nothing breaks, but no prod deploy
+  goes through;
+- `main_tip()` in `infra/upstream_auto.py`, read only when the automatic update's `$COMMIT_SHA` is
+  blank. It would then end ATTENTION every night.
+
+All three read signed in since v1.879.0, with the Cloud Build GitHub connection's read token, and
+none falls back to an anonymous read. The VMs' own fetch needs a deploy key each, which is an
+owner step. Both are in [`docs/private-repo.md`](docs/private-repo.md), with the checklist to run
+before the switch.
 
 ### One-time: adding deploy SSH key to project metadata
 

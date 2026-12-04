@@ -403,12 +403,12 @@ erpnext_enhancements.patches.grant_training_learner_to_employees
 # post_model_sync so the new fieldtype is already applied. Idempotent.
 erpnext_enhancements.patches.encrypt_drive_service_account_json
 # v1.232.0 crm: put the commission report on semi-monthly pay periods. Disables
-# the Weekly/Monday "Brian Commissions Report" so Frappe's send_weekly stops
+# the Weekly/Monday commissions Auto Email Report so Frappe's send_weekly stops
 # firing a doc the new pay_period_reports job now drives on the 1st and 16th --
 # leaving it enabled sends billing two statements. The doc stays (recipients,
 # description, rendering); disabled is the OFF switch, not a deletion marker.
 # Also replaces the hand-typed `custom_date_closed_won > <date>` window on
-# "Brian's Closed Won" so the report is right at migrate rather than at the next
+# the Closed Won commission report so the report is right at migrate rather than at the next
 # 07:00 tick -- and inclusive, which the `>` was not.
 erpnext_enhancements.patches.switch_commission_report_to_pay_periods
 # v1.238.0 WI-018 part two: take "Workspace Manager" off the accountant. The role
@@ -692,7 +692,7 @@ erpnext_enhancements.patches.resync_training_workspace
 # over no row at all -- never over an operator's own number. Safe twice.
 erpnext_enhancements.patches.retune_offsite_backup_settings_for_nightly_full
 # v1.386.0 (WI-072) -- seeds the Position ladder and places every Employee on it. Asserts ONE
-# ladder, the Technician Junior/Senior/Master one Nik specified; every other Designation
+# ladder, the Technician Junior/Senior/Master one the operations manager specified; every other Designation
 # becomes a single-rung family that outranks nobody, because "Electrical Designer" is a
 # specialty and giving it a rank would silently assert authority over somebody. Not a fixture:
 # Position is a nested set, and fixture import is delete-and-reinsert, which rebuilds lft/rgt
@@ -718,7 +718,7 @@ erpnext_enhancements.patches.seed_credential_types
 # three of its previous finding sources required the person to have ALREADY been assigned the
 # course, so on a site with zero assignment rules it fired for nobody, ever, and reported clean
 # doing it. It gains a fourth source this release (a Required course the person's rules say they
-# owe, never assigned) and the site gains rules. Nik chose "warn only, but make it fire"; a
+# owe, never assigned) and the site gains rules. The operations manager chose "warn only, but make it fire"; a
 # switch left off is the check not firing. WARN, never block -- a hard gate does not stop the
 # visit, it moves it off the books. Writes only over 0/absent, never over a 1. Safe twice.
 erpnext_enhancements.patches.enable_uncertified_dispatch_warning
@@ -820,7 +820,7 @@ erpnext_enhancements.patches.restore_drifted_single_defaults
 # Re-files the rows by UPDATEing doctype/name; never decrypts, never selects `password`, and
 # leaves the two hand-entered newer values alone rather than rolling them back. Safe twice.
 erpnext_enhancements.patches.rescue_renamed_doctype_auth_rows
-# v1.420.0 -- turns the morning briefing's Gemini narrative on (Nik, 2026-09-12). Its own
+# v1.420.0 -- turns the morning briefing's Gemini narrative on (the operations manager, 2026-09-12). Its own
 # patch because it is a SPEND decision, kept out of restore_drifted_single_defaults so a
 # later edit cannot fold one into the other (a test asserts the exclusion) and so it can be
 # reverted alone. All 200 briefings to date are narrative_source='Fallback' with no
@@ -833,10 +833,10 @@ erpnext_enhancements.patches.enable_briefing_gemini_narrative
 # and left the whole board unlit) and in doing so showed the declared numbers had never
 # been calibrated: on the 39 gated open cards, 7/14 put 34 straight to red. Measured spread
 # was 2..134 days with a break near 60; 45/90 splits 15/12/12, the only setting where all
-# three colours mean something. Nik chose it from four measured options. Guarded on the
+# three colours mean something. The operations manager chose it from four measured options. Guarded on the
 # exact pre-calibration pair so a later hand-tune is never clobbered. Safe twice.
 erpnext_enhancements.patches.calibrate_pipeline_staleness
-# v1.422.0 (WI-074 D / R3) -- deletes the classic Training Builder page, approved by Nik
+# v1.422.0 (WI-074 D / R3) -- deletes the classic Training Builder page, approved by the operations manager
 # 2026-09-12. End of a staged retirement: R1 unlinked (v1.416.0), v1.417.0 ported video
 # registration (the last classic-only capability -- until it landed, ticking the R2 flag
 # would have removed the only way to register a video), R2 added the flag (v1.418.0), and
@@ -850,7 +850,7 @@ erpnext_enhancements.patches.calibrate_pipeline_staleness
 erpnext_enhancements.patches.delete_classic_training_builder
 # v1.423.0 (WI-074 C / F) -- says what each Position requires. tabPosition Requirement held
 # ZERO rows across all 20 Positions against 15 seeded Credential Types, so the Skills Matrix
-# and Qualification Coverage were correctly reporting that nobody holds anything. Nik chose
+# and Qualification Coverage were correctly reporting that nobody holds anything. The operations manager chose
 # the full 20-position mapping 2026-09-12. THE LOAD-BEARING FACT: requirements do NOT
 # inherit down the Position tree (progression.requirements_for reads one doc's own child
 # table), so a baseline on the All Positions root would apply to nobody and every leaf
@@ -1094,7 +1094,7 @@ erpnext_enhancements.patches.reload_workspaces_for_qbo_matching
 erpnext_enhancements.patches.add_po_list_received_column
 # v1.480.0: Time Kiosk Settings gains eleven fields (reliability, payroll & costing, digest)
 # and a default on a NEW field of a Single never reaches the existing row -- fill each one
-# only where tabSingles has no row, then apply Nik's two 2026-09-17 policy flips outright:
+# only where tabSingles has no row, then apply the operations manager's two 2026-09-17 policy flips outright:
 # keep_wake_lock 0 -> 1, retention_days 90 -> 0 (keep forever). Cannot raise; safe twice.
 erpnext_enhancements.patches.backfill_time_kiosk_settings_defaults
 # v1.480.0: pay moves onto the Employee behind permlevel 1 (Employee Pay Rate table). HR
@@ -1137,7 +1137,7 @@ erpnext_enhancements.patches.reload_training_workspace_for_disputes
 # orders by creation DESC on v16 and the update path re-applied it, so all 911 QBO-linked
 # Suppliers moved into whichever Supplier Group was newest, five times over. Restores the
 # pre-sweep group from tabVersion (~63), clears the rest (a wrong group is worse than none:
-# Nik, 2026-09-22), then applies the audit's hand-curated corrections from
+# The operations manager, 2026-09-22), then applies the audit's hand-curated corrections from
 # quickbooks_online/core/supplier_group_corrections.json. db.set_value with the Supplier
 # search fields recomputed; per-record guarded, wrapped, cannot raise, safe twice.
 erpnext_enhancements.patches.restore_supplier_groups_after_qbo_sweep
@@ -1150,7 +1150,7 @@ erpnext_enhancements.patches.delete_qbo_uncategorized_groups
 # "Government" (the newest Customer Group leaf) and 355 had their territory written to "Asia"
 # and then "United States of America" (the newest Territory leaf each time), 63 of them over a
 # real value. Restores the pre-sweep value from tabVersion, clears the rest (a wrong group is
-# worse than none: Nik, 2026-09-22), keeps the 26 real government bodies named in
+# worse than none: the operations manager, 2026-09-22), keeps the 26 real government bodies named in
 # quickbooks_online/core/customer_corrections.json. db.set_value; per-record guarded, both
 # passes wrapped, cannot raise, safe twice.
 erpnext_enhancements.patches.restore_customer_groups_after_qbo_sweep
@@ -1180,7 +1180,7 @@ erpnext_enhancements.patches.seed_stock_scan_shortcuts
 # against the request's group_subject. Fills blanks only, set_value without modified; cannot raise,
 # safe twice.
 erpnext_enhancements.patches.backfill_task_enhancement_request
-# v1.525.0 (ADR 0016 §6, WI-079): switch the AI write gate on. Seeds the permanent exemptions Nik
+# v1.525.0 (ADR 0016 §6, WI-079): switch the AI write gate on. Seeds the permanent exemptions the operations manager
 # chose on 2026-09-23 (Comment, ToDo, maintenance Template/Section, Serial No, Training Lesson) row by
 # row with db_insert, never saving the Single; then sets ai_write_gating_enabled. If seeding fails
 # the flag stays off. Cannot raise, safe twice.
@@ -1192,13 +1192,13 @@ erpnext_enhancements.patches.enable_ai_write_gate
 # and eleven sidebars, then deletes the three retired "Operations ..." block records once nothing
 # links to them. Each step commits alone; cannot raise, safe twice.
 erpnext_enhancements.patches.split_service_kpi_dashboard
-# v1.532.0: the Monday Item naming digest (Nik, 2026-09-24, TASK-2026-02238) goes to the Purchasing
+# v1.532.0: the Monday Item naming digest (the operations manager, 2026-09-24, TASK-2026-02238) goes to the Purchasing
 # Agent. Inventory Scanner Settings.naming_digest_recipients has no default on purpose, so this writes
-# parker.bailey@sapphirefountains.com ONLY where tabSingles has no row for the field (an edited or
+# the purchasing agent's address ONLY where tabSingles has no row for the field (an edited or
 # emptied list is a decision and is kept) and never on a never-saved Single. Reads tabSingles by its own
 # shape, never db.get_value("Singles"). Direct write, no validate; cannot raise, safe twice.
 erpnext_enhancements.patches.seed_naming_digest_recipient
-# v1.532.0: the KPI Targets Nik approved on 2026-09-24 (TASK-2026-02238) for the v1.530.0 Operations
+# v1.532.0: the KPI Targets the operations manager approved on 2026-09-24 (TASK-2026-02238) for the v1.530.0 Operations
 # inventory KPIs and the new item_naming_new_compliance_pct: store runs 4, below reorder 5, out of stock 0,
 # counted 100%, placeholder-cost lines 0, unpriced PO lines 0, new-item naming 100%. Insert-only, keyed
 # on the format: name; a row that exists (seeded or set on purpose) is never touched. Each row commits
@@ -1220,7 +1220,7 @@ erpnext_enhancements.patches.delete_orphan_docperms
 # plus a one-role "KB Approvers" Role Profile with no members. NOT fixtures: custom_docperm.json imports
 # before role.json, and fixture sync re-inserts a Role Profile on every migrate. The profile exists
 # because a profiled user's roles are rebuilt from their profiles on every save, so the 4th approver
-# (Lisa Symanski, profile "Finance Team") can hold KB Approver only through a second profile, added
+# (the Finance & Accounting Manager, profile "Finance Team") can hold KB Approver only through a second profile, added
 # in the Desk. Insert-only: an existing role or profile is never touched. Each step commits alone;
 # cannot raise, safe twice.
 erpnext_enhancements.patches.seed_knowledge_base_roles
@@ -1236,7 +1236,7 @@ erpnext_enhancements.patches.reload_labor_cost_analysis_report
 # import_file_by_path(force=True) for the flat sidebar file; also the Trip Cost Summary report, whose roles
 # no longer include Employee. Every failure goes to log_error; cannot raise.
 erpnext_enhancements.patches.reload_travel_hub
-# v1.556.0 "My trips" becomes "Trips" (Nik, 2026-09-28): the Travel workspace shortcut and sidebar item are URL
+# v1.556.0 "My trips" becomes "Trips" (the operations manager, 2026-09-28): the Travel workspace shortcut and sidebar item are URL
 # links to /itinerary?view=trips, everyone's trips money-free, not the row-scoped desk list. Both are timestamp-
 # gated and reload_travel_hub has already run: reload_doc(force=True) for the workspace, import_file_by_path
 # (force=True) for the flat sidebar file. Every failure goes to log_error; cannot raise, safe twice.
@@ -1261,7 +1261,7 @@ erpnext_enhancements.patches.seed_error_log_recipient_role
 # template with the sig() one so Send for Signature accepts rental agreements; refuses (logging) if the
 # site's wording diverged. Safe twice.
 erpnext_enhancements.patches.add_rental_esign_signature_block
-# v1.565.0 customer portal: turn on Login with Email Link (Nik, 2026-09-29) so customers can sign in to
+# v1.565.0 customer portal: turn on Login with Email Link (the operations manager, 2026-09-29) so customers can sign in to
 # /rentals and /pay without Google. Ships WITH portal_login's guards (the send_login_link override that
 # mints no link for staff, and the on_login refusal): frappe's login_via_key signs in ANY account with no
 # password or 2FA. Runs once; a later switch-off in System Settings stays off.
@@ -1289,7 +1289,7 @@ erpnext_enhancements.patches.heal_desk_icon_names
 erpnext_enhancements.patches.seed_maintenance_reviewer_role
 # v1.577.0 Project Planner: seed a Planner Resource for each active technician, project manager and design
 # employee, so the planner opens with people on it. Insert-only, keyed on employee, no work-pattern rows
-# (Austin's Mon-Wed week is entered by hand). Cannot raise, safe twice.
+# (a technician's Mon-Wed week is entered by hand). Cannot raise, safe twice.
 erpnext_enhancements.patches.seed_planner_resources
 # v1.578.0 Project Planner Routes: the Routes section added four fields to Project Planner Settings, a Single saved
 # since v1.577.0. A default never reaches a row that already exists, so fill each only where no tabSingles row
@@ -1312,7 +1312,7 @@ erpnext_enhancements.patches.grant_labor_forecast_visibility
 # a stored value. Cannot raise, safe twice.
 erpnext_enhancements.patches.materialize_planner_phase5_settings
 # Project Planner Phase 5: seed the Email Template "Planner Date Confirmation" that words the customer date confirmation,
-# so Nik designs it in the Desk. Insert-only (never over his edits), sends nothing (the switch stays off), cannot raise.
+# so the operations manager designs it in the Desk. Insert-only (never over his edits), sends nothing (the switch stays off), cannot raise.
 erpnext_enhancements.patches.seed_planner_date_confirmation_template
 # Visit review digest (v1.591.0): seed ERPNext Enhancements Settings -> Visit Review Emails with
 # service_repair@, once, only into an empty table. Inserts the child row; never saves the Single.
@@ -1384,7 +1384,7 @@ erpnext_enhancements.patches.refresh_subcontractor_agreement_layout
 # its controller, whose validate() enforces unrelated rules. Clears the cache. Cannot raise, safe twice.
 erpnext_enhancements.patches.set_desk_date_and_time_format
 # Form kit P2-C (v1.621.0): rewrite the stored phones, emails, websites, address parts and names that predate
-# normalize-on-save, exactly the Data Normalization Preview's "Will change" rows Nik approved on 2026-10-13
+# normalize-on-save, exactly the Data Normalization Preview's "Will change" rows the operations manager approved on 2026-10-13
 # (TASK-2026-02751). Leaves "Can't normalize" values as typed, never touches a submitted record or a Single, never
 # blanks a value. Writes with set_value(update_modified=False) after saving a private undo file; leaves the counts as
 # a comment on the report. Cannot raise, safe twice.
@@ -1396,13 +1396,13 @@ erpnext_enhancements.patches.normalize_stored_values
 erpnext_enhancements.patches.custom_pages_s1_navigation
 # Form kit P5.5 (v1.627.0): a default forecast probability per Opportunity stage, Sales can override. Three steps,
 # in this order: create the Probability Set by Hand check (code-owned: the backfill writes it before fixtures sync);
-# seed Sales Activity Settings' stage table (10/25/50/75, Nik 2026-10-13) only when empty, inserting child rows
+# seed Sales Activity Settings' stage table (10/25/50/75, the operations manager 2026-10-13) only when empty, inserting child rows
 # without saving the Single; move open deals sitting at ERPNext's default 100 to their stage default and mark the
 # rest set by hand (the dry run approved on TASK-2026-02772). update_modified=False. Each cannot raise, safe twice.
 erpnext_enhancements.patches.add_opportunity_probability_by_hand
 erpnext_enhancements.patches.seed_opportunity_stage_probabilities
 erpnext_enhancements.patches.backfill_opportunity_probability
-# Historical opportunities (v1.629.0, WI-024, Nik 2026-10-13): put back the real won date on the eleven deals the
+# Historical opportunities (v1.629.0, WI-024, the operations manager 2026-10-13): put back the real won date on the eleven deals the
 # 2026-06-30 re-import dated 06-30-2026 (stamp_won_date stamped on any save of a won deal; it is transition-only now).
 # Only where the value is still 2026-06-30, so a hand-corrected date stands; update_modified=False. CRM-OPP-2026-00123
 # really was won that day and is a documented no-op. Cannot raise; done+skipped+failed sums to 12. Safe twice.
@@ -1459,22 +1459,22 @@ erpnext_enhancements.patches.bin_manager_hub_links
 # blank one. Keyed on the rule, since the column's ALTER writes Draft into every row. Raw UPDATEs; never un-publishes. Cannot raise,
 # safe twice.
 erpnext_enhancements.patches.mark_project_schedule_states
-# Fountain Move jobs (v1.703.0, Nik 2026-10-21): create the Project Template "Fountain Move" (type Service) and its
+# Fountain Move jobs (v1.703.0, the operations manager 2026-10-21): create the Project Template "Fountain Move" (type Service) and its
 # three template Tasks (Confirm move date, 0 h; Move day, 4 h, crew 2, Outdoor; Invoice the move, 0 h) ONLY when no
 # template of that name exists, never touching one that does. One savepoint, all or nothing. Cannot raise.
 erpnext_enhancements.patches.seed_fountain_move_template
-# PRJ-00775 becomes the first move job (v1.703.0, Nik approved 2026-10-21): Custom Field custom_is_fountain_move created
+# PRJ-00775 becomes the first move job (v1.703.0, the operations manager approved 2026-10-21): Custom Field custom_is_fountain_move created
 # from its fixture if missing; project_type -> Service, the box ticked, template -> Fountain Move (db.set_value); its
 # 11 Open, untouched Service-template tasks -> Canceled (none deleted; a started one is kept and logged); the 3 move
 # tasks added undated. Runs after the seed; one savepoint; safe twice; cannot raise.
 erpnext_enhancements.patches.make_prj_00775_a_move_job
-# Planner UX redesign P4 (v1.705.0, Nik 2026-10-21: "publish the 47 active Draft jobs before P4 merges"): every Active
+# Planner UX redesign P4 (v1.705.0, the operations manager 2026-10-21: "publish the 47 active Draft jobs before P4 merges"): every Active
 # customer job (the planner's own rule, crew_availability.planner_job_sql / is_planner_job) whose custom_schedule_status is
 # not Published becomes Published, before P4 drafts their edits. 47 on production on 2026-10-21. One raw UPDATE: no save,
 # no baseline, no published_on; never un-publishes; Completed/Canceled untouched. New projects still start Draft. Cannot
 # raise, safe twice. After mark_project_schedule_states, which creates the column.
 erpnext_enhancements.patches.publish_active_job_schedules
-# Planner UX redesign P9 (v1.715.0): Project Planner Settings gained weekly_summary_email (a Check, default 0 = OFF; D16, Nik
+# Planner UX redesign P9 (v1.715.0): Project Planner Settings gained weekly_summary_email (a Check, default 0 = OFF; D16, the operations manager
 # 2026-10-21) and weekly_summary_recipients. A default never reaches a Single's existing row, so write a row for each declared
 # default that has none (project_planner_settings.materialize_defaults): never over a stored value, no validate, and a Single
 # never saved is made whole. Switches nothing on. Cannot raise, safe twice.
@@ -1484,7 +1484,7 @@ erpnext_enhancements.patches.backfill_weekly_summary_setting
 # the live body only when it is exactly a shipped body (v1.611.1 on prod, SHA-256); freezes paper-signed copies first and
 # waits while a signing link is out. Resets no terms. Cannot raise, safe twice.
 erpnext_enhancements.patches.refresh_maintenance_agreement_fee_line
-# Reorder Board (v1.730.0, ER-2026-1323810, Nik 2026-10-22): Stock Settings.auto_indent 1 -> 0, so ERPNext's nightly
+# Reorder Board (v1.730.0, ER-2026-1323810, the operations manager 2026-10-22): Stock Settings.auto_indent 1 -> 0, so ERPNext's nightly
 # reorder_item job stops raising Material Requests (and its reorder_email_notify email) on its own; buyers request from
 # /desk/reorder-board instead. One set_single_value, only when it is on, only on a Stock Settings that has rows. Existing
 # auto-made requests untouched. Cannot raise, safe twice.
@@ -1493,16 +1493,16 @@ erpnext_enhancements.patches.disable_auto_material_requests
 # for it (a new Single field's default never reaches the existing row). Never over a stored value; a never-saved Single
 # is left alone. Cannot raise, safe twice.
 erpnext_enhancements.patches.backfill_reorder_alert_role
-# Dock (v1.734.0, Nik 2026-10-23): the site's layer of ERPNext's dock becomes Buying, Stock, Projects, Opportunities
+# Dock (v1.734.0, the operations manager 2026-10-23): the site's layer of ERPNext's dock becomes Buying, Stock, Projects, Opportunities
 # (the stock Kanban) and CRM, every other entry, the rows this app now mounts on ERPNext's rail included, named hidden.
-# Overwrites Nik's hand-made layer of that morning once, on purpose (setup/dock_profiles.py keeps a layer a person saved
+# Overwrites the operations manager's hand-made layer of that morning once, on purpose (setup/dock_profiles.py keeps a layer a person saved
 # last). After model sync, which imports dock/erpnext_enhancements. Cannot raise, safe twice.
 erpnext_enhancements.patches.set_dock_site_layer
 # Count Desk (v1.737.0): force-import the Operations Hub and the Inventory Enhancements workspace, which now link
 # the new Desk page count-desk (a shortcut beside the Bin Manager and beside Stock Scan; the Inventory and Counts
 # cards). Timestamp-bumped too; this is the belt. Logs each failure, never raises, safe twice.
 erpnext_enhancements.patches.count_desk_hub_links
-# ToDo form (v1.739.0, Nik 2026-10-23): delete the three system-generated Property Setters that have hidden ToDo's Due Date
+# ToDo form (v1.739.0, the operations manager 2026-10-23): delete the three system-generated Property Setters that have hidden ToDo's Due Date
 # since the 2025-12-10 calendar migration, so the form and the list show it again. Never raises, safe twice.
 erpnext_enhancements.patches.show_todo_due_date
 # Contact phone rows (v1.745.1): frappe's User -> Contact sync compared a raw User.phone with rows stored +1... and
@@ -1516,7 +1516,7 @@ erpnext_enhancements.patches.dedupe_contact_phone_rows
 # Opportunity held twice -- 67 of the 71 extra File rows on 20 Projects by 2026-10-27 (the other 4: one file
 # uploaded to a Project twice, the same stored file). Keeps the oldest row per Project and
 # file_url, deletes the rest with a plain DELETE (File.on_trash never runs, so no stored file is touched); folders
-# and URL-less rows untouched. Nik approved 2026-10-27. One savepoint per Project; prints counts. Cannot raise, safe twice.
+# and URL-less rows untouched. The operations manager approved 2026-10-27. One savepoint per Project; prints counts. Cannot raise, safe twice.
 erpnext_enhancements.patches.dedupe_project_attachment_rows
 # Kiosk "Add files" privacy (v1.753.1): the button uploaded with is_private=0 and link_attachment copied each file onto
 # the Project and Task public too, so job photos sat at unauthenticated /files/ URLs; its photo rows were handed the
@@ -1528,7 +1528,7 @@ erpnext_enhancements.patches.dedupe_project_attachment_rows
 # (2026-10-27): 6 files, 16 File rows, 3 rows linked and tagged. One savepoint per file, commits after each, moves the
 # bytes back itself after a savepoint rollback; prints counts. Cannot raise, safe twice.
 erpnext_enhancements.patches.privatize_kiosk_attachment_files
-# Marketing Performance (v1.756.0, Nik 2026-10-29): re-sync the Marketing Dashboard (its four widget blocks gone, a
+# Marketing Performance (v1.756.0, the operations manager 2026-10-29): re-sync the Marketing Dashboard (its four widget blocks gone, a
 # Marketing Performance shortcut in their place), the Marketing Hub and the Integration Hub (their GA4 Dashboard
 # shortcuts and links now open the new page), then delete the four retired Custom HTML Block records the seeder no longer
 # writes -- never forced, so one a private workspace still links to is kept and logged. Prints what it did; cannot raise,
@@ -1586,19 +1586,19 @@ erpnext_enhancements.patches.retire_water_feature_child_doctypes
 # Design Hub workspaces (import_file_by_path force), delete the Page row, point any other Workspace Link / Shortcut /
 # Sidebar item still naming it at the Fountain Designer, delete any Desktop Icon that opens it. Logs, never raises.
 erpnext_enhancements.patches.retire_water_engineering_wizard
-# Design projects (v1.773.0, Nik 2026-10-30): create the Project Template "Design Project (PRO-0206)" (type Design) of four
+# Design projects (v1.773.0, the operations manager 2026-10-30): create the Project Template "Design Project (PRO-0206)" (type Design) of four
 # template Tasks, PRO-0206's stages in order, each waiting on the one before: Predesign (PD) days 0-13, Schematic Design
 # (SD) 14-34, Design Development (DD) 35-62, Construction Documents (CD) 63-83, no hours. Insert-only by name, one
 # savepoint. Then, only once the new template exists, tick Disabled on the old "Design Project Template" (a field write;
 # its tasks and its 16 projects are untouched). Cannot raise.
 erpnext_enhancements.patches.seed_design_project_template
-# Service Calls (v1.778.0, Nikolas 2026-11-03): the three-task "Service Call" Project Template (Approval received,
+# Service Calls (v1.778.0, the operations manager 2026-11-03): the three-task "Service Call" Project Template (Approval received,
 # Service visit, Invoice sent; leaf tasks, each waiting on the one before; re-dated from the scheduled visit by the
 # intake) and the "Small Repair" visit template with its three sections. Both insert-only by name, both log instead
 # of raising. The Service Call Rate table is NOT seeded: rates are entered on prod, never in the repo.
 erpnext_enhancements.patches.seed_service_call_project_template
 erpnext_enhancements.patches.seed_small_repair_template
-# Contracts (v1.783.0, Nikolas 2026-11-03). The Contracts tab leaves Project and Customer: its four Custom Fields
+# Contracts (v1.783.0, the operations manager 2026-11-03). The Contracts tab leaves Project and Customer: its four Custom Fields
 # (two per form, created by add_project_contracts_tab and add_customer_contracts_tab, never in the fixtures) are
 # deleted one by one; a field that will not delete is logged and the rest still go. The Contract button on the
 # Scope tab and in the Customer page head takes over. Cannot raise.
@@ -1608,7 +1608,7 @@ erpnext_enhancements.patches.remove_contracts_tabs
 # them; Employee-Contractor Agreement and the NDA set enabled = 0 (hidden from the pickers, issued contracts
 # untouched). Keys, record names and the SF-RA- series stay. One savepoint per template, logs, never raises.
 erpnext_enhancements.patches.rename_agreement_templates
-# Parent task dates (v1.787.0, Nikolas 2026-11-03): a task with subtasks takes the earliest subtask start and the latest
+# Parent task dates (v1.787.0, the operations manager 2026-11-03): a task with subtasks takes the earliest subtask start and the latest
 # subtask end (task_enhancements/parent_dates.py keeps it from now on). One pass over every existing parent, bottom-up,
 # writing only the date columns that differ (set_value, modified untouched). Logs, never raises, safe twice.
 erpnext_enhancements.patches.sync_parent_task_dates
@@ -1616,18 +1616,18 @@ erpnext_enhancements.patches.sync_parent_task_dates
 # Operations Hub, which now link the new report (a shortcut and a Reports-card link on the first, an Inventory-card
 # link on the second). Timestamp-bumped too; this is the belt. Logs each failure, never raises, safe twice.
 erpnext_enhancements.patches.warehouse_transactions_hub_links
-# v1.797.1 (Nik, 2026-11-05): a Desk-added Custom DocPerm row (2026-05-28) gave Production Team read, write, create
+# v1.797.1 (the operations manager, 2026-11-05): a Desk-added Custom DocPerm row (2026-05-28) gave Production Team read, write, create
 # and delete on User, which is System Manager's job alone. Never a fixture. Deletes every Production Team row on User
 # the way Role Permissions Manager's Remove does (delete_doc, force), then clears User's cache. Other roles' rows on
 # User and Production Team's rows elsewhere stay. Cannot raise, safe twice.
 erpnext_enhancements.patches.remove_production_team_user_docperm
-# v1.799.1 (UI field audit, PR 2 of the hiding plan; Nik's rule 2026-11-08: hide, never delete): sets hidden = 1 on
+# v1.799.1 (UI field audit, PR 2 of the hiding plan; the operations manager's rule 2026-11-08: hide, never delete): sets hidden = 1 on
 # the 16 Hide-graded Custom Fields that are not in the fixtures (Account's and Lead's primary_contact_* fields, Item
 # custom_pump_curve, Assignment Rule, CRM Deal, UTM Campaign, User twitter) with db.set_value, then clears each
 # touched doctype's cache. Breaks are left visible (a hidden break hides the fields after it). A missing row is a
 # no-op. No delete_doc, no column dropped. Never raises.
 erpnext_enhancements.patches.hide_audit_code_created_fields
-# Job-site warehouses (v1.801.0, Nik 2026-11-11: one warehouse per Build project). Five steps, each logged and none
+# Job-site warehouses (v1.801.0, the operations manager 2026-11-11: one warehouse per Build project). Five steps, each logged and none
 # able to stop the next: create Warehouse.custom_job_site_project (create_custom_fields, is_system_generated);
 # renumber the Warehouse tree ONLY if two warehouses share an lft (prod: Service Van and Customer Rental Locations
 # both at 24); create the group "Job Sites" beside Inventory - SF (found by warehouse_name + company; skipped
@@ -1648,12 +1648,12 @@ erpnext_enhancements.patches.backfill_triton_widget_mode
 # site whose stored rows are as new as the files. Each import in its own savepoint; a failure is logged and rolled
 # back, never raised. Writes no business data. Safe twice.
 erpnext_enhancements.patches.inventory_reports_hub_links
-# Project ID backfill (v1.816.4, Nik 2026-11-13: "Yes do that"). WRITES PRODUCTION DATA: sets Project.custom_project_id to
+# Project ID backfill (v1.816.4, the operations manager 2026-11-13: "Yes do that"). WRITES PRODUCTION DATA: sets Project.custom_project_id to
 # the Project's name wherever it is NULL or not byte-for-byte the name (451 of 671 Projects on prod, all blank), in one
 # UPDATE that leaves modified / modified_by alone and runs no hook. Keyed on the rule, BINARY compare (the default collation
 # ignores case and trailing spaces). Logs counts only. Guarded on the column, cannot raise, safe twice.
 erpnext_enhancements.patches.backfill_project_id
-# Supplier Returns (v1.807.0, Nik 2026-11-12). (1) Seeds the Email Template "Supplier Return Request" that words the
+# Supplier Returns (v1.807.0, the operations manager 2026-11-12). (1) Seeds the Email Template "Supplier Return Request" that words the
 # return request emailed to a supplier, ONLY when it does not exist (after that it is the buyer's; a missing one falls
 # back to the same built-in wording). HTML, content only. Nothing is sent by seeding it: a request goes only from a
 # person's click in the Supplier Return form. (2) Force-imports the Inventory Enhancements workspace, whose Purchasing
@@ -1662,12 +1662,12 @@ erpnext_enhancements.patches.backfill_project_id
 # or idempotent, cannot raise, safe twice, and each prints what it did.
 erpnext_enhancements.patches.seed_supplier_return_request_template
 erpnext_enhancements.patches.supplier_returns_hub_links
-# Certificate of Warranty (v1.808.0, Nik 2026-11-12: "I need this added to the Contract Builder"). Inserts ONE
+# Certificate of Warranty (v1.808.0, the operations manager 2026-11-12: "I need this added to the Contract Builder"). Inserts ONE
 # Contract Template, `warranty`, from templates/contracts/certificate_of_warranty.html. seed_contract_templates has
 # already run on every existing site, so the ninth template it now lists never reaches one without this. Insert-only
 # (a `warranty` template already there is left as it is), only that key, prints what it did. Cannot raise, safe twice.
 erpnext_enhancements.patches.seed_warranty_certificate_template
-# The Project Shelf (v1.817.0, Nik 2026-11-12: everything ordered for a project is received onto one shared shelf,
+# The Project Shelf (v1.817.0, the operations manager 2026-11-12: everything ordered for a project is received onto one shared shelf,
 # and stock there is not shop stock). Six steps, each logged and none able to stop the next: rename the warehouse
 # "Stores" to "Project Shelf" with Frappe's own rename_doc (force, because ERPNext 16.54.0's Warehouse is not
 # renameable from the Desk; every Link follows: Item Defaults, Putaway Rules, on-hand and ledger rows, order and
@@ -1677,7 +1677,7 @@ erpnext_enhancements.patches.seed_warranty_certificate_template
 # none) and drop their cached copies, reporting how many rows and people but never who; fill Inventory Scanner Settings
 # .project_shelf_warehouse and .overhead_receiving_warehouse ("Inventory Room") ONLY where tabSingles has no row
 # for the field (on a never-saved Single every declared default is written first); blank default_warehouse on the
-# Item Default rows that name the shelf WHERE THE ITEM HAS MAINTAIN STOCK OFF (Nik 2026-11-12: "Blank the 705"; the
+# Item Default rows that name the shelf WHERE THE ITEM HAS MAINTAIN STOCK OFF (the operations manager 2026-11-12: "Blank the 705"; the
 # rule is read at run time, never a list or a count, so an item switched to Maintain Stock first keeps its row; a
 # disabled item is included; only that field, the row stays; counts printed, never an item). On a site with no shop group
 # "Inventory - SF", or with no Stores and no Project Shelf, every step answers "not needed here" and NO Error Log
@@ -1707,7 +1707,7 @@ erpnext_enhancements.patches.backfill_carrier_tracking_settings_defaults
 erpnext_enhancements.patches.swap_inventory_room_names
 # v1.828.0 -- Product build, test and ship (TASK-2026-03230): seed the Quality Inspection Template "Pre-Shipment
 # Functional Test - E-Stop" (the default Product Build Settings names) and its 12 Quality Inspection Parameters, a
-# starter draft for Logan to refine: Pass checks (Value "Pass"), configuration-dependent checks that accept Pass or N/A
+# starter draft for the electrical designer to refine: Pass checks (Value "Pass"), configuration-dependent checks that accept Pass or N/A
 # through an acceptance formula, and the control voltage as a numeric reading 21.6 to 26.4 VDC. Insert-only: an existing
 # parameter or template is left exactly as it is, so edits on the site survive. Cannot raise (logs), safe twice.
 erpnext_enhancements.patches.seed_estop_pre_shipment_test
@@ -1715,7 +1715,7 @@ erpnext_enhancements.patches.seed_estop_pre_shipment_test
 # declared default ONLY where tabSingles has no row for it, never over a stored value, so a settings page saved before this
 # release does not show the new box unticked and save it as 0. Also on after_migrate. Cannot raise, safe twice.
 erpnext_enhancements.patches.backfill_product_build_settings_defaults
-# v1.831.0 -- Job number prefixes (Nik, 2026-11-19 Ops Review): seed two Document Naming Rules on Project, SRV- (condition
+# v1.831.0 -- Job number prefixes (the operations manager, 2026-11-19 Ops Review): seed two Document Naming Rules on Project, SRV- (condition
 # project_type = Service) and EVT- (project_type = Events), 5 digits, priority 10 so Frappe tries them before the
 # unconditional PRJ- rule (priority 0). Each counts on its own; SRV- starts after 100 (QuickBooks holds old customer-jobs
 # named SRV-00000 to SRV-00015), EVT- after 0, or after the highest existing Project with that prefix if higher (none on

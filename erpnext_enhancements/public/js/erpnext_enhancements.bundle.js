@@ -130,7 +130,7 @@ import "./global_enhancements/sidebar_collapse_heal.js";
 // sidebar across tabs, the record sidebar and the Training rail on every form and page), kept in
 // this browser. tests/test_sidebar_memory.py + scripts/test_sidebar_memory.js hold it.
 import "./global_enhancements/sidebar_memory.js";
-// v1.793.0 (Nik 2026-11-03, Mock C of the sidebar round): the module sidebar folds to frappe's own
+// v1.793.0 (the operations manager 2026-11-03, Mock C of the sidebar round): the module sidebar folds to frappe's own
 // 48px icon rail beside the pinned Dock instead of hiding (one wrapped method,
 // Sidebar.hides_when_collapsed), with the dock tiles' tooltip on each row, a pin, the rows this
 // person uses most first, count badges on Task / Pending Confirmations / My Work, a Recent row, and
@@ -213,7 +213,7 @@ import "./global_enhancements/attachment_preview_nav.js";
 // goes to the Projects Dashboard, Opportunity's to the Opportunity Kanban, and a Task's trail reads
 // Projects > its project > the task. Wraps frappe 16.53's frappe.ui.form.get_breadcrumbs. See the file.
 import "./global_enhancements/breadcrumb_targets.js";
-// At most two buttons in a form's top-right button area (v1.876.0, Nik 2026-12-03): past two, one
+// At most two buttons in a form's top-right button area (v1.876.0, the operations manager 2026-12-03): past two, one
 // stays and the rest fold into an "Actions" dropdown that clicks the hidden originals, ERPNext's
 // buttons included. Removes nothing; folds nothing on a frappe whose toolbar markup it does not
 // recognise. scripts/test_form_toolbar.mjs.

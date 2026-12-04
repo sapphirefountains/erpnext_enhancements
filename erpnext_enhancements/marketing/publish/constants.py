@@ -88,7 +88,7 @@ META_POSTING_TASK = "CREATE_CONTENT"
 #: which the metrics pull (TASK-2026-01488) needs.
 LINKEDIN_ORG_ROLE = "ADMINISTRATOR"
 
-#: Same shape as ``core/constants.OAUTH``. Decided 2026-09-22 (Nik):
+#: Same shape as ``core/constants.OAUTH``. Decided 2026-09-22 (the operations manager):
 #:
 #: * **Instagram publishes through the Facebook Page**, one Meta connection for both
 #:   networks, as the approvals packet files it. ``ads_read`` is requested because Meta

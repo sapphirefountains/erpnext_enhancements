@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Nikolas's six planner picks of 2026-11-03 (v1.788.0), page side.
+"""Norman's six planner picks of 2026-11-03 (v1.788.0), page side.
 
 The behaviour runs in ``scripts/test_planner_six_picks.js`` against the real kit modules (records.js,
 popover.js) and both real page scripts: the Lookahead's month band, "Open … in new tab" and Ctrl+Enter,
@@ -12,7 +12,7 @@ rule. This pins the wiring around them, each of which fails quietly:
   phone's compact row (the "Filters and tools" button is appended after them) and the keyboard order
   all follow without a CSS ``order``.
 * **Every redraw a row's arrow, the Needs crew chip, "+N more" and the Overview's Expand all cause goes
-  through ``ppl_keep_scroll``**: a bare ``this.render()`` there is the bug Nikolas reported.
+  through ``ppl_keep_scroll``**: a bare ``this.render()`` there is the bug Norman reported.
 * **The hover card is the kit's and both pages attach it once**, from ``p6a_ready``, on the chips only;
   the ``title=`` stays on every chip as the accessible fallback.
 * **The Crew board sorts through ``booking_order``** and the Calendar's foreign items too.

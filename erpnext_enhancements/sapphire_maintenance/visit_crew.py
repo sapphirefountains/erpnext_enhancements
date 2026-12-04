@@ -3,7 +3,7 @@
 
 """Multi-person maintenance visits: the crew table and its assignment mirror (P1.8).
 
-Some visits take more than one person, and some take several people all day (Nik, 2026-10-09).
+Some visits take more than one person, and some take several people all day (the operations manager, 2026-10-09).
 A Sapphire Maintenance Record therefore carries, besides ``technician``, a ``crew`` table (rows of
 Sapphire Visit Crew Member) plus ``planned_hours`` and ``full_day``. ``technician`` keeps its
 meaning: **the person filling in the visit**, the one clock autofill, the timesheet, the

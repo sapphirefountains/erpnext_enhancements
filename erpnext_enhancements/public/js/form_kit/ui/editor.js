@@ -206,7 +206,7 @@ export class RecordEditor {
 		window.open(`/login?redirect-to=${encodeURIComponent(here)}`, "_blank", "noopener");
 	}
 
-	// The record's notes and comments, under the steps (Nik, 2026-10-14: "I can't see comments which
+	// The record's notes and comments, under the steps (the operations manager, 2026-10-14: "I can't see comments which
 	// are extremely important"). The guided page replaced the Desk form, and with it the two places an
 	// Opportunity's history lives:
 	// - its Notes tab, ERPNext's `notes` table of CRM Note (1,049 notes on 235 deals on prod), read

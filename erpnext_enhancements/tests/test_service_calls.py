@@ -1,7 +1,7 @@
 """Bench-free pytest suite for Service Calls (``sapphire_maintenance/service_calls.py`` and
 ``service_call_approval.py``, v1.778.0).
 
-Nikolas, 2026-11-03: a one-off client without an agreement gets a Service Call that hangs off a
+Norman, 2026-11-03: a one-off client without an agreement gets a Service Call that hangs off a
 Service project, an Opportunity created at its FIRST status (never Closed Won on creation), a
 three-task project template dated from the visit, an emailed or texted approval link, and a
 Maintenance Record filed against the call instead of a Contract and Serial No. Pinned here:

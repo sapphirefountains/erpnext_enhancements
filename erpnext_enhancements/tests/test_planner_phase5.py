@@ -368,7 +368,7 @@ def _render_template(template, context):
 def _reset():
 	frappe.roles = ["Projects User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[])
 	frappe.flags = types.SimpleNamespace()
 	frappe.docs = {}
@@ -447,8 +447,8 @@ def _task(name="TASK-1", start="2026-10-15", **values):
 			"custom_customer_confirmation_due": None,
 			"custom_customer_confirmed_for": None,
 			"custom_crew": [
-				_Doc({"resource": "RES-1", "resource_name": "Austin Healey"}),
-				_Doc({"resource": "RES-2", "resource_name": "Korben Fox"}),
+				_Doc({"resource": "RES-1", "resource_name": "Avery Hayes"}),
+				_Doc({"resource": "RES-2", "resource_name": "Kurt Fox"}),
 			],
 			"modified": "2026-10-09 07:00:00",
 		}
@@ -467,8 +467,8 @@ def _visit(name="SMR-1", date="2026-10-16", **values):
 			"customer": "CUST-1",
 			"project": "PRJ-1",
 			"maintenance_contract": "MNT-1",
-			"technician": "austin@example.com",
-			"crew": [_Doc({"user": "korben@example.com"})],
+			"technician": "avery@example.com",
+			"crew": [_Doc({"user": "kurt@example.com"})],
 			"scheduled_visit_date": date,
 			"visit_date": None,
 			"customer_confirmation_due": None,
@@ -477,11 +477,11 @@ def _visit(name="SMR-1", date="2026-10-16", **values):
 	)
 	doc.update(values)
 	frappe.docs[("Sapphire Maintenance Record", name)] = doc
-	frappe.docs[("User", "austin@example.com")] = _Doc(
-		{"name": "austin@example.com", "full_name": "Austin Healey"}
+	frappe.docs[("User", "avery@example.com")] = _Doc(
+		{"name": "avery@example.com", "full_name": "Avery Hayes"}
 	)
-	frappe.docs[("User", "korben@example.com")] = _Doc(
-		{"name": "korben@example.com", "full_name": "Korben Fox"}
+	frappe.docs[("User", "kurt@example.com")] = _Doc(
+		{"name": "kurt@example.com", "full_name": "Kurt Fox"}
 	)
 	return doc
 
@@ -743,13 +743,13 @@ class TestWeatherOnThePlanner(unittest.TestCase):
 		_reset()
 
 	def test_a_flagged_day_is_a_worse_suggestion_and_says_why(self):
-		entry = {"date": "2026-10-12", "score": 12.5, "reason": "Austin is nearby."}
+		entry = {"date": "2026-10-12", "score": 12.5, "reason": "Avery is nearby."}
 		out = api.weather_adjust(entry, ["Rain 70%", "Wind 28 mph"])
 		self.assertEqual(out["score"], 72.5)
 		self.assertEqual(out["weather"], ["Rain 70%", "Wind 28 mph"])
-		self.assertEqual(out["reason"], "Austin is nearby. Forecast: Rain 70%, Wind 28 mph.")
+		self.assertEqual(out["reason"], "Avery is nearby. Forecast: Rain 70%, Wind 28 mph.")
 		clear = api.weather_adjust(entry, [])
-		self.assertEqual((clear["score"], clear["weather"], clear["reason"]), (12.5, [], "Austin is nearby."))
+		self.assertEqual((clear["score"], clear["weather"], clear["reason"]), (12.5, [], "Avery is nearby."))
 		self.assertIsNone(api.weather_adjust(None, ["Rain 70%"]))
 		self.assertEqual(api.WEATHER_PENALTY_MINUTES, 30)
 
@@ -833,10 +833,10 @@ def _availability(people, cells):
 
 class TestWhoIsFree(unittest.TestCase):
 	PEOPLE = [
-		{"name": "RES-1", "label": "Austin Healey", "group": "Field"},
-		{"name": "RES-2", "label": "Lisa Park", "group": "Field"},
-		{"name": "RES-3", "label": "Korben Fox", "group": "Field"},
-		{"name": "RES-4", "label": "Jesse Day", "group": "Field"},
+		{"name": "RES-1", "label": "Avery Hayes", "group": "Field"},
+		{"name": "RES-2", "label": "Lena Park", "group": "Field"},
+		{"name": "RES-3", "label": "Kurt Fox", "group": "Field"},
+		{"name": "RES-4", "label": "Jett Day", "group": "Field"},
 	]
 
 	def setUp(self):
@@ -861,17 +861,17 @@ class TestWhoIsFree(unittest.TestCase):
 		days = api.free_days(self.PEOPLE, self.cells, D(2026, 10, 12), D(2026, 10, 12), 4)
 		self.assertEqual(len(days), 1)
 		day = days[0]
-		self.assertEqual([e["label"] for e in day["free"]], ["Austin Healey"])
+		self.assertEqual([e["label"] for e in day["free"]], ["Avery Hayes"])
 		reasons = {e["label"]: e["reason"] for e in day["not_free"]}
 		self.assertEqual(
 			reasons,
 			{
-				"Jesse Day": "Only 2h free (6h booked of 8h)",
-				"Korben Fox": "Travelling",
-				"Lisa Park": "Time off",
+				"Jett Day": "Only 2h free (6h booked of 8h)",
+				"Kurt Fox": "Travelling",
+				"Lena Park": "Time off",
 			},
 		)
-		self.assertEqual([e["label"] for e in day["not_free"]], ["Jesse Day", "Korben Fox", "Lisa Park"])
+		self.assertEqual([e["label"] for e in day["not_free"]], ["Jett Day", "Kurt Fox", "Lena Park"])
 
 	def test_the_endpoint_is_gated_bounded_and_never_asks_google(self):
 		frappe.roles = []
@@ -890,7 +890,7 @@ class TestWhoIsFree(unittest.TestCase):
 			answer = api.who_is_free("2026-10-12", end="null", hours="")
 		self.assertEqual(avail.call_args, mock.call(D(2026, 10, 12), D(2026, 10, 12), None, google=False))
 		self.assertEqual((answer["start"], answer["end"], answer["hours"]), ("2026-10-12", "2026-10-12", 1.0))
-		self.assertEqual([e["label"] for e in answer["days"][0]["free"]], ["Austin Healey", "Jesse Day"])
+		self.assertEqual([e["label"] for e in answer["days"][0]["free"]], ["Avery Hayes", "Jett Day"])
 
 	def test_a_group_narrows_the_people_and_an_empty_group_says_so(self):
 		frappe.tables["Planner Resource"] = [
@@ -995,8 +995,8 @@ class TestConfirmationRules(unittest.TestCase):
 
 	def test_wording_helpers(self):
 		self.assertEqual(confirmations.join_names([]), "")
-		self.assertEqual(confirmations.join_names(["Austin"]), "Austin")
-		self.assertEqual(confirmations.join_names(["Austin", "Korben", "Jesse"]), "Austin, Korben and Jesse")
+		self.assertEqual(confirmations.join_names(["Avery"]), "Avery")
+		self.assertEqual(confirmations.join_names(["Avery", "Kurt", "Jett"]), "Avery, Kurt and Jett")
 		self.assertEqual(confirmations.date_text("2026-10-15"), "Thursday, October 15, 2026")
 		slot = (datetime.datetime(2026, 10, 15, 8, 0), datetime.datetime(2026, 10, 15, 13, 30))
 		self.assertEqual(confirmations.arrival(slot), ("8:00 AM – 1:30 PM", "8:00 AM", "1:30 PM"))
@@ -1136,7 +1136,7 @@ class TestConfirmationSending(unittest.TestCase):
 		for text in (
 			"Hello Pat",
 			"Highlands Plaza",
-			"Austin and Korben",
+			"Avery and Kurt",
 			"1 Main St, Denver",
 			# The company phone is shown the way people read it (form kit P2-B).
 			"(303) 555-0100",
@@ -1204,7 +1204,7 @@ class TestConfirmationSending(unittest.TestCase):
 	def test_a_visit_goes_to_its_customer_with_its_crew(self):
 		_visit(customer_confirmation_due="2026-10-16")
 		self.assertEqual(confirmations.send_one("Sapphire Maintenance Record", "SMR-1"), "sent")
-		self.assertIn("Austin and Korben", frappe.sent[0]["message"])
+		self.assertIn("Avery and Kurt", frappe.sent[0]["message"])
 		self.assertEqual(email_style.calls[-1][2]["pillar"], "service")
 		self.assertEqual(
 			frappe.docs[("Sapphire Maintenance Record", "SMR-1")]["customer_confirmed_for"], "2026-10-16"
@@ -1478,7 +1478,7 @@ class TestFieldsAndPatches(unittest.TestCase):
 			(seeded["name"], seeded["use_html"], seeded["response_html"]),
 			(confirmations.TEMPLATE, 1, confirmations.DEFAULT_RESPONSE),
 		)
-		frappe.docs[("Email Template", confirmations.TEMPLATE)] = _Doc({"subject": "Nik's own"})
+		frappe.docs[("Email Template", confirmations.TEMPLATE)] = _Doc({"subject": "Noah's own"})
 		module.execute()
 		self.assertEqual(len(frappe.inserted), 1)
 		self.assertEqual(frappe.sent, [])

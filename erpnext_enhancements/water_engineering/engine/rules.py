@@ -2,7 +2,7 @@
 
 The industry research (``docs/fountain-designer/research-industry-calculators.md`` section 7)
 found no published figure for foam-jet submergence, freeboard, lighting watts per foot of
-jet or weir, wind setpoints, liner allowance, spray loss, or labor. Nikolas decided on
+jet or weir, wind setpoints, liner allowance, spray loss, or labor. The operations manager decided on
 2026-11-01 that each becomes a **named, editable constant** on Water Engineering Settings,
 cited "Sapphire standard, <date>", until the designers set it.
 

@@ -407,7 +407,7 @@ def _receipts(trips, today_date):
 	and its receipts are settled.
 
 	It says which costs take a receipt, because it shows to every traveler alike: one paid out of
-	pocket or on a company card, never the per diem or mileage (Nik, 2026-09-28: "Meal receipts
+	pocket or on a company card, never the per diem or mileage (the operations manager, 2026-09-28: "Meal receipts
 	shouldn't be required if paid by per diem"). "Attach your receipts" alone sent someone owed
 	only per diem looking for meal receipts."""
 	due = []

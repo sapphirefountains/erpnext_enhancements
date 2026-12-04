@@ -47,7 +47,7 @@ STUBBED = (
 	MODULE,
 )
 CONTRACT = "MNT-CON-2026-00008"
-AUSTIN = "austin.healey@sapphirefountains.com"
+AVERY = "avery.hayes@sapphirefountains.com"
 
 shape = None
 STATE = {}
@@ -266,7 +266,7 @@ def _draft(name, serial, day="2026-10-19", contract=CONTRACT, **extra):
 		docstatus=0,
 		workflow_state="Draft",
 		visit_label=None,
-		technician=AUSTIN,
+		technician=AVERY,
 		crew=[],
 		maintenance_results=[],
 		chemistry_readings=[],
@@ -351,7 +351,7 @@ class TestHardware(unittest.TestCase):
 		self.assertFalse(STATE["flags"].mute_messages)
 
 
-def _comment(reference, content, by="nikolas@example.com", parent=None):
+def _comment(reference, content, by="norman@example.com", parent=None):
 	name = f"CMT-{len(STATE['comments'])}"
 	STATE["comments"].append(
 		_Dict(
@@ -379,14 +379,14 @@ class TestComments(unittest.TestCase):
 		_hardware()
 		training = "<!-- training-compliance:636275e86857 --><p><b>Required training is not current</b>"
 		conflict = (
-			"Kept a conflict on Mon Oct 12: Austin Healey: Booked on a day off. Reason: Working holiday"
+			"Kept a conflict on Mon Oct 12: Avery Hayes: Booked on a day off. Reason: Working holiday"
 		)
 		for name in ("4lpc1ncnah", "4lq1bpi8uk", "4lr8msbd4j", "4lsbmepacj"):
 			_comment(name, training, by="Administrator")
 			_comment(name, conflict)
 		_comment("4lpc1ncnah", "Scheduled over a conflict on the Maintenance Planner: Over by 2h")
 		self.gate = _comment("4lr8msbd4j", "Gate code is 4471 now")
-		_comment("4lr8msbd4j", "@Austin bring the fitting", parent=self.gate)
+		_comment("4lr8msbd4j", "@Avery bring the fitting", parent=self.gate)
 		# The same warning on another day: a different reason, the same people and courses.
 		_comment(
 			"4lsbmepacj",
@@ -417,9 +417,9 @@ class TestComments(unittest.TestCase):
 		self.assertEqual(
 			(gate.owner, gate.modified_by, gate.comment_email, gate.creation, gate.modified),
 			(
-				"nikolas@example.com",
-				"nikolas@example.com",
-				"nikolas@example.com",
+				"norman@example.com",
+				"norman@example.com",
+				"norman@example.com",
 				"2026-10-12 07:09:00",
 				"2026-10-12 07:09:00",
 			),
@@ -431,7 +431,7 @@ class TestComments(unittest.TestCase):
 		_fold()
 		copies = {c.content: c for c in STATE["comments"] if c.reference_name == "4lpc1ncnah"}
 		self.assertEqual(
-			copies["@Austin bring the fitting"].custom_parent_comment, copies["Gate code is 4471 now"].name
+			copies["@Avery bring the fitting"].custom_parent_comment, copies["Gate code is 4471 now"].name
 		)
 
 	def test_a_training_warning_is_the_same_by_its_marker_not_its_text(self):
@@ -472,7 +472,7 @@ class TestWhatIsLeft(unittest.TestCase):
 			"attachment": {"_file": True},
 			"invoice": {"sales_invoice": "ACC-SINV-2026-00001"},
 			"digest texted": {"dispatch_digest_sent_on": "2026-10-19"},
-			"crew digest texted": {"crew": [_Dict(user="korben@example.com", digest_sent_on="2026-10-19")]},
+			"crew digest texted": {"crew": [_Dict(user="kurt@example.com", digest_sent_on="2026-10-19")]},
 		}
 		for label, extra in cases.items():
 			with self.subTest(label=label):
@@ -488,10 +488,10 @@ class TestWhatIsLeft(unittest.TestCase):
 
 	def test_a_draft_planned_differently_is_left(self):
 		"""A date, technician or crew somebody set in the Maintenance Planner is not thrown away."""
-		_draft("kept", "SN-A", crew=[_Dict(user="korben@example.com")])
-		_draft("same", "SN-B", crew=[_Dict(user="korben@example.com")])
-		_draft("other_day", "SN-C", day="2026-10-21", crew=[_Dict(user="korben@example.com")])
-		_draft("other_tech", "SN-D", technician="jesse@example.com", crew=[_Dict(user="korben@example.com")])
+		_draft("kept", "SN-A", crew=[_Dict(user="kurt@example.com")])
+		_draft("same", "SN-B", crew=[_Dict(user="kurt@example.com")])
+		_draft("other_day", "SN-C", day="2026-10-21", crew=[_Dict(user="kurt@example.com")])
+		_draft("other_tech", "SN-D", technician="jett@example.com", crew=[_Dict(user="kurt@example.com")])
 		_draft("other_crew", "SN-E")
 		result = _fold()
 		self.assertEqual((result["kept"], result["removed"]), ("kept", ["same"]))

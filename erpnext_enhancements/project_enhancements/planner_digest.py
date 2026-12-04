@@ -98,7 +98,7 @@ def digest_lines(entry):
 
 	Phase 6D: the day's notes for the person's audience come first (``day_notes``), then their own
 	personal blocks with their own note (``blocks``), each entry carrying its ``text``
-	(``api/planner_blocks.digest_extras``). **Phase 6E (Nik, 2026-10-09): neither is worth a message
+	(``api/planner_blocks.digest_extras``). **Phase 6E (the operations manager, 2026-10-09): neither is worth a message
 	on its own.** They ride along only when the person already has something booked, so a day with
 	nothing but a note ("Shop meeting 7 am") answers no lines at all: no message, no claim. Notes are
 	for people who are texted anyway.

@@ -582,7 +582,7 @@ def _install_stubs():
 		return wrap(dargs[0]) if dargs and callable(dargs[0]) else wrap
 
 	frappe.whitelist = whitelist
-	frappe.session = types.SimpleNamespace(user="parker@example.com")
+	frappe.session = types.SimpleNamespace(user="piper@example.com")
 
 	def has_permission(doctype=None, ptype="read", doc=None, user=None, throw=False, **kwargs):
 		allowed = STATE["perm"].get((doctype, ptype), True)
@@ -1025,11 +1025,11 @@ class TestGracefulFailure(unittest.TestCase):
 		out = api.suggest_item(description=DESCRIPTION)
 		self.assertEqual(out["message"], rules.MSG_BUSY)
 		self.assertEqual(len(STATE["model_calls"]), api.RATE_LIMIT)
-		FRAPPE.session.user = "clegg@example.com"
+		FRAPPE.session.user = "cody@example.com"
 		try:
 			self.assertTrue(api.suggest_item(description=DESCRIPTION)["ok"], "another person's budget")
 		finally:
-			FRAPPE.session.user = "parker@example.com"
+			FRAPPE.session.user = "piper@example.com"
 
 	def test_a_cache_that_cannot_count_lets_the_call_through(self):
 		_reset(cache_broken=True)

@@ -137,7 +137,7 @@ def setUpModule():
 
 
 # The production board on 2026-10-13, cut down: CRM-OPP-2026-00178 was Closed Won and still
-# listed under Needs Analysis, where it had been before Brian moved it on the form.
+# listed under Needs Analysis, where it had been before Blake moved it on the form.
 PROD_COLUMNS = [
     ("Qualification", ["CRM-OPP-2026-00184"]),
     ("Needs Analysis", ["CRM-OPP-2026-00082", "CRM-OPP-2026-00178", "CRM-OPP-2026-00175"]),

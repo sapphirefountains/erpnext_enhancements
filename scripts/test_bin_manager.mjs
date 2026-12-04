@@ -11,7 +11,7 @@
  * frappe.route_options, and on_page_show runs. A browser Back or Forward lands on an entry and does
  * the same. Dialogs never touch history: the router closes an open one on a route change.
  *
- * Nik's rule: every screen is its own history entry; dialogs and state panels are not.
+ * The operations manager's rule: every screen is its own history entry; dialogs and state panels are not.
  *
  * Since v1.812.0 the page has four tabs (Bins, By project, Job sites, Problems), each a route and so
  * an entry, and the picker has filters, which are NOT entries: they are written into the picker's own
@@ -944,7 +944,7 @@ test("the real page: a count that needs no cost never asks, and a count to zero 
 
 const page_notice = (registry) => (registry.found && registry.found[".bm-notice"] ? registry.found[".bm-notice"][0].innerHTML || "" : "");
 
-// TASK-2026-02919 (Parker: "in the bin manager clicking the move button on an item doesn't have any function").
+// TASK-2026-02919 (Piper: "in the bin manager clicking the move button on an item doesn't have any function").
 // The button was wired. move_dialog listened on the "Make <bin> this item's bin" box's $input while building the
 // dialog, and Frappe builds no input for a field declared hidden (it is made only when the field is shown), so
 // the page threw before d.show() and the button did nothing. This stand-in builds no $input for a hidden field,

@@ -226,7 +226,7 @@ publishing scopes are reviewed by the same process.
 | `ads_read` | Ads Insights API — spend and campaign reporting; also what Meta requires for IG publishing when the person's Page role comes through Business Manager | Advanced |
 
 *Added 2026-09-22 (TASK-2026-01480):* `read_insights`, because Page post metrics need it and
-`pages_read_engagement` alone does not cover them. *Added 2026-09-22 (TASK-2026-01483, Nik's call):*
+`pages_read_engagement` alone does not cover them. *Added 2026-09-22 (TASK-2026-01483, the operations manager's call):*
 `pages_manage_engagement` and `instagram_manage_comments`, for a post's first comment. Neither can
 touch spend, but both can also moderate the Page's comments. Adding them now costs nothing; adding
 them after filing would mean a second review round. The Meta Publishing connection requests exactly
@@ -240,7 +240,7 @@ to answer. Do not request `business_management` unless a reviewer asks for it.
 **Since v1.507.0 the code enforces this.** A build check refuses `ads_management`,
 `business_management`, `pages_manage_ads` and `rw_ads` anywhere in the marketing module, and Meta
 Publishing's Connect refuses a login that carries one. If a reviewer asks for `business_management`,
-or Meta insists on `ads_management` for Instagram, that is a decision for Nik, not a box to tick: the
+or Meta insists on `ads_management` for Instagram, that is a decision for the operations manager, not a box to tick: the
 Instagram fallback is Meta's *Instagram API with Instagram Login*, which needs no ads permission at all.
 
 **Prerequisites before submitting:**

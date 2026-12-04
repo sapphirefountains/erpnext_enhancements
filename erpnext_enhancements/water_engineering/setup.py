@@ -95,7 +95,7 @@ def create_pump_item_fields():
 					# The pre-v1.758 place for curve points. Pump Curve records replace it
 					# (one per impeller / speed, with provenance); the readers still fall back
 					# to this table. Hidden since v1.799.1 (UI field audit: 0 of 1,574 Items
-					# hold a row after migrate_item_pump_curves; Nik's rule is hide, never
+					# hold a row after migrate_item_pump_curves; the operations manager's rule is hide, never
 					# delete). create_custom_fields updates the existing row on every migrate,
 					# so the flag has to be here or the next deploy would unhide it.
 					"fieldname": "custom_pump_curve",
@@ -770,7 +770,7 @@ def ensure_equipment_catalog():
 	the Fika reference catalog. Fields (schema) are created unguarded; the seed is
 	guarded so a data hiccup can never break a deploy/migrate. The Fountain Designer
 	catalog itself is never seeded here: ``catalog_seed.seed_catalog`` loads only the
-	rows Nikolas approved, and only when someone runs it."""
+	rows the operations manager approved, and only when someone runs it."""
 	create_equipment_item_fields()
 	create_catalog_item_fields()
 	try:

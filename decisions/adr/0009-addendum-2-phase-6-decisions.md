@@ -14,7 +14,7 @@ something the ADR had settled, or settles something it left open.
 ## A2.1 — `Chat Audit Log` is created, reversing X-1
 
 **Appendix B §13 recorded X-1: the ADR considered a `Chat Audit Log` DocType and rejected it.**
-Phase 6 reinstates it. Approved by Nikolas 2026-08-13.
+Phase 6 reinstates it. Approved by the operations manager 2026-08-13.
 
 **Why X-1 was right about the principle and wrong about the shape.** The principle — two audit
 tables are acceptable, two *definitions of a read* are not — still holds and is not weakened
@@ -48,7 +48,7 @@ it has moved it somewhere with weaker permissions and called that an audit trail
 ## A2.2 — The gate has exactly two doors, and the employee app is not one
 
 **`membership_filter_sql` now takes `allow_oversight`, defaulting to `False`.** Only
-`chat/retrieval/gate.py` passes `True`. Approved by Nikolas 2026-08-13.
+`chat/retrieval/gate.py` passes `True`. Approved by the operations manager 2026-08-13.
 
 It previously short-circuited on the caller's **roles**, so an oversight-role holder received the
 unrestricted `1 = 1` fragment on every query they made — including their own ordinary scrollback,
@@ -97,7 +97,7 @@ nobody wrote down is one that gets re-made.
 |---|---|
 | Retention length | **Keep forever.** `message_retention_days = 0`, `retention_mode = Disabled`. The job, dry run and survives-a-purge table are still built and tested |
 | `audit_survives_purge` | **On** |
-| "Who read my messages" view | **Enabled, naming the admin.** Enabled by Nikolas as a rollout step, not in the build PR |
+| "Who read my messages" view | **Enabled, naming the admin.** Enabled by the operations manager as a rollout step, not in the build PR |
 | Reason shown to the subject | **A category**, via a `reason_category` Select alongside the free-text reason |
 | Investigation exemption | **Not built.** The only shapes on offer were "with a second approver and a mandatory expiry" or "not at all", and not-at-all is the one that cannot rot |
 | Triton's reads in that view | **Shown, in a separate tab**, admin reads defaulting |

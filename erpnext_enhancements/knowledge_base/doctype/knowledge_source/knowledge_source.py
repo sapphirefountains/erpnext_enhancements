@@ -4,7 +4,7 @@
 """Knowledge Source: one saved link or uploaded file in the reference library (2026-11-25).
 
 Reference material, **not company knowledge**: nobody approves a source, so it is never an article
-and the AI tools label what they read from one as unreviewed reference (Nik, 2026-11-25, "Answer,
+and the AI tools label what they read from one as unreviewed reference (the operations manager, 2026-11-25, "Answer,
 labeled"). Every staff user reads the library (``Desk User``, as for articles); KB Authors and KB
 Approvers add to it; KB Approvers and System Managers may delete a source, so a file uploaded by
 mistake can be removed. Restricted material never goes in (ADR 0017 §5).

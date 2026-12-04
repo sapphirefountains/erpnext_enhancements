@@ -1,6 +1,6 @@
 """One-time migration patch (post_model_sync; listed in patches.txt).
 
-Shows the ToDo's Due Date again, on the form and in the list (v1.739.0, Nik 2026-10-23).
+Shows the ToDo's Due Date again, on the form and in the list (v1.739.0, the operations manager 2026-10-23).
 
 Three Property Setters hid ToDo's native ``date`` ("Due Date") on production, and none of them is
 in this repo:

@@ -580,7 +580,7 @@ DRAFT_SENTINELS = {
 #: Invented, and built by concatenation so push protection never sees a key shape in this file.
 STRIPE_KEY = "sk" + "_live_" + "a1B2" * 6
 WRITTEN_PASSWORD = "Pass" + "word: Otter#" + "2931"
-REQUESTER = "james@example.com"
+REQUESTER = "jared@example.com"
 
 
 def _draft_args(**changes):

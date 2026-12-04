@@ -41,7 +41,7 @@ export function makeP(mut) {
 }
 
 // ---------------------------------------------------------------------------
-// DOC-0049 governs pipe dimensions (Nikolas, 2026-11-01, audit decision D2). DRC derives its bores as
+// DOC-0049 governs pipe dimensions (the operations manager, 2026-11-01, audit decision D2). DRC derives its bores as
 // NPS OD minus two walls from its own metric table (Sch 40 2" = 52.48 mm); the Python port uses the
 // DOC-0049 "1, 2, 3 - Pipe Specs" OD / wall / ID (Sch 40 2" = 2.067" = 52.5018 mm). So before any
 // generator runs, DRC's pvc40 / pvc80 / steel40 size lists are replaced IN MEMORY with the DOC-0049

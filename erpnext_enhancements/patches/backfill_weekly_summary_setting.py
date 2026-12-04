@@ -7,7 +7,7 @@ Planner UX redesign P9 added ``weekly_summary_email`` (a Check, default ``0``) a
 reads ``None`` on production while the JSON says ``0``.
 
 ``None`` already means off to every reader (``planner_notices.setting`` reads it through ``cint``),
-and off is the point: Nik, 2026-10-21 (D16), wants the Monday email dark until he turns it on. The row
+and off is the point: the operations manager, 2026-10-21 (D16), wants the Monday email dark until he turns it on. The row
 is written anyway, for the reason ``project_planner_settings.materialize_defaults`` exists: a Single
 with some rows and not others is the state that switched drive padding and Google Routes off by
 themselves in v1.578.1, and keeping it whole means the next field somebody adds meets no surprise.

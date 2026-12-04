@@ -714,7 +714,7 @@ def price_bom(lines: list[dict], model: dict, prices: dict | None, rules: dict |
     """The merged engine lines as Water Feature Design Line rows (the contract's ``bom[]``).
 
     A labor line (hours, no Item) is priced at the house rule ``labor_rate_per_hr``; 0 is "not set",
-    so the line stays unpriced and the Budget print says so (Nikolas, 2026-11-01: no fabricated labor)."""
+    so the line stays unpriced and the Budget print says so (the operations manager, 2026-11-01: no fabricated labor)."""
     items = (prices or {}).get("items") or {}
     hints = (prices or {}).get("hints") or {}
     labor_rate = rules_engine.rule(rules, "labor_rate_per_hr")
@@ -1252,7 +1252,7 @@ def derive_model(model: dict | str, catalogs: dict | None = None, rules: dict | 
     total_gal = sum(volumes.values())
     op_gpm = _num(((network_result or {}).get("totals") or {}).get("pump_flow_gpm"))
 
-    # 3 regulated minimums, at the flow that actually circulates (Nikolas, 2026-11-01: checks run at the
+    # 3 regulated minimums, at the flow that actually circulates (the operations manager, 2026-11-01: checks run at the
     # operating flow); the design flow stands in only when there is no solved network.
     venue = str(site.get("venue_type") or "")
     if regulated and total_gal and "interactive" not in venue.lower():

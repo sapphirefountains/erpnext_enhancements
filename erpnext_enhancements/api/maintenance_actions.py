@@ -2,7 +2,7 @@
 
 The Maintenance Planner could move and reassign visits but never create one: every visit came from
 a contract (the nightly scheduler, or ``move_projected`` drafting the next one) or from the
-technician on site. Nik decided on 2026-10-09 that a scheduler may also add a draft visit for a site,
+technician on site. The operations manager decided on 2026-10-09 that a scheduler may also add a draft visit for a site,
 a day and a technician from the planner, **linked to the site's active contract when there is one, so
 it behaves like a scheduled visit**, and a plain visit when there is not.
 
@@ -30,7 +30,7 @@ Rules this keeps, because the page relies on them:
   open regular visit for the fountain (the lookup ``get_visit_defaults`` reports as ``open_visit``,
   :func:`_open_regular_visit`, not a second query) ``create_visit`` answers ``needs_reason`` like an
   overbooking, with the line folded into the same ``conflicts`` list, and creates nothing; sent again with
-  a ``reason`` it is created and the reason goes on the visit's timeline. Nik's call (2026-10-09): warn,
+  a ``reason`` it is created and the reason goes on the visit's timeline. The operations manager's call (2026-10-09): warn,
   never block.
 * **A visit linked to the contract is a scheduled visit.** When it is submitted it rolls the
   contract's next visit date forward (``maintenance_scheduling.update_next_visit_dates``), and while

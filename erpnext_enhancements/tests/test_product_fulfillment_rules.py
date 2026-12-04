@@ -1,8 +1,8 @@
 """Build, test and ship a product unit: the rules (v1.828.0, TASK-2026-03229 / -03230).
 
-Nikolas, 2026-11-18 (vault decisions/2026-11-18-estop-product-line.md): each E-Stop is built from
+Norman, 2026-11-18 (vault decisions/2026-11-18-estop-product-line.md): each E-Stop is built from
 a Work Order, gets a serial number, and must pass the Pre-Shipment Functional Test before it ships.
-Logan Penrod or Nathan Cox builds each unit and the other tests it: **the tester is never the
+Liam Parrish or Neal Cole builds each unit and the other tests it: **the tester is never the
 builder.** Two or three units of the common configuration wait on a shelf; the rest are built to
 order. ``erpnext_enhancements/product_fulfillment/rules.py`` holds every decision, with no Frappe in
 it, so this suite runs bench-free and stub-free.
@@ -10,7 +10,7 @@ it, so this suite runs bench-free and stub-free.
 What goes wrong without these checks, concretely:
 
 * the person who built a unit signs its test, which is the one thing the shop asked never to
-  happen, and a case or a stray space in the user id ("Logan@..." against "logan@...") lets it by;
+  happen, and a case or a stray space in the user id ("Liam@..." against "liam@...") lets it by;
 * a unit that passed and then failed a re-test ships on the strength of the old pass, or one that
   failed and was fixed is held for ever on the strength of the old failure;
 * ERPNext's "Auto Create Serial and Batch Bundle For Outward" (on, on prod) picks the oldest unit
@@ -27,8 +27,8 @@ import unittest
 from erpnext_enhancements import product_orders as po
 from erpnext_enhancements.product_fulfillment import rules
 
-LOGAN = "logan.penrod@example.com"
-NATHAN = "nathan.cox@example.com"
+LIAM = "liam.parrish@example.com"
+NEAL = "neal.cole@example.com"
 TEMPLATE = "Pre-Shipment Functional Test - E-Stop"
 ITEM = "PDT-0040-1-1-1-2-0"
 
@@ -153,24 +153,24 @@ class TestTheChecklist(unittest.TestCase):
 
 class TestTheTesterIsNeverTheBuilder(unittest.TestCase):
 	def test_someone_else_may_test(self):
-		self.assertIsNone(rules.tester_problem(NATHAN, LOGAN))
+		self.assertIsNone(rules.tester_problem(NEAL, LIAM))
 
 	def test_the_builder_may_not(self):
-		self.assertEqual(rules.tester_problem(LOGAN, LOGAN), rules.TESTER_IS_BUILDER)
+		self.assertEqual(rules.tester_problem(LIAM, LIAM), rules.TESTER_IS_BUILDER)
 
 	def test_case_and_spaces_do_not_make_two_people(self):
-		self.assertEqual(rules.tester_problem(" Logan.Penrod@Example.com ", LOGAN), rules.TESTER_IS_BUILDER)
+		self.assertEqual(rules.tester_problem(" Liam.Parrish@Example.com ", LIAM), rules.TESTER_IS_BUILDER)
 
 	def test_no_builder_means_nobody_can_show_it(self):
-		self.assertEqual(rules.tester_problem(NATHAN, ""), rules.NO_BUILDER)
-		self.assertEqual(rules.tester_problem(NATHAN, None), rules.NO_BUILDER)
+		self.assertEqual(rules.tester_problem(NEAL, ""), rules.NO_BUILDER)
+		self.assertEqual(rules.tester_problem(NEAL, None), rules.NO_BUILDER)
 
 	def test_no_tester(self):
-		self.assertEqual(rules.tester_problem("", LOGAN), rules.NO_TESTER)
+		self.assertEqual(rules.tester_problem("", LIAM), rules.NO_TESTER)
 
 	def test_the_signer_is_the_tester(self):
-		self.assertIsNone(rules.tester_problem(NATHAN, LOGAN, signer=NATHAN))
-		self.assertEqual(rules.tester_problem(NATHAN, LOGAN, signer=LOGAN), rules.SIGNER_NOT_TESTER)
+		self.assertIsNone(rules.tester_problem(NEAL, LIAM, signer=NEAL))
+		self.assertEqual(rules.tester_problem(NEAL, LIAM, signer=LIAM), rules.SIGNER_NOT_TESTER)
 
 	def test_blanks_are_never_the_same_person(self):
 		self.assertFalse(rules.same_person("", ""))
@@ -179,54 +179,54 @@ class TestTheTesterIsNeverTheBuilder(unittest.TestCase):
 
 class TestAUnitsState(unittest.TestCase):
 	def test_untested(self):
-		self.assertEqual(rules.unit_state([], LOGAN), rules.UNIT_UNTESTED)
-		self.assertEqual(rules.unit_state(None, LOGAN), rules.UNIT_UNTESTED)
+		self.assertEqual(rules.unit_state([], LIAM), rules.UNIT_UNTESTED)
+		self.assertEqual(rules.unit_state(None, LIAM), rules.UNIT_UNTESTED)
 
 	def test_a_draft_or_cancelled_test_is_not_a_test(self):
-		self.assertEqual(rules.unit_state([qi("Accepted", NATHAN, docstatus=0)], LOGAN), rules.UNIT_UNTESTED)
-		self.assertEqual(rules.unit_state([qi("Cancelled", NATHAN, docstatus=2)], LOGAN), rules.UNIT_UNTESTED)
+		self.assertEqual(rules.unit_state([qi("Accepted", NEAL, docstatus=0)], LIAM), rules.UNIT_UNTESTED)
+		self.assertEqual(rules.unit_state([qi("Cancelled", NEAL, docstatus=2)], LIAM), rules.UNIT_UNTESTED)
 
 	def test_passed_by_someone_else(self):
-		self.assertEqual(rules.unit_state([qi("Accepted", NATHAN)], LOGAN), rules.UNIT_PASSED)
+		self.assertEqual(rules.unit_state([qi("Accepted", NEAL)], LIAM), rules.UNIT_PASSED)
 
 	def test_passed_by_its_builder_does_not_stand(self):
-		self.assertEqual(rules.unit_state([qi("Accepted", LOGAN)], LOGAN), rules.UNIT_TESTER_IS_BUILDER)
+		self.assertEqual(rules.unit_state([qi("Accepted", LIAM)], LIAM), rules.UNIT_TESTER_IS_BUILDER)
 
 	def test_no_builder_does_not_stand(self):
-		self.assertEqual(rules.unit_state([qi("Accepted", NATHAN)], None), rules.UNIT_NO_BUILDER)
+		self.assertEqual(rules.unit_state([qi("Accepted", NEAL)], None), rules.UNIT_NO_BUILDER)
 
 	def test_the_newest_test_decides(self):
-		failed_then_passed = [qi("Rejected", NATHAN, "2026-11-16"), qi("Accepted", NATHAN, "2026-11-18")]
-		passed_then_failed = [qi("Accepted", NATHAN, "2026-11-16"), qi("Rejected", NATHAN, "2026-11-18")]
-		self.assertEqual(rules.unit_state(failed_then_passed, LOGAN), rules.UNIT_PASSED)
-		self.assertEqual(rules.unit_state(passed_then_failed, LOGAN), rules.UNIT_FAILED)
+		failed_then_passed = [qi("Rejected", NEAL, "2026-11-16"), qi("Accepted", NEAL, "2026-11-18")]
+		passed_then_failed = [qi("Accepted", NEAL, "2026-11-16"), qi("Rejected", NEAL, "2026-11-18")]
+		self.assertEqual(rules.unit_state(failed_then_passed, LIAM), rules.UNIT_PASSED)
+		self.assertEqual(rules.unit_state(passed_then_failed, LIAM), rules.UNIT_FAILED)
 
 	def test_same_day_tests_go_by_when_they_were_made(self):
 		tests = [
-			qi("Accepted", NATHAN, created="2026-11-18 08:00:00", name="QI-1"),
-			qi("Rejected", NATHAN, created="2026-11-18 15:00:00", name="QI-2"),
+			qi("Accepted", NEAL, created="2026-11-18 08:00:00", name="QI-1"),
+			qi("Rejected", NEAL, created="2026-11-18 15:00:00", name="QI-2"),
 		]
-		self.assertEqual(rules.unit_state(tests, LOGAN), rules.UNIT_FAILED)
+		self.assertEqual(rules.unit_state(tests, LIAM), rules.UNIT_FAILED)
 
 	def test_a_backdated_report_date_does_not_hide_a_later_failure(self):
 		# Manager review of #1470: report_date is typed by the tester. A failed re-test dated a day
 		# early must still overturn the pass it followed; the order is when each test was submitted.
-		passed = qi("Accepted", NATHAN, day="2026-11-18", name="QI-1")
+		passed = qi("Accepted", NEAL, day="2026-11-18", name="QI-1")
 		passed["modified"] = "2026-11-18 09:00:00"
-		failed = qi("Rejected", NATHAN, day="2026-11-17", name="QI-2")
+		failed = qi("Rejected", NEAL, day="2026-11-17", name="QI-2")
 		failed["modified"] = "2026-11-18 15:00:00"
-		self.assertEqual(rules.unit_state([passed, failed], LOGAN), rules.UNIT_FAILED)
+		self.assertEqual(rules.unit_state([passed, failed], LIAM), rules.UNIT_FAILED)
 
 	def test_only_the_pre_shipment_template_counts_when_one_is_set(self):
-		other = [qi("Accepted", NATHAN, template="Incoming Components")]
-		self.assertEqual(rules.unit_state(other, LOGAN, ITEM, TEMPLATE), rules.UNIT_UNTESTED)
+		other = [qi("Accepted", NEAL, template="Incoming Components")]
+		self.assertEqual(rules.unit_state(other, LIAM, ITEM, TEMPLATE), rules.UNIT_UNTESTED)
 		self.assertEqual(
-			rules.unit_state(other, LOGAN, ITEM, None), rules.UNIT_PASSED, "no template: any counts"
+			rules.unit_state(other, LIAM, ITEM, None), rules.UNIT_PASSED, "no template: any counts"
 		)
 
 	def test_a_test_of_another_item_does_not_count(self):
 		self.assertEqual(
-			rules.unit_state([qi("Accepted", NATHAN, item="PDT-0040-2-1-0-0-0")], LOGAN, ITEM),
+			rules.unit_state([qi("Accepted", NEAL, item="PDT-0040-2-1-0-0-0")], LIAM, ITEM),
 			rules.UNIT_UNTESTED,
 		)
 
@@ -238,8 +238,8 @@ class TestTheDeliveryGate(unittest.TestCase):
 	def test_a_tested_unit_ships(self):
 		problems = rules.delivery_gate(
 			[self.row(["SF-26-00001"])],
-			{"SF-26-00001": [qi("Accepted", NATHAN)]},
-			{"SF-26-00001": LOGAN},
+			{"SF-26-00001": [qi("Accepted", NEAL)]},
+			{"SF-26-00001": LIAM},
 			TEMPLATE,
 		)
 		self.assertEqual(problems, [])
@@ -247,8 +247,8 @@ class TestTheDeliveryGate(unittest.TestCase):
 	def test_every_unit_needs_a_serial_picked(self):
 		problems = rules.delivery_gate(
 			[self.row(["SF-26-00001"], qty=2)],
-			{"SF-26-00001": [qi("Accepted", NATHAN)]},
-			{"SF-26-00001": LOGAN},
+			{"SF-26-00001": [qi("Accepted", NEAL)]},
+			{"SF-26-00001": LIAM},
 		)
 		self.assertEqual([p["code"] for p in problems], [rules.SERIALS_MISSING])
 		problems = rules.delivery_gate([self.row([], qty=1)], {}, {})
@@ -258,12 +258,12 @@ class TestTheDeliveryGate(unittest.TestCase):
 		problems = rules.delivery_gate(
 			[self.row(["A", "B", "C", "D"], qty=4)],
 			{
-				"A": [qi("Accepted", NATHAN)],
-				"B": [qi("Rejected", NATHAN)],
-				"C": [qi("Accepted", LOGAN)],
+				"A": [qi("Accepted", NEAL)],
+				"B": [qi("Rejected", NEAL)],
+				"C": [qi("Accepted", LIAM)],
 				"D": [],
 			},
-			{"A": LOGAN, "B": LOGAN, "C": LOGAN, "D": LOGAN},
+			{"A": LIAM, "B": LIAM, "C": LIAM, "D": LIAM},
 		)
 		self.assertEqual(
 			[(p["serial"], p["code"]) for p in problems],

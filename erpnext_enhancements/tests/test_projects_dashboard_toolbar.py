@@ -1,12 +1,12 @@
 """The Projects Dashboard's head band, tabs and Priority Overview filters (Mock B, v1.781.0;
 slimmed in v1.785.0), read as files.
 
-Nikolas, 2026-11-03: the tabs' contents had "variable styles, difficult to read"; he picked Mock B
+Norman, 2026-11-03: the tabs' contents had "variable styles, difficult to read"; he picked Mock B
 from the canvas. The shell gained a navy head band (title in the display face, the search field,
 Refresh with "Updated N min ago", the "+" menu, four live tiles), the five tabs (six since the
 Products tab, v1.824.0) are always visible ("View More" is retired), and the Priority Overview has stream chips, a Ranked-only box
 and a Group-by-stream toggle. Spend % became Budget. The red-to-green hue scale on priority
-badges went. Since v1.798.0 the stream chips are a set (Nikolas, 2026-11-06: "being able to select
+badges went. Since v1.798.0 the stream chips are a set (Norman, 2026-11-06: "being able to select
 multiple value streams would be good, rather than just one at a time"): each one toggles, the rows
 are the union, All is the empty set, and the one-string `stream` a browser saved before is still read.
 
@@ -58,7 +58,7 @@ SELECTOR_CODE = _strip_js(SELECTOR)
 CSS_CODE = re.sub(r"/\*[\s\S]*?\*/", "", CSS)
 
 TABS = re.findall(r'<button type="button" class="pd-tab[^"]*"([^>]*)data-route="([^"]+)"', HTML_CODE)
-# Products is the sixth since v1.824.0 (Nikolas, 2026-11-18: a product sale is a Sales Order).
+# Products is the sixth since v1.824.0 (Norman, 2026-11-18: a product sale is a Sales Order).
 SIX_TABS = [
 	"priority-overview",
 	"portfolio-gantt",
@@ -217,7 +217,7 @@ class TestHeadBand(unittest.TestCase):
 		block = JS_CODE[JS_CODE.index("const TILE_TESTS = {") :]
 		block = block[: block.index("};")]
 		self.assertEqual(re.findall(r'"([a-z0-9-]+)":', block), tiles)
-		# The labels Nikolas chose, and no "value in flight" tile (declined).
+		# The labels Norman chose, and no "value in flight" tile (declined).
 		for label in ("Active", "Past expected end", "Due in 30 days", "No company rank"):
 			self.assertIn(f'<span class="pd-tile-l">{label}</span>', HTML_CODE)
 		self.assertNotIn("in flight", HTML_CODE)

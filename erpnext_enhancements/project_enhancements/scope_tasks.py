@@ -1,9 +1,9 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The Scope tab's task actions, the pure part (v1.777.0; Nik, 2026-11-03).
+"""The Scope tab's task actions, the pure part (v1.777.0; the operations manager, 2026-11-03).
 
-Nik: "I need the Scope tab to be rethought. The Tasks Tree should probably be at the top, and I'd
+The operations manager: "I need the Scope tab to be rethought. The Tasks Tree should probably be at the top, and I'd
 like a way to import entire templates of tasks via the Tasks Tree. Make the Add a new task button
 have a good flow without leaving the project page." And later the same day: "Also a way to mass
 delete tasks from the Project page of the Scope tab."

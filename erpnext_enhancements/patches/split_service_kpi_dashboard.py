@@ -1,6 +1,6 @@
 """Split maintenance out of the Operations KPI dashboard into Service (v1.530.0).
 
-Nik, 2026-09-24: maintenance does not belong under Operations but under Production, as a
+The operations manager, 2026-09-24: maintenance does not belong under Operations but under Production, as a
 Service dashboard, and Operations becomes the inventory dashboard, with a KPI for
 unscheduled store runs. The code side is the new ``_service_metrics`` aggregator and the
 inventory set in ``_operations_metrics``. This patch does the five things a code change
@@ -11,7 +11,7 @@ cannot do on its own, each guarded so one failure does not stop the rest or the 
    it), the way the procurement fields on Purchase Order are. It is a Check with default 0 on
    a normal doctype, so the one ``ALTER`` writes 0 into every existing row, which is correct.
 2. **Home Depot and Lowe's are ticked**, the two counters behind 206 of the year's card
-   purchases and the case Nik described. Only when *no* supplier is ticked yet, so the
+   purchases and the case the operations manager described. Only when *no* supplier is ticked yet, so the
    patch can never overturn a later decision to untick one. Which other suppliers count is
    for the review meeting to decide, in the Desk.
 3. **KPI Targets follow their KPIs.** A target is keyed on department, so one set against

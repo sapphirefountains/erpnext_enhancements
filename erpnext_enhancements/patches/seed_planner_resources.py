@@ -2,7 +2,7 @@
 
 The planner books hours against **Planner Resources**, not Employees (a subcontractor crew has no
 Employee at all), so on day one the page would be an empty grid. This creates a resource for each
-active employee the planner is meant to book, so Nik opens it and sees the field crew, the PMs and
+active employee the planner is meant to book, so the operations manager opens it and sees the field crew, the PMs and
 the designers already there:
 
 * designation contains "Technician" -> group **Field**, home team **Maintenance**
@@ -14,11 +14,11 @@ case-insensitive. Anyone else (the office, sales, accounting) gets no resource a
 on the planner; add one by hand if that changes.
 
 **No work-pattern rows.** A resource with none works Monday to Friday at the Project Planner
-Settings' full-day hours, which is right for most people. Austin's Monday-to-Wednesday week is Nik's
+Settings' full-day hours, which is right for most people. A technician's Monday-to-Wednesday week is the operations manager's
 to enter in the Desk, deliberately: guessing a person's schedule here would be a fact nobody gave us.
 
 **Insert-only and keyed on employee.** An employee who already has a resource (active or not) is
-skipped, so a person Nik retired or re-grouped by hand is never recreated or reverted. Safe twice.
+skipped, so a person the operations manager retired or re-grouped by hand is never recreated or reverted. Safe twice.
 
 ``select_resource_group`` is a pure function of two strings so the rule is testable without a
 bench. The patch **cannot raise**: one that does aborts ``bench migrate``, which on this repo is

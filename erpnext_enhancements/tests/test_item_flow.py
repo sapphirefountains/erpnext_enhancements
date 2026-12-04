@@ -297,7 +297,7 @@ def _install_frappe_stub():
 		return wrap(dargs[0]) if dargs and callable(dargs[0]) else wrap
 
 	frappe.whitelist = whitelist
-	frappe.session = types.SimpleNamespace(user="parker@example.com")
+	frappe.session = types.SimpleNamespace(user="piper@example.com")
 	STATE = {}
 	frappe.get_roles = lambda user=None: list(STATE["roles"])
 
@@ -535,7 +535,7 @@ def _reset(perm=None):
 			"release_refusal": None,
 		}
 	)
-	FRAPPE.session.user = "parker@example.com"
+	FRAPPE.session.user = "piper@example.com"
 	FRAPPE.flags.mute_messages = False
 	FRAPPE.message_log.clear()
 	_item("LG-505025", is_stock_item=1)
@@ -791,7 +791,7 @@ def _bin_b():
 
 class TestTheBinAssignment(unittest.TestCase):
 	"""v1.692.1: the bin the flow saves is also where the item is assigned, an enabled Putaway Rule
-	through ``bin_assignments.ensure_assignment`` (bins are Putaway Rules: Nik, 2026-10-14)."""
+	through ``bin_assignments.ensure_assignment`` (bins are Putaway Rules: the operations manager, 2026-10-14)."""
 
 	def setUp(self):
 		_reset()
@@ -943,7 +943,7 @@ class TestAsset(unittest.TestCase):
 
 	def test_a_resend_from_someone_else_is_not_theirs(self):
 		self._create()
-		FRAPPE.session.user = "clegg@example.com"
+		FRAPPE.session.user = "cody@example.com"
 		other = self._create()
 		self.assertEqual(other["deduped"], 0)
 		self.assertEqual(len(STATE["db"]["Asset"]), 2)

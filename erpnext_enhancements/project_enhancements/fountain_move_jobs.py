@@ -3,7 +3,7 @@
 
 """Fountain Move jobs: a project that moves a customer's fountain, scheduled on the Maintenance Planner.
 
-Nik, 2026-10-21: "the Maintenance planner also handles Fountain Moves". A move job is an ordinary
+The operations manager, 2026-10-21: "the Maintenance planner also handles Fountain Moves". A move job is an ordinary
 **Service** project with the Check ``Project.custom_is_fountain_move`` ticked (not a Project Type of
 its own, so Service reports keep counting moves). What the tick does:
 
@@ -24,8 +24,8 @@ its own, so Service reports keep counting moves). What the tick does:
   The Project Planner's Overdue tray (bulk complete / cancel / reschedule) and its successor shift
   are left as they are: tidying an overdue task is not scheduling it.
 
-The template itself (:data:`TEMPLATE_TASKS`, Nik's compact list) is seeded once by
-``patches.seed_fountain_move_template`` and is Nik's to edit in the Desk afterwards. Everything here
+The template itself (:data:`TEMPLATE_TASKS`, the operations manager's compact list) is seeded once by
+``patches.seed_fountain_move_template`` and is the operations manager's to edit in the Desk afterwards. Everything here
 that runs inside another document's save is defensive and never raises: ``doc_events`` fire during
 ERPNext's own test bootstrap, before this app's custom fields exist.
 """
@@ -41,7 +41,7 @@ FLAG = "custom_is_fountain_move"
 #: The Project Template the seed patch creates. Renaming it in the Desk stops the automatic fill.
 TEMPLATE = "Fountain Move"
 TEMPLATE_DOCTYPE = "Project Template"
-#: Nik, 2026-10-21: a move job is a Service project with the box ticked.
+#: the operations manager, 2026-10-21: a move job is a Service project with the box ticked.
 PROJECT_TYPE = "Service"
 #: This site's spelling of a canceled Task (a Property Setter on Task.status).
 CANCELED = "Canceled"
@@ -59,7 +59,7 @@ OPEN_MOVE_TASKS_SQL = f"""p.`{FLAG}` = 1
 		AND IFNULL(t.status, '') NOT IN %(finished)s
 		AND IFNULL(p.status, '') NOT IN %(closed)s"""
 
-#: Nik's compact list, 2026-10-21. ``hours`` is the task's whole estimate, which the planner splits
+#: the operations manager's compact list, 2026-10-21. ``hours`` is the task's whole estimate, which the planner splits
 #: over its crew: the Move day is 4 h with two people, so each is booked 2 h. The office tasks have
 #: no hours, so they book nobody and get no Maintenance Planner card.
 TEMPLATE_TASKS = (
@@ -553,7 +553,7 @@ def move_task(task, modified, date=None, crew=None, reason=None):
 def seed_template():
 	"""Create the Fountain Move Project Template and its template Tasks, unless it exists.
 
-	Insert-only by name: once seeded it is Nik's to edit, and a later run never touches it.
+	Insert-only by name: once seeded it is the operations manager's to edit, and a later run never touches it.
 	Returns ``"created"`` or ``"exists"``; raises on a failure (the patch catches and logs).
 	"""
 	if template_exists():
@@ -585,7 +585,7 @@ def _task_has(column):
 
 
 def make_move_job(project, cancel_from_template=None):
-	"""Turn an existing project into a move job (PRJ-00775, Nik's approval of 2026-10-21).
+	"""Turn an existing project into a move job (PRJ-00775, the operations manager's approval of 2026-10-21).
 
 	* project type Service, the box ticked, the template set to Fountain Move;
 	* when ``cancel_from_template`` names a Project Template, each of the project's tasks made from

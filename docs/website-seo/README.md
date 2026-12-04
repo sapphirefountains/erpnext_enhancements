@@ -1,6 +1,6 @@
 # Website SEO: read-only audit abilities for AI
 
-This is phase 1 of AI-assisted SEO for `www.sapphirefountains.com`, agreed with Nik on
+This is phase 1 of AI-assisted SEO for `www.sapphirefountains.com`, agreed with the operations manager on
 2026-10-27. In this phase an AI client can **audit** the site's SEO over MCP and cannot change
 anything through these abilities. Phase 2 lets the AI propose changes, which a Marketing Manager
 approves in wp-admin, and nobody approves their own change. Phase 3 adds a Search Console tool to
@@ -55,7 +55,7 @@ If `seo-agent` is already an Editor, as it was on 2026-10-27, change it:
 **Users → seo-agent → Role → Contributor → Update User.** Its application passwords keep working.
 [`claude-connection.md`](claude-connection.md#1-the-seo-agent-user) has the same step.
 
-A second line of defence is still open, and it is Nik's call: hide Slim SEO's `update-*` abilities
+A second line of defence is still open, and it is the operations manager's call: hide Slim SEO's `update-*` abilities
 from MCP altogether. Core's `wp_register_ability_args` filter can set their `meta.mcp.public` to
 `false` (MCP Adapter `McpAbilityExposure`). That matters for anyone who connects an AI as a real
 Editor. It belongs in this mu-plugin, with a test.

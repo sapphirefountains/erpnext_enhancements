@@ -4,7 +4,7 @@
 """Disputing a graded answer — the human half of AI grading.
 
 As of v1.490.0 a Short Answer is marked by an AI with **no human sign-off in
-front of it** (Nik, 2026-09-19; ADR 0015). This module is the thing that makes
+front of it** (the operations manager, 2026-09-19; ADR 0015). This module is the thing that makes
 that defensible: the machine decides, and the person it decided about can say it
 got that wrong, and a named Training Manager then rules.
 

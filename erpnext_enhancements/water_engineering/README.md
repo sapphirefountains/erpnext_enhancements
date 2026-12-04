@@ -145,7 +145,7 @@ Seeded by `setup_print_formats.ensure_water_print_formats` on every migrate. Sin
 Feature Design format reads the schema-2 record through `we_print` (`prints.py`): nothing on paper
 recomputes the engine, and the nine retired child tables are not read anywhere.
 
-Nikolas asked for "a printable report view and other views with design information for printing and
+The operations manager asked for "a printable report view and other views with design information for printing and
 emailing" in the house style, so every view is the print design system's chrome
 ([`docs/print-design-system.md`](../../docs/print-design-system.md)):
 
@@ -239,7 +239,7 @@ layout spec (`tests/test_layout_field_order_coverage.py`).
 ### Seeding the catalog
 
 The data and the approval list live in `docs/fountain-designer/catalog/`. `approved.json` names the
-rows Nikolas approved by `"Manufacturer|Model"` (case and spacing ignored) or by the row's `id`; an entry
+rows the operations manager approved by `"Manufacturer|Model"` (case and spacing ignored) or by the row's `id`; an entry
 may be an object (`key` or `id`) with `item_code` to attach the row to an Item that already exists, or
 `item_name` to name the new one. Rows sharing a manufacturer + model (several part numbers of one model)
 are told apart by their first part number and must be approved by `id`. Floating aerators in
@@ -258,7 +258,7 @@ brand are filled when blank and never overwritten. The summary lists, per kind, 
 updated, unchanged, unapproved, approved but not in the data, and refused (with the reason), plus
 `codes` (each approved row's Item code) and `renames_pending` (Items that exist under another code).
 
-**Item codes are the manufacturer's part numbers** (v1.775.0; Nikolas, 2026-11-02). In order:
+**Item codes are the manufacturer's part numbers** (v1.775.0; the operations manager, 2026-11-02). In order:
 
 1. an `approved.json` entry's `item_code` always wins (that is how a row is attached to a Sapphire
    Item that already exists);
@@ -305,7 +305,7 @@ await frappe.xcall("erpnext_enhancements.water_engineering.catalog_seed.rename_c
 // read `seconds` from the first round, then raise `limit` so a round stays well under a minute
 ```
 
-**Merging a row into an Item Sapphire already had** (v1.775.0; Nikolas, 2026-11-02). Suppose an
+**Merging a row into an Item Sapphire already had** (v1.775.0; the operations manager, 2026-11-02). Suppose an
 `approved.json` entry's `item_code` names an existing Item, and the loader's own Item for that row still
 carries the row's catalog id under its old code. That is not a rename, so it is planned as a **merge**.
 `merges` lists it as `{old, new, kind, catalog_id, basis, moves, writes, delete: true}`. `writes`
@@ -362,7 +362,7 @@ Frappe's own `_validate_length` rule: a Data, Link or Select field holds `length
 Frappe words it, in a dry run and a write alike. Nothing is truncated. Frappe itself checks lengths only
 on insert, so before this a dry run could not see them.
 
-**Where to buy each Item** (v1.776.0; Nikolas, 2026-11-02). `purchasing.json`, beside the catalog,
+**Where to buy each Item** (v1.776.0; the operations manager, 2026-11-02). `purchasing.json`, beside the catalog,
 gives each row a seller found on the public web: the seller's name, its own part number, the product
 page and the advertised price for one unit. Its schema, and how to refresh prices, are in the catalog
 README. Once the Item is found or created, and inside the same per-row savepoint, the loader does
@@ -371,7 +371,7 @@ three things:
 1. **Supplier.** It finds the Supplier with exactly the seller's name, or creates one (group
    "Distributor", type Company, country United States unless the entry says `seller_country`). An
    existing Supplier is never renamed or edited. A seller that matches an existing Supplier only once
-   case and spaces are ignored (`Inyo Pools` against `INYO Pools`) is refused, so Nikolas decides which
+   case and spaces are ignored (`Inyo Pools` against `INYO Pools`) is refused, so the operations manager decides which
    name is right. That seller is skipped; the Item and the row's other sellers still load.
 2. **Item Supplier row.** It finds the Item's row for that supplier and sets `supplier_part_no` and
    `purchase_url`, or appends the row. Rows for any other supplier, such as Conely's `PEN022035` on

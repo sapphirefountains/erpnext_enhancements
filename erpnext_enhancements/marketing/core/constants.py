@@ -174,7 +174,7 @@ SECRET_QUERY_KEYS = frozenset(
 CLICK_VIEW_LOOKBACK_DAYS = 90
 
 #: How far back the first sync of an account reads: as far as each platform serves daily figures
-#: (checked 2026-10-29). Nik, 2026-10-29: keep a history of everything. Google Ads cut granular
+#: (checked 2026-10-29). The operations manager, 2026-10-29: keep a history of everything. Google Ads cut granular
 #: (daily) reporting to 37 months on 2026-06-01; Meta's insights refuse a start "beyond 37 months";
 #: LinkedIn keeps ad analytics ten years but describes a "6-month daily retention period" on the same
 #: page, so daily reads stop at six months there. 37 months is about 1,126 days; 1,120 stays inside it.

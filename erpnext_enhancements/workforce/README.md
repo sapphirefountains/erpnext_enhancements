@@ -211,7 +211,7 @@ but are excluded from distance and stop detection, where a 300 m fix would inven
 ## Pay rates and costing (v1.480.0)
 
 **WI-016 chose costing-rate-only**: keep pay out of ERPNext, give each employee an Activity
-Cost row with a typed-in costing rate, and let Timesheets cost from that. **Nik reversed that
+Cost row with a typed-in costing rate, and let Timesheets cost from that. **The operations manager reversed that
 on 2026-09-17.** Pay now lives on the Employee as effective-dated `Employee Pay Rate` rows
 (`custom_pay_rates`, a fixture Custom Field at **permlevel 1** — HR Manager, Accounts Manager,
 System Manager; `patches/seed_employee_pay_visibility` grants the read), and everything
@@ -321,7 +321,7 @@ before it (`edit_previous_start` / `edit_previous_end`, kept once per waiting sp
 happens when somebody who may edit another person's time but may not approve that person's
 edits does it, a Projects Manager included.
 
-**Who approves (Nikolas, 2026-11-19)** is `time_edits.may_approve`: the user of the employee
+**Who approves (the operations manager, 2026-11-19)** is `time_edits.may_approve`: the user of the employee
 named in the employee's `reports_to`, or anyone holding HR Manager or System Manager. Nothing
 else. It is deliberately its own rule and not the Time Correction Request gate
 (`permissions.can_review`, whose `TCR_MANAGER_ROLES` include Projects Manager and which is

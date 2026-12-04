@@ -74,7 +74,7 @@ STEPS = [
 		"sla_business_days": 2,
 		"description": (
 			"Sales schedules and leads the internal hand-off with the PM and tech "
-			"lead (Lisa joins for build projects with a schedule of values). Right "
+			"lead (Finance joins for build projects with a schedule of values). Right "
 			"after the production meeting works best; a quick video chat is fine. "
 			"Make sure contracts, notes, and preliminary designs are accessible. "
 			"Record attendees in the step notes."
@@ -91,7 +91,7 @@ STEPS = [
 			"Completes itself when the Payment Received box on the Budget tab is "
 			"ticked — that also notifies the PM and AE that the project is "
 			"financially cleared to proceed. Exceptions (starting before payment) "
-			"need James's approval until the parameter guidelines exist."
+			"need the CEO's approval until the parameter guidelines exist."
 		),
 	},
 	{

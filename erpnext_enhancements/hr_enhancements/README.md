@@ -64,9 +64,9 @@ Three things are deliberately *not* the ladder:
   the ask nothing.
 - **`Employee.reports_to`** — and this one is worth understanding, because it is the
   reason the whole ladder exists. On this site the reporting tree says the *opposite*
-  of the ladder: Jesse Griffin is the one Senior Technician and has **zero direct
+  of the ladder: the one Senior Technician has **zero direct
   reports**, while all four Junior Technicians report to the Project Manager, as does
-  he. Routing sign-off through `reports_to` cannot reach the one person who has
+  the Senior Technician. Routing sign-off through `reports_to` cannot reach the one person who has
   actually watched them work. Both trees are real and they answer different
   questions — `reports_to` is who runs your week, `Position` is who is qualified to
   say you can do the job. `Employee` is already a full nested set on `reports_to` in

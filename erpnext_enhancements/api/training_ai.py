@@ -1012,7 +1012,7 @@ def draft_lesson_content(topic, lesson_title=None, shape=None):
 # ------------------------------------------------ judging a Short Answer
 #
 # The fourth AI call, and the ONLY one in this module that decides something by
-# itself. Nik's decision (2026-09-19): the AI marks a Short Answer with no human
+# itself. The operations manager's decision (2026-09-19): the AI marks a Short Answer with no human
 # sign-off in front of it, and the learner disputes if they disagree, which is
 # what reaches a person.
 #

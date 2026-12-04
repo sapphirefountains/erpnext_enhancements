@@ -1,6 +1,6 @@
 """Getting a product unit to the customer, with no Frappe in it (TASK-2026-03231).
 
-Nikolas, 2026-11-18 (vault ``decisions/2026-11-18-estop-product-line.md``, pick 7): at launch a
+The operations manager, 2026-11-18 (vault ``decisions/2026-11-18-estop-product-line.md``, pick 7): at launch a
 product order is picked up at the shop, shipped by a carrier, or delivered by Sapphire. There is no
 on-site commissioning add-on.
 

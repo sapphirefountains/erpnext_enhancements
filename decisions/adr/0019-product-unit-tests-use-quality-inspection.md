@@ -8,9 +8,9 @@
 
 ## Context
 
-Nikolas decided on 2026-11-18 (vault `decisions/2026-11-18-estop-product-line.md`) that every
+The operations manager decided on 2026-11-18 (vault `decisions/2026-11-18-estop-product-line.md`) that every
 Stillwater E-Stop (PDT-0040) gets a serial number and must pass the Pre-Shipment Functional Test
-before it ships, that a test certificate goes in the box, and that Logan Penrod or Nathan Cox builds
+before it ships, that a test certificate goes in the box, and that the electrical designer or the junior designer builds
 each unit while the other tests it: **the tester is never the builder.**
 
 Two records could hold the test:
@@ -35,7 +35,7 @@ have no meaning for a project milestone, and there is no project, milestone, pho
 - `reference_type` is **Stock Entry**, `reference_name` the Manufacture entry that made the unit
   (the serial's own `reference_name`, which ERPNext sets when it makes the serial);
 - `inspected_by` is the tester; the template is Product Build Settings' **Pre-Shipment Test
-  Template**, seeded as "Pre-Shipment Functional Test - E-Stop" (a starter draft Logan refines);
+  Template**, seeded as "Pre-Shipment Functional Test - E-Stop" (a starter draft the electrical designer refines);
 - `Quality Inspection.custom_built_by` fetches the builder from `Serial No.custom_built_by`, which the
   Manufacture entry stamps from the Work Order.
 
@@ -67,7 +67,7 @@ submit (`auto_create_serial_and_batch_bundle_for_outward` is on, on prod, first 
 would ship whichever unit is oldest, tested or not.
 
 **The signature is the submit.** `before_submit` refuses when the person submitting is not the
-`inspected_by` the test names, so "tested by Nathan" means Nathan submitted it. `validate` refuses a
+`inspected_by` the test names, so "tested by the junior designer" means the junior designer submitted it. `validate` refuses a
 test whose tester is the recorded builder.
 
 ## Consequences
@@ -91,7 +91,7 @@ row for its test.
 
 **Permissions.** Only the Quality Manager role may create or submit a Quality Inspection
 (ERPNext's own DocPerms, unchanged on prod), and on 2026-11-18 only one of the two builders held it.
-Granting it, or another way in, is Nikolas's call and is not shipped as a permission fixture: a Custom DocPerm
+Granting it, or another way in, is the operations manager's call and is not shipped as a permission fixture: a Custom DocPerm
 row would replace ERPNext's whole permission set for the doctype.
 
 **What would have to change before revisiting.** If ERPNext's native gate learns to check each

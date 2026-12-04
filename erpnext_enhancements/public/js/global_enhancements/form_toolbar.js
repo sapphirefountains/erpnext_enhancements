@@ -1,7 +1,7 @@
 /**
  * Form toolbar: at most two buttons in the top-right button area of a Desk form (v1.876.0).
  *
- * Nik, 2026-12-03: "On Accounts and other DocTypes there are a lot of buttons in the top right
+ * The operations manager, 2026-12-03: "On Accounts and other DocTypes there are a lot of buttons in the top right
  * corner. They need to be condensed and only have 2 buttons max." Accounts (Customer) showed
  * eight there: Send SMS, Call via Triton, Open Drive Folder and Contract from this app, plus
  * ERPNext's View, Create and Actions dropdowns and this app's Stripe dropdown.

@@ -388,7 +388,7 @@ function frappe_v16(reply, extra) {
 		seen,
 		shown,
 		csrf_token: "tok-123",
-		session: (extra && extra.session) || { user: "nik@example.com", logged_in_user: "nik@example.com" },
+		session: (extra && extra.session) || { user: "noah@example.com", logged_in_user: "noah@example.com" },
 		msgprint: (m) => shown.push(`msgprint:${typeof m === "string" ? m : JSON.stringify(m)}`),
 		call(opts) {
 			seen.push(opts);
@@ -654,7 +654,7 @@ function fake_fetch(reply) {
 function quiet_env(reply, more) {
 	const frappe = frappe_v16({ status: 200, body: { message: "frappe.call was used" } }, more);
 	const net = fake_fetch(reply);
-	const cookie = more && "cookie" in more ? more.cookie : "user_id=nik%40example.com; sid=abc";
+	const cookie = more && "cookie" in more ? more.cookie : "user_id=noah%40example.com; sid=abc";
 	const env = { frappe, t, fetch: net.fetch, cookie: () => cookie };
 	return { env, frappe, seen: net.seen };
 }
@@ -1419,7 +1419,7 @@ await test("styles.js exports exactly the text of sf_kit.bundle.css", () => {
 
 await test("the bundle installs window.sf_kit once, bound to the page, and injects no stylesheet", async () => {
 	const doc = make_doc();
-	doc.cookie = "user_id=nik%40example.com";
+	doc.cookie = "user_id=noah%40example.com";
 	const answered = frappe_v16({ status: 200, body: { message: "from the bundle" } });
 	const net = fake_fetch({ status: 200, body: { message: "quietly" } });
 	globalThis.window = { frappe: answered, fetch: net.fetch, setTimeout, clearTimeout, console };

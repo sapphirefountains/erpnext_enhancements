@@ -1,6 +1,6 @@
 """The maintenance agreement's per-period Service Fee: what the client pays each month, quarter or year.
 
-Nik, 2026-10-22: "add a monthly (per-period) fee line to the maintenance agreement template, filled
+The operations manager, 2026-10-22: "add a monthly (per-period) fee line to the maintenance agreement template, filled
 from the linked maintenance contract's Recurring Amount when set". The agreement priced only per visit
 and per event, plus the Annual Service Fee Total, so a client billed a flat amount each month (Day Dairy,
 SF-MAINT-2026-0018, $1,490 a month from May through September) had no line saying so.

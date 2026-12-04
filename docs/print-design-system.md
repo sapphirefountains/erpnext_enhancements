@@ -7,7 +7,7 @@ format consumes it, and the three things about it that are not obvious.
 Introduced in **v1.494.0** (the sales formats and the maintenance report), extended to every
 other printed document in **v1.495.0**, alongside the matching email chrome
 ([email-design-system.md](email-design-system.md)). Both are the *Pillar Stripe* concept
-Nik picked from the design canvas on 2026-09-21, built from the Sapphire Fountains design
+the operations manager picked from the design canvas on 2026-09-21, built from the Sapphire Fountains design
 system's own tokens.
 
 ---
@@ -269,7 +269,7 @@ Everything the app prints is now on the chrome, with one deliberate exception.
 
 **Knowledge base articles follow the company register's templates instead** (v1.569.0). An
 article is a controlled document of the register (POL-0002 Policy, POL-0003 Process, POL-0004
-SOP), and Nik asked for it to print, preview and show "as the templates in the google drive"
+SOP), and the operations manager asked for it to print, preview and show "as the templates in the google drive"
 (2026-09-30). So `knowledge_base/document.py` draws the templates' own look (Arial, the sapphire
 title, the grey owner-and-group row, numbered sections, the Revision History, the logo over the
 Confidential line), and shares only `print_style.logo_svg` with the chrome. It keeps this

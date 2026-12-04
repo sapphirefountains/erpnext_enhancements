@@ -3,7 +3,7 @@
 > **This is a conversion, not the controlled document.**
 > The document of record is `ERPNext_Item_Naming_Schema_SOP.docx` — **version 1.0,
 > 19 August 2026**, Process Owner **Purchasing Agent**, Department Operations –
-> Inventory Management, author Nikolas Bradshaw. This Markdown copy exists so that the
+> Inventory Management, author the operations manager. This Markdown copy exists so that the
 > rules can be cited from code and from the `ee-item-naming-validator` assistant skill,
 > and so `inventory_enhancements/item_naming_rules.py` has something to be diffed
 > against. If the DOCX moves to 1.1 and this file still says 1.0, that is the drift
@@ -256,7 +256,7 @@ Each rule below is written against a real record in ERPNext.
 
 | Version | Date | Author | Description of Change |
 |---|---|---|---|
-| 1.0 | 08/19/2026 | Nikolas Bradshaw | Initial release. Reconciles Inventory Item Naming Convention Rev1, Item Description Naming Convention Notes, and the Naming Convention Sheet against a full audit of all 713 Item records in ERPNext Production. |
+| 1.0 | 08/19/2026 | The operations manager | Initial release. Reconciles Inventory Item Naming Convention Rev1, Item Description Naming Convention Notes, and the Naming Convention Sheet against a full audit of all 713 Item records in ERPNext Production. |
 
 ## Appendix A — Approved Category Vocabulary
 
@@ -355,7 +355,7 @@ appearing on two or more records, plus the outright errors.
 > `UNI-INSERT` (2) / `UNI-SHIM` (2) — vendor product-line names used as categories. Tracked
 > in WI-070.
 
-> **Decided 2026-09-24 (Nik, recorded on TASK-2026-02238 and in POL-0602 v1.0, effective
+> **Decided 2026-09-24 (the operations manager, recorded on TASK-2026-02238 and in POL-0602 v1.0, effective
 > 2026-10-01).** Three category words are added to Tier 1, and two Tier 3 rows follow from
 > them:
 >

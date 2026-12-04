@@ -34,7 +34,7 @@ B2 wires this to the Project and stops there. Locking a scope stamps
 ``Project.custom_scope_of_work`` and ``custom_scope_locked_on`` — and touches nothing else.
 
 The obvious alternative was a new step in the 7-step hand-off tracker, which is how the rest
-of this process is modelled. It was considered and **declined for now** (Nik, 2026-09-14), on
+of this process is modelled. It was considered and **declined for now** (the operations manager, 2026-09-14), on
 the blast radius rather than the idea: the record links to a Project so it cannot precede step
 3, inserting it anywhere earlier than last means renumbering steps that 707 live
 ``Project Process Step`` rows already carry, and ``hand_off_sla_compliance`` hardcodes

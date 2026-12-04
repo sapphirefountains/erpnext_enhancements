@@ -5,13 +5,13 @@
 
 Until v1.733.0 a booked meeting was an ERPNext Event plus an email carrying a
 ``METHOD:PUBLISH`` ``.ics``, so every invitee got their own private copy: no other
-guests, no RSVP, no Meet link. Nik, 2026-10-23: "that invite doesn't show up as a
+guests, no RSVP, no Meet link. The operations manager, 2026-10-23: "that invite doesn't show up as a
 typical event ... work like an event with invites and has the Google Meet link
 added". So the meeting is now created **by Google**, on an organizer's calendar,
 with every attendee as a guest and ``sendUpdates="all"``. Google sends the invites
 and collects the answers, and this app only stores the event id.
 
-**Who organizes** (Nik's choice): the person who clicks Schedule, once they have
+**Who organizes** (the operations manager's choice): the person who clicks Schedule, once they have
 connected their own Google Calendar. Otherwise the shared calendar named in
 **ERPNext Enhancements Settings → Hand-Off Fallback Google Calendar**. Otherwise
 the old email, now a ``METHOD:REQUEST`` invite (``handoff._send_invite``). Each

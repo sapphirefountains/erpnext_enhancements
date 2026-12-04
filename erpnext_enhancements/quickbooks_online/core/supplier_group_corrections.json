@@ -2,7 +2,7 @@
   "_about": [
     "Hand-curated Supplier -> Primary Supplier Group corrections from the 2026-09-22 supplier-group audit,",
     "applied once by patches/restore_supplier_groups_after_qbo_sweep after the Version-history restore.",
-    "Rule (Nik, 2026-09-22): a wrong group is worse than no group, so an entry exists only where the",
+    "Rule (operations manager, 2026-09-22): a wrong group is worse than no group, so an entry exists only where the",
     "evidence is solid. basis: 'twin' = a duplicate record of the same company already carries this group;",
     "'name' = the trade is in the supplier's name; 'notes' = the record's own notes say so; 'intent' = the",
     "group was created for this supplier minutes before a sweep moved it; 'audit' = a misplacement the audit",

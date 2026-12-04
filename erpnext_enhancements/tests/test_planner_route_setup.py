@@ -752,9 +752,9 @@ class TestCrewDayRouteExecute(unittest.TestCase):
 		calls.clear()
 		self.tool = crew_tools["crew_day_route"].CrewDayRoute()
 		self.rows = [
-			{"name": "RES-00001", "resource_name": "Jesse Doe", "user": "jesse@example.com", "is_active": 1},
-			{"name": "RES-00002", "resource_name": "Jesse Doe", "user": "jesse.old@example.com", "is_active": 0},
-			{"name": "RES-00003", "resource_name": "Korben Lee", "user": "korben@example.com", "is_active": 1},
+			{"name": "RES-00001", "resource_name": "Jett Doe", "user": "jett@example.com", "is_active": 1},
+			{"name": "RES-00002", "resource_name": "Jett Doe", "user": "jett.old@example.com", "is_active": 0},
+			{"name": "RES-00003", "resource_name": "Kurt Lee", "user": "kurt@example.com", "is_active": 1},
 		]
 		frappe.get_list = self._get_list
 
@@ -771,7 +771,7 @@ class TestCrewDayRouteExecute(unittest.TestCase):
 	def test_a_bad_date_is_refused_without_a_lookup_or_a_call(self):
 		for date in ("", "2026-02-30", "June 14"):
 			with self.subTest(date=date):
-				result = self.tool.execute({"resource": "Korben Lee", "date": date})
+				result = self.tool.execute({"resource": "Kurt Lee", "date": date})
 				self.assertFalse(result["success"])
 		self.assertEqual(calls, [])
 
@@ -781,12 +781,12 @@ class TestCrewDayRouteExecute(unittest.TestCase):
 		self.assertEqual(calls, [])
 
 	def test_a_full_name_resolves_to_the_resource(self):
-		result = self.tool.execute({"resource": "Korben Lee", "date": "2026-06-14"})
+		result = self.tool.execute({"resource": "Kurt Lee", "date": "2026-06-14"})
 		self.assertEqual(calls, [("get_route", "RES-00003", "2026-06-14")])
 		self.assertIs(result["success"], True)
 
 	def test_an_email_resolves_to_the_resource(self):
-		self.tool.execute({"resource": "korben@example.com", "date": "2026-06-14"})
+		self.tool.execute({"resource": "kurt@example.com", "date": "2026-06-14"})
 		self.assertEqual(calls, [("get_route", "RES-00003", "2026-06-14")])
 
 	def test_the_resource_name_resolves_directly(self):
@@ -794,12 +794,12 @@ class TestCrewDayRouteExecute(unittest.TestCase):
 		self.assertEqual(calls, [("get_route", "RES-00003", "2026-06-14")])
 
 	def test_a_name_shared_by_two_people_resolves_to_the_one_active_resource(self):
-		self.tool.execute({"resource": "Jesse Doe", "date": "2026-06-14"})
+		self.tool.execute({"resource": "Jett Doe", "date": "2026-06-14"})
 		self.assertEqual(calls, [("get_route", "RES-00001", "2026-06-14")])
 
 	def test_a_name_shared_by_two_active_resources_is_refused_with_the_choices(self):
 		self.rows[1]["is_active"] = 1
-		result = self.tool.execute({"resource": "Jesse Doe", "date": "2026-06-14"})
+		result = self.tool.execute({"resource": "Jett Doe", "date": "2026-06-14"})
 		self.assertFalse(result["success"])
 		self.assertIn("RES-00001", result["error"])
 		self.assertIn("RES-00002", result["error"])
@@ -808,13 +808,13 @@ class TestCrewDayRouteExecute(unittest.TestCase):
 	def test_an_unknown_name_lists_the_active_resources(self):
 		result = self.tool.execute({"resource": "Nobody Here", "date": "2026-06-14"})
 		self.assertFalse(result["success"])
-		self.assertIn("Korben Lee (RES-00003)", result["error"])
-		self.assertIn("Jesse Doe (RES-00001)", result["error"])
+		self.assertIn("Kurt Lee (RES-00003)", result["error"])
+		self.assertIn("Jett Doe (RES-00001)", result["error"])
 		self.assertNotIn("RES-00002", result["error"])
 		self.assertEqual(calls, [])
 
 	def test_the_browser_maps_key_is_never_returned(self):
-		result = self.tool.execute({"resource": "Korben Lee", "date": "2026-06-14"})
+		result = self.tool.execute({"resource": "Kurt Lee", "date": "2026-06-14"})
 		self.assertNotIn("maps_key", result)
 		self.assertNotIn("AIza-browser-key-do-not-leak", json.dumps(result))
 		self.assertEqual(result["map_ids"], {"map_id_light": "L", "map_id_dark": "D"})

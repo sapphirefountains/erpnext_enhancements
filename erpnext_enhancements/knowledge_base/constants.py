@@ -320,7 +320,7 @@ def kind_section_names(kind):
 # ------------------------------------------------------------------ the article number (2026-09-29)
 
 #: Each kind's number prefix: the company register's own (POL-, PRO-, SOP-), so an article's number
-#: says what it is. Nik, 2026-09-29: "KB-#### is too limiting"; he chose ``SOP-06-0001`` by kind.
+#: says what it is. The operations manager, 2026-09-29: "KB-#### is too limiting"; he chose ``SOP-06-0001`` by kind.
 KIND_PREFIXES = {"Policy": "POL", "Process": "PRO", "SOP": "SOP"}
 PREFIX_KINDS = {prefix: kind for kind, prefix in KIND_PREFIXES.items()}
 
@@ -335,7 +335,7 @@ MAX_SEQUENCE = 9999
 #: **A published article's number never changes, and a number is never reused.** Its kind and
 #: department are part of it, so they never change either: to reclassify an article or move it to
 #: another department, a new article is published and the old one retired, naming the new one, so
-#: every citation of the old number still leads somewhere (Nik, 2026-09-29).
+#: every citation of the old number still leads somewhere (the operations manager, 2026-09-29).
 ARTICLE_NUMBER = re.compile(r"(POL|PRO|SOP)-([0-9]{2})-([0-9]{4})")
 
 #: An article number **as people write one**, as pattern text: compiled with ``re.IGNORECASE`` over
@@ -484,7 +484,7 @@ _DEPARTMENT_LOOKUP = {
 #: Reference material people save for the AI and each other to read: a link or an uploaded file,
 #: with its text (``knowledge_base/sources.py``). **Not company knowledge.** Nobody approves it, so
 #: it is never an article and never cited as one; the AI tools label it as unreviewed reference
-#: (Nik, 2026-11-25: "Answer, labeled"). It is a third doctype, outside :data:`KB_DOCTYPES` on
+#: (the operations manager, 2026-11-25: "Answer, labeled"). It is a third doctype, outside :data:`KB_DOCTYPES` on
 #: purpose: those two carry the approval rules, the gate's never-exempt list and the draft-file
 #: delete refusal, and none of that applies to a source.
 SOURCE_DOCTYPE = "Knowledge Source"

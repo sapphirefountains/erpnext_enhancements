@@ -11,7 +11,7 @@ on the board": an employee files an `Enhancement Request` at `/feedback`, a Syst
 approves it, Triton proposes a work breakdown, the reviewer confirms, and
 `product_feedback/task_writer.py` — the only module allowed to — writes the `Task`s.
 
-On 2026-09-23 Nikolas asked for two more ways in, a planner that reads the code, and for the far
+On 2026-09-23 the operations manager asked for two more ways in, a planner that reads the code, and for the far
 end of the route to be closed:
 
 1. **A capture widget on every surface** — the Desk, the PWAs, the SPA pages and the other web
@@ -244,7 +244,7 @@ settled:
 - `run_python_code` stays gated. Its sandbox is arbitrary code, not a read.
 - Task is never exempt, enforced by `NEVER_EXEMPT`.
 
-Nik chose to carry the remaining load with exemptions. Because the 30-day inventory showed that
+The operations manager chose to carry the remaining load with exemptions. Because the 30-day inventory showed that
 nearly all non-Task volume was one-day bulk work, there are two kinds:
 - **Permanent** exemptions for the low-risk records assistants write: Comment, ToDo, the maintenance
   checklists (Sapphire Maintenance Template and Section), Serial No and Training Lesson. Sapphire

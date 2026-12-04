@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * P4 of the planner UX redesign (docs/planner-ux-redesign.md; Nik's D8, D10, D11 and D15), run under
+ * P4 of the planner UX redesign (docs/planner-ux-redesign.md; the operations manager's D8, D10, D11 and D15), run under
  * node against the REAL page scripts, each loaded whole into a sandbox with frappe stubbed:
  *
  *   1. The pure helpers: the "Notify crew?" default by the 14-day window (today through the 14th day,
@@ -138,7 +138,7 @@ function loadPage(file, today) {
 			return Promise.resolve({ message: answer });
 		},
 		answers: [],
-		user: { full_name: (user) => ({ "clegg@example.com": "Clegg Jones" })[user] || user },
+		user: { full_name: (user) => ({ "cody@example.com": "Cody Jones" })[user] || user },
 		ui: {
 			Dialog: class {
 				constructor(opts) {
@@ -198,7 +198,7 @@ function projectPlanner(opts) {
 		},
 		render: () => null,
 		update_undo_button: () => null,
-		resource_label: (resource) => ({ "RES-1": "Austin", "RES-2": "Lisa" })[resource] || resource,
+		resource_label: (resource) => ({ "RES-1": "Avery", "RES-2": "Lena" })[resource] || resource,
 		// The question, answered as the test says (null is Esc).
 		as4_notify_dialog(notify, people, count) {
 			asked.push({ notify, people, count });
@@ -276,7 +276,7 @@ test("A drag on a published schedule asks once, Notify inside the window, and ta
 	const { pp, sent, asked, calls } = projectPlanner();
 	const c = card("T1");
 	await pp.commit(c, "save_task", { task: "T1", start: "2026-10-19" }, "moved");
-	check("one question, Notify the default, Austin named", asked, [{ notify: true, people: ["RES-1"], count: 1 }]);
+	check("one question, Notify the default, Avery named", asked, [{ notify: true, people: ["RES-1"], count: 1 }]);
 	const [method, args] = sent[0];
 	check("the save", [method, args.task, args.start, args.dependents, args.notify], ["save_task", "T1", "2026-10-19", 1, "1"]);
 	check("send() says auto: the server drafts a Draft schedule's task", calls[0].args.draft, "auto");
@@ -324,7 +324,7 @@ test("The crews of the tasks that follow (on screen) are asked about too, even w
 		T9: card("T9", { crew: [{ resource: "RES-9" }] }),
 	};
 	await pp.commit(phase, "save_task", { task: "T1", start: "2026-10-19" }, "moved");
-	check("Lisa and Austin, through two levels; not the unrelated task", asked.map((a) => a.people.slice().sort()), [["RES-1", "RES-2"]]);
+	check("Lena and Avery, through two levels; not the unrelated task", asked.map((a) => a.people.slice().sort()), [["RES-1", "RES-2"]]);
 	check("the answer sent", sent[0][1].notify, "1");
 	await pp.commit(phase, "save_task", { task: "T1", start: "2026-10-19" }, "moved", { solo: true });
 	check("Ctrl/Cmd: they do not move, so nobody to ask", asked.length, 1);
@@ -347,7 +347,7 @@ test("The question's default button has the focus, so Enter takes it", () => {
 test("A crew change on a published schedule asks too, and carries no followers", async () => {
 	const { pp, sent, asked } = projectPlanner();
 	await pp.commit(card("T1"), "add_crew", { task: "T1", resource: "RES-2" }, "added");
-	check("Austin and Lisa", asked[0].people, ["RES-1", "RES-2"]);
+	check("Avery and Lena", asked[0].people, ["RES-1", "RES-2"]);
 	check("add_crew with the answer", [sent[0][0], sent[0][1].notify, "dependents" in sent[0][1]], ["add_crew", "1", false]);
 });
 
@@ -470,7 +470,7 @@ test("The strip: a line per project with drafts, Publish… on a Draft schedule"
 	const buttons = (line) => line.children.filter((n) => n.tag === "button").map((n) => n.textContent);
 	check("buttons", lines.map(buttons), [["Publish…", "Discard"], ["Publish", "Discard"]]);
 	// Publish…: a confirmation, then the project's publish; a reason when it must.
-	frappe.answers.push({ needs_reason: true, conflicts: { Lisa: ["Over"] } }, { published: [{ task: "T1" }], schedule: { status: "Published" }, baselined: 4, notified: 2 });
+	frappe.answers.push({ needs_reason: true, conflicts: { Lena: ["Over"] } }, { published: [{ task: "T1" }], schedule: { status: "Published" }, baselined: 4, notified: 2 });
 	pp.ask_reason = () => Promise.resolve("Fine");
 	pp.show_publish_result = () => null;
 	lines[0].children.find((n) => n.textContent === "Publish…").handlers.click();
@@ -508,7 +508,7 @@ test("The strip: a line per project with drafts, Publish… on a Draft schedule"
 
 test("Another scheduler's draft says whose it is", () => {
 	const { pp } = projectPlanner();
-	check("first name", pp.as4_drafter("clegg@example.com"), "Clegg");
+	check("first name", pp.as4_drafter("cody@example.com"), "Cody");
 	check("an unknown user", pp.as4_drafter("pat@example.com"), "pat");
 });
 
@@ -543,7 +543,7 @@ function maintenancePlanner(answer) {
 		modified: {},
 		data: { today: "2026-10-14" },
 		by_key: {
-			"SMR-1": { kind: "visit", name: "SMR-1", date: "2026-10-16", technician: "austin@x.com", crew: [] },
+			"SMR-1": { kind: "visit", name: "SMR-1", date: "2026-10-16", technician: "avery@x.com", crew: [] },
 			"SMR-2": { kind: "visit", name: "SMR-2", date: "2026-10-16", technician: "", crew: [] },
 		},
 		tech_name: (user) => user.split("@")[0],
@@ -558,9 +558,9 @@ function maintenancePlanner(answer) {
 
 test("Maintenance: move_visit asks once, Notify inside the window; never in Draft mode, for nobody, or for an Undo", async () => {
 	const { mp, asked, calls } = maintenancePlanner();
-	const snapshot = { kind: "visit", date: "2026-10-16", technician: "austin@x.com", crew: [] };
+	const snapshot = { kind: "visit", date: "2026-10-16", technician: "avery@x.com", crew: [] };
 	await mp.send("move_visit", { record: "SMR-1", date: "2026-11-30" }, { snapshot });
-	check("asked once, Notify (the old day is this week)", asked, [{ notify: true, people: ["austin@x.com"], count: 1 }]);
+	check("asked once, Notify (the old day is this week)", asked, [{ notify: true, people: ["avery@x.com"], count: 1 }]);
 	check("sent with the answer", [calls.length, calls[0].args.notify], [1, "1"]);
 	check("the Undo entry keeps it", snapshot.notify, "1");
 	await mp.send("move_visit", { record: "SMR-1", date: "2026-11-30", notify: null }, {});
@@ -576,8 +576,8 @@ test("Maintenance: move_visit asks once, Notify inside the window; never in Draf
 
 test("Maintenance: a technician chip dropped on a visit (add_crew) asks too", async () => {
 	const { mp, asked, calls } = maintenancePlanner();
-	await mp.send("add_crew", { record: "SMR-1", user: "jesse@x.com" }, { snapshot: { kind: "visit", date: "2026-10-16", technician: "austin@x.com", crew: [] } });
-	check("Austin and Jesse", asked[0].people, ["austin@x.com", "jesse@x.com"]);
+	await mp.send("add_crew", { record: "SMR-1", user: "jett@x.com" }, { snapshot: { kind: "visit", date: "2026-10-16", technician: "avery@x.com", crew: [] } });
+	check("Avery and Jett", asked[0].people, ["avery@x.com", "jett@x.com"]);
 	check("sent with the answer", calls[0].args.notify, "1");
 });
 
@@ -596,10 +596,10 @@ test("Maintenance: a multi-select move asks once for every visit", async () => {
 	const went = [];
 	const plans = [
 		{ card: mp.by_key["SMR-1"], date: "2026-10-20" },
-		{ card: Object.assign({}, mp.by_key["SMR-1"], { name: "SMR-3", technician: "jesse@x.com" }), date: "2026-10-21" },
+		{ card: Object.assign({}, mp.by_key["SMR-1"], { name: "SMR-3", technician: "jett@x.com" }), date: "2026-10-21" },
 	];
 	await mp.mpas_batch(plans, (notify) => went.push(notify));
-	check("one question, both technicians", asked, [{ notify: true, people: ["austin@x.com", "jesse@x.com"], count: 2 }]);
+	check("one question, both technicians", asked, [{ notify: true, people: ["avery@x.com", "jett@x.com"], count: 2 }]);
 	check("then the moves, with the answer", went, ["1"]);
 	mp.draft_on = true;
 	await mp.mpas_batch(plans, (notify) => went.push(notify));

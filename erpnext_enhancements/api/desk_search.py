@@ -1,6 +1,6 @@
 """The Desk search box (Ctrl+K): records first, grouped, with a preview (v1.795.0).
 
-Nik, 2026-11-04: "Searching in ERPNext sucks". Typing a customer's first name listed sixteen screen
+The operations manager, 2026-11-04: "Searching in ERPNext sucks". Typing a customer's first name listed sixteen screen
 names (Drive Link Candidate, Calendar Cutover Item, Report Cheques and Deposits Incorrectly
 cleared...) above her Contact. Measured on prod (frappe 16.53.0) that afternoon:
 
@@ -20,7 +20,7 @@ people look for, ranks the matches, and answers them grouped:
   invoices · Fountains and maintenance (Serial No, Sapphire Maintenance Contract and Record) ·
   Suppliers · Items
 
-Nik picked the types and features on 2026-11-04: records first, grouped with headings, a preview
+The operations manager picked the types and features on 2026-11-04: records first, grouped with headings, a preview
 line (phone and email for people), related records under a person or account, search by phone,
 email or document number, and phones too. Employees, the "/" key and type filters were offered and
 left out. ERPNext's own Maintenance Visit and Schedule are left out because prod has none (the

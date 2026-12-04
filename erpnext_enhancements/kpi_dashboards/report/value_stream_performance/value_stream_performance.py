@@ -72,7 +72,7 @@ from erpnext_enhancements.utils import normalize
 #: closed deals, and 144 opportunities carry it. That was an accurate description of the
 #: data and the wrong conclusion about it. `tabVersion` shows every migrated opportunity
 #: landed as `Closed` in the July 2025 Zoho import, and the August 2025 re-import passes
-#: promoted rows out of it; the 144 were simply the ones nobody promoted. Nik ran those
+#: promoted rows out of it; the 144 were simply the ones nobody promoted. The operations manager ran those
 #: passes and ruled in v1.402.0 that what was left behind was lost, so they now carry
 #: `Lost` and are counted here. `patches/remap_orphan_opportunity_statuses.py` has the
 #: full evidence, including why the revenue correlation that pointed the other way was

@@ -1,6 +1,6 @@
 """Hand goldens for the structural takeoff (Fountain Designer phase S).
 
-The golden basin is Nikolas's example: 10 ft × 6 ft inside, 18 in deep, a
+The golden basin is Norman's example: 10 ft × 6 ft inside, 18 in deep, a
 6 in slab and 8 in walls, rim at grade. Every expected figure below is worked
 by hand in the comment beside it, not read back from the engine.
 

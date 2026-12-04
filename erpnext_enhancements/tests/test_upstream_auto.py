@@ -749,7 +749,7 @@ class FakeRunner:
 			"site": "erp.example",
 			"lock": self.s["lock"],
 			"busy": self.s["busy"],
-			"app_commit": self.s["app_commit"],
+			"app_commit": later.get("app_commit", self.s["app_commit"]),
 			"apps": {
 				"frappe": {"version": frappe, "commit": "a" * 40},
 				"erpnext": {"version": erpnext, "commit": "b" * 40},
@@ -1100,6 +1100,68 @@ class RunTests(unittest.TestCase):
 			'name            = "app-upstream-auto"',
 			(REPO_ROOT / "infra" / "upstream_schedule.tf").read_text(encoding="utf-8"),
 		)
+
+	def test_what_needs_a_person_still_alerts_while_prod_is_behind_main(self):
+		"""The hold is SKIPPED, which sends no alert, and prod can be behind main for days while a
+		deploy waits. Every check that needs a person must come before it, or a crash loop, a dirty tree
+		or a half-finished update would skip in silence every night (re-review of #1562)."""
+		loop = [{"unit": "frappe-bench.service", "active": "active", "restarts": 15, "active_for_s": 40}]
+		sudo = "WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)"
+		half = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
+		cases = {
+			"crash loop": ({"units": loop}, "restarted itself (15 automatic restarts)"),
+			"wide sudo": (
+				{"sudo_warnings": {"prod-vm": [sudo]}},
+				"reaches more than its narrow sudo rules allow",
+			),
+			"dirty tree": (
+				{"dirty": {"erpnext": ["erpnext/hooks.py"], "frappe": []}},
+				"has changes to tracked files",
+			),
+			"drift": ({"db_versions": {"erpnext_enhancements": "1.849.1"}}, "Re-run app-deploy-prod"),
+			"unreadable mark": (
+				{"upstream": {"phase": "unreadable"}},
+				"upstream-state on prod cannot be read",
+			),
+			"unfinished update": (
+				{"upstream": self.MARK, "versions": self.DONE},
+				"switched the code and never finished",
+			),
+			"code and database": (
+				{"versions": half, "db": {"prod-vm": ("16.61.0", "16.60.0")}},
+				"code and database disagree",
+			),
+		}
+		for name, (scenario, words) in cases.items():
+			with self.subTest(name):
+				code, last, runner = self.go(app_commit=OTHER_HEAD, **scenario)
+				self.assertEqual((code, runner.updates), (1, []))
+				self.assertTrue(last.startswith("UPSTREAM-AUTO: ATTENTION"), last)
+				self.assertIn(words, last)
+
+	def test_an_approved_retry_goes_on_while_prod_is_behind_main(self):
+		"""Finishing prod's half-switched frappe and erpnext with the tags a person approved after the
+		failure is not held by a deploy waiting for approval: upstream does not move this app."""
+		code, last, runner = self.go(
+			upstream=self.MARK, versions=self.DONE, runs=self.late(), app_commit=OTHER_HEAD
+		)
+		self.assertEqual((code, runner.updates), (0, ["prod-vm"]), last)
+		self.assertIn("approved Retry of an unfinished update, so it goes on", runner.output)
+		self.assertIn("its pre-flight report describes main's customizations, not prod's", runner.output)
+
+	def test_a_prod_deploy_approved_during_the_test_stage_keeps_prod_away(self):
+		code, last, runner = self.go(after_test={"app_commit": OTHER_HEAD})
+		self.assertEqual((code, runner.updates), (0, ["test-vm"]))
+		self.assertTrue(
+			last.startswith(
+				"UPSTREAM-AUTO: SKIPPED prod not started: prod runs erpnext_enhancements ddddddd"
+			),
+			last,
+		)
+		# GitHub is asked once a run, not again before prod.
+		code, last, runner = self.go(commit="", after_test={"app_commit": OTHER_HEAD})
+		self.assertEqual((len(runner.ls_remotes), runner.updates), (1, ["test-vm"]))
+		self.assertEqual(runner.output.count("this build's commit of erpnext_enhancements:"), 1)
 
 	def test_a_dry_run_notes_a_prod_behind_main_and_goes_on(self):
 		code, last, runner = self.go(dry_run=True, app_commit=OTHER_HEAD)
@@ -1701,7 +1763,7 @@ class RunTests(unittest.TestCase):
 	DONE = {"prod-vm": ("16.61.0", "16.61.0"), "test-vm": ("16.61.0", "16.60.0")}
 
 	def late(self, **extra):
-		# Nik pressed Retry at 08:00 site time (15:00 UTC), after the 09:46 UTC mark.
+		# The operations manager pressed Retry at 08:00 site time (15:00 UTC), after the 09:46 UTC mark.
 		return self.approved(
 			frappe_from="v16.61.0",
 			erpnext_from="v16.60.0",
@@ -1798,7 +1860,7 @@ class RunTests(unittest.TestCase):
 			with self.subTest(status):
 				code, last, runner = self.go(upstream=marker, runs=self.approved(status=status))
 				if status == "Failed":
-					# A Failed record blocks first (SKIPPED, nothing new to report: Nik was emailed when
+					# A Failed record blocks first (SKIPPED, nothing new to report: the operations manager was emailed when
 					# it failed); the button text is the one `_what_to_press` gives, checked below.
 					self.assertEqual(code, 0)
 					self.assertIn("is Failed", last)
@@ -2028,7 +2090,7 @@ class WiringTests(unittest.TestCase):
 		return log.read_text().splitlines() if log.exists() else []
 
 	def test_the_startup_script_keeps_the_pyarrow_setting(self):
-		"""ARROW_DEFAULT_MEMORY_POOL=system lived only as Nik's hand-made drop-in on prod (2026-12-01).
+		"""ARROW_DEFAULT_MEMORY_POOL=system lived only as the operations manager's hand-made drop-in on prod (2026-12-01).
 		Under honcho the startup script keeps that drop-in (same path, same two lines, written only when
 		missing). After the cutover the units carry it, and the honcho-era drop-in goes, before the
 		units' refresh, whose preflight refuses it (review 3 of #1541)."""
@@ -2041,10 +2103,10 @@ class WiringTests(unittest.TestCase):
 			self.assertEqual(self.arrow_block(systemd), ["daemon-reload"])
 			self.assertEqual(dropin.read_text(), "[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n")
 			self.assertEqual(self.arrow_block(systemd), ["daemon-reload"], "nothing new the second time")
-			# Nik's own file, however he laid it out, is never rewritten.
-			dropin.write_text("# Nik, 2026-12-01\n[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n")
+			# The operations manager's own file, however he laid it out, is never rewritten.
+			dropin.write_text("# Noah, 2026-12-01\n[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n")
 			self.arrow_block(systemd)
-			self.assertTrue(dropin.read_text().startswith("# Nik"))
+			self.assertTrue(dropin.read_text().startswith("# Noah"))
 			# cut over: the drop-in goes.
 			(systemd / "frappe-bench.service").write_text("# erpnext_enhancements: production process units\n")
 			calls = self.arrow_block(systemd)

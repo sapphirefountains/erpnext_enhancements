@@ -159,7 +159,7 @@ COST_CODES = (
 		"budget_category": "Materials",
 		"default_labor_class": "",
 		"is_overhead": 0,
-		"note": "A billable physical mockup for owner approval. Internal R&D prototyping uses OH-PROTO instead - Nik 2026-09-21: 'either depending on the project', so the estimator picks per job.",
+		"note": "A billable physical mockup for owner approval. Internal R&D prototyping uses OH-PROTO instead - the operations manager 2026-09-21: 'either depending on the project', so the estimator picks per job.",
 	},
 	{
 		"cost_code": "01 5300",

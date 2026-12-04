@@ -215,7 +215,7 @@ class TestSigningIsSomethingTheyDid(unittest.TestCase):
         self.assertIn("frappe.throw", body)
 
     def test_the_match_is_not_fuzzy(self):
-        """Every leniency that lets "J Griffin" through also lets a colleague's
+        """Every leniency that lets "J Gibbs" through also lets a colleague's
         surname through."""
         body = _src(POLICIES)
         at = body.index("def _names_match")

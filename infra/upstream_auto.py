@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Automatic Frappe and ERPNext updates: pick a soaked release pair, check it, install it on test, then prod.
 
-Cloud Scheduler publishes to the `app-upstream-auto` Pub/Sub topic on Nik's schedule (Monday to
+Cloud Scheduler publishes to the `app-upstream-auto` Pub/Sub topic on the operations manager's schedule (Monday to
 Thursday nights at 02:45 Mountain, picked 2026-11-30). The topic starts the Cloud Build trigger of the
 same name, and infra/cloudbuild-upstream-auto.yaml runs this file. It installs nothing itself: every
 update goes through infra/bench_update.sh `upstream`, the one supported path, with the same remote
@@ -21,7 +21,9 @@ command infra/cloudbuild-upstream.yaml uses. What this file adds is the choosing
      pre-flight below reads main's fixtures and hooks, not prod's. The build's commit is its
      $COMMIT_SHA, or main's tip read from GitHub when that is blank (main_tip, signed in with the
      Cloud Build connection's read token); the log says which. Either commit unreadable is
-     ATTENTION.
+     ATTENTION. It is read after every check above that ends ATTENTION, so those still alert while
+     a deploy waits, and an approved Retry of an unfinished update (below) is not held by it. It is
+     read again before prod.
    A gate that cannot be read counts as closed.
 2. **The pair.** The newest published v16 release of each app (from GitHub's releases, never a
    prerelease or a draft) that is at least `soak_days` old, not above a pin, and never lower than
@@ -29,7 +31,7 @@ command infra/cloudbuild-upstream.yaml uses. What this file adds is the choosing
    Frappe's own minor, when Frappe is already ahead), because the two release in step every week. An
    ERPNext release whose Frappe partner has not finished its soak waits for it.
 3. **The pre-flight report.** For each app that moves, a shallow fetch of both tags and a diff. It
-   flags, and a flagged release waits for Nik's approval:
+   flags, and a flagged release waits for the operations manager's approval:
    - new or removed fields on a DocType whose field order we set (Project broke this way at 16.60);
    - removed fields our Custom Fields are placed after;
    - changed default permissions on a DocType we give Custom DocPerms;
@@ -44,12 +46,12 @@ command infra/cloudbuild-upstream.yaml uses. What this file adds is the choosing
    bundle from assets.json is on disk and served, `tabInstalled Application` shows the new versions,
    no new kind of Error Log appeared (a retry counts from its first attempt), and no DocType was
    force-deleted (CLAUDE.md's `remove_orphan_doctypes` trap). When the test VM is not running, prod
-   holds until Nik presses Approve (Platform Update Settings can say otherwise). The test VM has
+   holds until the operations manager presses Approve (Platform Update Settings can say otherwise). The test VM has
    been NOT_FOUND since 2026-09, so an approved release goes to prod untested.
 5. **The record.** One `Platform Update` per release pair on prod, written as Running before any VM
    is touched, with the report, the results, the backup directory and the commits each app was on.
-   ERPNext emails Nik when it waits for him, succeeds or fails. A failure stops every later run until
-   Nik presses Retry or Skip on it. An update that refused before changing anything (a dirty tree,
+   ERPNext emails the operations manager when it waits for him, succeeds or fails. A failure stops every later run until
+   the operations manager presses Retry or Skip on it. An update that refused before changing anything (a dirty tree,
    a lock, Redis down before the backup) is "not started", not a failure.
 
 Every outcome ends on one of these lines, which the log-based alert in infra/upstream_schedule.tf
@@ -146,7 +148,7 @@ FAILED = "Failed"
 SKIPPED = "Skipped"
 DRY_RUN = "Dry Run"
 STATUSES = (WAITING, APPROVED, QUEUED, RUNNING, SUCCEEDED, FAILED, SKIPPED, DRY_RUN)
-#: A record in one of these stops every later run until Nik presses Retry or Skip on it.
+#: A record in one of these stops every later run until the operations manager presses Retry or Skip on it.
 BLOCKING = (FAILED, RUNNING)
 
 #: Platform Update Settings.test_policy's two options.
@@ -1074,6 +1076,8 @@ class Orchestrator:
 		# The mark of the half-finished update a run is finishing, or None: its commits and backup
 		# are the record's way back, not the re-run's own.
 		self._rerun_mark: dict | None = None
+		# (commit, where it came from) once _build_commit has read it: GitHub is asked once a run.
+		self._commit: tuple[str, str] | None = None
 
 	# -- plumbing --------------------------------------------------------------------------
 
@@ -1348,12 +1352,6 @@ class Orchestrator:
 		busy = self._busy(prod)
 		if busy and not cfg.dry_run:
 			raise skipped(busy)
-		lag = self._prod_lags_main(prod)
-		if lag:
-			kind, why = lag
-			if not cfg.dry_run:
-				raise Outcome(kind, why)
-			notes.append(f"Prod: {why}.")
 		unit_problem = self._units(prod)
 		if unit_problem:
 			kind, why = unit_problem
@@ -1436,6 +1434,25 @@ class Orchestrator:
 			installed = {app: _version_or(named.get(f"{app}_from"), db[app]) for app in APPS}
 			forced = unfinished
 			self._rerun_mark = marker
+
+		# Prod behind main holds the run, but only here: a crash loop, wide sudo, a dirty tree, drift,
+		# an unreadable mark or an unfinished update must still reach the alert while a deploy waits
+		# for approval, not end SKIPPED in silence. An approved Retry is not held. It finishes prod's
+		# half-switched frappe and erpnext with the tags a person approved after the failure, and this
+		# app is not moved by `upstream`; leaving prod half-updated until a merge is approved is worse.
+		lag = self._prod_lags_main(prod)
+		if lag:
+			kind, why = lag
+			if forced:
+				self.say(f"{why}; this run is an approved Retry of an unfinished update, so it goes on")
+				notes.append(
+					f"Prod: {why}. This run is an approved Retry of an unfinished update, so it went on; "
+					"its pre-flight report describes main's customizations, not prod's."
+				)
+			elif not cfg.dry_run:
+				raise Outcome(kind, why)
+			else:
+				notes.append(f"Prod: {why}.")
 
 		if forced:
 			target = forced
@@ -1620,6 +1637,11 @@ class Orchestrator:
 			unit_problem = self._units(prod)
 			if unit_problem:
 				kind, why = unit_problem
+		if not why and not forced:
+			# A prod deploy approved during the test stage moves prod off the commit the pre-flight read.
+			lag = self._prod_lags_main(prod)
+			if lag:
+				kind, why = lag
 		if not why and (self._installed(prod), self._db_versions(prod)) != (code, db):
 			why = "prod's versions changed while test was updated"
 		left = BUILD_TIMEOUT_S - (self._now() - (self._build_start or self._now())).total_seconds()
@@ -1849,8 +1871,7 @@ class Orchestrator:
 		so prod can be behind main for hours, and a report about main's customizations would then not
 		be a report about prod's. That is the normal state while a deploy waits, so it is SKIPPED; a
 		commit that cannot be read on either side is ATTENTION, since nothing can then be judged."""
-		want, source = self._build_commit()
-		self.say(f"this build's commit of erpnext_enhancements: {want[:7] or 'none'} ({source})")
+		want, _ = self._build_commit()
 		have = str(state["bench"].get("app_commit") or "")
 		if not COMMIT_RE.match(want):
 			return (
@@ -1869,7 +1890,7 @@ class Orchestrator:
 			return (
 				"SKIPPED",
 				f"prod runs erpnext_enhancements {have[:7]} and main is at {want[:7]}: a merged change is "
-				"waiting for its prod approval (infra/WORKFLOW.md, \"Approving a prod deploy\"). The "
+				'waiting for its prod approval (infra/WORKFLOW.md, "Approving a prod deploy"). The '
 				"pre-flight reads main's fixtures and hooks, so nothing installs until prod runs main's tip",
 			)
 		return None
@@ -1880,13 +1901,21 @@ class Orchestrator:
 		source_to_build, and whether Cloud Build fills $COMMIT_SHA there was not known when this was
 		written; the log line _prod_lags_main writes says which path a run took. The tip can be newer
 		than the checkout only if main moved in the build's first seconds, and then prod is behind it
-		too, unless a prod deploy finished in those same seconds, so the fallback errs to SKIPPED."""
-		if COMMIT_RE.match(self.config.commit):
-			return self.config.commit, "the build's COMMIT_SHA"
-		tip = main_tip(self.runner, project=self.config.project, region=self.config.region)
-		if tip:
-			return tip, "COMMIT_SHA is blank, so main's tip, read from GitHub"
-		return "", "COMMIT_SHA is blank, and main's tip could not be read from GitHub"
+		too, unless a prod deploy finished in those same seconds, so the fallback errs to SKIPPED.
+		Read once a run, and logged then."""
+		if self._commit is None:
+			if COMMIT_RE.match(self.config.commit):
+				self._commit = (self.config.commit, "the build's COMMIT_SHA")
+			else:
+				tip = main_tip(self.runner, project=self.config.project, region=self.config.region)
+				self._commit = (
+					(tip, "COMMIT_SHA is blank, so main's tip, read from GitHub")
+					if tip
+					else ("", "COMMIT_SHA is blank, and main's tip could not be read from GitHub")
+				)
+			want, source = self._commit
+			self.say(f"this build's commit of erpnext_enhancements: {want[:7] or 'none'} ({source})")
+		return self._commit
 
 	@staticmethod
 	def _dirty(state: dict) -> str | None:

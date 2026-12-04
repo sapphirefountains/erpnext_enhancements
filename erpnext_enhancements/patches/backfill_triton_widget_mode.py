@@ -10,7 +10,7 @@ Nothing breaks without this patch, on purpose. ``api.triton_frame.frame_config``
 or unknown mode as Classic, so the widget people use today keeps running whether or not this has
 run, and the controller has no ``validate`` that could refuse the blank. What the patch fixes is
 what a person sees: without it the settings form opens with an **empty** *Widget* box, which reads
-as "not set up" on the one page where Nikolas turns the pilot on. With it the box says Classic.
+as "not set up" on the one page where the operations manager turns the pilot on. With it the box says Classic.
 
 The other two new fields are deliberately absent from ``DEFAULTS``. *Framed Site Address* has no
 default (blank means "use the Gateway URL"), and *Pilot Users* is a table.

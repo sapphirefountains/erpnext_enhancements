@@ -1,6 +1,6 @@
 """after_migrate setup for the Water Engineering Print Formats.
 
-**Water Feature Design** (schema 2, Fountain Designer phase G, v1.770.0). Nikolas asked for "a printable
+**Water Feature Design** (schema 2, Fountain Designer phase G, v1.770.0). The operations manager asked for "a printable
 report view and other views with design information for printing and emailing" that match the other
 print formats, so every format is the print design system's chrome (``print_style``, the Design pillar:
 violet stripe, letterhead, eyebrow, a facts row of customer, project and site, ruled tables, the running

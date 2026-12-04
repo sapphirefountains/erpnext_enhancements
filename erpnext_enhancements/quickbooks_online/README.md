@@ -59,7 +59,7 @@ OAuth2  →  Client  →  Mapping  →  Sync  →  Sync Log / Raw Payload
 
 ## The sync links, it never overwrites (v1.800.0)
 
-Nik's decision of 2026-10-06 ("Party links ask instead of guessing; QuickBooks sync links,
+The operations manager's decision of 2026-10-06 ("Party links ask instead of guessing; QuickBooks sync links,
 never overwrites"). Two behaviors went away.
 
 **1. No self-starting imports.** `sync.retry_failed` used to end by running a full Import All
@@ -326,7 +326,7 @@ the best one, and per row:
 
 | Action | Endpoint | What it does |
 |---|---|---|
-| **Link** | `decide_match` | `link_existing_record` to the picked record (optionally filling its blank fields from QBO), stamps `reviewed_by`/`reviewed_on`, then applies the merge policy below. POST only, like `decide_matches` and `link_existing_record` (v1.800.0). *Fill blank fields* is refused when another QuickBooks record already links the picked record; the link itself is still allowed (two QuickBooks records on one ERPNext record is a warning, not a refusal: Nik, 2026-10-22) |
+| **Link** | `decide_match` | `link_existing_record` to the picked record (optionally filling its blank fields from QBO), stamps `reviewed_by`/`reviewed_on`, then applies the merge policy below. POST only, like `decide_matches` and `link_existing_record` (v1.800.0). *Fill blank fields* is refused when another QuickBooks record already links the picked record; the link itself is still allowed (two QuickBooks records on one ERPNext record is a warning, not a refusal: the operations manager, 2026-10-22) |
 | **Keep** | `confirm_match` | stamps the row reviewed; changes no status (a `Pending Review` row stays pending until its cause is fixed and it is retried) |
 | **Retry** | `sync_entity` | re-syncs a parked row from QBO |
 | **Accept suggestions on this page** | `decide_matches` | Link for every row whose best suggestion clears the threshold; one failure never stops the rest |
@@ -374,7 +374,7 @@ lookups and title lookups are likewise batched per doctype.
 ## Excel round trip (v1.721.0)
 
 The page's **Export to Excel** and **Import from Excel** buttons let someone work the queue in a
-spreadsheet (Meg, for Nik, 2026-10-22) and bring the decisions back. Logic in
+spreadsheet (the bookkeeper, for the operations manager, 2026-10-22) and bring the decisions back. Logic in
 `core/matching_excel.py`; endpoints `start_matching_export`, `get_matching_export_status`,
 `preview_matching_import`, `apply_matching_import`, behind the same operator gate.
 
@@ -386,7 +386,7 @@ spreadsheet (Meg, for Nik, 2026-10-22) and bring the decisions back. Logic in
   dropdown of the row's suggestion IDs, pre-filled with the best), **Fill blank fields from QBO**,
   **Notes**. Hidden: Row ID, Row version, `modified`, the exported link and status, the suggestion
   IDs the dropdown reads. Unmapped payloads are not exported: they have no Row ID to come back by.
-- **Import** reads the uploaded private File, finds columns by header text (Meg may sort, reorder
+- **Import** reads the uploaded private File, finds columns by header text (the bookkeeper may sort, reorder
   and add sheets), and previews each row as *change*, *unchanged* (already done), *stale* (changed
   in ERPNext since the export) or *invalid*. **Nothing is written until Apply**, which sends
   `APPLY_CHUNK` rows per request (a Retry alone, as the page's own Retry); each row is classified
@@ -398,7 +398,7 @@ spreadsheet (Meg, for Nik, 2026-10-22) and bring the decisions back. Logic in
 - **The stale check is a fingerprint** (`row_version`) of the link, `match_status`,
   `conflict_status` and `reviewed_on` -- not `modified`, which moves on every CDC touch. A moved
   `modified` is a warning only.
-- **Two rows linking one ERPNext record** is a warning on both and both apply (Nik, 2026-10-22);
+- **Two rows linking one ERPNext record** is a warning on both and both apply (the operations manager, 2026-10-22);
   notes are saved as a Comment on the Sync Mapping row.
 - **Duplicate Row IDs** (a copied sheet) that disagree are a conflict and neither applies; copies
   that agree apply once. A note is "already saved" only when the import's own comment carries its
@@ -486,7 +486,7 @@ OAuth2 authorization-code flow with `client_secret_basic` token requests. Tokens
 - **There is no overwrite.** A sync never saves over a linked record, and `run_resync` is no exception: it creates, links and flags. QuickBooks values reach a linked record only through *Use QuickBooks values* or *Refresh draft* on the Record Matching page. `Conflict` is the status the sync wrote before v1.800.0; a row that still carries it is compared again on its next sync and becomes `QuickBooks Changed` or `Clean`.
 - **Retry on a parked transaction creates, it does not rebuild.** `sync_entity` on a transaction that already has an ERPNext record compares and flags like any other sync. The page offers *Refresh draft* on those rows and *Retry* only where no record exists yet.
 - **A mapper fix does not reach existing drafts by itself.** Before v1.800.0 the next Import All or a Run Resync re-saved every draft with the new mapping. Now: Preview Resync, Run Resync (it flags the drafts that differ), then *Refresh drafts* for the ticked rows on the transactions tab.
-- **A party's group / territory is ERPNext's; the importer files a new party into NO group and never writes one on update.** QuickBooks has no supplier group, customer group or territory. Until v1.496.0 `_map_supplier` / `_map_customer` invented one with `frappe.db.get_value(doctype, {"is_group": 0}, "name")` -- and a dict-filtered `get_value` on Frappe 16 orders by `creation` **descending**, so "any leaf" meant "the leaf somebody created most recently"; because the update path re-applied every mapped value on each re-sync, every Supplier Group anyone added became the group of all 911 QBO-linked Suppliers on the next scheduled run (five sweeps between 2026-06-18 and 2026-09-16), and 466 Customers landed in "Government" -- invisibly, since `customer_group` is hidden on the Customer form. Now `constants.DEFAULT_PARTY_GROUP` is `None` (a wrong group is worse than no group -- Nik, 2026-09-22; if a named default is ever wanted it goes there as a NAME, resolved with `frappe.db.exists`), `_drop_party_groups_on_update` strips the three fields from every update whatever the record holds, and `ERPNEXT_OWNED_PARTY_FIELDS` are excluded from the `owned_fields` snapshot and from `detect_conflicts`, so re-grouping or clearing a Supplier is never a conflict and is never undone. The swept Suppliers were restored or cleared by `patches/restore_supplier_groups_after_qbo_sweep` and the swept Customers -- group *and* territory -- by `patches/restore_customer_groups_after_qbo_sweep` (engine: `core/party_group_remediation.py`, dry-run by default; `MIGRATION_NOTES.md` §7). Never resolve a default with an unordered `get_value` -- name it.
+- **A party's group / territory is ERPNext's; the importer files a new party into NO group and never writes one on update.** QuickBooks has no supplier group, customer group or territory. Until v1.496.0 `_map_supplier` / `_map_customer` invented one with `frappe.db.get_value(doctype, {"is_group": 0}, "name")` -- and a dict-filtered `get_value` on Frappe 16 orders by `creation` **descending**, so "any leaf" meant "the leaf somebody created most recently"; because the update path re-applied every mapped value on each re-sync, every Supplier Group anyone added became the group of all 911 QBO-linked Suppliers on the next scheduled run (five sweeps between 2026-06-18 and 2026-09-16), and 466 Customers landed in "Government" -- invisibly, since `customer_group` is hidden on the Customer form. Now `constants.DEFAULT_PARTY_GROUP` is `None` (a wrong group is worse than no group -- the operations manager, 2026-09-22; if a named default is ever wanted it goes there as a NAME, resolved with `frappe.db.exists`), `_drop_party_groups_on_update` strips the three fields from every update whatever the record holds, and `ERPNEXT_OWNED_PARTY_FIELDS` are excluded from the `owned_fields` snapshot and from `detect_conflicts`, so re-grouping or clearing a Supplier is never a conflict and is never undone. The swept Suppliers were restored or cleared by `patches/restore_supplier_groups_after_qbo_sweep` and the swept Customers -- group *and* territory -- by `patches/restore_customer_groups_after_qbo_sweep` (engine: `core/party_group_remediation.py`, dry-run by default; `MIGRATION_NOTES.md` §7). Never resolve a default with an unordered `get_value` -- name it.
 - **Per-record resilience:** batch ops use `safe_upsert`, so one bad record can't abort a run; inline failure notes are capped at 20 (full tracebacks go to the Frappe Error Log). RQ's job timeout is the one exception it lets through, so a timed-out run fails instead of running on with no limit.
 - **No rate-limit/backoff handling:** QBO 429/throttling responses aren't specifically handled — any ≥400 (other than 401) raises `QuickBooksAPIError`.
 - **The daily attachment job runs on the `default` queue (300 s RQ timeout), not `long`.** `hooks.py` lists it under `daily`, and v16's `ScheduledJobType.get_queue_name` sends only `*Long`/`Maintenance` frequencies to `long` (1500 s). RQ therefore kills the run after 300 s however many files remain; the attempt marker tolerates that (a young in-flight marker is released, not poisoned) and the next day resumes. Moving it to `daily_long` is the knob if the daily backlog ever outgrows the budget.

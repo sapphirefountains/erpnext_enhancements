@@ -142,7 +142,7 @@ export function open_reminder(opts) {
 // Project/Opportunity by picking the subcontractor in the dialog, which prefills the scope of work
 // from the source's request/deliverable tables.
 //
-// v1.783.0 (Nikolas, 2026-11-03: "Architect Agreement" is now "Design Agreement", "Rental Agreement"
+// v1.783.0 (the operations manager, 2026-11-03: "Architect Agreement" is now "Design Agreement", "Rental Agreement"
 // is "Events Agreement", and the Employee-Contractor Agreement and the NDA are hidden): the dialog
 // offers only the Contract Templates that are *enabled* on the site, under the title each has there
 // (contract_builder.get_contract_types — the Builder's start screen reads the same list). This

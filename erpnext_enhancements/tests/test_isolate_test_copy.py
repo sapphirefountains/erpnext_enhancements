@@ -159,7 +159,7 @@ class FakeSite:
 		self.stubborn_auth = set()
 		self.tables = {label: 3 for label, _, _ in iso.TABLE_RULES}
 		self.broken_tables = set()
-		self.users = {"Administrator": 1, "Guest": 1, "lisa@example.com": 1, "customer@example.com": 1}
+		self.users = {"Administrator": 1, "Guest": 1, "lena@example.com": 1, "customer@example.com": 1}
 		self.clock = iter(f"2026-12-02 10:00:{n:02d}.000000" for n in range(60))
 		# site_config.json; common_site_config.json is self.common. frappe merges them, the site's
 		# file winning, and that merged view is what get_site_config() returns.
@@ -253,9 +253,9 @@ class GuardTests(unittest.TestCase):
 			mock.patch.dict(sys.modules, {"frappe": None}),
 			redirect_stderr(err),
 		):
-			self.assertEqual(iso.main(["--site", "x", "--otp-enroll", "lisa@example.com"]), 2)
+			self.assertEqual(iso.main(["--site", "x", "--otp-enroll", "lena@example.com"]), 2)
 		with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-			iso.main(["--site", "x", "--apply", "--otp-enroll", "lisa@example.com"])
+			iso.main(["--site", "x", "--apply", "--otp-enroll", "lena@example.com"])
 
 
 class PlanTests(unittest.TestCase):
@@ -360,7 +360,7 @@ class IsolatorTests(unittest.TestCase):
 
 	def test_a_key_only_in_the_common_config_is_found_and_removed(self):
 		# Prod's copy keeps admin_alert_recipients in common_site_config.json, where deleting it
-		# from the site's file could never reach it: Nik's first --apply ended 97 OK, 1 FAIL.
+		# from the site's file could never reach it: the operations manager's first --apply ended 97 OK, 1 FAIL.
 		site = FakeSite()
 		site.conf.pop("admin_alert_recipients")
 		site.common["admin_alert_recipients"] = ["ops@example.com"]
@@ -501,13 +501,13 @@ class IsolatorTests(unittest.TestCase):
 
 	def test_allow_users_disables_everyone_else(self):
 		site = FakeSite()
-		ok, isolator = self.run_once(site, apply=True, allow_users=["lisa@example.com", " "])
+		ok, isolator = self.run_once(site, apply=True, allow_users=["lena@example.com", " "])
 		self.assertTrue(ok, [line for line in isolator.lines if not line[0]])
 		self.assertEqual(
 			site.users,
-			{"Administrator": 1, "Guest": 1, "lisa@example.com": 1, "customer@example.com": 0},
+			{"Administrator": 1, "Guest": 1, "lena@example.com": 1, "customer@example.com": 0},
 		)
-		self.assertEqual(site.conf[iso.ALLOWED_USERS_KEY], ["lisa@example.com"])
+		self.assertEqual(site.conf[iso.ALLOWED_USERS_KEY], ["lena@example.com"])
 		# A later --check reads the stored list without being told it again.
 		site.users["customer@example.com"] = 1
 		ok, _ = self.run_once(site, apply=False)
@@ -569,10 +569,10 @@ class EnrollTests(unittest.TestCase):
 	def setUp(self):
 		self.conf = {
 			iso.KEY_REPLACED_AT_KEY: "2026-12-02 10:00:00",
-			iso.ALLOWED_USERS_KEY: ["lisa@example.com"],
+			iso.ALLOWED_USERS_KEY: ["lena@example.com"],
 		}
 		self.settings = {"enable_two_factor_auth": 1}
-		self.defaults = {"lisa@example.com_otpsecret": "PRODSEEDCOPIED77", "lisa@example.com_otplogin": 1}
+		self.defaults = {"lena@example.com_otpsecret": "PRODSEEDCOPIED77", "lena@example.com_otplogin": 1}
 		self.committed = []
 		self.frappe = SimpleNamespace(
 			get_site_config=lambda: dict(self.conf),
@@ -586,7 +586,7 @@ class EnrollTests(unittest.TestCase):
 		self.out = []
 		self.qr_for = []
 
-	def enroll(self, user="lisa@example.com"):
+	def enroll(self, user="lena@example.com"):
 		def qr(uri):
 			self.qr_for.append(uri)
 			return "<qr>"
@@ -595,10 +595,10 @@ class EnrollTests(unittest.TestCase):
 
 	def test_a_new_seed_replaces_prods_and_its_qr_is_shown(self):
 		self.assertEqual(self.enroll(), 0)
-		self.assertEqual(self.defaults["lisa@example.com_otpsecret"], "NEWTESTSEED2345")
-		self.assertEqual(self.defaults["lisa@example.com_otplogin"], 1)
+		self.assertEqual(self.defaults["lena@example.com_otpsecret"], "NEWTESTSEED2345")
+		self.assertEqual(self.defaults["lena@example.com_otplogin"], 1)
 		self.assertTrue(self.committed)
-		uri = "otpauth://totp/Sapphire TEST:lisa@example.com?secret=NEWTESTSEED2345&issuer=Sapphire TEST"
+		uri = "otpauth://totp/Sapphire TEST:lena@example.com?secret=NEWTESTSEED2345&issuer=Sapphire TEST"
 		self.assertEqual(self.qr_for, [uri])
 		text = "\n".join(self.out)
 		self.assertNotIn("PRODSEEDCOPIED77", text)
@@ -608,7 +608,7 @@ class EnrollTests(unittest.TestCase):
 	def test_refused_before_the_copy_is_isolated(self):
 		del self.conf[iso.KEY_REPLACED_AT_KEY]
 		self.assertEqual(self.enroll(), 2)
-		self.assertEqual(self.defaults["lisa@example.com_otpsecret"], "PRODSEEDCOPIED77")
+		self.assertEqual(self.defaults["lena@example.com_otpsecret"], "PRODSEEDCOPIED77")
 		self.assertEqual(self.qr_for, [])
 
 	def test_refused_for_anyone_off_the_allow_list(self):

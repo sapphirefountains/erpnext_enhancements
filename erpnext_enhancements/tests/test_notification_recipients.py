@@ -43,7 +43,7 @@ HOOKS = APP / "hooks.py"
 
 GROUP_DOMAIN = "@sapphirefountains.com"
 
-# Confirmed with Nik 2026-08-07. `company@` exists but is the entire company.
+# Confirmed with the operations manager, 2026-08-07. `company@` exists but is the entire company.
 VALID_GROUPS = {
     "operations@sapphirefountains.com",
     "billing@sapphirefountains.com",
@@ -55,7 +55,7 @@ VALID_GROUPS = {
 EVERYONE = "company@sapphirefountains.com"
 
 # Notifications that keep a **role** recipient on purpose. Both are platform
-# alerts, and the reasoning is the patch's own (confirmed with Nik): a role
+# alerts, and the reasoning is the patch's own (confirmed with the operations manager): a role
 # follows whoever is actually administering the system, where a shared inbox
 # nobody owns does not. Everything departmental goes to a group address.
 ROLE_RECIPIENT_BY_DESIGN = {"Error Log", "Integration Request"}
@@ -271,7 +271,7 @@ class TestABulkWorkflowRefusalDoesNotPage(unittest.TestCase):
     **every** document it cannot move, even when the reason is an ordinary
     `frappe.throw` the user is already shown: the same loop collects the message and
     `print_workflow_log` puts it in a realtime "Workflow Status" dialog, enqueued or
-    not. So Nik's test of the technician-signature gate (v1.610.0), a bulk Request
+    not. So the operations manager's test of the technician-signature gate (v1.610.0), a bulk Request
     Review on 13 unsigned visits, filed 13 Error Logs titled "Workflow Request Review
     threw an error for ..." and paged the Error Log Recipient role with a traceback
     for a refusal that was working as designed.
@@ -413,7 +413,7 @@ class TestTheDeliberateExceptions(unittest.TestCase):
 
     def test_the_technical_alerts_are_not_repointed(self):
         """A role follows whoever is actually administering the system; a shared
-        inbox nobody owns does not. Confirmed with Nik."""
+        inbox nobody owns does not. Confirmed with the operations manager."""
         repoint = patch_literal("REPOINT")
         for name in ("Error Log", "Integration Request"):
             self.assertNotIn(name, repoint)
@@ -436,7 +436,7 @@ class TestTheDeliberateExceptions(unittest.TestCase):
 class TestErrorLogRecipientRole(unittest.TestCase):
     """v1.562.1. The Error Log alert emailed every System Manager, so the only way to
     stop someone's error emails was to take their admin rights away. It now emails a
-    dedicated role that grants nothing (Nik, 2026-09-29)."""
+    dedicated role that grants nothing (the operations manager, 2026-09-29)."""
 
     ROLE = "Error Log Recipient"
     SEED = APP / "patches/seed_error_log_recipient_role.py"

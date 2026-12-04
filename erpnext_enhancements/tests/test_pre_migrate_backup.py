@@ -160,15 +160,18 @@ POST_CHECK = (
 	r"""if [ -n '$$PIN' ]; then if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then """
 	r"""NOW=\$$(sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run state 2>/dev/null | """
 	r"""grep -Eo '\"app_commit\":\"[0-9a-f]{40}\"' | grep -Eo '[0-9a-f]{40}' | head -n 1) && """
+	r"""if [ -z \"\$$NOW\" ]; then echo \"COULD NOT CHECK THE DEPLOYED COMMIT: bench-run state did not say """
+	r"""which commit prod now runs, so it is not known whether that is $$PIN, the commit that was approved. """
+	r"""Check prod against TEST now (infra/WORKFLOW.md, Approving a prod deploy).\" >&2 && exit 4; fi && """
 	r"""if [ \"\$$NOW\" != '$$PIN' ]; then echo \"DEPLOYED THE WRONG COMMIT: prod now runs '\$$NOW', not """
 	r"""$$PIN, the commit that was approved. A commit merged while this build waited for the bench's lock, """
-	r"""or the code did not move, or its commit could not be read. Check prod against TEST now """
+	r"""or the code did not move. Check prod against TEST now """
 	r"""(infra/WORKFLOW.md, Approving a prod deploy).\" >&2 && exit 4; fi && """
 	r"""echo 'prod now runs $$PIN, the commit that was approved' >&2; else """
 	r"""echo 'WARNING: there is no bench-run on this VM, so the commit prod now runs was not checked """
 	r"""against $$PIN' >&2; fi; fi && """
 )
-#: What the third check says when prod ended up on another commit.
+#: What the third check says when prod ended up on another commit, and when it cannot tell.
 WRONG_COMMIT = "DEPLOYED THE WRONG COMMIT: prod now runs"
 #: The read token a prod build gets from the Cloud Build GitHub connection, the OAuth token gcloud
 #: asks for it with, and the connection's repository resource, as the stand-ins below give them.
@@ -185,6 +188,7 @@ def _basic_auth(token):
 	return "AUTHORIZATION: basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode()
 
 
+UNCHECKED_COMMIT = "COULD NOT CHECK THE DEPLOYED COMMIT"
 #: A prod build's commit, another commit, and the repository the pin reads main from.
 PIN_SHA = "0123456789abcdef0123456789abcdef01234567"
 OTHER_SHA = "fedcba9876543210fedcba9876543210fedcba98"
@@ -316,7 +320,9 @@ class DeployYamlTests(unittest.TestCase):
 			f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}sudo -n -u frappe {BENCH_RUN} deploy; else sudo -u frappe ",
 			remote,
 		)
-		self.assertIn("FLUSHDB 9>&-'; fi && sudo systemctl restart frappe-bench && if [ -n '' ]; then ", remote)
+		self.assertIn(
+			"FLUSHDB 9>&-'; fi && sudo systemctl restart frappe-bench && if [ -n '' ]; then ", remote
+		)
 		self.assertTrue(remote.endswith(" >&2; fi; fi && exec 9>&-"), remote)
 
 	def test_the_vm_checks_main_again_under_the_deploy_users_lock(self):
@@ -353,7 +359,9 @@ class DeployYamlTests(unittest.TestCase):
 			f"NOW=$(sudo -n -u frappe {BENCH_RUN} state 2>/dev/null | ",
 			prod,
 		)
-		self.assertIn(f"""if [ "$NOW" != '{PIN_SHA}' ]; then echo "{WRONG_COMMIT} '$NOW', not {PIN_SHA}""", prod)
+		self.assertIn(
+			f"""if [ "$NOW" != '{PIN_SHA}' ]; then echo "{WRONG_COMMIT} '$NOW', not {PIN_SHA}""", prod
+		)
 
 	def test_a_waiting_build_does_not_expire_in_an_hour(self):
 		"""Cloud Build's default queueTtl is an hour from creation, and the docs do not say whether a
@@ -931,13 +939,15 @@ class TerraformTests(unittest.TestCase):
 		heads = list(re.finditer(r'^ {8}"([a-z0-9-]+)" = \{$', text, re.M))
 		self.assertGreaterEqual(len(heads), 13)
 		ends = [h.start() for h in heads[1:]] + [len(text)]
-		return {h.group(1): text[h.start() : end] for h, end in zip(heads, ends)}
+		return {h.group(1): text[h.start() : end] for h, end in zip(heads, ends, strict=True)}
 
 	def test_only_the_prod_deploy_waits_for_approval(self):
 		"""v1.877.0: a merge deploys TEST at once and prod waits for an approver. Every other
 		trigger, the prod infra and upstream ones included, keeps starting when it is run."""
 		triggers = self._triggers()
-		waiting = {name for name, block in triggers.items() if re.search(r"approval_required\s*=\s*true", block)}
+		waiting = {
+			name for name, block in triggers.items() if re.search(r"approval_required\s*=\s*true", block)
+		}
 		self.assertEqual(waiting, {"app-deploy-prod"})
 		self.assertEqual(_code(CLOUD_BUILD_TF.read_text(encoding="utf-8")).count("approval_required"), 1)
 		# Both deploy triggers still start on the same anchored push to main.
@@ -948,12 +958,17 @@ class TerraformTests(unittest.TestCase):
 	def test_the_module_turns_the_flag_into_an_approval_block(self):
 		"""The module's variable has carried approval_required since it was vendored, but its
 		trigger resource never wrote it, so the flag alone would have gated nothing."""
-		main = _code((REPO_ROOT / "modules" / "cloud-build-v2-connection" / "main.tf").read_text(encoding="utf-8"))
+		main = _code(
+			(REPO_ROOT / "modules" / "cloud-build-v2-connection" / "main.tf").read_text(encoding="utf-8")
+		)
 		block = main[main.index('dynamic "approval_config"') :]
 		block = block[: block.index("}\n  }") + 5]
 		self.assertIn('for_each = each.value.approval_required ? [""] : []', block)
 		self.assertIn("approval_required = true", block)
-		self.assertLess(main.index('resource "google_cloudbuild_trigger" "triggers"'), main.index('dynamic "approval_config"'))
+		self.assertLess(
+			main.index('resource "google_cloudbuild_trigger" "triggers"'),
+			main.index('dynamic "approval_config"'),
+		)
 
 	def test_only_the_prod_deploy_pins_its_commit(self):
 		triggers = self._triggers()
@@ -2587,7 +2602,9 @@ class DeployChainRunTests(_ScratchBench):
 		)
 		self.assertTrue([call for call in calls if " reset --hard FETCH_HEAD " in call])
 		after = calls[calls.index(self.RESTART) + 1 :]
-		self.assertFalse([c for c in after if c.startswith(("redis-cli", "build", "--site all migrate"))], after)
+		self.assertFalse(
+			[c for c in after if c.startswith(("redis-cli", "build", "--site all migrate"))], after
+		)
 		self.assertFalse([c for c in after if " reset " in c or " fetch " in c], after)
 		self.assertEqual(len(self.runs()), 1)
 		if self.HAS_BENCH_RUN:
@@ -2612,9 +2629,26 @@ class DeployChainRunTests(_ScratchBench):
 		if self.HAS_BENCH_RUN:
 			self.assertEqual(result.returncode, 4, result.stderr)
 			self.assertIn(f"{WRONG_COMMIT} '{OTHER_SHA}', not {PIN_SHA}", result.stderr)
+			self.assertNotIn(UNCHECKED_COMMIT, result.stderr)
 		else:
 			self.assertEqual(result.returncode, 0, result.stderr)
 			self.assertIn(f"was not checked against {PIN_SHA}", result.stderr)
+
+	def test_a_prod_build_that_cannot_read_the_commit_it_ended_on_says_so(self):
+		"""`state` that names no commit (here, two sites, which it refuses to speak for) is not a wrong
+		commit of '': the build says it could not check, and still fails."""
+		result = self.run_chain(
+			remote=self.prod_remote, stdin=READ_TOKEN + "\n", STUB_MAIN_TIP=PIN_SHA, STUB_APP_HEAD=PIN_SHA
+		)
+		self.assertIn(self.RESTART, self.call_log())
+		self.assertTrue(self.lock_is_free(self.run_lock))
+		self.assertTrue(self.lock_is_free(self.outer_lock))
+		if self.HAS_BENCH_RUN:
+			self.assertEqual(result.returncode, 4, result.stderr)
+			self.assertIn(f"{UNCHECKED_COMMIT}: bench-run state did not say", result.stderr)
+			self.assertNotIn(WRONG_COMMIT, result.stderr)
+		else:
+			self.assertEqual(result.returncode, 0, result.stderr)
 
 	def test_a_prod_build_that_main_has_moved_past_stops_on_the_vm_with_nothing_run(self):
 		"""Main moved while the build waited for the deploy user's lock, or GitHub cannot be read:

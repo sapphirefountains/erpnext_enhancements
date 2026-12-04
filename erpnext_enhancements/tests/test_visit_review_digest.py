@@ -4,7 +4,7 @@
 """Bench-free tests for the visit review digest (``sapphire_maintenance/review_digest.py``).
 
 When a visit goes to Pending Review, every answer on it is emailed to the review inbox
-(Lisa checks visits before they are billed) and, as their copy, to the technician who
+(Lena checks visits before they are billed) and, as their copy, to the technician who
 filled it in. Three things are pinned here:
 
 * **when** it sends: on the save that moves the visit INTO Pending Review, never on any
@@ -76,8 +76,8 @@ def _reset_state():
 			"errors": [],
 			"raise_in": None,
 			"users": {
-				"austin@example.com": _Dict(full_name="Austin Healey", email="austin@example.com", enabled=1),
-				"korben@example.com": _Dict(full_name="Korben Jessop", email="korben@example.com", enabled=0),
+				"avery@example.com": _Dict(full_name="Avery Hayes", email="avery@example.com", enabled=1),
+				"kurt@example.com": _Dict(full_name="Kurt Jewell", email="kurt@example.com", enabled=0),
 			},
 			"serials": [
 				_Dict(name="SN-EAST", item_name="East Fountain"),
@@ -143,7 +143,7 @@ def _install_stubs():
 	frappe = types.ModuleType("frappe")
 	frappe._dict = _Dict
 	frappe.flags = _Dict()
-	frappe.session = _Dict(user="austin@example.com")
+	frappe.session = _Dict(user="avery@example.com")
 	frappe.get_traceback = lambda: "traceback"
 	frappe.__dict__["_"] = lambda s, *a, **k: s
 
@@ -260,7 +260,7 @@ def _visit(**overrides):
 		"project": "PRJ-0001",
 		"customer": "CUST-0001",
 		"serial_no": "SN-EAST",
-		"technician": "austin@example.com",
+		"technician": "avery@example.com",
 		"crew": [],
 		"visit_date": "2026-10-12",
 		"clock_in_time": "2026-10-12 08:05:00",
@@ -363,7 +363,7 @@ class TestWhenItSends(unittest.TestCase):
 		digest.on_visit_update(_visit())
 		self.assertEqual(
 			[mail["recipients"] for mail in STATE["sent"]],
-			[[INBOX], ["austin@example.com"]],
+			[[INBOX], ["avery@example.com"]],
 		)
 
 	def test_both_copies_point_back_at_the_record(self):
@@ -379,7 +379,7 @@ class TestWhenItSends(unittest.TestCase):
 		self.assertEqual(copy["subject"], "Your visit form: Highlands Plaza, 2026-10-12")
 		labels = [r["context"]["button_label"] for r in STATE["rendered"]]
 		self.assertEqual(labels, ["Review the visit", "Open the visit"])
-		self.assertIn("Austin Healey sent this visit for review", STATE["rendered"][0]["context"]["intro"])
+		self.assertIn("Avery Hayes sent this visit for review", STATE["rendered"][0]["context"]["intro"])
 
 	def test_it_uses_the_service_pillar_and_the_design_system_template(self):
 		digest.on_visit_update(_visit())
@@ -400,7 +400,7 @@ class TestWhenItSends(unittest.TestCase):
 
 	def test_a_resubmission_after_send_back_sends_a_fresh_copy(self):
 		digest.on_visit_update(_visit())
-		digest.on_visit_update(_visit(visit_notes="Fixed the answer Lisa asked about."))
+		digest.on_visit_update(_visit(visit_notes="Fixed the answer Lena asked about."))
 		self.assertEqual(len(STATE["sent"]), 4)
 
 	def test_quiet_during_migrate_and_import(self):
@@ -417,7 +417,7 @@ class TestWhenItSends(unittest.TestCase):
 		self.assertIn("The technician sent this visit", STATE["rendered"][0]["context"]["intro"])
 
 	def test_a_disabled_technician_gets_no_copy(self):
-		digest.on_visit_update(_visit(technician="korben@example.com"))
+		digest.on_visit_update(_visit(technician="kurt@example.com"))
 		self.assertEqual([mail["recipients"] for mail in STATE["sent"]], [[INBOX]])
 
 	def test_on_submit_sends_only_where_no_workflow_is_active(self):
@@ -429,31 +429,31 @@ class TestWhenItSends(unittest.TestCase):
 
 
 class TestWhoReviewsIsASetting(unittest.TestCase):
-	"""ERPNext Enhancements Settings → Visit Review Emails (Nik: "service_repair should be a
+	"""ERPNext Enhancements Settings → Visit Review Emails (the operations manager: "service_repair should be a
 	setting we can change which emails it goes to")."""
 
 	def setUp(self):
 		_reset_state()
 
 	def test_every_listed_address_gets_the_review_once(self):
-		STATE["review_emails"] = ["lisa@example.com", "james@example.com", " Lisa@Example.com "]
+		STATE["review_emails"] = ["lena@example.com", "jared@example.com", " Lena@Example.com "]
 		digest.on_visit_update(_visit())
-		self.assertEqual(STATE["sent"][0]["recipients"], ["lisa@example.com", "james@example.com"])
+		self.assertEqual(STATE["sent"][0]["recipients"], ["lena@example.com", "jared@example.com"])
 
 	def test_an_empty_list_sends_the_review_to_nobody_but_the_technician_still_gets_a_copy(self):
 		STATE["review_emails"] = []
 		digest.on_visit_update(_visit())
-		self.assertEqual([mail["recipients"] for mail in STATE["sent"]], [["austin@example.com"]])
+		self.assertEqual([mail["recipients"] for mail in STATE["sent"]], [["avery@example.com"]])
 
 	def test_a_technician_on_the_list_is_not_sent_two_copies(self):
-		STATE["review_emails"] = [INBOX, "Austin@example.com"]
+		STATE["review_emails"] = [INBOX, "Avery@example.com"]
 		digest.on_visit_update(_visit())
-		self.assertEqual([mail["recipients"] for mail in STATE["sent"]], [[INBOX, "Austin@example.com"]])
+		self.assertEqual([mail["recipients"] for mail in STATE["sent"]], [[INBOX, "Avery@example.com"]])
 
 	def test_an_unreadable_setting_is_logged_and_the_technician_still_gets_a_copy(self):
 		STATE["raise_in"] = "settings"
 		digest.on_visit_update(_visit())
-		self.assertEqual([mail["recipients"] for mail in STATE["sent"]], [["austin@example.com"]])
+		self.assertEqual([mail["recipients"] for mail in STATE["sent"]], [["avery@example.com"]])
 		self.assertTrue(STATE["errors"])
 
 	def test_the_setting_is_declared_on_the_settings_doctype(self):
@@ -576,7 +576,7 @@ class TestWhatItSays(unittest.TestCase):
 		self.assertEqual(_block(self.context, "Cleaning")["headers"][1], "Status")
 
 	def test_a_task_is_done_na_or_not_done_and_says_why(self):
-		"""v1.598.0, Lisa on the Myers report: "It only states that one cartridge wasn't cleaned
+		"""v1.598.0, Lena on the Myers report: "It only states that one cartridge wasn't cleaned
 		out; why wasn't it?" A task left not done with nothing said is called out for the
 		reviewer; a required one is named once, as a required item."""
 		context = digest.build_context(
@@ -679,7 +679,7 @@ class TestWhatItSays(unittest.TestCase):
 		self.assertEqual(summary["Site"], "Highlands Plaza")
 		self.assertEqual(summary["Account"], "Highlands Property Co")
 		self.assertEqual(summary["Water feature"], "East Fountain")
-		self.assertEqual(summary["Technician"], "Austin Healey")
+		self.assertEqual(summary["Technician"], "Avery Hayes")
 		self.assertEqual(summary["Visit type"], "Regular visit")
 		self.assertEqual(
 			summary["On site"], "8:05 AM – 10:35 AM (2 h 15 min)", "paused time is not time on site"
@@ -691,9 +691,9 @@ class TestWhatItSays(unittest.TestCase):
 
 	def test_the_crew_is_listed_when_there_is_one(self):
 		context = digest.build_context(
-			_visit(crew=[_Dict(user="korben@example.com", full_name="Korben Jessop")])
+			_visit(crew=[_Dict(user="kurt@example.com", full_name="Kurt Jewell")])
 		)
-		self.assertEqual(dict(context["summary"])["Crew"], "Korben Jessop")
+		self.assertEqual(dict(context["summary"])["Crew"], "Kurt Jewell")
 
 	def test_photos_are_absolute_links_and_unsafe_ones_are_dropped(self):
 		chemistry = _block(self.context, "Water Chemistry")["photos"]
@@ -790,14 +790,14 @@ class TestTheTemplateRendersIt(unittest.TestCase):
 		self.assertNotIn("Review the visit", html)
 
 	def test_the_sent_back_email(self):
-		STATE["users"]["lisa@example.com"] = _Dict(
-			full_name="Lisa Symanski", email="lisa@example.com", enabled=1
+		STATE["users"]["lena@example.com"] = _Dict(
+			full_name="Lena Sutter", email="lena@example.com", enabled=1
 		)
 		context = digest.build_context(_visit())
-		context.update(sent_back_note="Re-test the <pH>.", reviewer_name="Lisa Symanski")
+		context.update(sent_back_note="Re-test the <pH>.", reviewer_name="Lena Sutter")
 		context.update(digest._audience_context(context, "sent_back"))
 		html = self.env.get_template(digest.TEMPLATE).render(**context)
-		self.assertIn("Note from Lisa Symanski: Re-test the &lt;pH&gt;.", html)
+		self.assertIn("Note from Lena Sutter: Re-test the &lt;pH&gt;.", html)
 		self.assertIn("Fix the visit", html)
 		self.assertIn(f"{SITE}/desk/visit-wizard/SMR-0001", html)
 		self.assertNotIn("Review the visit", html)
@@ -893,37 +893,37 @@ class TestSentBack(unittest.TestCase):
 
 	def setUp(self):
 		_reset_state()
-		STATE["users"]["lisa@example.com"] = _Dict(
-			full_name="Lisa Symanski", email="lisa@example.com", enabled=1
+		STATE["users"]["lena@example.com"] = _Dict(
+			full_name="Lena Sutter", email="lena@example.com", enabled=1
 		)
 
 	def test_the_technician_gets_the_note_and_their_answers(self):
-		sent = digest.send_sent_back(_visit(), "  Re-test the pH.  ", "lisa@example.com")
-		self.assertEqual(sent, ["austin@example.com"])
+		sent = digest.send_sent_back(_visit(), "  Re-test the pH.  ", "lena@example.com")
+		self.assertEqual(sent, ["avery@example.com"])
 		(mail,) = STATE["sent"]
-		self.assertEqual(mail["recipients"], ["austin@example.com"])
+		self.assertEqual(mail["recipients"], ["avery@example.com"])
 		self.assertEqual(mail["subject"], "Sent back to you: Highlands Plaza visit, 2026-10-12")
 		self.assertEqual(mail["reference_name"], "SMR-0001")
 		context = STATE["rendered"][0]["context"]
-		self.assertEqual(context["warnings"][0], "Note from Lisa Symanski: Re-test the pH.")
+		self.assertEqual(context["warnings"][0], "Note from Lena Sutter: Re-test the pH.")
 		self.assertIn("Warning: 1 reading out of range", context["warnings"][1])
 		self.assertEqual(
 			(context["button_label"], context["url"]), ("Fix the visit", f"{SITE}/desk/visit-wizard/SMR-0001")
 		)
-		self.assertIn("Lisa Symanski sent this visit back to you", context["intro"])
+		self.assertIn("Lena Sutter sent this visit back to you", context["intro"])
 
 	def test_it_does_not_go_to_the_review_list(self):
-		digest.send_sent_back(_visit(), "Re-test the pH.", "lisa@example.com")
+		digest.send_sent_back(_visit(), "Re-test the pH.", "lena@example.com")
 		self.assertNotIn(INBOX, [r for mail in STATE["sent"] for r in mail["recipients"]])
 
 	def test_no_usable_technician_sends_nothing(self):
 		self.assertEqual(digest.send_sent_back(_visit(technician=None), "x"), [])
-		self.assertEqual(digest.send_sent_back(_visit(technician="korben@example.com"), "x"), [])
+		self.assertEqual(digest.send_sent_back(_visit(technician="kurt@example.com"), "x"), [])
 		self.assertEqual(STATE["sent"], [])
 
 	def test_it_never_raises(self):
 		STATE["raise_in"] = "sendmail"
-		self.assertEqual(digest.send_sent_back(_visit(), "x", "lisa@example.com"), [])
+		self.assertEqual(digest.send_sent_back(_visit(), "x", "lena@example.com"), [])
 		self.assertEqual(STATE["errors"], ["Visit review digest not sent"])
 
 

@@ -8,7 +8,7 @@
  * Loaded via: desk_addons.bundle.scss (extension-less @import, inlined by
  *   sass into desk_addons.bundle.css — see hooks.py `app_include_css`).
  */
-/* The grid scrolls sideways inside its own box on a narrow screen (v1.791.0, Nikolas:
+/* The grid scrolls sideways inside its own box on a narrow screen (v1.791.0, the operations manager:
    "a good horizontal scroll would help with smaller screens"): the header and the body
    keep a floor width, so dates and pills are never squeezed, and the box scrolls instead.
    The Task column stays put (sticky) so a row can still be read while scrolled. */

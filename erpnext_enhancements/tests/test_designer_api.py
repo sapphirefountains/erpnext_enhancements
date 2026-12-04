@@ -1010,7 +1010,7 @@ def test_a_model_sent_without_acks_keeps_the_stored_sign_offs(api):
     from erpnext_enhancements.water_engineering.engine import kits as kits_engine
 
     existing = kits_engine.apply_kit("lobby-sheet-wall-8ft")
-    existing["acks"] = [{"issue_key": "SURGE|trough", "note": "ok by Logan", "by": "l@x", "on": "2026-11-01"}]
+    existing["acks"] = [{"issue_key": "SURGE|trough", "note": "ok by Liam", "by": "l@x", "on": "2026-11-01"}]
     sent = kits_engine.apply_kit("lobby-sheet-wall-8ft")
     sent.pop("acks", None)
     model, ignored = api.tool_model(existing, sent)

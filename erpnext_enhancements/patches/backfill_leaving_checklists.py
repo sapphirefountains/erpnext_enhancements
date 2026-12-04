@@ -4,19 +4,15 @@
 """Raise the offboarding checklist for people who left before there was one.
 
 Five Employees on this site have `status != Active`. One already has a Leaving checklist;
-**four do not**, because they left before `hr_enhancements/onboarding.py` existed:
-
-    Josh Farris       relieved 2025-09-23
-    Laura Brimley     relieved 2025-12-01
-    Jacob Shefchik    relieved 2025-12-04
-    Angie Larsen      relieved 2026-02-09
+**four do not**, because they left before `hr_enhancements/onboarding.py` existed. They
+were relieved on 2025-09-23, 2025-12-01, 2025-12-04 and 2026-02-09.
 
 --------------------------------------------------------------------------------------
 Leavers, not joiners — and that was the decision, not an omission
 --------------------------------------------------------------------------------------
 
 The obvious reading of "backfill onboarding" is the **joining** side: raise a checklist for
-each of the fifteen active employees. That was considered and rejected, and Nik confirmed the
+each of the fifteen active employees. That was considered and rejected, and the operations manager confirmed the
 call on 2026-09-12.
 
 A joining checklist raised today for somebody hired in 2004 is a list of eight things that

@@ -3,7 +3,7 @@
  * erpnext_enhancements/estimating/pay_app_math.py (read its docstring for the model and the reasons:
  * column D is the earlier applications' WORK completed, stored material is a balance, retainage steps
  * by the percent complete at the START of the period and earlier retainage stays held at its own rate
- * (Nik, 2026-11-19: keep holding), finishing a line closes it to the cent, and a release of
+ * (the operations manager, 2026-11-19: keep holding), finishing a line closes it to the cent, and a release of
  * retainage is its own input that a Final application sets to everything held (B9)).
  *
  * The editor uses this only to show totals while a project manager types; the server prices the
@@ -106,7 +106,7 @@ export function price_application(schedule, application, lines, previous) {
 		}
 		wp = wp === null ? job_work : wp;
 		sp = sp === null ? job_stored : sp;
-		// Keep holding (Nik, 2026-11-19): earlier retainage stays at the rate it was held at.
+		// Keep holding (the operations manager, 2026-11-19): earlier retainage stays at the rate it was held at.
 		const held = prior === null ? share(d, wp) : prior;
 		let held_now = held + share(e, wp);
 		// Never hold more than the work it is held on, nor less than nothing.

@@ -11,7 +11,7 @@ others:
            contract bills "Per Visit", and only while ERPNext Enhancements Settings →
            Draft Invoices from Approved Visits is on (off until the QuickBooks cutover).
 
-**Chemicals never leave stock here** (Nik, 2026-10-12, v1.594.0). A visit records what
+**Chemicals never leave stock here** (the operations manager, 2026-10-12, v1.594.0). A visit records what
 went into the fountain in the dose unit the technician counts in — a tablet, a cap full,
 half a bottle — and stock moves by the container instead, when it is taken from the
 Inventory Room (the Stock Scan page's Take or Move). A dose is not a stock unit: tablets
@@ -364,7 +364,7 @@ def create_sales_invoice(doc):
     """
     from frappe.utils import cint
 
-    # Billing stays outside ERPNext until the QuickBooks cutover (Nik, 2026-10-12). Quietly:
+    # Billing stays outside ERPNext until the QuickBooks cutover (the operations manager, 2026-10-12). Quietly:
     # every approved visit would otherwise carry a note saying it was not billed here, which
     # is true of all of them and so says nothing.
     if not cint(frappe.db.get_single_value("ERPNext Enhancements Settings", "maintenance_invoicing_enabled")):

@@ -527,7 +527,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_frappe_16_50_desk_compat -v
       - name: Desk sidebar one-time heal (executed, not grepped)
         run: node scripts/test_sidebar_collapse_heal.js
-      # A sidebar a person hides must stay hidden on every page (v1.717.0, Nik 2026-10-22).
+      # A sidebar a person hides must stay hidden on every page (v1.717.0, the operations manager 2026-10-22).
       # Nothing here fails loudly: the record sidebar is simply open again, a phone is left
       # without a way back, or the left Desk sidebar fights another tab's choice. The node step
       # executes sidebar_memory.js against a stubbed DOM; the unittest step holds the seams it
@@ -550,7 +550,7 @@ jobs:
         run: node scripts/test_comments_app_submit.mjs
       - name: Comments API refuses the same note sent twice
         run: python -m unittest erpnext_enhancements.tests.test_comments_double_submit -v
-      # Previous / next arrows in the form sidebar's attachment preview (v1.780.0, Nik
+      # Previous / next arrows in the form sidebar's attachment preview (v1.780.0, the operations manager
       # 2026-11-03). The suite runs scripts/test_attachment_preview_nav.js under node against a
       # stubbed frappe, DOM, router and browser history (the rows as drawn, the wrap, the
       # counter, the keys and a hidden form page, no history entry, the release on a route
@@ -560,7 +560,7 @@ jobs:
       # the other desk suites.
       - name: Attachment preview arrows (executed under node, plus the wiring)
         run: python -m unittest erpnext_enhancements.tests.test_attachment_preview_nav -v
-      # Form breadcrumbs that lead to this app's pages (v1.779.0, Nik 2026-11-03): the Project
+      # Form breadcrumbs that lead to this app's pages (v1.779.0, the operations manager 2026-11-03): the Project
       # form's crumb to the Projects Dashboard, Opportunity's to the Kanban, a Task's trail through
       # its Project. The node step runs breadcrumb_targets.js against a stub of frappe 16.53's
       # frappe.ui.form.get_breadcrumbs; the unittest step holds the seams (the global bundle
@@ -570,7 +570,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_breadcrumb_targets -v
       - name: Breadcrumb targets (executed, not grepped)
         run: node scripts/test_breadcrumb_targets.js
-      # The Desk module sidebar as frappe's 48px icon rail beside the pinned Dock (v1.793.0, Nik
+      # The Desk module sidebar as frappe's 48px icon rail beside the pinned Dock (v1.793.0, the operations manager
       # 2026-11-03, Mock C): one wrapped method (Sidebar.hides_when_collapsed) stops a collapse
       # from hiding the panel; the rows this person uses most come first, badges sit on the icons,
       # a Recent row and a phone bottom bar are added. The node step runs sidebar_rail.js against
@@ -584,7 +584,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_sidebar_rail -v
       - name: Sidebar rail (executed, not grepped)
         run: node scripts/test_sidebar_rail.js
-      # The Desk search box lists records first, grouped, with a preview (v1.796.0; Nik, 2026-11-04:
+      # The Desk search box lists records first, grouped, with a preview (v1.796.0; the operations manager, 2026-11-04:
       # a customer's first name listed sixteen screen names above their Contact). The unittest step runs
       # api/desk_search.py against a fake frappe: what the typed text means (words, a phone, a
       # document number), the ranking ladder, the SQL it builds (text bound, never inlined; columns
@@ -1172,7 +1172,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_maintenance_visit_drafts -v
       # The Project Planner books people by the hour, and its free-hours figure is the only
       # thing standing between a PM and sending one technician to two sites at once. Wrong
-      # arithmetic here does not error: it reports Austin free on a Thursday he never works,
+      # arithmetic here does not error: it reports a technician free on a Thursday he never works,
       # books a no-estimate task as zero hours instead of a full day, or counts a rental
       # delivery as eight. Also pins the save contract: a conflict without a reason must come
       # back as needs_reason and never save. Bench-free, own frappe stub, own step.
@@ -1185,7 +1185,7 @@ jobs:
       # Bench-free, own frappe stub, own step.
       - name: Project planner crew sync + DocTypes
         run: python -m unittest erpnext_enhancements.tests.test_planner_doctypes -v
-      # The planner page: Back/Forward through every view (Nik's rule), POST-only writes,
+      # The planner page: Back/Forward through every view (the operations manager's rule), POST-only writes,
       # pointer-event dragging (HTML5 drag and drop does nothing on a phone), and the
       # workspace link with a bumped `modified` (an unbumped Workspace JSON never re-imports).
       - name: Project planner page (routes, drag, workspace)
@@ -1287,7 +1287,7 @@ jobs:
       # next (leave-by, miles, equipment, which day of a task), read-only, with today's route and the
       # Maps key for the inline map; distances are miles on screen. Under node, scripts/test_planner_today.js
       # runs the real page script against a model of v16.50's router: a bare /project-planner on a phone
-      # opens the tab this DEVICE showed last, or Today the first time on a phone (Nik, 2026-10-21; filters stay
+      # opens the tab this DEVICE showed last, or Today the first time on a phone (the operations manager, 2026-10-21; filters stay
       # per person, the tab is not saved on the server), in place so Back leaves the planner; a filter link never lands on Today, the day arrows / This week / Planner each take one history
       # entry, and Block my time is the self-only form. Reuses the Phase 3B harness, so it is unittest,
       # in its own step.
@@ -1296,7 +1296,7 @@ jobs:
       # Project Planner Phase 4, tracking (v1.582.0). With one person on a job, the labor
       # forecast IS their wage, so it must reach the cost roles only: anyone else gets hours, and
       # this suite asserts their pay rates are never even read. Also pins the customer-jobs-only
-      # rule (Nik, 2026-10-09: no internal projects on either planner), today counted once in
+      # rule (the operations manager, 2026-10-09: no internal projects on either planner), today counted once in
       # the forecast, two firm tasks on one truck as a conflict while pencils are ignored, and
       # that no tracking read calls Google. Bench-free, own frappe stub, own step.
       - name: Project planner tracking (actuals, labor forecast, equipment, customer jobs only)
@@ -1454,7 +1454,7 @@ jobs:
       # and fills the grid. Reuses Phase 6B's fake site, so it is unittest.
       - name: Project planner AI draft (task breakdown; T4)
         run: python -m unittest erpnext_enhancements.tests.test_planner_ai_draft -v
-      # Planner Phase 6E, four follow-ups (Nik, 2026-10-09). Pins that a multi-select move can count
+      # Planner Phase 6E, four follow-ups (the operations manager, 2026-10-09). Pins that a multi-select move can count
       # working days (Monday to Friday, a weekend landing goes to the Monday, each task keeps its length
       # in working days) with calendar days the default and the choice remembered per device, and that
       # the JavaScript maths agrees with api/project_planner.add_working_days; that a day note never
@@ -1773,7 +1773,7 @@ jobs:
       # reader's own (partial) readable set, so a hidden article takes no slot,
       # no draft or retired text ever returned, the Version doctype never read, and static checks
       # that neither module names that doctype or passes a SQL function string as a field.
-      # Service Calls (v1.778.0, Nikolas 2026-11-03): a one-off job without an agreement. The intake
+      # Service Calls (v1.778.0, the operations manager 2026-11-03): a one-off job without an agreement. The intake
       # planner (what is created, in what order, with what names, status and template), the rate copy,
       # the three-task dates, the approval state machine (tokens by shape, expiry, guest endpoints
       # POST-only and rate limited, no .update( from a guest), the invoice line builder, and the shape
@@ -2250,8 +2250,8 @@ jobs:
       # extension point): the name builder's punctuation held to item_naming_rules.check_name, the
       # code helper's families held to classify_code_family, only the guard's two findings shown as
       # refusals, Done after the core steps, and an Item that keeps opening in its form while
-      # Opportunity still opens on the guided page. Get the last one wrong and the Item form Parker
-      # and Clegg use every day is replaced overnight by a flow nobody reviewed. Pure node, no stub.
+      # Opportunity still opens on the guided page. Get the last one wrong and the Item form the purchasing agent
+      # and the project manager use every day is replaced overnight by a flow nobody reviewed. Pure node, no stub.
       - name: Guided Item flow page (bench-free, node)
         run: python -m unittest erpnext_enhancements.tests.test_guided_item -v
       # Form kit P8.1, the guided Item flow's endpoints (api/item_flow.py) and their pure rules
@@ -2315,7 +2315,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_opportunity_probability -v
       # What a new Project copies from its Opportunity (crm_enhancements/project_copy.py: the job site,
       # the Billing Address and the budget), on both creation paths, plus the Closed Won prompt's
-      # warning for a deal still on a Lead (Nik's field review, 2026-10-13).
+      # warning for a deal still on a Lead (the operations manager's field review, 2026-10-13).
       - name: Opportunity to Project copy and Lead warning (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_opportunity_project_copy -v
       # v1.749.0, "Create Project in PM System" shows a progress bar and refreshes the page. Runs the
@@ -2628,7 +2628,7 @@ jobs:
           python -m unittest erpnext_enhancements.tests.test_deploy_sudo -v
       # Platform Updates (v1.864.0), the ERPNext half of the same automation: the schema (statuses
       # equal to the rules' and the script's, every field a run writes, the settings shipping off
-      # with Nik's picks, System Manager only), the record rules, the agent `bench execute` runs
+      # with the operations manager's picks, System Manager only), the record rules, the agent `bench execute` runs
       # (one record per release pair, one email per move, never raising) and the three POST-only
       # buttons. Own step: installs a frappe stub in setUpModule.
       - name: Platform Updates records and buttons (bench-free)
@@ -2648,7 +2648,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_isolate_test_copy -v
       # The access gate on TEST's load balancer (v1.865.0): IAP on spot-glb's backend service so
       # beta's sign-in page is not public. The same module call builds production's load
-      # balancer and nothing runs this Terraform before Nik applies it, so this pins the shape:
+      # balancer and nothing runs this Terraform before the operations manager applies it, so this pins the shape:
       # IAP keyed to the spot load balancer AND its backend key (which must match the YAML), the
       # vendored module's `enabled = true`, access granted on that backend only (no project-wide
       # or all-web-resources IAP grant anywhere in the state), off by default, nothing personal
@@ -2753,7 +2753,7 @@ jobs:
       # holding another Item. Runs the real files against a stub of the v16 pieces they hook.
       - name: New records from a grid keep what was typed (bench-free, node)
         run: node scripts/test_new_item_prefill.mjs
-      # v1.876.0 (Nik, 2026-12-03): at most two buttons in a form's top-right button area. The
+      # v1.876.0 (the operations manager, 2026-12-03): at most two buttons in a form's top-right button area. The
       # source half reads every form script hooks.py doctype_js and each app DocType ships, and
       # fails when a form adds more than two ungrouped add_custom_button calls (counted per
       # frappe.ui.form.on block, with the reviewed one-of sets and dynamic labels in the file).
@@ -3085,7 +3085,7 @@ jobs:
       - name: Water engineering retirement (phase H sweep + the two patches, dry)
         run: python -m unittest erpnext_enhancements.tests.test_water_engineering_retirement -v
       # Fountain Designer phase S (v1.765.0): basin concrete, rebar, gravel and earthwork
-      # quantities with hand goldens (Nikolas's 10 x 6 ft x 18 in basin) and the hydrostatic,
+      # quantities with hand goldens (the operations manager's 10 x 6 ft x 18 in basin) and the hydrostatic,
       # uplift and bearing checks. Plain pytest functions, so its own pytest step: `python -m
       # unittest` would collect nothing from it. Pure engine, no frappe stub.
       # v1.766.0 adds the structure in general: walls and footings, seismic and wind loads, vault
@@ -3604,7 +3604,7 @@ jobs:
       - name: HR availability (who can I send, and who cannot go)
         run: python -m unittest erpnext_enhancements.tests.test_hr_availability -v
       # When a visit goes to Pending Review, every answer on it is emailed to the review
-      # inbox (Lisa checks visits before billing) and a copy to the technician. Pins when
+      # inbox (the Finance & Accounting Manager checks visits before billing) and a copy to the technician. Pins when
       # it sends (only on the move INTO review), what it says (by the record's own rules:
       # a zero reading is "not recorded"), that it never raises (a digest that fails must
       # not stop a visit going for review), and the HTML a reader actually gets.
@@ -3680,7 +3680,7 @@ jobs:
       # never raised. Own step for its own frappe stub.
       - name: Hash-named visits renamed into the visit numbers
         run: python -m unittest erpnext_enhancements.tests.test_rename_hash_named_visits -v
-      # The customer's visit report (v1.597.0, Lisa's review of the first one): water features
+      # The customer's visit report (v1.597.0, the Finance & Accounting Manager's review of the first one): water features
       # by name, the contract with the visit's calendar year, a chart per reading over recent
       # visits, and the "fountain as we left it" photo inlined. Never raises: a part that fails
       # is logged and left out. Pillow is what Frappe v16 itself pins; installed here so the
@@ -4336,6 +4336,17 @@ jobs:
       # broken this way from the day it was written until v1.159.10.
       - name: www controller filenames must be importable
         run: python scripts/check_www_controllers.py
+      # This repository is public, and v1.876.8 took the staff's names out of it, writing
+      # roles instead. The list is in scripts/staff_name_guard.json as salted SHA-256
+      # digests, never as text: the script hashes every word and word pair of every tracked
+      # file and fails on a listed one. When it fires, write the role, or a fictional name
+      # in a test. A word that is not staff (a customer's contact, a place, a record the code
+      # must match by name) gets an `allow` entry; `--digest` prints the digest it needs.
+      # The step after it is the guard's own proof, with an invented list.
+      - name: No staff names in tracked files (hashed list)
+        run: python scripts/check_staff_names.py
+      - name: Staff-name guard (digests, word pairs, allow entries)
+        run: python -m unittest erpnext_enhancements.tests.test_staff_name_guard -v
       # The committed-secrets gate's own proof (the `secret-scan` job runs the script; this
       # proves the script). Throwaway git repos with planted fakes: the full walk and the PR
       # range each find a service-account key, an OAuth client secret and a googleapis token,
@@ -4439,14 +4450,14 @@ jobs:
         run: python -m pytest erpnext_enhancements/tests/test_opportunity_won_date_backfill.py -q
       - name: Fountain move intake (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_fountain_move.py -q
-      # Fountain Move jobs (Nik, 2026-10-21). Its own step because it installs its own frappe stub.
+      # Fountain Move jobs (the operations manager, 2026-10-21). Its own step because it installs its own frappe stub.
       # Guards the quiet, expensive failures: ticking Fountain Move replacing a template somebody
       # chose, a seed or PRJ-00775 patch that raises (an aborted migrate is a failed deploy) or
-      # re-seeds over Nik's edits, the conversion canceling a task somebody started, and a move
+      # re-seeds over the operations manager's edits, the conversion canceling a task somebody started, and a move
       # task turning movable on the Project Planner or vanishing from the Maintenance Planner.
       - name: Fountain Move jobs (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_fountain_move_jobs.py -q
-      # Job number prefixes (Nik, 2026-11-19; v1.831.0): new Service jobs SRV-#####, new Events jobs
+      # Job number prefixes (the operations manager, 2026-11-19; v1.831.0): new Service jobs SRV-#####, new Events jobs
       # EVT-#####, the rest PRJ-#####, by two Document Naming Rules a patch seeds. Its own step because it
       # installs its own frappe stub. Guards a seed patch that raises (an aborted migrate is a failed
       # deploy), re-creates a rule somebody disabled, starts a counter at a name in use, touches the PRJ-
@@ -4454,20 +4465,20 @@ jobs:
       # template-type fill that overwrites a chosen type or runs after the Project is named.
       - name: Job number prefixes (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_job_prefixes.py -q
-      # Fountain Move public-form matches (Nik, 2026-11-19). Its own step because it installs its own
+      # Fountain Move public-form matches (the operations manager, 2026-11-19). Its own step because it installs its own
       # frappe stub. Runs the conversion: a public request that matches an existing party waits in
       # Duplicate Review and writes nothing; no match, a Desk entry and the first request through a
       # staff invite convert as before; Confirm Match creates only the Opportunity.
       - name: Fountain Move public-form matches (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_fountain_move_public_match.py -q
-      # Design projects (Nik, 2026-10-30): PRO-0206's four stages as the Design Project (PRO-0206) template.
+      # Design projects (the operations manager, 2026-10-30): PRO-0206's four stages as the Design Project (PRO-0206) template.
       # Its own step because it installs its own frappe stub. Guards a seed patch that raises (an aborted
-      # migrate is a failed deploy) or re-seeds over Nik's edits, the old template disabled before the new
+      # migrate is a failed deploy) or re-seeds over the operations manager's edits, the old template disabled before the new
       # one exists, stage dates that overlap or read as a build phase, and the Create Project dialog
       # prefilling it for a deal that is not Design.
       - name: Design project template (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_design_projects.py -q
-      # Scope tab task actions (Nik, 2026-11-03; v1.777.0): a template's tasks into the Tasks Tree,
+      # Scope tab task actions (the operations manager, 2026-11-03; v1.777.0): a template's tasks into the Tasks Tree,
       # the in-page Add task dialog, the mass delete. Its own step because it installs its own frappe
       # stub. Guards an import that duplicates a task already on the job or flattens the template
       # (a child under the root, a dependency dropped), a second import adding a second group instead
@@ -4485,7 +4496,7 @@ jobs:
       # SortableJS move and decides from the pointer alone, which these rules pin.
       - name: Tasks Tree rules (executed under node)
         run: node scripts/test_task_tree_manager.js
-      # Drag-to-parent on the Tasks Tree + parent dates that follow the subtasks (Nikolas, 2026-11-03;
+      # Drag-to-parent on the Tasks Tree + parent dates that follow the subtasks (the operations manager, 2026-11-03;
       # v1.787.0). Its own step (own frappe stub). Guards the parent promoted AFTER ERPNext's
       # validate_parent_is_group has thrown (the before_save bug that refused every drop onto a leaf),
       # the parent widened after validate_parent_expected_end_date has read it (hook order), a hook or
@@ -4662,7 +4673,7 @@ jobs:
       # eleven stock Customer/Supplier menu rows go off, and the patch never raises. Until Accounts
       # sets the cut-off, invoices from QuickBooks are hidden and unpayable on /pay, /pay-card and the
       # invoice PDF; after it, only invoices dated on or after it. /my-account reads only the user's own
-      # submitted records, names its fields, shows no projects (Nik, 2026-12-01), sends guests to sign
+      # submitted records, names its fields, shows no projects (the operations manager, 2026-12-01), sends guests to sign
       # in and staff to the Desk. "Invite to customer portal" refuses while invitations are closed,
       # for any role but System, Sales or Accounts Manager, for a staff or disabled address, a Contact
       # already signed in as someone else, and an email on two Contacts; it emails once, with no key.
@@ -5347,7 +5358,7 @@ jobs:
       # and Back/Forward run in the P8 router harness (test_planner_today). node is on PATH in this job.
       - name: Project planner Overview tab, page (P9, bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_planner_overview_page -v
-      # Simple mode for both planners (docs/planner-simple-mode.md; Nik, 2026-10-22). A job's card is the planner's
+      # Simple mode for both planners (docs/planner-simple-mode.md; the operations manager, 2026-10-22). A job's card is the planner's
       # display rule (D6), and a job from before the phase templates lists its own top-level groups, so the 505 old
       # jobs are not empty cards; late is by end date, never the Overdue status; a finished job has nothing late; a
       # site's card has its Maintenance Records, its contract's projected visits and its project's completed tasks;
@@ -5368,7 +5379,7 @@ jobs:
       # node is on PATH in this job, so the harness cannot skip here.
       - name: Planner first-visit tour and the help for the new tabs (P12, bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_planner_tour -v
-      # A tap on a planner item opens its record (Nik, 2026-10-27): the Task, the Project, the visit, the
+      # A tap on a planner item opens its record (the operations manager, 2026-10-27): the Task, the Project, the visit, the
       # person's Employee, in the same tab, through the kit's drawer so Back and Forward hold; Quick edit and
       # the quick looks are on the hold / right-click menu; Tap to move is off by default. Runs
       # scripts/test_planner_tap_opens.js against the real kit (records, panel, peeks) and the real Project and
@@ -5377,7 +5388,7 @@ jobs:
       # node is on PATH in this job, so the harness cannot skip here.
       - name: Planner taps open the record (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_planner_tap_opens -v
-      # Done work onto old dates (Nik, 2026-11-04, v1.796.0): a manager moves a Completed task on the Project
+      # Done work onto old dates (the operations manager, 2026-11-04, v1.796.0): a manager moves a Completed task on the Project
       # Planner's Gantt or grids, or a finished visit on the Maintenance Planner, as a historical record. Pins
       # that every date moves together and stays valid for ERPNext (Completed On never after today), that the
       # endpoints are managers only, never draft, ask no reason, tell nobody and switch off ERPNext's dependent
@@ -5385,7 +5396,7 @@ jobs:
       # against a frappe stub; the page rules under node. Unittest, in its own step: its stub stays its own.
       - name: Planner done work onto old dates (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_planner_history -v
-      # Nikolas's six planner picks of 2026-11-03 (v1.788.0): the Lookahead's month band, "Open … in new tab"
+      # The operations manager's six planner picks of 2026-11-03 (v1.788.0): the Lookahead's month band, "Open … in new tab"
       # and Ctrl+Enter, the scroll kept over a redraw, the view tabs at the bar's right end, the Crew board's
       # order and the hover card, and the pencil-only hours rule. Runs scripts/test_planner_six_picks.js
       # against the real kit (records, popover) and both real page scripts, and pins the wiring (every

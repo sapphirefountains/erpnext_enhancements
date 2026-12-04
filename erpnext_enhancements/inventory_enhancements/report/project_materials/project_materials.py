@@ -3,7 +3,7 @@
 
 """Project Materials: what was bought for a job, and where each item stands (v1.805.0).
 
-Nik, 2026-11-12: "I want to keep a historical record of each projects items and what was ordered
+The operations manager, 2026-11-12: "I want to keep a historical record of each projects items and what was ordered
 for them." Two views in one report, chosen by the Project filter.
 
 **With a Project: one row per item.**

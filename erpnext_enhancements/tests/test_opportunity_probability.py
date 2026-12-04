@@ -1,6 +1,6 @@
 """Bench-free tests for the default forecast probability per Opportunity stage (form kit P5.5).
 
-Nik, 2026-10-13: Qualification 10, Needs Analysis 25, Proposal/Price Quote 50, Negotiation/Review
+The operations manager, 2026-10-13: Qualification 10, Needs Analysis 25, Proposal/Price Quote 50, Negotiation/Review
 75; Sales can override any deal, and a hand-set number survives a stage change. Held here:
 
 * the save rule (``crm_enhancements.opportunity_probability``): entering a stage takes its
@@ -338,7 +338,7 @@ class TestPatches(unittest.TestCase):
             ("custom_probability_by_hand", "Check", "probability", "0"),
         )
 
-    def test_the_seed_fills_an_empty_table_with_nik_s_numbers(self):
+    def test_the_seed_fills_an_empty_table_with_noah_s_numbers(self):
         install({}, FakeDB(rows=[]))
         self.assertEqual(seed_patch.seed(), 4)
         self.assertEqual({r["stage"]: r["probability"] for r in STATE["inserted"]}, DEFAULTS)
@@ -440,7 +440,7 @@ class TestSettings(unittest.TestCase):
 
 
 class TestWiring(unittest.TestCase):
-    def test_nik_s_numbers(self):
+    def test_noah_s_numbers(self):
         self.assertEqual(prob.DEFAULTS, DEFAULTS)
         self.assertNotIn("On Hold", prob.DEFAULTS, "On Hold stays out of the forecast")
 

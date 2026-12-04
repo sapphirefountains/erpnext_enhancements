@@ -1,6 +1,6 @@
 """Make PRJ-00775 ("Michelle Ainge - 4 Pots Moved") the first Fountain Move job.
 
-Nik approved exactly this on 2026-10-21:
+The operations manager approved exactly this on 2026-10-21:
 
 * project type Build -> **Service**, **Fountain Move** ticked, template -> **Fountain Move**
   (field-level writes, so no Project hook re-runs for three fields none of them read);

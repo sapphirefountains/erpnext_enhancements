@@ -1,5 +1,5 @@
 /*
- * Planner kit: Simple mode, the quiet list both planners switch to (docs/planner-simple-mode.md; Nik,
+ * Planner kit: Simple mode, the quiet list both planners switch to (docs/planner-simple-mode.md; the operations manager,
  * 2026-10-22: "an easy view that is simple and doesn't overwhelm the user").
  *
  *   const view = planner_kit.simple.mount(root, {
@@ -33,7 +33,7 @@ export const SHOWN = 3;
 export const SEARCH_MS = 300;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-// "Korben Jessop" -> "KJ", "Nik" -> "N", "jesse.griffin@x.com" -> "JG". Two letters at most.
+// "Kurt Jones" -> "KJ", "the operations manager" -> "N", "jamie.gray@x.com" -> "JG". Two letters at most.
 export function initials(name) {
 	const text = String(name || "").split("@")[0].trim();
 	if (!text) return "";

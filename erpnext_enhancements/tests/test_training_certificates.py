@@ -50,7 +50,7 @@ STATE = {}
 TODAY = "2026-08-01"
 COURSE = "TRN-CRS-00001"
 LEARNER = "tech@example.com"
-LEARNER_NAME = "Nikolas Bradshaw"
+LEARNER_NAME = "Norman Brandt"
 LEARNER_EMAIL = "tech@example.com"
 COMPLETION = "TRN-CMP-000001"
 

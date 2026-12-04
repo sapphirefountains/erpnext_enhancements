@@ -1,6 +1,6 @@
 """The rules behind the Projects Dashboard's Products tab, with no Frappe in them.
 
-Nikolas, 2026-11-18 (vault ``decisions/2026-11-18-estop-product-line.md``): a product sale is a
+The operations manager, 2026-11-18 (vault ``decisions/2026-11-18-estop-product-line.md``): a product sale is a
 Sales Order, not a Project. It runs Quotation -> Sales Order -> Work Order -> Delivery Note ->
 Sales Invoice. Common configurations are built ahead to a Build Room shelf; everything else is
 built to order. Custom-engineered control panels stay Projects of type "Products".
@@ -58,7 +58,7 @@ LINES = (LINE_ESTOPS, LINE_PANELS, LINE_OTHER)
 #: Stillwater E-Stop.
 ESTOP_FAMILIES = frozenset({"0040"})
 
-#: The control panels Nikolas listed for phase P4 (2026-11-18), by their PDT family number.
+#: The control panels the operations manager listed for phase P4 (2026-11-18), by their PDT family number.
 CONTROL_PANEL_FAMILIES = frozenset(
 	{
 		# Splash Wizard Basic, Plus, Max, Industrial; 0017 is a second Industrial item
@@ -92,7 +92,7 @@ CONTROL_PANEL_FAMILIES = frozenset(
 #: ("SERVICE - FOUNTAIN MATERIALS & EQUIPMENT") is on 325 invoice lines and PDT-0400
 #: ("CHEMICALS - CHLORINE, ACID") on 178, nearly all of them service work. Counting them would
 #: put most service quotes on the Products tab. PDT-0030 ("BUILD - SAPPHIRE CONNECT HARDWARE")
-#: looks like the same "<stream> - ..." catch-all, but Nikolas ruled on 2026-11-18 that Sapphire
+#: looks like the same "<stream> - ..." catch-all, but the operations manager ruled on 2026-11-18 that Sapphire
 #: Connect hardware is a product: it is in the Other line, not here.
 NOT_PRODUCT_FAMILIES = frozenset({"0400", "0701"})
 
@@ -199,7 +199,7 @@ def classify_lines(lines):
 	  a job: it stays off the Products tab and keeps its project. Mixed means job.
 	* **Neither** (``KIND_NONE``): no product line.
 
-	**Does it need a project?** Nikolas, 2026-11-18 (decision pick 1): E-Stops and standard
+	**Does it need a project?** The operations manager, 2026-11-18 (decision pick 1): E-Stops and standard
 	products get no project; custom-engineered control panels keep a Project of type Products. So
 	``needs_project`` is True for a product document with a Control Panels line, and for nothing
 	else. A pure control-panel order is a product order **and** needs a project. (A job needs one
@@ -515,7 +515,7 @@ def paid_state(invoiced_total, outstanding_total, per_billed):
 	``not_invoiced`` when nothing is invoiced; ``paid`` when nothing is outstanding and the
 	whole order is billed; ``part_paid`` when some of it is paid, or all that is billed is paid
 	but not all is billed; ``unpaid`` otherwise. Pay-at-order invoices the order at once
-	(Nikolas, 2026-11-18), so a web sale reads Paid from the start.
+	(the operations manager, 2026-11-18), so a web sale reads Paid from the start.
 	"""
 	invoiced = _num(invoiced_total)
 	outstanding = _num(outstanding_total)

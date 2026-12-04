@@ -77,7 +77,7 @@ class _Doc:
 def _frappe():
 	names = {
 		("Supplier", "supplier_name"): "Harrington Industrial Plastics",
-		("User", "full_name"): "Lisa Carter",
+		("User", "full_name"): "Lena Carter",
 	}
 	return types.SimpleNamespace(
 		format=lambda value, opts=None: f"DATE({value})",
@@ -114,7 +114,7 @@ def _sample(doctype, rows=2, **overrides):
 	fields = dict(
 		name="DOC-0001",
 		doctype=doctype,
-		owner="lisa@example.com",
+		owner="lena@example.com",
 		status="Submitted",
 		currency="USD",
 		transaction_date="2026-09-23",

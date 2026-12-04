@@ -148,7 +148,7 @@ This script knows Sapphire's credentials; GitHub's secret scanning knows hundred
 providers' token formats, and **push protection** refuses a push carrying one before it
 reaches the remote at all, which nothing in CI can do. The repository is public, so both are
 free. Both are repository settings, not code, and no change to this file turns them on: a
-repository admin (Nikolas) enables them under Settings -> Advanced Security (called "Code
+repository admin (the operations manager) enables them under Settings -> Advanced Security (called "Code
 security" on older UIs) -> Secret Protection, then Push protection. As of 2026-11-02 both
 were off. This script is not a substitute for them, nor they for it.
 

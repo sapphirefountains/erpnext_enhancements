@@ -3,7 +3,7 @@
 
 """Done work moved onto old dates on the planners (v1.796.0, ``api/planner_history.py``).
 
-Nik, 2026-11-04: "In the Maintenance Planner and Project Planner and such I need to be able to move
+The operations manager, 2026-11-04: "In the Maintenance Planner and Project Planner and such I need to be able to move
 previously done tasks and such to old dates for historical reasons." He picked: the Project Planner's
 Gantt, its Calendar and Crew grids (behind Display ▸ Show done work) and the Maintenance Planner's visits;
 all of a task's dates moving together; managers only; an automatic note on the record.

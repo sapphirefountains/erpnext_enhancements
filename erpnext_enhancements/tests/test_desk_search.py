@@ -1,4 +1,4 @@
-"""The Desk search box: records first, grouped, with a preview (v1.795.0; Nik, 2026-11-04).
+"""The Desk search box: records first, grouped, with a preview (v1.795.0; the operations manager, 2026-11-04).
 
 Bench-free: runs api/desk_search.py against a fake frappe, and reads files for the wiring. The
 browser side is executed, not grepped, in ``scripts/test_desk_search.js``; this suite holds the
@@ -752,7 +752,7 @@ class TestEndpoint(unittest.TestCase):
 				"Supplier",
 				"Item",
 			},
-			"Nik's picks, 2026-11-04 (Employees were left out)",
+			"The operations manager's picks, 2026-11-04 (Employees were left out)",
 		)
 
 

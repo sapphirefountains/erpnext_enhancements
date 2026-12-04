@@ -1,4 +1,4 @@
-"""The Desk module sidebar as an icon rail (v1.793.0; Nik, 2026-11-03, Mock C).
+"""The Desk module sidebar as an icon rail (v1.793.0; the operations manager, 2026-11-03, Mock C).
 
 Bench-free: reads files only, and runs the endpoint against a fake frappe. The sidebar behaviour is
 executed, not grepped, in ``scripts/test_sidebar_rail.js``; this suite holds the seams that harness
@@ -207,7 +207,7 @@ class _Db:
 class _Frappe:
 	PermissionError = PermissionError
 
-	def __init__(self, db, user="clegg@x", allowed=("Task", "AI Pending Action")):
+	def __init__(self, db, user="cody@x", allowed=("Task", "AI Pending Action")):
 		self.db, self.allowed = db, set(allowed)
 		self.session = type("S", (), {"user": user})()
 		self.errors = []
@@ -283,10 +283,10 @@ class TestEndpoint(unittest.TestCase):
 		# scoped to the session user, bound, over the window
 		(query, values), = db.queries
 		self.assertIn("where user = %(user)s and creation >= %(since)s", query)
-		self.assertEqual(values, {"user": "clegg@x", "since": "2026-11-03-90", "limit": 500})
+		self.assertEqual(values, {"user": "cody@x", "since": "2026-11-03-90", "limit": 500})
 		# the overdue count is only asked when there is something assigned
 		self.assertEqual([c[0] for c in db.count_calls], ["Task", "Task"])
-		self.assertEqual(db.count_calls[0][1]["_assign"], ["like", "%clegg@x%"])
+		self.assertEqual(db.count_calls[0][1]["_assign"], ["like", "%cody@x%"])
 		# and the pending actions through the permission layer, one page past the cap
 		self.assertEqual(fake.get_list_calls, [("AI Pending Action", {"status": "Pending"}, "name", 100)])
 
@@ -298,7 +298,7 @@ class TestEndpoint(unittest.TestCase):
 		self.assertIn('frappe.get_list(\n\t\t\t\t"AI Pending Action", filters={"status": "Pending"}, pluck="name"', src)
 		db = _Db(counts={("AI Pending Action", "all"): 150})
 		ns = _module(_Frappe(db, allowed=("AI Pending Action",)))
-		self.assertEqual(ns["badges"]("clegg@x"), {"pending_actions": 100}, "one page past 99, which the badge reads as 99+")
+		self.assertEqual(ns["badges"]("cody@x"), {"pending_actions": 100}, "one page past 99, which the badge reads as 99+")
 		self.assertNotIn("AI Pending Action", [c[0] for c in db.count_calls])
 
 	def test_the_badge_poll_skips_route_history(self):
@@ -314,14 +314,14 @@ class TestEndpoint(unittest.TestCase):
 	def test_permission_decides_each_badge(self):
 		db = _Db(counts={("Task", "all"): 3, ("AI Pending Action", "all"): 12})
 		ns = _module(_Frappe(db, allowed=("Task",)))
-		self.assertEqual(ns["badges"]("clegg@x"), {"tasks": {"count": 3, "overdue": 0}})
+		self.assertEqual(ns["badges"]("cody@x"), {"tasks": {"count": 3, "overdue": 0}})
 		ns = _module(_Frappe(db, allowed=()))
-		self.assertEqual(ns["badges"]("clegg@x"), {})
+		self.assertEqual(ns["badges"]("cody@x"), {})
 
 	def test_no_pending_action_doctype_no_badge(self):
 		db = _Db(counts={("AI Pending Action", "all"): 12}, doctypes=())
 		ns = _module(_Frappe(db, allowed=("AI Pending Action",)))
-		self.assertEqual(ns["badges"]("clegg@x"), {})
+		self.assertEqual(ns["badges"]("cody@x"), {})
 
 	def test_a_failed_read_is_logged_and_the_rest_still_answers(self):
 		db = _Db(fail=True, counts={("Task", "all"): 2})
@@ -334,7 +334,7 @@ class TestEndpoint(unittest.TestCase):
 
 	def test_no_route_history_table_no_usage(self):
 		ns = _module(_Frappe(_Db(tables=())))
-		self.assertEqual(ns["route_usage"]("clegg@x"), {})
+		self.assertEqual(ns["route_usage"]("cody@x"), {})
 
 	def test_guest_is_refused(self):
 		ns = _module(_Frappe(_Db(), user="Guest"))

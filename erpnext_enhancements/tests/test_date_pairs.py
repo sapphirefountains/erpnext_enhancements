@@ -83,7 +83,7 @@ class Harness:
         frappe.logged = []
         frappe.flags = types.SimpleNamespace(in_import=False, in_install=False, in_migrate=False, in_patch=False)
         frappe.local = types.SimpleNamespace(request=object())
-        frappe.session = types.SimpleNamespace(user="lisa@example.com")
+        frappe.session = types.SimpleNamespace(user="lena@example.com")
         frappe.utils = types.SimpleNamespace(
             get_datetime=_get_datetime, escape_html=lambda text: str(text).replace("<", "&lt;")
         )
@@ -285,7 +285,7 @@ class TestWarnOutOfOrder(unittest.TestCase):
         self.h.frappe.local.request = object()
         self.h.frappe.session.user = "Guest"
         self.warn(reversed_doc)
-        self.h.frappe.session.user = "lisa@example.com"
+        self.h.frappe.session.user = "lena@example.com"
         self.warn(self.requested("2026-10-20", "2026-10-14", docstatus=2))
         self.assertEqual(self.h.frappe.shown, [])
         # Skipping must not use up the one pop-up the next real save is owed.

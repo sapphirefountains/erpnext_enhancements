@@ -67,7 +67,7 @@
     const ORGANIZING_ONLY = "You're not traveling on any upcoming trips. The trips you're organizing are below.";
 
     // Every trip, anybody's, on the web itinerary: any staff member may open any trip
-    // there, with the money left out (Nik, 2026-09-28). The desk Travel Trip list stays
+    // there, with the money left out (the operations manager, 2026-09-28). The desk Travel Trip list stays
     // scoped to your own trips, so this is the only way to see a colleague's.
     const ALL_TRIPS_URL = "/itinerary?view=trips";
 

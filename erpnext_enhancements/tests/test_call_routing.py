@@ -217,8 +217,8 @@ class TestExplainsItself(unittest.TestCase):
 		)
 		self.assertEqual(plan["rule"], "After hours")
 		skipped = {c["rule"]: c["skipped"] for c in plan["considered"]}
-		self.assertIn("Service to Rich", skipped)
-		self.assertTrue(skipped["Service to Rich"], "a skipped rule with no reason explains nothing")
+		self.assertIn("Service to the service lead", skipped)
+		self.assertTrue(skipped["Service to the service lead"], "a skipped rule with no reason explains nothing")
 		self.assertIn("VIP line", skipped)
 		self.assertIn("Weekend on-call", skipped)
 
