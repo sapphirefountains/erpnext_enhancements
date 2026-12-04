@@ -8,7 +8,7 @@ fake: nothing here calls Gemini. What is held:
   something other than the JSON asked for: the keyword results still come back, with a plain
   message, and the Error Log row names the exception's class, never the search.
 * **The model sees the search and the group names, nothing else.** No supplier, no item, no price
-  reaches the prompt (Nik's ruling, 2026-10-22).
+  reaches the prompt (Noah's ruling, 2026-10-22).
 * A model or part number skips the AI step, and an expansion is cached so the same search does not
   call the model twice.
 * Supplier and Item read, or nothing. The assistant tool's ``expand`` is off unless it is ``true``.

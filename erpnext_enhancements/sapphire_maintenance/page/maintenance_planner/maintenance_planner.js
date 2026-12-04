@@ -11,7 +11,7 @@
 //                                                one search box (the MPS block, at the end)
 //
 // Every move between months, weeks and views is a route, so Back and Forward step through them
-// (Nik's rule: never break Back/Forward). The page moves only with frappe.set_route; Back and
+// (the operations manager's rule: never break Back/Forward). The page moves only with frappe.set_route; Back and
 // Forward re-render through on_page_show -> handle_route.
 //
 // The Technician filter rides along on every one of those as the query (S5c):
@@ -517,7 +517,7 @@ class MaintenancePlanner {
 			.on("click", () => this.load())
 			.appendTo($bar);
 		// v1.788.0: the tabs (and My day beside them) go last, after the tools, at the bar's right end, as
-		// the Project Planner's do (Nikolas, 2026-11-03). The phone's "Filters and tools" button is appended
+		// the Project Planner's do (the operations manager, 2026-11-03). The phone's "Filters and tools" button is appended
 		// after them by init_toolbar.
 		$seg.appendTo($bar);
 		this.$myday.appendTo($bar);
@@ -691,7 +691,7 @@ class MaintenancePlanner {
 		return __("Not a work day");
 	}
 
-	// The hours a free day shows beside its pencilled hours: the Project Planner's pp_hours_text (Nikolas,
+	// The hours a free day shows beside its pencilled hours: the Project Planner's pp_hours_text (the operations manager,
 	// 2026-11-03: "Pencil should be the only hours displayed when something is tentative"). When the pencil
 	// covers the free hours only the pencil is said ("8h pencil"); otherwise both, with no plus sign.
 	hours_text(free, soft, free_text) {
@@ -2361,7 +2361,7 @@ Object.assign(MaintenancePlanner.prototype, MP5_METHODS);
 // ====================================================================== Phase 6A: quick looks and polish
 //
 // The Maintenance Planner's half of Phase 6A (the Project Planner has the same, see its own block).
-// Nik, 2026-10-09: "click the Technicians name or something and see what their specific schedule is
+// The operations manager, 2026-10-09: "click the Technicians name or something and see what their specific schedule is
 // in a pop up or something so as not to lose context overall." The quick looks open in the planner
 // kit's side drawer (public/js/planner_kit, loaded with frappe.require below); the calendar stays
 // visible and usable behind it, and Esc or Back closes it without leaving the planner.
@@ -4824,7 +4824,7 @@ const MP6C_METHODS = {
 
 	// ------------------------------------------------------------------ tap to move
 
-	// This device's choice, else off. A touch screen started in Tap to move until 2026-10-27, when Nik
+	// This device's choice, else off. A touch screen started in Tap to move until 2026-10-27, when the operations manager
 	// made a tap open the visit (MPR); it is one switch away in More ▸ Tools, and "Move with taps…" is on
 	// every visit's menu.
 	p6c_tap_default() {
@@ -6121,7 +6121,7 @@ Object.assign(MaintenancePlanner.prototype, MP6D_METHODS);
 
 // ====================================================================== Phase 6E: working days, and Add visit here
 //
-// Two follow-ups to Phase 6B (Nik, 2026-10-09; TASK-2026-02471), for this page:
+// Two follow-ups to Phase 6B (the operations manager, 2026-10-09; TASK-2026-02471), for this page:
 //
 //   - "Move by: Calendar days | Working days" in the Move… panel, remembered per device. A visit is
 //     one day, so with working days it moves by that many weekdays (a Friday plus one is the Monday,
@@ -6177,7 +6177,7 @@ const MP6E_PURE = {
 		return day;
 	},
 	// Where a drop on `to` lands when it is a weekend: the Friday before when the move is backwards
-	// (`to` is earlier than `from`), the Monday after when it is forwards. Nik, 2026-10-09.
+	// (`to` is earlier than `from`), the Monday after when it is forwards. The operations manager, 2026-10-09.
 	snap_weekday(from, to) {
 		return to < from ? MP6E_PURE.previous_weekday(to) : MP6E_PURE.next_weekday(to);
 	},
@@ -6575,7 +6575,7 @@ Object.assign(MaintenancePlanner.prototype, MP6E_METHODS);
 
 // ====================================================================== Fountain Move jobs
 //
-// Nik, 2026-10-21: "the Maintenance planner also handles Fountain Moves". A move job is a Service
+// The operations manager, 2026-10-21: "the Maintenance planner also handles Fountain Moves". A move job is a Service
 // project with Fountain Move ticked (project_enhancements/fountain_move_jobs.py). Its tasks with
 // hours (the Move day; the office tasks have none) are cards here, `kind: "move"`, and they move
 // here: the Project Planner shows them read-only. A deliberate exception to "each planner moves only
@@ -7064,7 +7064,7 @@ Object.assign(MaintenancePlanner.prototype, MPC1_METHODS);
 
 // ====================================================================== The toolbar (v1.687.0, v2)
 //
-// The Maintenance Planner's half of the toolbar redesign Nik picked on 2026-10-14, and of the next
+// The Maintenance Planner's half of the toolbar redesign the operations manager picked on 2026-10-14, and of the next
 // step he approved on 2026-10-21 (the planner UX redesign, P1). The Project Planner's PPTB block has
 // the long version. One bar, the same structure as that planner's:
 //
@@ -7472,7 +7472,7 @@ Object.assign(MaintenancePlanner.prototype, MPTB_METHODS);
 
 // ====================================================================== P4: "Notify crew?"
 //
-// P4 of the planner UX redesign (docs/planner-ux-redesign.md, D11, Nik 2026-10-21), the Maintenance
+// P4 of the planner UX redesign (docs/planner-ux-redesign.md, D11, the operations manager 2026-10-21), the Maintenance
 // Planner's part: a change to a visit's day, technician or crew asks "Notify crew?" once per gesture
 // (a multi-select move asks once for all of them) before move_visit or add_crew (a technician chip
 // dropped on a visit) is sent. Notify is the default
@@ -7622,7 +7622,7 @@ Object.assign(MaintenancePlanner.prototype, MPAS_METHODS);
 //
 //   /desk/maintenance-planner/simple     every maintenance site, a card each: Done and Coming up
 //
-// docs/planner-simple-mode.md (Nik, 2026-10-22; S5 "Both planners", S12 "One row per site", S14 "Visits + old
+// docs/planner-simple-mode.md (the operations manager, 2026-10-22; S5 "Both planners", S12 "One row per site", S14 "Visits + old
 // service tasks"). A switch, first in the bar; turned on, it opens /simple, a screen of its own, so Back returns
 // to where the person was. The screen is the kit's (planner_kit/simple.js, the Project Planner's too), drawn
 // from api/planner_simple.get_simple_sites: a card per site (a contract's project), its Maintenance Records,
@@ -7755,7 +7755,7 @@ Object.assign(MaintenancePlanner.prototype, MPS_METHODS);
 // ====================================================================== P10: Maintenance Planner simplify
 //
 // P10 of the planner UX redesign (docs/planner-ux-redesign.md section 4.9, D9 "Keep as is, simplify"
-// and D13 "Busy strip per day"; Nik, 2026-10-22: "Start"). The same Month, Week and Crew views, the
+// and D13 "Busy strip per day"; the operations manager, 2026-10-22: "Start"). The same Month, Week and Crew views, the
 // same cards, drags, projected and seasonal visits, draft mode and pencil; what changes is how much
 // the page puts in front of the person:
 //
@@ -8230,7 +8230,7 @@ Object.assign(MaintenancePlanner.prototype, MP10_METHODS);
 
 // ====================================================================== MPR: a tap opens the record
 //
-// Nik, 2026-10-27: "When using the Project Planner or other planners, tapping the task should take you to
+// The operations manager, 2026-10-27: "When using the Project Planner or other planners, tapping the task should take you to
 // the task, tapping the project should take you to the project, and so on." The Project Planner's PPR block
 // says what he picked; here that means:
 //   a visit card (the calendar, the crew view, the tray, Site at a
@@ -8321,7 +8321,7 @@ const MPR_METHODS = {
 	},
 
 	// The card's record in a new tab: the "Open … in new tab" menu item and Ctrl+Enter on a focused card
-	// (Nikolas, 2026-11-03). Through the kit's window.open on the record's Desk address, so this page, its
+	// (the operations manager, 2026-11-03). Through the kit's window.open on the record's Desk address, so this page, its
 	// history and its drafts stay as they are. False with nothing to open, and nothing happens then.
 	mpr_open_new_tab(card) {
 		const kit = this.mpr_kit();
@@ -8450,7 +8450,7 @@ Object.assign(MaintenancePlanner.prototype, MPH_METHODS);
 
 // ====================================================================== MPDW: visits onto past days (v1.796.0)
 //
-// Nik, 2026-11-04: "In the Maintenance Planner and Project Planner and such I need to be able to move
+// The operations manager, 2026-11-04: "In the Maintenance Planner and Project Planner and such I need to be able to move
 // previously done tasks and such to old dates for historical reasons." His picks for this planner: a
 // submitted or in-review visit moves to another past day with its clock times, and an unstarted draft (or a
 // Fountain Move job, MPFM's fm_plan_move) can go on a past day. Managers only (the server's `backdate` and
@@ -8643,7 +8643,7 @@ Object.assign(MaintenancePlanner.prototype, MPDW_METHODS);
 
 // ====================================================================== P12: the first-visit tour, and "?" for the views
 //
-// P12 of the planner UX redesign (docs/planner-ux-redesign.md section 7; Nik, 2026-10-21: "a brief and
+// P12 of the planner UX redesign (docs/planner-ux-redesign.md section 7; the operations manager, 2026-10-21: "a brief and
 // simple tutorial on the planner for every first time visitor"). This planner's half of what the Project
 // Planner's PPTOUR block does (its comment says how it works, and why each rule is so); the differences:
 //

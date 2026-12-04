@@ -29,7 +29,7 @@ are held by **eight human users** and this account has **zero**.
 
 | user | tool calls | window |
 |---|---:|---|
-| nikolas.bradshaw@ | 8,671 | 2026-05-18 → 2026-08-15 |
+| the operations manager@ | 8,671 | 2026-05-18 → 2026-08-15 |
 | the electrical designer | 146 | 2026-08-10 → 2026-08-13 |
 | **triton@** | **86** | **2026-05-14 → 2026-05-25 only** |
 | the project manager | 6 | 2026-05-27 |

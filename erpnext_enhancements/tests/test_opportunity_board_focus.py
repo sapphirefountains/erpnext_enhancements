@@ -52,7 +52,7 @@ MODULE = "erpnext_enhancements.crm_enhancements.page.opportunity_board.opportuni
 PREFS = "erpnext_enhancements.api.planner_views_prefs"
 
 TODAY = "2026-10-14"
-USER = "nik@example.com"
+USER = "noah@example.com"
 
 
 def _text(path):
@@ -106,7 +106,7 @@ def _deal(
 		if done < total
 		else {"stage": status, "done": done, "total": total, "missing": []},
 		"owner": owner,
-		"owner_name": {"nik@example.com": "Nik", "lena@example.com": "Lena"}.get(owner, ""),
+		"owner_name": {"noah@example.com": "Noah", "lena@example.com": "Lena"}.get(owner, ""),
 		"snoozed_until": snoozed,
 		"snooze_reason": "",
 	}
@@ -283,7 +283,7 @@ out.layout_change = [
 out.owners_kept = [
 	kit.owners(model, "gone@example.com", "Gone Person").map((o) => o.id + "=" + o.name),
 	kit.owners(model, "gone@example.com", "").find((o) => o.id === "gone@example.com"),
-	kit.owners(model, user, "ignored").filter((o) => o.id === user && o.name === "Nik").length,
+	kit.owners(model, user, "ignored").filter((o) => o.id === user && o.name === "Noah").length,
 ];
 out.streams_kept = [kit.stream_choices(model, "Fountain Art"), kit.stream_choices(model, "Design")];
 out.snooze_max = [kit.snooze_max("2026-10-14"), kit.snooze_max("2027-02-28"), kit.snooze_max(""), kit.MAX_SNOOZE_DAYS];
@@ -368,7 +368,7 @@ class TestFocusUnderNode(unittest.TestCase):
 		self.assertEqual(self.out["limits"], [25000, 0, 0, 1000])
 		self.assertEqual(
 			self.out["owners"],
-			[{"id": "lena@example.com", "name": "Lena"}, {"id": USER, "name": "Nik"}],
+			[{"id": "lena@example.com", "name": "Lena"}, {"id": USER, "name": "Noah"}],
 		)
 		self.assertEqual(
 			self.out["stream_choices"], ["Design", "Build", "Service", "Events", "Delivery", "-"]
@@ -716,7 +716,7 @@ def _install_frappe_stub():
 	utils.now_datetime = lambda: datetime.datetime(2026, 10, 14, 12, 0, 0)
 	utils.escape_html = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 	utils.formatdate = lambda v: getdate(v).strftime("%m/%d/%Y")
-	utils.get_fullname = lambda user: {"nik@example.com": "Nik", "lena@example.com": "Lena"}.get(user, user)
+	utils.get_fullname = lambda user: {"noah@example.com": "Noah", "lena@example.com": "Lena"}.get(user, user)
 	frappe.utils = utils
 	sys.modules["frappe"] = frappe
 	sys.modules["frappe.utils"] = utils

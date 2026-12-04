@@ -1612,7 +1612,7 @@ class TestReviewerWorkflow(unittest.TestCase):
 
 	Every technician holds Projects Manager, so approval keyed on it let a technician approve a
 	colleague's visit, or their own whenever the scheduler had drafted it. The reviewers named on
-	2026-10-07 (Lena, Jared, Nik, Cody) hold "Maintenance Reviewer" instead.
+	2026-10-07 (Lena, Jared, Noah, Cody) hold "Maintenance Reviewer" instead.
 	"""
 
 	def _maintenance(self):

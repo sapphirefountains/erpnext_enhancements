@@ -14,7 +14,7 @@ desk notification goes out, and the model receives an anti-fabrication envelope 
 the action has **not** run and how a human confirms it.
 
 The field defaults to **off**. On production the v1.525.0 patch `enable_ai_write_gate` turns it
-**on**, after seeding the permanent exemptions Nik chose on 2026-09-23 from the 30-day audit log.
+**on**, after seeding the permanent exemptions the operations manager chose on 2026-09-23 from the 30-day audit log.
 
 ## A write that cannot run gets no card (v1.533.0)
 

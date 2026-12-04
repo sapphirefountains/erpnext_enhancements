@@ -6,7 +6,7 @@
 A contract's ``visit_shape`` is **Per Feature** (the scheduler drafts one visit per water
 feature) or **Per Site Visit** (one visit covers every feature, its rows tagged with theirs).
 Hardware Apartments (MNT-CON-2026-00008) has four fountains on one invoice and was Per Feature,
-so each trip made four forms and four reports. The AP/AR lead asked how that would work; Nik chose one
+so each trip made four forms and four reports. The AP/AR lead asked how that would work; the operations manager chose one
 visit for all four (2026-10-12).
 
 Switching the shape alone is not enough. The scheduler drafts a site visit only while the

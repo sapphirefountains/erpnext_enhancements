@@ -4,7 +4,7 @@
 """A visit's chemicals bill per dose, as a whole container, or not at all, as chosen (v1.628.0).
 
 Visits record chemicals as doses ("1 cap full"), and both invoice builders billed that many of
-the item at its selling price: a bottle per cap. Nik, 2026-10-13: it is "entirely situational",
+the item at its selling price: a bottle per cap. Noah, 2026-10-13: it is "entirely situational",
 some products must be billed whole once opened because they cure. Pinned here, through the
 real module:
 

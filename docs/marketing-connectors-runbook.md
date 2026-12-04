@@ -158,7 +158,7 @@ two days before the request and YouTube's lag 48–72 hours, so the newest two d
 
 ## GA4 and Search Console by day, and every source's history (v1.756.0)
 
-Nik, 2026-10-29: keep a history of everything. **No metric table is ever pruned**: GA4 Daily Metric,
+The operations manager, 2026-10-29: keep a history of everything. **No metric table is ever pruned**: GA4 Daily Metric,
 Search Console Daily Metric, Business Profile Daily Metric and Review, Social Page Daily Metric, Social Post
 Metric, Ad Daily Metric and Ad Click are kept forever (only Marketing Raw Payload keeps its retention prune).
 Past each API's window these rows are the only copy.

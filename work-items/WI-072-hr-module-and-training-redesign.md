@@ -4,7 +4,7 @@
 
 ## Why
 
-Nik asked (2026-09-10) for the Training module to be reachable and useful: a single HR area an
+The operations manager asked (2026-09-10) for the Training module to be reachable and useful: a single HR area an
 employee opens to see their own record, tiered sign-off so a Senior Technician can attest for a
 Junior, a company position tree, a WYSIWYG that a non-technical author can actually use, and a
 light social layer. Every decision below was taken with him and is **not** to be re-litigated;
@@ -59,7 +59,7 @@ that the reasons are not the ones the ask assumed. These are verified against pr
   "Draining a Fountain Basin Safely", two lessons. Ninety-seven lessons across four *unpublished*
   courses are all about using ERPNext.
 
-## Decisions (taken with Nik 2026-09-10 — do not re-litigate)
+## Decisions (taken with the operations manager 2026-09-10 — do not re-litigate)
 
 1. **New Frappe module `HR Enhancements`, labelled "HR". Move no existing DocType.** A module
    move is a per-doctype migration against `tests/test_doctype_modules.py` plus ~177
@@ -85,14 +85,14 @@ that the reasons are not the ones the ask assumed. These are verified against pr
 8. **A sign-off expires with the course's recertification window.**
 9. **Desk navigation = per-role home grids.**
 10. **HR Manager gains real DocPerms and blanket sign-off authority. `triton@` is left as-is** —
-    Nik declined trimming the service account's HR Manager / Training Manager / Training Author
+    the operations manager declined trimming the service account's HR Manager / Training Manager / Training Author
     roles. Consequence accepted and recorded here: the AI identity can attest to human competency.
-11. **Assignment: build the "Assign to…" UI *and* seed sensible default rules** for Nik to review.
+11. **Assignment: build the "Assign to…" UI *and* seed sensible default rules** for the operations manager to review.
 12. **Uncertified dispatch stays advisory (warn), but is rewritten so it actually fires** — today
     `_uncertified()` only produces a finding from an OPEN assignment or a lapsed completion, so a
     Required course a person was never assigned yields nothing, and with zero rules configured it
     has never fired for anyone.
-13. **Delivery: one branch, one release.** Nik chose this over incremental PRs knowing the
+13. **Delivery: one branch, one release.** The operations manager chose this over incremental PRs knowing the
     tradeoff (long time to first landing, large review surface, and the privacy leak in §Why
     stays open for the duration — it is therefore the **first commit** on the branch so it can be
     cherry-picked out at any moment).
@@ -236,7 +236,7 @@ which is separate work with its own risk (see [[frappe-role-audit-traps]]: never
 
 The other half — retiring the empty hand-made `HR Hub`, `Operations Hub` and `Production
 Hub` workspaces, which carry `content = "[]"` and no links — means deleting records
-somebody created by hand in the Desk. That is Nik's data and his call, not a thing to do
+somebody created by hand in the Desk. That is the operations manager's data and his call, not a thing to do
 unasked. **Needs a decision from him**, with a proposed before/after list.
 
 **The canvas port (D7).** `training_canvas.js` is now reachable and its defects are fixed,

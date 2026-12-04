@@ -4,7 +4,7 @@ The planner books people onto project Tasks by the hour. It answers two question
 screen: *when is each task happening and who is on it*, and *how many hours does each person
 have left that day*. The second comes from ``project_enhancements.crew_availability``, the
 engine the Maintenance Planner uses too, so the two planners can never disagree about who is
-free (Nik, 2026-10-08).
+free (the operations manager, 2026-10-08).
 
 * :func:`get_planner` returns the engine's per-person, per-day capacity for a range, a card for
   every dated task in it, the undated tasks of Active projects (the Unscheduled tray), the tasks
@@ -1012,7 +1012,7 @@ def _held_credentials(people, credential_types):
 def _projects(names):
 	"""Active customer-job projects plus any project on a card, for the project and PM filters.
 
-	Internal projects are not offered (Nik, 2026-10-09, ``engine.PLANNER_PROJECT_TYPES``). A card's
+	Internal projects are not offered (the operations manager, 2026-10-09, ``engine.PLANNER_PROJECT_TYPES``). A card's
 	project that is not a customer job can only be a rental crew task's, which counts anyway.
 
 	P3: each also carries its ``schedule`` (:func:`project_schedule`), once the columns exist.
@@ -2070,7 +2070,7 @@ def _draft_followers(root, days, auto=False, exclude=(), clear_of=None):
 	:func:`shift_successors` report them, ``entries`` for :func:`_draft_checks`. ``auto``: a follower
 	whose project is published is left alone (a draft never moves a published schedule).
 
-	``clear_of`` (v1.740.0, the Overdue tray's drafted Reschedule; Nik, 2026-10-23): ``root``'s new
+	``clear_of`` (v1.740.0, the Overdue tray's drafted Reschedule; the operations manager, 2026-10-23): ``root``'s new
 	last day, and ``days`` is ignored. A follower moves only when it starts (as drafted, else as
 	stored) on or before the new last day of a task it waits on that this walk moved, and then to the
 	next working day after the latest of them, keeping its length in working days. One already clear
@@ -2272,7 +2272,7 @@ def _clearing_step(doc, old, ends, holidays):
 
 def erpnext_date_problems(doc, new=False, drafts=None):
 	"""What ERPNext's own Task date checks will refuse when this draft is published, as sentences
-	(v1.743.0, Nik: "run ERPNext's own Task validators on a copy (whatever version prod runs) and turn
+	(v1.743.0, the operations manager: "run ERPNext's own Task validators on a copy (whatever version prod runs) and turn
 	InvalidDates into warnings"). A draft is never saved, so without this a drafted move, copy or
 	follower that breaks one only fails at Publish, which then leaves the project's schedule Draft.
 
@@ -2846,7 +2846,7 @@ def bulk_update(tasks, action, date=None, reason=None, draft=None):
 	``draft=0`` or no flag does not write live into a Draft schedule). It goes through
 	``planner_actions._draft_many(clear=True)``, the path ``move_many`` drafts by, and its conflicts
 	are warnings, never a reason. A task that follows it is drafted along only when it would otherwise
-	start on or before its new last day, to the working day after (Nik, 2026-10-23; see
+	start on or before its new last day, to the working day after (the operations manager, 2026-10-23; see
 	:func:`_draft_followers`' ``clear_of``), and a follower in a published project is left alone under
 	the per-project rule. Its ``updated`` entry says ``"drafted": True``; the followers come back in
 	``shifted`` and the ones in the way that could not move in ``shift_skipped``. The saved moves go
@@ -2854,7 +2854,7 @@ def bulk_update(tasks, action, date=None, reason=None, draft=None):
 	reported in ``failed`` and the rest carry on. Room for the drafts is checked before anything is
 	saved (:func:`require_change_room`).
 
-	``complete`` and ``cancel`` stay live on a Draft schedule and under the hold (Nik, 2026-10-23):
+	``complete`` and ``cancel`` stay live on a Draft schedule and under the hold (the operations manager, 2026-10-23):
 	they record what happened to a task, not when it is planned, and a draft row holds no status. The
 	tray warns first about a selected task with a drafted reschedule.
 	"""
@@ -2962,7 +2962,7 @@ def _draft_reschedules(docs, day, auto, taken, result, log):
 	""":func:`bulk_update`'s drafted half: each task in ``docs`` drafted to start on ``day`` with the
 	tasks that follow it, through ``planner_actions._draft_many`` (``move_many``'s draft path), one
 	task per savepoint so a refused one is reported in ``failed`` and the rest carry on. Its
-	followers move only where they would otherwise start by its new last day (``clear=True``; Nik,
+	followers move only where they would otherwise start by its new last day (``clear=True``; the operations manager,
 	2026-10-23), and one whose followers take the caller past :data:`DRAFT_LIMIT` rows is undone. A
 	follower one task moved is still offered to the next (only the selected tasks are kept out), so
 	one that follows two of them ends up clear of both; it comes back once in ``shifted``.
@@ -3132,7 +3132,7 @@ def copy_week(source_start, target_start, tasks, dry_run=1, reason=None, draft=N
 		doc = frappe.get_doc("Task", name)
 		doc.check_permission("read")
 		docs.append(doc)
-	# Customer jobs only (Nik, 2026-10-09): a task on an internal project is not the planner's.
+	# Customer jobs only (the operations manager, 2026-10-09): a task on an internal project is not the planner's.
 	jobs = engine.planner_projects({doc.get("project") for doc in docs if doc.get("project")})
 	for doc in docs:
 		name = doc.name
@@ -3278,7 +3278,7 @@ def copy_week(source_start, target_start, tasks, dry_run=1, reason=None, draft=N
 
 
 #: Distances are measured in km everywhere underneath (routing, the drive-time cache) and shown
-#: in miles (Nik, 2026-10-09: "show drive routes in miles not km").
+#: in miles (the operations manager, 2026-10-09: "show drive routes in miles not km").
 KM_PER_MILE = 1.609344
 
 
@@ -4755,7 +4755,7 @@ def discard_drafts(tasks=None, project=None):
 
 # ====================================================================== T2: new tasks in drafts
 #
-# v1.603.0. Nik, 2026-10-12: "build out a whole new schedule as a draft and publish it once".
+# v1.603.0. The operations manager, 2026-10-12: "build out a whole new schedule as a draft and publish it once".
 # Publishing is also the moment work reaches Google Calendar (the sync reads saved Tasks only), so a
 # drafted new task must NEVER be a Task before Publish. What this block keeps to:
 #
@@ -6327,12 +6327,12 @@ def _phase6d():
 
 # ====================================================================== P3: schedule state and baseline
 #
-# The Planner UX redesign (``docs/planner-ux-redesign.md`` §4.8; Nik's D5, D8 and D11 of
+# The Planner UX redesign (``docs/planner-ux-redesign.md`` §4.8; the operations manager's D5, D8 and D11 of
 # 2026-10-21). Each project publishes its own schedule. What this block keeps to:
 #
 # * **A project's schedule is Draft or Published** (``Project.custom_schedule_status``). A Draft
 #   project's schedule is private: the page (P4) drafts every write to its tasks, and its Draft rows
-#   are **shared** by every scheduler (:func:`_shared_draft_rows`), so a schedule Nik drafts is one
+#   are **shared** by every scheduler (:func:`_shared_draft_rows`), so a schedule the operations manager drafts is one
 #   the project manager can see, edit and publish. A Published project's rows stay their author's, as the
 #   board-wide draft mode always kept them. A blank status reads Draft: the field is ``no_copy``, so
 #   a copied project starts over.

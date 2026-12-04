@@ -3,7 +3,7 @@
 
 """Done work moved onto old dates, on the Project and Maintenance Planners (v1.796.0).
 
-Nik, 2026-11-04: "In the Maintenance Planner and Project Planner and such I need to be able to move
+The operations manager, 2026-11-04: "In the Maintenance Planner and Project Planner and such I need to be able to move
 previously done tasks and such to old dates for historical reasons." He picked, through four questions:
 
 * **Where.** The Project Planner's Gantt (a done task's bar moves; its Not scheduled list holds the done
@@ -56,7 +56,7 @@ import html
 import frappe
 from frappe import _
 
-#: Who may move done work onto old dates (Nik, 2026-11-04: "Managers only"). Administrator too.
+#: Who may move done work onto old dates (the operations manager, 2026-11-04: "Managers only"). Administrator too.
 BACKDATE_ROLES = frozenset({"System Manager", "Projects Manager", "Maintenance Supervisor"})
 #: The Task statuses that are done work. A canceled task is not history to move: it never happened.
 DONE_TASK_STATUSES = ("Completed",)
@@ -689,7 +689,7 @@ def _visit_access(doc):
 
 	``write``, not ``submit`` (review of #1427): frappe 16.53.0's ``has_permission`` applies no docstatus
 	rule, so ``write`` on a submitted visit is the role's write right, which all three managers hold;
-	Maintenance Supervisors hold no ``submit`` on visits, and Nik named them. A submitted or in-review
+	Maintenance Supervisors hold no ``submit`` on visits, and the operations manager named them. A submitted or in-review
 	visit is then written straight to its row, past the save's own check (:func:`_write_visit`), so this
 	is that write's permission check."""
 	doc.check_permission("write")

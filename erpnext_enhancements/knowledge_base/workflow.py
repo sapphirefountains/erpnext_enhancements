@@ -496,7 +496,7 @@ def identity_problem(version, article):
 	article's number carries. ``None`` when it keeps both, and when there is no article (a first
 	version is numbered from its own).
 
-	**A published article's number never changes, and a number is never reused** (Nik, 2026-09-29),
+	**A published article's number never changes, and a number is never reused** (the operations manager, 2026-09-29),
 	and the number says the kind and the department (``SOP-06-0001`` is an SOP in 06 Operations), so
 	neither ever changes. To reclassify or move an article, a new article is published and the old
 	one retired, naming its replacement, so an old citation still leads somewhere.
@@ -823,7 +823,7 @@ def next_article_number(kind, block, taken):
 	if highest >= constants.MAX_SEQUENCE:
 		raise SequenceFullError(
 			f"No {kind} in {_block_option(scope[4:6])} can be numbered: {scope}0001 to "
-			f"{scope}{constants.MAX_SEQUENCE} are all used. Ask Nik to extend the numbering."
+			f"{scope}{constants.MAX_SEQUENCE} are all used. Ask the operations manager to extend the numbering."
 		)
 	return constants.article_number(kind, block, highest + 1)
 

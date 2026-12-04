@@ -3,7 +3,7 @@
 
 """R3: the classic Training Builder is gone, and nothing is left pointing at it.
 
-The end of a staged retirement, approved by Nik on 2026-09-12:
+The end of a staged retirement, approved by Noah on 2026-09-12:
 
 | | |
 |---|---|

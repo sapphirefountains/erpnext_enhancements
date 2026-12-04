@@ -1,4 +1,4 @@
-"""The Desk module sidebar as an icon rail (v1.793.0; Nik, 2026-11-03, Mock C).
+"""The Desk module sidebar as an icon rail (v1.793.0; Noah, 2026-11-03, Mock C).
 
 Bench-free: reads files only, and runs the endpoint against a fake frappe. The sidebar behaviour is
 executed, not grepped, in ``scripts/test_sidebar_rail.js``; this suite holds the seams that harness

@@ -3,7 +3,7 @@
 
 """Monday's list of last week's new Items that fail the naming rules.
 
-Nik, 2026-09-24 (TASK-2026-02238): the weekly list goes to the Purchasing Agent, who owns
+The operations manager, 2026-09-24 (TASK-2026-02238): the weekly list goes to the Purchasing Agent, who owns
 the Item Naming Schema. It is the other half of :mod:`item_naming_guard`. The guard refuses
 two defects at the moment of saving; everything else is advice, and advice that nobody
 reads is the state the catalogue was in when the SOP was written. This is the reader.

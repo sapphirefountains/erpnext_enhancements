@@ -1,6 +1,6 @@
 """The maintenance agreement prints its per-period Service Fee (v1.724.0).
 
-Nik, 2026-10-22: "add a monthly (per-period) fee line to the maintenance agreement template, filled
+Noah, 2026-10-22: "add a monthly (per-period) fee line to the maintenance agreement template, filled
 from the linked maintenance contract's Recurring Amount when set, plus fix SF-MAINT-2026-0018 so Day
 Dairy prints $1,490 per month." He then set the price at $1,465.00 ("make it $1,465.00 instead of
 $1,490.00"), which is the fixture below. Pinned here:

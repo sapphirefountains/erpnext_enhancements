@@ -1,8 +1,8 @@
-"""Switch the AI write gate on, with the exemptions Nik chose (v1.525.0, ADR 0016 §6).
+"""Switch the AI write gate on, with the exemptions the operations manager chose (v1.525.0, ADR 0016 §6).
 
 Held since v1.524.0 while two blockers stood. ``run_python_code`` proved not read-only, so it
 stays gated. ``confirm_action`` executed the redacted card, which v1.524.1 fixed. On
-2026-09-23 Nik chose to carry the remaining load with exemptions:
+2026-09-23 the operations manager chose to carry the remaining load with exemptions:
 
 - **Permanent exemptions** for the low-risk doctypes assistants actually write (``PERMANENT``).
   Their create/update executes without a card and is still logged in AI Action Log as Auto
@@ -29,10 +29,10 @@ import frappe
 SETTINGS = "ERPNext Enhancements Settings"
 TABLE_FIELD = "ai_exempt_doctypes"
 
-#: Chosen by Nik on 2026-09-23 from the 30-day audit log (the "broad low-risk list"), less
+#: Chosen by the operations manager on 2026-09-23 from the 30-day audit log (the "broad low-risk list"), less
 #: Sapphire Maintenance Profile. It was offered as maintenance catalog data and is not: it holds
 #: a site's access codes, the Time Kiosk geofence coordinates and the default technician. So it
-#: stays gated unless Nik adds it on the settings page.
+#: stays gated unless the operations manager adds it on the settings page.
 PERMANENT = (
 	"Comment",
 	"ToDo",

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * P4 of the planner UX redesign (docs/planner-ux-redesign.md; Nik's D8, D10, D11 and D15), run under
+ * P4 of the planner UX redesign (docs/planner-ux-redesign.md; Noah's D8, D10, D11 and D15), run under
  * node against the REAL page scripts, each loaded whole into a sandbox with frappe stubbed:
  *
  *   1. The pure helpers: the "Notify crew?" default by the 14-day window (today through the 14th day,

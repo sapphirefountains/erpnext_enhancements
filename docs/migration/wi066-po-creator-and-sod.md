@@ -3,7 +3,7 @@
 > ## Application status (2026-07-28) — ✅ complete
 >
 > - **v1.191.0 additive** deployed: role, `PO Creators` profile, `PO Creator` permission rows, `Employee Self Service` on Material Request, the segregation gate (**enabled**), docs and diagram fixes.
-> - **Roles applied in production.** `PO Creator`: the CEO, Nikolas Bradshaw, the purchasing agent (direct — they hold no role profile), the project manager and the AP/AR lead (via the `PO Creators` profile). `PO Approver`: the CEO, Nikolas, **the AP/AR lead**. Verified no collateral loss — `System Manager`, `Accounts Manager` and `Production Team` all survived, and `Finance Team` does **not** carry `PO Approver`.
+> - **Roles applied in production.** `PO Creator`: the CEO, the operations manager, the purchasing agent (direct — they hold no role profile), the project manager and the AP/AR lead (via the `PO Creators` profile). `PO Approver`: the CEO, the operations manager, **the AP/AR lead**. Verified no collateral loss — `System Manager`, `Accounts Manager` and `Production Team` all survived, and `Finance Team` does **not** carry `PO Approver`.
 > - **v1.192.0** version-controlled the `PO Approvers` profile; **v1.193.0** is the subtractive release below.
 > - **⚠️ Open:** One staff member's user still lacks `Employee Self Service` and cannot raise a Material Request. The `HR` profile carries the role; that user never re-derived it. Fix: open that User, remove `HR` from Role Profiles, save, re-add it, save.
 > - **Note for future applies:** MCP/REST **cannot** write `User.role_profiles` at all — it is a Table MultiSelect and the tool passes raw dicts, failing with `'dict' object has no attribute 'is_new'` in both patch and replace mode. The plain `roles` table writes fine. Profile assignment is Desk-only.
@@ -31,8 +31,8 @@ The role restriction is not configurable: it is Custom DocPerm, applied by `benc
 | `Stock Manager` | create / write / submit | (no access) |
 | `External Contractor` — subcontractors | create / write / submit | read-only |
 
-**`PO Creator` holders (5):** the CEO, the AP/AR lead, the project manager, Nikolas Bradshaw, the purchasing agent.
-**`PO Approver` holders (3):** the CEO, Nikolas Bradshaw, **the AP/AR lead** — added by WI-066; see [Why a third approver](#why-a-third-approver).
+**`PO Creator` holders (5):** the CEO, the AP/AR lead, the project manager, the operations manager, the purchasing agent.
+**`PO Approver` holders (3):** the CEO, the operations manager, **the AP/AR lead** — added by WI-066; see [Why a third approver](#why-a-third-approver).
 
 Because Custom DocPerm fully overrides a doctype's standard perms, the 13 rows in the fixture are the **complete** effective permission set for both doctypes.
 
@@ -58,7 +58,7 @@ Written down because these are design boundaries, not defects:
 
 ## Why a third approver
 
-Above the threshold only a `PO Approver` may submit. With two holders and no segregation bypass, a PO built from the CEO's Material Request must be submitted by Nik and vice versa — and a PO consolidating Material Requests from **both** would be submittable by nobody but `Administrator`. That is a hard deadlock, and it becomes reachable the moment several MRs are consolidated onto one supplier PO, which is the normal reason to link MRs at all.
+Above the threshold only a `PO Approver` may submit. With two holders and no segregation bypass, a PO built from the CEO's Material Request must be submitted by the operations manager and vice versa — and a PO consolidating Material Requests from **both** would be submittable by nobody but `Administrator`. That is a hard deadlock, and it becomes reachable the moment several MRs are consolidated onto one supplier PO, which is the normal reason to link MRs at all.
 
 37 POs a year, worth $221,685 — 97% of PO spend — sat behind exactly two people's availability. Adding the AP/AR lead removes the deadlock and the bus factor without weakening the rule for anyone.
 
@@ -91,7 +91,7 @@ The role must be **held** before the old grant is removed. Role assignment is a 
 
 **Step 0 — snapshot.** For each of the five, record `role_profile_name`, the `role_profiles` rows and the full `roles[]` list. This is the rollback artifact.
 
-**Step 1 — the three users with no role profile.** The CEO, Nikolas Bradshaw, the purchasing agent: open **Users & Permissions → User**, tick **`PO Creator`** in the Roles grid, Save.
+**Step 1 — the three users with no role profile.** The CEO, the operations manager, the purchasing agent: open **Users & Permissions → User**, tick **`PO Creator`** in the Roles grid, Save.
 
 > ⚠️ **Never assign a Role Profile to these three.** They hold direct roles including `System Manager` and `PO Approver`. Setting any profile makes `User.validate` regenerate `roles` from the profile alone — the CEO would lose `PO Approver` and the sys-admin would lose `System Manager`.
 
@@ -124,7 +124,7 @@ SELECT DISTINCT parent FROM `tabHas Role` WHERE parenttype='User' AND role='PO C
 SELECT parent FROM `tabHas Role` WHERE parenttype='Role Profile' AND role='PO Creator';
 SELECT parent FROM `tabUser Role Profile` WHERE role_profile='PO Creators';
 
--- expect the CEO, nikolas, the AP/AR lead
+-- expect the CEO, the operations manager, the AP/AR lead
 SELECT parent FROM `tabHas Role` WHERE parenttype='User' AND role='PO Approver';
 
 -- expect >= 1 — the staff member from the open item above can raise a Material Request

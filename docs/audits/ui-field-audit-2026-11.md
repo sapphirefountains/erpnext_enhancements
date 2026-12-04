@@ -1,6 +1,6 @@
 # UI field audit: unused, duplicate and inconsistent fields (November 2026)
 
-Nik, 2026-11-08: "do a full audit of the UI of ERPNext and look for inconsistencies and duplicate
+The operations manager, 2026-11-08: "do a full audit of the UI of ERPNext and look for inconsistencies and duplicate
 fields and unused fields and recommend fields to get rid of. Like the Scope Rank, Schedule Rank, and
 Budget Rank is never used in practicality."
 
@@ -8,8 +8,8 @@ This document is the audit. It covers every Custom Field and Property Setter Sap
 changed on the Desk (the repo's fixtures plus what exists on prod and not in the repo), and the own
 fields of Sapphire Maintenance Record, the one custom DocType among the ten most-used. It
 recommends, per field, **Keep**, **Hide**, **Merge into** another field or **Fix
-label**, each backed by a prod fill rate or a reference count, graded under the rule Nik set on
-2026-11-08 (next section). **It removes nothing, and under Nik's rule nothing will be removed:** unused fields are hidden,
+label**, each backed by a prod fill rate or a reference count, graded under the rule the operations manager set on
+2026-11-08 (next section). **It removes nothing, and under the operations manager's rule nothing will be removed:** unused fields are hidden,
 not deleted. The hiding plan at the end names the PRs in order.
 
 Evidence was read from prod on 2026-11-08 (frappe 16.53.0, erpnext 16.52.1, this app 1.798.0) with
@@ -17,7 +17,7 @@ read-only `SELECT`s through the ERPNext connector. Nothing on prod was changed.
 
 ## Grading rule
 
-The first draft graded 137 fields Remove. Nik, reading it (2026-11-08): "Why delete fields and such
+The first draft graded 137 fields Remove. The operations manager, reading it (2026-11-08): "Why delete fields and such
 when there could be data in some fields?", and then: **"I think the ones that aren't used at all
 should just be hidden rather than deleting something."** The rule this report is graded under:
 
@@ -35,7 +35,7 @@ should just be hidden rather than deleting something."** The rule this report is
   `crm_enhancements/api.py`, and the tests for the gate. The columns stay, so no export is needed.
 - "Not Sapphire's: leave" and "Fix label / options" are unchanged.
 
-Rows the rule changed say "hidden, not removed (Nik, 2026-11-08)" in their Evidence column and keep
+Rows the rule changed say "hidden, not removed (the operations manager, 2026-11-08)" in their Evidence column and keep
 the original reason after "Was Remove", so the usage evidence that would have justified a removal is
 still on record.
 
@@ -48,7 +48,7 @@ still on record.
 | of which on prod but not in fixtures | 247 |
 | Sapphire Maintenance Record own fields audited | 44 |
 | Property Setters audited (prod) | 667 |
-| Recommended **Remove** | 0 (Nik, 2026-11-08: hide, never delete) |
+| Recommended **Remove** | 0 (the operations manager, 2026-11-08: hide, never delete) |
 | Recommended **Hide** | 129 (82 data fields, 47 layout/HTML) |
 | Recommended **Merge** (data moved, source then hidden) | 41 |
 | Recommended **Fix label / options** | 10 |
@@ -80,13 +80,13 @@ still on record.
   referenced only by those disabled scripts counts as unreferenced.
 - **Rules applied where no judgement call was needed**: a field some live code reads or writes is
   Keep (with "no row holds a value yet" when fill is 0); a field with no live reference is Hide, or
-  Merge when its data has a better home (Nik's grading rule above: nothing is deleted, whether the
+  Merge when its data has a better home (the operations manager's grading rule above: nothing is deleted, whether the
   field is empty, holds defaults, or holds data); the rest is Keep. Layout breaks follow the fields
   under them: a break whose fields are all hidden or merged is hidden, a hidden break with nothing
   under it is hidden, and a visible one with nothing custom under it stays (it hosts standard fields
   moved by a `field_order` setter). Every other row carries a hand-written reason.
 
-## Nik's example: Scope Rank, Schedule Rank, Budget Rank
+## The operations manager's example: Scope Rank, Schedule Rank, Budget Rank
 
 The fieldnames are `custom_scope_rank`, `custom_schedule_rank` and `custom_budget_rank`: three
 Select fields (options 1, 2, 3) that exist twice, on Opportunity and on Project.
@@ -142,7 +142,7 @@ Task's one dead feature is recurring tasks: `custom_is_recurring` is unticked on
 | `custom_child_tasks` | Child Tasks | Section Break |  | - |  |  | none | **Keep** | holds 2 custom field(s) |
 | `custom_create_child_task_btn` | + Create Child Task | Button |  | - |  |  | 1 code | **Keep** | rendered by code (1 files) |
 | `custom_child_tasks_table` | Child Tasks Table | HTML |  | - |  |  | 3 code | **Keep** | rendered by code (3 files) |
-| `custom_section_break_8wegw` |  | Section Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: unlabeled section with no fields under it |
+| `custom_section_break_8wegw` |  | Section Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: unlabeled section with no fields under it |
 | `custom_locationaddress_of_task` | Location/Address of Task | Link |  | 75/8703 (0.9%) | 2026-10-12 | 0 (0 by people) | 3 code | **Keep** | code reads/writes it (3 files) |
 | `custom_map_placeholder` | Map Placeholder | HTML |  | - |  |  | 2 code | **Keep** | rendered by code (2 files) |
 | `custom_zoho_task_id` | Zoho Task ID | Data | hidden, read-only | 5153/8703 (59%) | 2026-11-03 | 0 (0 by people) | none | **Keep** | hidden import key, 5,153/8,703 |
@@ -169,22 +169,22 @@ Task's one dead feature is recurring tasks: `custom_is_recurring` is unticked on
 | `custom_equipment_section` | Equipment | Section Break |  | - |  |  | setup/patch only | **Keep** | 0/8,703 so far; planner features that write them shipped in October |
 | `custom_equipment` | Vehicles and equipment | Table |  | 0/8703 (0%) |  |  | 5 code | **Keep** | 0/8,703 so far; planner features that write them shipped in October |
 | `custom_baseline_section` | Baseline | Section Break |  | - |  |  | setup/patch only | **Keep** | 0/8,703; the planner's baseline feature writes them |
-| `custom_automation_settings` | Automation Settings | Section Break |  | - |  |  | setup/patch only | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: every field under it is removed (11) |
+| `custom_automation_settings` | Automation Settings | Section Break |  | - |  |  | setup/patch only | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: every field under it is removed (11) |
 | `custom_baseline_start` | Baseline start | Date | read-only | 0/8703 (0%) |  | 0 (0 by people) | 4 code | **Keep** | 0/8,703; the planner's baseline feature writes them |
 | `custom_baseline_column` |  | Column Break |  | - |  |  | setup/patch only | **Keep** | 0/8,703; the planner's baseline feature writes them |
 | `custom_baseline_end` | Baseline end | Date | read-only | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Keep** | 0/8,703; the planner's baseline feature writes them |
-| `custom_is_recurring` | Is Recurring | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 3 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
-| `custom_next_task_created` | Next Task Created | Link | read-only | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
-| `custom_column_break_zkulk` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
-| `custom_frequency` | Frequency | Select |  | 2923/8703 (34%) | 2026-11-08 | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires; values: (empty) 5780, Daily 2923 |
-| `custom_repeat_every` | Repeat Every | Int | required | 8703/8703 (100%) | 2026-11-08 | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
-| `custom_sunday` | Sunday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
-| `custom_monday` | Monday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
-| `custom_tuesday` | Tuesday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
-| `custom_wednesday` | Wednesday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
-| `custom_thursday` | Thursday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
-| `custom_friday` | Friday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
-| `custom_saturday` | Saturday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_is_recurring` | Is Recurring | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 3 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_next_task_created` | Next Task Created | Link | read-only | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_column_break_zkulk` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_frequency` | Frequency | Select |  | 2923/8703 (34%) | 2026-11-08 | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires; values: (empty) 5780, Daily 2923 |
+| `custom_repeat_every` | Repeat Every | Int | required | 8703/8703 (100%) | 2026-11-08 | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_sunday` | Sunday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_monday` | Monday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_tuesday` | Tuesday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_wednesday` | Wednesday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_thursday` | Thursday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_friday` | Friday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
+| `custom_saturday` | Saturday | Check |  | 0/8703 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: recurring-task feature never used: custom_is_recurring is 0 on all 8,703 tasks, custom_frequency and custom_repeat_every only hold their defaults, the weekday checks are all 0, so tasks.py's next-task hook never fires |
 | `custom_comments` | Comments | Tab Break |  | - |  |  | 1 code | **Keep** | holds 1 custom field(s) |
 | `custom_comments_field` | Comments App | HTML |  | - |  |  | 10 code | **Keep** | rendered by code (10 files) |
 
@@ -197,7 +197,7 @@ Project carries the most customization (181 Custom Fields on prod). Three famili
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
 | `primary_address` | Primary Address | Link | not in fixtures | 32/668 (5%) | 2026-11-06 | 23 (23 by people) | 12 code | **Keep** | code reads/writes it (12 files) |
-| `custom_zoho_data` | Zoho Data | Tab Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: hidden tabs with no fields under them |
+| `custom_zoho_data` | Zoho Data | Tab Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: hidden tabs with no fields under them |
 | `custom_master_project` | Master Project | Link |  | 80/668 (12%) | 2026-08-13 | 8 (8 by people) | 8 code | **Keep** | code reads/writes it (8 files) |
 | `custom_project_id` | Project ID | Data | read-only | 220/668 (33%) | 2026-11-06 | 89 (89 by people) | 1 code; prod: Report Builder (Active Projects w/ TL and PM) | **Keep** | used on prod: Report Builder (Active Projects w/ TL and PM) |
 | `custom_value_stream` | Value Stream | Table MultiSelect |  | 138/668 (21%) | 2026-11-06 |  | 21 code | **Keep** | code reads/writes it (21 files) |
@@ -210,9 +210,9 @@ Project carries the most customization (181 Custom Fields on prod). Three famili
 | `custom_project_owner` | Project Manager | Link |  | 466/668 (70%) | 2026-11-06 | 129 (129 by people) | 18 code; prod: Report Builder (Active Projects w/ TL and PM) | **Keep** | used on prod: Report Builder (Active Projects w/ TL and PM) |
 | `custom_technical_lead` | Technical Lead | Link |  | 113/668 (17%) | 2026-11-06 | 143 (143 by people) | 6 code; prod: Report Builder (Active Projects w/ TL and PM) | **Keep** | used on prod: Report Builder (Active Projects w/ TL and PM) |
 | `custom_column_break_l026q` |  | Column Break |  | - |  |  | none | **Keep** | layout |
-| `custom_scope_rank` | Scope Rank | Select |  | 97/668 (15%) | 2026-11-06 | 2 (2 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 97/668 rows (14.5%) hold a value and every one came from the Opportunity hand-off copy (crm_enhancements/api.py); 10 Version rows ever, last 2026-07-01; nothing reads them (the Projects Dashboard ranks by custom_company_priority); values: (empty) 571, 1 57, 2 25, 3 15 |
-| `custom_schedule_rank` | Schedule Rank | Select |  | 97/668 (15%) | 2026-11-06 | 2 (2 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 97/668 rows (14.5%) hold a value and every one came from the Opportunity hand-off copy (crm_enhancements/api.py); 10 Version rows ever, last 2026-07-01; nothing reads them (the Projects Dashboard ranks by custom_company_priority); values: (empty) 571, 3 41, 2 34, 1 22 |
-| `custom_budget_rank` | Budget Rank | Select |  | 97/668 (15%) | 2026-11-06 | 2 (2 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 97/668 rows (14.5%) hold a value and every one came from the Opportunity hand-off copy (crm_enhancements/api.py); 10 Version rows ever, last 2026-07-01; nothing reads them (the Projects Dashboard ranks by custom_company_priority); values: (empty) 571, 3 41, 2 38, 1 18 |
+| `custom_scope_rank` | Scope Rank | Select |  | 97/668 (15%) | 2026-11-06 | 2 (2 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 97/668 rows (14.5%) hold a value and every one came from the Opportunity hand-off copy (crm_enhancements/api.py); 10 Version rows ever, last 2026-07-01; nothing reads them (the Projects Dashboard ranks by custom_company_priority); values: (empty) 571, 1 57, 2 25, 3 15 |
+| `custom_schedule_rank` | Schedule Rank | Select |  | 97/668 (15%) | 2026-11-06 | 2 (2 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 97/668 rows (14.5%) hold a value and every one came from the Opportunity hand-off copy (crm_enhancements/api.py); 10 Version rows ever, last 2026-07-01; nothing reads them (the Projects Dashboard ranks by custom_company_priority); values: (empty) 571, 3 41, 2 34, 1 22 |
+| `custom_budget_rank` | Budget Rank | Select |  | 97/668 (15%) | 2026-11-06 | 2 (2 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 97/668 rows (14.5%) hold a value and every one came from the Opportunity hand-off copy (crm_enhancements/api.py); 10 Version rows ever, last 2026-07-01; nothing reads them (the Projects Dashboard ranks by custom_company_priority); values: (empty) 571, 3 41, 2 38, 1 18 |
 | `custom_drive_folder_id` | Drive Folder ID | Data | hidden | 260/668 (39%) | 2026-11-06 | 1 (1 by people) | 11 code | **Keep** | code reads/writes it (11 files) |
 | `primary_contact_section` | Primary Contact | Section Break | not in fixtures | - |  |  | 1 code | **Keep** | no custom field under it; hosts moved standard fields |
 | `custom_drive_folder_missing` | Drive Folder Missing | Check | hidden, read-only | 11/668 (2%) | 2026-11-06 | 0 (0 by people) | 5 code | **Keep** | code reads/writes it (5 files) |
@@ -232,21 +232,21 @@ Project carries the most customization (181 Custom Fields on prod). Three famili
 | `section_break_address_list` | Address Directory | Section Break | not in fixtures | - |  |  | setup/patch only | **Keep** | holds 1 custom field(s) |
 | `address_list_html` | Address List HTML | HTML | not in fixtures | - |  |  | 6 code | **Keep** | rendered by code (6 files) |
 | `custom_billing_address` | Billing Address | Link |  | 4/668 (0.6%) | 2026-11-05 | 0 (0 by people) | 4 code | **Keep** | code reads/writes it (4 files) |
-| `custom_primary_contact_field` | Primary Contact | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: every field under it is removed (4) |
-| `custom_primary_first_name` | Full Name | Data |  | 0/668 (0%) |  | 0 (0 by people) | 2 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/668 on all four; superseded by the unified Contacts & Addresses tab (primary_contact_*); desk_search.py, travel.py and normalize_fields.py still list them and need the same edit |
-| `custom_primary_role` | Job Title | Data |  | 0/668 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/668 on all four; superseded by the unified Contacts & Addresses tab (primary_contact_*); desk_search.py, travel.py and normalize_fields.py still list them and need the same edit |
-| `custom_column_break_k8xix` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/668 on all four; superseded by the unified Contacts & Addresses tab (primary_contact_*); desk_search.py, travel.py and normalize_fields.py still list them and need the same edit |
-| `custom_primary_phone` | Phone | Data |  | 0/668 (0%) |  | 0 (0 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/668 on all four; superseded by the unified Contacts & Addresses tab (primary_contact_*); desk_search.py, travel.py and normalize_fields.py still list them and need the same edit |
-| `custom_primary_email_address` | Email Address | Data |  | 0/668 (0%) |  | 0 (0 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/668 on all four; superseded by the unified Contacts & Addresses tab (primary_contact_*); desk_search.py, travel.py and normalize_fields.py still list them and need the same edit |
+| `custom_primary_contact_field` | Primary Contact | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: every field under it is removed (4) |
+| `custom_primary_first_name` | Full Name | Data |  | 0/668 (0%) |  | 0 (0 by people) | 2 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/668 on all four; superseded by the unified Contacts & Addresses tab (primary_contact_*); desk_search.py, travel.py and normalize_fields.py still list them and need the same edit |
+| `custom_primary_role` | Job Title | Data |  | 0/668 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/668 on all four; superseded by the unified Contacts & Addresses tab (primary_contact_*); desk_search.py, travel.py and normalize_fields.py still list them and need the same edit |
+| `custom_column_break_k8xix` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/668 on all four; superseded by the unified Contacts & Addresses tab (primary_contact_*); desk_search.py, travel.py and normalize_fields.py still list them and need the same edit |
+| `custom_primary_phone` | Phone | Data |  | 0/668 (0%) |  | 0 (0 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/668 on all four; superseded by the unified Contacts & Addresses tab (primary_contact_*); desk_search.py, travel.py and normalize_fields.py still list them and need the same edit |
+| `custom_primary_email_address` | Email Address | Data |  | 0/668 (0%) |  | 0 (0 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/668 on all four; superseded by the unified Contacts & Addresses tab (primary_contact_*); desk_search.py, travel.py and normalize_fields.py still list them and need the same edit |
 | `custom_contacts__address` |  | Section Break | hidden | - |  |  | none | **Fix label** | hidden, unlabeled section around the Stakeholders table |
 | `custom_contacts__address_table` | Table | Table |  | 32/668 (5%) | 2026-11-03 |  | 1 code | **Fix label** | label is 'Table'; 32/668 projects have stakeholder rows (Project Stakeholder), still written by the hand-off copy |
 | `custom_address__contact` | Address & Contact | Section Break | hidden | - |  |  | none | **Hide** | every field under it is hidden, merged or removed (5); the break goes when the last field does |
-| `custom_address_html` | Address HTML | HTML |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: dead copy of ERPNext's address/contact block: 2/0 of 668 filled, HTML never rendered (no code), section hidden |
+| `custom_address_html` | Address HTML | HTML |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: dead copy of ERPNext's address/contact block: 2/0 of 668 filled, HTML never rendered (no code), section hidden |
 | `custom_customer__lead_address` | Customer / Lead Address | Link |  | 1/668 (0.1%) | 2026-10-12 | 0 (0 by people) | 7 code | **Merge into primary_address** | 1/668; calendar sync, pickup routing and workforce/sites.py read it as a second site-address field |
-| `custom_address_display` | Address Display | Small Text |  | 2/668 (0.3%) | 2026-10-12 | 0 (0 by people) | none | **Merge into primary_address** | re-graded (Nik, 2026-11-08): 2/668 rows hold a value; 2 free-text addresses; link the Address record instead; then remove the empty shell in a later PR. Was Remove: dead copy of ERPNext's address/contact block: 2/0 of 668 filled, HTML never rendered (no code), section hidden |
-| `custom_column_break_em6sv` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: dead copy of ERPNext's address/contact block: 2/0 of 668 filled, HTML never rendered (no code), section hidden |
-| `custom_contact_html` | Contact HTML | HTML |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: dead copy of ERPNext's address/contact block: 2/0 of 668 filled, HTML never rendered (no code), section hidden |
-| `custom_contact_display` | Contact Display | Small Text |  | 0/668 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: dead copy of ERPNext's address/contact block: 2/0 of 668 filled, HTML never rendered (no code), section hidden |
+| `custom_address_display` | Address Display | Small Text |  | 2/668 (0.3%) | 2026-10-12 | 0 (0 by people) | none | **Merge into primary_address** | re-graded (the operations manager, 2026-11-08): 2/668 rows hold a value; 2 free-text addresses; link the Address record instead; then remove the empty shell in a later PR. Was Remove: dead copy of ERPNext's address/contact block: 2/0 of 668 filled, HTML never rendered (no code), section hidden |
+| `custom_column_break_em6sv` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: dead copy of ERPNext's address/contact block: 2/0 of 668 filled, HTML never rendered (no code), section hidden |
+| `custom_contact_html` | Contact HTML | HTML |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: dead copy of ERPNext's address/contact block: 2/0 of 668 filled, HTML never rendered (no code), section hidden |
+| `custom_contact_display` | Contact Display | Small Text |  | 0/668 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: dead copy of ERPNext's address/contact block: 2/0 of 668 filled, HTML never rendered (no code), section hidden |
 | `custom_site_location_section` | Site Location | Section Break |  | - |  |  | setup/patch only | **Keep** | holds 4 custom field(s) |
 | `custom_site_latitude` | Site Latitude | Float |  | 73/668 (11%) | 2026-10-12 | 0 (0 by people) | 1 code | **Keep** | code reads/writes it (1 files) |
 | `custom_site_longitude` | Site Longitude | Float |  | 73/668 (11%) | 2026-10-12 | 0 (0 by people) | 1 code | **Keep** | code reads/writes it (1 files) |
@@ -257,10 +257,10 @@ Project carries the most customization (181 Custom Fields on prod). Three famili
 | `custom_gantt_chart_section` | Gantt Chart | Section Break |  | - |  |  | setup/patch only | **Keep** | holds 1 custom field(s) |
 | `custom_tasks_section` | Tasks Tree | Section Break |  | - |  |  | setup/patch only | **Keep** | holds 1 custom field(s) |
 | `custom_tasks_html` | Tasks Tree View | HTML |  | - |  |  | 2 code | **Keep** | rendered by code (2 files) |
-| `custom_section_break_s5jqn` |  | Section Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: unlabeled section with no fields under it |
+| `custom_section_break_s5jqn` |  | Section Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: unlabeled section with no fields under it |
 | `custom_section_break_w4acr` | Scope Description | Section Break | hidden | - |  |  | setup/patch only | **Keep** | holds 4 custom field(s) |
 | `custom_general_scope_description` | Detailed Scope Description | Text Editor |  | 319/668 (48%) | 2026-11-06 | 7 (7 by people) | 6 code | **Fix label** | labeled 'Detailed Scope Description' here and 'General Scope Description' on Opportunity for the same copied field |
-| `custom_scope_contributors` | Scope Contributors | Table |  | 1/668 (0.1%) | 2026-10-09 |  | 3 code | **Hide** | re-graded (Nik, 2026-11-08): 1/668 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: 1/668 (and 1/855 on Opportunity); Nik 2026-10-13 kept it hidden; only the hand-off copy and an info block list it |
+| `custom_scope_contributors` | Scope Contributors | Table |  | 1/668 (0.1%) | 2026-10-09 |  | 3 code | **Hide** | re-graded (the operations manager, 2026-11-08): 1/668 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: 1/668 (and 1/855 on Opportunity); the operations manager 2026-10-13 kept it hidden; only the hand-off copy and an info block list it |
 | `custom_design_scope` | Design Scope | Section Break |  | - |  |  | 2 code | **Keep** | holds 2 custom field(s) |
 | `custom_scope_of_work` | Scope of Work | Link | read-only | 0/668 (0%) |  | 0 (0 by people) | 2 code | **Keep** | 0/668; written by Project Scope of Work locking (new) |
 | `custom_scope_locked_on` | Scope Locked On | Datetime | read-only | 0/668 (0%) |  | 0 (0 by people) | 1 code | **Keep** | 0/668; written by Project Scope of Work locking (new) |
@@ -322,8 +322,8 @@ Project carries the most customization (181 Custom Fields on prod). Three famili
 | `custom_section_break_nyo2c` | Schedule Notes | Section Break |  | - |  |  | none | **Keep** | holds 1 custom field(s) |
 | `custom_notes_for_scheduling` | Notes for Scheduling | Text Editor |  | 37/668 (6%) | 2026-11-06 | 1 (1 by people) | 4 code | **Keep** | code reads/writes it (4 files) |
 | `custom_budget` | Budget | Tab Break |  | - |  |  | setup/patch only | **Keep** | no custom field under it; hosts moved standard fields |
-| `custom_section_break_kyvkd` |  | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: every field under it is removed (1) |
-| `custom_quickbooks_jobcode_id` | QuickBooks Jobcode ID | Data | read-only | 0/668 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/668; QuickBooks Time job-code sync never wrote one (the webhook targets a missing Time Log) |
+| `custom_section_break_kyvkd` |  | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: every field under it is removed (1) |
+| `custom_quickbooks_jobcode_id` | QuickBooks Jobcode ID | Data | read-only | 0/668 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/668; QuickBooks Time job-code sync never wrote one (the webhook targets a missing Time Log) |
 | `custom_customer_payment_section` | Customer Payment | Section Break |  | - |  |  | none | **Keep** | holds 3 custom field(s) |
 | `custom_project_estimated_amount` | Project Estimated Amount | Section Break |  | - |  |  | 1 code | **Keep** | holds 1 custom field(s) |
 | `custom_payment_received` | Payment Received | Check |  | 1/668 (0.1%) | 2026-10-09 | 1 (1 by people) | 3 code | **Keep** | code reads/writes it (3 files) |
@@ -336,7 +336,7 @@ Project carries the most customization (181 Custom Fields on prod). Three famili
 | `custom_billing_email` | Billing Email | Data |  | 0/668 (0%) |  | 0 (0 by people) | 4 code | **Keep** | code reads/writes it (4 files); no row holds a value yet |
 | `custom_project_dollar_amount` | Project Dollar Amount | Currency |  | 81/668 (12%) | 2026-11-06 | 3 (3 by people) | 12 code | **Keep** | code reads/writes it (12 files) |
 | `custom_column_break_dgj8s` |  | Column Break |  | - |  |  | none | **Keep** | layout |
-| `custom_project_spend` | Project Spend | Currency |  | 0/668 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/668, no code |
+| `custom_project_spend` | Project Spend | Currency |  | 0/668 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/668, no code |
 | `custom_total_time_elapsed` | Total Time Elapsed | Duration | read-only | 495/668 (74%) | 2026-11-06 | 9 (9 by people) | 4 code; prod: Number Card 'Average Project Completion Time' | **Keep** | used on prod: Number Card 'Average Project Completion Time' |
 | `custom_project_estimated_cost` | Project Estimated Cost | Section Break |  | - |  |  | none | **Keep** | holds 3 custom field(s) |
 | `custom_materials_budget` | Materials Budget | Currency |  | 5/668 (0.7%) | 2026-10-30 | 0 (0 by people) | 5 code | **Keep** | code reads/writes it (5 files) |
@@ -357,7 +357,7 @@ Project carries the most customization (181 Custom Fields on prod). Three famili
 | `custom_process_progress` | Process Progress | HTML |  | - |  |  | 3 code | **Keep** | rendered by code (3 files) |
 | `custom_process_steps` | Process Steps | Table |  | 113/668 (17%) | 2026-11-06 |  | 3 code | **Keep** | code reads/writes it (3 files) |
 | `custom_launch_event` | Launch Meeting Event | Link | read-only | 0/668 (0%) |  | 0 (0 by people) | 1 code | **Keep** | 0/668; hand-off writes it when a launch meeting is booked |
-| `custom_misc` | Misc | Tab Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: hidden tabs with no fields under them |
+| `custom_misc` | Misc | Tab Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: hidden tabs with no fields under them |
 | `custom_comments` | Comments | Tab Break |  | - |  |  | 1 code | **Keep** | holds 1 custom field(s) |
 | `custom_comments_field` | Comments App | HTML |  | - |  |  | 10 code | **Keep** | rendered by code (10 files) |
 | `custom_section_break_unn4x` |  | Section Break |  | - |  |  | none | **Keep** | holds 14 custom field(s) |
@@ -367,16 +367,16 @@ Project carries the most customization (181 Custom Fields on prod). Three famili
 | `custom_customer_email` | CUSTOMER EMAIL | Data |  | 2/668 (0.3%) | 2026-10-12 | 0 (0 by people) | 5 code | **Merge into primary_contact_phone / primary_contact_email** | 6/2/1 of 668; code reads them only as a last-resort fallback (travel.py, project_contract.py, customer_confirmations.py) |
 | `custom_contact_phone` | CONTACT PHONE | Data |  | 1/668 (0.1%) | 2026-10-12 | 0 (0 by people) | 3 code | **Merge into primary_contact_phone / primary_contact_email** | 6/2/1 of 668; code reads them only as a last-resort fallback (travel.py, project_contract.py, customer_confirmations.py) |
 | `custom_zoho_creation_date` | Zoho Creation Date | Datetime | hidden, read-only | 343/668 (51%) | 2026-10-30 | 0 (0 by people) | 2 code | **Keep** | hidden, read-only import keys (343 and 456 of 668); keep for traceability |
-| `custom_column_break_vp5qd` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: legacy Project Notes table (hidden, 124/668, last write 2026-10-12) replaced by the Comments App; archive the rows as Comments first |
-| `custom_deliverable1` | DELIVERABLE-1 | Small Text |  | 33/668 (5%) | 2026-10-12 | 0 (0 by people) | none | **Merge into Comments (the Comments App)** | re-graded (Nik, 2026-11-08): 33/668 rows hold a value; 33 projects' deliverable text becomes a Comment; then remove the empty shell in a later PR. Was Remove: Zoho import leftovers with ALL-CAPS labels; 33/22/13/7/2 of 668 filled, last write 2026-10-12 (a migration), no code reads them; archive the text to the Comments App first |
-| `custom_deliverable2` | DELIVERABLE-2 | Small Text |  | 22/668 (3%) | 2026-10-12 | 0 (0 by people) | none | **Merge into Comments (the Comments App)** | re-graded (Nik, 2026-11-08): 22/668 rows hold a value; 22 projects; then remove the empty shell in a later PR. Was Remove: Zoho import leftovers with ALL-CAPS labels; 33/22/13/7/2 of 668 filled, last write 2026-10-12 (a migration), no code reads them; archive the text to the Comments App first |
-| `custom_deliverable3` | DELIVERABLE-3 | Small Text |  | 13/668 (2%) | 2026-10-12 | 0 (0 by people) | none | **Merge into Comments (the Comments App)** | re-graded (Nik, 2026-11-08): 13/668 rows hold a value; 13 projects; then remove the empty shell in a later PR. Was Remove: Zoho import leftovers with ALL-CAPS labels; 33/22/13/7/2 of 668 filled, last write 2026-10-12 (a migration), no code reads them; archive the text to the Comments App first |
-| `custom_deliverable4` | DELIVERABLE-4 | Small Text |  | 7/668 (1%) | 2026-10-12 | 0 (0 by people) | none | **Merge into Comments (the Comments App)** | re-graded (Nik, 2026-11-08): 7/668 rows hold a value; 7 projects; then remove the empty shell in a later PR. Was Remove: Zoho import leftovers with ALL-CAPS labels; 33/22/13/7/2 of 668 filled, last write 2026-10-12 (a migration), no code reads them; archive the text to the Comments App first |
-| `custom_deliverable5` | DELIVERABLE-5 | Small Text |  | 2/668 (0.3%) | 2026-10-12 | 0 (0 by people) | none | **Merge into Comments (the Comments App)** | re-graded (Nik, 2026-11-08): 2/668 rows hold a value; 2 projects; then remove the empty shell in a later PR. Was Remove: Zoho import leftovers with ALL-CAPS labels; 33/22/13/7/2 of 668 filled, last write 2026-10-12 (a migration), no code reads them; archive the text to the Comments App first |
-| `custom_column_break_8lbte` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: legacy Project Notes table (hidden, 124/668, last write 2026-10-12) replaced by the Comments App; archive the rows as Comments first |
+| `custom_column_break_vp5qd` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: legacy Project Notes table (hidden, 124/668, last write 2026-10-12) replaced by the Comments App; archive the rows as Comments first |
+| `custom_deliverable1` | DELIVERABLE-1 | Small Text |  | 33/668 (5%) | 2026-10-12 | 0 (0 by people) | none | **Merge into Comments (the Comments App)** | re-graded (the operations manager, 2026-11-08): 33/668 rows hold a value; 33 projects' deliverable text becomes a Comment; then remove the empty shell in a later PR. Was Remove: Zoho import leftovers with ALL-CAPS labels; 33/22/13/7/2 of 668 filled, last write 2026-10-12 (a migration), no code reads them; archive the text to the Comments App first |
+| `custom_deliverable2` | DELIVERABLE-2 | Small Text |  | 22/668 (3%) | 2026-10-12 | 0 (0 by people) | none | **Merge into Comments (the Comments App)** | re-graded (the operations manager, 2026-11-08): 22/668 rows hold a value; 22 projects; then remove the empty shell in a later PR. Was Remove: Zoho import leftovers with ALL-CAPS labels; 33/22/13/7/2 of 668 filled, last write 2026-10-12 (a migration), no code reads them; archive the text to the Comments App first |
+| `custom_deliverable3` | DELIVERABLE-3 | Small Text |  | 13/668 (2%) | 2026-10-12 | 0 (0 by people) | none | **Merge into Comments (the Comments App)** | re-graded (the operations manager, 2026-11-08): 13/668 rows hold a value; 13 projects; then remove the empty shell in a later PR. Was Remove: Zoho import leftovers with ALL-CAPS labels; 33/22/13/7/2 of 668 filled, last write 2026-10-12 (a migration), no code reads them; archive the text to the Comments App first |
+| `custom_deliverable4` | DELIVERABLE-4 | Small Text |  | 7/668 (1%) | 2026-10-12 | 0 (0 by people) | none | **Merge into Comments (the Comments App)** | re-graded (the operations manager, 2026-11-08): 7/668 rows hold a value; 7 projects; then remove the empty shell in a later PR. Was Remove: Zoho import leftovers with ALL-CAPS labels; 33/22/13/7/2 of 668 filled, last write 2026-10-12 (a migration), no code reads them; archive the text to the Comments App first |
+| `custom_deliverable5` | DELIVERABLE-5 | Small Text |  | 2/668 (0.3%) | 2026-10-12 | 0 (0 by people) | none | **Merge into Comments (the Comments App)** | re-graded (the operations manager, 2026-11-08): 2/668 rows hold a value; 2 projects; then remove the empty shell in a later PR. Was Remove: Zoho import leftovers with ALL-CAPS labels; 33/22/13/7/2 of 668 filled, last write 2026-10-12 (a migration), no code reads them; archive the text to the Comments App first |
+| `custom_column_break_8lbte` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: legacy Project Notes table (hidden, 124/668, last write 2026-10-12) replaced by the Comments App; archive the rows as Comments first |
 | `custom_zoho_projects_id` | Zoho Projects ID | Data | hidden, read-only | 456/668 (68%) | 2026-10-30 | 0 (0 by people) | none | **Keep** | hidden, read-only import keys (343 and 456 of 668); keep for traceability |
-| `custom_notes_html` | Notes HTML | HTML |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: legacy Project Notes table (hidden, 124/668, last write 2026-10-12) replaced by the Comments App; archive the rows as Comments first |
-| `custom_comments_table` | Comments Table | Table | hidden | 124/668 (19%) | 2026-10-12 |  | 1 code | **Merge into Comments (the Comments App)** | re-graded (Nik, 2026-11-08): 124/668 rows hold a value; 124 projects' Project Notes rows become Comments on the project; then remove the empty shell in a later PR. Was Remove: legacy Project Notes table (hidden, 124/668, last write 2026-10-12) replaced by the Comments App; archive the rows as Comments first |
+| `custom_notes_html` | Notes HTML | HTML |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: legacy Project Notes table (hidden, 124/668, last write 2026-10-12) replaced by the Comments App; archive the rows as Comments first |
+| `custom_comments_table` | Comments Table | Table | hidden | 124/668 (19%) | 2026-10-12 |  | 1 code | **Merge into Comments (the Comments App)** | re-graded (the operations manager, 2026-11-08): 124/668 rows hold a value; 124 projects' Project Notes rows become Comments on the project; then remove the empty shell in a later PR. Was Remove: legacy Project Notes table (hidden, 124/668, last write 2026-10-12) replaced by the Comments App; archive the rows as Comments first |
 
 ### Opportunity (855 rows on prod)
 
@@ -394,9 +394,9 @@ Opportunity has three description fields (`custom_opportunity_summary`, `custom_
 | `custom_opportunity_name` | Opportunity Name | Data | required, list | 855/855 (100%) | 2026-11-08 | 79 (79 by people) | 16 code; prod: two personal Report Builder reports (Closed Won, Sales Past Week) | **Keep** | used on prod: two personal Report Builder reports (Closed Won, Sales Past Week) |
 | `custom_opportunity_summary` | Opportunity Summary | Data |  | 323/855 (38%) | 2026-11-08 | 170 (170 by people) | 5 code | **Keep** | code reads/writes it (5 files) |
 | `custom_lead_source` | Lead Source | Link |  | 827/855 (97%) | 2026-11-08 | 4 (4 by people) | 13 code | **Keep** | code reads/writes it (13 files) |
-| `custom_scope_rank` | Scope Rank | Select |  | 206/855 (24%) | 2026-11-08 | 45 (45 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 206/855 filled; every Closed Won since May is ranked only because validate_ranks_on_won refuses the save without them; no report, chart, Kanban or page reads the value; values: (empty) 649, 1 125, 2 53, 3 28 |
-| `custom_schedule_rank` | Schedule Rank | Select |  | 206/855 (24%) | 2026-11-08 | 45 (45 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 206/855 filled; every Closed Won since May is ranked only because validate_ranks_on_won refuses the save without them; no report, chart, Kanban or page reads the value; values: (empty) 649, 3 88, 2 80, 1 38 |
-| `custom_budget_rank` | Budget Rank | Select |  | 206/855 (24%) | 2026-11-08 | 45 (45 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 206/855 filled; every Closed Won since May is ranked only because validate_ranks_on_won refuses the save without them; no report, chart, Kanban or page reads the value; values: (empty) 649, 3 90, 2 73, 1 43 |
+| `custom_scope_rank` | Scope Rank | Select |  | 206/855 (24%) | 2026-11-08 | 45 (45 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 206/855 filled; every Closed Won since May is ranked only because validate_ranks_on_won refuses the save without them; no report, chart, Kanban or page reads the value; values: (empty) 649, 1 125, 2 53, 3 28 |
+| `custom_schedule_rank` | Schedule Rank | Select |  | 206/855 (24%) | 2026-11-08 | 45 (45 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 206/855 filled; every Closed Won since May is ranked only because validate_ranks_on_won refuses the save without them; no report, chart, Kanban or page reads the value; values: (empty) 649, 3 88, 2 80, 1 38 |
+| `custom_budget_rank` | Budget Rank | Select |  | 206/855 (24%) | 2026-11-08 | 45 (45 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 206/855 filled; every Closed Won since May is ranked only because validate_ranks_on_won refuses the save without them; no report, chart, Kanban or page reads the value; values: (empty) 649, 3 90, 2 73, 1 43 |
 | `custom_date_closed_won` | Date Closed Won | Date | read-only | 119/855 (14%) | 2026-11-07 | 95 (93 by people) | 19 code; prod: a personal Report Builder report (Closed Won) | **Keep** | used on prod: a personal Report Builder report (Closed Won) |
 | `custom_stage_changed_on` | Stage Changed On | Datetime | read-only | 855/855 (100%) | 2026-11-08 | 223 (223 by people) | 7 code | **Keep** | code reads/writes it (7 files) |
 | `custom_is_historical` | Historical (pre-ERPNext) | Check | read-only | 582/855 (68%) | 2026-11-02 | 1 (1 by people) | 6 code; prod: Dashboard Charts and Number Cards filter on it | **Keep** | used on prod: Dashboard Charts and Number Cards filter on it |
@@ -443,7 +443,7 @@ Opportunity has three description fields (`custom_opportunity_summary`, `custom_
 | `custom_section_break_zozu1` |  | Section Break | hidden | - |  |  | 1 code | **Keep** | holds 1 custom field(s) |
 | `custom_general_scope_description` | General Scope Description | Text Editor |  | 115/855 (13%) | 2026-11-08 | 143 (143 by people) | 6 code | **Keep** | code reads/writes it (6 files) |
 | `custom_section_break_ieovn` |  | Section Break | hidden | - |  |  | 1 code | **Hide** | every field under it is hidden, merged or removed (1); the break goes when the last field does |
-| `custom_scope_contributors` | Scope Contributors | Table |  | 1/855 (0.1%) | 2026-06-30 |  | 3 code | **Hide** | re-graded (Nik, 2026-11-08): 1/855 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: 1/855; Nik 2026-10-13 kept it hidden; nothing reads it but the hand-off copy |
+| `custom_scope_contributors` | Scope Contributors | Table |  | 1/855 (0.1%) | 2026-06-30 |  | 3 code | **Hide** | re-graded (the operations manager, 2026-11-08): 1/855 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: 1/855; the operations manager 2026-10-13 kept it hidden; nothing reads it but the hand-off copy |
 | `custom_design_scope` | Design Scope | Section Break |  | - |  |  | 2 code | **Keep** | holds 2 custom field(s) |
 | `custom_design_customer_requests` | Design Customer Requests | Table |  | 46/855 (5%) | 2026-11-06 |  | 5 code | **Keep** | code reads/writes it (5 files) |
 | `custom_column_break_kb4nu` |  | Column Break |  | - |  |  | none | **Keep** | layout |
@@ -481,7 +481,7 @@ Opportunity has three description fields (`custom_opportunity_summary`, `custom_
 | `custom_budget` | Budget | Tab Break |  | - |  |  | setup/patch only | **Keep** | no custom field under it; hosts moved standard fields |
 | `custom_customer_budget` | Opportunity Amount | Section Break |  | - |  |  | 1 code | **Keep** | no custom field under it; hosts moved standard fields |
 | `custom_column_break_safj2` |  | Column Break |  | - |  |  | none | **Keep** | layout |
-| `custom_estimated_cost` | Estimated Cost | Currency | hidden | 2/855 (0.2%) | 2026-06-30 | 0 (0 by people) | 1 code | **Hide** | re-graded (Nik, 2026-11-08): 2/855 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden, 2/855, only the hand-off copy mentions it |
+| `custom_estimated_cost` | Estimated Cost | Currency | hidden | 2/855 (0.2%) | 2026-06-30 | 0 (0 by people) | 1 code | **Hide** | re-graded (the operations manager, 2026-11-08): 2/855 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden, 2/855, only the hand-off copy mentions it |
 | `custom_materials_budget` | Materials Budget | Currency |  | 5/855 (0.6%) | 2026-10-21 | 2 (2 by people) | 5 code | **Keep** | code reads/writes it (5 files) |
 | `custom_time_budget_in_hours` | Time Budget (in hours) | Data |  | 10/855 (1%) | 2026-10-13 | 0 (0 by people) | 5 code | **Keep** | code reads/writes it (5 files) |
 | `custom_time__materials` | Time & Materials | Check | hidden | 3/855 (0.4%) | 2026-06-30 | 0 (0 by people) | 2 code | **Keep** | code reads/writes it (2 files) |
@@ -502,7 +502,7 @@ Opportunity has three description fields (`custom_opportunity_summary`, `custom_
 | `custom_launch_deadline` | Project Launch Deadline | Datetime | read-only | 91/855 (11%) | 2026-11-07 | 26 (26 by people) | 2 code | **Keep** | code reads/writes it (2 files) |
 | `custom_handoff_gate_applies` | Hand-Off Gate Applies | Check | read-only | 27/855 (3%) | 2026-11-07 | 27 (27 by people) | 2 code | **Keep** | code reads/writes it (2 files) |
 | `custom_handoff_last_reminded_on` | Hand-Off Last Reminded On | Datetime | hidden, read-only | 10/855 (1%) | 2026-11-04 | 0 (0 by people) | 1 code | **Keep** | code reads/writes it (1 files) |
-| `custom_section_break_bqypn` | Tasks and Events | Section Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 'Tasks and Events' section with no fields under it |
+| `custom_section_break_bqypn` | Tasks and Events | Section Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 'Tasks and Events' section with no fields under it |
 
 ### Customer (1,722 rows on prod)
 
@@ -525,7 +525,7 @@ Customer is relabeled 'Account' on prod. It carries the hidden `custom_primary_*
 | `custom_drive_folder_missing` | Drive Folder Missing | Check | hidden, read-only | 13/1722 (0.8%) | 2026-11-07 | 0 (0 by people) | 5 code | **Keep** | code reads/writes it (5 files) |
 | `custom_value_stream` | Value Stream | Table MultiSelect |  | 539/1722 (31%) | 2026-11-07 |  | 21 code | **Keep** | code reads/writes it (21 files) |
 | `custom_prospect` | Prospect | Check |  | 16/1722 (0.9%) | 2026-11-06 | 15 (15 by people) | 3 code | **Merge into custom_account_status** | 16/1722 checked; custom_account_status already has a 'Prospect' option (124 filled) and the standard prospect_name link is hidden |
-| `custom_parent_account` | Parent Account | Link |  | 5/1722 (0.3%) | 2026-08-19 | 1 (1 by people) | setup/patch only | **Hide** | re-graded (Nik, 2026-11-08): 5/1722 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: 5/1722, no code, no human edit in 180 days |
+| `custom_parent_account` | Parent Account | Link |  | 5/1722 (0.3%) | 2026-08-19 | 1 (1 by people) | setup/patch only | **Hide** | re-graded (the operations manager, 2026-11-08): 5/1722 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: 5/1722, no code, no human edit in 180 days |
 | `custom_account_status` | Account Status | Select | list | 124/1722 (7%) | 2026-11-07 | 7 (7 by people) | 7 code | **Keep** | code reads/writes it (7 files); values: (empty) 1598, Prospect 52, Lead 43, Client 14, Champion 8, Vendor 4 |
 | `custom_accounts_email_address` | Account Email Address | Data |  | 67/1722 (4%) | 2026-11-05 | 10 (10 by people) | 8 code | **Keep** | code reads/writes it (8 files) |
 | `custom_preferred_contact_method` | Preferred Contact Method | Select |  | 880/1722 (51%) | 2026-11-06 | 4 (4 by people) | 1 code | **Keep** | code reads/writes it (1 files); values: Email 869, (empty) 842, Phone 8, Text 3 |
@@ -556,7 +556,7 @@ Customer is relabeled 'Account' on prod. It carries the hidden `custom_primary_*
 | `location_map_html` | Location Map HTML | HTML | not in fixtures | - |  |  | 2 code | **Keep** | rendered by code (2 files) |
 | `custom_section_break_evswr` | Other Links | Section Break |  | - |  |  | none | **Keep** | read-only link lists maintained by customer.js; they stand in for the hidden Connections tab |
 | `custom_projects` | Projects | Table MultiSelect | read-only | 82/1722 (5%) | 2026-11-07 |  | 1 code | **Keep** | read-only link lists maintained by customer.js; they stand in for the hidden Connections tab |
-| `custom_leads` | Leads | Table MultiSelect | read-only | 0/1722 (0%) |  |  | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1722 rows in the read-only Leads list |
+| `custom_leads` | Leads | Table MultiSelect | read-only | 0/1722 (0%) |  |  | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/1722 rows in the read-only Leads list |
 | `custom_column_break_xxa0r` |  | Column Break |  | - |  |  | none | **Keep** | read-only link lists maintained by customer.js; they stand in for the hidden Connections tab |
 | `custom_opportunities` | Opportunities | Table MultiSelect | read-only | 211/1722 (12%) | 2026-11-07 |  | 2 code | **Keep** | read-only link lists maintained by customer.js; they stand in for the hidden Connections tab |
 | `custom_activity_reminder` | Activity Reminder | Section Break |  | - |  |  | none | **Keep** | holds 3 custom field(s) |
@@ -568,18 +568,18 @@ Customer is relabeled 'Account' on prod. It carries the hidden `custom_primary_*
 | `section_break_address_list` | Address Directory | Section Break | not in fixtures | - |  |  | setup/patch only | **Keep** | holds 1 custom field(s) |
 | `address_list_html` | Address List HTML | HTML | not in fixtures | - |  |  | 6 code | **Keep** | rendered by code (6 files) |
 | `custom_billing_address` | Billing Address | Link |  | 63/1722 (4%) | 2026-11-07 | 0 (0 by people) | 4 code | **Keep** | code reads/writes it (4 files) |
-| `custom_shipping_address` | Shipping Address | Link |  | 25/1722 (1%) | 2026-10-26 | 0 (0 by people) | setup/patch only | **Hide** | re-graded (Nik, 2026-11-08): 25/1722 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: 25/1722, no live code (only the 2026 contact-data migration); the Address Directory lists the addresses |
+| `custom_shipping_address` | Shipping Address | Link |  | 25/1722 (1%) | 2026-10-26 | 0 (0 by people) | setup/patch only | **Hide** | re-graded (the operations manager, 2026-11-08): 25/1722 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: 25/1722, no live code (only the 2026 contact-data migration); the Address Directory lists the addresses |
 | `custom_map_placeholder` | Map Placeholder | HTML |  | - |  |  | 2 code | **Keep** | rendered by code (2 files) |
-| `custom_contacts` | Contacts | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
+| `custom_contacts` | Contacts | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
 | `custom_primary_contact` | Primary Contact | Section Break | hidden | - |  |  | none | **Hide** | every field under it is hidden, merged or removed (4); the break goes when the last field does |
-| `custom_primary_first_name` | Full Name | Data |  | 3/1722 (0.2%) | 2026-06-23 | 0 (0 by people) | 2 code | **Merge into primary_contact** | re-graded (Nik, 2026-11-08): 3/1722 rows hold a value; 3 names; then remove the empty shell in a later PR. Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
-| `custom_primary_position` | Job Title | Data |  | 2/1722 (0.1%) | 2026-04-08 | 0 (0 by people) | none | **Merge into primary_contact_job_title** | re-graded (Nik, 2026-11-08): 2/1722 rows hold a value; 2 titles; then remove the empty shell in a later PR. Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
-| `custom_column_break_z913g` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
-| `custom_primary_phone` | Phone | Data |  | 1/1722 (0.1%) | 2026-06-23 | 0 (0 by people) | 4 code | **Merge into primary_contact_phone** | re-graded (Nik, 2026-11-08): 1/1722 rows hold a value; 1 number; then remove the empty shell in a later PR. Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
-| `custom_primary_email_address` | Email Address | Data |  | 1/1722 (0.1%) | 2026-04-08 | 0 (0 by people) | 4 code | **Merge into primary_contact_email** | re-graded (Nik, 2026-11-08): 1/1722 rows hold a value; 1 address; then remove the empty shell in a later PR. Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
+| `custom_primary_first_name` | Full Name | Data |  | 3/1722 (0.2%) | 2026-06-23 | 0 (0 by people) | 2 code | **Merge into primary_contact** | re-graded (the operations manager, 2026-11-08): 3/1722 rows hold a value; 3 names; then remove the empty shell in a later PR. Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
+| `custom_primary_position` | Job Title | Data |  | 2/1722 (0.1%) | 2026-04-08 | 0 (0 by people) | none | **Merge into primary_contact_job_title** | re-graded (the operations manager, 2026-11-08): 2/1722 rows hold a value; 2 titles; then remove the empty shell in a later PR. Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
+| `custom_column_break_z913g` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
+| `custom_primary_phone` | Phone | Data |  | 1/1722 (0.1%) | 2026-06-23 | 0 (0 by people) | 4 code | **Merge into primary_contact_phone** | re-graded (the operations manager, 2026-11-08): 1/1722 rows hold a value; 1 number; then remove the empty shell in a later PR. Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
+| `custom_primary_email_address` | Email Address | Data |  | 1/1722 (0.1%) | 2026-04-08 | 0 (0 by people) | 4 code | **Merge into primary_contact_email** | re-graded (the operations manager, 2026-11-08): 1/1722 rows hold a value; 1 address; then remove the empty shell in a later PR. Was Remove: 3/2/1/1 of 1722; superseded by primary_contact_* (desk_search.py, travel.py and normalize_fields.py still list them) |
 | `custom_section_break_bhxic` |  | Section Break | hidden | - |  |  | none | **Hide** | every field under it is hidden, merged or removed (1); the break goes when the last field does |
-| `custom_contacts__address_table` | Table | Table |  | 5/1722 (0.3%) | 2026-09-23 |  | 1 code | **Hide** | re-graded (Nik, 2026-11-08): 5/1722 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden Stakeholders table, 5/1722 |
-| `custom_phone` | Phone | Read Only | hidden | 520/1722 (30%) | 2026-11-05 | 42 (42 by people) | 2 code | **Merge into primary_contact_phone** | re-graded (Nik, 2026-11-08): 520/1722 rows hold a value; 520 fetched phone numbers; the primary contact set already carries the Contact's phone; then remove the empty shell in a later PR. Was Remove: hidden Read Only fetch of customer_primary_contact.phone (520/1722) that nothing displays; sync_contact.py writes it |
+| `custom_contacts__address_table` | Table | Table |  | 5/1722 (0.3%) | 2026-09-23 |  | 1 code | **Hide** | re-graded (the operations manager, 2026-11-08): 5/1722 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden Stakeholders table, 5/1722 |
+| `custom_phone` | Phone | Read Only | hidden | 520/1722 (30%) | 2026-11-05 | 42 (42 by people) | 2 code | **Merge into primary_contact_phone** | re-graded (the operations manager, 2026-11-08): 520/1722 rows hold a value; 520 fetched phone numbers; the primary contact set already carries the Contact's phone; then remove the empty shell in a later PR. Was Remove: hidden Read Only fetch of customer_primary_contact.phone (520/1722) that nothing displays; sync_contact.py writes it |
 | `custom_comments_tab` | Comments | Tab Break |  | - |  |  | setup/patch only | **Keep** | holds 1 custom field(s) |
 | `custom_zoho_accounts_id` | Zoho Accounts ID | Data | hidden, read-only | 854/1722 (50%) | 2026-11-07 | 0 (0 by people) | none | **Keep** | hidden import key, 854/1722 |
 | `contacts_and_addresses_tab` | Contacts & Addresses | Tab Break | not in fixtures | - |  |  | setup/patch only | **Keep** | holds 7 custom field(s) |
@@ -612,23 +612,23 @@ Supplier mirrors Customer: a hidden `custom_primary_contact` section with four e
 | `primary_contact_email` | Email Address | Data | not in fixtures | 3/1214 (0.2%) | 2026-08-31 | 4 (4 by people) | 6 code | **Keep** | code reads/writes it (6 files) |
 | `address_and_contact` | Address and Contact | HTML | not in fixtures | - |  |  | 1 code | **Keep** | rendered by code (1 files) |
 | `custom_quality_section` | Quality | Section Break |  | - |  |  | none | **Keep** | 0/1214; quality/scorecard_build.py writes them (subcontractor scorecards, new) |
-| `custom_section_break_gl6o7` |  | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: hidden, unlabeled, empty section |
+| `custom_section_break_gl6o7` |  | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: hidden, unlabeled, empty section |
 | `custom_scorecard_summary` | Latest scorecard | Data | read-only | 0/1214 (0%) |  | 0 (0 by people) | 1 code | **Keep** | 0/1214; quality/scorecard_build.py writes them (subcontractor scorecards, new) |
 | `custom_scorecard_state` | Measurability | Select | read-only | 0/1214 (0%) |  | 0 (0 by people) | 1 code | **Keep** | 0/1214; quality/scorecard_build.py writes them (subcontractor scorecards, new); values: (empty) 1214 |
 | `custom_latest_scorecard` | Scorecard | Link | read-only | 0/1214 (0%) |  | 0 (0 by people) | 1 code | **Keep** | 0/1214; quality/scorecard_build.py writes them (subcontractor scorecards, new) |
-| `custom_column_break_ycp3n` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
+| `custom_column_break_ycp3n` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
 | `location_map_col_break` |  | Column Break | not in fixtures | - |  |  | setup/patch only | **Keep** | layout |
-| `custom_column_break_rrn0r` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
-| `custom_primary_contact` | Primary Contact | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: every field under it is removed (4) |
-| `custom_full_name` | Full Name | Data |  | 0/1214 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
-| `custom_job_title` | Job Title | Data |  | 0/1214 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
-| `custom_column_break_ncqbr` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
+| `custom_column_break_rrn0r` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
+| `custom_primary_contact` | Primary Contact | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: every field under it is removed (4) |
+| `custom_full_name` | Full Name | Data |  | 0/1214 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
+| `custom_job_title` | Job Title | Data |  | 0/1214 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
+| `custom_column_break_ncqbr` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
 | `section_break_address_list` | Address Directory | Section Break | not in fixtures | - |  |  | setup/patch only | **Keep** | holds 1 custom field(s) |
-| `custom_phone` | Phone | Data |  | 0/1214 (0%) |  | 0 (0 by people) | 2 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
+| `custom_phone` | Phone | Data |  | 0/1214 (0%) |  | 0 (0 by people) | 2 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
 | `address_list_html` | Address List HTML | HTML | not in fixtures | - |  |  | 6 code | **Keep** | rendered by code (6 files) |
-| `custom_email_address` | Email Address | Data |  | 0/1214 (0%) |  | 0 (0 by people) | 2 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
+| `custom_email_address` | Email Address | Data |  | 0/1214 (0%) |  | 0 (0 by people) | 2 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/1214 on all four; superseded by primary_contact_* |
 | `custom_addresses` |  | Section Break | hidden | - |  |  | none | **Hide** | every field under it is hidden, merged or removed (1); the break goes when the last field does |
-| `custom_address_list` | Table | Table |  | 3/1214 (0.2%) | 2026-06-12 |  | none | **Hide** | re-graded (Nik, 2026-11-08): 3/1214 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden Stakeholders table, 3/1214 |
+| `custom_address_list` | Table | Table |  | 3/1214 (0.2%) | 2026-06-12 |  | none | **Hide** | re-graded (the operations manager, 2026-11-08): 3/1214 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden Stakeholders table, 3/1214 |
 | `contacts_and_addresses_tab` | Contacts & Addresses | Tab Break | not in fixtures | - |  |  | setup/patch only | **Keep** | holds 5 custom field(s) |
 | `section_break_contacts` | Contact Directory | Section Break | not in fixtures | - |  |  | setup/patch only | **Keep** | holds 1 custom field(s) |
 | `contact_list_html` | Contact List HTML | HTML | not in fixtures | - |  |  | 5 code | **Keep** | rendered by code (5 files) |
@@ -658,7 +658,7 @@ Supplier mirrors Customer: a hidden `custom_primary_contact` section with four e
 | `custom_elec_phase` | Phase | Select | not in fixtures | 2/1574 (0.1%) | 2026-08-28 | 0 (0 by people) | setup/patch only | **Keep** | aquatic-equipment spec schema created by water_engineering/setup.py (2026-08-28); 0 to 3 rows because the catalog load has not reached this equipment class yet; review again when it has; values: (empty) 1572, 1 2 |
 | `custom_elec_watts` | Watts | Float | not in fixtures | 36/1574 (2%) | 2026-11-02 | 0 (0 by people) | 2 code | **Keep** | automation writes it (2 files) |
 | `custom_meter_kind` | Meter Kind | Select | not in fixtures | 3/1574 (0.2%) | 2026-08-28 | 0 (0 by people) | setup/patch only | **Keep** | aquatic-equipment spec schema created by water_engineering/setup.py (2026-08-28); 0 to 3 rows because the catalog load has not reached this equipment class yet; review again when it has; values: (empty) 1571, Flowmeter 1, Thermometer 1, Vacuum 1 |
-| `custom_pump_curve` | Pump Curve (legacy table) | Table | not in fixtures | 0/1574 (0%) |  |  | 3 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: labeled 'legacy table', 0/1574 rows after patches/migrate_item_pump_curves.py moved them |
+| `custom_pump_curve` | Pump Curve (legacy table) | Table | not in fixtures | 0/1574 (0%) |  |  | 3 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: labeled 'legacy table', 0/1574 rows after patches/migrate_item_pump_curves.py moved them |
 | `custom_pump_phase` | Phase | Select | not in fixtures | 127/1574 (8%) | 2026-11-02 | 7 (7 by people) | 1 code | **Merge into custom_elec_phase** | two 'Phase' fields (127 vs 2); values: (empty) 1447, 1 70, 3 57 |
 | `custom_ul_listing` | UL / ETL Listing | Data | not in fixtures | 165/1574 (10%) | 2026-11-02 | 3 (3 by people) | 2 code | **Keep** | automation writes it (2 files) |
 | `custom_heater_fuel` | Heater Fuel | Select | not in fixtures | 2/1574 (0.1%) | 2026-08-28 | 0 (0 by people) | setup/patch only | **Keep** | aquatic-equipment spec schema created by water_engineering/setup.py (2026-08-28); 0 to 3 rows because the catalog load has not reached this equipment class yet; review again when it has; values: (empty) 1572, Electric 1, Gas 1 |
@@ -828,15 +828,15 @@ This is the chart-of-accounts DocType, not the Customer that is relabeled 'Accou
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `custom_comments_tab` | Comments | Tab Break |  | - |  |  | setup/patch only | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: every field under it is removed (1) |
-| `primary_contact_section` | Primary Contact | Section Break | not in fixtures | - |  |  | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: every field under it is removed (5) |
-| `primary_contact` | Full Name | Link | not in fixtures | 0/392 (0%) |  | 0 (0 by people) | 14 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
-| `primary_contact_job_title` | Job Title | Data | not in fixtures | 0/392 (0%) |  | 0 (0 by people) | 3 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
-| `primary_contact_col_break` |  | Column Break | not in fixtures | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
-| `primary_contact_phone` | Phone | Data | not in fixtures | 0/392 (0%) |  | 0 (0 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
-| `primary_contact_email` | Email Address | Data | not in fixtures | 0/392 (0%) |  | 0 (0 by people) | 6 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
-| `address_and_contact` | Address and Contact | HTML | not in fixtures | - |  |  | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
-| `custom_comments_field` | Comments App | HTML |  | - |  |  | 10 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
+| `custom_comments_tab` | Comments | Tab Break |  | - |  |  | setup/patch only | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: every field under it is removed (1) |
+| `primary_contact_section` | Primary Contact | Section Break | not in fixtures | - |  |  | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: every field under it is removed (5) |
+| `primary_contact` | Full Name | Link | not in fixtures | 0/392 (0%) |  | 0 (0 by people) | 14 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
+| `primary_contact_job_title` | Job Title | Data | not in fixtures | 0/392 (0%) |  | 0 (0 by people) | 3 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
+| `primary_contact_col_break` |  | Column Break | not in fixtures | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
+| `primary_contact_phone` | Phone | Data | not in fixtures | 0/392 (0%) |  | 0 (0 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
+| `primary_contact_email` | Email Address | Data | not in fixtures | 0/392 (0%) |  | 0 (0 by people) | 6 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
+| `address_and_contact` | Address and Contact | HTML | not in fixtures | - |  |  | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
+| `custom_comments_field` | Comments App | HTML |  | - |  |  | 10 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: the chart-of-accounts doctype got the Customer ('Account') contact tab by mistake on 2026-04-20: 0/392 filled |
 
 ### Address (905 rows on prod)
 
@@ -865,12 +865,12 @@ This is the chart-of-accounts DocType, not the Customer that is relabeled 'Accou
 |---|---|---|---|---|---|---|---|---|---|
 | `custom_current_event_location` | Current Event Location | Data |  | 0/10 (0%) |  | 0 (0 by people) | 1 code | **Keep** | code reads/writes it (1 files); no row holds a value yet |
 | `custom_map_placeholder` | Map Placeholder | HTML |  | - |  |  | 2 code | **Keep** | rendered by code (2 files) |
-| `custom_pump_make_model` | Pump Make/Model | Data |  | 0/10 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
-| `custom_filtration_media_type` | Filtration Media Type | Data |  | 0/10 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
-| `custom_water_volume` | Water Volume | Data |  | 0/10 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
-| `custom_site_instructions` | Site Instructions | Small Text |  | 0/10 (0%) |  | 0 (0 by people) | 3 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
-| `custom_under_warranty` | Under Warranty | Check |  | 0/10 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
-| `custom_warranty_expiry_date` | Warranty Expiry Date | Date |  | 0/10 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
+| `custom_pump_make_model` | Pump Make/Model | Data |  | 0/10 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
+| `custom_filtration_media_type` | Filtration Media Type | Data |  | 0/10 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
+| `custom_water_volume` | Water Volume | Data |  | 0/10 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
+| `custom_site_instructions` | Site Instructions | Small Text |  | 0/10 (0%) |  | 0 (0 by people) | 3 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
+| `custom_under_warranty` | Under Warranty | Check |  | 0/10 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
+| `custom_warranty_expiry_date` | Warranty Expiry Date | Date |  | 0/10 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/10; migrated to Serial No by patches/migrate_assets_to_serial_no.py |
 | `custom_rental_status` | Rental Status | Select | read-only | 10/10 (100%) | 2026-09-14 | 0 (0 by people) | 2 code | **Keep** | code reads/writes it (2 files); values: Available 10 |
 | `custom_rentable` | Available for Event Rental | Check |  | 10/10 (100%) | 2026-09-14 | 0 (0 by people) | 2 code | **Keep** | code reads/writes it (2 files) |
 | `custom_rental_prep_hours` | Rental Prep Hours | Int |  | 0/10 (0%) |  | 0 (0 by people) | 1 code | **Keep** | code reads/writes it (1 files); no row holds a value yet |
@@ -883,8 +883,8 @@ This is the chart-of-accounts DocType, not the Customer that is relabeled 'Accou
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `assign_condition_json` | Assign Condition JSON | Code | not in fixtures | 3/3 (100%) | 2026-02-07 | 0 (0 by people) | none | **Hide** | re-graded (Nik, 2026-11-08): 3/3 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: Helpdesk app leftovers; Helpdesk is uninstalled and its three rules are disabled |
-| `unassign_condition_json` | Unassign Condition JSON | Code | not in fixtures | 0/3 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: Helpdesk app leftovers; Helpdesk is uninstalled and its three rules are disabled |
+| `assign_condition_json` | Assign Condition JSON | Code | not in fixtures | 3/3 (100%) | 2026-02-07 | 0 (0 by people) | none | **Hide** | re-graded (the operations manager, 2026-11-08): 3/3 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: Helpdesk app leftovers; Helpdesk is uninstalled and its three rules are disabled |
+| `unassign_condition_json` | Unassign Condition JSON | Code | not in fixtures | 0/3 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: Helpdesk app leftovers; Helpdesk is uninstalled and its three rules are disabled |
 
 ### Batch
 
@@ -901,7 +901,7 @@ This is the chart-of-accounts DocType, not the Customer that is relabeled 'Accou
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `erpnext_customer` | Customer in ERPNext | Data | not in fixtures | n/a |  | n/a | 6 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: frappe CRM leftover; tabCRM Deal no longer exists |
+| `erpnext_customer` | Customer in ERPNext | Data | not in fixtures | n/a |  | n/a | 6 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: frappe CRM leftover; tabCRM Deal no longer exists |
 
 ### CRM Note (1,092 rows on prod)
 
@@ -909,7 +909,7 @@ This is the chart-of-accounts DocType, not the Customer that is relabeled 'Accou
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `custom_attachment` | Attachment | Attach |  | 0/1092 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1092, no code |
+| `custom_attachment` | Attachment | Attach |  | 0/1092 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/1092, no code |
 
 ### Call Log (204 rows on prod)
 
@@ -962,20 +962,20 @@ The app deliberately replaced ERPNext's `email_ids`/`phone_nos` child tables wit
 | `custom_email` | Email | Data | list | 1769/2879 (61%) | 2026-11-07 | 52 (50 by people) | 14 code | **Keep** | the app's flat replacements for ERPNext's email_ids/phone_nos tables (hidden by setters); 1769/1400/834 of 2879 |
 | `custom_secondary_email_address` | Secondary Email | Data | list | 16/2879 (0.6%) | 2026-08-19 | 1 (1 by people) | 3 code | **Keep** | code reads/writes it (3 files) |
 | `custom_map_placeholder` | Map Placeholder | HTML |  | - |  |  | 2 code | **Keep** | rendered by code (2 files) |
-| `custom_vendor_name` | Vendor Name | Data | hidden | 3/2879 (0.1%) | 2026-02-25 | 0 (0 by people) | none | **Hide** | re-graded (Nik, 2026-11-08): 3/2879 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden, 3/2879, no code |
-| `custom_full_name_and_title` | Full Name and Title | Data | hidden, read-only | 1/2879 (0.0%) | 2025-10-19 | 0 (0 by people) | none | **Hide** | re-graded (Nik, 2026-11-08): 1/2879 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden, 1/2879; custom_full_name_and_role (2879/2879) is the live computed title |
+| `custom_vendor_name` | Vendor Name | Data | hidden | 3/2879 (0.1%) | 2026-02-25 | 0 (0 by people) | none | **Hide** | re-graded (the operations manager, 2026-11-08): 3/2879 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden, 3/2879, no code |
+| `custom_full_name_and_title` | Full Name and Title | Data | hidden, read-only | 1/2879 (0.0%) | 2025-10-19 | 0 (0 by people) | none | **Hide** | re-graded (the operations manager, 2026-11-08): 1/2879 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden, 1/2879; custom_full_name_and_role (2879/2879) is the live computed title |
 | `custom_account` | Account | Link | list | 1884/2879 (65%) | 2026-11-07 | 31 (22 by people) | 6 code | **Keep** | code reads/writes it (6 files) |
 | `custom_title` | Title | Data |  | 1218/2879 (42%) | 2026-11-07 | 41 (41 by people) | 5 code | **Keep** | code reads/writes it (5 files) |
-| `custom_date_of_birth` | Date of Birth | Date |  | 0/2879 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/2879, no code |
+| `custom_date_of_birth` | Date of Birth | Date |  | 0/2879 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/2879, no code |
 | `custom_mobile_number` | Contact Mobile Number | Data | list | 834/2879 (29%) | 2026-11-07 | 12 (10 by people) | 11 code | **Keep** | the app's flat replacements for ERPNext's email_ids/phone_nos tables (hidden by setters); 1769/1400/834 of 2879 |
 | `custom_phone_number` | Phone Number | Data | list | 1400/2879 (49%) | 2026-11-07 | 36 (34 by people) | 18 code | **Keep** | the app's flat replacements for ERPNext's email_ids/phone_nos tables (hidden by setters); 1769/1400/834 of 2879 |
 | `custom_description` | Description | Small Text |  | 262/2879 (9%) | 2026-11-02 | 20 (20 by people) | 2 code | **Keep** | code reads/writes it (2 files) |
 | `custom_comments_tab` | Additional Information | Tab Break |  | - |  |  | setup/patch only | **Fix label** | labeled 'Additional Information' while every other doctype calls the same tab 'Comments' |
 | `is_billing_contact` | Is Billing Contact | Check | not in fixtures | 7/2879 (0.2%) | 2026-10-29 | 0 (0 by people) | 1 code | **Keep** | code reads/writes it (1 files) |
 | `custom_comments_field` | Comments App | HTML |  | - |  |  | 10 code | **Keep** | rendered by code (10 files) |
-| `custom_more_information` | More Information | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: hidden empty section |
+| `custom_more_information` | More Information | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: hidden empty section |
 | `custom_zoho_contact_id` | Zoho Contact ID | Data | hidden, read-only | 1433/2879 (50%) | 2026-11-07 | 0 (0 by people) | none | **Keep** | hidden import key, 1433/2879 |
-| `custom_column_break_byvnt` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: hidden empty section |
+| `custom_column_break_byvnt` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: hidden empty section |
 | `custom_full_name_and_role` | Full Name and Role | Data | read-only | 2879/2879 (100%) | 2026-11-07 | 0 (0 by people) | 3 code | **Keep** | code reads/writes it (3 files) |
 | `custom_home_phone` | Home Phone | Data |  | 12/2879 (0.4%) | 2025-10-19 | 0 (0 by people) | 2 code | **Hide** | 67/12/6 of 2879, no human edit in 180 days; desk search still matches them |
 | `section_break_map` | Location | Section Break | not in fixtures | - |  |  | 2 code | **Keep** | holds 2 custom field(s) |
@@ -983,8 +983,8 @@ The app deliberately replaced ERPNext's `email_ids`/`phone_nos` child tables wit
 | `custom_fax` | Fax | Data |  | 67/2879 (2%) | 2025-10-28 | 0 (0 by people) | 1 code | **Hide** | 67/12/6 of 2879, no human edit in 180 days; desk search still matches them |
 | `location_map_html` | Location Map HTML | HTML | not in fixtures | - |  |  | 2 code | **Keep** | rendered by code (2 files) |
 | `location_map_col_break` |  | Column Break | not in fixtures | - |  |  | setup/patch only | **Keep** | layout |
-| `custom_disabled` | Disabled | Check |  | 1/2879 (0.0%) | 2025-10-28 | 0 (0 by people) | none | **Hide** | re-graded (Nik, 2026-11-08): 1/2879 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: 1/2879, no code |
-| `custom_comments` | Comments | Tab Break |  | - |  |  | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: second 'Comments' tab with nothing under it; the Comments App sits in custom_comments_tab |
+| `custom_disabled` | Disabled | Check |  | 1/2879 (0.0%) | 2025-10-28 | 0 (0 by people) | none | **Hide** | re-graded (the operations manager, 2026-11-08): 1/2879 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: 1/2879, no code |
+| `custom_comments` | Comments | Tab Break |  | - |  |  | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: second 'Comments' tab with nothing under it; the Comments App sits in custom_comments_tab |
 | `section_break_address_list` | Address Directory | Section Break | not in fixtures | - |  |  | setup/patch only | **Keep** | holds 1 custom field(s) |
 | `address_list_html` | Address List HTML | HTML | not in fixtures | - |  |  | 6 code | **Keep** | rendered by code (6 files) |
 
@@ -1036,7 +1036,7 @@ The app deliberately replaced ERPNext's `email_ids`/`phone_nos` child tables wit
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `custom_quickbooks_user_id` | QuickBooks User ID | Data | read-only | 0/22 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/22; the QuickBooks Time integration never mapped a user |
+| `custom_quickbooks_user_id` | QuickBooks User ID | Data | read-only | 0/22 (0%) |  | 0 (0 by people) | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/22; the QuickBooks Time integration never mapped a user |
 | `custom_default_vehicle_warehouse` | Default Vehicle Warehouse | Link |  | 0/22 (0%) |  | 0 (0 by people) | 2 code | **Keep** | code reads/writes it (2 files); no row holds a value yet |
 | `custom_managed_devices_section` | Assigned Devices | Section Break | not in fixtures | - |  |  | setup/patch only | **Keep** | holds 1 custom field(s) |
 | `custom_managed_devices_html` | Assigned Devices | HTML | not in fixtures | - |  |  | 1 code | **Keep** | rendered by code (1 files) |
@@ -1084,7 +1084,7 @@ The app deliberately replaced ERPNext's `email_ids`/`phone_nos` child tables wit
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `custom_zoho_issue_id` | Zoho Issue ID | Data | hidden, read-only | 0/1 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/1; Issues are not used |
+| `custom_zoho_issue_id` | Zoho Issue ID | Data | hidden, read-only | 0/1 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/1; Issues are not used |
 
 ### Item Supplier (226 rows on prod)
 
@@ -1118,7 +1118,7 @@ The app deliberately replaced ERPNext's `email_ids`/`phone_nos` child tables wit
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `custom_swimlane_field` | Swimlane Field | Data |  | 0/13 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/13, no code |
+| `custom_swimlane_field` | Swimlane Field | Data |  | 0/13 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/13, no code |
 
 ### Kanban Board Column (88 rows on prod)
 
@@ -1126,7 +1126,7 @@ The app deliberately replaced ERPNext's `email_ids`/`phone_nos` child tables wit
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `custom_wip_limit` | WIP Limit | Int |  | 0/88 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/88, no code |
+| `custom_wip_limit` | WIP Limit | Int |  | 0/88 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/88, no code |
 
 ### Lead (227 rows on prod)
 
@@ -1144,15 +1144,15 @@ Lead is the least-used of the party doctypes (227 rows, 11 Version rows in 180 d
 | `custom_first_response_at` | First Response At | Datetime | read-only | 0/227 (0%) |  | 0 (0 by people) | 1 code | **Keep** | 0/227; lead triage SLA writes them |
 | `custom_sla_alert` | SLA Alert | Select | read-only | 0/227 (0%) |  | 0 (0 by people) | 1 code | **Keep** | 0/227; lead triage SLA writes them; values: (empty) 227 |
 | `custom_contact_first_name` | Contact First Name | Data | hidden, list | 178/227 (78%) | 2026-10-06 | 0 (0 by people) | 1 code | **Merge into first_name / last_name** | 178/184 of 227 duplicate the standard name fields |
-| `custom_website_lead_fields` | Website Lead Fields | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: hidden section, 0/227, no code |
-| `custom_website_image_links` | Website Image Links | Text Editor |  | 0/227 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: hidden section, 0/227, no code |
+| `custom_website_lead_fields` | Website Lead Fields | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: hidden section, 0/227, no code |
+| `custom_website_image_links` | Website Image Links | Text Editor |  | 0/227 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: hidden section, 0/227, no code |
 | `custom_address_line_1` | Address Line 1 | Data |  | 7/227 (3%) | 2026-10-06 | 0 (0 by people) | 1 code | **Merge into Address** | 7/1/7 of 227; conversion.py copies them into an Address record |
 | `custom_address_line_2` | Address Line 2 | Data |  | 1/227 (0.4%) | 2025-10-19 | 0 (0 by people) | 1 code | **Merge into Address** | 7/1/7 of 227; conversion.py copies them into an Address record |
 | `custom_postal_code` | Postal Code | Data |  | 7/227 (3%) | 2026-10-06 | 0 (0 by people) | 1 code | **Merge into Address** | 7/1/7 of 227; conversion.py copies them into an Address record |
 | `custom_rental_start_date` | Rental Start Date | Date |  | 0/227 (0%) |  | 0 (0 by people) | 2 code | **Keep** | 0/227; the website rental request writes them |
 | `custom_rental_end_date` | Rental End Date | Date |  | 0/227 (0%) |  | 0 (0 by people) | 2 code | **Keep** | 0/227; the website rental request writes them |
 | `custom_venue_zip_code` | Venue Zip Code | Data |  | 0/227 (0%) |  | 0 (0 by people) | 1 code | **Keep** | 0/227; the website rental request writes them |
-| `custom_product_interested_in` | Product Interested In | Small Text |  | 0/227 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227, no code |
+| `custom_product_interested_in` | Product Interested In | Small Text |  | 0/227 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227, no code |
 | `custom_column_break_uhw2x` |  | Column Break |  | - |  |  | none | **Keep** | layout |
 | `custom_column_break_npwcq` |  | Column Break |  | - |  |  | none | **Keep** | layout |
 | `custom_contact_email` | Contact Email | Data | list | 164/227 (72%) | 2026-10-06 | 0 (0 by people) | 3 code | **Merge into email_id / phone** | 164/157 of 227 duplicate the standard fields |
@@ -1163,16 +1163,16 @@ Lead is the least-used of the party doctypes (227 rows, 11 Version rows in 180 d
 | `custom_account_details` | Account Details | Section Break |  | - |  |  | none | **Keep** | holds 2 custom field(s) |
 | `custom_account_link` | Account Link | Link | hidden, read-only | 178/227 (78%) | 2026-10-06 | 0 (0 by people) | 2 code | **Keep** | code reads/writes it (2 files) |
 | `custom_account_name` | Account Name | Data | list | 180/227 (79%) | 2026-10-06 | 0 (0 by people) | 1 code | **Merge into company_name** | 180/227; the standard field is hidden by a Property Setter |
-| `custom_account_phone_number` | Account Phone Number | Data |  | 2/227 (0.9%) | 2026-07-27 | 1 (1 by people) | 2 code | **Merge into phone** | re-graded (Nik, 2026-11-08): 2/227 rows hold a value; 2 numbers into the standard Lead phone; then remove the empty shell in a later PR. Was Remove: 2 and 3 of 227; only normalize_fields lists them |
+| `custom_account_phone_number` | Account Phone Number | Data |  | 2/227 (0.9%) | 2026-07-27 | 1 (1 by people) | 2 code | **Merge into phone** | re-graded (the operations manager, 2026-11-08): 2/227 rows hold a value; 2 numbers into the standard Lead phone; then remove the empty shell in a later PR. Was Remove: 2 and 3 of 227; only normalize_fields lists them |
 | `custom_column_break_oc19a` |  | Column Break |  | - |  |  | none | **Keep** | layout |
-| `custom_account_email` | Account Email | Data |  | 3/227 (1%) | 2026-07-27 | 2 (2 by people) | 2 code | **Merge into email_id** | re-graded (Nik, 2026-11-08): 3/227 rows hold a value; 3 addresses into the standard Lead email; then remove the empty shell in a later PR. Was Remove: 2 and 3 of 227; only normalize_fields lists them |
+| `custom_account_email` | Account Email | Data |  | 3/227 (1%) | 2026-07-27 | 2 (2 by people) | 2 code | **Merge into email_id** | re-graded (the operations manager, 2026-11-08): 3/227 rows hold a value; 3 addresses into the standard Lead email; then remove the empty shell in a later PR. Was Remove: 2 and 3 of 227; only normalize_fields lists them |
 | `custom_account_website` | Account Website | Data |  | 16/227 (7%) | 2025-10-19 | 0 (0 by people) | 2 code | **Merge into website** | 16/227 duplicates the standard website field |
 | `custom_column_break_bf7wx` |  | Column Break |  | - |  |  | none | **Keep** | layout |
 | `custom_account_type` | Account Type | Select |  | 18/227 (8%) | 2026-10-29 | 1 (1 by people) | 1 code | **Keep** | code reads/writes it (1 files); values: (empty) 209, Commercial 13, Residential 5 |
-| `custom_lead_information` | Lead Information | Section Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: sections and a tab with no fields under them |
+| `custom_lead_information` | Lead Information | Section Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: sections and a tab with no fields under them |
 | `custom_section_break_z3gle` | Lead Details | Section Break |  | - |  |  | none | **Keep** | holds 1 custom field(s) |
 | `custom_lead_details` | Lead Details | Text Editor |  | 38/227 (17%) | 2026-10-06 | 3 (3 by people) | 2 code; prod: Web Form 'contact-us' (unpublished) | **Keep** | used on prod: Web Form 'contact-us' (unpublished) |
-| `custom_section_break_yal3u` |  | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: sections and a tab with no fields under them |
+| `custom_section_break_yal3u` |  | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: sections and a tab with no fields under them |
 | `custom_lead_source_details` | Lead Source Details | Small Text | hidden | 10/227 (4%) | 2026-10-06 | 0 (0 by people) | 1 code | **Keep** | hidden; conversion.py reads it |
 | `custom_lead_source` | Lead Source | Link |  | 225/227 (99%) | 2026-10-06 | 0 (0 by people) | 13 code | **Keep** | code reads/writes it (13 files) |
 | `custom_attribution_section` | Attribution | Section Break |  | - |  |  | 1 code | **Keep** | holds 10 custom field(s) |
@@ -1189,25 +1189,25 @@ Lead is the least-used of the party doctypes (227 rows, 11 Version rows in 180 d
 | `custom_attribution_captured_on` | Attribution Captured On | Datetime | read-only | 0/227 (0%) |  | 0 (0 by people) | 6 code | **Keep** | code reads/writes it (6 files); no row holds a value yet |
 | `custom_zoho_id` | Zoho ID | Data | read-only | 186/227 (82%) | 2026-06-22 | 0 (0 by people) | none | **Keep** | import key, 186/227 |
 | `custom_travel_trip` | Created from Travel Trip | Link | read-only | 0/227 (0%) |  | 0 (0 by people) | 4 code | **Keep** | code reads/writes it (4 files); no row holds a value yet |
-| `primary_contact_section` | Primary Contact | Section Break | not in fixtures | - |  |  | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: every field under it is removed (5) |
-| `primary_contact` | Full Name | Link | not in fixtures | 0/227 (0%) |  | 0 (0 by people) | 14 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
-| `primary_contact_job_title` | Job Title | Data | not in fixtures | 0/227 (0%) |  | 0 (0 by people) | 3 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
-| `primary_contact_col_break` |  | Column Break | not in fixtures | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
-| `primary_contact_phone` | Phone | Data | not in fixtures | 0/227 (0%) |  | 0 (0 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
-| `primary_contact_email` | Email Address | Data | not in fixtures | 0/227 (0%) |  | 0 (0 by people) | 6 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
-| `address_and_contact` | Address and Contact | HTML | not in fixtures | - |  |  | 1 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
-| `custom_contacts__addresses_personal` | Contacts & Addresses | Tab Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: sections and a tab with no fields under them |
+| `primary_contact_section` | Primary Contact | Section Break | not in fixtures | - |  |  | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: every field under it is removed (5) |
+| `primary_contact` | Full Name | Link | not in fixtures | 0/227 (0%) |  | 0 (0 by people) | 14 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
+| `primary_contact_job_title` | Job Title | Data | not in fixtures | 0/227 (0%) |  | 0 (0 by people) | 3 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
+| `primary_contact_col_break` |  | Column Break | not in fixtures | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
+| `primary_contact_phone` | Phone | Data | not in fixtures | 0/227 (0%) |  | 0 (0 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
+| `primary_contact_email` | Email Address | Data | not in fixtures | 0/227 (0%) |  | 0 (0 by people) | 6 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
+| `address_and_contact` | Address and Contact | HTML | not in fixtures | - |  |  | 1 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227; Lead is not in setup/custom_fields.py's unified-tab matrix, these came from the 2026-04 contact migration |
+| `custom_contacts__addresses_personal` | Contacts & Addresses | Tab Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: sections and a tab with no fields under them |
 | `custom_contact_details` | Contact Details | Section Break |  | - |  |  | none | **Keep** | holds 2 custom field(s) |
 | `custom_contact_link` | Contact Link | Link | hidden, read-only | 178/227 (78%) | 2026-10-06 | 0 (0 by people) | 1 code | **Keep** | code reads/writes it (1 files) |
 | `custom_opportunity` | Opportunity | Link | read-only | 14/227 (6%) | 2026-10-06 | 0 (0 by people) | 20 code | **Keep** | code reads/writes it (20 files) |
-| `custom_primary_contact` | Primary Contact | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: every field under it is removed (4) |
-| `custom_full_name` | Full Name | Data |  | 0/227 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227 on all four; duplicates of the standard lead_name, job_title, phone and email_id |
-| `custom_primary_job_title` | Job Title | Data |  | 0/227 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227 on all four; duplicates of the standard lead_name, job_title, phone and email_id |
-| `custom_column_break_gxi32` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227 on all four; duplicates of the standard lead_name, job_title, phone and email_id |
-| `custom_primary_phone` | Phone | Data |  | 0/227 (0%) |  | 0 (0 by people) | 4 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227 on all four; duplicates of the standard lead_name, job_title, phone and email_id |
-| `custom_email_address` | Email Address | Data |  | 0/227 (0%) |  | 0 (0 by people) | 2 code | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/227 on all four; duplicates of the standard lead_name, job_title, phone and email_id |
-| `custom_section_break_qnpv9` |  | Section Break |  | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: every field under it is removed (1) |
-| `custom_custom_table` | Custom Table | Table |  | 0/227 (0%) |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 'Custom Table' (Project Stakeholder), 0/227 |
+| `custom_primary_contact` | Primary Contact | Section Break | hidden | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: every field under it is removed (4) |
+| `custom_full_name` | Full Name | Data |  | 0/227 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227 on all four; duplicates of the standard lead_name, job_title, phone and email_id |
+| `custom_primary_job_title` | Job Title | Data |  | 0/227 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227 on all four; duplicates of the standard lead_name, job_title, phone and email_id |
+| `custom_column_break_gxi32` |  | Column Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227 on all four; duplicates of the standard lead_name, job_title, phone and email_id |
+| `custom_primary_phone` | Phone | Data |  | 0/227 (0%) |  | 0 (0 by people) | 4 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227 on all four; duplicates of the standard lead_name, job_title, phone and email_id |
+| `custom_email_address` | Email Address | Data |  | 0/227 (0%) |  | 0 (0 by people) | 2 code | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/227 on all four; duplicates of the standard lead_name, job_title, phone and email_id |
+| `custom_section_break_qnpv9` |  | Section Break |  | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: every field under it is removed (1) |
+| `custom_custom_table` | Custom Table | Table |  | 0/227 (0%) |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 'Custom Table' (Project Stakeholder), 0/227 |
 | `custom_comments` | Comments | Tab Break |  | - |  |  | 1 code | **Keep** | holds 1 custom field(s) |
 | `custom_comments_field` | Comments App | HTML |  | - |  |  | 10 code | **Keep** | rendered by code (10 files) |
 
@@ -1336,7 +1336,7 @@ Lead is the least-used of the party doctypes (227 rows, 11 Version rows in 180 d
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
 | `purchase_links` | Buy | HTML | read-only, list, not in fixtures | - |  |  | 1 code | **Keep** | rendered by code (1 files) |
-| `custom_item_status` | Item Status | Select |  | 0/700 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/700, no live code; values: (empty) 700 |
+| `custom_item_status` | Item Status | Select |  | 0/700 (0%) |  | 0 (0 by people) | setup/patch only | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/700, no live code; values: (empty) 700 |
 | `custom_budget_category` | Budget Category | Link |  | 0/700 (0%) |  | 0 (0 by people) | 1 code | **Keep** | code reads/writes it (1 files); no row holds a value yet |
 
 ### Purchase Receipt (184 rows on prod)
@@ -1520,7 +1520,7 @@ Lead is the least-used of the party doctypes (227 rows, 11 Version rows in 180 d
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `custom_required_by` | Required By | Date |  | 0/51 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: 0/51, no code |
+| `custom_required_by` | Required By | Date |  | 0/51 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: 0/51, no code |
 
 ### Timesheet
 
@@ -1545,7 +1545,7 @@ Lead is the least-used of the party doctypes (227 rows, 11 Version rows in 180 d
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `custom_start_date` | Start Date | Date | hidden | 14/1970 (0.7%) | 2026-10-21 | 0 (0 by people) | none | **Hide** | re-graded (Nik, 2026-11-08): 14/1970 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden, 14/1970, no code |
+| `custom_start_date` | Start Date | Date | hidden | 14/1970 (0.7%) | 2026-10-21 | 0 (0 by people) | none | **Hide** | re-graded (the operations manager, 2026-11-08): 14/1970 rows hold a value, so the field leaves the form and the column and data stay. Was Remove: hidden, 14/1970, no code |
 | `custom_repeat` | Repeat | Select |  | 0/1970 (0%) |  | 0 (0 by people) | 5 code | **Keep** | code reads/writes it (5 files); no row holds a value yet; values: (empty) 1970 |
 | `custom_checklist` | Checklist | Table |  | 0/1970 (0%) |  |  | 3 code | **Keep** | code reads/writes it (3 files); no row holds a value yet |
 | `custom_triage_batch` | Closed by Backlog Triage | Data | hidden, read-only | 941/1970 (48%) | 2026-11-04 | 0 (0 by people) | 1 code | **Keep** | code reads/writes it (1 files) |
@@ -1557,7 +1557,7 @@ Lead is the least-used of the party doctypes (227 rows, 11 Version rows in 180 d
 
 | Field | Label | Type | Flags | Filled / rows | Last value edit | Versions 180d | Read by | Recommendation | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| `crm_campaign` | Messaging CRM Campagin | Link | not in fixtures | 0 rows |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: frappe CRM leftover, 0 rows |
+| `crm_campaign` | Messaging CRM Campagin | Link | not in fixtures | 0 rows |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: frappe CRM leftover, 0 rows |
 
 ### User (48 rows on prod)
 
@@ -1568,8 +1568,8 @@ Lead is the least-used of the party doctypes (227 rows, 11 Version rows in 180 d
 | `assistant_enabled` | Enable Assistant Access | Check | not in fixtures | 44/48 (92%) | 2026-11-06 | 5 (5 by people) | setup/patch only | **Leave (FAC)** | Frappe Assistant Core's field; hooks.py reads it |
 | `cover_image` | Cover Image | Attach Image | not in fixtures | 0/48 (0%) |  | 0 (0 by people) | 4 code | **Leave (other app)** | the training player reads it |
 | `custom_dock_profile` | Dock Profile | Select |  | 3/48 (6%) | 2026-10-29 | 4 (4 by people) | setup/patch only | **Keep** | 3/48; setup/dock_profiles.py and hooks.py apply it to the Desk dock; values: (empty) 45, CEO 1, Management 1, Purchasing 1 |
-| `twitter` | Twitter ID | Data | not in fixtures | 0/48 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: orphans from an uninstalled app, 0/48 |
-| `work_environment` | Work Environment | Section Break | not in fixtures | - |  |  | none | **Hide** | hidden, not removed (Nik, 2026-11-08). Was Remove: orphans from an uninstalled app, 0/48 |
+| `twitter` | Twitter ID | Data | not in fixtures | 0/48 (0%) |  | 0 (0 by people) | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: orphans from an uninstalled app, 0/48 |
+| `work_environment` | Work Environment | Section Break | not in fixtures | - |  |  | none | **Hide** | hidden, not removed (the operations manager, 2026-11-08). Was Remove: orphans from an uninstalled app, 0/48 |
 
 ### Vehicle Log
 
@@ -1693,9 +1693,9 @@ the Desk by a Sapphire user, not by a migration: the 2026-03 "rounded total" pas
 and purchase documents (`rounded_total`, `base_rounded_total`, `in_words` hidden/print_hide,
 `disable_rounded_total` default) and the barcode pass (`scan_barcode`, item `barcode`,
 `from_warehouse`/`target_warehouse` hidden), plus Item `custom_sku` and `item_group` in_list_view
-(a Sapphire user), Item `item_code` reqd/hidden and `naming_series` hidden, Address `country` reqd 0 (Nik,
+(a Sapphire user), Item `item_code` reqd/hidden and `naming_series` hidden, Address `country` reqd 0 (the operations manager,
 2026-08-25), Quotation `quotation_to` link_filters and Warehouse `allow_rename`. None of these are in
-the repo, so a fresh install would not reproduce the Desk Nik sees; they belong in
+the repo, so a fresh install would not reproduce the Desk the operations manager sees; they belong in
 `fixtures/property_setter.json` (a fixture-only PR, no patch). The other 65 are owned by Administrator:
 the per-doctype `naming_series` options that ERPNext's setup writes, Customer/Supplier/Employee
 `naming_series` reqd/hidden, Asset `purchase_date`/`available_for_use_date` mandatory_depends_on, and
@@ -1900,7 +1900,7 @@ database; nothing is deleted.
 
 ### Order of PRs
 
-1. **Hide the six Rank fields and take out the Closed Won rank gate** (Nik's example): `hidden: 1` on
+1. **Hide the six Rank fields and take out the Closed Won rank gate** (the operations manager's example): `hidden: 1` on
    the six fixture records; delete `validate_ranks_on_won` and its hook, the migrated client-script
    rank functions, the form-kit Closed Won rank step and board panel entries, the `direct_mappings`
    copy and the four tests. MINOR bump: a behavior (the gate) goes away.

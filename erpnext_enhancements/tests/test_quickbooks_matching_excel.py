@@ -1,6 +1,6 @@
 """Bench-free tests for the Record Matching page's Excel round trip (``core/matching_excel.py``).
 
-Nik wanted the matching screens in Excel so Mae can work on them there, and her work brought
+Noah wanted the matching screens in Excel so Mae can work on them there, and her work brought
 back into ERPNext. What is worth guarding is everything that could quietly do the wrong thing
 on the way back in:
 
@@ -153,7 +153,7 @@ def _workbook(matching_excel, masters=(), txns=()):
 	)
 	meta = {
 		"exported_on": "2026-10-22 09:00",
-		"exported_by": "nik@example.com",
+		"exported_by": "noah@example.com",
 		"filter": "Needs decision",
 		"counts": {"Vendors": len(masters)},
 	}
@@ -594,7 +594,7 @@ def test_note_already_saved_matches_only_the_imports_own_marker_for_that_exact_n
 
 
 def test_two_rows_linking_one_record_both_apply_with_a_warning():
-	"""Nik, 2026-10-22: QBO duplicates are common; warn, still apply."""
+	"""Noah, 2026-10-22: QBO duplicates are common; warn, still apply."""
 	matching_excel, _ = _excel()
 	rows = [
 		_parsed(matching_excel, row_number=2, decision="Link"),
@@ -632,7 +632,7 @@ class Ledger:
 
 def _wire(monkeypatch, matching_excel, frappe, ledger):
 	cache = {}
-	monkeypatch.setattr(frappe, "session", types.SimpleNamespace(user="nik@example.com"), raising=False)
+	monkeypatch.setattr(frappe, "session", types.SimpleNamespace(user="noah@example.com"), raising=False)
 	monkeypatch.setattr(
 		frappe,
 		"cache",
@@ -926,7 +926,7 @@ class SiteCache:
 def _site(monkeypatch, matching_excel, frappe, ledger, persistent):
 	_wire(monkeypatch, matching_excel, frappe, ledger)
 	cache = SiteCache(persistent)
-	cache.set_value("bootinfo:nik@example.com", {"anything": 1})
+	cache.set_value("bootinfo:noah@example.com", {"anything": 1})
 	monkeypatch.setattr(frappe, "cache", cache, raising=False)
 	return cache
 
@@ -957,8 +957,8 @@ def test_hooks_keep_the_plan_and_the_export_job_out_of_clear_caches_reach():
 	matching_excel, _ = _excel()
 	patterns = _persistent_cache_keys()
 	for key in (
-		matching_excel._plan_key("nik@example.com", "ab12cd34-0123456789abcdef01234567"),
-		matching_excel._job_key("nik@example.com", "0123456789abcdef"),
+		matching_excel._plan_key("noah@example.com", "ab12cd34-0123456789abcdef01234567"),
+		matching_excel._job_key("noah@example.com", "0123456789abcdef"),
 	):
 		assert any(fnmatch.fnmatchcase(key, pattern + "*") for pattern in patterns), key
 	assert all(pattern.startswith("qbo_matching_") for pattern in patterns), "spare only this feature's keys"
@@ -976,7 +976,7 @@ def test_a_merge_that_clears_the_site_cache_mid_run_no_longer_expires_the_previe
 	preview = matching_excel.preview("FILE-1")
 	first = matching_excel.apply(preview["token"], [0], file_name="FILE-1")
 	assert first[0]["ok"] and "Merged the import's copy" in first[0]["message"]
-	assert "bootinfo:nik@example.com" not in cache.store, "the merge really did clear the site cache"
+	assert "bootinfo:noah@example.com" not in cache.store, "the merge really did clear the site cache"
 	rest = matching_excel.apply(preview["token"], [1, 2], file_name="FILE-1")
 	assert [r["ok"] for r in rest] == [True, True]
 	assert [call[0] for call in ledger.calls] == ["decide", "confirm", "sync"]
@@ -1012,7 +1012,7 @@ def test_a_flushed_cache_is_rebuilt_from_the_uploaded_file(monkeypatch):
 	second = matching_excel.apply(preview["token"], [1], file_name="FILE-1")
 	assert second[0]["ok"] and ("confirm", "57") in ledger.calls
 	assert reads == ["FILE-1", "FILE-1"], "read again once, for the flushed plan"
-	assert cache.get_value(matching_excel._plan_key("nik@example.com", preview["token"])), "and cached again"
+	assert cache.get_value(matching_excel._plan_key("noah@example.com", preview["token"])), "and cached again"
 	third = matching_excel.apply(preview["token"], [2], file_name="FILE-1")
 	assert third[0]["ok"] and len(reads) == 2, "the next batch found it in the cache"
 	# A rebuilt plan still re-checks each row: rows that already ran report "already done".
@@ -1237,8 +1237,8 @@ def test_run_export_saves_a_private_file_and_reports_failure_without_raising(mon
 		frappe, "log_error", lambda **kwargs: saved.setdefault("logged", kwargs), raising=False
 	)
 	monkeypatch.setattr(matching_excel, "ensure_folder", lambda: matching_excel.FILE_FOLDER)
-	matching_excel.run_export("t1", "nik@example.com", status="All")
-	state = cache[matching_excel._job_key("nik@example.com", "t1")]
+	matching_excel.run_export("t1", "noah@example.com", status="All")
+	state = cache[matching_excel._job_key("noah@example.com", "t1")]
 	assert state["status"] == "done" and state["file_url"] == "/private/files/x.xlsx"
 	assert saved["is_private"] == 1 and saved["file_name"].endswith(".xlsx")
 	assert saved["tagged"] == [{"folder": matching_excel.FILE_FOLDER, "attached_to_field": matching_excel.FILE_TAG}]
@@ -1248,8 +1248,8 @@ def test_run_export_saves_a_private_file_and_reports_failure_without_raising(mon
 		raise Exception("<b>query</b> timed out")
 
 	monkeypatch.setattr(matching_excel, "collect_export", boom)
-	matching_excel.run_export("t2", "nik@example.com")
-	assert cache[matching_excel._job_key("nik@example.com", "t2")] == {
+	matching_excel.run_export("t2", "noah@example.com")
+	assert cache[matching_excel._job_key("noah@example.com", "t2")] == {
 		"status": "failed",
 		"error": "query timed out",
 	}
@@ -1263,7 +1263,7 @@ def test_export_status_is_keyed_on_the_caller(monkeypatch):
 		"status": "done",
 		"file_url": "/private/files/lena.xlsx",
 	}
-	assert matching_excel.export_status("t1") == {"status": "unknown"}, "Nik cannot read Lena's export"
+	assert matching_excel.export_status("t1") == {"status": "unknown"}, "Noah cannot read Lena's export"
 
 
 def test_a_job_killed_mid_export_reads_as_lost_not_running(monkeypatch):
@@ -1271,7 +1271,7 @@ def test_a_job_killed_mid_export_reads_as_lost_not_running(monkeypatch):
 	matching_excel, frappe = _excel()
 	cache = _wire(monkeypatch, matching_excel, frappe, Ledger())
 	monkeypatch.setattr(matching_excel.time, "time", lambda: 10_000.0)
-	key = matching_excel._job_key("nik@example.com", "t1")
+	key = matching_excel._job_key("noah@example.com", "t1")
 	cache[key] = {"status": "running", "started": 10_000.0 - 60}
 	assert matching_excel.export_status("t1")["status"] == "running"
 	cache[key] = {"status": "running", "started": 10_000.0 - matching_excel.EXPORT_TIMEOUT - 120}
@@ -1479,7 +1479,7 @@ class _StoredFile:
 
 	def __init__(self, name, **fields):
 		self.name = name
-		self.owner = "nik@example.com"
+		self.owner = "noah@example.com"
 		self.is_private = 1
 		self.attached_to_doctype = None
 		self.attached_to_name = None
@@ -1558,7 +1558,7 @@ def test_run_export_tags_the_file_it_makes(monkeypatch):
 		return made[-1]
 
 	monkeypatch.setattr(frappe, "get_doc", get_doc, raising=False)
-	matching_excel.run_export("t9", "nik@example.com")
+	matching_excel.run_export("t9", "noah@example.com")
 	assert made[0].attached_to_field == matching_excel.FILE_TAG
 	assert made[0].folder == matching_excel.FILE_FOLDER
 

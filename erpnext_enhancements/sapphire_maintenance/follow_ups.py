@@ -5,7 +5,7 @@
 
 D3 of Phase D (TASK-2026-02488). The AP/AR lead, 2026-10-12: "say a technician talked to someone and told them
 you need a new manifold, and then he adds it to the form with a follow up and then I can get
-it over to the account executive and follow it through until the new part is installed and invoiced." Nik's
+it over to the account executive and follow it through until the new part is installed and invoiced." The operations manager's
 call: a follow-up list that can make an Opportunity.
 
 * **On the visit.** ``follow_ups`` (Sapphire Visit Follow-Up rows): what is needed, an

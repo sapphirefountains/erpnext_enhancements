@@ -717,7 +717,7 @@ class TestAccountPage(unittest.TestCase):
 		self.assertEqual(doctypes, {"Sales Invoice", "Sales Order", "Sapphire Maintenance Record"})
 
 	def test_no_project_is_shown(self):
-		# Nik, 2026-12-01: projects stay off My account for now.
+		# Noah, 2026-12-01: projects stay off My account for now.
 		source = _read("portals/customer.py") + _read("www/my-account.html")
 		self.assertNotIn('"Project"', source)
 		customer.account_context("buyer@example.com")

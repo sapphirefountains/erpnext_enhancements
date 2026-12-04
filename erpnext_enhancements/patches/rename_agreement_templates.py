@@ -1,6 +1,6 @@
 """Design Agreement, Events Agreement; hide the Employee-Contractor Agreement and the NDA (v1.783.0).
 
-Nikolas, 2026-11-03: "Change Architect Agreement to Design Agreement. Rental Agreement change to
+The operations manager, 2026-11-03: "Change Architect Agreement to Design Agreement. Rental Agreement change to
 Events Agreement. For now hide Employee Contractor Agreement and Mutual Non-disclosure
 agreements."
 

@@ -10,14 +10,14 @@
    the trip form hides its Create buttons (travel_management.expense_claims_available)
    and nothing ever stamps a row as claimed. `unclaimed_amount` is therefore
    everything the trip says the company owes this person, hence "To reimburse". How
-   that is paid is Nik's call (2026-09-28): the traveler attaches each itemized
+   that is paid is the operations manager's call (2026-09-28): the traveler attaches each itemized
    receipt to its cost row's Receipt, and accounting reimburses from the trip. Until
    v1.552.1 this email told travelers to use a Create button none of them could see.
 
    Only a cost they paid themselves takes a receipt (`receipts_due`:
    reminders._unclaimed_costs found one). Per diem and mileage take none, and have no
    Receipt field to put one in, so someone owed only those is told so, and that they
-   need none (Nik, 2026-09-28: "Meal receipts shouldn't be required if paid by per
+   need none (the operations manager, 2026-09-28: "Meal receipts shouldn't be required if paid by per
    diem"). Until v1.556.2 every recipient was asked for receipts, and a traveler owed
    only per diem went looking for meal receipts.
 

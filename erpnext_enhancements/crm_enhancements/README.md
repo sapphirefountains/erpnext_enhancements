@@ -13,11 +13,11 @@ Customizes the **Opportunity** doctype (Opportunity→Project conversion + tag s
 | `doctype/accounts_lead`, `accounts_opportunity`, `accounts_project`, `lead_source`, `opportunity_contributor`, `value_stream`, `value_streams` | CRM child tables / masters ported from DB-only custom DocTypes (v0.7.0) so fresh installs can import the Custom Field fixtures that reference them | stub controllers | synced on migrate |
 | `doctype/sales_activity_settings/…py` | Single: global `inactivity_threshold` (days) — fallback reminder window for `script_migrations.customer.customer_inactivity_reminder` (ported v0.8.0); and `stage_probabilities`, the forecast probability per Opportunity stage (form kit P5.5, v1.627.0) | `SalesActivitySettings.validate`: one row per stage, 0–100 | synced on migrate |
 | `doctype/opportunity_stage_probability/…py` | Child table of Sales Activity Settings: a stage and its default probability (v1.627.0) | `OpportunityStageProbability` (pass) | synced on migrate |
-| `project_copy.py` | What a new Project copies from its Opportunity beyond the hand-off mapping (v1.633.0, Nik's field review): Primary Address (the job site), Billing Address (ERPNext's `customer_address`, relabeled) to `custom_billing_address`, and the budget fields. Never overwrites, never copies a blank | `SITE_AND_BUDGET`, `copy_site_and_budget` | called by `api.create_project_from_opportunity_background` and `opportunity_enhancements.make_project` |
+| `project_copy.py` | What a new Project copies from its Opportunity beyond the hand-off mapping (v1.633.0, the operations manager's field review): Primary Address (the job site), Billing Address (ERPNext's `customer_address`, relabeled) to `custom_billing_address`, and the budget fields. Never overwrites, never copies a blank | `SITE_AND_BUDGET`, `copy_site_and_budget` | called by `api.create_project_from_opportunity_background` and `opportunity_enhancements.make_project` |
 | `opportunity_probability.py` | Form kit P5.5 (v1.627.0): a deal entering a stage takes that stage's default probability unless it was set by hand; typing a probability ticks *Probability Set by Hand* (`custom_probability_by_hand`, created in code); unticking returns to the default. On Hold has no default (out of the forecast) | `apply_stage_probability` | `doc_events` Opportunity `validate` |
-| `party_link_cleanup.py` | **One-off** (v1.575.0): removes the Contact/Address links the directory's old Link Existing fanned out, as reviewed on prod on 2026-10-06 (`WRONG_LINKS`), plus the test/placeholder links on Nikolas Bradshaw's own staff contact. Dry run by default; removes a link only from the row the review saw (matched by value and audited row name), and any record that no longer matches the review stops the whole run before the first save; prints what only the office can decide (`FOR_THE_OFFICE`), to act on only after the cleanup has been applied. Rehearse on the mirror: `bench --site erp.local execute erpnext_enhancements.crm_enhancements.party_link_cleanup.run` | `run` | `bench execute` only |
+| `party_link_cleanup.py` | **One-off** (v1.575.0): removes the Contact/Address links the directory's old Link Existing fanned out, as reviewed on prod on 2026-10-06 (`WRONG_LINKS`), plus the test/placeholder links on the operations manager's own staff contact. Dry run by default; removes a link only from the row the review saw (matched by value and audited row name), and any record that no longer matches the review stops the whole run before the first save; prints what only the office can decide (`FOR_THE_OFFICE`), to act on only after the cleanup has been applied. Rehearse on the mirror: `bench --site erp.local execute erpnext_enhancements.crm_enhancements.party_link_cleanup.run` | `run` | `bench execute` only |
 | `party_mirrors.py` | Form kit P3.2 (v1.669.0): keeps Opportunity's hidden `contact_person` (what ERPNext's *Create > Quotation* and the Prospect row copy) equal to the visible Primary Contact. A new record takes the visible field, or copies a hidden-only value up. On a saved record the field changed in the save wins (an emptied Primary Contact empties both, though ERPNext's `map_fields` usually refills it from a Customer's own Primary Contact first) and a hidden field changed by code to a value is copied up; **a save that changes neither leaves the pair as it is**, so rows waiting for the approved fix are not rewritten by routine saves. Changing Contact Person also refreshes `contact_display` / `contact_mobile` / `contact_email` from the new Contact (v16 fetched the email from the old one in `_validate_links`), or empties them. Copies only to a Contact that exists; skips fields the meta lacks; never raises (traceback to the Error Log against the record). Not the address pair: `customer_address` is the Billing Address since v1.633.0, a different fact from the job site. Which pairs: the Party block's `mirrors` in `form_kit/blocks.py` | `decide`, `plan_stored`, `keep_in_step` | `keep_in_step` → `Opportunity` `before_save`, first, ahead of `sync_contact.refresh_primary_contact_copies`; `report/party_mirror_preview/` |
-| `report/party_mirror_preview/` | **Party Mirror Preview** (v1.669.0): the dry run for the rows saved before the rule, or written past `save()`: each Opportunity whose two contact fields disagree, both values, and what `plan_stored` would make them. Writes nothing and has no apply button; compares in Python, because MariaDB's PAD SPACE makes a SQL `<>` blind to a trailing space. On 2026-10-14 production had 9 pairs set to different contacts, 20 with only the hidden one set and 11 with only the visible one. **The fix waits for Nik's approval of this list**, then ships as a patch running the same rule | `execute`, `collect` | System Manager, Sales Manager |
+| `report/party_mirror_preview/` | **Party Mirror Preview** (v1.669.0): the dry run for the rows saved before the rule, or written past `save()`: each Opportunity whose two contact fields disagree, both values, and what `plan_stored` would make them. Writes nothing and has no apply button; compares in Python, because MariaDB's PAD SPACE makes a SQL `<>` blind to a trailing space. On 2026-10-14 production had 9 pairs set to different contacts, 20 with only the hidden one set and 11 with only the visible one. **The fix waits for the operations manager's approval of this list**, then ships as a patch running the same rule | `execute`, `collect` | System Manager, Sales Manager |
 | `party_naming_rules.py` | What a party-linked record should be called — Project, Opportunity, Address. **No Frappe, no I/O**; unit-tested in CI against verbatim production records. Opportunity is judged on its Opportunity Name (`custom_opportunity_name`, the form's title), never on ERPNext's auto-filled `title` | `check`, `audit`, `in_scope`, `party_names`, `party_matches`, `matches_any`, `separator_form`, `collision_groups`, `summarise` | none — advisory, no validate hook |
 | `party_naming.py` | The reads behind it, plus the whitelisted entry point the three forms call | `read_rows`, `attach_customer_labels`, `attach_address_parties`, `audit_doctype`, `check_record` (whitelisted) | `public/js/party_naming_advisor.js` on all three forms; `report/party_naming_audit/`; `assistant_tools/party_naming_check.py`; `project_naming_compliance_pct` (Operations) and `opportunity_naming_compliance_pct` / `address_naming_compliance_pct` (Sales) on the nightly snapshot |
 | `lead_triage.py` | Inbound Lead ownership and the speed-to-lead SLA (v1.502.0, TASK-2026-01473): named owner or `Sales Team` rotation, a working-time first-response deadline, a ToDo, remind-then-escalate once each, and the one "has this Lead been answered" rule the Speed-to-Lead widget shares. See [`docs/lead-triage-runbook.md`](../../docs/lead-triage-runbook.md) | `prepare_inbound_lead` / `assign_inbound_lead` (called by `web_lead.py`), `stamp_first_response`, `sweep_first_response_sla`, `backfill_first_responses`, `RESPONSE_EXISTS_SQL` | `Communication` `on_update`; `scheduler_events.cron` `*/10`; `after_migrate` |
@@ -98,7 +98,7 @@ job, into a linked **Customer → Address → Contact → Lead → Opportunity**
 | `invites.py` | the desk "Send Intake Link" flow and token attribution |
 | `api.py` | desk triage RPC (retry, confirm match, mark spam, not spam) |
 
-**A public-form match waits for staff (v1.833.0, Nik's decision of 2026-11-19).** When a request
+**A public-form match waits for staff (v1.833.0, the operations manager's decision of 2026-11-19).** When a request
 from the public form matches an existing Customer, Contact or Lead, the conversion records the match
 as a suggestion in `match_candidates` (`held_for_confirmation: 1`), parks the request in Duplicate
 Review and creates, attaches and writes nothing. **Confirm Match** on the request
@@ -298,7 +298,7 @@ under Guided Entry.
   Each deal carries its value streams (one bound query on the `Value Stream` child table per 500
   names) and its stage completeness (`form_kit.completeness.completeness_for`, the P4.6 meter).
 - **Stages** are the Sales Pipeline page's own (`sales_pipeline._stage_columns`: the live status
-  options). Since v1.688.0 the columns run: the open stages, **Closed Won, On Hold, Lost** (Nik,
+  options). Since v1.688.0 the columns run: the open stages, **Closed Won, On Hold, Lost** (the operations manager,
   2026-10-14: "I don't see a Closed Won column or Lost column. Put Lost last and On Hold second to
   last"). An open status the options no longer list gets a column of its own after the open
   stages, so no deal falls out of the totals. Closed Won and Lost are also drop targets along the
@@ -310,7 +310,7 @@ under Guided Entry.
   forecast, table, timeline, attention count, selection or bulk action ever includes them. A
   closed card shows "Won <date>" or "Lost <date>" in place of its age and expected close, opens
   in the side panel on a click, and has no Move and no drag; its stage is changed from the panel.
-- **Layout** (v1.688.0, Nik: "Make the Kanban columns uniform width, and scroll horizontally if
+- **Layout** (v1.688.0, the operations manager: "Make the Kanban columns uniform width, and scroll horizontally if
   not all columns fit on the page"). Every column is the same width (`--ob-col-min`, 280px, and an
   equal share of what is left); a folded On Hold no longer takes a narrow one. On a wide screen the
   board sits in a box the height of the screen under the sticky page head (`set_fit` measures the
@@ -331,7 +331,7 @@ under Guided Entry.
 - **Rows by value stream** (P6.2): Design, Build, Service, Events, Products, Delivery, then any
   other stream, then "No value stream". A deal with several streams is in each of its rows,
   marked "Also in ...". Each row's total counts it in full; the column heads and the overall
-  total count it once (Nik, 2026-10-13), so they match the plain board's.
+  total count it once (the operations manager, 2026-10-13), so they match the plain board's.
 - **Forecast strip** (P6.5): per stage, the deals, their value, and their value weighted by each
   deal's own `probability` (P5.5's stage default or Sales' override); On Hold is left out of the
   weighted figure ("Not forecast"). Then the deals expected to close this month and next, by
@@ -394,7 +394,7 @@ group by substr(expected_closing, 1, 7)
 
 Form kit P6.3, P6.4 and P6.8. The side panel (P6.6), quick add and bulk (P6.7) are part C, below.
 Out of scope still: retiring the stock Kanban's patches and the list's redirect (P6.10, waiting on
-Nik's sign-off on the board).
+the operations manager's sign-off on the board).
 
 - **Three views and a list under one filter bar** (P6.3). The views are the board, a sortable table,
   and a timeline of expected close dates by month (past months marked; deals with no date last).
@@ -760,7 +760,7 @@ field would quietly match nothing.
 
 ## Historical opportunities (`historical.py`, v1.629.0)
 
-Decided by Nik on 2026-10-13 (TASK-2026-00917, WI-024): most of the "Closed Won but no
+Decided by the operations manager on 2026-10-13 (TASK-2026-00917, WI-024): most of the "Closed Won but no
 linked Project" backlog is Zoho history, imported 2025-07-14 and delivered before ERPNext
 existed. Those deals no longer raise hand-off warnings and no longer count in the KPIs.
 

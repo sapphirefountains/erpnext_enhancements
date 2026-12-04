@@ -54,7 +54,7 @@ MODULE = "erpnext_enhancements.crm_enhancements.page.opportunity_board.opportuni
 TODAY = "2026-10-13"
 THRESHOLDS = {"amber": 7, "red": 14}
 
-# v1.688.0: the order get_board sends (Nik, 2026-10-14: "Put Lost last and On Hold second to last").
+# v1.688.0: the order get_board sends (Noah, 2026-10-14: "Put Lost last and On Hold second to last").
 STAGES = [
 	{"label": "Qualification", "kind": "open"},
 	{"label": "Needs Analysis", "kind": "open"},
@@ -342,7 +342,7 @@ class TestTheBoardUnderNode(unittest.TestCase):
 				("negotiation-review", "open"),
 				# An open status the options no longer list gets its own column, after the open stages.
 				("replied", "other"),
-				# v1.688.0, Nik: "Put Lost last and On Hold second to last."
+				# v1.688.0, Noah: "Put Lost last and On Hold second to last."
 				("closed-won", "close"),
 				("on-hold", "parked"),
 				("lost", "close"),
@@ -947,7 +947,7 @@ def _install_frappe_stub():
 	utils.now_datetime = lambda: datetime.datetime(2026, 10, 13, 12, 0, 0)
 	utils.escape_html = lambda s: str(s)
 	utils.formatdate = lambda value: str(getdate(value))
-	utils.get_fullname = lambda user: {"nik@example.com": "Nik Bradshaw"}.get(user, user)
+	utils.get_fullname = lambda user: {"noah@example.com": "Noah Brandt"}.get(user, user)
 	frappe.utils = utils
 	sys.modules["frappe"] = frappe
 	sys.modules["frappe.utils"] = utils
@@ -1017,7 +1017,7 @@ def _record(name, **values):
 		"probability": 10,
 		"expected_closing": datetime.date(2026, 10, 30),
 		"custom_stage_changed_on": datetime.datetime(2026, 10, 1, 8, 0),
-		"opportunity_owner": "nik@example.com",
+		"opportunity_owner": "noah@example.com",
 		"custom_snoozed_until": None,
 		"custom_snooze_reason": None,
 	}
@@ -1172,8 +1172,8 @@ class TestTheEndpoint(unittest.TestCase):
 				"streams": ["Design", "Build"],
 				"completeness": {"stage": "Qualification", "done": 3, "total": 6, "missing": []},
 				# Part B: the owner filter and table, and the snooze.
-				"owner": "nik@example.com",
-				"owner_name": "Nik Bradshaw",
+				"owner": "noah@example.com",
+				"owner_name": "Noah Brandt",
 				"snoozed_until": None,
 				"snooze_reason": "",
 			},
@@ -1453,7 +1453,7 @@ class TestThePage(unittest.TestCase):
 
 
 class TestTheColumnsLayout(unittest.TestCase):
-	"""v1.688.0. Nik, 2026-10-14: "Make the Kanban columns uniform width, and scroll horizontally if
+	"""v1.688.0. Noah, 2026-10-14: "Make the Kanban columns uniform width, and scroll horizontally if
 	not all columns fit on the page", and the page ran as long as its longest column (3,989px)."""
 
 	def test_every_column_is_the_same_width(self):

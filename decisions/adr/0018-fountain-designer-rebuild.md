@@ -12,7 +12,7 @@ Segment, Pump, Electrical Load, Equipment, Calc Result and Water Venue Fixture),
 **Water Engineering Wizard** page, print formats, a submittal packet and three AI tools.
 
 It was barely used. On 2026-11-01 production held one design record (WFD-2026-209315), created by
-Nikolas; the design team never adopted the form. The engine was the trustworthy part, and the flow
+the operations manager; the design team never adopted the form. The engine was the trustworthy part, and the flow
 was the part nobody used. The nine child tables were the wrong shape for what a design is: a
 network of features, basins, pipes and pumps whose sections are either worked out or the
 designer's own, which rows in nine flat tables could not say. The Digital Rain Curtain app and
@@ -27,7 +27,7 @@ engine (chosen).
 
 ## Decision
 
-Nikolas decided on 2026-11-01 (the vault's `decisions/2026-11-01-fountain-designer-rebuild.md` is the
+The operations manager decided on 2026-11-01 (the vault's `decisions/2026-11-01-fountain-designer-rebuild.md` is the
 full list):
 
 1. **Two modes.** Quick, for sales: a kit, a few inputs, an auto-sized system and a budget. Full, for
@@ -41,7 +41,7 @@ full list):
 3. **All venues stay in scope:** decorative fountains, interactive and show features, regulated pools
    and spas (the Fika path), rentals, ponds and aeration.
 4. **Catalogs from both sources:** digitized public manufacturer data, cited per row and seeded only
-   once approved (Nikolas approved all 380 cited rows), and the designers' own entries.
+   once approved (the operations manager approved all 380 cited rows), and the designers' own entries.
 5. **Python in ERPNext is the canonical engine.** Aquafect becomes the simulator and renderer that
    reads the design JSON.
 6. **Physics governs:** Darcy-Weisbach with Darby 3-K fittings is the governing loss, with the

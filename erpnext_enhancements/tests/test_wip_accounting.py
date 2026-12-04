@@ -525,7 +525,7 @@ class TestCostWall(unittest.TestCase):
 		self.assertEqual(enabled.get("default"), "0")
 
 	def test_revenue_roles_are_the_kpi_rule(self):
-		# Earned revenue and margin follow Nik's revenue rule (2026-11-19 and 11-27), not the cost wall.
+		# Earned revenue and margin follow Noah's revenue rule (2026-11-19 and 11-27), not the cost wall.
 		self.assertEqual(set(wm.REPORT_ROLES), set(money.REVENUE_ROLES))
 		self.assertEqual(set(wm.ENTRY_ROLES), set(money.REVENUE_ROLES))
 

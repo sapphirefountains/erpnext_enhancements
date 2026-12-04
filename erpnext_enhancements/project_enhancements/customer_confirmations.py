@@ -4,7 +4,7 @@
 """Telling the customer the date we are coming (Project Planner Phase 5, P5.4): both planners.
 
 When a customer-facing date is set or changes, the customer gets one email saying when the crew
-will be there. It covers both planners (Nik, 2026-10-09: "that should apply to the maintenance
+will be there. It covers both planners (the operations manager, 2026-10-09: "that should apply to the maintenance
 planner and this planner"):
 
 * a **project Task** marked *Customer-facing visit* (``Task.custom_customer_visit``) whose start
@@ -16,13 +16,13 @@ planner and this planner"):
   firm: not a pencil (``tentative``, v1.601.0). Firming a pencilled visit up tells the customer.
   A Maintenance Planner draft (v1.601.0) never reaches here either: only Publish saves the visit.
 
-**Behind a switch that stays off** (Nik: "Set a toggle for that feature, so we can fully flesh it
+**Behind a switch that stays off** (the operations manager: "Set a toggle for that feature, so we can fully flesh it
 out before we send our first email"). Project Planner Settings ``customer_date_confirmations``
 defaults to 0, and while it is 0 nothing is queued and nothing is sent. :func:`preview` works
 either way and never sends: it renders exactly what would go out, and to whom.
 
 **The words live in the Desk**, in the Email Template "Planner Date Confirmation" (seeded once,
-insert-only, by ``patches/seed_planner_date_confirmation_template.py``), so Nik designs the
+insert-only, by ``patches/seed_planner_date_confirmation_template.py``), so the operations manager designs the
 message without a release. Its subject and body are Jinja with these variables: ``customer``,
 ``contact_name``, ``site``, ``site_address``, ``date``, ``date_iso``, ``arrival_window``,
 ``arrival_start``, ``arrival_end`` (blank unless the task has a time slot), ``crew`` (first names),

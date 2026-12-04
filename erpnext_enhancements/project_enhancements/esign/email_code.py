@@ -3,7 +3,7 @@
 
 """The emailed one-time code that opens signing on ``/contract-sign``.
 
-Nik, 2026-11-19: "Emailed code. When they start signing, email a short code to the
+The operations manager, 2026-11-19: "Emailed code. When they start signing, email a short code to the
 address on file and ask them to type it." The endpoints that send and check it are in
 :mod:`.portal`; this module is the code itself and the limits around it:
 

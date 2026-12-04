@@ -1,12 +1,12 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The weekly schedule summary (P9 of the planner UX redesign; Nik's D3 and D16, 2026-10-21).
+"""The weekly schedule summary (P9 of the planner UX redesign; the operations manager's D3 and D16, 2026-10-21).
 
 One page for the CEO and the approvers: **what is on next week, by job and by person; what moved in the
 last seven days; and what needs a manager.** It is printable from the Overview tab (More > Print >
 Weekly summary, ``api/planner_overview.weekly_summary_html``) and, behind a Settings switch that is
-**OFF until Nik turns it on** (``Project Planner Settings.weekly_summary_email``), emailed to the
+**OFF until the operations manager turns it on** (``Project Planner Settings.weekly_summary_email``), emailed to the
 managers named under *Send it to* every Monday at 6:15 AM (:func:`send_weekly_summary`).
 
 :func:`build_summary` is the one read. :func:`summary_document` (print, on the print design system's

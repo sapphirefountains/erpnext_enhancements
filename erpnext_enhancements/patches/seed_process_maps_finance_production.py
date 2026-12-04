@@ -4,7 +4,7 @@ Authors one ``Process Document`` per mapped process — the human-readable Merma
 flow plus the structured ``Process Document Step`` RACI grid that drives the
 later access-control / workflow phases. People are from the owner's process
 interview (Jun 2026): the AP/AR lead (finance), the CEO (approver/principal),
-the account executive (sales), the project manager (PM/production), Nikolas Bradshaw (admin/QC),
+the account executive (sales), the project manager (PM/production), the operations manager (admin/QC),
 the outside CPA (external accountant — compensating reviewer).
 
 **Insert-only**: a Process Document whose title already exists is left untouched,
@@ -264,7 +264,7 @@ PROCESSES = [
 			'    A["Job sold — kicked off from Closed-Won (Account Executive / Project Manager)"] --> B["Assign responsible PM (Project Manager)"]\n'
 			'    B --> C["Design complete &amp; handed to production"]\n'
 			'    C --> D["Procurement: Material Request → RFQ (optional) → PO → Receipt"]\n'
-			'    D --> E["Assembly / fabrication — quality &amp; efficiency monitored (Project Manager / CEO / Nick / Finance)"]\n'
+			'    D --> E["Assembly / fabrication — quality &amp; efficiency monitored (Project Manager / CEO / Operations Manager / Finance)"]\n'
 			'    E --> F{"QA &amp; quality sign-off (Project Manager)"}\n'
 			"    F -- Fail --> E\n"
 			'    F -- Pass --> G["Ready for install"]\n'
@@ -295,7 +295,7 @@ PROCESSES = [
 			},
 			{
 				"step_no": 4, "step_title": "Monitor quality & efficiency",
-				"responsible": "Project Manager / CEO / Nikolas Bradshaw / Finance & Accounting Manager",
+				"responsible": "Project Manager / CEO / Operations Manager / Finance & Accounting Manager",
 				"accountable": "Project Manager",
 				"erpnext_doctype": "Project", "erpnext_action": "Review",
 				"enforcement": "Row Filter", "coverage": "Gap — To Build",

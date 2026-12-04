@@ -3,7 +3,7 @@
 
 """Monday's Item naming digest: who gets it, which rows, and when it stays silent. Bench-free.
 
-``inventory_enhancements.item_naming_digest`` (v1.532.0; Nik, 2026-09-24, TASK-2026-02238)
+``inventory_enhancements.item_naming_digest`` (v1.532.0; Noah, 2026-09-24, TASK-2026-02238)
 emails last week's new Items that fail the naming rules to the Purchasing Agent. Three things
 here would be wrong without looking wrong:
 
@@ -230,7 +230,7 @@ class SendTest(unittest.TestCase):
 		digest.send_weekly_digest()
 		self.assertEqual(len(STATE["sent"]), 1)
 		mail = STATE["sent"][0]
-		self.assertEqual(mail["recipients"], ["piper.barlow@sapphirefountains.com", "nik@example.com"])
+		self.assertEqual(mail["recipients"], ["piper.barlow@sapphirefountains.com", "noah@example.com"])
 		self.assertIn("2 new Item(s) to fix", mail["subject"])
 		self.assertTrue(mail["message"].startswith("[wrap "), "the body must go through email_style.wrap")
 		headers, rows = STATE["tables"][0]

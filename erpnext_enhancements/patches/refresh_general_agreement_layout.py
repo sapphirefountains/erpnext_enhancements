@@ -1,6 +1,6 @@
 """Give the live NDA, Architect and Employee-Contractor agreements the maintenance agreement's theme.
 
-Nik, 2026-10-13: "do the contract builder and building for all contract types, not just the
+The operations manager, 2026-10-13: "do the contract builder and building for all contract types, not just the
 ones we have so far. Style wise they should follow the same theme as the current Maintenance
 Services Agreement." These three were converted from Word (DOC-0033, DOC-0101, DOC-0137) with
 their numbering lost, so each now carries:

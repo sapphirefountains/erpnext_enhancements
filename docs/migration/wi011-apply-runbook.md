@@ -7,7 +7,7 @@ Companion to [`wi011-access-matrix.md`](wi011-access-matrix.md). This is the exa
 - **Group A — ✅ applied.** the purchasing agent via API; the account executive, the marketing specialist and a former technician in Desk. Verified: none of the four holds Accounts Manager or Accounts User.
 - **Group B — ✅ applied** (by admin). Verified SoD: **the AP/AR lead = Accounts User (preparer), NOT Accounts Manager**; **the CEO = Accounts Manager (approver)** → preparer ≠ approver holds. `billing@` disabled.
 - **Decisions:** `triton@` kept as-is (active service account); the accounts of two staff members (one on a personal Gmail address) **retained** (future users, not disabled).
-- **✅ Resolved:** The outside CPA's external account had `PO Approver` removed. Verified: `PO Approver` holders are now **the CEO + Nikolas Bradshaw only**. WI-011 role cleanup is complete.
+- **✅ Resolved:** The outside CPA's external account had `PO Approver` removed. Verified: `PO Approver` holders are now **the CEO + the operations manager only**. WI-011 role cleanup is complete.
 
 ## Mechanism & API limitation (verified 2026-07-24)
 
@@ -35,7 +35,7 @@ Unchecking `Accounts Manager` removes payment-approval (Payment Entry submit) �
 
 1. **The AP/AR lead — make the AP/AR *preparer* only.** Remove the `Finance Team` profile; set direct roles: `Accounts User`, `Purchase Manager`, `Purchase User`, `Stock User`, `Employee`, `Employee Self Service`, `System User`. **Removes `Accounts Manager`** so that user can enter but not approve payments.
 2. **The CEO — the *approver*.** Keep `Accounts Manager` + `System Manager` + `PO Approver`. (Confirms preparer ≠ approver: the AP/AR lead prepares, the CEO approves.)
-3. **Nikolas Bradshaw — sys-admin.** Keep `System Manager` + `PO Approver`.
+3. **The operations manager — sys-admin.** Keep `System Manager` + `PO Approver`.
 4. **The outside CPA — keep access; NOT `PO Approver`** (already true). *Per direction, the outside CPA retains broad access.* **Optional tightening (recommended for an external party):** swap the `System Manager` profile for a scoped set — `Auditor` (read-all) + `Accounts Manager` + `Accounts User` + `Report Manager` + `Analytics` — which removes `Script Manager` (run server code) and user-management while keeping full accounting/reporting visibility. Decision: keep-as-is vs scope-down.
 5. **Service / uncertain accounts** (decisions 2026-07-24):
    - `triton@sapphirefountains.com` — **kept as-is** (active service account, 72 roles; per direction, not scoped).
@@ -45,7 +45,7 @@ Unchecking `Accounts Manager` removes payment-approval (Payment Entry submit) �
 
 ## Acceptance check after apply
 
-- `enabled=1 System User` with null `role_profile_name` = 0 — **note:** the AP/AR lead, the CEO, Nik and the outside CPA are intentionally direct-role-managed (they need role sets no single profile provides), so if the criterion is read strictly as "every enabled user has a profile," either assign them a base profile + document the direct additions, or record them as approved direct-managed exceptions. **CEO to choose** which reading applies.
+- `enabled=1 System User` with null `role_profile_name` = 0 — **note:** the AP/AR lead, the CEO, the operations manager and the outside CPA are intentionally direct-role-managed (they need role sets no single profile provides), so if the criterion is read strictly as "every enabled user has a profile," either assign them a base profile + document the direct additions, or record them as approved direct-managed exceptions. **CEO to choose** which reading applies.
 - ≥1 `Accounts Manager` who is not the daily preparer → the CEO (approver) ≠ the AP/AR lead (preparer). ✅ once Group B lands.
 - Kiosk `Employee.user_id` for the 15 active employees → already set. ✅
 

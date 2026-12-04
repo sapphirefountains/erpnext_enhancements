@@ -342,7 +342,7 @@ def prune(today=None):
 	"""Drop raw payloads past retention. Nothing else: the metrics and clicks are the kept history.
 
 	Until v1.756.0 this also deleted Ad Click rows older than 180 days that no Lead carried. Google
-	serves click_view for 90 days only, so a pruned click could never come back; Nik, 2026-10-29:
+	serves click_view for 90 days only, so a pruned click could never come back; the operations manager, 2026-10-29:
 	keep a history of every source. Raw payloads are copies of answers already stored, and stay pruned.
 	"""
 	from frappe.utils import add_days, getdate, now_datetime

@@ -5,7 +5,7 @@ that fail without a word:
 
 * the schema: the step fields a phone ticks on a SUBMITTED Work Order must be allow-on-submit on
   both the table and the row, or the Desk form refuses to show a tick it did not make; the Quality
-  Inspection's Built By must fetch from the serial; the warehouses must default to empty (Nikolas
+  Inspection's Built By must fetch from the serial; the warehouses must default to empty (Norman
   picks the Build Room shelves later) while the serial series, the warranty and the test template
   carry defaults that match the code and the seed patch;
 * the seed template: its acceptance formula must accept Pass and N/A and nothing else, and the

@@ -180,7 +180,7 @@ const VZ_STYLE = `
 const VZ_MAX_BACKFILL_DAYS = 60;
 
 // The earliest day a visit may be dated, as checked_visit_date decides it: MAX_BACKFILL_DAYS
-// back, or the visit's scheduled day when that is older (Nik, 2026-11-02: a visit scheduled
+// back, or the visit's scheduled day when that is older (the operations manager, 2026-11-02: a visit scheduled
 // 96 days back could not be dated to its own day). No limit for a Maintenance Reviewer, who
 // can set any date on the desk form anyway. by_schedule says the scheduled day set it.
 function vz_visit_date_floor(today, scheduled) {
@@ -402,7 +402,7 @@ function vz_merge_dirty(base, top) {
 //
 // Until v1.596.0 every answer not yet saved lived only in this page's memory. Saves retried
 // on a backoff and parked against their own visit, but a reload, a crash, or the phone
-// closing the browser on a site with no signal dropped them. Nik's decision of 2026-10-12:
+// closing the browser on a site with no signal dropped them. The operations manager's decision of 2026-10-12:
 // "never lose answers", without a full offline mode. The visit is still opened with signal
 // (at the truck), and from then on nothing the technician enters is lost:
 //
@@ -2991,7 +2991,7 @@ class VisitWizard {
 
 	// The tab strip is drawn anew on every step, tab and save, and used to come back scrolled
 	// to the start, so on a 13-fountain site the technician scrolled back to their fountain at
-	// every step (Nik, 2026-10-21: "save state of scroll position for tab bar on visit wizard").
+	// every step (the operations manager, 2026-10-21: "save state of scroll position for tab bar on visit wizard").
 	// It now comes back where it was left, also after a reload (this phone's storage, one visit
 	// at a time), then moves only as far as it takes to show the tab that is open: Back/Forward
 	// or Next can open a tab that is scrolled out of sight.
@@ -4070,7 +4070,7 @@ class VisitWizard {
 		this.$wrap.append($sig_card);
 	}
 
-	// The client isn't on site (v1.614.0). Nik, 2026-10-13: "will this signature requirement
+	// The client isn't on site (v1.614.0). The operations manager, 2026-10-13: "will this signature requirement
 	// allow the tech to send it via email to the client to sign off? the clients aren't always
 	// available to sign in person". Ticked, Finish sends the address with the visit, and the
 	// server emails the link once the visit has gone for review (finish_visit's
@@ -4123,7 +4123,7 @@ class VisitWizard {
 		return String(choice.email || "").trim();
 	}
 
-	// The technician signs the visit they are finishing (v1.610.0). Nik, 2026-10-13: "we need
+	// The technician signs the visit they are finishing (v1.610.0). The operations manager, 2026-10-13: "we need
 	// the technicians to sign the maintenance visits once they complete it so the printed form
 	// has that." Signed by whoever finishes it, so a substitute covering the site signs as
 	// themselves; the server stamps the signer and the time. Required to send the visit for
@@ -4347,7 +4347,7 @@ class VisitWizard {
 		this.$wrap.append($card);
 	}
 
-	// The day the work was done (Nik, 2026-10-12: workers "need to be able to historically
+	// The day the work was done (the operations manager, 2026-10-12: workers "need to be able to historically
 	// submit a draft for review that isn't on the same day as the day they fill it out").
 	// Empty means the day it is submitted, which is what a visit filled in on the day wants.
 	// The server applies the Log a visit rule (checked_visit_date) and drops clock times

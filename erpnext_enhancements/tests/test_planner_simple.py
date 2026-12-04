@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """Simple mode for both planners (``api/planner_simple.py``, ``planner_kit/simple.js``,
-``docs/planner-simple-mode.md``; Nik, 2026-10-22).
+``docs/planner-simple-mode.md``; Noah, 2026-10-22).
 
 What this pins, and what would fail quietly otherwise:
 
@@ -751,7 +751,7 @@ class TestTheWiring(unittest.TestCase):
 		self.assertIn(".pp-wrap.pp-simple-on > :not(.pp-simple) {", PP_CSS.read_text(encoding="utf-8"))
 		self.assertIn(".mp-wrap.mp-simple-on > :not(.mp-simple) {", MP_CSS.read_text(encoding="utf-8"))
 
-	def test_the_design_note_has_nik_s_decisions(self):
+	def test_the_design_note_has_noah_s_decisions(self):
 		doc = DOC.read_text(encoding="utf-8")
 		for decision in (
 			"S1",

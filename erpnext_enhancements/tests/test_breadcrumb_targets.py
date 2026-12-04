@@ -1,4 +1,4 @@
-"""Form breadcrumbs that lead to this app's pages (v1.779.0, Nik 2026-11-03).
+"""Form breadcrumbs that lead to this app's pages (v1.779.0, Noah 2026-11-03).
 
 Bench-free: reads files only. The behaviour is executed, not grepped, in
 ``scripts/test_breadcrumb_targets.js``; this suite holds the seams that harness cannot see: that

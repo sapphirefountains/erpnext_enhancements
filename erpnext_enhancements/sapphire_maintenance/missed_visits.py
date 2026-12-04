@@ -9,7 +9,7 @@ visit drafts were 0% filled in, and a forgotten form was found by accident. Back
 
 The rows feed the **Missed Maintenance Visits** report and the "Missed and not sent"
 section of the Visit Review page, through :func:`missed_visits`, so the two always agree.
-**Nothing is sent automatically** (Nik, 2026-10-12): this lists, it never nudges.
+**Nothing is sent automatically** (the operations manager, 2026-10-12): this lists, it never nudges.
 
 Three kinds of row:
 
@@ -21,7 +21,7 @@ Three kinds of row:
   as the scheduler skips them: a customer on service hold, a contract not started yet.
   One rule is this list's own, not the scheduler's: a date inside a paused contract's winter
   window (``maintenance_scheduling.defer_for_winter``) is left out, because that fountain is
-  drained and the Winterization visit stands in for the month (Nik's plan: "a paused contract
+  drained and the Winterization visit stands in for the month (the operations manager's plan: "a paused contract
   shows nothing"). The roll-forward already defers such dates, so the only ones left are
   typed onto the contract by hand, which the scheduler would draft.
   Seasonal visits (Spring Startup, Winterization, custom rows) are drafted on the 1st of

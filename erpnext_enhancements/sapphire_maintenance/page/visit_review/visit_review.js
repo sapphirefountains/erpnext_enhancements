@@ -1,6 +1,6 @@
 // Visit Review: every maintenance visit waiting for review, and the two decisions on it.
 //
-// A desk Page for Maintenance Reviewers (the AP/AR lead, the CEO, Nik, the project manager), Maintenance Supervisors and
+// A desk Page for Maintenance Reviewers (the AP/AR lead, the CEO, the operations manager, the project manager), Maintenance Supervisors and
 // System Managers (v1.595.0, TASK-2026-02473). Two screens, each its own history entry, so Back
 // and Forward move between them:
 //
@@ -12,7 +12,7 @@
 //                                   first, each with its review history (v1.849.0)
 //
 // Technicians (Maintenance User) open the page too since v1.849.0, for the history of their own
-// visits only (Nik, 2026-11-30). The queue and the follow-ups stay the reviewers': a technician
+// visits only (the operations manager, 2026-11-30). The queue and the follow-ups stay the reviewers': a technician
 // sent to either lands on the history instead, in place, so Back does not bounce. The server
 // applies the same rule (api/maintenance_review._history_scope); the page only hides what
 // would be refused.
@@ -423,7 +423,7 @@ class VisitReview {
 
 	// ------------------------------------------------------------------ history (v1.849.0)
 
-	// Nik, 2026-11-30: "have the Visit Review have a history view to see previous entries and
+	// The operations manager, 2026-11-30: "have the Visit Review have a history view to see previous entries and
 	// approvals and what not". Every visit already approved or sent back, newest decision first,
 	// 50 at a time. The filters pick decisions (approved or sent back, by whom, when), plus the
 	// technician and the site. The filter bar is drawn once per visit to this screen and only
@@ -927,7 +927,7 @@ class VisitReview {
 	}
 
 	// "Chemicals to bill" (v1.628.0): per dose, whole container or not at all is situational
-	// (Nik, 2026-10-13), so the reviewer chooses for each chemical, starting from the item's
+	// (the operations manager, 2026-10-13), so the reviewer chooses for each chemical, starting from the item's
 	// default. Sent with Approve; read-only for a reviewer who cannot approve this visit.
 	chemicals_html(data) {
 		const chemicals = data.chemicals || [];

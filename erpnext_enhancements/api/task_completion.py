@@ -1,6 +1,6 @@
 """One-tap complete, and its Undo, for a Task shown somewhere other than its own form.
 
-Triton's Projects Dashboard opens on a deadline board (Nik, 2026-11-25: "driven by deadlines,
+Triton's Projects Dashboard opens on a deadline board (the operations manager, 2026-11-25: "driven by deadlines,
 milestones and task due dates", with "the dopamine release from marking a milestone or task as
 complete"). Every card there has a check button. Triton calls :func:`complete_task` as the person
 who pressed it, over that person's own ERPNext sign-in, and :func:`reopen_task` when they press

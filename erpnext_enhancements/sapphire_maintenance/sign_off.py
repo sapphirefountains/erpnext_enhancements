@@ -3,7 +3,7 @@
 
 """Emailed client sign-off for a maintenance visit (v1.614.0).
 
-Nik, 2026-10-13: "will this signature requirement allow the tech to send it via email to the
+The operations manager, 2026-10-13: "will this signature requirement allow the tech to send it via email to the
 client to sign off? the clients aren't always available to sign in person". Until now the only
 client sign-off was the pad on the Visit Wizard's Wrap-up, so a visit done while nobody was on
 site printed "Not signed on site" for good. Now the technician (at Finish) or anyone who may send

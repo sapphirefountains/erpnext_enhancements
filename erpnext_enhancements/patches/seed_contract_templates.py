@@ -6,7 +6,7 @@ pipeline). **Insert-only**: an existing template (by ``template_key``) is left
 untouched, so legal-text edits made on the site survive re-migrations and
 fresh installs still get the full set. To push a *repo-side* template change
 to the site after first creation, paste the new body into the Contract
-Template record (or write a deliberate patch). v1.783.0 (Nikolas, 2026-11-03) is one: Architect
+Template record (or write a deliberate patch). v1.783.0 (the operations manager, 2026-11-03) is one: Architect
 Agreement became **Design Agreement**, Rental Agreement **Events Agreement**, and the
 Employee-Contractor Agreement and the NDA are hidden (``enabled = 0``, here for a fresh site and
 in ``rename_agreement_templates`` for an existing one). Keys, names and series are unchanged.
@@ -63,7 +63,7 @@ TEMPLATES = [
 	},
 	# Retained originals — the Contract Comparison Report keeps these three in
 	# active use with no replacement in the revised suite. Two are hidden for now
-	# (Nikolas, 2026-11-03): seeded so a contract of that kind can still be read and
+	# (the operations manager, 2026-11-03): seeded so a contract of that kind can still be read and
 	# the record is there to switch on, but offered by no picker.
 	{
 		"template_key": "nda",
@@ -91,7 +91,7 @@ TEMPLATES = [
 		"file": "employee_contractor_agreement.html",
 		"description": "Expectations / confidentiality / IP assignment / non-compete for employees and individual contractors (DOC-0137, retained; comparison report recommends a legal review pass).",
 	},
-	# Nikolas, 2026-11-12: "I need this added to the Contract Builder". Sapphire's one-year
+	# The operations manager, 2026-11-12: "I need this added to the Contract Builder". Sapphire's one-year
 	# Certificate of Warranty, word for word from the Word document. Only Sapphire signs it
 	# (project_enhancements/warranty_certificate.py), so it never goes out for a signature.
 	{

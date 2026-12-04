@@ -1,6 +1,6 @@
 """Bench-free tests for the guided page's view settings (v1.684.0).
 
-Nik, 2026-10-14: a saved record on the guided page is laid out the way each person chooses (One
+Noah, 2026-10-14: a saved record on the guided page is laid out the way each person chooses (One
 page, Tabs or Step by step; where the steps sit; the summary; notes and comments; the record tools;
 density, hints, text size, contrast, focus mode; pinned sections and where a record opens; fields
 and sections put away; summary fields; presets; shortcuts), "saved to their instance and not change
@@ -55,7 +55,7 @@ PREFS_PY = APP / "api" / "planner_views_prefs.py"
 CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 README = APP / "form_kit" / "README.md"
 PREFS = "erpnext_enhancements.api.planner_views_prefs"
-USER = "nik@example.com"
+USER = "noah@example.com"
 
 
 def _text(path):
@@ -428,7 +428,7 @@ class TestTheDecisions(unittest.TestCase):
 	def setUpClass(cls):
 		cls.out = _run_node()
 
-	def test_the_defaults_are_nik_s(self):
+	def test_the_defaults_are_noah_s(self):
 		d = self.out["defaults"]
 		# "all sections on one page, but leave the ability for tabs to be used and visible"
 		self.assertEqual(d["layout"], "page")

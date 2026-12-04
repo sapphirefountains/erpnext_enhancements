@@ -220,7 +220,7 @@ function makeDesk(options) {
 				},
 			}
 		),
-		session: { user: "nik@example.com" },
+		session: { user: "noah@example.com" },
 		boot: { sysdefaults: { first_day_of_the_week: "Sunday" } },
 		datetime: { get_today: () => desk.today },
 		utils: {
@@ -548,7 +548,7 @@ test("a stop: leave and arrival, the work, miles, escaped", () => {
 
 // ------------------------------------------------------------------ the landing: the tab is the device's
 
-const TAB_KEY = "ee_project_planner_tab:nik@example.com";
+const TAB_KEY = "ee_project_planner_tab:noah@example.com";
 const nothingSaved = () => ({ loaded: true, restored: false, last: null, saved_text: null, views: [], color_by: "default" });
 // A stand-in for the planner's per-person "last used" row (planner_views_prefs): what save_last_view keeps.
 function serverRow(desk, store) {
@@ -847,10 +847,10 @@ test("landing: Back and Forward step through the tabs, each its own entry", asyn
 
 // ------------------------------------------------------------------ P6: the Gantt is a remembered tab too
 //
-// Approved by the Sapphire Manager on 2026-10-21 (Nik's "last-used tab per device", no exception): the
+// Approved by the Sapphire Manager on 2026-10-21 (Noah's "last-used tab per device", no exception): the
 // Gantt is one of the device's tabs, and the device keeps its project beside it.
 
-const GANTT_KEY = "ee_project_planner_gantt:nik@example.com";
+const GANTT_KEY = "ee_project_planner_gantt:noah@example.com";
 
 // The page's real load for the Gantt, against desk.answers.get_project_gantt (other tabs stay recorded).
 function ganttLoads(pp) {
@@ -1056,7 +1056,7 @@ test("landing (P6): Back and Forward step between the Gantt and the other tabs",
 
 // ------------------------------------------------------------------ P9: the Executive Team's first visit is the Overview
 //
-// Nik, 2026-10-22: an Executive Team member's desktop FIRST visit opens the Overview instead of the
+// Noah, 2026-10-22: an Executive Team member's desktop FIRST visit opens the Overview instead of the
 // Lookahead. After that the per-device last-used tab applies like everyone else's. The Overview is one of
 // the device's tabs (PP8.tabs); redirects replace, never push; a link that names a filter never lands on it.
 
@@ -1444,7 +1444,7 @@ test("More > Views offers Today on a phone, so a scheduler can reach it, and not
 
 // ------------------------------------------------------------------ Simple mode (docs/planner-simple-mode.md)
 
-const FULL_KEY = "ee_project_planner_full_tab:nik@example.com";
+const FULL_KEY = "ee_project_planner_full_tab:noah@example.com";
 
 // The kit's Simple mode stood in for: its mount records the page's options, and a refresh reads through them.
 function simpleKit(desk) {

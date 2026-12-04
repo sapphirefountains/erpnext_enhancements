@@ -1,7 +1,7 @@
 """Seed ERPNext Enhancements Settings → Visit Review Emails with ``service_repair@`` (v1.591.0).
 
 The visit review digest (``sapphire_maintenance/review_digest.py``) emails every answer on a
-visit to this list when the visit is sent for review. Nik asked for the list to be a setting
+visit to this list when the visit is sent for review. The operations manager asked for the list to be a setting
 rather than a fixed address. ``service_repair@sapphirefountains.com`` is where the AP/AR lead reviews
 visits before billing, so the list starts with it.
 

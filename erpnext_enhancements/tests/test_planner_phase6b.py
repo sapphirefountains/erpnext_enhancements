@@ -3,7 +3,7 @@
 
 """Planner Phase 6B (TASK-2026-02468): faster scheduling on both planners.
 
-Nik picked four things on 2026-10-09: a right-click menu (assign to, move to the next free day,
+Noah picked four things on 2026-10-09: a right-click menu (assign to, move to the next free day,
 pencil / firm, duplicate, split), drag-to-resize with double-click quick add, moving several tasks
 at once, and search with keyboard shortcuts. What this pins, because each part can fail quietly:
 
@@ -297,7 +297,7 @@ def _get_cached_doc(*args, **kwargs):
 def _reset():
 	frappe.roles = ["Projects User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[], flags=types.SimpleNamespace())
 	frappe.flags = types.SimpleNamespace()
 	frappe.tables = {}
@@ -407,7 +407,7 @@ def _task(name="TASK-1", start="2026-10-12 08:00:00", end="2026-10-15 17:00:00",
 			"is_group": 0,
 			"is_template": 0,
 			"modified": MODIFIED,
-			"owner": "nik@example.com",
+			"owner": "noah@example.com",
 			"custom_crew": _crew(("RES-1", "Avery Hayes", 0, 1), ("RES-2", "Kurt", 8, 0)),
 			"custom_required_credentials": [_Doc(credential_type="Forklift")],
 			"custom_equipment": [],
@@ -1099,7 +1099,7 @@ class TestMoveMany(_Writes):
 
 class TestRemoveCreated(_Writes):
 	def _new(self, **values):
-		values.setdefault("owner", "nik@example.com")
+		values.setdefault("owner", "noah@example.com")
 		values.setdefault("modified", SAVED)
 		return _task("TASK-NEW-1", **values)
 
@@ -1110,7 +1110,7 @@ class TestRemoveCreated(_Writes):
 				"reference_doctype": "Task",
 				"reference_name": "TASK-NEW-1",
 				"comment_type": "Comment",
-				"owner": "nik@example.com",
+				"owner": "noah@example.com",
 				"name": "C1",
 			}
 		]

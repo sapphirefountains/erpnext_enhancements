@@ -1,6 +1,6 @@
 """Can somebody who is not a developer actually start a course?
 
-Nik's first ask was that the WYSIWYG be more robust, and his seventh that building
+Noah's first ask was that the WYSIWYG be more robust, and his seventh that building
 a training be simple enough that anyone can do it. Those turned out to be the same
 problem approached from two ends, and neither was mainly about the editor's
 features.

@@ -320,12 +320,12 @@ def review_reasons(order: dict, *, known_items, has_shipping_item: bool, has_tax
 
 
 def customer_decision(*, email: str, company: str, matches, staff: bool) -> tuple[str, str | None]:
-	"""``("create", None)`` or ``("review", reason)`` (commerce plan D6, as Nikolas narrowed it).
+	"""``("create", None)`` or ``("review", reason)`` (commerce plan D6, as the operations manager narrowed it).
 
 	``matches`` holds ``{"customer", "customer_type"}`` for each enabled Customer linked to a Contact
 	with the buyer's email.
 
-	**An email that matches is never used by itself** (Nikolas, 2026-11-30). Every checkout is a
+	**An email that matches is never used by itself** (the operations manager, 2026-11-30). Every checkout is a
 	guest checkout, so the email is typed, not verified: a mistyped or borrowed address would file
 	the order, its invoice and later its portal page on someone else's account. A match goes to a
 	person, who links it with the Web Order's Use a Customer button. Only a buyer whose email is on

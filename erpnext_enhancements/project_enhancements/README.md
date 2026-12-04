@@ -38,7 +38,7 @@ Most server entry points are `@frappe.whitelist()` methods called from the page/
 | `doctype/planner_drive_time/` | Cache of Google drive times between two points, keyed `lat,lng~lat,lng` (5 decimals; never `<` or `>`, which Frappe refuses in a document name — the original `>` failed every write, v1.578.1). Only Google answers are stored; rows older than 90 days are refreshed lazily | `PlannerDriveTime` | written by `routing.drive_matrix` |
 | `planner_notices.py` | Draft-and-publish notices (one per affected person per publish) and the 48-hour change alerts (v1.581.0); both write a bell notification and use the email shell, with SMS through the dispatch digest's helper | `send_publish_notices`, `queue_task_change` (Task `on_update`), `flush_alerts`, `send_change_alerts` | `api/project_planner.publish_drafts`; `doc_events["Task"]["on_update"]` |
 | `planner_digest.py` | The combined 6 AM digest (v1.581.0): one message per person with their whole day from the engine, led by the day's notes for their group and their own blocks (Phase 6D) when the person has something booked, and never sending on a note or block alone (Phase 6E); at most once a day by claiming a `Planner Digest Log` row before sending | `send_daily_digests`, `send_preview`, `covered_users` | `scheduler_events.cron` 6 AM; off unless Settings → *One combined morning digest* |
-| `planner_weekly_summary.py` | The weekly schedule summary and its Monday email (P9, v1.715.0, Nik's D3 and D16): `build_summary` is one read (next week by job and by person, what moved in the last seven days from `tabVersion`, the exception list), drawn as a printout on the print design system (`summary_document`) and as an email through the email shell (`summary_email`). `send_weekly_summary` is the cron job (`15 6 * * 1` in `hooks.py`): **it does nothing, before any query, unless Project Planner Settings > *Email the weekly summary on Mondays* is ticked (it ships OFF) and someone is named under *Send it to***; at most one send per week through a `Planner Digest Log` row keyed `weekly-summary|<first day>`. Published schedules only: a Draft schedule is named, never described | `build_summary`, `summary_document`, `summary_email`, `send_weekly_summary`, `send_preview` | `hooks.py` `scheduler_events`; the Overview tab's *Print weekly summary* |
+| `planner_weekly_summary.py` | The weekly schedule summary and its Monday email (P9, v1.715.0, the operations manager's D3 and D16): `build_summary` is one read (next week by job and by person, what moved in the last seven days from `tabVersion`, the exception list), drawn as a printout on the print design system (`summary_document`) and as an email through the email shell (`summary_email`). `send_weekly_summary` is the cron job (`15 6 * * 1` in `hooks.py`): **it does nothing, before any query, unless Project Planner Settings > *Email the weekly summary on Mondays* is ticked (it ships OFF) and someone is named under *Send it to***; at most one send per week through a `Planner Digest Log` row keyed `weekly-summary|<first day>`. Published schedules only: a Draft schedule is named, never described | `build_summary`, `summary_document`, `summary_email`, `send_weekly_summary`, `send_preview` | `hooks.py` `scheduler_events`; the Overview tab's *Print weekly summary* |
 | `planner_tracking.py` | Phase 4 tracking (v1.582.0): actual hours per task and person from the kiosk's Job Intervals, *running over*, the project labor forecast (booked from today + clocked, at each day's pay rate, cost only for `COST_ROLES`) with its nightly refresh of the stored Labor-line figure, and the Task equipment validator | `task_actuals`, `labor_forecast`, `refresh_labor_forecasts`, `can_see_cost`, `validate_equipment` | `api/project_planner` (`get_actuals`, `get_labor_forecast`); `budget_rollup.refresh_labor_forecast`; `scheduler_events.daily_long`; `doc_events["Task"]["validate"]` |
 | `doctype/task_equipment/` | Child table on Task (`custom_equipment`): a Fleet Vehicle or an Asset the task uses, with a label filled by `validate_equipment` (one `fetch_from` cannot serve two links) | `TaskEquipment` | child-table controller |
 | `report/crew_utilization/` | **Crew Utilization** Script Report (v1.582.0): per person per week or month, capacity vs booked (tasks, visits, rental, travel, driving) vs clocked, with **Other clocked** for time on non-customer work. Hours only, never money; runs the engine with `google=False` | `execute`, `periods_for`, `aggregate` | Drawn as the Project Planner's **Utilization** view (v1.687.0), which reads it through `frappe.desk.query_report.run` and links to it |
@@ -47,10 +47,10 @@ Most server entry points are `@frappe.whitelist()` methods called from the page/
 | `planner_templates.py` | T3 (v1.608.0): the Build out grid's phase templates and task bundles, pure (no frappe): a Project Template's template Tasks as phases or a bundle (`structure_from_tasks`), and as grid rows with `row:N` dependencies (`template_rows`: in order inside a group, PM aside; 500 and 600 side by side; 800 never); the seed's checks; the checklist as a Quill tick list | `template_rows`, `structure_from_tasks`, `checklist_html`, `seed_problems` | `api/planner_templates.py`, `api/planner_actions.build_out_tasks`, `patches/seed_planner_templates.py` |
 | `data/planner_templates.json` | T3 seed: the DOC-0041 phase template (100–700) and six starter bundles, derived by `scripts/derive_planner_templates.py` | — | `patches/seed_planner_templates.py` |
 | `task_templates.py` | Phase 5 (v1.583.0): a Task made from a template Task gets the template's hours, crew size, qualifications and the two flags wherever it has none of its own; never overwrites, never copies the crew | `copy_template_planning` | `doc_events["Task"]["before_insert"]` |
-| `design_projects.py` | Design projects (Nik, 2026-10-30): the **Design Project (PRO-0206)** Project Template, PRO-0206's four design stages as four template Tasks (Predesign, Schematic Design, Design Development, Construction Documents), in order, each waiting on the one before, dated from the project's start (about twelve weeks) and with no hours. Leaf tasks, not groups, and never named `Phase NNN`, so the planner never reads a stage as a build phase; the planners' Simple mode lists them as the job's top-level items. The Create Project dialog prefills the template only for a deal whose only value stream is Design (`opportunity_defaults`, Nik 2026-11-02; a Build + Design deal opens it empty, and a Fountain Move intake's template wins). Seeds the template insert-only and then disables the old *Design Project Template* (its projects untouched, and still saveable: ERPNext refuses a disabled template only when `project_template` changes). Descriptions are one-line summaries pointing at PRO-0206: the repo is public and PRO-0206 is internal | `STAGES`, `opportunity_defaults`, `seed_template`, `disable_old_template`; pure `template_task_values`, `is_design_only_deal` | `create_project_prompt.js`; `patches/seed_design_project_template.py` |
-| `scope_tasks.py` | The Scope tab's task actions, pure (no frappe; v1.777.0, Nik 2026-11-03): a Project Template's tasks as a plan for one project (`plan_import`: which become new Tasks, under which parent, which are skipped because a Task with the same subject already sits under that parent, what each waits on, with a dependency on a skipped task pointing at the Task already there), the mass delete's order (`delete_order`: the picked tasks plus everything under them, deepest first), the "Add from template" preview (`preview_rows`) and where a new task lands among its siblings (`next_position`). See [The Scope tab's Tasks Tree](#the-scope-tabs-tasks-tree-v17770) | `plan_import`, `delete_order`, `preview_rows`, `next_position`, `template_order`, `subject_key` | `api/scope_tasks.py`; `tests/test_scope_tasks.py` |
-| `job_prefixes.py` | Job number prefixes (v1.831.0, Nik at the 2026-11-19 Ops Review): a **new** Project of type Service is numbered `SRV-#####`, of type Events `EVT-#####`, every other type keeps `PRJ-#####`; no existing Project is renamed. Projects are named by Document Naming Rules, not the naming series: prod's unconditional `PRJ-` rule (priority 0) plus two rules with a `project_type` condition and priority 10, which Frappe tries first. Each prefix counts on its own (SRV-00101, starting above QuickBooks' own old SRV-00000 to SRV-00015 jobs; EVT-00001; PRJ- carries on from 787). The QuickBooks job matcher stays PRJ-only for the same reason. The prefix is chosen once, at insert, so a type set or changed later never renames the job. `fill_type_from_template` gives a Project with no type the type of its template, so a job made from *Service Project Template* is SRV-. The module docstring lists every path that creates a Project and the type each one sets before insert | `RULES`, `prefix_for`, `fill_type_from_template` | `doc_events["Project"]["before_insert"]` (after `fountain_move_jobs.apply_on_insert`); `patches/seed_job_prefix_naming_rules.py` |
-| `fountain_move_jobs.py` | Fountain Move jobs (Nik, 2026-10-21): a **Service** project with `custom_is_fountain_move` ticked. A new ticked project gets the **Fountain Move** template when none was chosen (and that template ticks the box; an Opportunity from the /fountain-move intake ticks it and preselects the template in Create Project); its task cards are moved on the **Maintenance Planner** and are read-only on the Project Planner (`mark_read_only`, and `_load` refuses a single-task edit there). Which tasks get a card is one SQL condition, `OPEN_MOVE_TASKS_SQL`, shared by the calendar (`planner_cards`) and that planner's search box (`search_cards`, v1.741.0: also matches the project's number, name, customer and address city, and has no date range). Seeds the template (Confirm move date 0 h; Move day 4 h, crew 2, Outdoor; Invoice 0 h) and converts PRJ-00775 | `apply_on_insert`, `insert_defaults`, `opportunity_defaults`, `planner_cards`, `search_cards`, `move_task`, `mark_read_only`, `refuse_on_project_planner`, `seed_template`, `make_move_job` | `doc_events["Project"]["before_insert"]`; `api/project_planner` (`get_planner`, `_load`); `api/maintenance_planner` (`get_planner`, `move_fountain_move`); `patches/seed_fountain_move_template.py`, `patches/make_prj_00775_a_move_job.py` |
+| `design_projects.py` | Design projects (the operations manager, 2026-10-30): the **Design Project (PRO-0206)** Project Template, PRO-0206's four design stages as four template Tasks (Predesign, Schematic Design, Design Development, Construction Documents), in order, each waiting on the one before, dated from the project's start (about twelve weeks) and with no hours. Leaf tasks, not groups, and never named `Phase NNN`, so the planner never reads a stage as a build phase; the planners' Simple mode lists them as the job's top-level items. The Create Project dialog prefills the template only for a deal whose only value stream is Design (`opportunity_defaults`, the operations manager 2026-11-02; a Build + Design deal opens it empty, and a Fountain Move intake's template wins). Seeds the template insert-only and then disables the old *Design Project Template* (its projects untouched, and still saveable: ERPNext refuses a disabled template only when `project_template` changes). Descriptions are one-line summaries pointing at PRO-0206: the repo is public and PRO-0206 is internal | `STAGES`, `opportunity_defaults`, `seed_template`, `disable_old_template`; pure `template_task_values`, `is_design_only_deal` | `create_project_prompt.js`; `patches/seed_design_project_template.py` |
+| `scope_tasks.py` | The Scope tab's task actions, pure (no frappe; v1.777.0, the operations manager 2026-11-03): a Project Template's tasks as a plan for one project (`plan_import`: which become new Tasks, under which parent, which are skipped because a Task with the same subject already sits under that parent, what each waits on, with a dependency on a skipped task pointing at the Task already there), the mass delete's order (`delete_order`: the picked tasks plus everything under them, deepest first), the "Add from template" preview (`preview_rows`) and where a new task lands among its siblings (`next_position`). See [The Scope tab's Tasks Tree](#the-scope-tabs-tasks-tree-v17770) | `plan_import`, `delete_order`, `preview_rows`, `next_position`, `template_order`, `subject_key` | `api/scope_tasks.py`; `tests/test_scope_tasks.py` |
+| `job_prefixes.py` | Job number prefixes (v1.831.0, the operations manager at the 2026-11-19 Ops Review): a **new** Project of type Service is numbered `SRV-#####`, of type Events `EVT-#####`, every other type keeps `PRJ-#####`; no existing Project is renamed. Projects are named by Document Naming Rules, not the naming series: prod's unconditional `PRJ-` rule (priority 0) plus two rules with a `project_type` condition and priority 10, which Frappe tries first. Each prefix counts on its own (SRV-00101, starting above QuickBooks' own old SRV-00000 to SRV-00015 jobs; EVT-00001; PRJ- carries on from 787). The QuickBooks job matcher stays PRJ-only for the same reason. The prefix is chosen once, at insert, so a type set or changed later never renames the job. `fill_type_from_template` gives a Project with no type the type of its template, so a job made from *Service Project Template* is SRV-. The module docstring lists every path that creates a Project and the type each one sets before insert | `RULES`, `prefix_for`, `fill_type_from_template` | `doc_events["Project"]["before_insert"]` (after `fountain_move_jobs.apply_on_insert`); `patches/seed_job_prefix_naming_rules.py` |
+| `fountain_move_jobs.py` | Fountain Move jobs (the operations manager, 2026-10-21): a **Service** project with `custom_is_fountain_move` ticked. A new ticked project gets the **Fountain Move** template when none was chosen (and that template ticks the box; an Opportunity from the /fountain-move intake ticks it and preselects the template in Create Project); its task cards are moved on the **Maintenance Planner** and are read-only on the Project Planner (`mark_read_only`, and `_load` refuses a single-task edit there). Which tasks get a card is one SQL condition, `OPEN_MOVE_TASKS_SQL`, shared by the calendar (`planner_cards`) and that planner's search box (`search_cards`, v1.741.0: also matches the project's number, name, customer and address city, and has no date range). Seeds the template (Confirm move date 0 h; Move day 4 h, crew 2, Outdoor; Invoice 0 h) and converts PRJ-00775 | `apply_on_insert`, `insert_defaults`, `opportunity_defaults`, `planner_cards`, `search_cards`, `move_task`, `mark_read_only`, `refuse_on_project_planner`, `seed_template`, `make_move_job` | `doc_events["Project"]["before_insert"]`; `api/project_planner` (`get_planner`, `_load`); `api/maintenance_planner` (`get_planner`, `move_fountain_move`); `patches/seed_fountain_move_template.py`, `patches/make_prj_00775_a_move_job.py` |
 | `doctype/planner_draft_change/` | One pending change per planner per task (Project Planner) or per maintenance visit (Maintenance Planner, v1.601.0: `visit`, with `task` no longer mandatory and `validate` requiring exactly one) while in draft mode; Publish applies them, Discard drops them, each planner its own, except on a project whose schedule is still Draft, where they are the project's and every scheduler shares them (P3) | `PlannerDraftChange` | `api/project_planner`, `api/maintenance_drafts` |
 | `doctype/planner_block/` | Phase 6D: time one person is not available on one day ("unavailable 2–4 pm", "shop day"), all day or from–to, with a private note. `PBLK-.YYYY.-.#####`. Desk: System Manager writes, the schedulers read; every planner write goes through `api/planner_blocks` (own-or-scheduler) | `PlannerBlock` (validates the person is active and the times, warns on a past day; C4: a block with `source` "Google" is read-only to everyone but the import) | read by the engine (never the note) |
 | `doctype/planner_day_note/` | Phase 6D: a note on a day for the whole crew or one group ("Shop meeting 7 am"), optionally about a project. `PDN-.YYYY.-.#####`. The schedulers write it | `PlannerDayNote` | `api/planner_blocks`; both planners, My week, the digests |
@@ -97,7 +97,7 @@ Related code outside this folder:
 
 ## The Scope tab's Tasks Tree (v1.777.0)
 
-Nik, 2026-11-03: "I need the Scope tab to be rethought. The Tasks Tree should probably be at the
+The operations manager, 2026-11-03: "I need the Scope tab to be rethought. The Tasks Tree should probably be at the
 top, and I'd like a way to import entire templates of tasks via the Tasks Tree. Make the Add a new
 task button have a good flow without leaving the project page." And later that day: "Also a way to
 mass delete tasks from the Project page of the Scope tab." TASK-2026-03067.
@@ -114,7 +114,7 @@ disagree. No patch: the fixture import on `bench migrate` updates the existing P
 
 **Three flows on the tree, every one a `frappe.ui.Dialog`** (server: [`api/scope_tasks.py`](../api/scope_tasks.py);
 rules: [`scope_tasks.py`](scope_tasks.py) here, pure). No route change and no history entry, so
-Back and Forward keep working (Nik's rule).
+Back and Forward keep working (the operations manager's rule).
 
 - **Add task** (toolbar, and the per-row **+** that preselects the row as parent): subject, parent,
   *holds subtasks*, priority, type, assignee, expected start and end, expected hours, description;
@@ -167,7 +167,7 @@ requires the raw path only when the bundle lacks the class.
 
 ### Drag any task under another; a parent's dates follow its subtasks (v1.787.0)
 
-Nikolas, 2026-11-03, from the meeting with the CEO and the project manager: "Make any task a parent by simple drag and
+The operations manager, 2026-11-03, from the meeting with the CEO and the project manager: "Make any task a parent by simple drag and
 drop over on the Tasks Tree view. So for the parent child tasks, make rigid start and end dates based
 off the child tasks so a child task is always within the range of its parent task."
 
@@ -206,7 +206,7 @@ screen said so. The promotion is in the controller's `before_validate` now
 
 ### Round two: nest by drop for real, one Actions menu, sortable headers, sideways scroll (v1.791.0)
 
-Nikolas, 2026-11-03, on the live tree right after #1418 deployed: "Perhaps an Actions button that
+The operations manager, 2026-11-03, on the live tree right after #1418 deployed: "Perhaps an Actions button that
 displays all three options. Also perhaps a good horizontal scroll would help with smaller screens.
 Also the column headers should allow us to sort the table by ascending or descending their columns.
 I'd also like to be able to make any task a parent, not just already parent ones ... right now it
@@ -233,7 +233,7 @@ passed.
   (`document.elementFromPoint`) on each `dragover` (a document listener bound for the drag **in the
   capture phase**: SortableJS stops every dragover it finishes handling, so a bubble listener hears
   none of them during a native drag; review of #1423), from `onMove`'s own event on the touch
-  fallback, and once more from the drop event's point. The zones are the ones Nikolas asked for: the **body
+  fallback, and once more from the drop event's point. The zones are the ones the operations manager asked for: the **body
   of a row nests** (a wash and a *Nest under <task>* pill), only a **thin band at each edge**
   reorders (a quarter of the row, held between 6 and 10 px; 10 px on the 45 px rows the Desk draws),
   drawn as a 3 px line. A line always means "before the lower row": under an open parent it is the
@@ -260,7 +260,7 @@ passed.
   manual order back, so a sorted order can never be saved as the manual one. The same lock holds
   while a name, owner or status filter is on (`dragLockReason`): hidden siblings keep their
   positions and the visible ones' would collide.
-- **The inline "Add root task…" / "Add subtask…" rows are gone** (Nikolas, 2026-11-03: "Get rid of the
+- **The inline "Add root task…" / "Add subtask…" rows are gone** (the operations manager, 2026-11-03: "Get rid of the
   Add root task and Add subtask lines in the Tasks tree"): *Add task*, a row's *Actions → Add subtask*
   and *Add from template* are the ways to add. `create_inline_task` stays on the server for the
   feedback task writer.
@@ -294,7 +294,7 @@ holds all of it.
 
 ## The Budget tab, and ERPNext 16.60's extra tabs (v1.845.2)
 
-Nik, 2026-11-25: the Project form showed Overview, Budgets and Tasks tabs nobody had asked for, and the
+The operations manager, 2026-11-25: the Project form showed Overview, Budgets and Tasks tabs nobody had asked for, and the
 Budget tab needed the procurement tracker at the top, then everything else by use.
 
 **Where the tabs came from.** ERPNext 16.60.0 (on prod since 2026-11-23) added them:
@@ -309,7 +309,7 @@ array. A new standard field that the array doesn't list goes wherever ERPNext's 
 can be inside one of our tabs. `tests/test_project_budget_tab_layout.py` lists the 16.60 fields; add
 the next release's there too.
 
-**The tab, top to bottom** (Nik approved the order; it ranks by six months of prod use, see
+**The tab, top to bottom** (the operations manager approved the order; it ranks by six months of prod use, see
 `CHANGELOG.md` 1.845.2 for the reasons): procurement tracker (`custom_material_request_feed`);
 Procurement buttons; Material Pickup; Project Estimated Amount; Budget Notes; Project Estimated
 Cost; Customer Payment; Initial Invoice; Budget by Category; **Account Budgets**
@@ -490,8 +490,8 @@ not create a line the project does not have yet.
 
 ## Projects Dashboard
 
-- **One surface (consolidated in v1.159.8):** the dashboard is the **"Projects Dashboard" Custom HTML Block**, embedded on the **Home** and **Projects** workspaces (placed by `setup.custom_html_blocks.sync_custom_html_blocks`, which also *deploys* it — the repo `.js`/`.html`/`.css` become the block's `script`/`html`/`style` on migrate, no asset build). Since v1.781.0 (Mock B) it renders a navy head band — title, search, Refresh with "Updated N min ago", the **+** button whose menu holds **New Project** / **New Master Project**, and four live tiles (Active, Past expected end, Due in 30 days, No company rank) that filter the Priority Overview — over six always-visible tabs: Priority Overview (default; stream chips that combine into a union since v1.798.0, Ranked only, Group by stream), Portfolio Gantt, Internal, Completed, Summary (the old *Dashboard* tab) and, since v1.824.0, **Products** (Nikolas, 2026-11-18: a product sale is a Sales Order, not a Project): the product Sales Orders by stage (Ordered / Paid, Building, Testing, Ready, Delivered) with the promise date and Late, the open product quotations and Products-stream opportunities with the win rate, finished units on hand and component shortages, and the active Projects of type Products (the custom-engineered control panels), narrowed by the product-line chips E-Stops / Control Panels / Other; all in one IIFE (`custom_html_blocks/projects_dashboard.js`). The "View More" button of v1.719.0 is retired. A *second*, parallel desk-page implementation (`/app/project-dashboard`) was **removed** here; the desk shortcut + Project Enhancements workspace link now point at the Projects workspace (`retire_project_dashboard_desk_page` patch).
-- **Data source:** the whitelisted methods in `project_dashboard.py`. `get_project_data` uses bulk SQL/`get_all` for task counts and derives assignees from **ToDo** rows (Project has no `project_user` column — selecting one would raise "Unknown column"). The tiles, the stream chip counts and the **Summary** tab's cards + status/type/completion breakdowns are all computed client-side from that same `get_project_data` payload (no separate endpoint). The Priority Overview's **Budget** column is `custom_project_dollar_amount`; it replaced Spend % (`estimated_costing` over the budget), which was always a dash because `estimated_costing` is 0 on every active project. The Internal tab shows only active projects whose `project_type` is internal (`INTERNAL_PROJECT_TYPES`, defined in the block JS), and the same list is the Priority Overview's "Internal" stream. The **Products** tab reads its own endpoint, `get_products_data`: the page gate, then read permission per section (a section the person cannot read answers `{"allowed": False}`; the paid chip also needs Sales Invoice read), with every rule it applies (which Items are products, an order's stage, which orders the shelf covers, the win rate) in the Frappe-free `erpnext_enhancements/product_orders.py`. A product Item is one the Product Configurator made (`custom_source_configuration`) or one whose code is in a PDT product family, apart from the billing codes PDT-0701 and PDT-0400 (PDT-0030, Sapphire Connect hardware, is a product: Nikolas, 2026-11-18); the item group "Configured Products" alone is not trusted, because prod keeps 13 hand-made Items in it. A Quotation or Sales Order counts only when **every** line is a product or freight (`classify_lines`, the rule quote to order shares): a fountain job carrying one Splash Wizard is a job and stays off the tab, and values are the product lines, never the grand total. A product order with a control panel on it needs a project, so it shows in the control panel section (on its linked Project's row, whatever the Project's type, or as "No project yet"), not on the order board. The win rate is the product quotes' (won = ordered; Lost and Expired are lost), a deal shows through a product quotation that names it, not through the Products value stream, and component shortages leave Work In Progress warehouses out. **Since v1.831.0** (the 2026-11-19 Ops Review) each order on the board carries what a product order has instead of a job's company and value-stream priority: a **build priority** (which open order to build first, 1 first) kept on the Sales Order in `custom_build_priority` (Int, allowed on submit), set by clicking the rank on the board, which calls `set_build_priority` (page gate, then write on that Sales Order; a `db.set_value` that leaves `modified` alone, plus a timeline comment), and orders sort by it within each stage before the promise date; a **percent complete** (`product_orders.order_percent_complete`: the build is 80 of it, from the units produced on its submitted Work Orders, and the delivery the last 20); and an **expected end** (`order_expected_end`: the latest planned end of a Work Order still being built, else the promise date, with "After promise" when the plan runs past it), which took the promise-date column's place. What a person chooses on the block (tab, sort, chip, Ranked only, grouping, product lines, columns, widths) is kept per browser in `localStorage` under `chb_*` keys, never in frappe `user_settings`.
+- **One surface (consolidated in v1.159.8):** the dashboard is the **"Projects Dashboard" Custom HTML Block**, embedded on the **Home** and **Projects** workspaces (placed by `setup.custom_html_blocks.sync_custom_html_blocks`, which also *deploys* it — the repo `.js`/`.html`/`.css` become the block's `script`/`html`/`style` on migrate, no asset build). Since v1.781.0 (Mock B) it renders a navy head band — title, search, Refresh with "Updated N min ago", the **+** button whose menu holds **New Project** / **New Master Project**, and four live tiles (Active, Past expected end, Due in 30 days, No company rank) that filter the Priority Overview — over six always-visible tabs: Priority Overview (default; stream chips that combine into a union since v1.798.0, Ranked only, Group by stream), Portfolio Gantt, Internal, Completed, Summary (the old *Dashboard* tab) and, since v1.824.0, **Products** (the operations manager, 2026-11-18: a product sale is a Sales Order, not a Project): the product Sales Orders by stage (Ordered / Paid, Building, Testing, Ready, Delivered) with the promise date and Late, the open product quotations and Products-stream opportunities with the win rate, finished units on hand and component shortages, and the active Projects of type Products (the custom-engineered control panels), narrowed by the product-line chips E-Stops / Control Panels / Other; all in one IIFE (`custom_html_blocks/projects_dashboard.js`). The "View More" button of v1.719.0 is retired. A *second*, parallel desk-page implementation (`/app/project-dashboard`) was **removed** here; the desk shortcut + Project Enhancements workspace link now point at the Projects workspace (`retire_project_dashboard_desk_page` patch).
+- **Data source:** the whitelisted methods in `project_dashboard.py`. `get_project_data` uses bulk SQL/`get_all` for task counts and derives assignees from **ToDo** rows (Project has no `project_user` column — selecting one would raise "Unknown column"). The tiles, the stream chip counts and the **Summary** tab's cards + status/type/completion breakdowns are all computed client-side from that same `get_project_data` payload (no separate endpoint). The Priority Overview's **Budget** column is `custom_project_dollar_amount`; it replaced Spend % (`estimated_costing` over the budget), which was always a dash because `estimated_costing` is 0 on every active project. The Internal tab shows only active projects whose `project_type` is internal (`INTERNAL_PROJECT_TYPES`, defined in the block JS), and the same list is the Priority Overview's "Internal" stream. The **Products** tab reads its own endpoint, `get_products_data`: the page gate, then read permission per section (a section the person cannot read answers `{"allowed": False}`; the paid chip also needs Sales Invoice read), with every rule it applies (which Items are products, an order's stage, which orders the shelf covers, the win rate) in the Frappe-free `erpnext_enhancements/product_orders.py`. A product Item is one the Product Configurator made (`custom_source_configuration`) or one whose code is in a PDT product family, apart from the billing codes PDT-0701 and PDT-0400 (PDT-0030, Sapphire Connect hardware, is a product: the operations manager, 2026-11-18); the item group "Configured Products" alone is not trusted, because prod keeps 13 hand-made Items in it. A Quotation or Sales Order counts only when **every** line is a product or freight (`classify_lines`, the rule quote to order shares): a fountain job carrying one Splash Wizard is a job and stays off the tab, and values are the product lines, never the grand total. A product order with a control panel on it needs a project, so it shows in the control panel section (on its linked Project's row, whatever the Project's type, or as "No project yet"), not on the order board. The win rate is the product quotes' (won = ordered; Lost and Expired are lost), a deal shows through a product quotation that names it, not through the Products value stream, and component shortages leave Work In Progress warehouses out. **Since v1.831.0** (the 2026-11-19 Ops Review) each order on the board carries what a product order has instead of a job's company and value-stream priority: a **build priority** (which open order to build first, 1 first) kept on the Sales Order in `custom_build_priority` (Int, allowed on submit), set by clicking the rank on the board, which calls `set_build_priority` (page gate, then write on that Sales Order; a `db.set_value` that leaves `modified` alone, plus a timeline comment), and orders sort by it within each stage before the promise date; a **percent complete** (`product_orders.order_percent_complete`: the build is 80 of it, from the units produced on its submitted Work Orders, and the delivery the last 20); and an **expected end** (`order_expected_end`: the latest planned end of a Work Order still being built, else the promise date, with "After promise" when the plan runs past it), which took the promise-date column's place. What a person chooses on the block (tab, sort, chip, Ranked only, grouping, product lines, columns, widths) is kept per browser in `localStorage` under `chb_*` keys, never in frappe `user_settings`.
 - **Realtime:** `publish_realtime_update(doc, method)` fires `frappe.publish_realtime("project_dashboard_updated", …)` and is registered on both **Task** `on_update` and **Project** `on_update`.
 - **Permission gating:** the block is visible to anyone who can see its workspace. `check_permission()` still gates the whitelisted reads (Custom Role + Has Role for the "Project Dashboard" page, falling back to the legacy `Project Dashboard Settings.permitted_roles`); list reads fetch with ignore-permissions (a portfolio view), while inline-edit/write endpoints enforce per-document `frappe.has_permission("Project", "write", …)`, and `update_project_details` restricts edits to a whitelisted `EDITABLE_PROJECT_FIELDS` set. Since v1.833.0 the bulk edit, `update_multiple_docs`, accepts only `EDITABLE_PROJECT_FIELDS` for a Project and `EDITABLE_TASK_FIELDS` (`exp_start_date`, `exp_end_date`, `expected_time`, the Tasks tree's editable cells) for a Task; a request naming any other field is refused whole, before anything is written. `tests/test_dashboard_bulk_edit_fields.py` holds the lists to the JavaScript that sends them.
 
@@ -600,7 +600,7 @@ architect engages Sapphire — party Customer; includes its own embedded SOW pag
 **Employee-Contractor Agreement** (DOC-0137). The superseded originals
 (DOC-0032/0034/0099/0100/0102) are deliberately NOT templated.
 
-Since v1.783.0 (Nikolas, 2026-11-03) the NDA and the Employee-Contractor Agreement are
+Since v1.783.0 (the operations manager, 2026-11-03) the NDA and the Employee-Contractor Agreement are
 **hidden**: `enabled = 0` on the Contract Template, so neither picker offers them and
 `create_contract` refuses a new one, while the contracts already issued on them keep working.
 `patches/rename_agreement_templates` makes both changes on an existing site (the seed is
@@ -669,7 +669,7 @@ Template's wording. The role and a one-role "Contract Manager" Role Profile are 
 `patches/seed_contract_manager_role` (pre_model_sync, grants nothing); a user who already has role
 profiles gets the role by adding that profile, since their roles are rebuilt from profiles on save.
 
-Nik, 2026-10-13: every contract generator should be easy to fill out and preview, as a
+The operations manager, 2026-10-13: every contract generator should be easy to fill out and preview, as a
 walkthrough you can do alone or with the client, ending in a full contract signed right there
 or sent for the client to sign in their own time.
 
@@ -683,7 +683,7 @@ or sent for the client to sign in their own time.
   it is `get_contract_html` over the values on screen. The review step lists every field the
   agreement prints that is still empty, read from the template's own `doc.<field>` references.
   "Generate Contract" now opens the new draft here; the form has *Open in Contract Builder*.
-- **The page, v1.612.0.** Nik, on the first version: "the interface is not good … smoother
+- **The page, v1.612.0.** The operations manager, on the first version: "the interface is not good … smoother
   transitions and highlighting where they are at in the agreement process as they go through it
   and let them initial and sign as it gets filled out with information." Three panes that stay
   put: the steps (each with what is left to fill, and a progress bar over the fields the
@@ -722,7 +722,7 @@ or sent for the client to sign in their own time.
   lives `IN_PERSON_LINK_HOURS` (12). The builder polls `get_signing_status` and moves to the
   executed copy when it is signed. *Send it to them* is the existing `send_for_signature`; a
   resend always resets the channel to Email Link.
-- **The emailed code** (`esign/email_code.py`, v1.833.0; Nik, 2026-11-19). On `/contract-sign` the
+- **The emailed code** (`esign/email_code.py`, v1.833.0; the operations manager, 2026-11-19). On `/contract-sign` the
   signer asks for a code (`portal.send_signing_code`), which goes to the address frozen on the
   request and is typed back (`portal.verify_signing_code`) before the session may sign or decline:
   six digits from `secrets`, ten minutes, five tries, three sends per request per fifteen minutes,
@@ -882,7 +882,7 @@ Signature Request's `signed_document`.
 
 ### The Contract button (v1.783.0)
 
-Nikolas, 2026-11-03: "Add Contract button to Scope to view contract. If no contract is listed,
+The operations manager, 2026-11-03: "Add Contract button to Scope to view contract. If no contract is listed,
 then it asks and opens the Contract Builder. Remove the contract tab in Project DocType and just
 make that button the new primary way to view and create contracts."
 
@@ -911,7 +911,7 @@ make that button the new primary way to view and create contracts."
 
 ### Certificate of Warranty (v1.808.0)
 
-Nikolas, 2026-11-12: "I need this added to the Contract Builder", attaching Sapphire's one-year
+The operations manager, 2026-11-12: "I need this added to the Contract Builder", attaching Sapphire's one-year
 Certificate of Warranty as a Word document. It is a ninth Contract Template, added the way the
 other eight were, with the differences below held in `warranty_certificate.py`.
 
@@ -1236,7 +1236,7 @@ A drag-and-drop calendar for planning project Tasks and booking people by the ho
 (`/app/project-planner`). It is linked from the Project Enhancements workspace and, since v1.583.1, from
 the core **Projects** module sidebar right after Task, with Crew Utilization among its reports
 (`setup/workspace_tweaks.add_core_sidebar_items`). Built so a PM cannot send one technician to two
-places at once without being told. Scope set by Nik on 2026-10-08; the whole build is tracked
+places at once without being told. Scope set by the operations manager on 2026-10-08; the whole build is tracked
 under TASK-2026-02427 in PRJ-00580, Phase 1 being TASK-2026-02428.
 
 **Opened from a Project** (v1.667.0). The Project form's *Open in Planner* button (its own button in the page head since v1.779.0; it was *View > Open in Project Planner*)
@@ -1281,7 +1281,7 @@ in the address" block:
 - **A pick replaces, a screen pushes.** `pick_filter` rewrites the entry on screen in place
   (`write_filter_url`, `history.replaceState`, the page's one history write). A filter is not a
   screen: a push per pick would make Back step through every select change before it reached the
-  week before, and Nik's rule is an entry per screen. The entry keeps saying what it shows, so Back
+  week before, and the operations manager's rule is an entry per screen. The entry keeps saying what it shows, so Back
   onto it, a reload and a copied link all show it again. A week, month, view, heatmap, My week or a
   person's route is a screen and moves by `set_route`, carrying the filters (`filter_options`), so
   Back and Forward walk the screens, each with the filters it had. The write happens only on the
@@ -1340,7 +1340,7 @@ Conflicts that were already there before the change do not ask again.
 technicians' free hours and shows their project work read-only; each planner moves only its own
 records. That is the whole point of the engine living here rather than in either API.
 
-**Customer jobs only** (Nik, 2026-10-09, v1.582.0). The planners show Design, Build, Service,
+**Customer jobs only** (the operations manager, 2026-10-09, v1.582.0). The planners show Design, Build, Service,
 Events (Rent) and Delivery work and nothing internal. A task counts when its project's
 `project_type` is in `crew_availability.PLANNER_PROJECT_TYPES`, or the project has a `Value Stream`
 row in `PLANNER_VALUE_STREAMS` (either the `value_stream` or the older `value_streams` column). A
@@ -1373,7 +1373,7 @@ shop" is one setting), through each located task, rental crew task and maintenan
   Project); a rental crew task's booking venue; a visit's site. A stop with no coordinates is
   listed (and counted as `unlocated`) but adds no driving. `backfill_coordinates` geocodes missing
   task and venue addresses daily, because a deploy's Redis flush kills any queued geocode.
-- **Distances are shown in miles** (Nik, 2026-10-09, v1.589.0), measured in km underneath: routing, the
+- **Distances are shown in miles** (the operations manager, 2026-10-09, v1.589.0), measured in km underneath: routing, the
   drive-time cache and the straight-line estimate all keep km, and only what people read converts —
   the route view's legs and total (`pp_mi`), the date suggestions' "2 mi away" (`api/project_planner.fmt_miles`),
   and `get_route`'s `miles` beside each `km` for the `crew_day_route` AI tool. The kiosk's distance to a
@@ -1399,7 +1399,7 @@ shop" is one setting), through each located task, rental crew task and maintenan
   the planner's order, and every time and mile stays the server's.
 - **Suggest dates** ranks the next 10 days (≤ 30) by the driving the task would add to each person's
   route (`insertion_cost`), among people with the free hours — the task's crew, else the Field
-  group. It suggests **when**; it never picks a crew on its own (Nik declined that). "Book" saves the
+  group. It suggests **when**; it never picks a crew on its own (the operations manager declined that). "Book" saves the
   date and adds the person in one `save_task`, through the same reason prompt as a drag. Also a
   read-only AI tool: `crew_schedule_suggestions`, with `crew_day_route` beside it.
 - **The Google key never reaches a log.** Only `routing._google_post` (Routes) and
@@ -1492,7 +1492,7 @@ shop" is one setting), through each located task, rental crew task and maintenan
     already had 27). Frappe strips level-2 fields from the save response for anyone else.
   - The stored figure is refreshed when the Project is saved (`budget_rollup.refresh_labor_forecast`,
     its own `try`) **and nightly** (`planner_tracking.refresh_labor_forecasts`, `scheduler_events`
-    `daily_long`; Nik, 2026-10-09), so it no longer goes stale as bookings and clock-ins change; the
+    `daily_long`; the operations manager, 2026-10-09), so it no longer goes stale as bookings and clock-ins change; the
     planner's strip always reads it live. The nightly job takes every Project that is not closed
     (`crew_availability.CLOSED_PROJECT_STATUSES`) and has a Labor budget line, computes the forecast
     with cost (`google=False`: no Google calls) and writes it with `frappe.db.set_value` on the child
@@ -1523,7 +1523,7 @@ shop" is one setting), through each located task, rental crew task and maintenan
   `after_insert`, so the values go in with the one insert and pass the Task's own validation.
 - **Weather** (`planner_weather`, Open-Meteo: free and keyless): a task ticked *Outdoor work*
   (`custom_outdoor`) carries `weather`, the days of its span with rain ≥ 60%, a low ≤ 32 °F or wind
-  ≥ 25 mph. Units are imperial (Nik, 2026-10-09: "keep the weather thresholds but use imperial"):
+  ≥ 25 mph. Units are imperial (the operations manager, 2026-10-09: "keep the weather thresholds but use imperial"):
   the request asks Open-Meteo for `temperature_unit=fahrenheit` and `wind_speed_unit=mph`, nothing
   is converted, and the chips read "Freezing 28 °F" and "Wind 28 mph". The thresholds are the same
   lines as before (32 °F is freezing; 25 mph is the old 40 kilometres an hour, rounded). Each
@@ -1538,7 +1538,7 @@ shop" is one setting), through each located task, rental crew task and maintenan
   8h)"). At most 31 days, and Google-free. It answers **when** and **who could**; it never books
   anyone ("suggest a crew" was declined).
 - **Customer date confirmation, both planners** (`customer_confirmations`). **Off until Settings →
-  *Email customers their visit date* is ticked**, and it stays off until Nik has designed the
+  *Email customers their visit date* is ticked**, and it stays off until the operations manager has designed the
   email (2026-10-08). With it on:
   - A customer-facing task's firm start date being set or moved, a pencil task being firmed up, or
     the flag being ticked on a dated task emails the customer once. So does a draft visit that has
@@ -1564,13 +1564,13 @@ shop" is one setting), through each located task, rental crew task and maintenan
 
 ### Quick looks and polish (Phase 6A — TASK-2026-02467)
 
-Nik, 2026-10-09: "make it as user friendly as possible … one feature I want is to be able to click
+The operations manager, 2026-10-09: "make it as user friendly as possible … one feature I want is to be able to click
 the Technicians name or something and see what their specific schedule is in a pop up or something
 so as not to lose context overall." Everything here applies to **both** planners and opens in the
 planner kit's side drawer (below), which leaves the calendar visible and usable behind it: it still
 scrolls, and cards still move by drag.
 
-Since v1.753.0 a tap on a name, a project's name or a card opens its **record** (Nik, 2026-10-27; see
+Since v1.753.0 a tap on a name, a project's name or a card opens its **record** (the operations manager, 2026-10-27; see
 [A tap opens the record](#a-tap-opens-the-record-v17530)). The person peek, the project peek and the side
 panel below are on the hold / right-click menu instead (*See their week*, *Project at a glance*, *Quick
 edit*); a date still opens the day peek.
@@ -1644,7 +1644,7 @@ node, drives the kit's history handling against a fake browser history.
 
 ### The toolbar (v1.687.0, v2)
 
-Nik picked the redesign from a mockup on 2026-10-14. Every phase had appended its own buttons to the
+The operations manager picked the redesign from a mockup on 2026-10-14. Every phase had appended its own buttons to the
 bar (6A's help, 6B's search, 6C's Color by, Tap to move, Views and Print, 3B's Draft mode, My week and
 crew sheet, 6D's Conflicts and Block time, Phase 4's Running over and Utilization, Copy week, Undo),
 so it had grown into one long flat row. v1.687.0 made it **one bar** with four menus
@@ -1655,7 +1655,7 @@ approved 2026-10-21) folds those four into two, and gives both planners the same
 ‹ Today ›  title   search  Project  PM  Group   [alert chips]  + Add ▾  More ▾  ↶  ?  ↻   [Lookahead] Gantt Crew Calendar Overview
 ```
 
-- **The tabs sit at the bar's right end** (v1.788.0; Nikolas, 2026-11-03: "Float right for the side for
+- **The tabs sit at the bar's right end** (v1.788.0; the operations manager, 2026-11-03: "Float right for the side for
   the Lookahead, Gantt, Crew, Calendar, and Overview tabs"), after the tools, with the Calendar's
   Week/Month switch beside them; ‹ Today › and the range stay left. It is DOM order (`build_shell`
   appends `$seg` and `$cal_seg` after the refresh button), not a CSS `order`, so the tablist, the keyboard
@@ -1727,7 +1727,7 @@ in a header of their own, each its own history entry:
   hours still books a full day (the engine's rule, `crew_availability.full_day_hours`), so the day cell
   says *Full*, *3h free* or *Off* as before. The tray (*Not scheduled*, *Needs crew*) sits beside the board
   on a laptop and above it on a phone. **A person's day is ordered by project name, then task name**
-  (v1.788.0, `booking_order`; Nikolas, 2026-11-03: "events should go in order of Project Name, Task
+  (v1.788.0, `booking_order`; the operations manager, 2026-11-03: "events should go in order of Project Name, Task
   Name"), a drive and a personal block first, another planner's bookings among the rest by the names they
   came with; the Calendar's foreign items take the same order. **Resting the mouse on a chip** (any
   `.pp-card` or `.pp-fcard`, on every tab) draws the kit's hover card after a short delay (`PPH` block,
@@ -1736,7 +1736,7 @@ in a header of their own, each its own history entry:
   overdue marks, conflicts and warnings in red, the hours-actual and equipment notes. Gone when the mouse
   leaves, on Esc, a press, a scroll or a route change; mouse and pen only, so a phone's hold-to-open quick
   look is unchanged; the chip's `title=` stays as the accessible fallback. **A day's free hours read
-  "8h pencil" alone when the pencil covers them** (v1.788.0, `pp_hours_text`; Nikolas: "Pencil should be
+  "8h pencil" alone when the pencil covers them** (v1.788.0, `pp_hours_text`; the operations manager: "Pencil should be
   the only hours displayed when something is tentative"), else "4h free · 2h pencil" with no plus sign;
   Full, Over and Off keep the pencil after them. The Capacity heatmap reads the same way (an all-pencil
   week is "8h pencil"; otherwise "36h of 40h · 4h pencil"). *Day n of N* counts the **task's** working days from its own dates,
@@ -1829,7 +1829,7 @@ router's, which costs at most one Back that re-renders the same planner.
 ### Personal blocks, day notes and the Conflict center (Phase 6D — TASK-2026-02470)
 
 The backend half, for both planners; the page UI is the next section, on top of the Phase 6A kit.
-Nik's decisions of 2026-10-09.
+The operations manager's decisions of 2026-10-09.
 
 - **Personal blocks** (`Planner Block`, [`api/planner_blocks.py`](../api/planner_blocks.py)):
   "unavailable 2–4 pm", "shop day". One person, one day (several days away belong in HR time off),
@@ -1863,7 +1863,7 @@ Nik's decisions of 2026-10-09.
   day cells carry `blocks` beside `items` (an item opens a Task or a trip; a block has nothing to open).
 - **Digests.** The combined 6 AM message leads with the day's notes for the person's group, then
   their own blocks with their own note. **Neither a note nor a block sends a message by itself**
-  (Phase 6E, Nik, 2026-10-09: a note is included only if the person gets a text anyway; Phase 6D had
+  (Phase 6E, the operations manager, 2026-10-09: a note is included only if the person gets a text anyway; Phase 6D had
   made a day note alone message everyone it applied to): a person with nothing booked gets nothing and
   no claim is made. The `Planner Digest Log` claim is untouched, so it is still at most once a day. The
   maintenance and rental digests, which reach only the people the combined one does not cover, add the
@@ -1902,7 +1902,7 @@ Nik's decisions of 2026-10-09.
 
 ### Faster scheduling (Phase 6B — TASK-2026-02468)
 
-Nik picked four things on 2026-10-09: a right-click menu, drag-to-resize with double-click quick add,
+The operations manager picked four things on 2026-10-09: a right-click menu, drag-to-resize with double-click quick add,
 moving several tasks at once, and search with keyboard shortcuts. The Maintenance Planner gets what
 applies to visits (see its README). Two rules run through all of it: **nobody is picked for anyone**
 ("suggest a crew" was declined: Assign to… lists who is free and the planner clicks one), and **every
@@ -1914,7 +1914,7 @@ do to a drag.
   lifts at 0.3 s as before, and is only dropped back where it was). On a task card: *Edit* (the 6A side
   panel), *Assign to…*, *Move to next free day*, *Pencil* or *Firm up*, *Duplicate*, *Duplicate to…*,
   *Split across days…* (one-day task: *Split in two…*), *Project at a glance*, *Open project*. On an empty
-  spot: *Add task here…* and *Everyone's day*. On a name: *See their week*. Since v1.788.0 (Nikolas,
+  spot: *Add task here…* and *Everyone's day*. On a name: *See their week*. Since v1.788.0 (the operations manager,
   2026-11-03: "Open Link in New Tab for right click") *Open task in new tab* follows *Open task* and *Open
   project in new tab* follows *Open project*, on a card's menu, a project name's and the Overview's rows,
   and **Ctrl+Enter** (⌘Enter) on a focused card, task name or project name does the same
@@ -2013,7 +2013,7 @@ Things that look like bugs and are not:
   [Follow-ups](#follow-ups-phase-6e--task-2026-02471)); before that they stayed on the first.
 ### Big picture, tablet mode and print (Phase 6C — TASK-2026-02469)
 
-Nik picked all six on 2026-10-09, for **both** planners. The page work is `PP6C_METHODS` /
+The operations manager picked all six on 2026-10-09, for **both** planners. The page work is `PP6C_METHODS` /
 `MP6C_METHODS`, the pure half is the kit's `big_picture`, and the one backend module is
 [`api/planner_views_prefs.py`](../api/planner_views_prefs.py).
 
@@ -2173,7 +2173,7 @@ its own write path. No new endpoint: everything calls the Phase 6D backend above
     Each day is a `day_entry` plus `today_items`: `order`, `leave_by` (`leave_by_clock`: arrival less the
     drive, `route_slots`' arithmetic), `miles`, `weather`, `equipment` (`engine.read_equipment`), `day_of`
     (`task_day_of`: working days, so a weekend is not a day) and `fountain_move`.
-  - **Landing (Nik, 2026-10-21: "remember the last-used tab per device ... filters can stay per person"):**
+  - **Landing (the operations manager, 2026-10-21: "remember the last-used tab per device ... filters can stay per person"):**
     a bare `/project-planner` opens the tab **this device** last showed (`p8_landing`, called from
     `p6c_before_route` once the person's saved filters are in): week, month, crew, heatmap or Today, kept
     in the browser's storage under `ee_project_planner_tab:<user>` (`p8_tab`, `p8_remember_tab`, written
@@ -2207,7 +2207,7 @@ pins it, and runs the kit's renderers and forms under node.
 
 ### Follow-ups (Phase 6E — TASK-2026-02471)
 
-Four small changes Nik decided on 2026-10-09, after using Phases 6B and 6D. The page work is
+Four small changes the operations manager decided on 2026-10-09, after using Phases 6B and 6D. The page work is
 `PP6E_METHODS` / `MP6E_METHODS` at the end of each page file (the Maintenance Planner's *Add visit* is
 its own section in [sapphire_maintenance/README.md](../sapphire_maintenance/README.md#maintenance-planner)).
 
@@ -2218,7 +2218,7 @@ its own section in [sapphire_maintenance/README.md](../sapphire_maintenance/READ
   **counted from its own start**: a Friday plus one is the Monday, a landing on a weekend goes to the
   next weekday going forwards (a card dropped on a Saturday lands on the Monday after) and **the Friday
   before going backwards** (the move is backwards when the drop is earlier than where the card was: a
-  card dragged from Wednesday onto the Saturday before lands on that Friday; Nik, 2026-10-09), and each
+  card dragged from Wednesday onto the Saturday before lands on that Friday; the operations manager, 2026-10-09), and each
   task **keeps its length in working days** (Wednesday to Friday, three working days, moved two working days on is Friday to
   Tuesday). A task that is only a weekend has no working days and keeps its calendar length. The
   offsets are worked out on the page and sent to `move_many` as explicit starts and ends, so the server
@@ -2262,7 +2262,7 @@ its own section in [sapphire_maintenance/README.md](../sapphire_maintenance/READ
   `remove_created_visit`, `sites_query`); `tasks._draft_maintenance_record` is now
   `tasks._new_maintenance_record` (the builder) plus the scheduler's insert, so both make a visit the
   same way.
-- **A second open visit for the same fountain warns** (Maintenance Planner, Nik, 2026-10-09: warn,
+- **A second open visit for the same fountain warns** (Maintenance Planner, the operations manager, 2026-10-09: warn,
   never block). Submitting two open visits for one fountain would roll the contract's next visit date
   forward twice, so when the site's active contract already has an open (not submitted, not canceled)
   regular visit for the fountain, `create_visit` answers `needs_reason` unsaved, like an overbooking,
@@ -2286,7 +2286,7 @@ Project Planner needs no constructor hook (its style is in `project_planner.css`
 
 ### Build out tasks, Needs tasks and the richer quick add (T1, v1.602.0)
 
-Nik, 2026-10-12: "I definitely want to be able to easily create tasks for projects in the project
+The operations manager, 2026-10-12: "I definitely want to be able to easily create tasks for projects in the project
 planner screen so I don't have to leave it to build out tasks for a project." The page work is
 `PPT1_PURE` / `PPT1_METHODS` at the end of `project_planner.js` (the **T1** block, methods `t1_*`); the
 server is `api/planner_actions.py`.
@@ -2331,7 +2331,7 @@ server is `api/planner_actions.py`.
 - **Needs tasks** (tray, below Unscheduled; collapsed with its count until opened): the Active
   customer-job projects with **no task at all** (no leaf task that is not a template or canceled: a
   project whose phases exist but whose work does not is listed; the line says "No tasks yet"). A
-  project whose tasks are all finished is **left out**, by Nik's decision (2026-10-12, "Only no-task
+  project whose tasks are all finished is **left out**, by the operations manager's decision (2026-10-12, "Only no-task
   projects"): on production the first definition listed 304 stale Active customer jobs with every task
   finished against 17 with no task, and buried the 17. Each row has a *Build out* button
   and the name that opens the project's side panel. `get_projects_needing_tasks` is **one** query for the
@@ -2355,7 +2355,7 @@ Hooks into the class and Phase 6A, one line each: `init_t1` (constructor), `t1_l
 
 ### New tasks in Draft mode, Paste a list and Copy from project (T2, v1.603.0)
 
-Nik, 2026-10-12: "build out a whole new schedule as a draft and publish it once." Publishing is also
+The operations manager, 2026-10-12: "build out a whole new schedule as a draft and publish it once." Publishing is also
 when work reaches Google Calendar (the sync follows saved Tasks), so **a drafted new task is never a
 Task**. Server: `api/project_planner.py` (the "T2" block) and `api/planner_actions.py`; page: the draft-mode
 block, Phase 6B's menu and the T1 block. `tests/test_planner_draft_new_tasks.py` pins it.
@@ -2400,7 +2400,7 @@ block, Phase 6B's menu and the T1 block. `tests/test_planner_draft_new_tasks.py`
 
 ### Phase templates and task bundles (T3, v1.608.0)
 
-Nik, 2026-10-12: start a job's plan from DOC-0041's phases instead of typing it, and keep reusable,
+The operations manager, 2026-10-12: start a job's plan from DOC-0041's phases instead of typing it, and keep reusable,
 composable **bundles** of tasks ("Control panel design + build" and its subtasks) to pick from. Server:
 `api/planner_templates.py` (two reads) and `planner_templates.py` here (the rules, pure); page: the **T3**
 block at the end of `project_planner.js` (`PPT3_PURE` / `PPT3_METHODS`, methods `t3_*`), reached from the
@@ -2488,7 +2488,7 @@ System Manager and Projects Manager (`patches/grant_project_template_editing.py`
 
 ### AI draft: a task breakdown for the grid (T4, v1.609.0)
 
-Nik, 2026-10-12: the Build out grid can propose a task breakdown, which the planner edits and creates as
+The operations manager, 2026-10-12: the Build out grid can propose a task breakdown, which the planner edits and creates as
 usual. A footer action, **AI draft…** (`t4_actions`, the `PPT4` block at the end of `project_planner.js`),
 opens a dialog (*Describe the job*, optional; Append or Replace when the grid has tasks), shows a spinner,
 and fills the grid through `t1_set_rows`, the path Copy from project uses. Rows carry a quiet mark
@@ -2519,7 +2519,7 @@ Server side it is one endpoint, [`api/planner_ai_draft.draft_task_breakdown`](..
 
 ### Per-project publish and baseline (P3, v1.702.0, Planner UX redesign)
 
-The back end for Nik's D5, D8 and D11 of 2026-10-21 (`docs/planner-ux-redesign.md` §4.8). The page
+The back end for the operations manager's D5, D8 and D11 of 2026-10-21 (`docs/planner-ux-redesign.md` §4.8). The page
 that calls it is P4; until then nothing on screen changes.
 
 - **Each project's schedule is *Draft* or *Published*** (`Project.custom_schedule_status`, read-only,
@@ -2552,7 +2552,7 @@ that calls it is P4; until then nothing on screen changes.
 
 ### Tasks that follow, Draft schedules and "Notify crew?" (P4, Planner UX redesign)
 
-Nik's D8, D10, D11 and D15 (2026-10-21). The page side is the `PPAS` block at the end of
+The operations manager's D8, D10, D11 and D15 (2026-10-21). The page side is the `PPAS` block at the end of
 `project_planner.js` (and `MPAS` at the end of `maintenance_planner.js`); the server side is in
 `api/project_planner.py` ("P4: the tasks that follow") and `planner_actions.move_many`.
 
@@ -2598,7 +2598,7 @@ Nik's D8, D10, D11 and D15 (2026-10-21). The page side is the `PPAS` block at th
     schedule's task through `planner_actions._draft_many(clear=True)`, the path `move_many` drafts
     by, and conflicts are warnings. Its `updated` entry says `drafted`. The saved ones work as before,
     with no followers.
-    - **A follower moves only when it is in the way** (Nik, 2026-10-23). That is when it starts, as
+    - **A follower moves only when it is in the way** (the operations manager, 2026-10-23). That is when it starts, as
       drafted or else as stored, on or before the new last day of a task it waits on that the action
       moved. It moves to the working day after, keeping its length in working days
       (`_draft_followers(clear_of=…)`, `_clearing_step`). This cascades, and a follower already clear
@@ -2626,7 +2626,7 @@ Nik's D8, D10, D11 and D15 (2026-10-21). The page side is the `PPAS` block at th
   - **Split** is refused on a Draft schedule (`SCHEDULE_SPLIT_REFUSAL`): a split changes a task and
     creates another at once, which no draft row can hold. The right-click item is greyed with "Draft
     schedule: publish it first".
-  - **Mark done and Cancel stay live**, on a Draft schedule and under the hold alike (Nik,
+  - **Mark done and Cancel stay live**, on a Draft schedule and under the hold alike (the operations manager,
     2026-10-23). They record what happened, not the plan, and a draft row holds no status. The
     confirmation first names each selected task with a drafted reschedule that is not published
     (`drafted_start`). It says that the tasks drafted along with it will still publish where they
@@ -2690,7 +2690,7 @@ Nik's D8, D10, D11 and D15 (2026-10-21). The page side is the `PPAS` block at th
   `scripts/test_planner_autoshift.js` drives both real pages under node.
 ### The Lookahead, the planner's home tab (P5, v1.708.0, Planner UX redesign)
 
-Nik's D2 of 2026-10-21 (`docs/planner-ux-redesign.md` §4.2): the screen a PM lands on is a lookahead
+The operations manager's D2 of 2026-10-21 (`docs/planner-ux-redesign.md` §4.2): the screen a PM lands on is a lookahead
 across all jobs. Rows are projects, then their phases, then tasks; three weeks run across, starting on
 the site's first weekday (Sunday on production). It is the page's `PPL` block and
 `api/planner_lookahead.get_lookahead`.
@@ -2730,10 +2730,10 @@ the site's first weekday (Sunday on production). It is the page's `PPL` block an
   which replaces the Needs crew tray. The Overdue tray stays. The Resources panel is not on this tab.
 - **Collapsing** a project or a phase draws its work as plain runs, and is remembered in this browser.
   Since v1.788.0 the arrows, Expand all / Collapse all, the Needs crew chip, "+N more" and the Overview's
-  Expand all redraw inside `ppl_keep_scroll` (Nikolas, 2026-11-03: expanding "refreshes the view bringing
+  Expand all redraw inside `ppl_keep_scroll` (the operations manager, 2026-11-03: expanding "refreshes the view bringing
   you to the top"): the board's pane, every scrolling ancestor and the window are taken before the redraw
   and put back after it, in a `finally`.
-- **A month band** (v1.788.0; Nikolas: "don't just show the weeks, but also the month") sits over the day
+- **A month band** (v1.788.0; the operations manager: "don't just show the weeks, but also the month") sits over the day
   headings: one cell a month across its days ("November"; the short name where fewer than four of its days
   are on screen, the full name on hover; the year said only when the window holds two), sticky at the top
   with the headings sticking just under it, as the Gantt's timeline reads. A week start keeps its left
@@ -2754,7 +2754,7 @@ the site's first weekday (Sunday on production). It is the page's `PPL` block an
 
 ### The Gantt tab, one project start to finish (P6, v1.709.0, Planner UX redesign)
 
-Nik's D1 of 2026-10-21 ("Gantt: phases + deps"; `docs/planner-ux-redesign.md` §4.3): a PM plans one job
+The operations manager's D1 of 2026-10-21 ("Gantt: phases + deps"; `docs/planner-ux-redesign.md` §4.3): a PM plans one job
 from its first task to its last. It is the page's `PPG` block, the app's DHTMLX widget
 (`erpnext_enhancements.gantt.mount`, the Project form's Schedule tab's) and
 `api/planner_gantt.get_project_gantt`.
@@ -2773,7 +2773,7 @@ from its first task to its last. It is the page's `PPG` block, the app's DHTMLX 
   (`PP.once_params`): `handle_route` takes it off `route_options` and `write_filter_url` leaves it out
   of the address, so Back, Forward and a reload show the Gantt and nothing more. On any other screen,
   with any other value, or after a refusal, it does nothing.
-- **The landing** (approved 2026-10-21 as Nik's per-device rule, no exception). The Gantt is one of P8's
+- **The landing** (approved 2026-10-21 as the operations manager's per-device rule, no exception). The Gantt is one of P8's
   remembered tabs, with its project kept beside it (`ee_project_planner_gantt:<user>`). A bare
   `/project-planner` on a device whose tab is the Gantt is replaced by `/gantt/<that project>`; with no
   project stored, or one the server refuses (`ppg_refused`), the device forgets it and the Lookahead
@@ -2806,7 +2806,7 @@ from its first task to its last. It is the page's `PPG` block, the app's DHTMLX 
 
 ### The Overview tab and the weekly summary (P9, v1.715.0, Planner UX redesign)
 
-Nik's D3 and D16 of 2026-10-21 (`docs/planner-ux-redesign.md` §4.7), for the CEO and the approvers: "All jobs
+The operations manager's D3 and D16 of 2026-10-21 (`docs/planner-ux-redesign.md` §4.7), for the CEO and the approvers: "All jobs
 on a timeline", "Exceptions only", "A weekly summary". It is the page's `PPO` block,
 `api/planner_overview.get_overview` and `planner_weekly_summary.py`.
 
@@ -2814,7 +2814,7 @@ on a timeline", "Exceptions only", "A weekly summary". It is the page's `PPO` bl
   `/<date>/12` for 3, 9 or 12 months instead of 6). A bare or garbled one opens today's month. A step
   (‹ ›, a month), the months picker and the tab are routes, so Back and Forward step through them;
   Expand all, the lines list and a job's arrow are not.
-- **The landing** (Nik, 2026-10-22). An **Executive Team** member's desktop *first* visit opens the Overview
+- **The landing** (the operations manager, 2026-10-22). An **Executive Team** member's desktop *first* visit opens the Overview
   instead of the Lookahead (`ppo_first_tab`, from the boot's roles; nothing is fetched). After that the
   per-device last-used tab applies like everyone else's: the Overview is one of P8's remembered tabs. A
   phone's first visit is still Today. A link that names a filter never lands on the Overview from the
@@ -2881,7 +2881,7 @@ on a timeline", "Exceptions only", "A weekly summary". It is the page's `PPO` bl
 
 ### The first-visit tour and the help (P12, v1.716.0, Planner UX redesign)
 
-The last PR of the redesign (`docs/planner-ux-redesign.md` §7). Nik, 2026-10-21: "When we are close to
+The last PR of the redesign (`docs/planner-ux-redesign.md` §7). The operations manager, 2026-10-21: "When we are close to
 finishing, I'd like a brief and simple tutorial on the planner for every first time visitor." Two things: a
 **tour** that shows once, and **"?"** rewritten for the new tabs. It is the page's `PPTOUR` block (the last in
 `project_planner.js`), the kit's `planner_kit.tour` (`planner_kit/tour.js`), and
@@ -2961,7 +2961,7 @@ Planner has its twin (`MPTOUR`; see the Sapphire Maintenance README).
 
 ### Simple mode (v1.723.0)
 
-Nik, 2026-10-22: "an easy view that is simple and doesn't overwhelm the user, but enables them to quickly and easily
+The operations manager, 2026-10-22: "an easy view that is simple and doesn't overwhelm the user, but enables them to quickly and easily
 see all the data in a simple view, both historical data and future data". The design and his decisions S1–S14 are
 [`docs/planner-simple-mode.md`](../../docs/planner-simple-mode.md).
 
@@ -3000,7 +3000,7 @@ see all the data in a simple view, both historical data and future data". The de
 
 ### A tap opens the record (v1.753.0)
 
-Nik, 2026-10-27: "When using the Project Planner or other planners, tapping the task should take you to the
+The operations manager, 2026-10-27: "When using the Project Planner or other planners, tapping the task should take you to the
 task, tapping the project should take you to the project, and so on." This replaces the R1 rule "clicking a
 bar opens the task in the side panel" (`docs/planner-ux-redesign.md` §4.2) and 6A's "click a name to see
 their week". He picked each part:
@@ -3082,16 +3082,16 @@ their week". He picked each part:
 ## Calendar sync (C2, v1.604.0)
 
 When planners commit work, ERPNext pushes it **one way** to Sapphire's existing shared Google
-Calendars so the team can see the schedule there. Nik's decisions of 2026-10-12, settled:
+Calendars so the team can see the schedule there. The operations manager's decisions of 2026-10-12, settled:
 
 - **ERPNext is the only source of truth.** Nothing ever flows from Google into ERPNext; two-way sync was
   withdrawn. (The one exception came later, by design: C4 reads people's own time off off the vacations
   calendar, see [Time off in](#time-off-read-in-from-google-c4-v16070).) An edit made in Google is undone by snap-back (below).
-- **Three calendars that already exist**, owned by Nik's account, all America/Denver: **Projects** (firm
+- **Three calendars that already exist**, owned by the operations manager's account, all America/Denver: **Projects** (firm
   and pencil project tasks, day notes), **Maintenance** (visits, projected contract visits) and **Company
   Holidays & Vacations** (unavailable blocks). Their IDs go in Calendar Sync Settings, typed or picked
   from the account's own list (*Pick calendars*, which shows only calendars it can change).
-- **Identity: one Google account by OAuth, "for now"** (Nik's). A service account cannot do it: Workspace
+- **Identity: one Google account by OAuth, "for now"** (the operations manager's). A service account cannot do it: Workspace
   caps sharing outside the domain at "See all event details". *Authorize with Google* uses the OAuth client
   in **Google Settings** (Frappe's) and Frappe v16's shared callback,
   `/api/method/frappe.integrations.google_oauth.callback` (v16.31+), with a server-side state naming our
@@ -3192,7 +3192,7 @@ client's backoff and the wiring.
 
 People already put their own time off on **Company Holidays & Vacations** by hand ("<name> Off", "<name> -
 ooo"). `calendar_sync/time_off.py` reads those events into the planners as **Unavailable Planner Blocks**
-(Nik, 2026-10-12, settled). Off by default: Calendar Sync Settings → *Read time off from Google*, which
+(the operations manager, 2026-10-12, settled). Off by default: Calendar Sync Settings → *Read time off from Google*, which
 also needs the master switch, an authorized account and the calendar ID.
 
 - **Reading**: C2's client, `events.list` with `singleEvents=true`. Every 10 minutes from its own
@@ -3227,7 +3227,7 @@ ERPNext's own events are ignored, block create/update/delete, hand-made blocks u
 the review list, one alert per block, no read with a switch off, and a dry run that writes nothing.
 ### Route times and leave-by (C3, v1.605.0)
 
-C2 writes every item all-day. C3 gives **route stops real times** (Nik's decisions, 2026-10-12):
+C2 writes every item all-day. C3 gives **route stops real times** (the operations manager's decisions, 2026-10-12):
 
 - **Which events are timed.** A single-day, firm (not pencil), active task, visit or projected visit in
   the **near window** (Calendar Sync Settings `timed_days_ahead`, default 14 days, today included; 0 turns
@@ -3249,7 +3249,7 @@ C2 writes every item all-day. C3 gives **route stops real times** (Nik's decisio
   alone and the nightly repair never prices a route in the past.
 - **"Leave by 7:35 am"** leads the description of the first stop of the timing person's day: the arrival
   less the drive. Google reminders are not used: they belong to the account that writes the events.
-- **One event per task, timed from the lead's route** (a judgement call Nik can revisit): no lead, the
+- **One event per task, timed from the lead's route** (a judgement call the operations manager can revisit): no lead, the
   first crew member; a lead with no route that day, the next who has one. When another crew member's slot
   differs the description adds "Times are <name>'s route (times differ by person)". A visit's technician is
   its lead.
@@ -3275,11 +3275,11 @@ C2 writes every item all-day. C3 gives **route stops real times** (Nik's decisio
 
 Before the sync, the maintenance schedule was kept by hand on the shared **Maintenance** calendar: one
 recurring series per site, with occurrences dragged around by hand, and descriptions holding site
-knowledge written down nowhere else (Google Sites links, special instructions, gate codes). Nik's plan
+knowledge written down nowhere else (Google Sites links, special instructions, gate codes). The operations manager's plan
 (2026-10-12, settled): copy that knowledge into the Maintenance Profiles **through a review list**, fill a
 missing site address the same way, **end the hand-made series at the cutover** (past occurrences stay as
 history, future ones stop), and switch the sync on by hand. Deleting the old "ERPNext Tasks / Project /
-ToDo" calendars is Nik's job too. Everything is in `calendar_sync/cutover.py`, behind
+ToDo" calendars is the operations manager's job too. Everything is in `calendar_sync/cutover.py`, behind
 `api/calendar_cutover.py` (System Manager only, POST only), and the page **is the Calendar Cutover Item
 list** (*Cutover* menu; also *Sync → Cutover from the old Maintenance calendar* on the Settings form).
 

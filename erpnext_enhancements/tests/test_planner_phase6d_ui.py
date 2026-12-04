@@ -129,7 +129,7 @@ def setUpModule():
 	frappe.PermissionError = type("PermissionError", (Exception,), {})
 	frappe.get_traceback = lambda: ""
 	frappe.log_error = lambda *a, **k: None
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[], flags=types.SimpleNamespace())
 	frappe.flags = types.SimpleNamespace()
 	frappe.get_roles = lambda user=None: []

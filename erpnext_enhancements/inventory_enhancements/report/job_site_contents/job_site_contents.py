@@ -3,7 +3,7 @@
 
 """Job Site Contents: what is at each job site, by job (v1.805.0).
 
-Nik, 2026-11-12: "I want to be able to view what's at the Job Site, and have it be useful so it
+The operations manager, 2026-11-12: "I want to be able to view what's at the Job Site, and have it be useful so it
 filters by project as well." One row per item at a job's site warehouse: how many, what they are
 worth, when they arrived and how long they have been there. Filters: Project, Customer, Item and
 Item Group, every one optional. With none, it is everything out on every job.

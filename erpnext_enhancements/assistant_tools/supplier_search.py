@@ -2,7 +2,7 @@
 
 The assistant's door to the Supplier Finder (v1.726.0). It runs the same
 ``api.supplier_search.run_search`` that the ``/desk/supplier-finder`` page and the Item and
-Purchase Order buttons call. Nik, 2026-10-22: "I know we need a pump, but I don't remember all our
+Purchase Order buttons call. The operations manager, 2026-10-22: "I know we need a pump, but I don't remember all our
 pump suppliers." A search can be a kind of item ("pump"), a phrase ("submersible pump") or a model
 or part number ("EQKT750"). Suppliers come back ranked by what we bought from them, quoted or
 listed, and a matching Supplier Group or name only adds suppliers at the bottom.

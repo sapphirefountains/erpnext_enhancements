@@ -130,7 +130,7 @@ function kb_submit(frm) {
 					title: __("Sent for review"),
 					indicator: "orange",
 					message: __(
-						"It is in review, but no KB Approver is free to approve it: every one of them created, submitted or changed it. Ask Nik to grant KB Approver to someone who has not worked on it."
+						"It is in review, but no KB Approver is free to approve it: every one of them created, submitted or changed it. Ask the operations manager to grant KB Approver to someone who has not worked on it."
 					),
 				});
 			}

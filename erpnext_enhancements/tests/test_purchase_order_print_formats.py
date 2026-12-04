@@ -656,7 +656,7 @@ def _shipped_format_names():
 
 
 class TestTheSalesInvoiceCleanup(unittest.TestCase):
-    """Nik: "clean up all the print formats for Sales Invoice and make the default of the
+    """Noah: "clean up all the print formats for Sales Invoice and make the default of the
     print formats these new ones" (v1.535.0)."""
 
     EXPECTED = {

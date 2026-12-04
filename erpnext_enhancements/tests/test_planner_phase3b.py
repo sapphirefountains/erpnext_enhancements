@@ -306,14 +306,14 @@ def setUpModule():
 	utils.strip_html_tags = lambda text: re.sub(r"<[^>]+>", "", str(text))
 	utils.escape_html = lambda text: str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 	utils.get_url = lambda path="": "https://erp.example.com" + (path or "")
-	utils.get_fullname = lambda user=None: {"nik@example.com": "Nik Bradshaw"}.get(user, user)
+	utils.get_fullname = lambda user=None: {"noah@example.com": "Noah Brandt"}.get(user, user)
 	frappe.utils = utils
 	frappe._ = lambda text, *a, **k: text
 	frappe.whitelist = lambda *a, **k: (a[0] if a and callable(a[0]) else (lambda fn: fn))
 	frappe.throw = _throw
 	frappe.PermissionError = _PermissionError
 	frappe.DoesNotExistError = _DoesNotExist
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[])
 	frappe.flags = types.SimpleNamespace()
 	frappe.parse_json = json.loads
@@ -345,7 +345,7 @@ def tearDownModule():
 def _reset():
 	frappe.roles = ["Projects User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
-	frappe.session.user = "nik@example.com"
+	frappe.session.user = "noah@example.com"
 	frappe.local = types.SimpleNamespace(message_log=[])
 	frappe.flags = types.SimpleNamespace()
 	frappe.tables = {"Planner Draft Change": [], "Planner Digest Log": []}
@@ -407,7 +407,7 @@ def _settings(**values):
 PEOPLE = [
 	{"name": "RES-1", "resource_name": "Avery Hayes", "user": "avery@example.com", "is_active": 1},
 	{"name": "RES-2", "resource_name": "Lena Park", "user": "lena@example.com", "is_active": 1},
-	{"name": "RES-3", "resource_name": "Nik Bradshaw", "user": "nik@example.com", "is_active": 1},
+	{"name": "RES-3", "resource_name": "Noah Brandt", "user": "noah@example.com", "is_active": 1},
 ]
 
 
@@ -447,7 +447,7 @@ def _task(name="TASK-1", start="2026-10-12 08:00:00", end="2026-10-14 17:00:00",
 	return doc
 
 
-def _draft_row(task, payload, base=BASE, owner="nik@example.com", status="Draft", name=None):
+def _draft_row(task, payload, base=BASE, owner="noah@example.com", status="Draft", name=None):
 	frappe.counter += 1
 	row = {
 		"name": name or f"PDC-{frappe.counter}",
@@ -779,7 +779,7 @@ class TestDrafting(_Base):
 		self.assertEqual(frappe.saved, [])
 		(row,) = self._drafts()
 		self.assertEqual(
-			(row["task"], row["owner"], row["base_modified"]), ("TASK-1", "nik@example.com", BASE)
+			(row["task"], row["owner"], row["base_modified"]), ("TASK-1", "noah@example.com", BASE)
 		)
 		self.assertEqual(json.loads(row["payload"]), {"start": "2026-10-19", "end": "2026-10-21"})
 		self.assertTrue(result["drafted"])
@@ -955,7 +955,7 @@ class TestOverlay(_Base):
 		self.assertEqual(
 			(cards["TASK-1"]["start"], cards["TASK-1"]["credentials"]), ("2026-10-14", ["Forklift"])
 		)
-		self.assertNotIn("drafted", cards["TASK-2"])  # Lena's draft is not Nik's
+		self.assertNotIn("drafted", cards["TASK-2"])  # Lena's draft is not Noah's
 		self.assertEqual(cards["TASK-3"]["start"], "2026-10-15")
 		self.assertEqual([c["name"] for c in data["unscheduled"]], [])  # it left the tray
 		self.assertEqual(data["drafts"]["count"], 4)
@@ -1016,8 +1016,8 @@ class TestPublish(_Base):
 		self.assertEqual(len(self._drafts("Published")), 2)
 		self.assertEqual(frappe.comments, [])  # no reason was needed
 		((sent, publisher),) = self.notified
-		self.assertEqual(publisher, "nik@example.com")
-		# Avery and Lena are told; Nik is on TASK-2 too but published it himself.
+		self.assertEqual(publisher, "noah@example.com")
+		# Avery and Lena are told; Noah is on TASK-2 too but published it himself.
 		self.assertEqual(set(sent), {"avery@example.com", "lena@example.com"})
 		self.assertEqual(
 			sent["avery@example.com"]["lines"][0]["text"],
@@ -1115,11 +1115,11 @@ class TestPublishNotices(_Base):
 					},
 					"nobody@example.com": {"lines": [], "urgent": []},
 				},
-				"nik@example.com",
+				"noah@example.com",
 			)
 		self.assertEqual(told, 1)
 		self.assertEqual([c[0] for c in calls], ["bell", "email"])
-		self.assertIn("Nik Bradshaw published changes", calls[1][1][2])
+		self.assertIn("Noah Brandt published changes", calls[1][1][2])
 		((method, kwargs),) = frappe.enqueued
 		self.assertEqual(method, notices.TEXT_JOB)
 		self.assertTrue(kwargs["enqueue_after_commit"])
@@ -1140,7 +1140,7 @@ class TestPublishNotices(_Base):
 						"day": "2026-10-09",
 					}
 				},
-				"nik@example.com",
+				"noah@example.com",
 			)
 		self.assertEqual(subjects, ["Your Friday changed: Pump set moved to Monday"])
 
@@ -1262,7 +1262,7 @@ class TestDigest(_Base):
 		frappe.tables["User"] = [
 			{"name": "avery@example.com", "enabled": 1},
 			{"name": "lena@example.com", "enabled": 1},
-			{"name": "nik@example.com", "enabled": 0},
+			{"name": "noah@example.com", "enabled": 0},
 		]
 		self.entries = {
 			"RES-1": [

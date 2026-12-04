@@ -11,7 +11,7 @@ was filed as a Harwood and a Layton Construction contact, and ``contacts_ux`` th
 :data:`WRONG_LINKS` is that list, after independent review, minus anything the office has to
 decide (e.g. the duplicate Jaxon Kier contact,
 the draft quotation SAL-QTN-2026-01918 that names Nathan Brooks as Layton's contact, and the
-job-site links in :data:`FOR_THE_OFFICE`). It also clears Nikolas Bradshaw's own staff contact of
+job-site links in :data:`FOR_THE_OFFICE`). It also clears the operations manager's own staff contact of
 the test and placeholder records it was linked to, at his request.
 
 **This only removes links, and only the ones listed, and only the rows the review saw.** It never
@@ -198,7 +198,7 @@ WRONG_LINKS = (
 		"remove": (("Customer", "Kapture Vision", ("a7jtuukkm5",)),),
 	},
 	# PRJ-00739, ERPNext Accounting Migration (customer Sapphire Fountains, the company itself).
-	# Removed on the user's decision (2026-10-06): the company's outside CPA is not a person of its
+	# Removed on the operations manager's decision (2026-10-06): the company's outside CPA is not a person of its
 	# own Customer record. That entry named the CPA's own Contact; the run on prod removed the link
 	# (row 9fd7lf0nn0 no longer exists), and the entry was dropped in v1.876.3 because this
 	# repository is public. A re-run has nothing left to do for it.
@@ -227,23 +227,11 @@ WRONG_LINKS = (
 			("Customer", "Martineau Homes", ("nuqsmrqe24",)),
 		),
 	},
-	# A staff member's OWN contact (decided 2026-10-06): Nikolas Bradshaw's Contact carries a
-	# renamed telephony placeholder Customer and a Fountain Move test Lead and Opportunity. Frappe
-	# files every email a contact sends or receives under all of its links (10,541 Communication
-	# Links on these records by 2026-10-06), and Address.link_address used to file his addresses
-	# there too. No company or job survives here: the guard is that it is still his own contact.
-	{
-		"doctype": "Contact",
-		"name": "Nikolas Bradshaw",
-		"staff_user": "nikolas.bradshaw@sapphirefountains.com",
-		"home": None,
-		"job": None,
-		"remove": (
-			("Customer", "Nikolas Bradshaw Residence", ("d28pqqvmn4",)),
-			("Lead", "CRM-LEAD-2026-00009", ("qpd7gmgdm3",)),
-			("Opportunity", "CRM-OPP-2026-00137", ("qpm99mhed1",)),
-		),
-	},
+	# A staff member's OWN contact (decided 2026-10-06). The operations manager's Contact carried a
+	# renamed telephony placeholder Customer and a Fountain Move test Lead and Opportunity. The run
+	# on prod removed all three links (rows d28pqqvmn4, qpd7gmgdm3 and qpm99mhed1 no longer exist),
+	# and the entry was dropped in v1.876.3 because this repository is public. `staff_user` entries
+	# still work the same way for any later one.
 )
 
 #: Left for the office on purpose; printed with every run so they are not forgotten.

@@ -7,7 +7,7 @@ Pure: no frappe import. ``time_off.py`` reads Google and ERPNext and calls :func
 :func:`event_days` and :func:`diff_blocks`; ``tests/test_calendar_time_off.py`` runs them without a
 bench.
 
-**The rules, in the order they are tried** (Nik, 2026-10-12). The first one that answers wins.
+**The rules, in the order they are tried** (the operations manager, 2026-10-12). The first one that answers wins.
 
 1. **ERPNext's own events are never read.** An event carrying C2's private extended properties
    (``erpnext_site`` / ``erpnext_doctype``, any site's) or C2's "Managed by ERPNext" footer is the

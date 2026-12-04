@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """P5 of the Planner UX redesign: the Lookahead's server side (``api/planner_lookahead.py``,
-``docs/planner-ux-redesign.md`` §4.2; Nik's D2, 2026-10-21).
+``docs/planner-ux-redesign.md`` §4.2; Noah's D2, 2026-10-21).
 
 What this pins:
 
@@ -145,8 +145,8 @@ class TestNearestPhase(unittest.TestCase):
 class TestTheTree(unittest.TestCase):
 	PROJECTS = {
 		"PRJ-1": {"name": "PRJ-1", "title": "Riverwalk", "pm": "Cody", "schedule": {"status": "Published"}},
-		"PRJ-2": {"name": "PRJ-2", "title": "Tanner Park", "pm": "Nik", "schedule": {"status": "Draft"}},
-		"PRJ-3": {"name": "PRJ-3", "title": "Myers-Roy", "pm": "Nik", "schedule": {"status": "Draft"}},
+		"PRJ-2": {"name": "PRJ-2", "title": "Tanner Park", "pm": "Noah", "schedule": {"status": "Draft"}},
+		"PRJ-3": {"name": "PRJ-3", "title": "Myers-Roy", "pm": "Noah", "schedule": {"status": "Draft"}},
 		"PRJ-4": {"name": "PRJ-4", "title": "Aspen", "pm": "Cody", "schedule": {"status": "Draft"}},
 	}
 	PHASES = {"P300": "Phase 300 — Rough-in", "P100": "Phase 100 — Design", "P400": "Phase 400"}
@@ -172,7 +172,7 @@ class TestTheTree(unittest.TestCase):
 			self.undated(),
 			self.PROJECTS,
 			self.PHASES,
-			kwargs.pop("empty", [{"name": "PRJ-3", "title": "Myers-Roy", "pm": "Nik"}]),
+			kwargs.pop("empty", [{"name": "PRJ-3", "title": "Myers-Roy", "pm": "Noah"}]),
 			kwargs.pop("filters", None),
 			kwargs.pop("groups", {"RES-1": "Field", "RES-2": "PM"}),
 		)
@@ -202,7 +202,7 @@ class TestTheTree(unittest.TestCase):
 
 	def test_the_project_row_carries_its_title_pm_and_schedule(self):
 		project = self.tree()[1]
-		self.assertEqual((project["title"], project["pm"]), ("Tanner Park", "Nik"))
+		self.assertEqual((project["title"], project["pm"]), ("Tanner Park", "Noah"))
 		self.assertEqual(project["schedule"], {"status": "Draft"})
 		self.assertEqual(self.tree()[3]["schedule"], {"status": "Draft"})
 
@@ -213,7 +213,7 @@ class TestTheTree(unittest.TestCase):
 
 	def test_the_project_and_pm_filters(self):
 		self.assertEqual([p["name"] for p in self.tree(filters={"project": "PRJ-2"})], ["PRJ-2"])
-		self.assertEqual([p["name"] for p in self.tree(filters={"pm": "Nik"})], ["PRJ-2", "PRJ-3"])
+		self.assertEqual([p["name"] for p in self.tree(filters={"pm": "Noah"})], ["PRJ-2", "PRJ-3"])
 
 	def test_the_group_filter_keeps_that_groups_crewed_work_and_drops_no_task_projects(self):
 		tree = self.tree(filters={"group": "Field"})
@@ -249,7 +249,7 @@ class TestGetLookahead(h._Base):
 			"unscheduled": [_card("T3", "PRJ-2"), _card("T4", "PRJ-2", crew=("RES-2",))],
 			"projects": [
 				{"name": "PRJ-1", "title": "Riverwalk", "pm": "Cody", "schedule": {"status": "Published"}},
-				{"name": "PRJ-2", "title": "Tanner", "pm": "Nik", "schedule": {"status": "Draft"}},
+				{"name": "PRJ-2", "title": "Tanner", "pm": "Noah", "schedule": {"status": "Draft"}},
 			],
 			"resources": [{"name": "RES-1", "group": "Field"}, {"name": "RES-2", "group": "PM"}],
 			"needs_crew": ["T2"],
@@ -274,7 +274,7 @@ class TestGetLookahead(h._Base):
 		self.patches += [
 			mock.patch.object(h.api, "get_planner", get_planner),
 			mock.patch.object(h.api, "_site_first_weekday", lambda: 6),
-			mock.patch.object(la, "_empty_projects", lambda: [{"name": "PRJ-9", "title": "Empty", "pm": "Nik"}]),
+			mock.patch.object(la, "_empty_projects", lambda: [{"name": "PRJ-9", "title": "Empty", "pm": "Noah"}]),
 		]
 		for patch in self.patches[-3:]:
 			patch.start()

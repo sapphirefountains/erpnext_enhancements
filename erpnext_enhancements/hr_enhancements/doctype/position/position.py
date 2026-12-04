@@ -19,7 +19,7 @@ Designation changes no authority** — say that out loud to anyone who asks.
 
 Why this is not a field on ``Employee`` either
 ----------------------------------------------
-Nik's rule is that a *Senior Technician* may sign off a *Junior Technician* — the
+The operations manager's rule is that a *Senior Technician* may sign off a *Junior Technician* — the
 authority belongs to the position, not to the person holding it. A ``tier`` on
 Employee would also give the org-chart half of the ask nothing.
 

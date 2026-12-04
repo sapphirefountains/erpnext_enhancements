@@ -148,7 +148,7 @@ def get_planner_templates():
 def planner_template_offer():
 	"""Whether to offer "Build out from a planner template" after a hand-off makes its Project.
 
-	v1.749.0 (TASK-2026-02984). Nik kept the hand-off's Create Project list to job templates:
+	v1.749.0 (TASK-2026-02984). The operations manager kept the hand-off's Create Project list to job templates:
 	created from scratch, a phase template or bundle would have every task dated on the project's
 	first day. So once the Project exists, the success message (``create_project_prompt.js``) offers
 	the next step instead: the new Project in the Project Planner, with Build out's *Start from

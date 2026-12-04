@@ -3,7 +3,7 @@
 
 """The browser never asks the server for a settings Single.
 
-Nik, 2026-10-12: "whenever someone tries to search, they get a warning or error saying they don't
+Noah, 2026-10-12: "whenever someone tries to search, they get a warning or error saying they don't
 have permissions for ERPNext Enhancements". Opening the Maintenance Record, Maintenance Section and
 Maintenance Contract forms, the Sales Order form and the Fountain Move Request list's store picker
 each asked for one value of the settings with ``frappe.db.get_single_value`` or
@@ -14,7 +14,7 @@ else saw that dialog each time one of those opened, which is most often straight
 The values now arrive in the boot payload (``boot._settings_for_forms``). This pins both halves: no
 desk script asks the server for the settings, and boot still ships what the forms read.
 
-**Every Single, not only that one** (v1.592.1, Nik: "fix the QBO settings pop up too"). The
+**Every Single, not only that one** (v1.592.1, Noah: "fix the QBO settings pop up too"). The
 QuickBooks Online dashboard's Connect button read QuickBooks Online Settings the same way, only to
 pass the value straight back to ``start_oauth``. The refusal is the same for any Single, so the
 scan refuses any ``get_single_value`` in a desk script, and any ``frappe.client.get*``,

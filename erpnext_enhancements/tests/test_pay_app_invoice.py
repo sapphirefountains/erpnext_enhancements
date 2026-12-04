@@ -6,7 +6,7 @@ Two halves, in made-up numbers:
   real engine (``pay_app_math.price_application``), chained exactly as the controller chains it, and each
   application is turned into an invoice plan: a first application, a later one, a short certification,
   a partial retainage release, a pure release and a final. Each invoice bills the amount certified, to
-  the cent (Nik, 2026-12-01): a short certification bills each of its own lines and retainage rows at the
+  the cent (Noah, 2026-12-01): a short certification bills each of its own lines and retainage rows at the
   same fraction and carries the rest into the next application, whose line 8 includes it. The invoices
   together equal everything certified, which is line 6 once the job is billed out: nothing is billed
   twice and nothing is lost, also across two short certifications in a row.

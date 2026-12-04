@@ -3,7 +3,7 @@
 The company knowledge base: short, approved articles that people and every AI tool Sapphire uses
 read from the same place, so that an answer from Claude and an answer from Triton cite the same
 approved text. The goal is continuity: the purchasing agent, the CEO and the crews keep the company running without
-Nik.
+the operations manager.
 
 Programme: [WI-080](../../work-items/WI-080-company-knowledge-base.md).
 Decision record: [ADR 0017](../../decisions/adr/0017-company-knowledge-lives-in-a-native-module.md).
@@ -29,7 +29,7 @@ v1.568.0 (2026-09-29) an article is numbered by its kind and department**, `SOP-
 never changes and is never reused; see "Article numbers (2026-09-29)". **Since v1.569.0 (2026-09-30) an
 article prints, previews and opens as its kind's company register template** (POL-0002 Policy, POL-0003
 Process, POL-0004 SOP), with a Revision History drawn from the approved versions; see "The document:
-print, preview and the form (2026-09-30)". **The KB roles were granted on 2026-09-28**: the purchasing agent, Nik and the CEO
+print, preview and the form (2026-09-30)". **The KB roles were granted on 2026-09-28**: the purchasing agent, the operations manager and the CEO
 hold KB Author and KB Approver, and the AP/AR lead holds KB Approver through the "KB Approvers" profile (see
 "Roles, and how a person gets one"). **Since 2026-11-25 there is a reference library beside the articles**:
 a Knowledge Source is a saved link or an uploaded file, whose text ERPNext reads, keeps and has Gemini
@@ -178,7 +178,7 @@ broken rule is reported, in one sentence that names it:
 - the request comes from **a person signed in in a browser**: `signed_in_browser`, imported from
   `marketing/publish/workflow.py` so both modules share one definition. A token, an API key, a
   background job and the console are refused;
-- it is **not an AI gate action** (`frappe.flags.ai_gate_pending` / `ai_gate_bypass`). Nik confirming
+- it is **not an AI gate action** (`frappe.flags.ai_gate_pending` / `ai_gate_bypass`). The operations manager confirming
   a card runs the tool in his own browser session, so the browser test alone would pass;
 - the version is **In Review**;
 - the approver is **not the owner, the submitter, a contributor or the AI requester**;
@@ -606,7 +606,7 @@ silent until something is broken.
 ## The article's kind (PR 5)
 
 Every article is a **Policy**, a **Process** or an **SOP** (`constants.ARTICLE_KINDS`), the three
-document types of the company's document register, each with its own template. Nik decided the list
+document types of the company's document register, each with its own template. The operations manager decided the list
 on 2026-09-28 ("SOP, Policy, and Process"): there is no other kind and no default one.
 
 | Kind | What it is (`constants.KIND_HELP`) | How a reader or a model uses it |
@@ -654,7 +654,7 @@ on 2026-09-28 ("SOP, Policy, and Process"): there is no other kind and no defaul
 
 ## Article numbers (2026-09-29)
 
-Decided 2026-09-29 (Nik: "KB-#### is too limiting"; he chose "SOP-06-0001 by kind"), v1.568.0. The
+Decided 2026-09-29 (the operations manager: "KB-#### is too limiting"; he chose "SOP-06-0001 by kind"), v1.568.0. The
 format is `<PREFIX>-<DD>-<NNNN>`:
 
 - **PREFIX** is the article's kind: `POL` for a Policy, `PRO` for a Process, `SOP` for an SOP
@@ -962,7 +962,7 @@ KB Approver through a profile of its own.
 
 Granting is a Desk step, and only a System Manager can do it:
 
-- **A user with no Role Profile** (check the User form's Role Profiles field first; the CEO, Nik and
+- **A user with no Role Profile** (check the User form's Role Profiles field first; the CEO, the operations manager and
   the purchasing agent had none when WI-066 checked on 2026-07-28): add the role directly on the User. **Never**
   give such a user a Role Profile to do this; it regenerates their roles from the profile and wipes
   System Manager and everything else they hold directly.
@@ -978,11 +978,11 @@ Granting is a Desk step, and only a System Manager can do it:
   Administrator holds every role implicitly, so the approval rules refuse it by name, as they
   refuse Guest and any account that is not a System User: an approval is always a named person's.
 
-**Done on 2026-09-28, with v1.556.1 live:** the purchasing agent, Nik and the CEO hold KB Author and KB Approver, and
+**Done on 2026-09-28, with v1.556.1 live:** the purchasing agent, the operations manager and the CEO hold KB Author and KB Approver, and
 the AP/AR lead holds KB Approver through the "KB Approvers" profile. Step 4 below is the check to repeat after
 any change.
 
-**The Desk steps after PR 3 deploys (Nik).** Until these are
+**The Desk steps after PR 3 deploys (the operations manager).** Until these are
 done every KB button is hidden and every action is refused. **Do them once v1.556.1, PR 3's review
 fixes, is live**, not on PR 3 alone: before it, one click on the form menu's own Discard left an
 article that could never be revised or retired again (see "Fixed after PR 3's review"). No code
@@ -992,7 +992,7 @@ person's decision. The people WI-080 names:
 
 1. **The purchasing agent** (drafts): open that User form, check that **Role Profiles is empty**, tick **KB
    Author** under Roles, and save.
-2. **The CEO and Nik** (approve): the same, with **KB Approver** (it also lets them write drafts; the
+2. **The CEO and the operations manager** (approve): the same, with **KB Approver** (it also lets them write drafts; the
    DocPerm is the same). If either has a Role Profile, use step 3 instead.
 3. **The AP/AR lead** (the fourth approver, approved by the CEO on 2026-09-25): open that User form and
    **add "KB Approvers" to Role Profiles, keeping "Finance Team"**, then save. Never tick the role
@@ -1018,7 +1018,7 @@ patch has run the endpoint admits Administrator only.
 ## The drafting tool (PR 6b)
 
 `draft_knowledge_article` (v1.560.0) is the one dedicated path by which an AI writes to the knowledge
-base, approved by Nik on 2026-09-28 ("Yes, but they can submit as well") and recorded in ADR 0017's
+base, approved by the operations manager on 2026-09-28 ("Yes, but they can submit as well") and recorded in ADR 0017's
 amendment. The wrapper is `assistant_tools/draft_knowledge_article.py`; every rule and the one write are
 `ai_draft.py`.
 
@@ -1182,7 +1182,7 @@ portal user and a guest; fails closed on a request it cannot read; and reads no 
 
 ## The document: print, preview and the form (2026-09-30)
 
-Nik asked whether articles "can be printed and previewed and viewed as the templates in the google
+The operations manager asked whether articles "can be printed and previewed and viewed as the templates in the google
 drive", and said "please proceed 1-3" (WI-080, "Decided 2026-09-30"). So an article is laid out as its
 kind's template in the company register, measured from the templates' Google Docs export: POL-0002
 (Policy), POL-0003 (Process) and POL-0004 (SOP). **One renderer, three doors:**
@@ -1202,7 +1202,7 @@ kind's template in the company register, measured from the templates' Google Doc
   the current version is in ERPNext. Arial, 11pt, Letter with the templates' one-inch margins.
 - **Not the Pillar Stripe chrome.** Everything else this app prints uses `print_style`
   ([docs/print-design-system.md](../../docs/print-design-system.md)); an article is a register document
-  and follows the register's templates, which is what Nik asked for. Only the logo is shared.
+  and follows the register's templates, which is what the operations manager asked for. Only the logo is shared.
 - **The headings are numbered by the stylesheet, and the body is never rewritten.** `document.outline`
   reads the body (nothing written) for the highest heading level it uses and how many there are; the
   body goes on the page byte for byte inside `<div class="kb-body kb-top-h2 kb-count">`, and CSS
@@ -1256,7 +1256,7 @@ kind's template in the company register, measured from the templates' Google Doc
 
 ## The reference library (2026-11-25)
 
-Nik, 2026-11-25: *"I'd like the ability to submit links for the AI to fetch and save the articles
+The operations manager, 2026-11-25: *"I'd like the ability to submit links for the AI to fetch and save the articles
 information to ERPNext, as well as uploading documents and files for analysis and reference."* Asked
 whether the AI may answer from that material or only draft articles from it, he chose **"Answer,
 labeled"**: reference material is read and quoted, always marked as unreviewed, and approved articles
@@ -1457,5 +1457,5 @@ In order, one PR at a time, each verified on prod before the next merges (see WI
 
 **Merging:** PRs 1 to 3 and PR 3's review fixes are live on prod (1.556.1, verified 2026-09-28), and
 PRs 4, 5, 6a and 6b merged on 2026-09-28 and are live (v1.560.0, verified that day). PR 8 (v1.561.0)
-needs only PR 6a's renderer. Each later PR merges when Nik decides, one at a time, after the one before
+needs only PR 6a's renderer. Each later PR merges when the operations manager decides, one at a time, after the one before
 it is verified on prod.

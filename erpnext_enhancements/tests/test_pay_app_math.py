@@ -7,7 +7,7 @@ No frappe. What it holds, all in made-up numbers:
   a balance, so a stored amount installed next month is not counted twice;
 * line 7 sums what was certified, so a short certification carries into the next payment due;
 * retainage steps down by the percent complete at the START of the period, never the end, and a
-  step-down keeps holding what was held at the old rate (Nik, 2026-11-19);
+  step-down keeps holding what was held at the old rate (Noah, 2026-11-19);
 * a line finished with the percent remaining closes to the cent;
 * the projection from an estimate is a partition: rows sum to the lines exactly, the same estimate in
   any order gives the same rows, "by others" lines are rows worth nothing;
@@ -100,7 +100,7 @@ class TestG703(unittest.TestCase):
 		self.assertEqual(got["totals"]["retainage_source"], "step from 0%")
 
 	def test_a_step_down_keeps_holding_what_was_held(self):
-		# Nik, 2026-11-19: "Keep holding it." 10% until 50% complete, then 5%, on a 10,000 job.
+		# Noah, 2026-11-19: "Keep holding it." 10% until 50% complete, then 5%, on a 10,000 job.
 		steps = [
 			{"from_percent_complete": 0, "work_pct": 10, "stored_pct": 10},
 			{"from_percent_complete": 50, "work_pct": 5, "stored_pct": 5},

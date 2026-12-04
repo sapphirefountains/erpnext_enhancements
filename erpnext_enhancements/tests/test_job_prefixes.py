@@ -1,6 +1,6 @@
 """Bench-free pytest suite for the job number prefixes (``project_enhancements/job_prefixes.py``, v1.831.0).
 
-Nik, 2026-11-19 Ops Review: new Service jobs are ``SRV-#####``, new Events jobs ``EVT-#####``, the rest
+Noah, 2026-11-19 Ops Review: new Service jobs are ``SRV-#####``, new Events jobs ``EVT-#####``, the rest
 keep ``PRJ-#####``, and no existing Project is renamed. Production names Projects by a Document Naming
 Rule (``PRJ-``, priority 0, no conditions), so the change is two more rules with a ``project_type``
 condition and a higher priority, seeded by ``patches/seed_job_prefix_naming_rules``.

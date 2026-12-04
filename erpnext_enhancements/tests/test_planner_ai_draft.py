@@ -3,7 +3,7 @@
 
 """Project Planner T4 (v1.609.0): an AI-drafted task breakdown for the Build out grid.
 
-Nik, 2026-10-12: an "AI draft..." action in the grid proposes a task breakdown, which the planner then
+Noah, 2026-10-12: an "AI draft..." action in the grid proposes a task breakdown, which the planner then
 edits and creates as usual. No real model is called anywhere here; ``api.gemini`` is replaced by a fake
 that returns whatever a test says. What this pins, because each part can fail quietly:
 
@@ -161,7 +161,7 @@ class TestValidateBreakdown(unittest.TestCase):
 			"employee": "EMP-1",
 			"resource": "RES-2",
 			"person": "Kurt",
-			"owner": "nik@example.com",
+			"owner": "noah@example.com",
 			"start_date": "2026-10-20",
 			"end_date": "2026-10-22",
 			"exp_start_date": "2026-10-20",
@@ -176,7 +176,7 @@ class TestValidateBreakdown(unittest.TestCase):
 		self.assertEqual(set(row), GRID_KEYS)
 		self.assertEqual(out["dropped"]["extra_keys"], len(forbidden))
 		dumped = json.dumps(out)
-		for value in ("Avery", "Dewey", "RES-1", "2026-10-20", "nik@example.com", "TASK-P1"):
+		for value in ("Avery", "Dewey", "RES-1", "2026-10-20", "noah@example.com", "TASK-P1"):
 			self.assertNotIn(value, dumped)
 		self.assertIn("people, crew, dates", draft.drop_note(out["dropped"]))
 
@@ -537,7 +537,7 @@ class TestDraftTaskBreakdown(_AiSite):
 						phase="Phase 200",
 					),
 					task(
-						"Pour slab", depends_on=["row:1"], owner="nik@example.com", exp_end_date="2026-10-30"
+						"Pour slab", depends_on=["row:1"], owner="noah@example.com", exp_end_date="2026-10-30"
 					),
 				]
 			}
@@ -547,7 +547,7 @@ class TestDraftTaskBreakdown(_AiSite):
 		for row in answer["rows"]:
 			self.assertEqual(set(row), GRID_KEYS)
 		dumped = json.dumps(answer)
-		for value in ("Avery", "Dewey", "2026-10-20", "nik@example.com", "2026-10-30"):
+		for value in ("Avery", "Dewey", "2026-10-20", "noah@example.com", "2026-10-30"):
 			self.assertNotIn(value, dumped)
 		self.assertEqual(answer["rows"][1]["needs"], ["row:1"])
 		self.assertIn("people, crew, dates", answer["note"])

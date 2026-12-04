@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Nikolas's six planner picks of 2026-11-03 (v1.788.0), run under node against the REAL kit modules
+ * Norman's six planner picks of 2026-11-03 (v1.788.0), run under node against the REAL kit modules
  * (records.js, popover.js) and the REAL Project and Maintenance Planner page scripts:
  *
  *   1. The Lookahead's month band: PPL_PURE.month_bands, the band's cells over the day headings, the
@@ -93,7 +93,7 @@ function loadPage(file, cls) {
 		pages: new Proxy({}, { get: (t, k) => (t[k] = t[k] || {}) }),
 		boot: { sysdefaults: { first_day_of_the_week: "Sunday" } },
 		datetime: { get_today: () => "2026-11-03" },
-		session: { user: "nik@example.com" },
+		session: { user: "noah@example.com" },
 		route_flags: {},
 		utils: {
 			escape_html: (v) =>

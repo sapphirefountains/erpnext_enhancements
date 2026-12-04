@@ -3,7 +3,7 @@
 
 """Bench-free tests: the client's sign-off by email (v1.614.0).
 
-Nik, 2026-10-13: "will this signature requirement allow the tech to send it via email to the
+Noah, 2026-10-13: "will this signature requirement allow the tech to send it via email to the
 client to sign off? the clients aren't always available to sign in person". The technician (at
 Finish) or a reviewer (from the visit form) emails the client a link; the client reads the
 service report on ``/visit-sign-off``, types their name, signs and confirms; the signature lands

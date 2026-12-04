@@ -198,7 +198,7 @@ check("a repeat the server refused keeps the text when the list doesn't show the
 	answer_error(sent(ADD)[0], "DuplicateEntryError");
 	// Someone else's note with the same words is not this note.
 	sent(LIST)[0].callback({
-		message: [{ name: "c9", owner: "nik@example.com", content: NOTE.comment_text, creation: "x" }],
+		message: [{ name: "c9", owner: "noah@example.com", content: NOTE.comment_text, creation: "x" }],
 	});
 	assert.equal(dialog.hidden, false, "the dialog closed and the typed note was lost");
 	assert.equal(dialog.disabled, false, "Submit stayed disabled, so the note could never be sent");

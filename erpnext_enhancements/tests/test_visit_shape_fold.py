@@ -351,7 +351,7 @@ class TestHardware(unittest.TestCase):
 		self.assertFalse(STATE["flags"].mute_messages)
 
 
-def _comment(reference, content, by="nikolas@example.com", parent=None):
+def _comment(reference, content, by="norman@example.com", parent=None):
 	name = f"CMT-{len(STATE['comments'])}"
 	STATE["comments"].append(
 		_Dict(
@@ -417,9 +417,9 @@ class TestComments(unittest.TestCase):
 		self.assertEqual(
 			(gate.owner, gate.modified_by, gate.comment_email, gate.creation, gate.modified),
 			(
-				"nikolas@example.com",
-				"nikolas@example.com",
-				"nikolas@example.com",
+				"norman@example.com",
+				"norman@example.com",
+				"norman@example.com",
 				"2026-10-12 07:09:00",
 				"2026-10-12 07:09:00",
 			),

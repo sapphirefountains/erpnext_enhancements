@@ -6,7 +6,7 @@ tested bench-free (``tests/test_project_stock.py``).
 
 **The question.** The Procurement Tracker used to show one warehouse per line: where the line
 was *received*. A part received onto the Project Shelf and carried to the job a week later
-still read "Stores". The owner asked for where it is now (Nik, 2026-11-12): on the Project
+still read "Stores". The owner asked for where it is now (the operations manager, 2026-11-12): on the Project
 Shelf, at the job's site, in a named bin, taken to the job, or sent back to the supplier.
 
 **ERPNext keeps on-hand by item and warehouse, with no project on that table.** What does carry

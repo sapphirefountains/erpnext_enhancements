@@ -1,7 +1,7 @@
 """Planner Phase 6B, faster scheduling (TASK-2026-02468): the Project Planner's new writes, and the
 search both planners share.
 
-Nik picked four things on 2026-10-09: a right-click menu, drag-to-resize with double-click quick add,
+The operations manager picked four things on 2026-10-09: a right-click menu, drag-to-resize with double-click quick add,
 moving several tasks at once, and search with keyboard shortcuts. Most of that is page work; what
 needs the server is here:
 
@@ -326,7 +326,7 @@ def needs_tasks_query(has_owner, limit=NEEDS_TASKS_LIMIT):
 
 	"No task at all" is no task that is a leaf (not a phase), not a template and not canceled
 	(:data:`NOT_A_TASK`): a project whose phases exist but whose work does not is listed too. Projects
-	whose tasks are all finished are deliberately NOT listed (Nik, 2026-10-12, "Only no-task
+	whose tasks are all finished are deliberately NOT listed (the operations manager, 2026-10-12, "Only no-task
 	projects"): on production that was 304 Active customer jobs against 17 with no task, mostly stale
 	jobs nobody closed, and the 304 buried the 17.
 	The customer-job rule is the planners' own (``crew_availability.planner_job_condition``), and
@@ -705,7 +705,7 @@ def split_task(task, split_date, modified, reason=None, draft=0):
 	{start, end, expected_time}, "second": {name, modified, start, end, expected_time, card},
 	"repointed": [task names], "warnings", "conflicts"}``.
 
-	**Phase 6E (Nik, 2026-10-09): both parts keep the same name, and the tasks that waited on the
+	**Phase 6E (the operations manager, 2026-10-09): both parts keep the same name, and the tasks that waited on the
 	original wait on the second part.** Every open task of the same project whose ``depends_on``
 	lists the original is pointed at the second part instead (:func:`_repoint_dependents`), inside
 	the same savepoint, so a failure there rolls the whole split back. ``repointed`` names them; the
@@ -1139,7 +1139,7 @@ def quick_add_task(
 
 # ---------------------------------------------------------------------- build out (v1.602.0)
 
-# Nik, 2026-10-12: "I definitely want to be able to easily create tasks for projects in the project
+# The operations manager, 2026-10-12: "I definitely want to be able to easily create tasks for projects in the project
 # planner screen so I don't have to leave it to build out tasks for a project." The Build out grid
 # types many tasks at once; they are created UNDATED, so they land in the Unscheduled tray, ready to
 # drag onto days. Nothing here picks a person or a day for anyone.

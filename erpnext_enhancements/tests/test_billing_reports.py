@@ -381,7 +381,7 @@ class TestReportDefinitions(unittest.TestCase):
 			self.assertIn("_total(rows)", report(name)[1], name)
 
 	def test_both_workspace_cards_link_every_report(self):
-		# Project Enhancements, and the Finance Hub (Nik, 2026-11-23: "Yes finance hub too")
+		# Project Enhancements, and the Finance Hub (Noah, 2026-11-23: "Yes finance hub too")
 		for module, name in (
 			("project_enhancements", "project_enhancements"),
 			("accounting_intake", "finance_hub"),

@@ -522,7 +522,7 @@ class InstallerTests(unittest.TestCase):
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertEqual((self.systemd / UMBRELLA).read_text(), self.OLD_UNIT)
 		self.assertEqual(sorted(p.name for p in self.systemd.iterdir()), [UMBRELLA, f"{UMBRELLA}.d"])
-		# honcho's processes get pyarrow's allocator back: the same two lines Nik wrote by hand.
+		# honcho's processes get pyarrow's allocator back: the same two lines Noah wrote by hand.
 		self.assertEqual(
 			(self.systemd / f"{UMBRELLA}.d" / "arrow-memory-pool.conf").read_text(),
 			"[Service]\nEnvironment=ARROW_DEFAULT_MEMORY_POOL=system\n",

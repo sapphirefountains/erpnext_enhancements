@@ -1,6 +1,6 @@
 # Time Kiosk native app — design spike (not a build)
 
-**Status:** design only, decided 2026-09-17 with Nik. The browser kiosk got its reliability pass in
+**Status:** design only, decided 2026-09-17 with the operations manager. The browser kiosk got its reliability pass in
 v1.480.0; this document is what a native wrapper would add, what it would cost, and how it would be
 built if the browser version turns out not to be enough. Tracked as
 [WI-076](../work-items/WI-076-kiosk-native-app.md).

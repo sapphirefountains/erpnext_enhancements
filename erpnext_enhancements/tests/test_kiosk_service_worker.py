@@ -417,7 +417,7 @@ class TestKeptAnswersArePerPerson(unittest.TestCase):
         self.assertIn("setTimeout(resolve, FLUSH_BEFORE_SIGN_OUT_MS)", body)
         guarded = body[body.index("if (res.ok) {") :]
         # Queued points are never deleted by a sign-out: they were offered for upload first, and
-        # any left wait for their own person (Nik, 2026-10-27).
+        # any left wait for their own person (Noah, 2026-10-27).
         self.assertNotIn("deletePoints(", body)
         for step in (
             "await forgetKept().catch(() => {});",
@@ -442,7 +442,7 @@ class TestKeptAnswersArePerPerson(unittest.TestCase):
         )
         code = _code()
         self.assertIn("JSON.stringify(owner ? { points: batch, offline_key: owner } : { points: batch })", code)
-        # Nik, 2026-10-27: another person's points are kept until they sign in again, then sent.
+        # Noah, 2026-10-27: another person's points are kept until they sign in again, then sent.
         # The worker uploads only the points of whoever's kiosk has the phone, and nothing deletes
         # anybody's points for belonging to somebody else.
         self.assertIn("if ('owner' in data) await setMeta('owner', data.owner || '');", code)

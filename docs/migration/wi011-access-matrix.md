@@ -29,7 +29,7 @@ Role Profiles come from WI-010 (now fixtured). Assigning them is this item. Crea
 | User | Employee / Designation | Dept | Current profile | **Target Role Profile** | Direct-role change | CEO ✔ |
 |---|---|---|---|---|---|---|
 | the CEO | CEO | Executive | *(none; direct)* | **Executive** | Keep **System Manager**, **PO Approver**, **Accounts Manager** (the approver) | |
-| nikolas.bradshaw | Nikolas Bradshaw — Internal Systems Manager | Operations | *(none; direct)* | **System Manager** | Keep **PO Approver** (sys-admin — confirm vs strict CEO-only). Remove Accounts Manager | |
+| the operations manager | The operations manager — Internal Systems Manager | Operations | *(none; direct)* | **System Manager** | Keep **PO Approver** (sys-admin — confirm vs strict CEO-only). Remove Accounts Manager | |
 | the purchasing agent | Purchasing Agent/Inventory Clerk | Operations | *(none; direct)* | **Purchase** (+ Inventory Clerk) | **Remove System Manager, Accounts Manager** | |
 | the AP/AR lead | AP/AR, Purchasing Manager | Finance | Finance Team | **Accounts *preparer*** (Accounts User only) + Purchase Manager | **Remove Accounts Manager** (see §3) | |
 | the project manager | Project Manager | Production | *(none; direct)* | **Projects & Operations** | +Purchase Manager/User for the WI-012 MR→PO PM role | |
@@ -71,9 +71,9 @@ a former finance manager (Left), a former AP/AR and purchasing manager (Left), a
 - **(b) New split profiles (WI-010 follow-up):** add `Accounts Preparer` (Accounts User) and `Accounts Approver` (Accounts Manager) profiles. Cleaner long-term, but reopens WI-010.
 - **(c) Compensating control:** accept the dual-hold and enforce separation in the WI-044 approval *workflow* (a different user must action the approval transition). Weakest; documents the risk instead of removing it.
 
-**Recommendation: (a).** Approver = **the CEO**; daily preparer = **the AP/AR lead (Accounts User)**. Second approver (backup) — CEO to name one if desired (a 14-person org may want Nik as a break-glass approver, documented).
+**Recommendation: (a).** Approver = **the CEO**; daily preparer = **the AP/AR lead (Accounts User)**. Second approver (backup) — CEO to name one if desired (a 14-person org may want the operations manager as a break-glass approver, documented).
 
-**`PO Approver` (WI-013 exemption holder):** currently the CEO + Nikolas Bradshaw. Confirm: CEO only, or CEO + sys-admin? Everyone else stays subject to the threshold.
+**`PO Approver` (WI-013 exemption holder):** currently the CEO + the operations manager. Confirm: CEO only, or CEO + sys-admin? Everyone else stays subject to the threshold.
 
 **`Purchase Master Manager` (15 holders):** decide whether to trim it out of the Design Team profile (Phase-2 consolidation) so designers can't submit unlimited POs; out of WI-011's strict scope but recorded here because it interacts with WI-013.
 

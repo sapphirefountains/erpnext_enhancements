@@ -23,7 +23,7 @@ missing data justifies. The pending state is recorded, reported on
 (``Job Photo Compliance``), and retried by the device — it is not a reason to
 strand somebody in a mechanical room.
 
-**This remains a live decision for Nikolas**, not a settled one: setting
+**This remains a live decision for the operations manager**, not a settled one: setting
 ``allow_photo_skip = 0`` in Time Kiosk Settings turns the gate into a hard block
 with no escape hatch, which is a people decision rather than an engineering one.
 The default ships permissive.

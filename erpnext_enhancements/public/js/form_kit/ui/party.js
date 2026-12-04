@@ -41,7 +41,7 @@
  * them. ERPNext's hidden contact_person follows Primary Contact on the server
  * (crm_enhancements/party_mirrors.py), and save_step reports it back.
  *
- * Back and Forward (Nik's rule, 2026-09-24). A quick-entry dialog is a frappe Dialog, which frappe's
+ * Back and Forward (the operations manager's rule, 2026-09-24). A quick-entry dialog is a frappe Dialog, which frappe's
  * router closes on any route change; on its own, Back would close it AND leave the step (or close the
  * side panel). So the dialog joins the planner kit's history guard (planner_kit/history.js) as an
  * overlay: Back closes the dialog and nothing else; Save or Cancel steps back off the guard's entry.

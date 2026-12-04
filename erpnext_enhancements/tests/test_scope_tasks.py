@@ -1,4 +1,4 @@
-"""Bench-free pytest suite for the Scope tab's task actions (v1.777.0; Nik, 2026-11-03).
+"""Bench-free pytest suite for the Scope tab's task actions (v1.777.0; Noah, 2026-11-03).
 
 ``project_enhancements/scope_tasks.py`` (pure), ``api/scope_tasks.py`` (the endpoints) and the
 fixtures that put the Tasks Tree first on the Project form's Scope tab.
@@ -17,7 +17,7 @@ What fails expensively and quietly here, and so is pinned:
 * the fixtures putting the tree **anywhere but first** on the Scope tab, or a Section Break's
   ``insert_after`` disagreeing with the ``field_order`` Property Setter (v16 places by the array,
   so the two drift apart in silence);
-* a dialog flow that pushes browser history (Nik: never break Back and Forward);
+* a dialog flow that pushes browser history (Noah: never break Back and Forward);
 * (v1.791.0) the Tasks Tree letting SortableJS move a row during a drag again (what made every
   slow drop a reorder on prod after #1418), the column sort written to the server or to frappe's
   user_settings, the row's three icon buttons coming back, and the node harness for the tree's
@@ -648,7 +648,7 @@ def test_sortablejs_never_moves_a_row_during_a_drag():
 
 
 def test_the_column_sort_lives_in_this_browser_only():
-	"""Nik: per-browser state in localStorage, never frappe user_settings; a sort writes nothing
+	"""Noah: per-browser state in localStorage, never frappe user_settings; a sort writes nothing
 	to the server and switches drag off (the order on screen is not the manual order)."""
 	js = _code(TREE_JS.read_text(encoding="utf-8"))
 	assert "user_settings" not in js
@@ -682,7 +682,7 @@ def test_one_actions_menu_per_row():
 
 
 def test_the_inline_add_rows_are_gone():
-	"""Nikolas, 2026-11-03: "Get rid of the Add root task and Add subtask lines in the Tasks tree."
+	"""Norman, 2026-11-03: "Get rid of the Add root task and Add subtask lines in the Tasks tree."
 	Add task, a row's Actions → Add subtask and Add from template are the ways to add."""
 	js = _code(TREE_JS.read_text(encoding="utf-8"))
 	for gone in ("quick-add", "createQuickAddRow", "create_inline_task", "Add root task", "Add subtask..."):

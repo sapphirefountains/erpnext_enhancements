@@ -10,7 +10,7 @@ before today with nothing filled in) and **Started, not sent** (a draft dated be
 with answers, never sent for review). The module docstring has the exact rules, including
 the winter pause and seasonal visits.
 
-Nothing here writes or sends: Nik decided on 2026-10-12 that missed visits are listed, never
+Nothing here writes or sends: the operations manager decided on 2026-10-12 that missed visits are listed, never
 chased automatically. The *Open* column opens a draft in the Visit Wizard, where the technician
 can set the day the work was done (v1.592.0), or the contract for a visit never drafted.
 

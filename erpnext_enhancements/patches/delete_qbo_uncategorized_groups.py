@@ -6,7 +6,7 @@ Why
 The first cut of v1.496.0 (PR #1070, deployed 2026-09-22 15:35 UTC) made ``Uncategorized`` the
 QuickBooks importer's default group for a new Supplier or Customer and seeded that leaf in all
 three trees. Eighteen minutes later PR #1071 replaced the design: the importer files a new party
-into **no** group and never writes one on update (a wrong group is worse than no group -- Nik,
+into **no** group and never writes one on update (a wrong group is worse than no group -- the operations manager,
 2026-09-22), and the seed patch went away. The leaves it had already created did not. Nothing was
 ever filed under them, and an empty "Uncategorized" in a group picker invites exactly the filing
 the no-default design rejects, so this removes them.

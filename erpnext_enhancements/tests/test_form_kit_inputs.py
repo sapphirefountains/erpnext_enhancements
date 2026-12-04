@@ -1,6 +1,6 @@
 """Bench-free tests: the guided page's inputs are the form's inputs (v1.685.0).
 
-Nik, 2026-10-14: "We shouldn't have lost any fidelity or information on any of the UI/UX changes,
+Noah, 2026-10-14: "We shouldn't have lost any fidelity or information on any of the UI/UX changes,
 and the inputs should be the same." The guided page and the side panel draw a record's fields in a
 ``frappe.ui.FieldGroup`` with no ``frm``, so whatever the Desk form's scripts do through ``frm``
 never reaches them: ``frm.set_query`` filters, ``set_df_property`` labels and requirements. The

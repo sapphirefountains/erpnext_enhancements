@@ -162,9 +162,9 @@ function answer() {
 		],
 		projects: [
 			{ name: "PRJ-1", title: "Riverwalk", pm: "Cody", schedule: { status: "Published", published_on: "2026-10-21 09:00:00" } },
-			{ name: "PRJ-2", title: "Tanner", pm: "Nik", schedule: { status: "Draft" } },
-			{ name: "PRJ-3", title: "Myers-Roy", pm: "Nik", schedule: { status: "Draft" } },
-			{ name: "PRJ-5", title: "Aspen", pm: "Nik", schedule: { status: "Draft" } },
+			{ name: "PRJ-2", title: "Tanner", pm: "Noah", schedule: { status: "Draft" } },
+			{ name: "PRJ-3", title: "Myers-Roy", pm: "Noah", schedule: { status: "Draft" } },
+			{ name: "PRJ-5", title: "Aspen", pm: "Noah", schedule: { status: "Draft" } },
 		],
 		day_notes: { "2026-10-22": [{ note: "Inspection" }] },
 		drafts: { projects: { "PRJ-5": { count: 3, shared: 1 } } },
@@ -189,13 +189,13 @@ function answer() {
 				{
 					name: "PRJ-2",
 					title: "Tanner",
-					pm: "Nik",
+					pm: "Noah",
 					no_tasks: false,
 					fountain_move: true,
 					phases: [{ name: null, subject: "Other work", number: null, tasks: ["T4"], not_scheduled: [] }],
 					not_scheduled: [],
 				},
-				{ name: "PRJ-3", title: "Myers-Roy", pm: "Nik", no_tasks: true, phases: [], not_scheduled: [] },
+				{ name: "PRJ-3", title: "Myers-Roy", pm: "Noah", no_tasks: true, phases: [], not_scheduled: [] },
 			],
 		},
 	};

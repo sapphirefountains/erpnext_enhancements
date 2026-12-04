@@ -4,7 +4,7 @@
 """The portal-ready spreadsheet of a pay application (estimating B6). No frappe.
 
 Some general contractors take pay applications only through a payment portal (Textura, GCPay,
-Procore Pay and the like), where somebody keys the same figures the paper carries. Nik decided on
+Procore Pay and the like), where somebody keys the same figures the paper carries. The operations manager decided on
 2026-11-04 (concept card 04) that every pay application gets a spreadsheet beside its PDFs so those
 figures are copied or uploaded, never retyped from a screen:
 

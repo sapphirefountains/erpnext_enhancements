@@ -286,7 +286,7 @@ class TestTheSupplierIsNeverMatchedByName(unittest.TestCase):
             "Cass Del Rio", "Liam Parrish", "Kurt Jewell", "Leah Jaynes Da Sousa",
             "Neal Cole", "Dewitt Ruiz", "Lena Sutter", "Cody Marlow", "Piper Barlow",
             "Jett Gibbs", "Blake Moore", "Avery Hayes", "Dale Bligh",
-            "Robert Hale", "Nikolas Bradshaw", "Jared Hart",
+            "Robert Hale", "Norman Brandt", "Jared Hart",
         ]
         by_name = {}
         for e in employees:

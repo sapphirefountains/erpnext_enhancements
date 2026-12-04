@@ -4,7 +4,7 @@
 """How many hours does each person have free on each day? The one engine both planners share.
 
 The Project Planner books people onto Tasks by hours; the Maintenance Planner books technicians
-onto visits. Nik's rule (2026-10-08) is that the two must agree to the hour about who is free, so
+onto visits. The operations manager's rule (2026-10-08) is that the two must agree to the hour about who is free, so
 neither keeps its own arithmetic: both call :func:`availability`, which answers for a set of
 **Planner Resources** over a date range.
 
@@ -63,7 +63,7 @@ Things this module is careful about, some of which look like bugs:
   replaces stored visits with the Maintenance Planner's unpublished drafts, the visit-side
   counterpart of ``exclude`` / ``extra`` for tasks.
 
-* **Customer jobs only** (Nik, 2026-10-09). A task counts only when its project is a Design,
+* **Customer jobs only** (the operations manager, 2026-10-09). A task counts only when its project is a Design,
   Build, Service, Events/Rent or Delivery job, by ``project_type`` or by a value-stream row
   (:data:`PLANNER_PROJECT_TYPES`, :data:`PLANNER_VALUE_STREAMS`); internal projects and tasks
   with no project are left out of every planner surface, because every surface reads
@@ -103,7 +103,7 @@ FINISHED_STATUSES = ("Completed", "Canceled", "Cancelled", "Invoiced", "Template
 #: Client Hold and Parked stay in: the work is paused, not done, and a PM moving it needs to see it.
 CLOSED_PROJECT_STATUSES = ("Completed", "Invoiced", "Paid", "Cancelled", "Canceled")
 
-#: Nik, 2026-10-09: "remove internal projects from the Project Planner. It should only do Design,
+#: the operations manager, 2026-10-09: "remove internal projects from the Project Planner. It should only do Design,
 #: Build, Service, Events (Rent), Delivery." A task counts only when its project is a customer job:
 #: its ``project_type`` is one of these, or it carries a qualifying value-stream row (below). So
 #: Internal, Group Projects, Overhead, Other, External, Organizational Projects, a blank type with
@@ -178,7 +178,7 @@ UNAVAILABLE = "Unavailable"
 BLOCK_OVERLAP_PREFIX = UNAVAILABLE + " "
 #: The columns the engine reads. ``note`` is deliberately absent: see :func:`block_notes`.
 BLOCK_FIELDS = ("name", "resource", "user", "date", "all_day", "from_time", "to_time", "modified")
-#: Nik's "planners" (2026-10-09): they may block anyone's time and read every block's note.
+#: the operations manager's "planners" (2026-10-09): they may block anyone's time and read every block's note.
 #: Everyone else with planner access (Maintenance User: the technicians) blocks only their own
 #: time and sees other people's blocks as "Unavailable". Defined once, here; ``api/planner_blocks``
 #: and ``api/planner_conflicts`` import it.
@@ -1280,7 +1280,7 @@ def read_tasks(start, end):
 
 	Raw SQL after the planners' role gate, for the COALESCE over nullable dates (Frappe's ``<=``
 	filter matches NULLs). Re-checked against :func:`task_span` and :func:`is_planner_job` in
-	Python, which are the definitions. Internal projects are left out (Nik, 2026-10-09: see
+	Python, which are the definitions. Internal projects are left out (the operations manager, 2026-10-09: see
 	:data:`PLANNER_PROJECT_TYPES`); a rental crew task always counts.
 	"""
 	cols = _task_columns()
@@ -1833,7 +1833,7 @@ def _read_blocks(people, start, end, exclude=()):
 
 
 def can_read_every_note(viewer):
-	"""True for Administrator and :data:`SCHEDULER_ROLES`: Nik's "planners see the note"."""
+	"""True for Administrator and :data:`SCHEDULER_ROLES`: the operations manager's "planners see the note"."""
 	if not viewer:
 		return False
 	if viewer == "Administrator":
@@ -1973,7 +1973,7 @@ def _compute(
 			cache[key] = day_capacity(
 				base, (holidays.get(resource) or {}).get(day), (time_off.get(resource) or {}).get(day)
 			)
-			# Phase 6D: an all-day personal block is a day off for the planners (Nik, 2026-10-09).
+			# Phase 6D: an all-day personal block is a day off for the planners (the operations manager, 2026-10-09).
 			if any(is_all_day_block(row) for row in (blocks.get(resource) or {}).get(day) or ()):
 				cache[key] = blocked_capacity(*cache[key])
 		return cache[key]

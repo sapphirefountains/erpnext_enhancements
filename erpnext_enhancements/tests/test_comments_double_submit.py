@@ -208,7 +208,7 @@ class TestOneNotePerSubmission(unittest.TestCase):
 
 	def test_another_person_sending_the_same_text_is_a_different_note(self):
 		self._add()
-		self.frappe.session.user = STATE["user"] = "nik@example.com"
+		self.frappe.session.user = STATE["user"] = "noah@example.com"
 		self._add()
 		self.assertEqual(len(STATE["inserted"]), 2)
 

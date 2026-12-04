@@ -39,7 +39,7 @@ import frappe
 # person and not a policy: she is the only Sapphire staff member with **no
 # Employee record**, which is exactly why `grant_training_learner_to_employees`
 # skipped her in v1.208.0 and why the sweep below -- keyed on owing a course --
-# does not reach her either. Granted on Nik's instruction, 2026-09-13.
+# does not reach her either. Granted on the operations manager's instruction, 2026-09-13.
 #
 # A one-off list in a patch is a record of a decision. Widening the rule to reach
 # her ("every enabled System User", "anyone on the company domain") would have

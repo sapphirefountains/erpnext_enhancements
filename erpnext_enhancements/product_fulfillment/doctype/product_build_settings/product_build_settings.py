@@ -9,7 +9,7 @@ document load falls back to the JSON defaults (the serial series, the 365-day wa
 switch and template). Nothing in the app writes a single field of it either, for the reason
 CLAUDE.md gives: the first one-field write makes every other field load blank.
 
-The three warehouses default to empty on purpose. Nikolas picks the Build Room shelves later; until
+The three warehouses default to empty on purpose. The operations manager picks the Build Room shelves later; until
 then Work Orders are left as drafts and say why (``rules.resolve_warehouses``).
 """
 

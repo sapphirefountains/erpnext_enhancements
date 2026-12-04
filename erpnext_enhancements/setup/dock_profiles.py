@@ -25,7 +25,7 @@ a person should not see as ``hidden: 1``), the way frappe's own Manage Dock save
 
 A layer belongs to the app while Administrator wrote it last, and to a person once they save
 it. Frappe's Manage Dock saves as the person, so ``modified_by`` says who arranged a layer, and
-this file writes only layers that are missing or still its own (Nik, 2026-10-23: "Keep their
+this file writes only layers that are missing or still its own (the operations manager, 2026-10-23: "Keep their
 own"). The one override is choosing someone's Dock Profile on their User form, which is a
 deliberate act and is applied even over a layer they arranged. Writes made inside a User save run
 as whoever saved it, so the stamp is put back to Administrator afterwards.
@@ -90,7 +90,7 @@ TIME_KIOSK = ("URL", "/desk/time-kiosk")
 STOCK_SCAN = ("URL", "/desk/stock-scan")
 
 # The field technicians' desk: the rail and the home grid list the same things in the same order.
-# Nik, 2026-10-27: "Maintenance, Morning Briefing, CRM, Project and Time Kiosk as the only icons
+# The operations manager, 2026-10-27: "Maintenance, Morning Briefing, CRM, Project and Time Kiosk as the only icons
 # they see when they login", then "match them to each other. I forgot Travel, Training, and the
 # Inventory Scanner thing" (Stock Scan). Each entry is the rail's key and the home grid's Desktop
 # Icon, by docname, so the two cannot drift apart. Maintenance's tile is named for its workspace
@@ -106,12 +106,12 @@ FIELD_TECH = (
 	(STOCK_SCAN, "Stock Scan"),
 )
 
-# Nik, 2026-10-23: "Buying, Stock, Projects, Opportunities Kanban (CRM)". CRM stays after them:
+# The operations manager, 2026-10-23: "Buying, Stock, Projects, Opportunities Kanban (CRM)". CRM stays after them:
 # its dashboard is the module's landing page and had 189 visits from six people.
 SITE_DEFAULT = (BUYING, STOCK, PROJECTS, OPPORTUNITIES, CRM)
 
 # Each job's rail, in order. Drawn from 90 days of Route History per person (CHANGELOG
-# v1.734.0) and approved by Nik on 2026-10-23. Everything not listed is still on the rail's
+# v1.734.0) and approved by the operations manager on 2026-10-23. Everything not listed is still on the rail's
 # Hidden pane in Manage Dock, one click from coming back.
 PROFILES = {
 	"Management": (
@@ -129,7 +129,7 @@ PROFILES = {
 		QUICKBOOKS,
 		AI_GOVERNANCE,
 	),
-	# The CEO. Nik, 2026-10-23: "make the CEO's modules be Projects, Opportunities, CRM,
+	# The CEO. The operations manager, 2026-10-23: "make the CEO's modules be Projects, Opportunities, CRM,
 	# Supplier, Accounts (Customer) instead of all those ones." Set on his User form only: no Role
 	# Profile maps here, and Executive stays with Management.
 	"CEO": (PROJECTS, OPPORTUNITIES, CRM, SUPPLIERS, CUSTOMERS),
@@ -156,7 +156,7 @@ _home_grid_failure_logged = False
 # Role Profile -> dock profile for a User whose Dock Profile is blank. First match wins, so the
 # order is the precedence: the electrical designer holds Design Team and Production Team and is a designer, the AP/AR lead
 # holds Finance Team and Production Team and works in finance, and the project manager holds Production Team
-# and Projects & Operations and runs production. Nik, the CEO and the purchasing agent hold no Role Profile and
+# and Projects & Operations and runs production. The operations manager, the CEO and the purchasing agent hold no Role Profile and
 # are set on their User forms.
 BY_ROLE_PROFILE = (
 	("Management", frozenset({"Executive"})),

@@ -3,7 +3,7 @@
 
 """The rules behind the marketing reports, graphs, alerts and digest, as pure functions (v1.757.0).
 
-Nik's picks of 2026-10-29, built on the history ``web_sync`` keeps. Standard library only (and the
+The operations manager's picks of 2026-10-29, built on the history ``web_sync`` keeps. Standard library only (and the
 pure ``rules`` and ``publish/tracking`` helpers), so each rule is tested without a bench
 (``tests/test_marketing_insights.py``):
 

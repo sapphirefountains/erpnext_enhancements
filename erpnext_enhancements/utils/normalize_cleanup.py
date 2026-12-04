@@ -4,7 +4,7 @@
 """The one-time cleanup (form kit P2-C): store every approved value in its one form.
 
 Since P2-B every *new or edited* value in a registered field is stored the one way on save
-(``utils/normalize_hook.py``). This rewrites the values that were already there. Nik approved
+(``utils/normalize_hook.py``). This rewrites the values that were already there. The operations manager approved
 it on 2026-10-13 from the Data Normalization Preview report (TASK-2026-02751), with no
 exceptions, so **what it writes is exactly the report's "Will change" rows**: :func:`plan`
 calls the report's own ``collect()`` and nothing else decides. Run by the patch

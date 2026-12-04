@@ -1,6 +1,6 @@
 """Give the live Maintenance Services Agreement the Word copy's layout (v1.611.1).
 
-Nik, 2026-10-13: "I need the printed agreement to match the DOCX better and be formatted
+The operations manager, 2026-10-13: "I need the printed agreement to match the DOCX better and be formatted
 with bullet points and numbering etc." The template now marks each numbered clause
 (``ct-clause`` with its number in a hanging column, the titled ones in bold), bullets the
 lists under §2.1-§2.4, and indents the plan options, §9.1's term options and §4.3's

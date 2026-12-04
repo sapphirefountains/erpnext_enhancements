@@ -383,7 +383,7 @@ class TestFinishedStates(unittest.TestCase):
 class TestTriageRules(unittest.TestCase):
 	def row(self, **kw):
 		base = {
-			"allocated_to": "nik@example.com",
+			"allocated_to": "noah@example.com",
 			"assigned_by": "jared@example.com",
 			"reference_type": "Task",
 			"reference_name": "TASK-1",
@@ -1139,11 +1139,11 @@ class QueueDoc(FakeDoc):
 class TestQueueTimelineLine(unittest.TestCase):
 	def test_a_new_queue_item_says_which_queue(self):
 		doc = QueueDoc(
-			_new=True, role="Sales Team", allocated_to=None, assigned_by="nik", description="Call back Mike"
+			_new=True, role="Sales Team", allocated_to=None, assigned_by="noah", description="Call back Mike"
 		)
-		doc._assignment = {"text": "nik assigned nik: Call back Mike", "comment_type": "Assigned"}
+		doc._assignment = {"text": "noah assigned noah: Call back Mike", "comment_type": "Assigned"}
 		api.todo_queue_comment(doc)
-		self.assertEqual(doc._assignment["text"], "nik put this in the Sales queue: Call back Mike")
+		self.assertEqual(doc._assignment["text"], "noah put this in the Sales queue: Call back Mike")
 
 	def test_claiming_says_who_took_it(self):
 		doc = QueueDoc(before=Row(allocated_to=None), role="Sales Team", allocated_to="ann", description="x")
@@ -1152,10 +1152,10 @@ class TestQueueTimelineLine(unittest.TestCase):
 		self.assertEqual(doc._assignment["text"], "ann took this from the Sales queue")
 
 	def test_an_ordinary_assignment_is_left_alone(self):
-		doc = QueueDoc(_new=True, role=None, allocated_to="ann", assigned_by="nik", description="x")
-		doc._assignment = {"text": "nik assigned ann: x", "comment_type": "Assigned"}
+		doc = QueueDoc(_new=True, role=None, allocated_to="ann", assigned_by="noah", description="x")
+		doc._assignment = {"text": "noah assigned ann: x", "comment_type": "Assigned"}
 		api.todo_queue_comment(doc)
-		self.assertEqual(doc._assignment["text"], "nik assigned ann: x")
+		self.assertEqual(doc._assignment["text"], "noah assigned ann: x")
 
 
 class Refused(Exception):
@@ -1178,7 +1178,7 @@ class FakeTask(Row):
 
 
 class TestDoneCompletesTheTask(unittest.TestCase):
-	"""Nik, 2026-10-20: Done on a Task completes it, dated today, by whoever pressed Done; a Task
+	"""Noah, 2026-10-20: Done on a Task completes it, dated today, by whoever pressed Done; a Task
 	ERPNext will not complete yet refuses the Done before anything changes."""
 
 	def setUp(self):
@@ -1431,7 +1431,7 @@ class TestPhaseThreeWiring(unittest.TestCase):
 
 # ---------------------------------------------------------------------------
 # v1.739.0: every link about an assignment opens that assignment, and the ToDo form leads with it
-# (Nik, 2026-10-23: "link to the ToDo and or Task that is specifically that ToDo or Task, and not
+# (Noah, 2026-10-23: "link to the ToDo and or Task that is specifically that ToDo or Task, and not
 # the My Work homepage by default"; a Task or a visit opens the record, anything else its ToDo).
 
 
@@ -1646,7 +1646,7 @@ class TestTodoView(unittest.TestCase):
 
 class TestRecordFactsAndNames(unittest.TestCase):
 	"""v1.739.1, found on prod in ToDo khoaj9qnhe: the record card read "Expected End Date:
-	10/30/2026 00:00", and Assigned To showed nikolas.bradshaw@sapphirefountains.com."""
+	10/30/2026 00:00", and Assigned To showed norman.brandt@sapphirefountains.com."""
 
 	def setUp(self):
 		_reset()

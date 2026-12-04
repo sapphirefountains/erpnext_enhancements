@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """P4 of the Planner UX redesign: the tasks that follow move with a task, a Draft schedule drafts
-every write, and "Notify crew?" (``docs/planner-ux-redesign.md``; Nik's D8, D10, D11 and D15,
+every write, and "Notify crew?" (``docs/planner-ux-redesign.md``; Noah's D8, D10, D11 and D15,
 2026-10-21).
 
 What this pins, because each of them fails quietly:
@@ -404,7 +404,7 @@ class TestNotifyCoversTheFollowers(_P4):
 		self._chain()
 		result = self.api.save_task("TASK-1", BASE, start="2026-10-14", dependents=1, notify="1")
 		((out, publisher),) = self.notified
-		self.assertEqual(publisher, "nik@example.com")
+		self.assertEqual(publisher, "noah@example.com")
 		# Avery (TASK-1) and Lena (TASK-2 and TASK-3), each once; never the person editing.
 		self.assertEqual(set(out), {"avery@example.com", "lena@example.com"})
 		self.assertEqual(result["notified"], 2)
@@ -830,17 +830,17 @@ class TestDraftsPerProject(unittest.TestCase):
 		api._count_projects(
 			overlay,
 			[
-				("PRJ-1", {"owner": "nik@example.com"}),
+				("PRJ-1", {"owner": "noah@example.com"}),
 				("PRJ-1", {"owner": "cody@example.com", "shared": True}),
-				("PRJ-2", {"owner": "nik@example.com"}),
-				(None, {"owner": "nik@example.com"}),
+				("PRJ-2", {"owner": "noah@example.com"}),
+				(None, {"owner": "noah@example.com"}),
 			],
 		)
 		self.assertEqual(
 			overlay["projects"], {"PRJ-1": {"count": 2, "shared": 1}, "PRJ-2": {"count": 1, "shared": 0}}
 		)
 		self.assertEqual(api._shared_by({"owner": "cody@example.com", "shared": True}), "cody@example.com")
-		self.assertIsNone(api._shared_by({"owner": "nik@example.com"}))
+		self.assertIsNone(api._shared_by({"owner": "noah@example.com"}))
 
 	def test_a_shared_card_says_whose_and_the_drafts_carry_the_counts(self):
 		api = h.api
@@ -864,7 +864,7 @@ class TestDraftsPerProject(unittest.TestCase):
 
 
 class TestPublishActiveJobSchedules(unittest.TestCase):
-	"""``patches/publish_active_job_schedules`` (Nik, 2026-10-21: "publish the 47 active Draft jobs
+	"""``patches/publish_active_job_schedules`` (Noah, 2026-10-21: "publish the 47 active Draft jobs
 	before P4 merges"): the planner's own customer-job rule, one raw UPDATE, never un-publishes,
 	safe twice, never raises."""
 
@@ -1092,7 +1092,7 @@ class TestTheOverdueTrayReschedule(_P4):
 		self.assertIn(("rollback", "planner_bulk_draft_0"), self.frappe.db_calls)
 
 	def test_complete_and_cancel_stay_live_on_a_draft_schedule_and_under_the_hold(self):
-		# A status change is not a schedule edit (no draft row holds a status): waiting on Nik's call.
+		# A status change is not a schedule edit (no draft row holds a status): waiting on Noah's call.
 		h._task("TASK-8", crew=("RES-2",), project="PRJ-2")
 		for draft in ("auto", 1):
 			result = self.api.bulk_update(json.dumps(["TASK-8"]), "complete", draft=draft)
@@ -1167,7 +1167,7 @@ class _OverdueFollowers(_P4):
 
 
 class TestTheOverdueFollowerRule(_OverdueFollowers):
-	"""Nik, 2026-10-23: a drafted overdue Reschedule moves a follower only when it would otherwise
+	"""Noah, 2026-10-23: a drafted overdue Reschedule moves a follower only when it would otherwise
 	start on or before the task's new end, to the next working day after it, keeping its length in
 	working days; the rest stay where they are. (A drag keeps the gap instead, D10.)"""
 

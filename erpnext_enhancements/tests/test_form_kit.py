@@ -779,7 +779,7 @@ class TestConfigSchema(unittest.TestCase):
         self.assertEqual(config.check(self.cfg), [])
 
     def test_the_header_status_is_the_stage_field_and_is_in_the_flow(self):
-        """v1.711.0 (Nik, 2026-10-21: "show stage of opportunity at the top header"): the chip shows the
+        """v1.711.0 (Noah, 2026-10-21: "show stage of opportunity at the top header"): the chip shows the
         field the board's columns and the completeness lists are made from, and the page reads its
         value from the flow's, so the field must be one the flow sends."""
         status = self.cfg["header"]["status"]
@@ -1105,7 +1105,7 @@ class TestSteps(unittest.TestCase):
         self.assertFalse(_step(new_flow, "scope_design")["active"])
 
     def test_the_series_is_left_out_of_every_step(self):
-        """Nik, 2026-10-13: there is one series and it never changes."""
+        """Noah, 2026-10-13: there is one series and it never changes."""
         new_flow = steps.flow_steps("Opportunity", FRAPPE.new_doc("Opportunity"))
         for flow in (self.flow, new_flow):
             self.assertIsNone(_field(flow, "naming_series"))
@@ -1351,7 +1351,7 @@ class TestCreateRecord(unittest.TestCase):
 
 
 class TestStartedElsewhere(unittest.TestCase):
-    """Form kit P5.2: every new Opportunity opens on the guided page (Nik, 2026-10-13), so one
+    """Form kit P5.2: every new Opportunity opens on the guided page (Noah, 2026-10-13), so one
     started elsewhere (the Customer form's Create > Opportunity, a mapped document) carries its
     values in as ``prefill``, and the server decides which it takes."""
 
@@ -1860,7 +1860,7 @@ class TestCompleteness(unittest.TestCase):
         self.assertNotIn(
             "A site address", self._missing(status="Proposal/Price Quote", primary_address="ADDR-1")
         )
-        # The Billing Address is not a site (Nik, 2026-10-13).
+        # The Billing Address is not a site (Noah, 2026-10-13).
         self.assertIn("A site address", self._missing(status="Proposal/Price Quote", customer_address="ADDR-2"))
 
     def test_closed_won_wants_what_a_proposal_wants(self):
@@ -1931,7 +1931,7 @@ class TestCompletenessBatch(unittest.TestCase):
 
 
 class TestTheInputsAreTheForms(unittest.TestCase):
-    """v1.685.0 (Nik, 2026-10-14: "the inputs should be the same"): what the form's controls read
+    """v1.685.0 (Noah, 2026-10-14: "the inputs should be the same"): what the form's controls read
     from the docfield and the form's scripts reaches the guided page's controls too.
     tests/test_form_kit_inputs.py holds the config to the scripts themselves."""
 
@@ -2305,7 +2305,7 @@ class TestFieldHelp(unittest.TestCase):
         self.assertIsNone(status["help"])
 
     def test_every_field_has_a_hint_and_an_explanation_within_bounds(self):
-        """P5.4, reviewed and approved by Nik on 2026-10-13 (all 86 fields and 13 step intros)."""
+        """P5.4, reviewed and approved by Noah on 2026-10-13 (all 86 fields and 13 step intros)."""
         for fieldname, entry in self.help["fields"].items():
             with self.subTest(fieldname=fieldname):
                 self.assertTrue(entry["hint"].strip())
@@ -2674,7 +2674,7 @@ PROJECT_FIXTURE = APP / "tests" / "fixtures" / "form_kit" / "erpnext_v16_project
 
 
 class TestNotesFromEveryStore(unittest.TestCase):
-    """record_notes reads every notes store a DocType has, found from its meta. Nik,
+    """record_notes reads every notes store a DocType has, found from its meta. Noah,
     2026-10-14, on Notes and Comments being separate: "just include both where appropriate". So an
     Opportunity's CRM Notes, and a Project's Project Notes table and its own ``notes`` field."""
 

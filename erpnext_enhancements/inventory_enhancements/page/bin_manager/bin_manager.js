@@ -20,7 +20,7 @@
 //   /desk/bin-manager/<warehouse>   one bin: its items, the actions, and this bin's recent saves
 //   /desk/bin-manager?warehouse=X   a deep link: opens X in place of the picker entry
 //
-// and since v1.812.0 (Nik, 2026-11-12: "more filters and different views... by Project which items
+// and since v1.812.0 (the operations manager, 2026-11-12: "more filters and different views... by Project which items
 // are at the Job Site"):
 //
 //   /desk/bin-manager/by-project             the jobs with material on the Project Shelf or at a site

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Planner Phase 6E (TASK-2026-02471): four follow-ups Nik decided on 2026-10-09.
+"""Planner Phase 6E (TASK-2026-02471): four follow-ups Noah decided on 2026-10-09.
 
 1. **Move by calendar days or working days** (both planners, a field of the Move… panel). Calendar days stay
    the default; working days count Monday to Friday from each task's own start, send the weekend to the
@@ -1437,7 +1437,7 @@ class TestSplitDependents(t6b._Writes):
 	def undo_setup(self, dependents=("TASK-9",), extra=()):
 		"""The state after a split: the second half (TASK-NEW-1) waits on TASK-1 and the moved tasks wait on it."""
 		t6b._task(
-			"TASK-NEW-1", owner="nik@example.com", modified=t6b.SAVED, depends_on=[t6b._Doc(task="TASK-1")]
+			"TASK-NEW-1", owner="noah@example.com", modified=t6b.SAVED, depends_on=[t6b._Doc(task="TASK-1")]
 		)
 		t6b._task(
 			"TASK-1",
@@ -1877,7 +1877,7 @@ class TestCreateVisit(_VisitCase):
 		)
 		self.assertTrue(any(t.startswith("Added on the Maintenance Planner") for t in texts))
 
-	# ---- a second open visit for the same fountain warns (Nik, 2026-10-09: warn, never block)
+	# ---- a second open visit for the same fountain warns (Noah, 2026-10-09: warn, never block)
 
 	def open_visit(self, **row):
 		"""An existing visit on the site, open unless the row says otherwise."""

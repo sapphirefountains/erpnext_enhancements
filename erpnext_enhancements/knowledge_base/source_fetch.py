@@ -1,6 +1,6 @@
 """Fetch a link for the reference library without letting the server reach anything internal.
 
-Nik, 2026-11-25: "submit links for the AI to fetch and save the articles information to ERPNext".
+The operations manager, 2026-11-25: "submit links for the AI to fetch and save the articles information to ERPNext".
 The fetch runs **on the production server**, inside Google Cloud, so a URL is an instruction to that
 server to make a request. Without care, a link could have ERPNext read its own infrastructure (the
 cloud's metadata service, the bench itself, a private address) and store the answer as a "source"

@@ -3,7 +3,7 @@
 
 """The reference library, for AI tools: search it, read one source, save a link (2026-11-25).
 
-Nik chose **"Answer, labeled"**: an AI may answer from saved links and uploaded files, as long as it
+The operations manager chose **"Answer, labeled"**: an AI may answer from saved links and uploaded files, as long as it
 says they are reference material nobody reviewed, and approved articles come first. So:
 
 * :func:`reference_hits` ranks the library for a query, **as the caller** (``frappe.get_list`` over

@@ -1,7 +1,7 @@
 /*
  * Planner kit: Back closes the planner's drawer or menu, without leaving the planner or reloading it.
  *
- * Nik's rule is that Back and Forward never break, and a drawer over a calendar is exactly where
+ * The operations manager's rule is that Back and Forward never break, and a drawer over a calendar is exactly where
  * people press Back expecting it to close. The planners move between weeks and views only through
  * `frappe.set_route`, so this has to live alongside frappe v16's router without fighting it. What
  * that router does, read from `git show origin/version-16:frappe/public/js/frappe/router.js`:

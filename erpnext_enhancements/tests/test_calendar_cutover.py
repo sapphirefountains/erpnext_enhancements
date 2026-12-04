@@ -289,7 +289,7 @@ def _install_frappe():
 	module.new_doc = lambda doctype: _Doc(doctype=doctype)
 	module.clear_document_cache = lambda *a, **k: None
 	module.get_roles = lambda user=None: list(frappe.site.roles)
-	module.session = _Flags(user="nik@example.com")
+	module.session = _Flags(user="noah@example.com")
 	module.local = types.SimpleNamespace(site="erp.test")
 	module.flags = _Flags()
 	module.db = _DB()
@@ -488,7 +488,7 @@ class FakeGoogle:
 
 def _reset():
 	frappe.site = _Site()
-	frappe.session = _Flags(user="nik@example.com")
+	frappe.session = _Flags(user="noah@example.com")
 	_seed_profiles()
 
 
@@ -732,7 +732,7 @@ class TestApply(unittest.TestCase):
 		self.assertEqual(profile["access_codes"], "Key: office | Gate code 4412")
 		item = frappe.site.tables["Calendar Cutover Item"][self.rw]
 		self.assertEqual(item["status"], cutover.APPLIED)
-		self.assertEqual(item["applied_by"], "nik@example.com")
+		self.assertEqual(item["applied_by"], "noah@example.com")
 		# Nothing outside the three profile fields was written.
 		for field in ("project", "customer"):
 			self.assertEqual(profile[field], {"PROF-RW": {"project": "PRJ-RW", "customer": "Riverwalk Partners"}}["PROF-RW"][field])

@@ -249,7 +249,7 @@ doctype_js = {
 		# Opportunity entry above.
 		"public/js/project_enhancements/process_steps.js",
 		"public/js/contracts.js",
-		# The Contract button at the top of the Scope tab (v1.783.0, Nikolas
+		# The Contract button at the top of the Scope tab (v1.783.0, the operations manager
 		# 2026-11-03): one contract opens the Contract Builder's review step, several
 		# a picker, none a confirm and the Builder's start screen with this project
 		# filled in. It replaced the Contracts tab (v1.181.0–v1.782.x), whose two
@@ -412,7 +412,7 @@ doctype_js = {
 		# writes frm.doc, so the form never turns "Not Saved".
 		"public/js/po_package_tracking.js",
 	],
-	# v1.807.0 -- Supplier Returns (Nik, 2026-11-12). One file under five doctypes: Create >
+	# v1.807.0 -- Supplier Returns (the operations manager, 2026-11-12). One file under five doctypes: Create >
 	# Return to Supplier on a submitted receipt (the ticked rows, or every line that can still go
 	# back) and on an order, and a line at the top of a Purchase Return, Debit Note, replacement
 	# receipt or refund payment naming the Supplier Return it belongs to. The standard doctypes
@@ -752,7 +752,7 @@ doc_events = {
 			# the UI field audit found custom_is_recurring 0 on every one of 8,703 tasks, so the
 			# hook never fired. Its fourteen Task fields are hidden, not deleted.
 			"erpnext_enhancements.project_enhancements.page.project_dashboard.project_dashboard.publish_realtime_update",
-			# v1.787.0 (Nikolas, 2026-11-03): a parent task's expected start/end follow its subtasks
+			# v1.787.0 (the operations manager, 2026-11-03): a parent task's expected start/end follow its subtasks
 			# (earliest start, latest end), up every ancestor. After this save the parent and, after
 			# a move, the previous parent are recomputed from the database. Written with
 			# db.set_value, so no Task hook fires again. Never raises. See
@@ -851,12 +851,12 @@ doc_events = {
 			# It runs FIRST so a refused project never seeds its tracker rows.
 			"erpnext_enhancements.process_steps.enforce_handoff_gate",
 			"erpnext_enhancements.process_steps.seed_process_steps",
-			# Fountain Move jobs (Nik, 2026-10-21): a ticked custom_is_fountain_move fills a blank
+			# Fountain Move jobs (the operations manager, 2026-10-21): a ticked custom_is_fountain_move fills a blank
 			# project_template with "Fountain Move" (and the template ticks the box; an intake
 			# Opportunity ticks it too), so ERPNext's after_insert copies the move tasks in the same
 			# insert. before_insert because the Opportunity path sets ignore_validate. Never raises.
 			"erpnext_enhancements.project_enhancements.fountain_move_jobs.apply_on_insert",
-			# Job number prefixes (v1.831.0, Nik 2026-11-19): a Project with no type takes its
+			# Job number prefixes (v1.831.0, the operations manager 2026-11-19): a Project with no type takes its
 			# template's, because the type is read ONCE, when the Project is named right after these
 			# hooks, to choose SRV- (Service), EVT- (Events) or PRJ- (the Document Naming Rules
 			# patches/seed_job_prefix_naming_rules seeds). After apply_on_insert, which may fill the
@@ -1158,7 +1158,7 @@ doc_events = {
 	# naming findings -- a code that matches an existing code once case and punctuation are
 	# ignored, and a name that is just the code (a blank name counts: ERPNext copies the code
 	# into it before this runs). Every other naming finding stays advice on the form, the
-	# Item Naming Audit and the KPI. Nik, 2026-09-24 (TASK-2026-02238; POL-0602): the full STOP
+	# Item Naming Audit and the KPI. The operations manager, 2026-09-24 (TASK-2026-02238; POL-0602): the full STOP
 	# set was rejected because it includes unapproved category words, and several words are
 	# still awaiting a ruling (TASK-2026-02215), so it would refuse legitimate items.
 	#
@@ -1219,7 +1219,7 @@ doc_events = {
 		# the REST API, data import and Material-Request-mapped documents.
 		"before_validate": [
 			"erpnext_enhancements.procurement_project.cascade_project_to_items",
-			# The Project Shelf (v1.817.0, Nik 2026-11-12): a draft line with a project and no
+			# The Project Shelf (v1.817.0, the operations manager 2026-11-12): a draft line with a project and no
 			# location gets the project's default place -- the Project Shelf for a job, the
 			# item's own bin for an Overhead project. After the cascade (it needs the project)
 			# and before ERPNext's set_missing_values, which would fill the blank from the Item
@@ -1255,7 +1255,7 @@ doc_events = {
 			# there is nowhere else truthful to read an approver from — Purchase Order
 			# has no approver field and `modified_by` is whoever touched it last.
 			"erpnext_enhancements.po_approval.stamp_approval",
-			# v1.532.0 (Nik, 2026-09-24, TASK-2026-02238; POL-0602 §4.6): an orange message
+			# v1.532.0 (the operations manager, 2026-09-24, TASK-2026-02238; POL-0602 §4.6): an orange message
 			# listing any $0 line, because stock received against it comes in at $0. WARN,
 			# never block -- 281 of 327 submitted lines in the 90 days to 2026-09-24 were $0,
 			# so a refusal would have stopped purchasing on the day it shipped. After the gates
@@ -1353,7 +1353,7 @@ doc_events = {
 	# flagged ignore_maintain_stock_guard. before_cancel runs before ERPNext's on_cancel touches
 	# the ledger; validate catches a return at its first save, before it can be submitted.
 	#
-	# v1.809.0 -- a price is required when a stock item is received (Nik, 2026-11-12;
+	# v1.809.0 -- a price is required when a stock item is received (the operations manager, 2026-11-12;
 	# inventory_enhancements/receipt_price_rules.py has the rule and why). before_submit REFUSES a
 	# stock item's line whose rate is $0 and that is not ticked Allow Zero Valuation Rate (ERPNext's
 	# own field: a free sample, a warranty replacement). It is the one refusal behind every way a
@@ -1483,7 +1483,7 @@ doc_events = {
 			# public page. Any other method clears the link.
 			"erpnext_enhancements.product_fulfillment.shipping.delivery_note_validate",
 		],
-		# v1.828.0 -- product_fulfillment, the QC gate (Nik 2026-11-18): a Delivery Note that ships a
+		# v1.828.0 -- product_fulfillment, the QC gate (the operations manager 2026-11-18): a Delivery Note that ships a
 		# configured product is refused until every unit on it has its serial number picked and the
 		# newest submitted Pre-Shipment Functional Test of each serial is Accepted and signed by
 		# someone other than its builder. Ours, not ERPNext's inspection_required_before_delivery,
@@ -1642,7 +1642,7 @@ doc_events = {
 			# Form kit P3.2 (v1.669.0): ERPNext's hidden contact_person kept equal to the visible
 			# Primary Contact, because Create > Quotation and the Prospect row copy the hidden one.
 			# The field changed in the save wins (a new record: the visible one, else the hidden one
-			# copied up); a save that changes neither leaves a disagreeing pair alone until Nik
+			# copied up); a save that changes neither leaves a disagreeing pair alone until the operations manager
 			# approves the Party Mirror Preview. Changing contact_person also refreshes
 			# contact_display/_mobile/_email, which v16 fetched from the old one. Not the address
 			# pair: customer_address is the Billing Address, not the job site (v1.633.0). Must
@@ -1780,7 +1780,7 @@ doc_events = {
 		# is due one step after this one's due date. task_enhancements/recurrence.py.
 		"on_update": "erpnext_enhancements.task_enhancements.recurrence.on_update",
 		# My Work (WI-081 Phase 3): a team queue item's timeline line says "put this in the Sales queue"
-		# and "took this from the Sales queue", not Frappe's "Nik assigned Nik" (get_fullname(None) is the
+		# and "took this from the Sales queue", not Frappe's "the operations manager assigned the operations manager" (get_fullname(None) is the
 		# session user). before_save: after the controller's validate words it, before on_update writes it.
 		"before_save": "erpnext_enhancements.api.my_work.todo_queue_comment",
 	},
@@ -2284,7 +2284,7 @@ scheduler_events = {
 		# specifically. :30 keeps it clear of the 07:00/07:15 cluster above.
 		"30 7 * * 5": ["erpnext_enhancements.process_steps.send_weekly_sla_digest"],
 		# inventory (v1.532.0): Monday 07:00 site time, last week's new Items that fail the
-		# Item Naming Schema, to the Purchasing Agent (Nik, 2026-09-24, TASK-2026-02238). Its own
+		# Item Naming Schema, to the Purchasing Agent (the operations manager, 2026-09-24, TASK-2026-02238). Its own
 		# key, used nowhere else in this dict ("0 7 * * *" above is a different key); a repeated
 		# key would silently replace the entry it collided with. Judged by the same
 		# item_naming_rules.audit the report and the KPI use. Recipients are Inventory Scanner
@@ -2292,7 +2292,7 @@ scheduler_events = {
 		# nothing. Reads only, so a deploy FLUSHDB costs at most one Monday's email.
 		"0 7 * * 1": ["erpnext_enhancements.inventory_enhancements.item_naming_digest.send_weekly_digest"],
 		# inventory (v1.730.0, ER-2026-1323810): the Reorder Board's morning digest, 07:20 site time, every
-		# day (Nik, 2026-10-22: one daily digest, email + the Desk bell, to Inventory Scanner Settings'
+		# day (the operations manager, 2026-10-22: one daily digest, email + the Desk bell, to Inventory Scanner Settings'
 		# reorder_alert_role, default Purchase Manager). Names only items that newly fell below their
 		# reorder point (or whose snooze ended) since the last digest; nothing new, nothing sent. Its own
 		# key, used nowhere else in this dict ("15 7 * * *" and "0 7 * * *" are different keys). The
@@ -2300,7 +2300,7 @@ scheduler_events = {
 		# re-enqueues a due job it does not find in the queue, and an un-named line is still un-named.
 		# Replaces ERPNext's auto-indent, which patches/disable_auto_material_requests switches off.
 		"20 7 * * *": ["erpnext_enhancements.inventory_enhancements.reorder_board.send_daily_digest"],
-		# Planner UX redesign P9 (v1.715.0, Nik's D16): Monday 06:15 site time, the weekly schedule
+		# Planner UX redesign P9 (v1.715.0, the operations manager's D16): Monday 06:15 site time, the weekly schedule
 		# summary (the page Overview prints) to the managers named in Project Planner Settings >
 		# Telling managers. OFF: it does nothing, before any query, unless weekly_summary_email is
 		# ticked AND someone is named (the box ships unticked; backfill_weekly_summary_setting writes
@@ -2382,7 +2382,7 @@ scheduler_events = {
 		# sent by the next tick. Its own key, used nowhere else in this dict ("2-59/5" above
 		# is a different string); a repeated key would silently replace the entry it
 		# collided with. Dormant: Travel Settings' Send Change Alerts has no default and
-		# reads 0 until it is ticked (Nik, 2026-09-27), and with nothing Pending a tick is
+		# reads 0 until it is ticked (the operations manager, 2026-09-27), and with nothing Pending a tick is
 		# one indexed query.
 		"*/5 * * * *": ["erpnext_enhancements.travel_management.change_alerts.send_due_change_alerts"],
 		# Leave-by pings (calendar sync C3, v1.605.0): each person who ticked "Ping me at leave-by
@@ -2538,7 +2538,7 @@ scheduler_events = {
 		# deletes its private File through core's remove_all, which is the whole reason the
 		# file is anchored to a row instead of left orphaned.
 		"erpnext_enhancements.triton_attachments.purge_expired",
-		# product_feedback capture retention (WI-079 slice 2, Nik 2026-09-23): a request's
+		# product_feedback capture retention (WI-079 slice 2, the operations manager 2026-09-23): a request's
 		# screenshots and capture-context file are deleted 180 days after it closes; its text,
 		# decision and Task links stay. Clock is terminal_at, falling back to modified (never
 		# earlier than the real close). Joins to File on capture artifacts only, so a cleaned
@@ -2569,7 +2569,7 @@ scheduler_events = {
 		"erpnext_enhancements.utils.disk_space.check_disk_space",
 		# marketing: prune Marketing Raw Payload past raw_payload_retention_days, and nothing
 		# else. Until v1.756.0 it also deleted Ad Click rows past 180 days that no Lead carried;
-		# every metric table is kept forever now (Nik, 2026-10-29: "let's make sure we are
+		# every metric table is kept forever now (the operations manager, 2026-10-29: "let's make sure we are
 		# keeping a history"). No-op while the module is off.
 		"erpnext_enhancements.marketing.core.tasks.daily_prune",
 		# Re-enqueue Failed Drive Sync Log rows (uploads / recording exports)
@@ -2628,7 +2628,7 @@ scheduler_events = {
 	"daily_long": [
 		# project planner labor forecast (Phase 4 follow-up, v1.589.0): Project Budget Line.labor_forecast on the Labor
 		# line was computed only when a Project was saved, so it went stale as bookings and
-		# clock-ins changed (Nik, 2026-10-09: "refresh it nightly"). This recomputes it for every
+		# clock-ins changed (the operations manager, 2026-10-09: "refresh it nightly"). This recomputes it for every
 		# open project that has a Labor line (engine google=False: no Google calls) and writes it
 		# with frappe.db.set_value(update_modified=False), only when it changed -- never
 		# doc.save(), which would fire every Project hook and bump `modified` each night. One
@@ -3148,7 +3148,7 @@ after_migrate = [
 	# Re-applied after an ERPNext re-import; logs instead of raising.
 	"erpnext_enhancements.setup.workspace_tweaks.hide_core_sidebar_items",
 	# Put the Project Planner (after Task) and its Crew Utilization report (with the module's
-	# reports) into the core Projects module sidebar (Nik, 2026-10-09). frappe 16.50 reads the
+	# reports) into the core Projects module sidebar (the operations manager, 2026-10-09). frappe 16.50 reads the
 	# base sidebar from ERPNext's own rows in idx order, so the rows go in at the right idx;
 	# a Custom Sidebar layer would append at the very end or reorder the module. Skips a link
 	# already there (hidden or not), re-adds after an ERPNext re-import, logs instead of raising.
@@ -3160,7 +3160,7 @@ after_migrate = [
 	# Renumbers ERPNext's own rows' idx with db.set_value, only where it differs, so a second
 	# migrate writes nothing; re-applied after an ERPNext re-import; logs instead of raising.
 	"erpnext_enhancements.setup.workspace_tweaks.arrange_core_sidebar_items",
-	# The Dock rail per job (v1.734.0, Nik 2026-10-23). Keeps the site's layer of ERPNext's dock
+	# The Dock rail per job (v1.734.0, the operations manager 2026-10-23). Keeps the site's layer of ERPNext's dock
 	# (Buying, Stock, Projects, Opportunities, CRM) and each enabled System User's own layer on
 	# their dock profile: the User's Dock Profile, else the first profile their Role Profiles
 	# match. Every migrate, so an entry an app adds later reaches those layers as a hidden row.
@@ -3324,7 +3324,7 @@ after_migrate = [
 	# coordinator's copy only) for the job folder or a crew lead who won't open the app. The
 	# template is a repo file read by the setup module, so edits deploy on the next migrate.
 	# Idempotent upsert, guarded. MUST sit ABOVE ensure_chrome_pdf_generator, like the rest.
-	# It also makes the Trip Sheet Travel Trip's DEFAULT print format (Nik, 2026-09-27) with a
+	# It also makes the Trip Sheet Travel Trip's DEFAULT print format (the operations manager, 2026-09-27) with a
 	# code-owned Property Setter written after the upsert, never a fixture: fixtures sync before
 	# this hook (and install-app runs no after_migrate at all), and a default naming a format
 	# that is not there yet makes the desk drop "Standard" from the Print menu.
@@ -3864,7 +3864,7 @@ before_request = [
 	# the redis cache and imports this file only on a miss, so a worker that never misses would run
 	# without them. Idempotent and cheap; never raises (2026-10-01).
 	"erpnext_enhancements.monkeypatches.ensure_applied",
-	# OAuth client registration (v1.826.9, Nikolas 2026-11-18): dynamic registration stays on, but a
+	# OAuth client registration (v1.826.9, the operations manager 2026-11-18): dynamic registration stays on, but a
 	# POST to any method path or `cmd` whose dotted name ends in `register_client` (frappe's and
 	# Frappe Assistant Core's, under any dotted name) proceeds only when every redirect URI is on
 	# the allow-list (Claude's callback, Google's three connector hosts, plus site config
@@ -3873,7 +3873,7 @@ before_request = [
 	# `oauth_registration_guard: 0` turns it off. Every other request returns after a method check
 	# and a string test and never raises. See oauth_registration.py.
 	"erpnext_enhancements.oauth_registration.guard_registration",
-	# Google sign-in callback without a code (v1.849.1, Nikolas 2026-11-30): a GET or HEAD to
+	# Google sign-in callback without a code (v1.849.1, the operations manager 2026-11-30): a GET or HEAD to
 	# login_via_google (any method path or `cmd`) that carries no `code` gets a 302 to /login.
 	# frappe's handler has no defaults, so such a request crashed with "missing 2 required
 	# positional arguments" and wrote an Error Log row: bots fetching the bare callback address,
@@ -4209,7 +4209,7 @@ has_permission = {
 # The names are keys, not labels: they must match the installed `Notification Type` records,
 # and renaming one silently re-enables email for it.
 #
-# WI-081 Phase 2 (v1.697.0): "Assignment". Nik chose one morning summary instead of an email per
+# WI-081 Phase 2 (v1.697.0): "Assignment". The operations manager chose one morning summary instead of an email per
 # assignment, with individual emails for High priority only. Frappe emails every Assignment bell
 # entry ("Assignment Update on ...", 78 in the 30 days to 2026-10-20) on top of this app's own
 # "New ToDo Created" Notification (231), so assignees mostly got two. The bell entries stay; the

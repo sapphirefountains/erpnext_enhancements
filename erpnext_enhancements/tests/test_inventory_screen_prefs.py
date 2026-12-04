@@ -3,7 +3,7 @@
 
 """Bench-free tests for the inventory screens' reorder switch (v1.728.0, TASK-2026-02920).
 
-Nik, 2026-10-22: "I would like the reorder values to be hidden or toggleable, it's not information I
+Noah, 2026-10-22: "I would like the reorder values to be hidden or toggleable, it's not information I
 need to see constantly. Ideally I would only need to change and alter once." The Bin Manager and the
 Inventory Scanner Audit open with a clean list; a switch in each toolbar shows the reorder boxes; the
 choice is the person's for good, on any device.

@@ -142,7 +142,7 @@ pillar a stream takes:
 | Service | service |
 | Events | rent |
 
-Products has always been drawn as Build in the project brief. Nik chose Build for Delivery on
+Products has always been drawn as Build in the project brief. The operations manager chose Build for Delivery on
 2026-10-13. A stream mapped to `None` would take the neutral band. `project_brief.js` carries a
 copy, and `tests/test_print_style.py` holds that copy to `STREAM_PILLAR`; so do the guided page's
 `form_kit/summary.js` (`tests/test_guided_entry.py`) and the report face's `report_face/cells.js`
@@ -331,7 +331,7 @@ list. `ALLOWED` takes a report that legitimately differs, with its reason; it is
   write the number), use one column, a sticky footer at the bottom of the viewport, and
   safe-area insets (`env(safe-area-inset-bottom)`).
 - **Every screen and every open panel gets a history entry**, so the phone's Back closes a
-  panel before it leaves the page (Nik's rule, 2026-09-24).
+  panel before it leaves the page (the operations manager's rule, 2026-09-24).
 
 ## Components the form kit builds on these
 

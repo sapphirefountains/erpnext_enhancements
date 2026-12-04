@@ -1,6 +1,6 @@
 """Bench-free tests for the NDA, Architect and Employee-Contractor agreements given the maintenance theme.
 
-Nik, 2026-10-13: "do the contract builder and building for all contract types, not just the ones
+Noah, 2026-10-13: "do the contract builder and building for all contract types, not just the ones
 we have so far. Style wise they should follow the same theme as the current Maintenance Services
 Agreement." This suite pins what would otherwise fail silently, for all three:
 
@@ -515,7 +515,7 @@ def _visibility():
 
 
 class TestEveryPrintedFieldHasAnInput(unittest.TestCase):
-    """Nik: "the matching should come from inputted information. If we are missing check boxes or
+    """Noah: "the matching should come from inputted information. If we are missing check boxes or
     fields or addresses or whatever, we need inputs for those so we can set them." """
 
     def test_every_printed_field_is_shown_for_its_contract_type(self):

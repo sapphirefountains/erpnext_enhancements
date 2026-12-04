@@ -433,7 +433,7 @@ class TestExceptionLines(unittest.TestCase):
 		conflicts = [
 			{"date": "2026-10-15", "label": "Avery", "message": "Avery: double-booked"},
 			{"date": "2026-10-16", "label": "Lena", "message": "Lena: over her hours"},
-			{"date": "2026-10-16", "label": "Nik", "message": "Nik: on a day off"},
+			{"date": "2026-10-16", "label": "Noah", "message": "Noah: on a day off"},
 			{"date": "2026-10-20", "label": "Kyle", "message": "Kyle: double-booked"},
 		]
 		lines, counts, _ = ov.exception_lines([], {}, conflicts)
@@ -596,7 +596,7 @@ class TestCollect(unittest.TestCase):
 			{
 				"name": "PRJ-2",
 				"title": "Tanner Park",
-				"pm": "Nik",
+				"pm": "Noah",
 				"schedule": {"status": "Draft", "published_on": None, "baseline_set_on": None},
 			},
 		)
@@ -666,7 +666,7 @@ class TestCollect(unittest.TestCase):
 			answer["no_dates"],
 			[
 				{"name": "PRJ-1", "title": "Riverwalk Plaza", "pm": "Cody"},
-				{"name": "PRJ-2", "title": "Tanner Park", "pm": "Nik"},
+				{"name": "PRJ-2", "title": "Tanner Park", "pm": "Noah"},
 			],
 		)
 		self.assertEqual(answer["jobs"], [])
@@ -785,8 +785,8 @@ class TestTheConflictsRead(unittest.TestCase):
 				},
 				{
 					"date": "2026-10-11",
-					"resource_label": "Nik",
-					"message": "Nik: kept",
+					"resource_label": "Noah",
+					"message": "Noah: kept",
 					"acknowledged": {"reason": "ok"},
 					"items": [],
 				},
@@ -808,7 +808,7 @@ class TestTheConflictsRead(unittest.TestCase):
 		self.assertEqual(first[1]["projects"], ["PRJ-1"])
 
 	def test_one_kept_with_a_reason_is_not_listed(self):
-		self.assertNotIn("Nik: kept", [c["message"] for c in ov._conflicts(TODAY)])
+		self.assertNotIn("Noah: kept", [c["message"] for c in ov._conflicts(TODAY)])
 
 	def test_a_fresh_read_is_available_and_does_not_fill_the_cache(self):
 		ov._conflicts(TODAY, cached=False)

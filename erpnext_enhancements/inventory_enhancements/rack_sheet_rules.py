@@ -20,7 +20,7 @@ shelf exactly as a sticker on the shelf would, and the in-page scanner reads it 
 * a child that is a group (a bay's ``Shelf B1-2``) is one shelf with a code for every location under
   it, left to right.
 
-**Shelf 1 is the top shelf** (Nik, 2026-11-12, and the map's default); the sheet lists rows top to
+**Shelf 1 is the top shelf** (the operations manager, 2026-11-12, and the map's default); the sheet lists rows top to
 bottom as you face the rack. **A shelf's number is the one its name ends in** (``Shelf NLR1-3`` is
 shelf 3), so a disabled shelf in the middle leaves a gap instead of renumbering the shelves below it
 beside codes captioned with their real names; a shelf whose name ends in no number takes its place in

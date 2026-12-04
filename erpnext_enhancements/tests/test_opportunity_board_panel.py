@@ -48,7 +48,7 @@ PAGE_JS = APP / "crm_enhancements" / "page" / "opportunity_board" / "opportunity
 GUIDED_JS = APP / "enhancements_core" / "page" / "guided_entry" / "guided_entry.js"
 MODULE = "erpnext_enhancements.crm_enhancements.page.opportunity_board.opportunity_board"
 SAVER = "erpnext_enhancements.form_kit.saver"
-USER = "nik@example.com"
+USER = "noah@example.com"
 TODAY = "2026-10-14"
 
 
@@ -107,8 +107,8 @@ out.extras = fk.create_extras(
 	{ custom_opportunity_name: "X", custom_opportunity_summary: "A pond", probability: "100", territory: "West", custom_value_stream: [{ value_stream: "Design" }] },
 	{ probability: 100, custom_opportunity_summary: null }
 );
-out.quick = fk.quick_start(input.new_flow, "nik@example.com", "Needs Analysis");
-out.quick_owner_kept = fk.quick_start(Object.assign({}, input.new_flow, { values: { opportunity_owner: "lena@example.com" } }), "nik@example.com", "").values.opportunity_owner;
+out.quick = fk.quick_start(input.new_flow, "noah@example.com", "Needs Analysis");
+out.quick_owner_kept = fk.quick_start(Object.assign({}, input.new_flow, { values: { opportunity_owner: "lena@example.com" } }), "noah@example.com", "").values.opportunity_owner;
 out.quick_none = fk.quick_start({ values: {} }, "u", "s");
 out.keys = [
 	fk.panel_key({ kind: "edit", name: "A", step: "x" }),
@@ -245,7 +245,7 @@ def _deal(name, status):
 		"streams": ["Design"],
 		"completeness": None,
 		"owner": USER,
-		"owner_name": "Nik",
+		"owner_name": "Noah",
 		"snoozed_until": None,
 		"snooze_reason": "",
 	}
@@ -932,7 +932,7 @@ class TestTheBulkEndpoint(unittest.TestCase):
 
 	def test_get_board_says_what_each_closing_stage_needs(self):
 		closing = [s for s in self.mod._stages() if s["kind"] == "close"]
-		# v1.688.0: Closed Won before On Hold, Lost last (Nik, 2026-10-14).
+		# v1.688.0: Closed Won before On Hold, Lost last (Noah, 2026-10-14).
 		self.assertEqual(
 			closing,
 			[

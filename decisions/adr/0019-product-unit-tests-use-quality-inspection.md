@@ -8,7 +8,7 @@
 
 ## Context
 
-Nikolas decided on 2026-11-18 (vault `decisions/2026-11-18-estop-product-line.md`) that every
+The operations manager decided on 2026-11-18 (vault `decisions/2026-11-18-estop-product-line.md`) that every
 Stillwater E-Stop (PDT-0040) gets a serial number and must pass the Pre-Shipment Functional Test
 before it ships, that a test certificate goes in the box, and that the electrical designer or the junior designer builds
 each unit while the other tests it: **the tester is never the builder.**
@@ -91,7 +91,7 @@ row for its test.
 
 **Permissions.** Only the Quality Manager role may create or submit a Quality Inspection
 (ERPNext's own DocPerms, unchanged on prod), and on 2026-11-18 only one of the two builders held it.
-Granting it, or another way in, is Nikolas's call and is not shipped as a permission fixture: a Custom DocPerm
+Granting it, or another way in, is the operations manager's call and is not shipped as a permission fixture: a Custom DocPerm
 row would replace ERPNext's whole permission set for the doctype.
 
 **What would have to change before revisiting.** If ERPNext's native gate learns to check each

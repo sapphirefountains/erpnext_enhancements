@@ -5,7 +5,7 @@ model and list why each one fails, then pick the best that passes. Its *threshol
 curtain's (jet-speed uniformity), so the checks here are Sapphire's and the trade's:
 
 * :func:`pick_pipe`: the smallest catalog size within the **DOC-0049 velocity limit** for the line
-  (suction 4.5 ft/s; discharge 6.5 PVC / 4.9 copper; Nikolas 2026-11-01: DOC-0049 governs) **and**
+  (suction 4.5 ft/s; discharge 6.5 PVC / 4.9 copper; the operations manager 2026-11-01: DOC-0049 governs) **and**
   DRC's **friction-gradient cap** of 0.04 ft/ft (Darcy). A material DOC-0049 has no limits for uses
   DRC's 1.5 m/s. :func:`pick_suction` goes one size up from the discharge trunk, as DRC's
   ``pipingLayout`` does, so the pump inlet has NPSH to spare. ``drc_pick_pipe`` is DRC's

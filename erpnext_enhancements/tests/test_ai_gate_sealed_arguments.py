@@ -257,7 +257,7 @@ class TestProposeStoresTheSeal(FacPredicateMixin, unittest.TestCase):
             commit=lambda: None,
         )
         patches = [
-            mock.patch.object(frappe, "session", types.SimpleNamespace(user="nik@x"), create=True),
+            mock.patch.object(frappe, "session", types.SimpleNamespace(user="noah@x"), create=True),
             mock.patch.object(frappe, "db", db, create=True),
             mock.patch.object(frappe, "get_doc", lambda values: FakeDoc(values), create=True),
             mock.patch.object(frappe.utils, "cint", lambda v: int(v or 0), create=True),
@@ -279,7 +279,7 @@ class TestProposeStoresTheSeal(FacPredicateMixin, unittest.TestCase):
         self.assertEqual(json.loads(row["arguments"])["draft_token"], _gate.REDACTED)
         self.assertNotIn("dt_abcdef123456", row["arguments"])
         self.assertEqual(json.loads(row["sealed_arguments"]), [[["draft_token"], "dt_abcdef123456"]])
-        self.assertEqual(row["args_hash"], _gate.args_fingerprint("nik@x", "author_training_course", args, key="site-key"))
+        self.assertEqual(row["args_hash"], _gate.args_fingerprint("noah@x", "author_training_course", args, key="site-key"))
 
     def test_no_credential_keys_means_no_seal(self):
         _gate._propose(self.tool, {"spec": {"title": "Pump basics"}})
@@ -303,7 +303,7 @@ class FakeAction:
     def __init__(self, arguments, sealed_arguments=None, password=None, tool_name="author_training_course"):
         self.name = "AI-PA-2026-00001"
         self.status = "Pending"
-        self.requested_by = "nik@x"
+        self.requested_by = "noah@x"
         self.expires_at = None
         self.tool_name = tool_name
         self.risk = "Medium"
@@ -372,7 +372,7 @@ class ConfirmHarness(FacPredicateMixin, unittest.TestCase):
         db = types.SimpleNamespace(commit=lambda: test.events.append(("commit", test.action.status)), rollback=lambda: test.events.append(("rollback", None)))
         patches = [
             mock.patch.dict(sys.modules, {"frappe_assistant_core.core.tool_registry": registry_module}),
-            mock.patch.object(frappe, "session", types.SimpleNamespace(user="nik@x"), create=True),
+            mock.patch.object(frappe, "session", types.SimpleNamespace(user="noah@x"), create=True),
             mock.patch.object(frappe, "get_roles", lambda *a: ["System Manager"], create=True),
             mock.patch.object(frappe, "get_doc", lambda doctype, name: test.action, create=True),
             mock.patch.object(frappe, "throw", throw, create=True),
@@ -435,7 +435,7 @@ class TestConfirmActionRunsWhatWasProposed(ConfirmHarness):
             gating_api.confirm_action(self.action.name)
         self.assertEqual(self.executed, [])
         self.assertEqual(self.action.status, "Failed")
-        self.assertEqual(self.action.decided_by, "nik@x")
+        self.assertEqual(self.action.decided_by, "noah@x")
         self.assertIn("Not executed", str(raised.exception))
         self.assertEqual(self.logs[-1]["error_type"], "SealError")
 

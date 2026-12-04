@@ -1,7 +1,7 @@
 /*
  * Planner kit: the Conflict center (Phase 6D UI, TASK-2026-02470), shared by both planners.
  *
- * Nik, 2026-10-09: "one list of everything wrong right now" (double bookings, people over their
+ * The operations manager, 2026-10-09: "one list of everything wrong right now" (double bookings, people over their
  * hours, work on a day off or on a personal block, truck and equipment clashes, missing
  * qualifications) with one-click fixes. The list is `api/planner_conflicts.get_conflicts(start, end,
  * planner)`: the server works out every conflict AND every fix, naming the existing endpoint and the

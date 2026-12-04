@@ -18,7 +18,7 @@ is **not** done is the finding below, which supersedes it.
 
 ## The catalog is MasterFormat 1995 wearing a 2004 format
 
-Nik ruled on 2026-09-21 that where Sapphire's usage conflicts with the industry standard, **the standard
+The operations manager ruled on 2026-09-21 that where Sapphire's usage conflicts with the industry standard, **the standard
 wins**. Verifying the catalog against CSI/CSC *MasterFormat Numbers and Titles* (2011, 2016 and 2020
 editions, read as PDFs and text-extracted; eight independent adversarial passes on the fountain block,
 none of which broke a number) established that the catalog is not slightly drifted. It is the **retired
@@ -91,7 +91,7 @@ cost code, a rate card or an estimate; this is greenfield.
 
 - `Cost Division`, `Cost Code`, `Estimate Rate Card`, `Labor Class` in Project Enhancements.
 - `quality/estimate_math.py` — the pure engine, importing no frappe so the bench-free CI tier can run it.
-- Insert-only seed patches. Finance owns edits in the Desk (Nik, 2026-09-21), so never fixtures, and
+- Insert-only seed patches. Finance owns edits in the Desk (the operations manager, 2026-09-21), so never fixtures, and
   never a Desk Data Import — an import sets `frappe.flags.in_import`, which skips Select validation and
   can plant a value that makes the row unsaveable forever.
 - Permissions mirror `Project Budget Category` exactly: System Manager full; Finance Team create/read/write
@@ -114,7 +114,7 @@ cost code, a rate card or an estimate; this is greenfield.
 
 ## Decisions taken 2026-09-21
 
-Nik ruled: **where Sapphire's usage conflicts with the industry standard, the standard wins.** Four
+The operations manager ruled: **where Sapphire's usage conflicts with the industry standard, the standard wins.** Four
 questions that previously needed a human are resolved by that rule, and the remaining four were
 answered directly.
 

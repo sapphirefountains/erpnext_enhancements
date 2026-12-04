@@ -9,11 +9,11 @@
 Customers and to submitted records (``docstatus = 1``), and reads only the fields it names: a draft
 is not yet the customer's and a canceled record no longer is.
 
-**Which invoices (commerce plan D17, Nik's pick 2026-11-30).** Every Sales Invoice on production
+**Which invoices (commerce plan D17, the operations manager's pick 2026-11-30).** Every Sales Invoice on production
 before the cutover came from QuickBooks, from 2009 on, and 163 of them still show a balance, some
 from 2010. Many are likely migration gaps (a payment QuickBooks recorded that never became a
 Payment Entry), so a customer must not see them as overdue with a Pay button. Accounts reconciles
-and names a date, and Nik (System Manager; Accounts Manager can only read the page) enters it in
+and names a date, and the operations manager (System Manager; Accounts Manager can only read the page) enters it in
 ``Portal Access Settings.invoice_history_from``:
 
 * **Date set:** an invoice shows, and can be paid, only when its posting date is on or after it.

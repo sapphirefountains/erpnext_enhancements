@@ -1652,7 +1652,7 @@ def _product_metrics():
 
 		# --- the same audit, restricted to items created since POL-0602 took effect (v1.532.0) ---
 		#
-		# Nik, 2026-09-24 (TASK-2026-02238): new items are held to 100%; the whole-catalogue figure
+		# The operations manager, 2026-09-24 (TASK-2026-02238): new items are held to 100%; the whole-catalogue figure
 		# above stays the backlog measure. Restricted AFTER auditing the whole corpus rather than by
 		# auditing the new items alone, so a new item named like an old one still counts as a
 		# collision (item_naming_rules.restrict_to). None until the first item is created on or

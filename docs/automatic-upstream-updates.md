@@ -1,8 +1,8 @@
 # Automatic Frappe/ERPNext updates: design
 
-Nik asked for this on 2026-11-30, after `bench update --reset` failed on production. It fails by design:
+The operations manager asked for this on 2026-11-30, after `bench update --reset` failed on production. It fails by design:
 since v1.839.0 the apps sit on detached release tags, and `infra/bench_update.sh upstream` is the only
-supported way to move them. Nik wants releases to reach production on their own, through that script,
+supported way to move them. The operations manager wants releases to reach production on their own, through that script,
 without anyone running it by hand.
 
 - Built in v1.864.0; ERPNext Task TASK-2026-03319.
@@ -10,14 +10,14 @@ without anyone running it by hand.
 - A second review the same day found #1531 safe to merge switched off (it shipped in v1.864.0), and listed what still had to change before switch-on. Those changes are the follow-up, v1.868.0 (its own section below).
 - The operating runbook is [`infra/README.md`](../infra/README.md), section 13, "Automatic updates".
 
-## Nik's picks (2026-11-30)
+## The operations manager's picks (2026-11-30)
 
 | Question | Pick | Why it matters |
 |---|---|---|
 | Schedule | Monday to Thursday nights, 02:45 Mountain | After the 02:00-02:15 offsite backup, before crews start, and somebody is at work the next morning; no Friday or weekend surprises |
 | Soak | 2 days after GitHub publishes a release | Fix releases follow fast: 16.60.0 had 16.60.1 and 16.60.2 within 26 hours, and 16.55.0 had two within a day |
 | Approval | Automatic; a release the pre-flight report flags waits for Approve | Clean releases need nobody; the risky ones get a person |
-| Test site down | Production holds and Nik is emailed; Approve sends it to production without test | See the next section |
+| Test site down | Production holds and the operations manager is emailed; Approve sends it to production without test | See the next section |
 
 ## The test VM does not exist
 
@@ -27,7 +27,7 @@ Every app deploy since September 2026 has logged the test VM as NOT_FOUND. While
 
 The automation still does the rest: it finds the release, writes the report, gates the run, backs up,
 checks health and records the result. But the "test first" step is absent until a test VM is back.
-**Nik needs to decide whether to bring one back before switching this on.**
+**The operations manager needs to decide whether to bring one back before switching this on.**
 
 Open PR #1537 rebuilds the test VM as an isolated copy of production. That copy blocks outbound traffic
 and keeps its bench stopped at boot. `bench_update.sh upstream` fetches the release tags from GitHub, and
@@ -64,7 +64,7 @@ Cloud Scheduler (45 2 * * 2-5, America/Denver, no retries)
 - **It shells out to the existing remote command rather than starting the manual trigger.** One
   build log, one place to read a failure. The tests hold the two commands equal word for word.
 - **ERPNext holds the switch and the record, reached through `bench execute` over the same ssh.** No
-  new credential: no API key in Secret Manager, nothing on the public internet. Nik switches it off,
+  new credential: no API key in Secret Manager, nothing on the public internet. The operations manager switches it off,
   approves, retries and skips from the Desk. If ERPNext cannot be read, nothing installs.
 - **One record per release pair**, named `UPD-<frappe>-<erpnext>`. Every nightly run that finds the
   same pair updates the same record, and emails once per change of status, not once per night.
@@ -163,7 +163,7 @@ Cloud Scheduler (45 2 * * 2-5, America/Denver, no retries)
 - **G.**
   - The health check's wording covers honcho and `bench serve` as well as gunicorn.
   - `ARROW_DEFAULT_MEMORY_POOL=system` is in every production unit, so the gunicorn cutover keeps
-    it. Under honcho the startup script keeps Nik's drop-in on `frappe-bench.service`, and
+    it. Under honcho the startup script keeps the operations manager's drop-in on `frappe-bench.service`, and
     `install_bench_units.sh --rollback` writes it back.
   - The ATTENTION text names the button that works.
 - **Advisable, done.** The build runs as its own service account, `sa-upstream-auto-build`, with only

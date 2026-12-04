@@ -26,7 +26,7 @@
 //    as typed; clearing the field clears it. While the person is still typing, the input keeps
 //    their own text as long as it means the stored value, so the caret never jumps.
 //
-// 3. A soft warning (form kit P2-C, part two; Nik, 2026-10-13: no Phone/Email/URL typing). A
+// 3. A soft warning (form kit P2-C, part two; the operations manager, 2026-10-13: no Phone/Email/URL typing). A
 //    registered phone, email or website field whose value the rules cannot read is marked: the
 //    sf-normalize-unreadable class (a red border, desk_enhancements.bundle.css) and a one-line
 //    note under the input. The record still saves. It is never Frappe's df.invalid, which blocks

@@ -1,11 +1,11 @@
 # Customer and supplier portals: plan
 
-**Status:** written 2026-12-01. Nik picked the first step and three other choices the same day
+**Status:** written 2026-12-01. The operations manager picked the first step and three other choices the same day
 ([section 5](#5-niks-picks-2026-12-01)). Steps C1 (v1.869.0) and S1 are built in
 [`erpnext_enhancements/portals/`](../../erpnext_enhancements/portals/README.md). The ERPNext
 tracker is TASK-2026-03337 and the Tasks under it (S1 is TASK-2026-03340).
 
-Nik, 2026-12-01: replacing QuickBooks means Sapphire's processes have to be simple and useful.
+The operations manager, 2026-12-01: replacing QuickBooks means Sapphire's processes have to be simple and useful.
 That means:
 
 1. selling products on the website (the web store, [`../website-commerce/plan.md`](../website-commerce/plan.md));
@@ -15,7 +15,7 @@ That means:
 This plan covers 2 and 3, on `erp.sapphirefountains.com`. It builds on the commerce plan's
 section 6 ("the customer's account lives in ERPNext") and does not repeat its research. Everything
 here was read at frappe and ERPNext **v16.61.0**, production's versions on the day, and checked
-read-only on production. Security specifics are in a note to Nik, not in this public repository.
+read-only on production. Security specifics are in a note to the operations manager, not in this public repository.
 
 ---
 
@@ -25,7 +25,7 @@ read-only on production. Security specifics are in a note to Nik, not in this pu
 2. [Today](#2-today)
 3. [How it is built](#3-how-it-is-built)
 4. [Phases](#4-phases)
-5. [Nik's picks, 2026-12-01](#5-niks-picks-2026-12-01)
+5. [the operations manager's picks, 2026-12-01](#5-niks-picks-2026-12-01)
 6. [The opening gate](#6-the-opening-gate)
 7. [What staff do](#7-what-staff-do)
 
@@ -35,7 +35,7 @@ read-only on production. Security specifics are in a note to Nik, not in this pu
 
 - **Customers** get one page, `/my-account`. It shows their invoices (with pay links and PDFs),
   orders, maintenance visits and rentals. They sign in with an emailed link: no password, and never
-  a staff account. Staff invite them from the Contact, once Nik opens invitations.
+  a staff account. Staff invite them from the Contact, once the operations manager opens invitations.
 - **Suppliers** get one page that lists the Requests for Quotation sent to them. They answer each
   line with a price, a lead time and a note, and that becomes a draft Supplier Quotation for
   purchasing to review. Later they also see their purchase orders and whether each bill is paid.
@@ -73,7 +73,7 @@ day the first customer is invited, which is why C1 closes them before any invite
 
 Nothing of ours exists. ERPNext v16.61.0 ships a supplier portal: Requests for Quotation, Supplier
 Quotations, Purchase Orders and Purchase Invoices. Its access comes from portal-user rows on the
-Supplier. It is not safe to switch on as it stands, for these reasons (the specifics went to Nik):
+Supplier. It is not safe to switch on as it stands, for these reasons (the specifics went to the operations manager):
 
 - submitting an RFQ creates the supplier's account with a set-your-password welcome email, which
   contradicts email-link-only sign-in;
@@ -111,24 +111,24 @@ Supplier. It is not safe to switch on as it stands, for these reasons (the speci
 | **C2** | Order detail: lines, shipments with carrier and tracking link, the invoice. "Track your order" and "Your order has shipped" emails. A portal account at a web buyer's first order (D16). Visit report PDFs, the same way as invoice PDFs. Commerce plan phase 3b (TASK-2026-03306) | The web store sync (part 2) |
 | **C3** | "Ask a question" from any record (an Issue the customer can follow, D20). Quotes to accept online, once quotes are submitted in ERPNext. Statements | Who answers the questions (D20) |
 
-Projects are not on My account (Nik's pick). They come back as their own step when he asks.
+Projects are not on My account (the operations manager's pick). They come back as their own step when he asks.
 
 ### Suppliers
 
 | Step | What | Depends on |
 |---|---|---|
 | **S1** (built) | `/supplier` lists the submitted Requests for Quotation sent to them. They answer each line with a price, a lead time and a note (plus an optional quote reference and "prices good until" date), which creates a draft Supplier Quotation; that is the only thing they can write. Our invite and a "new request" email replace ERPNext's RFQ email and its password-welcome account. The RFQ defaults change so nothing is emailed or attached unless a person chooses. ERPNext's own portal endpoints for drafting a quotation or a bill refuse portal accounts. Staff invite from the Contact, as for customers | C1's guard and invite (built) |
-| **S2** | Their submitted purchase orders (open, received) and each of their bills as paid or unpaid with its due date (Nik's pick) | S1 |
+| **S2** | Their submitted purchase orders (open, received) and each of their bills as paid or unpaid with its due date (the operations manager's pick) | S1 |
 | **S3** | They keep their own contact details and upload quote PDFs and certificates | S2 |
 
-## 5. Nik's picks, 2026-12-01
+## 5. The operations manager's picks, 2026-12-01
 
 Made through question cards and recorded on TASK-2026-03338.
 
 1. **The first build is the customer account** (C1), ahead of the supplier quote page.
 2. **Projects stay off My account for now.**
 3. **Invites come from a staff button on a Contact**, which refuses until a System Manager ticks
-   **Invitations Open** in Portal Access Settings. Nik ticks it after the opening gate.
+   **Invitations Open** in Portal Access Settings. The operations manager ticks it after the opening gate.
 4. **Supplier step 2 shows POs and bill status:** their purchase orders, and each bill as paid or
    unpaid with its due date.
 
@@ -138,7 +138,7 @@ buyers get an account at their first order), D17 (history from a cut-off Account
 
 ## 6. The opening gate
 
-No real customer or supplier is invited until all of these are done. Each is on Nik's Task.
+No real customer or supplier is invited until all of these are done. Each is on the operations manager's Task.
 
 1. C1 is deployed, and one test sign-in as a test customer lands on `/my-account` and sees only that
    customer's records. From that test account, creating a Contact is refused (403), and a Contact the
@@ -150,8 +150,8 @@ No real customer or supplier is invited until all of these are done. Each is on 
 4. A Cloudflare rate limit on the sign-in and email-link endpoints (commerce plan §6.6).
 5. A sign-in page a mail scanner cannot use up: the emailed link opens a page with a Sign in
    button (commerce plan §6.6). Invitations already carry no key: they link to `/my-account`.
-6. Accounts names the invoice history cut-off date, and Nik enters it in Portal Access Settings,
-   or Nik records that QuickBooks invoices stay hidden. Until then, invoices that came from
+6. Accounts names the invoice history cut-off date, and the operations manager enters it in Portal Access Settings,
+   or the operations manager records that QuickBooks invoices stay hidden. Until then, invoices that came from
    QuickBooks stay hidden and cannot be paid in the portal.
 
 ## 7. What staff do

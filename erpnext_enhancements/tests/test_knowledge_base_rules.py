@@ -203,7 +203,7 @@ class TestConstantsAgree(unittest.TestCase):
 
 
 class TestKind(unittest.TestCase):
-	"""WI-080 PR 5: Policy, Process or SOP, the register's three document types (Nik, 2026-09-28)."""
+	"""WI-080 PR 5: Policy, Process or SOP, the register's three document types (Noah, 2026-09-28)."""
 
 	def test_kind_is_a_content_field_after_the_department(self):
 		"""So a revision copies it, changing it makes the saver a contributor, and it is frozen once
@@ -326,7 +326,7 @@ class TestApproval(unittest.TestCase):
 		self.assertIn("browser", problems[0])
 
 	def test_an_ai_gate_card_cannot_approve_even_when_confirmed(self):
-		"""Nik confirming a card runs the tool in HIS browser session, so the browser test alone
+		"""Noah confirming a card runs the tool in HIS browser session, so the browser test alone
 		passes: the gate's own flags are what give it away."""
 		for gate in (
 			{"ai_gate_pending": "AIPA-0001"},
@@ -697,7 +697,7 @@ class TestNextArticleNumber(unittest.TestCase):
 
 class TestKindAndDepartmentAreFixed(unittest.TestCase):
 	"""A published article's number never changes and is never reused, and it carries the kind and
-	the department, so a revision keeps both (Nik, 2026-09-29)."""
+	the department, so a revision keeps both (Noah, 2026-09-29)."""
 
 	ARTICLE = {"name": "SOP-06-9001", "status": "Published", "kind": "SOP", "department_block": "06 Operations"}
 
@@ -1739,7 +1739,7 @@ class TestSecretFindings(unittest.TestCase):
 	def test_ordinary_knowledge_base_prose_is_not_a_secret(self):
 		for text in (
 			"The Wi-Fi password is kept in 1Password under Shop.",
-			"Password: ask Nik, or look in the password manager.",
+			"Password: ask Noah, or look in the password manager.",
 			"Password: ********",
 			"The password is stored in the vault.",
 			"Reset it at https://accounts.google.com/signin/recovery",
@@ -1864,7 +1864,7 @@ class TestContentHash(unittest.TestCase):
 			{"keywords": "qbo;po, PO\n"},
 			{"body": '<p style="text-align: center; color: red;">Scan it.</p><pre>a  b</pre>'},
 			{"body": '<p style="text-align: center;" class="ql-bg-red">Scan it.</p><pre>a  b</pre>\n'},
-			{"version_number": 7, "approved_by": "nik@example.com", "review_by": "2027-03-25"},
+			{"version_number": 7, "approved_by": "noah@example.com", "review_by": "2027-03-25"},
 		):
 			with self.subTest(changes=changes):
 				self.assertEqual(self._hash(**changes), same)

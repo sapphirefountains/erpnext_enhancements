@@ -5,7 +5,7 @@
 
 :mod:`inventory_enhancements.supplier_search_rules` imports no Frappe, so everything that decides
 an answer runs on every push. That covers which items match, which groups match, how duplicate
-supplier records fold, and the order suppliers come back in. The question it answers is Nik's
+supplier records fold, and the order suppliers come back in. The question it answers is Noah's
 (2026-10-22): "I know we need a pump, but I don't remember all our pump suppliers". The case this
 file exists for is :meth:`RankTest.test_history_outranks_the_pump_group`. A supplier we bought pumps
 from, filed under a group with no "pump" in its name, must rank above a supplier that only sits in

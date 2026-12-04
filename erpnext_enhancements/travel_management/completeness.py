@@ -31,7 +31,7 @@ added with trip files (2026-09-26):
 These are flags, not blockers. The office asked for the trip to *show* what is missing;
 nothing here stops a save or a status change.
 
-**Paperwork is a separate, quieter tally** (Nik, 2026-09-26). The first four checks are what
+**Paperwork is a separate, quieter tally** (the operations manager, 2026-09-26). The first four checks are what
 the checklist *counts*: the form's headline, the page's step badges, "Mark as booked"'s "N
 things missing" and the views' "Still missing" tile. A paperwork gap is kept as data like the
 others — :func:`find_gaps` still returns it, and it carries ``check: "documents"`` so every

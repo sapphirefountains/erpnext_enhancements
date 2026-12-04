@@ -104,7 +104,7 @@ class TestTheSeedMatchesHowRequirementsAreRead(unittest.TestCase):
                 self.assertNotIn(group, table)
 
     def test_every_leaf_position_is_covered(self):
-        """Nik chose the full twenty-position mapping over a field-roles-only subset. Twenty
+        """Noah chose the full twenty-position mapping over a field-roles-only subset. Twenty
         Positions minus the two groups is eighteen leaves."""
         self.assertEqual(len(_table()), 18)
 

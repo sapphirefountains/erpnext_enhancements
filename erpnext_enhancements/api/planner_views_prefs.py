@@ -1,6 +1,6 @@
 """Saved views per person for both planners, and the chrome of "Print this view" (Phase 6C).
 
-TASK-2026-02469. Nik, 2026-10-09: each person's filters, view and grouping are remembered ("Field
+TASK-2026-02469. The operations manager, 2026-10-09: each person's filters, view and grouping are remembered ("Field
 crew, Build only") and the planner opens where they left off, **on whatever device they open it
 on**. So a view lives on the server, per user, never in the browser.
 
@@ -531,7 +531,7 @@ def get_print_chrome(planner, title=None, lines=None):
 
 # ---------------------------------------------------------------------- the guided page's view (v1.684.0)
 #
-# Nik, 2026-10-14: a saved record on the guided page is laid out the way each person chooses (one
+# The operations manager, 2026-10-14: a saved record on the guided page is laid out the way each person chooses (one
 # page, tabs or step by step; where the steps sit; the summary; notes and comments; pinned sections;
 # hidden fields; text size; focus mode; presets ...), "saved to their instance and not change it
 # for everyone else's views". The same store as the planners' views and for the same reason: a row
@@ -764,7 +764,7 @@ def mark_guided_intro_seen():
 
 # ---------------------------------------------------------------------- the inventory screens' switches
 #
-# TASK-2026-02920 (the purchasing agent's ER-2026-1323805; Nik, 2026-10-22: "I would like the reorder values to be hidden or
+# TASK-2026-02920 (the purchasing agent's ER-2026-1323805; the operations manager, 2026-10-22: "I would like the reorder values to be hidden or
 # toggleable, it's not information I need to see constantly. Ideally I would only need to change and alter
 # once."). The Bin Manager and the Inventory Scanner Audit open with a clean list and show the reorder boxes
 # only once a person turns them on, on each screen, and the choice is theirs from then on, on any device.

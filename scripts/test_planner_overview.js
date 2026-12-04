@@ -173,7 +173,7 @@ function load(extra) {
 		pages: { "project-planner": {} },
 		boot: { sysdefaults: { first_day_of_the_week: "Sunday" } },
 		datetime: { get_today: () => "2026-10-21" },
-		session: { user: "nik@example.com" },
+		session: { user: "noah@example.com" },
 		user: { has_role: (role) => (state.roles || ["Executive Team"]).includes(role) },
 		utils: {
 			escape_html: (v) =>
@@ -293,7 +293,7 @@ function answer(extra) {
 		job({
 			name: "PRJ-2",
 			title: "Tanner Park",
-			pm: "Nik",
+			pm: "Noah",
 			schedule: { status: "Draft" },
 			draft: true,
 			first: "2026-11-02",
@@ -315,7 +315,7 @@ function answer(extra) {
 			choices: [3, 6, 9, 12],
 			can_edit: true,
 			jobs,
-			no_dates: [{ name: "PRJ-9", title: "Myers-Roy", pm: "Nik" }],
+			no_dates: [{ name: "PRJ-9", title: "Myers-Roy", pm: "Noah" }],
 			outside: 2,
 			exceptions: [
 				{ kind: "behind", severity: 2, project: "PRJ-1", project_title: "Riverwalk Plaza", phase: "G300", task: null, subject: "Phase 300 — Rough-in", days: 6, count: 1, date: null, text: "Riverwalk Plaza: Phase 300 — Rough-in is 6 working days behind its baseline" },
@@ -329,7 +329,7 @@ function answer(extra) {
 			behind_days: 2,
 			projects: [
 				{ name: "PRJ-1", title: "Riverwalk Plaza", pm: "Cody", schedule: { status: "Published" } },
-				{ name: "PRJ-2", title: "Tanner Park", pm: "Nik", schedule: { status: "Draft" } },
+				{ name: "PRJ-2", title: "Tanner Park", pm: "Noah", schedule: { status: "Draft" } },
 				{ name: "PRJ-3", title: "Sanctuary", pm: "Cody", schedule: { status: "Published" } },
 			],
 			drafts: { count: 3, projects: { "PRJ-2": { count: 3, shared: 1 } } },
@@ -486,7 +486,7 @@ test("Rows: clipped to the window, the filters apply, and expanding opens every 
 	check("the ghost is cut as well", [byId(rows, "phase:PRJ-1:G300").ee_baseline_start, byId(rows, "phase:PRJ-1:G300").ee_baseline_end], ["2026-11-01", "2026-11-20"]);
 	const none = P.chart_rows(answer({ start: "2028-01-01", end: "2028-06-30" }), null, false, say(planner()));
 	check("a window with nothing has no rows", none.tasks, []);
-	const only = P.chart_rows(answer(), (j2) => j2.pm === "Nik", false, say(planner()));
+	const only = P.chart_rows(answer(), (j2) => j2.pm === "Noah", false, say(planner()));
 	check("the PM filter", only.tasks.filter((t) => t.parent === 0).map((t) => t.id), ["job:PRJ-2"]);
 	check("collapsed by default, open when expanded", [rowsFor(answer(), null, false).tasks[0].open, rowsFor(answer(), null, true).tasks[0].open], [false, true]);
 	check("nothing can be written from here", [rows.links, rows.meta], [[], { can_write: { Task: false } }]);
@@ -579,7 +579,7 @@ test("The foot: jobs with no dates, jobs outside, how many have a baseline, and 
 	const quiet = planner({ data: answer({ no_dates: [], outside: 0, counts: { jobs: 3, baselined: 3 } }) }).ppo_foot_html();
 	check("a quiet foot is the rule alone", (quiet.match(/<p class="ppo-note">/g) || []).length, 1);
 	check("a read that hit the task cap says so", [quiet.includes("Only part of the task list"), planner({ data: answer({ tasks_truncated: true }) }).ppo_foot_html().includes("Only part of the task list could be read, so some jobs may show less than they have.")], [false, true]);
-	const names = planner({ data: answer({ no_dates: Array.from({ length: 10 }, (_x, i) => ({ name: `N${i}`, title: i ? `Job ${i}` : "<i>x</i>", pm: "Nik" })) }) }).ppo_foot_html();
+	const names = planner({ data: answer({ no_dates: Array.from({ length: 10 }, (_x, i) => ({ name: `N${i}`, title: i ? `Job ${i}` : "<i>x</i>", pm: "Noah" })) }) }).ppo_foot_html();
 	check("ten with no dates: eight named, escaped, the rest counted", [names.includes("10 jobs have no dates yet:"), names.includes("&lt;i&gt;x&lt;/i&gt;"), names.includes("and 2 more.")], [true, true, true]);
 	const filtered = planner();
 	filtered.pm = "Cody";
@@ -598,7 +598,7 @@ test("The chart: read-only, with the baseline layer, the month zoom and an expor
 	check("the export draws from the rows: print, PNG, SVG", c.toolbar.export.formats, ["print", "png", "svg"]);
 	check("unscheduled rows are not shown", c.gantt.show_unscheduled, false);
 	check("columns: the tree, PM, Behind", c.columns.map((col) => col.name), ["text", "ee_pm", "ee_slip"]);
-	check("the column templates escape what they print", [c.columns[1].template({ ee_pm: "<b>Nik</b>" }), c.columns[2].template({ ee_slip: "+3d" })], ["&lt;b&gt;Nik&lt;/b&gt;", "+3d"]);
+	check("the column templates escape what they print", [c.columns[1].template({ ee_pm: "<b>Noah</b>" }), c.columns[2].template({ ee_slip: "+3d" })], ["&lt;b&gt;Noah&lt;/b&gt;", "+3d"]);
 	check("the bar class and the tooltip are the page's", [c.templates.task_class(null, null, { ee_class: "ppo-job" }), c.templates.tooltip_text(null, null, { text: "A <i>", ee_dates: "Oct 5" })], ["ppo-job", "<b>A &lt;i&gt;</b><br/>Oct 5"]);
 	check("a row class for jobs", [c.templates.grid_row_class(null, null, { ee_class: "ppo-job ppo-draft" }), c.templates.grid_row_class(null, null, { ee_class: "ppo-bar" })], ["ppo-job-row", ""]);
 });
@@ -608,7 +608,7 @@ test("The chart: rows come from the live answer and the live filters, and a clic
 	const { widget } = widgetRows(pp);
 	const rows = await widget.config.fetch();
 	check("every job to begin with", rows.tasks.filter((t) => t.parent === 0).map((t) => t.id), ["job:PRJ-1", "job:PRJ-2", "job:PRJ-3"]);
-	pp.pm = "Nik";
+	pp.pm = "Noah";
 	check("the PM filter is read at fetch time", (await widget.config.fetch()).tasks.filter((t) => t.parent === 0).map((t) => t.id), ["job:PRJ-2"]);
 	pp.pm = "";
 	pp.ppo_state().expanded = true;
@@ -617,7 +617,7 @@ test("The chart: rows come from the live answer and the live filters, and a clic
 	widget.config.on_task_click("x", null);
 	widget.config.on_task_click("y", { ee_project: "" });
 	check("before the kit has loaded: a row opens its job's Gantt, as before", pp.opened, [{ gantt: "PRJ-1" }]);
-	// With the kit: a phase or a milestone opens its Task, a job (and Other work) the Project (Nik, 2026-10-27).
+	// With the kit: a phase or a milestone opens its Task, a job (and Other work) the Project (Noah, 2026-10-27).
 	pp.opened = [];
 	const records = [];
 	pp.p6a = { kit: { records: { open_item: (kind, item) => records.push([kind, item.name || item.project]) > 0 } } };

@@ -17,7 +17,7 @@ Things it is careful about, including the ones that look like bugs:
   (``sales_pipeline._stage_columns``: the live meta, so a renamed stage reshapes both boards
   with no deploy). Closed Won and Lost are sent as ``close`` stages: columns since v1.688.0, and
   drop targets whose required fields the side panel asks for before the move is saved (part C;
-  ``gate`` says which). The order is the open stages, Closed Won, On Hold, then Lost (Nik,
+  ``gate`` says which). The order is the open stages, Closed Won, On Hold, then Lost (the operations manager,
   2026-10-14: "Put Lost last and On Hold second to last").
 * **The closing columns show recent closes, not every deal ever closed** (``closed``): Closed Won
   and Lost whose stage changed in the last :data:`CLOSED_DAYS` days, historical deals left out.
@@ -113,7 +113,7 @@ MAX_REASON = 500
 def _stages():
 	"""``[{"label", "kind"}]``: the open stages, Closed Won, On Hold, then Lost.
 
-	Nik, 2026-10-14: "Put Lost last and On Hold second to last." The board draws its columns, and
+	The operations manager, 2026-10-14: "Put Lost last and On Hold second to last." The board draws its columns, and
 	the move panel its choices, in this order.
 	"""
 	open_stages, parked = _stage_columns()

@@ -4,7 +4,7 @@
 """An article as the company register's controlled document (2026-09-30): its kind's template, for
 the printed copy, the draft preview and the article's form.
 
-Nik asked for articles to print, preview and show "as the templates in the google drive": POL-0002
+The operations manager asked for articles to print, preview and show "as the templates in the google drive": POL-0002
 (Policy), POL-0003 (Process) and POL-0004 (SOP), ``constants.KIND_REGISTER_TEMPLATES``. So this is
 their look, measured from the templates' Google Docs export on 2026-09-30, and not the app's Pillar
 Stripe print chrome (``print_style``, ``docs/print-design-system.md``), whose logo is the only thing

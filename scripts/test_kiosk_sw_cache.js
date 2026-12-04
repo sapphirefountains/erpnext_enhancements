@@ -34,7 +34,7 @@
  *   - **a /kiosk load sent to the login page forgets the answers and the page**, not the queued
  *     points;
  *   - **each person's queued points upload under their own marker only**: they wait, untouched,
- *     while somebody else has the phone, and go up when their own person comes back (Nik,
+ *     while somebody else has the phone, and go up when their own person comes back (Noah,
  *     2026-10-27); only a full phone drops any, the oldest first;
  *   - **a deploy still drops the previous deploy's answers**;
  *   - **the email never reaches the server**, and the cache key's parameter never does either.
@@ -684,7 +684,7 @@ for (const [route, how] of [
 		check("the kept page (Pat's) refuses to draw", [page.user, page.refused], [PAT, true]);
 		check("… and the worker deleted every kept answer", keptAnswers(), []);
 		check("… and the kept page", hasShell(), false);
-		check("… but Pat's queued point is kept, for Pat (Nik, 2026-10-27)", queuedPoints(), [`${id}:pat`]);
+		check("… but Pat's queued point is kept, for Pat (Noah, 2026-10-27)", queuedPoints(), [`${id}:pat`]);
 		net.online = true;
 		await sync(w);
 		check("… and the refusal told the worker Pat no longer has the phone: a sync sends nothing of Pat's", net.batchKeys.includes("pat"), false);

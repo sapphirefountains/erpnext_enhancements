@@ -1,7 +1,7 @@
 # WI-035: Tie-out of the posted ledger to QuickBooks' December close, freeze and sign-off
 **Phase:** 1   **Type:** DATA   **Size:** S
 **Blocked by:** Wave 3 of the 2026 posting (TASK-2026-01236, Jan 13–14); WI-003 December close locked (Jan 13); WI-034   **Blocks:** WI-045 (the Disconnect is gated on this sign-off); Stripe autopay enrollment (WI-039)
-**Re-scoped 2026-11-25** (Nikolas's cutover decision 2). WI-032 and WI-033 are superseded, so this item no longer reconciles opening entries. It proves that the **posted ledger at 2026-12-31 equals QuickBooks' December close**, books any residual as one JE the outside CPA approves, and freezes 2026. Due **2027-01-22**; the AP/AR lead runs it, the outside CPA signs. Procedure: WI-051 runbook §8.2. ERPNext Task: TASK-2026-00928.
+**Re-scoped 2026-11-25** (the operations manager's cutover decision 2). WI-032 and WI-033 are superseded, so this item no longer reconciles opening entries. It proves that the **posted ledger at 2026-12-31 equals QuickBooks' December close**, books any residual as one JE the outside CPA approves, and freezes 2026. Due **2027-01-22**; the AP/AR lead runs it, the outside CPA signs. Procedure: WI-051 runbook §8.2. ERPNext Task: TASK-2026-00928.
 
 ## Why
 One item owns the proof that ERPNext's books equal QuickBooks' closed books: the CPA-facing artifact that lets QuickBooks go read-only and be disconnected with confidence.

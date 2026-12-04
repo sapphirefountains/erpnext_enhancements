@@ -126,7 +126,7 @@ TEXT_FIELDS = ("title", "summary", "keywords", "body", "change_note", "review_no
 
 PIPER = "piper@example.com"
 JARED = "jared@example.com"
-NIK = "nik@example.com"
+NOAH = "noah@example.com"
 LENA = "lena@example.com"
 TODAY = datetime.date(2026, 9, 28)
 
@@ -403,7 +403,7 @@ def corpus():
 			"owner": PIPER,
 			"submitted_by": PIPER,
 			"contributors": PIPER,
-			"approved_by": NIK,
+			"approved_by": NOAH,
 		},
 		{
 			**base,
@@ -1133,7 +1133,7 @@ class TestEmailedReports(unittest.TestCase):
 		"Loop B": {"module": "Accounts", "report_type": "Custom Report", "reference_report": "Loop A"},
 	}
 	ROLES = {
-		NIK: {"KB Approver", "KB Author", "System Manager"},
+		NOAH: {"KB Approver", "KB Author", "System Manager"},
 		PIPER: {"KB Author"},
 		"reports@example.com": {"Report Manager"},
 		"sysman@example.com": {"System Manager", "Report Manager"},
@@ -1183,8 +1183,8 @@ class TestEmailedReports(unittest.TestCase):
 		)
 
 	def test_a_kb_approver_may_email_the_integrity_report_to_themselves(self):
-		self.save(INTEGRITY_REPORT, NIK, by=NIK)
-		self.save(INTEGRITY_REPORT, NIK, by="Administrator")
+		self.save(INTEGRITY_REPORT, NOAH, by=NOAH)
+		self.save(INTEGRITY_REPORT, NOAH, by="Administrator")
 
 	def test_a_report_manager_without_a_kb_role_is_refused(self):
 		with self.assertRaises(_Refused) as refused:
@@ -1194,11 +1194,11 @@ class TestEmailedReports(unittest.TestCase):
 
 	def test_naming_an_approver_as_the_user_does_not_get_round_it(self):
 		with self.assertRaises(_Refused):
-			self.save(INTEGRITY_REPORT, NIK, by="sysman@example.com")
+			self.save(INTEGRITY_REPORT, NOAH, by="sysman@example.com")
 
 	def test_an_approver_cannot_make_it_run_as_someone_without_the_role(self):
 		with self.assertRaises(_Refused):
-			self.save(INTEGRITY_REPORT, "reports@example.com", by=NIK)
+			self.save(INTEGRITY_REPORT, "reports@example.com", by=NOAH)
 
 	def test_a_kb_author_is_refused_the_integrity_report_and_allowed_due_for_review(self):
 		with self.assertRaises(_Refused):
@@ -1211,7 +1211,7 @@ class TestEmailedReports(unittest.TestCase):
 		"""v16 runs a Custom Report as the report it refers to (``query_report.get_reference_report``)."""
 		with self.assertRaises(_Refused):
 			self.save("My Integrity", "reports@example.com", by="reports@example.com")
-		self.save("My Integrity", NIK, by=NIK)
+		self.save("My Integrity", NOAH, by=NOAH)
 
 	def test_any_other_report_is_left_alone_after_one_read(self):
 		self.save("General Ledger", "reports@example.com", by="reports@example.com")
@@ -1708,7 +1708,7 @@ class TestIntegrity(unittest.TestCase):
 		self.assertOnly(R.CHECK_APPROVER)
 
 	def test_the_article_and_version_disagree_on_the_approver(self):
-		self.live["approved_by"] = NIK
+		self.live["approved_by"] = NOAH
 		self.assertOnly(R.CHECK_APPROVER)
 
 	# --- the versions

@@ -2295,7 +2295,7 @@ class TestTheTravelerIsToldWhatProductionCanDo(unittest.TestCase):
 	(``accounting_intake/actions/receipt_expense.py``), so Expense Claim, Employee Advance and
 	Vehicle Log do not exist and the trip form hides their Create buttons — yet the guidelines
 	told every traveler to use Create → Expense Claim and to create a Vehicle Log, the expense
-	nudge said the same, and the Closed notice asked them to finish a claim. Nik's decision
+	nudge said the same, and the Closed notice asked them to finish a claim. Noah's decision
 	(2026-09-28): each itemized receipt goes on its cost row on the trip, and accounting
 	reimburses from there. There is no claim to submit.
 
@@ -2403,7 +2403,7 @@ class TestTheTravelerIsToldWhatProductionCanDo(unittest.TestCase):
 		self.assertIsNone(self.hrms_in(html))
 
 	def test_someone_owed_only_per_diem_or_mileage_is_asked_for_nothing(self):
-		"""Nik, 2026-09-28: "Meal receipts shouldn't be required if paid by per diem." Per diem
+		"""Noah, 2026-09-28: "Meal receipts shouldn't be required if paid by per diem." Per diem
 		and mileage have no Receipt field, so a traveler owed only those has nothing to attach,
 		and a Closed trip is nothing to reopen for."""
 		for status in ("Completed", "Closed"):
@@ -2455,7 +2455,7 @@ class TestTheTravelerIsToldWhatProductionCanDo(unittest.TestCase):
 		)
 		self.assertIn("a one-time reminder about three days after the trip ends", policy)
 		self.assertIn("a closed trip can only be changed by a Travel Coordinator", policy)
-		# Sections 5 and 6: what the per diem covers takes no receipt (Nik, 2026-09-28: "Meal
+		# Sections 5 and 6: what the per diem covers takes no receipt (Noah, 2026-09-28: "Meal
 		# receipts shouldn't be required if paid by per diem"). Until v1.556.2 section 6 said to
 		# "still include receipts" for meals and incidentals.
 		self.assertNotIn("still include receipts", policy)
@@ -2525,7 +2525,7 @@ class TestTheTravelerIsToldWhatProductionCanDo(unittest.TestCase):
 class TestTheExpenseNudgeAsksOnlyForReceiptsDue(unittest.TestCase):
 	"""``reminders.send_post_trip_expense_nudges``, run. Each traveler the trip shows as owed gets
 	the nudge, but only someone with a cost they paid themselves is asked for receipts
-	(``receipts_due``, and the subject). Per diem and mileage take none (Nik, 2026-09-28: "Meal
+	(``receipts_due``, and the subject). Per diem and mileage take none (Noah, 2026-09-28: "Meal
 	receipts shouldn't be required if paid by per diem"); until v1.556.2 every recipient was told
 	to attach receipts, and a traveler owed only per diem went looking for meal receipts."""
 
@@ -2724,7 +2724,7 @@ class TestEndpointShapes(unittest.TestCase):
 
 # --------------------------------------------------------------------------- PR 3: contacts
 #
-# The contacts card (Nik, 2026-09-26): 911, the office travel desk, who booked the trip, the
+# The contacts card (Noah, 2026-09-26): 911, the office travel desk, who booked the trip, the
 # trip lead, the job-site contact and each hotel with its nearest urgent care. Contacts are
 # not money, so everyone who can read the trip gets them — which is exactly why the one
 # thing that must never ride along is a crew member's own phone, email, next of kin, home
@@ -4491,7 +4491,7 @@ class TestTheTripSheetFormat(unittest.TestCase):
 		self.assertEqual(self.saved, [])
 		self.assertEqual(self.setters, [], "a default naming a format that is not there hides Standard")
 
-	# -- The default print format (Nik, 2026-09-27) -------------------------------------------
+	# -- The default print format (Noah, 2026-09-27) -------------------------------------------
 
 	DEFAULT_ARGS = {
 		"doctype": "Travel Trip",
@@ -5480,7 +5480,7 @@ class TestTravelHomeEndpoint(unittest.TestCase):
 
 # --------------------------------------------------------------------------- every trip, for staff
 #
-# Nik, 2026-09-28: "Change it from My Trips to just Trips so anyone can see anyone's trips —
+# Noah, 2026-09-28: "Change it from My Trips to just Trips so anyone can see anyone's trips —
 # should link to the non-desk form of it automatically." Asked where that applies, he chose the
 # itinerary pages only. Any member of staff lists every trip (`get_all_trips`, behind
 # /itinerary?view=trips) and opens any of them on /itinerary. The desk's Travel Trip list, form

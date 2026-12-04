@@ -11,7 +11,7 @@ server. Re-run this when DOC-0041 changes, review the diff, and commit the JSON:
 (``-P`` keeps openpyxl in the user site-packages visible; the workbook is read with
 ``data_only=True`` and only cell VALUES are used: no formula, macro or link in it is evaluated.)
 
-What it takes from the workbook, and the rules (Nik, 2026-10-12):
+What it takes from the workbook, and the rules (the operations manager, 2026-10-12):
 
 * The **Budget Sheet** rows between each ``NNN PHASE: ...`` heading. Phase 800 Maintenance is left
   out: maintenance contracts own it.
@@ -19,7 +19,7 @@ What it takes from the workbook, and the rules (Nik, 2026-10-12):
   ``quality/cost_codes.OLD_TO_NEW`` (the corrected catalog, WI-077), except the two lines in
   :data:`CODE_OVERRIDES`, whose DOC-0041 code was wrong in the OLD catalog too.
 * **Tasks**: every labor line (the corrected code's ``cost_type`` is Labor), and the subcontracted
-  scope Nik named (demolition, earthwork, concrete, waterproofing, tile, stone, paint, electrical),
+  scope the operations manager named (demolition, earthwork, concrete, waterproofing, tile, stone, paint, electrical),
   listed by row in :data:`SUBCONTRACT_TASK_ROWS`. The Project Management line becomes ONE PM task per
   phase. A labor line's hours are its "# Units", unless every labor line reads 1 (the blank
   worksheet's placeholder, as in v1.0): then all are left blank. A subcontract task has none.
@@ -33,7 +33,7 @@ DOC-0041 v1.0 defects deliberately NOT copied: "Merchanical" (phase 500 is the M
 92 repeating "Exterior Fountains" under 13 1223, which is Interior Fountains; row 52 having no "#
 Units" (a material, so it carries no hours anyway).
 
-The six starter bundles are not in DOC-0041: they are Nik's list of 2026-10-12, drafted for him to
+The six starter bundles are not in DOC-0041: they are the operations manager's list of 2026-10-12, drafted for him to
 correct, so they are seeded "Needs review" with blank hours.
 """
 
@@ -79,7 +79,7 @@ VAULT_PHASE_NOTES = (
 #: What each phase waits on. 500 and 600 run side by side; 700 waits for both.
 RUNS_AFTER = {100: [], 200: [100], 300: [200], 400: [300], 500: [400], 600: [400], 700: [500, 600]}
 
-#: Subcontracted scope that becomes a task (Nik: demolition, earthwork, concrete, waterproofing,
+#: Subcontracted scope that becomes a task (the operations manager: demolition, earthwork, concrete, waterproofing,
 #: tile, stone, paint, electrical). Rows of the Budget Sheet, with the word that put them here.
 SUBCONTRACT_TASK_ROWS = {
 	21: "demolition",
@@ -212,7 +212,7 @@ PHASE_NOTES = (
 #: are the template's placeholder, not hours, and the seed leaves every default blank.
 PLACEHOLDER_UNITS = 1.0
 BUNDLE_NOTES = (
-	"A starter bundle drafted from Nik's list (2026-10-12) for him to correct: hours are blank and "
+	"A starter bundle drafted from the operations manager's list (2026-10-12) for them to correct: hours are blank and "
 	"the tasks run in order. Set Review status to Reviewed once it is right."
 )
 
@@ -360,7 +360,7 @@ def derive(path):
 	)
 	interpretations.append(
 		"Stone (row 85) and the electrical rows 68 and 73 are Material in the catalog but are subcontracted "
-		"scope by Nik's decision, so they are tasks."
+		"scope by the operations manager's decision, so they are tasks."
 	)
 	interpretations.append(
 		"Phases are named 'Phase 100' ... 'Phase 700', the names Sapphire's projects already use for their "

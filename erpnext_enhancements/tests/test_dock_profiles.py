@@ -8,7 +8,7 @@ no per-role layer, so ``setup/dock_profiles.py`` writes the site's and each pers
 Two ways for that to go quietly wrong are pinned here. A profile naming an entry the rail does not
 hold is skipped without a word, so a typo in an entry would just be missing from somebody's dock.
 And a layer written whole replaces the rail, so writing over one a person arranged would throw
-their arrangement away (Nik, 2026-10-23: "Keep their own").
+their arrangement away (Noah, 2026-10-23: "Keep their own").
 
 Since v1.751.0 the field technicians' profile also decides their Desk home grid
 (``trim_home_grid``), and the rail and the grid must list the same eight things. Pinned here too,
@@ -377,12 +377,12 @@ class TheProfilesTest(unittest.TestCase):
 				with self.subTest(profile=profile, entry=key):
 					self.assertIn(key, rail)
 
-	def test_the_site_default_is_what_nik_asked_for(self):
-		"""Nik, 2026-10-23: "Buying, Stock, Projects, Opportunities Kanban (CRM)"."""
+	def test_the_site_default_is_what_noah_asked_for(self):
+		"""Noah, 2026-10-23: "Buying, Stock, Projects, Opportunities Kanban (CRM)"."""
 		self.assertEqual(dp.SITE_DEFAULT[:4], (dp.BUYING, dp.STOCK, dp.PROJECTS, dp.OPPORTUNITIES))
 
-	def test_the_ceo_profile_is_what_nik_asked_for(self):
-		"""Nik, 2026-10-23: "Projects, Opportunities, CRM, Supplier, Accounts (Customer)"."""
+	def test_the_ceo_profile_is_what_noah_asked_for(self):
+		"""Noah, 2026-10-23: "Projects, Opportunities, CRM, Supplier, Accounts (Customer)"."""
 		self.assertEqual(
 			dp.PROFILES["CEO"], (dp.PROJECTS, dp.OPPORTUNITIES, dp.CRM, dp.SUPPLIERS, dp.CUSTOMERS)
 		)
@@ -395,7 +395,7 @@ class TheProfilesTest(unittest.TestCase):
 		self.assertEqual(dp.profile_for("CEO", {"Executive"}), "CEO")
 
 	def test_sales_has_crm_selling_and_projects_but_not_buying(self):
-		"""Nik's example: Blake 'has CRM and maybe Selling and Projects, but he wouldn't need Buying'."""
+		"""Noah's example: Blake 'has CRM and maybe Selling and Projects, but he wouldn't need Buying'."""
 		sales = dp.PROFILES["Sales"]
 		for key in (dp.CRM, dp.SELLING, dp.PROJECTS, dp.OPPORTUNITIES):
 			self.assertIn(key, sales)
@@ -438,7 +438,7 @@ class WhoGetsWhichTest(unittest.TestCase):
 			"Liam": ({"Design Team", "Production Team", "Training Learner"}, "Design"),
 			"Avery": ({"Production Team", "Training Learner"}, "Field Tech"),
 			"Leah": ({"Technician", "Production Team"}, "Field Tech"),
-			"Nik": (set(), None),
+			"Noah": (set(), None),
 			"Kelsey": ({"HR", "Training Learner"}, None),
 		}
 		for person, (held, expected) in cases.items():
@@ -499,9 +499,9 @@ class SiteLayerTest(unittest.TestCase):
 		self.assertEqual(layer["modified_by"], "Administrator")
 
 	def test_the_patch_replaces_niks_hand_made_layer_once(self):
-		"""Prod, 2026-10-23 08:56: Buying, Stock, Projects, CRM, saved by Nik in Manage Dock."""
+		"""Prod, 2026-10-23 08:56: Buying, Stock, Projects, CRM, saved by Noah in Manage Dock."""
 		hand = [dp.BUYING, dp.STOCK, dp.PROJECTS, dp.CRM]
-		_arranged_by("", "nikolas.bradshaw@sapphirefountains.com", hand)
+		_arranged_by("", "norman.brandt@sapphirefountains.com", hand)
 		self.assertEqual(dp.write_site_layer(), "kept")
 		self.assertEqual(_rail(""), hand)
 		patch.execute()
@@ -540,7 +540,7 @@ class EveryonesLayerTest(unittest.TestCase):
 		_user("blake@x", ("Sales", "Sales Team"))
 		_user("piper@x", chosen="Purchasing")
 		_user("avery@x", ("Production Team",))
-		_user("nik@x")
+		_user("noah@x")
 
 	def test_each_person_gets_their_jobs_rail(self):
 		dp.apply_dock_profiles()
@@ -581,7 +581,7 @@ class EveryonesLayerTest(unittest.TestCase):
 
 	def test_no_profile_means_the_shared_dock(self):
 		dp.apply_dock_profiles()
-		self.assertIsNone(_layer("nik@x"))
+		self.assertIsNone(_layer("noah@x"))
 		self.assertEqual(_rail(""), list(dp.SITE_DEFAULT))
 
 	def test_every_layer_names_the_whole_rail(self):
@@ -600,11 +600,11 @@ class EveryonesLayerTest(unittest.TestCase):
 		self.assertEqual(_rail("blake@x"), list(dp.PROFILES["Sales"]))
 
 	def test_losing_a_profile_drops_the_apps_layer_but_never_a_persons(self):
-		_arranged_by("nik@x", "Administrator", [dp.PROJECTS])
+		_arranged_by("noah@x", "Administrator", [dp.PROJECTS])
 		_user("liam@x")
 		_arranged_by("liam@x", "liam@x", [dp.PROJECTS])
 		dp.apply_dock_profiles()
-		self.assertIsNone(_layer("nik@x"))
+		self.assertIsNone(_layer("noah@x"))
 		self.assertEqual(_rail("liam@x"), [dp.PROJECTS])
 
 	def test_disabled_people_and_administrator_are_not_touched(self):
@@ -674,7 +674,7 @@ class UserSaveTest(unittest.TestCase):
 	def setUp(self):
 		_reset()
 		_user("piper@x")
-		STATE["session_user"] = "nik@x"
+		STATE["session_user"] = "noah@x"
 
 	def _doc(self, before, **now):
 		person = next(u for u in STATE["users"] if u["name"] == now.get("name", "piper@x"))
@@ -698,11 +698,11 @@ class UserSaveTest(unittest.TestCase):
 		)
 		self.assertEqual(_rail("piper@x"), list(dp.PROFILES["Purchasing"]))
 
-	def test_the_layer_reads_as_the_apps_although_nik_saved_the_user(self):
+	def test_the_layer_reads_as_the_apps_although_noah_saved_the_user(self):
 		dp.on_user_update(
 			self._doc({"enabled": 1, "custom_dock_profile": None}, custom_dock_profile="Purchasing")
 		)
-		self.assertEqual(STATE["saves"], [("piper@x", "nik@x")])
+		self.assertEqual(STATE["saves"], [("piper@x", "noah@x")])
 		self.assertEqual(_layer("piper@x")["modified_by"], "Administrator")
 
 	def test_a_save_that_changes_none_of_the_three_does_nothing(self):
@@ -748,7 +748,7 @@ class UserSaveTest(unittest.TestCase):
 
 # --- the field technicians' home grid (v1.751.0) ----------------------------------------------
 
-# Nik, 2026-10-27, in his order, then the three he added: the rail's entry and the home grid's tile.
+# Noah, 2026-10-27, in his order, then the three he added: the rail's entry and the home grid's tile.
 NIKS_FIELD_TECH_DESK = [
 	(("Workspace", "Sapphire Maintenance"), "Sapphire Maintenance"),
 	(("Workspace", "Morning Briefing"), "Morning Briefing"),
@@ -788,7 +788,7 @@ def _site_grid():
 
 
 class TheFieldTechDeskTest(unittest.TestCase):
-	def test_the_rail_and_the_grid_are_what_nik_asked_for(self):
+	def test_the_rail_and_the_grid_are_what_noah_asked_for(self):
 		self.assertEqual(list(dp.FIELD_TECH), NIKS_FIELD_TECH_DESK)
 		self.assertEqual(list(dp.PROFILES["Field Tech"]), [entry for entry, _tile in NIKS_FIELD_TECH_DESK])
 		self.assertEqual(list(dp.HOME_GRIDS["Field Tech"]), FIELD_TECH_TILES)

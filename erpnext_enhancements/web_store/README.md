@@ -3,7 +3,7 @@
 Paid orders on the website (`www.sapphirefountains.com`, WooCommerce) become ERPNext's record of the
 sale. This is option A of [the website commerce plan](../../docs/website-commerce/plan.md): the
 website takes the order and the card, ERPNext keeps the customer, the order, the invoice and the
-money. Nikolas made the plan's decisions on 2026-11-30 (TASK-2026-02996); this module is part 1 of
+money. The operations manager made the plan's decisions on 2026-11-30 (TASK-2026-02996); this module is part 1 of
 the sync (TASK-2026-03304).
 
 **Part 1 only reads from the website.** It never creates, prices or changes a product or an order
@@ -36,7 +36,7 @@ part 2 (TASK-2026-03305).
      for the order's total; its metadata **required** to name this order number and this website;
      no refund and no dispute on its charge; and not already carried by another Web Order, another
      Stripe Payment row or a Payment Entry;
-   - creates the Customer for a new buyer (`rules.customer_decision`, plan D6 as Nikolas narrowed it
+   - creates the Customer for a new buyer (`rules.customer_decision`, plan D6 as the operations manager narrowed it
      on 2026-11-30): an email on no customer gets a new Individual customer in their state's
      Territory, with a Contact and the order's addresses. An email that matches any enabled customer
      is never used by itself, because a guest checkout's email is typed and not verified: it goes to
@@ -106,7 +106,7 @@ The settings page says it step by step. In short: a WordPress user `erpnext-sync
 Manager role and a **Read** REST key; two WooCommerce webhooks (Order created, Order updated) to
 `/api/method/erpnext_enhancements.web_store.api.woocommerce_webhook` with one shared secret; the
 shipping item and the sales tax account; Test Connection; then tick Take Orders From the Website.
-Nikolas creates the key and pastes it in himself; it never goes through a chat.
+The operations manager creates the key and pastes it in himself; it never goes through a chat.
 
 Before the store opens to buyers (plan section 8, phase 4): the customer portal (TASK-2026-03306),
 the Stripe plugin on the website (TASK-2026-03308), the store settings (TASK-2026-03309), the CPA's

@@ -35,7 +35,7 @@ Senior, and nothing produces evidence for the promotion. Deliverable A is that r
 
 ## Decisions (do not re-litigate)
 
-1. **Nik selected all eight themes.** Scope is not in question; sequencing is.
+1. **The operations manager selected all eight themes.** Scope is not in question; sequencing is.
 2. **`hrms` is still not installed and still cannot be.** It collides with the `HR` module
    name and six `Training *` doctype names. Anything taken from it is a re-implementation of
    the *record*, never of the cycle/template/KRA machinery.

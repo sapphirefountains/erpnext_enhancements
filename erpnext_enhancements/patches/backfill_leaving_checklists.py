@@ -12,7 +12,7 @@ Leavers, not joiners — and that was the decision, not an omission
 --------------------------------------------------------------------------------------
 
 The obvious reading of "backfill onboarding" is the **joining** side: raise a checklist for
-each of the fifteen active employees. That was considered and rejected, and Nik confirmed the
+each of the fifteen active employees. That was considered and rejected, and the operations manager confirmed the
 call on 2026-09-12.
 
 A joining checklist raised today for somebody hired in 2004 is a list of eight things that

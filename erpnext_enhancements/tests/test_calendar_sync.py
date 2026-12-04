@@ -273,7 +273,7 @@ def _install_frappe():
 	module.new_doc = lambda doctype: _Doc(doctype=doctype)
 	module.clear_document_cache = lambda *a, **k: None
 	module.get_roles = lambda user=None: list(frappe.site.roles)
-	module.session = _Flags(user="nik@example.com")
+	module.session = _Flags(user="noah@example.com")
 	module.local = types.SimpleNamespace(site=SITE)
 	module.flags = _Flags()
 	module.db = _DB()
@@ -379,7 +379,7 @@ def _reset():
 	frappe.site = _Site()
 	frappe.flags = _Flags()
 	frappe.local = types.SimpleNamespace(site=SITE)
-	frappe.session = _Flags(user="nik@example.com")
+	frappe.session = _Flags(user="noah@example.com")
 	requests_stub.script = []
 	requests_stub.calls = []
 
@@ -1298,7 +1298,7 @@ class SignIn(unittest.TestCase):
 		_reset()
 
 	def test_consent_url_asks_for_two_calendar_scopes_and_nothing_more(self):
-		url = google_api.authorization_url("nik@example.com")
+		url = google_api.authorization_url("noah@example.com")
 		from urllib.parse import parse_qs, urlsplit
 
 		query = parse_qs(urlsplit(url).query)
@@ -1318,7 +1318,7 @@ class SignIn(unittest.TestCase):
 		self.assertEqual(query["state"], ["state-token-1"])
 		state = sys.modules["frappe.integrations.google_oauth"].states[-1]
 		self.assertEqual(state["callback_method"], "erpnext_enhancements.api.calendar_sync.oauth_callback")
-		self.assertEqual(state["user"], "nik@example.com")
+		self.assertEqual(state["user"], "noah@example.com")
 		self.assertNotIn("client-SECRET", url)
 
 	def test_a_refused_refresh_names_no_secret(self):

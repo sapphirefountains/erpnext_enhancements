@@ -368,7 +368,7 @@ def _render_template(template, context):
 def _reset():
 	frappe.roles = ["Projects User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[])
 	frappe.flags = types.SimpleNamespace()
 	frappe.docs = {}
@@ -1478,7 +1478,7 @@ class TestFieldsAndPatches(unittest.TestCase):
 			(seeded["name"], seeded["use_html"], seeded["response_html"]),
 			(confirmations.TEMPLATE, 1, confirmations.DEFAULT_RESPONSE),
 		)
-		frappe.docs[("Email Template", confirmations.TEMPLATE)] = _Doc({"subject": "Nik's own"})
+		frappe.docs[("Email Template", confirmations.TEMPLATE)] = _Doc({"subject": "Noah's own"})
 		module.execute()
 		self.assertEqual(len(frappe.inserted), 1)
 		self.assertEqual(frappe.sent, [])

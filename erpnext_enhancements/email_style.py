@@ -70,7 +70,7 @@ MAX_WIDTH = 840
 # asserts every hex literal in _shell.html and _components.html is one of them.
 #
 # Since v1.494.0 every value is a token of the Sapphire Fountains design system
-# (named beside it), applied as the "Pillar Stripe" concept Nik picked from the
+# (named beside it), applied as the "Pillar Stripe" concept the operations manager picked from the
 # design canvas on 2026-09-21. The two status colours the token set lacks come
 # from the 2016 brand guide's supportive set, as the design system directs.
 #

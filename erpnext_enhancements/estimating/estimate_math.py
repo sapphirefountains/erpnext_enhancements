@@ -47,7 +47,7 @@ Things this is careful about, including the ones that look like bugs:
   blank override means "inherit"; ``0`` is a real rate. That is why overrides are strings: a frappe
   Float column cannot hold "not set", it turns None into 0.
 * **A line with a sheet price and no cost yet is priced at its sheet price** and counted as still
-  needing a cost (cost is required at acceptance, allowed blank before - Nik, 2026-11-04).
+  needing a cost (cost is required at acceptance, allowed blank before - the operations manager, 2026-11-04).
   :func:`backfill_unit_cost` turns a sheet price back into the unit cost that reproduces it.
 * **A line done "by others" stays on the estimate and is worth nothing** - it is scope the customer
   should see is excluded, not a free line.
@@ -237,7 +237,7 @@ def price_factor(cost_type, markup_pct=0, tax_pct=0, contingency_pct=0, insuranc
 
 
 def backfill_unit_cost(price, qty, cost_type, **rates):
-	"""The unit cost that reproduces a sheet price under this line's rates (Nik, 2026-11-06).
+	"""The unit cost that reproduces a sheet price under this line's rates (the operations manager, 2026-11-06).
 
 	``cost = price / qty / factor``, then the cent either side of it if that reprices closer: every
 	amount rounds to the cent on the way up, so the plain quotient can land a cent under the sheet."""

@@ -563,7 +563,7 @@ def test_the_print_inputs_copy_from_a_deep_copy():
     assert stored == before, "building the context never writes into the stored derive"
 
 
-# ----------------------------------------------------------------------------- the house style (Nikolas, 2026-11-01)
+# ----------------------------------------------------------------------------- the house style (Norman, 2026-11-01)
 
 
 @pytest.mark.parametrize("print_format", list(prints.FORMATS))

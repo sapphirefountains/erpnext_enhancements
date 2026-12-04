@@ -1,5 +1,5 @@
 """Bench-free pytest suite for drag-to-parent on the Tasks Tree and parent dates that follow the
-subtasks (v1.787.0; Nikolas, 2026-11-03: "Make any task a parent by simple drag and drop ... make
+subtasks (v1.787.0; Norman, 2026-11-03: "Make any task a parent by simple drag and drop ... make
 rigid start and end dates based off the child tasks so a child task is always within the range of its
 parent task").
 
@@ -20,7 +20,7 @@ What fails expensively and quietly here, and so is pinned:
 * the tree saving every visible row on each drag, or a cycle (a task under its own subtask);
 * SortableJS back on ``@latest`` from a CDN, or the pinned file name not matching the vendored file;
 * the inline editor or the Gantt writing a parent's dates straight to the table, past the hooks;
-* a dialog flow that pushes browser history (Nik: never break Back and Forward).
+* a dialog flow that pushes browser history (Noah: never break Back and Forward).
 
 A plain pytest module with its own ``frappe`` stub, so CI runs it in a ``python -m pytest`` step of
 its own (``python -m unittest`` cannot collect function tests).

@@ -1,8 +1,8 @@
 # WI-082: Receipt, bill and PO capture — one door for every purchasing document
 
-**Status:** scoped 2026-11-04; the twelve open questions were answered by Nikolas on 2026-11-05 (see
-[Decisions](#decisions-nikolas-2026-11-05)). No feature code is authorized by this file; each phase below
-becomes its own PR when Nikolas says to start building.
+**Status:** scoped 2026-11-04; the twelve open questions were answered by the operations manager on 2026-11-05 (see
+[Decisions](#decisions-the-operations-manager-2026-11-05)). No feature code is authorized by this file; each phase below
+becomes its own PR when the operations manager says to start building.
 **Phase:** 2   **Type:** APP_CODE + CONFIG   **Size:** L (four phases: 0 = S, 1 = M, 2 = M, 3 = M)
 **Blocked by:** nothing for Phase 0; Phase 1 needs the Document AI processors provisioned in Triton
 (approved, decision 12), an inbound Email Account on prod and the AP/AR lead's card list (decision 2); Phase 2
@@ -15,7 +15,7 @@ job-cost side of WI-077
 
 The estimate-to-pay-application design (WI-077, WI-078, the 2026-11-04 concept decisions) prices a job
 by phase (100 to 800) and bills a percent per Schedule of Values line. Percent-complete accounting, which
-Nikolas chose for launch, needs **actual cost per phase**. The Salt Air reality check (PRJ-00604,
+the operations manager chose for launch, needs **actual cost per phase**. The Salt Air reality check (PRJ-00604,
 2026-11-04) found that prod has almost none:
 
 - **Purchase Invoices:** 10 rows in the whole table, none dated 2026, none submitted (read-only query,
@@ -273,9 +273,9 @@ Two thirds of the volume. The rule:
    How the accrual is booked (a monthly Journal Entry from a report of flagged documents is the simplest
    shape) is settled with the CPA in Phase 1; it is not automated in this item.
 
-## Decisions (Nikolas, 2026-11-05)
+## Decisions (the operations manager, 2026-11-05)
 
-The twelve questions this item opened with were put to Nikolas on the plan page, each with a
+The twelve questions this item opened with were put to the operations manager on the plan page, each with a
 recommendation; he answered all twelve on 2026-11-05. Three differ from the recommendation and are marked.
 
 | # | Question | Decision | vs. recommendation |
@@ -297,7 +297,7 @@ What the decisions leave open:
 
 - **The card list itself** (decision 2): which cards exist and who carries each, names only. The AP/AR lead supplies
   it when the Modes of Payment are created in Phase 0. Card numbers never go in this repository.
-- **CPA confirmation of 7 and 9.** Nikolas answered the questions written for the CPA. The sales-tax and
+- **CPA confirmation of 7 and 9.** The operations manager answered the questions written for the CPA. The sales-tax and
   reimbursement treatment should still be confirmed by the CPA before go-live, the same sign-off gate the
   sales-tax matrix already carries (OD-2: direction resolved is not the same as free to ship). It does not
   block Phases 0 to 2.
@@ -392,7 +392,7 @@ left alone.
   actual-cost side only.
 - Expense Claims, hrms, per diem and the Travel Trip money flow.
 - A native kiosk app (WI-076) or any change to clock-in rules.
-- Repairing the QuickBooks Time webhook (Nikolas, 2026-11-04: the kiosk replaces it).
+- Repairing the QuickBooks Time webhook (the operations manager, 2026-11-04: the kiosk replaces it).
 
 ## Verified against production
 

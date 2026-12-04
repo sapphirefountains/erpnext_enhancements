@@ -9,7 +9,7 @@ frappe's ``frappe.integrations.oauth2.register_client`` and Frappe Assistant Cor
 ``frappe_assistant_core.api.oauth_registration.register_client``. Both read a JSON body with
 ``redirect_uris`` and ``client_name``.
 
-Nikolas's decision (2026-11-18): dynamic registration stays on, but only for clients whose
+The operations manager's decision (2026-11-18): dynamic registration stays on, but only for clients whose
 redirect addresses are on an allow-list, and at a limited rate. :func:`guard_registration`
 (``before_request``) enforces that before either endpoint runs.
 

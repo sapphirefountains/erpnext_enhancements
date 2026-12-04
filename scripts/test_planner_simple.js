@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Simple mode for both planners (docs/planner-simple-mode.md; Nik, 2026-10-22), run under node against the REAL
+ * Simple mode for both planners (docs/planner-simple-mode.md; Noah, 2026-10-22), run under node against the REAL
  * kit module (erpnext_enhancements/public/js/planner_kit/simple.js) and the REAL Maintenance Planner script.
  *
  *   1. The pure pieces: initials, a day and a span as people read them, one item (its mark, its words, who, the
@@ -189,7 +189,7 @@ const answer = (cards, over) => Object.assign({ today: "2026-10-22", total: card
 
 test("words: initials, a day, a span", () => {
 	const mod = loadSimple([]);
-	check("initials", ["Kurt Jewell", "Nik", "jett.gaines@x.com", "Mary Ann de la Cruz", "", null].map(mod.initials), ["KJ", "N", "JG", "MC", "", ""]);
+	check("initials", ["Kurt Jewell", "Noah", "jett.gaines@x.com", "Mary Ann de la Cruz", "", null].map(mod.initials), ["KJ", "N", "JG", "MC", "", ""]);
 	check("a day this year, and another year's", [mod.day_text("2026-10-20", "2026-10-22"), mod.day_text("2025-03-02", "2026-10-22"), mod.day_text("", "2026-10-22")], ["Oct 20", "Mar 2, 2025", ""]);
 	check("a span, always with the year", [mod.span_text("2026-10-01", "2027-04-28"), mod.span_text("2026-10-01", "2026-10-01"), mod.span_text(null, null)], ["Oct 1, 2026 – Apr 28, 2027", "Oct 1, 2026", ""]);
 });

@@ -29,7 +29,7 @@ and calendar invite exactly as they will get them without sending anything
 hands a Booked or In Progress trip's before and after to
 ``change_alerts.record_trip_changes``, which keeps what changed for each person
 until the scheduler emails it. They have their own switch, **Send Change
-Alerts**, on top of this module's (Nik, 2026-09-27: travel notifications were
+Alerts**, on top of this module's (the operations manager, 2026-09-27: travel notifications were
 already on in production with a trip under way, so riding this switch would
 have emailed its crew on the first edit).
 """

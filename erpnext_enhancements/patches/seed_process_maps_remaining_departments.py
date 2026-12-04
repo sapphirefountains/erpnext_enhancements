@@ -258,27 +258,27 @@ PROCESSES = [
 		"mermaid_code": (
 			"flowchart TD\n"
 			'    A["Nightly batch builds per-dept KPI snapshots (auto)"] --> B["Executive rollup aggregates Finance/Sales/Ops/Production/Marketing (auto)"]\n'
-			'    B --> C["Review company KPI dashboards (CEO / Nikolas)"]\n'
+			'    B --> C["Review company KPI dashboards (CEO / Operations Manager)"]\n'
 			'    C --> D["Approve financials and major decisions (CEO)"]\n'
 		),
 		"steps": [
 			{
 				"step_no": 1, "step_title": "Nightly KPI snapshot (all departments)",
-				"responsible": "(system)", "accountable": "Nikolas Bradshaw",
+				"responsible": "(system)", "accountable": "Operations Manager",
 				"erpnext_doctype": "KPI Snapshot", "erpnext_action": "Other",
 				"enforcement": "Manual", "coverage": "Built / Existing",
 				"target_artifact": "kpi_dashboards/snapshots.py nightly batch",
 			},
 			{
 				"step_no": 2, "step_title": "Executive rollup of curated KPIs",
-				"responsible": "(system)", "accountable": "Nikolas Bradshaw",
+				"responsible": "(system)", "accountable": "Operations Manager",
 				"erpnext_doctype": "KPI Snapshot", "erpnext_action": "Other",
 				"enforcement": "Manual", "coverage": "Built / Existing",
 				"target_artifact": "_executive_metrics + source-freshness watch",
 			},
 			{
 				"step_no": 3, "step_title": "Review company KPI dashboards",
-				"responsible": "CEO / Nikolas Bradshaw", "accountable": "CEO",
+				"responsible": "CEO / Operations Manager", "accountable": "CEO",
 				"erpnext_doctype": "", "erpnext_action": "Report",
 				"enforcement": "Manual", "coverage": "Built / Existing",
 				"target_artifact": "KPI Cockpit / Executive dashboard",

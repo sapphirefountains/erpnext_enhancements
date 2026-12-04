@@ -5,13 +5,13 @@
 
 When a technician finishes a visit in the Visit Wizard, or presses Request Review on the
 desk form, the record moves from Draft to Pending Review. It then waits for a Maintenance
-Reviewer to approve it before it is billed. Nik, 2026-10-12: send that review to
+Reviewer to approve it before it is billed. The operations manager, 2026-10-12: send that review to
 ``service_repair@`` for the AP/AR lead to check, and to the technician who filled the form out, "so
 they have a copy of all their answers and such, like a digest".
 
 **Two emails, one body.** The review list gets it as "ready for review": ERPNext
 Enhancements Settings → Visit Review Emails, seeded with ``service_repair@`` by
-``patches/seed_visit_review_emails.py`` (Nik asked for it to be a setting). An empty list
+``patches/seed_visit_review_emails.py`` (the operations manager asked for it to be a setting). An empty list
 sends the review copy to nobody. The technician gets the same answers as their copy. The technician is the record's
 ``technician`` field, which is the person filling the visit in (see the record controller):
 the Visit Wizard moves that field to whoever actually does the visit.

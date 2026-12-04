@@ -1,6 +1,6 @@
 """Certificate of Warranty (one year): the rules the template itself cannot hold.
 
-Nikolas, 2026-11-12: "I need this added to the Contract Builder", attaching Sapphire's
+The operations manager, 2026-11-12: "I need this added to the Contract Builder", attaching Sapphire's
 one-year Certificate of Warranty as a Word document. It is a Contract Template like the
 others (``template_key`` ``warranty``, ``templates/contracts/certificate_of_warranty.html``,
 series ``SF-WAR-YYYY-####``), with three differences this module names in one place:

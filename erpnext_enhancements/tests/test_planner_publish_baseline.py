@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """P3 of the Planner UX redesign: per-project schedule state, baseline, shared drafts and the
-"Notify crew?" answer (``docs/planner-ux-redesign.md`` §4.8; Nik's D5, D8 and D11, 2026-10-21).
+"Notify crew?" answer (``docs/planner-ux-redesign.md`` §4.8; Noah's D5, D8 and D11, 2026-10-21).
 
 What this pins, because each of them fails quietly:
 
@@ -312,7 +312,7 @@ class TestPublishProjectSchedule(_P3):
 		self.assertEqual(result["baselined"], 2)
 		self.assertIn("2 given a baseline", self.comments[0])
 		((out, publisher),) = self.notified  # the publish notice, once
-		self.assertEqual((set(out), publisher), ({"avery@example.com"}, "nik@example.com"))
+		self.assertEqual((set(out), publisher), ({"avery@example.com"}, "noah@example.com"))
 
 	def test_a_baseline_is_copied_once_and_republishing_keeps_it(self):
 		self.api.publish_project_schedule("PRJ-1")
@@ -560,12 +560,12 @@ class TestNotify(_P3):
 		((out, publisher),) = self.notified
 		self.assertEqual(set(out), {"avery@example.com"})
 		self.assertIn("moved from", out["avery@example.com"]["lines"][0]["text"])
-		self.assertEqual(publisher, "nik@example.com")
+		self.assertEqual(publisher, "noah@example.com")
 		self.assertEqual(self.flags_at_save, [True])  # no 48-hour alert on top
 		self.assertEqual(self.frappe.flags.planner_publishing, "outer")  # put back
 
 	def test_the_editor_on_the_crew_is_not_told(self):
-		h._task("TASK-2", crew=("RES-3",))  # Nik's own task
+		h._task("TASK-2", crew=("RES-3",))  # Noah's own task
 		result = self.api.save_task("TASK-2", BASE, start="2026-10-19", notify=1)
 		self.assertEqual(result["notified"], 0)
 
@@ -714,7 +714,7 @@ class TestFixtures(unittest.TestCase):
 		self.assertEqual((status["options"], status["default"]), ("Draft\nPublished", "Draft"))
 
 	def test_the_planner_schedule_section_is_hidden_on_the_project_form(self):
-		# Nik, 2026-10-22: "hide the planner schedule from the form view of Projects". The whole
+		# Noah, 2026-10-22: "hide the planner schedule from the form view of Projects". The whole
 		# section goes (status, published on, baseline set on) -- hiding the Section Break hides
 		# what it holds -- but the fields stay: the planner reads and writes them straight from the
 		# database, and a hidden field still takes its default on a new Project.

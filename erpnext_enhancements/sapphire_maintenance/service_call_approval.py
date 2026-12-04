@@ -3,7 +3,7 @@
 
 """The client's approval of a Service Call, by emailed or texted link (v1.778.0).
 
-Nikolas, 2026-11-03: a one-off client approves on a link that shows a plain-language summary,
+The operations manager, 2026-11-03: a one-off client approves on a link that shows a plain-language summary,
 the service type, the rate and short terms, with one **Approve** button and a typed name; the
 name, the time, the IP address and the browser are recorded. No drawn signature or initials.
 Approve moves the Service Call to Approved and its Opportunity to **Closed Won**; Decline marks

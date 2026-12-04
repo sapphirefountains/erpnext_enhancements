@@ -105,7 +105,7 @@ than set by anyone.
 
 The first of five planned PRs. The guided Rental page and fleet timeline follow; then the sales
 side (e-signed agreement, Stripe deposit and balance, hold expiry, public request form, customer
-portal); then crew logistics and inspections; then KPIs, AI tools and calendar feeds. Nik's design
+portal); then crew logistics and inspections; then KPIs, AI tools and calendar feeds. The operations manager's design
 calls, 2026-09-29: fountains are booked individually and accessories from pools; a quote places a
 **tentative hold** that becomes **firm** when the agreement is signed; the blocked window comes from
 the event schedule plus each fountain's own buffers.
@@ -201,7 +201,7 @@ else setup, else the event) as `?start=`, and shows only to those whose roles op
     stylesheet and no color; the legend's swatches carry the bars' own classes.
     `tests/test_s3_page_css.py` (`TestRentalPlanner`) holds it there.
   - Clicking a bar opens its record, and since v1.753.0 clicking a fountain's name opens its Asset
-    (a button, `.rp-asset`; Nik, 2026-10-27: a tap on anything a planner draws opens its record).
+    (a button, `.rp-asset`; the operations manager, 2026-10-27: a tap on anything a planner draws opens its record).
     Clicking an empty day on a fountain starts a new rental with that fountain and date filled in.
   - Pool rows show units out per day against what can be booked, shaded as they fill.
   - The feed is `rental_planner.get_timeline`, capped at 100 days.
@@ -253,7 +253,7 @@ applies on existing sites; read it with `get_cached_doc`).
   - Optional customer notice, `email_customer_on_hold`, off by default: it lists what is held and
     until when.
 - **The Events Agreement** is the existing Project Contract, `template_key = "rental"` (titled
-  "Rental Agreement" until v1.783.0, when Nikolas renamed it everywhere it is read: the Contract
+  "Rental Agreement" until v1.783.0, when the operations manager renamed it everywhere it is read: the Contract
   Template, the booking's buttons and field label, the public rentals page, the hold email. The
   key, the series `SF-RA-` and the `rental_agreement` fieldname stay).
   - **Create > Events Agreement** on a booking (`rental_sales.make_rental_agreement`) fills it from
@@ -269,7 +269,7 @@ applies on existing sites; read it with `get_cached_doc`).
     and sends its owner a Notification.
   - The signature stands.
   - An Expired hold is renewed on the way to Confirmed.
-- **Invoices are drafts** (Nik, 2026-09-29). Nothing posts until someone presses **Submit & Send**.
+- **Invoices are drafts** (the operations manager, 2026-09-29). Nothing posts until someone presses **Submit & Send**.
   - The **deposit** invoice, `deposit_percent` (50) of the rental total, is drafted when the booking
     becomes Confirmed.
   - The **balance** invoice is drafted by the daily sweep `balance_days_before_delivery` (14) days
@@ -335,7 +335,7 @@ applies on existing sites; read it with `get_cached_doc`).
   `Rental Settings.public_request_form` is ticked.
   - The public form becomes an Events **Lead**, with rental dates and ZIP, through the same triage as
     a website enquiry.
-  - It shows no availability (Nik's call).
+  - It shows no availability (the operations manager's call).
   - It is protected by Turnstile (the site's existing keys, with its own `rental-request` action), a
     honeypot, a per-IP rate limit and a field allowlist.
   - The marketing site is WordPress on another host, so it links here.
@@ -374,7 +374,7 @@ applies on existing sites; read it with `get_cached_doc`).
   - `prepare_release` is the HTTP door and always checks write permission. `draft_release` is
     in-process only: a whitelisted function must never take a `check_permission` argument, because
     JSON `false` would switch it off.
-- **Customer reminders** (`rental_reminders.py`, daily) are **each off until turned on** (Nik):
+- **Customer reminders** (`rental_reminders.py`, daily) are **each off until turned on** (the operations manager):
   - a week before delivery;
   - site details, 10 days out, only if blank;
   - the delivery time, the day before;

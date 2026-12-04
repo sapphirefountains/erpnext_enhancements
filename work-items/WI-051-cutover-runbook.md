@@ -1,7 +1,7 @@
 # WI-051: Cutover runbook, go/no-go checklist & day-1 support
 **Phase:** 1   **Type:** DATA   **Size:** M
 **Blocked by:** WI-022 (finance UAT) + gates: the 2026 posting waves (TASK-2026-01236), WI-003 locks, WI-044, WI-046, WI-047, WI-030, WI-035   **Blocks:** nothing (terminal)
-**Rewritten 2026-11-25** for Nikolas's cutover decisions of that day. The runbook is [`docs/migration/wi051-cutover-runbook.md`](../docs/migration/wi051-cutover-runbook.md). ERPNext Task: TASK-2026-00944.
+**Rewritten 2026-11-25** for the operations manager's cutover decisions of that day. The runbook is [`docs/migration/wi051-cutover-runbook.md`](../docs/migration/wi051-cutover-runbook.md). ERPNext Task: TASK-2026-00944.
 
 ## Why
 A single ordered runbook (who does what, in what order, with verifiable checks and a documented abort path) is the difference between a cutover and a scramble. QuickBooks must end read-only and disconnected (rule 4).
@@ -17,7 +17,7 @@ Process artifact; no software. Where the runbook verifies system state it uses n
 - **Tie-out (WI-035) by Jan 22:** the posted ledger at 2026-12-31 equals QuickBooks' December close; then `accounts_frozen_till_date` = 2026-12-31.
 - **Disconnect (WI-045) on Jan 29.**
 - **TEST** is restored from a prod backup by Dec 2 for the finance UAT (WI-022), with its QuickBooks sync, Plaid, Stripe, email and scheduler off before anyone uses it.
-- **The CEO approves bills and payments**, Nikolas backs up, the AP/AR lead prepares only (WI-044). Manual sales tax at go-live if the outside CPA's matrix misses Dec 15.
+- **The CEO approves bills and payments**, the operations manager backs up, the AP/AR lead prepares only (WI-044). Manual sales tax at go-live if the outside CPA's matrix misses Dec 15.
 - **Open:** clock-in (decision 5: WI-021 / WI-016 / QuickBooks Time timing); the 2026 stock postings QuickBooks never saw (a WI-035 call).
 
 ## Scope
@@ -36,7 +36,7 @@ Runbook sections, each line = owner + timestamp + verification:
 ## Acceptance criteria
 - Runbook document exists, versioned in the repo `docs/` tree, with every checklist line mapped to a machine check (SQL / report / settings value) and an owner, and the 2026-11-25 sequence encoded as gated steps.
 - Hold-or-move call recorded on Dec 11.
-- Go/no-go minutes recorded with an explicit GO decision and sign-offs (the CEO, the outside CPA, Nikolas).
+- Go/no-go minutes recorded with an explicit GO decision and sign-offs (the CEO, the outside CPA, the operations manager).
 - Day 1: first real Quotation, SO, SI, PO and PE each created on prod by their business owner (SQL existence checks, e.g. ``SELECT COUNT(*) FROM `tabSales Order` WHERE docstatus=1 AND transaction_date>='2027-01-01'`` ≥ 1 by Jan 8); a kiosk interval too if decision 5 puts the kiosk live on Jan 1.
 - Jan 4–14: unapplied Payment Entries for December invoices exist with party set and no invoice reference; after Wave 3, Payment Reconciliation clears them against the December invoices.
 - Two-week post-cutover review held; open issues < agreed threshold.

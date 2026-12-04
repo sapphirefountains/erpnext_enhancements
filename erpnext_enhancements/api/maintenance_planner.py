@@ -341,7 +341,7 @@ def get_planner(start, end, draft=0):
 	visits = [_visit_card(row, today, can_move_visits) for row in _records_between(start, end)]
 	unscheduled = [_visit_card(row, today, can_move_visits) for row in _unscheduled_drafts()]
 	_attach_crews(visits + unscheduled)
-	# v1.796.0 (Nik, 2026-11-04): a manager may move a visit onto a past day as a historical record,
+	# v1.796.0 (the operations manager, 2026-11-04): a manager may move a visit onto a past day as a historical record,
 	# done, in review, started or not (api/planner_history.move_done_visit).
 	from erpnext_enhancements.api import planner_history
 

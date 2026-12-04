@@ -1,6 +1,6 @@
 """Give the live Master Subcontractor Agreement and Statement of Work the maintenance agreement's treatment.
 
-Nik, 2026-10-13: "do the contract builder and building for all contract types, not just the ones
+The operations manager, 2026-10-13: "do the contract builder and building for all contract types, not just the ones
 we have so far. Style wise they should follow the same theme as the current Maintenance Services
 Agreement." So both subcontractor templates now carry:
 

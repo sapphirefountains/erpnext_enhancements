@@ -180,7 +180,7 @@ def tearDownModule():
 def _reset():
 	frappe.roles = ["Projects User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[], flags=types.SimpleNamespace())
 	frappe.flags = types.SimpleNamespace()
 	frappe.table = _FakeTable()
@@ -199,7 +199,7 @@ def _reset():
 	)
 
 
-def _row(user="nik@example.com", doctype="Project Planner"):
+def _row(user="noah@example.com", doctype="Project Planner"):
 	text = frappe.table.rows.get((user, doctype))
 	return json.loads(text) if text else None
 
@@ -388,12 +388,12 @@ class TestEndpoints(unittest.TestCase):
 		self.assertEqual(answer["saved"], "Field crew, Build only")
 		((sql, values),) = frappe.table.writes
 		self.assertIn("ON DUPLICATE KEY UPDATE", sql["mariadb"])
-		self.assertEqual(values[:2], ("nik@example.com", "Project Planner"))
+		self.assertEqual(values[:2], ("noah@example.com", "Project Planner"))
 		row = _row()
 		self.assertEqual(row["planner_views"]["views"][0]["data"], {"view": "crew", "group": "Field"})
 		self.assertEqual(row["planner_views"]["version"], prefs.STORE_VERSION)
 		# The cached copy frappe's sync would write back is dropped.
-		self.assertEqual(frappe.dropped, [("_user_settings", "Project Planner::nik@example.com")])
+		self.assertEqual(frappe.dropped, [("_user_settings", "Project Planner::noah@example.com")])
 		# Another person's views are another row.
 		frappe.session.user = "lena@example.com"
 		self.assertEqual(prefs.get_views("project")["views"], [])
@@ -418,16 +418,16 @@ class TestEndpoints(unittest.TestCase):
 		self.assertEqual(len(frappe.table.writes), 2)
 
 	def test_other_keys_of_the_row_are_kept(self):
-		frappe.table.rows[("nik@example.com", "Project Planner")] = json.dumps({"List": {"x": 1}})
+		frappe.table.rows[("noah@example.com", "Project Planner")] = json.dumps({"List": {"x": 1}})
 		prefs.save_view("project", "Mine", {"view": "week"})
 		row = _row()
 		self.assertEqual(row["List"], {"x": 1})
 		self.assertIn("planner_views", row)
 
 	def test_a_garbled_row_reads_as_empty(self):
-		frappe.table.rows[("nik@example.com", "Project Planner")] = "{not json"
+		frappe.table.rows[("noah@example.com", "Project Planner")] = "{not json"
 		self.assertEqual(prefs.get_views("project")["views"], [])
-		frappe.table.rows[("nik@example.com", "Project Planner")] = "[1]"
+		frappe.table.rows[("noah@example.com", "Project Planner")] = "[1]"
 		self.assertEqual(prefs.get_views("project")["views"], [])
 
 	def test_delete_removes_one_view_case_aside(self):
@@ -717,7 +717,7 @@ class TestPages(unittest.TestCase):
 			self.assertNotIn("setTimeout(() => this.p6c_arm", block)
 			# Taken before the quick looks and the card's own click see it.
 			self.assertIn('document.addEventListener("click", (e) => this.p6c_tap_click(e), true);', block)
-			# Off unless this device turned it on: a tap opens the record since v1.753.0 (Nik,
+			# Off unless this device turned it on: a tap opens the record since v1.753.0 (Noah,
 			# 2026-10-27), so a touch screen no longer starts in Tap to move.
 			self.assertNotIn('matchMedia("(pointer: coarse)")', block)
 			self.assertIn('"") === "1";', _obj_method(block, "p6c_tap_default"))
@@ -1398,7 +1398,7 @@ class TestUnderNode(unittest.TestCase):
 
 	def test_a_bare_route_is_replaced_by_the_saved_view_once(self):
 		pp = self.out["pp"]
-		# P8 (Nik, 2026-10-21): the Project Planner's tab is the DEVICE's (scripts/test_planner_today.js),
+		# P8 (Noah, 2026-10-21): the Project Planner's tab is the DEVICE's (scripts/test_planner_today.js),
 		# so an old row's saved view no longer replaces the bare route. Its filters and colors still do.
 		self.assertIs(pp["bare_taken"], False)
 		self.assertEqual(pp["bare_calls"], [])

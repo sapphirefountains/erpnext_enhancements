@@ -7,7 +7,7 @@ Two jobs, both idempotent, both safe to run late or twice:
 
 - :func:`purge_expired_capture_files` (daily). It deletes a request's screenshots and its
   capture-context file 180 days after the request closed, and keeps the request itself: its
-  text, decision and Task links. Nik decided this on 2026-09-23. The same run deletes
+  text, decision and Task links. The operations manager decided this on 2026-09-23. The same run deletes
   screenshots the panel uploaded for a report that was never filed.
 - :func:`match_capture_error_logs` (hourly). It links a failed request in a capture snapshot to
   the ``Error Log`` row the server wrote for it.

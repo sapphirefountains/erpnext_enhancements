@@ -333,7 +333,7 @@ of Payment, From Template, the bill fields, Reversal Of, Paid To or Received Fro
 and the write-off fields. Amended From and the two visible Periodic Accounting fields move the
 other way, from More Info to the first tab.
 
-This is on purpose. On 2026-12-03 Nik chose ERPNext's own layout over pinning Remark, Is Opening
+This is on purpose. On 2026-12-03 the operations manager chose ERPNext's own layout over pinning Remark, Is Opening
 or the others to the first tab. To pin one later, move it in
 `scripts/layout/specs/journal_entry.json` and re-run the generator.
 

@@ -114,8 +114,8 @@ async function main() {
 		const { vr } = makeDesk(["Maintenance Reviewer"]);
 		const events = [
 			{ kind: "submitted", at: "2026-11-03 08:00:00", by_name: NASTY, again: false },
-			{ kind: "sent_back", at: "2026-11-03 08:10:00", by_name: "Nik", note: `fix ${NASTY}` },
-			{ kind: "note", at: "2026-11-03 10:00:00", by_name: "Nik", note: NASTY },
+			{ kind: "sent_back", at: "2026-11-03 08:10:00", by_name: "Noah", note: `fix ${NASTY}` },
+			{ kind: "note", at: "2026-11-03 10:00:00", by_name: "Noah", note: NASTY },
 			{ kind: "chemicals", at: "2026-11-26 13:37:54", by_name: "Lena", text: NASTY },
 			{ kind: "client_signed", at: "2026-11-03 07:55:00", by_name: NASTY, method: "By email" },
 			{ kind: "sign_off_sent", at: "2026-11-19 16:05:00", by_name: "Kurt", status: NASTY },

@@ -4,7 +4,7 @@
 """The Project Planner's availability engine and its API.
 
 ``project_enhancements.crew_availability`` decides how many hours each person has free on each
-day, for both planners: Nik's rule (2026-10-08) is that the Maintenance Planner and the Project
+day, for both planners: Noah's rule (2026-10-08) is that the Maintenance Planner and the Project
 Planner must agree to the hour. So the arithmetic is pinned here case by case: work patterns with
 seasonal date ranges, holidays (never the weekly-off rows), approved time off (half a day is half
 the capacity), and how a task's hours land on its crew's days, including the task with no
@@ -130,7 +130,7 @@ def setUpModule():
 	frappe.whitelist = lambda *a, **k: (a[0] if a and callable(a[0]) else (lambda fn: fn))
 	frappe.throw = _throw
 	frappe.PermissionError = _PermissionError
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[])
 	frappe.parse_json = json.loads
 	frappe.get_traceback = lambda: "traceback"
@@ -158,7 +158,7 @@ def tearDownModule():
 def _reset():
 	frappe.roles = ["Projects User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
-	frappe.session.user = "nik@example.com"
+	frappe.session.user = "noah@example.com"
 	frappe.local.message_log = []
 	frappe.tables = {}
 	frappe.queries = []
@@ -663,7 +663,7 @@ class TestReadTasks(unittest.TestCase):
 		_reset()
 
 	def test_python_has_the_last_word_on_what_is_live_and_in_range(self):
-		# Phase 4 (Nik, 2026-10-09): customer jobs only, so a task with no project is out unless it
+		# Phase 4 (Noah, 2026-10-09): customer jobs only, so a task with no project is out unless it
 		# is a rental crew task. tests/test_planner_phase4.py pins the rule itself.
 		job = {"project_type": "Build", "planner_stream": 0}
 		frappe.sql_rows["FROM `tabTask` t"] = [
@@ -1581,7 +1581,7 @@ class TestGetPlanner(unittest.TestCase):
 	def test_tasks_trays_and_the_bookings_it_does_not_own(self):
 		avery = _person("RES-1", user="avery@example.com", employee="EMP-1")
 		frappe.sql_rows["INNER JOIN `tabProject` p"] = [_task("T-UNDATED", start=None, project_title="Vegas")]
-		frappe.sql_rows["FROM `tabProject` p"] = [{"name": "PRJ-1", "title": "Vegas", "pm": "Nik Bradshaw"}]
+		frappe.sql_rows["FROM `tabProject` p"] = [{"name": "PRJ-1", "title": "Vegas", "pm": "Noah Brandt"}]
 		frappe.tables["Task Required Credential"] = [{"parent": "T-SHORT", "credential_type": "Forklift"}]
 		with _Readers(
 			[avery],
@@ -1645,7 +1645,7 @@ class TestGetPlanner(unittest.TestCase):
 				{
 					"name": "PRJ-1",
 					"title": "Vegas",
-					"pm": "Nik Bradshaw",
+					"pm": "Noah Brandt",
 					"schedule": {"status": "Draft", "published_on": None, "baseline_set_on": None},
 				}
 			],
@@ -1776,7 +1776,7 @@ class TestDisplayRule(unittest.TestCase):
 		# The Project filter still lists a project whose open tasks are all hidden (a remembered project
 		# must not reset because of the rule).
 		self.assertEqual([p["name"] for p in hidden["projects"]], [p["name"] for p in whole["projects"]])
-		frappe.sql_rows["FROM `tabProject` p"] = [{"name": "PRJ-1", "title": "Vegas", "pm": "Nik Bradshaw"}]
+		frappe.sql_rows["FROM `tabProject` p"] = [{"name": "PRJ-1", "title": "Vegas", "pm": "Noah Brandt"}]
 		with _Readers([self.avery], tasks=[_task("T-ADMIN", start=MON)]):
 			only_admin = api.get_planner("2026-10-12", "2026-10-18")
 		self.assertEqual(only_admin["tasks"], [])
@@ -2099,7 +2099,7 @@ class TestGetRoute(unittest.TestCase):
 		# v1.753.0: a tap on the title opens the person's Employee; each stop says whether it may open.
 		self.assertEqual((got["employee"], got["open_as"]), ("EMP-1", "Employee"))
 		self.assertEqual([(s["ref"], s["open"], s["projected"]) for s in got["stops"]], [("SMR-1", True, False), ("T-X", True, False), ("T-O", True, False)])
-		# Shown in miles (Nik, 2026-10-09); measured in km underneath, so both travel together.
+		# Shown in miles (Noah, 2026-10-09); measured in km underneath, so both travel together.
 		self.assertAlmostEqual(got["miles"], round(got["km"] / api.KM_PER_MILE, 1))
 		self.assertTrue(all(("miles" in s) for s in got["stops"]))
 		self.assertEqual(api.fmt_miles(6.44), "4")

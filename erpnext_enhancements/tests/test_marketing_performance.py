@@ -680,7 +680,7 @@ class TestSocialPageStats(unittest.TestCase):
 
 
 class TestKeepingTheHistory(unittest.TestCase):
-	"""Nik, 2026-10-29: "let's make sure we are keeping a history". Every metric table is kept forever,
+	"""Noah, 2026-10-29: "let's make sure we are keeping a history". Every metric table is kept forever,
 	each source is read back as far as its API allows, and what a source will not give back later is
 	snapshotted nightly."""
 

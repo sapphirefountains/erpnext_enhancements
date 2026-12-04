@@ -11,7 +11,7 @@ first one (2hkckpg374, Myers) on 2026-10-12 she asked for:
   feature's Serial No has a proper ``item_name`` ("Hardware Apartments - East Courtyard
   Fountain"); the report prints the part after the site ("East Courtyard Fountain"), since the
   site is already in the header, and the header lists the fountains a site visit covers;
-* **the contract year**: "Sanctuary water fall Maintenance contract 25-26". Nik chose the
+* **the contract year**: "Sanctuary water fall Maintenance contract 25-26". The operations manager chose the
   calendar year of the visit, so the line reads "Myers Mortuary Maintenance Contract ·
   2026" (contract start dates in ERPNext are the day each contract was entered);
 * **a graph of the water**: each reading over the site's recent approved visits and this one,

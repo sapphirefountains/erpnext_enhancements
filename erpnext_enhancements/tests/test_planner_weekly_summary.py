@@ -3,7 +3,7 @@
 
 """P9 of the Planner UX redesign: the weekly summary, its printout, its Monday email and the Settings
 that switch it on (``project_enhancements/planner_weekly_summary.py``; ``docs/planner-ux-redesign.md``
-§4.7, and Nik's D16: "Print + optional email ... behind a Settings switch, OFF until Nik turns it on").
+§4.7, and Noah's D16: "Print + optional email ... behind a Settings switch, OFF until Noah turns it on").
 
 What this pins, and what would fail quietly otherwise:
 
@@ -216,8 +216,8 @@ class TestFoldDateChanges(unittest.TestCase):
 
 class TestRecipients(unittest.TestCase):
 	def test_split_on_commas_semicolons_and_lines_distinct_and_in_order(self):
-		good, bad = settings_mod.parse_recipients("jared@x.com, Lena@x.com;nik@x.com\nJARED@x.com\r\n  \n")
-		self.assertEqual(good, ["jared@x.com", "Lena@x.com", "nik@x.com"])
+		good, bad = settings_mod.parse_recipients("jared@x.com, Lena@x.com;noah@x.com\nJARED@x.com\r\n  \n")
+		self.assertEqual(good, ["jared@x.com", "Lena@x.com", "noah@x.com"])
 		self.assertEqual(bad, [])
 
 	def test_what_is_not_an_address_is_named(self):
@@ -472,7 +472,7 @@ class TestPlaces(unittest.TestCase):
 			"resources": [
 				{"name": "RES-1", "label": "Avery"},
 				{"name": "RES-2", "label": "Lena"},
-				{"name": "RES-3", "label": "Nik"},
+				{"name": "RES-3", "label": "Noah"},
 			],
 			"days": self.cells,
 		}
@@ -495,7 +495,7 @@ class TestPlaces(unittest.TestCase):
 		)
 		# Someone whose only bookings were Draft schedules' (listed, unlisted, or with no state) is free
 		# this week, as far as the page says.
-		self.assertEqual(free, ["Nik"])
+		self.assertEqual(free, ["Noah"])
 
 	def test_no_draft_projects_name_or_task_label_reaches_the_page(self):
 		booked, _free = ws._places(D(2026, 10, 25), D(2026, 10, 31))
@@ -1029,11 +1029,11 @@ class TestTheMondayJob(unittest.TestCase):
 
 	def test_a_preview_goes_to_the_caller_alone_and_claims_nothing(self):
 		self.settings(0, "jared@x.com")
-		answer = ws.send_preview("nik@example.com")
+		answer = ws.send_preview("noah@example.com")
 		self.assertTrue(answer["sent"])
 		self.assertEqual(answer["reason"], "")
 		self.assertEqual(len(h.frappe.sent), 1)
-		self.assertEqual(h.frappe.sent[0]["recipients"], ["nik@example.com"])
+		self.assertEqual(h.frappe.sent[0]["recipients"], ["noah@example.com"])
 		self.assertTrue(h.frappe.sent[0]["subject"].startswith("Preview: "))
 		self.assertEqual(h.frappe.tables["Planner Digest Log"], [])
 
@@ -1060,7 +1060,7 @@ class TestTheMondayJob(unittest.TestCase):
 		original = h.frappe.sendmail
 		h.frappe.sendmail = mock.MagicMock(side_effect=RuntimeError("smtp down"))
 		try:
-			answer = ws.send_preview("nik@example.com")
+			answer = ws.send_preview("noah@example.com")
 		finally:
 			h.frappe.sendmail = original
 		self.assertEqual((answer["sent"], answer["reason"]), (False, "failed"))
@@ -1068,13 +1068,13 @@ class TestTheMondayJob(unittest.TestCase):
 		self.assertNotIn("smtp", answer["message"])
 		self.assertEqual(len(h.frappe.errors), 1)
 		self.build.side_effect = RuntimeError("engine fell over")
-		answer = ws.send_preview("nik@example.com")
+		answer = ws.send_preview("noah@example.com")
 		self.assertEqual((answer["sent"], answer["reason"]), (False, "failed"))
 		self.assertEqual(len(h.frappe.errors), 2)
 
 	def test_a_start_that_is_not_a_day_is_a_clear_error_before_anything_else(self):
 		with self.assertRaises(h._Throw) as caught:
-			ws.send_preview("nik@example.com", "garbage")
+			ws.send_preview("noah@example.com", "garbage")
 		self.assertNotIn("garbage", str(caught.exception))
 		self.assertEqual((self.build.call_count, h.frappe.sent), (0, []))
 

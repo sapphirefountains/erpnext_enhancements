@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * A tap on a planner item opens its record (Nik, 2026-10-27: "tapping the task should take you to the
+ * A tap on a planner item opens its record (Noah, 2026-10-27: "tapping the task should take you to the
  * task, tapping the project should take you to the project, and so on"), run under node against the REAL
  * kit modules (planner_kit/records.js, panel.js, peeks.js) and the REAL Project and Maintenance Planner
  * page scripts.
@@ -512,7 +512,7 @@ function loadPage(file, cls) {
 		pages: new Proxy({}, { get: (t, k) => (t[k] = t[k] || {}) }),
 		boot: { sysdefaults: { first_day_of_the_week: "Sunday" } },
 		datetime: { get_today: () => "2026-10-27" },
-		session: { user: "nik@example.com" },
+		session: { user: "noah@example.com" },
 		route_flags: {},
 		utils: {
 			escape_html: (v) =>

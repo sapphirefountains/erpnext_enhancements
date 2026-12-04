@@ -178,7 +178,7 @@ server's /app `reconciliation_url`, which is a full page load on v16. Behaviour 
 
 ## The Stock Scan page
 
-What Nik asked for, 2026-09-23: a QR code on every location that holds inventory; scan it,
+What the operations manager asked for, 2026-09-23: a QR code on every location that holds inventory; scan it,
 see the items there, press − or +, save, scan the next one. A technician takes what a job
 needs; a receiver adds what arrived. `/stock-scan` is that page, `/warehouse-labels` prints
 the codes, and `api/stock_scan.py` is every endpoint either of them calls.
@@ -416,7 +416,7 @@ reads.
 
 ### Bought on a store run (v1.536.0)
 
-Nik approved option B of the inventory plan on 2026-09-24: *scan the bin, press +, choose the
+The operations manager approved option B of the inventory plan on 2026-09-24: *scan the bin, press +, choose the
 store, enter the price and quantity, photograph the receipt, and pick a reason; save a Purchase
 Receipt with no PO, flagged for review.* POL-0602 §4.7 defines a store run (any purchase at a walk-in
 counter not placed on a PO in advance, allowed only when a job would otherwise stop or for safety)
@@ -544,7 +544,7 @@ recorded the day after it was bought.
 2720): the picker shows the newer usable one and the KPI counts them as one store
 (`stock_scan_rules.store_key`); merging the records is Purchasing's call. When the person recording
 the first purchase of an Item with no Standard Buying price can write Item Price (the Purchase
-Master Manager role: an office contractor, the CEO, the AP/AR lead, the electrical designer, the junior designer, Nikolas, the purchasing agent, Triton), ERPNext inserts a
+Master Manager role: an office contractor, the CEO, the AP/AR lead, the electrical designer, the junior designer, the operations manager, the purchasing agent, Triton), ERPNext inserts a
 Standard Buying price at the store's retail rate (`auto_insert_price_list_rate_if_missing` is on),
 and Standard Buying is company-wide, so it pre-fills every later PO line for that item from any
 supplier. Submitting a receipt also updates the Item's `last_purchase_rate`.
@@ -654,7 +654,7 @@ list without adding a history entry. The list's rows say why an empty item still
 ### Job sites (v1.801.0)
 
 Material that leaves the shop for a Build job and waits at the site is **moved, not issued**: a
-Material Transfer from the shop bin into that job's own leaf Warehouse. Nik's decision of
+Material Transfer from the shop bin into that job's own leaf Warehouse. The operations manager's decision of
 2026-11-11, one warehouse per project rather than one generic "Job Site", for two measured reasons:
 
 - ERPNext keeps on-hand by item and warehouse (`tabBin`) and has no project there. One shared
@@ -913,7 +913,7 @@ not deleted and not rewritten (the next paragraph has the rest): the listing
 when its stock is moved off the shelf with *Make … this item's bin* ticked, the same release a
 move out of any bin does.
 
-**Items that do not maintain stock no longer name it** (Nikolas, 2026-11-12: "Blank the 705"). The
+**Items that do not maintain stock no longer name it** (the operations manager, 2026-11-12: "Blank the 705"). The
 patch's sixth step blanks `default_warehouse` on each Item Default row that names the shelf where
 the item has Maintain Stock off, a disabled item included. The rule is read when the step runs, so
 an item switched to Maintain Stock before the deploy keeps its row, and no count is expected. Only
@@ -1098,7 +1098,7 @@ grouped under its parent, with how many items are on hand and assigned there, an
 closes an open one on Back). `?warehouse=<name>` is read from `frappe.route_options` and opens that
 bin in place of the picker; `?q=` fills the filter.
 
-**Filters and views (v1.812.0).** Nik, 2026-11-12: "having more filters and different views
+**Filters and views (v1.812.0).** The operations manager, 2026-11-12: "having more filters and different views
 would be good. So for example I want to be able to see by Project which items are at the Job
 Site."
 
@@ -1205,7 +1205,7 @@ and made the Move button look dead until v1.728.0).
 
 ### Reorder levels on both audit screens (v1.725.0; hidden until switched on, v1.728.0)
 
-Nik, 2026-10-22: the reorder amount "adjusted easily without leaving the screen". The Bin Manager's
+The operations manager, 2026-10-22: the reorder amount "adjusted easily without leaving the screen". The Bin Manager's
 **Reorder** column and the Inventory Scanner Audit's item card show an item's reorder rule and edit it
 in place: **Reorder at** (`Item Reorder.warehouse_reorder_level`, the trigger) and **Buy**
 (`warehouse_reorder_qty`, how many). ERPNext keeps one rule per warehouse in the Item's
@@ -1221,7 +1221,7 @@ rule each, 83 on `Inventory Room - SF`, 33 on a bin).
   audit screens link to the board for the roles that may open it. A bad rule still sends a buyer after
   stock nobody wanted.
 * **What a rule may be.** A rule needs **both** numbers; **Buy must be above 0, Reorder at may be 0**
-  (Nik, 2026-10-22: running out of all stock is a normal place to reorder; a rule is below its point when
+  (the operations manager, 2026-10-22: running out of all stock is a normal place to reorder; a rule is below its point when
   projected stock is at or below the level, so 0 lists the item when it runs out, and open requests and
   orders count, so it is not offered twice). A rule counts as a rule by existing, level 0 included: the
   KPI "stocked items" and the Stock Scan reason read it that way (v1.732.0). A blank box is not a
@@ -1243,7 +1243,7 @@ rule each, 83 on `Inventory Room - SF`, 33 on a bin).
 
 ### The Reorder Board (v1.730.0)
 
-ER-2026-1323810, the purchasing agent, approved by Nik 2026-10-22: instead of ERPNext raising a Material
+ER-2026-1323810, the purchasing agent, approved by the operations manager 2026-10-22: instead of ERPNext raising a Material
 Request on its own whenever an item reaches its reorder point, tell the buyers, list what is below,
 and let them choose what to request; then follow each request to the receipt. Tasks
 TASK-2026-02922 to -02926.
@@ -1390,7 +1390,7 @@ page asks, and sends the same save with `rate` (`stock_scan._receipt_cost`).
   per stock unit, then the default buying price list (valid today, converted to the stock unit); its source is
   named. Only from sources the caller may read, and never a document they cannot open. Never `standard_rate`
   (a selling price).
-* **The price**: positive, at most 100,000 per stock unit (`stock_scan_rules.MAX_UNIT_COST`, Nik 2026-10-22)
+* **The price**: positive, at most 100,000 per stock unit (`stock_scan_rules.MAX_UNIT_COST`, the operations manager 2026-10-22)
   and quantity times price at most 25,000 per add or count (`MAX_ADD_VALUE`; above it the stock is received on
   its purchase order or posted by a stock manager in the Desk), for this one posting. The Item and the price lists are not written; "Allow Zero Valuation Rate" is never
   set. Written to the Stock Entry's remarks and the log row's `rate`; an add without a purchase order stays
@@ -1549,7 +1549,7 @@ Count Session form.
 
 ## The Warehouse Map (v1.818.0)
 
-Nik, 2026-11-12: "we need a map for the location bins and a way to edit and create the map for
+The operations manager, 2026-11-12: "we need a map for the location bins and a way to edit and create the map for
 our warehouse locations at our office. I'll provide the floor plan layout and you help me create
 the map from that." `/desk/warehouse-map`, drawn with the Bin Manager's tabs so it reads as one
 more of its views (the Bin Manager has a **Map** tab that opens it).
@@ -1559,7 +1559,7 @@ hand.** A box stands for a Warehouse: a bay, a row of alcoves, a room. Tapping a
 **front view**, the shelves and bins a person sees standing in front of it, built from the
 Warehouse tree (`warehouse_map_rules.levels`). So a person places about thirty boxes and the map
 shows more than two hundred bins, and a bin made in ERPNext later appears inside its bay with
-nobody touching the map. The decisions that shaped it (Nik's answers the same day):
+nobody touching the map. The decisions that shaped it (the operations manager's answers the same day):
 
 | Asked | Decided |
 |---|---|
@@ -1568,7 +1568,7 @@ nobody touching the map. The decisions that shaped it (Nik's answers the same da
 | Who edits | A new role, **Warehouse Map Editor** (and System Manager). Everyone with a Stock Scan role looks |
 | Where it opens | The Bin Manager's Map tab, a bin's *Show on map*, the Item and Warehouse forms, the Where Is This Item and Location Contents reports, Stock Scan on the phone, and a printed sheet |
 | The floor plan file | On the site only. It is a real building's layout and this repository is public |
-| Creating bins from the map | Nik: "Editor can also create bins". Built in v1.820.0 (slice 2): see *Making a bay, a shelf or a bin* |
+| Creating bins from the map | The operations manager: "Editor can also create bins". Built in v1.820.0 (slice 2): see *Making a bay, a shelf or a bin* |
 
 ### Routes
 
@@ -1703,7 +1703,7 @@ shelves or bins in the same step (up to 30).
 
 | Asked (the manager's defaults, 2026-11-16) | Built |
 |---|---|
-| Who may make one | Whoever may edit the map (the Warehouse Map Editor role, or System Manager), **without** create on Warehouse, which on production only Item Manager has. That is what Nik's pick means. The endpoint also asks read on the place it is made inside |
+| Who may make one | Whoever may edit the map (the Warehouse Map Editor role, or System Manager), **without** create on Warehouse, which on production only Item Manager has. That is what the operations manager's pick means. The endpoint also asks read on the place it is made inside |
 | How | `api.warehouse_map.create_location` inserts through the Warehouse document, `frappe.get_doc({...}).insert(ignore_permissions=True)`: the permission is the only thing skipped. ERPNext's `Warehouse.validate` (the parent is a group of the same company; the stock account resolves), its nested-set update, every `doc_event` of this app and every Link check run. No raw SQL, no background job (a deploy empties the queue), nothing on migrate |
 | What it may do | Make, only. Nothing renames, moves, disables or deletes a warehouse. A place made by mistake is deleted in the Desk (Warehouse list, the place, Delete) by an **Item Manager**, which ERPNext allows while nothing has ever been kept there |
 | The name | Follows the places already there (`warehouse_map_rules.suggest_name`): the stem most of them share and **the highest number plus one**, never the last name in text order (`Bin C2-3-17` after sixteen bins). A note in brackets is not part of the number. With nothing there yet, the kind and the parent's code: `Shelf A3-1` in `Bay A3`, `Bin A3-1-1` on `Shelf A3-1`. Where the places have no number to follow (`Alcove 1 Left`), the dialog says so and the person types it. The person can change any suggestion |
@@ -1721,7 +1721,7 @@ one above it).
 
 ### Free space, and the walk for a count (v1.821.0, slice 3)
 
-Nik's purposes for these, 2026-11-12: "plan where stock goes" and "walk a count or train".
+The operations manager's purposes for these, 2026-11-12: "plan where stock goes" and "walk a count or train".
 
 **Free space is a view of the map, not a page.** *Stock* and *Free space* sit beside the floors;
 each is its own address (`?view=free`), so Back returns to the other.
@@ -1913,7 +1913,7 @@ ledger lines, so everyone else's movements were hard to find.
 
 ## Inventory reports (v1.805.0)
 
-Nik, 2026-11-12: "We need to create reports for Inventory, where a user can query what's at each
+The operations manager, 2026-11-12: "We need to create reports for Inventory, where a user can query what's at each
 location and see what items should be in there ... I want to keep a historical record of each
 projects items and what was ordered for them. I want to be able to view what's at the Job Site,
 and have it be useful so it filters by project as well." Four Script Reports, every filter
@@ -2026,7 +2026,7 @@ enter stock and so are never here.
 
 ### The Project Shelf, before and after it is set up
 
-One shared shelf (Nik, 2026-11-12), named in `Inventory Scanner Settings.project_shelf_warehouse`,
+One shared shelf (the operations manager, 2026-11-12), named in `Inventory Scanner Settings.project_shelf_warehouse`,
 a field added by a separate change. `inventory_report_data.project_shelf` reads it from the
 settings document with `.get`, so before the field exists (or while it is blank, or names a group
 or a disabled warehouse) the answer is `None`. Then nothing is the Project Shelf, the warehouse
@@ -2103,7 +2103,7 @@ sent back is *Return Requested*: those goods are still here.
 
 ## Supplier Returns (v1.807.0)
 
-Nik, 2026-11-12: "a return process that is simple and tracked", using ERPNext's own pieces where
+The operations manager, 2026-11-12: "a return process that is simple and tracked", using ERPNext's own pieces where
 they exist. The whole process, each accounting case, the rehearsal steps and the open questions
 are in [`docs/supplier-returns.md`](../../docs/supplier-returns.md). In short:
 
@@ -2212,7 +2212,7 @@ legitimate edits to records that were already there.
 
 ### What refuses a save (v1.532.0)
 
-Nik decided on 2026-09-24 (TASK-2026-02238; POL-0602 v1.0, effective 2026-10-01) that the
+The operations manager decided on 2026-09-24 (TASK-2026-02238; POL-0602 v1.0, effective 2026-10-01) that the
 app's first `Item` doc_event, `item_naming_guard.validate_new_item` on `validate`, refuses
 saving a **new** Item for exactly two findings, both from `item_naming_rules.blocking_findings`:
 
@@ -2350,7 +2350,7 @@ trailing space is still a character. Use `BINARY` if you must write it in SQL.
 
 ## Maintain Stock for every physical item (v1.809.0)
 
-Nik's decisions of 2026-11-12, so that stock shows what is at each location and what belongs to
+The operations manager's decisions of 2026-11-12, so that stock shows what is at each location and what belongs to
 each project. On that day 1,102 of 1,586 enabled items kept no stock, so most purchase receipts
 added nothing to it.
 
@@ -2380,7 +2380,7 @@ why:
 | Outcome | Which items |
 |---|---|
 | Will switch | A physical item by its name and group, and every safety check of the single switch passes |
-| Stays non-stock | A fixed asset; a name ending in `(deleted)` (an old QuickBooks line); an item this app keeps non-stock on purpose; a placeholder, a copy, or an item with no name of its own; the Service item group; the Office item group (Nik's decision of 2026-11-12; `CONSUMABLE_GROUPS`); a code starting `SRV-`; a name starting with a value stream and a dash (`BUILD - ...`, `Rent - ...`); a whole word such as labor, fee, rent, travel, mileage, freight, delivery, deposit, consulting, service, tax, expense, installation, permit, warranty, discount; a line in All Item Groups with no `PDT-` product code |
+| Stays non-stock | A fixed asset; a name ending in `(deleted)` (an old QuickBooks line); an item this app keeps non-stock on purpose; a placeholder, a copy, or an item with no name of its own; the Service item group; the Office item group (the operations manager's decision of 2026-11-12; `CONSUMABLE_GROUPS`); a code starting `SRV-`; a name starting with a value stream and a dash (`BUILD - ...`, `Rent - ...`); a whole word such as labor, fee, rent, travel, mileage, freight, delivery, deposit, consulting, service, tax, expense, installation, permit, warranty, discount; a line in All Item Groups with no `PDT-` product code |
 | Can't switch yet | A physical item one check refuses, with that check's words |
 
 The rule is a guess from the name, and the page says so: any line can be changed with *Your
@@ -2445,7 +2445,7 @@ in the 180 days before 2026-11-12 had a rate of 0.
   | Cannot edit the order | No | No | The line is left unreceived; the rest is received; purchasing gets a ToDo |
   | Raised the Material Request the order fills | No (*Update Items* would refuse them: separation of duties) | No | The same, and they are told why in their own words |
 
-  "No charge only for a person who may price, and with a reason" is **Nik's decision of
+  "No charge only for a person who may price, and with a reason" is **the operations manager's decision of
   2026-11-12**. The two constants that hold it are `NO_CHARGE_NEEDS_ORDER_WRITE` and
   `NO_CHARGE_NEEDS_REASON` in `receipt_price_rules.py`.
 * **The same two questions are asked at the submit, on the server, however the document was

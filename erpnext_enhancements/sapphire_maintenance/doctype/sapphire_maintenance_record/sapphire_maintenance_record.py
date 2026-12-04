@@ -82,7 +82,7 @@ CLIENT_SIGNATURE = re.compile(r"data:image/(?:png|jpeg|webp|gif);base64,[A-Za-z0
 
 #: The first visit day the technician's signature is required for (v1.614.0). Signatures came
 #: in with v1.610.0 on 2026-10-13, and a visit done before that day was done before anyone could
-#: sign it: those still waiting to go for review (Nik: "exemption is fine") go without one. The
+#: sign it: those still waiting to go for review (the operations manager: "exemption is fine") go without one. The
 #: visit must also have been *made* before that day (``creation``): ``visit_date`` is editable, and
 #: a visit made since and backdated is not one done before signatures existed. A
 #: visit with **no** ``visit_date`` is not exempt. It is a blank scheduler draft, which the move
@@ -116,7 +116,7 @@ class SapphireMaintenanceRecord(Document):
 
 		The AP/AR lead, reviewing the first customer report on 2026-10-12: the report number (a random
 		ID such as ``2hkckpg374``) meant nothing; could it be the PRJ number? A project has
-		many visits, so the project and the year lead and the visit's number follows (Nik:
+		many visits, so the project and the year lead and the visit's number follows (the operations manager:
 		"add the year"). The year is the visit's own, its date or else the scheduled date, so
 		a visit drafted in December for January counts in January. It is fixed at insert: a
 		visit drafted for 2 January and done on 31 December keeps its 2027 name while the
@@ -128,7 +128,7 @@ class SapphireMaintenanceRecord(Document):
 		name could not lead a naming series (:data:`PROJECT_IN_NAME`).
 
 		Visits named before v1.597.0 were at first left with their random names, because
-		review emails and links name them. Nik, 2026-10-13, still seeing ``4lvpg04h6h`` a day
+		review emails and links name them. The operations manager, 2026-10-13, still seeing ``4lvpg04h6h`` a day
 		later (no visit had been created since, so every visit on screen was an old one), had
 		them renamed: ``patches/rename_hash_named_visits.py`` numbers them into this scheme in
 		the order they were done, keeps the old name in ``legacy_name``, and moves this series
@@ -173,7 +173,7 @@ class SapphireMaintenanceRecord(Document):
 	def _check_signatures(self):
 		"""Accept only a drawn signature, and stamp who signed for the technician and when.
 
-		Nik, 2026-10-13: "we need the technicians to sign the maintenance visits once they
+		The operations manager, 2026-10-13: "we need the technicians to sign the maintenance visits once they
 		complete it so the printed form has that." The technician signs on the wizard's
 		Wrap-up (or in the form's field) and the report prints the signature with the signer's
 		name and the time. The stamp is whoever's session saved the new signature, not the

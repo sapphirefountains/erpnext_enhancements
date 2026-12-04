@@ -1,10 +1,10 @@
 # 0017. Company knowledge lives in a native Knowledge Base module
 
 - **Status:** Accepted (2026-09-25)
-- **Date:** 2026-09-24 (proposed); accepted 2026-09-25, when Nik decided "we do our own"
+- **Date:** 2026-09-24 (proposed); accepted 2026-09-25, when the operations manager decided "we do our own"
 - **Work item:** [WI-080](../../work-items/WI-080-company-knowledge-base.md)
 
-> **On acceptance (2026-09-25).** Nik chose the native build, so Frappe Wiki is dropped rather than
+> **On acceptance (2026-09-25).** The operations manager chose the native build, so Frappe Wiki is dropped rather than
 > held as a fallback, and the purchasing agent's Phase 0 editor test no longer decides between the two: it decides
 > only whether the Markdown import (WI-080 PR 4a) is built. The fourth KB Approver is the AP/AR lead,
 > approved by the CEO; because the AP/AR lead holds a Role Profile, the role arrives through a one-role
@@ -25,7 +25,7 @@
 > - **Triton** is offered the three read tools, not the drafting tool.
 > - **Published articles are also mirrored as Markdown into the company's private knowledge repo** (WI-080 Slice 6), pulled by that repo from a read-only endpoint every 6 hours. **ERPNext holds no GitHub credential.**
 
-> **Amendment (2026-09-29, numbering by kind).** Nik: "Also I feel like KB-#### is too limiting"; he chose
+> **Amendment (2026-09-29, numbering by kind).** The operations manager: "Also I feel like KB-#### is too limiting"; he chose
 > "SOP-06-0001 by kind".
 > - **The format** is `<PREFIX>-<DD>-<NNNN>`: the kind's prefix (`POL` Policy, `PRO` Process, `SOP` SOP), the
 >   two-digit department block (`00` to `09`), and a zero-padded sequence from `0001`. The number says what
@@ -52,7 +52,7 @@
 >
 > §1 and §3 are edited in place for the format; §6's "cite KB numbers" now means article numbers.
 
-> **Amendment (2026-11-25, a reference library beside the articles).** Nik asked for "the ability to
+> **Amendment (2026-11-25, a reference library beside the articles).** The operations manager asked for "the ability to
 > submit links for the AI to fetch and save the articles information to ERPNext, as well as uploading
 > documents and files for analysis and reference", and, asked whether the AI may answer from that
 > material, chose "Answer, labeled".
@@ -75,7 +75,7 @@
 
 ## Context
 
-**The goal is continuity.** Nik holds most of how Sapphire runs in his head, and he is the only engineer. The purchasing agent, who is also the inventory clerk, is to become his backup. The purchasing agent is not an engineer, and the CEO approves. The knowledge base therefore has to be something:
+**The goal is continuity.** The operations manager holds most of how Sapphire runs in his head, and he is the only engineer. The purchasing agent, who is also the inventory clerk, is to become his backup. The purchasing agent is not an engineer, and the CEO approves. The knowledge base therefore has to be something:
 - a non-engineer can write;
 - a second person approves;
 - every staff member can read on a phone;
@@ -89,14 +89,14 @@ The constraints that shaped the decision, measured 2026-09-24 (prod read-only, F
 |---|---|
 | **AI reach: FAC** | Claude (web, desktop, mobile), Claude Code and Triton chat reach ERPNext only through the FAC MCP server, as the signed-in user. Knowledge an agent must use has to be a **tool**. FAC Skills are served only as MCP resources; all 31 have `use_count` 0. claude.ai drops MCP server instructions, so trust wording has to live in tool descriptions |
 | **AI reach: Gemini** | Gemini in Workspace **cannot call a custom MCP server** from a work account. Google documents custom apps as personal-account-only. It reads Drive natively |
-| **AI reach: Triton agents** | Deployed agents use a frozen tool snapshot, now at 1.520.1 while prod runs 1.534.1. A new tool reaches them only after Nik regenerates it and runs `deploy_agents` (~50 min). Triton chat picks up `search*`/`fetch*` tools within its 1-hour cache, with no code (`tool_packs.py:113-116`) |
+| **AI reach: Triton agents** | Deployed agents use a frozen tool snapshot, now at 1.520.1 while prod runs 1.534.1. A new tool reaches them only after the operations manager regenerates it and runs `deploy_agents` (~50 min). Triton chat picks up `search*`/`fetch*` tools within its 1-hour cache, with no code (`tool_packs.py:113-116`) |
 | **Search** | Prod `__global_search` has `ft_min_word_len=4`, so "PO", "QBO" and "SOP" are never indexed. FAC's own `search`/`fetch` ride on it |
-| **Gate** | AI writes become AI Pending Action cards (ADR 0006, 0014, 0016), and **Nik batch-approves every pending card.** So no control may depend on a person rejecting a card |
-| **Who can grant roles** | 19 enabled System Users, one human System Manager (Nik). No one holds User Manager |
+| **Gate** | AI writes become AI Pending Action cards (ADR 0006, 0014, 0016), and **the operations manager batch-approves every pending card.** So no control may depend on a person rejecting a card |
+| **Who can grant roles** | 19 enabled System Users, one human System Manager (the operations manager). No one holds User Manager |
 
 **Options considered:**
 
-- **Drive-canonical** (Google Docs in a shared drive, plus two FAC tools over a mirror). This was the first recommendation: Gemini reads it natively, and the purchasing agent already drafts in Docs. It lost when Nik chose ERPNext as home. Drive enforces no second approver, and Claude and Triton would read a mirror of it anyway.
+- **Drive-canonical** (Google Docs in a shared drive, plus two FAC tools over a mirror). This was the first recommendation: Gemini reads it natively, and the purchasing agent already drafts in Docs. It lost when the operations manager chose ERPNext as home. Drive enforces no second approver, and Claude and Triton would read a mirror of it anyway.
 - **Frappe Wiki v3** (v3.2.1). It has the best in-ERPNext editor and a page tree. Against that:
   - five unsafe defaults: a roleless space is portal-readable, uploads are public, Wiki User gives portal users Desk access, routes can shadow site pages, and a frontend build runs on every deploy;
   - self-merge, and Desk/API edits that skip review;
@@ -180,7 +180,7 @@ A version is published only by `approve_and_publish`. The server refuses unless 
 
 - **What gets written:** each published article is exported as a Google Doc into a dedicated "Sapphire Knowledge Base" shared drive. A dedicated service account writes it.
 - **Healing:** a nightly reconcile keyed on the content hash heals what the deploy's FLUSHDB kills, and a watchdog emails when it stalls.
-- **Direction:** ERPNext → Drive only. Edits happen in ERPNext, and only the CEO and Nik may change the drive's sharing.
+- **Direction:** ERPNext → Drive only. Edits happen in ERPNext, and only the CEO and the operations manager may change the drive's sharing.
 
 ### 5. Restricted material stays out of ERPNext
 
@@ -213,11 +213,11 @@ The rules that hold at every tier:
 - **The tool contract survives a change of backend.** If Sapphire later moves to the Wiki, the names and fields stay.
 
 **Negative**
-- **The purchasing agent writes in Quill, not TipTap.** There is no slash menu, callouts or autosave. This is the Wiki's real advantage. Nik accepted it on 2026-09-25; the purchasing agent's Phase 0 test now decides only whether the Markdown import is built.
+- **The purchasing agent writes in Quill, not TipTap.** There is no slash menu, callouts or autosave. This is the Wiki's real advantage. The operations manager accepted it on 2026-09-25; the purchasing agent's Phase 0 test now decides only whether the Markdown import is built.
 - **More code for one engineer to own.** v1 is 8.5–11 engineer-days of build, 12.5–17.5 with the fix tail this repo sees on live features. The Drive copy adds 4–4.5. The repo's history suggests a ~50% chance that one of the first deploys breaks.
 - **The riskiest behavior can only be tested on prod.** That covers private-image access after re-attach and the permission rows: CI has no bench job and the test VM is down. Every PR carries read-only verification queries.
 - **The denylist has side effects.** It refuses any MCP SQL that names the Version doctype, including the operators' own integrity checks, which therefore live in a Script Report.
-- **Approval continuity.** With approver ≠ author and three people, losing two stops publishing, and only Nik can grant roles.
+- **Approval continuity.** With approver ≠ author and three people, losing two stops publishing, and only the operations manager can grant roles.
 - **Content dominates the cost.** The first 40 articles take about 46–62 person-hours, and the CEO's review time sets the calendar.
 
 **Follow-ups**

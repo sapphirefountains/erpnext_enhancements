@@ -1,6 +1,6 @@
 """Point the Monday Item naming digest at the Purchasing Agent, once (v1.532.0).
 
-Nik, 2026-09-24 (TASK-2026-02238): the weekly list of new Items that fail the naming rules
+The operations manager, 2026-09-24 (TASK-2026-02238): the weekly list of new Items that fail the naming rules
 goes to the Purchasing Agent, the purchasing agent. ``Inventory Scanner Settings.naming_digest_recipients``
 is a new field on a Single that already exists, and it deliberately has no ``default``: a
 default would name a person in the DocType JSON and reach every fresh install. So the address

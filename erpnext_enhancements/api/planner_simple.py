@@ -1,6 +1,6 @@
-"""Simple mode for both planners (``docs/planner-simple-mode.md``; Nik, 2026-10-22).
+"""Simple mode for both planners (``docs/planner-simple-mode.md``; the operations manager, 2026-10-22).
 
-Nik asked for "an easy view that is simple and doesn't overwhelm the user, but enables them to quickly
+The operations manager asked for "an easy view that is simple and doesn't overwhelm the user, but enables them to quickly
 and easily see all the data in a simple view, both historical data and future data". Simple mode is a
 switch on each planner: one search box and a card per job (the Project Planner) or per site (the
 Maintenance Planner), split into **Done** and **Coming up**, from the job's first day to its last.

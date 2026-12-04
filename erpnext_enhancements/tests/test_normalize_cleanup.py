@@ -1,7 +1,7 @@
 """Bench-free tests for the normalization cleanup (form kit P2-C).
 
 The cleanup rewrites stored phones, emails, websites, address parts and names across the
-site, once, on deploy. Nik approved exactly what the Data Normalization Preview report listed
+site, once, on deploy. Noah approved exactly what the Data Normalization Preview report listed
 as "Will change", so the tests hold it to that and to everything it must leave alone:
 
 * it writes the report's "Will change" rows and nothing else — never a "Can't normalize"
@@ -189,7 +189,7 @@ def site():
     return FakeDB(
         tables={
             "Contact": [
-                contact("C-1", phone="801-555-0100", email_id="Nik@Example.com", first_name="Nik"),
+                contact("C-1", phone="801-555-0100", email_id="Noah@Example.com", first_name="Noah"),
                 contact("C-2", phone="65-688-000-88"),
                 contact("C-3", docstatus=1, phone="8015550100"),
                 contact("C-4", docstatus=2, email_id="X@Y.COM"),
@@ -238,7 +238,7 @@ class TestWhatItWrites(CleanupCase):
     def test_writes_exactly_the_will_change_rows(self):
         summary = cleanup.run()
         self.assertEqual(self.value("Contact", "C-1", "phone"), "+18015550100")
-        self.assertEqual(self.value("Contact", "C-1", "email_id"), "nik@example.com")
+        self.assertEqual(self.value("Contact", "C-1", "email_id"), "noah@example.com")
         self.assertEqual(self.value("Contact", "C-7", "phone"), "+18015550102")
         self.assertEqual(self.value("Contact Phone", "row1", "phone"), "+18015550100,12")
         self.assertEqual(self.value("Address", "A-2", "state"), "UT")
@@ -283,11 +283,11 @@ class TestWhatItWrites(CleanupCase):
         self.assertGreaterEqual(self.db.commits, 3, "one commit per table")
 
     def test_an_edit_made_while_it_runs_wins(self):
-        self.db.edits[("Contact", "C-1", "email_id")] = "nik@sapphire.example"
+        self.db.edits[("Contact", "C-1", "email_id")] = "noah@sapphire.example"
         # PAD SPACE would call these equal in SQL; the comparison is exact.
         self.db.edits[("Contact", "C-7", "phone")] = "(801) 555-0102"
         summary = cleanup.run()
-        self.assertEqual(self.value("Contact", "C-1", "email_id"), "nik@sapphire.example")
+        self.assertEqual(self.value("Contact", "C-1", "email_id"), "noah@sapphire.example")
         self.assertEqual(self.value("Contact", "C-7", "phone"), "(801) 555-0102")
         self.assertEqual((summary["edited_since"], summary["written"]), (2, 3))
 
@@ -329,7 +329,7 @@ class TestUndoFile(CleanupCase):
         result = cleanup.undo(summary["undo_file"])
         self.assertEqual((result["restored"], result["edited_since"], result["failed"]), (4, 1, 0))
         self.assertEqual(self.value("Contact Phone", "row1", "phone"), "(801) 555-0100 x12")
-        self.assertEqual(self.value("Contact", "C-1", "email_id"), "Nik@Example.com")
+        self.assertEqual(self.value("Contact", "C-1", "email_id"), "Noah@Example.com")
         self.assertEqual(self.value("Contact", "C-7", "phone"), "+13855550000")
 
     def test_undo_of_a_missing_file_does_not_raise(self):
@@ -345,7 +345,7 @@ class TestRecordAndSafety(CleanupCase):
         self.assertEqual((comment["reference_doctype"], comment["reference_name"]), ("Report", cleanup.REPORT))
         self.assertIn("5 values rewritten of 5 planned", comment["content"])
         self.assertIn("Contact Phone.phone: 1", comment["content"])
-        for value in ("801", "nik@", "Nik@", "utah", "UT<", "+1"):
+        for value in ("801", "noah@", "Noah@", "utah", "UT<", "+1"):
             self.assertNotIn(value, comment["content"])
 
     def test_the_kill_switch_stops_it(self):

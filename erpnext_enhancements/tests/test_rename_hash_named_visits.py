@@ -3,7 +3,7 @@
 
 """Bench-free tests: the visits named before v1.597.0 get PRJ-#####-YYYY-V### names (v1.610.0).
 
-Nik, 2026-10-13: "I'm still seeing the old record numbers (4lvpg04h6h) instead of PRJ-#####-V###".
+Noah, 2026-10-13: "I'm still seeing the old record numbers (4lvpg04h6h) instead of PRJ-#####-V###".
 ``patches/rename_hash_named_visits.py`` renames them. Pinned here, through the real patch
 against a fake database:
 

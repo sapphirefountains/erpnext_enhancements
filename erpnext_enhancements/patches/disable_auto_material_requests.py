@@ -1,6 +1,6 @@
 """Stop ERPNext raising Material Requests on its own (v1.730.0, ER-2026-1323810, TASK-2026-02922).
 
-The purchasing agent, approved by Nik on 2026-10-22: "Right now when an item is below the reorder point it
+The purchasing agent, approved by the operations manager on 2026-10-22: "Right now when an item is below the reorder point it
 would automatically create a material request for that item ... I think having more control over
 requests being sent and made instead of just automatically clogging the material request table
 would be a lot more helpful." The Reorder Board (``/desk/reorder-board``) lists what is below its

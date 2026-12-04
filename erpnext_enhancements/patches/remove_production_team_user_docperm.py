@@ -12,7 +12,7 @@ The row was never in this repo. The ``Custom DocPerm`` fixture names only Materi
 Purchase Order and Voice Call Settings, so no JSON change can remove it. This patch is the
 "delete" half of the two-step rule in CLAUDE.md, and the only step needed.
 
-Nik chose a patch over removing the row by hand in the Desk (2026-11-05), so the removal is
+The operations manager chose a patch over removing the row by hand in the Desk (2026-11-05), so the removal is
 versioned and runs on every site that deploys this release.
 
 What it does

@@ -4,7 +4,7 @@
     "patches/restore_customer_groups_after_qbo_sweep after the Version-history restore, which",
     "clears every QBO-linked Customer the importer filed under Government (the newest Customer",
     "Group leaf) or under Asia / United States of America (the newest Territory leaf at the time).",
-    "Rule (Nik, 2026-09-22): a wrong group is worse than no group, so an entry exists only where the",
+    "Rule (operations manager, 2026-09-22): a wrong group is worse than no group, so an entry exists only where the",
     "evidence is solid. These are the customers that really ARE government bodies -- cities, counties,",
     "the state, public schools, universities and recreation districts -- kept in Government by name",
     "(basis 'name'), plus one territory a person set by hand the day that leaf was created, which the",

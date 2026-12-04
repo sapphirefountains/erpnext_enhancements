@@ -40,7 +40,7 @@
  *                                       exc_type, session_expired} (docs/app-design-system.md)
  *   state_html(kind, opts)              sf_kit's state panel markup (loading, empty, error, no-access)
  *   records.record_of(kind, item) / open(record) / open_item(kind, item)
- *                                       a tap opens the item's own record in the same tab (Nik,
+ *                                       a tap opens the item's own record in the same tab (the operations manager,
  *                                       2026-10-27), asking first when the side panel has unsaved
  *                                       edits (planner_kit/records.js)
  *   records.url(record) / open_new_tab(record)

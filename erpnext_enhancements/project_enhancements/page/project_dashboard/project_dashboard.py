@@ -1734,7 +1734,7 @@ def get_all_projects_for_gantt(include_tasks=0, statuses=None):
 # The Products tab (v1.824.0)
 # ---------------------------------------------------------------------------------------------
 #
-# Nikolas, 2026-11-18 (vault decisions/2026-11-18-estop-product-line.md): a product sale is a
+# The operations manager, 2026-11-18 (vault decisions/2026-11-18-estop-product-line.md): a product sale is a
 # Sales Order, not a Project, and the Projects Dashboard gets a Products tab for the electrical designer, the CEO,
 # the account executive and him. Version 1 has four sections: the order board by stage, the sales pipeline,
 # stock and shortages, and the control panel projects (custom-engineered panels stay Projects
@@ -2165,7 +2165,7 @@ def set_build_priority(sales_order, priority=None):
 	needs: **write** on that Sales Order and, once it is submitted, **submit** too. Frappe v16 saves an
 	allow-on-submit field of a submitted document as ``update_after_submit``, which checks submit
 	(``check_docstatus_transition``), and ``db.set_value`` below skips that check, so it is made here.
-	Sales User has both on prod, and so do the electrical designer, the account executive, the CEO, the junior designer and Nikolas. A cancelled order
+	Sales User has both on prod, and so do the electrical designer, the account executive, the CEO, the junior designer and the operations manager. A cancelled order
 	is refused.
 
 	The value is written with ``db.set_value`` and ``update_modified=False``: the order is submitted,

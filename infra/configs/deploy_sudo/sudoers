@@ -10,7 +10,7 @@
 # files in /etc/sudoers.d in name order, after /etc/sudoers. This file's name sorts after
 # google_sudoers, so each "!ALL" line below cancels every earlier sudo grant to its account, and
 # the lines after it allow exactly what the deploy needs. No other account is named here: everyone
-# else's sudo, Nik's included, is what it was. This covers sudo only; the installer also takes both
+# else's sudo, the operations manager's included, is what it was. This covers sudo only; the installer also takes both
 # accounts out of the groups that reach root without sudo (docker, lxd, disk).
 #
 # The installed name must have no "." in it (sudo skips such files) and must stay the last file in

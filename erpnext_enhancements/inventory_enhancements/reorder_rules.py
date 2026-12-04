@@ -3,7 +3,7 @@
 
 """The Reorder Board's judgements (v1.730.0, ER-2026-1323810). No Frappe, no I/O.
 
-The purchasing agent, approved by Nik 2026-10-22: instead of ERPNext raising a Material Request on its
+The purchasing agent, approved by the operations manager 2026-10-22: instead of ERPNext raising a Material Request on its
 own every night, tell the buyers what fell below its reorder point and let them choose what to
 request, then follow each request through the purchase order to the receipt. Everything the
 board, the daily digest and the Material Request endpoint *decide* is here, so one definition

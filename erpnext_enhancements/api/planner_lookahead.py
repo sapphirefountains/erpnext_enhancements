@@ -1,6 +1,6 @@
 """The Project Planner's Lookahead (P5 of the planner UX redesign, ``docs/planner-ux-redesign.md`` §4.2).
 
-Nik's D2 (2026-10-21): the screen a PM lands on is a **lookahead across all jobs**. Rows are projects,
+The operations manager's D2 (2026-10-21): the screen a PM lands on is a **lookahead across all jobs**. Rows are projects,
 then their phases, then tasks, and the next three weeks run across, with crew initials on the bars.
 
 :func:`get_lookahead` is :func:`project_planner.get_planner` over the lookahead's window, plus the tree

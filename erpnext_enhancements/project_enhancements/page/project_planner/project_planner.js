@@ -33,7 +33,7 @@
 // address in place; it is not a screen of its own. See "filters in the address" below.
 //
 // Every move between weeks, months and views is a route, so Back and Forward step through them
-// (Nik's rule: never break Back/Forward). The page moves only with frappe.set_route; Back and
+// (the operations manager's rule: never break Back/Forward). The page moves only with frappe.set_route; Back and
 // Forward re-render through on_page_show -> handle_route, exactly like the Maintenance Planner.
 //
 // Everything comes from erpnext_enhancements.api.project_planner.get_planner, which reads the
@@ -156,7 +156,7 @@ const PP_ROUTE_COLORS = () => ({
 });
 const pp_when = (ymd) => moment(ymd, "YYYY-MM-DD").format("ddd, MMM D");
 
-// The hours a free day shows beside its pencilled (tentative) hours. Nikolas, 2026-11-03: "Pencil should be
+// The hours a free day shows beside its pencilled (tentative) hours. The operations manager, 2026-11-03: "Pencil should be
 // the only hours displayed when something is tentative" — when the pencil covers the free hours, the free
 // figure says nothing a scheduler can use, so only the pencil is shown ("8h pencil"); otherwise both,
 // without the old plus sign ("4h free · 4h pencil"). `free_text` is what the day reads with no pencil.
@@ -176,7 +176,7 @@ const pp_drive = (minutes) => {
 	if (!h) return `${m}m`;
 	return m ? `${h}h ${m}m` : `${h}h`;
 };
-// Distances arrive in km (routing measures in km) and are shown in miles (Nik, 2026-10-09).
+// Distances arrive in km (routing measures in km) and are shown in miles (the operations manager, 2026-10-09).
 const pp_mi = (km) => String(Math.round(((Number(km) || 0) / 1.609344) * 10) / 10);
 const pp_valid_point = (lat, lng) =>
 	Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && (Number(lat) !== 0 || Number(lng) !== 0);
@@ -793,7 +793,7 @@ class ProjectPlanner {
 			.attr("aria-label", __("Refresh"))
 			.on("click", () => this.load())
 			.appendTo($bar);
-		// Nikolas, 2026-11-03: "Float right for the side for the Lookahead, Gantt, Crew, Calendar, and Overview
+		// The operations manager, 2026-11-03: "Float right for the side for the Lookahead, Gantt, Crew, Calendar, and Overview
 		// tabs." The tabs and the Calendar's Week/Month switch go last, after the tools, so they sit at the
 		// bar's right end (‹ Today › and the range stay left); the phone's "Filters and tools" button is
 		// appended after them by init_toolbar, so its compact row still ends on that button. The tablist
@@ -1611,7 +1611,7 @@ class ProjectPlanner {
 	}
 
 	// The order of the chips in a person's day on the Crew board, and of another planner's items in a
-	// Calendar day (Nikolas, 2026-11-03: "events should go in order of Project Name, Task Name"). A drive
+	// Calendar day (the operations manager, 2026-11-03: "events should go in order of Project Name, Task Name"). A drive
 	// and a personal block come first (the day's own padding and the person's own time), then every
 	// booking by its project's name and then its own, as compare() orders the Calendar's cards: a task's
 	// names from its card, another planner's from the booking it came with.
@@ -2942,7 +2942,7 @@ class ProjectPlanner {
 		);
 	}
 
-	// v1.740.0 (Nik, 2026-10-23): Mark done and Cancel stay live, but a task with a drafted reschedule
+	// v1.740.0 (the operations manager, 2026-10-23): Mark done and Cancel stay live, but a task with a drafted reschedule
 	// not yet published (get_overdue's drafted_start: the caller's draft, or anyone's on a Draft
 	// schedule) is named first. Nothing is discarded: the tasks drafted along with it still publish
 	// where they were drafted.
@@ -3835,7 +3835,7 @@ class ProjectPlanner {
 //                                             (tap for Google Maps), crewmates, hours and notes,
 //                                             and a link to that day's route view
 //
-// "Hold all my changes" (Draft mode until Nik named it on 2026-10-21) is a switch in the toolbar's
+// "Hold all my changes" (Draft mode until the operations manager named it on 2026-10-21) is a switch in the toolbar's
 // More ▸ Tools, remembered per browser. While it is on, every drag, dialog save and Undo is sent with
 // draft=1, so it lands on the planner's own drafts (Planner Draft Change) instead of the Task: nobody's
 // assignments move and nobody is told. Drafted cards get a dashed outline and a "Draft" chip, and a
@@ -4250,7 +4250,7 @@ Object.assign(ProjectPlanner.prototype, PP3B_METHODS);
 //
 //   /desk/project-planner/today/2026-10-21   the signed-in person's day and the day after, for a phone
 //
-// P8 of the Planner UX redesign (docs/planner-ux-redesign.md §4.4; Nik's D4: "Today + tomorrow list",
+// P8 of the Planner UX redesign (docs/planner-ux-redesign.md §4.4; the operations manager's D4: "Today + tomorrow list",
 // "Today's route map", "Block my own time"). Today lists the person's stops for the day in route
 // order, each with its leave-by and arrival times, the site, what the work is ("Excavate basin · day
 // 2/3", or "Visit, 2h"), the address (tap for Maps), crewmates, equipment and weather; then tomorrow.
@@ -4260,7 +4260,7 @@ Object.assign(ProjectPlanner.prototype, PP3B_METHODS);
 // blocking one's own time: no drag, no save_task, no "running late" buttons (declined), and a Fountain
 // Move task is marked Move and stays the Maintenance Planner's to schedule.
 //
-// The landing rule (§4.4; Nik, 2026-10-21: "everyone lands on the tab they used last, or Today the first
+// The landing rule (§4.4; the operations manager, 2026-10-21: "everyone lands on the tab they used last, or Today the first
 // time", then "remember the last-used tab per device: my phone keeps its own last tab, Today the first
 // time, and my desktop keeps its own. Filters can stay per person"). The TAB (week, month, crew,
 // heatmap, Today) is remembered per device, in this browser's own storage (load_pref, save_pref) under a key that carries the
@@ -4276,7 +4276,7 @@ Object.assign(ProjectPlanner.prototype, PP3B_METHODS);
 // sent to Today by the landing, gets the planner instead of its note. Named saved views ("Save view
 // as…") still carry their view.
 //
-// The Gantt (P6; approved by the Sapphire Manager on 2026-10-21 as Nik's rule applied without an
+// The Gantt (P6; approved by the Sapphire Manager on 2026-10-21 as the operations manager's rule applied without an
 // exception) is a tab like the others, and this device remembers its project with it
 // (ee_project_planner_gantt:<user>). A bare address with the Gantt remembered is replaced by
 // /gantt/<that project>. With no project stored, or one the server will not open (gone, or not the
@@ -5308,7 +5308,7 @@ Object.assign(ProjectPlanner.prototype, PP5_METHODS);
 
 // ====================================================================== Phase 6A: quick looks and polish
 //
-// Nik, 2026-10-09: "click the Technicians name or something and see what their specific schedule is
+// The operations manager, 2026-10-09: "click the Technicians name or something and see what their specific schedule is
 // in a pop up or something so as not to lose context overall." Everything here opens in the planner
 // kit's side drawer (public/js/planner_kit, loaded with frappe.require below), which leaves the
 // calendar visible and usable behind it (cards still move by drag); Esc and Back close it without
@@ -6071,7 +6071,7 @@ Object.assign(ProjectPlanner.prototype, PP6A_METHODS);
 
 // ====================================================================== Phase 6B: faster scheduling
 //
-// Nik picked four things on 2026-10-09 (TASK-2026-02468), and they all live here:
+// The operations manager picked four things on 2026-10-09 (TASK-2026-02468), and they all live here:
 //
 //   - right-click a card, an empty spot or a name (a long press of about half a second on a touch
 //     screen, when the finger does not move)  a menu (planner_kit.menu): Edit, Assign to..., Move to
@@ -7989,7 +7989,7 @@ Object.assign(ProjectPlanner.prototype, PP6B_METHODS);
 
 // ====================================================================== Phase 6C: big picture, tablet mode and print
 //
-// TASK-2026-02469. Nik picked all six on 2026-10-09; each is on both planners (the Maintenance Planner
+// TASK-2026-02469. The operations manager picked all six on 2026-10-09; each is on both planners (the Maintenance Planner
 // has the same block, MP6C_METHODS):
 //
 //   - Color by (toolbar's More ▸ Display)      the cards' left edge by Task color (today's look, the
@@ -8572,7 +8572,7 @@ const PP6C_METHODS = {
 
 	// ------------------------------------------------------------------ tap to move
 
-	// This device's choice, else off. A touch screen started in Tap to move until 2026-10-27, when Nik
+	// This device's choice, else off. A touch screen started in Tap to move until 2026-10-27, when the operations manager
 	// made a tap open the task (PPR); it is one switch away in More ▸ Tools, and "Move with taps…" is on
 	// every card's menu.
 	p6c_tap_default() {
@@ -8792,7 +8792,7 @@ const PP6C_METHODS = {
 				p6c.saved_text = JSON.stringify(last);
 			}
 		}
-		// The tab to open on a bare address is this device's (P8, Nik 2026-10-21), not the saved row's.
+		// The tab to open on a bare address is this device's (P8, the operations manager 2026-10-21), not the saved row's.
 		return !route[1] && this.p8_landing();
 	},
 
@@ -9354,7 +9354,7 @@ Object.assign(ProjectPlanner.prototype, PP6C_METHODS);
 
 // ====================================================================== Phase 6D: Conflict center, personal blocks, day notes
 //
-// Nik, 2026-10-09, for both planners: one list of everything wrong right now with one-click fixes
+// The operations manager, 2026-10-09, for both planners: one list of everything wrong right now with one-click fixes
 // (the Conflict center); personal blocks ("unavailable 2–4 pm", "shop day") that planners put on
 // anyone and each person on their own time, which others see as "Unavailable" and planners with the
 // note; and day notes for the whole crew ("Shop meeting 7 am"). The backend is api/planner_blocks.py
@@ -10037,7 +10037,7 @@ Object.assign(ProjectPlanner.prototype, PP6D_METHODS);
 
 // ====================================================================== Phase 6E: working days, and split follow-ups
 //
-// Two small follow-ups to Phase 6B (Nik, 2026-10-09; TASK-2026-02471), both for this page:
+// Two small follow-ups to Phase 6B (the operations manager, 2026-10-09; TASK-2026-02471), both for this page:
 //
 //   - "Move by: Calendar days | Working days" in the selection bar. Dragging one of several selected
 //     cards (or the bar's Move...) moves them all by the same number of days: calendar days as before
@@ -10080,7 +10080,7 @@ const PP6E_PURE = {
 		return day;
 	},
 	// Where a drop on `to` lands when it is a weekend: the Friday before when the move is backwards
-	// (`to` is earlier than `from`), the Monday after when it is forwards. Nik, 2026-10-09.
+	// (`to` is earlier than `from`), the Monday after when it is forwards. The operations manager, 2026-10-09.
 	snap_weekday(from, to) {
 		return to < from ? PP6E_PURE.previous_weekday(to) : PP6E_PURE.next_weekday(to);
 	},
@@ -10234,7 +10234,7 @@ Object.assign(ProjectPlanner.prototype, PP6E_METHODS);
 
 // ====================================================================== T1: build out tasks, Needs tasks, richer quick add
 //
-// Nik, 2026-10-12: "I definitely want to be able to easily create tasks for projects in the project
+// The operations manager, 2026-10-12: "I definitely want to be able to easily create tasks for projects in the project
 // planner screen so I don't have to leave it to build out tasks for a project." Three things:
 //
 //   - Build out tasks       a spreadsheet-style grid in the side panel: one row per task, with
@@ -11205,7 +11205,7 @@ Object.assign(ProjectPlanner.prototype, PPT1_METHODS);
 
 // ====================================================================== T3: phase templates and task bundles
 //
-// Nik, 2026-10-12: start a job's plan from DOC-0041's phases instead of typing it, and keep reusable
+// The operations manager, 2026-10-12: start a job's plan from DOC-0041's phases instead of typing it, and keep reusable
 // bundles of tasks ("Control panel design + build" and its subtasks) to pick from and compose. Both
 // are ERPNext Project Templates, edited in the Desk (api/planner_templates.py,
 // project_enhancements/planner_templates.py).
@@ -11404,7 +11404,7 @@ Object.assign(ProjectPlanner.prototype, PPT3_METHODS);
 
 // ====================================================================== T4: AI-drafted task breakdown
 //
-// Nik, 2026-10-12: in the Build out grid, an "AI draft…" action proposes a task breakdown for the project,
+// The operations manager, 2026-10-12: in the Build out grid, an "AI draft…" action proposes a task breakdown for the project,
 // which the planner then edits and creates as usual. This block only asks for it and fills the grid:
 //
 //   - AI draft…   a footer action of the grid (t4_actions, hooked into t1_actions). A small dialog takes an
@@ -11552,7 +11552,7 @@ Object.assign(ProjectPlanner.prototype, PPT4_METHODS);
 
 // ====================================================================== The toolbar (v1.687.0, v2)
 //
-// Nik picked the toolbar redesign from a mockup on 2026-10-14, and on 2026-10-21 approved the next
+// The operations manager picked the toolbar redesign from a mockup on 2026-10-14, and on 2026-10-21 approved the next
 // step of it (the planner UX redesign, P1: "Approve as is"). Every phase used to append its own
 // buttons to the bar, so it had grown into one long flat row. v1.687.0 folded them into four menus;
 // v2 folds those into two, so the bar is the same on every screen of both planners:
@@ -11598,7 +11598,7 @@ Object.assign(ProjectPlanner.prototype, PPT4_METHODS);
 // tools", which opens planner_kit.toolbar.sheet: the filters (moved in, and back when it closes), the
 // alert chips, the same sections as sheet sections (Add, Display, Views, Tools, Print) and the help
 // and refresh. The sheet is a screen, so it takes the kit's one history entry, and the phone's Back
-// closes it (Nik's rule: never break Back/Forward).
+// closes it (the operations manager's rule: never break Back/Forward).
 //
 // Hooks into the class above, one line each: init_toolbar (constructor), tb_ready (p6a_ready),
 // tb_render (render, set_mode, load_overdue, p6d_after_list) and tb_close_sheet (p6b_pick).
@@ -12278,7 +12278,7 @@ Object.assign(ProjectPlanner.prototype, PPU_METHODS);
 //   /desk/project-planner/week/<date>, /month/<date>
 //                                                 old addresses: replaced (never pushed) by the two above
 //
-// P5 of the planner UX redesign (docs/planner-ux-redesign.md §4.2; Nik's D2, 2026-10-21: "Lookahead
+// P5 of the planner UX redesign (docs/planner-ux-redesign.md §4.2; the operations manager's D2, 2026-10-21: "Lookahead
 // (all jobs)" is the screen a PM lands on). Rows are projects, then their phases, then tasks; the
 // weeks run across, starting on the site's first weekday (Sunday on production). Each bar is a task,
 // with its crew's initials and its size in working days (D7); a pencil is hatched; the baseline (P3,
@@ -12340,7 +12340,7 @@ const PPL_PURE = {
 		const start = PPL_PURE.week_start(ymd, first);
 		return { start, end: PP6B_PURE.ymd_add(start, 7 * PPL_PURE.weeks(weeks) - 1) };
 	},
-	// The months the window's days fall in, for the band over the day headings (Nikolas, 2026-11-03:
+	// The months the window's days fall in, for the band over the day headings (the operations manager, 2026-11-03:
 	// "don't just show the weeks, but also the month"): each with its first day, its 0-based column and
 	// its days on screen. The year is said only when the window holds two.
 	month_bands(days) {
@@ -12603,7 +12603,7 @@ const PPL_METHODS = {
 
 	// ------------------------------------------------------------------ keeping the scroll
 	//
-	// Nikolas, 2026-11-03: expanding a phase or a project "refreshes the view bringing you to the top".
+	// The operations manager, 2026-11-03: expanding a phase or a project "refreshes the view bringing you to the top".
 	// render() empties the grid and builds it again, so the board's own pane (.pp-scroll, the Lookahead's
 	// and the Crew board's) starts over at 0, and while the page is short the browser clamps the window's
 	// scroll, which the redraw does not undo. So the positions are taken before and put back after.
@@ -13218,7 +13218,7 @@ Object.assign(ProjectPlanner.prototype, PPL_METHODS);
 //   /desk/project-planner/gantt/PRJ-00597    that project's schedule, from its first task to its last
 //   /desk/project-planner/gantt              no project named: pick one
 //
-// P6 of the planner UX redesign (docs/planner-ux-redesign.md §4.3; Nik's D1 "Gantt: phases + deps", D5,
+// P6 of the planner UX redesign (docs/planner-ux-redesign.md §4.3; the operations manager's D1 "Gantt: phases + deps", D5,
 // D8, D10, D14). The chart is the app's DHTMLX widget (erpnext_enhancements.gantt.mount, the one the
 // Project form's Schedule tab and the Projects Dashboard draw with), fed by the planner's own read,
 // api/planner_gantt.get_project_gantt: the project's tasks as planner cards, the D6 rule (phase and crew
@@ -14073,7 +14073,7 @@ Object.assign(ProjectPlanner.prototype, PPG_METHODS);
 //   /desk/project-planner/overview/2026-10-21     six months from the month holding that day
 //   /desk/project-planner/overview/2026-10-21/12  twelve months (3, 6, 9 or 12; 6 is not written)
 //
-// P9 of the planner UX redesign (docs/planner-ux-redesign.md §4.7; Nik's D3, D14 and D16, 2026-10-21):
+// P9 of the planner UX redesign (docs/planner-ux-redesign.md §4.7; the operations manager's D3, D14 and D16, 2026-10-21):
 // "All jobs on a timeline", "Exceptions only", "A weekly summary", for the CEO and the approvers. The
 // tab has three parts, one answer (api/planner_overview.get_overview):
 //
@@ -14097,7 +14097,7 @@ Object.assign(ProjectPlanner.prototype, PPG_METHODS);
 // screens (a route), so Back and Forward step through them; Expand all, the lines list and a job's caret
 // are not.
 //
-// The landing (Nik, 2026-10-22: "an Executive Team member's desktop FIRST visit opens the Overview
+// The landing (the operations manager, 2026-10-22: "an Executive Team member's desktop FIRST visit opens the Overview
 // instead of the Lookahead; after that the per-device last-used tab applies like everyone else's"): the
 // Overview is a remembered device tab (PP8.tabs), and ppo_first_tab is what a desktop with nothing
 // remembered opens. A phone still opens Today. A link that names a filter never opens the Overview from
@@ -14336,7 +14336,7 @@ const PPO_METHODS = {
 		this.ppo_destroy();
 	},
 
-	// What a desktop with no remembered tab opens (p8_landing): the Executive Team's Overview (Nik,
+	// What a desktop with no remembered tab opens (p8_landing): the Executive Team's Overview (the operations manager,
 	// 2026-10-22), everyone else's home tab. A link that names a filter is a planning board's, so it gets the
 	// home tab. Roles are the boot's: nothing is fetched.
 	ppo_first_tab(link) {
@@ -14624,7 +14624,7 @@ const PPO_METHODS = {
 		else this.go("crew", target.date || this.today());
 	},
 
-	// PPR: a row opens its record (Nik, 2026-10-27): a phase or a milestone its Task, a job (and Other work)
+	// PPR: a row opens its record (the operations manager, 2026-10-27): a phase or a milestone its Task, a job (and Other work)
 	// the Project. Before the kit has loaded, the job's Gantt, as a row did before. Right-click a row for its
 	// Gantt (ppo_menu); an exception line still opens it too.
 	ppo_click(task) {
@@ -14754,7 +14754,7 @@ Object.assign(ProjectPlanner.prototype, PPO_METHODS);
 
 // ====================================================================== P4: the tasks that follow, Draft schedules, "Notify crew?"
 //
-// P4 of the planner UX redesign (docs/planner-ux-redesign.md; Nik's D8, D10, D11 and D15, approved
+// P4 of the planner UX redesign (docs/planner-ux-redesign.md; the operations manager's D8, D10, D11 and D15, approved
 // 2026-10-21). Three things, all on the page's one write path (commit, send, p6b_commit_many):
 //
 //   - **The tasks that follow move with a task** (D10, D15). A drag, a resize, a dialog's dates, Next
@@ -14770,7 +14770,7 @@ Object.assign(ProjectPlanner.prototype, PPO_METHODS);
 //     under the toolbar lists each project with drafts: Publish… on a Draft schedule runs
 //     publish_project_schedule (one reason for the lot, the baseline set, the crew told once), and
 //     Discard drops its drafts. The project peek offers Publish schedule… and Set/Reset baseline….
-//     The board-wide switch, More ▸ Tools ▸ "Hold all my changes" (Nik named it on 2026-10-21), still
+//     The board-wide switch, More ▸ Tools ▸ "Hold all my changes" (the operations manager named it on 2026-10-21), still
 //     holds every change, on any project.
 //   - **"Notify crew?"** (D11). On a published schedule, a change to the dates or crew of a task
 //     somebody is on asks once per gesture, however many tasks it moves. Notify is the default when the
@@ -15359,7 +15359,7 @@ Object.assign(ProjectPlanner.prototype, PPAS_METHODS);
 //
 //   /desk/project-planner/simple     every customer job ever, a card each: Done and Coming up
 //
-// docs/planner-simple-mode.md (Nik, 2026-10-22: "an easy view that is simple and doesn't overwhelm the user,
+// docs/planner-simple-mode.md (the operations manager, 2026-10-22: "an easy view that is simple and doesn't overwhelm the user,
 // but enables them to quickly and easily see all the data ... both historical data and future data"). Not a
 // sixth tab: a switch, first in the bar (S1). Turned on, it opens /simple, a screen of its own, so Back returns
 // to where the person was. The screen is the kit's (planner_kit/simple.js), drawn from
@@ -15494,7 +15494,7 @@ Object.assign(ProjectPlanner.prototype, PPS_METHODS);
 
 // ====================================================================== PPR: a tap opens the record
 //
-// Nik, 2026-10-27: "When using the Project Planner or other planners, tapping the task should take you to
+// The operations manager, 2026-10-27: "When using the Project Planner or other planners, tapping the task should take you to
 // the task, tapping the project should take you to the project, and so on." He picked:
 //   - the record opens in the same tab (planner_kit/records.js, frappe.set_route through the drawer), so
 //     Back returns to the planner on the same tab, dates and filters;
@@ -15608,7 +15608,7 @@ const PPR_METHODS = {
 	},
 
 	// The record in a new tab: the "Open … in new tab" menu items and Ctrl+Enter on a focused card or
-	// project name (Nikolas, 2026-11-03). The kit's window.open on the Desk address records.open would
+	// project name (the operations manager, 2026-11-03). The kit's window.open on the Desk address records.open would
 	// route to, so this page, its history and its held drafts stay as they are. False with nothing to
 	// open (a drafted new task, a record this person cannot read, no kit yet), and nothing happens then.
 	ppr_open_new_tab(kind, item) {
@@ -15688,7 +15688,7 @@ Object.assign(ProjectPlanner.prototype, PPR_METHODS);
 
 // ====================================================================== PPH: the hover card (v1.788.0)
 //
-// Nikolas, 2026-11-03: "on the popup when hovering have times and other details". The kit's popover
+// The operations manager, 2026-11-03: "on the popup when hovering have times and other details". The kit's popover
 // (planner_kit/popover.js) draws a card after a short delay over any chip of this page — a task's card on
 // the Calendar, the Crew board and the Lookahead (each is a .pp-card[data-task]) and another planner's
 // booking (.pp-fcard) — from pph_describe, which says what the chip's title= lists and more, as rows:
@@ -15802,7 +15802,7 @@ Object.assign(ProjectPlanner.prototype, PPH_METHODS);
 
 // ====================================================================== PPDW: done work onto old dates (v1.796.0)
 //
-// Nik, 2026-11-04: "In the Maintenance Planner and Project Planner and such I need to be able to move
+// The operations manager, 2026-11-04: "In the Maintenance Planner and Project Planner and such I need to be able to move
 // previously done tasks and such to old dates for historical reasons." His picks: the Gantt (a done task's
 // bar moves, and its Not scheduled list holds the done tasks that never had dates), the Calendar and Crew
 // grids behind Display ▸ Show done work, all of a task's dates moving together, managers only, and an
@@ -16036,7 +16036,7 @@ Object.assign(ProjectPlanner.prototype, PPDW_METHODS);
 
 // ====================================================================== P12: the first-visit tour, and "?" for the new tabs
 //
-// P12 of the planner UX redesign (docs/planner-ux-redesign.md section 7; Nik, 2026-10-21: "When we are
+// P12 of the planner UX redesign (docs/planner-ux-redesign.md section 7; the operations manager, 2026-10-21: "When we are
 // close to finishing, I'd like a brief and simple tutorial on the planner for every first time visitor").
 // Two things, both about helping a person who has never seen this planner:
 //

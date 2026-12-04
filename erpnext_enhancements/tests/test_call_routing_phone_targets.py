@@ -116,7 +116,7 @@ def setUpModule() -> None:
 	# SDK at module scope; stub the module, as test_call_routing_gateway_notify does.
 	telephony = types.ModuleType("erpnext_enhancements.api.telephony")
 	telephony._softphone_identity = lambda email: "erpnext_" + (email or "")
-	telephony.LEGACY_SOFTPHONE_IDENTITY = "nikolas_erpnext"
+	telephony.LEGACY_SOFTPHONE_IDENTITY = "norman_erpnext"
 	telephony._softphone_users = lambda settings: []
 	sys.modules["erpnext_enhancements.api.telephony"] = telephony
 

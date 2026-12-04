@@ -3,7 +3,7 @@
 Port of Digital Rain Curtain ``src/hydro/common.js`` ``MATERIALS``, ``sizesFor``,
 ``pipeSpec``; golden file ``tests/golden/drc/catalog.json`` (1e-12).
 
-**DOC-0049 governs the bore** (Nikolas, 2026-11-01, audit decision D2). DRC builds
+**DOC-0049 governs the bore** (the operations manager, 2026-11-01, audit decision D2). DRC builds
 each bore as NPS outside diameter minus two walls from its own metric table (Sch 40
 2" = 52.48 mm = 2.066"). This port takes the inside diameter straight from DOC-0049
 "1, 2, 3 - Pipe Specs" (``engine/data/pipe_specs.py``: Sch 40 2" = 2.067"), with its
@@ -17,7 +17,7 @@ was regenerated with the DOC-0049 ID. Sizes DOC-0049 does not list (PVC 1/4"-1/2
 are not offered: give the bore for them. A run with neither a catalog size nor a
 bore falls back to DRC's 25 mm default, and that is never silent: ``PipeSpec.defaulted``
 is set and every envelope card resting on it carries status ``Default Bore``.
-(Adding the ASTM D1785 small sizes is Nikolas's data call, not this module's.)
+(Adding the ASTM D1785 small sizes is the operations manager's data call, not this module's.)
 
 Copper type L, PEX and hose keep DRC's tables (DOC-0049 has no rows for them).
 

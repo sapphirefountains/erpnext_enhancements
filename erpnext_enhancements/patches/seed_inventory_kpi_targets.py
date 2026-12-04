@@ -1,6 +1,6 @@
-"""Give the inventory and new-item naming KPIs the targets Nik approved (v1.532.0).
+"""Give the inventory and new-item naming KPIs the targets the operations manager approved (v1.532.0).
 
-Nik, 2026-09-24 (TASK-2026-02238, "go with your recommendations"): the Operations
+The operations manager, 2026-09-24 (TASK-2026-02238, "go with your recommendations"): the Operations
 inventory KPIs added in v1.530.0 and the new-items naming KPI added here take the targets
 proposed in the inventory plan and POL-0602. Without a ``KPI Target`` row a metric gets no
 Good/Watch/Bad grading and renders as a plain grey number, which is the failure
@@ -20,7 +20,7 @@ Each row inserts on its own, so one failure costs one target. Cannot raise; safe
 
 import frappe
 
-DECIDED = "Nik, 2026-09-24 (TASK-2026-02238); POL-0602 v1.0."
+DECIDED = "Operations manager, 2026-09-24 (TASK-2026-02238); POL-0602 v1.0."
 
 # (department, kpi_key, label, target, unit, direction, why)
 TARGETS = (

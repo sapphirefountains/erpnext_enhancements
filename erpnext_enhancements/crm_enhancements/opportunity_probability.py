@@ -1,6 +1,6 @@
 """Default forecast probability per Opportunity stage (form kit P5.5, TASK-2026-02772).
 
-Nik, 2026-10-13: each open stage has a default probability, and Sales can override it on any
+The operations manager, 2026-10-13: each open stage has a default probability, and Sales can override it on any
 deal. The defaults live in Sales Activity Settings (``stage_probabilities``), seeded with
 Qualification 10, Needs Analysis 25, Proposal/Price Quote 50 and Negotiation/Review 75. The
 stage is ``Opportunity.status``; ERPNext's ``sales_stage`` reads "Prospecting" on nearly every
@@ -38,7 +38,7 @@ TABLE = "stage_probabilities"
 ROW_DOCTYPE = "Opportunity Stage Probability"
 FIELD = "custom_probability_by_hand"
 
-#: Nik, 2026-10-13. What the seed patch writes into the settings table; the table is the truth.
+#: the operations manager, 2026-10-13. What the seed patch writes into the settings table; the table is the truth.
 DEFAULTS = {
 	"Qualification": 10,
 	"Needs Analysis": 25,

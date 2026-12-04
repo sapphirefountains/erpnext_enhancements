@@ -64,7 +64,7 @@
  * stream names as a tooltip, since from v1.794.0 the dots are the only mark of a deal's streams
  * on the card.
  *
- * THE CUSTOMER LINK. Nik, 2026-11-03, from the route audit: the Opportunity Kanban to the
+ * THE CUSTOMER LINK. The operations manager, 2026-11-03, from the route audit: the Opportunity Kanban to the
  * Customer list 47 times in 90 days and back 42, eleven of them within a minute — people looking
  * a deal's customer up by hand. The card's "Customer Name" field (board field `customer_name`, a
  * Data field) becomes a link to the party: `/desk/customer/<party_name>` when `opportunity_from`
@@ -78,7 +78,7 @@
  * the explicit route. The press handlers on the link are a courtesy for the hold-to-drag patch
  * (SortableJS listens on pointerdown where supported, so they may not stop a drag).
  *
- * THE CONTACT ROW. Nik, 2026-11-03: "we want the Full Name of the contact to have their phone
+ * THE CONTACT ROW. The operations manager, 2026-11-03: "we want the Full Name of the contact to have their phone
  * number next to their name instead of just a new line for the phone." "Full Name" is the label
  * of `primary_contact`, a Link to Contact (TASK-2026-01075 put it on the board in place of
  * `contact_person` in 2026-08); the phone is `custom_contact_mobile_number`, fetched from the
@@ -93,7 +93,7 @@
  * The board's own field list still decides what is drawn: take `primary_contact` off the board
  * and there is no contact row to merge into, and nothing is invented.
  *
- * NEWEST FIRST (v1.822.0). Nik, 2026-11-16: the newest Opportunity should be at the top of its column,
+ * NEWEST FIRST (v1.822.0). The operations manager, 2026-11-16: the newest Opportunity should be at the top of its column,
  * not the bottom. Read at frappe v16.56.0 (kanban_view.js, kanban_board.bundle.js, kanban_pagination.js):
  * the server already pages each column `creation desc` (the board hides the sort selector, so the
  * query carries no order_by, and Opportunity's own sort_field is creation DESC). The order a column
@@ -135,7 +135,7 @@
  * for `modified desc` — so it is not affected by this and not touched by this.
  *
  * NO FILL. v1.779.0 (#1413) restored the navy fill on deals over 4000 that the pre-16.50 file had
- * drawn. Nik, 2026-11-03, on the live board: "I want the dark blue removed since it makes it
+ * drawn. The operations manager, 2026-11-03, on the live board: "I want the dark blue removed since it makes it
  * difficult to read." Withdrawn in v1.794.0 with its styles; every card reads on the normal card
  * background in both themes. A later high-value marker, if wanted, will be a small accent.
  *

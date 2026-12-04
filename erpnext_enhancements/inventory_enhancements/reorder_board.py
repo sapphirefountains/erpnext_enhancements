@@ -3,7 +3,7 @@
 
 """The Reorder Board's reads and writes (v1.730.0, ER-2026-1323810).
 
-The purchasing agent asked, and Nik approved on 2026-10-22, for "more control over requests being sent
+The purchasing agent asked, and the operations manager approved on 2026-10-22, for "more control over requests being sent
 and made instead of just automatically clogging the material request table". So:
 
 * ``patches/disable_auto_material_requests`` switches ERPNext's own auto-indent off

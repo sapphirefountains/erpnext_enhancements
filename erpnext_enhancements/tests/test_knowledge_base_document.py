@@ -4,7 +4,7 @@
 """An article as the company register's template, printed, previewed and on its form (2026-09-30).
 Bench-free.
 
-Nik: "can those be printed and previewed and viewed as the templates in the google drive", then
+Noah: "can those be printed and previewed and viewed as the templates in the google drive", then
 "please proceed 1-3". What this holds:
 
 * **The templates' sections** (``constants.KIND_SECTIONS``): the three kinds, in the register's
@@ -275,9 +275,9 @@ def _sheet(**values):
 		body=SOP_BODY,
 		revisions=[
 			D.Revision(
-				2, datetime.date(2026, 10, 2), "Nik Bradshaw", "Lena Sutter", "Added the damaged-goods step"
+				2, datetime.date(2026, 10, 2), "Noah Brandt", "Lena Sutter", "Added the damaged-goods step"
 			),
-			D.Revision(1, datetime.date(2026, 9, 30), "Nik Bradshaw", "Jared Hart", "Initial release"),
+			D.Revision(1, datetime.date(2026, 9, 30), "Noah Brandt", "Jared Hart", "Initial release"),
 		],
 	)
 	for key, value in values.items():
@@ -395,7 +395,7 @@ class TestRender(unittest.TestCase):
 		self.assertIn('<span class="kb-number">4.</span> Revision History</h2>', page)
 		self.assertLess(page.index("Initial release"), page.index("Added the damaged-goods step"))
 		self.assertIn(
-			"<tr><td>1</td><td>09/30/2026</td><td>Nik Bradshaw</td><td>Jared Hart</td><td>Initial release</td></tr>",
+			"<tr><td>1</td><td>09/30/2026</td><td>Noah Brandt</td><td>Jared Hart</td><td>Initial release</td></tr>",
 			page,
 		)
 		for column in D.REVISION_COLUMNS:
@@ -403,11 +403,11 @@ class TestRender(unittest.TestCase):
 
 	def test_a_pending_line_says_so_and_names_no_approver(self):
 		sheet = _sheet(
-			revisions=[D.Revision(1, None, "Nik Bradshaw", "Jared Hart", "First draft", pending=True)]
+			revisions=[D.Revision(1, None, "Noah Brandt", "Jared Hart", "First draft", pending=True)]
 		)
 		page = D.render(sheet)
 		self.assertIn(
-			'<tr class="kb-pending"><td>1 (draft)</td><td>Not yet approved</td><td>Nik Bradshaw</td><td></td>'
+			'<tr class="kb-pending"><td>1 (draft)</td><td>Not yet approved</td><td>Noah Brandt</td><td></td>'
 			"<td>First draft</td></tr>",
 			page,
 		)
@@ -528,7 +528,7 @@ def _reset():
 			"readable": {"Knowledge Article", "Knowledge Article Version"},
 			"permission_asked": [],
 			"employees": {OWNER: "Purchasing Agent/Inventory Clerk"},
-			"names": {AUTHOR: "Piper Barlow", APPROVER: "Jared Hart", "nik@example.com": "Nik Bradshaw"},
+			"names": {AUTHOR: "Piper Barlow", APPROVER: "Jared Hart", "noah@example.com": "Noah Brandt"},
 			"contents": {},
 			"paths": {},
 			"content_reads": [],
@@ -620,7 +620,7 @@ def _article(**values):
 		"version_number": 1,
 		"approved_on": "2026-09-30 14:00:00",
 		"approved_by": APPROVER,
-		"author": "nik@example.com",
+		"author": "noah@example.com",
 		"change_note": "Initial release",
 		"process_owner": OWNER,
 		"body": SOP_BODY,
@@ -759,20 +759,20 @@ class TestTheArticlesHistory(GlueBase):
 				"version_number": 2,
 				"approved_on": "2026-10-02 09:00:00",
 				"author": AUTHOR,
-				"approved_by": "nik@example.com",
+				"approved_by": "noah@example.com",
 				"change_note": "Second",
 			},
 			{
 				"version_number": 1,
 				"approved_on": "2026-09-30 14:00:00",
-				"author": "nik@example.com",
+				"author": "noah@example.com",
 				"approved_by": APPROVER,
 				"change_note": "Initial release",
 			},
 		]
 		lines = printing.article_revisions(_Doc(_article(version_number=2, revisions=rows)))
 		self.assertEqual([line.version for line in lines], [1, 2])
-		self.assertEqual((lines[0].author, lines[0].approved_by), ("Nik Bradshaw", "Jared Hart"))
+		self.assertEqual((lines[0].author, lines[0].approved_by), ("Noah Brandt", "Jared Hart"))
 		self.assertEqual(lines[1].date, datetime.date(2026, 10, 2))
 
 	def test_an_article_published_before_the_rows_shows_its_live_line(self):
@@ -780,7 +780,7 @@ class TestTheArticlesHistory(GlueBase):
 		self.assertEqual(len(lines), 1)
 		self.assertEqual(
 			(lines[0].version, lines[0].author, lines[0].approved_by, lines[0].note),
-			(1, "Nik Bradshaw", "Jared Hart", "Initial release"),
+			(1, "Noah Brandt", "Jared Hart", "Initial release"),
 		)
 
 	def test_a_retired_article_says_so(self):

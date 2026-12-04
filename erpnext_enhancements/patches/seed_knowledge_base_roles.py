@@ -24,7 +24,7 @@ side effect, and it states the ``desk_access`` requirement in one place.
 profiled user's ``roles`` from the union of their profiles on every save, so a role granted to her
 directly would be wiped on her next save. The only way to give her KB Approver is a profile that
 carries it, added in the Desk as her second profile. This patch creates that profile, with the one
-role and no members. **Assigning it is a Desk step for Nik, not part of this patch**, and so is
+role and no members. **Assigning it is a Desk step for the operations manager, not part of this patch**, and so is
 granting either role to a user who has no profile (a direct grant is right for them, and a profile
 would wipe their other roles).
 

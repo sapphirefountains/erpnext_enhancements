@@ -46,7 +46,7 @@ RECORD = base.RECORD
 DRAFT = "Planner Draft Change"
 AVERY, KURT, JETT, LENA = base.AVERY, base.KURT, base.JETT, base.LENA
 STORED = "2026-10-12 09:00:00"
-NIK = "nik@example.com"
+NOAH = "noah@example.com"
 
 frappe = planner = drafts = engine = visit_crew = confirmations = dispatch = None
 
@@ -112,7 +112,7 @@ def _reset():
 	frappe.tables[DRAFT] = []
 	frappe.tables["Project"] = [{"name": "PRJ-1", "project_name": "Highlands Maintenance Contract"}]
 	frappe.get_doc = _get_doc
-	frappe.session.user = NIK
+	frappe.session.user = NOAH
 	frappe.roles = ["Maintenance Supervisor"]
 	frappe.db.savepoint = lambda name: frappe.writes.append(("savepoint", name))
 	frappe.db.rollback = lambda save_point=None: frappe.writes.append(("rollback", save_point))
@@ -183,7 +183,7 @@ class TestDrafting(_Base):
 		self.assertEqual(result["date"], "2026-10-15")
 		self.assertEqual((frappe.saved, frappe.assigned, frappe.comments), ([], [], []))
 		(row,) = _rows()
-		self.assertEqual((row["visit"], row["status"], row["owner"]), ("SMR-1", "Draft", NIK))
+		self.assertEqual((row["visit"], row["status"], row["owner"]), ("SMR-1", "Draft", NOAH))
 		self.assertEqual(row["base_modified"], STORED)
 		self.assertNotIn("task", row)
 		self.assertEqual(json.loads(row["payload"]), {"date": "2026-10-15"})
@@ -269,8 +269,8 @@ class TestOwnRowsOnly(_Base):
 	def test_the_maintenance_planner_never_touches_task_drafts(self):
 		_visit()
 		frappe.tables[DRAFT] = [
-			{"name": "T", "task": "TASK-1", "visit": None, "status": "Draft", "owner": NIK, "modified": "1"},
-			{"name": "V", "task": None, "visit": "SMR-1", "status": "Draft", "owner": NIK, "modified": "1"},
+			{"name": "T", "task": "TASK-1", "visit": None, "status": "Draft", "owner": NOAH, "modified": "1"},
+			{"name": "V", "task": None, "visit": "SMR-1", "status": "Draft", "owner": NOAH, "modified": "1"},
 		]
 		rows, _dups = drafts._draft_rows()
 		self.assertEqual([r["name"] for r in rows], ["V"])
@@ -422,7 +422,7 @@ class TestPublish(_Base):
 		self.assertEqual({r["status"] for r in _rows()}, {"Published"})
 		self.assertFalse(frappe.flags.planner_publishing)
 		((out, publisher, planner_name),) = self.notices
-		self.assertEqual((publisher, planner_name), (NIK, "Maintenance Planner"))
+		self.assertEqual((publisher, planner_name), (NOAH, "Maintenance Planner"))
 		self.assertEqual(sorted(out), [AVERY, JETT, KURT])
 		self.assertEqual(out[AVERY]["doctype"], RECORD)
 		self.assertIn("moved from", out[AVERY]["lines"][0]["text"])

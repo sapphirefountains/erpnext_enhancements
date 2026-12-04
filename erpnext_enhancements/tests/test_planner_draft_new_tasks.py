@@ -3,7 +3,7 @@
 
 """Project Planner T2 (v1.603.0): new tasks in Draft mode, paste a list, copy from another project.
 
-Nik, 2026-10-12: "build out a whole new schedule as a draft and publish it once". Publishing is also
+Noah, 2026-10-12: "build out a whole new schedule as a draft and publish it once". Publishing is also
 the moment work reaches Google Calendar (the sync reads saved Tasks only), so a drafted new task must
 NEVER be a Task before Publish. What this pins, because each part can fail quietly:
 
@@ -72,7 +72,7 @@ TUE, WED, FRI = base.TUE, base.WED, base.FRI
 SAVED, MODIFIED = base.SAVED, base.MODIFIED
 _Doc, _TaskDoc, _Throw, _PermissionError = base._Doc, base._TaskDoc, base._Throw, base._PermissionError
 DRAFT = "Planner Draft Change"
-ME = "nik@example.com"
+ME = "noah@example.com"
 REF = "draft-new:"
 
 

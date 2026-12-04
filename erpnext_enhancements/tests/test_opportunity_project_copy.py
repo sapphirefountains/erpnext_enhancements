@@ -1,6 +1,6 @@
 """Bench-free tests for what a new Project copies from its Opportunity, and the Lead warning.
 
-Nik's answers in the Opportunity field review (2026-10-13):
+Noah's answers in the Opportunity field review (2026-10-13):
 
 * Primary Address is the job site and is copied onto the Project; a Billing Address is kept beside
   it (ERPNext's own ``customer_address``, relabeled) and copied too;

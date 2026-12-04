@@ -8,7 +8,7 @@
 * **Day notes** (``Planner Day Note``): "Shop meeting 7 am", "City inspection at Riverwalk", for
   everyone or for one Planner Resource group, on both calendars, in My week and in the 6 AM digest.
 
-Nik's rules (2026-10-09), and how each is kept here:
+The operations manager's rules (2026-10-09), and how each is kept here:
 
 * **Planners can block anyone; each person can block their own time.** The planners are
   ``crew_availability.SCHEDULER_ROLES`` (System Manager, Projects Manager, Projects User,
@@ -45,7 +45,7 @@ from erpnext_enhancements.project_enhancements import crew_availability as engin
 
 BLOCK_DOCTYPE = engine.BLOCK_DOCTYPE
 NOTE_DOCTYPE = "Planner Day Note"
-#: Nik's "planners": they block anyone, read every note and write day notes. Defined in the engine.
+#: the operations manager's "planners": they block anyone, read every note and write day notes. Defined in the engine.
 SCHEDULER_ROLES = engine.SCHEDULER_ROLES
 #: Everyone who can open either planner may read blocks and notes and block their own time.
 ACCESS_ROLES = frozenset(pp.PLANNER_ROLES | mp.PLANNER_ROLES)

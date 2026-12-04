@@ -1,6 +1,6 @@
 """Excel round trip for the QuickBooks Record Matching page (v1.721.0).
 
-Nik, 2026-10-22: *"I need an excel export of the QuickBooks Record Matching screens so the bookkeeper
+The operations manager, 2026-10-22: *"I need an excel export of the QuickBooks Record Matching screens so the bookkeeper
 can work on them in Excel and later I can take her work and reimport it into ERPNext."*
 
 **Export** writes one workbook: an Instructions sheet in plain words, one sheet per QBO
@@ -41,10 +41,10 @@ Things this module is careful about:
 * **"Already done" is decided before "stale".** Applying a row changes its fingerprint, so a
   second import of the same file would otherwise report every row stale; it checks whether
   the row already holds the decision's outcome first, and reports it unchanged.
-* **Two QBO records linked to one ERPNext record is a warning, not a refusal** (Nik,
+* **Two QBO records linked to one ERPNext record is a warning, not a refusal** (the operations manager,
   2026-10-22): QBO duplicates are the common case, and the merge policy folds each import
   copy into the chosen record exactly as two clicks on the page would.
-* **Notes are saved as a Comment on the Sync Mapping row** (Nik, 2026-10-22), and a note is
+* **Notes are saved as a Comment on the Sync Mapping row** (the operations manager, 2026-10-22), and a note is
   "already saved" when an existing comment on that row contains its text, so importing the
   same file twice adds no second comment.
 * **The export runs as a background job** and the page polls for it. The Masters queue is
@@ -421,7 +421,7 @@ def instructions(meta) -> list:
 		"the best suggestion; change it if that is not the right one.",
 		"Fill blank fields from QBO -- 'Yes' copies the QuickBooks details into the ERPNext record's empty "
 		"fields when linking. Only used with Link.",
-		"Notes -- anything you want Nik to see. Notes are saved on the row in ERPNext when the file is "
+		"Notes -- anything you want the operations manager to see. Notes are saved on the row in ERPNext when the file is "
 		"imported, with or without a decision.",
 		"",
 		"Suggestions: the percentage is how closely the names match (100% = the same name).",
@@ -430,8 +430,8 @@ def instructions(meta) -> list:
 		"columns are how ERPNext finds the row again. Filtering and column widths still work; sorting is "
 		"turned off because it would move the protected cells. You can add your own tabs.",
 		"",
-		"When you are done, save the file as an Excel workbook (.xlsx, not .csv) and send it to Nik. "
-		"Nothing changes in ERPNext until Nik imports it, checks the preview, and clicks Apply. If a row "
+		"When you are done, save the file as an Excel workbook (.xlsx, not .csv) and send it to the operations manager. "
+		"Nothing changes in ERPNext until the operations manager imports it, checks the preview, and clicks Apply. If a row "
 		"changes in ERPNext in the meantime, the import skips that row and says so.",
 		"",
 		f"Exported {meta.get('exported_on') or ''} by {meta.get('exported_by') or ''}.",
@@ -885,7 +885,7 @@ def _already(decision, current) -> str:
 
 def shared_target_warnings(rows, results) -> None:
 	"""Add a warning to every Link that shares its target with another row in the file
-	(Nik, 2026-10-22: warn, still apply). Mutates ``results``."""
+	(the operations manager, 2026-10-22: warn, still apply). Mutates ``results``."""
 	claims: dict = {}
 	for index, (row, result) in enumerate(zip(rows, results, strict=True)):
 		if result.get("action") == LINK:

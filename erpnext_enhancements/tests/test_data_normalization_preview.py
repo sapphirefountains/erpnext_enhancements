@@ -133,7 +133,7 @@ class TestPreview(unittest.TestCase):
         self.db = FakeDB(
             tables={
                 "Contact": [
-                    contact("C-1", phone="801-555-0100", email_id="Nik@Example.com", first_name="Nik"),
+                    contact("C-1", phone="801-555-0100", email_id="Noah@Example.com", first_name="Noah"),
                     contact("C-2", phone="65-688-000-88"),
                     contact("C-3", docstatus=1, phone="8015550100"),
                     contact("C-4", docstatus=2, email_id="X@Y.COM"),
@@ -182,7 +182,7 @@ class TestPreview(unittest.TestCase):
         (phone,) = self._find(data, "C-1", "phone")
         self.assertEqual((phone["status"], phone["normalized"]), (report.STATUS_CHANGE, "+18015550100"))
         (email,) = self._find(data, "C-1", "email_id")
-        self.assertEqual(email["normalized"], "nik@example.com")
+        self.assertEqual(email["normalized"], "noah@example.com")
         (clean,) = self._find(data, "C-5", "mobile_no")
         self.assertEqual(clean["status"], report.STATUS_CLEAN)
         (blank,) = self._find(data, "C-6", "first_name")

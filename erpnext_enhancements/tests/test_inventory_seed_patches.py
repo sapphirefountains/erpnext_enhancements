@@ -7,7 +7,7 @@
   whole value is the two branches it does NOT write: a Single that has never been saved (one
   written row would stop it loading its declared defaults), and a field that already has a
   row, even an empty one (somebody emptied the list to stop the email; that is a decision).
-* ``seed_inventory_kpi_targets`` gives Nik's approved targets to the inventory and new-item
+* ``seed_inventory_kpi_targets`` gives Noah's approved targets to the inventory and new-item
   naming KPIs. A row that exists wins, and every key must be one its department's snapshot
   actually publishes, graded in the direction the snapshot grades it -- a target on a
   misspelt key sits in the table grading nothing, and nobody sees it.

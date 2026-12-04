@@ -6,14 +6,14 @@ grid's "Start from template..." offers:
 * **Fountain build phases (DOC-0041)**: phases 100-700 as group template Tasks (number, the phases each
   runs after, and its procurement checklist), each with its labor and subcontract tasks and one
   Project management task, in order. Phase 800 is left out.
-* Six starter **bundles** ("Bundle: Control panel design + build" and five more), Nik's list of
+* Six starter **bundles** ("Bundle: Control panel design + build" and five more), the operations manager's list of
   2026-10-12 drafted for him to correct: blank hours, tasks in order, Review status *Needs review*.
 
 The content is ``project_enhancements/data/planner_templates.json``, derived from the spreadsheet by
 ``scripts/derive_planner_templates.py`` (nothing parses a spreadsheet at migrate time).
 
 * **Insert-only, by template name.** A template that exists is skipped whole, never compared, never
-  touched: once seeded it is Nik's to edit in the Desk, and a later migrate must not put the draft back.
+  touched: once seeded it is the operations manager's to edit in the Desk, and a later migrate must not put the draft back.
   A deleted one stays deleted (a patch runs once).
 * **The custom fields first.** Patches run before fixture sync, so on the deploy that introduces them
   the template fields do not exist yet; the patch creates each one missing from the exact record in

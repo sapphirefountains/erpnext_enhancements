@@ -58,7 +58,7 @@ def _require_hrms(doctype, feature):
 
 	And the way that works, not "install hrms": on production it cannot be installed
 	(``accounting_intake/actions/receipt_expense.py`` says why), and accounting reimburses
-	travel from the trip instead (Nik, 2026-09-28). Until v1.556.2 it told the caller to
+	travel from the trip instead (the operations manager, 2026-09-28). Until v1.556.2 it told the caller to
 	install hrms."""
 	if not frappe.db.exists("DocType", doctype):
 		frappe.throw(

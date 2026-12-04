@@ -3,7 +3,7 @@
  * The sidebar rail (sidebar_rail.js, v1.793.0), executed against a stub of frappe 16.53's Sidebar
  * prototype, storage and jQuery rather than grepped.
  *
- * Nik, 2026-11-03: the module sidebar beside the dock should be an icon rail with hover labels and
+ * Noah, 2026-11-03: the module sidebar beside the dock should be an icon rail with hover labels and
  * a pin, the rows a person uses most first, count badges, a Recent list, the rail by default, and a
  * bottom bar on phones. Every rule below fails silently in production (the sidebar simply hides, or
  * a row is drawn in the wrong place, or a count is wrong), so each is executed here:

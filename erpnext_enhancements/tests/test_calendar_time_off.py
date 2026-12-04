@@ -159,7 +159,7 @@ class _Site:
 				"holidays_calendar_id": HOLIDAYS,
 				"days_back": 14,
 				"days_ahead": 180,
-				"authorized_by": "nik@example.com",
+				"authorized_by": "noah@example.com",
 				"time_off_alert_recipients": [],
 				"time_off_sync_token": "",
 			},
@@ -937,7 +937,7 @@ class ConflictAlert(unittest.TestCase):
 
 	def test_recipients_fall_back_to_the_authorizer(self):
 		frappe.site.settings["time_off_alert_recipients"] = []
-		self.assertEqual(time_off.recipients(frappe.site.settings), ["nik@example.com"])
+		self.assertEqual(time_off.recipients(frappe.site.settings), ["noah@example.com"])
 
 
 # ---------------------------------------------------------------------- the loop guard

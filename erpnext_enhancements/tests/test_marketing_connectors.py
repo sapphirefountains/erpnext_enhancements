@@ -780,7 +780,7 @@ class TaskShimTests(unittest.TestCase):
 		self.assertEqual((kw["queue"], kw["job_id"], kw["deduplicate"]), ("long", C.SYNC_JOB_ID, True))
 
 	def test_prune_deletes_raw_payloads_and_nothing_else(self):
-		# v1.756.0 (Nik, 2026-10-29: keep a history): Ad Click is the only copy past Google's 90 days.
+		# v1.756.0 (Noah, 2026-10-29: keep a history): Ad Click is the only copy past Google's 90 days.
 		reset()
 		from erpnext_enhancements.marketing.core import sync
 
@@ -798,11 +798,11 @@ class OAuthTests(unittest.TestCase):
 		reset()
 		from erpnext_enhancements.marketing.core import oauth
 
-		state = oauth.mint_state(C.PLATFORM_META, "nik@example.com")
+		state = oauth.mint_state(C.PLATFORM_META, "noah@example.com")
 		self.assertIsNone(oauth.consume_state(state, "someone@example.com"))
-		state = oauth.mint_state(C.PLATFORM_META, "nik@example.com")
-		self.assertEqual(oauth.consume_state(state, "nik@example.com"), C.PLATFORM_META)
-		self.assertIsNone(oauth.consume_state(state, "nik@example.com"), "single use")
+		state = oauth.mint_state(C.PLATFORM_META, "noah@example.com")
+		self.assertEqual(oauth.consume_state(state, "noah@example.com"), C.PLATFORM_META)
+		self.assertIsNone(oauth.consume_state(state, "noah@example.com"), "single use")
 
 	def test_authorization_url(self):
 		reset()
@@ -1058,10 +1058,10 @@ class PublishConnectTests(unittest.TestCase):
 
 		for name in self.P.PUBLISH_CONNECTIONS:
 			self.assertEqual(
-				oauth.consume_state(oauth.mint_state(name, "nik@example.com"), "nik@example.com"), name
+				oauth.consume_state(oauth.mint_state(name, "noah@example.com"), "noah@example.com"), name
 			)
 		self.assertIsNone(
-			oauth.consume_state(oauth.mint_state("Facebook", "nik@example.com"), "nik@example.com")
+			oauth.consume_state(oauth.mint_state("Facebook", "noah@example.com"), "noah@example.com")
 		)
 
 	def test_prefixes_are_disjoint_and_resolve(self):

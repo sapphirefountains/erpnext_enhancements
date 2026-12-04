@@ -1,6 +1,6 @@
 """Bench-free tests for the Rental Agreement and Owner Contract reworked like the maintenance agreement.
 
-Nik, 2026-10-13, after the Maintenance Services Agreement gained the Word copy's layout and "an
+Noah, 2026-10-13, after the Maintenance Services Agreement gained the Word copy's layout and "an
 input for everything it prints": "do the rental and owner agreements the same way." This suite
 pins what would otherwise fail silently:
 
@@ -404,7 +404,7 @@ class TestLayout(unittest.TestCase):
                     self.assertTrue(line.endswith((") }}</p>", ") }}{% endif %}</p>")), line[:80])
 
     def test_owner_phase_initials_print_only_for_selected_phases(self):
-        """Nik, 2026-10-13: "only print initials for selected phases"."""
+        """Noah, 2026-10-13: "only print initials for selected phases"."""
 
         def keys(*selected):
             phases = {k: _Doc(included=1 if k in selected else 0) for k in ("design", "construction", "maintenance")}
@@ -442,7 +442,7 @@ def _visibility():
 
 
 class TestEveryPrintedFieldHasAnInput(unittest.TestCase):
-    """Nik: "the matching should come from inputted information. If we are missing check boxes or
+    """Noah: "the matching should come from inputted information. If we are missing check boxes or
     fields or addresses or whatever, we need inputs for those so we can set them." """
 
     def check(self, template_key, path, extra=()):

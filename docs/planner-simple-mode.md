@@ -1,15 +1,15 @@
 # Planner Simple mode: every job, done and coming up, in one quiet list
 
-Nik, 2026-10-22: "Add an easy view that is simple and doesn't overwhelm the user, but enables them to
+The operations manager, 2026-10-22: "Add an easy view that is simple and doesn't overwhelm the user, but enables them to
 quickly and easily see all the data in a simple view, both historical data and future data."
 
 This came the day after the planner UX redesign (`docs/planner-ux-redesign.md`) shipped its twelve PRs.
 That redesign's main complaint was "too much to learn", and the planners still carry five tabs, filters,
 alert chips, + Add and More. Simple mode is the opposite: one switch, one search box, and a card per job.
 
-## Nik's decisions (2026-10-22)
+## The operations manager's decisions (2026-10-22)
 
-| # | Question | Nik's answer |
+| # | Question | The operations manager's answer |
 |---|---|---|
 | S1 | Where it lives | **"Simple mode switch"**: a toggle on the planner that swaps the whole toolbar for a stripped-down view. Not a sixth tab, not a new page, not the Project form |
 | S2 | Who it is for | **"Managers / office", "PMs"**: people who look, more than people who schedule |
@@ -48,7 +48,7 @@ alert chips, + Add and More. Simple mode is the opposite: one switch, one search
  │ ✓ Oct 1   Mobilize                 │   Oct 28  Pour slab                  KJ AH              │
  │   Show all 14                      │   Show all 25 · 3 not scheduled                         │
  └──────────────────────────────────── today Thu Oct 22 ──────────────────────────────────────┘
- ┌ Hess Construction – Colony 256 · PM Nik · Aug 10 2026 – Jun 2 2027                   Active ┐
+ ┌ Hess Construction – Colony 256 · PM the operations manager · Aug 10 2026 – Jun 2 2027                   Active ┐
  …
                                       [ Show more jobs ]
 ```

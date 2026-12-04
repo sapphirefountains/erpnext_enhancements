@@ -65,7 +65,7 @@ task_writer = None
 states = None
 STATE = None
 
-REVIEWER = "nik@example.com"
+REVIEWER = "noah@example.com"
 ERPNEXT = "PRJ-00580"
 TRITON_PROJECT = "PRJ-00755"
 WRONG_DUPLICATE = "TASK-2026-02912"

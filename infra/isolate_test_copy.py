@@ -26,7 +26,7 @@ site from the current directory.
 
 After the isolation, each allow-listed person enrolls an authenticator app on TEST (two-factor sign-in
 stays on: beta is public). The copy cannot email the setup QR code, so the script shows it in the
-terminal instead, for Nik to show that person in person:
+terminal instead, for the operations manager to show that person in person:
 
     ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com --otp-enroll pat@example.com
 

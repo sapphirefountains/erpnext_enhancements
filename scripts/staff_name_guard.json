@@ -11,9 +11,11 @@
   "15326ae0a4261cc68f523045c11a05df782f6cb67253eaf43372389ece906ceb",
   "166bf3c9c2a9a03e5cd87e817e024959e561879d58bc90add6c68800c4e2204e",
   "18dcbf0b124724d813e01cb8950eba96295e95f88bf3b286b8b793a520ebc8b0",
+  "1c404b05aec9477ae939a603ec989988dc83e69b307adc46dca3d765d9884b1b",
   "2377a438692b5c812b35924db0daf05668f26430b6401a731d996b656cff788e",
   "29da3428169d3e9a560cf5fb8e0f5baae38df106a8eb5a847361a433e6ae01a6",
   "35698364787762ea6ba0879b1e7487ae9c3a73bea0d949f710a304514a1cf637",
+  "38ee9d877c9a351683b581f71fd1cbfbb6a1159b64fb944609e912ea2039298b",
   "3a9710f9e7f384874c380fcd3ea0a04e16de6e1d1122a19c0d295a7c9ca67105",
   "3be645145a6cfdc97e562c21efded7d00d3defbeb73889b7a30b2c4481bfaeff",
   "3f00923f420dbfd63b8ec158fd6794d745a0f166d0da1fe2428fa2106716258b",
@@ -22,7 +24,9 @@
   "51fde994041981e2730bb9e4abbb35181e06a330296c2a834325453f974587ee",
   "5513fc828ae95c32069b6bc6ceaf0ad595851987e4181ccbe4cb50c9b8702a32",
   "5f7b4cc227deefc3a2176cc890c5f5c1bfb6c6216651a16de5ed86f991f8fc99",
+  "5fffa1f887978ae12b53033bf4f95dfee765cfd6c2e84ba9193f269b9946d37c",
   "618e21b1206597e51a25d2507b45edc1cd45e1c8f27e3675f22b4b86c13cbbeb",
+  "6a5ffc3077fc12d051a4e5e0e889e498b51ee793b4eff739e51beef43800746a",
   "6bd6ba499dedc597b8595e4636dc804590963068bf2376b290902f2e460cf730",
   "6dcdb41693fa2e2a030aece68db686bb14b2462ac1869dffdae5a2f52b9cbe12",
   "711b9fe8f7cf75285e06b997f33e89fbc46f82047a8c6dcc6dfaef1371950a58",
@@ -109,6 +113,22 @@
     "erpnext_enhancements/templates/contracts/architect_agreement.html"
    ],
    "why": "The notice block of a contract template that is sent to customers; changing it changes the contract."
+  },
+  {
+   "digest": "38ee9d877c9a351683b581f71fd1cbfbb6a1159b64fb944609e912ea2039298b",
+   "paths": [
+    "erpnext_enhancements/api/telephony.py",
+    "erpnext_enhancements/public/js/telephony_client.js",
+    "erpnext_enhancements/api/README.md"
+   ],
+   "why": "Part of a legacy Twilio client identity the softphone still registers under; changing it needs a matching change in Triton."
+  },
+  {
+   "digest": "12cb29ed6334c39d9e13ed519e4e6306ab486a39d82e29f660ca0a852a17d541",
+   "paths": [
+    "docs/fountain-designer/catalog/approved.json"
+   ],
+   "why": "The User id the catalog seed writes into each Item's verified-by link; a value that is not a User leaves it blank."
   }
  ]
 }

@@ -1,7 +1,7 @@
 """Field help for the guided flow and the Desk form (form kit P4.3).
 
 Every field gets two pieces of help, and they live in the repository, one file per DocType in
-``form_kit/help_text/`` (``opportunity.json``), changed by PR like the layout. Nik decided
+``form_kit/help_text/`` (``opportunity.json``), changed by PR like the layout. The operations manager decided
 (2026-10-13) that there is no Desk-editable Field Help:
 
 ``hint``

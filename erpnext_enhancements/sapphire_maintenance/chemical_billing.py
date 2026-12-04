@@ -2,7 +2,7 @@
 
 Since v1.594.0 a visit records chemicals the way the technician counts them: doses ("1 cap
 full", "2 tablets"), not stock quantities. Both invoice builders still billed ``qty`` of the
-item at its selling price, so "1 cap full" of acid billed a bottle. Nik, 2026-10-13: per dose
+item at its selling price, so "1 cap full" of acid billed a bottle. The operations manager, 2026-10-13: per dose
 or whole container "depends on the agreement and such of the items as sometimes a full bottle
 needs to be billed because we can't use it after it cures or something, so it's entirely
 situational".

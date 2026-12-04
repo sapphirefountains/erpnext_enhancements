@@ -5239,7 +5239,7 @@ def test_party_default_group_is_none_and_never_a_lookup(monkeypatch):
 	added (Staffing -> Event Decor -> Encapsulant -> Labels -> Garbage & Junk Removal) and
 	466 Customers into "Government". The stub here answers every get_value with the last
 	landing group so a regression to the lookup shows up as the wrong value AND as a call.
-	A wrong group is worse than no group (Nik, 2026-09-22): the default is None.
+	A wrong group is worse than no group (Noah, 2026-09-22): the default is None.
 	"""
 	frappe = install_frappe_stub()
 	from erpnext_enhancements.quickbooks_online.core import mapping

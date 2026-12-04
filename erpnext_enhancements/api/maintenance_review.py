@@ -1,6 +1,6 @@
 """The Visit Review page's backend: every visit waiting for review, and the two decisions on it.
 
-TASK-2026-02474 (A1 of the 2026-10-12 Maintenance tools plan). Reviewers (the AP/AR lead, the CEO, Nik
+TASK-2026-02474 (A1 of the 2026-10-12 Maintenance tools plan). Reviewers (the AP/AR lead, the CEO, the operations manager
 and the project manager, who hold **Maintenance Reviewer**) had no list of what was waiting, only the
 review emails and the raw record list. The page ``sapphire_maintenance/page/visit_review``
 (``/desk/visit-review``) shows the queue oldest first, and ``/desk/visit-review/<visit>``
@@ -35,7 +35,7 @@ reviewer sees the queue but is offered no decision, because the workflow gives t
 
 **The history (v1.849.0).** ``/desk/visit-review/history`` lists the visits already decided,
 newest decision first, each with its timeline (``sapphire_maintenance/review_history.py``), and
-each visit's screen shows the same timeline. Nik, 2026-11-30, chose that technicians see it
+each visit's screen shows the same timeline. The operations manager, 2026-11-30, chose that technicians see it
 too, so it has a wider door than the rest of the page: :data:`HISTORY_ROLES` adds Maintenance
 User, and :func:`_history_scope` narrows such a user to the visits they did (technician or
 crew, :func:`did_the_visit`). That user also opens their own visits' screens here, read-only,

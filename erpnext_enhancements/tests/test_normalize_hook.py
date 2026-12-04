@@ -118,15 +118,15 @@ class TestDraftSave(_Reset):
             "Contact",
             mobile_no="801-555-0100 x12",
             custom_phone_number="(801) 555-0101",
-            email_id="  Nik@Example.COM ",
-            first_name="  Nik  ",
+            email_id="  Noah@Example.COM ",
+            first_name="  Noah  ",
             company_name="Untouched  Co",
         )
         hook.normalize_doc(doc, "before_validate")
         self.assertEqual(doc.get("mobile_no"), "+18015550100,12")
         self.assertEqual(doc.get("custom_phone_number"), "+18015550101")
-        self.assertEqual(doc.get("email_id"), "nik@example.com")
-        self.assertEqual(doc.get("first_name"), "Nik")
+        self.assertEqual(doc.get("email_id"), "noah@example.com")
+        self.assertEqual(doc.get("first_name"), "Noah")
         # Not in the registry: never touched.
         self.assertEqual(doc.get("company_name"), "Untouched  Co")
 
@@ -188,12 +188,12 @@ class TestNeverRewritesASubmittedRecord(_Reset):
 class TestChildRows(_Reset):
     def test_registered_child_rows_are_normalized_with_their_parent(self):
         phone_row = FakeDoc("Contact Phone", phone="801 555 0100")
-        email_row = FakeDoc("Contact Email", email_id="NIK@EXAMPLE.COM")
+        email_row = FakeDoc("Contact Email", email_id="NOAH@EXAMPLE.COM")
         link_row = FakeDoc("Dynamic Link", link_name="  Acme  ")
         doc = FakeDoc("Contact", children=[phone_row, email_row, link_row])
         hook.normalize_doc(doc)
         self.assertEqual(phone_row.get("phone"), "+18015550100")
-        self.assertEqual(email_row.get("email_id"), "nik@example.com")
+        self.assertEqual(email_row.get("email_id"), "noah@example.com")
         self.assertEqual(link_row.get("link_name"), "  Acme  ")
 
     def test_a_parent_outside_fields_still_reaches_its_registered_rows(self):
@@ -451,7 +451,7 @@ class TestDisplayFaces(_Reset):
         self.assertEqual(vd.sf_phone(None), "")
         self.assertEqual(vd.shown_if_stored_phone("+18015550100"), "(801) 555-0100")
         # Only the exact stored shape: a typed number, a name or an amount is left as it is.
-        for value in ("801-555-0100", "Nik Bradshaw", "+1 801 555 0100", 42, None):
+        for value in ("801-555-0100", "Noah Brandt", "+1 801 555 0100", 42, None):
             with self.subTest(value=value):
                 self.assertEqual(vd.shown_if_stored_phone(value), value)
 

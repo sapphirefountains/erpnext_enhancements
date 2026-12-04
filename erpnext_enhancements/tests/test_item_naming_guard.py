@@ -4,7 +4,7 @@
 """The new-Item naming guard: what it refuses, and every door it leaves open. Bench-free.
 
 ``inventory_enhancements.item_naming_guard`` is the app's first ``Item`` doc_event (v1.532.0;
-Nik, 2026-09-24, TASK-2026-02238). It refuses a NEW Item for two findings only. The half of
+Noah, 2026-09-24, TASK-2026-02238). It refuses a NEW Item for two findings only. The half of
 this worth a test is the skips, because every one of them is a place where refusing would be
 wrong and none of them would look wrong in review: an existing Item, a Data Import, a migrate,
 a background job such as the QuickBooks sync, and an in-request caller that generates the

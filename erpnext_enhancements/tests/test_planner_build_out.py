@@ -3,7 +3,7 @@
 
 """Project Planner T1 (v1.602.0): build out a project's tasks without leaving the planner.
 
-Nik, 2026-10-12: "I definitely want to be able to easily create tasks for projects in the project
+Noah, 2026-10-12: "I definitely want to be able to easily create tasks for projects in the project
 planner screen so I don't have to leave it to build out tasks for a project." Three things, and what
 this pins, because each can fail quietly:
 
@@ -198,7 +198,7 @@ class TestHelpers(unittest.TestCase):
 			self.assertIn(needle, sql)
 		self.assertEqual(values["active"], "Active")
 		# Only canceled work and templates are "not a task": a project whose tasks are all finished has
-		# had tasks, so it is NOT listed (Nik, 2026-10-12), and the query no longer tests finished at all.
+		# had tasks, so it is NOT listed (Noah, 2026-10-12), and the query no longer tests finished at all.
 		self.assertEqual(tuple(values["not_a_task"]), ("Canceled", "Cancelled", "Template"))
 		for finished in ("Completed", "Invoiced"):
 			self.assertNotIn(finished, values["not_a_task"])
@@ -696,9 +696,9 @@ class TestUndoBuildOut(_Site):
 		super().setUp()
 		self.tasks = [{"task": "TASK-A", "modified": SAVED}, {"task": "TASK-B", "modified": SAVED}]
 		self.phases = [{"task": "TASK-P", "modified": "2026-10-09 10:05:00"}]
-		base._task("TASK-A", parent_task="TASK-P", modified=SAVED, owner="nik@example.com")
-		base._task("TASK-B", parent_task="TASK-P", modified=SAVED, owner="nik@example.com")
-		base._task("TASK-P", is_group=1, modified="2026-10-09 10:05:00", owner="nik@example.com")
+		base._task("TASK-A", parent_task="TASK-P", modified=SAVED, owner="noah@example.com")
+		base._task("TASK-B", parent_task="TASK-P", modified=SAVED, owner="noah@example.com")
+		base._task("TASK-P", is_group=1, modified="2026-10-09 10:05:00", owner="noah@example.com")
 		self.frappe.tables["Task"] = [
 			_leaf("TASK-A", "A", parent_task="TASK-P"),
 			_leaf("TASK-B", "B", parent_task="TASK-P"),

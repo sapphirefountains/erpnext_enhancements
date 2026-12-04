@@ -5,7 +5,7 @@
 
 On a phone the Project Planner opens on **Today**: the signed-in person's stops for the day and the day
 after, in route order, each with its leave-by and arrival times, the site, what the work is, the address,
-crewmates, equipment and weather, then the day's route map and *Block my time*. Nik's D4 (2026-10-21):
+crewmates, equipment and weather, then the day's route map and *Block my time*. Noah's D4 (2026-10-21):
 "Today + tomorrow list", "Today's route map", "Block my own time". Declined and absent: the "running
 late" / "can't make it" field buttons and the phone ICS feed.
 
@@ -19,7 +19,7 @@ What this pins, because each of them fails quietly:
 * **Distances are imperial** on the screen (``mi``, never ``km``); routing stays in km underneath.
 * **The page's rules** (landing, history, Back, Block my time) run in ``scripts/test_planner_today.js``
   against the real page script. This pins the wiring around them: the hooks are where the other suites
-  expect them, Today adds no write, and the landing opens the tab this DEVICE showed last, or Today the first time on a phone (Nik, 2026-10-21; the tab is per device, the filters per person).
+  expect them, Today adds no write, and the landing opens the tab this DEVICE showed last, or Today the first time on a phone (Noah, 2026-10-21; the tab is per device, the filters per person).
 
 Server tests are bench-free: they reuse ``test_planner_phase3b``'s ``frappe`` stub and the real modules.
 
@@ -352,7 +352,7 @@ class TestThePageScript(unittest.TestCase):
 			self.assertEqual(self.code.count(line), 1, line)
 
 	def test_the_landing_waits_for_the_saved_filters_and_never_reads_a_saved_view(self):
-		"""Nik, 2026-10-21: the tab is per device; the filters stay per person."""
+		"""Noah, 2026-10-21: the tab is per device; the filters stay per person."""
 		body = self.code[self.code.index("\tp6c_before_route() {") :]
 		body = body[: body.index("\n\t},")]
 		# After the person's saved views are in and their filters are applied...
@@ -409,7 +409,7 @@ class TestThePageScript(unittest.TestCase):
 		for forbidden in ("save_task", "add_crew", "swap_crew", "this.send(", "shift_successors", "bulk_update", "with_draft", "draft_args"):
 			self.assertNotIn(forbidden, self.block, forbidden)
 
-	def test_the_field_buttons_nik_declined_are_not_here(self):
+	def test_the_field_buttons_noah_declined_are_not_here(self):
 		lowered = self.block.lower()
 		for declined in ("running late", "can't make it", "cannot make it", ".ics", "webcal"):
 			self.assertNotIn(declined, lowered, declined)

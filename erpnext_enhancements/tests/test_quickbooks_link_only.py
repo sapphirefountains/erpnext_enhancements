@@ -1,6 +1,6 @@
 """Bench-free tests for "QuickBooks sync links, never overwrites" (v1.800.0).
 
-Nik's decision of 2026-10-06 has two halves, and this file pins both.
+Noah's decision of 2026-10-06 has two halves, and this file pins both.
 
 **No self-starting imports.** ``sync.retry_failed`` used to end by running a full Import All
 whenever a failed Import All or Run Resync log existed. The hourly scheduler called it on the
@@ -1299,7 +1299,7 @@ def test_auto_link_still_links_a_record_no_other_quickbooks_record_owns(monkeypa
 
 def test_link_with_fill_blanks_is_refused_on_a_record_another_quickbooks_record_links(monkeypatch):
 	"""A person's Link is an explicit action and two QuickBooks records may link one ERPNext
-	record (Nik, 2026-10-22: a warning, not a refusal). What is refused is "Fill blank fields
+	record (Noah, 2026-10-22: a warning, not a refusal). What is refused is "Fill blank fields
 	from QBO" onto a record that is already another QuickBooks record's: the link goes ahead
 	without it, and the record is not saved."""
 	frappe = install_frappe_stub()
