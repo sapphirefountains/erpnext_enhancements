@@ -258,8 +258,7 @@ template whose headers are field names (`posting_date`) still works.
   - **What now asks for a type:**
     - the Desk form;
     - the Customer form's **Create > Payment Entry**: ERPNext's mapping fills the customer but not the type, so the entry opens blank, and picking Receive fetches the accounts;
-    - a Data Import without a Payment Type column, refused by ERPNext's `validate_payment_type`;
-    - an API insert that leaves the type out, refused the same way.
+    - a Data Import without a Payment Type column, and an API insert that leaves the type out. Both are refused: ERPNext reports a missing party or payment type. Its validation asks for the party type and party before it checks the payment type, so an entry without a party hears about the party first.
   - **Checked before building**, on TEST on 2026-12-04, with the blank option applied in the page only:
     - nothing in ERPNext's Payment Entry script or this app's two Payment Entry scripts threw;
     - Save was refused in the browser, before any request, with Payment Type first in the list.

@@ -36,7 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - the Customer form's Create > Payment Entry, whose ERPNext mapping fills the customer but not
       the type;
     - a Data Import without a Payment Type column, and an API insert that leaves the type out. Both
-      are refused by ERPNext's `validate_payment_type`.
+      are refused: ERPNext reports a missing party or payment type. Its validation asks for the
+      party type and party before it checks the payment type, so an entry without a party hears
+      about the party first.
   - **Checked before building**, on TEST, with the blank option applied in the browser page only:
     - neither ERPNext's Payment Entry script nor this app's two Payment Entry scripts threw;
     - Save was refused before any request, with Payment Type first in the list;
