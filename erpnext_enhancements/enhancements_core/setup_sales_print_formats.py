@@ -4,7 +4,7 @@ These are the documents customers actually receive, and from 2027-01-01 they lea
 ERPNext rather than QuickBooks. Before this there were none: every sales document fell
 back to the stock `* Standard` format, which is unbranded and shows internal fields.
 
-Since v1.494.0 the chrome comes from `print_style` — the "Pillar Stripe" concept Nik
+Since v1.494.0 the chrome comes from `print_style` — the "Pillar Stripe" concept the operations manager
 picked from the design canvas on 2026-09-21, in the design system's own tokens — and
 this module composes only the document: the facts under the letterhead, the line table,
 the totals, the terms and the document-specific tail. Same `after_migrate` upsert as

@@ -262,19 +262,19 @@ class EditedSinceSync(unittest.TestCase):
 
 	def test_a_person_saving_after_the_sync(self):
 		later = SYNCED + datetime.timedelta(minutes=5)
-		self.assertTrue(report.edited_since_sync(later, "lisa@example.com", SYNCED))
+		self.assertTrue(report.edited_since_sync(later, "lena@example.com", SYNCED))
 
 	def test_a_persons_own_refresh_is_not_an_edit(self):
 		# Refresh draft saves, then save_mapping stamps last_synced_at after it.
 		earlier = SYNCED - datetime.timedelta(seconds=1)
-		self.assertFalse(report.edited_since_sync(earlier, "lisa@example.com", SYNCED))
+		self.assertFalse(report.edited_since_sync(earlier, "lena@example.com", SYNCED))
 
 	def test_no_sync_stamp_and_a_person_saved_it(self):
-		self.assertTrue(report.edited_since_sync(SYNCED, "lisa@example.com", None))
+		self.assertTrue(report.edited_since_sync(SYNCED, "lena@example.com", None))
 
 	def test_string_datetimes(self):
 		self.assertTrue(
-			report.edited_since_sync("2026-11-12 09:00:00", "lisa@example.com", "2026-11-10 15:20:09")
+			report.edited_since_sync("2026-11-12 09:00:00", "lena@example.com", "2026-11-10 15:20:09")
 		)
 
 
@@ -290,7 +290,7 @@ class BuildRows(unittest.TestCase):
 				"F",
 				total=200.0,
 				payload="pf",
-				modified_by="lisa@example.com",
+				modified_by="lena@example.com",
 				modified=SYNCED.replace(day=20),
 			),
 			_raw("G", total=310.0, payload="pg", entity="SalesReceipt"),

@@ -5,7 +5,7 @@
  * of every form, and the Training rail (the left column of the Training pages).
  * Loaded via: erpnext_enhancements.bundle.js (global); the CSS half is desk_enhancements.bundle.css.
  *
- * Nik, 2026-10-22: "if they toggle the sidebar once and then hide the menu picker on the left side,
+ * The operations manager, 2026-10-22: "if they toggle the sidebar once and then hide the menu picker on the left side,
  * it should globally do that until they change it back." Decided with him the same day: two
  * settings, kept in THIS BROWSER only (localStorage), and a phone ignores both.
  *

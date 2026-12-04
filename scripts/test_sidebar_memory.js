@@ -3,7 +3,7 @@
  * Sidebar memory (sidebar_memory.js, v1.717.0), executed against a stubbed DOM, jQuery, storage
  * and frappe rather than grepped.
  *
- * Nik, 2026-10-22: a sidebar a person hides must stay hidden on every page until they show it
+ * The operations manager, 2026-10-22: a sidebar a person hides must stay hidden on every page until they show it
  * again. Every rule below fails silently in production -- nothing throws, a sidebar is simply open
  * again, or a button is missing, or a phone is stranded:
  *
@@ -595,8 +595,8 @@ function makeDockSidebarClass(storage, { drawer = false } = {}) {
 }
 
 // --- 13. Per user: a shared browser does not hand one person's choice to the next -----------------
-const A = 'lisa@example.com';
-const B = 'james@example.com';
+const A = 'lena@example.com';
+const B = 'jared@example.com';
 {
 	const storage = makeStorage();
 	const first = load({ storage, user: A });
@@ -611,7 +611,7 @@ const B = 'james@example.com';
 {
 	// Cookie fallback when frappe.session is not set yet at evaluation.
 	const storage = makeStorage({ [PAGE + '@' + A]: '1' });
-	check(load({ storage, cookie: 'sid=abc; user_id=lisa%40example.com' }).html(), 'frappe.session missing at evaluation: the user_id cookie names the user');
+	check(load({ storage, cookie: 'sid=abc; user_id=lena%40example.com' }).html(), 'frappe.session missing at evaluation: the user_id cookie names the user');
 	check(!load({ storage, cookie: 'user_id=Guest' }).html(), 'Guest keeps the shared key and never reads a user\'s');
 }
 {

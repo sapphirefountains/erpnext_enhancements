@@ -236,7 +236,7 @@ class TestVisitWizardHistory(unittest.TestCase):
 class TestVisitDateWindow(unittest.TestCase):
 	"""The date picker mirrors ``checked_visit_date`` (api/maintenance_visit.py), executed in node.
 
-	Nik, 2026-11-02: PRJ-00744-2026-V002 was scheduled 96 days back and the wizard refused its
+	The operations manager, 2026-11-02: PRJ-00744-2026-V002 was scheduled 96 days back and the wizard refused its
 	own scheduled day. A scheduled visit may now be dated back to that day; an unscheduled one
 	keeps the 60-day window; a Maintenance Reviewer has none; the future is refused for all.
 	The server's suite (test_maintenance_visit_crews) checks the same cases.

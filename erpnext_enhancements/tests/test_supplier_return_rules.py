@@ -252,7 +252,7 @@ class TestQuantities(unittest.TestCase):
 		self.assertIn("say what is wrong", rules.quantity_problems([line(reason="Other")])[0])
 		self.assertEqual(rules.quantity_problems([line(reason="Other", notes="Bent flange")]), [])
 
-	def test_the_reasons_nik_named(self):
+	def test_the_reasons_the_operations_manager_named(self):
 		self.assertEqual(
 			rules.REASONS, ("Wrong item", "Damaged", "Defective", "Not needed", "Over-shipped", "Other")
 		)

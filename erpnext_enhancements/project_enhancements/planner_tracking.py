@@ -28,7 +28,7 @@ at **permlevel 2**, granted to the same roles by the ``grant_labor_forecast_visi
 Project, permlevel 1 is read by ``Desk User`` (ERPNext v16's standard Project permissions), which
 is every desk user, so level 1 would hide nothing.
 
-**Customer jobs only.** Every reader here goes through the engine's rule (Nik, 2026-10-09:
+**Customer jobs only.** Every reader here goes through the engine's rule (the operations manager, 2026-10-09:
 ``crew_availability.PLANNER_PROJECT_TYPES``), so actuals are reported for customer-job tasks only.
 The labor forecast of a project counts the clocked hours on it whatever its type: it is a cost
 forecast for the project's own budget, not a planner surface.
@@ -614,7 +614,7 @@ def refresh_labor_forecasts():
 
 	The figure is otherwise computed only when a Project is saved
 	(``budget_rollup.refresh_labor_forecast``), so it went stale as bookings and clock-ins changed
-	(Nik, 2026-10-09: "refresh it nightly"). For each project that has a Labor budget line and is
+	(the operations manager, 2026-10-09: "refresh it nightly"). For each project that has a Labor budget line and is
 	not closed, this computes :func:`labor_forecast` with cost (``google=False`` inside, so it costs
 	no Google call) and writes ``forecast_cost`` to that line.
 

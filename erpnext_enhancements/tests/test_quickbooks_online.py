@@ -496,7 +496,7 @@ def test_account_based_bill_maps_to_journal_entry(monkeypatch):
 		if doctype == "QuickBooks Sync Mapping":
 			f = filters or {}
 			if f.get("qbo_entity_type") == "Vendor":
-				return "Clegg Mabey Reimbursement"
+				return "Cody Marlow Reimbursement"
 			if f.get("qbo_entity_type") == "Account":
 				return {"800": "Build Materials - SF", "801": "Shop Supplies - SF"}.get(f.get("qbo_id"))
 		return None
@@ -522,7 +522,7 @@ def test_account_based_bill_maps_to_journal_entry(monkeypatch):
 	ap = accounts[0]
 	assert ap["account"] == "2110 - Creditors - SF"
 	assert ap["credit_in_account_currency"] == 150.0
-	assert ap["party_type"] == "Supplier" and ap["party"] == "Clegg Mabey Reimbursement"
+	assert ap["party_type"] == "Supplier" and ap["party"] == "Cody Marlow Reimbursement"
 	debits = {a["account"]: a["debit_in_account_currency"] for a in accounts[1:]}
 	assert debits == {"Build Materials - SF": 100.0, "Shop Supplies - SF": 50.0}
 
@@ -5239,7 +5239,7 @@ def test_party_default_group_is_none_and_never_a_lookup(monkeypatch):
 	added (Staffing -> Event Decor -> Encapsulant -> Labels -> Garbage & Junk Removal) and
 	466 Customers into "Government". The stub here answers every get_value with the last
 	landing group so a regression to the lookup shows up as the wrong value AND as a call.
-	A wrong group is worse than no group (Nik, 2026-09-22): the default is None.
+	A wrong group is worse than no group (the operations manager, 2026-09-22): the default is None.
 	"""
 	frappe = install_frappe_stub()
 	from erpnext_enhancements.quickbooks_online.core import mapping

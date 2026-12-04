@@ -3,7 +3,7 @@
 
 """Reorder levels on the two inventory audit screens (v1.725.0).
 
-Nik, 2026-10-22: "From the Inventory audit screen include the reorder threshold amount so each
+The operations manager, 2026-10-22: "From the Inventory audit screen include the reorder threshold amount so each
 items reorder amount can be adjusted easily without leaving the screen." Both screens that are
 called that (the Bin Manager and the Inventory Scanner Audit) show each item's reorder rule and
 let a person change it in place; this module is the server side they share.
@@ -48,7 +48,7 @@ that; they stand, because a wrong rule still puts the wrong lines in front of a 
 * **Both numbers given; Buy above 0; Reorder at may be 0.** A rule is made only when the level *and*
   the quantity are given. ``warehouse_reorder_qty`` is never saved as 0 or less: a rule that buys
   nothing is no rule, and one is switched off by *removing* it (:func:`remove_reorder_rule`), which the
-  screens ask about first. ``warehouse_reorder_level`` may be **0**. Nik, 2026-10-22: "The reorder at
+  screens ask about first. ``warehouse_reorder_level`` may be **0**. The operations manager, 2026-10-22: "The reorder at
   line is refusing to be assigned a 0 even though running out of all stock is a very normal spot to
   reorder items." The review of #1338 had refused a level of 0 as a request raised "whenever stock
   reaches 0"; that is exactly what he wants. ERPNext's trigger (``erpnext/stock/reorder_item.py``,
@@ -398,7 +398,7 @@ def set_reorder_level(item_code, warehouse, modified, level=None, qty=None, view
 		and flt(target.warehouse_reorder_qty) == new_qty
 	)
 	if not unchanged:
-		# Reorder at 0 is a rule: it raises a request once projected stock reaches 0 (Nik, 2026-10-22, and
+		# Reorder at 0 is a rule: it raises a request once projected stock reaches 0 (the operations manager, 2026-10-22, and
 		# ERPNext's own trigger; see the module docstring). It is the quantity that must be more than 0.
 		if new_level < 0:
 			frappe.throw(_("The reorder level cannot be below 0."))

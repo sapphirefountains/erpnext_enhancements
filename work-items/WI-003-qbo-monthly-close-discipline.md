@@ -10,7 +10,7 @@ No ERPNext feature applies pre-cutover (the ledger lives in QBO). The ERPNext-si
 
 ## Preconditions
 - QBO subscription active and accessible to the finance team (independent of the broken ERPNext OAuth — prod_qbo_state confirms only the ERPNext-side refresh token is dead).
-- A named close owner and an external-reviewer role exist (the app's Month-End Close DEFAULT_TASKS names Lisa Symanski / John Juntunen as responsibles — reuse those assignments as the starting draft).
+- A named close owner and an external-reviewer role exist (the app's Month-End Close DEFAULT_TASKS names the Finance & Accounting Manager / the outside CPA as responsibles — reuse those assignments as the starting draft).
 
 ## Scope
 - Write the monthly close checklist as a Wiki page (wiki app 3.0.0 is installed on prod — prod_finance_native), modeled on the 9 seeded tasks in `erpnext_enhancements/enhancements_core/doctype/month_end_close/month_end_close.py` DEFAULT_TASKS (reconcile bank/CC, accruals, AR/AP aging review, P&L/BS review, external accountant review, approve statements), minus the ERPNext-specific "Reconcile vs QuickBooks Balance Comparison" task.

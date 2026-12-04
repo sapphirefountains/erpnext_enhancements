@@ -1,6 +1,6 @@
 """P12 of the planner UX redesign: the first-visit tour and "?" for the new tabs.
 
-Nik, 2026-10-21: "When we are close to finishing, I'd like a brief and simple tutorial on the planner
+The operations manager, 2026-10-21: "When we are close to finishing, I'd like a brief and simple tutorial on the planner
 for every first time visitor." ``docs/planner-ux-redesign.md`` section 7, P12: "?" sections for the new
 tabs, first-run tips, README sections for both modules, the doc marked as built.
 
@@ -51,7 +51,7 @@ PE_README = APP / "project_enhancements" / "README.md"
 SM_README = APP / "sapphire_maintenance" / "README.md"
 API_README = APP / "api" / "README.md"
 PREFS = "erpnext_enhancements.api.planner_views_prefs"
-USER = "nik@example.com"
+USER = "noah@example.com"
 
 
 def _text(path):
@@ -254,12 +254,12 @@ class TestTheTourFlags(unittest.TestCase):
 
 	def test_only_the_callers_own_row(self):
 		self.prefs.mark_tour_seen("project", "desktop")
-		self.frappe.session.user = "lisa@example.com"
+		self.frappe.session.user = "lena@example.com"
 		self.assertEqual(self.prefs.get_views("project")["tour"], {"desktop": False, "phone": False})
 		self.prefs.mark_tour_seen("project", "phone")
 		self.assertEqual(self._row("Project Planner", USER)["planner_tour"]["seen"], {"desktop": True, "phone": False})
 		self.assertEqual(
-			self._row("Project Planner", "lisa@example.com")["planner_tour"]["seen"],
+			self._row("Project Planner", "lena@example.com")["planner_tour"]["seen"],
 			{"desktop": False, "phone": True},
 		)
 

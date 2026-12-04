@@ -4,17 +4,17 @@ Two jobs, and the second is the one that makes the first mean anything: create
 the tree, then set ``Employee.custom_position`` for people whose Designation
 already names their rung.
 
-**Only one ladder is asserted, and it is the one Nik specified**: Technician,
+**Only one ladder is asserted, and it is the one the operations manager specified**: Technician,
 Junior 1 / Senior 2 / Master 3. Every other current Designation becomes a
 single-rung position that is its own job family, so it outranks nobody and
 nobody outranks it. That is deliberate rather than lazy — "Electrical Designer"
 is a *specialty*, not a rank, and putting it at tier 2 would silently assert it
 outranks a Junior Designer, which is a claim about somebody's authority over
-somebody else that no one has made. Nik can build the rest of the ladders in the
+somebody else that no one has made. The operations manager can build the rest of the ladders in the
 tree view; the point of a tree is that it does not need a deploy.
 
 ``Master Technician`` is seeded even though nobody holds it today. It is the top
-of the ladder Nik described, and a ladder whose top rung does not exist yet is
+of the ladder the operations manager described, and a ladder whose top rung does not exist yet is
 exactly what a promotion target looks like.
 
 Insert-only and idempotent. It never overwrites a ``custom_position`` somebody

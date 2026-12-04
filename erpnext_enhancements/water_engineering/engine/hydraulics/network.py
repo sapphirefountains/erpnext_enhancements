@@ -1,6 +1,6 @@
 """The network solver: several pumps on one header, pumps in parallel or series, ring mains.
 
-Nikolas decided on 2026-11-01 that multi-pump headers and ring mains are in version one
+The operations manager decided on 2026-11-01 that multi-pump headers and ring mains are in version one
 (PLAN.md section 1, decision 7), which the audit had deferred (audit 3.1: "a tree or loop
 network is deliberately not in the first cut"). This module is that decision. It has no JS
 reference; it is built from phase A's kernels and held to them:

@@ -459,12 +459,12 @@ If that prints `True`, the bench has moved on and the rows are historical.
 
 Three signatures, one cause:
 
-- `Report execution failed for: Brian Commissions Report` (filters were `{}`)
+- `Report execution failed for: <report name>` on the commissions Auto Email Report (filters were `{}`)
 - `Script report execution error for Trial Balance: Fiscal Year None is required`
 - `Script report execution error for Profit and Loss Statement: From Date and To Date are mandatory`
 
 **What it means.** These reports have **mandatory filters** and are being run with
-none. In the Brian Commissions case the traceback shows `filters = '{}'` and
+none. In the commissions report's case the traceback shows `filters = '{}'` and
 `are_default_filters = True` — i.e. an **Auto Email Report** fired on schedule
 carrying no filter payload at all.
 

@@ -4,7 +4,7 @@
 """Pay Application: one period's AIA progress billing (G702 and G703) against a Schedule of Values.
 
 Estimating milestone 2. The project manager marks this period's percent per line on site and sends
-it to accounting; accounting reviews the amount due and **certifies**, which submits it (Nik,
+it to accounting; accounting reviews the amount due and **certifies**, which submits it (the operations manager,
 2026-11-06). The arithmetic is :mod:`erpnext_enhancements.estimating.pay_app_math`; this controller
 gathers its inputs, stores every number it returns, and refuses.
 
@@ -273,7 +273,7 @@ class PayApplication(Document):
 		self.clean_overrides()
 		self.settle_type_inputs(prev)
 		# Work completed and retainage held, per line, as the previous application stored them: earlier
-		# retainage stays held at its own rate (keep holding, Nik 2026-11-19).
+		# retainage stays held at its own rate (keep holding, the operations manager 2026-11-19).
 		previous_work = {
 			r.line_key: {
 				"work": flt(r.work_completed_to_date),

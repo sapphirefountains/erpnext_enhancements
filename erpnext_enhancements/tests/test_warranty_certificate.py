@@ -1,6 +1,6 @@
 """Bench-free tests for the one-year Certificate of Warranty in the Contract Builder (v1.808.0).
 
-Nikolas, 2026-11-12: "I need this added to the Contract Builder", attaching Sapphire's Word
+Norman, 2026-11-12: "I need this added to the Contract Builder", attaching Sapphire's Word
 certificate. It is a ninth Contract Template (``warranty``) with three rules of its own, and this
 suite pins the ones that would otherwise fail without anyone seeing:
 

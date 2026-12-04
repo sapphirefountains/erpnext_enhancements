@@ -100,9 +100,9 @@ class TestAuthority(unittest.TestCase):
 
 	def test_a_person_needs_the_role(self):
 		self.assertTrue(
-			authority.is_human_system_manager("nik@sapphirefountains.com", ["System Manager", "Desk User"])
+			authority.is_human_system_manager("noah@sapphirefountains.com", ["System Manager", "Desk User"])
 		)
-		self.assertFalse(authority.is_human_system_manager("nik@sapphirefountains.com", ["Desk User"]))
+		self.assertFalse(authority.is_human_system_manager("noah@sapphirefountains.com", ["Desk User"]))
 
 
 if __name__ == "__main__":

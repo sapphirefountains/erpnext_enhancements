@@ -4,7 +4,7 @@
 """Estimate Template: a job kind's phases and a checklist of candidate lines (concept card 10).
 
 Applying a template to an Estimate shows the checklist with the ticked lines pre-selected; the
-estimator says yes or no to each, "so you make a conscious decision to include or not" (James). The
+estimator says yes or no to each, "so you make a conscious decision to include or not" (the CEO). The
 copy happens in the form (``estimate.js``); nothing here is priced. Three templates are seeded by
 ``patches/seed_estimate_templates.py``, insert-only, and are edited in the Desk from then on.
 """

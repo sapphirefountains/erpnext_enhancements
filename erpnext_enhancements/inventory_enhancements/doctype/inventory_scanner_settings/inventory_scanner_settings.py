@@ -30,7 +30,7 @@ address once, only where ``tabSingles`` has no row for the field, so a list some
 edited or deliberately emptied is never overwritten.
 
 The **Reorder Board** section (v1.730.0) holds ``reorder_alert_role``, whose enabled users get
-``inventory_enhancements.reorder_board.send_daily_digest`` (Nik, 2026-10-22: Purchase Managers).
+``inventory_enhancements.reorder_board.send_daily_digest`` (the operations manager, 2026-10-22: Purchase Managers).
 It was added to a Single that already existed, so its ``Purchase Manager`` default reaches the
 stored row only through ``patches/backfill_reorder_alert_role``; ``DEFAULTS`` and
 ``reorder_board.alert_role`` fall back to it as well, so blank always means Purchase Manager.

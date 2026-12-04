@@ -77,7 +77,7 @@ The cheaper `n2d-standard-2` (8 GB) is about $49 after the sustained-use discoun
 tight for a copy of prod running MariaDB, two Redis instances, gunicorn and the workers, and a
 deploy's `bench build` on top of that. Prod's `n2d-standard-8` would be about $250.
 
-## Nik's steps
+## The operations manager's steps
 
 Every bench command runs as `sudo -iu frappe`, never `sudo bench`. Where each block runs:
 
@@ -147,7 +147,7 @@ gcloud compute disks delete test-erpnext-spot-vm-boot-restored test-erpnext-spot
 
 If step 0 showed no `*-restored` disks, they are already gone: skip the delete.
 
-**Why delete first, not `-replace`.** In Nik's real plan on 2026-12-01, `-replace` on the two disks
+**Why delete first, not `-replace`.** In the operations manager's real plan on 2026-12-01, `-replace` on the two disks
 came out as `+/- create replacement and then destroy`. The compute-vm module declares
 `create_before_destroy` (`modules/compute-vm/template.tf`), and Terraform carries that to the
 resources it depends on. But the replacement has the same name as the old disk
@@ -337,11 +337,11 @@ The script refuses (exit 2) on any machine but `test-erpnext-spot-vm`. It never 
 Disconnect, which would revoke **prod's** grant at Intuit.
 
 **Who can reach TEST.** Beta is on the internet behind its load balancer, and the copy holds all of
-prod's data. Left alone, every prod user could sign in to it. Nik decided on
+prod's data. Left alone, every prod user could sign in to it. The operations manager decided on
 2026-12-01 to do both of these:
 - **Now:** the allow-list above, so only the UAT people can sign in.
 - **Next:** IAP (Google sign-in) on beta's backend, so the sign-in page itself is not public. That
-  is a shared-state change Nik applies: [Close beta to the internet](#close-beta-to-the-internet-iap-on-spot-glb)
+  is a shared-state change the operations manager applies: [Close beta to the internet](#close-beta-to-the-internet-iap-on-spot-glb)
   below.
 
 ### 7. Start the bench on gunicorn, open the site
@@ -552,7 +552,7 @@ everyone on an allowed network. IAP keys on the person, wherever they are.
   testers: if a save or an action does nothing and shows no message, reload the page** (it signs
   them in again without asking, while their Google session lasts) **and do it again.**
 
-### Nik's steps
+### The operations manager's steps
 
 Same rules as above: PowerShell on your PC from the repo checkout, bash on the test VM.
 

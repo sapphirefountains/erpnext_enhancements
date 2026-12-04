@@ -11,7 +11,7 @@
 // The notice must not tell anyone to install hrms: on production it cannot be
 // installed (accounting_intake/actions/receipt_expense.py says why), and travel
 // finance does not need it. Accounting reimburses employee-paid costs, per diem
-// and mileage from the trip, from the receipts attached to its costs (Nik,
+// and mileage from the trip, from the receipts attached to its costs (the operations manager,
 // 2026-09-28). Until v1.556.2 it ended "Install hrms to enable travel finance".
 
 frappe.ui.form.on('Travel Settings', {

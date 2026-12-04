@@ -26,7 +26,7 @@ and reported), priority (1) and stock capacity (set) -- because ``validate_capac
 stock-ledger balance query per rule, 536 of them to confirm what one ``tabBin`` read already
 says. Frappe's own checks (mandatory fields, links) still run on insert.
 
-**Dry run.** Nik can preview the rows read-only, before deploying, with the same selection::
+**Dry run.** The operations manager can preview the rows read-only, before deploying, with the same selection::
 
     select b.item_code, b.warehouse, w.company, b.actual_qty
     from `tabBin` b

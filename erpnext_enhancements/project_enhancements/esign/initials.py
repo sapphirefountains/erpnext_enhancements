@@ -3,7 +3,7 @@
 
 """Client initials beside the clauses that matter.
 
-Nik, 2026-10-13: "Little initials over any part that is something important for the
+The operations manager, 2026-10-13: "Little initials over any part that is something important for the
 client to know (each initial needs to be done as its own, not copy paste the initial)."
 
 A template marks a clause with ``{{ initial('renewal', 'Automatic renewal and the annual

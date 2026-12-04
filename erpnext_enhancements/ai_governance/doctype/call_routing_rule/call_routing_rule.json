@@ -30,7 +30,7 @@
  ],
  "fields": [
   {
-   "description": "A short name for this rule. It is written into the Triton call log when the rule fires, so name it the way you would describe it out loud: \"After hours\", \"Service calls to Rich\", \"Weekend on-call\".",
+   "description": "A short name for this rule. It is written into the Triton call log when the rule fires, so name it the way you would describe it out loud: \"After hours\", \"Service calls to the on-call tech\", \"Weekend on-call\".",
    "fieldname": "rule_name",
    "fieldtype": "Data",
    "in_list_view": 1,
@@ -167,7 +167,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-09-11 12:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "AI Governance",
  "name": "Call Routing Rule",

@@ -5,7 +5,7 @@ Pure functions, no ``frappe`` import, for the reason ``procurement_quantities`` 
 without a bench, and this is the part worth testing. ``tests/test_procurement_prices.py`` runs it
 in CI.
 
-Nik, 2026-11-12: *"on the procurement tracker, there should be another column for the price of
+The operations manager, 2026-11-12: *"on the procurement tracker, there should be another column for the price of
 the item we spent."* This is one reading of that, and it can be corrected. The decisions in it:
 
 **The only price ERPNext holds is the purchase order line's rate.** Bills are entered in

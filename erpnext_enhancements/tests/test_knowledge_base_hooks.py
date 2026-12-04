@@ -54,8 +54,8 @@ VERSION_MODULE = "erpnext_enhancements.knowledge_base.doctype.knowledge_article_
 COMMENTS_MODULE = "erpnext_enhancements.api.comments"
 ARTICLE = "Knowledge Article"
 VERSION = "Knowledge Article Version"
-AUTHOR = "parker@example.com"
-APPROVER = "james@example.com"
+AUTHOR = "piper@example.com"
+APPROVER = "jared@example.com"
 OPENED = "2026-09-25 10:15:00.123456"
 OPENED_AT = datetime.datetime(2026, 9, 25, 10, 15, 0, 123456)
 #: Built by concatenation, never a literal (push protection refused one once).

@@ -3,7 +3,7 @@
 
 """The Estimate's buttons: issue the Quotation, start a new revision, and the cost-code list.
 
-The Estimate issues a native draft **Quotation** (Nik, 2026-11-04: "Quotation is used"; the proposal
+The Estimate issues a native draft **Quotation** (the operations manager, 2026-11-04: "Quotation is used"; the proposal
 print lives on it and the sales pipeline stays native). One Quotation line per phase, at the phase's
 price; never a cost, a markup or a margin.
 

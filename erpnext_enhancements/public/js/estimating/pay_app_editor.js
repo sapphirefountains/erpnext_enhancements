@@ -1,7 +1,7 @@
 /**
  * The pay application's lines editor (estimating milestone 2), after the v2 "PayApp2" mockup.
  *
- * The project manager opens a phase and types the percent of each line completed THIS period (Nik,
+ * The project manager opens a phase and types the percent of each line completed THIS period (the operations manager,
  * 2026-11-06); the amount follows. Phases with work this period are open, the rest folded. The Amount
  * Due panel is the G702 in plain words. Accounting reviews, then certifies (submits).
  *

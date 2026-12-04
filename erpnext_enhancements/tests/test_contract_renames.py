@@ -1,4 +1,4 @@
-"""Bench-free: the v1.783.0 contract changes (Nikolas, 2026-11-03).
+"""Bench-free: the v1.783.0 contract changes (Norman, 2026-11-03).
 
 "Add Contract button to Scope to view contract. If no contract is listed, then it asks and opens
 the Contract Builder. Remove the contract tab in Project DocType and just make that button the new

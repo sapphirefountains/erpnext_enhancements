@@ -25,7 +25,7 @@ the value of every QBO-linked party on the next scheduled run. Verified on prod 
 
 The forward fix (``core/mapping.py``): the importer no longer defaults any of the three --
 ``DEFAULT_PARTY_GROUP`` is ``None`` -- and the update path drops them whatever the record
-holds, so they are ERPNext's from the moment a party exists. That is Nik's call of
+holds, so they are ERPNext's from the moment a party exists. That is the operations manager's call of
 2026-09-22: **a wrong group is worse than no group.** This module restores what the sweep
 overwrote, under the same rule.
 

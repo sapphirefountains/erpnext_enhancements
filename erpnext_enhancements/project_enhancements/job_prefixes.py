@@ -1,7 +1,7 @@
 """Job number prefixes: SRV- for new Service jobs, EVT- for new Events jobs (v1.831.0).
 
-Weekly Operations Review, 2026-11-19. James said the company snapshot looks cluttered: 35 open
-Service projects make the design/build backlog look bigger than it is. Nik's pick the same day:
+Weekly Operations Review, 2026-11-19. The CEO said the company snapshot looks cluttered: 35 open
+Service projects make the design/build backlog look bigger than it is. The operations manager's pick the same day:
 
 * a new Project of type **Service** is numbered ``SRV-#####``;
 * a new Project of type **Events** is numbered ``EVT-#####``;

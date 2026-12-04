@@ -19,7 +19,7 @@ if str(REPO_ROOT) not in sys.path:
 
 # Mutable state the frappe stub reads at call time.
 # ``mr_owners`` stands in for the Material Request table: name -> owner.
-STATE = {"user": "parker@example.com", "mr_owners": {}, "enabled": 1}
+STATE = {"user": "piper@example.com", "mr_owners": {}, "enabled": 1}
 po_segregation = None
 
 
@@ -60,7 +60,7 @@ def setUpModule():
     po_segregation = mod
 
 
-def _set(user="parker@example.com", mr_owners=None, enabled=1):
+def _set(user="piper@example.com", mr_owners=None, enabled=1):
     STATE.update(user=user, mr_owners=dict(mr_owners or {}), enabled=enabled)
     sys.modules["frappe"].session.user = user
 
@@ -125,22 +125,22 @@ class TestSeparationExempt(unittest.TestCase):
 
 class TestEnforceRequesterSeparation(unittest.TestCase):
     def test_no_material_request_link_passes(self):
-        _set(user="parker@example.com", mr_owners={"MR-001": "parker@example.com"})
+        _set(user="piper@example.com", mr_owners={"MR-001": "piper@example.com"})
         po_segregation.enforce_requester_separation(_po())  # no raise
 
     def test_own_material_request_blocks(self):
-        _set(user="parker@example.com", mr_owners={"MR-001": "parker@example.com"})
+        _set(user="piper@example.com", mr_owners={"MR-001": "piper@example.com"})
         with self.assertRaises(StubThrow):
             po_segregation.enforce_requester_separation(_po("MR-001"))
 
     def test_someone_elses_material_request_passes(self):
-        _set(user="clegg@example.com", mr_owners={"MR-001": "parker@example.com"})
+        _set(user="cody@example.com", mr_owners={"MR-001": "piper@example.com"})
         po_segregation.enforce_requester_separation(_po("MR-001"))  # no raise
 
     def test_owning_one_of_several_blocks(self):
         _set(
-            user="parker@example.com",
-            mr_owners={"MR-001": "james@example.com", "MR-002": "parker@example.com"},
+            user="piper@example.com",
+            mr_owners={"MR-001": "jared@example.com", "MR-002": "piper@example.com"},
         )
         with self.assertRaises(StubThrow) as ctx:
             po_segregation.enforce_requester_separation(_po("MR-001", "MR-002"))
@@ -150,7 +150,7 @@ class TestEnforceRequesterSeparation(unittest.TestCase):
 
     def test_deleted_material_request_fails_open(self):
         # dangling link: the MR no longer resolves, so it can never brick the PO
-        _set(user="parker@example.com", mr_owners={})
+        _set(user="piper@example.com", mr_owners={})
         po_segregation.enforce_requester_separation(_po("MR-GONE"))  # no raise
 
     def test_administrator_bypasses(self):
@@ -165,21 +165,21 @@ class TestEnforceRequesterSeparation(unittest.TestCase):
 
     def test_uses_session_user_not_doc_owner(self):
         # drafted by someone else, submitted by the requester -> still blocked
-        _set(user="parker@example.com", mr_owners={"MR-001": "parker@example.com"})
+        _set(user="piper@example.com", mr_owners={"MR-001": "piper@example.com"})
         with self.assertRaises(StubThrow):
             po_segregation.enforce_requester_separation(
-                _po("MR-001", owner="clegg@example.com")
+                _po("MR-001", owner="cody@example.com")
             )
 
     def test_doc_owner_conflict_alone_does_not_block(self):
         # the PO's own creator is irrelevant; only the submitter's MRs matter
-        _set(user="clegg@example.com", mr_owners={"MR-001": "parker@example.com"})
+        _set(user="cody@example.com", mr_owners={"MR-001": "piper@example.com"})
         po_segregation.enforce_requester_separation(
-            _po("MR-001", owner="parker@example.com")
+            _po("MR-001", owner="piper@example.com")
         )  # no raise
 
     def test_message_names_both_remedies(self):
-        _set(user="parker@example.com", mr_owners={"MR-001": "parker@example.com"})
+        _set(user="piper@example.com", mr_owners={"MR-001": "piper@example.com"})
         with self.assertRaises(StubThrow) as ctx:
             po_segregation.enforce_requester_separation(_po("MR-001"))
         message = str(ctx.exception)
@@ -188,7 +188,7 @@ class TestEnforceRequesterSeparation(unittest.TestCase):
         self.assertIn("MR-001", message)
 
     def test_kill_switch_off_skips_the_check(self):
-        _set(user="parker@example.com", mr_owners={"MR-001": "parker@example.com"}, enabled=0)
+        _set(user="piper@example.com", mr_owners={"MR-001": "piper@example.com"}, enabled=0)
         po_segregation.enforce_requester_separation(_po("MR-001"))  # no raise
 
 

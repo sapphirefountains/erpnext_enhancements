@@ -122,8 +122,8 @@ def _route(bookings_and_points, shop=SHOP):
 	return routing.build_route(shop, stops, MATRIX)
 
 
-def _austin_day(**extra):
-	"""Austin's Monday: shop 8:00 → TASK-1 at A (2h) → SMR-1 at B (1.5h) → shop."""
+def _avery_day(**extra):
+	"""Avery's Monday: shop 8:00 → TASK-1 at A (2h) → SMR-1 at B (1.5h) → shop."""
 	return _route(
 		[
 			(_booking("task", "TASK-1", 2.0, label="Pump vault"), A),
@@ -146,10 +146,10 @@ def _days(**people):
 
 def _computed(days=None):
 	return {
-		"days": days if days is not None else _days(AUSTIN=_austin_day()),
-		"user_to_resource": {"austin@x.com": "AUSTIN", "jose@x.com": "JOSE"},
-		"labels": {"AUSTIN": "Austin Smith", "JOSE": "Jose Garcia"},
-		"users": {"AUSTIN": "austin@x.com", "JOSE": "jose@x.com"},
+		"days": days if days is not None else _days(AVERY=_avery_day()),
+		"user_to_resource": {"avery@x.com": "AVERY", "jose@x.com": "JOSE"},
+		"labels": {"AVERY": "Avery Smith", "JOSE": "Jose Garcia"},
+		"users": {"AVERY": "avery@x.com", "JOSE": "jose@x.com"},
 		"day_start": "08:00:00",
 	}
 
@@ -161,7 +161,7 @@ def _task(**overrides):
 		name="TASK-1",
 		hours=2,
 		crew=[
-			{"name": "Austin Smith", "lead": True, "resource": "AUSTIN"},
+			{"name": "Avery Smith", "lead": True, "resource": "AVERY"},
 			{"name": "Jose Garcia", "resource": "JOSE"},
 		],
 		weather=[],
@@ -205,11 +205,11 @@ class RouteSlots(unittest.TestCase):
 		base._reset()
 
 	def test_slots_match_the_route_view(self):
-		route = _austin_day()
+		route = _avery_day()
 		slots = route_slots.day_slots(route, "08:00:00", planner_api.merge_unlocated)
 		cell = {"bookings": [s["booking"] for s in route["stops"]], "off": None}
 		view = planner_api.route_payload(
-			{"name": "AUSTIN", "label": "Austin Smith"},
+			{"name": "AVERY", "label": "Avery Smith"},
 			TODAY,
 			cell,
 			route,
@@ -227,7 +227,7 @@ class RouteSlots(unittest.TestCase):
 			self.assertEqual(slot["order"], stop["order"])
 
 	def test_leave_the_shop_at_day_start_drive_then_work(self):
-		slots = route_slots.day_slots(_austin_day(), "08:00:00", planner_api.merge_unlocated)
+		slots = route_slots.day_slots(_avery_day(), "08:00:00", planner_api.merge_unlocated)
 		first, second = slots[("task", "TASK-1")], slots[("visit", "SMR-1")]
 		self.assertTrue(first["first"])
 		self.assertFalse(second["first"])
@@ -384,7 +384,7 @@ class LeaveByText(Case):
 			"state": "active",
 			"start": TODAY,
 			"end": TODAY,
-			"crew": [{"name": "Austin Smith", "lead": True, "user": "austin@x.com"}],
+			"crew": [{"name": "Avery Smith", "lead": True, "user": "avery@x.com"}],
 			"hours": 1.5,
 		}
 		item = timing.attach(visit, _settings(), today=TODAY)
@@ -410,16 +410,16 @@ class LeadRule(Case):
 		)
 
 	def test_the_lead_times_the_event_and_a_different_slot_is_noted(self):
-		self.answer = _computed(_days(AUSTIN=_austin_day(), JOSE=self.jose_day()))
+		self.answer = _computed(_days(AVERY=_avery_day(), JOSE=self.jose_day()))
 		item = timing.attach(_task(), _settings(), today=TODAY)
 		self.assertEqual(item["timing"]["start"], 8 * 60 + 25)
 		self.assertTrue(item["timing"]["differs"])
-		self.assertEqual(item["timing"]["person"], "Austin")
-		self.assertIn("Times are Austin's route (times differ by person)", payload.description_for(item))
+		self.assertEqual(item["timing"]["person"], "Avery")
+		self.assertIn("Times are Avery's route (times differ by person)", payload.description_for(item))
 
 	def test_no_lead_means_the_first_crew_member(self):
-		self.answer = _computed(_days(AUSTIN=_austin_day(), JOSE=self.jose_day()))
-		crew = [{"name": "Jose Garcia", "resource": "JOSE"}, {"name": "Austin Smith", "resource": "AUSTIN"}]
+		self.answer = _computed(_days(AVERY=_avery_day(), JOSE=self.jose_day()))
+		crew = [{"name": "Jose Garcia", "resource": "JOSE"}, {"name": "Avery Smith", "resource": "AVERY"}]
 		item = timing.attach(_task(crew=crew), _settings(), today=TODAY)
 		self.assertEqual(item["timing"]["person"], "Jose")
 		self.assertIsNone(item["timing"]["leave_by"])  # TASK-1 is Jose's second stop
@@ -431,7 +431,7 @@ class LeadRule(Case):
 		self.assertFalse(item["timing"]["differs"])
 
 	def test_same_slots_are_not_noted(self):
-		self.answer = _computed(_days(AUSTIN=_austin_day(), JOSE=_austin_day()))
+		self.answer = _computed(_days(AVERY=_avery_day(), JOSE=_avery_day()))
 		item = timing.attach(_task(), _settings(), today=TODAY)
 		self.assertFalse(item["timing"]["differs"])
 		self.assertNotIn("differ", payload.description_for(item))
@@ -443,7 +443,7 @@ class LeadRule(Case):
 	def test_a_projected_visit_by_its_technician_and_key(self):
 		key = "MNT-1|SN-1|2026-10-12"
 		route = _route([(_booking("visit", "MNT-1", 2.0, key=key), A)])
-		self.answer = _computed(_days(AUSTIN=route))
+		self.answer = _computed(_days(AVERY=route))
 		item = {
 			"doctype": "Sapphire Maintenance Contract",
 			"name": "MNT-1",
@@ -454,7 +454,7 @@ class LeadRule(Case):
 			"tentative": True,
 			"start": TODAY,
 			"end": TODAY,
-			"crew": [{"name": "Austin Smith", "lead": True, "user": "austin@x.com"}],
+			"crew": [{"name": "Avery Smith", "lead": True, "user": "avery@x.com"}],
 		}
 		timed = timing.attach(item, _settings(), today=TODAY)
 		self.assertEqual(timed["timing"]["start"], 8 * 60 + 25)
@@ -506,11 +506,11 @@ class TimedEngine(base.EngineCase):
 		calls = len(self.google.calls)
 		self.assertEqual(self.reconcile(_task())[0], "unchanged")
 		self.assertEqual(len(self.google.calls), calls)
-		# Another stop at the same site, booked for 8:00, lands on Austin's day: TASK-1 moves later.
+		# Another stop at the same site, booked for 8:00, lands on Avery's day: TASK-1 moves later.
 		timing.forget()
 		self.answer = _computed(
 			_days(
-				AUSTIN=_route(
+				AVERY=_route(
 					[
 						(_booking("task", "TASK-0", 1.0, slot=["08:00", "09:00"]), A),
 						(_booking("task", "TASK-1", 2.0), A),
@@ -636,22 +636,22 @@ class TimedEngine(base.EngineCase):
 
 
 def _ping_days(capacity=8.0, tentative=False, first_located=True):
-	route = _austin_day() if first_located else _route([(_booking("task", "TASK-1", 2.0), None)])
+	route = _avery_day() if first_located else _route([(_booking("task", "TASK-1", 2.0), None)])
 	slots = route_slots.day_slots(route, "08:00:00", planner_api.merge_unlocated)
 	if tentative:
 		for slot in slots.values():
 			slot["tentative"] = True
-	return {("AUSTIN", TODAY): {"slots": slots, "capacity": capacity, "off": None}}
+	return {("AVERY", TODAY): {"slots": slots, "capacity": capacity, "off": None}}
 
 
-AUSTIN = {"name": "AUSTIN", "user": "austin@x.com", "resource_name": "Austin Smith"}
+AVERY = {"name": "AVERY", "user": "avery@x.com", "resource_name": "Avery Smith"}
 
 
 class PingSelection(unittest.TestCase):
 	def setUp(self):
 		base._reset()
 
-	def select(self, days=None, now=7 * 60 + 52, lead=10, people=(AUSTIN,)):
+	def select(self, days=None, now=7 * 60 + 52, lead=10, people=(AVERY,)):
 		return leave_by.select(list(people), days if days is not None else _ping_days(), TODAY, now, lead)
 
 	def test_the_first_stop_is_due_from_lead_minutes_before(self):
@@ -670,10 +670,10 @@ class PingSelection(unittest.TestCase):
 		self.assertEqual(self.select(days={}), [])
 
 	def test_nobody_without_a_login(self):
-		self.assertEqual(self.select(people=[dict(AUSTIN, user=None)]), [])
+		self.assertEqual(self.select(people=[dict(AVERY, user=None)]), [])
 
 	def test_message(self):
-		slot = _ping_days()[("AUSTIN", TODAY)]["slots"][("task", "TASK-1")]
+		slot = _ping_days()[("AVERY", TODAY)]["slots"][("task", "TASK-1")]
 		headline, lines = leave_by.message(slot)
 		self.assertEqual(headline, "Leave by 8 am for Pump vault")
 		self.assertEqual(lines, ["First stop: on site at 8:25 am (25 min drive)"])
@@ -684,7 +684,7 @@ class PingSelection(unittest.TestCase):
 		self.assertEqual(leave_by.lead_minutes(500), 120)
 
 	def test_log_key_fits_its_column(self):
-		key = leave_by.log_key("austin@x.com", TODAY, "visit:" + "M" * 300)
+		key = leave_by.log_key("avery@x.com", TODAY, "visit:" + "M" * 300)
 		self.assertLessEqual(len(key), 140)
 
 
@@ -724,7 +724,7 @@ class PingSending(unittest.TestCase):
 			mock.patch.object(frappe.db, "set_value", side_effect=set_value, create=True),
 			mock.patch.object(frappe, "get_doc", side_effect=get_doc),
 			mock.patch.object(leave_by, "is_on", side_effect=lambda: self.on),
-			mock.patch.object(leave_by, "opted_in", return_value=[AUSTIN]),
+			mock.patch.object(leave_by, "opted_in", return_value=[AVERY]),
 			mock.patch.object(leave_by, "_lead", return_value=10),
 			mock.patch.object(route_slots, "compute", side_effect=compute),
 			mock.patch.object(notices, "_bell", side_effect=lambda *a, **k: self.sent.append(("bell", a))),
@@ -745,7 +745,7 @@ class PingSending(unittest.TestCase):
 		self.assertEqual(leave_by.send_leave_by_pings(self.at(7, 50)), 1)
 		self.assertEqual([kind for kind, _a in self.sent], ["bell", "text"])
 		bell = self.sent[0][1]
-		self.assertEqual(bell[0], "austin@x.com")
+		self.assertEqual(bell[0], "avery@x.com")
 		self.assertEqual(bell[1], "Leave by 8 am for Pump vault")
 		self.assertEqual(bell[3], "TASK-1")
 		# The deploy flushes redis: the claim is a database row, so nothing goes twice.
@@ -756,12 +756,12 @@ class PingSending(unittest.TestCase):
 		self.assertEqual(len(self.rows), 1)
 		row = next(iter(self.rows.values()))
 		self.assertEqual(
-			(row["user"], row["stop_ref"], row["channels"]), ("austin@x.com", "task:TASK-1", "bell, text")
+			(row["user"], row["stop_ref"], row["channels"]), ("avery@x.com", "task:TASK-1", "bell, text")
 		)
 
 	def test_no_google_request_for_a_ping(self):
 		leave_by.send_leave_by_pings(self.at(7, 50))
-		self.assertEqual(self.computed, [(TODAY, ["AUSTIN"], False)])
+		self.assertEqual(self.computed, [(TODAY, ["AVERY"], False)])
 
 	def test_email_when_there_is_no_cell_number(self):
 		with mock.patch.object(notices, "_text", return_value=False):

@@ -102,7 +102,7 @@ def _existing_item(code, name):
 def _naming_problems(rows):
 	"""One message per line the Item naming guard would refuse, before anything is created.
 
-	The guard (``inventory_enhancements.item_naming_guard``; Nik, 2026-09-24, TASK-2026-02238)
+	The guard (``inventory_enhancements.item_naming_guard``; the operations manager, 2026-09-24, TASK-2026-02238)
 	applies here, because a person is approving a new Item inside a web request, so
 	``ignore_naming_guard`` is not set on the insert. Checking first, with the guard's own
 	rule, is what lets the refusal name the intake line and the field to fix instead of an

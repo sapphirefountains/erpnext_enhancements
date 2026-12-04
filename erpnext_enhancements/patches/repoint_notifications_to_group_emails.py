@@ -43,7 +43,7 @@ every migrate.
 
 * ``Error Log``, ``Integration Request`` — platform alerts on ``System Manager``.
   A role follows whoever is actually administering the system; a shared inbox
-  nobody owns does not. Confirmed with Nik.
+  nobody owns does not. Confirmed with the operations manager.
 * ``New ToDo Created``, ``Remind Me Email``, ``Material Request Receipt
   Notification`` — addressed by document field (``allocated_to``, ``user``,
   ``owner``). These are aimed at one person by design, which is the exception the

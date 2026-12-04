@@ -7,7 +7,7 @@ The rule (v1.833.0, ``workforce/time_edits.py``): when an employee changes the t
 their own Job Interval, adds one by hand, or starts one backdated, the interval is
 marked ``Waiting``. It is left out of the payroll export's totals and listed on its own
 sheet, it gets no Timesheet line, and it counts once an approver who is neither the
-employee nor the editor approves it. An approver (Nikolas, 2026-11-19) is the employee's
+employee nor the editor approves it. An approver (Norman, 2026-11-19) is the employee's
 ``reports_to`` supervisor, an HR Manager or a System Manager; a Projects Manager is not.
 An approver's edit to someone else's time needs no approval. The approver is told when an
 entry starts waiting, once per waiting spell, from ``JobInterval.on_update``, and the
@@ -976,7 +976,7 @@ class TestEntriesFromBeforeAreNotWaiting(unittest.TestCase):
 
 
 class TestWhoMayApprove(unittest.TestCase):
-	"""Nikolas, 2026-11-19: the employee's reports_to supervisor approves, HR Manager and System
+	"""Norman, 2026-11-19: the employee's reports_to supervisor approves, HR Manager and System
 	Manager can approve anything, and Projects Manager is not an approver."""
 
 	def test_hr_and_system_managers_may_approve_anyone(self):

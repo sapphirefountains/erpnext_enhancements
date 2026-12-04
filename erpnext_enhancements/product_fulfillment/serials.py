@@ -112,8 +112,8 @@ def guard_builder(doc, method=None):
 	"""Work Order ``validate`` / ``before_update_after_submit`` and Serial No ``validate``: Built By is
 	written only by this module.
 
-	The record of who built a unit is what stops its builder from signing its test, and Logan and
-	Nathan both hold Manufacturing Manager, Stock Manager and Item Manager, so the field being
+	The record of who built a unit is what stops its builder from signing its test, and the electrical designer and
+	the junior designer both hold Manufacturing Manager, Stock Manager and Item Manager, so the field being
 	read-only on the form is not enough: Frappe does not enforce read-only on the server, and
 	``frappe.client.set_value``, a REST PUT, a data import or a bulk edit would all save a new name.
 	This refuses any change to ``custom_built_by`` made through a document save, by anyone but a

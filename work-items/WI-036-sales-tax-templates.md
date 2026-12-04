@@ -13,7 +13,7 @@ Native **Sales Taxes and Charges Template** + **Item Tax Template** (both verifi
 - New chart live (WI-029) with the per-jurisdiction tax liability sub-accounts from WI-004.
 
 ## Expected taxability matrix (direction recorded 2026-11-23, not yet CPA-confirmed)
-**Source:** four research summaries Nikolas collected on 2026-11-23 (Build, Design Services, Maintenance & Repair Work, Rentals). They are research, not a ruling. They agree with branch (a) and add the Service and Rent detail branch (a) left open. **The hard gate above is unchanged.** The CPA's general framework, and the reason Build is still open, are in [`docs/migration/wi036-utah-tax-guidance.md`](../docs/migration/wi036-utah-tax-guidance.md).
+**Source:** four research summaries the operations manager collected on 2026-11-23 (Build, Design Services, Maintenance & Repair Work, Rentals). They are research, not a ruling. They agree with branch (a) and add the Service and Rent detail branch (a) left open. **The hard gate above is unchanged.** The CPA's general framework, and the reason Build is still open, are in [`docs/migration/wi036-utah-tax-guidance.md`](../docs/migration/wi036-utah-tax-guidance.md).
 
 | Stream / kind of line | Charge the customer sales tax? | Notes |
 |---|---|---|

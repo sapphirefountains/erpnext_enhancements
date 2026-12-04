@@ -1,7 +1,7 @@
 """The name a Purchase Order goes by, in its PDF filename and in its printed header
 (ER-2026-256847).
 
-Lisa receives Purchase Order PDFs and cannot tell which job each one is for without opening
+The Finance & Accounting Manager receives Purchase Order PDFs and cannot tell which job each one is for without opening
 it, because the file is named after the order and nothing else: ``PO-2026-00262.pdf``. This
 makes it ``PO-2026-00262-PRJ-00706.pdf``. Order number first so a folder still sorts the way
 everyone already expects; the project is what you scan for once you are looking.

@@ -20,7 +20,7 @@
 //   /desk/bin-manager/<warehouse>   one bin: its items, the actions, and this bin's recent saves
 //   /desk/bin-manager?warehouse=X   a deep link: opens X in place of the picker entry
 //
-// and since v1.812.0 (Nik, 2026-11-12: "more filters and different views... by Project which items
+// and since v1.812.0 (the operations manager, 2026-11-12: "more filters and different views... by Project which items
 // are at the Job Site"):
 //
 //   /desk/bin-manager/by-project             the jobs with material on the Project Shelf or at a site
@@ -1758,7 +1758,7 @@ class BinManagerPage {
 		// is shown (ControlBaseInput.refresh_input: make_input() is inside `if (disp_status != "None")`, and a
 		// hidden df is "None"). So its $input does not exist when the dialog is built, and listening on it then
 		// threw, which stopped the dialog from ever opening: the Move button did nothing (TASK-2026-02919,
-		// Parker's report, on every release since v1.693.0). The listener is attached the first time the box
+		// the purchasing agent's report, on every release since v1.693.0). The listener is attached the first time the box
 		// is shown, once its input exists. A programmatic set_value does not fire a DOM `change`, so only the
 		// person's own tick counts as touching it.
 		let home_bound = false;

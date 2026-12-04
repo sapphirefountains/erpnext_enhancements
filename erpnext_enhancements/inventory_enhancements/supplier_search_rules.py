@@ -3,7 +3,7 @@
 
 """What the Supplier Finder decides (v1.726.0). **No Frappe, no I/O.**
 
-Nik, 2026-10-22: "say I know we need a pump, but I don't remember all our pump suppliers." The
+The operations manager, 2026-10-22: "say I know we need a pump, but I don't remember all our pump suppliers." The
 Supplier Group field cannot answer that. On prod that day there were 174 flat groups, 629 of 1,193
 suppliers had none, and pump suppliers were spread over five of them. Most suppliers we had
 actually bought pumps from were in a group with no "pump" in its name. So the answer comes from
@@ -27,7 +27,7 @@ run it on every push:
   lists it as an Item Supplier, is its default supplier, or has a buying price for it. A supplier
   that only sits in a matching group, or whose name matches, comes last.
 * :func:`build_expansion_prompt` and :func:`parse_expansion` are the AI layer, which only expands
-  the query (Nik's ruling). The model sees what was typed and the list of Supplier Group names.
+  the query (the operations manager's ruling). The model sees what was typed and the list of Supplier Group names.
   It never sees a supplier, an item or a price. Its answer is untrusted: terms are cut short and
   bounded in number, and a group counts only if the site has a group of exactly that name.
 

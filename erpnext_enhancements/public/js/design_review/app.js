@@ -6,7 +6,7 @@
  *   /review/<review>/<track>/<option>/<screen> the viewer: one option's screen, notes, verdicts
  *   /review/<review>/<track>/all/<screen>     every option on that screen side by side
  *
- * Every view is a URL, so Back and Forward step through it (Nik's rule: never break
+ * Every view is a URL, so Back and Forward step through it (the operations manager's rule: never break
  * Back/Forward). The page moves with history.pushState and re-renders on popstate.
  *
  * The layout is the claude.ai Concept Viewer's, which the team reviewed the training concepts in:

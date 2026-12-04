@@ -14,7 +14,7 @@
  *                           is a button that filters the Priority Overview, where a
  *                           press lands (Active clears it); the Overview shows the
  *                           pressed tile as a chip with an x beside the stream chips.
- *                           They sat on the head band until v1.785.0 (Nikolas: "a lot
+ *                           They sat on the head band until v1.785.0 (the operations manager: "a lot
  *                           of header space before you even see the projects");
  *                           "Updated N min ago" stays beside the Refresh button;
  *   - Priority Overview   — every active project (client streams and internal), with
@@ -50,7 +50,7 @@
  *                           fetched project_data: headline number cards + CSS-bar
  *                           breakdowns (status / type / completion). It is what the
  *                           "Dashboard" tab used to show; that tab is gone.
- *   - Products            — v1.824.0 (Nikolas, 2026-11-18: a product sale is a Sales
+ *   - Products            — v1.824.0 (the operations manager, 2026-11-18: a product sale is a Sales
  *                           Order, not a Project). Its own answer, get_products_data,
  *                           fetched the first time the tab is shown and again on Refresh
  *                           and on a return once it has been: the order board (a strip of
@@ -171,7 +171,7 @@
     let status_options = [];
 
     // The Priority Overview's filters: the pressed stream chips (a set; empty is All, and
-    // the rows are the union of what is pressed — Nikolas, 2026-11-06: "being able to
+    // the rows are the union of what is pressed — the operations manager, 2026-11-06: "being able to
     // select multiple value streams would be good, rather than just one at a time"),
     // Ranked only (off by default: ranked = the company priority is a number) and Group by
     // stream (off by default: the flat list by company rank). The pressed tile is session
@@ -236,7 +236,7 @@
     const STREAM_PILLAR = { Design: "design", Build: "build", Products: "build", Delivery: "build", Service: "service", Events: "rent" };
     const pillar_of = (stream) => STREAM_PILLAR[stream] || "neutral";
 
-    // Group order on Priority Overview (Nikolas, 2026-11-03): Build, Design, Service,
+    // Group order on Priority Overview (the operations manager, 2026-11-03): Build, Design, Service,
     // Events, then any other client stream alphabetically, and Internal last.
     const VALUE_STREAM_ORDER = ["Build", "Design", "Service", "Events"];
     const compare_value_streams = (a, b) => {
@@ -2037,8 +2037,8 @@
 
     // ----- PRODUCTS TAB (v1.824.0) -----
     //
-    // Nikolas, 2026-11-18: a product sale is a Sales Order, not a Project; the Stillwater
-    // E-Stop first, control panels and the rest after. Four sections, for Logan, James, Brian
+    // The operations manager, 2026-11-18: a product sale is a Sales Order, not a Project; the Stillwater
+    // E-Stop first, control panels and the rest after. Four sections, for the electrical designer, the CEO, the account executive
     // and him: the order board, the sales pipeline, stock and shortages, and the control panel
     // projects. One answer, get_products_data, on its own ticket (products_turns), so a project
     // refresh landing in between never retires it and it never retires the projects. What is a
@@ -2631,7 +2631,7 @@
 
     // ---- control panel projects ----
     //
-    // A product order with a control panel on it needs a project (Nikolas, 2026-11-18), so it is
+    // A product order with a control panel on it needs a project (the operations manager, 2026-11-18), so it is
     // not on the order board: it shows here, once. On its Project's row when the two are linked
     // (Sales Order.project, or Project.sales_order), whatever the Project's type, or as its own
     // row, "No project yet", until one is made (product_orders.py's module docstring). A Project

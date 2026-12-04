@@ -57,7 +57,7 @@ are paraphrased; the document itself stays in Drive.
    stem-wall range.
 2. **A 4 in wall cannot meet D2.** Two crossing #4 bars plus 2 in cover on each face need 5 in;
    `cover_check` reports `STRUCT_COVER_WALL` on anything thinner.
-3. **D4 vs the golden.** DOC-0119 says 8 in floors; the figure shows a 10 in floor; Nikolas's
+3. **D4 vs the golden.** DOC-0119 says 8 in floors; the figure shows a 10 in floor; the operations manager's
    example basin uses a 6 in slab. The engine defaults to 8 in and takes a basin's own `slab_in`.
 4. **The details are lighter than ACI 350.** #4 at 16 to 18 in in an 8 in section gives about
    0.13 to 0.15 in²/ft against ACI 350's 0.003 × gross area (0.29 in²/ft) and its 12 in maximum
@@ -194,7 +194,7 @@ Tests: `erpnext_enhancements/tests/test_structural_*.py` (bench-free pytest; own
 
 ## 6. The structure in general (v1.766.0)
 
-On 2026-11-01 Nikolas widened phase S from the basin shells to "the structure in general". DOC-0119
+On 2026-11-01 the operations manager widened phase S from the basin shells to "the structure in general". DOC-0119
 says nothing about anything in this section beyond its materials notes (§1 D14–D18 and its Materials
 section), so each module names the public standard it uses.
 

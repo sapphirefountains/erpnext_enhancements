@@ -245,7 +245,7 @@ class TestOrphanScreenshots(Base):
 FILED = datetime(2026, 9, 23, 12, 0, 0)
 
 
-def _row(name, created, user="nik@example.com", method="POST", path="/api/method/frappe.desk.form.save.savedocs"):
+def _row(name, created, user="noah@example.com", method="POST", path="/api/method/frappe.desk.form.save.savedocs"):
 	return {
 		"name": name,
 		"method": "TypeError: 'NoneType' object is not subscriptable",
@@ -288,7 +288,7 @@ class TestMatching(Base):
 
 	def test_same_user_verb_and_path_inside_the_flush_window_matches(self):
 		flushed = FILED + timedelta(minutes=9)  # the 0/15 flush wrote it later
-		matches = jobs.match_error_logs([REQ], [_row("E1", flushed)], "nik@example.com", "2026-09-23T12:00:00", FILED)
+		matches = jobs.match_error_logs([REQ], [_row("E1", flushed)], "noah@example.com", "2026-09-23T12:00:00", FILED)
 		self.assertEqual([m[1]["name"] for m in matches], ["E1"])
 
 	def test_another_user_path_verb_or_time_does_not(self):
@@ -299,19 +299,19 @@ class TestMatching(Base):
 			_row("E-late", FILED + timedelta(minutes=40)),
 			_row("E-early", FILED - timedelta(minutes=30)),
 		]
-		self.assertEqual(jobs.match_error_logs([REQ], rows, "nik@example.com", "2026-09-23T12:00:00", FILED), [])
+		self.assertEqual(jobs.match_error_logs([REQ], rows, "noah@example.com", "2026-09-23T12:00:00", FILED), [])
 
 	def test_the_nearest_row_wins_and_a_row_is_used_once(self):
 		rows = [_row("far", FILED + timedelta(minutes=14)), _row("near", FILED + timedelta(minutes=1))]
 		two = [dict(REQ), dict(REQ)]
-		matches = jobs.match_error_logs(two, rows, "nik@example.com", "2026-09-23T12:00:00", FILED)
+		matches = jobs.match_error_logs(two, rows, "noah@example.com", "2026-09-23T12:00:00", FILED)
 		self.assertEqual([m[1]["name"] for m in matches], ["near", "far"])
 
 
 class TestMatchJob(Base):
 	def setUp(self):
 		super().setUp()
-		W.requests = [{"name": "ER-9", "requested_by": "nik@example.com", "requested_at": FILED}]
+		W.requests = [{"name": "ER-9", "requested_by": "noah@example.com", "requested_at": FILED}]
 		W.snapshots["ER-9"] = {"captured_at": "2026-09-23T12:00:00", "requests": [dict(REQ)]}
 
 	def test_a_match_becomes_a_comment_that_keeps_the_facts(self):
@@ -350,7 +350,7 @@ class TestMatchJob(Base):
 		W.sql_results = [[]]
 		jobs.match_capture_error_logs()
 		query, values = W.sql_calls[0]
-		self.assertIn("nik@example.com", values["user_like"])
+		self.assertIn("noah@example.com", values["user_like"])
 		self.assertLess(values["lo"], FILED)
 		self.assertGreater(values["hi"], FILED)
 

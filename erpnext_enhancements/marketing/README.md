@@ -89,7 +89,7 @@ until the switches are on and a network's platform approval has cleared.
 
 ## The Marketing Performance page (v1.756.0)
 
-Nik, 2026-10-29: Google Analytics 4 and Search Console merged into one marketing view, with inbound calls,
+The operations manager, 2026-10-29: Google Analytics 4 and Search Console merged into one marketing view, with inbound calls,
 Google Business Profile, ad spend and social page stats beside them, on one page that replaces the GA4
 Dashboard and the Marketing Dashboard widgets.
 
@@ -107,9 +107,9 @@ Dashboard and the Marketing Dashboard widgets.
   doctypes carry DocPerms for System Manager and Sales Manager only, like Ad Daily Metric: the marketing
   roles' DocPerms stay the publishing surface (`tests/test_marketing_approval.py`).
 - **Ad spend and ROAS** read Ad Daily Metric and the Ad Spend ROAS report, so they stay empty, and say "not
-  set up yet", until a platform is connected. Nik, 2026-10-29: "We haven't built out our marketing efforts
+  set up yet", until a platform is connected. The operations manager, 2026-10-29: "We haven't built out our marketing efforts
   yet", so every empty source reads as not set up, never as broken.
-- **History is kept forever** (Nik, 2026-10-29: "let's make sure we are keeping a history"). No metric table
+- **History is kept forever** (the operations manager, 2026-10-29: "let's make sure we are keeping a history"). No metric table
   is pruned; only Marketing Raw Payload keeps its retention. Each source is backfilled once, by itself, as
   far back as its API allows, and whatever a source cannot give back later (follower totals, the rating,
   each review) is snapshotted nightly from the day it is connected. The table of how far back each goes is
@@ -139,7 +139,7 @@ spend, and the first two are enforced by `tests/test_marketing_publishing.py`:
 
 ### Roles and approval
 
-Since v1.514.0 (TASK-2026-01486), decided by Nik on 2026-09-22:
+Since v1.514.0 (TASK-2026-01486), decided by the operations manager on 2026-09-22:
 
 | Role | Can | Role profile |
 |---|---|---|

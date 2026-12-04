@@ -9,7 +9,7 @@ Skills Matrix and Qualification Coverage were correctly reporting that nobody ho
 — because nothing had ever said what a position needs. The reports were not broken; they had
 nothing to report on.
 
-Seeded 2026-09-12 at Nik's direction, who chose the **full twenty-position mapping** over a
+Seeded 2026-09-12 at the operations manager's direction, who chose the **full twenty-position mapping** over a
 field-roles-only subset after being shown that every employee goes red on every line until
 credentials are actually entered.
 

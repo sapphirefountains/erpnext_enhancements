@@ -13,7 +13,7 @@ operating point. `select_pump` only checks `head(design flow) >= TDH`, so it can
 pump actually delivers, what it draws, its NPSH margin, or whether an oversized pump runs past the
 VGB cover rating. This package computes all of that.
 
-**Darcy governs** (Nikolas, 2026-11-01). The governing loss is Darcy-Weisbach with the Churchill
+**Darcy governs** (the operations manager, 2026-11-01). The governing loss is Darcy-Weisbach with the Churchill
 friction factor (water properties from temperature) and Darby 3-K fittings. The DOC-0049
 Hazen-Williams figure stays in `tdh.py`, and `segment.segment_loss` shows it beside the Darcy figure
 as the workbook cross-check. A difference over 10% marks that card `Diverges`, which `issues.py`
@@ -134,7 +134,7 @@ are from DRC `737fa80f` on Node v24.22.1.
 
 ## The network solver
 
-`network.py` is the junction-balancing solver Nikolas asked for on 2026-11-01 (multi-pump headers
+`network.py` is the junction-balancing solver the operations manager asked for on 2026-11-01 (multi-pump headers
 and ring mains in version one). It uses the global gradient algorithm of Todini and Pilati, the
 method EPANET uses: Newton on every link flow and every free node head together. Pumps, segments,
 terminals, the bypass and a PRV are links with a head drop `h(Q)`. The one-way links (a pump

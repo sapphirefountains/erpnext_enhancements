@@ -1,11 +1,11 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The Design project template: PRO-0206's four design stages (Nik, 2026-10-30).
+"""The Design project template: PRO-0206's four design stages (the operations manager, 2026-10-30).
 
 PRO-0206 *Design Process* (v1.0, 2026-05-25) runs a design job through four stages, with an
 approval between each one: **Predesign (PD)**, **Schematic Design (SD)**, **Design
-Development (DD)** and **Construction Documents (CD)**. Going over it on 2026-10-30, Nik asked for
+Development (DD)** and **Construction Documents (CD)**. Going over it on 2026-10-30, the operations manager asked for
 just those four for now: four tasks, nothing under them, in order, with rough lengths.
 
 * **The template** is an ERPNext **Project Template**, :data:`TEMPLATE` (project type Design), of four
@@ -15,15 +15,15 @@ just those four for now: four tasks, nothing under them, in order, with rough le
   weeks. They are leaf tasks, not groups, so no group's end date can refuse a stage that a holiday
   pushed a day later.
 * **Seeded once** by ``patches.seed_design_project_template``, insert-only by name: once it exists it
-  is Nik's to edit in the Desk, and a later migrate never touches it.
+  is the operations manager's to edit in the Desk, and a later migrate never touches it.
 * **The old "Design Project Template" is disabled** by the same patch, and only once the new one
-  exists (Nik, 2026-10-30), so nobody can pick it for a new project. ``disabled`` is all that changes,
+  exists (the operations manager, 2026-10-30), so nobody can pick it for a new project. ``disabled`` is all that changes,
   and the 16 projects made from it keep their link, their tasks and the ability to save: ERPNext's
   ``Project.validate_project_template`` refuses a disabled template only when ``project_template``
   changes (erpnext 16.52.1). A new project, or an edit that sets the old template, is refused, and
   frappe's link search leaves ``disabled`` records out of the dropdown.
 * **The Create Project dialog prefills it** (:func:`opportunity_defaults`) only when Design is the
-  deal's **only** value stream (Nik, 2026-11-02). A Build + Design deal opens the dialog with the
+  deal's **only** value stream (the operations manager, 2026-11-02). A Build + Design deal opens the dialog with the
   template empty. It stays changeable, and a Fountain Move intake's own template wins.
 * **The stages are not build phases.** A project's build phases are named ``Phase 100`` ... ``Phase
   700`` (decision 2026-10-12) and the planner recognises a phase by that number
@@ -40,20 +40,20 @@ import frappe
 
 #: The Project Template the seed patch creates. Renaming it in the Desk stops the dialog's prefill.
 TEMPLATE = "Design Project (PRO-0206)"
-#: The template PRO-0206's replaces (Nik, 2026-10-30: disable it, leave its projects alone).
+#: The template PRO-0206's replaces (the operations manager, 2026-10-30: disable it, leave its projects alone).
 OLD_TEMPLATE = "Design Project Template"
 TEMPLATE_DOCTYPE = "Project Template"
 PROJECT_TYPE = "Design"
-#: A deal gets the template when this is its only value stream (Nik, 2026-11-02).
+#: A deal gets the template when this is its only value stream (the operations manager, 2026-11-02).
 VALUE_STREAM = "Design"
 #: Opportunity.custom_value_stream rows; live rows use ``value_stream``, older ones ``value_streams``.
 STREAM_DOCTYPE = "Value Stream"
 STREAM_COLUMNS = ("value_stream", "value_streams")
 LOG_TITLE = "Design projects"
 
-#: PRO-0206's four stages, in order (Nik, 2026-10-30). ``start`` and ``duration`` are ERPNext's
+#: PRO-0206's four stages, in order (the operations manager, 2026-10-30). ``start`` and ``duration`` are ERPNext's
 #: *Begin On (Days)* and *Duration (Days)*: a stage runs from ``start`` to ``start + duration`` days after
-#: the project's start, and the next begins the day after. Nik's rough lengths: PD about two weeks, SD
+#: the project's start, and the next begins the day after. The operations manager's rough lengths: PD about two weeks, SD
 #: three, DD four, CD three. Each waits on the one before it.
 STAGES = (
 	{
@@ -103,7 +103,7 @@ def stage_description(stage):
 
 
 def template_task_values(stage):
-	"""The template Task one :data:`STAGES` entry seeds (no hours: Nik asked for none)."""
+	"""The template Task one :data:`STAGES` entry seeds (no hours: the operations manager asked for none)."""
 	return {
 		"subject": stage["subject"],
 		"description": stage_description(stage),
@@ -122,7 +122,7 @@ def row_stream(row):
 
 
 def is_design_only_deal(rows):
-	"""True when Design is the deal's only value stream (Nik, 2026-11-02); blank rows are ignored.
+	"""True when Design is the deal's only value stream (the operations manager, 2026-11-02); blank rows are ignored.
 
 	A Build + Design deal is not one. On prod (2026-11-02) 8 of the 118 Opportunities with a Design
 	stream had Design alone; the rest were mostly Build + Design or Build + Design + Service jobs.
@@ -199,7 +199,7 @@ def opportunity_defaults(opportunity):
 def seed_template():
 	"""Create the Design Project (PRO-0206) template and its four stage Tasks, unless it exists.
 
-	Insert-only by name: once seeded it is Nik's to edit, and a later run never touches it. Each stage
+	Insert-only by name: once seeded it is the operations manager's to edit, and a later run never touches it. Each stage
 	waits on the one before, so ERPNext copies the chain onto every project made from it. Returns
 	``"created"`` or ``"exists"``; raises on a failure (the patch catches and logs).
 	"""
@@ -223,7 +223,7 @@ def seed_template():
 
 
 def disable_old_template():
-	"""Disable :data:`OLD_TEMPLATE` once :data:`TEMPLATE` exists (Nik, 2026-10-30).
+	"""Disable :data:`OLD_TEMPLATE` once :data:`TEMPLATE` exists (the operations manager, 2026-10-30).
 
 	Only the ``disabled`` box changes, by a field write: the template's tasks and the projects made from
 	it are never touched. Returns ``"disabled"``, ``"already"``, ``"missing"`` (no old template) or

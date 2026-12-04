@@ -136,7 +136,7 @@ class ToolHarness(unittest.TestCase):
             mock.patch.object(frappe, "get_doc", lambda doctype, name: self.doc, create=True),
             mock.patch.object(frappe, "LinkExistsError", LinkExistsError, create=True),
             mock.patch.object(frappe, "utils", utils, create=True),
-            mock.patch.object(frappe, "session", types.SimpleNamespace(user="nik@example.com"), create=True),
+            mock.patch.object(frappe, "session", types.SimpleNamespace(user="noah@example.com"), create=True),
             mock.patch.object(tool_module, "_workflow_owns_cancel", lambda doctype: self.workflow_owner),
         ]
         for p in patches:
@@ -165,7 +165,7 @@ class TestCancelDocumentTool(ToolHarness):
         self.run_tool(reason="<b>too many</b> " + "x" * 600)
         (comment_type, text), = self.doc.comments
         self.assertEqual(comment_type, "Comment")
-        self.assertIn("nik@example.com", text)
+        self.assertIn("noah@example.com", text)
         self.assertIn("&lt;b&gt;too many&lt;/b&gt;", text)
         self.assertNotIn("<b>", text)
         self.assertLessEqual(text.count("x"), tool_module.REASON_MAX_LENGTH)
@@ -380,7 +380,7 @@ class TestThroughTheGate(unittest.TestCase):
             mock.patch.object(_gate, "_propose", propose),
             mock.patch.object(_gate, "insert_action_log", lambda **kw: calls["logged"].append(kw)),
             mock.patch.object(_gate, "_exempt_doctypes", lambda: set(exempt)),
-            mock.patch.object(frappe, "session", types.SimpleNamespace(user="nik@example.com"), create=True),
+            mock.patch.object(frappe, "session", types.SimpleNamespace(user="noah@example.com"), create=True),
             mock.patch.object(frappe, "flags", types.SimpleNamespace(), create=True),
         ]
         for p in patches:

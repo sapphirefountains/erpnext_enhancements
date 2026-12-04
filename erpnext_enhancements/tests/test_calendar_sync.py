@@ -273,7 +273,7 @@ def _install_frappe():
 	module.new_doc = lambda doctype: _Doc(doctype=doctype)
 	module.clear_document_cache = lambda *a, **k: None
 	module.get_roles = lambda user=None: list(frappe.site.roles)
-	module.session = _Flags(user="nik@example.com")
+	module.session = _Flags(user="noah@example.com")
 	module.local = types.SimpleNamespace(site=SITE)
 	module.flags = _Flags()
 	module.db = _DB()
@@ -379,7 +379,7 @@ def _reset():
 	frappe.site = _Site()
 	frappe.flags = _Flags()
 	frappe.local = types.SimpleNamespace(site=SITE)
-	frappe.session = _Flags(user="nik@example.com")
+	frappe.session = _Flags(user="noah@example.com")
 	requests_stub.script = []
 	requests_stub.calls = []
 
@@ -396,7 +396,7 @@ def _task(**overrides):
 		"end": datetime.date(2026, 10, 14),
 		"site": "Riverwalk",
 		"label": "Set the pump vault",
-		"crew": [{"name": "Austin Smith", "lead": True}, {"name": "Jose Garcia"}],
+		"crew": [{"name": "Avery Smith", "lead": True}, {"name": "Jose Garcia"}],
 		"hours": 24,
 		"equipment": ["Truck 3"],
 		"credentials": ["Confined Space"],
@@ -438,7 +438,7 @@ def _code_tokens(path, names=False):
 
 class EventPayload(unittest.TestCase):
 	def test_title_is_site_subject_and_crew_first_names(self):
-		self.assertEqual(payload.title_for(_task()), "Riverwalk · Set the pump vault — Austin, Jose")
+		self.assertEqual(payload.title_for(_task()), "Riverwalk · Set the pump vault — Avery, Jose")
 
 	def test_finished_keeps_its_event_with_a_check_mark(self):
 		self.assertTrue(payload.title_for(_task(state="finished")).startswith("✓ Riverwalk"))
@@ -481,7 +481,7 @@ class EventPayload(unittest.TestCase):
 		text = payload.build_event(_task(), SITE)["description"]
 		for expected in (
 			"Hours: 24h over 3 days",
-			"Crew: Austin Smith (lead), Jose Garcia",
+			"Crew: Avery Smith (lead), Jose Garcia",
 			"Equipment: Truck 3",
 			"Qualifications needed: Confined Space",
 			"Weather: Tue Oct 13: Rain 70%",
@@ -513,13 +513,13 @@ class EventPayload(unittest.TestCase):
 			"state": "active",
 			"start": TODAY,
 			"end": TODAY,
-			"person": "Austin Smith",
+			"person": "Avery Smith",
 			"time_text": payload.time_range("14:00:00", "16:30:00"),
 			"streams": ["Unavailable"],
 			"note": "Dentist, alarm code 4412",
 		}
 		body = payload.build_event(item, SITE)
-		self.assertEqual(body["summary"], "Austin — Unavailable 2 pm–4:30 pm")
+		self.assertEqual(body["summary"], "Avery — Unavailable 2 pm–4:30 pm")
 		self.assertNotIn("Dentist", json.dumps(body))
 		self.assertNotIn("4412", json.dumps(body))
 
@@ -588,7 +588,7 @@ class NoSecrets(unittest.TestCase):
 			return {
 				"name": name,
 				"resource": "RES-1",
-				"resource_name": "Austin Smith",
+				"resource_name": "Avery Smith",
 				"date": "2026-10-13",
 				"all_day": 1,
 				"from_time": None,
@@ -647,7 +647,7 @@ class Readers(unittest.TestCase):
 					{
 						"TASK-1": [
 							{"resource": "RES-2", "resource_name": "Jose Garcia", "hours": 0, "is_lead": 0},
-							{"resource": "RES-1", "resource_name": "Austin Smith", "hours": 0, "is_lead": 1},
+							{"resource": "RES-1", "resource_name": "Avery Smith", "hours": 0, "is_lead": 1},
 						]
 					},
 					{},
@@ -671,13 +671,13 @@ class Readers(unittest.TestCase):
 		)
 		self.assertEqual(item["calendar"], "projects")
 		self.assertEqual(item["site"], "Riverwalk Fountain")
-		self.assertEqual([c["first"] for c in item["crew"]], ["Austin", "Jose"])
+		self.assertEqual([c["first"] for c in item["crew"]], ["Avery", "Jose"])
 		self.assertTrue(item["crew"][0]["lead"])
 		self.assertEqual(item["equipment"], ["Truck 3"])
 		self.assertEqual(item["weather"], ["Tue Oct 13: Rain 70%"])
 		self.assertEqual(item["link"], "https://erp.example.com/app/project-planner/week/2026-10-12")
 		title = payload.build_event(item, SITE)["summary"]
-		self.assertEqual(title, "Riverwalk Fountain · Set the pump vault — Austin, Jose")
+		self.assertEqual(title, "Riverwalk Fountain · Set the pump vault — Avery, Jose")
 
 	def test_task_states(self):
 		cases = [
@@ -944,7 +944,7 @@ class Reconcile(EngineCase):
 			"state": "active",
 			"start": TODAY,
 			"end": TODAY,
-			"person": "Austin",
+			"person": "Avery",
 		}
 		self.assertEqual(self.reconcile(item)[0], "no_calendar")
 		self.assertEqual(self.google.calls, [])
@@ -1298,7 +1298,7 @@ class SignIn(unittest.TestCase):
 		_reset()
 
 	def test_consent_url_asks_for_two_calendar_scopes_and_nothing_more(self):
-		url = google_api.authorization_url("nik@example.com")
+		url = google_api.authorization_url("noah@example.com")
 		from urllib.parse import parse_qs, urlsplit
 
 		query = parse_qs(urlsplit(url).query)
@@ -1318,7 +1318,7 @@ class SignIn(unittest.TestCase):
 		self.assertEqual(query["state"], ["state-token-1"])
 		state = sys.modules["frappe.integrations.google_oauth"].states[-1]
 		self.assertEqual(state["callback_method"], "erpnext_enhancements.api.calendar_sync.oauth_callback")
-		self.assertEqual(state["user"], "nik@example.com")
+		self.assertEqual(state["user"], "noah@example.com")
 		self.assertNotIn("client-SECRET", url)
 
 	def test_a_refused_refresh_names_no_secret(self):

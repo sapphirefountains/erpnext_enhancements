@@ -1,7 +1,7 @@
 // Contract Builder: fill a contract in one step at a time, read it as you go, and have the client
 // initial and sign it right here, or send it to them.
 //
-// Nik, 2026-10-13: "an interface that is a walkthrough of the contract fields that need to be
+// The operations manager, 2026-10-13: "an interface that is a walkthrough of the contract fields that need to be
 // filled out so we can basically build it alone or even with the client themselves … with a
 // fully generated contract at the end and the digital esignature capture we can do right there
 // or send to a customer to have them sign at their pace."
@@ -1605,7 +1605,7 @@ class ContractBuilder {
 		if (box && box.el && box.el.focus) box.el.focus({ preventScroll: true });
 	}
 
-	// Nik: "when doing one initial can you have it auto scroll to the next and the next". On to the
+	// The operations manager: "when doing one initial can you have it auto scroll to the next and the next". On to the
 	// next box waiting in this part, then anywhere after it, then any skipped earlier; it is shown,
 	// not opened, so the client reads the clause first. Once the last is done, on to the signature.
 	advance_from(box) {

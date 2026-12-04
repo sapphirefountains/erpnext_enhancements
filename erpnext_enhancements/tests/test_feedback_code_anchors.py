@@ -350,7 +350,7 @@ class TestParsePath(Base):
 	def test_a_known_view_stays_and_a_saved_board_name_does_not(self):
 		self.assertEqual(ca.parse_path("/desk/task/view/report"), ("/desk/task/view/report", "desk"))
 		self.assertEqual(
-			ca.parse_path("/desk/task/view/kanban/Nik's Board"), ("/desk/task/view/kanban", "desk")
+			ca.parse_path("/desk/task/view/kanban/Noah's Board"), ("/desk/task/view/kanban", "desk")
 		)
 		self.assertEqual(ca.parse_path("/desk/task/view/nonsense"), ("/desk/task", "desk"))
 

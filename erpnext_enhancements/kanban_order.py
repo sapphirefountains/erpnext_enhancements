@@ -17,7 +17,7 @@ the next board open the card is listed twice, and the server writes both:
 Both are full saves, and the second is a genuine transition into Closed Won, so the "Email
 Team on Opportunity Won" Value Change notification went to four group inboxes on every board
 open. CRM-OPP-2026-00178 was moved Needs Analysis -> Negotiation/Review -> Closed Won on the form
-on 2026-10-12, and on 10-13 sent that email 24 more times, one per board open by Brian or Nik.
+on 2026-10-12, and on 10-13 sent that email 24 more times, one per board open by the account executive or the operations manager.
 Each pair of saves also restamped ``custom_stage_changed_on``, and once v1.627.0's stage
 probability shipped, left the won deal at Needs Analysis' 25%. And the flip is not always a
 round trip: the column listed *last* wins, so a card moved backwards on the form

@@ -56,7 +56,7 @@
 // views' addresses, or get_plan's `sheet_available` for Review): frappe prints a format it
 // cannot find as Standard, every cost on it.
 //
-// COPY A PAST TRIP (Nik, 2026-09-26). A repeat job at the same site is planned from the last one:
+// COPY A PAST TRIP (the operations manager, 2026-09-26). A repeat job at the same site is planned from the last one:
 // the list offers every trip this person can see, of any status (planner.get_copyable_trips),
 // and picking one opens the copy screen — its own history entry, ?copy=<trip> — with what that
 // trip had, a new first day (the next weekday, to start with) and "Bring the same crew". "Make
@@ -106,7 +106,7 @@
 // The checklist asks for a booking's paperwork only once it has its confirmation number, and
 // only flags it, like everything else on the checklist.
 //
-// PAPERWORK IS A SEPARATE, QUIETER TALLY (Nik, 2026-09-26). A paperwork gap (check "documents")
+// PAPERWORK IS A SEPARATE, QUIETER TALLY (the operations manager, 2026-09-26). A paperwork gap (check "documents")
 // is never counted with the rest: not in a step tab's badge, not in "Mark as booked"'s "N things
 // missing", not in the Overview's "Still missing" tile, not in the form's headline. It is counted
 // on its own as files ("10 files not attached yet", tp_files_not_attached, the rule in

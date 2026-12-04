@@ -327,7 +327,7 @@ function apply_package(frm) {
 const SALES = "erpnext_enhancements.asset_management.rental_sales";
 
 // The agreement and the two invoices (v1.564.0). Invoices are drafts until someone presses
-// Submit & Send, which posts the invoice and emails the customer its pay link (Nik, 2026-09-29).
+// Submit & Send, which posts the invoice and emails the customer its pay link (the operations manager, 2026-09-29).
 function add_sales_buttons(frm) {
 	const live = ["Tentative", "Confirmed", "Out", "Returned"].includes(frm.doc.status);
 	if (frm.doc.rental_agreement) {

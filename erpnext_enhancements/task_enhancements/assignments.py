@@ -382,7 +382,7 @@ def digest_worth_sending(sections):
 def sms_text(assigner_name, title, ask, url, limit=SMS_LIMIT):
 	"""The High-priority assignment text: who, what, and the link, cut to fit two segments.
 
-	"High priority from James Harris: Smith Residence rebuild - Send revised quote. <url>". The
+	"High priority from the CEO: Smith Residence rebuild - Send revised quote. <url>". The
 	link is never cut; the ask gives way first.
 	"""
 	head = f"High priority from {assigner_name}: " if assigner_name else "High priority: "
@@ -472,7 +472,7 @@ def checklist_progress(rows):
 
 
 # ---------------------------------------------------------------------------
-# Done on a Task (Nik, 2026-10-20: "when marking a Task as Done it should also change the task's
+# Done on a Task (the operations manager, 2026-10-20: "when marking a Task as Done it should also change the task's
 # status to Completed, marked as completed on that day, and by the person marking it done").
 
 #: The statuses of a Task another depends on that let that other Task be completed: ERPNext's
@@ -503,12 +503,12 @@ def blocking_dependency(depends_on):
 
 
 # ---------------------------------------------------------------------------
-# Where a link to an assignment goes (Nik, 2026-10-23: "the email for when a document is assigned to
+# Where a link to an assignment goes (the operations manager, 2026-10-23: "the email for when a document is assigned to
 # someone needs to link to the ToDo and or Task that is specifically that ToDo or Task, and not the
 # My Work homepage by default").
 
 #: An assignment on one of these opens the record itself; an assignment on anything else, or on
-#: nothing, opens its ToDo. Nik's choice: a Task is the to-do in everyone's head and its form has the
+#: nothing, opens its ToDo. The operations manager's choice: a Task is the to-do in everyone's head and its form has the
 #: "Assigned to you" banner, and a maintenance visit is where the work is done. On an Opportunity or
 #: a Customer the ask is easy to lose on a long form, so the ToDo -- what was asked, by whom, by
 #: when, with Done and Snooze, and the record one tap away -- is the page to land on. Until v1.739.0

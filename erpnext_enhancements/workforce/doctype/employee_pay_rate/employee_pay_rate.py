@@ -14,7 +14,7 @@ in the parent's validate). Blank ``burden_pct`` falls back to
 ``Time Kiosk Settings.default_burden_pct``.
 
 WI-016 chose costing-rate-only for labour costing (Activity Cost per employee,
-no pay data in ERPNext). Nik reversed that on 2026-09-17: pay lives here, behind
+no pay data in ERPNext). The operations manager reversed that on 2026-09-17: pay lives here, behind
 permlevel 1, and Activity Cost is *derived* from it by ``costing.sync_activity_costs``
 so ERPNext's own Timesheet costing keeps working unchanged.
 

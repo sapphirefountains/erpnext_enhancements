@@ -22,7 +22,7 @@ Three things here are not obvious:
   ``pdf_generator = "chrome"`` itself, and the links name it too
   (``views.trip_sheet_url``), because frappe v16's ``download_pdf`` picks wkhtmltopdf when a
   request names no generator, whatever the format says.
-- **It is Travel Trip's default format (Nik, 2026-09-27), set here and not as a fixture.**
+- **It is Travel Trip's default format (the operations manager, 2026-09-27), set here and not as a fixture.**
   ``_make_default`` writes the ``default_print_format`` Property Setter right after the upsert,
   and only once the format exists. A fixture would name a format that is not there yet in two
   cases, both checked against frappe ``version-16``: ``bench install-app`` syncs fixtures but

@@ -5,7 +5,7 @@
 
 In the week of 2026-11-23 the shop built bays for the Project Shelf: two groups, ``Project Shelf 1``
 and ``Project Shelf 2``, with four bays each, and counted the old ``Project Shelf - SF`` down to zero to
-recount the parts into the bays. Parker asked for the bays to carry the Project Shelf tag
+recount the parts into the bays. Piper asked for the bays to carry the Project Shelf tag
 (ER-2026-1360793). Now a location is on the shelf when the setting names it or it is ticked Project
 Shelf, and a ticked group brings every location under it; the whole shelf is read as one pool.
 

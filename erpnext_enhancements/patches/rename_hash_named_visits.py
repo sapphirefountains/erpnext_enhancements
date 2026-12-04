@@ -4,7 +4,7 @@ v1.597.0 named every new maintenance visit after its project, its year and its n
 year (``PRJ-00179-2026-V001``, ``SapphireMaintenanceRecord.autoname``) and left the visits
 already created with their random names, because review emails and links named them. No visit
 was created after it shipped, so on 2026-10-13 all 20 visits on prod (17 drafts, 3 submitted)
-were still ``4lvpg04h6h`` and the like, and Nik: "I'm still seeing the old record numbers
+were still ``4lvpg04h6h`` and the like, and the operations manager: "I'm still seeing the old record numbers
 (4lvpg04h6h) instead of PRJ-#####-V### or something similar". So they are renamed.
 
 **The numbers.** Each visit goes into the series its own autoname would have used: the key is

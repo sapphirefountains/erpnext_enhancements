@@ -382,8 +382,8 @@ function fakeWindow(options) {
 		const f = fakeWindow({ boot: { surface: 'web' }, fetchImpl: () => Promise.resolve(fakeResponse(200, {})) });
 		const api = R.install(f.win);
 		const err = new TypeError('bad');
-		f.win.console.error('Save failed for nik@example.com', err);
-		check('console.error calls through with the same arguments', f.consoleCalls[0].args[1] === err && f.consoleCalls[0].args[0] === 'Save failed for nik@example.com', true);
+		f.win.console.error('Save failed for noah@example.com', err);
+		check('console.error calls through with the same arguments', f.consoleCalls[0].args[1] === err && f.consoleCalls[0].args[0] === 'Save failed for noah@example.com', true);
 		check('... and the same this', f.consoleCalls[0].self === f.win.console, true);
 		let c = api.snapshot().console;
 		check('recorded, scrubbed', [c[0].level, c[0].message], ['error', 'Save failed for [email] TypeError: bad']);
@@ -535,7 +535,7 @@ function fakeWindow(options) {
 		let dirty = false;
 		const frappe = {
 			boot: {},
-			session: { user: 'nik@example.com' },
+			session: { user: 'noah@example.com' },
 			get_route: () => route,
 			ui: { form: { on: (doctype, event, fn) => formHooks.push([doctype, event, fn]) } },
 			router: { on: (event, fn) => routerHooks.push([event, fn]) },
@@ -550,7 +550,7 @@ function fakeWindow(options) {
 		globalThis.window = f.win;
 		globalThis.document = f.win.document;
 		const api = R.install(f.win);
-		check('surface desk, user from the session', [api.config.surface, api.config.user], ['desk', 'nik@example.com']);
+		check('surface desk, user from the session', [api.config.surface, api.config.user], ['desk', 'noah@example.com']);
 		check('a web page with frappe on it is still a web page', R.install(fakeWindow({ frappe, path: '/itinerary', fetchImpl: () => null }).win).config.surface, 'web');
 		check('one form refresh hook, on every doctype', formHooks.map((h) => [h[0], h[1]]), [['*', 'refresh']]);
 		check('router change hooked', routerHooks.map((h) => h[0]), ['change']);
@@ -592,7 +592,7 @@ function fakeWindow(options) {
 		check('a stale cur_frm is not trusted', snap.page.form, { doctype: 'ToDo', name: 'TD-0002', docstatus: null, unsaved: null, is_new: null, changed_fields: [] });
 
 		route = ['List', 'ToDo', 'List'];
-		f.win.cur_list = { doctype: 'ToDo', get_filters_for_args: () => [['ToDo', 'owner', '=', 'nik@example.com'], ['ToDo', 'status', 'in', ['Open', 'Closed']]] };
+		f.win.cur_list = { doctype: 'ToDo', get_filters_for_args: () => [['ToDo', 'owner', '=', 'noah@example.com'], ['ToDo', 'status', 'in', ['Open', 'Closed']]] };
 		globalThis.cur_list = f.win.cur_list;
 		snap = api.snapshot();
 		check('list facts, filter values scrubbed', snap.page.list, {
@@ -623,7 +623,7 @@ function fakeWindow(options) {
 		check('list ref keeps raw filters', P.detectPageContext(), {
 			type: 'list',
 			doctype: 'ToDo',
-			filters: [['ToDo', 'owner', '=', 'nik@example.com'], ['ToDo', 'status', 'in', ['Open', 'Closed']]],
+			filters: [['ToDo', 'owner', '=', 'noah@example.com'], ['ToDo', 'status', 'in', ['Open', 'Closed']]],
 			title: 'ToDo list',
 			route: '#List/ToDo/List',
 		});
@@ -652,7 +652,7 @@ function fakeWindow(options) {
 		const required = [];
 		const frappe = {
 			boot: {},
-			session: { user: 'nik@example.com' },
+			session: { user: 'noah@example.com' },
 			get_route: () => ['Workspaces', 'Home'],
 			ui: { form: { on: () => {} } },
 			router: { on: () => {} },

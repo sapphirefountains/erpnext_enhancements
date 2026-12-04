@@ -80,7 +80,7 @@ three different boards, and that has not been decided.
 
 ## Service split off Operations; Operations is inventory (v1.530.0)
 
-Nik, 2026-09-24: maintenance belongs under Production, not Operations, and anything inventory
+The operations manager, 2026-09-24: maintenance belongs under Production, not Operations, and anything inventory
 belongs on Operations. So:
 
 - **Service** is a tenth department. `_service_metrics` carries the six maintenance KPIs that
@@ -359,14 +359,14 @@ Product carries two naming KPIs, both from `inventory_enhancements.item_naming_r
 (the Item Naming Audit report's own call, so the three cannot disagree):
 `item_naming_compliance_pct` over the whole live catalogue, the backlog measure, and
 `item_naming_new_compliance_pct`, *Item Naming Compliance (New Items)*, over Items created on
-or after `item_naming_rules.NAMING_GO_LIVE` (2026-10-01, POL-0602's effective date). Nik set
+or after `item_naming_rules.NAMING_GO_LIVE` (2026-10-01, POL-0602's effective date). The operations manager set
 the new-items target at 100% on 2026-09-24 (TASK-2026-02238). The second audits the whole
 catalogue and then keeps the new rows (`restrict_to`), so a new Item named like an old one
 still counts as a collision. It is not published until the first such Item exists, since
 `add()` drops `None`. It reuses the backlog figure's audit but has its own `try`, so its
 failure cannot take the backlog figure or the Product department with it. Its 100% KPI Target
 is seeded by `patches/seed_inventory_kpi_targets` (v1.532.0), with the Operations inventory
-targets Nik approved on 2026-09-24: store runs 4, below reorder 5, out of stock 0, counted 100%,
+targets the operations manager approved on 2026-09-24: store runs 4, below reorder 5, out of stock 0, counted 100%,
 placeholder-cost lines 0, unpriced PO lines 0. Insert-only, so an edited row wins.
 
 ## Marketing spend and value-stream reporting (WP-4, v1.243.0)

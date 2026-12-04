@@ -90,7 +90,7 @@ Two fixes were possible. This one is recommended:
   `sudo nginx -T 2>/dev/null | grep -A3 'log_format xffprobe'` from prod to Claude. The format then
   goes into `nginx-realip.conf`, and `test_nothing_but_realip_directives` allows `log_format`.
 
-## Nik's steps
+## The operations manager's steps
 
 Do TEST first, then prod. Run each VM's steps in one SSH session: the first lines set shell
 variables that later commands use. Nothing here restarts the bench or nginx.

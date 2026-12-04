@@ -220,7 +220,7 @@ function makeDesk(options) {
 				},
 			}
 		),
-		session: { user: "nik@example.com" },
+		session: { user: "noah@example.com" },
 		boot: { sysdefaults: { first_day_of_the_week: "Sunday" } },
 		datetime: { get_today: () => desk.today },
 		utils: {
@@ -449,7 +449,7 @@ function planner(desk, init) {
 
 const ME = {
 	resource: "RES-1",
-	label: "Austin Healey",
+	label: "Avery Hayes",
 	date: "2026-10-21",
 	today: "2026-10-21",
 	tomorrow: "2026-10-22",
@@ -478,7 +478,7 @@ const ME = {
 					hours: 8,
 					address: "123 Main St",
 					maps_url: "https://www.google.com/maps/search/?api=1&query=123+Main+St",
-					crew: ["Jesse G"],
+					crew: ["Jett G"],
 					equipment: ["Skid steer"],
 					weather: ["Wind 28 mph"],
 					day_of: [2, 3],
@@ -517,7 +517,7 @@ test("a stop: leave and arrival, the work, miles, escaped", () => {
 	check("the work and which day of its days", text.includes("Excavate basin · day 2/3 · 8h"), true);
 	check("miles, never km", text.includes("12.4 mi") && !/\bkm\b/.test(text), true);
 	check("the address links to Maps and opens without an opener", text.includes('rel="noopener noreferrer"'), true);
-	check("crew, equipment and weather", ["With Jesse G", "Skid steer", "Wind 28 mph"].every((s) => text.includes(s)), true);
+	check("crew, equipment and weather", ["With Jett G", "Skid steer", "Wind 28 mph"].every((s) => text.includes(s)), true);
 	check("the note", text.includes("Shop meeting 7 am"), true);
 
 	const visit = html({ kind: "visit", order: 2, label: "Sequoia fountain", hours: 2, arrive: "11:00", located: true });
@@ -548,7 +548,7 @@ test("a stop: leave and arrival, the work, miles, escaped", () => {
 
 // ------------------------------------------------------------------ the landing: the tab is the device's
 
-const TAB_KEY = "ee_project_planner_tab:nik@example.com";
+const TAB_KEY = "ee_project_planner_tab:noah@example.com";
 const nothingSaved = () => ({ loaded: true, restored: false, last: null, saved_text: null, views: [], color_by: "default" });
 // A stand-in for the planner's per-person "last used" row (planner_views_prefs): what save_last_view keeps.
 function serverRow(desk, store) {
@@ -847,10 +847,10 @@ test("landing: Back and Forward step through the tabs, each its own entry", asyn
 
 // ------------------------------------------------------------------ P6: the Gantt is a remembered tab too
 //
-// Approved by the Sapphire Manager on 2026-10-21 (Nik's "last-used tab per device", no exception): the
+// Approved by the Sapphire Manager on 2026-10-21 (the operations manager's "last-used tab per device", no exception): the
 // Gantt is one of the device's tabs, and the device keeps its project beside it.
 
-const GANTT_KEY = "ee_project_planner_gantt:nik@example.com";
+const GANTT_KEY = "ee_project_planner_gantt:noah@example.com";
 
 // The page's real load for the Gantt, against desk.answers.get_project_gantt (other tabs stay recorded).
 function ganttLoads(pp) {
@@ -1009,11 +1009,11 @@ test("landing (P6): a link that names a filter beats a remembered Gantt: the Loo
 		desk.prefs[TAB_KEY] = "gantt";
 		desk.prefs[GANTT_KEY] = "PRJ-00754";
 		const pp = planner(desk, { p6c: nothingSaved() });
-		desk.go("project-planner", { pm: "Clegg" });
+		desk.go("project-planner", { pm: "Cody" });
 		await settle();
 		check(`${phoneDevice ? "phone" : "desktop"}: the Lookahead with the link's filter, in place`, desk.urls(), [
 			"/desk/project/PRJ-00001",
-			"/desk/project-planner/lookahead/2026-10-21?pm=Clegg",
+			"/desk/project-planner/lookahead/2026-10-21?pm=Cody",
 		]);
 		check(`${phoneDevice ? "phone" : "desktop"}: no Gantt, no Today`, [pp.loads.map((l) => l.view), desk.called("get_today").length], [["lookahead"], 0]);
 		desk.back();
@@ -1056,7 +1056,7 @@ test("landing (P6): Back and Forward step between the Gantt and the other tabs",
 
 // ------------------------------------------------------------------ P9: the Executive Team's first visit is the Overview
 //
-// Nik, 2026-10-22: an Executive Team member's desktop FIRST visit opens the Overview instead of the
+// The operations manager, 2026-10-22: an Executive Team member's desktop FIRST visit opens the Overview instead of the
 // Lookahead. After that the per-device last-used tab applies like everyone else's. The Overview is one of
 // the device's tabs (PP8.tabs); redirects replace, never push; a link that names a filter never lands on it.
 
@@ -1125,11 +1125,11 @@ test("landing (P9): a link that names a filter never opens the Overview from the
 		const desk = makeDesk({ start: "/desk/project/PRJ-00001", phone: false, roles: EXEC });
 		if (remembered) desk.prefs[TAB_KEY] = remembered;
 		const pp = planner(desk, { p6c: nothingSaved() });
-		desk.go("project-planner", { pm: "Clegg" });
+		desk.go("project-planner", { pm: "Cody" });
 		await settle();
 		check(`${remembered || "first visit"}: the Lookahead with the filter, in place`, desk.urls(), [
 			"/desk/project/PRJ-00001",
-			"/desk/project-planner/lookahead/2026-10-21?pm=Clegg",
+			"/desk/project-planner/lookahead/2026-10-21?pm=Cody",
 		]);
 		check(`${remembered || "first visit"}: loaded the Lookahead`, pp.loads.map((l) => l.view), ["lookahead"]);
 	}
@@ -1372,7 +1372,7 @@ test("Block my time opens the personal-block form for the person alone, with no 
 	check("for the day on screen", form.date, "2026-10-21");
 	check("their own time only", form.self_only, true);
 	check("a new block", form.block, null);
-	check("named for them", form.resource_label, "Austin Healey");
+	check("named for them", form.resource_label, "Avery Hayes");
 	check("no history entry of ours", desk.entries.length, entries);
 	form.on_saved();
 	await settle();
@@ -1444,7 +1444,7 @@ test("More > Views offers Today on a phone, so a scheduler can reach it, and not
 
 // ------------------------------------------------------------------ Simple mode (docs/planner-simple-mode.md)
 
-const FULL_KEY = "ee_project_planner_full_tab:nik@example.com";
+const FULL_KEY = "ee_project_planner_full_tab:noah@example.com";
 
 // The kit's Simple mode stood in for: its mount records the page's options, and a refresh reads through them.
 function simpleKit(desk) {
@@ -1563,9 +1563,9 @@ test("Simple: a link that names a filter never opens it from the landing", async
 	const desk = makeDesk({ start: "/desk/project/PRJ-00001", phone: false });
 	desk.prefs[TAB_KEY] = "simple";
 	simplePlanner(desk);
-	desk.go("project-planner", { pm: "Clegg" });
+	desk.go("project-planner", { pm: "Cody" });
 	await settle();
-	check("the Lookahead with the filter, in place", desk.urls(), ["/desk/project/PRJ-00001", "/desk/project-planner/lookahead/2026-10-21?pm=Clegg"]);
+	check("the Lookahead with the filter, in place", desk.urls(), ["/desk/project/PRJ-00001", "/desk/project-planner/lookahead/2026-10-21?pm=Cody"]);
 	check("nothing read for Simple", desk.called("get_simple_jobs"), []);
 });
 

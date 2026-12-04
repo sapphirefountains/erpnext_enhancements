@@ -1,6 +1,6 @@
 /* The New Service Call intake dialog (v1.778.0).
  *
- * One screen for a client who phones in without an agreement (Nikolas, 2026-11-03): who and
+ * One screen for a client who phones in without an agreement (the operations manager, 2026-11-03): who and
  * where, what kind of visit, when, and the scope in plain words. Create makes, in order, the
  * site Address (found or new), the Opportunity at its first status, the Service project on the
  * three-task "Service Call" template and the Service Call linked to both

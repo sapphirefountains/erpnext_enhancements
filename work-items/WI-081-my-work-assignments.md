@@ -9,7 +9,7 @@ production on 2026-10-20 (970 closed, 340 left open). Closed in v1.698.1; what w
 
 ## Why
 
-Nik, 2026-10-20: "ToDo's suck in ERPNext. If I get assigned a task, I get a ToDo notification, which
+The operations manager, 2026-10-20: "ToDo's suck in ERPNext. If I get assigned a task, I get a ToDo notification, which
 takes me to a weird doctype that links to the actual thing I've been assigned to, but that is buried on
 the bottom."
 
@@ -32,10 +32,10 @@ What production showed the same day (read-only queries, 2026-10-20, frappe/ERPNe
 - **The assignment email** was titled "ToDo: CRM-OPP-… [For Opportunity CRM-OPP-…]", printed the
   description's HTML tags (`ee_prose` escapes what it is given), and its button opened the ToDo form.
 
-## Decided 2026-10-20 (Nik, from the option rounds)
+## Decided 2026-10-20 (the operations manager, from the option rounds)
 
 - **Approach: a My Work page built on native ToDo** (not "fix the ToDo form only", not "replace ToDo").
-  Nik asked whether this hooks into the native Assign To or replaces it, and said using it is better than
+  The operations manager asked whether this hooks into the native Assign To or replaces it, and said using it is better than
   inventing a duplicate. It does: an assignment stays a ToDo; Assign To, Assignment Rules, the crew
   mirrors, Triton and the AI follow-up tool keep working untouched.
 - **A notification opens the record**, with an "Assigned to you" banner (Done / Snooze / Reassign /
@@ -50,7 +50,7 @@ What production showed the same day (read-only queries, 2026-10-20, frappe/ERPNe
 - **Phasing** (proposed and accepted: "Start Phase 1"): Phase 1 the daily experience; Phase 2 assigning
   and alerts; Phase 3 teams and structure.
 
-Two departures from the options as offered, both made because the data said so and both reported to Nik:
+Two departures from the options as offered, both made because the data said so and both reported to the operations manager:
 
 1. **The triage does not close a ToDo for having no assignee.** The option read "everything on
    Administrator or with no assignee". Triton's unassigned ToDos are live call follow-ups, so they are
@@ -91,10 +91,10 @@ Two departures from the options as offered, both made because the data said so a
 
 ### Phase 2 — assigning and alerts (v1.697.0)
 
-Built 2026-10-20, right after Phase 1 merged (Nik: "create the PR, merge, and then begin phase 2").
+Built 2026-10-20, right after Phase 1 merged (the operations manager: "create the PR, merge, and then begin phase 2").
 Two facts from production shaped it:
 
-- **The Morning Briefing reaches two people** (Briefing Recipients: Nik with email, James without)
+- **The Morning Briefing reaches two people** (Briefing Recipients: the operations manager with email, the CEO without)
   while 19 people hold open assignments. So "fold the digest into the briefing" became: the briefing
   carries it (`api/briefing._user_todos`, on My Work's rules), and everyone *not* emailed the
   briefing gets the same summary as a short "My Work" email at 06:40. Nobody gets both.
@@ -130,7 +130,7 @@ What shipped:
 
 ### Phase 3 — teams and structure (v1.698.0)
 
-Built 2026-10-20 after Phase 2 merged (Nik: "create the PR, merge, and begin phase 3").
+Built 2026-10-20 after Phase 2 merged (the operations manager: "create the PR, merge, and begin phase 3").
 
 - **Team queues, on native pieces only.** A team is a **Role named "… Team"** — production already
   has nine (Support 14 people, Production 13, Sales 9, Design 7, Finance 6, Operations 4, Executive 4,
@@ -188,7 +188,7 @@ Built 2026-10-20 after Phase 2 merged (Nik: "create the PR, merge, and begin pha
    minute: `SELECT COUNT(*) FROM tabEmail Queue WHERE message LIKE '%Assignment Upd%' AND
    creation > <deploy time>` = 0.
 3. **The morning after**, everyone with something overdue, due today or new who is not emailed the
-   briefing has one "My Work: …" email; Nik's briefing has a "My Work" section instead.
+   briefing has one "My Work: …" email; the operations manager's briefing has a "My Work" section instead.
 4. **Escalation**: an assignment due two weekdays ago, assigned by someone else, puts a bell on the
    assigner and `custom_escalated_on` is set; the next morning there is no second bell.
 5. **The record sidebar** lists each assignee with what was asked and when it is due.
@@ -224,7 +224,7 @@ Built 2026-10-20 after Phase 2 merged (Nik: "create the PR, merge, and begin pha
 
 ## Verified on production (2026-10-20)
 
-Production at v1.698.0. Nik applied the triage from `/desk/my-work/tidy` at 12:14, batch
+Production at v1.698.0. The operations manager applied the triage from `/desk/my-work/tidy` at 12:14, batch
 `triage-20261020-121428`:
 
 | Rule | Status given | Closed |
@@ -249,7 +249,7 @@ Production at v1.698.0. Nik applied the triage from `/desk/my-work/tidy` at 12:1
   went only by the 90-day rule, never as finished (criterion 8's rule).
 - **No Error Log entries** in the three hours around the v1.698.0 deploy and the triage.
 - **Both email layouts** (the assignment email from the Notification fixture, and the morning summary
-  from `assignment_alerts`) were rendered with live data and sent to Nik as `[Test]` emails. The Email
+  from `assignment_alerts`) were rendered with live data and sent to the operations manager as `[Test]` emails. The Email
   Queue shows both as Sent.
 
 Not exercised on production, because they need either a morning or someone working through them:
@@ -261,10 +261,10 @@ Not exercised on production, because they need either a morning or someone worki
 
 ## Follow-on: Done completes the Task (v1.699.0)
 
-Asked by Nik after the close-out. Done on a Task assignment now completes the Task, with today's date
+Asked by the operations manager after the close-out. Done on a Task assignment now completes the Task, with today's date
 and whoever pressed Done. Two decisions go with it:
 - **A Task ERPNext will not complete refuses the Done.** On 2026-10-20 that was 59 of the 179 open Task
-  assignments: their Task depended on one not yet Completed or Cancelled. Nik chose this over closing
+  assignments: their Task depended on one not yet Completed or Cancelled. The operations manager chose this over closing
   the assignment and leaving the Task open, and over bypassing ERPNext's check.
 - **A repeating assignment does not complete its Task.**
 

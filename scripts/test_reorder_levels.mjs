@@ -108,7 +108,7 @@ test("plan_save: nothing, invalid, or a save", () => {
 	check("both cleared", logic.plan_save(ruled, "", "").kind, "remove");
 	check("a quantity of 0 is refused, in words about Buy only", logic.plan_save(ruled, "4", "0"), { kind: "invalid", field: "qty", message: logic.QTY_ABOVE_ZERO });
 	check("that sentence is about Buy and does not talk about both boxes", [/^Buy must be more than 0/.test(logic.QTY_ABOVE_ZERO), /Reorder at/.test(logic.QTY_ABOVE_ZERO)], [true, false]);
-	// Nik, 2026-10-22: "The reorder at line is refusing to be assigned a 0 even though running out of all
+	// The operations manager, 2026-10-22: "The reorder at line is refusing to be assigned a 0 even though running out of all
 	// stock is a very normal spot to reorder items." ERPNext reorders when projected stock <= the level.
 	check("a level of 0 is a rule: it saves", logic.plan_save(ruled, "0", "12"), { kind: "save", level: 0, qty: 12 });
 	check("a blank level is not a 0: it asks to remove the rule", logic.plan_save(ruled, "", "12"), { kind: "remove" });

@@ -3,7 +3,7 @@
 
 """Rental operations: the crew, their four tasks, their morning digest, and inspections (v1.566.0).
 
-Nik's calls, 2026-09-29: the crew is picked **per booking** (a Crew table, pre-filled with Rental
+The operations manager's calls, 2026-09-29: the crew is picked **per booking** (a Crew table, pre-filled with Rental
 Settings' default lead), and a firm booking gives them four ERPNext Tasks.
 
 * :func:`sync_tasks` — Delivery, Setup (only when a setup time is set), Take-down and Cleaning,

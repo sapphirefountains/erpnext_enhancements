@@ -4,7 +4,7 @@
   integers Task carries, and what the Quotation says - one price per phase, allowances named,
   "by others" listed as exclusions, never a cost.
 * ``estimating/data/estimate_templates.json``: every seeded line's code is in the catalog and its
-  phase is one its template lists; the three job kinds Nik set for the first test are there.
+  phase is one its template lists; the three job kinds the operations manager set for the first test are there.
 * The doctype JSON: every cost, markup, margin and rate field is at permlevel 1, and only the
   2026-09-21 audience (Estimator, Finance Team, Executive Team, System Manager) can read level 1.
   That is the rule that keeps a wage from being worked out of a labor line.

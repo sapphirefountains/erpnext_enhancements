@@ -3,7 +3,7 @@
 **Phase:** 2   **Type:** APP_CODE   **Size:** L (v1 in eight PRs, S to M each; v1.1 M; the training slice S)
 **Blocked by:**
 - Slice 0: nothing.
-- Slices 1–3: the QBO + Workforce cutover (~2026-10-21) was the planned gate. PRs 1 and 2 were written on 2026-09-25 and have since been merged and are live on prod (installed 1.549.1, verified 2026-09-28). PR 3 and its review fixes were written and merged on 2026-09-28 and are live (1.556.1, verified that day); PR 4 was written and merged the same day (v1.557.0). PR 5 was written and merged on 2026-09-28 (v1.558.0). PR 6a (the three read tools, v1.559.0) was written the same day, on top of PR 5, and merged on 2026-09-28 (#1152). PR 6b (the drafting tool, v1.560.0) was written the same day, stacked on PR 6a, and merged on 2026-09-28 (#1153); PRs 4, 5, 6a and 6b are live (v1.560.0, verified that day). PR 8 (Slice 6's ERPNext side, the mirror's snapshot endpoint, v1.561.0) was written the same day and opened as a pull request. Merging each PR is Nik's call. The 4th KB Approver is named (below). Parker's Phase 0 test no longer blocks slice 1; it decides only whether slice 2 is built.
+- Slices 1–3: the QBO + Workforce cutover (~2026-10-21) was the planned gate. PRs 1 and 2 were written on 2026-09-25 and have since been merged and are live on prod (installed 1.549.1, verified 2026-09-28). PR 3 and its review fixes were written and merged on 2026-09-28 and are live (1.556.1, verified that day); PR 4 was written and merged the same day (v1.557.0). PR 5 was written and merged on 2026-09-28 (v1.558.0). PR 6a (the three read tools, v1.559.0) was written the same day, on top of PR 5, and merged on 2026-09-28 (#1152). PR 6b (the drafting tool, v1.560.0) was written the same day, stacked on PR 6a, and merged on 2026-09-28 (#1153); PRs 4, 5, 6a and 6b are live (v1.560.0, verified that day). PR 8 (Slice 6's ERPNext side, the mirror's snapshot endpoint, v1.561.0) was written the same day and opened as a pull request. Merging each PR is the operations manager's call. The 4th KB Approver is named (below). The purchasing agent's Phase 0 test no longer blocks slice 1; it decides only whether slice 2 is built.
 - Slice 4: the Google setup.
 - Slice 5: its content trigger.
 
@@ -12,7 +12,7 @@
 
 ## Decided 2026-09-29: numbering by kind
 
-Nik: "Also I feel like KB-#### is too limiting." Offered the choices, he chose **"SOP-06-0001 by kind"**:
+The operations manager: "Also I feel like KB-#### is too limiting." Offered the choices, he chose **"SOP-06-0001 by kind"**:
 "The prefix follows the kind (POL-, PRO-, SOP-), so the number says what the document is, like the Drive
 register. Changing an article's kind or department changes its number." He was told the rule that goes
 with it, and did not object: **a published article's number never changes, and a number is never
@@ -46,7 +46,7 @@ pointer to the new one, so old citations still resolve.**
 
 ## Decided 2026-09-30: print, preview and the form, as the register's templates
 
-Nik asked whether articles "can be printed and previewed and viewed as the templates in the google drive",
+The operations manager asked whether articles "can be printed and previewed and viewed as the templates in the google drive",
 was shown what that would take, and said "please proceed 1-3": the print and PDF, the draft preview, and
 the article's form, each laid out as the company register's template for the article's kind (POL-0002
 Policy, POL-0003 Process, POL-0004 SOP, in the Company Wide shared drive). The Drive copy itself stays
@@ -73,7 +73,7 @@ Slice 4. v1.569.0.
   the printed history says about a version**, so it should read as one ("Initial release", "Added the
   damaged-goods step").
 - **The owner line is a role, as the template asks:** the owner's Employee `designation`, then their
-  name, `Purchasing Agent/Inventory Clerk (Parker Bailey)`. The group is the department's name.
+  name, `Purchasing Agent/Inventory Clerk (<name>)`. The group is the department's name.
 - **Headings are numbered by the stylesheet (CSS counters), not typed, and the body is never
   rewritten**: it goes on the page exactly as stored. The Revision History takes the next number. (The
   first draft rewrote heading tags with a regular expression; the security review showed a crafted
@@ -100,10 +100,10 @@ Checked on prod (read-only) the same day: everything above is live, Triton reads
 there are **0 Knowledge Articles**, published or retired. Exactly one version has ever existed
 (the `KBV-` series stands at 1): the "Receiving a PO against a packing slip" draft of 2026-09-29, which
 went to review, came back to its author to edit and was never resubmitted. The code was not what held
-the knowledge base back; content and approval were. Nik chose, from a short plan:
+the knowledge base back; content and approval were. The operations manager chose, from a short plan:
 
 - **Draft the first articles now, with no code.** Five, from the POL-0000 register's written documents,
-  through `draft_knowledge_article` (a card each, confirmed by Nik, landing as Drafts for an approver):
+  through `draft_knowledge_article` (a card each, confirmed by the operations manager, landing as Drafts for an approver):
   the travel policy, the attendance and time-off policy, the work non-compliance policy, the packaging
   for shipping SOP and the expense reimbursement SOP. Tracked on ERPNext.
 - **Build a reference library** for what he asked that day: *"submit links for the AI to fetch and save
@@ -111,7 +111,7 @@ the knowledge base back; content and approval were. Nik chose, from a short plan
   reference"*. A **Knowledge Source** is a saved link or an uploaded file; ERPNext reads it, keeps a
   private copy and its text, and Gemini summarizes it. Every staff user reads the library; KB Authors
   add to it. It **replaces PR 4a** (the Markdown import): a Google Doc is saved by its link, through the
-  Drive API, or uploaded, so Parker's export test no longer decides anything.
+  Drive API, or uploaded, so the purchasing agent's export test no longer decides anything.
 - **The AI answers from it, labeled** ("Answer, labeled", over "drafting input only"). A source is
   never approved, so it is never an article: the AI tools return it as reference with a label saying
   nobody reviewed it, and approved articles rank first. That is ADR 0017's amendment of 2026-11-25. The
@@ -119,30 +119,30 @@ the knowledge base back; content and approval were. Nik chose, from a short plan
   `references` on `search_company_knowledge`, `fetch_knowledge_source`, and
   `save_knowledge_source` behind a Low card.)*
 - **A fifth KB Approver stays.** One more staff member holds the role, through the "KB Approvers"
-  profile, given after the four were named. Nik, asked whether to keep her: "Keep her".
+  profile, given after the four were named. The operations manager, asked whether to keep her: "Keep her".
 - **Later:** the Drive copy (PR 7) and the mirror's credentials, which were never set up (no mirror
   account exists; one staff account holds the KB Mirror role, which on a System User grants only the
   snapshot).
 
 ## Why
 
-Nik wants a company knowledge base that people *and* every AI tool Sapphire uses read from the same place, so that Parker, James and the crews can keep the company running without him. On 2026-09-24 he chose ERPNext as its home. After comparing Frappe Wiki v3, the recommendation is to build a narrow native module (ADR 0017).
+The operations manager wants a company knowledge base that people *and* every AI tool Sapphire uses read from the same place, so that the purchasing agent, the CEO and the crews can keep the company running without him. On 2026-09-24 he chose ERPNext as its home. After comparing Frappe Wiki v3, the recommendation is to build a narrow native module (ADR 0017).
 
 ## Decisions since the plan (2026-09-25)
 
-- **"We do our own."** Nik chose the native build. ADR 0017 is Accepted, and Frappe Wiki is dropped rather than kept as a fallback.
-- **Parker's Phase 0 test decides only PR 4a.** It no longer chooses between native and the Wiki. Build the Markdown import if the Google Docs Markdown export keeps pictures and tables; skip it if they break.
-- **The 4th KB Approver is Lisa Symanski** (lisa.symanski@sapphirefountains.com), approved by James on 2026-09-25. She holds the Role Profile "Finance Team", and a profiled user's roles are rebuilt from their profiles on every save, so she gets KB Approver through a one-role Role Profile named "KB Approvers" (plural, like "PO Approvers", which holds the "PO Approver" role), which PR 1 seeds and Nik adds in the Desk as her second profile.
+- **"We do our own."** The operations manager chose the native build. ADR 0017 is Accepted, and Frappe Wiki is dropped rather than kept as a fallback.
+- **The purchasing agent's Phase 0 test decides only PR 4a.** It no longer chooses between native and the Wiki. Build the Markdown import if the Google Docs Markdown export keeps pictures and tables; skip it if they break.
+- **The 4th KB Approver is the Finance & Accounting Manager**, approved by the CEO on 2026-09-25. The Finance & Accounting Manager holds the Role Profile "Finance Team", and a profiled user's roles are rebuilt from their profiles on every save, so KB Approver comes through a one-role Role Profile named "KB Approvers" (plural, like "PO Approvers", which holds the "PO Approver" role), which PR 1 seeds and the operations manager adds in the Desk as the Finance & Accounting Manager's second profile.
 - **The Restricted Drive runbook does not exist yet.** Its step "grant or revoke KB roles as Administrator" is tracked as ERPNext task TASK-2026-02297 ("Continuity 3: write the restricted-access runbook") on PRJ-00580, not in this repo.
-- **Articles are reviewed every six months by default.** POL-0001 (Company Documentation - Guiding Principles) mandates a review every six months and lists the Knowledge Base among the company's document types. So `review_every_months` defaults to 6 on both doctypes, from one constant, `knowledge_base/constants.py` `DEFAULT_REVIEW_EVERY_MONTHS`. Nik can change it later; a new default reaches new drafts only, and every published article keeps the interval it was approved with.
-- **PRs 1 and 2 are written now and held.** Nik asked on 2026-09-25 for PRs 1 and 2 to be written. They are opened as draft PRs; none merges before the cutover is finished (~2026-11-02), and they merge one at a time. *(Both have since merged and are live on prod, installed 1.549.1, verified 2026-09-28.)*
-- **PR 3 is written (2026-09-28).** Nik asked "yes, write PR 3". It is opened as a pull request, not a draft; Nik reviews and merges it. Nobody holds a KB role on prod yet, so after it deploys nothing happens until Nik grants them in the Desk.
-- **PR 3 and its review fixes are live (1.556.1, verified 2026-09-28), and the KB roles are granted.** Parker, Nik and James hold KB Author and KB Approver; Lisa holds KB Approver through the "KB Approvers" profile.
-- **PR 4 is written (2026-09-28).** Nik: "No build PR 4 then, I can't access the KB or whatever right now because its not on my home screen". It is opened as a pull request, not a draft; merging it is Nik's call.
+- **Articles are reviewed every six months by default.** POL-0001 (Company Documentation - Guiding Principles) mandates a review every six months and lists the Knowledge Base among the company's document types. So `review_every_months` defaults to 6 on both doctypes, from one constant, `knowledge_base/constants.py` `DEFAULT_REVIEW_EVERY_MONTHS`. The operations manager can change it later; a new default reaches new drafts only, and every published article keeps the interval it was approved with.
+- **PRs 1 and 2 are written now and held.** The operations manager asked on 2026-09-25 for PRs 1 and 2 to be written. They are opened as draft PRs; none merges before the cutover is finished (~2026-11-02), and they merge one at a time. *(Both have since merged and are live on prod, installed 1.549.1, verified 2026-09-28.)*
+- **PR 3 is written (2026-09-28).** The operations manager asked "yes, write PR 3". It is opened as a pull request, not a draft; the operations manager reviews and merges it. Nobody holds a KB role on prod yet, so after it deploys nothing happens until the operations manager grants them in the Desk.
+- **PR 3 and its review fixes are live (1.556.1, verified 2026-09-28), and the KB roles are granted.** The purchasing agent, the operations manager and the CEO hold KB Author and KB Approver; the Finance & Accounting Manager holds KB Approver through the "KB Approvers" profile.
+- **PR 4 is written (2026-09-28).** The operations manager: "No build PR 4 then, I can't access the KB or whatever right now because its not on my home screen". It is opened as a pull request, not a draft; merging it is the operations manager's call.
 
 ### Decisions since the plan (2026-09-28): Slice 3 redesigned AI-first
 
-- **AI-first.** Nik said the knowledge base will mostly be used by AI: Claude, Claude Code, Triton and Antigravity (Gemini). They should all read the same company knowledge, and it should help with building ERPNext apps. His approved order:
+- **AI-first.** The operations manager said the knowledge base will mostly be used by AI: Claude, Claude Code, Triton and Antigravity (Gemini). They should all read the same company knowledge, and it should help with building ERPNext apps. His approved order:
   1. finish PR 4 (merged 2026-09-28 as v1.557.0);
   2. PRs 5 and 6 (search and the AI tools), designed AI-first;
   3. shared agent rules and engineering notes;
@@ -154,7 +154,7 @@ Nik wants a company knowledge base that people *and* every AI tool Sapphire uses
   - 6b holds the drafting tool, `draft_knowledge_article`.
   - 6b is the only PR that changes `_gate.py`'s write path, so it is reviewed and verified on prod by itself.
   - 6a, the Triton PR and Slice 6 do not depend on 6b.
-- **Nik's answers to the design's open questions (2026-09-28):**
+- **The operations manager's answers to the design's open questions (2026-09-28):**
   - **Article kinds are exactly Policy, Process and SOP** ("SOP, Policy, and Process"). They are the three document types of the company's document register, each with its own template (POL-0002 Policy, POL-0003 Process, POL-0004 SOP). There is no other kind and no default kind.
   - **The drafting tool is approved, and an AI may also submit its draft for review** ("Yes, but they can submit as well"). Every call is an approval card that the person who asked confirms themselves. Approving and publishing stay a named person's act, in a browser, by a KB Approver who is not the requester, the submitter, the owner or a contributor (ADR 0017 §2). See PR 6b.
   - **Articles published before PR 5 stay unclassified** until a normal revision sets their kind. There is no classification patch. Prod had no published article on 2026-09-28.
@@ -165,7 +165,7 @@ Nik wants a company knowledge base that people *and* every AI tool Sapphire uses
   - **The private repository's setup precondition, recorded in its runbook, is met.**
 - **PR 5 is written (2026-09-28)**, as the first PR of the redesign: the article kind and in-app search (v1.558.0). It merged the same day (#1151), and PR 6a after it (#1152).
 - **PR 6b is written (2026-09-28)**: `draft_knowledge_article`, which writes a Draft and, with `submit_for_review`, submits it for review, from a card only the person who asked may confirm (v1.560.0). It was stacked on PR 6a, which merged first (#1152), and it merged on 2026-09-28 (#1153); see "Found while building PR 6b" and "Found in review of PR 6b".
-- **PR 8 is written (2026-09-28)**: Slice 6's ERPNext side, the private mirror's read-only `snapshot` endpoint and the KB Mirror role (v1.561.0). Nik approved step 5, the mirror, and decided it runs every 6 hours plus on demand. It is a pull request, not a draft; merging is Nik's call, and the manual setup after it deploys is in the private runbook. See "Found while building PR 8" under Slice 6.
+- **PR 8 is written (2026-09-28)**: Slice 6's ERPNext side, the private mirror's read-only `snapshot` endpoint and the KB Mirror role (v1.561.0). The operations manager approved step 5, the mirror, and decided it runs every 6 hours plus on demand. It is a pull request, not a draft; merging is the operations manager's call, and the manual setup after it deploys is in the private runbook. See "Found while building PR 8" under Slice 6.
 
 Why now, in numbers (verified 2026-09-24 against prod, read-only):
 
@@ -174,7 +174,7 @@ Why now, in numbers (verified 2026-09-24 against prod, read-only):
 | Company knowledge in ERPNext | **0** articles. Help Article 0 rows; Frappe Wiki and Helpdesk not installed (`tabInstalled Application` = erpnext, frappe, erpnext_enhancements, payments, telephony, frappe_assistant_core, newsletter) |
 | Knowledge the AI tools can reach today | FAC Skills: 31 rows, `use_count` 0 in total. They are served only as MCP resources, which claude.ai and Triton never read |
 | Can the Desk's own search find "PO", "QBO", "SOP"? | No. `__global_search` has `ft_min_word_len=4`, so 2–3-letter terms are never indexed |
-| Who can grant roles | Nik only (System Manager: Nik, triton@, Administrator; no User Manager holder) |
+| Who can grant roles | The operations manager only (System Manager: the operations manager, triton@, Administrator; no User Manager holder) |
 | Staff | 19 enabled System Users. All get `Desk User` automatically (v16 `permissions.py:35`, `:559-562`) |
 | Controlled documents in Drive | ~17 written POL/PRO/SOP in the POL-0000 register (last edited 2026-06-22), plus ~25 unregistered procedure Docs and 10–12 staff-grade repo runbooks |
 | Training | 7 published courses with 107 live lessons. **0 of the 107 mention a `KB-\d{4}` number.** 6 completions ever, by 2 real people |
@@ -185,25 +185,25 @@ Checked against Frappe and ERPNext `version-16` (`git show origin/version-16:…
 
 | Candidate | Verdict |
 |---|---|
-| **Frappe Wiki v3** (v3.2.1, 2026-09-17, MIT; needs frappe ≥ 16.31.0, prod is 16.35.0) | **Rejected** (and, since Nik's "we do our own" on 2026-09-25, no longer kept as the fallback). It has five unsafe defaults: a space with no roles is readable by portal users (`permissions.py:88-114`); uploads are public; the Wiki User role gives portal users Desk access; wiki routes can shadow site pages; a frontend build runs on every deploy. A writer can approve and merge their own change in one click, and System Manager and Wiki Manager Desk/API edits publish with no review (`wiki_document.py:987-999`). There is no way to browse or restore history (issue #622). Upgrades need server shell access, and the test VM is down (503). The two AI tools and the Drive copy are needed either way, so the Wiki saves only the model, editor and reader, about 4–6 days. ~~If Parker rejects the Quill editor in Phase 0, reopen this.~~ Superseded 2026-09-25: the native build is decided. |
+| **Frappe Wiki v3** (v3.2.1, 2026-09-17, MIT; needs frappe ≥ 16.31.0, prod is 16.35.0) | **Rejected** (and, since the operations manager's "we do our own" on 2026-09-25, no longer kept as the fallback). It has five unsafe defaults: a space with no roles is readable by portal users (`permissions.py:88-114`); uploads are public; the Wiki User role gives portal users Desk access; wiki routes can shadow site pages; a frontend build runs on every deploy. A writer can approve and merge their own change in one click, and System Manager and Wiki Manager Desk/API edits publish with no review (`wiki_document.py:987-999`). There is no way to browse or restore history (issue #622). Upgrades need server shell access, and the test VM is down (503). The two AI tools and the Drive copy are needed either way, so the Wiki saves only the model, editor and reader, about 4–6 days. ~~If the purchasing agent rejects the Quill editor in Phase 0, reopen this.~~ Superseded 2026-09-25: the native build is decided. |
 | **Core Help Article / Help Category** (Website module) | **Rejected.** 0 rows on prod. `allow_guest_to_view=1`, so a published article is served to guests by `web_search` and listed in `sitemap.xml`; `login_required` on the page does not close either path. It has no draft/published split, no approver, and no KB number, owner or review-date fields. It relies on the acronym-blind global search. Its roles (Knowledge Base Contributor/Editor) are held by 22 users directly and 5 Role Profile rows, which is a latent leak with no content behind it. |
 | **Helpdesk knowledge base (HD Article, frappe/helpdesk v1.30.1)** | **Rejected.** Not installed. Installing it means a whole ticketing app for a customer-portal knowledge base. It has no two-person approval and no dedicated MCP tool; its AI integration is undocumented (helpdesk#3632, open). |
-| **Drive only** (Google Docs in a shared drive as the canonical store) | **Rejected as canonical, adopted twice as a copy.** Nik chose ERPNext as home. Drive enforces no second approver (it is a human process only), and Claude and Triton would still need a mirror plus the two tools. It stays as (a) the v1.1 one-way copy for Gemini in Workspace, which cannot call a custom MCP server on a work account, and for outages, and (b) the Restricted Drive for continuity material. |
+| **Drive only** (Google Docs in a shared drive as the canonical store) | **Rejected as canonical, adopted twice as a copy.** The operations manager chose ERPNext as home. Drive enforces no second approver (it is a human process only), and Claude and Triton would still need a mirror plus the two tools. It stays as (a) the v1.1 one-way copy for Gemini in Workspace, which cannot call a custom MCP server on a work account, and for outages, and (b) the Restricted Drive for continuity material. |
 | **FAC Skills** (`data/assistant_skills.json`) | **Rejected.** 31 rows, 0 uses. FAC 3.0.0 serves them only as MCP resources (`fac://skills/<id>`), which claude.ai never shows the model and Triton does not implement. There is no approval step. Knowledge an agent must use has to be reachable through a **tool**. |
-| Frappe `Note` | **Used only for Parker's Phase 0 editor test.** A private Note is owner-only (`note.py:74-82`), and `Desk User` can create one (`note.json`). It is the same Text Editor v1 uses. |
+| Frappe `Note` | **Used only for the purchasing agent's Phase 0 editor test.** A private Note is owner-only (`note.py:74-82`), and `Desk User` can create one (`note.json`). It is the same Text Editor v1 uses. |
 | Frappe v16 SQLiteSearch / InnoDB FULLTEXT | **Rejected for retrieval.** SQLiteSearch's first build is queued on redis `:11000`, which the deploy flushes, and it applies no row permissions. FULLTEXT's minimum word length drops "PO". |
 
 ## Preconditions
 
-- **The cutover is done before anything merges.** No slice 1 PR merges before ~2026-11-02. Slice 0 and the zero-code prep went earlier, and PRs 1 and 2 were written on 2026-09-25 and held as drafts. *(Since then PRs 1 and 2 have been merged and are live on prod, verified 2026-09-28; merging each later PR is Nik's call.)*
-- **Parker's Phase 0 test is run.** It decides only whether PR 4a is built.
+- **The cutover is done before anything merges.** No slice 1 PR merges before ~2026-11-02. Slice 0 and the zero-code prep went earlier, and PRs 1 and 2 were written on 2026-09-25 and held as drafts. *(Since then PRs 1 and 2 have been merged and are live on prod, verified 2026-09-28; merging each later PR is the operations manager's call.)*
+- **The purchasing agent's Phase 0 test is run.** It decides only whether PR 4a is built.
   1. In a private Note, paste a real SOP from Google Docs, a screenshot and a table, then view it on his phone.
   2. Run File → Download → Markdown on SOP-0030 and on one image-bearing Doc. Record whether the images arrive as embedded `data:` URIs and whether lists inside table cells survive.
-  3. ~~If the editor is unworkable, stop and reopen the Wiki.~~ **Superseded 2026-09-25:** Nik decided "we do our own", so the test no longer chooses between native and the Wiki. If the export keeps pictures and tables, build PR 4a. If they break, drop PR 4a and budget for manual re-pasting.
-- **A 4th KB Approver is named. Done 2026-09-25:** Lisa Symanski (lisa.symanski@sapphirefountains.com), approved by James. She holds the Role Profile "Finance Team", so the grant goes through a profile: a direct grant is wiped on her next save. PR 1's seed patch creates a one-role Role Profile named **"KB Approvers"** (the KB Approver role only, no members). Nik adds it in the Desk as her second profile, on her User form, after PR 1 is deployed. That save rebuilds her roles synchronously (v16 `User.populate_role_profile_roles`); a later edit to the profile itself reaches members through a queued job, which the deploy's FLUSHDB can kill. Check her roles afterwards: ``SELECT role FROM `tabHas Role` WHERE parenttype='User' AND parent='lisa.symanski@sapphirefountains.com' AND role='KB Approver'`` returns one row.
+  3. ~~If the editor is unworkable, stop and reopen the Wiki.~~ **Superseded 2026-09-25:** the operations manager decided "we do our own", so the test no longer chooses between native and the Wiki. If the export keeps pictures and tables, build PR 4a. If they break, drop PR 4a and budget for manual re-pasting.
+- **A 4th KB Approver is named. Done 2026-09-25:** the Finance & Accounting Manager, approved by the CEO. The Finance & Accounting Manager holds the Role Profile "Finance Team", so the grant goes through a profile: a direct grant is wiped on the next save. PR 1's seed patch creates a one-role Role Profile named **"KB Approvers"** (the KB Approver role only, no members). The operations manager adds it in the Desk as the second profile, on that User form, after PR 1 is deployed. That save rebuilds the roles synchronously (v16 `User.populate_role_profile_roles`); a later edit to the profile itself reaches members through a queued job, which the deploy's FLUSHDB can kill. Check the roles afterwards: ``SELECT role FROM `tabHas Role` WHERE parenttype='User' AND parent='<user email>' AND role='KB Approver'`` returns one row.
 - **The Restricted Drive runbook has a step:** "grant or revoke KB roles as Administrator". The runbook does not exist yet, so this step is tracked as ERPNext task TASK-2026-02297 ("Continuity 3: write the restricted-access runbook") on PRJ-00580, not in the repo.
 - **The POL-0000 register is reconciled before any POL/PRO/SOP is imported.** Fix SOP-0030 vs SOP-0105, the titles typed into the Review Date column, and POL-0004 existing as both a Doc and a Sheet.
-- **Slice 4:** Nik creates the `erpnext-kb-export@erpnext-465317` service account and its key. James creates the "Sapphire Knowledge Base" shared drive, with sharing changes limited to James and Nik.
+- **Slice 4:** the operations manager creates the `erpnext-kb-export@erpnext-465317` service account and its key. The CEO creates the "Sapphire Knowledge Base" shared drive, with sharing changes limited to the CEO and the operations manager.
 - **Slice 5:** at least one published course cites three or more published articles.
 
 ## Scope
@@ -239,7 +239,7 @@ Every PR bumps `__init__.py` and `package.json` together and adds a CHANGELOG en
   - No submit, cancel, amend, delete, export, import or email for anyone.
   - No System Manager, `Desk User`, All or Guest row on Version.
 - **Roles:** `patches/seed_knowledge_base_roles.py` under `[post_model_sync]`, in the shape of `seed_training_roles` (`patches.txt:44`, `:371`; `hooks.py:2071-2073`). It is insert-only, with `desk_access=1`.
-  - It also seeds, insert-only, a Role Profile named **"KB Approvers"** that carries only the KB Approver role and has no members (2026-09-25, for Lisa; see Preconditions). Assigning it is a Desk step.
+  - It also seeds, insert-only, a Role Profile named **"KB Approvers"** that carries only the KB Approver role and has no members (2026-09-25, for the Finance & Accounting Manager; see Preconditions). Assigning it is a Desk step.
   - Every step is guarded and commits alone. A patch that raises aborts `bench migrate`, which is the deploy.
 - **Gate (`_gate.py`):**
   - `DENYLIST_DOCTYPES` += `Knowledge Article Version`. `NEVER_EXEMPT` += both doctypes.
@@ -308,12 +308,12 @@ Every PR bumps `__init__.py` and `package.json` together and adds a CHANGELOG en
   - **An article keeps its department.** A revision whose `department_block` differs from its article's is refused at submit and at publish: the KB number carries the block and never changes. *(Since 2026-09-29 the number carries the kind too, and a revision that changes either is refused at the save as well, and by the Article row.)*
   - **Decision (a):** `files.file_has_permission` refuses `delete` on a File attached to a version that has left Draft (In Review, Published, Superseded or Discarded), not only a submitted one: a version's pictures change only while its text can. Detaching was already refused by PR 2.
   - **Decision (b):** a Comment of type "Comment" on a version, and a ToDo on one that KB code did not raise (or an edit to its text), are refused on `before_validate` (`knowledge_base/references.py`). Refused rather than accepted, because a reviewer quoting the draft is the normal case and every System Manager reads both doctypes. And FAC's `extract_file_content` names a File, not a doctype, then checks only read on what it is attached to, which a KB Author passes for a draft's screenshot; the AI gate now looks the File up and refuses one attached to a denylisted doctype (`_gate.DENYLIST_FILE_ARGUMENTS`), failing closed if the lookup fails.
-  - **Not closed, and cannot be from the server:** FAC 3.0.0's browser tools read the page the person has open in their own browser. `browser_get_form_data` and `browser_take_screenshot` ask first in FAC's own card; `browser_get_page_context` sends the page's text with no card (`public/chat/widget/widget_browser_tools.js`, `TOOLS_REQUIRING_CONFIRMATION`). A KB Author with a draft open who asks Claude about "this page" hands it the draft. The server never sees which page is open. Options for Nik: accept it as the person showing their own screen, or refuse `browser_navigate_to` to a `/desk/knowledge-article-version/` URL in the gate (the model could then not open a draft for itself), or ask upstream for a per-doctype exclusion.
+  - **Not closed, and cannot be from the server:** FAC 3.0.0's browser tools read the page the person has open in their own browser. `browser_get_form_data` and `browser_take_screenshot` ask first in FAC's own card; `browser_get_page_context` sends the page's text with no card (`public/chat/widget/widget_browser_tools.js`, `TOOLS_REQUIRING_CONFIRMATION`). A KB Author with a draft open who asks Claude about "this page" hands it the draft. The server never sees which page is open. Options for the operations manager: accept it as the person showing their own screen, or refuse `browser_navigate_to` to a `/desk/knowledge-article-version/` URL in the gate (the model could then not open a draft for itself), or ask upstream for a per-doctype exclusion.
   - **Decision (c):** no override for the secret scan. The README shows two placeholders the scan accepts (`sk_live_<secret key from 1Password>`, `Bearer <token from 1Password>`), and the transitions test holds them verbatim.
   - **Decision (d):** the doctype acceptance query named `tabDocType.show_in_global_search`, which v16 does not have (the JSONs' key of that name is ignored on migrate). Fixed below.
-  - **Nobody holds a KB role on prod yet.** Granting them is a Desk step for Nik after PR 3 deploys (knowledge_base/README.md, "The Desk steps after PR 3 deploys"); no code grants one.
+  - **Nobody holds a KB role on prod yet.** Granting them is a Desk step for the operations manager after PR 3 deploys (knowledge_base/README.md, "The Desk steps after PR 3 deploys"); no code grants one.
 
-**PR 4: entry points.** Done in v1.557.0 (written 2026-09-28, after Nik: "No build PR 4 then, I can't access the KB or whatever right now because its not on my home screen"; see "Found while building PR 4" below).
+**PR 4: entry points.** Done in v1.557.0 (written 2026-09-28, after the operations manager: "No build PR 4 then, I can't access the KB or whatever right now because its not on my home screen"; see "Found while building PR 4" below).
 - The `Knowledge Base` workspace: Published, My drafts, In review, Due for review.
 - `TILES["Knowledge Base"]`, plus the generated `public/desktop_icons/knowledge_base.svg`.
 - `standard_help_items` += "Company Knowledge Base" → `/desk/knowledge-base`.
@@ -332,7 +332,7 @@ Every PR bumps `__init__.py` and `package.json` together and adds a CHANGELOG en
   - **Rollback is a revert plus a one-shot clean-up patch.** v16's `remove_orphan_entities` (`model/sync.py:202-262`, every migrate) deletes a standard Workspace, Workspace Sidebar or Report whose file is gone, and `sync_table` removes a standard help item the hooks no longer list. The Desktop Icon is not one of them, and it keeps rendering. (Corrected in PR 4's review: this line first said it "renders nowhere without its sidebar", and removed the Desktop Icon step from "Rollback" below. That was wrong on v16.) It stays because `add_workspace_to_desktop` inserts it with `standard` at its default of 0, and `remove_orphan_entities` only looks at Desktop Icons with `standard = 1` (`model/sync.py:211`); `Workspace.on_trash` deletes a workspace's icon only when the workspace has no module (`workspace.py:137-139`). It keeps rendering because, once the shipped sidebar is gone, `boot.get_sidebar_items` adds v16's in-memory sidebar for every Module Def that has no Workspace Sidebar (`boot.py:449-450`, `workspace_sidebar.py:239-252`). The Knowledge Base module from PR 1 stays, so a "Knowledge Base" sidebar comes back holding the module's doctypes, and every Desk User may open Knowledge Article. `desktop_icon.py:193-196` then shows the tile to every staff user, with its artwork deleted, and it opens the Knowledge Article list. It also stays in every saved home-screen layout, where PR 4's review appends it (below). So the rollback below includes removing both.
   - **The help item sits above "Report a Problem"**: `sync_table` inserts a new item at its index in the combined hook list (`navbar_settings.py:58-64`), so listing it first puts it right after core's four.
 - Fixed in PR 4's review (still v1.557.0, before merge):
-  - **A saved home-screen layout never shows a new tile.** v16 draws the home grid from the person's own `Desktop Layout` whenever they have one (`desk/page/desktop/desktop.py:16-20`, `desktop.js:220-229`). That row is a copy of the icon list frozen at their last Edit Layout save (`desktop_layout.py:28-42`), and nothing adds a later icon to it, not even Edit Layout, whose "Removed Icons" pane comes from the same copy. A read-only check at review found five such rows on prod: Administrator's and four staff members', one of them a KB Approver's, each missing every tile made after it was saved. Nik has none, so the gap never applied to him. `setup/desktop_icons._sync_saved_layouts` (`after_migrate`) now appends the Knowledge Base tile to every saved layout that lacks it, after the person's own tiles, and leaves alone a layout that holds it, hidden or not. It adds only tiles every Desk User may open, because a saved layout is drawn with no role or sidebar check (`ADD_TO_SAVED_LAYOUTS`).
+  - **A saved home-screen layout never shows a new tile.** v16 draws the home grid from the person's own `Desktop Layout` whenever they have one (`desk/page/desktop/desktop.py:16-20`, `desktop.js:220-229`). That row is a copy of the icon list frozen at their last Edit Layout save (`desktop_layout.py:28-42`), and nothing adds a later icon to it, not even Edit Layout, whose "Removed Icons" pane comes from the same copy. A read-only check at review found five such rows on prod: Administrator's and four staff members', one of them a KB Approver's, each missing every tile made after it was saved. The operations manager has none, so the gap never applied to him. `setup/desktop_icons._sync_saved_layouts` (`after_migrate`) now appends the Knowledge Base tile to every saved layout that lacks it, after the person's own tiles, and leaves alone a layout that holds it, hidden or not. It adds only tiles every Desk User may open, because a saved layout is drawn with no role or sidebar check (`ADD_TO_SAVED_LAYOUTS`).
   - **An Auto Email Report could send the Integrity report's rows to anyone who may create one.** v16 checks a report's roles against the session user, and a scheduled send runs as Administrator (`auto_email_report.py:327-359`, `background_jobs.py:179`), who holds every role. v16 also never asks at save whether the report may be opened (`auto_email_report.py:75-79`). Report Manager may create one, and the Design, Finance, Production and Sales Team profiles carry it. `knowledge_base/emailed_reports.guard_auto_email_report` (`doc_events`, `before_validate`) now refuses one on either KB report, or on a Custom Report built on one, unless both the person saving it and the user it runs as hold the report's role.
   - **The workspace's search hint now covers a phone**, where v16 hides the Title and Keywords boxes until the arrows button next to Filter is tapped (`base_list.js:662-698`).
 
@@ -346,7 +346,7 @@ Every PR bumps `__init__.py` and `package.json` together and adds a CHANGELOG en
   4. runs the same stripping and secret scan as a save;
   5. saves. v16 turns `data:` images into private Files on the Version (`base_document.py:1540-1544` → `file/utils.py:219-290`), so PR 3's re-attach applies unchanged;
   6. records the provenance fields.
-- The file size is capped by the site upload limit. There are no Google credentials: Parker downloads the file himself.
+- The file size is capped by the site upload limit. There are no Google credentials: the purchasing agent downloads the file by hand.
 - The test is a bench-free **pytest** on its **own** `python -m pytest` step, using a SOP-0030-shaped fixture.
 
 ### Slice 3: AI reach, AI-first (v1b: PR 5, PR 6a, PR 6b, Triton) [M–L, 4.25–5.75 d]
@@ -975,7 +975,7 @@ It runs from `execute`, inside `publish.run` (the deadlock retry), as the **conf
   - always a card, confirmed by the person who asked;
   - runnable only from a confirmed card.
 - No text a person wrote in a draft reaches an assistant through it.
-- **Stated plainly:** the AI's own proposal stays in the gate's records (AI Pending Action, AI Action Log, and FAC's Assistant Audit Log) until retention purges them. System Managers, AI Auditors and generic tools acting for them can read those records. Nik accepted this on 2026-09-28.
+- **Stated plainly:** the AI's own proposal stays in the gate's records (AI Pending Action, AI Action Log, and FAC's Assistant Audit Log) until retention purges them. System Managers, AI Auditors and generic tools acting for them can read those records. The operations manager accepted this on 2026-09-28.
 - **What this does not change:** a System Manager's batch-approved `run_python_code` card can still write past the ORM (ADR 0017 §2). The Integrity report detects that, and excluding `run_python_code` from batch approval is the ADR 0014 follow-up. The drafting tool adds no path to approval or publication.
 
 **6b.7 Tests**
@@ -1029,7 +1029,7 @@ It runs from `execute`, inside `publish.run` (the deadlock retry), as the **conf
   - **An argument the tool does not take is refused** (additive): a card should hold only what it will run, and a `doctype` that is not denylisted would otherwise ride along on it. A blank `kb_number` is read as left out. (A `null` is refused, not read as left out: see "Found in review of PR 6b".)
   - **The gate's catch-all and a failed AI Action Log insert log by type only for this tool** (additive; 6b.5 said nothing else in the gate changes). Both went through `frappe.log_error`, whose v16 metadata during an MCP call is the JSON-RPC body, the draft's text included (see "Found while building PR 6a"). A tool in `WITHHELD_WHEN_UNQUEUED` now gets a hand-built, deferred Error Log naming the exception's type, as the precheck failure does (`_gate._log_failure_type`).
   - **At confirm time the request is the confirmer's Desk POST**, checked as PR 6a's review asked: `gating_api.confirm_action` (or `confirm_actions`) carries `name` (or `names`), and FAC's `execute_tool` runs in the same process, so the form_dict there holds no argument. The drafting tool still raises nothing and logs nothing through `log_error` (its failure path is `_knowledge_base.run_draft`), so the question does not arise.
-  - **FAC reports a refusal at execution as `[ToolReportedError] <reason> (execution_time: …s)`**, and that is exactly what `_confirm_one` stores in a Failed card's `error`: for example "[ToolReportedError] Only James Example, who asked for this draft, can confirm it. Nothing was written. (execution_time: 0.01s)". "Execution failed: " appears only in the message the confirming person sees, which `_confirm_one` raises as `Execution failed: <that text>` (corrected in review: the first version of this note put the prefix in the stored field). The acceptance check reads the reason inside the stored text.
+  - **FAC reports a refusal at execution as `[ToolReportedError] <reason> (execution_time: …s)`**, and that is exactly what `_confirm_one` stores in a Failed card's `error`: for example "[ToolReportedError] Only <name>, who asked for this draft, can confirm it. Nothing was written. (execution_time: 0.01s)". "Execution failed: " appears only in the message the confirming person sees, which `_confirm_one` raises as `Execution failed: <that text>` (corrected in review: the first version of this note put the prefix in the stored field). The acceptance check reads the reason inside the stored text.
   - **With AI write gating off, FAC's Assistant Audit Log records a refused drafting call's arguments.** The gate hands the call straight to FAC then (step 2), FAC's `_safe_execute` logs every call's arguments, and the tool's refusal ("runs only from its own approval card") comes after. Prod has gating on (v1.525.0), and closing this would change step 2 of the gate, which 6b.5 ruled out; it is listed as an open question.
   - **A card holding a secret can exist only if the scan missed it** (or was written past the gate). The tool refuses it again when it runs and writes nothing, but that Failed card's AI Action Log row keeps the proposal, like every row of a queued card (decided 2026-09-28).
   - **`next_step` adds one sentence when nobody could be asked to review** ("No other KB Approver could be asked to review it, so tell one yourself."), since a count of 0 alone reads like success.
@@ -1202,22 +1202,22 @@ All queries are read-only against prod after the deploy. From PR 1 on, the MCP d
 - **Not in global search.** `SELECT parent, fieldname FROM tabDocField WHERE parent LIKE 'Knowledge Article%' AND in_global_search = 1` returns 0 rows, and ``SELECT COUNT(*) FROM `tabGlobal Search DocType` WHERE document_type LIKE 'Knowledge Article%'`` = 0.
 - **No force-delete.** ``SELECT COUNT(*) FROM `tabDeleted Document` WHERE deleted_doctype='DocType' AND deleted_name LIKE 'Knowledge%'`` = 0.
 - **Roles.** `SELECT name, desk_access FROM tabRole WHERE name IN ('KB Author','KB Approver')` returns 2 rows, `desk_access = 1`.
-- **Role Profile.** ``SELECT parent, role FROM `tabHas Role` WHERE parenttype='Role Profile' AND parent='KB Approvers'`` returns exactly 1 row, role `KB Approver`. ``SELECT COUNT(*) FROM `tabUser Role Profile` WHERE role_profile='KB Approvers'`` is 0 until Nik adds it to Lisa in the Desk.
+- **Role Profile.** ``SELECT parent, role FROM `tabHas Role` WHERE parenttype='Role Profile' AND parent='KB Approvers'`` returns exactly 1 row, role `KB Approver`. ``SELECT COUNT(*) FROM `tabUser Role Profile` WHERE role_profile='KB Approvers'`` is 0 until the operations manager adds it to the Finance & Accounting Manager in the Desk.
 - **Review default.** ``SELECT parent, `default` FROM tabDocField WHERE parent LIKE 'Knowledge Article%' AND fieldname='review_every_months'`` returns 2 rows, both `6` (POL-0001's six months).
 - **Permissions.**
   - ``SELECT parent, role, share, submit, `delete`, export FROM tabDocPerm WHERE parent LIKE 'Knowledge Article%'`` shows `share = 0`, `submit = 0` and `delete = 0` on every row. No row has role `System Manager`, `Desk User`, `All` or `Guest` on the Version.
   - ``SELECT COUNT(*) FROM `tabCustom DocPerm` WHERE parent LIKE 'Knowledge Article%'`` = 0.
 - **Denylist.** ``run_database_query("select name from `tabKnowledge Article Version`")`` is refused, and so is `fetch("Knowledge Article Version/KBV-00001")`. ``run_database_query("select count(*) from `tabKnowledge Article`")`` is not. `curl -s -o /dev/null -w '%{http_code}' https://erp.sapphirefountains.com/api/resource/Knowledge%20Article` with no cookie returns 403.
-- **Person test (Parker, James, a technician with no KB role, phone):**
-  1. Parker drafts with a pasted screenshot and a table, and submits.
-  2. `SELECT allocated_to, status FROM tabToDo WHERE reference_type LIKE 'Knowledge Article%' AND status='Open'` shows James.
-  3. Parker's own approve attempt is refused, and the message names the rule. So is an approve attempt signed in as Administrator, which holds every role: the message says a named KB Approver must approve it (from PR 2 review).
-  4. James presses *Request changes*, edits one word in the returned draft, and Parker resubmits. Approve is now refused for James, because he is a contributor. Content edits while In Review are refused for everyone.
-  5. Nik approves from a browser.
+- **Person test (the purchasing agent, the CEO, a technician with no KB role, phone):**
+  1. The purchasing agent drafts with a pasted screenshot and a table, and submits.
+  2. `SELECT allocated_to, status FROM tabToDo WHERE reference_type LIKE 'Knowledge Article%' AND status='Open'` shows the CEO.
+  3. The purchasing agent's own approve attempt is refused, and the message names the rule. So is an approve attempt signed in as Administrator, which holds every role: the message says a named KB Approver must approve it (from PR 2 review).
+  4. The CEO presses *Request changes*, edits one word in the returned draft, and the purchasing agent resubmits. Approve is now refused for the CEO, because the CEO is a contributor. Content edits while In Review are refused for everyone.
+  5. The operations manager approves from a browser.
   6. The technician reads the article and its image on a phone. The same image URL with no cookie returns 403. `GET /api/resource/Knowledge Article Version` as the technician returns 403.
 - **Published row.** ``SELECT name, author, approved_by, version_number FROM `tabKnowledge Article` `` returns the row with `approved_by <> author`.
 - **From PR 3: no draft text beside a draft.** ``SELECT COUNT(*) FROM tabComment WHERE comment_type='Comment' AND reference_doctype LIKE 'Knowledge Article %'`` = 0 (the space before `%` leaves the published doctype out), and ``SELECT description FROM tabToDo WHERE reference_type LIKE 'Knowledge Article %'`` shows only "Review knowledge base draft:" or "Changes requested on knowledge base draft:" followed by a title and a link. Typing a comment on a version's form is not offered, and assigning one from the sidebar is refused with a message. With no review in progress, ``SELECT COUNT(*) FROM tabToDo WHERE reference_type LIKE 'Knowledge Article %' AND status='Open'`` = 0.
-- **From PR 3: a revision.** Parker presses *Start Revision* on the published article, changes a step and submits; a second *Start Revision* opens the same draft. After an approver publishes it, ``SELECT name, version_number, live_version FROM `tabKnowledge Article` `` shows version 2 and the new version. The Integrity report (PR 4) returns 0 rows: it lists only broken rules, and a correctly Superseded version breaks none. A KB role sees the first version as Superseded in the Knowledge Base sidebar's *All versions* list, or on the version's form.
+- **From PR 3: a revision.** The purchasing agent presses *Start Revision* on the published article, changes a step and submits; a second *Start Revision* opens the same draft. After an approver publishes it, ``SELECT name, version_number, live_version FROM `tabKnowledge Article` `` shows version 2 and the new version. The Integrity report (PR 4) returns 0 rows: it lists only broken rules, and a correctly Superseded version breaks none. A KB role sees the first version as Superseded in the Knowledge Base sidebar's *All versions* list, or on the version's form.
 - **From PR 3: a token cannot approve** (optional on prod; the bench-free suite pins it). Only if an approver already has an API key: `curl -X POST -H "Authorization: token <key>:<secret>" .../api/method/erpnext_enhancements.api.knowledge_base.approve_and_publish` is refused with "approvals are made by a person signed in to ERPNext in a browser". Do not create a key for this.
 - **Images.** `SELECT COUNT(*) FROM tabFile WHERE attached_to_doctype LIKE 'Knowledge Article%' AND is_private = 0` = 0.
   - From PR 2: a file attached to a draft through the sidebar **with Private unticked** is stored with `is_private = 1` and a `/private/files/` URL, and its would-be `/files/<name>` URL returns 404 with no cookie.
@@ -1326,7 +1326,7 @@ All checks are read-only, against prod after each deploy. No MCP query names the
 ## Rollback
 
 - **Slice 1:**
-  - Fast: remove KB Approver from everyone in the Desk (for Lisa, remove the "KB Approvers" profile). Nothing can publish, and published articles stay readable.
+  - Fast: remove KB Approver from everyone in the Desk (for the Finance & Accounting Manager, remove the "KB Approvers" profile). Nothing can publish, and published articles stay readable.
   - PR 3 alone: revert it. The buttons and endpoints go; every article and version stays as it is (published articles stay readable, versions keep their states), and nothing can publish again until PR 3 is back. Open review ToDos stay open: close them from the ToDo list (a ToDo on a version can still be closed with PR 3 reverted, since the guard goes with it).
   - Full: revert the PRs. The empty tables, the roles and the "KB Approvers" Role Profile remain, and removing them is the two-step deletion (a `delete_doc` patch). Expect the first migrate after reverting PR 1 to force-delete the two DocType records itself (`remove_orphan_doctypes` deletes a DocType whose controller no longer imports), leaving `Deleted Document` rows and the tables.
   - PR 4 alone: revert it, **and ship with the revert a one-shot patch** that calls `frappe.delete_doc("Desktop Icon", "Knowledge Base", ignore_missing=True)`, removes the `"label": "Knowledge Base"` entry from every `Desktop Layout` row's JSON, and then deletes the `desktop_icons` and `bootinfo` cache keys. The next migrate deletes the Workspace, the Workspace Sidebar and both Reports itself (v16 `remove_orphan_entities` removes a standard record whose file is gone), and the help item goes with the hook (`sync_table` removes a standard item no app lists). The Desktop Icon does **not** go by itself: it has `standard = 0`, which `remove_orphan_entities` never looks at, and v16's auto-generated "Knowledge Base" module sidebar keeps it rendering for every staff user, with broken artwork, opening the Knowledge Article list (see "Found while building PR 4"). A saved layout draws its own copy even after the row is deleted. Without the patch, delete the Desktop Icon in the Desk, and have each person with a saved layout use *Reset Desktop Layout*. Any Auto Email Report on the two reports stops working when they go. Articles, versions and every PR 3 action are untouched.
@@ -1338,7 +1338,7 @@ All checks are read-only, against prod after each deploy. No MCP query names the
   - the deployed agents keep them until the next `deploy_agents`, and their calls then fail harmlessly.
 - **PR 6b:** set `enabled=0` on its row, or revert. The drafts it made stay ordinary drafts. A version it submitted stays In Review, and its author side can withdraw it in the Desk as usual. Reverting also puts the Submit for Review body back inside its endpoint, which behaves the same either way.
 - **Print, preview and the form's document view (v1.569.0):** revert. The two print formats stay on the site, disabled by nothing: delete them in the Desk (Print Format "Article Document" and "Article Version Preview") and the two `default_print_format` Property Setters, or the Print menu keeps offering them and their global is gone. The `revisions` rows and the child doctype stay until a `delete_doc` patch; nothing reads them.
-- **Slice 4:** tick `export_paused`, or revert. The Drive copy stays until James removes it.
+- **Slice 4:** tick `export_paused`, or revert. The Drive copy stays until the CEO removes it.
 - **Slice 5:** revert. It writes only ToDos and Comments and changes no Training data.
 - **Slice 6:**
   - disable the private repo's workflow, and the ERPNext account that holds KB Mirror (see the private runbook);

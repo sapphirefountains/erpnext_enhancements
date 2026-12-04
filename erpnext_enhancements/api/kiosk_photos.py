@@ -1,7 +1,7 @@
 """The technician's own job photos, for the Time Kiosk's Photos tab.
 
 Answers one question for the person signed in to ``/kiosk``: "which photos have
-I taken on my jobs?" Nik asked for it on 2026-10-27 ("an easy way for
+I taken on my jobs?" The operations manager asked for it on 2026-10-27 ("an easy way for
 technicians to see the photos they've uploaded through the Time Kiosk") and
 picked the shape: a Photos tab in the kiosk, the last 7 days by default, grouped
 by day and job, own photos only, view only.
@@ -86,7 +86,7 @@ from frappe import _
 from frappe.utils import cint, getdate, nowdate
 
 #: The range chips on the Photos tab, as days back from today (0 = today only).
-#: ``all`` has no lower bound. Nik's default (2026-10-27) is the last 7 days.
+#: ``all`` has no lower bound. The operations manager's default (2026-10-27) is the last 7 days.
 RANGES = {"today": 0, "7d": 6, "30d": 29, "all": None}
 DEFAULT_RANGE = "7d"
 

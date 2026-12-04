@@ -1,12 +1,12 @@
 /**
- * The Desk module sidebar as an icon rail (v1.793.0; Nik, 2026-11-03, Mock C of the sidebar round).
+ * The Desk module sidebar as an icon rail (v1.793.0; the operations manager, 2026-11-03, Mock C of the sidebar round).
  *
  * Targets: the left Desk sidebar (the module's rows beside the dock) on every desk page, and a
  * bottom bar on phones. Loaded via: erpnext_enhancements.bundle.js (global), after
  * sidebar_memory.js, whose per-user copy of frappe's collapse key this reads. The CSS half is in
  * desk_enhancements.bundle.css under "Sidebar rail". Server: api/sidebar_rail.py.
  *
- * Nik: "I'd be okay with just the icon being visible and then when you hover over the icon it
+ * The operations manager: "I'd be okay with just the icon being visible and then when you hover over the icon it
  * displays the name of the link." He picked, from the mocks at claude.ai/artifact/QUt39tdosD4nAyJuogtfbW:
  * the rail with hover labels and a pin (A), the rows a person uses most first with count badges
  * and a Recent list (C), the rail by default, and a phone bottom bar.

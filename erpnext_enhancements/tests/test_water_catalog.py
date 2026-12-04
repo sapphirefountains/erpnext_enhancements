@@ -1282,7 +1282,7 @@ def test_the_real_catalog_overflowed_the_old_data_fields(fake):
 
 
 # ----------------------------------------------------------------------------- item codes (v1.775.0)
-# Nikolas, 2026-11-02: a catalog Item's code is the manufacturer's part number.
+# Norman, 2026-11-02: a catalog Item's code is the manufacturer's part number.
 
 
 @pytest.mark.parametrize("part_no, code", [
@@ -1447,7 +1447,7 @@ def test_the_rename_planner_refuses_with_a_reason(fake):
 
 def test_the_rename_plan_for_prod_as_loaded_on_2026_11_02(fake):
     """Prod's 380 Items carry the old rule's codes; three part numbers are Sapphire Items already,
-    and approved.json merges those three rows into them (Nikolas, 2026-11-02)."""
+    and approved.json merges those three rows into them (Norman, 2026-11-02)."""
     from erpnext_enhancements.water_engineering import catalog_seed
 
     codes = catalog_seed.catalog_codes(REAL_CATALOG)
@@ -1593,7 +1593,7 @@ def test_the_rename_never_runs_on_migrate_or_in_a_job(fake):
     assert "frappe.enqueue(" not in source and "rebuild_search=False" in source
 
 
-# --- merging a catalog row into an Item Sapphire already had (Nikolas, 2026-11-02)
+# --- merging a catalog row into an Item Sapphire already had (Norman, 2026-11-02)
 
 DUP = "PUMP-FIXTURECO-FIXTURE-M1"
 

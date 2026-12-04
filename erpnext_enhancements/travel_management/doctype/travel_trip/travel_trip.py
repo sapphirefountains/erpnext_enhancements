@@ -500,7 +500,7 @@ class TravelTrip(Document):
 		make. There it says who is owed, that accounting reimburses them from the trip, how many
 		employee-paid costs still have no receipt, and that a closed trip is a Travel
 		Coordinator's to change (_check_closed_lock), so a receipt added later means asking one
-		to reopen it. Per diem and mileage take no receipt (Nik, 2026-09-28)."""
+		to reopen it. Per diem and mileage take no receipt (the operations manager, 2026-09-28)."""
 		owed = {}  # employee -> amount still owed to them from this trip
 		unreceipted = 0  # employee-paid cost rows with nothing in their Receipt field
 		for fieldname in COST_TABLES:

@@ -2298,7 +2298,7 @@ class TestTheFiles(unittest.TestCase):
 	def test_nothing_is_written_past_permissions(self):
 		"""The controller never skips a permission. The endpoint file skips one, once: the
 		Warehouse insert that makes a location, whose permission is the map editor's rule
-		(Nikolas, 2026-11-12: "Editor can also create bins"). Nothing skips a Link check."""
+		(Norman, 2026-11-12: "Editor can also create bins"). Nothing skips a Link check."""
 		self.assertEqual(_calls_with_keyword(CONTROLLER_SOURCE.read_text(encoding="utf-8"), "ignore_permissions"), [])
 		source = API_SOURCE.read_text(encoding="utf-8")
 		tree = ast.parse(source)

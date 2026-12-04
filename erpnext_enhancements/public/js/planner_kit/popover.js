@@ -1,5 +1,5 @@
 /*
- * Planner kit: the hover card on a planner's chips (Nikolas, 2026-11-03: "on the popup when hovering
+ * Planner kit: the hover card on a planner's chips (the operations manager, 2026-11-03: "on the popup when hovering
  * have times and other details"). A styled card in place of the browser's own tooltip: drawn after a
  * short delay from what the page says about the chip under the mouse, gone when the mouse leaves it,
  * on Esc, on a press (a drag or a right-click is starting), a scroll or a route change.

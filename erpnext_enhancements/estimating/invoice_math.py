@@ -3,8 +3,8 @@
 
 """A certified pay application as a Sales Invoice, as arithmetic. No frappe. (Estimating B8.)
 
-The invoice is **gross**, with retainage to its own account (Nik's concept page, 2026-11-04), and it
-bills **the amount certified** (Nik, 2026-12-01: "Amount certified")::
+The invoice is **gross**, with retainage to its own account (the operations manager's concept page, 2026-11-04), and it
+bills **the amount certified** (the operations manager, 2026-12-01: "Amount certified")::
 
     items              one per schedule-of-values line: G now - G on the previous application
                        (= this period's work + the change in stored material), qty 1, rate = that

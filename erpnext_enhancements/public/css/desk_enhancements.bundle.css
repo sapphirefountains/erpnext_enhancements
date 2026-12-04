@@ -2150,7 +2150,7 @@ body.desktop-page .desktop-icon .icon-title,
    so order: -1 puts the dots at the left, where the like heart sat, and the
    assignees keep their margin-left: auto on the right. The navy fill that
    .opportunity-high-value gave deals over 4000 (v1.779.0) was withdrawn in
-   v1.794.0 - Nikolas: it made the cards difficult to read. */
+   v1.794.0 - the operations manager: it made the cards difficult to read. */
 .kanban-card-value-stream {
     display: flex;
     gap: 5px;
@@ -2325,7 +2325,7 @@ body[data-route^="Form"] .attachment-preview .attachment-preview-count {
 }
 
 /* --------------------------------------------------------------------------
-   Sidebar rail (v1.793.0, global_enhancements/sidebar_rail.js; Nik 2026-11-03, Mock C)
+   Sidebar rail (v1.793.0, global_enhancements/sidebar_rail.js; the operations manager 2026-11-03, Mock C)
 
    The 48px rail itself is frappe 16.53's own (sidebar.scss, `.body-sidebar-container:not(.expanded)`);
    the script only stops a collapse beside the pinned Dock from hiding the panel. What is ours: the
@@ -2545,7 +2545,7 @@ body[data-route^="Form"] .attachment-preview .attachment-preview-count {
         display: none;
     }
     /* The Triton button (triton_widget.css: fixed, bottom 16px on a phone, z-index 1040) sat on the
-       bar's fifth slot and covered More (Nik, 2026-11-04, on a phone). While the bar shows it floats
+       bar's fifth slot and covered More (the operations manager, 2026-11-04, on a phone). While the bar shows it floats
        16px above it, and drops back when the bar hides for a focused input or a dialog. The guided
        page keeps its own lift above its footer (guided_entry.bundle.css). */
     body.ee-quick-bar-on:not(.ee-quick-bar-hidden):not(.modal-open):not(.ge-page-active) .triton-fab {

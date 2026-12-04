@@ -3,7 +3,7 @@
 
 """What a tap on a planner item may open, for the person asking (v1.753.0).
 
-A tap on anything a planner draws opens its record (Nik, 2026-10-27; ``planner_kit/records.js``). The
+A tap on anything a planner draws opens its record (the operations manager, 2026-10-27; ``planner_kit/records.js``). The
 browser's ``frappe.model.can_read`` only knows which *doctypes* a user may read (``boot.user.can_read``);
 it cannot see User Permissions or a doctype's own row rules. On production that matters:
 

@@ -323,7 +323,7 @@ export function shape_bins(shape) {
 
 // ------------------------------------------------------------------ free space (slice 3)
 //
-// v1.821.0. Nikolas's purpose for it (2026-11-12): "plan where stock goes". A bin is FREE when nothing is
+// v1.821.0. The operations manager's purpose for it (2026-11-12): "plan where stock goes". A bin is FREE when nothing is
 // on hand and no enabled Putaway Rule points at it, KEPT when an item is assigned and none is on hand, IN
 // USE when something is on hand. Only a shop bin is space to fill: the Project Shelf, the boneyard, a
 // vehicle and a job site never are (the server says which, warehouse_map_rules.space_state, from the Bin
@@ -436,7 +436,7 @@ export function free_bins(data) {
 
 // ------------------------------------------------------------------ the walk for a count (slice 3)
 //
-// Nikolas's purpose for it (2026-11-12): "walk a count or train". The server lists one floor's bins in
+// The operations manager's purpose for it (2026-11-12): "walk a count or train". The server lists one floor's bins in
 // walk order with the items expected in each (api.warehouse_map.walk); these decide what the page says
 // about it. Nothing here counts or posts: a count is recorded in the Count Desk or with Stock Scan.
 
@@ -822,7 +822,7 @@ export function unit_lists(units, shapes, map_name) {
 
 // ------------------------------------------------------------------ making a location (slice 2)
 //
-// v1.820.0. Nikolas, 2026-11-12: "Editor can also create bins". The editor makes a bay on the floor,
+// v1.820.0. The operations manager, 2026-11-12: "Editor can also create bins". The editor makes a bay on the floor,
 // a shelf in a bay, a bin on a shelf. The server makes it (api.warehouse_map.create_location, through
 // the Warehouse document) and says what the name would be (suggest_location); these decide what the
 // editor offers and what it says before anything is made.

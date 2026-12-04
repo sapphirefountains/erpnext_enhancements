@@ -6,7 +6,7 @@
  * and myday.js, before app.js — NOT through hooks.py. app.js mounts it into
  * #tk-panel-photos with a context object (see app.js init).
  *
- * Nik's picks (2026-10-27): a tab of its own, the last 7 days by default, grouped
+ * The operations manager's picks (2026-10-27): a tab of its own, the last 7 days by default, grouped
  * by day and then by job, own photos only, view only. The range chips are Today /
  * 7 days / 30 days / All, plus a date picker for one day. Ten jobs load at a time
  * and "Load more" fetches the next ten; a job is never split across pages.

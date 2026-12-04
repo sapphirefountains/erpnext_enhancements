@@ -3,7 +3,7 @@
 
 """Planner Phase 6B (TASK-2026-02468): faster scheduling on both planners.
 
-Nik picked four things on 2026-10-09: a right-click menu (assign to, move to the next free day,
+The operations manager picked four things on 2026-10-09: a right-click menu (assign to, move to the next free day,
 pencil / firm, duplicate, split), drag-to-resize with double-click quick add, moving several tasks
 at once, and search with keyboard shortcuts. What this pins, because each part can fail quietly:
 
@@ -297,7 +297,7 @@ def _get_cached_doc(*args, **kwargs):
 def _reset():
 	frappe.roles = ["Projects User"]
 	frappe.get_roles = lambda user=None: list(frappe.roles)
-	frappe.session = types.SimpleNamespace(user="nik@example.com")
+	frappe.session = types.SimpleNamespace(user="noah@example.com")
 	frappe.local = types.SimpleNamespace(message_log=[], flags=types.SimpleNamespace())
 	frappe.flags = types.SimpleNamespace()
 	frappe.tables = {}
@@ -345,15 +345,15 @@ def _reset():
 	frappe.tables["Planner Resource"] = [
 		{
 			"name": "RES-1",
-			"resource_name": "Austin Healey",
-			"user": "austin@example.com",
+			"resource_name": "Avery Hayes",
+			"user": "avery@example.com",
 			"is_active": 1,
 			"resource_group": "Field",
 		},
 		{
 			"name": "RES-2",
-			"resource_name": "Korben",
-			"user": "korben@example.com",
+			"resource_name": "Kurt",
+			"user": "kurt@example.com",
 			"is_active": 1,
 			"resource_group": "Field",
 		},
@@ -407,8 +407,8 @@ def _task(name="TASK-1", start="2026-10-12 08:00:00", end="2026-10-15 17:00:00",
 			"is_group": 0,
 			"is_template": 0,
 			"modified": MODIFIED,
-			"owner": "nik@example.com",
-			"custom_crew": _crew(("RES-1", "Austin Healey", 0, 1), ("RES-2", "Korben", 8, 0)),
+			"owner": "noah@example.com",
+			"custom_crew": _crew(("RES-1", "Avery Hayes", 0, 1), ("RES-2", "Kurt", 8, 0)),
 			"custom_required_credentials": [_Doc(credential_type="Forklift")],
 			"custom_equipment": [],
 			"depends_on": [],
@@ -635,7 +635,7 @@ class TestDuplicate(_Writes):
 			start=None,
 			end=None,
 			expected_time=24,
-			custom_crew=_crew(("RES-1", "Austin Healey", 0, 0)),
+			custom_crew=_crew(("RES-1", "Avery Hayes", 0, 0)),
 			custom_crew_size=0,
 		)
 		actions.duplicate_task("TASK-1", date=str(MON))
@@ -649,13 +649,13 @@ class TestDuplicate(_Writes):
 
 	def test_overbooking_asks_for_a_reason_and_creates_nothing(self):
 		_task()
-		self.answers = [{"Austin Healey": ["2026-10-12: Over by 2h"]}]
+		self.answers = [{"Avery Hayes": ["2026-10-12: Over by 2h"]}]
 		result = actions.duplicate_task("TASK-1")
 		self.assertEqual(
-			result, {"needs_reason": True, "conflicts": {"Austin Healey": ["2026-10-12: Over by 2h"]}}
+			result, {"needs_reason": True, "conflicts": {"Avery Hayes": ["2026-10-12: Over by 2h"]}}
 		)
 		self.assertEqual(frappe.inserted, [])
-		self.answers = [{"Austin Healey": ["2026-10-12: Over by 2h"]}]
+		self.answers = [{"Avery Hayes": ["2026-10-12: Over by 2h"]}]
 		actions.duplicate_task("TASK-1", reason="Two crews that day")
 		self.assertEqual(len(self._inserted_tasks()), 1)
 		self.assertIn("Reason: Two crews that day", frappe.comments[0][2])
@@ -687,7 +687,7 @@ class TestDuplicate(_Writes):
 
 class TestSplit(_Writes):
 	def test_a_multi_day_task_is_cut_in_two_pro_rata(self):
-		_task()  # Mon 08:00 - Thu 17:00, 16h, Austin (share) + Korben (8h of his own)
+		_task()  # Mon 08:00 - Thu 17:00, 16h, Avery (share) + Kurt (8h of his own)
 		result = actions.split_task("TASK-1", str(WED), MODIFIED)
 		(first,) = frappe.saved
 		self.assertEqual(
@@ -735,7 +735,7 @@ class TestSplit(_Writes):
 			start="2026-10-12 08:00:00",
 			end="2026-10-16 17:00:00",
 			expected_time=10,
-			custom_crew=_crew(("RES-1", "Austin Healey", 0, 1)),
+			custom_crew=_crew(("RES-1", "Avery Hayes", 0, 1)),
 		)
 		actions.split_task("TASK-1", str(THU), MODIFIED)
 		self.assertEqual(frappe.saved[0]["expected_time"], 6.0)
@@ -750,7 +750,7 @@ class TestSplit(_Writes):
 			start="2026-10-12 08:00:00",
 			end="2026-10-12 17:00:00",
 			expected_time=6,
-			custom_crew=_crew(("RES-1", "Austin Healey", 0, 1)),
+			custom_crew=_crew(("RES-1", "Avery Hayes", 0, 1)),
 		)
 		actions.split_task("TASK-1", str(THU), MODIFIED)
 		first, second = frappe.saved[0], self._inserted_tasks()[0]
@@ -768,7 +768,7 @@ class TestSplit(_Writes):
 			start="2026-10-12 08:00:00",
 			end="2026-10-12 17:00:00",
 			expected_time=0,
-			custom_crew=_crew(("RES-1", "Austin Healey", 0, 1)),
+			custom_crew=_crew(("RES-1", "Avery Hayes", 0, 1)),
 		)
 		actions.split_task("TASK-1", str(TUE), MODIFIED)
 		self.assertEqual(
@@ -781,7 +781,7 @@ class TestSplit(_Writes):
 			end="2026-10-12 00:00:00",
 			custom_start_datetime="2026-10-12 09:00:00",
 			custom_end_datetime="2026-10-12 11:00:00",
-			custom_crew=_crew(("RES-1", "Austin Healey", 0, 1)),
+			custom_crew=_crew(("RES-1", "Avery Hayes", 0, 1)),
 		)
 		actions.split_task("TASK-1", str(WED), MODIFIED)
 		second = self._inserted_tasks()[0]
@@ -797,7 +797,7 @@ class TestSplit(_Writes):
 			end="2026-10-13 17:00:00",
 			custom_start_datetime="2026-10-12 08:00:00",
 			custom_end_datetime="2026-10-13 17:00:00",
-			custom_crew=_crew(("RES-1", "Austin Healey", 0, 1)),
+			custom_crew=_crew(("RES-1", "Avery Hayes", 0, 1)),
 		)
 		actions.split_task("TASK-1", str(TUE), MODIFIED)
 		first, second = frappe.saved[0], self._inserted_tasks()[0]
@@ -865,22 +865,22 @@ class TestSplit(_Writes):
 
 	def test_overbooking_asks_once_and_writes_nothing(self):
 		_task()
-		self.answers = [{}, {"Korben": ["2026-10-14: Over by 1h"]}]  # before, after
+		self.answers = [{}, {"Kurt": ["2026-10-14: Over by 1h"]}]  # before, after
 		result = actions.split_task("TASK-1", str(WED), MODIFIED)
-		self.assertEqual(result, {"needs_reason": True, "conflicts": {"Korben": ["2026-10-14: Over by 1h"]}})
+		self.assertEqual(result, {"needs_reason": True, "conflicts": {"Kurt": ["2026-10-14: Over by 1h"]}})
 		self.assertEqual((frappe.saved, frappe.inserted), ([], []))
 		# The check saw the task as it was, then both halves together.
 		before, after = self.batches
 		self.assertEqual([t["name"] for t, _c in before], ["TASK-1"])
 		self.assertEqual([t["name"] for t, _c in after], ["TASK-1", "TASK-1 (split)"])
 		_task()
-		self.answers = [{}, {"Korben": ["2026-10-14: Over by 1h"]}]
-		actions.split_task("TASK-1", str(WED), MODIFIED, reason="Korben stays late")
-		self.assertTrue(any("Reason: Korben stays late" in text for _n, _k, text in frappe.comments))
+		self.answers = [{}, {"Kurt": ["2026-10-14: Over by 1h"]}]
+		actions.split_task("TASK-1", str(WED), MODIFIED, reason="Kurt stays late")
+		self.assertTrue(any("Reason: Kurt stays late" in text for _n, _k, text in frappe.comments))
 		# A conflict the task already had does not ask again.
 		_reset()
 		_task()
-		self.answers = [{"Korben": ["2026-10-12: Over by 1h"]}, {"Korben": ["2026-10-12: Over by 1h"]}]
+		self.answers = [{"Kurt": ["2026-10-12: Over by 1h"]}, {"Kurt": ["2026-10-12: Over by 1h"]}]
 		self.assertNotIn("needs_reason", actions.split_task("TASK-1", str(WED), MODIFIED))
 
 	def test_all_or_nothing(self):
@@ -925,7 +925,7 @@ class TestQuickAdd(_Writes):
 		)
 		self.assertEqual(
 			[(r["resource"], r["user"], r["is_lead"]) for r in new["custom_crew"]],
-			[("RES-1", "austin@example.com", 0)],
+			[("RES-1", "avery@example.com", 0)],
 		)
 		self.assertIn(("check_permission", "create", None), frappe.events)
 		self.assertEqual((result["created"], result["name"]), (True, "TASK-NEW-1"))
@@ -949,11 +949,11 @@ class TestQuickAdd(_Writes):
 		self.assertEqual(self.batches, [])
 
 	def test_overbooking_asks_for_a_reason(self):
-		self.answers = [{"Austin Healey": ["2026-10-13: Over by 3h"]}]
+		self.answers = [{"Avery Hayes": ["2026-10-13: Over by 3h"]}]
 		result = actions.quick_add_task("PRJ-1", "Dig", str(TUE), hours=6, resource="RES-1")
 		self.assertTrue(result["needs_reason"])
 		self.assertEqual(frappe.inserted, [])
-		self.answers = [{"Austin Healey": ["2026-10-13: Over by 3h"]}]
+		self.answers = [{"Avery Hayes": ["2026-10-13: Over by 3h"]}]
 		actions.quick_add_task(
 			"PRJ-1", "Dig", str(TUE), hours=6, resource="RES-1", reason="Short day elsewhere"
 		)
@@ -1003,7 +1003,7 @@ class TestMoveMany(_Writes):
 
 	def test_one_check_for_the_lot_and_one_reason(self):
 		self._two()
-		self.answers = [{}, {"Austin Healey": ["2026-10-21: Over by 2h"]}]
+		self.answers = [{}, {"Avery Hayes": ["2026-10-21: Over by 2h"]}]
 		result = actions.move_many(self._moves(7))
 		self.assertTrue(result["needs_reason"])
 		self.assertEqual(
@@ -1015,7 +1015,7 @@ class TestMoveMany(_Writes):
 			[[t["name"] for t, _c in batch] for batch in self.batches], [["TASK-1", "TASK-2"]] * 2
 		)
 		self._two()
-		self.answers = [{}, {"Austin Healey": ["2026-10-21: Over by 2h"]}]
+		self.answers = [{}, {"Avery Hayes": ["2026-10-21: Over by 2h"]}]
 		result = actions.move_many(self._moves(7), reason="Pump arrives late")
 		# Furthest first when moving later, times of day kept.
 		self.assertEqual([s["name"] for s in frappe.saved], ["TASK-2", "TASK-1"])
@@ -1099,7 +1099,7 @@ class TestMoveMany(_Writes):
 
 class TestRemoveCreated(_Writes):
 	def _new(self, **values):
-		values.setdefault("owner", "nik@example.com")
+		values.setdefault("owner", "noah@example.com")
 		values.setdefault("modified", SAVED)
 		return _task("TASK-NEW-1", **values)
 
@@ -1110,7 +1110,7 @@ class TestRemoveCreated(_Writes):
 				"reference_doctype": "Task",
 				"reference_name": "TASK-NEW-1",
 				"comment_type": "Comment",
-				"owner": "nik@example.com",
+				"owner": "noah@example.com",
 				"name": "C1",
 			}
 		]
@@ -1123,7 +1123,7 @@ class TestRemoveCreated(_Writes):
 
 	def test_anything_attached_since_stops_it(self):
 		setups = {
-			"someone else's": lambda: self._new(owner="lisa@example.com"),
+			"someone else's": lambda: self._new(owner="lena@example.com"),
 			"changed": lambda: self._new(modified="2026-10-09 11:00:00"),
 			"timesheet": lambda: frappe.tables.update(
 				{"Timesheet Detail": [{"task": "TASK-NEW-1", "docstatus": 0}]}
@@ -1142,7 +1142,7 @@ class TestRemoveCreated(_Writes):
 							"reference_doctype": "Task",
 							"reference_name": "TASK-NEW-1",
 							"comment_type": "Comment",
-							"owner": "lisa@example.com",
+							"owner": "lena@example.com",
 							"name": "C2",
 						}
 					]
@@ -1313,7 +1313,7 @@ class TestSearch(unittest.TestCase):
 		frappe.tables["Planner Resource"] += [
 			{
 				"name": f"RES-K{i}",
-				"resource_name": f"Kor{i}",
+				"resource_name": f"Ku{i}",
 				"user": None,
 				"is_active": 1,
 				"resource_group": "Field",
@@ -1321,9 +1321,9 @@ class TestSearch(unittest.TestCase):
 			for i in range(8)
 		]
 		frappe.sql_rows["FROM `tabTask` t"] = [
-			self._task_row(f"TASK-{i}", "2026-10-12", subject=f"Kor task {i}") for i in range(30)
+			self._task_row(f"TASK-{i}", "2026-10-12", subject=f"Ku task {i}") for i in range(30)
 		]
-		answer = actions.search_planner("kor")
+		answer = actions.search_planner("ku")
 		self.assertEqual(len(answer["results"]), 20)
 		self.assertEqual(sum(r["kind"] == "person" for r in answer["results"]), 5)
 		self.assertTrue(answer["truncated"])
@@ -1332,8 +1332,8 @@ class TestSearch(unittest.TestCase):
 			{
 				"kind": "person",
 				"resource": "RES-2",
-				"user": "korben@example.com",
-				"label": "Korben",
+				"user": "kurt@example.com",
+				"label": "Kurt",
 				"group": "Field",
 			},
 		)
@@ -1346,7 +1346,7 @@ class TestSearch(unittest.TestCase):
 				"project": "PRJ-2",
 				"customer": "Hotel",
 				"visit_label": None,
-				"technician": "austin@example.com",
+				"technician": "avery@example.com",
 				"docstatus": 0,
 				"workflow_state": "Draft",
 				"scheduled_visit_date": "2026-10-14",
@@ -2274,7 +2274,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 	const sent = [];
 	const committed = [];
 	const pushed = [];
-	const labels = { "RES-1": "Austin <Healey>", "RES-2": "Korben", "RES-9": "Jesse" };
+	const labels = { "RES-1": "Avery <Hayes>", "RES-2": "Kurt", "RES-9": "Jett" };
 	const pp = Object.assign(Object.create(ctx.PPM), {
 		view: "week",
 		anchor: "2026-10-12",
@@ -2285,7 +2285,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 		p6_menu_providers: [],
 		p6_legend_providers: [() => [{ title: "Color by", items: [] }]],
 		p6b: { next_free: {}, search: { q: "" } },
-		by_resource: { "RES-1": { user: "austin@x.com" } },
+		by_resource: { "RES-1": { user: "avery@x.com" } },
 		resource_label: (resource, fallback) => labels[resource] || fallback || resource,
 		crew_has: (card, resource) => (card.crew || []).some((m) => m.resource === resource),
 		crew_rows: (card) => (card.crew || []).map((m) => ({ resource: m.resource, hours: m.hours || null, is_lead: m.is_lead ? 1 : 0 })),
@@ -2326,11 +2326,11 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 	out.next_free_calls = calls.filter((c) => /get_next_free_day/.test(c.method)).map((c) => [c.method, c.args]);
 
 	// Assign to: the list, never a pick.
-	const state = { mode: "add", data: { hours: 4, days: [{ date: "2026-10-13", free: [{ resource: "RES-9", label: "Jesse <J>", group: "Field", free_hours: 6 }, { resource: "RES-1", label: "Austin", free_hours: 8 }], not_free: [{ resource: "RES-4", label: "Acme", reason: "Time off" }] }] } };
+	const state = { mode: "add", data: { hours: 4, days: [{ date: "2026-10-13", free: [{ resource: "RES-9", label: "Jett <J>", group: "Field", free_hours: 6 }, { resource: "RES-1", label: "Avery", free_hours: 8 }], not_free: [{ resource: "RES-4", label: "Acme", reason: "Time off" }] }] } };
 	const html = pp.p6b_assign_html(card, "2026-10-13", state);
 	out.assign = {
 		picks: [...html.matchAll(/data-p6b-pick="([^"]+)"/g)].map((m) => m[1]),
-		escaped: html.includes("Jesse &lt;J&gt;") && !html.includes("Jesse <J>"),
+		escaped: html.includes("Jett &lt;J&gt;") && !html.includes("Jett <J>"),
 		modes: [...html.matchAll(/name="p6b-mode" value="([^"]+)"/g)].map((m) => m[1]),
 		reason: html.includes("Time off"),
 	};
@@ -2395,13 +2395,13 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 	const mp = Object.assign(Object.create(ctx.MPM), {
 		view: "month",
 		anchor: "2026-10-12",
-		data: { can_move_visits: true, start: "2026-09-27", end: "2026-11-07", technicians: [{ user: "austin@x.com", name: "Austin", enabled: 1, resource: "RES-1" }, { user: "jesse@x.com", name: "Jesse", enabled: 1, resource: "RES-9" }] },
+		data: { can_move_visits: true, start: "2026-09-27", end: "2026-11-07", technicians: [{ user: "avery@x.com", name: "Avery", enabled: 1, resource: "RES-1" }, { user: "jett@x.com", name: "Jett", enabled: 1, resource: "RES-9" }] },
 		modified: {},
 		p6_selection: new Set(),
 		p6_menu_providers: [(target) => [{ label: `Block ${target.kind}` }]],
 		p6b: { next_free: {}, search: { q: "" } },
-		tech_by_user: { "austin@x.com": { resource: "RES-1" }, "nobody@x.com": {} },
-		tech_name: (user) => ({ "austin@x.com": "Austin", "jesse@x.com": "Jesse <J>" })[user] || user,
+		tech_by_user: { "avery@x.com": { resource: "RES-1" }, "nobody@x.com": {} },
+		tech_name: (user) => ({ "avery@x.com": "Avery", "jett@x.com": "Jett <J>" })[user] || user,
 		site_of: (c) => c.site || c.name,
 		visit_people: (c) => [c.technician].concat((c.crew || []).map((m) => m.user)).filter(Boolean),
 		apply: (c, change) => { applied.push(["apply", c.name, change]); return Promise.resolve(); },
@@ -2421,20 +2421,20 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 		p6a_open_day: () => null,
 		range_days: () => [],
 	});
-	const visit = { kind: "visit", key: "SMR-1", name: "SMR-1", site: "Hotel", project: "PRJ-2", date: "2026-10-14", technician: "austin@x.com", movable: true, status: "draft", hours: 2, crew: [] };
+	const visit = { kind: "visit", key: "SMR-1", name: "SMR-1", site: "Hotel", project: "PRJ-2", date: "2026-10-14", technician: "avery@x.com", movable: true, status: "draft", hours: 2, crew: [] };
 	out.mp_items = labels_of(mp.p6b_card_items({ kind: "card", card: visit }));
 	out.mp_items_projected = labels_of(mp.p6b_card_items({ kind: "card", card: Object.assign({}, visit, { kind: "projected", movable: true }) }));
 	out.mp_items_nores = labels_of(mp.p6b_card_items({ kind: "card", card: Object.assign({}, visit, { technician: "nobody@x.com" }) }));
 	out.mp_items_booking = mp.p6b_card_items({ kind: "card", card: { kind: "booking" } });
 	out.mp_menu = mp.p6b_menu_items({ kind: "cell", ymd: "2026-10-14" }).map((i) => i.label);
-	const mstate = { mode: "add", data: { hours: 2, days: [{ date: "2026-10-14", free: [{ resource: "RES-9", user: "jesse@x.com", label: "Jesse", free_hours: 6 }, { resource: "RES-1", user: "austin@x.com", free_hours: 4 }, { resource: "RES-4", user: null, label: "Acme" }, { resource: "RES-7", user: "lisa@x.com", label: "Lisa" }], not_free: [] }] } };
+	const mstate = { mode: "add", data: { hours: 2, days: [{ date: "2026-10-14", free: [{ resource: "RES-9", user: "jett@x.com", label: "Jett", free_hours: 6 }, { resource: "RES-1", user: "avery@x.com", free_hours: 4 }, { resource: "RES-4", user: null, label: "Acme" }, { resource: "RES-7", user: "lena@x.com", label: "Lena" }], not_free: [] }] } };
 	const mhtml = mp.p6b_assign_html(visit, mstate);
-	out.mp_assign = { picks: [...mhtml.matchAll(/data-mp-p6b-pick="([^"]+)"/g)].map((m) => m[1]), escaped: mhtml.includes("Jesse &lt;J&gt;") };
+	out.mp_assign = { picks: [...mhtml.matchAll(/data-mp-p6b-pick="([^"]+)"/g)].map((m) => m[1]), escaped: mhtml.includes("Jett &lt;J&gt;") };
 	// Several visits: one confirmation, then move_visit each; a failure is listed and the rest stay.
 	mp.by_key = { "SMR-1": visit, "SMR-BAD": Object.assign({}, visit, { key: "SMR-BAD", name: "SMR-BAD", site: "Lodge", date: "2026-10-15" }), "SMR-P": Object.assign({}, visit, { key: "SMR-P", kind: "projected" }) };
 	mp.p6_selection = new Set(["SMR-1", "SMR-BAD", "SMR-P"]);
 	out.mp_selected = mp.p6b_selected_cards().map((c) => c.key);
-	out.mp_drop_row = mp.p6b_drop({ kind: "card", card: visit, from_user: "austin@x.com" }, { date: "2026-10-16", row: true, user: "jesse@x.com" });
+	out.mp_drop_row = mp.p6b_drop({ kind: "card", card: visit, from_user: "avery@x.com" }, { date: "2026-10-16", row: true, user: "jett@x.com" });
 	out.mp_drop_past = (() => { alerts.length = 0; mp.p6b_move_selection(-10); return alerts.slice(); })();
 	await mp.p6b_run_moves([{ card: visit, date: "2026-10-16" }, { card: mp.by_key["SMR-BAD"], date: "2026-10-17" }]);
 	out.mp_sent = msent.slice();
@@ -2457,7 +2457,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 		classList: { add: (c) => flashed.push(["add", key, c]), remove: (c) => flashed.push(["remove", key, c]) },
 		scrollIntoView: () => flashed.push(["scroll", key]),
 	});
-	const move_dated = { kind: "move", key: "move|TASK-M1", name: "TASK-M1", subject: "Move day", project: "PRJ-0042", customer: "Acme Corp", site: "Acme Lobby - 4 Pots Moved", site_full: "Acme Lobby - 4 Pots Moved", date: "2026-10-14", start: "2026-10-14", technician: "austin@x.com", crew: [], hours: 4, movable: true };
+	const move_dated = { kind: "move", key: "move|TASK-M1", name: "TASK-M1", subject: "Move day", project: "PRJ-0042", customer: "Acme Corp", site: "Acme Lobby - 4 Pots Moved", site_full: "Acme Lobby - 4 Pots Moved", date: "2026-10-14", start: "2026-10-14", technician: "avery@x.com", crew: [], hours: 4, movable: true };
 	const move_tray = { kind: "move", key: "move|TASK-M2", name: "TASK-M2", subject: "Move day", project: "PRJ-0043", customer: "Beta LLC", site: "Beta Atrium", site_full: "Beta Atrium", date: null, start: null, technician: null, crew: [], hours: 4, movable: true };
 	mp.fm_cards = function () { return (this.data.moves || []).concat(this.data.unscheduled_moves || []); };
 	mp.data = Object.assign({}, mp.data, { visits: [visit], unscheduled: [], projected: [], moves: [move_dated], unscheduled_moves: [move_tray], start: "2026-10-12", end: "2026-10-18" });
@@ -2465,7 +2465,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 	const move_entries = entries.filter((e) => e.kind === "move");
 	out.mp_move_entries = move_entries.map((e) => [e.key, e.name, e.label, e.sub, e.date]);
 	out.mp_move_only_moves_in_the_index = entries.filter((e) => e.kind === "site").map((e) => e.project);
-	out.mp_move_search = ["acme", "PRJ-0042", "move day", "beta llc", "austin", "task-m2", "acme beta", "zzz"].map((q) => [
+	out.mp_move_search = ["acme", "PRJ-0042", "move day", "beta llc", "avery", "task-m2", "acme beta", "zzz"].map((q) => [
 		q,
 		ctx.MPP.search_local(q, entries, 20).filter((e) => e.kind === "move").map((e) => e.key),
 	]);
@@ -2779,7 +2779,7 @@ class TestMethodsUnderNode(unittest.TestCase):
 				"Move to next free day (Looking…)",
 				"--",
 				"Site at a glance",
-				"Austin's week",
+				"Avery's week",
 			],
 		)
 		projected = out["mp_items_projected"]
@@ -2789,7 +2789,7 @@ class TestMethodsUnderNode(unittest.TestCase):
 		self.assertEqual(out["mp_items_booking"], [])
 		self.assertEqual(out["mp_menu"], ["Everyone's day"])
 		# Technicians only (a person with no user, or not on this planner, is not offered), not the lead.
-		self.assertEqual(out["mp_assign"]["picks"], ["jesse@x.com"])
+		self.assertEqual(out["mp_assign"]["picks"], ["jett@x.com"])
 		self.assertTrue(out["mp_assign"]["escaped"])
 
 	def test_several_visits(self):
@@ -2844,7 +2844,7 @@ class TestMethodsUnderNode(unittest.TestCase):
 		self.assertEqual(found["PRJ-0042"], ["move|TASK-M1"])  # the project's number
 		self.assertEqual(found["move day"], ["move|TASK-M1", "move|TASK-M2"])  # the subject
 		self.assertEqual(found["beta llc"], ["move|TASK-M2"])  # the customer
-		self.assertEqual(found["austin"], ["move|TASK-M1"])  # the lead
+		self.assertEqual(found["avery"], ["move|TASK-M1"])  # the lead
 		self.assertEqual(found["task-m2"], ["move|TASK-M2"])  # the task's number
 		self.assertEqual(found["acme beta"], [])  # every word must match one card
 		self.assertEqual(found["zzz"], [])

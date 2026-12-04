@@ -8,7 +8,7 @@ complete since v1.207.0 and had simply never been aimed at anything, because the
 only way to aim it was to hand-add a child row on the Course form and then
 republish the course.
 
-Nik asked for sensible defaults to review rather than a blank slate, so this
+The operations manager asked for sensible defaults to review rather than a blank slate, so this
 seeds two, both against courses that are already **Published** and **Required**:
 
 * ``Using the Training Module`` → **All Employees.** If a course about how to use

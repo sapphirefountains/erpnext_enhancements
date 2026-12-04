@@ -76,7 +76,7 @@ SIGNOFF_ROUTE = "training-signoff"
 # area was not merely hard for her to find: it was absent, and the desk tile routed
 # into a PermissionError.
 #
-# Known and accepted (Nik, 2026-09-10): `triton@`, the assistant's service account,
+# Known and accepted (the operations manager, 2026-09-10): `triton@`, the assistant's service account,
 # holds HR Manager, so widening this set widens it to the AI identity too. He
 # declined trimming those roles. If that is ever revisited, this is the line that
 # makes it matter.

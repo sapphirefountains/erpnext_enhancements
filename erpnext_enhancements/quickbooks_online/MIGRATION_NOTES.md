@@ -290,7 +290,7 @@ prod 2026-09-22: all 911 QBO-linked Suppliers moved en bloc five times (Staffing
 Junk Removal 09-16: 906 rows), and 466 Customers sit in "Government" for the same reason.
 
 The forward fix is in `core/mapping.py`: **no default at all** (`DEFAULT_PARTY_GROUP = None`
--- a wrong group is worse than no group, Nik 2026-09-22), the update path never carries the
+-- a wrong group is worse than no group, the operations manager 2026-09-22), the update path never carries the
 three fields whatever the record holds, and they are never QBO-owned.
 
 **Suppliers are fixed by the deploy.** `patches/restore_supplier_groups_after_qbo_sweep`

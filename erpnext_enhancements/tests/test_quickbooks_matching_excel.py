@@ -1,6 +1,6 @@
 """Bench-free tests for the Record Matching page's Excel round trip (``core/matching_excel.py``).
 
-Nik wanted the matching screens in Excel so Meg can work on them there, and her work brought
+Noah wanted the matching screens in Excel so Mae can work on them there, and her work brought
 back into ERPNext. What is worth guarding is everything that could quietly do the wrong thing
 on the way back in:
 
@@ -10,7 +10,7 @@ on the way back in:
   they are exported).
 * **The workbook** -- Instructions first, the export marker hidden, the key columns hidden, the
   Decision and Link to dropdowns present (the Link to list is relative, one per row).
-* **Parsing** -- columns found by header, Meg's own sheets and blank rows ignored, an ID Excel
+* **Parsing** -- columns found by header, Mae's own sheets and blank rows ignored, an ID Excel
   turned into a float read back as text, a foreign or older file refused.
 * **The preview classification** -- will change / already done / changed since the export /
   cannot be applied, decided in that order, because "already done" must win over "changed"
@@ -153,7 +153,7 @@ def _workbook(matching_excel, masters=(), txns=()):
 	)
 	meta = {
 		"exported_on": "2026-10-22 09:00",
-		"exported_by": "nik@example.com",
+		"exported_by": "noah@example.com",
 		"filter": "Needs decision",
 		"counts": {"Vendors": len(masters)},
 	}
@@ -161,7 +161,7 @@ def _workbook(matching_excel, masters=(), txns=()):
 
 
 def _fill(content, edits):
-	"""Edit an exported workbook the way Meg would: ``{sheet: {row: {header: value}}}``."""
+	"""Edit an exported workbook the way Mae would: ``{sheet: {row: {header: value}}}``."""
 	workbook = openpyxl.load_workbook(io.BytesIO(content))
 	for sheet_name, rows in edits.items():
 		sheet = workbook[sheet_name]
@@ -189,7 +189,7 @@ def test_master_sheet_row_says_what_the_page_says_and_prefills_the_best_suggesti
 	assert (
 		row["link_to"] == "ABC Supply Co"
 	), "the page's picker opens on the best suggestion; so does the file"
-	assert row["decision"] == "", "nothing is decided for Meg"
+	assert row["decision"] == "", "nothing is decided for Mae"
 	assert row["suggestion_1"] == "ABC Supply Co (100%, name similarity)"
 	assert row["suggestion_2"] == "ABC Supplies [SUP-0009] (88%, name similarity)"
 	assert row["suggestion_id_2"] == "SUP-0009" and row["suggestion_id_3"] == ""
@@ -237,7 +237,7 @@ def test_row_version_matches_the_database_state_it_was_exported_from():
 		{"reviewed_on": "2026-10-21 12:00:00"},
 	):
 		assert matching_excel._current_version(_current(**change), "master") != exported, change
-	# ...and modified alone does not: a CDC touch is not a reason to discard Meg's work.
+	# ...and modified alone does not: a CDC touch is not a reason to discard Mae's work.
 	assert matching_excel._current_version(_current(modified="2026-10-22 01:00:00"), "master") == exported
 
 
@@ -363,7 +363,7 @@ def test_workbook_has_instructions_hidden_keys_and_dropdowns():
 # ---------------------------------------------------------------------------
 
 
-def test_parse_reads_meg_edits_by_header_and_ignores_her_own_sheets():
+def test_parse_reads_mae_edits_by_header_and_ignores_her_own_sheets():
 	matching_excel, _ = _excel()
 	content = _workbook(
 		matching_excel, masters=[_master_row(), _master_row(mapping="MAP-2", qbo_id="57")], txns=[_txn_row()]
@@ -376,7 +376,7 @@ def test_parse_reads_meg_edits_by_header_and_ignores_her_own_sheets():
 					"Decision": "link",
 					"Link to (ERPNext ID)": 1001.0,
 					"Fill blank fields from QBO": "yes",
-					"Notes": "  check with Lisa ",
+					"Notes": "  check with Lena ",
 				},
 				3: {"Decision": "Maybe"},
 			},
@@ -384,22 +384,22 @@ def test_parse_reads_meg_edits_by_header_and_ignores_her_own_sheets():
 		},
 	)
 	workbook = openpyxl.load_workbook(io.BytesIO(content))
-	workbook.create_sheet("Meg scratch").append(["Row ID", "whatever"])  # has no other keys: skipped
+	workbook.create_sheet("Mae scratch").append(["Row ID", "whatever"])  # has no other keys: skipped
 	workbook.create_sheet("Totals").append(["sum", 3])
 	vendors = workbook["Vendors"]
-	vendors.insert_cols(1)  # Meg adds a column on the left: headers still find everything
+	vendors.insert_cols(1)  # Mae adds a column on the left: headers still find everything
 	vendors.cell(row=1, column=1, value="My column")
 	vendors.append([])  # a blank row at the end
 	out = io.BytesIO()
 	workbook.save(out)
 
 	parsed = matching_excel.parse_workbook(out.getvalue())
-	assert parsed["errors"] == ["Sheet 'Meg scratch' is missing columns it needs; it was skipped."]
+	assert parsed["errors"] == ["Sheet 'Mae scratch' is missing columns it needs; it was skipped."]
 	rows = {(row["sheet"], row["row_number"]): row for row in parsed["rows"]}
 	first = rows[("Vendors", 2)]
 	assert first["kind"] == "master" and first["decision"] == "Link" and first["decision_ok"]
 	assert first["link_to"] == "1001", "an ID Excel stored as a number comes back as text"
-	assert first["fill_blanks"] is True and first["notes"] == "check with Lisa"
+	assert first["fill_blanks"] is True and first["notes"] == "check with Lena"
 	assert first["row_id"] == "MAP-1" and first["qbo_id"] == "56" and first["exported_status"] == "Created"
 	assert rows[("Vendors", 3)]["decision"] == "Maybe" and not rows[("Vendors", 3)]["decision_ok"]
 	txn = rows[("Parked transactions", 2)]
@@ -504,7 +504,7 @@ def test_a_row_that_changed_in_erpnext_since_the_export_is_stale_not_applied():
 	result = _classify(matching_excel, _parsed(matching_excel, decision="Keep"), moved)
 	assert result["category"] == "stale"
 	assert "Someone Else" in result["message"]
-	# A link someone else made that differs from Meg's pick is stale too.
+	# A link someone else made that differs from Mae's pick is stale too.
 	result = _classify(matching_excel, _parsed(matching_excel, decision="Link"), moved)
 	assert result["category"] == "stale"
 
@@ -556,9 +556,9 @@ def test_changes_say_what_will_happen():
 
 def test_notes_are_saved_once_with_or_without_a_decision():
 	matching_excel, _ = _excel()
-	note_only = _classify(matching_excel, _parsed(matching_excel, notes="Ask Lisa"))
+	note_only = _classify(matching_excel, _parsed(matching_excel, notes="Ask Lena"))
 	assert note_only["category"] == "change" and note_only["save_note"] and not note_only["action"]
-	saved = _classify(matching_excel, _parsed(matching_excel, notes="Ask Lisa"), note_saved=True)
+	saved = _classify(matching_excel, _parsed(matching_excel, notes="Ask Lena"), note_saved=True)
 	assert saved["category"] == "unchanged"
 	done_with_note = _classify(
 		matching_excel,
@@ -577,24 +577,24 @@ def test_note_already_saved_matches_only_the_imports_own_marker_for_that_exact_n
 	"""A substring test dropped short notes: "ok", "import" or "Note" was always "already
 	saved", inside the comment's own heading. Only this note's own marker counts."""
 	matching_excel, _ = _excel()
-	note = "Lisa says & Brian agrees"
+	note = "Lena says & Blake agrees"
 	stored = (
 		f"<p><b>Note from the Excel import</b> (Vendors row 2) {matching_excel.note_marker(note)}:</p>"
-		"<p>Lisa says &amp; Brian agrees</p>"
+		"<p>Lena says &amp; Blake agrees</p>"
 	)
 	assert matching_excel.note_already_saved(note, [stored])
-	assert matching_excel.note_already_saved("  Lisa says & Brian agrees ", [stored]), "trimmed, as parsed"
-	for short in ("ok", "import", "Note", "Excel", "Lisa"):
+	assert matching_excel.note_already_saved("  Lena says & Blake agrees ", [stored]), "trimmed, as parsed"
+	for short in ("ok", "import", "Note", "Excel", "Lena"):
 		assert not matching_excel.note_already_saved(short, [stored]), short
-	assert not matching_excel.note_already_saved("Lisa says & Brian agrees!", [stored])
+	assert not matching_excel.note_already_saved("Lena says & Blake agrees!", [stored])
 	assert not matching_excel.note_already_saved(
-		note, ["<p>Lisa says &amp; Brian agrees</p>"]
+		note, ["<p>Lena says &amp; Blake agrees</p>"]
 	), "a person's own comment with the same words is not the import's"
 	assert not matching_excel.note_already_saved("", [stored])
 
 
 def test_two_rows_linking_one_record_both_apply_with_a_warning():
-	"""Nik, 2026-10-22: QBO duplicates are common; warn, still apply."""
+	"""Noah, 2026-10-22: QBO duplicates are common; warn, still apply."""
 	matching_excel, _ = _excel()
 	rows = [
 		_parsed(matching_excel, row_number=2, decision="Link"),
@@ -632,7 +632,7 @@ class Ledger:
 
 def _wire(monkeypatch, matching_excel, frappe, ledger):
 	cache = {}
-	monkeypatch.setattr(frappe, "session", types.SimpleNamespace(user="nik@example.com"), raising=False)
+	monkeypatch.setattr(frappe, "session", types.SimpleNamespace(user="noah@example.com"), raising=False)
 	monkeypatch.setattr(
 		frappe,
 		"cache",
@@ -713,7 +713,7 @@ def _wire(monkeypatch, matching_excel, frappe, ledger):
 	return cache
 
 
-def _meg_file(matching_excel, ledger_rows=None):
+def _mae_file(matching_excel, ledger_rows=None):
 	masters = [
 		_master_row(),
 		_master_row(
@@ -745,7 +745,7 @@ def test_apply_is_idempotent_the_same_file_twice_changes_nothing(monkeypatch):
 	matching_excel, frappe = _excel()
 	ledger = Ledger()
 	_wire(monkeypatch, matching_excel, frappe, ledger)
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	monkeypatch.setattr(matching_excel, "_read_upload", lambda file_name: content)
 
 	first = matching_excel.preview("FILE-1")
@@ -780,11 +780,11 @@ def test_apply_rechecks_each_row_and_skips_one_that_moved_after_the_preview(monk
 	matching_excel, frappe = _excel()
 	ledger = Ledger()
 	_wire(monkeypatch, matching_excel, frappe, ledger)
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	monkeypatch.setattr(matching_excel, "_read_upload", lambda file_name: content)
 	preview = matching_excel.preview("FILE-1")
 	ledger.mappings["MAP-2"].update(
-		erpnext_name="Lisa Linked It", match_status="Manual Matched", reviewed_on="2026-10-22"
+		erpnext_name="Lena Linked It", match_status="Manual Matched", reviewed_on="2026-10-22"
 	)
 	results = matching_excel.apply(preview["token"], [row["index"] for row in preview["rows"]])
 	moved = next(r for r in results if r["qbo_id"] == "57")
@@ -798,7 +798,7 @@ def test_one_failing_row_never_stops_the_rest_and_its_note_is_not_saved(monkeypa
 	ledger = Ledger()
 	ledger.suppliers.add("Boom")
 	_wire(monkeypatch, matching_excel, frappe, ledger)
-	content = _fill(_meg_file(matching_excel), {"Vendors": {2: {"Link to (ERPNext ID)": "Boom"}}})
+	content = _fill(_mae_file(matching_excel), {"Vendors": {2: {"Link to (ERPNext ID)": "Boom"}}})
 	monkeypatch.setattr(matching_excel, "_read_upload", lambda file_name: content)
 	rollbacks = []
 	monkeypatch.setattr(frappe.db, "rollback", lambda save_point=None: rollbacks.append(save_point))
@@ -812,7 +812,7 @@ def test_one_failing_row_never_stops_the_rest_and_its_note_is_not_saved(monkeypa
 
 def test_a_merge_earlier_in_the_same_chunk_makes_a_later_row_stale(monkeypatch):
 	"""rename_doc re-points every mapping that pointed at the merged copy. A row judged before
-	that ran must be judged again, or it is applied on facts Meg never saw."""
+	that ran must be judged again, or it is applied on facts Mae never saw."""
 	matching_excel, frappe = _excel()
 	ledger = Ledger()
 	_wire(monkeypatch, matching_excel, frappe, ledger)
@@ -824,7 +824,7 @@ def test_a_merge_earlier_in_the_same_chunk_makes_a_later_row_stale(monkeypatch):
 		return outcome
 
 	monkeypatch.setattr(matching_excel.matching, "decide", decide_and_merge)
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	monkeypatch.setattr(matching_excel, "_read_upload", lambda file_name: content)
 	preview = matching_excel.preview("FILE-1")
 	assert preview["summary"]["change"] == 3
@@ -843,7 +843,7 @@ def test_a_note_that_fails_never_reports_a_landed_decision_as_failed(monkeypatch
 		raise Exception("Comment is too long")
 
 	monkeypatch.setattr(matching_excel, "_save_note", broken_note)
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	monkeypatch.setattr(matching_excel, "_read_upload", lambda file_name: content)
 	preview = matching_excel.preview("FILE-1")
 	results = matching_excel.apply(preview["token"], [row["index"] for row in preview["rows"]])
@@ -865,7 +865,7 @@ def test_a_refused_merge_is_flagged_for_the_report(monkeypatch):
 		return dict(outcome, merge={"status": "failed", "from": "ABC Supply-1", "error": "currency differs"})
 
 	monkeypatch.setattr(matching_excel.matching, "decide", decide_refused)
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	monkeypatch.setattr(matching_excel, "_read_upload", lambda file_name: content)
 	preview = matching_excel.preview("FILE-1")
 	results = matching_excel.apply(preview["token"], [preview["rows"][0]["index"]])
@@ -926,7 +926,7 @@ class SiteCache:
 def _site(monkeypatch, matching_excel, frappe, ledger, persistent):
 	_wire(monkeypatch, matching_excel, frappe, ledger)
 	cache = SiteCache(persistent)
-	cache.set_value("bootinfo:nik@example.com", {"anything": 1})
+	cache.set_value("bootinfo:noah@example.com", {"anything": 1})
 	monkeypatch.setattr(frappe, "cache", cache, raising=False)
 	return cache
 
@@ -957,8 +957,8 @@ def test_hooks_keep_the_plan_and_the_export_job_out_of_clear_caches_reach():
 	matching_excel, _ = _excel()
 	patterns = _persistent_cache_keys()
 	for key in (
-		matching_excel._plan_key("nik@example.com", "ab12cd34-0123456789abcdef01234567"),
-		matching_excel._job_key("nik@example.com", "0123456789abcdef"),
+		matching_excel._plan_key("noah@example.com", "ab12cd34-0123456789abcdef01234567"),
+		matching_excel._job_key("noah@example.com", "0123456789abcdef"),
 	):
 		assert any(fnmatch.fnmatchcase(key, pattern + "*") for pattern in patterns), key
 	assert all(pattern.startswith("qbo_matching_") for pattern in patterns), "spare only this feature's keys"
@@ -970,13 +970,13 @@ def test_a_merge_that_clears_the_site_cache_mid_run_no_longer_expires_the_previe
 	ledger = Ledger()
 	cache = _site(monkeypatch, matching_excel, frappe, ledger, _persistent_cache_keys())
 	_merging_decide(monkeypatch, matching_excel, cache)
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	reads = []
 	monkeypatch.setattr(matching_excel, "_read_upload", lambda file_name: reads.append(file_name) or content)
 	preview = matching_excel.preview("FILE-1")
 	first = matching_excel.apply(preview["token"], [0], file_name="FILE-1")
 	assert first[0]["ok"] and "Merged the import's copy" in first[0]["message"]
-	assert "bootinfo:nik@example.com" not in cache.store, "the merge really did clear the site cache"
+	assert "bootinfo:noah@example.com" not in cache.store, "the merge really did clear the site cache"
 	rest = matching_excel.apply(preview["token"], [1, 2], file_name="FILE-1")
 	assert [r["ok"] for r in rest] == [True, True]
 	assert [call[0] for call in ledger.calls] == ["decide", "confirm", "sync"]
@@ -989,7 +989,7 @@ def test_without_the_hook_the_same_run_expires_which_is_the_bug(monkeypatch):
 	cache = _site(monkeypatch, matching_excel, frappe, ledger, persistent=[])
 	_merging_decide(monkeypatch, matching_excel, cache)
 	_real_throw(monkeypatch, frappe)
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	monkeypatch.setattr(matching_excel, "_read_upload", lambda file_name: content)
 	preview = matching_excel.preview("FILE-1")
 	matching_excel.apply(preview["token"], [0])
@@ -1003,7 +1003,7 @@ def test_a_flushed_cache_is_rebuilt_from_the_uploaded_file(monkeypatch):
 	matching_excel, frappe = _excel()
 	ledger = Ledger()
 	cache = _site(monkeypatch, matching_excel, frappe, ledger, _persistent_cache_keys())
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	reads = []
 	monkeypatch.setattr(matching_excel, "_read_upload", lambda file_name: reads.append(file_name) or content)
 	preview = matching_excel.preview("FILE-1")
@@ -1012,7 +1012,7 @@ def test_a_flushed_cache_is_rebuilt_from_the_uploaded_file(monkeypatch):
 	second = matching_excel.apply(preview["token"], [1], file_name="FILE-1")
 	assert second[0]["ok"] and ("confirm", "57") in ledger.calls
 	assert reads == ["FILE-1", "FILE-1"], "read again once, for the flushed plan"
-	assert cache.get_value(matching_excel._plan_key("nik@example.com", preview["token"])), "and cached again"
+	assert cache.get_value(matching_excel._plan_key("noah@example.com", preview["token"])), "and cached again"
 	third = matching_excel.apply(preview["token"], [2], file_name="FILE-1")
 	assert third[0]["ok"] and len(reads) == 2, "the next batch found it in the cache"
 	# A rebuilt plan still re-checks each row: rows that already ran report "already done".
@@ -1029,7 +1029,7 @@ def test_a_rebuilt_plan_keeps_the_previews_duplicate_verdicts(monkeypatch):
 	matching_excel, frappe = _excel()
 	ledger = Ledger()
 	cache = _site(monkeypatch, matching_excel, frappe, ledger, _persistent_cache_keys())
-	workbook = openpyxl.load_workbook(io.BytesIO(_meg_file(matching_excel)))
+	workbook = openpyxl.load_workbook(io.BytesIO(_mae_file(matching_excel)))
 	copy = workbook.copy_worksheet(workbook["Vendors"])
 	copy.title = "Vendors (2)"
 	headers = {cell.value: cell.column for cell in copy[1]}
@@ -1062,7 +1062,7 @@ def test_a_rebuilt_plan_is_used_only_when_it_is_the_previewed_plan(monkeypatch):
 	ledger = Ledger()
 	cache = _site(monkeypatch, matching_excel, frappe, ledger, _persistent_cache_keys())
 	_real_throw(monkeypatch, frappe)
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	served = {"FILE-1": content}
 
 	def read(file_name):
@@ -1101,7 +1101,7 @@ def test_each_index_must_still_name_the_row_the_preview_showed(monkeypatch):
 	matching_excel, frappe = _excel()
 	ledger = Ledger()
 	_wire(monkeypatch, matching_excel, frappe, ledger)
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	monkeypatch.setattr(matching_excel, "_read_upload", lambda file_name: content)
 	preview = matching_excel.preview("FILE-1")
 	shown = {row["index"]: row for row in preview["rows"]}
@@ -1162,7 +1162,7 @@ def test_preview_lists_every_non_blank_row_with_its_reason(monkeypatch):
 	ledger = Ledger()
 	_wire(monkeypatch, matching_excel, frappe, ledger)
 	content = _fill(
-		_meg_file(matching_excel),
+		_mae_file(matching_excel),
 		{
 			"Vendors": {
 				3: {"Decision": "Link", "Link to (ERPNext ID)": "Nobody"},
@@ -1237,8 +1237,8 @@ def test_run_export_saves_a_private_file_and_reports_failure_without_raising(mon
 		frappe, "log_error", lambda **kwargs: saved.setdefault("logged", kwargs), raising=False
 	)
 	monkeypatch.setattr(matching_excel, "ensure_folder", lambda: matching_excel.FILE_FOLDER)
-	matching_excel.run_export("t1", "nik@example.com", status="All")
-	state = cache[matching_excel._job_key("nik@example.com", "t1")]
+	matching_excel.run_export("t1", "noah@example.com", status="All")
+	state = cache[matching_excel._job_key("noah@example.com", "t1")]
 	assert state["status"] == "done" and state["file_url"] == "/private/files/x.xlsx"
 	assert saved["is_private"] == 1 and saved["file_name"].endswith(".xlsx")
 	assert saved["tagged"] == [{"folder": matching_excel.FILE_FOLDER, "attached_to_field": matching_excel.FILE_TAG}]
@@ -1248,8 +1248,8 @@ def test_run_export_saves_a_private_file_and_reports_failure_without_raising(mon
 		raise Exception("<b>query</b> timed out")
 
 	monkeypatch.setattr(matching_excel, "collect_export", boom)
-	matching_excel.run_export("t2", "nik@example.com")
-	assert cache[matching_excel._job_key("nik@example.com", "t2")] == {
+	matching_excel.run_export("t2", "noah@example.com")
+	assert cache[matching_excel._job_key("noah@example.com", "t2")] == {
 		"status": "failed",
 		"error": "query timed out",
 	}
@@ -1259,11 +1259,11 @@ def test_run_export_saves_a_private_file_and_reports_failure_without_raising(mon
 def test_export_status_is_keyed_on_the_caller(monkeypatch):
 	matching_excel, frappe = _excel()
 	cache = _wire(monkeypatch, matching_excel, frappe, Ledger())
-	cache[matching_excel._job_key("lisa@example.com", "t1")] = {
+	cache[matching_excel._job_key("lena@example.com", "t1")] = {
 		"status": "done",
-		"file_url": "/private/files/lisa.xlsx",
+		"file_url": "/private/files/lena.xlsx",
 	}
-	assert matching_excel.export_status("t1") == {"status": "unknown"}, "Nik cannot read Lisa's export"
+	assert matching_excel.export_status("t1") == {"status": "unknown"}, "Noah cannot read Lena's export"
 
 
 def test_a_job_killed_mid_export_reads_as_lost_not_running(monkeypatch):
@@ -1271,7 +1271,7 @@ def test_a_job_killed_mid_export_reads_as_lost_not_running(monkeypatch):
 	matching_excel, frappe = _excel()
 	cache = _wire(monkeypatch, matching_excel, frappe, Ledger())
 	monkeypatch.setattr(matching_excel.time, "time", lambda: 10_000.0)
-	key = matching_excel._job_key("nik@example.com", "t1")
+	key = matching_excel._job_key("noah@example.com", "t1")
 	cache[key] = {"status": "running", "started": 10_000.0 - 60}
 	assert matching_excel.export_status("t1")["status"] == "running"
 	cache[key] = {"status": "running", "started": 10_000.0 - matching_excel.EXPORT_TIMEOUT - 120}
@@ -1333,7 +1333,7 @@ def test_ci_runs_this_suite_with_openpyxl():
 @pytest.mark.parametrize("lead", ["=", "+", "-", "@"])
 def test_a_formula_shaped_name_is_written_as_text_never_a_formula(lead):
 	"""openpyxl stores a string starting with = as a FORMULA. A QuickBooks name is whatever
-	someone typed into QuickBooks, so =HYPERLINK(...) would run in Meg's Excel."""
+	someone typed into QuickBooks, so =HYPERLINK(...) would run in Mae's Excel."""
 	matching_excel, _ = _excel()
 	evil = f'{lead}HYPERLINK("http://example.invalid","click")'
 	row = _master_row(qbo={"name": evil, "detail": [f"{lead}1+1"], "inactive": False, "job": False})
@@ -1395,7 +1395,7 @@ def test_duplicate_row_ids_that_disagree_are_a_conflict_and_neither_applies(monk
 	matching_excel, frappe = _excel()
 	ledger = Ledger()
 	_wire(monkeypatch, matching_excel, frappe, ledger)
-	content = _meg_file(matching_excel)
+	content = _mae_file(matching_excel)
 	workbook = openpyxl.load_workbook(io.BytesIO(content))
 	copy = workbook.copy_worksheet(workbook["Vendors"])
 	copy.title = "Vendors (2)"
@@ -1423,7 +1423,7 @@ def test_a_wrong_stored_dimension_still_reads_every_row():
 	"""Read-only openpyxl trusts the sheet's <dimension>; a file another tool saved with a wrong
 	one read as zero rows, with no error."""
 	matching_excel, _ = _excel()
-	content = _fill(_meg_file(matching_excel), {})
+	content = _fill(_mae_file(matching_excel), {})
 	broken = io.BytesIO()
 	with zipfile.ZipFile(io.BytesIO(content)) as source, zipfile.ZipFile(broken, "w") as target:
 		for item in source.infolist():
@@ -1479,7 +1479,7 @@ class _StoredFile:
 
 	def __init__(self, name, **fields):
 		self.name = name
-		self.owner = "nik@example.com"
+		self.owner = "noah@example.com"
 		self.is_private = 1
 		self.attached_to_doctype = None
 		self.attached_to_name = None
@@ -1527,7 +1527,7 @@ def test_an_own_fresh_upload_is_accepted_and_tagged_for_the_clean_up(monkeypatch
 @pytest.mark.parametrize(
 	"fields, fragment",
 	[
-		({"owner": "lisa@example.com"}, "uploaded by someone else"),
+		({"owner": "lena@example.com"}, "uploaded by someone else"),
 		({"attached_to_doctype": "Customer", "attached_to_name": "Acme"}, "attached to a document"),
 		({"attached_to_name": "Acme"}, "attached to a document"),
 		({"is_private": 0}, "is public"),
@@ -1558,7 +1558,7 @@ def test_run_export_tags_the_file_it_makes(monkeypatch):
 		return made[-1]
 
 	monkeypatch.setattr(frappe, "get_doc", get_doc, raising=False)
-	matching_excel.run_export("t9", "nik@example.com")
+	matching_excel.run_export("t9", "noah@example.com")
 	assert made[0].attached_to_field == matching_excel.FILE_TAG
 	assert made[0].folder == matching_excel.FILE_FOLDER
 

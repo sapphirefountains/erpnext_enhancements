@@ -102,7 +102,7 @@ function counted(item, wh, qty, snapshot, extra) {
 }
 
 const BOOT = {
-	user: "parker@example.com",
+	user: "piper@example.com",
 	today: "2026-10-20",
 	supervisor: false,
 	can_post: true,
@@ -133,8 +133,8 @@ function sheet_payload(rows, extra) {
 				name: "INV-CNT-2026-00007",
 				title: "Shelf A1-1",
 				status: "Open",
-				counted_by: "parker@example.com",
-				counted_by_name: "Parker Bailey",
+				counted_by: "piper@example.com",
+				counted_by_name: "Piper Barlow",
 				mine: true,
 				blind: false,
 				scoped: true,

@@ -48,9 +48,9 @@ from erpnext_enhancements.knowledge_base import workflow as W
 
 README = APP / "knowledge_base" / "README.md"
 
-AUTHOR = "parker@example.com"
-APPROVER = "james@example.com"
-OTHER = "lisa@example.com"
+AUTHOR = "piper@example.com"
+APPROVER = "jared@example.com"
+OTHER = "lena@example.com"
 MODIFIED = datetime.datetime(2026, 9, 28, 9, 30, 0, 250000)
 BODY = '<div class="ql-editor read-mode"><p>Scan the packing slip.</p></div>'
 
@@ -585,7 +585,7 @@ class TestReviewersFor(unittest.TestCase):
 			"contrib@example.com",
 			"ai@example.com",
 			APPROVER,
-			" james@example.com ",
+			" jared@example.com ",
 			"Guest",
 			OTHER,
 		]

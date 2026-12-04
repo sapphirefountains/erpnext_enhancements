@@ -1,7 +1,7 @@
 # Portals
 
 Accounts for Sapphire's customers and suppliers on `erp.sapphirefountains.com`, so they can see
-their own records. The plan, and Nik's picks of 2026-12-01, are in
+their own records. The plan, and the operations manager's picks of 2026-12-01, are in
 [`docs/portals/plan.md`](../../docs/portals/plan.md). The ERPNext tracker is TASK-2026-03337.
 
 **Step C1 (v1.869.0) is the customer account. Step S1 is the supplier's quote requests:** a

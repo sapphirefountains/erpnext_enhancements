@@ -2,7 +2,7 @@
  * The Estimate lines editor (public/js/estimating/editor.js), after the v2 "Estimate2" mockup.
  * Desk's own colour variables, so it follows light and dark mode. Below 720px of the editor's own
  * width (a container query, not the window) the line grid turns into labelled cards and the action bar
- * sticks to the bottom: every screen fully usable on a phone (Nik, 2026-11-06).
+ * sticks to the bottom: every screen fully usable on a phone (the operations manager, 2026-11-06).
  */
 .sf-est {
 	/* The sentinel the form scripts read after frappe.require: frappe resolves a stylesheet that failed to

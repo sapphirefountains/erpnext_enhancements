@@ -84,7 +84,7 @@ out.parse = {
 	ext: d.parse_value("(801) 555-0100 x123"),
 	display_back: d.parse_value("(801) 555-0100 x123"),
 	not_ok: d.parse_value("555-0100"),
-	letters: d.parse_value("call Brian"),
+	letters: d.parse_value("call Blake"),
 	cleared: d.parse_value(""),
 	blank: d.parse_value("   "),
 	nil: d.parse_value(null),
@@ -310,7 +310,7 @@ class TestDeskDisplayUnderNode(unittest.TestCase):
         self.assertEqual(p["ext"], "+18015550100,123")
         self.assertEqual(p["display_back"], "+18015550100,123")
         self.assertEqual(p["not_ok"], "555-0100", "a value that cannot be normalized is kept as typed")
-        self.assertEqual(p["letters"], "call Brian")
+        self.assertEqual(p["letters"], "call Blake")
         self.assertEqual(p["cleared"], "", "clearing the field clears it")
         self.assertEqual(p["blank"], "")
         self.assertIsNone(p["nil"])

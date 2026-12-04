@@ -70,8 +70,8 @@ class RateLimitExceededError(ValidationError):
 
 class State:
 	def __init__(self):
-		self.user = "nik@example.com"
-		self.system_users = {"nik@example.com", "Administrator"}
+		self.user = "noah@example.com"
+		self.system_users = {"noah@example.com", "Administrator"}
 		self.counters = {}
 		self.docs = []
 		self.files = []
@@ -269,7 +269,7 @@ class TestOneWayIn(Base):
 		(doc,) = STATE.docs
 		self.assertEqual(out["name"], doc.name)
 		self.assertEqual(doc.source, "Feedback form")
-		self.assertEqual(doc.requested_by, "nik@example.com")
+		self.assertEqual(doc.requested_by, "noah@example.com")
 		self.assertEqual(doc.status, "Submitted")
 		self.assertTrue(doc.context_release)
 		self.assertIsNone(doc.source_doctype)
@@ -297,7 +297,7 @@ class TestOneWayIn(Base):
 		for key in ("source", "source_doctype", "source_ref", "context_release", "requested_by", "status"):
 			self.assertIn(key, out["rejected"])
 		self.assertEqual(doc.source, "Feedback form")
-		self.assertEqual(doc.requested_by, "nik@example.com")
+		self.assertEqual(doc.requested_by, "noah@example.com")
 		self.assertEqual(doc.status, "Submitted")
 		self.assertNotEqual(doc.context_release, "9.9.9")
 
@@ -525,7 +525,7 @@ class TestDraftDescriptionAccess(Base):
 
 	def test_a_system_user_gets_a_draft(self):
 		self.assertEqual(self._draft(), {"description": "A fuller description."})
-		self.assertEqual(self.calls, ["nik@example.com"])
+		self.assertEqual(self.calls, ["noah@example.com"])
 
 	def test_a_website_user_is_refused_before_the_model_is_asked(self):
 		STATE.user = "customer@example.com"
@@ -555,7 +555,7 @@ class TestDraftDescriptionAccess(Base):
 
 	def test_the_draft_counter_is_not_the_filing_counter(self):
 		self._draft()
-		self.assertEqual(list(STATE.counters), ["site1|ee_feedback_draft:nik@example.com"])
+		self.assertEqual(list(STATE.counters), ["site1|ee_feedback_draft:noah@example.com"])
 
 
 if __name__ == "__main__":

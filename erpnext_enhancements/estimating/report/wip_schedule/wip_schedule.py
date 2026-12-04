@@ -10,7 +10,7 @@ low cost to date is never read as "nothing spent".
 
 The data is :func:`erpnext_enhancements.estimating.wip_schedule.build_rows` and the arithmetic is
 :mod:`erpnext_enhancements.estimating.wip_math`. It shows earned revenue and projected margin, so it
-admits only the revenue roles (``kpi_dashboards.money.REVENUE_ROLES``, Nik 2026-11-19 and 11-27):
+admits only the revenue roles (``kpi_dashboards.money.REVENUE_ROLES``, the operations manager 2026-11-19 and 11-27):
 **Accounts Manager and System Manager**. Both read the Schedule of Values and the Pay Application,
 and both may report on the reference doctype, Estimated Cost at Completion. Finance Team, Executive
 Team and Estimator keep the EAC itself but do not get this report. Anyone else who reaches it (a

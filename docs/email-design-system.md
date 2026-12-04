@@ -69,7 +69,7 @@ inline SVG**, so email uses a hosted `<img>`.
 
 ## Layout
 
-Since **v1.494.0** the chrome is the *Pillar Stripe* concept from the design canvas Nik
+Since **v1.494.0** the chrome is the *Pillar Stripe* concept from the design canvas the operations manager
 picked on 2026-09-21, built from the Sapphire Fountains design system's own tokens. Top
 to bottom: a stripe in the pillar's left-to-right gradient; the wordmark on white with
 the pillar's name beside it; an eyebrow in the pillar's closing stop over a bold title in
@@ -146,7 +146,7 @@ included (verified against premailer 3.10). So the old stacks never got the bran
 Headings fell to Arial Narrow bold, a condensed face that read squashed. Body copy fell
 to Helvetica or Arial, because Lato is almost never installed. frappe's own stylesheet
 meanwhile put its system stack on every `<td>`, so a single message mixed three faces.
-Nik's call on 2026-09-24 was to stop chasing a similar font and use better-designed faces
+The operations manager's call on 2026-09-24 was to stop chasing a similar font and use better-designed faces
 that do not look squished. The platform UI faces are drawn for reading on screen at
 exactly these sizes, and they are already installed on the reader's device.
 

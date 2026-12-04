@@ -420,7 +420,7 @@ function loadPage() {
 	const frappe = {
 		pages: { "project-planner": {} },
 		boot: { sysdefaults: { first_day_of_the_week: "Sunday" } },
-		session: { user: "nik@example.com" },
+		session: { user: "noah@example.com" },
 		datetime: { get_today: () => "2026-10-21", str_to_user: (d) => d },
 		route: ["project-planner", "gantt", "PRJ-1"],
 		get_route: () => frappe.route,
@@ -492,8 +492,8 @@ function answer() {
 		unscheduled: [card("U1", { subject: "Pull wire", gantt_parent: "G400", depends_on: ["T2"] })],
 		resources: [{ name: "RES-1", label: "Kyle Jones", group: "Field" }],
 		projects: [
-			{ name: "PRJ-1", title: "Riverwalk", pm: "Clegg", schedule: { status: "Draft", published_on: null, baseline_set_on: null } },
-			{ name: "PRJ-2", title: '<script>alert("x")</script>', pm: "Nik", schedule: { status: "Published" } },
+			{ name: "PRJ-1", title: "Riverwalk", pm: "Cody", schedule: { status: "Draft", published_on: null, baseline_set_on: null } },
+			{ name: "PRJ-2", title: '<script>alert("x")</script>', pm: "Noah", schedule: { status: "Published" } },
 		],
 		drafts: { projects: { "PRJ-1": { count: 2, shared: 1 } } },
 		gantt: {
@@ -606,7 +606,7 @@ test("The address: /gantt/<project> is the Gantt's, and the tab opens the projec
 	tab.project = "PRJ-3";
 	tab.go("gantt", "2026-10-21");
 	check("the Project filter wins, and rides along", ctx.routes.slice(-1)[0], ["project-planner", "gantt", "PRJ-3", { project: "PRJ-3" }]);
-	check("remembered per signed-in user", ctx.store["ee_project_planner_gantt:nik@example.com"], "PRJ-9");
+	check("remembered per signed-in user", ctx.store["ee_project_planner_gantt:noah@example.com"], "PRJ-9");
 	// On the Gantt, the Today button scrolls the chart rather than routing anywhere.
 	ctx.frappe.route = ["project-planner", "gantt", "PRJ-1"];
 	ctx.routes.length = 0;

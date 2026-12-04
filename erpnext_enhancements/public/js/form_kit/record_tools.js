@@ -4,7 +4,7 @@
  * no frappe at import time), run under node by tests/test_guided_record_tools.py. The tools that
  * draw them are ./ui/record_tools.js.
  *
- * Nik, 2026-10-14: "We shouldn't have lost any fidelity or information on any of the UI/UX changes."
+ * The operations manager, 2026-10-14: "We shouldn't have lost any fidelity or information on any of the UI/UX changes."
  * Everything here is decided by the record's meta, its permissions and its values, never by its
  * DocType's name, except RECORD_TOOLS below: the Create menu and the email field are genuinely per
  * DocType (they are what that DocType's own form script adds), so a DocType lists them there.

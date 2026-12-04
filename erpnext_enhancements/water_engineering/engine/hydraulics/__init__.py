@@ -15,7 +15,7 @@ Two layers, one rule each:
 
 Darcy-Weisbach with Darby 3-K fittings governs; the DOC-0049 Hazen-Williams figure
 stays in ``engine/tdh.py`` and is shown beside it as the workbook cross-check
-(:func:`.segment.segment_loss`), per Nikolas's decision of 2026-11-01.
+(:func:`.segment.segment_loss`), per the operations manager's decision of 2026-11-01.
 """
 
 from .basin_checks import basin_checks, basin_checks_si, has_check_valve, plan_area_sf

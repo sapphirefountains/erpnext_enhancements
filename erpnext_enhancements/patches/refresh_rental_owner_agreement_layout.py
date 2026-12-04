@@ -1,6 +1,6 @@
 """Give the live Rental Agreement and Owner Contract the maintenance agreement's treatment.
 
-Nik, 2026-10-13, after the Maintenance Services Agreement was reworked: "do the rental and
+The operations manager, 2026-10-13, after the Maintenance Services Agreement was reworked: "do the rental and
 owner agreements the same way." So both templates now carry:
 
 * **the Word copy's layout** (as v1.611.1 gave the maintenance agreement): every numbered

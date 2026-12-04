@@ -3,7 +3,7 @@
 
 """A price is required when a stock item is received (v1.809.0). No Frappe, no I/O.
 
-Nik's decision of 2026-11-12. Stock comes in at the price on its receipt line, so a $0 line puts
+The operations manager's decision of 2026-11-12. Stock comes in at the price on its receipt line, so a $0 line puts
 the part on the shelf valued at nothing, and every job it is later issued to is charged nothing
 for it. 373 of the 543 Purchase Order lines dated in the 180 days before the decision had a rate
 of 0. Until now that only cost a warning on the order (``po_price_check``, v1.532.0) and ERPNext's
@@ -77,7 +77,7 @@ that for a person who may price the order.
 the order, and the person must not be the one who raised the Material Request it fills: *Update
 Items* re-runs this app's separation-of-duties gate, which refuses them (:data:`BLOCKS`).
 Marking a line free is held to the same people, and needs a reason
-(:data:`NO_CHARGE_NEEDS_ORDER_WRITE`, :data:`NO_CHARGE_NEEDS_REASON`). **Nik decided both on
+(:data:`NO_CHARGE_NEEDS_ORDER_WRITE`, :data:`NO_CHARGE_NEEDS_REASON`). **The operations manager decided both on
 2026-11-12**: only someone who can edit the purchase order may receive a stock line at no charge,
 and with a reason. Each is one constant. Without them, "no charge" would be one tap past the
 refusal for anyone who can receive, and stock would come in at $0 with only a Comment to show.
@@ -104,7 +104,7 @@ MAX_UNIT_PRICE = 100000.0
 FREE_FIELD = "allow_zero_valuation_rate"
 FREE_LABEL = "Allow Zero Valuation Rate"
 
-#: Decided by Nik on 2026-11-12. Only a person who may price the
+#: Decided by the operations manager on 2026-11-12. Only a person who may price the
 #: order may receive a line as "no charge", and must say why. Enforced on the server at submit,
 #: so it holds on the two receiving screens, on the Purchase Receipt form, on an intake draft and
 #: on a Material Receipt alike. Set the first to False and any receiver may mark a line free

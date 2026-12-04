@@ -5,7 +5,7 @@
 bays for it: two groups, ``Project Shelf 1`` and ``Project Shelf 2``, with four bays each
 (``PS1-Bay 1`` .. ``PS2-Bay 4``), and counted the old shelf down to zero to recount the parts into
 the bays. Nothing in the app knew the bays were the shelf: a count there named no job, the Bin
-Manager offered to make a bay an item's bin, and bay stock counted as shop stock. Parker asked for
+Manager offered to make a bay an item's bin, and bay stock counted as shop stock. The purchasing agent asked for
 the bays to carry the Project Shelf tag (ER-2026-1360793, TASK-2026-03331).
 
 **What makes a location part of the shelf now** (``inventory_enhancements/project_shelf.py``,

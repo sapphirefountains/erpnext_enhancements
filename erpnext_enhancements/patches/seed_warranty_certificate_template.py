@@ -1,6 +1,6 @@
 """Add the one-year Certificate of Warranty to the Contract Templates (v1.808.0).
 
-Nikolas, 2026-11-12: "I need this added to the Contract Builder". The certificate is a ninth
+The operations manager, 2026-11-12: "I need this added to the Contract Builder". The certificate is a ninth
 entry in ``seed_contract_templates.TEMPLATES``, but that patch has already run on every
 existing site and a patch never runs twice, so this one inserts the single new record
 (``Contract Template`` ``warranty``) from ``templates/contracts/certificate_of_warranty.html``.

@@ -1,6 +1,6 @@
 /*
  * The record tools (v1.686.0): the Desk form's sidebar, timeline, dashboard and toolbar, for a saved
- * record on the guided page and in the board's side panel. Nik, 2026-10-14: "We shouldn't have lost
+ * record on the guided page and in the board's side panel. The operations manager, 2026-10-14: "We shouldn't have lost
  * any fidelity or information on any of the UI/UX changes."
  *
  * The editor both shells run (./editor.js) makes one RecordTools and mounts it with the comments

@@ -31,7 +31,7 @@ REQUIRE_ROOT=${REQUIRE_ROOT:-1}
 UNIT_PATH=${UNIT_PATH:-$(sed -n 's/^Environment=PATH=//p' "$UNITS_SRC/frappe-bench-frappe-web.service")}
 
 MARKER="# erpnext_enhancements: production process units"
-# pyarrow's allocator under honcho (frappe-bench.service's header says why): the drop-in Nik wrote
+# pyarrow's allocator under honcho (frappe-bench.service's header says why): the drop-in the operations manager wrote
 # by hand on 2026-12-01, and startup_script.sh writes on a VM still on honcho. The units carry the
 # same setting themselves, so an install needs it gone (dropin_check) and a rollback puts it back.
 ARROW_DROPIN="$SYSTEMD_DIR/frappe-bench.service.d/arrow-memory-pool.conf"

@@ -1,7 +1,7 @@
 /**
  * The guided page is where a guided DocType's records open (form kit P5.2, ERPNext TASK-2026-02742).
  *
- * Nik, 2026-10-13: "I want these guided setups to be the default for new and existing documents
+ * The operations manager, 2026-10-13: "I want these guided setups to be the default for new and existing documents
  * of the DocTypes we are making guided setups for." Those DocTypes are frappe.boot.sf_guided
  * (form_kit.config.CONFIGS; Opportunity today), for people who may open the guided page.
  *
@@ -30,12 +30,12 @@
  * Customer maps the party, a contact, an address and the value streams) opens there, with them.
  *
  * BACK AND FORWARD. The form and the guided page of one record are two screens, and switching
- * between them twice must not leave two copies of one in history (Nik's rule, 2026-09-24: never
+ * between them twice must not leave two copies of one in history (the operations manager's rule, 2026-09-24: never
  * break Back/Forward). Each switch tags the entry it pushes (history.state.sf_toggle); switching
  * back from a tagged entry steps back instead of pushing.
  *
  * NOT EVERY FLOW IS THE DEFAULT (form kit P8.1). A DocType whose sf_guided entry has `default: 0`
- * (its config's open_by_default False: Item, until Nik has reviewed its flow) keeps the form as
+ * (its config's open_by_default False: Item, until the operations manager has reviewed its flow) keeps the form as
  * where its records open; nothing here redirects it. Its flow is reached on purpose: the form's
  * Guided button (has_flow), the guided page's start screen and /desk/guided-entry/Item/new.
  *

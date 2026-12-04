@@ -3,7 +3,7 @@
 
 """Invite a customer's or supplier's contact to the portal (portals steps C1 and S1).
 
-A staff member presses **Invite to customer portal** on a Contact (Nik's pick 2026-12-01), or
+A staff member presses **Invite to customer portal** on a Contact (the operations manager's pick 2026-12-01), or
 **Invite to supplier portal** on one linked to a Supplier (portals S1), or **Invite to portal** on one
 linked to both. That makes (or reuses) the person's portal account and gives it access through this
 Contact, with Portal Access Grants (``portals.access.grant_portal_access``: a Website User holding only
@@ -102,10 +102,10 @@ def second_door_open():
 			)
 		if frappe.db.table_exists("Payment Gateway Account") and frappe.db.count("Payment Gateway Account"):
 			return _(
-				"A Payment Gateway Account exists, which opens ERPNext's own portal payment requests. Ask Nik before inviting."
+				"A Payment Gateway Account exists, which opens ERPNext's own portal payment requests. Ask the operations manager before inviting."
 			)
 	except Exception:
-		return _("The portal's safety check could not run. Try again, or ask Nik.")
+		return _("The portal's safety check could not run. Try again, or ask the operations manager.")
 	return ""
 
 
