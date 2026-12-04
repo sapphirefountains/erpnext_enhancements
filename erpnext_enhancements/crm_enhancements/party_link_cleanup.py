@@ -13,7 +13,7 @@ decide (e.g. the duplicate Jaxon Kier contact,
 the draft quotation SAL-QTN-2026-01918 that names Nathan Brooks as Layton's contact, and the
 job-site links in :data:`FOR_THE_OFFICE`). It also cleared the operations manager's own staff contact of
 the test and placeholder records it was linked to, at his request; prod has none of those links
-left, so that entry is gone (v1.876.6).
+left, so that entry is gone (v1.876.8).
 
 **This only removes links, and only the ones listed, and only the rows the review saw.** It never
 adds a link, never touches a link that is not on the list, and leaves every record's link to its
@@ -201,7 +201,7 @@ WRONG_LINKS = (
 	# PRJ-00739, ERPNext Accounting Migration (customer Sapphire Fountains, the company itself).
 	# Removed on the operations manager's decision (2026-10-06): the company's outside CPA is not a person of its
 	# own Customer record. That entry named the CPA's own Contact; the run on prod removed the link
-	# (row 9fd7lf0nn0 no longer exists), and the entry was dropped in v1.876.6 because this
+	# (row 9fd7lf0nn0 no longer exists), and the entry was dropped in v1.876.8 because this
 	# repository is public. A re-run has nothing left to do for it.
 	# Addresses: PRJ-00219's stakeholder suppliers, PRJ-00695's stakeholders.
 	{
@@ -231,7 +231,7 @@ WRONG_LINKS = (
 	# A staff member's OWN contact (decided 2026-10-06). The operations manager's Contact carried a
 	# renamed telephony placeholder Customer and a Fountain Move test Lead and Opportunity. The run
 	# on prod removed all three links (rows d28pqqvmn4, qpd7gmgdm3 and qpm99mhed1 no longer exist),
-	# and the entry was dropped in v1.876.6 because this repository is public. `staff_user` entries
+	# and the entry was dropped in v1.876.8 because this repository is public. `staff_user` entries
 	# still work the same way for any later one.
 )
 

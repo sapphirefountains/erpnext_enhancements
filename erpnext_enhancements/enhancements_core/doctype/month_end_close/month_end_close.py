@@ -21,7 +21,7 @@ from frappe.model.document import Document
 from frappe.utils import formatdate, now_datetime
 
 # Default close checklist, from the Finance — Month-End Close process map. Responsible
-# names the role, not the person (v1.876.6), so a staff change never leaves it stale.
+# names the role, not the person (v1.876.8), so a staff change never leaves it stale.
 DEFAULT_TASKS = [
 	("Reconcile all bank accounts", "Finance & Accounting Manager"),
 	("Reconcile credit card accounts", "Finance & Accounting Manager"),

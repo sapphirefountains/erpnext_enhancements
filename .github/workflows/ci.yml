@@ -4320,7 +4320,7 @@ jobs:
       # broken this way from the day it was written until v1.159.10.
       - name: www controller filenames must be importable
         run: python scripts/check_www_controllers.py
-      # This repository is public, and v1.876.6 took the staff's names out of it, writing
+      # This repository is public, and v1.876.8 took the staff's names out of it, writing
       # roles instead. The list is in scripts/staff_name_guard.json as salted SHA-256
       # digests, never as text: the script hashes every word and word pair of every tracked
       # file and fails on a listed one. When it fires, write the role, or a fictional name

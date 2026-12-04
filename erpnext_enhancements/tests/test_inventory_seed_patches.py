@@ -135,7 +135,7 @@ class DigestRecipientSeedTest(unittest.TestCase):
 		)
 
 	def test_the_public_repo_carries_no_address(self):
-		"""The real address ran on prod in v1.532.0 and was removed in v1.876.6 (public repo)."""
+		"""The real address ran on prod in v1.532.0 and was removed in v1.876.8 (public repo)."""
 		self.assertEqual(recipient.RECIPIENT, "")
 		STATE["singles_rows"] = ["camera_enabled", "default_warehouse"]
 		self.assertFalse(recipient.seed())

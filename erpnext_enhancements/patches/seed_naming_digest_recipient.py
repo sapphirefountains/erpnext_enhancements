@@ -27,7 +27,7 @@ import frappe
 SETTINGS_DOCTYPE = "Inventory Scanner Settings"
 FIELD = "naming_digest_recipients"
 # The Purchasing Agent's address was written on prod on 2026-09-24 (TEST is a copy of prod's
-# database). It was removed in v1.876.6 because this repository is public. Empty, the patch
+# database). It was removed in v1.876.8 because this repository is public. Empty, the patch
 # writes nothing; a fresh site's never-saved Single was skipped anyway.
 RECIPIENT = ""
 

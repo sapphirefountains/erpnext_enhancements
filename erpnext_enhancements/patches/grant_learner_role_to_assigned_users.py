@@ -47,7 +47,7 @@ import frappe
 # name down.
 #
 # The one address ran here on prod on 2026-09-13 (TEST is a copy of prod's database) and was
-# removed in v1.876.6, because this repository is public. Empty, the loop below grants nothing,
+# removed in v1.876.8, because this repository is public. Empty, the loop below grants nothing,
 # which is what a fresh site (no such user) got anyway.
 NAMED_GRANTS = ()
 

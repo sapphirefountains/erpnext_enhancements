@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.876.6] - 2026-12-04
+## [1.876.8] - 2026-12-04
 
 ### Changed
 - **Staff names are out of the public files, replaced by roles.** This repository is public, and
