@@ -7,6 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.876.3] - 2026-12-04
+
+### Changed
+- **A new Payment Entry opens with no type, and the form won't save until one is picked.** The
+  owner's decision (2026-12-04), following 1.876.1's finding: until now every new entry opened as
+  Receive, so a supplier payment recorded after January 1 by someone who didn't change the type
+  would have been a receipt. The user now picks Receive, Pay or Internal Transfer. While the type
+  is blank, only Payment Type and Payment Method show. Picking Pay sets the party type to Supplier,
+  and picking the supplier fills the payable account, as before.
+  - **How.** One Property Setter, `Payment Entry-payment_type-options`, gives the field a blank
+    first option (`\nReceive\nPay\nInternal Transfer`). `reqd` stays on, so a blank type is refused
+    on save.
+  - **Why a setter is needed.** frappe gives a Select field with no `default` its first option, in
+    `get_static_default_value` (`frappe/model/create_new.py`) and in the matching branch of
+    `create_new.js`, and ERPNext lists Receive first. That reaches the Desk form, an API insert
+    (`Document._set_defaults`) and Data Import (`frappe.new_doc`). With a blank first line, that
+    rule gives the blank.
+  - **Paths that create an entry in code still set the type**, checked against ERPNext 16.61 and
+    this app:
+    - ERPNext's `get_payment_entry` (Create > Payment on an invoice or order, and this app's
+      Supplier Return refund);
+    - the Bank Reconciliation Tool's create-payment and internal-transfer paths;
+    - the banking screen's record-payment dialog;
+    - this app's QuickBooks mapping, Stripe reconciliation and remittance intake.
+  - **What now asks for a type:**
+    - the Desk form;
+    - the Customer form's Create > Payment Entry, whose ERPNext mapping fills the customer but not
+      the type;
+    - a Data Import without a Payment Type column, and an API insert that leaves the type out. Both
+      are refused by ERPNext's `validate_payment_type`.
+  - **Checked before building**, on TEST, with the blank option applied in the browser page only:
+    - neither ERPNext's Payment Entry script nor this app's two Payment Entry scripts threw;
+    - Save was refused before any request, with Payment Type first in the list;
+    - picking Pay, Receive or Internal Transfer each worked.
+  - **Edge case.** Picking Payment Method before the type puts the method's account in both account
+    fields for a moment. Picking the customer then corrects Account Paid From.
+  - The finance-forms README in `accounting_intake/` has the full account.
+
+### Added
+- **`test_finance_form_trims` guards it.** `payment_type_problems` fails the build in any of these
+  cases:
+  - the blank first option goes;
+  - the options after it stop matching ERPNext's;
+  - a default or a hide comes back;
+  - `reqd` is switched off;
+  - ERPNext stops requiring the field.
+
+  Canaries cover each case. The ERPNext 16.61.0 snapshot gained each Select field's
+  `select_options`; nothing else in it changed.
+
 ## [1.876.2] - 2026-12-03
 
 ### Fixed
