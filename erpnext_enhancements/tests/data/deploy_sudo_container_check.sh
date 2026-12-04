@@ -179,12 +179,15 @@ check "that record is root's alone" test "$(stat -c '%U %a' /var/lib/sapphire-de
 check "the sudoers file is root:root 0440" test "$(stat -c '%U:%G %a' /etc/sudoers.d/zz-sapphire-deploy)" = "root:root 440"
 check "bench-run is root:root 0755" test "$(stat -c '%U:%G %a' /usr/local/lib/sapphire-deploy/bench-run)" = "root:root 755"
 check "no staged or saved copies are left in /etc/sudoers.d" test -z "$(find /etc/sudoers.d -mindepth 1 -maxdepth 1 -name '.*')"
-says "version 1, the same as" "--check reports the installed bench-run's version" bash "$INST/install_deploy_sudo.sh" --check --admin noah
+says "version 2, the same as" "--check reports the installed bench-run's version" bash "$INST/install_deploy_sudo.sh" --check --admin noah
 
 # --- What sudo says each account may run --------------------------------------------------
 W=/usr/local/lib/sapphire-deploy/bench-run
+# A full commit, as a prod build passes it to bench-run 2 (v1.878.0).
+C40=0123456789abcdef0123456789abcdef01234567
 allowed deploy root /usr/bin/systemctl restart frappe-bench
 allowed deploy frappe "$W" deploy
+allowed deploy frappe "$W" deploy "$C40"
 allowed deploy frappe "$W" upstream v16.61.0 v16.61.1
 allowed deploy frappe "$W" state
 allowed deploy frappe "$W" record
@@ -197,12 +200,13 @@ refused deploy root /usr/bin/systemctl stop frappe-bench
 refused deploy root /usr/bin/systemctl restart frappe-bench --no-block
 refused deploy root /usr/bin/systemctl edit frappe-bench
 refused deploy root "$W" deploy
+refused deploy root "$W" deploy "$C40"
 refused deploy root sudoedit /etc/hosts
 refused deploy frappe /bin/bash
 refused deploy frappe /usr/bin/bash -c id
 refused deploy frappe /usr/bin/git status
 refused deploy frappe "$W"
-refused deploy frappe "$W" deploy now
+refused deploy frappe "$W" deploynow
 refused deploy frappe "$W" clear-mark
 refused deploy noah /bin/bash
 # frappe is in sudo ((ALL : ALL) ALL, with a password) as well as google-sudoers: !ALL covers both.
@@ -227,10 +231,10 @@ expect 0 "noah: sudo -n still reaches root" as noah "test \"\$(sudo -n id -u)\" 
 out=$(as deploy "sudo -n systemctl restart frappe-bench" 2>&1)
 check "deploy: the restart runs as root ($out)" test "$out" = "systemctl restart frappe-bench as root"
 
-STATE_LINE="stub user=frappe pwd=$BENCH args=[state] home=/home/frappe path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/frappe/.local/bin allow_downgrade=[] bench_dir=[] git_dir=[] bench_run=[1] lock=free"
+STATE_LINE="stub user=frappe pwd=$BENCH args=[state] home=/home/frappe path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/frappe/.local/bin allow_downgrade=[] bench_dir=[] git_dir=[] bench_run=[2] lock=free"
 out=$(as deploy "cd /tmp && ALLOW_DOWNGRADE=1 BENCH_DIR=/tmp GIT_DIR=/tmp PATH=/tmp/evil:\$PATH sudo -n -u frappe $W state" 2>&1)
 check "bench-run state runs bench_update.sh state as frappe, in the bench, in bench-run's own environment" holds "$out" "$STATE_LINE"
-check "bench-run says its version" holds "$out" "bench-run 1: state"
+check "bench-run says its version" holds "$out" "bench-run 2: state"
 # Even when sudo is told to keep the caller's variables, bench-run drops them.
 printf 'Defaults:deploy env_keep += "ALLOW_DOWNGRADE BENCH_DIR GIT_DIR"\n' >/etc/sudoers.d/aa-keep
 chmod 0440 /etc/sudoers.d/aa-keep
@@ -239,13 +243,13 @@ check "bench-run drops variables sudo was told to keep" holds "$out" "$STATE_LIN
 rm -f /etc/sudoers.d/aa-keep
 out=$(as deploy "sudo -n -u frappe $W upstream v16.61.0 v16.61.1" 2>&1)
 check "bench-run upstream passes two release tags" holds "$out" "args=[upstream v16.61.0 v16.61.1]"
-for args in "upstream v16.61.0" "upstream v16.61.0 v16.61.1 v16.61.2" "upstream v16.61.0 'v16.61.1;id'" "upstream v16.61.0 \$'v16.61.1\\nid'" "upstream version-16 v16.61.1" "upstream 'v16.61.0 v16.61.1'" "health 2026-12-01" "health 2026-12-01T02:45:00 'x;id'" "health 2026-12-01T02:45:00 2026-12-01T02:45:00 x"; do
+for args in "upstream v16.61.0" "upstream v16.61.0 v16.61.1 v16.61.2" "upstream v16.61.0 'v16.61.1;id'" "upstream v16.61.0 \$'v16.61.1\\nid'" "upstream version-16 v16.61.1" "upstream 'v16.61.0 v16.61.1'" "health 2026-12-01" "health 2026-12-01T02:45:00 'x;id'" "health 2026-12-01T02:45:00 2026-12-01T02:45:00 x" "deploy now" "deploy ${C40:1}" "deploy ${C40}0" "deploy ${C40^^}" "deploy $C40 $C40" "deploy '$C40;id'" "deploy \$'$C40\\nid'" "deploy ''"; do
 	out=$(as deploy "sudo -n -u frappe $W $args" 2>&1)
 	status=$?
 	if [ "$status" -ne 0 ] && [[ $out != *stub* ]]; then ok "refused by bench-run: $args"; else bad "refused by bench-run: $args (exit $status): $out"; fi
 done
 # Past sudo (as root, the way only a person could), bench-run refuses the same shapes itself.
-for args in "upstream v16.61.0 'v16.61.1;id'" "upstream 'v16.61.0 v16.61.1'" "health 'x;id'" "clear-mark"; do
+for args in "upstream v16.61.0 'v16.61.1;id'" "upstream 'v16.61.0 v16.61.1'" "health 'x;id'" "clear-mark" "deploy now" "deploy '$C40 '"; do
 	out=$(su -s /bin/bash frappe -c "$W $args" 2>&1)
 	status=$?
 	if [ "$status" -eq 2 ] && [[ $out != *stub* ]]; then ok "bench-run itself refuses: $args"; else bad "bench-run itself refuses: $args (exit $status): $out"; fi
@@ -268,6 +272,30 @@ exec 6>>"$BENCH/.deploy.lock"
 check "the bench's lock is free once bench-run deploy has ended" flock -n 6
 exec 6>&-
 check "the fetched script belongs to frappe" test "$(stat -c %U "$APPDIR/infra/bench_update.sh")" = frappe
+
+# deploy <commit> (bench-run 2): exactly that commit, and only while the fetched main is that commit.
+# A third commit upstream, and the checkout back at the first, as a VM two deploys behind would be.
+as frappe "cd $APPDIR && git fetch -q upstream main && git reset -q --hard FETCH_HEAD && sed -i 's/^# The fetched stand-in/# The pinned stand-in/' infra/bench_update.sh && git commit -qam three && git push -q upstream main && git reset -q --hard HEAD~2"
+ONE=$(as frappe "git -C $APPDIR rev-parse HEAD")
+TIP=$(as frappe "git -C /home/frappe/upstream.git rev-parse main")
+out=$(as deploy "sudo -n -u frappe $W deploy $ONE" 2>&1)
+status=$?
+if [ "$status" -eq 3 ] && [[ $out == *"main is at $TIP, not $ONE"*"a newer commit is on main"* ]] && [[ $out != *stub* ]]; then
+	ok "bench-run deploy <commit> refuses with exit 3 when main has moved past that commit"
+else
+	bad "bench-run deploy <commit> refuses with exit 3 when main has moved past that commit (exit $status): $out"
+fi
+check "and checks nothing out" grep -q '^# A stand-in' "$APPDIR/infra/bench_update.sh"
+out=$(as deploy "sudo -n -u frappe $W deploy $TIP" 2>&1)
+status=$?
+if [ "$status" -eq 0 ] && [[ $out == *"bench-run 2: deploy"*"deploying exactly that commit"*"args=[deploy $TIP]"*"lock=held"* ]] && grep -q '^# The pinned stand-in' "$APPDIR/infra/bench_update.sh"; then
+	ok "bench-run deploy <commit> takes the script from that commit and runs its deploy <commit> under the bench's lock"
+else
+	bad "bench-run deploy <commit> runs the commit's own script with the commit, under the lock (exit $status): $out"
+fi
+exec 6>>"$BENCH/.deploy.lock"
+check "the bench's lock is free once bench-run deploy <commit> has ended" flock -n 6
+exec 6>&-
 
 # The guest agent putting deploy back into its group changes nothing.
 gpasswd -a deploy google-sudoers >/dev/null 2>&1

@@ -5,8 +5,14 @@ the prod and TEST deploys, CI, releases and the scheduled framework updates all 
 page lists everything that reads the repository, says what each one needs, and gives the owner's
 steps in order. Changing the visibility is the owner's step; nothing in this repository does it.
 
-Written for v1.879.0. It builds on the prod approval gate (v1.877.0) and lands beside bench-run 2
+Written for v1.879.0. It builds on the prod approval gate (v1.877.0) and lands after bench-run 2
 (v1.878.0); see [`../WORKFLOW.md`](../WORKFLOW.md), "Approving a prod deploy".
+
+**Two different keys are called "deploy key" in this repository.** On this page it always means
+a GitHub deploy key: an SSH key on a VM that lets that VM read this repository. The
+`DEPLOY_SSH_KEY` secret, and "a stolen deploy key" in [`deploy-sudo.md`](deploy-sudo.md), are the
+other one: the builds' key to the VMs' `deploy` account. Nothing here creates, reads or changes that
+one.
 
 ## What reads the repository, and what each one needs
 
@@ -16,7 +22,7 @@ signs in.
 
 | Reader | How it reads today | Once private | Status |
 | --- | --- | --- | --- |
-| Each VM's deploy fetch (`bench-run deploy`, or the chain in `cloudbuild-deploy.yaml`) | `git fetch upstream main` as `frappe`, over the anonymous HTTPS URL | Needs a credential on the VM | **Owner step:** a read-only deploy key per VM ([below](#install-a-deploy-key-on-a-vm)). No code changes: the fetch names the remote, and the remote's URL lives in `frappe`'s git config |
+| Each VM's deploy fetch: `bench-run deploy` (version 1, and version 2's `deploy <commit>`), or the chain in `cloudbuild-deploy.yaml` | `git fetch upstream main` as `frappe`, over the anonymous HTTPS URL | Needs a credential on the VM | **Owner step:** a read-only deploy key per VM ([below](#install-a-deploy-key-on-a-vm)). No code changes: the fetch names the remote, and the remote's URL and `core.sshCommand` live in the checkout's own git config. bench-run clears every variable it is handed but sets `HOME=/home/frappe`, so git still reads that config |
 | The prod pin's read of main's tip, in the build container | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.879.0):** a read token minted by the Cloud Build GitHub connection |
 | The prod pin's second read, on the VM under the deploy lock | the same | Needs a credential | **Handled (v1.879.0):** the same token, handed over on the ssh session's standard input |
 | The prod check after the restart (`bench-run state`) | reads the bench, not GitHub | Unchanged | Unaffected |
@@ -26,7 +32,7 @@ signs in.
 | `startup_script.sh` | never clones the app | Unchanged | Unaffected |
 | A VM built from scratch (`bench get-app`) | anonymous clone | Needs the deploy key | **Owner step**, when it happens: [below](#a-vm-built-from-scratch) |
 | TEST rebuilt from prod's snapshots | carries prod's `frappe` home, so prod's deploy key | Works, but with prod's key | **Owner step** after each rebuild: [below](#test-rebuilt-from-prods-snapshots) |
-| `deploy-sudo.md`, "Get the files" | `curl` from `raw.githubusercontent.com` | 404 | **Handled in bench-run 2's PR (v1.878.0):** a second way reads the files from the VM's own checkout, which needs the deploy key |
+| `deploy-sudo.md`, "Get the files" | `curl` from `raw.githubusercontent.com` | 404 | **Handled (v1.878.0, bench-run 2):** a second way reads the files from the VM's own checkout, which needs the deploy key |
 | CI (`ci.yml`) and Release (`release.yml`) | the job's `GITHUB_TOKEN` | Works | Unaffected. **Minutes become billed: owner step** ([below](#actions-minutes-and-billing)) |
 | Approvers checking main's tip ([`../WORKFLOW.md`](../WORKFLOW.md)) | `git ls-remote` over HTTPS | Works for members signed in to GitHub | Unaffected for members |
 | People's own clones, `gh`, agents | their own GitHub sign-in | Works for members | Unaffected for members; gone for anyone else |
@@ -42,15 +48,23 @@ Every anonymous read of this repository, with its fix. Tick each before step 4 o
 breaks on the day of the flip.
 
 - [ ] **Prod VM's fetch:** prod's deploy key is installed, its `ls-remote upstream` printed main's
-  tip, and one prod deploy fetched through it ([install](#install-a-deploy-key-on-a-vm)).
+  tip, and one prod deploy fetched through it ([install](#install-a-deploy-key-on-a-vm)). Every
+  fetch of the app on a VM goes through `frappe`'s `upstream` remote, so this one key covers all of
+  them:
+  - bench-run 2's `deploy <commit>` (`git -C apps/erpnext_enhancements fetch upstream main` inside
+    `bench-run`, under the bench's lock);
+  - bench-run 1's `deploy`, which makes the same fetch;
+  - the chain in `cloudbuild-deploy.yaml` on a VM without bench-run;
+  - `deploy-sudo.md`'s private-repository "Get the files" fetch.
 - [ ] **TEST VM's fetch:** the same on TEST, with TEST's own key, not a copy of prod's.
 - [ ] **Prod pin, both reads:** this PR (v1.879.0) is on main. Once the approval gate is on, a
   pinned prod deploy has passed (step 3).
 - [ ] **Automatic update's `main_tip`:** this PR is on main. A run whose log says "the build's
   COMMIT_SHA" never reads GitHub. One that says "main's tip, read from GitHub" has proved the
   signed-in read.
-- [ ] **`deploy-sudo.md`, "Get the files":** bench-run 2's PR (v1.878.0) is on main, so the
-  files come from the VM's checkout and not from `raw.githubusercontent.com`.
+- [ ] **`deploy-sudo.md`, "Get the files":** use its "Once it is private" block (on main since
+  v1.878.0), which reads the files from the VM's checkout, not from `raw.githubusercontent.com`.
+  It fetches with the VM's deploy key, so it needs the item above first.
 - [ ] **Cloud Build's connection:** the Google Cloud Build GitHub App's repository access includes
   `erpnext_enhancements` (step 5 says where to look; check it now too).
 - [ ] **CI and Release:** the Team plan and the Actions budget are in place (step 1).
@@ -65,7 +79,7 @@ breaks on the day of the flip.
   - `APP_REPO` in `cloudbuild-deploy.yaml` and in `upstream_auto.py` (both read signed in);
   - the `$id` in `design_review/bundle.schema.json` (a name, never fetched);
   - three test files' copies of those URLs. `test_deploy_sudo.py`'s is the runbook's public download
-    line, which bench-run 2's PR pairs with one that reads the VM's checkout.
+    line, which `deploy-sudo.md` now pairs with one that reads the VM's checkout.
 
   Anything else is a new reader. It must sign in, through one of the two ways below, before the
   flip.

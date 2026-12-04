@@ -92,6 +92,16 @@
 # This guards against approving the wrong build, not against a person: anyone who can run the
 # trigger can also blank _TARGET.
 # Runbook: infra/WORKFLOW.md, "Approving a prod deploy".
+#
+# bench-run 2 (v1.878.0) is that new bench-run, and it closes the gap on a VM that has it:
+# `bench-run deploy <commit>` fetches main under the bench's lock, exits 3 with nothing changed unless
+# the fetched main is that commit, and deploys exactly it. So a prod build passes $PIN to bench-run
+# when the VM's bench-run declares version 2 or later (its BENCH_RUN_VERSION line, which the deploy
+# user can read: the file is root's, mode 0755). The third check then stays as a backstop. A VM still
+# on version 1 gets `deploy` alone, its sudoers allowing nothing else, and keeps the gap: the build
+# log says so with a NOTE line, and the third check is what catches a commit that slipped in. A TEST
+# build has no $PIN and runs `deploy` alone on any version. The chain for a VM without bench-run
+# cannot pin either. Installing bench-run 2 is a person's step as root (infra/docs/deploy-sudo.md).
 steps:
   - name: 'google/cloud-sdk:latest'
     id: 'Deploy'
@@ -183,7 +193,11 @@ steps:
             echo 'WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && \
             if id -nG | tr ' ' '\n' | grep -qxE 'docker|lxd|disk'; then \
             echo 'WARNING: deploy is in docker, lxd or disk, which reach root without sudo (infra/docs/deploy-sudo.md)' >&2; fi && \
-            sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy; else \
+            PINNED= && \
+            if [ -n '$$PIN' ] && grep -Eqx 'readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)' /usr/local/lib/sapphire-deploy/bench-run; then \
+            PINNED='$$PIN'; elif [ -n '$$PIN' ]; then \
+            echo 'NOTE: bench-run on this VM does not declare version 2 or later, so this deploy sends it no commit: a commit merged while it waits for the bench lock would still be installed, and only the check after the restart would see it (infra/docs/deploy-sudo.md)' >&2; fi && \
+            sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy \$${PINNED:+\"\$$PINNED\"}; else \
             sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && \
             export PATH=\$$PATH:/home/frappe/.local/bin && \
             exec 9>>.deploy.lock && \
