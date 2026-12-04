@@ -18,8 +18,9 @@ command infra/cloudbuild-upstream.yaml uses. What this file adds is the choosing
      migrate (ATTENTION). Retry on that record runs `upstream` again with the same tags;
    - prod does not run this app's commit that the build checked out, main's tip (SKIPPED). Since
      v1.877.0 a merge reaches prod only once its app-deploy-prod build is approved, and the
-     pre-flight below reads main's fixtures and hooks, not prod's. Either commit unreadable is
-     ATTENTION.
+     pre-flight below reads main's fixtures and hooks, not prod's. The build's commit is its
+     $COMMIT_SHA, or main's tip read from GitHub when that is blank (main_tip); the log says which.
+     Either commit unreadable is ATTENTION.
    A gate that cannot be read counts as closed.
 2. **The pair.** The newest published v16 release of each app (from GitHub's releases, never a
    prerelease or a draft) that is at least `soak_days` old, not above a pin, and never lower than
@@ -95,6 +96,8 @@ TAG_RE = re.compile(r"^v16\.(\d+)\.(\d+)$")
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 MARKER = "UPSTREAM-AUTO-JSON "
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+#: This repository, read by main_tip and nothing else in this file.
+APP_REPO = "https://github.com/sapphirefountains/erpnext_enhancements.git"
 #: How long after another build finishes this one stays away.
 DEPLOY_GAP_MINUTES = 30
 #: The remote update's own budget: 2400 s for the update and its backup plus one 900 s lock wait,
@@ -634,6 +637,27 @@ def _check_watched(git, app, old, new, path, entries, flags, notes):
 		)
 
 
+def main_tip(runner: Runner) -> str:
+	"""The commit at the tip of this repository's main branch, read from GitHub, or "" when it cannot
+	be read. A build whose $COMMIT_SHA is blank holds prod to this instead (Orchestrator._build_commit).
+
+	It is the one place this file reads the repository, so that a read with credentials, once the
+	repository is private, replaces this function and nothing else. infra/cloudbuild-deploy.yaml reads
+	the same tip in shell, for its own pin. It reads one ref with a short timeout and keeps only a line
+	that is exactly a commit and that ref: git's warnings share the output (Runner merges stderr in)."""
+	try:
+		code, out = runner.run(["git", "ls-remote", APP_REPO, "refs/heads/main"], timeout=60, echo=False)
+	except OSError:
+		return ""
+	if code != 0:
+		return ""
+	for line in out.splitlines():
+		commit, _, ref = line.strip().partition("\t")
+		if ref == "refs/heads/main" and COMMIT_RE.match(commit.lower()):
+			return commit.lower()
+	return ""
+
+
 class Git:
 	"""A scratch repository holding two tags of one upstream app, fetched shallow and without
 	file contents until one is read."""
@@ -894,7 +918,8 @@ class Config:
 	ssh_key: str
 	dry_run: bool
 	#: The commit of this repository the build runs ($COMMIT_SHA): the fixtures and hooks.py the
-	#: pre-flight reads (customizations()). Prod must run the same commit (_prod_lags_main).
+	#: pre-flight reads (customizations()). Prod must run the same commit (_prod_lags_main). Blank,
+	#: or anything but a full commit, and main's tip is read from GitHub instead (main_tip).
 	commit: str = ""
 
 	@classmethod
@@ -1730,13 +1755,15 @@ class Orchestrator:
 		so prod can be behind main for hours, and a report about main's customizations would then not
 		be a report about prod's. That is the normal state while a deploy waits, so it is SKIPPED; a
 		commit that cannot be read on either side is ATTENTION, since nothing can then be judged."""
-		want = self.config.commit
+		want, source = self._build_commit()
+		self.say(f"this build's commit of erpnext_enhancements: {want[:7] or 'none'} ({source})")
 		have = str(state["bench"].get("app_commit") or "")
 		if not COMMIT_RE.match(want):
 			return (
 				"ATTENTION",
-				"this build names no commit of erpnext_enhancements (COMMIT is blank), so it cannot tell "
-				"whether prod runs the code its pre-flight reads",
+				"this build names no commit of erpnext_enhancements (COMMIT_SHA is blank) and the tip of "
+				"main could not be read from GitHub, so it cannot tell whether prod runs the code its "
+				"pre-flight reads",
 			)
 		if not COMMIT_RE.match(have):
 			return (
@@ -1752,6 +1779,20 @@ class Orchestrator:
 				"pre-flight reads main's fixtures and hooks, so nothing installs until prod runs main's tip",
 			)
 		return None
+
+	def _build_commit(self) -> tuple[str, str]:
+		"""(commit, where it came from): the build's $COMMIT_SHA, or, when that is blank, main's tip
+		read from GitHub. The Pub/Sub trigger that starts this build builds `main` from
+		source_to_build, and whether Cloud Build fills $COMMIT_SHA there was not known when this was
+		written; the log line _prod_lags_main writes says which path a run took. The tip can be newer
+		than the checkout only if main moved in the build's first seconds, and then prod is behind it
+		too, unless a prod deploy finished in those same seconds, so the fallback errs to SKIPPED."""
+		if COMMIT_RE.match(self.config.commit):
+			return self.config.commit, "the build's COMMIT_SHA"
+		tip = main_tip(self.runner)
+		if tip:
+			return tip, "COMMIT_SHA is blank, so main's tip, read from GitHub"
+		return "", "COMMIT_SHA is blank, and main's tip could not be read from GitHub"
 
 	@staticmethod
 	def _dirty(state: dict) -> str | None:

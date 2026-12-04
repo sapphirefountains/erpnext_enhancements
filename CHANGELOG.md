@@ -77,6 +77,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `upstream_auto.py` now ends SKIPPED, installing nothing, while prod's `app_commit` is not the
     build's `$COMMIT_SHA` (passed as `COMMIT` by `cloudbuild-upstream-auto.yaml`). If either commit
     cannot be read, it ends ATTENTION. `bench_update.sh state` reports `app_commit` for both uses.
+  - **A blank `$COMMIT_SHA` does not stop the automatic update.** `app-upstream-auto` is a Pub/Sub
+    trigger that builds `main` from `source_to_build`, and whether Cloud Build fills `$COMMIT_SHA`
+    for it is not documented. Had it been blank, the hold above would have ended ATTENTION every
+    night and nothing would ever have installed. Instead `upstream_auto.py` reads `main`'s tip from
+    GitHub (`git ls-remote`, as the deploy pin does) and holds prod to that. Only when that read fails
+    too does it end ATTENTION. Every run logs which commit it used and where it came from; the first
+    scheduled run after the schedule's apply should show which path it took. `main_tip()` is the one
+    place the script reads the repository, so the read with credentials the repository needs once it
+    is private replaces that function and nothing else.
   - **Some paths are not behind the gate, and the runbook names them.** `app-deploy-test` runs
     `main`'s deploy file at once on every merge, as `sa-terraform-provisioner`, which holds
     `roles/cloudbuild.admin`: a change there could approve its own prod build or remove the gate.
@@ -112,7 +121,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     fetch, one whose bench ends up on another commit ends with exit 4 after the restart, and a TEST
     build never asks GitHub;
   - `bench_update.sh state` reports `app_commit`; the automatic update holds (SKIPPED) while prod's
-    commit is not the build's, and stops (ATTENTION) when either cannot be read.
+    commit is not the build's, and stops (ATTENTION) when either cannot be read;
+  - a blank `$COMMIT_SHA` reads `main`'s tip and runs (or holds) on it, a named one never asks
+    GitHub, `main_tip()` keeps only a well-formed `refs/heads/main` line and gives up on a failed or
+    missing git, and `upstream_auto.py` reads the repository in that one function.
 
 ### Changed
 - `CLAUDE.md`'s note on what a merge does now says prod will wait for approval once the shared apply
