@@ -46,7 +46,7 @@ Every file has a top-of-file doc block. This README is the architecture map.
 | `communication.js` | Communication | "Suggest Reply" AI SMS button | doctype_js |
 | `contact.js` | Contact | Comments App + Triton call/SMS (the Account ↔ links sync is server-side, `contacts_ux.py`) | doctype_js |
 | `crm_note_enhancements.js` | CRM Note dialogs (global) | Patches `Dialog` to add attachments to Add/Edit Note | app_include_js |
-| `customer.js` | Customer | Comments App, Triton buttons, "Create" dropdown, reminder cadence, related-doc tables | doctype_js |
+| `customer.js` | Customer | Comments App, Triton buttons, "Create" dropdown, reminder cadence, the Projects / Opportunities lists (drawn into two HTML fields, never into the document, v1.876.5) | doctype_js |
 | `erpnext_enhancements.js` | whole desk | Awesomebar live search, map placeholder, safe auto-save/drafts, "Add to Desk", sidebar/home tweaks, Vue file manager | app_include_js |
 | `filter_help.js` | list views (global) | Injects a "?" filter-help dialog button | app_include_js |
 | `global_comments.js` | all forms (timeline) | Patches the **native** Timeline to attach files into comments | app_include_js |

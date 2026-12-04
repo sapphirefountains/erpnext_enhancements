@@ -3,7 +3,7 @@
 
 This repository is public. On 2026-12-04 the operations manager decided that staff names
 come out of it, replaced by roles ("the Finance & Accounting Manager", "a technician"), and
-v1.876.4 did that. This check keeps them out.
+v1.876.6 did that. This check keeps them out.
 
 **The names are not in this repository, not even here.** `staff_name_guard.json` holds
 salted SHA-256 digests. Every tracked text file is split into lower-case words (`[a-z]+`, so

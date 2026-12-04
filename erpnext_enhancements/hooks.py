@@ -1989,7 +1989,8 @@ doc_events = {
 		"before_validate": "erpnext_enhancements.crm_enhancements.website_cleanup.add_missing_scheme",
 		# Inherit attribution from the Lead erpnext built this Customer from
 		# (Customer.lead_name is the reliable back-link; custom_opportunities is
-		# a child table populated after insert, so it is empty at validate time).
+		# a hidden child table that nothing has filled since v1.876.5, and before
+		# that held only whatever the form happened to show at its last save).
 		"validate": [
 			# portals (v1.869.0): no new Portal Users row (see the Supplier entry).
 			"erpnext_enhancements.portals.parties.refuse_new_portal_users",

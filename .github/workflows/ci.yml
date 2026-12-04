@@ -2747,6 +2747,21 @@ jobs:
       # originals. Reads files only; no frappe stub.
       - name: Form toolbars show at most two buttons (bench-free, node)
         run: node scripts/test_form_toolbar.mjs
+      # v1.876.5: the Customer form opens clean. customer.js's onload filled the read-only
+      # Projects / Opportunities tables with add_child, which marks the form dirty, so every
+      # account with either opened "Not Saved" and ERPNext's Create > Quotation, Opportunity and
+      # Payment Entry refused it. The lists now draw into two HTML fields. Runs the real
+      # customer.js in a vm over a stub whose add_child / clear_table / set_value / dirty do what
+      # frappe 16.61's do to __unsaved, fires every handler a form opening fires, and fails if the
+      # form ends up dirty or its stored rows change (the old file fails here). Then every
+      # Customer doctype_js file hooks.py lists, joined into one function scope as frappe 16.61
+      # runs them: a dirtying onload/refresh in any of them, or a top-level name declared twice,
+      # fails. Also the lists' requests (silent), escaping, 20-row limit, failed / no-permission /
+      # new-record / not-migrated states, a fault that must leave the Create menu, a late reply
+      # after a move to another account, and the fixtures (two HTML fields shown, the two tables
+      # hidden, never deleted). Reads files only.
+      - name: Customer form opens without unsaved changes (bench-free, node)
+        run: node scripts/test_customer_related_lists.mjs
       # v1.830.0: record values in rendered HTML. The boot JSON of the kiosk, wall display,
       # itinerary and training preview goes through one script-safe encoder; the rentals page
       # escapes every record value (the real template body is rendered); the child-task tree
@@ -4305,7 +4320,7 @@ jobs:
       # broken this way from the day it was written until v1.159.10.
       - name: www controller filenames must be importable
         run: python scripts/check_www_controllers.py
-      # This repository is public, and v1.876.4 took the staff's names out of it, writing
+      # This repository is public, and v1.876.6 took the staff's names out of it, writing
       # roles instead. The list is in scripts/staff_name_guard.json as salted SHA-256
       # digests, never as text: the script hashes every word and word pair of every tracked
       # file and fails on a listed one. When it fires, write the role, or a fictional name

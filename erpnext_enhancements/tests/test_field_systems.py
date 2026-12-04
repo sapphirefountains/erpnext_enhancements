@@ -419,7 +419,7 @@ def test_payroll_seed_refuses_ambiguous_name_matches():
 
 
 def test_payroll_seed_carries_no_payroll_data_in_the_public_repo():
-	"""The 16 provider rows ran on prod on 2026-08-04 and were removed in v1.876.4: each
+	"""The 16 provider rows ran on prod on 2026-08-04 and were removed in v1.876.6: each
 	tied a named employee to a payroll number, a classification and a stipend, and this
 	repository is public. The patch must stay a no-op mapping, so nothing like them
 	comes back in a later commit. (The checks that pinned those rows to the submitted
