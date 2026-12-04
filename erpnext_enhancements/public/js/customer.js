@@ -329,6 +329,15 @@ function ee_customer_list_limit() {
     return 20;
 }
 
+// The full list, filtered to this account. Always the plain List view: a bare /desk/<doctype>
+// opens the user's last view of that DocType, and on a Kanban board the added filters show as
+// unsaved board settings ("Not Saved") that anyone allowed to edit the board could save onto it.
+function ee_customer_view_all_href(list) {
+    const slug = encodeURIComponent(list.doctype.toLowerCase().replace(/ /g, "-"));
+    const query = new URLSearchParams(list.filters).toString();
+    return `/desk/${slug}/view/list?${query}`;
+}
+
 // result: null while loading, { failed: true }, or { rows }. Every record value is escaped.
 function ee_customer_list_html(list, result) {
     const esc = frappe.utils.escape_html;
@@ -356,9 +365,7 @@ function ee_customer_list_html(list, result) {
         });
         body = `<ul class="list-unstyled mb-1">${items.join("")}</ul>`;
         if (result.rows.length > limit) {
-            const slug = encodeURIComponent(list.doctype.toLowerCase().replace(/ /g, "-"));
-            const query = new URLSearchParams(list.filters).toString();
-            body += `<a class="small" href="${esc(`/desk/${slug}?${query}`)}">${esc(__("View all"))}</a>`;
+            body += `<a class="small" href="${esc(ee_customer_view_all_href(list))}">${esc(__("View all"))}</a>`;
         }
     }
     return (
