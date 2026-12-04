@@ -326,20 +326,24 @@ that commit:
 git ls-remote https://github.com/sapphirefountains/erpnext_enhancements.git refs/heads/main
 ```
 
-A prod build deploys only while its own commit (`$COMMIT_SHA`) is still the tip of `main`; what it
-then installs is what bench-run fetches, which is `main` after a wait of up to 900s for the bench's
-lock, and the check after the restart tells you if that moved (below). An older build refuses before it touches the VM with "a newer commit is on main;
+A prod build deploys only while its own commit (`$COMMIT_SHA`) is still the tip of `main`. On a VM
+with bench-run 2 it then installs exactly that commit. On a VM still on bench-run 1 it installs what
+bench-run fetches, which is `main` after a wait of up to 900s for the bench's lock, and the check after
+the restart tells you if that moved (below). An older build refuses before it touches the VM with "a newer commit is on main;
 approve the newest waiting build instead", followed by the SHORT_SHA to approve. It refuses again on
-the VM if `main` moves while it waits for the deploy user's lock. So approving the wrong one usually
-only fails, but don't rely on that. Reject the older builds with a comment such as "superseded by
+the VM if `main` moves while it waits for the deploy user's lock, and, where the VM has bench-run 2,
+a third time inside bench-run, after its fetch, with exit 3. So approving the wrong one usually only
+fails, but don't rely on that. Reject the older builds with a comment such as "superseded by
 <short sha>". If the build you approved refuses, a newer commit merged in the meantime: check TEST at
 that commit and approve its build.
 
 **If a prod build ends "DEPLOYED THE WRONG COMMIT" (exit 4).** After the restart, a prod build reads
 back the commit the bench runs (`bench-run state`) and fails loudly when it is not the approved one.
 If it cannot read it at all, it ends "COULD NOT CHECK THE DEPLOYED COMMIT", also exit 4: read
-`tabInstalled Application` and the bench's checkout by hand. Prod then runs a commit nobody checked on TEST: most likely one that merged while the build waited
-up to 900s for the bench's lock (see below). Check TEST at the commit the message names, at once. If
+`tabInstalled Application` and the bench's checkout by hand. Prod then runs a commit nobody checked on
+TEST: most likely one that merged while the build waited up to 900s for the bench's lock, on a VM
+still on bench-run 1 (see below; bench-run 2 refuses that case with exit 3 instead). Check TEST at the
+commit the message names, at once. If
 it is good, there is nothing to undo. If it is not, merge the fix or revert and approve its build as a
 hotfix.
 
@@ -387,11 +391,19 @@ which path Cloud Build gives, and note it here.
 - **The pin guards against approving the wrong build, not against a person.** Anyone who can run the
   trigger can also blank `_TARGET`. A `gcloud builds submit` of the deploy file skips the trigger, and
   so the approval, altogether; that takes Cloud Build edit rights plus the deploy key.
-- **The pin is two checks, not the fetch.** After the VM's check, `bench-run deploy` (or the old
-  chain) can still wait up to 900s for the bench's lock before it fetches `main`, and a commit merged
-  during that wait is installed. The check after the restart catches that, but only afterwards.
-  Closing it needs bench-run to fetch a named commit, which means a new bench-run and a root install
-  ([`docs/deploy-sudo.md`](docs/deploy-sudo.md)).
+- **On a VM still on bench-run 1, the pin is two checks, not the fetch.** After the VM's check,
+  `bench-run deploy` (or the old chain) can still wait up to 900s for the bench's lock before it
+  fetches `main`, and a commit merged during that wait is installed. The check after the restart
+  catches that, but only afterwards. bench-run 2 (v1.878.0) closes it:
+  - a prod build passes its commit to a bench-run of version 2 or later (`bench-run deploy <commit>`);
+  - bench-run then fetches under the bench's lock and exits 3 with nothing changed unless the fetched
+    `main` is that commit, then deploys exactly it;
+  - the build log shows `bench-run 2: deploy` and "deploying exactly that commit". A VM still on
+    version 1 prints a `NOTE:` line instead. All of this needs `_TARGET=prod` from the shared apply:
+    before it, prod builds send no commit, like TEST.
+
+  Installing version 2 is a root step on each VM
+  ([`docs/deploy-sudo.md`](docs/deploy-sudo.md), "Installing bench-run 2").
 - **Upstream updates move frappe and erpnext only.** `app-upstream-prod` and `app-upstream-auto` do
   not wait for this approval. This app stays at the commit last deployed, and they run the VM's own
   deployed `bench_update.sh`. Their driver files are the exception above.

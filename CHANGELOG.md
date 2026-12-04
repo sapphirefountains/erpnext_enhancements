@@ -80,6 +80,117 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Ten Desk forms have our own panels and could opt into the form band.
   - Which of these come next is the owner's call, so none are changed here.
 
+## [1.878.0] - 2026-12-04
+
+### Added
+- **A prod deploy installs exactly the approved commit, once a VM has bench-run 2.** This closes
+  the gap v1.877.0 left open. That release checks twice that a prod build's commit is still the tip
+  of `main`: in the build container, and on the VM once the deploy user's lock is held. bench-run 1
+  then waits up to 900s for the bench's lock and fetches `main` itself, so a commit merged in between
+  would still be installed under the approved build's name. v1.877.0's third check, after the restart,
+  sees that only afterwards (exit 4). Now the fetch is checked too, before anything changes.
+  - **bench-run 2: `bench-run deploy [<commit>]`** (`infra/configs/deploy_sudo/bench-run`).
+    1. The commit must be the only argument and match `^[0123456789abcdef]{40}$`, spelled out so no
+       locale can widen the range. Anything else exits 2, "nothing was run", before the lock and
+       before any git command.
+    2. It takes the bench's lock and fetches `main`.
+    3. If `FETCH_HEAD` is not that commit, or cannot be read, it exits 3 with the words the VM's own
+       check uses ("a newer commit is on main; approve the newest waiting build instead"). It checks
+       nothing out.
+    4. It checks `bench_update.sh` out of that commit and runs `bench_update.sh deploy <commit>`.
+
+    With no commit it behaves as version 1 did. TEST builds send none.
+  - **`bench_update.sh deploy <commit>`** resets the code to the commit itself, not to `FETCH_HEAD`.
+    `FETCH_HEAD` is only a file, and any other `git fetch` in the checkout rewrites it. Before the
+    Redis check it checks the commit's shape again and that the commit is already in the checkout,
+    so a refusal changes nothing. It never fetches: under the bench's lock nothing of ours fetches
+    again, so the commit bench-run checked is the commit deployed.
+  - **sudoers gains `bench-run deploy *`**, beside the existing `bench-run deploy`. This is the
+    narrowest rule both sudo implementations read:
+    - forty `[0-9a-f]` classes would pin the shape in C sudo, which prod runs (1.9.13);
+    - sudo-rs, which newer Ubuntu releases ship, forbids every wildcard in arguments except one
+      final `*` (its sudoers(5)). The file already avoids sudoers regexes for that reason.
+
+    C sudo matches `deploy *` against `deploy ` and anything after, any number of words. bench-run's
+    step 1 above is the check that counts. `deploy` alone keeps its own line, because C sudo's `*`
+    does not match an empty rest.
+  - **`infra/cloudbuild-deploy.yaml` passes the commit only to a bench-run that can take it.** On a
+    prod build, the remote command reads the installed bench-run's `BENCH_RUN_VERSION` line (the file
+    is root's, mode 0755, so `deploy` can read it). It passes `$PIN` only when that is 2 or more.
+    - A VM still on version 1 gets `deploy` alone, which is all its sudoers allows. It keeps the two
+      checks of `main`, and the build log prints a `NOTE:` line saying the gap is open there.
+    - TEST's remote command sends no commit, on any version.
+    - The checks from v1.877.0 stay as they are. A stale build still refuses before the VM's bench
+      lock is taken, and the check after the restart stays as a backstop.
+    - The `NOTE:` on a version 1 VM now names the real gap: a commit merged while the deploy waits
+      for the bench lock, which only the check after the restart would see.
+  - **The installer asks sudo 21 questions, up from 18.** New: `deploy <commit>` allowed as
+    `frappe`, refused as root; `clear-mark` and `deploynow` refused. `deploy now` is no longer a
+    sudo refusal: sudo lets it through, and bench-run refuses it.
+  - **Nothing changes on a VM until the operations manager reinstalls.** The steps are the runbook's
+    new "Installing bench-run 2" section in `infra/docs/deploy-sudo.md`: fetch the three files at
+    the merge commit, check their sha256, `--check`, install, look, then prove it on the next prod
+    deploy. Do prod first, then the TEST VM. Every order is safe:
+    - this merged, a VM still on version 1: v1.877.0's behavior, plus a `NOTE:` line once the shared
+      terraform apply has set `_TARGET=prod`;
+    - version 2 installed: every prod deploy pinned once the apply has run. Before it, prod builds
+      send no commit, like TEST, so the log shows `bench-run 2: deploy` alone and no `NOTE:` line;
+    - version 2 and an older deploy file (a revert of this): `deploy` alone, which works.
+
+    The deploy file that sends a commit and the `bench_update.sh` that takes one arrive in the same
+    commit, so no order sends a commit to a script that cannot take it. Were one to, the script
+    would exit 2 (usage) before the Redis check and the backup.
+  - **The runbook's "Get the files" works once the repository is private.**
+    `raw.githubusercontent.com` answers 404 without a credential then, and the reinstall may come
+    after the change (planned for December 10 or later).
+    - The second way reads the three files out of the VM's own checkout with
+      `git cat-file blob`, run as `frappe`. Root never runs git in a checkout another account owns,
+      because that account's hooks and config would run as root.
+    - Root writes the copy into the root-only directory.
+    - If the merge commit is missing, it is fetched under the bench's lock first.
+    - Both ways end in the same sha256 check, which is what makes a copy read from a
+      `frappe`-writable checkout safe to install.
+  - Built on v1.877.0 (the approval gate), which merged first.
+  - **Before the shared terraform apply sets `_TARGET=prod`, a prod build sends no commit, like
+    TEST.** It does not wait for approval and prints no `NOTE:` line, so a VM on bench-run 2 shows
+    only `bench-run 2: deploy`. The runbook's install and proof steps (`infra/docs/deploy-sudo.md`)
+    and `infra/WORKFLOW.md` now say so, so an install done before the apply is not mistaken for a
+    failed one.
+  - The runbook's private-repo way of getting the files says where the sha256 values must come from:
+    GitHub or a trusted clone, never the VM's `frappe`-writable checkout.
+  - The `NOTE:` line says the VM's bench-run "does not declare version 2 or later" rather than "is
+    older than version 2", because a failed version check can have another cause.
+  - `scripts/staff_name_guard.json` drops its allow entry for the sudoers comment, which this change
+    replaced with a role. The whole-repository scan is clean without it.
+  - Seen while checking: Ubuntu 24.04's sudo-rs 0.2.2 `visudo` refuses the file's two existing
+    `Defaults:deploy` lines ("expected parameter"). This change did not cause that, and it accepts
+    `deploy *`. Prod runs C sudo, where the whole file parses.
+- **The sudoers file names a role, not an admin,** in its comment about whose sudo is unchanged.
+  The repository is public.
+- **Tests:**
+  - `test_pre_migrate_backup`, `DeployThroughBenchRunTests`, run for real with the real bench-run:
+    - a prod build on bench-run 2: every call in order, the reset to the commit itself;
+    - the race itself, a commit merged after the VM's check: exit 3 after the fetch, with no
+      checkout, backup or restart and both locks free. The same for an unreadable `FETCH_HEAD`;
+    - a VM still on version 1: `deploy` alone, the `NOTE:` line and a reset to `FETCH_HEAD`;
+    - a TEST build: no commit and no note;
+    - fifteen argument shapes bench-run must refuse before the lock (another run holds it in the
+      test, so a refusal that waited would time out);
+    - `bench_update.sh deploy` with a bad or absent commit, refused before the Redis check;
+    - the deploy file's version check against bench-run's own version line.
+  - `test_deploy_sudo`:
+    - the `deploy *` grant, and no `[`, `?` or regex in the `frappe` rules;
+    - every `*` is a final one;
+    - bench-run's and `bench_update.sh`'s `COMMIT_RE` are equal;
+    - bench-run's deploy block step by step, its exit-3 refusal and its order;
+    - the installer's new questions.
+  - The debian:12 container check (C sudo 1.9.13p3):
+    - sudo allows `deploy <commit>` as `frappe` and refuses it as root;
+    - bench-run refuses eight bad commit shapes through sudo, and two more past sudo;
+    - for real against a git repository: a commit `main` has moved past exits 3 and leaves the
+      script alone, and the tip deploys from its own script with `deploy <tip>` under the bench's
+      lock.
+
 ## [1.877.0] - 2026-12-04
 
 ### Added

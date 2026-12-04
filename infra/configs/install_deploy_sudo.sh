@@ -190,11 +190,14 @@ may() {
 }
 
 # Every answer an install must get, as "<yes|no> <account> <runas> <command...>". The deploy
-# account's yes answers are each sudo command the triggers and infra/upstream_auto.py run.
+# account's yes answers are each sudo command the triggers and infra/upstream_auto.py run. A prod
+# deploy passes its commit (bench-run 2); sudo lets any `deploy <...>` through and bench-run refuses
+# all but one full commit, so `deploy now` is a yes here and a refusal in bench-run.
 expectations() {
 	cat <<EOF
 yes $DEPLOY_USER root /usr/bin/systemctl restart frappe-bench
 yes $DEPLOY_USER $BENCH_USER $BENCH_RUN deploy
+yes $DEPLOY_USER $BENCH_USER $BENCH_RUN deploy 0123456789abcdef0123456789abcdef01234567
 yes $DEPLOY_USER $BENCH_USER $BENCH_RUN upstream v16.60.2 v16.60.0
 yes $DEPLOY_USER $BENCH_USER $BENCH_RUN state
 yes $DEPLOY_USER $BENCH_USER $BENCH_RUN record
@@ -204,9 +207,11 @@ no $DEPLOY_USER root /bin/bash
 no $DEPLOY_USER root /usr/bin/id
 no $DEPLOY_USER root /usr/bin/systemctl stop frappe-bench
 no $DEPLOY_USER root $BENCH_RUN deploy
+no $DEPLOY_USER root $BENCH_RUN deploy 0123456789abcdef0123456789abcdef01234567
 no $DEPLOY_USER $BENCH_USER /bin/bash
 no $DEPLOY_USER $BENCH_USER /usr/bin/bash -c id
-no $DEPLOY_USER $BENCH_USER $BENCH_RUN deploy now
+no $DEPLOY_USER $BENCH_USER $BENCH_RUN clear-mark
+no $DEPLOY_USER $BENCH_USER $BENCH_RUN deploynow
 no $BENCH_USER root /bin/bash
 no $BENCH_USER root /usr/bin/systemctl restart frappe-bench
 no $BENCH_USER $DEPLOY_USER /bin/bash

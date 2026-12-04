@@ -10,7 +10,7 @@
 # files in /etc/sudoers.d in name order, after /etc/sudoers. This file's name sorts after
 # google_sudoers, so each "!ALL" line below cancels every earlier sudo grant to its account, and
 # the lines after it allow exactly what the deploy needs. No other account is named here: everyone
-# else's sudo, Nik's included, is what it was. This covers sudo only; the installer also takes both
+# else's sudo, the admins' included, is what it was. This covers sudo only; the installer also takes both
 # accounts out of the groups that reach root without sudo (docker, lxd, disk).
 #
 # The installed name must have no "." in it (sudo skips such files) and must stay the last file in
@@ -29,13 +29,20 @@ frappe ALL=(ALL:ALL) !ALL
 
 # deploy: nothing, then the restart as root and bench-run's five verbs as frappe. These are every
 # command infra/cloudbuild-deploy.yaml, infra/cloudbuild-upstream.yaml and infra/upstream_auto.py
-# run with sudo. bench-run checks the arguments of `upstream` (two release tags) and `health` (one
-# or two of the site's times) itself; the two "*" leave that to it. Regular expressions here would
-# check them twice, but only C sudo 1.9.10 and later reads them: sudo-rs, which newer Ubuntu releases
-# ship, refuses them, and a VM moved to it would stop every deploy.
+# run with sudo. bench-run checks the arguments of `upstream` (two release tags), `health` (one
+# or two of the site's times) and `deploy` (one full commit, from bench-run 2) itself; the three "*"
+# leave that to it. Regular expressions here would check them twice, but only C sudo 1.9.10 and
+# later reads them: sudo-rs, which newer Ubuntu releases ship, refuses them, and a VM moved to it
+# would stop every deploy. For the same reason the commit is not spelled as forty [0-9a-f] classes:
+# C sudo would take that, but sudo-rs forbids every wildcard in arguments except one "*" at the end.
+# So `deploy *` is the narrowest form both read. C sudo matches it against "deploy " and anything
+# after, any number of words; bench-run then refuses, with exit 2 and before it takes the lock or
+# runs git, anything but exactly one argument matching ^[0123456789abcdef]{40}$. `deploy` alone
+# keeps its own line: C sudo's "*" does not match an empty rest.
 deploy ALL=(ALL:ALL) !ALL
 deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart frappe-bench
 deploy ALL=(frappe) NOPASSWD: /usr/local/lib/sapphire-deploy/bench-run deploy, \
+	/usr/local/lib/sapphire-deploy/bench-run deploy *, \
 	/usr/local/lib/sapphire-deploy/bench-run upstream *, \
 	/usr/local/lib/sapphire-deploy/bench-run state, \
 	/usr/local/lib/sapphire-deploy/bench-run record, \
