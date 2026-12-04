@@ -40,6 +40,22 @@ gate (v1.877.0) and lands beside bench-run 2 (v1.878.0); not to merge before Dec
     fall-back to an anonymous read. So a prod deploy that pins while the repository is still public
     has proved the token path. Until the shared apply turns the gate on, `_TARGET` is blank, no
     token is minted, and prod deploys as before.
+- **The automatic update reads `main`'s tip with the same read token** (`main_tip()` in
+  `infra/upstream_auto.py`). v1.877.0 added a third anonymous read: when the build's `$COMMIT_SHA`
+  is blank, the script reads `main`'s tip from GitHub to hold prod to it. Once private, that read
+  would fail and every such night would end ATTENTION. It keeps its signature (callers may now
+  pass `project` and `region`) and still returns `""` on any failure.
+  - **How it signs in:** the repository comes from its own trigger (`gcloud builds triggers
+    describe app-upstream-auto`, `sourceToBuild.repository`, since a Pub/Sub trigger names its
+    source there). The build account's access token goes in the `Authorization` header of an
+    in-process POST to `accessReadToken`. git gets the read token through `GIT_CONFIG_*`, now
+    passed by a new `env` argument of `Runner.run`.
+  - **No token is an argument or a log line,** and every step runs with `echo=False`.
+  - **No anonymous fall-back:** that would hide a credential that had stopped working until the
+    day of the flip.
+  - **No IAM change:** `sa-upstream-auto-build` already holds `roles/cloudbuild.readTokenAccessor`
+    on the connection, and `roles/cloudbuild.builds.viewer`, whose `cloudbuild.builds.get` covers
+    reading a trigger. `upstream_schedule.tf` gains comments saying so, nothing else.
 - **CI's small jobs run on `ubuntu-slim`** (`.github/workflows/ci.yml`). A private repository's
   Actions minutes are billed past the plan's included amount, and GitHub stops the runs there when
   no payment method or budget is set. `ubuntu-slim` is a one-vCPU runner billed at a third of the
@@ -62,6 +78,8 @@ gate (v1.877.0) and lands beside bench-run 2 (v1.878.0); not to merge before Dec
   - installing a key as `frappe`, with GitHub's host keys pinned by fingerprint, and replacing
     prod's copied key after a TEST rebuild;
   - Actions billing figures;
+  - a pre-flip checklist of every anonymous read with its fix, ending in a `git grep` that finds
+    any reader added after this list;
   - the owner's six steps in order, with the rollback (flip back to public) and the one-way effects:
     stars and watchers are erased, outside forks stay public, and secret scanning becomes a paid
     add-on.
@@ -76,6 +94,13 @@ gate (v1.877.0) and lands beside bench-run 2 (v1.878.0); not to merge before Dec
   new `VmPinTests` runs the VM's check exactly as the deploy user's shell receives it, under `sh`
   and `bash`: with the right token, a moved `main`, no token and a refused one. The real-remote
   `DeployChainRunTests` now feed prod runs the token on standard input.
+- **Tests of `main_tip`'s signed-in read** (`tests/test_upstream_auto.py`):
+  - every argument it passes, with no token in any of them;
+  - each step's failure giving `""` without reaching git;
+  - `Runner.run` handing extra environment to the child alone.
+
+  The run-level stand-in now answers `git ls-remote` as a private repository does unless the read
+  token's header comes with it. So the blank-`$COMMIT_SHA` run test proves the token is passed.
 
 ### Not changed
 

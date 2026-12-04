@@ -366,8 +366,9 @@ release against `main`'s fixtures and hooks, so `upstream_auto.py` ends SKIPPED,
 on TEST or prod, while prod's commit of this app (`bench-run state`, `app_commit`) is not the commit
 its build checked out. Approving or rejecting the waiting prod deploy lets the next night's run go on.
 The build's commit is its `$COMMIT_SHA`. If Cloud Build leaves that blank for the Pub/Sub trigger,
-the script reads `main`'s tip from GitHub instead (`main_tip()` in `upstream_auto.py`), and ends
-ATTENTION only if that read fails too. Each run logs the line `this build's commit of
+the script reads `main`'s tip from GitHub instead (`main_tip()` in `upstream_auto.py`, signed in
+with the Cloud Build connection's read token since v1.879.0, so it works once the repository is
+private), and ends ATTENTION only if that read fails too. Each run logs the line `this build's commit of
 erpnext_enhancements: <sha> (<where it came from>)`; **read it on the first scheduled run** to learn
 which path Cloud Build gives, and note it here.
 

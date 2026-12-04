@@ -58,7 +58,7 @@ resource "google_project_iam_member" "upstream_auto_builder" {
   for_each = local.upstream_auto_build_sa ? toset([
     "roles/iap.tunnelResourceAccessor", # gcloud compute ssh --tunnel-through-iap
     "roles/compute.viewer",             # describe the VMs; ssh reads the project's ssh keys
-    "roles/cloudbuild.builds.viewer",   # the builds gate, and this build's own start time
+    "roles/cloudbuild.builds.viewer",   # the builds gate, this build's own start time, its trigger (main_tip)
     "roles/logging.logWriter",          # a user-specified account writes its build's log
   ]) : toset([])
   project = module.project.project_id
@@ -74,6 +74,8 @@ resource "google_secret_manager_secret_iam_member" "upstream_auto_builder_deploy
   member    = "serviceAccount:${google_service_account.upstream_auto_builder[0].email}"
 }
 
+# Also how upstream_auto.py main_tip reads main's tip once the repository is private: it asks this
+# connection for a read token (v1.879.0, infra/docs/private-repo.md).
 resource "google_cloudbuildv2_connection_iam_member" "upstream_auto_builder_read_token" {
   count    = local.upstream_auto_build_sa ? 1 : 0
   project  = module.project.project_id

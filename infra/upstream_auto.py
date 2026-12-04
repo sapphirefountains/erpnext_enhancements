@@ -19,8 +19,9 @@ command infra/cloudbuild-upstream.yaml uses. What this file adds is the choosing
    - prod does not run this app's commit that the build checked out, main's tip (SKIPPED). Since
      v1.877.0 a merge reaches prod only once its app-deploy-prod build is approved, and the
      pre-flight below reads main's fixtures and hooks, not prod's. The build's commit is its
-     $COMMIT_SHA, or main's tip read from GitHub when that is blank (main_tip); the log says which.
-     Either commit unreadable is ATTENTION.
+     $COMMIT_SHA, or main's tip read from GitHub when that is blank (main_tip, signed in with the
+     Cloud Build connection's read token); the log says which. Either commit unreadable is
+     ATTENTION.
    A gate that cannot be read counts as closed.
 2. **The pair.** The newest published v16 release of each app (from GitHub's releases, never a
    prerelease or a draft) that is at least `soak_days` old, not above a pin, and never lower than
@@ -72,6 +73,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import base64
 import dataclasses
 import datetime as dt
 import json
@@ -98,6 +100,15 @@ MARKER = "UPSTREAM-AUTO-JSON "
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 #: This repository, read by main_tip and nothing else in this file.
 APP_REPO = "https://github.com/sapphirefountains/erpnext_enhancements.git"
+#: The trigger this build runs under. Its source is this repository in the Cloud Build GitHub
+#: connection, and main_tip asks that connection for a read token for it.
+UPSTREAM_TRIGGER = "app-upstream-auto"
+#: The connection's short-lived read token for one repository (Cloud Build API v2; no gcloud command
+#: calls it). infra/cloudbuild-deploy.yaml asks the same endpoint for its pin.
+READ_TOKEN_URL = "https://cloudbuild.googleapis.com/v2/{repository}:accessReadToken"
+REPOSITORY_RE = re.compile(r"^projects/[^/\s]+/locations/[^/\s]+/connections/[^/\s]+/repositories/[^/\s]+$")
+#: An OAuth access token or a GitHub token: one word, nothing a header or the shell would read twice.
+TOKEN_RE = re.compile(r"^[A-Za-z0-9._~+/=-]+$")
 #: How long after another build finishes this one stays away.
 DEPLOY_GAP_MINUTES = 30
 #: The remote update's own budget: 2400 s for the update and its backup plus one 900 s lock wait,
@@ -336,10 +347,20 @@ class Runner:
 	"""Runs a command, echoing its output to the build log as it comes, and returns it. Tests
 	replace this with a stand-in."""
 
-	def run(self, args: list[str], *, timeout: int, stdin: str | None = None, echo: bool = True):
+	def run(
+		self,
+		args: list[str],
+		*,
+		timeout: int,
+		stdin: str | None = None,
+		echo: bool = True,
+		env: dict[str, str] | None = None,
+	):
+		# env adds to this process's environment, for a value that must not be an argument (main_tip).
 		proc = subprocess.Popen(
 			args,
 			stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+			env={**os.environ, **env} if env else None,
 			stdout=subprocess.PIPE,
 			stderr=subprocess.STDOUT,
 			text=True,
@@ -390,6 +411,22 @@ class Runner:
 
 	def http_get(self, url: str, *, accept: str) -> str:
 		request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": USER_AGENT})
+		with urllib.request.urlopen(request, timeout=30) as response:
+			return response.read().decode("utf-8")
+
+	def http_post(self, url: str, *, bearer: str, body: str = "{}") -> str:
+		"""A JSON POST signed with an OAuth access token, which travels in a header: never an argument,
+		never the log."""
+		request = urllib.request.Request(
+			url,
+			data=body.encode("utf-8"),
+			method="POST",
+			headers={
+				"Authorization": f"Bearer {bearer}",
+				"Content-Type": "application/json",
+				"User-Agent": USER_AGENT,
+			},
+		)
 		with urllib.request.urlopen(request, timeout=30) as response:
 			return response.read().decode("utf-8")
 
@@ -637,17 +674,66 @@ def _check_watched(git, app, old, new, path, entries, flags, notes):
 		)
 
 
-def main_tip(runner: Runner) -> str:
+def main_tip(runner: Runner, *, project: str = "", region: str = "") -> str:
 	"""The commit at the tip of this repository's main branch, read from GitHub, or "" when it cannot
 	be read. A build whose $COMMIT_SHA is blank holds prod to this instead (Orchestrator._build_commit).
 
-	It is the one place this file reads the repository, so that a read with credentials, once the
-	repository is private, replaces this function and nothing else. infra/cloudbuild-deploy.yaml reads
-	the same tip in shell, for its own pin. It reads one ref with a short timeout and keeps only a line
-	that is exactly a commit and that ref: git's warnings share the output (Runner merges stderr in)."""
+	It is the one place this file reads the repository, and the read is signed in, so that it goes on
+	working once the repository is private (infra/docs/private-repo.md). The credential is the Cloud
+	Build GitHub connection's short-lived read token for the repository this build's own trigger
+	builds: the trigger names the repository, the build's access token pays for the token, and git
+	sends the token. infra/cloudbuild-deploy.yaml reads the same tip the same way, in shell, for its
+	own pin.
+
+	No token is ever an argument or a line of the log: the access token goes in a request header, the
+	read token reaches git through its environment, and nothing here echoes. Any step that fails gives
+	"", and there is no anonymous read to fall back on: a fallback would hide a credential that had
+	stopped working until the day the repository went private. It reads one ref with a short timeout
+	and keeps only a line that is exactly a commit and that ref: git's warnings share the output
+	(Runner merges stderr in)."""
+	if not (project and region):
+		return ""
 	try:
-		code, out = runner.run(["git", "ls-remote", APP_REPO, "refs/heads/main"], timeout=60, echo=False)
-	except OSError:
+		code, out = runner.run(
+			[
+				"gcloud",
+				"builds",
+				"triggers",
+				"describe",
+				UPSTREAM_TRIGGER,
+				f"--project={project}",
+				f"--region={region}",
+				"--format=value(sourceToBuild.repository)",
+			],
+			timeout=60,
+			echo=False,
+		)
+		repository = _last_matching_line(out, REPOSITORY_RE) if code == 0 else ""
+		if not repository:
+			return ""
+		code, out = runner.run(["gcloud", "auth", "print-access-token"], timeout=60, echo=False)
+		access = _last_matching_line(out, TOKEN_RE) if code == 0 else ""
+		if not access:
+			return ""
+		answer = json.loads(runner.http_post(READ_TOKEN_URL.format(repository=repository), bearer=access))
+		token = answer.get("token") if isinstance(answer, dict) else None
+		if not isinstance(token, str) or not TOKEN_RE.match(token):
+			return ""
+		basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+		code, out = runner.run(
+			["git", "ls-remote", APP_REPO, "refs/heads/main"],
+			timeout=60,
+			echo=False,
+			env={
+				"GIT_TERMINAL_PROMPT": "0",
+				"GIT_CONFIG_COUNT": "1",
+				"GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+				"GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
+			},
+		)
+	except Exception:
+		# A refused or garbled answer at any step (urllib's errors, JSON, a missing program) means the
+		# tip cannot be read, which the caller turns into ATTENTION; nothing is hidden by catching it.
 		return ""
 	if code != 0:
 		return ""
@@ -655,6 +741,14 @@ def main_tip(runner: Runner) -> str:
 		commit, _, ref = line.strip().partition("\t")
 		if ref == "refs/heads/main" and COMMIT_RE.match(commit.lower()):
 			return commit.lower()
+	return ""
+
+
+def _last_matching_line(out: str, pattern: re.Pattern) -> str:
+	"""The last line of a command's output that is wholly `pattern`: gcloud's warnings share it."""
+	for line in reversed(out.splitlines()):
+		if pattern.match(line.strip()):
+			return line.strip()
 	return ""
 
 
@@ -1789,7 +1883,7 @@ class Orchestrator:
 		too, unless a prod deploy finished in those same seconds, so the fallback errs to SKIPPED."""
 		if COMMIT_RE.match(self.config.commit):
 			return self.config.commit, "the build's COMMIT_SHA"
-		tip = main_tip(self.runner)
+		tip = main_tip(self.runner, project=self.config.project, region=self.config.region)
 		if tip:
 			return tip, "COMMIT_SHA is blank, so main's tip, read from GitHub"
 		return "", "COMMIT_SHA is blank, and main's tip could not be read from GitHub"
