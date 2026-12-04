@@ -141,6 +141,27 @@ PIN_CHECK = (
 	r"""read from the VM): a newer commit is on main; approve the newest waiting build instead (the one whose """
 	r"""SHORT_SHA matches the tip of main). Nothing was changed.' >&2 && exit 3; fi && """
 )
+#: The bench-run branch's step after ROOT_SHELL_WARNING (v1.878.0), as the deploy file writes it. On
+#: a prod build whose VM has bench-run 2 or later, PINNED becomes the build's commit and goes to
+#: `bench-run deploy` as its one argument, and bench-run checks the fetched main against it under the
+#: bench's lock. On a VM still on version 1 PINNED stays blank, `deploy` goes alone (all its sudoers
+#: allows) and the build log gets a NOTE. On TEST ($PIN blank) neither half of the `if` does anything.
+#: Like PIN_CHECK, it is one `if` that either sets a variable or prints, so _remote_branch takes it out
+#: before the tests that look for a `;` that could let a step run after a failure.
+PIN_PICK = (
+	r"""PINNED= && if [ -n '$$PIN' ] && grep -Eqx 'readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)' """
+	f"{BENCH_RUN}; then "
+	r"""PINNED='$$PIN'; elif [ -n '$$PIN' ]; then echo 'NOTE: bench-run on this VM does not declare version 2 """
+	r"""or later, so this deploy sends it no commit: a commit merged while it waits for the bench lock would """
+	r"""still be installed, and only the check after the restart would see it (infra/docs/deploy-sudo.md)' >&2; """
+	r"""fi && """
+)
+#: The bench-run branch's one call to bench-run, as the deploy file writes it: `deploy`, and the
+#: commit as one more word when PIN_PICK set PINNED.
+BENCH_RUN_DEPLOY = rf"sudo -n -u frappe {BENCH_RUN} deploy \$${{PINNED:+\"\$$PINNED\"}}"
+#: The same two as the VM's shell receives them on a TEST build (no $PIN).
+PIN_PICK_TEST = _cloud_build(PIN_PICK).replace("'$PIN'", "''")
+BENCH_RUN_DEPLOY_REMOTE = f'sudo -n -u frappe {BENCH_RUN} deploy ${{PINNED:+"$PINNED"}}'
 #: The prod pin's third check, as the deploy file writes it: after the restart, the commit the bench
 #: now runs (bench-run state's app_commit) must be $PIN, or the build fails with exit 4. bench-run
 #: waits up to 900s for the bench's lock after the second check, so a commit merged then is installed
@@ -182,13 +203,15 @@ def _remote_branch(block, branch):
 	"""The remote command as the VM runs it when bench-run is installed (`bench_run`) or not
 	(`fallback`): the `if` replaced by the branch taken. The deploy's prod pin checks (PIN_CHECK,
 	POST_CHECK) are left out: they run before either branch and after the restart, on prod builds
-	only."""
+	only. So is its choice of whether to pass the commit to bench-run (PIN_PICK), which only sets
+	PINNED or prints a note."""
 	command = _remote_command(block).replace(PIN_CHECK, "", 1).replace(POST_CHECK, "", 1)
 	(match,) = list(_BENCH_RUN_IF.finditer(command))
 	taken = match.group(branch)
 	if branch == "bench_run":
 		assert taken.startswith(ROOT_SHELL_WARNING), taken
 		taken = taken[len(ROOT_SHELL_WARNING) :]
+		taken = taken.removeprefix(PIN_PICK)
 	return command[: match.start()] + taken + command[match.end() :]
 
 
@@ -293,7 +316,7 @@ class DeployYamlTests(unittest.TestCase):
 		)
 		self.assertIn(
 			"exit 3; fi && "
-			f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}sudo -n -u frappe {BENCH_RUN} deploy; else sudo -u frappe ",
+			f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}{PIN_PICK_TEST}{BENCH_RUN_DEPLOY_REMOTE}; else sudo -u frappe ",
 			remote,
 		)
 		self.assertIn(
@@ -354,7 +377,7 @@ class DeployYamlTests(unittest.TestCase):
 			[
 				r"exec 9>>\$$HOME/.frappe-bench-deploy.lock",
 				"flock --verbose -w 900 9",
-				f"sudo -n -u frappe {BENCH_RUN} deploy",
+				BENCH_RUN_DEPLOY,
 				"sudo systemctl restart frappe-bench",
 				"exec 9>&-",
 			],
@@ -363,6 +386,39 @@ class DeployYamlTests(unittest.TestCase):
 		command = _remote_command(self.block)
 		self.assertEqual(command.count(" if [ -x "), 2)
 		self.assertEqual(command.replace(POST_CHECK, "", 1).count(" if [ -x "), 1)
+		self.assertIn(
+			f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}{PIN_PICK}{BENCH_RUN_DEPLOY}; else ",
+			_remote_command(self.block),
+		)
+
+	def test_the_commit_goes_to_bench_run_2_or_later_only(self):
+		"""bench-run 1 takes no commit and its sudoers allows `deploy` alone, so a commit sent to it
+		would be refused and the deploy would fail. The remote command reads the installed bench-run's
+		own BENCH_RUN_VERSION line (the file is root's and world-readable) and passes $PIN only when
+		that is 2 or more; the run tests below take both paths for real."""
+		pattern = re.search(r"grep -Eqx '([^']+)' ", PIN_PICK).group(1)
+		self.assertIn(f"grep -Eqx '{pattern}' {BENCH_RUN}; then", _remote_command(self.block))
+		for version, pins in (
+			("1", False),
+			("0", False),
+			("2", True),
+			("9", True),
+			("10", True),
+			("21", True),
+		):
+			self.assertEqual(
+				bool(re.fullmatch(pattern, f"readonly BENCH_RUN_VERSION={version}")), pins, version
+			)
+		for line in (
+			"readonly BENCH_RUN_VERSION=2 ",
+			"# readonly BENCH_RUN_VERSION=2",
+			"readonly BENCH_RUN_VERSION=02",
+		):
+			self.assertIsNone(re.fullmatch(pattern, line), line)
+		installed = re.search(
+			r"^readonly BENCH_RUN_VERSION=.*$", BENCH_RUN_SRC.read_text(encoding="utf-8"), re.M
+		)
+		self.assertTrue(re.fullmatch(pattern, installed.group(0)), installed.group(0))
 
 	def test_redis_is_asked_before_the_backup_the_reset_and_the_migrate(self):
 		"""A migrate started while Redis is down stops partway, so the deploy asks first, with
@@ -2273,9 +2329,20 @@ if [ "$name" = git ] && [ "$1" = ls-remote ] && [ -n "${STUB_MAIN_TIP:-}" ]; the
 	printf '%s\trefs/heads/main\n' "$STUB_MAIN_TIP"
 fi
 # The commit the app's checkout is at, for bench_update.sh state's app_commit (the third check).
-if [ "$name" = git ] && [[ "$*" == *"rev-parse HEAD"* ]] && [ -n "${STUB_APP_HEAD:-}" ]; then
-	printf '%s\n' "$STUB_APP_HEAD"
+if [ "$name" = git ] && [[ "$*" == *"rev-parse HEAD"* ]]; then
+	[ -z "${STUB_APP_HEAD:-}" ] || printf '%s\n' "$STUB_APP_HEAD"
+	exit 0
 fi
+# bench-run 2 asks what the fetch brought (FETCH_HEAD): main's tip, unless STUB_FETCHED says a newer
+# commit merged after the VM's check (or, blank, that it cannot be read: rev-parse --verify fails).
+if [ "$name" = git ] && [ "${3:-}" = rev-parse ] && [[ "$*" == *FETCH_HEAD* ]]; then
+	fetched=${STUB_FETCHED-${STUB_MAIN_TIP:-}}
+	[ -n "$fetched" ] || exit 1
+	printf '%s\n' "$fetched"
+fi
+# bench_update.sh's `deploy <commit>` asks whether the commit is in the checkout.
+if [ "$name" = git ] && [ "${3:-}" = cat-file ] && [ -n "${STUB_NO_COMMIT:-}" ]; then exit 128; fi
+exit 0
 """
 
 
@@ -2314,7 +2381,9 @@ class DeployChainRunTests(_ScratchBench):
 	def localized(self, remote):
 		self.assertEqual(remote.count("/home/frappe/frappe-bench "), 1)
 		self.assertEqual(remote.count(" -w 900 "), 2)
-		self.assertEqual(remote.count(BENCH_RUN), 4)
+		# `[ -x ]`, the version check that decides whether to pass the commit, the call, and the
+		# post-restart check's own `[ -x ]` and `state`.
+		self.assertEqual(remote.count(BENCH_RUN), 5)
 		return remote.replace("/home/frappe/frappe-bench ", f"{self.bench} ").replace(
 			BENCH_RUN, str(self.bench_run_path())
 		)
@@ -2508,8 +2577,13 @@ class DeployChainRunTests(_ScratchBench):
 			self.assertTrue(self.lock_is_free(self.outer_lock))
 
 
-
 BENCH_RUN_SRC = INFRA / "configs" / "deploy_sudo" / "bench-run"
+
+
+def _bench_run_version():
+	return re.search(
+		r"^readonly BENCH_RUN_VERSION=(\d+)$", BENCH_RUN_SRC.read_text(encoding="utf-8"), re.M
+	).group(1)
 
 
 class DeployThroughBenchRunTests(DeployChainRunTests):
@@ -2517,7 +2591,14 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 	finds it and runs `bench-run deploy`, which takes the bench's lock, fetches, checks the script
 	out and hands the lock to bench_update.sh's `deploy`. The calls, their order, which lock is held
 	at each, and what a failure stops must all be the old chain's. bench-run here is the real file,
-	with its bench, home, account and lock wait pointed at the scratch bench and this user."""
+	with its bench, home, account and lock wait pointed at the scratch bench and this user.
+
+	A prod build on bench-run 2 (v1.878.0) passes its commit, and the deploy is then exactly that
+	commit: the tests below the inherited ones take that path, the race it closes (a commit merged
+	after the VM's own check), a VM still on version 1, and every argument bench-run refuses."""
+
+	#: The BENCH_RUN_VERSION the scratch bench-run declares; None leaves the file's own.
+	installed_version = None
 
 	HAS_BENCH_RUN = True
 
@@ -2528,7 +2609,9 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 		import pwd
 
 		text = BENCH_RUN_SRC.read_text(encoding="utf-8")
+		version = self.installed_version or _bench_run_version()
 		for name, old, new in (
+			("BENCH_RUN_VERSION", _bench_run_version(), version),
 			("BENCH_USER", "frappe", pwd.getpwuid(os.getuid()).pw_name),
 			("BENCH_HOME", "/home/frappe", str(self.tmp)),
 			("BENCH", "/home/frappe/frappe-bench", str(self.bench)),
@@ -2561,7 +2644,7 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 		quiet = self.run_chain()
 		self.assertEqual(quiet.returncode, 0, quiet.stderr)
 		self.assertNotIn("WARNING: deploy can still sudo a root shell", quiet.stderr)
-		self.assertIn("bench-run 1: deploy", quiet.stderr)
+		self.assertIn(f"bench-run {_bench_run_version()}: deploy", quiet.stderr)
 		calls = self.call_log()
 		self.calls.unlink()
 		time.sleep(1.1)  # the next backup's directory is named to the second
@@ -2593,6 +2676,195 @@ class DeployThroughBenchRunTests(DeployChainRunTests):
 		self.assertIn("deploy runs only under the bench's lock", result.stderr)
 		self.assertEqual(self.call_log(), [])
 		self.assertEqual(self.runs(), [])
+
+	# --- A prod build on bench-run 2: exactly its own commit (v1.878.0) ---------------------------
+
+	def test_a_prod_build_for_the_tip_of_main_deploys(self):
+		"""On bench-run 2 the VM's check is followed by bench-run's own, after its fetch and under the
+		bench's lock. The script comes out of the commit itself, and the reset names the commit, never
+		FETCH_HEAD, which any later fetch in the checkout would rewrite. The check after the restart
+		(v1.877.0's backstop) then finds the bench on that commit."""
+		result = self.run_chain(
+			remote=self.prod_remote, STUB_MAIN_TIP=PIN_SHA, STUB_APP_HEAD=PIN_SHA, **self.one_site()
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn(f"bench-run {_bench_run_version()}: deploy", result.stderr)
+		self.assertIn(
+			f"main is at {PIN_SHA}, the commit this deploy is for; deploying exactly that commit",
+			result.stderr,
+		)
+		self.assertNotIn("NOTE:", result.stderr)
+		(run,) = self.runs()
+		app = "git -C apps/erpnext_enhancements"
+		calls = self.call_log()
+		self.assertEqual(
+			calls[: calls.index(self.RESTART) + 1],
+			[
+				f"git ls-remote {APP_REPO_URL} refs/heads/main [bench lock free, deploy user lock held]",
+				f"{app} fetch upstream main {self.BOTH}",
+				f"{app} rev-parse --verify --quiet FETCH_HEAD^{{commit}} {self.BOTH}",
+				f"{app} checkout {PIN_SHA} -- infra/bench_update.sh {self.BOTH}",
+				f"{app} cat-file -e {PIN_SHA}^{{commit}} {self.BOTH}",
+				f"redis-ping {CACHE_URL} connect=5 read=5",
+				f"redis-ping {QUEUE_URL} connect=5 read=5",
+				f"--site all backup --backup-path {self.root / (PARTIAL_PREFIX + run)} --ignore-backup-conf",
+				"run-lock-held",
+				"frappe-head-at-backup none",
+				f"{app} reset --hard {PIN_SHA} {self.BOTH}",
+				"--site all migrate",
+				"run-lock-held",
+				"build",
+				"run-lock-held",
+				f"redis-cli -p 13000 FLUSHDB {self.BOTH}",
+				f"redis-cli -p 11000 FLUSHDB {self.BOTH}",
+				self.RESTART,
+			],
+		)
+		after = calls[calls.index(self.RESTART) + 1 :]
+		self.assertFalse([c for c in after if " reset " in c or " fetch " in c or " checkout " in c], after)
+		self.assertIn(f"prod now runs {PIN_SHA}, the commit that was approved", result.stderr)
+		self.assertTrue(self.lock_is_free(self.run_lock))
+		self.assertTrue(self.lock_is_free(self.outer_lock))
+
+	def test_a_commit_merged_after_the_vms_check_is_refused_by_bench_run_with_nothing_changed(self):
+		"""The gap v1.877.0 left open: main is the build's commit when the VM asks, and a newer commit
+		merges before bench-run's fetch. bench-run finds the newer commit in FETCH_HEAD and exits 3
+		before it checks anything out: no backup, no reset, no restart, and both locks free. A
+		FETCH_HEAD that cannot be read is refused the same way."""
+		app = "git -C apps/erpnext_enhancements"
+		for fetched, shown in ((OTHER_SHA, OTHER_SHA), ("", "a commit that could not be read")):
+			self.calls.unlink(missing_ok=True)
+			result = self.run_chain(remote=self.prod_remote, STUB_MAIN_TIP=PIN_SHA, STUB_FETCHED=fetched)
+			self.assertEqual(result.returncode, 3, result.stderr)
+			self.assertIn(f"bench-run: main is at {shown}, not {PIN_SHA}", result.stderr)
+			self.assertIn(PIN_REFUSAL, result.stderr)
+			self.assertIn("Nothing was deployed", result.stderr)
+			self.assertEqual(
+				self.call_log(),
+				[
+					f"git ls-remote {APP_REPO_URL} refs/heads/main [bench lock free, deploy user lock held]",
+					f"{app} fetch upstream main {self.BOTH}",
+					f"{app} rev-parse --verify --quiet FETCH_HEAD^{{commit}} {self.BOTH}",
+				],
+				repr(fetched),
+			)
+			self.assertEqual(self.runs(), [])
+			self.assertTrue(self.lock_is_free(self.run_lock))
+			self.assertTrue(self.lock_is_free(self.outer_lock))
+
+	def test_a_vm_still_on_bench_run_1_gets_deploy_alone_and_a_note(self):
+		"""Version 1's sudoers allows `deploy` alone, so the commit is not sent: the deploy is the one
+		v1.877.0 made, guarded by the two checks of main, and the build log says the gap is open."""
+		self.installed_version = "1"
+		result = self.run_chain(
+			remote=self.prod_remote, STUB_MAIN_TIP=PIN_SHA, STUB_APP_HEAD=PIN_SHA, **self.one_site()
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("bench-run 1: deploy", result.stderr)
+		self.assertIn(
+			"NOTE: bench-run on this VM does not declare version 2 or later, so this deploy sends it no commit",
+			result.stderr,
+		)
+		calls = self.call_log()
+		# No look at what the fetch brought, and no commit check; `rev-parse HEAD` after the restart is
+		# the post-restart check's `state`, which runs on every version.
+		self.assertFalse([call for call in calls if " rev-parse --verify " in call or " cat-file " in call])
+		self.assertTrue([call for call in calls if " checkout FETCH_HEAD -- infra/bench_update.sh " in call])
+		self.assertTrue([call for call in calls if " reset --hard FETCH_HEAD " in call])
+		self.assertIn(self.RESTART, calls)
+		self.assertIn(f"prod now runs {PIN_SHA}, the commit that was approved", result.stderr)
+
+	def test_a_test_build_sends_no_commit_and_no_note(self):
+		result = self.run_chain(STUB_MAIN_TIP=OTHER_SHA)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertNotIn("NOTE:", result.stderr)
+		self.assertNotIn("deploying exactly", result.stderr)
+		self.assertFalse([call for call in self.call_log() if " rev-parse " in call or " cat-file " in call])
+
+	def test_bench_run_refuses_any_other_deploy_argument_before_the_lock(self):
+		"""sudo lets `deploy *` through (the narrowest pattern sudo-rs reads too), so this is the check
+		that counts: exactly one argument of 40 lowercase hex digits. Anything else exits 2 with nothing
+		run: no git, and not even a wait for the bench's lock, which another run holds here."""
+		self.write_bench_run(wait="1")
+		handle = self.hold_lock(self.run_lock)
+		for args in (
+			["now"],
+			[PIN_SHA[:39]],
+			[PIN_SHA + "0"],
+			[PIN_SHA.upper()],
+			[PIN_SHA, PIN_SHA],
+			[PIN_SHA, ""],
+			[f"{PIN_SHA}\n"],
+			[f"{PIN_SHA}\nid"],
+			[f"{PIN_SHA};id"],
+			[f" {PIN_SHA}"],
+			[""],
+			["-" + PIN_SHA[1:]],
+			["g" + PIN_SHA[1:]],
+			["FETCH_HEAD"],
+			["main"],
+		):
+			result = subprocess.run(
+				[str(self.bench_run_path()), "deploy", *args],
+				env=self.chain_env(),
+				capture_output=True,
+				text=True,
+				timeout=30,
+			)
+			self.assertEqual(result.returncode, 2, (args, result.stderr))
+			self.assertIn(
+				"deploy takes no argument, or one full commit (40 lowercase hex digits); nothing was run",
+				result.stderr,
+				args,
+			)
+		handle.close()
+		self.assertEqual(self.call_log(), [])
+		self.assertEqual(self.runs(), [])
+
+	def test_the_script_refuses_a_bad_or_missing_commit_with_nothing_changed(self):
+		"""bench_update.sh's `deploy <commit>` checks the commit's shape, and that it is already in the
+		checkout (it never fetches), before the Redis check, so a refusal changes nothing."""
+		script = self.bench / "apps" / "erpnext_enhancements" / "infra" / "bench_update.sh"
+		app = "git -C apps/erpnext_enhancements"
+
+		def deploy(*args, **env):
+			return subprocess.run(
+				[
+					"bash",
+					"-c",
+					f'exec 8>>"{self.run_lock}" && flock 8 && exec bash "{script}" deploy "$@"',
+					"_",
+					*args,
+				],
+				env=self.chain_env(**env),
+				capture_output=True,
+				text=True,
+				timeout=60,
+			)
+
+		for args, env, said, calls in (
+			([PIN_SHA.upper()], {}, "deploy takes one full commit (40 lowercase hex digits)", []),
+			(["FETCH_HEAD"], {}, "deploy takes one full commit (40 lowercase hex digits)", []),
+			([f"{PIN_SHA}\n"], {}, "deploy takes one full commit (40 lowercase hex digits)", []),
+			(
+				[PIN_SHA],
+				{"STUB_NO_COMMIT": "1"},
+				f"commit {PIN_SHA} is not in this app's checkout",
+				[f"{app} cat-file -e {PIN_SHA}^{{commit}} [bench lock held, deploy user lock free]"],
+			),
+		):
+			self.calls.unlink(missing_ok=True)
+			result = deploy(*args, **env)
+			self.assertEqual(result.returncode, 1, (args, result.stderr))
+			self.assertIn(said, result.stderr, args)
+			self.assertIn("nothing was changed", result.stderr, args)
+			self.assertEqual(self.call_log(), calls, args)
+			self.assertEqual(self.runs(), [], args)
+		self.calls.unlink(missing_ok=True)
+		result = deploy(PIN_SHA, PIN_SHA)
+		self.assertEqual(result.returncode, 2, result.stderr)
+		self.assertIn("usage:", result.stderr)
+		self.assertEqual(self.call_log(), [])
 
 
 if __name__ == "__main__":

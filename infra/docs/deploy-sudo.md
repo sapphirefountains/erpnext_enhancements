@@ -24,12 +24,12 @@ With them in place, as far as sudo goes:
 
 - `deploy` may run `/usr/bin/systemctl restart frappe-bench` as root.
 - `deploy` may run five bench-run verbs as `frappe`:
-  - `bench-run deploy`;
+  - `bench-run deploy`, and from bench-run 2 `bench-run deploy <commit>`;
   - `bench-run upstream <frappe-tag> <erpnext-tag>`;
   - `bench-run state`;
   - `bench-run record`;
   - `bench-run health <since> [<until>]`.
-- bench-run checks the tags and times itself; sudo leaves them to it.
+- bench-run checks the tags, times and commit itself; sudo leaves them to it.
 - `frappe` has no sudo rules, including the `%sudo` rule it had through the `sudo` group.
 - **Every other account's sudo, yours included, is unchanged.** The file names only `deploy` and
   `frappe`.
@@ -89,11 +89,44 @@ fetched commit and runs its new `deploy` subcommand. That subcommand does the st
 chain did, in the same order and with the same stops: Redis check, backup, code, migrate, build,
 Redis flushes.
 
+**`bench-run deploy <commit>` (bench-run 2, v1.878.0).** A prod build waits for approval
+([`WORKFLOW.md`](../WORKFLOW.md), "Approving a prod deploy") and installs exactly its own commit.
+Its trigger checks twice that the commit is still the tip of `main`. But bench-run 1 then waits up
+to 900s for the bench's lock and fetches `main` itself, so a commit merged between the last check and
+that fetch would still be installed. The build's check after the restart only sees that afterwards,
+with exit 4. bench-run 2 closes that gap:
+
+1. It checks the argument before anything else: exactly one, matching `^[0123456789abcdef]{40}$`
+   (forty lowercase hex digits, spelled out so no locale can widen the range). Anything else exits
+   2 with "nothing was run", before the lock and before any git command.
+2. It takes the bench's lock and fetches `main`, as version 1 does.
+3. It compares `FETCH_HEAD` with the commit. If they differ, or `FETCH_HEAD` cannot be read, it exits
+   3 with "a newer commit is on main; approve the newest waiting build instead". Nothing is checked
+   out.
+4. It checks `bench_update.sh` out of that commit and runs `bench_update.sh deploy <commit>`. That
+   checks the shape again and that the commit is in the checkout, both before the Redis check, and
+   then resets the code to the commit itself, never to `FETCH_HEAD`, which any other fetch in the
+   checkout would rewrite.
+
+`deploy` with no commit works as in version 1: TEST builds send none, and neither do prod builds
+until the shared terraform apply sets `_TARGET=prod`. After that, `cloudbuild-deploy.yaml` sends the
+commit only when the VM's bench-run declares version 2 or later in its `BENCH_RUN_VERSION` line. A
+VM still on version 1 then gets `deploy` alone and a `NOTE:` line in the build log. It keeps the two
+checks of `main` before the deploy and the one after the restart.
+
+**Why sudo allows `deploy *`, not the commit's exact shape.** C sudo could match forty `[0-9a-f]`
+classes, but sudo-rs, which newer Ubuntu releases ship, forbids every wildcard in arguments except
+one `*` at the end. The file already avoids sudoers regular expressions for the same reason. So
+`deploy *` is the narrowest rule both read. C sudo matches it against `deploy ` followed by anything,
+any number of words, and bench-run's step 1 is the check that counts. `deploy` alone keeps its own
+line, because C sudo's `*` does not match an empty rest.
+
 **What a stolen deploy key can still do.** These are not shells, but they are real:
 
 - **Deploys.** It can deploy `main` as it is on GitHub, as often as it likes. Each deploy takes a
   backup, runs migrate and build, and restarts the bench, so repeated deploys mean load and short
-  outages.
+  outages. A commit (bench-run 2) narrows a deploy, never widens it: bench-run deploys only the
+  commit that `main` is when it fetches.
 - **Upstream updates.** It can install any v16 release pair at once, as long as it is no older than
   what is installed. That skips the automatic update's soak and approval. A downgrade still needs
   a person in a shell.
@@ -174,21 +207,57 @@ What to look for:
 owns that checkout, and the installer runs as root. The installer refuses to run from anywhere
 another account could write.
 
-This block fetches the three files from GitHub at the PR's merge commit into a directory under
-`/root`, then checks them against the sha256 values below. Set `C` to the full merge commit SHA from
-the PR page:
+Copy the three files at the PR's merge commit into a directory under `/root`, then check them
+against the sha256 values below. Set `C` to the full merge commit SHA from the PR page, and make the
+directory:
 
 ```bash
 C=<the merge commit's full SHA>
 D=/root/deploy-sudo-$C
 sudo install -d -m 0700 "$D" "$D/deploy_sudo"
+```
+
+**While the repository is public,** fetch them from GitHub:
+
+```bash
 for f in install_deploy_sudo.sh deploy_sudo/sudoers deploy_sudo/bench-run; do
   sudo curl -fsSL -o "$D/$f" "https://raw.githubusercontent.com/sapphirefountains/erpnext_enhancements/$C/infra/configs/$f"
 done
+```
+
+**Once it is private,** that address answers 404 without a credential. Read the files out of the
+VM's own checkout instead. That works once the VM has fetched the merge commit, which every deploy
+does:
+
+```bash
+A=/home/frappe/frappe-bench/apps/erpnext_enhancements
+sudo -u frappe git -C "$A" cat-file -e "$C^{commit}" && echo "commit present" ||
+  sudo -u frappe flock /home/frappe/frappe-bench/.deploy.lock git -C "$A" fetch upstream main
+for f in install_deploy_sudo.sh deploy_sudo/sudoers deploy_sudo/bench-run; do
+  sudo -u frappe git -C "$A" cat-file blob "$C:infra/configs/$f" | sudo tee "$D/$f" >/dev/null
+done
+```
+
+- **Git runs as `frappe`,** because root never runs git in a checkout another account owns: that
+  account's hooks and config would run as root. `frappe` only reads; the copy is written by root
+  into the root-only directory.
+- **`cat-file blob` hands over the stored bytes as they are,** with no filter or line-ending
+  conversion.
+- **A missing commit is fetched** under the bench's lock, the same fetch a deploy makes, so it
+  cannot land in the middle of one. Nothing else in the checkout changes.
+- **The check below catches any difference.** `frappe` can write that checkout, so read a copy from
+  it only together with the check.
+- **Take the sha256 values from GitHub** (this page at the merge commit, signed in) **or a clone you
+  trust, never from the VM's checkout.** `frappe` could change this page there as easily as the
+  files, and a check against values from the same place proves nothing.
+
+Then, whichever way you fetched them:
+
+```bash
 sudo sh -c "cd '$D' && sha256sum -c" <<'SUMS'
-bc487fd2fc0866b5fc656d25640e27c626893751d0daa33ce473a760dda6eea1  install_deploy_sudo.sh
-59fe71467ab6fb05cc9e7351ade3791339976be20921344d7563b80866b360d6  deploy_sudo/sudoers
-e3d0f39acbb25286d9d4a185d774b31d1b9e3467e0cf230696e83b2d4362dc94  deploy_sudo/bench-run
+f44b0be4a95cf4b6edbb14041c6c7a1b58fc5d225e739706e0af5c9488026df6  install_deploy_sudo.sh
+8c11888110b79cd30b832457fe1d2b62da580787af9effe7965b3d31ce454ade  deploy_sudo/sudoers
+c76b69fd8346bc5a22f93f6d2bf28223c7ed1cab1537721b05f659d32f8825ef  deploy_sudo/bench-run
 SUMS
 ```
 
@@ -244,10 +313,11 @@ It does these steps in order:
 8. Has `deploy` run one real, read-only `bench-run state`. That is the only way to show that
    sudo needs no password for it.
 
-Each answer prints as `ok` or `WRONG`. There are 18 sudo answers:
+Each answer prints as `ok` or `WRONG`. There are 21 sudo answers:
 
-- the restart and the five verbs for `deploy`;
-- refusals for `deploy`;
+- the restart and the five verbs for `deploy`, with `deploy` both alone and with a commit;
+- refusals for `deploy`. `deploy now` is not one of them: sudo lets any `deploy <...>` through and
+  bench-run refuses it;
 - refusals for `frappe`;
 - your own account still reaching root.
 
@@ -263,6 +333,7 @@ sudo -l -U deploy /bin/bash; echo "exit $?"                # exit 1: refused
 sudo -l -U deploy -u frappe /bin/bash; echo "exit $?"      # exit 1: refused
 sudo -l -U frappe /bin/bash; echo "exit $?"                # exit 1: refused
 sudo -l -U deploy -u frappe /usr/local/lib/sapphire-deploy/bench-run state; echo "exit $?"   # exit 0
+sudo -l -U deploy -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy 0123456789abcdef0123456789abcdef01234567; echo "exit $?"   # exit 0
 id deploy; id frappe                                        # no docker, lxd or disk
 sudo -n true && echo "my own sudo still works"
 ```
@@ -272,7 +343,7 @@ sudo -n true && echo "my own sudo still works"
 
 - `(ALL : ALL) !ALL`
 - the restart
-- bench-run's verbs (`upstream` and `health` with a `*`)
+- bench-run's verbs (`deploy`, `upstream` and `health` with a `*`; `deploy` also without)
 
 That is expected. sudo uses the last rule that matches, so the `!ALL` cancels the line above it.
 The `sudo -l -U deploy <command>` lines are the real answer for any one command: exit 0 means
@@ -288,8 +359,20 @@ From Cloud Shell or your PC:
 gcloud builds triggers run app-deploy-prod --branch=main --project erpnext-465317 --region us-east1
 ```
 
-Watch the build to the end (`✅ … updated`). The log shows `bench-run 1: deploy`, and there must be
-**no** `WARNING:` line about a root shell or about `docker`, `lxd` or `disk`. Then, on the VM:
+What that build does depends on whether the shared terraform apply has given `app-deploy-prod` its
+approval gate and `_TARGET=prod` ([`WORKFLOW.md`](../WORKFLOW.md), "Approving a prod deploy"):
+
+- **After the apply,** the build waits for approval: approve it as that section says. The log shows
+  `bench-run 2: deploy` and "main is at <commit>, the commit this deploy is for; deploying exactly
+  that commit". There must be **no** `NOTE:` line, which would mean the VM's bench-run is still
+  version 1.
+- **Before the apply,** `PIN` is blank, so a prod build sends no commit, exactly like a TEST build.
+  It runs at once with no approval. The log shows `bench-run 2: deploy` with no "deploying exactly"
+  line and no `NOTE:` line. That is the expected result, not a failed install: the commit goes to
+  bench-run from the first prod build after the apply.
+
+Either way, watch the build to the end (`✅ … updated`). There must be **no** `WARNING:` line about a
+root shell or about `docker`, `lxd` or `disk`. Then, on the VM:
 
 ```bash
 sudo journalctl _COMM=sudo --since '-30 min' -o cat --no-pager | grep -E '^ *(deploy|frappe) :'
@@ -297,7 +380,8 @@ sudo journalctl _COMM=sudo --since '-30 min' -o cat --no-pager | grep -E '^ *(de
 
 You should see:
 
-- `deploy : … USER=frappe ; COMMAND=/usr/local/lib/sapphire-deploy/bench-run deploy`;
+- `deploy : … USER=frappe ; COMMAND=/usr/local/lib/sapphire-deploy/bench-run deploy <commit>`. A TEST
+  deploy, or a prod deploy before the apply, shows `deploy` alone;
 - `deploy : … USER=root ; COMMAND=/usr/bin/systemctl restart frappe-bench`;
 - no `command not allowed`.
 
@@ -323,6 +407,47 @@ not end `ATTENTION` with a `bench-run:` or `sudo:` line in the log.
 Do the same on `test-erpnext-spot-vm` when it is running. The automatic update updates the test
 VM first, with the same commands. Until the test VM has the rules, it keeps using the old chain,
 which works there because `deploy` still has the broad grant.
+
+## Installing bench-run 2 (v1.878.0)
+
+This is a reinstall over the version 1 install of 2026-12-02. The steps are the ones above, with the
+new commit's files. Do it on prod, then on `test-erpnext-spot-vm` when it is running. Nothing on a VM
+changes until you do: until then a prod build gets `deploy` alone, as before. After the shared
+terraform apply (which sets `_TARGET=prod`), it also prints a `NOTE:` line. Before that apply, prod
+builds send no commit, like TEST, so no `NOTE:` line appears on either version.
+
+1. **Wait for the merge.** Merging deploys only the code. The installer's check that the bench's
+   `bench_update.sh` has the `deploy` subcommand already passes on a VM that has version 1.
+2. **Get the files** at the PR's merge commit, as in "Get the files": set `C`, copy the three
+   files into `/root/deploy-sudo-$C`, and check the sha256 values (every line `OK`). If the
+   repository has gone private by then (planned for December 10 or later), use that section's
+   "Once it is private" block, which reads them from the VM's own checkout. Keep the version 1
+   directory as well: re-running its installer is the way back ("Going back to version 1" below).
+3. **Keep a root shell open** in a second window (`sudo -i`), as in "Before you start".
+4. **Check:** `sudo bash "$D/install_deploy_sudo.sh" --check`. It reports the installed bench-run as
+   version 1 against the copy's 2. Every check line must say `ok`.
+5. **Install:** `sudo bash "$D/install_deploy_sudo.sh"`. It replaces both files, asks sudo its 21
+   questions and runs `bench-run state` as `deploy`. One `WRONG` and it puts version 1 back.
+6. **Look:**
+
+   ```bash
+   sudo -l -U deploy -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy 0123456789abcdef0123456789abcdef01234567; echo "exit $?"   # exit 0
+   sudo -l -U deploy -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy; echo "exit $?"      # exit 0
+   sudo -l -U deploy /usr/local/lib/sapphire-deploy/bench-run deploy 0123456789abcdef0123456789abcdef01234567; echo "exit $?"   # exit 1: not as root
+   sudo grep -x 'readonly BENCH_RUN_VERSION=2' /usr/local/lib/sapphire-deploy/bench-run
+   ```
+
+   Then close the root shell.
+7. **Prove it on the next prod deploy** (Step 4 above). After the shared terraform apply, the log
+   shows `bench-run 2: deploy` and "deploying exactly that commit", and no `NOTE:` line. Before the
+   apply, prod builds send no commit, like TEST, so the log shows `bench-run 2: deploy` alone; that
+   is expected. The TEST VM shows `bench-run 2: deploy` with no commit; TEST builds never send one.
+
+**Going back to version 1** without dropping the rules: run the installer from the version 1
+directory kept from 2026-12-02 (`sudo bash /root/deploy-sudo-<v1 commit>/install_deploy_sudo.sh`),
+or fetch that commit's three files again and check them against that commit's copy of this page. It
+replaces both files with version 1's, and the next prod build finds version 1 and sends no commit.
+`--rollback` removes the rules altogether, as below.
 
 ## Rollback
 
