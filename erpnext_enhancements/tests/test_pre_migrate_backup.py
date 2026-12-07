@@ -1185,6 +1185,143 @@ class UpstreamYamlTests(unittest.TestCase):
 		self.assertEqual(doc["substitutions"], {"_ALLOW_SKIP": "false", "_FRAPPE_TAG": "", "_ERPNEXT_TAG": ""})
 
 
+#: Cloud Build's built-in substitutions, as its documentation lists them
+#: (cloud.google.com/build/docs/configuring-builds/substitute-variable-values). Any other name
+#: without a leading `_` makes Cloud Build refuse to create the build at all: "key in the template
+#: "PIN" is not a valid built-in substitution". Add a name here only after finding it on that page.
+CLOUD_BUILD_BUILT_INS = frozenset(
+	{
+		"PROJECT_ID",
+		"BUILD_ID",
+		"PROJECT_NUMBER",
+		"LOCATION",
+		"TRIGGER_NAME",
+		"COMMIT_SHA",
+		"REVISION_ID",
+		"SHORT_SHA",
+		"REPO_NAME",
+		"REPO_FULL_NAME",
+		"BRANCH_NAME",
+		"TAG_NAME",
+		"REF_NAME",
+		"TRIGGER_BUILD_CONFIG_PATH",
+		"SERVICE_ACCOUNT_EMAIL",
+		"SERVICE_ACCOUNT",
+	}
+)
+#: A user-defined substitution's key, which Cloud Build requires to start with `_`.
+USER_SUBSTITUTION_RE = re.compile(r"_[A-Z0-9_]+")
+#: Where Cloud Build reads a string: `$$`, its escape for a `$`, or a `$NAME` / `${NAME}` it
+#: substitutes. A `$` before anything else it passes on untouched, which is why the single `$(`
+#: in `STATUS=$(gcloud compute instances describe ...` has always run. Names are matched wider than
+#: Cloud Build's own so that a `$1` or a `$name` is caught too: the shell wants `$$` there anyway.
+SUBSTITUTION_RE = re.compile(r"\$(?:\$|\{(?P<braced>[A-Za-z0-9_]+)\}|(?P<bare>[A-Za-z0-9_]+))")
+
+
+def _build_strings(node, where=""):
+	"""Every string in a parsed Cloud Build file, as (path, string). Cloud Build substitutes into
+	the strings of the build (a step's args, env, entrypoint, a secret's versionName and the rest),
+	and a `#` line inside a `- |` script is part of the script's string, not a YAML comment."""
+	if isinstance(node, dict):
+		for key, value in node.items():
+			yield from _build_strings(value, f"{where}.{key}")
+	elif isinstance(node, list):
+		for index, value in enumerate(node):
+			yield from _build_strings(value, f"{where}[{index}]")
+	elif isinstance(node, str):
+		yield where, node
+
+
+def _refused_substitutions(text):
+	"""Each `$NAME` or `${NAME}` in the Cloud Build file `text` that Cloud Build would refuse, as
+	(path, line of that string, the line itself, NAME)."""
+	import yaml
+
+	refused = []
+	for where, value in _build_strings(yaml.safe_load(text)):
+		lines = value.splitlines() or [""]
+		for match in SUBSTITUTION_RE.finditer(value):
+			name = match.group("braced") or match.group("bare")
+			if not name or name in CLOUD_BUILD_BUILT_INS or USER_SUBSTITUTION_RE.fullmatch(name):
+				continue
+			line = value.count("\n", 0, match.start())
+			refused.append((where, line + 1, lines[line].strip(), name))
+	return refused
+
+
+class CloudBuildSubstitutionTests(unittest.TestCase):
+	"""v1.880.1. Cloud Build substitutes into every string of a build file before anything runs,
+	and refuses to create the build when a `$NAME` is neither one of its built-ins nor
+	`_`-prefixed. v1.880.0 wrote `$PIN` in a `#` line of the deploy script: a comment to anyone
+	reading the file, but inside the `- |` block scalar, so part of the string Cloud Build reads.
+	Both app-deploy-test and app-deploy-prod were refused on main's first push, nothing ran, and
+	the sh runs above could not see it, because sh never reads a comment."""
+
+	def setUp(self):
+		try:
+			import yaml
+		except ImportError:
+			yaml = None
+		_tool_or_skip(self, yaml, "PyYAML")
+
+	def test_every_cloud_build_file_substitutes_only_names_cloud_build_knows(self):
+		paths = sorted(INFRA.glob("cloudbuild*.yaml"))
+		self.assertLessEqual(
+			{
+				"cloudbuild.yaml",
+				"cloudbuild-deploy.yaml",
+				"cloudbuild-upstream.yaml",
+				"cloudbuild-upstream-auto.yaml",
+			},
+			{path.name for path in paths},
+		)
+		for path in paths:
+			with self.subTest(path=path.name):
+				refused = _refused_substitutions(path.read_text(encoding="utf-8"))
+				self.assertEqual(
+					refused,
+					[],
+					f"{path.name}: Cloud Build refuses to create a build that substitutes these names "
+					"(path in the file, line of that string, the line, name). Write `$$NAME` for the "
+					"shell's own variable, comments inside the script included.",
+				)
+
+	def test_a_comment_inside_the_script_is_refused_as_v1_880_0_was(self):
+		text = textwrap.dedent(
+			"""\
+			# A YAML comment is not part of the build, so $PIN here is not read.
+			steps:
+			  - name: 'google/cloud-sdk:latest'
+			    entrypoint: 'sh'
+			    args:
+			      - '-c'
+			      - |
+			        PIN="$COMMIT_SHA"
+			        # only. bench-run 2 checks main against $PIN itself, after its fetch and under the bench's lock,
+			        echo "$$PIN on $_VM_NAME in ${LOCATION}" "$${#PIN}" "$$1"
+			        STATUS=$(gcloud compute instances describe "$$VM")
+			        echo "$$$TIP" "${VM}"
+			    env:
+			      - 'TARGET=$_TARGET'
+			      - 'ZONE=$zone'
+			"""
+		)
+		self.assertEqual(
+			_refused_substitutions(text),
+			[
+				(
+					".steps[0].args[1]",
+					2,
+					"# only. bench-run 2 checks main against $PIN itself, after its fetch and under the bench's lock,",
+					"PIN",
+				),
+				(".steps[0].args[1]", 5, 'echo "$$$TIP" "${VM}"', "TIP"),
+				(".steps[0].args[1]", 5, 'echo "$$$TIP" "${VM}"', "VM"),
+				(".steps[0].env[1]", 1, "ZONE=$zone", "zone"),
+			],
+		)
+
+
 class ExampleTagTests(unittest.TestCase):
 	"""The examples are commands people paste. Each names the one release pair, and none of
 	these files names any other v16 release, in an example or in a note on what was verified."""

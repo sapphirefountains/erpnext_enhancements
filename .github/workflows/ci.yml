@@ -2584,7 +2584,9 @@ jobs:
       # into a directory of its own. The deploy's remote command is also run for real, with
       # stand-ins for sudo, git, redis-cli and systemctl, to show that one run at a time
       # holds the locks and that the restart happens under the deploy user's. It also holds
-      # every copy-paste example to one release pair. REQUIRE_DEPLOY_SCRIPT_TOOLS makes a
+      # every copy-paste example to one release pair, and every infra/cloudbuild*.yaml to
+      # Cloud Build's substitution rule (v1.880.1: a `$PIN` in a comment inside the deploy
+      # script made Cloud Build refuse every deploy build). REQUIRE_DEPLOY_SCRIPT_TOOLS makes a
       # missing tool a failure rather than a skip. Own step: it shells out.
       - name: Pre-migrate backup and pinned upstream updates (bench-free)
         env:
