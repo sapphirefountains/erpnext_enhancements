@@ -110,6 +110,24 @@
 # log says so with a NOTE line, and the third check is what catches a commit that slipped in. A TEST
 # build has no $PIN and runs `deploy` alone on any version. The chain for a VM without bench-run
 # cannot pin either. Installing bench-run 2 is a person's step as root (infra/docs/deploy-sudo.md).
+#
+# The step's script carries no notes of its own, only the markers around its "prod pin" and
+# "vm probe" sections, which the tests read. Cloud Build refuses a build step whose argument is
+# longer than 10,000 characters (v1.880.2), and the whole script is one argument, so every note
+# in it counted against that limit. Its notes are here instead:
+#   * the read token, in "prod pin": it is minted for this trigger's own repository (see "Reading
+#     GitHub" above) one step at a time. A step that fails is named, and its tool's own error stays
+#     in the log above that line, because none of these errors holds a token. printf is the shell's
+#     own, so neither token is ever an argument of a program, and the connection's answer is never
+#     printed;
+#   * "vm probe": which bench-run the VM has, asked in a session of its own that sends nothing, on
+#     prod builds only. bench-run 2 checks main against $PIN itself, after its fetch and under the
+#     bench's lock, so a VM that has it gets neither the VM's own check of main nor the read token
+#     that check needs. A VM on bench-run 1, or with none, gets both (VM_CHECK). An answer that
+#     cannot be read is a refusal with nothing changed, never a guess either way;
+#   * the deploy's ssh session: the read token goes as the session's one line of standard input,
+#     for the VM's own check of main, only where that check runs (VM_CHECK). A TEST build, and a VM
+#     on bench-run 2, get nothing.
 steps:
   - name: 'google/cloud-sdk:latest'
     id: 'Deploy'
@@ -129,10 +147,6 @@ steps:
             echo "❌  this prod build names no full commit (COMMIT_SHA='$$PIN'), so it cannot be pinned; start it from the app-deploy-prod trigger. Nothing was changed."
             exit 1
           fi
-          # A read token for this trigger's own repository (see "Reading GitHub" above), one step at a
-          # time: a step that fails is named, and its tool's own error stays in the log above that line,
-          # because none of these errors holds a token. printf is the shell's own, so neither token is ever
-          # an argument of a program, and the connection's answer is never printed.
           no_token() {
             echo "❌  could not get a read token for this trigger's repository, so the tip of main cannot be read: $$1. Nothing was changed; run app-deploy-prod again, and if it fails the same way see infra/docs/private-repo.md, \"If the token path breaks\"."
             exit 1
@@ -196,11 +210,6 @@ steps:
         fi
 
         # vm probe: begin
-        # Which bench-run the VM has, asked in a session of its own that sends nothing, on prod builds
-        # only. bench-run 2 checks main against $$PIN itself, after its fetch and under the bench's lock,
-        # so a VM that has it gets neither the VM's own check of main nor the read token that check needs.
-        # A VM on bench-run 1, or with none, gets both (VM_CHECK). An answer that cannot be read is a
-        # refusal with nothing changed, never a guess either way.
         VM_CHECK=""
         if [ -n "$$PIN" ]; then
           BENCH_RUN_AT=$$(gcloud compute ssh deploy@"$$VM" \
@@ -224,8 +233,6 @@ steps:
         # vm probe: end
 
         echo "🚀 Deploying to $$VM"
-        # The read token goes as the session's one line of standard input, for the VM's own check of main
-        # below, only where that check runs (VM_CHECK); a TEST build, and a VM on bench-run 2, get nothing.
         { if [ -n "$$VM_CHECK" ]; then printf '%s\n' "$$GH_TOKEN"; fi; } | gcloud compute ssh deploy@"$$VM" \
           --zone="$$ZONE" \
           --ssh-key-file=/root/.ssh/id_rsa \
