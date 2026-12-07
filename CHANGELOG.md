@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.880.1] - 2026-12-07
+
+### Fixed
+
+- **Deploys from `main` work again.** v1.880.0 merged, and Cloud Build refused to create both
+  app-deploy-test and app-deploy-prod: `invalid value for 'build.substitutions': key in the
+  template "PIN" is not a valid built-in substitution`. Nothing ran, and TEST and prod stayed on
+  1.879.0. The cause was one `$PIN` in a `#` line of the deploy script's "vm probe" note
+  (`infra/cloudbuild-deploy.yaml`). It is `$$PIN` now, like every other `$PIN` in the script.
+- **The trap: a comment inside a block-scalar script is not a comment to Cloud Build.** The
+  deploy script is the step's `args: - |` block scalar, so every line of it, `#` lines included,
+  is part of a string in the build, and Cloud Build substitutes into every string of the build
+  before anything runs. A `$NAME` that is neither a Cloud Build built-in (`$COMMIT_SHA`,
+  `$TRIGGER_NAME`, `$LOCATION`, `$PROJECT_ID` and so on) nor `_`-prefixed makes it refuse the
+  whole build. A `#` line at column 0 of the file is a real YAML comment and is never read, which
+  is why the `$PIN` in the file's header notes was harmless and this one was not. None of the
+  existing checks could see it: the bench-free suites run the script with `sh`, and `sh` never
+  reads a comment. A `$` before anything but a name (the `$(` in `STATUS=$(gcloud ...`) Cloud
+  Build passes on untouched, which is why that line has always run.
+- **A guard so it cannot ship again.** `test_pre_migrate_backup` (already a CI step, with PyYAML
+  required) gains `CloudBuildSubstitutionTests`. It parses every `infra/cloudbuild*.yaml`, walks
+  every string Cloud Build substitutes into (step args, env, entrypoint, secret names; comments
+  inside a script included), and fails on any `$NAME` or `${NAME}` not escaped by a `$` whose name
+  is neither a built-in nor a `_`-prefixed key, naming the file, the string, the line and the
+  name. A second test holds the checker to v1.880.0's exact line, so it is known to catch this
+  shape. Run against v1.880.0's deploy file, the guard fails on that line and nothing else; all
+  four files pass now.
+
 ## [1.880.0] - 2026-12-04
 
 Readying the repository to go private on December 10 or later. A private repository answers

@@ -197,7 +197,7 @@ steps:
 
         # vm probe: begin
         # Which bench-run the VM has, asked in a session of its own that sends nothing, on prod builds
-        # only. bench-run 2 checks main against $PIN itself, after its fetch and under the bench's lock,
+        # only. bench-run 2 checks main against $$PIN itself, after its fetch and under the bench's lock,
         # so a VM that has it gets neither the VM's own check of main nor the read token that check needs.
         # A VM on bench-run 1, or with none, gets both (VM_CHECK). An answer that cannot be read is a
         # refusal with nothing changed, never a guess either way.
