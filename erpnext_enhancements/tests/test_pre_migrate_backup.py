@@ -1322,6 +1322,81 @@ class CloudBuildSubstitutionTests(unittest.TestCase):
 		)
 
 
+#: Cloud Build refuses a build whose step has an argument longer than this: "invalid build: invalid
+#: .steps field: build step 0 arg 1 too long (max: 10000)".
+CLOUD_BUILD_ARG_LIMIT = 10_000
+#: What this repository allows one, so that the addition that would cross Cloud Build's limit fails
+#: here, before a merge, with room left for a fix that has to land in a hurry.
+CLOUD_BUILD_ARG_BUDGET = 9_500
+
+
+def _overlong_args(text):
+	"""Each step argument of the Cloud Build file `text` over CLOUD_BUILD_ARG_BUDGET, as (path,
+	UTF-8 bytes). Counted in bytes, which is never fewer than characters and is the stricter of the
+	two readings of Cloud Build's limit: the deploy script's emoji make its bytes run ahead of its
+	characters."""
+	import yaml
+
+	overlong = []
+	for index, step in enumerate(yaml.safe_load(text).get("steps") or []):
+		for position, arg in enumerate(step.get("args") or []):
+			size = len(str(arg).encode("utf-8"))
+			if size > CLOUD_BUILD_ARG_BUDGET:
+				overlong.append((f".steps[{index}].args[{position}]", size))
+	return overlong
+
+
+class CloudBuildArgLengthTests(unittest.TestCase):
+	"""v1.880.2. A step's script is one argument to Cloud Build, and Cloud Build refuses a build
+	with an argument over 10,000 characters. The deploy script grew from 5,337 characters
+	(v1.879.0) to 10,130 (v1.880.0); the refused `$PIN` hid it until v1.880.1 merged, and then both
+	app-deploy-test and app-deploy-prod were refused again. Its notes moved to the top of the file
+	(where nothing counts against the limit) and each argument is held to 9,500 here."""
+
+	def setUp(self):
+		try:
+			import yaml
+		except ImportError:
+			yaml = None
+		_tool_or_skip(self, yaml, "PyYAML")
+
+	def test_every_step_argument_stays_within_the_budget(self):
+		self.assertLess(CLOUD_BUILD_ARG_BUDGET, CLOUD_BUILD_ARG_LIMIT)
+		for path in sorted(INFRA.glob("cloudbuild*.yaml")):
+			with self.subTest(path=path.name):
+				self.assertEqual(
+					_overlong_args(path.read_text(encoding="utf-8")),
+					[],
+					f"{path.name}: a step argument is over {CLOUD_BUILD_ARG_BUDGET} bytes (Cloud Build "
+					f"refuses the build past {CLOUD_BUILD_ARG_LIMIT}). Move notes out of the script "
+					"into top-level comments, or the script into a file of its own.",
+				)
+
+	def test_the_deploy_script_keeps_no_notes_but_its_markers(self):
+		notes = [
+			line.strip() for line in _script_block(DEPLOY_YAML).splitlines() if line.lstrip().startswith("#")
+		]
+		self.assertEqual(
+			notes,
+			["# prod pin: begin", "# prod pin: end", "# vm probe: begin", "# vm probe: end"],
+			"a note inside the deploy script counts against Cloud Build's 10,000-character limit on "
+			"the step's argument: put it in the file's top-level comments, above `steps:`",
+		)
+
+	def test_an_argument_over_the_budget_is_caught(self):
+		def build(size):
+			script = "set -e\n" + "#" * (size - len("set -e\n"))
+			return f"steps:\n  - name: 'x'\n    args:\n      - '-c'\n      - {json.dumps(script)}\n"
+
+		self.assertEqual(_overlong_args(build(CLOUD_BUILD_ARG_BUDGET)), [])
+		self.assertEqual(
+			_overlong_args(build(CLOUD_BUILD_ARG_BUDGET + 1)),
+			[(".steps[0].args[1]", CLOUD_BUILD_ARG_BUDGET + 1)],
+		)
+		# v1.880.1's deploy script: 10,131 characters, 10,167 bytes.
+		self.assertEqual(_overlong_args(build(10_167)), [(".steps[0].args[1]", 10_167)])
+
+
 class ExampleTagTests(unittest.TestCase):
 	"""The examples are commands people paste. Each names the one release pair, and none of
 	these files names any other v16 release, in an example or in a note on what was verified."""

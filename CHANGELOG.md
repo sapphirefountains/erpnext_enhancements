@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.880.2] - 2026-12-07
+
+### Fixed
+
+- **Deploys from `main` work again, second blocker.** v1.880.1 merged, and Cloud Build refused
+  both app-deploy-test and app-deploy-prod with `invalid build: invalid .steps field: build step
+  0 arg 1 too long (max: 10000)`. **Cloud Build refuses a build whose step has an argument longer
+  than 10,000 characters**, and the deploy step's whole `- |` script is one argument (`sh -c`'s).
+  It was 5,337 characters at v1.879.0 and 10,130 at v1.880.0, which added the prod pin's read
+  token and the vm probe. The refused `$PIN` (v1.880.1) was hiding this: Cloud Build reported the
+  substitution first. Nothing ran either time, and TEST and prod stayed on 1.879.0.
+- **No behavior change.** The script's 11 note lines (1,010 characters) moved out of the script
+  and into the file's top-level comments above `steps:`, where nothing counts against the limit.
+  The four section markers the tests read (`# prod pin: begin/end`, `# vm probe: begin/end`)
+  stay. The argument is now 9,121 characters (9,157 UTF-8 bytes; the emoji in its messages make
+  bytes run ahead). No executable line changed. Checked three ways:
+  - Every key of the parsed build other than the script is identical.
+  - The script with its `#` lines stripped is byte-identical before and after (9,089 bytes,
+    sha256 `303a20af…`), and the new script is exactly the old one minus those 11 lines.
+  - bash's own parse of each version, printed with `declare -f` (which drops comments only where
+    the shell reads them as comments), is identical.
+- **A guard with headroom.** `test_pre_migrate_backup.CloudBuildArgLengthTests` holds every step
+  argument of every `infra/cloudbuild*.yaml` to 9,500 UTF-8 bytes, the stricter reading of Cloud
+  Build's limit, so the addition that would cross 10,000 fails in CI before a merge. It also holds
+  the deploy script to its four markers and no other note. Against v1.880.1's file both tests fail
+  (10,167 bytes); the synthetic case pins that exact size too.
+- **Follow-up, not done here:** the durable fix is to move the deploy script into a file of its
+  own in the repository and have the step run it. That takes the script off Cloud Build's argument
+  limit for good. Headroom under the 9,500 budget is now 343 bytes.
+
 ## [1.880.1] - 2026-12-07
 
 ### Fixed
