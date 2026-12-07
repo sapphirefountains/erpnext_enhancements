@@ -19,10 +19,11 @@ command infra/cloudbuild-upstream.yaml uses. What this file adds is the choosing
    - prod does not run this app's commit that the build checked out, main's tip (SKIPPED). Since
      v1.877.0 a merge reaches prod only once its app-deploy-prod build is approved, and the
      pre-flight below reads main's fixtures and hooks, not prod's. The build's commit is its
-     $COMMIT_SHA, or main's tip read from GitHub when that is blank (main_tip); the log says which.
-     Either commit unreadable is ATTENTION. It is read after every check above that ends ATTENTION, so
-     those still alert while a deploy waits, and an approved Retry of an unfinished update (below)
-     is not held by it. It is read again before prod.
+     $COMMIT_SHA, or main's tip read from GitHub when that is blank (main_tip, signed in with the
+     Cloud Build connection's read token); the log says which. Either commit unreadable is
+     ATTENTION. It is read after every check above that ends ATTENTION, so those still alert while
+     a deploy waits, and an approved Retry of an unfinished update (below) is not held by it. It is
+     read again before prod.
    A gate that cannot be read counts as closed.
 2. **The pair.** The newest published v16 release of each app (from GitHub's releases, never a
    prerelease or a draft) that is at least `soak_days` old, not above a pin, and never lower than
@@ -74,6 +75,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import base64
 import dataclasses
 import datetime as dt
 import json
@@ -100,6 +102,15 @@ MARKER = "UPSTREAM-AUTO-JSON "
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 #: This repository, read by main_tip and nothing else in this file.
 APP_REPO = "https://github.com/sapphirefountains/erpnext_enhancements.git"
+#: The trigger this build runs under. Its source is this repository in the Cloud Build GitHub
+#: connection, and main_tip asks that connection for a read token for it.
+UPSTREAM_TRIGGER = "app-upstream-auto"
+#: The connection's short-lived read token for one repository (Cloud Build API v2; no gcloud command
+#: calls it). infra/cloudbuild-deploy.yaml asks the same endpoint for its pin.
+READ_TOKEN_URL = "https://cloudbuild.googleapis.com/v2/{repository}:accessReadToken"
+REPOSITORY_RE = re.compile(r"^projects/[^/\s]+/locations/[^/\s]+/connections/[^/\s]+/repositories/[^/\s]+$")
+#: An OAuth access token or a GitHub token: one word, nothing a header or the shell would read twice.
+TOKEN_RE = re.compile(r"^[A-Za-z0-9._~+/=-]+$")
 #: How long after another build finishes this one stays away.
 DEPLOY_GAP_MINUTES = 30
 #: The remote update's own budget: 2400 s for the update and its backup plus one 900 s lock wait,
@@ -338,10 +349,20 @@ class Runner:
 	"""Runs a command, echoing its output to the build log as it comes, and returns it. Tests
 	replace this with a stand-in."""
 
-	def run(self, args: list[str], *, timeout: int, stdin: str | None = None, echo: bool = True):
+	def run(
+		self,
+		args: list[str],
+		*,
+		timeout: int,
+		stdin: str | None = None,
+		echo: bool = True,
+		env: dict[str, str] | None = None,
+	):
+		# env adds to this process's environment, for a value that must not be an argument (main_tip).
 		proc = subprocess.Popen(
 			args,
 			stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+			env={**os.environ, **env} if env else None,
 			stdout=subprocess.PIPE,
 			stderr=subprocess.STDOUT,
 			text=True,
@@ -392,6 +413,22 @@ class Runner:
 
 	def http_get(self, url: str, *, accept: str) -> str:
 		request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": USER_AGENT})
+		with urllib.request.urlopen(request, timeout=30) as response:
+			return response.read().decode("utf-8")
+
+	def http_post(self, url: str, *, bearer: str, body: str = "{}") -> str:
+		"""A JSON POST signed with an OAuth access token, which travels in a header: never an argument,
+		never the log."""
+		request = urllib.request.Request(
+			url,
+			data=body.encode("utf-8"),
+			method="POST",
+			headers={
+				"Authorization": f"Bearer {bearer}",
+				"Content-Type": "application/json",
+				"User-Agent": USER_AGENT,
+			},
+		)
 		with urllib.request.urlopen(request, timeout=30) as response:
 			return response.read().decode("utf-8")
 
@@ -639,30 +676,116 @@ def _check_watched(git, app, old, new, path, entries, flags, notes):
 		)
 
 
-def main_tip(runner: Runner) -> str:
+class _TipStepFailed(Exception):
+	"""main_tip's way out of a failed step: which step, and why, in words safe for the build log."""
+
+	def __init__(self, step: str, why: str):
+		super().__init__(step, why)
+		self.step, self.why = step, why
+
+
+def _failure(exc: BaseException) -> str:
+	"""An exception as main_tip logs it: its type, and an HTTP status where it has one. Never its text,
+	which for some exceptions quotes what the command or the server said."""
+	code = getattr(exc, "code", None)
+	return f"raised {type(exc).__name__}" + (f" (HTTP {code})" if isinstance(code, int) else "")
+
+
+def main_tip(runner: Runner, *, project: str = "", region: str = "", say=None) -> str:
 	"""The commit at the tip of this repository's main branch, read from GitHub, or "" when it cannot
 	be read. A build whose $COMMIT_SHA is blank holds prod to this instead (Orchestrator._build_commit).
 
-	It is the one place this file reads the repository, so that a read with credentials, once the
-	repository is private, replaces this function and nothing else. infra/cloudbuild-deploy.yaml reads
-	the same tip in shell, for its own pin. It reads one ref with a short timeout and keeps only a line
-	that is exactly a commit and that ref: git's warnings share the output (Runner merges stderr in).
-	GIT_TERMINAL_PROMPT=0 makes a repository that asks for credentials fail at once instead of waiting
-	for a terminal that is not there."""
+	It is the one place this file reads the repository, and the read is signed in, so that it goes on
+	working once the repository is private (infra/docs/private-repo.md). The credential is the Cloud
+	Build GitHub connection's short-lived read token for the repository this build's own trigger
+	builds: the trigger names the repository, the build's access token pays for the token, and git
+	sends the token. infra/cloudbuild-deploy.yaml reads the same tip the same way, in shell, for its
+	own pin.
+
+	No token is ever an argument or a line of the log: the access token goes in a request header, the
+	read token reaches git through its environment, and nothing here echoes. Any step that fails gives
+	"", and there is no anonymous read to fall back on: a fallback would hide a credential that had
+	stopped working until the day the repository went private. It reads one ref with a short timeout
+	and keeps only a line that is exactly a commit and that ref: git's warnings share the output
+	(Runner merges stderr in).
+
+	When it gives up it tells `say` which step failed (v1.880.0), so that a token path that has broken
+	is found from the build log rather than guessed at. The line holds the step's name and an exit code
+	or an exception's type, never a command's output or an exception's text: the access token step's
+	output is the token itself, and one rule for every step keeps that from changing by accident."""
 	try:
-		code, out = runner.run(
-			["env", "GIT_TERMINAL_PROMPT=0", "git", "ls-remote", APP_REPO, "refs/heads/main"],
-			timeout=60,
-			echo=False,
+		if not (project and region):
+			raise _TipStepFailed("naming this build's trigger", "needs the project and the region, and one is blank")
+
+		def run(step: str, args: list[str], **extra) -> str:
+			try:
+				code, out = runner.run(args, timeout=60, echo=False, **extra)
+			except Exception as exc:
+				raise _TipStepFailed(step, _failure(exc)) from None
+			if code != 0:
+				raise _TipStepFailed(step, f"exited {code}")
+			return out
+
+		step = f"reading the repository the {UPSTREAM_TRIGGER} trigger builds (gcloud builds triggers describe)"
+		describe = [
+			"gcloud",
+			"builds",
+			"triggers",
+			"describe",
+			UPSTREAM_TRIGGER,
+			f"--project={project}",
+			f"--region={region}",
+			"--format=value(sourceToBuild.repository)",
+		]
+		repository = _last_matching_line(run(step, describe), REPOSITORY_RE)
+		if not repository:
+			raise _TipStepFailed(step, "printed no repository of the Cloud Build GitHub connection")
+		step = "asking gcloud for this build's access token (gcloud auth print-access-token)"
+		access = _last_matching_line(run(step, ["gcloud", "auth", "print-access-token"]), TOKEN_RE)
+		if not access:
+			raise _TipStepFailed(step, "printed nothing shaped like a token")
+		step = "asking the Cloud Build GitHub connection for a read token (accessReadToken)"
+		try:
+			answer = runner.http_post(READ_TOKEN_URL.format(repository=repository), bearer=access)
+		except Exception as exc:
+			raise _TipStepFailed(step, _failure(exc)) from None
+		step = "reading the read token out of the connection's answer"
+		try:
+			answer = json.loads(answer)
+		except Exception as exc:
+			raise _TipStepFailed(step, _failure(exc)) from None
+		token = answer.get("token") if isinstance(answer, dict) else None
+		if not isinstance(token, str) or not TOKEN_RE.match(token):
+			raise _TipStepFailed(step, "found no token of the expected shape in it")
+		basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+		step = "reading main from GitHub with the read token (git ls-remote)"
+		out = run(
+			step,
+			["git", "ls-remote", APP_REPO, "refs/heads/main"],
+			env={
+				"GIT_TERMINAL_PROMPT": "0",
+				"GIT_CONFIG_COUNT": "1",
+				"GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+				"GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
+			},
 		)
-	except OSError:
+		for line in out.splitlines():
+			commit, _, ref = line.strip().partition("\t")
+			if ref == "refs/heads/main" and COMMIT_RE.match(commit.lower()):
+				return commit.lower()
+		raise _TipStepFailed(step, "printed no line for refs/heads/main")
+	except _TipStepFailed as failed:
+		# The caller turns "" into ATTENTION; this line says where the read stopped.
+		if say is not None:
+			say(f"main's tip could not be read from GitHub: {failed.step} {failed.why}")
 		return ""
-	if code != 0:
-		return ""
-	for line in out.splitlines():
-		commit, _, ref = line.strip().partition("\t")
-		if ref == "refs/heads/main" and COMMIT_RE.match(commit.lower()):
-			return commit.lower()
+
+
+def _last_matching_line(out: str, pattern: re.Pattern) -> str:
+	"""The last line of a command's output that is wholly `pattern`: gcloud's warnings share it."""
+	for line in reversed(out.splitlines()):
+		if pattern.match(line.strip()):
+			return line.strip()
 	return ""
 
 
@@ -1819,7 +1942,9 @@ class Orchestrator:
 			if COMMIT_RE.match(self.config.commit):
 				self._commit = (self.config.commit, "the build's COMMIT_SHA")
 			else:
-				tip = main_tip(self.runner)
+				tip = main_tip(
+					self.runner, project=self.config.project, region=self.config.region, say=self.say
+				)
 				self._commit = (
 					(tip, "COMMIT_SHA is blank, so main's tip, read from GitHub")
 					if tip

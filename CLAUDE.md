@@ -266,6 +266,15 @@ Verified, and all of them expensive to rediscover:
   in silence. Aggregates go through `frappe.db.sql` with bound params, `frappe.db.count`, or
   v16's dict form (`{"COUNT": "name", "as": "n"}`). `tests/test_quickbooks_matching.py`
   walks every call site now.
+- **Nothing may read this repository anonymously: it goes private on December 10 or later.**
+  A private repository answers "Repository not found" to a read without a credential, so an
+  anonymous `git ls-remote`, clone, `curl` of `raw.githubusercontent.com` or unauthenticated
+  API call that works today fails on the day of the flip, in whatever deploy, job or runbook
+  step holds it. The VMs fetch with a read-only deploy key each, set in the app checkout's own
+  `.git/config`; the prod pin reads `main` with a read token from the Cloud Build GitHub
+  connection, passed through environment and standard input, never as an argument (v1.880.0).
+  Add a reader of this repository through one of those, never as a bare URL.
+  Runbook: [`infra/docs/private-repo.md`](infra/docs/private-repo.md).
 
 ## Conventions
 
