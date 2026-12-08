@@ -39,7 +39,7 @@ export function status_cell(row, h) {
 
 export function sent_cell(row, h) {
 	const sent = row.sent || {};
-	const tone = { sent: "good", failed: "danger", pending: "warn" }[sent.state] || "neutral";
+	const tone = { sent: "good", failed: "danger", pending: "warn", partial: "warn", blocked: "warn" }[sent.state] || "neutral";
 	let html = sent.state === "none" ? plain(__(sent.label || "")) : chip(__(sent.label || ""), tone);
 	if (sent.last_on) {
 		html += `<div class="sf-qo-note">${esc(h.when(sent.last_on))}</div>`;

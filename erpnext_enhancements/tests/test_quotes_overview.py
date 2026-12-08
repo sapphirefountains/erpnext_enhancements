@@ -136,6 +136,100 @@ class TestSent(unittest.TestCase):
 		out = qm.sent_summary(Q("a"), [email("C1", "buyer@example.test", status="Sending")], {})
 		self.assertEqual(out["state"], "pending")
 
+	def one(self, comm_status="", queue_status=None):
+		comm = email("C1", "buyer@example.test", status=comm_status)
+		return qm.sent_summary(Q("a"), [comm], {"C1": queue_status} if queue_status else {})
+
+	def test_every_email_state_frappe_writes_has_a_reading(self):
+		# Email Queue.status and Communication.delivery_status at v16.61
+		cases = {
+			"Not Sent": "pending",
+			"Sending": "pending",
+			"Sent": "sent",
+			"Partially Sent": "partial",
+			"Error": "failed",
+			"Opened": "sent",
+			"Clicked": "sent",
+			"Read": "sent",
+			"Bounced": "failed",
+			"Soft-Bounced": "failed",
+			"Rejected": "failed",
+			"Delayed": "pending",
+			"Marked As Spam": "blocked",
+			"Recipient Unsubscribed": "blocked",
+		}
+		self.assertEqual(
+			set(cases), set(qm.EMAIL_STATES) - {"Delivered", "Queued", "Scheduled", "Failed", "Expired"}
+		)
+		for word, state in cases.items():
+			for where in ("queue", "communication"):
+				with self.subTest(word, where=where):
+					out = self.one(queue_status=word) if where == "queue" else self.one(word)
+					self.assertEqual(out["entries"][0]["state"], state)
+					self.assertEqual(out["state"], state)
+
+	def test_partially_sent_is_not_on_its_way(self):
+		out = self.one(queue_status="Partially Sent")
+		self.assertEqual((out["state"], out["label"]), ("partial", "Email partly sent"))
+		self.assertNotIn("on its way", out["label"])
+
+	def test_spam_and_unsubscribed_do_not_read_plain_emailed(self):
+		spam = self.one("Marked As Spam")
+		self.assertEqual((spam["state"], spam["label"]), ("blocked", "Emailed, marked as spam"))
+		unsub = self.one("Recipient Unsubscribed")
+		self.assertEqual((unsub["state"], unsub["label"]), ("blocked", "Emailed, recipient unsubscribed"))
+		self.assertTrue(unsub["entries"][0]["detail"])
+
+	def test_a_blank_or_unfamiliar_word_is_not_called_sent(self):
+		for word in ("", "Teleported"):
+			with self.subTest(word):
+				out = self.one(word)
+				self.assertEqual(out["state"], "unknown")
+				self.assertIn("unconfirmed", out["label"])
+				self.assertNotEqual(out["label"], "Emailed")
+
+	def test_the_worse_of_queue_and_communication_wins(self):
+		self.assertEqual(self.one("Bounced", "Sent")["state"], "failed")
+		self.assertEqual(self.one("Sent", "Not Sent")["state"], "pending")
+		self.assertEqual(self.one("", "Sent")["state"], "sent")
+		self.assertEqual(self.one("Teleported", "Sent")["state"], "sent")
+
+	def test_an_unconfirmed_resend_does_not_unsend_a_good_one(self):
+		comms = [
+			email("C1", "buyer@example.test", "2026-12-02 10:00:00"),
+			email("C2", "buyer@example.test", "2026-12-03 10:00:00", status=""),
+		]
+		out = qm.sent_summary(Q("a"), comms, {})
+		self.assertEqual((out["state"], out["label"]), ("sent", "Emailed"))
+		self.assertEqual(out["last_on"], "2026-12-02 10:00:00")
+
+	def test_times_go_out_with_a_space_so_desk_keeps_the_time(self):
+		# frappe.datetime.str_to_user reads a string with no space as a bare date (v16.61)
+		when = datetime.datetime(2026, 12, 2, 10, 5, 7)
+		comm = email("C1", "buyer@example.test", when)
+		out = qm.build(
+			[Q("A1", creation=datetime.datetime(2026, 12, 1, 9, 0, 0), modified=datetime.date(2026, 12, 1))],
+			TODAY,
+			communications={"A1": [comm]},
+		)
+		row = out["rows"][0]
+		self.assertEqual(row["issued_on"], "2026-12-01 09:00:00")
+		self.assertEqual(row["sent"]["last_on"], "2026-12-02 10:05:07")
+		self.assertEqual(row["sent"]["entries"][0]["on"], "2026-12-02 10:05:07")
+		self.assertEqual(row["updated_on"], "2026-12-01")
+		for stamp in (row["issued_on"], row["sent"]["last_on"]):
+			self.assertIn(" ", stamp)
+			self.assertNotIn("T", stamp)
+
+	def test_a_recorded_answers_time_goes_out_with_a_space_too(self):
+		out = qm.response_for(
+			{
+				"quotation": Q("a"),
+				"responses": [{"state": "accepted", "on": datetime.datetime(2026, 12, 6, 8, 0, 0)}],
+			}
+		)
+		self.assertEqual(out["on"], "2026-12-06 08:00:00")
+
 
 class TestResponse(unittest.TestCase):
 	def ctx(self, q, **kw):
@@ -163,14 +257,38 @@ class TestResponse(unittest.TestCase):
 
 	def test_schedule_is_inferred_not_recorded(self):
 		est = {"name": "EST-1", "status": "Issued", "quotation": "A2"}
-		out = qm.response_for(self.ctx(Q("A2"), estimate=est, schedules=[{"name": "SOV-1"}]))
+		locked = [{"name": "SOV-1", "status": "Locked"}]
+		out = qm.response_for(self.ctx(Q("A2"), estimate=est, schedules=locked))
 		self.assertEqual(
 			(out["state"], out["kind"], out["recorded"]), ("accepted", "contract_schedule", False)
 		)
 		# an older revision's quotation does not pick up the later one's schedule
-		self.assertEqual(
-			qm.response_for(self.ctx(Q("A1"), estimate=est, schedules=[{"name": "SOV-1"}]))["state"], "none"
-		)
+		self.assertEqual(qm.response_for(self.ctx(Q("A1"), estimate=est, schedules=locked))["state"], "none")
+
+	def test_only_a_locked_or_closed_schedule_counts(self):
+		est = {"name": "EST-1", "status": "Issued", "quotation": "A2"}
+		for status, state in (
+			("Draft", "none"),
+			("Locked", "accepted"),
+			("Closed", "accepted"),
+			(None, "none"),
+		):
+			with self.subTest(status):
+				out = qm.response_for(
+					self.ctx(Q("A2"), estimate=est, schedules=[{"name": "SOV-1", "status": status}])
+				)
+				self.assertEqual(out["state"], state)
+
+	def test_a_draft_quotation_is_never_credited_with_the_estimates_answer(self):
+		est = {"name": "EST-1", "status": "Accepted", "quotation": "A2"}
+		draft = Q("A2", docstatus=0, status="Draft")
+		self.assertEqual(qm.response_for(self.ctx(draft, estimate=est))["state"], "none")
+		self.assertEqual(qm.response_for(self.ctx(Q("A2", docstatus=2), estimate=est))["state"], "none")
+		self.assertEqual(qm.response_for(self.ctx(Q("A2"), estimate=est))["state"], "accepted")
+		# and the summary agrees with the row: nothing accepted, no "accepted" warning
+		out = qm.build([draft], TODAY, estimates={"EST-1": dict(est, can_open=True)})
+		self.assertEqual(out["rows"][0]["response"]["state"], "none")
+		self.assertEqual(out["summary"]["accepted"], [])
 
 	def test_a_recorded_customer_answer_beats_every_inference(self):
 		est = {"name": "EST-1", "status": "Issued", "quotation": "A2"}
@@ -307,6 +425,7 @@ class World:
 	def __init__(self):
 		self.tables = {}
 		self.calls = []
+		self.orders = []  # (doctype, order_by) of every query
 		self.errors = []
 		self.denied = set()  # (doctype, name) the viewer may not read
 		self.denied_doctypes = set()
@@ -315,7 +434,7 @@ class World:
 		self.meta_fields = {
 			"Quotation": {"custom_source_opportunity", "custom_estimate", "opportunity", "grand_total"},
 			"Project": {"custom_opportunity"},
-			"Opportunity": {"custom_project"},
+			"Opportunity": {"custom_project", "custom_created_project"},
 		}
 
 	def add(self, doctype, **row):
@@ -336,9 +455,14 @@ class World:
 
 	def query(self, doctype, filters=None, fields=None, pluck=None, limit_page_length=None, order_by=None):
 		self.calls.append((doctype, filters, fields, pluck))
+		self.orders.append((doctype, order_by))
 		if doctype in self.broken:
 			raise RuntimeError(f"{doctype} is broken")
 		rows = [r for r in self.tables.get(doctype, []) if self.match(r, filters)]
+		if order_by in ("creation desc", "creation asc"):
+			rows = sorted(rows, key=lambda r: str(r.get("creation") or ""), reverse=order_by.endswith("desc"))
+		if limit_page_length:
+			rows = rows[:limit_page_length]
 		if pluck:
 			return [r[pluck] for r in rows]
 		if fields:
@@ -626,6 +750,123 @@ class TestEndpoints(unittest.TestCase):
 		out = self.qo.for_opportunity("OPP-1")
 		self.assertTrue(out["truncated"])
 		self.assertEqual(len(out["rows"]), 2)
+		# the newest two survive the cut
+		self.assertEqual(self.names(out), ["QTN-3", "QTN-2"])
+
+	def test_truncation_is_decided_before_the_per_document_filter(self):
+		# three listed, the cap is two, and the document check drops one: two shown, still "more exist"
+		self.qo.MAX_QUOTATIONS = 2
+		orig = self.frappe.has_permission
+
+		def doc_level(doctype, ptype="read", doc=None, throw=False, **kw):
+			if (doctype, doc) == ("Quotation", "QTN-1"):
+				return False
+			return orig(doctype, ptype, doc, throw)
+
+		self.frappe.has_permission = doc_level
+		out = self.qo.for_opportunity("OPP-1")
+		self.assertEqual(self.names(out), ["QTN-3", "QTN-2"])
+		self.assertTrue(out["truncated"])
+
+	def test_not_truncated_when_everything_fits(self):
+		self.assertFalse(self.qo.for_opportunity("OPP-1")["truncated"])
+
+	def test_candidate_and_queue_lookups_are_ordered(self):
+		self.world.add(
+			"Email Queue", name="EQ-1", communication="COM-1", status="Error", creation="2026-12-03 10:01:00"
+		)
+		self.world.add(
+			"Email Queue", name="EQ-2", communication="COM-1", status="Sent", creation="2026-12-03 10:05:00"
+		)
+		self.qo.for_opportunity("OPP-1")
+		quotation_lookups = [o for d, o in self.world.orders if d == "Quotation"]
+		self.assertTrue(quotation_lookups)
+		self.assertTrue(all(o == "creation desc" for o in quotation_lookups))
+		self.assertEqual([o for d, o in self.world.orders if d == "Email Queue"], ["creation asc"])
+
+	def test_the_newest_queue_row_decides_the_email_state(self):
+		# the newest row last in the list, oldest first in the table: a stale Error must not win
+		self.world.add(
+			"Email Queue", name="EQ-2", communication="COM-1", status="Sent", creation="2026-12-03 10:05:00"
+		)
+		self.world.add(
+			"Email Queue", name="EQ-1", communication="COM-1", status="Error", creation="2026-12-03 10:01:00"
+		)
+		out = self.qo.for_opportunity("OPP-1")
+		row = next(r for r in out["rows"] if r["name"] == "QTN-2")
+		self.assertEqual(row["sent"]["state"], "sent")
+		self.world.tables["Email Queue"] = []
+		self.world.add(
+			"Email Queue", name="EQ-3", communication="COM-1", status="Error", creation="2026-12-03 10:09:00"
+		)
+		self.world.add(
+			"Email Queue", name="EQ-4", communication="COM-1", status="Sent", creation="2026-12-03 10:02:00"
+		)
+		row = next(r for r in self.qo.for_opportunity("OPP-1")["rows"] if r["name"] == "QTN-2")
+		self.assertEqual(row["sent"]["state"], "failed")
+
+	def test_a_viewer_who_cannot_read_the_estimate_gets_no_estimate_facts(self):
+		w = self.world
+		w.tables["Estimate"] = [
+			Row(e, status="Accepted") if e.name == "EST-2" else e for e in w.tables["Estimate"]
+		]
+		w.add("Schedule of Values", name="SOV-1", estimate="EST-2", status="Locked")
+		w.denied.add(("Estimate", "EST-2"))
+		out = self.qo.for_opportunity("OPP-1")
+		group = next(g for g in out["groups"] if g["estimate"] == "EST-2")
+		self.assertEqual(
+			(group["can_open"], group["revision"], group["estimate_status"]), (False, None, None)
+		)
+		row = next(r for r in out["rows"] if r["name"] == "QTN-2")
+		self.assertEqual(
+			row["estimate"], {"name": "EST-2", "revision": None, "status": None, "can_open": False}
+		)
+		self.assertEqual(row["response"]["state"], "none")
+		self.assertEqual(out["summary"]["accepted"], [])
+		# the quotation rows they can open are all still there
+		self.assertEqual(self.names(out), ["QTN-3", "QTN-2", "QTN-1"])
+		# and nothing was read from the estimate's schedules for them
+		for doctype, filters, _fields, _pluck in w.calls:
+			if doctype == "Schedule of Values":
+				self.assertNotIn("EST-2", filters["estimate"][1])
+
+	def test_a_viewer_who_can_read_the_estimate_gets_its_answer(self):
+		w = self.world
+		w.tables["Estimate"] = [
+			Row(e, status="Accepted") if e.name == "EST-2" else e for e in w.tables["Estimate"]
+		]
+		row = next(r for r in self.qo.for_opportunity("OPP-1")["rows"] if r["name"] == "QTN-2")
+		self.assertEqual(row["response"]["kind"], "estimate")
+		self.assertEqual(row["estimate"]["revision"], 2)
+
+	def test_only_a_locked_or_closed_schedule_is_asked_for_and_counted(self):
+		w = self.world
+		w.add("Schedule of Values", name="SOV-1", estimate="EST-2", status="Draft")
+		row = next(r for r in self.qo.for_opportunity("OPP-1")["rows"] if r["name"] == "QTN-2")
+		self.assertEqual(row["response"]["state"], "none")
+		w.tables["Schedule of Values"][0]["status"] = "Locked"
+		row = next(r for r in self.qo.for_opportunity("OPP-1")["rows"] if r["name"] == "QTN-2")
+		self.assertEqual((row["response"]["kind"], row["response"]["recorded"]), ("contract_schedule", False))
+		for doctype, filters, fields, _pluck in w.calls:
+			if doctype == "Schedule of Values":
+				self.assertEqual(filters["status"], ["in", ["Locked", "Closed"]])
+				self.assertIn("status", fields)
+
+	def test_the_project_a_deal_created_is_followed(self):
+		# the hand-off engine stamps Opportunity.custom_created_project; Project.custom_opportunity is blank
+		w = self.world
+		w.add("Opportunity", name="OPP-3", custom_created_project="PRJ-3")
+		w.add("Project", name="PRJ-3")
+		w.add("Estimate", name="EST-3", revision=1, status="Issued", quotation="QTN-9", project="PRJ-3")
+		w.add("Quotation", **Q("QTN-9", custom_estimate="EST-3"))
+		self.assertEqual(self.names(self.qo.for_opportunity("OPP-3")), ["QTN-9"])
+		# and the other way: the project finds the deal that names it
+		w.add("Quotation", **Q("QTN-8", custom_source_opportunity="OPP-3", creation="2026-12-06 09:00:00"))
+		self.assertEqual(self.names(self.qo.for_project("PRJ-3")), ["QTN-8", "QTN-9"])
+
+	def test_a_created_project_that_is_gone_is_ignored(self):
+		self.world.add("Opportunity", name="OPP-4", custom_created_project="PRJ-GONE")
+		self.assertEqual(self.names(self.qo.for_opportunity("OPP-4")), [])
 
 
 if __name__ == "__main__":

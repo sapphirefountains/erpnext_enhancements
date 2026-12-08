@@ -68,7 +68,7 @@ globalThis.frappe = {
 globalThis.format_currency = (v, c) => `${c || ""} ${Number(v).toFixed(2)}`;
 
 const view = await import(url("public/js/estimating/quotes_overview_view.js"));
-await import(url("public/js/quotes_overview.bundle.js"));
+const bundle_module = await import(url("public/js/quotes_overview.bundle.js"));
 const bundle = globalThis.sf_quotes_overview;
 
 const h = {
@@ -353,6 +353,83 @@ await test("every form script requires the bundle's level and binds its own DocT
 await test("the three scripts are in hooks.py, each under its own DocType", () => {
 	const hooks = read("hooks.py");
 	for (const [file] of FORMS) assert.equal(hooks.split(file).length - 1, 1, `${file} listed once`);
+});
+
+// ------------------------------------------------------------------------------ times and stale bundles
+
+await test("a time reaches str_to_user with a space, so Desk keeps the time of day", () => {
+	// v16.61 reads a string with no space as a bare date: model it, and give it the server's string and
+	// an ISO one with a "T" from anywhere else.
+	const real = frappe.datetime.str_to_user;
+	frappe.datetime.str_to_user = (v) => (String(v).includes(" ") ? `datetime:${v}` : `date:${v}`);
+	try {
+		for (const stamp of ["2026-12-01 09:00:00", "2026-12-01T09:00:00", "2026-12-01 09:00:00.123456"]) {
+			const html = bundle_module.html_for(payload([row("QTN-1", { issued_on: stamp, sent: { state: "none", label: "No email on record", last_on: null, to: [], count: 0, entries: [] } })]));
+			assert.ok(html.includes("datetime:2026-12-01 09:00:00"), `${stamp} lost its time: ${html.match(/(date|datetime):[^<]*/g)}`);
+		}
+	} finally {
+		frappe.datetime.str_to_user = real;
+	}
+});
+
+await test("partly sent and blocked emails are a warn chip, an unconfirmed one is neutral", () => {
+	const sent = (state, label) => ({ state, label, last_on: null, to: [], count: 1, entries: [] });
+	const render = (state, label) => view.render(payload([row("QTN-1", { sent: sent(state, label) })]), h);
+	assert.ok(render("partial", "Email partly sent").includes("sf-chip--warn"));
+	assert.ok(render("blocked", "Emailed, marked as spam").includes("sf-chip--warn"));
+	assert.ok(!/sf-chip--(good|warn|danger)[^>]*>Email on record/.test(render("unknown", "Email on record, delivery unconfirmed")));
+});
+
+function run_form_script(file, doctype) {
+	let handlers;
+	const keep = { ui: frappe.ui, require: frappe.require, show_alert: frappe.show_alert };
+	frappe.ui = { form: { on: (dt, h2) => { assert.equal(dt, doctype); handlers = h2; } } };
+	new Function("frappe", "__", read(file))(frappe, globalThis.__);
+	return { handlers, restore: () => Object.assign(frappe, keep) };
+}
+
+await test("a stale bundle draws a Reload note in the section, never a dialog or silence", () => {
+	for (const [file, doctype] of FORMS.slice(0, 2)) {
+		const { handlers, restore } = run_form_script(file, doctype);
+		const old = globalThis.sf_quotes_overview;
+		globalThis.sf_quotes_overview = { version: 0, mount() { throw new Error("must not mount"); } };
+		frappe.require = (_files, cb) => cb();
+		let alerts = 0, msgs = 0;
+		frappe.msgprint = () => { msgs += 1; };
+		frappe.show_alert = () => { alerts += 1; };
+		const { frm, wrapper } = make_form(doctype, "X-1");
+		try {
+			handlers.refresh(frm);
+			assert.ok(wrapper.html_.includes("Reload this page"), `${file} drew no note`);
+			assert.equal(frm.shown, true, `${file} left the section hidden`);
+			assert.equal(msgs, 0, "no dialog");
+		} finally {
+			globalThis.sf_quotes_overview = old;
+			delete frappe.msgprint;
+			restore();
+		}
+	}
+});
+
+await test("the Estimate's button says reload with an alert, not a dialog", () => {
+	const [file, doctype] = FORMS[2];
+	const { handlers, restore } = run_form_script(file, doctype);
+	const old = globalThis.sf_quotes_overview;
+	globalThis.sf_quotes_overview = { version: 0 };
+	frappe.require = (_files, cb) => cb();
+	let button, alerts = [], msgs = 0;
+	frappe.msgprint = () => { msgs += 1; };
+	frappe.show_alert = (a) => alerts.push(a.message);
+	try {
+		handlers.refresh({ is_new: () => false, add_custom_button: (_label, fn) => { button = fn; } });
+		button();
+		assert.deepEqual(alerts, ["Reload this page to see the quotations."]);
+		assert.equal(msgs, 0);
+	} finally {
+		globalThis.sf_quotes_overview = old;
+		delete frappe.msgprint;
+		restore();
+	}
 });
 
 // ----------------------------------------------------------------------------------- the stylesheet

@@ -5,7 +5,7 @@
 
 The Quotes overview (v1.889.0) puts every quotation of a deal or a project on one screen. This module
 is the whole decision: :mod:`quotes_overview` only fetches what the viewer may read and hands it here,
-so every rule below runs under plain ``unittest`` (``tests/test_quotes_overview_math.py``).
+so every rule below runs under plain ``unittest`` (``tests/test_quotes_overview.py``).
 
 A quotation row answers four questions:
 
@@ -34,20 +34,66 @@ no change here beyond feeding its records in as ``responses`` (a list of ``{quot
 on, by, via, note}``): ``explicit_response`` already reads them and wins over every inference, the
 newest record deciding. ``quotes_overview.fetch_responses`` is the one loader to fill.
 
-Dates and times arrive and leave as the ISO strings frappe's ``get_all`` returns or as ``date`` and
-``datetime`` objects; they are only ever compared, never parsed, except ``valid_till``.
+Dates and times arrive as the strings frappe's ``get_all`` returns or as ``date`` and ``datetime``
+objects, and leave as strings: a datetime as ``YYYY-MM-DD HH:MM:SS`` with a **space**, because Desk's
+``frappe.datetime.str_to_user`` reads a string with no space as a bare date and drops the time. They are
+only ever compared, never parsed, except ``valid_till``.
 """
 
 import datetime
 
 #: Statuses ERPNext gives a quotation the customer ordered from.
 ORDERED = ("Ordered", "Partially Ordered")
-#: Communication / email queue states that mean the email did not go.
-FAILED = ("Error", "Bounced", "Rejected", "Expired", "Soft-Bounced", "Failed")
-#: ...and the ones that mean it is still on its way.
-PENDING = ("Not Sent", "Sending", "Delayed", "Queued", "Scheduled")
-#: A state that means the mail server took it.
-DELIVERED = ("Sent", "Opened", "Delivered", "Clicked")
+#: How each email state Frappe v16.61 writes reads here. ``Email Queue.status`` is Not Sent / Sending /
+#: Sent / Partially Sent / Error; ``Communication.delivery_status`` adds the webhook's words (Opened,
+#: Clicked, Bounced, Soft-Bounced, Rejected, Delayed, Marked As Spam, Recipient Unsubscribed, Read, ...).
+#: A value in neither list reads ``unknown``, never "sent".
+EMAIL_STATES = {
+	"Sent": "sent",
+	"Delivered": "sent",
+	"Opened": "sent",
+	"Clicked": "sent",
+	"Read": "sent",
+	"Not Sent": "pending",
+	"Sending": "pending",
+	"Queued": "pending",
+	"Scheduled": "pending",
+	"Delayed": "pending",
+	"Partially Sent": "partial",
+	"Marked As Spam": "blocked",
+	"Recipient Unsubscribed": "blocked",
+	"Error": "failed",
+	"Failed": "failed",
+	"Bounced": "failed",
+	"Soft-Bounced": "failed",
+	"Rejected": "failed",
+	"Expired": "failed",
+}
+#: Worst first: when the queue and the Communication disagree, the worse word is the true one (a
+#: bounce is written to the Communication after the queue already said Sent).
+EMAIL_SEVERITY = ("failed", "blocked", "partial", "pending", "sent", "unknown")
+#: What the cards say for an email in each state, and for the two ``blocked`` words.
+EMAIL_LABELS = {
+	"sent": "Emailed",
+	"pending": "Email on its way",
+	"partial": "Email partly sent",
+	"failed": "Email failed",
+	"unknown": "Email on record, delivery unconfirmed",
+}
+BLOCKED_LABELS = {
+	"Marked As Spam": "Emailed, marked as spam",
+	"Recipient Unsubscribed": "Emailed, recipient unsubscribed",
+}
+EMAIL_DETAILS = {
+	"partial": "Only some of the recipients were sent it.",
+	"failed": "The mail server did not take it.",
+	"unknown": "The email was recorded but nothing says whether it was delivered.",
+	"Marked As Spam": "A recipient's mail system marked it as spam.",
+	"Recipient Unsubscribed": "A recipient has unsubscribed from these emails.",
+}
+#: A schedule of values counts as the customer's yes only once it is Locked or Closed. A Draft is
+#: somebody still working.
+ACCEPTED_SCHEDULE_STATUSES = ("Locked", "Closed")
 
 #: What the cards call each state of the estimate the quotation came from.
 ESTIMATE_NOTES = {"Superseded": "A newer revision replaced this estimate."}
@@ -72,8 +118,14 @@ def _day(value):
 
 
 def _stamp(value):
-	"""A sortable string for a creation / modified value."""
-	if isinstance(value, (datetime.datetime, datetime.date)):
+	"""A sortable string for a creation / modified value.
+
+	A datetime is ``str(value)``, space-separated: ``isoformat()`` puts a ``T`` there and Desk's
+	``str_to_user`` then takes the whole string for a date and shows no time.
+	"""
+	if isinstance(value, datetime.datetime):
+		return str(value)
+	if isinstance(value, datetime.date):
 		return value.isoformat()
 	return _text(value)
 
@@ -126,17 +178,21 @@ def _addresses(*fields):
 
 
 def _email_state(comm, queue_status):
-	"""``sent`` / ``failed`` / ``pending`` for one email. The queue knows better than the Communication."""
+	"""``(state, status word)`` for one email, from the queue and the Communication together.
+
+	States: ``sent``, ``pending``, ``partial``, ``blocked``, ``failed`` and ``unknown``. The worst of the
+	two words wins. A blank or unfamiliar word never reads as sent: ``unknown`` says so.
+	"""
+	found = []
 	for status in (queue_status, comm.get("delivery_status")):
 		status = _text(status).strip()
-		if status in FAILED:
-			return "failed"
-		if status in PENDING:
-			return "pending"
-		if status in DELIVERED:
-			return "sent"
-	# A sent Communication with no status at all was handed to the mail server.
-	return "sent"
+		if status:
+			found.append((EMAIL_STATES.get(status, "unknown"), status))
+	if not found:
+		return "unknown", ""
+	known = [f for f in found if f[0] != "unknown"]
+	pool = known or found
+	return min(pool, key=lambda f: EMAIL_SEVERITY.index(f[0]))
 
 
 def sent_summary(quotation, communications, queue_status):
@@ -149,6 +205,7 @@ def sent_summary(quotation, communications, queue_status):
 	docstatus = int(quotation.get("docstatus") or 0)
 	entries = []
 	for comm in sorted(communications, key=lambda c: _stamp(c.get("creation")), reverse=True):
+		state, word = _email_state(comm, queue_status.get(comm.get("name")))
 		entries.append(
 			{
 				"communication": comm.get("name"),
@@ -156,7 +213,10 @@ def sent_summary(quotation, communications, queue_status):
 				"to": _addresses(comm.get("recipients")),
 				"cc": _addresses(comm.get("cc")),
 				"sender": _text(comm.get("sender")),
-				"state": _email_state(comm, queue_status.get(comm.get("name"))),
+				"state": state,
+				"status": word,
+				"label": BLOCKED_LABELS.get(word) or EMAIL_LABELS.get(state, ""),
+				"detail": EMAIL_DETAILS.get(word) or EMAIL_DETAILS.get(state, ""),
 			}
 		)
 	if not entries:
@@ -180,23 +240,19 @@ def sent_summary(quotation, communications, queue_status):
 		}
 	delivered = [e for e in entries if e["state"] == "sent"]
 	newest = entries[0]
-	if newest["state"] == "sent" or delivered:
-		state = "sent" if delivered else newest["state"]
-		# A newer failed attempt after a good one is still worth saying.
-		failed_after = newest["state"] == "failed" and delivered
-		basis = delivered[0] if delivered else newest
-		label = "Emailed"
-		if failed_after:
-			label = "Emailed, a later email failed"
-	elif newest["state"] == "failed":
-		state, basis, label = "failed", newest, "Email failed"
+	if newest["state"] == "sent":
+		state, basis, label = "sent", newest, "Emailed"
+	elif delivered and newest["state"] in ("pending", "unknown"):
+		# A resend still on its way, or one nothing reports on, does not un-send the good one.
+		state, basis, label = "sent", delivered[0], "Emailed"
+	elif delivered and newest["state"] == "failed":
+		state, basis, label = "sent", delivered[0], "Emailed, a later email failed"
 	else:
-		state, basis, label = "pending", newest, "Email on its way"
+		state, basis, label = newest["state"], newest, newest["label"]
 	to = []
-	for entry in delivered or [newest]:
-		for address in entry["to"] + entry["cc"]:
-			if address.lower() not in [t.lower() for t in to]:
-				to.append(address)
+	for address in basis["to"] + basis["cc"]:
+		if address.lower() not in [t.lower() for t in to]:
+			to.append(address)
 	return {
 		"state": state,
 		"label": label,
@@ -290,7 +346,8 @@ def estimate_response(ctx):
 	q = ctx["quotation"]
 	if not est or est.get("status") != "Accepted" or est.get("quotation") != q.get("name"):
 		return None
-	if int(q.get("docstatus") or 0) == 2:
+	# Only a submitted quotation can be the one the customer accepted: not a draft, not a canceled one.
+	if int(q.get("docstatus") or 0) != 1:
 		return None
 	return {
 		"state": "accepted",
@@ -306,12 +363,13 @@ def estimate_response(ctx):
 def schedule_response(ctx):
 	"""A contract schedule of values was built from this quotation's estimate: work was agreed on it.
 
-	Inferred, not recorded: nobody typed "the customer accepted". Only the estimate's newest quotation
+	Inferred, not recorded: nobody typed "the customer accepted". Only a **Locked** or **Closed**
+	schedule counts: a Draft is somebody still working on one. Only the estimate's newest quotation
 	counts, so an older revision's quote does not pick up a schedule made from a later one.
 	"""
 	est = ctx.get("estimate")
 	q = ctx["quotation"]
-	schedules = ctx.get("schedules") or []
+	schedules = [s for s in ctx.get("schedules") or [] if s.get("status") in ACCEPTED_SCHEDULE_STATUSES]
 	if not est or not schedules or est.get("quotation") != q.get("name"):
 		return None
 	if int(q.get("docstatus") or 0) != 1:
@@ -374,6 +432,10 @@ def _row(q, ctx_all, today, show_amounts):
 		flags.append("Submitted but never emailed from here.")
 	if sent["state"] == "failed":
 		flags.append("The email did not go through. Send it again.")
+	elif sent["state"] == "partial":
+		flags.append("Only some of the recipients were sent the email. Check the email queue.")
+	elif sent["state"] == "blocked":
+		flags.append(sent["entries"][0]["detail"])
 	return {
 		"name": name,
 		"status": status,
@@ -463,7 +525,7 @@ def build(
 	)
 	accepted = [r["name"] for r in rows if r["response"]["state"] == "accepted" and r["docstatus"] == 1]
 	rejected = [r["name"] for r in rows if r["response"]["state"] == "rejected"]
-	emailed = [r["name"] for r in rows if r["sent"]["state"] in ("sent",)]
+	emailed = [r["name"] for r in rows if r["sent"]["state"] in ("sent", "partial", "blocked", "unknown")]
 	summary = {
 		"total": len(rows),
 		"emailed": len(emailed),

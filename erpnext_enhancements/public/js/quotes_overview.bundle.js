@@ -51,8 +51,10 @@ function helpers() {
 			`<a href="${frappe.utils.get_form_link(doctype, name)}">${frappe.utils.escape_html(name)}</a>`,
 		date,
 		when: (value) =>
+			// str_to_user reads a string with no space as a bare date (v16.61) and drops the time: the
+			// server sends "YYYY-MM-DD HH:MM:SS", and an ISO "T" from anywhere else is made a space here.
 			String(value).length > 10 && frappe.datetime && frappe.datetime.str_to_user
-				? frappe.datetime.str_to_user(String(value).slice(0, 19))
+				? frappe.datetime.str_to_user(String(value).replace("T", " ").slice(0, 19))
 				: date(value),
 		money: (value, currency) =>
 			typeof window.format_currency === "function" ? window.format_currency(value, currency) : String(value),

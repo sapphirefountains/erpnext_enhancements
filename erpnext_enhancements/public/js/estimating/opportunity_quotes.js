@@ -13,7 +13,14 @@ frappe.ui.form.on("Opportunity", {
 		if (frm.is_new() || !frm.fields_dict.custom_quotes_html) return;
 		frappe.require(["quotes_overview.bundle.js", "quotes_overview.bundle.css", "sf_kit.bundle.css"], () => {
 			const qo = window.sf_quotes_overview;
-			if (!qo || qo.version < OPPORTUNITY_REQUIRED_QUOTES_LEVEL) return;
+			if (!qo || qo.version < OPPORTUNITY_REQUIRED_QUOTES_LEVEL) {
+				// A tab open across a deploy: say so rather than leave the section blank.
+				frm.fields_dict.custom_quotes_html.$wrapper.html(
+					`<div class="text-muted small">${frappe.utils.escape_html(__("Reload this page to see the quotations."))}</div>`
+				);
+				frm.toggle_display("custom_quotes_section", true);
+				return;
+			}
 			try {
 				qo.mount(frm, "custom_quotes_html", "custom_quotes_section");
 			} catch (e) {

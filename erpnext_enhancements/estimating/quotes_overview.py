@@ -12,8 +12,10 @@ this module only finds what the viewer may read and hands it over.
 ``custom_source_opportunity`` (Issue Quotation's link, and the product configurator's) or its
 ERPNext ``opportunity`` names the deal; it is the ``quotation`` of one of the deal's estimates; or its
 ``custom_estimate`` names one. A project's quotations are those of its source opportunity
-(``Project.custom_opportunity``, or an Opportunity whose ``custom_project`` names it) plus the
-estimates filed on the project. Revisions of an estimate each keep the quotation they issued, so the
+(``Project.custom_opportunity``, or an Opportunity whose ``custom_project`` or ``custom_created_project``
+names it) plus the estimates filed on the project. The other way round, a deal's projects are those
+that name it, plus the one its own ``custom_created_project`` stamps (the hand-off engine writes that).
+Revisions of an estimate each keep the quotation they issued, so the
 list is the whole history, nothing replaced.
 
 **Permissions, in order.**
@@ -24,7 +26,9 @@ list is the whole history, nothing replaced.
 * ``grand_total`` is requested only when the viewer's field-level read includes it
   (``get_permitted_fields``); otherwise every amount is ``None`` and the panel says so.
 * Estimates are never read through the cost wall: the endpoint exposes only an estimate's name,
-  revision and status (no money), and the panel links to it only when the viewer may open it.
+  revision and status (no money), and only when the viewer may open that estimate. For a viewer who
+  may not, the group title is the bare name, with no link, revision or status, and nothing is inferred
+  from the estimate (its Accepted status, its schedules): they keep the Quotation rows they can open.
 * Emails are shown with the same visibility as the Quotation's own timeline: who it went to (To and
   Cc, never Bcc), when, and whether it went. The email queue contributes only its status word.
 
@@ -99,6 +103,7 @@ def _candidate_names(opportunities, projects, estimates):
 					"Quotation",
 					filters={field: ["in", list(opportunities)]},
 					pluck="name",
+					order_by="creation desc",
 					limit_page_length=MAX_QUOTATIONS + 1,
 				)
 			)
@@ -109,6 +114,7 @@ def _candidate_names(opportunities, projects, estimates):
 				"Quotation",
 				filters={"custom_estimate": ["in", list(estimates)]},
 				pluck="name",
+				order_by="creation desc",
 				limit_page_length=MAX_QUOTATIONS + 1,
 			)
 		)
@@ -126,9 +132,14 @@ def _quote_fields():
 
 
 def _readable_quotations(names, fields):
-	"""The quotations the viewer may read, by both the list rules and the document rules."""
+	"""``(quotations, truncated)``: those the viewer may read, by both the list rules and the document rules.
+
+	``truncated`` is decided on the list, **before** the per-document filter: the list is asked for one
+	row past the cap, and a row past the cap means there are more than the panel draws. Counting after
+	the filter would call a full page complete whenever the filter dropped a row.
+	"""
 	if not names:
-		return []
+		return [], False
 	rows = frappe.get_list(
 		"Quotation",
 		filters={"name": ["in", sorted(names)]},
@@ -136,7 +147,9 @@ def _readable_quotations(names, fields):
 		order_by="creation desc",
 		limit_page_length=MAX_QUOTATIONS + 1,
 	)
-	return [r for r in rows if frappe.has_permission("Quotation", "read", doc=r["name"])]
+	truncated = len(rows) > MAX_QUOTATIONS
+	readable = [r for r in rows if frappe.has_permission("Quotation", "read", doc=r["name"])]
+	return readable[:MAX_QUOTATIONS], truncated
 
 
 def _lost_reasons(names):
@@ -174,8 +187,12 @@ def _communications(names):
 def _queue_status(comm_names):
 	if not comm_names:
 		return {}
+	# Oldest first, so the newest row for a Communication is the one left standing in the dict.
 	rows = frappe.get_all(
-		"Email Queue", filters={"communication": ["in", comm_names]}, fields=["communication", "status"]
+		"Email Queue",
+		filters={"communication": ["in", comm_names]},
+		fields=["communication", "status"],
+		order_by="creation asc",
 	)
 	return {r.communication: r.status for r in rows}
 
@@ -217,8 +234,8 @@ def _schedules(estimate_names):
 		return {}
 	rows = frappe.get_list(
 		"Schedule of Values",
-		filters={"estimate": ["in", estimate_names]},
-		fields=["name", "estimate"],
+		filters={"estimate": ["in", estimate_names], "status": ["in", list(qm.ACCEPTED_SCHEDULE_STATUSES)]},
+		fields=["name", "estimate", "status"],
 	)
 	out = {}
 	for row in rows:
@@ -247,24 +264,29 @@ def _overview(opportunities=(), projects=(), estimate_names=()):
 	estimates = _estimate_rows(opportunities, projects, estimate_names)
 	names = _candidate_names(opportunities, projects, estimates)
 	fields, show_amounts = _quote_fields()
-	quotes = _readable_quotations(names, fields)
-	truncated = len(quotes) > MAX_QUOTATIONS
-	quotes = quotes[:MAX_QUOTATIONS]
+	quotes, truncated = _readable_quotations(names, fields)
 	quote_names = [q["name"] for q in quotes]
 
 	# An estimate a readable quotation names, found or not by the deal: its revision belongs on the row.
 	referenced = {q.get("custom_estimate") for q in quotes if q.get("custom_estimate")} - set(estimates)
 	if referenced:
 		estimates.update(_estimate_rows((), (), referenced))
+	readable_estimates = []
 	for row in estimates.values():
 		row["can_open"] = bool(frappe.has_permission("Estimate", "read", doc=row.name))
+		if row["can_open"]:
+			readable_estimates.append(row.name)
+		else:
+			# Not this viewer's to read: keep the name (the Quotation names it too), drop everything the
+			# Estimate alone says, so no revision, status, Accepted answer or schedule is inferred from it.
+			row.update({"revision": None, "status": None, "quotation": None})
 
 	communications = _optional("emails", {}, _communications, quote_names) if quote_names else {}
 	comm_names = [c.name for rows in communications.values() for c in rows]
 	queue = _optional("email queue", {}, _queue_status, comm_names)
 	reasons = _optional("lost reasons", {}, _lost_reasons, quote_names) if quote_names else {}
 	orders = _optional("sales orders", {}, _orders, quotes)
-	schedules = _optional("schedules", {}, _schedules, sorted(estimates))
+	schedules = _optional("schedules", {}, _schedules, sorted(readable_estimates))
 	responses = _optional("responses", {}, fetch_responses, quote_names)
 	users = _optional("users", {}, _users, sorted({q["owner"] for q in quotes if q.get("owner")}))
 
@@ -293,9 +315,15 @@ def _check_read(doctype, name):
 
 
 def _projects_of_opportunity(opportunity):
-	if not _has_field("Project", "custom_opportunity"):
-		return []
-	return frappe.get_all("Project", filters={"custom_opportunity": opportunity}, pluck="name")
+	"""Projects that name the deal, plus the one the deal names (``custom_created_project``, hand-off)."""
+	out = []
+	if _has_field("Project", "custom_opportunity"):
+		out += frappe.get_all("Project", filters={"custom_opportunity": opportunity}, pluck="name")
+	if _has_field("Opportunity", "custom_created_project"):
+		created = frappe.db.get_value("Opportunity", opportunity, "custom_created_project")
+		if created and frappe.db.exists("Project", created):
+			out.append(created)
+	return sorted(set(out))
 
 
 def _opportunities_of_project(project):
@@ -307,8 +335,9 @@ def _opportunities_of_project(project):
 	)
 	if linked:
 		out.append(linked)
-	if _has_field("Opportunity", "custom_project"):
-		out += frappe.get_all("Opportunity", filters={"custom_project": project}, pluck="name")
+	for field in ("custom_project", "custom_created_project"):
+		if _has_field("Opportunity", field):
+			out += frappe.get_all("Opportunity", filters={field: project}, pluck="name")
 	return sorted(set(out))
 
 

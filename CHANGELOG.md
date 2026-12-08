@@ -31,19 +31,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Which quotations belong.** The deal's `custom_source_opportunity` (what Issue Quotation and the
     configurator write) or ERPNext's `opportunity`, the `quotation` of each of the deal's estimates, and
     any quotation whose `custom_estimate` names one of them. A project shows those of its source
-    opportunity (`Project.custom_opportunity`, or an Opportunity whose `custom_project` names it) and
-    of the estimates filed on it.
+    opportunity (`Project.custom_opportunity`, or an Opportunity whose `custom_project` or
+    `custom_created_project` names it, which is the link the hand-off engine stamps) and of the
+    estimates filed on it. A deal also follows the project its own `custom_created_project` names.
   - **Sent.** From the emails recorded against the quotation (the same ones its own timeline shows):
-    when, and To and Cc, never Bcc. The email queue's status turns it into "Email failed" or "Email on
-    its way". A failure followed by a good resend reads Emailed. A quotation with no email says **"No
+    when (date **and time**: the server sends `YYYY-MM-DD HH:MM:SS` with a space, because Desk's
+    `str_to_user` takes a string with no space for a bare date and had dropped the time), and To and
+    Cc, never Bcc. Every state Frappe v16.61 writes has a reading, from the email queue (Not Sent,
+    Sending, Sent, Partially Sent, Error) and the Communication (also Opened, Clicked, Bounced,
+    Soft-Bounced, Rejected, Delayed, Marked As Spam, Recipient Unsubscribed, Read): "Email on its
+    way", "Email partly sent", "Email failed", "Emailed, marked as spam", "Emailed, recipient
+    unsubscribed". The worse of the two words wins (a bounce lands on the Communication after the queue
+    said Sent), the newest queue row counts, and a blank or unfamiliar word reads "Email on record,
+    delivery unconfirmed", never "Emailed". A failure followed by a good resend reads Emailed. A quotation with no email says **"No
     email on record"**, never "not sent": a printed or hand-delivered quote leaves nothing to find. A
     submitted quotation nobody emailed from here, a failed email, and two quotations that both look
     accepted each get a plain warning.
   - **The customer's answer.** There is no Accept / Reject step yet, so today's answer is worked out
     from what exists, strongest first: a recorded response (none yet), a Sales Order (Ordered or
     Partly ordered), marked Lost, the estimate's own Accepted status (for the quotation it issued last
-    only), and a contract Schedule of Values built from the estimate (shown as "worked out, not recorded
-    by anyone"). **A later customer-acceptance record needs no rework here:** `quotes_overview_math`
+    only), and a contract Schedule of Values built from the estimate once it is **Locked or Closed** (a
+    Draft schedule is somebody still working; shown as "worked out, not recorded by anyone"). A Draft
+    quotation is credited with no answer, in the row and in the summary alike. **A later customer-acceptance record needs no rework here:** `quotes_overview_math`
     ranks answers through `RESPONSE_PROVIDERS`, and `explicit_response`, first in that list, already
     reads records of `{state, kind, on, by, note}` and lets the newest beat every inference. The login-
     free Accept / Reject links and the salesperson's accept-on-behalf record only have to be returned by
@@ -53,7 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     read that document; the deal or project must itself be readable or the endpoint refuses. Totals
     are requested only when the viewer's field-level read includes `grand_total`; otherwise the amounts
     column is a dash and the panel says why. An estimate shows only its name, revision and status (never
-    money) and is a link only when the viewer may open it. The three endpoints
+    money), and only when the viewer may open it: for a viewer who may not, the group is the bare
+    name, with no link, revision or status, and no answer is drawn from the estimate's Accepted
+    status or its schedules; they keep the quotation rows they can open. A deal with more
+    quotations than the panel draws says so even when the per-document check dropped one. The three endpoints
     (`estimating.quotes_overview.for_opportunity`, `for_project`, `for_estimate`) are GET, and no query
     uses a SQL function string.
   - **Careful about.** The Quotation print format and the Estimate and Pay Application screens are

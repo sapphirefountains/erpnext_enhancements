@@ -12,7 +12,7 @@ frappe.ui.form.on("Estimate", {
 				frappe.require(["quotes_overview.bundle.js", "quotes_overview.bundle.css", "sf_kit.bundle.css"], () => {
 					const qo = window.sf_quotes_overview;
 					if (!qo || qo.version < ESTIMATE_REQUIRED_QUOTES_LEVEL) {
-						frappe.msgprint(__("Reload this page to see the quotations."));
+						frappe.show_alert({ message: __("Reload this page to see the quotations."), indicator: "orange" });
 						return;
 					}
 					qo.open_dialog(frm);
