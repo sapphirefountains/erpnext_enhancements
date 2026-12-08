@@ -106,7 +106,7 @@ APP_REPO = "https://github.com/sapphirefountains/erpnext_enhancements.git"
 #: connection, and main_tip asks that connection for a read token for it.
 UPSTREAM_TRIGGER = "app-upstream-auto"
 #: The connection's short-lived read token for one repository (Cloud Build API v2; no gcloud command
-#: calls it). infra/cloudbuild-deploy.yaml asks the same endpoint for its pin.
+#: calls it). The app deploy (infra/deploy/cloudbuild_deploy.sh) asks the same endpoint for its pin.
 READ_TOKEN_URL = "https://cloudbuild.googleapis.com/v2/{repository}:accessReadToken"
 REPOSITORY_RE = re.compile(r"^projects/[^/\s]+/locations/[^/\s]+/connections/[^/\s]+/repositories/[^/\s]+$")
 #: An OAuth access token or a GitHub token: one word, nothing a header or the shell would read twice.
@@ -699,8 +699,8 @@ def main_tip(runner: Runner, *, project: str = "", region: str = "", say=None) -
 	working once the repository is private (infra/docs/private-repo.md). The credential is the Cloud
 	Build GitHub connection's short-lived read token for the repository this build's own trigger
 	builds: the trigger names the repository, the build's access token pays for the token, and git
-	sends the token. infra/cloudbuild-deploy.yaml reads the same tip the same way, in shell, for its
-	own pin.
+	sends the token. The app deploy (infra/deploy/cloudbuild_deploy.sh) reads the same tip the same
+	way, in shell, for its own pin.
 
 	No token is ever an argument or a line of the log: the access token goes in a request header, the
 	read token reaches git through its environment, and nothing here echoes. Any step that fails gives

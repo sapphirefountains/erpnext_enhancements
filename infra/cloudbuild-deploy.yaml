@@ -1,5 +1,9 @@
+# The app deploy, for app-deploy-test and app-deploy-prod. The one step below runs the deploy
+# script, infra/deploy/cloudbuild_deploy.sh, out of the build's own checkout (v1.883.1). These
+# notes say what the deploy does and why; the script's own comments cover its sections.
+#
 # `systemctl restart frappe-bench` at the end restarts every bench process on both kinds of
-# VM, so this file does not change when a VM is cut over to gunicorn:
+# VM, so neither this file nor the deploy script changes when a VM is cut over to gunicorn:
 #   * cut over: frappe-bench.service is an umbrella, and gunicorn, socketio, the workers,
 #     the scheduler and both Redis instances are each PartOf it (infra/configs/systemd/);
 #   * not yet: it runs `honcho start` on the development Procfile (`bench serve`).
@@ -12,8 +16,8 @@
 #     frappe once /etc/sudoers.d/zz-sapphire-deploy has overridden the broad grant that
 #     Google's guest agent gives it. `bench-run deploy` takes the bench's lock, fetches, checks
 #     the script out of the fetched commit and runs its `deploy`, which does the steps the
-#     chain below does after its checkout, in the same order and with the same stops.
-#   * no bench-run: the chain below, as before (it needs that broad grant).
+#     deploy script's chain does after its checkout, in the same order and with the same stops.
+#   * no bench-run: that chain, as before (it needs that broad grant).
 # The `if` is the one place the remote command is not a plain `&&` chain. Its two branches
 # each fail as a whole, so a failure in either still stops before the restart. On the bench-run
 # branch, the deploy user first asks sudo whether it could still get a root shell, and its
@@ -51,10 +55,10 @@
 # Runbook: infra/README.md, section 13.
 #
 # Reading GitHub once the repository is private (v1.880.0). Nothing here reads it anonymously:
-#   * the VM's fetch (bench-run's, or the chain's below) is the frappe user's `git fetch upstream
+#   * the VM's fetch (bench-run's, or the chain's) is the frappe user's `git fetch upstream
 #     main`, and frappe's own git config names that remote. Each VM's `upstream` is the SSH URL with
 #     a read-only deploy key of its own (core.sshCommand in the app checkout's .git/config), which a
-#     person installs as frappe; this file, bench-run and the sudoers rules do not change for it;
+#     person installs as frappe; these files, bench-run and the sudoers rules do not change for it;
 #   * the prod pin's two reads of main's tip use a read token for this trigger's own repository,
 #     minted by the Cloud Build GitHub connection (POST .../repositories/<repo>:accessReadToken; the
 #     trigger's account holds roles/cloudbuild.admin, which carries cloudbuild.repositories.
@@ -65,8 +69,8 @@
 #     missing, where the deploy user's shell reads that line before anything else reads its input,
 #     uses it for the VM's own check and unsets it. A VM on bench-run 2 makes no such check (bench-run
 #     makes a later one) and gets no token: the build first asks it which bench-run it has, in a
-#     session of its own that sends nothing ("vm probe" below). A TEST build mints none and sends
-#     nothing.
+#     session of its own that sends nothing (the deploy script's "vm probe"). A TEST build mints
+#     none and sends nothing.
 # Either read failing is a refusal with nothing changed, never a fall-back to an anonymous read: a
 # prod deploy pinned while the repository is still public proves the token path works. Each refusal
 # names the step that failed: a token the connection would not give, and on the VM a token GitHub
@@ -76,14 +80,14 @@
 #
 # A prod build installs only the commit that was approved (v1.877.0), once the shared terraform
 # apply has given the app-deploy-prod trigger its approval gate and _TARGET=prod (infra/cloud_build.tf).
-# Until that apply _TARGET is blank on both triggers, none of the pin below runs, and prod deploys
+# Until that apply _TARGET is blank on both triggers, none of the pin runs, and prod deploys
 # main on every merge as before. app-deploy-test never sets _TARGET and deploys at once.
 #
 # A build that waits for approval can be approved after newer commits have merged, and the VM fetches
 # main, not a commit, so approving an older build would install the newer commits, which nobody has
 # checked on TEST. So a prod build:
 #   1. checks that $COMMIT_SHA is still the tip of main before anything touches the VM, and refuses
-#      otherwise ("prod pin" below);
+#      otherwise (the deploy script's "prod pin");
 #   2. on a VM whose bench-run is older than version 2, checks again on the VM once the deploy user's
 #      lock is held, because a run can wait up to 900s there for another to end and a commit can merge
 #      meanwhile (bench-run 2 checks later still, below, and makes this one needless);
@@ -92,7 +96,7 @@
 # The first two refusals change nothing; approve the newest waiting build, the one whose SHORT_SHA
 # matches the tip of main. The third comes after the change: prod then runs a commit nobody approved,
 # and the build log says which. It can happen because the second check is not the fetch: bench-run
-# (or the chain below) then waits up to 900s more for the bench's lock before it fetches main, and a
+# (or the chain) then waits up to 900s more for the bench's lock before it fetches main, and a
 # commit merged during that wait is installed. Closing that needs bench-run to fetch a named commit,
 # which means installing a new bench-run as root (infra/docs/deploy-sudo.md). On a VM without bench-run
 # the third check cannot read the commit, and warns instead.
@@ -111,177 +115,38 @@
 # build has no $PIN and runs `deploy` alone on any version. The chain for a VM without bench-run
 # cannot pin either. Installing bench-run 2 is a person's step as root (infra/docs/deploy-sudo.md).
 #
-# The step's script carries no notes of its own, only the markers around its "prod pin" and
-# "vm probe" sections, which the tests read. Cloud Build refuses a build step whose argument is
-# longer than 10,000 characters (v1.880.2), and the whole script is one argument, so every note
-# in it counted against that limit. Its notes are here instead:
-#   * the read token, in "prod pin": it is minted for this trigger's own repository (see "Reading
-#     GitHub" above) one step at a time. A step that fails is named, and its tool's own error stays
-#     in the log above that line, because none of these errors holds a token. printf is the shell's
-#     own, so neither token is ever an argument of a program, and the connection's answer is never
-#     printed;
-#   * "vm probe": which bench-run the VM has, asked in a session of its own that sends nothing, on
-#     prod builds only. bench-run 2 checks main against $PIN itself, after its fetch and under the
-#     bench's lock, so a VM that has it gets neither the VM's own check of main nor the read token
-#     that check needs. A VM on bench-run 1, or with none, gets both (VM_CHECK). An answer that
-#     cannot be read is a refusal with nothing changed, never a guess either way;
-#   * the deploy's ssh session: the read token goes as the session's one line of standard input,
-#     for the VM's own check of main, only where that check runs (VM_CHECK). A TEST build, and a VM
-#     on bench-run 2, get nothing.
+# The deploy script is a file of its own (v1.883.1), not this step's `- |` argument. Cloud Build
+# refuses a build whose step has an argument longer than 10,000 characters, and the whole script was
+# one argument: v1.880.0 took it past the limit, every deploy from main was refused, and v1.880.2 only
+# bought room by moving its notes up here. The step now hands `sh` a path. That changes three things:
+#   * which copy runs. Both deploy triggers are push triggers on the Cloud Build GitHub connection,
+#     and Cloud Build checks the build's own commit ($COMMIT_SHA) out into /workspace, the commit it
+#     reads this file from. So a prod build that waits for approval runs its own commit's script, not
+#     main's. Once the repository is private, that checkout comes through the same connection as this
+#     file (infra/docs/private-repo.md);
+#   * how the script reads Cloud Build's values. Cloud Build substitutes into this file's strings but
+#     never into the script, so each substitution the script reads goes in through `env:` under its
+#     own name, and the script reads it as a variable. One it reads but `env:` leaves out would be
+#     blank, and a blank _TARGET deploys prod unpinned: tests/test_pre_migrate_backup.py holds `env:`
+#     to exactly the names the script reads. In the script a variable is `$NAME`, never `$$NAME`;
+#   * review. app-deploy-test runs main's copy of the script at once on every merge, as it does this
+#     file, so a change to either is a prod change (infra/WORKFLOW.md, "What the gate does not
+#     cover").
 steps:
   - name: 'google/cloud-sdk:latest'
     id: 'Deploy'
     entrypoint: 'sh'
     secretEnv: ['DEPLOY_SSH_KEY']
+    env:
+      - 'COMMIT_SHA=$COMMIT_SHA'
+      - 'TRIGGER_NAME=$TRIGGER_NAME'
+      - 'LOCATION=$LOCATION'
+      - '_TARGET=$_TARGET'
+      - '_VM_NAME=$_VM_NAME'
+      - '_VM_ZONE=$_VM_ZONE'
+      - '_ALLOW_SKIP=$_ALLOW_SKIP'
     args:
-      - '-c'
-      - |
-        set -e
-        # prod pin: begin
-        APP_REPO=https://github.com/sapphirefountains/erpnext_enhancements.git
-        PIN=""
-        GH_TOKEN=""
-        if [ "$_TARGET" = "prod" ]; then
-          PIN="$COMMIT_SHA"
-          if [ "$${#PIN}" != 40 ] || ! printf '%s' "$$PIN" | grep -Eqx '[0-9a-f]{40}'; then
-            echo "❌  this prod build names no full commit (COMMIT_SHA='$$PIN'), so it cannot be pinned; start it from the app-deploy-prod trigger. Nothing was changed."
-            exit 1
-          fi
-          no_token() {
-            echo "❌  could not get a read token for this trigger's repository, so the tip of main cannot be read: $$1. Nothing was changed; run app-deploy-prod again, and if it fails the same way see infra/docs/private-repo.md, \"If the token path breaks\"."
-            exit 1
-          }
-          REPO_RES=$$(gcloud builds triggers describe "$TRIGGER_NAME" --region="$LOCATION" \
-            --format='value(repositoryEventConfig.repository)') ||
-            no_token "reading the trigger's repository (gcloud builds triggers describe $TRIGGER_NAME) failed"
-          [ -n "$$REPO_RES" ] ||
-            no_token "the trigger $TRIGGER_NAME names no repository of the Cloud Build GitHub connection"
-          ACCESS=$$(gcloud auth print-access-token) && [ -n "$$ACCESS" ] ||
-            no_token "asking gcloud for this build's access token (gcloud auth print-access-token) failed"
-          ANSWER=$$(printf 'header = "Authorization: Bearer %s"\n' "$$ACCESS" |
-            curl -fsS -X POST -H 'Content-Type: application/json' -d '{}' --config - \
-              "https://cloudbuild.googleapis.com/v2/$$REPO_RES:accessReadToken") ||
-            no_token "asking the Cloud Build GitHub connection for a read token (accessReadToken for $$REPO_RES) failed"
-          ACCESS=""
-          GH_TOKEN=$$(printf '%s' "$$ANSWER" |
-            python3 -c 'import json, sys; print(json.load(sys.stdin).get("token") or "")') ||
-            no_token "reading the read token out of the connection's answer failed"
-          ANSWER=""
-          case "$$GH_TOKEN" in
-            "" | *[!A-Za-z0-9._~+/=-]*) no_token "the connection's answer held no token of the expected shape" ;;
-          esac
-          GH_AUTH=$$(printf 'x-access-token:%s' "$$GH_TOKEN" | base64 | tr -d '\n')
-          TIP=$$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
-            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $$GH_AUTH" git ls-remote "$$APP_REPO" refs/heads/main | cut -c1-40)
-          GH_AUTH=""
-          if [ -z "$$TIP" ]; then
-            echo "❌  could not read the tip of main from $$APP_REPO with the read token (git's own error is above), so this build cannot tell whether $$PIN is still the newest. Nothing was changed; run app-deploy-prod again, and if it fails the same way see infra/docs/private-repo.md, \"If the token path breaks\"."
-            exit 1
-          fi
-          if [ "$$TIP" != "$$PIN" ]; then
-            echo "❌  this build is for $$PIN, but main is now at $$TIP: a newer commit is on main; approve the newest waiting build instead (the one whose SHORT_SHA is $$(printf '%s' "$$TIP" | cut -c1-7)). Nothing was changed."
-            exit 1
-          fi
-          echo "📌  $$PIN is the tip of main; this build deploys it, and checks again on the VM and after the restart"
-        elif [ -n "$_TARGET" ]; then
-          echo "❌  _TARGET must be prod or blank, not '$_TARGET'. Nothing was changed."
-          exit 1
-        fi
-        # prod pin: end
-
-        mkdir -p /root/.ssh && chmod 700 /root/.ssh
-        echo "$$DEPLOY_SSH_KEY" > /root/.ssh/id_rsa
-        chmod 600 /root/.ssh/id_rsa
-        ssh-keygen -y -f /root/.ssh/id_rsa > /root/.ssh/id_rsa.pub 2>/dev/null
-
-        VM="$_VM_NAME"
-        ZONE="$_VM_ZONE"
-        STATUS=$(gcloud compute instances describe "$$VM" --zone="$$ZONE" \
-          --format="value(status)" 2>/dev/null || echo "NOT_FOUND")
-
-        if [ "$$STATUS" != "RUNNING" ]; then
-          if [ "$_ALLOW_SKIP" = "true" ]; then
-            echo "⚠️  $$VM is $$STATUS — skipping"
-            exit 0
-          else
-            echo "❌  $$VM is $$STATUS — aborting"
-            exit 1
-          fi
-        fi
-
-        # vm probe: begin
-        VM_CHECK=""
-        if [ -n "$$PIN" ]; then
-          BENCH_RUN_AT=$$(gcloud compute ssh deploy@"$$VM" \
-            --zone="$$ZONE" \
-            --ssh-key-file=/root/.ssh/id_rsa \
-            --tunnel-through-iap \
-            --command='if [ ! -x /usr/local/lib/sapphire-deploy/bench-run ]; then echo bench-run=none; elif grep -Eqx "readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)" /usr/local/lib/sapphire-deploy/bench-run; then echo bench-run=2+; else echo bench-run=1; fi' \
-            < /dev/null) || BENCH_RUN_AT=""
-          case "$$BENCH_RUN_AT" in
-            *bench-run=2+*)
-              GH_TOKEN=""
-              echo "📌  $$VM has bench-run 2 or later, which checks main against $$PIN itself after its fetch: this build sends the VM no token" ;;
-            *bench-run=1* | *bench-run=none*)
-              VM_CHECK="$$PIN"
-              echo "📌  $$VM has no bench-run 2, so it checks main itself before the deploy, with the read token this build sends it" ;;
-            *)
-              echo "❌  could not ask $$VM which bench-run it has, so this build cannot tell whether the VM needs the read token. Nothing was changed; run app-deploy-prod again."
-              exit 1 ;;
-          esac
-        fi
-        # vm probe: end
-
-        echo "🚀 Deploying to $$VM"
-        { if [ -n "$$VM_CHECK" ]; then printf '%s\n' "$$GH_TOKEN"; fi; } | gcloud compute ssh deploy@"$$VM" \
-          --zone="$$ZONE" \
-          --ssh-key-file=/root/.ssh/id_rsa \
-          --tunnel-through-iap \
-          --command="exec 9>>\$$HOME/.frappe-bench-deploy.lock && \
-            flock --verbose -w 900 9 && \
-            if [ -n '$$VM_CHECK' ]; then VMTIP= && \
-            if IFS= read -r T; then A=\$$(printf 'x-access-token:%s' \"\$$T\" | base64 | tr -d '\n') && \
-            VMTIP=\$$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic \$$A\" git ls-remote $$APP_REPO refs/heads/main | cut -c1-40); fi; \
-            unset T A; \
-            if [ -z \"\$$VMTIP\" ]; then \
-            echo 'could not read the tip of main from GitHub on this VM with the read token this build sent (none arrived, GitHub refused it, or GitHub could not be reached), so it is not known whether $$PIN is still the newest commit. Nothing was changed; run app-deploy-prod again, and if it fails the same way see infra/docs/private-repo.md, \"If the token path breaks\".' >&2; exit 3; fi; \
-            if [ \"\$$VMTIP\" != '$$PIN' ]; then \
-            echo \"main has moved past $$PIN to \$$VMTIP while this build waited for the deploy lock: a newer commit is on main; approve the newest waiting build instead (the one whose SHORT_SHA matches the tip of main). Nothing was changed.\" >&2; exit 3; fi; fi && \
-            if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then \
-            if sudo -n -l /bin/bash >/dev/null 2>&1; then \
-            echo 'WARNING: deploy can still sudo a root shell on this VM, so the narrow sudo rules are not in force (infra/docs/deploy-sudo.md)' >&2; fi && \
-            if id -nG | tr ' ' '\n' | grep -qxE 'docker|lxd|disk'; then \
-            echo 'WARNING: deploy is in docker, lxd or disk, which reach root without sudo (infra/docs/deploy-sudo.md)' >&2; fi && \
-            PINNED= && \
-            if [ -n '$$PIN' ] && grep -Eqx 'readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)' /usr/local/lib/sapphire-deploy/bench-run; then \
-            PINNED='$$PIN'; elif [ -n '$$PIN' ]; then \
-            echo 'NOTE: bench-run on this VM does not declare version 2 or later, so this deploy sends it no commit: a commit merged while it waits for the bench lock would still be installed, and only the check after the restart would see it (infra/docs/deploy-sudo.md)' >&2; fi && \
-            sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run deploy \$${PINNED:+\"\$$PINNED\"}; else \
-            sudo -u frappe bash -c 'cd /home/frappe/frappe-bench && \
-            export PATH=\$$PATH:/home/frappe/.local/bin && \
-            exec 9>>.deploy.lock && \
-            flock --verbose -w 900 9 && \
-            git -C apps/erpnext_enhancements fetch upstream main 9>&- && \
-            git -C apps/erpnext_enhancements checkout FETCH_HEAD -- infra/bench_update.sh 9>&- && \
-            bash apps/erpnext_enhancements/infra/bench_update.sh redis 9>&- && \
-            bash apps/erpnext_enhancements/infra/bench_update.sh backup 9>&- && \
-            git -C apps/erpnext_enhancements reset --hard FETCH_HEAD 9>&- && \
-            bench --site all migrate 9>&- && \
-            bench build 9>&- && \
-            redis-cli -p 13000 FLUSHDB 9>&- && \
-            redis-cli -p 11000 FLUSHDB 9>&-'; fi && \
-            sudo systemctl restart frappe-bench && \
-            if [ -n '$$PIN' ]; then \
-            if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then \
-            NOW=\$$(sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run state 2>/dev/null | grep -Eo '\"app_commit\":\"[0-9a-f]{40}\"' | grep -Eo '[0-9a-f]{40}' | head -n 1) && \
-            if [ -z \"\$$NOW\" ]; then \
-            echo \"COULD NOT CHECK THE DEPLOYED COMMIT: bench-run state did not say which commit prod now runs, so it is not known whether that is $$PIN, the commit that was approved. Check prod against TEST now (infra/WORKFLOW.md, Approving a prod deploy).\" >&2 && exit 4; fi && \
-            if [ \"\$$NOW\" != '$$PIN' ]; then \
-            echo \"DEPLOYED THE WRONG COMMIT: prod now runs '\$$NOW', not $$PIN, the commit that was approved. A commit merged while this build waited for the bench's lock, or the code did not move. Check prod against TEST now (infra/WORKFLOW.md, Approving a prod deploy).\" >&2 && exit 4; fi && \
-            echo 'prod now runs $$PIN, the commit that was approved' >&2; else \
-            echo 'WARNING: there is no bench-run on this VM, so the commit prod now runs was not checked against $$PIN' >&2; fi; fi && \
-            exec 9>&-"
-        echo "✅  $$VM updated"
+      - '/workspace/infra/deploy/cloudbuild_deploy.sh'
 
 # 2100s, up from 600s: 600s more for the backup, and up to 900s waiting for another run to
 # finish (one lock wait: a second one can only stack when a person is running an update by
@@ -297,8 +162,9 @@ queueTtl: '604800s'
 options:
   logging: CLOUD_LOGGING_ONLY
 
-# _TARGET is 'prod' on the app-deploy-prod trigger only (see "prod pin" above) and blank here, so a
-# build that does not set it (app-deploy-test, a `gcloud builds submit`) runs without the pin. Merge
+# _TARGET is 'prod' on the app-deploy-prod trigger only and blank here, and the step's `env:` hands
+# it to the deploy script's "prod pin". So a build that does not set it (app-deploy-test, a
+# `gcloud builds submit`) runs without the pin. Merge
 # this file before the terraform apply that gives the prod trigger _TARGET and the approval gate. The
 # other order turns the gate on while main's deploy file has no pin, and approving an older waiting
 # build would then install the newer commits nobody checked on TEST. (A trigger's builds run with
