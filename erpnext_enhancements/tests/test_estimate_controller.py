@@ -40,6 +40,12 @@ class Row(dict):
 	def as_dict(self):
 		return dict(self)
 
+	def db_update(self):
+		WRITES.append(("row", dict(self)))
+
+
+WRITES = []
+
 
 class FakeDocument:
 	def __init__(self, **fields):
@@ -68,6 +74,9 @@ class FakeDocument:
 	def set(self, key, value):
 		setattr(self, key, value)
 
+	def db_update(self):
+		WRITES.append(("doc", dict(self.__dict__["_fields"])))
+
 	def append(self, table, row):
 		rows = self.get(table) or []
 		row = Row(row)
@@ -85,7 +94,7 @@ RATE_CARD = {
 	"tax_pct": 7.25,
 	"markup_material": 15,
 	"markup_equipment": 15,
-	"markup_labor": 0,
+	"labor_burden_pct": 30,
 	"markup_subcontract": 10,
 	"markup_expense": 0,
 	"contingency_pct": 5,
@@ -152,6 +161,101 @@ def new_estimate(lines, phases=(), **fields):
 	doc.lines = [dict(line) for line in lines]
 	doc.phases = [dict(p) for p in phases]
 	return doc
+
+
+class TestLaborBurdenPatch(unittest.TestCase):
+	"""patches/estimate_labor_burden: a stored labor markup moves to the burden, the price stays, and an
+	estimate whose total would move is left alone. Made-up numbers."""
+
+	def setUp(self):
+		WRITES.clear()
+		self.frappe = sys.modules["frappe"]
+		self.saved = {k: getattr(self.frappe, k, None) for k in ("get_all", "get_doc", "log_error", "get_traceback")}
+		self.db_saved = {k: getattr(self.frappe.db, k, None) for k in ("set_value", "table_exists", "has_column", "commit", "rollback")}
+		self.cards = {"Standard": {"name": "Standard", "markup_labor": 35, "labor_burden_pct": 0}}
+		self.docs = {}
+		self.errors = []
+		fr, db = self.frappe, self.frappe.db
+
+		def get_all(doctype, fields=None, filters=None, pluck=None, **k):
+			if doctype == "Estimate Rate Card":
+				return [Row(r) for r in self.cards.values() if r["markup_labor"]]
+			names = [n for n, d in self.docs.items() if d.markup_labor]
+			return names if pluck else [Row(name=n) for n in names]
+
+		def set_value(doctype, name, values, update_modified=True):
+			self.assertFalse(update_modified)
+			self.cards[name].update(values)
+
+		fr.get_all = get_all
+		fr.get_doc = lambda doctype, name: self.docs[name]
+		fr.log_error = lambda title=None, message=None, **k: self.errors.append(title)
+		fr.get_traceback = lambda: "traceback"
+		db.set_value = set_value
+		db.table_exists = lambda doctype: True
+		db.has_column = lambda doctype, column: True
+		db.commit = lambda: None
+		db.rollback = lambda: None
+		self.patch = importlib.reload(importlib.import_module("erpnext_enhancements.patches.estimate_labor_burden"))
+		importlib.reload(importlib.import_module("erpnext_enhancements.estimating.seed"))
+
+	def tearDown(self):
+		for k, v in self.saved.items():
+			setattr(self.frappe, k, v)
+		for k, v in self.db_saved.items():
+			setattr(self.frappe.db, k, v)
+
+	def stored(self, name, lines, **rates):
+		"""An estimate priced and stored the way it was before v1.891.0: labor marked up, no burden."""
+		from erpnext_enhancements.estimating import estimate_math as em
+
+		card = dict(RATE_CARD, markup_labor=35, labor_burden_pct=0, **rates)
+		doc = new_estimate(lines, **card)
+		doc.validate()
+		# The old engine's labor markup: each labor line priced at markup_pct=35 and no burden.
+		add_ons = {f"{n}_pct": card[f"{n}_pct"] for n in ("contingency", "insurance", "fee", "commission")}
+		for line in doc.lines:
+			if line.cost_type == "Labor" and line.unit_cost:
+				r = em.price_line(line.qty, line.unit_cost, "Labor", markup_pct=35, **add_ons)
+				for k in ("cost_amount", "markup_amount", "amount"):
+					line[k] = r[k]
+				line["burden_amount"] = 0
+		doc.total_amount = round(sum(l.amount or 0 for l in doc.lines), 2)
+		doc.total_cost = round(sum(l.cost_amount or 0 for l in doc.lines), 2)
+		doc.margin_amount = round(doc.total_amount - doc.total_cost, 2)
+		self.docs[name] = doc
+		return doc
+
+	LINES = [
+		{"phase_number": 300, "description": "Rough-in labor", "cost_type": "Labor", "cost_code": "LAB-DIRECT", "qty": 37, "unit_cost": 85},
+		{"phase_number": 300, "description": "Rough piping", "cost_type": "Material", "cost_code": "22 5213.13", "qty": 120, "unit_cost": 5.91},
+		{"phase_number": 700, "description": "Owner training", "cost_type": "Labor", "cost_code": "LAB-DIRECT", "qty": 6.5, "unit_cost": 85},
+	]
+
+	def test_rate_card_and_estimate_move_and_the_total_stays(self):
+		doc = self.stored("EST-1", self.LINES)
+		total, cost = doc.total_amount, doc.total_cost
+		labor_markup = sum(l.markup_amount for l in doc.lines if l.cost_type == "Labor")
+		self.patch.execute()
+		self.assertEqual(self.cards["Standard"], {"name": "Standard", "markup_labor": 0, "labor_burden_pct": 35})
+		self.assertEqual((doc.labor_burden_pct, doc.markup_labor), (35, 0))
+		self.assertEqual(doc.total_amount, total, "the price is unchanged")
+		self.assertEqual(doc.total_cost, round(cost + labor_markup, 2), "the old markup is now cost")
+		self.assertEqual(sum(l.burden_amount for l in doc.lines), labor_markup)
+		self.assertEqual([w[0] for w in WRITES], ["doc", "row", "row", "row", "row", "row"])
+		self.assertEqual(self.errors, [])
+		WRITES.clear()
+		self.patch.execute()  # safe twice: nothing left to move
+		self.assertEqual(WRITES, [])
+
+	def test_an_estimate_whose_total_would_move_is_left_alone(self):
+		lines = [dict(self.LINES[0], markup_override="45")] + self.LINES[1:]
+		doc = self.stored("EST-2", lines)
+		doc.lines[0]["amount"] = round(doc.lines[0]["amount"] + 100, 2)  # what its own 45% had made it
+		doc.total_amount = round(doc.total_amount + 100, 2)
+		self.patch.execute()
+		self.assertEqual(WRITES, [], "nothing on it is written")
+		self.assertEqual(self.errors, ["Estimating: labor burden not moved on EST-2"])
 
 
 class TestEstimateController(unittest.TestCase):
@@ -242,6 +346,11 @@ class TestEstimateController(unittest.TestCase):
 		self.assertEqual(doc.lines[1].fee_override, "20")
 		self.assertEqual(doc.lines[0].amount, 1084.65)
 		self.assertEqual(doc.lines[1].fee_pct, 20)
+		# The rate card's labor burden (30%) is copied and stored on the labor line, as cost.
+		self.assertEqual(doc.labor_burden_pct, 30)
+		self.assertEqual((doc.lines[1].burden_pct, doc.lines[1].burden_amount), (30, 600))
+		self.assertEqual(doc.lines[1].cost_amount, 2600)
+		self.assertEqual(doc.lines[1].markup_amount, 0)
 		self.assertEqual(doc.lines[2].amount, 0)
 		self.assertEqual(doc.lines[3].needs_cost, 1)
 		expect = em.price_estimate(

@@ -24,6 +24,7 @@
   "section_rates",
   "rate_card",
   "labor_rate",
+  "labor_burden_pct",
   "tax_pct",
   "column_break_markup",
   "markup_material",
@@ -304,6 +305,13 @@
    "permlevel": 1
   },
   {
+   "description": "Payroll taxes, insurance and benefits on top of the labor cost per hour. It counts as cost, so the margin shown is after it, and labor takes no markup: the profit on labor comes from the fee and the other rates. 35 means an hour costs 1.35 times the labor cost.",
+   "fieldname": "labor_burden_pct",
+   "fieldtype": "Percent",
+   "label": "Labor Burden %",
+   "permlevel": 1
+  },
+  {
    "description": "On material and equipment cost.",
    "fieldname": "tax_pct",
    "fieldtype": "Percent",
@@ -327,10 +335,11 @@
    "permlevel": 1
   },
   {
-   "description": "Labor burden, applied like the other markups: it is added to the labor cost and counts in the margin. 40 means labor is charged at 1.4 times its cost.",
+   "description": "No longer used: labor takes no markup (v1.891.0). Its value moved to Labor Burden %.",
    "fieldname": "markup_labor",
    "fieldtype": "Percent",
-   "label": "Labor Burden %",
+   "hidden": 1,
+   "label": "Markup: Labor % (not used)",
    "permlevel": 1
   },
   {
@@ -414,7 +423,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-08 14:00:00.000000",
+ "modified": "2026-12-08 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate",

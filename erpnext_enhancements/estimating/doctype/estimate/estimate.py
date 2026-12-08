@@ -36,10 +36,10 @@ from erpnext_enhancements.estimating import links, rules
 
 RATE_FIELDS = (
 	"labor_rate",
+	"labor_burden_pct",
 	"tax_pct",
 	"markup_material",
 	"markup_equipment",
-	"markup_labor",
 	"markup_subcontract",
 	"markup_expense",
 	"contingency_pct",
@@ -60,6 +60,8 @@ PHASE_OVERRIDES = ("contingency_override", "insurance_override", "fee_override",
 LINE_RESULTS = (
 	"base_cost",
 	"tax_amount",
+	"burden_pct",
+	"burden_amount",
 	"cost_amount",
 	"markup_pct",
 	"markup_amount",

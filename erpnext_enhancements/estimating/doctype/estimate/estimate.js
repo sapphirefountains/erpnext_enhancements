@@ -20,10 +20,10 @@ const REQUIRED_BAND_LEVEL = 1;
 
 const RATE_FIELDS = [
 	"labor_rate",
+	"labor_burden_pct",
 	"tax_pct",
 	"markup_material",
 	"markup_equipment",
-	"markup_labor",
 	"markup_subcontract",
 	"markup_expense",
 	"contingency_pct",

@@ -13,13 +13,15 @@
 export const COST_TYPES = ["Material", "Equipment", "Labor", "Subcontract", "Expense"];
 export const TAXED_COST_TYPES = ["Material", "Equipment"];
 export const OVERHEADS = ["contingency", "insurance", "fee", "commission"];
+// Labor has no markup: it takes the labor burden, which counts as cost (the operations manager, 2026-12-08).
 export const MARKUP_FIELDS = {
 	Material: "markup_material",
 	Equipment: "markup_equipment",
-	Labor: "markup_labor",
 	Subcontract: "markup_subcontract",
 	Expense: "markup_expense",
 };
+export const BURDENED_COST_TYPES = ["Labor"];
+export const BURDEN_FIELD = "labor_burden_pct";
 
 const num = (v) => {
 	const n = Number(v);
@@ -83,6 +85,7 @@ export function resolve(name, line, phases_by_number, estimate) {
 }
 
 export function resolve_markup(line, estimate) {
+	if (BURDENED_COST_TYPES.includes(line.cost_type || "")) return 0;
 	const own = parse_rate(line.markup_override);
 	if (own !== null) return own;
 	const field = MARKUP_FIELDS[line.cost_type || ""];
@@ -93,6 +96,7 @@ export function price_line(qty, unit_cost, cost_type, rates = {}) {
 	const {
 		markup_pct = 0,
 		tax_pct = 0,
+		burden_pct = 0,
 		contingency_pct = 0,
 		insurance_pct = 0,
 		fee_pct = 0,
@@ -105,6 +109,7 @@ export function price_line(qty, unit_cost, cost_type, rates = {}) {
 	const out = {
 		base_cost: 0,
 		tax_amount: 0,
+		burden_amount: 0,
 		cost_amount: 0,
 		markup_amount: 0,
 		cost_of_work: 0,
@@ -131,7 +136,8 @@ export function price_line(qty, unit_cost, cost_type, rates = {}) {
 
 	const base = round_money(qty * unit_cost);
 	const tax = TAXED_COST_TYPES.includes(cost_type) ? round_money((base * num(tax_pct)) / 100) : 0;
-	const cost = round_money(base + tax);
+	const burden = BURDENED_COST_TYPES.includes(cost_type) ? round_money((base * num(burden_pct)) / 100) : 0;
+	const cost = round_money(base + tax + burden);
 	const markup = round_money((cost * num(markup_pct)) / 100);
 	const cow = round_money(cost + markup);
 	const contingency = round_money((cow * num(contingency_pct)) / 100);
@@ -142,6 +148,7 @@ export function price_line(qty, unit_cost, cost_type, rates = {}) {
 	return Object.assign(out, {
 		base_cost: base,
 		tax_amount: tax,
+		burden_amount: burden,
 		cost_amount: cost,
 		markup_amount: markup,
 		cost_of_work: cow,
@@ -159,8 +166,9 @@ export function price_line(qty, unit_cost, cost_type, rates = {}) {
 
 export function price_factor(cost_type, rates = {}) {
 	const tax = TAXED_COST_TYPES.includes(cost_type) ? num(rates.tax_pct) / 100 : 0;
+	const burden = BURDENED_COST_TYPES.includes(cost_type) ? num(rates.burden_pct) / 100 : 0;
 	const add_ons = (num(rates.contingency_pct) + num(rates.insurance_pct) + num(rates.fee_pct)) / 100;
-	return (1 + tax) * (1 + num(rates.markup_pct) / 100) * (1 + add_ons);
+	return (1 + tax + burden) * (1 + num(rates.markup_pct) / 100) * (1 + add_ons);
 }
 
 export function backfill_unit_cost(price, qty, cost_type, rates = {}) {
@@ -187,6 +195,7 @@ export function line_rates(line, phases_by_number, estimate) {
 	for (const name of OVERHEADS) rates[`${name}_pct`] = resolve(name, line, phases_by_number, estimate);
 	rates.markup_pct = resolve_markup(line, estimate);
 	rates.tax_pct = num(estimate.tax_pct);
+	rates.burden_pct = BURDENED_COST_TYPES.includes(line.cost_type || "") ? num(estimate[BURDEN_FIELD]) : 0;
 	return rates;
 }
 
@@ -196,6 +205,7 @@ const SUMMED = [
 	"markup_amount",
 	"cost_of_work",
 	"tax_amount",
+	"burden_amount",
 	"contingency_amount",
 	"insurance_amount",
 	"fee_amount",
@@ -214,6 +224,7 @@ export function price_estimate(estimate, phases, lines) {
 		markup_amount: 0,
 		cost_of_work: 0,
 		tax_amount: 0,
+		burden_amount: 0,
 		contingency_amount: 0,
 		insurance_amount: 0,
 		fee_amount: 0,

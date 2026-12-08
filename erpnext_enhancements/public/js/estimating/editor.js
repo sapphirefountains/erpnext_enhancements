@@ -50,10 +50,10 @@ const OVERRIDES = [
 ];
 const RATE_FIELDS = [
 	"labor_rate",
+	"labor_burden_pct",
 	"tax_pct",
 	"markup_material",
 	"markup_equipment",
-	"markup_labor",
 	"markup_subcontract",
 	"markup_expense",
 	"contingency_pct",
@@ -245,7 +245,7 @@ function lineRow(frm, line, result, cost) {
 			)}"${dis}></label>
 			${
 				cost
-					? OVERRIDES.map(
+					? OVERRIDES.filter(([f]) => !(f === "markup_override" && line.cost_type === "Labor")).map(
 							([f, label]) =>
 								`<label><span>${esc(label)}</span><input type="text" inputmode="decimal" data-key="${k(
 									f
@@ -486,7 +486,7 @@ function numbers(frm) {
 			<span class="k">Lines without a cost yet</span><span class="v">${chip(String(t.missing_cost), t.missing_cost ? "danger" : "good")}</span>
 		</div>${
 			cost
-				? `<div class="muted">Markup by cost type, then contingency ${esc(frm.doc.contingency_pct || 0)}%, insurance ${esc(
+				? `<div class="muted">Labor burden ${esc(frm.doc.labor_burden_pct || 0)}% on labor, as cost; markup by cost type, none on labor; then contingency ${esc(frm.doc.contingency_pct || 0)}%, insurance ${esc(
 						frm.doc.insurance_pct || 0
 				  )}% and fee ${esc(frm.doc.fee_pct || 0)}% on the cost of work; use tax ${esc(
 						frm.doc.tax_pct || 0

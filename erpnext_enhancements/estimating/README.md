@@ -39,10 +39,14 @@ already sent. A blank override inherits; `0` is a real rate.
   header, open on a desktop and folded on a phone. Per-line overrides stay possible under a line's MORE,
   and per-phase ones in the Phase totals table, but nothing asks for them. Every rate's label carries its
   unit: `%`, or `$ per Hour` for the labor cost.
-- **The labor markup is the Labor Burden.** One field, `markup_labor`, relabeled *Labor Burden %*. It
-  still works as a markup: added to the labor cost, counted in the margin, so the pricing engine is
-  unchanged. Whether the burden should instead count as cost (and leave the margin) is an open question
-  for the operations manager; that answer would change the math in both engines.
+- **Labor takes a burden, not a markup** (the operations manager, 2026-12-08: "counts as cost"). One
+  field, *Labor Burden %* (`labor_burden_pct`): a labor line's cost is hours × labor cost per hour × (1 +
+  burden %), so the margin shown is after the burden. Labor takes no markup, not even a line's own
+  override (MORE hides it on a labor line); the profit on labor comes from the fee and the other
+  estimate-level rates. The old `markup_labor` stays as a hidden column; patch `estimate_labor_burden`
+  moved each stored value to the burden, re-storing an estimate's figures only when its total stays the
+  same to the cent (it does at the same percent: only cost and margin move). Both engines and
+  `estimate_math_cases.json` changed together.
 - **Lines are edited in one place.** The lines' own table is hidden; the editor is the only view of them.
   The phase table under the editor is **Phase totals** (it still holds each phase's customer-facing
   scope and its overrides).
@@ -95,6 +99,7 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `seed_estimate_rate_card` | One empty default **Standard** rate card, every rate 0 (the repo is public; Finance types the rates). Skipped when any card exists |
 | `seed_estimate_templates` | The four templates, insert-only by name |
 | `seed_estimate_scope_item` | Item **EST-SCOPE** (`SERVICE, ESTIMATE SCOPE`, non-stock, sales only, unit Unit) that every Quotation line uses, and a **0 Item Price** for it on the default selling price list |
+| `estimate_labor_burden` (v1.891.0) | Each stored `markup_labor` moves to `labor_burden_pct`, on rate cards and estimates; an estimate's figures are re-stored only when its total stays the same to the cent, else it is left alone and named in the Error Log |
 
 Plus the fixture Custom Field `Quotation.custom_estimate` (read-only Link back to the Estimate).
 

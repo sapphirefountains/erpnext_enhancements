@@ -133,6 +133,42 @@ class TestLine(unittest.TestCase):
 		self.assertFalse(r["needs_cost"])
 
 
+class TestLaborBurden(unittest.TestCase):
+	"""The labor burden counts as cost and labor takes no markup (the operations manager, 2026-12-08)."""
+
+	EST = {"labor_burden_pct": 35, "markup_labor": 20, "markup_material": 20, "fee_pct": 10}
+
+	def price(self, line):
+		return em.price_estimate(self.EST, [], [line])["lines"][0]
+
+	def test_hours_times_rate_times_one_plus_burden_is_the_cost(self):
+		r = self.price({"cost_type": "Labor", "qty": 10, "unit_cost": 85})
+		self.assertEqual((r["base_cost"], r["burden_amount"], r["cost_amount"]), (850, 297.5, 1147.5))
+		self.assertEqual((r["markup_pct"], r["markup_amount"]), (0, 0))
+		self.assertEqual(r["amount"], 1262.25)  # the fee is the profit on labor
+		self.assertEqual(r["margin_amount"], 114.75, "the margin is after the burden")
+
+	def test_the_old_labor_markup_field_and_a_labor_override_are_ignored(self):
+		plain = self.price({"cost_type": "Labor", "qty": 10, "unit_cost": 85})
+		over = self.price({"cost_type": "Labor", "qty": 10, "unit_cost": 85, "markup_override": "45"})
+		self.assertEqual(plain, over)
+
+	def test_only_labor_carries_the_burden(self):
+		r = self.price({"cost_type": "Material", "qty": 1, "unit_cost": 100})
+		self.assertEqual((r["burden_pct"], r["burden_amount"], r["markup_amount"]), (0, 0, 20))
+
+	def test_moving_a_labor_markup_to_the_burden_keeps_the_price(self):
+		# What the estimate_labor_burden patch relies on: same percent, same price to the cent.
+		line = {"cost_type": "Labor", "qty": 37.25, "unit_cost": 83.17}
+		old = em.price_line(37.25, 83.17, "Labor", markup_pct=35, contingency_pct=5, insurance_pct=2, fee_pct=10)
+		new = em.price_estimate(
+			{"labor_burden_pct": 35, "contingency_pct": 5, "insurance_pct": 2, "fee_pct": 10}, [], [line]
+		)["lines"][0]
+		self.assertEqual(new["amount"], old["amount"])
+		self.assertEqual(new["burden_amount"], old["markup_amount"])
+		self.assertEqual(new["cost_amount"], round(old["cost_amount"] + old["markup_amount"], 2))
+
+
 class TestBackfill(unittest.TestCase):
 	def test_shared_cases(self):
 		for case in CASES["backfill"]:

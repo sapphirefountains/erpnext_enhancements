@@ -14,9 +14,9 @@ from frappe.model.document import Document
 
 PERCENT_FIELDS = (
 	"tax_pct",
+	"labor_burden_pct",
 	"markup_material",
 	"markup_equipment",
-	"markup_labor",
 	"markup_subcontract",
 	"markup_expense",
 	"contingency_pct",

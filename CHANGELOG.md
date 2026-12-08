@@ -22,11 +22,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Every rate field shows its unit**, on the Estimate and on the Estimate Rate Card: `%`, or
     `Labor Cost ($ per Hour)`. "Subcontract" reads *Subcontractor*; the fee reads *Fee (Overhead and
     Profit) %* and commission *Commission (Internal) %*.
-  - **The labor markup is relabeled *Labor Burden %*.** No math change: it is still added to the labor
-    cost and counted in the margin. Whether the burden should count as cost instead is still open with
-    the operations manager; that answer would change both pricing engines and the shared math cases,
-    and would ship separately. The rate card's labor cost no longer says it is "burdened", since the
-    burden now goes on top.
+  - **Labor takes a burden, which counts as cost, instead of a markup** (the operations manager's
+    pick on 2026-12-08: "counts as cost").
+    - **The math.** A new *Labor Burden %* (`labor_burden_pct`) is on the Estimate and the rate
+      card. A labor line's cost is hours × labor cost per hour × (1 + burden %), stored as the new
+      `burden_pct` and `burden_amount` on the line, so the margin shown is after the burden.
+    - **No markup on labor.** Labor takes no markup, not even a line's own override, which MORE no
+      longer offers on a labor line. The profit on labor comes from the fee and the other
+      estimate-level rates.
+    - **Both engines and the shared cases changed together.** `estimate_math.py` and
+      `estimate_math.js` changed in step. `estimate_math_cases.json` gains a labor-burden estimate
+      and a burdened back-fill case. The existing design-build case had a labor line with a 45%
+      markup override, which is now ignored, so that one case's expected numbers changed. Every
+      other expected number is the same.
+    - **Patch `estimate_labor_burden`.** It moves each stored `markup_labor` to the burden, on rate
+      cards and on estimates. At the same percent the price is unchanged to the cent: the burden
+      equals the old markup amount, on the same untaxed base. Only cost and margin move. An
+      estimate's figures are re-stored only when its new total equals the stored total to the
+      cent. The write uses `db_update`, so `modified` is kept and no hook or Quotation runs. An
+      estimate whose total would change is left alone and named in the Error Log.
+    - **What the patch will do on the live sites, checked 2026-12-08:** production has no estimate
+      and a rate card with every rate at 0, so nothing changes there. The test site's rate card is
+      also all 0. Its one demo estimate keeps its total; its cost and margin move.
+    - `markup_labor` stays as a hidden column.
+    - The rate card's labor cost now says "before the labor burden".
   - **One place to edit lines.** The lines' own child table is hidden; the editor is the only view.
     The phase table is now *Phase totals*, no longer folded.
   - **The lines draw as a table at a normal desktop width.** Beside the Totals panel the lines column
