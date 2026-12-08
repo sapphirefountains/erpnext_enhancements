@@ -84,8 +84,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       shadow's name as taken and renamed the Drive file `x (2)`, and the walk renamed the shadow to
       match, leaving two identical rows. Now a File that already links the Drive id on that Project
       (or one the walk is still attaching) is adopted: it gets the key and is returned. In the
-      sweep, that row is kept, the held row is removed, its local bytes are deleted after the
-      commit, and a Skipped "Upload to Drive" row names both Files.
+      sweep, that row is kept, the held row is removed, and a Skipped "Upload to Drive" row names
+      both Files.
+    - **The held row is removed only with three guards, because it holds a person's bytes.**
+      - A twin the walk left unattached is attached to the Project first. A walk killed between its
+        unattached insert and its parent write leaves an orphan; adopting it as it was would have
+        deleted the only attached row and left the Project showing nothing.
+      - The key alone is not trusted. A Drive copy is reused only when its size and `md5Checksum`
+        (which Drive keeps for every file with binary content) match the bytes in hand; both are
+        now asked for on every create and key look-up. Otherwise the bytes go up as a new file,
+        and in the sweep the held file becomes a separate `x (2)` file and nothing is deleted.
+      - The row goes through `frappe.delete_doc(..., force=True, ignore_permissions=True)`, not a
+        raw delete, so `File.on_trash` runs. On frappe 16.61 it adds an "Attachment Removed"
+        comment to the Project and deletes the bytes after the commit, unless another File shares
+        their content hash. The original "Attachment" timeline entry still links the old address,
+        as it does for any attachment Frappe deletes.
   - **A file is never lost when Drive does not take it.** Drive not set up, Drive erroring, or the
     folder flagged missing: the file is kept as a private ERPNext attachment, marked with the
     folder it is waiting for in the new hidden field `File.custom_drive_pending_folder`, and the
@@ -180,20 +193,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through fixtures on migrate. No patch: the File fields have no defaults, and every reader treats
   an empty value as "nothing waiting" or "no key". The new 10-minute job returns at once when
   nothing is held.
-- **Tests:** `tests/test_project_files_upload.py` (80, bench-free, own CI step) holds the server,
+- **Tests:** `tests/test_project_files_upload.py` (86, bench-free, own CI step) holds the server,
   including the first review's four: lock scope (event order of named locks, commits, uploads and
   inserts; no row lock), the blocked queue, idempotent retry, and byte-exact moves of a text file
   with a BOM and Windows-1252 bytes. The second review added: a retry and a sweep each adopting the
   shadow the real walk made of an earlier try's Drive copy, with no rename and one row after the
   next walk; a held file committed before the key's lock is released; a stale flag on a folderless
-  project blocking nothing. `tests/test_project_creation_progress.py` gains three for the
+  project blocking nothing. The third added: an unattached twin attached before the held row goes
+  (event order), copies whose size or MD5 differ never reused (in the sweep and on a retry), and the
+  held row removed through `delete_doc`. `tests/test_project_creation_progress.py` gains three for the
   hand-off's folder link and `tests/test_drive_folder_link_guard.py` three for `claim_folder_link`.
   `scripts/test_project_files_upload.mjs` (32 checks) runs the real form script in a vm over a stub
   of frappe 16.61, and `scripts/test_drive_attachment_preview.mjs` (9 checks) runs the preview
   wrapper over 16.61's own `get_preview_type`. Both node files run in one new CI step. Not tested
   without a bench: a real phone upload, the Drive iframe, chunked uploads above 25 MB through a
   real web worker, `GET_LOCK` and the snapshot behavior on a real MariaDB, Drive's
-  `appProperties` search, and the fixtures placing the section on a live form.
+  `appProperties` search, Drive returning `size` and `md5Checksum` in a create answer (if it ever
+  omitted them, a retry would upload again rather than reuse: a duplicate in Drive, never a loss),
+  and the fixtures placing the section on a live form.
 
 ## [1.886.0] - 2026-12-08
 

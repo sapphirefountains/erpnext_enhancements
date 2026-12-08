@@ -61,11 +61,15 @@ when the person presses Retry, and the server makes a repeated key a no-op:
 * a named lock on the key makes a retry that arrives while the first try is still running wait for
   it, or say it is still being saved, instead of sending the file twice;
 * the key also travels with the file into Drive (``appProperties``), and a try whose earlier
-  attempt reached Drive but never wrote its File links that Drive file instead of uploading again;
+  attempt reached Drive but never wrote its File links that Drive file instead of uploading again.
+  The key alone is not trusted: the Drive copy must also have the same size and MD5 as the bytes in
+  hand (:func:`_same_bytes`), or the bytes are sent as a new file;
 * if the hourly shadow walk got to that Drive file first, its shadow File *is* the file: the retry
-  (or the sweep) gives that row the key and returns it rather than adding a second row for the same
-  Drive file, which the walk would then rename to match a Drive name it had just changed
-  (:func:`_file_with_drive_id`, :func:`_adopt`);
+  (or the sweep) attaches that row to the Project if the walk was killed before it could, gives it
+  the key and returns it, rather than adding a second row for the same Drive file, which the walk
+  would then rename to match a Drive name it had just changed (:func:`_file_with_drive_id`,
+  :func:`_adopt`). The sweep then deletes the held row through ``frappe.delete_doc``, so the
+  Project's timeline says it was removed and its bytes go after the commit;
 * a held file is committed before the key's lock is let go, so the retry that gets the lock next
   finds it.
 
@@ -482,12 +486,29 @@ def _q(value):
 	return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-def _find_by_key(service, shared_drive_id, key, parent_id):
+# What this module asks Google for about a file: enough to link it, and enough to tell whether it
+# holds the bytes in hand (``md5Checksum`` is set for every file with binary content in Drive).
+DRIVE_FILE_FIELDS = "id, name, webViewLink, size, md5Checksum"
+
+
+def _same_bytes(drive_file, content):
+	"""Whether the Drive file holds exactly ``content``: the same size and the same MD5. Either one
+	missing from Google's answer counts as different, so nothing is reused or removed on a guess."""
+	size = drive_file.get("size")
+	md5 = drive_file.get("md5Checksum")
+	if size is None or not md5:
+		return False
+	return str(size) == str(len(content)) and md5 == hashlib.md5(content, usedforsecurity=False).hexdigest()
+
+
+def _find_by_key(service, shared_drive_id, key, parent_id, content):
 	"""The Drive file an earlier try with this key already put in ``parent_id``, or None.
 
 	That try reached Drive but never wrote its File: the worker was killed, or the database refused
 	the insert after the upload. Only a live file in the same folder counts: one in the trash, or
-	left in a folder the project has since stopped using, is not this upload's place."""
+	left in a folder the project has since stopped using, is not this upload's place. And only one
+	holding exactly these bytes (:func:`_same_bytes`): the key alone is not trusted, because the
+	sweep removes the held copy once its Drive copy is linked."""
 	if not key:
 		return None
 	query = (
@@ -501,14 +522,14 @@ def _find_by_key(service, shared_drive_id, key, parent_id):
 			q=query,
 			includeItemsFromAllDrives=True,
 			supportsAllDrives=True,
-			fields="files(id, name, webViewLink)",
+			fields=f"files({DRIVE_FILE_FIELDS})",
 			pageSize=10,
 			**scope,
 		)
 		.execute(num_retries=GOOGLE_API_RETRIES)
 	)
 	found = (listing or {}).get("files") or []
-	return found[0] if found else None
+	return next((item for item in found if _same_bytes(item, content)), None)
 
 
 def _upload_bytes(service, content, drive_name, parent_id, key=None):
@@ -529,7 +550,7 @@ def _upload_bytes(service, content, drive_name, parent_id, key=None):
 			body=body,
 			media_body=media,
 			supportsAllDrives=True,
-			fields="id, name, webViewLink",
+			fields=DRIVE_FILE_FIELDS,
 		)
 		.execute(num_retries=GOOGLE_API_RETRIES)
 	)
@@ -573,8 +594,9 @@ def _is_not_found(exc):
 
 def send_to_drive(project, content, filename, target_path, key=None, exclude=None):
 	"""Put ``content`` in the project's Drive folder, or find the copy an earlier try with the same
-	``key`` left there. Returns ``(service, created, reused)``: the Drive client, Google's answer
-	(``id``, ``name``, ``webViewLink``), and whether the file was already there.
+	``key`` left there, holding the same bytes. Returns ``(service, created, reused)``: the Drive
+	client, Google's answer (``id``, ``name``, ``webViewLink``, ``size``, ``md5Checksum``), and
+	whether the file was already there.
 
 	Takes no lock across the upload. The name it uploads under is a first guess, settled after the
 	upload by :func:`_settle_name` under the *names* lock. Raises :class:`DriveNotReady` when Drive
@@ -584,7 +606,7 @@ def send_to_drive(project, content, filename, target_path, key=None, exclude=Non
 	service, shared_drive_id = get_drive_service()
 	folder_id = ensure_project_folder(project, service, shared_drive_id)
 	parent_id = ensure_subfolder(service, folder_id, target_path, shared_drive_id)
-	found = _find_by_key(service, shared_drive_id, key, parent_id)
+	found = _find_by_key(service, shared_drive_id, key, parent_id, content)
 	if found:
 		return service, found, True
 	drive_name, _display = unique_names(project, filename, target_path, exclude=exclude)
@@ -716,15 +738,23 @@ def _file_with_drive_id(project, drive_id, exclude=None):
 	return None
 
 
-def _adopt(file_name, key):
-	"""Take the File that already links the Drive copy as this upload's own: give it the key, so the
-	next retry with that key finds it, and return it. A key it already carries is left alone."""
-	if (
-		key
-		and frappe.db.has_column("File", KEY_FIELD)
-		and not frappe.db.get_value("File", file_name, KEY_FIELD)
-	):
-		frappe.db.set_value("File", file_name, KEY_FIELD, key, update_modified=False)
+def _adopt(file_name, project, key):
+	"""Take the File that already links the Drive copy as this upload's own, and return it. It is
+	attached to the Project if it is not yet: a walk killed between its unattached insert and its
+	parent write leaves an orphan, and nothing may stand in for the upload until it shows on the
+	Project. It gets the key, so the next retry with that key finds it; a key it already carries is
+	left alone. Done before the sweep removes anything."""
+	fields = ["attached_to_doctype", "attached_to_name"]
+	if frappe.db.has_column("File", KEY_FIELD):
+		fields.append(KEY_FIELD)
+	row = frappe.db.get_value("File", file_name, fields, as_dict=True) or {}
+	changes = {}
+	if not row.get("attached_to_name"):
+		changes.update(attached_to_doctype="Project", attached_to_name=project)
+	if key and KEY_FIELD in fields and not row.get(KEY_FIELD):
+		changes[KEY_FIELD] = key
+	if changes:
+		frappe.db.set_value("File", file_name, changes, update_modified=False)
 	return frappe.get_doc("File", file_name)
 
 
@@ -829,7 +859,7 @@ def _receive_once(project, content, filename, target_path, key):
 			twin = _file_with_drive_id(project, created.get("id"))
 			if twin:
 				# The hourly walk linked this Drive file before this try could: that row is the file.
-				file_doc = _adopt(twin, key)
+				file_doc = _adopt(twin, project, key)
 				display = file_doc.file_name
 			else:
 				created, display = _settle_name(service, created, project, filename, target_path)
@@ -1139,14 +1169,16 @@ def _move_held_file(file_name, key):
 			_trash_quietly(service, created["id"], f"held File {file_name} was no longer waiting")
 			return False
 		twin = _file_with_drive_id(project, created.get("id"), exclude=file_name)
-		if twin:
+		if twin and _same_bytes(created, content):
 			# The Drive copy an earlier try left was linked by the hourly walk before this run found
-			# it by key. That row is the file: it takes the held file's key, and the held row goes
-			# (its bytes after the commit), instead of becoming a second link to the same Drive file.
-			adopted = _adopt(twin, _clean_key(row.get(KEY_FIELD)))
-			frappe.db.delete("File", {"name": file_name})
-			old = (file_name, row.file_url, row.content_hash, row.thumbnail_url)
-			frappe.db.after_commit.add(lambda: _remove_local_copy(*old))
+			# it by key. That row is the file: it is attached and takes the held file's key first,
+			# and only then does the held row go, instead of becoming a second link to the same
+			# Drive file. Only when Drive holds these very bytes (size and MD5; send_to_drive reuses
+			# nothing else either). Through delete_doc, so File.on_trash runs: frappe 16.61 adds the
+			# "Attachment Removed" comment and removes the bytes after the commit, unless another
+			# File shares their content hash.
+			adopted = _adopt(twin, project, _clean_key(row.get(KEY_FIELD)))
+			frappe.delete_doc("File", file_name, force=True, ignore_permissions=True)
 			log_sync(
 				"Upload to Drive",
 				"Skipped",

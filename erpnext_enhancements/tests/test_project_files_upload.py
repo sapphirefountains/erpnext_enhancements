@@ -29,6 +29,7 @@ Run: python -m unittest erpnext_enhancements.tests.test_project_files_upload
 """
 
 import datetime
+import hashlib
 import mimetypes
 import os
 import re
@@ -248,6 +249,8 @@ def _reset_state():
 			"refused_ext": set(),
 			"attachment_full": False,
 			"insert_raises": None,
+			"deleted_docs": [],
+			"comments": [],
 		}
 	)
 
@@ -259,9 +262,14 @@ def _link(file_id):
 	return f"https://drive.google.com/file/d/{file_id}/view?usp=drivesdk"
 
 
+def _md5(content):
+	return hashlib.md5(content).hexdigest()
+
+
 class _Request:
-	def __init__(self, body):
+	def __init__(self, body, media=None):
 		self.body = body
+		self.media = media
 
 	def execute(self, num_retries=0):
 		STATE["num_retries"] = num_retries
@@ -270,11 +278,14 @@ class _Request:
 		if self.body["parents"][0] in STATE["fail_parents"]:
 			raise _HttpError(500)
 		file_id = f"drv-{len(STATE['drive_created']) + 1}"
-		STATE["drive_created"].append({"id": file_id, "webViewLink": _link(file_id), **self.body})
+		content = self.media.content if self.media else b""
+		# Google answers with the fields asked for: the size (a string) and the MD5 of the bytes.
+		stored = {"size": str(len(content)), "md5Checksum": _md5(content)}
+		STATE["drive_created"].append({"id": file_id, "webViewLink": _link(file_id), **stored, **self.body})
 		STATE["events"].append(("upload", self.body["name"]))
 		if STATE["on_upload"]:
 			STATE["on_upload"]()
-		return {"id": file_id, "name": self.body["name"], "webViewLink": _link(file_id)}
+		return {"id": file_id, "name": self.body["name"], "webViewLink": _link(file_id), **stored}
 
 
 class _Call:
@@ -296,7 +307,7 @@ class _Files:
 			"fields": fields,
 			"media": media_body,
 		}
-		return _Request(body)
+		return _Request(body, media_body)
 
 	def list(self, q=None, **kwargs):
 		STATE["drive_queries"].append((q, kwargs))
@@ -305,7 +316,13 @@ class _Files:
 			key = re.search(r"value='([^']*)'", q).group(1)
 			parent = re.search(r"'([^']*)' in parents", q).group(1)
 			hits = [
-				{"id": f["id"], "name": f["name"], "webViewLink": f.get("webViewLink")}
+				{
+					"id": f["id"],
+					"name": f["name"],
+					"webViewLink": f.get("webViewLink"),
+					"size": f.get("size"),
+					"md5Checksum": f.get("md5Checksum"),
+				}
 				for f in _drive_files()
 				if (f.get("appProperties") or {}).get(pf.DRIVE_KEY_PROPERTY) == key
 				and parent in (f.get("parents") or [])
@@ -470,6 +487,7 @@ def _install_stubs():
 			STATE["projects"][name].update(changes)
 		elif doctype == "File":
 			next(r for r in STATE["files"] if r["name"] == name).update(changes)
+			STATE["events"].append(("set", name, tuple(sorted(changes))))
 		else:
 			raise AssertionError(f"set_value({doctype}) not stubbed")
 
@@ -489,12 +507,34 @@ def _install_stubs():
 		STATE["commits"] += 1
 		STATE["events"].append(("commit",))
 
-	def _delete(doctype, filters=None, *a, **k):
-		table = _table(doctype)
-		doomed = [row for row in table if _matches(row, filters)]
-		for row in doomed:
-			table.remove(row)
-		STATE["events"].append(("delete", doctype, tuple(row["name"] for row in doomed)))
+	def _delete_doc(doctype, name, force=False, ignore_permissions=False, **kw):
+		# frappe 16.61 delete_doc -> File.on_trash: an "Attachment Removed" comment on the parent,
+		# and after the commit the bytes, unless another File shares their content hash.
+		if doctype != "File":
+			raise AssertionError(f"delete_doc({doctype}) not stubbed")
+		row = next(r for r in STATE["files"] if r["name"] == name)
+		STATE["files"].remove(row)
+		STATE["events"].append(("delete_doc", name))
+		STATE["deleted_docs"].append((name, force, ignore_permissions))
+		STATE["comments"].append(
+			(
+				"Attachment Removed",
+				row.get("attached_to_doctype"),
+				row.get("attached_to_name"),
+				row["file_name"],
+			)
+		)
+
+		def delete_file_on_disk():
+			shared = row.get("content_hash") and any(
+				r.get("content_hash") == row.get("content_hash") for r in STATE["files"]
+			)
+			if row.get("content_hash") and not shared:
+				STATE["deleted_paths"].append(row.get("file_url"))
+
+		STATE["after_commit"].append(delete_file_on_disk)
+
+	frappe.delete_doc = _delete_doc
 
 	def _sql(query, values=None, *a, **k):
 		q = " ".join(query.split()).lower()
@@ -526,7 +566,6 @@ def _install_stubs():
 		has_column=lambda *a, **k: True,
 		rollback=_rollback,
 		commit=_commit,
-		delete=_delete,
 		sql=_sql,
 		after_commit=types.SimpleNamespace(add=lambda fn: STATE["after_commit"].append(fn)),
 	)
@@ -1029,6 +1068,20 @@ def _hold(content=b"jpeg-bytes", filename="IMG_0002.jpg", project="PRJ-1", key=N
 	return STATE["inserted"][-1]
 
 
+def _drive_copy(file_id, content=b"jpeg-bytes", name="IMG_0001.jpg", parents=("pics",), key=None, **extra):
+	"""A file already in Drive under an upload key, as an earlier try left it."""
+	return {
+		"id": file_id,
+		"name": name,
+		"parents": list(parents),
+		"appProperties": {pf.DRIVE_KEY_PROPERTY: key or KEY},
+		"webViewLink": _link(file_id),
+		"size": str(len(content)),
+		"md5Checksum": _md5(content),
+		**extra,
+	}
+
+
 def _second_project():
 	STATE["projects"]["PRJ-2"] = _Dict(
 		name="PRJ-2",
@@ -1267,15 +1320,7 @@ class TestRetryingIsSafe(unittest.TestCase):
 
 	def test_an_upload_that_reached_drive_but_never_its_file_is_linked_not_sent_again(self):
 		# The worker was killed between Google's answer and the insert.
-		STATE["drive_existing"].append(
-			{
-				"id": "drv-early",
-				"name": "IMG_0001.jpg",
-				"parents": ["pics"],
-				"appProperties": {pf.DRIVE_KEY_PROPERTY: KEY},
-				"webViewLink": _link("drv-early"),
-			}
-		)
+		STATE["drive_existing"].append(_drive_copy("drv-early"))
 		result = _upload(key=KEY)
 		self.assertEqual(result["stored"], "drive")
 		self.assertEqual(STATE["drive_created"], [], "not sent again")
@@ -1286,15 +1331,7 @@ class TestRetryingIsSafe(unittest.TestCase):
 
 	def test_a_trashed_copy_or_one_in_another_folder_does_not_count(self):
 		for file_id, parents, trashed in (("in-trash", ["pics"], True), ("elsewhere", ["other"], False)):
-			STATE["drive_existing"].append(
-				{
-					"id": file_id,
-					"name": "IMG_0001.jpg",
-					"parents": parents,
-					"trashed": trashed,
-					"appProperties": {pf.DRIVE_KEY_PROPERTY: KEY},
-				}
-			)
+			STATE["drive_existing"].append(_drive_copy(file_id, parents=parents, trashed=trashed))
 		_upload(key=KEY)
 		self.assertEqual(len(STATE["drive_created"]), 1)
 
@@ -1362,15 +1399,7 @@ class TestRetryingIsSafe(unittest.TestCase):
 		key = pf._held_key(held)
 		self.assertRegex(key, r"^held-[0-9a-f]{32}$")
 		# A run that was killed after its upload left this behind.
-		STATE["drive_existing"].append(
-			{
-				"id": "drv-run-1",
-				"name": "IMG_0002.jpg",
-				"parents": ["pics"],
-				"appProperties": {pf.DRIVE_KEY_PROPERTY: key},
-				"webViewLink": _link("drv-run-1"),
-			}
-		)
+		STATE["drive_existing"].append(_drive_copy("drv-run-1", name="IMG_0002.jpg", key=key))
 		pf.run_move_pending_project_files()
 		self.assertEqual(STATE["drive_created"], [], "linked, not sent again")
 		self.assertEqual(held["custom_drive_file_id"], "drv-run-1")
@@ -1438,15 +1467,7 @@ class TestOneRowPerDriveFile(unittest.TestCase):
 
 	def test_a_retry_adopts_the_shadow_the_walk_made_of_its_earlier_try(self):
 		# The first try reached Drive and its worker was killed before the File was written.
-		STATE["drive_existing"].append(
-			{
-				"id": "drv-early",
-				"name": "IMG_0001.jpg",
-				"parents": ["pics"],
-				"appProperties": {pf.DRIVE_KEY_PROPERTY: KEY},
-				"webViewLink": _link("drv-early"),
-			}
-		)
+		STATE["drive_existing"].append(_drive_copy("drv-early"))
 		_walk(("drv-early", "IMG_0001.jpg"))
 		[shadow] = _rows_for("drv-early")
 		self.assertFalse(shadow.get(pf.KEY_FIELD), "the walk knows nothing of keys")
@@ -1480,9 +1501,14 @@ class TestOneRowPerDriveFile(unittest.TestCase):
 		self.assertEqual(shadow["file_name"], self.NAME)
 		self.assertEqual(STATE["drive_updates"], [], "no (2) rename for the walk to copy")
 		self.assertEqual(len(STATE["drive_created"]), 1, "the bytes went to Drive once")
+		self.assertEqual(STATE["deleted_docs"], [(held["name"], True, True)], "through delete_doc")
+		self.assertIn(("Attachment Removed", "Project", "PRJ-1", "IMG_0001.jpg"), STATE["comments"])
+		self.assertNotIn(held["file_url"], STATE["deleted_paths"], "not before the commit")
 		for callback in STATE["after_commit"]:
 			callback()
 		self.assertIn(held["file_url"], STATE["deleted_paths"], "its local bytes go after the commit")
+		self.assertIn(held["name"], STATE["logs"][-1]["error"])
+		self.assertIn(shadow["name"], STATE["logs"][-1]["error"])
 		self.assertEqual(
 			(STATE["logs"][-1]["action"], STATE["logs"][-1]["status"]), ("Upload to Drive", "Skipped")
 		)
@@ -1501,6 +1527,94 @@ class TestOneRowPerDriveFile(unittest.TestCase):
 		result = _upload(key=KEY)
 		self.assertNotEqual(result["name"], "elsewhere")
 		self.assertEqual(len(_rows_for("drv-1")), 2)
+
+	# Third review of #1575: the sweep's branch that deletes a held File removes a person's bytes.
+
+	def _held_with_drive_copy(self):
+		"""A held file whose bytes reached Drive (drv-1) before the names lock refused the insert."""
+		STATE["busy_locks"].add(pf._lock_name("names", "PRJ-1"))
+		self.assertEqual(_upload(key=KEY)["stored"], "erpnext")
+		STATE["busy_locks"].clear()
+		[held] = STATE["inserted"]
+		return held
+
+	def _orphan(self, drive_id):
+		"""A shadow the walk inserted and was killed before attaching (it sets the parent after)."""
+		orphan = _FileDoc(
+			name="orphan",
+			file_name=self.NAME,
+			file_url=_link(drive_id),
+			is_private=1,
+			custom_drive_file_id=drive_id,
+		)
+		STATE["files"].append(orphan)
+		return orphan
+
+	def test_an_unattached_twin_is_attached_before_the_held_row_goes(self):
+		held = self._held_with_drive_copy()
+		orphan = self._orphan("drv-1")
+		pf.run_move_pending_project_files()
+		self.assertEqual(
+			(orphan.get("attached_to_doctype"), orphan.get("attached_to_name")), ("Project", "PRJ-1")
+		)
+		self.assertEqual(orphan[pf.KEY_FIELD], KEY)
+		self.assertNotIn(held, STATE["files"])
+		events = STATE["events"]
+		attached_at = next(
+			i
+			for i, e in enumerate(events)
+			if e[0] == "set" and e[1] == "orphan" and "attached_to_name" in e[2]
+		)
+		self.assertLess(
+			attached_at, events.index(("delete_doc", held["name"])), "attached first, then deleted"
+		)
+
+	def test_a_retry_attaches_an_unattached_twin(self):
+		STATE["drive_existing"].append(_drive_copy("drv-early"))
+		orphan = self._orphan("drv-early")
+		result = _upload(key=KEY)
+		self.assertEqual(result["name"], "orphan")
+		self.assertEqual((orphan["attached_to_doctype"], orphan["attached_to_name"]), ("Project", "PRJ-1"))
+
+	def _assert_held_kept_as_a_separate_file(self, held, shadow):
+		self.assertIn(held, STATE["files"], "nothing deleted")
+		self.assertEqual(STATE["deleted_docs"], [])
+		self.assertEqual(len(STATE["drive_created"]), 2, "the held bytes were sent as a new file")
+		self.assertEqual(held["custom_drive_file_id"], "drv-2")
+		self.assertEqual(held["file_name"], "Project Management › Pictures › IMG_0001 (2).jpg")
+		self.assertEqual(STATE["drive_created"][1]["name"], "IMG_0001 (2).jpg")
+		self.assertEqual(shadow["custom_drive_file_id"], "drv-1", "the other file is left as it is")
+
+	def test_a_drive_copy_of_another_size_is_not_trusted_by_the_sweep(self):
+		held = self._held_with_drive_copy()
+		STATE["drive_created"][0]["size"] = "999"
+		_walk(("drv-1", "IMG_0001.jpg"))
+		[shadow] = _rows_for("drv-1")
+		pf.run_move_pending_project_files()
+		self._assert_held_kept_as_a_separate_file(held, shadow)
+
+	def test_a_drive_copy_with_another_md5_is_not_trusted_by_the_sweep(self):
+		held = self._held_with_drive_copy()
+		STATE["drive_created"][0]["md5Checksum"] = _md5(b"other-bytes")
+		_walk(("drv-1", "IMG_0001.jpg"))
+		[shadow] = _rows_for("drv-1")
+		pf.run_move_pending_project_files()
+		self._assert_held_kept_as_a_separate_file(held, shadow)
+
+	def test_a_retry_sends_its_bytes_when_the_copy_under_its_key_differs(self):
+		STATE["drive_existing"].append(_drive_copy("drv-early", content=b"other-bytes"))
+		result = _upload(key=KEY)
+		self.assertEqual(len(STATE["drive_created"]), 1, "uploaded, not linked to the other bytes")
+		self.assertEqual(STATE["inserted"][0]["custom_drive_file_id"], "drv-1")
+		self.assertEqual(result["stored"], "drive")
+
+	def test_an_answer_without_a_size_or_md5_is_never_trusted(self):
+		content = b"jpeg-bytes"
+		whole = {"size": str(len(content)), "md5Checksum": _md5(content)}
+		self.assertTrue(pf._same_bytes(whole, content))
+		self.assertFalse(pf._same_bytes({"md5Checksum": _md5(content)}, content))
+		self.assertFalse(pf._same_bytes({"size": str(len(content))}, content))
+		self.assertFalse(pf._same_bytes({**whole, "size": "11"}, content))
 
 
 class TestHeldRowsAreSeenByTheNextTry(unittest.TestCase):
