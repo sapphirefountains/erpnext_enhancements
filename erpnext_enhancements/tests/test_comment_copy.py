@@ -1,4 +1,4 @@
-"""Bench-free tests for the Opportunity's comments and CRM notes reaching its Project (v1.884.0).
+"""Bench-free tests for the Opportunity's comments and CRM notes reaching its Project (v1.887.0).
 
 The operations manager, 2026-12-08: "I need to verify all information from the Opportunity
 (including comments) comes over to the newly Created Project." ``crm_enhancements/comment_copy.py``
@@ -14,7 +14,7 @@ expensive first:
 * **Only what a person wrote.** Frappe's own Attachment / Assigned / Info rows stay behind.
 * **A Project is never refused over its comments.** The hook rolls back to its savepoint, drops
   any message the failure queued, logs and returns.
-* **Only for someone who may read the deal** (the v1.884.0 review). Projects User, HR User, HR
+* **Only for someone who may read the deal** (the v1.887.0 review). Projects User, HR User, HR
   Manager and Website Manager can make a Project but not read an Opportunity; naming a deal on a
   Project must not hand them its timeline. Nor may they plant the link for someone else's save:
   ``guard_opportunity_link`` (Project ``validate``) refuses a new or changed link to a deal the
@@ -265,7 +265,7 @@ class TestStamp(unittest.TestCase):
 		)
 
 	def test_the_key_holds_the_words(self):
-		# The v1.884.0 review: author and time alone would take a different comment written in the
+		# The v1.887.0 review: author and time alone would take a different comment written in the
 		# same microsecond for the copy and drop it.
 		self.assertNotEqual(
 			comment_copy.comment_key("a@example.com", "2026-03-04 05:06:07", "Site walk"),
@@ -492,7 +492,7 @@ class FakeProject:
 
 
 class TestTheOpportunityLinkGuard(unittest.TestCase):
-	"""The second fix round of the v1.884.0 review: ``custom_opportunity`` is an editable Link, and
+	"""The second fix round of the v1.887.0 review: ``custom_opportunity`` is an editable Link, and
 	the copies run as whoever saves. Someone who cannot read a deal must not be able to point a
 	Project at it and wait for a save by someone who can."""
 

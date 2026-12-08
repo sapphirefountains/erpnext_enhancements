@@ -33,10 +33,14 @@ right thing to do — stopped every geocode with exactly that status. Either way
 logs and walks away — it never raises, because it runs in a background job and on the
 Project save path.
 
-Two re-drives, because a deploy ``FLUSHDB``s the queue redis and destroys every queued
-job: the patch enqueues a bounded backfill once, and ``backfill_missing_site_coordinates``
-runs daily to enqueue whatever is still missing. ``geocode_project`` is idempotent (it
-returns at once when coordinates already exist), so the overlap is harmless.
+Three things queue a geocode: a Project save that moved its site (``on_project_update``), an
+Address save that changed the Address's text (``on_address_update``, v1.886.0), and the daily
+``backfill_missing_site_coordinates``, which re-drives both, because a deploy ``FLUSHDB``s the
+queue redis and destroys every queued job: it enqueues whatever still has no point, and every
+Geocoded point whose site text has moved since. ``geocode_project`` is idempotent (it returns
+at once when the point already answers the site's text), so the overlap is harmless. An
+address Google cannot place is recorded in ``custom_site_geocoded_from`` and not sent again
+until the text changes (v1.886.0).
 """
 
 import frappe
@@ -78,6 +82,16 @@ SOURCE_MANUAL = "Manual"
 #: Per-run bound on the backfill, so a site with a thousand un-geocoded projects
 #: cannot fire a thousand Google calls in one deploy.
 BACKFILL_LIMIT = 200
+
+#: Per-save bound on the Projects one edited Address re-geocodes (``on_address_update``). The
+#: rest are not lost: the daily backfill finds every Geocoded point whose text has moved.
+ADDRESS_REGEOCODE_LIMIT = 50
+
+#: The Address fields an address reads as, when it has no ``custom_full_address``.
+ADDRESS_LINE_FIELDS = ("address_line1", "address_line2", "city", "state", "pincode", "country")
+
+#: ``custom_site_geocoded_from`` is a Data field: 140 characters.
+GEOCODED_FROM_LENGTH = 140
 
 
 # ------------------------------------------------------------------ guards
@@ -221,16 +235,52 @@ def _address_record_text(address_name):
 	lines, city, state, ZIP and country joined by commas. "" for a blank name or no such record."""
 	if not address_name:
 		return ""
-	fields = ["address_line1", "address_line2", "city", "state", "pincode", "country"]
-	fields += _has_columns("Address", ("custom_full_address",))
+	fields = [*ADDRESS_LINE_FIELDS, *_has_columns("Address", ("custom_full_address",))]
 	row = frappe.db.get_value("Address", address_name, fields, as_dict=True)
 	if not row:
 		return ""
-	full = (row.get("custom_full_address") or "").strip()
+	return _address_text(row)
+
+
+def _address_text(values):
+	"""An Address's fields (a dict) as one line: its ``custom_full_address``, else its lines, city,
+	state, ZIP and country joined by commas. The one formatting both the geocoder's query and the
+	Address save hook's change test use, so "the text changed" means "the query changed"."""
+	full = (values.get("custom_full_address") or "").strip()
 	if full:
 		return full
-	parts = [row.get(f) for f in ("address_line1", "address_line2", "city", "state", "pincode", "country")]
+	parts = [values.get(f) for f in ADDRESS_LINE_FIELDS]
 	return ", ".join(str(p).strip() for p in parts if p and str(p).strip())
+
+
+def _geocoded_from(address):
+	"""``address`` as ``custom_site_geocoded_from`` stores it. Every comparison with the stored value
+	goes through this: an address longer than the field never equalled its own stored copy, so a
+	forced geocode of one sent the same text to Google again every time (until v1.886.0)."""
+	return (address or "")[:GEOCODED_FROM_LENGTH]
+
+
+def _failed_before(row, address):
+	"""True when Google already found no place for exactly this text and the Project still has no
+	point: ``_geocode_project`` records such an attempt as a blank source and the text in
+	``custom_site_geocoded_from``. Until the site's text changes, asking again costs a Google call
+	and an Error Log and gets the same answer. A point cleared by hand under a ``Geocoded`` source is
+	not a recorded failure: that is somebody asking for a fresh geocode."""
+	if _valid(row.get("custom_site_latitude"), row.get("custom_site_longitude")):
+		return False
+	tried = row.get("custom_site_geocoded_from") or ""
+	if not tried or (row.get("custom_site_location_source") or "") == SOURCE_GEOCODED:
+		return False
+	return _geocoded_from(address) == tried
+
+
+def _is_address_failure(problem):
+	"""Whether a ``geocode_text`` problem is a fact about the address text, and so worth recording:
+	``ZERO_RESULTS`` (Google knows no such place) or a result with no usable point. A refused key, a
+	quota or a timeout is not: those are retried, so a key fixed in the console takes effect at the
+	next run with no deploy."""
+	head = (problem or "").split(" ", 1)[0]
+	return head == "ZERO_RESULTS" or problem == "no point"
 
 
 def _geocoding_api_key():
@@ -282,8 +332,10 @@ def geocode_project(project, force=False):
 
 	No-op when coordinates exist (unless ``force``, which re-geocodes a ``Geocoded`` or
 	blank-source project after its address changed — never a ``Manual`` one), when
-	there is no address text, or when no API key is set. Logs and returns ``None`` on
-	any failure; returns ``{"lat", "lng"}`` on success. **Never raises.**
+	there is no address text, when Google already found no place for this exact text
+	(``_failed_before``), or when no API key is set. Logs and returns ``None`` on any
+	failure, and records one that is a fact about the address (``_record_failure``);
+	returns ``{"lat", "lng"}`` on success. **Never raises.**
 	"""
 	try:
 		return _geocode_project(project, force=force)
@@ -392,17 +444,20 @@ def _geocode_project(project, force=False):
 	if not row:
 		return None
 
-	if _valid(row.get("custom_site_latitude"), row.get("custom_site_longitude")):
+	has_point = _valid(row.get("custom_site_latitude"), row.get("custom_site_longitude"))
+	point_now = {"lat": flt(row.get("custom_site_latitude")), "lng": flt(row.get("custom_site_longitude"))}
+	if has_point:
 		if not force or (row.get("custom_site_location_source") or SOURCE_GEOCODED) == SOURCE_MANUAL:
-			return {"lat": flt(row.custom_site_latitude), "lng": flt(row.custom_site_longitude)}
+			return point_now
 
 	address = project_address_text(row)
 	if not address:
 		return None
-	if force and address == (row.get("custom_site_geocoded_from") or "") and _valid(
-		row.get("custom_site_latitude"), row.get("custom_site_longitude")
-	):
-		return {"lat": flt(row.custom_site_latitude), "lng": flt(row.custom_site_longitude)}
+	if has_point and _geocoded_from(address) == (row.get("custom_site_geocoded_from") or ""):
+		# Forced, but this point already answers this exact text.
+		return point_now
+	if _failed_before(row, address):
+		return None
 
 	if not _geocoding_api_key():
 		return None
@@ -411,9 +466,16 @@ def _geocode_project(project, force=False):
 	if not point:
 		# ZERO_RESULTS is a fact about the address; REQUEST_DENIED is almost always the
 		# referrer-restricted browser key. Either way, say so once and stop.
+		recorded = _is_address_failure(problem) and _record_failure(project, address, columns)
 		frappe.log_error(
 			title=f"workforce.sites: geocode {project} -> {problem}",
-			message=f"{address}\n{problem}",
+			message=f"{address}\n{problem}"
+			+ (
+				"\nGoogle found no place for this text, so it is not sent again until the site's address"
+				" changes. A Project whose site Google cannot place needs a Manual point."
+				if recorded
+				else ""
+			),
 		)
 		return None
 	lat, lng = point["lat"], point["lng"]
@@ -425,11 +487,37 @@ def _geocode_project(project, force=False):
 			"custom_site_latitude": lat,
 			"custom_site_longitude": lng,
 			"custom_site_location_source": SOURCE_GEOCODED,
-			"custom_site_geocoded_from": address[:140],
+			"custom_site_geocoded_from": _geocoded_from(address),
 		},
 		update_modified=False,
 	)
 	return {"lat": lat, "lng": lng}
+
+
+def _record_failure(project, address, columns):
+	"""Write down that Google found no place for ``address``, so nothing asks again until it changes
+	(``_failed_before``): the text in ``custom_site_geocoded_from`` and a blank source.
+
+	The point goes too. Only a Geocoded point (or none) gets this far, never a Manual one, and a
+	Geocoded point answers one question: where is the text it was geocoded from. Once the site's text
+	is something else, that answer is a place that is no longer the site, and the Time Kiosk would go
+	on flagging clock-ins at the real site off-site against it. With no point the kiosk judges
+	nothing, and the Error Log says so once. Returns whether it wrote."""
+	if "custom_site_geocoded_from" not in columns:
+		return False
+	values = {
+		"custom_site_latitude": 0,
+		"custom_site_longitude": 0,
+		"custom_site_location_source": "",
+		"custom_site_geocoded_from": _geocoded_from(address),
+	}
+	frappe.db.set_value(
+		"Project",
+		project,
+		{field: value for field, value in values.items() if field in columns},
+		update_modified=False,
+	)
+	return True
 
 
 # ------------------------------------------------------------------ hooks
@@ -477,45 +565,155 @@ def _doc_address_text(doc):
 	return ""
 
 
+def on_address_update(doc, method=None):
+	"""Address ``on_update`` doc_event: when an Address's text changed, re-geocode the active
+	Projects that may take their site from it.
+
+	The Project save hook keys a linked site on the Address's **name**, so editing the Address
+	record itself (a wrong street put right) never reached it, and the backfill took only Projects
+	with no point at all. The Project kept the point of the old text. On production on 2026-12-08,
+	30 of the 35 Projects with a Primary Address had one with no pin of its own, so that geocoded
+	point is the site the Time Kiosk judges a clock-in against, inside a 250 m geofence.
+
+	Asks only Projects that link it (either link) and have no typed address, which wins over any
+	link, and leaves a Manual point alone. Each job is ``geocode_project(force=True)``, which works
+	out the Project's site text itself and calls Google only when that text differs from the one its
+	point came from, so a Project whose site is its other link costs a job and no call. Enqueued after
+	commit, so the worker reads the saved Address. Bounded to ``ADDRESS_REGEOCODE_LIMIT`` per save;
+	the daily backfill re-drives the rest, and any job a deploy's queue flush destroys. ``getattr``
+	reads, because doc_events fire during ERPNext's own test bootstrap before the custom fields exist
+	(CLAUDE.md). Never raises."""
+	if frappe.flags.in_migrate or frappe.flags.in_install or frappe.flags.in_patch:
+		return
+	try:
+		before = doc.get_doc_before_save()
+		if before is None or _address_doc_text(doc) == _address_doc_text(before):
+			return
+		for project in _projects_sited_at(doc.name):
+			frappe.enqueue(
+				"erpnext_enhancements.workforce.sites.geocode_project",
+				queue="short",
+				project=project,
+				force=True,
+				enqueue_after_commit=True,
+			)
+	except Exception:
+		frappe.log_error(title=f"workforce.sites: on_address_update {getattr(doc, 'name', '')}")
+
+
+def _address_doc_text(doc):
+	"""An Address document as the geocoder reads it (``_address_text``). ``custom_full_address`` is
+	written by the Address's own ``before_save`` (``script_migrations/address.set_full_address``), so
+	in ``on_update`` it already holds the saved text, and in the copy from before the save the old."""
+	return _address_text({f: getattr(doc, f, None) for f in (*ADDRESS_LINE_FIELDS, "custom_full_address")})
+
+
+def _projects_sited_at(address_name):
+	"""The active Projects an edit of ``address_name`` may move: those linking it by either job-site
+	link, with no typed address and no Manual point. At most ``ADDRESS_REGEOCODE_LIMIT``."""
+	links = _has_columns("Project", PROJECT_ADDRESS_LINKS)
+	if not address_name or not links:
+		return []
+	columns = _has_columns(
+		"Project",
+		(
+			PROJECT_ADDRESS_TEXT,
+			"custom_site_latitude",
+			"custom_site_longitude",
+			"custom_site_location_source",
+		),
+	)
+	rows = frappe.get_all(
+		"Project",
+		filters={"is_active": "Yes"},
+		or_filters=[[field, "=", address_name] for field in links],
+		fields=["name", *columns],
+		order_by="modified desc",
+		limit=ADDRESS_REGEOCODE_LIMIT * 2,
+	)
+	names = []
+	for row in rows:
+		if (row.get(PROJECT_ADDRESS_TEXT) or "").strip():
+			continue
+		if row.get("custom_site_location_source") == SOURCE_MANUAL and _valid(
+			row.get("custom_site_latitude"), row.get("custom_site_longitude")
+		):
+			continue
+		names.append(row.name)
+		if len(names) >= ADDRESS_REGEOCODE_LIMIT:
+			break
+	return names
+
+
 def backfill_missing_site_coordinates(limit=BACKFILL_LIMIT):
-	"""Daily scheduler job (and the patch's body): enqueue ``geocode_project`` for
-	active projects with no coordinates and some address text, at most ``limit`` per
-	run, on the ``long`` queue. Idempotent — a project that geocodes drops out of the
-	next run's candidate list; one that cannot be geocoded is retried tomorrow, which is
-	cheap and means a key fixed in the console needs no deploy to take effect.
+	"""Daily scheduler job (and the patch's body): enqueue ``geocode_project`` for active
+	projects whose point is missing or out of date, at most ``limit`` per run, on the ``long``
+	queue. Two passes, the missing ones first:
+
+	1. **No point** and some site text. A project that geocodes drops out of the next run; one
+	   Google could not place (``_failed_before``) is skipped until its text changes. Any other
+	   failure, a refused key or a timeout, is retried tomorrow, so a key fixed in the console
+	   needs no deploy to take effect.
+	2. **A Geocoded point whose site text has moved** since it was geocoded, re-geocoded with
+	   ``force``. This is what re-drives ``on_address_update`` when a deploy's queue flush
+	   destroyed its jobs, and catches what its per-save bound left (v1.886.0). A Manual point
+	   is never in it.
 
 	Returns the number enqueued.
 	"""
 	try:
-		columns = _has_columns("Project", (*PROJECT_ADDRESS_FIELDS, "custom_site_latitude", "custom_site_longitude"))
+		columns = _has_columns("Project", (*PROJECT_ADDRESS_FIELDS, *PROJECT_COORD_FIELDS))
 		if "custom_site_latitude" not in columns:
 			return 0
 		if not _geocoding_api_key():
 			return 0
-		candidates = frappe.get_all(
+		limit = max(cint(limit), 1)
+		queued = []
+
+		for row in frappe.get_all(
 			"Project",
 			filters={"is_active": "Yes"},
 			or_filters=[["custom_site_latitude", "is", "not set"], ["custom_site_latitude", "=", 0]],
 			fields=["name", *columns],
 			order_by="modified desc",
-			limit=max(cint(limit), 1) * 5,
-		)
-		enqueued = 0
-		for row in candidates:
+			limit=limit * 5,
+		):
+			if len(queued) >= limit:
+				break
 			if _valid(row.get("custom_site_latitude"), row.get("custom_site_longitude")):
 				continue
 			if not any(row.get(field) for field in PROJECT_ADDRESS_FIELDS):
 				continue
+			if row.get("custom_site_geocoded_from") and _failed_before(row, project_address_text(row)):
+				continue
+			queued.append((row.name, False))
+
+		has_record = {"custom_site_location_source", "custom_site_geocoded_from"} <= set(columns)
+		if len(queued) < limit and has_record:
+			for row in frappe.get_all(
+				"Project",
+				filters={"is_active": "Yes", "custom_site_location_source": SOURCE_GEOCODED},
+				fields=["name", *columns],
+				order_by="modified desc",
+				limit=limit * 5,
+			):
+				if len(queued) >= limit:
+					break
+				if not _valid(row.get("custom_site_latitude"), row.get("custom_site_longitude")):
+					continue
+				address = project_address_text(row)
+				if address and _geocoded_from(address) != (row.get("custom_site_geocoded_from") or ""):
+					queued.append((row.name, True))
+
+		for project, force in queued:
 			frappe.enqueue(
 				"erpnext_enhancements.workforce.sites.geocode_project",
 				queue="long",
-				project=row.name,
+				project=project,
+				force=force,
 				enqueue_after_commit=True,
 			)
-			enqueued += 1
-			if enqueued >= cint(limit):
-				break
-		return enqueued
+		return len(queued)
 	except Exception:
 		frappe.log_error(title="workforce.sites: backfill_missing_site_coordinates")
 		return 0

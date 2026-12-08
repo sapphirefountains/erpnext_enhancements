@@ -3,7 +3,7 @@
  * A new trip filled from its job, on the Travel Trip form and on Plan a Trip — executed, not grepped.
  *
  * Both screens ask travel_management/trip_prefill.get_trip_prefill as soon as a Project or an
- * Opportunity is picked, and fill what is still blank. The v1.884.0 review found that each then
+ * Opportunity is picked, and fill what is still blank. The v1.887.0 review found that each then
  * took its own fill for something a person typed: switching Travel For from Project A to Project B
  * kept A's purpose, days, crew and notes, and the server's before_insert added a "Job site: B"
  * stop on A's first day. This runs the REAL scripts, unmodified, against a stub frappe and checks:
@@ -18,7 +18,7 @@
  *     the screen blank; and names none while a new job's answer is on its way;
  *   - the form's record of its fill belongs to the trip, not to the form. Frappe reuses ONE frm
  *     for every Travel Trip, so the "one form, two trips" cases swap frm.doc the way Frappe does
- *     (the second fix round of the v1.884.0 review: a second "+" trip was never asked for, and a
+ *     (the second fix round of the v1.887.0 review: a second "+" trip was never asked for, and a
  *     trip returned to compared its values with the other trip's record).
  *
  * Every name here is invented. Run: node scripts/test_trip_prefill_client.mjs

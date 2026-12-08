@@ -869,7 +869,7 @@ doc_events = {
 			# with flags.ignore_validate (the Opportunity hand-off job), where the validate entry
 			# below never runs. Never raises. See project_enhancements/project_id.py.
 			"erpnext_enhancements.project_enhancements.project_id.ensure_on_insert",
-			# v1.884.0: a Project made with its Opportunity named (the Create Project job, or by
+			# v1.887.0: a Project made with its Opportunity named (the Create Project job, or by
 			# hand from the Opportunity's Connections) gets the deal's comments and CRM notes on
 			# its timeline, each by its own author at its own time, never twice and without
 			# re-sending an @mention. Never raises. See crm_enhancements/comment_copy.py.
@@ -902,7 +902,7 @@ doc_events = {
 			# carrying it empty keeps the stored folder; a new record keeps none. Same entry on
 			# Opportunity and Customer. See google_drive/folder_link_guard.py.
 			"erpnext_enhancements.google_drive.folder_link_guard.guard_drive_folder_link",
-			# v1.884.0: a new or changed Opportunity link must name a deal the person saving can
+			# v1.887.0: a new or changed Opportunity link must name a deal the person saving can
 			# read. The comment and attachment copies run as whoever saves, so a link planted by
 			# someone who cannot read the deal would copy its notes and files on the next save by
 			# someone who can. A stored link passes untouched. See crm_enhancements/comment_copy.py.
@@ -961,6 +961,13 @@ doc_events = {
 		# portals (v1.869.0): a portal account never writes an Address (it could have pointed one of
 		# its own at any Customer); the has_permission hook is the first wall. See portals/parties.py.
 		"validate": "erpnext_enhancements.portals.parties.refuse_portal_writes",
+		# workforce (v1.886.0): an Address whose text changed re-geocodes the active Projects that
+		# link it (Primary or Customer / Lead Address, no typed address, no Manual point). The
+		# Project's own save hook keys a linked site on the Address's name, so putting a wrong
+		# street right on the Address left the Project on the old point, and the Time Kiosk judged
+		# clock-ins at the real site against it. Only ENQUEUES, after commit, at most 50 per save;
+		# the daily backfill re-drives what a deploy's queue flush destroys. Never raises.
+		"on_update": "erpnext_enhancements.workforce.sites.on_address_update",
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",
 	},
 	"Communication": {
@@ -2617,7 +2624,9 @@ scheduler_events = {
 		# workforce (v1.480.0): re-drive project geocoding. The one-shot patch only
 		# ENQUEUES, and a deploy FLUSHDBs the queue redis and destroys queued jobs, so
 		# whatever is still missing is enqueued again here, bounded to 200 a day.
-		# geocode_project is idempotent, so the overlap is harmless.
+		# geocode_project is idempotent, so the overlap is harmless. Since v1.886.0 it also
+		# re-geocodes a Geocoded point whose site text has moved (the Address hook's re-drive),
+		# and skips an address Google already could not place until its text changes.
 		"erpnext_enhancements.workforce.sites.backfill_missing_site_coordinates",
 		# project planner routes (v1.578.0): re-drive the geocoding the Routes feature needs. The
 		# shop's coordinates and every stop's address are geocoded from a Google call that the
@@ -3718,7 +3727,7 @@ fixtures = [
 ]
 
 override_whitelisted_methods = {
-	# erpnext.crm.doctype.opportunity.opportunity.make_project was overridden here until v1.884.0.
+	# erpnext.crm.doctype.opportunity.opportunity.make_project was overridden here until v1.887.0.
 	# ERPNext has never had that method (not in v15 or v16), and the override imported it, so it
 	# raised ImportError whenever it was called; nothing called it. Projects are made from an
 	# Opportunity by crm_enhancements.api.create_project_from_opportunity_background only, which

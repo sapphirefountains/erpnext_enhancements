@@ -3390,7 +3390,7 @@ class TripPlanner {
 		draw();
 	}
 
-	// v1.884.0: a new trip tied to a Project or an Opportunity fills what is still blank on this
+	// v1.887.0: a new trip tied to a Project or an Opportunity fills what is still blank on this
 	// page (what it is for, the days, who's going, notes for the crew) from the job
 	// (travel_management/trip_prefill.py). Never over a value typed here, never on a saved trip or
 	// a copy, and an answer for a job no longer picked is dropped. The job-site stop is the
@@ -3469,7 +3469,7 @@ class TripPlanner {
 	// What the last answer filled on this new trip (state.job_prefill_set) that nobody has touched
 	// since. A value someone typed or changed is theirs. Without this a trip moved from one Project
 	// to another kept the first one's days and crew, and the server's job-site stop then went on the
-	// first one's day (v1.884.0 review).
+	// first one's day (v1.887.0 review).
 	untouched_prefill() {
 		const s = this.state;
 		const t = s.trip;

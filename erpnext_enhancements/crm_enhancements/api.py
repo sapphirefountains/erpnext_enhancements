@@ -497,7 +497,7 @@ def create_project_from_opportunity_background(opportunity_name, users, project_
 				progress.mark_step(opportunity_name, requester, step)
 				opp.custom_created_project = back_linked
 				opp.save(ignore_permissions=True)
-				# v1.884.0: the deal's comments and CRM notes, as a Project made here gets them.
+				# v1.887.0: the deal's comments and CRM notes, as a Project made here gets them.
 				# A back-linked Project was made by hand or linked by the reconciliation report, so
 				# it may have none, or some already: copied once, never twice, and never a reason
 				# to stop the link. A failure rolls back to its savepoint, so the link above is
@@ -614,7 +614,7 @@ def create_project_from_opportunity_background(opportunity_name, users, project_
 				project.project_type = project_type_value
 
 			# The CRM notes were written here into custom_opportunity_comments and
-			# custom_opportunity_notes until v1.884.0. Neither field exists (not in the fixtures, not
+			# custom_opportunity_notes until v1.887.0. Neither field exists (not in the fixtures, not
 			# on production), so every note was dropped on insert. They are Comments now.
 
 			# Bypass validation to avoid "Status cannot be Open" error if Workflow forces invalid status

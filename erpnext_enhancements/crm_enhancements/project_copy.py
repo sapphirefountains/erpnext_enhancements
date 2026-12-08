@@ -3,7 +3,7 @@
 There is one way a Project is made from an Opportunity: the background creator behind the
 Closed Won prompt, the Hand-Off Process tab and the guided page
 (``crm_enhancements.api.create_project_from_opportunity_background``). It calls
-:func:`copy_opportunity`, so the whole mapping lives here. Until v1.884.0 the mapping was split
+:func:`copy_opportunity`, so the whole mapping lives here. Until v1.887.0 the mapping was split
 between that job and a Desk override of ``erpnext...opportunity.make_project``, a method ERPNext
 has never had (not in v15 or v16); the override imported it, so it raised ``ImportError``
 whenever it was called, and nothing called it. It was removed.
@@ -57,7 +57,7 @@ DIRECT = {
 	# them on the project without rewriting a closed opportunity.
 	"custom_first_invoice_percentage": "custom_first_invoice_percentage",
 	"custom_billing_email": "custom_billing_email",
-	# v1.884.0. Production has one Company, but a new Project takes the session's default, and
+	# v1.887.0. Production has one Company, but a new Project takes the session's default, and
 	# the job runs as Administrator.
 	"company": "company",
 }
@@ -80,7 +80,7 @@ SITE_AND_BUDGET = {
 	"custom_notes_relating_to_budget": "custom_notes_relating_to_budget",
 }
 
-#: :data:`SITE_AND_BUDGET` plus the fields v1.884.0 added, under the same rule.
+#: :data:`SITE_AND_BUDGET` plus the fields v1.887.0 added, under the same rule.
 FILL = {
 	**SITE_AND_BUDGET,
 	# The ranks the deal was scored on. Hidden on both doctypes by the UI field audit, and held
@@ -133,7 +133,7 @@ NO_HOME = "no home"
 #: * ``timeline``: it becomes Comments on the Project's timeline (:mod:`.comment_copy`);
 #: * ``left out``: deliberately not copied, ``detail`` says why;
 #: * ``no home``: Project has no field for it, and gets none. The operations manager decided on
-#:   2026-12-08 (asked in the v1.884.0 PR) that these stay on the Opportunity, which the Project
+#:   2026-12-08 (asked in the v1.887.0 PR) that these stay on the Opportunity, which the Project
 #:   links. Ask before adding a Project Custom Field for any of them.
 INVENTORY = {
 	# --- ERPNext's own fields (v16.61.0) ---

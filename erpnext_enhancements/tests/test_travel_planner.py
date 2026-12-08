@@ -4102,7 +4102,7 @@ class TestItineraryOfflineMarker(unittest.TestCase):
 
 
 class TestTheJobPrefillMarker(unittest.TestCase):
-	"""v1.884.0 review: the page fills a new trip from its job as soon as the job is picked, and a
+	"""v1.887.0 review: the page fills a new trip from its job as soon as the job is picked, and a
 	blank the person then makes must stay blank on save. The page names the job it filled from,
 	and apply_plan hands that to the controller's before_insert (trip_prefill.PREFILL_OFFERED)."""
 

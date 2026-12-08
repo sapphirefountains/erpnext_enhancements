@@ -2792,7 +2792,7 @@ META_FIELDS = {
 		"custom_customer_phone",
 		"custom_customer_email",
 		# Created in code (setup/custom_fields.py, sync_contact.py): how a Project made from an
-		# Opportunity holds its site and person (v1.884.0).
+		# Opportunity holds its site and person (v1.887.0).
 		"primary_address",
 		"primary_contact",
 		"primary_contact_phone",
@@ -3282,7 +3282,7 @@ class TestTripContacts(MoneyAssertions):
 		)
 
 	def test_a_project_made_from_an_opportunity_shows_its_primary_address_and_contact(self):
-		"""v1.884.0. A Project made from a deal holds its site as Primary Address and its person as
+		"""v1.887.0. A Project made from a deal holds its site as Primary Address and its person as
 		Primary Contact, and none of the older typed fields, so the card showed the customer's
 		billing office in Boise for a job in Las Vegas."""
 		self.site.records[("Contact", "CON-2")] = {"full_name": "Pat Planner", "mobile_no": "702-555-0111"}

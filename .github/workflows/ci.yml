@@ -2327,13 +2327,13 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_opportunity_probability -v
       # What a new Project copies from its Opportunity (crm_enhancements/project_copy.py), plus the
       # Closed Won prompt's warning for a deal still on a Lead (the operations manager's field review,
-      # 2026-10-13). v1.884.0: its INVENTORY must give every Opportunity field a verdict, every field it
+      # 2026-10-13). v1.887.0: its INVENTORY must give every Opportunity field a verdict, every field it
       # says is copied must have a home on Project, and it must agree with the copy functions.
       - name: Opportunity to Project copy and Lead warning (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_opportunity_project_copy -v
-      # v1.884.0, the Opportunity's comments and CRM notes copied to its Project's timeline
+      # v1.887.0, the Opportunity's comments and CRM notes copied to its Project's timeline
       # (crm_enhancements/comment_copy.py): by the same author at the same time, never twice, only
-      # what a person wrote, and never a reason to refuse a Project. Since the v1.884.0 review also:
+      # what a person wrote, and never a reason to refuse a Project. Since the v1.887.0 review also:
       # nothing for someone who cannot read the deal, the words in the duplicate key, and a failure
       # rolled back to its savepoint with no message left behind. Own frappe stub, so its own step.
       - name: Opportunity comments copied to the Project (bench-free)
@@ -4015,6 +4015,8 @@ jobs:
       # Lead Address; the Project save hook, the geocode itself and the daily backfill all see
       # the Primary Address; the bulk resolver reads a pinned one and never takes the billing
       # office's pin over the job site's own point; and both calendar-sync readers ask for it.
+      # v1.886.0: an edited Address re-geocodes the Projects sited at it (and the backfill
+      # re-drives a moved Geocoded point), and an address Google cannot place is asked once.
       - name: Project site geocoding (Primary Address)
         run: python -m unittest erpnext_enhancements.tests.test_project_site_geocode -v
       # Workforce pure logic and static contracts (no frappe stub): tracking coverage and
@@ -4235,13 +4237,13 @@ jobs:
       # Own step: it installs its own `frappe` stub (and a stand-in for email_style).
       - name: Trip views + itinerary email preview (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_travel_views -v
-      # v1.884.0, a new Travel Trip filled in from its Project and Opportunity
+      # v1.887.0, a new Travel Trip filled in from its Project and Opportunity
       # (travel_management/trip_prefill.py): never over a typed value (each field only while
       # blank, the dates only together, travelers only on an empty crew, the job-site stop only on
       # an empty itinerary, a copy not at all); never a past date (the auto-advance would close the
       # trip); never a price in the crew's notes; the Connections "+" keeps its Project; rows added
       # in before_insert get their defaults; and a trip is never refused over its prefill.
-      # Since the v1.884.0 review also: nothing from a job the person cannot read, nor from a
+      # Since the v1.887.0 review also: nothing from a job the person cannot read, nor from a
       # Project's deal they cannot read; only the job-site stop for a job a screen already filled
       # from (__job_prefill), so a blank made there stays blank; a failure rolls back to a savepoint.
       # Own step: it installs its own `frappe` stub.
@@ -4249,7 +4251,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_trip_prefill -v
       # The same fill on the Travel Trip form and on Plan a Trip, their real scripts run against a
       # stub frappe: picking another job replaces what the last one filled and nobody touched
-      # (a trip moved from Project A to B kept A's days and crew until the v1.884.0 review), a
+      # (a trip moved from Project A to B kept A's days and crew until the v1.887.0 review), a
       # typed value is never replaced, a late answer for a job no longer picked is dropped, and
       # each save names the job whose fill was shown.
       - name: Travel Trip fill on the form and the page (node)
