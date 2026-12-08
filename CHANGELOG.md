@@ -53,9 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       contract that has one. Phone: `Company.phone_no` if it is ever filled in, else the letterhead's
       number (`company_contact.COMPANY_PHONE`, the only copy of it). Email: `Company.email` if filled
       in, else the signer's own email; both are empty today (`Company.email` is null on prod, and 3 of 20
-      staff users have a phone), so until the operations manager fills `Company.email` in the letter prints the
-      signer's email, and no email when neither exists. Every value is HTML-escaped before the
-      template prints it.
+      staff users have a phone), so the letter prints the main line and the signer's email, and no
+      email when neither exists. The operations manager chose "main line plus signer email" on
+      2026-12-08. Every value is HTML-escaped before the template prints it.
   - **Tests.** `test_pay_app_print.py` renders the cover letter with and without each fact, escaped,
     with each phone and email fallback; the G702 and G703 job-number line; the lookup's permission
     and never-raises rules; and that the Print dropdown names exactly the installed formats.
