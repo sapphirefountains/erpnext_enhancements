@@ -72,6 +72,13 @@ much information from the Project and Opportunity as it can reasonably fill in."
   endpoint requires write on the Opportunity) or someone with read on that Opportunity. A name
   that is not an Opportunity copies no files either: the file query matches `attached_to_name` on
   any DocType.
+- **Nor can such a person plant the link for someone else's save** (second review round).
+  `custom_opportunity` is an editable Link and the copies run as whoever saves, so a deal typed in
+  by someone who cannot read it would have its files, private ones included, copied on the next
+  save by someone who can, and the creator's job would adopt that Project as the deal's. A new
+  Project `validate`, `comment_copy.guard_opportunity_link`, refuses a new or changed link to an
+  Opportunity the person saving cannot read, in plain words. A link already stored passes untouched
+  on every later save, and clearing one passes.
 - **The trip fill reads only what the person may.** `before_insert` fills nothing from a job the
   person saving cannot read, and a Project's Opportunity is read only by someone who may read it
   too, in the endpoint as well (`trip_prefill.may_read`).
@@ -84,12 +91,17 @@ much information from the Project and Opportunity as it can reasonably fill in."
   "Job site: B" stop on A's first day. Each screen now remembers what its last answer filled and
   replaces whatever nobody has touched since; a value the new job lacks is taken back rather than
   left over, and a trip no longer tied to a job gives the untouched fill back.
-  `scripts/test_trip_prefill_client.mjs` runs both real scripts through it.
+  `scripts/test_trip_prefill_client.mjs` runs both real scripts through it. The form keeps that
+  record per trip (a `WeakMap` on the document), never on `frm`: Frappe reuses one `frm` for every
+  Travel Trip, so in the first version a second trip from the same Project's "+" was never asked
+  for, and a trip returned to after opening another compared its values with the other trip's
+  record (second review round). The harness now reuses one form across two trips.
 - **Saving refilled a blank the person had just emptied.** The screens fill as soon as the job is
   picked, so a blank on save may be deliberate. Each save now names the job whose fill was shown
   (`__job_prefill`: the form sends it on the document, the page as `trip.job_prefill`, which
   `planner.apply_plan` passes on), and for that job `before_insert` adds only the job-site stop,
-  which neither screen adds. A key starting `__` is not a field: frappe 16.61's
+  which neither screen adds. While a new job's answer is on its way the save names no job, so a
+  save in between gets the server's own fill for the job now picked. A key starting `__` is not a field: frappe 16.61's
   `Document.update` keeps it on the document for the save, as it keeps the form's `__newname`.
 - **A failure the copy or the fill swallowed could leave half its writes, or an error on screen.**
   The comment copy (on insert and in the creator's link branch), the trip fill and its Travel POI

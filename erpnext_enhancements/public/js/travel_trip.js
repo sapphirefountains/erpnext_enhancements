@@ -400,12 +400,29 @@ function crew_key(rows) {
 		.join('|');
 }
 
-// What the last answer filled (frm.__job_prefill_set) that nobody has touched since. A change of
-// job replaces it, and a trip no longer tied to a job gives it back; a value someone typed or
-// changed is theirs. Without this a trip moved from one Project to another kept the first one's
-// days and crew, and the server's job-site stop then went on the first one's day (v1.884.0 review).
+// Each new trip's own record of its fill: the job last asked for (`key`) and what its answer
+// filled (`set`). Kept per document, never on frm: Frappe reuses one frm for every Travel Trip, so
+// state on frm leaked from one trip to the next. A second trip from the same Project's "+" was
+// never asked for, and a trip returned to after opening another compared its values with the
+// other trip's record (v1.884.0 review). A WeakMap on the document object, which Frappe keeps for
+// an unsaved trip while it is open in the session, so nothing here is sent with the save.
+const JOB_PREFILL = new WeakMap();
+
+function prefill_state(doc) {
+	let state = JOB_PREFILL.get(doc);
+	if (!state) {
+		state = { key: undefined, set: null };
+		JOB_PREFILL.set(doc, state);
+	}
+	return state;
+}
+
+// What the last answer filled that nobody has touched since. A change of job replaces it, and a
+// trip no longer tied to a job gives it back; a value someone typed or changed is theirs. Without
+// this a trip moved from one Project to another kept the first one's days and crew, and the
+// server's job-site stop then went on the first one's day (v1.884.0 review).
 function untouched_prefill(frm) {
-	const last = frm.__job_prefill_set;
+	const last = prefill_state(frm.doc).set;
 	const out = { fields: [], dates: false, description: false, crew: false };
 	if (!last) return out;
 	['purpose', 'company'].forEach((field) => {
@@ -422,7 +439,7 @@ function untouched_prefill(frm) {
 // No longer tied to a job: what the last one filled, untouched, goes back to blank.
 function give_back_prefill(frm) {
 	const mine = untouched_prefill(frm);
-	frm.__job_prefill_set = null;
+	prefill_state(frm.doc).set = null;
 	delete frm.doc.__job_prefill;
 	const values = {};
 	mine.fields.forEach((field) => {
@@ -461,14 +478,16 @@ function apply_prefill(frm, p, key) {
 	}
 	const crew_free = mine.crew || !(frm.doc.travelers || []).some((t) => t.employee);
 	// Kept before the values land, so a change they set off finds this answer's record already.
-	frm.__job_prefill_set = set;
+	const doc = frm.doc;
+	const state = prefill_state(doc);
+	state.set = set;
 	// Tells the server's before_insert this job's fill was shown here, so a blank the person makes
 	// now stays blank on save (trip_prefill.PREFILL_OFFERED). Not a field; stored nowhere.
 	frm.doc.__job_prefill = key;
 	const done = Object.keys(values).length ? frm.set_value(values) : null;
 	return Promise.resolve(done).then(() => {
 		const crew = p.travelers || [];
-		if (!crew_free || frm.__job_prefill_key !== key || (!crew.length && !mine.crew)) return;
+		if (frm.doc !== doc || !crew_free || state.key !== key || (!crew.length && !mine.crew)) return;
 		frm.clear_table('travelers');
 		crew.forEach((t) => {
 			const row = frm.add_child('travelers');
@@ -490,12 +509,17 @@ function prefill_from_job(frm) {
 	const name = frm.doc.travel_for_name;
 	const is_job = PREFILL_DOCTYPES.includes(doctype) && !!name;
 	const key = is_job ? `${doctype}::${name}` : '';
-	if (frm.__job_prefill_key === key) return;
-	frm.__job_prefill_key = key;
+	const doc = frm.doc;
+	const state = prefill_state(doc);
+	if (state.key === key) return;
+	state.key = key;
 	if (!is_job) {
 		give_back_prefill(frm);
 		return;
 	}
+	// Until this job's answer is shown, the save names no job: a save in between gets the server's
+	// own fill for the job now picked, not "already shown" for the last one.
+	delete doc.__job_prefill;
 	return frappe
 		.call({
 			method: 'erpnext_enhancements.travel_management.trip_prefill.get_trip_prefill',
@@ -503,7 +527,12 @@ function prefill_from_job(frm) {
 			args: { doctype, name },
 		})
 		.then((r) => {
-			if (!frm.is_new() || frm.__job_prefill_key !== key) return;
+			if (frm.doc !== doc) {
+				// The form shows another trip now. This one asks again when it is opened again.
+				if (state.key === key) state.key = undefined;
+				return;
+			}
+			if (!frm.is_new() || state.key !== key) return;
 			const p = r && r.message;
 			if (!p) {
 				give_back_prefill(frm);

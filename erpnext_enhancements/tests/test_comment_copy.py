@@ -16,7 +16,9 @@ expensive first:
   any message the failure queued, logs and returns.
 * **Only for someone who may read the deal** (the v1.884.0 review). Projects User, HR User, HR
   Manager and Website Manager can make a Project but not read an Opportunity; naming a deal on a
-  Project must not hand them its timeline.
+  Project must not hand them its timeline. Nor may they plant the link for someone else's save:
+  ``guard_opportunity_link`` (Project ``validate``) refuses a new or changed link to a deal the
+  person saving cannot read, and passes one already stored.
 
 Every name here is invented. Run: python -m unittest erpnext_enhancements.tests.test_comment_copy -v
 """
@@ -136,6 +138,17 @@ def _install_frappe_stub():
 	frappe.db = types.SimpleNamespace(exists=exists, savepoint=savepoint, rollback=rollback)
 	frappe.has_permission = has_permission
 	frappe.session = types.SimpleNamespace(user="Administrator")
+	frappe._ = lambda text: text
+
+	class StubPermissionError(Exception):
+		pass
+
+	def throw(message, exc=None, title=None):
+		STATE["thrown"].append((message, title))
+		raise (exc or RuntimeError)(message)
+
+	frappe.PermissionError = StubPermissionError
+	frappe.throw = throw
 	frappe.local = types.SimpleNamespace(message_log=[])
 	utils = types.ModuleType("frappe.utils")
 	utils.get_fullname = lambda user: STATE["fullnames"].get(user, user)
@@ -222,6 +235,7 @@ def _reset(**overrides):
 		rolled_back_to=[],
 		perm_checks=[],
 		cannot_read=set(),
+		thrown=[],
 	)
 	STATE.update(overrides)
 	frappe = sys.modules["frappe"]
@@ -443,6 +457,11 @@ class TestTheProjectHook(unittest.TestCase):
 		self.assertEqual(STATE["perm_checks"], [])
 		self.assertEqual(len(STATE["written"]), 1)
 
+	def test_the_link_guard_is_wired_as_a_project_validate(self):
+		hooks = (REPO_ROOT / "erpnext_enhancements" / "hooks.py").read_text(encoding="utf-8")
+		validate = hooks.split('"Project": {', 1)[1].split('"validate": [', 1)[1].split("]", 1)[0]
+		self.assertIn('"erpnext_enhancements.crm_enhancements.comment_copy.guard_opportunity_link"', validate)
+
 	def test_it_is_wired_as_a_project_after_insert(self):
 		hooks = (REPO_ROOT / "erpnext_enhancements" / "hooks.py").read_text(encoding="utf-8")
 		self.assertIn('"erpnext_enhancements.crm_enhancements.comment_copy.copy_on_project_insert"', hooks)
@@ -452,6 +471,93 @@ class TestTheProjectHook(unittest.TestCase):
 			encoding="utf-8"
 		)
 		self.assertIn("comment_copy.copy_opportunity_comments(opp, back_linked)", source)
+
+
+class FakeProject:
+	"""A Project being saved: what it carries now, and what was stored before (None: new)."""
+
+	def __init__(self, opportunity, stored=None, new=False):
+		self.values = {"custom_opportunity": opportunity}
+		self.stored = stored
+		self.new = new
+
+	def get(self, key, default=None):
+		return self.values.get(key, default)
+
+	def is_new(self):
+		return self.new
+
+	def get_doc_before_save(self):
+		return None if self.new else {"custom_opportunity": self.stored}
+
+
+class TestTheOpportunityLinkGuard(unittest.TestCase):
+	"""The second fix round of the v1.884.0 review: ``custom_opportunity`` is an editable Link, and
+	the copies run as whoever saves. Someone who cannot read a deal must not be able to point a
+	Project at it and wait for a save by someone who can."""
+
+	def setUp(self):
+		_reset()
+		sys.modules["frappe"].session.user = "pat.example@example.com"
+		STATE["cannot_read"].add("pat.example@example.com")
+
+	def guard(self, doc):
+		comment_copy.guard_opportunity_link(doc)
+
+	def test_a_new_project_naming_an_unreadable_deal_is_refused(self):
+		with self.assertRaises(sys.modules["frappe"].PermissionError):
+			self.guard(FakeProject(OPP, new=True))
+		((message, title),) = STATE["thrown"]
+		self.assertIn(OPP, message)
+		self.assertEqual(title, "Opportunity link")
+
+	def test_a_changed_link_to_an_unreadable_deal_is_refused(self):
+		with self.assertRaises(sys.modules["frappe"].PermissionError):
+			self.guard(FakeProject(OPP, stored="CRM-OPP-2099-00002"))
+		with self.assertRaises(sys.modules["frappe"].PermissionError):
+			self.guard(FakeProject(OPP, stored=None))
+
+	def test_an_unchanged_link_passes_on_a_later_save(self):
+		# Someone who cannot read the deal still edits the Project's other fields.
+		self.guard(FakeProject(OPP, stored=OPP))
+		self.assertEqual((STATE["thrown"], STATE["perm_checks"]), ([], []))
+
+	def test_clearing_the_link_passes(self):
+		self.guard(FakeProject("", stored=OPP))
+		self.assertEqual(STATE["thrown"], [])
+
+	def test_someone_who_can_read_the_deal_may_link_it(self):
+		STATE["cannot_read"].clear()
+		self.guard(FakeProject(OPP, new=True))
+		self.guard(FakeProject(OPP, stored="CRM-OPP-2099-00002"))
+		self.assertEqual(STATE["thrown"], [])
+		self.assertEqual(len(STATE["perm_checks"]), 2)
+
+	def test_administrator_is_not_asked(self):
+		sys.modules["frappe"].session.user = "Administrator"
+		self.guard(FakeProject(OPP, new=True))
+		self.assertEqual((STATE["thrown"], STATE["perm_checks"]), ([], []))
+
+	def test_a_deal_that_cannot_be_judged_is_refused(self):
+		real = sys.modules["frappe"].has_permission
+
+		def raising(*args, **kwargs):
+			raise LookupError("Opportunity not found")
+
+		sys.modules["frappe"].has_permission = raising
+		try:
+			with self.assertRaises(sys.modules["frappe"].PermissionError):
+				self.guard(FakeProject(OPP, new=True))
+		finally:
+			sys.modules["frappe"].has_permission = real
+
+	def test_a_migrate_is_left_alone(self):
+		sys.modules["frappe"].flags["in_migrate"] = True
+		try:
+			self.guard(FakeProject(OPP, new=True))
+		finally:
+			sys.modules["frappe"].flags["in_migrate"] = False
+		self.assertEqual(STATE["thrown"], [])
 
 
 if __name__ == "__main__":

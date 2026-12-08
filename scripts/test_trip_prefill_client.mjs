@@ -15,7 +15,11 @@
  *   - an answer for a job no longer picked is dropped;
  *   - each save names the job whose fill was shown (`__job_prefill` on the form, `job_prefill` on
  *     the page's trip, which planner.apply_plan hands on), so the server leaves a blank made on
- *     the screen blank.
+ *     the screen blank; and names none while a new job's answer is on its way;
+ *   - the form's record of its fill belongs to the trip, not to the form. Frappe reuses ONE frm
+ *     for every Travel Trip, so the "one form, two trips" cases swap frm.doc the way Frappe does
+ *     (the second fix round of the v1.884.0 review: a second "+" trip was never asked for, and a
+ *     trip returned to compared its values with the other trip's record).
  *
  * Every name here is invented. Run: node scripts/test_trip_prefill_client.mjs
  */
@@ -105,10 +109,17 @@ function loadForm() {
 	return env;
 }
 
+function newTrip(values = {}) {
+	return Object.assign({ doctype: "Travel Trip", travelers: [] }, values);
+}
+
 function newForm(values = {}) {
 	return {
-		doc: Object.assign({ doctype: "Travel Trip", travelers: [] }, values),
-		is_new: () => true,
+		doc: newTrip(values),
+		// Frappe's own frm.is_new() reads the document on screen.
+		is_new() {
+			return !this.doc.__saved;
+		},
 		set_value(values) {
 			Object.assign(this.doc, values);
 			return Promise.resolve();
@@ -230,6 +241,74 @@ const FORM_TESTS = {
 		await release(env.pending, "PRJ-A");
 		assert.equal(frm.doc.purpose, "Canyon Plaza");
 		assert.deepEqual(crewOf(frm), ["EMP-B:1"]);
+		assert.equal(frm.doc.__job_prefill, "Project::PRJ-B");
+	},
+
+	async "one form, two trips: a second trip from the same job is asked for and filled"() {
+		const env = loadForm();
+		const frm = newForm();
+		await pick(env, frm, "PRJ-A");
+		// Saved: Frappe shows the stored trip in the same frm.
+		frm.doc = Object.assign(newTrip(), frm.doc, { __saved: 1 });
+		// The Project's Connections "+" again: a new trip in the same frm.
+		frm.doc = newTrip({ project: "PRJ-A" });
+		frm.doc.travel_for_doctype = "Project";
+		frm.doc.travel_for_name = "PRJ-A";
+		env.ctx.prefill_from_job(frm);
+		assert.equal(env.calls.length, 2, "the second trip asks for its own fill");
+		await release(env.pending, "PRJ-A");
+		assert.equal(frm.doc.purpose, "Harbor Fountain");
+		assert.deepEqual(crewOf(frm), ["EMP-LEAD:1", "EMP-A:0"]);
+		assert.equal(frm.doc.__job_prefill, "Project::PRJ-A");
+	},
+
+	async "one form, two trips: a trip returned to keeps its own record"() {
+		const env = loadForm();
+		const frm = newForm();
+		await pick(env, frm, "PRJ-A");
+		const trip1 = frm.doc;
+		frm.doc = newTrip();
+		await pick(env, frm, "PRJ-BARE");
+		const trip2 = frm.doc;
+		// Back to trip 1, and its job changes: A's untouched fill is replaced by B's.
+		frm.doc = trip1;
+		await pick(env, frm, "PRJ-B");
+		assert.equal(trip1.purpose, "Canyon Plaza");
+		assert.deepEqual([trip1.start_date, trip1.end_date], ["2099-05-01", "2099-05-02"]);
+		assert.deepEqual(crewOf(frm), ["EMP-B:1"]);
+		assert.equal(trip1.__job_prefill, "Project::PRJ-B");
+		// Trip 2 is untouched by any of it.
+		assert.equal(trip2.purpose, "Bare Job");
+		assert.equal(trip2.__job_prefill, "Project::PRJ-BARE");
+	},
+
+	async "one form, two trips: an answer that arrives on another trip is dropped and asked again"() {
+		const env = loadForm();
+		const frm = newForm();
+		frm.doc.travel_for_doctype = "Project";
+		frm.doc.travel_for_name = "PRJ-A";
+		env.ctx.prefill_from_job(frm);
+		const trip1 = frm.doc;
+		frm.doc = newTrip({ purpose: "Someone else's trip" });
+		await release(env.pending, "PRJ-A");
+		assert.equal(frm.doc.purpose, "Someone else's trip", "nothing lands on the trip on screen");
+		assert.equal(trip1.purpose, undefined);
+		// Trip 1 opened again asks again.
+		frm.doc = trip1;
+		env.ctx.prefill_from_job(frm);
+		assert.equal(env.calls.length, 2);
+		await release(env.pending, "PRJ-A");
+		assert.equal(trip1.purpose, "Harbor Fountain");
+	},
+
+	async "a save while a new job's answer is on its way names no job"() {
+		const env = loadForm();
+		const frm = newForm();
+		await pick(env, frm, "PRJ-A");
+		frm.doc.travel_for_name = "PRJ-B";
+		env.ctx.prefill_from_job(frm);
+		assert.equal(frm.doc.__job_prefill, undefined, "the server does its own fill for B");
+		await release(env.pending, "PRJ-B");
 		assert.equal(frm.doc.__job_prefill, "Project::PRJ-B");
 	},
 
@@ -364,6 +443,17 @@ const PAGE_TESTS = {
 		await release(env.pending, "PRJ-A");
 		assert.equal(t.purpose, "Canyon Plaza");
 		assert.deepEqual(pageCrew(planner), ["EMP-B:1"]);
+	},
+
+	async "a save while a new job's answer is on its way names no job"() {
+		const env = loadPage();
+		const planner = newPlanner(env);
+		await pickOnPage(env, planner, "PRJ-A");
+		planner.state.trip.travel_for_name = "PRJ-B";
+		planner.prefill_from_job();
+		assert.equal(planner.state.trip.job_prefill, undefined);
+		await release(env.pending, "PRJ-B");
+		assert.equal(planner.state.trip.job_prefill, "Project::PRJ-B");
 	},
 
 	async "the save carries the marker"() {

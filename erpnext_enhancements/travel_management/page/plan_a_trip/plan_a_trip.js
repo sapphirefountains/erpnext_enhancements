@@ -3410,6 +3410,9 @@ class TripPlanner {
 			return;
 		}
 		const key = `${doctype}::${name}`;
+		// Until this job's answer is shown, the save names no job: a save in between gets the
+		// server's own fill for the job now picked, not "already shown" for the last one.
+		delete t.job_prefill;
 		return frappe
 			.call({
 				method: "erpnext_enhancements.travel_management.trip_prefill.get_trip_prefill",

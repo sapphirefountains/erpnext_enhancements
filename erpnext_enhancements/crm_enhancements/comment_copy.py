@@ -39,6 +39,13 @@ Opportunity (:func:`may_read_opportunity`); otherwise naming any deal on a Proje
 its whole timeline. The creator's job runs as Administrator, and its endpoint already requires
 write on the Opportunity.
 
+**Nor can they plant the link for someone else's save.** ``custom_opportunity`` is an editable
+Link, and the copies run as whoever saves: a link typed in by someone who cannot read the deal
+would copy its files (private ones too) on the next save by someone who can, and the creator's
+job would adopt it as the deal's Project. So :func:`guard_opportunity_link`, a Project
+``validate``, refuses a new or changed link to an Opportunity the person saving cannot read. A
+link already stored passes untouched on every later save.
+
 Who can read them: everyone who can read the Project, as with the attachments the creator
 already copies. That is the point of copying them, and the reason the deal's emails are not
 (project_copy.RELATED).
@@ -250,3 +257,35 @@ def copy_on_project_insert(doc, method=None):
 			reference_doctype="Project",
 			reference_name=doc.name,
 		)
+
+
+def guard_opportunity_link(doc, method=None):
+	"""Project ``validate``: refuse a new or changed ``custom_opportunity`` naming an Opportunity
+	the person saving cannot read (Administrator always may). A stored link that is not changed
+	passes, and so does clearing it. ``doc.get`` because doc_events fire during ERPNext's own test
+	bootstrap, before this app's Custom Fields exist."""
+	if frappe.flags.get("in_migrate") or frappe.flags.get("in_install") or frappe.flags.get("in_patch"):
+		return
+	incoming = doc.get("custom_opportunity") or ""
+	if not incoming or frappe.session.user == "Administrator":
+		return
+	if not doc.is_new():
+		before = doc.get_doc_before_save()
+		stored = (before.get("custom_opportunity") if before else None) or ""
+		if incoming == stored:
+			return
+	try:
+		permitted = may_read_opportunity(incoming)
+	except Exception:
+		# frappe loads the record to judge it, and raises when there is none.
+		permitted = False
+	if permitted:
+		return
+	frappe.throw(
+		frappe._(
+			"You cannot link this Project to Opportunity {0}, because you cannot open that Opportunity. "
+			"Ask someone who can open it to set the link."
+		).format(incoming),
+		frappe.PermissionError,
+		title=frappe._("Opportunity link"),
+	)

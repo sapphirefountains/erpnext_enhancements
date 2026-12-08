@@ -902,6 +902,11 @@ doc_events = {
 			# carrying it empty keeps the stored folder; a new record keeps none. Same entry on
 			# Opportunity and Customer. See google_drive/folder_link_guard.py.
 			"erpnext_enhancements.google_drive.folder_link_guard.guard_drive_folder_link",
+			# v1.884.0: a new or changed Opportunity link must name a deal the person saving can
+			# read. The comment and attachment copies run as whoever saves, so a link planted by
+			# someone who cannot read the deal would copy its notes and files on the next save by
+			# someone who can. A stored link passes untouched. See crm_enhancements/comment_copy.py.
+			"erpnext_enhancements.crm_enhancements.comment_copy.guard_opportunity_link",
 		],
 		"before_save": [
 			"erpnext_enhancements.script_migrations.project.remove_open_status",
