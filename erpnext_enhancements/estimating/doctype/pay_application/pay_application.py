@@ -457,6 +457,10 @@ class PayApplication(Document):
 		if not self.flags.priced:
 			self.validate()
 		sov, prev, priced = self.flags.sov, self.flags.prev, self.flags.priced
+		# Frappe sets docstatus to 1 before validate runs on a submit, so validate's draft-only copy of the
+		# customer's job number never fires here. Take it from the schedule once, now: the number on the
+		# schedule at certify is the one this application is sent with, not the one at the last draft save.
+		self.customer_job_number = sov.customer_job_number
 		context = {
 			"schedule_locked": sov.status == "Locked",
 			"schedule_keys": sorted(self.flags.on_schedule or ()),

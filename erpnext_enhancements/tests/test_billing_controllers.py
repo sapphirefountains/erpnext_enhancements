@@ -586,6 +586,25 @@ class TestPayApplication(unittest.TestCase):
 		pa.validate()
 		self.assertEqual(pa.customer_job_number, "GC-4471-A", "docstatus 1: the record does not move")
 
+	def test_the_job_number_is_taken_again_at_certify_not_at_the_last_draft_save(self):
+		# Frappe's submit sets docstatus to 1 BEFORE validate and before_submit run, so validate's
+		# draft-only copy never fires on the way in. The schedule is corrected after the last draft
+		# save and the application is certified without being saved again: the corrected number is
+		# the one it is sent with.
+		sov = locked_schedule(customer_job_number="GC-100")
+		pa = application("PAY-1")
+		self.assertEqual(pa.customer_job_number, "GC-100")
+		sov.customer_job_number = "GC-101"
+		pct(pa, "k001", 100)
+		pa.docstatus = 1  # what Frappe does first on a submit
+		pa.validate()
+		pa.before_submit()
+		self.assertEqual(pa.customer_job_number, "GC-101")
+		# and once certified, a later change to the schedule no longer reaches it
+		sov.customer_job_number = "GC-102"
+		pa.validate()
+		self.assertEqual(pa.customer_job_number, "GC-101")
+
 	def test_an_unlocked_schedule_starts_nothing(self):
 		saved(schedule(), "SOV-1")
 		with self.assertRaises(Thrown):

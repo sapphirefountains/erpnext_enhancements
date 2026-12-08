@@ -417,9 +417,11 @@ _SENDER = (
 # What a clerk who has never heard of us needs to place the bill: our project number, their own job
 # number, the project's name and its address. Read by ``pay_app_letter.ee_pay_app_letter`` (Python: the
 # address has four possible homes), already HTML-escaped; each fact is skipped when it is empty, so a
-# project with no address prints no blank cell.
+# project with no address prints no blank cell, and a letter with none of the four prints no strip (an
+# empty box with two rules and nothing in it).
 _JOB_FACTS = (
 	"{%- set pl = ee_pay_app_letter(doc) %}\n"
+	+ "{%- if pl.project_no or pl.job_no or pl.project_name or pl.site_address %}"
 	+ ps.facts_open()
 	+ "{%- if pl.project_no %}"
 	+ ps.fact(
@@ -436,6 +438,7 @@ _JOB_FACTS = (
 	+ ps.fact("SITE ADDRESS", "{{ pl.site_address | safe }}", width="28%")
 	+ "{%- endif %}"
 	+ ps.facts_close()
+	+ "{%- endif %}"
 )
 
 _LETTER = (

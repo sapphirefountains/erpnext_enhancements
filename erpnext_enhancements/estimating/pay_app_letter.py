@@ -30,7 +30,9 @@ Where each value comes from, and why:
 
 **A global is reachable from any template**, so this never trusts the document it is handed: it
 loads the saved Pay Application by name after a read check (the maintenance visit report's rule),
-and it never raises, because a print that throws prints nothing.
+and it never raises, because a print that throws prints nothing. After that one read check the
+Project, Project Contract, Company and User are read without a permission check of their own, which
+is deliberate: the letter prints those facts to the customer for whoever may read the application.
 """
 
 import re
@@ -144,10 +146,17 @@ def _for_application(app):
 		frappe.db.get_value("Company", company, ["phone_no", "email"], as_dict=True) if company else None
 	) or frappe._dict()
 	signer = app.get("sent_for_review_by") or app.get("owner")
+	# A draft prints the schedule's number as it stands (the copy on the application is only as fresh
+	# as the last save, and Print saves a clean form no further). A certified application prints the
+	# copy it was sent with; one certified before the copy existed has none and reads the schedule.
+	if app.get("docstatus"):
+		job_no = app.get("customer_job_number") or sov.get("customer_job_number")
+	else:
+		job_no = sov.get("customer_job_number") or app.get("customer_job_number")
 	return compose(
 		project_no=app.project,
 		project_name=project.get("project_name"),
-		job_no=app.get("customer_job_number") or sov.get("customer_job_number"),
+		job_no=job_no,
 		address=(
 			project.get("custom_project_address"),
 			project.get("custom_address_display"),
@@ -156,5 +165,19 @@ def _for_application(app):
 		),
 		company_phone=company_row.get("phone_no"),
 		company_email=company_row.get("email"),
-		sender_email=frappe.db.get_value("User", signer, "email") if signer else "",
+		sender_email=_signer_email(signer),
 	)
+
+
+def _signer_email(signer):
+	"""The signer's own email, or ``""`` for a user that is not a person to write to.
+
+	Administrator and Guest carry a placeholder address, and a disabled user is not somebody the
+	customer should be told to email, so none of them is offered: no email rather than a wrong one.
+	"""
+	if not signer or signer in ("Administrator", "Guest"):
+		return ""
+	row = frappe.db.get_value("User", signer, ["email", "enabled"], as_dict=True)
+	if not row or not row.get("enabled"):
+		return ""
+	return row.get("email") or ""

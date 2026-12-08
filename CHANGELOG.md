@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     of the lines column. Beside the Amount Due panel (280 to 360px) a laptop's lines column is about
     700px, so the editor read as a table only when the browser was zoomed out. A pay application
     line has five cells and fits a table down to about 600px, so `pay_app_editor.bundle.css` now
-    starts the cards below 600px (the phone layout, 44px targets, unchanged) and undoes the shared
+    starts the cards below 600px (the phone layout, 44px targets and the shared 48px phase-header fold
+    target and card gap, unchanged: the denser phase header applies from 600px) and undoes the shared
     820px rules in the band between. Rows are denser: 32px inputs, a hairline of padding, a 40px
     phase header. Only the pay application's stylesheet moved; `estimate_editor.bundle.css` is
     untouched, so the Estimate editor looks as it did. No bundle `VERSION` bump: the form script
@@ -37,8 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     G703 show the customer's job number under the project too.
     - **The customer's job number is new**: `Schedule of Values.customer_job_number` ("Customer's Job
       Number", Data), typed once on the schedule and copied onto each draft application
-      (`Pay Application.customer_job_number`, read-only); a certified application keeps the one it was
-      sent with. It lives on the schedule because that is the contract record the customer's own
+      (`Pay Application.customer_job_number`, read-only) and taken once more at certify
+      (`before_submit`, because Frappe sets docstatus to 1 before validate runs on a submit, so the
+      draft-only copy never fires on the way in); a certified application keeps the one it was sent
+      with. A draft's letter reads the schedule's number as it stands, since the copy is only as fresh
+      as the last save; a certified application prints its own copy. Applications certified before
+      this version have no copy, so their letter shows the schedule's live number. It lives on the schedule because that is the contract record the customer's own
       number belongs to (their job, PO or subcontract number, whichever their accounts payable
       uses). Nothing on the Project, Customer or Contact held it, and a Project custom field would
       have meant a fixture on a form other work is changing. It is a doctype field, not a fixture,
@@ -55,12 +60,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       in, else the signer's own email; both are empty today (`Company.email` is null on prod, and 3 of 20
       staff users have a phone), so the letter prints the main line and the signer's email, and no
       email when neither exists. The operations manager chose "main line plus signer email" on
-      2026-12-08. Every value is HTML-escaped before the template prints it.
+      2026-12-08. The signer's address is skipped for Administrator, Guest and a disabled user (no
+      email rather than a wrong one). The fact strip is left out when none of the four facts is
+      known. After the one read check on the application, the Project, Contract, Company and User are
+      read without a permission check of their own, on purpose: the letter prints those facts for
+      whoever may read the application. Every value is HTML-escaped before the template prints it.
+    - **Known trade-off.** On a certified application the Print dropdown pushes View and Create into
+      the Actions menu (the two-button rule), so Make Sales Invoice is one click deeper. Invoicing is
+      switched off today, so it stands for now.
   - **Tests.** `test_pay_app_print.py` renders the cover letter with and without each fact, escaped,
     with each phone and email fallback; the G702 and G703 job-number line; the lookup's permission
     and never-raises rules; and that the Print dropdown names exactly the installed formats.
-    `test_billing_controllers.py` covers the job number copying while a draft and freezing at
-    certify. The form-band harness stub gained `frappe.model.can_print_doc`.
+    `_for_application` runs against a stub `frappe` (the four address homes in order and the
+    `["is", "set"]` sweep, the draft and certified job number, the signer filter, the default company),
+    so a typo in a query cannot hide behind the blanket `except`; no empty fact strip.
+    `test_billing_controllers.py` covers the job number copying while a draft, being taken again at
+    certify when the schedule changed after the last save, and freezing afterwards. The form-band harness stub gained `frappe.model.can_print_doc`.
 
 ## [1.888.0] - 2026-12-08
 

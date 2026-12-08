@@ -330,6 +330,15 @@ class TestRender(_JinjaCase):
 		self.assertNotIn("YOUR JOB NO.", text)
 		self.assertIn("OUR PROJECT NO. PRJ-00001", text)
 
+	def test_cover_letter_prints_no_empty_strip_when_it_knows_none_of_the_four(self):
+		from erpnext_enhancements import print_style as ps
+
+		out = _render(_NS["COVER_HTML"], _sample(project=""), address=(), job_no="", project_name="")
+		self.assertNotIn("OUR PROJECT NO.", out)
+		self.assertNotIn(ps.facts_open().strip(), out, "no box with two rules and nothing in it")
+		full = _render(_NS["COVER_HTML"])
+		self.assertIn(ps.facts_open().strip(), full)
+
 	def test_cover_letter_contact_falls_back_without_a_mailbox(self):
 		signer = _text(_render(_NS["COVER_HTML"], company_email=""))
 		self.assertIn("call us at (801) 837-2199 or email pm@example.com", signer)
@@ -444,6 +453,125 @@ class TestLetterContext(unittest.TestCase):
 			self.assertEqual(self.pl.ee_pay_app_letter(None), self.pl.compose())
 		finally:
 			self.pl.frappe = real
+
+	def _lookup(self, app, *, project=None, sov=None, contract_address="", newest=(), company=None, users=None):
+		"""Run ``_for_application`` against a stub ``frappe``; returns (letter, the calls it made).
+
+		The blanket ``except`` in ``ee_pay_app_letter`` would turn a typo in a query into a blank letter
+		with no visible failure, so the lookups are exercised directly, without it.
+		"""
+		calls = []
+		sov = {"customer_job_number": "", "project_contract": "", "company": "Example Co", **(sov or {})}
+		project = {
+			"project_name": "Lobby Water Wall",
+			"custom_project_address": "",
+			"custom_address_display": "",
+			**(project or {}),
+		}
+		company = {"phone_no": "", "email": "", **(company or {})}
+		users = users if users is not None else {}
+
+		def get_value(doctype, name, fields, as_dict=False):
+			calls.append(("get_value", doctype, name))
+			if doctype == "Schedule of Values":
+				return _Doc(**sov)
+			if doctype == "Project":
+				return _Doc(**project)
+			if doctype == "Project Contract":
+				return contract_address
+			if doctype == "Company":
+				return _Doc(**company)
+			if doctype == "User":
+				row = users.get(name)
+				return _Doc(**row) if row else None
+			raise AssertionError(f"unexpected read of {doctype}")
+
+		def get_all(doctype, filters=None, fields=None, order_by=None, limit=None):
+			calls.append(("get_all", doctype, filters, order_by, limit))
+			return [_Doc(site_address=a) for a in newest][:limit]
+
+		stub = types.SimpleNamespace(
+			db=types.SimpleNamespace(
+				get_value=get_value, get_single_value=lambda dt, f: "Default Co"
+			),
+			get_all=get_all,
+			_dict=dict,
+		)
+		real = self.pl.frappe
+		self.pl.frappe = stub
+		try:
+			return self.pl._for_application(app), calls
+		finally:
+			self.pl.frappe = real
+
+	def _app(self, **fields):
+		base = dict(
+			schedule_of_values="SOV-26-0001",
+			project="PRJ-00001",
+			docstatus=0,
+			customer_job_number="",
+			sent_for_review_by="",
+			owner="pm@example.com",
+		)
+		base.update(fields)
+		return _Doc(**base)
+
+	def test_a_draft_prints_the_schedules_job_number_a_certified_one_its_own_copy(self):
+		sov = {"customer_job_number": "GC-101"}
+		draft, _ = self._lookup(self._app(customer_job_number="GC-100"), sov=sov)
+		self.assertEqual(draft["job_no"], "GC-101", "a draft reads the schedule as it stands")
+		sent, _ = self._lookup(self._app(docstatus=1, customer_job_number="GC-100"), sov=sov)
+		self.assertEqual(sent["job_no"], "GC-100", "a certified one keeps what it was sent with")
+		old, _ = self._lookup(self._app(docstatus=1), sov=sov)
+		self.assertEqual(old["job_no"], "GC-101", "certified before the copy existed: the schedule's")
+
+	def test_the_address_falls_through_its_four_homes_in_order(self):
+		users = {"pm@example.com": {"email": "pm@example.com", "enabled": 1}}
+		got, calls = self._lookup(
+			self._app(), project={"custom_project_address": "1 Typed St"}, contract_address="2 Contract Ave", users=users
+		)
+		self.assertEqual(got["site_address"], "1 Typed St")
+		self.assertFalse([c for c in calls if c[0] == "get_all"], "no sweep when an address is already known")
+		got, _ = self._lookup(
+			self._app(),
+			project={"custom_address_display": "3 Display Rd<br>Springfield"},
+			contract_address="2 Contract Ave",
+			sov={"project_contract": "PC-1"},
+			users=users,
+		)
+		self.assertEqual(got["site_address"], "3 Display Rd<br>Springfield")
+		got, _ = self._lookup(
+			self._app(), contract_address="2 Contract Ave", sov={"project_contract": "PC-1"}, users=users
+		)
+		self.assertEqual(got["site_address"], "2 Contract Ave")
+		got, calls = self._lookup(self._app(), newest=("4 Newest Ln",), users=users)
+		self.assertEqual(got["site_address"], "4 Newest Ln")
+		sweep = next(c for c in calls if c[0] == "get_all")
+		self.assertEqual(sweep[1], "Project Contract")
+		self.assertEqual(sweep[2], {"project": "PRJ-00001", "site_address": ["is", "set"]})
+		self.assertEqual((sweep[3], sweep[4]), ("modified desc", 1))
+		got, _ = self._lookup(self._app(), users=users)
+		self.assertEqual(got["site_address"], "", "nothing is invented")
+
+	def test_the_signer_is_a_person_with_an_enabled_account(self):
+		users = {
+			"pm@example.com": {"email": "pm@example.com", "enabled": 1},
+			"gone@example.com": {"email": "gone@example.com", "enabled": 0},
+			"Administrator": {"email": "admin@example.com", "enabled": 1},
+		}
+		got, _ = self._lookup(self._app(), users=users)
+		self.assertEqual(got["email"], "pm@example.com")
+		got, _ = self._lookup(self._app(sent_for_review_by="gone@example.com"), users=users)
+		self.assertEqual(got["email"], "", "a disabled user is not offered")
+		got, _ = self._lookup(self._app(owner="Administrator"), users=users)
+		self.assertEqual(got["email"], "", "Administrator's placeholder address is not offered")
+		got, _ = self._lookup(self._app(owner="Administrator"), users=users, company={"email": "bill@example.com"})
+		self.assertEqual(got["email"], "bill@example.com", "the company mailbox still wins")
+
+	def test_the_company_falls_back_to_the_default_company(self):
+		got, calls = self._lookup(self._app(), sov={"company": ""}, company={"phone_no": "8015550142"})
+		self.assertIn(("get_value", "Company", "Default Co"), calls)
+		self.assertEqual(got["phone"], "(801) 555-0142")
 
 	def test_registered_as_a_jinja_method(self):
 		src = HOOKS.read_text(encoding="utf-8")

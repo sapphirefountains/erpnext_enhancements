@@ -22,13 +22,17 @@
 .sf-est.sf-pay .row .q input { max-width: 64px; height: 32px; }
 .sf-est.sf-pay .row .q .sf-btn { margin-left: var(--sf-space-5); }
 .sf-est.sf-pay .row .amt { color: var(--sf-text-strong); font-weight: var(--sf-weight-bold); }
-.sf-est.sf-pay .ph { min-height: 40px; }
 /* A line billed past its scheduled value: a danger bar at its start and a tint, with the banner above
    saying how many in words. Never red text: --sf-danger is a fill, 2.8:1 on a dark-theme card. */
 .sf-est.sf-pay .row.over {
 	padding-left: var(--sf-space-10);
 	border-left: 4px solid var(--sf-danger);
 	background: color-mix(in srgb, var(--sf-danger) 10%, transparent);
+}
+
+/* 600px and up: a 40px phase header. Below 600px the shared 48px fold tap target stays. */
+@container (min-width: 600px) {
+	.sf-est.sf-pay .ph { min-height: 40px; }
 }
 
 /* 600 to 820px: the table, undoing what the shared stylesheet does to a row below 820px. */
@@ -45,7 +49,7 @@
 
 /* Under 600px: labeled cards, usable on a phone. */
 @container (max-width: 599px) {
-	.sf-est.sf-pay .row { grid-template-columns: 1fr 1fr; padding: var(--sf-space-15) 0; align-items: start; }
+	.sf-est.sf-pay .row { grid-template-columns: 1fr 1fr; gap: var(--sf-space-10); padding: var(--sf-space-15) 0; align-items: start; }
 	.sf-est.sf-pay .row .q { grid-column: 1 / -1; }
 	.sf-est.sf-pay .row .q input { max-width: none; flex: 1 1 120px; height: 44px; text-align: left; }
 	.sf-est.sf-pay .row .q .sf-btn { min-height: 44px; padding: 0 var(--sf-space-10); }
