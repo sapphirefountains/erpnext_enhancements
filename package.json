@@ -1,6 +1,6 @@
 {
   "name": "erpnext-enhancements",
-  "version": "1.888.1",
+  "version": "1.889.1",
   "description": "ERPNext Enhancements",
   "private": true,
   "scripts": {

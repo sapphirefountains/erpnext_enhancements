@@ -966,7 +966,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_singles_table_access -v
       # ERPNext 16 moved the default WIP, finished-goods and scrap warehouses (and Stock Settings'
       # Default Warehouse) onto the Company. get_single_value on a field its Single no longer has
-      # throws, and Frappe shows the message as a popup even when the caller catches it (v1.888.1).
+      # throws, and Frappe shows the message as a popup even when the caller catches it (v1.889.1).
       # AST only: no read of a removed Single field may reappear.
       - name: No read of a Single field ERPNext 16 removed
         run: python -m unittest erpnext_enhancements.tests.test_removed_single_fields -v

@@ -2920,6 +2920,11 @@ jinja = {
 		# header and the downloaded PDF's filename are the same string because they are
 		# this same call; two renderings of one idea drift.
 		"erpnext_enhancements.po_pdf_filename.purchase_order_document_id",
+		# The Pay Application cover letter's job and contact block (v1.889.0): our project number, the
+		# customer's job number, the site address (four possible homes) and a phone and email, each
+		# already HTML-escaped. Loads the saved application by name after a read check, never the doc
+		# it is handed, and never raises (estimating/pay_app_letter.py).
+		"erpnext_enhancements.estimating.pay_app_letter.ee_pay_app_letter",
 		# The customer's maintenance visit report (Maintenance Record Print, v1.597.0): water
 		# feature names, the contract line with the year, the chemistry charts (SVG) and the
 		# fountain photo inlined, none of which the print sandbox can query or draw. Never

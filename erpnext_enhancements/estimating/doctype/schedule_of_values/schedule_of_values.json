@@ -10,6 +10,7 @@
   "title",
   "project",
   "customer",
+  "customer_job_number",
   "column_break_header",
   "status",
   "basis",
@@ -79,6 +80,12 @@
    "in_standard_filter": 1,
    "label": "Account",
    "options": "Customer"
+  },
+  {
+   "description": "The number the customer or general contractor uses for this job (their job, PO or subcontract number). It prints on the pay application and its cover letter, so their accounting staff can match the bill.",
+   "fieldname": "customer_job_number",
+   "fieldtype": "Data",
+   "label": "Customer's Job Number"
   },
   {
    "fieldname": "column_break_header",
@@ -319,7 +326,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-23 12:00:00.000000",
+ "modified": "2026-12-08 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Schedule of Values",
