@@ -9,7 +9,9 @@ set by the integration's own code, and all of it writes with ``frappe.db.set_val
   ``after_insert`` jobs and the daily ``resweep_missing_drive_folders``);
 - ``drive_sync.run_backfill_drive_links``;
 - ``drive_link_manager.apply_links`` (System Manager only);
-- ``crm_enhancements.api._provision_project_drive`` (the Opportunity hand-off job).
+- ``crm_enhancements.api._provision_project_drive`` (the Opportunity hand-off job) and
+  ``project_files.ensure_project_folder`` (the Project form's Add Project Files button), both
+  through :func:`claim_folder_link`, which links a folder only while the record has none.
 
 The field is read-only in the form, and Frappe does not enforce ``read_only`` on the server,
 so this ``validate`` hook does. On an ordinary save or insert the value may change only when
@@ -71,6 +73,30 @@ def guard_drive_folder_link(doc, method=None):
 		frappe.PermissionError,
 		title=_("Drive folder link"),
 	)
+
+
+def claim_folder_link(doctype, docname, folder_id):
+	"""Link ``folder_id`` to the record only if it has no folder yet, and return the folder it has
+	afterwards: ``folder_id``, or the one another writer linked first (v1.885.0).
+
+	A Project's folder has two makers: the Opportunity hand-off and the Add Project Files button.
+	Each looks for a folder before it spends a dozen Drive calls making one, and either can finish
+	first; an unconditional write would swap the project to the later folder and strand whatever
+	was already put in the earlier one.
+
+	A plain UPDATE, which runs no controller and so never reaches the hook above. It commits first,
+	so the UPDATE opens a transaction that has read nothing: after seconds of Drive calls, MariaDB's
+	snapshot isolation (11.6 and later) refuses an UPDATE of a row someone saved after the
+	transaction's first read."""
+	if doctype not in ("Customer", "Project", "Opportunity"):
+		raise ValueError(f"{doctype} has no Drive folder link")
+	frappe.db.commit()
+	frappe.db.sql(
+		f"update `tab{doctype}` set `{DRIVE_FOLDER_FIELD}` = %s"
+		f" where name = %s and coalesce(`{DRIVE_FOLDER_FIELD}`, '') = ''",
+		(folder_id, docname),
+	)
+	return frappe.db.get_value(doctype, docname, DRIVE_FOLDER_FIELD)
 
 
 def _may_set():

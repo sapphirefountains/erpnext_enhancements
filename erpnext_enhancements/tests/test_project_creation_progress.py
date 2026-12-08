@@ -221,6 +221,8 @@ def _install_frappe_stub():
 				return STATE["locked_value"]
 			return STATE["opp"].get("custom_created_project")
 		if doctype == "Project":
+			if fieldname == "custom_drive_folder_id":
+				return STATE["project_folders"].get(filters)
 			if isinstance(filters, str):  # one Project by name: the row lock on the one found
 				return filters if filters in STATE["back_projects"] else None
 			# Back-linked Projects, oldest first, with the job's own status filter applied.
@@ -237,8 +239,18 @@ def _install_frappe_stub():
 			raise AssertionError(f"has_column takes a DocType, got {doctype!r}")
 		return True
 
+	def sql(query, values=None, **kwargs):
+		# folder_link_guard.claim_folder_link: link the folder only while the Project has none.
+		if query.lstrip().lower().startswith("update `tabproject`") and "coalesce" in query:
+			folder_id, name = values
+			_event("claim_folder", name)
+			STATE["project_folders"].setdefault(name, folder_id)
+			return ()
+		raise AssertionError(f"sql not stubbed: {query}")
+
 	db.get_value = get_value
 	db.has_column = has_column
+	db.sql = sql
 	db.commit = lambda: _event("commit")
 	db.rollback = lambda: _event("rollback")
 
@@ -326,6 +338,8 @@ def _install_frappe_stub():
 	def provision(opp_folder_id, project_folder_name, party_name, project_type=None):
 		if STATE.get("fail_at") == "drive":
 			raise RuntimeError("Drive said no")
+		if STATE.get("during_provision"):
+			STATE["during_provision"]()
 		return "FOLDER-1", "https://drive.example.com/folder/1"
 
 	module(
@@ -368,6 +382,7 @@ def _reset(**overrides):
 		job_status=None,
 		back_projects={},
 		perm_checks=[],
+		project_folders={},
 	)
 	STATE.update(overrides)
 	sys.modules["frappe"].cache.store.clear()
@@ -430,6 +445,33 @@ class TestTheJob(unittest.TestCase):
 		self.assertTrue(status["drive_success"])
 		self.assertEqual([user for _m, user in _statuses()], [INBOX, REQUESTER])
 		self.assertEqual([mail["recipients"] for mail in STATE["sent"]], [[INBOX]])
+
+	def test_the_new_folder_is_linked_only_while_the_project_has_none(self):
+		_run_job()
+		self.assertEqual(STATE["project_folders"], {"PRJ-0001": "FOLDER-1"})
+		self.assertIn(("claim_folder", "PRJ-0001"), STATE["events"])
+
+	def test_a_folder_an_upload_linked_first_is_kept(self):
+		# The Project form's Add Project Files makes a folder for a project that has none (v1.885.0).
+		STATE["project_folders"]["PRJ-0001"] = "UPLOADED"
+		_run_job()
+		self.assertEqual(STATE["project_folders"]["PRJ-0001"], "UPLOADED")
+		self.assertNotIn(("claim_folder", "PRJ-0001"), STATE["events"], "no second folder is linked")
+		status, _user = _statuses()[0]
+		self.assertTrue(status["drive_success"])
+		self.assertEqual(status["project_doc"]["custom_drive_folder_id"], "UPLOADED")
+
+	def test_a_folder_an_upload_linked_meanwhile_is_kept(self):
+		# The upload finished while the job was renaming the Opportunity's folder.
+		STATE["during_provision"] = lambda: STATE["project_folders"].setdefault("PRJ-0001", "UPLOADED")
+		_run_job()
+		self.assertEqual(STATE["project_folders"]["PRJ-0001"], "UPLOADED", "not replaced")
+		events = STATE["events"]
+		after_claim = events[events.index(("claim_folder", "PRJ-0001")) :]
+		self.assertNotIn(("insert", "File", None), after_claim, "no link to the folder that lost")
+		status, _user = _statuses()[0]
+		self.assertTrue(status["drive_success"])
+		self.assertEqual(status["project_doc"]["custom_drive_folder_id"], "UPLOADED")
 
 	def _attachments_copied(self):
 		"""File inserts the job made before it committed: the attachments step's, not the Drive link's."""

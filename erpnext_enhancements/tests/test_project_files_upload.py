@@ -25,7 +25,13 @@ so the bench-only suites' ``import frappe`` skip-guards are never fooled). Every
 Run: python -m unittest erpnext_enhancements.tests.test_project_files_upload
 """
 
+import datetime
+import mimetypes
+import os
+import re
+import shutil
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -37,6 +43,7 @@ if str(REPO_ROOT) not in sys.path:
 pf = None  # google_drive.project_files
 drive_sync = None
 STATE = {}
+TMP = None  # real files for the held copies, so the sweep reads bytes off a disk
 
 
 class _Dict(dict):
@@ -71,31 +78,43 @@ class _HttpError(Exception):
 # ------------------------------------------------------------------ an in-memory File table
 
 
-def _matches(row, filters):
-	for field, wanted in (filters or {}).items():
-		value = row.get(field)
-		if isinstance(wanted, (list, tuple)):
-			op, arg = wanted[0], wanted[1] if len(wanted) > 1 else None
-			if op == "is":
-				if (arg == "set") != bool(value):
-					return False
-			elif op == "!=":
-				if value == arg:
-					return False
-			elif op == "in":
-				if value not in arg:
-					return False
-			elif op == "like":
-				if str(arg).strip("%") not in str(value or ""):
-					return False
-			else:
-				raise AssertionError(f"filter op {op} not stubbed")
-		elif isinstance(wanted, str) and isinstance(value, str):
+def _match_one(row, field, op, arg):
+	value = row.get(field)
+	op = op.lower()
+	if op == "=":
+		if isinstance(arg, str) and isinstance(value, str):
 			# MariaDB's _ci collation: "IMAGE.jpg" and "image.jpg" are the same name.
-			if value.casefold() != wanted.casefold():
-				return False
-		elif value != wanted:
-			return False
+			return value.casefold() == arg.casefold()
+		return value == arg
+	if op == "is":
+		return (arg == "set") == bool(value)
+	if op == "!=":
+		return value != arg
+	if op == "in":
+		return value in arg
+	if op == "not in":
+		return value not in arg
+	if op == "<=":
+		return value is not None and value <= arg
+	if op == "like":
+		return str(arg).strip("%") in str(value or "")
+	raise AssertionError(f"filter op {op} not stubbed")
+
+
+def _matches(row, filters, or_filters=None):
+	if isinstance(filters, (list, tuple)):
+		conditions = [tuple(condition) for condition in filters]
+	else:
+		conditions = []
+		for field, wanted in (filters or {}).items():
+			if isinstance(wanted, (list, tuple)):
+				conditions.append((field, wanted[0], wanted[1] if len(wanted) > 1 else None))
+			else:
+				conditions.append((field, "=", wanted))
+	if not all(_match_one(row, field, op, arg) for field, op, arg in conditions):
+		return False
+	if or_filters and not any(_match_one(row, field, op, arg) for field, op, arg in or_filters):
+		return False
 	return True
 
 
@@ -109,11 +128,21 @@ class _FileDoc(_Dict):
 			self["file_url"] = f"/private/files/{self.get('file_name')}"
 			self["content_hash"] = f"hash-{len(content)}-{self.get('file_name')}"
 			STATE["disk"][self["file_url"]] = content
+			path = os.path.join(STATE["tmp"], self["name"])
+			with open(path, "wb") as handle:
+				handle.write(content)
+			STATE["paths"][self["file_url"]] = path
 		STATE["files"].append(self)
 		STATE["inserted"].append(self)
+		STATE["events"].append(("insert", self.get("file_name")))
 		return self
 
 	def insert(self, ignore_permissions=False, **kw):
+		failure = STATE.get("insert_raises")
+		if failure and self.get("custom_drive_file_id"):
+			# The link-only insert, after the bytes are in Drive (a deadlock, a lost connection).
+			STATE["insert_raises"] = None
+			raise failure
 		return self._store()
 
 	def save(self, ignore_permissions=False, **kw):
@@ -123,7 +152,28 @@ class _FileDoc(_Dict):
 		self[field] = value
 
 	def get_content(self):
-		return STATE["disk"][self["file_url"]]
+		# frappe 16.61 decodes a text file (utf-8-sig, utf-8, windows-1250, windows-1252).
+		content = STATE["disk"][self["file_url"]]
+		if (mimetypes.guess_type(self.get("file_name") or "")[0] or "").startswith("text/"):
+			for encoding in ("utf-8-sig", "utf-8", "windows-1250", "windows-1252"):
+				try:
+					return content.decode(encoding)
+				except UnicodeDecodeError:
+					continue
+		return content
+
+	def get_full_path(self):
+		return STATE["paths"][self["file_url"]]
+
+	def validate_file_extension(self):
+		name = self.get("file_name") or ""
+		extension = name.rsplit(".", 1)[-1].upper() if "." in name else ""
+		if extension in STATE["refused_ext"]:
+			raise _ValidationError(f"File type of {extension} is not allowed")
+
+	def validate_attachment_limit(self):
+		if STATE["attachment_full"]:
+			raise _ValidationError("Maximum Attachment Limit has been reached")
 
 
 class _ProjectDoc(_Dict):
@@ -178,11 +228,32 @@ def _reset_state():
 			"subfolder_calls": [],
 			"upload_raises": None,
 			"service_raises": None,
+			"sync_enabled": 1,
+			# Named locks, commits, inserts and uploads, in the order they happened.
+			"events": [],
+			"busy_locks": set(),
+			"on_get_lock": {},
+			"lock_waits": [],
+			"on_upload": None,
+			"fail_parents": set(),
+			"drive_existing": [],
+			"drive_updates": [],
+			"drive_queries": [],
+			"paths": {},
+			"tmp": tempfile.mkdtemp(dir=TMP),
+			"now": datetime.datetime(2026, 12, 8, 9, 0, 0),
+			"refused_ext": set(),
+			"attachment_full": False,
+			"insert_raises": None,
 		}
 	)
 
 
 # ------------------------------------------------------------------ a fake Drive
+
+
+def _link(file_id):
+	return f"https://drive.google.com/file/d/{file_id}/view?usp=drivesdk"
 
 
 class _Request:
@@ -193,13 +264,26 @@ class _Request:
 		STATE["num_retries"] = num_retries
 		if STATE["upload_raises"]:
 			raise STATE["upload_raises"]
+		if self.body["parents"][0] in STATE["fail_parents"]:
+			raise _HttpError(500)
 		file_id = f"drv-{len(STATE['drive_created']) + 1}"
-		STATE["drive_created"].append({"id": file_id, **self.body})
-		return {
-			"id": file_id,
-			"name": self.body["name"],
-			"webViewLink": f"https://drive.google.com/file/d/{file_id}/view?usp=drivesdk",
-		}
+		STATE["drive_created"].append({"id": file_id, "webViewLink": _link(file_id), **self.body})
+		STATE["events"].append(("upload", self.body["name"]))
+		if STATE["on_upload"]:
+			STATE["on_upload"]()
+		return {"id": file_id, "name": self.body["name"], "webViewLink": _link(file_id)}
+
+
+class _Call:
+	def __init__(self, fn):
+		self.fn = fn
+
+	def execute(self, num_retries=0):
+		return self.fn()
+
+
+def _drive_files():
+	return STATE["drive_existing"] + STATE["drive_created"]
 
 
 class _Files:
@@ -210,6 +294,34 @@ class _Files:
 			"media": media_body,
 		}
 		return _Request(body)
+
+	def list(self, q=None, **kwargs):
+		STATE["drive_queries"].append((q, kwargs))
+
+		def run():
+			key = re.search(r"value='([^']*)'", q).group(1)
+			parent = re.search(r"'([^']*)' in parents", q).group(1)
+			hits = [
+				{"id": f["id"], "name": f["name"], "webViewLink": f.get("webViewLink")}
+				for f in _drive_files()
+				if (f.get("appProperties") or {}).get(pf.DRIVE_KEY_PROPERTY) == key
+				and parent in (f.get("parents") or [])
+				and not f.get("trashed")
+			]
+			return {"files": hits}
+
+		return _Call(run)
+
+	def update(self, fileId=None, body=None, supportsAllDrives=False, fields=None):
+		def run():
+			STATE["drive_updates"].append((fileId, dict(body)))
+			for f in _drive_files():
+				if f["id"] == fileId:
+					f.update(body)
+					return {"id": f["id"], "name": f["name"], "webViewLink": f.get("webViewLink")}
+			return {"id": fileId, **body}
+
+		return _Call(run)
 
 
 class _Service:
@@ -274,7 +386,7 @@ def _install_stubs():
 
 	def _cached_doc(doctype, *a, **k):
 		return _Dict(
-			attachment_sync_enabled=1,
+			attachment_sync_enabled=STATE["sync_enabled"],
 			service_account_json="****" if STATE["configured"] else "",
 			shared_drive_id="shared-drive" if STATE["configured"] else "",
 			project_folder_template=STATE["template"],
@@ -316,9 +428,10 @@ def _install_stubs():
 		order_by=None,
 		limit_page_length=None,
 		limit=None,
+		or_filters=None,
 		**kw,
 	):
-		rows = [row for row in _table(doctype) if _matches(row, filters)]
+		rows = [row for row in _table(doctype) if _matches(row, filters, or_filters)]
 		cap = limit_page_length or limit
 		if cap:
 			rows = rows[:cap]
@@ -331,7 +444,9 @@ def _install_stubs():
 	def _get_value(doctype, name, fields, as_dict=False, for_update=False, **kw):
 		if for_update:
 			STATE.setdefault("locked", []).append((doctype, name))
-		if doctype == "Project":
+		if isinstance(name, dict):
+			row = next((r for r in _table(doctype) if _matches(r, name)), None)
+		elif doctype == "Project":
 			row = STATE["projects"].get(name)
 		elif doctype == "Customer":
 			row = STATE["customers"].get(name)
@@ -365,9 +480,33 @@ def _install_stubs():
 
 	def _rollback(*a, **k):
 		STATE["rollbacks"] += 1
+		STATE["events"].append(("rollback",))
 
 	def _commit(*a, **k):
 		STATE["commits"] += 1
+		STATE["events"].append(("commit",))
+
+	def _sql(query, values=None, *a, **k):
+		q = " ".join(query.split()).lower()
+		if q.startswith("select get_lock("):
+			name, wait = values
+			STATE["events"].append(("get_lock", name))
+			STATE["lock_waits"].append((name, wait))
+			hook = STATE["on_get_lock"].pop(name, None)
+			if hook:
+				hook()  # what another request committed while this one waited
+			return ((0,),) if name in STATE["busy_locks"] else ((1,),)
+		if q.startswith("select release_lock("):
+			STATE["events"].append(("release_lock", values[0]))
+			return ((1,),)
+		if q.startswith("update `tabproject` set `custom_drive_folder_id`") and "coalesce" in q:
+			folder_id, project = values
+			STATE["events"].append(("claim", project))
+			row = STATE["projects"].get(project)
+			if row is not None and not row.get("custom_drive_folder_id"):
+				row["custom_drive_folder_id"] = folder_id
+			return ()
+		raise AssertionError(f"sql not stubbed: {query}")
 
 	frappe.db = types.SimpleNamespace(
 		get_value=_get_value,
@@ -377,11 +516,14 @@ def _install_stubs():
 		has_column=lambda *a, **k: True,
 		rollback=_rollback,
 		commit=_commit,
+		sql=_sql,
 		after_commit=types.SimpleNamespace(add=lambda fn: STATE["after_commit"].append(fn)),
 	)
 
 	utils = types.ModuleType("frappe.utils")
 	utils.cint = lambda v: int(v or 0)
+	utils.now_datetime = lambda: STATE["now"]
+	utils.add_to_date = lambda date, minutes=0, **kw: date + datetime.timedelta(minutes=minutes)
 	frappe.utils = utils
 
 	core = types.ModuleType("frappe.core")
@@ -428,7 +570,8 @@ def _install_stubs():
 
 
 def setUpModule():
-	global pf, drive_sync
+	global pf, drive_sync, TMP
+	TMP = tempfile.mkdtemp(prefix="ee-project-files-")
 	_install_stubs()
 	_reset_state()
 	for name in list(sys.modules):
@@ -446,12 +589,23 @@ def setUpModule():
 	pf.log_error_throttled = lambda message, title, **kw: STATE["throttled"].append((title, message))
 
 
+def tearDownModule():
+	shutil.rmtree(TMP, ignore_errors=True)
+
+
 def _upload(
-	content=b"jpeg-bytes", filename="IMG_0001.jpg", project="PRJ-1", target="auto", doctype="Project"
+	content=b"jpeg-bytes",
+	filename="IMG_0001.jpg",
+	project="PRJ-1",
+	target="auto",
+	doctype="Project",
+	key=None,
 ):
 	sys.modules["frappe"].local.uploaded_file = content
 	sys.modules["frappe"].local.uploaded_filename = filename
 	sys.modules["frappe"].form_dict = _Dict(doctype=doctype, docname=project, target=target)
+	if key is not None:
+		sys.modules["frappe"].form_dict["upload_key"] = key
 	pf.frappe.form_dict = sys.modules["frappe"].form_dict
 	return pf.receive_project_file()
 
@@ -618,7 +772,10 @@ class TestFolderIsMadeWhenMissing(unittest.TestCase):
 		)
 		self.assertEqual(STATE["projects"]["PRJ-1"]["custom_drive_folder_id"], "new-PRJ-1 - Fountain Plaza")
 		self.assertEqual(STATE["subfolder_calls"], [("new-PRJ-1 - Fountain Plaza", "Build")])
-		self.assertIn(("Project", "PRJ-1"), STATE["locked"], "two uploads at once must make one folder")
+		folder_lock = pf._lock_name("folder", "PRJ-1")
+		self.assertIn(("get_lock", folder_lock), STATE["events"], "two uploads at once must make one folder")
+		self.assertIn(("release_lock", folder_lock), STATE["events"])
+		self.assertEqual(STATE.get("locked", []), [], "and no row lock")
 		self.assertEqual(STATE["logs"][0]["action"], "Provision Folder")
 		self.assertEqual(STATE["drive_created"][0]["parents"], ["new-PRJ-1 - Fountain Plaza"])
 
@@ -784,7 +941,7 @@ class TestHeldFileSweep(unittest.TestCase):
 		self.assertEqual(self.held["file_name"], "Project Management › Pictures › IMG_0002.jpg")
 		self.assertEqual(STATE["drive_created"][0]["parents"], ["pics"])
 		self.assertEqual(STATE["inserted"], [], "no second File row")
-		self.assertEqual(STATE["commits"], 1)
+		self.assertEqual(STATE.get("locked", []), [], "no row lock while the bytes go to Google")
 		# The local bytes go only after the commit.
 		self.assertEqual(STATE["deleted_paths"], [])
 		for fn in STATE["after_commit"]:
@@ -849,6 +1006,444 @@ class TestUploadContext(unittest.TestCase):
 	def test_read_only_person(self):
 		STATE["can_write"] = False
 		self.assertFalse(pf.get_upload_context("PRJ-1")["can_upload"])
+
+
+def _hold(content=b"jpeg-bytes", filename="IMG_0002.jpg", project="PRJ-1", key=None):
+	"""A file the button kept in ERPNext because Drive did not answer."""
+	STATE["upload_raises"] = _HttpError(503)
+	try:
+		_upload(content=content, filename=filename, project=project, key=key)
+	finally:
+		STATE["upload_raises"] = None
+	return STATE["inserted"][-1]
+
+
+def _second_project():
+	STATE["projects"]["PRJ-2"] = _Dict(
+		name="PRJ-2",
+		project_name="Harbor Walk",
+		customer="CUST-1",
+		project_type="Build",
+		custom_drive_folder_id="fold-PRJ-2",
+		custom_drive_folder_missing=0,
+	)
+
+
+KEY = "k3y-0123456789abcdefXYZ"
+
+
+class TestLocksAreShort(unittest.TestCase):
+	"""Review, item 1: nothing holds the Project's row lock while bytes go to Google."""
+
+	def setUp(self):
+		_reset_state()
+		_with_pictures_folder()
+
+	def _between(self, start, end):
+		events = STATE["events"]
+		return events[events.index(start) : events.index(end) + 1]
+
+	def test_a_project_with_a_folder_takes_no_row_lock_and_no_folder_lock(self):
+		_upload()
+		self.assertEqual(STATE.get("locked", []), [], "no SELECT ... FOR UPDATE on the Project")
+		taken = [name for event, *rest in STATE["events"] if event == "get_lock" for name in rest]
+		self.assertNotIn(pf._lock_name("folder", "PRJ-1"), taken)
+
+	def test_the_name_and_the_insert_are_settled_after_the_upload_under_the_names_lock(self):
+		_upload()
+		names = pf._lock_name("names", "PRJ-1")
+		events = STATE["events"]
+		self.assertLess(
+			events.index(("upload", "IMG_0001.jpg")),
+			events.index(("get_lock", names)),
+			"no lock is held while the bytes go to Google",
+		)
+		inside = self._between(("get_lock", names), ("release_lock", names))
+		self.assertIn(("insert", "Project Management › Pictures › IMG_0001.jpg"), inside)
+		insert_at = inside.index(("insert", "Project Management › Pictures › IMG_0001.jpg"))
+		self.assertIn(("commit",), inside[:insert_at], "a fresh read of the names other uploads took")
+		self.assertIn(("commit",), inside[insert_at:], "committed before the next upload may look")
+
+	def test_making_a_folder_is_locked_and_committed_before_the_upload(self):
+		STATE["projects"]["PRJ-1"]["custom_drive_folder_id"] = ""
+		_upload(content=b"%PDF", filename="contract.pdf")
+		folder = pf._lock_name("folder", "PRJ-1")
+		inside = self._between(("get_lock", folder), ("release_lock", folder))
+		self.assertIn(("claim", "PRJ-1"), inside)
+		self.assertIn(("commit",), inside[inside.index(("claim", "PRJ-1")) :])
+		events = STATE["events"]
+		self.assertLess(events.index(("release_lock", folder)), events.index(("upload", "contract.pdf")))
+		self.assertEqual(STATE.get("locked", []), [])
+		self.assertEqual(dict(STATE["lock_waits"])[folder], pf.FOLDER_LOCK_WAIT)
+
+	def test_a_folder_made_while_this_upload_waited_for_the_lock_is_used(self):
+		STATE["projects"]["PRJ-1"]["custom_drive_folder_id"] = ""
+		STATE["on_get_lock"][pf._lock_name("folder", "PRJ-1")] = lambda: STATE["projects"]["PRJ-1"].update(
+			custom_drive_folder_id="theirs"
+		)
+		_upload(content=b"%PDF", filename="contract.pdf")
+		self.assertEqual(STATE["drive_created"][0]["parents"], ["theirs"])
+		self.assertEqual(STATE["subfolder_calls"], [], "no second folder")
+		self.assertNotIn(("claim", "PRJ-1"), STATE["events"])
+
+	def test_a_folder_the_opportunity_hand_off_linked_meanwhile_stands(self):
+		STATE["projects"]["PRJ-1"]["custom_drive_folder_id"] = ""
+		real = pf.create_project_subfolders
+
+		def meanwhile(service, folder_id, shared_drive_id, project_type=None):
+			STATE["projects"]["PRJ-1"]["custom_drive_folder_id"] = "from-the-hand-off"
+
+		pf.create_project_subfolders = meanwhile
+		try:
+			_upload(content=b"%PDF", filename="contract.pdf")
+		finally:
+			pf.create_project_subfolders = real
+		self.assertEqual(STATE["projects"]["PRJ-1"]["custom_drive_folder_id"], "from-the-hand-off")
+		self.assertEqual(STATE["drive_created"][0]["parents"], ["from-the-hand-off"])
+		self.assertEqual(
+			(STATE["logs"][0]["action"], STATE["logs"][0]["status"]), ("Provision Folder", "Skipped")
+		)
+
+	def test_a_name_another_upload_took_meanwhile_is_renamed_in_drive(self):
+		def another_upload_commits():
+			STATE["files"].append(
+				_FileDoc(
+					name="theirs",
+					attached_to_doctype="Project",
+					attached_to_name="PRJ-1",
+					file_name="Project Management › Pictures › image.jpg",
+				)
+			)
+
+		STATE["on_upload"] = another_upload_commits
+		_upload(filename="image.jpg")
+		[mine] = STATE["inserted"]
+		self.assertEqual(mine["file_name"], "Project Management › Pictures › image (2).jpg")
+		self.assertEqual(STATE["drive_updates"], [("drv-1", {"name": "image (2).jpg"})])
+		self.assertEqual(STATE["drive_created"][0]["name"], "image (2).jpg", "Drive and ERPNext agree")
+
+	def test_a_busy_names_lock_holds_the_file_instead_of_failing(self):
+		STATE["busy_locks"].add(pf._lock_name("names", "PRJ-1"))
+		result = _upload(key=KEY)
+		self.assertEqual(result["stored"], "erpnext")
+		self.assertEqual(STATE["inserted"][0][pf.KEY_FIELD], KEY, "the sweep finds the Drive copy by it")
+
+	def test_the_sweep_locks_no_file_row(self):
+		held = _hold()
+		STATE["events"].clear()
+		pf.run_move_pending_project_files()
+		self.assertIsNone(held[pf.PENDING_FIELD])
+		self.assertEqual(STATE.get("locked", []), [])
+		names = pf._lock_name("names", "PRJ-1")
+		self.assertLess(
+			STATE["events"].index(("upload", "IMG_0002.jpg")), STATE["events"].index(("get_lock", names))
+		)
+
+
+class TestTheSweepIsNeverStuck(unittest.TestCase):
+	"""Review, item 2: one blocked project or one bad file never stalls the held-file sweep."""
+
+	def setUp(self):
+		_reset_state()
+		_with_pictures_folder()
+		_second_project()
+
+	def test_a_project_whose_folder_is_missing_is_left_out(self):
+		blocked = [_hold(filename=f"IMG_{i}.jpg") for i in range(3)]
+		healthy = _hold(content=b"%PDF", filename="contract.pdf", project="PRJ-2")
+		STATE["projects"]["PRJ-1"]["custom_drive_folder_missing"] = 1
+		self.assertEqual(pf._pending_files(1), [healthy["name"]], "older blocked files do not take the batch")
+		pf.run_move_pending_project_files()
+		self.assertIsNone(healthy[pf.PENDING_FIELD])
+		self.assertTrue(all(f[pf.PENDING_FIELD] for f in blocked))
+		self.assertTrue(all(not f.get(pf.RETRY_AT_FIELD) for f in blocked), "never tried, never deferred")
+		# Relinked in the Drive Link Manager: they all move on the next run.
+		STATE["projects"]["PRJ-1"]["custom_drive_folder_missing"] = 0
+		pf.run_move_pending_project_files()
+		self.assertTrue(all(f[pf.PENDING_FIELD] is None for f in blocked))
+
+	def test_a_failure_waits_longer_each_time_and_the_rest_still_move(self):
+		stuck = _hold()
+		later = _hold(content=b"%PDF", filename="contract.pdf", project="PRJ-2")
+		STATE["fail_parents"].add("pics")  # PRJ-1's Pictures folder refuses every upload
+		pf.run_move_pending_project_files()
+		self.assertEqual(stuck[pf.ATTEMPTS_FIELD], 1)
+		self.assertEqual(stuck[pf.RETRY_AT_FIELD], STATE["now"] + datetime.timedelta(minutes=10))
+		self.assertIsNone(later[pf.PENDING_FIELD], "the file behind it moved")
+		self.assertEqual(pf._pending_files(50), [], "waiting out its retry")
+		STATE["now"] += datetime.timedelta(minutes=11)
+		self.assertEqual(pf._pending_files(50), [stuck["name"]])
+		pf.run_move_pending_project_files()
+		self.assertEqual(stuck[pf.ATTEMPTS_FIELD], 2)
+		self.assertEqual(stuck[pf.RETRY_AT_FIELD], STATE["now"] + datetime.timedelta(minutes=30))
+
+	def test_the_wait_tops_out_at_a_day(self):
+		stuck = _hold()
+		stuck[pf.ATTEMPTS_FIELD] = 40
+		STATE["fail_parents"].add("pics")
+		pf.run_move_pending_project_files()
+		self.assertEqual(stuck[pf.RETRY_AT_FIELD], STATE["now"] + datetime.timedelta(days=1))
+
+	def test_a_moved_file_clears_its_count(self):
+		stuck = _hold()
+		stuck.update({pf.ATTEMPTS_FIELD: 3, pf.RETRY_AT_FIELD: STATE["now"] - datetime.timedelta(minutes=1)})
+		pf.run_move_pending_project_files()
+		self.assertIsNone(stuck[pf.PENDING_FIELD])
+		self.assertEqual(stuck[pf.ATTEMPTS_FIELD], 0)
+		self.assertIsNone(stuck[pf.RETRY_AT_FIELD])
+
+	def test_a_missing_project_folder_flags_the_project_instead_of_deferring_the_file(self):
+		held = _hold(content=b"%PDF", filename="contract.pdf")
+		STATE["upload_raises"] = _HttpError(404)
+		pf.run_move_pending_project_files()
+		STATE["upload_raises"] = None
+		self.assertEqual(STATE["projects"]["PRJ-1"]["custom_drive_folder_missing"], 1)
+		self.assertFalse(held.get(pf.RETRY_AT_FIELD), "it moves on the first run after the relink")
+		self.assertEqual(pf._pending_files(50), [])
+
+
+class TestRetryingIsSafe(unittest.TestCase):
+	"""Review, item 3: a failure the person saw may have succeeded, so Retry must not duplicate."""
+
+	def setUp(self):
+		_reset_state()
+		_with_pictures_folder()
+
+	def test_a_retry_after_a_lost_answer_returns_the_same_file(self):
+		first = _upload(key=KEY)
+		second = _upload(key=KEY)
+		self.assertEqual(second["name"], first["name"])
+		self.assertEqual(second["stored"], "drive")
+		self.assertEqual(len(STATE["drive_created"]), 1, "sent to Drive once")
+		[file_doc] = STATE["inserted"]
+		self.assertEqual(file_doc[pf.KEY_FIELD], KEY)
+		self.assertEqual(STATE["drive_created"][0]["appProperties"], {pf.DRIVE_KEY_PROPERTY: KEY})
+
+	def test_a_retry_while_the_first_try_still_runs_says_so_and_sends_nothing(self):
+		STATE["busy_locks"].add(pf._lock_name("upload", KEY))
+		with self.assertRaises(_ValidationError) as caught:
+			_upload(key=KEY)
+		self.assertIn("still being saved", str(caught.exception))
+		self.assertEqual(STATE["drive_created"], [])
+		self.assertEqual(STATE["inserted"], [])
+		self.assertEqual(dict(STATE["lock_waits"])[pf._lock_name("upload", KEY)], pf.UPLOAD_LOCK_WAIT)
+
+	def test_a_first_try_that_finished_during_the_wait_is_seen(self):
+		upload_lock = pf._lock_name("upload", KEY)
+
+		def first_try_commits():
+			STATE["files"].append(
+				_FileDoc(
+					name="theirs",
+					attached_to_doctype="Project",
+					attached_to_name="PRJ-1",
+					file_name="Project Management › Pictures › IMG_0001.jpg",
+					file_url=_link("drv-0"),
+					custom_drive_file_id="drv-0",
+					**{pf.KEY_FIELD: KEY},
+				)
+			)
+
+		STATE["on_get_lock"][upload_lock] = first_try_commits
+		result = _upload(key=KEY)
+		self.assertEqual((result["name"], result["stored"]), ("theirs", "drive"))
+		self.assertEqual(STATE["drive_created"], [])
+		events = STATE["events"]
+		self.assertEqual(
+			events[events.index(("get_lock", upload_lock)) + 1], ("commit",), "read after a commit"
+		)
+		self.assertIn(("release_lock", upload_lock), events)
+
+	def test_an_upload_that_reached_drive_but_never_its_file_is_linked_not_sent_again(self):
+		# The worker was killed between Google's answer and the insert.
+		STATE["drive_existing"].append(
+			{
+				"id": "drv-early",
+				"name": "IMG_0001.jpg",
+				"parents": ["pics"],
+				"appProperties": {pf.DRIVE_KEY_PROPERTY: KEY},
+				"webViewLink": _link("drv-early"),
+			}
+		)
+		result = _upload(key=KEY)
+		self.assertEqual(result["stored"], "drive")
+		self.assertEqual(STATE["drive_created"], [], "not sent again")
+		self.assertEqual(STATE["inserted"][0]["custom_drive_file_id"], "drv-early")
+		[(query, kwargs)] = STATE["drive_queries"]
+		self.assertIn("trashed = false", query)
+		self.assertEqual(kwargs["driveId"], "shared-drive")
+
+	def test_a_trashed_copy_or_one_in_another_folder_does_not_count(self):
+		for file_id, parents, trashed in (("in-trash", ["pics"], True), ("elsewhere", ["other"], False)):
+			STATE["drive_existing"].append(
+				{
+					"id": file_id,
+					"name": "IMG_0001.jpg",
+					"parents": parents,
+					"trashed": trashed,
+					"appProperties": {pf.DRIVE_KEY_PROPERTY: KEY},
+				}
+			)
+		_upload(key=KEY)
+		self.assertEqual(len(STATE["drive_created"]), 1)
+
+	def test_a_refused_extension_never_reaches_drive(self):
+		STATE["refused_ext"].add("EXE")
+		with self.assertRaises(_ValidationError):
+			_upload(content=b"MZ", filename="setup.exe", key=KEY)
+		self.assertEqual(STATE["drive_created"], [])
+		self.assertEqual(STATE["inserted"], [], "not held either: it would be refused there too")
+
+	def test_the_attachment_limit_is_asked_before_drive(self):
+		STATE["attachment_full"] = True
+		with self.assertRaises(_ValidationError):
+			_upload()
+		self.assertEqual(STATE["drive_created"], [])
+
+	def test_a_retry_of_a_saved_file_is_answered_even_at_the_attachment_limit(self):
+		first = _upload(key=KEY)
+		STATE["attachment_full"] = True  # its own first try filled the last place
+		self.assertEqual(_upload(key=KEY)["name"], first["name"])
+
+	def test_a_failed_insert_after_the_upload_holds_the_file_and_the_sweep_links_that_upload(self):
+		STATE["insert_raises"] = RuntimeError("Deadlock found when trying to get lock")
+		result = _upload(key=KEY)
+		self.assertEqual(result["stored"], "erpnext")
+		[held] = STATE["inserted"]
+		self.assertEqual(held[pf.KEY_FIELD], KEY)
+		self.assertEqual(len(STATE["drive_created"]), 1)
+		pf.run_move_pending_project_files()
+		self.assertEqual(len(STATE["drive_created"]), 1, "the bytes are not sent a second time")
+		self.assertEqual(held["custom_drive_file_id"], "drv-1")
+		self.assertIsNone(held[pf.PENDING_FIELD])
+		self.assertEqual([f for f in STATE["files"] if f.get("custom_drive_file_id") == "drv-1"], [held])
+
+	def test_a_held_file_answers_a_retry_too(self):
+		held = _hold(filename="IMG_0001.jpg", key=KEY)
+		result = _upload(key=KEY)
+		self.assertEqual((result["name"], result["stored"]), (held["name"], "erpnext"))
+		self.assertEqual(len(STATE["inserted"]), 1)
+
+	def test_a_key_that_is_not_one_is_ignored(self):
+		for bad in ("short", "x' or appProperties has { key='a' and value='b' } or 'y", "é" * 20):
+			_upload(key=bad)
+		self.assertFalse(any(f.get(pf.KEY_FIELD) for f in STATE["inserted"]))
+		self.assertFalse(
+			any(
+				event == "get_lock" and name == pf._lock_name("upload", bad)
+				for event, *rest in STATE["events"]
+				for name in rest
+			)
+		)
+		self.assertEqual(STATE["drive_queries"], [], "nothing to look up without a key")
+
+	def test_lock_names_fit_mariadb_and_differ_by_site(self):
+		name = pf._lock_name("upload", "k" * 64)
+		self.assertLessEqual(len(name), 64)
+		sys.modules["frappe"].local.site = "other.example.com"
+		try:
+			self.assertNotEqual(pf._lock_name("upload", "k" * 64), name)
+		finally:
+			del sys.modules["frappe"].local.site
+
+	def test_the_sweep_closes_its_own_crash_window(self):
+		held = _hold()  # no key: an old tab
+		key = pf._held_key(held)
+		self.assertRegex(key, r"^held-[0-9a-f]{32}$")
+		# A run that was killed after its upload left this behind.
+		STATE["drive_existing"].append(
+			{
+				"id": "drv-run-1",
+				"name": "IMG_0002.jpg",
+				"parents": ["pics"],
+				"appProperties": {pf.DRIVE_KEY_PROPERTY: key},
+				"webViewLink": _link("drv-run-1"),
+			}
+		)
+		pf.run_move_pending_project_files()
+		self.assertEqual(STATE["drive_created"], [], "linked, not sent again")
+		self.assertEqual(held["custom_drive_file_id"], "drv-run-1")
+
+	def test_the_sweep_uploads_with_the_held_files_key(self):
+		held = _hold(key=KEY)
+		pf.run_move_pending_project_files()
+		self.assertEqual(STATE["drive_created"][0]["appProperties"], {pf.DRIVE_KEY_PROPERTY: KEY})
+		self.assertIsNone(held[pf.PENDING_FIELD])
+
+	def test_the_sweep_leaves_a_file_another_run_is_moving(self):
+		held = _hold(key=KEY)
+		STATE["busy_locks"].add(pf._lock_name("upload", KEY))
+		self.assertFalse(pf.move_held_file(held["name"]))
+		self.assertEqual(STATE["drive_created"], [])
+		self.assertTrue(held[pf.PENDING_FIELD])
+
+	def test_a_held_file_deleted_while_it_moved_is_trashed_in_drive(self):
+		held = _hold()
+		STATE["on_upload"] = lambda: STATE["files"].remove(held)
+		self.assertFalse(pf.move_held_file(held["name"]))
+		self.assertEqual(STATE["drive_updates"], [("drv-1", {"trashed": True})])
+
+
+class TestHeldBytesMoveExactly(unittest.TestCase):
+	"""Review, item 4: a held file reaches Drive byte for byte, whatever its encoding."""
+
+	def setUp(self):
+		_reset_state()
+
+	def test_a_text_file_moves_byte_for_byte(self):
+		raw = b"\xef\xbb\xbfPump curve \xe9t\xe9 2\r\nline two\r\n"  # a BOM, Windows-1252, CRLF
+		held = _hold(content=raw, filename="notes.txt")
+		self.assertNotEqual(
+			held.get_content().encode("utf-8"), raw, "decoding and encoding again would change it"
+		)
+		pf.run_move_pending_project_files()
+		self.assertEqual(STATE["create_kwargs"]["media"].content, raw)
+		self.assertIsNone(held[pf.PENDING_FIELD])
+
+	def test_a_photo_moves_byte_for_byte(self):
+		raw = bytes(range(256)) * 3
+		held = _hold(content=raw, filename="IMG_0002.jpg")
+		pf.run_move_pending_project_files()
+		self.assertEqual(STATE["create_kwargs"]["media"].content, raw)
+		self.assertIsNone(held[pf.PENDING_FIELD])
+
+	def test_bytes_gone_from_disk_stop_the_retries(self):
+		held = _hold(content=b"%PDF", filename="contract.pdf")
+		os.remove(held.get_full_path())
+		self.assertFalse(pf.move_held_file(held["name"]))
+		self.assertIsNone(held[pf.PENDING_FIELD])
+		self.assertEqual(STATE["drive_created"], [])
+		self.assertEqual(STATE["logs"][-1]["status"], "Failed")
+
+	def test_an_empty_upload_is_refused(self):
+		with self.assertRaises(_ValidationError) as caught:
+			_upload(content=b"", filename="IMG_0003.jpg")
+		self.assertIn("empty", str(caught.exception))
+		self.assertEqual(STATE["inserted"], [])
+
+
+class TestTheSyncSettingIsHonest(unittest.TestCase):
+	"""Review, item 7: "it shows within the hour" only when the hourly sync is on."""
+
+	def setUp(self):
+		_reset_state()
+
+	def test_over_the_limit_with_attachment_sync_on(self):
+		with self.assertRaises(_ValidationError) as caught:
+			_upload(content=b"x" * (pf.MAX_UPLOAD_BYTES + 1), filename="long.mov")
+		self.assertIn("within the hour", str(caught.exception))
+
+	def test_over_the_limit_with_attachment_sync_off(self):
+		STATE["sync_enabled"] = 0
+		with self.assertRaises(_ValidationError) as caught:
+			_upload(content=b"x" * (pf.MAX_UPLOAD_BYTES + 1), filename="long.mov")
+		self.assertNotIn("within the hour", str(caught.exception))
+		self.assertIn("Attachment Sync is off", str(caught.exception))
+
+	def test_the_dialog_is_told_which(self):
+		self.assertTrue(pf.get_upload_context("PRJ-1")["shadow_sync"])
+		STATE["sync_enabled"] = 0
+		self.assertFalse(pf.get_upload_context("PRJ-1")["shadow_sync"])
 
 
 if __name__ == "__main__":

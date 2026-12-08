@@ -28,6 +28,11 @@
  * here, and the server still numbers any name the project already has ("image (2).jpg"), because
  * Frappe's sidebar shows one row per file name.
  *
+ * Each row gets one `upload_key` when it is added, sent with every chunk and kept when the person
+ * presses Retry. A failure shown here may have succeeded on the server (a gateway timeout, an answer
+ * lost on a phone's connection), and the server answers a key it has seen with the file it already
+ * saved instead of adding it twice.
+ *
  * Nothing here writes to frm.doc, so opening the form, pressing the button and uploading never make
  * it "Not Saved"; nothing touches window.history either. Closing the dialog mid-upload is allowed:
  * the uploads carry on and land in Attachments when done.
@@ -107,6 +112,24 @@
 
 	function too_large(size, max) {
 		return Boolean(max) && Number(size) > Number(max);
+	}
+
+	/** What a row says when its file is over the limit. Whether a file put straight into the Drive
+	 * folder shows here by itself depends on the hourly sync ("Enable Attachment Sync"). */
+	function too_large_message(max, shadow_sync) {
+		const size = format_size(max);
+		return shadow_sync
+			? t("Larger than {0}. Put it in the project's Drive folder instead (View > Open Drive Folder); it shows here within the hour.", [size])
+			: t("Larger than {0}. Put it in the project's Drive folder instead (View > Open Drive Folder). It will not show here by itself: Attachment Sync is off.", [size]);
+	}
+
+	/** One key per file, kept across Retry: 16 to 64 of A-Z a-z 0-9 _ -, as the server requires. */
+	function make_key() {
+		const cryptoApi = typeof crypto !== "undefined" ? crypto : null;
+		if (cryptoApi && typeof cryptoApi.randomUUID === "function") return cryptoApi.randomUUID();
+		let key = Date.now().toString(36);
+		while (key.length < 32) key += Math.random().toString(36).slice(2);
+		return key.slice(0, 32);
 	}
 
 	/** The person-readable reason out of a failed Frappe response (the text of the HTTP body). */
@@ -192,6 +215,8 @@
 		upload_name,
 		chunk_plan,
 		too_large,
+		too_large_message,
+		make_key,
 		server_message,
 		automatic_folder,
 		note_html,
@@ -378,12 +403,10 @@
 			const now = new Date();
 			Array.from(files || []).forEach((file) => {
 				sequence += 1;
-				const row = { id: sequence, file, name: upload_name(file.name, now), size: file.size, sent: 0, state: "waiting", message: "" };
+				const row = { id: sequence, file, name: upload_name(file.name, now), size: file.size, sent: 0, state: "waiting", message: "", key: make_key() };
 				if (too_large(file.size, ctx.max_file_size)) {
 					row.state = "too_large";
-					row.message = t("Larger than {0}. Put it in the project's Drive folder instead (View > Open Drive Folder); it shows here within the hour.", [
-						format_size(ctx.max_file_size),
-					]);
+					row.message = too_large_message(ctx.max_file_size, ctx.shadow_sync);
 				}
 				rows.push(row);
 			});
@@ -533,6 +556,7 @@
 			form.append("docname", project);
 			form.append("method", UPLOAD_METHOD);
 			form.append("target", target);
+			form.append("upload_key", row.key);
 			xhr.send(form);
 		});
 	}

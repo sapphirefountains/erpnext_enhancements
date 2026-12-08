@@ -230,6 +230,47 @@ class GuardBehaviour(unittest.TestCase):
 			self._run(doc)
 
 
+class ClaimFolderLink(unittest.TestCase):
+	"""``claim_folder_link``: the Opportunity hand-off and Add Project Files both make Project folders,
+	and the one linked first stands (v1.885.0)."""
+
+	def setUp(self):
+		self.calls = []
+		self.rows = {"PRJ-1": ""}
+		db = sys.modules["frappe"].db
+
+		def sql(query, values=None, **kw):
+			self.calls.append(("sql", " ".join(query.split()), values))
+			folder_id, name = values
+			if not self.rows.get(name):
+				self.rows[name] = folder_id
+
+		db.commit = lambda: self.calls.append(("commit",))
+		db.sql = sql
+		db.get_value = lambda doctype, name, field: self.rows.get(name)
+
+	def tearDown(self):
+		for attr in ("commit", "sql", "get_value"):
+			delattr(sys.modules["frappe"].db, attr)
+
+	def test_a_blank_link_is_set(self):
+		self.assertEqual(guard.claim_folder_link("Project", "PRJ-1", "mine"), "mine")
+		self.assertEqual(self.calls[0], ("commit",), "a transaction that has read nothing")
+		query = self.calls[1][1]
+		self.assertIn("update `tabProject` set `custom_drive_folder_id` = %s", query)
+		self.assertIn("coalesce(`custom_drive_folder_id`, '') = ''", query, "only while it is blank")
+
+	def test_a_link_another_writer_set_first_stands(self):
+		self.rows["PRJ-1"] = "theirs"
+		self.assertEqual(guard.claim_folder_link("Project", "PRJ-1", "mine"), "theirs")
+		self.assertEqual(self.rows["PRJ-1"], "theirs")
+
+	def test_only_the_three_doctypes_with_a_link(self):
+		with self.assertRaises(ValueError):
+			guard.claim_folder_link("User`; drop table x; --", "PRJ-1", "mine")
+		self.assertEqual(self.calls, [])
+
+
 def _doc_events():
 	tree = ast.parse((APP / "hooks.py").read_text(encoding="utf-8"))
 	for node in tree.body:

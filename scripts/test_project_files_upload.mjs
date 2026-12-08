@@ -17,14 +17,17 @@
  *    NO `optimize` (Frappe's uploader shrinks photos over 200 KB to 1024x768); a file larger than
  *    frappe.boot.file_chunk_size goes in parts with Frappe's chunk fields, a one-part file without
  *    them; a double tap on Upload sends nothing twice; a lost connection fails the row with Retry,
- *    and Retry sends it again; a file over the limit is never sent; a held file reads as held; each
+ *    and Retry sends it again under the same upload_key (every chunk carries it, each file its own);
+ *    a file over the limit is never sent, and its message follows the Attachment Sync setting; a
+ *    held file reads as held; each
  *    link File lands in Attachments, and the sidebar reloads once per batch, but only while the same
  *    project is still on screen;
  *  - the source: one IIFE (Project's doctype_js files share one function scope), self-contained
  *    (no frappe.require, so a stale bundle in a tab open across a deploy cannot break it), listed in
  *    hooks.py for Project;
- *  - the fixtures: the button, its section and note exist on Project, sit in the Details tab, and the
- *    File field that marks a held file exists, hidden.
+ *  - the fixtures: the button, its section and note exist on Project, sit in the Details tab, the
+ *    next tab starts after the note, and the File fields for held files and upload keys exist,
+ *    hidden and not copied.
  *
  * Every name here is invented.
  *
@@ -459,6 +462,26 @@ await check("too_large only refuses above a known limit", () => {
 	assert.equal(too_large(10 ** 12, undefined), false);
 });
 
+await check("the over-limit message matches the Attachment Sync setting", () => {
+	const { too_large_message } = make_world().helpers;
+	assert.match(too_large_message(100, true), /shows here within the hour/);
+	const off = too_large_message(100, false);
+	assert.doesNotMatch(off, /within the hour/, "nothing would bring it here");
+	assert.match(off, /Attachment Sync is off/);
+	assert.match(off, /Open Drive Folder/);
+});
+
+await check("each file's key is one the server accepts, and no two are alike", () => {
+	const { make_key } = make_world().helpers;
+	const keys = new Set();
+	for (let i = 0; i < 200; i += 1) {
+		const key = make_key();
+		assert.match(key, /^[A-Za-z0-9_-]{16,64}$/);
+		keys.add(key);
+	}
+	assert.equal(keys.size, 200);
+});
+
 await check("a failed upload says why, in words, from Frappe's response", () => {
 	const { server_message } = make_world().helpers;
 	const thrown = JSON.stringify({
@@ -717,6 +740,25 @@ await check("a lost connection fails the row with Retry, and Retry sends it agai
 	assert.equal(sent(world).length, 2);
 	assert.equal(frm.attached.length, 1);
 	assert.equal(dialog.list.parts[".ee-pf-done"], "1 saved to Google Drive");
+	// The failure may have been a lost answer: the retry carries the same key, so the server can
+	// answer with the file it already saved instead of adding it twice.
+	const [first, second] = sent(world);
+	assert.match(first.get("upload_key"), /^[A-Za-z0-9_-]{16,64}$/);
+	assert.equal(second.get("upload_key"), first.get("upload_key"));
+});
+
+await check("every chunk of one file carries its key, and each file its own", async () => {
+	const world = make_world({ chunk: 4 });
+	const frm = make_frm();
+	const dialog = await open_dialog(world, frm);
+	pick_files(dialog, [fake_file("Drone.mov", 10), fake_file("a.pdf", 3)]);
+	dialog.opts.primary_action();
+	await settle();
+	const parts = sent(world);
+	assert.equal(parts.length, 4, "three chunks and one");
+	const movie = new Set(parts.slice(0, 3).map((p) => p.get("upload_key")));
+	assert.equal(movie.size, 1);
+	assert.notEqual(parts[3].get("upload_key"), parts[0].get("upload_key"));
 });
 
 await check("Frappe's refusal is shown in its own words", async () => {
@@ -750,6 +792,7 @@ await check("a file over the limit is never sent, and says where to put it inste
 	pick_files(dialog, [fake_file("Drone.mov", 500), fake_file("a.pdf", 3)]);
 	assert.match(dialog.list.parts[".ee-pf-list"], /Larger than 100 B/);
 	assert.match(dialog.list.parts[".ee-pf-list"], /Open Drive Folder/);
+	assert.match(dialog.list.parts[".ee-pf-list"], /Attachment Sync is off/, "the context did not say it is on");
 	assert.equal(dialog.button.label, "Upload 1");
 	dialog.opts.primary_action();
 	await settle();
@@ -874,11 +917,21 @@ await check("the button, its section and note sit on the Details tab; the held-f
 	assert.equal(button.label, "Add Project Files");
 	assert.equal(by("Project", "custom_project_files_section").fieldtype, "Section Break");
 	assert.equal(by("Project", NOTE).fieldtype, "HTML");
-	const held = by("File", "custom_drive_pending_folder");
-	assert.ok(held, "File.custom_drive_pending_folder");
-	assert.equal(held.fieldtype, "Data");
-	assert.equal(held.hidden, 1);
-	assert.equal(held.no_copy, 1);
+	for (const [fieldname, fieldtype] of [
+		["custom_drive_pending_folder", "Data"],
+		["custom_drive_upload_key", "Data"],
+		["custom_drive_pending_attempts", "Int"],
+		["custom_drive_pending_retry_at", "Datetime"],
+	]) {
+		const field = by("File", fieldname);
+		assert.ok(field, `File.${fieldname}`);
+		assert.equal(field.fieldtype, fieldtype, fieldname);
+		assert.equal(field.hidden, 1, fieldname);
+		assert.equal(field.read_only, 1, fieldname);
+		assert.equal(field.no_copy, 1, `${fieldname}: a copied File is not the same upload`);
+	}
+	// The tab after the note starts after the note, not between the section and its fields.
+	assert.equal(by("Project", "custom_contacts__addresses").insert_after, NOTE);
 
 	const order = JSON.parse(setters.find((p) => p.name === "Project-main-field_order").value);
 	const at = order.indexOf("custom_project_files_section");

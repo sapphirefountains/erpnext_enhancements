@@ -38,7 +38,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     The first upload now makes `<customer folder>/<PRJ - name>/` and the standard subfolders,
     under the customer's linked folder, else a folder named for the customer, else
     `Unknown Customer`, finding before creating at each level. A folder the daily reconcile has
-    flagged **missing** is never replaced behind the Drive Link Manager's back.
+    flagged **missing** is never replaced behind the Drive Link Manager's back. The link is written
+    only while the field is still blank (`folder_link_guard.claim_folder_link`), and the
+    Opportunity hand-off now writes through the same call (see *Changed*), so whichever makes a
+    folder first keeps it.
+  - **No lock is held while bytes go to Google.** The first draft read the Project with
+    `for_update` on every upload, so a Project save waited behind the whole Drive upload. Now a
+    project that has a folder, which is nearly every upload, takes no lock at all. Two MariaDB
+    named locks (`GET_LOCK`: held by the connection, gone with it if the worker dies, invisible to
+    everything that does not ask for it) cover only the short parts. *folder* is taken only when
+    a folder has to be made. *names* is taken after the upload, around choosing the final file
+    name and inserting the File. The name is guessed before the upload; if another upload took it
+    meanwhile, the Drive file is renamed (`image (2).jpg`), so Drive and ERPNext carry the same
+    name and the shadow sync's name repair has nothing to do. Each lock is followed by a commit
+    before anything is read. Frappe's transaction is REPEATABLE READ, so without it a read after
+    the wait shows the table as it was before the wait. On MariaDB 11.6 and later
+    (`innodb_snapshot_isolation`, which frappe 16.61 treats as a deadlock) a write to a row changed
+    since the transaction's first read fails outright.
+  - **Retry never makes a duplicate.** A failure the person sees may have succeeded on the server:
+    a gateway timeout, or an answer lost on a phone's connection, while the worker carried on. The
+    dialog sends one `upload_key` per file with every chunk and keeps it on Retry.
+    - The server stores the key on the File (new hidden field `File.custom_drive_upload_key`) and
+      answers a key it has seen with that File.
+    - A named lock on the key makes a retry that arrives mid-upload wait up to 10 seconds, then
+      say the file is still being saved, instead of sending it twice. It commits after the wait,
+      so a first try that finished meanwhile is seen.
+    - The key also travels into Drive (`appProperties.ee_upload_key`). A try that reached Drive
+      but never wrote its File (a killed worker, a refused insert) links that Drive file on the
+      next try instead of uploading again. Only a live file in the same folder counts.
+    - Frappe's own refusals, System Settings' allowed extensions and the attachment limit, are now
+      asked **before** the upload (frappe 16.61 checks them only in `File.before_insert`, by which
+      time the file was in Drive with nothing linking it). They are asked after the key look-up,
+      so a retry of a saved file is answered even when its first try filled the last place.
+    - If the insert fails after the upload, the file is held in ERPNext under the same key and the
+      sweep links the Drive copy rather than sending the bytes again. Nothing is trashed on that
+      path: a File whose commit succeeded but whose answer was lost would otherwise point at a
+      trashed file.
   - **A file is never lost when Drive does not take it.** Drive not set up, Drive erroring, or the
     folder flagged missing: the file is kept as a private ERPNext attachment, marked with the
     folder it is waiting for in the new hidden field `File.custom_drive_pending_folder`, and the
@@ -49,10 +84,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     another File still uses them. It reads the File table rather than a queued job, so a deploy's
     Redis `FLUSHDB` loses nothing. The old mirror (`drive_sync.on_file_attached`) skips a held
     file, so it is not copied twice.
+  - **The sweep is never stuck.** In the first draft one project with a missing folder, or one
+    file Drive kept refusing, sat at the front of the oldest-first queue and was retried every 10
+    minutes; fifty of them would take the whole batch. Now a project whose folder is flagged
+    missing is left out of the sweep until it is relinked, and then everything held for it moves
+    on the next run. A file that fails waits longer each time: 10, 30, 60, 180, 360, 720 minutes,
+    then daily (new hidden fields `File.custom_drive_pending_attempts` and
+    `File.custom_drive_pending_retry_at`, cleared when it moves). The sweep reads the File row
+    without a lock, takes the key's named lock without waiting (another run has it: skip), checks
+    the row again under the *names* lock once the bytes are in Drive, and trashes its copy if the
+    File was deleted meanwhile. It uploads under the held file's key (or one made from the File's
+    name for a file an old tab sent), so a move a crash interrupted after its upload links that
+    upload next time instead of making a second copy. Bytes gone from disk stop the retries and
+    log a Failed Drive Sync Log row.
+  - **Held files move byte for byte.** The first draft read a held file with `File.get_content()`,
+    which decodes a text file (utf-8-sig, utf-8, windows-1250, windows-1252, dropping a BOM) and
+    then encoded it again as UTF-8, changing any CSV or text file not saved as UTF-8. The sweep now
+    reads the bytes off disk (`get_full_path()`, binary mode).
   - **Size.** The limit is the lower of Frappe's `max_file_size` (1000 MB on prod) and 300 MB,
     because the whole file passes through one web worker's memory on its way to Drive. A larger
     file, a long video say, goes straight into the project's Drive folder (*View › Open Drive
-    Folder*), and the hourly shadow sync links it within the hour. The dialog says so.
+    Folder*), and the hourly shadow sync links it within the hour. The dialog and the server say
+    so only when **Enable Attachment Sync** is on; with it off they say the file will not show on
+    the project by itself (`get_upload_context` now returns `shadow_sync`). An empty upload is
+    refused.
 - **Drive files preview in the form sidebar.** `global_enhancements/drive_attachment_preview.js`
   (global bundle, after `attachment_preview_nav.js`) draws any File whose address is a Drive or
   Google Docs link through Drive's own `/preview` iframe. frappe 16.61 chooses the preview by the
@@ -68,6 +123,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `create_project_subfolders` makes (the Drive Folder Template rows, else the built-in five), so
   the upload dialog offers exactly the folders the provisioner creates. No behavior change for
   provisioning.
+- **The Opportunity hand-off no longer overwrites a Project's Drive folder link.**
+  `crm_enhancements.api._provision_project_drive` wrote `custom_drive_folder_id` unconditionally
+  (`db_set`). With Add Project Files able to make a folder for a project that has none, an upload
+  could link one before the hand-off job got there, or while it renamed the Opportunity's folder,
+  and the job would swap the project to its own folder and strand the uploaded files. It now
+  re-reads the link first and returns the existing folder if there is one, and links its own
+  only while the field is still blank (`folder_link_guard.claim_folder_link`, a db-level UPDATE
+  after a commit). When it loses, it attaches no link File and logs a Skipped "Provision Folder"
+  row saying where the Opportunity's files are. The write no longer bumps the Project's
+  `modified`; a form opened before the link carries an empty value, which `folder_link_guard`
+  already keeps.
+- Fixtures: the Project tab *Contacts & Addresses* now follows `custom_project_files_note`, the
+  last field of the new section, instead of `custom_reminder_action`. Field order already put it
+  there; the anchor now agrees with it.
 
 ### Notes
 
@@ -84,15 +153,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deleting** a link File in ERPNext does not delete the Drive file (the service account cannot
   delete in the Shared Drive), and the next hourly walk re-adds it as a shadow. That is how shadows
   already behave. Remove a file in Drive.
-- **Deploy:** four Custom Fields (three on Project, one on File) and the Project field order, all
-  through fixtures on migrate. No patch: the File field has no default, and nothing reads it as
-  anything but "set or not". The new 10-minute job returns at once when nothing is held.
-- **Tests:** `tests/test_project_files_upload.py` (38, bench-free, own CI step) holds the server.
-  `scripts/test_project_files_upload.mjs` (29 checks) runs the real form script in a vm over a stub
+- **Upstream limit (frappe 16.61, not fixable here).** `handler.upload_file` writes every upload,
+  chunked or not, through one temporary file per file name, shared by the whole site
+  (`.temp-<file name>` in the private files folder, written, read back and deleted). Two people
+  sending files of the same name at the same moment can mix their bytes or fail one upload. The
+  dialog's renaming of `image.jpg` makes it unlikely, and Retry is safe.
+- **Deploy:** seven Custom Fields (three on Project, four on File) and the Project field order, all
+  through fixtures on migrate. No patch: the File fields have no defaults, and every reader treats
+  an empty value as "nothing waiting" or "no key". The new 10-minute job returns at once when
+  nothing is held.
+- **Tests:** `tests/test_project_files_upload.py` (74, bench-free, own CI step) holds the server,
+  including the review's four: lock scope (event order of named locks, commits, uploads and
+  inserts; no row lock), the blocked queue, idempotent retry, and byte-exact moves of a text file
+  with a BOM and Windows-1252 bytes. `tests/test_project_creation_progress.py` gains three for the
+  hand-off's folder link and `tests/test_drive_folder_link_guard.py` three for `claim_folder_link`.
+  `scripts/test_project_files_upload.mjs` (32 checks) runs the real form script in a vm over a stub
   of frappe 16.61, and `scripts/test_drive_attachment_preview.mjs` (9 checks) runs the preview
   wrapper over 16.61's own `get_preview_type`. Both node files run in one new CI step. Not tested
   without a bench: a real phone upload, the Drive iframe, chunked uploads above 25 MB through a
-  real web worker, and the fixtures placing the section on a live form.
+  real web worker, `GET_LOCK` and the snapshot behavior on a real MariaDB, Drive's
+  `appProperties` search, and the fixtures placing the section on a live form.
 
 ## [1.883.0] - 2026-12-08
 
