@@ -490,12 +490,16 @@ const row_value = (row) => $(row).children("span").els.slice(1).map((e) => e.tex
 		check(!SOURCE.includes("opportunity-high-value") && !SOURCE.includes("HIGH_VALUE"), "the file has no trace of the navy fill");
 		const map_of = (name) => {
 			const m = SOURCE.match(new RegExp("const " + name + " = \{([^}]*)\}"));
-			return m ? Object.fromEntries([...m[1].matchAll(/(\w+):\s*"([^"]*)"/g)].map((x) => [x[1], x[2]])) : {};
+			// comments dropped first, so a quotation in one is never read as an entry
+			const body = m ? m[1].replace(/\/\/.*$/gm, "") : "";
+			return Object.fromEntries([...body.matchAll(/(\w+):\s*"([^"]*)"/g)].map((x) => [x[1], x[2]]));
 		};
 		const colors = map_of("COLOR_MAP");
 		const letters = map_of("LETTER_MAP");
 		check(Object.keys(colors).length === 4 && same(Object.keys(colors).sort(), Object.keys(letters).sort()), "every colored stream has a letter, and every letter a color");
 		check(new Set(Object.values(letters)).size === Object.keys(letters).length && Object.values(letters).every((l) => l.length === 1), "the letters are single characters and distinct");
+		check(Object.values(colors).every((hex) => /^#[0-9A-Fa-f]{6}$/.test(hex)), "every stream color is six-digit hex, so the contrast check reads it as written");
+		check(colors.Design === "#B14AC3", "Design is the darker violet (v1.881.0): white on #B34FC5 read 4.34:1");
 
 		// 4. dots
 		const dots = c1.find(".value-stream-dot").els;
@@ -571,9 +575,9 @@ const row_value = (row) => $(row).children("span").els.slice(1).map((e) => e.tex
 				const fill = d.css_["background-color"];
 				const ink = d.css_.color;
 				const other = ink === "#FFFFFF" ? "#1C2126" : "#FFFFFF";
-				return contrast(fill, ink) >= contrast(fill, other) && contrast(fill, ink) >= 4;
+				return contrast(fill, ink) >= contrast(fill, other) && contrast(fill, ink) >= 4.5;
 			}),
-			"each letter's ink is the better of the two on its dot, and at least 4:1"
+			"each letter's ink is the better of the two on its dot, and at least 4.5:1 (WCAG AA: a 10px letter is not large text)"
 		);
 
 		const stopped = { prevented: 0, stopped: 0 };

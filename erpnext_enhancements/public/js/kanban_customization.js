@@ -161,7 +161,10 @@
     const BOARD = "Opportunity";
     const COLOR_MAP = {
         Build: "#00609C",
-        Design: "#B34FC5",
+        // #B14AC3 since v1.881.0 (was #B34FC5): white on the old fill read 4.34:1, under WCAG AA's
+        // 4.5:1 for a 10px letter. This is the nearest darker shade with the same hue and saturation
+        // that clears it (4.53:1). The operations manager: "Darken it".
+        Design: "#B14AC3",
         Service: "#00A0DF",
         Events: "#65CBC9",
     };
@@ -533,9 +536,13 @@
         $dots.attr("title", title);
     }
 
-    // WCAG relative luminance of a "#RRGGBB" color.
+    // WCAG relative luminance of a "#RRGGBB" or "#RGB" color (NaN for anything else, which
+    // dot_ink answers with white).
     function luminance(hex) {
-        const rgb = [1, 3, 5].map((i) => parseInt(String(hex).slice(i, i + 2), 16) / 255);
+        let digits = String(hex || "").trim().replace(/^#/, "");
+        if (/^[0-9a-f]{3}$/i.test(digits)) digits = digits.replace(/./g, "$&$&");
+        if (!/^[0-9a-f]{6}$/i.test(digits)) return NaN;
+        const rgb = [0, 2, 4].map((i) => parseInt(digits.slice(i, i + 2), 16) / 255);
         const [r, g, b] = rgb.map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     }

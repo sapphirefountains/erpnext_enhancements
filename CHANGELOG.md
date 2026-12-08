@@ -19,15 +19,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same row (`desk_enhancements.bundle.css`). The tooltip naming every stream stays.
 - **The letter's color is worked out from the dot's fill, not picked by hand.** It is white or
   near-black (`#1C2126`), whichever has the higher WCAG contrast on that fill (`dot_ink`). That
-  gives white on Build (6.7:1) and Design (4.3:1), and near-black on Service (5.5:1) and Events
+  gives white on Build (6.7:1) and Design (4.5:1), and near-black on Service (5.5:1) and Events
   (8.5:1), where white would read at 3.0:1 and 1.9:1. A color changed or added later picks its
-  own ink.
-- **Tests.** `scripts/test_kanban_customization.js` (already a CI step) checks each dot's
-  letter, the ink on all four streams, that each ink is the better of the two and at least 4:1,
-  and that every stream in `COLOR_MAP` has a distinct one-character letter. Four mutants were
-  all caught: no ink, a duplicate letter, no letter, and inverted ink.
+  own ink. `luminance` reads `#RRGGBB` and `#RGB`; anything else gets a white letter.
+- **The Design dot is a little darker: `#B14AC3`, was `#B34FC5`.** White on the old fill read
+  4.34:1, under WCAG AA's 4.5:1 for a 10px letter, which is not large text, and near-black was
+  worse (3.7:1). The operations manager: "Darken it". `#B14AC3` is the nearest darker shade with
+  the same hue and saturation that clears 4.5:1 (4.53:1). The old hex was used nowhere else in
+  the repository. Other views draw Design in palettes of their own and are unchanged: the brand
+  violet `#b14fc5`, the Design gradient's opening stop (`sf_tokens.bundle.css`, `print_style.py`,
+  `project_brief.js`); `#7c4dbd` on the Projects dashboard Gantt; `#9333ea` in the planner's Big
+  Picture.
+- **Tests.** `scripts/test_kanban_customization.js` (already a CI step) checks:
+  - each dot's letter;
+  - the ink on all four streams, that each ink is the better of the two, and that it is at least
+    4.5:1;
+  - that every stream in `COLOR_MAP` has a distinct one-character letter and a six-digit hex
+    color;
+  - that Design is the darker violet.
+
+  The harness's reading of the two maps skips comments, so a quotation in a comment is never
+  taken for an entry. Six mutants were all caught: no ink, a duplicate letter, no letter,
+  inverted ink, the old Design color, and a three-digit color.
 - **Not checked in a browser.** The harness runs the real file against a stand-in DOM. How the
-  16px dots sit in the card's meta row on the live board was not looked at.
+  16px dots sit in the card's meta row on the live board, and how the darker Design dot looks
+  there, have not been seen.
 
 ## [1.880.2] - 2026-12-07
 
