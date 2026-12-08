@@ -840,6 +840,38 @@ class TestLocate(unittest.TestCase):
 		self.assertEqual(got["T-ADDR"], {"point": OGDEN, "address": "1 Main, Ogden"})
 		self.assertEqual(got["SMR-1"], {"point": NEAR_HIGHLANDS, "address": "Highlands Blvd"})
 
+	def _visit_address(self, project_row):
+		"""The address line under a visit to PRJ-1, located from its project's site."""
+		frappe.tables["Project"] = [dict({"name": "PRJ-1"}, **project_row)]
+		frappe.tables["Address"] += [
+			{"name": "SITE-1", "address_line1": "12 Example Way", "city": "Springfield"},
+			{"name": "BILL-1", "address_line1": "400 Ledger Ave", "city": "Capital City"},
+			{"name": "EMPTY-1"},
+		]
+		self.bulk_calls = []
+		with mock.patch.object(sites, "site_coordinates_bulk", self._bulk):
+			got = routing.locate([{"kind": "visit", "ref": "SMR-1", "project": "PRJ-1"}], detail=True)
+		return got["SMR-1"]["address"]
+
+	def test_a_project_made_from_an_opportunity_shows_its_primary_address(self):
+		# v1.883.0: such a Project holds only ERPNext's Primary Address; the line was blank.
+		self.assertEqual(self._visit_address({"primary_address": "SITE-1"}), "12 Example Way, Springfield")
+
+	def test_the_project_site_reads_typed_then_primary_then_customer_or_lead(self):
+		both = {"primary_address": "SITE-1", "custom_customer__lead_address": "BILL-1"}
+		self.assertEqual(self._visit_address(dict(both, custom_project_address="Typed Rd")), "Typed Rd")
+		self.assertEqual(self._visit_address(both), "12 Example Way, Springfield")
+		self.assertEqual(
+			self._visit_address({"primary_address": "EMPTY-1", "custom_customer__lead_address": "BILL-1"}),
+			"400 Ledger Ave, Capital City",
+		)
+		self.assertIsNone(self._visit_address({}))
+
+	def test_the_project_site_costs_two_queries_however_many_projects(self):
+		self._visit_address({"primary_address": "SITE-1"})
+		self.assertEqual([q[0] for q in frappe.queries], ["Project", "Address"])
+		self.assertIn("primary_address", frappe.queries[0][2])
+
 
 class TestGeocodeAddress(unittest.TestCase):
 	def setUp(self):
