@@ -199,6 +199,21 @@ deal's site into `primary_address`): on production on 2026-12-08, 0 of the 52 ma
 2026-06-01 had a site point. The first daily backfill after the deploy picks up the active ones
 (15 that day) within its 200-a-run bound; inactive ones geocode on their next save.
 
+**An edited Address, and an address Google cannot place (v1.886.0).** The save hook keys a linked
+site on the Address's *name*, so putting a wrong street right on the Address record itself never
+reached the Project, which kept the point of the old text and went on judging clock-ins at the
+real site against it. Address `on_update` (`on_address_update`) now queues
+`geocode_project(force=True)` for each active Project that links the Address by either link,
+unless a typed address or a `Manual` point decides that Project's site, and only when the text
+the geocoder would send changed (at most 50 per save). The daily backfill re-drives it with a
+second pass, after the Projects with no point: every `Geocoded` point whose site text no longer
+matches `custom_site_geocoded_from`. And a `ZERO_RESULTS` (or a result with no usable point) is
+recorded: the text goes into `custom_site_geocoded_from` with a blank source, and the point,
+which answered the old text, is cleared. The text is not sent again until it changes, where it
+used to cost a Google call and an Error Log on every save. A refused key or a timeout is not
+recorded, so it is retried and a key fixed in the console takes effect. A site Google cannot
+place needs a `Manual` point.
+
 ## Tracking health (v1.480.0)
 
 `tracking_health.py` is pure Python — no `frappe` — so `tests/test_workforce_tracking_health.py`
