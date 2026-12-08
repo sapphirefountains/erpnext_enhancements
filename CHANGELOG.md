@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.881.0] - 2026-12-08
+
+### Changed
+
+- **The Opportunity Kanban's value-stream dots now carry a letter.** The operations manager
+  asked for it (2026-12-08): the four colors alone made it hard to tell Events, Design, Build
+  and Service apart at a glance. Each dot now holds its stream's initial: **B** Build, **D**
+  Design, **S** Service, **E** Events (`LETTER_MAP` in `public/js/kanban_customization.js`).
+  The dot grew from 8px to 16px to fit the letter, about the height of the assignee avatars on
+  the same row (`desk_enhancements.bundle.css`). The tooltip naming every stream stays.
+- **The letter's color is worked out from the dot's fill, not picked by hand.** It is white or
+  near-black (`#1C2126`), whichever has the higher WCAG contrast on that fill (`dot_ink`). That
+  gives white on Build (6.7:1) and Design (4.3:1), and near-black on Service (5.5:1) and Events
+  (8.5:1), where white would read at 3.0:1 and 1.9:1. A color changed or added later picks its
+  own ink.
+- **Tests.** `scripts/test_kanban_customization.js` (already a CI step) checks each dot's
+  letter, the ink on all four streams, that each ink is the better of the two and at least 4:1,
+  and that every stream in `COLOR_MAP` has a distinct one-character letter. Four mutants were
+  all caught: no ink, a duplicate letter, no letter, and inverted ink.
+- **Not checked in a browser.** The harness runs the real file against a stand-in DOM. How the
+  16px dots sit in the card's meta row on the live board was not looked at.
+
 ## [1.880.2] - 2026-12-07
 
 ### Fixed

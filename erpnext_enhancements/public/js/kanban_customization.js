@@ -1,6 +1,7 @@
 /*
  * Opportunity Kanban Customization (frappe 16.53's classic Kanban engine)
- * - Value stream indicator dots in the card footer from the 'custom_value_stream' child table
+ * - Value stream indicator dots in the card footer from the 'custom_value_stream' child table,
+ *   each with the stream's initial in it: B Build, D Design, S Service, E Events (v1.881.0)
  * - The customer's name on a card is a link to the Customer (or Lead) form (v1.779.0)
  * - One contact row: the Full Name with the contact's mobile number after it (v1.794.0)
  * - No tag pills, no comment count, no like heart on a card (v1.794.0)
@@ -62,7 +63,9 @@
  * the rows are then kept on `card.doc` (the data row), so a redraw of the same row asks nothing.
  * A failed fetch draws the card without dots. Every dot (and their container) carries all the
  * stream names as a tooltip, since from v1.794.0 the dots are the only mark of a deal's streams
- * on the card.
+ * on the card. Since v1.881.0 each dot also holds its stream's letter (LETTER_MAP), so the
+ * streams read apart without hovering; the letter is white or near-black, whichever has the
+ * higher WCAG contrast on that dot's color (`dot_ink`).
  *
  * THE CUSTOMER LINK. The operations manager, 2026-11-03, from the route audit: the Opportunity Kanban to the
  * Customer list 47 times in 90 days and back 42, eleven of them within a minute — people looking
@@ -162,6 +165,20 @@
         Service: "#00A0DF",
         Events: "#65CBC9",
     };
+    // The letter inside each dot (v1.881.0, the operations manager 2026-12-08: "easy to tell
+    // which is Events, Design, Build, Service"). The stream's initial; the four must stay
+    // distinct, and a stream added to COLOR_MAP needs a letter here too (the harness checks both).
+    const LETTER_MAP = {
+        Build: "B",
+        Design: "D",
+        Service: "S",
+        Events: "E",
+    };
+    // The letter's color: white or near-black, whichever reads better on the dot (WCAG
+    // contrast). White on Build and Design; dark on Service and Events, where white would be
+    // under 3:1. Worked out from the fill, so a new color picks its own ink.
+    const DOT_INK_LIGHT = "#FFFFFF";
+    const DOT_INK_DARK = "#1C2126";
     const PARTY_DOCTYPES = ["Customer", "Lead"];
     // The contact row: the Full Name (a Link to Contact) and the mobile fetched from it.
     const CONTACT_FIELD = "primary_contact";
@@ -505,9 +522,33 @@
         // is unreachable (review of #1420).
         const title = streams.length ? translate("Value streams: {0}", [streams.map((row) => row.value_stream).join(", ")]) : "";
         streams.forEach((row) => {
-            $('<div class="value-stream-dot"></div>').css("background-color", COLOR_MAP[row.value_stream]).attr("title", title).appendTo($dots);
+            const color = COLOR_MAP[row.value_stream];
+            $('<div class="value-stream-dot"></div>')
+                .css("background-color", color)
+                .css("color", dot_ink(color))
+                .text(LETTER_MAP[row.value_stream] || "")
+                .attr("title", title)
+                .appendTo($dots);
         });
         $dots.attr("title", title);
+    }
+
+    // WCAG relative luminance of a "#RRGGBB" color.
+    function luminance(hex) {
+        const rgb = [1, 3, 5].map((i) => parseInt(String(hex).slice(i, i + 2), 16) / 255);
+        const [r, g, b] = rgb.map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    // The ink with the higher contrast against the fill.
+    function dot_ink(fill) {
+        const bg = luminance(fill);
+        if (!Number.isFinite(bg)) return DOT_INK_LIGHT;
+        const contrast = (ink) => {
+            const fg = luminance(ink);
+            return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+        };
+        return contrast(DOT_INK_LIGHT) >= contrast(DOT_INK_DARK) ? DOT_INK_LIGHT : DOT_INK_DARK;
     }
 
     function field_label(fieldname, fallback) {
