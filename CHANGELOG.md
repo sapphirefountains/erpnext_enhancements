@@ -90,8 +90,9 @@ much information from the Project and Opportunity as it can reasonably fill in."
   let everyone who can read the Project, the crew included, read the sales emails, quotes and
   prices among them (437 on production). They stay on the Opportunity, which the Project links.
   Attachments were and are copied.
-- **Three fields have no home on Project:** the salesperson (`opportunity_owner`), Lead Source
-  and Date Closed Won. A Custom Field for any of them is the operations manager's call.
+- **Three fields stay on the Opportunity:** the salesperson (`opportunity_owner`), Lead Source
+  and Date Closed Won have no field on Project. The operations manager decided on 2026-12-08 not
+  to add Custom Fields for them; the Project links its Opportunity, where they are.
 - **Rows added in `before_insert` need their defaults set by hand.** frappe 16.61's `insert`
   runs `_set_defaults` *before* `before_insert`, so a child appended there is stored without its
   JSON defaults: a prefilled traveler's Per Diem Eligible (default 1) would save as 0.

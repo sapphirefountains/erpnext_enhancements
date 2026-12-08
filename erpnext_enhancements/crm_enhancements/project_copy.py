@@ -132,8 +132,9 @@ NO_HOME = "no home"
 #: * ``derived``: the Project gets it another way, ``detail`` says how;
 #: * ``timeline``: it becomes Comments on the Project's timeline (:mod:`.comment_copy`);
 #: * ``left out``: deliberately not copied, ``detail`` says why;
-#: * ``no home``: worth keeping, but Project has no field for it. Adding one is the
-#:   operations manager's call (asked in the v1.882.0 PR).
+#: * ``no home``: Project has no field for it, and gets none. The operations manager decided on
+#:   2026-12-08 (asked in the v1.882.0 PR) that these stay on the Opportunity, which the Project
+#:   links. Ask before adding a Project Custom Field for any of them.
 INVENTORY = {
 	# --- ERPNext's own fields (v16.61.0) ---
 	"naming_series": (LEFT_OUT, "The Opportunity's own numbering."),
