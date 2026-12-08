@@ -120,9 +120,11 @@ much information from the Project and Opportunity as it can reasonably fill in."
 
 ### Notes
 
-- **Copied deal notes are readable by everyone who can read the Project.** Some hold prices (85 of
-  1,108 notes, on 59 deals, contain "$" on 2026-12-08). Whether that is acceptable is held for the
-  operations manager; nothing here changes it.
+- **Copied deal notes are readable by everyone who can read the Project, on purpose.** Some hold
+  prices (85 of 1,108 notes, on 59 deals, contain "$" on 2026-12-08). The operations manager
+  accepted this on 2026-12-08: the notes and comments are copied as built, prices included. The
+  read check above still keeps someone who cannot open a deal from pulling its notes through a
+  Project.
 - **Emails are deliberately not copied or linked to the Project.** A Communication Link would
   let everyone who can read the Project, the crew included, read the sales emails, quotes and
   prices among them (437 on production). They stay on the Opportunity, which the Project links.
