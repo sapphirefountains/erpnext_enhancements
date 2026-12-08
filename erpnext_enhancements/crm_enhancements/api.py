@@ -500,10 +500,15 @@ def create_project_from_opportunity_background(opportunity_name, users, project_
 				# v1.882.0: the deal's comments and CRM notes, as a Project made here gets them.
 				# A back-linked Project was made by hand or linked by the reconciliation report, so
 				# it may have none, or some already: copied once, never twice, and never a reason
-				# to stop the link.
+				# to stop the link. A failure rolls back to its savepoint, so the link above is
+				# committed without a half-copied timeline, and leaves no message behind.
+				messages = len(getattr(frappe.local, "message_log", None) or [])
+				frappe.db.savepoint(comment_copy.SAVEPOINT)
 				try:
 					comment_copy.copy_opportunity_comments(opp, back_linked)
 				except Exception:
+					frappe.db.rollback(save_point=comment_copy.SAVEPOINT)
+					comment_copy.quiet_failure(messages)
 					frappe.log_error(
 						title="Opportunity comments not copied to the Project",
 						message=frappe.get_traceback(),

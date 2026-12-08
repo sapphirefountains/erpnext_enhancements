@@ -575,6 +575,14 @@ function tp_html_to_text(html) {
 	return new DOMParser().parseFromString(marked, "text/html").body.textContent.replace(/\n{3,}/g, "\n\n").trim();
 }
 
+// Who is going and who leads, as one string to compare (TripPlanner.untouched_prefill).
+function tp_crew_key(rows) {
+	return (rows || [])
+		.filter((x) => x.employee)
+		.map((x) => `${x.employee}:${x.is_trip_lead ? 1 : 0}`)
+		.join("|");
+}
+
 function tp_text_to_html(text) {
 	if (!text || !text.trim()) return "";
 	return text
@@ -3251,6 +3259,8 @@ class TripPlanner {
 			t.travel_for_doctype = $select.val();
 			t.travel_for_name = "";
 			mount();
+			// No job now: what the last one filled, untouched, goes back to blank.
+			this.prefill_from_job();
 		});
 		mount();
 
@@ -3385,14 +3395,22 @@ class TripPlanner {
 	// (travel_management/trip_prefill.py). Never over a value typed here, never on a saved trip or
 	// a copy, and an answer for a job no longer picked is dropped. The job-site stop is the
 	// server's: its before_insert adds it on the first save, to a trip with no stops.
+	// A new trip tied to a Project or an Opportunity, filled from the job: blanks only, never a value
+	// typed here. Picking another job replaces what the last one filled and nobody has touched since
+	// (untouched_prefill), and the save says which job's fill was shown here (trip.job_prefill, read
+	// by planner.apply_plan), so the server's before_insert leaves a blank made here blank.
 	prefill_from_job() {
 		const s = this.state;
 		const t = s && s.trip;
 		if (!t || s.name || this.unsaved_copy()) return;
 		const doctype = t.travel_for_doctype;
 		const name = t.travel_for_name;
-		if (!["Project", "Opportunity"].includes(doctype) || !name) return;
-		frappe
+		if (!["Project", "Opportunity"].includes(doctype) || !name) {
+			if (this.give_back_prefill()) this.render();
+			return;
+		}
+		const key = `${doctype}::${name}`;
+		return frappe
 			.call({
 				method: "erpnext_enhancements.travel_management.trip_prefill.get_trip_prefill",
 				type: "GET",
@@ -3400,25 +3418,86 @@ class TripPlanner {
 			})
 			.then((r) => {
 				const p = r && r.message;
-				if (!p || this.state !== s || s.name || t.travel_for_doctype !== doctype || t.travel_for_name !== name) {
+				if (this.state !== s || s.name || t.travel_for_doctype !== doctype || t.travel_for_name !== name) {
 					return;
 				}
-				if (!t.purpose && p.purpose) t.purpose = p.purpose;
-				if (!t.company && p.company) t.company = p.company;
-				if (!t.start_date && !t.end_date && p.start_date) {
-					this.move_trip_dates(p.start_date, p.end_date || p.start_date);
+				if (!p) {
+					if (this.give_back_prefill()) this.render();
+					return;
 				}
-				if (!this.crew().length) {
+				const mine = this.untouched_prefill();
+				const set = {};
+				["purpose", "company"].forEach((field) => {
+					const ours = mine.fields.includes(field);
+					if (!ours && t[field]) return;
+					if (p[field]) t[field] = set[field] = p[field];
+					else if (ours) t[field] = "";
+				});
+				if (mine.dates || (!t.start_date && !t.end_date)) {
+					if (p.start_date) {
+						this.move_trip_dates(p.start_date, p.end_date || p.start_date);
+						set.start_date = t.start_date;
+						set.end_date = t.end_date;
+					} else if (mine.dates) {
+						this.move_trip_dates("", "");
+					}
+				}
+				if (mine.crew || !this.crew().length) {
+					if (mine.crew) this.crew().map((x) => x.employee).forEach((employee) => this.remove_traveler(employee));
 					(p.travelers || []).forEach((row) =>
 						this.add_traveler({ name: row.employee, employee_name: row.employee_name })
 					);
+					if (this.crew().length) set.crew = tp_crew_key(this.crew());
 				}
-				if (!(s.description_text || "").trim() && p.trip_description) {
-					s.description_text = tp_html_to_text(p.trip_description);
-					s.description_changed = true;
+				if (mine.description || !(s.description_text || "").trim()) {
+					const text = p.trip_description ? tp_html_to_text(p.trip_description) : "";
+					if (text || mine.description) {
+						s.description_text = text;
+						s.description_changed = true;
+					}
+					if (text) set.description_text = text;
 				}
+				s.job_prefill_set = set;
+				t.job_prefill = key;
 				this.render();
 			});
+	}
+
+	// What the last answer filled on this new trip (state.job_prefill_set) that nobody has touched
+	// since. A value someone typed or changed is theirs. Without this a trip moved from one Project
+	// to another kept the first one's days and crew, and the server's job-site stop then went on the
+	// first one's day (v1.882.0 review).
+	untouched_prefill() {
+		const s = this.state;
+		const t = s.trip;
+		const last = s.job_prefill_set;
+		const out = { fields: [], dates: false, description: false, crew: false };
+		if (!last) return out;
+		["purpose", "company"].forEach((field) => {
+			if (last[field] && t[field] === last[field]) out.fields.push(field);
+		});
+		out.dates = !!last.start_date && t.start_date === last.start_date && t.end_date === last.end_date;
+		out.description = !!last.description_text && (s.description_text || "") === last.description_text;
+		out.crew = !!last.crew && tp_crew_key(this.crew()) === last.crew;
+		return out;
+	}
+
+	// No longer tied to a job: what the last one filled, untouched, goes back to blank. True when
+	// anything did, so the caller redraws.
+	give_back_prefill() {
+		const s = this.state;
+		const t = s.trip;
+		if (!s.job_prefill_set) return false;
+		const mine = this.untouched_prefill();
+		s.job_prefill_set = null;
+		delete t.job_prefill;
+		mine.fields.forEach((field) => {
+			t[field] = "";
+		});
+		if (mine.dates) this.move_trip_dates("", "");
+		if (mine.description) s.description_text = "";
+		if (mine.crew) this.crew().map((x) => x.employee).forEach((employee) => this.remove_traveler(employee));
+		return true;
 	}
 
 	// The trip step's First day. On a copy of a past trip not saved yet, the whole copy moves with

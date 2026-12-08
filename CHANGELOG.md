@@ -27,9 +27,10 @@ much information from the Project and Opportunity as it can reasonably fill in."
   `Comment.after_insert` calls `notify_mentions`, which would send everyone @mentioned in an old
   comment a fresh notification and email. The copy is named, given the original's author and
   time, written, and counted into the Project's `_comments` the way `Comment.on_update` would.
-  **Never twice:** a Project comment with the same author and the same time, to the
-  microsecond, is that copy and is skipped. A retry after a deploy flushed the queue therefore
-  copies nothing new. On production 76 user comments sit on 41 opportunities, and 1,108 CRM
+  **Never twice:** a Project comment with the same author, the same time to the microsecond and
+  the same words is that copy and is skipped. A retry after a deploy flushed the queue therefore
+  copies nothing new. A copy someone later edits on the Project no longer matches, so only a
+  re-run could copy its original again beside it. On production 76 user comments sit on 41 opportunities, and 1,108 CRM
   notes on 247 (2026-12-08).
 - **`project_copy.INVENTORY`: what becomes of every Opportunity field** (ERPNext's own at 16.61,
   this app's Custom Fields, and the six created in code). Each field is copied, derived, put on
@@ -60,8 +61,41 @@ much information from the Project and Opportunity as it can reasonably fill in."
   ask the new `get_trip_prefill` (GET, read permission on the job) when the job is picked. The
   controller's new `before_insert` fills the same blanks for every insert.
 
+### Security
+
+- **Nothing from a deal reaches someone who may not read it** (found in review). Projects User,
+  HR User, HR Manager and Website Manager can save a Project and cannot read an Opportunity, and
+  a Link field checks only that the record exists. So naming any deal on a Project would have
+  copied its comments and notes to them, and it already copied its files: the attachment sync
+  (`project_enhancements.sync_attachments_from_opportunity`, on every Project save) has had the
+  same gap since it was written. Both now copy only for Administrator (the creator's job, whose
+  endpoint requires write on the Opportunity) or someone with read on that Opportunity. A name
+  that is not an Opportunity copies no files either: the file query matches `attached_to_name` on
+  any DocType.
+- **The trip fill reads only what the person may.** `before_insert` fills nothing from a job the
+  person saving cannot read, and a Project's Opportunity is read only by someone who may read it
+  too, in the endpoint as well (`trip_prefill.may_read`).
+
 ### Fixed
 
+- **Changing the job on a new trip kept the old job's fill** (found in review). The form and
+  Plan a Trip took their own fill for something a person typed, so a trip moved from Project A to
+  Project B kept A's purpose, days, crew and notes, and the server's `before_insert` then added a
+  "Job site: B" stop on A's first day. Each screen now remembers what its last answer filled and
+  replaces whatever nobody has touched since; a value the new job lacks is taken back rather than
+  left over, and a trip no longer tied to a job gives the untouched fill back.
+  `scripts/test_trip_prefill_client.mjs` runs both real scripts through it.
+- **Saving refilled a blank the person had just emptied.** The screens fill as soon as the job is
+  picked, so a blank on save may be deliberate. Each save now names the job whose fill was shown
+  (`__job_prefill`: the form sends it on the document, the page as `trip.job_prefill`, which
+  `planner.apply_plan` passes on), and for that job `before_insert` adds only the job-site stop,
+  which neither screen adds. A key starting `__` is not a field: frappe 16.61's
+  `Document.update` keeps it on the document for the save, as it keeps the form's `__newname`.
+- **A failure the copy or the fill swallowed could leave half its writes, or an error on screen.**
+  The comment copy (on insert and in the creator's link branch), the trip fill and its Travel POI
+  each roll back to their own savepoint, and drop only the messages the failure queued (a
+  `frappe.throw` queues its message before it raises; `clear_last_message` would also drop one
+  that was there before), so the Project or trip saves whole and nobody is shown an error for it.
 - **CRM notes were silently dropped on every Project made from an Opportunity.** The creator
   wrote them into `custom_opportunity_notes` and `custom_opportunity_comments`. Those Project
   fields exist neither in this app's fixtures nor on production, so Frappe saved nothing. They
@@ -86,6 +120,9 @@ much information from the Project and Opportunity as it can reasonably fill in."
 
 ### Notes
 
+- **Copied deal notes are readable by everyone who can read the Project.** Some hold prices (85 of
+  1,108 notes, on 59 deals, contain "$" on 2026-12-08). Whether that is acceptable is held for the
+  operations manager; nothing here changes it.
 - **Emails are deliberately not copied or linked to the Project.** A Communication Link would
   let everyone who can read the Project, the crew included, read the sales emails, quotes and
   prices among them (437 on production). They stay on the Opportunity, which the Project links.

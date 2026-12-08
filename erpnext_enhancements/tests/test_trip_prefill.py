@@ -97,6 +97,9 @@ def _install_stubs():
 	frappe.log_error = lambda **kwargs: STATE["errors"].append(kwargs)
 	frappe.whitelist = lambda **kwargs: (lambda fn: fn)
 
+	frappe.session = types.SimpleNamespace(user="Administrator")
+	frappe.local = types.SimpleNamespace(message_log=[])
+
 	def has_permission(doctype, ptype="read", doc=None, throw=False, **kwargs):
 		STATE["perm_checks"].append((doctype, ptype, doc))
 		allowed = (doctype, doc) not in STATE.get("denied", set())
@@ -125,11 +128,22 @@ def _install_stubs():
 			raise RuntimeError("Table 'tabTask Crew Member' doesn't exist")
 		return [_Dict(employee=e) for e in STATE["task_crew"]]
 
-	frappe.db = types.SimpleNamespace(get_value=get_value, sql=sql)
+	def rollback(save_point=None):
+		# Only a rollback to a savepoint is expected: before_insert must never undo the request.
+		assert save_point, "a whole-transaction rollback would take the trip's request with it"
+		STATE["rolled_back_to"].append(save_point)
+
+	frappe.db = types.SimpleNamespace(
+		get_value=get_value,
+		sql=sql,
+		savepoint=lambda save_point: STATE["savepoints"].append(save_point),
+		rollback=rollback,
+	)
 
 	class FakePOI(_Dict):
 		def insert(self):
 			if STATE.get("poi_refused"):
+				sys.modules["frappe"].local.message_log.append({"message": "No permission for Travel POI"})
 				raise StubPermissionError("Travel POI")
 			self.name = f"POI-{len(STATE['pois']) + 1}"
 			STATE["pois"][self.poi_name] = self.name
@@ -210,6 +224,8 @@ def _reset(**overrides):
 	STATE.update(
 		errors=[],
 		perm_checks=[],
+		savepoints=[],
+		rolled_back_to=[],
 		new_docs=[],
 		sql=[],
 		pois={},
@@ -257,6 +273,13 @@ def _reset(**overrides):
 		},
 	)
 	STATE.update(overrides)
+	frappe = sys.modules["frappe"]
+	frappe.session.user = "Administrator"
+	frappe.local.message_log = []
+
+
+def _as(user):
+	sys.modules["frappe"].session.user = user
 
 
 class TestChooseDates(unittest.TestCase):
@@ -459,6 +482,38 @@ class TestJobFacts(unittest.TestCase):
 	def test_a_missing_job_is_none(self):
 		self.assertIsNone(prefill.job_facts("Project", "PRJ-GONE"))
 
+	def test_the_deal_is_read_only_by_someone_who_may_read_it(self):
+		# The v1.882.0 review: a Projects User reads the Project and not the deal behind it.
+		_as("pat.example@example.com")
+		STATE["denied"] = {("Opportunity", "CRM-OPP-1")}
+		facts = prefill.job_facts("Project", "PRJ-1")
+		self.assertIn(("Opportunity", "read", "CRM-OPP-1"), STATE["perm_checks"])
+		self.assertIsNone(facts["custom_setup_date_time"], "the deal's setup time stays behind")
+		self.assertIsNone(facts["custom_notes_for_scheduling"])
+		# The Project's own facts still come through.
+		self.assertEqual(facts["custom_event_date_time"], "2027-03-10 18:00:00")
+		self.assertEqual(facts["site_text"], "500 Harbor Way, Las Vegas, NV 89101")
+
+	def test_someone_who_may_read_the_deal_gets_its_facts(self):
+		_as("pat.example@example.com")
+		facts = prefill.job_facts("Project", "PRJ-1")
+		self.assertIn(("Opportunity", "read", "CRM-OPP-1"), STATE["perm_checks"])
+		self.assertEqual(facts["custom_setup_date_time"], "2027-03-09 08:00:00")
+
+	def test_a_deal_that_cannot_be_judged_is_not_read(self):
+		_as("pat.example@example.com")
+		real = sys.modules["frappe"].has_permission
+
+		def raising(*args, **kwargs):
+			raise LookupError("Opportunity CRM-OPP-1 not found")
+
+		sys.modules["frappe"].has_permission = raising
+		try:
+			facts = prefill.job_facts("Project", "PRJ-1")
+		finally:
+			sys.modules["frappe"].has_permission = real
+		self.assertIsNone(facts["custom_setup_date_time"])
+
 
 class TestCrewFor(unittest.TestCase):
 	def setUp(self):
@@ -534,10 +589,47 @@ class TestApplyToDoc(unittest.TestCase):
 
 	def test_a_poi_it_may_not_make_leaves_the_stop_without_a_place(self):
 		STATE["poi_refused"] = True
+		sys.modules["frappe"].local.message_log = [{"message": "earlier, not ours"}]
 		doc = FakeTrip(travel_for_doctype="Project", travel_for_name="PRJ-1")
 		prefill.apply_to_doc(doc)
 		self.assertNotIn("location", doc.itinerary[0])
 		self.assertEqual(STATE["errors"], [])
+		# The refusal is rolled back to its own savepoint and its message dropped.
+		self.assertEqual(STATE["rolled_back_to"], ["trip_prefill_poi"])
+		self.assertEqual(sys.modules["frappe"].local.message_log, [{"message": "earlier, not ours"}])
+
+	def test_a_job_the_person_cannot_read_fills_nothing(self):
+		_as("pat.example@example.com")
+		STATE["denied"] = {("Project", "PRJ-1")}
+		doc = FakeTrip(travel_for_doctype="Project", travel_for_name="PRJ-1")
+		prefill.apply_to_doc(doc)
+		self.assertNotIn("purpose", doc)
+		self.assertNotIn("itinerary", doc)
+		self.assertIn(("Project", "read", "PRJ-1"), STATE["perm_checks"])
+
+	def test_a_job_the_screen_already_filled_from_gets_only_its_stop(self):
+		# The person emptied the notes the form filled in; saving must not put them back.
+		doc = FakeTrip(
+			travel_for_doctype="Project",
+			travel_for_name="PRJ-1",
+			start_date="2027-03-10",
+			end_date="2027-03-10",
+			__job_prefill="Project::PRJ-1",
+		)
+		prefill.apply_to_doc(doc)
+		self.assertNotIn("purpose", doc)
+		self.assertNotIn("trip_description", doc)
+		self.assertNotIn("travelers", doc)
+		self.assertEqual(len(doc.itinerary), 1, "neither screen adds the job-site stop")
+
+	def test_a_marker_for_another_job_fills_as_usual(self):
+		doc = FakeTrip(travel_for_doctype="Project", travel_for_name="PRJ-1", __job_prefill="Project::PRJ-0")
+		prefill.apply_to_doc(doc)
+		self.assertEqual(doc.purpose, "Harbor Fountain")
+
+	def test_the_marker_is_the_screens_key(self):
+		self.assertEqual(prefill.PREFILL_OFFERED, "__job_prefill")
+		self.assertEqual(prefill.offer_key("Project", "PRJ-1"), "Project::PRJ-1")
 
 	def test_a_travel_for_already_set_is_kept(self):
 		doc = FakeTrip(project="PRJ-1", travel_for_doctype="Customer", travel_for_name="CUST-1")
@@ -563,10 +655,13 @@ class TestApplyToDoc(unittest.TestCase):
 
 	def test_a_failure_is_logged_and_never_raised(self):
 		STATE["records"] = None  # every read now raises
+		sys.modules["frappe"].local.message_log = [{"message": "earlier, not ours"}]
 		doc = FakeTrip(travel_for_doctype="Project", travel_for_name="PRJ-1")
 		prefill.apply_to_doc(doc)
 		self.assertEqual(len(STATE["errors"]), 1)
 		self.assertEqual(STATE["errors"][0]["title"], "Travel Trip not filled in from its job")
+		self.assertEqual(STATE["rolled_back_to"], ["trip_prefill"])
+		self.assertEqual(sys.modules["frappe"].local.message_log, [{"message": "earlier, not ours"}])
 
 
 class TestTheEndpoint(unittest.TestCase):
@@ -585,6 +680,16 @@ class TestTheEndpoint(unittest.TestCase):
 		STATE["denied"] = {("Project", "PRJ-1")}
 		with self.assertRaises(StubPermissionError):
 			prefill.get_trip_prefill("Project", "PRJ-1")
+
+	def test_a_project_reader_who_cannot_read_the_deal_gets_the_project_only(self):
+		_as("pat.example@example.com")
+		STATE["denied"] = {("Opportunity", "CRM-OPP-1")}
+		result = prefill.get_trip_prefill("Project", "PRJ-1")
+		self.assertEqual(
+			STATE["perm_checks"][:2], [("Project", "read", "PRJ-1"), ("Opportunity", "read", "CRM-OPP-1")]
+		)
+		self.assertNotIn("Gate code", result["trip_description"] or "")
+		self.assertNotIn("Setup", result["trip_description"] or "")
 
 	def test_any_other_travel_for_is_none(self):
 		self.assertIsNone(prefill.get_trip_prefill("Lead", "CRM-LEAD-1"))

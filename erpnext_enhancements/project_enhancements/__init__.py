@@ -950,10 +950,25 @@ def sync_attachments_from_opportunity(doc, method):
 	once (``attachment_copies.files_to_copy``, v1.749.1), so running on every save
 	just picks up late additions. The creation job asks the same rule a moment
 	after this runs inside its ``project.insert``.
+
+	Copies nothing for someone who cannot read the Opportunity (v1.882.0 review). Projects User,
+	HR User, HR Manager and Website Manager can save a Project and cannot read a deal, and the
+	Link field only checks that the deal exists, so without this, naming any Opportunity on a
+	Project would hand its files to them. The creator's job runs as Administrator, and its
+	endpoint already requires write on the Opportunity. A name that is not an Opportunity at all
+	is refused too: the file query below matches ``attached_to_name`` on any DocType.
 	"""
 	source_opportunity = doc.get("custom_opportunity") or doc.get("custom_sales_opportunity")
 	if not source_opportunity:
 		return
+	if frappe.session.user != "Administrator":
+		try:
+			permitted = frappe.has_permission("Opportunity", "read", doc=source_opportunity)
+		except Exception:
+			# frappe loads the document to judge it, and raises when there is none.
+			permitted = False
+		if not permitted:
+			return
 
 	# 1. Get the files ALREADY on this Project (prevent duplicates)
 	existing_files = frappe.get_all(

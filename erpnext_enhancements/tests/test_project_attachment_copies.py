@@ -176,6 +176,15 @@ def _install_frappe_stub():
 	frappe.whitelist = (
 		lambda *args, **kwargs: (lambda fn: fn) if not (args and callable(args[0])) else args[0]
 	)
+	frappe.session = types.SimpleNamespace(user="Administrator")
+
+	def has_permission(doctype=None, ptype="read", doc=None, user=None, throw=False, **kwargs):
+		STATE.setdefault("perm_checks", []).append((doctype, ptype, doc, frappe.session.user))
+		if doc in STATE.get("missing_docs", ()):
+			raise LookupError(f"{doctype} {doc} not found")  # frappe raises DoesNotExistError
+		return frappe.session.user not in STATE.get("cannot_read", ())
+
+	frappe.has_permission = has_permission
 	frappe.utils = types.ModuleType("frappe.utils")
 	frappe.utils.nowdate = lambda: "2026-10-27"
 	sys.modules["frappe"] = frappe
@@ -334,6 +343,38 @@ class TestTheHook(unittest.TestCase):
 		held = [f for f in STATE["files"] if f.attached_to_doctype == "Project"]
 		sources = [f for f in STATE["files"] if f.attached_to_doctype == "Opportunity"]
 		self.assertEqual(rules.files_to_copy(held, sources), [])
+
+	def test_someone_who_cannot_read_the_opportunity_gets_none_of_its_files(self):
+		# v1.882.0 review: a Projects User can save a Project naming any deal.
+		frappe = sys.modules["frappe"]
+		frappe.session.user = "pat.example@example.com"
+		STATE["cannot_read"] = {"pat.example@example.com"}
+		try:
+			hook_package.sync_attachments_from_opportunity(self.project, "on_update")
+		finally:
+			frappe.session.user = "Administrator"
+		self.assertEqual(_project_rows("PRJ-0001"), [])
+		self.assertEqual(STATE["perm_checks"], [("Opportunity", "read", "CRM-OPP-1", "pat.example@example.com")])
+
+	def test_someone_who_can_read_the_opportunity_gets_its_files(self):
+		frappe = sys.modules["frappe"]
+		frappe.session.user = "pat.example@example.com"
+		try:
+			hook_package.sync_attachments_from_opportunity(self.project, "on_update")
+		finally:
+			frappe.session.user = "Administrator"
+		self.assertEqual(len(_project_rows("PRJ-0001")), 2)
+
+	def test_a_name_that_is_no_opportunity_copies_nothing(self):
+		# The file query matches attached_to_name on any DocType, so a missing deal is refused.
+		frappe = sys.modules["frappe"]
+		frappe.session.user = "pat.example@example.com"
+		STATE["missing_docs"] = {"CRM-OPP-1"}
+		try:
+			hook_package.sync_attachments_from_opportunity(self.project, "on_update")
+		finally:
+			frappe.session.user = "Administrator"
+		self.assertEqual(_project_rows("PRJ-0001"), [])
 
 	def test_the_opportunitys_own_rows_are_untouched(self):
 		hook_package.sync_attachments_from_opportunity(self.project, "on_update")

@@ -185,6 +185,8 @@ def _install_frappe_stub():
 			if (filters or {}).get("attached_to_doctype") == "Project":
 				return [_Dict(row) for row in STATE.get("project_files", [])]
 			return [_Dict(row) for row in STATE.get("opportunity_files", [SITE_PLAN])]
+		if doctype == "Comment" and STATE.get("fail_at") == "comments":
+			raise RuntimeError("the comment table is unhappy")
 		return []
 
 	def enqueue(method, **kwargs):
@@ -240,7 +242,16 @@ def _install_frappe_stub():
 	db.get_value = get_value
 	db.has_column = has_column
 	db.commit = lambda: _event("commit")
-	db.rollback = lambda: _event("rollback")
+	db.savepoint = lambda save_point: _event("savepoint", save_point)
+
+	def rollback(save_point=None):
+		# A whole-transaction rollback and a rollback to a savepoint are different facts.
+		if save_point:
+			_event("rollback_to", save_point)
+		else:
+			_event("rollback")
+
+	db.rollback = rollback
 
 	cache_store = {}
 
@@ -276,6 +287,7 @@ def _install_frappe_stub():
 	frappe.has_permission = has_permission
 	frappe.db = db
 	frappe.cache = cache
+	frappe.local = types.SimpleNamespace(message_log=[])
 
 	utils = types.ModuleType("frappe.utils")
 	utils.escape_html = lambda s: str(s)
@@ -372,6 +384,7 @@ def _reset(**overrides):
 	STATE.update(overrides)
 	sys.modules["frappe"].cache.store.clear()
 	sys.modules["frappe"].session.user = REQUESTER
+	sys.modules["frappe"].local.message_log = []
 
 
 def _run_job(users=(INBOX,)):
@@ -518,6 +531,25 @@ class TestTheJob(unittest.TestCase):
 		)
 		self.assertEqual(STATE["sent"], [], "no New Project Created email: nothing is new")
 		self.assertTrue(status["drive_success"], "it already has its folder")
+
+	def test_a_linked_projects_comment_copy_failure_rolls_back_to_its_savepoint(self):
+		# v1.882.0 review: the copy's failure is swallowed, so what it wrote before failing must not
+		# ride along on the link's commit, and its message must not reach the person.
+		STATE["back_projects"] = {"PRJ-0003": {"status": "Open", "creation": "2099-01-02"}}
+		STATE["fail_at"] = "comments"
+		sys.modules["frappe"].local.message_log = [{"message": "earlier"}]
+		_run_job()
+		events = STATE["events"]
+		self.assertIn(("savepoint", "opportunity_comment_copy"), events)
+		self.assertIn(("rollback_to", "opportunity_comment_copy"), events)
+		self.assertNotIn(("rollback",), events, "the link itself is kept")
+		self.assertLess(
+			events.index(("rollback_to", "opportunity_comment_copy")), events.index(("commit",))
+		)
+		self.assertIn("Opportunity comments not copied to the Project", [t for t, _k in STATE["errors"]])
+		self.assertEqual(sys.modules["frappe"].local.message_log, [{"message": "earlier"}])
+		status, _user = _statuses()[0]
+		self.assertEqual((status["status"], status["adopted"]), ("exists", True))
 
 	def test_a_linked_project_gets_the_team_sms_and_its_drive_folder(self):
 		STATE["back_projects"] = {

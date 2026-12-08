@@ -12,7 +12,11 @@ expensive first:
   "Administrator, just now" and re-send every old @mention, so the copy is written with
   ``db_insert`` after the original's owner and creation are set.
 * **Only what a person wrote.** Frappe's own Attachment / Assigned / Info rows stay behind.
-* **A Project is never refused over its comments.** The hook logs and returns.
+* **A Project is never refused over its comments.** The hook rolls back to its savepoint, drops
+  any message the failure queued, logs and returns.
+* **Only for someone who may read the deal** (the v1.882.0 review). Projects User, HR User, HR
+  Manager and Website Manager can make a Project but not read an Opportunity; naming a deal on a
+  Project must not hand them its timeline.
 
 Every name here is invented. Run: python -m unittest erpnext_enhancements.tests.test_comment_copy -v
 """
@@ -63,7 +67,9 @@ class FakeComment:
 		self.name = f"c{len(STATE['written']) + 1:04d}"
 
 	def db_insert(self):
-		if STATE.get("fail_insert"):
+		fail = STATE.get("fail_insert")
+		# True fails every insert; a number fails that insert (1-based), after the earlier ones landed.
+		if fail is True or (fail and len(STATE["written"]) + 1 == fail):
 			raise RuntimeError("database went away")
 		row = {
 			"name": self.name,
@@ -112,7 +118,25 @@ def _install_frappe_stub():
 	def exists(doctype, name):
 		return doctype == "Opportunity" and name == OPP and STATE.get("opp_exists", True)
 
-	frappe.db = types.SimpleNamespace(exists=exists)
+	def savepoint(save_point):
+		STATE["savepoints"][save_point] = (len(STATE["written"]), len(STATE["comments"]))
+
+	def rollback(save_point=None):
+		# Only a rollback to a savepoint is expected here: the hook must never undo the Project.
+		assert save_point, "a whole-transaction rollback would take the Project with it"
+		written, comments = STATE["savepoints"][save_point]
+		del STATE["written"][written:]
+		del STATE["comments"][comments:]
+		STATE["rolled_back_to"].append(save_point)
+
+	def has_permission(doctype=None, ptype="read", doc=None, user=None, throw=False, **kwargs):
+		STATE["perm_checks"].append((doctype, ptype, doc, frappe.session.user))
+		return frappe.session.user not in STATE["cannot_read"]
+
+	frappe.db = types.SimpleNamespace(exists=exists, savepoint=savepoint, rollback=rollback)
+	frappe.has_permission = has_permission
+	frappe.session = types.SimpleNamespace(user="Administrator")
+	frappe.local = types.SimpleNamespace(message_log=[])
 	utils = types.ModuleType("frappe.utils")
 	utils.get_fullname = lambda user: STATE["fullnames"].get(user, user)
 	frappe.utils = utils
@@ -194,8 +218,15 @@ def _reset(**overrides):
 		get_doc_dicts=[],
 		fullnames={"sam.example@example.com": "Sam Example"},
 		opp=FakeOpportunity(name=OPP, notes=[]),
+		savepoints={},
+		rolled_back_to=[],
+		perm_checks=[],
+		cannot_read=set(),
 	)
 	STATE.update(overrides)
+	frappe = sys.modules["frappe"]
+	frappe.session.user = "Administrator"
+	frappe.local.message_log = []
 
 
 class TestStamp(unittest.TestCase):
@@ -215,8 +246,16 @@ class TestStamp(unittest.TestCase):
 
 	def test_the_key_ignores_case_in_the_author(self):
 		self.assertEqual(
-			comment_copy.comment_key("Sam.Example@Example.com", "2026-03-04 05:06:07"),
-			comment_copy.comment_key("sam.example@example.com", datetime(2026, 3, 4, 5, 6, 7)),
+			comment_copy.comment_key("Sam.Example@Example.com", "2026-03-04 05:06:07", "Hi "),
+			comment_copy.comment_key("sam.example@example.com", datetime(2026, 3, 4, 5, 6, 7), "Hi"),
+		)
+
+	def test_the_key_holds_the_words(self):
+		# The v1.882.0 review: author and time alone would take a different comment written in the
+		# same microsecond for the copy and drop it.
+		self.assertNotEqual(
+			comment_copy.comment_key("a@example.com", "2026-03-04 05:06:07", "Site walk"),
+			comment_copy.comment_key("a@example.com", "2026-03-04 05:06:07", "Pump arrived"),
 		)
 
 
@@ -257,10 +296,18 @@ class TestWhatIsCopied(unittest.TestCase):
 		wanted = [
 			{"owner": "a@example.com", "creation": "2026-01-02 00:00:00", "content": "second"},
 			{"owner": "a@example.com", "creation": "2026-01-01 00:00:00", "content": "first"},
-			{"owner": "A@example.com", "creation": "2026-01-02 00:00:00.000000", "content": "second, again"},
+			{"owner": "A@example.com", "creation": "2026-01-02 00:00:00.000000", "content": "second"},
 		]
-		held = [{"owner": "a@example.com", "creation": datetime(2026, 1, 1)}]
+		held = [{"owner": "a@example.com", "creation": datetime(2026, 1, 1), "content": "first"}]
 		self.assertEqual([row["content"] for row in comment_copy.to_copy(wanted, held)], ["second"])
+
+	def test_a_different_comment_at_the_same_moment_is_still_copied(self):
+		wanted = [
+			{"owner": "a@example.com", "creation": "2026-01-01 00:00:00", "content": "first"},
+			{"owner": "a@example.com", "creation": "2026-01-01 00:00:00", "content": "also first"},
+		]
+		held = [{"owner": "a@example.com", "creation": datetime(2026, 1, 1), "content": "first"}]
+		self.assertEqual([row["content"] for row in comment_copy.to_copy(wanted, held)], ["also first"])
 
 
 class TestCopyOpportunityComments(unittest.TestCase):
@@ -347,6 +394,54 @@ class TestTheProjectHook(unittest.TestCase):
 		comment_copy.copy_on_project_insert(self.doc(custom_opportunity=OPP))
 		self.assertEqual(len(STATE["errors"]), 1)
 		self.assertEqual(STATE["errors"][0]["reference_name"], PROJECT)
+
+	def test_a_failure_part_way_keeps_nothing_it_wrote(self):
+		# The second copy fails after the first landed: the savepoint takes the first back too, so
+		# the Project is saved with none rather than some.
+		STATE["comments"].append(_opp_comment("a@example.com", "2026-01-01 11:00:00", "Pump arrived"))
+		STATE["fail_insert"] = 2
+		comment_copy.copy_on_project_insert(self.doc(custom_opportunity=OPP))
+		self.assertEqual(STATE["rolled_back_to"], ["opportunity_comment_copy"])
+		self.assertEqual(STATE["written"], [])
+		self.assertEqual(len(STATE["errors"]), 1)
+
+	def test_a_failure_leaves_no_message_for_the_person(self):
+		frappe = sys.modules["frappe"]
+		frappe.local.message_log = [{"message": "earlier, not ours"}]
+		real_get_all = frappe.get_all
+
+		def throwing_get_all(*args, **kwargs):
+			frappe.local.message_log.append({"message": "queued by a throw"})
+			raise RuntimeError("refused")
+
+		frappe.get_all = throwing_get_all
+		try:
+			comment_copy.copy_on_project_insert(self.doc(custom_opportunity=OPP))
+		finally:
+			frappe.get_all = real_get_all
+		self.assertEqual(frappe.local.message_log, [{"message": "earlier, not ours"}])
+		self.assertEqual(len(STATE["errors"]), 1)
+
+	def test_someone_who_cannot_read_the_opportunity_gets_nothing(self):
+		# A Projects User can make a Project and type any deal into its Opportunity link.
+		sys.modules["frappe"].session.user = "pat.example@example.com"
+		STATE["cannot_read"].add("pat.example@example.com")
+		comment_copy.copy_on_project_insert(self.doc(custom_opportunity=OPP))
+		self.assertEqual(STATE["written"], [])
+		self.assertEqual(STATE["errors"], [])
+		self.assertEqual(STATE["perm_checks"], [("Opportunity", "read", OPP, "pat.example@example.com")])
+
+	def test_someone_who_can_read_the_opportunity_gets_its_comments(self):
+		sys.modules["frappe"].session.user = "pat.example@example.com"
+		comment_copy.copy_on_project_insert(self.doc(custom_opportunity=OPP))
+		self.assertEqual(len(STATE["written"]), 1)
+		self.assertEqual(STATE["perm_checks"], [("Opportunity", "read", OPP, "pat.example@example.com")])
+
+	def test_administrator_is_not_asked(self):
+		# The creator's job runs as Administrator; its endpoint already required write on the deal.
+		comment_copy.copy_on_project_insert(self.doc(custom_opportunity=OPP))
+		self.assertEqual(STATE["perm_checks"], [])
+		self.assertEqual(len(STATE["written"]), 1)
 
 	def test_it_is_wired_as_a_project_after_insert(self):
 		hooks = (REPO_ROOT / "erpnext_enhancements" / "hooks.py").read_text(encoding="utf-8")

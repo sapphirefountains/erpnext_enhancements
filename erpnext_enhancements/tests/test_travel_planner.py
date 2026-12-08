@@ -4100,5 +4100,37 @@ class TestItineraryOfflineMarker(unittest.TestCase):
 		m["forget_on_login"]()
 
 
+
+class TestTheJobPrefillMarker(unittest.TestCase):
+	"""v1.882.0 review: the page fills a new trip from its job as soon as the job is picked, and a
+	blank the person then makes must stay blank on save. The page names the job it filled from,
+	and apply_plan hands that to the controller's before_insert (trip_prefill.PREFILL_OFFERED)."""
+
+	def test_a_new_trip_the_page_filled_names_its_job(self):
+		doc = new_trip()
+		planner.apply_plan(
+			doc,
+			{
+				"trip": {
+					"company": "SF",
+					"travel_for_doctype": "Project",
+					"travel_for_name": "PRJ-1",
+					"job_prefill": "Project::PRJ-1",
+				}
+			},
+		)
+		self.assertEqual(getattr(doc, "__job_prefill"), "Project::PRJ-1")
+
+	def test_a_saved_trip_is_never_marked(self):
+		doc = new_trip()
+		doc.name = "TRIP-2026-00001"
+		planner.apply_plan(doc, {"trip": {"company": "SF", "job_prefill": "Project::PRJ-1"}})
+		self.assertFalse(hasattr(doc, "__job_prefill"))
+
+	def test_the_marker_is_not_a_field_the_page_writes(self):
+		self.assertNotIn("job_prefill", planner.TRIP_FIELDS)
+		self.assertNotIn("__job_prefill", planner.TRIP_FIELDS)
+
+
 if __name__ == "__main__":
 	unittest.main()

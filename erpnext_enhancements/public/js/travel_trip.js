@@ -35,6 +35,9 @@
  *    it adopts the Project as Travel For, which the server's validate otherwise
  *    blanks on save. The server's before_insert fills the same blanks (and adds
  *    a job-site stop), so what this misses on a slow line is still filled.
+ *    Picking another job replaces what the last one filled and nobody has
+ *    touched since, and the save says which job's fill was shown here
+ *    (`__job_prefill`), so a blank someone makes stays blank on save.
  */
 
 const TRAVEL_FOR_DOCTYPES = ['Project', 'Opportunity', 'Lead', 'Customer'];
@@ -384,49 +387,129 @@ function html_is_blank(value) {
 	return !(doc.body.textContent || '').trim();
 }
 
+function html_text(value) {
+	const doc = new DOMParser().parseFromString(String(value || ''), 'text/html');
+	return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+// Who is going and who leads, as one string to compare.
+function crew_key(rows) {
+	return (rows || [])
+		.filter((t) => t.employee)
+		.map((t) => `${t.employee}:${t.is_trip_lead ? 1 : 0}`)
+		.join('|');
+}
+
+// What the last answer filled (frm.__job_prefill_set) that nobody has touched since. A change of
+// job replaces it, and a trip no longer tied to a job gives it back; a value someone typed or
+// changed is theirs. Without this a trip moved from one Project to another kept the first one's
+// days and crew, and the server's job-site stop then went on the first one's day (v1.882.0 review).
+function untouched_prefill(frm) {
+	const last = frm.__job_prefill_set;
+	const out = { fields: [], dates: false, description: false, crew: false };
+	if (!last) return out;
+	['purpose', 'company'].forEach((field) => {
+		if (last[field] && frm.doc[field] === last[field]) out.fields.push(field);
+	});
+	out.dates =
+		!!last.start_date && frm.doc.start_date === last.start_date && frm.doc.end_date === last.end_date;
+	out.description =
+		!!last.trip_description && html_text(frm.doc.trip_description) === html_text(last.trip_description);
+	out.crew = !!last.crew && crew_key(frm.doc.travelers) === last.crew;
+	return out;
+}
+
+// No longer tied to a job: what the last one filled, untouched, goes back to blank.
+function give_back_prefill(frm) {
+	const mine = untouched_prefill(frm);
+	frm.__job_prefill_set = null;
+	delete frm.doc.__job_prefill;
+	const values = {};
+	mine.fields.forEach((field) => {
+		values[field] = '';
+	});
+	if (mine.dates) Object.assign(values, { start_date: '', end_date: '' });
+	if (mine.description) values.trip_description = '';
+	if (mine.crew) {
+		frm.clear_table('travelers');
+		frm.refresh_field('travelers');
+	}
+	if (Object.keys(values).length) frm.set_value(values);
+}
+
+function apply_prefill(frm, p, key) {
+	const mine = untouched_prefill(frm);
+	const set = {};
+	const values = {};
+	['purpose', 'company'].forEach((field) => {
+		const ours = mine.fields.includes(field);
+		if (!ours && frm.doc[field]) return;
+		if (p[field]) values[field] = set[field] = p[field];
+		else if (ours) values[field] = '';
+	});
+	if (mine.dates || (!frm.doc.start_date && !frm.doc.end_date)) {
+		if (p.start_date) {
+			values.start_date = set.start_date = p.start_date;
+			values.end_date = set.end_date = p.end_date || p.start_date;
+		} else if (mine.dates) {
+			Object.assign(values, { start_date: '', end_date: '' });
+		}
+	}
+	if (mine.description || html_is_blank(frm.doc.trip_description)) {
+		if (p.trip_description) values.trip_description = set.trip_description = p.trip_description;
+		else if (mine.description) values.trip_description = '';
+	}
+	const crew_free = mine.crew || !(frm.doc.travelers || []).some((t) => t.employee);
+	// Kept before the values land, so a change they set off finds this answer's record already.
+	frm.__job_prefill_set = set;
+	// Tells the server's before_insert this job's fill was shown here, so a blank the person makes
+	// now stays blank on save (trip_prefill.PREFILL_OFFERED). Not a field; stored nowhere.
+	frm.doc.__job_prefill = key;
+	const done = Object.keys(values).length ? frm.set_value(values) : null;
+	return Promise.resolve(done).then(() => {
+		const crew = p.travelers || [];
+		if (!crew_free || frm.__job_prefill_key !== key || (!crew.length && !mine.crew)) return;
+		frm.clear_table('travelers');
+		crew.forEach((t) => {
+			const row = frm.add_child('travelers');
+			row.employee = t.employee;
+			row.employee_name = t.employee_name || t.employee;
+			row.is_trip_lead = t.is_trip_lead ? 1 : 0;
+		});
+		frm.refresh_field('travelers');
+		if (crew.length) set.crew = crew_key(frm.doc.travelers);
+	});
+}
+
 // A new trip tied to a Project or an Opportunity, filled from the job: blanks only, never a value
-// typed here. Asked once per job; an answer for a job no longer picked is dropped.
+// typed here. Asked once per job; an answer for a job no longer picked is dropped. Picking another
+// job replaces what the last one filled and nobody has touched since (untouched_prefill).
 function prefill_from_job(frm) {
+	if (!frm.is_new()) return;
 	const doctype = frm.doc.travel_for_doctype;
 	const name = frm.doc.travel_for_name;
-	if (!frm.is_new() || !PREFILL_DOCTYPES.includes(doctype) || !name) return;
-	const key = `${doctype}::${name}`;
+	const is_job = PREFILL_DOCTYPES.includes(doctype) && !!name;
+	const key = is_job ? `${doctype}::${name}` : '';
 	if (frm.__job_prefill_key === key) return;
 	frm.__job_prefill_key = key;
-	frappe
+	if (!is_job) {
+		give_back_prefill(frm);
+		return;
+	}
+	return frappe
 		.call({
 			method: 'erpnext_enhancements.travel_management.trip_prefill.get_trip_prefill',
 			type: 'GET',
 			args: { doctype, name },
 		})
 		.then((r) => {
+			if (!frm.is_new() || frm.__job_prefill_key !== key) return;
 			const p = r && r.message;
-			if (!p || !frm.is_new() || frm.doc.travel_for_doctype !== doctype || frm.doc.travel_for_name !== name) {
+			if (!p) {
+				give_back_prefill(frm);
 				return;
 			}
-			const values = {};
-			if (!frm.doc.purpose && p.purpose) values.purpose = p.purpose;
-			if (!frm.doc.company && p.company) values.company = p.company;
-			if (!frm.doc.start_date && !frm.doc.end_date && p.start_date) {
-				values.start_date = p.start_date;
-				values.end_date = p.end_date || p.start_date;
-			}
-			if (html_is_blank(frm.doc.trip_description) && p.trip_description) {
-				values.trip_description = p.trip_description;
-			}
-			const set = Object.keys(values).length ? frm.set_value(values) : Promise.resolve();
-			return Promise.resolve(set).then(() => {
-				const crew = p.travelers || [];
-				if (!crew.length || (frm.doc.travelers || []).some((t) => t.employee)) return;
-				frm.clear_table('travelers');
-				crew.forEach((t) => {
-					const row = frm.add_child('travelers');
-					row.employee = t.employee;
-					row.employee_name = t.employee_name || t.employee;
-					row.is_trip_lead = t.is_trip_lead ? 1 : 0;
-				});
-				frm.refresh_field('travelers');
-			});
+			return apply_prefill(frm, p, key);
 		});
 }
 

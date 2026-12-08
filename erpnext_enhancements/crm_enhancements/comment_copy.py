@@ -25,10 +25,19 @@ So the copy is named (``set_new_name``), given the original's author and time, w
 list view's comment count) the way ``Comment.on_update`` would. The content is copied as stored:
 it was sanitized when it was first saved.
 
-**Never twice.** A copy has the original's author and time, so a comment already on the Project
-with the same author and the same time (to the microsecond) is that copy, and is skipped. Running
-the creation again, linking a back-linked Project, or the Project's ``after_insert`` and the job
-both asking, copies nothing new.
+**Never twice.** A copy has the original's author, time and words, so a comment already on the
+Project with the same author, the same time (to the microsecond) and the same content is that
+copy, and is skipped. Running the creation again, linking a back-linked Project, or the Project's
+``after_insert`` and the job both asking, copies nothing new. A copy someone has since edited on
+the Project no longer matches, and a later run would copy the original again beside it; only the
+rare re-run can do that, never the first copy.
+
+**Only for someone who may read the deal.** Projects User, HR User, HR Manager and Website Manager
+can make a Project and cannot read an Opportunity, and a Link field checks only that the record
+exists. So the Project's ``after_insert`` copies nothing unless the person saving it can read the
+Opportunity (:func:`may_read_opportunity`); otherwise naming any deal on a Project would hand them
+its whole timeline. The creator's job runs as Administrator, and its endpoint already requires
+write on the Opportunity.
 
 Who can read them: everyone who can read the Project, as with the attachments the creator
 already copies. That is the point of copying them, and the reason the deal's emails are not
@@ -42,6 +51,9 @@ import frappe
 #: The comment type a person writes. The rest (Attachment, Assigned, Shared, Info, Like...) are
 #: Frappe's record of what happened to the Opportunity, not something said about the job.
 USER_COMMENT = "Comment"
+
+#: The savepoint a failed copy rolls back to, so the Project it was copying onto is kept whole.
+SAVEPOINT = "opportunity_comment_copy"
 
 
 def stamp(value):
@@ -60,8 +72,9 @@ def stamp(value):
 	return f"{head}.{(fraction + '000000')[:6]}"
 
 
-def comment_key(owner, creation):
-	return (str(owner or "").strip().lower(), stamp(creation))
+def comment_key(owner, creation, content=None):
+	"""What makes two comments the same one: author, time to the microsecond, and words."""
+	return (str(owner or "").strip().lower(), stamp(creation), str(content or "").strip())
 
 
 def from_comments(rows):
@@ -113,10 +126,10 @@ def from_notes(rows, fullname=None):
 def to_copy(wanted, held):
 	"""``wanted`` minus what the Project already holds (``held``: its Comment rows), and minus
 	repeats within ``wanted`` itself, oldest first."""
-	seen = {comment_key(row.get("owner"), row.get("creation")) for row in held or []}
+	seen = {comment_key(row.get("owner"), row.get("creation"), row.get("content")) for row in held or []}
 	out = []
 	for row in sorted(wanted, key=lambda r: stamp(r["creation"]) or ""):
-		key = comment_key(row["owner"], row["creation"])
+		key = comment_key(row["owner"], row["creation"], row["content"])
 		if key in seen:
 			continue
 		seen.add(key)
@@ -156,7 +169,7 @@ def copy_opportunity_comments(opportunity, project):
 	held = frappe.get_all(
 		"Comment",
 		filters={"reference_doctype": "Project", "reference_name": project, "comment_type": USER_COMMENT},
-		fields=["owner", "creation"],
+		fields=["owner", "creation", "content"],
 	)
 	rows = to_copy(wanted, held)
 	for row in rows:
@@ -188,10 +201,31 @@ def _write(project, row):
 	update_comment_in_doc(comment)
 
 
+def may_read_opportunity(opportunity):
+	"""Whether the person saving may read this Opportunity: Administrator always, anyone else as
+	their own permissions say."""
+	if frappe.session.user == "Administrator":
+		return True
+	return bool(frappe.has_permission("Opportunity", "read", doc=opportunity))
+
+
+def quiet_failure(messages):
+	"""Drop what a caught failure left queued for the person (a ``frappe.throw`` queues its
+	message before it raises), so they see no error for something that did not stop them.
+	``messages`` is how many were queued before the attempt: only the ones it added go."""
+	log = getattr(frappe.local, "message_log", None)
+	if log is not None and len(log) > messages:
+		frappe.local.message_log = log[:messages]
+
+
 def copy_on_project_insert(doc, method=None):
 	"""Project ``after_insert``: a Project made with its Opportunity named gets the deal's
 	comments and notes. The creator's insert lands here, and so does a Project made by hand from
 	the Opportunity's Connections. Never raises: a Project is never refused over its comments.
+
+	Copies nothing for a person who cannot read the Opportunity (:func:`may_read_opportunity`).
+	A failure rolls back to a savepoint, so no half-written comment is kept beside the Project,
+	and its message is dropped, so the person is not shown an error for a Project that saved.
 
 	``getattr`` because doc_events fire during ERPNext's own test bootstrap, before this app's
 	Custom Fields exist.
@@ -199,11 +233,17 @@ def copy_on_project_insert(doc, method=None):
 	opportunity = getattr(doc, "custom_opportunity", None) or ""
 	if not opportunity or frappe.flags.in_install:
 		return
+	messages = len(getattr(frappe.local, "message_log", None) or [])
+	frappe.db.savepoint(SAVEPOINT)
 	try:
 		if not frappe.db.exists("Opportunity", opportunity):
 			return
+		if not may_read_opportunity(opportunity):
+			return
 		copy_opportunity_comments(opportunity, doc.name)
 	except Exception:
+		frappe.db.rollback(save_point=SAVEPOINT)
+		quiet_failure(messages)
 		frappe.log_error(
 			title="Opportunity comments not copied to the Project",
 			message=frappe.get_traceback(),

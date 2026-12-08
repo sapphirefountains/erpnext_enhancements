@@ -33,6 +33,18 @@ dates go together, only when both are blank. Travelers are added only to a trip 
 it, and the job-site stop only to an empty itinerary. A copy of a past trip (``copied_from``) is
 left as the copy screen made it.
 
+**Nor over a blank a person made.** The form and the page fill their blanks as soon as the job is
+picked, and then the person may empty one on purpose. Each says so on save by sending
+``__job_prefill`` (:data:`PREFILL_OFFERED`) set to the job it filled from, and for that job
+:func:`apply_to_doc` adds only the job-site stop, which neither screen adds. Changing the job on
+either screen replaces what the last answer filled and nobody has touched since, so a trip moved
+from one Project to another does not keep the first one's days and crew.
+
+**Only from a job the person may read** (the v1.882.0 review). :func:`get_trip_prefill` refuses a
+job its caller cannot read, :func:`apply_to_doc` fills nothing from one, and :func:`job_facts`
+reads a Project's Opportunity only for someone who may read that too
+(:func:`may_read`). A Projects User reads Projects and not deals.
+
 Three ways in, one rule:
 
 * the Travel Trip form, when Travel For is picked (``public/js/travel_trip.js``, through
@@ -108,6 +120,16 @@ JOB_FIELDS = {
 		*SHARED_FIELDS,
 	),
 }
+
+#: The key the form and the page send on a new trip they already filled from its job, holding
+#: ``"<doctype>::<name>"``. A key starting ``__`` is not a field: frappe 16.61's ``Document.update``
+#: keeps it on the document for the save, as it keeps the form's own ``__newname``, and stores it
+#: nowhere.
+PREFILL_OFFERED = "__job_prefill"
+
+#: The savepoints a failed fill rolls back to, so the trip saves without half of it.
+SAVEPOINT = "trip_prefill"
+POI_SAVEPOINT = "trip_prefill_poi"
 
 #: Same tuple as project_enhancements/crew_sync.py: a finished Task's crew is not going.
 FINISHED_TASK_STATUSES = ("Completed", "Canceled", "Cancelled", "Invoiced", "Template")
@@ -263,10 +285,35 @@ def blank_html(value):
 	return not _text_lines(value)
 
 
-def fill_doc(doc, prefill, doctype, name, locate=None):
+def offer_key(doctype, name):
+	return f"{doctype}::{name}"
+
+
+def fill_doc(doc, prefill, doctype, name, locate=None, stop_only=False):
 	"""Fill the unsaved trip ``doc`` from ``prefill`` (:func:`build_prefill`), blanks only.
-	``locate(site)`` returns the Travel POI for the job-site stop, or ``None``. Returns the
-	fields and tables it filled."""
+	``locate(site)`` returns the Travel POI for the job-site stop, or ``None``. ``stop_only``
+	when a screen already filled the rest and showed the person (:data:`PREFILL_OFFERED`): a
+	blank left now was left on purpose. Returns the fields and tables it filled."""
+	filled = []
+	if not stop_only:
+		filled = _fill_fields(doc, prefill)
+	site = prefill.get("site")
+	if site and not doc.get("itinerary") and doc.get("start_date"):
+		stop = {
+			"date": doc.get("start_date"),
+			"activity_description": _("Job site: {0}").format(prefill.get("purpose") or name),
+			"related_party_doctype": doctype,
+			"related_party_name": name,
+		}
+		location = locate(site) if locate else None
+		if location:
+			stop["location"] = location
+		_append(doc, "itinerary", stop)
+		filled.append("itinerary")
+	return filled
+
+
+def _fill_fields(doc, prefill):
 	filled = []
 	for field in ("purpose", "company"):
 		if _blank(doc.get(field)) and prefill.get(field):
@@ -283,19 +330,6 @@ def fill_doc(doc, prefill, doctype, name, locate=None):
 	if blank_html(doc.get("trip_description")) and prefill.get("trip_description"):
 		doc.set("trip_description", prefill["trip_description"])
 		filled.append("trip_description")
-	site = prefill.get("site")
-	if site and not doc.get("itinerary") and doc.get("start_date"):
-		stop = {
-			"date": doc.get("start_date"),
-			"activity_description": _("Job site: {0}").format(prefill.get("purpose") or name),
-			"related_party_doctype": doctype,
-			"related_party_name": name,
-		}
-		location = locate(site) if locate else None
-		if location:
-			stop["location"] = location
-		_append(doc, "itinerary", stop)
-		filled.append("itinerary")
 	return filled
 
 
@@ -314,10 +348,34 @@ def _append(doc, table, values):
 # ---------------------------------------------------------------- reading the job
 
 
+def may_read(doctype, name):
+	"""Whether the person asking may read this record: Administrator always, anyone else as
+	their own permissions say. A record that cannot be judged (frappe loads it to judge it, and
+	raises when there is none) is not readable."""
+	if not name:
+		return False
+	if frappe.session.user == "Administrator":
+		return True
+	try:
+		return bool(frappe.has_permission(doctype, "read", doc=name))
+	except Exception:
+		return False
+
+
+def quiet_failure(messages):
+	"""Drop what a caught failure left queued for the person (a ``frappe.throw`` queues its
+	message before it raises), so they see no error over a trip that saved. ``messages`` is how
+	many were queued before the attempt: only the ones it added go."""
+	log = getattr(frappe.local, "message_log", None)
+	if log is not None and len(log) > messages:
+		frappe.local.message_log = log[:messages]
+
+
 def job_facts(doctype, name):
 	"""The facts :func:`build_prefill` reads, from the job and (for a Project) its Opportunity,
-	or ``None`` when the job is gone. No permission check (``api.travel._record`` makes none);
-	:func:`get_trip_prefill` checks the job can be read before it calls this."""
+	or ``None`` when the job is gone. Checks no permission on the job (``api.travel._record``
+	makes none): its callers do. Reads the Opportunity only when the person may (:func:`may_read`):
+	a Projects User may read the Project and not the deal behind it."""
 	# Imported here: api.travel imports this package at load.
 	from erpnext_enhancements.api import travel as trips
 
@@ -325,8 +383,9 @@ def job_facts(doctype, name):
 	if not job:
 		return None
 	source = {}
-	if doctype == "Project" and job.get("custom_opportunity"):
-		source = trips._record("Opportunity", job["custom_opportunity"], JOB_FIELDS["Opportunity"])
+	deal = job.get("custom_opportunity") if doctype == "Project" else None
+	if deal and may_read("Opportunity", deal):
+		source = trips._record("Opportunity", deal, JOB_FIELDS["Opportunity"]) or {}
 
 	def pick(field):
 		value = job.get(field)
@@ -433,6 +492,8 @@ def job_site_location(site):
 	label = str(site.get("text") or "").strip()[:140]
 	if not label:
 		return None
+	messages = len(getattr(frappe.local, "message_log", None) or [])
+	frappe.db.savepoint(POI_SAVEPOINT)
 	try:
 		# order_by explicitly: a bare get_value returns the NEWEST match.
 		existing = frappe.db.get_value("Travel POI", {"poi_name": label}, "name", order_by="creation asc")
@@ -452,15 +513,25 @@ def job_site_location(site):
 		poi.insert()
 		return poi.name
 	except Exception:
+		# A person who may not make a Travel POI, say: the stop is kept without a place, and the
+		# refusal neither stays in the transaction nor reaches the screen.
+		frappe.db.rollback(save_point=POI_SAVEPOINT)
+		quiet_failure(messages)
 		return None
 
 
 def apply_to_doc(doc, method=None):
 	"""Travel Trip ``before_insert``: adopt a ``project`` set without Travel For, then fill the
-	new trip's blanks from its job. Never raises: a trip is never refused over its prefill."""
+	new trip's blanks from its job. Never raises: a trip is never refused over its prefill.
+
+	Fills nothing from a job the person saving cannot read (:func:`may_read`). For the job a
+	screen already filled from (:data:`PREFILL_OFFERED`), adds only the job-site stop. A failure
+	rolls back to a savepoint and leaves no message behind."""
 	flags = frappe.flags
 	if flags.in_install or flags.in_migrate or flags.in_import or flags.in_patch:
 		return
+	messages = len(getattr(frappe.local, "message_log", None) or [])
+	frappe.db.savepoint(SAVEPOINT)
 	try:
 		if doc.get("project") and not doc.get("travel_for_name"):
 			doc.set("travel_for_doctype", "Project")
@@ -468,10 +539,15 @@ def apply_to_doc(doc, method=None):
 		doctype, name = doc.get("travel_for_doctype"), doc.get("travel_for_name")
 		if doctype not in PREFILL_DOCTYPES or not name or doc.get("copied_from"):
 			return
+		if not may_read(doctype, name):
+			return
 		prefill = prefill_for(doctype, name)
 		if prefill:
-			fill_doc(doc, prefill, doctype, name, job_site_location)
+			offered = str(doc.get(PREFILL_OFFERED) or "") == offer_key(doctype, name)
+			fill_doc(doc, prefill, doctype, name, job_site_location, stop_only=offered)
 	except Exception:
+		frappe.db.rollback(save_point=SAVEPOINT)
+		quiet_failure(messages)
 		frappe.log_error(
 			title="Travel Trip not filled in from its job",
 			message=frappe.get_traceback(),
