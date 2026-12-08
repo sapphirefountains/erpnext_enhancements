@@ -1,11 +1,11 @@
 #!/bin/sh
 # The app deploy, for app-deploy-test and app-deploy-prod: what the one step of
-# infra/cloudbuild-deploy.yaml runs (v1.881.1), as `sh /workspace/infra/deploy/cloudbuild_deploy.sh`
+# infra/cloudbuild-deploy.yaml runs (v1.883.1), as `sh /workspace/infra/deploy/cloudbuild_deploy.sh`
 # in the google/cloud-sdk image. What the deploy does on the VM and why (the locks, bench-run, the
 # backup, the prod pin, bench-run 2, reading GitHub once the repository is private) is in that
 # file's top-level comments. The notes here belong to one section of this script each.
 #
-# Why a file. This script was the step's `- |` argument until v1.881.1, and Cloud Build refuses a
+# Why a file. This script was the step's `- |` argument until v1.883.1, and Cloud Build refuses a
 # build whose step has an argument longer than 10,000 characters: v1.880.0 took it past that and every
 # deploy from main was refused until v1.880.2 moved its notes out. The argument is now this path.
 #

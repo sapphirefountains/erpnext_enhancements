@@ -112,7 +112,7 @@ gcloud compute project-info add-metadata \
 **Cloud Build YAML files (set `cloudbuild_deploy_yaml_path` / `cloudbuild_upstream_yaml_path` if you move them):**
 | File | Purpose |
 |------|---------|
-| `infra/cloudbuild-deploy.yaml` | Pulls only `erpnext_enhancements`, checks that Redis answers (`infra/bench_update.sh redis`), takes a pre-migrate database backup (`infra/bench_update.sh backup`), runs `bench migrate && bench build`, restarts service. Its one step runs `infra/deploy/cloudbuild_deploy.sh` from the build's own checkout (v1.881.1) |
+| `infra/cloudbuild-deploy.yaml` | Pulls only `erpnext_enhancements`, checks that Redis answers (`infra/bench_update.sh redis`), takes a pre-migrate database backup (`infra/bench_update.sh backup`), runs `bench migrate && bench build`, restarts service. Its one step runs `infra/deploy/cloudbuild_deploy.sh` from the build's own checkout (v1.883.1) |
 | `infra/cloudbuild-upstream.yaml` | Moves `frappe` and `erpnext` to two named release tags (`infra/bench_update.sh upstream`), behind the same backup, restarts service |
 | `infra/cloudbuild-upstream-auto.yaml` | Runs `infra/upstream_auto.py`: picks a soaked release pair, writes the pre-flight report, then updates and checks the test VM and the production VM with the same remote command as the upstream trigger |
 

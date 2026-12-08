@@ -42,7 +42,7 @@ SUDOERS = INFRA / "configs" / "deploy_sudo" / "sudoers"
 BENCH_RUN_SRC = INFRA / "configs" / "deploy_sudo" / "bench-run"
 INSTALLER = INFRA / "configs" / "install_deploy_sudo.sh"
 BENCH_UPDATE = INFRA / "bench_update.sh"
-#: What infra/cloudbuild-deploy.yaml's one step runs (v1.881.1): the deploy's shell, as it reads it.
+#: What infra/cloudbuild-deploy.yaml's one step runs (v1.883.1): the deploy's shell, as it reads it.
 DEPLOY_SCRIPT = INFRA / "deploy" / "cloudbuild_deploy.sh"
 UPSTREAM_YAML = INFRA / "cloudbuild-upstream.yaml"
 UPSTREAM_AUTO = INFRA / "upstream_auto.py"

@@ -832,7 +832,13 @@ def profile_candidates():
 	names = [p.get("project") for p in profiles if p.get("project")]
 	if names:
 		fields = ["name", "project_name"]
-		fields += [c for c in (ADDRESS_FIELD, "custom_customer__lead_address") if _has_column(PROJECT, c)]
+		# The job-site fields project_address_text reads, in its order (the Primary Address since
+		# v1.883.0: a Project made from an Opportunity holds only that one).
+		fields += [
+			c
+			for c in (ADDRESS_FIELD, "primary_address", "custom_customer__lead_address")
+			if _has_column(PROJECT, c)
+		]
 		for row in frappe.get_all(
 			PROJECT, filters={"name": ["in", names]}, fields=fields, limit_page_length=0
 		):

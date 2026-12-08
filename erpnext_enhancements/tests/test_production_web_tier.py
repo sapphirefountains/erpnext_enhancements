@@ -40,7 +40,7 @@ UNITS_DIR = CONFIGS / "systemd"
 GUNICORN_CONF = CONFIGS / "gunicorn.conf.py"
 INSTALLER = CONFIGS / "install_bench_units.sh"
 STARTUP_SCRIPT = CONFIGS / "startup_script.sh"
-#: What infra/cloudbuild-deploy.yaml's one step runs (v1.881.1): the deploy's shell, as it reads it.
+#: What infra/cloudbuild-deploy.yaml's one step runs (v1.883.1): the deploy's shell, as it reads it.
 DEPLOY_SCRIPT = REPO_ROOT / "infra" / "deploy" / "cloudbuild_deploy.sh"
 UPSTREAM_YAML = REPO_ROOT / "infra" / "cloudbuild-upstream.yaml"
 VARIABLES_TF = REPO_ROOT / "infra" / "variables.tf"

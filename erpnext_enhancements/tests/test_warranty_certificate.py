@@ -209,6 +209,10 @@ def _install_frappe_stub():
     ):
         slug = child.lower().replace(" ", "_")
         metas[child] = _meta(DOCTYPES / slug / f"{slug}.json")
+    # ERPNext's own doctypes, which this repo has no JSON for. The prefill asks their meta which
+    # of the fields it reads this site has (v1.883.0); this fake site has every one.
+    for erpnext_doctype in ("Address", "Contact"):
+        metas[erpnext_doctype] = types.SimpleNamespace(has_field=lambda fieldname: True)
     frappe.get_meta = lambda doctype: metas[doctype]
 
     def render_template(body, context):

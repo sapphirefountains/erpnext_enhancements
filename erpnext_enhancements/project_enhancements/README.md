@@ -629,6 +629,14 @@ it was signed.
   types + SOW with a supplier picker) and Supplier (MSA/SOW), via `create_contract`
   (whitelisted): prefils party, contacts, addresses, description, value-stream phase
   preselection, rental dates and rent-deliverable equipment lines from the source.
+  From a Project (v1.883.0) the site is the typed PROJECT ADDRESS, else the Primary Address,
+  else the Customer / Lead Address, on one line (`project_site_address`), and the person is
+  taken whole (`project_site_person`): the Primary Contact's name with the Project's
+  `primary_contact_phone` / `primary_contact_email`, else the Contact's own; the typed name,
+  phone and email only without a Primary Contact; the Opportunity's contact only when the
+  Project gave none of the three. One person's name never sits beside another person's number.
+  Until v1.883.0 only the typed fields were read, which no Project made from an Opportunity
+  since 2026-06-01 holds.
   Every SOW path checks `get_signed_msa` up front and offers to create the MSA instead.
 - **SOW scope of work** composes from the source's scope tables
   (`custom_{design,build,service,rent}_customer_requests` / `_deliverables` —
@@ -931,7 +939,7 @@ other eight were, with the differences below held in `warranty_certificate.py`.
 - **Filled from the project** (`create_contract` → `_prefill_warranty_from_project`): the
   customer, contact, project name and number as for any contract; the site address put on two
   lines (the project's one-line address split before "City, ST ZIP", else its Primary Address
-  record); the completion date from *Production Completed*, else the actual end date, and
+  record, else its Customer / Lead Address record: `project_site_address`); the completion date from *Production Completed*, else the actual end date, and
   **never** the expected end date, which is a plan. Most projects record no completion date
   today, so the builder usually asks. The signer and title start from the countersigner kept in
   ERPNext Enhancements Settings for e-signed contracts.
@@ -1370,8 +1378,10 @@ shop" is one setting), through each located task, rental crew task and maintenan
 
 - **Where a stop is**: the task's own address (`custom_locationaddress_of_task`), else its project's
   site (`workforce/sites.site_coordinates_bulk`: Maintenance Profile → linked Address → geocoded
-  Project); a rental crew task's booking venue; a visit's site. A stop with no coordinates is
-  listed (and counted as `unlocated`) but adds no driving. `backfill_coordinates` geocodes missing
+  Project); a rental crew task's booking venue; a visit's site. A stop located from its project
+  shows the project's site address beside it: the typed address, else the Primary Address, else
+  the Customer / Lead Address (`_project_addresses`, the geocoder's order since v1.883.0). A stop
+  with no coordinates is listed (and counted as `unlocated`) but adds no driving. `backfill_coordinates` geocodes missing
   task and venue addresses daily, because a deploy's Redis flush kills any queued geocode.
 - **Distances are shown in miles** (the operations manager, 2026-10-09, v1.589.0), measured in km underneath: routing, the
   drive-time cache and the straight-line estimate all keep km, and only what people read converts —
