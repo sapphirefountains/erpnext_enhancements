@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.889.0] - 2026-12-08
+
+### Added
+
+- **Quotes overview: every quotation of a deal or a project on one screen, with which went out, to
+  whom, and which one the customer answered.** At the 2026-12-08 review the business owner said the
+  company had "fumbled badly, multiple times" over which of several quotes went out, to whom, and which
+  one the customer said yes to. Read-only; nothing it shows can be changed from it.
+  - **Where.** A *Quotations* section at the top of the **Budget tab** of the **Opportunity** and the
+    **Project** (collapsed while there are none, opened when there are), and **View > Quotations** on
+    the **Estimate**, which opens the deal's overview in a dialog. No report: the sections already
+    answer "this deal", and a cross-deal list would need a customer-acceptance record that does not
+    exist yet.
+  - **One row per quotation, newest first, grouped by estimate revision.** Quotation number (link),
+    estimate and revision, total, status (Draft, Open, Expired, Ordered, Partly ordered, Lost with its
+    reason, Canceled), valid-until date, who issued it and when, whether and to whom it was emailed, and
+    the customer's answer. Quotations that did not come from an estimate (the product configurator's)
+    sit in a group of their own. Older revisions' quotations are kept and say their estimate was
+    replaced.
+  - **Which quotations belong.** The deal's `custom_source_opportunity` (what Issue Quotation and the
+    configurator write) or ERPNext's `opportunity`, the `quotation` of each of the deal's estimates, and
+    any quotation whose `custom_estimate` names one of them. A project shows those of its source
+    opportunity (`Project.custom_opportunity`, or an Opportunity whose `custom_project` names it) and
+    of the estimates filed on it.
+  - **Sent.** From the emails recorded against the quotation (the same ones its own timeline shows):
+    when, and To and Cc, never Bcc. The email queue's status turns it into "Email failed" or "Email on
+    its way". A failure followed by a good resend reads Emailed. A quotation with no email says **"No
+    email on record"**, never "not sent": a printed or hand-delivered quote leaves nothing to find. A
+    submitted quotation nobody emailed from here, a failed email, and two quotations that both look
+    accepted each get a plain warning.
+  - **The customer's answer.** There is no Accept / Reject step yet, so today's answer is worked out
+    from what exists, strongest first: a recorded response (none yet), a Sales Order (Ordered or
+    Partly ordered), marked Lost, the estimate's own Accepted status (for the quotation it issued last
+    only), and a contract Schedule of Values built from the estimate (shown as "worked out, not recorded
+    by anyone"). **A later customer-acceptance record needs no rework here:** `quotes_overview_math`
+    ranks answers through `RESPONSE_PROVIDERS`, and `explicit_response`, first in that list, already
+    reads records of `{state, kind, on, by, note}` and lets the newest beat every inference. The login-
+    free Accept / Reject links and the salesperson's accept-on-behalf record only have to be returned by
+    `quotes_overview.fetch_responses`, the one function that returns nothing today; the panel's column
+    already draws "Accepted by the customer", "Accepted by a salesperson, for the customer" and "Rejected".
+  - **Permissions.** A quotation is listed only when `frappe.get_list` returns it and the viewer may
+    read that document; the deal or project must itself be readable or the endpoint refuses. Totals
+    are requested only when the viewer's field-level read includes `grand_total`; otherwise the amounts
+    column is a dash and the panel says why. An estimate shows only its name, revision and status (never
+    money) and is a link only when the viewer may open it. The three endpoints
+    (`estimating.quotes_overview.for_opportunity`, `for_project`, `for_estimate`) are GET, and no query
+    uses a SQL function string.
+  - **Careful about.** The Quotation print format and the Estimate and Pay Application screens are
+    untouched. Sections are placed by two Custom Fields per DocType and the `field_order` Property
+    Setter, so `bench migrate` adds them; there is no patch because no existing field changes. The
+    bundle `quotes_overview.bundle.js` is level-checked by each form script, so a tab open across the
+    deploy says "reload" instead of throwing.
+  - **Tests:** `tests/test_quotes_overview.py` (rules and endpoints over a frappe stand-in, its own CI
+    step) and `scripts/test_quotes_overview.mjs` (the drawing, the bundle never writing to the record,
+    levels, the stylesheet).
+
 ## [1.888.0] - 2026-12-08
 
 ### Added

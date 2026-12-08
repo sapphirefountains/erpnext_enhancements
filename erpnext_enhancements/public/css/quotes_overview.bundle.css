@@ -1,0 +1,126 @@
+/*
+ * The Quotes overview (v1.889.0): the quotations of a deal or a project, drawn by
+ * public/js/quotes_overview.bundle.js into the Opportunity / Project section and the Estimate's dialog.
+ *
+ * App design system: only --sf-* tokens (so it follows the Desk's light and dark theme), square, a
+ * hairline, no shadow. The status chips are sf_kit's, so a form loads sf_kit.bundle.css beside this file.
+ * Phones: under 720px of the panel's own width each row becomes a labelled card (a container query, not
+ * the window), and the table scrolls sideways before that rather than squeezing the columns.
+ */
+.sf-qo {
+	/* The sentinel the bundle reads before it draws: frappe.require resolves a stylesheet that failed to
+	   load too, and the panel without this file would be raw text. */
+	--sf-qo-css: 1;
+	container-type: inline-size;
+	font-family: var(--sf-font-sans);
+	font-size: var(--sf-text-sm);
+	line-height: var(--sf-leading-body);
+	color: var(--sf-text);
+}
+.sf-qo-empty {
+	padding: var(--sf-space-10) 0;
+	color: var(--sf-text-muted);
+}
+.sf-qo-summary {
+	margin: 0 0 var(--sf-space-10);
+	color: var(--sf-text-strong);
+	font-weight: var(--sf-weight-bold);
+}
+.sf-qo-warn {
+	margin: 0 0 var(--sf-space-10);
+	padding: var(--sf-space-5) var(--sf-space-10);
+	border: var(--sf-border-hairline) solid var(--sf-chip-edge-warn);
+	border-left-width: 4px;
+	background: var(--sf-surface);
+	color: var(--sf-text-strong);
+}
+.sf-qo-group {
+	margin: var(--sf-space-15) 0 var(--sf-space-5);
+	color: var(--sf-heading);
+	font-weight: var(--sf-weight-bold);
+}
+.sf-qo-scroll {
+	overflow-x: auto;
+}
+.sf-qo-table {
+	width: 100%;
+	border-collapse: collapse;
+	background: var(--sf-surface);
+}
+.sf-qo-table th {
+	padding: var(--sf-space-5) var(--sf-space-10);
+	border-bottom: var(--sf-border-control) solid var(--sf-rule);
+	color: var(--sf-text-muted);
+	font-size: var(--sf-text-xs);
+	font-weight: var(--sf-weight-bold);
+	text-align: left;
+	white-space: nowrap;
+}
+.sf-qo-table td {
+	padding: var(--sf-space-10);
+	border-bottom: var(--sf-border-hairline) solid var(--sf-rule);
+	vertical-align: top;
+}
+.sf-qo-num {
+	text-align: right;
+	white-space: nowrap;
+}
+.sf-qo-cell {
+	min-width: 0;
+}
+.sf-qo-plain {
+	color: var(--sf-text-muted);
+}
+.sf-qo-note {
+	margin-top: 2px;
+	color: var(--sf-text-muted);
+	font-size: var(--sf-text-xs);
+	overflow-wrap: anywhere;
+}
+.sf-qo-flag {
+	margin-top: 2px;
+	color: var(--sf-text-strong);
+	font-size: var(--sf-text-xs);
+	font-style: italic;
+}
+.sf-qo-row--accepted td:first-child {
+	border-left: 4px solid var(--sf-good);
+}
+.sf-qo-row--muted {
+	color: var(--sf-text-muted);
+}
+.sf-qo a {
+	color: var(--sf-link);
+}
+
+@container (max-width: 719px) {
+	.sf-qo-table thead {
+		display: none;
+	}
+	.sf-qo-table,
+	.sf-qo-table tbody,
+	.sf-qo-table tr,
+	.sf-qo-table td {
+		display: block;
+		width: 100%;
+	}
+	.sf-qo-table tr {
+		margin: 0 0 var(--sf-space-10);
+		border: var(--sf-border-hairline) solid var(--sf-rule);
+	}
+	.sf-qo-table td {
+		display: grid;
+		grid-template-columns: 8.5em minmax(0, 1fr);
+		gap: var(--sf-space-10);
+		border-bottom: 0;
+	}
+	.sf-qo-table td::before {
+		content: attr(data-label);
+		color: var(--sf-text-muted);
+		font-size: var(--sf-text-xs);
+		font-weight: var(--sf-weight-bold);
+	}
+	.sf-qo-num {
+		text-align: left;
+	}
+}
