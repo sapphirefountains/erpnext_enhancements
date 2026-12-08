@@ -478,6 +478,18 @@ class TestEstimateController(unittest.TestCase):
 		self.assertEqual(doc.phases, [])
 		self.assertGreater(doc.total_amount, 200)
 
+	def test_job_kind_follows_the_ticked_value_streams(self):
+		doc = new_estimate([], stream_design=1, stream_build=1, job_kind="Build")
+		doc.validate()
+		self.assertEqual(doc.job_kind, "Design-Build")
+		doc = new_estimate([], stream_rental=1)
+		doc.validate()
+		self.assertEqual(doc.job_kind, "Rental")
+		# an estimate made before value streams, with none ticked, keeps the kind it has
+		doc = new_estimate([], job_kind="Custom Panel")
+		doc.validate()
+		self.assertEqual(doc.job_kind, "Custom Panel")
+
 
 if __name__ == "__main__":
 	unittest.main()

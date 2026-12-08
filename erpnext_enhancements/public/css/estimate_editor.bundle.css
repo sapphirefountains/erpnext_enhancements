@@ -97,7 +97,22 @@
 .sf-est .row .lab { display: none; }
 .sf-est .row.oth { color: var(--sf-text-muted); font-style: italic; }
 .sf-est .row.design { background: color-mix(in srgb, var(--sf-pillar-design) 8%, transparent); }
-.sf-est .row .desc { display: flex; flex-direction: column; gap: var(--sf-space-5); min-width: 0; }
+.sf-est .row .desc { display: flex; flex-direction: column; gap: var(--sf-space-5); min-width: 0; position: relative; }
+/* The description's suggestions (the owner's review, 2026-12-08): a list under the field, over the rows below
+   it, one tap target per description with its cost type and code beside it. */
+.sf-est .sugg {
+	position: absolute; top: 44px; left: 0; right: 0; z-index: 5; max-height: 320px; overflow-y: auto;
+	display: flex; flex-direction: column; background: var(--sf-surface);
+	border: var(--sf-border-hairline) solid var(--sf-field-border); border-radius: var(--sf-radius-none);
+}
+.sf-est .sugg-i {
+	display: flex; justify-content: space-between; align-items: baseline; gap: var(--sf-space-10); min-height: 40px;
+	padding: var(--sf-space-5) var(--sf-space-10); border: 0; border-bottom: var(--sf-border-hairline) solid var(--sf-rule);
+	background: transparent; color: var(--sf-text); font: inherit; font-size: var(--sf-text-sm); text-align: left; cursor: pointer;
+}
+.sf-est .sugg-i small { color: var(--sf-text-muted); font-size: var(--sf-text-xs); white-space: nowrap; }
+.sf-est .sugg-i:hover, .sf-est .sugg-i[aria-selected="true"] { background: var(--sf-bg); color: var(--sf-text-strong); }
+.sf-est .sugg-i[aria-selected="true"] { outline: var(--sf-border-control) solid var(--sf-focus); outline-offset: -2px; }
 .sf-est .row .sub { display: flex; flex-wrap: wrap; gap: var(--sf-space-5); align-items: center; font-size: var(--sf-text-xs); color: var(--sf-text-muted); }
 /* The row's classification as one tap target; its editors are in MORE (v2 mockup's single tag line). */
 .sf-est .row .tagline {

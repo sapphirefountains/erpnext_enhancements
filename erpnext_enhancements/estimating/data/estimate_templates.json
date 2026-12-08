@@ -1,5 +1,5 @@
 {
- "_comment": "Seeded insert-only by patches/seed_estimate_templates.py and edited in the Desk afterwards. No prices: this repository is public and the numbers are Sapphire's to type. Quantities are placeholders the estimator sets. tests/test_estimating_rules.py checks every cost code against the catalog.",
+ "_comment": "Seeded insert-only by patches/seed_estimate_templates.py (Design and Rental by patches/estimate_value_streams.py) and edited in the Desk afterwards. No prices: this repository is public and the numbers are Sapphire's to type. Quantities are placeholders the estimator sets. Each template with a value_stream is what ticking that stream on an estimate adds: its phases, and its lines as suggestions (the owner's review, 2026-12-08). Design-Build has none: ticking Design and Build gives its phases. tests/test_estimating_rules.py checks every cost code against the catalog.",
  "templates": [
   {
    "template_name": "Design-Build",
@@ -62,6 +62,7 @@
   {
    "template_name": "Build",
    "job_kind": "Build",
+   "value_stream": "Build",
    "description": "A fountain Sapphire builds to someone else's design. Phase 100 still exists for plan check, organization and resource scoping.",
    "phases": [
     [100, "Design and planning", "Plan check, submittals, organization and resource scoping."],
@@ -97,7 +98,8 @@
   {
    "template_name": "Event",
    "job_kind": "Event",
-   "description": "An event or rental. No phases: each line is its own line on the quotation.",
+   "value_stream": "Event",
+   "description": "An event. No phases: each line is its own line on the quotation. A rental is its own value stream.",
    "phases": [],
    "lines": [
     [0, 1, "Fountain rental", "Equipment", "", "ea"],
@@ -112,6 +114,7 @@
   {
    "template_name": "Custom Panel",
    "job_kind": "Custom Panel",
+   "value_stream": "Custom Panel",
    "description": "Control panels built in the shop, with no rough-in or vessel. Set the quantity to the number of panels.",
    "phases": [
     [100, "Design and planning", "Panel design, drawings and project management."],
@@ -129,6 +132,44 @@
     [700, 0, "Start-up and commissioning", "Labor", "13 0812", "h"],
     [700, 0, "Owner training", "Labor", "01 7900", "h"],
     [700, 0, "Travel", "Expense", "OH-TRAVEL", "LS"]
+   ]
+  },
+  {
+   "template_name": "Design",
+   "job_kind": "Design",
+   "value_stream": "Design",
+   "description": "Sapphire's design work: phase 100 holds the four design stages, 110 to 140 (the Design Project template's stages). Tick Build too for a design-build job.",
+   "phases": [
+    [100, "Design and planning", "Design, planning and project management through construction documents."],
+    [110, "Predesign", "Site visit, program and budget confirmation."],
+    [120, "Schematic design", "Concept layout and effects for approval."],
+    [130, "Design development", "Hydraulics, equipment selection and layout developed for pricing."],
+    [140, "Construction documents", "Drawings and specifications for construction and permit."]
+   ],
+   "lines": [
+    [100, 1, "Project management", "Labor", "LAB-PM", "h"],
+    [110, 1, "Site visit, program and budget", "Labor", "LAB-DESIGN", "h"],
+    [120, 1, "Schematic design", "Labor", "LAB-DESIGN", "h"],
+    [120, 0, "Renderings", "Labor", "LAB-DESIGN-ASSIST", "h"],
+    [130, 1, "Design development", "Labor", "LAB-DESIGN", "h"],
+    [130, 1, "Hydraulic and equipment sizing", "Labor", "LAB-DESIGN-ASSIST", "h"],
+    [140, 1, "Construction documents", "Labor", "LAB-DESIGN", "h"],
+    [140, 0, "Engineering review and stamp", "Subcontract", "", "LS"]
+   ]
+  },
+  {
+   "template_name": "Rental",
+   "job_kind": "Rental",
+   "value_stream": "Rental",
+   "description": "A fountain rented out. No phases: each line is its own line on the quotation.",
+   "phases": [],
+   "lines": [
+    [0, 1, "Fountain rental", "Equipment", "", "ea"],
+    [0, 1, "Delivery and setup labor", "Labor", "LAB-DIRECT", "h"],
+    [0, 1, "Teardown and pickup labor", "Labor", "LAB-DIRECT", "h"],
+    [0, 1, "Travel", "Expense", "OH-TRAVEL", "LS"],
+    [0, 0, "Water and treatment", "Material", "", "LS"],
+    [0, 0, "Power distribution", "Equipment", "", "LS"]
    ]
   }
  ]

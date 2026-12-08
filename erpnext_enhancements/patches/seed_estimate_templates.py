@@ -34,6 +34,8 @@ def _template(spec):
 	doc = frappe.new_doc("Estimate Template")
 	doc.template_name = spec["template_name"]
 	doc.job_kind = spec["job_kind"]
+	if spec.get("value_stream") and doc.meta.has_field("value_stream"):
+		doc.value_stream = spec["value_stream"]
 	doc.description = spec.get("description")
 	for number, label, scope in spec["phases"]:
 		doc.append("phases", {"phase_number": number, "label": label, "scope_text": scope})

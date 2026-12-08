@@ -94,7 +94,7 @@ class Row(dict):
 
 
 class Meta:
-	FIELDS = {"Quotation": {"custom_source_opportunity", "custom_estimate"}}
+	FIELDS = {"Quotation": {"custom_source_opportunity", "custom_estimate"}, "Estimate Template": {"value_stream"}}
 
 	def __init__(self, doctype):
 		self.doctype = doctype
@@ -277,6 +277,9 @@ def setUpModule():
 			return len(STORE.get(doctype, {}))
 
 		def table_exists(self, doctype):
+			return True
+
+		def has_column(self, doctype, column):
 			return True
 
 		def commit(self):
@@ -515,7 +518,11 @@ class TestSeeds(unittest.TestCase):
 			mod.execute()
 		self.assertIn("Estimator", STORE["Role"])
 		self.assertTrue(STORE["Estimate Rate Card"]["Standard"]["is_default"])
-		self.assertEqual(set(STORE["Estimate Template"]), {"Design-Build", "Build", "Event", "Custom Panel"})
+		self.assertEqual(
+			set(STORE["Estimate Template"]), {"Design-Build", "Build", "Event", "Custom Panel", "Design", "Rental"}
+		)
+		self.assertEqual(STORE["Estimate Template"]["Rental"]["value_stream"], "Rental")
+		self.assertIsNone(STORE["Estimate Template"]["Design-Build"].get("value_stream"))
 		self.assertIn("EST-SCOPE", STORE["Item"])
 		self.assertEqual(len(STORE["Item Price"]), 1)
 		self.assertEqual(LOG["errors"], [])
@@ -526,7 +533,31 @@ class TestSeeds(unittest.TestCase):
 			mod.execute()  # must not raise: a raising patch aborts the deploy
 		self.assertIn("Estimating seed: Estimator role", LOG["errors"])
 		self.assertIn("Estimating seed: Item EST-SCOPE", LOG["errors"])
-		self.assertEqual(sum(1 for e in LOG["errors"] if e.startswith("Estimating seed: template ")), 4)
+		self.assertEqual(sum(1 for e in LOG["errors"] if e.startswith("Estimating seed: template ")), 6)
+
+	def test_value_streams_patch_adds_templates_sets_streams_and_backfills_estimates(self):
+		# A site seeded before value streams: four templates, none with a stream; two older estimates.
+		for name, kind in (("Design-Build", "Design-Build"), ("Build", "Build"), ("Event", "Event"), ("Custom Panel", "Custom Panel")):
+			STORE["Estimate Template"][name] = {"template_name": name, "job_kind": kind, "disabled": 0}
+		STORE["Estimate"]["EST-1"] = {"job_kind": "Design-Build"}
+		STORE["Estimate"]["EST-2"] = {"job_kind": "Event", "stream_rental": 1}
+		mod = importlib.reload(importlib.import_module("erpnext_enhancements.patches.estimate_value_streams"))
+		mod.execute()
+		mod.execute()  # safe twice
+		tpl = STORE["Estimate Template"]
+		self.assertEqual({n: tpl[n].get("value_stream") for n in tpl}, {
+			"Design-Build": None, "Build": "Build", "Event": "Event", "Custom Panel": "Custom Panel",
+			"Design": "Design", "Rental": "Rental",
+		})
+		self.assertEqual(STORE["Estimate"]["EST-1"].get("stream_design"), 1)
+		self.assertEqual(STORE["Estimate"]["EST-1"].get("stream_build"), 1)
+		self.assertIsNone(STORE["Estimate"]["EST-2"].get("stream_event"), "a ticked estimate is left alone")
+		self.assertEqual(LOG["errors"], [])
+
+		reset()
+		FAIL_INSERT.add("Estimate Template")
+		mod.execute()  # must not raise
+		self.assertEqual(sorted(LOG["errors"]), ["Estimating seed: template Design", "Estimating seed: template Rental"])
 
 	def test_one_bad_template_does_not_stop_the_others(self):
 		mod = importlib.import_module("erpnext_enhancements.patches.seed_estimate_templates")
@@ -542,7 +573,7 @@ class TestSeeds(unittest.TestCase):
 			mod.execute()
 		finally:
 			mod._template = real
-		self.assertEqual(set(STORE["Estimate Template"]), {"Design-Build", "Event", "Custom Panel"})
+		self.assertEqual(set(STORE["Estimate Template"]), {"Design-Build", "Event", "Custom Panel", "Design", "Rental"})
 		self.assertEqual(LOG["errors"], ["Estimating seed: template Build"])
 
 

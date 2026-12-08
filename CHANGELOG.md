@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.892.0] - 2026-12-08
+
+### Changed
+
+- **Estimate form, from the owner's review on 2026-12-08 (part 2 of 3: value streams and line
+  suggestions).**
+  - **Value streams replace the job kind and the template picker.** A new *Value streams* section
+    has six checkboxes: Design, Build, Event, Rental, Custom Panel, Product. A job ticks every stream
+    it involves. `job_kind` is now hidden and read-only, and the controller sets it from the ticked
+    streams (Design and Build give `Design-Build`; `rules.job_kind_for`), so the Opportunity
+    band, the SOV and every reader of the job kind still see one value. `job_kind` gains `Design` and
+    `Rental`. The form band maps them to the design and rental streams.
+  - **Each ticked stream adds its phases, deduplicated.** Every Estimate Template now carries a
+    `value_stream`, at most one enabled template per stream. Ticking a stream adds the phases its
+    template lists that the estimate lacks. Unticking removes only phases that no other ticked
+    stream wants and that hold no line. A phase with work in it is never dropped.
+  - **Templates add phases only.** The Actions > Apply Template menu item and its line checklist
+    dialog are gone. A template's lines are now suggestions (below), and the template's own lines
+    table is labeled *Line suggestions*. `Estimate Template Line.include` is hidden, no longer used.
+  - **ADD LINE under every phase.** An empty phase draws open, with its add button showing.
+  - **The description suggests, per phase.** Typing in a line's description lists matches. They come
+    from that phase's template lines (then its parent phase's) plus descriptions already used on
+    estimates. They rank by prefix match, then a ticked stream, then use count. Arrow keys, Enter and
+    Escape work; free text is always allowed. A pick fills the cost type, the cost code and a blank or
+    `LS` unit, and the labor rate for a labor line. It never overwrites a cost code already set.
+    The data comes from one new read endpoint, `api.estimating.stream_setup` (GET; checks Estimate
+    read permission; descriptions are merged case-insensitively, 40 per phase).
+  - **Two new seeded templates: Design** (phases 100 to 140, the design lines from Design-Build) **and
+    Rental** (no phases, six lines). The Event template's description no longer says it covers
+    rentals.
+  - **Patch `estimate_value_streams`** inserts the two templates where missing and sets the
+    `value_stream` of a seeded template that lacks one, unless another template already has that
+    stream. It ticks the streams of existing estimates from their job kind, only where no stream is
+    ticked (`update_modified=False`). It runs through `estimating.seed.run`, so a failing step logs
+    an Error Log and never stops `bench migrate`. The new Check columns are on a normal doctype and
+    start at 0 on every row, which is the state the backfill looks for.
+  - The editor bundle's level goes to 2 (`VERSION` and `REQUIRED_EDITOR_LEVEL`), because the form now
+    calls `apply_streams`.
+
 ## [1.891.0] - 2026-12-08
 
 ### Changed

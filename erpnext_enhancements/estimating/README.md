@@ -1,7 +1,7 @@
 # Estimating
 
 Sapphire's estimating tool: an **Estimate** is priced lines grouped by phase, built quickly from a
-job-kind template, and it issues a native draft **Quotation**. This is milestone 1 of the full
+set of value streams, and it issues a native draft **Quotation**. This is milestone 1 of the full
 concept the operations manager chose at the 2026-11-19 Weekly Operations Review (Estimate → schedule of values → pay
 applications with percent-complete billing). The plan is the ERPNext task tree **TASK-2026-02056**;
 the decisions it follows are TASK-2026-02149 (D15–D18, the Estimator role and the cost wall), the
@@ -55,6 +55,21 @@ already sent. A blank override inherits; `0` is a real rate.
   820px its table needs. Below that the rows become labelled cards, as before, for a phone.
 - **Cost is broken down by type in Totals:** Material and Labor always, Equipment, Subcontract and
   Expense only when they carry a cost (`editor.cost_breakdown`).
+- **Value streams, not a job kind.** The estimate ticks every stream the job covers: Design, Build,
+  Event, Rental, Custom Panel, Product. Each tick adds the phases of that stream's template, each
+  phase once (Design's 100 before Build's; `rules.stream_phases`, twinned in the editor). Unticking
+  takes away only that stream's phases that hold no line, never a phase added by hand. Templates add
+  **phases only**: the "tick what this job needs" checklist and Apply Template are gone. `job_kind` stays,
+  hidden, set from the streams on every save (`rules.job_kind_for`) for list filters, the band's stripe
+  and the quotation's tax rule: Product only when nothing that improves real property is ticked with it.
+- **Every phase has + ADD LINE under it**, and a phase with no line yet is drawn open, so it shows.
+- **The description suggests names, per phase.** Focused and empty, it lists the phase's top
+  suggestions; typing searches them; free text is always allowed. They come from the templates' lines
+  and the descriptions already used on estimates in that phase, one per name whatever its case, most
+  used first, the ticked streams' first (`rules.line_suggestions`, `api/estimating.stream_setup`,
+  `editor.suggestions_for`). Picking one, or typing one out, fills its cost type, code and unit, but
+  only on a line with no cost code yet. The point is one name for one thing across estimators: the owner
+  works from descriptions, not cost codes.
 
 ## Phases
 
@@ -83,8 +98,8 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `doctype/estimate/` | **Estimate** (`EST-.YY.-.####`): header, rates, phases, lines, totals; every save prices it again. Status Draft → Issued → Superseded (a superseded revision is read-only). `estimate.js` mounts the lines editor | form; `api/estimating.py` |
 | `doctype/estimate_line/`, `doctype/estimate_phase/` | Child tables: a priced line (inputs, overrides, every computed amount) and a phase (label, customer-facing scope, overrides, totals) | Estimate |
 | `doctype/estimate_rate_card/` | Markup by cost type, contingency, insurance, fee, commission, use tax, labor cost per hour. One default | copied onto new Estimates |
-| `doctype/estimate_template/` (+ `_phase`, `_line`) | A job kind's phases and a checklist of candidate lines; applying it shows the checklist with the ticked lines pre-selected (concept card 10) | the form's Apply Template |
-| `data/estimate_templates.json` | The four seeded templates (Design-Build, Build, Event, Custom Panel). No prices | `patches/seed_estimate_templates.py` |
+| `doctype/estimate_template/` (+ `_phase`, `_line`) | A value stream's phases, and the line descriptions suggested in each. One enabled template per `value_stream`; ticking the stream on an Estimate adds its phases (the checklist dialog of concept card 10 is gone, 2026-12-08) | `api/estimating.stream_setup`, the editor's `apply_streams` |
+| `data/estimate_templates.json` | The seeded templates: Design, Build, Custom Panel, Event and Rental, one per value stream, and Design-Build (no stream; kept for estimates made from it). No prices | `patches/seed_estimate_templates.py`, `patches/estimate_value_streams.py` |
 | `seed.py` | What the seed patches create (EST-SCOPE, its name, its zero price) and `run`, the never-raise wrapper they share | `patches/seed_estimate_*`, `api/estimating.py` |
 | `links.py` | `on_trash` for both sides of the Estimate ↔ Quotation link, so either can be deleted first | Quotation `doc_events`; `Estimate.on_trash` |
 | `../api/estimating.py` | `issue_quotation` (POST), `new_revision` (POST), `cost_codes` (GET) | the form and the editor |
@@ -97,7 +112,8 @@ Account, Opportunity and Project pickers need read on those doctypes.
 |---|---|
 | `seed_estimator_role` (pre) | The **Estimator** role. Granted to nobody |
 | `seed_estimate_rate_card` | One empty default **Standard** rate card, every rate 0 (the repo is public; Finance types the rates). Skipped when any card exists |
-| `seed_estimate_templates` | The four templates, insert-only by name |
+| `seed_estimate_templates` | The templates, insert-only by name |
+| `estimate_value_streams` | The Design and Rental templates, a `value_stream` on the seeded ones lacking it, and an older estimate's streams ticked from its job kind (v1.892.0) |
 | `seed_estimate_scope_item` | Item **EST-SCOPE** (`SERVICE, ESTIMATE SCOPE`, non-stock, sales only, unit Unit) that every Quotation line uses, and a **0 Item Price** for it on the default selling price list |
 | `estimate_labor_burden` (v1.891.0) | Each stored `markup_labor` moves to `labor_burden_pct`, on rate cards and estimates; an estimate's figures are re-stored only when its total stays the same to the cent, else it is left alone and named in the Error Log |
 

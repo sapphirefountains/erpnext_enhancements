@@ -12,7 +12,7 @@
 // The editor bundle's API level this script needs; equal to VERSION in public/js/estimate_editor.bundle.js
 // (scripts/test_estimate_math.mjs fails the build if they differ). A tab open across a deploy can pair this
 // script with an older bundle, so it asks first and draws a "reload" note rather than throwing.
-const REQUIRED_EDITOR_LEVEL = 1;
+const REQUIRED_EDITOR_LEVEL = 2;
 
 // The form head band's API level (public/js/sf_form_band.bundle.js VERSION; scripts/test_form_band.mjs holds
 // them equal). An older bundle in a tab open across a deploy means no band, never an error: it is decoration.
@@ -103,7 +103,6 @@ frappe.ui.form.on("Estimate", {
 		const editable = frm.doc.status !== "Superseded" && frm.perm[0] && frm.perm[0].write;
 		if (!frm.is_new() && editable) {
 			frm.add_custom_button(__("Issue Quotation"), () => with_editor(frm, (ed) => ed.issue(frm)));
-			frm.add_custom_button(__("Apply Template"), () => with_editor(frm, (ed) => ed.apply_template(frm, frm.doc.template)), __("Actions"));
 			frm.add_custom_button(__("New Revision"), () => with_editor(frm, (ed) => ed.new_revision(frm)), __("Actions"));
 		}
 		// Milestone 2: the estimate fills a schedule of values once; its rows stay editable there.
@@ -119,12 +118,6 @@ frappe.ui.form.on("Estimate", {
 			frm.add_custom_button(__("Previous Revision"), () =>
 				frappe.set_route("Form", "Estimate", frm.doc.previous_revision)
 			, __("View"));
-		}
-	},
-
-	template(frm) {
-		if (frm.doc.template && !(frm.doc.lines || []).length) {
-			with_editor(frm, (ed) => ed.apply_template(frm, frm.doc.template));
 		}
 	},
 
@@ -195,6 +188,14 @@ const redraw = (frm) => !frm.__estimate_editing && with_editor(frm, (ed) => ed.r
 const rate_handlers = {};
 RATE_FIELDS.forEach((f) => (rate_handlers[f] = refresh_numbers));
 frappe.ui.form.on("Estimate", rate_handlers);
+
+// A value stream ticked or unticked adds its phases, or takes away its phases that hold no line (the owner's
+// review, 2026-12-08: streams replace the job kind and the template picker; templates add phases only).
+const stream_handlers = {};
+["stream_design", "stream_build", "stream_custom_panel", "stream_event", "stream_rental", "stream_product"].forEach(
+	(f) => (stream_handlers[f] = (frm) => with_editor(frm, (ed) => ed.apply_streams(frm)))
+);
+frappe.ui.form.on("Estimate", stream_handlers);
 
 const line_handlers = { lines_remove: redraw, lines_add: redraw };
 ["qty", "unit_cost", "sheet_price", "markup_override", "contingency_override", "insurance_override", "fee_override", "commission_override"].forEach(

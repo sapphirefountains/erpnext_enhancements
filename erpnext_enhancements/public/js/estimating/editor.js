@@ -133,7 +133,7 @@ function state(frm) {
 	// when the document changes (after New Revision, say) instead of carrying one estimate's folds to the next.
 	const s = frm.__estimate_editor;
 	if (!s || s.doc !== frm.doc.name) {
-		frm.__estimate_editor = { doc: frm.doc.name, open: null, more: new Set(), codes: s ? s.codes : null };
+		frm.__estimate_editor = { doc: frm.doc.name, open: null, more: new Set(), codes: s ? s.codes : null, setup: s ? s.setup : null };
 	}
 	return frm.__estimate_editor;
 }
@@ -164,6 +164,21 @@ async function loadCodes(frm) {
 		s.codes = [];
 	}
 	return s.codes;
+}
+
+// The value streams' templates (the phases a tick adds) and the per-phase description suggestions, once
+// per page like the cost codes. A failure leaves the editor working: no suggestions, and a tick adds nothing.
+async function loadSetup(frm) {
+	const s = state(frm);
+	if (s.setup) return s.setup;
+	if (window.__sf_estimate_setup) return (s.setup = window.__sf_estimate_setup);
+	try {
+		const r = await frappe.call({ method: "erpnext_enhancements.api.estimating.stream_setup", type: "GET" });
+		s.setup = window.__sf_estimate_setup = r.message || { templates: [], suggestions: {} };
+	} catch (e) {
+		s.setup = { templates: [], suggestions: {} };
+	}
+	return s.setup;
 }
 
 // ------------------------------------------------------------------------------------------ drawing
@@ -265,9 +280,10 @@ function lineRow(frm, line, result, cost) {
 	return `<div class="row${byOthers ? " oth" : ""}${line.basis === "Design" ? " design" : ""}" data-row="${esc(
 		line.name
 	)}">
-		<span class="desc"><input type="text" class="desc-in" aria-label="Description" data-key="${k(
-			"description"
-		)}" data-field="description" value="${esc(line.description || "")}" placeholder="Describe the line"${dis}>
+		<span class="desc"><input type="text" class="desc-in" aria-label="Description" role="combobox" aria-autocomplete="list"
+			aria-expanded="false" autocomplete="off" data-key="${k("description")}" data-field="description" value="${esc(
+				line.description || ""
+			)}" placeholder="Describe the line, or pick a suggestion"${dis}>
 			<span class="sub">${tagLine}</span>
 		</span>
 		<span class="q"><span class="lab">Qty</span>${
@@ -310,8 +326,9 @@ function header(cost) {
 
 function phaseBlock(frm, number, nested, linesHere, cost) {
 	const s = state(frm);
-	const open = s.open.has(number);
 	const ro = !frm.__estimate_editable;
+	// A phase with no line yet is just its ADD LINE, so it is drawn open: every phase has one under it.
+	const open = s.open.has(number) || (!linesHere.length && !ro);
 	const title = number ? `${number} ${phase_label(frm, number)}` : phase_label(frm, 0);
 	let body = "";
 	if (open) {
@@ -320,9 +337,9 @@ function phaseBlock(frm, number, nested, linesHere, cost) {
 			linesHere.map((l) => lineRow(frm, l, null, cost)).join("") +
 			(ro
 				? ""
-				: `<div class="addrow"><button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="add" data-phase="${number}">+ ADD LINE${
-						number ? ` TO ${number}` : ""
-				  }</button></div>`);
+				: `<div class="addrow"><button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="add" data-phase="${number}" aria-label="${esc(
+						number ? `Add a line to ${number} ${phase_label(frm, number)}` : "Add a line"
+					)}">+ ADD LINE</button></div>`);
 	}
 	return `<div class="phase${nested ? " nested" : ""}" data-phase="${number}">
 		<button type="button" class="ph" data-act="toggle" data-phase="${number}" aria-expanded="${open}">
@@ -376,7 +393,6 @@ function draw(frm) {
 						<h2>Lines</h2>
 						<span class="muted" data-cell="linecount"></span>
 						<span class="tools">
-							${ro ? "" : `<button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="template">APPLY TEMPLATE</button>`}
 							${ro ? "" : `<button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="addphase">+ PHASE</button>`}
 						</span>
 					</div>
@@ -573,6 +589,7 @@ async function applyChange(frm, el) {
 	await frappe.model.set_value(line.doctype, line.name, field, value);
 
 	let structural = ["phase_number", "by_others", "cost_type", "basis"].includes(field);
+	if (field === "description" && (await fillFromSuggestion(frm, line))) structural = true;
 	if (field === "cost_code") {
 		const codes = state(frm).codes || [];
 		const hit = codes.find((c) => c.code === value);
@@ -581,14 +598,14 @@ async function applyChange(frm, el) {
 			structural = true;
 		}
 	}
-	if ((field === "cost_type" || field === "cost_code") && line.cost_type === "Labor" && !Number(line.unit_cost)) {
+	if (["cost_type", "cost_code", "description"].includes(field) && line.cost_type === "Labor" && !Number(line.unit_cost)) {
 		if (Number(frm.doc.labor_rate)) await frappe.model.set_value(line.doctype, line.name, "unit_cost", frm.doc.labor_rate);
 		if (!line.uom || line.uom === "LS") await frappe.model.set_value(line.doctype, line.name, "uom", "h");
 		structural = true;
 	}
 	if (field === "phase_number" && value) state(frm).open.add(value);
 	// The tag line shows the type, code and basis: a code edit is not structural, so it would go stale.
-	if (["cost_type", "cost_code", "basis"].includes(field)) refreshTag(frm, line);
+	if (["cost_type", "cost_code", "basis", "description"].includes(field)) refreshTag(frm, line);
 	if (structural) redrawSoon(frm);
 	else numbers(frm);
 }
@@ -671,81 +688,193 @@ function addPhase(frm) {
 	d.show();
 }
 
-export async function apply_template(frm, template) {
-	if (!template) {
-		frappe.prompt(
-			{ fieldname: "template", fieldtype: "Link", options: "Estimate Template", label: __("Template"), reqd: 1 },
-			(v) => apply_template(frm, v.template),
-			__("Apply a template")
-		);
-		return;
-	}
-	const tpl = await frappe.db.get_doc("Estimate Template", template);
-	const lines = tpl.lines || [];
-	const labels = {};
-	for (const p of tpl.phases || []) labels[em.phase_number(p.phase_number)] = p.label;
-	const fields = [];
-	const groups = {};
-	lines.forEach((l, i) => (groups[em.phase_number(l.phase_number)] = groups[em.phase_number(l.phase_number)] || []).push([l, i]));
-	for (const number of Object.keys(groups).map(Number).sort((a, b) => a - b)) {
-		fields.push({
-			fieldtype: "Section Break",
-			label: number ? esc([number, labels[number] || DEFAULT_PHASE_LABELS[number] || ""].join(" ")) : __("Lines"),
-		});
-		for (const [l, i] of groups[number]) {
-			fields.push({
-				fieldname: `l_${i}`,
-				fieldtype: "Check",
-				default: l.include ? 1 : 0,
-				// Frappe draws a control's label as HTML, so a typed description is escaped here too.
-				label: esc([l.description, "·", qtyText(l.qty || 1), l.uom || ""].join(" ").trim()),
-			});
+/** The value streams ticked on the estimate, in the order they add phases (rules.STREAMS; the node suite
+ * holds the two lists equal). */
+export const STREAMS = [
+	["stream_design", "Design"],
+	["stream_build", "Build"],
+	["stream_custom_panel", "Custom Panel"],
+	["stream_event", "Event"],
+	["stream_rental", "Rental"],
+	["stream_product", "Product"],
+];
+
+export function ticked_streams(doc) {
+	return STREAMS.filter(([field]) => Number(doc[field])).map(([, name]) => name);
+}
+
+/** The twin of rules.stream_phases: each phase the ticked streams add, once, its first stream's label. Pure. */
+export function stream_phases(streams, templates) {
+	const byStream = {};
+	for (const t of templates || []) if (t.value_stream && !byStream[t.value_stream]) byStream[t.value_stream] = t;
+	const out = new Map();
+	for (const stream of streams || []) {
+		for (const row of (byStream[stream] || {}).phases || []) {
+			const n = em.phase_number(row.phase_number);
+			if (n && !out.has(n))
+				out.set(n, { phase_number: n, label: String(row.label || "").trim() || DEFAULT_PHASE_LABELS[n] || `Phase ${n}`, scope_text: row.scope_text || "" });
 		}
 	}
-	if (!fields.length) {
-		frappe.msgprint(__("Template {0} has no lines yet.", [esc(template)]));
-		return;
+	return [...out.keys()].sort((x, y) => x - y).map((n) => out.get(n));
+}
+
+/**
+ * What a change of the value-stream ticks does to the phase rows (the owner's review, 2026-12-08): every
+ * phase a ticked stream lists is added once; a phase only an unticked stream lists goes, but only while no
+ * line sits in it or in a stage under it, so unticking never takes work away. A phase added by hand (+ PHASE)
+ * is no stream's and stays. Returns { add: [rows], remove: [numbers] }. Pure.
+ */
+export function stream_phase_changes(doc, templates) {
+	const have = new Set((doc.phases || []).map((p) => em.phase_number(p.phase_number)));
+	const wanted = stream_phases(ticked_streams(doc), templates);
+	const keep = new Set(wanted.map((r) => r.phase_number));
+	const unticked = STREAMS.map(([, name]) => name).filter((name) => !ticked_streams(doc).includes(name));
+	const used = new Set();
+	for (const l of doc.lines || []) em.phase_chain(l.phase_number).forEach((n) => used.add(n));
+	const remove = stream_phases(unticked, templates)
+		.map((r) => r.phase_number)
+		.filter((n) => have.has(n) && !keep.has(n) && !used.has(n));
+	return { add: wanted.filter((r) => !have.has(r.phase_number)), remove };
+}
+
+/** A value stream was ticked or unticked: add and remove its phases. Never adds a line. */
+export async function apply_streams(frm) {
+	const setup = await loadSetup(frm);
+	const { add, remove } = stream_phase_changes(frm.doc, setup.templates);
+	if (!add.length && !remove.length) return;
+	for (const n of remove) {
+		const row = (frm.doc.phases || []).find((p) => em.phase_number(p.phase_number) === n);
+		if (row) frappe.model.clear_doc(row.doctype, row.name);
 	}
-	const d = new frappe.ui.Dialog({
-		title: __("{0}: tick what this job needs", [esc(template)]),
-		fields,
-		size: "large",
-		primary_action_label: __("Add ticked lines"),
-		primary_action(values) {
-			for (const p of tpl.phases || []) {
-				const n = em.phase_number(p.phase_number);
-				if (!(frm.doc.phases || []).some((x) => em.phase_number(x.phase_number) === n)) {
-					const row = frappe.model.add_child(frm.doc, "Estimate Phase", "phases");
-					row.phase_number = n;
-					row.label = p.label;
-					row.scope_text = p.scope_text;
-				}
-			}
-			let added = 0;
-			lines.forEach((l, i) => {
-				if (!values[`l_${i}`]) return;
-				const row = frappe.model.add_child(frm.doc, "Estimate Line", "lines");
-				row.phase_number = em.phase_number(l.phase_number);
-				row.description = l.description;
-				row.cost_type = l.cost_type || "Material";
-				row.cost_code = l.cost_code || "";
-				row.qty = l.qty || 1;
-				row.uom = l.uom || "LS";
-				row.basis = l.basis || "";
-				row.unit_cost = l.unit_cost || (row.cost_type === "Labor" ? Number(frm.doc.labor_rate) || 0 : 0);
-				added += 1;
-			});
-			if (!frm.doc.template) frm.doc.template = template;
-			frm.dirty();
-			frm.refresh_field("phases");
-			frm.refresh_field("lines");
-			state(frm).open = null;
-			d.hide();
-			draw(frm);
-			frappe.show_alert({ message: __("Added {0} lines from {1}.", [added, esc(template)]), indicator: "green" });
-		},
+	for (const r of add) {
+		const row = frappe.model.add_child(frm.doc, "Estimate Phase", "phases");
+		row.phase_number = r.phase_number;
+		row.label = r.label;
+		row.scope_text = r.scope_text;
+	}
+	frm.dirty();
+	frm.refresh_field("phases");
+	add.forEach((r) => state(frm).open.add(r.phase_number));
+	draw(frm);
+}
+
+// ------------------------------------------------------------------------------------------ suggestions
+
+/** How many suggestions show under a description at once; typing searches all of the phase's. */
+export const SHOW_SUGGESTIONS = 8;
+
+/**
+ * The suggestions for a line's description (the owner's review, 2026-12-08: one name for one thing across
+ * estimators, chosen by description, not by cost code). Its own phase's first, then the phase it nests
+ * under; within those, the ticked streams' template lines first, then the most used. Empty text: the top
+ * few. Text: the ones containing it, those starting with it first. Free text is always allowed: these only
+ * offer. Pure.
+ */
+export function suggestions_for(setup, phase, text, streams) {
+	const all = (setup && setup.suggestions) || {};
+	const ticked = new Set(streams || []);
+	const seen = new Set();
+	const pool = [];
+	const chain = em.phase_chain(phase);
+	(chain.length ? chain : [0]).forEach((n, depth) => {
+		for (const sg of all[String(n)] || []) {
+			const key = String(sg.description || "").toLowerCase();
+			if (!key || seen.has(key)) continue;
+			seen.add(key);
+			pool.push({ sg, depth, mine: (sg.streams || []).some((x) => ticked.has(x)) ? 0 : 1 });
+		}
 	});
-	d.show();
+	const q = String(text || "").trim().toLowerCase();
+	const hits = q
+		? pool.filter((p) => p.sg.description.toLowerCase().includes(q) && p.sg.description.toLowerCase() !== q)
+		: pool;
+	const starts = (p) => (q && p.sg.description.toLowerCase().startsWith(q) ? 0 : 1);
+	hits.sort((x, y) => starts(x) - starts(y) || x.depth - y.depth || x.mine - y.mine || (y.sg.uses || 0) - (x.sg.uses || 0));
+	return hits.slice(0, SHOW_SUGGESTIONS).map((p) => p.sg);
+}
+
+/** The suggestion a typed description matches exactly (any case), so typing it out fills the same as picking. */
+export function suggestion_match(setup, phase, text) {
+	const q = String(text || "").trim().toLowerCase();
+	if (!q) return null;
+	const chain = em.phase_chain(phase);
+	for (const n of chain.length ? chain : [0]) {
+		const hit = (((setup && setup.suggestions) || {})[String(n)] || []).find((sg) => sg.description.toLowerCase() === q);
+		if (hit) return hit;
+	}
+	return null;
+}
+
+function closeSuggestions(root) {
+	root.querySelectorAll(".sugg").forEach((el) => el.remove());
+	root.querySelectorAll('.desc-in[aria-expanded="true"]').forEach((el) => {
+		el.setAttribute("aria-expanded", "false");
+		el.removeAttribute("aria-activedescendant");
+		el.removeAttribute("aria-controls");
+	});
+}
+
+function showSuggestions(frm, input) {
+	const root = frm.fields_dict.lines_editor.$wrapper.get(0);
+	closeSuggestions(root);
+	if (!frm.__estimate_editable || input.disabled) return;
+	const line = lineDoc(frm, input.closest(".row").dataset.row);
+	if (!line || state(frm).quiet === line.name) return;
+	const list = suggestions_for(state(frm).setup, em.phase_number(line.phase_number), input.value, ticked_streams(frm.doc));
+	if (!list.length) return;
+	const id = `sf-est-sugg-${line.name}`;
+	const box = document.createElement("div");
+	box.className = "sugg";
+	box.id = id;
+	box.setAttribute("role", "listbox");
+	box.setAttribute("aria-label", "Suggested descriptions");
+	box.innerHTML = list
+		.map(
+			(sg, i) =>
+				`<button type="button" class="sugg-i" role="option" tabindex="-1" id="${esc(`${id}-${i}`)}" data-act="sugg" data-desc="${esc(
+					sg.description
+				)}" aria-selected="false"><span>${esc(sg.description)}</span><small>${esc(
+					[sg.cost_type, sg.cost_code].filter(Boolean).join(" · ")
+				)}</small></button>`
+		)
+		.join("");
+	input.after(box);
+	input.setAttribute("aria-expanded", "true");
+	input.setAttribute("aria-controls", id);
+}
+
+function moveSuggestion(input, step) {
+	const box = input.parentElement.querySelector(".sugg");
+	if (!box) return false;
+	const items = [...box.querySelectorAll(".sugg-i")];
+	const at = items.findIndex((el) => el.getAttribute("aria-selected") === "true");
+	const next = items[(at + step + items.length) % items.length];
+	items.forEach((el) => el.setAttribute("aria-selected", String(el === next)));
+	input.setAttribute("aria-activedescendant", next.id);
+	next.scrollIntoView({ block: "nearest" });
+	return true;
+}
+
+function pickSuggestion(frm, btn) {
+	const input = btn.closest(".desc").querySelector(".desc-in");
+	input.value = btn.dataset.desc;
+	// Picked: the redraw that follows puts the focus back here, and must not open the list again over it.
+	state(frm).quiet = input.closest(".row").dataset.row;
+	closeSuggestions(frm.fields_dict.lines_editor.$wrapper.get(0));
+	input.focus();
+	// The change handler writes the description and, when it matches a suggestion, its type, code and unit.
+	input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+// A picked (or typed-out) suggestion fills the line's cost type, code and unit, but only on a line that
+// has no cost code yet: it never overwrites what someone set.
+async function fillFromSuggestion(frm, line) {
+	const hit = suggestion_match(state(frm).setup, em.phase_number(line.phase_number), line.description);
+	if (!hit || String(line.cost_code || "").trim()) return false;
+	if (hit.cost_type && hit.cost_type !== line.cost_type) await frappe.model.set_value(line.doctype, line.name, "cost_type", hit.cost_type);
+	if (hit.cost_code) await frappe.model.set_value(line.doctype, line.name, "cost_code", hit.cost_code);
+	if (hit.uom && (!line.uom || line.uom === "LS")) await frappe.model.set_value(line.doctype, line.name, "uom", hit.uom);
+	return true;
 }
 
 export async function copy_rates(frm, card) {
@@ -808,6 +937,46 @@ function bind(frm, root) {
 	root.__sf_estimate_frm = frm;
 	if (root.__sf_estimate_bound) return;
 	root.__sf_estimate_bound = true;
+	// The description's suggestions: shown on focus and as you type, picked by tap, click or Enter.
+	root.addEventListener("focusin", (e) => {
+		if (e.target.classList && e.target.classList.contains("desc-in")) showSuggestions(root.__sf_estimate_frm, e.target);
+	});
+	root.addEventListener("input", (e) => {
+		if (!(e.target.classList && e.target.classList.contains("desc-in"))) return;
+		state(root.__sf_estimate_frm).quiet = null;
+		showSuggestions(root.__sf_estimate_frm, e.target);
+	});
+	root.addEventListener("focusout", (e) => {
+		if (!(e.target.classList && e.target.classList.contains("desc-in"))) return;
+		// A tap on a suggestion moves focus to it first; it closes the list itself once it has picked.
+		setTimeout(() => {
+			if (!root.contains(document.activeElement) || !document.activeElement.closest(".sugg")) closeSuggestions(root);
+		}, 250);
+	});
+	root.addEventListener("mousedown", (e) => {
+		// Keep the focus in the description while a suggestion is clicked, so the list is not closed under it.
+		if (e.target.closest && e.target.closest(".sugg-i")) e.preventDefault();
+	});
+	root.addEventListener("keydown", (e) => {
+		const el = e.target;
+		if (!(el.classList && el.classList.contains("desc-in"))) return;
+		if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+			if (!el.parentElement.querySelector(".sugg")) {
+				state(root.__sf_estimate_frm).quiet = null;
+				showSuggestions(root.__sf_estimate_frm, el);
+			}
+			if (moveSuggestion(el, e.key === "ArrowDown" ? 1 : -1)) e.preventDefault();
+		} else if (e.key === "Enter") {
+			const on = el.parentElement.querySelector('.sugg-i[aria-selected="true"]');
+			if (on) {
+				e.preventDefault();
+				pickSuggestion(root.__sf_estimate_frm, on);
+			}
+		} else if (e.key === "Escape" && el.parentElement.querySelector(".sugg")) {
+			e.preventDefault();
+			closeSuggestions(root);
+		}
+	});
 	root.addEventListener("change", (e) => {
 		const el = e.target;
 		if (el.dataset && el.dataset.field) onChange(root.__sf_estimate_frm, el);
@@ -841,7 +1010,7 @@ function bind(frm, root) {
 		} else if (act === "fillall") {
 			const { byName } = lineResults(frm);
 			backfill(frm, (frm.doc.lines || []).filter((l) => byName[l.name] && byName[l.name].needs_cost && Number(l.sheet_price)));
-		} else if (act === "template") apply_template(frm, frm.doc.template);
+		} else if (act === "sugg") pickSuggestion(frm, btn);
 		else if (act === "addphase") addPhase(frm);
 		else if (act === "save") frm.save();
 		else if (act === "issue") issue(frm);
@@ -850,7 +1019,7 @@ function bind(frm, root) {
 
 /** Draw the editor into the form; called from the form's refresh and after any table edit. */
 export async function mount(frm) {
-	await loadCodes(frm);
+	await Promise.all([loadCodes(frm), loadSetup(frm)]);
 	draw(frm);
 }
 

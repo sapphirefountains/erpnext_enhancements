@@ -124,6 +124,142 @@ def missing_phases(existing, line_numbers):
 	return sorted(need - have)
 
 
+#: The value streams an estimate can tick, in the order they add phases (the owner's review, 2026-12-08:
+#: a job ticks several, and never picks from a list of every combination). The check field, then the
+#: name an Estimate Template's ``value_stream`` carries.
+STREAMS = (
+	("stream_design", "Design"),
+	("stream_build", "Build"),
+	("stream_custom_panel", "Custom Panel"),
+	("stream_event", "Event"),
+	("stream_rental", "Rental"),
+	("stream_product", "Product"),
+)
+
+#: The job kind an older estimate carried, as the streams it means (for the backfill patch).
+JOB_KIND_STREAMS = {
+	"Design-Build": ("Design", "Build"),
+	"Build": ("Build",),
+	"Design": ("Design",),
+	"Event": ("Event",),
+	"Rental": ("Rental",),
+	"Custom Panel": ("Custom Panel",),
+	"Product": ("Product",),
+}
+
+
+def ticked_streams(doc):
+	"""The value streams ticked on an estimate (a mapping or a Document), in :data:`STREAMS` order."""
+	get = doc.get if hasattr(doc, "get") else lambda f: getattr(doc, f, None)
+	return [name for field, name in STREAMS if get(field)]
+
+
+def job_kind_for(streams):
+	"""The job kind the ticked streams make, or None when none is ticked (the stored kind stands).
+
+	Kept because lists filter by it, the head band's stripe reads it, and the quotation adds sales tax
+	only for a Product job: so Product is the kind only when nothing that improves real property is
+	ticked with it. Design with Build is Design-Build; otherwise the first match below wins."""
+	ticked = set(streams or ())
+	if not ticked:
+		return None
+	if {"Design", "Build"} <= ticked:
+		return "Design-Build"
+	for name in ("Build", "Custom Panel", "Design", "Product", "Event", "Rental"):
+		if name in ticked:
+			return name
+	return "Other"
+
+
+def stream_phases(streams, templates):
+	"""The phase rows the ticked streams add, each number once, in stream order then number.
+
+	``templates`` are ``{"value_stream", "phases": [{"phase_number", "label", "scope_text"}]}``; the
+	first stream to list a phase gives its label and scope (Design's 100 before Build's)."""
+	by_stream = {}
+	for tpl in templates or []:
+		stream = tpl.get("value_stream")
+		if stream and stream not in by_stream:
+			by_stream[stream] = tpl
+	out = {}
+	for stream in streams or ():
+		for row in (by_stream.get(stream) or {}).get("phases") or []:
+			number = em.phase_number(row.get("phase_number"))
+			if number and number not in out:
+				out[number] = {
+					"phase_number": number,
+					"label": (row.get("label") or "").strip() or phase_label(number),
+					"scope_text": row.get("scope_text") or "",
+				}
+	return [out[n] for n in sorted(out)]
+
+
+#: How many suggestions a phase keeps; the editor shows the first few and searches them all.
+SUGGESTIONS_PER_PHASE = 40
+
+
+def line_suggestions(template_lines, used):
+	"""Descriptions to suggest in each phase: ``{"120": [{"description", "cost_type", "cost_code",
+	"uom", "streams", "uses"}]}``.
+
+	``template_lines`` are the enabled templates' lines with their ``value_stream``; ``used`` are rows
+	of ``phase_number, description, cost_type, cost_code, uom, n`` counted from estimates already
+	made. The same description in a phase is one suggestion whatever its case or spacing; it takes the
+	cost type, code and unit used most for it, else the template's. Most used first, then A to Z. The
+	point is one name for one thing across estimators (the owner's review, 2026-12-08)."""
+	merged = {}
+
+	def key(row):
+		desc = _SPACES.sub(" ", str(row.get("description") or "")).strip()
+		return em.phase_number(row.get("phase_number")), desc.casefold(), desc
+
+	for row in used or []:
+		number, folded, desc = key(row)
+		if not folded:
+			continue
+		item = merged.setdefault(
+			(number, folded),
+			{"description": desc, "streams": set(), "uses": 0, "variants": {}, "template": None},
+		)
+		n = int(row.get("n") or 0)
+		item["uses"] += n
+		variant = (row.get("cost_type") or "", normalize_code(row.get("cost_code")), row.get("uom") or "")
+		item["variants"][variant] = item["variants"].get(variant, 0) + n
+	for row in template_lines or []:
+		number, folded, desc = key(row)
+		if not folded:
+			continue
+		item = merged.setdefault(
+			(number, folded),
+			{"description": desc, "streams": set(), "uses": 0, "variants": {}, "template": None},
+		)
+		if row.get("value_stream"):
+			item["streams"].add(row["value_stream"])
+		if item["template"] is None:
+			item["template"] = (row.get("cost_type") or "", normalize_code(row.get("cost_code")), row.get("uom") or "")
+
+	out = {}
+	for (number, _folded), item in merged.items():
+		if item["variants"]:
+			cost_type, code, uom = max(item["variants"].items(), key=lambda kv: (kv[1], kv[0]))[0]
+		else:
+			cost_type, code, uom = item["template"] or ("", "", "")
+		out.setdefault(str(number), []).append(
+			{
+				"description": item["description"],
+				"cost_type": cost_type if cost_type in em.COST_TYPES else "",
+				"cost_code": code,
+				"uom": uom,
+				"streams": sorted(item["streams"]),
+				"uses": item["uses"],
+			}
+		)
+	for number, rows in out.items():
+		rows.sort(key=lambda r: (-r["uses"], r["description"].casefold()))
+		del rows[SUGGESTIONS_PER_PHASE:]
+	return out
+
+
 def money(amount):
 	return f"{float(amount or 0):,.2f}"
 

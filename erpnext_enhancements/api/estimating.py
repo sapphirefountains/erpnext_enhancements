@@ -240,6 +240,60 @@ def cost_codes():
 	return rules.code_options()
 
 
+@frappe.whitelist(methods=["GET"])
+def stream_setup():
+	"""What the lines editor needs for value streams and line suggestions (the owner's review, 2026-12-08).
+
+	``templates``: each enabled template that carries a value stream, with its phases, which ticking
+	that stream on an estimate adds. ``suggestions``: per phase, the descriptions to offer as someone
+	types a line's description (:func:`rules.line_suggestions`), from those templates' lines and from the
+	lines of estimates already made. Descriptions only, with their cost type, code and unit: no cost, no
+	price. Needs read on Estimate and on Estimate Template, the four estimating roles.
+	"""
+	frappe.has_permission("Estimate", "read", throw=True)
+	names = frappe.get_list(
+		"Estimate Template",
+		filters={"disabled": 0, "value_stream": ("is", "set")},
+		fields=["name", "value_stream"],
+		order_by="name asc",
+	)
+	templates = []
+	template_lines = []
+	for row in names:
+		tpl = frappe.get_doc("Estimate Template", row.name)
+		templates.append(
+			{
+				"name": tpl.name,
+				"value_stream": tpl.value_stream,
+				"phases": [
+					{"phase_number": p.phase_number, "label": p.label, "scope_text": p.scope_text}
+					for p in tpl.phases
+				],
+			}
+		)
+		template_lines.extend(
+			{
+				"phase_number": l.phase_number,
+				"description": l.description,
+				"cost_type": l.cost_type,
+				"cost_code": l.cost_code,
+				"uom": l.uom,
+				"value_stream": tpl.value_stream,
+			}
+			for l in tpl.lines
+		)
+	used = frappe.db.sql(
+		"""
+		select line.phase_number, line.description, line.cost_type, line.cost_code, line.uom, count(*) as n
+		from `tabEstimate Line` line
+		where line.parenttype = 'Estimate' and coalesce(line.description, '') != ''
+		group by line.phase_number, line.description, line.cost_type, line.cost_code, line.uom
+		""",
+		as_dict=True,
+	)
+	return {"templates": templates, "suggestions": rules.line_suggestions(template_lines, used)}
+
+
 # ---------------------------------------------------------------- schedule of values (milestone 2)
 
 

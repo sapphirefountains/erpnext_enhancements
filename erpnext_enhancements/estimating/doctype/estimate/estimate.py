@@ -124,6 +124,10 @@ class Estimate(Document):
 			)
 		if not self.prepared_by:
 			self.prepared_by = frappe.session.user
+		# The job kind follows the ticked value streams; an estimate with none ticked keeps the kind it has.
+		kind = rules.job_kind_for(rules.ticked_streams(self))
+		if kind:
+			self.job_kind = kind
 		self.clean_lines()
 		self.add_missing_phases()
 		self.price()

@@ -27,13 +27,16 @@ import { pillar_for } from "./summary.js";
 
 export const PILLARS = ["design", "build", "service", "rent", "neutral"];
 
-// An Estimate has no value stream of its own, but its job kind says which stream the work is: an Event
-// estimate is the Events stream (the Rent pillar), everything else this business estimates is Build,
-// Products or Delivery (all Build). Keyed by the job_kind options in estimate.json.
+// An Estimate's job kind (set from its ticked value streams since v1.892.0) says which stream the work is: an
+// Event or Rental estimate is the Events stream (the Rent pillar), a Design-only one Design, and everything else
+// this business estimates is Build, Products or Delivery (all Build). Keyed by the job_kind options in
+// estimate.json.
 export const JOB_KIND_STREAM = {
 	"Design-Build": "Build",
 	Build: "Build",
+	Design: "Design",
 	Event: "Events",
+	Rental: "Events",
 	"Custom Panel": "Products",
 	Product: "Products",
 	Other: "Build",

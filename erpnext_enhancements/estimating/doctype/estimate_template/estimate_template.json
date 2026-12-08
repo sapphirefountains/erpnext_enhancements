@@ -8,6 +8,7 @@
  "field_order": [
   "template_name",
   "job_kind",
+  "value_stream",
   "disabled",
   "column_break_head",
   "description",
@@ -31,7 +32,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Job Kind",
-   "options": "Design-Build\nBuild\nEvent\nCustom Panel\nProduct\nOther",
+   "options": "Design-Build\nBuild\nDesign\nEvent\nRental\nCustom Panel\nProduct\nOther",
    "reqd": 1
   },
   {
@@ -61,20 +62,29 @@
    "options": "Estimate Template Phase"
   },
   {
+   "description": "Offered as suggestions when someone types a line's description in this phase, beside the descriptions already used there. Nothing is added on its own.",
    "fieldname": "section_lines",
    "fieldtype": "Section Break",
-   "label": "Checklist"
+   "label": "Line suggestions"
   },
   {
    "fieldname": "lines",
    "fieldtype": "Table",
    "label": "Lines",
    "options": "Estimate Template Line"
+  },
+  {
+   "description": "Ticking this value stream on an estimate adds this template's phases. Only one enabled template per stream.",
+   "fieldname": "value_stream",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Value Stream",
+   "options": "\nDesign\nBuild\nEvent\nRental\nCustom Panel\nProduct"
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-08 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate Template",
