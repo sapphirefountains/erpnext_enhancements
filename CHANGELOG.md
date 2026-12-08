@@ -44,7 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     key of the build other than `steps` is identical. The step keeps its `name`, `id`,
     `entrypoint` and `secretEnv`.
   - **Parse.** bash's own parse of each, printed with `declare -f`, is identical.
-  - **Behavior.** 28 scenarios, each run under dash and bash. The old script runs exactly as
+  - **Behavior.** A one-time old-against-new comparison. Its harness is not in the repository: it
+    is posted on PR #1571, because the old script it compares against is gone once this merges.
+    The committed check that keeps covering the script is `DeployScriptRunTests` (see Tests). The
+    comparison ran 28 scenarios, each under dash and bash. The old script runs exactly as
     Cloud Build ran it: `sh -c` on the block after Cloud Build's own substitution. The new one runs
     as the step now runs it: `sh <file>` with the values in its environment. Stand-ins for gcloud,
     curl, git and ssh-keygen log every call's arguments, what each ssh session was sent on standard
@@ -77,6 +80,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - the file parses in `sh` and `bash`;
   - `shellcheck` passes on the file, which has one directive, for a deliberate `A && B || C`.
 
+  **`DeployScriptRunTests` runs the whole file end to end**, as the step does: `sh <file>` under
+  dash (the image's `sh`) and bash, with Cloud Build's values in a clean environment and the key's
+  directory moved to a scratch one. Before it, the lines between the sections (the key, the VM's
+  status, the `_ALLOW_SKIP` path) were checked only by reading them. Stand-ins answer for gcloud,
+  curl, git and ssh-keygen. Its 10 tests cover:
+  - TEST running, and TEST stopped or missing (skipped green);
+  - a stopped VM without the skip (fails, for prod and unpinned alike);
+  - a failed deploy session;
+  - prod on bench-run 2, 1 and none, with the token sent to the deploy session only where the VM
+    checks `main` itself;
+  - a probe that fails or cannot be read;
+  - `main` moved or unreadable, and an unknown `_TARGET`, each refused before the VM is touched or
+    the key written;
+  - the VM's own refusals, exits 3 and 4.
+
+  Every run also checks that no token reaches the log or any program's arguments. The tests were
+  checked against eight one-line breakages and failed on each: an inverted skip, a skip that exits
+  1, an abort that exits 0, a skipped status check, the token sent to every prod VM, an unwritten
+  key, a swallowed deploy failure and an accepted bad `_TARGET`.
+
   The substitution and 9,500-byte argument guards stay on every `infra/cloudbuild*.yaml`. The
   CI step already installs shellcheck and makes a missing tool a failure.
 - **Docs.** `CLAUDE.md` and `infra/WORKFLOW.md` add the script to the files that run from `main`
@@ -84,6 +107,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a prod change. `infra/docs/private-repo.md` names the file where the deploy chain and `APP_REPO`
   now live. Once the repository is private, the checkout comes through the same connection as the
   build file, so this adds no new reader.
+  - `infra/WORKFLOW.md` also covers two new effects of the move. An approver now sees only the
+    script's path in a waiting build, so the runbook says to read the script at the build's commit.
+    A `gcloud builds submit` with `--no-source`, or from a subdirectory, now fails closed with
+    "cannot open" (exit 2).
+  - Comments that placed the deploy chain in `cloudbuild-deploy.yaml` now name the script:
+    `infra/bench_update.sh`, `infra/upstream_auto.py`, `infra/iam.tf` and `infra/cloud_build.tf`.
+    Only comments changed, in `bench_update.sh` too, the copy that ships to the VMs.
 
 ## [1.880.2] - 2026-12-07
 

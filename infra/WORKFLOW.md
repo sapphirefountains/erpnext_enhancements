@@ -292,6 +292,11 @@ deploys `main` on every merge, unpinned.
 - Cloud Build sends no notice of a waiting build. A Pub/Sub notifier filtered on PENDING would; none
   is built yet.
 
+**What the waiting build will run.** Since v1.880.3, a pending build's configuration shows only
+`sh /workspace/infra/deploy/cloudbuild_deploy.sh`, not the script itself. The build runs the copy in
+its own commit. To read it, open that commit, the build's `SHORT_SHA`:
+`git show <SHORT_SHA>:infra/deploy/cloudbuild_deploy.sh`, or the file at that commit on GitHub.
+
 **Approve.** Only the alpha track can approve a regional build (checked in SDK 594.0.1's own command
 definitions, 2026-12-04). GA has no `builds approve`. Beta's takes only a global
 `projects/<p>/builds/<id>` name, and a bare ID is looked up there too, where these builds are not.
@@ -397,6 +402,10 @@ which path Cloud Build gives, and note it here.
 - **The pin guards against approving the wrong build, not against a person.** Anyone who can run the
   trigger can also blank `_TARGET`. A `gcloud builds submit` of the deploy file skips the trigger, and
   so the approval, altogether; that takes Cloud Build edit rights plus the deploy key.
+  Since v1.880.3, such a submit runs the deploy script out of the source it uploads:
+  - from the repository's root, the copy in that working tree;
+  - with `--no-source`, or from a subdirectory, nothing at all. `sh` cannot open
+    `/workspace/infra/deploy/cloudbuild_deploy.sh`, so the build fails (exit 2) before any command runs.
 - **On a VM still on bench-run 1, the pin is two checks, not the fetch.** After the VM's check,
   `bench-run deploy` (or the old chain) can still wait up to 900s for the bench's lock before it
   fetches `main`, and a commit merged during that wait is installed. The check after the restart

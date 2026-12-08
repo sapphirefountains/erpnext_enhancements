@@ -11,7 +11,8 @@ Two rules, both enforced by files that run nowhere but on a VM:
 
 Both run infra/bench_update.sh. These tests read the two Cloud Build files (a small reader
 for the upstream file's one block scalar, cross-checked with PyYAML where it is installed)
-and the deploy script the deploy file's step runs (v1.880.3), run the
+and the deploy script the deploy file's step runs (v1.880.3), run that script whole against
+stand-ins for gcloud, curl, git and ssh-keygen (DeployScriptRunTests), run the
 upstream file's tag check with `sh`, and run the script itself against a scratch bench with
 a stub `bench` (and a stub `df` that can report a chosen free figure) on PATH and real git
 repositories standing in for frappe and erpnext. They also cover the rule that only one backup
@@ -1141,6 +1142,272 @@ class VmProbeTests(unittest.TestCase):
 			"readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)", PROBE_COMMAND
 		)  # the same test PIN_PICK makes on the VM
 		self.assertIn("'readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)'", PIN_PICK)
+
+
+#: A stand-in for every gcloud call the deploy script makes, for running the script whole: the
+#: trigger's repository and the access token as STUB_GCLOUD answers them, plus the VM's status
+#: (STUB_STATUS; blank: no such VM) and its ssh sessions. The probe's session answers STUB_PROBE, or
+#: fails like ssh when STUB_PROBE_FAILS is set. The deploy's session exits STUB_REMOTE_EXIT, saying
+#: STUB_REMOTE_STDERR first. Each session's standard input is kept, numbered, in STUB_SESSIONS.N.
+STUB_DEPLOY_GCLOUD = STUB_GCLOUD.replace(
+	"*)\n\texit 1 ;;\nesac\n",
+	r"""
+"compute instances describe")
+	[ "$4" = "$STUB_VM" ] && [ "$5" = "--zone=$STUB_ZONE" ] && [ "$6" = "--format=value(status)" ] ||
+		{ echo "ERROR: bad call" >&2; exit 1; }
+	[ -n "$STUB_STATUS" ] || { echo "ERROR: (gcloud.compute.instances.describe) NOT_FOUND" >&2; exit 1; }
+	printf '%s\n' "$STUB_STATUS" ;;
+"compute ssh deploy@$STUB_VM")
+	n=$(($(cat "$STUB_SESSIONS" 2>/dev/null || echo 0) + 1))
+	echo "$n" > "$STUB_SESSIONS"
+	cat > "$STUB_SESSIONS.$n"
+	case "$*" in
+	*"echo bench-run=none"*)
+		if [ -n "${STUB_PROBE_FAILS:-}" ]; then
+			echo "ERROR: (gcloud.compute.ssh) [/usr/bin/ssh] exited with return code [255]." >&2
+			exit 255
+		fi
+		printf '%s' "$STUB_PROBE" ;;
+	*)
+		[ -z "${STUB_REMOTE_STDERR:-}" ] || printf '%s\n' "$STUB_REMOTE_STDERR" >&2
+		exit "${STUB_REMOTE_EXIT:-0}" ;;
+	esac ;;
+*)
+	exit 1 ;;
+esac
+""",
+)
+
+#: A stand-in for ssh-keygen: the public half of whatever key it is given.
+STUB_SSH_KEYGEN = """#!/bin/sh
+printf 'ssh-keygen %s\\n' "$*" >> "$STUB_ARGV"
+echo "ssh-ed25519 AAAAstand-in deploy"
+"""
+
+#: What the build's secretEnv hands the script as DEPLOY_SSH_KEY in these runs: not a key.
+DEPLOY_KEY_STAND_IN = "-----BEGIN STAND-IN KEY-----\nnot a key\n-----END STAND-IN KEY-----"
+
+
+class DeployScriptRunTests(unittest.TestCase):
+	"""infra/deploy/cloudbuild_deploy.sh run whole, as the deploy step runs it: `sh <file>` with
+	Cloud Build's values in its environment. Stand-ins answer for gcloud, curl, git and ssh-keygen,
+	and every program's arguments are logged. The other classes run the pin, the probe and the
+	remote command one section at a time. This one covers what sits between those sections (the
+	key, the VM's status, `_ALLOW_SKIP`) and how each outcome ends the build. It runs under dash,
+	the image's `sh`, and under bash. The one edit to the file is the key's directory, which
+	moves from /root/.ssh to a scratch one."""
+
+	def setUp(self):
+		self.script = _deploy_script()
+
+	def shells(self):
+		for shell in ("dash", "bash"):
+			_tool_or_skip(self, sys.platform != "win32" and shutil.which(shell), shell)
+		return ("dash", "bash")
+
+	def run_deploy(self, shell, target, *, status="RUNNING", allow_skip="false", tip=PIN_SHA, **stub_env):
+		"""(result, every logged call, each ssh session's standard input, the key file or None)."""
+		prod = target == "prod"
+		vm = "prod-vm" if prod else "test-vm"
+		with tempfile.TemporaryDirectory() as tmp:
+			bin_dir = _stub_bin(
+				self,
+				tmp,
+				{
+					"gcloud": STUB_DEPLOY_GCLOUD,
+					"curl": STUB_CURL,
+					"git": STUB_CONTAINER_GIT,
+					"ssh-keygen": STUB_SSH_KEYGEN,
+				},
+			)
+			keys = Path(tmp) / "ssh"
+			self.assertIn("/root/.ssh/id_rsa", self.script)
+			script = Path(tmp) / "cloudbuild_deploy.sh"
+			script.write_text(self.script.replace("/root/.ssh", str(keys)), encoding="utf-8")
+			calls, argv, sessions = Path(tmp) / "calls", Path(tmp) / "argv", Path(tmp) / "sessions"
+			trigger = "app-deploy-prod" if prod else "app-deploy-test"
+			env = {
+				# The step's env: and secretEnv:, and nothing else of the caller's.
+				"PATH": f"{bin_dir}:/usr/local/bin:/usr/bin:/bin",
+				"COMMIT_SHA": PIN_SHA,
+				"TRIGGER_NAME": trigger,
+				"LOCATION": "us-east1",
+				"_TARGET": target,
+				"_VM_NAME": vm,
+				"_VM_ZONE": "us-east1-b",
+				"_ALLOW_SKIP": allow_skip,
+				"DEPLOY_SSH_KEY": DEPLOY_KEY_STAND_IN,
+				"STUB_TRIGGER": trigger,
+				"STUB_LOCATION": "us-east1",
+				"STUB_REPO_RES": REPO_RESOURCE,
+				"STUB_ACCESS": ACCESS_TOKEN,
+				"STUB_READ_TOKEN": READ_TOKEN,
+				"STUB_AUTH": _basic_auth(READ_TOKEN),
+				"STUB_TIP": tip,
+				"STUB_VM": vm,
+				"STUB_ZONE": "us-east1-b",
+				"STUB_STATUS": status,
+				"STUB_PROBE": "bench-run=2+\n",
+				"STUB_CALLS": str(calls),
+				"STUB_ARGV": str(argv),
+				"STUB_SESSIONS": str(sessions),
+				**stub_env,
+			}
+			result = subprocess.run(
+				[shell, str(script)],
+				env=env,
+				stdin=subprocess.DEVNULL,
+				capture_output=True,
+				text=True,
+				encoding="utf-8",
+				timeout=60,
+			)
+			count = int(sessions.read_text()) if sessions.exists() else 0
+			sent = [Path(f"{sessions}.{n}").read_text() for n in range(1, count + 1)]
+			key = (keys / "id_rsa").read_text() if (keys / "id_rsa").exists() else None
+			logged = _read_log(argv) + [f"git {line}" for line in _read_log(calls)]
+			for secret in (READ_TOKEN, ACCESS_TOKEN, _basic_auth(READ_TOKEN)):
+				self.assertNotIn(secret, result.stdout + result.stderr, "a token reached the log")
+				self.assertNotIn(secret, "\n".join(logged), "a token reached a program's arguments")
+			return result, logged, sent, key
+
+	@staticmethod
+	def deploy_command(logged):
+		(deploy,) = [
+			line for line in logged if line.startswith("gcloud compute ssh") and "--command=exec " in line
+		]
+		return deploy
+
+	def assert_refused_before_the_vm(self, result, logged, key, why):
+		self.assertEqual(result.returncode, 1, why + result.stdout + result.stderr)
+		self.assertIn("Nothing was changed", result.stdout, why)
+		self.assertEqual([line for line in logged if line.startswith("gcloud compute")], [], why)
+		self.assertIsNone(key, why)
+
+	def test_a_test_build_deploys_unpinned_and_sends_nothing(self):
+		for shell in self.shells():
+			with self.subTest(shell=shell):
+				result, logged, sent, key = self.run_deploy(shell, "")
+				self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+				self.assertIn("🚀 Deploying to test-vm", result.stdout)
+				self.assertTrue(result.stdout.endswith("✅  test-vm updated\n"), result.stdout)
+				self.assertEqual(sent, [""])  # one session, the deploy's, sent nothing
+				self.assertEqual(key, DEPLOY_KEY_STAND_IN + "\n")
+				asked = ("gcloud builds", "gcloud auth", "curl", "git")
+				self.assertEqual([line for line in logged if line.startswith(asked)], [])
+				command = self.deploy_command(logged)
+				self.assertIn("if [ -n '' ]; then VMTIP=", command)
+				self.assertNotIn(PIN_SHA, command)
+
+	def test_a_stopped_or_missing_test_vm_is_skipped_green(self):
+		for shell in self.shells():
+			for status, shown in (("TERMINATED", "TERMINATED"), ("", "NOT_FOUND")):
+				with self.subTest(shell=shell, status=shown):
+					result, logged, sent, _ = self.run_deploy(shell, "", status=status, allow_skip="true")
+					self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+					self.assertIn(f"⚠️  test-vm is {shown} — skipping", result.stdout)
+					self.assertNotIn("✅", result.stdout)
+					self.assertEqual(sent, [])
+
+	def test_a_stopped_vm_without_the_skip_fails_the_build(self):
+		"""Only app-deploy-test sets _ALLOW_SKIP. A stopped prod VM must fail the build, never pass
+		it with nothing deployed."""
+		for shell in self.shells():
+			for target in ("prod", ""):
+				with self.subTest(shell=shell, target=target or "unpinned"):
+					result, _, sent, _ = self.run_deploy(shell, target, status="TERMINATED")
+					self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+					self.assertIn("is TERMINATED — aborting", result.stdout)
+					self.assertNotIn("✅", result.stdout)
+					self.assertEqual(sent, [])
+
+	def test_a_failed_deploy_session_fails_the_build(self):
+		for shell in self.shells():
+			with self.subTest(shell=shell):
+				result, _, sent, _ = self.run_deploy(
+					shell,
+					"",
+					STUB_REMOTE_EXIT="255",
+					STUB_REMOTE_STDERR="ERROR: (gcloud.compute.ssh) [/usr/bin/ssh] exited with return code "
+					"[255].",
+				)
+				self.assertEqual(result.returncode, 255, result.stdout + result.stderr)
+				self.assertIn("exited with return code [255]", result.stderr)
+				self.assertNotIn("✅", result.stdout)
+				self.assertEqual(sent, [""])
+
+	def test_prod_on_bench_run_2_deploys_the_pinned_commit_and_sends_no_token(self):
+		for shell in self.shells():
+			with self.subTest(shell=shell):
+				result, logged, sent, key = self.run_deploy(shell, "prod")
+				self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+				self.assertIn(f"📌  {PIN_SHA} is the tip of main", result.stdout)
+				self.assertIn("prod-vm has bench-run 2 or later", result.stdout)
+				self.assertTrue(result.stdout.endswith("✅  prod-vm updated\n"), result.stdout)
+				self.assertEqual(sent, ["", ""])  # the probe's session and the deploy's
+				self.assertEqual(key, DEPLOY_KEY_STAND_IN + "\n")
+				command = self.deploy_command(logged)
+				self.assertIn("if [ -n '' ]; then VMTIP=", command)
+				self.assertIn(f"PINNED='{PIN_SHA}'", command)
+				self.assertIn(f"if [ \"$NOW\" != '{PIN_SHA}' ]", command)
+
+	def test_prod_on_bench_run_1_or_none_sends_the_token_to_the_deploy_session_only(self):
+		for shell in self.shells():
+			for answer in ("bench-run=1\n", "bench-run=none\n"):
+				with self.subTest(shell=shell, answer=answer.strip()):
+					result, logged, sent, _ = self.run_deploy(shell, "prod", STUB_PROBE=answer)
+					self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+					self.assertIn("with the read token this build sends it", result.stdout)
+					self.assertTrue(result.stdout.endswith("✅  prod-vm updated\n"), result.stdout)
+					self.assertEqual(sent, ["", READ_TOKEN + "\n"])
+					self.assertIn(f"if [ -n '{PIN_SHA}' ]; then VMTIP=", self.deploy_command(logged))
+
+	def test_a_probe_that_fails_or_cannot_be_read_stops_before_the_deploy(self):
+		for shell in self.shells():
+			for env in ({"STUB_PROBE_FAILS": "1"}, {"STUB_PROBE": "bench-run=3\n"}, {"STUB_PROBE": ""}):
+				with self.subTest(shell=shell, env=env):
+					result, logged, sent, _ = self.run_deploy(shell, "prod", **env)
+					self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+					self.assertIn("could not ask prod-vm which bench-run it has", result.stdout)
+					self.assertNotIn("🚀", result.stdout)
+					self.assertEqual(sent, [""])  # the probe's session only
+					self.assertEqual([line for line in logged if "--command=exec " in line], [])
+
+	def test_main_moved_or_unreadable_refuses_before_the_vm(self):
+		for shell in self.shells():
+			for tip, said in (
+				(OTHER_SHA, f"main is now at {OTHER_SHA}"),
+				("", "could not read the tip of main"),
+			):
+				with self.subTest(shell=shell, tip=tip or "unreadable"):
+					result, logged, _, key = self.run_deploy(shell, "prod", tip=tip)
+					self.assert_refused_before_the_vm(result, logged, key, said)
+					self.assertIn(said, result.stdout)
+
+	def test_an_unknown_target_refuses_before_anything(self):
+		for shell in self.shells():
+			with self.subTest(shell=shell):
+				result, logged, _, key = self.run_deploy(shell, "staging")
+				self.assert_refused_before_the_vm(result, logged, key, "staging")
+				self.assertIn("_TARGET must be prod or blank, not 'staging'", result.stdout)
+				self.assertEqual(logged, [])
+
+	def test_the_vms_refusals_fail_the_build_with_their_own_codes(self):
+		"""Exit 3: the VM's own check of main refused before anything changed. Exit 4: after the
+		restart, prod does not run the approved commit."""
+		for shell in self.shells():
+			for probe, code in (("bench-run=1\n", 3), ("bench-run=2+\n", 4)):
+				with self.subTest(shell=shell, code=code):
+					result, _, _, _ = self.run_deploy(
+						shell,
+						"prod",
+						STUB_PROBE=probe,
+						STUB_REMOTE_EXIT=str(code),
+						STUB_REMOTE_STDERR=f"the VM refused ({code})",
+					)
+					self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+					self.assertIn(f"the VM refused ({code})", result.stderr)
+					self.assertNotIn("✅", result.stdout)
 
 
 class UpstreamYamlTests(unittest.TestCase):
