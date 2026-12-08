@@ -116,14 +116,15 @@ def resolve_warehouses(settings, line_warehouse=None, manufacturing=None):
 
 	``settings``: Product Build Settings (``build_warehouse``, ``wip_warehouse``,
 	``finished_warehouse``). All three default to empty: the operations manager picks the Build Room shelves later,
-	and nothing here hard-codes a warehouse. ``manufacturing``: Manufacturing Settings'
-	``default_wip_warehouse`` and ``default_fg_warehouse`` (both empty on prod, read 2026-11-18).
+	and nothing here hard-codes a warehouse. ``manufacturing``: the Company's
+	``default_wip_warehouse`` and ``default_fg_warehouse`` (both empty on prod, read 2026-11-18;
+	ERPNext 16 moved them there from Manufacturing Settings).
 
 	* build (where parts are picked from): the setting, else nothing. ERPNext then takes each part
 	  from its own Item Default warehouse;
-	* work in progress: the setting, else Manufacturing Settings' default;
+	* work in progress: the setting, else the Company's default;
 	* finished units: the setting, else the Sales Order line's delivery warehouse (where the
-	  Delivery Note will look for the unit), else Manufacturing Settings' default.
+	  Delivery Note will look for the unit), else the Company's default.
 
 	ERPNext refuses to submit a Work Order without a work-in-progress and a finished-goods warehouse,
 	so ``can_submit`` is False while either is missing, and ``missing`` names them.

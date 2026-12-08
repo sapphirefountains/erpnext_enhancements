@@ -339,7 +339,7 @@ def create_quotation(configuration):
 		warnings.append(
 			_(
 				"No finished-goods warehouse was found, so the quote line has none and its Sales Order "
-				"will ask for one. Set Manufacturing Settings > Default Finished Goods Warehouse."
+				"will ask for one. Set the Company's Default Finished Goods Warehouse."
 			)
 		)
 	attachment = _attach_pricing_summary(cfg.name, quotation.name, warnings)

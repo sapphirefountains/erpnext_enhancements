@@ -148,7 +148,7 @@ def plan_and_make(doc, settings, ignore_permissions=False):
 		"no_serial": [],
 		"missing": [],
 	}
-	manufacturing = manufacturing_defaults()
+	manufacturing = manufacturing_defaults(doc.get("company"))
 	free_left = {}  # (item, warehouse): shelf units still free, shared by this order's lines in turn
 	for row, facts in _configured_lines(doc):
 		bom = facts.get("default_bom")
