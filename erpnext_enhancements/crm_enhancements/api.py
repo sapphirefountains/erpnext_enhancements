@@ -312,11 +312,34 @@ def _provision_project_drive(project, opp):
 
 	Shared by a Project this job made and one it linked (v1.749.0). Never raises: a Drive failure
 	is logged and reported, and never undoes the Project, which is committed before this runs.
+
+	The folder link is written only while the field is still blank (v1.888.0). The Project form's
+	Add Project Files button makes a folder for a project that has none, so an upload can link one
+	before this job gets here, or while it renames the Opportunity's folder. Either way the folder
+	linked first stands: replacing it would strand the files already uploaded into it.
 	"""
 	try:
+		from erpnext_enhancements.google_drive.drive_sync import log_sync
 		from erpnext_enhancements.google_drive.drive_utils import (
 			provision_project_folder_for_opportunity,
 		)
+		from erpnext_enhancements.google_drive.folder_link_guard import claim_folder_link
+
+		existing = frappe.db.get_value("Project", project.name, "custom_drive_folder_id")
+		if existing:
+			# The callers read the returned id, not the document, so it is not touched here.
+			if opp.get("custom_drive_folder_id"):
+				log_sync(
+					"Provision Folder", "Skipped",
+					reference_doctype="Project", reference_name=project.name,
+					drive_file_id=existing,
+					error=(
+						"The project already had a Drive folder (made by an upload); the "
+						"Opportunity's folder was left as it is."
+					),
+				)
+				frappe.db.commit()
+			return True, None, existing
 
 		# Project folder name "<Project ID> - <Opportunity Name>", e.g.
 		# "PRJ-00123 - Smith Residence" (project_name was set above from the
@@ -335,8 +358,20 @@ def _provision_project_drive(project, opp):
 			project_type=project.get("project_type"),
 		)
 
-		# Update Project
-		project.db_set("custom_drive_folder_id", folder_id)
+		# Link it, unless an upload linked a folder while this one was being made.
+		linked = claim_folder_link("Project", project.name, folder_id)
+		if linked != folder_id:
+			log_sync(
+				"Provision Folder", "Skipped",
+				reference_doctype="Project", reference_name=project.name,
+				file_name=project_folder_name, drive_file_id=folder_id,
+				error=(
+					"The project was linked to another folder (by an upload) while this one was "
+					"being made; that link was kept. The Opportunity's files are in this folder."
+				),
+			)
+			frappe.db.commit()
+			return True, None, linked
 
 		# Attach link
 		drive_link_doc = frappe.new_doc("File")
@@ -347,8 +382,6 @@ def _provision_project_drive(project, opp):
 		drive_link_doc.insert(ignore_permissions=True)
 
 		# Audit trail (the opportunity/customer provisioning logs too).
-		from erpnext_enhancements.google_drive.drive_sync import log_sync
-
 		log_sync(
 			"Provision Folder", "Success",
 			reference_doctype="Project", reference_name=project.name,

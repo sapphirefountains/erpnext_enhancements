@@ -3273,6 +3273,23 @@ jobs:
       # and Opportunity (google_drive/folder_link_guard.py).
       - name: Drive folder link (who may set it)
         run: python -m unittest erpnext_enhancements.tests.test_drive_folder_link_guard -v
+      # v1.888.0 Add Project Files. Own step, same reason: its own frappe stub and fake Google
+      # client in setUpModule. Holds the Drive-first upload (google_drive/project_files.py): the
+      # file lands in the project's Drive folder (photos in Pictures) and the Project gets one
+      # link-only File that the hourly shadow walk neither duplicates nor renames; the folder is
+      # made when missing; Drive down or the folder flagged missing keeps the file in ERPNext,
+      # marked, and the 10-minute sweep turns that same row into the link and deletes the bytes.
+      - name: Add Project Files (Drive first, one File per upload, held files move later)
+        run: python -m unittest erpnext_enhancements.tests.test_project_files_upload -v
+      # The browser halves, under node. The form script in a vm over a stub of frappe 16.61: what
+      # goes to upload_file (the CSRF header, Frappe's chunk fields, never `optimize`), one run per
+      # tap, Retry, the size limit, Attachments only while the same project is on screen, and a
+      # form never written; plus the fixtures that put the button on the Details tab. And the
+      # sidebar pane: a Drive link is drawn as an iframe of Drive's /preview, not a broken <img>.
+      - name: Add Project Files button and Drive previews (bench-free, node)
+        run: |
+          node scripts/test_project_files_upload.mjs
+          node scripts/test_drive_attachment_preview.mjs
       # THREE separate steps, not one `unittest a b c`. Each installs its own
       # frappe stub in setUpModule, and running them in one process cross-talks:
       # the roles suite imports the real erpnext_enhancements.training.roles, and

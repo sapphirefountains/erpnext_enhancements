@@ -146,6 +146,11 @@ def on_file_attached(doc, method=None):
 		# re-upload them, that's the echo loop.
 		if doc.get("custom_drive_file_id"):
 			return
+		# A file the Project form's Add Project Files button kept here because Drive did not take
+		# it. project_files.move_pending_project_files moves it into the folder it was meant for and
+		# drops the local copy; mirroring it too would put a second copy in the project folder.
+		if doc.get("custom_drive_pending_folder"):
+			return
 		file_url = doc.get("file_url") or ""
 		if file_url.startswith("http"):
 			return  # remote/link files (incl. Drive shadows) have no bytes to upload

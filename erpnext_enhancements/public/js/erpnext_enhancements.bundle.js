@@ -209,6 +209,10 @@ import "./global_enhancements/retired_routes.js";
 // stepped in the order the sidebar has drawn them. No history entry: frappe's router re-renders
 // the form on every popstate. See the file.
 import "./global_enhancements/attachment_preview_nav.js";
+// v1.888.0: a File that links to Google Drive (the hourly shadows, and every Add Project Files upload)
+// previews through Drive's embeddable viewer instead of a broken image. After the arrows above, so it
+// wraps their wrapper and their counter still finds the file by name.
+import "./global_enhancements/drive_attachment_preview.js";
 // Form breadcrumbs that lead to this app's pages (v1.779.0): the Project form's "Project" crumb
 // goes to the Projects Dashboard, Opportunity's to the Opportunity Kanban, and a Task's trail reads
 // Projects > its project > the task. Wraps frappe 16.53's frappe.ui.form.get_breadcrumbs. See the file.
