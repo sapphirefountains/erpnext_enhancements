@@ -452,7 +452,7 @@ class TestTheJob(unittest.TestCase):
 		self.assertIn(("claim_folder", "PRJ-0001"), STATE["events"])
 
 	def test_a_folder_an_upload_linked_first_is_kept(self):
-		# The Project form's Add Project Files makes a folder for a project that has none (v1.885.0).
+		# The Project form's Add Project Files makes a folder for a project that has none (v1.888.0).
 		STATE["project_folders"]["PRJ-0001"] = "UPLOADED"
 		_run_job()
 		self.assertEqual(STATE["project_folders"]["PRJ-0001"], "UPLOADED")

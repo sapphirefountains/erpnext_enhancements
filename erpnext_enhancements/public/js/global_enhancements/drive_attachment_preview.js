@@ -1,5 +1,5 @@
 /**
- * Google Drive files preview in the form sidebar's attachment pane (v1.885.0).
+ * Google Drive files preview in the form sidebar's attachment pane (v1.888.0).
  *
  * Targets: frappe.ui.form.Attachments.show_attachment_preview (frappe/public/js/frappe/form/sidebar/
  * attachments.js, read at v16.61.0, the tag prod runs). Loaded via: erpnext_enhancements.bundle.js

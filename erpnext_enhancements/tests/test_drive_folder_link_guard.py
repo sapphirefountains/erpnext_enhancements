@@ -232,7 +232,7 @@ class GuardBehaviour(unittest.TestCase):
 
 class ClaimFolderLink(unittest.TestCase):
 	"""``claim_folder_link``: the Opportunity hand-off and Add Project Files both make Project folders,
-	and the one linked first stands (v1.885.0)."""
+	and the one linked first stands (v1.888.0)."""
 
 	def setUp(self):
 		self.calls = []

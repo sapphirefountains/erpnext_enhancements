@@ -256,7 +256,7 @@ doctype_js = {
 		# Custom Fields patches/remove_contracts_tabs deletes.
 		"public/js/project_enhancements/contract_button.js",
 		"public/js/global_enhancements/drive_folder_button.js",
-		# v1.885.0 -- the Details tab's Add Project Files button (custom_btn_add_project_files): a
+		# v1.888.0 -- the Details tab's Add Project Files button (custom_btn_add_project_files): a
 		# phone-friendly dialog (several files, camera photo or video) that sends each file to the
 		# project's Google Drive folder first and leaves a link-only File on the Project, through
 		# google_drive/project_files.py. Self-contained: it needs nothing from a bundle.
@@ -956,6 +956,13 @@ doc_events = {
 		# portals (v1.869.0): a portal account never writes an Address (it could have pointed one of
 		# its own at any Customer); the has_permission hook is the first wall. See portals/parties.py.
 		"validate": "erpnext_enhancements.portals.parties.refuse_portal_writes",
+		# workforce (v1.886.0): an Address whose text changed re-geocodes the active Projects that
+		# link it (Primary or Customer / Lead Address, no typed address, no Manual point). The
+		# Project's own save hook keys a linked site on the Address's name, so putting a wrong
+		# street right on the Address left the Project on the old point, and the Time Kiosk judged
+		# clock-ins at the real site against it. Only ENQUEUES, after commit, at most 50 per save;
+		# the daily backfill re-drives what a deploy's queue flush destroys. Never raises.
+		"on_update": "erpnext_enhancements.workforce.sites.on_address_update",
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",
 	},
 	"Communication": {
@@ -2244,7 +2251,7 @@ scheduler_events = {
 			# reads an event ERPNext wrote, never touches a hand-made block. A no-op unless Calendar
 			# Sync Settings is on AND "Read time off from Google" is ticked. See calendar_sync/time_off.py.
 			"erpnext_enhancements.project_enhancements.calendar_sync.time_off.incremental_read",
-			# v1.885.0 -- Add Project Files: move to Drive every file the Project form's button had to
+			# v1.888.0 -- Add Project Files: move to Drive every file the Project form's button had to
 			# keep in ERPNext because Drive did not take it (File.custom_drive_pending_folder set). The
 			# File rows are the work list, so a deploy's FLUSHDB loses nothing. With nothing held (the
 			# usual state) it is one query and no job. See google_drive/project_files.py.
@@ -2617,7 +2624,9 @@ scheduler_events = {
 		# workforce (v1.480.0): re-drive project geocoding. The one-shot patch only
 		# ENQUEUES, and a deploy FLUSHDBs the queue redis and destroys queued jobs, so
 		# whatever is still missing is enqueued again here, bounded to 200 a day.
-		# geocode_project is idempotent, so the overlap is harmless.
+		# geocode_project is idempotent, so the overlap is harmless. Since v1.886.0 it also
+		# re-geocodes a Geocoded point whose site text has moved (the Address hook's re-drive),
+		# and skips an address Google already could not place until its text changes.
 		"erpnext_enhancements.workforce.sites.backfill_missing_site_coordinates",
 		# project planner routes (v1.578.0): re-drive the geocoding the Routes feature needs. The
 		# shop's coordinates and every stop's address are geocoded from a Google call that the

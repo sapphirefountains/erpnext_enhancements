@@ -3265,7 +3265,7 @@ jobs:
       # and Opportunity (google_drive/folder_link_guard.py).
       - name: Drive folder link (who may set it)
         run: python -m unittest erpnext_enhancements.tests.test_drive_folder_link_guard -v
-      # v1.885.0 Add Project Files. Own step, same reason: its own frappe stub and fake Google
+      # v1.888.0 Add Project Files. Own step, same reason: its own frappe stub and fake Google
       # client in setUpModule. Holds the Drive-first upload (google_drive/project_files.py): the
       # file lands in the project's Drive folder (photos in Pictures) and the Project gets one
       # link-only File that the hourly shadow walk neither duplicates nor renames; the folder is
@@ -4024,6 +4024,8 @@ jobs:
       # Lead Address; the Project save hook, the geocode itself and the daily backfill all see
       # the Primary Address; the bulk resolver reads a pinned one and never takes the billing
       # office's pin over the job site's own point; and both calendar-sync readers ask for it.
+      # v1.886.0: an edited Address re-geocodes the Projects sited at it (and the backfill
+      # re-drives a moved Geocoded point), and an address Google cannot place is asked once.
       - name: Project site geocoding (Primary Address)
         run: python -m unittest erpnext_enhancements.tests.test_project_site_geocode -v
       # Workforce pure logic and static contracts (no frappe stub): tracking coverage and

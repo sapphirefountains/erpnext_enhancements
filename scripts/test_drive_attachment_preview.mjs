@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * v1.885.0: Google Drive files preview in the form sidebar's attachment pane
+ * v1.888.0: Google Drive files preview in the form sidebar's attachment pane
  * (public/js/global_enhancements/drive_attachment_preview.js).
  *
  * A File whose file_url is a Drive link (every hourly shadow, every Add Project Files upload) was

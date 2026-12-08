@@ -312,7 +312,7 @@ def _provision_project_drive(project, opp):
 	Shared by a Project this job made and one it linked (v1.749.0). Never raises: a Drive failure
 	is logged and reported, and never undoes the Project, which is committed before this runs.
 
-	The folder link is written only while the field is still blank (v1.885.0). The Project form's
+	The folder link is written only while the field is still blank (v1.888.0). The Project form's
 	Add Project Files button makes a folder for a project that has none, so an upload can link one
 	before this job gets here, or while it renames the Opportunity's folder. Either way the folder
 	linked first stands: replacing it would strand the files already uploaded into it.

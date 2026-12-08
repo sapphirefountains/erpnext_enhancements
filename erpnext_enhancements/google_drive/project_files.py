@@ -1,4 +1,4 @@
-"""Add Project Files: uploads from the Project form that go to Google Drive first (v1.885.0).
+"""Add Project Files: uploads from the Project form that go to Google Drive first (v1.888.0).
 
 The operations manager, 2026-12-08: a button on the Project form's Details tab "to make uploading
 project files and photos easier", where "the original upload should go to Google Drive then be

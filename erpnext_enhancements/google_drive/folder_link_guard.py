@@ -77,7 +77,7 @@ def guard_drive_folder_link(doc, method=None):
 
 def claim_folder_link(doctype, docname, folder_id):
 	"""Link ``folder_id`` to the record only if it has no folder yet, and return the folder it has
-	afterwards: ``folder_id``, or the one another writer linked first (v1.885.0).
+	afterwards: ``folder_id``, or the one another writer linked first (v1.888.0).
 
 	A Project's folder has two makers: the Opportunity hand-off and the Add Project Files button.
 	Each looks for a folder before it spends a dozen Drive calls making one, and either can finish

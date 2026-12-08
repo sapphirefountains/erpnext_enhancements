@@ -1,5 +1,5 @@
 /**
- * @file Add Project Files: the button on the Project form's Details tab (v1.885.0).
+ * @file Add Project Files: the button on the Project form's Details tab (v1.888.0).
  * @description
  * The operations manager, 2026-12-08: "On the Projects Details tab, I'd like a button added that says
  * 'Add Project Files' to make uploading project files and photos easier", with the original upload
