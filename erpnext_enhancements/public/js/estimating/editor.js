@@ -361,7 +361,7 @@ function draw(frm) {
 	const html = `<div class="sf-est${cost ? "" : " nocost"}">
 		${
 			zeroRates
-				? `<div class="banner warn"><span><b>Every rate on this estimate is zero</b>, so prices equal cost. Set the markups and overheads under Rates below, or on the rate card${
+				? `<div class="banner warn"><span><b>Every rate on this estimate is zero</b>, so prices equal cost. Set the markups and overheads under Rates at the top of the form, or on the rate card${
 						frm.doc.rate_card
 							? ` <a href="/desk/estimate-rate-card/${encodeURIComponent(frm.doc.rate_card)}">${esc(frm.doc.rate_card)}</a>`
 							: ""
@@ -475,6 +475,9 @@ function numbers(frm) {
 			${
 				cost
 					? `<span class="k">Cost, priced lines</span><span class="v">${money(t.cost_amount)}</span>
+			${cost_breakdown(frm, byName)
+				.map(([type, amount]) => `<span class="k sub">${esc(type)}</span><span class="v sub">${money(amount)}</span>`)
+				.join("")}
 			<span class="k">Margin, priced lines</span><span class="v">${t.priced_amount ? `${money(t.margin_amount)} · ${pct(t.margin_pct)}` : "—"}</span>
 			<span class="k">Commission, internal</span><span class="v">${money(t.commission_amount)}</span>
 			<span class="k">Margin after commission</span><span class="v">${t.priced_amount ? `${money(t.net_margin_amount)} · ${pct(t.net_margin_pct)}` : "—"}</span>`
@@ -508,6 +511,23 @@ function numbers(frm) {
 					: "A quotation can be issued now. Accepting it into a contract needs every line priced and coded."
 			}${frm.doc.quotation ? ` Quotation: <a href="/desk/quotation/${encodeURIComponent(frm.doc.quotation)}">${esc(frm.doc.quotation)}</a>.` : ""}</div>`;
 	}
+}
+
+/**
+ * The cost of the priced lines by cost type, for the rows indented under "Cost, priced lines" (the owner's
+ * review, 2026-12-08): Material and Labor always, the other types only when they carry a cost. The rows add
+ * up to that cost: an unpriced line's cost is zero, and a line by others counts in neither. Pure.
+ */
+export function cost_breakdown(frm, byName) {
+	const sums = {};
+	for (const line of frm.doc.lines || []) {
+		const r = byName[line.name];
+		if (!r || !r.priced || line.by_others) continue;
+		sums[line.cost_type] = (sums[line.cost_type] || 0) + (Number(r.cost_amount) || 0);
+	}
+	return em.COST_TYPES.filter((type) => type === "Material" || type === "Labor" || em.round_money(sums[type] || 0)).map(
+		(type) => [type, em.round_money(sums[type] || 0)]
+	);
 }
 
 // ------------------------------------------------------------------------------------------ editing

@@ -32,6 +32,26 @@ Every rate resolves **line → phase → parent phase → estimate** (D15). The 
 from the **Estimate Rate Card** when it is made, so a later edit to the card never reprices a quote
 already sent. A blank override inherits; `0` is a real rate.
 
+## The form (the owner's review, 2026-12-08)
+
+- **The rates are set once, at the top.** The Rates block (markup by cost type, the labor burden,
+  contingency, insurance, fee, commission, use tax, labor cost per hour) is the first section under the
+  header, open on a desktop and folded on a phone. Per-line overrides stay possible under a line's MORE,
+  and per-phase ones in the Phase totals table, but nothing asks for them. Every rate's label carries its
+  unit: `%`, or `$ per Hour` for the labor cost.
+- **The labor markup is the Labor Burden.** One field, `markup_labor`, relabeled *Labor Burden %*. It
+  still works as a markup: added to the labor cost, counted in the margin, so the pricing engine is
+  unchanged. Whether the burden should instead count as cost (and leave the margin) is an open question
+  for the operations manager; that answer would change the math in both engines.
+- **Lines are edited in one place.** The lines' own table is hidden; the editor is the only view of them.
+  The phase table under the editor is **Phase totals** (it still holds each phase's customer-facing
+  scope and its overrides).
+- **The lines are a table at a desktop width.** Totals and the readiness check sit beside the lines only
+  when the editor is wider than 1200px; narrower, they go under the lines, so the lines column keeps the
+  820px its table needs. Below that the rows become labelled cards, as before, for a phone.
+- **Cost is broken down by type in Totals:** Material and Labor always, Equipment, Subcontract and
+  Expense only when they carry a cost (`editor.cost_breakdown`).
+
 ## Phases
 
 Phases are the integers `Task.custom_phase_number` already carries. A design-build job's design

@@ -4,7 +4,9 @@
 /*
  * The Estimate form. The lines editor itself is estimate_editor.bundle.js (public/js/estimating/editor.js);
  * this script loads it, mounts it into `lines_editor`, and wires the buttons and the fields that change
- * what it shows. The table view under "Phases and Lines" edits the same rows.
+ * what it shows. The Rates block sits at the top of the form, set once for the whole estimate; the "Phase
+ * totals" table under the editor edits the same phase rows, and the lines' own table is hidden (the owner's
+ * review, 2026-12-08: the editor is the one place lines are edited).
  */
 
 // The editor bundle's API level this script needs; equal to VERSION in public/js/estimate_editor.bundle.js

@@ -21,6 +21,21 @@
   "transaction_date",
   "valid_till",
   "company",
+  "section_rates",
+  "rate_card",
+  "labor_rate",
+  "tax_pct",
+  "column_break_markup",
+  "markup_material",
+  "markup_equipment",
+  "markup_labor",
+  "markup_subcontract",
+  "markup_expense",
+  "column_break_overheads",
+  "contingency_pct",
+  "insurance_pct",
+  "fee_pct",
+  "commission_pct",
   "section_lines",
   "lines_editor",
   "section_tables",
@@ -39,21 +54,6 @@
   "commission_amount",
   "net_margin_amount",
   "net_margin_pct",
-  "section_rates",
-  "rate_card",
-  "labor_rate",
-  "tax_pct",
-  "column_break_markup",
-  "markup_material",
-  "markup_equipment",
-  "markup_labor",
-  "markup_subcontract",
-  "markup_expense",
-  "column_break_overheads",
-  "contingency_pct",
-  "insurance_pct",
-  "fee_pct",
-  "commission_pct",
   "section_proposal",
   "terms",
   "column_break_proposal",
@@ -178,20 +178,21 @@
    "label": "Lines Editor"
   },
   {
-   "collapsible": 1,
    "fieldname": "section_tables",
    "fieldtype": "Section Break",
-   "label": "Phases and Lines (Table View)"
+   "label": "Phase totals"
   },
   {
    "fieldname": "phases",
    "fieldtype": "Table",
-   "label": "Phases",
+   "label": "Phase totals",
    "options": "Estimate Phase"
   },
   {
+   "description": "Edited in the lines editor above; hidden so the same rows are not shown twice.",
    "fieldname": "lines",
    "fieldtype": "Table",
+   "hidden": 1,
    "label": "Lines",
    "options": "Estimate Line"
   },
@@ -282,7 +283,8 @@
   },
   {
    "collapsible": 1,
-   "description": "Copied from the rate card when the estimate is made, so a later change to the card never reprices it. Change them here for this job; phases and lines can override again.",
+   "collapsible_depends_on": "eval:!frappe.is_mobile()",
+   "description": "Set once for the whole estimate. Copied from the rate card when the estimate is made, so a later change to the card never reprices it. Every rate here is a percent except the labor cost per hour; a single line can still override them under its MORE.",
    "fieldname": "section_rates",
    "fieldtype": "Section Break",
    "label": "Rates",
@@ -298,7 +300,7 @@
   {
    "fieldname": "labor_rate",
    "fieldtype": "Currency",
-   "label": "Labor Cost per Hour",
+   "label": "Labor Cost ($ per Hour)",
    "permlevel": 1
   },
   {
@@ -315,31 +317,32 @@
   {
    "fieldname": "markup_material",
    "fieldtype": "Percent",
-   "label": "Markup: Material",
+   "label": "Markup: Material %",
    "permlevel": 1
   },
   {
    "fieldname": "markup_equipment",
    "fieldtype": "Percent",
-   "label": "Markup: Equipment",
+   "label": "Markup: Equipment %",
    "permlevel": 1
   },
   {
+   "description": "Labor burden, applied like the other markups: it is added to the labor cost and counts in the margin. 40 means labor is charged at 1.4 times its cost.",
    "fieldname": "markup_labor",
    "fieldtype": "Percent",
-   "label": "Markup: Labor",
+   "label": "Labor Burden %",
    "permlevel": 1
   },
   {
    "fieldname": "markup_subcontract",
    "fieldtype": "Percent",
-   "label": "Markup: Subcontract",
+   "label": "Markup: Subcontractor %",
    "permlevel": 1
   },
   {
    "fieldname": "markup_expense",
    "fieldtype": "Percent",
-   "label": "Markup: Expense",
+   "label": "Markup: Expense %",
    "permlevel": 1
   },
   {
@@ -349,25 +352,25 @@
   {
    "fieldname": "contingency_pct",
    "fieldtype": "Percent",
-   "label": "Contingency",
+   "label": "Contingency %",
    "permlevel": 1
   },
   {
    "fieldname": "insurance_pct",
    "fieldtype": "Percent",
-   "label": "Insurance",
+   "label": "Insurance %",
    "permlevel": 1
   },
   {
    "fieldname": "fee_pct",
    "fieldtype": "Percent",
-   "label": "Fee (Overhead and Profit)",
+   "label": "Fee (Overhead and Profit) %",
    "permlevel": 1
   },
   {
    "fieldname": "commission_pct",
    "fieldtype": "Percent",
-   "label": "Commission (Internal)",
+   "label": "Commission (Internal) %",
    "permlevel": 1
   },
   {
@@ -411,7 +414,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-08 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate",
