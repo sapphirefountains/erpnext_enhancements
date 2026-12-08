@@ -59,6 +59,7 @@ BUDGET_SECTIONS = (
 	("custom_initial_invoice_section", "custom_first_invoice_percentage"),
 	("custom_budget_lines_section", "custom_budget_lines"),
 	("custom_account_budgets_section", "budgets_html"),
+	("custom_quotes_section", "custom_quotes_html"),  # v1.889.0: the Quotes overview, read-only
 )
 
 #: Sections that sit after the visible ones on the Budget tab. Each is hidden or holds nothing.

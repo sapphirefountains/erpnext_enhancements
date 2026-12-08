@@ -98,6 +98,7 @@ CONFIG = {
 		"location_map_html": "The site map the form script draws for the primary address.",
 		"address_list_html": "The Address Directory widget (unified_tab_controller.js); the flow offers Primary Address.",
 		"custom_process_progress": "The Hand-Off Process panel (form JS); the Hand-off step links to it.",
+		"custom_quotes_html": "The read-only Quotations panel (form JS, estimating/quotes_overview.py): every quotation of the deal, sent or not.",
 		"contact_html": "ERPNext's contact cards, drawn by frappe.contacts on the form.",
 		"address_html": "ERPNext's address cards, drawn by frappe.contacts on the form.",
 		"open_activities_html": "ERPNext's CRM open-activities widget.",
