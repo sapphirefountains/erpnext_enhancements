@@ -427,5 +427,116 @@ await atest("New Revision stops when the save fails, and goes on when it works",
 	assert.deepEqual(calls, ["save", "confirm", "erpnext_enhancements.api.estimating.new_revision", "set_route"]);
 });
 
+// ---- A3, the owner's review of 2026-12-08: revisions, the quotation preview, the visible Issue button, and
+// the quotation line that shows its phase instead of "EST-SCOPE: <phase>".
+
+test("revisions: only a superseded revision moves, to a readable newer one, and never after a pick", () => {
+	const chain = { latest: "E3", revisions: [{ name: "E1" }, { name: "E2" }, { name: "E3" }] };
+	assert.equal(ed.latest_to_open({ name: "E1", status: "Superseded" }, chain, false), "E3");
+	assert.equal(ed.latest_to_open({ name: "E1", status: "Superseded" }, chain, true), null, "picked on purpose");
+	assert.equal(ed.latest_to_open({ name: "E3", status: "Draft" }, chain, false), null);
+	assert.equal(ed.latest_to_open({ name: "E2", status: "Issued" }, chain, false), null, "only Superseded moves");
+	const hidden = { latest: "E3", revisions: [{ name: "E1" }, { name: "E2" }] };
+	assert.equal(ed.latest_to_open({ name: "E1", status: "Superseded" }, hidden, false), null, "unreadable latest");
+	assert.equal(ed.has_revisions({ status: "Draft" }), false);
+	assert.equal(ed.has_revisions({ status: "Superseded" }), true);
+	assert.equal(ed.has_revisions({ status: "Draft", previous_revision: "E1" }), true);
+	assert.equal(
+		ed.revision_label({ revision: 2, status: "Superseded", transaction_date: "2026-12-01" }),
+		"Revision 2 · Superseded · 2026-12-01"
+	);
+});
+
+await atest("follow_latest replaces the route, so Back never lands on the old revision", async () => {
+	const calls = [];
+	globalThis.__ = (s, a) => (a ? s.replace("{0}", a[0]) : s);
+	const store = {};
+	globalThis.window = globalThis.window || globalThis;
+	globalThis.sessionStorage = { getItem: (k) => store[k] || null, setItem: (k, v) => (store[k] = v) };
+	globalThis.frappe = {
+		route_flags: {},
+		call: async (o) => (
+			calls.push(o.method),
+			{ message: { latest: "E2", revisions: [{ name: "E1", revision: 1 }, { name: "E2", revision: 2 }] } }
+		),
+		set_route: (...a) => calls.push(["set_route", frappe.route_flags.replace_route, ...a]),
+		show_alert: () => calls.push("alert"),
+	};
+	const frm = { doc: { name: "E1", status: "Superseded", modified: "m1" }, is_new: () => false };
+	await ed.follow_latest(frm);
+	assert.deepEqual(calls, [
+		"erpnext_enhancements.api.estimating.revisions",
+		["set_route", true, "Form", "Estimate", "E2"],
+		"alert",
+	]);
+	calls.length = 0;
+	await ed.follow_latest(frm);
+	assert.deepEqual(calls, [], "once per opening, not on every refresh");
+});
+
+await atest("Preview saves an edited estimate first, and writes the print into a sandboxed frame", async () => {
+	const calls = [];
+	let dialog = null;
+	const frame = {};
+	const wrap = { innerHTML: "", querySelector: () => frame };
+	globalThis.__ = (s) => s;
+	globalThis.frappe = {
+		call: async (o) => (calls.push(o.method), { message: { html: "<html>Q</html>", warnings: ["1 Pump"] } }),
+		utils: { escape_html: (s) => String(s) },
+		ui: {
+			Dialog: function (opts) {
+				dialog = this;
+				this.opts = opts;
+				this.fields_dict = { body: { $wrapper: { get: () => wrap } } };
+				this.show = () => calls.push("show");
+				this.hide = () => calls.push("hide");
+			},
+		},
+	};
+	let saved = false;
+	const frm = {
+		__estimate_editable: true,
+		doc: { name: "EST-26-0001" },
+		is_dirty: () => !saved,
+		is_new: () => false,
+		save: async () => (calls.push("save"), (saved = true)),
+	};
+	await ed.preview(frm);
+	assert.deepEqual(calls, ["save", "erpnext_enhancements.api.estimating.preview_quotation", "show"]);
+	assert.match(wrap.innerHTML, /<iframe[^>]* sandbox[ >]/);
+	assert.match(wrap.innerHTML, /1 Pump/);
+	assert.equal(frame.srcdoc, "<html>Q</html>");
+	assert.equal(dialog.opts.primary_action_label, "Issue Quotation");
+});
+
+test("the form keeps Issue Quotation in view, offers the preview, and the editor level is 3", () => {
+	const js = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
+	assert.match(js, /change_custom_button_type\(__\("Issue Quotation"\), null, "primary"\)/);
+	assert.match(js, /add_custom_button\(__\("Preview Quotation"\)/);
+	assert.match(js, /ed\.follow_latest\(frm\)/);
+	assert.doesNotMatch(js, /Previous Revision/, "the Revision list replaces View > Previous Revision");
+	const bundle = fs.readFileSync(path.join(APP, "public/js/estimate_editor.bundle.js"), "utf8");
+	assert.match(bundle, /const VERSION = 3;/);
+});
+
+const sit = await import(pathToFileURL(path.join(APP, "public/js/estimating/scope_item_title.js")).href);
+
+test("an EST-SCOPE quotation line shows its phase; every other Item keeps ERPNext's title", () => {
+	const df = { fieldname: "item_code", options: "Item", parent: "Quotation Item" };
+	const scope = { item_code: "EST-SCOPE", item_name: "700 Start-up and training" };
+	assert.equal(sit.scope_item_title("EST-SCOPE", scope, df), "700 Start-up and training");
+	assert.equal(sit.scope_item_title("PUMP-1", { item_code: "PUMP-1", item_name: "Pump" }, df), null);
+	assert.equal(sit.scope_item_title("EST-SCOPE", { item_code: "EST-SCOPE", item_name: "EST-SCOPE" }, df), null);
+	assert.equal(sit.scope_item_title("EST-SCOPE", { item_code: "OTHER", item_name: "x" }, df), null);
+	globalThis.frappe = { form: { link_formatters: { Item: (v, doc) => `${v}: ${doc.item_name}` } } };
+	assert.equal(sit.install(), true);
+	assert.equal(sit.install(), true, "a second install does not wrap twice");
+	const fmt = frappe.form.link_formatters.Item;
+	assert.equal(fmt("EST-SCOPE", scope, df), "700 Start-up and training");
+	assert.equal(fmt("PUMP-1", { item_code: "PUMP-1", item_name: "Pump" }, df), "PUMP-1: Pump");
+	const bundle = fs.readFileSync(path.join(APP, "public/js/erpnext_enhancements.bundle.js"), "utf8");
+	assert.match(bundle, /import "\.\/estimating\/scope_item_title\.js";/);
+});
+
 console.log(`\n${checks} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

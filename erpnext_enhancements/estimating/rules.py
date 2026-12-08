@@ -236,7 +236,11 @@ def line_suggestions(template_lines, used):
 		if row.get("value_stream"):
 			item["streams"].add(row["value_stream"])
 		if item["template"] is None:
-			item["template"] = (row.get("cost_type") or "", normalize_code(row.get("cost_code")), row.get("uom") or "")
+			item["template"] = (
+				row.get("cost_type") or "",
+				normalize_code(row.get("cost_code")),
+				row.get("uom") or "",
+			)
 
 	out = {}
 	for (number, _folded), item in merged.items():
@@ -254,10 +258,40 @@ def line_suggestions(template_lines, used):
 				"uses": item["uses"],
 			}
 		)
-	for number, rows in out.items():
+	for rows in out.values():
 		rows.sort(key=lambda r: (-r["uses"], r["description"].casefold()))
 		del rows[SUGGESTIONS_PER_PHASE:]
 	return out
+
+
+def revision_chain(start, previous_of, next_of, read_rows, limit=100):
+	"""An Estimate's revisions, oldest first, and the newest (the owner's review, 2026-12-08: the estimate
+	opens on its latest revision, with the earlier ones a pick away).
+
+	``previous_of(name)`` and ``next_of(name)`` return a neighbour's name or None; ``read_rows(names)``
+	returns the rows the user may read. Walks back to the first revision, then forward to the newest,
+	stopping at ``limit`` names or a name already seen, so a looping ``previous_revision`` cannot hang the
+	request. ``latest`` is the end of the chain even when the user cannot read it, so a superseded
+	revision never claims to be the newest. Pure, for the bench-free test.
+	"""
+	root, seen = start, {start}
+	while len(seen) < limit:
+		prev = previous_of(root)
+		if not prev or prev in seen:
+			break
+		seen.add(prev)
+		root = prev
+	chain, cur = [], root
+	while cur and cur not in chain and len(chain) < limit:
+		chain.append(cur)
+		cur = next_of(cur)
+	if start not in chain:  # a loop cut the walk short of where it began
+		chain.append(start)
+	order = {name: i for i, name in enumerate(chain)}
+	rows = sorted(
+		(dict(r) for r in read_rows(chain) or [] if r.get("name") in order), key=lambda r: order[r["name"]]
+	)
+	return {"latest": chain[-1], "revisions": rows}
 
 
 def money(amount):

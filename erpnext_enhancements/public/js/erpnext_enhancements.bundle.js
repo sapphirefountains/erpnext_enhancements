@@ -223,6 +223,10 @@ import "./global_enhancements/breadcrumb_targets.js";
 // recognise. scripts/test_form_toolbar.mjs.
 import "./global_enhancements/form_toolbar.js";
 
+// A Quotation line issued from an Estimate shows its phase, not "EST-SCOPE: <phase>" (the owner's review,
+// 2026-12-08): wraps ERPNext's Item link formatter for the one scope Item. scripts/test_estimate_math.mjs.
+import "./estimating/scope_item_title.js";
+
 // v1.686.0: installed for the form scripts (see record_actions / party_sources above). Plain objects
 // copied from the module namespaces: erpnext_enhancements.record_actions.open_reminder and so on.
 try {

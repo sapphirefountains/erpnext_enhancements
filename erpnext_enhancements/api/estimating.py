@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The Estimate's buttons: issue the Quotation, start a new revision, and the cost-code list.
+"""The Estimate's buttons: issue or preview the Quotation, revisions, and the cost-code list.
 
 The Estimate issues a native draft **Quotation** (the operations manager, 2026-11-04: "Quotation is used"; the proposal
 print lives on it and the sales pipeline stays native). One Quotation line per phase, at the phase's
@@ -109,20 +109,14 @@ def issue_quotation(estimate):
 	lines = _line_dicts(doc)
 	if not [line for line in lines if not line.get("by_others")]:
 		frappe.throw(_("Add a line before issuing a quotation."))
-	unpriced = rules.unpriced_lines(lines, lines)
+	unpriced = _unpriced_names(lines)
 	if unpriced:
-		names = ", ".join(
-			escape_html(f"{line.get('idx')} {line.get('description')}") for line in unpriced[:8]
-		)
 		frappe.throw(
 			_("These lines have no cost and no sheet price, so they would be quoted at nothing: {0}").format(
-				names
+				unpriced
 			),
 			title=_("Lines without a price"),
 		)
-
-	rows, exclusions = rules.quotation_rows(_phase_dicts(doc), lines, lines)
-	quotation_to, party_name = _party(doc)
 
 	quotation = None
 	if doc.quotation and frappe.db.get_value("Quotation", doc.quotation, "docstatus") == 0:
@@ -131,6 +125,33 @@ def issue_quotation(estimate):
 	if quotation is None:
 		quotation = frappe.new_doc("Quotation")
 
+	_build_quotation(doc, quotation, lines)
+	if quotation.is_new():
+		quotation.insert()
+	else:
+		quotation.save()
+
+	doc.db_set({"quotation": quotation.name, "status": "Issued"})
+	doc.add_comment(
+		"Info", _("Issued quotation {0} at {1}.").format(quotation.name, rules.money(doc.total_amount))
+	)
+	return quotation.name
+
+
+def _unpriced_names(lines):
+	"""The lines that would be quoted at nothing, as one escaped string, or "" when every line is priced."""
+	unpriced = rules.unpriced_lines(lines, lines)
+	return ", ".join(escape_html(f"{line.get('idx')} {line.get('description')}") for line in unpriced[:8])
+
+
+def _build_quotation(doc, quotation, lines, hold_price=True):
+	"""Fill ``quotation`` from the Estimate in memory: party, one line per phase, terms, rates, totals.
+
+	Writes nothing itself. ``hold_price`` puts EST-SCOPE's 0 price on the quotation's price list first
+	(``_hold_zero_price``), which issuing needs and the preview must skip: the preview writes nothing.
+	"""
+	rows, exclusions = rules.quotation_rows(_phase_dicts(doc), lines, lines)
+	quotation_to, party_name = _party(doc)
 	item = frappe.db.get_value("Item", SCOPE_ITEM, ["item_name", "stock_uom"], as_dict=True)
 	quotation.update(
 		{
@@ -177,7 +198,8 @@ def issue_quotation(estimate):
 	# otherwise reprice these lines in validate, after the rates below are set.
 	quotation.ignore_pricing_rule = 1
 	quotation.run_method("set_missing_values")
-	_hold_zero_price(quotation.get("selling_price_list"))
+	if hold_price:
+		_hold_zero_price(quotation.get("selling_price_list"))
 	if doc.job_kind != "Product":
 		# set_missing_values copies the customer's tax template in (update_if_missing) and, outside
 		# validate, appends its rows. A build price already carries its use tax as a cost.
@@ -191,16 +213,90 @@ def issue_quotation(estimate):
 		qi.margin_rate_or_amount = 0
 		qi.item_name = row["item_name"]
 	quotation.run_method("calculate_taxes_and_totals")
-	if quotation.is_new():
-		quotation.insert()
-	else:
-		quotation.save()
+	return quotation
 
-	doc.db_set({"quotation": quotation.name, "status": "Issued"})
-	doc.add_comment(
-		"Info", _("Issued quotation {0} at {1}.").format(quotation.name, rules.money(doc.total_amount))
+
+#: The customer-facing quotation print (``enhancements_core.setup_sales_print_formats``).
+QUOTATION_FORMAT = "Quotation - Sapphire"
+
+
+@frappe.whitelist(methods=["POST"])
+def preview_quotation(estimate):
+	"""The customer-facing quotation for this Estimate as it stands, before it is issued.
+
+	Built exactly as ``issue_quotation`` builds it, in memory, and rendered through the "Quotation -
+	Sapphire" print format; nothing is inserted (Frappe's printview takes an unsaved document). The
+	EST-SCOPE price hold is skipped, and the whole build runs inside a savepoint that is rolled back, so
+	no ERPNext default that writes on the way (an auto-inserted Item Price, an access log) can stay.
+	POST, not GET: it runs ERPNext's whole ``set_missing_values``, which no cross-site link should trigger.
+
+	Returns ``{"html", "warnings"}``. A line that would be quoted at nothing is a warning here, where
+	issuing refuses it: the preview is how the estimator finds it.
+	"""
+	doc = frappe.get_doc("Estimate", estimate)
+	doc.check_permission("read")
+	if not frappe.has_permission("Quotation", "read"):
+		frappe.throw(
+			_("Previewing the quotation needs permission to read Quotations (Sales User or Sales Manager)."),
+			frappe.PermissionError,
+		)
+	if not frappe.db.exists("Item", SCOPE_ITEM):
+		frappe.throw(_("The Item {0} that quotation lines use is missing.").format(SCOPE_ITEM))
+	lines = _line_dicts(doc)
+	if not [line for line in lines if not line.get("by_others")]:
+		frappe.throw(_("Add a line before previewing the quotation."))
+	warnings = []
+	unpriced = _unpriced_names(lines)
+	if unpriced:
+		warnings.append(
+			_("These lines have no cost and no sheet price, so they show at nothing: {0}").format(unpriced)
+		)
+
+	frappe.db.savepoint("estimate_quotation_preview")
+	try:
+		quotation = _build_quotation(doc, frappe.new_doc("Quotation"), lines, hold_price=False)
+		print_format = QUOTATION_FORMAT if frappe.db.exists("Print Format", QUOTATION_FORMAT) else None
+		html = frappe.get_print("Quotation", quotation.name, print_format, doc=quotation)
+	finally:
+		frappe.db.rollback(save_point="estimate_quotation_preview")
+	return {"html": html, "warnings": warnings}
+
+
+#: Enough for any real estimate; the walk stops here if a previous_revision ever loops.
+MAX_REVISIONS = 100
+
+
+@frappe.whitelist(methods=["GET"])
+def revisions(estimate):
+	"""Every revision of this Estimate's chain, oldest first, with the newest named.
+
+	The chain is ``previous_revision`` walked back to the first revision, then forward. ``new_revision``
+	refuses a superseded estimate, so the chain never forks; if two rows ever name the same previous
+	revision the newer one is followed. Only revisions the user can read are listed.
+
+	Returns ``{"latest", "revisions": [{"name", "revision", "status", "transaction_date"}]}``.
+	"""
+	frappe.get_doc("Estimate", estimate).check_permission("read")
+	return rules.revision_chain(
+		estimate,
+		lambda name: frappe.db.get_value("Estimate", name, "previous_revision"),
+		lambda name: (
+			frappe.get_all(
+				"Estimate",
+				filters={"previous_revision": name},
+				pluck="name",
+				order_by="creation desc",
+				limit=1,
+			)
+			or [None]
+		)[0],
+		lambda names: frappe.get_list(
+			"Estimate",
+			filters={"name": ["in", names]},
+			fields=["name", "revision", "status", "transaction_date"],
+		),
+		MAX_REVISIONS,
 	)
-	return quotation.name
 
 
 @frappe.whitelist(methods=["POST"])

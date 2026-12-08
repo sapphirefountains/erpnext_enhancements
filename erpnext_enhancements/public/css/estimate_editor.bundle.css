@@ -40,6 +40,19 @@
 }
 .sf-est .cardhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sf-space-5) var(--sf-space-15); padding-bottom: var(--sf-space-10); }
 .sf-est .cardhead .tools { margin-left: auto; display: flex; gap: var(--sf-space-10); flex-wrap: wrap; }
+/* The Revision list (the owner's review, 2026-12-08): every revision of the estimate, the latest marked. */
+.sf-est .cardhead .rev { display: inline-flex; align-items: baseline; gap: var(--sf-space-5); margin: 0; font-weight: var(--sf-weight-regular); }
+.sf-est .cardhead .rev-in {
+	box-sizing: border-box; height: 40px; max-width: 100%; padding: 0 var(--sf-space-5);
+	border: var(--sf-border-hairline) solid var(--sf-field-border); border-radius: var(--sf-radius-none);
+	background: var(--sf-field-bg); color: var(--sf-field-text); font: inherit; font-size: var(--sf-text-input);
+}
+.sf-est .cardhead .rev-in:focus { outline: var(--sf-border-control) solid var(--sf-focus); outline-offset: 1px; }
+/* The quotation preview (the owner's review, 2026-12-08): the customer's print, on white in both themes. */
+.sf-est.sf-est-preview .preview-frame {
+	display: block; width: 100%; height: 70vh; border: var(--sf-border-hairline) solid var(--sf-rule);
+	border-radius: var(--sf-radius-none); background: var(--sf-field-bg);
+}
 .sf-est .muted { color: var(--sf-text-muted); font-size: var(--sf-text-xs); }
 .sf-est [hidden] { display: none !important; }
 

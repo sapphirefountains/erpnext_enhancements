@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.893.0] - 2026-12-08
+
+### Added
+
+- **Estimate form, from the owner's review on 2026-12-08 (part 3 of 3: revisions and quoting).**
+  - **An estimate opens on its latest revision.** Opening a superseded revision goes to the newest
+    revision of its chain. The route is replaced, not pushed, so Back leaves the estimate instead of
+    landing on the old revision and being sent forward again. A new *Revision* list on the Lines card
+    lists every revision, the latest marked. A revision picked there stays open, remembered per tab
+    in `sessionStorage`. The list replaces View > Previous Revision. New GET endpoint
+    `api.estimating.revisions`: it walks `previous_revision` back to the first revision, then
+    forward, and lists only revisions the user can read. The walk stops at 100 revisions or at a
+    name it has already seen, so a looping link cannot hang the request (`rules.revision_chain`).
+  - **Preview Quotation, before it is issued.** The editor's bar and the Actions menu have a
+    *Preview Quotation* button. It shows the customer-facing "Quotation - Sapphire" print of the
+    quotation that issuing would make, with an *Issue Quotation* button under it. New POST endpoint
+    `api.estimating.preview_quotation`:
+    - It builds the Quotation with the same code as `issue_quotation` (now a shared
+      `_build_quotation`) and never inserts it. Frappe 16.61's `get_print` renders an unsaved
+      document passed as `doc=`.
+    - It skips the EST-SCOPE zero-price hold.
+    - It runs inside a savepoint that is rolled back, so nothing ERPNext writes along the way can
+      stay.
+    - It needs read on the Estimate and on Quotation.
+    - A line priced at nothing comes back as a warning, where issuing refuses it.
+    - The print is drawn in a sandboxed `iframe`, so no script in it runs and its styles stay out of
+      the Desk.
+  - **A quotation line shows its phase**, "700 Start-up and training", not "EST-SCOPE: 700 Start-up and
+    training". ERPNext's link formatter for Item shows `item_code: item_name` wherever the two
+    differ. A new global script, `public/js/estimating/scope_item_title.js`, wraps it for the one
+    scope Item. The item code is still EST-SCOPE, and the customer print already used the name.
+
+### Changed
+
+- **Issue Quotation stays in view on the Estimate.** It is now styled primary, and the two-button
+  toolbar (v1.876.0) keeps a primary button before the first loose one. Before, it could fold into
+  Actions behind another script's button. `form_toolbar.js` is unchanged.
+- The editor bundle's level goes to 3 (`VERSION` and `REQUIRED_EDITOR_LEVEL`), because the form now
+  calls `follow_latest` and `preview`.
+
 ## [1.892.0] - 2026-12-08
 
 ### Changed

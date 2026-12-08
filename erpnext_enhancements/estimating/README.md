@@ -70,6 +70,21 @@ already sent. A blank override inherits; `0` is a real rate.
   `editor.suggestions_for`). Picking one, or typing one out, fills its cost type, code and unit, but
   only on a line with no cost code yet. The point is one name for one thing across estimators: the owner
   works from descriptions, not cost codes.
+- **An estimate opens on its latest revision.** Opening a superseded revision goes to the newest one in
+  its chain (`editor.follow_latest`; the route is replaced, so Back leaves the estimate instead of
+  bouncing). The **Revision** list on the Lines card reaches every earlier, frozen revision; one picked
+  there stays open (remembered per tab), and it replaced View > Previous Revision. The chain is
+  `previous_revision` walked back, then forward (`rules.revision_chain`, `api/estimating.revisions`).
+- **Preview the quotation before issuing it.** PREVIEW QUOTATION (the editor's bar, and Actions) builds
+  the Quotation exactly as Issue would, in memory, and shows its "Quotation - Sapphire" print in a
+  sandboxed frame (`api/estimating.preview_quotation`). Nothing is saved: no Quotation, no EST-SCOPE
+  price, and the build runs inside a savepoint that is rolled back. A line priced at nothing is a
+  warning there, where Issue refuses it. The preview's own button issues.
+- **Issue Quotation stays in view.** It is styled primary, so the two-button toolbar (`form_toolbar.js`)
+  keeps it instead of folding it into Actions.
+- **A quotation line shows its phase.** Lines issued from an estimate read "700 Start-up and training",
+  not "EST-SCOPE: 700 Start-up and training": `scope_item_title.js` wraps ERPNext's Item link
+  formatter for that one Item. The item code is still EST-SCOPE, and the print already used the name.
 
 ## Phases
 
@@ -102,7 +117,8 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `data/estimate_templates.json` | The seeded templates: Design, Build, Custom Panel, Event and Rental, one per value stream, and Design-Build (no stream; kept for estimates made from it). No prices | `patches/seed_estimate_templates.py`, `patches/estimate_value_streams.py` |
 | `seed.py` | What the seed patches create (EST-SCOPE, its name, its zero price) and `run`, the never-raise wrapper they share | `patches/seed_estimate_*`, `api/estimating.py` |
 | `links.py` | `on_trash` for both sides of the Estimate ↔ Quotation link, so either can be deleted first | Quotation `doc_events`; `Estimate.on_trash` |
-| `../api/estimating.py` | `issue_quotation` (POST), `new_revision` (POST), `cost_codes` (GET) | the form and the editor |
+| `../api/estimating.py` | `issue_quotation` (POST), `preview_quotation` (POST), `revisions` (GET), `new_revision` (POST), `cost_codes` (GET), `stream_setup` (GET) | the form and the editor |
+| `../public/js/estimating/scope_item_title.js` | Global (`erpnext_enhancements.bundle.js`): ERPNext's Item link formatter shows a quotation line's `EST-SCOPE` as its phase, `item_name`, not `EST-SCOPE: <phase>` | every Quotation grid and list |
 | `../public/js/estimating/editor.js` | The lines editor (the v2 "Estimate2" board): phases that start folded (a short estimate opens whole, a long one only its first phase with a line still needing a cost), one tag line per row (cost type and code; their editors are under MORE), line rows that become cards under 720px, back-fill from price, totals and the "ready to accept" checks, sticky Save / Issue Quotation | `estimate_editor.bundle.js` + `.css`, loaded by `estimate.js` |
 | `../public/js/estimating/opportunity_estimate.js` | Create > Estimate and View > Estimates on an Opportunity, for the roles that may | `doctype_js` Opportunity |
 
