@@ -869,7 +869,7 @@ doc_events = {
 			# with flags.ignore_validate (the Opportunity hand-off job), where the validate entry
 			# below never runs. Never raises. See project_enhancements/project_id.py.
 			"erpnext_enhancements.project_enhancements.project_id.ensure_on_insert",
-			# v1.882.0: a Project made with its Opportunity named (the Create Project job, or by
+			# v1.884.0: a Project made with its Opportunity named (the Create Project job, or by
 			# hand from the Opportunity's Connections) gets the deal's comments and CRM notes on
 			# its timeline, each by its own author at its own time, never twice and without
 			# re-sending an @mention. Never raises. See crm_enhancements/comment_copy.py.
@@ -926,7 +926,9 @@ doc_events = {
 			"erpnext_enhancements.project_enhancements.sync_attachments_from_opportunity",
 			# workforce (v1.480.0): geocode the project's site when its address text
 			# changed or it has no coordinates yet, so the Time Kiosk can tell an
-			# off-site clock-in. Only ENQUEUES (Google is a third-party call and a
+			# off-site clock-in. The site is the typed address, else the Primary Address,
+			# else the Customer / Lead Address (the Primary Address since v1.883.0: a
+			# Project made from an Opportunity holds only that one). Only ENQUEUES (Google is a third-party call and a
 			# Project save must not wait on it), after commit so the worker reads the
 			# saved address. Every custom-field read is getattr-guarded; never raises.
 			"erpnext_enhancements.workforce.sites.on_project_update",
@@ -3711,7 +3713,7 @@ fixtures = [
 ]
 
 override_whitelisted_methods = {
-	# erpnext.crm.doctype.opportunity.opportunity.make_project was overridden here until v1.882.0.
+	# erpnext.crm.doctype.opportunity.opportunity.make_project was overridden here until v1.884.0.
 	# ERPNext has never had that method (not in v15 or v16), and the override imported it, so it
 	# raised ImportError whenever it was called; nothing called it. Projects are made from an
 	# Opportunity by crm_enhancements.api.create_project_from_opportunity_background only, which

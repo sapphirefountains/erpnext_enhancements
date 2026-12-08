@@ -345,7 +345,7 @@ class TestTheHook(unittest.TestCase):
 		self.assertEqual(rules.files_to_copy(held, sources), [])
 
 	def test_someone_who_cannot_read_the_opportunity_gets_none_of_its_files(self):
-		# v1.882.0 review: a Projects User can save a Project naming any deal.
+		# v1.884.0 review: a Projects User can save a Project naming any deal.
 		frappe = sys.modules["frappe"]
 		frappe.session.user = "pat.example@example.com"
 		STATE["cannot_read"] = {"pat.example@example.com"}

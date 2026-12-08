@@ -1,4 +1,4 @@
-"""Bench-free tests for a new Travel Trip filled in from its job (v1.882.0).
+"""Bench-free tests for a new Travel Trip filled in from its job (v1.884.0).
 
 The operations manager, 2026-12-08: "When creating a new travel trip, I'd also like it to pull as
 much information from the Project and Opportunity as it can reasonably fill in."
@@ -483,7 +483,7 @@ class TestJobFacts(unittest.TestCase):
 		self.assertIsNone(prefill.job_facts("Project", "PRJ-GONE"))
 
 	def test_the_deal_is_read_only_by_someone_who_may_read_it(self):
-		# The v1.882.0 review: a Projects User reads the Project and not the deal behind it.
+		# The v1.884.0 review: a Projects User reads the Project and not the deal behind it.
 		_as("pat.example@example.com")
 		STATE["denied"] = {("Opportunity", "CRM-OPP-1")}
 		facts = prefill.job_facts("Project", "PRJ-1")

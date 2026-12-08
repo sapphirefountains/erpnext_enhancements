@@ -945,13 +945,13 @@ def sync_attachments_from_opportunity(doc, method):
 	Reads the persisted ``custom_opportunity`` link (with a fallback to the
 	legacy in-memory ``custom_sales_opportunity`` attribute, which only ever
 	existed within the creation request — the v1.3.0 note on the retired
-	``opportunity_enhancements.make_project`` override, removed in v1.882.0). Idempotent: a file the Project already holds (same stored URL or
+	``opportunity_enhancements.make_project`` override, removed in v1.884.0). Idempotent: a file the Project already holds (same stored URL or
 	same name) is never re-copied, and a file the sources carry twice is copied
 	once (``attachment_copies.files_to_copy``, v1.749.1), so running on every save
 	just picks up late additions. The creation job asks the same rule a moment
 	after this runs inside its ``project.insert``.
 
-	Copies nothing for someone who cannot read the Opportunity (v1.882.0 review). Projects User,
+	Copies nothing for someone who cannot read the Opportunity (v1.884.0 review). Projects User,
 	HR User, HR Manager and Website Manager can save a Project and cannot read a deal, and the
 	Link field only checks that the deal exists, so without this, naming any Opportunity on a
 	Project would hand its files to them. The creator's job runs as Administrator, and its

@@ -1,4 +1,4 @@
-"""A new Travel Trip filled in from its job: the Project and the Opportunity it came from (v1.882.0).
+"""A new Travel Trip filled in from its job: the Project and the Opportunity it came from (v1.884.0).
 
 The operations manager, 2026-12-08: "When creating a new travel trip, I'd also like it to pull as
 much information from the Project and Opportunity as it can reasonably fill in."
@@ -40,7 +40,7 @@ picked, and then the person may empty one on purpose. Each says so on save by se
 either screen replaces what the last answer filled and nobody has touched since, so a trip moved
 from one Project to another does not keep the first one's days and crew.
 
-**Only from a job the person may read** (the v1.882.0 review). :func:`get_trip_prefill` refuses a
+**Only from a job the person may read** (the v1.884.0 review). :func:`get_trip_prefill` refuses a
 job its caller cannot read, :func:`apply_to_doc` fills nothing from one, and :func:`job_facts`
 reads a Project's Opportunity only for someone who may read that too
 (:func:`may_read`). A Projects User reads Projects and not deals.

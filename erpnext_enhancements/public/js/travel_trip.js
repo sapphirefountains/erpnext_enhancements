@@ -27,7 +27,7 @@
  *  - "Copy trip": plan another trip like this one — opens Plan a Trip's copy
  *    screen for it (?copy=), which asks for the new start date and whether the
  *    same crew goes, and leaves confirmation numbers and costs behind.
- *  - v1.882.0, a new trip filled in from its job: picking a Project or an
+ *  - v1.884.0, a new trip filled in from its job: picking a Project or an
  *    Opportunity as Travel For fills what is still blank (what it is for, the
  *    days, who's going, notes for the crew) from
  *    travel_management/trip_prefill.get_trip_prefill. A trip opened from the
@@ -403,7 +403,7 @@ function crew_key(rows) {
 // What the last answer filled (frm.__job_prefill_set) that nobody has touched since. A change of
 // job replaces it, and a trip no longer tied to a job gives it back; a value someone typed or
 // changed is theirs. Without this a trip moved from one Project to another kept the first one's
-// days and crew, and the server's job-site stop then went on the first one's day (v1.882.0 review).
+// days and crew, and the server's job-site stop then went on the first one's day (v1.884.0 review).
 function untouched_prefill(frm) {
 	const last = frm.__job_prefill_set;
 	const out = { fields: [], dates: false, description: false, crew: false };

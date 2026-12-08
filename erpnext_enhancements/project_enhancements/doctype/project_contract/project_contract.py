@@ -1220,6 +1220,116 @@ def _ensure_maintenance_options(doc):
 		)
 
 
+# A Project's job site and the person there (v1.883.0). A Project made from an Opportunity
+# holds them in ERPNext's own Primary Address and Primary Contact (crm_enhancements/project_copy.py
+# copies the deal's), and no such Project made since 2026-06-01 holds this app's older typed
+# fields (0 of 52 on production, 2026-12-08). Until v1.883.0 the prefill read only the typed ones,
+# so every contract started from one of those Projects began with no site and no contact.
+# The order is api/travel._project_contact's and travel_management/trip_prefill.job_facts's.
+
+#: Where the site is: the typed PROJECT ADDRESS, then these Address links in order.
+_PROJECT_SITE_TEXT = "custom_project_address"
+_PROJECT_SITE_LINKS = ("primary_address", "custom_customer__lead_address")
+#: An Address's own fields, as warranty_certificate.address_from_record reads them, and the
+#: one-line text this site's Addresses carry beside them.
+_ADDRESS_FIELDS = ("address_line1", "address_line2", "city", "state", "pincode", "custom_full_address")
+#: A Contact's name, phone and email, this app's own fields first (api/travel.py measured them:
+#: Contact.custom_email on 1,741 of 2,792 contacts, the stock email_id on 436).
+_CONTACT_NAME_FIELDS = ("full_name", "first_name", "last_name")
+_CONTACT_PHONE_FIELDS = ("custom_mobile_number", "custom_phone_number", "mobile_no", "phone")
+_CONTACT_EMAIL_FIELDS = ("custom_email", "email_id")
+#: The contract's own three fields for the person, filled together or not at all.
+_CONTACT_DOC_FIELDS = ("contact_person", "contact_phone", "contact_email")
+
+
+def _read(doctype, name, fields):
+	"""``{field: value}`` of one record, only the ``fields`` this site's doctype has, or ``{}`` for
+	a blank name, a missing record or any failure. Never raises: this runs inside "create the
+	draft", and a draft with a blank to fill beats no draft. A failure leaves an Error Log, as the
+	certificate's own address read always has. A custom field a fresh site has not migrated yet
+	is left out rather than failing the read."""
+	if not name or not isinstance(name, str):
+		return {}
+	try:
+		meta = frappe.get_meta(doctype)
+		wanted = [field for field in fields if meta.has_field(field)]
+		if not wanted:
+			return {}
+		return dict(frappe.db.get_value(doctype, name, wanted, as_dict=True) or {})
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), f"Project Contract: prefill could not read {doctype}")
+		return {}
+
+
+def _first_text(record, fields):
+	"""The first of ``fields`` with a value in ``record``, stripped, or ``None``."""
+	for field in fields:
+		value = str((record or {}).get(field) or "").strip()
+		if value:
+			return value
+	return None
+
+
+def project_site_address(proj, two_lines=False):
+	"""A Project's job site as a contract's ``site_address``, or ``None`` when it records none.
+
+	The typed PROJECT ADDRESS as it was typed; else the **Primary Address**; else the Customer /
+	Lead Address. A linked Address reads from its own fields, street then "City, ST ZIP"
+	(``warranty_certificate.address_from_record``, the same reading the Certificate of Warranty has
+	always taken from the Primary Address), on one line, or on the certificate's two with
+	``two_lines``; its ``custom_full_address`` when it has no street. An Address with nothing
+	written on it gives way to the next link.
+	"""
+	text = _first_text(proj, (_PROJECT_SITE_TEXT,))
+	if text:
+		return text
+	for field in _PROJECT_SITE_LINKS:
+		address = _read("Address", proj.get(field), _ADDRESS_FIELDS)
+		lines = warranty_certificate.address_from_record(address)
+		if lines:
+			return lines if two_lines else lines.replace("\n", ", ")
+		full = _first_text(address, ("custom_full_address",))
+		if full:
+			return full
+	return None
+
+
+def project_site_person(proj):
+	"""``{contact_person, contact_phone, contact_email}`` for a contract from its Project, any
+	value ``None``. The person is taken whole, so one person's name never sits beside another
+	person's number:
+
+	* the **Primary Contact**: the Contact's name, and the phone and email the Project holds for
+	  them (``primary_contact_phone`` / ``primary_contact_email``, which ERPNext copies from the
+	  Contact), else the Contact's own;
+	* only when the Project has no Primary Contact, or one that gives none of the three, the
+	  Project's older typed name, phone and email.
+
+	The phone is stored as held (often E.164); the printed contract shows it in the Desk's form
+	(``_fill``)."""
+	if proj.get("primary_contact"):
+		contact = _read(
+			"Contact",
+			proj.get("primary_contact"),
+			_CONTACT_NAME_FIELDS + _CONTACT_PHONE_FIELDS + _CONTACT_EMAIL_FIELDS,
+		)
+		parts = (_first_text(contact, ("first_name",)), _first_text(contact, ("last_name",)))
+		person = {
+			"contact_person": _first_text(contact, ("full_name",)) or " ".join(p for p in parts if p) or None,
+			"contact_phone": _first_text(proj, ("primary_contact_phone",))
+			or _first_text(contact, _CONTACT_PHONE_FIELDS),
+			"contact_email": _first_text(proj, ("primary_contact_email",))
+			or _first_text(contact, _CONTACT_EMAIL_FIELDS),
+		}
+		if any(person.values()):
+			return person
+	return {
+		"contact_person": _first_text(proj, ("custom_customer_name",)),
+		"contact_phone": _first_text(proj, ("custom_customer_phone", "custom_contact_phone")),
+		"contact_email": _first_text(proj, ("custom_customer_email",)),
+	}
+
+
 def _prefill_from_opportunity(doc, opportunity):
 	opp = frappe.get_doc("Opportunity", opportunity)
 	doc.opportunity = opp.name
@@ -1227,9 +1337,12 @@ def _prefill_from_opportunity(doc, opportunity):
 		doc.project = opp.custom_created_project
 	if doc.party_type == "Customer" and not doc.party and opp.opportunity_from == "Customer":
 		doc.party = opp.party_name
-	doc.contact_person = doc.contact_person or opp.get("contact_person") or opp.get("contact_display")
-	doc.contact_phone = doc.contact_phone or opp.get("contact_mobile") or opp.get("phone")
-	doc.contact_email = doc.contact_email or opp.get("contact_email")
+	# The person whole or not at all: after a Project source (which calls this last) has filled any
+	# of the three, a blank beside them is that person's, not a gap for the deal's contact to fill.
+	if not any(doc.get(field) for field in _CONTACT_DOC_FIELDS):
+		doc.contact_person = opp.get("contact_person") or opp.get("contact_display")
+		doc.contact_phone = opp.get("contact_mobile") or opp.get("phone")
+		doc.contact_email = opp.get("contact_email")
 	doc.project_title = doc.project_title or opp.get("custom_opportunity_name") or opp.get("title")
 	doc.project_description = doc.project_description or opp.get("custom_opportunity_summary")
 	doc.rental_start_date = doc.rental_start_date or opp.get("custom_delivery_date_time")
@@ -1263,10 +1376,16 @@ def _prefill_from_project(doc, project):
 		doc.party = proj.customer
 	doc.project_title = doc.project_title or proj.get("project_name")
 	doc.project_description = doc.project_description or proj.get("custom_project_description")
-	doc.site_address = doc.site_address or proj.get("custom_project_address")
-	doc.contact_person = doc.contact_person or proj.get("custom_customer_name")
-	doc.contact_phone = doc.contact_phone or proj.get("custom_customer_phone") or proj.get("custom_contact_phone")
-	doc.contact_email = doc.contact_email or proj.get("custom_customer_email")
+	if not doc.get("site_address"):
+		# A Certificate of Warranty prints the site on two lines; every other contract on one.
+		doc.site_address = project_site_address(
+			proj, two_lines=doc.template_key == warranty_certificate.TEMPLATE_KEY
+		)
+	if not any(doc.get(field) for field in _CONTACT_DOC_FIELDS):
+		person = project_site_person(proj)
+		doc.contact_person = person["contact_person"]
+		doc.contact_phone = person["contact_phone"]
+		doc.contact_email = person["contact_email"]
 	# SOW scope: the project's tables carry the PM/Design breakdown once the
 	# engagement reaches project stage, so they win; the opportunity prefill
 	# below only fills scope if the project had none.
@@ -1283,7 +1402,9 @@ def _prefill_warranty_from_project(doc, proj):
 
 	* The site address on two lines, as the certificate's project block prints it: the
 	  project's own address line split before "City, ST ZIP", else its Primary Address
-	  record. Left empty when the project has neither, for the builder to ask.
+	  record, else its Customer / Lead Address record. :func:`_prefill_from_project` has
+	  already read it (:func:`project_site_address`, two lines for a certificate); this splits
+	  a typed line. Left empty when the project has none, for the builder to ask.
 	* The date the work was completed, when the project records one (Production Completed,
 	  else the actual end date). Never the expected end date: that is a plan, and the
 	  one-year term is counted from this date. Most projects record neither today, so the
@@ -1295,14 +1416,6 @@ def _prefill_warranty_from_project(doc, proj):
 	try:
 		if doc.get("site_address"):
 			doc.site_address = warranty_certificate.site_address_lines(doc.site_address)
-		elif proj.get("primary_address"):
-			address = frappe.db.get_value(
-				"Address",
-				proj.get("primary_address"),
-				["address_line1", "address_line2", "city", "state", "pincode"],
-				as_dict=True,
-			)
-			doc.site_address = warranty_certificate.address_from_record(address) or None
 		if not doc.get("warranty_start_date"):
 			doc.warranty_start_date = proj.get("custom_production_completed") or proj.get("actual_end_date") or None
 	except Exception:

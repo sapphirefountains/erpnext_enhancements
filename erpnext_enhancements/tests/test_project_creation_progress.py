@@ -533,7 +533,7 @@ class TestTheJob(unittest.TestCase):
 		self.assertTrue(status["drive_success"], "it already has its folder")
 
 	def test_a_linked_projects_comment_copy_failure_rolls_back_to_its_savepoint(self):
-		# v1.882.0 review: the copy's failure is swallowed, so what it wrote before failing must not
+		# v1.884.0 review: the copy's failure is swallowed, so what it wrote before failing must not
 		# ride along on the link's commit, and its message must not reach the person.
 		STATE["back_projects"] = {"PRJ-0003": {"status": "Open", "creation": "2099-01-02"}}
 		STATE["fail_at"] = "comments"

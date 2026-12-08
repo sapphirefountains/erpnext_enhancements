@@ -91,7 +91,7 @@ Related code outside this folder:
 - `public/js/planner_kit/tour.js` — P12: the first-visit tour, a few short steps in one modal dialog, skippable everywhere and never a history entry. See [The first-visit tour and the help](#the-first-visit-tour-and-the-help-p12-v17160-planner-ux-redesign).
 - `public/js/planner_kit/conflicts.js` and `blocks.js` — Phase 6D UI: the Conflict center drawer and the personal-block and day-note markup and forms both planners and My week use. See [On screen](#on-screen-the-conflict-center-blocks-and-day-notes-phase-6d-ui--task-2026-02470).
 - `project_merge.py` (repo root) — merge one Project into another by re-pointing all linked docs. Whitelisted; called from `public/js/project_merge.js`.
-- `opportunity_enhancements.py` (repo root) was a `make_project` override until v1.882.0. ERPNext has never had that method, so the override raised `ImportError` whenever called; it was removed. A Project is made from an Opportunity by `crm_enhancements.api.create_project_from_opportunity_background` only, through `crm_enhancements/project_copy.py`.
+- `opportunity_enhancements.py` (repo root) was a `make_project` override until v1.884.0. ERPNext has never had that method, so the override raised `ImportError` whenever called; it was removed. A Project is made from an Opportunity by `crm_enhancements.api.create_project_from_opportunity_background` only, through `crm_enhancements/project_copy.py`.
 - `dashboard_overrides.py` (repo root) — adds a "Travel" connections group to the **Employee** dashboard. Wired via `override_doctype_dashboards["Employee"]`.
 - The dashboard UI is the **"Projects Dashboard" Custom HTML Block** (`custom_html_blocks/projects_dashboard.{js,html,css}`); the only front-end helpers left under `public/js/project_enhancements/dashboard_components/` are the shared `column_selector.js` / `column_resizer.js` — see the [public README](../public/README.md#project-dashboard-components).
 
@@ -629,6 +629,14 @@ it was signed.
   types + SOW with a supplier picker) and Supplier (MSA/SOW), via `create_contract`
   (whitelisted): prefils party, contacts, addresses, description, value-stream phase
   preselection, rental dates and rent-deliverable equipment lines from the source.
+  From a Project (v1.883.0) the site is the typed PROJECT ADDRESS, else the Primary Address,
+  else the Customer / Lead Address, on one line (`project_site_address`), and the person is
+  taken whole (`project_site_person`): the Primary Contact's name with the Project's
+  `primary_contact_phone` / `primary_contact_email`, else the Contact's own; the typed name,
+  phone and email only without a Primary Contact; the Opportunity's contact only when the
+  Project gave none of the three. One person's name never sits beside another person's number.
+  Until v1.883.0 only the typed fields were read, which no Project made from an Opportunity
+  since 2026-06-01 holds.
   Every SOW path checks `get_signed_msa` up front and offers to create the MSA instead.
 - **SOW scope of work** composes from the source's scope tables
   (`custom_{design,build,service,rent}_customer_requests` / `_deliverables` —
@@ -931,7 +939,7 @@ other eight were, with the differences below held in `warranty_certificate.py`.
 - **Filled from the project** (`create_contract` → `_prefill_warranty_from_project`): the
   customer, contact, project name and number as for any contract; the site address put on two
   lines (the project's one-line address split before "City, ST ZIP", else its Primary Address
-  record); the completion date from *Production Completed*, else the actual end date, and
+  record, else its Customer / Lead Address record: `project_site_address`); the completion date from *Production Completed*, else the actual end date, and
   **never** the expected end date, which is a plan. Most projects record no completion date
   today, so the builder usually asks. The signer and title start from the countersigner kept in
   ERPNext Enhancements Settings for e-signed contracts.
@@ -1370,8 +1378,10 @@ shop" is one setting), through each located task, rental crew task and maintenan
 
 - **Where a stop is**: the task's own address (`custom_locationaddress_of_task`), else its project's
   site (`workforce/sites.site_coordinates_bulk`: Maintenance Profile → linked Address → geocoded
-  Project); a rental crew task's booking venue; a visit's site. A stop with no coordinates is
-  listed (and counted as `unlocated`) but adds no driving. `backfill_coordinates` geocodes missing
+  Project); a rental crew task's booking venue; a visit's site. A stop located from its project
+  shows the project's site address beside it: the typed address, else the Primary Address, else
+  the Customer / Lead Address (`_project_addresses`, the geocoder's order since v1.883.0). A stop
+  with no coordinates is listed (and counted as `unlocated`) but adds no driving. `backfill_coordinates` geocodes missing
   task and venue addresses daily, because a deploy's Redis flush kills any queued geocode.
 - **Distances are shown in miles** (the operations manager, 2026-10-09, v1.589.0), measured in km underneath: routing, the
   drive-time cache and the straight-line estimate all keep km, and only what people read converts —
@@ -3363,7 +3373,7 @@ while they are being constructed.
 - `assistant_tools` → `crew_conflicts.CrewConflicts` (Phase 6D: the Conflict center's list, read-only, never a block's note). Personal blocks and day notes need no hook: the engine reads them, and the planners' reads and the three digests call `api/planner_blocks` directly.
 - `doctype_list_js["Project Contract"]` → `public/js/project_enhancements/contract_viewer.js`, the opener the list's *Signed copy* button calls (v1.744.0). The button itself is `doctype/project_contract/project_contract_list.js`, which frappe loads unasked and so is not listed.
 - `override_doctype_dashboards`: `Project` → `get_dashboard_data`; `Employee` → `dashboard_overrides.get_data`.
-- `override_whitelisted_methods`: none for Project since v1.882.0 (the `erpnext…opportunity.make_project` override pointed at a method ERPNext never had).
+- `override_whitelisted_methods`: none for Project since v1.884.0 (the `erpnext…opportunity.make_project` override pointed at a method ERPNext never had).
 - `doctype_js["Project"]` includes `public/js/project_enhancements/project_gantt_widget.js` — the embeddable Gantt widget's first embed, mounted into `custom_gantt_chart_html` on the Schedule tab (read-only, status filter + Today; replaced the legacy interactive frappe-gantt renderer that lived in `doctype/project/project.js` — see the [public README](../public/README.md)).
 - `doctype_js["Project"]` also includes `public/js/project_enhancements/pick_routing_map.js`, which binds the Budget tab's `custom_btn_pick_routing_map` Button (created by the `add_project_pick_routing_button` patch).
 - `doctype_js["Project"]` and `doctype_js["Customer"]` include `public/js/project_enhancements/contract_button.js` (v1.783.0), the Contract button; `contract_viewer.js` is no longer on either form (it stays on Project Contract, Sapphire Maintenance Contract and the Project Contract list).

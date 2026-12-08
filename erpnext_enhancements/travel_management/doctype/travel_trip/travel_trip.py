@@ -95,7 +95,7 @@ class TravelTrip(Document):
 		self.set_onload("trip_gaps", find_gaps(self))
 
 	def before_insert(self):
-		# v1.882.0: a new trip for a Project or an Opportunity fills its blanks from the job
+		# v1.884.0: a new trip for a Project or an Opportunity fills its blanks from the job
 		# (the trip's first day, its crew, notes for the crew, a job-site stop), and a trip
 		# made from the Project's Connections adopts that Project as Travel For. Never raises.
 		trip_prefill.apply_to_doc(self)

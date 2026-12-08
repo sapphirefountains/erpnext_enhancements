@@ -1620,7 +1620,7 @@ _PROJECT_SITE_ADDRESS_LINK = "custom_customer__lead_address"
 _PROJECT_SITE_NAME = ("custom_customer_name",)
 _PROJECT_SITE_PHONE = ("custom_contact_phone", "custom_customer_phone")
 _PROJECT_SITE_EMAIL = ("custom_customer_email",)
-#: The job site and the person as a Project made from an Opportunity holds them (v1.882.0): the
+#: The job site and the person as a Project made from an Opportunity holds them (v1.884.0): the
 #: Primary Address (the job site, copied from the deal: crm_enhancements/project_copy.py), the
 #: Primary Contact, and that Contact's phone and email as sync_contact re-reads them onto the
 #: Project. No Project made from a deal since 2026-06-01 holds any of the fields above (0 of 52 on
@@ -1649,9 +1649,9 @@ def _project_contact(record):
 	The Project is where the site is. Its customer's primary Address is usually the billing
 	office (a Las Vegas install for a Salt Lake City customer), so "Directions to the job site"
 	went to the wrong city until 2026-09-27, and a Project with no customer had no site at all.
-	The address is the typed PROJECT ADDRESS, else the Primary Address (v1.882.0), else the
+	The address is the typed PROJECT ADDRESS, else the Primary Address (v1.884.0), else the
 	Customer / Lead Address link, else the customer's primary Address. The person is taken whole —
-	the Primary Contact (v1.882.0), else the name, phone and email typed on the Project, or all
+	the Primary Contact (v1.884.0), else the name, phone and email typed on the Project, or all
 	three from the customer's primary Contact when the Project has no phone or email of its own —
 	so one person's name is never printed over another person's number.
 	``trip_prefill.job_facts`` reads the site in the same order for a new trip's notes."""

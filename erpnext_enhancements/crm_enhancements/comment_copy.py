@@ -1,7 +1,7 @@
-"""The Opportunity's comments and CRM notes, copied to its Project's timeline (v1.882.0).
+"""The Opportunity's comments and CRM notes, copied to its Project's timeline (v1.884.0).
 
 The operations manager, 2026-12-08: "I need to verify all information from the Opportunity
-(including comments) comes over to the newly Created Project." Until v1.882.0 nothing on the
+(including comments) comes over to the newly Created Project." Until v1.884.0 nothing on the
 Opportunity's timeline reached the Project, and its CRM notes did not either. The creator wrote
 them into ``custom_opportunity_comments`` and ``custom_opportunity_notes``, two Project fields
 that exist neither in this app's fixtures nor on production, so every note was set on a field
