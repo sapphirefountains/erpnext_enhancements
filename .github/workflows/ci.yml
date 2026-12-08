@@ -966,7 +966,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_singles_table_access -v
       # ERPNext 16 moved the default WIP, finished-goods and scrap warehouses (and Stock Settings'
       # Default Warehouse) onto the Company. get_single_value on a field its Single no longer has
-      # throws, and Frappe shows the message as a popup even when the caller catches it (v1.889.1).
+      # throws, and Frappe shows the message as a popup even when the caller catches it (v1.890.1).
       # AST only: no read of a removed Single field may reappear.
       - name: No read of a Single field ERPNext 16 removed
         run: python -m unittest erpnext_enhancements.tests.test_removed_single_fields -v
@@ -1083,6 +1083,21 @@ jobs:
       # and no typed text interpolated into the page without escaping.
       - name: Estimate editor and its pricing twin (node)
         run: node scripts/test_estimate_math.mjs
+      # The Quotes overview (v1.889.0): which quotation went out, to whom, and which one the customer
+      # answered. Rules (the one word a quotation reads as, "sent" from emails and the queue, the answer
+      # worked out from what exists with a recorded response beating every inference, grouping by
+      # estimate revision, the warnings) and the three GET endpoints over a frappe stand-in (only what
+      # the viewer may read, amounts hidden without field-level read, no Bcc read, no SQL function
+      # string, an optional lookup failing leaves the screen up). Its own step: the endpoint half
+      # installs a stand-in in sys.modules and restores it.
+      - name: Quotes overview (frappe stub)
+        run: python -m unittest erpnext_enhancements.tests.test_quotes_overview -v
+      # ...and its drawing under node: every cell, escaping, the bundle over a stub Desk (never writes to
+      # the record, drops a stale reply, collapses an empty section, hides it from a viewer who may not
+      # read Quotations), each form script's required level equal to the bundle's VERSION, and the
+      # stylesheet on --sf-* tokens with its sentinel.
+      - name: Quotes overview drawing (node)
+        run: node scripts/test_quotes_overview.mjs
       # The form head band (v1.879.0) on the Estimate, Schedule of Values and Pay Application: the
       # three real form scripts are run with a deep-frozen doc and must never mark the form "Not
       # Saved" (a dirty form blocks ERPNext's Create menu), each REQUIRED_BAND_LEVEL must equal the

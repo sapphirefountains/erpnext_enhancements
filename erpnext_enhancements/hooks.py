@@ -148,6 +148,10 @@ doctype_js = {
 	# v1.861.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
 	# file beside the form script (the doctype-folder pay_application.js), which it does not touch.
 	"Pay Application": ["public/js/estimating/pay_application_invoice.js"],
+	# v1.889.0 -- the Quotes overview: View > Quotations on an Estimate opens the deal's quotations in a
+	# dialog. Its own file beside the form script (the doctype-folder estimate.js, the lines editor's), which
+	# it does not touch. The Opportunity and Project forms get the same panel as a section (below).
+	"Estimate": ["public/js/estimating/estimate_quotes.js"],
 	# training: the Evaluation form's "Record Outcome" button, which files a real
 	# Training Signoff through the existing engine (evaluations.record_evaluation)
 	# rather than saving a verdict on the form. In public/js like the Course script
@@ -222,6 +226,9 @@ doctype_js = {
 		# v1.832.0 -- estimating: Create > Estimate opens a new Estimate for this deal, for the
 		# roles that may create one; View > Estimates lists the deal's estimates.
 		"public/js/estimating/opportunity_estimate.js",
+		# v1.889.0 -- the Budget tab's Quotations section: every quotation of the deal, sent or not, and
+		# the customer's answer. Read-only, drawn into an HTML field. See estimating/quotes_overview.py.
+		"public/js/estimating/opportunity_quotes.js",
 	],
 	"Communication": ["public/js/communication.js"],
 	"Project": [
@@ -261,6 +268,9 @@ doctype_js = {
 		# project's Google Drive folder first and leaves a link-only File on the Project, through
 		# google_drive/project_files.py. Self-contained: it needs nothing from a bundle.
 		"public/js/project_enhancements/project_files_upload.js",
+		# v1.889.0 -- the Budget tab's Quotations section on a Project: the quotations of its deal and
+		# estimates, sent or not, and the customer's answer. Read-only. See estimating/quotes_overview.py.
+		"public/js/estimating/project_quotes.js",
 		# Schedule tab Gantt (custom_gantt_chart_html): read-only embed of the
 		# reusable Gantt widget (erpnext_enhancements.gantt.mount — see
 		# public/js/gantt_widget/). Replaces the legacy frappe-gantt renderer

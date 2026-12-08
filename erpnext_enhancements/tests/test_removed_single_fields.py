@@ -16,9 +16,10 @@ for the browser *before* it raises, so the person sees a modal even when the cal
 shipped the popup to the operations manager. No bench-free suite sees it: a stubbed
 ``get_single_value`` returns whatever the stub says. Only a source rule does.
 
-The rule: no ``get_single_value`` / ``get_cached_value`` / ``get_value`` / ``set_single_value`` /
-``get_single`` / ``get_cached_doc`` aimed at one of these Singles may name a field in
-``REMOVED``. Read the Company instead, behind ``frappe.db.has_column("Company", field)``.
+The rule: no ``get_single_value`` / ``set_single_value`` / ``get_cached_value`` / ``get_value``
+aimed at one of these Singles may name a field in ``REMOVED``. Read the Company instead, behind
+``frappe.db.has_column("Company", field)``. Out of scope: a Single name held in a variable (the rule
+needs the literal first argument).
 When a later ERPNext upgrade removes another field this app reads, add it to ``REMOVED`` with the
 tag it was checked at.
 
