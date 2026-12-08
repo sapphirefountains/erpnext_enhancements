@@ -264,6 +264,10 @@ class PayApplication(Document):
 		self.project = sov.project
 		self.customer = sov.customer
 		self.billing_mode = sov.billing_mode
+		# The customer's own job number rides along while this is a draft (it is typed on the schedule);
+		# a certified application keeps the one it was sent with. The cover letter reads it.
+		if not self.docstatus:
+			self.customer_job_number = sov.customer_job_number
 		if self.application_type not in pm.APPLICATION_TYPES:
 			self.application_type = pm.PROGRESS
 		self.derive_chain()

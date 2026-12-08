@@ -3,13 +3,26 @@
  * mockup. Loaded on top of estimate_editor.bundle.css (and sf_kit.bundle.css): the cards, phase headers,
  * rows, banner and sticky action bar are the estimate editor's, so the two screens read as one family, on
  * the app design system's tokens since v1.879.0. This file only sets the pay application's own row grid
- * and the "past its scheduled value" mark. Below 820px of the lines column the rows turn into labeled
- * cards (the shared container query), usable on a phone.
+ * and the "past its scheduled value" mark.
+ *
+ * A compact table at a normal desktop width (v1.889.0). The shared stylesheet turns every row into a
+ * labeled card below 820px of the lines column, and beside the 280-360px Amount Due panel a laptop's
+ * lines column is about 700px, so the editor only read as a table once the browser was zoomed out. A
+ * pay application row has five cells and fits a table down to about 600px, so the cards (still the phone
+ * layout, with 44px targets) now start below 600px, and from there up the rows are dense: 32px inputs
+ * and a hairline of padding. The shared 820px rules are undone here, in the band between 600 and 820.
+ * Every rule below out-ranks the shared one by an extra class (.sf-pay), so order does not matter.
  */
-.sf-est.sf-pay .row { grid-template-columns: minmax(170px, 2.6fr) 100px 76px 150px 100px; }
-.sf-est.sf-pay .row .q input { max-width: 72px; }
+.sf-est.sf-pay .row {
+	grid-template-columns: minmax(160px, 2.6fr) 92px 64px 132px 92px;
+	gap: var(--sf-space-5) var(--sf-space-10);
+	padding: var(--sf-space-5) 0;
+}
+.sf-est.sf-pay .row.hd { padding: var(--sf-space-5) 0; }
+.sf-est.sf-pay .row .q input { max-width: 64px; height: 32px; }
 .sf-est.sf-pay .row .q .sf-btn { margin-left: var(--sf-space-5); }
 .sf-est.sf-pay .row .amt { color: var(--sf-text-strong); font-weight: var(--sf-weight-bold); }
+.sf-est.sf-pay .ph { min-height: 40px; }
 /* A line billed past its scheduled value: a danger bar at its start and a tint, with the banner above
    saying how many in words. Never red text: --sf-danger is a fill, 2.8:1 on a dark-theme card. */
 .sf-est.sf-pay .row.over {
@@ -18,9 +31,23 @@
 	background: color-mix(in srgb, var(--sf-danger) 10%, transparent);
 }
 
-@container (max-width: 820px) {
-	.sf-est.sf-pay .row { grid-template-columns: 1fr 1fr; }
+/* 600 to 820px: the table, undoing what the shared stylesheet does to a row below 820px. */
+@container (min-width: 600px) and (max-width: 820px) {
+	.sf-est.sf-pay .row.hd { display: grid; }
+	.sf-est.sf-pay .row .desc { grid-column: auto; }
+	.sf-est.sf-pay .row .lab { display: none; }
+	.sf-est.sf-pay .row .n { text-align: right; }
+	.sf-est.sf-pay .row .q { justify-content: flex-end; flex-wrap: nowrap; }
+	.sf-est.sf-pay .row .q input { max-width: 64px; height: 32px; text-align: right; }
+	.sf-est.sf-pay .sf-btn.est-xs { min-height: 32px; padding: 0 var(--sf-space-5); }
+	.sf-est.sf-pay .ph .s { display: inline; }
+}
+
+/* Under 600px: labeled cards, usable on a phone. */
+@container (max-width: 599px) {
+	.sf-est.sf-pay .row { grid-template-columns: 1fr 1fr; padding: var(--sf-space-15) 0; align-items: start; }
 	.sf-est.sf-pay .row .q { grid-column: 1 / -1; }
-	.sf-est.sf-pay .row .q input { max-width: none; flex: 1 1 120px; }
+	.sf-est.sf-pay .row .q input { max-width: none; flex: 1 1 120px; height: 44px; text-align: left; }
 	.sf-est.sf-pay .row .q .sf-btn { min-height: 44px; padding: 0 var(--sf-space-10); }
+	.sf-est.sf-pay .row.over { padding-left: var(--sf-space-10); }
 }

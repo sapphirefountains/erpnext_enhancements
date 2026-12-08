@@ -14,7 +14,10 @@ neutral stripe, the wordmark with our address, a display-face title, ruled table
   period, F materials presently stored, G completed and stored to date, H percent, I balance to
   finish) plus retainage; change orders in their own section; the totals row. **Landscape**: ten
   money columns do not fit a portrait page.
-* **Pay Application - Cover Letter**, the short letter that goes on top.
+* **Pay Application - Cover Letter**, the short letter that goes on top. Written for the customer's
+  accounting clerk, who has never heard of us: a strip of facts (our project number, their job number,
+  the project name, the site address) and a phone and email to ask, all read by
+  ``pay_app_letter.ee_pay_app_letter``, which escapes them. Each fact is skipped when empty.
 
 Decisions, each for a reason:
 
@@ -81,6 +84,9 @@ _PROJECT = (
 	'{%- if doc.get("project") %}<span style="'
 	+ ps.STRONG
 	+ '">{{ (pa_project or doc.get("project")) | e }}</span><br>{{ doc.get("project") | e }}'
+	# The customer's own job number, where their clerk looks for it (blank: no line).
+	"{%- set pa_job = ee_pay_app_letter(doc).job_no %}"
+	'{%- if pa_job %}<br>Your job no. {{ pa_job | safe }}{% endif %}'
 	"{% else %}" + _DASH + "{% endif %}"
 )
 
@@ -408,18 +414,40 @@ _SENDER = (
 	'{{ (frappe.db.get_value("User", pa_sender, "full_name") or pa_sender or "") | e }}'
 )
 
+# What a clerk who has never heard of us needs to place the bill: our project number, their own job
+# number, the project's name and its address. Read by ``pay_app_letter.ee_pay_app_letter`` (Python: the
+# address has four possible homes), already HTML-escaped; each fact is skipped when it is empty, so a
+# project with no address prints no blank cell.
+_JOB_FACTS = (
+	"{%- set pl = ee_pay_app_letter(doc) %}\n"
+	+ ps.facts_open()
+	+ "{%- if pl.project_no %}"
+	+ ps.fact(
+		"OUR PROJECT NO.", '<span style="' + ps.STRONG + '">{{ pl.project_no | safe }}</span>', width="22%"
+	)
+	+ "{%- endif %}"
+	+ "{%- if pl.job_no %}"
+	+ ps.fact("YOUR JOB NO.", '<span style="' + ps.STRONG + '">{{ pl.job_no | safe }}</span>', width="22%")
+	+ "{%- endif %}"
+	+ "{%- if pl.project_name %}"
+	+ ps.fact("PROJECT", "{{ pl.project_name | safe }}", width="28%")
+	+ "{%- endif %}"
+	+ "{%- if pl.site_address %}"
+	+ ps.fact("SITE ADDRESS", "{{ pl.site_address | safe }}", width="28%")
+	+ "{%- endif %}"
+	+ ps.facts_close()
+)
+
 _LETTER = (
 	'<div style="font-size:12.5px;line-height:1.55;margin-top:6px;">\n'
 	+ '  <p style="margin:0 0 10px;">'
 	+ _CUSTOMER
 	+ "</p>\n"
-	+ '  {%- set pa_project = frappe.db.get_value("Project", doc.get("project"), "project_name") '
-	'if doc.get("project") else "" %}\n'
-	+ '  <p style="margin:0 0 10px;"><b>Re:</b> '
-	+ '{{ (pa_project or doc.get("project") or "") | e }}, application for payment no. '
+	+ '  <p style="margin:0 0 6px;"><b>Re:</b> Application for payment no. '
 	+ '{{ doc.get("application_no") or "" }} for the period ending '
 	+ '{{ ps_date(doc.get("period_to")) if doc.get("period_to") else "" }}</p>\n'
-	+ '  <p style="margin:0 0 10px;">Enclosed are our application for payment and its continuation sheet '
+	+ _JOB_FACTS
+	+ '  <p style="margin:10px 0;">Enclosed are our application for payment and its continuation sheet '
 	"for this period. The payment due on this application is <b>"
 	+ _money('doc.get("current_payment_due")')
 	+ "</b>.</p>\n"
@@ -438,7 +466,11 @@ _LETTER = (
 	"the work.</p>\n"
 	+ "  {%- endif %}\n"
 	+ '  <p style="margin:0 0 10px;">Please make payment to Sapphire Fountains, LLC. If anything on the '
-	"application needs a question answered, reply to this letter or call us.</p>\n"
+	"application needs a question answered, "
+	"{%- if pl.phone and pl.email %} call us at {{ pl.phone | safe }} or email {{ pl.email | safe }}."
+	"{%- elif pl.phone %} call us at {{ pl.phone | safe }}."
+	"{%- elif pl.email %} email {{ pl.email | safe }}."
+	"{%- else %} reply to this letter or call us.{%- endif %}</p>\n"
 	+ '  <p style="margin:14px 0 0;">Sincerely,</p>\n'
 	+ '  <p style="margin:28px 0 0;"><b>'
 	+ _SENDER

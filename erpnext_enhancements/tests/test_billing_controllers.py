@@ -571,6 +571,21 @@ class TestPayApplication(unittest.TestCase):
 		self.assertEqual(pa.current_payment_due, 5225.0)
 		self.assertEqual(pa.amount_certified, 5225.0)
 
+	def test_the_customers_job_number_rides_along_while_a_draft(self):
+		# Typed on the schedule (and editable after the lock: it is not part of how the job bills); copied
+		# onto each draft save; a certified application keeps the one it was sent with.
+		sov = locked_schedule(customer_job_number="GC-4471")
+		pa = application("PAY-1")
+		self.assertEqual(pa.customer_job_number, "GC-4471")
+		sov.customer_job_number = "GC-4471-A"
+		pa.validate()
+		self.assertEqual(pa.customer_job_number, "GC-4471-A")
+		pct(pa, "k001", 100)
+		certify(pa)
+		sov.customer_job_number = "GC-9999"
+		pa.validate()
+		self.assertEqual(pa.customer_job_number, "GC-4471-A", "docstatus 1: the record does not move")
+
 	def test_an_unlocked_schedule_starts_nothing(self):
 		saved(schedule(), "SOV-1")
 		with self.assertRaises(Thrown):

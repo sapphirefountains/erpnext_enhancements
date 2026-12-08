@@ -140,16 +140,40 @@ def _sample(**overrides):
 	return _Doc(**fields)
 
 
-def _globals():
+def _letter_context(doc, **overrides):
+	"""What ``ee_pay_app_letter`` returns for the sample: the real ``compose``, fed what its database
+	reads would find (invented values)."""
+	from erpnext_enhancements.estimating import pay_app_letter
+
+	fields = dict(
+		project_no=doc.get("project"),
+		project_name="Lobby Water Wall",
+		job_no="GC-4471",
+		address=("100 Example Way\nSuite 4\nSpringfield, UT 84000",),
+		company_phone="",
+		company_email="billing@example.com",
+		sender_email="pm@example.com",
+	)
+	fields.update(overrides)
+	return pay_app_letter.compose(**fields)
+
+
+def _globals(**letter):
 	from erpnext_enhancements import print_style as ps
 
-	return {name: getattr(ps, name) for name in dir(ps) if name.startswith("ps_")}
+	out = {name: getattr(ps, name) for name in dir(ps) if name.startswith("ps_")}
+	out["ee_pay_app_letter"] = lambda doc: _letter_context(doc, **letter)
+	return out
 
 
-def _render(html, doc=None):
+def _render(html, doc=None, **letter):
 	from jinja2 import Environment
 
-	return Environment().from_string(html).render(doc=doc or _sample(), frappe=_frappe(), **_globals())
+	return (
+		Environment()
+		.from_string(html)
+		.render(doc=doc or _sample(), frappe=_frappe(), **_globals(**letter))
+	)
 
 
 def _text(html):
@@ -285,14 +309,145 @@ class TestRender(_JinjaCase):
 
 	def test_cover_letter(self):
 		text = _text(_render(_NS["COVER_HTML"], _sample(sent_for_review_by="pm@example.com")))
-		self.assertIn("application for payment no. 3", text)
+		self.assertIn("Application for payment no. 3", text)
 		self.assertIn("payment due on this application is 2,400.00", text)
 		self.assertIn("Retainage held to date is 375.00", text)
 		self.assertIn("Pat Example", text)
 
+	def test_cover_letter_names_the_job_for_a_clerk_who_never_heard_of_us(self):
+		out = _render(_NS["COVER_HTML"], _sample(sent_for_review_by="pm@example.com"))
+		text = _text(out)
+		self.assertIn("OUR PROJECT NO. PRJ-00001", text)
+		self.assertIn("YOUR JOB NO. GC-4471", text)
+		self.assertIn("PROJECT Lobby Water Wall", text)
+		self.assertIn("SITE ADDRESS 100 Example Way Suite 4 Springfield, UT 84000", text)
+		self.assertIn("call us at (801) 837-2199 or email billing@example.com", text)
+		self.assertIn("100 Example Way<br>Suite 4<br>Springfield, UT 84000", out, "the address keeps its lines")
+
+	def test_cover_letter_skips_a_fact_it_has_not_got(self):
+		text = _text(_render(_NS["COVER_HTML"], address=(), job_no=""))
+		self.assertNotIn("SITE ADDRESS", text)
+		self.assertNotIn("YOUR JOB NO.", text)
+		self.assertIn("OUR PROJECT NO. PRJ-00001", text)
+
+	def test_cover_letter_contact_falls_back_without_a_mailbox(self):
+		signer = _text(_render(_NS["COVER_HTML"], company_email=""))
+		self.assertIn("call us at (801) 837-2199 or email pm@example.com", signer)
+		nothing = _text(_render(_NS["COVER_HTML"], company_email="", sender_email=""))
+		self.assertIn("call us at (801) 837-2199.", nothing, "the letterhead's own number is the floor")
+
+	def test_cover_letter_escapes_what_was_typed(self):
+		out = _render(
+			_NS["COVER_HTML"],
+			job_no="<script>x</script>",
+			address=("1 <b>Main</b> St",),
+			project_name="A & B",
+		)
+		self.assertNotIn("<script>", out)
+		self.assertNotIn("<b>Main</b>", out)
+		self.assertIn("&lt;script&gt;x&lt;/script&gt;", out)
+		self.assertIn("A &amp; B", out)
+
+	def test_g702_and_g703_carry_the_customers_job_number(self):
+		for html in (_NS["G702_HTML"], _NS["G703_HTML"]):
+			self.assertIn("Your job no. GC-4471", _text(_render(html)))
+			self.assertNotIn("Your job no.", _text(_render(html, job_no="")))
+
 	def test_an_application_with_no_lines_still_prints(self):
 		out = _render(_NS["G703_HTML"], _sample(lines=[]))
 		self.assertIn("No lines on this application.", out)
+
+
+class TestPrintButton(unittest.TestCase):
+	"""The form's Print dropdown names the formats this module installs, so a rename cannot orphan it."""
+
+	def setUp(self):
+		self.js = (APP / "estimating" / "doctype" / "pay_application" / "pay_application.js").read_text(
+			encoding="utf-8"
+		)
+
+	def test_the_dropdown_lists_every_installed_format_under_one_group(self):
+		listed = re.findall(r'\[__\("[^"]+"\), "(Pay Application - [^"]+)"\]', self.js)
+		self.assertEqual(listed, [name for name, _h in _NS["FORMATS"]])
+		self.assertIn('__("Print")', self.js)
+		self.assertEqual(self.js.count("frm.add_custom_button(label,"), 1, "one call, one group")
+
+	def test_it_prints_what_is_saved_and_never_doubles_the_letterhead(self):
+		self.assertIn("no_letterhead=1", self.js)
+		self.assertIn("trigger_print=1", self.js)
+		self.assertIn("frm.is_dirty()", self.js)
+		self.assertIn("frappe.model.can_print_doc(frm)", self.js)
+
+	def test_print_is_the_button_the_toolbar_keeps(self):
+		toolbar = (APP / "public" / "js" / "global_enhancements" / "form_toolbar.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn('"Pay Application": ["Print"]', toolbar)
+
+
+class TestLetterContext(unittest.TestCase):
+	"""``pay_app_letter``: where the letter's facts come from (no bench: frappe is a stub)."""
+
+	def setUp(self):
+		from erpnext_enhancements.estimating import pay_app_letter
+
+		self.pl = pay_app_letter
+
+	def test_address_takes_the_first_home_with_text(self):
+		lines = self.pl.address_lines("", "   ", "12 Example Rd<br>Springfield&amp;UT", "ignored")
+		self.assertEqual(lines, ["12 Example Rd", "Springfield&UT"])
+		self.assertEqual(self.pl.address_lines(None, ""), [])
+		self.assertEqual(self.pl.address_lines("a\r\n\r\n b ", "c"), ["a", "b"])
+
+	def test_phone_and_email_precedence(self):
+		got = self.pl.compose(company_phone="8015550142", company_email="", sender_email="s@example.com")
+		self.assertEqual((got["phone"], got["email"]), ("(801) 555-0142", "s@example.com"))
+		got = self.pl.compose(company_email="co@example.com", sender_email="s@example.com")
+		self.assertEqual(got["email"], "co@example.com")
+		got = self.pl.compose()
+		self.assertEqual(got["email"], "")
+		self.assertEqual(got["project_no"], "")
+		self.assertTrue(got["phone"], "falls back to the letterhead's number")
+
+	def test_the_global_never_trusts_the_doc_it_is_handed_and_never_raises(self):
+		calls = []
+
+		class _Frappe:
+			db = types.SimpleNamespace(exists=lambda dt, name: True)
+
+			@staticmethod
+			def get_doc(dt, name):
+				calls.append(name)
+				return _Doc(name=name)
+
+			@staticmethod
+			def has_permission(dt, ptype, doc=None):
+				return False
+
+			@staticmethod
+			def log_error(**kw):
+				calls.append("logged")
+
+			@staticmethod
+			def get_traceback():
+				return ""
+
+		real = self.pl.frappe
+		self.pl.frappe = _Frappe
+		try:
+			refused = self.pl.ee_pay_app_letter(_Doc(name="PAY-26-0001"))
+			self.assertEqual(refused, self.pl.compose(), "no read permission, nothing printed")
+			self.assertEqual(calls, ["PAY-26-0001"])
+			_Frappe.has_permission = staticmethod(lambda *a, **k: 1 / 0)
+			self.assertEqual(self.pl.ee_pay_app_letter(_Doc(name="PAY-26-0001")), self.pl.compose())
+			self.assertEqual(calls[-1], "logged")
+			self.assertEqual(self.pl.ee_pay_app_letter(None), self.pl.compose())
+		finally:
+			self.pl.frappe = real
+
+	def test_registered_as_a_jinja_method(self):
+		src = HOOKS.read_text(encoding="utf-8")
+		self.assertIn('"erpnext_enhancements.estimating.pay_app_letter.ee_pay_app_letter"', src)
 
 
 class TestPortalSpreadsheet(unittest.TestCase):
