@@ -55,11 +55,11 @@ BUDGET_SECTIONS = (
 	("custom_project_estimated_amount", "custom_project_dollar_amount"),
 	("custom_budget_notes", "custom_notes_relating_to_budget"),
 	("custom_project_estimated_cost", "custom_materials_budget"),
-	("custom_quotes_section", "custom_quotes_html"),  # v1.889.0: the Quotes overview, read-only
 	("custom_customer_payment_section", "custom_payment_received"),
 	("custom_initial_invoice_section", "custom_first_invoice_percentage"),
 	("custom_budget_lines_section", "custom_budget_lines"),
 	("custom_account_budgets_section", "budgets_html"),
+	("custom_quotes_section", "custom_quotes_html"),  # v1.889.0: the Quotes overview, read-only
 )
 
 #: Sections that sit after the visible ones on the Budget tab. Each is hidden or holds nothing.
