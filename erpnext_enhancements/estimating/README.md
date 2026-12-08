@@ -272,6 +272,11 @@ grand total        = the amount certified (= line 8 when certified in full)
 - **The Pay Application editor shares the estimate editor's stylesheet** (`estimate_editor.bundle.css`)
   and adds `pay_app_editor.bundle.css`; its bundle level (`REQUIRED_PAY_EDITOR_LEVEL`) equals the bundle's
   `VERSION`, checked in CI.
+- **Its table is dense from 600px of the lines column, cards below** (v1.889.0). The shared stylesheet
+  switches rows to cards at 820px, which a laptop's lines column (about 700px beside the Amount Due
+  panel) is always under; `pay_app_editor.bundle.css` undoes those rules between 600 and 820px, by an
+  extra `.sf-pay` class so the order of the two files does not matter. Change the Estimate editor's
+  breakpoint and this one does not follow.
 
 | File | Purpose | Wiring |
 |---|---|---|
@@ -280,6 +285,7 @@ grand total        = the amount certified (= line 8 when certified in full)
 | `doctype/pay_application/` (+ `_line`) | The chain, the line sync from the schedule, pricing, certify refusals, the latest-only cancel; a certified Final closes the schedule and its cancel reopens it | form; `api/estimating.py` |
 | `invoice_math.py`, `invoicing.py` (+ `doctype/progress_billing_settings/`) | B8: the invoice plan in cents; the draft Sales Invoice, the switch and account, the cancel guard, Make Sales Invoice | Pay Application `on_submit` / `before_cancel` / `on_cancel`; Sales Invoice `on_trash`; `public/js/estimating/pay_application_invoice.js` (doctype_js) |
 | `links.py` `guard_change_order_cancel`, `drop_canceled_change_order` | A change order on a certified application cannot be canceled; one canceled earlier leaves every schedule | Change Order `doc_events` (`before_cancel`, `on_cancel`) |
+| `pay_app_letter.py` | The cover letter's job and contact block: project number, the customer's job number, the site address, phone and email, HTML-escaped. Loads the saved application by name after a read check; never raises | Jinja global `ee_pay_app_letter` (`hooks.py`), the Cover Letter, G702 and G703 print formats |
 | `../public/js/estimating/pay_app_editor.js` | The PM's editor: phases fold, percent per line, REST, past-scheduled highlight, Amount Due panel, Send to Accounting / Certify, and accounting's Release Retainage dialog | `pay_app_editor.bundle.js` + `.css`, loaded by `pay_application.js` |
 
 ### On paper, and for payment portals (B6)
@@ -292,12 +298,24 @@ Three Jinja print formats on Pay Application, installed by
 |---|---|
 | **Pay Application - G702** (the default) | Application and certificate for payment: the nine lines with their derivations, the change-order summary, our certification, a notary block, the amount certified (once certified) and signature lines |
 | **Pay Application - G703** | Continuation sheet, landscape: columns A to I plus retainage, change orders in their own section, the totals row |
-| **Pay Application - Cover Letter** | The letter on top, titled by the application number: payment due, retainage held and released, a closing line on a final application |
+| **Pay Application - Cover Letter** | The letter on top, titled by the application number. A strip of facts a clerk who has never heard of us can place the bill by (our project number, **their job number**, the project name, the site address; each skipped when empty), payment due, retainage held and released, a closing line on a final application, and a phone and email to ask |
 
 **Our layout and words, not the AIA's forms**: the industry's figures in its order, our own
 certification sentence (a test refuses "AIA" and the AIA's wording). Every figure is the stored one.
 The continuation sheet is landscape through a `.print-format { orientation: landscape }` rule, which
 the chrome generator reads.
+
+**Print** on the form is one dropdown (G702, G703, Cover Letter), each opening the print view with the dialog
+up; a draft is saved first. The form's own two-button rule (1.876.0) holds because it is one group, and
+`form_toolbar.js` keeps it visible on a certified application.
+
+**The customer's job number** is `Schedule of Values.customer_job_number`, typed once, copied onto each
+draft application and frozen when it is certified (an older certified one reads the schedule's). The
+cover letter's other facts come from `pay_app_letter.py` (Python, because the address has four homes):
+the site address from `Project.custom_project_address`, then the address display, then the schedule's
+Project Contract, then the project's newest contract; the phone from `Company.phone_no`, else the
+letterhead's number; the email from `Company.email`, else the signer's own. **Fill `Company.email`** (the
+Desk's Company record) to make the letter print a billing mailbox rather than the signer's email.
 
 **View > Portal Spreadsheet** downloads an `.xlsx` (`api/estimating.pay_application_export`, GET):
 one row per line in the column order the payment portals use, the change orders, the totals and the
@@ -461,7 +479,7 @@ POST, plus Journal Entry create) drafts two Journal Entries.
 | `doctype/wip_accounting_settings/` | The switch, the CPA confirmation, company, cost center, three accounts | Single |
 | `report/wip_schedule/` | The WIP Schedule and the Build Month-End Entry button | Script Report |
 
-## Quotes overview (v1.889.0)
+## Quotes overview (v1.890.0)
 
 Every quotation of a deal or a project, read-only, on one screen: which went out, to whom, and which
 one the customer answered. The business owner asked for it at the 2026-12-08 review ("fumbled badly,

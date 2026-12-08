@@ -3,7 +3,7 @@
 
 """Which quotation went out, to whom, and which one the customer said yes to. Pure: no frappe.
 
-The Quotes overview (v1.889.0) puts every quotation of a deal or a project on one screen. This module
+The Quotes overview (v1.890.0) puts every quotation of a deal or a project on one screen. This module
 is the whole decision: :mod:`quotes_overview` only fetches what the viewer may read and hands it here,
 so every rule below runs under plain ``unittest`` (``tests/test_quotes_overview.py``).
 

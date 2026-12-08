@@ -1,4 +1,4 @@
-// The Quotes overview from an Estimate (v1.889.0): View > Quotations opens, in a dialog, every quotation of
+// The Quotes overview from an Estimate (v1.890.0): View > Quotations opens, in a dialog, every quotation of
 // the deal (or the project) the estimate belongs to, with this estimate's revisions grouped. A separate
 // file from estimate.js on purpose: that one is the lines editor's. Read-only; the record is never touched.
 const ESTIMATE_REQUIRED_QUOTES_LEVEL = 1;

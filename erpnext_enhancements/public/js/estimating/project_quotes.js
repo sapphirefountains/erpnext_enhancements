@@ -1,4 +1,4 @@
-// The Quotes overview on a Project (v1.889.0): every quotation of the project's deal and estimates, which went out, to whom
+// The Quotes overview on a Project (v1.890.0): every quotation of the project's deal and estimates, which went out, to whom
 // and which one the customer answered, in the Budget tab's "Quotations" section (collapsed while there
 // are none). Read-only: it draws into an HTML field and never touches the record, so the form opens
 // clean and ERPNext's Create menu keeps working. The rules are estimating/quotes_overview_math.py; the

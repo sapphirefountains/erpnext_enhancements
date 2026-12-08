@@ -10,6 +10,7 @@
   "schedule_of_values",
   "project",
   "customer",
+  "customer_job_number",
   "application_no",
   "previous_application",
   "application_type",
@@ -102,6 +103,14 @@
    "fieldtype": "Link",
    "label": "Account",
    "options": "Customer",
+   "read_only": 1
+  },
+  {
+   "description": "From the schedule of values while the application is a draft; the certified application keeps what it was sent with.",
+   "fieldname": "customer_job_number",
+   "fieldtype": "Data",
+   "label": "Customer's Job Number",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -511,7 +520,7 @@
  "index_web_pages_for_search": 0,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-01 10:00:00.000000",
+ "modified": "2026-12-08 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Pay Application",

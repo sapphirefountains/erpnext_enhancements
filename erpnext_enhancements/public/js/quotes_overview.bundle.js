@@ -1,5 +1,5 @@
 /*
- * The Quotes overview (v1.889.0): every quotation of a deal or a project on one screen, which went out,
+ * The Quotes overview (v1.890.0): every quotation of a deal or a project on one screen, which went out,
  * to whom, and which one the customer answered. The decisions are estimating/quotes_overview_math.py on
  * the server and public/js/estimating/quotes_overview_view.js (pure, run under node) here; this is the
  * Desk half, which fetches and writes DOM.

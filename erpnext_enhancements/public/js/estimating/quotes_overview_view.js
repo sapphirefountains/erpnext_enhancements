@@ -1,5 +1,5 @@
 /*
- * The Quotes overview (v1.889.0), drawn: every quotation of a deal or a project on one screen, which
+ * The Quotes overview (v1.890.0), drawn: every quotation of a deal or a project on one screen, which
  * went out, to whom, and which one the customer answered. Pure: a payload from
  * erpnext_enhancements.estimating.quotes_overview in, an HTML string out, so scripts/test_quotes_overview.mjs
  * runs it under node. The Desk half (fetching, mounting, the dialog) is public/js/quotes_overview.bundle.js.

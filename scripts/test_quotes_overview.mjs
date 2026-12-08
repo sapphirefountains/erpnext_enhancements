@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * v1.889.0: the Quotes overview, drawn (Opportunity and Project section, Estimate dialog).
+ * v1.890.0: the Quotes overview, drawn (Opportunity and Project section, Estimate dialog).
  *
  *   1. public/js/estimating/quotes_overview_view.js, the pure drawing: every row's cells, the estimate
  *      groups, amounts hidden, an accepted row marked, "worked out, not recorded" said, and everything the

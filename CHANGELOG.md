@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.889.0] - 2026-12-08
+## [1.890.0] - 2026-12-08
 
 ### Added
 
@@ -76,6 +76,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Tests:** `tests/test_quotes_overview.py` (rules and endpoints over a frappe stand-in, its own CI
     step) and `scripts/test_quotes_overview.mjs` (the drawing, the bundle never writing to the record,
     levels, the stylesheet).
+
+## [1.889.0] - 2026-12-08
+
+### Changed
+
+- **Pay Application: a compact table at a normal width, a Print button, and a cover letter that says
+  which job the bill is for.** The business owner reviewed the screen on 2026-12-08 and asked for
+  a compact table, a clearer print button, and a letter a customer's accounting staff can place.
+  - **Compact table.** The shared editor stylesheet turns every line into a labeled card below 820px
+    of the lines column. Beside the Amount Due panel (280 to 360px) a laptop's lines column is about
+    700px, so the editor read as a table only when the browser was zoomed out. A pay application
+    line has five cells and fits a table down to about 600px, so `pay_app_editor.bundle.css` now
+    starts the cards below 600px (the phone layout, 44px targets and the shared 48px phase-header fold
+    target and card gap, unchanged: the denser phase header applies from 600px) and undoes the shared
+    820px rules in the band between. Rows are denser: 32px inputs, a hairline of padding, a 40px
+    phase header. Only the pay application's stylesheet moved; `estimate_editor.bundle.css` is
+    untouched, so the Estimate editor looks as it did. No bundle `VERSION` bump: the form script
+    calls nothing new from the JavaScript bundle.
+  - **Print.** A **Print** dropdown on the form lists the three papers: *Application (G702)*,
+    *Continuation Sheet (G703)* and *Cover Letter*. Each opens the print view in a new tab with the
+    print dialog up (`/printview?...&trigger_print=1`, as Print Label does on Serial No). A draft
+    with percents typed and not saved is saved first, since the print shows what is saved. The
+    buttons are one group, so the form keeps its two-button limit (1.876.0). Print is also the
+    dropdown the toolbar fold keeps visible on a certified application, where View and Create fold
+    into Actions (`KEEP` in `form_toolbar.js`). The generic print menu still works and G702 is still
+    its default.
+  - **Cover letter.** Under the letterhead it now has a strip of facts: **our project number**, **the
+    customer's job number**, **the project name** and **the site address**, each skipped when empty
+    rather than printed blank. The closing line gives a phone and an email to ask. The G702 and
+    G703 show the customer's job number under the project too.
+    - **The customer's job number is new**: `Schedule of Values.customer_job_number` ("Customer's Job
+      Number", Data), typed once on the schedule and copied onto each draft application
+      (`Pay Application.customer_job_number`, read-only) and taken once more at certify
+      (`before_submit`, because Frappe sets docstatus to 1 before validate runs on a submit, so the
+      draft-only copy never fires on the way in); a certified application keeps the one it was sent
+      with. A draft's letter reads the schedule's number as it stands, since the copy is only as fresh
+      as the last save; a certified application prints its own copy. Applications certified before
+      this version have no copy, so their letter shows the schedule's live number. It lives on the schedule because that is the contract record the customer's own
+      number belongs to (their job, PO or subcontract number, whichever their accounts payable
+      uses). Nothing on the Project, Customer or Contact held it, and a Project custom field would
+      have meant a fixture on a form other work is changing. It is a doctype field, not a fixture,
+      so there is nothing to delete later and no backfill: existing schedules read blank and the
+      letter simply leaves the line out. It stays editable after the schedule is locked, since it is
+      no part of how the job bills.
+    - **Where the rest comes from** (`estimating/pay_app_letter.py`, one Jinja global
+      `ee_pay_app_letter`, which loads the saved application by name after a read check and never
+      raises). Project number: the Project's name. Site address, first with text:
+      `Project.custom_project_address` (79 of 674 projects on prod, 2026-12-08), the rendered
+      address display, the schedule's Project Contract `site_address`, then the project's newest
+      contract that has one. Phone: `Company.phone_no` if it is ever filled in, else the letterhead's
+      number (`company_contact.COMPANY_PHONE`, the only copy of it). Email: `Company.email` if filled
+      in, else the signer's own email; both are empty today (`Company.email` is null on prod, and 3 of 20
+      staff users have a phone), so the letter prints the main line and the signer's email, and no
+      email when neither exists. The operations manager chose "main line plus signer email" on
+      2026-12-08. The signer's address is skipped for Administrator, Guest and a disabled user (no
+      email rather than a wrong one). The fact strip is left out when none of the four facts is
+      known. After the one read check on the application, the Project, Contract, Company and User are
+      read without a permission check of their own, on purpose: the letter prints those facts for
+      whoever may read the application. Every value is HTML-escaped before the template prints it.
+    - **Known trade-off.** On a certified application the Print dropdown pushes View and Create into
+      the Actions menu (the two-button rule), so Make Sales Invoice is one click deeper. Invoicing is
+      switched off today, so it stands for now.
+  - **Tests.** `test_pay_app_print.py` renders the cover letter with and without each fact, escaped,
+    with each phone and email fallback; the G702 and G703 job-number line; the lookup's permission
+    and never-raises rules; and that the Print dropdown names exactly the installed formats.
+    `_for_application` runs against a stub `frappe` (the four address homes in order and the
+    `["is", "set"]` sweep, the draft and certified job number, the signer filter, the default company),
+    so a typo in a query cannot hide behind the blanket `except`; no empty fact strip.
+    `test_billing_controllers.py` covers the job number copying while a draft, being taken again at
+    certify when the schedule changed after the last save, and freezing afterwards. The form-band harness stub gained `frappe.model.can_print_doc`.
 
 ## [1.888.0] - 2026-12-08
 

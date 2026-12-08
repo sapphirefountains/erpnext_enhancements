@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The Quotes overview: every quotation of a deal or a project, read-only, on one screen (v1.889.0).
+"""The Quotes overview: every quotation of a deal or a project, read-only, on one screen (v1.890.0).
 
 Three GET endpoints feed the same panel: :func:`for_opportunity` and :func:`for_project` (a section on
 those forms) and :func:`for_estimate` (the Estimate's *Quotes* button, which opens the deal the
