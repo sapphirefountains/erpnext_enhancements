@@ -7,11 +7,17 @@ set by the integration's own code, and all of it writes with ``frappe.db.set_val
 
 - ``drive_utils.provision_customer_folder`` / ``provision_opportunity_folder`` (the
   ``after_insert`` jobs and the daily ``resweep_missing_drive_folders``);
-- ``drive_sync.run_backfill_drive_links``;
-- ``drive_link_manager.apply_links`` (System Manager only);
+- ``drive_sync.run_backfill_drive_links`` (System Manager only), which reads the field and then
+  writes it with a plain ``set_value``;
+- ``drive_link_manager.apply_links`` (System Manager only), through ``_provision_for`` (makes a
+  folder and links it) and ``_set_record_folder`` (links the folder chosen), both plain
+  ``set_value``;
 - ``crm_enhancements.api._provision_project_drive`` (the Opportunity hand-off job) and
   ``project_files.ensure_project_folder`` (the Project form's Add Project Files button), both
   through :func:`claim_folder_link`, which links a folder only while the record has none.
+
+So only the two automatic writers go through :func:`claim_folder_link`. The two System Manager
+tools write the field directly: a System Manager runs them on purpose, to link or repair folders.
 
 The field is read-only in the form, and Frappe does not enforce ``read_only`` on the server,
 so this ``validate`` hook does. On an ordinary save or insert the value may change only when
@@ -79,10 +85,12 @@ def claim_folder_link(doctype, docname, folder_id):
 	"""Link ``folder_id`` to the record only if it has no folder yet, and return the folder it has
 	afterwards: ``folder_id``, or the one another writer linked first (v1.888.0).
 
-	A Project's folder has two makers: the Opportunity hand-off and the Add Project Files button.
-	Each looks for a folder before it spends a dozen Drive calls making one, and either can finish
-	first; an unconditional write would swap the project to the later folder and strand whatever
-	was already put in the earlier one.
+	Two automatic writers make a Project's folder: the Opportunity hand-off and the Add Project
+	Files button, and both go through here. Each looks for a folder before it spends a dozen Drive
+	calls making one, and either can finish first; an unconditional write would swap the project to
+	the later folder and strand whatever was already put in the earlier one. The System Manager
+	tools listed in the module docstring (the Drive Link Manager and the backfill) do not call this:
+	they write the field directly, on purpose.
 
 	A plain UPDATE, which runs no controller and so never reaches the hook above. It commits first,
 	so the UPDATE opens a transaction that has read nothing: after seconds of Drive calls, MariaDB's

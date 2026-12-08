@@ -74,6 +74,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       sweep links the Drive copy rather than sending the bytes again. Nothing is trashed on that
       path: a File whose commit succeeded but whose answer was lost would otherwise point at a
       trashed file.
+    - A held file is committed before the key's lock is released. It used to commit only when the
+      request ended, so a retry that took the lock in that gap could not see it and sent the file
+      again.
+    - **One row per Drive file.** A try that reached Drive but never wrote its File leaves a Drive
+      file in the project's folder, and the hourly shadow walk links every file it finds there. If
+      the walk ran before the retry or the sweep, the Drive copy was already on the Project as a
+      key-less shadow. The retry then linked the same Drive id again, the name step saw the
+      shadow's name as taken and renamed the Drive file `x (2)`, and the walk renamed the shadow to
+      match, leaving two identical rows. Now a File that already links the Drive id on that Project
+      (or one the walk is still attaching) is adopted: it gets the key and is returned. In the
+      sweep, that row is kept, the held row is removed, its local bytes are deleted after the
+      commit, and a Skipped "Upload to Drive" row names both Files.
   - **A file is never lost when Drive does not take it.** Drive not set up, Drive erroring, or the
     folder flagged missing: the file is kept as a private ERPNext attachment, marked with the
     folder it is waiting for in the new hidden field `File.custom_drive_pending_folder`, and the
@@ -86,9 +98,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     file, so it is not copied twice.
   - **The sweep is never stuck.** In the first draft one project with a missing folder, or one
     file Drive kept refusing, sat at the front of the oldest-first queue and was retried every 10
-    minutes; fifty of them would take the whole batch. Now a project whose folder is flagged
-    missing is left out of the sweep until it is relinked, and then everything held for it moves
-    on the next run. A file that fails waits longer each time: 10, 30, 60, 180, 360, 720 minutes,
+    minutes; fifty of them would take the whole batch. Now a project whose linked folder is
+    flagged missing is left out of the sweep until it is relinked, and then everything held for it
+    moves on the next run. This follows the upload's own rule: a flag left on a project with no
+    folder linked blocks nothing, because the first move makes the folder and clears the flag.
+    Skipping those projects too would strand their files. A file that fails waits longer each time: 10, 30, 60, 180, 360, 720 minutes,
     then daily (new hidden fields `File.custom_drive_pending_attempts` and
     `File.custom_drive_pending_retry_at`, cleared when it moves). The sweep reads the File row
     without a lock, takes the key's named lock without waiting (another run has it: skip), checks
@@ -119,6 +133,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `folder_link_guard`'s docstrings now name all four writers of a Project's folder link. Only the
+  two automatic ones (the hand-off and Add Project Files) go through `claim_folder_link`. The Drive
+  Link Manager's `apply_links` and `drive_sync.run_backfill_drive_links` are System Manager tools
+  and write the field directly, on purpose. No behavior change.
 - `drive_utils.project_folder_paths(project_type)` returns the folder tree
   `create_project_subfolders` makes (the Drive Folder Template rows, else the built-in five), so
   the upload dialog offers exactly the folders the provisioner creates. No behavior change for
@@ -162,10 +180,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through fixtures on migrate. No patch: the File fields have no defaults, and every reader treats
   an empty value as "nothing waiting" or "no key". The new 10-minute job returns at once when
   nothing is held.
-- **Tests:** `tests/test_project_files_upload.py` (74, bench-free, own CI step) holds the server,
-  including the review's four: lock scope (event order of named locks, commits, uploads and
+- **Tests:** `tests/test_project_files_upload.py` (80, bench-free, own CI step) holds the server,
+  including the first review's four: lock scope (event order of named locks, commits, uploads and
   inserts; no row lock), the blocked queue, idempotent retry, and byte-exact moves of a text file
-  with a BOM and Windows-1252 bytes. `tests/test_project_creation_progress.py` gains three for the
+  with a BOM and Windows-1252 bytes. The second review added: a retry and a sweep each adopting the
+  shadow the real walk made of an earlier try's Drive copy, with no rename and one row after the
+  next walk; a held file committed before the key's lock is released; a stale flag on a folderless
+  project blocking nothing. `tests/test_project_creation_progress.py` gains three for the
   hand-off's folder link and `tests/test_drive_folder_link_guard.py` three for `claim_folder_link`.
   `scripts/test_project_files_upload.mjs` (32 checks) runs the real form script in a vm over a stub
   of frappe 16.61, and `scripts/test_drive_attachment_preview.mjs` (9 checks) runs the preview

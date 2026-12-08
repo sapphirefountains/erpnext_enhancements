@@ -61,7 +61,13 @@ when the person presses Retry, and the server makes a repeated key a no-op:
 * a named lock on the key makes a retry that arrives while the first try is still running wait for
   it, or say it is still being saved, instead of sending the file twice;
 * the key also travels with the file into Drive (``appProperties``), and a try whose earlier
-  attempt reached Drive but never wrote its File links that Drive file instead of uploading again.
+  attempt reached Drive but never wrote its File links that Drive file instead of uploading again;
+* if the hourly shadow walk got to that Drive file first, its shadow File *is* the file: the retry
+  (or the sweep) gives that row the key and returns it rather than adding a second row for the same
+  Drive file, which the walk would then rename to match a Drive name it had just changed
+  (:func:`_file_with_drive_id`, :func:`_adopt`);
+* a held file is committed before the key's lock is let go, so the retry that gets the lock next
+  finds it.
 
 ## When Drive does not answer
 
@@ -78,7 +84,9 @@ upload next time instead of making a second copy.
 A file that cannot move waits longer each time (``custom_drive_pending_retry_at``, from 10 minutes
 up to a day), so one stuck file never fills the sweep's batch. A project whose linked folder is
 flagged missing is left out of the sweep altogether: nothing moves until a System Manager relinks
-it in the Drive Link Manager, and then everything held for it moves on the next run.
+it in the Drive Link Manager, and then everything held for it moves on the next run. The rule is
+the upload's own (:func:`_project_folder_row`): a flag on a project with **no** folder linked blocks
+nothing, because its first move makes the folder and clears the flag.
 
 ``drive_sync.on_file_attached`` (the old mirror, which copies an ordinary attachment to Drive and
 keeps the bytes in ERPNext too) skips a held file, so a held file goes to Drive once, into the
@@ -681,6 +689,45 @@ def _file_with_key(project, key):
 	return frappe.get_doc("File", name) if name else None
 
 
+def _file_with_drive_id(project, drive_id, exclude=None):
+	"""The name of the File already linking this Drive file on the project, or None.
+
+	A try that reached Drive but never wrote its File (its worker killed, or the *names* lock busy
+	after the upload) leaves a Drive file in the project's folder, and the hourly shadow walk links
+	every file it finds there. So by the time a retry or the sweep finds that Drive file by its key,
+	it may already be on the Project as a key-less shadow. A second row for it would show the file
+	twice: :func:`_settle_name` would see the shadow's name as taken and rename the Drive file
+	``x (2)``, and the walk would rename the shadow to match. A row the walk is still attaching
+	(it inserts unattached, then sets the parent) counts too."""
+	if not drive_id:
+		return None
+	rows = frappe.get_all(
+		"File",
+		filters={"custom_drive_file_id": drive_id},
+		fields=["name", "attached_to_doctype", "attached_to_name"],
+		order_by="creation asc",
+	)
+	for row in rows:
+		if row.name == exclude:
+			continue
+		parent = (row.get("attached_to_doctype"), row.get("attached_to_name"))
+		if not row.get("attached_to_name") or parent == ("Project", project):
+			return row.name
+	return None
+
+
+def _adopt(file_name, key):
+	"""Take the File that already links the Drive copy as this upload's own: give it the key, so the
+	next retry with that key finds it, and return it. A key it already carries is left alone."""
+	if (
+		key
+		and frappe.db.has_column("File", KEY_FIELD)
+		and not frappe.db.get_value("File", file_name, KEY_FIELD)
+	):
+		frappe.db.set_value("File", file_name, KEY_FIELD, key, update_modified=False)
+	return frappe.get_doc("File", file_name)
+
+
 def _precheck(project, filename, size):
 	"""Frappe's own refusals for an attachment, asked before anything goes to Drive: the extensions
 	System Settings allows and the doctype's attachment limit (frappe 16.61 ``File.before_insert``).
@@ -777,10 +824,16 @@ def _receive_once(project, content, filename, target_path, key):
 	try:
 		service, created, _reused = send_to_drive(project, content, filename, target_path, key=key)
 		with _named_lock("names", project, NAMES_LOCK_WAIT):
-			# See the names other uploads committed while this one was sending.
+			# See the names (and shadows) others committed while this one was sending.
 			frappe.db.commit()
-			created, display = _settle_name(service, created, project, filename, target_path)
-			file_doc = _insert_link_file(project, created, display, len(content), key)
+			twin = _file_with_drive_id(project, created.get("id"))
+			if twin:
+				# The hourly walk linked this Drive file before this try could: that row is the file.
+				file_doc = _adopt(twin, key)
+				display = file_doc.file_name
+			else:
+				created, display = _settle_name(service, created, project, filename, target_path)
+				file_doc = _insert_link_file(project, created, display, len(content), key)
 			frappe.db.commit()
 			linked = file_doc
 	except Exception as exc:
@@ -807,6 +860,10 @@ def _receive_once(project, content, filename, target_path, key):
 			key="hold",
 		)
 		file_doc = _hold_in_erpnext(project, content, filename, target_path, key)
+		# Committed here, while receive_project_file still holds the key's lock: committed only when
+		# the request ends, the row would be invisible to a retry that takes the lock in between,
+		# and that retry would send the file again.
+		frappe.db.commit()
 		return _result(
 			file_doc,
 			"erpnext",
@@ -857,10 +914,18 @@ def get_upload_context(project):
 def _blocked_projects():
 	"""Projects whose linked Drive folder is flagged missing. Nothing can move into them until a
 	System Manager relinks the folder, so their files are left out of the sweep rather than taking
-	its batch on every run."""
+	its batch on every run.
+
+	The upload's own rule (:func:`_project_folder_row`): only a project that has a folder linked
+	*and* flagged. A flag left on a project with no folder blocks nothing; the first move makes the
+	folder and clears it. Skipping those too would strand their files for good."""
 	if not frappe.db.has_column("Project", MISSING_FLAG_FIELD):
 		return []
-	return frappe.get_all("Project", filters={MISSING_FLAG_FIELD: 1}, pluck="name")
+	return frappe.get_all(
+		"Project",
+		filters=[[MISSING_FLAG_FIELD, "=", 1], [FOLDER_FIELD, "is", "set"]],
+		pluck="name",
+	)
 
 
 def _pending_files(limit):
@@ -1011,7 +1076,9 @@ def _still_held(file_name):
 
 def move_held_file(file_name):
 	"""Move one held file into Drive and turn its File row into the Drive link, in place, so its
-	name, its place on the Project and anything that links to it stay as they were. False when
+	name, its place on the Project and anything that links to it stay as they were. The one
+	exception: when the Drive copy an earlier try left is already on the Project (the hourly walk
+	linked it), that row is kept and the held row removed (:func:`_file_with_drive_id`). False when
 	there was nothing to move (already moved, its Project or its bytes gone, or another run has it).
 
 	Locks nothing across the upload: the File row is read plainly and checked again under the
@@ -1071,6 +1138,27 @@ def _move_held_file(file_name, key):
 			# link this copy, so it goes to the trash rather than showing up in the folder.
 			_trash_quietly(service, created["id"], f"held File {file_name} was no longer waiting")
 			return False
+		twin = _file_with_drive_id(project, created.get("id"), exclude=file_name)
+		if twin:
+			# The Drive copy an earlier try left was linked by the hourly walk before this run found
+			# it by key. That row is the file: it takes the held file's key, and the held row goes
+			# (its bytes after the commit), instead of becoming a second link to the same Drive file.
+			adopted = _adopt(twin, _clean_key(row.get(KEY_FIELD)))
+			frappe.db.delete("File", {"name": file_name})
+			old = (file_name, row.file_url, row.content_hash, row.thumbnail_url)
+			frappe.db.after_commit.add(lambda: _remove_local_copy(*old))
+			log_sync(
+				"Upload to Drive",
+				"Skipped",
+				reference_doctype="Project",
+				reference_name=project,
+				file_name=adopted.file_name,
+				drive_file_id=created.get("id"),
+				drive_link=created.get("webViewLink"),
+				error=f"Already on the project as File {twin}; the held copy {file_name} was removed.",
+			)
+			frappe.db.commit()
+			return True
 		created, display = _settle_name(
 			service, created, project, row.file_name, target_path, exclude=file_name
 		)

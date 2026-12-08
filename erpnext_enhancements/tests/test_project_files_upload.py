@@ -18,6 +18,9 @@ hold:
   turning the same File row into the Drive link and deleting the local copy unless another File
   still uses those bytes. The old mirror (``drive_sync.on_file_attached``) leaves a held file alone.
 * **Refusals**: no bytes (a request straight to the method), not a Project, over the size limit.
+* **One row per Drive file** (second review of #1575): a Drive copy an earlier try left, which the
+  hourly walk linked as a shadow before the retry or the sweep found it, is adopted rather than
+  linked a second time.
 
 A minimal ``frappe`` and the Google client libraries are stubbed in ``setUpModule`` (execution time,
 so the bench-only suites' ``import frappe`` skip-guards are never fooled). Every name is invented.
@@ -486,6 +489,13 @@ def _install_stubs():
 		STATE["commits"] += 1
 		STATE["events"].append(("commit",))
 
+	def _delete(doctype, filters=None, *a, **k):
+		table = _table(doctype)
+		doomed = [row for row in table if _matches(row, filters)]
+		for row in doomed:
+			table.remove(row)
+		STATE["events"].append(("delete", doctype, tuple(row["name"] for row in doomed)))
+
 	def _sql(query, values=None, *a, **k):
 		q = " ".join(query.split()).lower()
 		if q.startswith("select get_lock("):
@@ -516,6 +526,7 @@ def _install_stubs():
 		has_column=lambda *a, **k: True,
 		rollback=_rollback,
 		commit=_commit,
+		delete=_delete,
 		sql=_sql,
 		after_commit=types.SimpleNamespace(add=lambda fn: STATE["after_commit"].append(fn)),
 	)
@@ -1382,6 +1393,148 @@ class TestRetryingIsSafe(unittest.TestCase):
 		STATE["on_upload"] = lambda: STATE["files"].remove(held)
 		self.assertFalse(pf.move_held_file(held["name"]))
 		self.assertEqual(STATE["drive_updates"], [("drv-1", {"trashed": True})])
+
+
+def _walk(*items):
+	"""Run the hourly shadow walk over PRJ-1's folder holding ``items`` in Project Management ›
+	Pictures, as Google would list them."""
+
+	def folder(id_, name):
+		return {
+			"id": id_,
+			"name": name,
+			"mimeType": drive_sync.FOLDER_MIME,
+			"webViewLink": f"https://drive.google.com/drive/folders/{id_}",
+		}
+
+	listed = [
+		{"id": item_id, "name": name, "mimeType": "image/jpeg", "webViewLink": _link(item_id)}
+		for item_id, name in items
+	]
+	index = {
+		"children": {
+			"fold-PRJ-1": [folder("pm", "Project Management")],
+			"pm": [folder("pics", "Pictures")],
+			"pics": listed,
+		},
+		"ids": {"fold-PRJ-1", "pm", "pics", *(item_id for item_id, _name in items)},
+	}
+	drive_sync._sync_folder_shadows(None, "Project", "PRJ-1", "fold-PRJ-1", {}, index)
+
+
+def _rows_for(drive_id):
+	return [f for f in STATE["files"] if f.get("custom_drive_file_id") == drive_id]
+
+
+class TestOneRowPerDriveFile(unittest.TestCase):
+	"""Second review of #1575, item 1: a Drive copy the hourly walk linked before the retry or the
+	sweep got to it is adopted, never linked a second time."""
+
+	NAME = "Project Management › Pictures › IMG_0001.jpg"
+
+	def setUp(self):
+		_reset_state()
+		_with_pictures_folder()
+
+	def test_a_retry_adopts_the_shadow_the_walk_made_of_its_earlier_try(self):
+		# The first try reached Drive and its worker was killed before the File was written.
+		STATE["drive_existing"].append(
+			{
+				"id": "drv-early",
+				"name": "IMG_0001.jpg",
+				"parents": ["pics"],
+				"appProperties": {pf.DRIVE_KEY_PROPERTY: KEY},
+				"webViewLink": _link("drv-early"),
+			}
+		)
+		_walk(("drv-early", "IMG_0001.jpg"))
+		[shadow] = _rows_for("drv-early")
+		self.assertFalse(shadow.get(pf.KEY_FIELD), "the walk knows nothing of keys")
+
+		result = _upload(key=KEY)
+		self.assertEqual((result["name"], result["stored"]), (shadow["name"], "drive"))
+		self.assertEqual(_rows_for("drv-early"), [shadow], "one row for the Drive file")
+		self.assertEqual(shadow[pf.KEY_FIELD], KEY, "the next retry finds it by the key")
+		self.assertEqual(shadow["file_name"], self.NAME)
+		self.assertEqual(STATE["drive_updates"], [], "the Drive file is not renamed (2)")
+		self.assertEqual(STATE["drive_created"], [], "nor sent again")
+
+		_walk(("drv-early", "IMG_0001.jpg"))
+		self.assertEqual(_rows_for("drv-early"), [shadow])
+		self.assertEqual(shadow["file_name"], self.NAME, "the next walk has nothing to rename")
+		self.assertEqual(_upload(key=KEY)["name"], shadow["name"])
+
+	def test_the_sweep_adopts_the_shadow_and_retires_the_held_row(self):
+		# The names lock was busy after the upload: the file was held, keeping its Drive copy's key.
+		STATE["busy_locks"].add(pf._lock_name("names", "PRJ-1"))
+		self.assertEqual(_upload(key=KEY)["stored"], "erpnext")
+		STATE["busy_locks"].clear()
+		[held] = STATE["inserted"]
+		_walk(("drv-1", "IMG_0001.jpg"))  # before the sweep's next run
+		[shadow] = _rows_for("drv-1")
+
+		pf.run_move_pending_project_files()
+		self.assertEqual(_rows_for("drv-1"), [shadow], "the Project shows the file once")
+		self.assertNotIn(held, STATE["files"], "the held row goes")
+		self.assertEqual(shadow[pf.KEY_FIELD], KEY)
+		self.assertEqual(shadow["file_name"], self.NAME)
+		self.assertEqual(STATE["drive_updates"], [], "no (2) rename for the walk to copy")
+		self.assertEqual(len(STATE["drive_created"]), 1, "the bytes went to Drive once")
+		for callback in STATE["after_commit"]:
+			callback()
+		self.assertIn(held["file_url"], STATE["deleted_paths"], "its local bytes go after the commit")
+		self.assertEqual(
+			(STATE["logs"][-1]["action"], STATE["logs"][-1]["status"]), ("Upload to Drive", "Skipped")
+		)
+		self.assertEqual(_upload(key=KEY)["name"], shadow["name"], "a late retry is answered with it")
+
+	def test_a_file_with_that_drive_id_on_another_record_is_not_taken(self):
+		STATE["files"].append(
+			_FileDoc(
+				name="elsewhere",
+				attached_to_doctype="Opportunity",
+				attached_to_name="OPP-1",
+				file_name="IMG_0001.jpg",
+				custom_drive_file_id="drv-1",
+			)
+		)
+		result = _upload(key=KEY)
+		self.assertNotEqual(result["name"], "elsewhere")
+		self.assertEqual(len(_rows_for("drv-1")), 2)
+
+
+class TestHeldRowsAreSeenByTheNextTry(unittest.TestCase):
+	"""Second review of #1575, items 2 and 3."""
+
+	def setUp(self):
+		_reset_state()
+		_with_pictures_folder()
+
+	def test_a_held_file_is_committed_before_the_keys_lock_is_let_go(self):
+		STATE["upload_raises"] = _HttpError(503)
+		self.assertEqual(_upload(key=KEY)["stored"], "erpnext")
+		events = STATE["events"]
+		held_at = events.index(("insert", "IMG_0001.jpg"))
+		released_at = events.index(("release_lock", pf._lock_name("upload", KEY)))
+		self.assertIn(("commit",), events[held_at:released_at])
+
+	def test_a_stale_flag_on_a_project_with_no_folder_blocks_nothing(self):
+		held = _hold()
+		# The flag outlived its folder link: the upload path would make a folder here.
+		STATE["projects"]["PRJ-1"].update(custom_drive_folder_id="", custom_drive_folder_missing=1)
+		self.assertEqual(pf._pending_files(50), [held["name"]])
+		pf.run_move_pending_project_files()
+		self.assertIsNone(held[pf.PENDING_FIELD])
+		self.assertTrue(held["custom_drive_file_id"])
+		self.assertTrue(STATE["projects"]["PRJ-1"]["custom_drive_folder_id"], "a folder was made")
+		self.assertEqual(STATE["projects"]["PRJ-1"]["custom_drive_folder_missing"], 0, "and the flag cleared")
+
+	def test_a_flagged_linked_folder_still_holds_its_files(self):
+		held = _hold()
+		STATE["projects"]["PRJ-1"]["custom_drive_folder_missing"] = 1
+		self.assertEqual(pf._pending_files(50), [])
+		pf.run_move_pending_project_files()
+		self.assertTrue(held[pf.PENDING_FIELD])
 
 
 class TestHeldBytesMoveExactly(unittest.TestCase):
