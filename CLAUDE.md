@@ -254,8 +254,9 @@ Verified, and all of them expensive to rediscover:
   has moved past its own commit, so approve the newest waiting build, the one whose
   `SHORT_SHA` matches `main`'s tip. It can still install a commit merged during its wait of up
   to 900s for the bench's lock, and then fails loudly after the restart. The flush and restart above happen at
-  approval, not at merge. `infra/cloudbuild-*.yaml` and `infra/upstream_auto.py` run from
-  `main` without an approval, so review a PR that touches them as a prod change.
+  approval, not at merge. `infra/cloudbuild-*.yaml`, the deploy script they run
+  (`infra/deploy/cloudbuild_deploy.sh`) and `infra/upstream_auto.py` run from `main` without an
+  approval, so review a PR that touches them as a prod change.
   Runbook: [`infra/WORKFLOW.md`](infra/WORKFLOW.md), "Approving a prod deploy".
 - **Frappe 16 refuses a SQL function written as a string field in `get_all`/`get_list`.**
   `fields=["count(name) as n"]` raises `SQL functions are not allowed as strings in SELECT` from

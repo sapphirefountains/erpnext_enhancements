@@ -79,6 +79,114 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The fake site's `set_value` now writes through to its records, so a second geocode sees what
   the first one recorded.
 
+## [1.883.1] - 2026-12-08
+
+### Changed
+
+- **The app deploy is a script file now, not one Cloud Build argument.** The deploy step's whole
+  `- |` script moved out of `infra/cloudbuild-deploy.yaml` into
+  `infra/deploy/cloudbuild_deploy.sh`, and the step runs
+  `sh /workspace/infra/deploy/cloudbuild_deploy.sh`. **Cloud Build refuses a build whose step has an
+  argument longer than 10,000 characters** (v1.880.2), and the script had 343 bytes of headroom
+  under the 9,500 guard. The argument is now the 44-character path, so the deploy can grow again.
+  The upstream builds keep their inline scripts.
+- **Which copy runs.** Both deploy triggers are push triggers on the 2nd-gen Cloud Build GitHub
+  connection, with the build file named by `filename`. So Cloud Build checks the build's own
+  commit, `$COMMIT_SHA`, out into `/workspace`, which is the default working directory of every
+  step. That is the commit it also reads `cloudbuild-deploy.yaml` from. A build runs the script
+  reviewed with that commit. A prod build that waited for approval runs its own commit's copy,
+  not `main`'s. The `infra-*` triggers already rely on the same checkout for their Terraform
+  sources. If a build ever ran with no checkout, `sh` could not open the file, and the build would
+  fail before any command ran.
+- **How it reads Cloud Build's values.** Cloud Build substitutes nothing in a file. The seven
+  substitutions the script reads (`COMMIT_SHA`, `TRIGGER_NAME`, `LOCATION`, `_TARGET`, `_VM_NAME`,
+  `_VM_ZONE` and `_ALLOW_SKIP`) now reach it through the step's `env:` list as `NAME=$NAME`.
+  `DEPLOY_SSH_KEY` still comes from `secretEnv:`. Inside the file a variable is plain `$VAR`. Cloud
+  Build's `$$` escape is gone: 83 of them on 56 lines.
+  - A name read but missing from `env:` would be silently blank, and **a blank `_TARGET` deploys
+    prod unpinned**. So a test holds the two lists equal.
+- **The token rules are unchanged.** No token reaches an argument, the log or the disk.
+  `GIT_TERMINAL_PROMPT=0` stays, and so does the `GIT_CONFIG_*` header passing on both reads of
+  `main`.
+- **No behavior change, checked three ways.** Before = the v1.880.2 argument. After = the new
+  file.
+  - **Text.** The old script with its comment lines dropped and `$$` turned into `$` is
+    byte-identical to the new file with its comment lines dropped: 142 lines, sha256 `cd7593ac…`.
+    The only single-`$` names in the old script are exactly the seven in `env:`. Every top-level
+    key of the build other than `steps` is identical. The step keeps its `name`, `id`,
+    `entrypoint` and `secretEnv`.
+  - **Parse.** bash's own parse of each, printed with `declare -f`, is identical.
+  - **Behavior.** A one-time old-against-new comparison. Its harness is not in the repository: it
+    is posted on PR #1571, because the old script it compares against is gone once this merges.
+    The committed check that keeps covering the script is `DeployScriptRunTests` (see Tests). The
+    comparison ran 28 scenarios, each under dash and bash. The old script runs exactly as
+    Cloud Build ran it: `sh -c` on the block after Cloud Build's own substitution. The new one runs
+    as the step now runs it: `sh <file>` with the values in its environment. Stand-ins for gcloud,
+    curl, git and ssh-keygen log every call's arguments, what each ssh session was sent on standard
+    input, and the `GIT_*` variables git saw. Every scenario matched on exit status, stdout,
+    stderr, every call and the key written. That includes each ssh session's whole remote command.
+    The scenarios cover:
+    - TEST running and stopped, and TEST's skip;
+    - prod at the tip of `main`, with bench-run 2, 1 or none;
+    - an unreadable probe;
+    - the VM-side refusal (exit 3) and the after-restart check (exit 4);
+    - `main` moved or unreadable;
+    - every read-token failure;
+    - bad commits, and an unknown `_TARGET`.
+
+    The harness was itself checked. It flagged each of five one-line changes that alter behavior
+    (a lock timeout, a dropped `GIT_TERMINAL_PROMPT`, a bench-run 2 VM given the VM-side check, an
+    inverted skip, an exit code). It stayed silent on the one change that cannot alter behavior:
+    the send is gated on the VM-side check, not on the token.
+  - **What differs, by design.** A substitution's value is now data the shell reads, not text
+    pasted into the script before the shell parsed it. That is identical for every value the
+    triggers give (a 40-hex commit, plain names, `prod` or blank, `true` or `false`), and safer for
+    any other.
+- **Tests.** The deploy assertions in `test_pre_migrate_backup`, `test_deploy_sudo` and
+  `test_production_web_tier` now read the file. New checks:
+  - the step runs that one path from `/workspace`;
+  - every Cloud Build name the script reads arrives through `env:`, and the script assigns none of
+    them;
+  - the file holds no `$$` at all;
+  - the four section markers appear once each, in order;
+  - the file parses in `sh` and `bash`;
+  - `shellcheck` passes on the file, which has one directive, for a deliberate `A && B || C`.
+
+  **`DeployScriptRunTests` runs the whole file end to end**, as the step does: `sh <file>` under
+  dash (the image's `sh`) and bash, with Cloud Build's values in a clean environment and the key's
+  directory moved to a scratch one. Before it, the lines between the sections (the key, the VM's
+  status, the `_ALLOW_SKIP` path) were checked only by reading them. Stand-ins answer for gcloud,
+  curl, git and ssh-keygen. Its 10 tests cover:
+  - TEST running, and TEST stopped or missing (skipped green);
+  - a stopped VM without the skip (fails, for prod and unpinned alike);
+  - a failed deploy session;
+  - prod on bench-run 2, 1 and none, with the token sent to the deploy session only where the VM
+    checks `main` itself;
+  - a probe that fails or cannot be read;
+  - `main` moved or unreadable, and an unknown `_TARGET`, each refused before the VM is touched or
+    the key written;
+  - the VM's own refusals, exits 3 and 4.
+
+  Every run also checks that no token reaches the log or any program's arguments. The tests were
+  checked against eight one-line breakages and failed on each: an inverted skip, a skip that exits
+  1, an abort that exits 0, a skipped status check, the token sent to every prod VM, an unwritten
+  key, a swallowed deploy failure and an accepted bad `_TARGET`.
+
+  The substitution and 9,500-byte argument guards stay on every `infra/cloudbuild*.yaml`. The
+  CI step already installs shellcheck and makes a missing tool a failure.
+- **Docs.** `CLAUDE.md` and `infra/WORKFLOW.md` add the script to the files that run from `main`
+  without an approval: `app-deploy-test` runs `main`'s copy on every merge, so a PR touching it is
+  a prod change. `infra/docs/private-repo.md` names the file where the deploy chain and `APP_REPO`
+  now live. Once the repository is private, the checkout comes through the same connection as the
+  build file, so this adds no new reader.
+  - `infra/WORKFLOW.md` also covers two new effects of the move. An approver now sees only the
+    script's path in a waiting build, so the runbook says to read the script at the build's commit.
+    A `gcloud builds submit` with `--no-source`, or from a subdirectory, now fails closed with
+    "cannot open" (exit 2).
+  - Comments that placed the deploy chain in `cloudbuild-deploy.yaml` now name the script:
+    `infra/bench_update.sh`, `infra/upstream_auto.py`, `infra/iam.tf` and `infra/cloud_build.tf`.
+    Only comments changed, in `bench_update.sh` too, the copy that ships to the VMs.
+
 ## [1.883.0] - 2026-12-08
 
 ### Fixed

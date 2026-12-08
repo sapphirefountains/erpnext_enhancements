@@ -286,7 +286,8 @@ resource "google_project_iam_member" "iap_tunnel_user" {
 # blobs (remotebuildexecution.blobs.get), per `gcloud iam roles describe` on 2026-12-04. It cannot
 # create, run or cancel a build or change a trigger. Approving lets a build run with the
 # configuration and substitutions it was created with, which for app-deploy-prod means installing
-# only the commit that was approved, or refusing (infra/cloudbuild-deploy.yaml). Shared state only,
+# only the commit that was approved, or refusing (infra/deploy/cloudbuild_deploy.sh, which
+# infra/cloudbuild-deploy.yaml runs). Shared state only,
 # beside the triggers. Additive, like the bindings above: it never removes anyone else's.
 # Runbook: infra/WORKFLOW.md, "Approving a prod deploy".
 resource "google_project_iam_member" "cloud_build_approver" {
