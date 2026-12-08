@@ -42,7 +42,8 @@ SUDOERS = INFRA / "configs" / "deploy_sudo" / "sudoers"
 BENCH_RUN_SRC = INFRA / "configs" / "deploy_sudo" / "bench-run"
 INSTALLER = INFRA / "configs" / "install_deploy_sudo.sh"
 BENCH_UPDATE = INFRA / "bench_update.sh"
-DEPLOY_YAML = INFRA / "cloudbuild-deploy.yaml"
+#: What infra/cloudbuild-deploy.yaml's one step runs (v1.880.3): the deploy's shell, as it reads it.
+DEPLOY_SCRIPT = INFRA / "deploy" / "cloudbuild_deploy.sh"
 UPSTREAM_YAML = INFRA / "cloudbuild-upstream.yaml"
 UPSTREAM_AUTO = INFRA / "upstream_auto.py"
 VARIABLES_TF = INFRA / "variables.tf"
@@ -229,7 +230,7 @@ def _after_the_restart(joined, is_deploy):
 	files, only the command that closes the deploy user's lock."""
 	after = joined.split("sudo systemctl restart frappe-bench && ", 1)[1]
 	if is_deploy:
-		assert after.startswith("if [ -n '$$PIN' ]; then "), after[:80]
+		assert after.startswith("if [ -n '$PIN' ]; then "), after[:80]
 		after = after[after.index(" fi; fi && ") + len(" fi; fi && ") :]
 	return after
 
@@ -240,12 +241,12 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 		self.assertIn(f'BENCH_RUN = "{BENCH_RUN}"', UPSTREAM_AUTO.read_text(encoding="utf-8"))
 		# The deploy asks bench-run twice: `deploy`, and after the restart a prod build's `state`
 		# (the commit it deployed, v1.877.0), each behind its own `if [ -x ]`.
-		for yaml, times in ((DEPLOY_YAML, 2), (UPSTREAM_YAML, 1)):
+		for yaml, times in ((DEPLOY_SCRIPT, 2), (UPSTREAM_YAML, 1)):
 			text = yaml.read_text(encoding="utf-8")
 			self.assertEqual(text.count(f"if [ -x {BENCH_RUN} ]; then"), times, yaml.name)
 			self.assertEqual(text.count(f"sudo -n -u frappe {BENCH_RUN} "), times, yaml.name)
 		self.assertIn(
-			f"sudo -n -u frappe {BENCH_RUN} state 2>/dev/null | ", DEPLOY_YAML.read_text(encoding="utf-8")
+			f"sudo -n -u frappe {BENCH_RUN} state 2>/dev/null | ", DEPLOY_SCRIPT.read_text(encoding="utf-8")
 		)
 		for rule in _grants("deploy"):
 			if rule[0] == "frappe":
@@ -259,9 +260,9 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 		self.assertEqual(allowed, set(VERBS))
 
 	def test_every_verb_the_triggers_use_is_allowed(self):
-		deploy = DEPLOY_YAML.read_text(encoding="utf-8")
+		deploy = DEPLOY_SCRIPT.read_text(encoding="utf-8")
 		upstream = UPSTREAM_YAML.read_text(encoding="utf-8")
-		self.assertIn(f'sudo -n -u frappe {BENCH_RUN} deploy \\$${{PINNED:+\\"\\$$PINNED\\"}};', deploy)
+		self.assertIn(f'sudo -n -u frappe {BENCH_RUN} deploy \\${{PINNED:+\\"\\$PINNED\\"}};', deploy)
 		self.assertIn(f"sudo -n -u frappe {BENCH_RUN} upstream $$FRAPPE_TAG $$ERPNEXT_TAG;", upstream)
 		used = set(
 			re.findall(
@@ -272,11 +273,11 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 		self.assertLessEqual(used | {"deploy"}, set(VERBS))
 
 	def test_the_restart_is_the_one_the_triggers_run(self):
-		for yaml in (DEPLOY_YAML, UPSTREAM_YAML):
+		for yaml in (DEPLOY_SCRIPT, UPSTREAM_YAML):
 			joined = " ".join(yaml.read_text(encoding="utf-8").replace("\\\n", " ").split())
 			self.assertIn("sudo systemctl restart frappe-bench && ", joined, yaml.name)
 			self.assertTrue(
-				_after_the_restart(joined, yaml == DEPLOY_YAML).startswith('exec 9>&-"'), yaml.name
+				_after_the_restart(joined, yaml == DEPLOY_SCRIPT).startswith('exec 9>&-"'), yaml.name
 			)
 		self.assertIn("&& sudo systemctl restart frappe-bench && ", UPSTREAM_AUTO.read_text(encoding="utf-8"))
 		self.assertIn(f'default     = "{RESTART}"', VARIABLES_TF.read_text(encoding="utf-8"))
@@ -285,7 +286,7 @@ class OnePathAndOneSetOfVerbsTests(unittest.TestCase):
 	def test_each_command_warns_when_a_root_shell_is_still_allowed(self):
 		"""Where bench-run is installed, every remote command first asks sudo whether the deploy
 		account could still get a root shell and says so in the build log, then goes on."""
-		for yaml, after in ((DEPLOY_YAML, "PINNED= && "), (UPSTREAM_YAML, "sudo -n -u frappe ")):
+		for yaml, after in ((DEPLOY_SCRIPT, "PINNED= && "), (UPSTREAM_YAML, "sudo -n -u frappe ")):
 			joined = " ".join(yaml.read_text(encoding="utf-8").replace("\\\n", " ").split())
 			self.assertIn(f"if [ -x {BENCH_RUN} ]; then {ROOT_SHELL_WARNING}{after}", joined, yaml.name)
 		self.assertIn(
@@ -453,7 +454,8 @@ class BenchRunTests(unittest.TestCase):
 		self.assertLess(deploy.index('reset --hard "$target"'), deploy.index("--site all migrate"))
 
 	def test_deploy_with_a_commit_exits_3_before_anything_is_checked_out(self):
-		"""The refusal infra/cloudbuild-deploy.yaml's own VM check uses (exit 3, the same words), and
+		"""The refusal the deploy script's own VM check uses (infra/deploy/cloudbuild_deploy.sh: exit 3,
+		the same words), and
 		it comes after the fetch, under the lock, and before the checkout of the script."""
 		moved = self.code[
 			self.code.index("moved() {") : self.code.index("\n}\n", self.code.index("moved() {"))

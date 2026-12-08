@@ -40,7 +40,8 @@ UNITS_DIR = CONFIGS / "systemd"
 GUNICORN_CONF = CONFIGS / "gunicorn.conf.py"
 INSTALLER = CONFIGS / "install_bench_units.sh"
 STARTUP_SCRIPT = CONFIGS / "startup_script.sh"
-DEPLOY_YAML = REPO_ROOT / "infra" / "cloudbuild-deploy.yaml"
+#: What infra/cloudbuild-deploy.yaml's one step runs (v1.880.3): the deploy's shell, as it reads it.
+DEPLOY_SCRIPT = REPO_ROOT / "infra" / "deploy" / "cloudbuild_deploy.sh"
 UPSTREAM_YAML = REPO_ROOT / "infra" / "cloudbuild-upstream.yaml"
 VARIABLES_TF = REPO_ROOT / "infra" / "variables.tf"
 RUNBOOK = REPO_ROOT / "infra" / "docs" / "production-web-tier.md"
@@ -1052,7 +1053,7 @@ def _after_the_restart(joined, is_deploy):
 	files, only the command that closes the deploy user's lock."""
 	after = joined.split("sudo systemctl restart frappe-bench && ", 1)[1]
 	if is_deploy:
-		assert after.startswith("if [ -n '$$PIN' ]; then "), after[:80]
+		assert after.startswith("if [ -n '$PIN' ]; then "), after[:80]
 		after = after[after.index(" fi; fi && ") + len(" fi; fi && ") :]
 	return after
 
@@ -1066,12 +1067,12 @@ class DeployTests(unittest.TestCase):
 		# deploy, after a prod build's check of the commit it deployed): a shell runs its last
 		# command in its own place, so the restart must not be the last, or the lock would be let
 		# go before it ran (tests/test_pre_migrate_backup.py runs the chain).
-		for yaml in (DEPLOY_YAML, UPSTREAM_YAML):
+		for yaml in (DEPLOY_SCRIPT, UPSTREAM_YAML):
 			text = yaml.read_text(encoding="utf-8")
 			joined = " ".join(text.replace("\\\n", " ").split())
 			self.assertIn("sudo systemctl restart frappe-bench && ", joined, yaml.name)
 			self.assertTrue(
-				_after_the_restart(joined, yaml == DEPLOY_YAML).startswith('exec 9>&-"'), yaml.name
+				_after_the_restart(joined, yaml == DEPLOY_SCRIPT).startswith('exec 9>&-"'), yaml.name
 			)
 			self.assertEqual(text.count("sudo systemctl "), 1, yaml.name)
 		self.assertIn(

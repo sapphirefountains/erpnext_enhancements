@@ -385,7 +385,8 @@ which path Cloud Build gives, and note it here.
 **What the gate does not cover.**
 - **Files that run from `main` without an approval.** Treat a PR that touches any of these as a prod
   change and review it harder before merging; the approval gate will not stop it:
-  - `cloudbuild-deploy.yaml`: `app-deploy-test` runs `main`'s copy at once on every merge, as
+  - `cloudbuild-deploy.yaml` and the script its one step runs, `deploy/cloudbuild_deploy.sh`
+    (v1.880.3): `app-deploy-test` runs `main`'s copies at once on every merge, as
     `sa-terraform-provisioner`, which holds `roles/cloudbuild.admin`. A change there could approve its
     own prod build or take the gate off the trigger before anyone looks at TEST;
   - `cloudbuild-upstream.yaml`, `cloudbuild-upstream-auto.yaml` and `upstream_auto.py`: the
@@ -431,7 +432,8 @@ does not eat into it.
 
 **When the repository goes private** (planned after Dec 9), three reads of `main` that this gate
 relies on were anonymous and would fail:
-- `infra/cloudbuild-deploy.yaml`: the `git ls-remote https://github.com/...` in the build container
+- `infra/cloudbuild-deploy.yaml` (since v1.880.3 its deploy script, `infra/deploy/cloudbuild_deploy.sh`):
+  the `git ls-remote https://github.com/...` in the build container
   (the first check) and the same read on the VM (the second check). Against a private repository
   both come back empty, so **every gated prod build refuses**: nothing breaks, but no prod deploy
   goes through;

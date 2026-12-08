@@ -2,14 +2,16 @@
 
 Two rules, both enforced by files that run nowhere but on a VM:
 
-* every app deploy (infra/cloudbuild-deploy.yaml) checks that Redis answers and takes a
+* every app deploy (infra/cloudbuild-deploy.yaml, which runs infra/deploy/cloudbuild_deploy.sh)
+  checks that Redis answers and takes a
   database backup with bench's own `backup` command before `bench migrate`, and stops when
   either fails;
 * an upstream update (infra/cloudbuild-upstream.yaml) moves Frappe and ERPNext only to two
   named release tags, never to a branch head, behind the same backup.
 
 Both run infra/bench_update.sh. These tests read the two Cloud Build files (a small reader
-for their one block scalar, cross-checked with PyYAML where it is installed), run the
+for the upstream file's one block scalar, cross-checked with PyYAML where it is installed)
+and the deploy script the deploy file's step runs (v1.880.3), run the
 upstream file's tag check with `sh`, and run the script itself against a scratch bench with
 a stub `bench` (and a stub `df` that can report a chosen free figure) on PATH and real git
 repositories standing in for frappe and erpnext. They also cover the rule that only one backup
@@ -49,6 +51,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 INFRA = REPO_ROOT / "infra"
 SCRIPT = INFRA / "bench_update.sh"
 DEPLOY_YAML = INFRA / "cloudbuild-deploy.yaml"
+#: The deploy script, which the deploy file's one step runs (v1.880.3). It was the step's `- |`
+#: argument until Cloud Build's 10,000-character limit on an argument stopped every deploy. Cloud
+#: Build substitutes nothing in a file, so this is the shell's own text: `$NAME`, never `$$NAME`.
+DEPLOY_SCRIPT = INFRA / "deploy" / "cloudbuild_deploy.sh"
+#: Where the step finds it: the build's own checkout of its commit, in /workspace.
+DEPLOY_SCRIPT_IN_BUILD = "/workspace/infra/deploy/cloudbuild_deploy.sh"
 UPSTREAM_YAML = INFRA / "cloudbuild-upstream.yaml"
 CLOUD_BUILD_TF = INFRA / "cloud_build.tf"
 
@@ -79,7 +87,8 @@ def _code(text):
 
 def _script_block(path):
 	"""The step's `- |` block scalar, dedented, exactly as Cloud Build hands it to `sh -c`
-	(before its own `$$` -> `$` substitution)."""
+	(before its own `$$` -> `$` substitution). The upstream file has one; the deploy file's script
+	is a file of its own since v1.880.3 (_deploy_script)."""
 	lines = path.read_text(encoding="utf-8").splitlines()
 	start = next(i for i, line in enumerate(lines) if line.strip() == "- |")
 	base = len(lines[start]) - len(lines[start].lstrip())
@@ -89,6 +98,12 @@ def _script_block(path):
 			break
 		block.append(line)
 	return textwrap.dedent("\n".join(block)).strip("\n") + "\n"
+
+
+def _deploy_script():
+	"""The deploy script exactly as the deploy step's `sh` reads it: a file, so there is no Cloud
+	Build `$$` escape to undo, and its Cloud Build values arrive as environment variables."""
+	return DEPLOY_SCRIPT.read_text(encoding="utf-8")
 
 
 def _top_level_block(path, key):
@@ -128,7 +143,7 @@ _BENCH_RUN_IF = re.compile(
 #: What a prod build refuses with when main has moved past its commit (v1.877.0), in the build
 #: container and on the VM alike.
 PIN_REFUSAL = "a newer commit is on main; approve the newest waiting build instead"
-#: The prod pin's second check, as the deploy file writes it (before Cloud Build's `$$` -> `$`): the
+#: The prod pin's second check, as the deploy script writes it (v1.880.3: a file, so `$`, not `$$`): the
 #: first thing after the deploy user's lock, because a run can wait there up to 900s for another to
 #: end and a commit can merge meanwhile. On a prod build $PIN is the build's commit and the check
 #: asks GitHub for main's tip; on TEST $PIN is blank, `[ -n '' ]` is false, and none of it runs. Its
@@ -143,25 +158,25 @@ PIN_REFUSAL = "a newer commit is on main; approve the newest waiting build inste
 #: itself, later. No line, a refused token or an unreadable GitHub is one refusal, and main having
 #: moved is another, each in its own words.
 PIN_CHECK = (
-	r"""if [ -n '$$VM_CHECK' ]; then VMTIP= && """
-	r"""if IFS= read -r T; then A=\$$(printf 'x-access-token:%s' \"\$$T\" | base64 | tr -d '\n') && """
-	r"""VMTIP=\$$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader """
-	r"""GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic \$$A\" git ls-remote $$APP_REPO refs/heads/main | cut -c1-40); fi; """
+	r"""if [ -n '$VM_CHECK' ]; then VMTIP= && """
+	r"""if IFS= read -r T; then A=\$(printf 'x-access-token:%s' \"\$T\" | base64 | tr -d '\n') && """
+	r"""VMTIP=\$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader """
+	r"""GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic \$A\" git ls-remote $APP_REPO refs/heads/main | cut -c1-40); fi; """
 	r"""unset T A; """
-	r"""if [ -z \"\$$VMTIP\" ]; then """
+	r"""if [ -z \"\$VMTIP\" ]; then """
 	r"""echo 'could not read the tip of main from GitHub on this VM with the read token this build sent (none """
-	r"""arrived, GitHub refused it, or GitHub could not be reached), so it is not known whether $$PIN is still """
+	r"""arrived, GitHub refused it, or GitHub could not be reached), so it is not known whether $PIN is still """
 	r"""the newest commit. Nothing was changed; run app-deploy-prod again, and if it fails the same way see """
 	r"""infra/docs/private-repo.md, \"If the token path breaks\".' >&2; exit 3; fi; """
-	r"""if [ \"\$$VMTIP\" != '$$PIN' ]; then """
-	r"""echo \"main has moved past $$PIN to \$$VMTIP while this build waited for the deploy lock: a newer """
+	r"""if [ \"\$VMTIP\" != '$PIN' ]; then """
+	r"""echo \"main has moved past $PIN to \$VMTIP while this build waited for the deploy lock: a newer """
 	r"""commit is on main; approve the newest waiting build instead (the one whose SHORT_SHA matches the """
 	r"""tip of main). Nothing was changed.\" >&2; exit 3; fi; fi && """
 )
 #: What the VM's check says when it could not read main at all (no token, a refused one, no GitHub),
 #: as against PIN_REFUSAL, when main has moved.
 VM_TIP_UNREAD = "could not read the tip of main from GitHub on this VM with the read token this build sent"
-#: The bench-run branch's step after ROOT_SHELL_WARNING (v1.878.0), as the deploy file writes it. On
+#: The bench-run branch's step after ROOT_SHELL_WARNING (v1.878.0), as the deploy script writes it. On
 #: a prod build whose VM has bench-run 2 or later, PINNED becomes the build's commit and goes to
 #: `bench-run deploy` as its one argument, and bench-run checks the fetched main against it under the
 #: bench's lock. On a VM still on version 1 PINNED stays blank, `deploy` goes alone (all its sudoers
@@ -169,39 +184,39 @@ VM_TIP_UNREAD = "could not read the tip of main from GitHub on this VM with the 
 #: Like PIN_CHECK, it is one `if` that either sets a variable or prints, so _remote_branch takes it out
 #: before the tests that look for a `;` that could let a step run after a failure.
 PIN_PICK = (
-	r"""PINNED= && if [ -n '$$PIN' ] && grep -Eqx 'readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)' """
+	r"""PINNED= && if [ -n '$PIN' ] && grep -Eqx 'readonly BENCH_RUN_VERSION=([2-9]|[1-9][0-9]+)' """
 	f"{BENCH_RUN}; then "
-	r"""PINNED='$$PIN'; elif [ -n '$$PIN' ]; then echo 'NOTE: bench-run on this VM does not declare version 2 """
+	r"""PINNED='$PIN'; elif [ -n '$PIN' ]; then echo 'NOTE: bench-run on this VM does not declare version 2 """
 	r"""or later, so this deploy sends it no commit: a commit merged while it waits for the bench lock would """
 	r"""still be installed, and only the check after the restart would see it (infra/docs/deploy-sudo.md)' >&2; """
 	r"""fi && """
 )
-#: The bench-run branch's one call to bench-run, as the deploy file writes it: `deploy`, and the
+#: The bench-run branch's one call to bench-run, as the deploy script writes it: `deploy`, and the
 #: commit as one more word when PIN_PICK set PINNED.
-BENCH_RUN_DEPLOY = rf"sudo -n -u frappe {BENCH_RUN} deploy \$${{PINNED:+\"\$$PINNED\"}}"
+BENCH_RUN_DEPLOY = rf"sudo -n -u frappe {BENCH_RUN} deploy \${{PINNED:+\"\$PINNED\"}}"
 #: The same two as the VM's shell receives them on a TEST build (no $PIN).
-PIN_PICK_TEST = _cloud_build(PIN_PICK).replace("'$PIN'", "''")
+PIN_PICK_TEST = PIN_PICK.replace("'$PIN'", "''")
 BENCH_RUN_DEPLOY_REMOTE = f'sudo -n -u frappe {BENCH_RUN} deploy ${{PINNED:+"$PINNED"}}'
-#: The prod pin's third check, as the deploy file writes it: after the restart, the commit the bench
+#: The prod pin's third check, as the deploy script writes it: after the restart, the commit the bench
 #: now runs (bench-run state's app_commit) must be $PIN, or the build fails with exit 4. bench-run
 #: waits up to 900s for the bench's lock after the second check, so a commit merged then is installed
 #: and only this sees it. On TEST $PIN is blank and none of it runs; on a VM without bench-run it
 #: warns. Like PIN_CHECK it is one `if`, taken out before the `;`/`||` tests and checked in place by
 #: test_the_vm_checks_the_commit_it_ended_on_after_the_restart.
 POST_CHECK = (
-	r"""if [ -n '$$PIN' ]; then if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then """
-	r"""NOW=\$$(sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run state 2>/dev/null | """
+	r"""if [ -n '$PIN' ]; then if [ -x /usr/local/lib/sapphire-deploy/bench-run ]; then """
+	r"""NOW=\$(sudo -n -u frappe /usr/local/lib/sapphire-deploy/bench-run state 2>/dev/null | """
 	r"""grep -Eo '\"app_commit\":\"[0-9a-f]{40}\"' | grep -Eo '[0-9a-f]{40}' | head -n 1) && """
-	r"""if [ -z \"\$$NOW\" ]; then echo \"COULD NOT CHECK THE DEPLOYED COMMIT: bench-run state did not say """
-	r"""which commit prod now runs, so it is not known whether that is $$PIN, the commit that was approved. """
+	r"""if [ -z \"\$NOW\" ]; then echo \"COULD NOT CHECK THE DEPLOYED COMMIT: bench-run state did not say """
+	r"""which commit prod now runs, so it is not known whether that is $PIN, the commit that was approved. """
 	r"""Check prod against TEST now (infra/WORKFLOW.md, Approving a prod deploy).\" >&2 && exit 4; fi && """
-	r"""if [ \"\$$NOW\" != '$$PIN' ]; then echo \"DEPLOYED THE WRONG COMMIT: prod now runs '\$$NOW', not """
-	r"""$$PIN, the commit that was approved. A commit merged while this build waited for the bench's lock, """
+	r"""if [ \"\$NOW\" != '$PIN' ]; then echo \"DEPLOYED THE WRONG COMMIT: prod now runs '\$NOW', not """
+	r"""$PIN, the commit that was approved. A commit merged while this build waited for the bench's lock, """
 	r"""or the code did not move. Check prod against TEST now """
 	r"""(infra/WORKFLOW.md, Approving a prod deploy).\" >&2 && exit 4; fi && """
-	r"""echo 'prod now runs $$PIN, the commit that was approved' >&2; else """
+	r"""echo 'prod now runs $PIN, the commit that was approved' >&2; else """
 	r"""echo 'WARNING: there is no bench-run on this VM, so the commit prod now runs was not checked """
-	r"""against $$PIN' >&2; fi; fi && """
+	r"""against $PIN' >&2; fi; fi && """
 )
 #: What the third check says when prod ended up on another commit, and when it cannot tell.
 WRONG_COMMIT = "DEPLOYED THE WRONG COMMIT: prod now runs"
@@ -258,9 +273,9 @@ def _remote_commands(block, branch="fallback"):
 
 def _remote_string(testcase, block, **env):
 	"""What the VM's shell receives: the --command="..." word as the build step's `sh` expands
-	it, with bash -n run over the result."""
+	it, with bash -n run over the result. `block` is the shell's own text: the deploy script, or
+	_cloud_build() of a Cloud Build file's block."""
 	_tool_or_skip(testcase, sys.platform != "win32" and shutil.which("sh") and shutil.which("bash"), "sh and bash")
-	block = _cloud_build(block)
 	start = block.index('--command="') + len("--command=")
 	word = block[start : block.index('"\n', start) + 1]
 	result = subprocess.run(
@@ -297,10 +312,86 @@ def _timeout_s(path):
 
 class DeployYamlTests(unittest.TestCase):
 	def setUp(self):
-		self.block = _script_block(DEPLOY_YAML)
+		self.block = _deploy_script()
 
 	def test_the_step_stops_on_the_first_failure(self):
-		self.assertEqual(self.block.splitlines()[0], "set -e")
+		self.assertTrue(self.block.startswith("#!/bin/sh\n"), self.block[:40])
+		commands = [line for line in _code(self.block).splitlines() if line.strip()]
+		self.assertEqual(commands[0], "set -e")
+
+	def test_the_step_runs_the_deploy_script_from_its_own_checkout(self):
+		"""v1.880.3: the step hands `sh` the script's path in /workspace, where Cloud Build checks out
+		the build's own commit, the one it read the deploy file from. Its arguments are that path
+		alone: no script is a Cloud Build argument any more, so none can reach the 10,000 limit."""
+		try:
+			import yaml
+		except ImportError:
+			yaml = None
+		_tool_or_skip(self, yaml, "PyYAML")
+		(step,) = yaml.safe_load(DEPLOY_YAML.read_text(encoding="utf-8"))["steps"]
+		self.assertEqual(step["name"], "google/cloud-sdk:latest")
+		self.assertEqual(step["entrypoint"], "sh")
+		self.assertEqual(step["args"], [DEPLOY_SCRIPT_IN_BUILD])
+		self.assertEqual(step["secretEnv"], ["DEPLOY_SSH_KEY"])
+		self.assertNotIn("dir", step)
+		self.assertEqual(DEPLOY_SCRIPT_IN_BUILD, "/workspace/" + DEPLOY_SCRIPT.relative_to(REPO_ROOT).as_posix())
+		self.assertTrue(DEPLOY_SCRIPT.is_file())
+		self.assertNotIn("- |", [line.strip() for line in DEPLOY_YAML.read_text(encoding="utf-8").splitlines()])
+
+	def test_every_cloud_build_value_the_script_reads_arrives_through_env(self):
+		"""Cloud Build substitutes nothing in a file, so each substitution the script reads must be
+		passed in through the step's `env:`, by its own name. One left out would be blank, silently:
+		a blank _TARGET deploys prod unpinned, a blank _ALLOW_SKIP aborts TEST when its VM is off.
+		So `env:` is exactly the names the script reads that Cloud Build defines (a built-in or a
+		`_` key), each as NAME=$NAME, and the script assigns none of them; DEPLOY_SSH_KEY comes from
+		`secretEnv:`. The names read on the VM (`\\$NAME` in the remote command) are not the build's."""
+		try:
+			import yaml
+		except ImportError:
+			yaml = None
+		_tool_or_skip(self, yaml, "PyYAML")
+		code = _code(self.block)
+		read = set(re.findall(r"(?<!\\)\$\{?#?([A-Za-z_][A-Za-z0-9_]*)", code))
+		from_cloud_build = {
+			name for name in read if name in CLOUD_BUILD_BUILT_INS or USER_SUBSTITUTION_RE.fullmatch(name)
+		}
+		self.assertEqual(
+			from_cloud_build,
+			{"COMMIT_SHA", "TRIGGER_NAME", "LOCATION", "_TARGET", "_VM_NAME", "_VM_ZONE", "_ALLOW_SKIP"},
+		)
+		(step,) = yaml.safe_load(DEPLOY_YAML.read_text(encoding="utf-8"))["steps"]
+		self.assertEqual(sorted(step["env"]), sorted(f"{name}=${name}" for name in from_cloud_build))
+		self.assertEqual(len(step["env"]), len(set(step["env"])))
+		for name in from_cloud_build | {"DEPLOY_SSH_KEY"}:
+			self.assertIsNone(re.search(rf"(^|[\s;&|]){name}=", code, re.M), name)
+		self.assertIn("DEPLOY_SSH_KEY", read)
+		self.assertEqual(step["secretEnv"], ["DEPLOY_SSH_KEY"])
+
+	def test_the_script_holds_no_cloud_build_escape(self):
+		"""`$$` was Cloud Build's escape for a `$` while the script was the step's argument. In a file
+		Cloud Build never reads, `$$` is the shell's own process id: a leftover would be a bug."""
+		self.assertNotIn("$$", self.block)
+
+	def test_the_sections_the_tests_run_are_marked_once_each_in_order(self):
+		markers = ["# prod pin: begin", "# prod pin: end", "# vm probe: begin", "# vm probe: end"]
+		lines = self.block.splitlines()
+		for marker in markers:
+			self.assertEqual(lines.count(marker), 1, marker)
+		self.assertEqual(sorted(markers, key=lines.index), markers)
+
+	def test_the_script_parses_in_sh_and_bash(self):
+		for shell in ("sh", "bash"):
+			_tool_or_skip(self, sys.platform != "win32" and shutil.which(shell), shell)
+			result = subprocess.run([shell, "-n", str(DEPLOY_SCRIPT)], capture_output=True, text=True)
+			self.assertEqual(result.returncode, 0, shell + result.stderr)
+
+	def test_shellcheck(self):
+		"""v1.880.3: a file of its own, so shellcheck can read it (it could not read a YAML block).
+		Its one directive is a deliberate `A && B || C`, which says why on the line above it."""
+		_tool_or_skip(self, shutil.which("shellcheck"), "shellcheck")
+		result = subprocess.run(["shellcheck", str(DEPLOY_SCRIPT)], capture_output=True, text=True)
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual(self.block.count("# shellcheck disable="), 1)
 
 	def test_the_backup_comes_before_the_reset_and_migrate_in_one_and_chain(self):
 		"""Fetch, Redis check, backup, reset: a failed check or backup leaves the app's code
@@ -309,10 +400,10 @@ class DeployYamlTests(unittest.TestCase):
 		self.assertEqual(
 			_remote_commands(self.block),
 			[
-				r"exec 9>>\$$HOME/.frappe-bench-deploy.lock",
+				r"exec 9>>\$HOME/.frappe-bench-deploy.lock",
 				"flock --verbose -w 900 9",
 				"sudo -u frappe bash -c 'cd /home/frappe/frappe-bench",
-				r"export PATH=\$$PATH:/home/frappe/.local/bin",
+				r"export PATH=\$PATH:/home/frappe/.local/bin",
 				"exec 9>>.deploy.lock",
 				"flock --verbose -w 900 9",
 				"git -C apps/erpnext_enhancements fetch upstream main 9>&-",
@@ -422,10 +513,10 @@ class DeployYamlTests(unittest.TestCase):
 		whose own check needs it ($VM_CHECK, which the probe sets). It is never a word of the ssh
 		command line, which the build log and the VM's process list can show."""
 		self.assertIn(
-			"""{ if [ -n "$$VM_CHECK" ]; then printf '%s\\n' "$$GH_TOKEN"; fi; } | gcloud compute ssh deploy@"$$VM" \\\n""",
+			"""{ if [ -n "$VM_CHECK" ]; then printf '%s\\n' "$GH_TOKEN"; fi; } | gcloud compute ssh deploy@"$VM" \\\n""",
 			self.block,
 		)
-		self.assertEqual(self.block.count("printf '%s\\n' \"$$GH_TOKEN\""), 1)
+		self.assertEqual(self.block.count("printf '%s\\n' \"$GH_TOKEN\""), 1)
 		command = _remote_command(self.block)
 		for name in ("GH_TOKEN", "GH_AUTH", "DEPLOY_SSH_KEY"):
 			self.assertNotIn(name, command, name)
@@ -443,7 +534,7 @@ class DeployYamlTests(unittest.TestCase):
 		self.assertEqual(
 			_remote_commands(self.block, "bench_run"),
 			[
-				r"exec 9>>\$$HOME/.frappe-bench-deploy.lock",
+				r"exec 9>>\$HOME/.frappe-bench-deploy.lock",
 				"flock --verbose -w 900 9",
 				BENCH_RUN_DEPLOY,
 				"sudo systemctl restart frappe-bench",
@@ -511,7 +602,7 @@ class DeployYamlTests(unittest.TestCase):
 		leaves running can keep the lock. Both waits are the script's."""
 		commands = _remote_commands(self.block)
 		wait = f"flock --verbose -w {_script_lock_wait_default()} 9"
-		self.assertEqual(commands[:2], [r"exec 9>>\$$HOME/.frappe-bench-deploy.lock", wait])
+		self.assertEqual(commands[:2], [r"exec 9>>\$HOME/.frappe-bench-deploy.lock", wait])
 		self.assertEqual(commands[-2:], ["sudo systemctl restart frappe-bench", "exec 9>&-"])
 		opened = commands.index(f"exec 9>>{RUN_LOCK_NAME}")
 		self.assertEqual(commands[opened + 1], wait)
@@ -631,15 +722,19 @@ class ProdPinTests(unittest.TestCase):
 	own commit is the tip of main, and refuses before anything touches the VM otherwise. The check
 	runs here with `sh`, Cloud Build's substitutions given as variables and stand-ins for git, gcloud
 	and curl on PATH. Since v1.880.0 it reads main with a read token from the Cloud Build GitHub
-	connection, so it works once the repository is private."""
+	connection, so it works once the repository is private. Since v1.880.3 the build passes those
+	substitutions to the script as variables too (its `env:`), so this runs it as the build does."""
 
 	def setUp(self):
-		self.block = _script_block(DEPLOY_YAML)
+		self.block = _deploy_script()
 
 	def test_the_pin_comes_before_anything_else(self):
 		end = self.block.index("# prod pin: end")
-		self.assertEqual(self.block.splitlines()[1], "# prod pin: begin")
-		self.assertLess(end, self.block.index("DEPLOY_SSH_KEY"))
+		lines = self.block.splitlines()
+		start = lines.index("set -e")
+		self.assertEqual(lines[start + 1], "# prod pin: begin")
+		self.assertEqual([line for line in lines[:start] if line.strip() and not line.startswith("#")], [])
+		self.assertLess(end, self.block.index('"$DEPLOY_SSH_KEY"'))
 		self.assertLess(end, self.block.index("gcloud compute"))
 
 	def test_it_reads_main_from_the_apps_own_repository(self):
@@ -650,7 +745,7 @@ class ProdPinTests(unittest.TestCase):
 	def run_pin(self, target, commit, tip, **stub_env):
 		"""(result, git's calls, every other program's calls) for one run of the pin."""
 		_tool_or_skip(self, sys.platform != "win32" and shutil.which("sh"), "a POSIX sh")
-		block = _cloud_build(self.block)
+		block = self.block
 		check = block[block.index("# prod pin: begin") : block.index("# prod pin: end")]
 		with tempfile.TemporaryDirectory() as tmp:
 			bin_dir = _stub_bin(
@@ -823,7 +918,7 @@ class VmPinTests(unittest.TestCase):
 	argument-logging wrappers on PATH."""
 
 	def setUp(self):
-		self.block = _script_block(DEPLOY_YAML)
+		self.block = _deploy_script()
 
 	def run_check(self, shell, pin, stdin, tip, auth=None, vm_check=None):
 		"""`vm_check` is what the build's probe set: the pin (a VM on bench-run 1 or none, the default)
@@ -911,7 +1006,7 @@ class VmPinTests(unittest.TestCase):
 			self.assertEqual(called, [], shell)
 
 
-#: The probe's question to the VM, as the deploy file writes it: which bench-run it has, in words
+#: The probe's question to the VM, as the deploy script writes it: which bench-run it has, in words
 #: the build reads back. Nothing in it is the build's, so it is single-quoted and sends nothing.
 PROBE_COMMAND = (
 	f"if [ ! -x {BENCH_RUN} ]; then echo bench-run=none; elif grep -Eqx "
@@ -940,17 +1035,17 @@ class VmProbeTests(unittest.TestCase):
 	itself, after its fetch, and gets none. Run here with `sh`, a stand-in gcloud on PATH."""
 
 	def setUp(self):
-		self.block = _script_block(DEPLOY_YAML)
+		self.block = _deploy_script()
 
 	def probe_block(self):
-		block = _cloud_build(self.block)
+		block = self.block
 		return block[block.index("# vm probe: begin") : block.index("# vm probe: end")]
 
 	def test_it_runs_after_the_vm_is_found_running_and_before_the_deploy(self):
 		self.assertLess(
-			self.block.index('if [ "$$STATUS" != "RUNNING" ]'), self.block.index("# vm probe: begin")
+			self.block.index('if [ "$STATUS" != "RUNNING" ]'), self.block.index("# vm probe: begin")
 		)
-		self.assertLess(self.block.index("# vm probe: end"), self.block.index('echo "🚀 Deploying to $$VM"'))
+		self.assertLess(self.block.index("# vm probe: end"), self.block.index('echo "🚀 Deploying to $VM"'))
 		probe = self.probe_block()
 		self.assertIn(f"--command='{PROBE_COMMAND}' \\\n", probe)
 		self.assertIn('< /dev/null) || BENCH_RUN_AT=""', probe)
@@ -1079,18 +1174,19 @@ class UpstreamYamlTests(unittest.TestCase):
 				"sudo -u frappe bash -c 'cd /home/frappe/frappe-bench",
 			],
 		)
-		# The same file a deploy's remote shell holds.
-		self.assertEqual(commands[:2], _remote_commands(_script_block(DEPLOY_YAML))[:2])
+		# The same file a deploy's remote shell holds (the deploy script's own text has no `$$`).
+		self.assertEqual([_cloud_build(c) for c in commands[:2]], _remote_commands(_deploy_script())[:2])
 		self.assertNotIn(RUN_LOCK_NAME, self.block)
 		self.assertIn("acquire_run_lock", _code(SCRIPT.read_text(encoding="utf-8")))
 
 	def test_a_downgrade_cannot_be_allowed_from_the_trigger(self):
 		self.assertNotIn("ALLOW_DOWNGRADE", _code(self.text))
 		self.assertNotIn("ALLOW_DOWNGRADE", _code(DEPLOY_YAML.read_text(encoding="utf-8")))
+		self.assertNotIn("ALLOW_DOWNGRADE", _code(_deploy_script()))
 
 	def test_the_vm_receives_a_valid_command_with_both_tags(self):
 		remote = _remote_string(
-			self, self.block, FRAPPE_TAG=EXAMPLE_FRAPPE_TAG, ERPNEXT_TAG=EXAMPLE_ERPNEXT_TAG
+			self, _cloud_build(self.block), FRAPPE_TAG=EXAMPLE_FRAPPE_TAG, ERPNEXT_TAG=EXAMPLE_ERPNEXT_TAG
 		)
 		self.assertTrue(
 			remote.endswith(
@@ -1175,11 +1271,13 @@ class UpstreamYamlTests(unittest.TestCase):
 		except ImportError:
 			yaml = None
 		_tool_or_skip(self, yaml, "PyYAML")
-		for path in (DEPLOY_YAML, UPSTREAM_YAML):
-			doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-			(step,) = doc["steps"]
-			self.assertEqual(step["entrypoint"], "sh")
-			self.assertEqual(step["args"][1], _script_block(path))
+		(step,) = yaml.safe_load(UPSTREAM_YAML.read_text(encoding="utf-8"))["steps"]
+		self.assertEqual(step["entrypoint"], "sh")
+		self.assertEqual(step["args"][1], _script_block(UPSTREAM_YAML))
+		# The deploy file's script is a file of its own (v1.880.3): the step's one argument is its path.
+		(step,) = yaml.safe_load(DEPLOY_YAML.read_text(encoding="utf-8"))["steps"]
+		self.assertEqual(step["entrypoint"], "sh")
+		self.assertEqual(step["args"], [DEPLOY_SCRIPT_IN_BUILD])
 		doc = yaml.safe_load(self.text)
 		self.assertEqual(doc["steps"][0]["env"], ["FRAPPE_TAG=$_FRAPPE_TAG", "ERPNEXT_TAG=$_ERPNEXT_TAG"])
 		self.assertEqual(doc["substitutions"], {"_ALLOW_SKIP": "false", "_FRAPPE_TAG": "", "_ERPNEXT_TAG": ""})
@@ -1351,7 +1449,9 @@ class CloudBuildArgLengthTests(unittest.TestCase):
 	with an argument over 10,000 characters. The deploy script grew from 5,337 characters
 	(v1.879.0) to 10,130 (v1.880.0); the refused `$PIN` hid it until v1.880.1 merged, and then both
 	app-deploy-test and app-deploy-prod were refused again. Its notes moved to the top of the file
-	(where nothing counts against the limit) and each argument is held to 9,500 here."""
+	(where nothing counts against the limit) and each argument is held to 9,500 here. v1.880.3 then
+	moved the script itself into a file of its own (DEPLOY_SCRIPT), so it no longer counts at all;
+	the budget still holds every other step's argument."""
 
 	def setUp(self):
 		try:
@@ -1372,15 +1472,18 @@ class CloudBuildArgLengthTests(unittest.TestCase):
 					"into top-level comments, or the script into a file of its own.",
 				)
 
-	def test_the_deploy_script_keeps_no_notes_but_its_markers(self):
-		notes = [
-			line.strip() for line in _script_block(DEPLOY_YAML).splitlines() if line.lstrip().startswith("#")
-		]
+	def test_the_deploy_script_is_a_file_not_an_argument(self):
+		"""The deploy script, notes and all, can now grow past 10,000 bytes: the step's one argument
+		is its path. If the script ever went back inline, the budget above would catch it; this says
+		why it left."""
+		import yaml
+
+		(step,) = yaml.safe_load(DEPLOY_YAML.read_text(encoding="utf-8"))["steps"]
 		self.assertEqual(
-			notes,
-			["# prod pin: begin", "# prod pin: end", "# vm probe: begin", "# vm probe: end"],
-			"a note inside the deploy script counts against Cloud Build's 10,000-character limit on "
-			"the step's argument: put it in the file's top-level comments, above `steps:`",
+			step["args"],
+			[DEPLOY_SCRIPT_IN_BUILD],
+			"the deploy script runs from its file (v1.880.3); an inline script is one argument, and "
+			"Cloud Build refuses one longer than 10,000 characters",
 		)
 
 	def test_an_argument_over_the_budget_is_caught(self):
@@ -1483,8 +1586,10 @@ class TerraformTests(unittest.TestCase):
 		for name, block in triggers.items():
 			if name != "app-deploy-prod":
 				self.assertNotIn("_TARGET", block, name)
-		deploy = _script_block(DEPLOY_YAML)
+		deploy = _deploy_script()
 		self.assertIn('if [ "$_TARGET" = "prod" ]; then', deploy)
+		# The trigger's _TARGET reaches the script only through the step's env (v1.880.3).
+		self.assertIn("      - '_TARGET=$_TARGET'\n", DEPLOY_YAML.read_text(encoding="utf-8"))
 		self.assertIn('PIN="$COMMIT_SHA"', deploy)
 		self.assertIn(PIN_REFUSAL, deploy)
 
@@ -1873,7 +1978,7 @@ class ScriptStaticTests(unittest.TestCase):
 		code = _code(SCRIPT.read_text(encoding="utf-8"))
 		self.assertIn(f"readonly RUN_LOCK_NAME={RUN_LOCK_NAME}", code)
 		self.assertIn("local wait_s lock=$BENCH_DIR/$RUN_LOCK_NAME", code)
-		commands = _remote_commands(_script_block(DEPLOY_YAML))
+		commands = _remote_commands(_deploy_script())
 		opened = commands.index(f"exec 9>>{RUN_LOCK_NAME}")
 		self.assertEqual(commands[opened - 2], "sudo -u frappe bash -c 'cd /home/frappe/frappe-bench")
 
@@ -3065,14 +3170,14 @@ class DeployChainRunTests(_ScratchBench):
 		# What a TEST build sends (no pin), and what a prod build for PIN_SHA sends: with the VM's own
 		# check (a VM the probe found on bench-run 1 or none, which is also sent the read token), or
 		# without it (bench-run 2, sent nothing).
-		self.remote = self.localized(_remote_string(self, _script_block(DEPLOY_YAML)))
+		self.remote = self.localized(_remote_string(self, _deploy_script()))
 		self.checked_remote = self.localized(
 			_remote_string(
-				self, _script_block(DEPLOY_YAML), PIN=PIN_SHA, VM_CHECK=PIN_SHA, APP_REPO=APP_REPO_URL
+				self, _deploy_script(), PIN=PIN_SHA, VM_CHECK=PIN_SHA, APP_REPO=APP_REPO_URL
 			)
 		)
 		self.pinned_remote = self.localized(
-			_remote_string(self, _script_block(DEPLOY_YAML), PIN=PIN_SHA, APP_REPO=APP_REPO_URL)
+			_remote_string(self, _deploy_script(), PIN=PIN_SHA, APP_REPO=APP_REPO_URL)
 		)
 
 	def localized(self, remote):
