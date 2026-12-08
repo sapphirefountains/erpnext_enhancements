@@ -15,8 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whom, and which one the customer answered.** At the 2026-12-08 review the business owner said the
   company had "fumbled badly, multiple times" over which of several quotes went out, to whom, and which
   one the customer said yes to. Read-only; nothing it shows can be changed from it.
-  - **Where.** A *Quotations* section at the top of the **Budget tab** of the **Opportunity** and the
-    **Project** (collapsed while there are none, opened when there are), and **View > Quotations** on
+  - **Where.** A *Quotations* section on the **Budget tab** of the **Opportunity** (at the top) and the
+    **Project** (after the budget sections, before Customer Payment: the tab's approved order, which
+    starts with the procurement tracker, is otherwise unchanged and its layout test now lists the new
+    section) (collapsed while there are none, opened when there are), and **View > Quotations** on
     the **Estimate**, which opens the deal's overview in a dialog. No report: the sections already
     answer "this deal", and a cross-deal list would need a customer-acceptance record that does not
     exist yet.

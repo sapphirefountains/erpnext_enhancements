@@ -465,8 +465,9 @@ POST, plus Journal Entry create) drafts two Journal Entries.
 
 Every quotation of a deal or a project, read-only, on one screen: which went out, to whom, and which
 one the customer answered. The business owner asked for it at the 2026-12-08 review ("fumbled badly,
-multiple times" over which of several quotes went out and which was accepted). It sits at the top of the
-**Budget tab** of the **Opportunity** and the **Project** (collapsed while empty) and behind **View >
+multiple times" over which of several quotes went out and which was accepted). It sits on the **Budget
+tab**, at the top on the **Opportunity** and before Customer Payment on the **Project** (whose approved
+section order starts with the procurement tracker; `test_project_budget_tab_layout` pins it), collapsed while empty, and behind **View >
 Quotations** on the **Estimate**.
 
 | File | Purpose | Wiring |
@@ -475,7 +476,7 @@ Quotations** on the **Estimate**.
 | `quotes_overview.py` | What the viewer may read: `for_opportunity`, `for_project`, `for_estimate` (all GET), and `fetch_responses`, the hook for a future response record | the three form scripts |
 | `../public/js/estimating/quotes_overview_view.js` | The drawing (pure; node-tested) | `quotes_overview.bundle.js` |
 | `../public/js/quotes_overview.bundle.js` + `.css` | The Desk half: fetch, mount into an HTML field, the dialog; level-checked | `opportunity_quotes.js`, `project_quotes.js`, `estimate_quotes.js` (`doctype_js`) |
-| fixtures | Custom Fields `custom_quotes_section` and `custom_quotes_html` on Opportunity and Project, placed after `custom_budget` by the `field_order` Property Setter | `bench migrate` |
+| fixtures | Custom Fields `custom_quotes_section` and `custom_quotes_html` on Opportunity and Project, placed by the `field_order` Property Setter (after `custom_budget` on the Opportunity; before `custom_customer_payment_section` on the Project) | `bench migrate` |
 
 - **A quotation belongs to a deal** through `custom_source_opportunity`, ERPNext's `opportunity`, an
   estimate's `quotation`, or a `custom_estimate` naming one of the deal's estimates. A project adds its
