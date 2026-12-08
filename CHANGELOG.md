@@ -7,6 +7,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.886.0] - 2026-12-08
+
+### Fixed
+
+- **Putting a wrong street right on an Address now moves the Projects sited at it.** Two gaps
+  the independent review of v1.883.0 found, both in `workforce/sites.py`. The Project save hook
+  keys a linked site on the Address's *name*, no Address hook queued a geocode, and the daily
+  backfill took only Projects with no point at all. So a Project kept the point of the Address's
+  old text. That point is the site the Time Kiosk judges a clock-in against: on production on
+  2026-12-08, 30 of the 35 Projects with a Primary Address had one with no pin of its own, and the
+  geofence is 250 m. Fixing the street on the Address left clock-ins at the real site flagged
+  off-site.
+  - A new Address `on_update` (`on_address_update`) queues `geocode_project(force=True)`, after
+    commit, for each active Project that links the Address by either link (Primary Address or
+    Customer / Lead Address). It skips a Project whose typed address decides its site and a
+    `Manual` point. It acts only when the text the geocoder would send changed: the full line, else
+    the lines joined, compared through the same formatting the geocode uses. At most 50 per save.
+    Each job works the Project's site text out itself and calls Google only if that text differs
+    from the one its point came from, so a Project whose site is its other link costs a job and
+    no call.
+  - The daily backfill gains a second pass, after the Projects with no point: every active
+    `Geocoded` point whose site text no longer matches `custom_site_geocoded_from` is re-geocoded
+    with `force`. This re-drives the Address hook when a deploy's queue flush destroys its jobs,
+    and catches what its per-save bound left. A `Manual` point is never in it. On production on
+    2026-12-08, all 10 active Geocoded Projects matched their text, so the first run after the
+    deploy queues none from this pass.
+- **An address Google cannot place is sent to Google once, not on every save.** A Project with
+  no point queued a geocode on every save, and each one cost a Google call and an Error Log for
+  the same `ZERO_RESULTS`. Now a `ZERO_RESULTS`, or a result with no usable point, is recorded:
+  the text goes into `custom_site_geocoded_from` with a blank source. Nothing sends that text
+  again (save hook, Address hook or backfill) until the Project's site text changes. The Error Log
+  says so once, and that such a site needs a `Manual` point.
+  - **The point goes too, on a forced re-geocode that fails this way.** Only a Geocoded point gets
+    that far, and it answers one question: where is the text it was geocoded from. Once the site's
+    text is something else, keeping it would go on flagging clock-ins at the real site off-site
+    against a place that is no longer the site. With no point the kiosk judges nothing. This is a
+    choice the review did not ask for, made so the record is honest; if the old point should stay,
+    `_record_failure` is the one place to change.
+  - A refused key, a quota or a timeout is not recorded: it is retried, so a key fixed in the
+    console still takes effect at the next run with no deploy.
+  - A point cleared by hand under a `Geocoded` source is not taken for a recorded failure: that
+    is somebody asking for a fresh geocode, and it gets one.
+- **A forced geocode of an address longer than 140 characters no longer calls Google every
+  time.** `custom_site_geocoded_from` is a Data field, so the stored copy of such an address is cut
+  at 140 characters and never equalled the full text; the "this point already answers this text"
+  check missed it. Every comparison now cuts the text the same way (`_geocoded_from`).
+
+### Changed
+
+- The help text of the Project's **Geocoded From** field (`fixtures/custom_field.json`) now says
+  what a value with no coordinates means. No other fixture change, and no patch: the new pass
+  works on the rows as they are.
+
+### Tests
+
+- `tests/test_project_site_geocode.py` (its existing CI step), 27 new cases:
+  - **The Address hook.** Which Projects it queues and with what. It ignores a save that leaves
+    the text alone, a new Address and a change the full line does not show. It reads the lines
+    when the custom field is missing (ERPNext's test bootstrap), holds its bound, survives a site
+    without either link column, stays quiet in migrate, install and a patch, and is registered on
+    Address `on_update` in `hooks.py`.
+  - **The geocode.** Re-geocoding from the new text, no call for the same text (also past 140
+    characters), a Manual point left alone, `ZERO_RESULTS` and "no point" recorded and asked once,
+    asked again once the text changes, a refused key retried and the point kept, the old point
+    dropped on a recorded failure, and a point cleared by hand geocoded again.
+  - **The backfill.** Missing points first, then moved ones with `force`. The limit covers both
+    passes, and a site without the source columns still backfills.
+  - Against v1.883.0's `sites.py` and `hooks.py`, 19 of them fail. The other 8 pin behavior that
+    was already right and must stay so.
+- The fake site's `set_value` now writes through to its records, so a second geocode sees what
+  the first one recorded.
+
 ## [1.883.1] - 2026-12-08
 
 ### Changed

@@ -37549,7 +37549,7 @@
   "columns": 0,
   "default": null,
   "depends_on": null,
-  "description": "The address text the coordinates were geocoded from.",
+  "description": "The address text the coordinates were geocoded from. With no coordinates, the text Google found no place for: it is not sent to Google again until the site's address changes, so set a Manual point.",
   "docstatus": 0,
   "doctype": "Custom Field",
   "dt": "Project",
