@@ -38,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The two calendar-sync readers that call `project_address_text` (`calendar_sync/sources.py`
     `_project_row` and `cutover.profile_candidates`) build their rows with `primary_address`.
     Otherwise the reader would read blank for these Projects.
+  - **The planners' route view names the place too.** `routing._project_addresses`, the address
+    line under a stop located from its project, read only `custom_project_address`. These
+    Projects would have a pin with no address beside it. It now reads the same three fields in the
+    same order, imported from `sites.PROJECT_ADDRESS_FIELDS` so the line names the place the point
+    was geocoded from. A linked Address uses the route view's own one-line format (`_addresses`).
+    It still makes two queries however many projects the planner loads.
 - **No backfill patch.** The daily backfill job is already the re-drivable driver. With the
   filter fixed, its first run after the deploy queues the active Projects that have only a Primary
   Address: 15 on 2026-12-08, one Google Geocoding call each, well inside its 200-a-run bound.
@@ -76,12 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the certificate's two lines. The behavior cases fail against v1.880.2.
 - `tests/test_warranty_certificate.py`: its fake site now answers `get_meta` for Address and
   Contact, which the prefill asks before it reads them.
-
-### Not done here
-
-- `project_enhancements/routing._project_addresses`, the address text the route view shows beside
-  a stop located from its project, still reads only `custom_project_address`. Those Projects will
-  now have a point, but the route view shows no address line for them.
+- `tests/test_planner_routing.py`, three new cases: the route view's line for a Project made from
+  an Opportunity, the typed / Primary / Customer-or-Lead order (an empty Address gives way), and
+  two queries in all. All three fail against v1.880.2's `routing.py`.
 
 ## [1.880.2] - 2026-12-07
 

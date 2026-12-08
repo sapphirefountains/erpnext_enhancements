@@ -1212,6 +1212,8 @@ jobs:
       # tech over on a day that fits. Also pins that one planner load makes ONE Routes matrix
       # call (not one per person-day: each costs money), that a refused Google key falls back to
       # an estimate and says so, and that the server key never appears in a logged message.
+      # The address line under a stop located from its project reads the typed address, then the
+      # Primary Address, then the Customer / Lead Address, in two queries (v1.883.0).
       # Bench-free, own frappe + requests stub, own step.
       - name: Project planner routing (stop order, drive padding, suggestions, key handling)
         run: python -m unittest erpnext_enhancements.tests.test_planner_routing -v

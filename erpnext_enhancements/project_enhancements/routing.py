@@ -950,7 +950,7 @@ def locate(bookings, detail=False):
 
 	Bulk queries only: Tasks, Rental Bookings, Addresses, then ``site_coordinates_bulk``. With
 	``detail``, ``{ref: {"point", "address"}}`` where ``address`` is readable text for the route
-	view (the Address the point came from, else the project's own address).
+	view (the Address the point came from, else the project's site address: :func:`_project_addresses`).
 	"""
 	from erpnext_enhancements.workforce.sites import site_coordinates_bulk
 
@@ -1019,18 +1019,34 @@ def locate(bookings, detail=False):
 
 
 def _project_addresses(projects):
-	"""``{project: address text}`` from the Project's own ``custom_project_address``."""
-	if not _columns("Project", ("custom_project_address",)):
+	"""``{project: address text}``: the Project's typed ``custom_project_address``, else its
+	**Primary Address**, else its Customer / Lead Address, a linked Address as one line
+	(:func:`_addresses`). The order is ``workforce/sites.PROJECT_ADDRESS_FIELDS``, the one the
+	project's point was geocoded from, so the line under a stop names the place the pin is.
+	An Address with nothing written on it gives way to the next link. Two queries however many
+	projects. Until v1.883.0 this read only the typed field, which no Project made from an
+	Opportunity holds, so the route view showed no address under any of them."""
+	from erpnext_enhancements.workforce.sites import PROJECT_ADDRESS_FIELDS, PROJECT_ADDRESS_LINKS
+
+	columns = _columns("Project", PROJECT_ADDRESS_FIELDS)
+	if not columns:
 		return {}
-	return {
-		row.get("name"): (row.get("custom_project_address") or "").strip() or None
-		for row in frappe.get_all(
-			"Project",
-			filters={"name": ["in", sorted(projects)]},
-			fields=["name", "custom_project_address"],
-			limit_page_length=0,
-		)
-	}
+	rows = frappe.get_all(
+		"Project",
+		filters={"name": ["in", sorted(projects)]},
+		fields=["name", *columns],
+		limit_page_length=0,
+	)
+	linked = _addresses([row.get(field) for row in rows for field in PROJECT_ADDRESS_LINKS], with_text=True)
+	out = {}
+	for row in rows:
+		text = (row.get("custom_project_address") or "").strip()
+		for field in PROJECT_ADDRESS_LINKS:
+			if text:
+				break
+			text = ((linked.get(row.get(field)) or {}).get("address") or "").strip()
+		out[row.get("name")] = text or None
+	return out
 
 
 def start_point(google=True):

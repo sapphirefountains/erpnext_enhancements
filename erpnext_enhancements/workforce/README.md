@@ -192,7 +192,8 @@ the typed `custom_project_address`, then ERPNext's **Primary Address** link (`pr
 then the older Customer / Lead Address link; a linked Address as its `custom_full_address`, else
 its lines joined. The save hook's change key, the geocode's own read and the daily backfill's
 candidate filter all use the same three fields, and so do the calendar-sync readers that call
-`project_address_text`. Until v1.883.0 only the typed field and the older link were read, and a
+`project_address_text` and the planners' route view (`routing._project_addresses`, which imports
+the tuple). Until v1.883.0 only the typed field and the older link were read, and a
 Project made from an Opportunity holds neither (`crm_enhancements/project_copy.py` copies the
 deal's site into `primary_address`): on production on 2026-12-08, 0 of the 52 made since
 2026-06-01 had a site point. The first daily backfill after the deploy picks up the active ones

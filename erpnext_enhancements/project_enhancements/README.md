@@ -1378,8 +1378,10 @@ shop" is one setting), through each located task, rental crew task and maintenan
 
 - **Where a stop is**: the task's own address (`custom_locationaddress_of_task`), else its project's
   site (`workforce/sites.site_coordinates_bulk`: Maintenance Profile → linked Address → geocoded
-  Project); a rental crew task's booking venue; a visit's site. A stop with no coordinates is
-  listed (and counted as `unlocated`) but adds no driving. `backfill_coordinates` geocodes missing
+  Project); a rental crew task's booking venue; a visit's site. A stop located from its project
+  shows the project's site address beside it: the typed address, else the Primary Address, else
+  the Customer / Lead Address (`_project_addresses`, the geocoder's order since v1.883.0). A stop
+  with no coordinates is listed (and counted as `unlocated`) but adds no driving. `backfill_coordinates` geocodes missing
   task and venue addresses daily, because a deploy's Redis flush kills any queued geocode.
 - **Distances are shown in miles** (the operations manager, 2026-10-09, v1.589.0), measured in km underneath: routing, the
   drive-time cache and the straight-line estimate all keep km, and only what people read converts —
