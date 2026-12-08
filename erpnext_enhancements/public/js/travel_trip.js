@@ -27,6 +27,14 @@
  *  - "Copy trip": plan another trip like this one — opens Plan a Trip's copy
  *    screen for it (?copy=), which asks for the new start date and whether the
  *    same crew goes, and leaves confirmation numbers and costs behind.
+ *  - v1.882.0, a new trip filled in from its job: picking a Project or an
+ *    Opportunity as Travel For fills what is still blank (what it is for, the
+ *    days, who's going, notes for the crew) from
+ *    travel_management/trip_prefill.get_trip_prefill. A trip opened from the
+ *    Project's Connections "+" arrives with `project` set and Travel For blank;
+ *    it adopts the Project as Travel For, which the server's validate otherwise
+ *    blanks on save. The server's before_insert fills the same blanks (and adds
+ *    a job-site stop), so what this misses on a slow line is still filled.
  */
 
 const TRAVEL_FOR_DOCTYPES = ['Project', 'Opportunity', 'Lead', 'Customer'];
@@ -368,7 +376,78 @@ function show_trip_checklist(frm) {
 	);
 }
 
+const PREFILL_DOCTYPES = ['Project', 'Opportunity'];
+
+function html_is_blank(value) {
+	// DOMParser builds an inert document: nothing in it loads or runs.
+	const doc = new DOMParser().parseFromString(String(value || ''), 'text/html');
+	return !(doc.body.textContent || '').trim();
+}
+
+// A new trip tied to a Project or an Opportunity, filled from the job: blanks only, never a value
+// typed here. Asked once per job; an answer for a job no longer picked is dropped.
+function prefill_from_job(frm) {
+	const doctype = frm.doc.travel_for_doctype;
+	const name = frm.doc.travel_for_name;
+	if (!frm.is_new() || !PREFILL_DOCTYPES.includes(doctype) || !name) return;
+	const key = `${doctype}::${name}`;
+	if (frm.__job_prefill_key === key) return;
+	frm.__job_prefill_key = key;
+	frappe
+		.call({
+			method: 'erpnext_enhancements.travel_management.trip_prefill.get_trip_prefill',
+			type: 'GET',
+			args: { doctype, name },
+		})
+		.then((r) => {
+			const p = r && r.message;
+			if (!p || !frm.is_new() || frm.doc.travel_for_doctype !== doctype || frm.doc.travel_for_name !== name) {
+				return;
+			}
+			const values = {};
+			if (!frm.doc.purpose && p.purpose) values.purpose = p.purpose;
+			if (!frm.doc.company && p.company) values.company = p.company;
+			if (!frm.doc.start_date && !frm.doc.end_date && p.start_date) {
+				values.start_date = p.start_date;
+				values.end_date = p.end_date || p.start_date;
+			}
+			if (html_is_blank(frm.doc.trip_description) && p.trip_description) {
+				values.trip_description = p.trip_description;
+			}
+			const set = Object.keys(values).length ? frm.set_value(values) : Promise.resolve();
+			return Promise.resolve(set).then(() => {
+				const crew = p.travelers || [];
+				if (!crew.length || (frm.doc.travelers || []).some((t) => t.employee)) return;
+				frm.clear_table('travelers');
+				crew.forEach((t) => {
+					const row = frm.add_child('travelers');
+					row.employee = t.employee;
+					row.employee_name = t.employee_name || t.employee;
+					row.is_trip_lead = t.is_trip_lead ? 1 : 0;
+				});
+				frm.refresh_field('travelers');
+			});
+		});
+}
+
+function adopt_project_link(frm) {
+	// The Project's Connections "+" sets `project` only. validate keeps `project` only when
+	// Travel For is that Project, so without this the link is lost on save.
+	if (!frm.is_new() || !frm.doc.project || frm.doc.travel_for_name) return;
+	frm.set_value({ travel_for_doctype: 'Project', travel_for_name: frm.doc.project });
+}
+
+function start_new_trip(frm) {
+	adopt_project_link(frm);
+	// A trip opened with Travel For already set (route options) has no change event.
+	prefill_from_job(frm);
+}
+
 frappe.ui.form.on('Travel Trip', {
+	travel_for_name(frm) {
+		prefill_from_job(frm);
+	},
+
 	onload(frm) {
 		if (frm.is_new()) {
 			frm.set_intro(
@@ -398,6 +477,7 @@ frappe.ui.form.on('Travel Trip', {
 
 	refresh(frm) {
 		show_trip_checklist(frm);
+		if (frm.is_new()) start_new_trip(frm);
 		if (frm.is_new()) return;
 
 		frm.add_custom_button(__('Plan step by step'), () =>

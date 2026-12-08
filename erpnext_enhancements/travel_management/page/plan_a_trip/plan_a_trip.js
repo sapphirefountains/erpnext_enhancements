@@ -3244,6 +3244,7 @@ class TripPlanner {
 			if (!t.travel_for_doctype) return;
 			this.link($link_holder, t.travel_for_doctype, t.travel_for_name, (v) => {
 				t.travel_for_name = v;
+				this.prefill_from_job();
 			}, __("Search {0}", [__(t.travel_for_doctype)]));
 		};
 		$select.on("change", () => {
@@ -3377,6 +3378,47 @@ class TripPlanner {
 		};
 		$search.on("input", draw);
 		draw();
+	}
+
+	// v1.882.0: a new trip tied to a Project or an Opportunity fills what is still blank on this
+	// page (what it is for, the days, who's going, notes for the crew) from the job
+	// (travel_management/trip_prefill.py). Never over a value typed here, never on a saved trip or
+	// a copy, and an answer for a job no longer picked is dropped. The job-site stop is the
+	// server's: its before_insert adds it on the first save, to a trip with no stops.
+	prefill_from_job() {
+		const s = this.state;
+		const t = s && s.trip;
+		if (!t || s.name || this.unsaved_copy()) return;
+		const doctype = t.travel_for_doctype;
+		const name = t.travel_for_name;
+		if (!["Project", "Opportunity"].includes(doctype) || !name) return;
+		frappe
+			.call({
+				method: "erpnext_enhancements.travel_management.trip_prefill.get_trip_prefill",
+				type: "GET",
+				args: { doctype, name },
+			})
+			.then((r) => {
+				const p = r && r.message;
+				if (!p || this.state !== s || s.name || t.travel_for_doctype !== doctype || t.travel_for_name !== name) {
+					return;
+				}
+				if (!t.purpose && p.purpose) t.purpose = p.purpose;
+				if (!t.company && p.company) t.company = p.company;
+				if (!t.start_date && !t.end_date && p.start_date) {
+					this.move_trip_dates(p.start_date, p.end_date || p.start_date);
+				}
+				if (!this.crew().length) {
+					(p.travelers || []).forEach((row) =>
+						this.add_traveler({ name: row.employee, employee_name: row.employee_name })
+					);
+				}
+				if (!(s.description_text || "").trim() && p.trip_description) {
+					s.description_text = tp_html_to_text(p.trip_description);
+					s.description_changed = true;
+				}
+				this.render();
+			});
 	}
 
 	// The trip step's First day. On a copy of a past trip not saved yet, the whole copy moves with
