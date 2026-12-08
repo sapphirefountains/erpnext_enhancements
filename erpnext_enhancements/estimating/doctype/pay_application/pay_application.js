@@ -62,10 +62,40 @@ function draw_band(frm) {
 	});
 }
 
+// The three papers an application prints as, in the order a person reaches for them: the application itself
+// (the default format), the continuation sheet some general contractors want line by line, and the cover
+// letter that tells their accounting staff which job the bill is for. Names are the print formats'
+// (estimating/setup_pay_application_print_formats.py); one dropdown, so the toolbar keeps its two-button limit.
+const PRINT_FORMATS = [
+	[__("Application (G702)"), "Pay Application - G702"],
+	[__("Continuation Sheet (G703)"), "Pay Application - G703"],
+	[__("Cover Letter"), "Pay Application - Cover Letter"],
+];
+
+// Opens the print view in a new tab with the print dialog up, the way Print Label does on Serial No. The
+// formats draw their own letterhead, hence no_letterhead. Printing shows what is SAVED, so a draft with
+// percents typed and not saved is saved first (frm.save() resolves even when the server refused it at
+// v16.56, so the form's own state is the answer).
+async function print_application(frm, format) {
+	if (frm.is_dirty() || frm.is_new()) await frm.save();
+	if (frm.is_dirty() || frm.is_new()) return;
+	const url =
+		`/printview?doctype=${encodeURIComponent("Pay Application")}&name=${encodeURIComponent(frm.doc.name)}` +
+		`&format=${encodeURIComponent(format)}&no_letterhead=1&trigger_print=1`;
+	window.open(url, "_blank", "noopener");
+}
+
 frappe.ui.form.on("Pay Application", {
 	refresh(frm) {
 		draw_band(frm);
 		with_pay_editor(frm, (ed) => ed.mount(frm));
+		// can_print_doc, not can_print: a submittable draft may not print when Print Settings says so, which
+		// would open an error page (model.js can_print_doc).
+		if (!frm.is_new() && frappe.model.can_print_doc(frm)) {
+			PRINT_FORMATS.forEach(([label, format]) =>
+				frm.add_custom_button(label, () => print_application(frm, format), __("Print"))
+			);
+		}
 		if (frm.doc.schedule_of_values) {
 			frm.add_custom_button(
 				__("Schedule of Values"),

@@ -73,6 +73,9 @@
 		Communication: ["Reply"],
 		// The QR labels and the scan page are what a warehouse form is opened for.
 		Warehouse: ["Stock Scan"],
+		// Print is what a pay application is made for (the G702, the G703, the cover letter); View and
+		// Create (Sales Invoice) fold into Actions when the application is certified.
+		"Pay Application": ["Print"],
 		"Training Course": ["Publish", "Edit Visually"],
 	};
 
