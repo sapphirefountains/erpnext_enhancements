@@ -3,8 +3,9 @@
 #
 #   bash bench_update.sh backup
 #       A database-only backup of every site on the bench, taken with bench's own `backup`
-#       command into a directory used only for these backups. infra/cloudbuild-deploy.yaml
-#       runs it before `bench --site all migrate`; when it fails, the deploy stops there.
+#       command into a directory used only for these backups. The app deploy
+#       (infra/deploy/cloudbuild_deploy.sh, run by infra/cloudbuild-deploy.yaml) runs it before
+#       `bench --site all migrate`; when it fails, the deploy stops there.
 #
 #   bash bench_update.sh upstream <frappe-tag> <erpnext-tag>
 #       Moves frappe and erpnext to exactly those release tags (v16.MINOR.PATCH), never to a
@@ -23,7 +24,7 @@
 #       frappe; runbook infra/docs/deploy-sudo.md). bench-run takes the bench's lock, fetches main
 #       and checks this script alone out of the fetched commit first, then runs it with the lock
 #       still held on descriptor 8. Without that lock this refuses. A VM without bench-run runs
-#       the same steps as infra/cloudbuild-deploy.yaml's chain.
+#       the same steps as the deploy script's chain (infra/deploy/cloudbuild_deploy.sh).
 #       With a commit (40 lowercase hex digits; bench-run 2 passes the commit a prod build was
 #       approved for, once it has seen that main is that commit), the reset is to that commit
 #       itself, never to FETCH_HEAD, and the commit must already be in the checkout. Both are
@@ -33,7 +34,8 @@
 #       Checks that both Redis instances the bench is configured for answer, and changes
 #       nothing. A migrate started while one is down stops partway, with part of its work
 #       already in the database. `upstream` runs this check before its backup and again just
-#       before its migrate; infra/cloudbuild-deploy.yaml runs it before the deploy's backup.
+#       before its migrate; the app deploy (infra/deploy/cloudbuild_deploy.sh) runs it before
+#       the deploy's backup.
 #
 #   bash bench_update.sh clear-mark
 #       Clears the mark `upstream` leaves in <bench>/upstream-auto/upstream-state (see
@@ -730,9 +732,9 @@ holds_run_lock() {
 	flock -n 8
 }
 
-# The steps infra/cloudbuild-deploy.yaml's chain ran after its fetch, in its order, each stopping
-# the deploy when it fails: the Redis check, the backup, this app's code, migrate, build and both
-# Redis flushes. bench-run took the bench's lock before its fetch, because the fetch replaces this
+# The steps the deploy script's chain (infra/deploy/cloudbuild_deploy.sh) runs after its fetch, in
+# its order, each stopping the deploy when it fails: the Redis check, the backup, this app's code,
+# migrate, build and both Redis flushes. bench-run took the bench's lock before its fetch, because the fetch replaces this
 # script, and hands it over on descriptor 8. So this never takes the lock itself; it refuses to run
 # without it, and `run` keeps it from every command started here.
 #
