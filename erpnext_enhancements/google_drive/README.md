@@ -10,7 +10,7 @@ Google Drive integration for the ERPNext customizations: per-project/customer fo
 |---|---|---|---|
 | `drive_utils.py` | Google Drive v3 API wrappers + folder provisioning | `get_drive_service`, `create_folder`, `find_folder`, `rename_folder`, `create_project_subfolders`, `provision_project_folders`, `provision_project_folder_for_opportunity`, `provision_customer_folder`, `provision_opportunity_folder`, `enqueue_opportunity_folder`, `enqueue_customer_folder` | called by `crm_enhancements.api` background worker; Opportunity/Customer `after_insert` |
 | `drive_sync.py` | Two-way attachment sync (ERPNext↔Drive) + linked-folder reconciliation | `on_file_attached`, `upload_attachment_to_drive`, `sync_shadow_attachments`/`run_shadow_sync` (hourly; one Shared Drive listing, walked in memory), `reconcile_drive_links`/`run_drive_link_reconcile` (daily), `retry_failed_syncs`, `test_connection`/`backfill_drive_links`/`check_drive_links` (whitelisted) | `File` `after_insert`; hourly + daily scheduler |
-| `project_files.py` | **Add Project Files** (v1.883.0): Drive-first upload from the Project form, one link-only `File` per upload, held files moved later (see below) | `receive_project_file` (POST, called through Frappe's `upload_file` `method`), `get_upload_context` (GET), `move_pending_project_files`/`run_move_pending_project_files` (every 10 min), `ensure_project_folder`, `send_to_drive` | Project form button (`public/js/project_enhancements/project_files_upload.js`); `*/10` scheduler |
+| `project_files.py` | **Add Project Files** (v1.885.0): Drive-first upload from the Project form, one link-only `File` per upload, held files moved later (see below) | `receive_project_file` (POST, called through Frappe's `upload_file` `method`), `get_upload_context` (GET), `move_pending_project_files`/`run_move_pending_project_files` (every 10 min), `ensure_project_folder`, `send_to_drive` | Project form button (`public/js/project_enhancements/project_files_upload.js`); `*/10` scheduler |
 | `drive_link_manager.py` | System-Manager bulk folder-linking backend (scan → review → apply) | `scan_drive_links`, `get_candidates`, `set_decision`, `bulk_decision`, `search_folders`, `apply_links` (whitelisted, System-Manager-only) | Desk page `/app/drive-link-manager` |
 | `folder_link_guard.py` | Who may set `custom_drive_folder_id` on an ordinary save or insert (see below) | `guard_drive_folder_link`, `DRIVE_FOLDER_FLAG` | Customer / Project / Opportunity `validate` |
 | `drive_match.py` | Pure fuzzy matcher (no frappe) ranking folders to records | `normalize`, `similarity`, `tier_for_score`, `best_matches` | used by `drive_link_manager`; unit-tested in `tests/test_drive_match.py` |
@@ -50,7 +50,7 @@ The button reads the flag off the loaded document — no Drive round-trip per cl
 
 > Guarded by [`tests/test_drive_link_reconcile.py`](../tests/test_drive_link_reconcile.py) (bench-free, own CI step — it installs its own `frappe` stub).
 
-## Add Project Files (Project form, v1.883.0)
+## Add Project Files (Project form, v1.885.0)
 
 A button at the end of the Project form's **Details** tab (`custom_btn_add_project_files`, in its own *Project Files* section with a one-line note) for adding a project's files and photos from a phone or a desk. The original goes to Google Drive and ERPNext keeps only a link to it, so each file exists once and shows once under Attachments.
 

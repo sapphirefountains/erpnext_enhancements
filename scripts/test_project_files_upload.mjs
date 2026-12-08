@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * v1.883.0: Add Project Files, the browser half (public/js/project_enhancements/project_files_upload.js).
+ * v1.885.0: Add Project Files, the browser half (public/js/project_enhancements/project_files_upload.js).
  *
  * The server half (google_drive/project_files.py) is held by
  * erpnext_enhancements/tests/test_project_files_upload.py. This one runs the real form script in a vm

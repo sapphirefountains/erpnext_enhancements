@@ -3251,7 +3251,7 @@ jobs:
       # and Opportunity (google_drive/folder_link_guard.py).
       - name: Drive folder link (who may set it)
         run: python -m unittest erpnext_enhancements.tests.test_drive_folder_link_guard -v
-      # v1.883.0 Add Project Files. Own step, same reason: its own frappe stub and fake Google
+      # v1.885.0 Add Project Files. Own step, same reason: its own frappe stub and fake Google
       # client in setUpModule. Holds the Drive-first upload (google_drive/project_files.py): the
       # file lands in the project's Drive folder (photos in Pictures) and the Project gets one
       # link-only File that the hourly shadow walk neither duplicates nor renames; the folder is

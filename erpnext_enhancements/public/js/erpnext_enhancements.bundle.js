@@ -209,7 +209,7 @@ import "./global_enhancements/retired_routes.js";
 // stepped in the order the sidebar has drawn them. No history entry: frappe's router re-renders
 // the form on every popstate. See the file.
 import "./global_enhancements/attachment_preview_nav.js";
-// v1.883.0: a File that links to Google Drive (the hourly shadows, and every Add Project Files upload)
+// v1.885.0: a File that links to Google Drive (the hourly shadows, and every Add Project Files upload)
 // previews through Drive's embeddable viewer instead of a broken image. After the arrows above, so it
 // wraps their wrapper and their counter still finds the file by name.
 import "./global_enhancements/drive_attachment_preview.js";
