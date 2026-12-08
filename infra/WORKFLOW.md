@@ -292,6 +292,11 @@ deploys `main` on every merge, unpinned.
 - Cloud Build sends no notice of a waiting build. A Pub/Sub notifier filtered on PENDING would; none
   is built yet.
 
+**What the waiting build will run.** Since v1.883.1, a pending build's configuration shows only
+`sh /workspace/infra/deploy/cloudbuild_deploy.sh`, not the script itself. The build runs the copy in
+its own commit. To read it, open that commit, the build's `SHORT_SHA`:
+`git show <SHORT_SHA>:infra/deploy/cloudbuild_deploy.sh`, or the file at that commit on GitHub.
+
 **Approve.** Only the alpha track can approve a regional build (checked in SDK 594.0.1's own command
 definitions, 2026-12-04). GA has no `builds approve`. Beta's takes only a global
 `projects/<p>/builds/<id>` name, and a bare ID is looked up there too, where these builds are not.
@@ -385,7 +390,8 @@ which path Cloud Build gives, and note it here.
 **What the gate does not cover.**
 - **Files that run from `main` without an approval.** Treat a PR that touches any of these as a prod
   change and review it harder before merging; the approval gate will not stop it:
-  - `cloudbuild-deploy.yaml`: `app-deploy-test` runs `main`'s copy at once on every merge, as
+  - `cloudbuild-deploy.yaml` and the script its one step runs, `deploy/cloudbuild_deploy.sh`
+    (v1.883.1): `app-deploy-test` runs `main`'s copies at once on every merge, as
     `sa-terraform-provisioner`, which holds `roles/cloudbuild.admin`. A change there could approve its
     own prod build or take the gate off the trigger before anyone looks at TEST;
   - `cloudbuild-upstream.yaml`, `cloudbuild-upstream-auto.yaml` and `upstream_auto.py`: the
@@ -396,6 +402,10 @@ which path Cloud Build gives, and note it here.
 - **The pin guards against approving the wrong build, not against a person.** Anyone who can run the
   trigger can also blank `_TARGET`. A `gcloud builds submit` of the deploy file skips the trigger, and
   so the approval, altogether; that takes Cloud Build edit rights plus the deploy key.
+  Since v1.883.1, such a submit runs the deploy script out of the source it uploads:
+  - from the repository's root, the copy in that working tree;
+  - with `--no-source`, or from a subdirectory, nothing at all. `sh` cannot open
+    `/workspace/infra/deploy/cloudbuild_deploy.sh`, so the build fails (exit 2) before any command runs.
 - **On a VM still on bench-run 1, the pin is two checks, not the fetch.** After the VM's check,
   `bench-run deploy` (or the old chain) can still wait up to 900s for the bench's lock before it
   fetches `main`, and a commit merged during that wait is installed. The check after the restart
@@ -431,7 +441,8 @@ does not eat into it.
 
 **When the repository goes private** (planned after Dec 9), three reads of `main` that this gate
 relies on were anonymous and would fail:
-- `infra/cloudbuild-deploy.yaml`: the `git ls-remote https://github.com/...` in the build container
+- `infra/cloudbuild-deploy.yaml` (since v1.883.1 its deploy script, `infra/deploy/cloudbuild_deploy.sh`):
+  the `git ls-remote https://github.com/...` in the build container
   (the first check) and the same read on the VM (the second check). Against a private repository
   both come back empty, so **every gated prod build refuses**: nothing breaks, but no prod deploy
   goes through;

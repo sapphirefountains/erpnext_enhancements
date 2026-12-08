@@ -30,11 +30,11 @@ signs in.
 
 | Reader | How it reads today | Once private | Status |
 | --- | --- | --- | --- |
-| Each VM's deploy fetch: `bench-run deploy` (version 1, and version 2's `deploy <commit>`), or the chain in `cloudbuild-deploy.yaml` | `git fetch upstream main` as `frappe`, over the anonymous HTTPS URL | Needs a credential on the VM | **Owner step:** a read-only deploy key per VM ([below](#install-a-deploy-key-on-a-vm)). No code changes: the fetch names the remote, and the remote's URL and `core.sshCommand` live in the checkout's own git config. bench-run clears every variable it is handed but sets `HOME=/home/frappe`, so git still reads that config |
+| Each VM's deploy fetch: `bench-run deploy` (version 1, and version 2's `deploy <commit>`), or the chain in the deploy script (`infra/deploy/cloudbuild_deploy.sh`, run by `cloudbuild-deploy.yaml`) | `git fetch upstream main` as `frappe`, over the anonymous HTTPS URL | Needs a credential on the VM | **Owner step:** a read-only deploy key per VM ([below](#install-a-deploy-key-on-a-vm)). No code changes: the fetch names the remote, and the remote's URL and `core.sshCommand` live in the checkout's own git config. bench-run clears every variable it is handed but sets `HOME=/home/frappe`, so git still reads that config |
 | The prod pin's read of main's tip, in the build container | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.880.0):** a read token minted by the Cloud Build GitHub connection |
 | The prod pin's second read, on the VM under the deploy lock | the same | Needs a credential | **Handled (v1.880.0):** the same token, handed over on the ssh session's standard input, and only to a VM whose bench-run is older than version 2 or missing. A VM on bench-run 2 makes no such read and gets no token: bench-run checks main itself after its fetch |
 | The prod check after the restart (`bench-run state`) | reads the bench, not GitHub | Unchanged | Unaffected |
-| Cloud Build fetching the build files for every trigger | the 2nd-gen GitHub connection (a GitHub App) | Works with private repositories | **Owner check:** the app's installation must include this repository, and is best limited to the repositories Cloud Build builds ([step 3](#the-owners-steps-in-order)) |
+| Cloud Build fetching the build files for every trigger, and the app deploys' checkout of their own commit, whose `infra/deploy/cloudbuild_deploy.sh` is the script they run (v1.883.1) | the 2nd-gen GitHub connection (a GitHub App) | Works with private repositories | **Owner check:** the app's installation must include this repository, and is best limited to the repositories Cloud Build builds ([step 3](#the-owners-steps-in-order)) |
 | `app-upstream-test`, `app-upstream-prod`, `app-upstream-auto` | fetch only frappe and erpnext release tags from the public `github.com/frappe` repositories | Unchanged | Unaffected. Their build files come through the connection |
 | `app-upstream-auto`'s read of main's tip (`main_tip()` in `upstream_auto.py`), used only when the build's `$COMMIT_SHA` is blank | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.880.0):** the same connection read token, asked for by the build's own account |
 | `startup_script.sh` | never clones the app | Unchanged | Unaffected |
@@ -62,7 +62,7 @@ breaks on the day of the flip.
   - bench-run 2's `deploy <commit>` (`git -C apps/erpnext_enhancements fetch upstream main` inside
     `bench-run`, under the bench's lock);
   - bench-run 1's `deploy`, which makes the same fetch;
-  - the chain in `cloudbuild-deploy.yaml` on a VM without bench-run;
+  - the chain in the deploy script (`infra/deploy/cloudbuild_deploy.sh`) on a VM without bench-run;
   - `deploy-sudo.md`'s private-repository "Get the files" fetch.
 - [ ] **TEST VM's fetch:** the same on TEST, with TEST's own key, not a copy of prod's.
 - [ ] **Hard precondition: the shared apply is done and one pinned prod deploy has passed**
@@ -87,7 +87,8 @@ breaks on the day of the flip.
   ```
 
   On December 4 it found six lines, all known:
-  - `APP_REPO` in `cloudbuild-deploy.yaml` and in `upstream_auto.py` (both read signed in);
+  - `APP_REPO` in `infra/deploy/cloudbuild_deploy.sh` (in `cloudbuild-deploy.yaml` until v1.883.1)
+    and in `upstream_auto.py` (both read signed in);
   - the `$id` in `design_review/bundle.schema.json` (a name, never fetched);
   - three test files' copies of those URLs. `test_deploy_sudo.py`'s is the runbook's public download
     line, which `deploy-sudo.md` now pairs with one that reads the VM's checkout.
