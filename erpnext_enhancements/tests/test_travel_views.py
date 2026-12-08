@@ -2791,6 +2791,12 @@ META_FIELDS = {
 		"custom_contact_phone",
 		"custom_customer_phone",
 		"custom_customer_email",
+		# Created in code (setup/custom_fields.py, sync_contact.py): how a Project made from an
+		# Opportunity holds its site and person (v1.887.0).
+		"primary_address",
+		"primary_contact",
+		"primary_contact_phone",
+		"primary_contact_email",
 	},
 	"Opportunity": {
 		"title",
@@ -3274,6 +3280,35 @@ class TestTripContacts(MoneyAssertions):
 				"address": "9 Shore Rd, Provo, UT",
 			},
 		)
+
+	def test_a_project_made_from_an_opportunity_shows_its_primary_address_and_contact(self):
+		"""v1.887.0. A Project made from a deal holds its site as Primary Address and its person as
+		Primary Contact, and none of the older typed fields, so the card showed the customer's
+		billing office in Boise for a job in Las Vegas."""
+		self.site.records[("Contact", "CON-2")] = {"full_name": "Pat Planner", "mobile_no": "702-555-0111"}
+		self.site.records[("Project", "PRJ-1")].update(
+			primary_address="1 Main", primary_contact="CON-2", primary_contact_email="pat@build.example"
+		)
+		site = travel._trip_contacts(self.doc)["site"]
+		self.assertEqual(
+			site,
+			{
+				"label": "Harbor Fountain",
+				"contact_name": "Pat Planner",
+				"phone": "(702) 555-0111",
+				"email": "pat@build.example",
+				"address": "1 Main St, Las Vegas, NV",
+			},
+		)
+		# A typed PROJECT ADDRESS still comes first, and the Primary Address before the older link.
+		project = self.site.records[("Project", "PRJ-1")]
+		project["custom_customer__lead_address"] = "ADDR-SITE"
+		self.assertEqual(travel._trip_contacts(self.doc)["site"]["address"], "1 Main St, Las Vegas, NV")
+		project["custom_project_address"] = "4500 Fountain Blvd, Las Vegas, NV"
+		self.assertEqual(travel._trip_contacts(self.doc)["site"]["address"], "4500 Fountain Blvd, Las Vegas, NV")
+		# The Primary Contact before the older typed person.
+		project.update(custom_customer_name="Jo Super", custom_contact_phone="702-555-0177")
+		self.assertEqual(travel._trip_contacts(self.doc)["site"]["contact_name"], "Pat Planner")
 
 	def test_an_address_is_read_once(self):
 		self.site.requests.clear()

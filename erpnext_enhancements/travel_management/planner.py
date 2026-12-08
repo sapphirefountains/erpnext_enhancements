@@ -1576,6 +1576,12 @@ def apply_plan(doc, plan):
 		elif value == "":
 			value = None
 		doc.set(field, value)
+	# A new trip the page already filled from its job names that job ("<doctype>::<name>"), so the
+	# controller's before_insert adds only the job-site stop and a blank the person made here stays
+	# blank (trip_prefill.PREFILL_OFFERED, v1.887.0). Not a field: it is stored nowhere.
+	offered = trip.get("job_prefill")
+	if offered and (doc.is_new() if hasattr(doc, "is_new") else False):
+		doc.set("__job_prefill", str(offered))
 	if not doc.company:
 		doc.company = _default_company()
 

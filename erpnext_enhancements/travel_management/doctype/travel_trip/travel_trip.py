@@ -41,6 +41,7 @@ from erpnext_enhancements.travel_management import (
 	TRAVEL_FOR_DOCTYPES,
 	expense_claims_available,
 )
+from erpnext_enhancements.travel_management import trip_prefill
 from erpnext_enhancements.travel_management.completeness import find_gaps, repeated_freight_groups
 
 # Status transitions a plain Employee may perform manually. Coordinators are
@@ -92,6 +93,12 @@ class TravelTrip(Document):
 		# apart as a quiet "N files not attached yet" line: they are never in the
 		# headline's count (completeness.counted_gaps / files_not_attached).
 		self.set_onload("trip_gaps", find_gaps(self))
+
+	def before_insert(self):
+		# v1.887.0: a new trip for a Project or an Opportunity fills its blanks from the job
+		# (the trip's first day, its crew, notes for the crew, a job-site stop), and a trip
+		# made from the Project's Connections adopts that Project as Travel For. Never raises.
+		trip_prefill.apply_to_doc(self)
 
 	def validate(self):
 		self._before = self.get_doc_before_save()

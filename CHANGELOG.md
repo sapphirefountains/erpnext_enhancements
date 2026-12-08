@@ -212,6 +212,161 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   omitted them, a retry would upload again rather than reuse: a duplicate in Drive, never a loss),
   and the fixtures placing the section on a live form.
 
+## [1.887.0] - 2026-12-08
+
+The operations manager, 2026-12-08: "Not everything from the Opportunity is coming over with a
+Create Project. I need to verify all information from the Opportunity (including comments) comes
+over to the newly Created Project. When creating a new travel trip, I'd also like it to pull as
+much information from the Project and Opportunity as it can reasonably fill in."
+
+### Added
+
+- **The Opportunity's comments and CRM notes reach its Project.** Each user Comment and each CRM
+  Note becomes a Comment on the Project's timeline, by the same person at the same time
+  (`crm_enhancements/comment_copy.py`). It runs from a Project `after_insert` hook, so it covers
+  the creator and a Project made by hand with its Opportunity named, and from the creator's
+  branch that links a back-linked Project. Frappe's own Attachment / Assigned / Info rows stay
+  behind. Why the copy is written with `db_insert` rather than `insert` (frappe 16.61.0):
+  `insert` stamps `owner` and `creation` with the session user and now, and the job runs as
+  Administrator, so every comment would read "Administrator, just now". Also,
+  `Comment.after_insert` calls `notify_mentions`, which would send everyone @mentioned in an old
+  comment a fresh notification and email. The copy is named, given the original's author and
+  time, written, and counted into the Project's `_comments` the way `Comment.on_update` would.
+  **Never twice:** a Project comment with the same author, the same time to the microsecond and
+  the same words is that copy and is skipped. A retry after a deploy flushed the queue therefore
+  copies nothing new. A copy someone later edits on the Project no longer matches, so only a
+  re-run could copy its original again beside it. On production 76 user comments sit on 41 opportunities, and 1,108 CRM
+  notes on 247 (2026-12-08).
+- **`project_copy.INVENTORY`: what becomes of every Opportunity field** (ERPNext's own at 16.61,
+  this app's Custom Fields, and the six created in code). Each field is copied, derived, put on
+  the timeline, left out with the reason, or "no home". `tests/test_opportunity_project_copy.py`
+  fails the build when a field has no verdict, when a field it calls copied has no home on
+  Project, or when it disagrees with the copy functions.
+- **Now copied:** Company; the deal's budget, schedule and scope ranks (hidden by the UI field
+  audit, held by 204 of 865 deals); the old Description, into the Project's Notes (hidden, held
+  by 286); and ERPNext's Contact Person when Primary Contact is blank (16 deals hold only the
+  hidden one). The ranks and the Notes fill only a blank, so a template's values survive.
+- **A new Travel Trip fills itself in from its job** (`travel_management/trip_prefill.py`).
+  Applies when Travel For is a Project or an Opportunity; a Project's blanks are read from the
+  Opportunity it came from. It fills:
+  - what the trip is for, and the company;
+  - the first and last day: the first window that starts today or later, among the event
+    schedule, the requested Project Start/End Date and ERPNext's Expected Start/End Date;
+  - who's going: the Technical Lead as trip lead, then the crew on the Project's unfinished
+    Tasks (active Employees only), and the Project Owner only when nobody else would go;
+  - notes for the crew: the job, the site, the site contact, each scheduled time with its notes,
+    and the scheduling notes;
+  - a job-site stop on the first day, at a Travel POI (category Job Site) named by the full
+    address.
+
+  **Only blanks:** the dates only together, travelers only on an empty crew, the stop only on an
+  empty itinerary, and a copy of a past trip not at all. **Never a past date:** the daily
+  `auto_advance_trip_statuses` would move a fresh trip dated in the past to In Progress or
+  Completed. **Never a price** in the notes: the crew reads its trips. The form and Plan a Trip
+  ask the new `get_trip_prefill` (GET, read permission on the job) when the job is picked. The
+  controller's new `before_insert` fills the same blanks for every insert.
+
+### Security
+
+- **Nothing from a deal reaches someone who may not read it** (found in review). Projects User,
+  HR User, HR Manager and Website Manager can save a Project and cannot read an Opportunity, and
+  a Link field checks only that the record exists. So naming any deal on a Project would have
+  copied its comments and notes to them, and it already copied its files: the attachment sync
+  (`project_enhancements.sync_attachments_from_opportunity`, on every Project save) has had the
+  same gap since it was written. Both now copy only for Administrator (the creator's job, whose
+  endpoint requires write on the Opportunity) or someone with read on that Opportunity. A name
+  that is not an Opportunity copies no files either: the file query matches `attached_to_name` on
+  any DocType.
+- **Nor can such a person plant the link for someone else's save** (second review round).
+  `custom_opportunity` is an editable Link and the copies run as whoever saves, so a deal typed in
+  by someone who cannot read it would have its files, private ones included, copied on the next
+  save by someone who can, and the creator's job would adopt that Project as the deal's. A new
+  Project `validate`, `comment_copy.guard_opportunity_link`, refuses a new or changed link to an
+  Opportunity the person saving cannot read, in plain words. A link already stored passes untouched
+  on every later save, and clearing one passes.
+  - **A save with `ignore_permissions` passes the guard** (third review round). Service-call intake
+    (`service_calls._make_project`) inserts the deal and its Project in one go, as whoever takes the
+    call. Service Call create is open to Maintenance Supervisor and Projects Manager, and neither
+    can read an Opportunity. Every such user today also holds a sales or design role, but the first
+    supervisor without one would have had every intake refused and rolled back. Only server code
+    that has done its own check sets the flag. A Desk save, `frappe.client` and Data Import never
+    do, and a posted document cannot, because frappe 16.61's `Document.update` drops `flags` (it
+    is in `RESERVED_KEYWORDS`).
+  - **Project "Duplicate" no longer copies the link** (third review round). The
+    `Project-custom_opportunity` Custom Field is now `no_copy` in `fixtures/custom_field.json`,
+    which fixture sync applies on migrate; no patch is needed. A copy that kept the link claimed a
+    second Project for the same deal, and the guard refused it to anyone who could not read the
+    deal, with a message that made no sense to them.
+- **The trip fill reads only what the person may.** `before_insert` fills nothing from a job the
+  person saving cannot read, and a Project's Opportunity is read only by someone who may read it
+  too, in the endpoint as well (`trip_prefill.may_read`).
+
+### Fixed
+
+- **Changing the job on a new trip kept the old job's fill** (found in review). The form and
+  Plan a Trip took their own fill for something a person typed, so a trip moved from Project A to
+  Project B kept A's purpose, days, crew and notes, and the server's `before_insert` then added a
+  "Job site: B" stop on A's first day. Each screen now remembers what its last answer filled and
+  replaces whatever nobody has touched since; a value the new job lacks is taken back rather than
+  left over, and a trip no longer tied to a job gives the untouched fill back.
+  `scripts/test_trip_prefill_client.mjs` runs both real scripts through it. The form keeps that
+  record per trip (a `WeakMap` on the document), never on `frm`: Frappe reuses one `frm` for every
+  Travel Trip, so in the first version a second trip from the same Project's "+" was never asked
+  for, and a trip returned to after opening another compared its values with the other trip's
+  record (second review round). The harness now reuses one form across two trips.
+- **Saving refilled a blank the person had just emptied.** The screens fill as soon as the job is
+  picked, so a blank on save may be deliberate. Each save now names the job whose fill was shown
+  (`__job_prefill`: the form sends it on the document, the page as `trip.job_prefill`, which
+  `planner.apply_plan` passes on), and for that job `before_insert` adds only the job-site stop,
+  which neither screen adds. While a new job's answer is on its way the save names no job, so a
+  save in between gets the server's own fill for the job now picked. A key starting `__` is not a field: frappe 16.61's
+  `Document.update` keeps it on the document for the save, as it keeps the form's `__newname`.
+- **A failure the copy or the fill swallowed could leave half its writes, or an error on screen.**
+  The comment copy (on insert and in the creator's link branch), the trip fill and its Travel POI
+  each roll back to their own savepoint, and drop only the messages the failure queued (a
+  `frappe.throw` queues its message before it raises; `clear_last_message` would also drop one
+  that was there before), so the Project or trip saves whole and nobody is shown an error for it.
+- **CRM notes were silently dropped on every Project made from an Opportunity.** The creator
+  wrote them into `custom_opportunity_notes` and `custom_opportunity_comments`. Those Project
+  fields exist neither in this app's fixtures nor on production, so Frappe saved nothing. They
+  now go to the timeline (above). The dead writes are removed.
+- **The Desk's Opportunity "Create > Project" override is removed.** It pointed
+  `erpnext.crm.doctype.opportunity.opportunity.make_project` at
+  `opportunity_enhancements.make_project`, which imported that method. ERPNext has never had it
+  (checked at v15.0.0, v16.0.0, v16.50.0 and v16.61.0), so the override raised `ImportError`
+  whenever it was called, and nothing called it. Its mapping had drifted from the creator's
+  (child tables, contact). The one mapping now lives in `project_copy.copy_opportunity`, and the
+  module, its whitelist baseline line and its GET review entry are gone (ceiling 350).
+- **The creator no longer writes a blank over a template's value.** Its direct mapping set every
+  field whether or not the Opportunity had a value. It now sets only values the deal holds.
+- **A trip made from the Project's Connections "+" kept no Project.** The "+" sets `project`
+  and leaves Travel For blank, and `validate` blanks `project` unless Travel For is a Project,
+  so the link was lost on save. `before_insert` and the form now adopt it as Travel For.
+- **The trip's contacts card showed the customer's billing office for new Projects.** It read
+  only the Project's older typed site fields. No Project made from a deal since 2026-06-01 holds
+  them (0 of 52); they hold a Primary Address (15) and a Primary Contact (14). The card now reads
+  the Primary Address after the typed PROJECT ADDRESS, and the Primary Contact, whole, before the
+  typed person.
+
+### Notes
+
+- **Copied deal notes are readable by everyone who can read the Project, on purpose.** Some hold
+  prices (85 of 1,108 notes, on 59 deals, contain "$" on 2026-12-08). The operations manager
+  accepted this on 2026-12-08: the notes and comments are copied as built, prices included. The
+  read check above still keeps someone who cannot open a deal from pulling its notes through a
+  Project.
+- **Emails are deliberately not copied or linked to the Project.** A Communication Link would
+  let everyone who can read the Project, the crew included, read the sales emails, quotes and
+  prices among them (437 on production). They stay on the Opportunity, which the Project links.
+  Attachments were and are copied.
+- **Three fields stay on the Opportunity:** the salesperson (`opportunity_owner`), Lead Source
+  and Date Closed Won have no field on Project. The operations manager decided on 2026-12-08 not
+  to add Custom Fields for them; the Project links its Opportunity, where they are.
+- **Rows added in `before_insert` need their defaults set by hand.** frappe 16.61's `insert`
+  runs `_set_defaults` *before* `before_insert`, so a child appended there is stored without its
+  JSON defaults: a prefilled traveler's Per Diem Eligible (default 1) would save as 0.
+  `trip_prefill._append` applies them the way `_set_defaults` does.
+
 ## [1.886.0] - 2026-12-08
 
 ### Fixed

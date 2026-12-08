@@ -2325,11 +2325,19 @@ jobs:
       # backfill moves only deals at ERPNext's default 100; nothing can raise. Own frappe stub.
       - name: Opportunity stage probability (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_opportunity_probability -v
-      # What a new Project copies from its Opportunity (crm_enhancements/project_copy.py: the job site,
-      # the Billing Address and the budget), on both creation paths, plus the Closed Won prompt's
-      # warning for a deal still on a Lead (the operations manager's field review, 2026-10-13).
+      # What a new Project copies from its Opportunity (crm_enhancements/project_copy.py), plus the
+      # Closed Won prompt's warning for a deal still on a Lead (the operations manager's field review,
+      # 2026-10-13). v1.887.0: its INVENTORY must give every Opportunity field a verdict, every field it
+      # says is copied must have a home on Project, and it must agree with the copy functions.
       - name: Opportunity to Project copy and Lead warning (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_opportunity_project_copy -v
+      # v1.887.0, the Opportunity's comments and CRM notes copied to its Project's timeline
+      # (crm_enhancements/comment_copy.py): by the same author at the same time, never twice, only
+      # what a person wrote, and never a reason to refuse a Project. Since the v1.887.0 review also:
+      # nothing for someone who cannot read the deal, the words in the duplicate key, and a failure
+      # rolled back to its savepoint with no message left behind. Own frappe stub, so its own step.
+      - name: Opportunity comments copied to the Project (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_comment_copy -v
       # v1.749.0, "Create Project in PM System" shows a progress bar and refreshes the page. Runs the
       # real background job, the enqueue and the state endpoint against a frappe stub (its own, so its
       # own step): each step reported in order to the requester, counting one more finished (a bar
@@ -4246,6 +4254,25 @@ jobs:
       # Own step: it installs its own `frappe` stub (and a stand-in for email_style).
       - name: Trip views + itinerary email preview (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_travel_views -v
+      # v1.887.0, a new Travel Trip filled in from its Project and Opportunity
+      # (travel_management/trip_prefill.py): never over a typed value (each field only while
+      # blank, the dates only together, travelers only on an empty crew, the job-site stop only on
+      # an empty itinerary, a copy not at all); never a past date (the auto-advance would close the
+      # trip); never a price in the crew's notes; the Connections "+" keeps its Project; rows added
+      # in before_insert get their defaults; and a trip is never refused over its prefill.
+      # Since the v1.887.0 review also: nothing from a job the person cannot read, nor from a
+      # Project's deal they cannot read; only the job-site stop for a job a screen already filled
+      # from (__job_prefill), so a blank made there stays blank; a failure rolls back to a savepoint.
+      # Own step: it installs its own `frappe` stub.
+      - name: Travel Trip filled in from its job (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_trip_prefill -v
+      # The same fill on the Travel Trip form and on Plan a Trip, their real scripts run against a
+      # stub frappe: picking another job replaces what the last one filled and nobody touched
+      # (a trip moved from Project A to B kept A's days and crew until the v1.887.0 review), a
+      # typed value is never replaced, a late answer for a job no longer picked is dropped, and
+      # each save names the job whose fill was shown.
+      - name: Travel Trip fill on the form and the page (node)
+        run: node scripts/test_trip_prefill_client.mjs
       # The Travel hub (/desk/travel): the per-viewer "My Travel" block (one call to
       # get_travel_home, no date arithmetic, no money, every class styled, a primary button
       # that survives dark mode), the workspace's six shortcuts and cards with Setup last, the

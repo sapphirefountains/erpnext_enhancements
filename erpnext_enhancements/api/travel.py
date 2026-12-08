@@ -1620,6 +1620,27 @@ _PROJECT_SITE_ADDRESS_LINK = "custom_customer__lead_address"
 _PROJECT_SITE_NAME = ("custom_customer_name",)
 _PROJECT_SITE_PHONE = ("custom_contact_phone", "custom_customer_phone")
 _PROJECT_SITE_EMAIL = ("custom_customer_email",)
+#: The job site and the person as a Project made from an Opportunity holds them (v1.887.0): the
+#: Primary Address (the job site, copied from the deal: crm_enhancements/project_copy.py), the
+#: Primary Contact, and that Contact's phone and email as sync_contact re-reads them onto the
+#: Project. No Project made from a deal since 2026-06-01 holds any of the fields above (0 of 52 on
+#: production, 2026-12-08; 15 hold a Primary Address, 14 a Primary Contact), so the card showed the
+#: customer's billing office for every one of them.
+_PROJECT_PRIMARY_ADDRESS = "primary_address"
+_PROJECT_PRIMARY_CONTACT = ("primary_contact", "primary_contact_phone", "primary_contact_email")
+
+
+def _project_primary_person(record):
+	"""The Project's Primary Contact, whole: the Contact's name, and the phone and email the
+	Project holds for them, else the Contact's own. All ``None`` without one."""
+	contact = _record(
+		"Contact", record.get("primary_contact"), _CONTACT_NAME + _CONTACT_PHONE + _CONTACT_EMAIL
+	)
+	return {
+		"contact_name": _contact_name(contact),
+		"phone": _phone(_first_text(record, ("primary_contact_phone",)) or _first_text(contact, _CONTACT_PHONE)),
+		"email": _first_text(record, ("primary_contact_email",)) or _first_text(contact, _CONTACT_EMAIL),
+	}
 
 
 def _project_contact(record):
@@ -1628,17 +1649,22 @@ def _project_contact(record):
 	The Project is where the site is. Its customer's primary Address is usually the billing
 	office (a Las Vegas install for a Salt Lake City customer), so "Directions to the job site"
 	went to the wrong city until 2026-09-27, and a Project with no customer had no site at all.
-	The address is the typed PROJECT ADDRESS, else the Customer / Lead Address link, else the
-	customer's primary Address. The person is taken whole — name, phone and email from the
-	Project, or all three from the customer's primary Contact when the Project has no phone or
-	email of its own — so one person's name is never printed over another person's number."""
-	person = {
-		"contact_name": _first_text(record, _PROJECT_SITE_NAME),
-		"phone": _phone(_first_text(record, _PROJECT_SITE_PHONE)),
-		"email": _first_text(record, _PROJECT_SITE_EMAIL),
-	}
+	The address is the typed PROJECT ADDRESS, else the Primary Address (v1.887.0), else the
+	Customer / Lead Address link, else the customer's primary Address. The person is taken whole —
+	the Primary Contact (v1.887.0), else the name, phone and email typed on the Project, or all
+	three from the customer's primary Contact when the Project has no phone or email of its own —
+	so one person's name is never printed over another person's number.
+	``trip_prefill.job_facts`` reads the site in the same order for a new trip's notes."""
+	person = _project_primary_person(record) if record.get("primary_contact") else {}
+	if not any(person.values()):
+		person = {
+			"contact_name": _first_text(record, _PROJECT_SITE_NAME),
+			"phone": _phone(_first_text(record, _PROJECT_SITE_PHONE)),
+			"email": _first_text(record, _PROJECT_SITE_EMAIL),
+		}
 	address = (
 		_first_text(record, (_PROJECT_SITE_ADDRESS,))
+		or _address_facts(record.get(_PROJECT_PRIMARY_ADDRESS))[0]
 		or _address_facts(record.get(_PROJECT_SITE_ADDRESS_LINK))[0]
 	)
 	customer = record.get("customer")
@@ -1677,7 +1703,9 @@ def _site_contact(doc):
 				"project_name",
 				"customer",
 				_PROJECT_SITE_ADDRESS,
+				_PROJECT_PRIMARY_ADDRESS,
 				_PROJECT_SITE_ADDRESS_LINK,
+				*_PROJECT_PRIMARY_CONTACT,
 				*_PROJECT_SITE_NAME,
 				*_PROJECT_SITE_PHONE,
 				*_PROJECT_SITE_EMAIL,

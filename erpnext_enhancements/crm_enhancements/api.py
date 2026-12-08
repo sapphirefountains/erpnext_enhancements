@@ -22,7 +22,8 @@ from erpnext_enhancements import email_style
 from erpnext_enhancements import sync_contact
 from erpnext_enhancements.crm_enhancements import product_sale
 from erpnext_enhancements.crm_enhancements import project_creation_progress as progress
-from erpnext_enhancements.crm_enhancements.project_copy import copy_site_and_budget
+from erpnext_enhancements.crm_enhancements import comment_copy
+from erpnext_enhancements.crm_enhancements import project_copy
 from erpnext_enhancements.utils import attachment_copies
 
 
@@ -429,15 +430,18 @@ def create_project_from_opportunity_background(opportunity_name, users, project_
 		1. Create a new Project, optionally applying ``project_template`` (with a
 		   guard that skips the template if the Task doctype's module is
 		   misconfigured, logging instead of crashing).
-		2. Copy direct field mappings (including ``primary_contact`` — the deal's
-		   contact follows it into delivery, with the read-through phone / email /
-		   job title re-derived from the Contact by
-		   :func:`~erpnext_enhancements.sync_contact.apply_primary_contact_details`),
-		   child tables, value-stream-derived ``project_type``, and Opportunity
-		   notes (both as a Project Comments child table and as rendered HTML in
-		   ``custom_opportunity_notes``).
+		2. Copy every Opportunity field with a home on Project
+		   (:func:`~erpnext_enhancements.crm_enhancements.project_copy.copy_opportunity`;
+		   its ``INVENTORY`` says what becomes of each field), with the Primary
+		   Contact's read-through phone / email / job title re-derived from the
+		   Contact by
+		   :func:`~erpnext_enhancements.sync_contact.apply_primary_contact_details`,
+		   and the value-stream-derived ``project_type``.
 		3. Insert with ``ignore_validate`` to dodge Workflow "Status cannot be
 		   Open" errors, then force ``status = "Active"`` if a Workflow overrode it.
+		   The insert's ``after_insert`` copies the Opportunity's comments and CRM
+		   notes to the Project's timeline
+		   (:func:`~erpnext_enhancements.crm_enhancements.comment_copy.copy_on_project_insert`).
 		4. Re-attach the Opportunity's File attachments to the Project.
 		5. Stamp ``Opportunity.custom_created_project`` and commit.
 		6. Provision the Google Drive folder via
@@ -526,6 +530,24 @@ def create_project_from_opportunity_background(opportunity_name, users, project_
 				progress.mark_step(opportunity_name, requester, step)
 				opp.custom_created_project = back_linked
 				opp.save(ignore_permissions=True)
+				# v1.887.0: the deal's comments and CRM notes, as a Project made here gets them.
+				# A back-linked Project was made by hand or linked by the reconciliation report, so
+				# it may have none, or some already: copied once, never twice, and never a reason
+				# to stop the link. A failure rolls back to its savepoint, so the link above is
+				# committed without a half-copied timeline, and leaves no message behind.
+				messages = len(getattr(frappe.local, "message_log", None) or [])
+				frappe.db.savepoint(comment_copy.SAVEPOINT)
+				try:
+					comment_copy.copy_opportunity_comments(opp, back_linked)
+				except Exception:
+					frappe.db.rollback(save_point=comment_copy.SAVEPOINT)
+					comment_copy.quiet_failure(messages)
+					frappe.log_error(
+						title="Opportunity comments not copied to the Project",
+						message=frappe.get_traceback(),
+						reference_doctype="Project",
+						reference_name=back_linked,
+					)
 				frappe.db.commit()
 				committed = True
 				adopted = True
@@ -600,42 +622,10 @@ def create_project_from_opportunity_background(opportunity_name, users, project_
 			# alerts, and the after_save attachment sync.
 			project.custom_opportunity = opportunity_name
 
-			# --- All field and table mapping logic remains the same ---
-			direct_mappings = {
-				"custom_opportunity_summary": "custom_project_description",
-				"custom_general_scope_description": "custom_general_scope_description",
-				"custom_project_start_date": "custom_project_start_date",
-				"custom_project_end_date": "custom_project_end_date",
-				"custom_notes_for_scheduling": "custom_notes_for_scheduling",
-				"custom_delivery_date_time": "custom_delivery_date_time",
-				"custom_setup_date_time": "custom_setup_date_time",
-				"custom_event_date_time": "custom_event_date_time",
-				"custom_take_down_date_time": "custom_take_down_date_time",
-				"custom_delivery_date_time_notes": "custom_delivery_date_time_notes",
-				"custom_setup_date_time_notes": "custom_setup_date_time_notes",
-				"custom_event_date_time_notes": "custom_event_date_time_notes",
-				"custom_take_down_date_time_notes": "custom_take_down_date_time_notes",
-				"opportunity_amount": "custom_project_dollar_amount",
-				# custom_estimated_cost -> custom_project_cost was copied here until v1.799.1:
-				# the source is hidden (UI field audit; 2 of 855 deals ever held one).
-				"party_name": "customer",
-				# Who the deal was actually with. Same fieldname on both sides
-				# (setup/custom_fields.py provisions it for every party doctype),
-				# so this is a straight copy.
-				"primary_contact": "primary_contact",
-				# The step-4 invoice terms, agreed on the deal and used by the
-				# hand-off note to Billing (crm_enhancements.handoff.billing_terms).
-				# Copied rather than fetched so the PM can revise them on the
-				# project without rewriting a closed opportunity; blank here still
-				# falls back to the Opportunity at send time.
-				"custom_first_invoice_percentage": "custom_first_invoice_percentage",
-				"custom_billing_email": "custom_billing_email",
-			}
-			for source_field, target_field in direct_mappings.items():
-				project.set(target_field, opp.get(source_field))
-			# The job site, the billing address and the budget (crm_enhancements/project_copy.py),
-			# shared with the Desk's "Create > Project" so the two cannot drift.
-			copy_site_and_budget(opp, project)
+			# Every field with a home on Project (crm_enhancements/project_copy.py, whose INVENTORY
+			# says what becomes of each Opportunity field). The comments and CRM notes follow after the
+			# insert (comment_copy.copy_on_project_insert, a Project after_insert hook).
+			project_copy.copy_opportunity(opp, project)
 
 			# The three read-through fields beside primary_contact are re-derived from
 			# the Contact rather than copied across from the Opportunity. Project's
@@ -656,60 +646,9 @@ def create_project_from_opportunity_background(opportunity_name, users, project_
 			if project_type_value:
 				project.project_type = project_type_value
 
-			child_table_mappings = {
-				"custom_value_stream": "custom_value_stream",
-				"custom_contacts__address_table": "custom_contacts__address_table",
-				# custom_scope_contributors was copied here until v1.799.1: hidden on both sides
-				# by the UI field audit (1 of 855 deals, 1 of 668 projects held a row).
-				"custom_design_customer_requests": "custom_design_customer_requests",
-				"custom_design_deliverables": "custom_design_deliverables",
-				"custom_build_customer_requests": "custom_build_customer_requests",
-				"custom_build_deliverables": "custom_build_deliverables",
-				"custom_service_customer_requests": "custom_service_customer_requests",
-				"custom_service_deliverables": "custom_service_deliverables",
-				"custom_rent_customer_requests": "custom_rent_customer_requests",
-				"custom_rent_deliverables": "custom_rent_deliverables",
-			}
-			# The row's own identity and audit stamps stay behind. Frappe keeps a child
-			# row's creation/owner when they are already set, so a straight as_dict() copy
-			# made every stakeholder row on a new Project look older than the Project and
-			# authored by whoever filled in the Opportunity (20 of 26 copied rows on prod,
-			# 2026-10-06), which misdirects anyone tracing who put a party on a job.
-			row_identity = {"name", "parent", "parenttype", "parentfield", "idx", "docstatus", "doctype",
-				"creation", "owner", "modified", "modified_by"}
-			for source_table, target_table in child_table_mappings.items():
-				project.set(target_table, [])
-				for source_row in opp.get(source_table):
-					new_row = project.append(target_table, {})
-					new_row.update({k: v for k, v in source_row.as_dict().items() if k not in row_identity})
-
-			# Map Opportunity notes to Project comments
-			notes_html_parts = []
-			if opp.get("notes"):
-				has_comments_field = project.meta.get_field("custom_opportunity_comments")
-				if has_comments_field:
-					project.set("custom_opportunity_comments", [])
-
-				for note_row in opp.get("notes"):
-					# Add to Project Comments child table
-					if has_comments_field:
-						new_comment = project.append("custom_opportunity_comments", {})
-						new_comment.notes = note_row.note
-						new_comment.added_by = note_row.added_by
-						new_comment.added_on = note_row.added_on
-
-					# Build HTML for custom_opportunity_notes
-					notes_html_parts.append(
-						f"""<div style="margin-bottom: 10px; padding: 10px; border: 1px solid var(--border-color); border-radius: 4px; background-color: var(--control-bg);">
-							<div style="margin-bottom: 5px;">
-								<strong>{frappe.utils.escape_html(str(note_row.added_by))}</strong>
-								<span style="color: var(--text-muted); font-size: 0.9em; margin-left: 5px;">on {frappe.utils.escape_html(str(note_row.added_on))}</span>
-							</div>
-							<div>{frappe.utils.escape_html(str(note_row.note))}</div>
-						</div>"""
-					)
-
-			project.custom_opportunity_notes = "".join(notes_html_parts)
+			# The CRM notes were written here into custom_opportunity_comments and
+			# custom_opportunity_notes until v1.887.0. Neither field exists (not in the fixtures, not
+			# on production), so every note was dropped on insert. They are Comments now.
 
 			# Bypass validation to avoid "Status cannot be Open" error if Workflow forces invalid status
 			project.flags.ignore_validate = True

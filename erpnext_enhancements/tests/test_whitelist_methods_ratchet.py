@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parents[1]
 BASELINE = APP / "tests" / "data" / "whitelist_methods_baseline.txt"
 
 #: The number of endpoints on the baseline. Lower it when the baseline shrinks; never raise it.
-BASELINE_CEILING = 351
+BASELINE_CEILING = 350
 
 #: The tests tree defines stubs and fixtures, not endpoints.
 SKIP_PARTS = frozenset({"tests", "node_modules", "__pycache__", ".git"})
@@ -98,7 +98,6 @@ _REVIEWED = (
 		"Builds an unsaved document for the form to open (frappe.model.mapper); stores nothing.",
 		(
 			"api.supplier_returns.make_from_receipt",
-			"opportunity_enhancements.make_project",
 			_CONTRACT + "make_contract_from_project",
 			_CONTRACT + "make_contract_from_project_contract",
 			_CONTRACT + "make_contract_from_sales_order",
