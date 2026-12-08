@@ -869,6 +869,11 @@ doc_events = {
 			# with flags.ignore_validate (the Opportunity hand-off job), where the validate entry
 			# below never runs. Never raises. See project_enhancements/project_id.py.
 			"erpnext_enhancements.project_enhancements.project_id.ensure_on_insert",
+			# v1.887.0: a Project made with its Opportunity named (the Create Project job, or by
+			# hand from the Opportunity's Connections) gets the deal's comments and CRM notes on
+			# its timeline, each by its own author at its own time, never twice and without
+			# re-sending an @mention. Never raises. See crm_enhancements/comment_copy.py.
+			"erpnext_enhancements.crm_enhancements.comment_copy.copy_on_project_insert",
 		],
 		# Project ID (v1.816.4): a renamed Project's custom_project_id follows at once.
 		"after_rename": "erpnext_enhancements.project_enhancements.project_id.follow_rename",
@@ -897,6 +902,11 @@ doc_events = {
 			# carrying it empty keeps the stored folder; a new record keeps none. Same entry on
 			# Opportunity and Customer. See google_drive/folder_link_guard.py.
 			"erpnext_enhancements.google_drive.folder_link_guard.guard_drive_folder_link",
+			# v1.887.0: a new or changed Opportunity link must name a deal the person saving can
+			# read. The comment and attachment copies run as whoever saves, so a link planted by
+			# someone who cannot read the deal would copy its notes and files on the next save by
+			# someone who can. A stored link passes untouched. See crm_enhancements/comment_copy.py.
+			"erpnext_enhancements.crm_enhancements.comment_copy.guard_opportunity_link",
 		],
 		"before_save": [
 			"erpnext_enhancements.script_migrations.project.remove_open_status",
@@ -3717,7 +3727,11 @@ fixtures = [
 ]
 
 override_whitelisted_methods = {
-	"erpnext.crm.doctype.opportunity.opportunity.make_project": "erpnext_enhancements.opportunity_enhancements.make_project",
+	# erpnext.crm.doctype.opportunity.opportunity.make_project was overridden here until v1.887.0.
+	# ERPNext has never had that method (not in v15 or v16), and the override imported it, so it
+	# raised ImportError whenever it was called; nothing called it. Projects are made from an
+	# Opportunity by crm_enhancements.api.create_project_from_opportunity_background only, which
+	# copies through crm_enhancements/project_copy.py.
 	# The Project Number in the downloaded Purchase Order PDF filename (ER-2026-256847).
 	# This is the ONLY lever on that filename: frappe v16 builds it from the docname and
 	# never consults `title_field`, so the obvious title-field fix fails silently. The route
