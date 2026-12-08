@@ -256,6 +256,11 @@ doctype_js = {
 		# Custom Fields patches/remove_contracts_tabs deletes.
 		"public/js/project_enhancements/contract_button.js",
 		"public/js/global_enhancements/drive_folder_button.js",
+		# v1.883.0 -- the Details tab's Add Project Files button (custom_btn_add_project_files): a
+		# phone-friendly dialog (several files, camera photo or video) that sends each file to the
+		# project's Google Drive folder first and leaves a link-only File on the Project, through
+		# google_drive/project_files.py. Self-contained: it needs nothing from a bundle.
+		"public/js/project_enhancements/project_files_upload.js",
 		# Schedule tab Gantt (custom_gantt_chart_html): read-only embed of the
 		# reusable Gantt widget (erpnext_enhancements.gantt.mount — see
 		# public/js/gantt_widget/). Replaces the legacy frappe-gantt renderer
@@ -2237,6 +2242,11 @@ scheduler_events = {
 			# reads an event ERPNext wrote, never touches a hand-made block. A no-op unless Calendar
 			# Sync Settings is on AND "Read time off from Google" is ticked. See calendar_sync/time_off.py.
 			"erpnext_enhancements.project_enhancements.calendar_sync.time_off.incremental_read",
+			# v1.883.0 -- Add Project Files: move to Drive every file the Project form's button had to
+			# keep in ERPNext because Drive did not take it (File.custom_drive_pending_folder set). The
+			# File rows are the work list, so a deploy's FLUSHDB loses nothing. With nothing held (the
+			# usual state) it is one query and no job. See google_drive/project_files.py.
+			"erpnext_enhancements.google_drive.project_files.move_pending_project_files",
 		],
 		# NOTE ON MINUTES, which outlived the entries that motivated it. Chat used to own
 		# :25, :50, :35, 03:10, 03:45, 04:25, 04:30 and 04:40 in this dict, chosen to sit

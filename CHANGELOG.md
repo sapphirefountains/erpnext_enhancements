@@ -7,6 +7,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.883.0] - 2026-12-08
+
+### Added
+
+- **Add Project Files: a button on the Project form's Details tab that sends files and photos to
+  the project's Google Drive folder first and links them in ERPNext.** The operations manager
+  asked for an easier way to add a project's files and photos, with the original going to Drive
+  and ERPNext linking to it, "linked together so we don't see duplicates but so that we can see
+  the file". The button sits in a new *Project Files* section at the end of the Details tab, with
+  a one-line note saying where files go.
+  - **The dialog is built for a phone.** *Take photo* and *Record video* open the camera (touch
+    screens only). *Choose files* takes several at once from the photo library or the device's
+    files, and a desktop can drop files. *Drive folder* defaults to **Automatic**: photos and
+    videos go to `Project Management/Pictures`, everything else to the project folder. Any folder
+    of the standard tree can be picked instead. Each file gets a row with its size, a progress
+    bar, the outcome, and Retry. An iPhone calls every camera shot `image.jpg`; those are renamed
+    `Photo <date time>.jpg`, and the server still adds ` (2)` to a name the project already has,
+    because Frappe's sidebar shows one row per file name.
+  - **Drive first, one File, no second copy.** Each file goes to Frappe's own `upload_file` with
+    `method` set to the new `google_drive/project_files.receive_project_file`. Frappe checks write
+    permission on the Project and reassembles its chunks, then, because `method` is set, creates
+    no File and hands over the bytes. The method uploads them to Drive and inserts one link-only
+    File: the Drive link, the Drive id, private, no bytes, named exactly as the hourly shadow sync
+    would name it. The sync keys on the Drive id, so it adds no second row and renames nothing.
+    The form script never asks for `optimize`: Frappe's own uploader shrinks every photo over
+    200 KB to 1024x768, and a project photo belongs in Drive at full size.
+  - **The folder is made when missing.** 42 of the 78 active projects had no linked Drive folder
+    on 2026-12-08, and until now only the Opportunity hand-off or the Drive Link Manager made one.
+    The first upload now makes `<customer folder>/<PRJ - name>/` and the standard subfolders,
+    under the customer's linked folder, else a folder named for the customer, else
+    `Unknown Customer`, finding before creating at each level. A folder the daily reconcile has
+    flagged **missing** is never replaced behind the Drive Link Manager's back.
+  - **A file is never lost when Drive does not take it.** Drive not set up, Drive erroring, or the
+    folder flagged missing: the file is kept as a private ERPNext attachment, marked with the
+    folder it is waiting for in the new hidden field `File.custom_drive_pending_folder`, and the
+    row says so. A 404 from the project folder itself flags the folder on the record, after the
+    request's rollback so the flag survives it. `move_pending_project_files` runs every 10 minutes
+    (one deduplicated long-queue job, time-boxed at 20 minutes), uploads each held file, turns
+    **the same File row** into the Drive link, and deletes the local bytes after commit unless
+    another File still uses them. It reads the File table rather than a queued job, so a deploy's
+    Redis `FLUSHDB` loses nothing. The old mirror (`drive_sync.on_file_attached`) skips a held
+    file, so it is not copied twice.
+  - **Size.** The limit is the lower of Frappe's `max_file_size` (1000 MB on prod) and 300 MB,
+    because the whole file passes through one web worker's memory on its way to Drive. A larger
+    file, a long video say, goes straight into the project's Drive folder (*View › Open Drive
+    Folder*), and the hourly shadow sync links it within the hour. The dialog says so.
+- **Drive files preview in the form sidebar.** `global_enhancements/drive_attachment_preview.js`
+  (global bundle, after `attachment_preview_nav.js`) draws any File whose address is a Drive or
+  Google Docs link through Drive's own `/preview` iframe. frappe 16.61 chooses the preview by the
+  file name, so a Drive link named `.jpg` was drawn as an `<img>` of a Drive web page, a broken
+  picture. That covered every upload above and the 16,684 shadow links already on Projects.
+  Everything else is passed through untouched. The viewer must be signed in to a Google account
+  that can open the file. iPhone Safari blocks third-party cookies by default, so its frame can
+  ask to sign in; the pane's new-tab link still works there.
+
+### Changed
+
+- `drive_utils.project_folder_paths(project_type)` returns the folder tree
+  `create_project_subfolders` makes (the Drive Folder Template rows, else the built-in five), so
+  the upload dialog offers exactly the folders the provisioner creates. No behavior change for
+  provisioning.
+
+### Notes
+
+- **How it worked before (from the code and read-only prod queries, 2026-12-08).** Attachment
+  sync is on. A file attached the ordinary way is stored in ERPNext and a background job copies it
+  to the **root** of the project's Drive folder. That gives one File row, so nothing shows twice,
+  but two copies of the bytes. The copy happens only if the project already had a folder at upload
+  time, and a deploy's Redis flush destroys any copy still queued. On prod, 498 Project attachments
+  (619 MB) exist only in ERPNext, and 36 exist in both places. About 130 Project uploads since
+  mid-June never reached Drive. Files added in Drive appear in ERPNext hourly as link-only shadows.
+- **Unchanged:** the form's own *Attach File* and drag-drop still store the file in ERPNext and
+  mirror it to the folder root. Files already uploaded that way are not migrated; moving them is a
+  separate decision.
+- **Deleting** a link File in ERPNext does not delete the Drive file (the service account cannot
+  delete in the Shared Drive), and the next hourly walk re-adds it as a shadow. That is how shadows
+  already behave. Remove a file in Drive.
+- **Deploy:** four Custom Fields (three on Project, one on File) and the Project field order, all
+  through fixtures on migrate. No patch: the File field has no default, and nothing reads it as
+  anything but "set or not". The new 10-minute job returns at once when nothing is held.
+- **Tests:** `tests/test_project_files_upload.py` (38, bench-free, own CI step) holds the server.
+  `scripts/test_project_files_upload.mjs` (29 checks) runs the real form script in a vm over a stub
+  of frappe 16.61, and `scripts/test_drive_attachment_preview.mjs` (9 checks) runs the preview
+  wrapper over 16.61's own `get_preview_type`. Both node files run in one new CI step. Not tested
+  without a bench: a real phone upload, the Drive iframe, chunked uploads above 25 MB through a
+  real web worker, and the fixtures placing the section on a live form.
+
 ## [1.880.2] - 2026-12-07
 
 ### Fixed

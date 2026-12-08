@@ -409,6 +409,31 @@ def trash_folder(service, file_id, shared_drive_id=None):
 			raise error
 
 
+#: The subfolders every project folder gets when the settings' template table is empty (it is on
+#: production). ``project_files`` also reads it: "Project Management/Pictures" is where a photo or
+#: video sent with the Project form's Add Project Files button lands by default.
+DEFAULT_PROJECT_FOLDER_TEMPLATE = (
+	"Accounting & Legal",
+	"Build",
+	"Design",
+	"Project Management",
+	"Project Management/Pictures",
+)
+
+
+def project_folder_paths(project_type=None):
+	"""The project subfolder paths, ``/``-separated: the settings' template rows (unscoped ones, plus
+	those scoped to ``project_type``), or :data:`DEFAULT_PROJECT_FOLDER_TEMPLATE` when there are none."""
+	settings = frappe.get_cached_doc("Project Folder Google Drive Settings")
+	rows = settings.get("project_folder_template") or []
+	return [
+		(row.folder_path or "").strip()
+		for row in rows
+		if (row.folder_path or "").strip()
+		and (not row.project_type or (project_type and row.project_type == project_type))
+	] or list(DEFAULT_PROJECT_FOLDER_TEMPLATE)
+
+
 def create_project_subfolders(service, project_folder_id, shared_drive_id, project_type=None):
 	"""Find-or-create the standard project subfolder tree inside a project folder.
 
@@ -433,21 +458,7 @@ def create_project_subfolders(service, project_folder_id, shared_drive_id, proje
 	Side effects:
 		Multiple Google Drive API calls (list / create folders).
 	"""
-	default_template = [
-		"Accounting & Legal",
-		"Build",
-		"Design",
-		"Project Management",
-		"Project Management/Pictures",
-	]
-	settings = frappe.get_cached_doc("Project Folder Google Drive Settings")
-	rows = settings.get("project_folder_template") or []
-	paths = [
-		(row.folder_path or "").strip()
-		for row in rows
-		if (row.folder_path or "").strip()
-		and (not row.project_type or (project_type and row.project_type == project_type))
-	] or default_template
+	paths = project_folder_paths(project_type)
 
 	created = {}
 	for path in paths:
