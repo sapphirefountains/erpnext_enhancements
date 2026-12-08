@@ -476,10 +476,12 @@ class TestTheProjectHook(unittest.TestCase):
 class FakeProject:
 	"""A Project being saved: what it carries now, and what was stored before (None: new)."""
 
-	def __init__(self, opportunity, stored=None, new=False):
+	def __init__(self, opportunity, stored=None, new=False, flags=None):
 		self.values = {"custom_opportunity": opportunity}
 		self.stored = stored
 		self.new = new
+		# Document.flags is a frappe._dict; insert/save(ignore_permissions=True) sets the key.
+		self.flags = dict(flags or {})
 
 	def get(self, key, default=None):
 		return self.values.get(key, default)
@@ -558,6 +560,45 @@ class TestTheOpportunityLinkGuard(unittest.TestCase):
 		finally:
 			sys.modules["frappe"].flags["in_migrate"] = False
 		self.assertEqual(STATE["thrown"], [])
+
+	def test_server_code_that_skips_permissions_may_link_it(self):
+		# Service-call intake inserts the deal and its Project as whoever takes the call, and
+		# Service Call create is open to roles that cannot read an Opportunity.
+		self.guard(FakeProject(OPP, new=True, flags={"ignore_permissions": True}))
+		self.guard(FakeProject(OPP, stored="CRM-OPP-2099-00002", flags={"ignore_permissions": True}))
+		self.assertEqual((STATE["thrown"], STATE["perm_checks"]), ([], []))
+
+	def test_a_normal_save_without_the_flag_is_still_refused(self):
+		# A Desk save, frappe.client and Data Import leave the flag unset; other flags change nothing.
+		for flags in ({}, {"ignore_permissions": False}, {"ignore_mandatory": True, "ignore_links": True}):
+			with self.subTest(flags=flags):
+				with self.assertRaises(sys.modules["frappe"].PermissionError):
+					self.guard(FakeProject(OPP, new=True, flags=flags))
+
+	def test_service_call_intake_is_the_flagged_path(self):
+		# The skip above exists for this caller. If _make_project ever stops inserting with
+		# ignore_permissions, intake by a supervisor who cannot read deals would be refused.
+		source = (REPO_ROOT / "erpnext_enhancements" / "sapphire_maintenance" / "service_calls.py").read_text(
+			encoding="utf-8"
+		)
+		body = source[source.index("def _make_project(") :]
+		body = body[: body.index("\ndef ")]
+		self.assertIn('values["custom_opportunity"] = opportunity', body)
+		self.assertIn("doc.insert(ignore_permissions=True)", body)
+
+	def test_a_duplicated_project_does_not_carry_the_link(self):
+		# Project "Duplicate" copies every field without no_copy. A copy that kept the link would
+		# claim a second Project for the same deal, and the guard would refuse it, confusingly, to
+		# anyone who cannot read the deal.
+		import json
+
+		rows = json.loads(
+			(REPO_ROOT / "erpnext_enhancements" / "fixtures" / "custom_field.json").read_text(
+				encoding="utf-8"
+			)
+		)
+		(field,) = [r for r in rows if r["name"] == "Project-custom_opportunity"]
+		self.assertEqual(field["no_copy"], 1)
 
 
 if __name__ == "__main__":

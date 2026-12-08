@@ -79,6 +79,19 @@ much information from the Project and Opportunity as it can reasonably fill in."
   Project `validate`, `comment_copy.guard_opportunity_link`, refuses a new or changed link to an
   Opportunity the person saving cannot read, in plain words. A link already stored passes untouched
   on every later save, and clearing one passes.
+  - **A save with `ignore_permissions` passes the guard** (third review round). Service-call intake
+    (`service_calls._make_project`) inserts the deal and its Project in one go, as whoever takes the
+    call. Service Call create is open to Maintenance Supervisor and Projects Manager, and neither
+    can read an Opportunity. Every such user today also holds a sales or design role, but the first
+    supervisor without one would have had every intake refused and rolled back. Only server code
+    that has done its own check sets the flag. A Desk save, `frappe.client` and Data Import never
+    do, and a posted document cannot, because frappe 16.61's `Document.update` drops `flags` (it
+    is in `RESERVED_KEYWORDS`).
+  - **Project "Duplicate" no longer copies the link** (third review round). The
+    `Project-custom_opportunity` Custom Field is now `no_copy` in `fixtures/custom_field.json`,
+    which fixture sync applies on migrate; no patch is needed. A copy that kept the link claimed a
+    second Project for the same deal, and the guard refused it to anyone who could not read the
+    deal, with a message that made no sense to them.
 - **The trip fill reads only what the person may.** `before_insert` fills nothing from a job the
   person saving cannot read, and a Project's Opportunity is read only by someone who may read it
   too, in the endpoint as well (`trip_prefill.may_read`).

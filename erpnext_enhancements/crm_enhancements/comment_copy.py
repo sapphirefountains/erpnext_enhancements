@@ -44,7 +44,10 @@ Link, and the copies run as whoever saves: a link typed in by someone who cannot
 would copy its files (private ones too) on the next save by someone who can, and the creator's
 job would adopt it as the deal's Project. So :func:`guard_opportunity_link`, a Project
 ``validate``, refuses a new or changed link to an Opportunity the person saving cannot read. A
-link already stored passes untouched on every later save.
+link already stored passes untouched on every later save. A save with ``ignore_permissions``
+passes too: only server code sets that flag, after its own check (service-call intake makes the
+deal and its Project in one go, as whoever takes the call), and a posted document cannot set it,
+since frappe 16.61 drops ``flags`` from every ``Document.update``.
 
 Who can read them: everyone who can read the Project, as with the attachments the creator
 already copies. That is the point of copying them, and the reason the deal's emails are not
@@ -263,8 +266,16 @@ def guard_opportunity_link(doc, method=None):
 	"""Project ``validate``: refuse a new or changed ``custom_opportunity`` naming an Opportunity
 	the person saving cannot read (Administrator always may). A stored link that is not changed
 	passes, and so does clearing it. ``doc.get`` because doc_events fire during ERPNext's own test
-	bootstrap, before this app's Custom Fields exist."""
+	bootstrap, before this app's Custom Fields exist.
+
+	A save made with ``ignore_permissions`` passes: that is server code that has gated the caller
+	itself, such as ``service_calls.create_service_call``, which inserts the Opportunity and its
+	Project together as whoever takes the call. Service Call create is open to roles that cannot
+	read an Opportunity. A Desk save, ``frappe.client`` and Data Import never set the flag, and a
+	posted document cannot: ``flags`` is in frappe's ``RESERVED_KEYWORDS`` (read at v16.61.0)."""
 	if frappe.flags.get("in_migrate") or frappe.flags.get("in_install") or frappe.flags.get("in_patch"):
+		return
+	if (getattr(doc, "flags", None) or {}).get("ignore_permissions"):
 		return
 	incoming = doc.get("custom_opportunity") or ""
 	if not incoming or frappe.session.user == "Administrator":

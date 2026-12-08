@@ -19534,7 +19534,7 @@
   "mandatory_depends_on": null,
   "module": null,
   "name": "Project-custom_opportunity",
-  "no_copy": 0,
+  "no_copy": 1,
   "non_negative": 0,
   "options": "Opportunity",
   "permlevel": 0,
