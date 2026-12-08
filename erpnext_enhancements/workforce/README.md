@@ -165,7 +165,9 @@ instead, which is the only way that state ever renders.
 
 `sites.py` answers "where is this project's site?" from three places, in a fixed order:
 the project's **Sapphire Maintenance Profile** (a tech pinned it) → the linked **Address**'s
-`custom_latitude/longitude` → the Project's own `custom_site_latitude/longitude`
+`custom_latitude/longitude` (the Primary Address, else the Customer / Lead Address: the first of
+the two the Project names, never the billing office's pin over the job site's own point) → the
+Project's own `custom_site_latitude/longitude`
 (`Geocoded` by the app, or `Manual`) → nothing. `radius_m` is `ERPNext Enhancements
 Settings.geofence_radius_m`; 0 disables the geofence and nothing is ever flagged off-site.
 `site_coordinates_bulk` does it for every active project in three queries and feeds
@@ -174,8 +176,7 @@ clock-in.
 
 On 2026-09-17 almost nothing could answer the question (0 of 16 profiles with coordinates,
 0 active projects linking an Address, 11 of 1,024 Addresses geocoded), so the module also
-**geocodes** a project's address text (`custom_project_address`, else the linked Address)
-through the Google Geocoding REST API with `requests` — no SDK, per ADR 0004 — into the new
+**geocodes** a project's address text through the Google Geocoding REST API with `requests` — no SDK, per ADR 0004 — into the new
 Project fields, source `Geocoded`. Three drivers: Project `on_update` enqueues a geocode when
 the address changed or coordinates are missing (a `Manual` pin is never overwritten); the
 `backfill_project_site_coordinates` patch enqueues a bounded batch once; and
@@ -185,6 +186,17 @@ idempotent and never raises. Note the key (`Travel Settings.google_maps_api_key`
 described there as a browser key restricted by HTTP referrer; if the console restricts it,
 server-side calls return `REQUEST_DENIED`, which is logged once per project and otherwise
 harmless — a project without coordinates simply gets no off-site check.
+
+**Which address (v1.883.0).** `project_address_text` reads `PROJECT_ADDRESS_FIELDS` in order:
+the typed `custom_project_address`, then ERPNext's **Primary Address** link (`primary_address`),
+then the older Customer / Lead Address link; a linked Address as its `custom_full_address`, else
+its lines joined. The save hook's change key, the geocode's own read and the daily backfill's
+candidate filter all use the same three fields, and so do the calendar-sync readers that call
+`project_address_text`. Until v1.883.0 only the typed field and the older link were read, and a
+Project made from an Opportunity holds neither (`crm_enhancements/project_copy.py` copies the
+deal's site into `primary_address`): on production on 2026-12-08, 0 of the 52 made since
+2026-06-01 had a site point. The first daily backfill after the deploy picks up the active ones
+(15 that day) within its 200-a-run bound; inactive ones geocode on their next save.
 
 ## Tracking health (v1.480.0)
 
