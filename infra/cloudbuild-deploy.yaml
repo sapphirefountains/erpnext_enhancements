@@ -1,5 +1,5 @@
 # The app deploy, for app-deploy-test and app-deploy-prod. The one step below runs the deploy
-# script, infra/deploy/cloudbuild_deploy.sh, out of the build's own checkout (v1.880.3). These
+# script, infra/deploy/cloudbuild_deploy.sh, out of the build's own checkout (v1.881.1). These
 # notes say what the deploy does and why; the script's own comments cover its sections.
 #
 # `systemctl restart frappe-bench` at the end restarts every bench process on both kinds of
@@ -115,7 +115,7 @@
 # build has no $PIN and runs `deploy` alone on any version. The chain for a VM without bench-run
 # cannot pin either. Installing bench-run 2 is a person's step as root (infra/docs/deploy-sudo.md).
 #
-# The deploy script is a file of its own (v1.880.3), not this step's `- |` argument. Cloud Build
+# The deploy script is a file of its own (v1.881.1), not this step's `- |` argument. Cloud Build
 # refuses a build whose step has an argument longer than 10,000 characters, and the whole script was
 # one argument: v1.880.0 took it past the limit, every deploy from main was refused, and v1.880.2 only
 # bought room by moving its notes up here. The step now hands `sh` a path. That changes three things:

@@ -31,7 +31,8 @@
  *      rows, and drawn on cards that arrive after the first render (a realtime redraw, a scrolled
  *      page); a row that already has them draws at once without a fetch.
  *   3. No navy: a deal over 4000 gets no class, and the file has no trace of the old one.
- *   4. Dots: one per distinct stream color, each titled with the full list of streams (and so is the container).
+ *   4. Dots: one per distinct stream color, each titled with the full list of streams (and so is the container),
+ *      each holding its stream's letter (B, D, S, E) in the ink that reads better on it (v1.881.0).
  *   5. No pills, no comment count, no heart on a tagged, commented card; the assignees stay.
  *   6. The contact row: the name with the phone after it on one row, the phone row gone; a name
  *      without a phone alone; a phone without a contact dropped; with "Show Labels" on too.
@@ -487,6 +488,18 @@ const row_value = (row) => $(row).children("span").els.slice(1).map((e) => e.tex
 		// 3. no navy
 		check(!c1.els[0].all().some((e) => [...e.classes].some((c) => c.includes("high-value"))) && c1.els[0].classes.size === 1, "a deal over 4000 gets no class: it reads on the normal card background");
 		check(!SOURCE.includes("opportunity-high-value") && !SOURCE.includes("HIGH_VALUE"), "the file has no trace of the navy fill");
+		const map_of = (name) => {
+			const m = SOURCE.match(new RegExp("const " + name + " = \{([^}]*)\}"));
+			// comments dropped first, so a quotation in one is never read as an entry
+			const body = m ? m[1].replace(/\/\/.*$/gm, "") : "";
+			return Object.fromEntries([...body.matchAll(/(\w+):\s*"([^"]*)"/g)].map((x) => [x[1], x[2]]));
+		};
+		const colors = map_of("COLOR_MAP");
+		const letters = map_of("LETTER_MAP");
+		check(Object.keys(colors).length === 4 && same(Object.keys(colors).sort(), Object.keys(letters).sort()), "every colored stream has a letter, and every letter a color");
+		check(new Set(Object.values(letters)).size === Object.keys(letters).length && Object.values(letters).every((l) => l.length === 1), "the letters are single characters and distinct");
+		check(Object.values(colors).every((hex) => /^#[0-9A-Fa-f]{6}$/.test(hex)), "every stream color is six-digit hex, so the contrast check reads it as written");
+		check(colors.Design === "#B14AC3", "Design is the darker violet (v1.881.0): white on #B34FC5 read 4.34:1");
 
 		// 4. dots
 		const dots = c1.find(".value-stream-dot").els;
@@ -495,6 +508,7 @@ const row_value = (row) => $(row).children("span").els.slice(1).map((e) => e.tex
 		check(c1.find(".kanban-card-value-stream").attr("title") === "Value streams: Build, Design", "and the container says the same");
 		check(c1.find(".kanban-card-value-stream").els[0].parent.has("kanban-card-meta"), "the dots sit in the meta row");
 		check(c2.find(".value-stream-dot").length === 0, "no streams, no dots");
+		check(same(dots.map((d) => d.text()), ["B", "D"]), "each dot holds its stream's letter");
 
 		// 5. no pills, no count, no heart
 		check(c1.find(".kanban-tags").length === 0 && c1.find(".tag-pill").length === 0, "a tagged deal shows no pills");
@@ -540,6 +554,31 @@ const row_value = (row) => $(row).children("span").els.slice(1).map((e) => e.tex
 		const redrawn = view.draw(late_doc);
 		await tick();
 		check(desk.calls.length === 0 && redrawn.$card.find(".value-stream-dot").length === 1 && redrawn.$card.find(".kanban-card-contact-phone").length === 1, "a row that already carries its streams draws at once, with no fetch, and the contact row merges again");
+
+		// the letters (v1.881.0): one per stream, distinct, in an ink that reads on its own dot
+		desk.frappe.call = (args) => {
+			desk.calls.push(args);
+			return Promise.resolve({ message: ["Build", "Design", "Service", "Events"].map((value_stream) => ({ parent: "OPP-5", value_stream })) });
+		};
+		const four = view.draw({ name: "OPP-5", customer_name: "Four Co", party_name: "Four Co", opportunity_from: "Customer", primary_contact: "", custom_contact_mobile_number: "", opportunity_amount: 1 });
+		await tick();
+		const four_dots = four.$card.find(".value-stream-dot").els;
+		check(same(four_dots.map((d) => d.text()), ["B", "D", "S", "E"]), "the letters: B Build, D Design, S Service, E Events");
+		check(same(four_dots.map((d) => d.css_.color), ["#FFFFFF", "#FFFFFF", "#1C2126", "#1C2126"]), "white on Build and Design, near-black on Service and Events");
+		const luminance = (hex) => {
+			const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+			return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+		};
+		const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+		check(
+			four_dots.every((d) => {
+				const fill = d.css_["background-color"];
+				const ink = d.css_.color;
+				const other = ink === "#FFFFFF" ? "#1C2126" : "#FFFFFF";
+				return contrast(fill, ink) >= contrast(fill, other) && contrast(fill, ink) >= 4.5;
+			}),
+			"each letter's ink is the better of the two on its dot, and at least 4.5:1 (WCAG AA: a 10px letter is not large text)"
+		);
 
 		const stopped = { prevented: 0, stopped: 0 };
 		const event = { preventDefault: () => (stopped.prevented += 1), stopPropagation: () => (stopped.stopped += 1), button: 0 };

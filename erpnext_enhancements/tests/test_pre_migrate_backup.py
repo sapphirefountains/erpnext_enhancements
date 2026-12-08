@@ -11,7 +11,7 @@ Two rules, both enforced by files that run nowhere but on a VM:
 
 Both run infra/bench_update.sh. These tests read the two Cloud Build files (a small reader
 for the upstream file's one block scalar, cross-checked with PyYAML where it is installed)
-and the deploy script the deploy file's step runs (v1.880.3), run that script whole against
+and the deploy script the deploy file's step runs (v1.881.1), run that script whole against
 stand-ins for gcloud, curl, git and ssh-keygen (DeployScriptRunTests), run the
 upstream file's tag check with `sh`, and run the script itself against a scratch bench with
 a stub `bench` (and a stub `df` that can report a chosen free figure) on PATH and real git
@@ -52,7 +52,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 INFRA = REPO_ROOT / "infra"
 SCRIPT = INFRA / "bench_update.sh"
 DEPLOY_YAML = INFRA / "cloudbuild-deploy.yaml"
-#: The deploy script, which the deploy file's one step runs (v1.880.3). It was the step's `- |`
+#: The deploy script, which the deploy file's one step runs (v1.881.1). It was the step's `- |`
 #: argument until Cloud Build's 10,000-character limit on an argument stopped every deploy. Cloud
 #: Build substitutes nothing in a file, so this is the shell's own text: `$NAME`, never `$$NAME`.
 DEPLOY_SCRIPT = INFRA / "deploy" / "cloudbuild_deploy.sh"
@@ -89,7 +89,7 @@ def _code(text):
 def _script_block(path):
 	"""The step's `- |` block scalar, dedented, exactly as Cloud Build hands it to `sh -c`
 	(before its own `$$` -> `$` substitution). The upstream file has one; the deploy file's script
-	is a file of its own since v1.880.3 (_deploy_script)."""
+	is a file of its own since v1.881.1 (_deploy_script)."""
 	lines = path.read_text(encoding="utf-8").splitlines()
 	start = next(i for i, line in enumerate(lines) if line.strip() == "- |")
 	base = len(lines[start]) - len(lines[start].lstrip())
@@ -144,7 +144,7 @@ _BENCH_RUN_IF = re.compile(
 #: What a prod build refuses with when main has moved past its commit (v1.877.0), in the build
 #: container and on the VM alike.
 PIN_REFUSAL = "a newer commit is on main; approve the newest waiting build instead"
-#: The prod pin's second check, as the deploy script writes it (v1.880.3: a file, so `$`, not `$$`): the
+#: The prod pin's second check, as the deploy script writes it (v1.881.1: a file, so `$`, not `$$`): the
 #: first thing after the deploy user's lock, because a run can wait there up to 900s for another to
 #: end and a commit can merge meanwhile. On a prod build $PIN is the build's commit and the check
 #: asks GitHub for main's tip; on TEST $PIN is blank, `[ -n '' ]` is false, and none of it runs. Its
@@ -321,7 +321,7 @@ class DeployYamlTests(unittest.TestCase):
 		self.assertEqual(commands[0], "set -e")
 
 	def test_the_step_runs_the_deploy_script_from_its_own_checkout(self):
-		"""v1.880.3: the step hands `sh` the script's path in /workspace, where Cloud Build checks out
+		"""v1.881.1: the step hands `sh` the script's path in /workspace, where Cloud Build checks out
 		the build's own commit, the one it read the deploy file from. Its arguments are that path
 		alone: no script is a Cloud Build argument any more, so none can reach the 10,000 limit."""
 		try:
@@ -387,7 +387,7 @@ class DeployYamlTests(unittest.TestCase):
 			self.assertEqual(result.returncode, 0, shell + result.stderr)
 
 	def test_shellcheck(self):
-		"""v1.880.3: a file of its own, so shellcheck can read it (it could not read a YAML block).
+		"""v1.881.1: a file of its own, so shellcheck can read it (it could not read a YAML block).
 		Its one directive is a deliberate `A && B || C`, which says why on the line above it."""
 		_tool_or_skip(self, shutil.which("shellcheck"), "shellcheck")
 		result = subprocess.run(["shellcheck", str(DEPLOY_SCRIPT)], capture_output=True, text=True)
@@ -723,7 +723,7 @@ class ProdPinTests(unittest.TestCase):
 	own commit is the tip of main, and refuses before anything touches the VM otherwise. The check
 	runs here with `sh`, Cloud Build's substitutions given as variables and stand-ins for git, gcloud
 	and curl on PATH. Since v1.880.0 it reads main with a read token from the Cloud Build GitHub
-	connection, so it works once the repository is private. Since v1.880.3 the build passes those
+	connection, so it works once the repository is private. Since v1.881.1 the build passes those
 	substitutions to the script as variables too (its `env:`), so this runs it as the build does."""
 
 	def setUp(self):
@@ -1541,7 +1541,7 @@ class UpstreamYamlTests(unittest.TestCase):
 		(step,) = yaml.safe_load(UPSTREAM_YAML.read_text(encoding="utf-8"))["steps"]
 		self.assertEqual(step["entrypoint"], "sh")
 		self.assertEqual(step["args"][1], _script_block(UPSTREAM_YAML))
-		# The deploy file's script is a file of its own (v1.880.3): the step's one argument is its path.
+		# The deploy file's script is a file of its own (v1.881.1): the step's one argument is its path.
 		(step,) = yaml.safe_load(DEPLOY_YAML.read_text(encoding="utf-8"))["steps"]
 		self.assertEqual(step["entrypoint"], "sh")
 		self.assertEqual(step["args"], [DEPLOY_SCRIPT_IN_BUILD])
@@ -1716,7 +1716,7 @@ class CloudBuildArgLengthTests(unittest.TestCase):
 	with an argument over 10,000 characters. The deploy script grew from 5,337 characters
 	(v1.879.0) to 10,130 (v1.880.0); the refused `$PIN` hid it until v1.880.1 merged, and then both
 	app-deploy-test and app-deploy-prod were refused again. Its notes moved to the top of the file
-	(where nothing counts against the limit) and each argument is held to 9,500 here. v1.880.3 then
+	(where nothing counts against the limit) and each argument is held to 9,500 here. v1.881.1 then
 	moved the script itself into a file of its own (DEPLOY_SCRIPT), so it no longer counts at all;
 	the budget still holds every other step's argument."""
 
@@ -1749,7 +1749,7 @@ class CloudBuildArgLengthTests(unittest.TestCase):
 		self.assertEqual(
 			step["args"],
 			[DEPLOY_SCRIPT_IN_BUILD],
-			"the deploy script runs from its file (v1.880.3); an inline script is one argument, and "
+			"the deploy script runs from its file (v1.881.1); an inline script is one argument, and "
 			"Cloud Build refuses one longer than 10,000 characters",
 		)
 
@@ -1855,7 +1855,7 @@ class TerraformTests(unittest.TestCase):
 				self.assertNotIn("_TARGET", block, name)
 		deploy = _deploy_script()
 		self.assertIn('if [ "$_TARGET" = "prod" ]; then', deploy)
-		# The trigger's _TARGET reaches the script only through the step's env (v1.880.3).
+		# The trigger's _TARGET reaches the script only through the step's env (v1.881.1).
 		self.assertIn("      - '_TARGET=$_TARGET'\n", DEPLOY_YAML.read_text(encoding="utf-8"))
 		self.assertIn('PIN="$COMMIT_SHA"', deploy)
 		self.assertIn(PIN_REFUSAL, deploy)

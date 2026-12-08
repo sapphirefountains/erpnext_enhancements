@@ -34,7 +34,7 @@ signs in.
 | The prod pin's read of main's tip, in the build container | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.880.0):** a read token minted by the Cloud Build GitHub connection |
 | The prod pin's second read, on the VM under the deploy lock | the same | Needs a credential | **Handled (v1.880.0):** the same token, handed over on the ssh session's standard input, and only to a VM whose bench-run is older than version 2 or missing. A VM on bench-run 2 makes no such read and gets no token: bench-run checks main itself after its fetch |
 | The prod check after the restart (`bench-run state`) | reads the bench, not GitHub | Unchanged | Unaffected |
-| Cloud Build fetching the build files for every trigger, and the app deploys' checkout of their own commit, whose `infra/deploy/cloudbuild_deploy.sh` is the script they run (v1.880.3) | the 2nd-gen GitHub connection (a GitHub App) | Works with private repositories | **Owner check:** the app's installation must include this repository, and is best limited to the repositories Cloud Build builds ([step 3](#the-owners-steps-in-order)) |
+| Cloud Build fetching the build files for every trigger, and the app deploys' checkout of their own commit, whose `infra/deploy/cloudbuild_deploy.sh` is the script they run (v1.881.1) | the 2nd-gen GitHub connection (a GitHub App) | Works with private repositories | **Owner check:** the app's installation must include this repository, and is best limited to the repositories Cloud Build builds ([step 3](#the-owners-steps-in-order)) |
 | `app-upstream-test`, `app-upstream-prod`, `app-upstream-auto` | fetch only frappe and erpnext release tags from the public `github.com/frappe` repositories | Unchanged | Unaffected. Their build files come through the connection |
 | `app-upstream-auto`'s read of main's tip (`main_tip()` in `upstream_auto.py`), used only when the build's `$COMMIT_SHA` is blank | `git ls-remote` over the anonymous URL | Needs a credential | **Handled (v1.880.0):** the same connection read token, asked for by the build's own account |
 | `startup_script.sh` | never clones the app | Unchanged | Unaffected |
@@ -87,7 +87,7 @@ breaks on the day of the flip.
   ```
 
   On December 4 it found six lines, all known:
-  - `APP_REPO` in `infra/deploy/cloudbuild_deploy.sh` (in `cloudbuild-deploy.yaml` until v1.880.3)
+  - `APP_REPO` in `infra/deploy/cloudbuild_deploy.sh` (in `cloudbuild-deploy.yaml` until v1.881.1)
     and in `upstream_auto.py` (both read signed in);
   - the `$id` in `design_review/bundle.schema.json` (a name, never fetched);
   - three test files' copies of those URLs. `test_deploy_sudo.py`'s is the runbook's public download

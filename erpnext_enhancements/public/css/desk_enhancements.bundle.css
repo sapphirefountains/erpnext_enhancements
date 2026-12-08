@@ -2158,12 +2158,23 @@ body.desktop-page .desktop-icon .icon-title,
     order: -1;
 }
 
-/* Individual dots */
+/* Individual dots. Since v1.881.0 each holds its stream's letter (B, D, S, E),
+   so it grew from 8px to 16px, about the height of the assignee avatars on the
+   same row. The letter's color is set inline by kanban_customization.js
+   (white or near-black, whichever reads better on that fill). */
 .value-stream-dot {
-    width: 8px;
-    height: 8px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0;
+    user-select: none;
     box-shadow: 0 0 2px rgba(0,0,0,0.2);
 }
 
