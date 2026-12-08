@@ -109,12 +109,16 @@ def _short_site(title):
 
 
 def _project_row(project):
-	"""``{name, project_name, status, project_type, custom_project_address, custom_customer__lead_address}``."""
+	"""``{name, project_name, status, project_type}`` and the job-site fields
+	``workforce.sites.project_address_text`` reads (``PROJECT_ADDRESS_FIELDS``: the typed address,
+	the Primary Address, the Customer / Lead Address)."""
 	if not project:
 		return {}
 	fields = ["name", "project_name", "status", "project_type"]
 	fields += [
-		c for c in ("custom_project_address", "custom_customer__lead_address") if _has_column("Project", c)
+		c
+		for c in ("custom_project_address", "primary_address", "custom_customer__lead_address")
+		if _has_column("Project", c)
 	]
 	row = frappe.db.get_value("Project", project, fields, as_dict=True)
 	return dict(row) if row else {}

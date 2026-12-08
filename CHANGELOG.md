@@ -94,6 +94,85 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without a bench: a real phone upload, the Drive iframe, chunked uploads above 25 MB through a
   real web worker, and the fixtures placing the section on a live form.
 
+## [1.883.0] - 2026-12-08
+
+### Fixed
+
+- **A Project made from an Opportunity now gets a site point.** The site geocoder
+  (`workforce/sites.py`) found a Project's job site in two places only: the typed
+  `custom_project_address` and the `custom_customer__lead_address` link. A Project made from an
+  Opportunity holds neither. `crm_enhancements/project_copy.py` copies the deal's job site into
+  ERPNext's own **Primary Address** (`primary_address`) and the person into the **Primary
+  Contact**. On production on 2026-12-08, 0 of the 52 Projects made from a deal since 2026-06-01
+  held either older field, and 0 of them had a site point. The time kiosk's off-site check, the
+  planners' routes and the kiosk's nearest-first sort had no site for any of them.
+  - `project_address_text` now reads, in order: the typed address, then the Primary Address, then
+    the Customer / Lead Address. It is the same order `api/travel._project_contact` and
+    `travel_management/trip_prefill.job_facts` use (draft PR #1573, copied here rather than
+    imported, since that PR has not merged). A linked Address keeps the formatting it already
+    had: its `custom_full_address`, else its lines joined. An Address with nothing on it gives
+    way to the next link.
+  - **Every path that leads to a geocode** now sees the Primary Address. The Project `on_update`
+    hook's change key used to read "" for these Projects, so a save never queued a geocode. The
+    geocode's own read now asks for the column. The daily `backfill_missing_site_coordinates`
+    candidate filter skipped them as "no address".
+  - **`site_coordinates_bulk`** reads the coordinates of a pinned Primary Address (5 of the 35
+    Primary Addresses on Projects have one). It takes the Address from the **first link the
+    Project names**, not the first one with a pin: a Customer / Lead Address can be the billing
+    office in another city, and the job site's own geocoded point is the better answer. No
+    Project on production holds both links with different values, so nothing that resolves today
+    changes.
+  - The two calendar-sync readers that call `project_address_text` (`calendar_sync/sources.py`
+    `_project_row` and `cutover.profile_candidates`) build their rows with `primary_address`.
+    Otherwise the reader would read blank for these Projects.
+  - **The planners' route view names the place too.** `routing._project_addresses`, the address
+    line under a stop located from its project, read only `custom_project_address`. These
+    Projects would have a pin with no address beside it. It now reads the same three fields in the
+    same order, imported from `sites.PROJECT_ADDRESS_FIELDS` so the line names the place the point
+    was geocoded from. A linked Address uses the route view's own one-line format (`_addresses`).
+    It still makes two queries however many projects the planner loads.
+- **No backfill patch.** The daily backfill job is already the re-drivable driver. With the
+  filter fixed, its first run after the deploy queues the active Projects that have only a Primary
+  Address: 15 on 2026-12-08, one Google Geocoding call each, well inside its 200-a-run bound.
+  Inactive ones (19 more) geocode on their next save. That run writes `custom_site_latitude`,
+  `custom_site_longitude`, `custom_site_location_source` (`Geocoded`) and
+  `custom_site_geocoded_from` on those Projects. It is the existing job doing what it was built
+  for, and it starts only once the operations manager approves the prod deploy.
+- **A Project Contract started from such a Project now has its site and contact.**
+  `project_contract._prefill_from_project` read only the typed site and person fields, so every
+  contract started from one of those Projects began with both blank.
+  - **The site** (`project_site_address`) is the typed PROJECT ADDRESS, else the Primary Address,
+    else the Customer / Lead Address. A linked Address reads as street then "City, ST ZIP" on one
+    line. A Certificate of Warranty puts it on two lines, as before. `_prefill_warranty_from_project`
+    no longer reads the Address itself; it splits what the common prefill wrote.
+  - **The person** (`project_site_person`) is taken whole: the Primary Contact's name, with the
+    Project's `primary_contact_phone` / `primary_contact_email`, else the Contact's own (this app's
+    `custom_mobile_number` / `custom_email` first). The typed name, phone and email are used only
+    when there is no Primary Contact, or one that gives none of the three. A blank beside a
+    Primary Contact stays blank rather than taking a number typed for somebody else.
+  - For the same reason `_prefill_from_opportunity` now fills the contact only when the contract
+    has none of the three yet. A contract from a Project calls it last, and before this it could
+    put the deal's contact's phone beside the Project's person. A contract from the Opportunity
+    alone is unchanged.
+  - Fields are read only where this site's doctype has them, so a fresh site without the custom
+    Contact fields reads the stock ones. A failed read leaves an Error Log and the draft is still
+    made, as the certificate's address read always did.
+
+### Tests
+
+- `tests/test_project_site_geocode.py` (26 cases, bench-free, own CI step). It covers the reader's
+  order, the save hook, the geocode, the backfill, the bulk resolver and both calendar-sync rows.
+  13 fail against v1.880.2's `sites.py`.
+- `tests/test_project_contract_job_site.py` (23 cases, bench-free, own CI step). It imports the
+  real controller behind a stand-in for the `project_enhancements` package, so the package's
+  `__init__` never runs. It covers the site, the whole person, the Opportunity no longer mixing in,
+  and the certificate's two lines. The behavior cases fail against v1.880.2.
+- `tests/test_warranty_certificate.py`: its fake site now answers `get_meta` for Address and
+  Contact, which the prefill asks before it reads them.
+- `tests/test_planner_routing.py`, three new cases: the route view's line for a Project made from
+  an Opportunity, the typed / Primary / Customer-or-Lead order (an empty Address gives way), and
+  two queries in all. All three fail against v1.880.2's `routing.py`.
+
 ## [1.881.0] - 2026-12-08
 
 ### Changed

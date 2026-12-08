@@ -11,7 +11,8 @@ fills the gap by geocoding the project's own address text into new Project field
 
 Resolution order (``site_coordinates``): the project's **Sapphire Maintenance Profile**
 (a maintenance tech has stood on the site and pinned it) → the linked **Address**'s
-``custom_latitude/longitude`` → the Project's **own** ``custom_site_latitude/longitude``
+``custom_latitude/longitude`` (the Primary Address, else the Customer / Lead Address: the first
+of the two the Project names) → the Project's **own** ``custom_site_latitude/longitude``
 (``Geocoded`` by this module, or ``Manual``) → nothing. ``radius_m`` is the site-wide
 ``ERPNext Enhancements Settings.geofence_radius_m``; 0 means the geofence is off and
 nothing is ever flagged off-site.
@@ -48,6 +49,18 @@ GEOCODE_TIMEOUT_S = 10
 # (tests/test_geocoding_key.py).
 ELEVATION_URL = "https://maps.googleapis.com/maps/api/elevation/json"
 FT_PER_M = 1 / 0.3048
+
+#: Where a Project's job site is written, in the order every reader takes them: the typed
+#: PROJECT ADDRESS, then the **Primary Address** link, then the older Customer / Lead Address
+#: link. ``primary_address`` is ERPNext's own field and the one a Project made from an
+#: Opportunity holds (crm_enhancements/project_copy.py); the other two are this app's and no
+#: such Project made since 2026-06-01 holds either (0 of 52 on production, 2026-12-08). Until
+#: v1.883.0 this module read only those two, so none of those Projects was ever geocoded.
+#: ``api/travel._project_contact`` and ``travel_management/trip_prefill.job_facts`` read the
+#: site in the same order.
+PROJECT_ADDRESS_TEXT = "custom_project_address"
+PROJECT_ADDRESS_LINKS = ("primary_address", "custom_customer__lead_address")
+PROJECT_ADDRESS_FIELDS = (PROJECT_ADDRESS_TEXT, *PROJECT_ADDRESS_LINKS)
 
 #: Project custom fields this module reads and writes (fixture custom_field.json).
 PROJECT_COORD_FIELDS = (
@@ -130,12 +143,12 @@ def site_coordinates_bulk(project_names):
 		return result
 
 	# 2. The Project rows: linked Address + own coordinates, in one read.
-	columns = _has_columns("Project", ("custom_customer__lead_address", *PROJECT_COORD_FIELDS))
+	columns = _has_columns("Project", (*PROJECT_ADDRESS_LINKS, *PROJECT_COORD_FIELDS))
 	projects = []
 	if columns:
 		projects = frappe.get_all("Project", filters={"name": ["in", remaining]}, fields=["name", *columns])
 
-	address_names = sorted({p.get("custom_customer__lead_address") for p in projects if p.get("custom_customer__lead_address")})
+	address_names = sorted({_linked_address(p) for p in projects if _linked_address(p)})
 	addresses = {}
 	if address_names and _has_columns("Address", ("custom_latitude", "custom_longitude")):
 		for row in frappe.get_all(
@@ -147,7 +160,7 @@ def site_coordinates_bulk(project_names):
 				addresses[row.name] = row
 
 	for project in projects:
-		address = addresses.get(project.get("custom_customer__lead_address"))
+		address = addresses.get(_linked_address(project))
 		if address:
 			result[project.name] = _site(address.custom_latitude, address.custom_longitude, SOURCE_ADDRESS, radius)
 			continue
@@ -157,6 +170,18 @@ def site_coordinates_bulk(project_names):
 			result[project.name] = _site(lat, lng, source, radius)
 
 	return result
+
+
+def _linked_address(project_row):
+	"""The Address record a Project's site is: its Primary Address, else its Customer / Lead
+	Address, or None. The first one the Project names, not the first one with a pin: when the
+	Primary Address has no point, the Project's own geocoded point (taken from that same address)
+	is the site, and the other link may be the customer's billing office in another city."""
+	for field in PROJECT_ADDRESS_LINKS:
+		value = (project_row.get(field) or "").strip()
+		if value:
+			return value
+	return None
 
 
 def _valid(lat, lng):
@@ -172,12 +197,28 @@ def _site(lat, lng, source, radius):
 
 
 def project_address_text(project_row):
-	"""The address string to geocode: the Project's own ``custom_project_address``, else
-	the linked Address's ``custom_full_address``, else its address lines joined."""
-	text = (project_row.get("custom_project_address") or "").strip()
+	"""The address string to geocode, from the first of the Project's job-site fields that gives
+	one (``PROJECT_ADDRESS_FIELDS``): its own typed ``custom_project_address``, else its **Primary
+	Address**, else its Customer / Lead Address. A linked Address reads as its
+	``custom_full_address``, else its address lines joined (``_address_record_text``); one with
+	nothing written on it gives way to the next link.
+
+	``project_row`` is anything with ``get``; a field it lacks reads as blank, so a caller that
+	builds the row must ask for ``primary_address`` too (the calendar-sync readers do, v1.883.0).
+	"""
+	text = (project_row.get(PROJECT_ADDRESS_TEXT) or "").strip()
 	if text:
 		return text
-	address_name = project_row.get("custom_customer__lead_address")
+	for field in PROJECT_ADDRESS_LINKS:
+		text = _address_record_text(project_row.get(field))
+		if text:
+			return text
+	return ""
+
+
+def _address_record_text(address_name):
+	"""One Address record as the geocoder's query: its ``custom_full_address``, else its address
+	lines, city, state, ZIP and country joined by commas. "" for a blank name or no such record."""
 	if not address_name:
 		return ""
 	fields = ["address_line1", "address_line2", "city", "state", "pincode", "country"]
@@ -344,7 +385,7 @@ def elevation_at(lat, lng, timeout=GEOCODE_TIMEOUT_S):
 
 
 def _geocode_project(project, force=False):
-	columns = _has_columns("Project", ("custom_project_address", "custom_customer__lead_address", *PROJECT_COORD_FIELDS))
+	columns = _has_columns("Project", (*PROJECT_ADDRESS_FIELDS, *PROJECT_COORD_FIELDS))
 	if "custom_site_latitude" not in columns:
 		return None
 	row = frappe.db.get_value("Project", project, ["name", *columns], as_dict=True)
@@ -423,10 +464,17 @@ def on_project_update(doc, method=None):
 
 
 def _doc_address_text(doc):
-	text = (getattr(doc, "custom_project_address", None) or "").strip()
-	if text:
-		return text
-	return (getattr(doc, "custom_customer__lead_address", None) or "").strip()
+	"""What a geocode of this Project would start from, as a key that changes when its site does:
+	the typed address, else the name of the first Address it links (``PROJECT_ADDRESS_FIELDS``
+	order, the order ``project_address_text`` reads). Without ``primary_address`` here a Project
+	made from an Opportunity read "" and its save never enqueued a geocode. ``getattr`` with a
+	default, because doc_events fire during ERPNext's own test bootstrap before the custom fields
+	exist (CLAUDE.md)."""
+	for field in PROJECT_ADDRESS_FIELDS:
+		value = (getattr(doc, field, None) or "").strip()
+		if value:
+			return value
+	return ""
 
 
 def backfill_missing_site_coordinates(limit=BACKFILL_LIMIT):
@@ -439,7 +487,7 @@ def backfill_missing_site_coordinates(limit=BACKFILL_LIMIT):
 	Returns the number enqueued.
 	"""
 	try:
-		columns = _has_columns("Project", ("custom_project_address", "custom_customer__lead_address", "custom_site_latitude", "custom_site_longitude"))
+		columns = _has_columns("Project", (*PROJECT_ADDRESS_FIELDS, "custom_site_latitude", "custom_site_longitude"))
 		if "custom_site_latitude" not in columns:
 			return 0
 		if not _geocoding_api_key():
@@ -456,7 +504,7 @@ def backfill_missing_site_coordinates(limit=BACKFILL_LIMIT):
 		for row in candidates:
 			if _valid(row.get("custom_site_latitude"), row.get("custom_site_longitude")):
 				continue
-			if not (row.get("custom_project_address") or row.get("custom_customer__lead_address")):
+			if not any(row.get(field) for field in PROJECT_ADDRESS_FIELDS):
 				continue
 			frappe.enqueue(
 				"erpnext_enhancements.workforce.sites.geocode_project",

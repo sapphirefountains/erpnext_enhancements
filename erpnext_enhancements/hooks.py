@@ -926,7 +926,9 @@ doc_events = {
 			"erpnext_enhancements.project_enhancements.sync_attachments_from_opportunity",
 			# workforce (v1.480.0): geocode the project's site when its address text
 			# changed or it has no coordinates yet, so the Time Kiosk can tell an
-			# off-site clock-in. Only ENQUEUES (Google is a third-party call and a
+			# off-site clock-in. The site is the typed address, else the Primary Address,
+			# else the Customer / Lead Address (the Primary Address since v1.883.0: a
+			# Project made from an Opportunity holds only that one). Only ENQUEUES (Google is a third-party call and a
 			# Project save must not wait on it), after commit so the worker reads the
 			# saved address. Every custom-field read is getattr-guarded; never raises.
 			"erpnext_enhancements.workforce.sites.on_project_update",
