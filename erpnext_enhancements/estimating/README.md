@@ -536,6 +536,53 @@ POST, plus Journal Entry create) drafts two Journal Entries.
 | `doctype/wip_accounting_settings/` | The switch, the CPA confirmation, company, cost center, three accounts | Single |
 | `report/wip_schedule/` | The WIP Schedule and the Build Month-End Entry button | Script Report |
 
+## Quotes overview (v1.890.0)
+
+Every quotation of a deal or a project, read-only, on one screen: which went out, to whom, and which
+one the customer answered. The business owner asked for it at the 2026-12-08 review ("fumbled badly,
+multiple times" over which of several quotes went out and which was accepted). It sits on the **Budget
+tab**, at the top on the **Opportunity** and last of the visible sections on the **Project** (whose approved
+section order starts with the procurement tracker; `test_project_budget_tab_layout` pins it), collapsed while empty, and behind **View >
+Quotations** on the **Estimate**.
+
+| File | Purpose | Wiring |
+|---|---|---|
+| `quotes_overview_math.py` | Every rule, pure: the one word a quotation reads as, "sent" from emails and the queue, the customer's answer, grouping by estimate, warnings | `quotes_overview.py`; `tests/test_quotes_overview.py` |
+| `quotes_overview.py` | What the viewer may read: `for_opportunity`, `for_project`, `for_estimate` (all GET), and `fetch_responses`, the hook for a future response record | the three form scripts |
+| `../public/js/estimating/quotes_overview_view.js` | The drawing (pure; node-tested) | `quotes_overview.bundle.js` |
+| `../public/js/quotes_overview.bundle.js` + `.css` | The Desk half: fetch, mount into an HTML field, the dialog; level-checked | `opportunity_quotes.js`, `project_quotes.js`, `estimate_quotes.js` (`doctype_js`) |
+| fixtures | Custom Fields `custom_quotes_section` and `custom_quotes_html` on Opportunity and Project, placed by the `field_order` Property Setter (after `custom_budget` on the Opportunity; after `budgets_html`, the Budget tab's last visible section, on the Project; the field that followed each now follows `custom_quotes_html`) | `bench migrate` |
+
+- **A quotation belongs to a deal** through `custom_source_opportunity`, ERPNext's `opportunity`, an
+  estimate's `quotation`, or a `custom_estimate` naming one of the deal's estimates. A project adds its
+  source opportunity's (`Project.custom_opportunity`, or an Opportunity naming it in `custom_project` or
+  `custom_created_project`) and the estimates filed on it. Old revisions'
+  quotations are kept, so the list is the whole history.
+- **"Sent" is only what is on record**: emails against the quotation (To and Cc; Bcc is never read) and
+  the email queue's status. No email says "No email on record", never "not sent": a printed or
+  hand-delivered quote leaves nothing to find.
+- **The customer's answer is a stack of providers** (`RESPONSE_PROVIDERS`), strongest first: a recorded
+  response, a Sales Order, Lost, the estimate's Accepted status, a schedule built from the estimate. The
+  first four are something a person did in ERPNext and are shown as such; a schedule is shown as
+  "worked out from the record", and counts only once it is **Locked or Closed** (a Draft is somebody
+  still working). A Draft quotation is never credited with an answer. **The later
+  Accept / Reject design plugs in at `fetch_responses`**: return `{quotation: [{state, kind, on, by, via,
+  note}]}` and `explicit_response` (already first in the list) does the rest, newest record wins, with
+  the labels "Accepted by the customer", "Accepted by a salesperson, for the customer" and "Rejected".
+  No change to the panel or the rules.
+- **Permissions**: a quotation shows only when `get_list` returns it and the viewer may read the
+  document; the deal or project must be readable; totals only with field-level read of `grand_total`;
+  an estimate is a name, revision and status (no money), and all three, the link, and every answer
+  inferred from the estimate (its Accepted status, its schedules) only if the viewer may open it; a
+  viewer who may not keeps the quotation rows they can read under a bare estimate name.
+- **Email states** map every value Frappe v16.61 writes (queue: Not Sent, Sending, Sent, Partially Sent,
+  Error; Communication adds Opened, Clicked, Bounced, Soft-Bounced, Rejected, Delayed, Marked As Spam,
+  Recipient Unsubscribed, Read). The worse of the queue's word and the Communication's wins; a blank or
+  unfamiliar word reads "delivery unconfirmed", never "Emailed". Times go out as `YYYY-MM-DD HH:MM:SS`
+  (a space, not an ISO `T`) because Desk's `str_to_user` takes a string without a space for a date.
+- **The Estimate's own files are not touched**: the button lives in its own `doctype_js` file, so the
+  lines editor and its form script stay as they were.
+
 ## Tests (bench-free, in CI)
 
 `tests/test_estimate_math.py`, `tests/test_estimating_rules.py`, `tests/test_estimate_controller.py`
@@ -545,4 +592,6 @@ POST, plus Journal Entry create) drafts two Journal Entries.
 `tests/test_pay_app_invoice.py` (B8: invoice math across a five-application job; the glue; frappe stub),
 `tests/test_pay_app_print.py` (the three formats rendered, the portal spreadsheet),
 `tests/test_wip_accounting.py` (percent-complete accounting; frappe stub, its own CI step) and
-`scripts/test_estimate_math.mjs` (node: both twins, both bundle levels, escaping).
+`scripts/test_estimate_math.mjs` (node: both twins, both bundle levels, escaping),
+`tests/test_quotes_overview.py` (the Quotes overview: rules and endpoints; frappe stub, its own CI step) and
+`scripts/test_quotes_overview.mjs` (node: its drawing, the bundle, levels, stylesheet).
