@@ -1652,6 +1652,64 @@ class TestWiring(unittest.TestCase):
 			frappe_stub.users = {}
 			frappe_stub.inserted.clear()
 
+	def test_ensure_gives_the_old_contact_the_new_address_first(self):
+		"""frappe's create_contact (enqueued by User.on_update) makes a Contact unless a Contact Email row has
+		the account's address. Moving v1.898.0's row first leaves one gateway Contact, not two."""
+		old, new = m.constants.RETIRED_GATEWAY_USER, m.constants.GATEWAY_USER
+		rows = {}  # Contact Email address -> Contact names
+		writes = []  # (set_value args, accounts inserted by then)
+
+		def get_all(doctype, filters=None, pluck=None, limit=None, **_kw):
+			self.assertEqual((doctype, filters["parenttype"], pluck), ("Contact Email", "Contact", "parent"))
+			return rows.get(filters["email_id"], [])
+
+		db = frappe_stub.db
+		db.set_value = lambda *args, **kw: writes.append((args, len(frappe_stub.inserted)))
+		frappe_stub.get_all = get_all
+		try:
+			# The usual case on production: the old Contact is moved, before the account exists.
+			rows.update({old: ["Claude Chat Gateway"]})
+			frappe_stub.users = {old: {"enabled": 1}}
+			frappe_stub.inserted.clear()
+			message = m.gateway.ensure()
+			self.assertIn(f"moved Contact Claude Chat Gateway to {new}", message)
+			self.assertEqual(
+				writes,
+				[
+					(("Contact Email", {"parenttype": "Contact", "email_id": old}, "email_id", new), 0),
+					(("Contact", {"email_id": old}, "email_id", new), 0),
+				],
+			)
+			self.assertEqual(frappe_stub.inserted[-1].email, new)
+			# A Contact already has the new address: nothing is moved, and the message says what was left.
+			writes.clear()
+			rows.update({new: ["Claude Chat Gateway-1"]})
+			frappe_stub.inserted.clear()
+			self.assertIn("left Contact Claude Chat Gateway", m.gateway.ensure())
+			self.assertEqual(writes, [])
+			# No Contact on the old address (TEST, a fresh site): nothing to move.
+			rows.clear()
+			frappe_stub.users = {}
+			frappe_stub.inserted.clear()
+			self.assertNotIn("Contact", m.gateway.ensure())
+			self.assertEqual(writes, [])
+			# The account already exists: ensure touches nothing, Contacts included.
+			rows.update({old: ["Claude Chat Gateway"]})
+			frappe_stub.users = {new: {"enabled": 1}}
+			self.assertIn("left as it is", m.gateway.ensure())
+			self.assertEqual(writes, [])
+			# A failure anywhere is a sentence, never an exception, and the insert does not happen.
+			db.set_value = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("lock wait timeout"))
+			frappe_stub.users = {old: {"enabled": 1}}
+			frappe_stub.inserted.clear()
+			self.assertIn("could not create the account (RuntimeError", m.gateway.ensure())
+			self.assertEqual(frappe_stub.inserted, [])
+		finally:
+			db.__dict__.pop("set_value", None)
+			frappe_stub.get_all = lambda *a, **k: []
+			frappe_stub.users = {}
+			frappe_stub.inserted.clear()
+
 	def test_retire_old_address(self):
 		old, new = m.constants.RETIRED_GATEWAY_USER, m.constants.GATEWAY_USER
 		db = frappe_stub.db

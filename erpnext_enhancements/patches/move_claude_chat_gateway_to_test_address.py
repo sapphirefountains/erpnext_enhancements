@@ -9,9 +9,11 @@ it at all, and frappe skips that check under ``frappe.in_test``, so no bench tes
 account is now ``claude-chat-gateway@erpnext-enhancements.test`` (``claude_chat/constants.py``).
 
 This runs ``gateway.ensure``, which creates the new account and keeps it disabled if the old one was
-(the hard off switch), then ``gateway.retire_old_address``, which deletes the old account once the new
-one exists, or disables it if frappe will not delete it. ``claude_chat/gateway.py`` says why the account
-is replaced rather than renamed. A site that never had the old account just gets the new one.
+(the hard off switch), first giving the old account's Contact the new address so frappe's
+``create_contact`` finds it and makes no second one. Then ``gateway.retire_old_address`` deletes the old
+account once the new one exists, or disables it if frappe will not delete it. ``claude_chat/gateway.py``
+says why the account is replaced rather than renamed. A site that never had the old account just gets
+the new one.
 
 Never raises: a patch that raises aborts ``bench migrate``, which on this repository is the deploy. If
 it fails, ``tabPatch Log`` still records it and migrate will not run it again; run both steps by hand::

@@ -43,6 +43,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Like every patch here it never raises: a patch that raises aborts `bench migrate`, which is the
     deploy. Both steps can be run again by hand with `bench execute`, and the module README names
     the commands.
+  - **Its Contact moves with it, so the CRM gains no second service Contact.** frappe's
+    `User.on_update` enqueues `create_contact` after every save. That job makes a new Contact
+    unless `get_contact_name` finds a `Contact Email` row (`parenttype` Contact) with the account's
+    email, which is all it reads at both tags. v1.898.0's insert left production one Contact, "Claude
+    Chat Gateway", on the `.invalid` address. Without a fix, the new account would get a second
+    Contact, and the first would stay behind pointing at a deleted account, in a Contact list of
+    about 1,900 real people and in email autocomplete.
+    - **The fix.** Just before the insert, `ensure` gives that Contact's email row and its
+      `email_id` the new address. It writes them with `frappe.db.set_value`, not `Contact.save`, so
+      none of this app's Contact hooks run.
+    - **The result.** `create_contact` finds the Contact and updates it. The site ends with exactly
+      one gateway Contact. A site that never had one (TEST, a fresh install) gets one from frappe as
+      before.
+    - **Same transaction.** The write is part of the account's own insert, so a failed insert rolls
+      it back too. If some Contact already has the new address, nothing is moved, and the message
+      names the Contact left behind.
+    - **Why that Contact's `user` is blank.** frappe's `create_contact` sets it, and `Contact.set_user`
+      binds any blank one. Then this app's `portals.parties.keep_portal_binding_explicit` (v1.869.0)
+      undoes the binding, because the gateway is a Website User with no Portal Access Grant. That is
+      the portal rule working as intended, and the account should never own a Contact, so it stays.
   - **Replaced, not renamed.** `frappe.rename_doc` would carry the `email` over: `User.after_rename`
     sets it to the new name at both tags. The trouble is that it also rewrites `owner` and
     `modified_by` in every table of the site.

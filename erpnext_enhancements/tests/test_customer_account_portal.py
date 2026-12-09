@@ -1749,6 +1749,15 @@ class TestEveryAccountComesFromTheGrant(unittest.TestCase):
 			"training/portal.py",
 			"frappe.db.get_value('Contact', contact, 'user')",
 		): "revoke_portal_access reads a Contact's user to take a role away; grants nothing",
+		(
+			"claude_chat/gateway.py",
+			"frappe.get_all('Contact Email', filters={'parenttype': 'Contact', 'email_id': c.RETIRED_GATEWAY_USER}, pluck='parent')",
+		): "_repoint_contact (v1.898.1): the Contact on the Chat gateway's fixed old address, moved to its "
+		"new one so frappe's create_contact makes no second Contact; never reads user or a party",
+		(
+			"claude_chat/gateway.py",
+			"frappe.get_all('Contact Email', filters={'parenttype': 'Contact', 'email_id': c.GATEWAY_USER}, pluck='parent', limit=1)",
+		): "_repoint_contact (v1.898.1): whether a Contact already has the gateway's fixed new address",
 	}
 
 	#: Files that may name the Portal Access Grant DocType: its writer, the rule, and the DocType itself.
