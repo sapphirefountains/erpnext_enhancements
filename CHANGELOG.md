@@ -83,6 +83,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     list against the gate's write sets, lazy imports, the patch), in a CI step of its own.
     `tests/test_hooks_integrity.py` now expects both `auth_hooks` entries.
 
+## [1.894.1] - 2026-12-09
+
+### Fixed
+
+- **A knowledge base draft's Preview, Print and PDF work again on Frappe 16.61.** Every one failed
+  with "Error in print format on line 4: Knowledge base drafts cannot be read from a template"
+  (seven times on 2026-12-09 between 10:48 and 11:00). The cause is upstream. From v16.61.0, Frappe's
+  own `pdf_body_html` (`frappe/utils/pdf.py`) renders every print format inside `safe_render_flags`,
+  so `in_render_safe_exec` is up during a plain print. Before that it was up only while a template
+  rendered. The drafts guard (`knowledge_base/template_guard.py`, 2026-10-01) gives the knowledge
+  base's own print global its exemption only for a genuine print, and it had read "no Frappe flag up"
+  as part of the proof that the print was not requested from inside a template. On 16.61 that check
+  failed for every print, so the Preview of a draft fell through to the guard and was refused.
+  - **What a genuine print is, now.** `printing_this` allows `in_render_safe_exec` up to one, the
+    level Frappe's own print raises, and no higher; it still refuses any script. On 16.61 that depth
+    limit alone refuses a print begun from a template, which runs at two. As defense in depth,
+    `rendering_print` also records, before the print renders, whether it began outside every
+    template, script and email attachment (`kb_prints_begun_clean`, beside `kb_printing_docs`), and
+    `printing_this` requires that record. The record is what still refuses a print begun from a
+    template on an older Frappe, and an attachment whose `ignore_print_permissions` a second
+    attachment rendered inside the print format has cleared: Frappe's `attach_print` puts that flag
+    back to `False` when it finishes, not to what it was (found in review).
+  - **The guard is at least as strict as before.** A print requested from a template or a script is
+    refused. A template rendered inside the print format runs at two and
+    is refused. A script is never a print. An email attachment (`ignore_print_permissions`) is still
+    refused. On an older Frappe, which raises nothing, a template the print format itself renders
+    would run at one and pass. It could draw only the document being printed, whose print permission
+    printview has already checked.
+  - The guard and `kb_document` suites cover the 16.61 shape end to end: a stand-in for Frappe's
+    render raises its flag around the template, a plain print keeps the exemption, and the same print
+    begun from a template or a script does not.
+
 ## [1.894.0] - 2026-12-09
 
 ### Added

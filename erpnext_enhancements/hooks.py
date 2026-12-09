@@ -3062,9 +3062,12 @@ jinja = {
 
 # Every print format renders through this hook (www/printview.py get_rendered_template takes the
 # LAST app's entry). Ours renders with the previous entry (frappe's own utils/pdf.py) and raises a
-# flag while it does, because v16 renders a print format with no flag of its own, unlike
-# frappe.render_template: knowledge_base/template_guard.py then refuses any read of the knowledge
-# base's drafts table from inside a print format (2026-10-01). It changes nothing else.
+# flag while it does, because until v16.61 frappe rendered a print format with no flag of its own,
+# unlike frappe.render_template: knowledge_base/template_guard.py then refuses any read of the
+# knowledge base's drafts table from inside a print format (2026-10-01). From v16.61 frappe's own
+# template flag is up inside every print as well, so the hook also records whether each print began
+# outside every template and script, which the knowledge base's own print exemption needs (v1.894.1).
+# It changes nothing else.
 pdf_body_html = "erpnext_enhancements.knowledge_base.template_guard.pdf_body_html"
 
 # Run BEFORE each `bench migrate` (in pre_schema_updates, before fixture sync).
