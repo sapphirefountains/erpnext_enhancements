@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.895.0] - 2026-12-09
+
+### Added
+
+- **AI Pending Action cards say what they do, in plain words, and open what they made.** The
+  operations manager asked on 2026-12-09 for "a userfriendly diff" on AI Pending Actions, and a
+  button to open the document an action creates once it has run. Until now the form showed the
+  tool name, a risk band and the raw JSON arguments, and an executed card gave no way to the record
+  except reading its name out of the result.
+  - **The card.** The form opens on a one-line headline in labels, not fieldnames ("Change Task
+    TASK-1 “Fix pump”: Status Working → Completed", "Create a Task “Order nozzles” in project
+    PRJ-00580", "Change 3 Suppliers: Supplier Group → Pumps"). Under it: for an update, each field
+    with its value now and the value it will have, formatted as the Desk shows them (dates, money,
+    Yes/No, a Link with its title), and child-table rows added, removed or changed; for a create,
+    the fields it sets; for a delete or cancel, what goes, with its title; for a batch (`records`,
+    `documents`, `names`), one row per record. If a record changed after the card was proposed, a
+    warning says who changed it and when. The tool, risk, arguments, result and hashes are under a
+    collapsed **Details** section.
+  - **After it runs.** An executed card gets a primary **Open Task TASK-…** button, or a list of
+    links for a batch, with any records a `continue` batch could not save and why. The route is
+    built from the record's DocType and name, never from a stored URL. A failed card shows its error
+    in plain words, with the exception type and timing stripped; canceled and expired cards say that
+    nothing ran. Executed rows in the list get an **Open** button too (not for a delete, nor for a
+    batch, which names no single record).
+  - **The notification.** The Desk notification for a new card carries the same headline, a link to
+    the card and, for an existing record, a link to that record.
+  - **One builder.** `assistant_tools/pending_action_view.describe_pending_action` returns the parts
+    as data, as plain text and as escaped HTML, for other surfaces to reuse. The form reads it
+    through `pending_action_view.get_card_view`, a GET endpoint. It sits outside `gating_api` on
+    purpose: every `gating_api` endpoint is POST-only and refuses token authentication, and reading a
+    card decides nothing. It lives in `assistant_tools/` because nothing outside that package may
+    import it (the FAC-optional rule), and it is not an MCP tool.
+  - **Nothing about what is approved or run changed.** Confirm, cancel, the arguments, their hash,
+    the seal, the expiry and `_require_desk_session` are untouched; the confirm question shows the
+    headline instead of the summary once the card has loaded, escaped as before.
+  - **Built not to leak.** `get_card_view` checks the card's own read permission before it loads
+    anything. A record's current values are shown only while the card is Pending, only when the
+    viewer may read that record, and only the fields their permlevels allow
+    (`copy_with_fieldlevel_read_permissions`); a denylisted DocType never shows them, and a Link's
+    title follows the same rule. A value the gate redacted, a Password field and a credential-like
+    key show as "(hidden)". The builder reads only `arguments`, the redacted copy; a test fails the
+    build if the module mentions `sealed_arguments` or any way to read it, or calls a write. The
+    form puts the server's HTML straight into the card field's wrapper and never through the HTML
+    control's `set_value`, which runs its content through `frappe.render`, a template engine, where
+    model-written text would be executed.
+  - Two new bench-free suites, each in its own CI step:
+    `tests/test_ai_pending_action_view.py` (unittest, own frappe stub: formatting, permission and
+    permlevel rules, redaction, escaping, batch shapes, outcomes, the endpoint and the notification)
+    and `scripts/test_ai_pending_action_form.mjs` (the form and list scripts run inside
+    `new Function`, as Frappe loads them).
+
+### Fixed
+
+- **A new card's notification no longer puts the model's text into the page as HTML.** Frappe
+  16.61's notification dropdown renders a Notification Log's `title` (falling back to `subject`) as
+  HTML, and the gate wrote the card's summary, which a model wrote, into `subject` unescaped. The
+  in-app `title` is now escaped; the email subject stays plain text.
+
 ## [1.894.1] - 2026-12-09
 
 ### Fixed
