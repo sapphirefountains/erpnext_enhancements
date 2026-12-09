@@ -21,6 +21,15 @@
   "transaction_date",
   "valid_till",
   "company",
+  "section_streams",
+  "stream_design",
+  "stream_build",
+  "column_break_streams",
+  "stream_event",
+  "stream_rental",
+  "column_break_streams_2",
+  "stream_custom_panel",
+  "stream_product",
   "section_rates",
   "rate_card",
   "labor_rate",
@@ -130,19 +139,22 @@
    "fieldtype": "Column Break"
   },
   {
+   "description": "The template an estimate made before value streams started from. Value streams replace it.",
    "fieldname": "template",
    "fieldtype": "Link",
+   "hidden": 1,
    "label": "Template",
    "options": "Estimate Template"
   },
   {
-   "fetch_from": "template.job_kind",
-   "fetch_if_empty": 1,
+   "description": "Set from the value streams on every save: kept for lists, the head band's stripe and the quotation's tax rule.",
    "fieldname": "job_kind",
    "fieldtype": "Select",
+   "hidden": 1,
    "in_standard_filter": 1,
    "label": "Job Kind",
-   "options": "\nDesign-Build\nBuild\nEvent\nCustom Panel\nProduct\nOther"
+   "options": "\nDesign-Build\nBuild\nDesign\nEvent\nRental\nCustom Panel\nProduct\nOther",
+   "read_only": 1
   },
   {
    "fieldname": "accuracy_class",
@@ -418,11 +430,55 @@
    "fieldtype": "Link",
    "label": "Prepared By",
    "options": "User"
+  },
+  {
+   "description": "Tick every value stream this job covers, as many as apply. Each adds its phases; the lines are added under each phase.",
+   "fieldname": "section_streams",
+   "fieldtype": "Section Break",
+   "label": "Value streams"
+  },
+  {
+   "fieldname": "stream_design",
+   "fieldtype": "Check",
+   "label": "Design"
+  },
+  {
+   "fieldname": "stream_build",
+   "fieldtype": "Check",
+   "label": "Build"
+  },
+  {
+   "fieldname": "column_break_streams",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "stream_event",
+   "fieldtype": "Check",
+   "label": "Event"
+  },
+  {
+   "fieldname": "stream_rental",
+   "fieldtype": "Check",
+   "label": "Rental"
+  },
+  {
+   "fieldname": "column_break_streams_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "stream_custom_panel",
+   "fieldtype": "Check",
+   "label": "Custom Panel"
+  },
+  {
+   "fieldname": "stream_product",
+   "fieldtype": "Check",
+   "label": "Product"
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-08 16:00:00.000000",
+ "modified": "2026-12-08 16:30:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate",

@@ -1,12 +1,15 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Estimate Template: a job kind's phases and a checklist of candidate lines (concept card 10).
+"""Estimate Template: a value stream's phases, and the line descriptions suggested in each phase.
 
-Applying a template to an Estimate shows the checklist with the ticked lines pre-selected; the
-estimator says yes or no to each, "so you make a conscious decision to include or not" (the CEO). The
-copy happens in the form (``estimate.js``); nothing here is priced. Three templates are seeded by
-``patches/seed_estimate_templates.py``, insert-only, and are edited in the Desk from then on.
+Ticking a value stream on an Estimate adds the phases of the enabled template carrying that
+``value_stream``, each phase once however many streams list it. The template's lines are no longer
+added: they are suggestions the description field offers in their phase, beside the descriptions
+already used there (the owner's review, 2026-12-08, replacing the "tick what this job needs" checklist
+of concept card 10). The phases are added in the form (``editor.apply_streams``); nothing here is
+priced. The templates are seeded insert-only by ``patches/seed_estimate_templates.py`` and
+``patches/estimate_value_streams.py``, and are edited in the Desk from then on.
 """
 
 import frappe
@@ -20,6 +23,7 @@ from erpnext_enhancements.estimating import rules
 
 class EstimateTemplate(Document):
 	def validate(self):
+		self.refuse_second_stream_template()
 		numbers = set()
 		for phase in self.phases:
 			phase.phase_number = em.phase_number(phase.phase_number)
@@ -48,3 +52,19 @@ class EstimateTemplate(Document):
 						"Line {0} ({1}) has a phase, but this template has no phases. Use 0 or add the phase."
 					).format(line.idx, escape_html(line.description))
 				)
+
+	def refuse_second_stream_template(self):
+		# One enabled template per value stream: ticking a stream must mean one set of phases.
+		if not self.get("value_stream") or self.get("disabled"):
+			return
+		other = frappe.db.get_value(
+			"Estimate Template",
+			{"value_stream": self.value_stream, "disabled": 0, "name": ("!=", self.name or "")},
+			"name",
+		)
+		if other:
+			frappe.throw(
+				_("{0} is already the {1} template. Disable it, or clear its value stream, first.").format(
+					escape_html(other), escape_html(self.value_stream)
+				)
+			)

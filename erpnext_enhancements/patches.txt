@@ -1780,3 +1780,9 @@ erpnext_enhancements.patches.clear_customer_related_snapshot_rows
 # and named in the Error Log. Production on 2026-12-08: no estimate, rate card all 0. Post model sync; each step through
 # estimating.seed.run, so it never raises; safe twice.
 erpnext_enhancements.patches.estimate_labor_burden
+# v1.892.0 -- estimating, the owner's review of 2026-12-08: value streams replace the job kind and the template picker. Inserts
+# the Design and Rental Estimate Templates (insert-only by name), sets value_stream on the seeded templates that lack one
+# (one enabled template per stream; Design-Build gets none), and ticks an older Estimate's streams from its job kind where
+# none is ticked (update_modified=False). Post model sync for the new columns; each step through estimating.seed.run, so it
+# never raises; safe twice.
+erpnext_enhancements.patches.estimate_value_streams

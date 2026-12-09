@@ -1,7 +1,7 @@
 // Estimating milestone 1: start an Estimate from the deal it prices.
 //
 // Create > Estimate on an Opportunity opens a new Estimate with the deal, its account and its title
-// filled in; pick a template there and the checklist opens. Only for people who may create an
+// filled in; tick its value streams there and their phases appear. Only for people who may create an
 // Estimate (Estimator, Executive Team, Finance Team, System Manager), so nobody else sees a button
 // that would refuse them. Estimates > View lists the deal's estimates once there are any.
 

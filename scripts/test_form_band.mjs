@@ -408,6 +408,8 @@ await check("an Estimate's band: number in the eyebrow, its title, the status ch
 
 await check("the stripe: Build for estimating, Rent for an Event estimate, never an unknown pillar", () => {
 	assert.equal(band.pillar_of("Estimate", { job_kind: "Event" }), "rent");
+	assert.equal(band.pillar_of("Estimate", { job_kind: "Rental" }), "rent");
+	assert.equal(band.pillar_of("Estimate", { job_kind: "Design" }), "design");
 	for (const kind of ["Design-Build", "Build", "Custom Panel", "Product", "Other", "", undefined]) {
 		assert.equal(band.pillar_of("Estimate", { job_kind: kind }), "build", String(kind));
 	}

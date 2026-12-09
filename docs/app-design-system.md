@@ -608,7 +608,7 @@ in:
 | Title | The record's own title in the display face, else its number. |
 | Status | sf_kit's chip, with a tone chosen per status option. Every option the DocType has is given a tone, and the test checks this against the JSON. |
 | Facts | A short row of the links and values a reader looks for first (Account, Project, Valid until). A blank one is left out, not drawn empty. A link goes to `/desk/<doctype>/<name>` and is underlined. |
-| Stripe | 6px in the record's pillar. Estimating is **Build** unless the record says otherwise: an Estimate whose Job kind is Event is **Rent** (the Events stream). |
+| Stripe | 6px in the record's pillar. Estimating is **Build** unless the record says otherwise: an Estimate whose Job kind is Event or Rental is **Rent** (the Events stream), and a Design-only one is **Design**. The job kind follows the ticked value streams. |
 
 **Opting a DocType in:**
 

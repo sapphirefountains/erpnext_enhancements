@@ -94,7 +94,7 @@ class Row(dict):
 
 
 class Meta:
-	FIELDS = {"Quotation": {"custom_source_opportunity", "custom_estimate"}}
+	FIELDS = {"Quotation": {"custom_source_opportunity", "custom_estimate"}, "Estimate Template": {"value_stream"}}
 
 	def __init__(self, doctype):
 		self.doctype = doctype
@@ -277,6 +277,9 @@ def setUpModule():
 			return len(STORE.get(doctype, {}))
 
 		def table_exists(self, doctype):
+			return True
+
+		def has_column(self, doctype, column):
 			return True
 
 		def commit(self):
@@ -515,7 +518,11 @@ class TestSeeds(unittest.TestCase):
 			mod.execute()
 		self.assertIn("Estimator", STORE["Role"])
 		self.assertTrue(STORE["Estimate Rate Card"]["Standard"]["is_default"])
-		self.assertEqual(set(STORE["Estimate Template"]), {"Design-Build", "Build", "Event", "Custom Panel"})
+		self.assertEqual(
+			set(STORE["Estimate Template"]), {"Design-Build", "Build", "Event", "Custom Panel", "Design", "Rental"}
+		)
+		self.assertEqual(STORE["Estimate Template"]["Rental"]["value_stream"], "Rental")
+		self.assertIsNone(STORE["Estimate Template"]["Design-Build"].get("value_stream"))
 		self.assertIn("EST-SCOPE", STORE["Item"])
 		self.assertEqual(len(STORE["Item Price"]), 1)
 		self.assertEqual(LOG["errors"], [])
@@ -526,7 +533,31 @@ class TestSeeds(unittest.TestCase):
 			mod.execute()  # must not raise: a raising patch aborts the deploy
 		self.assertIn("Estimating seed: Estimator role", LOG["errors"])
 		self.assertIn("Estimating seed: Item EST-SCOPE", LOG["errors"])
-		self.assertEqual(sum(1 for e in LOG["errors"] if e.startswith("Estimating seed: template ")), 4)
+		self.assertEqual(sum(1 for e in LOG["errors"] if e.startswith("Estimating seed: template ")), 6)
+
+	def test_value_streams_patch_adds_templates_sets_streams_and_backfills_estimates(self):
+		# A site seeded before value streams: four templates, none with a stream; two older estimates.
+		for name, kind in (("Design-Build", "Design-Build"), ("Build", "Build"), ("Event", "Event"), ("Custom Panel", "Custom Panel")):
+			STORE["Estimate Template"][name] = {"template_name": name, "job_kind": kind, "disabled": 0}
+		STORE["Estimate"]["EST-1"] = {"job_kind": "Design-Build"}
+		STORE["Estimate"]["EST-2"] = {"job_kind": "Event", "stream_rental": 1}
+		mod = importlib.reload(importlib.import_module("erpnext_enhancements.patches.estimate_value_streams"))
+		mod.execute()
+		mod.execute()  # safe twice
+		tpl = STORE["Estimate Template"]
+		self.assertEqual({n: tpl[n].get("value_stream") for n in tpl}, {
+			"Design-Build": None, "Build": "Build", "Event": "Event", "Custom Panel": "Custom Panel",
+			"Design": "Design", "Rental": "Rental",
+		})
+		self.assertEqual(STORE["Estimate"]["EST-1"].get("stream_design"), 1)
+		self.assertEqual(STORE["Estimate"]["EST-1"].get("stream_build"), 1)
+		self.assertIsNone(STORE["Estimate"]["EST-2"].get("stream_event"), "a ticked estimate is left alone")
+		self.assertEqual(LOG["errors"], [])
+
+		reset()
+		FAIL_INSERT.add("Estimate Template")
+		mod.execute()  # must not raise
+		self.assertEqual(sorted(LOG["errors"]), ["Estimating seed: template Design", "Estimating seed: template Rental"])
 
 	def test_one_bad_template_does_not_stop_the_others(self):
 		mod = importlib.import_module("erpnext_enhancements.patches.seed_estimate_templates")
@@ -542,7 +573,7 @@ class TestSeeds(unittest.TestCase):
 			mod.execute()
 		finally:
 			mod._template = real
-		self.assertEqual(set(STORE["Estimate Template"]), {"Design-Build", "Event", "Custom Panel"})
+		self.assertEqual(set(STORE["Estimate Template"]), {"Design-Build", "Event", "Custom Panel", "Design", "Rental"})
 		self.assertEqual(LOG["errors"], ["Estimating seed: template Build"])
 
 
@@ -607,6 +638,61 @@ class TestDeleteLinks(unittest.TestCase):
 		self.assertIn('"on_trash": "erpnext_enhancements.estimating.links.release_quotation"', hooks)
 		controller = open(os.path.join(APP, "estimating", "doctype", "estimate", "estimate.py"), encoding="utf-8").read()
 		self.assertIn("links.release_estimate(self)", controller)
+
+
+class TestStreamSetup(unittest.TestCase):
+	"""stream_setup counts every estimate's lines, so it gates on the role, never on a share (review of A2,
+	2026-12-08: the doctype-level check passes at v16.61 for anyone one Estimate is shared with)."""
+
+	def setUp(self):
+		reset()
+		self.frappe = sys.modules["frappe"]
+		self.saved = (self.frappe.has_permission, getattr(self.frappe, "get_list", None), getattr(self.frappe.db, "sql", None))
+		self.allowed = {}
+		self.checks = []
+		self.queries = []
+
+		def has_permission(doctype, ptype="read", doc=None, user=None, throw=False, **k):
+			self.checks.append((doctype, ptype, k.get("ignore_share_permissions")))
+			ok = self.allowed.get(doctype, True)
+			if not ok and throw:
+				raise PermissionError_(doctype)
+			return ok
+
+		def sql(query, values=None, as_dict=False, **k):
+			self.queries.append((query, values))
+			return []
+
+		self.frappe.has_permission = has_permission
+		self.frappe.get_list = lambda doctype, **k: []
+		self.frappe.db.sql = sql
+
+	def tearDown(self):
+		self.frappe.has_permission, get_list, sql = self.saved
+		self.frappe.get_list = get_list
+		self.frappe.db.sql = sql
+
+	def test_needs_estimate_read_and_a_share_does_not_count(self):
+		self.allowed["Estimate"] = False
+		with self.assertRaises(PermissionError_):
+			api.stream_setup()
+		self.assertEqual(self.checks, [("Estimate", "read", True)])
+		self.assertEqual(self.queries, [], "nothing is read")
+
+	def test_needs_estimate_template_read(self):
+		self.allowed["Estimate Template"] = False
+		with self.assertRaises(PermissionError_):
+			api.stream_setup()
+		self.assertEqual(self.checks[-1], ("Estimate Template", "read", True))
+		self.assertEqual(self.queries, [])
+
+	def test_counts_skip_superseded_revisions_most_used_first_and_bounded(self):
+		self.assertEqual(api.stream_setup(), {"templates": [], "suggestions": {}})
+		(query, values), = self.queries
+		self.assertIn("!= 'Superseded'", query)
+		self.assertIn("order by n desc", query)
+		self.assertIn("limit %(limit)s", query)
+		self.assertEqual(values, {"limit": api.MAX_USED_DESCRIPTIONS})
 
 
 if __name__ == "__main__":

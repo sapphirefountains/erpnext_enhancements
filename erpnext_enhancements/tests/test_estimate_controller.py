@@ -88,6 +88,11 @@ class FakeDocument:
 	def is_new(self):
 		return not self.name
 
+	def has_value_changed(self, key):
+		# Like Document: against the stored copy, and True when there is none.
+		before = self.__dict__.get("_before")
+		return True if before is None else before.get(key) != self.get(key)
+
 	def add_comment(self, comment_type, text):
 		WRITES.append(("comment", comment_type, text))
 
@@ -529,6 +534,30 @@ class TestEstimateController(unittest.TestCase):
 		doc.validate()
 		self.assertEqual(doc.phases, [])
 		self.assertGreater(doc.total_amount, 200)
+
+	def test_job_kind_follows_the_ticked_value_streams(self):
+		doc = new_estimate([], stream_design=1, stream_build=1, job_kind="Build")
+		doc.validate()
+		self.assertEqual(doc.job_kind, "Design-Build")
+		doc = new_estimate([], stream_rental=1)
+		doc.validate()
+		self.assertEqual(doc.job_kind, "Rental")
+		# an estimate made before value streams, with none ticked, keeps the kind it has
+		doc = new_estimate([], job_kind="Custom Panel")
+		doc.validate()
+		self.assertEqual(doc.job_kind, "Custom Panel")
+
+	def test_unticking_the_last_stream_clears_the_job_kind(self):
+		# Product ticked and saved, then unticked: a hidden "Product" would still add sales tax.
+		doc = new_estimate([], name="EST-26-0099", job_kind="Product", stream_product=0)
+		doc.__dict__["_before"] = {"stream_product": 1, "job_kind": "Product"}
+		doc.validate()
+		self.assertEqual(doc.job_kind, "")
+		# a saved estimate whose ticks did not change keeps its kind
+		doc = new_estimate([], name="EST-26-0098", job_kind="Custom Panel")
+		doc.__dict__["_before"] = {"job_kind": "Custom Panel"}
+		doc.validate()
+		self.assertEqual(doc.job_kind, "Custom Panel")
 
 
 if __name__ == "__main__":

@@ -205,6 +205,97 @@ class TestSeededTemplates(unittest.TestCase):
 		self.assertNotIn("$", raw)
 
 
+class TestValueStreams(unittest.TestCase):
+	"""The owner's review, 2026-12-08: a job ticks value streams; each adds its template's phases once."""
+
+	def setUp(self):
+		with open(os.path.join(APP, "estimating", "data", "estimate_templates.json")) as fh:
+			self.templates = json.load(fh)["templates"]
+
+	def test_job_kind_follows_the_streams(self):
+		self.assertIsNone(rules.job_kind_for([]))
+		self.assertEqual(rules.job_kind_for(["Design", "Build"]), "Design-Build")
+		self.assertEqual(rules.job_kind_for(["Build"]), "Build")
+		self.assertEqual(rules.job_kind_for(["Design"]), "Design")
+		self.assertEqual(rules.job_kind_for(["Event"]), "Event")
+		self.assertEqual(rules.job_kind_for(["Rental", "Event"]), "Event")
+		# Product (the only kind the quotation taxes) only when nothing improving real property is ticked
+		self.assertEqual(rules.job_kind_for(["Product"]), "Product")
+		self.assertEqual(rules.job_kind_for(["Build", "Product"]), "Build")
+		self.assertEqual(rules.job_kind_for(["Custom Panel", "Product"]), "Custom Panel")
+		job_kind = next(f for f in doctype_json("Estimate")["fields"] if f["fieldname"] == "job_kind")
+		options = set(job_kind["options"].split("\n"))
+		for streams in rules.JOB_KIND_STREAMS.values():
+			self.assertIn(rules.job_kind_for(streams), options)
+		for kind in rules.JOB_KIND_STREAMS:
+			self.assertIn(kind, options)
+
+	def test_ticked_streams(self):
+		self.assertEqual(rules.ticked_streams({"stream_build": 1, "stream_design": 1, "stream_event": 0}), ["Design", "Build"])
+		self.assertEqual(rules.ticked_streams({}), [])
+
+	def test_one_template_per_stream_and_design_build_is_design_plus_build(self):
+		by_stream = {}
+		for t in self.templates:
+			if t.get("value_stream"):
+				self.assertNotIn(t["value_stream"], by_stream, t["template_name"])
+				by_stream[t["value_stream"]] = t
+		stream_names = {name for _field, name in rules.STREAMS}
+		self.assertTrue(set(by_stream) <= stream_names)
+		for name in ("Design", "Build", "Event", "Rental", "Custom Panel"):
+			self.assertIn(name, by_stream)
+		specs = [
+			{"value_stream": t["value_stream"], "phases": [{"phase_number": n, "label": l, "scope_text": s} for n, l, s in t["phases"]]}
+			for t in by_stream.values()
+		]
+		union = [r["phase_number"] for r in rules.stream_phases(["Design", "Build"], specs)]
+		design_build = next(t for t in self.templates if t["template_name"] == "Design-Build")
+		self.assertEqual(union, [p[0] for p in design_build["phases"]])
+		first = rules.stream_phases(["Design", "Build"], specs)[0]
+		self.assertEqual(first["scope_text"], by_stream["Design"]["phases"][0][2], "the first stream's 100 wins")
+		self.assertEqual(rules.stream_phases(["Event", "Rental", "Product"], specs), [])
+
+	def test_template_value_stream_options_match_the_streams(self):
+		field = next(f for f in doctype_json("Estimate Template")["fields"] if f["fieldname"] == "value_stream")
+		self.assertEqual(set(filter(None, field["options"].split("\n"))), {name for _f, name in rules.STREAMS})
+
+	def test_suggestions_merge_count_and_rank(self):
+		template_lines = [
+			{"phase_number": 700, "description": "Manifold materials", "cost_type": "Material", "cost_code": "22 5213.26", "uom": "LS", "value_stream": "Build"},
+			{"phase_number": 100, "description": "Project management", "cost_type": "Labor", "cost_code": "LAB-PM", "uom": "h", "value_stream": "Design"},
+			{"phase_number": 100, "description": "Project management", "cost_type": "Labor", "cost_code": "LAB-PM", "uom": "h", "value_stream": "Build"},
+		]
+		used = [
+			{"phase_number": 700, "description": "Start-up and  training", "cost_type": "Labor", "cost_code": "01 7900", "uom": "h", "n": 4},
+			{"phase_number": 700, "description": "start-up and training", "cost_type": "Labor", "cost_code": "13 0812", "uom": "h", "n": 1},
+			{"phase_number": 700, "description": "manifold materials", "cost_type": "Material", "cost_code": "22 5213.29", "uom": "ea", "n": 2},
+			{"phase_number": 0, "description": "  ", "cost_type": "Labor", "cost_code": "", "uom": "h", "n": 7},
+		]
+		out = rules.line_suggestions(template_lines, used)
+		self.assertNotIn("0", out, "a blank description suggests nothing")
+		seven = out["700"]
+		self.assertEqual([r["description"] for r in seven], ["Start-up and training", "manifold materials"])
+		self.assertEqual(seven[0]["uses"], 5, "one suggestion whatever the case or spacing")
+		self.assertEqual(seven[0]["cost_code"], "01 7900", "the code used most")
+		self.assertEqual(seven[1]["cost_code"], "22 5213.29", "use beats the template")
+		self.assertEqual(seven[1]["streams"], ["Build"])
+		self.assertEqual(out["100"], [
+			{"description": "Project management", "cost_type": "Labor", "cost_code": "LAB-PM", "uom": "h", "streams": ["Build", "Design"], "uses": 0}
+		])
+
+	def test_a_suggestion_with_a_code_the_catalog_refuses_is_left_out(self):
+		used = [
+			{"phase_number": 300, "description": "Old code", "cost_type": "Labor", "cost_code": "01 1100", "uom": "h", "n": 3},
+			{"phase_number": 300, "description": "Computed code", "cost_type": "Labor", "cost_code": "FEE", "uom": "h", "n": 2},
+			{"phase_number": 300, "description": "No code", "cost_type": "Labor", "cost_code": "", "uom": "h", "n": 1},
+		]
+		self.assertEqual([r["description"] for r in rules.line_suggestions([], used)["300"]], ["No code"])
+
+	def test_suggestions_are_capped_per_phase(self):
+		used = [{"phase_number": 300, "description": f"Line {i:03d}", "cost_type": "Material", "n": 1} for i in range(60)]
+		self.assertEqual(len(rules.line_suggestions([], used)["300"]), rules.SUGGESTIONS_PER_PHASE)
+
+
 class TestCostVisibility(unittest.TestCase):
 	COST_WORDS = (
 		"cost",
