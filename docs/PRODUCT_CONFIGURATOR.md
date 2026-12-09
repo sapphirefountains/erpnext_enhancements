@@ -158,8 +158,8 @@ reconcile deliberately.
 **Stock (v1.827.0).** The configured Item is a stock item (set explicitly, not
 left to the site's default) with a submitted default BOM, so built-ahead stock
 and Work Orders can use it. It also gets an Item Default warehouse for the
-company: Manufacturing Settings' Default Finished Goods Warehouse, else Stock
-Settings' Default Warehouse, else the company's `Finished Goods - <abbr>`.
+company: the Company's Default Finished Goods Warehouse, else its
+Default Warehouse (ERPNext 16 moved both off the Settings pages), else the company's `Finished Goods - <abbr>`.
 Without one, ERPNext refuses to save a Sales Order holding a stock item
 ("Delivery warehouse required"), and on 2026-11-18 neither setting was filled in
 on prod. A reused Item that is not a stock item is switched where ERPNext allows
