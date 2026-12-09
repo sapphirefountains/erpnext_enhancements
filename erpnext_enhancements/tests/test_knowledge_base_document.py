@@ -715,8 +715,16 @@ class TestKbDocumentDrawsTheSavedRecord(GlueBase):
 				printing.kb_document(printed)
 		finally:
 			flags["in_render_safe_exec"] = 0
+		# Frappe v16.61.0 renders every print format inside its own safe_render_flags: the flag comes
+		# up after the print begins, and the genuine print keeps its exemption (2026-12-09).
+		with template_guard.rendering_print(printed):
+			flags["in_render_safe_exec"] = 1
+			try:
+				printing.kb_document(printed)
+			finally:
+				flags["in_render_safe_exec"] = 0
 		# Exempt for the genuine print only; not for another object, outside a print, or in a template.
-		self.assertEqual([bool(x) for x in STATE["exempt_while_asked"]], [True, False, False, False])
+		self.assertEqual([bool(x) for x in STATE["exempt_while_asked"]], [True, False, False, False, True])
 		self.assertEqual(flags.get("kb_reads_drafts"), 0)
 		STATE["readable"] = set()
 		with template_guard.rendering_print(printed), self.assertRaises(PermissionRefused):

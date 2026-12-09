@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.894.1] - 2026-12-09
+
+### Fixed
+
+- **A knowledge base draft's Preview, Print and PDF work again on Frappe 16.61.** Every one failed
+  with "Error in print format on line 4: Knowledge base drafts cannot be read from a template"
+  (seven times on 2026-12-09 between 10:48 and 11:00). The cause is upstream. From v16.61.0, Frappe's
+  own `pdf_body_html` (`frappe/utils/pdf.py`) renders every print format inside `safe_render_flags`,
+  so `in_render_safe_exec` is up during a plain print. Before that it was up only while a template
+  rendered. The drafts guard (`knowledge_base/template_guard.py`, 2026-10-01) gives the knowledge
+  base's own print global its exemption only for a genuine print, and it had read "no Frappe flag up"
+  as part of the proof that the print was not requested from inside a template. On 16.61 that check
+  failed for every print, so the Preview of a draft fell through to the guard and was refused.
+  - **The proof now comes from when the print begins.** `rendering_print` records, before the print
+    renders, whether it began outside every template and script (`kb_prints_begun_clean`, beside
+    `kb_printing_docs`). `printing_this` requires that record, no script running, and
+    `in_render_safe_exec` no higher than one, the level Frappe's own print raises.
+  - **The guard is as strict as before.** A print requested from a template or a script still begins
+    with a Frappe flag up and is refused. A template rendered inside the print format runs at two and
+    is refused. A script is never a print. An email attachment (`ignore_print_permissions`) is still
+    refused. On an older Frappe, which raises nothing, a template the print format itself renders
+    would run at one and pass. It could draw only the document being printed, whose print permission
+    printview has already checked.
+  - The guard and `kb_document` suites cover the 16.61 shape end to end: a stand-in for Frappe's
+    render raises its flag around the template, a plain print keeps the exemption, and the same print
+    begun from a template or a script does not.
+
 ## [1.894.0] - 2026-12-09
 
 ### Added
