@@ -1786,3 +1786,6 @@ erpnext_enhancements.patches.estimate_labor_burden
 # none is ticked (update_modified=False). Post model sync for the new columns; each step through estimating.seed.run, so it
 # never raises; safe twice.
 erpnext_enhancements.patches.estimate_value_streams
+# Claude Chat (v1.895.0): the Website User with no roles that a verified Google Chat event runs as
+# (claude_chat/auth.py signs it in; nothing else can). Insert-only, never raises, safe twice.
+erpnext_enhancements.patches.create_claude_chat_gateway_user

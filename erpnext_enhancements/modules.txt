@@ -38,3 +38,4 @@ Estimating
 Web Store
 Platform Updates
 Portals
+Claude Chat

@@ -4788,6 +4788,18 @@ jobs:
       # link opens for a signed-in portal account.
       - name: Customer portal step 1 (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_customer_account_portal -v
+      # Claude in Google Chat, first version (claude_chat, v1.895.0). EXECUTED against stubs of frappe,
+      # anthropic, requests, werkzeug and Frappe Assistant Core (own step: it installs and removes them).
+      # The auth hook signs in its no-roles gateway account only for a still-Guest POST to the exact
+      # event path with no cmd, module on, and a token bound to this site's own Google Cloud project
+      # (Chat's own account under a URL audience is refused: any project's app could make one); it
+      # restores form_dict and touches nothing else. Both event shapes read alike, replies go back in
+      # the event's shape, spaces get "direct messages only", a retried delivery is answered once. The
+      # tool loop passes thinking blocks back unchanged, caches the static prompt, and offers only the
+      # read-only tools, none of which the AI gate counts as a write; anthropic and FAC are imported
+      # lazily; the link page never links on open; the gateway patch never raises.
+      - name: Claude in Google Chat (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_claude_chat -v
       # Supplier portal step S1 (portals). EXECUTED against a frappe stub with in-memory tables (own
       # step: it installs and removes the stub). A supplier's contact sees only submitted Requests for
       # Quotation sent to their own Suppliers, found through Contact links and never

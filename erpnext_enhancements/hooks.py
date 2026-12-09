@@ -2436,6 +2436,14 @@ scheduler_events = {
 		# Leave-by pings defaults to off, and with it off a tick is one cached read. See
 		# project_enhancements/leave_by.py.
 		"4-59/5 * * * *": ["erpnext_enhancements.project_enhancements.leave_by.send_leave_by_pings"],
+		# Claude Chat (v1.895.0): a question asked of Claude in Google Chat is a Claude Chat Request
+		# row, answered by a queued job. The deploy FLUSHDBs the queue and restarts the workers, so a
+		# Queued request older than five minutes is queued again once (the job claims a request once,
+		# so a second copy is harmless) and one still waiting after ten minutes, or Running past the
+		# job's timeout, is marked Interrupted and the person is told in Chat to ask again. Its own
+		# key, every five minutes from :01, because a repeated key would silently replace the entry
+		# it collided with. With nothing Queued or Running a tick is one indexed query.
+		"1-59/5 * * * *": ["erpnext_enhancements.claude_chat.sweep.sweep"],
 	},
 	"daily": [
 		# Supplier Returns (v1.807.0): re-read the Debit Note of each return still waiting on
@@ -3951,7 +3959,20 @@ before_job = ["erpnext_enhancements.monkeypatches.ensure_applied"]
 # only afterwards, in validate_auth, whose last step is these hooks (app.py:139-141, auth.py:640), so a
 # before_request guard would see every keyed request as Guest. Any other request by the account is a
 # 403 before it is dispatched; every other user passes untouched. See knowledge_base/mirror_guard.py.
-auth_hooks = ["erpnext_enhancements.knowledge_base.mirror_guard.confine_mirror_account"]
+#
+# claude_chat (v1.895.0): Google Chat sends every event with `Authorization: Bearer <a Google-signed
+# JWT>`, and v16's validate_auth 401s any two-part Authorization header that leaves the session Guest
+# after these hooks, before the endpoint runs. accept_google_chat_event acts only on a still-Guest POST
+# to exactly /api/method/erpnext_enhancements.claude_chat.events.receive with no `cmd`, and only when
+# Claude Chat is enabled and the token verifies as an event from this site's own Chat app (signature,
+# expiry, audience, issuer; bound to the Google Cloud project number). Then it signs the request in as
+# a Website User with no roles (patches/create_claude_chat_gateway_user.py) and marks it verified;
+# anything else returns untouched, so frappe answers 401 as before. After the mirror's guard, which
+# never confines that account. See claude_chat/auth.py.
+auth_hooks = [
+	"erpnext_enhancements.knowledge_base.mirror_guard.confine_mirror_account",
+	"erpnext_enhancements.claude_chat.auth.accept_google_chat_event",
+]
 
 # travel_management (Plan a Trip PR 4, v1.549.0): the /itinerary offline marker. www/itinerary.py
 # sets the `ee_itinerary_key` cookie (30 days, Path=/) for the person the page is drawn for, and
