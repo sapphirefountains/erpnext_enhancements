@@ -345,14 +345,16 @@ test("before the card loads, the confirm question falls back to the stored summa
 
 // ------------------------------------------------------------------ the list's row button
 
-test("the list's Open button: executed records only, never a delete, a batch or an unrun card", () => {
+test("the list's Open button: executed records only, never a create, a delete, a batch or an unrun card", () => {
 	const env = make_env();
 	const h = load_list_helpers(env);
-	const done = { status: "Executed", tool_name: "create_document", target_doctype: "Task", target_name: "TASK-1" };
+	const done = { status: "Executed", tool_name: "update_document", target_doctype: "Task", target_name: "TASK-1" };
 	assert.deepEqual(h.open_route(done), ["Form", "Task", "TASK-1"]);
 	assert.equal(h.open_route({ ...done, status: "Pending" }), null);
 	assert.equal(h.open_route({ ...done, status: "Failed" }), null);
 	assert.equal(h.open_route({ ...done, tool_name: "delete_document" }), null);
+	// A create's target_name can be a stray `name` argument FAC ignored; its form opens the result.
+	assert.equal(h.open_route({ ...done, tool_name: "create_document" }), null);
 	assert.equal(h.open_route({ ...done, target_name: "" }), null, "a batch names no single record");
 	assert.equal(h.open_route({ ...done, target_doctype: null }), null);
 	assert.equal(h.open_route(null), null);

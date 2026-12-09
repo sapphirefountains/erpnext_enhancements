@@ -450,11 +450,14 @@ function render_results(kind, payload) {
 	);
 }
 
-// The Desk route of the record an executed row made or changed, or null when there is none to
-// open: not run, a delete, or a batch, which names no single record.
+// The Desk route of the record an executed row changed, or null when there is none to open: not
+// run, a delete, a batch, which names no single record, or a create. A create's target_name is the
+// call's own `name` argument when the model passed one, which FAC ignores, and confirming keeps it
+// over the name the result returned; so a create opens from its form, where the card reads the
+// result itself.
 function open_route(doc) {
 	if (!doc || doc.status !== "Executed") return null;
-	if (doc.tool_name === "delete_document") return null;
+	if (doc.tool_name === "delete_document" || doc.tool_name === "create_document") return null;
 	if (!doc.target_doctype || !doc.target_name) return null;
 	return ["Form", String(doc.target_doctype), String(doc.target_name)];
 }

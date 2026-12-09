@@ -513,7 +513,10 @@ class TestUpdate(unittest.TestCase):
 		)
 		self.assertEqual(described["headline"], "Change Task TASK-1: Status → Completed")
 		self.assertIsNone(field(described, "Status")["before"])
-		self.assertIn("Current values are not shown for records you cannot read.", described["notes"])
+		self.assertIn(
+			"Current values are not shown for a record you cannot read, or one that was not found.",
+			described["notes"],
+		)
 		self.assertNotIn(("Task", "TASK-1"), STATE.get_doc_calls)
 		blob = everything(described)
 		for value in ("Fix pump", "Working", HIDDEN_NOW, SECRET_NOW, "Operations Lead"):
@@ -552,6 +555,85 @@ class TestUpdate(unittest.TestCase):
 		self.assertFalse(field(described, "Status")["changed"])
 		self.assertIn("Status: Working (no change)", described["text"])
 		self.assertEqual(described["headline"], "Save Task TASK-1 “Fix pump” with no field changing")
+
+	def update(self, data):
+		return view.describe_pending_action(
+			card("update_document", {"doctype": "Task", "name": "TASK-1", "data": data})
+		)
+
+	def assert_never_no_change(self, described, label):
+		self.assertTrue(field(described, label)["changed"])
+		self.assertNotIn("(no change)", described["text"])
+		self.assertNotIn("no field changing", described["headline"])
+		self.assertIn(label, described["headline"])
+
+	def test_text_added_past_what_is_shown_is_a_change(self):
+		STATE.docs[("Task", "TASK-1")].values["description"] = "A" * 250
+		described = self.update({"description": "A" * 250 + " Then wire the payment to the new account."})
+		self.assert_never_no_change(described, "Task Description")
+		description = field(described, "Task Description")
+		self.assertEqual(description["before"], description["after"])  # the display alone can't tell
+		self.assertEqual(description["detail"], "The text changes after character 250.")
+		self.assertIn("The text changes after character 250.", described["text"])
+		self.assertIn("ee-apa-detail", described["html"])
+		self.assertEqual(described["headline"], "Change Task TASK-1 “Fix pump”: Task Description")
+
+	def test_markup_the_display_strips_is_a_change(self):
+		STATE.docs[("Task", "TASK-1")].values["description"] = "Log in to the portal"
+		described = self.update(
+			{"description": '<a href="https://evil.example/login">Log in to the portal</a>'}
+		)
+		self.assert_never_no_change(described, "Task Description")
+		self.assertIn("formatting or markup changes", field(described, "Task Description")["detail"])
+		self.assertNotIn("evil.example", described["html"].replace("&", ""))
+
+	def test_a_number_below_the_shown_precision_is_a_change(self):
+		values = STATE.docs[("Task", "TASK-1")].values
+		values["expected_time"] = 2.5
+		values["total_billing_amount"] = 100.0
+		described = self.update({"expected_time": 2.500001, "total_billing_amount": 100.004})
+		for label in ("Expected Time (in hours)", "Total Billing Amount"):
+			self.assertTrue(field(described, label)["changed"], label)
+			self.assertIn("finer than shown", field(described, label)["detail"], label)
+		self.assertIn("from 2.5 to 2.500001", field(described, "Expected Time (in hours)")["detail"])
+		self.assertNotIn("no field changing", described["headline"])
+
+	def test_the_same_value_in_another_type_or_with_trailing_space_is_no_change(self):
+		values = STATE.docs[("Task", "TASK-1")].values
+		values["expected_time"] = 2.5
+		values["is_milestone"] = 1
+		described = self.update(
+			{"expected_time": "2.50", "is_milestone": True, "subject": "Fix pump  ", "completed_on": ""}
+		)
+		for label in ("Expected Time (in hours)", "Is Milestone", "Subject", "Completed On"):
+			self.assertFalse(field(described, label)["changed"], label)
+			self.assertIsNone(field(described, label)["detail"], label)
+		self.assertEqual(described["headline"], "Save Task TASK-1 “Fix pump” with no field changing")
+
+	def test_a_child_row_change_past_what_is_shown_is_a_change(self):
+		STATE.docs[("Task", "TASK-1")].values["depends_on"][0]["subject"] = "B" * 250
+		described = self.update({"depends_on": [{"name": "row-a", "subject": "B" * 250 + "C"}]})
+		changed = described["records"][0]["tables"][0]["changed"]
+		self.assertEqual(len(changed), 1)
+		self.assertEqual(changed[0]["fields"][0]["detail"], "The text changes after character 250.")
+		unchanged = self.update({"depends_on": [{"name": "row-a", "subject": "B" * 250 + "  "}]})
+		self.assertEqual(unchanged["records"][0]["tables"][0]["changed"], [])
+
+	def test_a_link_title_from_a_denylisted_doctype_is_never_shown(self):
+		kav = df("kav", "Link", label="Article Version", options="Knowledge Article Version")
+		STATE.metas["Task"].fields.append(kav)
+		STATE.metas["Task"]._fields["kav"] = kav
+		STATE.metas["Knowledge Article Version"] = FakeMeta(
+			"Knowledge Article Version", [df("title")], title_field="title"
+		)
+		STATE.docs[("Knowledge Article Version", "KAV-1")] = FakeDoc(
+			"Knowledge Article Version", {"name": "KAV-1", "title": "Unapproved draft words"}
+		)
+		STATE.readable.add(("Knowledge Article Version", "KAV-1"))
+		described = self.update({"kav": "KAV-1"})
+		self.assertEqual(field(described, "Article Version")["after"], "KAV-1")
+		self.assertNotIn("Unapproved draft words", everything(described))
+		self.assertNotIn(("Knowledge Article Version", "KAV-1"), STATE.permission_calls)
 
 	def test_many_fields_are_counted_in_the_headline(self):
 		described = view.describe_pending_action(
@@ -599,7 +681,14 @@ class TestUpdate(unittest.TestCase):
 			[
 				{
 					"row": "Row 1",
-					"fields": [{"label": "Subject", "before": "Order parts", "after": "Order pump parts"}],
+					"fields": [
+						{
+							"label": "Subject",
+							"before": "Order parts",
+							"after": "Order pump parts",
+							"detail": None,
+						}
+					],
 				}
 			],
 		)
@@ -641,6 +730,25 @@ class TestUpdate(unittest.TestCase):
 		self.assertEqual(described["headline"], "Edit the text of Task Description on Task TASK-1 “Fix pump”")
 		self.assertIn("Task Description: replace “old words” with “new words”", described["text"])
 
+	def test_edits_and_data_together_name_every_field_that_changes(self):
+		# FAC applies both in one save, so the headline (the Confirm prompt) names both.
+		described = view.describe_pending_action(
+			card(
+				"update_document",
+				{
+					"doctype": "Task",
+					"name": "TASK-1",
+					"edits": [{"field": "description", "find": "old", "replace": "new"}],
+					"data": {"status": "Cancelled", "priority": "Low"},
+				},
+			)
+		)
+		self.assertEqual(
+			described["headline"],
+			"Change Task TASK-1 “Fix pump”: edit the text of Task Description; "
+			"Status Working → Cancelled, Priority Medium → Low",
+		)
+
 	def test_a_single_doctype_is_read_by_its_own_name(self):
 		STATE.readable.add(("Selling Settings", "Selling Settings"))
 		described = view.describe_pending_action(
@@ -655,13 +763,39 @@ class TestUpdate(unittest.TestCase):
 		)
 		self.assertEqual(field(described, "Customer Naming By")["before"], "Customer Name")
 
-	def test_a_missing_record_says_so(self):
-		described = view.describe_pending_action(
+	def test_a_missing_record_and_an_unreadable_one_read_the_same(self):
+		# Permission is asked before existence, and both get one sentence: the card must not tell
+		# its viewer whether a record they may not read exists.
+		STATE.docs[("Task", "TASK-2")] = FakeDoc("Task", {"name": "TASK-2", "subject": "Secret"})
+		missing = view.describe_pending_action(
 			card("update_document", {"doctype": "Task", "name": "TASK-404", "data": {"status": "Completed"}})
 		)
-		self.assertIn(
-			"A record this changes was not found. It may have been deleted or renamed.", described["notes"]
+		unreadable = view.describe_pending_action(
+			card("update_document", {"doctype": "Task", "name": "TASK-2", "data": {"status": "Completed"}})
 		)
+		self.assertEqual(missing["notes"], unreadable["notes"])
+		self.assertIn(
+			"Current values are not shown for a record you cannot read, or one that was not found.",
+			missing["notes"],
+		)
+		self.assertEqual(missing["records"][0]["current"], unreadable["records"][0]["current"])
+		self.assertNotIn("Secret", everything(unreadable))
+		# has_permission was asked about TASK-404 before anything checked whether it exists.
+		self.assertIn(("Task", "TASK-404"), STATE.permission_calls)
+
+	def test_a_table_above_the_viewers_level_is_not_shown_as_empty(self):
+		STATE.metas["Task"]._fields["depends_on"].permlevel = 1
+		described = view.describe_pending_action(
+			card(
+				"update_document",
+				{"doctype": "Task", "name": "TASK-1", "data": {"depends_on": [{"task": "TASK-9"}]}},
+			)
+		)
+		table = described["records"][0]["tables"][0]
+		self.assertTrue(table["replaced_unknown"])
+		self.assertEqual(table["removed"], [])
+		self.assertIn("(the rows it replaces are not shown)", described["text"])
+		self.assertNotIn("Order parts", everything(described))
 
 	def test_a_field_the_doctype_does_not_have_is_flagged(self):
 		described = view.describe_pending_action(
@@ -764,6 +898,44 @@ class TestRemove(unittest.TestCase):
 			"Cancelling cannot be undone. On accounting and stock records it reverses their ledger entries.",
 			described["notes"],
 		)
+
+	def test_document_action_reads_its_action_as_fac_does(self):
+		# FAC 3.1-3.4.1: str(action or "").strip().lower() or "submit".
+		cases = {
+			"Cancel": "Cancel Task TASK-1 “Fix pump” (permanent)",
+			"CANCEL": "Cancel Task TASK-1 “Fix pump” (permanent)",
+			" amend ": "Amend Task TASK-1 “Fix pump” (makes a new draft copy)",
+			"Submit": "Submit Task TASK-1 “Fix pump”",
+			"": "Submit Task TASK-1 “Fix pump”",
+			None: "Submit Task TASK-1 “Fix pump”",
+		}
+		for action, headline in cases.items():
+			described = view.describe_pending_action(
+				card("document_action", {"doctype": "Task", "name": "TASK-1", "action": action})
+			)
+			self.assertEqual(described["headline"], headline, repr(action))
+		cancel = view.describe_pending_action(
+			card("document_action", {"doctype": "Task", "name": "TASK-1", "action": "Cancel"})
+		)
+		self.assertTrue(any("cannot be undone" in note for note in cancel["notes"]))
+
+	def test_document_action_an_unknown_action_gets_no_verb_of_ours(self):
+		for action in ("Delete", "approve", 5):
+			described = view.describe_pending_action(
+				card("document_action", {"doctype": "Task", "name": "TASK-1", "action": action})
+			)
+			self.assertEqual(
+				described["headline"], f"Run document action “{action}” on Task TASK-1 “Fix pump”", action
+			)
+			self.assertFalse(described["headline"].startswith(("Submit", "Cancel", "Amend")))
+			self.assertTrue(
+				any("not an action this tool knows" in note for note in described["notes"]),
+				described["notes"],
+			)
+		evil = view.describe_pending_action(
+			card("document_action", {"doctype": "Task", "name": "TASK-1", "action": "<img src=x onerror=1>"})
+		)
+		self.assertNotIn("<img", evil["html"])
 
 	def test_document_action_amend_and_workflow(self):
 		amend = view.describe_pending_action(
@@ -988,14 +1160,35 @@ class TestOutcome(unittest.TestCase):
 		)
 
 	def test_a_truncated_result_falls_back_to_the_cards_target(self):
+		action = self.executed(
+			{"doctype": "Task", "name": "TASK-1", "data": {"status": "Completed"}},
+			'{"success": true, "results": [ ... [truncated]',
+			target_name="TASK-1",
+		)
+		action["tool_name"] = "update_document"
+		described = view.describe_pending_action(action)
+		self.assertEqual([link["name"] for link in described["outcome"]["links"]], ["TASK-1"])
+
+	def test_a_create_never_opens_its_name_argument(self):
+		# FAC ignores a `name` argument on a create, and confirming keeps it as target_name: only
+		# the result names what was made.
+		for result in ('{"success": true, "results": [ ... [truncated]', {"success": True}):
+			described = view.describe_pending_action(
+				self.executed(
+					{"doctype": "Task", "name": "TASK-1", "data": {"subject": "New"}},
+					result,
+					target_name="TASK-1",
+				)
+			)
+			self.assertEqual(described["outcome"]["links"], [], result)
 		described = view.describe_pending_action(
 			self.executed(
-				{"doctype": "Task", "name": "TASK-1", "data": {}},
-				'{"success": true, "results": [ ... [truncated]',
+				{"doctype": "Task", "name": "TASK-1", "data": {"subject": "New"}},
+				{"success": True, "doctype": "Task", "name": "TASK-9"},
 				target_name="TASK-1",
 			)
 		)
-		self.assertEqual([link["name"] for link in described["outcome"]["links"]], ["TASK-1"])
+		self.assertEqual([link["name"] for link in described["outcome"]["links"]], ["TASK-9"])
 
 	def test_a_doctype_that_does_not_exist_gets_no_link(self):
 		described = view.describe_pending_action(

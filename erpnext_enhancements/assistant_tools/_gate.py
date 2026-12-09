@@ -1616,8 +1616,10 @@ def _propose(tool, arguments):
 def _notify_requester(action):
     """The requester's Desk notification for a new card, in the card view's plain words.
 
-    The headline comes from ``pending_action_view.notification_headline``, built from the card
-    alone: no record is read here. Frappe 16.61's bell dropdown puts a notification's ``title``
+    The headline comes from ``pending_action_view.notification_headline``, built from the card's
+    arguments without loading any target record. It is not free of reads: a Link value's title
+    is looked up as the requester (``frappe.has_permission``, then ``db.get_value``, at most
+    ``MAX_TITLE_LOOKUPS``), exactly as the card form does. Frappe 16.61's bell dropdown puts a notification's ``title``
     into the page as HTML, and copies ``subject`` into an empty ``title`` (``before_insert``),
     and a card's summary is text a model wrote, so the ``title`` is set, escaped, and only
     ``subject`` stays plain. Any failure falls back to the stored summary; nothing here may stop

@@ -89,6 +89,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     scripts run inside `new Function`, as Frappe loads them, including the default filter and its
     toggle). `test_ai_gate_unit` covers `approval_url` and `expires_in` in the envelope and in
     `check_ai_pending_action`.
+  - **Security review fixes, before merge.** The card's headline is also the Confirm prompt, and
+    the independent review found three ways it could misstate what runs:
+    - `document_action` with action "Cancel" or "AMEND" read as "Submit": the card matched the
+      exact lower-case words, and FAC lower-cases first. It now reads the action exactly as FAC
+      3.1-3.4.1 do (`str(action or "").strip().lower() or "submit"`). An action FAC does not
+      know reads "Run document action “…”", with a note that it should be refused, never a
+      verb of ours.
+    - A real change could read "(no change)", and a whole update "with no field changing". The
+      comparison used the shown values, which are clipped at 200 characters, whitespace-collapsed,
+      stripped of markup and rounded, so these all compared equal: a sentence added past
+      character 200, text wrapped in a link to another site, and a number below the shown
+      precision. Changes are now judged on the raw values; only None against "" and trailing
+      whitespace count as equal. A difference the display hides is said in words: "The text
+      changes after character 250.", a formatting or markup change, or the exact numbers.
+    - An update with both `edits` and `data` named only the edits; FAC applies both in one
+      save. The headline now names every field that changes.
+
+    From the same review:
+    - Permission is asked before existence, and "cannot read" and "not found" read the same.
+    - A Link title from a denylisted DocType is never shown.
+    - A child table above the viewer's level reads "the rows it replaces are not shown", where it
+      read as empty.
+    - A create opens only the record its result names, never the call's own `name` argument. The
+      list's row button skips creates, because confirming keeps that argument as `target_name`.
+    - Docstrings that said the notification reads no record now say that Link titles are looked
+      up.
 
 ### Fixed
 

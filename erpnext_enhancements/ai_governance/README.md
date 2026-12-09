@@ -253,8 +253,20 @@ and hashes are under **Details**, collapsed. Under the headline:
   before anyone confirms. Saving it would be refused after approval, which is how 48 cards
   failed in the two months to 2026-12-09 (a 150-character Task subject among them).
 - **Create**: the fields it sets. **Delete or cancel**: what goes, with its title.
+- **The headline is the Confirm prompt**, so it must never misstate what runs:
+  - Whether a field changes is decided on the raw values, never on what is shown. The shown
+    values are clipped at 200 characters, collapsed, stripped of markup and rounded. A sentence
+    added past character 200, text wrapped in a link, or a number below the shown precision is
+    still a change, and the card says what the display hides ("The text changes after character
+    250.").
+  - `document_action` reads its action exactly as FAC does (stripped, lower-cased, blank means
+    submit), so "Cancel" says Cancel. An action FAC does not know reads "Run document action …"
+    with a warning, never a verb of ours.
+  - An update with both `edits` and `data` names every field that changes.
 - **Executed**: an **Open** button to the record it made or changed, or a list of links for a
-  batch, and for a batch run with `continue`, which records failed and why. **Failed**: the
+  batch. A create opens only what its result names, never the call's own `name` argument. The
+  list's row button skips creates, because confirming keeps that argument as `target_name`.
+  A batch run with `continue` lists which records failed and why. **Failed**: the
   error in plain words, with the exception type and timing stripped. **Canceled** and
   **Expired** say that nothing ran.
 
@@ -290,7 +302,10 @@ It is read-only presentation, and it is built not to leak:
 - A record's **current** values are shown only while the card is Pending, only when the viewer
   may read that record (`frappe.has_permission`), and only the fields their permlevels allow
   (`copy_with_fieldlevel_read_permissions`). A denylisted DocType never shows current values. A
-  Link's title follows the same rule for the linked record.
+  Link's title follows the same rule for the linked record, denylist included.
+- Permission is asked before existence, and a record the viewer cannot read reads exactly like
+  one that does not exist, so a card is no way to find out whether a record exists. A child table
+  above the viewer's level is "not shown", never "empty".
 - A value the gate redacted, a Password field and a credential-like key show as "(hidden)". The
   builder reads `arguments`, the redacted copy, and never `sealed_arguments`; a test fails the
   build if the module mentions the sealed field or a way to read it.

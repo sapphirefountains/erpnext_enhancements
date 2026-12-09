@@ -33,6 +33,14 @@ field, shows as "(hidden)" on both sides. A Link's title is looked up only when 
 the linked record. The proposed values are the card's own arguments, which anyone who may open the
 card can already read under Details.
 
+**A difference is judged on the raw values, never on what is shown.** The shown values are
+clipped, whitespace-collapsed, stripped of markup and rounded, so two values can show the same and
+differ: a sentence added past character 200, text wrapped in a link, a number below the shown
+precision. Whether a field changes is decided on the stored and proposed values themselves (only
+None against "" and trailing whitespace are treated as equal), and a difference the display hides
+is said in words ("The text changes after character 212."). The headline is also the Confirm
+prompt, so it may never call a real change "no change".
+
 **Everything is escaped.** Card arguments are text the model wrote, and the stored result can carry
 record names a model chose. Every value goes through ``html.escape`` before it is put into the
 HTML, and the form inserts nothing else from the card.
@@ -50,6 +58,7 @@ import copy
 import html
 import json
 import re
+from decimal import Decimal
 
 import frappe
 from frappe import _
@@ -116,6 +125,7 @@ VARCHAR_LEN = 140
 RESULT_NAME_KEYS = {"save_knowledge_source": "source"}
 
 TABLE_FIELDTYPES = frozenset({"Table", "Table MultiSelect"})
+NUMBER_FIELDTYPES = frozenset({"Currency", "Float", "Int", "Percent"})
 TEXT_FIELDTYPES = frozenset(
 	{"Text", "Small Text", "Long Text", "Text Editor", "HTML Editor", "Markdown Editor", "Code", "HTML"}
 )
@@ -188,7 +198,10 @@ DOCUMENT_TOOLS = frozenset(
 )
 
 #: Actions that change a record that already exists, so its current values are worth showing.
-EXISTING_RECORD_ACTIONS = frozenset({"update", "delete", "cancel", "submit", "amend", "workflow"})
+EXISTING_RECORD_ACTIONS = frozenset({"update", "delete", "cancel", "submit", "amend", "workflow", "other"})
+
+#: The actions FAC's document_action knows (its VALID_ACTIONS, 3.1-3.4.1).
+DOCUMENT_ACTIONS = ("submit", "cancel", "amend")
 
 _ERROR_TYPE_PREFIX = re.compile(r"^\s*\[[A-Za-z_][A-Za-z0-9_.]*\]\s*")
 _EXECUTION_TIME_SUFFIX = re.compile(r"\s*\(execution_time:[^)]*\)\s*$")
@@ -338,6 +351,7 @@ def _operations(tool_name, args):
 		"validate_only": args.get("validate_only") is True,
 		"planned": None,
 		"more": 0,
+		"document_action": None,
 	}
 	ops = []
 
@@ -407,8 +421,15 @@ def _operations(tool_name, args):
 	elif tool_name == "submit_document":
 		ops = [op("submit", doctype, name)]
 	elif tool_name == "document_action":
-		action = _string(args.get("action")) or "submit"
-		ops = [op(action if action in ("submit", "cancel", "amend") else "submit", doctype, name)]
+		# Read exactly as FAC 3.1-3.4.1 read it (`str(action or "").strip().lower() or "submit"`):
+		# "Cancel" cancels there, so it must say Cancel here. A value FAC does not know gets no verb
+		# of ours, never a guess, because the headline is also the Confirm prompt.
+		action = str(args.get("action") or "").strip().lower() or "submit"
+		if action in DOCUMENT_ACTIONS:
+			ops = [op(action, doctype, name)]
+		else:
+			call["document_action"] = _clip(str(args.get("action")), 60)
+			ops = [op("other", doctype, name)]
 	elif tool_name == "run_workflow":
 		call["workflow_action"] = _string(args.get("action")) or _string(args.get("workflow_action"))
 		ops = [op("workflow", doctype, name)]
@@ -475,12 +496,14 @@ class _View:
 	def load(self, doctype, name):
 		"""``(doc, state)``: the record as the user may read it, or None and why not.
 
-		``state`` is ``shown``, ``hidden`` (no read permission, or a denylisted doctype),
-		``missing``, ``not_loaded`` (past ``MAX_LOADS``) or ``error``.
+		``state`` is ``shown``, ``hidden``, ``not_loaded`` (past ``MAX_LOADS``) or ``error``.
+		``hidden`` covers a record the user may not read, a denylisted doctype and a record that
+		does not exist, alike: permission is asked before existence, and the answer is the same,
+		so a card never tells its viewer whether a record they may not read exists.
 		"""
 		meta = self.meta(doctype)
 		if not doctype or not name or meta is None:
-			return None, "missing"
+			return None, "hidden"
 		if doctype in DENYLIST_DOCTYPES:
 			return None, "hidden"
 		if self.loads >= MAX_LOADS:
@@ -490,16 +513,14 @@ class _View:
 		try:
 			if getattr(meta, "issingle", 0):
 				name = doctype
-			elif not frappe.db.exists(doctype, name):
-				return None, "missing"
 			if not frappe.has_permission(doctype, "read", doc=name):
+				return None, "hidden"
+			if not getattr(meta, "issingle", 0) and not frappe.db.exists(doctype, name):
 				return None, "hidden"
 			doc = frappe.get_doc(doctype, name)
 			return _readable_copy(doc), "shown"
 		except Exception as error:
-			if type(error).__name__ == "DoesNotExistError":
-				return None, "missing"
-			if type(error).__name__ == "PermissionError":
+			if type(error).__name__ in ("DoesNotExistError", "PermissionError"):
 				return None, "hidden"
 			return None, "error"
 
@@ -509,7 +530,9 @@ class _View:
 		if key in self._titles:
 			return self._titles[key]
 		title = None
-		if link_doctype == "User":
+		if link_doctype in DENYLIST_DOCTYPES:
+			pass  # the same rule as current values: nothing of a denylisted record is shown
+		elif link_doctype == "User":
 			full = _fullname(value)
 			title = full if full and full != value else None
 		elif self.title_lookups < MAX_TITLE_LOOKUPS:
@@ -519,6 +542,8 @@ class _View:
 		return title
 
 	def _lookup_title(self, link_doctype, value):
+		if link_doctype in DENYLIST_DOCTYPES:
+			return None
 		meta = self.meta(link_doctype)
 		title_field = getattr(meta, "title_field", None) if meta else None
 		if not title_field or title_field == "name" or self.is_sensitive(title_field):
@@ -700,6 +725,100 @@ def _too_long(df, value):
 	)
 
 
+def _normal(value):
+	"""A raw value for comparing only: None and "" alike, trailing whitespace dropped, nothing else."""
+	if value is None:
+		return ""
+	if isinstance(value, str):
+		return value.rstrip()
+	return value
+
+
+def _json_form(value):
+	if isinstance(value, str):
+		try:
+			value = json.loads(value)
+		except Exception:
+			return value
+	try:
+		return json.dumps(value, sort_keys=True, default=str)
+	except Exception:
+		return str(value)
+
+
+def _raw_differs(df, before, after):
+	"""Whether the stored value and the proposed one differ, judged on the values themselves.
+
+	Never on what is shown: that is clipped, collapsed, tag-stripped and rounded. Types are
+	reconciled only where Frappe would store the two alike ("5" and 5 in an Int, "2026-12-09" and a
+	date in a Date); anything that cannot be reconciled counts as a change.
+	"""
+	fieldtype = getattr(df, "fieldtype", None) if df is not None else None
+	a, b = _normal(before), _normal(after)
+	if a == b and type(a) is type(b):
+		return False
+	try:
+		if fieldtype == "Check":
+			return frappe.utils.cint(a) != frappe.utils.cint(b)
+		if fieldtype in NUMBER_FIELDTYPES:
+			return Decimal(str(a or 0)) != Decimal(str(b or 0))
+		if fieldtype in ("Date", "Datetime", "Time") and a != "" and b != "":
+			read = {
+				"Date": frappe.utils.getdate,
+				"Datetime": frappe.utils.get_datetime,
+				"Time": frappe.utils.get_time,
+			}[fieldtype]
+			return read(a) != read(b)
+	except Exception:
+		pass
+	if isinstance(a, dict | list) or isinstance(b, dict | list):
+		return _json_form(a) != _json_form(b)
+	return str(a) != str(b)
+
+
+def _hidden_difference(df, before, after):
+	"""What changes, in words, when two values differ but show the same."""
+	fieldtype = getattr(df, "fieldtype", None) if df is not None else None
+	a, b = _normal(before), _normal(after)
+	if fieldtype in NUMBER_FIELDTYPES:
+		return _("The exact value changes from {0} to {1}, finer than shown.").format(
+			_clip(str(a), 40), _clip(str(b), 40)
+		)
+	if isinstance(a, str) and isinstance(b, str):
+		text = fieldtype in TEXT_FIELDTYPES
+		pa = _plain_text(a) if text else _SPACE.sub(" ", a).strip()
+		pb = _plain_text(b) if text else _SPACE.sub(" ", b).strip()
+		if pa == pb:
+			if text:
+				return _(
+					"The visible text is the same, but its formatting or markup changes (a link, a tag or spacing)."
+				)
+			return _("Only the spacing changes.")
+		same = next(
+			(i for i, (x, y) in enumerate(zip(pa, pb, strict=False)) if x != y), min(len(pa), len(pb))
+		)
+		return _("The text changes after character {0}.").format(same)
+	return _("The stored value changes, though it shows the same.")
+
+
+def _compare(df, shown_before, shown_after, raw_before, raw_after):
+	"""``(changed, detail)`` for a value whose stored side the viewer may read."""
+	differs = _raw_differs(df, raw_before, raw_after)
+	if differs and shown_before == shown_after:
+		return True, _hidden_difference(df, raw_before, raw_after)
+	return differs or shown_before != shown_after, None
+
+
+def _multiselect_raw(item):
+	"""A Table MultiSelect row's value, whole, for comparing."""
+	if isinstance(item, dict):
+		for key, value in item.items():
+			if key not in ROW_META_KEYS and _string(value):
+				return str(value)
+		return ""
+	return "" if item is None else str(item)
+
+
 def _field_rows(view, op, meta, current):
 	"""``(fields, tables)`` for the values a create or update writes."""
 	doctype = op["doctype"]
@@ -712,26 +831,40 @@ def _field_rows(view, op, meta, current):
 		df = _field_df(meta, fieldname)
 		fieldtype = getattr(df, "fieldtype", None) if df is not None else None
 		if fieldtype == "Table" and isinstance(value, list):
-			tables.append(_table_rows(view, df, value, current, op["action"], doctype))
+			# A table above the viewer's level reads as empty in their copy of the record, which
+			# would let a replace claim it removes nothing: treat it as not shown instead.
+			readable = current if current is not None and not view.level_hidden(df, doctype) else None
+			tables.append(_table_rows(view, df, value, readable, op["action"], doctype))
 			continue
 		sensitive = view.is_sensitive(fieldname) or fieldtype == "Password"
 		after = _hidden() if sensitive else _format_value(df, value, view, value_doc)
-		before = None
+		before, changed, detail = None, True, None
 		if show_before:
 			if sensitive or view.level_hidden(df, doctype):
+				# Always "changes": comparing a value the viewer may not read would tell them it.
 				before = _hidden()
 			elif fieldtype == "Table MultiSelect":
 				rows = current.get(fieldname) or []
 				before = _clip(", ".join(_multiselect_value(_row_dict(r)) for r in rows)) or _empty()
+				proposed = value if isinstance(value, list) else [value]
+				changed, detail = _compare(
+					df,
+					before,
+					after,
+					[_multiselect_raw(_row_dict(r)) for r in rows],
+					[_multiselect_raw(item) for item in proposed],
+				)
 			else:
 				before = _format_value(df, current.get(fieldname), view, current)
+				changed, detail = _compare(df, before, after, current.get(fieldname), value)
 		fields.append(
 			{
 				"fieldname": fieldname,
 				"label": _label(meta, df, fieldname),
 				"before": before,
 				"after": after,
-				"changed": before is None or before != after or sensitive,
+				"changed": changed,
+				"detail": detail,
 				"known": df is not None or fieldname in STANDARD_LABELS,
 				"warning": None if sensitive else _too_long(df, value),
 			}
@@ -839,16 +972,21 @@ def _table_rows(view, df, rows, current, action, parent_doctype):
 					child_df = _field_df(child_meta, key)
 					sensitive = view.is_sensitive(key) or getattr(child_df, "fieldtype", None) == "Password"
 					after = _hidden() if sensitive else _format_value(child_df, value, view, row)
-					before = None
+					before, changed, detail = None, True, None
 					if existing is not None:
-						before = (
-							_hidden()
-							if sensitive or view.level_hidden(child_df, parent_doctype)
-							else _format_value(child_df, existing.get(key), view, existing)
-						)
-					if before is None or before != after or sensitive:
+						if sensitive or view.level_hidden(child_df, parent_doctype):
+							before = _hidden()
+						else:
+							before = _format_value(child_df, existing.get(key), view, existing)
+							changed, detail = _compare(child_df, before, after, existing.get(key), value)
+					if changed:
 						changes.append(
-							{"label": _label(child_meta, child_df, key), "before": before, "after": after}
+							{
+								"label": _label(child_meta, child_df, key),
+								"before": before,
+								"after": after,
+								"detail": detail,
+							}
 						)
 				where = (
 					_("Row {0}").format(existing.get("idx"))
@@ -971,8 +1109,11 @@ def _change_phrase(fields, tables, show_values=True):
 			counts.append(_("{0} changed").format(len(table["changed"])))
 		if counts:
 			table_bits.append(_("{0} ({1})").format(table["label"], ", ".join(counts)))
+	# A change the display hides is named, never shown as "X → X".
 	short = all(
-		len(str(f["after"])) <= HEADLINE_VALUE_CHARS and len(str(f["before"] or "")) <= HEADLINE_VALUE_CHARS
+		len(str(f["after"])) <= HEADLINE_VALUE_CHARS
+		and len(str(f["before"] or "")) <= HEADLINE_VALUE_CHARS
+		and not f.get("detail")
 		for f in changed
 	)
 	if show_values and changed and len(changed) <= HEADLINE_FIELDS and short:
@@ -1004,10 +1145,13 @@ def _single_headline(record, call, op, tool_name):
 		target = _named(record)
 		if call["validate_only"]:
 			return _("Check a change to {0} against its rules (nothing is saved)").format(target)
-		if record["edits"]:
-			fields = sorted({e["label"] for e in record["edits"]})
-			return _("Edit the text of {0} on {1}").format(", ".join(fields), target)
 		phrase = _change_phrase(record["fields"], record["tables"])
+		if record["edits"]:
+			# FAC applies `edits` and `data` in one save: the headline names both.
+			edited = ", ".join(sorted({e["label"] for e in record["edits"]}))
+			if phrase:
+				return _("Change {0}: edit the text of {1}; {2}").format(target, edited, phrase)
+			return _("Edit the text of {0} on {1}").format(edited, target)
 		if not phrase:
 			if record["fields"] and record["current"] == "shown":
 				return _("Save {0} with no field changing").format(target)
@@ -1028,6 +1172,8 @@ def _single_headline(record, call, op, tool_name):
 	if action == "workflow":
 		what = call["workflow_action"] or _("the next workflow step")
 		return _("Apply “{0}” to {1}").format(_clip(what, 60), _named(record))
+	if action == "other":
+		return _("Run document action “{0}” on {1}").format(call["document_action"], _named(record))
 	return tool_name.replace("_", " ").capitalize()
 
 
@@ -1087,18 +1233,20 @@ def _record_line(record):
 			bits.append(_("{0}: {1} rows").format(table["label"], len(table["added"])))
 		return " · ".join(bits)
 	if action == "update":
-		if record["edits"]:
-			return _("edits {0}").format(", ".join(sorted({e["label"] for e in record["edits"]})))
 		changed = [f for f in record["fields"] if f["changed"]]
 		bits = [
 			(
-				f"{f['label']}: {f['before']} → {f['after']}"
+				f"{f['label']} ({f['detail']})"
+				if f.get("detail")
+				else f"{f['label']}: {f['before']} → {f['after']}"
 				if f["before"] is not None
 				else f"{f['label']} → {f['after']}"
 			)
 			+ _too_long_mark(f)
 			for f in changed[:3]
 		]
+		if record["edits"]:
+			bits = [_("edits {0}").format(", ".join(sorted({e["label"] for e in record["edits"]}))), *bits]
 		bits.extend(_("{0} is too long").format(f["label"]) for f in changed[3:] if f.get("warning"))
 		if len(changed) > 3:
 			bits.append(_("and {0} more").format(len(changed) - 3))
@@ -1179,8 +1327,13 @@ def _outcome(view, action, ops, call, tool_name):
 						_string(result.get(RESULT_NAME_KEYS[tool_name])),
 					)
 				)
+		# The card's own target is a fallback for a result too long to keep whole, never for a
+		# create: there target_name is the call's `name` argument if the model passed one, which
+		# FAC ignores and confirming keeps.
+		creating = bool(ops) and any(op["action"] == "create" for op in ops)
 		if (
 			not pairs
+			and not creating
 			and not outcome["failures"]
 			and action.get("target_doctype")
 			and action.get("target_name")
@@ -1306,8 +1459,9 @@ def describe_pending_action(action, *, include_current=None, include_model_text=
 
 	``action`` is an AI Pending Action document (or a dict of its fields). Everything is as the
 	session user may see it. ``include_current`` defaults to "while the card is Pending"; pass
-	False to build the headline from the card alone, with no record read at all (the
-	notification does).
+	False to build the headline from the card's arguments without loading any target record (the
+	notification does). Link titles are still looked up, each behind the user's read permission
+	and at most ``MAX_TITLE_LOOKUPS`` of them.
 
 	``model_text`` lists the free text the model wrote that is not itself a value being written
 	(a cancel's ``reason``; the stored summary, when a tool has no record view and the headline
@@ -1397,6 +1551,12 @@ def describe_pending_action(action, *, include_current=None, include_model_text=
 					"Cancelling cannot be undone. On accounting and stock records it reverses their ledger entries."
 				)
 			)
+		if call["document_action"] is not None:
+			notes.append(
+				_(
+					"“{0}” is not an action this tool knows (submit, cancel or amend). Expect it to be refused; if it is not, check the record afterwards."
+				).format(call["document_action"])
+			)
 		if call["planned"] and call["planned"].get("shared"):
 			for doctype, values in call["planned"]["shared"].items():
 				if isinstance(values, dict):
@@ -1408,9 +1568,10 @@ def describe_pending_action(action, *, include_current=None, include_model_text=
 	if include_current and records:
 		states = {r["current"] for r in records if r["action"] in EXISTING_RECORD_ACTIONS}
 		if "hidden" in states:
-			notes.append(_("Current values are not shown for records you cannot read."))
-		if "missing" in states:
-			notes.append(_("A record this changes was not found. It may have been deleted or renamed."))
+			# One sentence for "cannot read" and "not found": see _View.load.
+			notes.append(
+				_("Current values are not shown for a record you cannot read, or one that was not found.")
+			)
 		if view.not_loaded:
 			notes.append(_("Current values are shown for the first {0} records only.").format(MAX_LOADS))
 		if any(r["unknown_doctype"] for r in records):
@@ -1462,6 +1623,8 @@ def _field_line(field, show_before):
 			line = f"{field['label']}: {field['before']} → {field['after']}"
 	else:
 		line = f"{field['label']}: {field['after']}"
+	if field.get("detail"):
+		line += f" [{field['detail']}]"
 	if field.get("warning"):
 		line += f" [{field['warning']}]"
 	return line
@@ -1516,9 +1679,12 @@ def _table_lines(table):
 		lines.append(f"  − {row}")
 	for change in table["changed"]:
 		bits = [
-			f"{c['label']} {c['before']} → {c['after']}"
-			if c["before"] is not None
-			else f"{c['label']} → {c['after']}"
+			(
+				f"{c['label']} {c['before']} → {c['after']}"
+				if c["before"] is not None
+				else f"{c['label']} → {c['after']}"
+			)
+			+ (f" [{c['detail']}]" if c.get("detail") else "")
 			for c in change["fields"]
 		]
 		lines.append(f"  ~ {change['row']}: " + ", ".join(bits))
@@ -1555,6 +1721,8 @@ def _html_fields(record, show_before):
 		if show_before:
 			cells += f"<td>{_html_value(field['before'], 'before')}</td>"
 		after = _html_value(field["after"], "after")
+		if field.get("detail"):
+			after += f'<div class="ee-apa-detail" style="color:var(--orange-600,orange)">{esc(field["detail"])}</div>'
 		if field.get("warning"):
 			after += (
 				f'<div class="ee-apa-warning" style="color:var(--red-600,red)">{esc(field["warning"])}</div>'
@@ -1578,9 +1746,16 @@ def _html_table(table):
 		parts.append(f'<li><span style="color:var(--red-600,red)">−</span> <s>{esc(row)}</s></li>')
 	for change in table["changed"]:
 		bits = ", ".join(
-			f"{esc(c['label'])} {_html_value(c['before'], 'before')} → {_html_value(c['after'], 'after')}"
-			if c["before"] is not None
-			else f"{esc(c['label'])} → {_html_value(c['after'], 'after')}"
+			(
+				f"{esc(c['label'])} {_html_value(c['before'], 'before')} → {_html_value(c['after'], 'after')}"
+				if c["before"] is not None
+				else f"{esc(c['label'])} → {_html_value(c['after'], 'after')}"
+			)
+			+ (
+				f' <span class="ee-apa-detail" style="color:var(--orange-600,orange)">({esc(c["detail"])})</span>'
+				if c.get("detail")
+				else ""
+			)
 			for c in change["fields"]
 		)
 		parts.append(f"<li>~ {esc(change['row'])}: {bits}</li>")
@@ -1705,8 +1880,9 @@ def render_html(described):
 def notification_headline(action):
 	"""The plain headline for the Desk notification a new card sends its requester.
 
-	Built from the card alone (``include_current=False``): no record is read in the gate's
-	proposal path, and the text carries nothing the card itself does not. Unescaped: the gate
+	Built with ``include_current=False``: no target record is loaded in the gate's proposal path.
+	A Link value's title is still looked up as the requester (``frappe.has_permission``, then
+	``db.get_value``, at most ``MAX_TITLE_LOOKUPS``), as on the card itself. Unescaped: the gate
 	escapes it for the in-app title. Only the title shows: v16.61's bell renders ``title`` and
 	nothing else, clicking it opens the card, and an Alert is never emailed.
 	"""
