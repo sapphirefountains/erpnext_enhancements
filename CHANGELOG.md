@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Project Shelf or a job site.
   - **The bin is optional.** Opened at a bin, the dialog starts on that bin; anywhere else, on none.
     Typing part of a bin's name lists the bins an item may go on (never the boneyard, the Project
-    Shelf or a job site), and Change leaves it on none. The check_new_item preview and the naming
+    Shelf or a job site), whether or not one is chosen, and picking one replaces the choice. No bin
+    leaves it on none. The check_new_item preview and the naming
     guard judge the item the same way either way.
   - **With a bin**, the save is `create_and_assign`, unchanged: logged, undoable, and it joins the
     weekly new-items review. A create onto a bin other than the one on screen opens that bin. That is
@@ -34,9 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **A search that finds nothing offers it.** Add existing item and the picker's item filter now offer
     "Create it as a new item" when no item matches. The typed text goes into the new item's code
     (one word) or name (several words).
-  - **A lost reply fixes the bin.** After a try whose reply never came, the bin can no longer be
-    changed. Otherwise a create made with a bin could come back through the bin-less path as one
-    "on no bin".
+  - **A lost reply fixes the item and its bin.** After a try whose reply never came, the code, name,
+    group, unit and bin become read-only. Otherwise a create made with a bin could come back through
+    the bin-less path as one "on no bin". And on the bin-less path, which has no `client_ref`, a
+    changed code or name sent again would make a second Item.
 - **`bin_assignments.create_item`** (POST): the Item alone, for New item with no bin. It uses the same
   helpers as `create_and_assign` (`_quick_item_spec`, `_check_quick_item`, `_quick_item`), so it has
   the same refusals, inserts as the user and runs the naming guard on insert.
@@ -46,10 +48,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     create** permission are checked before anything about the item is read.
   - **No log row.** A Stock Scan Log row needs a warehouse, so `create_item` takes no `client_ref` and
     has no Undo. A resend within 10 minutes, by the same person with the same name, answers with the
-    Item its first request made (`repeated`). Anything else with that code is "already in ERPNext",
-    and a retry racing the first insert is the 409 "still being recorded", as on `create_and_assign`.
+    Item its first request made (`repeated`). An Item a `created_item` log row records is never such
+    a repeat: it was made on a bin or a store run, and answering "on no bin" about it would be wrong.
+    Anything else with that code is "already in ERPNext", and a retry racing the first insert is the
+    409 "still being recorded", as on `create_and_assign`.
   - **Not in the review yet.** A bin-less Item does not join the weekly "New Items From Store Runs"
-    review, because that review reads Stock Scan Log rows. That is a follow-up.
+    review. That review is a Stock Scan Log list, and a Stock Scan Log row requires a warehouse.
+    - **Why not here.** Joining that one queue would mean making the warehouse optional on a busy
+      doctype whose undo, recent-save lists and messages all read it. The alternative is a second
+      queue (a tag, a ToDo or a small doctype), which needs a decision on who reviews and where.
+    - **Today.** `create_item` needs Item create, the same right as making an Item on its form, which
+      no queue reviews. The Monday naming digest still flags any new Item that fails the naming rules.
+    - The decision is recorded as a follow-up Task under the inventory workstream.
 
 ### Changed
 

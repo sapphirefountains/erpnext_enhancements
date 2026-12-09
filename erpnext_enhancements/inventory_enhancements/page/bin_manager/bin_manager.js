@@ -2075,8 +2075,9 @@ class BinManagerPage {
 	// while typing, then the save's own, the naming guard included. `prefill` is what a search that found nothing
 	// carries in (logic.create_prefill).
 	//
-	// A try whose reply never came (logic.keep_ref) may have saved, so the bin is fixed from then on: changing it
-	// would send the next try down the other path, and a create made with a bin would come back as one with none.
+	// A try whose reply never came (logic.keep_ref) may have saved, so the item and its bin are fixed from then on
+	// (lock): a changed bin would send the next try down the other path, and a changed code or name would make a
+	// second Item on the bin-less path, which has no client_ref.
 	//
 	// From a copy of the bundle below BM_CREATE_LEVEL it is the bin's own dialog it always was: this bin, no choice,
 	// saved through submit("create").
@@ -2097,38 +2098,48 @@ class BinManagerPage {
 		const label = () => (bin ? __("Create and add") : __("Create item"));
 		// "Add this one instead" adds to the bin on screen, so it is offered only when that is the bin chosen.
 		const instead_ok = () => !!bin && bin.warehouse === here;
-		const draw_bin = (d) => {
+		// The bin line, and under it the bins that match what is typed, whether or not one is chosen: picking one
+		// replaces the choice. `query` overrides the box (a pick clears it).
+		const draw_bin = (d, query) => {
 			const wrap = d.fields_dict.bin_list.$wrapper;
-			const change = locked
-				? ""
-				: ` <button type="button" class="btn btn-xs btn-default" data-bm-change="1">${this.esc(__("Change"))}</button>`;
-			const query = String(d.get_value("bin_search") || "").trim();
+			const typed = locked ? "" : String(query === undefined ? d.get_value("bin_search") || "" : query).trim();
+			let head = "";
 			if (bin) {
-				wrap.html(`<div class="bm-chosen">${this.esc(__("Goes on"))} <b>${this.esc(bin.warehouse_name)}</b>${change}</div>`);
+				const none = locked
+					? ""
+					: ` <button type="button" class="btn btn-xs btn-default" data-bm-change="1">${this.esc(__("No bin"))}</button>`;
+				head = `<div class="bm-chosen">${this.esc(__("Goes on"))} <b>${this.esc(bin.warehouse_name)}</b>${none}</div>`;
 			} else if (locked) {
-				wrap.html(`<p class="bm-muted">${this.esc(__("On no bin, as the first try was sent."))}</p>`);
-			} else if (!query) {
-				wrap.html(
-					`<p class="bm-muted">${this.esc(
-						__("On no bin: the item is created on its own, and you add it to its bin later. To put it on one now, type part of the bin's name.")
-					)}</p>`
-				);
-			} else {
-				const list = this.bm.create_bins(this.boot_bins(), this.perms(), query);
-				wrap.html(
-					list.length
-						? `<ul class="bm-pick-list">${list
-								.map(
-									(b) =>
-										`<li><button type="button" class="bm-pick" data-bm-bin="${this.esc(b.warehouse)}">${this.esc(b.warehouse_name)}
-										<span class="bm-muted">${this.esc(b.trail || "")}</span></button></li>`
-								)
-								.join("")}</ul>`
-						: `<p class="bm-muted">${this.esc(__("No bin matches. A new item can go on a bin, never the boneyard, the Project Shelf or a job site."))}</p>`
-				);
+				head = `<p class="bm-muted">${this.esc(__("On no bin, as the first try was sent."))}</p>`;
+			} else if (!typed) {
+				head = `<p class="bm-muted">${this.esc(
+					__("On no bin: the item is created on its own, and you add it to its bin later. To put it on one now, type part of the bin's name.")
+				)}</p>`;
 			}
+			let found = "";
+			if (typed) {
+				const list = this.bm.create_bins(this.boot_bins(), this.perms(), typed).filter((b) => !bin || b.warehouse !== bin.warehouse);
+				found = list.length
+					? `<ul class="bm-pick-list">${list
+							.map(
+								(b) =>
+									`<li><button type="button" class="bm-pick" data-bm-bin="${this.esc(b.warehouse)}">${this.esc(b.warehouse_name)}
+									<span class="bm-muted">${this.esc(b.trail || "")}</span></button></li>`
+							)
+							.join("")}</ul>`
+					: `<p class="bm-muted">${this.esc(__("No bin matches. A new item can go on a bin, never the boneyard, the Project Shelf or a job site."))}</p>`;
+			}
+			wrap.html(head + found);
 			d.get_primary_btn().text(label());
 			if (last) this.draw_preview(d, last, instead_ok());
+		};
+		// A try whose reply never came may have saved: from then on the item and its bin stay exactly as they were
+		// sent. On the bin-less path there is no client_ref, so a changed code or name sent again would make a second
+		// Item rather than find the first.
+		const lock = (d) => {
+			locked = true;
+			["item_code", "item_name", "item_group", "stock_uom", "bin_search"].forEach((field) => d.set_df_property(field, "read_only", 1));
+			draw_bin(d);
 		};
 		// `dialog` is read only by the save's catch, after a click, by which time it is set.
 		const dialog = this.save_dialog({
@@ -2178,10 +2189,7 @@ class BinManagerPage {
 			submit: ready
 				? (given, ref) =>
 						this.ctl.create_item(given, ref).catch((err) => {
-							if (err && err.keep_ref && err.error && !locked) {
-								locked = true;
-								draw_bin(dialog);
-							}
+							if (err && err.keep_ref && err.error && !locked) lock(dialog);
 							return Promise.reject(err);
 						})
 				: undefined,
@@ -2238,7 +2246,8 @@ class BinManagerPage {
 						if (locked) return;
 						// The full list, never the capped one on screen.
 						bin = named(e.currentTarget.getAttribute("data-bm-bin"));
-						draw_bin(d);
+						d.set_value("bin_search", "");
+						draw_bin(d, "");
 					});
 					list.on("click", "[data-bm-change]", () => {
 						if (locked) return;

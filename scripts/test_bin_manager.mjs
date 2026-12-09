@@ -2732,6 +2732,7 @@ test("the real page: New item from the picker onto a bin opens that bin, one ent
 	check("never the boneyard, the Project Shelf or a job site", [listed.includes(BONEYARD), listed.includes(SHELF), listed.includes(SITE)], [false, false, false]);
 	binHandler(d, "[data-bm-bin]").fn({ currentTarget: { getAttribute: () => BIN_B } });
 	check("chosen: it says where, and the button says it adds", [/Goes on <b>Shelf B\/2<\/b>/.test(binList(d)), d.get_primary_btn().__state.text], [true, "Create and add"]);
+	check("the pick clears the search, and the list goes", [d.values.bin_search, /data-bm-bin=/.test(binList(d))], ["", false]);
 	fillItem(d);
 	await d.click_primary();
 	await settle();
@@ -2753,7 +2754,7 @@ test("the real page: New item from the picker onto a bin opens that bin, one ent
 	check("Back returns to the picker", world.path(), "/desk/bin-manager");
 });
 
-test("the real page: New item on a bin starts on that bin; Change leaves it on none", async () => {
+test("the real page: New item on a bin starts on that bin; No bin leaves it on none", async () => {
 	const { server, world, registry, click } = loadPage();
 	world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
 	await settle();
@@ -2773,7 +2774,7 @@ test("the real page: New item on a bin starts on that bin; Change leaves it on n
 	click({ "data-act": "create" });
 	const e = registry.dialogs.pop();
 	binHandler(e, "[data-bm-change]").fn();
-	check("Change: on no bin, and the button says so", [/On no bin/.test(binList(e)), e.get_primary_btn().__state.text], [true, "Create item"]);
+	check("No bin: on no bin, and the button says so", [/On no bin/.test(binList(e)), e.get_primary_btn().__state.text], [true, "Create item"]);
 	fillItem(e, Object.assign({}, NEW_ITEM, { item_code: "PDT-0423" }));
 	await e.click_primary();
 	await settle();
@@ -2796,10 +2797,38 @@ test("the real page: a lost reply fixes the bin; Add this one instead only for t
 	check("the bin can no longer be changed", /data-bm-change/.test(binList(d)), false);
 	binHandler(d, "[data-bm-change]").fn();
 	check("not even by the old button", /Goes on <b>Bin A1-1-1<\/b>/.test(binList(d)), true);
+	check("the code, name, group, unit and bin search are read-only now", ["item_code", "item_name", "item_group", "stock_uom", "bin_search"].map((f) => d.props[`${f}.read_only`]), [1, 1, 1, 1, 1]);
+	typeBin(d, "shelf");
+	check("and typing in the bin search lists nothing", /data-bm-bin=/.test(binList(d)), false);
+	binHandler(d, "[data-bm-bin]").fn({ currentTarget: { getAttribute: () => BIN_B } });
+	check("nor does a pick from an old list change it", /Goes on <b>Bin A1-1-1<\/b>/.test(binList(d)), true);
 	await d.click_primary();
 	await settle();
 	const sent = writesTo(server, "create_and_assign");
 	check("the retry goes to the same bin with the same reference", [sent.length, sent[1].args.warehouse, sent[1].args.client_ref === sent[0].args.client_ref], [2, BIN_A, true]);
+
+	// The bin-less path locks the same way: no client_ref there, so a changed code would make a second Item.
+	const loose = loadPage();
+	loose.world.go_to("/desk/bin-manager");
+	await settle();
+	loose.server.fail.set("create_item", [{ status: 0, message: "Could not reach the server." }]);
+	loose.click({ "data-act": "create" });
+	const n = loose.registry.dialogs.pop();
+	fillItem(n);
+	await n.click_primary();
+	await settle();
+	check("on no bin: locked too, and says it stays on no bin", [n.props["item_code.read_only"], n.props["item_name.read_only"], /On no bin, as the first try was sent/.test(binList(n))], [1, 1, true]);
+	// A refusal in words saved nothing: the person fixes the box and tries again.
+	const refused = loadPage();
+	refused.world.go_to("/desk/bin-manager");
+	await settle();
+	refused.server.fail.set("create_item", [{ status: 417, exc_type: "ValidationError", message: "Choose a group that holds items." }]);
+	refused.click({ "data-act": "create" });
+	const r = refused.registry.dialogs.pop();
+	fillItem(r);
+	await r.click_primary();
+	await settle();
+	check("a refusal in words does not lock", [r.props["item_code.read_only"], /Choose a group/.test(msgOf(r)), /type part of the bin/.test(binList(r))], [undefined, true, true]);
 
 	// The preview's "Add this one instead" adds to the bin on screen: offered only while that is the bin chosen.
 	const preview = loadPage();
@@ -2814,6 +2843,26 @@ test("the real page: a lost reply fixes the bin; Add this one instead only for t
 	page.draw_preview(p, answer, false);
 	check("for another bin or none: not offered", /data-bm-instead/.test(p.fields_dict.preview.$wrapper.__state.html), false);
 	check("and the button stays off for an item that exists", p.get_primary_btn().__state.props.disabled, true);
+});
+
+test("the real page: with a bin chosen, typing still lists the other bins, and a pick replaces it", async () => {
+	const { server, world, registry, click } = loadPage();
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	click({ "data-act": "create" });
+	const d = registry.dialogs.pop();
+	check("it starts on this bin, with nothing listed", [/Goes on <b>Bin A1-1-1<\/b>/.test(binList(d)), /data-bm-bin=/.test(binList(d))], [true, false]);
+	typeBin(d, "sf");
+	const listed = binList(d);
+	check("typing lists the others under the choice", [/Goes on <b>Bin A1-1-1<\/b>/.test(listed), listed.includes(`data-bm-bin="${BIN_B}"`)], [true, true]);
+	check("never the bin already chosen, nor the boneyard", [listed.includes(`data-bm-bin="${BIN_A}"`), listed.includes(BONEYARD)], [false, false]);
+	binHandler(d, "[data-bm-bin]").fn({ currentTarget: { getAttribute: () => BIN_B } });
+	check("the pick replaces the bin and clears the search", [/Goes on <b>Shelf B\/2<\/b>/.test(binList(d)), d.values.bin_search, /data-bm-bin=/.test(binList(d))], [true, "", false]);
+	check("the button still says it adds", d.get_primary_btn().__state.text, "Create and add");
+	fillItem(d);
+	await d.click_primary();
+	await settle();
+	check("the save goes to the bin picked last", writesTo(server, "create_and_assign").pop().args.warehouse, BIN_B);
 });
 
 test("the real page: a search that finds nothing offers New item with what was typed", async () => {

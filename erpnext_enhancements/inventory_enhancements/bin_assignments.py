@@ -1121,7 +1121,11 @@ def _repeat_of(spec):
 	:func:`create_item` writes no log row (a Stock Scan Log needs a warehouse), so the Item itself is
 	the record: one with this code, made by this person in the last :data:`CREATE_REPEAT_MINUTES`,
 	with the name they sent. Anything else with the code is an Item already in ERPNext, and
-	``_check_quick_item`` refuses it in those words."""
+	``_check_quick_item`` refuses it in those words.
+
+	Never an Item a ``created_item`` log row records: that one was made on a bin
+	(:func:`create_and_assign`) or on a store run, so answering "on no bin" about it would be wrong.
+	It is refused as already in ERPNext instead."""
 	if not spec.get("item_code"):
 		return None
 	row = frappe.db.get_value(
@@ -1133,6 +1137,8 @@ def _repeat_of(spec):
 		return None
 	age = now_datetime() - get_datetime(row.creation)
 	if age < datetime.timedelta(0) or age > datetime.timedelta(minutes=CREATE_REPEAT_MINUTES):
+		return None
+	if frappe.db.exists(scan.LOG, {"item_code": row.name, "created_item": 1}):
 		return None
 	return row
 

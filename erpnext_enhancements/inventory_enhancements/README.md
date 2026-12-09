@@ -1177,13 +1177,15 @@ list in the page):
 item to the database button in the BIN Manager", and picked Option A: New item beside the tabs on
 the picker, By project, Job sites and Problems, and on a bin as before, **with the bin optional**.
 Opened at a bin an item may be put on, it starts on that bin; anywhere else on none, and typing part
-of a bin's name finds one (never the boneyard, the Project Shelf or a job site). With a bin the save
+of a bin's name finds one (never the boneyard, the Project Shelf or a job site), even with a bin
+chosen: a pick replaces it. With a bin the save
 is `create_and_assign` unchanged; with none it is **`create_item`** (below). A create onto a bin
 other than the one on screen opens that bin (one history entry: Back returns to where the dialog was
 opened), with the save's notice, and on the bin the new item's count opens at once as a second
 dialog the person may close. A search that finds nothing (Add existing item, the picker's item
-filter) offers New item with what was typed. A try whose reply never came fixes the bin, so a retry
-cannot switch paths. The page draws all of it only from a bundle at `BM_CREATE_LEVEL` (6) or newer;
+filter) offers New item with what was typed. A try whose reply never came makes the code, name,
+group, unit and bin read-only, so a retry cannot switch paths or, on the bin-less path, make a second
+Item. The page draws all of it only from a bundle at `BM_CREATE_LEVEL` (6) or newer;
 a tab holding an older copy keeps the bin's own New item and says to reload elsewhere.
 
 **`create_item(item_code, item_name, item_group, stock_uom)`** (POST) makes the same quick Item from
@@ -1192,10 +1194,14 @@ as the user, the naming guard on insert) on no bin: its Item Default names the d
 warehouse, and no Putaway Rule is made. The page's gate and **Item create** are checked first, before
 anything about the item is read. Nothing is logged, because a Stock Scan Log row needs a warehouse, so
 it takes no `client_ref` and has no Undo; a resend within 10 minutes by the same person with the same
-name answers with the Item its first request made (`repeated`), and anything else with that code is
-"already in ERPNext". A retry racing the first insert is the 409 "still being recorded", as on
-`create_and_assign`. A bin-less Item does **not** join the weekly "New Items From Store Runs" review
-(that review reads Stock Scan Log rows); that is a follow-up.
+name answers with the Item its first request made (`repeated`), unless a `created_item` log row
+records that Item (made on a bin or a store run), and anything else with that code is "already in
+ERPNext". A retry racing the first insert is the 409 "still being recorded", as on
+`create_and_assign`. A bin-less Item does **not** join the weekly "New Items From Store Runs" review:
+that review is a Stock Scan Log list, a log row requires a warehouse, and making it optional would
+reach undo, the recent-save lists and the messages. Whether those Items need the review, and how, is
+a follow-up Task. `create_item` needs Item create, as making an Item on its form does, and the Monday
+naming digest still flags any new Item that fails the naming rules.
 
 Each save is logged on `Stock Scan Log`; the page lists your recent saves on this bin
 (`get_recent`, filtered to saves to or out of it) with Undo (`api/stock_scan.undo`).

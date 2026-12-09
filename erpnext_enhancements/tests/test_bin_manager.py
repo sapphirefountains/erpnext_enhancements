@@ -408,6 +408,17 @@ class TestCreateItem(_Base):
 				self.assertIn("already in ERPNext", str(caught.exception))
 				self.assertEqual(STATE["writes"], [])
 
+	def test_an_item_made_on_a_bin_is_never_a_repeat(self):
+		"""Same person, same name, a minute later: but create_and_assign made it, on a bin, with a
+		created_item log row. Answering "on no bin yet" about it would be wrong."""
+		base.bins.create_and_assign(BIN_A, base._ref(1), **_spec())
+		STATE["now"] += base.datetime.timedelta(minutes=1)
+		STATE["writes"].clear()
+		with self.assertRaises(base.FRAPPE.ValidationError) as caught:
+			self.create()
+		self.assertIn("already in ERPNext", str(caught.exception))
+		self.assertEqual(STATE["writes"], [])
+
 	def test_refusals_come_before_anything_is_written(self):
 		cases = (
 			({"item_code": "PDT-0999"}, "already in ERPNext"),
