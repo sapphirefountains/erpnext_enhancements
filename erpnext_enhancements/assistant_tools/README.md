@@ -96,7 +96,8 @@ for AI Writes** is ON. The field's default is OFF, but the v1.525.0 patch
   connected assistants the flow.
 - Every executed mutation (confirmed or allowlist-exempt) lands in the
   append-only **AI Action Log**; settings allow a per-doctype create/update
-  exemption list, a pending TTL (default 1 h, hourly expiry sweep) and an
+  exemption list, a pending TTL (default 1 h, 3 h on prod since 2026-12-09; an expiry sweep every
+  15 minutes) and an
   optional retention window.
 - **Exemptions are permanent or time-boxed (v1.525.0).** A row with no
   `exempt_until` is permanent. The patch seeds Comment, ToDo, Sapphire
