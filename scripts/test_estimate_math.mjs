@@ -180,20 +180,89 @@ test("ticking streams adds each phase once, the first stream's label and scope w
 	assert.equal(rows[0].scope_text, "Design.", "Design's 100 before Build's");
 	assert.deepEqual(ed.stream_phases(["Event"], TEMPLATES), [], "an event adds no phase");
 	const doc = { stream_build: 1, phases: [], lines: [] };
-	assert.deepEqual(ed.stream_phase_changes(doc, TEMPLATES).add.map((r) => r.phase_number), [100, 300, 700]);
+	assert.deepEqual(ed.stream_phase_changes(doc, TEMPLATES, "stream_build").add.map((r) => r.phase_number), [100, 300, 700]);
 });
 
 test("unticking takes away only that stream's phases that hold no line, and never a hand-added phase", () => {
 	const doc = {
 		stream_design: 0,
 		stream_build: 1,
-		phases: [100, 110, 120, 300, 700, 500].map((n) => ({ phase_number: n })),
+		phases: [
+			{ phase_number: 100, label: "Design and planning", scope_text: "Design." },
+			{ phase_number: 110, label: "Predesign" },
+			{ phase_number: 120, label: "Schematic design" },
+			{ phase_number: 300, label: "Rough-in" },
+			{ phase_number: 700, label: "Features and finishes" },
+			{ phase_number: 500, label: "Hand-added" },
+		],
 		lines: [{ phase_number: 120 }],
 	};
-	const { add, remove } = ed.stream_phase_changes(doc, TEMPLATES);
+	const { add, remove, rewrite } = ed.stream_phase_changes(doc, TEMPLATES, "stream_design");
 	assert.deepEqual(add, []);
 	// 110 goes; 120 holds a line; 100 is Build's too; 500 was added by hand
 	assert.deepEqual(remove, [110]);
+	// 100 stays, still as a template wrote it, so it takes Build's scope now Design is off
+	assert.deepEqual(rewrite.map((r) => [r.phase_number, r.scope_text]), [[100, "Plan check."]]);
+});
+
+// The seeded templates, as stream_setup sends them, so a hand-added standard phase really collides.
+const SEEDED = JSON.parse(fs.readFileSync(path.join(APP, "estimating/data/estimate_templates.json"), "utf8")).templates.map((t) => ({
+	value_stream: t.value_stream,
+	phases: (t.phases || []).map(([phase_number, label, scope_text]) => ({ phase_number, label, scope_text })),
+}));
+const seeded = (stream, n) => ed.stream_phases([stream], SEEDED).find((r) => r.phase_number === n);
+
+test("streams on the seeded templates: a tick removes nothing, an untick only its own untouched empty phases", () => {
+	// Custom Panel ticked, then + PHASE 300 by hand with its own scope
+	const doc = { stream_custom_panel: 1, lines: [], phases: ed.stream_phases(["Custom Panel"], SEEDED) };
+	doc.phases.push({ phase_number: 300, label: "Rough-in", scope_text: "Conduit to the vault." });
+	doc.stream_product = 1;
+	const tick = ed.stream_phase_changes(doc, SEEDED, "stream_product");
+	assert.deepEqual([tick.add, tick.remove, tick.rewrite], [[], [], []], "ticking Product touches nothing");
+	doc.stream_build = 1;
+	const build = ed.stream_phase_changes(doc, SEEDED, "stream_build");
+	assert.deepEqual(build.remove, [], "a tick never removes");
+	assert.ok(!build.add.some((r) => r.phase_number === 300), "300 is there already");
+	doc.phases.push(...build.add);
+	// untick Build: its empty, untouched phases go; Custom Panel's and the hand-described 300 stay
+	doc.stream_build = 0;
+	const off = ed.stream_phase_changes(doc, SEEDED, "stream_build");
+	assert.deepEqual(off.remove, [200, 400, 500]);
+	// a phase with an override, or a line in a stage under it, stays too
+	doc.stream_build = 1;
+	doc.phases.find((p) => p.phase_number === 200).fee_override = "12";
+	doc.lines.push({ phase_number: 410 });
+	doc.stream_build = 0;
+	assert.deepEqual(ed.stream_phase_changes(doc, SEEDED, "stream_build").remove, [500]);
+});
+
+test("a shared phase takes the first ticked stream's text, whatever the tick order, unless someone edited it", () => {
+	const design = seeded("Design", 100);
+	const build = seeded("Build", 100);
+	assert.notEqual(design.scope_text, build.scope_text, "the seeded templates word 100 differently");
+	// Build first, then Design: 100 moves to Design's wording, as if Design had been ticked first
+	const doc = { stream_build: 1, stream_design: 1, lines: [], phases: [{ ...build }] };
+	const tick = ed.stream_phase_changes(doc, SEEDED, "stream_design");
+	assert.deepEqual(tick.rewrite.map((r) => r.scope_text), [design.scope_text]);
+	// untick Design: back to Build's
+	const both = { stream_build: 1, stream_design: 0, lines: [], phases: [{ ...design }] };
+	assert.deepEqual(ed.stream_phase_changes(both, SEEDED, "stream_design").rewrite.map((r) => r.scope_text), [build.scope_text]);
+	// edited by hand: left alone
+	both.phases[0].scope_text = "Our own words.";
+	assert.deepEqual(ed.stream_phase_changes(both, SEEDED, "stream_design").rewrite, []);
+	assert.equal(ed.phase_untouched(both.phases[0], SEEDED), false);
+});
+
+test("the labor rate fills a Labor line on a type or code change, or a filled suggestion, never a sheet price", () => {
+	const labor = { cost_type: "Labor", unit_cost: 0 };
+	assert.equal(ed.labor_rate_fill(labor, "cost_type", false), true);
+	assert.equal(ed.labor_rate_fill(labor, "cost_code", false), true);
+	assert.equal(ed.labor_rate_fill(labor, "description", false), false, "a typo fix changes nothing");
+	assert.equal(ed.labor_rate_fill(labor, "description", true), true, "a picked suggestion fills");
+	assert.equal(ed.labor_rate_fill({ ...labor, sheet_price: 4800 }, "description", true), false, "sheet-priced");
+	assert.equal(ed.labor_rate_fill({ ...labor, sheet_price: 4800 }, "cost_type", false), false, "sheet-priced");
+	assert.equal(ed.labor_rate_fill({ cost_type: "Labor", unit_cost: 85 }, "cost_type", false), false, "has a cost");
+	assert.equal(ed.labor_rate_fill({ cost_type: "Material", unit_cost: 0 }, "cost_code", false), false);
 });
 
 const SETUP = {

@@ -283,6 +283,14 @@ class TestValueStreams(unittest.TestCase):
 			{"description": "Project management", "cost_type": "Labor", "cost_code": "LAB-PM", "uom": "h", "streams": ["Build", "Design"], "uses": 0}
 		])
 
+	def test_a_suggestion_with_a_code_the_catalog_refuses_is_left_out(self):
+		used = [
+			{"phase_number": 300, "description": "Old code", "cost_type": "Labor", "cost_code": "01 1100", "uom": "h", "n": 3},
+			{"phase_number": 300, "description": "Computed code", "cost_type": "Labor", "cost_code": "FEE", "uom": "h", "n": 2},
+			{"phase_number": 300, "description": "No code", "cost_type": "Labor", "cost_code": "", "uom": "h", "n": 1},
+		]
+		self.assertEqual([r["description"] for r in rules.line_suggestions([], used)["300"]], ["No code"])
+
 	def test_suggestions_are_capped_per_phase(self):
 		used = [{"phase_number": 300, "description": f"Line {i:03d}", "cost_type": "Material", "n": 1} for i in range(60)]
 		self.assertEqual(len(rules.line_suggestions([], used)["300"]), rules.SUGGESTIONS_PER_PHASE)

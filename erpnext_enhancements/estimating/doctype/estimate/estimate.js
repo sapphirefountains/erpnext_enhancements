@@ -193,7 +193,7 @@ frappe.ui.form.on("Estimate", rate_handlers);
 // review, 2026-12-08: streams replace the job kind and the template picker; templates add phases only).
 const stream_handlers = {};
 ["stream_design", "stream_build", "stream_custom_panel", "stream_event", "stream_rental", "stream_product"].forEach(
-	(f) => (stream_handlers[f] = (frm) => with_editor(frm, (ed) => ed.apply_streams(frm)))
+	(f) => (stream_handlers[f] = (frm) => with_editor(frm, (ed) => ed.apply_streams(frm, f)))
 );
 frappe.ui.form.on("Estimate", stream_handlers);
 

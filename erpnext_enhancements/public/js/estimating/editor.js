@@ -167,18 +167,20 @@ async function loadCodes(frm) {
 }
 
 // The value streams' templates (the phases a tick adds) and the per-phase description suggestions, once
-// per page like the cost codes. A failure leaves the editor working: no suggestions, and a tick adds nothing.
+// per page like the cost codes (new templates or descriptions show after a reload). A failure is not kept:
+// the editor works without suggestions, a tick says the phases were not added, and the next call tries again.
 async function loadSetup(frm) {
 	const s = state(frm);
 	if (s.setup) return s.setup;
 	if (window.__sf_estimate_setup) return (s.setup = window.__sf_estimate_setup);
+	let r = null;
 	try {
-		const r = await frappe.call({ method: "erpnext_enhancements.api.estimating.stream_setup", type: "GET" });
-		s.setup = window.__sf_estimate_setup = r.message || { templates: [], suggestions: {} };
+		r = await frappe.call({ method: "erpnext_enhancements.api.estimating.stream_setup", type: "GET" });
 	} catch (e) {
-		s.setup = { templates: [], suggestions: {} };
+		r = null;
 	}
-	return s.setup;
+	if (!r || !r.message) return { templates: [], suggestions: {}, failed: true };
+	return (s.setup = window.__sf_estimate_setup = r.message);
 }
 
 // ------------------------------------------------------------------------------------------ drawing
@@ -576,6 +578,17 @@ async function onChange(frm, el) {
 	}
 }
 
+/**
+ * Whether an edit should give a Labor line the estimate's labor rate (and hours as its unit). A change of
+ * type or code does; a description edit only when it picked a suggestion that filled the line, so fixing a
+ * typo changes nothing. Never on a line with a sheet price: its unit cost is 0 by design, and the rate
+ * would collapse a lump sum to one hour of labor (review of A2, 2026-12-08). Pure.
+ */
+export function labor_rate_fill(line, field, filled) {
+	if (line.cost_type !== "Labor" || Number(line.unit_cost) || Number(line.sheet_price)) return false;
+	return field === "cost_type" || field === "cost_code" || (field === "description" && !!filled);
+}
+
 async function applyChange(frm, el) {
 	const row = el.closest(".row");
 	if (!row) return;
@@ -589,7 +602,8 @@ async function applyChange(frm, el) {
 	await frappe.model.set_value(line.doctype, line.name, field, value);
 
 	let structural = ["phase_number", "by_others", "cost_type", "basis"].includes(field);
-	if (field === "description" && (await fillFromSuggestion(frm, line))) structural = true;
+	const filled = field === "description" && (await fillFromSuggestion(frm, line));
+	if (filled) structural = true;
 	if (field === "cost_code") {
 		const codes = state(frm).codes || [];
 		const hit = codes.find((c) => c.code === value);
@@ -598,7 +612,7 @@ async function applyChange(frm, el) {
 			structural = true;
 		}
 	}
-	if (["cost_type", "cost_code", "description"].includes(field) && line.cost_type === "Labor" && !Number(line.unit_cost)) {
+	if (labor_rate_fill(line, field, filled)) {
 		if (Number(frm.doc.labor_rate)) await frappe.model.set_value(line.doctype, line.name, "unit_cost", frm.doc.labor_rate);
 		if (!line.uom || line.uom === "LS") await frappe.model.set_value(line.doctype, line.name, "uom", "h");
 		structural = true;
@@ -718,43 +732,107 @@ export function stream_phases(streams, templates) {
 	return [...out.keys()].sort((x, y) => x - y).map((n) => out.get(n));
 }
 
+const PHASE_OVERRIDES = ["contingency_override", "insurance_override", "fee_override", "commission_override"];
+const trimmed = (v) => String(v == null ? "" : v).trim();
+
 /**
- * What a change of the value-stream ticks does to the phase rows (the owner's review, 2026-12-08): every
- * phase a ticked stream lists is added once; a phase only an unticked stream lists goes, but only while no
- * line sits in it or in a stage under it, so unticking never takes work away. A phase added by hand (+ PHASE)
- * is no stream's and stays. Returns { add: [rows], remove: [numbers] }. Pure.
+ * Whether a phase row still reads as a template wrote it: its label and scope are one value stream's
+ * template row for that number. A phase someone typed into, or added by hand and described, is not. Pure.
  */
-export function stream_phase_changes(doc, templates) {
-	const have = new Set((doc.phases || []).map((p) => em.phase_number(p.phase_number)));
-	const wanted = stream_phases(ticked_streams(doc), templates);
-	const keep = new Set(wanted.map((r) => r.phase_number));
-	const unticked = STREAMS.map(([, name]) => name).filter((name) => !ticked_streams(doc).includes(name));
-	const used = new Set();
-	for (const l of doc.lines || []) em.phase_chain(l.phase_number).forEach((n) => used.add(n));
-	const remove = stream_phases(unticked, templates)
-		.map((r) => r.phase_number)
-		.filter((n) => have.has(n) && !keep.has(n) && !used.has(n));
-	return { add: wanted.filter((r) => !have.has(r.phase_number)), remove };
+export function phase_untouched(row, templates) {
+	const n = em.phase_number(row.phase_number);
+	const label = trimmed(row.label);
+	const scope = trimmed(row.scope_text);
+	return STREAMS.some(([, stream]) =>
+		stream_phases([stream], templates).some((t) => t.phase_number === n && t.label === label && trimmed(t.scope_text) === scope)
+	);
 }
 
-/** A value stream was ticked or unticked: add and remove its phases. Never adds a line. */
-export async function apply_streams(frm) {
+/**
+ * What ticking or unticking one value stream does to the phase rows (the owner's review, 2026-12-08, and the
+ * review of A2 the same day). `changed` is the check field that changed.
+ * - A tick adds the phases that stream lists and the estimate lacks, and removes nothing.
+ * - An untick removes only that stream's phases that no ticked stream lists, hold no line (in them or in a
+ *   stage under them), carry no override, and still read as the template wrote them. A phase added or
+ *   edited by hand stays, whatever its number.
+ * - A phase that stays and still reads as a template wrote it takes the text of the first ticked stream
+ *   (STREAMS order) that lists it, so tick order never decides it, and an unticked stream's scope never
+ *   reaches the quotation.
+ * Returns { add: [rows], remove: [numbers], rewrite: [rows] }. Pure.
+ */
+export function stream_phase_changes(doc, templates, changed) {
+	const name = (STREAMS.find(([field]) => field === changed) || [])[1];
+	const ticked = ticked_streams(doc);
+	const have = new Map((doc.phases || []).map((p) => [em.phase_number(p.phase_number), p]));
+	const wanted = new Map(stream_phases(ticked, templates).map((r) => [r.phase_number, r]));
+	const out = { add: [], remove: [], rewrite: [] };
+	if (!name || ticked.includes(name)) {
+		const listed = new Set(stream_phases(name ? [name] : ticked, templates).map((r) => r.phase_number));
+		out.add = [...wanted.values()].filter((r) => listed.has(r.phase_number) && !have.has(r.phase_number));
+	} else {
+		const used = new Set();
+		for (const l of doc.lines || []) em.phase_chain(l.phase_number).forEach((n) => used.add(n));
+		out.remove = stream_phases([name], templates)
+			.map((r) => r.phase_number)
+			.filter((n) => {
+				const row = have.get(n);
+				return (
+					row &&
+					!wanted.has(n) &&
+					!used.has(n) &&
+					PHASE_OVERRIDES.every((f) => trimmed(row[f]) === "") &&
+					phase_untouched(row, templates)
+				);
+			});
+	}
+	for (const [n, row] of have) {
+		const w = wanted.get(n);
+		if (!w || out.remove.includes(n) || !phase_untouched(row, templates)) continue;
+		if (trimmed(row.label) !== w.label || trimmed(row.scope_text) !== trimmed(w.scope_text)) out.rewrite.push(w);
+	}
+	return out;
+}
+
+// The form's own test of "may this person change the estimate": the editor's flag is set only once it has
+// drawn, and a box can be ticked before that.
+function editable(frm) {
+	return !!(frm.doc.status !== "Superseded" && frm.perm && frm.perm[0] && frm.perm[0].write);
+}
+
+/** A value stream was ticked or unticked: add, remove and re-word its phases. Never adds a line. */
+export async function apply_streams(frm, changed) {
+	if (!editable(frm)) return;
 	const setup = await loadSetup(frm);
-	const { add, remove } = stream_phase_changes(frm.doc, setup.templates);
-	if (!add.length && !remove.length) return;
+	if (setup.failed) {
+		frappe.show_alert({
+			message: __("The value stream templates did not load, so their phases were not added. Reload the page to try again."),
+			indicator: "orange",
+		});
+		return;
+	}
+	const { add, remove, rewrite } = stream_phase_changes(frm.doc, setup.templates, changed);
+	if (!add.length && !remove.length && !rewrite.length) return;
+	const find = (n) => (frm.doc.phases || []).find((p) => em.phase_number(p.phase_number) === n);
 	for (const n of remove) {
-		const row = (frm.doc.phases || []).find((p) => em.phase_number(p.phase_number) === n);
+		const row = find(n);
 		if (row) frappe.model.clear_doc(row.doctype, row.name);
+	}
+	for (const r of rewrite) {
+		const row = find(r.phase_number);
+		if (row) Object.assign(row, { label: r.label, scope_text: r.scope_text });
 	}
 	for (const r of add) {
 		const row = frappe.model.add_child(frm.doc, "Estimate Phase", "phases");
-		row.phase_number = r.phase_number;
-		row.label = r.label;
-		row.scope_text = r.scope_text;
+		Object.assign(row, { phase_number: r.phase_number, label: r.label, scope_text: r.scope_text });
 	}
+	// Phase totals in number order, so 110 to 140 do not land after 700.
+	(frm.doc.phases || []).sort((a, b) => em.phase_number(a.phase_number) - em.phase_number(b.phase_number));
+	(frm.doc.phases || []).forEach((p, i) => (p.idx = i + 1));
 	frm.dirty();
 	frm.refresh_field("phases");
-	add.forEach((r) => state(frm).open.add(r.phase_number));
+	// Before the first draw the folds are not set up yet; the draw opens an empty phase anyway.
+	const s = state(frm);
+	if (s.open) add.forEach((r) => s.open.add(r.phase_number));
 	draw(frm);
 }
 

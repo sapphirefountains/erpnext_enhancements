@@ -640,5 +640,60 @@ class TestDeleteLinks(unittest.TestCase):
 		self.assertIn("links.release_estimate(self)", controller)
 
 
+class TestStreamSetup(unittest.TestCase):
+	"""stream_setup counts every estimate's lines, so it gates on the role, never on a share (review of A2,
+	2026-12-08: the doctype-level check passes at v16.61 for anyone one Estimate is shared with)."""
+
+	def setUp(self):
+		reset()
+		self.frappe = sys.modules["frappe"]
+		self.saved = (self.frappe.has_permission, getattr(self.frappe, "get_list", None), getattr(self.frappe.db, "sql", None))
+		self.allowed = {}
+		self.checks = []
+		self.queries = []
+
+		def has_permission(doctype, ptype="read", doc=None, user=None, throw=False, **k):
+			self.checks.append((doctype, ptype, k.get("ignore_share_permissions")))
+			ok = self.allowed.get(doctype, True)
+			if not ok and throw:
+				raise PermissionError_(doctype)
+			return ok
+
+		def sql(query, values=None, as_dict=False, **k):
+			self.queries.append((query, values))
+			return []
+
+		self.frappe.has_permission = has_permission
+		self.frappe.get_list = lambda doctype, **k: []
+		self.frappe.db.sql = sql
+
+	def tearDown(self):
+		self.frappe.has_permission, get_list, sql = self.saved
+		self.frappe.get_list = get_list
+		self.frappe.db.sql = sql
+
+	def test_needs_estimate_read_and_a_share_does_not_count(self):
+		self.allowed["Estimate"] = False
+		with self.assertRaises(PermissionError_):
+			api.stream_setup()
+		self.assertEqual(self.checks, [("Estimate", "read", True)])
+		self.assertEqual(self.queries, [], "nothing is read")
+
+	def test_needs_estimate_template_read(self):
+		self.allowed["Estimate Template"] = False
+		with self.assertRaises(PermissionError_):
+			api.stream_setup()
+		self.assertEqual(self.checks[-1], ("Estimate Template", "read", True))
+		self.assertEqual(self.queries, [])
+
+	def test_counts_skip_superseded_revisions_most_used_first_and_bounded(self):
+		self.assertEqual(api.stream_setup(), {"templates": [], "suggestions": {}})
+		(query, values), = self.queries
+		self.assertIn("!= 'Superseded'", query)
+		self.assertIn("order by n desc", query)
+		self.assertIn("limit %(limit)s", query)
+		self.assertEqual(values, {"limit": api.MAX_USED_DESCRIPTIONS})
+
+
 if __name__ == "__main__":
 	unittest.main()

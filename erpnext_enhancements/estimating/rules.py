@@ -206,7 +206,8 @@ def line_suggestions(template_lines, used):
 	of ``phase_number, description, cost_type, cost_code, uom, n`` counted from estimates already
 	made. The same description in a phase is one suggestion whatever its case or spacing; it takes the
 	cost type, code and unit used most for it, else the template's. Most used first, then A to Z. The
-	point is one name for one thing across estimators (the owner's review, 2026-12-08)."""
+	point is one name for one thing across estimators (the owner's review, 2026-12-08). A suggestion
+	whose code :func:`code_problem` refuses (an old or computed code) is left out."""
 	merged = {}
 
 	def key(row):
@@ -236,7 +237,11 @@ def line_suggestions(template_lines, used):
 		if row.get("value_stream"):
 			item["streams"].add(row["value_stream"])
 		if item["template"] is None:
-			item["template"] = (row.get("cost_type") or "", normalize_code(row.get("cost_code")), row.get("uom") or "")
+			item["template"] = (
+				row.get("cost_type") or "",
+				normalize_code(row.get("cost_code")),
+				row.get("uom") or "",
+			)
 
 	out = {}
 	for (number, _folded), item in merged.items():
@@ -244,6 +249,9 @@ def line_suggestions(template_lines, used):
 			cost_type, code, uom = max(item["variants"].items(), key=lambda kv: (kv[1], kv[0]))[0]
 		else:
 			cost_type, code, uom = item["template"] or ("", "", "")
+		if code_problem(code):
+			# A removed or computed code: a pick would set a code the save then refuses.
+			continue
 		out.setdefault(str(number), []).append(
 			{
 				"description": item["description"],
@@ -254,7 +262,7 @@ def line_suggestions(template_lines, used):
 				"uses": item["uses"],
 			}
 		)
-	for number, rows in out.items():
+	for rows in out.values():
 		rows.sort(key=lambda r: (-r["uses"], r["description"].casefold()))
 		del rows[SUGGESTIONS_PER_PHASE:]
 	return out
