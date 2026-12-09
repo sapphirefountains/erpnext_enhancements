@@ -31,10 +31,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     in plain words, with the exception type and timing stripped; canceled and expired cards say that
     nothing ran. Executed rows in the list get an **Open** button too (not for a delete, nor for a
     batch, which names no single record).
-  - **The notification.** The Desk notification for a new card carries the same headline, a link to
-    the card and, for an existing record, a link to that record.
+  - **Too long, before anyone confirms.** A value longer than its varchar column holds (`df.length`,
+    else 140) is flagged on the card, with a note that confirming will fail. In the two months to
+    2026-12-09, 48 cards failed after approval, a 150-character Task subject among them.
+  - **The notification.** The bell notification for a new card shows the same headline (clicking it
+    opens the card, as before).
+  - **A link the assistant can hand over.** The gate's envelope now carries `approval_url`, the
+    card's own Desk address (`frappe.utils.get_url_to_form`, so `/desk/ai-pending-action/<name>` on
+    the request's host, never a hand-built `/app/` path), and its message asks the model to give
+    the user that link exactly as returned. `check_ai_pending_action` repeats it while the card is
+    Pending. The FAC skill `ai_write_confirmation.md` now says to show `approval_url` verbatim and
+    never to write a link, replacing its stale `/app/ai-pending-action/...` link and "default 1
+    hour". The anti-fabrication wording, `status`, `executed` and `output` are unchanged, and
+    opening the link runs nothing.
+  - **The list opens on your own cards.** `listview_settings.filters` defaults the list to cards you
+    asked for (v16 keeps your own filters once you save some), and the AI Governance workspace's
+    *Pending Confirmations* shortcut counts and opens only yours. A System Manager or AI Auditor,
+    who can read everyone's cards, gets a **Show everyone's** / **Show only mine** button. The
+    permission rows are unchanged; managers seeing everyone's cards by default was confusing in
+    staff training.
+  - **Knowledge-base cards open what they made.** A `draft_knowledge_article` card opens its
+    Knowledge Article Version. A `save_knowledge_source` card opens its Knowledge Source: that tool
+    returns `source`, not `name`, so the gate never stamps a target name, and the card reads it
+    from the result instead.
   - **One builder.** `assistant_tools/pending_action_view.describe_pending_action` returns the parts
-    as data, as plain text and as escaped HTML, for other surfaces to reuse. The form reads it
+    as data, as plain text and as escaped HTML, for other surfaces to reuse. Its `text` is the same
+    for the same card and record state, and `include_model_text=False` leaves out free text the
+    model wrote that is not a value being written (a cancel's reason, a fallback summary), listed
+    in `model_text`. The form reads it
     through `pending_action_view.get_card_view`, a GET endpoint. It sits outside `gating_api` on
     purpose: every `gating_api` endpoint is POST-only and refuses token authentication, and reading a
     card decides nothing. It lives in `assistant_tools/` because nothing outside that package may
@@ -54,16 +78,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     model-written text would be executed.
   - Two new bench-free suites, each in its own CI step:
     `tests/test_ai_pending_action_view.py` (unittest, own frappe stub: formatting, permission and
-    permlevel rules, redaction, escaping, batch shapes, outcomes, the endpoint and the notification)
-    and `scripts/test_ai_pending_action_form.mjs` (the form and list scripts run inside
-    `new Function`, as Frappe loads them).
+    permlevel rules, redaction, escaping, batch shapes, outcomes, too-long values, model text, the
+    endpoint and the notification) and `scripts/test_ai_pending_action_form.mjs` (the form and list
+    scripts run inside `new Function`, as Frappe loads them, including the default filter and its
+    toggle). `test_ai_gate_unit` covers `approval_url` in the envelope and in
+    `check_ai_pending_action`.
 
 ### Fixed
 
 - **A new card's notification no longer puts the model's text into the page as HTML.** Frappe
-  16.61's notification dropdown renders a Notification Log's `title` (falling back to `subject`) as
-  HTML, and the gate wrote the card's summary, which a model wrote, into `subject` unescaped. The
-  in-app `title` is now escaped; the email subject stays plain text.
+  16.61's notification dropdown renders a Notification Log's `title` as HTML, and its
+  `before_insert` copies `subject` into an empty `title`. The gate wrote the card's summary, which a
+  model wrote, into `subject` unescaped. The `title` is now set, escaped; `subject` stays plain.
 
 ## [1.894.1] - 2026-12-09
 

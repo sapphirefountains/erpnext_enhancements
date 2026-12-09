@@ -16,7 +16,9 @@
  * - Confirm & Execute, Cancel Action and Show Hidden Values are drawn exactly as before, and
  *   the confirm question escapes the headline it now prefers;
  * - the list's row button opens an executed record, and never a delete, a batch or a card that
- *   has not run; its tooltip is escaped, quotes included.
+ *   has not run; its tooltip is escaped, quotes included;
+ * - the list opens on the session user's own cards, and only someone who can read every card
+ *   gets the "Show everyone's" / "Show only mine" button, which toggles that one filter.
  *
  * Frappe runs a doctype's form and list scripts inside `new Function(source)()`. This does the
  * same, with a stub `frappe` and `__`.
@@ -107,11 +109,12 @@ function load(file, env) {
 
 function load_list_helpers(env) {
 	const source = fs.readFileSync(LIST_JS, "utf8");
-	return new Function("frappe", "__", "$", "document", `${source}\n;return { open_route, open_description };`)(
+	const names = "open_route, open_description, can_read_all, shows_only_mine, mine_filter, update_whose_button";
+	return new Function("frappe", "__", "$", "document", `${source}\n;return { ${names} };`)(
 		env.frappe,
 		translate,
 		() => ({}),
-		{}
+		{ body: { contains: () => true } }
 	);
 }
 
@@ -373,6 +376,96 @@ test("the list's Open button escapes its tooltip, quotes included, and routes on
 	for (const field of ["target_doctype", "target_name", "status", "tool_name"]) {
 		assert.ok(fields.includes(field), field);
 	}
+});
+
+// ------------------------------------------------------------------ whose cards the list shows
+
+function fake_whose_listview(filters) {
+	const listview = {
+		doctype: "AI Pending Action",
+		added_buttons: [],
+		filter_area: {
+			current: filters,
+			get() {
+				return this.current;
+			},
+			remove(fieldname) {
+				this.current = this.current.filter((f) => f[1] !== fieldname);
+				return Promise.resolve();
+			},
+			add(more) {
+				this.current = this.current.concat(more);
+				return Promise.resolve();
+			},
+		},
+		page: {
+			menu: null,
+			add_inner_button(label, action) {
+				const button = {
+					label,
+					action,
+					shown: "",
+					0: {},
+					text(value) {
+						this.shown = value;
+						return this;
+					},
+				};
+				listview.added_buttons.push(button);
+				return button;
+			},
+		},
+	};
+	return listview;
+}
+
+test("the list opens on the session user's own cards", () => {
+	const env = make_env();
+	load(LIST_JS, env);
+	assert.deepEqual(env.settings["AI Pending Action"].filters, [["requested_by", "=", "pm@example.com"]]);
+});
+
+test("only System Managers and AI Auditors get the toggle", () => {
+	const env = make_env();
+	const h = load_list_helpers(env);
+	assert.equal(h.can_read_all(["System Manager"]), true);
+	assert.equal(h.can_read_all(["AI Auditor", "Employee"]), true);
+	assert.equal(h.can_read_all(["Employee", "Projects User"]), false);
+	assert.equal(h.can_read_all(null), false);
+
+	env.frappe.user_roles = ["Employee"];
+	const listview = fake_whose_listview([]);
+	h.update_whose_button(listview);
+	assert.equal(listview.added_buttons.length, 0);
+});
+
+test("the toggle flips only the requested_by filter, and its text follows", async () => {
+	const env = make_env();
+	env.frappe.user_roles = ["System Manager"];
+	const h = load_list_helpers(env);
+	const mine = h.mine_filter("AI Pending Action", "pm@example.com");
+	assert.deepEqual(mine, ["AI Pending Action", "requested_by", "=", "pm@example.com"]);
+	assert.equal(h.shows_only_mine([mine], "pm@example.com"), true);
+	assert.equal(
+		h.shows_only_mine([["AI Pending Action", "requested_by", "=", "other@example.com"]], "pm@example.com"),
+		false
+	);
+
+	const status = ["AI Pending Action", "status", "=", "Pending"];
+	const listview = fake_whose_listview([mine, status]);
+	h.update_whose_button(listview);
+	assert.equal(listview.added_buttons.length, 1);
+	const [button] = listview.added_buttons;
+	assert.equal(button.shown, "Show everyone's");
+
+	await button.action();
+	assert.deepEqual(listview.filter_area.current, [status], "only the one filter goes");
+	assert.equal(button.shown, "Show only mine");
+
+	await button.action();
+	assert.equal(h.shows_only_mine(listview.filter_area.current, "pm@example.com"), true);
+	assert.equal(button.shown, "Show everyone's");
+	assert.equal(listview.added_buttons.length, 1, "the button is made once");
 });
 
 // ------------------------------------------------------------------ run

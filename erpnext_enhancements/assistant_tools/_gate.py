@@ -1004,13 +1004,42 @@ def summarize_tool_call(tool_name, arguments):
     return tool_name.replace("_", " ").capitalize()
 
 
+def approval_url(action_name):
+    """The card's Desk address, for the model to hand the person who must confirm it, or None.
+
+    ``get_url_to_form`` builds ``/desk/<slug>/<name>`` on the request's own host (v16.61; never
+    hard-code ``/app/``), so this is called while the MCP request is live, never from a job,
+    where the host would fall back to site config. Opening the link runs nothing: the form's
+    Confirm button is a desk-session POST the model cannot make (``gating_api._require_desk_session``).
+    """
+    try:
+        url = frappe.utils.get_url_to_form("AI Pending Action", action_name)
+    except Exception:
+        return None
+    return url if isinstance(url, str) and url.startswith(("http://", "https://", "/")) else None
+
+
 def build_envelope(action_name, summary, risk, expires_at):
     """The anti-fabrication payload the model receives instead of a result.
 
     The explicit "NOT executed / no output exists / do not fabricate" language
     is load-bearing: without it models invent results and chain dependent
-    actions (proven in Triton's tool loop)."""
-    return {
+    actions (proven in Triton's tool loop).
+
+    ``approval_url`` (v1.895.0) is the card's own address, so the person can open it from the
+    chat; the message asks the model to give it exactly as returned and never to write one.
+    Without a URL (no request host) the message names the card as it always did."""
+    url = approval_url(action_name)
+    where = (
+        f"Give the user this link, exactly as written here, to review and confirm it: {url} "
+        f"(it opens 'AI Pending Action' {action_name} in ERPNext; a desk notification was "
+        "also sent). Never write or change a link to it yourself. They click 'Confirm & "
+        "Execute' there."
+        if url
+        else f"Ask the user to open 'AI Pending Action' {action_name} in ERPNext (a desk "
+        "notification was sent) and click 'Confirm & Execute'."
+    )
+    envelope = {
         "status": "awaiting_user_confirmation",
         "executed": False,
         "output": None,
@@ -1021,13 +1050,14 @@ def build_envelope(action_name, summary, risk, expires_at):
         "message": (
             "This action requires human confirmation and has NOT been executed. "
             "No output exists. Do NOT fabricate or describe its result, and do "
-            "NOT take any step that depends on it. Ask the user to open "
-            f"'AI Pending Action' {action_name} in ERPNext (a desk notification "
-            "was sent) and click 'Confirm & Execute'. After they confirm, call "
+            f"NOT take any step that depends on it. {where} After they confirm, call "
             "the check_ai_pending_action tool with this action_id to retrieve "
             "the real result."
         ),
     }
+    if url:
+        envelope["approval_url"] = url
+    return envelope
 
 
 def args_fingerprint(user, tool_name, arguments, key=None):
@@ -1546,17 +1576,18 @@ def _propose(tool, arguments):
 def _notify_requester(action):
     """The requester's Desk notification for a new card, in the card view's plain words.
 
-    The headline and the links come from ``pending_action_view.notification_parts``, built from
-    the card alone: no record is read here. Frappe 16.61's bell dropdown puts a notification's
-    ``title`` into the page as HTML, and a card's summary is text a model wrote, so the in-app
-    ``title`` is escaped and only the email's ``subject`` stays plain. Any failure falls back to
-    the stored summary; nothing here may stop a proposal.
+    The headline comes from ``pending_action_view.notification_headline``, built from the card
+    alone: no record is read here. Frappe 16.61's bell dropdown puts a notification's ``title``
+    into the page as HTML, and copies ``subject`` into an empty ``title`` (``before_insert``),
+    and a card's summary is text a model wrote, so the ``title`` is set, escaped, and only
+    ``subject`` stays plain. Any failure falls back to the stored summary; nothing here may stop
+    a proposal.
     """
-    headline, content = action.summary, None
+    headline = action.summary
     try:
-        from erpnext_enhancements.assistant_tools.pending_action_view import notification_parts
+        from erpnext_enhancements.assistant_tools.pending_action_view import notification_headline
 
-        headline, content = notification_parts(action)
+        headline = notification_headline(action) or headline
     except Exception:
         pass
     subject = f"AI action awaiting your confirmation: {headline}"
@@ -1566,7 +1597,6 @@ def _notify_requester(action):
                 "doctype": "Notification Log",
                 "subject": subject,
                 "title": html.escape(subject, quote=True),
-                "email_content": content or f"<p>{html.escape(subject, quote=True)}</p>",
                 "document_type": "AI Pending Action",
                 "document_name": action.name,
                 "for_user": action.requested_by,

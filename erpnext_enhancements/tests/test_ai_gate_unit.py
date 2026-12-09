@@ -17,8 +17,10 @@ Run: python -m pytest erpnext_enhancements/tests/test_ai_gate_unit.py
 
 import json
 import sys
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -232,6 +234,87 @@ class TestEnvelope(unittest.TestCase):
         self.assertIn("check_ai_pending_action", envelope["message"])
         # must serialize cleanly (the gate returns it as a JSON string)
         json.dumps(envelope)
+
+    def test_approval_url_is_the_cards_desk_address_and_the_message_gives_it(self):
+        import frappe
+
+        url = "https://erp.example/desk/ai-pending-action/AI-PA-2026-00001"
+        calls = []
+
+        def get_url_to_form(doctype, name):
+            calls.append((doctype, name))
+            return url
+
+        with mock.patch.object(frappe.utils, "get_url_to_form", get_url_to_form, create=True):
+            envelope = _gate.build_envelope("AI-PA-2026-00001", "Create ToDo", "Low", "2026-06-11 15:00:00")
+        self.assertEqual(calls, [("AI Pending Action", "AI-PA-2026-00001")])
+        self.assertEqual(envelope["approval_url"], url)
+        self.assertIn(url, envelope["message"])
+        self.assertIn("exactly as written", envelope["message"])
+        self.assertIn("Never write or change a link", envelope["message"])
+        # What confirm and the model's honesty depend on is unchanged.
+        self.assertEqual(envelope["status"], "awaiting_user_confirmation")
+        self.assertIs(envelope["executed"], False)
+        self.assertIsNone(envelope["output"])
+        self.assertIn("has NOT been executed. No output exists. Do NOT fabricate", envelope["message"])
+        self.assertIn("NOT take any step that depends on it", envelope["message"])
+        json.dumps(envelope)
+
+    def test_without_a_url_the_envelope_names_the_card_as_before(self):
+        import frappe
+
+        for broken in (lambda *a: None, lambda *a: 1 / 0, lambda *a: "javascript:alert(1)"):
+            with mock.patch.object(frappe.utils, "get_url_to_form", broken, create=True):
+                envelope = _gate.build_envelope("AI-PA-2026-00001", "Create ToDo", "Low", "")
+            self.assertNotIn("approval_url", envelope)
+            self.assertIn("open 'AI Pending Action' AI-PA-2026-00001 in ERPNext", envelope["message"])
+            self.assertNotIn("javascript:", envelope["message"])
+
+
+class TestCheckPendingApprovalUrl(unittest.TestCase):
+    """check_ai_pending_action repeats the card's address while it waits (v1.895.0)."""
+
+    def run_tool(self, status, url="https://erp.example/desk/ai-pending-action/AI-PA-1"):
+        import frappe
+
+        from erpnext_enhancements.assistant_tools.check_ai_pending_action import CheckAiPendingAction
+
+        action = types.SimpleNamespace(
+            name="AI-PA-1",
+            status=status,
+            requested_by="pm@x",
+            tool_name="create_document",
+            summary="Create ToDo",
+            risk="Low",
+            expires_at="2026-12-09 14:00:00",
+            decided_by=None,
+            decided_at=None,
+            result='{"name": "TODO-1"}',
+            error="boom",
+        )
+        with (
+            mock.patch.object(frappe, "session", types.SimpleNamespace(user="pm@x"), create=True),
+            mock.patch.object(frappe, "db", types.SimpleNamespace(exists=lambda *a: True), create=True),
+            mock.patch.object(frappe, "get_doc", lambda *a: action, create=True),
+            mock.patch.object(frappe, "get_roles", lambda *a: [], create=True),
+            mock.patch.object(frappe.utils, "get_url_to_form", lambda *a: url, create=True),
+        ):
+            return CheckAiPendingAction().execute({"action_id": "AI-PA-1"})
+
+    def test_a_pending_answer_carries_the_link(self):
+        payload = self.run_tool("Pending")
+        self.assertEqual(payload["approval_url"], "https://erp.example/desk/ai-pending-action/AI-PA-1")
+        self.assertIn("Do not fabricate a result", payload["note"])
+        self.assertIn("approval_url", payload["note"])
+
+    def test_a_decided_answer_does_not(self):
+        for status in ("Executed", "Failed", "Cancelled", "Expired"):
+            self.assertNotIn("approval_url", self.run_tool(status), status)
+
+    def test_no_url_no_field(self):
+        payload = self.run_tool("Pending", url=None)
+        self.assertNotIn("approval_url", payload)
+        self.assertEqual(payload["note"], "Still awaiting human confirmation in ERPNext. Do not fabricate a result.")
 
 
 class TestFingerprintAndSanitize(unittest.TestCase):

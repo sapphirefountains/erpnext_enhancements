@@ -57,6 +57,7 @@ from frappe import _
 from erpnext_enhancements.assistant_tools._gate import (
 	DENYLIST_DOCTYPES,
 	REDACTED,
+	TOOL_TARGET_DOCTYPES,
 	_sensitive_key_predicate,
 )
 
@@ -90,6 +91,29 @@ HEADLINE_VALUE_CHARS = 40
 
 #: Longest error shown.
 MAX_ERROR_CHARS = 600
+
+#: Fieldtypes Frappe stores as varchar (``frappe/database/mariadb/database.py`` ``type_map`` at
+#: v16.61.0). A value longer than the column refuses the save (``_validate_length``), and the
+#: column is ``df.length`` characters, or VARCHAR_LEN when that is unset.
+VARCHAR_FIELDTYPES = frozenset(
+	{
+		"Data",
+		"Link",
+		"Dynamic Link",
+		"Select",
+		"Read Only",
+		"Color",
+		"Icon",
+		"Phone",
+		"Autocomplete",
+	}
+)
+VARCHAR_LEN = 140
+
+#: App tools whose result names the record they made under a key other than ``name``, so
+#: ``gating_api._confirm_one`` stamps no ``target_name`` for them. Their DocType is
+#: ``_gate.TOOL_TARGET_DOCTYPES``. ``draft_knowledge_article`` returns ``name`` and needs no entry.
+RESULT_NAME_KEYS = {"save_knowledge_source": "source"}
 
 TABLE_FIELDTYPES = frozenset({"Table", "Table MultiSelect"})
 TEXT_FIELDTYPES = frozenset(
@@ -260,14 +284,6 @@ def _desk_path(doctype, name):
 		from urllib.parse import quote
 
 		return "/desk/{}/{}".format(quote(str(doctype).lower().replace(" ", "-")), quote(str(name), safe=""))
-
-
-def _form_url(doctype, name):
-	"""The absolute URL of a record's form, for an email."""
-	try:
-		return frappe.utils.get_url_to_form(doctype, name)
-	except Exception:
-		return _desk_path(doctype, name)
 
 
 def _fullname(user):
@@ -663,6 +679,27 @@ def _record_title(view, meta, doctype, name, current, data, action):
 	return None
 
 
+def _too_long(df, value):
+	"""The warning for a value longer than its varchar column holds, else None.
+
+	The save would be refused after someone confirmed it: in the two months to 2026-12-09, 48
+	cards failed that way after approval, a 150-character Task subject among them.
+	"""
+	if df is None or getattr(df, "fieldtype", None) not in VARCHAR_FIELDTYPES:
+		return None
+	if not isinstance(value, str) or value == REDACTED:
+		return None
+	try:
+		limit = int(getattr(df, "length", 0) or 0) or VARCHAR_LEN
+	except (TypeError, ValueError):
+		limit = VARCHAR_LEN
+	if len(value) <= limit:
+		return None
+	return _("Too long: {0} characters, and this field holds {1}. Confirming will fail.").format(
+		len(value), limit
+	)
+
+
 def _field_rows(view, op, meta, current):
 	"""``(fields, tables)`` for the values a create or update writes."""
 	doctype = op["doctype"]
@@ -696,6 +733,7 @@ def _field_rows(view, op, meta, current):
 				"after": after,
 				"changed": before is None or before != after or sensitive,
 				"known": df is not None or fieldname in STANDARD_LABELS,
+				"warning": None if sensitive else _too_long(df, value),
 			}
 		)
 	return fields, tables
@@ -980,7 +1018,9 @@ def _single_headline(record, call, op, tool_name):
 		return text + (" " + _("(even if other records link to it)") if call["force"] else "")
 	if action == "cancel":
 		text = _("Cancel {0} (permanent)").format(_named(record))
-		return text + (f": “{_clip(call['reason'], 80)}”" if call["reason"] else "")
+		if call["reason"] and call.get("show_model_text", True):
+			text += f": “{_clip(call['reason'], 80)}”"
+		return text
 	if action == "submit":
 		return _("Submit {0}").format(_named(record))
 	if action == "amend":
@@ -1041,7 +1081,8 @@ def _record_line(record):
 	if action == "create":
 		bits = []
 		for field in record["fields"][:3]:
-			bits.append(f"{field['label']}: {field['after']}")
+			bits.append(f"{field['label']}: {field['after']}" + _too_long_mark(field))
+		bits.extend(_("{0} is too long").format(f["label"]) for f in record["fields"][3:] if f.get("warning"))
 		for table in record["tables"][:1]:
 			bits.append(_("{0}: {1} rows").format(table["label"], len(table["added"])))
 		return " · ".join(bits)
@@ -1050,11 +1091,15 @@ def _record_line(record):
 			return _("edits {0}").format(", ".join(sorted({e["label"] for e in record["edits"]})))
 		changed = [f for f in record["fields"] if f["changed"]]
 		bits = [
-			f"{f['label']}: {f['before']} → {f['after']}"
-			if f["before"] is not None
-			else f"{f['label']} → {f['after']}"
+			(
+				f"{f['label']}: {f['before']} → {f['after']}"
+				if f["before"] is not None
+				else f"{f['label']} → {f['after']}"
+			)
+			+ _too_long_mark(f)
 			for f in changed[:3]
 		]
+		bits.extend(_("{0} is too long").format(f["label"]) for f in changed[3:] if f.get("warning"))
 		if len(changed) > 3:
 			bits.append(_("and {0} more").format(len(changed) - 3))
 		table_phrase = _change_phrase([], record["tables"])
@@ -1062,6 +1107,10 @@ def _record_line(record):
 			bits.append(table_phrase)
 		return "; ".join(bits) or _("no field changes")
 	return record["title"] or ""
+
+
+def _too_long_mark(field):
+	return " " + _("(too long)") if field.get("warning") else ""
 
 
 def _record_label(record, index, mixed):
@@ -1121,6 +1170,13 @@ def _outcome(view, action, ops, call, tool_name):
 					(
 						_string(result.get("doctype")) or action.get("target_doctype"),
 						_string(result.get("name")),
+					)
+				)
+			elif tool_name in RESULT_NAME_KEYS and _string(result.get(RESULT_NAME_KEYS[tool_name])):
+				pairs.append(
+					(
+						TOOL_TARGET_DOCTYPES.get(tool_name) or action.get("target_doctype"),
+						_string(result.get(RESULT_NAME_KEYS[tool_name])),
 					)
 				)
 		if (
@@ -1245,7 +1301,7 @@ def _action_dict(action):
 	return {key: _get(action, key) for key in keys}
 
 
-def describe_pending_action(action, *, include_current=None):
+def describe_pending_action(action, *, include_current=None, include_model_text=True):
 	"""The card in plain words, as data, plain text and escaped HTML. Reads, never writes.
 
 	``action`` is an AI Pending Action document (or a dict of its fields). Everything is as the
@@ -1253,9 +1309,16 @@ def describe_pending_action(action, *, include_current=None):
 	False to build the headline from the card alone, with no record read at all (the
 	notification does).
 
-	Returns ``{"headline", "kind", "batch", "records", "rows", "arguments", "notes", "outcome",
-	"text", "html"}``. ``text`` is the whole view in plain lines ("Status: Working → Completed");
-	``html`` is the same view for the Desk, every value escaped.
+	``model_text`` lists the free text the model wrote that is not itself a value being written
+	(a cancel's ``reason``; the stored summary, when a tool has no record view and the headline
+	falls back to it). ``include_model_text=False`` keeps all of it out of the headline,
+	``text`` and ``html``, for a surface that must show only what will change.
+
+	Returns ``{"headline", "kind", "batch", "records", "rows", "arguments", "notes",
+	"model_text", "outcome", "text", "html"}``. ``text`` is the whole view in plain lines
+	("Status: Working → Completed"), and is the same for the same card and record state: no
+	relative times, fields in the order the call gave them. ``html`` is the same view for the
+	Desk, every value escaped.
 	"""
 	card = _action_dict(action)
 	tool_name = card.get("tool_name") or ""
@@ -1271,6 +1334,11 @@ def describe_pending_action(action, *, include_current=None):
 		notes.append(_("The card's arguments could not be read; the raw text is under Details."))
 
 	ops, call = _operations(tool_name, args)
+	model_text = []
+	if call:
+		call["show_model_text"] = include_model_text
+		if call["reason"]:
+			model_text.append({"label": _("Reason given"), "value": _clip(call["reason"], 300)})
 	records = [_record(view, op) for op in ops] if ops else []
 	batch = bool(call and call["batch"])
 	mixed = len({r["doctype_label"] for r in records}) > 1
@@ -1288,9 +1356,11 @@ def describe_pending_action(action, *, include_current=None):
 		headline = _single_headline(records[0], call, ops[0], tool_name)
 		kind = records[0]["action"]
 	else:
-		headline = _clip(
-			card.get("summary") or tool_name.replace("_", " ").capitalize() or _("AI action"), 300
-		)
+		fallback = tool_name.replace("_", " ").capitalize() or _("AI action")
+		summary = _string(card.get("summary"))
+		if summary:
+			model_text.append({"label": _("Summary"), "value": _clip(summary, 300)})
+		headline = _clip(summary if summary and include_model_text else fallback, 300)
 		kind = "other"
 
 	rows = []
@@ -1347,6 +1417,12 @@ def describe_pending_action(action, *, include_current=None):
 			notes.append(_("A DocType this names does not exist on this site."))
 	if any(not f["known"] for r in records for f in r["fields"]) and records:
 		notes.append(_("Some values name fields this DocType does not have."))
+	if any(f.get("warning") for r in records for f in r["fields"]):
+		notes.append(
+			_(
+				"A value is longer than its field holds, so confirming will fail. Ask the assistant to shorten it."
+			)
+		)
 
 	outcome = _outcome(view, card, ops or [], call, tool_name)
 	arguments = [] if records or (call and call["planned"]) else _argument_rows(view, args)
@@ -1360,6 +1436,7 @@ def describe_pending_action(action, *, include_current=None):
 		"rows": rows,
 		"arguments": arguments,
 		"notes": notes,
+		"model_text": model_text,
 		"outcome": outcome,
 		"requested_by": _fullname(card.get("requested_by")),
 		"client_id": card.get("client_id") or "",
@@ -1380,9 +1457,14 @@ def _shows_before(record):
 def _field_line(field, show_before):
 	if show_before and field["before"] is not None:
 		if not field["changed"]:
-			return f"{field['label']}: {field['after']} " + _("(no change)")
-		return f"{field['label']}: {field['before']} → {field['after']}"
-	return f"{field['label']}: {field['after']}"
+			line = f"{field['label']}: {field['after']} " + _("(no change)")
+		else:
+			line = f"{field['label']}: {field['before']} → {field['after']}"
+	else:
+		line = f"{field['label']}: {field['after']}"
+	if field.get("warning"):
+		line += f" [{field['warning']}]"
+	return line
 
 
 def render_text(described):
@@ -1472,7 +1554,12 @@ def _html_fields(record, show_before):
 		cells = f"<td>{esc(field['label'])}</td>"
 		if show_before:
 			cells += f"<td>{_html_value(field['before'], 'before')}</td>"
-		cells += f"<td>{_html_value(field['after'], 'after')}</td>"
+		after = _html_value(field["after"], "after")
+		if field.get("warning"):
+			after += (
+				f'<div class="ee-apa-warning" style="color:var(--red-600,red)">{esc(field["warning"])}</div>'
+			)
+		cells += f"<td>{after}</td>"
 		body.append(f"<tr{row_style}>{cells}</tr>")
 	return (
 		'<table class="table table-sm table-bordered" style="margin:6px 0">'
@@ -1615,26 +1702,15 @@ def render_html(described):
 # --------------------------------------------------------------------------------- notification
 
 
-def notification_parts(action):
-	"""``(headline, html)`` for the Desk notification a new card sends its requester.
+def notification_headline(action):
+	"""The plain headline for the Desk notification a new card sends its requester.
 
 	Built from the card alone (``include_current=False``): no record is read in the gate's
-	proposal path, and the text carries nothing the card itself does not. ``html`` links to the
-	card and, for a record that already exists, to that record, from its DocType and name.
+	proposal path, and the text carries nothing the card itself does not. Unescaped: the gate
+	escapes it for the in-app title. Only the title shows: v16.61's bell renders ``title`` and
+	nothing else, clicking it opens the card, and an Alert is never emailed.
 	"""
-	described = describe_pending_action(action, include_current=False)
-	headline = described["headline"]
-	links = [
-		f'<a href="{esc(_form_url("AI Pending Action", _get(action, "name")))}">{esc(_("Review and confirm"))}</a>'
-	]
-	if len(described["records"]) == 1:
-		record = described["records"][0]
-		if record["action"] in EXISTING_RECORD_ACTIONS and record["doctype"] and record["name"]:
-			links.append(
-				f'<a href="{esc(_form_url(record["doctype"], record["name"]))}">'
-				f"{esc(_('Open {0} {1}').format(record['doctype_label'], record['name']))}</a>"
-			)
-	return headline, f"<p>{esc(headline)}</p><p>{' · '.join(links)}</p>"
+	return describe_pending_action(action, include_current=False)["headline"]
 
 
 # ------------------------------------------------------------------------------------- endpoint

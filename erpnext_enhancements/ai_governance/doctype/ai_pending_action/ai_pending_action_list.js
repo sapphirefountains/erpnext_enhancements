@@ -17,6 +17,10 @@
  * - An executed row gets an "Open" button to the record it made or changed (v1.895.0), routed
  *   from its target DocType and name. A delete has nothing left to open, and a batch names no
  *   single record: its form lists them.
+ * - The list opens on your own cards (v1.895.0): `filters` below is v16's default whenever you
+ *   have no saved filters (list_view.js setup_defaults). Most people can read only their own
+ *   anyway (role All, if_owner); a System Manager or AI Auditor reads everyone's, and gets a
+ *   "Show everyone's" / "Show only mine" button. The permission rows are unchanged.
  *
  * A row starts unticked when the server gives a `review_reason` (high risk, hidden values, a
  * submit or cancel, a remote device action, a write to a Task, the gate's own records or the
@@ -462,6 +466,31 @@ function open_description(doc) {
 	return route ? esc(__("Open {0} {1}", [__(route[1]), route[2]])) : "";
 }
 
+// The roles whose permission rows read every card (ai_pending_action.json). Everyone else reads
+// only the cards they own, so for them the toggle would change nothing.
+const READ_ALL_ROLES = ["System Manager", "AI Auditor"];
+const WHOSE_LABEL = "Whose Actions";
+
+function can_read_all(roles) {
+	return (roles || []).some((role) => READ_ALL_ROLES.includes(role));
+}
+
+// The default filter: cards the session user asked for. requested_by is the gate's "your own"
+// (my_pending_actions, the batch), and the same person as owner on every card the gate makes.
+function mine_filter(doctype, user) {
+	return [doctype, "requested_by", "=", user];
+}
+
+function shows_only_mine(filters, user) {
+	return (filters || []).some(
+		(f) => Array.isArray(f) && f[1] === "requested_by" && f[2] === "=" && f[3] === user
+	);
+}
+
+function whose_text(only_mine) {
+	return only_mine ? __("Show everyone's") : __("Show only mine");
+}
+
 // ------------------------------------------------------------------ desk wiring
 
 function call(method, args, options) {
@@ -581,6 +610,34 @@ function watch_realtime_updates(listview, on_update, wait) {
 	watching.ee_apa_watching = true;
 	listview.debounced_refresh = watching;
 	return true;
+}
+
+function current_filters(listview) {
+	return listview.filter_area && listview.filter_area.get ? listview.filter_area.get() : listview.filters;
+}
+
+// The "Show everyone's" / "Show only mine" button, for people who can read every card. The label
+// passed to add_inner_button stays fixed and the text follows the filter, as for the review
+// button, so v16's page-menu entry is found again and follows it too.
+function update_whose_button(listview) {
+	if (!can_read_all(frappe.user_roles)) return;
+	let $button = listview.ee_apa_whose_button;
+	if (!$button || !document.body.contains($button[0])) {
+		$button = listview.page.add_inner_button(__(WHOSE_LABEL), () => toggle_whose(listview));
+		listview.ee_apa_whose_button = $button;
+		listview.ee_apa_whose_entry = find_menu_entry(listview, __(WHOSE_LABEL));
+	}
+	const text = whose_text(shows_only_mine(current_filters(listview), frappe.session.user));
+	$button.text(text);
+	if (listview.ee_apa_whose_entry) listview.ee_apa_whose_entry.find(".menu-item-label").text(text);
+}
+
+function toggle_whose(listview) {
+	const me = frappe.session.user;
+	const done = shows_only_mine(current_filters(listview), me)
+		? listview.filter_area.remove("requested_by")
+		: listview.filter_area.add([mine_filter(listview.doctype, me)]);
+	return Promise.resolve(done).then(() => update_whose_button(listview));
 }
 
 function after_batch(listview) {
@@ -768,6 +825,9 @@ frappe.listview_settings["AI Pending Action"] = {
 	// the target fields feed the row's Open button.
 	add_fields: ["requested_by", "status", "risk", "tool_name", "summary", "target_doctype", "target_name"],
 
+	// Your own cards, until you change the filters (then v16 keeps yours).
+	filters: [["requested_by", "=", frappe.session.user]],
+
 	// v16 writes the label and the description into the row as HTML, unescaped.
 	button: {
 		show: (doc) => Boolean(open_route(doc)),
@@ -788,9 +848,11 @@ frappe.listview_settings["AI Pending Action"] = {
 		);
 		watch_realtime_updates(listview, refresh_review_button, REALTIME_RECOUNT_MS);
 		refresh_review_button(listview);
+		update_whose_button(listview);
 	},
 
 	refresh(listview) {
 		refresh_review_button(listview);
+		update_whose_button(listview);
 	},
 };

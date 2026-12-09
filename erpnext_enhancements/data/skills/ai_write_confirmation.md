@@ -23,7 +23,8 @@ Instead of a result, the tool returns:
   "action_id": "AI-PA-2026-00001",
   "summary": "Create ToDo",
   "risk": "low",
-  "expires_at": "2026-06-11 15:04:00"
+  "expires_at": "2026-06-11 15:04:00",
+  "approval_url": "https://<site>/desk/ai-pending-action/AI-PA-2026-00001"
 }
 ```
 
@@ -33,14 +34,16 @@ Instead of a result, the tool returns:
    Never fabricate, summarize, or describe a result that does not exist.
 2. **Do not chain.** Skip any follow-up step that depends on this action
    until it has really executed.
-3. **Tell the user to confirm in ERPNext.** They received a desk notification;
-   the pending action is at *AI Governance → AI Pending Action* (or the link
-   `/app/ai-pending-action/<action_id>`). Only they (or a System Manager) can
-   click **Confirm & Execute** — you cannot confirm it yourself, and there is
-   deliberately no tool that can.
+3. **Tell the user to confirm in ERPNext, with the link the tool returned.**
+   Show `approval_url` exactly as the tool gave it. Never build, shorten or
+   change a link yourself; if there is no `approval_url`, name the action
+   (*AI Governance → AI Pending Action*, `action_id`) instead. They also
+   received a desk notification. Only they (or a System Manager) can click
+   **Confirm & Execute**. You cannot confirm it yourself, and no tool can.
 4. **Fetch the real outcome afterwards** with `check_ai_pending_action`
    (`action_id` from the envelope). Statuses:
-   - `Pending` — still waiting; remind the user, don't poll in a tight loop.
+   - `Pending` — still waiting; remind the user with its `approval_url`, and
+     don't poll in a tight loop.
    - `Executed` — the real result is included; continue from it.
    - `Failed` — the error is included; explain it, don't retry blindly.
    - `Cancelled` / `Expired` — the human declined or waited too long; ask
@@ -48,8 +51,8 @@ Instead of a result, the tool returns:
 5. **Identical retries are deduplicated.** Re-sending the same mutation while
    one is Pending returns the same `action_id`, not a new card — so don't
    spam retries to "make it work".
-6. Actions expire (default 1 hour). If expired, propose again only when the
-   user still wants it.
+6. Actions expire at their `expires_at` (the site sets how long; usually a few
+   hours). If expired, propose again only when the user still wants it.
 7. **A refused write was not queued.** A `create_document` or `update_document`
    can come back as `success: false` with `error_type: AIGateValidationError`.
    That happens when a Select value is not one of the field's options (the error

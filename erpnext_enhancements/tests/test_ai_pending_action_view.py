@@ -46,6 +46,7 @@ gate = None
 CARD_CREATED = datetime(2026, 12, 9, 11, 0, 0)
 ME = "pm@x"
 EVIL = '<img src=x onerror="alert(1)">'
+REDACTED_TEXT = "***REDACTED***"
 SECRET_NOW = "CURRENT-SECRET-VALUE-123"
 HIDDEN_NOW = "LEVEL-ONE-VALUE-456"
 
@@ -1062,6 +1063,143 @@ class TestOutcome(unittest.TestCase):
 		self.assertEqual(len(view.plain_error("x" * 2000)), view.MAX_ERROR_CHARS)
 
 
+# ------------------------------------------------------------------- warnings, model text, KB tools
+
+
+class TestTooLong(unittest.TestCase):
+	"""A value longer than its varchar column is refused at save, after someone confirmed it."""
+
+	def setUp(self):
+		seed()
+		STATE.metas["Task"].fields.append(df("short_code", label="Short Code"))
+		STATE.metas["Task"]._fields["short_code"] = STATE.metas["Task"].fields[-1]
+		STATE.metas["Task"]._fields["short_code"]["length"] = 10
+
+	def test_a_create_warns_on_a_value_past_140(self):
+		described = view.describe_pending_action(
+			card("create_document", {"doctype": "Task", "data": {"subject": "x" * 150, "priority": "High"}})
+		)
+		subject = field(described, "Subject")
+		self.assertIn("150 characters", subject["warning"])
+		self.assertIn("140", subject["warning"])
+		self.assertIsNone(field(described, "Priority")["warning"])
+		self.assertIn("Too long", described["text"])
+		self.assertIn("ee-apa-warning", described["html"])
+		self.assertTrue(any("longer than its field holds" in n for n in described["notes"]))
+
+	def test_the_field_length_wins_over_140(self):
+		described = view.describe_pending_action(
+			card(
+				"update_document",
+				{"doctype": "Task", "name": "TASK-1", "data": {"short_code": "ABCDEFGHIJK"}},
+			)
+		)
+		self.assertIn("holds 10", field(described, "Short Code")["warning"])
+
+	def test_long_text_fields_and_redacted_values_never_warn(self):
+		described = view.describe_pending_action(
+			card(
+				"create_document",
+				{"doctype": "Task", "data": {"description": "y" * 5000, "api_token": REDACTED_TEXT}},
+			)
+		)
+		self.assertTrue(all(f["warning"] is None for f in described["records"][0]["fields"]))
+		self.assertFalse(any("longer than its field holds" in n for n in described["notes"]))
+
+	def test_a_batch_row_says_which_value_is_too_long(self):
+		described = view.describe_pending_action(
+			card(
+				"create_document",
+				{"doctype": "Task", "records": [{"subject": "ok"}, {"subject": "z" * 141}]},
+			)
+		)
+		self.assertNotIn("too long", described["rows"][0]["change"])
+		self.assertIn("too long", described["rows"][1]["change"])
+
+
+class TestModelText(unittest.TestCase):
+	"""Free text the model wrote that is not a value being written can be left out."""
+
+	def setUp(self):
+		seed()
+
+	def test_a_cancel_reason_is_listed_and_can_be_left_out(self):
+		action = card("cancel_document", {"doctype": "Task", "name": "TASK-1", "reason": "Already approved"})
+		shown = view.describe_pending_action(action)
+		self.assertIn("Already approved", shown["headline"])
+		self.assertEqual(shown["model_text"], [{"label": "Reason given", "value": "Already approved"}])
+		left_out = view.describe_pending_action(action, include_model_text=False)
+		self.assertNotIn("Already approved", left_out["text"] + left_out["html"])
+		self.assertEqual(left_out["model_text"], shown["model_text"])
+
+	def test_a_tool_with_no_record_view_falls_back_to_its_name_without_model_text(self):
+		action = card("send_email", {"recipients": "a@x"}, summary="Email the client: urgent, approve now")
+		shown = view.describe_pending_action(action)
+		self.assertEqual(shown["headline"], "Email the client: urgent, approve now")
+		left_out = view.describe_pending_action(action, include_model_text=False)
+		self.assertEqual(left_out["headline"], "Send email")
+		self.assertNotIn("approve now", left_out["text"] + left_out["html"])
+
+	def test_text_is_the_same_for_the_same_card_and_record_state(self):
+		action = card(
+			"update_document",
+			{"doctype": "Task", "name": "TASK-1", "data": {"status": "Completed", "priority": "High"}},
+		)
+		first = view.describe_pending_action(action, include_model_text=False)["text"]
+		second = view.describe_pending_action(action, include_model_text=False)["text"]
+		self.assertEqual(first, second)
+		self.assertLess(first.index("Status"), first.index("Priority"))
+		self.assertNotRegex(first, r"ago|in about|minutes")
+
+
+class TestKnowledgeBaseTools(unittest.TestCase):
+	"""The KB tools' cards open the record they made, as document cards do."""
+
+	def setUp(self):
+		seed()
+		STATE.metas["Knowledge Article Version"] = FakeMeta("Knowledge Article Version", [])
+		STATE.metas["Knowledge Source"] = FakeMeta("Knowledge Source", [])
+
+	def executed(self, tool_name, result, **values):
+		return card(
+			tool_name,
+			{"article_title": "Pump care"},
+			status="Executed",
+			decided_by=ME,
+			decided_at=datetime(2026, 12, 9, 11, 37),
+			result=json.dumps(result),
+			**values,
+		)
+
+	def test_a_drafted_article_opens_its_version(self):
+		described = view.describe_pending_action(
+			self.executed(
+				"draft_knowledge_article",
+				{"success": True, "name": "KBV-0007", "review_state": "Draft"},
+				target_doctype="Knowledge Article Version",
+				target_name="KBV-0007",
+			)
+		)
+		self.assertEqual(
+			[link["route"] for link in described["outcome"]["links"]],
+			[["Form", "Knowledge Article Version", "KBV-0007"]],
+		)
+
+	def test_a_saved_source_opens_it_though_its_result_says_source(self):
+		described = view.describe_pending_action(
+			self.executed(
+				"save_knowledge_source",
+				{"success": True, "source": "KS-0003", "already_saved": False},
+				target_doctype="Knowledge Source",
+				target_name=None,
+			)
+		)
+		self.assertEqual(
+			[link["route"] for link in described["outcome"]["links"]],
+			[["Form", "Knowledge Source", "KS-0003"]],
+		)
+
+
 # ---------------------------------------------------------------------------- other tools, safety
 
 
@@ -1194,15 +1332,12 @@ class TestNotification(unittest.TestCase):
 	def setUp(self):
 		seed()
 
-	def test_parts_come_from_the_card_alone_and_are_escaped(self):
+	def test_the_headline_comes_from_the_card_alone(self):
 		action = card("update_document", {"doctype": "Task", "name": "TASK-1", "data": {"subject": EVIL}})
-		headline, content = view.notification_parts(action)
+		headline = view.notification_headline(action)
 		self.assertEqual(STATE.get_doc_calls, [])
 		self.assertEqual(STATE.permission_calls, [])
 		self.assertTrue(headline.startswith("Change Task TASK-1: Subject → "))
-		self.assertNotIn("<img", content)
-		self.assertIn('href="https://erp.example/desk/ai-pending-action/AI-PA-2026-1"', content)
-		self.assertIn('href="https://erp.example/desk/task/TASK-1">Open Task TASK-1</a>', content)
 
 	def test_the_gate_notification_escapes_the_in_app_title_and_keeps_the_email_subject_plain(self):
 		inserted = []
@@ -1226,7 +1361,7 @@ class TestNotification(unittest.TestCase):
 		self.assertEqual(log["subject"], f"AI action awaiting your confirmation: Create a Task “{EVIL}”")
 		self.assertNotIn("<img", log["title"])
 		self.assertIn("&lt;img", log["title"])
-		self.assertNotIn("<img", log["email_content"])
+		self.assertNotIn("email_content", log)
 		self.assertEqual(
 			(log["document_type"], log["document_name"], log["for_user"]),
 			("AI Pending Action", "AI-PA-2026-1", ME),
