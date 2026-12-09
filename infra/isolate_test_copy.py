@@ -159,6 +159,8 @@ SECRET_SINGLES = (
 	# too: a public form or feed on TEST needs its own test key entered there.
 	"ERPNext Enhancements Settings",
 	"Rental Settings",
+	# The Anthropic API key and the optional Google Chat service account key (v1.895.0).
+	"Claude Chat Settings",
 )
 
 #: Doctypes that belong to Frappe or ERPNext rather than this app (the tests skip them when they
