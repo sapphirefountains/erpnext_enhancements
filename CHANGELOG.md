@@ -88,7 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     endpoint and the notification) and `scripts/test_ai_pending_action_form.mjs` (the form and list
     scripts run inside `new Function`, as Frappe loads them, including the default filter and its
     toggle). `test_ai_gate_unit` covers `approval_url` and `expires_in` in the envelope and in
-    `check_ai_pending_action`.
+    `check_ai_pending_action`. `scripts/test_form_toolbar.mjs` lists the form's **Open** button as
+    a reviewed escape: one button, on an Executed card only, so it never shows beside Confirm &
+    Execute.
   - **Security review fixes, before merge.** The card's headline is also the Confirm prompt, and
     the independent review found three ways it could misstate what runs:
     - `document_action` with action "Cancel" or "AMEND" read as "Submit": the card matched the
@@ -105,9 +107,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       changes after character 250.", a formatting or markup change, or the exact numbers.
     - An update with both `edits` and `data` named only the edits; FAC applies both in one
       save. The headline now names every field that changes.
+    - A replaced child-table row could read as unchanged when it cleared a column. FAC 3.4.1
+      replaces a table whose rows carry no `name` with `doc.set(field, [])` and `append`, so every
+      column a new row leaves out goes back to its default. The card compared only the columns
+      the new row gave, so a dependency row that keeps its task but drops its note read "no field
+      changing". Found by the re-review. A row now matches a current one only when every column
+      matches. A left-out column still matches if `fetch_from` fills it again, or if it already
+      holds the default the save fills in. That default comes from Frappe 16.61's
+      `Document._set_defaults`, which reads `create_new.get_static_default_value`: a plain
+      default, or a Select's first option. Otherwise the row is listed as changed, with each
+      cleared column shown before → "(cleared)". The new value reads "(its default)" when it
+      depends on who confirms: a Link's default, or a `__user`, `Today` or `:` default. Columns
+      above the viewer's level are never compared or shown. Such a table says "(columns you
+      cannot read are not compared)".
 
     From the same review:
-    - Permission is asked before existence, and "cannot read" and "not found" read the same.
+    - Permission is asked before existence, and "cannot read" and "not found" read the same. The
+      order is the DocType's read permission, then `db.exists`, then the record's own
+      permission. That order also holds for Link titles. Frappe 16.61's `has_permission` loads a
+      record name it is given, and for a missing one its `frappe.throw` leaves a "not found"
+      message. That message would reach the viewer through `_server_messages`, so it worked as
+      an existence check. Found by the re-review.
     - A Link title from a denylisted DocType is never shown.
     - A child table above the viewer's level reads "the rows it replaces are not shown", where it
       read as empty.

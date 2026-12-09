@@ -64,6 +64,12 @@ const ONE_OF = {
 		labels: ['__("Schedule Visit")', '__("Open Visit")'],
 		why: "Schedule Visit needs no maintenance record yet, Open Visit needs one (service_call.js ee_svc_buttons)",
 	},
+	"AI Pending Action": {
+		labels: ["frappe.utils.escape_html(link.label)", '__("Confirm & Execute")'],
+		why:
+			"Open <record> is added only for an Executed card's one link (the card view has links only once it ran); " +
+			"Confirm & Execute only while the card is Pending (ai_pending_action.js)",
+	},
 	"Project Contract": {
 		labels: ['__("Send for Signature")', '__("Mark as Signed")', '__("Signed copy")'],
 		why:
@@ -84,6 +90,10 @@ const DYNAMIC = {
 	},
 	"Rental Booking": {
 		"action.label": "only the lifecycle action marked primary is ungrouped, and there is one (rental_booking.js)",
+	},
+	"AI Pending Action": {
+		"frappe.utils.escape_html(link.label)":
+			"one Open <record> button, only when the executed card names exactly one record (add_open_button)",
 	},
 };
 

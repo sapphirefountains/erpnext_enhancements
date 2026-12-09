@@ -138,6 +138,8 @@ class State:
 		self.metas = {}
 		self.docs = {}
 		self.readable = set()  # (doctype, name) the viewer may read
+		self.readable_doctypes = set()  # DocTypes readable as a whole, with no record named
+		self.message_log = []  # what frappe.throw would leave for _server_messages
 		self.get_doc_calls = []
 		self.permission_calls = []
 		self.permlevel_calls = []
@@ -180,8 +182,15 @@ def install_stub():
 	frappe.get_meta = get_meta
 
 	def has_permission(doctype, ptype="read", doc=None, **kwargs):
+		# As v16.61: no record named asks about the DocType; a name that does not exist is
+		# loaded anyway (get_lazy_doc), and its frappe.throw leaves a message behind.
 		STATE.permission_calls.append((doctype, doc))
+		if doc is None:
+			return doctype in STATE.readable_doctypes or any(d == doctype for d, _n in STATE.readable)
 		name = doc if isinstance(doc, str) else getattr(doc, "name", None)
+		if isinstance(doc, str) and (doctype, name) not in STATE.docs:
+			STATE.message_log.append(f"{doctype} {name} not found")
+			raise DoesNotExistError(f"{doctype} {name}")
 		return (doctype, name) in STATE.readable
 
 	frappe.has_permission = has_permission
@@ -716,6 +725,157 @@ class TestUpdate(unittest.TestCase):
 		self.assertEqual(table["added"], ["Task: TASK-9 · Subject: Commission"])
 		self.assertEqual(table["removed"], ["Task: TASK-8 · Subject: Book crew"])
 
+	def seed_task_3(self, note):
+		"""TASK-3 with one dependency row whose subject is fetched from the task it names."""
+		child = STATE.metas["Task Depends On"]
+		child._fields["subject"].fetch_from = "task.subject"
+		note_df = df("note", label="Note")
+		child.fields.append(note_df)
+		child._fields["note"] = note_df
+		STATE.docs[("Task", "TASK-3")] = FakeDoc(
+			"Task",
+			{
+				"name": "TASK-3",
+				"subject": "Fix pump",
+				"status": "Open",
+				"modified": CARD_CREATED.replace(hour=9),
+				"depends_on": [
+					{"name": "row-c", "idx": 1, "task": "TASK-9", "subject": "Order seal", "note": note},
+				],
+			},
+		)
+		STATE.readable.add(("Task", "TASK-3"))
+		return view.describe_pending_action(
+			card(
+				"update_document",
+				{
+					"doctype": "Task",
+					"name": "TASK-3",
+					"data": {"status": "Open", "depends_on": [{"task": "TASK-9"}]},
+				},
+			)
+		)
+
+	def test_a_replaced_row_that_leaves_a_column_out_clears_it(self):
+		# FAC replaces a table whose rows carry no name: set(field, []) then append, so the note
+		# the new row leaves out is gone after the save. That is a change, never "no field changing".
+		described = self.seed_task_3("critical path")
+		table = described["records"][0]["tables"][0]
+		self.assertEqual(table["mode"], "replace")
+		self.assertEqual(table["added"], [])
+		self.assertEqual(table["removed"], [])
+		self.assertEqual(
+			table["changed"],
+			[
+				{
+					"row": "Row 1",
+					"fields": [
+						{"label": "Note", "before": "critical path", "after": "(cleared)", "detail": None}
+					],
+				}
+			],
+		)
+		self.assertEqual(described["headline"], "Change Task TASK-3 “Fix pump”: Dependencies (1 changed)")
+		self.assertIn("~ Row 1: Note critical path → (cleared)", described["text"])
+		self.assertIn("(cleared)", described["text"])
+		self.assertIn("critical path", described["html"])
+
+	def test_a_replaced_row_equal_in_every_column_is_no_change(self):
+		# The fetched subject comes back by itself, and an empty note has nothing to lose.
+		described = self.seed_task_3(None)
+		table = described["records"][0]["tables"][0]
+		self.assertEqual((table["added"], table["removed"], table["changed"]), ([], [], []))
+		self.assertEqual(described["headline"], "Save Task TASK-3 “Fix pump” with no field changing")
+
+	def test_a_left_out_column_at_the_default_the_save_fills_in_is_kept(self):
+		child = STATE.metas["Task Depends On"]
+		for extra in (
+			df("lag_days", "Int", label="Lag Days"),
+			df("kind", "Select", label="Kind", options="Finish to Start\nStart to Start"),
+			df("planned", "Date", label="Planned"),
+		):
+			child.fields.append(extra)
+			child._fields[extra.fieldname] = extra
+		child._fields["lag_days"].default = "2"
+		child._fields["planned"].default = "Today"
+		row = STATE.docs[("Task", "TASK-1")].values["depends_on"][0]
+		row.update({"lag_days": 2, "kind": "Finish to Start", "planned": "2026-12-01"})
+		described = view.describe_pending_action(
+			card(
+				"update_document",
+				{
+					"doctype": "Task",
+					"name": "TASK-1",
+					"data": {
+						"depends_on": [
+							{"task": "TASK-7", "subject": "Order parts"},
+							{"task": "TASK-8", "subject": "Book crew"},
+						]
+					},
+				},
+			)
+		)
+		table = described["records"][0]["tables"][0]
+		# Lag Days and Kind come back as they are; a Today default depends on the day it runs.
+		self.assertEqual(
+			table["changed"],
+			[
+				{
+					"row": "Row 1",
+					"fields": [
+						{"label": "Planned", "before": "12-01-2026", "after": "(its default)", "detail": None}
+					],
+				}
+			],
+		)
+		self.assertEqual((table["added"], table["removed"]), ([], []))
+
+	def test_a_replaced_row_never_compares_or_shows_a_column_the_viewer_cannot_read(self):
+		child = STATE.metas["Task Depends On"]
+		rate = df("agreed_rate", "Currency", label="Agreed Rate", permlevel=1)
+		child.fields.append(rate)
+		child._fields["agreed_rate"] = rate
+		STATE.docs[("Task", "TASK-1")].values["depends_on"][0]["agreed_rate"] = 98765
+		described = view.describe_pending_action(
+			card(
+				"update_document",
+				{
+					"doctype": "Task",
+					"name": "TASK-1",
+					"data": {
+						"depends_on": [
+							{"task": "TASK-7", "subject": "Order parts"},
+							{"task": "TASK-8", "subject": "Book crew"},
+						]
+					},
+				},
+			)
+		)
+		table = described["records"][0]["tables"][0]
+		self.assertTrue(table["hidden_columns"])
+		self.assertEqual(table["changed"], [])
+		self.assertIn("(columns you cannot read are not compared)", described["text"])
+		self.assertIn("columns you cannot read are not compared", described["html"])
+		self.assertNotIn("98765", everything(described))
+		self.assertNotIn("98,765", everything(described))
+		# A row that gives the hidden column a value matches nothing, and its value is not shown.
+		described = view.describe_pending_action(
+			card(
+				"update_document",
+				{
+					"doctype": "Task",
+					"name": "TASK-1",
+					"data": {
+						"depends_on": [{"task": "TASK-7", "subject": "Order parts", "agreed_rate": 98765}]
+					},
+				},
+			)
+		)
+		table = described["records"][0]["tables"][0]
+		self.assertEqual(len(table["added"]), 1)
+		self.assertNotIn("98765", everything(described))
+		self.assertNotIn("98,765", everything(described))
+
 	def test_text_edits_are_shown_as_replacements(self):
 		described = view.describe_pending_action(
 			card(
@@ -780,8 +940,33 @@ class TestUpdate(unittest.TestCase):
 		)
 		self.assertEqual(missing["records"][0]["current"], unreadable["records"][0]["current"])
 		self.assertNotIn("Secret", everything(unreadable))
-		# has_permission was asked about TASK-404 before anything checked whether it exists.
-		self.assertIn(("Task", "TASK-404"), STATE.permission_calls)
+		# The DocType is asked about first, then whether the record exists, and only then the
+		# record itself: v16.61 loads a missing name inside has_permission, and the message its
+		# frappe.throw leaves would reach the viewer through _server_messages.
+		self.assertIn(("Task", None), STATE.permission_calls)
+		self.assertNotIn(("Task", "TASK-404"), STATE.permission_calls)
+		self.assertEqual(STATE.message_log, [])
+
+	def test_a_missing_link_value_leaves_no_message(self):
+		described = view.describe_pending_action(
+			card(
+				"update_document",
+				{"doctype": "Task", "name": "TASK-1", "data": {"project": "PRJ-404"}},
+			)
+		)
+		self.assertEqual(field(described, "Project")["after"], "PRJ-404")
+		self.assertNotIn(("Project", "PRJ-404"), STATE.permission_calls)
+		self.assertEqual(STATE.message_log, [])
+
+	def test_a_doctype_the_viewer_cannot_read_is_not_looked_up(self):
+		STATE.docs[("Customer", "CUST-1")] = FakeDoc("Customer", {"name": "CUST-1", "customer_name": "Acme"})
+		described = view.describe_pending_action(
+			card("update_document", {"doctype": "Customer", "name": "CUST-1", "data": {"customer_name": "B"}})
+		)
+		self.assertEqual(described["records"][0]["current"], "hidden")
+		self.assertNotIn("Acme", everything(described))
+		self.assertNotIn(("Customer", "CUST-1"), STATE.get_doc_calls)
+		self.assertEqual(STATE.message_log, [])
 
 	def test_a_table_above_the_viewers_level_is_not_shown_as_empty(self):
 		STATE.metas["Task"]._fields["depends_on"].permlevel = 1
@@ -1342,7 +1527,7 @@ class TestModelText(unittest.TestCase):
 		second = view.describe_pending_action(action, include_model_text=False)["text"]
 		self.assertEqual(first, second)
 		self.assertLess(first.index("Status"), first.index("Priority"))
-		self.assertNotRegex(first, r"ago|in about|minutes")
+		self.assertNotRegex(first, r"\bago\b|\bin about\b|minutes")
 
 
 class TestKnowledgeBaseTools(unittest.TestCase):

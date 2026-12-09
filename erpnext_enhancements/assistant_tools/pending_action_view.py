@@ -498,8 +498,12 @@ class _View:
 
 		``state`` is ``shown``, ``hidden``, ``not_loaded`` (past ``MAX_LOADS``) or ``error``.
 		``hidden`` covers a record the user may not read, a denylisted doctype and a record that
-		does not exist, alike: permission is asked before existence, and the answer is the same,
-		so a card never tells its viewer whether a record they may not read exists.
+		does not exist, alike, so a card never tells its viewer whether a record they may not read
+		exists. The order is load-bearing: the DocType's read permission first (no record named),
+		then existence, then the record's own permission. Frappe 16.61's ``has_permission`` with a
+		missing ``doc`` name calls ``frappe.throw`` ("Project PRJ-NOPE not found"), which puts the
+		message in ``message_log``, and so in ``get_card_view``'s ``_server_messages``, while an
+		unreadable record that exists leaves no message: asked first, it was the oracle.
 		"""
 		meta = self.meta(doctype)
 		if not doctype or not name or meta is None:
@@ -513,9 +517,11 @@ class _View:
 		try:
 			if getattr(meta, "issingle", 0):
 				name = doctype
-			if not frappe.has_permission(doctype, "read", doc=name):
+			if not frappe.has_permission(doctype, "read"):
 				return None, "hidden"
 			if not getattr(meta, "issingle", 0) and not frappe.db.exists(doctype, name):
+				return None, "hidden"
+			if not frappe.has_permission(doctype, "read", doc=name):
 				return None, "hidden"
 			doc = frappe.get_doc(doctype, name)
 			return _readable_copy(doc), "shown"
@@ -552,6 +558,12 @@ class _View:
 		if df is None or getattr(df, "fieldtype", None) == "Password" or self.level_hidden(df, link_doctype):
 			return None
 		try:
+			# The order load() uses, for the reason it gives: existence before the record's own
+			# permission, so a missing value leaves no "not found" message behind.
+			if not frappe.has_permission(link_doctype, "read"):
+				return None
+			if not frappe.db.exists(link_doctype, value):
+				return None
 			if not frappe.has_permission(link_doctype, "read", doc=value):
 				return None
 			title = frappe.db.get_value(link_doctype, value, title_field)
@@ -913,17 +925,92 @@ def _list_view_keys(child_meta):
 	return keys[: MAX_ROW_FIELDS * 2] or None
 
 
-def _same_row(new_row, current_row):
-	"""Whether every value the new row gives equals the current row's (replace mode)."""
+def _row_against(view, child_meta, new_row, current_row, parent_doctype):
+	"""How a replace-mode row stands to a current one: None when a value it gives differs, else the
+	current columns it would clear (``[]`` for the same row).
+
+	FAC replaces a table whose rows carry no ``name`` with ``doc.set(field, [])`` and ``append``, so
+	every column a new row leaves out goes back to its default. Comparing only the columns it gives
+	called a row that wipes a note, a rate or a warehouse unchanged, and an update that did only
+	that "no field changing". A column that comes back by itself is not cleared: one already at the
+	default the save fills in (``_left_out_default``), and one ``fetch_from`` fills again. A column above the viewer's level is
+	never compared, either way: a row that gives one does not match, and one it would clear is left
+	to the table's "not compared" note, so nothing here can tell the viewer what it holds.
+	"""
 	current_row = _row_dict(current_row)
-	keys = [k for k in new_row if k not in ROW_META_KEYS and not str(k).startswith("_")]
-	if not keys:
-		return False
-	return all(
-		str(new_row.get(k) if new_row.get(k) is not None else "")
-		== str(current_row.get(k) if current_row.get(k) is not None else "")
-		for k in keys
-	)
+	given = [k for k in new_row if k not in ROW_META_KEYS and not str(k).startswith("_")]
+	if not given:
+		return None
+	for key in given:
+		df = _field_df(child_meta, key)
+		if view.level_hidden(df, parent_doctype):
+			return None
+		if _raw_differs(df, current_row.get(key), new_row.get(key)):
+			return None
+	cleared = []
+	for key, value in current_row.items():
+		if key in new_row or key in ROW_META_KEYS or str(key).startswith("_"):
+			continue
+		df = _field_df(child_meta, key)
+		if df is not None and getattr(df, "fetch_from", None):
+			continue
+		if view.level_hidden(df, parent_doctype):
+			continue
+		if _raw_differs(df, value, _left_out_default(df)[0]):
+			cleared.append(key)
+	return cleared
+
+
+def _left_out_default(df):
+	"""``(value, certain)``: what a column a replaced row leaves out holds once saved.
+
+	Frappe 16.61 fills it on save (``Document._set_defaults``: ``update_if_missing`` from
+	``frappe.new_doc`` of the child DocType), from ``create_new.get_static_default_value``: the
+	field's own plain default, or a Select's first option. That is certain only for a plain default
+	on a field that is not a Link: a Link's default can give way to the confirming user's own, and a
+	``__user``, ``Today`` or ``:``-default depends on who confirms and when. Those count as empty,
+	so a current value in one always reads as changing, and its new value as "(its default)".
+	"""
+	if df is None or getattr(df, "fieldtype", None) == "Link":
+		return None, not getattr(df, "default", None)
+	default = getattr(df, "default", None)
+	if default:
+		default = str(default)
+		if default in ("__user", "Today") or default.startswith(":"):
+			return None, False
+		return default, True
+	options = getattr(df, "options", None)
+	if getattr(df, "fieldtype", None) == "Select" and options and options not in ("[Select]", "Loading..."):
+		return str(options).split("\n", 1)[0], True
+	return None, True
+
+
+def _cleared_columns(view, child_meta, current_row, keys, parent_doctype):
+	"""The columns a replaced row loses, as before → after: the value it gets back, "(cleared)", or
+	"(its default)" when that depends on who confirms (``_left_out_default``)."""
+	current_row = _row_dict(current_row)
+	out = []
+	for key in keys:
+		df = _field_df(child_meta, key)
+		sensitive = view.is_sensitive(key) or getattr(df, "fieldtype", None) == "Password"
+		default, certain = _left_out_default(df)
+		if not certain:
+			after = _("(its default)")
+		elif default not in (None, ""):
+			after = _hidden() if sensitive else _format_value(df, default, view, current_row)
+		else:
+			after = _("(cleared)")
+		out.append(
+			{
+				"label": _label(child_meta, df, key),
+				"before": _hidden()
+				if sensitive
+				else _format_value(df, current_row.get(key), view, current_row),
+				"after": after,
+				"detail": None,
+			}
+		)
+	return out
 
 
 def _table_rows(view, df, rows, current, action, parent_doctype):
@@ -945,6 +1032,7 @@ def _table_rows(view, df, rows, current, action, parent_doctype):
 		"removed": [],
 		"changed": [],
 		"replaced_unknown": False,
+		"hidden_columns": False,
 		"more": 0,
 	}
 	list_keys = _list_view_keys(child_meta)
@@ -1004,15 +1092,41 @@ def _table_rows(view, df, rows, current, action, parent_doctype):
 			table["added"] = [_row_text(view, child_meta, r, parent_doctype) for r in rows]
 		else:
 			unmatched = list(current_rows)
-			added = []
-			for row in rows:
-				match = next((c for c in unmatched if _same_row(row, c)), None)
+			partial = []
+			for row in rows:  # first, rows identical to a current one: nothing comes or goes
+				match = next(
+					(c for c in unmatched if _row_against(view, child_meta, row, c, parent_doctype) == []),
+					None,
+				)
 				if match is not None:
 					unmatched.remove(match)
 				else:
+					partial.append(row)
+			added = []
+			for row in partial:  # then rows that keep a current one's values but clear others
+				match, cleared = None, None
+				for candidate in unmatched:
+					cleared = _row_against(view, child_meta, row, candidate, parent_doctype)
+					if cleared is not None:
+						match = candidate
+						break
+				if match is None:
 					added.append(_row_text(view, child_meta, row, parent_doctype))
+					continue
+				unmatched.remove(match)
+				table["changed"].append(
+					{
+						"row": _("Row {0}").format(_row_dict(match).get("idx") or "?"),
+						"fields": _cleared_columns(view, child_meta, match, cleared, parent_doctype),
+					}
+				)
 			table["added"] = added
 			table["removed"] = [_row_text(view, child_meta, c, parent_doctype, list_keys) for c in unmatched]
+			# The viewer's copy has no value for a column above their level, so a replace that clears
+			# one cannot be seen here: say so rather than imply it was compared.
+			table["hidden_columns"] = bool(child_meta) and any(
+				view.level_hidden(f, parent_doctype) for f in getattr(child_meta, "fields", None) or []
+			)
 	for kind in ("added", "removed", "changed"):
 		if len(table[kind]) > MAX_TABLE_ROWS:
 			table["more"] += len(table[kind]) - MAX_TABLE_ROWS
@@ -1692,6 +1806,8 @@ def _table_lines(table):
 		lines.append("  " + _("and {0} more rows").format(table["more"]))
 	if table["mode"] == "replace" and table["replaced_unknown"]:
 		lines.append("  " + _("(the rows it replaces are not shown)"))
+	if table.get("hidden_columns"):
+		lines.append("  " + _("(columns you cannot read are not compared)"))
 	return lines
 
 
@@ -1763,6 +1879,8 @@ def _html_table(table):
 		parts.append(f'<li class="text-muted">{esc(_("and {0} more rows").format(table["more"]))}</li>')
 	if table["mode"] == "replace" and table["replaced_unknown"]:
 		parts.append(f'<li class="text-muted">{esc(_("(the rows it replaces are not shown)"))}</li>')
+	if table.get("hidden_columns"):
+		parts.append(f'<li class="text-muted">{esc(_("(columns you cannot read are not compared)"))}</li>')
 	parts.append("</ul></div>")
 	return "".join(parts)
 
