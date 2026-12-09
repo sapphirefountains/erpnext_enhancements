@@ -1657,6 +1657,12 @@ READS = {
 #: replacing is its own repeat, so it needs no client_ref. It needs what a count needs, first.
 UNLOGGED = {"change_whose": ["item_code", "voucher_no", "jobs"]}
 
+#: An Item made on no bin (v1.894.0, the Bin Manager's New item with no bin chosen): no log row, because
+#: a Stock Scan Log needs a warehouse, so no client_ref either; a resend finds the Item its first request
+#: made. The page's gate and Item create come first, before anything is read about the item
+#: (tests/test_bin_manager.py has its behaviour).
+ITEM_ONLY = {"create_item": ["item_code", "item_name", "item_group", "stock_uom"]}
+
 #: The one write allowed before the log row: create_and_assign's quick Item, because the log's
 #: item_code is a Link and the Item has to exist first (the store run does the same). A retry
 #: still finds the first save through _already_saved, and a refusal rolls the Item back.
@@ -1681,7 +1687,21 @@ class TestTheSource(unittest.TestCase):
 			for name, fn in _functions(MODULE).items()
 			if any("whitelist" in ast.unparse(d) for d in fn.decorator_list)
 		}
-		self.assertEqual(set(found), set(ENDPOINTS) | set(READS) | set(UNLOGGED))
+		self.assertEqual(set(found), set(ENDPOINTS) | set(READS) | set(UNLOGGED) | set(ITEM_ONLY))
+		for name in ITEM_ONLY:
+			fn = found.pop(name)
+			with self.subTest(item_only=name):
+				self.assertEqual(
+					[ast.unparse(d) for d in fn.decorator_list], ["frappe.whitelist(methods=['POST'])"]
+				)
+				self.assertEqual([a.arg for a in fn.args.args], ITEM_ONLY[name])
+				body = [
+					s for s in fn.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))
+				]
+				self.assertEqual(
+					[ast.unparse(s) for s in body[:3]],
+					["scan._check_access()", "require_manage()", "_require_item_create()"],
+				)
 		for name in UNLOGGED:
 			fn = found.pop(name)
 			with self.subTest(unlogged=name):

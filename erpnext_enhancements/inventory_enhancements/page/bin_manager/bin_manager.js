@@ -7,7 +7,15 @@
 //
 //   bin_assignments.set_count / move_to / send_to_boneyard / unassign / assign   (PR 1, v1.689.0)
 //   bin_assignments.create_and_assign, bin_assignments.manager_boot             (this page)
+//   bin_assignments.create_item                     (v1.894.0, New item with no bin chosen)
 //   api.stock_scan.get_location / get_recent / search_items / check_new_item / undo
+//
+// NEW ITEM (v1.894.0, the operations manager, 2026-12-09: "We need an add item to the database button in the
+// BIN Manager"; Option A) is on every screen, beside the tabs, and on a bin beside Add existing item. The bin
+// is optional: opened at a bin it starts on that bin, anywhere else on none. With a bin the save is
+// create_and_assign as before; with none, create_item makes the Item alone. A create onto another bin opens
+// that bin (one history entry), and on the bin the new item's count opens straight away, as a second dialog
+// the person may close.
 //
 // The decisions (routes, which buttons show, the make-home box, each request) are pure:
 // public/js/bin_manager/logic.js, and the screen state and server calls are the controller,
@@ -92,7 +100,13 @@ const BM_SEARCH_DELAY_MS = 250;
 // (bin_manager.bundle.js VERSION), so a tab holding an older copy across the deploy counts as it always did
 // and the server's default names the jobs. scripts/test_bin_manager.mjs holds the two numbers equal.
 // 5 since v1.856.0: the shelf is a set of locations (the bays), and the count's split is drawn at every one.
+// The bundle has moved past it since; scripts/test_bin_manager.mjs holds it at or below the bundle's VERSION.
 const BM_SPLIT_LEVEL = 5;
+// New item from every screen, the bin optional (v1.894.0): the dialog saves through the controller's
+// create_item, which a copy of the bundle below this level does not have. Such a copy (a tab open across the
+// deploy) keeps the bin's own New item as it was, and every other screen says to reload instead of drawing a
+// button that would throw. scripts/test_bin_manager.mjs holds this equal to the bundle's VERSION.
+const BM_CREATE_LEVEL = 6;
 
 class BinManagerPage {
 	constructor(page, wrapper) {
@@ -559,6 +573,7 @@ class BinManagerPage {
 		// and is left alone while it is being typed in.
 		const box = this.$root.find(".bm-filter")[0];
 		if (box && document.activeElement !== box && box.value !== (this.ctl.state.filter || "")) box.value = this.ctl.state.filter || "";
+		this.draw_new_button();
 		this.draw_filters();
 		this.draw_bins();
 	}
@@ -659,6 +674,9 @@ class BinManagerPage {
 		this.draw_items(loc);
 		this.sync_reorder(loc);
 		this.draw_recent();
+		// After a New item onto this bin: its count, once this bin's fresh list holds it (v1.894.0).
+		const fresh = this.create_ready() ? this.ctl.take_count_next() : null;
+		if (fresh) setTimeout(() => this.count_dialog(fresh, true), 0);
 	}
 
 	// Where the bin's back button goes: the screen that opened it.
@@ -806,7 +824,40 @@ class BinManagerPage {
 		const map = this.map_offered(true)
 			? `<button type="button" class="bm-tab" role="tab" aria-selected="false" data-act="open-map">${this.esc(__("Map"))}</button>`
 			: "";
-		return `<div class="bm-tabs" role="tablist" aria-label="${this.esc(__("Bin Manager views"))}">${tabs}${map}</div>`;
+		// New item sits beside the tabs, outside the tablist (v1.894.0): drawn by draw_new_button on every render,
+		// since who may create is the boot's to say and the boot may come after the screen.
+		return `<div class="bm-tabbar">
+			<div class="bm-tabs" role="tablist" aria-label="${this.esc(__("Bin Manager views"))}">${tabs}${map}</div>
+			<div class="bm-new-slot"></div>
+		</div>`;
+	}
+
+	// New item beside the tabs (v1.894.0), for the people a bin offers it to: the bin-assignment gate and Item
+	// create (logic.can_create, from the boot). From a copy of the bundle below BM_CREATE_LEVEL, a note to
+	// reload instead.
+	draw_new_button() {
+		const slot = this.$root.find(".bm-new-slot");
+		const perms = this.perms();
+		if (!this.ctl.state.boot || !perms.can_manage || !perms.can_create_items) {
+			slot.html("");
+			return;
+		}
+		slot.html(
+			this.create_ready()
+				? `<button type="button" class="btn btn-sm btn-primary bm-new-item" data-act="create">${this.esc(__("New item"))}</button>`
+				: `<span class="bm-muted">${this.esc(__("Reload this page to add new items from here."))}</span>`
+		);
+	}
+
+	// Whether the bundle this tab holds can make New item from any screen (BM_CREATE_LEVEL).
+	create_ready() {
+		return (
+			!!this.bm &&
+			!!this.ctl &&
+			Number(this.bm.version) >= BM_CREATE_LEVEL &&
+			typeof this.bm.create_bins === "function" &&
+			typeof this.ctl.create_item === "function"
+		);
 	}
 
 	// How many problems the last read found, once the Problems view has been opened this visit.
@@ -936,7 +987,7 @@ class BinManagerPage {
 											<span class="bm-muted">${this.esc(r.item_code)}</span></button></li>`
 									)
 									.join("")}</ul>`
-							: `<p class="bm-muted">${this.esc(__("No item matches."))}</p>`
+							: `<p class="bm-muted">${this.esc(__("No item matches."))}${this.no_match_create()}</p>`
 					);
 				},
 				(err) => {
@@ -952,6 +1003,11 @@ class BinManagerPage {
 			const code = e.currentTarget.getAttribute("data-bm-item");
 			d.hide();
 			this.ctl.set_filters({ item: code });
+		});
+		results.on("click", "[data-bm-new]", () => {
+			const query = (d.get_value("query") || "").trim();
+			d.hide();
+			this.create_dialog(this.bm.create_prefill(query));
 		});
 		d.show();
 		return d;
@@ -976,6 +1032,7 @@ class BinManagerPage {
 				</div>`);
 			this.$root.find(".bm-project-search").val(this.ctl.state.project_filter || "");
 		}
+		this.draw_new_button();
 		this.draw_projects();
 	}
 
@@ -1160,6 +1217,7 @@ class BinManagerPage {
 			this.drawn = "sites";
 			this.$root.html(`<div class="bm-view">${this.tabs_html()}<div class="bm-list"></div></div>`);
 		}
+		this.draw_new_button();
 		const list = this.$root.find(".bm-list")[0];
 		const st = this.ctl.state;
 		if (!st.boot) {
@@ -1218,6 +1276,7 @@ class BinManagerPage {
 			this.drawn = "problems";
 			this.$root.html(`<div class="bm-view">${this.tabs_html()}<div class="bm-list"></div></div>`);
 		}
+		this.draw_new_button();
 		const list = this.$root.find(".bm-list")[0];
 		const held = this.ctl.state.problems;
 		if (!held || !held.data) {
@@ -1392,7 +1451,9 @@ class BinManagerPage {
 		field.$wrapper.html(text ? `<div class="bm-dialog-msg" role="alert">${this.esc(text)}</div>` : "");
 	}
 
-	count_dialog(row) {
+	// `fresh`: opened straight after New item put the item on this bin (v1.894.0), so it says why it opened and
+	// that closing it is fine.
+	count_dialog(row, fresh) {
 		// At the Project Shelf the count says whose the change was (v1.843.0): a split under the quantity, read
 		// from the server each time the quantity settles, which the person may change.
 		const at_shelf = this.split_ready() && this.bm.count_names_jobs(this.perms(), this.here());
@@ -1424,7 +1485,18 @@ class BinManagerPage {
 						});
 				  }
 				: undefined,
-			fields: [
+			fields: (fresh
+				? [
+						{
+							fieldtype: "HTML",
+							fieldname: "bm_fresh",
+							options: `<p class="bm-note">${this.esc(
+								__("{0} is new on this bin. Count how many are here now and save, or close this to count it later.", [row.item_name])
+							)}</p>`,
+						},
+				  ]
+				: []
+			).concat([
 				{
 					fieldtype: "Float",
 					fieldname: "qty",
@@ -1436,7 +1508,7 @@ class BinManagerPage {
 						[this.safe(this.bm.amount(row.on_hand, row.stock_uom))]
 					),
 				},
-			].concat(at_shelf ? [{ fieldtype: "HTML", fieldname: "bm_split" }] : []),
+			]).concat(at_shelf ? [{ fieldtype: "HTML", fieldname: "bm_split" }] : []),
 		});
 	}
 
@@ -1949,7 +2021,7 @@ class BinManagerPage {
 							if (mine !== seq) return;
 							rows = rows || [];
 							if (!rows.length) {
-								results.html(`<p class="bm-muted">${this.esc(__("No item matches. Use New item to create it."))}</p>`);
+								results.html(`<p class="bm-muted">${this.esc(__("No item matches."))}${this.no_match_create()}</p>`);
 								return;
 							}
 							results.html(
@@ -1977,34 +2049,142 @@ class BinManagerPage {
 				results.on("click", "[data-bm-item]", (e) => {
 					dialog.set_value("item_code", e.currentTarget.getAttribute("data-bm-item"));
 				});
+				results.on("click", "[data-bm-new]", () => {
+					const query = (dialog.get_value("query") || "").trim();
+					dialog.hide();
+					this.create_dialog(this.bm.create_prefill(query));
+				});
 			},
 		});
 		return d;
 	}
 
-	create_dialog() {
+	// What a search that found nothing offers (v1.894.0): New item, with what was typed in its boxes, to the people
+	// who may create one. From an older copy of the bundle, the words it always had.
+	no_match_create() {
+		const perms = this.perms();
+		if (!perms.can_manage || !perms.can_create_items) return "";
+		// An older copy offers New item only on a bin, so only there does it point to the button.
+		if (!this.create_ready()) return this.here() ? ` ${this.esc(__("Use New item to create it."))}` : "";
+		return ` <button type="button" class="btn btn-xs btn-default" data-bm-new="1">${this.esc(__("Create it as a new item"))}</button>`;
+	}
+
+	// New item (v1.894.0, Option A): from every screen, the bin optional. Opened at a bin an item may be put on, it
+	// starts on that bin; anywhere else on none, and a bin is found by typing part of its name (never the boneyard,
+	// the Project Shelf or a job site: logic.create_bins). The checks are the server's either way: check_new_item
+	// while typing, then the save's own, the naming guard included. `prefill` is what a search that found nothing
+	// carries in (logic.create_prefill).
+	//
+	// A try whose reply never came (logic.keep_ref) may have saved, so the bin is fixed from then on: changing it
+	// would send the next try down the other path, and a create made with a bin would come back as one with none.
+	//
+	// From a copy of the bundle below BM_CREATE_LEVEL it is the bin's own dialog it always was: this bin, no choice,
+	// saved through submit("create").
+	create_dialog(prefill) {
 		const boot = this.ctl.state.boot || {};
+		const ready = this.create_ready();
+		const here = this.here();
+		const start = ready ? this.bm.create_start(this.perms(), this.ctl.state.target) : here;
+		if (!ready && !start) return;
+		const named = (warehouse) => (warehouse ? this.ctl.bin(warehouse) || { warehouse, warehouse_name: warehouse } : null);
+		let bin = named(start);
+		let locked = false;
+		let last = null; // the preview's latest answer, drawn again when the bin changes
 		let timer = null;
 		let seq = 0;
+		const p = prefill || {};
 		const uoms = boot.uoms || [];
-		this.save_dialog({
+		const label = () => (bin ? __("Create and add") : __("Create item"));
+		// "Add this one instead" adds to the bin on screen, so it is offered only when that is the bin chosen.
+		const instead_ok = () => !!bin && bin.warehouse === here;
+		const draw_bin = (d) => {
+			const wrap = d.fields_dict.bin_list.$wrapper;
+			const change = locked
+				? ""
+				: ` <button type="button" class="btn btn-xs btn-default" data-bm-change="1">${this.esc(__("Change"))}</button>`;
+			const query = String(d.get_value("bin_search") || "").trim();
+			if (bin) {
+				wrap.html(`<div class="bm-chosen">${this.esc(__("Goes on"))} <b>${this.esc(bin.warehouse_name)}</b>${change}</div>`);
+			} else if (locked) {
+				wrap.html(`<p class="bm-muted">${this.esc(__("On no bin, as the first try was sent."))}</p>`);
+			} else if (!query) {
+				wrap.html(
+					`<p class="bm-muted">${this.esc(
+						__("On no bin: the item is created on its own, and you add it to its bin later. To put it on one now, type part of the bin's name.")
+					)}</p>`
+				);
+			} else {
+				const list = this.bm.create_bins(this.boot_bins(), this.perms(), query);
+				wrap.html(
+					list.length
+						? `<ul class="bm-pick-list">${list
+								.map(
+									(b) =>
+										`<li><button type="button" class="bm-pick" data-bm-bin="${this.esc(b.warehouse)}">${this.esc(b.warehouse_name)}
+										<span class="bm-muted">${this.esc(b.trail || "")}</span></button></li>`
+								)
+								.join("")}</ul>`
+						: `<p class="bm-muted">${this.esc(__("No bin matches. A new item can go on a bin, never the boneyard, the Project Shelf or a job site."))}</p>`
+				);
+			}
+			d.get_primary_btn().text(label());
+			if (last) this.draw_preview(d, last, instead_ok());
+		};
+		// `dialog` is read only by the save's catch, after a click, by which time it is set.
+		const dialog = this.save_dialog({
 			kind: "create",
 			row: null,
-			title: __("New item on this bin"),
-			primary_label: __("Create and add"),
+			title: ready ? __("New item") : __("New item on this bin"),
+			primary_label: label(),
 			fields: [
-				{ fieldtype: "Data", fieldname: "item_code", label: __("Part or model number"), reqd: 1, description: __("Exactly as printed on the part or its box.") },
-				{ fieldtype: "Data", fieldname: "item_name", label: __("Name"), reqd: 1, description: __("What it is, for example FITTING, ELBOW, PVC, 2 IN.") },
+				{
+					fieldtype: "Data",
+					fieldname: "item_code",
+					label: __("Part or model number"),
+					reqd: 1,
+					default: p.item_code,
+					description: __("Exactly as printed on the part or its box."),
+				},
+				{
+					fieldtype: "Data",
+					fieldname: "item_name",
+					label: __("Name"),
+					reqd: 1,
+					default: p.item_name,
+					description: __("What it is, for example FITTING, ELBOW, PVC, 2 IN."),
+				},
 				{ fieldtype: "Select", fieldname: "item_group", label: __("Group"), options: [""].concat(boot.item_groups || []), reqd: 1 },
 				{ fieldtype: "Select", fieldname: "stock_uom", label: __("Unit"), options: uoms, default: uoms[0], reqd: 1 },
 				{ fieldtype: "HTML", fieldname: "preview" },
-			],
-			values: (d) => ({
-				item_code: d.get_value("item_code"),
-				item_name: d.get_value("item_name"),
-				item_group: d.get_value("item_group"),
-				stock_uom: d.get_value("stock_uom"),
-			}),
+			].concat(
+				ready
+					? [
+							{ fieldtype: "Data", fieldname: "bin_search", label: __("Put it on a bin (optional)"), placeholder: __("Type part of a bin's name") },
+							{ fieldtype: "HTML", fieldname: "bin_list" },
+					  ]
+					: []
+			),
+			values: (d) =>
+				Object.assign(
+					{
+						item_code: d.get_value("item_code"),
+						item_name: d.get_value("item_name"),
+						item_group: d.get_value("item_group"),
+						stock_uom: d.get_value("stock_uom"),
+					},
+					ready ? { warehouse: bin ? bin.warehouse : "" } : {}
+				),
+			// A reply that never came may have saved: from then on the bin stays as it was sent.
+			submit: ready
+				? (given, ref) =>
+						this.ctl.create_item(given, ref).catch((err) => {
+							if (err && err.keep_ref && err.error && !locked) {
+								locked = true;
+								draw_bin(dialog);
+							}
+							return Promise.reject(err);
+						})
+				: undefined,
 			on_build: (d) => {
 				const preview = d.fields_dict.preview.$wrapper;
 				const check = () => {
@@ -2015,6 +2195,7 @@ class BinManagerPage {
 						stock_uom: d.get_value("stock_uom"),
 					};
 					if (!values.item_code && !values.item_name) {
+						last = null;
 						preview.empty();
 						d.get_primary_btn().prop("disabled", false);
 						return;
@@ -2023,11 +2204,15 @@ class BinManagerPage {
 					this.ctl.check_new_item(values).then(
 						(out) => {
 							if (mine !== seq) return;
-							this.draw_preview(d, out || {});
+							last = out || {};
+							this.draw_preview(d, last, instead_ok());
 						},
 						() => {
 							// The preview is advice: the naming guard still judges the Item when it is created.
-							if (mine === seq) preview.empty();
+							if (mine === seq) {
+								last = null;
+								preview.empty();
+							}
 						}
 					);
 				};
@@ -2046,16 +2231,37 @@ class BinManagerPage {
 					});
 				});
 				preview.on("click", "[data-bm-group]", (e) => d.set_value("item_group", e.currentTarget.getAttribute("data-bm-group")));
+				if (ready) {
+					d.fields_dict.bin_search.$input.on("input", () => draw_bin(d));
+					const list = d.fields_dict.bin_list.$wrapper;
+					list.on("click", "[data-bm-bin]", (e) => {
+						if (locked) return;
+						// The full list, never the capped one on screen.
+						bin = named(e.currentTarget.getAttribute("data-bm-bin"));
+						draw_bin(d);
+					});
+					list.on("click", "[data-bm-change]", () => {
+						if (locked) return;
+						bin = null;
+						draw_bin(d);
+						d.fields_dict.bin_search.$input.trigger("focus");
+					});
+					draw_bin(d);
+				}
+				// Carried in from a search that found nothing: its preview at once.
+				if (p.item_code || p.item_name) check();
 			},
 		});
+		return dialog;
 	}
 
 	// api.stock_scan.check_new_item's answer: already here, what the naming guard will refuse, what
-	// is like it, and advice. An existing or usable similar item can be added instead.
-	draw_preview(d, out) {
+	// is like it, and advice. An existing or usable similar item can be added instead, to the bin on
+	// screen, when that is where the new item was going (`instead_ok`; v1.894.0).
+	draw_preview(d, out, instead_ok) {
 		const parts = [];
 		const instead = (row) =>
-			row.usable && row.stocked
+			instead_ok !== false && row.usable && row.stocked
 				? ` <button type="button" class="btn btn-xs btn-default" data-bm-instead="${this.esc(row.item_code)}">${this.esc(__("Add this one instead"))}</button>`
 				: row.refusal
 				? ` <span class="bm-muted">${this.esc(row.refusal)}</span>`

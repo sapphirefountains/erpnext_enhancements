@@ -17,7 +17,8 @@
  *   requests        each action's endpoint and arguments, every write with its client_ref
  *
  * The endpoints are the ones /stock-scan already calls, plus bin_assignments.create_and_assign
- * and bin_assignments.manager_boot, which this page added.
+ * and bin_assignments.manager_boot, which this page added, and (v1.894.0) bin_assignments.create_item,
+ * New item with no bin chosen.
  */
 
 // The unit-cost question (TASK-2026-02914): the same pure pieces /stock-scan asks it with, so the two
@@ -70,6 +71,9 @@ export const ENDPOINTS = {
 	keep: BA + "assign",
 	add: BA + "assign",
 	create: BA + "create_and_assign",
+	// New item with no bin chosen (v1.894.0): the Item alone. No log row (a Stock Scan Log needs a
+	// warehouse), so no client_ref: a resend finds the Item its first request made.
+	create_item: BA + "create_item",
 	whose: BA + "change_whose",
 	undo: SCAN + "undo",
 };
@@ -266,7 +270,7 @@ export function check_values(kind, row, values, current) {
 		return null;
 	}
 	if (kind === "add" && !(v.item_code || (row && row.item_code))) return "Pick an item.";
-	if (kind === "create") {
+	if (kind === "create" || kind === "create_item") {
 		for (const [field, words] of [
 			["item_code", "Enter the part or model number."],
 			["item_name", "Enter a name for the item."],
@@ -317,6 +321,17 @@ export function request(kind, warehouse, row, values, ref) {
 		const args = { item_code, from_warehouse: warehouse, qty: number(v.qty), client_ref: ref };
 		if (project) args.project = project;
 		return { method, args };
+	}
+	if (kind === "create_item") {
+		return {
+			method,
+			args: {
+				item_code: String(v.item_code || "").trim(),
+				item_name: String(v.item_name || "").trim(),
+				item_group: v.item_group || "",
+				stock_uom: v.stock_uom || "",
+			},
+		};
 	}
 	if (kind === "create") {
 		return {
@@ -559,6 +574,47 @@ export function bin_actions(perms, warehouse) {
 	const p = perms || {};
 	if (!p.can_manage || !assignable(p, warehouse)) return [];
 	return p.can_create_items ? ["add", "create"] : ["add"];
+}
+
+// ------------------------------------------------------------------ New item, from any screen (v1.894.0)
+
+// The operations manager's ask (2026-12-09, "an add item to the database button in the BIN Manager"), Option A:
+// New item on every screen, the bin optional. Most new items are made before anyone knows their bin, and
+// until now New item lived only inside a bin, and needed that bin.
+
+// Whether New item is offered: the bin-assignment gate and Item create, exactly as at a bin (bin_actions).
+export function can_create(perms) {
+	const p = perms || {};
+	return !!(p.can_manage && p.can_create_items);
+}
+
+// The bin New item starts on: the bin on screen when an item may be put on it, else none ("").
+export function create_start(perms, target) {
+	const t = target || {};
+	return t.screen === "bin" && assignable(perms, t.warehouse) ? t.warehouse : "";
+}
+
+// The bins New item may put the item on, for what is typed: never the boneyard, the Project Shelf or a job
+// site (assignable), the first `limit` (30). Nothing is listed until something is typed: no bin is a choice.
+export function create_bins(bins, perms, query, limit) {
+	if (!String(query || "").trim()) return [];
+	return filter_bins(bins, query)
+		.filter((b) => b && b.warehouse && !b.is_boneyard && assignable(perms, b.warehouse))
+		.slice(0, limit || 30);
+}
+
+// The save New item makes: the bin's own (create_and_assign, with its client_ref) when a bin was chosen, else
+// the Item alone (create_item).
+export function create_request(warehouse, values, ref) {
+	return warehouse ? request("create", warehouse, null, values, ref) : request("create_item", null, null, values, ref);
+}
+
+// What a search that found nothing puts in New item's boxes: a single word reads as a part or model number,
+// anything with a space as the item's name. Either can be changed in the dialog.
+export function create_prefill(query) {
+	const text = String(query || "").trim();
+	if (!text) return {};
+	return /\s/.test(text) ? { item_name: text } : { item_code: text };
 }
 
 // Unassign is refused while stock is here (stock_scan_rules.unassign_refusal), so with stock it

@@ -31,7 +31,10 @@ import { Controller } from "./bin_manager/controller.js";
 // .shelves are lists, a move between two bays asks for no job, and a By project shelf row is sent from its
 // own bay. The page's BM_SPLIT_LEVEL is 5 too: a tab holding a level-4 copy across the deploy counts
 // without the split, and the server's default names the jobs.
-const VERSION = 5;
+// 6 since v1.894.0: New item from every screen, the bin optional (Controller.create_item, take_count_next;
+// logic.create_bins, create_start, create_request, create_prefill, can_create). The page's BM_CREATE_LEVEL is 6:
+// a tab holding a level-5 copy across the deploy keeps the bin's own New item and says to reload elsewhere.
+const VERSION = 6;
 
 try {
 	if (typeof window !== "undefined" && !(window.sf_bin_manager && window.sf_bin_manager.version >= VERSION)) {

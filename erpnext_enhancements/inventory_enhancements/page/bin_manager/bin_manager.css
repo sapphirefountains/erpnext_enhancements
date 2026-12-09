@@ -322,6 +322,30 @@
 	border-bottom: 1px solid var(--sf-border-hairline, var(--border-color));
 }
 
+/* v1.894.0: New item beside the tabs, outside the tablist. The tabs keep their own rule; the button sits at the
+   end of the row, and on its own line under the tabs where the row is too narrow. */
+.bm-tabbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--sf-space-10, 8px);
+	margin-bottom: var(--sf-space-20, 16px);
+}
+
+.bm-tabbar .bm-tabs {
+	flex: 1 1 auto;
+	margin-bottom: 0;
+}
+
+.bm-new-slot {
+	margin-left: auto;
+	padding-bottom: var(--sf-space-05, 4px);
+}
+
+.bm-new-slot:empty {
+	display: none;
+}
+
 .bm-tab {
 	min-height: var(--sf-touch-min, 44px);
 	padding: var(--sf-space-10, 8px) var(--sf-space-15, 12px);

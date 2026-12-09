@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.894.0] - 2026-12-09
+
+### Added
+
+- **Bin Manager: New item on every screen, and the bin is optional.** The operations manager asked on
+  2026-12-09: "We need an add item to the database button in the BIN Manager". Until now New item
+  lived only inside a bin and needed that bin, while most new items are made before anyone knows
+  where they will be kept. The operations manager picked Option A of the design note.
+  - **Where it is.** New item sits beside the tabs on the picker, By project, Job sites and Problems.
+    On a bin it stays beside Add existing item, as before. It is offered to the same people as on a
+    bin: the bin-assignment gate plus Item create. It is still not offered at the boneyard, the
+    Project Shelf or a job site.
+  - **The bin is optional.** Opened at a bin, the dialog starts on that bin; anywhere else, on none.
+    Typing part of a bin's name lists the bins an item may go on (never the boneyard, the Project
+    Shelf or a job site), and Change leaves it on none. The check_new_item preview and the naming
+    guard judge the item the same way either way.
+  - **With a bin**, the save is `create_and_assign`, unchanged: logged, undoable, and it joins the
+    weekly new-items review. A create onto a bin other than the one on screen opens that bin. That is
+    one history entry, so Back returns to the screen the dialog was opened on, and the save's notice
+    comes along.
+  - **The count straight after.** On the bin, the new item's Change quantity dialog opens as soon as
+    the bin's fresh list holds the item, for a person who may count. It says why it opened and that
+    closing it is fine. The create dialog has no quantity box, so a count stays a Stock
+    Reconciliation with its own cost question.
+  - **A search that finds nothing offers it.** Add existing item and the picker's item filter now offer
+    "Create it as a new item" when no item matches. The typed text goes into the new item's code
+    (one word) or name (several words).
+  - **A lost reply fixes the bin.** After a try whose reply never came, the bin can no longer be
+    changed. Otherwise a create made with a bin could come back through the bin-less path as one
+    "on no bin".
+- **`bin_assignments.create_item`** (POST): the Item alone, for New item with no bin. It uses the same
+  helpers as `create_and_assign` (`_quick_item_spec`, `_check_quick_item`, `_quick_item`), so it has
+  the same refusals, inserts as the user and runs the naming guard on insert.
+  - **The Item.** Its Item Default names the default company and no warehouse, so ERPNext copies no
+    default of its own into it. No Putaway Rule is made.
+  - **Checks come first.** The Stock Scan gate, the bin-assignment gate and the caller's own **Item
+    create** permission are checked before anything about the item is read.
+  - **No log row.** A Stock Scan Log row needs a warehouse, so `create_item` takes no `client_ref` and
+    has no Undo. A resend within 10 minutes, by the same person with the same name, answers with the
+    Item its first request made (`repeated`). Anything else with that code is "already in ERPNext",
+    and a retry racing the first insert is the 409 "still being recorded", as on `create_and_assign`.
+  - **Not in the review yet.** A bin-less Item does not join the weekly "New Items From Store Runs"
+    review, because that review reads Stock Scan Log rows. That is a follow-up.
+
+### Changed
+
+- **`bin_manager.bundle.js` is VERSION 6, and the page checks `BM_CREATE_LEVEL = 6`.** A Desk tab open
+  across the deploy can hold the new page script over a level-5 bundle (the doctype_js/bundle skew in
+  CLAUDE.md). That tab keeps the bin's own New item as it was, and the other screens show "Reload this
+  page to add new items from here." instead of a button that would throw. `BM_SPLIT_LEVEL` stays 5,
+  because a level-5 copy has everything the count's split needs. `scripts/test_bin_manager.mjs` holds
+  `BM_CREATE_LEVEL` equal to the bundle's VERSION; it and `tests/test_project_shelf_counts.py` now hold
+  `BM_SPLIT_LEVEL` at or below it, where they held it equal.
+
+No patch and no migrate change.
+
 ## [1.893.1] - 2026-12-09
 
 ### Security
