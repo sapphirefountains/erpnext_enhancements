@@ -73,7 +73,7 @@ const ONE_OF = {
 	"Knowledge Article Version": {
 		labels: ['__("Publish")', '__("Submit for Review")', '__("Approve and Publish")'],
 		why:
-			"v1.895.0 (knowledge_article_version.js refresh): Publish is ungrouped only on a KB Approver's own Draft, " +
+			"v1.896.0 (knowledge_article_version.js refresh): Publish is ungrouped only on a KB Approver's own Draft, " +
 			"and then Submit for Review goes under Actions; Submit for Review is ungrouped only on a Draft without " +
 			"Publish; Approve and Publish needs In Review, which both of the others exclude",
 	},

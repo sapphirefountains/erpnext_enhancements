@@ -102,11 +102,11 @@ RATE_CARD = {
 	"tax_pct": 7.25,
 	"markup_material": 15,
 	"markup_equipment": 15,
-	"labor_burden_pct": 30,
+	"labor_burden_factor": 1.3,
 	"markup_subcontract": 10,
 	"markup_expense": 0,
 	"contingency_pct": 5,
-	"insurance_pct": 7,
+	"insurance_factor": 1.06,
 	"fee_pct": 12,
 	"commission_pct": 10,
 }
@@ -179,7 +179,9 @@ class TestLaborBurdenPatch(unittest.TestCase):
 		WRITES.clear()
 		self.frappe = sys.modules["frappe"]
 		self.saved = {k: getattr(self.frappe, k, None) for k in ("get_all", "get_doc", "log_error", "get_traceback")}
-		self.db_saved = {k: getattr(self.frappe.db, k, None) for k in ("set_value", "table_exists", "has_column", "commit", "rollback")}
+		self.db_saved = {
+			k: getattr(self.frappe.db, k, None) for k in ("set_value", "table_exists", "has_column", "commit", "rollback", "exists", "get_global", "set_global")
+		}
 		self.cards = {"Standard": {"name": "Standard", "markup_labor": 35, "labor_burden_pct": 0}}
 		self.docs = {}
 		self.errors = []
@@ -227,11 +229,12 @@ class TestLaborBurdenPatch(unittest.TestCase):
 		"""An estimate priced and stored the way it was before v1.891.0: labor marked up, no burden."""
 		from erpnext_enhancements.estimating import estimate_math as em
 
-		card = dict(RATE_CARD, markup_labor=35, labor_burden_pct=0, **rates)
+		card = dict(RATE_CARD, markup_labor=35, labor_burden_pct=0, labor_burden_factor=0, **rates)
 		doc = new_estimate(lines, **card)
 		doc.validate()
 		# The old engine's labor markup: each labor line priced at markup_pct=35 and no burden.
-		add_ons = {f"{n}_pct": card[f"{n}_pct"] for n in ("contingency", "insurance", "fee", "commission")}
+		add_ons = {f"{n}_pct": card[f"{n}_pct"] for n in ("contingency", "fee", "commission")}
+		add_ons["insurance_pct"] = em.factor_pct(card["insurance_factor"])
 		for line in doc.lines:
 			if line.cost_type == "Labor" and line.unit_cost:
 				r = em.price_line(line.qty, line.unit_cost, "Labor", markup_pct=35, **add_ons)
@@ -260,7 +263,7 @@ class TestLaborBurdenPatch(unittest.TestCase):
 		labor_markup = sum(l.markup_amount for l in doc.lines if l.cost_type == "Labor")
 		self.patch.execute()
 		self.assertEqual(self.cards["Standard"], {"name": "Standard", "markup_labor": 0, "labor_burden_pct": 35})
-		self.assertEqual((doc.labor_burden_pct, doc.markup_labor), (35, 0))
+		self.assertEqual((doc.labor_burden_pct, doc.labor_burden_factor, doc.markup_labor), (35, 1.35, 0))
 		self.assertEqual(doc.total_amount, total, "the price is unchanged")
 		self.assertEqual(doc.total_cost, round(cost + labor_markup, 2), "the old markup is now cost")
 		self.assertEqual(sum(l.burden_amount for l in doc.lines), labor_markup)
@@ -392,10 +395,10 @@ class TestEstimateController(unittest.TestCase):
 		doc.before_insert()
 		doc.validate()
 		self.assertEqual(doc.lines[1].fee_override, "20")
-		self.assertEqual(doc.lines[0].amount, 1084.65)
+		self.assertEqual(doc.lines[0].amount, 1075.9)
 		self.assertEqual(doc.lines[1].fee_pct, 20)
-		# The rate card's labor burden (30%) is copied and stored on the labor line, as cost.
-		self.assertEqual(doc.labor_burden_pct, 30)
+		# The rate card's labor burden (1.30, 30% added) is copied and stored on the labor line, as cost.
+		self.assertEqual(doc.labor_burden_factor, 1.3)
 		self.assertEqual((doc.lines[1].burden_pct, doc.lines[1].burden_amount), (30, 600))
 		self.assertEqual(doc.lines[1].cost_amount, 2600)
 		self.assertEqual(doc.lines[1].markup_amount, 0)
@@ -558,6 +561,376 @@ class TestEstimateController(unittest.TestCase):
 		doc.__dict__["_before"] = {"job_kind": "Custom Panel"}
 		doc.validate()
 		self.assertEqual(doc.job_kind, "Custom Panel")
+
+
+META = types.SimpleNamespace(get_label=lambda field: field.replace("_", " ").title())
+
+
+class TestOpportunityOrProjectAndMultipliers(unittest.TestCase):
+	"""The 2026-12-09 meeting: an opportunity or a project, never both; the burden and insurance are multipliers."""
+
+	def test_a_new_estimate_with_both_links_is_refused(self):
+		doc = new_estimate([], opportunity="CRM-OPP-1", project="PRJ-1")
+		with self.assertRaises(Thrown) as ctx:
+			doc.validate()
+		self.assertIn("not both", str(ctx.exception))
+		for links in ({"opportunity": "CRM-OPP-1"}, {"project": "PRJ-1"}, {}):
+			new_estimate([], **links).validate()
+
+	def test_an_older_estimate_with_both_saves_until_a_link_changes(self):
+		doc = new_estimate([], name="EST-26-0001", opportunity="CRM-OPP-1", project="PRJ-1")
+		doc.__dict__["_before"] = {"opportunity": "CRM-OPP-1", "project": "PRJ-1"}
+		doc.validate()  # untouched links: it saves as it is
+		doc.project = "PRJ-2"
+		with self.assertRaises(Thrown):
+			doc.validate()
+		doc.opportunity = ""
+		doc.validate()  # clearing one is how it gets out
+		# its New Revision keeps the two links it was copied with
+		doc = new_estimate([], opportunity="CRM-OPP-1", project="PRJ-1")
+		doc.flags.links_copied = True
+		doc.validate()
+
+	def test_a_multiplier_outside_its_band_is_refused(self):
+		# labor burden 1 to 3; insurance 1 to 1.25, so a percent typed there (2, 3) cannot pass (review of A4)
+		for burden, insurance in ((0, 0), (None, None), (1, 1), (1.6, 1.06), (3, 1.25)):
+			new_estimate([], labor_burden_factor=burden, insurance_factor=insurance, meta=META).validate()
+		for field, value in (
+			("labor_burden_factor", 40),
+			("labor_burden_factor", 3.5),
+			("insurance_factor", 0.5),
+			("insurance_factor", 2),
+			("insurance_factor", 1.3),
+		):
+			with self.assertRaises(Thrown) as ctx:
+				new_estimate([], meta=META, **{field: value}).validate()
+			self.assertIn("multiplier", str(ctx.exception))
+		with self.assertRaises(Thrown) as ctx:
+			new_estimate([], meta=META, insurance_factor=2).validate()
+		self.assertIn("type 1.02 for 2%", str(ctx.exception))
+
+	def test_an_insurance_override_is_a_multiplier(self):
+		line = {"phase_number": 300, "description": "Pipe", "cost_type": "Material", "qty": 1, "unit_cost": 100}
+		doc = new_estimate([dict(line, insurance_override=" 1.05 ")], [{"phase_number": 300, "insurance_override": "1"}])
+		doc.validate()
+		self.assertEqual(doc.lines[0].insurance_override, "1.05")
+		self.assertEqual((doc.lines[0].insurance_pct, doc.lines[0].insurance_amount), (5.0, 5.0))
+		for bad in ("7", "0.9", "2", "3", "1.3"):
+			with self.assertRaises(Thrown) as ctx:
+				new_estimate([dict(line, insurance_override=bad)]).validate()
+			self.assertIn("Insurance is a multiplier", str(ctx.exception))
+		# a percent sign is refused outright, with the multiplier to type instead (review of A4)
+		with self.assertRaises(Thrown) as ctx:
+			new_estimate([dict(line, insurance_override="2%")]).validate()
+		self.assertIn("2% is a percent", str(ctx.exception))
+		self.assertIn("type 1.02 for 2%", str(ctx.exception))
+		# "0" means none, stored as "1", never refused (review of A4)
+		doc = new_estimate([dict(line, insurance_override="0")])
+		doc.validate()
+		self.assertEqual((doc.lines[0].insurance_override, doc.lines[0].insurance_amount), ("1", 0))
+		# the other overrides stay percents
+		doc = new_estimate([dict(line, fee_override="7")])
+		doc.validate()
+		self.assertEqual(doc.lines[0].fee_pct, 7)
+
+	def test_the_rate_card_refuses_a_multiplier_outside_its_band_escaped(self):
+		# re-review of A4: the rate card's message is escaped like the estimate's
+		card_mod = importlib.reload(
+			importlib.import_module("erpnext_enhancements.estimating.doctype.estimate_rate_card.estimate_rate_card")
+		)
+		card = card_mod.EstimateRateCard(insurance_factor=2, labor_rate=90)
+		card.__dict__["meta"] = types.SimpleNamespace(get_label=lambda field: "<i>Insurance</i>")
+		with self.assertRaises(Thrown) as ctx:
+			card.validate()
+		self.assertIn("&lt;i&gt;Insurance&lt;/i&gt;: 2 is outside the band", str(ctx.exception))
+		card = card_mod.EstimateRateCard(insurance_factor=1.06, labor_burden_factor=1.6, labor_rate=90)
+		card.__dict__["meta"] = META
+		card.validate()
+
+	def test_a_burden_of_one_is_no_rate_so_the_card_is_still_copied(self):
+		doc = new_estimate([], labor_burden_factor=1, insurance_factor=1)
+		doc.before_insert()
+		self.assertEqual((doc.labor_burden_factor, doc.fee_pct), (1.3, 12))
+
+
+class TestRateMultipliersPatch(unittest.TestCase):
+	"""patches/estimate_rate_multipliers: percents become multipliers, every price stays. Made-up numbers."""
+
+	LINES = [
+		{"phase_number": 300, "description": "Rough-in labor", "cost_type": "Labor", "cost_code": "LAB-DIRECT", "qty": 37, "unit_cost": 85},
+		{"phase_number": 300, "description": "Rough piping", "cost_type": "Material", "cost_code": "22 5213.13", "qty": 120, "unit_cost": 5.91},
+		{"phase_number": 500, "description": "Pump", "cost_type": "Equipment", "cost_code": "22 5216", "qty": 1, "unit_cost": 4200},
+	]
+
+	def setUp(self):
+		WRITES.clear()
+		self.frappe = sys.modules["frappe"]
+		self.saved = {k: getattr(self.frappe, k, None) for k in ("get_all", "get_doc", "log_error", "get_traceback")}
+		self.db_saved = {
+			k: getattr(self.frappe.db, k, None) for k in ("set_value", "table_exists", "has_column", "commit", "rollback", "exists")
+		}
+		self.cards = {
+			"Standard": {"name": "Standard", "labor_burden_pct": 1.6, "labor_burden_factor": 0, "insurance_pct": 1.06, "insurance_factor": 0},
+			"Old": {"name": "Old", "labor_burden_pct": 35, "labor_burden_factor": 0, "insurance_pct": 0, "insurance_factor": 0},
+			"Done": {"name": "Done", "labor_burden_pct": 35, "labor_burden_factor": 1.5, "insurance_pct": 2, "insurance_factor": 1.03},
+		}
+		self.docs = {}
+		self.errors = []
+		self.log = []
+		fr, db = self.frappe, self.frappe.db
+
+		def get_all(doctype, fields=None, filters=None, pluck=None, **k):
+			if doctype == "Estimate Rate Card":
+				return [Row(r) for r in self.cards.values()]
+			if doctype in ("Estimate Line", "Estimate Phase"):
+				self.assertEqual(filters["insurance_override"], ("is", "set"))
+				table = "lines" if doctype == "Estimate Line" else "phases"
+				return [n for n, d in self.docs.items() for r in d.get(table) if str(r.get("insurance_override") or "").strip()]
+			(field, _cond), = filters.items()
+			return [n for n, d in self.docs.items() if d.get(field)]
+
+		def set_value(doctype, name, values, update_modified=True):
+			self.assertFalse(update_modified)
+			self.cards[name].update(values)
+
+		fr.get_all = get_all
+		fr.get_doc = lambda doctype, name: self.docs[name]
+		fr.get_traceback = lambda: "traceback"
+		fr.log_error = lambda title=None, message=None, **k: (self.errors.append(title), self.log.append("error"))
+		db.set_value = set_value
+		db.table_exists = lambda doctype: True
+		db.has_column = lambda doctype, column: True
+		db.commit = lambda: self.log.append("commit")
+		db.rollback = lambda: self.log.append("rollback")
+		self.globals = {}
+		db.get_global = lambda key: self.globals.get(key)
+		db.set_global = lambda key, value: self.globals.__setitem__(key, value)
+		importlib.reload(importlib.import_module("erpnext_enhancements.estimating.seed"))
+		self.patch = importlib.reload(importlib.import_module("erpnext_enhancements.patches.estimate_rate_multipliers"))
+
+	def tearDown(self):
+		for k, v in self.saved.items():
+			setattr(self.frappe, k, v)
+		for k, v in self.db_saved.items():
+			if v is None:
+				# the stub never had it (get_global, set_global): take it away again, never leave a None behind
+				self.frappe.db.__dict__.pop(k, None)
+			else:
+				setattr(self.frappe.db, k, v)
+
+	def stored(self, name, lines=None, phases=(), burden=35, insurance=2):
+		"""An estimate priced and stored the way it was before v1.895.0: the burden and insurance as percents."""
+		from erpnext_enhancements.estimating import estimate_math as em
+
+		card = dict(RATE_CARD, labor_burden_factor=0, insurance_factor=0, labor_burden_pct=burden, insurance_pct=insurance)
+		lines, phases = [dict(l) for l in (lines or self.LINES)], [dict(p) for p in phases]
+		# Overrides stored as percents, as before v1.895.0: set after validate, which now wants multipliers.
+		raw = [r.pop("insurance_override", "") for r in lines], [r.pop("insurance_override", "") for r in phases]
+		doc = new_estimate(lines, phases, meta=META, **card)
+		doc.validate()
+		for row, value in zip(doc.lines, raw[0]):
+			row["insurance_override"] = value
+		by_number = {r.get("phase_number"): v for r, v in zip(phases, raw[1])}
+		for row in doc.phases:
+			row["insurance_override"] = by_number.get(row.phase_number, "")
+		# The old engine read the percents: price it the way it would have, then store those figures.
+		old = dict(card, labor_burden_factor=em.pct_factor(burden) if burden else 0, insurance_factor=em.pct_factor(insurance) if insurance else 0)
+		pricing_phases = [
+			{"phase_number": p.phase_number, **{f: (self.patch.override_factor(p.get(f)) if f == "insurance_override" else p.get(f)) for f in estimate.PHASE_OVERRIDES}}
+			for p in doc.phases
+		]
+		pricing_lines = [
+			{f: (self.patch.override_factor(l.get(f)) if f == "insurance_override" else l.get(f)) for f in estimate.LINE_INPUTS}
+			for l in doc.lines
+		]
+		priced = em.price_estimate(old, pricing_phases, pricing_lines)
+		for line, r in zip(doc.lines, priced["lines"]):
+			for f in estimate.LINE_RESULTS:
+				line[f] = r[f]
+		for phase in doc.phases:
+			phase["amount"] = priced["phases"].get(str(phase.phase_number), {}).get("amount", 0)
+		doc.total_amount = priced["totals"]["amount"]
+		self.docs[name] = doc
+		return doc
+
+	def test_the_rule_on_its_own(self):
+		# The whole conversion rule, three small functions: change these if the operations manager decides otherwise.
+		p = self.patch
+		self.assertEqual([p.estimate_factor(v) for v in (35, 2, 0, None, 7.5)], [1.35, 1.02, 0.0, 0.0, 1.075])
+		self.assertEqual([p.card_factor(v) for v in (1.6, 1.06, 35, 0, 3, 3.5)], [1.6, 1.06, 1.35, 0.0, 3, 1.035])
+		# insurance has the tighter band: 2 on a card is 2%, never x2 (review of A4)
+		ins = [p.card_factor(v, "insurance_factor") for v in (1.06, 1.25, 2, 1, 3, 0)]
+		self.assertEqual(ins, [1.06, 1.25, 1.02, 1.01, 1.03, 0.0])
+		self.assertEqual([p.override_factor(v) for v in ("3", "3%", " 4 ", "", None)], ["1.03", "1.03", "1.04", "", ""])
+
+	def test_rate_cards_keep_a_typed_multiplier_and_convert_a_percent(self):
+		self.patch.execute()
+		self.assertEqual((self.cards["Standard"]["labor_burden_factor"], self.cards["Standard"]["insurance_factor"]), (1.6, 1.06))
+		self.assertEqual((self.cards["Old"]["labor_burden_factor"], self.cards["Old"]["insurance_factor"]), (1.35, 0))
+		self.assertEqual((self.cards["Done"]["labor_burden_factor"], self.cards["Done"]["insurance_factor"]), (1.5, 1.03), "already set")
+
+	def test_an_estimate_converts_and_every_price_stays(self):
+		doc = self.stored("EST-1")
+		total, lines = doc.total_amount, [l.amount for l in doc.lines]
+		self.patch.execute()
+		self.assertEqual((doc.labor_burden_factor, doc.insurance_factor), (1.35, 1.02))
+		self.assertEqual((doc.total_amount, [l.amount for l in doc.lines]), (total, lines))
+		self.assertEqual(WRITES[0][0], "doc")
+		comment = WRITES[-1]
+		self.assertEqual(comment[:2], ("comment", "Info"))
+		self.assertIn("labor burden 35% -> 1.35; insurance 2% -> 1.02", comment[2])
+		self.assertIn(f"The total, {total}", comment[2])
+		self.assertEqual(self.errors, [])
+		WRITES.clear()
+		self.patch.execute()  # safe twice
+		self.assertEqual(WRITES, [])
+
+	def test_an_estimate_named_in_leave_alone_is_not_touched(self):
+		doc = self.stored("EST-26-0001")
+		self.patch.LEAVE_ALONE = ("EST-26-0001",)
+		self.patch.execute()
+		self.assertEqual((doc.labor_burden_factor, doc.insurance_factor), (0, 0))
+		self.assertEqual(WRITES, [])
+
+	def test_insurance_overrides_convert_with_the_estimate(self):
+		lines = [dict(self.LINES[1], insurance_override="3"), self.LINES[2]]
+		doc = self.stored("EST-2", lines, phases=[{"phase_number": 500, "insurance_override": "4%"}])
+		total = doc.total_amount
+		self.patch.execute()
+		self.assertEqual(doc.lines[0].insurance_override, "1.03")
+		self.assertEqual(doc.phases[-1].insurance_override, "1.04")
+		self.assertEqual(doc.total_amount, total)
+		self.assertEqual(self.errors, [])
+
+	def test_an_amount_that_would_move_is_left_alone(self):
+		doc = self.stored("EST-3")
+		doc.lines[0]["amount"] = round(doc.lines[0]["amount"] + 1, 2)
+		self.patch.execute()
+		self.assertEqual(WRITES, [])
+		self.assertEqual(self.errors, ["Estimating: rate multipliers not set on EST-3"])
+
+	def test_a_skipped_estimate_names_its_overrides_for_retyping(self):
+		# review of A4: an override left as a percent would read "2" as x2 or refuse "0" on the next save
+		messages = []
+		self.frappe.log_error = lambda title=None, message=None, **k: (self.errors.append(title), messages.append(message))
+		lines = [dict(self.LINES[1], insurance_override="2"), self.LINES[2]]
+		doc = self.stored("EST-5", lines, phases=[{"phase_number": 500, "insurance_override": "0"}])
+		doc.lines[0]["amount"] = round(doc.lines[0]["amount"] + 1, 2)
+		self.patch.execute()
+		self.assertEqual(WRITES, [], "nothing on it is written")
+		self.assertIn('need retyping as multipliers (2 -> 1.02): Line 1 "2", Phase 500 "0"', messages[0])
+		# and the same when the estimate is in LEAVE_ALONE (stored afresh: the stub shares its rows)
+		messages.clear()
+		self.docs.clear()
+		self.globals.clear()  # a site where the patch has not run yet
+		self.stored("EST-5", lines, phases=[{"phase_number": 500, "insurance_override": "0"}])
+		self.patch.LEAVE_ALONE = ("EST-5",)
+		self.patch.execute()
+		self.assertIn("is in LEAVE_ALONE", messages[0])
+		self.assertIn('Line 1 "2"', messages[0])
+
+	def test_overrides_convert_once_even_when_the_patch_runs_again(self):
+		# review of A4: with no estimate-level insurance and no site marker (a run that died before the end of
+		# the estimates step), the patch's own comment tells a second run
+		lines = [dict(self.LINES[1], insurance_override="3"), self.LINES[2]]
+		doc = self.stored("EST-6", lines, insurance=0)
+		self.patch.execute()
+		self.assertEqual((doc.lines[0].insurance_override, doc.insurance_factor), ("1.03", 0))
+		self.assertEqual(self.globals, {self.patch.MARKER: "v1.895.0"}, "set once the estimates step is done")
+		self.globals.clear()
+		comments = [w for w in WRITES if w[0] == "comment"]
+		self.frappe.db.exists = lambda doctype, filters=None: doctype == "Comment" and any(
+			"estimate_rate_multipliers patch" in w[2] for w in comments
+		)
+		WRITES.clear()
+		self.patch.execute()
+		self.assertEqual(doc.lines[0].insurance_override, "1.03", "not 1.0103")
+		self.assertEqual(WRITES, [])
+
+	def test_an_estimate_made_after_the_first_run_is_never_touched(self):
+		# re-review of A4: made by the new code, its overrides are multipliers, its Insurance Multiplier is blank
+		# (Standard's insurance is 0) and it has no comment. A re-run (bench execute, a forced run-patch) must
+		# neither rewrite "1.05" to "1.0105" nor log a false Error Log asking for it to be retyped.
+		self.patch.execute()  # the first run, on a site with no estimates yet
+		self.assertIn(self.patch.MARKER, self.globals)
+		priced = dict(self.LINES[1], insurance_override="1.05")
+		sheet = dict(self.LINES[2], sheet_price=5000, insurance_override="1.05")
+		doc = self.stored("EST-8", [priced, sheet], burden=0, insurance=0)
+		WRITES.clear()
+		self.patch.execute()
+		self.assertEqual([l.insurance_override for l in doc.lines], ["1.05", "1.05"])
+		self.assertEqual((WRITES, self.errors), ([], []))
+
+	def test_a_converted_value_outside_its_band_is_never_written(self):
+		# re-review of A4: insurance above 25% or a burden above 200% would make the record unsaveable
+		messages = []
+		self.frappe.log_error = lambda title=None, message=None, **k: (self.errors.append(title), messages.append(message))
+		self.cards["Big"] = {"name": "Big", "labor_burden_pct": 35, "labor_burden_factor": 0, "insurance_pct": 30, "insurance_factor": 0}
+		doc = self.stored("EST-9", insurance=30)
+		self.patch.execute()
+		self.assertEqual((self.cards["Big"]["labor_burden_factor"], self.cards["Big"]["insurance_factor"]), (0, 0))
+		self.assertEqual((doc.labor_burden_factor, doc.insurance_factor), (0, 0))
+		self.assertEqual(WRITES, [])
+		self.assertIn("Estimating: rate multipliers not set on rate card Big", self.errors)
+		self.assertIn("Estimating: rate multipliers not set on EST-9", self.errors)
+		self.assertTrue(any("insurance 1.3 (1.3 is outside the band" in m for m in messages), messages)
+		# an override that would convert past the band leaves its estimate alone too
+		self.errors.clear()
+		self.globals.clear()
+		self.docs.clear()
+		self.stored("EST-10", [dict(self.LINES[1], insurance_override="50"), self.LINES[2]])
+		self.patch.execute()
+		self.assertEqual(self.errors[-1], "Estimating: rate multipliers not set on EST-10")
+		self.assertIn('Line 1 insurance override 50 -> 1.5', messages[-1])
+
+	def test_an_estimate_that_cannot_be_read_is_named_for_doing_by_hand(self):
+		# final review of A4: get_doc itself raises, so nothing was read; the marker then stops any re-run
+		messages = []
+		self.frappe.log_error = lambda title=None, message=None, **k: (self.errors.append(title), messages.append(message))
+		self.stored("EST-13")
+		self.frappe.get_doc = lambda doctype, name: 1 / 0
+		self.patch.execute()
+		self.assertEqual(self.errors, ["Estimating: rate multipliers on EST-13"])
+		self.assertIn("EST-13 could not be read", messages[0])
+		self.assertIn("retype each insurance override as a multiplier", messages[0])
+
+	def test_every_significant_digit_is_kept(self):
+		# final review of A4: ":g" kept 6 significant digits, so "2.0625" became "1.02062"
+		self.assertEqual(self.patch.override_factor("2.0625"), "1.020625")
+		self.assertEqual(self.patch.override_factor("3"), "1.03")
+		line = {"phase_number": 300, "description": "Pipe", "cost_type": "Material", "qty": 1, "unit_cost": 100}
+		doc = new_estimate([dict(line, insurance_override="1.020625")])
+		doc.validate()
+		self.assertEqual(doc.lines[0].insurance_override, "1.020625")
+
+	def test_a_failure_and_a_leave_alone_estimate_each_get_an_error_log_line(self):
+		messages = []
+		self.frappe.log_error = lambda title=None, message=None, **k: (self.errors.append(title), messages.append(message))
+		self.stored("EST-11", [dict(self.LINES[1], insurance_override="3"), self.LINES[2]])
+		self.docs["EST-11"].__dict__["price"] = lambda: 1 / 0
+		self.stored("EST-12")  # no overrides
+		self.patch.LEAVE_ALONE = ("EST-12",)
+		self.patch.execute()
+		self.assertIn("traceback", messages[0])
+		self.assertIn('Line 1 "3"', messages[0], "the failure names the overrides to retype")
+		self.assertEqual(self.errors[1], "Estimating: rate multipliers not set on EST-12")
+		self.assertIn("is in LEAVE_ALONE", messages[1])
+
+	def test_overrides_are_not_converted_when_insurance_is_already_a_multiplier(self):
+		lines = [dict(self.LINES[1], insurance_override="3"), self.LINES[2]]
+		doc = self.stored("EST-7", lines, insurance=0)
+		doc.insurance_factor = 1.02  # typed by hand after v1.895.0: its overrides are multipliers already
+		doc.lines[0]["insurance_override"] = "1.03"
+		self.patch.execute()
+		self.assertEqual(doc.lines[0].insurance_override, "1.03")
+
+	def test_a_failure_commits_its_error_log_before_the_next_estimate(self):
+		self.stored("EST-4")
+		self.docs["EST-4"].__dict__["price"] = lambda: 1 / 0
+		self.patch.execute()
+		self.assertEqual(self.errors, ["Estimating: rate multipliers on EST-4"])
+		i = self.log.index("error")
+		self.assertEqual(self.log[i - 1 : i + 2], ["rollback", "error", "commit"])
 
 
 if __name__ == "__main__":

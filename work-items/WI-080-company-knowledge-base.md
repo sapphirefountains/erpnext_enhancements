@@ -150,7 +150,7 @@ draft form to be quick, and chose:
 What did not change: no AI card ever approves or publishes; a token, a job or the console cannot;
 Administrator and Guest never can; review to-dos and Request Changes work as before (a reviewer still
 cannot send back a version they had a hand in); publishing still checks everything Submit for Review
-and Approve and Publish check. Built in v1.895.0.
+and Approve and Publish check. Built in v1.896.0.
 
 ## Why
 

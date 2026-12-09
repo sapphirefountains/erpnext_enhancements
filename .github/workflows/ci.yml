@@ -1663,7 +1663,7 @@ jobs:
       # normal publish: the author approving their own draft, a contributor or the person who
       # asked an AI to draft it approving, Administrator (which holds every role) or any
       # non-System-User account approving, a token or a confirmed AI gate card approving, or a
-      # copy that changed after the approver opened it. Since v1.895.0 also the one exemption,
+      # copy that changed after the approver opened it. Since v1.896.0 also the one exemption,
       # self_publish (publish_draft only): it waives the rule on hands for the version's owner or
       # AI requester and nobody else, so a KB Approver who changed or once submitted someone
       # else's draft is still refused. Also the article number (since v1.568.0
@@ -1712,7 +1712,7 @@ jobs:
       # who is asked to review (never anyone with a hand in it), what publishing reads (a body
       # that shows nothing, the Files a body uses, the review diff), and decision (c): the example
       # key placeholder the README shows passes the secret scan while a real key shape does not.
-      # Since v1.895.0 also publish_draft_problems: a Draft a KB Approver created or asked an AI to
+      # Since v1.896.0 also publish_draft_problems: a Draft a KB Approver created or asked an AI to
       # draft published in one step; someone else's (one they only changed or submitted included)
       # and a KB Author's refused by name; everything submit and approve ask.
       # No stub (workflow.py and content.py import no frappe), so nothing to cross-talk with.
@@ -1777,7 +1777,7 @@ jobs:
       # to GET of the snapshot's exact path with no `cmd`. Every other method, address, HTTP method
       # and page is a 403 for it; every other user passes untouched; it fails closed and reads no
       # header.
-      # Since v1.895.0 also TestPublishDraft and TestPreviewVersion: a draft a KB Approver created
+      # Since v1.896.0 also TestPublishDraft and TestPreviewVersion: a draft a KB Approver created
       # or asked an AI to draft, published in one request (no review ToDo, submitter and approver
       # recorded, a failure in the second half writing nothing); a KB Author's and someone else's
       # refused, a contributor's and a past submitter's included, even past the endpoint (the
@@ -1802,7 +1802,7 @@ jobs:
       # saved Desktop Layout instead of the site's icons), the Auto Email Report guard (a scheduled
       # send runs as Administrator), and the README's Check table equal to reporting.CHECKS.
       # Since v1.568.0 also the Integrity report's Number check (canonical, never 0000, a real
-      # block, the article's own department and its kind's prefix). Since v1.895.0 an article its
+      # block, the article's own department and its kind's prefix). Since v1.896.0 an article its
       # live version's owner or AI requester approved is listed for information (Show Self-Approved,
       # unticked by default), never as a problem, while one a contributor or past submitter approved
       # is still a problem; with the filter off a healthy site still returns no rows.
@@ -1861,7 +1861,7 @@ jobs:
       # unsaved draft and an unreadable one refused, an article's page reading no version, and only a
       # picture attached to the record (or a revision's article) written into the page. Plus the
       # wiring: one-line formats, the global and the migrate hook registered, the hook above the
-      # chrome pin. Since v1.895.0 also the @page margin the browser's Print reads, the draft form's
+      # chrome pin. Since v1.896.0 also the @page margin the browser's Print reads, the draft form's
       # Preview panel (printing.version_html, and the form never calling frm.print_doc()).
       # Own step: it installs its own frappe stub.
       - name: Knowledge base document (print, preview and the form, in the register's templates)

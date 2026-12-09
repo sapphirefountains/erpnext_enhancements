@@ -21,7 +21,58 @@ export const MARKUP_FIELDS = {
 	Expense: "markup_expense",
 };
 export const BURDENED_COST_TYPES = ["Labor"];
-export const BURDEN_FIELD = "labor_burden_pct";
+// The labor burden and insurance are multipliers (1.50 = 50% added; the 2026-12-09 meeting); the rest are percents.
+export const BURDEN_FIELD = "labor_burden_factor";
+export const FACTOR_OVERHEADS = { insurance: "insurance_factor" };
+export const FACTOR_FIELDS = [BURDEN_FIELD, ...Object.values(FACTOR_OVERHEADS)];
+// The twin of FACTOR_BANDS: insurance 1.00 to 1.25 (a typed 2 is a percent by mistake), the burden 1 to 3.
+export const FACTOR_BANDS = {
+	labor_burden: [1, 3, "1.50 for 50%"],
+	insurance: [1, 1.25, "1.02 for 2%"],
+};
+
+export function factor_band(name) {
+	return FACTOR_BANDS[String(name).replace("_override", "").replace("_factor", "")];
+}
+
+/** The twin of shown: a number never rounded into a band's edge (1.250004 stays "1.250004"). */
+export function shown(value) {
+	return String(Number(value));
+}
+
+/** The twin of factor_problem: why raw is not a usable multiplier for name, or null. Blank, 0, 1 mean none. */
+export function factor_problem(name, raw) {
+	const [low, high, example] = factor_band(name);
+	const what = String(name).startsWith("labor_burden") ? "The labor burden" : "Insurance";
+	const hint = `${what} is a multiplier: type ${example} (from ${low.toFixed(2)} to ${high.toFixed(2)}; 1 or blank means none).`;
+	if (raw === null || raw === undefined) return null;
+	if (typeof raw === "string" && raw.includes("%")) return `${raw.trim()} is a percent. ${hint}`;
+	let value;
+	try {
+		if (typeof raw !== "string" && typeof raw !== "number") throw new Error("not a number");
+		value = parse_rate(raw);
+		if (value !== null && !Number.isFinite(value)) throw new Error("not a number");
+	} catch (e) {
+		return `${String(raw).trim()} is not a number. ${hint}`;
+	}
+	if (!value || (value >= low && value <= high)) return null;
+	return `${shown(value)} is outside the band. ${hint}`;
+}
+
+/** The twin of factor_readout: what a multiplier adds, as it is typed ("= 20% added", "= none", ""). */
+export function factor_readout(name, raw) {
+	if (raw === null || raw === undefined || factor_problem(name, raw)) return "";
+	const value = parse_rate(raw);
+	if (value === null) return "";
+	if (value === 0 || value === 1) return "= none";
+	return `= ${shown(Number(((value - 1) * 100).toFixed(4)))}% added`;
+}
+
+/** Whether an estimate-level rate adds anything: a multiplier above 1, any other rate not 0. */
+export function rate_is_set(field, value) {
+	const n = num(value);
+	return FACTOR_FIELDS.includes(field) ? n > 1 : Boolean(n);
+}
 
 const num = (v) => {
 	const n = Number(v);
@@ -42,14 +93,31 @@ export function round_money(value, precision = 2) {
 }
 
 /** "" / null -> null (inherit); "5", "5%", 5 -> 5. Throws on anything else. */
+// The twin of DECIMAL: Number() alone would take "0x1" as 1 and "0b11" as 3, which Python refuses.
+const DECIMAL = /^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$/;
+
 export function parse_rate(raw) {
 	if (raw === null || raw === undefined) return null;
 	if (typeof raw === "number") return raw;
 	const text = String(raw).replace(/%/g, "").replace(/,/g, "").trim();
 	if (!text) return null;
+	if (!DECIMAL.test(text)) throw new Error(`Not a rate: ${raw}`);
 	const value = Number(text);
 	if (!Number.isFinite(value)) throw new Error(`Not a rate: ${raw}`);
 	return value;
+}
+
+/** A multiplier as the percent it adds: 1.5 -> 50, "1.02" -> 2; "" / null -> null; 0 -> 0 (none). */
+export function factor_pct(raw) {
+	const value = parse_rate(raw);
+	if (value === null) return null;
+	if (!value) return 0;
+	return Number(((value - 1) * 100).toFixed(6));
+}
+
+/** A percent as the multiplier that adds it: 35 -> 1.35. */
+export function pct_factor(pct) {
+	return Number((1 + num(pct) / 100).toFixed(6));
 }
 
 /** A phase as the integer Task.custom_phase_number stores; 0 means "no phase". */
@@ -72,15 +140,17 @@ export function top_phase(value) {
 }
 
 export function resolve(name, line, phases_by_number, estimate) {
-	const own = parse_rate(line[`${name}_override`]);
+	const read = FACTOR_OVERHEADS[name] ? factor_pct : parse_rate;
+	const own = read(line[`${name}_override`]);
 	if (own !== null) return own;
 	for (const number of phase_chain(line.phase_number)) {
 		const phase = phases_by_number[number];
 		if (phase) {
-			const value = parse_rate(phase[`${name}_override`]);
+			const value = read(phase[`${name}_override`]);
 			if (value !== null) return value;
 		}
 	}
+	if (FACTOR_OVERHEADS[name]) return factor_pct(estimate[FACTOR_OVERHEADS[name]]) || 0;
 	return num(estimate[`${name}_pct`]);
 }
 
@@ -195,7 +265,7 @@ export function line_rates(line, phases_by_number, estimate) {
 	for (const name of OVERHEADS) rates[`${name}_pct`] = resolve(name, line, phases_by_number, estimate);
 	rates.markup_pct = resolve_markup(line, estimate);
 	rates.tax_pct = num(estimate.tax_pct);
-	rates.burden_pct = BURDENED_COST_TYPES.includes(line.cost_type || "") ? num(estimate[BURDEN_FIELD]) : 0;
+	rates.burden_pct = BURDENED_COST_TYPES.includes(line.cost_type || "") ? factor_pct(estimate[BURDEN_FIELD]) || 0 : 0;
 	return rates;
 }
 
