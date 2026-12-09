@@ -50,20 +50,35 @@ second copy of every rule.
 **2. The Chat token is checked in an `auth_hooks` entry scoped to one path.** It acts only on a POST
 with a Bearer token to `/api/method/erpnext_enhancements.claude_chat.events.receive`, and only while
 the feature is enabled. It verifies the token against Google's published keys **for this project**:
-the project number as audience, or the endpoint URL with the email claim naming Chat or this
-project's add-on service agent. A token for any other project is refused. Then it signs the
-request in as a **gateway account**, a Website User with no roles, no password and no API key, which
-only this hook can sign in. Every other request passes the hook untouched.
+either Chat's own signature with the project number as audience, or a Google ID token with the
+endpoint URL as audience whose email claim names this project's add-on service agent. A URL-audience
+token whose email is Chat's own account is refused: that email is the same for every project and the
+URL is not a secret, so nothing in such a token ties the event to this project. A classic Chat app
+(one not built as a Workspace add-on) therefore has to use the project-number audience. A token for
+any other project is refused. Then it signs the request in as a **gateway account**, a Website User
+with no roles, no password and no API key, which only this hook can sign in, and only while that
+account is enabled: disabling it switches the feature off whatever its settings say. Every other
+request passes the hook untouched.
 
 **3. Every lookup runs as the person who asked.** A Chat user links their Chat id to their ERPNext
 account once, by pressing a button that opens ERPNext while they are signed in and confirming with
 a CSRF-protected POST. The link is keyed on Chat's stable `users/{id}`, because Chat does not promise
-the email in an event. The background job switches to that account before it calls a tool.
-`run_database_query` is never offered, because SQL never consults DocPerm.
+the email in an event. The page links only when Chat shared the person's email and it is the
+account's own; there is no match by display name, which anyone can set. Otherwise a System Manager
+links them in the Desk. The account must have Frappe Assistant Core's **Enable Assistant Access**
+switch on, the same per-user switch FAC's own endpoint checks. The account's owner is emailed
+whenever a link is made. Every event and the job check the link again, so a disabled account, a
+Website User, or Assistant Access switched off stops working at once. The background job switches to
+that account before it calls a tool. `run_database_query` is never offered, because SQL never
+consults DocPerm, and neither are read-only tools that spend money or queue work (report
+generation, Gemini, Google Routes).
 
 **4. Answers are posted by a background job and survive a deploy.** The event handler records a
-request, posts a placeholder, and queues the job. A five-minute sweep queues a lost request once
-more, or marks it interrupted and tells the person to ask again.
+request, posts a placeholder, and queues the job. A five-minute sweep looks only at requests whose
+job RQ no longer holds: it queues a lost request once more, or marks it interrupted and tells the
+person to ask again. It re-reads the request under the same row lock the job takes, so a job that
+claimed or finished the request in the meantime wins, and the job records its answer before posting
+it, so an answer already in Chat is never replaced by "ask again".
 
 **5. It is built in three draft PRs, and the first only reads.** PR 1: direct messages, read-only
 tools, the link, the request record. PR 2: spaces, a rule that posts an answer in a space only when
@@ -93,8 +108,28 @@ the app normally and the feature reports itself not ready.
 - **Setup is a person's work**: the Chat API configuration in Google Cloud, the Anthropic key and
   limit, and installing the SDK on the bench, because an app deploy does not run
   `bench setup requirements`. The module README lists the steps.
-- **One background worker serves every queue on this bench**, so a long answer delays other jobs.
-  A second worker for the `long` queue is part of PR 2.
+- **One background worker serves every queue on this bench**, so an answer holds it and every other
+  background job waits. PR 1 bounds that: one question in flight per person, an hourly cap per
+  person (20 unless set), a 360-second budget for an answer's Claude calls (each call at most 90
+  seconds, one retry), and a 600-second job timeout above it. A second worker for the `long` queue is
+  part of PR 2.
+- **Requests are kept 90 days** unless Claude Chat Settings says otherwise, then deleted nightly. They
+  hold each question and answer; only System Managers can read them, and they cannot be shared,
+  emailed, exported or printed.
+
+## Residual risks
+
+Accepted in review, written down so they are not rediscovered as surprises:
+
+- **Google's token does not cover the request body.** The token proves Chat sent *a* request to this
+  endpoint for this project, within its lifetime; it does not sign the JSON. Someone who could read
+  a token in transit, inside its lifetime, could pair it with a body of their own. TLS is what stands
+  in the way, and the token's short lifetime bounds the window. Nothing in PR 1 writes, so the most
+  such a body could do is ask a question as a linked person and have the answer posted to that
+  person's own direct message.
+- **The email claim decides who is in the domain.** With an allowed domain set, an event without an
+  email is refused rather than trusted, and the page links only an account whose email matches the
+  one Chat shared.
 - **To revisit:** if Google adds a supported way to call an app's endpoint without a Bearer header,
   the auth hook can go. If staff leave Google Chat, the module goes with it, as 0011's closing
   paragraph describes for the old one.

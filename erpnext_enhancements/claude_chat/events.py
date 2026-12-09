@@ -17,8 +17,15 @@ What happens, in this first version (direct messages only):
 * **A question from a linked person:** a **Claude Chat Request** is recorded (one per Chat message, so
   a delivery Google retries is answered once), a "Working on it" message is posted in the thread, and
   the work goes to a background job (:mod:`claude_chat.agent`). Chat waits at most 30 seconds for this
-  endpoint; the job takes as long as it needs and edits that message as it goes.
+  endpoint; the job edits that message as it goes. One question per person at a time, and at most
+  Claude Chat Settings' hourly number: this bench has one background worker, and an answer holds it
+  (``constants.JOB_TIMEOUT_SECONDS``), so the limits are what keep one person from queueing every other
+  background job behind theirs. A question over either limit is answered with a sentence and recorded
+  nowhere.
 * **Anyone not linked yet:** a private button to link their ERPNext account (:mod:`claude_chat.link`).
+  A linked person whose account has Assistant Access off is told so, with no button.
+* **Outside the organization:** when an allowed domain is set, an event from another domain, or one
+  that does not say whose email it is, gets a refusal.
 * **In a space:** a short note that spaces come in the next update. Spaces need the room rule (an
   answer goes in the thread only if every member may read what it came from), which is not built yet.
 
@@ -131,9 +138,14 @@ def respond(reply, event):
 
 
 def outside_domain(event, allowed_domain):
-	"""Whether the event comes from an account outside the allowed domain, when Chat says which. Pure."""
-	email = event.get("email") or ""
-	return bool(allowed_domain and email and not email.endswith("@" + allowed_domain))
+	"""Whether the event may not be served under the allowed domain. Pure.
+
+	With a domain set, an event must name an email in it: an event with no email is refused too, rather
+	than trusted, so nothing outside the domain gets in because Chat left the field out."""
+	if not allowed_domain:
+		return False
+	email = (event.get("email") or "").strip().lower()
+	return not email.endswith("@" + allowed_domain)
 
 
 def handle(event):
@@ -155,25 +167,28 @@ def handle(event):
 			return {
 				"text": _("Thanks for adding me. For now I answer in direct messages only; spaces come next.")
 			}
-		if link.linked_user(event["user_name"]):
+		user, refusal = link.check(event["user_name"])
+		if user:
 			return {"text": HELP}
-		return link_prompt(event, link)
+		return {"text": refusal} if refusal else link_prompt(event, link)
 
 	if not event["is_dm"]:
 		return {"text": _("For now I answer in direct messages only. Message me directly and I'll help.")}
 
-	user = link.linked_user(event["user_name"])
-	if not user:
-		return link_prompt(event, link)
-
+	user, refusal = link.check(event["user_name"])
 	command = event["text"].lower().strip(" /.!")
-	if command in ("help", "hi", "hello"):
-		return {"text": HELP}
-	if command == "unlink":
+	if command == "unlink" and (user or refusal):
 		frappe.db.set_value(
 			"Claude Chat Link", {"chat_user": event["user_name"], "status": "Linked"}, "status", "Revoked"
 		)
 		return {"text": _("Done: your Google Chat account is no longer linked to ERPNext.")}
+	if refusal:
+		return {"text": refusal}
+	if not user:
+		return link_prompt(event, link)
+
+	if command in ("help", "hi", "hello"):
+		return {"text": HELP}
 	if not event["text"]:
 		if event["has_attachment"]:
 			return {"text": _("I can't read files yet. Send your question as text.")}
@@ -214,12 +229,35 @@ def link_prompt(event, link):
 	}
 
 
+def busy_reply(user):
+	"""The sentence for a question over a per-person limit, or None when it may be queued."""
+	if frappe.db.exists("Claude Chat Request", {"asker": user, "status": ["in", ["Queued", "Running"]]}):
+		return {
+			"text": _("I'm still working on your last question. Ask this one again when I've answered that.")
+		}
+	per_hour = chat_settings.get().questions_per_hour
+	asked = frappe.db.count(
+		"Claude Chat Request",
+		{"asker": user, "creation": [">", frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-1)]},
+	)
+	if asked >= per_hour:
+		return {
+			"text": _(
+				"You've asked {0} questions in the last hour, which is the most I take. Try again a little later."
+			).format(per_hour)
+		}
+	return None
+
+
 def queue_question(event, user):
 	"""Record the question, post the "working" message, and hand the work to a background job."""
 	if event["message_name"] and frappe.db.exists(
 		"Claude Chat Request", {"message_name": event["message_name"]}
 	):
 		return None  # Google delivered the same message again
+	busy = busy_reply(user)
+	if busy:
+		return busy
 	question = event["text"]
 	truncated = len(question) > c.QUESTION_LIMIT
 	doc = frappe.new_doc("Claude Chat Request")
@@ -257,13 +295,23 @@ def queue_question(event, user):
 	except Exception as e:
 		doc.db_set("error", f"Could not post the working message: {str(e)[:300]}")
 
+	enqueue(doc.name)
+	return None
+
+
+def job_id(request):
+	"""The background job's id for a request. frappe prefixes it with the site when it enqueues."""
+	return f"claude_chat::{request}"
+
+
+def enqueue(request):
+	"""Queue the job that answers ``request``. Used here and by the sweep, so both queue it alike."""
 	frappe.enqueue(
-		"erpnext_enhancements.claude_chat.agent.run",
-		queue="long",
-		timeout=600,
-		request=doc.name,
-		job_id=f"claude_chat::{doc.name}",
+		c.JOB_METHOD,
+		queue=c.JOB_QUEUE,
+		timeout=c.JOB_TIMEOUT_SECONDS,
+		request=request,
+		job_id=job_id(request),
 		deduplicate=True,
 		enqueue_after_commit=True,
 	)
-	return None

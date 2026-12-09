@@ -29,20 +29,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Assistant Core's registry (so FAC's permission checks and audit apply), shows each lookup as a
     live checklist, and replaces it with the answer and a one-line "Checked:" footer. The request
     row keeps the question, answer, tool calls, tokens and an estimated cost. A Chat retry of the
-    same message is answered once (the message name is unique on the request).
+    same message is answered once (the message name is unique on the request). **One question per
+    person at a time**, and at most **20 an hour** per person unless Claude Chat Settings says
+    otherwise: a question over either limit gets a sentence back and is recorded nowhere. This
+    bench has one background worker for every queue, and an answer holds it, so these limits are
+    what keep one person from queueing every other background job behind their questions. The
+    answer has a time budget too: no Claude call starts after 360 seconds, each call gets at most
+    90 (one retry, where the first draft allowed 120 seconds and two retries for each of 13 calls,
+    far past the job's 600-second timeout), and the round limit defaults to 8. The answer is
+    recorded on the request **before** it is posted, so a job killed while posting leaves an
+    Answered row the sweep never touches. Requests are kept 90 days unless set, then purged nightly
+    (`claude_chat.sweep.purge`, a new daily job), and the request DocType no longer grants share,
+    email, export or print.
   - **Who it answers as.** A person links their Chat account once: the app replies with a
     **Link my ERPNext account** button that opens `/claude-chat-link` while they are signed in, and
     one CSRF-protected **Link** press joins the two. Opening the page changes nothing. The link is
-    keyed on Chat's stable `users/{id}`, because Chat does not promise the email in an event; when
-    it does send one it must be the account's own, and otherwise the display name must match the
-    account's full name or a System Manager links them from the Desk. Only enabled System Users in
-    the allowed domain qualify; Administrator, Guest and the gateway account never do. `unlink`
-    revokes it.
+    keyed on Chat's stable `users/{id}`, because Chat does not promise the email in an event. The
+    page links only when Chat shared the person's email and it is the account's own; there is **no
+    match by display name**, which anyone can set to a colleague's, and when Chat shares no email a
+    System Manager links the person in the Desk. With an allowed domain set, an event that names no
+    email is refused rather than trusted. Only enabled System Users in the allowed domain qualify,
+    and only with Frappe Assistant Core's **Enable Assistant Access** ticked
+    (`User.assistant_enabled`, the per-user switch FAC's own endpoint checks); Administrator, Guest
+    and the gateway account never do. **The account's owner is emailed whenever a link is made**
+    (which Chat account, when, by whom, how to undo it), through the email design system. Every
+    event and the job check the link again: an account that stops qualifying stops working at once,
+    and its person is offered a fresh link (the old row goes back to Pending, where before it stayed
+    Linked and every new link failed validation on the old account). A person whose only problem is
+    Assistant Access gets a plain sentence and no link button. `unlink` revokes it.
   - **What it may use.** `claude_chat/constants.READ_TOOLS`: FAC's read tools and this app's
     read-only assistant tools, each offered only when FAC gives the person access. No tool that
     writes, and the build fails if one the AI write gate counts as a write is added.
-    `run_database_query` is left out on purpose, because SQL never consults DocPerm. FAC stays
-    optional: nothing imports it at module load.
+    `run_database_query` is left out on purpose, because SQL never consults DocPerm, and so are
+    read-only tools that spend money or queue work: `generate_report` (can queue a Prepared
+    Report), `supplier_search` and `item_naming_suggest` (Gemini), `crew_day_route` and
+    `crew_schedule_suggestions` (Google Routes). FAC stays optional: nothing imports it at module
+    load.
   - **Why the event check is an `auth_hooks` entry (a framework limit, not a choice).** Chat sends
     `Authorization: Bearer <Google token>` and it cannot be configured away. Read at frappe
     v16.61.0, `validate_auth` treats any two-part `Authorization` header as an API key or OAuth
@@ -50,20 +72,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     never runs. `auth_hooks` run inside `validate_auth` after those checks and before the 401.
     `claude_chat.auth.accept_google_chat_event` acts only on a POST with a Bearer token to that one
     path, only while Claude Chat is enabled. It verifies the token against Google's keys **for this
-    project** (the project number as audience, or the endpoint URL with the email claim naming Chat
-    or this project's add-on service agent), so a token Google signed for anyone else's project is
-    refused. Then it signs the request in as the gateway account, keeping the request's form data,
-    which `set_user` would otherwise clear. Every other request passes untouched. A refusal is
-    logged at most once every ten minutes and never quotes the token.
+    project**: Chat's own signature with the project number as audience, or a Google ID token with
+    the endpoint URL as audience whose email claim is this project's add-on service agent. A
+    URL-audience token naming Chat's own account is refused, because that account is the same for
+    every project and the URL is no secret; so a classic (non-add-on) Chat app must use the
+    project-number audience, as the README and the settings page now say. Then it signs the request
+    in as the gateway account, keeping the request's form data, which `set_user` would otherwise
+    clear. Every other request passes untouched. A refusal is logged at most once every ten minutes
+    and never quotes the token, and a token naming an unknown key id forces Google's certificates to
+    be fetched again at most once a minute. The Google token does not sign the request body; that
+    residual risk is written down in ADR 0020.
   - **The gateway account** (`claude-chat-gateway@erpnext-enhancements.invalid`) is created by
-    `patches/create_claude_chat_gateway_user.py`: a Website User with **no roles**, no password, no
-    API key and no welcome email, so nothing but the hook can sign it in. The patch only inserts,
-    and it never raises (a patch that raises aborts `bench migrate`, which here is the deploy).
+    `claude_chat/gateway.ensure`, which `patches/create_claude_chat_gateway_user.py` runs: a Website
+    User with **no roles**, no password, no API key and no welcome email, so nothing but the hook
+    can sign it in. It only inserts, and it never raises (a patch that raises aborts
+    `bench migrate`, which here is the deploy). A patch that failed once stays in `tabPatch Log`
+    and migrate never retries it, so `bench --site <site> execute
+    erpnext_enhancements.claude_chat.gateway.ensure` is the way to create it again, and **Test
+    connection** names that command. **Disabling the gateway account switches Claude Chat off**,
+    whatever the settings say: the hook refuses a disabled gateway.
   - **Surviving a deploy.** The prod deploy flushes both Redis instances and restarts the workers,
     which drops a queued answer without a trace. A new cron job, `claude_chat.sweep.sweep` every five
-    minutes, queues a request again once if it has sat Queued for five minutes with no attempt, and
-    marks it Interrupted (and tells the person to ask again) after ten minutes Queued or fifteen
-    Running.
+    minutes, looks only at requests whose job RQ no longer holds (`is_job_enqueued`), so a question
+    still waiting behind other jobs is never called lost. It queues such a request again once if it
+    has sat Queued for five minutes with no attempt, and marks it Interrupted (and tells the person
+    to ask again) after ten minutes Queued or fifteen Running, after re-reading it under the row
+    lock the job's claim takes, so a job that claimed or finished it meanwhile wins.
   - **New dependency: `anthropic>=2.5,<3`** (the official Anthropic SDK). Its dependencies fit
     inside frappe 16.61's own pins, and it is imported lazily, so a bench without it loads the app
     normally and the feature reports itself not ready. **An app deploy does not run
@@ -73,15 +107,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     configure the Chat app in Google Cloud (Chat API enabled, HTTP endpoint, audience, visibility);
     create an Anthropic API key in a workspace with a monthly spend limit; fill in Claude Chat
     Settings; press **Test connection** (gateway account, library, key, posting to Chat, tools,
-    event settings); then tick Enabled. The module README has each step.
+    event settings); tick Enable Assistant Access for each pilot user; then tick Enabled. The module
+    README has each step.
   - **Known limits:** direct messages only; attachments are not read yet; the bench's one background
-    worker serves every queue, so a long answer delays other jobs (a second worker for `long` comes
-    with PR 2); posting as the Chat app without a key, as the VM's own service account, is unproven
-    on this host, and **Set Service Account Key** is the fallback.
-  - **Tests:** `tests/test_claude_chat.py`, 45 bench-free tests (token checks for both audiences,
-    the hook's scope, both event shapes, the link rules, the tool loop, the sweep, the read-only
-    list against the gate's write sets, lazy imports, the patch), in a CI step of its own.
-    `tests/test_hooks_integrity.py` now expects both `auth_hooks` entries.
+    worker serves every queue, so an answer delays other jobs within the limits above (a second
+    worker for `long` comes with PR 2); posting as the Chat app without a key, as the VM's own
+    service account, is unproven on this host, and **Set Service Account Key** is the fallback.
+  - **Tests:** `tests/test_claude_chat.py`, 71 bench-free tests (token checks for both audiences
+    and the refresh limit, the hook's scope and the disabled gateway, both event shapes, the domain
+    rule, the per-person limits, the link rules and Assistant Access, re-linking, the owner's email,
+    the tool loop and its time budget, record-before-post, the sweep's live-job skip and locked
+    re-read, the purge, the read-only list against the gate's write sets, lazy imports, the patch),
+    in a CI step of its own. `tests/test_hooks_integrity.py` now expects both `auth_hooks` entries.
+    The security review of the first draft is what added the limits, the Assistant Access check,
+    email-only linking, the owner's email, the re-link reset, the gateway off switch, the sweep's
+    live-job check and the refresh limit.
 
 ## [1.894.2] - 2026-12-09
 

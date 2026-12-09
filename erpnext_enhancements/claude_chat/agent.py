@@ -20,6 +20,12 @@ link again), and runs a tool loop with the Anthropic Messages API:
   the answer. Edits are spaced ``constants.SECONDS_BETWEEN_EDITS`` apart: Chat allows one write a
   second per space.
 
+* **Time:** the loop starts no Claude call after ``constants.ANSWER_SECONDS`` and gives each call at
+  most ``constants.CALL_TIMEOUT_SECONDS`` (one retry), so an answer ends well inside the job's timeout.
+  This bench has one background worker, and an answer holds it the whole time.
+* **The answer is recorded before it is posted:** a job killed while posting leaves an Answered row,
+  never a Running one the sweep would overwrite in Chat with "ask again".
+
 Costs are recorded on the request (tokens and an estimate in US dollars at list prices). A spend
 limit reached in the Anthropic Console, a refused key, a missing library: each gets a plain message
 in Chat instead of silence.
@@ -38,6 +44,8 @@ from erpnext_enhancements.claude_chat import formatting
 from erpnext_enhancements.claude_chat.logs import log_failure
 
 FAC_REGISTRY_MODULE = "frappe_assistant_core.core.tool_registry"
+#: The clock the answer budget is measured on (a name of its own so the tests can move it).
+_clock = time.monotonic
 
 
 class NotReady(Exception):
@@ -71,13 +79,15 @@ def run(request):
 		frappe.set_user(user)
 		answer, usage, steps = converse(doc, reply)
 		frappe.set_user("Administrator")
-		reply.final(answer, steps)
+		# Recorded, then posted (see the module docstring).
 		_finish(doc, "Answered", answer=answer, usage=usage, steps=steps)
+		if not reply.final(answer, steps):
+			_note(doc, "Answered, but the answer could not be posted in Chat; it is on this record.")
 	except NotReady as e:
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
-		reply.final(str(e), [])
 		_finish(doc, "Failed", error=str(e))
+		reply.final(str(e), [])
 	except Exception as e:
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
@@ -87,8 +97,17 @@ def run(request):
 			message = _("Something went wrong while I worked on this ({0}). Please try again.").format(
 				doc.name
 			)
-		reply.final(message, [])
 		_finish(doc, "Failed", error=f"{type(e).__name__}: {str(e)[:500]}")
+		reply.final(message, [])
+
+
+def _note(doc, error):
+	"""Put a sentence in the request's error field. Never raises."""
+	try:
+		frappe.db.set_value("Claude Chat Request", doc.name, "error", error)
+		frappe.db.commit()
+	except Exception:
+		pass
 
 
 def _claim(request):
@@ -228,7 +247,8 @@ def converse(doc, reply):
 		) from None
 
 	tools, registry = available_tools(doc.asker)
-	client = anthropic.Anthropic(api_key=key, timeout=120, max_retries=2)
+	client = anthropic.Anthropic(api_key=key, timeout=c.CALL_TIMEOUT_SECONDS, max_retries=1)
+	deadline = _clock() + c.ANSWER_SECONDS
 	system = system_blocks(doc, frappe.utils.get_url())
 	messages = [*history(doc), {"role": "user", "content": doc.question}]
 	usage = {
@@ -241,6 +261,16 @@ def converse(doc, reply):
 	steps = []
 
 	for round_number in range(settings.max_tool_rounds + 1):
+		remaining = deadline - _clock()
+		if remaining < c.MIN_CALL_SECONDS:
+			return (
+				_(
+					"This took longer than I can spend on one question, so I stopped. Try a narrower question, "
+					"or ask about one record at a time."
+				),
+				usage,
+				steps,
+			)
 		last_round = round_number == settings.max_tool_rounds
 		request = {
 			"model": settings.model,
@@ -252,7 +282,7 @@ def converse(doc, reply):
 		}
 		if tools:
 			request["tools"] = tools
-		response = client.messages.create(**request)
+		response = client.messages.create(timeout=min(c.CALL_TIMEOUT_SECONDS, remaining), **request)
 		add_usage(usage, response.usage)
 		if response.stop_reason == "pause_turn":
 			messages.append({"role": "assistant", "content": response.content})
@@ -279,6 +309,13 @@ def converse(doc, reply):
 				{
 					"type": "text",
 					"text": "You have used all your lookups for this question. Answer now with what you found.",
+				}
+			)
+		elif deadline - _clock() < c.WRAP_UP_SECONDS:
+			results.append(
+				{
+					"type": "text",
+					"text": "Time for this question is nearly up. Answer now with what you found.",
 				}
 			)
 		messages.append({"role": "user", "content": results})
@@ -422,19 +459,22 @@ class LiveReply:
 			pass  # progress is a courtesy; the answer still comes
 
 	def final(self, text, steps):
+		"""Replace the checklist with ``text``. Returns whether it reached Chat. Never raises."""
 		from erpnext_enhancements.claude_chat import chat_api
 
 		body = formatting.to_chat_text(text)
 		note = formatting.footer(steps)
 		pieces = formatting.split_message(body + (("\n\n" + note) if note else ""))
 		if not self._ensure():
-			return  # Chat cannot be reached; the answer is still on the request record
+			return False  # Chat cannot be reached; the answer is still on the request record
 		try:
 			self._wait_turn()
 			chat_api.update_message(self.message, {"text": pieces[0]})
 			self._post_rest(pieces[1:])
+			return True
 		except Exception as e:
 			log_failure("Claude Chat: could not post the answer", f"{self.doc.name}: {str(e)[:300]}")
+			return False
 
 	def _post_rest(self, pieces):
 		from erpnext_enhancements.claude_chat import chat_api

@@ -2450,14 +2450,20 @@ scheduler_events = {
 		"4-59/5 * * * *": ["erpnext_enhancements.project_enhancements.leave_by.send_leave_by_pings"],
 		# Claude Chat (v1.895.0): a question asked of Claude in Google Chat is a Claude Chat Request
 		# row, answered by a queued job. The deploy FLUSHDBs the queue and restarts the workers, so a
-		# Queued request older than five minutes is queued again once (the job claims a request once,
-		# so a second copy is harmless) and one still waiting after ten minutes, or Running past the
-		# job's timeout, is marked Interrupted and the person is told in Chat to ask again. Its own
-		# key, every five minutes from :01, because a repeated key would silently replace the entry
-		# it collided with. With nothing Queued or Running a tick is one indexed query.
+		# request whose job RQ no longer holds is handled: Queued for five minutes, queued again once
+		# (the job claims a request once, so a second copy is harmless); still waiting after ten
+		# minutes, or Running past the job's timeout, marked Interrupted under a row lock (a job that
+		# claimed or finished it meanwhile wins) and the person is told in Chat to ask again. A
+		# request whose job is still queued or running is never touched. Its own key, every five
+		# minutes from :01, because a repeated key would silently replace the entry it collided
+		# with. With nothing Queued or Running a tick is one indexed query.
 		"1-59/5 * * * *": ["erpnext_enhancements.claude_chat.sweep.sweep"],
 	},
 	"daily": [
+		# Claude Chat (v1.895.0): delete finished Claude Chat Requests (each question, its answer
+		# and its cost) older than Claude Chat Settings' retention, 90 days unless set. Queued and
+		# Running rows are never deleted. With the module unused it deletes nothing.
+		"erpnext_enhancements.claude_chat.sweep.purge",
 		# Supplier Returns (v1.807.0): re-read the Debit Note of each return still waiting on
 		# money. A debit note set against a later bill in Payment Reconciliation changes its
 		# outstanding amount without any doc_event this app hears, so "Credit Received" would
@@ -3981,10 +3987,11 @@ before_job = ["erpnext_enhancements.monkeypatches.ensure_applied"]
 # after these hooks, before the endpoint runs. accept_google_chat_event acts only on a still-Guest POST
 # to exactly /api/method/erpnext_enhancements.claude_chat.events.receive with no `cmd`, and only when
 # Claude Chat is enabled and the token verifies as an event from this site's own Chat app (signature,
-# expiry, audience, issuer; bound to the Google Cloud project number). Then it signs the request in as
-# a Website User with no roles (patches/create_claude_chat_gateway_user.py) and marks it verified;
-# anything else returns untouched, so frappe answers 401 as before. After the mirror's guard, which
-# never confines that account. See claude_chat/auth.py.
+# expiry, audience, issuer; bound to the Google Cloud project number) and the gateway account exists
+# and is enabled. Then it signs the request in as that account, a Website User with no roles
+# (claude_chat/gateway.py), and marks it verified; anything else returns untouched, so frappe answers
+# 401 as before. Disabling the gateway account switches Claude Chat off whatever its settings say.
+# After the mirror's guard, which never confines that account. See claude_chat/auth.py.
 auth_hooks = [
 	"erpnext_enhancements.knowledge_base.mirror_guard.confine_mirror_account",
 	"erpnext_enhancements.claude_chat.auth.accept_google_chat_event",

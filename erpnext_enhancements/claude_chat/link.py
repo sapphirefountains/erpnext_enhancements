@@ -14,23 +14,27 @@ the binding is made once, by the person, while they are signed in to ERPNext:
    Opening the page changes nothing, so a link sent to someone else cannot join accounts by being
    opened.
 3. :func:`confirm` applies :func:`link_problem`: never Administrator, Guest or the gateway account, a
-   disabled account or a Website User; the account's email must be in the allowed domain; and when
-   Chat shared the person's email it must be the account's own. When Chat did not share it, the Chat
-   display name must match the account's full name; otherwise a System Manager links them from the
-   Desk (a Claude Chat Link row with status Linked).
+   disabled account or a Website User; Frappe Assistant Core's **Enable Assistant Access** must be on
+   for the account (``User.assistant_enabled``, the switch FAC's own endpoint checks); the account's
+   email must be in the allowed domain; and Chat must have shared the person's email, which must be the
+   account's own. When Chat shares no email, a System Manager links them from the Desk (a Claude Chat
+   Link row with status Linked). There is no match by display name: anyone can set theirs.
 
 One Chat identity links to one ERPNext account and the other way round: linking revokes any other
-link either side had. A link stops working the moment its account is disabled or becomes a Website
-User; :func:`linked_user` checks on every request.
+link either side had, and the account's owner is emailed every time a link is made
+(``ClaudeChatLink.on_update``). A link stops working the moment its account no longer passes
+:func:`account_problem`; :func:`check` applies it on every event and the job applies it again before
+it starts. A person whose link stopped qualifying is offered a fresh link (the old row goes back to
+Pending), except when the only problem is Assistant Access: then Chat says so and offers no link,
+because linking again cannot fix it.
 """
 
 import hashlib
 import secrets
-import unicodedata
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, get_datetime, now_datetime
+from frappe.utils import add_to_date, cint, get_datetime, now_datetime
 
 from erpnext_enhancements.claude_chat import constants as c
 from erpnext_enhancements.claude_chat.logs import log_failure
@@ -40,21 +44,83 @@ def token_hash(token):
 	return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
 
 
+#: Frappe Assistant Core's per-user switch ("Enable Assistant Access"). A Custom Field FAC installs on
+#: User; FAC's own endpoint refuses a user whose value is not 1 (``fac_endpoint._check_assistant_enabled``).
+ASSISTANT_FIELD = "assistant_enabled"
+
+
+def assistant_off_text():
+	return _(
+		"Assistant Access is turned off for your ERPNext account, so I can't answer you. "
+		"Ask a System Manager to turn it on."
+	)
+
+
+def account_facts(user):
+	"""The User facts the link rules read, as a dict (empty when there is no such account).
+
+	``assistant_enabled`` reads 0 when Frappe Assistant Core is not installed: without it there are no
+	tools, and the switch it would have added cannot be on."""
+	if not user:
+		return frappe._dict()
+	has_switch = frappe.get_meta("User").has_field(ASSISTANT_FIELD)
+	fields = ["name", "email", "full_name", "enabled", "user_type"] + (
+		[ASSISTANT_FIELD] if has_switch else []
+	)
+	row = frappe.db.get_value("User", user, fields, as_dict=True)
+	if not row:
+		return frappe._dict()
+	row = frappe._dict(row)
+	if not has_switch:
+		row[ASSISTANT_FIELD] = 0
+	return row
+
+
+def check(chat_user):
+	"""``(user, refusal)`` for a Chat identity: at most one of the two is set.
+
+	* ``(user, None)``: linked, and the account may use Claude now.
+	* ``(None, text)``: linked to an account that passes every rule but Assistant Access. The person is
+	  told so and offered no link: linking again cannot turn the switch on.
+	* ``(None, None)``: not linked, or linked to an account that no longer qualifies. The caller offers
+	  a link, and :func:`issue_token` puts the old row back to Pending."""
+	if not chat_user:
+		return None, None
+	row = frappe.db.get_value(
+		"Claude Chat Link", {"chat_user": chat_user, "status": "Linked"}, ["user", "chat_email"], as_dict=True
+	)
+	user = (row or {}).get("user")
+	if not user or user in c.NEVER_LINKED:
+		return None, None
+	facts = account_facts(user)
+	from erpnext_enhancements.claude_chat import settings as chat_settings
+
+	if identity_problem(
+		user,
+		facts.get("email") or user,
+		facts.get("enabled"),
+		facts.get("user_type"),
+		chat_settings.get().allowed_domain,
+		row.get("chat_email"),
+	):
+		return None, None
+	if not cint(facts.get(ASSISTANT_FIELD)):
+		return None, assistant_off_text()
+	return user, None
+
+
 def linked_user(chat_user):
 	"""The ERPNext account linked to ``chat_user`` and still allowed to use Claude, or None."""
-	if not chat_user:
-		return None
-	user = frappe.db.get_value("Claude Chat Link", {"chat_user": chat_user, "status": "Linked"}, "user")
-	if not user or user in c.NEVER_LINKED:
-		return None
-	row = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True)
-	if not row or not row.enabled or row.user_type != "System User":
-		return None
-	return user
+	return check(chat_user)[0]
 
 
 def issue_token(event):
-	"""Store a fresh link token for the event's Chat user and return the token itself."""
+	"""Store a fresh link token for the event's Chat user and return the token itself.
+
+	Called only when :func:`check` found no usable link. A row still marked Linked therefore names an
+	account that no longer qualifies (disabled, a Website User, out of the domain, another email): it
+	goes back to Pending, without its account, so the person can link again. Leaving it Linked would make
+	every new link fail ``ClaudeChatLink.validate`` on the old account, for good."""
 	token = secrets.token_urlsafe(32)
 	name = frappe.db.get_value("Claude Chat Link", {"chat_user": event["user_name"]}, "name")
 	doc = frappe.get_doc("Claude Chat Link", name) if name else frappe.new_doc("Claude Chat Link")
@@ -62,8 +128,10 @@ def issue_token(event):
 	doc.chat_display_name = (event.get("display_name") or "")[:140]
 	doc.chat_email = (event.get("email") or "")[:140]
 	doc.dm_space = event.get("space_name") or doc.get("dm_space")
-	if doc.get("status") != "Linked":
-		doc.status = "Pending"
+	if doc.get("status") == "Linked":
+		doc.user = None
+		doc.linked_on = None
+	doc.status = "Pending"
 	doc.token_hash = token_hash(token)
 	doc.token_expires = add_to_date(now_datetime(), minutes=c.LINK_TOKEN_MINUTES)
 	doc.flags.ignore_permissions = True
@@ -88,15 +156,10 @@ def pending_for_token(token):
 	return doc
 
 
-def _normal(text):
-	text = unicodedata.normalize("NFKC", text or "").casefold()
-	return " ".join(text.split())
+def identity_problem(user, user_email, enabled, user_type, allowed_domain, chat_email):
+	"""Why this ERPNext account may never stand for this Chat identity, or None. Pure.
 
-
-def account_problem(user, user_email, enabled, user_type, allowed_domain, chat_email):
-	"""Why this ERPNext account may never be linked to this Chat identity, or None. Pure.
-
-	Applies to the link page and to a System Manager linking someone from the Desk alike."""
+	Every rule but Assistant Access, which :func:`account_problem` adds; :func:`check` needs them apart."""
 	if not user or user in c.NEVER_LINKED:
 		return _("This account cannot be linked to Google Chat.")
 	if not enabled:
@@ -112,44 +175,52 @@ def account_problem(user, user_email, enabled, user_type, allowed_domain, chat_e
 	return None
 
 
-def link_problem(
-	chat_email, chat_display_name, user, user_email, user_full_name, enabled, user_type, allowed_domain
-):
-	"""Why this Chat identity may not be linked by the person on the link page, or None. Pure.
+def account_problem(user, user_email, enabled, user_type, allowed_domain, chat_email, assistant_enabled):
+	"""Why this ERPNext account may not be linked to this Chat identity, or None. Pure.
 
-	:func:`account_problem`, and then, when Chat shared no email, the Chat name must be the account's."""
-	problem = account_problem(user, user_email, enabled, user_type, allowed_domain, chat_email)
+	Applies to the link page and to a System Manager linking someone from the Desk alike."""
+	problem = identity_problem(user, user_email, enabled, user_type, allowed_domain, chat_email)
 	if problem:
 		return problem
-	if (chat_email or "").strip():
-		return None
-	if _normal(chat_display_name) and _normal(chat_display_name) == _normal(user_full_name):
-		return None
-	return _(
-		"Google Chat did not share this account's email, and its name ({0}) does not match yours ({1}). "
-		"Ask a System Manager to link it for you."
-	).format(chat_display_name or _("no name"), user_full_name or user)
+	if not cint(assistant_enabled):
+		return _(
+			"Assistant Access is turned off for this ERPNext account. Ask a System Manager to turn it on, "
+			"then link again."
+		)
+	return None
+
+
+def link_problem(chat_email, user, user_email, enabled, user_type, allowed_domain, assistant_enabled):
+	"""Why this Chat identity may not be linked by the person on the link page, or None. Pure.
+
+	:func:`account_problem`, and Chat must have shared the person's email. There is no fallback to the
+	display name: anyone can set theirs to a colleague's."""
+	problem = account_problem(
+		user, user_email, enabled, user_type, allowed_domain, chat_email, assistant_enabled
+	)
+	if problem:
+		return problem
+	if not (chat_email or "").strip():
+		return _(
+			"Google Chat did not share this account's email, so it can't be linked from this page. "
+			"Ask a System Manager to link it for you."
+		)
+	return None
 
 
 def problem_for(doc, user):
 	""":func:`link_problem` for a Claude Chat Link row and an ERPNext account."""
-	row = (
-		frappe.db.get_value(
-			"User", user, ["name", "email", "full_name", "enabled", "user_type"], as_dict=True
-		)
-		or frappe._dict()
-	)
+	row = account_facts(user)
 	from erpnext_enhancements.claude_chat import settings as chat_settings
 
 	return link_problem(
 		doc.chat_email,
-		doc.chat_display_name,
 		row.get("name"),
 		row.get("email") or row.get("name"),
-		row.get("full_name"),
 		row.get("enabled"),
 		row.get("user_type"),
 		chat_settings.get().allowed_domain,
+		row.get(ASSISTANT_FIELD),
 	)
 
 

@@ -107,16 +107,29 @@ def verify(token, expect, certs_for=None, decode=None):
 	return claims
 
 
+#: A forced refresh (a token naming a key id the cached certificates lack) happens at most this often per
+#: URL. Anyone can send a token with a made-up key id, and without a limit each one would cost a request
+#: to Google, from the web worker, inside the request.
+REFRESH_EVERY_SECONDS = 60
+
+
 def fetch_certs(url, refresh=False):
-	"""Google's public certificates at ``url``, as ``{key id: PEM}``, cached for an hour."""
+	"""Google's public certificates at ``url``, as ``{key id: PEM}``, cached for an hour.
+
+	``refresh`` asks for a fresh copy after a key rotation; within :data:`REFRESH_EVERY_SECONDS` of the
+	last forced refresh it returns the cached copy instead, so the token is refused as it would be."""
 	import frappe
 	import requests
 
 	key = "claude_chat_certs|" + url
-	if not refresh:
-		cached = frappe.cache.get_value(key)
-		if cached:
+	cached = frappe.cache.get_value(key)
+	if refresh and cached:
+		last = "claude_chat_certs_refreshed|" + url
+		if frappe.cache.get_value(last):
 			return json.loads(cached)
+		frappe.cache.set_value(last, "1", expires_in_sec=REFRESH_EVERY_SECONDS)
+	if cached and not refresh:
+		return json.loads(cached)
 	response = requests.get(url, timeout=5)
 	response.raise_for_status()
 	certs = response.json()

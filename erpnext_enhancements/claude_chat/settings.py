@@ -26,7 +26,11 @@ def get():
 		allowed_domain=(doc.get("allowed_domain") or "").strip().lower().lstrip("@"),
 		model=(doc.get("model") or c.DEFAULT_MODEL).strip(),
 		effort=doc.get("effort") or "medium",
-		max_tool_rounds=max(1, min(cint(doc.get("max_tool_rounds")) or 12, 30)),
+		max_tool_rounds=max(1, min(cint(doc.get("max_tool_rounds")) or c.DEFAULT_TOOL_ROUNDS, 30)),
+		questions_per_hour=max(
+			1, min(cint(doc.get("max_questions_per_hour")) or c.DEFAULT_QUESTIONS_PER_HOUR, 500)
+		),
+		retention_days=max(7, min(cint(doc.get("retention_days")) or c.DEFAULT_RETENTION_DAYS, 3650)),
 	)
 
 
@@ -52,11 +56,19 @@ def test_connection():
 	def add(check, ok, detail):
 		results.append({"check": check, "ok": bool(ok), "detail": detail})
 
-	add(
-		"Gateway account",
-		frappe.db.exists("User", c.GATEWAY_USER),
-		_("Present.") if frappe.db.exists("User", c.GATEWAY_USER) else _("Missing: run bench migrate."),
-	)
+	gateway = frappe.db.get_value("User", c.GATEWAY_USER, "enabled")
+	if gateway is None:
+		detail = _(
+			"Missing. Run bench --site {0} execute erpnext_enhancements.claude_chat.gateway.ensure "
+			"(bench migrate will not retry the patch that creates it)."
+		).format(getattr(frappe.local, "site", None) or "<site>")
+	elif not gateway:
+		detail = _(
+			"Disabled, so every Google Chat event is refused. Enable the user to switch Claude back on."
+		)
+	else:
+		detail = _("Present and enabled.")
+	add("Gateway account", bool(gateway), detail)
 
 	try:
 		import anthropic

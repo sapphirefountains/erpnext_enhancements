@@ -18,7 +18,8 @@ as it found it:
 * it is a ``POST`` to exactly :data:`constants.EVENT_PATH`, with no ``cmd`` anywhere in the form
   (frappe dispatches ``cmd`` before it looks at the path), and
 * the module is switched on, and the bearer token verifies as an event from this site's Chat app
-  (:mod:`claude_chat.google_token`).
+  (:mod:`claude_chat.google_token`), and
+* the gateway account exists and is enabled.
 
 Then it signs the request in as :data:`constants.GATEWAY_USER`, a Website User with no roles, and
 marks the request verified. The endpoint refuses anything that is not marked. The person who asked
@@ -28,8 +29,9 @@ frappe's own ``set_user`` empties ``form_dict``; the API-key path saves and rest
 (``auth.py`` ``validate_api_key_secret``), and so does this hook. ``validate_auth`` then runs
 ``validate_ip_address`` for the gateway account, which has no IP restriction.
 
-**How it fails:** closed. Any doubt, any exception, a missing gateway account: it returns without
-signing anyone in, and frappe answers 401. A refusal is written to the Error Log at most once every
+**How it fails:** closed. Any doubt, any exception, a missing or disabled gateway account: it returns
+without signing anyone in, and frappe answers 401. Disabling the gateway account is therefore a hard
+off switch that does not depend on the settings page. A refusal is written to the Error Log at most once every
 ten minutes, with the reason and never the token, so a stranger posting junk cannot fill the log.
 
 ``tests/test_claude_chat.py`` drives it over a frappe stub, and ``tests/test_hooks_integrity.py`` pins
@@ -65,8 +67,10 @@ def accept_google_chat_event():
 			settings.audience_type, settings.endpoint_url, settings.google_project_number
 		)
 		google_token.verify(token, expect)
-		if not frappe.db.exists("User", c.GATEWAY_USER):
-			_log_refusal("the gateway account is missing; run bench migrate")
+		if not frappe.db.get_value("User", c.GATEWAY_USER, "enabled"):
+			# Missing, or disabled by a System Manager to switch the module off hard: either way, no.
+			# frappe's set_user does not look at ``enabled`` itself, so this line is the only check.
+			_log_refusal("the gateway account is missing or disabled (see claude_chat/gateway.py)")
 			return
 	except google_token.TokenRejected as e:
 		_log_refusal(str(e))

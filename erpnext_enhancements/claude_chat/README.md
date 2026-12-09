@@ -22,16 +22,22 @@ and scheduled posts in PR 3. It is off until a System Manager ticks **Enabled** 
    token against Google's published keys for **this** project
    ([`google_token.py`](google_token.py)), then signs the request in as the **gateway account**
    (`claude-chat-gateway@erpnext-enhancements.invalid`): a Website User with no roles, no password
-   and no API key, created by
-   [`patches/create_claude_chat_gateway_user.py`](../patches/create_claude_chat_gateway_user.py).
-   A refused token leaves the request as it was, and Frappe answers 401 as before. Every other
-   request passes the hook untouched.
+   and no API key, created by [`gateway.py`](gateway.py). **Disabling that user switches Claude
+   Chat off**, whatever the settings say: the hook refuses a disabled gateway. A refused token leaves
+   the request as it was, and Frappe answers 401 as before. Every other request passes the hook
+   untouched.
 3. **[`events.py`](events.py) reads the event.** It accepts both shapes Google sends: a Workspace
    add-on event (`{"chat": {"messagePayload": …}}`) and a classic Chat app event
-   (`{"type": "MESSAGE", …}`), and answers in the same shape. It refuses people outside the
-   allowed domain, ignores other bots, and looks the person up in **Claude Chat Link**.
-   - Not linked yet: it answers with a **Link my ERPNext account** button (below).
-   - Linked: it records a **Claude Chat Request**, posts a "Working on it…" message, and queues
+   (`{"type": "MESSAGE", …}`), and answers in the same shape. With an allowed domain set it refuses
+   an event from another domain **and one that names no email**; it ignores other bots, and looks
+   the person up in **Claude Chat Link**.
+   - Not linked yet, or linked to an account that no longer qualifies: it answers with a **Link my
+     ERPNext account** button (below).
+   - Linked, but the account's **Enable Assistant Access** is off: a plain sentence saying so, and no
+     button, because linking again cannot fix it.
+   - Already waiting on an answer, or over the hourly cap: a sentence saying so. Nothing is
+     recorded or queued.
+   - Otherwise: it records a **Claude Chat Request**, posts a "Working on it…" message, and queues
      `agent.run` on the `long` queue. Google waits at most 30 seconds for an answer, and Claude
      often takes longer, so the answer is always posted afterwards.
    - A Chat retry of the same message is recognised by its message name (unique on the request) and
@@ -39,16 +45,21 @@ and scheduled posts in PR 3. It is off until a System Manager ticks **Enabled** 
 4. **[`agent.py`](agent.py) answers** as the linked person (`frappe.set_user`). It sends the
    question, the last few answers from the same conversation, and the read-only tools the person may
    use to Claude, runs each tool Claude asks for through Frappe Assistant Core's registry (so FAC's
-   permission checks and audit apply), and loops until Claude answers or the round limit is reached.
+   permission checks and audit apply), and loops until Claude answers, the round limit is reached
+   (8 unless set), or the answer's time budget runs out: no Claude call starts after 360 seconds,
+   each call gets at most 90 (one retry), and the job's timeout is 600.
    The "Working on it…" message becomes a live checklist of the lookups, then the answer, with a
    one-line footer of what was checked. Long answers are split below Chat's 4,096-character limit.
 5. **The request row keeps the record**: the question, the answer, each tool call, tokens in and
-   out, and an estimated cost in US dollars.
+   out, and an estimated cost in US dollars. The answer is recorded **before** it is posted.
+   Requests older than the retention setting (90 days unless set) are deleted every night.
 
 **A deploy flushes the job queues and restarts the workers**, which drops a queued answer without a
-trace. [`sweep.py`](sweep.py) runs every five minutes: a request still Queued after five minutes
-with no attempt is queued again once; one still Queued after ten minutes, or Running after fifteen,
-is marked Interrupted and the person is told to ask again.
+trace. [`sweep.py`](sweep.py) runs every five minutes and looks only at requests whose job RQ no
+longer holds (a question still waiting behind other jobs is left alone): one still Queued after five
+minutes with no attempt is queued again once; one still Queued after ten minutes, or Running after
+fifteen, is marked Interrupted and the person is told to ask again. It re-reads the request under a
+row lock first, so a job that claimed or finished it in the meantime wins.
 
 ## Linking a Chat user to an ERPNext account
 
@@ -62,20 +73,29 @@ event, so each person links once, while signed in to ERPNext:
    joined, and has one **Link** button, a POST with Frappe's CSRF token. Opening the page changes
    nothing.
 3. [`link.py`](link.py) `confirm` refuses Administrator, Guest and the gateway account, a disabled
-   account or a Website User, and an email outside the allowed domain. When Chat shared the
-   person's email it must be the account's own; when it did not, the Chat display name must match
-   the account's full name. Otherwise a System Manager links them from the Desk: open
-   **Claude Chat Link**, pick the row, choose the user and set the status to Linked.
+   account or a Website User, an account whose **Enable Assistant Access** is off (Frappe Assistant
+   Core's per-user switch, the one its own endpoint checks), and an email outside the allowed
+   domain. Chat must have shared the person's email, and it must be the account's own. There is no
+   match by display name: anyone can set theirs. When Chat shares no email, a System Manager links
+   them from the Desk: open **Claude Chat Link**, pick the row, choose the user and set the status
+   to Linked.
 
-One Chat identity links to one ERPNext account and the other way round. A link stops working the
-moment its account is disabled or becomes a Website User. Typing `unlink` revokes it.
+**The account's owner is emailed every time a link is made**, by the page or in the Desk: which
+Chat account, when, by whom, and how to undo it. One Chat identity links to one ERPNext account and
+the other way round. Every event and the job check the link again, so it stops working the moment
+its account is disabled, becomes a Website User, leaves the domain or has Assistant Access switched
+off. A person whose account stopped qualifying is offered a fresh link (the old row goes back to
+Pending). Typing `unlink` revokes it.
 
 ## What Claude may use
 
 `constants.READ_TOOLS`: Frappe Assistant Core's read tools (`get_document`, `list_documents`,
-`search`, `generate_report` and the rest) and this app's read-only assistant tools. Each is offered
-only if FAC gives the person access to it, and runs as them. **`run_database_query` is left out on
-purpose**, because SQL never consults DocPerm. No tool that writes is on the list, and
+`search` and the rest) and this app's read-only assistant tools. Each is offered only if FAC gives
+the person access to it, and runs as them. **Left out on purpose:** `run_database_query`, because
+SQL never consults DocPerm, and read-only tools that spend money or queue work, which a chat
+question should not do unasked: `generate_report` (can queue a Prepared Report), `supplier_search`
+and `item_naming_suggest` (Gemini), `crew_day_route` and `crew_schedule_suggestions` (Google
+Routes). `crew_who_is_free` stays, because it prices drives without calling Google. No tool that writes is on the list, and
 [`tests/test_claude_chat.py`](../tests/test_claude_chat.py) fails the build if one is added that the
 AI write gate counts as a write. Frappe Assistant Core stays optional: nothing here imports it at
 module load.
@@ -93,7 +113,8 @@ module load.
 | [`formatting.py`](formatting.py) | Markdown to Chat markup, splitting, the checklist and footer |
 | [`link.py`](link.py) | The account link: tokens, the rules, the confirm endpoint |
 | [`settings.py`](settings.py) | Reading Claude Chat Settings, **Test connection**, storing a service account key |
-| [`sweep.py`](sweep.py) | The five-minute sweep for requests a deploy cut off |
+| [`gateway.py`](gateway.py) | Creates the gateway account; the patch runs it, and it is safe to run again by hand |
+| [`sweep.py`](sweep.py) | The five-minute sweep for requests a deploy cut off, and the nightly purge of old requests |
 | [`logs.py`](logs.py) | A hand-built Error Log that never raises (no request data in it) |
 | [`../www/claude-chat-link.html`](../www/claude-chat-link.html), [`../www/claude_chat_link.py`](../www/claude_chat_link.py) | The account-link page |
 
@@ -101,9 +122,9 @@ module load.
 
 | DocType | What it holds |
 |---|---|
-| **Claude Chat Settings** (Single) | Enabled, the Google Cloud project number, the token audience and endpoint URL, the allowed domain, the Anthropic API key (Password), an optional service account key, model, effort and the tool round limit. System Manager only |
+| **Claude Chat Settings** (Single) | Enabled, the Google Cloud project number, the token audience and endpoint URL, the allowed domain, the Anthropic API key (Password), an optional service account key, model, effort, the tool round limit, questions per person per hour and how long requests are kept. Blank numbers mean the code's defaults (8, 20, 90 days). System Manager only |
 | **Claude Chat Link** | One row per Chat user: status (Pending, Linked, Revoked), the ERPNext user, the Chat id, display name and email, the direct message space, and the token hash |
-| **Claude Chat Request** | One row per question: status (Queued, Running, Answered, Failed, Interrupted), who asked, where, the question and answer, tool calls, tokens and cost. Read-only, System Manager only |
+| **Claude Chat Request** | One row per question: status (Queued, Running, Answered, Failed, Interrupted), who asked, where, the question and answer, tool calls, tokens and cost. Read-only, System Manager only; it cannot be shared, emailed, exported or printed. Deleted after the retention period |
 
 ## Setup
 
@@ -133,7 +154,9 @@ until **Test connection** passes every check.
      `https://<the site>/api/method/erpnext_enhancements.claude_chat.events.receive`.
    - Under **Authentication audience**, choose **HTTP endpoint URL** (the default when the app is
      built as a Workspace add-on) or **Project number**. Whichever you pick goes in the settings
-     below.
+     below. **A classic Chat app (one not built as a Workspace add-on) must use Project number.**
+     Under the URL audience its tokens name Chat's own account, which is the same for every Google
+     Cloud project, so they cannot prove the event came from this one, and they are refused.
    - Under **Visibility**, start with specific people (yourself), then widen it.
    - Turn on **Log errors to Logging**.
 
@@ -150,17 +173,30 @@ until **Test connection** passes every check.
 
 5. **Test connection.** It checks the gateway account, the library, the API key, posting to Chat,
    the tools available to you, and the event settings. Fix anything it flags, then tick
-   **Enabled** and save.
+   **Enabled** and save. If it says the gateway account is missing (its patch failed once, and
+   `bench migrate` never retries a patch recorded in `tabPatch Log`), create it with:
 
-6. **Try it.** Message the app in Chat, press **Link my ERPNext account**, confirm on the page, and
-   ask a question.
+   ```bash
+   bench --site <the site> execute erpnext_enhancements.claude_chat.gateway.ensure
+   ```
+
+6. **Assistant Access for each person.** Claude answers only people whose ERPNext account has
+   Frappe Assistant Core's **Enable Assistant Access** ticked (on the User). Tick it for the
+   pilot group.
+
+7. **Try it.** Message the app in Chat, press **Link my ERPNext account**, confirm on the page, and
+   ask a question. The account's owner gets an email saying the link was made.
 
 ## Known limits of PR 1
 
 - **Direct messages only, read-only.** See the top of this file for what PR 2 and PR 3 add.
 - **One background worker.** The bench runs one worker for the `long`, `default` and `short`
-  queues, so a long answer delays other background jobs while it runs. A second worker for `long`
-  is planned with PR 2.
+  queues, so an answer holds it and other background jobs wait while it runs. PR 1 bounds that:
+  one question in flight per person, an hourly cap per person (Claude Chat Settings, 20 unless set),
+  a 360-second budget for an answer's Claude calls and a 600-second job timeout. A second worker for
+  `long` is planned with PR 2.
+- **The Google token does not cover the request body.** It proves Chat sent a request for this
+  project; TLS protects the body. See the residual risks in ADR 0020.
 - **Attachments are not read yet.** A message with only an attachment gets a note saying so.
 - **Posting without a key is unproven on this host.** If **Test connection** says posting fails
   without a key, store a service account key (step 4).

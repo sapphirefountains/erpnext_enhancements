@@ -19,9 +19,14 @@ LINK_ROUTE = "/claude-chat-link"
 GATEWAY_USER = "claude-chat-gateway@erpnext-enhancements.invalid"
 
 #: Who signs Chat's events, by the audience the Chat API configuration names.
+#: "Project number": a JWT that chat@system.gserviceaccount.com signs itself, audience the project
+#: number. The only choice for a classic Chat app (one not built as a Google Workspace add-on).
 #: "HTTP endpoint URL": a Google OIDC ID token, issuer accounts.google.com, audience the URL, and an
-#: ``email`` claim naming Chat (a classic Chat app) or the project's add-on service agent.
-#: "Project number": a JWT that chat@system.gserviceaccount.com signs itself, audience the number.
+#: ``email`` claim that must name this project's add-on service agent (``ADDON_AGENT``). A URL-audience
+#: token whose email is Chat's own account is refused, never accepted: that email is the same for every
+#: Google Cloud project, and the audience is a URL any project's Chat app can be pointed at, so nothing
+#: in such a token says the event came from this site's project. ``google_token.expectation`` holds the
+#: rule and ``tests/test_claude_chat.py`` pins it.
 AUDIENCE_URL = "HTTP endpoint URL"
 AUDIENCE_PROJECT = "Project number"
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
@@ -42,9 +47,35 @@ SECONDS_BETWEEN_EDITS = 1.2
 #: Chat refuses a message over 4,096 characters; answers are split below that.
 MESSAGE_LIMIT = 3900
 
-#: A request still Queued or Running after this many minutes was cut off (a deploy flushes the
-#: queue and restarts the workers), and the sweep tells the person to ask again.
+#: A request still Queued after this many minutes, with no job waiting for it, was cut off (a deploy
+#: flushes the queue and restarts the workers), and the sweep tells the person to ask again.
 STUCK_AFTER_MINUTES = 10
+
+#: The background job. This bench has ONE worker for the long, default and short queues alike, so an
+#: answer holds that worker for as long as it runs and every other background job waits behind it.
+#: Hence the limits below: one question in flight per person, an hourly cap per person (Claude Chat
+#: Settings), and a wall-clock budget for the whole answer that the job timeout sits above.
+JOB_METHOD = "erpnext_enhancements.claude_chat.agent.run"
+JOB_QUEUE = "long"
+#: RQ kills the job after this. Above ANSWER_SECONDS, with room for slow tools and posting the answer.
+JOB_TIMEOUT_SECONDS = 600
+#: The tool loop stops starting new Claude calls after this long and answers with what it has.
+ANSWER_SECONDS = 360
+#: One Claude call may take at most this long, and never longer than what is left of ANSWER_SECONDS.
+#: The client retries once, so the worst case is ANSWER_SECONDS + CALL_TIMEOUT_SECONDS (450 s) of
+#: Claude calls, under JOB_TIMEOUT_SECONDS. A tool's own run time is not bounded here: the job timeout
+#: is the backstop for a slow one.
+CALL_TIMEOUT_SECONDS = 90
+#: With less than this left, Claude is told to answer now with what it found.
+WRAP_UP_SECONDS = 120
+#: With less than this left, no further call is started.
+MIN_CALL_SECONDS = 20
+
+#: Defaults for Claude Chat Settings fields left blank (or 0). A blank on a Single is the normal state
+#: on a site that has never saved the page, so the code, not the JSON default, is what applies.
+DEFAULT_TOOL_ROUNDS = 8
+DEFAULT_QUESTIONS_PER_HOUR = 20
+DEFAULT_RETENTION_DAYS = 90
 #: A link button works for this long.
 LINK_TOKEN_MINUTES = 30
 #: Earlier answers in the same conversation that go back to Claude as context.
@@ -65,12 +96,15 @@ PRICES = {
 #: The tools Claude may call in this first version: read-only ones, by name. Each is still offered
 #: only when Frappe Assistant Core gives the person access to it, and runs as that person. No tool
 #: that writes is here, so nothing reaches the AI write gate yet; tests/test_claude_chat.py holds this
-#: list apart from every tool the gate counts as a write. run_database_query is left out on purpose:
-#: SQL never consults DocPerm.
+#: list apart from every tool the gate counts as a write. Left out on purpose:
+#: * run_database_query: SQL never consults DocPerm.
+#: * Read-only tools that spend money or queue work, which a chat question should not do unasked:
+#:   generate_report (can queue a Prepared Report), supplier_search and item_naming_suggest (Gemini
+#:   calls), crew_day_route and crew_schedule_suggestions (Google Routes calls).
+#:   crew_who_is_free stays: it prices drives without calling Google.
 READ_TOOLS = (
 	# Frappe Assistant Core's own
 	"fetch",
-	"generate_report",
 	"get_doctype_info",
 	"get_document",
 	"list_documents",
@@ -85,14 +119,11 @@ READ_TOOLS = (
 	"contract_signing_status",
 	"control_panel_status",
 	"crew_conflicts",
-	"crew_day_route",
-	"crew_schedule_suggestions",
 	"crew_who_is_free",
 	"document_intake_queue",
 	"fetch_knowledge_article",
 	"fetch_knowledge_source",
 	"item_naming_check",
-	"item_naming_suggest",
 	"kpi_dashboard_status",
 	"list_company_knowledge",
 	"maintenance_contract_status",
@@ -108,7 +139,6 @@ READ_TOOLS = (
 	"rental_board",
 	"search_company_knowledge",
 	"stripe_payment_status",
-	"supplier_search",
 	"training_compliance_status",
 	"training_course_catalog",
 	"training_learner_record",

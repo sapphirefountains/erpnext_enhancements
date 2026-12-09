@@ -19,7 +19,11 @@
   "anthropic_api_key",
   "model",
   "effort",
-  "max_tool_rounds"
+  "max_tool_rounds",
+  "limits_section",
+  "max_questions_per_hour",
+  "column_break_limits",
+  "retention_days"
  ],
  "fields": [
   {
@@ -52,7 +56,7 @@
   },
   {
    "default": "HTTP endpoint URL",
-   "description": "Must match the Chat API configuration. A Google Workspace add-on (Google's default for new Chat apps) uses HTTP endpoint URL. A Chat API app should use Project number.",
+   "description": "Must match the Chat API configuration. A Google Workspace add-on (Google's default for new Chat apps) can use HTTP endpoint URL. A classic Chat app (not an add-on) must use Project number: under HTTP endpoint URL its events are refused.",
    "fieldname": "audience_type",
    "fieldtype": "Select",
    "label": "Authentication Audience",
@@ -104,17 +108,42 @@
    "options": "medium\nlow\nhigh"
   },
   {
-   "default": "12",
-   "description": "The most rounds of ERPNext lookups for one question (1 to 30).",
+   "default": "8",
+   "description": "The most rounds of ERPNext lookups for one question (1 to 30). Blank or 0 means 8.",
    "fieldname": "max_tool_rounds",
    "fieldtype": "Int",
    "label": "Max Lookup Rounds"
+  },
+  {
+   "fieldname": "limits_section",
+   "fieldtype": "Section Break",
+   "label": "Limits"
+  },
+  {
+   "default": "20",
+   "description": "The most questions one person may ask in an hour (1 to 500). Blank or 0 means 20. One question per person runs at a time either way: this bench has one background worker, and every answer holds it.",
+   "fieldname": "max_questions_per_hour",
+   "fieldtype": "Int",
+   "label": "Questions per Person per Hour",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_limits",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "90",
+   "description": "Claude Chat Requests (each question, its answer and its cost) older than this are deleted every night (7 to 3650). Blank or 0 means 90.",
+   "fieldname": "retention_days",
+   "fieldtype": "Int",
+   "label": "Keep Requests for (Days)",
+   "non_negative": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-09 12:00:00.000000",
+ "modified": "2026-12-09 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Claude Chat",
  "name": "Claude Chat Settings",

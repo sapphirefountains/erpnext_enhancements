@@ -106,8 +106,11 @@ def _require_desk_session():
 
     Outside a web request (a job, the console, ``bench run-tests``) there is no header, and this
     does nothing. An ``auth_hooks`` authenticator that reads some other header would not be seen
-    here; this app registers none. ``marketing.publish.approval.browser_request`` is the same
-    idea for approving a social post.
+    here. This app's two entries do not: ``knowledge_base.mirror_guard`` only confines an account
+    that an API key already signed in, and ``claude_chat.auth`` signs a request in only when it
+    carries ``Authorization: Bearer`` (Google Chat's own token), and only on Claude Chat's event
+    path, so any such request is refused here as well. ``marketing.publish.approval.browser_request``
+    is the same idea for approving a social post.
     """
     if getattr(getattr(frappe, "local", None), "request", None) is None:
         return
