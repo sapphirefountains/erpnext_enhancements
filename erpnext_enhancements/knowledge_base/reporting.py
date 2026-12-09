@@ -532,7 +532,7 @@ def _creator_problems(version, add):
 	the controller's ``before_validate``, which no flag skips), and ``contributors`` sits at
 	permlevel 1, which nobody may write. So only a later rewrite breaks it: of ``owner``, which would
 	make someone else's draft theirs to publish alone (``workflow._owns``) and which the controller
-	refuses since v1.896.0 (``workflow.owner_change_problem``), or of ``contributors``. Renaming a
+	refuses since v1.897.0 (``workflow.owner_change_problem``), or of ``contributors``. Renaming a
 	User breaks it too: Frappe rewrites ``owner`` in every table on a rename and leaves a text field
 	alone, so the row then names the same person twice and is worth a look all the same."""
 	day = _date(_get(version, "creation"))

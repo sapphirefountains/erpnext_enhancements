@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.896.0] - 2026-12-09
+## [1.897.0] - 2026-12-09
 
 ### Changed
 
@@ -148,6 +148,157 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the `creation` cutoff on both sides, with a missing or unreadable `creation` checked. The form's
     Publish, run in node: a double-click and a double Yes each make one question and one request, and
     No, a refused request and a refused save each release it.
+
+## [1.896.0] - 2026-12-09
+
+### Added
+
+- **AI Pending Action cards say what they do, in plain words, and open what they made.** The
+  operations manager asked on 2026-12-09 for "a userfriendly diff" on AI Pending Actions, and a
+  button to open the document an action creates once it has run. Until now the form showed the
+  tool name, a risk band and the raw JSON arguments, and an executed card gave no way to the record
+  except reading its name out of the result.
+  - **The card.** The form opens on a one-line headline in labels, not fieldnames ("Change Task
+    TASK-1 “Fix pump”: Status Working → Completed", "Create a Task “Order nozzles” in project
+    PRJ-00580", "Change 3 Suppliers: Supplier Group → Pumps"). Under it: for an update, each field
+    with its value now and the value it will have, formatted as the Desk shows them (dates, money,
+    Yes/No, a Link with its title), and child-table rows added, removed or changed; for a create,
+    the fields it sets; for a delete or cancel, what goes, with its title; for a batch (`records`,
+    `documents`, `names`), one row per record. If a record changed after the card was proposed, a
+    warning says who changed it and when. The tool, risk, arguments, result and hashes are under a
+    collapsed **Details** section. The *Expires At* help now says "the expiry sweep" rather than
+    "the hourly sweep", which stays true if that sweep's schedule changes.
+  - **After it runs.** An executed card gets a primary **Open Task TASK-…** button, or a list of
+    links for a batch, with any records a `continue` batch could not save and why. The route is
+    built from the record's DocType and name, never from a stored URL. A failed card shows its error
+    in plain words, with the exception type and timing stripped; canceled and expired cards say that
+    nothing ran. Executed rows in the list get an **Open** button too (not for a delete, nor for a
+    batch, which names no single record).
+  - **Too long, before anyone confirms.** A value longer than its varchar column holds (`df.length`,
+    else 140) is flagged on the card, with a note that confirming will fail. In the two months to
+    2026-12-09, 48 cards failed after approval, a 150-character Task subject among them.
+  - **The notification.** The bell notification for a new card shows the same headline (clicking it
+    opens the card, as before).
+  - **A link the assistant can hand over.** The gate's envelope now carries `approval_url`, the
+    card's own Desk address (`frappe.utils.get_url_to_form`, so `/desk/ai-pending-action/<name>` on
+    the request's host, never a hand-built `/app/` path), and its message asks the model to give
+    the user that link exactly as returned. `check_ai_pending_action` repeats it while the card is
+    Pending. The FAC skill `ai_write_confirmation.md` now says to show `approval_url` verbatim and
+    never to write a link, replacing its stale `/app/ai-pending-action/...` link and "default 1
+    hour". The anti-fabrication wording, `status`, `executed` and `output` are unchanged, and
+    opening the link runs nothing.
+  - **How long is left.** The envelope and `check_ai_pending_action` also give `expires_in`,
+    the time left in words ("about 3 hours"), and ask the model to tell the user. This is the
+    operations manager's pick on 2026-12-09: keep the expiry at a few hours and show the time
+    left. It uses words rather than a clock time because `expires_at` is the site's local time
+    with no zone, and a model would pass it on as the reader's own.
+  - **The list opens on your own cards.** `listview_settings.filters` defaults the list to cards you
+    asked for (v16 keeps your own filters once you save some), and the AI Governance workspace's
+    *Pending Confirmations* shortcut counts and opens only yours. A System Manager or AI Auditor,
+    who can read everyone's cards, gets a **Show everyone's** / **Show only mine** button. The
+    permission rows are unchanged; managers seeing everyone's cards by default was confusing in
+    staff training.
+  - **Knowledge-base cards open what they made.** A `draft_knowledge_article` card opens its
+    Knowledge Article Version. A `save_knowledge_source` card opens its Knowledge Source: that tool
+    returns `source`, not `name`, so the gate never stamps a target name, and the card reads it
+    from the result instead.
+  - **One builder.** `assistant_tools/pending_action_view.describe_pending_action` returns the parts
+    as data, as plain text and as escaped HTML, for other surfaces to reuse. Its `text` is the same
+    for the same card and record state, and `include_model_text=False` leaves out free text the
+    model wrote that is not a value being written (a cancel's reason, a fallback summary), listed
+    in `model_text`. The form reads it
+    through `pending_action_view.get_card_view`, a GET endpoint. It sits outside `gating_api` on
+    purpose: every `gating_api` endpoint is POST-only and refuses token authentication, and reading a
+    card decides nothing. It lives in `assistant_tools/` because nothing outside that package may
+    import it (the FAC-optional rule), and it is not an MCP tool.
+  - **Nothing about what is approved or run changed.** Confirm, cancel, the arguments, their hash,
+    the seal, the expiry and `_require_desk_session` are untouched; the confirm question shows the
+    headline instead of the summary once the card has loaded, escaped as before.
+  - **Built not to leak.** `get_card_view` checks the card's own read permission before it loads
+    anything. A record's current values are shown only while the card is Pending, only when the
+    viewer may read that record, and only the fields their permlevels allow
+    (`copy_with_fieldlevel_read_permissions`); a denylisted DocType never shows them, and a Link's
+    title follows the same rule. A value the gate redacted, a Password field and a credential-like
+    key show as "(hidden)". The builder reads only `arguments`, the redacted copy; a test fails the
+    build if the module mentions `sealed_arguments` or any way to read it, or calls a write. The
+    form puts the server's HTML straight into the card field's wrapper and never through the HTML
+    control's `set_value`, which runs its content through `frappe.render`, a template engine, where
+    model-written text would be executed.
+  - Two new bench-free suites, each in its own CI step:
+    `tests/test_ai_pending_action_view.py` (unittest, own frappe stub: formatting, permission and
+    permlevel rules, redaction, escaping, batch shapes, outcomes, too-long values, model text, the
+    endpoint and the notification) and `scripts/test_ai_pending_action_form.mjs` (the form and list
+    scripts run inside `new Function`, as Frappe loads them, including the default filter and its
+    toggle). `test_ai_gate_unit` covers `approval_url` and `expires_in` in the envelope and in
+    `check_ai_pending_action`. `scripts/test_form_toolbar.mjs` lists the form's **Open** button as
+    a reviewed escape: one button, on an Executed card only, so it never shows beside Confirm &
+    Execute.
+  - **Security review fixes, before merge.** The card's headline is also the Confirm prompt, and
+    the independent review found three ways it could misstate what runs:
+    - `document_action` with action "Cancel" or "AMEND" read as "Submit": the card matched the
+      exact lower-case words, and FAC lower-cases first. It now reads the action exactly as FAC
+      3.1-3.4.1 do (`str(action or "").strip().lower() or "submit"`). An action FAC does not
+      know reads "Run document action “…”", with a note that it should be refused, never a
+      verb of ours.
+    - A real change could read "(no change)", and a whole update "with no field changing". The
+      comparison used the shown values, which are clipped at 200 characters, whitespace-collapsed,
+      stripped of markup and rounded, so these all compared equal: a sentence added past
+      character 200, text wrapped in a link to another site, and a number below the shown
+      precision. Changes are now judged on the raw values; only None against "" and trailing
+      whitespace count as equal. A difference the display hides is said in words: "The text
+      changes after character 250.", a formatting or markup change, or the exact numbers.
+    - An update with both `edits` and `data` named only the edits; FAC applies both in one
+      save. The headline now names every field that changes.
+    - A replaced child-table row could read as unchanged when it cleared a column. FAC 3.4.1
+      replaces a table whose rows carry no `name` with `doc.set(field, [])` and `append`, so every
+      column a new row leaves out goes back to its default. The card compared only the columns
+      the new row gave, so a dependency row that keeps its task but drops its note read "no field
+      changing". Found by the re-review. A row now matches a current one only when every column
+      matches. A left-out column still matches if `fetch_from` fills it again, or if it already
+      holds the default the save fills in. That default comes from Frappe 16.61's
+      `Document._set_defaults`, through `create_new.get_static_default_value`: a plain default,
+      or a Select's first option. Otherwise the row is listed as changed, and each cleared column
+      is shown as its old value → "(cleared)". The new value reads "(its default)" when it
+      depends on who confirms. That covers a Link to anything but User, which
+      `get_user_default_value` can fill from the confirming user's defaults or a default User
+      Permission. It also covers a `__user`, `Today`, `now` or `:` default. Columns above the
+      viewer's level are never compared or shown, and such a table says "(columns you cannot
+      read are not compared)". A `fetch_from` column is refilled from its source record at the
+      save. If that record changed since, the column's new value is not shown.
+    - Rows kept in another order are a change. FAC appends the new rows in the order given, so
+      the table says "(rows are re-created in this order)" and the headline "rows reordered".
+      Found by the third review.
+    - Pairing replaced rows no longer slows the card down as the table grows. It used to compare
+      every new row with every current row, column by column, in the web request that builds
+      the card. On a test stub, 600 rows of 28 columns took 10 seconds. Current rows are now
+      indexed by the values of the columns a new row gives, so pairing needs one lookup per row.
+      The work is also capped (`MAX_ROW_COMPARE_WORK`), because nothing caps how many rows a
+      card carries. Past the cap the card says "600 rows replaced by 600; rows not compared one
+      by one". On the same stub, 600 distinct rows now pair in 0.05 s, and any table stops at
+      the cap in about 0.12 s. The headline also counts every row: it used to count only the 20
+      it shows.
+
+    From the same review:
+    - "Cannot read" and "not found" read the same. Before anything checks whether a record
+      exists, the card asks for read permission on its DocType. It asks about the record itself
+      only after `db.exists` finds it. That order also holds for Link titles. Frappe 16.61's
+      `has_permission` loads a record name it is given, and for a missing one its `frappe.throw`
+      leaves a "not found" message. That message would reach the viewer through
+      `_server_messages`, so it worked as an existence check. Found by the re-review.
+    - A Link title from a denylisted DocType is never shown.
+    - A child table above the viewer's level reads "the rows it replaces are not shown", where it
+      read as empty.
+    - A create opens only the record its result names, never the call's own `name` argument. The
+      list's row button skips creates, because confirming keeps that argument as `target_name`.
+    - Docstrings that said the notification reads no record now say that Link titles are looked
+      up.
+
+### Fixed
+
+- **A new card's notification no longer puts the model's text into the page as HTML.** Frappe
+  16.61's notification dropdown renders a Notification Log's `title` as HTML, and its
+  `before_insert` copies `subject` into an empty `title`. The gate wrote the card's summary, which a
+  model wrote, into `subject` unescaped. The `title` is now set, escaped; `subject` stays plain.
 
 ## [1.895.0] - 2026-12-09
 

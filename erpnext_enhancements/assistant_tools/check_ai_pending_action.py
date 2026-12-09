@@ -17,7 +17,7 @@ import frappe
 from frappe import _
 from frappe_assistant_core.core.base_tool import BaseTool
 
-from erpnext_enhancements.assistant_tools._gate import annotations_for
+from erpnext_enhancements.assistant_tools._gate import annotations_for, approval_url, time_left
 
 
 class CheckAiPendingAction(BaseTool):
@@ -64,7 +64,11 @@ class CheckAiPendingAction(BaseTool):
             return {
                 "success": True,
                 "pending_actions": [
-                    {**row, "expires_at": str(row.expires_at), "creation": str(row.creation)}
+                    _with_url(
+                        {**row, "expires_at": str(row.expires_at), "creation": str(row.creation)},
+                        row.name,
+                        row.expires_at,
+                    )
                     for row in pending
                 ],
             }
@@ -100,4 +104,27 @@ class CheckAiPendingAction(BaseTool):
             payload["note"] = (
                 "Still awaiting human confirmation in ERPNext. Do not fabricate a result."
             )
+            url = approval_url(action.name)
+            if url:
+                # The same address the envelope gave, for a later "is it approved yet?".
+                payload["approval_url"] = url
+                payload["note"] += (
+                    " To confirm it, the user opens approval_url, exactly as given; never "
+                    "write a link yourself."
+                )
+            left = time_left(action.expires_at)
+            if left:
+                payload["expires_in"] = left
+                payload["note"] += f" It expires in {left}; tell the user how long they have."
         return payload
+
+
+def _with_url(row, name, expires_at=None):
+    """A listed pending action with its card's address and time left, when they can be built."""
+    url = approval_url(name)
+    if url:
+        row["approval_url"] = url
+    left = time_left(expires_at)
+    if left:
+        row["expires_in"] = left
+    return row

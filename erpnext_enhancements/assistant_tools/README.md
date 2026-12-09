@@ -43,6 +43,18 @@ for AI Writes** is ON. The field's default is OFF, but the v1.525.0 patch
   Frappe's CSRF check, so a link to `confirm_action` in an assistant reply
   used to run the action on one click; and a token (an MCP client's OAuth
   token, an API key) must never be able to decide its own proposals.
+- **The card in plain words (v1.896.0).** `pending_action_view.py` turns a card into a
+  headline, a before/after per record and, once it has run, links to what it made
+  (`describe_pending_action`, which returns data, plain text and escaped HTML). The form reads
+  it through `get_card_view`, which is GET-only and sits outside `gating_api` so that module's
+  POST-only rule stays whole. A record's current values appear only when the viewer may read the
+  record and the field; redacted and Password values never do, and the module never reads
+  `sealed_arguments`. `_notify_requester` uses the same headline, escaped. The envelope
+  carries `approval_url` (`_gate.approval_url`, the card's Desk address from
+  `get_url_to_form`), which the model is asked to give the user verbatim, and
+  `check_ai_pending_action` repeats it while the card is Pending. Both also give `expires_in`,
+  the time left in words (`_gate.time_left`). See
+  [`ai_governance/README.md`](../ai_governance/README.md#the-card-in-plain-words-v18950).
 - Confirming executes the arguments **as proposed**. The card shows credential-like values as
   `***REDACTED***`, and `_propose` seals the real ones in the hidden Password field
   `sealed_arguments`. `confirm_action` restores them and refuses if it can't. It masks sealed
@@ -110,7 +122,7 @@ for AI Writes** is ON. The field's default is OFF, but the v1.525.0 patch
   assistant can't open its own window, rewrite a card after it was read, or
   edit its audit trail. Since v1.538.0 it also covers the Knowledge Base's
   two doctypes (WI-080): company knowledge is published only by a KB Approver
-  in a browser, never through a card (since v1.896.0 that may be a draft they
+  in a browser, never through a card (since v1.897.0 that may be a draft they
   created or asked an AI to draft), and since v1.569.0 their child table, the
   article's Revision History (`KNOWLEDGE_BASE_CHILD_DOCTYPES`, which v16's
   parent check already refuses to a generic write). It is built from those

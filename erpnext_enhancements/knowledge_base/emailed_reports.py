@@ -22,7 +22,7 @@ not the person:
 
 Without this guard, anyone with Report Manager could have the Integrity report's rows mailed daily
 to any address: version names, review states, and owner, submitter, contributor and approver ids
-(the Creator check, since v1.896.0, names a version's contributors), which the Version's DocPerm
+(the Creator check, since v1.897.0, names a version's contributors), which the Version's DocPerm
 withholds from everyone without a KB role. (Never draft text: the report selects
 none.) The whitelisted *Send Now* and *Download* run as the person and are refused by v16 already.
 

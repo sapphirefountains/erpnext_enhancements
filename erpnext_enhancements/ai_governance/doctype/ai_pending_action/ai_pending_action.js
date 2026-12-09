@@ -1,13 +1,70 @@
 /**
- * AI Pending Action form — Confirm / Cancel buttons.
+ * AI Pending Action form — the plain-words card, and the Confirm / Cancel buttons.
  *
- * Calls the whitelisted endpoints in assistant_tools/gating_api.py by dotted
- * path (frappe.call resolves them at request time — no Python import, which
- * keeps the FAC-optional tripwire green). Buttons only show on Pending rows
- * for the requester or a System Manager; the server re-checks identity and
- * expiry regardless.
+ * Calls the whitelisted endpoints in assistant_tools/ by dotted path (frappe.call
+ * resolves them at request time — no Python import, which keeps the FAC-optional
+ * tripwire green). Buttons only show on Pending rows for the requester or a System
+ * Manager; the server re-checks identity and expiry regardless.
+ *
+ * The card (pending_action_view.get_card_view) is read-only: what the action does, the
+ * records' values now and after, and once it has run, a button to open what it made. It
+ * changes nothing about what Confirm runs.
  */
 const REDACTED = "***REDACTED***";
+const CARD_VIEW = "erpnext_enhancements.assistant_tools.pending_action_view.get_card_view";
+
+// The card arrives as HTML the server built and escaped (pending_action_view.render_html).
+// It goes straight into the field's wrapper, never through set_value or df.options: the HTML
+// control runs those through frappe.render, a template engine, and the card carries text the
+// model wrote.
+function render_card_view(frm) {
+	const field = frm.fields_dict.card_view;
+	if (!field || !field.$wrapper || frm.is_new()) return;
+	const name = frm.doc.name;
+	// A second refresh before the first answer lands must not draw the older answer last.
+	const token = (frm.__ee_card_view_token = (frm.__ee_card_view_token || 0) + 1);
+	const current = () => token === frm.__ee_card_view_token && frm.doc.name === name;
+	frm.__ee_card_view = null;
+	field.$wrapper.html(`<div class="text-muted small">${__("Loading...")}</div>`);
+	// Settle on the returned promise, not on `error:`: frappe.call never calls that on a
+	// query timeout or deadlock, which would leave "Loading..." on the card for good.
+	frappe.call({ method: CARD_VIEW, type: "GET", args: { name }, silent: true }).then(
+		(r) => {
+			if (!current()) return;
+			const view = (r && r.message) || {};
+			frm.__ee_card_view = view;
+			field.$wrapper.html(view.html || "");
+			add_open_button(frm, view);
+		},
+		() => {
+			if (current()) card_unavailable(frm, field);
+		}
+	);
+}
+
+// One record made or changed: a primary button to it. Several (a batch): the card lists the
+// links instead. The route comes from the record's DocType and name, never a stored URL.
+function add_open_button(frm, view) {
+	const links = (view.outcome && view.outcome.links) || [];
+	if (links.length !== 1) return;
+	const link = links[0];
+	if (!Array.isArray(link.route) || link.route.length !== 3) return;
+	// add_custom_button writes the label into the page as HTML (the toolbar and the phone
+	// menu both), and a record name is anything the model chose.
+	frm.add_custom_button(frappe.utils.escape_html(link.label), () =>
+		frappe.set_route(link.route)
+	).addClass("btn-primary");
+}
+
+function card_unavailable(frm, field) {
+	field.$wrapper.html(
+		`<div class="text-muted">${__(
+			"The summary of this action could not be loaded. Its details are below."
+		)}</div>`
+	);
+	const section = frm.fields_dict.details_section;
+	if (section && section.collapse) section.collapse(false);
+}
 
 // Where the card shows the placeholder, as `data.rows[0].author`. Those are the values the
 // sealed field holds and confirming will run.
@@ -60,6 +117,7 @@ function show_hidden_values(frm) {
 
 frappe.ui.form.on("AI Pending Action", {
 	refresh(frm) {
+		render_card_view(frm);
 		if (frm.is_new() || frm.doc.status !== "Pending") return;
 
 		const me = frappe.session.user;
@@ -83,9 +141,12 @@ frappe.ui.form.on("AI Pending Action", {
 						[paths.map((p) => `<code>${frappe.utils.escape_html(p)}</code>`).join(", ") || "?"]
 				  )
 				: "";
+			// The card's one-line headline once it has loaded; the stored summary until then.
+			const view = frm.__ee_card_view;
+			const headline = (view && view.headline) || frm.doc.summary || frm.doc.tool_name;
 			frappe.confirm(
 				__("Execute this AI action now?<br><br><b>{0}</b> (risk: {1})", [
-					frappe.utils.escape_html(frm.doc.summary || frm.doc.tool_name),
+					frappe.utils.escape_html(headline),
 					frm.doc.risk || "?",
 				]) + hidden,
 				() => {

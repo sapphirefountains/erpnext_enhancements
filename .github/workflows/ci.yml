@@ -319,6 +319,20 @@ jobs:
       # the way Frappe loads it.
       - name: AI gate batch list view helpers (executed, not grepped)
         run: node scripts/test_ai_pending_batch.mjs
+      # The AI Pending Action card in plain words (v1.896.0). Its own step: it installs its own
+      # frappe stub. It pins what keeps a read-only view from leaking: a target's current values
+      # only when the viewer may read the record, never a permlevel they lack, a Password field
+      # or a value the gate redacted; every model-written string escaped; the endpoint GET-only
+      # and checking the card's permission before it loads anything; the module never reading
+      # the sealed values and calling no write.
+      - name: AI Pending Action card view (no leaks, every string escaped)
+        run: python -m unittest erpnext_enhancements.tests.test_ai_pending_action_view -v
+      # The form's half: the card's HTML goes into the wrapper directly (the HTML control's
+      # set_value is a template engine), a late answer is dropped, one record gets an escaped
+      # Open button, the decision buttons are unchanged, and the list's row button never opens
+      # a delete or a batch.
+      - name: AI Pending Action form and list Open buttons (executed, not grepped)
+        run: node scripts/test_ai_pending_action_form.mjs
       - name: Assistant tool redaction (what the read tools must never return)
         run: python -m unittest erpnext_enhancements.tests.test_assistant_tools_redaction -v
       # Its own step: it installs its own frappe stub (whose get_list refuses a SQL function in a
@@ -1663,7 +1677,7 @@ jobs:
       # normal publish: the author approving their own draft, a contributor or the person who
       # asked an AI to draft it approving, Administrator (which holds every role) or any
       # non-System-User account approving, a token or a confirmed AI gate card approving, or a
-      # copy that changed after the approver opened it. Since v1.896.0 also the one exemption,
+      # copy that changed after the approver opened it. Since v1.897.0 also the one exemption,
       # self_publish (publish_draft only): it waives the rule on hands for the version's owner or
       # AI requester and nobody else, so a KB Approver who changed or once submitted someone
       # else's draft is still refused. Also the article number (since v1.568.0
@@ -1701,7 +1715,7 @@ jobs:
       # permission hook sees every File permission check too, and on v16 a falsy answer DENIES,
       # so anything but `delete` on a Knowledge Article's file must be exactly True. And the
       # Version controller applying the approval rules in before_submit AND on_submit, against
-      # the stored row. Since v1.896.0 also the locked creator: a save that rewrites owner (alone,
+      # the stored row. Since v1.897.0 also the locked creator: a save that rewrites owner (alone,
       # as frappe.client.set_value's dict form does, or with the rest of the document) is refused
       # in before_validate for everyone, or a contributor could make a draft his and publish it.
       # Own step: it installs its own frappe stub.
@@ -1715,7 +1729,7 @@ jobs:
       # who is asked to review (never anyone with a hand in it), what publishing reads (a body
       # that shows nothing, the Files a body uses, the review diff), and decision (c): the example
       # key placeholder the README shows passes the secret scan while a real key shape does not.
-      # Since v1.896.0 also publish_draft_problems: a Draft a KB Approver created or asked an AI to
+      # Since v1.897.0 also publish_draft_problems: a Draft a KB Approver created or asked an AI to
       # draft published in one step; someone else's (one they only changed or submitted included)
       # and a KB Author's refused by name; everything submit and approve ask; owner_change_problem
       # refusing any other owner in every state.
@@ -1781,7 +1795,7 @@ jobs:
       # to GET of the snapshot's exact path with no `cmd`. Every other method, address, HTTP method
       # and page is a 403 for it; every other user passes untouched; it fails closed and reads no
       # header.
-      # Since v1.896.0 also TestPublishDraft and TestPreviewVersion: a draft a KB Approver created
+      # Since v1.897.0 also TestPublishDraft and TestPreviewVersion: a draft a KB Approver created
       # or asked an AI to draft, published in one request (no review ToDo, submitter and approver
       # recorded, a failure in the second half writing nothing); a KB Author's and someone else's
       # refused, a contributor's and a past submitter's included, even past the endpoint (the
@@ -1809,7 +1823,7 @@ jobs:
       # saved Desktop Layout instead of the site's icons), the Auto Email Report guard (a scheduled
       # send runs as Administrator), and the README's Check table equal to reporting.CHECKS.
       # Since v1.568.0 also the Integrity report's Number check (canonical, never 0000, a real
-      # block, the article's own department and its kind's prefix). Since v1.896.0 an article its
+      # block, the article's own department and its kind's prefix). Since v1.897.0 an article its
       # live version's owner or AI requester approved is listed for information (Show Self-Approved,
       # unticked by default), never as a problem, while one a contributor or past submitter approved
       # is still a problem; with the filter off a healthy site still returns no rows. And the
@@ -1870,7 +1884,7 @@ jobs:
       # unsaved draft and an unreadable one refused, an article's page reading no version, and only a
       # picture attached to the record (or a revision's article) written into the page. Plus the
       # wiring: one-line formats, the global and the migrate hook registered, the hook above the
-      # chrome pin. Since v1.896.0 also the @page margin the browser's Print reads, the draft form's
+      # chrome pin. Since v1.897.0 also the @page margin the browser's Print reads, the draft form's
       # Preview panel (printing.version_html, and the form never calling frm.print_doc()).
       # Own step: it installs its own frappe stub.
       - name: Knowledge base document (print, preview and the form, in the register's templates)
