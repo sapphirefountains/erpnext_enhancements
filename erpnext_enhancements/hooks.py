@@ -2448,7 +2448,7 @@ scheduler_events = {
 		# Leave-by pings defaults to off, and with it off a tick is one cached read. See
 		# project_enhancements/leave_by.py.
 		"4-59/5 * * * *": ["erpnext_enhancements.project_enhancements.leave_by.send_leave_by_pings"],
-		# Claude Chat (v1.897.0): a question asked of Claude in Google Chat is a Claude Chat Request
+		# Claude Chat (v1.898.0): a question asked of Claude in Google Chat is a Claude Chat Request
 		# row, answered by a queued job. The deploy FLUSHDBs the queue and restarts the workers, so a
 		# request whose job RQ no longer holds is handled: Queued for five minutes, queued again once
 		# (the job claims a request once, so a second copy is harmless); still waiting after ten
@@ -2460,7 +2460,7 @@ scheduler_events = {
 		"1-59/5 * * * *": ["erpnext_enhancements.claude_chat.sweep.sweep"],
 	},
 	"daily": [
-		# Claude Chat (v1.897.0): delete finished Claude Chat Requests (each question, its answer
+		# Claude Chat (v1.898.0): delete finished Claude Chat Requests (each question, its answer
 		# and its cost) older than Claude Chat Settings' retention, 90 days unless set. Queued and
 		# Running rows are never deleted. With the module unused it deletes nothing.
 		"erpnext_enhancements.claude_chat.sweep.purge",
@@ -3982,7 +3982,7 @@ before_job = ["erpnext_enhancements.monkeypatches.ensure_applied"]
 # before_request guard would see every keyed request as Guest. Any other request by the account is a
 # 403 before it is dispatched; every other user passes untouched. See knowledge_base/mirror_guard.py.
 #
-# claude_chat (v1.897.0): Google Chat sends every event with `Authorization: Bearer <a Google-signed
+# claude_chat (v1.898.0): Google Chat sends every event with `Authorization: Bearer <a Google-signed
 # JWT>`, and v16's validate_auth 401s any two-part Authorization header that leaves the session Guest
 # after these hooks, before the endpoint runs. accept_google_chat_event acts only on a still-Guest POST
 # to exactly /api/method/erpnext_enhancements.claude_chat.events.receive with no `cmd`, and only when

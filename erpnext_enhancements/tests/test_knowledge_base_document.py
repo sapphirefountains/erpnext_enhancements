@@ -871,6 +871,69 @@ class TestTheDraftPreview(GlueBase):
 		_stored_version(review_state="In Review")
 		self.assertIn('<div class="kb-notice-heading">In review - not approved</div>', self._page())
 
+
+class TestTheFormsPreviewPanel(GlueBase):
+	"""``printing.version_html`` (2026-12-09): the page the draft form's Preview panel shows in a
+	sandboxed frame. The version as its print draws it, notice and footnote included, as a whole HTML
+	document drawn for a screen, and never through the print format's global or its exemption."""
+
+	def _page(self, name="KBV-00002"):
+		return printing.version_html(_Doc({"doctype": "Knowledge Article Version", "name": name}))
+
+	def test_a_first_draft_is_a_whole_screen_page(self):
+		_stored_version()
+		page = self._page()
+		self.assertTrue(page.startswith('<!DOCTYPE html><html><head><meta charset="utf-8">'))
+		self.assertIn("<title>KBV-00002</title>", page)
+		self.assertTrue(page.endswith("</div></body></html>"))
+		self.assertIn('<div class="kb-doc kb-screen">', page)
+		self.assertIn('<div class="kb-notice-heading">Draft - not approved</div>', page)
+		self.assertIn("Document ID: SOP-06-####", page)
+		self.assertIn(
+			"A preview of KBV-00002, printed 10/03/2026. It is not company guidance until it is published.",
+			page,
+		)
+		# The watermark is the printed page's: a screen does not carry it.
+		self.assertNotIn('<div class="kb-watermark">', page)
+
+	def test_it_draws_the_saved_record_after_the_read_check(self):
+		_stored_version()
+		handed = _Doc({"doctype": "Knowledge Article Version", "name": "KBV-00002", "title": "Forged title"})
+		page = printing.version_html(handed)
+		self.assertNotIn("Forged", page)
+		self.assertEqual(
+			[asked[:3] for asked in STATE["permission_asked"]],
+			[("Knowledge Article Version", "read", "KBV-00002")],
+		)
+		# Never with the print format's exemption from template_guard.
+		self.assertEqual([bool(x) for x in STATE["exempt_while_asked"]], [False])
+
+	def test_unsaved_or_unreadable_is_refused(self):
+		with self.assertRaises(Refused) as caught:
+			printing.version_html(_Doc({"doctype": "Knowledge Article Version", "name": "KBV-09999"}))
+		self.assertIn("Save the draft to preview it", str(caught.exception))
+		_stored_version()
+		STATE["readable"].discard("Knowledge Article Version")
+		with self.assertRaises(PermissionRefused):
+			self._page()
+
+	def test_a_title_is_escaped(self):
+		_stored_version(name="KBV-<b>")
+		page = self._page("KBV-<b>")
+		self.assertIn("<title>KBV-&lt;b&gt;</title>", page)
+
+	def test_its_pictures_are_written_in(self):
+		"""As the print's: a private picture attached to the version becomes a ``data:`` URI, so the
+		sandboxed frame needs no request of its own to show it."""
+		source = (MODULE_DIR / "printing.py").read_text(encoding="utf-8")
+		# The code, not its docstring, which says why it does not use them.
+		body = source[source.index("def version_html") : source.index("def article_html")].split('"""', 2)[2]
+		self.assertIn("inline_images(", body)
+		self.assertIn("_saved(VERSION, version)", body)
+		self.assertIn("sheet.screen = True", body)
+		self.assertNotIn("kb_document", body)
+		self.assertNotIn("reading_drafts", body)
+
 	def test_superseded_and_discarded_are_history(self):
 		for state, heading in (("Superseded", "Superseded"), ("Discarded", "Discarded")):
 			with self.subTest(state=state):
@@ -1015,6 +1078,10 @@ class TestWiring(unittest.TestCase):
 		# Taken off the element itself by a selector the generator does not read.
 		self.assertIn("margin: 0 !important", rules[".print-format.print-format"])
 		self.assertNotIn("margin_top", source)
+		# 2026-12-09: and a top-level @page rule, which v16.61.0's print view reads for the browser's
+		# own Print and Ctrl+P (www/printview.py get_page_margin, through get_page_rule_margins).
+		self.assertIn("margin: 25.4mm", rules["@page"])
+		self.assertLess(css.index("@page"), css.index(".print-format"))
 
 	def test_the_global_and_the_hook_are_registered_the_hook_above_the_chrome_pin(self):
 		hooks = (APP / "hooks.py").read_text(encoding="utf-8")
@@ -1043,6 +1110,50 @@ class TestWiring(unittest.TestCase):
 		self.assertIn("frappe.model.can_print_doc(frm)", version_js)
 		# A body is read with DOMParser, never jQuery's .html(), which runs a script in what it is given.
 		self.assertNotIn('$("<div>").html(', version_js)
+
+	def test_the_version_preview_is_a_panel_on_the_form(self):
+		"""2026-12-09: Preview opens a panel on the draft form, never the print view in its place, so
+		the address never changes and Back and Forward keep working. The page goes into a sandboxed
+		frame's ``srcdoc`` property, never into the Desk's markup, and every address value is encoded."""
+		version_js = (APP / "public" / "js" / "knowledge_base" / "knowledge_article_version.js").read_text(
+			encoding="utf-8"
+		)
+		code = re.sub(r"^\s*//.*$", "", version_js, flags=re.M)
+		self.assertNotIn(".print_doc(", code)
+		self.assertNotIn('set_route("print"', code)
+		self.assertIn('kb_call("preview_version", { version: frm.doc.name }', code)
+		self.assertIn('size: "extra-large"', code)
+		self.assertIn('document.createElement("iframe")', code)
+		self.assertIn('frame.setAttribute("sandbox", "allow-same-origin")', code)
+		self.assertIn('frame.style.height = "75vh"', code)
+		self.assertIn('frame.srcdoc = out.html || ""', code)
+		self.assertNotIn(".html(out.html", code)
+		self.assertIn('dialog.set_primary_action(__("Publish")', code)
+		self.assertIn('(kb.actions || []).includes("publish_draft")', code)
+		self.assertIn('dialog.add_custom_action(__("Download PDF")', code)
+		self.assertIn('dialog.add_custom_action(__("Print")', code)
+		self.assertIn('const KB_PREVIEW_FORMAT = "Article Version Preview";', code)
+		self.assertIn('encodeURIComponent(key) + "=" + encodeURIComponent(String(query[key]))', code)
+		self.assertIn('"/api/method/frappe.utils.print_format.download_pdf"', code)
+		self.assertIn('"/printview"', code)
+		self.assertIn("query.trigger_print = 1", code)
+		self.assertIn('window.open(url, "_blank")', code)
+		# The two print buttons only for someone who may print; the panel for everyone who may read it.
+		start = code.index("function kb_open_preview")
+		panel = code[start : code.index("function kb_print_url")]
+		self.assertLess(panel.index("frappe.model.can_print_doc(frm)"), panel.index('__("Download PDF")'))
+		# A new or changed draft is saved first.
+		preview = code[code.index("function kb_preview") : start]
+		self.assertIn("frm.is_new() || frm.is_dirty()", preview)
+		self.assertIn("frm.save()", preview)
+
+	def test_the_print_format_names_match(self):
+		version_js = (APP / "public" / "js" / "knowledge_base" / "knowledge_article_version.js").read_text(
+			encoding="utf-8"
+		)
+		source = (MODULE_DIR / "setup_print_formats.py").read_text(encoding="utf-8")
+		name = re.search(r'VERSION_FORMAT = "([^"]+)"', source).group(1)
+		self.assertIn(f'KB_PREVIEW_FORMAT = "{name}"', version_js)
 
 	def test_the_drafting_tool_names_every_kinds_sections(self):
 		source = (APP / "assistant_tools" / "draft_knowledge_article.py").read_text(encoding="utf-8")

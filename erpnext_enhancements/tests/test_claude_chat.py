@@ -1,4 +1,4 @@
-"""Claude in Google Chat, first version (claude_chat, v1.897.0), bench-free.
+"""Claude in Google Chat, first version (claude_chat, v1.898.0), bench-free.
 
 The module's code is EXECUTED against a small ``frappe`` stub installed in ``setUpModule`` and removed in
 ``tearDownModule`` (own CI step, so it cannot cross-talk with another suite's stub). ``anthropic``,

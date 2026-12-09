@@ -27,10 +27,13 @@ card.
 
 **Why a person still approves it.** Submitting records the requester as ``submitted_by``; they are
 already the version's ``owner``, a contributor and its ``ai_requested_by``. ``workflow.approval_problems``
-refuses every one of those as its approver, and refuses **any** approval made while a gate card runs
-(``ai_gate_pending`` or ``ai_gate_bypass``), whoever confirmed it (finding 12). A different KB Approver,
-a named System User signed in to a browser, approves it in the Desk like any draft. Nothing in the rules
-changed for this.
+refuses **any** approval made while a gate card runs (``ai_gate_pending`` or ``ai_gate_bypass``),
+whoever confirmed it (finding 12), so no card ever approves or publishes. A KB Approver, a named System
+User signed in to a browser, approves it in the Desk like any draft. Once it is in review that is a
+different KB Approver from the requester, whose hands in it ``approval_problems`` refuses. Since
+2026-12-09 a requester who is a KB Approver may instead publish it themselves while it is still a
+Draft, with Publish in their own browser, because a draft they asked an AI for is their own
+(``workflow._owns``; ADR 0017, the 2026-12-09 amendment). Nothing else in the rules changed for this.
 
 **What an AI writes is escaped, not trusted.** ``frappe.utils.md_to_html`` passes raw HTML through
 (markdown2 without ``safe_mode``, frappe ``origin/version-16`` ``utils/data.py:2480-2495``), so
@@ -216,8 +219,8 @@ NOT_FROM_A_CARD = (
 )
 SECRETS_UNCHECKED = "the text could not be checked for secrets"
 NEXT_STEP_DRAFT = (
-	"Open the draft, check it, and press Submit for Review. A KB Approver who did not ask for it "
-	"publishes it."
+	"Open the draft, check it, and press Submit for Review; a KB Approver then approves and publishes "
+	"it. If you are a KB Approver, you can publish it yourself with Publish."
 )
 NEXT_STEP_IN_REVIEW = (
 	"It is in review. A KB Approver other than you reviews it in ERPNext; to change it, withdraw it "

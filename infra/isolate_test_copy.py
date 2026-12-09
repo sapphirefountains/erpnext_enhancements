@@ -159,7 +159,7 @@ SECRET_SINGLES = (
 	# too: a public form or feed on TEST needs its own test key entered there.
 	"ERPNext Enhancements Settings",
 	"Rental Settings",
-	# The Anthropic API key and the optional Google Chat service account key (v1.897.0).
+	# The Anthropic API key and the optional Google Chat service account key (v1.898.0).
 	"Claude Chat Settings",
 )
 

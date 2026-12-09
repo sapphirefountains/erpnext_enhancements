@@ -390,7 +390,15 @@ def corpus():
 		"kind": "SOP",
 		**LIVE_TEXT,
 	}
-	base = {"ai_requested_by": None, "department_block": "06 Operations", "reviewer": None, "kind": "SOP"}
+	base = {
+		"ai_requested_by": None,
+		"department_block": "06 Operations",
+		"reviewer": None,
+		"kind": "SOP",
+		# After contributors began to be recorded (R.CONTRIBUTORS_RECORDED_FROM), so the Creator check
+		# reads every one of them.
+		"creation": datetime.datetime(2026, 10, 5, 9, 30),
+	}
 	versions = [
 		{
 			**base,
@@ -486,6 +494,99 @@ def checks(problems):
 
 def version(data, name):
 	return next(v for v in data["versions"] if v["name"] == name)
+
+
+def notes_of(data):
+	"""``self_approved_notes`` fed the way the report feeds it: article rows and version metadata."""
+	versions = [{f: v.get(f) for f in R.INTEGRITY_VERSION_FIELDS} for v in data["versions"]]
+	return R.self_approved_notes(data["articles"], versions)
+
+
+class TestSelfApprovedNotes(unittest.TestCase):
+	"""2026-12-09: the Integrity report lists self-published articles (approved by the live version's
+	owner or AI requester) for information, never as a problem, and only when its filter asks for
+	them. An approver who only changed or submitted it is a problem instead, and gets no note."""
+
+	def _self_approved(self, approver=PIPER, **live):
+		data = corpus()
+		data["articles"][0]["approved_by"] = approver
+		version(data, "KBV-00003").update(approved_by=approver, **live)
+		return data
+
+	def test_a_healthy_corpus_has_none(self):
+		self.assertEqual(notes_of(corpus()), [])
+
+	def test_each_hand_is_named(self):
+		for approver, live, did in (
+			(PIPER, {}, "created it, submitted it for review and changed its content"),
+			(PIPER.upper(), {"submitted_by": JARED, "contributors": JARED}, "created it"),
+			(JARED, {"ai_requested_by": JARED}, "asked an AI to draft it"),
+		):
+			with self.subTest(approver=approver, live=live):
+				(note,) = notes_of(self._self_approved(approver, **live))
+				self.assertEqual(
+					(note["check"], note["article"], note["version"]),
+					(R.NOTE_SELF_APPROVED, "SOP-06-9012", "KBV-00003"),
+				)
+				self.assertIn(did, note["detail"])
+				self.assertTrue(note["detail"].startswith("For information, not a problem: SOP-06-9012"))
+
+	def test_a_contributor_or_a_past_submitter_gets_a_problem_not_a_note(self):
+		for approver, live in ((LENA, {}), (JARED, {"submitted_by": JARED})):
+			with self.subTest(approver=approver):
+				data = self._self_approved(approver, **live)
+				self.assertEqual(notes_of(data), [])
+				self.assertEqual(checks(problems_of(data)), {R.CHECK_APPROVER})
+
+	def test_a_note_is_never_a_check(self):
+		"""The README's Check table is the problem contract; a note is not in it."""
+		self.assertNotIn(R.NOTE_SELF_APPROVED, R.CHECKS)
+		self.assertEqual(problems_of(self._self_approved()), [])
+
+	def test_what_integrity_problems_reports_is_left_to_it(self):
+		for approver in (None, "", *K.NEVER_APPROVERS):
+			with self.subTest(approver=approver):
+				self.assertEqual(notes_of(self._self_approved(approver, owner=approver or PIPER)), [])
+		data = self._self_approved()
+		data["articles"][0]["live_version"] = None
+		self.assertEqual(notes_of(data), [])
+		data = self._self_approved()
+		data["articles"][0]["live_version"] = "KBV-09999"
+		self.assertEqual(notes_of(data), [])
+
+	def test_no_note_carries_text(self):
+		dumped = json.dumps(notes_of(self._self_approved()), default=str)
+		for sentinel in (*SENTINELS, LIVE_TEXT["title"]):
+			self.assertNotIn(sentinel, dumped)
+
+	def test_the_filter(self):
+		for value, wanted in (
+			(1, True),
+			("1", True),
+			(True, True),
+			(" Yes ", True),
+			(0, False),
+			("0", False),
+			(None, False),
+			("", False),
+		):
+			with self.subTest(value=value):
+				self.assertIs(R.wants_notes({R.NOTES_FILTER: value}), wanted)
+		self.assertFalse(R.wants_notes(None))
+		self.assertFalse(R.wants_notes({}))
+
+	def test_the_desk_form_leaves_the_filter_unticked(self):
+		"""Unticked by default: an Auto Email Report saved from the filter dialog would otherwise carry
+		it, and an "only if there is any data" report would then send every day a self-published
+		article is live. Missing (an emailed or AI-run report) means none, so a healthy site returns
+		zero rows there."""
+		script = (
+			APP / "knowledge_base" / "report" / "knowledge_base_integrity" / "knowledge_base_integrity.js"
+		).read_text(encoding="utf-8")
+		self.assertIn(f'fieldname: "{R.NOTES_FILTER}"', script)
+		self.assertIn('fieldtype: "Check"', script)
+		self.assertIn("default: 0,", script)
+		self.assertNotIn("default: 1", script)
 
 
 # ------------------------------------------------------------------ the workspace
@@ -1480,6 +1581,31 @@ class TestIntegrityReportRuns(_ReportRun):
 		integrity_report.execute()
 		self.assertEqual([q for q, _v in SQL_CALLS if "docstatus = 1" in q], [])
 
+	def test_self_approved_articles_are_listed_only_when_asked(self):
+		"""2026-12-09: listed after any problems, for information, with the filter ticked; with it
+		missing (an emailed or AI-run report) a healthy site still returns no rows."""
+		DB[ARTICLE][0]["approved_by"] = PIPER
+		db_version("KBV-00003")["approved_by"] = PIPER
+		_columns, rows, message = integrity_report.execute({})
+		self.assertEqual(rows, [])
+		self.assertNotIn("for information", message)
+		for ticked in (1, "1", True):
+			with self.subTest(ticked=ticked):
+				_columns, rows, message = integrity_report.execute({R.NOTES_FILTER: ticked})
+				self.assertEqual(
+					[(r["check"], r["article"]) for r in rows], [(R.NOTE_SELF_APPROVED, "SOP-06-9012")]
+				)
+				self.assertIn("No problems found", message)
+				self.assertIn(
+					"1 article(s) were published by the KB Approver who created them or asked an AI to "
+					"draft them",
+					message,
+				)
+		db_version("KBV-00004")["docstatus"] = 2
+		_columns, rows, _message = integrity_report.execute({R.NOTES_FILTER: 1})
+		self.assertEqual(rows[-1]["check"], R.NOTE_SELF_APPROVED)
+		self.assertTrue(all(r["check"] in R.CHECKS for r in rows[:-1]) and len(rows) > 1)
+
 	def test_no_row_or_message_carries_text(self):
 		db_version("KBV-00003")["docstatus"] = 0  # the live version is now a draft...
 		db_version("KBV-00004")["docstatus"] = 2
@@ -1677,23 +1803,33 @@ class TestIntegrity(unittest.TestCase):
 	# --- the approver
 
 	def test_an_approver_with_a_hand_in_it(self):
-		for approver, did in (
-			(PIPER, "created it, submitted it for review and changed its content"),
-			(LENA, "changed its content"),
-			(PIPER.upper(), "created it"),
+		"""Someone else's live version, approved by a person who changed it or once submitted it."""
+		for approver, live, did in (
+			(LENA, {}, "changed its content"),
+			(JARED, {"submitted_by": JARED}, "submitted it for review"),
+			(LENA.upper(), {"submitted_by": LENA}, "submitted it for review and changed its content"),
 		):
 			with self.subTest(approver=approver):
 				data = corpus()
 				data["articles"][0]["approved_by"] = approver
-				version(data, "KBV-00003")["approved_by"] = approver
+				version(data, "KBV-00003").update(approved_by=approver, **live)
 				problems = problems_of(data)
 				self.assertEqual(checks(problems), {R.CHECK_APPROVER})
 				self.assertIn(did, problems[0]["detail"])
+				self.assertIn("did not create it or ask an AI to draft it", problems[0]["detail"])
 
-	def test_the_ai_requester_may_not_approve(self):
+	def test_the_owner_or_the_ai_requester_approving_is_not_a_problem(self):
+		"""2026-12-09: a KB Approver may publish their own draft, one they created or asked an AI to
+		draft, so neither is a problem row. :func:`R.self_approved_notes` lists them for information
+		instead (``TestSelfApprovedNotes``)."""
+		for approver in (PIPER, PIPER.upper()):
+			with self.subTest(approver=approver):
+				data = corpus()
+				data["articles"][0]["approved_by"] = approver
+				version(data, "KBV-00003")["approved_by"] = approver
+				self.assertEqual(problems_of(data), [])
 		self.live["ai_requested_by"] = JARED
-		(problem,) = self.assertOnly(R.CHECK_APPROVER)
-		self.assertIn("asked an AI to draft it", problem["detail"])
+		self.assertEqual(problems_of(self.data), [])
 
 	def test_administrator_and_guest_never_approve(self):
 		for account in K.NEVER_APPROVERS:
@@ -1763,6 +1899,67 @@ class TestIntegrity(unittest.TestCase):
 	def test_first_drafts_may_be_many(self):
 		version(self.data, "KBV-00002")["review_state"] = "Draft"
 		self.assertEqual(problems_of(self.data), [])
+
+	# --- the creator (2026-12-09)
+
+	def test_a_creator_rewritten_to_the_approver(self):
+		"""The security review's case: the approver set the live version's ``owner`` to himself. The
+		Approver check then sees an owner publishing their own draft and stays silent; the Creator
+		check is what finds it, because the real creator, not he, is in ``contributors``."""
+		self.live["owner"] = JARED
+		(problem,) = self.assertOnly(R.CHECK_CREATOR)
+		self.assertEqual((problem["article"], problem["version"]), ("SOP-06-9012", "KBV-00003"))
+		self.assertEqual(
+			problem["detail"],
+			f"KBV-00003 records {JARED} as its creator, who is not among its contributors ({PIPER}, {LENA}). "
+			"A version records its creator as a contributor when it is made, so its creator or its "
+			"contributors were changed afterwards, or that user was renamed.",
+		)
+
+	def test_a_drafts_creator_rewritten_or_its_contributors_erased(self):
+		cases = {
+			"creator rewritten": ("KBV-00004", {"owner": JARED}, "SOP-06-9012"),
+			"creator blanked": ("KBV-00005", {"owner": None}, None),
+			"contributors erased": ("KBV-00002", {"contributors": ""}, None),
+		}
+		for label, (name, values, article) in cases.items():
+			with self.subTest(label):
+				data = corpus()
+				version(data, name).update(values)
+				problems = problems_of(data)
+				self.assertEqual(checks(problems), {R.CHECK_CREATOR}, problems)
+				self.assertEqual((problems[0]["article"], problems[0]["version"]), (article, name))
+		self.assertIn("none recorded", problems[0]["detail"])
+
+	def test_the_same_creator_written_differently_is_healthy(self):
+		self.live["owner"] = f" {PIPER.upper()} "
+		self.assertEqual(problems_of(self.data), [])
+
+	def test_a_version_from_before_contributors_were_recorded_is_not_checked(self):
+		"""WI-080 PR 1's doctypes stored ``contributors`` a day before PR 2 began to fill it. Such a
+		version is skipped by the day it was created, whatever its ``contributors`` holds: empty, or
+		started by a later editor. Emptiness alone is never the test: the same rows created on the
+		first day of PR 2's rules, or with no readable ``creation``, are checked."""
+		pr1_draft = {"owner": PIPER, "contributors": ""}
+		edited_later = {"owner": PIPER, "contributors": LENA}
+		for values in (pr1_draft, edited_later):
+			for created, flagged in (
+				(datetime.datetime(2026, 9, 25, 15, 10), False),
+				("2026-09-26 23:59:59.999999", False),
+				(datetime.date(2026, 9, 27), True),
+				(datetime.datetime(2026, 9, 27, 0, 0, 1), True),
+				(None, True),
+				("not a date", True),
+			):
+				with self.subTest(values=values, created=created):
+					data = corpus()
+					version(data, "KBV-00004").update(values, creation=created)
+					problems = problems_of(data)
+					self.assertEqual(checks(problems), {R.CHECK_CREATOR} if flagged else set(), problems)
+
+	def test_the_creator_check_reads_the_creation_column(self):
+		self.assertIn("creation", R.INTEGRITY_VERSION_FIELDS)
+		self.assertEqual(R.CONTRIBUTORS_RECORDED_FROM, datetime.date(2026, 9, 27))
 
 	# --- files
 

@@ -18,6 +18,14 @@ on top of it.** What it pins:
 * **The whole person test** of WI-080 (Piper drafts with a picture and submits; the approvers get
   ToDos; Piper, Administrator and a token are refused; Jared requests changes, edits, and is then
   refused as a contributor; Noah approves from a browser) through the endpoints.
+* **Publishing one's own draft** (2026-12-09, ``publish_draft``): a draft a KB Approver created, or
+  asked an AI to draft, is submitted and published in one request with no review ToDo, the approver
+  and submitter both recorded; a KB Author's draft and someone else's are refused, a contributor's
+  and a past submitter's included (the security review the same day), as are a token, an AI card
+  and a changed copy, each writing nothing. The controller's own re-check refuses a contributor even
+  when the endpoint's check is bypassed. **The Preview panel** (``preview_version``): a whole page
+  for a KB role in a browser, never through the print format's global; readers, tokens and AI cards
+  refused; the panel removed once closed, and one question per Publish.
 * **The publish transaction's steps, in order**: the article number under ``FOR UPDATE`` with the
   ``%`` inside the bound parameter; the article written from the stored version under
   ``flags.kb_action``, with ``body_md`` and ``content_hash`` from the stored body; the used Files
@@ -1123,6 +1131,9 @@ class TestEndpointsAreWhitelistedByMethod(Base):
 		"review_diff": ["GET"],
 		# 2026-09-30: a new draft's template sections for its kind. Fixed text, KB roles only.
 		"document_template": ["GET"],
+		# 2026-12-09: a KB Approver publishes their own draft in one step, and the form's Preview panel.
+		"publish_draft": ["POST"],
+		"preview_version": ["GET"],
 	}
 
 	def test_every_endpoint_names_its_method_and_none_is_open_to_guests(self):
@@ -1144,6 +1155,317 @@ class TestEndpointsAreWhitelistedByMethod(Base):
 		for name in self.EXPECTED:
 			with self.subTest(name=name):
 				self.assertIn(f"`{name}`", wi)
+
+
+# ------------------------------------------------------------------ publish a draft in one step (2026-12-09)
+
+
+class TestPublishDraft(Base):
+	"""The operations manager's decisions of 2026-12-09, through the endpoint: a KB Approver publishes
+	their own draft, one they created or asked an AI to draft, with one Publish
+	(``api.publish_draft``), in one request; a KB Author's draft and someone else's still go through
+	review, a draft the approver only changed or submitted included; the approver and submitter are
+	both recorded; no review to-do is raised."""
+
+	def _actions(self, name, user, **kwargs):
+		def load():
+			doc = frappe_module().get_doc(VERSION, name)
+			doc.run_method("onload")
+			return doc._onload["kb"]["actions"]
+
+		return request(load, user=user, **kwargs)
+
+	def test_a_kb_approver_publishes_their_own_draft_in_one_step(self):
+		name = draft(user=APPROVER)
+		self.assertEqual(version(name)["contributors"], APPROVER)
+		out = request(api.publish_draft, name, opened(name), user=APPROVER)
+		self.assertEqual((out["article"], out["version"], out["version_number"]), ("SOP-06-0001", name, 1))
+		row = version(name)
+		self.assertEqual((row["review_state"], row["docstatus"]), ("Published", 1))
+		self.assertEqual(
+			(row["submitted_by"], row["approved_by"], row["reviewer"]), (APPROVER, APPROVER, APPROVER)
+		)
+		self.assertTrue(row["submitted_on"])
+		article = _row(ARTICLE, "SOP-06-0001")
+		self.assertEqual(
+			(article["approved_by"], article["author"], article["live_version"]), (APPROVER, APPROVER, name)
+		)
+		self.assertEqual(article["revisions"][-1]["approved_by"], APPROVER)
+		# The Files the body uses went with it, as for Approve and Publish.
+		self.assertEqual(_db()["File"]["file-used"]["attached_to_doctype"], ARTICLE)
+
+	def test_no_review_todo_is_raised_or_emailed(self):
+		"""The move into In Review asks nobody (``ask_reviewers=False``): the same request approves it,
+		and a ToDo raised there would be closed again with its email already queued."""
+		name = draft(user=APPROVER)
+		request(api.publish_draft, name, opened(name), user=APPROVER)
+		self.assertEqual([r for r in _db()["ToDo"].values() if r["reference_name"] == name], [])
+		self.assertEqual(STATE["bells"], [])
+
+	def test_it_is_one_transaction(self):
+		"""A failure after the submit leaves the draft as it was: nothing commits between the two moves."""
+		name = draft(user=APPROVER)
+		before = copy.deepcopy(version(name))
+
+		def broken(*args, **kwargs):
+			raise Refused("the number could not be allocated")
+
+		original = publish.allocate_number
+		publish.allocate_number = broken
+		try:
+			message = refused(self, api.publish_draft, name, opened(name), user=APPROVER)
+			self.assertIn("the number could not be allocated", message)
+		finally:
+			publish.allocate_number = original
+		self.assertEqual(version(name), before)
+		self.assertEqual(version(name)["review_state"], "Draft")
+		self.assertIsNone(version(name).get("submitted_by"))
+		self.assertEqual(_db()[ARTICLE], {})
+		self.assertEqual(_db()["ToDo"], {})
+
+	def test_a_revision_supersedes_the_live_version(self):
+		first = draft()
+		submitted(first)
+		approve(first)
+		revision = request(api.start_revision, "SOP-06-0001", user=APPROVER)["version"]
+		edit(revision, APPROVER, body=BODY.replace("Scan the slip.", "Scan every slip."))
+		out = request(api.publish_draft, revision, opened(revision), user=APPROVER)
+		self.assertEqual((out["article"], out["version_number"]), ("SOP-06-0001", 2))
+		self.assertEqual(version(first)["review_state"], "Superseded")
+		self.assertEqual(_row(ARTICLE, "SOP-06-0001")["live_version"], revision)
+
+	def test_someone_elses_draft_goes_through_review(self):
+		name = draft()  # Piper's
+		message = refused(self, api.publish_draft, name, opened(name), user=APPROVER)
+		self.assertIn("KBV-", message)
+		self.assertIn("cannot be published", message)
+		self.assertIn(NOT_THEIRS, message)
+		self.assertEqual(version(name)["review_state"], "Draft")
+
+	# ---- the security review of 2026-12-09: "own" is the owner or the AI requester, nobody else
+
+	def test_a_kb_approver_who_changed_someone_elses_draft_cannot_publish_it(self):
+		"""Jared fixes one word in Piper's draft and becomes a contributor. That does not make it his:
+		no Publish on his form, and the endpoint refuses it, writing nothing."""
+		name = draft()
+		edit(name, APPROVER, body=BODY.replace("Scan the slip.", "Scan the packing slip."))
+		self.assertEqual(version(name)["contributors"], f"{AUTHOR}\n{APPROVER}")
+		self.assertEqual(self._actions(name, APPROVER), ["submit_for_review", "discard", "review_diff"])
+		message = refused(self, api.publish_draft, name, opened(name), user=APPROVER)
+		self.assertIn(NOT_THEIRS, message)
+		self.assertEqual((version(name)["review_state"], version(name).get("submitted_by")), ("Draft", None))
+		self.assertEqual(_db()[ARTICLE], {})
+
+	def test_a_kb_approver_who_once_submitted_someone_elses_draft_cannot_publish_it(self):
+		"""``submitted_by`` stays after Withdraw (and after Request Changes), so a past submitter is
+		still recorded on the draft; it is still not theirs."""
+		name = draft()
+		submitted(name, user=APPROVER)
+		request(api.withdraw, name, user=APPROVER)
+		row = version(name)
+		self.assertEqual((row["review_state"], row["submitted_by"]), ("Draft", APPROVER))
+		self.assertEqual(self._actions(name, APPROVER), ["submit_for_review", "discard", "review_diff"])
+		message = refused(self, api.publish_draft, name, opened(name), user=APPROVER)
+		self.assertIn(NOT_THEIRS, message)
+		self.assertEqual(version(name)["review_state"], "Draft")
+		self.assertEqual(_db()[ARTICLE], {})
+
+	def test_the_ai_requester_publishes_the_draft_they_asked_for(self):
+		"""Piper's account holds the draft, but Jared asked an AI for it: it is his to publish."""
+		name = draft(ai_requested_by=APPROVER)
+		self.assertIn("publish_draft", self._actions(name, APPROVER))
+		out = request(api.publish_draft, name, opened(name), user=APPROVER)
+		row = version(name)
+		self.assertEqual(
+			(row["review_state"], row["submitted_by"], row["approved_by"]), ("Published", APPROVER, APPROVER)
+		)
+		self.assertEqual(_row(ARTICLE, out["article"])["approved_by"], APPROVER)
+		# Nobody else has Publish on it: not Piper, whose account holds it but who is a KB Author,
+		# and not Noah, who had no hand in it.
+		other = draft(ai_requested_by=APPROVER)
+		self.assertNotIn("publish_draft", self._actions(other, AUTHOR))
+		self.assertNotIn("publish_draft", self._actions(other, NOAH))
+
+	def test_the_owner_publishes_even_after_someone_else_changed_it(self):
+		name = draft(user=APPROVER)
+		edit(name, AUTHOR, keywords="edited by Piper")
+		self.assertEqual(version(name)["contributors"], f"{APPROVER}\n{AUTHOR}")
+		out = request(api.publish_draft, name, opened(name), user=APPROVER)
+		self.assertEqual(_row(ARTICLE, out["article"])["approved_by"], APPROVER)
+
+	def test_a_kb_approver_who_changed_someone_elses_draft_needs_a_second_approver(self):
+		"""After review, Approve and Publish keeps the two-person rule for someone else's draft: Jared,
+		who edited it, is refused, and Noah, who did not, publishes it."""
+		name = draft()
+		edit(name, APPROVER, body=BODY.replace("Scan the slip.", "Scan the packing slip."))
+		submitted(name)
+		message = refused(self, api.approve_and_publish, name, opened(name), user=APPROVER)
+		self.assertIn("you changed its content, so a different KB Approver must approve it", message)
+		self.assertEqual(version(name)["review_state"], "In Review")
+		out = approve(name, user=NOAH)
+		self.assertEqual(_row(ARTICLE, out["article"])["approved_by"], NOAH)
+
+	def test_only_publish_draft_waives_the_rule_for_the_owner(self):
+		"""Approve and Publish never carries the exemption: an owner who chose Submit for Review waits
+		for a second KB Approver (or withdraws it and presses Publish)."""
+		name = draft(user=APPROVER)
+		submitted(name, user=APPROVER)
+		message = refused(self, api.approve_and_publish, name, opened(name), user=APPROVER)
+		self.assertIn(
+			"you created it, submitted it for review and changed its content, so a different KB Approver "
+			"must approve it",
+			message,
+		)
+		self.assertEqual(approve(name, user=NOAH)["article"], "SOP-06-0001")
+
+	def test_the_controller_refuses_a_contributor_even_past_the_endpoint(self):
+		"""Defense in depth: were the endpoint's own check ever to let a contributor through, the
+		controller's re-check inside the submit (``approval_problems`` with the server-set
+		``flags.kb_self_publish``) still reads the stored row's owner and AI requester, and refuses."""
+		name = draft()
+		edit(name, APPROVER, body=BODY.replace("Scan the slip.", "Scan the packing slip."))
+		original = api.workflow.publish_draft_problems
+		api.workflow.publish_draft_problems = lambda *args, **kwargs: []
+		try:
+			message = refused(self, api.publish_draft, name, opened(name), user=APPROVER)
+		finally:
+			api.workflow.publish_draft_problems = original
+		self.assertIn("cannot be approved", message)
+		self.assertIn("you submitted it for review and changed its content", message)
+		self.assertEqual(version(name)["review_state"], "Draft")
+		self.assertEqual(_db()[ARTICLE], {})
+
+	def test_nobody_makes_a_draft_theirs_by_rewriting_its_creator(self):
+		"""The security review of 2026-12-09: Frappe writes ``owner`` on any update, so Jared, having
+		edited Piper's draft, could set it to himself, reload, see Publish and publish alone, and the
+		article would name him as its author. The save is refused, whether it rewrites only the creator
+		(``frappe.client.set_value``'s dict form) or the whole document with it (``PUT /api/resource``,
+		``frappe.client.save``); nothing is written, and ``publish_draft`` still refuses him."""
+		name = draft()  # Piper's
+		edit(name, APPROVER, body=BODY.replace("Scan the slip.", "Scan the packing slip."))
+		before = copy.deepcopy(version(name))
+		shapes = {
+			"set_value's dict form": {"owner": APPROVER},
+			"a whole-document save": {"owner": APPROVER, "keywords": "edited again"},
+		}
+		for label, values in shapes.items():
+			with self.subTest(label):
+				with self.assertRaises(Refused) as caught:
+					edit(name, APPROVER, **values)
+				self.assertIn("the creator of a version cannot be changed", str(caught.exception))
+				self.assertEqual(version(name), before)
+		self.assertNotIn("publish_draft", self._actions(name, APPROVER))
+		message = refused(self, api.publish_draft, name, opened(name), user=APPROVER)
+		self.assertIn(NOT_THEIRS, message)
+		self.assertEqual((version(name)["owner"], version(name)["review_state"]), (AUTHOR, "Draft"))
+		self.assertEqual(_db()[ARTICLE], {})
+
+	def test_a_kb_author_still_needs_a_kb_approver(self):
+		name = draft()
+		message = refused(self, api.publish_draft, name, opened(name), user=AUTHOR)
+		self.assertIn("only a KB Approver can publish a version", message)
+		# The author submits it instead, and every KB Approver is asked, as before.
+		out = request(api.submit_for_review, name, user=AUTHOR)
+		self.assertEqual(sorted(p["user"] for p in out["notified"]), [APPROVER, SECOND, NOAH])
+
+	def test_each_refusal_writes_nothing(self):
+		name = draft(user=APPROVER)
+		cases = {
+			"API keys, tokens, background jobs and the console cannot publish one": {
+				"token": "token abc:def"
+			},
+			"an AI assistant's action cannot publish a version": {"flags": {"ai_gate_pending": "AIPA-0001"}},
+			"it changed after you opened it": {"modified": "2026-01-01 00:00:00"},
+		}
+		for phrase, override in cases.items():
+			with self.subTest(phrase):
+				modified = override.pop("modified", opened(name))
+				message = refused(self, api.publish_draft, name, modified, user=APPROVER, **override)
+				self.assertIn(phrase, message)
+		message = refused(self, api.publish_draft, name, opened(name), user=TECH)
+		self.assertIn("Only a KB Author or KB Approver can do this", message)
+		self.assertEqual(version(name)["review_state"], "Draft")
+		self.assertEqual(_db()[ARTICLE], {})
+		submitted(name, user=APPROVER)
+		message = refused(self, api.publish_draft, name, opened(name), user=APPROVER)
+		self.assertIn("it is In Review, and only a Draft can be published in one step", message)
+
+	def test_the_form_offers_publish_exactly_when_the_rule_allows(self):
+		actions = self._actions
+		own = draft(user=APPROVER)
+		self.assertEqual(
+			actions(own, APPROVER), ["submit_for_review", "publish_draft", "discard", "review_diff"]
+		)
+		self.assertEqual(actions(own, APPROVER, token="token abc:def"), ["submit_for_review", "discard"])
+		theirs = draft()
+		self.assertNotIn("publish_draft", actions(theirs, APPROVER))
+		self.assertNotIn("publish_draft", actions(theirs, AUTHOR))
+
+
+#: ``publish_draft``'s refusal for a draft that is not the person's own (``workflow._owns``).
+NOT_THEIRS = (
+	"only a draft you created, or asked an AI to draft, can be published in one step; submit it for "
+	"review so another KB Approver can approve it"
+)
+
+
+# ------------------------------------------------------------------ the draft's Preview panel (2026-12-09)
+
+
+class TestPreviewVersion(Base):
+	"""``api.preview_version``: the version drawn as its print draws it, for the form's panel, with
+	the same checks as ``review_diff`` and never through the print format's global."""
+
+	def test_a_kb_role_in_a_browser_gets_a_whole_page(self):
+		name = draft()
+		out = request(api.preview_version, name, user=AUTHOR)
+		self.assertEqual(set(out), {"html"})
+		page = out["html"]
+		self.assertTrue(page.startswith("<!DOCTYPE html><html>"))
+		self.assertTrue(page.endswith("</body></html>"))
+		self.assertIn('class="kb-doc kb-screen"', page)
+		self.assertIn("Draft - not approved", page)
+		self.assertIn(f"A preview of {name}, printed", page)
+		self.assertIn(SENTINELS["body"], page)
+		self.assertNotIn('<div class="kb-watermark">', page)
+		# The same for a KB Approver, and on a version in review.
+		submitted(name)
+		self.assertIn("In review - not approved", request(api.preview_version, name, user=NOAH)["html"])
+
+	def test_it_never_goes_through_the_print_formats_global_or_its_exemption(self):
+		printing = sys.modules["erpnext_enhancements.knowledge_base.printing"]
+		guard = sys.modules["erpnext_enhancements.knowledge_base.template_guard"]
+		name = draft()
+
+		def forbidden(*args, **kwargs):
+			raise AssertionError("preview_version must not use the print format's path")
+
+		saved = (printing.kb_document, guard.reading_drafts)
+		printing.kb_document, guard.reading_drafts = forbidden, forbidden
+		try:
+			self.assertIn("kb-doc", request(api.preview_version, name, user=AUTHOR)["html"])
+		finally:
+			printing.kb_document, guard.reading_drafts = saved
+
+	def test_readers_tokens_and_ai_cards_are_refused(self):
+		name = draft()
+		for kwargs, phrase in (
+			({"user": TECH}, "only a KB Author or KB Approver can read a draft"),
+			({"user": AUTHOR, "token": "token abc:def"}, "browser"),
+			({"user": AUTHOR, "browser": False}, "browser"),
+			(
+				{"user": AUTHOR, "flags": {"ai_gate_bypass": True}},
+				"an AI assistant's action cannot read a draft",
+			),
+		):
+			with self.subTest(kwargs=kwargs):
+				message = refused(self, api.preview_version, name, **kwargs)
+				self.assertIn("cannot be previewed", message)
+				self.assertIn(phrase, message)
+
+	def test_an_unknown_version_is_refused(self):
+		refused(self, api.preview_version, "KBV-99999", user=AUTHOR)
+		refused(self, api.preview_version, "  ", user=AUTHOR)
 
 
 # ------------------------------------------------------------------ the WI-080 person test
@@ -1184,6 +1506,9 @@ class TestThePersonTest(Base):
 		self.assertEqual(open_todos(name), [SECOND, NOAH])
 		message = refused(self, api.approve_and_publish, name, opened(name), user=APPROVER)
 		self.assertIn("you changed its content, so a different KB Approver must approve it", message)
+		# Nor can he send it back to himself.
+		message = refused(self, api.request_changes, name, "Again.", user=APPROVER)
+		self.assertIn("you changed its content, so a different KB Approver must review it", message)
 		# Content edits while In Review are refused for everyone.
 		for user in (AUTHOR, APPROVER, NOAH):
 			with self.subTest(user=user):
@@ -3373,7 +3698,9 @@ class AiDraftTest(Base):
 	only when the person confirming it asked for it; it can be submitted for review in the same card,
 	and then its requester cannot approve it and a different KB Approver in a browser can; the only
 	move it ever makes is Submit for Review; a refusal at any step leaves no Draft; no result or refusal
-	carries text; and pictures, secrets and open versions are refused as the rules say."""
+	carries text; and pictures, secrets and open versions are refused as the rules say. (A requester
+	who is a KB Approver may instead publish the draft from Draft with Publish, 2026-12-09:
+	``TestPublishDraft``.)"""
 
 	def _publish(self, **values):
 		name = draft(**values)
@@ -4707,6 +5034,239 @@ async function submitCase(outcome, dirty) {
 	return { saves: frm.saves, calls: s.state.calls, reloads: frm.reloads, dirty: frm.is_dirty() };
 }
 
+const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+// 2026-12-09: Publish on a KB Approver's own draft. Each server call is recorded with its arguments.
+function recording(s, message) {
+	s.frappe.call = (opts) => {
+		s.state.calls.push({ method: opts.method.split(".").pop(), args: opts.args, type: opts.type });
+		return Promise.resolve({ message });
+	};
+}
+
+async function publishCase(outcome, dirty) {
+	const s = sandbox();
+	const routes = [];
+	const confirms = [];
+	s.frappe.set_route = (...args) => routes.push(args);
+	s.frappe.confirm = (message, yes) => { confirms.push(message); yes(); };
+	recording(s, { article: "SOP-06-0001", version_number: 1 });
+	const frm = {
+		doc: Object.assign(
+			{
+				name: "KBV-00001",
+				modified: "2026-12-09 10:00:00.000001",
+				title: "Receiving a PO",
+				kind: "SOP",
+				department_block: "06 Operations",
+				__onload: { kb: { number_scope: "SOP-06-" } },
+			},
+			dirty ? { __unsaved: 1 } : {}
+		),
+		saves: 0,
+		is_dirty() { return !!this.doc.__unsaved; },
+		save() {
+			this.saves += 1;
+			if (outcome === "stored") delete this.doc.__unsaved;
+			return Promise.resolve();
+		},
+	};
+	s.context.kb_publish(frm);
+	await tick();
+	return { saves: frm.saves, calls: s.state.calls, confirms, routes };
+}
+
+// 2026-12-09 review: the form's own Publish button, pressed twice at once and then once more after
+// things settle. ``answer`` is what the question gets: "yes" (twice, as a double-click on Yes), or
+// "no" (or closed), pressed once the double-click is over, as a person would; ``call`` is "stored" or
+// "refused"; ``save`` is "stored" or "refused" on a dirty form.
+async function publishButtonCase({ answer, call, save }) {
+	const s = sandbox();
+	const confirms = [];
+	const routes = [];
+	const unanswered = [];
+	s.frappe.set_route = (...args) => routes.push(args);
+	s.frappe.confirm = (message, yes, no) => {
+		confirms.push(message);
+		if (answer === "yes") {
+			yes();
+			yes();
+		} else {
+			unanswered.push(no);
+		}
+	};
+	s.frappe.call = (opts) => {
+		s.state.calls.push(opts.method.split(".").pop());
+		return call === "refused"
+			? Promise.reject(new Error("refused"))
+			: Promise.resolve({ message: { article: "SOP-06-0001", version_number: 1 } });
+	};
+	const buttons = [];
+	const frm = {
+		doc: Object.assign(
+			{
+				name: "KBV-00001",
+				review_state: "Draft",
+				docstatus: 0,
+				modified: "2026-12-09 10:00:00.000001",
+				title: "Receiving a PO",
+				kind: "SOP",
+				department_block: "06 Operations",
+				__onload: { kb: { actions: ["submit_for_review", "publish_draft"], number_scope: "SOP-06-" } },
+			},
+			save ? { __unsaved: 1 } : {}
+		),
+		saves: 0,
+		page: null,
+		footer: null,
+		is_new: () => false,
+		disable_save() {},
+		set_read_only() {},
+		set_intro() {},
+		is_dirty() { return !!this.doc.__unsaved; },
+		save() {
+			this.saves += 1;
+			if (save === "stored") delete this.doc.__unsaved;
+			return Promise.resolve();
+		},
+		add_custom_button(label, fn, group) {
+			buttons.push({ label, fn, group: group || null });
+			return { addClass() { return this; } };
+		},
+	};
+	s.state.handlers.refresh(frm);
+	const publish = buttons.find((b) => b.label === "Publish" && !b.group);
+	publish.fn();
+	publish.fn();
+	await tick();
+	unanswered.splice(0).forEach((no) => no());
+	const first = { saves: frm.saves, confirms: confirms.length, calls: s.state.calls.slice(), routes: routes.length };
+	publish.fn();
+	await tick();
+	const again = { saves: frm.saves, confirms: confirms.length, calls: s.state.calls.slice() };
+	return { first, again };
+}
+
+// 2026-12-09: the Preview panel. A stub Dialog, document and window record what the form did with them.
+async function previewCase({ actions, can_print, is_new, dirty, outcome }) {
+	const s = sandbox();
+	const dialogs = [];
+	const opened = [];
+	recording(s, { html: "<!DOCTYPE html><html><body><script>parent.hit()</script>x</body></html>" });
+	s.frappe.model = { can_print_doc: () => !!can_print };
+	const confirms = [];
+	s.frappe.confirm = (message, yes) => { confirms.push(message); yes(); };
+	s.frappe.ui.Dialog = function (opts) {
+		const d = {
+			opts,
+			primary: null,
+			custom: [],
+			shown: 0,
+			hidden: 0,
+			appended: [],
+			html_calls: 0,
+			disabled: 0,
+			removed: 0,
+			on_hidden: [],
+		};
+		// The panel's own markup: what the form binds to Bootstrap's hidden event, and its removal.
+		d.$wrapper = {
+			on(event, fn) {
+				if (event === "hidden.bs.modal") d.on_hidden.push(fn);
+				return this;
+			},
+			remove() { d.removed += 1; return this; },
+		};
+		d.fields_dict = {
+			sheet: {
+				$wrapper: {
+					empty() { return this; },
+					append(el) { d.appended.push(el); return this; },
+					html() { d.html_calls += 1; return this; },
+				},
+			},
+		};
+		d.set_primary_action = (label, fn) => { d.primary = { label, fn }; };
+		d.disable_primary_action = () => { d.disabled += 1; };
+		d.add_custom_action = (label, fn) => { d.custom.push({ label, fn }); };
+		d.show = () => { d.shown += 1; };
+		d.hide = () => {
+			d.hidden += 1;
+			d.on_hidden.forEach((fn) => fn());
+		};
+		dialogs.push(d);
+		return d;
+	};
+	s.context.document = {
+		createElement: (tag) => ({
+			tag,
+			attrs: {},
+			style: {},
+			setAttribute(key, value) { this.attrs[key] = value; },
+		}),
+	};
+	s.context.window = { open: (url, target) => { opened.push([url, target]); return {}; } };
+	const frm = {
+		doc: Object.assign(
+			{
+				doctype: "Knowledge Article Version",
+				name: "KBV-00001",
+				title: "Receiving a PO",
+				__onload: { kb: { actions } },
+			},
+			dirty ? { __unsaved: 1 } : {}
+		),
+		_new: !!is_new,
+		saves: 0,
+		is_new() { return this._new; },
+		is_dirty() { return !!this.doc.__unsaved; },
+		save() {
+			this.saves += 1;
+			if (outcome === "stored") {
+				delete this.doc.__unsaved;
+				this._new = false;
+			}
+			return Promise.resolve();
+		},
+	};
+	s.context.kb_preview(frm);
+	await tick();
+	const d = dialogs[0];
+	const out = { saves: frm.saves, calls: s.state.calls.slice(), dialogs: dialogs.length };
+	if (d) {
+		const frame = d.appended[0] || {};
+		out.dialog = {
+			title: d.opts.title,
+			size: d.opts.size,
+			fields: d.opts.fields,
+			shown: d.shown,
+			html_calls: d.html_calls,
+			primary: d.primary && d.primary.label,
+			custom: d.custom.map((c) => c.label),
+		};
+		out.frame = { tag: frame.tag, attrs: frame.attrs, height: frame.style && frame.style.height, srcdoc: frame.srcdoc };
+		d.custom.forEach((c) => c.fn());
+		out.opened = opened;
+		if (d.primary) {
+			// A double-click: the second click lands while the panel fades out.
+			d.primary.fn();
+			d.primary.fn();
+			await tick();
+			out.after_publish = {
+				hidden: d.hidden,
+				disabled: d.disabled,
+				removed: d.removed,
+				confirms: confirms.length,
+				calls: s.state.calls.map((c) => c.method),
+			};
+		} else {
+			d.hide();
+			out.after_close = { hidden: d.hidden, removed: d.removed };
+		}
+	}
+	return out;
+}
+
 (async () => {
 	const out = {};
 	out.refused_save = await submitCase("refused", true);
@@ -4756,6 +5316,59 @@ async function submitCase(outcome, dirty) {
 		first: q.context.kb_publish_question({ doc: Object.assign({ __onload: { kb: { number_scope: "SOP-06-" } } }, first) }),
 		no_scope: q.context.kb_publish_question({ doc: first }),
 		revision: q.context.kb_publish_question({ doc: { title: "Receiving a PO", article: "SOP-06-0001" } }),
+	};
+
+	// 2026-12-09: Publish, and the Preview panel.
+	out.publish = {
+		clean: await publishCase("stored", false),
+		stored_save: await publishCase("stored", true),
+		refused_save: await publishCase("refused", true),
+	};
+	out.publish_button = {
+		yes: await publishButtonCase({ answer: "yes", call: "stored" }),
+		no: await publishButtonCase({ answer: "no", call: "stored" }),
+		refused_call: await publishButtonCase({ answer: "yes", call: "refused" }),
+		refused_save: await publishButtonCase({ answer: "yes", call: "stored", save: "refused" }),
+		stored_save: await publishButtonCase({ answer: "yes", call: "stored", save: "stored" }),
+	};
+	out.publish_intro = intro({}, { submit_blockers: [], actions: ["submit_for_review", "publish_draft"] }, "Draft");
+	out.preview = {
+		approver: await previewCase({ actions: ["submit_for_review", "publish_draft", "review_diff"], can_print: true }),
+		author_no_print: await previewCase({ actions: ["submit_for_review", "review_diff"], can_print: false }),
+		new_refused: await previewCase({ actions: [], is_new: true, outcome: "refused" }),
+		dirty_stored: await previewCase({ actions: ["review_diff"], dirty: true, outcome: "stored", can_print: true }),
+		dirty_refused: await previewCase({ actions: ["review_diff"], dirty: true, outcome: "refused" }),
+	};
+	const u = sandbox();
+	out.print_url = u.context.kb_print_url({ doc: { doctype: "Knowledge Article Version", name: "KBV-1&x=y #2" } }, "pdf");
+
+	// The toolbar each state draws (v1.876.0: at most two loose buttons on any form): every
+	// add_custom_button call, its group and whether it was made primary.
+	const toolbar = (actions, state) => {
+		const t = sandbox();
+		const buttons = [];
+		const frm = {
+			doc: { name: "KBV-00001", review_state: state, docstatus: 0, __onload: { kb: { actions } } },
+			page: null,
+			footer: null,
+			is_new: () => false,
+			disable_save() {},
+			set_read_only() {},
+			set_intro() {},
+			add_custom_button(label, fn, group) {
+				const button = { label, group: group || null, primary: false };
+				buttons.push(button);
+				return { addClass(cls) { if (cls === "btn-primary") button.primary = true; return this; } };
+			},
+		};
+		t.state.handlers.refresh(frm);
+		return buttons;
+	};
+	out.toolbar = {
+		approver_own_draft: toolbar(["submit_for_review", "publish_draft", "discard", "review_diff"], "Draft"),
+		author_draft: toolbar(["submit_for_review", "discard", "review_diff"], "Draft"),
+		approver_in_review: toolbar(["approve_and_publish", "request_changes", "review_diff"], "In Review"),
+		author_in_review: toolbar(["withdraw", "review_diff"], "In Review"),
 	};
 	process.stdout.write(JSON.stringify(out));
 })().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1); });
@@ -4850,6 +5463,166 @@ class TestTheVersionFormScript(unittest.TestCase):
 		self.assertIn("its number, kind and department can never change", question["no_scope"])
 		self.assertNotIn("undefined", question["no_scope"])
 		self.assertEqual(question["revision"], "Publish Receiving a PO as the new version of SOP-06-0001?")
+
+	# ---- 2026-12-09: Publish on one's own draft, and the Preview panel
+
+	def test_publish_asks_once_then_sends_the_copy_on_screen(self):
+		out = self.out["publish"]["clean"]
+		self.assertEqual(out["saves"], 0)
+		self.assertEqual(
+			out["calls"],
+			[
+				{
+					"method": "publish_draft",
+					"args": {"version": "KBV-00001", "modified": "2026-12-09 10:00:00.000001"},
+					"type": "POST",
+				}
+			],
+		)
+		(question,) = out["confirms"]
+		self.assertTrue(question.startswith("Publish Receiving a PO as a new SOP in 06 Operations?"))
+		# The three things the confirmation must say.
+		self.assertIn("It becomes company guidance", question)
+		self.assertIn(
+			"You are approving a draft you created (or asked an AI to draft) without a second KB "
+			"Approver, and your name is recorded as its approver.",
+			question,
+		)
+		self.assertIn("If you have not read the Preview, press No and open View > Preview first.", question)
+		self.assertEqual(out["routes"], [["Form", "Knowledge Article", "SOP-06-0001"]])
+
+	def test_publish_saves_unsaved_edits_first_and_stops_on_a_refused_save(self):
+		stored = self.out["publish"]["stored_save"]
+		self.assertEqual((stored["saves"], [c["method"] for c in stored["calls"]]), (1, ["publish_draft"]))
+		refused = self.out["publish"]["refused_save"]
+		self.assertEqual((refused["saves"], refused["calls"], refused["confirms"]), (1, [], []))
+
+	def test_a_double_click_on_the_forms_publish_asks_once_and_sends_once(self):
+		"""The 2026-12-09 review's nit: the form's own Publish had no guard, unlike the panel's. A
+		double-click asks one question; a double-click on its Yes sends one request; a success leaves
+		the page, so a later press does nothing either."""
+		out = self.out["publish_button"]["yes"]
+		self.assertEqual(out["first"], {"saves": 0, "confirms": 1, "calls": ["publish_draft"], "routes": 1})
+		self.assertEqual(out["again"], {"saves": 0, "confirms": 1, "calls": ["publish_draft"]})
+		saved = self.out["publish_button"]["stored_save"]
+		self.assertEqual(saved["first"], {"saves": 1, "confirms": 1, "calls": ["publish_draft"], "routes": 1})
+
+	def test_the_forms_publish_works_again_whenever_nothing_was_published(self):
+		"""The press is released when the question is answered No or closed, when the request is
+		refused, and when the save leaves the form unsaved, so the next press asks (or saves) again
+		instead of doing nothing until a reload."""
+		no = self.out["publish_button"]["no"]
+		self.assertEqual((no["first"]["confirms"], no["first"]["calls"]), (1, []))
+		self.assertEqual((no["again"]["confirms"], no["again"]["calls"]), (2, []))
+		refused = self.out["publish_button"]["refused_call"]
+		self.assertEqual((refused["first"]["confirms"], refused["first"]["calls"]), (1, ["publish_draft"]))
+		self.assertEqual(refused["first"]["routes"], 0)
+		self.assertEqual(
+			(refused["again"]["confirms"], refused["again"]["calls"]), (2, ["publish_draft"] * 2)
+		)
+		unsaved = self.out["publish_button"]["refused_save"]
+		self.assertEqual((unsaved["first"]["saves"], unsaved["first"]["confirms"]), (1, 0))
+		self.assertEqual((unsaved["again"]["saves"], unsaved["again"]["confirms"]), (2, 0))
+
+	def test_the_intro_says_an_approver_may_publish_their_own_draft(self):
+		(shown,) = self.out["publish_intro"]
+		self.assertEqual(shown["color"], "blue")
+		self.assertIn(
+			"you created this draft (or asked an AI to draft it), so you can publish it yourself with "
+			"Publish; you are recorded as its approver",
+			shown["text"],
+		)
+		self.assertIn("Submit for Review, under Actions, asks another KB Approver", shown["text"])
+
+	def test_the_preview_is_a_panel_with_the_page_in_a_sandboxed_frame(self):
+		out = self.out["preview"]["approver"]
+		self.assertEqual(out["saves"], 0)
+		self.assertEqual(
+			out["calls"][0], {"method": "preview_version", "args": {"version": "KBV-00001"}, "type": "GET"}
+		)
+		dialog = out["dialog"]
+		self.assertEqual(
+			(dialog["title"], dialog["size"], dialog["shown"]),
+			("Preview of Receiving a PO", "extra-large", 1),
+		)
+		self.assertEqual(dialog["fields"], [{"fieldtype": "HTML", "fieldname": "sheet"}])
+		# Never written into the Desk's markup: only the frame's srcdoc holds the page.
+		self.assertEqual(dialog["html_calls"], 0)
+		frame = out["frame"]
+		self.assertEqual(frame["tag"], "iframe")
+		self.assertEqual(frame["attrs"]["sandbox"], "allow-same-origin")
+		self.assertEqual(frame["height"], "75vh")
+		self.assertTrue(frame["srcdoc"].startswith("<!DOCTYPE html>"))
+		self.assertEqual((dialog["primary"], dialog["custom"]), ("Publish", ["Download PDF", "Print"]))
+
+	def test_the_panels_buttons_open_v16s_own_addresses_in_a_new_tab(self):
+		opened = self.out["preview"]["approver"]["opened"]
+		query = "doctype=Knowledge%20Article%20Version&name=KBV-00001&format=Article%20Version%20Preview&no_letterhead=1"
+		self.assertEqual(
+			opened,
+			[
+				[f"/api/method/frappe.utils.print_format.download_pdf?{query}", "_blank"],
+				[f"/printview?{query}&trigger_print=1", "_blank"],
+			],
+		)
+		self.assertEqual(
+			self.out["print_url"],
+			"/api/method/frappe.utils.print_format.download_pdf?doctype=Knowledge%20Article%20Version"
+			"&name=KBV-1%26x%3Dy%20%232&format=Article%20Version%20Preview&no_letterhead=1",
+		)
+
+	def test_publish_in_the_panel_closes_it_and_asks_first(self):
+		"""A double-click on the panel's Publish asks one question and sends one request: the button
+		is disabled on the first click, and the closed panel's markup is removed."""
+		after = self.out["preview"]["approver"]["after_publish"]
+		self.assertEqual(
+			after,
+			{
+				"hidden": 1,
+				"disabled": 1,
+				"removed": 1,
+				"confirms": 1,
+				"calls": ["preview_version", "publish_draft"],
+			},
+		)
+
+	def test_the_panel_offers_only_what_the_person_may_do(self):
+		out = self.out["preview"]["author_no_print"]
+		self.assertEqual((out["dialog"]["primary"], out["dialog"]["custom"]), (None, []))
+		self.assertNotIn("after_publish", out)
+		# Closed without publishing, its markup (and the page in its srcdoc) still goes.
+		self.assertEqual(out["after_close"], {"hidden": 1, "removed": 1})
+
+	def test_a_new_or_changed_draft_is_saved_first(self):
+		preview = self.out["preview"]
+		self.assertEqual((preview["new_refused"]["saves"], preview["new_refused"]["calls"]), (1, []))
+		self.assertEqual(preview["new_refused"]["dialogs"], 0)
+		self.assertEqual((preview["dirty_refused"]["saves"], preview["dirty_refused"]["dialogs"]), (1, 0))
+		stored = preview["dirty_stored"]
+		self.assertEqual((stored["saves"], stored["dialogs"]), (1, 1))
+		self.assertEqual([c["method"] for c in stored["calls"]], ["preview_version"])
+
+	def test_each_state_has_one_loose_button_and_it_is_the_primary(self):
+		"""At most two loose buttons on any form (v1.876.0, scripts/test_form_toolbar.mjs). Each state
+		draws exactly one ungrouped button, the primary; beside Publish, Submit for Review goes under
+		Actions."""
+		expected = {
+			"approver_own_draft": ("Publish", {"Submit for Review": "Actions", "Discard": "Actions"}),
+			"author_draft": ("Submit for Review", {"Discard": "Actions"}),
+			"approver_in_review": ("Approve and Publish", {"Request Changes": "Actions"}),
+			"author_in_review": (None, {"Withdraw": "Actions"}),
+		}
+		for case, (primary, grouped) in expected.items():
+			with self.subTest(case=case):
+				buttons = self.out["toolbar"][case]
+				loose = [b for b in buttons if not b["group"]]
+				self.assertLessEqual(len(loose), 1, loose)
+				self.assertEqual([b["label"] for b in loose], [primary] if primary else [])
+				self.assertEqual([b["label"] for b in buttons if b["primary"]], [primary] if primary else [])
+				by_label = {b["label"]: b["group"] for b in buttons}
+				for label, group in grouped.items():
+					self.assertEqual(by_label.get(label), group, label)
+				self.assertTrue(all(b["group"] for b in buttons if b["label"] not in (primary,)))
 
 
 if __name__ == "__main__":
