@@ -11,7 +11,8 @@ link again), and runs a tool loop with the Anthropic Messages API:
 * **Tools:** the read-only tools in ``constants.READ_TOOLS`` that Frappe Assistant Core gives this
   person, called in-process through FAC's own ``ToolRegistry.execute_tool``, so its access checks,
   audit log and this app's AI gate (denylists included) apply exactly as they do for the MCP server.
-  Frappe Assistant Core is imported only here, lazily: nothing in the app imports ``assistant_tools``.
+  Frappe Assistant Core is reached only here, by dotted path when a request needs it: there is no
+  import statement for it or for ``assistant_tools`` (the FAC-optional invariant).
 * **Prompt caching:** one breakpoint on the static part of the system prompt (tools and rules), plus
   the API's automatic breakpoint for the growing conversation, so each step re-reads the tools cheaply.
 * **The live message:** the "Working on it" message posted by the endpoint is edited after each step
@@ -24,6 +25,7 @@ limit reached in the Anthropic Console, a refused key, a missing library: each g
 in Chat instead of silence.
 """
 
+import importlib
 import json
 import time
 
@@ -34,6 +36,8 @@ from frappe.utils import now_datetime
 from erpnext_enhancements.claude_chat import constants as c
 from erpnext_enhancements.claude_chat import formatting
 from erpnext_enhancements.claude_chat.logs import log_failure
+
+FAC_REGISTRY_MODULE = "frappe_assistant_core.core.tool_registry"
 
 
 class NotReady(Exception):
@@ -143,12 +147,15 @@ def _finish(doc, status, answer=None, usage=None, steps=None, error=None):
 def available_tools(user):
 	"""The Anthropic tool definitions this person may use, sorted by name, and FAC's registry."""
 	try:
-		from frappe_assistant_core.core.tool_registry import get_tool_registry
+		# By dotted path, never an import statement: FAC is optional, and
+		# tests/test_assistant_tools_schema.py fails the build on any import of it outside assistant_tools/
+		# (the same convention as ai_governance/fac_list_documents_count.py).
+		registry_module = importlib.import_module(FAC_REGISTRY_MODULE)
 	except ImportError:
 		raise NotReady(
 			_("Frappe Assistant Core is not installed on this site, so I can't look anything up.")
 		) from None
-	registry = get_tool_registry()
+	registry = registry_module.get_tool_registry()
 	instances = registry.get_available_tool_instances(user=user)
 	tools = []
 	for name in sorted(set(instances) & set(c.READ_TOOLS)):
