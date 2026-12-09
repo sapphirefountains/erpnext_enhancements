@@ -7,6 +7,148 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.897.0] - 2026-12-09
+
+### Changed
+
+- **KB Approvers may publish their own knowledge base drafts.** The operations manager asked on
+  2026-12-09 for reviewing and publishing a draft to be quick on its form. Reading a draft meant a
+  print view that took the page over, and publishing one needed a second KB Approver who had not
+  touched it. He chose four things, all built here (ADR 0017's amendment of 2026-12-09; WI-080,
+  "Decided 2026-12-09").
+  - **The rule.** A KB Approver may publish **their own draft**: one they created (the version's
+    `owner`) or one an AI drafted at their request (`ai_requested_by`), and only with Publish
+    (`workflow._owns`). Changing or submitting someone else's draft does not make it theirs. The
+    security review of 2026-12-09 narrowed the first reading ("any draft they had a hand in"), under
+    which a KB Approver who fixed one typo in a KB Author's draft could have published it alone,
+    with nobody else told. `workflow.approval_problems` keeps its rule that the approver had no hand
+    in the version, and gains a keyword-only `self_publish=False` that waives it only when the
+    version's owner or AI requester is the user. `publish_draft` is the only code that asks for it,
+    by setting `doc.flags.kb_self_publish` in server code (never from the request) before it
+    publishes. The controller's `before_submit` and `on_submit` re-checks pass that flag on and
+    judge it against the **stored** row. `approve_and_publish` never sets it, so a draft in review keeps
+    the two-person rule, the owner's own included. Every other approval rule stays: the KB Approver
+    role, a named System User (never Administrator or Guest), a signed-in browser, no AI gate card,
+    In Review, and the copy they opened. A **KB Author** who is not a KB Approver still needs a KB
+    Approver. The approver is recorded, as before, on the version, the article and its Revision
+    History row.
+  - **A draft's creator can no longer be changed.** The second security review of 2026-12-09
+    found that `owner`, which now grants the exemption, could be rewritten. Frappe v16.61 sets
+    `owner` only on insert; on an update `db_update` writes every valid column, `owner` included.
+    `PUT /api/resource` (v1 and v2), `frappe.client.save`, `savedocs` and `bulk_update` strip only
+    `flags`, and `frappe.client.set_value` refuses a standard field only when its name is passed as
+    a string, so the dict form `fieldname={"owner": ...}` got through. A KB Approver who had edited a
+    KB Author's draft could set `owner` to himself, reload, get Publish and publish alone, and
+    `publish.py` would then have written him into the article and its Revision History as the
+    author (`author = version.owner`), with nothing recording the change (`track_changes` is 0).
+    The controller now refuses any save whose `owner` differs from the stored row's, for everyone,
+    Administrator included, in every state ("KBV-... was created by ..., and the creator of a
+    version cannot be changed"). It is `workflow.owner_change_problem`, called first in
+    `_apply_content_rules` (`before_validate`, which no flag skips), ahead of the "no content
+    changed" return, because a rewrite of `owner` alone changes no content. It refuses rather than
+    putting the old value back, so the caller learns the write did not happen. A change of case or
+    spacing only is not a change (`_person`). Nothing in the Knowledge Base writes `owner` on an
+    existing version, so no code path needed an exception.
+  - **A new Integrity check, Creator**, finds a rewrite that happened before this release, or one
+    made past the ORM: every version's `owner` must be among its `contributors`, which records the
+    creator when a version is made and sits at permlevel 1. Only a later rewrite of either breaks
+    it. A renamed User shows here too: Frappe's `User.after_rename` rewrites `owner` in every table
+    and leaves `contributors`, a text field, alone. Versions created before 2026-09-27
+    (`reporting.CONTRIBUTORS_RECORDED_FROM`) are skipped by `creation`, never by an empty
+    `contributors`: WI-080 PR 1 (v1.538.0, merged 2026-09-25) stored the field without filling it,
+    and PR 2 (v1.539.0) began filling it on the afternoon of 2026-09-26, so a version from that day
+    or the one before may hold no creator, or one that a later editor started. The report now reads
+    `creation` among the version columns (`INTEGRITY_VERSION_FIELDS`); it is not shown.
+  - **Not closed, and recorded only.** A KB Approver can still discard a KB Author's draft, start a
+    revision, paste its text and publish that alone, because the new draft really is theirs. No
+    rule on one record can tell. It is recorded here for the operations manager to weigh.
+  - **One Publish button.** New endpoint `api/knowledge_base.publish_draft(version, modified)`
+    (POST, browser only). It is Submit for Review and Approve and Publish in one request inside
+    `publish.run`, so a failure in the second half leaves the draft as it was. The move into In
+    Review raises no review to-do (`publish.transition(..., ask_reviewers=False)`, passed on to
+    `notify.after_transition`): the same request approves it, and a to-do raised there would be
+    closed again with its email already queued. `workflow.publish_draft_problems` decides it. It
+    applies the approver rules (verb "publish") and requires a Draft that is the person's own
+    ("only a draft you created, or asked an AI to draft, can be published in one step; submit it for
+    review so another KB Approver can approve it"). It also asks everything Submit for Review asks
+    (the content checks now shared with `submit_problems` as `_draft_content_problems`) and requires
+    the copy they opened.
+    `version_actions` offers `publish_draft` exactly when that list is empty. The form shows
+    Publish as its one loose, primary button, with Submit for Review under Actions (the form's
+    at-most-two-buttons rule; `scripts/test_form_toolbar.mjs` lists Publish, Submit for Review and
+    Approve and Publish as one-of, one per state). It asks once: the draft becomes
+    company guidance; you are approving a draft you created (or asked an AI to draft) without a
+    second KB Approver, and are recorded as its approver; read the Preview first. A dirty form is
+    saved first, and on success the form opens the article. One press asks one question and sends
+    one request, as the panel's Publish does: a double-click on the button asks once, and a
+    double-click on the question's Yes sends once (frappe's confirm does not grey its Yes). The press
+    is released when the question is answered No or closed, the save leaves the form unsaved, or the
+    request is refused, so the button never goes dead until a reload.
+  - **Preview opens in a panel on the draft form.** New endpoint
+    `api/knowledge_base.preview_version(version)` (GET) has the same checks as `review_diff` plus
+    `read` on the version. It returns `printing.version_html`: the version as saved, drawn as its
+    print draws it, footnote and inlined pictures included, as an on-screen sheet inside a whole
+    HTML page (a doctype, so the frame is not in quirks mode). The form puts it in a
+    `frappe.ui.Dialog` (size `extra-large`) as the `srcdoc` property of an
+    `<iframe sandbox="allow-same-origin">` 75vh tall. It is never concatenated into the Desk's
+    markup, and no script in it runs. The panel offers Publish (when `publish_draft` is offered).
+    It also offers Download PDF (Frappe's `download_pdf`, "Article Version Preview") and Print (the
+    print view with `trigger_print=1`), each in a new tab with every value through
+    `encodeURIComponent`, when `frappe.model.can_print_doc` allows. This replaces
+    `frm.print_doc()`, so the address never changes and Back and Forward keep working. A closed
+    panel's markup is removed (on Bootstrap's `hidden.bs.modal`), so repeated Previews do not leave
+    their pages behind in the Desk, and its Publish is disabled on the first click, so a
+    double-click asks one question.
+    `version_html` is not the print format's `kb_document` and takes no exemption from
+    `template_guard`: it is an endpoint's own read, outside any template.
+  - **Margins for the browser's Print.** `FORMAT_CSS` now starts with a top-level
+    `@page { margin: 25.4mm; }`. At v16.61.0 the print view reads it (`www/printview.py`
+    `get_page_margin`, through `get_page_rule_margins`) for the page on screen and for the
+    browser's own Print or Ctrl+P, and the chrome generator reads it as a fallback. Before, both
+    fell back to 15mm. The `.print-format` rules still set the PDF's margins. Both formats are
+    upserted with `FORMAT_CSS` on every migrate, so no patch is needed.
+  - **The Integrity report lists self-published articles instead of flagging them.** The Approver
+    check keeps "recorded, the same on the article and the live version, never Administrator or
+    Guest", and still flags an approver with a hand in the live version unless they are its owner
+    or AI requester ("... but did not create it or ask an AI to draft it. A second KB Approver
+    approves someone else's draft."). A new Show Self-Approved filter is **unticked by default**:
+    an Auto Email Report saved from the filter dialog would otherwise carry it, and an "only if
+    there is data" report would then send every day. With it ticked, each article approved by its
+    live version's owner or AI requester gets one row after any problems, with Check
+    "Self-approved", a detail beginning "For information, not a problem", and a count in the
+    message (`reporting.self_approved_notes`, `wants_notes`). Unticked, or not sent at all (an AI
+    tool's `generate_report`), a healthy site still gets zero rows.
+  - **What did not change.** No AI card ever approves or publishes, the requester included: the
+    drafting tool's only move is still Submit for Review. A token, an API key, a job or the console
+    cannot approve or publish. Administrator and Guest never can. Review to-dos and Request Changes
+    are unchanged (`reviewers_for`, `request_changes_problems`). A KB Approver who had a hand in a
+    version is not asked to review it and cannot send it back to themselves. The state machine
+    (`TRANSITIONS`) is unchanged: `publish_draft` makes its two moves through it and is not a row of
+    its own. Approve and Publish keeps the two-person rule for every draft. No schema change beyond
+    two description texts; no patch.
+  - The old approval tests stand, and new ones cover the exemption: `approval_problems` with
+    `self_publish` (owner and AI requester exempt; a contributor and a past submitter not; the role,
+    account, browser, card, state and copy still refused), the controller's flag judged on the
+    stored row, `publish_draft_problems` (each rule alone, the owner and the AI requester, a
+    contributor and a past submitter, someone else's draft, a KB Author, In Review, secrets, a
+    changed copy), and `version_actions` offering Publish exactly then. End to end: one transaction,
+    no review to-do, submitter and approver recorded, every refusal writing nothing, a contributor
+    approver and a past submitter refused Publish, the AI requester publishing, an approver who
+    edited someone else's draft refused Approve and Publish while a second approver publishes it,
+    and the controller refusing a contributor even when the endpoint's check is bypassed. They also
+    cover `preview_version`'s checks and page, `version_html`, the `@page` rule, the form run in
+    node (Publish's one question and payload, the panel's sandboxed frame, its buttons and their
+    encoded addresses, save first, one question on a double-click, the panel removed once closed),
+    and the Integrity notes, the Approver check and the filter's default. For the creator:
+    `owner_change_problem` in every state, the controller refusing each request shape (set_value's
+    dict form, a whole-document save, a blanked `owner`) for the creator, a KB Approver and
+    Administrator alike and recording nobody, and end to end a contributor's rewrite refused with
+    nothing written while `publish_draft` still refuses him. The Creator check: a rewrite to the
+    approver (which the Approver check cannot see), erased contributors, case-only differences, and
+    the `creation` cutoff on both sides, with a missing or unreadable `creation` checked. The form's
+    Publish, run in node: a double-click and a double Yes each make one question and one request, and
+    No, a refused request and a refused save each release it.
+
 ## [1.896.0] - 2026-12-09
 
 ### Added

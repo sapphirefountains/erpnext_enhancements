@@ -680,6 +680,54 @@ class TestVersionContentRules(unittest.TestCase):
 		self.assertNotIn(STRIPE_KEY[-10:], message)
 		self.assertEqual(doc.get("contributors"), AUTHOR)
 
+	def test_the_creator_cannot_be_rewritten(self):
+		"""The security review of 2026-12-09. ``owner`` decides who may publish a draft alone
+		(``workflow._owns``), and Frappe v16 sets it only on insert: ``db_update`` writes it on any
+		update. Every request shape that reaches a save with a new ``owner`` lands here, in
+		``before_validate``, which no flag skips: ``frappe.client.set_value``'s dict form
+		(``fieldname={"owner": ...}``) changes it alone, so the refusal must come before the "no content
+		changed" return; ``PUT /api/resource`` (v1 and v2) and ``frappe.client.save`` change it with the
+		rest of the document; a partial ``frappe.client.save`` that omits it would blank it. Refused, never
+		put back quietly, and nobody is recorded as a contributor."""
+		stored = _stored(review_state="Draft")
+		shapes = {
+			"set_value's dict form": {"owner": APPROVER},
+			"PUT /api/resource": {"owner": APPROVER, "body": "<p>Scan the slip twice.</p>"},
+			"blanked": {"owner": None},
+		}
+		for label, values in shapes.items():
+			with self.subTest(label):
+				doc = _version(stored, **values)
+				with self.assertRaises(Refused) as caught:
+					doc.before_validate()
+				message = str(caught.exception)
+				self.assertIn(f"KBV-00012 was created by {AUTHOR}", message)
+				self.assertIn("the creator of a version cannot be changed", message)
+				self.assertEqual(doc.contributors, AUTHOR)
+
+	def test_nobody_rewrites_the_creator_in_any_state(self):
+		"""For everyone: the creator handing a draft on, a KB Approver taking one, and Administrator,
+		whatever the version's state. Nothing the Knowledge Base does changes ``owner``."""
+		who = {
+			"the creator handing it on": (AUTHOR, APPROVER),
+			"a KB Approver taking it": (APPROVER, APPROVER),
+			"Administrator": ("Administrator", "Administrator"),
+		}
+		for label, (user, new_owner) in who.items():
+			for state in ("Draft", "In Review", "Published", "Discarded"):
+				with self.subTest(label, state=state):
+					sys.modules["frappe"].session.user = user
+					doc = _version(_stored(review_state=state), owner=new_owner)
+					with self.assertRaises(Refused) as caught:
+						doc.before_validate()
+					self.assertIn("the creator of a version cannot be changed", str(caught.exception))
+
+	def test_the_same_creator_written_differently_is_not_a_change(self):
+		"""Compared as every rule reads a user id (``workflow._person``): case and stray spaces only."""
+		doc = _version(_stored(review_state="Draft"), owner=f" {AUTHOR.upper()} ")
+		doc.before_validate()
+		self.assertEqual(doc.contributors, AUTHOR)
+
 	def test_an_amendment_is_still_refused(self):
 		"""before_insert runs before before_validate on insert (document.py:480, then :486)."""
 		doc = _version(None, title="T", amended_from="KBV-00001")
@@ -766,6 +814,49 @@ class TestVersionApprovalGate(unittest.TestCase):
 
 	def test_a_contributor_cannot_publish(self):
 		self._refused_in_both_hooks(self._publishing(_stored(contributors=f"{AUTHOR}\n{APPROVER}")), "changed its content")
+
+	# ---- 2026-12-09: publish_draft's exemption, flags.kb_self_publish, judged on the stored row
+
+	def _self_publishing(self, stored, **values):
+		doc = self._publishing(stored, **values)
+		doc.flags.kb_self_publish = True
+		return doc
+
+	def test_the_owner_who_is_a_kb_approver_may_publish_with_the_flag(self):
+		"""publish_draft's own save has made them the submitter, and they wrote it: both hooks let the
+		owner through with the flag, and refuse the same approval without it."""
+		mine = _stored(owner=APPROVER, submitted_by=APPROVER, contributors=APPROVER)
+		doc = self._self_publishing(mine)
+		doc.before_submit()
+		doc.on_submit()
+		self._refused_in_both_hooks(self._publishing(mine), "different KB Approver")
+
+	def test_the_ai_requester_who_is_a_kb_approver_may_publish_with_the_flag(self):
+		doc = self._self_publishing(_stored(ai_requested_by=APPROVER, submitted_by=APPROVER, contributors=""))
+		doc.before_submit()
+		doc.on_submit()
+
+	def test_the_flag_does_not_cover_a_contributor_or_a_past_submitter(self):
+		"""The security review's case: a KB Approver who fixed a typo in a KB Author's draft, or who
+		submitted it once, has a hand in it but does not own it, so the flag waives nothing."""
+		cases = {
+			"contributor": (_stored(contributors=f"{AUTHOR}\n{APPROVER}"), "changed its content"),
+			"past submitter": (_stored(submitted_by=APPROVER), "submitted it for review"),
+		}
+		for label, (stored, phrase) in cases.items():
+			with self.subTest(label):
+				self._refused_in_both_hooks(self._self_publishing(stored), phrase)
+
+	def test_the_flag_reads_the_stored_owner_not_the_copy_in_memory(self):
+		"""Code calling submit() could claim ownership in memory; the stored row still says."""
+		doc = self._self_publishing(
+			_stored(contributors=f"{AUTHOR}\n{APPROVER}"), owner=APPROVER, ai_requested_by=APPROVER
+		)
+		self._refused_in_both_hooks(doc, "changed its content")
+
+	def test_the_flag_never_makes_a_kb_author_an_approver(self):
+		sys.modules["frappe"].session.user = AUTHOR
+		self._refused_in_both_hooks(self._self_publishing(_stored()), "only a KB Approver")
 
 	def test_the_copy_must_be_the_one_the_approver_opened(self):
 		doc = self._publishing()

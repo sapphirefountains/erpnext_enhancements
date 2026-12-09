@@ -4,8 +4,10 @@
 """Knowledge Article: the approved, published text of one article number, and nothing else.
 
 WI-080, ADR 0017. Every staff user reads this doctype (through ``Desk User``), and the AI tools
-that arrive in PR 6 read only this doctype, so its rows must only ever hold text a second person
-approved. Drafts live in ``Knowledge Article Version``, which readers cannot open at all.
+that arrive in PR 6 read only this doctype, so its rows must only ever hold text a KB Approver
+approved: a second person, except that since 2026-12-09 a KB Approver may publish a draft they
+created or asked an AI to draft.
+Drafts live in ``Knowledge Article Version``, which readers cannot open at all.
 
 **Nothing writes a row here except the Knowledge Base's own publishing code**, and that code says
 so by setting ``doc.flags.kb_action`` before it saves. Every other save is refused, whoever makes
@@ -81,7 +83,7 @@ class KnowledgeArticle(Document):
 		frappe.throw(
 			_(
 				"A published article cannot be edited directly. Changes are made in a new Knowledge "
-				"Article Version, and a KB Approver who did not write it publishes them."
+				"Article Version, and a KB Approver publishes them."
 			),
 			title=_("Published articles are read-only"),
 		)

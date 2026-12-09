@@ -121,8 +121,9 @@ for AI Writes** is ON. The field's default is OFF, but the v1.525.0 patch
   exemption table, AI Pending Action and AI Action Log. That means an
   assistant can't open its own window, rewrite a card after it was read, or
   edit its audit trail. Since v1.538.0 it also covers the Knowledge Base's
-  two doctypes (WI-080): company knowledge is published only by a person
-  approving someone else's draft, and since v1.569.0 their child table, the
+  two doctypes (WI-080): company knowledge is published only by a KB Approver
+  in a browser, never through a card (since v1.897.0 that may be a draft they
+  created or asked an AI to draft), and since v1.569.0 their child table, the
   article's Revision History (`KNOWLEDGE_BASE_CHILD_DOCTYPES`, which v16's
   parent check already refuses to a generic write). It is built from those
   three kinds (Task, `GATE_OWN_DOCTYPES`, the knowledge base), and the batch dialog's
@@ -177,7 +178,7 @@ with the write gate on or off, and whatever a confirmation says. It holds two to
 | Doctype | Since | Why |
 |---|---|---|
 | `Triton Chat Attachment` | v1.426.0 (deliberately; incidentally since v1.271.0) | Every employee's private Triton uploads. Its own hooks deny rows a System Manager does not own, and those hooks do nothing to raw SQL |
-| `Knowledge Article Version` | v1.538.0 ([WI-080](../../work-items/WI-080-company-knowledge-base.md), [ADR 0017](../../decisions/adr/0017-company-knowledge-lives-in-a-native-module.md)) | Knowledge-base drafts and the history behind them: text no second person has approved. Only approved text may reach an assistant. It refuses KB Authors and Approvers too, who can open drafts in the Desk |
+| `Knowledge Article Version` | v1.538.0 ([WI-080](../../work-items/WI-080-company-knowledge-base.md), [ADR 0017](../../decisions/adr/0017-company-knowledge-lives-in-a-native-module.md)) | Knowledge-base drafts and the history behind them: text no KB Approver has approved yet. Only approved text may reach an assistant. It refuses KB Authors and Approvers too, who can open drafts in the Desk |
 
 `Knowledge Article`, the **published** doctype, is deliberately **not** on the list. Every staff
 user reads it anyway, and its needle (`knowledgearticle`) is a prefix of the Version's, so adding

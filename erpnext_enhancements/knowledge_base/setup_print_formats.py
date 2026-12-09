@@ -6,7 +6,8 @@
 * **Article Document**, Knowledge Article's default: a published article as its kind's register
   template lays it out (POL-0002, POL-0003, POL-0004), for the printer and the PDF.
 * **Article Version Preview**, Knowledge Article Version's default: a draft the same way, marked as
-  not approved, which is what a KB Author's Preview button opens.
+  not approved, which the Download PDF and Print buttons of the draft's Preview panel open
+  (2026-12-09; until then the Preview button opened it itself).
 
 Each format is one line, ``{{ kb_document(doc) }}``: the Jinja global (``printing.kb_document``)
 loads the record again by name, checks the caller may read it and draws it with
@@ -24,13 +25,29 @@ nothing, which is what ``tests/test_knowledge_base_schema.py`` guards against in
 ``is_system_generated``, so the fixture export never picks it up.
 
 **The margins are the templates' own inch, all round, and they are CSS** (:data:`FORMAT_CSS`, the
-format's ``css``). v16's chrome PDF generator never reads a Print Format's ``margin_*`` fields (only
-the weasyprint and format-builder paths do): it reads ``margin-top`` and its siblings from a top-level
-CSS rule whose selector is exactly ``.print-format`` (``utils/pdf.py`` ``get_print_format_styles``,
-``utils/pdf_generator/browser.py`` ``_parse_pdf_options_from_html``), and with none it prints 15mm at
-the sides and **nothing** at the top and bottom. The same rule would also put the margin on the element
-itself, doubling it, so a more specific rule takes it off again (the generator reads only a selector
-that is exactly ``.print-format``), and on screen centres the page as frappe's own stylesheet does.
+format's ``css``), in two rules, as read at frappe v16.61.0:
+
+* **A top-level ``@page { margin: 25.4mm; }``** (2026-12-09). The browser's own Print (Ctrl+P, and
+  the print view's ``trigger_print``) lays the page out from it and from nothing else, so without it
+  a printed copy got the browser's default margins. Frappe reads the same rule too:
+  ``www/printview.py`` ``get_page_rule_margins`` (through ``get_page_rule_properties``, which takes
+  an ``@page`` rule with no selector, at the top level or inside ``@media print`` or ``all``) feeds
+  both ``get_page_margin``, the print view's on-screen padding (``templates/styles/standard.css``),
+  and the chrome PDF generator's starting margins (``utils/pdf_generator/browser.py``
+  ``_get_print_format_page_margins``). Both apply only when the format's generator is chrome or
+  PlutoPrint, and both fall back to 15mm.
+* **A top-level ``.print-format`` rule with ``margin-top`` and its siblings**, which the chrome
+  generator then lays over those (``_parse_pdf_options_from_html``, reading ``utils/pdf.py``
+  ``get_print_format_styles``, which takes only a selector that is exactly ``.print-format``). It
+  never reads a Print Format's ``margin_*`` fields (only the weasyprint and format-builder paths
+  do), and with neither rule its default is 15mm on every side (``_set_default_page_size``; top and
+  bottom only when there is no header or footer page). Both rules say 25.4mm, so whichever wins, the
+  margin is the same.
+
+The ``.print-format`` rule would also put the margin on the element itself, doubling it, so a more
+specific rule takes it off again (the generator reads only a selector that is exactly
+``.print-format``), and on screen centres the page as frappe's own stylesheet does. The formats are
+upserted on every migrate, so no patch is needed to bring the new rule to a site.
 """
 
 import frappe
@@ -49,11 +66,15 @@ FORMAT_HTML = (
 	"{{ kb_document(doc) }}\n"
 )
 
-#: The format's ``css``, which ``printview.get_print_style`` appends to the page's stylesheet: the PDF
-#: page margins, then the element's own margin taken off (see the module docstring). Top level, not in
-#: a media query: the generator skips rules inside one.
-FORMAT_CSS = """/* Page margins for frappe's chrome PDF generator, which reads only a rule whose selector is
-   exactly .print-format (knowledge_base/setup_print_formats.py). */
+#: The format's ``css``, which ``printview.get_print_style`` appends to the page's stylesheet: the
+#: printed page's margins for the browser and for frappe, the PDF page margins, then the element's own
+#: margin taken off (see the module docstring). Top level, not in a media query: the generator skips
+#: a ``.print-format`` rule inside one.
+FORMAT_CSS = """/* The printed page's margins, for the browser's own Print (Ctrl+P) and for frappe, which
+   reads the same rule (knowledge_base/setup_print_formats.py). */
+@page { margin: 25.4mm; }
+/* Page margins for frappe's chrome PDF generator, which reads only a rule whose selector is
+   exactly .print-format. */
 .print-format { margin-top: 25.4mm; margin-bottom: 25.4mm; margin-left: 25.4mm; margin-right: 25.4mm; }
 /* ...and not on the element as well, where it would double them. */
 .print-format.print-format { margin: 0 !important; }

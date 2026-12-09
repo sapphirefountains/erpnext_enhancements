@@ -384,8 +384,10 @@ GATE_OWN_DOCTYPES = frozenset(
 )
 
 #: The Knowledge Base's two doctypes (v1.538.0, WI-080, ADR 0017). Company knowledge is published
-#: only by a person approving someone else's draft, so no settings row may let an assistant's
-#: write to either skip its card. The Version doctype is on the denylist below as well, so a
+#: only by a KB Approver approving a draft, in a browser and never through a card (since 2026-12-09
+#: that may be a draft they created or asked an AI to draft), so no settings row may let an
+#: assistant's write to either skip its card. The Version doctype is on the denylist below as well,
+#: so a
 #: generic-tool write to it is refused before it could become a card.
 KNOWLEDGE_BASE_DOCTYPES = frozenset({"Knowledge Article", "Knowledge Article Version"})
 
@@ -581,7 +583,7 @@ def _log_failure_type(title, detail):
 # everybody else's rows.
 #
 # `Knowledge Article Version` (v1.538.0, WI-080, ADR 0017) is the second entry, for a different
-# reason with the same shape: it holds knowledge-base DRAFTS, text no second person has approved,
+# reason with the same shape: it holds knowledge-base DRAFTS, text no KB Approver has approved yet,
 # and the rule of the Knowledge Base is that only approved text reaches an assistant. Its DocPerm
 # already keeps every reader role and System Manager out, and raw SQL ignores DocPerm. Two
 # properties of the entry are load-bearing:
@@ -609,7 +611,7 @@ DENYLIST_REASONS = {
         "everybody else's rows. Ask the person, or read it as yourself in the Triton widget."
     ),
     "Knowledge Article Version": (
-        "holds knowledge-base drafts and the history behind them: text that a second person has "
+        "holds knowledge-base drafts and the history behind them: text that a KB Approver has "
         "not approved, or that has since been replaced. It is not readable through the generic "
         "Frappe tools, by any role, with AI gating on or off. Company knowledge is only what "
         "has been approved and published: read the Knowledge Article instead. A draft's author "

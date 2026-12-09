@@ -13,9 +13,21 @@ action sets ``doc.flags.kb_publish`` before it calls ``submit()``; any other sub
 Nobody holds the ``submit`` right either, so the refusal is reached only by server code running
 with ``ignore_permissions``. **The same two hooks then apply the approval rules**
 (``knowledge_base/workflow.py``, ``approval_problems``, PR 2): the approver holds KB Approver, is
-a named person with a System User login (never Administrator or Guest), is not the owner, the
-submitter, a contributor or the AI requester, is signed in from a browser and not an AI gate
-action, and the version is In Review and still exactly the copy they opened. The rules read the
+a named person with a System User login (never Administrator or Guest), is signed in from a
+browser and not an AI gate action, did not create, submit, change or ask an AI to draft it, and the
+version is In Review and still exactly the copy they opened.
+
+**One exemption, and only one way to ask for it** (ADR 0017, the 2026-12-09 amendment). A KB
+Approver may publish their own draft, one they created or asked an AI to draft, with
+``api/knowledge_base.publish_draft``. That endpoint, and nothing else, sets
+``doc.flags.kb_self_publish`` in server code before it publishes; ``flags`` is never read from a
+request. ``_refuse_unless_approvable`` passes it to ``approval_problems`` as ``self_publish``,
+which waives the rule on hands only when the **stored** row's ``owner`` or ``ai_requested_by`` is
+the signed-in user. A contributor or a past submitter of someone else's draft gets no exemption
+here, whatever flag is set. Neither field can be rewritten to change that: ``ai_requested_by`` is at
+permlevel 1 (below), and ``owner``, which Frappe locks only on insert and ``db_update`` writes on
+any update, is refused on every save once it differs from the stored row
+(``workflow.owner_change_problem``, in ``before_validate``). The rules read the
 version **as stored** (``get_doc_before_save()``, loaded ``FOR UPDATE`` by ``check_if_latest``,
 ``model/document.py:588`` -> ``:1097`` -> ``:1432``), never the copy in memory, which the code
 calling ``submit()`` could have edited; and the copy being submitted must match it
@@ -24,6 +36,8 @@ calling ``submit()`` could have edited; and the copy being submitted must match 
 
 **The flag PR 3 sets.** ``approve_and_publish`` (through ``knowledge_base/publish.transition``)
 sets ``doc.flags.kb_opened_modified`` to the ``modified`` value the approver's page had open.
+``publish_draft`` (2026-12-09) saves the draft into In Review first and then passes the
+``modified`` that save wrote, so the approval is judged against the row it has just stored.
 Without it every approval is refused as "changed after you opened it". It cannot be taken from the
 document itself: by ``before_submit`` the save has already moved ``modified`` on
 (``set_user_and_timestamp``, ``:586``).
@@ -32,7 +46,8 @@ document itself: by ``before_submit`` the save has already moved ``modified`` on
 may take now in ``__onload.kb``, decided by the same ``workflow.*_problems`` functions the
 endpoints refuse with, and the form script (``public/js/knowledge_base/``) shows exactly those.
 
-**Content rules on every save** (``before_validate``, PR 2). Presentation is stripped from the body
+**Content rules on every save** (``before_validate``, PR 2). The creator (``owner``) never changes
+(``workflow.owner_change_problem``, 2026-12-09). Presentation is stripped from the body
 (``content.strip_presentation``). Content changes only while the stored version is a Draft
 (``workflow.content_edit_problem``). A revision keeps its article's kind and department, which are
 part of the article's number (``workflow.identity_problem``, 2026-09-29). A save that changes
@@ -178,8 +193,8 @@ class KnowledgeArticleVersion(Document):
 			return
 		frappe.throw(
 			_(
-				"A version is published only by Approve and Publish, by a KB Approver who did not "
-				"write it. It cannot be submitted directly."
+				"A version is published only by a KB Approver's Approve and Publish, or their Publish "
+				"on their own draft. It cannot be submitted directly."
 			),
 			title=_("Publish through review"),
 		)
@@ -193,13 +208,19 @@ class KnowledgeArticleVersion(Document):
 		)
 
 	def _apply_content_rules(self):
-		"""Strip presentation; refuse a content edit outside Draft, a revision that changes its
-		article's kind or department, or one carrying a secret; record the contributor.
-		``contributors`` sits at permlevel 1, and a value set in ``before_validate`` survives the
-		user's save because v16 resets higher permlevels before it runs."""
+		"""Refuse a change of creator; strip presentation; refuse a content edit outside Draft, a
+		revision that changes its article's kind or department, or one carrying a secret; record the
+		contributor. ``contributors`` sits at permlevel 1, and a value set in ``before_validate``
+		survives the user's save because v16 resets higher permlevels before it runs."""
+		stored = self.get_doc_before_save()
+		# Before the "nothing changed" return below: a save that rewrites only owner changes no
+		# content, and owner decides who may publish a draft alone (workflow._owns). Refused, never
+		# put back quietly, so the caller learns the write did not happen.
+		problem = workflow.owner_change_problem(stored, self)
+		if problem:
+			frappe.throw(problem, title=_("The creator cannot change"))
 		if self.get("body"):
 			self.body = content.strip_presentation(self.body)
-		stored = self.get_doc_before_save()
 		changed = workflow.changed_content_fields(stored, self)
 		if not changed:
 			return
@@ -240,6 +261,9 @@ class KnowledgeArticleVersion(Document):
 			browser=_browser_request(),
 			gate_flags=frappe.flags,
 			opened_modified=self.flags.get("kb_opened_modified"),
+			# Set only by api/knowledge_base.publish_draft, and honored only for the stored row's
+			# owner or AI requester (workflow._owns), so it cannot widen to anyone else's draft.
+			self_publish=bool(self.flags.get("kb_self_publish")),
 		)
 		if stored is not None and workflow.changed_content_fields(stored, self):
 			problems.append("the copy being published is not the copy that was submitted for review")

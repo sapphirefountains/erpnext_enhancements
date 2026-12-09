@@ -25,9 +25,14 @@ its "The two reports"):
   the article edited, which is what every reader and AI tool reads), and the two agree on the
   department and on the kind (since 2026-09-29 a missing kind is a problem on either side: the
   number is made from it);
-* the approver is a named person (never Administrator or Guest), is recorded the same on the
-  article and the version, and is not the live version's owner, submitter, AI requester or a
-  contributor;
+* the approver is a named person (never Administrator or Guest) and is recorded the same on the
+  article and the version, and is someone other than the live version's owner, submitter, AI
+  requester or a contributor. One exception since 2026-12-09: a KB Approver may publish their own
+  draft, one they created or asked an AI to draft, so an approver who is the live version's
+  ``owner`` or ``ai_requested_by`` is not a problem. :func:`self_approved_notes` lists those
+  articles **for information** (the ``Self-approved`` rows, :data:`NOTE_SELF_APPROVED`), kept out of
+  :data:`CHECKS` and out of :func:`integrity_problems`, so "zero problems on a healthy site" still
+  holds. An approver who only changed or submitted someone else's draft is still a problem;
 * every other version with an ``article`` is Superseded, Discarded or open, at most one is open,
   and no open version sits on a Retired article;
 * every ``review_state`` is one of the five, with the docstatus it must have (a Published or
@@ -158,6 +163,7 @@ CHECK_LIVE_VERSION = "Live version"
 CHECK_APPROVED_TEXT = "Approved text"
 CHECK_APPROVER = "Approver"
 CHECK_VERSION_STATE = "Version state"
+CHECK_CREATOR = "Creator"
 CHECK_OPEN_VERSIONS = "Open versions"
 CHECK_PUBLIC_FILE = "Public file"
 CHECKS = (
@@ -167,9 +173,28 @@ CHECKS = (
 	CHECK_APPROVED_TEXT,
 	CHECK_APPROVER,
 	CHECK_VERSION_STATE,
+	CHECK_CREATOR,
 	CHECK_OPEN_VERSIONS,
 	CHECK_PUBLIC_FILE,
 )
+
+#: The first day every new version recorded its creator in ``contributors``. WI-080 PR 1 (v1.538.0,
+#: merged 2026-09-25) stored the field without filling it; PR 2 (v1.539.0) began filling it at insert
+#: and reached main, and so the site, on the afternoon of 2026-09-26. A version created before this
+#: day may hold no record of its creator, or one that a later editor started, so the Creator check
+#: (:func:`_creator_problems`) skips it whatever its ``contributors`` holds. The test is the day it
+#: was created, never an empty ``contributors``: a missing or unreadable ``creation`` is checked.
+CONTRIBUTORS_RECORDED_FROM = datetime.date(2026, 9, 27)
+
+#: Not a rule, and so not in :data:`CHECKS`: an article whose live version its approver created or
+#: asked an AI to draft. The operations manager decided on 2026-12-09 that a KB Approver may publish
+#: their own draft; such articles are listed for information (:func:`self_approved_notes`).
+NOTE_SELF_APPROVED = "Self-approved"
+#: The report's filter that asks for those rows (:func:`wants_notes`). Unticked by default, so an
+#: Auto Email Report saved from the filter dialog does not carry it, and a run that does not send it
+#: (an AI tool's ``generate_report``) gets problems only: an emailed "only if there is any data"
+#: report stays silent until something is broken. Tick it to see the notes.
+NOTES_FILTER = "show_self_approved"
 
 #: The Article columns the Integrity report reads. The article's text is read to hash it; it is
 #: published text, and no row ever quotes it.
@@ -198,6 +223,7 @@ INTEGRITY_VERSION_FIELDS = (
 	"docstatus",
 	"version_number",
 	"owner",
+	"creation",
 	"submitted_by",
 	"ai_requested_by",
 	"contributors",
@@ -246,6 +272,7 @@ def integrity_problems(articles, versions, approved_texts, public_files):
 
 	for version in versions:
 		_version_problems(version, by_article, add)
+		_creator_problems(version, add)
 
 	for name, article in by_article.items():
 		_open_version_problems(name, article, versions, add)
@@ -396,14 +423,60 @@ def _approver_problems(name, article, live, version, add):
 		)
 		return
 	hands = _hands_in(version, approver)
-	if hands:
+	# Since 2026-12-09 the live version's owner or AI requester may have published it themselves
+	# (self_approved_notes lists those); anyone else with a hand in it may not.
+	if hands and not _owns(version, approver):
 		add(
 			CHECK_APPROVER,
 			name,
 			live,
-			f"{name} was approved by {approver}, who {_and(hands)} on its live version {live}. A second "
-			"person approves.",
+			f"{name} was approved by {approver}, who {_and(hands)} on its live version {live} but did "
+			"not create it or ask an AI to draft it. A second KB Approver approves someone else's "
+			"draft.",
 		)
+
+
+def self_approved_notes(articles, versions):
+	"""Every article whose live version its approver created or asked an AI to draft (``owner`` or
+	``ai_requested_by``), as ``{check, article, version, detail}`` rows with
+	:data:`NOTE_SELF_APPROVED` as the check: **for information, never a problem** (2026-12-09).
+	An approver who only changed or submitted someone else's draft is a problem instead
+	(:data:`CHECK_APPROVER`), and is not listed here.
+
+	Fed exactly as :func:`integrity_problems` is (article rows and version metadata). An article with
+	no live version, no approver, or Administrator or Guest as approver is left to
+	:func:`integrity_problems`, which reports each of those as a problem. Names and user ids only,
+	like every other row."""
+	by_version = {_get(v, "name"): v for v in versions or ()}
+	notes = []
+	for article in articles or ():
+		name = _get(article, "name")
+		live = _get(article, "live_version")
+		approver = _get(article, "approved_by")
+		version = by_version.get(live) if live else None
+		if version is None or not approver or _folded(approver) in _NEVER_APPROVERS:
+			continue
+		hands = _hands_in(version, approver)
+		if _owns(version, approver):
+			notes.append(
+				{
+					"check": NOTE_SELF_APPROVED,
+					"article": name,
+					"version": live,
+					"detail": f"For information, not a problem: {name} was approved by {approver}, who "
+					f"{_and(hands)} on its live version {live}. A KB Approver may publish their own draft "
+					"(since 2026-12-09).",
+				}
+			)
+	notes.sort(key=lambda row: (str(row["article"] or ""), str(row["version"] or "")))
+	return notes
+
+
+def wants_notes(filters):
+	"""Whether the report's :data:`NOTES_FILTER` is ticked: ``1``, ``"1"`` or ``True``. Missing is
+	not ticked (see :data:`NOTES_FILTER`)."""
+	value = (filters or {}).get(NOTES_FILTER)
+	return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _version_problems(version, by_article, add):
@@ -453,6 +526,34 @@ def _version_problems(version, by_article, add):
 		)
 
 
+def _creator_problems(version, add):
+	"""A version's creator (``owner``) is among its ``contributors`` (2026-12-09). Every insert since
+	:data:`CONTRIBUTORS_RECORDED_FROM` records its creator there (``workflow.with_contributor``, in
+	the controller's ``before_validate``, which no flag skips), and ``contributors`` sits at
+	permlevel 1, which nobody may write. So only a later rewrite breaks it: of ``owner``, which would
+	make someone else's draft theirs to publish alone (``workflow._owns``) and which the controller
+	refuses since v1.897.0 (``workflow.owner_change_problem``), or of ``contributors``. Renaming a
+	User breaks it too: Frappe rewrites ``owner`` in every table on a rename and leaves a text field
+	alone, so the row then names the same person twice and is worth a look all the same."""
+	day = _date(_get(version, "creation"))
+	if day is not None and day < CONTRIBUTORS_RECORDED_FROM:
+		return
+	owner = _get(version, "owner")
+	recorded = workflow.contributors(_get(version, "contributors"))
+	if _folded(owner) and _folded(owner) in {_folded(name) for name in recorded}:
+		return
+	name = _get(version, "name")
+	add(
+		CHECK_CREATOR,
+		_get(version, "article") or None,
+		name,
+		f"{name} records {owner or 'nobody'} as its creator, who is not among its contributors "
+		f"({', '.join(recorded) or 'none recorded'}). A version records its creator as a contributor "
+		"when it is made, so its creator or its contributors were changed afterwards, or that user "
+		"was renamed.",
+	)
+
+
 def _open_version_problems(name, article, versions, add):
 	open_names = sorted(
 		_get(v, "name")
@@ -484,7 +585,7 @@ def _open_version_problems(name, article, versions, add):
 
 def _hands_in(version, user):
 	"""What ``user`` did to ``version`` that stops them approving it, as phrases (the approval
-	rules' own list, ``workflow.approval_problems``)."""
+	rules' own list, ``workflow.approval_problems``), unless they own it (:func:`_owns`)."""
 	me = _folded(user)
 	did = []
 	if me == _folded(_get(version, "owner")):
@@ -496,6 +597,13 @@ def _hands_in(version, user):
 	if me == _folded(_get(version, "ai_requested_by")):
 		did.append("asked an AI to draft it")
 	return did
+
+
+def _owns(version, user):
+	"""Whether ``user`` created ``version`` or asked an AI to draft it (``workflow._owns``): the only
+	approver who may have published it alone (2026-12-09)."""
+	me = _folded(user)
+	return bool(me) and me in {_folded(_get(version, "owner")), _folded(_get(version, "ai_requested_by"))}
 
 
 def _and(parts):

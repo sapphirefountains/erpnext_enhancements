@@ -1677,7 +1677,10 @@ jobs:
       # normal publish: the author approving their own draft, a contributor or the person who
       # asked an AI to draft it approving, Administrator (which holds every role) or any
       # non-System-User account approving, a token or a confirmed AI gate card approving, or a
-      # copy that changed after the approver opened it. Also the article number (since v1.568.0
+      # copy that changed after the approver opened it. Since v1.897.0 also the one exemption,
+      # self_publish (publish_draft only): it waives the rule on hands for the version's owner or
+      # AI requester and nobody else, so a KB Approver who changed or once submitted someone
+      # else's draft is still refused. Also the article number (since v1.568.0
       # <PREFIX>-<DD>-<NNNN> by kind and department, one definition in constants.py: every written
       # form read as the canonical one and never the Drive register's SOP-0601; each scope from
       # 0001, one past the highest, never reused; a revision keeping its article's kind and
@@ -1712,7 +1715,10 @@ jobs:
       # permission hook sees every File permission check too, and on v16 a falsy answer DENIES,
       # so anything but `delete` on a Knowledge Article's file must be exactly True. And the
       # Version controller applying the approval rules in before_submit AND on_submit, against
-      # the stored row. Own step: it installs its own frappe stub.
+      # the stored row. Since v1.897.0 also the locked creator: a save that rewrites owner (alone,
+      # as frappe.client.set_value's dict form does, or with the rest of the document) is refused
+      # in before_validate for everyone, or a contributor could make a draft his and publish it.
+      # Own step: it installs its own frappe stub.
       - name: Knowledge base hooks (private files, article images, the Version controller)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_hooks -v
       # WI-080 PR 3 (v1.555.0): the state machine, as pure rules. workflow.TRANSITIONS is the whole
@@ -1723,6 +1729,10 @@ jobs:
       # who is asked to review (never anyone with a hand in it), what publishing reads (a body
       # that shows nothing, the Files a body uses, the review diff), and decision (c): the example
       # key placeholder the README shows passes the secret scan while a real key shape does not.
+      # Since v1.897.0 also publish_draft_problems: a Draft a KB Approver created or asked an AI to
+      # draft published in one step; someone else's (one they only changed or submitted included)
+      # and a KB Author's refused by name; everything submit and approve ask; owner_change_problem
+      # refusing any other owner in every state.
       # No stub (workflow.py and content.py import no frappe), so nothing to cross-talk with.
       - name: Knowledge base transitions (the state machine, who may make each move)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_transitions -v
@@ -1785,6 +1795,18 @@ jobs:
       # to GET of the snapshot's exact path with no `cmd`. Every other method, address, HTTP method
       # and page is a 403 for it; every other user passes untouched; it fails closed and reads no
       # header.
+      # Since v1.897.0 also TestPublishDraft and TestPreviewVersion: a draft a KB Approver created
+      # or asked an AI to draft, published in one request (no review ToDo, submitter and approver
+      # recorded, a failure in the second half writing nothing); a KB Author's and someone else's
+      # refused, a contributor's and a past submitter's included, even past the endpoint (the
+      # controller's re-check); a token, an AI card and a changed copy refused; the Preview panel's
+      # page for a KB role in a browser, never through the print format's global; and the form, run
+      # in node: Publish asks once and sends the copy on screen, the panel puts the page in a
+      # sandboxed frame's srcdoc, opens v16's own PDF and print addresses with every value encoded,
+      # asks once on a double-click and is removed once closed. The form's own Publish asks once
+      # and sends once on a double-click (on it or on Yes) and is released by No, a refused request
+      # or a refused save. A contributor's rewrite of owner is refused end to end, writes nothing,
+      # and leaves publish_draft refusing him.
       - name: Knowledge base actions (review, approve and publish, retire, end to end)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_actions -v
       # WI-080 PR 4 (v1.557.0): the ways in. Every one of them fails SILENTLY in v16: a workspace
@@ -1801,7 +1823,12 @@ jobs:
       # saved Desktop Layout instead of the site's icons), the Auto Email Report guard (a scheduled
       # send runs as Administrator), and the README's Check table equal to reporting.CHECKS.
       # Since v1.568.0 also the Integrity report's Number check (canonical, never 0000, a real
-      # block, the article's own department and its kind's prefix).
+      # block, the article's own department and its kind's prefix). Since v1.897.0 an article its
+      # live version's owner or AI requester approved is listed for information (Show Self-Approved,
+      # unticked by default), never as a problem, while one a contributor or past submitter approved
+      # is still a problem; with the filter off a healthy site still returns no rows. And the
+      # Creator check: a version's owner among its contributors, versions created before
+      # 2026-09-27 skipped by creation, never by an empty contributors.
       # Own step: it installs its own frappe stub.
       - name: Knowledge base entry points (workspace, tile, help item, the two reports)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_entry_points -v
@@ -1857,7 +1884,9 @@ jobs:
       # unsaved draft and an unreadable one refused, an article's page reading no version, and only a
       # picture attached to the record (or a revision's article) written into the page. Plus the
       # wiring: one-line formats, the global and the migrate hook registered, the hook above the
-      # chrome pin. Own step: it installs its own frappe stub.
+      # chrome pin. Since v1.897.0 also the @page margin the browser's Print reads, the draft form's
+      # Preview panel (printing.version_html, and the form never calling frm.print_doc()).
+      # Own step: it installs its own frappe stub.
       - name: Knowledge base document (print, preview and the form, in the register's templates)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_document -v
       # v1.569.1: templates, scripts and print formats never read knowledge base drafts.

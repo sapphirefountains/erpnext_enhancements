@@ -104,7 +104,7 @@ UNCLASSIFIED = {
 }
 
 #: The Revision History's heading and columns. The template's four, with Approved By added: every
-#: version here is approved by a second person, and the printed copy should say who.
+#: version here is approved by a KB Approver, and the printed copy should say who.
 REVISION_HEADING = "Revision History"
 REVISION_COLUMNS = ("Version", "Date", "Author", "Approved By", "Description of Change")
 

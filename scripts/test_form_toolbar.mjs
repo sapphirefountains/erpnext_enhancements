@@ -76,6 +76,13 @@ const ONE_OF = {
 			"Send for Signature needs e-signature on; Mark as Signed is ungrouped only when e-signature is off or the " +
 			"contract is one-sided; Signed copy needs status Signed, which both of the others exclude",
 	},
+	"Knowledge Article Version": {
+		labels: ['__("Publish")', '__("Submit for Review")', '__("Approve and Publish")'],
+		why:
+			"v1.897.0 (knowledge_article_version.js refresh): Publish is ungrouped only on a KB Approver's own Draft, " +
+			"and then Submit for Review goes under Actions; Submit for Review is ungrouped only on a Draft without " +
+			"Publish; Approve and Publish needs In Review, which both of the others exclude",
+	},
 };
 
 const DYNAMIC = {

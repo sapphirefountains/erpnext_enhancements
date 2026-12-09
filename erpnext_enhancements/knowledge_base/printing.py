@@ -4,14 +4,16 @@
 """The article as a document, printed, previewed and on its form (2026-09-30): the values
 ``document.render`` draws, read from the saved record.
 
-Three doors, one renderer:
+Four doors, one renderer:
 
 * **Print and PDF.** The "Article Document" print format (Knowledge Article's default) and the
   "Article Version Preview" format (Knowledge Article Version's default) are one line each,
   ``{{ kb_document(doc) }}`` (``setup_print_formats.py``), and :func:`kb_document` is that Jinja
   global (``hooks.py``, ``jinja.methods``).
-* **The draft preview** is the second format: a KB Author's Preview button on the draft opens it
-  in the print view, with the PDF button there.
+* **The draft preview** (2026-12-09): the version form's Preview button opens a panel over the
+  form, drawn by :func:`version_html` (``api/knowledge_base.preview_version``), with Download PDF
+  and Print buttons that open the second format in a new tab. Until then Preview opened the print
+  view itself, a route away from the draft.
 * **The article's form** shows the same document at the top: ``publish.article_onload`` puts
   :func:`article_html` in ``__onload.kb.document``, and ``knowledge_article.js`` draws it into the
   ``document_view`` field.
@@ -108,15 +110,49 @@ def _draw(doctype, doc):
 		).format(saved.name, cint(saved.get("version_number")) or "", _today())
 	else:
 		sheet = version_sheet(saved)
-		sheet.footnote = _(
-			"A preview of {0}, printed {1}. It is not company guidance until it is published."
-		).format(saved.name, _today())
-		if workflow.state_of(saved) == workflow.PUBLISHED:
-			sheet.footnote = _("{0}, published as {1} version {2}, printed {3}.").format(
-				saved.name, saved.get("article") or "", cint(saved.get("version_number")) or "", _today()
-			)
+		sheet.footnote = _version_footnote(saved)
 	sheet.body = inline_images(sheet.body, _attachments(saved))
 	return document.render(sheet)
+
+
+def _version_footnote(saved):
+	"""The small line under a version's footer, the same in its print and its Preview panel."""
+	if workflow.state_of(saved) == workflow.PUBLISHED:
+		return _("{0}, published as {1} version {2}, printed {3}.").format(
+			saved.name, saved.get("article") or "", cint(saved.get("version_number")) or "", _today()
+		)
+	return _("A preview of {0}, printed {1}. It is not company guidance until it is published.").format(
+		saved.name, _today()
+	)
+
+
+def version_html(version):
+	"""The version form's Preview panel (2026-12-09, ``api/knowledge_base.preview_version``): the
+	version as saved, drawn exactly as its print draws it, pictures and footnote included, as an
+	on-screen sheet (framed as a page, no watermark), inside a whole HTML page.
+
+	**A whole page**, because the form shows it in a sandboxed ``<iframe>``'s ``srcdoc``: without a
+	doctype the frame would lay it out in quirks mode, where a table does not inherit its font size
+	and the body's tables would print at the browser's 16px. The frame runs no script (its sandbox
+	allows only same-origin, for the pictures), and the page carries its own stylesheet, so the
+	Desk's CSS cannot restyle it.
+
+	**Not** :func:`kb_document`: that is the print format's Jinja global, and its reads of a draft
+	are exempt from ``template_guard`` only inside a genuine print of that version. This is an
+	endpoint's own read, outside any template, which the guard never refuses; nothing is exempted.
+	The endpoint checks the person and ``read`` first, and :func:`_saved` checks ``read`` again."""
+	saved = _saved(VERSION, version)
+	sheet = version_sheet(saved)
+	sheet.footnote = _version_footnote(saved)
+	sheet.body = inline_images(sheet.body, _attachments(saved))
+	sheet.screen = True
+	return (
+		'<!DOCTYPE html><html><head><meta charset="utf-8">'
+		'<meta name="color-scheme" content="light">'
+		f"<title>{html.escape(saved.name)}</title>"
+		"<style>html, body { margin: 0; background: #fff; } body { padding: 16px; }</style>"
+		f"</head><body>{document.render(sheet)}</body></html>"
+	)
 
 
 def article_html(article):
@@ -245,8 +281,8 @@ def _version_notice(version, state):
 			if state == workflow.IN_REVIEW
 			else _("Draft - not approved"),
 			text=_(
-				"A preview of {0}. It is not company guidance until a KB Approver who did not write it "
-				"approves and publishes it."
+				"A preview of {0}. It is not company guidance until a KB Approver approves and "
+				"publishes it."
 			).format(version.name),
 		)
 	if state == workflow.SUPERSEDED:
