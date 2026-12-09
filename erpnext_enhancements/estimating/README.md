@@ -82,14 +82,20 @@ already sent. A blank override inherits; `0` is a real rate.
   works from descriptions, not cost codes.
 - **An estimate opens on its latest revision.** Opening a superseded revision goes to the newest one in
   its chain (`editor.follow_latest`; the route is replaced, so Back leaves the estimate instead of
-  bouncing). The **Revision** list on the Lines card reaches every earlier, frozen revision; one picked
-  there stays open (remembered per tab), and it replaced View > Previous Revision. The chain is
-  `previous_revision` walked back, then forward (`rules.revision_chain`, `api/estimating.revisions`).
+  bouncing). It never redirects a page reached by Back or Forward (each opening stamps its history
+  entry), never after the user has left the page, and once per opening. The **Revision** list on the
+  Lines card reaches every earlier, frozen revision through its OPEN button; one picked there stays open
+  (remembered per tab), as does the one New Revision just replaced, and it replaced View > Previous
+  Revision. The chain is `previous_revision` walked back, then forward (`rules.revision_chain`,
+  `api/estimating.revisions`); the newest is named only when the user can read it.
 - **Preview the quotation before issuing it.** PREVIEW QUOTATION (the editor's bar, and Actions) builds
-  the Quotation exactly as Issue would, in memory, and shows its "Quotation - Sapphire" print in a
-  sandboxed frame (`api/estimating.preview_quotation`). Nothing is saved: no Quotation, no EST-SCOPE
-  price, and the build runs inside a savepoint that is rolled back. A line priced at nothing is a
-  warning there, where Issue refuses it. The preview's own button issues.
+  the Quotation exactly as Issue would, in memory, from the estimate's draft Quotation when it has one
+  (its number and terms) or a new one numbered "Not issued", and shows its "Quotation - Sapphire" print
+  in a sandboxed frame (`api/estimating.preview_quotation`). No Quotation or EST-SCOPE price is saved:
+  the build runs inside a savepoint that is rolled back. Printview's Access Log row (a deferred insert)
+  and any `after_commit` callback outlive it. A line priced at nothing is a warning there, where Issue
+  refuses it. The buttons show only to someone who may read Quotations, and the preview's own button
+  issues only for someone who may create them.
 - **Issue Quotation stays in view.** It is styled primary, so the two-button toolbar (`form_toolbar.js`)
   keeps it instead of folding it into Actions.
 - **A quotation line shows its phase.** Lines issued from an estimate read "700 Start-up and training",

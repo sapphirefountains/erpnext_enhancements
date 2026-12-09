@@ -48,7 +48,7 @@
 	background: var(--sf-field-bg); color: var(--sf-field-text); font: inherit; font-size: var(--sf-text-input);
 }
 .sf-est .cardhead .rev-in:focus { outline: var(--sf-border-control) solid var(--sf-focus); outline-offset: 1px; }
-/* The quotation preview (the owner's review, 2026-12-08): the customer's print, on white in both themes. */
+/* The quotation preview (the owner's review, 2026-12-08): the customer's print, on the field background. */
 .sf-est.sf-est-preview .preview-frame {
 	display: block; width: 100%; height: 70vh; border: var(--sf-border-hairline) solid var(--sf-rule);
 	border-radius: var(--sf-radius-none); background: var(--sf-field-bg);

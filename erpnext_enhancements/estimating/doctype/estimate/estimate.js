@@ -53,7 +53,12 @@ function stylesheet_loaded() {
 
 function reload_note(frm, text) {
 	const wrap = frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper;
-	if (wrap) wrap.html(`<div class="alert alert-warning">${text}</div>`);
+	// The Revision list is in the editor, so without it a plain link is the way back to an older revision.
+	const prev = frm.doc.previous_revision;
+	const back = prev
+		? ` <a href="/desk/estimate/${encodeURIComponent(prev)}">${__("Open the previous revision, {0}", [frappe.utils.escape_html(prev)])}</a>`
+		: "";
+	if (wrap) wrap.html(`<div class="alert alert-warning">${text}${back}</div>`);
 }
 
 function with_editor(frm, fn) {
@@ -113,7 +118,7 @@ frappe.ui.form.on("Estimate", {
 			if (frm.change_custom_button_type) frm.change_custom_button_type(__("Issue Quotation"), null, "primary");
 			frm.add_custom_button(__("New Revision"), () => with_editor(frm, (ed) => ed.new_revision(frm)), __("Actions"));
 		}
-		if (!frm.is_new()) {
+		if (!frm.is_new() && frappe.model.can_read("Quotation")) {
 			frm.add_custom_button(__("Preview Quotation"), () => with_editor(frm, (ed) => ed.preview(frm)), __("Actions"));
 		}
 		// Milestone 2: the estimate fills a schedule of values once; its rows stay editable there.

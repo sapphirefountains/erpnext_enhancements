@@ -225,9 +225,13 @@ def preview_quotation(estimate):
 	"""The customer-facing quotation for this Estimate as it stands, before it is issued.
 
 	Built exactly as ``issue_quotation`` builds it, in memory, and rendered through the "Quotation -
-	Sapphire" print format; nothing is inserted (Frappe's printview takes an unsaved document). The
-	EST-SCOPE price hold is skipped, and the whole build runs inside a savepoint that is rolled back, so
-	no ERPNext default that writes on the way (an auto-inserted Item Price, an access log) can stay.
+	Sapphire" print format; nothing is inserted (Frappe's printview takes an unsaved document). Like
+	issuing, it starts from the estimate's draft Quotation when there is one the user can read, so the
+	number, preparer, address, contact and terms are the ones issuing will keep; otherwise a new one,
+	whose number reads "Not issued". The EST-SCOPE price hold is skipped, and the build runs inside a
+	savepoint that is rolled back, which undoes its database writes (an auto-inserted Item Price, say).
+	Two things outlive the rollback at v16.61: printview's Access Log row, a deferred insert through
+	Redis, and any ``after_commit`` callback queued on the way, which a savepoint does not reset.
 	POST, not GET: it runs ERPNext's whole ``set_missing_values``, which no cross-site link should trigger.
 
 	Returns ``{"html", "warnings"}``. A line that would be quoted at nothing is a warning here, where
@@ -254,7 +258,17 @@ def preview_quotation(estimate):
 
 	frappe.db.savepoint("estimate_quotation_preview")
 	try:
-		quotation = _build_quotation(doc, frappe.new_doc("Quotation"), lines, hold_price=False)
+		quotation = None
+		if (
+			doc.quotation
+			and frappe.db.get_value("Quotation", doc.quotation, "docstatus") == 0
+			and frappe.has_permission("Quotation", "read", doc=doc.quotation)
+		):
+			quotation = frappe.get_doc("Quotation", doc.quotation)  # changed in memory only
+		quotation = _build_quotation(doc, quotation or frappe.new_doc("Quotation"), lines, hold_price=False)
+		if quotation.is_new():
+			# The print's header shows the number; a new document has none, which would print "None".
+			quotation.name = _("Not issued")
 		print_format = QUOTATION_FORMAT if frappe.db.exists("Print Format", QUOTATION_FORMAT) else None
 		html = frappe.get_print("Quotation", quotation.name, print_format, doc=quotation)
 	finally:
@@ -272,11 +286,12 @@ def revisions(estimate):
 
 	The chain is ``previous_revision`` walked back to the first revision, then forward. ``new_revision``
 	refuses a superseded estimate, so the chain never forks; if two rows ever name the same previous
-	revision the newer one is followed. Only revisions the user can read are listed.
+	revision the newer one is followed. Only revisions the user can read are listed, and ``latest`` is
+	null when the newest is one they cannot read.
 
 	Returns ``{"latest", "revisions": [{"name", "revision", "status", "transaction_date"}]}``.
 	"""
-	frappe.get_doc("Estimate", estimate).check_permission("read")
+	frappe.has_permission("Estimate", "read", doc=estimate, throw=True)
 	return rules.revision_chain(
 		estimate,
 		lambda name: frappe.db.get_value("Estimate", name, "previous_revision"),

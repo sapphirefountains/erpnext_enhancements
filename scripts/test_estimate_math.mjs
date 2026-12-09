@@ -539,8 +539,13 @@ await atest("follow_latest replaces the route, so Back never lands on the old re
 	const store = {};
 	globalThis.window = globalThis.window || globalThis;
 	globalThis.sessionStorage = { getItem: (k) => store[k] || null, setItem: (k, v) => (store[k] = v) };
+	// Each opening by a link or set_route is a new history entry: state null until the page stamps it.
+	const history = { state: null, replaceState(s) { this.state = s; } };
+	globalThis.window.history = history;
+	let route = ["Form", "Estimate", "E1"];
 	globalThis.frappe = {
 		route_flags: {},
+		get_route: () => route,
 		call: async (o) => (
 			calls.push(o.method),
 			{ message: { latest: "E2", revisions: [{ name: "E1", revision: 1 }, { name: "E2", revision: 2 }] } }
@@ -558,6 +563,71 @@ await atest("follow_latest replaces the route, so Back never lands on the old re
 	calls.length = 0;
 	await ed.follow_latest(frm);
 	assert.deepEqual(calls, [], "once per opening, not on every refresh");
+
+	// The same Form object shows E2, then E1 again from a list (a new entry): it follows again.
+	frm.doc = { name: "E2", status: "Draft", modified: "m2" };
+	route = ["Form", "Estimate", "E2"];
+	history.state = null;
+	await ed.follow_latest(frm);
+	frm.doc = { name: "E1", status: "Superseded", modified: "m1" };
+	route = ["Form", "Estimate", "E1"];
+	history.state = null;
+	calls.length = 0;
+	await ed.follow_latest(frm);
+	assert.deepEqual(calls[1], ["set_route", true, "Form", "Estimate", "E2"], "a second opening follows too");
+
+	// Back or Forward onto an entry already shown (it carries the stamp): no redirect.
+	frm.doc = { name: "E2", status: "Draft", modified: "m2" };
+	history.state = null;
+	await ed.follow_latest(frm);
+	frm.doc = { name: "E1", status: "Superseded", modified: "m1" };
+	history.state = { sf_estimate_seen: "E1" };
+	calls.length = 0;
+	await ed.follow_latest(frm);
+	assert.deepEqual(calls, [], "Back keeps the old revision in view");
+
+	// The user left (a list, say) before the request came back: their page is not replaced.
+	frm.doc = { name: "E2", status: "Draft", modified: "m2" };
+	history.state = null;
+	await ed.follow_latest(frm);
+	frm.doc = { name: "E1", status: "Superseded", modified: "m1" };
+	history.state = null;
+	route = ["List", "Estimate"];
+	calls.length = 0;
+	await ed.follow_latest(frm);
+	assert.deepEqual(calls, ["erpnext_enhancements.api.estimating.revisions"], "no set_route over the list");
+});
+
+await atest("New Revision marks the old one picked and drops its stale copy, so Back shows it frozen", async () => {
+	const calls = [];
+	const store = {};
+	globalThis.window = globalThis.window || globalThis;
+	globalThis.window.sessionStorage = { getItem: (k) => store[k] || null, setItem: (k, v) => (store[k] = v) };
+	globalThis.__ = (s) => s;
+	globalThis.frappe = {
+		call: async () => ({ message: "E2" }),
+		confirm: (m, yes) => yes(),
+		set_route: async (...a) => calls.push(["set_route", ...a]),
+		model: { remove_from_locals: (dt, name) => calls.push(["remove", dt, name]) },
+	};
+	const frm = { doc: { name: "E1", revision: 1 }, is_dirty: () => false, is_new: () => false };
+	await ed.new_revision(frm);
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual(calls, [["set_route", "Form", "Estimate", "E2"], ["remove", "Estimate", "E1"]]);
+	assert.equal(store["sf_estimate_revision_picked:E1"], "1");
+});
+
+test("the Revision list opens a pick only on OPEN, and Preview needs Quotation read, Issue create", () => {
+	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
+	assert.match(src, /data-act="rev-go">OPEN<\/button>/);
+	assert.doesNotMatch(src, /dataset\.rev\) open_revision/, "a change on the select never navigates");
+	globalThis.frappe = { model: { can_read: (dt) => dt === "Quotation", can_create: () => false } };
+	assert.equal(ed.can_quote("read"), true);
+	assert.equal(ed.can_quote("create"), false);
+	globalThis.frappe = { model: { can_read: () => false, can_create: () => false } };
+	assert.equal(ed.can_quote("read"), false, "an estimator alone");
+	const form = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
+	assert.match(form, /frappe\.model\.can_read\("Quotation"\)\) \{\n\t+frm\.add_custom_button\(__\("Preview Quotation"\)/);
 });
 
 await atest("Preview saves an edited estimate first, and writes the print into a sandboxed frame", async () => {
@@ -567,6 +637,7 @@ await atest("Preview saves an edited estimate first, and writes the print into a
 	const wrap = { innerHTML: "", querySelector: () => frame };
 	globalThis.__ = (s) => s;
 	globalThis.frappe = {
+		model: { can_read: () => true, can_create: () => true },
 		call: async (o) => (calls.push(o.method), { message: { html: "<html>Q</html>", warnings: ["1 Pump"] } }),
 		utils: { escape_html: (s) => String(s) },
 		ui: {

@@ -503,7 +503,7 @@ class TestPreviewQuotation(unittest.TestCase):
 		self.assertEqual((doctype, print_format), ("Quotation", "Quotation - Sapphire"))
 		self.assertEqual([i["rate"] for i in doc.get("items")], [1000.0, 2000.0])
 		self.assertEqual(doc.get("taxes"), [])
-		self.assertTrue(doc.is_new())
+		self.assertEqual(doc.name, "Not issued")
 		self.assertEqual(STORE["Quotation"], {})
 		self.assertEqual(STORE["Item Price"], prices_before, "no EST-SCOPE price hold on a preview")
 		self.assertEqual(STORE["Estimate"]["EST-26-0001"], {"status": "Draft", "quotation": None}, "not marked Issued")
@@ -511,6 +511,18 @@ class TestPreviewQuotation(unittest.TestCase):
 		self.assertEqual(LOG["savepoints_rolled_back"], ["estimate_quotation_preview"])
 		self.assertIn("check_permission:read", ESTIMATES["EST-26-0001"].calls)
 		self.assertNotIn("check_permission:write", ESTIMATES["EST-26-0001"].calls)
+
+	def test_a_new_quotation_reads_not_issued_and_a_draft_one_keeps_its_number(self):
+		make_estimate()
+		api.preview_quotation("EST-26-0001")
+		self.assertEqual(LOG["prints"][0][2].name, "Not issued", "never None in the print's header")
+		issued = api.issue_quotation("EST-26-0001")
+		ESTIMATES["EST-26-0001"].status = "Draft"  # edited again after issuing
+		stored = dict(STORE["Quotation"][issued])
+		api.preview_quotation("EST-26-0001")
+		doctype, _format, doc = LOG["prints"][-1]
+		self.assertEqual(doc.name, issued, "the draft issuing would refresh, with its number")
+		self.assertEqual(STORE["Quotation"][issued], stored, "and it is changed in memory only")
 
 	def test_without_the_sapphire_format_it_falls_back_to_the_default(self):
 		make_estimate()

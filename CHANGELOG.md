@@ -14,12 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Estimate form, from the owner's review on 2026-12-08 (part 3 of 3: revisions and quoting).**
   - **An estimate opens on its latest revision.** Opening a superseded revision goes to the newest
     revision of its chain. The route is replaced, not pushed, so Back leaves the estimate instead of
-    landing on the old revision and being sent forward again. A new *Revision* list on the Lines card
-    lists every revision, the latest marked. A revision picked there stays open, remembered per tab
-    in `sessionStorage`. The list replaces View > Previous Revision. New GET endpoint
+    landing on the old revision and being sent forward again. It never redirects a page reached by
+    Back or Forward (each opening stamps its history entry, so an entry shown before is left as it
+    is), never once the user has left the page while the revisions were loading, and once per
+    opening, so reopening the same superseded revision later follows again. A new *Revision* list on
+    the Lines card lists every revision, the latest marked, and opens a pick with its OPEN button
+    (Chrome on Windows fires `change` for an arrow key on a closed select). A revision picked there
+    stays open, remembered per tab in `sessionStorage`, and so does the one New Revision just
+    replaced, which Back then shows as it now is, frozen. The list replaces View > Previous Revision. New GET endpoint
     `api.estimating.revisions`: it walks `previous_revision` back to the first revision, then
-    forward, and lists only revisions the user can read. The walk stops at 100 revisions or at a
-    name it has already seen, so a looping link cannot hang the request (`rules.revision_chain`).
+    forward, and lists only revisions the user can read; the newest is named only when they can
+    read it. The walk stops at 100 revisions or at a name it has already seen, so a looping link
+    cannot hang the request (`rules.revision_chain`).
   - **Preview Quotation, before it is issued.** The editor's bar and the Actions menu have a
     *Preview Quotation* button. It shows the customer-facing "Quotation - Sapphire" print of the
     quotation that issuing would make, with an *Issue Quotation* button under it. New POST endpoint
@@ -28,9 +34,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `_build_quotation`) and never inserts it. Frappe 16.61's `get_print` renders an unsaved
       document passed as `doc=`.
     - It skips the EST-SCOPE zero-price hold.
-    - It runs inside a savepoint that is rolled back, so nothing ERPNext writes along the way can
-      stay.
-    - It needs read on the Estimate and on Quotation.
+    - Like issuing, it starts from the estimate's draft Quotation when there is one the user can
+      read, so the number, preparer, address, contact and terms are the ones issuing keeps; a new
+      one's number reads "Not issued", never "None".
+    - It runs inside a savepoint that is rolled back, which undoes its database writes. Two things
+      outlive it at v16.61: printview's Access Log row (a deferred insert through Redis) and any
+      `after_commit` callback queued on the way.
+    - It needs read on the Estimate and on Quotation, and the Preview buttons show only to someone
+      with Quotation read; the preview's Issue button needs Quotation create.
     - A line priced at nothing comes back as a warning, where issuing refuses it.
     - The print is drawn in a sandboxed `iframe`, so no script in it runs and its styles stay out of
       the Desk.
@@ -45,7 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   toolbar (v1.876.0) keeps a primary button before the first loose one. Before, it could fold into
   Actions behind another script's button. `form_toolbar.js` is unchanged.
 - The editor bundle's level goes to 4 (`VERSION` and `REQUIRED_EDITOR_LEVEL`), because the form now
-  calls `follow_latest` and `preview`.
+  calls `follow_latest` and `preview`. If the editor cannot mount, its reload note links the
+  previous revision, since the Revision list is in the editor.
 
 ## [1.892.0] - 2026-12-08
 

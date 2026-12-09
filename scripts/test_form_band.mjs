@@ -308,6 +308,7 @@ globalThis.frappe = {
 		on: (doctype, field, fn) => model_handlers.push({ doctype, field, fn }),
 		set_value: () => writes.push("model.set_value"),
 		can_create: () => true,
+		can_read: () => true,
 		can_print_doc: () => true,
 	},
 	ui: { form: { on: () => {} } },

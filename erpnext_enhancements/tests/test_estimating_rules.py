@@ -324,10 +324,21 @@ class TestRevisionChain(unittest.TestCase):
 		out = self.chain("E1", {"E1": None})
 		self.assertEqual(out, {"latest": "E1", "revisions": [{"name": "E1", "revision": 1, "status": "Draft"}]})
 
-	def test_unreadable_revisions_are_left_out_but_still_end_the_chain(self):
+	def test_unreadable_revisions_are_left_out_and_an_unreadable_latest_is_not_named(self):
 		out = self.chain("E1", {"E1": None, "E2": "E1", "E3": "E2"}, readable={"E1", "E2"})
 		self.assertEqual([r["name"] for r in out["revisions"]], ["E1", "E2"])
+		self.assertIsNone(out["latest"], "E2 is not the newest, and E3 is not the user's to see")
+
+	def test_a_fork_never_labels_the_start_as_the_latest(self):
+		# two New Revisions of E1 at once: the forward walk follows E3, so E2 is the start off the walk
+		out = rules.revision_chain(
+			"E2",
+			{"E1": None, "E2": "E1", "E3": "E1"}.get,
+			{"E1": "E3"}.get,
+			lambda names: [{"name": n} for n in names],
+		)
 		self.assertEqual(out["latest"], "E3")
+		self.assertEqual([r["name"] for r in out["revisions"]], ["E1", "E3", "E2"])
 
 	def test_a_looping_previous_revision_cannot_hang(self):
 		out = self.chain("E2", {"E1": "E2", "E2": "E1"})

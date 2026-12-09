@@ -54,7 +54,9 @@ def _backfill_estimates():
 		streams = rules.JOB_KIND_STREAMS.get(row.job_kind or "")
 		if not streams:
 			continue
-		frappe.db.set_value("Estimate", row.name, {by_name[s]: 1 for s in streams}, update_modified=False)
+		frappe.db.set_value(
+			"Estimate", row.name, {by_name[s]: 1 for s in streams}, update_modified=False
+		)
 		done += 1
 	return f"{done} of {len(rows)} estimates given their streams"
 
