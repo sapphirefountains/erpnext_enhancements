@@ -32,6 +32,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     In Review, and the copy they opened. A **KB Author** who is not a KB Approver still needs a KB
     Approver. The approver is recorded, as before, on the version, the article and its Revision
     History row.
+  - **A draft's creator can no longer be changed.** The second security review of 2026-12-09
+    found that `owner`, which now grants the exemption, could be rewritten. Frappe v16.61 sets
+    `owner` only on insert; on an update `db_update` writes every valid column, `owner` included.
+    `PUT /api/resource` (v1 and v2), `frappe.client.save`, `savedocs` and `bulk_update` strip only
+    `flags`, and `frappe.client.set_value` refuses a standard field only when its name is passed as
+    a string, so the dict form `fieldname={"owner": ...}` got through. A KB Approver who had edited a
+    KB Author's draft could set `owner` to himself, reload, get Publish and publish alone, and
+    `publish.py` would then have written him into the article and its Revision History as the
+    author (`author = version.owner`), with nothing recording the change (`track_changes` is 0).
+    The controller now refuses any save whose `owner` differs from the stored row's, for everyone,
+    Administrator included, in every state ("KBV-... was created by ..., and the creator of a
+    version cannot be changed"). It is `workflow.owner_change_problem`, called first in
+    `_apply_content_rules` (`before_validate`, which no flag skips), ahead of the "no content
+    changed" return, because a rewrite of `owner` alone changes no content. It refuses rather than
+    putting the old value back, so the caller learns the write did not happen. A change of case or
+    spacing only is not a change (`_person`). Nothing in the Knowledge Base writes `owner` on an
+    existing version, so no code path needed an exception.
+  - **A new Integrity check, Creator**, finds a rewrite that happened before this release, or one
+    made past the ORM: every version's `owner` must be among its `contributors`, which records the
+    creator when a version is made and sits at permlevel 1. Only a later rewrite of either breaks
+    it. A renamed User shows here too: Frappe's `User.after_rename` rewrites `owner` in every table
+    and leaves `contributors`, a text field, alone. Versions created before 2026-09-27
+    (`reporting.CONTRIBUTORS_RECORDED_FROM`) are skipped by `creation`, never by an empty
+    `contributors`: WI-080 PR 1 (v1.538.0, merged 2026-09-25) stored the field without filling it,
+    and PR 2 (v1.539.0) began filling it on the afternoon of 2026-09-26, so a version from that day
+    or the one before may hold no creator, or one that a later editor started. The report now reads
+    `creation` among the version columns (`INTEGRITY_VERSION_FIELDS`); it is not shown.
+  - **Not closed, and recorded only.** A KB Approver can still discard a KB Author's draft, start a
+    revision, paste its text and publish that alone, because the new draft really is theirs. No
+    rule on one record can tell. It is recorded here for the operations manager to weigh.
   - **One Publish button.** New endpoint `api/knowledge_base.publish_draft(version, modified)`
     (POST, browser only). It is Submit for Review and Approve and Publish in one request inside
     `publish.run`, so a failure in the second half leaves the draft as it was. The move into In
@@ -49,7 +79,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Approve and Publish as one-of, one per state). It asks once: the draft becomes
     company guidance; you are approving a draft you created (or asked an AI to draft) without a
     second KB Approver, and are recorded as its approver; read the Preview first. A dirty form is
-    saved first, and on success the form opens the article.
+    saved first, and on success the form opens the article. One press asks one question and sends
+    one request, as the panel's Publish does: a double-click on the button asks once, and a
+    double-click on the question's Yes sends once (frappe's confirm does not grey its Yes). The press
+    is released when the question is answered No or closed, the save leaves the form unsaved, or the
+    request is refused, so the button never goes dead until a reload.
   - **Preview opens in a panel on the draft form.** New endpoint
     `api/knowledge_base.preview_version(version)` (GET) has the same checks as `review_diff` plus
     `read` on the version. It returns `printing.version_html`: the version as saved, drawn as its
@@ -105,7 +139,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     cover `preview_version`'s checks and page, `version_html`, the `@page` rule, the form run in
     node (Publish's one question and payload, the panel's sandboxed frame, its buttons and their
     encoded addresses, save first, one question on a double-click, the panel removed once closed),
-    and the Integrity notes, the Approver check and the filter's default.
+    and the Integrity notes, the Approver check and the filter's default. For the creator:
+    `owner_change_problem` in every state, the controller refusing each request shape (set_value's
+    dict form, a whole-document save, a blanked `owner`) for the creator, a KB Approver and
+    Administrator alike and recording nobody, and end to end a contributor's rewrite refused with
+    nothing written while `publish_draft` still refuses him. The Creator check: a rewrite to the
+    approver (which the Approver check cannot see), erased contributors, case-only differences, and
+    the `creation` cutoff on both sides, with a missing or unreadable `creation` checked. The form's
+    Publish, run in node: a double-click and a double Yes each make one question and one request, and
+    No, a refused request and a refused save each release it.
 
 ## [1.895.0] - 2026-12-09
 

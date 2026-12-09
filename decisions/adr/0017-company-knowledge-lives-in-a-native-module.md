@@ -85,7 +85,12 @@
 >   else: **changing or submitting someone else's draft does not make it your own**, and Approve and
 >   Publish never carries the exemption. The security review of the same day narrowed the first
 >   reading ("any draft they had a hand in") to this, because one typo fix would otherwise have let a
->   KB Approver publish a KB Author's draft alone.
+>   KB Approver publish a KB Author's draft alone. A second review that day **locked a draft's
+>   creator**: Frappe writes `owner` on any update, so a contributor could otherwise have set it to
+>   himself and published alone. A save that changes `owner` is refused, for everyone, and the
+>   Integrity report flags a version whose `owner` is not among its `contributors`.
+>   Not closed, and recorded only: a KB Approver can discard a KB Author's draft, start a revision,
+>   paste its text and publish that alone, because that draft really is theirs.
 > - **One Publish button.** For a draft its KB Approver may publish, Submit for Review and Approve and
 >   Publish become one click and one confirmation (`publish_draft`, which makes both moves in one
 >   transaction and raises no review to-do). Submit for Review stays, under Actions, for an approver who

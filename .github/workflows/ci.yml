@@ -1701,7 +1701,10 @@ jobs:
       # permission hook sees every File permission check too, and on v16 a falsy answer DENIES,
       # so anything but `delete` on a Knowledge Article's file must be exactly True. And the
       # Version controller applying the approval rules in before_submit AND on_submit, against
-      # the stored row. Own step: it installs its own frappe stub.
+      # the stored row. Since v1.896.0 also the locked creator: a save that rewrites owner (alone,
+      # as frappe.client.set_value's dict form does, or with the rest of the document) is refused
+      # in before_validate for everyone, or a contributor could make a draft his and publish it.
+      # Own step: it installs its own frappe stub.
       - name: Knowledge base hooks (private files, article images, the Version controller)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_hooks -v
       # WI-080 PR 3 (v1.555.0): the state machine, as pure rules. workflow.TRANSITIONS is the whole
@@ -1714,7 +1717,8 @@ jobs:
       # key placeholder the README shows passes the secret scan while a real key shape does not.
       # Since v1.896.0 also publish_draft_problems: a Draft a KB Approver created or asked an AI to
       # draft published in one step; someone else's (one they only changed or submitted included)
-      # and a KB Author's refused by name; everything submit and approve ask.
+      # and a KB Author's refused by name; everything submit and approve ask; owner_change_problem
+      # refusing any other owner in every state.
       # No stub (workflow.py and content.py import no frappe), so nothing to cross-talk with.
       - name: Knowledge base transitions (the state machine, who may make each move)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_transitions -v
@@ -1785,7 +1789,10 @@ jobs:
       # page for a KB role in a browser, never through the print format's global; and the form, run
       # in node: Publish asks once and sends the copy on screen, the panel puts the page in a
       # sandboxed frame's srcdoc, opens v16's own PDF and print addresses with every value encoded,
-      # asks once on a double-click and is removed once closed.
+      # asks once on a double-click and is removed once closed. The form's own Publish asks once
+      # and sends once on a double-click (on it or on Yes) and is released by No, a refused request
+      # or a refused save. A contributor's rewrite of owner is refused end to end, writes nothing,
+      # and leaves publish_draft refusing him.
       - name: Knowledge base actions (review, approve and publish, retire, end to end)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_actions -v
       # WI-080 PR 4 (v1.557.0): the ways in. Every one of them fails SILENTLY in v16: a workspace
@@ -1805,7 +1812,9 @@ jobs:
       # block, the article's own department and its kind's prefix). Since v1.896.0 an article its
       # live version's owner or AI requester approved is listed for information (Show Self-Approved,
       # unticked by default), never as a problem, while one a contributor or past submitter approved
-      # is still a problem; with the filter off a healthy site still returns no rows.
+      # is still a problem; with the filter off a healthy site still returns no rows. And the
+      # Creator check: a version's owner among its contributors, versions created before
+      # 2026-09-27 skipped by creation, never by an empty contributors.
       # Own step: it installs its own frappe stub.
       - name: Knowledge base entry points (workspace, tile, help item, the two reports)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_entry_points -v

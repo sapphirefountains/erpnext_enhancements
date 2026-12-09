@@ -163,6 +163,7 @@ CHECK_LIVE_VERSION = "Live version"
 CHECK_APPROVED_TEXT = "Approved text"
 CHECK_APPROVER = "Approver"
 CHECK_VERSION_STATE = "Version state"
+CHECK_CREATOR = "Creator"
 CHECK_OPEN_VERSIONS = "Open versions"
 CHECK_PUBLIC_FILE = "Public file"
 CHECKS = (
@@ -172,9 +173,18 @@ CHECKS = (
 	CHECK_APPROVED_TEXT,
 	CHECK_APPROVER,
 	CHECK_VERSION_STATE,
+	CHECK_CREATOR,
 	CHECK_OPEN_VERSIONS,
 	CHECK_PUBLIC_FILE,
 )
+
+#: The first day every new version recorded its creator in ``contributors``. WI-080 PR 1 (v1.538.0,
+#: merged 2026-09-25) stored the field without filling it; PR 2 (v1.539.0) began filling it at insert
+#: and reached main, and so the site, on the afternoon of 2026-09-26. A version created before this
+#: day may hold no record of its creator, or one that a later editor started, so the Creator check
+#: (:func:`_creator_problems`) skips it whatever its ``contributors`` holds. The test is the day it
+#: was created, never an empty ``contributors``: a missing or unreadable ``creation`` is checked.
+CONTRIBUTORS_RECORDED_FROM = datetime.date(2026, 9, 27)
 
 #: Not a rule, and so not in :data:`CHECKS`: an article whose live version its approver created or
 #: asked an AI to draft. The operations manager decided on 2026-12-09 that a KB Approver may publish
@@ -213,6 +223,7 @@ INTEGRITY_VERSION_FIELDS = (
 	"docstatus",
 	"version_number",
 	"owner",
+	"creation",
 	"submitted_by",
 	"ai_requested_by",
 	"contributors",
@@ -261,6 +272,7 @@ def integrity_problems(articles, versions, approved_texts, public_files):
 
 	for version in versions:
 		_version_problems(version, by_article, add)
+		_creator_problems(version, add)
 
 	for name, article in by_article.items():
 		_open_version_problems(name, article, versions, add)
@@ -512,6 +524,34 @@ def _version_problems(version, by_article, add):
 			f"{name} is Published, but {article}'s live version is {live or 'not set'}. An article has "
 			"one Published version; the others are Superseded.",
 		)
+
+
+def _creator_problems(version, add):
+	"""A version's creator (``owner``) is among its ``contributors`` (2026-12-09). Every insert since
+	:data:`CONTRIBUTORS_RECORDED_FROM` records its creator there (``workflow.with_contributor``, in
+	the controller's ``before_validate``, which no flag skips), and ``contributors`` sits at
+	permlevel 1, which nobody may write. So only a later rewrite breaks it: of ``owner``, which would
+	make someone else's draft theirs to publish alone (``workflow._owns``) and which the controller
+	refuses since v1.896.0 (``workflow.owner_change_problem``), or of ``contributors``. Renaming a
+	User breaks it too: Frappe rewrites ``owner`` in every table on a rename and leaves a text field
+	alone, so the row then names the same person twice and is worth a look all the same."""
+	day = _date(_get(version, "creation"))
+	if day is not None and day < CONTRIBUTORS_RECORDED_FROM:
+		return
+	owner = _get(version, "owner")
+	recorded = workflow.contributors(_get(version, "contributors"))
+	if _folded(owner) and _folded(owner) in {_folded(name) for name in recorded}:
+		return
+	name = _get(version, "name")
+	add(
+		CHECK_CREATOR,
+		_get(version, "article") or None,
+		name,
+		f"{name} records {owner or 'nobody'} as its creator, who is not among its contributors "
+		f"({', '.join(recorded) or 'none recorded'}). A version records its creator as a contributor "
+		"when it is made, so its creator or its contributors were changed afterwards, or that user "
+		"was renamed.",
+	)
 
 
 def _open_version_problems(name, article, versions, add):

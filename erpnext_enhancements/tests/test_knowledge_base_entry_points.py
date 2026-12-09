@@ -390,7 +390,15 @@ def corpus():
 		"kind": "SOP",
 		**LIVE_TEXT,
 	}
-	base = {"ai_requested_by": None, "department_block": "06 Operations", "reviewer": None, "kind": "SOP"}
+	base = {
+		"ai_requested_by": None,
+		"department_block": "06 Operations",
+		"reviewer": None,
+		"kind": "SOP",
+		# After contributors began to be recorded (R.CONTRIBUTORS_RECORDED_FROM), so the Creator check
+		# reads every one of them.
+		"creation": datetime.datetime(2026, 10, 5, 9, 30),
+	}
 	versions = [
 		{
 			**base,
@@ -1891,6 +1899,67 @@ class TestIntegrity(unittest.TestCase):
 	def test_first_drafts_may_be_many(self):
 		version(self.data, "KBV-00002")["review_state"] = "Draft"
 		self.assertEqual(problems_of(self.data), [])
+
+	# --- the creator (2026-12-09)
+
+	def test_a_creator_rewritten_to_the_approver(self):
+		"""The security review's case: the approver set the live version's ``owner`` to himself. The
+		Approver check then sees an owner publishing their own draft and stays silent; the Creator
+		check is what finds it, because the real creator, not he, is in ``contributors``."""
+		self.live["owner"] = JARED
+		(problem,) = self.assertOnly(R.CHECK_CREATOR)
+		self.assertEqual((problem["article"], problem["version"]), ("SOP-06-9012", "KBV-00003"))
+		self.assertEqual(
+			problem["detail"],
+			f"KBV-00003 records {JARED} as its creator, who is not among its contributors ({PIPER}, {LENA}). "
+			"A version records its creator as a contributor when it is made, so its creator or its "
+			"contributors were changed afterwards, or that user was renamed.",
+		)
+
+	def test_a_drafts_creator_rewritten_or_its_contributors_erased(self):
+		cases = {
+			"creator rewritten": ("KBV-00004", {"owner": JARED}, "SOP-06-9012"),
+			"creator blanked": ("KBV-00005", {"owner": None}, None),
+			"contributors erased": ("KBV-00002", {"contributors": ""}, None),
+		}
+		for label, (name, values, article) in cases.items():
+			with self.subTest(label):
+				data = corpus()
+				version(data, name).update(values)
+				problems = problems_of(data)
+				self.assertEqual(checks(problems), {R.CHECK_CREATOR}, problems)
+				self.assertEqual((problems[0]["article"], problems[0]["version"]), (article, name))
+		self.assertIn("none recorded", problems[0]["detail"])
+
+	def test_the_same_creator_written_differently_is_healthy(self):
+		self.live["owner"] = f" {PIPER.upper()} "
+		self.assertEqual(problems_of(self.data), [])
+
+	def test_a_version_from_before_contributors_were_recorded_is_not_checked(self):
+		"""WI-080 PR 1's doctypes stored ``contributors`` a day before PR 2 began to fill it. Such a
+		version is skipped by the day it was created, whatever its ``contributors`` holds: empty, or
+		started by a later editor. Emptiness alone is never the test: the same rows created on the
+		first day of PR 2's rules, or with no readable ``creation``, are checked."""
+		pr1_draft = {"owner": PIPER, "contributors": ""}
+		edited_later = {"owner": PIPER, "contributors": LENA}
+		for values in (pr1_draft, edited_later):
+			for created, flagged in (
+				(datetime.datetime(2026, 9, 25, 15, 10), False),
+				("2026-09-26 23:59:59.999999", False),
+				(datetime.date(2026, 9, 27), True),
+				(datetime.datetime(2026, 9, 27, 0, 0, 1), True),
+				(None, True),
+				("not a date", True),
+			):
+				with self.subTest(values=values, created=created):
+					data = corpus()
+					version(data, "KBV-00004").update(values, creation=created)
+					problems = problems_of(data)
+					self.assertEqual(checks(problems), {R.CHECK_CREATOR} if flagged else set(), problems)
+
+	def test_the_creator_check_reads_the_creation_column(self):
+		self.assertIn("creation", R.INTEGRITY_VERSION_FIELDS)
+		self.assertEqual(R.CONTRIBUTORS_RECORDED_FROM, datetime.date(2026, 9, 27))
 
 	# --- files
 

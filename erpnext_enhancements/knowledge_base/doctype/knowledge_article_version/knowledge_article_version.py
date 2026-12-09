@@ -24,7 +24,10 @@ Approver may publish their own draft, one they created or asked an AI to draft, 
 request. ``_refuse_unless_approvable`` passes it to ``approval_problems`` as ``self_publish``,
 which waives the rule on hands only when the **stored** row's ``owner`` or ``ai_requested_by`` is
 the signed-in user. A contributor or a past submitter of someone else's draft gets no exemption
-here, whatever flag is set. The rules read the
+here, whatever flag is set. Neither field can be rewritten to change that: ``ai_requested_by`` is at
+permlevel 1 (below), and ``owner``, which Frappe locks only on insert and ``db_update`` writes on
+any update, is refused on every save once it differs from the stored row
+(``workflow.owner_change_problem``, in ``before_validate``). The rules read the
 version **as stored** (``get_doc_before_save()``, loaded ``FOR UPDATE`` by ``check_if_latest``,
 ``model/document.py:588`` -> ``:1097`` -> ``:1432``), never the copy in memory, which the code
 calling ``submit()`` could have edited; and the copy being submitted must match it
@@ -43,7 +46,8 @@ document itself: by ``before_submit`` the save has already moved ``modified`` on
 may take now in ``__onload.kb``, decided by the same ``workflow.*_problems`` functions the
 endpoints refuse with, and the form script (``public/js/knowledge_base/``) shows exactly those.
 
-**Content rules on every save** (``before_validate``, PR 2). Presentation is stripped from the body
+**Content rules on every save** (``before_validate``, PR 2). The creator (``owner``) never changes
+(``workflow.owner_change_problem``, 2026-12-09). Presentation is stripped from the body
 (``content.strip_presentation``). Content changes only while the stored version is a Draft
 (``workflow.content_edit_problem``). A revision keeps its article's kind and department, which are
 part of the article's number (``workflow.identity_problem``, 2026-09-29). A save that changes
@@ -204,13 +208,19 @@ class KnowledgeArticleVersion(Document):
 		)
 
 	def _apply_content_rules(self):
-		"""Strip presentation; refuse a content edit outside Draft, a revision that changes its
-		article's kind or department, or one carrying a secret; record the contributor.
-		``contributors`` sits at permlevel 1, and a value set in ``before_validate`` survives the
-		user's save because v16 resets higher permlevels before it runs."""
+		"""Refuse a change of creator; strip presentation; refuse a content edit outside Draft, a
+		revision that changes its article's kind or department, or one carrying a secret; record the
+		contributor. ``contributors`` sits at permlevel 1, and a value set in ``before_validate``
+		survives the user's save because v16 resets higher permlevels before it runs."""
+		stored = self.get_doc_before_save()
+		# Before the "nothing changed" return below: a save that rewrites only owner changes no
+		# content, and owner decides who may publish a draft alone (workflow._owns). Refused, never
+		# put back quietly, so the caller learns the write did not happen.
+		problem = workflow.owner_change_problem(stored, self)
+		if problem:
+			frappe.throw(problem, title=_("The creator cannot change"))
 		if self.get("body"):
 			self.body = content.strip_presentation(self.body)
-		stored = self.get_doc_before_save()
 		changed = workflow.changed_content_fields(stored, self)
 		if not changed:
 			return

@@ -84,7 +84,18 @@ frappe.ui.form.on("Knowledge Article Version", {
 		// other Draft; Approve and Publish In Review. Publish and Approve and Publish never meet: one
 		// needs a Draft, the other a version in review.
 		if (can.has("publish_draft")) {
-			frm.add_custom_button(__("Publish"), () => kb_publish(frm)).addClass("btn-primary");
+			// One question and one request per press, as the Preview panel's Publish: a double-click
+			// would otherwise ask twice (or save twice first). The press counts until the question is
+			// answered No or closed, the save leaves the form unsaved, or the request fails; a success
+			// leaves the page. Every refresh draws a new button with its own flag.
+			let publishing = false;
+			frm.add_custom_button(__("Publish"), () => {
+				if (publishing) return;
+				publishing = true;
+				kb_publish(frm, () => {
+					publishing = false;
+				});
+			}).addClass("btn-primary");
 			if (can.has("submit_for_review")) {
 				frm.add_custom_button(__("Submit for Review"), () => kb_submit(frm), __("Actions"));
 			}
@@ -214,15 +225,22 @@ function kb_approve(frm) {
 // publish_draft: Submit for Review and Approve and Publish in one request, with no review to-dos).
 // The server decides whose draft it is (workflow._owns); this only asks. Unsaved edits are saved
 // first, as kb_submit does, so what is published is what is on screen; the confirmation then names
-// the copy the save stored.
-function kb_publish(frm) {
+// the copy the save stored. ``release`` (optional) is called when nothing was published and the
+// person may press again: the question answered No or closed, the save refused, or the request failed.
+function kb_publish(frm, release) {
+	const done = typeof release === "function" ? release : () => {};
+	// One request per question: frappe.confirm's Yes does not grey itself (it returns no promise), so
+	// a double-click on it would otherwise send publish_draft twice.
+	let sent = false;
 	const ask = () =>
 		frappe.confirm(
 			__(
 				"{0} It becomes company guidance for everyone who can read the knowledge base, and every AI tool Sapphire uses. You are approving a draft you created (or asked an AI to draft) without a second KB Approver, and your name is recorded as its approver. If you have not read the Preview, press No and open View > Preview first.",
 				[kb_publish_question(frm)]
 			),
-			() =>
+			() => {
+				if (sent) return;
+				sent = true;
 				kb_call(
 					"publish_draft",
 					// The draft as this page has it: a copy that changed since is refused.
@@ -241,12 +259,16 @@ function kb_publish(frm) {
 						7
 					);
 					frappe.set_route("Form", "Knowledge Article", out.article);
-				})
+				}, done);
+			},
+			// No, or the question closed unanswered (v16 calls this from the dialog's onhide).
+			done
 		);
 	if (frm.is_dirty()) {
 		frm.save().then(() => {
 			if (!frm.is_dirty()) ask();
-		});
+			else done();
+		}, done);
 	} else {
 		ask();
 	}

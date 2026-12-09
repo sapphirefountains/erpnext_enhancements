@@ -1335,6 +1335,31 @@ class TestPublishDraft(Base):
 		self.assertEqual(version(name)["review_state"], "Draft")
 		self.assertEqual(_db()[ARTICLE], {})
 
+	def test_nobody_makes_a_draft_theirs_by_rewriting_its_creator(self):
+		"""The security review of 2026-12-09: Frappe writes ``owner`` on any update, so Jared, having
+		edited Piper's draft, could set it to himself, reload, see Publish and publish alone, and the
+		article would name him as its author. The save is refused, whether it rewrites only the creator
+		(``frappe.client.set_value``'s dict form) or the whole document with it (``PUT /api/resource``,
+		``frappe.client.save``); nothing is written, and ``publish_draft`` still refuses him."""
+		name = draft()  # Piper's
+		edit(name, APPROVER, body=BODY.replace("Scan the slip.", "Scan the packing slip."))
+		before = copy.deepcopy(version(name))
+		shapes = {
+			"set_value's dict form": {"owner": APPROVER},
+			"a whole-document save": {"owner": APPROVER, "keywords": "edited again"},
+		}
+		for label, values in shapes.items():
+			with self.subTest(label):
+				with self.assertRaises(Refused) as caught:
+					edit(name, APPROVER, **values)
+				self.assertIn("the creator of a version cannot be changed", str(caught.exception))
+				self.assertEqual(version(name), before)
+		self.assertNotIn("publish_draft", self._actions(name, APPROVER))
+		message = refused(self, api.publish_draft, name, opened(name), user=APPROVER)
+		self.assertIn(NOT_THEIRS, message)
+		self.assertEqual((version(name)["owner"], version(name)["review_state"]), (AUTHOR, "Draft"))
+		self.assertEqual(_db()[ARTICLE], {})
+
 	def test_a_kb_author_still_needs_a_kb_approver(self):
 		name = draft()
 		message = refused(self, api.publish_draft, name, opened(name), user=AUTHOR)
@@ -5051,6 +5076,77 @@ async function publishCase(outcome, dirty) {
 	return { saves: frm.saves, calls: s.state.calls, confirms, routes };
 }
 
+// 2026-12-09 review: the form's own Publish button, pressed twice at once and then once more after
+// things settle. ``answer`` is what the question gets: "yes" (twice, as a double-click on Yes), or
+// "no" (or closed), pressed once the double-click is over, as a person would; ``call`` is "stored" or
+// "refused"; ``save`` is "stored" or "refused" on a dirty form.
+async function publishButtonCase({ answer, call, save }) {
+	const s = sandbox();
+	const confirms = [];
+	const routes = [];
+	const unanswered = [];
+	s.frappe.set_route = (...args) => routes.push(args);
+	s.frappe.confirm = (message, yes, no) => {
+		confirms.push(message);
+		if (answer === "yes") {
+			yes();
+			yes();
+		} else {
+			unanswered.push(no);
+		}
+	};
+	s.frappe.call = (opts) => {
+		s.state.calls.push(opts.method.split(".").pop());
+		return call === "refused"
+			? Promise.reject(new Error("refused"))
+			: Promise.resolve({ message: { article: "SOP-06-0001", version_number: 1 } });
+	};
+	const buttons = [];
+	const frm = {
+		doc: Object.assign(
+			{
+				name: "KBV-00001",
+				review_state: "Draft",
+				docstatus: 0,
+				modified: "2026-12-09 10:00:00.000001",
+				title: "Receiving a PO",
+				kind: "SOP",
+				department_block: "06 Operations",
+				__onload: { kb: { actions: ["submit_for_review", "publish_draft"], number_scope: "SOP-06-" } },
+			},
+			save ? { __unsaved: 1 } : {}
+		),
+		saves: 0,
+		page: null,
+		footer: null,
+		is_new: () => false,
+		disable_save() {},
+		set_read_only() {},
+		set_intro() {},
+		is_dirty() { return !!this.doc.__unsaved; },
+		save() {
+			this.saves += 1;
+			if (save === "stored") delete this.doc.__unsaved;
+			return Promise.resolve();
+		},
+		add_custom_button(label, fn, group) {
+			buttons.push({ label, fn, group: group || null });
+			return { addClass() { return this; } };
+		},
+	};
+	s.state.handlers.refresh(frm);
+	const publish = buttons.find((b) => b.label === "Publish" && !b.group);
+	publish.fn();
+	publish.fn();
+	await tick();
+	unanswered.splice(0).forEach((no) => no());
+	const first = { saves: frm.saves, confirms: confirms.length, calls: s.state.calls.slice(), routes: routes.length };
+	publish.fn();
+	await tick();
+	const again = { saves: frm.saves, confirms: confirms.length, calls: s.state.calls.slice() };
+	return { first, again };
+}
+
 // 2026-12-09: the Preview panel. A stub Dialog, document and window record what the form did with them.
 async function previewCase({ actions, can_print, is_new, dirty, outcome }) {
 	const s = sandbox();
@@ -5228,6 +5324,13 @@ async function previewCase({ actions, can_print, is_new, dirty, outcome }) {
 		stored_save: await publishCase("stored", true),
 		refused_save: await publishCase("refused", true),
 	};
+	out.publish_button = {
+		yes: await publishButtonCase({ answer: "yes", call: "stored" }),
+		no: await publishButtonCase({ answer: "no", call: "stored" }),
+		refused_call: await publishButtonCase({ answer: "yes", call: "refused" }),
+		refused_save: await publishButtonCase({ answer: "yes", call: "stored", save: "refused" }),
+		stored_save: await publishButtonCase({ answer: "yes", call: "stored", save: "stored" }),
+	};
 	out.publish_intro = intro({}, { submit_blockers: [], actions: ["submit_for_review", "publish_draft"] }, "Draft");
 	out.preview = {
 		approver: await previewCase({ actions: ["submit_for_review", "publish_draft", "review_diff"], can_print: true }),
@@ -5393,6 +5496,33 @@ class TestTheVersionFormScript(unittest.TestCase):
 		self.assertEqual((stored["saves"], [c["method"] for c in stored["calls"]]), (1, ["publish_draft"]))
 		refused = self.out["publish"]["refused_save"]
 		self.assertEqual((refused["saves"], refused["calls"], refused["confirms"]), (1, [], []))
+
+	def test_a_double_click_on_the_forms_publish_asks_once_and_sends_once(self):
+		"""The 2026-12-09 review's nit: the form's own Publish had no guard, unlike the panel's. A
+		double-click asks one question; a double-click on its Yes sends one request; a success leaves
+		the page, so a later press does nothing either."""
+		out = self.out["publish_button"]["yes"]
+		self.assertEqual(out["first"], {"saves": 0, "confirms": 1, "calls": ["publish_draft"], "routes": 1})
+		self.assertEqual(out["again"], {"saves": 0, "confirms": 1, "calls": ["publish_draft"]})
+		saved = self.out["publish_button"]["stored_save"]
+		self.assertEqual(saved["first"], {"saves": 1, "confirms": 1, "calls": ["publish_draft"], "routes": 1})
+
+	def test_the_forms_publish_works_again_whenever_nothing_was_published(self):
+		"""The press is released when the question is answered No or closed, when the request is
+		refused, and when the save leaves the form unsaved, so the next press asks (or saves) again
+		instead of doing nothing until a reload."""
+		no = self.out["publish_button"]["no"]
+		self.assertEqual((no["first"]["confirms"], no["first"]["calls"]), (1, []))
+		self.assertEqual((no["again"]["confirms"], no["again"]["calls"]), (2, []))
+		refused = self.out["publish_button"]["refused_call"]
+		self.assertEqual((refused["first"]["confirms"], refused["first"]["calls"]), (1, ["publish_draft"]))
+		self.assertEqual(refused["first"]["routes"], 0)
+		self.assertEqual(
+			(refused["again"]["confirms"], refused["again"]["calls"]), (2, ["publish_draft"] * 2)
+		)
+		unsaved = self.out["publish_button"]["refused_save"]
+		self.assertEqual((unsaved["first"]["saves"], unsaved["first"]["confirms"]), (1, 0))
+		self.assertEqual((unsaved["again"]["saves"], unsaved["again"]["confirms"]), (2, 0))
 
 	def test_the_intro_says_an_approver_may_publish_their_own_draft(self):
 		(shown,) = self.out["publish_intro"]

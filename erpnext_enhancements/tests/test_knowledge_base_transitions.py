@@ -454,6 +454,38 @@ class TestPublishDraft(unittest.TestCase):
 				self.assertEqual(self._ask(version), submit)
 
 
+class TestOwnerChange(unittest.TestCase):
+	"""``owner_change_problem`` (2026-12-09): a stored version's creator never changes, because
+	``_owns`` reads it to decide who may publish a draft alone."""
+
+	def test_a_new_version_has_nothing_to_compare(self):
+		self.assertIsNone(W.owner_change_problem(None, _version(owner=APPROVER)))
+
+	def test_the_same_creator_passes_in_any_case_or_spacing(self):
+		for owner in (AUTHOR, AUTHOR.upper(), f" {AUTHOR} "):
+			with self.subTest(owner=owner):
+				self.assertIsNone(W.owner_change_problem(_version(), _version(owner=owner)))
+
+	def test_any_other_value_is_refused_in_every_state(self):
+		for state in (W.DRAFT, W.IN_REVIEW, W.PUBLISHED, W.DISCARDED):
+			for owner in (APPROVER, None, ""):
+				with self.subTest(state=state, owner=owner):
+					stored = _version(review_state=state)
+					problem = W.owner_change_problem(stored, _version(review_state=state, owner=owner))
+					self.assertIn(f"KBV-00012 was created by {AUTHOR}", problem)
+					self.assertIn("the creator of a version cannot be changed", problem)
+
+	def test_once_publish_draft_sees_the_stored_row_the_rewrite_never_happened(self):
+		"""The attack the rule closes: a contributor who could rewrite ``owner`` would then own the
+		draft. With the stored row unchanged, ``publish_draft_problems`` still refuses him."""
+		stored = _version(contributors=f"{AUTHOR}\n{APPROVER}")
+		self.assertIsNotNone(W.owner_change_problem(stored, dict(stored, owner=APPROVER)))
+		problems = W.publish_draft_problems(
+			stored, APPROVER, (K.APPROVER_ROLE,), opened_modified=MODIFIED, **BROWSER
+		)
+		self.assertTrue(any("only a draft you created" in p for p in problems), problems)
+
+
 # ------------------------------------------------------------------ withdraw
 
 

@@ -198,7 +198,10 @@ submitter (`submitted_by` survives Withdraw and Request Changes) does not count.
 owner or AI requester is the signed-in user. `approve_and_publish` never sets it, so an approver who
 changed someone else's draft, or the owner after choosing Submit for Review, still needs a second KB
 Approver. The approver is recorded as before, and the Integrity report lists self-published
-articles for information.
+articles for information. **Neither field can be rewritten to claim a draft:** `ai_requested_by` is
+at permlevel 1, and `owner`, which Frappe locks only on insert (`db_update` writes it on any update,
+and `PUT /api/resource`, `frappe.client.save` and the dict form of `frappe.client.set_value` pass it
+through), is refused on every save once it differs from the stored row (below).
 
 The rules read the version **as stored** (`get_doc_before_save()`, which v16 loads `FOR UPDATE`),
 never the copy in memory, and the copy being submitted must have the same content. Marketing's own
@@ -207,6 +210,10 @@ never the copy in memory, and the copy being submitted must have the same conten
 **Content** (`before_validate`, on every save; not `validate`, which `flags.ignore_validate`
 skips):
 
+- the creator never changes (`workflow.owner_change_problem`, 2026-12-09): a save whose `owner`
+  differs from the stored row's is refused, for everyone and in every state, before anything else,
+  so a save that changes only `owner` (no content) is caught too. It is refused rather than put back,
+  so the caller learns the write did not happen; a change of case or spacing only is not a change;
 - presentation is stripped from the body (`content.strip_presentation`);
 - content changes only while the stored version is a **Draft** (`workflow.content_edit_problem`). No
   flag lets code past this: nothing the Knowledge Base does changes the text of a version that has
@@ -389,8 +396,17 @@ created or asked an AI to draft, and kept the two-person rule for everyone else'
 - **The form** offers Publish (primary) when `version_actions` does, and asks once: the draft becomes
   company guidance; they are approving a draft they created (or asked an AI to draft) without a
   second KB Approver, and are recorded as its approver; read the Preview first. A dirty form is saved
-  first. On success it opens the article. The Preview panel's own Publish is disabled on its first
-  click, so a double-click asks once, and a closed panel's markup is removed.
+  first. On success it opens the article. Each press asks one question and sends one request: the
+  button ignores a second press until the question is answered No or closed, the save leaves the
+  form unsaved, or the request is refused, and the question's Yes sends once however often it is
+  clicked. The Preview panel's own Publish is disabled on its first click, so a double-click asks
+  once, and a closed panel's markup is removed.
+- **A draft's creator is locked** (the second security review of 2026-12-09): otherwise a KB Approver
+  who edited a KB Author's draft could set `owner` to himself, get Publish, and be written into the
+  article as its author. The Integrity report's Creator check finds a rewrite made before this or
+  past the ORM. **Not closed, recorded only:** a KB Approver can still discard a KB Author's draft,
+  start a revision, paste the text and publish that alone, because that draft really is theirs; no
+  rule on one record can tell.
 - **What did not change:** no AI card ever approves or publishes (the drafting tool's only move is
   Submit for Review); a token, a job or the console cannot; Administrator and Guest never can; review
   ToDos and Request Changes are unchanged (`reviewers_for`, `request_changes_problems`); the approver
@@ -631,6 +647,7 @@ background job whose result is stored as a File, or queued on the redis the depl
   | Approved text | the article's `content_hash` is `content.content_hash` of the live version (catches the approved version edited), **and** the article's own text hashes the same (catches the article edited, which is what every reader and AI tool reads). Presentation and keyword order do not count, as in the hash. And (PR 5) the article's kind is its live version's: the kind is not hashed, so it is compared on its own. Since 2026-09-29 no kind on either side is a problem too (the number is made from the kind) |
   | Approver | recorded, the same on the article and the live version, never Administrator or Guest, and not the live version's submitter, a contributor or anyone else with a hand in it, unless they are its owner or AI requester (who may publish their own draft since 2026-12-09) |
   | Version state | a known state at the docstatus it must have (Published and Superseded submitted; Draft, In Review and Discarded not; never 2); a Published or Superseded version belongs to an article that exists |
+  | Creator | the version's creator (`owner`) is among its `contributors`, which records the creator when the version is made, so only a rewrite of either breaks it (2026-12-09; the controller refuses a change of `owner` since v1.896.0). A renamed User shows here too, because Frappe rewrites `owner` and not `contributors`. Versions created before 2026-09-27, when `contributors` began to be filled, are not checked |
   | Open versions | at most one open (Draft or In Review, docstatus 0) per article, and none on a Retired article |
   | Public file | no File attached to either doctype is public |
 

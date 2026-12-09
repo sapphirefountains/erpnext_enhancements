@@ -158,7 +158,11 @@ def approval_problems(
 	``api/knowledge_base.publish_draft`` passes it, and only by setting ``flags.kb_self_publish`` on
 	the document in server code, which the controller turns into this argument; no request value
 	reaches it. Even then it holds only when the version **as stored** was created by ``user``
-	(``owner``) or drafted by an AI at their request (``ai_requested_by``), :func:`_owns`. Having
+	(``owner``) or drafted by an AI at their request (``ai_requested_by``), :func:`_owns`. Both are
+	fixed once the version exists: ``ai_requested_by`` sits at permlevel 1, which nobody may write,
+	and ``owner``, which Frappe writes on any update like any other column, is refused by the
+	controller on every save once it differs from the stored row (:func:`owner_change_problem`, in
+	``before_validate``, which no flag skips). So nobody can make a draft theirs by editing it. Having
 	changed someone else's draft, or having submitted it before, does not count, so a KB Approver who
 	fixes a typo in a KB Author's draft still needs a second KB Approver to approve it. The approver
 	is recorded either way (``approved_by``), and the Integrity report lists every self-published
@@ -893,6 +897,32 @@ def content_edit_problem(stored, changed):
 	if state == DISCARDED:
 		return "It was discarded and is kept as history. Start a new revision of the article instead."
 	return f"It is {state}, and published versions are permanent history. Start a new revision instead."
+
+
+def owner_change_problem(stored, current):
+	"""Why ``current`` may not be saved over ``stored`` because its creator changed; ``None`` if it
+	may (2026-12-09).
+
+	``owner`` names who created a version. It decides whether a KB Approver may publish it alone
+	(:func:`_owns`), and publishing writes it into the article as the author of the version and its
+	revision row. Frappe sets it only on insert: on an update ``db_update`` writes it like any other
+	column, and ``PUT /api/resource``, ``frappe.client.save``, ``savedocs``, ``bulk_update`` and the
+	dict form of ``frappe.client.set_value`` all pass a new value through. So the controller refuses
+	the save, for everyone, whatever the state; nothing the Knowledge Base does changes it. A new
+	version (``stored`` is ``None``) has nothing to compare, and its ``owner`` is Frappe's to set.
+	Compared as :func:`_person` reads a user id, so a change of case or spacing alone is not refused.
+	"""
+	if stored is None:
+		return None
+	before, after = _get(stored, "owner"), _get(current, "owner")
+	if _person(before) == _person(after):
+		return None
+	return (
+		f"{_get(current, 'name') or _get(stored, 'name') or 'This version'} was created by "
+		f"{before or 'nobody recorded'}, and the "
+		"creator of a version cannot be changed. It decides who may publish a draft in one step and who "
+		"is named as its author."
+	)
 
 
 def contributors(text):

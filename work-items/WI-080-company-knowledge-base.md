@@ -134,7 +134,9 @@ draft form to be quick, and chose:
   Publish. The rule that "the approver is never the author" is waived on that path only. The
   security review of the same day narrowed it: changing or submitting someone else's draft does not
   make it yours, so a KB Approver who fixed a typo in a KB Author's draft still needs a second KB
-  Approver, and Approve and Publish keeps the two-person rule for every draft. A **KB Author** who is
+  Approver, and Approve and Publish keeps the two-person rule for every draft. A second review that
+  day locked a draft's creator (`owner`), which could otherwise be rewritten by an ordinary save to
+  claim a draft, and added the Integrity report's Creator check. A **KB Author** who is
   not a KB Approver still needs a KB Approver. The approver is still recorded on the version, the
   article and its revision row, and the Integrity report lists self-published articles for
   information (its Show Self-Approved filter, unticked by default) instead of flagging them. ADR
