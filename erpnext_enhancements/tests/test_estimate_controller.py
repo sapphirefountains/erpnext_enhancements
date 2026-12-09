@@ -709,6 +709,13 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		self.docs[name] = doc
 		return doc
 
+	def test_the_rule_on_its_own(self):
+		# The whole conversion rule, three small functions: change these if the operations manager decides otherwise.
+		p = self.patch
+		self.assertEqual([p.estimate_factor(v) for v in (35, 2, 0, None, 7.5)], [1.35, 1.02, 0.0, 0.0, 1.075])
+		self.assertEqual([p.card_factor(v) for v in (1.4, 1.07, 35, 0, 3, 3.5)], [1.4, 1.07, 1.35, 0.0, 3, 1.035])
+		self.assertEqual([p.override_factor(v) for v in ("3", "3%", " 4 ", "", None)], ["1.03", "1.03", "1.04", "", ""])
+
 	def test_rate_cards_keep_a_typed_multiplier_and_convert_a_percent(self):
 		self.patch.execute()
 		self.assertEqual((self.cards["Standard"]["labor_burden_factor"], self.cards["Standard"]["insurance_factor"]), (1.4, 1.07))
@@ -729,6 +736,13 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		self.assertEqual(self.errors, [])
 		WRITES.clear()
 		self.patch.execute()  # safe twice
+		self.assertEqual(WRITES, [])
+
+	def test_an_estimate_named_in_leave_alone_is_not_touched(self):
+		doc = self.stored("EST-26-0001")
+		self.patch.LEAVE_ALONE = ("EST-26-0001",)
+		self.patch.execute()
+		self.assertEqual((doc.labor_burden_factor, doc.insurance_factor), (0, 0))
 		self.assertEqual(WRITES, [])
 
 	def test_insurance_overrides_convert_with_the_estimate(self):

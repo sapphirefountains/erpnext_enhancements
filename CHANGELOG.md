@@ -50,6 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     an Info comment. On the test site, EST-26-0001 goes to 1.35 and 1.02 and its total stays 72,739.48.
     On a rate card, a value from 1 to 3 is taken as a multiplier already, and any other value converts.
     Production has no estimates and an all-zero card, so the patch changes nothing there.
+    The whole rule is three small functions (`estimate_factor`, `card_factor`, `override_factor`), each
+    tested on its own. EST-26-0001 is a protected demo record, so changing it also waits on his OK.
+    `LEAVE_ALONE` names any estimate the patch must not touch, and it is empty for now. An estimate left
+    out keeps its stored figures, but its next save would price it with no burden and no insurance.
   - **One Standard rate card, defaulted and hidden.** The Estimate's `rate_card` field is hidden. A new
     estimate is still set to the default card and copies its rates once, and its own rates stay
     editable. A multiplier of 1 counts as no rate (`rate_is_set`), so a new estimate with only 1s typed

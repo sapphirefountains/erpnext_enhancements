@@ -27,6 +27,12 @@ Standard, every rate 0, so this changes nothing there. The test site had the Sta
 and insurance 1.07 (kept as multipliers), and one demo estimate, EST-26-0001, at burden 35% and insurance
 2% with no insurance override (to 1.35 and 1.02; its total stays 72,739.48).
 
+**EST-26-0001 is a protected demo record on the test site**, and this patch would rewrite its burden and
+insurance there (35 -> 1.35, 2 -> 1.02; its stored figures re-stored unchanged, an Info comment added).
+That waits on the operations manager's OK as well. If he says no, put its name in :data:`LEAVE_ALONE`.
+Note what that means: its stored figures stay as they are, but the engine reads only the multipliers
+now, so the next save of it would price it with no burden and no insurance and its total would drop.
+
 Post model sync: the new columns must exist. Each step through ``estimating.seed.run``, so it never
 raises; safe twice (a filled multiplier is skipped).
 """
@@ -39,6 +45,9 @@ from erpnext_enhancements.estimating import seed
 PATCH = "estimate_rate_multipliers"
 PAIRS = (("labor_burden_pct", "labor_burden_factor"), ("insurance_pct", "insurance_factor"))
 WORDS = {"labor_burden_pct": "labor burden", "insurance_pct": "insurance"}
+
+#: Estimates this patch must not touch, by name (empty: it converts every one). See the module docstring.
+LEAVE_ALONE = ()
 
 
 def card_factor(pct):
@@ -143,6 +152,9 @@ def _estimate_names():
 def _convert_estimates():
 	out = []
 	for name in _estimate_names():
+		if name in LEAVE_ALONE:
+			out.append(f"{name}: left alone (LEAVE_ALONE)")
+			continue
 		try:
 			out.append(f"{name}: {_convert_estimate(name)}")
 		except Exception:
