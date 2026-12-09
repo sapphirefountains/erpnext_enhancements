@@ -83,8 +83,9 @@ def kb_document(doc):
 
 	Inside a print format ``template_guard`` refuses every read of the drafts' table (2026-10-01). A
 	version's preview takes the knowledge base's exemption for its own reads, and only when it is a
-	genuine print of that very version (``template_guard.printing_this``: the print flag up, no
-	template or script around it, and ``doc`` the object printview handed the template). This is a
+	genuine print of that very version (``template_guard.printing_this``: the print flag up, the
+	print begun outside every template, script and email attachment, no template inside the print
+	format, and ``doc`` the object printview handed the template). This is a
 	Jinja global, callable from any template, and a template rendered in a job runs as Administrator,
 	whom :func:`_saved`'s permission check never refuses; so anywhere else its reads go through the
 	guard like any template's. An article needs no exemption: its page reads no draft."""

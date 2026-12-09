@@ -517,6 +517,32 @@ class TestThePrintHook(GuardBase):
 		flags = sys.modules["frappe"].local.flags
 		self.assertEqual((flags[guard.PRINT_FLAG], flags[guard.PRINTING_DOCS]), (0, []))
 
+	def test_frappes_16_61_render_raising_its_own_flag_keeps_the_exemption(self):
+		"""The 2026-12-09 traceback, end to end: Frappe's own ``pdf_body_html`` (v16.61.0 ``utils/pdf.py``)
+		raises ``in_render_safe_exec`` around ``template.render``. A plain print of a version still
+		takes the exemption; the same print requested from a template or a script does not."""
+		seen = []
+
+		def frappe_16_61(*args, **kwargs):
+			flags = sys.modules["frappe"].local.flags
+			flags["in_render_safe_exec"] = (flags.get("in_render_safe_exec") or 0) + 1
+			try:
+				seen.append(guard.printing_this(kwargs["args"]["doc"]))
+			finally:
+				flags["in_render_safe_exec"] -= 1
+			return "html"
+
+		doc = _Doc(VERSION, "KBV-1")
+		for begun_in in ({}, {"in_render_safe_exec": 1}, {"in_safe_exec": 1}):
+			_reset(**begun_in)
+			self._hooks(
+				"frappe.utils.pdf.pdf_body_html",
+				guard.HOOK_PATH,
+				**{"frappe.utils.pdf.pdf_body_html": frappe_16_61},
+			)
+			self.assertEqual(guard.pdf_body_html(template="T", args={"doc": doc}), "html")
+		self.assertEqual(seen, [True, False, False])
+
 	def test_hook_is_last(self):
 		self._hooks("frappe.utils.pdf.pdf_body_html", guard.HOOK_PATH)
 		self.assertTrue(guard.hook_is_last())
@@ -560,6 +586,59 @@ class TestOnlyAGenuinePrint(GuardBase):
 		_reset()
 		self.assertFalse(guard.printing_this(_Doc(VERSION, "KBV-1")))
 		self.assertFalse(guard.printing_this(None))
+
+	def test_frappe_16_61s_own_template_flag_inside_the_print(self):
+		"""From v16.61.0 Frappe's ``pdf_body_html`` renders the print format inside ``safe_render_flags``,
+		so a plain print runs ``kb_document`` with ``in_render_safe_exec`` at 1. Reading that as "a
+		template" refused every draft's Preview (2026-12-09). One level more is a template the print
+		format itself renders, and a script is never a print."""
+		doc = _Doc(VERSION, "KBV-1")
+		with guard.rendering_print(doc):
+			flags = sys.modules["frappe"].local.flags
+			flags["in_render_safe_exec"] = 1
+			self.assertTrue(guard.printing_this(doc))
+			self.assertFalse(guard.printing_this(_Doc(VERSION, "KBV-1")))
+			flags["in_render_safe_exec"] = 2
+			self.assertFalse(guard.printing_this(doc))
+			flags["in_render_safe_exec"] = 1
+			flags["in_safe_exec"] = 1
+			self.assertFalse(guard.printing_this(doc))
+			flags["in_safe_exec"] = 0
+			flags["ignore_print_permissions"] = True
+			self.assertFalse(guard.printing_this(doc))
+
+	def test_a_print_begun_inside_a_print_format_is_not_genuine(self):
+		"""A print requested while another print format renders begins with Frappe's template flag up
+		(v16.61), so it is a print from a template, whatever the flags read once it is inside."""
+		outer, inner = _Doc("Sales Invoice", "S1"), _Doc(VERSION, "KBV-1")
+		with guard.rendering_print(outer):
+			flags = sys.modules["frappe"].local.flags
+			flags["in_render_safe_exec"] = 1
+			with guard.rendering_print(inner):
+				self.assertFalse(guard.printing_this(inner))
+			flags["in_render_safe_exec"] = 0
+		self.assertEqual(flags[guard.PRINTS_BEGUN_CLEAN], [])
+
+	def test_an_attachment_cleared_inside_the_print_is_still_an_attachment(self):
+		"""Frappe's ``attach_print`` puts ``ignore_print_permissions`` back to ``False`` when it finishes,
+		not to what it was, so an attachment rendered inside the print format clears the outer one's.
+		The print recorded it when it began, so it stays refused (the 2026-12-09 review)."""
+		doc = _Doc(VERSION, "KBV-1")
+		_reset(ignore_print_permissions=True)
+		with guard.rendering_print(doc):
+			flags = sys.modules["frappe"].local.flags
+			flags["in_render_safe_exec"] = 1
+			flags["ignore_print_permissions"] = False
+			self.assertFalse(guard.printing_this(doc))
+		self.assertEqual(flags[guard.PRINTS_BEGUN_CLEAN], [])
+
+	def test_the_record_of_how_a_print_began_comes_down_after_an_exception(self):
+		doc = _Doc(VERSION, "KBV-1")
+		with self.assertRaises(RuntimeError), guard.rendering_print(doc):
+			raise RuntimeError
+		flags = sys.modules["frappe"].local.flags
+		self.assertEqual((flags[guard.PRINTING_DOCS], flags[guard.PRINTS_BEGUN_CLEAN]), ([], []))
+		self.assertFalse(guard.printing_this(doc))
 
 
 # ================================================================== every worker and the wiring
