@@ -1,0 +1,166 @@
+{
+ "actions": [],
+ "creation": "2026-12-09 12:00:00.000000",
+ "description": "Claude in Google Chat: the Chat app's identity, who may use it, and the Claude API key and model.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "status_section",
+  "setup_help",
+  "enabled",
+  "google_section",
+  "google_project_number",
+  "audience_type",
+  "endpoint_url",
+  "allowed_domain",
+  "service_account_key",
+  "claude_section",
+  "anthropic_api_key",
+  "model",
+  "effort",
+  "max_tool_rounds",
+  "limits_section",
+  "max_questions_per_hour",
+  "column_break_limits",
+  "retention_days"
+ ],
+ "fields": [
+  {
+   "fieldname": "status_section",
+   "fieldtype": "Section Break",
+   "label": "Status"
+  },
+  {
+   "fieldname": "setup_help",
+   "fieldtype": "HTML",
+   "options": "<p class=\"text-muted small\">Staff message Claude in Google Chat and it answers from ERPNext, as them: it sees only what they can see. In this first version it answers in direct messages only and only reads.</p><p class=\"text-muted small\">Set the fields below, press <b>Test connection</b>, and tick <b>Enabled</b> only when every check passes. The Google Cloud and Anthropic steps are in <code>claude_chat/README.md</code>.</p>"
+  },
+  {
+   "default": "0",
+   "description": "Off: every Google Chat event is refused and nothing is answered.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled"
+  },
+  {
+   "fieldname": "google_section",
+   "fieldtype": "Section Break",
+   "label": "Google Chat app"
+  },
+  {
+   "description": "The project number (digits, not the project ID) of the Google Cloud project where the Chat app is configured.",
+   "fieldname": "google_project_number",
+   "fieldtype": "Data",
+   "label": "Google Cloud Project Number"
+  },
+  {
+   "default": "HTTP endpoint URL",
+   "description": "Must match the Chat API configuration. A Google Workspace add-on (Google's default for new Chat apps) can use HTTP endpoint URL. A classic Chat app (not an add-on) must use Project number: under HTTP endpoint URL its events are refused.",
+   "fieldname": "audience_type",
+   "fieldtype": "Select",
+   "label": "Authentication Audience",
+   "options": "HTTP endpoint URL\nProject number"
+  },
+  {
+   "depends_on": "eval:doc.audience_type=='HTTP endpoint URL'",
+   "description": "Exactly as entered in the Chat API configuration: https://YOUR-SITE/api/method/erpnext_enhancements.claude_chat.events.receive",
+   "fieldname": "endpoint_url",
+   "fieldtype": "Data",
+   "label": "HTTP Endpoint URL"
+  },
+  {
+   "description": "Only accounts whose email is in this domain can link and ask, for example example.com.",
+   "fieldname": "allowed_domain",
+   "fieldtype": "Data",
+   "label": "Allowed Email Domain"
+  },
+  {
+   "description": "Optional. Leave empty to post as the VM's own service account, with no key. Set it with the Set Service Account Key button only if Test connection says the keyless way is refused.",
+   "fieldname": "service_account_key",
+   "fieldtype": "Password",
+   "label": "Service Account Key",
+   "read_only": 1
+  },
+  {
+   "fieldname": "claude_section",
+   "fieldtype": "Section Break",
+   "label": "Claude"
+  },
+  {
+   "description": "An API key from the Anthropic Console. Set a monthly spend limit there: when it is reached, Claude says so in Chat.",
+   "fieldname": "anthropic_api_key",
+   "fieldtype": "Password",
+   "label": "Anthropic API Key"
+  },
+  {
+   "default": "claude-opus-5-5",
+   "fieldname": "model",
+   "fieldtype": "Data",
+   "label": "Model"
+  },
+  {
+   "default": "medium",
+   "description": "How hard Claude thinks before answering. Higher is slower and costs more.",
+   "fieldname": "effort",
+   "fieldtype": "Select",
+   "label": "Effort",
+   "options": "medium\nlow\nhigh"
+  },
+  {
+   "default": "8",
+   "description": "The most rounds of ERPNext lookups for one question (1 to 30). Blank or 0 means 8.",
+   "fieldname": "max_tool_rounds",
+   "fieldtype": "Int",
+   "label": "Max Lookup Rounds"
+  },
+  {
+   "fieldname": "limits_section",
+   "fieldtype": "Section Break",
+   "label": "Limits"
+  },
+  {
+   "default": "20",
+   "description": "The most questions one person may ask in an hour (1 to 500). Blank or 0 means 20. One question per person runs at a time either way: every answer holds a background worker while it runs.",
+   "fieldname": "max_questions_per_hour",
+   "fieldtype": "Int",
+   "label": "Questions per Person per Hour",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_limits",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "90",
+   "description": "Claude Chat Requests (each question, its answer and its cost) older than this are deleted every night (7 to 3650). Blank or 0 means 90.",
+   "fieldname": "retention_days",
+   "fieldtype": "Int",
+   "label": "Keep Requests for (Days)",
+   "non_negative": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-09 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Claude Chat",
+ "name": "Claude Chat Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -1,0 +1,60 @@
+{% extends "templates/web.html" %}
+{#
+  Link a Google Chat account to the signed-in ERPNext account (Claude Chat, v1.898.0). Controller:
+  www/claude_chat_link.py (UNDERSCORE: frappe imports a www controller by the template's basename with
+  hyphens turned into underscores).
+
+  Opening this page changes nothing: the Link button is a POST with frappe's CSRF token to
+  claude_chat.link.confirm, so a link sent to someone else cannot join accounts by being opened.
+  referrer=no-referrer: the address carries the one-time token. frappe's Jinja does not autoescape,
+  so every value below is |e.
+#}
+
+{% block title %}{{ _("Link Google Chat to ERPNext") }}{% endblock %}
+
+{% block head_include %}
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<style>
+	.ccl-page { max-width: 34rem; margin: 2.5rem auto; padding: 0 1rem; font-size: 1rem; line-height: 1.5; }
+	.ccl-page h1 { font-size: 1.5rem; margin-bottom: 1rem; }
+	.ccl-pair { border: 1px solid var(--border-color, #d1d8dd); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+	.ccl-pair dt { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted, #6c7680); }
+	.ccl-pair dd { margin: 0 0 .75rem 0; font-weight: 600; word-break: break-word; }
+	.ccl-problem { border-left: 4px solid var(--red-500, #e24c4c); padding: .5rem .75rem; background: var(--red-50, #fff5f5); }
+	.ccl-ok { border-left: 4px solid var(--green-500, #2f9d58); padding: .5rem .75rem; background: var(--green-50, #f3fcf5); }
+	.ccl-page button { min-height: 44px; padding: 0 1.5rem; font-size: 1rem; }
+</style>
+{% endblock %}
+
+{% block page_content %}
+<div class="ccl-page">
+	<h1>{{ _("Link Google Chat to ERPNext") }}</h1>
+
+	{% if state == "done" %}
+	<p class="ccl-ok">{{ _("Done. Go back to Google Chat and ask Claude anything.") }}</p>
+
+	{% elif state == "expired" %}
+	<p class="ccl-problem">{{ _("This link has expired or was already used. Message Claude in Google Chat again and it will send a new one.") }}</p>
+
+	{% else %}
+	<p>{{ _("Claude will answer you in Google Chat using this ERPNext account, so it sees only what you can see.") }}</p>
+	<dl class="ccl-pair">
+		<dt>{{ _("Google Chat account") }}</dt>
+		<dd>{{ chat_name | e }}{% if chat_email %} ({{ chat_email | e }}){% endif %}</dd>
+		<dt>{{ _("ERPNext account") }}</dt>
+		<dd>{{ user_name | e }} ({{ user | e }})</dd>
+	</dl>
+	{% if problem %}
+	<p class="ccl-problem">{{ problem | e }}</p>
+	{% else %}
+	<p>{{ _("Only continue if both accounts are yours.") }}</p>
+	<form method="post" action="/api/method/{{ confirm_method | e }}">
+		<input type="hidden" name="token" value="{{ token | e }}">
+		<input type="hidden" name="csrf_token" value="{{ csrf_token | e }}">
+		<button type="submit" class="btn btn-primary">{{ _("Link") }}</button>
+	</form>
+	{% endif %}
+	{% endif %}
+</div>
+{% endblock %}

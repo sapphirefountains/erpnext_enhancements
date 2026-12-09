@@ -25,6 +25,12 @@ dependencies = [
     # heavy SDK, not all packages). Used only in the server-side combined-PDF path,
     # which is gated behind the prod PDF-backend fix (docs/pdf-generation.md).
     "pypdf>=4,<6",
+    # claude_chat/ calls Claude through the official Anthropic SDK (ADR 0020). Pure-Python
+    # wheels whose dependencies fit inside frappe 16.61's own pins (pydantic 2, typing_extensions
+    # 4.15+; its HTTP client is the separate httpx2 package). Imported lazily, so a bench that has
+    # not installed it yet loads the app and the feature reports itself not ready. An app deploy
+    # does not run `bench setup requirements`: see claude_chat/README.md, setup step 1.
+    "anthropic>=2.5,<3",
     # NOTE: stripe_payments deliberately adds NO Stripe SDK dependency — the host
     # is a managed server where packages can't be pip-installed. It talks to the
     # Stripe REST API with `requests` (a Frappe dependency) and hand-rolls webhook

@@ -392,6 +392,9 @@ class TestTheKnowledgeMirrorIsPullOnly(unittest.TestCase):
     """
 
     GUARD = "erpnext_enhancements.knowledge_base.mirror_guard.confine_mirror_account"
+    #: Claude Chat's hook (v1.898.0), the only other auth_hooks entry: it signs a verified Google Chat
+    #: event in as a no-roles gateway account and never confines or touches the mirror's account.
+    CHAT_HOOK = "erpnext_enhancements.claude_chat.auth.accept_google_chat_event"
 
     def _names_the_mirror(self, text):
         return any(
@@ -414,7 +417,7 @@ class TestTheKnowledgeMirrorIsPullOnly(unittest.TestCase):
     def test_the_confinement_is_an_auth_hook_and_not_a_before_request(self):
         hooks = top_level_assignments()
         self.assertIn("auth_hooks", hooks, "hooks.py has no auth_hooks")
-        self.assertEqual(ast.literal_eval(hooks["auth_hooks"]), [self.GUARD])
+        self.assertEqual(ast.literal_eval(hooks["auth_hooks"]), [self.GUARD, self.CHAT_HOOK])
         before = ast.literal_eval(hooks["before_request"])
         self.assertNotIn(self.GUARD, before if isinstance(before, list) else [before])
         for name, value in hooks.items():
@@ -424,19 +427,21 @@ class TestTheKnowledgeMirrorIsPullOnly(unittest.TestCase):
 
     def test_the_confinement_is_a_function_frappe_can_call_with_no_arguments(self):
         """v16's `validate_auth_via_hooks` calls each one as `frappe.get_attr(path)()`."""
-        module, name = self.GUARD.rsplit(".", 1)
-        path = REPO_ROOT.joinpath(*module.split(".")).with_suffix(".py")
-        fn = next(
-            node
-            for node in ast.parse(path.read_text(encoding="utf-8")).body
-            if isinstance(node, ast.FunctionDef) and node.name == name
-        )
-        args = fn.args
-        self.assertEqual(
-            (args.posonlyargs, args.args, args.kwonlyargs, args.vararg, args.kwarg),
-            ([], [], [], None, None),
-        )
-        self.assertEqual(fn.decorator_list, [], "a hook, never an endpoint")
+        for hook in (self.GUARD, self.CHAT_HOOK):
+            with self.subTest(hook=hook):
+                module, name = hook.rsplit(".", 1)
+                path = REPO_ROOT.joinpath(*module.split(".")).with_suffix(".py")
+                fn = next(
+                    node
+                    for node in ast.parse(path.read_text(encoding="utf-8")).body
+                    if isinstance(node, ast.FunctionDef) and node.name == name
+                )
+                args = fn.args
+                self.assertEqual(
+                    (args.posonlyargs, args.args, args.kwonlyargs, args.vararg, args.kwarg),
+                    ([], [], [], None, None),
+                )
+                self.assertEqual(fn.decorator_list, [], "a hook, never an endpoint")
 
     def test_the_check_reads_the_hooks_it_means(self):
         """Not vacuous: the three hooks it is about exist and hold dotted paths of this app, and the

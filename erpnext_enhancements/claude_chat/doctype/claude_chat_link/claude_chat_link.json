@@ -1,0 +1,130 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-09 12:00:00.000000",
+ "description": "Which ERPNext account a Google Chat user is. Made by the person with the one-tap link, or by a System Manager.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "status",
+  "user",
+  "linked_on",
+  "column_break_chat",
+  "chat_user",
+  "chat_display_name",
+  "chat_email",
+  "dm_space",
+  "token_section",
+  "token_hash",
+  "token_expires"
+ ],
+ "fields": [
+  {
+   "default": "Pending",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Pending\nLinked\nRevoked",
+   "reqd": 1
+  },
+  {
+   "description": "Set by the link page, or by a System Manager linking someone whose Chat email or name could not be matched.",
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "ERPNext Account",
+   "options": "User"
+  },
+  {
+   "fieldname": "linked_on",
+   "fieldtype": "Datetime",
+   "label": "Linked On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_chat",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Google Chat's stable id for the person, users/ followed by digits.",
+   "fieldname": "chat_user",
+   "fieldtype": "Data",
+   "label": "Chat User",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "chat_display_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Chat Name",
+   "read_only": 1
+  },
+  {
+   "description": "Blank when Google Chat did not share it.",
+   "fieldname": "chat_email",
+   "fieldtype": "Data",
+   "label": "Chat Email",
+   "read_only": 1
+  },
+  {
+   "description": "The direct message with the app, where the confirmation is posted.",
+   "fieldname": "dm_space",
+   "fieldtype": "Data",
+   "label": "Direct Message Space",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "token_section",
+   "fieldtype": "Section Break",
+   "label": "Link Button"
+  },
+  {
+   "description": "SHA-256 of the current link token. The token itself is never stored.",
+   "fieldname": "token_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Token Hash",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "token_expires",
+   "fieldtype": "Datetime",
+   "label": "Link Button Expires",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-09 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Claude Chat",
+ "name": "Claude Chat Link",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "chat_display_name",
+ "track_changes": 1
+}
