@@ -464,5 +464,37 @@ class TestTheKnowledgeMirrorIsPullOnly(unittest.TestCase):
         self.assertIn("snapshot", names)
 
 
+class TestAIPendingActionExpirySweep(unittest.TestCase):
+    """The AI Pending Action expiry sweep runs every 15 minutes, once (v1.894.2).
+
+    Approval refuses an expired card on its own, so the sweep's cadence only decides how long a
+    dead card lingers in the approver's list. Hourly was up to a third of a 3-hour TTL on top.
+    Registering it under both "hourly" and the cron key would run it five times an hour for no
+    gain; leaving it under neither would leave every expired card Pending in the list forever.
+    """
+
+    SWEEP = "erpnext_enhancements.ai_governance.tasks.expire_stale_pending_actions"
+
+    def _events(self):
+        return ast.literal_eval(top_level_assignments()["scheduler_events"])
+
+    def test_the_sweep_runs_every_fifteen_minutes(self):
+        self.assertIn(self.SWEEP, self._events()["cron"].get("*/15 * * * *", []))
+
+    def test_the_sweep_is_registered_exactly_once(self):
+        places = []
+        for frequency, jobs in self._events().items():
+            if isinstance(jobs, dict):
+                places += [f"cron {key}" for key, methods in jobs.items() if self.SWEEP in methods]
+            elif self.SWEEP in jobs:
+                places.append(frequency)
+        self.assertEqual(places, ["cron */15 * * * *"])
+
+    def test_the_sweep_is_where_the_hook_points(self):
+        tree = ast.parse((APP_ROOT / "ai_governance" / "tasks.py").read_text(encoding="utf-8"))
+        names = [n.name for n in tree.body if isinstance(n, ast.FunctionDef)]
+        self.assertIn("expire_stale_pending_actions", names)
+
+
 if __name__ == "__main__":
     unittest.main()

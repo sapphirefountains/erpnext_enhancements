@@ -5,12 +5,14 @@ from frappe.utils import add_days, cint, now_datetime, nowdate
 
 
 def expire_stale_pending_actions():
-	"""Hourly: flip Pending actions past their TTL to Expired.
+	"""Every 15 minutes: flip Pending actions past their TTL to Expired.
 
-	Hourly (not daily) because the default TTL is one hour — a stale-but-
-	Pending card someone confirms six hours later is exactly the race the TTL
-	exists to prevent. The endpoint-side expiry check in gating_api is the
-	hard guarantee; this sweep keeps the list view honest.
+	The endpoint-side expiry check in gating_api is the hard guarantee: a
+	stale-but-Pending card someone confirms hours later is exactly the race the
+	TTL exists to prevent, and _confirm_one refuses it whatever this sweep has
+	done. This sweep keeps the list view and the pending count honest, so how
+	often it runs is how long a dead card can linger there. Hourly was up to a
+	third of a 3-hour TTL on top (v1.894.2 moved it to a 15-minute cron).
 	"""
 	stale = frappe.get_all(
 		"AI Pending Action",

@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.894.2] - 2026-12-09
+
+### Changed
+
+- **Expired AI Pending Action cards leave the list within 15 minutes, not up to an hour.**
+  `ai_governance.tasks.expire_stale_pending_actions` moved from the `hourly` list to its own
+  `*/15 * * * *` cron key. The operations manager picked this on 2026-12-09 (option D1 in the
+  approvals review): keep the 3-hour expiry and sweep more often.
+  - **Why it matters, and why it is safe.** Approval already refuses an expired card:
+    `gating_api._confirm_one` checks the expiry itself, whatever the sweep has done. So the sweep
+    decides only how long a dead card lingers as Pending in the approver's list and count. With a
+    3-hour expiry, an hourly sweep could add up to a third of a card's life on top.
+  - **The data behind keeping 3 hours** (prod, read-only, 60 days to 2026-12-09):
+    - 99.8% of approved cards were approved within an hour.
+    - At the old 1-hour expiry, 2.9% of cards expired, 48 of the 51 of them Task cards.
+    - Expiry is not what crowds the queue. Volume is, mostly Task cards.
+  - **Cost:** one indexed query a run when nothing is due. No "AI Governance" Error Log rows in the
+    same 60 days, so the four-times-hourly run multiplies nothing.
+  - **No patch.** Frappe 16.61's `sync_jobs` finds the existing Scheduled Job Type by method and
+    changes its frequency to Cron in place on the next migrate.
+  - `tests/test_hooks_integrity.py` holds it to the 15-minute key and to exactly one registration.
+    A copy left under `hourly` too would run it five times an hour, and dropping both would leave
+    every expired card Pending forever.
+
 ## [1.894.1] - 2026-12-09
 
 ### Fixed
