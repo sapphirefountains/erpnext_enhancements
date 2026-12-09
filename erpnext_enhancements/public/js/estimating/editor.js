@@ -45,19 +45,19 @@ const OVERRIDES = [
 	["markup_override", "Markup %"],
 	["fee_override", "Fee %"],
 	["contingency_override", "Contingency %"],
-	["insurance_override", "Insurance %"],
+	["insurance_override", "Insurance ×"],
 	["commission_override", "Commission %"],
 ];
 const RATE_FIELDS = [
 	"labor_rate",
-	"labor_burden_pct",
+	"labor_burden_factor",
 	"tax_pct",
 	"markup_material",
 	"markup_equipment",
 	"markup_subcontract",
 	"markup_expense",
 	"contingency_pct",
-	"insurance_pct",
+	"insurance_factor",
 	"fee_pct",
 	"commission_pct",
 ];
@@ -421,7 +421,11 @@ function lineRow(frm, line, result, cost) {
 									f
 								)}" data-field="${f}" value="${esc(line[f] || "")}" placeholder="${esc(
 									inheritedRate(frm, line, f)
-								)}"${dis}></label>`
+								)}"${dis}>${
+									em.FACTOR_OVERHEADS[f.replace("_override", "")]
+										? `<small class="est-readout">${esc(em.factor_readout(f, line[f]))}</small>`
+										: ""
+								}</label>`
 					  ).join("")
 					: ""
 			}
@@ -467,7 +471,8 @@ function inheritedRate(frm, line, field) {
 	const probe = Object.assign({}, line, { [field]: "" });
 	try {
 		const v = name === "markup" ? em.resolve_markup(probe, frm.doc) : em.resolve(name, probe, phases, frm.doc);
-		return `${v}`;
+		// Insurance is typed as a multiplier, so the inherited value shows as one: 2% added reads 1.02.
+		return em.FACTOR_OVERHEADS[name] ? `${em.pct_factor(v)}` : `${v}`;
 	} catch (e) {
 		return "";
 	}
@@ -528,7 +533,7 @@ function draw(frm) {
 		)
 		.join("");
 
-	const zeroRates = cost && !RATE_FIELDS.some((f) => Number(frm.doc[f]));
+	const zeroRates = cost && !RATE_FIELDS.some((f) => em.rate_is_set(f, frm.doc[f]));
 	const ro = !frm.__estimate_editable;
 	const html = `<div class="sf-est${cost ? "" : " nocost"}">
 		${
@@ -659,9 +664,9 @@ function numbers(frm) {
 			<span class="k">Lines without a cost yet</span><span class="v">${chip(String(t.missing_cost), t.missing_cost ? "danger" : "good")}</span>
 		</div>${
 			cost
-				? `<div class="muted">Labor burden ${esc(frm.doc.labor_burden_pct || 0)}% on labor, as cost; markup by cost type, none on labor; then contingency ${esc(frm.doc.contingency_pct || 0)}%, insurance ${esc(
-						frm.doc.insurance_pct || 0
-				  )}% and fee ${esc(frm.doc.fee_pct || 0)}% on the cost of work; use tax ${esc(
+				? `<div class="muted">Labor burden ×${esc(factor_text(frm.doc.labor_burden_factor))} on labor, as cost; markup by cost type, none on labor; then contingency ${esc(frm.doc.contingency_pct || 0)}%, insurance ×${esc(
+						factor_text(frm.doc.insurance_factor)
+				  )} and fee ${esc(frm.doc.fee_pct || 0)}% on the cost of work; use tax ${esc(
 						frm.doc.tax_pct || 0
 				  )}% on material and equipment. Cost and margin show only to Estimator, Finance and Executive roles.</div>`
 				: ""
@@ -686,19 +691,26 @@ function numbers(frm) {
 	}
 }
 
+/** A multiplier as it reads: blank or 0 is "none", which is 1.00. Pure. */
+export function factor_text(value) {
+	const n = Number(value) || 1;
+	return n.toFixed(2);
+}
+
 /** How a cost type reads in the totals: the rate labels say "Subcontractor" since the owner's review. */
 export const COST_TYPE_LABELS = { Subcontract: "Subcontractor" };
 
 /**
  * A line's Markup cell: what is added to its unit cost to make its unit price. A labor line's burden and a
  * taxed line's use tax are cost, not markup, so they are named first, or the figures on the row would not
- * add up (10 h at 85, 35% burden, 10% fee: "35% burden + 10%" for a unit price of 126.23). Pure.
+ * add up (10 h at 85, burden 1.35, 10% fee: "burden ×1.35 + 10%" for a unit price of 126.23). The burden
+ * shows as the multiplier it is entered as (the 2026-12-09 meeting); the rest are percents. Pure.
  */
 export function markup_text(line, r) {
 	const added = pct((Number(r.markup_pct) || 0) + (Number(r.contingency_pct) || 0) + (Number(r.insurance_pct) || 0) + (Number(r.fee_pct) || 0));
 	const burden = em.BURDENED_COST_TYPES.includes(line.cost_type) ? Number(r.burden_pct) || 0 : 0;
 	const tax = em.TAXED_COST_TYPES.includes(line.cost_type) ? Number(r.tax_pct) || 0 : 0;
-	if (burden) return `${pct(burden)} burden + ${added}`;
+	if (burden) return `burden ×${em.pct_factor(burden)} + ${added}`;
 	if (tax) return `${pct(tax)} tax + ${added}`;
 	return added;
 }
@@ -761,6 +773,15 @@ export function labor_rate_fill(line, field, filled) {
 	return field === "cost_type" || field === "cost_code" || (field === "description" && !!filled);
 }
 
+/**
+ * Beside an insurance override, as it is typed, what it adds ("= 20% added") or why it is refused: the band
+ * cannot catch insurance of 1.2 meant as 1.2%, which is inside it and adds 20% (review of A4).
+ */
+function showReadout(el) {
+	const out = el.parentElement && el.parentElement.querySelector(".est-readout");
+	if (out) out.textContent = em.factor_problem(el.dataset.field, el.value) || em.factor_readout(el.dataset.field, el.value);
+}
+
 async function applyChange(frm, el) {
 	const row = el.closest(".row");
 	if (!row) return;
@@ -771,6 +792,17 @@ async function applyChange(frm, el) {
 	if (["qty", "unit_cost", "sheet_price"].includes(field)) value = Math.max(0, Number(value) || 0);
 	if (field === "phase_number") value = em.phase_number(value);
 	if (field === "cost_code") value = String(value || "").replace(/\s+/g, " ").trim().toUpperCase();
+	if (em.FACTOR_OVERHEADS[field.replace("_override", "")]) {
+		// A multiplier: "3%" or a 2 meaning 2% is put back with the reason, never priced as x3 or x2. 0 means none.
+		const problem = em.factor_problem(field, value);
+		if (problem) {
+			frappe.show_alert({ message: frappe.utils.escape_html(problem), indicator: "orange" });
+			el.value = line[field] || "";
+			showReadout(el);
+			return;
+		}
+		if (String(value).trim() !== "" && !Number(em.parse_rate(value))) value = "1";
+	}
 	await frappe.model.set_value(line.doctype, line.name, field, value);
 
 	let structural = ["phase_number", "by_others", "cost_type", "basis"].includes(field);
@@ -881,7 +913,7 @@ export const STREAMS = [
 	["stream_build", "Build"],
 	["stream_custom_panel", "Custom Panel"],
 	["stream_event", "Event"],
-	["stream_rental", "Rental"],
+	["stream_rental", "Rental"], // hidden on the form since v1.895.0; kept for an older estimate that has it
 	["stream_product", "Product"],
 ];
 
@@ -1133,7 +1165,74 @@ export async function copy_rates(frm, card) {
 	for (const f of RATE_FIELDS) frm.doc[f] = doc[f] || 0;
 	frm.dirty();
 	RATE_FIELDS.forEach((f) => frm.refresh_field(f));
+	FACTOR_FORM_FIELDS.forEach((f) => factor_note(frm, f, frm.doc[f]));
 	draw(frm);
+}
+
+// ------------------------------------------------------------------- the two multipliers on a form
+
+/**
+ * The labor burden and insurance multipliers on the Estimate and Estimate Rate Card forms (reviews of A4).
+ * Under each, as it is typed, what it adds ("= 20% added") or why it is refused: the band cannot catch
+ * insurance of 1.2 meant as 1.2%, which is inside it and adds 20%. Both form scripts call these, so the two
+ * forms behave alike; the Standard card's rates are typed by hand, and every new estimate copies them.
+ */
+export const FACTOR_FORM_FIELDS = ["labor_burden_factor", "insurance_factor"];
+const FACTOR_HELP = {};
+
+/** Writes the readout (or the reason) above the field's own help, which is read once before anything
+ *  here changes it: set_description writes into the docfield, which the doctype's forms share. */
+export function factor_note(frm, f, raw) {
+	const field = frm.fields_dict && frm.fields_dict[f];
+	if (!field || !field.set_description) return;
+	const key = `${frm.doctype}:${f}`;
+	if (!(key in FACTOR_HELP)) FACTOR_HELP[key] = (field.df && field.df.description) || "";
+	const said = em.factor_problem(f, raw) || em.factor_readout(f, raw);
+	const help = FACTOR_HELP[key];
+	field.set_description(said ? `<b>${frappe.utils.escape_html(said)}</b>${help ? `<br>${help}` : ""}` : help);
+}
+
+/**
+ * A Float control turns "2%" into 2 before any form handler sees it (ControlFloat.parse), so the raw text is
+ * kept from the input itself. Called on every refresh, which also drops any raw text left from before.
+ * A value that parses to what is stored fires no change event, so blur checks whatever no change consumed.
+ */
+export function watch_factor_fields(frm) {
+	frm.__sf_factor_raw = {};
+	for (const f of FACTOR_FORM_FIELDS) {
+		const field = frm.fields_dict && frm.fields_dict[f];
+		if (!field) continue;
+		if (field.$input) {
+			field.$input.off(".sf_factor");
+			field.$input.on("input.sf_factor", () => {
+				const raw = field.$input.val();
+				(frm.__sf_factor_raw = frm.__sf_factor_raw || {})[f] = raw;
+				factor_note(frm, f, raw);
+			});
+			field.$input.on("blur.sf_factor", () =>
+				setTimeout(() => frm.__sf_factor_raw && f in frm.__sf_factor_raw && check_factor_field(frm, f), 400)
+			);
+		}
+		factor_note(frm, f, frm.doc[f]);
+	}
+}
+
+/**
+ * The check after a multiplier changes, from the form's field handler (and from blur, above). A "%" in what
+ * was typed is refused and the field cleared, never saved as x2; anything else is checked as stored. The
+ * readout is then redrawn from the stored value, so a warning never stays up over a 0 that is stored.
+ */
+export function check_factor_field(frm, f) {
+	const raw = frm.__sf_factor_raw && frm.__sf_factor_raw[f];
+	if (frm.__sf_factor_raw) delete frm.__sf_factor_raw[f];
+	const typed_percent = typeof raw === "string" && raw.includes("%");
+	const problem = em.factor_problem(f, typed_percent ? raw : frm.doc[f]);
+	if (problem) frappe.show_alert({ message: frappe.utils.escape_html(problem), indicator: "orange" });
+	if (typed_percent && frm.doc[f]) {
+		frm.set_value(f, null); // its change runs this again, with no raw text, and redraws the readout
+		return;
+	}
+	factor_note(frm, f, frm.doc[f]);
 }
 
 // Save first, and say whether the form is now clean. frm.save() at v16.56 swallows a server refusal (a
@@ -1240,6 +1339,10 @@ function bind(frm, root) {
 		if (e.target.classList && e.target.classList.contains("desc-in")) showSuggestions(root.__sf_estimate_frm, e.target);
 	});
 	root.addEventListener("input", (e) => {
+		if (e.target.dataset && em.FACTOR_OVERHEADS[String(e.target.dataset.field || "").replace("_override", "")]) {
+			showReadout(e.target);
+			return;
+		}
 		if (!(e.target.classList && e.target.classList.contains("desc-in"))) return;
 		state(root.__sf_estimate_frm).quiet = null;
 		showSuggestions(root.__sf_estimate_frm, e.target);

@@ -417,6 +417,20 @@ class TestIssueQuotation(unittest.TestCase):
 		name, q = issued()
 		self.assertEqual((q["quotation_to"], q["party_name"]), ("Lead", "LEAD-0001"))
 
+	def test_a_change_order_with_no_account_quotes_the_projects_account(self):
+		# Review of A4: a change-order estimate names only its project, so its account gets the quotation.
+		make_estimate(customer=None, opportunity=None, project="PRJ-00001")
+		STORE["Project"] = {"PRJ-00001": {"customer": "Project Account"}}
+		try:
+			name, q = issued()
+			self.assertEqual((q["quotation_to"], q["party_name"]), ("Customer", "Project Account"))
+			make_estimate(customer=None, opportunity=None, project="PRJ-00002")
+			with self.assertRaises(Exception) as ctx:
+				issued()
+			self.assertIn("a change order from its project's account", str(ctx.exception))
+		finally:
+			STORE.pop("Project", None)
+
 	def test_a_product_job_takes_the_company_default_taxes(self):
 		make_estimate(job_kind="Product")
 		name, q = issued()

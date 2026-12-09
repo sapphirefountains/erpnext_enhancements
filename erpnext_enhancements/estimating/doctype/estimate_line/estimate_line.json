@@ -163,10 +163,10 @@
    "permlevel": 1
   },
   {
-   "description": "Blank: inherit from the phase, then the estimate. A number is a percent; 0 is a real rate.",
+   "description": "Blank: inherit from the phase, then the estimate. A multiplier on the cost of work, like 1.02 for 2%; 1 means none.",
    "fieldname": "insurance_override",
    "fieldtype": "Data",
-   "label": "Insurance %",
+   "label": "Insurance Multiplier",
    "permlevel": 1
   },
   {
@@ -343,7 +343,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-08 16:00:00.000000",
+ "modified": "2026-12-09 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate Line",

@@ -144,6 +144,7 @@
 .sf-est .row .more label { display: flex; flex-direction: column; gap: 2px; font-size: var(--sf-text-xs); color: var(--sf-label); margin: 0; }
 .sf-est .row .more label.chk { flex-direction: row; align-items: center; gap: var(--sf-space-10); font-size: var(--sf-text-sm); color: inherit; }
 .sf-est .row .more .sf-btn { align-self: end; }
+.sf-est .row .more .est-readout { min-height: 1.2em; font-size: var(--sf-text-xs); color: var(--sf-label); font-variant-numeric: tabular-nums; }
 
 /* Fields: the design system's Field (square, white in both themes, a --sf-field-border edge, 16px). */
 .sf-est .row input.desc-in,
@@ -246,3 +247,22 @@
 	.sf-est .est-card { padding: var(--sf-space-15) var(--sf-space-10); }
 	.sf-est .bar .sf-btn { flex: 1 1 auto; min-height: 44px; }
 }
+
+/*
+ * The two entry blocks above the editor, Value streams and Rates (the 2026-12-09 meeting: the same style, closer
+ * together). Frappe draws them; estimate.js tags their sections .sf-est-entry, so this touches nothing else in the
+ * Desk. Each Rates column has a heading (Labor and Tax, Markup by Cost Type, Added to the Price), styled alike here.
+ */
+.form-section.sf-est-entry .section-body { padding-top: var(--sf-space-5); padding-bottom: var(--sf-space-5); row-gap: 0; }
+.form-section.sf-est-entry .frappe-control { margin-bottom: var(--sf-space-10); }
+.form-section.sf-est-entry .frappe-control[data-fieldtype="Check"] { margin-bottom: var(--sf-space-5); }
+.form-section.sf-est-entry .form-column > form > .frappe-control:last-child { margin-bottom: 0; }
+.form-section.sf-est-entry .column-label {
+	display: block;
+	margin: 0 0 var(--sf-space-5);
+	font-family: var(--sf-font-sans);
+	font-size: var(--sf-text-xs);
+	font-weight: var(--sf-weight-bold);
+	color: var(--sf-eyebrow);
+}
+.form-section.sf-est-entry .form-section-description { margin-bottom: var(--sf-space-5); }

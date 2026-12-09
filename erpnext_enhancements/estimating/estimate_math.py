@@ -16,12 +16,12 @@ For one line::
 
     base cost      = qty x unit cost
     use tax        = base cost x tax %                 material and equipment lines only
-    labor burden   = base cost x labor burden %        labor lines only
+    labor burden   = base cost x (burden multiplier - 1)   labor lines only
     cost           = base cost + use tax + labor burden
     markup         = cost x line markup %              markup by cost type, from the rate card; never on labor
     cost of work   = cost + markup
     contingency    = cost of work x contingency %
-    insurance      = cost of work x insurance %
+    insurance      = cost of work x (insurance multiplier - 1)
     fee            = cost of work x fee %              overhead and profit
     price          = cost of work + contingency + insurance + fee
     commission     = price x commission %              internal; never added to the price
@@ -42,6 +42,12 @@ Things this is careful about, including the ones that look like bugs:
   each one to ``labor_burden_pct``. At the same percent the price is unchanged to the cent (the burden
   is the old markup's amount, on the same untaxed base); only the cost and the margin move. A labor
   line's ``markup_override`` is ignored for the same reason.
+* **The labor burden and insurance are entered as multipliers** (the operations manager and the CEO,
+  2026-12-09): ``1.50`` means an hour costs 1.50 times its labor rate, ``1.02`` means insurance adds 2%
+  of the cost of work. Everything else stays a percent. :func:`factor_pct` turns a multiplier into the
+  percent the engine prices at, so the arithmetic below is unchanged; ``0`` or blank means none, the same
+  as ``1``. A line's or phase's insurance override is a multiplier too. Until v1.895.0 both were percents
+  in ``labor_burden_pct`` and ``insurance_pct``; the patch ``estimate_rate_multipliers`` converted them.
 * **Use tax is a cost, not an invoice line.** In Utah a contractor improving real property consumes
   its materials (concept card 14), so the tax sits under the markup like any other cost. Labor,
   subcontract and expense lines never carry it.
@@ -64,6 +70,7 @@ Things this is careful about, including the ones that look like bugs:
 from __future__ import annotations
 
 import math
+import re
 
 COST_TYPES = ("Material", "Equipment", "Labor", "Subcontract", "Expense")
 TAXED_COST_TYPES = ("Material", "Equipment")
@@ -79,9 +86,88 @@ MARKUP_FIELDS = {
 	"Expense": "markup_expense",
 }
 
-#: The cost types that carry the labor burden, and the estimate-level field holding it.
+#: The cost types that carry the labor burden, and the estimate-level field holding it (a multiplier).
 BURDENED_COST_TYPES = ("Labor",)
-BURDEN_FIELD = "labor_burden_pct"
+BURDEN_FIELD = "labor_burden_factor"
+
+#: The overheads entered as multipliers, with their estimate-level field. The rest are percents.
+FACTOR_OVERHEADS = {"insurance": "insurance_factor"}
+
+#: Every estimate-level field that holds a multiplier.
+FACTOR_FIELDS = (BURDEN_FIELD, *FACTOR_OVERHEADS.values())
+
+#: The band each multiplier must sit in, keyed by its field or its overhead (an override's name without
+#: ``_override``), with an example for the message. 1 is "none". Insurance is a few percent, so a 2 or 3
+#: typed there is a percent typed by mistake, not 100% or 200% (review of A4, 2026-12-09): its band is
+#: 1.00 to 1.25. The labor burden really can be 1.46, so it keeps 1 to 3.
+FACTOR_BANDS = {
+	"labor_burden": (1.0, 3.0, "1.50 for 50%"),
+	"insurance": (1.0, 1.25, "1.02 for 2%"),
+}
+
+
+def factor_band(name):
+	"""``(low, high, example)`` for a multiplier field (``labor_burden_factor``), override or overhead name."""
+	key = name.replace("_override", "").replace("_factor", "")
+	return FACTOR_BANDS[key]
+
+
+def shown(value):
+	"""A number as the JS twin's ``String()`` writes it, never rounded: 2.0 -> "2", 1.250004 -> "1.250004".
+
+	So a message cannot round a value into its band's edge ("1.25 is outside ... 1.00 to 1.25")."""
+	value = float(value)
+	if value.is_integer() and abs(value) < 1e15:
+		return str(int(value))
+	return repr(value)
+
+
+def factor_problem(name, raw):
+	"""Why ``raw`` is not a usable multiplier for ``name``, or None when it is.
+
+	Blank, 0 and 1 all mean none. A ``%`` anywhere is refused: a multiplier is never a percent, and
+	"3%" would otherwise parse as 3. So is anything outside the field's band (:data:`FACTOR_BANDS`), and
+	anything that is not a plain decimal number (a True, a NaN, "0x1")."""
+	low, high, example = factor_band(name)
+	what = "The labor burden" if name.startswith("labor_burden") else "Insurance"
+	hint = f"{what} is a multiplier: type {example} (from {low:.2f} to {high:.2f}; 1 or blank means none)."
+	if raw is None:
+		return None
+	if isinstance(raw, str) and "%" in raw:
+		return f"{raw.strip()} is a percent. {hint}"
+	try:
+		if isinstance(raw, bool):
+			raise ValueError(raw)
+		value = parse_rate(raw)
+		if value is not None and not math.isfinite(value):
+			raise ValueError(raw)
+	except (TypeError, ValueError):
+		return f"{str(raw).strip()} is not a number. {hint}"
+	if not value or low <= value <= high:
+		return None
+	return f"{shown(value)} is outside the band. {hint}"
+
+
+def factor_readout(name, raw):
+	"""What a multiplier adds, in words, shown beside the field as it is typed: ``1.2`` -> "= 20% added".
+
+	The band cannot catch every misread: insurance of 1.2 typed for 1.2% is inside it and adds 20%, and
+	a 1 typed for 1% adds nothing. Saying so as it is typed is what makes that visible. "" when the
+	value is blank or not usable (:func:`factor_problem` says why)."""
+	if raw is None or factor_problem(name, raw):
+		return ""
+	value = parse_rate(raw)
+	if value is None:
+		return ""
+	if value in (0, 1):
+		return "= none"
+	return f"= {shown(round((value - 1) * 100, 4))}% added"
+
+
+def rate_is_set(field, value):
+	"""Whether an estimate-level rate adds anything: a multiplier above 1, any other rate not 0."""
+	value = float(value or 0)
+	return value > 1 if field in FACTOR_FIELDS else bool(value)
 
 
 def round_money(value, precision=2):
@@ -100,6 +186,10 @@ def round_money(value, precision=2):
 	return sign * scaled / multiplier
 
 
+#: A plain decimal number as both engines accept it (ASCII digits only, an exponent allowed).
+DECIMAL = re.compile(r"^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$")
+
+
 def parse_rate(raw):
 	"""An override as typed: ``""``/None -> None (inherit), ``"5"``/``"5%"``/``5`` -> 5.0.
 
@@ -111,10 +201,30 @@ def parse_rate(raw):
 	text = str(raw).strip().replace("%", "").replace(",", "").strip()
 	if not text:
 		return None
+	if not DECIMAL.match(text):
+		raise ValueError(raw)  # "0x1", "1_000", full-width digits, "inf": the JS twin refuses them too
 	value = float(text)
 	if math.isnan(value) or math.isinf(value):
 		raise ValueError(raw)
 	return value
+
+
+def factor_pct(raw):
+	"""A multiplier as the percent it adds: ``1.5`` -> 50.0, ``"1.02"`` -> 2.0; ``""``/None -> None (inherit).
+
+	``0`` means none, as a blank Float column reads, and gives 0.0. Rounded to 6 places, so 1.02 is 2.0
+	and not 2.0000000000000018. Raises ``ValueError`` like :func:`parse_rate` on anything not a number."""
+	value = parse_rate(raw)
+	if value is None:
+		return None
+	if not value:
+		return 0.0
+	return round((value - 1) * 100, 6)
+
+
+def pct_factor(pct):
+	"""The other way: a percent as the multiplier that adds it. ``35`` -> 1.35. For the conversion patch."""
+	return round(1 + float(pct or 0) / 100, 6)
 
 
 def phase_number(value):
@@ -144,16 +254,21 @@ def top_phase(value):
 
 
 def resolve(name, line, phases_by_number, estimate):
-	"""One D15 rate for a line: its own override, its phase's, each parent phase's, the estimate's."""
-	own = parse_rate(line.get(f"{name}_override"))
+	"""One D15 rate for a line, as a percent: its own override, its phase's, each parent phase's, the estimate's.
+
+	Insurance is entered as a multiplier at every level and comes back as the percent it adds."""
+	read = factor_pct if name in FACTOR_OVERHEADS else parse_rate
+	own = read(line.get(f"{name}_override"))
 	if own is not None:
 		return own
 	for number in phase_chain(line.get("phase_number")):
 		phase = phases_by_number.get(number)
 		if phase:
-			value = parse_rate(phase.get(f"{name}_override"))
+			value = read(phase.get(f"{name}_override"))
 			if value is not None:
 				return value
+	if name in FACTOR_OVERHEADS:
+		return factor_pct(estimate.get(FACTOR_OVERHEADS[name])) or 0.0
 	return float(estimate.get(f"{name}_pct") or 0)
 
 
@@ -277,7 +392,7 @@ def line_rates(line, phases_by_number, estimate):
 	rates["markup_pct"] = resolve_markup(line, estimate)
 	rates["tax_pct"] = float(estimate.get("tax_pct") or 0)
 	rates["burden_pct"] = (
-		float(estimate.get(BURDEN_FIELD) or 0)
+		factor_pct(estimate.get(BURDEN_FIELD)) or 0.0
 		if (line.get("cost_type") or "") in BURDENED_COST_TYPES
 		else 0.0
 	)
@@ -287,7 +402,8 @@ def line_rates(line, phases_by_number, estimate):
 def price_estimate(estimate, phases, lines):
 	"""Price a whole estimate.
 
-	``estimate`` is a mapping with the ``*_pct`` (``labor_burden_pct`` included) and ``markup_*`` fields; ``phases`` rows carry
+	``estimate`` is a mapping with the ``*_pct``, ``markup_*`` and the two multiplier fields
+	(``labor_burden_factor``, ``insurance_factor``); ``phases`` rows carry
 	``phase_number`` and optional ``*_override``; ``lines`` rows carry ``phase_number``, ``qty``,
 	``unit_cost``, ``cost_type``, ``sheet_price``, ``by_others``, ``cost_code``, ``basis`` and optional
 	``*_override``. Returns ``{"lines": [...], "phases": {"120": {...}}, "totals": {...}}`` with one

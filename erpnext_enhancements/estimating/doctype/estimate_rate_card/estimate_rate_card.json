@@ -9,21 +9,22 @@
   "rate_card_name",
   "is_default",
   "disabled",
-  "column_break_head",
+  "section_markup",
+  "column_break_labor",
   "labor_rate",
+  "labor_burden_factor",
   "labor_burden_pct",
   "tax_pct",
-  "section_markup",
+  "column_break_markup",
   "markup_material",
   "markup_equipment",
-  "column_break_markup",
   "markup_labor",
   "markup_subcontract",
   "markup_expense",
-  "section_overheads",
+  "column_break_overheads",
   "contingency_pct",
   "insurance_pct",
-  "column_break_overheads",
+  "insurance_factor",
   "fee_pct",
   "commission_pct",
   "section_notes",
@@ -51,20 +52,35 @@
    "label": "Disabled"
   },
   {
-   "fieldname": "column_break_head",
-   "fieldtype": "Column Break"
+   "description": "The same three blocks as an estimate's Rates. Percents, except the labor cost per hour and the two multipliers (1.50 = 50% added).",
+   "fieldname": "section_markup",
+   "fieldtype": "Section Break",
+   "label": "Rates"
+  },
+  {
+   "fieldname": "column_break_labor",
+   "fieldtype": "Column Break",
+   "label": "Labor and Tax"
   },
   {
    "description": "What an hour of labor costs Sapphire before the labor burden. New labor lines start at this unit cost.",
    "fieldname": "labor_rate",
    "fieldtype": "Currency",
-   "label": "Labor Cost ($ per Hour)"
+   "label": "Labor Cost per Hour"
   },
   {
-   "description": "Payroll taxes, insurance and benefits on top of the labor cost per hour. It counts as cost, so the margin shown is after it, and labor takes no markup: the profit on labor comes from the fee and the other rates. 35 means an hour costs 1.35 times the labor cost.",
+   "description": "Payroll taxes, insurance and benefits, as a multiplier on the labor cost per hour: 1.50 means an hour costs 1.50 times it. It counts as cost, so the margin shown is after it, and labor takes no markup. Blank or 1 means none.",
+   "fieldname": "labor_burden_factor",
+   "fieldtype": "Float",
+   "label": "Labor Burden Multiplier",
+   "precision": "4"
+  },
+  {
+   "description": "No longer used: entered as a multiplier in Labor Burden Multiplier since v1.895.0, which the patch estimate_rate_multipliers filled from this.",
    "fieldname": "labor_burden_pct",
    "fieldtype": "Percent",
-   "label": "Labor Burden %"
+   "hidden": 1,
+   "label": "Labor Burden % (not used)"
   },
   {
    "description": "Sales and use tax paid on material and equipment. A cost, never an invoice line.",
@@ -73,9 +89,8 @@
    "label": "Use Tax %"
   },
   {
-   "description": "Added to cost to make the cost of work.",
-   "fieldname": "section_markup",
-   "fieldtype": "Section Break",
+   "fieldname": "column_break_markup",
+   "fieldtype": "Column Break",
    "label": "Markup by Cost Type"
   },
   {
@@ -87,10 +102,6 @@
    "fieldname": "markup_equipment",
    "fieldtype": "Percent",
    "label": "Equipment %"
-  },
-  {
-   "fieldname": "column_break_markup",
-   "fieldtype": "Column Break"
   },
   {
    "description": "No longer used: labor takes no markup (v1.891.0). Its value moved to Labor Burden %.",
@@ -110,10 +121,9 @@
    "label": "Expense %"
   },
   {
-   "description": "Contingency, insurance and fee are each a percent of the cost of work, added to the price. Commission is internal: a percent of the price, taken out of the margin, never on a customer document.",
-   "fieldname": "section_overheads",
-   "fieldtype": "Section Break",
-   "label": "Overheads"
+   "fieldname": "column_break_overheads",
+   "fieldtype": "Column Break",
+   "label": "Added to the Price"
   },
   {
    "fieldname": "contingency_pct",
@@ -121,13 +131,18 @@
    "label": "Contingency %"
   },
   {
+   "description": "No longer used: entered as a multiplier in Insurance Multiplier since v1.895.0, which the patch estimate_rate_multipliers filled from this.",
    "fieldname": "insurance_pct",
    "fieldtype": "Percent",
-   "label": "Insurance %"
+   "hidden": 1,
+   "label": "Insurance % (not used)"
   },
   {
-   "fieldname": "column_break_overheads",
-   "fieldtype": "Column Break"
+   "description": "A multiplier on the cost of work: 1.02 adds 2% of the cost of work to the price. Blank or 1 means none.",
+   "fieldname": "insurance_factor",
+   "fieldtype": "Float",
+   "label": "Insurance Multiplier",
+   "precision": "4"
   },
   {
    "fieldname": "fee_pct",
@@ -151,7 +166,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-08 16:00:00.000000",
+ "modified": "2026-12-09 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate Rate Card",
