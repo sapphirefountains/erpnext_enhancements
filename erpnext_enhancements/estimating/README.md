@@ -23,12 +23,17 @@ the same cases in [`tests/data/estimate_math_cases.json`](../tests/data/estimate
 
 ```
 cost          = qty x unit cost  (+ use tax on material and equipment)
-cost of work  = cost + markup by cost type
+                                 (+ labor burden on labor: payroll taxes, insurance, benefits)
+cost of work  = cost + markup by cost type                      (no markup on labor)
 price         = cost of work + contingency + insurance + fee   (each a % of the cost of work)
 commission    = price x commission %                            (internal: out of the margin)
 ```
 
-Every rate resolves **line → phase → parent phase → estimate** (D15). The estimate's rates are copied
+The labor burden counts as cost, so the margin shown is after it, and the profit on labor comes from
+the fee and the other estimate-level rates (the operations manager, 2026-12-08). Markup, contingency,
+insurance, fee and commission resolve **line → phase → parent phase → estimate** (D15; a line's markup
+not on labor, a phase only the last four); the labor burden, use tax and labor cost per hour are the
+estimate's alone. The estimate's rates are copied
 from the **Estimate Rate Card** when it is made, so a later edit to the card never reprices a quote
 already sent. A blank override inherits; `0` is a real rate.
 

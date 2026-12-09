@@ -299,6 +299,23 @@ test("templates add phases only: no checklist dialog, no Apply Template, a sugge
 	assert.match(src, /if \(!hit \|\| String\(line\.cost_code \|\| ""\)\.trim\(\)\) return false;/);
 });
 
+test("a row's Markup names the labor burden and the use tax, so its figures add up", () => {
+	const lines = [
+		{ name: "l", cost_type: "Labor", qty: 10, unit_cost: 85 },
+		{ name: "m", cost_type: "Material", qty: 1, unit_cost: 100 },
+		{ name: "s", cost_type: "Subcontract", qty: 1, unit_cost: 100 },
+	];
+	const doc = { labor_burden_pct: 35, fee_pct: 10, tax_pct: 7.25, markup_material: 20, markup_subcontract: 10, lines };
+	const p = em.price_estimate(doc, [], lines);
+	const [labor, material, sub] = p.lines;
+	assert.equal(ed.markup_text(lines[0], labor), "35% burden + 10%");
+	assert.equal(labor.unit_price, em.round_money(85 * 1.35 * 1.1), "85 x 1.35 x 1.10 = 126.23");
+	assert.equal(ed.markup_text(lines[1], material), "7.3% tax + 30%");
+	assert.equal(ed.markup_text(lines[2], sub), "20%");
+	assert.equal(ed.markup_text(lines[0], em.price_estimate({ fee_pct: 10 }, [], [lines[0]]).lines[0]), "10%", "no burden set");
+	assert.equal(ed.COST_TYPE_LABELS.Subcontract, "Subcontractor");
+});
+
 test("both form scripts refuse to draw over a stylesheet that did not load", () => {
 	const css = fs.readFileSync(path.join(APP, "public/css/estimate_editor.bundle.css"), "utf8");
 	assert.match(css, /\.sf-est \{[^}]*--sf-est-css: 1;/);
@@ -585,7 +602,7 @@ test("the form keeps Issue Quotation in view, offers the preview, and the editor
 	assert.match(js, /ed\.follow_latest\(frm\)/);
 	assert.doesNotMatch(js, /Previous Revision/, "the Revision list replaces View > Previous Revision");
 	const bundle = fs.readFileSync(path.join(APP, "public/js/estimate_editor.bundle.js"), "utf8");
-	assert.match(bundle, /const VERSION = 3;/);
+	assert.match(bundle, /const VERSION = 4;/);
 });
 
 const sit = await import(pathToFileURL(path.join(APP, "public/js/estimating/scope_item_title.js")).href);

@@ -178,6 +178,10 @@ class Estimate(Document):
 						"Line {0} ({1}): quantity, cost and price cannot be negative. A credit belongs on a change order."
 					).format(line.idx, escape_html(line.description))
 				)
+			if line.cost_type in em.BURDENED_COST_TYPES:
+				# Labor takes no markup, and its markup override is hidden: a leftover from when the line was
+				# another type would refuse the save over a field nobody can see, or come back on a switch.
+				line.markup_override = ""
 			for field in LINE_OVERRIDES:
 				line.set(field, self.clean_override(line.get(field), _("Line {0}").format(line.idx), field))
 		for phase in self.phases:
