@@ -2425,6 +2425,18 @@ scheduler_events = {
 		# reads 0 until it is ticked (the operations manager, 2026-09-27), and with nothing Pending a tick is
 		# one indexed query.
 		"*/5 * * * *": ["erpnext_enhancements.travel_management.change_alerts.send_due_change_alerts"],
+		# ai_governance (v1.894.2): mark AI Pending Action cards past their expiry as Expired, every
+		# 15 minutes instead of hourly. Approval already refuses an expired card (gating_api's own
+		# check is the hard guarantee), so this only decides how long a dead card lingers in the
+		# approver's list and count. Prod's expiry (`ai_pending_action_ttl_hours`) is 3 hours since
+		# 2026-12-09, against the field's default of 1, so an hourly sweep added up to a third of a
+		# card's life on top. Cost: one small query on a small table when nothing is due (status and
+		# expires_at carry no index, so it scans tabAI Pending Action; trivial at today's volume, but
+		# retention defaults to keep-forever). The operations manager's pick D1,
+		# 2026-12-09. Its own key, used nowhere else in this dict; a repeated key would silently
+		# replace the entry it collided with. Frappe 16.61's sync_jobs moves the existing hourly
+		# Scheduled Job Type to Cron in place (it is found by method), so no patch is needed.
+		"*/15 * * * *": ["erpnext_enhancements.ai_governance.tasks.expire_stale_pending_actions"],
 		# Leave-by pings (calendar sync C3, v1.605.0): each person who ticked "Ping me at leave-by
 		# time" on their Planner Resource gets one notice before they must leave for the first stop
 		# of their day (bell, then a text, or an email). At most once per person per stop per day
@@ -2757,7 +2769,8 @@ scheduler_events = {
 		# day, because an hourly re-send trains people to filter exactly the message that must
 		# not be filtered. No-op while Quality Settings has the module or notifications off.
 		"erpnext_enhancements.quality.critical_alerts.sweep",
-		"erpnext_enhancements.ai_governance.tasks.expire_stale_pending_actions",
+		# (ai_governance.tasks.expire_stale_pending_actions moved to its own "*/15 * * * *" key in
+		# the "cron" section in v1.894.2.)
 		# fountain_move: delete photos uploaded by someone who never submitted the
 		# form. Without this the guest upload endpoint doubles as free storage.
 		"erpnext_enhancements.crm_enhancements.fountain_move.intake.gc_orphan_intake_files",
