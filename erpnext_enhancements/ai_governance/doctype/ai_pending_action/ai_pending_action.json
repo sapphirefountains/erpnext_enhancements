@@ -5,6 +5,8 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "card_view",
+  "details_section",
   "tool_name",
   "summary",
   "risk",
@@ -15,7 +17,6 @@
   "client_id",
   "session_id",
   "expires_at",
-  "decision_section",
   "decided_by",
   "decided_at",
   "column_break_target",
@@ -30,6 +31,18 @@
   "error"
  ],
  "fields": [
+  {
+   "description": "What this action does, in plain words: the records it touches, their values now and after, and once it has run, a button to open what it made. Filled in when the form loads, and only with what you may read.",
+   "fieldname": "card_view",
+   "fieldtype": "HTML",
+   "label": "Card"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "details_section",
+   "fieldtype": "Section Break",
+   "label": "Details"
+  },
   {
    "fieldname": "tool_name",
    "fieldtype": "Data",
@@ -99,17 +112,12 @@
    "read_only": 1
   },
   {
-   "description": "Confirm before this moment; afterwards the action can only expire. The endpoint enforces this even before the hourly sweep flips the status.",
+   "description": "Confirm before this moment; afterwards the action can only expire. The endpoint enforces this even before the expiry sweep flips the status.",
    "fieldname": "expires_at",
    "fieldtype": "Datetime",
    "label": "Expires At",
    "read_only": 1,
    "reqd": 1
-  },
-  {
-   "fieldname": "decision_section",
-   "fieldtype": "Section Break",
-   "label": "Decision & Outcome"
   },
   {
    "fieldname": "decided_by",
@@ -197,7 +205,7 @@
   }
  ],
  "links": [],
- "modified": "2026-09-23 18:30:00.000000",
+ "modified": "2026-12-09 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "AI Governance",
  "name": "AI Pending Action",

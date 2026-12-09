@@ -15,10 +15,13 @@ pytest imports every test module before running anything, and stubbing
 Run: python -m pytest erpnext_enhancements/tests/test_ai_gate_unit.py
 """
 
+import datetime
 import json
 import sys
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -232,6 +235,191 @@ class TestEnvelope(unittest.TestCase):
         self.assertIn("check_ai_pending_action", envelope["message"])
         # must serialize cleanly (the gate returns it as a JSON string)
         json.dumps(envelope)
+
+    def test_approval_url_is_the_cards_desk_address_and_the_message_gives_it(self):
+        import frappe
+
+        url = "https://erp.example/desk/ai-pending-action/AI-PA-2026-00001"
+        calls = []
+
+        def get_url_to_form(doctype, name):
+            calls.append((doctype, name))
+            return url
+
+        with mock.patch.object(frappe.utils, "get_url_to_form", get_url_to_form, create=True):
+            envelope = _gate.build_envelope("AI-PA-2026-00001", "Create ToDo", "Low", "2026-06-11 15:00:00")
+        self.assertEqual(calls, [("AI Pending Action", "AI-PA-2026-00001")])
+        self.assertEqual(envelope["approval_url"], url)
+        self.assertIn(url, envelope["message"])
+        self.assertIn("exactly as written", envelope["message"])
+        self.assertIn("Never write or change a link", envelope["message"])
+        # What confirm and the model's honesty depend on is unchanged.
+        self.assertEqual(envelope["status"], "awaiting_user_confirmation")
+        self.assertIs(envelope["executed"], False)
+        self.assertIsNone(envelope["output"])
+        self.assertIn("has NOT been executed. No output exists. Do NOT fabricate", envelope["message"])
+        self.assertIn("NOT take any step that depends on it", envelope["message"])
+        json.dumps(envelope)
+
+    def test_without_a_url_the_envelope_names_the_card_as_before(self):
+        import frappe
+
+        for broken in (lambda *a: None, lambda *a: 1 / 0, lambda *a: "javascript:alert(1)"):
+            with mock.patch.object(frappe.utils, "get_url_to_form", broken, create=True):
+                envelope = _gate.build_envelope("AI-PA-2026-00001", "Create ToDo", "Low", "")
+            self.assertNotIn("approval_url", envelope)
+            self.assertIn("open 'AI Pending Action' AI-PA-2026-00001 in ERPNext", envelope["message"])
+            self.assertNotIn("javascript:", envelope["message"])
+
+
+NOW = datetime.datetime(2026, 12, 9, 12, 0, 0)
+
+
+def _clock():
+    """Real get_datetime/now_datetime over a fixed now (the shared stub returns None for both)."""
+    import frappe
+
+    def get_datetime(value):
+        return value if isinstance(value, datetime.datetime) else datetime.datetime.fromisoformat(str(value))
+
+    return (
+        mock.patch.object(frappe.utils, "get_datetime", get_datetime, create=True),
+        mock.patch.object(frappe.utils, "now_datetime", lambda: NOW, create=True),
+    )
+
+
+class TestTimeLeft(unittest.TestCase):
+    """D1, picked 2026-12-09: the assistant tells the user how long the card has (v1.896.0)."""
+
+    def left(self, expires_at):
+        a, b = _clock()
+        with a, b:
+            return _gate.time_left(expires_at)
+
+    def test_words_not_a_clock_time(self):
+        cases = {
+            NOW + datetime.timedelta(hours=3): "about 3 hours",
+            NOW + datetime.timedelta(minutes=150): "about 3 hours",
+            NOW + datetime.timedelta(minutes=100): "about 2 hours",
+            NOW + datetime.timedelta(minutes=75): "about an hour",
+            NOW + datetime.timedelta(minutes=30): "about 30 minutes",
+            NOW + datetime.timedelta(minutes=1): "about 1 minute",
+            NOW + datetime.timedelta(seconds=20): "less than a minute",
+            "2026-12-09 15:00:00": "about 3 hours",
+        }
+        for expires_at, words in cases.items():
+            self.assertEqual(self.left(expires_at), words, expires_at)
+
+    def test_passed_blank_or_unreadable_is_none(self):
+        for expires_at in (NOW, NOW - datetime.timedelta(minutes=5), "", None, "not a date"):
+            self.assertIsNone(self.left(expires_at), expires_at)
+
+    def test_the_stub_clock_is_none_so_nothing_is_said(self):
+        self.assertIsNone(_gate.time_left("2026-12-09 15:00:00"))
+
+    def test_the_envelope_says_how_long_and_keeps_its_contract(self):
+        a, b = _clock()
+        with a, b:
+            envelope = _gate.build_envelope("AI-PA-2026-00001", "Create ToDo", "Low", NOW + datetime.timedelta(hours=3))
+        self.assertEqual(envelope["expires_in"], "about 3 hours")
+        self.assertIn("It expires in about 3 hours if no one confirms it", envelope["message"])
+        self.assertIn("tell the user how long they have", envelope["message"])
+        self.assertIn("has NOT been executed. No output exists. Do NOT fabricate", envelope["message"])
+        self.assertEqual(envelope["status"], "awaiting_user_confirmation")
+        self.assertIs(envelope["executed"], False)
+        self.assertIsNone(envelope["output"])
+        self.assertEqual(envelope["expires_at"], str(NOW + datetime.timedelta(hours=3)))
+        json.dumps(envelope)
+
+    def test_an_envelope_past_its_time_says_nothing_about_it(self):
+        a, b = _clock()
+        with a, b:
+            envelope = _gate.build_envelope("AI-PA-2026-00001", "Create ToDo", "Low", NOW)
+        self.assertNotIn("expires_in", envelope)
+        self.assertNotIn("expires in", envelope["message"])
+
+
+class TestCheckPendingApprovalUrl(unittest.TestCase):
+    """check_ai_pending_action repeats the card's address while it waits (v1.896.0)."""
+
+    def run_tool(self, status, url="https://erp.example/desk/ai-pending-action/AI-PA-1"):
+        import frappe
+
+        from erpnext_enhancements.assistant_tools.check_ai_pending_action import CheckAiPendingAction
+
+        action = types.SimpleNamespace(
+            name="AI-PA-1",
+            status=status,
+            requested_by="pm@x",
+            tool_name="create_document",
+            summary="Create ToDo",
+            risk="Low",
+            expires_at="2026-12-09 14:00:00",
+            decided_by=None,
+            decided_at=None,
+            result='{"name": "TODO-1"}',
+            error="boom",
+        )
+        with (
+            mock.patch.object(frappe, "session", types.SimpleNamespace(user="pm@x"), create=True),
+            mock.patch.object(frappe, "db", types.SimpleNamespace(exists=lambda *a: True), create=True),
+            mock.patch.object(frappe, "get_doc", lambda *a: action, create=True),
+            mock.patch.object(frappe, "get_roles", lambda *a: [], create=True),
+            mock.patch.object(frappe.utils, "get_url_to_form", lambda *a: url, create=True),
+        ):
+            return CheckAiPendingAction().execute({"action_id": "AI-PA-1"})
+
+    def test_a_pending_answer_carries_the_link(self):
+        payload = self.run_tool("Pending")
+        self.assertEqual(payload["approval_url"], "https://erp.example/desk/ai-pending-action/AI-PA-1")
+        self.assertIn("Do not fabricate a result", payload["note"])
+        self.assertIn("approval_url", payload["note"])
+
+    def test_a_decided_answer_does_not(self):
+        for status in ("Executed", "Failed", "Cancelled", "Expired"):
+            self.assertNotIn("approval_url", self.run_tool(status), status)
+
+    def test_no_url_no_field(self):
+        payload = self.run_tool("Pending", url=None)
+        self.assertNotIn("approval_url", payload)
+        self.assertNotIn("expires_in", payload)
+        self.assertEqual(payload["note"], "Still awaiting human confirmation in ERPNext. Do not fabricate a result.")
+
+    def test_a_pending_answer_says_how_long_is_left(self):
+        a, b = _clock()
+        with a, b:
+            payload = self.run_tool("Pending")
+            decided = self.run_tool("Executed")
+        self.assertEqual(payload["expires_in"], "about 2 hours")
+        self.assertIn("It expires in about 2 hours; tell the user how long they have.", payload["note"])
+        self.assertNotIn("expires_in", decided)
+
+    def test_the_pending_list_carries_link_and_time_left(self):
+        import frappe
+
+        from erpnext_enhancements.assistant_tools.check_ai_pending_action import CheckAiPendingAction
+
+        class Row(dict):
+            __getattr__ = dict.get
+
+        rows = [
+            Row(name="AI-PA-1", tool_name="create_document", summary="Create ToDo", risk="Low",
+                expires_at=NOW + datetime.timedelta(minutes=40), creation=NOW),
+            Row(name="AI-PA-2", tool_name="create_document", summary="Create ToDo", risk="Low",
+                expires_at=NOW - datetime.timedelta(minutes=1), creation=NOW),
+        ]
+        a, b = _clock()
+        with (
+            a,
+            b,
+            mock.patch.object(frappe, "session", types.SimpleNamespace(user="pm@x"), create=True),
+            mock.patch.object(frappe, "get_all", lambda *a, **k: rows, create=True),
+            mock.patch.object(frappe.utils, "get_url_to_form", lambda d, n: f"/desk/ai-pending-action/{n}", create=True),
+        ):
+            listed = CheckAiPendingAction().execute({})["pending_actions"]
+        self.assertEqual(listed[0]["approval_url"], "/desk/ai-pending-action/AI-PA-1")
+        self.assertEqual(listed[0]["expires_in"], "about 40 minutes")
+        self.assertNotIn("expires_in", listed[1])
 
 
 class TestFingerprintAndSanitize(unittest.TestCase):
