@@ -619,6 +619,19 @@ class TestOnlyAGenuinePrint(GuardBase):
 			flags["in_render_safe_exec"] = 0
 		self.assertEqual(flags[guard.PRINTS_BEGUN_CLEAN], [])
 
+	def test_an_attachment_cleared_inside_the_print_is_still_an_attachment(self):
+		"""Frappe's ``attach_print`` puts ``ignore_print_permissions`` back to ``False`` when it finishes,
+		not to what it was, so an attachment rendered inside the print format clears the outer one's.
+		The print recorded it when it began, so it stays refused (the 2026-12-09 review)."""
+		doc = _Doc(VERSION, "KBV-1")
+		_reset(ignore_print_permissions=True)
+		with guard.rendering_print(doc):
+			flags = sys.modules["frappe"].local.flags
+			flags["in_render_safe_exec"] = 1
+			flags["ignore_print_permissions"] = False
+			self.assertFalse(guard.printing_this(doc))
+		self.assertEqual(flags[guard.PRINTS_BEGUN_CLEAN], [])
+
 	def test_the_record_of_how_a_print_began_comes_down_after_an_exception(self):
 		doc = _Doc(VERSION, "KBV-1")
 		with self.assertRaises(RuntimeError), guard.rendering_print(doc):

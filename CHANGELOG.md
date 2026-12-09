@@ -20,12 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   base's own print global its exemption only for a genuine print, and it had read "no Frappe flag up"
   as part of the proof that the print was not requested from inside a template. On 16.61 that check
   failed for every print, so the Preview of a draft fell through to the guard and was refused.
-  - **The proof now comes from when the print begins.** `rendering_print` records, before the print
-    renders, whether it began outside every template and script (`kb_prints_begun_clean`, beside
-    `kb_printing_docs`). `printing_this` requires that record, no script running, and
-    `in_render_safe_exec` no higher than one, the level Frappe's own print raises.
-  - **The guard is as strict as before.** A print requested from a template or a script still begins
-    with a Frappe flag up and is refused. A template rendered inside the print format runs at two and
+  - **What a genuine print is, now.** `printing_this` allows `in_render_safe_exec` up to one, the
+    level Frappe's own print raises, and no higher; it still refuses any script. On 16.61 that depth
+    limit alone refuses a print begun from a template, which runs at two. As defense in depth,
+    `rendering_print` also records, before the print renders, whether it began outside every
+    template, script and email attachment (`kb_prints_begun_clean`, beside `kb_printing_docs`), and
+    `printing_this` requires that record. The record is what still refuses a print begun from a
+    template on an older Frappe, and an attachment whose `ignore_print_permissions` a second
+    attachment rendered inside the print format has cleared: Frappe's `attach_print` puts that flag
+    back to `False` when it finishes, not to what it was (found in review).
+  - **The guard is at least as strict as before.** A print requested from a template or a script is
+    refused. A template rendered inside the print format runs at two and
     is refused. A script is never a print. An email attachment (`ignore_print_permissions`) is still
     refused. On an older Frappe, which raises nothing, a template the print format itself renders
     would run at one and pass. It could draw only the document being printed, whose print permission
