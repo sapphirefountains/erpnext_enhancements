@@ -11,10 +11,14 @@ times (1 + burden %), so the margin shown is after it. This moves each stored la
 2. **Estimates**, the same move, and then the estimate is priced again with the new engine. At the
    same percent the price of every labor line is unchanged to the cent (the burden is the old markup's
    amount, on the same untaxed base), so only the stored cost, burden, markup and margin figures move.
-   They are written only when the new total equals the stored total to the cent, with ``db_update``,
-   which keeps ``modified``: the record of what was quoted keeps its date, and no hook or Quotation
-   runs. An estimate whose total would change (a labor line with its own markup override, which labor
-   no longer takes) is left exactly as it is, named in the Error Log, for a person to decide.
+   They are written only when every line's amount, every phase's amount and the total equal the stored
+   ones to the cent, with ``db_update``, which keeps ``modified``: the record of what was quoted keeps
+   its date, and no hook or Quotation runs. Each estimate moved gets an Info comment saying what moved,
+   since ``db_update`` writes no Version. Anything else is left exactly as it is and named in the Error
+   Log, for a person to decide.
+3. **A labor line with its own markup override** is looked for on every estimate, whatever its labor
+   markup: that percent was in its price, labor takes no markup now, and the next save would drop it
+   and store a lower price with nothing said. Such an estimate is left alone and named in the Error Log.
 
 Before writing it, on 2026-12-08: production had 0 Estimates and one rate card, every rate 0, so the
 patch changes nothing there. The test site had one rate card, every rate 0, and one demo estimate at a
@@ -52,48 +56,92 @@ def _move_rate_cards():
 	return f"moved {moved or 'none'}; already had a burden, left alone: {kept or 'none'}"
 
 
+def _labor_overrides(doc):
+	return [
+		row for row in doc.lines if row.cost_type == "Labor" and str(row.get("markup_override") or "").strip()
+	]
+
+
+def _amounts(doc):
+	"""Every amount a customer could see, to the cent: each line's and each phase's, then the total."""
+	lines = [(row.name or row.idx, round(float(row.amount or 0), 2)) for row in doc.lines]
+	phases = [(row.phase_number, round(float(row.amount or 0), 2)) for row in doc.phases]
+	return lines, phases, round(float(doc.total_amount or 0), 2)
+
+
 def _move_estimate(name):
 	"""Move one estimate's labor markup and re-store its figures. Returns what happened, in words."""
 	doc = frappe.get_doc("Estimate", name)
+	overrides = _labor_overrides(doc)
+	if overrides:
+		listed = ", ".join(f"line {row.idx} ({row.markup_override}%)" for row in overrides)
+		frappe.log_error(
+			title=f"Estimating: labor markup override on {name}",
+			message=(
+				f"{PATCH}: {name} has labor lines with their own markup: {listed}. Labor takes no markup now, so "
+				"the next save of this estimate drops that markup and stores a lower price. Nothing on it was "
+				"changed. Decide the labor burden (and whether the price should drop) on the estimate or a new "
+				"revision, then save it."
+			),
+		)
+		return f"left alone: labor markup override on {listed}"
+	if not doc.markup_labor:
+		return "no labor markup to move"
 	if doc.labor_burden_pct:
 		return "already had a burden, left alone"
+	before = _amounts(doc)
 	old_total, old_cost, old_margin = doc.total_amount, doc.total_cost, doc.margin_amount
-	doc.labor_burden_pct = doc.markup_labor
+	moved = doc.markup_labor
+	doc.labor_burden_pct = moved
 	doc.markup_labor = 0
 	doc.price()
-	if round(float(doc.total_amount or 0), 2) != round(float(old_total or 0), 2):
+	if _amounts(doc) != before:
 		frappe.log_error(
 			title=f"Estimating: labor burden not moved on {name}",
 			message=(
-				f"{PATCH}: moving the {doc.labor_burden_pct}% labor markup of {name} to the labor burden would "
-				f"change its total from {old_total} to {doc.total_amount}, so nothing on it was changed. A labor "
-				"line with its own markup override is the likely cause: labor takes no markup now. Decide the "
-				"burden by hand on the estimate (or a new revision), then save it."
+				f"{PATCH}: moving the {moved}% labor markup of {name} to the labor burden would change a line, a "
+				f"phase or the total (total {old_total} -> {doc.total_amount}), so nothing on it was changed. "
+				"Decide the burden by hand on the estimate (or a new revision), then save it."
 			),
 		)
-		return f"left alone: the total would move from {old_total} to {doc.total_amount}"
+		return f"left alone: an amount would move (total {old_total} -> {doc.total_amount})"
 	doc.db_update()
 	for row in list(doc.lines) + list(doc.phases):
 		row.db_update()
+	doc.add_comment(
+		"Info",
+		f"Labor markup {moved}% moved to Labor Burden {moved}% by the {PATCH} patch (v1.891.0): labor burden "
+		f"now counts as cost and labor takes no markup. The total, {doc.total_amount}, and every line's price "
+		f"are unchanged; total cost {old_cost} -> {doc.total_cost}, margin {old_margin} -> {doc.margin_amount}.",
+	)
 	return (
-		f"burden {doc.labor_burden_pct}%; total {doc.total_amount} unchanged; cost {old_cost} -> {doc.total_cost}; "
+		f"burden {moved}%; total {doc.total_amount} unchanged; cost {old_cost} -> {doc.total_cost}; "
 		f"margin {old_margin} -> {doc.margin_amount}"
 	)
 
 
 def _move_estimates():
-	names = frappe.get_all("Estimate", filters={"markup_labor": ("!=", 0)}, pluck="name")
+	names = set(frappe.get_all("Estimate", filters={"markup_labor": ("!=", 0)}, pluck="name"))
+	names.update(
+		frappe.get_all(
+			"Estimate Line",
+			filters={"parenttype": "Estimate", "cost_type": "Labor", "markup_override": ("is", "set")},
+			pluck="parent",
+		)
+	)
 	out = []
-	for name in names:
+	for name in sorted(names):
 		try:
 			out.append(f"{name}: {_move_estimate(name)}")
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(title=f"Estimating: labor burden on {name}", message=frappe.get_traceback())
+			# Committed at once, or the next estimate's rollback would take the Error Log with it.
+			frappe.db.commit()
 			out.append(f"{name}: failed, see the Error Log")
 		else:
 			frappe.db.commit()
-	return "; ".join(out) or "no estimate had a labor markup"
+	return "; ".join(out) or "no estimate had a labor markup or a labor markup override"
 
 
 def execute():
