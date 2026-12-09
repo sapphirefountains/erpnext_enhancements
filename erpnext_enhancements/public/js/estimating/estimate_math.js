@@ -35,6 +35,11 @@ export function factor_band(name) {
 	return FACTOR_BANDS[String(name).replace("_override", "").replace("_factor", "")];
 }
 
+/** The twin of shown: a number never rounded into a band's edge (1.250004 stays "1.250004"). */
+export function shown(value) {
+	return String(Number(value));
+}
+
 /** The twin of factor_problem: why raw is not a usable multiplier for name, or null. Blank, 0, 1 mean none. */
 export function factor_problem(name, raw) {
 	const [low, high, example] = factor_band(name);
@@ -44,12 +49,23 @@ export function factor_problem(name, raw) {
 	if (typeof raw === "string" && raw.includes("%")) return `${raw.trim()} is a percent. ${hint}`;
 	let value;
 	try {
+		if (typeof raw !== "string" && typeof raw !== "number") throw new Error("not a number");
 		value = parse_rate(raw);
+		if (value !== null && !Number.isFinite(value)) throw new Error("not a number");
 	} catch (e) {
-		return `${raw} is not a number. ${hint}`;
+		return `${String(raw).trim()} is not a number. ${hint}`;
 	}
 	if (!value || (value >= low && value <= high)) return null;
-	return `${Number(value.toPrecision(12))} is outside the band. ${hint}`;
+	return `${shown(value)} is outside the band. ${hint}`;
+}
+
+/** The twin of factor_readout: what a multiplier adds, as it is typed ("= 20% added", "= none", ""). */
+export function factor_readout(name, raw) {
+	if (raw === null || raw === undefined || factor_problem(name, raw)) return "";
+	const value = parse_rate(raw);
+	if (value === null) return "";
+	if (value === 0 || value === 1) return "= none";
+	return `= ${shown(Number(((value - 1) * 100).toFixed(4)))}% added`;
 }
 
 /** Whether an estimate-level rate adds anything: a multiplier above 1, any other rate not 0. */
@@ -77,11 +93,15 @@ export function round_money(value, precision = 2) {
 }
 
 /** "" / null -> null (inherit); "5", "5%", 5 -> 5. Throws on anything else. */
+// The twin of DECIMAL: Number() alone would take "0x1" as 1 and "0b11" as 3, which Python refuses.
+const DECIMAL = /^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$/;
+
 export function parse_rate(raw) {
 	if (raw === null || raw === undefined) return null;
 	if (typeof raw === "number") return raw;
 	const text = String(raw).replace(/%/g, "").replace(/,/g, "").trim();
 	if (!text) return null;
+	if (!DECIMAL.test(text)) throw new Error(`Not a rate: ${raw}`);
 	const value = Number(text);
 	if (!Number.isFinite(value)) throw new Error(`Not a rate: ${raw}`);
 	return value;

@@ -34,8 +34,15 @@ means an hour costs 1.40 times its labor cost, 1.07 means insurance adds 7% of t
 or 1 means none. Everything else is a percent. The engine turns a multiplier into the percent it adds
 (`estimate_math.factor_pct`), so the arithmetic is the same; a line's or phase's insurance override is a
 multiplier too. Each has a band (`estimate_math.FACTOR_BANDS`): the labor burden 1 to 3, insurance 1 to
-1.25. `factor_problem` refuses a value outside it or one with a `%`, saying what to type ("type 1.02 for
-2%"); the server on save, the form and the editor as it is typed.
+1.25. `factor_problem` refuses a value outside it, one with a `%`, or anything that is not a plain decimal
+(a True, a NaN, "0x1"), saying what to type ("type 1.02 for 2%"): the server on save, the form and the
+editor as it is typed, and the Lines and Phase totals grids clear a refused override. The band cannot catch
+every misread (insurance of 1.2 meant as 1.2% is inside it and adds 20%), so `factor_readout` shows what a
+multiplier adds beside both form fields and the editor's insurance override, as it is typed ("= 20% added").
+The two form fields are Float controls, and `ControlFloat.parse` turns "2%" into 2 before any form handler
+sees it; `estimate.js` reads the raw text from the input (`watch_factor_inputs`), refuses a `%` and clears
+the field. A value set some other way (the API, Data Import) reaches only the server's check, which sees
+the number, not a `%`.
 
 The labor burden counts as cost, so the margin shown is after it, and the profit on labor comes from
 the fee and the other estimate-level rates (the operations manager, 2026-12-08). Markup, contingency,

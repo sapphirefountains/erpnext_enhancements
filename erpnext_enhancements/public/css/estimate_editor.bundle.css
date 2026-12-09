@@ -144,6 +144,7 @@
 .sf-est .row .more label { display: flex; flex-direction: column; gap: 2px; font-size: var(--sf-text-xs); color: var(--sf-label); margin: 0; }
 .sf-est .row .more label.chk { flex-direction: row; align-items: center; gap: var(--sf-space-10); font-size: var(--sf-text-sm); color: inherit; }
 .sf-est .row .more .sf-btn { align-self: end; }
+.sf-est .row .more .est-readout { min-height: 1.2em; font-size: var(--sf-text-xs); color: var(--sf-label); font-variant-numeric: tabular-nums; }
 
 /* Fields: the design system's Field (square, white in both themes, a --sf-field-border edge, 16px). */
 .sf-est .row input.desc-in,

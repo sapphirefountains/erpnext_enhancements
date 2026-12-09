@@ -21,8 +21,8 @@ Things this is careful about:
 * **An estimate links to an opportunity or a project, never both** (the operations manager and the CEO,
   2026-12-09). A new job's estimate names its opportunity; one on a project is a change order. An older
   estimate that names both keeps them until one of the two links is changed, and then it must lose one.
-* **The labor burden and insurance are multipliers**, 0 (none) or from 1 to 3; everything else is a
-  percent. A line's or phase's insurance override is a multiplier as well (see ``estimate_math``).
+* **The labor burden and insurance are multipliers**, 0 or 1 (none) or inside their band: the burden 1 to
+  3, insurance 1 to 1.25 (``estimate_math.FACTOR_BANDS``); everything else is a percent. A line's or phase's insurance override is a multiplier as well (see ``estimate_math``).
 * **A superseded revision is read-only.** The newer revision is the one to change; the old one is
   the record of what was quoted.
 * **Cost and margin are at permlevel 1**, readable by Estimator, Finance Team, Executive Team and
@@ -159,7 +159,9 @@ class Estimate(Document):
 		for field in em.FACTOR_FIELDS:
 			problem = em.factor_problem(field, self.get(field))
 			if problem:
-				frappe.throw(f"{escape_html(_(self.meta.get_label(field)))}: {escape_html(problem)}")
+				frappe.throw(
+					_("{0}: {1}").format(escape_html(_(self.meta.get_label(field))), escape_html(problem))
+				)
 
 	def set_job_kind(self):
 		"""The job kind follows the ticked value streams. It is hidden and read-only, and the quotation adds
@@ -236,7 +238,7 @@ class Estimate(Document):
 			# none, as at the estimate level, so it is stored as an explicit 1; blank still inherits.
 			problem = em.factor_problem(field, raw)
 			if problem:
-				frappe.throw(f"{where}: {escape_html(problem)}")
+				frappe.throw(_("{0}: {1}").format(where, escape_html(problem)))
 			value = em.parse_rate(raw)
 			if value is None:
 				return ""

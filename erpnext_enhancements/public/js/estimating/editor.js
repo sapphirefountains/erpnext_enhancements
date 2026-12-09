@@ -421,7 +421,11 @@ function lineRow(frm, line, result, cost) {
 									f
 								)}" data-field="${f}" value="${esc(line[f] || "")}" placeholder="${esc(
 									inheritedRate(frm, line, f)
-								)}"${dis}></label>`
+								)}"${dis}>${
+									em.FACTOR_OVERHEADS[f.replace("_override", "")]
+										? `<small class="est-readout">${esc(em.factor_readout(f, line[f]))}</small>`
+										: ""
+								}</label>`
 					  ).join("")
 					: ""
 			}
@@ -769,6 +773,15 @@ export function labor_rate_fill(line, field, filled) {
 	return field === "cost_type" || field === "cost_code" || (field === "description" && !!filled);
 }
 
+/**
+ * Beside an insurance override, as it is typed, what it adds ("= 20% added") or why it is refused: the band
+ * cannot catch insurance of 1.2 meant as 1.2%, which is inside it and adds 20% (review of A4).
+ */
+function showReadout(el) {
+	const out = el.parentElement && el.parentElement.querySelector(".est-readout");
+	if (out) out.textContent = em.factor_problem(el.dataset.field, el.value) || em.factor_readout(el.dataset.field, el.value);
+}
+
 async function applyChange(frm, el) {
 	const row = el.closest(".row");
 	if (!row) return;
@@ -783,8 +796,9 @@ async function applyChange(frm, el) {
 		// A multiplier: "3%" or a 2 meaning 2% is put back with the reason, never priced as x3 or x2. 0 means none.
 		const problem = em.factor_problem(field, value);
 		if (problem) {
-			frappe.show_alert({ message: problem, indicator: "orange" });
+			frappe.show_alert({ message: frappe.utils.escape_html(problem), indicator: "orange" });
 			el.value = line[field] || "";
+			showReadout(el);
 			return;
 		}
 		if (String(value).trim() !== "" && !Number(em.parse_rate(value))) value = "1";
@@ -1258,6 +1272,10 @@ function bind(frm, root) {
 		if (e.target.classList && e.target.classList.contains("desc-in")) showSuggestions(root.__sf_estimate_frm, e.target);
 	});
 	root.addEventListener("input", (e) => {
+		if (e.target.dataset && em.FACTOR_OVERHEADS[String(e.target.dataset.field || "").replace("_override", "")]) {
+			showReadout(e.target);
+			return;
+		}
 		if (!(e.target.classList && e.target.classList.contains("desc-in"))) return;
 		state(root.__sf_estimate_frm).quiet = null;
 		showSuggestions(root.__sf_estimate_frm, e.target);

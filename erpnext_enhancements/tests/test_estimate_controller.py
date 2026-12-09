@@ -180,7 +180,7 @@ class TestLaborBurdenPatch(unittest.TestCase):
 		self.frappe = sys.modules["frappe"]
 		self.saved = {k: getattr(self.frappe, k, None) for k in ("get_all", "get_doc", "log_error", "get_traceback")}
 		self.db_saved = {
-			k: getattr(self.frappe.db, k, None) for k in ("set_value", "table_exists", "has_column", "commit", "rollback", "exists")
+			k: getattr(self.frappe.db, k, None) for k in ("set_value", "table_exists", "has_column", "commit", "rollback", "exists", "get_global", "set_global")
 		}
 		self.cards = {"Standard": {"name": "Standard", "markup_labor": 35, "labor_burden_pct": 0}}
 		self.docs = {}
@@ -633,6 +633,20 @@ class TestOpportunityOrProjectAndMultipliers(unittest.TestCase):
 		doc.validate()
 		self.assertEqual(doc.lines[0].fee_pct, 7)
 
+	def test_the_rate_card_refuses_a_multiplier_outside_its_band_escaped(self):
+		# re-review of A4: the rate card's message is escaped like the estimate's
+		card_mod = importlib.reload(
+			importlib.import_module("erpnext_enhancements.estimating.doctype.estimate_rate_card.estimate_rate_card")
+		)
+		card = card_mod.EstimateRateCard(insurance_factor=2, labor_rate=85)
+		card.__dict__["meta"] = types.SimpleNamespace(get_label=lambda field: "<i>Insurance</i>")
+		with self.assertRaises(Thrown) as ctx:
+			card.validate()
+		self.assertIn("&lt;i&gt;Insurance&lt;/i&gt;: 2 is outside the band", str(ctx.exception))
+		card = card_mod.EstimateRateCard(insurance_factor=1.07, labor_burden_factor=1.4, labor_rate=85)
+		card.__dict__["meta"] = META
+		card.validate()
+
 	def test_a_burden_of_one_is_no_rate_so_the_card_is_still_copied(self):
 		doc = new_estimate([], labor_burden_factor=1, insurance_factor=1)
 		doc.before_insert()
@@ -688,6 +702,9 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		db.has_column = lambda doctype, column: True
 		db.commit = lambda: self.log.append("commit")
 		db.rollback = lambda: self.log.append("rollback")
+		self.globals = {}
+		db.get_global = lambda key: self.globals.get(key)
+		db.set_global = lambda key, value: self.globals.__setitem__(key, value)
 		importlib.reload(importlib.import_module("erpnext_enhancements.estimating.seed"))
 		self.patch = importlib.reload(importlib.import_module("erpnext_enhancements.patches.estimate_rate_multipliers"))
 
@@ -801,6 +818,7 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		# and the same when the estimate is in LEAVE_ALONE (stored afresh: the stub shares its rows)
 		messages.clear()
 		self.docs.clear()
+		self.globals.clear()  # a site where the patch has not run yet
 		self.stored("EST-5", lines, phases=[{"phase_number": 500, "insurance_override": "0"}])
 		self.patch.LEAVE_ALONE = ("EST-5",)
 		self.patch.execute()
@@ -808,11 +826,14 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		self.assertIn('Line 1 "2"', messages[0])
 
 	def test_overrides_convert_once_even_when_the_patch_runs_again(self):
-		# review of A4: with no estimate-level insurance, only the patch's own comment tells a second run
+		# review of A4: with no estimate-level insurance and no site marker (a run that died before the end of
+		# the estimates step), the patch's own comment tells a second run
 		lines = [dict(self.LINES[1], insurance_override="3"), self.LINES[2]]
 		doc = self.stored("EST-6", lines, insurance=0)
 		self.patch.execute()
 		self.assertEqual((doc.lines[0].insurance_override, doc.insurance_factor), ("1.03", 0))
+		self.assertEqual(self.globals, {self.patch.MARKER: "v1.895.0"}, "set once the estimates step is done")
+		self.globals.clear()
 		comments = [w for w in WRITES if w[0] == "comment"]
 		self.frappe.db.exists = lambda doctype, filters=None: doctype == "Comment" and any(
 			"estimate_rate_multipliers patch" in w[2] for w in comments
@@ -821,6 +842,55 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		self.patch.execute()
 		self.assertEqual(doc.lines[0].insurance_override, "1.03", "not 1.0103")
 		self.assertEqual(WRITES, [])
+
+	def test_an_estimate_made_after_the_first_run_is_never_touched(self):
+		# re-review of A4: made by the new code, its overrides are multipliers, its Insurance Multiplier is blank
+		# (Standard's insurance is 0) and it has no comment. A re-run (bench execute, a forced run-patch) must
+		# neither rewrite "1.05" to "1.0105" nor log a false Error Log asking for it to be retyped.
+		self.patch.execute()  # the first run, on a site with no estimates yet
+		self.assertIn(self.patch.MARKER, self.globals)
+		priced = dict(self.LINES[1], insurance_override="1.05")
+		sheet = dict(self.LINES[2], sheet_price=5000, insurance_override="1.05")
+		doc = self.stored("EST-8", [priced, sheet], burden=0, insurance=0)
+		WRITES.clear()
+		self.patch.execute()
+		self.assertEqual([l.insurance_override for l in doc.lines], ["1.05", "1.05"])
+		self.assertEqual((WRITES, self.errors), ([], []))
+
+	def test_a_converted_value_outside_its_band_is_never_written(self):
+		# re-review of A4: insurance above 25% or a burden above 200% would make the record unsaveable
+		messages = []
+		self.frappe.log_error = lambda title=None, message=None, **k: (self.errors.append(title), messages.append(message))
+		self.cards["Big"] = {"name": "Big", "labor_burden_pct": 35, "labor_burden_factor": 0, "insurance_pct": 30, "insurance_factor": 0}
+		doc = self.stored("EST-9", insurance=30)
+		self.patch.execute()
+		self.assertEqual((self.cards["Big"]["labor_burden_factor"], self.cards["Big"]["insurance_factor"]), (0, 0))
+		self.assertEqual((doc.labor_burden_factor, doc.insurance_factor), (0, 0))
+		self.assertEqual(WRITES, [])
+		self.assertIn("Estimating: rate multipliers not set on rate card Big", self.errors)
+		self.assertIn("Estimating: rate multipliers not set on EST-9", self.errors)
+		self.assertTrue(any("insurance 1.3 (1.3 is outside the band" in m for m in messages), messages)
+		# an override that would convert past the band leaves its estimate alone too
+		self.errors.clear()
+		self.globals.clear()
+		self.docs.clear()
+		self.stored("EST-10", [dict(self.LINES[1], insurance_override="40"), self.LINES[2]])
+		self.patch.execute()
+		self.assertEqual(self.errors[-1], "Estimating: rate multipliers not set on EST-10")
+		self.assertIn('Line 1 insurance override 40 -> 1.4', messages[-1])
+
+	def test_a_failure_and_a_leave_alone_estimate_each_get_an_error_log_line(self):
+		messages = []
+		self.frappe.log_error = lambda title=None, message=None, **k: (self.errors.append(title), messages.append(message))
+		self.stored("EST-11", [dict(self.LINES[1], insurance_override="3"), self.LINES[2]])
+		self.docs["EST-11"].__dict__["price"] = lambda: 1 / 0
+		self.stored("EST-12")  # no overrides
+		self.patch.LEAVE_ALONE = ("EST-12",)
+		self.patch.execute()
+		self.assertIn("traceback", messages[0])
+		self.assertIn('Line 1 "3"', messages[0], "the failure names the overrides to retype")
+		self.assertEqual(self.errors[1], "Estimating: rate multipliers not set on EST-12")
+		self.assertIn("is in LEAVE_ALONE", messages[1])
 
 	def test_overrides_are_not_converted_when_insurance_is_already_a_multiplier(self):
 		lines = [dict(self.LINES[1], insurance_override="3"), self.LINES[2]]

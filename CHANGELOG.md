@@ -100,6 +100,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - *A schedule of values from an estimate with no account* (a deal from a Lead) now bills the
       project's account, and a change-order estimate with no account quotes its project's account. The
       "pick an account" message no longer tells a change order to pick an opportunity.
+  - **Fixes from the second review.**
+    - *A re-run converted the overrides of an estimate made after the deploy.* Its Insurance Multiplier is
+      blank (the Standard card's insurance is 0) and it carries no comment, so a second run (bench
+      execute, a forced run-patch) turned a correct "1.05" into "1.0105", or logged a false Error Log
+      asking for it to be retyped. The patch now sets a site default,
+      `estimate_rate_multipliers_overrides_done`, once its estimates step has finished, and from then on
+      it converts no override and selects no estimate by its overrides.
+    - *A converted value the controller would refuse is never written.* Insurance above 25% would
+      become more than 1.25, and a burden above 200% more than 3. That card or estimate, and anything
+      copied from it, could not have been saved. It is now left as it is and named in the Error Log.
+    - *The band does not catch every misread*: insurance of 1.2 meant as 1.2% is inside it and adds 20%,
+      and a 1 meant as 1% adds nothing. Whether to narrow it is the operations manager's call. Until
+      then, `factor_readout` shows what a multiplier adds as it is typed ("= 20% added"), under both form
+      fields and beside the editor's insurance override.
+    - *A "%" typed into the two form fields slipped through,* because the Float control turns "2%" into
+      2 before any handler runs. The form now reads the raw text from the input, refuses a `%` and clears
+      the field.
+    - *The Lines and Phase totals grids* now check an insurance override as it is typed, the way the
+      line editor does, and clear a refused one.
+    - *The two engines agree on odd input.* `parse_rate` takes only a plain decimal in both, so the JS
+      twin no longer reads "0x1" as 1. `factor_problem` refuses a boolean, a NaN and an infinity. Its
+      messages print the value unrounded (`shown`), so 1.250004 no longer reads "1.25 is outside … 1.00
+      to 1.25".
+    - *Error Logs:* a failed estimate's Error Log names its overrides to retype, beside the traceback,
+      and an estimate in `LEAVE_ALONE` always gets one line. The rate card's message is HTML-escaped,
+      and the new messages go through `_()`.
   - Not built, per the meeting: removing the expense markup (tentative), value streams as a multi-select,
     and a change-order link inside a project. Still open, with no code: dashes in cost codes for the
     accounting software, the final value-stream list, how tax rates apply to estimates, and how cost

@@ -13,6 +13,7 @@ pending the final markups. The labor burden and insurance are multipliers (1.40 
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import escape_html
 
 from erpnext_enhancements.estimating import estimate_math as em
 
@@ -37,7 +38,9 @@ class EstimateRateCard(Document):
 		for field in em.FACTOR_FIELDS:
 			problem = em.factor_problem(field, self.get(field))
 			if problem:
-				frappe.throw(f"{self.meta.get_label(field)}: {problem}")
+				frappe.throw(
+					_("{0}: {1}").format(escape_html(_(self.meta.get_label(field))), escape_html(problem))
+				)
 		if (self.labor_rate or 0) < 0:
 			frappe.throw(_("The labor cost per hour cannot be negative."))
 		if self.is_default and self.disabled:

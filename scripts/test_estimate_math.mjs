@@ -71,6 +71,35 @@ test("factor_problem refuses a percent and holds each band, word for word with P
 	assert.match(form, /factor_problem\(/, "the form checks the two multipliers as they are typed");
 });
 
+test("factor_problem refuses what Python refuses, and a message never rounds a value into the band", () => {
+	for (const raw of [true, false, NaN, Infinity, "0x1", "0b11", "1_000", "\uff11.1", "inf", "1.2.3", {}]) {
+		assert.ok((em.factor_problem("insurance_factor", raw) || "").includes("is not a number"), String(raw));
+	}
+	assert.ok(em.factor_problem("insurance_factor", 1.250004).includes("1.250004 is outside the band"));
+	assert.ok(em.factor_problem("insurance_factor", 1e6).includes("1000000 is outside the band"));
+	assert.ok(em.factor_problem("insurance_factor", "1.2500001").includes("1.2500001 is outside the band"));
+	for (const raw of ["0x1", "1_000", "\uff15"]) assert.throws(() => em.parse_rate(raw), String(raw));
+	assert.deepEqual([2.0, 2, 1.25, 7.25, 1e6].map(em.shown), ["2", "2", "1.25", "7.25", "1000000"]);
+});
+
+test("factor_readout says what a multiplier adds, word for word with Python", () => {
+	for (const [name, raw, said] of [
+		["insurance_factor", 1.2, "= 20% added"], ["insurance_factor", "1.07", "= 7% added"],
+		["labor_burden_factor", 1.35, "= 35% added"], ["labor_burden_factor", "1.0725", "= 7.25% added"],
+		["insurance_factor", 1, "= none"], ["insurance_factor", 0, "= none"], ["insurance_override", "", ""],
+		["insurance_factor", null, ""], ["insurance_factor", 2, ""], ["insurance_override", "2%", ""],
+	]) assert.equal(em.factor_readout(name, raw), said, `${name} ${raw}`);
+	const ed = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
+	const form = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
+	assert.match(ed, /class="est-readout"/, "the editor shows the readout beside an insurance override");
+	assert.match(ed, /showReadout\(e\.target\)/, "and updates it as it is typed");
+	assert.match(form, /ed\.math\.factor_readout\(f, raw\)/, "the form shows it under both multipliers");
+	assert.match(form, /\$input\.off\("input\.sf_factor"\)\.on\("input\.sf_factor"/, "from the raw text, before ControlFloat parses a %");
+	assert.match(form, /phase_handlers\.insurance_override = /, "the Phase totals grid checks its override as typed");
+	assert.match(form, /line_handlers\.insurance_override = /, "and so does the Lines grid");
+	assert.ok(!/show_alert\(\{ message: problem/.test(ed + form), "an alert never shows typed text unescaped");
+});
+
 test("parse_rate and phase_chain match the shared cases", () => {
 	for (const [raw, expected] of CASES.parse_rate) assert.equal(em.parse_rate(raw), expected, String(raw));
 	assert.throws(() => em.parse_rate("five"));

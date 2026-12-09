@@ -70,6 +70,7 @@ Things this is careful about, including the ones that look like bugs:
 from __future__ import annotations
 
 import math
+import re
 
 COST_TYPES = ("Material", "Equipment", "Labor", "Subcontract", "Expense")
 TAXED_COST_TYPES = ("Material", "Equipment")
@@ -111,11 +112,22 @@ def factor_band(name):
 	return FACTOR_BANDS[key]
 
 
+def shown(value):
+	"""A number as the JS twin's ``String()`` writes it, never rounded: 2.0 -> "2", 1.250004 -> "1.250004".
+
+	So a message cannot round a value into its band's edge ("1.25 is outside ... 1.00 to 1.25")."""
+	value = float(value)
+	if value.is_integer() and abs(value) < 1e15:
+		return str(int(value))
+	return repr(value)
+
+
 def factor_problem(name, raw):
 	"""Why ``raw`` is not a usable multiplier for ``name``, or None when it is.
 
 	Blank, 0 and 1 all mean none. A ``%`` anywhere is refused: a multiplier is never a percent, and
-	"3%" would otherwise parse as 3. So is anything outside the field's band (:data:`FACTOR_BANDS`)."""
+	"3%" would otherwise parse as 3. So is anything outside the field's band (:data:`FACTOR_BANDS`), and
+	anything that is not a plain decimal number (a True, a NaN, "0x1")."""
 	low, high, example = factor_band(name)
 	what = "The labor burden" if name.startswith("labor_burden") else "Insurance"
 	hint = f"{what} is a multiplier: type {example} (from {low:.2f} to {high:.2f}; 1 or blank means none)."
@@ -124,12 +136,32 @@ def factor_problem(name, raw):
 	if isinstance(raw, str) and "%" in raw:
 		return f"{raw.strip()} is a percent. {hint}"
 	try:
+		if isinstance(raw, bool):
+			raise ValueError(raw)
 		value = parse_rate(raw)
+		if value is not None and not math.isfinite(value):
+			raise ValueError(raw)
 	except (TypeError, ValueError):
-		return f"{raw} is not a number. {hint}"
+		return f"{str(raw).strip()} is not a number. {hint}"
 	if not value or low <= value <= high:
 		return None
-	return f"{value:g} is outside the band. {hint}"
+	return f"{shown(value)} is outside the band. {hint}"
+
+
+def factor_readout(name, raw):
+	"""What a multiplier adds, in words, shown beside the field as it is typed: ``1.2`` -> "= 20% added".
+
+	The band cannot catch every misread: insurance of 1.2 typed for 1.2% is inside it and adds 20%, and
+	a 1 typed for 1% adds nothing. Saying so as it is typed is what makes that visible. "" when the
+	value is blank or not usable (:func:`factor_problem` says why)."""
+	if raw is None or factor_problem(name, raw):
+		return ""
+	value = parse_rate(raw)
+	if value is None:
+		return ""
+	if value in (0, 1):
+		return "= none"
+	return f"= {shown(round((value - 1) * 100, 4))}% added"
 
 
 def rate_is_set(field, value):
@@ -154,6 +186,10 @@ def round_money(value, precision=2):
 	return sign * scaled / multiplier
 
 
+#: A plain decimal number as both engines accept it (ASCII digits only, an exponent allowed).
+DECIMAL = re.compile(r"^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$")
+
+
 def parse_rate(raw):
 	"""An override as typed: ``""``/None -> None (inherit), ``"5"``/``"5%"``/``5`` -> 5.0.
 
@@ -165,6 +201,8 @@ def parse_rate(raw):
 	text = str(raw).strip().replace("%", "").replace(",", "").strip()
 	if not text:
 		return None
+	if not DECIMAL.match(text):
+		raise ValueError(raw)  # "0x1", "1_000", full-width digits, "inf": the JS twin refuses them too
 	value = float(text)
 	if math.isnan(value) or math.isinf(value):
 		raise ValueError(raw)

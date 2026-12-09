@@ -70,6 +70,52 @@ function tag_entry_sections(frm) {
 	}
 }
 
+// Beside each multiplier, as it is typed, what it adds: "= 20% added" (review of A4). The band cannot catch every
+// misread: insurance of 1.2 meant as 1.2% is inside it and adds 20%, and a 1 meant as 1% adds nothing. The
+// field's own help stays under the readout; it is read once, before anything here changes it (set_description
+// writes into the shared docfield).
+const FACTORS = ["labor_burden_factor", "insurance_factor"];
+const FACTOR_HELP = {};
+
+function factor_note(frm, f, raw) {
+	const field = frm.fields_dict && frm.fields_dict[f];
+	if (!field || !field.set_description) return;
+	if (!(f in FACTOR_HELP)) FACTOR_HELP[f] = (field.df && field.df.description) || "";
+	with_editor(frm, (ed) => {
+		const said = ed.math.factor_problem(f, raw) || ed.math.factor_readout(f, raw);
+		const help = FACTOR_HELP[f];
+		field.set_description(said ? `<b>${frappe.utils.escape_html(said)}</b>${help ? `<br>${help}` : ""}` : help);
+	});
+}
+
+function watch_factor_inputs(frm) {
+	for (const f of FACTORS) {
+		const field = frm.fields_dict && frm.fields_dict[f];
+		if (!field) continue;
+		if (field.$input) {
+			field.$input.off("input.sf_factor").on("input.sf_factor", () => {
+				const raw = field.$input.val();
+				(frm.__sf_factor_raw = frm.__sf_factor_raw || {})[f] = raw;
+				factor_note(frm, f, raw);
+			});
+		}
+		factor_note(frm, f, frm.doc[f]);
+	}
+}
+
+// An insurance override typed in the Lines or Phase totals grid is checked as it is typed, the way the line
+// editor checks its own cell: "2" or "3%" is refused with the reason and the cell cleared (it then inherits).
+function check_insurance_override(frm, cdt, cdn) {
+	const row = locals[cdt] && locals[cdt][cdn];
+	if (!row) return;
+	with_editor(frm, (ed) => {
+		const problem = ed.math.factor_problem("insurance_override", row.insurance_override);
+		if (!problem) return;
+		frappe.show_alert({ message: frappe.utils.escape_html(problem), indicator: "orange" });
+		frappe.model.set_value(cdt, cdn, "insurance_override", "");
+	});
+}
+
 function with_editor(frm, fn) {
 	frappe.require(["estimate_editor.bundle.js", "estimate_editor.bundle.css", "sf_kit.bundle.css"], () => {
 		const ed = window.sf_estimate_editor;
@@ -114,6 +160,7 @@ frappe.ui.form.on("Estimate", {
 	refresh(frm) {
 		draw_band(frm);
 		tag_entry_sections(frm);
+		watch_factor_inputs(frm);
 		// A superseded revision opens the latest one instead, unless it was picked from the Revision list (the
 		// owner's review, 2026-12-08); the earlier revisions are in that list, which replaced the View menu's link back.
 		with_editor(frm, (ed) => {
@@ -211,13 +258,20 @@ const redraw = (frm) => !frm.__estimate_editing && with_editor(frm, (ed) => ed.r
 const rate_handlers = {};
 RATE_FIELDS.forEach((f) => (rate_handlers[f] = refresh_numbers));
 // The two multipliers say at once when a value is outside their band (insurance 1.00 to 1.25, the burden 1 to 3):
-// a 2 typed for 2% insurance would price as 100%. The server refuses it on save with the same words.
-["labor_burden_factor", "insurance_factor"].forEach((f) => {
+// a 2 typed for 2% insurance would price as 100%. The server refuses it on save with the same words. A "%" in
+// the raw text is refused too, and the field cleared: a Float control turns "2%" into 2 before this handler sees
+// it (ControlFloat.parse), so watch_factor_inputs keeps what was actually typed.
+FACTORS.forEach((f) => {
 	rate_handlers[f] = (frm) => {
+		const raw = frm.__sf_factor_raw && frm.__sf_factor_raw[f];
+		if (frm.__sf_factor_raw) delete frm.__sf_factor_raw[f];
+		const typed_percent = typeof raw === "string" && raw.includes("%");
 		refresh_numbers(frm);
 		with_editor(frm, (ed) => {
-			const problem = ed.math.factor_problem(f, frm.doc[f]);
-			if (problem) frappe.show_alert({ message: problem, indicator: "orange" });
+			const problem = ed.math.factor_problem(f, typed_percent ? raw : frm.doc[f]);
+			if (problem) frappe.show_alert({ message: frappe.utils.escape_html(problem), indicator: "orange" });
+			if (typed_percent && frm.doc[f]) frm.set_value(f, null);
+			else factor_note(frm, f, frm.doc[f]);
 		});
 	};
 });
@@ -235,9 +289,17 @@ const line_handlers = { lines_remove: redraw, lines_add: redraw };
 ["qty", "unit_cost", "sheet_price", "markup_override", "contingency_override", "insurance_override", "fee_override", "commission_override"].forEach(
 	(f) => (line_handlers[f] = refresh_numbers)
 );
+line_handlers.insurance_override = (frm, cdt, cdn) => {
+	refresh_numbers(frm);
+	check_insurance_override(frm, cdt, cdn);
+};
 ["phase_number", "description", "cost_type", "cost_code", "basis", "by_others", "uom"].forEach((f) => (line_handlers[f] = redraw));
 frappe.ui.form.on("Estimate Line", line_handlers);
 
 const phase_handlers = { phases_add: redraw, phases_remove: redraw, phase_number: redraw, label: redraw };
 ["contingency_override", "insurance_override", "fee_override", "commission_override"].forEach((f) => (phase_handlers[f] = refresh_numbers));
+phase_handlers.insurance_override = (frm, cdt, cdn) => {
+	refresh_numbers(frm);
+	check_insurance_override(frm, cdt, cdn);
+};
 frappe.ui.form.on("Estimate Phase", phase_handlers);

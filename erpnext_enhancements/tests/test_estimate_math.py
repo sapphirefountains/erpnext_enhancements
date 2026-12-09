@@ -44,21 +44,67 @@ class TestRates(unittest.TestCase):
 	def test_factor_problem_refuses_a_percent_and_holds_each_band(self):
 		# Review of A4: labor burden 1 to 3, insurance 1 to 1.25; a "%" is refused with the multiplier to type.
 		for name, raw in (
-			("labor_burden_factor", 1.4), ("labor_burden_factor", 3), ("labor_burden_factor", "2"),
-			("insurance_factor", 1.07), ("insurance_factor", 1.25), ("insurance_override", " 1.05 "),
-			("insurance_factor", 0), ("insurance_factor", None), ("insurance_override", ""), ("insurance_factor", 1),
+			("labor_burden_factor", 1.4),
+			("labor_burden_factor", 3),
+			("labor_burden_factor", "2"),
+			("insurance_factor", 1.07),
+			("insurance_factor", 1.25),
+			("insurance_override", " 1.05 "),
+			("insurance_factor", 0),
+			("insurance_factor", None),
+			("insurance_override", ""),
+			("insurance_factor", 1),
 		):
 			self.assertIsNone(em.factor_problem(name, raw), (name, raw))
 		for name, raw, words in (
 			("insurance_override", "3%", "3% is a percent. Insurance is a multiplier: type 1.02 for 2%"),
-			("insurance_factor", 2, "2 is outside the band. Insurance is a multiplier: type 1.02 for 2% (from 1.00 to 1.25"),
+			(
+				"insurance_factor",
+				2,
+				"2 is outside the band. Insurance is a multiplier: type 1.02 for 2% (from 1.00 to 1.25",
+			),
 			("insurance_factor", 1.3, "outside the band"),
-			("labor_burden_factor", 40, "40 is outside the band. The labor burden is a multiplier: type 1.40 for 40% (from 1.00 to 3.00"),
+			(
+				"labor_burden_factor",
+				40,
+				"40 is outside the band. The labor burden is a multiplier: type 1.40 for 40% (from 1.00 to 3.00",
+			),
 			("labor_burden_factor", "35%", "35% is a percent"),
 			("insurance_override", "abc", "abc is not a number"),
 			("insurance_factor", 0.9, "outside the band"),
 		):
 			self.assertIn(words, em.factor_problem(name, raw) or "", (name, raw))
+
+	def test_factor_problem_refuses_odd_input_and_never_rounds_into_the_band(self):
+		# Re-review of A4: what the JS twin refuses, Python refuses, and a message shows the value as typed.
+		for raw in (True, False, float("nan"), float("inf"), "0x1", "1_000", "\uff11.1", "inf", "1.2.3"):
+			self.assertIn("is not a number", em.factor_problem("insurance_factor", raw) or "", repr(raw))
+		self.assertIn("1.250004 is outside the band", em.factor_problem("insurance_factor", 1.250004))
+		self.assertIn("1000000 is outside the band", em.factor_problem("insurance_factor", 1e6))
+		self.assertIn("1.2500001 is outside the band", em.factor_problem("insurance_factor", "1.2500001"))
+		for raw in ("0x1", "1_000", "\uff15"):
+			with self.assertRaises(ValueError):
+				em.parse_rate(raw)
+		self.assertEqual(
+			[em.shown(v) for v in (2.0, 2, 1.25, 7.25, 1e6)], ["2", "2", "1.25", "7.25", "1000000"]
+		)
+
+	def test_factor_readout_says_what_a_multiplier_adds(self):
+		# The band cannot catch insurance of 1.2 meant as 1.2%: the readout shows it adds 20%.
+		cases = [
+			("insurance_factor", 1.2, "= 20% added"),
+			("insurance_factor", "1.07", "= 7% added"),
+			("labor_burden_factor", 1.35, "= 35% added"),
+			("labor_burden_factor", "1.0725", "= 7.25% added"),
+			("insurance_factor", 1, "= none"),
+			("insurance_factor", 0, "= none"),
+			("insurance_override", "", ""),
+			("insurance_factor", None, ""),
+			("insurance_factor", 2, ""),
+			("insurance_override", "2%", ""),
+		]
+		for name, raw, said in cases:
+			self.assertEqual(em.factor_readout(name, raw), said, (name, raw))
 
 	def test_a_multiplier_prices_like_the_percent_it_adds(self):
 		lines = [
