@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.898.1] - 2026-12-09
+
+### Fixed
+
+- **Claude Chat: the gateway account moves off `.invalid`, which frappe 16.63 refuses, so TEST can
+  have one.** v1.898.0 created the account a verified Google Chat event runs as at
+  `claude-chat-gateway@erpnext-enhancements.invalid`. frappe v16.63.2 added
+  `User.validate_email_domain`, which throws `InvalidEmailAddressError` for an email ending in
+  `.invalid` on every user but Administrator and Guest. It runs in `validate` when the email changes
+  (so on insert) and on rename. frappe now keeps `.invalid` for those two accounts alone.
+  - **What happened.** TEST runs frappe 16.63.2. Its deploy of v1.898.0 logged "could not create the
+    account (InvalidEmailAddressError …)", and TEST has no gateway account. Production runs 16.61.0,
+    where the account was created and still exists. The check fires only when an email changes, so
+    that account would have survived the upgrade, but no site on 16.63 could ever create one.
+  - **Why no test saw it.** `validate_email_domain` returns early when `frappe.in_test`, so a bench
+    test run creates a `.invalid` user without complaint. Only a real site refuses it. The new
+    `test_the_gateway_address_is_one_frappe_accepts` in `tests/test_claude_chat.py` (already its own
+    CI step) is the only guard: the address must not end in `.invalid`, must end in `.test` and must
+    be lower case. No `.py` file but `constants.py` and the move patch may spell it out.
+  - **The new address** is `claude-chat-gateway@erpnext-enhancements.test`
+    (`claude_chat/constants.GATEWAY_USER`). `.test` is reserved by RFC 2606 and never resolves, so no
+    mail can reach it. `frappe.utils.validate_email_address` accepts it at both v16.61.0 and
+    v16.63.2, checked against each tag's `EMAIL_MATCH_PATTERN`. The auth hook still accepts exactly
+    `GATEWAY_USER`, so the old account can never be signed in again. A new test holds that, and the
+    old address joins `NEVER_LINKED`.
+  - **What happens to an existing account.** The new patch `move_claude_chat_gateway_to_test_address`
+    first runs `gateway.ensure`, which creates the `.test` account. If the `.invalid` account was
+    disabled (the hard off switch), the new one is created disabled too. A later hand run of
+    `ensure` does the same. The patch then runs the new `gateway.retire_old_address`, which deletes
+    the `.invalid` account once the new one exists. The delete runs inside a savepoint. If frappe
+    refuses it (a record links to it, say), the patch rolls back to the savepoint and disables the
+    old account instead. While the new account is missing, the old one is kept, so its off switch
+    can still be carried over later. A site that never had the old account just gets the new one.
+    Like every patch here it never raises: a patch that raises aborts `bench migrate`, which is the
+    deploy. Both steps can be run again by hand with `bench execute`, and the module README names
+    the commands.
+  - **Replaced, not renamed.** `frappe.rename_doc` would carry the `email` over: `User.after_rename`
+    sets it to the new name at both tags. The trouble is that it also rewrites `owner` and
+    `modified_by` in every table of the site.
+    - From 16.63 that rewrite runs in a background job.
+    - At 16.61.0, which production runs, it is a loop of `UPDATE`s inside the patch's own
+      transaction, over about 1,200 tables and 5 GB on production. Those columns carry no index on
+      most tables, so each `UPDATE` scans its whole table, and under InnoDB's repeatable read every
+      scanned row stays locked until the patch commits. `bench migrate` runs before the bench
+      restarts, so the old code is still serving requests while those locks are held.
+    - The gateway account owns nothing on production (no requests, links, Versions, Error Logs or
+      Activity Log rows), so the sweep would buy nothing.
+
 ## [1.898.0] - 2026-12-09
 
 ### Added

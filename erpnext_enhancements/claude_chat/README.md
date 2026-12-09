@@ -21,9 +21,13 @@ and scheduled posts in PR 3. It is off until a System Manager ticks **Enabled** 
    exact path, only for a POST with a Bearer token, and only while Chat is enabled. It verifies the
    token against Google's published keys for **this** project
    ([`google_token.py`](google_token.py)), then signs the request in as the **gateway account**
-   (`claude-chat-gateway@erpnext-enhancements.invalid`): a Website User with no roles, no password
+   (`claude-chat-gateway@erpnext-enhancements.test`): a Website User with no roles, no password
    and no API key, created by [`gateway.py`](gateway.py). **Disabling that user switches Claude
-   Chat off**, whatever the settings say: the hook refuses a disabled gateway. A refused token leaves
+   Chat off**, whatever the settings say: the hook refuses a disabled gateway. The address is on
+   `.test` (RFC 2606, never resolves) and must never be on `.invalid`: frappe 16.63 refuses that
+   domain for anyone but Administrator and Guest, and skips the check under `frappe.in_test`, so only
+   a real site would notice. v1.898.0 used `.invalid`; v1.898.1's patch moved it (see
+   [`gateway.py`](gateway.py)). A refused token leaves
    the request as it was, and Frappe answers 401 as before. Every other request passes the hook
    untouched.
 3. **[`events.py`](events.py) reads the event.** It accepts both shapes Google sends: a Workspace
@@ -117,7 +121,7 @@ module load.
 | [`formatting.py`](formatting.py) | Markdown to Chat markup, splitting, the checklist and footer |
 | [`link.py`](link.py) | The account link: tokens, the rules, the confirm endpoint |
 | [`settings.py`](settings.py) | Reading Claude Chat Settings, **Test connection**, storing a service account key |
-| [`gateway.py`](gateway.py) | Creates the gateway account; the patch runs it, and it is safe to run again by hand |
+| [`gateway.py`](gateway.py) | Creates the gateway account and retires the v1.898.0 one; the patches run it, and it is safe to run again by hand |
 | [`sweep.py`](sweep.py) | The five-minute sweep for requests a deploy cut off, and the nightly purge of old requests |
 | [`logs.py`](logs.py) | A hand-built Error Log that never raises (no request data in it) |
 | [`../www/claude-chat-link.html`](../www/claude-chat-link.html), [`../www/claude_chat_link.py`](../www/claude_chat_link.py) | The account-link page |
@@ -186,10 +190,12 @@ until **Test connection** passes every check.
 6. **Test connection.** It checks the gateway account, the library, the API key, posting to Chat,
    the tools available to you, and the event settings. Fix anything it flags, then tick
    **Enabled** and save. If it says the gateway account is missing (its patch failed once, and
-   `bench migrate` never retries a patch recorded in `tabPatch Log`), create it with:
+   `bench migrate` never retries a patch recorded in `tabPatch Log`), create it with the first line,
+   and retire the v1.898.0 account at the old `.invalid` address with the second:
 
    ```bash
    bench --site <the site> execute erpnext_enhancements.claude_chat.gateway.ensure
+   bench --site <the site> execute erpnext_enhancements.claude_chat.gateway.retire_old_address
    ```
 
 7. **Assistant Access for each person.** Claude answers only people whose ERPNext account has

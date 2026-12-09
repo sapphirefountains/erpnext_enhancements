@@ -14,9 +14,17 @@ LINK_CONFIRM_METHOD = "erpnext_enhancements.claude_chat.link.confirm"
 LINK_ROUTE = "/claude-chat-link"
 
 #: The account a verified Chat event runs as until the background job switches to the person who
-#: asked. A Website User with no roles, created by ``patches/create_claude_chat_gateway_user.py``.
+#: asked. A Website User with no roles, created by ``gateway.ensure``.
 #: It has no password and no API key, so nothing but the auth hook can sign it in.
-GATEWAY_USER = "claude-chat-gateway@erpnext-enhancements.invalid"
+#: ``.test`` is reserved by RFC 2606 and never resolves, so no mail can reach it. Never ``.invalid``:
+#: frappe 16.63 refuses that domain for every user but Administrator and Guest, and skips the check
+#: under ``frappe.in_test``, so only a real site finds out (tests/test_claude_chat.py guards it).
+GATEWAY_USER = "claude-chat-gateway@erpnext-enhancements.test"
+
+#: The address v1.898.0 created the gateway at, which frappe 16.63 refuses. Read only by
+#: ``gateway.retire_old_address`` (the move patch) and ``gateway.ensure``, which carries its off switch
+#: over. Never signed in: the auth hook accepts exactly :data:`GATEWAY_USER`.
+RETIRED_GATEWAY_USER = "claude-chat-gateway@erpnext-enhancements.invalid"
 
 #: Who signs Chat's events, by the audience the Chat API configuration names.
 #: "Project number": a JWT that chat@system.gserviceaccount.com signs itself, audience the project
@@ -150,4 +158,4 @@ READ_TOOLS = (
 )
 
 #: Accounts that may never be linked to a Chat identity.
-NEVER_LINKED = frozenset({"", "Guest", "Administrator", GATEWAY_USER})
+NEVER_LINKED = frozenset({"", "Guest", "Administrator", GATEWAY_USER, RETIRED_GATEWAY_USER})

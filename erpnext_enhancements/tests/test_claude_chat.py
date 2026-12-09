@@ -31,7 +31,8 @@ Run: python -m unittest erpnext_enhancements.tests.test_claude_chat -v
   RQ still holds is left alone; an interrupt loses to a job that moved the request on; the purge.
 * :class:`TestWiring` — hooks, the read-only tool list against the AI gate's write lists and without
   the tools that spend money, lazy imports of optional packages, DocType defaults and permissions, the
-  patch and the re-runnable gateway, the owner's email.
+  patches and the re-runnable gateway, the gateway's address (never ``.invalid``, which frappe 16.63
+  refuses outside its own tests) and its move from v1.898.0's, the owner's email.
 """
 
 import ast
@@ -655,6 +656,18 @@ class TestAuthHook(unittest.TestCase):
 			m.auth._log_refusal = original
 		self.assertEqual(len(self.verified), 1)  # the token was good; the account decided it
 		self.assertIn("missing or disabled", reasons[0])
+
+	def test_the_retired_address_is_never_signed_in(self):
+		"""The v1.898.0 account is not the gateway, even enabled and roleless: the hook wants exactly one name."""
+		frappe_stub.users = {m.constants.RETIRED_GATEWAY_USER: {"enabled": 1, "user_type": "Website User"}}
+		reasons, original = [], m.auth._log_refusal
+		m.auth._log_refusal = reasons.append
+		try:
+			self._assert_untouched()
+		finally:
+			m.auth._log_refusal = original
+		self.assertIn("missing or disabled", reasons[0])
+		self.assertIn(m.constants.RETIRED_GATEWAY_USER, m.constants.NEVER_LINKED)
 
 	def test_the_gateway_must_stay_a_roleless_website_user(self):
 		"""Fails closed if anyone ever gives the gateway account a role or makes it a System User."""
@@ -1563,9 +1576,13 @@ class TestWiring(unittest.TestCase):
 
 	def test_the_patch(self):
 		source = _read("patches/create_claude_chat_gateway_user.py")
+		move = _read("patches/move_claude_chat_gateway_to_test_address.py")
 		gateway = _read("claude_chat/gateway.py")
 		self.assertIn("from erpnext_enhancements.claude_chat.gateway import ensure", source)
-		for name, code in (("patch", source), ("gateway.py", gateway)):
+		self.assertIn("from erpnext_enhancements.claude_chat.gateway import ensure, retire_old_address", move)
+		body = move[move.index("def execute") :]
+		self.assertLess(body.index("ensure()"), body.index("retire_old_address()"))  # new account first
+		for name, code in (("patch", source), ("move patch", move), ("gateway.py", gateway)):
 			with self.subTest(name=name):
 				self.assertFalse(
 					[n for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Raise)],
@@ -1575,9 +1592,13 @@ class TestWiring(unittest.TestCase):
 		written = {n.attr for n in ast.walk(ast.parse(gateway)) if isinstance(n, ast.Attribute)}
 		self.assertFalse(written & {"user_type", "roles", "add_roles", "append"}, written)
 		self.assertIn("bench --site <site> execute erpnext_enhancements.claude_chat.gateway.ensure", source)
-		self.assertIn(
-			"erpnext_enhancements.patches.create_claude_chat_gateway_user", _read("patches.txt").splitlines()
+		patches = _read("patches.txt").splitlines()
+		self.assertLess(
+			patches.index("erpnext_enhancements.patches.create_claude_chat_gateway_user"),
+			patches.index("erpnext_enhancements.patches.move_claude_chat_gateway_to_test_address"),
 		)
+		for command in ("gateway.ensure", "gateway.retire_old_address"):
+			self.assertIn(f"bench --site <site> execute erpnext_enhancements.claude_chat.{command}", move)
 
 	def test_ensure_creates_the_gateway_once_and_never_changes_it(self):
 		frappe_stub.users = {}
@@ -1593,6 +1614,96 @@ class TestWiring(unittest.TestCase):
 		self.assertIn("left as it is", m.gateway.ensure())
 		self.assertEqual(frappe_stub.inserted, [])
 		frappe_stub.users = {}
+
+	def test_the_gateway_address_is_one_frappe_accepts(self):
+		"""frappe 16.63 refuses an email on ``.invalid`` for anyone but Administrator and Guest, and skips
+		that check under ``frappe.in_test``: a bench test run creates the account happily and a real site
+		refuses it. Nothing but this test sees the rule."""
+		address = m.constants.GATEWAY_USER
+		self.assertFalse(address.endswith(".invalid"), address)
+		self.assertTrue(address.endswith(".test"), address)  # RFC 2606: never resolves, so no mail
+		self.assertEqual(address, address.strip().lower())  # frappe names a User by its email, lowercased
+		self.assertNotEqual(address, m.constants.RETIRED_GATEWAY_USER)
+		# Code reads the constants; only the move patch's docstring spells an address out.
+		allowed = {
+			APP / "claude_chat" / "constants.py",
+			APP / "patches" / "move_claude_chat_gateway_to_test_address.py",
+		}
+		needle = address.split("@")[0] + "@"  # built, so this file does not match itself
+		spelled = [
+			str(path.relative_to(APP))
+			for path in APP.rglob("*.py")
+			if path not in allowed and needle in path.read_text(encoding="utf-8")
+		]
+		self.assertEqual(spelled, [])
+
+	def test_ensure_keeps_the_off_switch_of_the_account_it_replaces(self):
+		old = m.constants.RETIRED_GATEWAY_USER
+		try:
+			for enabled, want in ((0, 0), (1, 1), (None, 1)):
+				with self.subTest(old_enabled=enabled):
+					frappe_stub.users = {} if enabled is None else {old: {"enabled": enabled}}
+					frappe_stub.inserted.clear()
+					message = m.gateway.ensure()
+					user = frappe_stub.inserted[-1]
+					self.assertEqual((user.email, user.enabled), (m.constants.GATEWAY_USER, want))
+					self.assertEqual("disabled like" in message, want == 0)
+		finally:
+			frappe_stub.users = {}
+			frappe_stub.inserted.clear()
+
+	def test_retire_old_address(self):
+		old, new = m.constants.RETIRED_GATEWAY_USER, m.constants.GATEWAY_USER
+		db = frappe_stub.db
+		calls = []
+		db.savepoint = lambda name: calls.append(("savepoint", name))
+		db.rollback = lambda save_point=None: calls.append(("rollback", save_point))
+
+		def delete_doc(doctype, name, ignore_permissions=False):
+			calls.append(("delete", doctype, name, ignore_permissions))
+			if frappe_stub.refuse_delete:
+				raise frappe_stub.LinkExistsError("linked from Claude Chat Request CCR-1")
+			frappe_stub.users.pop(name)
+
+		frappe_stub.delete_doc = delete_doc
+		frappe_stub.LinkExistsError = type("LinkExistsError", (Exception,), {})
+		frappe_stub.refuse_delete = False
+		try:
+			# Nothing at the old address: nothing to do.
+			frappe_stub.users = {new: {"enabled": 1}}
+			self.assertIn("nothing to do", m.gateway.retire_old_address())
+			# The new account is missing: the old one stays, so ensure can still carry its off switch.
+			frappe_stub.users = {old: {"enabled": 0}}
+			self.assertIn("does not exist yet", m.gateway.retire_old_address())
+			self.assertEqual(calls, [])
+			# Both: the old one is deleted, inside a savepoint, and committed.
+			frappe_stub.users = {old: {"enabled": 1}, new: {"enabled": 1}}
+			commits = db.commits
+			self.assertEqual(m.gateway.retire_old_address(), f"deleted {old}")
+			self.assertEqual(
+				calls, [("savepoint", "claude_chat_retire_gateway"), ("delete", "User", old, True)]
+			)
+			self.assertEqual((list(frappe_stub.users), db.commits), ([new], commits + 1))
+			# frappe will not delete it: back to the savepoint, then disabled.
+			calls.clear()
+			db.sets.clear()
+			frappe_stub.users = {old: {"enabled": 1}, new: {"enabled": 1}}
+			frappe_stub.refuse_delete = True
+			message = m.gateway.retire_old_address()
+			self.assertIn(f"disabled {old}", message)
+			self.assertIn("LinkExistsError", message)
+			self.assertEqual(calls[-1], ("rollback", "claude_chat_retire_gateway"))
+			self.assertEqual(db.sets, [("User", old, "enabled", 0)])
+			# Anything else going wrong is a sentence, never an exception (the patch runs inside migrate).
+			db.savepoint = lambda name: (_ for _ in ()).throw(RuntimeError("no database"))
+			self.assertIn("could not retire", m.gateway.retire_old_address())
+		finally:
+			for name in ("savepoint", "rollback"):
+				db.__dict__.pop(name, None)
+			for name in ("delete_doc", "LinkExistsError", "refuse_delete"):
+				delattr(frappe_stub, name)
+			frappe_stub.users = {}
+			db.sets.clear()
 
 	def test_test_connection_names_the_rerun_command(self):
 		self.assertIn("erpnext_enhancements.claude_chat.gateway.ensure", _read("claude_chat/settings.py"))
