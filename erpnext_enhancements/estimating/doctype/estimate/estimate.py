@@ -124,13 +124,21 @@ class Estimate(Document):
 			)
 		if not self.prepared_by:
 			self.prepared_by = frappe.session.user
-		# The job kind follows the ticked value streams; an estimate with none ticked keeps the kind it has.
-		kind = rules.job_kind_for(rules.ticked_streams(self))
-		if kind:
-			self.job_kind = kind
+		self.set_job_kind()
 		self.clean_lines()
 		self.add_missing_phases()
 		self.price()
+
+	def set_job_kind(self):
+		"""The job kind follows the ticked value streams. It is hidden and read-only, and the quotation adds
+		sales tax for a Product job, so unticking the last stream clears it rather than leaving the old kind
+		in charge of the tax (review of A2, 2026-12-08). A new estimate with no stream ticked, from an import
+		or an older client, keeps the kind it was given."""
+		kind = rules.job_kind_for(rules.ticked_streams(self))
+		if kind:
+			self.job_kind = kind
+		elif not self.is_new() and any(self.has_value_changed(field) for field, _name in rules.STREAMS):
+			self.job_kind = ""
 
 	def refuse_superseded_edit(self):
 		if self.is_new():

@@ -56,13 +56,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Value streams replace the job kind and the template picker.** A new *Value streams* section
     has six checkboxes: Design, Build, Event, Rental, Custom Panel, Product. A job ticks every stream
     it involves. `job_kind` is now hidden and read-only, and the controller sets it from the ticked
-    streams (Design and Build give `Design-Build`; `rules.job_kind_for`), so the Opportunity
-    band, the SOV and every reader of the job kind still see one value. `job_kind` gains `Design` and
-    `Rental`. The form band maps them to the design and rental streams.
-  - **Each ticked stream adds its phases, deduplicated.** Every Estimate Template now carries a
-    `value_stream`, at most one enabled template per stream. Ticking a stream adds the phases its
-    template lists that the estimate lacks. Unticking removes only phases that no other ticked
-    stream wants and that hold no line. A phase with work in it is never dropped.
+    streams (Design and Build give `Design-Build`; `rules.job_kind_for`), so list filters, the
+    Estimate's form band and the quotation's sales-tax rule still see one value. Unticking the last
+    stream clears it, so a hidden `Product` left behind cannot keep adding sales tax; a new estimate
+    with no stream ticked (an import) keeps the kind it was given. `job_kind` gains `Design` and
+    `Rental`. The form band maps them to the Design and Events stripes.
+  - **Each ticked stream adds its phases, deduplicated.** A template can carry a `value_stream`,
+    at most one enabled template per stream (the seeded Design-Build template carries none: Design
+    plus Build cover it). Ticking a stream adds the phases its template lists that the estimate
+    lacks, and removes nothing. Unticking a stream considers only its own phases, and removes one
+    only when no ticked stream lists it, no line sits in it or in a stage under it, it has no
+    override, and its label and scope still read as a template wrote them. A phase added or edited
+    by hand is never dropped. A phase two streams share takes the text of the first ticked stream in
+    stream order (Design before Build), whatever order they were ticked in, unless someone edited
+    it, so an unticked stream's scope never reaches the quotation. Phase totals stay in number
+    order. Ticking does nothing on a superseded revision or for someone who cannot edit the
+    estimate, and if the templates failed to load it says so rather than silently adding nothing.
   - **Templates add phases only.** The Actions > Apply Template menu item and its line checklist
     dialog are gone. A template's lines are now suggestions (below), and the template's own lines
     table is labeled *Line suggestions*. `Estimate Template Line.include` is hidden, no longer used.
@@ -71,9 +80,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     from that phase's template lines (then its parent phase's) plus descriptions already used on
     estimates. They rank by prefix match, then a ticked stream, then use count. Arrow keys, Enter and
     Escape work; free text is always allowed. A pick fills the cost type, the cost code and a blank or
-    `LS` unit, and the labor rate for a labor line. It never overwrites a cost code already set.
-    The data comes from one new read endpoint, `api.estimating.stream_setup` (GET; checks Estimate
-    read permission; descriptions are merged case-insensitively, 40 per phase).
+    `LS` unit, and the labor rate for a labor line. It never overwrites a cost code already set,
+    and never touches a line with a sheet price; editing a description without picking a
+    suggestion changes nothing else. A suggestion whose cost code the catalog refuses (an old or
+    computed code) is not offered.
+    The data comes from one new read endpoint, `api.estimating.stream_setup` (GET). It needs read
+    on Estimate and on Estimate Template, with shares ignored: at v16.61 the doctype-level check
+    passes for anyone a single Estimate is shared with, and this endpoint counts every estimate's
+    lines. It counts the 5,000 most used descriptions and leaves superseded revisions out, since
+    each copies its lines into the next. Descriptions are merged case-insensitively, 40 per phase.
   - **Two new seeded templates: Design** (phases 100 to 140, the design lines from Design-Build) **and
     Rental** (no phases, six lines). The Event template's description no longer says it covers
     rentals.

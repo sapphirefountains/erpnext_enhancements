@@ -57,18 +57,23 @@ already sent. A blank override inherits; `0` is a real rate.
   Expense only when they carry a cost (`editor.cost_breakdown`).
 - **Value streams, not a job kind.** The estimate ticks every stream the job covers: Design, Build,
   Event, Rental, Custom Panel, Product. Each tick adds the phases of that stream's template, each
-  phase once (Design's 100 before Build's; `rules.stream_phases`, twinned in the editor). Unticking
-  takes away only that stream's phases that hold no line, never a phase added by hand. Templates add
-  **phases only**: the "tick what this job needs" checklist and Apply Template are gone. `job_kind` stays,
-  hidden, set from the streams on every save (`rules.job_kind_for`) for list filters, the band's stripe
-  and the quotation's tax rule: Product only when nothing that improves real property is ticked with it.
+  phase once (Design's 100 before Build's; `rules.stream_phases`, twinned in the editor). A tick
+  removes nothing. Unticking takes away only that stream's own phases that no ticked stream lists, hold
+  no line (in them or a stage under them), carry no override and still read as the template wrote them,
+  so a phase added or edited by hand stays whatever its number (`editor.stream_phase_changes`). A shared
+  phase that nobody edited takes the first ticked stream's text, in stream order, never tick order.
+  Templates add **phases only**: the "tick what this job needs" checklist and Apply Template are gone.
+  `job_kind` stays, hidden, set from the streams on every save (`rules.job_kind_for`) for list filters,
+  the band's stripe and the quotation's tax rule: Product only when nothing that improves real property
+  is ticked with it. Unticking the last stream clears it.
 - **Every phase has + ADD LINE under it**, and a phase with no line yet is drawn open, so it shows.
 - **The description suggests names, per phase.** Focused and empty, it lists the phase's top
   suggestions; typing searches them; free text is always allowed. They come from the templates' lines
   and the descriptions already used on estimates in that phase, one per name whatever its case, most
   used first, the ticked streams' first (`rules.line_suggestions`, `api/estimating.stream_setup`,
   `editor.suggestions_for`). Picking one, or typing one out, fills its cost type, code and unit, but
-  only on a line with no cost code yet. The point is one name for one thing across estimators: the owner
+  only on a line with no cost code yet, and the labor rate only on a labor line with no sheet price
+  (`editor.labor_rate_fill`). A suggestion whose code the catalog refuses is not offered. The point is one name for one thing across estimators: the owner
   works from descriptions, not cost codes.
 - **An estimate opens on its latest revision.** Opening a superseded revision goes to the newest one in
   its chain (`editor.follow_latest`; the route is replaced, so Back leaves the estimate instead of
@@ -117,7 +122,7 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `data/estimate_templates.json` | The seeded templates: Design, Build, Custom Panel, Event and Rental, one per value stream, and Design-Build (no stream; kept for estimates made from it). No prices | `patches/seed_estimate_templates.py`, `patches/estimate_value_streams.py` |
 | `seed.py` | What the seed patches create (EST-SCOPE, its name, its zero price) and `run`, the never-raise wrapper they share | `patches/seed_estimate_*`, `api/estimating.py` |
 | `links.py` | `on_trash` for both sides of the Estimate ↔ Quotation link, so either can be deleted first | Quotation `doc_events`; `Estimate.on_trash` |
-| `../api/estimating.py` | `issue_quotation` (POST), `preview_quotation` (POST), `revisions` (GET), `new_revision` (POST), `cost_codes` (GET), `stream_setup` (GET) | the form and the editor |
+| `../api/estimating.py` | `issue_quotation` (POST), `preview_quotation` (POST), `revisions` (GET), `new_revision` (POST), `cost_codes` (GET), `stream_setup` (GET: the value streams' templates and the per-phase description suggestions) | the form and the editor |
 | `../public/js/estimating/scope_item_title.js` | Global (`erpnext_enhancements.bundle.js`): ERPNext's Item link formatter shows a quotation line's `EST-SCOPE` as its phase, `item_name`, not `EST-SCOPE: <phase>` | every Quotation grid and list |
 | `../public/js/estimating/editor.js` | The lines editor (the v2 "Estimate2" board): phases that start folded (a short estimate opens whole, a long one only its first phase with a line still needing a cost), one tag line per row (cost type and code; their editors are under MORE), line rows that become cards under 720px, back-fill from price, totals and the "ready to accept" checks, sticky Save / Issue Quotation | `estimate_editor.bundle.js` + `.css`, loaded by `estimate.js` |
 | `../public/js/estimating/opportunity_estimate.js` | Create > Estimate and View > Estimates on an Opportunity, for the roles that may | `doctype_js` Opportunity |
