@@ -24,9 +24,33 @@ export const BURDENED_COST_TYPES = ["Labor"];
 // The labor burden and insurance are multipliers (1.40 = 40% added; the 2026-12-09 meeting); the rest are percents.
 export const BURDEN_FIELD = "labor_burden_factor";
 export const FACTOR_OVERHEADS = { insurance: "insurance_factor" };
-export const FACTOR_MIN = 1;
-export const FACTOR_MAX = 3;
 export const FACTOR_FIELDS = [BURDEN_FIELD, ...Object.values(FACTOR_OVERHEADS)];
+// The twin of FACTOR_BANDS: insurance 1.00 to 1.25 (a typed 2 is a percent by mistake), the burden 1 to 3.
+export const FACTOR_BANDS = {
+	labor_burden: [1, 3, "1.40 for 40%"],
+	insurance: [1, 1.25, "1.02 for 2%"],
+};
+
+export function factor_band(name) {
+	return FACTOR_BANDS[String(name).replace("_override", "").replace("_factor", "")];
+}
+
+/** The twin of factor_problem: why raw is not a usable multiplier for name, or null. Blank, 0, 1 mean none. */
+export function factor_problem(name, raw) {
+	const [low, high, example] = factor_band(name);
+	const what = String(name).startsWith("labor_burden") ? "The labor burden" : "Insurance";
+	const hint = `${what} is a multiplier: type ${example} (from ${low.toFixed(2)} to ${high.toFixed(2)}; 1 or blank means none).`;
+	if (raw === null || raw === undefined) return null;
+	if (typeof raw === "string" && raw.includes("%")) return `${raw.trim()} is a percent. ${hint}`;
+	let value;
+	try {
+		value = parse_rate(raw);
+	} catch (e) {
+		return `${raw} is not a number. ${hint}`;
+	}
+	if (!value || (value >= low && value <= high)) return null;
+	return `${Number(value.toPrecision(12))} is outside the band. ${hint}`;
+}
 
 /** Whether an estimate-level rate adds anything: a multiplier above 1, any other rate not 0. */
 export function rate_is_set(field, value) {

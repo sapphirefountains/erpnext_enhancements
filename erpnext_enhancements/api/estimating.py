@@ -49,7 +49,17 @@ def _party(estimate):
 		)
 		if opp and opp.opportunity_from and opp.party_name:
 			return opp.opportunity_from, opp.party_name
-	frappe.throw(_("Pick an account or an opportunity first: the quotation needs someone to go to."))
+	if estimate.project:
+		# A change-order estimate names only its project since 2026-12-09: the project's account gets it.
+		customer = frappe.db.get_value("Project", estimate.project, "customer")
+		if customer:
+			return "Customer", customer
+	frappe.throw(
+		_(
+			"Pick an account first: the quotation needs someone to go to. A new job's estimate can take it from "
+			"its opportunity, a change order from its project's account."
+		)
+	)
 
 
 def _line_dicts(estimate):
@@ -480,7 +490,8 @@ def make_schedule_of_values(estimate, rule="phase_cost_type"):
 		{
 			"title": doc.title,
 			"project": project,
-			"customer": doc.customer,
+			# Blank when the deal came from a Lead and no account was picked: the project's account, then.
+			"customer": doc.customer or frappe.db.get_value("Project", project, "customer"),
 			"basis": "Estimate",
 			"estimate": doc.name,
 			"estimate_revision": doc.revision,

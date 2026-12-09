@@ -779,6 +779,16 @@ async function applyChange(frm, el) {
 	if (["qty", "unit_cost", "sheet_price"].includes(field)) value = Math.max(0, Number(value) || 0);
 	if (field === "phase_number") value = em.phase_number(value);
 	if (field === "cost_code") value = String(value || "").replace(/\s+/g, " ").trim().toUpperCase();
+	if (em.FACTOR_OVERHEADS[field.replace("_override", "")]) {
+		// A multiplier: "3%" or a 2 meaning 2% is put back with the reason, never priced as x3 or x2. 0 means none.
+		const problem = em.factor_problem(field, value);
+		if (problem) {
+			frappe.show_alert({ message: problem, indicator: "orange" });
+			el.value = line[field] || "";
+			return;
+		}
+		if (String(value).trim() !== "" && !Number(em.parse_rate(value))) value = "1";
+	}
 	await frappe.model.set_value(line.doctype, line.name, field, value);
 
 	let structural = ["phase_number", "by_others", "cost_type", "basis"].includes(field);

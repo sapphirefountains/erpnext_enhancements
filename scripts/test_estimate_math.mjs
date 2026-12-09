@@ -50,6 +50,27 @@ test("factor_pct matches the shared cases, and a multiplier prices like the perc
 	for (const v of [null, 0, 1]) assert.equal(em.price_estimate({ labor_burden_factor: v, insurance_factor: v }, [{ phase_number: 100 }], lines).lines[0].amount, 850);
 });
 
+test("factor_problem refuses a percent and holds each band, word for word with Python", () => {
+	for (const [name, raw] of [
+		["labor_burden_factor", 1.4], ["labor_burden_factor", 3], ["labor_burden_factor", "2"],
+		["insurance_factor", 1.07], ["insurance_factor", 1.25], ["insurance_override", " 1.05 "],
+		["insurance_factor", 0], ["insurance_factor", null], ["insurance_override", ""], ["insurance_factor", 1],
+	]) assert.equal(em.factor_problem(name, raw), null, `${name} ${raw}`);
+	for (const [name, raw, words] of [
+		["insurance_override", "3%", "3% is a percent. Insurance is a multiplier: type 1.02 for 2%"],
+		["insurance_factor", 2, "2 is outside the band. Insurance is a multiplier: type 1.02 for 2% (from 1.00 to 1.25"],
+		["insurance_factor", 1.3, "outside the band"],
+		["labor_burden_factor", 40, "40 is outside the band. The labor burden is a multiplier: type 1.40 for 40% (from 1.00 to 3.00"],
+		["labor_burden_factor", "35%", "35% is a percent"],
+		["insurance_override", "abc", "abc is not a number"],
+		["insurance_factor", 0.9, "outside the band"],
+	]) assert.ok((em.factor_problem(name, raw) || "").includes(words), `${name} ${raw}: ${em.factor_problem(name, raw)}`);
+	const ed = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
+	const form = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
+	assert.match(ed, /em\.factor_problem\(field, value\)/, "the editor checks an insurance override as it is typed");
+	assert.match(form, /factor_problem\(/, "the form checks the two multipliers as they are typed");
+});
+
 test("parse_rate and phase_chain match the shared cases", () => {
 	for (const [raw, expected] of CASES.parse_rate) assert.equal(em.parse_rate(raw), expected, String(raw));
 	assert.throws(() => em.parse_rate("five"));
@@ -709,6 +730,11 @@ test("the Estimate form: an opportunity or a project, Rental hidden, the rate ca
 		assert.equal(f[name].fieldtype, "Float");
 		assert.equal(f[name].permlevel, 1, `${name} is cost information, like the other rates`);
 		assert.ok(!f[name].hidden);
+		assert.equal(f[name].precision, "4", `${name} keeps 1.0725 (review of A4)`);
+	}
+	const card = JSON.parse(fs.readFileSync(path.join(APP, "estimating/doctype/estimate_rate_card/estimate_rate_card.json"), "utf8"));
+	for (const x of card.fields.filter((c) => ["labor_burden_factor", "insurance_factor"].includes(c.fieldname))) {
+		assert.equal(x.precision, "4", `rate card ${x.fieldname}`);
 	}
 	const order = meta.field_order;
 	const rates = order.slice(order.indexOf("section_rates"), order.indexOf("section_lines"));

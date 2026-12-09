@@ -157,12 +157,9 @@ class Estimate(Document):
 
 	def check_factors(self):
 		for field in em.FACTOR_FIELDS:
-			if not em.factor_ok(self.get(field)):
-				frappe.throw(
-					_(
-						"{0}: {1} is not a usable multiplier. Type 1.40 for 40% added; 1 or blank means none."
-					).format(_(self.meta.get_label(field)), self.get(field))
-				)
+			problem = em.factor_problem(field, self.get(field))
+			if problem:
+				frappe.throw(f"{escape_html(_(self.meta.get_label(field)))}: {escape_html(problem)}")
 
 	def set_job_kind(self):
 		"""The job kind follows the ticked value streams. It is hidden and read-only, and the quotation adds
@@ -234,6 +231,16 @@ class Estimate(Document):
 
 	@staticmethod
 	def clean_override(raw, where, field):
+		if field.replace("_override", "") in em.FACTOR_OVERHEADS:
+			# A multiplier: "3%" or a 2 meaning 2% is refused, not stored as x3 or x2 (review of A4). 0 means
+			# none, as at the estimate level, so it is stored as an explicit 1; blank still inherits.
+			problem = em.factor_problem(field, raw)
+			if problem:
+				frappe.throw(f"{where}: {escape_html(problem)}")
+			value = em.parse_rate(raw)
+			if value is None:
+				return ""
+			return f"{value or 1:g}"
 		try:
 			value = em.parse_rate(raw)
 		except (TypeError, ValueError):
@@ -245,14 +252,6 @@ class Estimate(Document):
 			)
 		if value is None:
 			return ""
-		if field.replace("_override", "") in em.FACTOR_OVERHEADS:
-			if not em.FACTOR_MIN <= value <= em.FACTOR_MAX:
-				frappe.throw(
-					_(
-						"{0}: insurance is a multiplier, like 1.07 for 7%; {1} is not one (1 means none)."
-					).format(where, value)
-				)
-			return f"{value:g}"
 		if value < 0 or value > 1000:
 			frappe.throw(_("{0}: {1}% is not a usable rate.").format(where, value))
 		return f"{value:g}"

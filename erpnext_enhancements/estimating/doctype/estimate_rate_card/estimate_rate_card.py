@@ -35,12 +35,9 @@ class EstimateRateCard(Document):
 			if value < 0 or value > 1000:
 				frappe.throw(_("{0}: {1}% is not a usable rate.").format(self.meta.get_label(field), value))
 		for field in em.FACTOR_FIELDS:
-			if not em.factor_ok(self.get(field)):
-				frappe.throw(
-					_(
-						"{0}: {1} is not a usable multiplier. Type 1.40 for 40% added; 1 or blank means none."
-					).format(self.meta.get_label(field), self.get(field))
-				)
+			problem = em.factor_problem(field, self.get(field))
+			if problem:
+				frappe.throw(f"{self.meta.get_label(field)}: {problem}")
 		if (self.labor_rate or 0) < 0:
 			frappe.throw(_("The labor cost per hour cannot be negative."))
 		if self.is_default and self.disabled:

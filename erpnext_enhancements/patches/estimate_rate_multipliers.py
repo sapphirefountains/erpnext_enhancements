@@ -9,10 +9,11 @@ The conversion is ``multiplier = 1 + percent / 100``, the one that keeps every p
 exception on rate cards (below). **The rule is pending the operations manager's confirmation** (asked
 2026-12-09, with the data this docstring describes); change :func:`card_factor` if he decides otherwise.
 
-1. **Rate cards.** A percent field holding a value from 1 to 3 is taken as a multiplier somebody already
-   typed there and copied as it is: the test site's Standard card held burden 1.4 and insurance 1.07,
-   the draft values of the 2026-12-09 meeting typed into the percent fields. Any other non-zero value is
-   a percent and converts. A 0 is left as 0 on the new field (none), so the draft-rates seed can fill it.
+1. **Rate cards.** A percent field holding a value inside the multiplier's band, above 1 (burden up to 3,
+   insurance up to 1.25: ``estimate_math.FACTOR_BANDS``), is taken as a multiplier somebody already typed
+   there and copied as it is: the test site's Standard card held burden 1.4 and insurance 1.07, the draft
+   values of the 2026-12-09 meeting typed into the percent fields. Any other non-zero value is a percent
+   and converts, so an insurance of 2 becomes 1.02, never 2.0 (100%), and a 1 is 1%. A 0 is left as 0 on the new field (none), so the draft-rates seed can fill it.
    A card whose multiplier is already set is left alone.
 2. **Estimates**: every non-zero percent converts by ``1 + percent / 100``, and the estimate is priced
    again. The figures are written only when every line's amount, every phase's amount and the total equal
@@ -20,7 +21,10 @@ exception on rate cards (below). **The rule is pending the operations manager's 
    moved. Anything else is left exactly as it is and named in the Error Log. An estimate whose multipliers
    are already set is skipped.
 3. **Insurance overrides** on an estimate's lines and phases convert the same way ("3" -> "1.03"), inside
-   step 2, so they are priced with the rest.
+   step 2, so they are priced with the rest. Only once: not when the estimate's insurance multiplier is
+   already set or this patch has already left its comment on it, so a second run cannot turn "1.03" into
+   "1.0103". An estimate that is left alone has its overrides named in the Error Log, since its next save
+   would read a "2" as x2 or refuse a "0" or a "3".
 
 Before writing it, on 2026-12-09 (read-only SELECTs): production had no Estimate and one rate card,
 Standard, every rate 0, so this changes nothing there. The test site had the Standard card at burden 1.4
@@ -50,12 +54,14 @@ WORDS = {"labor_burden_pct": "labor burden", "insurance_pct": "insurance"}
 LEAVE_ALONE = ()
 
 
-def card_factor(pct):
-	"""A rate card's stored percent as a multiplier: 0 stays 0 (none), 1 to 3 is one already, else 1 + pct/100."""
+def card_factor(pct, field="labor_burden_factor"):
+	"""A rate card's stored percent as the multiplier ``field``: 0 stays 0 (none); a value above 1 and
+	inside the field's band is one already (burden 1.4, insurance 1.07); anything else is 1 + pct/100."""
 	pct = float(pct or 0)
 	if not pct:
 		return 0.0
-	if em.FACTOR_MIN <= pct <= em.FACTOR_MAX:
+	low, high, _example = em.factor_band(field)
+	if low < pct <= high:
 		return pct
 	return em.pct_factor(pct)
 
@@ -82,7 +88,7 @@ def _convert_cards():
 		for old, new in PAIRS:
 			if row.get(new) or not row.get(old):
 				continue
-			values[new] = card_factor(row.get(old))
+			values[new] = card_factor(row.get(old), new)
 		if values:
 			frappe.db.set_value("Estimate Rate Card", row.name, values, update_modified=False)
 			out.append(f"{row.name} {values}")
@@ -96,19 +102,59 @@ def _amounts(doc):
 	return lines, phases, round(float(doc.total_amount or 0), 2)
 
 
+def _override_rows(doc):
+	"""Each line and phase with an insurance override, as (``Line 2`` or ``Phase 300``, row, stored value)."""
+	labelled = [(f"Line {row.idx}", row) for row in doc.lines]
+	labelled += [(f"Phase {row.get('phase_number')}", row) for row in doc.phases]
+	return [
+		(label, row, str(row.get("insurance_override")).strip())
+		for label, row in labelled
+		if str(row.get("insurance_override") or "").strip()
+	]
+
+
+def _overrides(doc):
+	"""Each insurance override on the estimate as stored, in words: ``Line 2 "3"``."""
+	return [f'{label} "{raw}"' for label, _row, raw in _override_rows(doc)]
+
+
+def _by_hand(doc):
+	listed = _overrides(doc)
+	return (
+		f" Its insurance overrides, still percents, need retyping as multipliers (2 -> 1.02): {', '.join(listed)}."
+		if listed
+		else ""
+	)
+
+
+def _already_ran(name):
+	return bool(
+		frappe.db.exists(
+			"Comment",
+			{
+				"reference_doctype": "Estimate",
+				"reference_name": name,
+				"content": ("like", f"%{PATCH} patch%"),
+			},
+		)
+	)
+
+
 def _convert_estimate(name):
 	"""Fill one estimate's multipliers and re-store its figures. Returns what happened, in words."""
 	doc = frappe.get_doc("Estimate", name)
+	# Overrides convert in the same pass as the insurance multiplier, and only once (review of A4).
+	overrides_done = bool(doc.get("insurance_factor")) or _already_ran(name)
+	listed = "" if overrides_done else _by_hand(doc)  # as stored, before they are converted below
 	moved = []
 	for old, new in PAIRS:
 		if not doc.get(new) and doc.get(old):
 			doc.set(new, estimate_factor(doc.get(old)))
 			moved.append(f"{WORDS[old]} {doc.get(old):g}% -> {doc.get(new):g}")
-	for row in list(doc.lines) + list(doc.phases):
-		raw = str(row.get("insurance_override") or "").strip()
-		if raw:
+	if not overrides_done:
+		for label, row, raw in _override_rows(doc):
 			row.insurance_override = override_factor(raw)
-			moved.append(f"{row.doctype} {row.idx} insurance override {raw} -> {row.insurance_override}")
+			moved.append(f"{label} insurance override {raw} -> {row.insurance_override}")
 	if not moved:
 		return "nothing to convert"
 	before = _amounts(doc)
@@ -120,6 +166,7 @@ def _convert_estimate(name):
 				f"{PATCH}: converting {name} ({'; '.join(moved)}) would change a line, a phase or the total "
 				f"(total {before[2]} -> {doc.total_amount}), so nothing on it was changed. Set Labor Burden "
 				"Multiplier and Insurance Multiplier by hand on the estimate (or a new revision), then save it."
+				f"{listed}"
 			),
 		)
 		return f"left alone: an amount would move (total {before[2]} -> {doc.total_amount})"
@@ -153,6 +200,13 @@ def _convert_estimates():
 	out = []
 	for name in _estimate_names():
 		if name in LEAVE_ALONE:
+			listed = _by_hand(frappe.get_doc("Estimate", name))
+			if listed:
+				frappe.log_error(
+					title=f"Estimating: rate multipliers not set on {name}",
+					message=f"{PATCH}: {name} is in LEAVE_ALONE, so nothing on it was changed.{listed}",
+				)
+				frappe.db.commit()
 			out.append(f"{name}: left alone (LEAVE_ALONE)")
 			continue
 		try:

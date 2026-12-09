@@ -210,6 +210,17 @@ const refresh_numbers = (frm) => !frm.__estimate_editing && with_editor(frm, (ed
 const redraw = (frm) => !frm.__estimate_editing && with_editor(frm, (ed) => ed.redraw(frm));
 const rate_handlers = {};
 RATE_FIELDS.forEach((f) => (rate_handlers[f] = refresh_numbers));
+// The two multipliers say at once when a value is outside their band (insurance 1.00 to 1.25, the burden 1 to 3):
+// a 2 typed for 2% insurance would price as 100%. The server refuses it on save with the same words.
+["labor_burden_factor", "insurance_factor"].forEach((f) => {
+	rate_handlers[f] = (frm) => {
+		refresh_numbers(frm);
+		with_editor(frm, (ed) => {
+			const problem = ed.math.factor_problem(f, frm.doc[f]);
+			if (problem) frappe.show_alert({ message: problem, indicator: "orange" });
+		});
+	};
+});
 frappe.ui.form.on("Estimate", rate_handlers);
 
 // A value stream ticked or unticked adds its phases, or takes away its phases that hold no line (the owner's

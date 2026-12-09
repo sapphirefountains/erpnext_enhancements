@@ -32,10 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     no estimates, and the test site's one demo has it unticked (read-only SELECTs, 2026-12-09). The
     Rental template stays.
   - **The labor burden and insurance are multipliers.** You type 1.40 instead of 40%, and 1.07 instead
-    of 7%. The new fields are `labor_burden_factor` and `insurance_factor` (Float, 3 places) on the
+    of 7%. The new fields are `labor_burden_factor` and `insurance_factor` (Float, 4 places) on the
     Estimate and the Estimate Rate Card. A line's and a phase's `insurance_override` now holds a
-    multiplier too. A blank, 0 or 1 means none, and anything outside 1 to 3 is refused as a percent
-    typed by mistake. The old `labor_burden_pct` and `insurance_pct` stay as hidden columns. Both
+    multiplier too. A blank, 0 or 1 means none. Each multiplier has a band (`FACTOR_BANDS`): the labor
+    burden 1 to 3, insurance 1 to 1.25. A value outside it, or anything with a `%`, is refused with the
+    multiplier to type instead ("type 1.02 for 2%"). The old `labor_burden_pct` and `insurance_pct` stay as hidden columns. Both
     engines turn a multiplier into the percent it adds (`factor_pct`), so the price arithmetic, and
     every stored line figure (`burden_pct` and `insurance_pct` on a line are still the effective
     percents), are unchanged. Both engines and `estimate_math_cases.json` changed together, with new
@@ -48,7 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `1 + pct/100`, the only rule that leaves every price unchanged. It re-stores the estimate only when
     every line, every phase and the total match to the cent, keeps `modified` (`db_update`), and leaves
     an Info comment. On the test site, EST-26-0001 goes to 1.35 and 1.02 and its total stays 72,739.48.
-    On a rate card, a value from 1 to 3 is taken as a multiplier already, and any other value converts.
+    On a rate card, a value above 1 and inside the field's band is taken as a multiplier already, and
+    any other value converts, so a card's insurance of 2 becomes 1.02, never ×2.
     Production has no estimates and an all-zero card, so the patch changes nothing there.
     The whole rule is three small functions (`estimate_factor`, `card_factor`, `override_factor`), each
     tested on its own. EST-26-0001 is a protected demo record, so changing it also waits on his OK.
@@ -80,6 +82,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `labor_burden_factor` beside `labor_burden_pct` when it moves an estimate's labor markup. A fresh
     site would otherwise price that estimate without its burden and refuse the move. Both sites ran the
     patch before this change.
+  - **Fixes from the independent review of the draft.**
+    - *A percent typed into a multiplier was accepted.* "3%" parsed as 3 and a 2 passed the old 1-to-3
+      check, so an insurance of 2 priced as 100%. `estimate_math.factor_problem` (twinned in the JS
+      engine) now refuses any value with a `%` and holds each field to its band. The server refuses on
+      save; the form and the editor say so as it is typed, in the same words.
+    - *A rate card's insurance of 2 was kept as ×2.* `card_factor` now uses the field's band, so only a
+      value from just above 1 to 1.25 counts as a multiplier on insurance. The card must be rechecked
+      just before merge.
+    - *Unconverted insurance overrides on a skipped estimate.* A "2" or "3" left as a percent would have
+      priced higher on its next save, and a "0" made it unsaveable. A "0" is now stored as "1" (none),
+      and when the patch leaves an estimate alone, or it is in `LEAVE_ALONE`, the Error Log names each
+      override to retype (`Line 2 "3"`, `Phase 500 "0"`).
+    - *A second run converted the overrides again* ("1.03" to "1.0103"). They now convert only when the
+      estimate's insurance multiplier is still unset and the patch has not left its comment on it.
+    - *Precision.* The multiplier fields keep 4 places, so a converted 7.25% stays 1.0725.
+    - *A schedule of values from an estimate with no account* (a deal from a Lead) now bills the
+      project's account, and a change-order estimate with no account quotes its project's account. The
+      "pick an account" message no longer tells a change order to pick an opportunity.
   - Not built, per the meeting: removing the expense markup (tentative), value streams as a multi-select,
     and a change-order link inside a project. Still open, with no code: dashes in cost codes for the
     accounting software, the final value-stream list, how tax rates apply to estimates, and how cost

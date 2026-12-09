@@ -343,7 +343,7 @@
    "fieldtype": "Float",
    "label": "Labor Burden Multiplier",
    "permlevel": 1,
-   "precision": "3"
+   "precision": "4"
   },
   {
    "description": "On material and equipment cost.",
@@ -414,7 +414,7 @@
    "fieldtype": "Float",
    "label": "Insurance Multiplier",
    "permlevel": 1,
-   "precision": "3"
+   "precision": "4"
   },
   {
    "fieldname": "fee_pct",
@@ -515,7 +515,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-09 12:00:00.000000",
+ "modified": "2026-12-09 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate",

@@ -92,17 +92,44 @@ BURDEN_FIELD = "labor_burden_factor"
 #: The overheads entered as multipliers, with their estimate-level field. The rest are percents.
 FACTOR_OVERHEADS = {"insurance": "insurance_factor"}
 
-#: The multipliers a person may type: 1 is "none", and anything past 3 is a percent typed by mistake.
-FACTOR_MIN, FACTOR_MAX = 1.0, 3.0
-
 #: Every estimate-level field that holds a multiplier.
 FACTOR_FIELDS = (BURDEN_FIELD, *FACTOR_OVERHEADS.values())
 
+#: The band each multiplier must sit in, keyed by its field or its overhead (an override's name without
+#: ``_override``), with an example for the message. 1 is "none". Insurance is a few percent, so a 2 or 3
+#: typed there is a percent typed by mistake, not 100% or 200% (review of A4, 2026-12-09): its band is
+#: 1.00 to 1.25. The labor burden really can be 1.46, so it keeps 1 to 3.
+FACTOR_BANDS = {
+	"labor_burden": (1.0, 3.0, "1.40 for 40%"),
+	"insurance": (1.0, 1.25, "1.02 for 2%"),
+}
 
-def factor_ok(value):
-	"""A stored multiplier is usable when it is 0 (blank: none) or from 1 to 3."""
-	value = float(value or 0)
-	return not value or FACTOR_MIN <= value <= FACTOR_MAX
+
+def factor_band(name):
+	"""``(low, high, example)`` for a multiplier field (``labor_burden_factor``), override or overhead name."""
+	key = name.replace("_override", "").replace("_factor", "")
+	return FACTOR_BANDS[key]
+
+
+def factor_problem(name, raw):
+	"""Why ``raw`` is not a usable multiplier for ``name``, or None when it is.
+
+	Blank, 0 and 1 all mean none. A ``%`` anywhere is refused: a multiplier is never a percent, and
+	"3%" would otherwise parse as 3. So is anything outside the field's band (:data:`FACTOR_BANDS`)."""
+	low, high, example = factor_band(name)
+	what = "The labor burden" if name.startswith("labor_burden") else "Insurance"
+	hint = f"{what} is a multiplier: type {example} (from {low:.2f} to {high:.2f}; 1 or blank means none)."
+	if raw is None:
+		return None
+	if isinstance(raw, str) and "%" in raw:
+		return f"{raw.strip()} is a percent. {hint}"
+	try:
+		value = parse_rate(raw)
+	except (TypeError, ValueError):
+		return f"{raw} is not a number. {hint}"
+	if not value or low <= value <= high:
+		return None
+	return f"{value:g} is outside the band. {hint}"
 
 
 def rate_is_set(field, value):

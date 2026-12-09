@@ -41,6 +41,25 @@ class TestRates(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			em.factor_pct("x1.4")
 
+	def test_factor_problem_refuses_a_percent_and_holds_each_band(self):
+		# Review of A4: labor burden 1 to 3, insurance 1 to 1.25; a "%" is refused with the multiplier to type.
+		for name, raw in (
+			("labor_burden_factor", 1.4), ("labor_burden_factor", 3), ("labor_burden_factor", "2"),
+			("insurance_factor", 1.07), ("insurance_factor", 1.25), ("insurance_override", " 1.05 "),
+			("insurance_factor", 0), ("insurance_factor", None), ("insurance_override", ""), ("insurance_factor", 1),
+		):
+			self.assertIsNone(em.factor_problem(name, raw), (name, raw))
+		for name, raw, words in (
+			("insurance_override", "3%", "3% is a percent. Insurance is a multiplier: type 1.02 for 2%"),
+			("insurance_factor", 2, "2 is outside the band. Insurance is a multiplier: type 1.02 for 2% (from 1.00 to 1.25"),
+			("insurance_factor", 1.3, "outside the band"),
+			("labor_burden_factor", 40, "40 is outside the band. The labor burden is a multiplier: type 1.40 for 40% (from 1.00 to 3.00"),
+			("labor_burden_factor", "35%", "35% is a percent"),
+			("insurance_override", "abc", "abc is not a number"),
+			("insurance_factor", 0.9, "outside the band"),
+		):
+			self.assertIn(words, em.factor_problem(name, raw) or "", (name, raw))
+
 	def test_a_multiplier_prices_like_the_percent_it_adds(self):
 		lines = [
 			{"phase_number": 100, "cost_type": "Labor", "qty": 10, "unit_cost": 85, "cost_code": "13-100-L"}
