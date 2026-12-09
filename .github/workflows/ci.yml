@@ -4788,7 +4788,7 @@ jobs:
       # link opens for a signed-in portal account.
       - name: Customer portal step 1 (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_customer_account_portal -v
-      # Claude in Google Chat, first version (claude_chat, v1.895.0). EXECUTED against stubs of frappe,
+      # Claude in Google Chat, first version (claude_chat, v1.896.0). EXECUTED against stubs of frappe,
       # anthropic, requests, werkzeug and Frappe Assistant Core (own step: it installs and removes them).
       # The auth hook signs in its no-roles gateway account only for a still-Guest POST to the exact
       # event path with no cmd, module on, and a token bound to this site's own Google Cloud project

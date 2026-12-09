@@ -392,7 +392,7 @@ class TestTheKnowledgeMirrorIsPullOnly(unittest.TestCase):
     """
 
     GUARD = "erpnext_enhancements.knowledge_base.mirror_guard.confine_mirror_account"
-    #: Claude Chat's hook (v1.895.0), the only other auth_hooks entry: it signs a verified Google Chat
+    #: Claude Chat's hook (v1.896.0), the only other auth_hooks entry: it signs a verified Google Chat
     #: event in as a no-roles gateway account and never confines or touches the mirror's account.
     CHAT_HOOK = "erpnext_enhancements.claude_chat.auth.accept_google_chat_event"
 

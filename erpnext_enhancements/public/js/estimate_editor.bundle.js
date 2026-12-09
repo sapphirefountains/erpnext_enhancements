@@ -25,7 +25,10 @@ import * as math from "./estimating/estimate_math.js";
 // would price labor with the retired labor markup.
 // 3 (v1.892.0): the form calls apply_streams.
 // 4 (v1.893.0): the form calls follow_latest and the preview.
-const VERSION = 4;
+// 5 (v1.895.0): the labor burden and insurance are multipliers (labor_burden_factor, insurance_factor); an old
+// bundle would price from the retired percent fields and copy them from the rate card. The Estimate and Estimate
+// Rate Card forms also call watch_factor_fields and check_factor_field (the readout under both multipliers).
+const VERSION = 5;
 
 if (!window.sf_estimate_editor || !(window.sf_estimate_editor.version >= VERSION)) {
 	window.sf_estimate_editor = Object.assign({ version: VERSION, math }, editor);

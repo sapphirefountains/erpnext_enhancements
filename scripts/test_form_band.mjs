@@ -643,7 +643,7 @@ function run_form_script(rel, doctype, editor = null) {
 	new Function(read(rel))();
 	return handlers;
 }
-const fake_editor = { version: 99, mount: () => {}, copy_rates: () => {}, refresh: () => {}, redraw: () => {}, numbers: () => {}, follow_latest: () => {} };
+const fake_editor = { version: 99, mount: () => {}, copy_rates: () => {}, refresh: () => {}, redraw: () => {}, numbers: () => {}, follow_latest: () => {}, watch_factor_fields: () => {}, check_factor_field: () => {} };
 
 await check("the watched doc catches a form script writing to the record, even in sloppy mode", () => {
 	writes.length = 0;
