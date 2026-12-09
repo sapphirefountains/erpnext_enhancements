@@ -24,12 +24,17 @@ Before writing it, on 2026-12-08: production had 0 Estimates and one rate card, 
 patch changes nothing there. The test site had one rate card, every rate 0, and one demo estimate at a
 35% labor markup with no labor override; its total stays the same and its cost and margin move.
 
+Since v1.895.0 the engine prices the burden from ``labor_burden_factor`` (a multiplier), so a moved
+estimate gets that field as well (35% -> 1.35); ``estimate_rate_multipliers`` then finds it set and
+skips it. On production and the test site this patch had already run by then.
+
 Post model sync: the new columns must exist. Each step through ``estimating.seed.run``, so it never
 raises; safe twice (a moved value leaves ``markup_labor`` at 0, which the next run skips).
 """
 
 import frappe
 
+from erpnext_enhancements.estimating import estimate_math as em
 from erpnext_enhancements.estimating import seed
 
 PATCH = "estimate_labor_burden"
@@ -93,6 +98,7 @@ def _move_estimate(name):
 	old_total, old_cost, old_margin = doc.total_amount, doc.total_cost, doc.margin_amount
 	moved = doc.markup_labor
 	doc.labor_burden_pct = moved
+	doc.labor_burden_factor = em.pct_factor(moved)  # what the engine reads since v1.895.0
 	doc.markup_labor = 0
 	doc.price()
 	if _amounts(doc) != before:

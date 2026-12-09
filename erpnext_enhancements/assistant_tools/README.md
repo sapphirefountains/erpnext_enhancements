@@ -43,7 +43,7 @@ for AI Writes** is ON. The field's default is OFF, but the v1.525.0 patch
   Frappe's CSRF check, so a link to `confirm_action` in an assistant reply
   used to run the action on one click; and a token (an MCP client's OAuth
   token, an API key) must never be able to decide its own proposals.
-- **The card in plain words (v1.895.0).** `pending_action_view.py` turns a card into a
+- **The card in plain words (v1.896.0).** `pending_action_view.py` turns a card into a
   headline, a before/after per record and, once it has run, links to what it made
   (`describe_pending_action`, which returns data, plain text and escaped HTML). The form reads
   it through `get_card_view`, which is GET-only and sits outside `gating_api` so that module's

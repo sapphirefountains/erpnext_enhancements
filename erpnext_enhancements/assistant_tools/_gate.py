@@ -1054,11 +1054,11 @@ def build_envelope(action_name, summary, risk, expires_at):
     is load-bearing: without it models invent results and chain dependent
     actions (proven in Triton's tool loop).
 
-    ``approval_url`` (v1.895.0) is the card's own address, so the person can open it from the
+    ``approval_url`` (v1.896.0) is the card's own address, so the person can open it from the
     chat; the message asks the model to give it exactly as returned and never to write one.
     Without a URL (no request host) the message names the card as it always did.
 
-    ``expires_in`` (v1.895.0) is ``time_left(expires_at)``, and the message asks the model to tell
+    ``expires_in`` (v1.896.0) is ``time_left(expires_at)``, and the message asks the model to tell
     the user how long they have. Left out when the time cannot be read."""
     url = approval_url(action_name)
     left = time_left(expires_at)

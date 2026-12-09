@@ -238,7 +238,7 @@ placeholder into real records.
 - **Locals in the confirm path are named `secret_*`.** Frappe's 5xx Error Log snapshot prints
   frame locals, and it blanks only names on its blocklist.
 
-## The card in plain words (v1.895.0)
+## The card in plain words (v1.896.0)
 
 The AI Pending Action form opens on a card that says what the action does, in labels rather
 than fieldnames: "Change Task TASK-1: Status Working → Completed", "Create a Task “Fix pump” in

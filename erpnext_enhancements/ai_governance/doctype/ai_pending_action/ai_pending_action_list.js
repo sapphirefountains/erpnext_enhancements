@@ -14,10 +14,10 @@
  *   `watch_realtime_updates` wraps it. The same count and visibility go to the entry v16 puts
  *   in the page menu, the only way in on a phone or tablet.
  * - The actions menu gets "Confirm & Execute Selected" and "Cancel Selected" for ticked rows.
- * - An executed row gets an "Open" button to the record it made or changed (v1.895.0), routed
+ * - An executed row gets an "Open" button to the record it made or changed (v1.896.0), routed
  *   from its target DocType and name. A delete has nothing left to open, and a batch names no
  *   single record: its form lists them.
- * - The list opens on your own cards (v1.895.0): `filters` below is v16's default whenever you
+ * - The list opens on your own cards (v1.896.0): `filters` below is v16's default whenever you
  *   have no saved filters (list_view.js setup_defaults). Most people can read only their own
  *   anyway (role All, if_owner); a System Manager or AI Auditor reads everyone's, and gets a
  *   "Show everyone's" / "Show only mine" button. The permission rows are unchanged.

@@ -516,6 +516,48 @@ class TestFromEstimate(unittest.TestCase):
 		self.assertEqual([r.description for r in doc.lines], ["Mechanical room: equipment"])
 		self.assertEqual(doc.difference, 0.0)
 
+	def test_an_estimate_with_no_account_bills_the_projects_account(self):
+		# Review of A4: a deal from a Lead leaves the estimate's account blank; the project's account is billed.
+		est = FakeDocument(
+			name="EST-1", status="Issued", project="PRJ-00001", title="Water wall", customer="",
+			revision=1, company="Example Co", total_amount=1000.0, phases=[],
+		)
+		est.__dict__["_f"]["phases"] = [Row(phase_number=500, label="Mechanical room")]
+		est.lines = [{"idx": 1, "phase_number": 500, "cost_type": "Equipment", "description": "Pump", "amount": 1000.0}]
+		DOCS[("Estimate", "EST-1")] = est
+		STORE["Project"] = {"PRJ-00001": {"customer": "Project Account"}}
+		inserted = {}
+		sov_mod.ScheduleofValues.insert = lambda self: (self.validate(), inserted.setdefault("doc", self), setattr(self, "name", "SOV-9"))
+		try:
+			api.make_schedule_of_values("EST-1")
+		finally:
+			del sov_mod.ScheduleofValues.insert
+			STORE.pop("Project", None)
+		self.assertEqual(inserted["doc"].customer, "Project Account")
+
+	def test_a_new_jobs_estimate_bills_the_project_made_from_its_opportunity(self):
+		# Since 2026-12-09 an estimate links an opportunity or a project, never both: a new job's estimate
+		# names only its opportunity, so the schedule bills the project made from that deal.
+		found = {"CRM-OPP-1": ["PRJ-00001"], "CRM-OPP-2": [], "CRM-OPP-3": ["PRJ-00001", "PRJ-00002"]}
+		fake = types.ModuleType("quotes_overview")
+		fake._projects_of_opportunity = lambda opportunity: found[opportunity]
+		key = "erpnext_enhancements.estimating.quotes_overview"
+		saved = sys.modules.get(key)
+		sys.modules[key] = fake
+		try:
+			est = lambda **f: types.SimpleNamespace(**{"project": "", "opportunity": "", **f})
+			self.assertEqual(api._billed_project(est(project="PRJ-00009")), "PRJ-00009", "a change order names its own")
+			self.assertEqual(api._billed_project(est(opportunity="CRM-OPP-1")), "PRJ-00001")
+			for opportunity, words in (("CRM-OPP-2", "no project yet"), ("CRM-OPP-3", "more than one project"), ("", "opportunity first")):
+				with self.assertRaises(Thrown) as ctx:
+					api._billed_project(est(opportunity=opportunity))
+				self.assertIn(words, str(ctx.exception))
+		finally:
+			if saved is None:
+				sys.modules.pop(key, None)
+			else:
+				sys.modules[key] = saved
+
 
 def locked_schedule(**fields):
 	doc = saved(schedule(**fields), "SOV-1")

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The AI Pending Action form's plain-words card and Open buttons, executed rather than grepped
- * (v1.895.0).
+ * (v1.896.0).
  *
  * What it holds:
  *

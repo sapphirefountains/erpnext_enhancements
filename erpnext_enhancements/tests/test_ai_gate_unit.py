@@ -289,7 +289,7 @@ def _clock():
 
 
 class TestTimeLeft(unittest.TestCase):
-    """D1, picked 2026-12-09: the assistant tells the user how long the card has (v1.895.0)."""
+    """D1, picked 2026-12-09: the assistant tells the user how long the card has (v1.896.0)."""
 
     def left(self, expires_at):
         a, b = _clock()
@@ -340,7 +340,7 @@ class TestTimeLeft(unittest.TestCase):
 
 
 class TestCheckPendingApprovalUrl(unittest.TestCase):
-    """check_ai_pending_action repeats the card's address while it waits (v1.895.0)."""
+    """check_ai_pending_action repeats the card's address while it waits (v1.896.0)."""
 
     def run_tool(self, status, url="https://erp.example/desk/ai-pending-action/AI-PA-1"):
         import frappe
