@@ -11,8 +11,9 @@ def expire_stale_pending_actions():
 	stale-but-Pending card someone confirms hours later is exactly the race the
 	TTL exists to prevent, and _confirm_one refuses it whatever this sweep has
 	done. This sweep keeps the list view and the pending count honest, so how
-	often it runs is how long a dead card can linger there. Hourly was up to a
-	third of a 3-hour TTL on top (v1.894.2 moved it to a 15-minute cron).
+	often it runs is how long a dead card can linger there. With prod's TTL of
+	3 hours (the setting's default is 1), hourly was up to a third of a card's
+	life on top (v1.894.2 moved it to a 15-minute cron).
 	"""
 	stale = frappe.get_all(
 		"AI Pending Action",

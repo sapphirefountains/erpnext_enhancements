@@ -14,17 +14,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Expired AI Pending Action cards leave the list within 15 minutes, not up to an hour.**
   `ai_governance.tasks.expire_stale_pending_actions` moved from the `hourly` list to its own
   `*/15 * * * *` cron key. The operations manager picked this on 2026-12-09 (option D1 in the
-  approvals review): keep the 3-hour expiry and sweep more often.
+  approvals review): keep prod's 3-hour expiry and sweep more often.
+  - **The expiry setting.** `ai_pending_action_ttl_hours` on ERPNext Enhancements Settings. Its
+    default is 1 hour, and prod has had 3 hours since 2026-12-09. This release changes neither.
+    The field's description now names the 15-minute sweep, with the doctype's `modified` bumped so
+    migrate picks it up; there is no schema change.
   - **Why it matters, and why it is safe.** Approval already refuses an expired card:
     `gating_api._confirm_one` checks the expiry itself, whatever the sweep has done. So the sweep
-    decides only how long a dead card lingers as Pending in the approver's list and count. With a
-    3-hour expiry, an hourly sweep could add up to a third of a card's life on top.
+    decides only how long a dead card lingers as Pending in the approver's list and count. With
+    prod's 3-hour expiry, an hourly sweep could add up to a third of a card's life on top.
   - **The data behind keeping 3 hours** (prod, read-only, 60 days to 2026-12-09):
     - 99.8% of approved cards were approved within an hour.
-    - At the old 1-hour expiry, 2.9% of cards expired, 48 of the 51 of them Task cards.
+    - Under the previous 1-hour setting (the default), 2.9% of cards expired, 48 of the 51 of them
+      Task cards.
     - Expiry is not what crowds the queue. Volume is, mostly Task cards.
-  - **Cost:** one indexed query a run when nothing is due. No "AI Governance" Error Log rows in the
-    same 60 days, so the four-times-hourly run multiplies nothing.
+  - **Cost:** one small query on a small table each run when nothing is due. `status` and
+    `expires_at` carry no index, so the sweep scans `tabAI Pending Action`. That is trivial at
+    today's volume, though retention defaults to keep-forever; an index is left for another change.
+    No "AI Governance" Error Log rows in the same 60 days, so the four-times-hourly run multiplies
+    nothing.
+  - **Left alone:** the AI Pending Action doctype's own `expires_at` description still says "the
+    hourly sweep". That file belongs to the card work in flight (#1588); it is a description only.
   - **No patch.** Frappe 16.61's `sync_jobs` finds the existing Scheduled Job Type by method and
     changes its frequency to Cron in place on the next migrate.
   - `tests/test_hooks_integrity.py` holds it to the 15-minute key and to exactly one registration.

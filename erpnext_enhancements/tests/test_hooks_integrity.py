@@ -468,7 +468,8 @@ class TestAIPendingActionExpirySweep(unittest.TestCase):
     """The AI Pending Action expiry sweep runs every 15 minutes, once (v1.894.2).
 
     Approval refuses an expired card on its own, so the sweep's cadence only decides how long a
-    dead card lingers in the approver's list. Hourly was up to a third of a 3-hour TTL on top.
+    dead card lingers in the approver's list. With prod's 3-hour TTL (the setting's default is 1
+    hour), hourly was up to a third of a card's life on top.
     Registering it under both "hourly" and the cron key would run it five times an hour for no
     gain; leaving it under neither would leave every expired card Pending in the list forever.
     """
