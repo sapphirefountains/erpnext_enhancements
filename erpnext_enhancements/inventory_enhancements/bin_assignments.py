@@ -47,6 +47,10 @@ What the endpoints do, each idempotent on the page's ``client_ref`` and recorded
   checks, the same refusals, the naming guard on insert, as the user) and put it on the bin, in
   one request. Logged as an *Assign* with ``created_item``; Undo takes it off the bin again and
   the Item stays, as a store run's quick Item does.
+* :func:`create_item` (v1.894.0, the Bin Manager's *New item* with no bin chosen) -- the same
+  quick Item, the same checks and refusals, on no bin: its Item Default names the default
+  company and no warehouse. Nothing is logged, because a Stock Scan Log row needs a warehouse;
+  a resend finds the Item its first request made instead (:func:`_repeat_of`).
 
 :func:`manager_boot` (v1.693.0) is the Bin Manager page's one read of its own: every bin with
 how many items are on hand and assigned there, and what the caller may do. Everything else the
@@ -87,11 +91,12 @@ than quietly writing the old warehouse back.
 Indentation is tabs (new file).
 """
 
+import datetime
 import json
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, now_datetime
+from frappe.utils import cint, cstr, flt, get_datetime, now_datetime
 
 from erpnext_enhancements.api import stock_scan as scan
 from erpnext_enhancements.inventory_enhancements import job_sites
@@ -1075,6 +1080,122 @@ def create_and_assign(warehouse, client_ref, item_code=None, item_name=None, ite
 	]
 	scan._finish_log(log, None, None, putaway_rule=rule, rule_changes=_dump(changes))
 	return scan._result(log.name)
+
+
+#: How long a resend of :func:`create_item` finds the Item its first request made: a reply lost on the
+#: way back, then the same Save tapped again. Past it, the code is just a code already in ERPNext.
+CREATE_REPEAT_MINUTES = 10
+
+
+def _require_item_create():
+	"""Refuse, in a sentence, a caller who may not create an Item. Asked first, before anything is
+	read about the item: ``_check_quick_item`` asks it too, but only after it has said whether the code
+	already exists, and the Item's own insert asks it again as the user."""
+	if not frappe.has_permission("Item", "create"):
+		frappe.throw(
+			_("Creating an item needs the Item Manager role. Ask a Stock Manager or a System Manager."),
+			frappe.PermissionError,
+		)
+
+
+def _no_bin():
+	"""``_quick_item``'s location for an Item made on no bin: the default company, no warehouse.
+
+	``_quick_item`` adds the Item Default row ``{company, default_warehouse}`` either way. With no
+	warehouse here its ``default_warehouse`` is blank, which is the point: without the row ERPNext
+	copies the Item Group's defaults or the Company's default warehouse (the Project Shelf since
+	v1.817.0) into the new Item, and it would be on record as kept in a place it has never been.
+	The company is ERPNext's own default (``erpnext.get_default_company``: the user's default, else
+	Global Defaults), never a copy of that rule."""
+	from erpnext import get_default_company
+
+	company = get_default_company()
+	if not company:
+		frappe.throw(_("No default company is set, so the item cannot be created. Ask a System Manager."))
+	return frappe._dict(name=None, company=company)
+
+
+def _repeat_of(spec):
+	"""The Item a resend's first request already made, or ``None``.
+
+	:func:`create_item` writes no log row (a Stock Scan Log needs a warehouse), so the Item itself is
+	the record: one with this code, made by this person in the last :data:`CREATE_REPEAT_MINUTES`,
+	with the name they sent. Anything else with the code is an Item already in ERPNext, and
+	``_check_quick_item`` refuses it in those words.
+
+	Never an Item a ``created_item`` log row records: that one was made on a bin
+	(:func:`create_and_assign`) or on a store run, so answering "on no bin" about it would be wrong.
+	It is refused as already in ERPNext instead."""
+	if not spec.get("item_code"):
+		return None
+	row = frappe.db.get_value(
+		"Item", spec["item_code"], ["name", "item_name", "owner", "creation"], as_dict=True
+	)
+	if not row or row.owner != frappe.session.user or cstr(row.item_name).strip() != spec["item_name"]:
+		return None
+	if not row.creation:
+		return None
+	age = now_datetime() - get_datetime(row.creation)
+	if age < datetime.timedelta(0) or age > datetime.timedelta(minutes=CREATE_REPEAT_MINUTES):
+		return None
+	if frappe.db.exists(scan.LOG, {"item_code": row.name, "created_item": 1}):
+		return None
+	return row
+
+
+def _created(item, repeated=False):
+	label = item.item_name or item.name
+	return {
+		"item_code": item.name,
+		"item_name": label,
+		"repeated": bool(repeated),
+		"message": _("Created {0} ({1}). It is on no bin yet: add it to its bin with Add existing item.").format(
+			label, item.name
+		),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def create_item(item_code=None, item_name=None, item_group=None, stock_uom=None):
+	"""Create a new Item on no bin (v1.894.0, the Bin Manager's *New item* with no bin chosen).
+
+	The operations manager asked on 2026-12-09 for "an add item to the database button in the BIN
+	Manager". *New item* had only been inside one bin, and only onto that bin
+	(:func:`create_and_assign`); most parts are made before anyone knows their bin, then bought and
+	received into Receiving or onto a job's Project Shelf bay.
+
+	The same quick Item as :func:`create_and_assign`, by the same helpers and nothing new:
+	``_quick_item_spec`` reads the four fields, ``_check_quick_item`` refuses what an insert would
+	(a missing or overlong code or name, a group or unit not offered, a code already in ERPNext), and
+	``_quick_item`` inserts it **as the user**, naming guard on, as a stock item. Its Item Default
+	names the default company and no warehouse (:func:`_no_bin`).
+
+	The gate is the page's (:func:`require_manage`) and Item create (:func:`_require_item_create`),
+	both before anything is read about the item. Nothing is logged: a Stock Scan Log row needs a
+	warehouse, so there is no Undo and no line in the weekly new-items review, as for an Item made on
+	its form. A resend after a lost reply gets the first answer back with ``repeated`` (:func:`_repeat_of`);
+	one sent while the first is still mid-request loses the Item's primary key and is told to wait
+	(HTTP 409), as :func:`create_and_assign` tells it.
+	"""
+	scan._check_access()
+	require_manage()
+	_require_item_create()
+	spec = scan._quick_item_spec(
+		{"item_code": item_code, "item_name": item_name, "item_group": item_group, "stock_uom": stock_uom}
+	)
+	repeat = _repeat_of(spec)
+	if repeat:
+		return _created(repeat, repeated=True)
+	scan._check_quick_item(spec)
+	location = _no_bin()
+	try:
+		created = scan._quick_item(spec, location)
+	except frappe.DuplicateEntryError:
+		frappe.throw(
+			_("This save is still being recorded. Wait a moment, then try again."),
+			frappe.DuplicateEntryError,
+		)
+	return _created(created)
 
 
 # ---------------------------------------------------------------------------

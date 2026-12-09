@@ -27,6 +27,12 @@
  * filter never adds an entry, and Back from a bin lands on the picker with its filters, read
  * back out of the address like any deep link. The address is the truth: a picker address with
  * no query is a picker with no filters.
+ *
+ * NEW ITEM (v1.894.0) is offered on every screen, the bin optional (create_item). A create onto a
+ * bin other than the one on screen opens that bin: one set_route, one entry, so Back returns to the
+ * screen the dialog was opened on. The save's notice is carried across that one route change
+ * (carry_notice), and the new item's count is offered on the bin once its list holds the item
+ * (count_next, take_count_next).
  */
 
 import * as logic from "./logic.js";
@@ -58,6 +64,11 @@ export class Controller {
 			project: null, // { project, loading, error, data }
 			// Problems: { loading, error, data }.
 			problems: null,
+			// New item (v1.894.0): the notice of a create onto another bin, kept for the route change to
+			// that bin ({ key, notice }); and the item whose count opens once that bin's list holds it
+			// ({ warehouse, item_code, seq, loaded }).
+			carry_notice: null,
+			count_next: null,
 		};
 		this.boot_loading = null;
 		this.location_seq = 0;
@@ -99,8 +110,13 @@ export class Controller {
 		}
 		const changed = !this.state.target || logic.route_key(this.state.target) !== logic.route_key(target);
 		this.state.target = target;
+		const carry = this.state.carry_notice;
+		this.state.carry_notice = null;
 		if (changed) {
-			this.state.notice = null;
+			// A New item's notice survives the one route change it caused, and nothing else.
+			this.state.notice = carry && carry.key === logic.route_key(target) ? carry.notice : null;
+			const next = this.state.count_next;
+			if (next && !(target.screen === "bin" && target.warehouse === next.warehouse)) this.state.count_next = null;
 			if (target.screen === "bin" && (!this.state.location || this.state.location.warehouse !== target.warehouse)) {
 				this.state.location = null;
 			}
@@ -250,12 +266,17 @@ export class Controller {
 		const warehouse = target.warehouse;
 		const seq = ++this.location_seq;
 		this.state.loading_location = true;
+		// The first read of the bin after a New item onto it is the one that can hold the item.
+		const next = this.state.count_next;
+		if (next && next.warehouse === warehouse && next.seq === null) next.seq = seq;
 		return this.env.call(logic.READS.location, { warehouse }, { quiet: true }).then(
 			(location) => {
 				if (seq !== this.location_seq) return null;
 				this.state.loading_location = false;
 				this.state.location = location;
 				this.state.location_error = null;
+				const waiting = this.state.count_next;
+				if (waiting && waiting.seq === seq) waiting.loaded = true;
 				this.env.render();
 				return location;
 			},
@@ -544,6 +565,57 @@ export class Controller {
 			},
 			(err) => Promise.reject({ message: (err && err.message) || "", keep_ref: false, error: err })
 		);
+	}
+
+	/**
+	 * New item, from any screen, the bin optional (v1.894.0). `values.warehouse` is the bin the item goes
+	 * on, or "" for none. With a bin it is the bin's own save, as it always was (create_and_assign: a log
+	 * row, undoable, sent with the dialog's client_ref); with none, bin_assignments.create_item makes the
+	 * Item alone, with the same checks, and a resend finds the Item its first request made. Resolves
+	 * { message, result, warehouse }; rejects { message, keep_ref } as submit does.
+	 */
+	create_item(values, ref) {
+		const v = values || {};
+		const warehouse = String(v.warehouse || "").trim();
+		const problem = logic.check_values(warehouse ? "create" : "create_item", null, v, warehouse);
+		if (problem) return Promise.reject({ message: problem, keep_ref: true });
+		const req = logic.create_request(warehouse, v, ref);
+		return this.env.call(req.method, req.args, { quiet: true }).then(
+			(result) => this.created(warehouse, v, result || {}),
+			(err) => Promise.reject({ message: (err && err.message) || "", keep_ref: logic.keep_ref(err), error: err })
+		);
+	}
+
+	// After a New item: its log row in the list, the bins read again next time, and (on a bin) its count
+	// waiting for the bin's fresh list. A bin other than the one on screen is opened, with the notice.
+	created(warehouse, values, r) {
+		if (r.log && r.log.name) this.state.recent = logic.merge_recent(this.state.recent, r.log);
+		this.state.boot_stale = true;
+		const notice = { message: r.message || "", log: r.log || null };
+		const item_code = (r.log && r.log.item_code) || r.item_code || String(values.item_code || "").trim();
+		this.state.count_next = warehouse ? { warehouse, item_code, seq: null, loaded: false } : null;
+		const t = this.state.target;
+		const on_it = !!t && t.screen === "bin" && t.warehouse === warehouse;
+		if (warehouse && !on_it) {
+			this.state.carry_notice = { key: logic.route_key({ screen: "bin", warehouse }), notice };
+			this.open_bin(warehouse);
+		} else {
+			this.state.notice = notice;
+			this.env.render();
+			if (on_it) this.load_location();
+		}
+		return { message: r.message || "", result: r, warehouse };
+	}
+
+	// The new item's row, once, when the bin's first read after the create has landed and holds it, for a
+	// person who may count; else null. Taken once: a redraw does not open the count again.
+	take_count_next() {
+		const next = this.state.count_next;
+		const loc = this.state.location;
+		if (!next || !next.loaded || !loc || loc.warehouse !== next.warehouse) return null;
+		this.state.count_next = null;
+		if (!this.perms().can_count) return null;
+		return (loc.items || []).find((r) => r && r.item_code === next.item_code) || null;
 	}
 
 	saved(result) {

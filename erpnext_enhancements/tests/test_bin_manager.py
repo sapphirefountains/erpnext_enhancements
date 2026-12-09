@@ -32,6 +32,8 @@ import json
 import re
 import shutil
 import subprocess
+import sys
+import types
 import unittest
 from pathlib import Path
 
@@ -63,17 +65,29 @@ STATE = base.STATE
 
 _ORIGINAL_INSERT = None
 _ORIGINAL_SQL = None
+_ORIGINAL_ERPNEXT = None
+_NO_ERPNEXT = object()
 
 
 def setUpModule():
-	global _ORIGINAL_INSERT, _ORIGINAL_SQL
+	global _ORIGINAL_INSERT, _ORIGINAL_SQL, _ORIGINAL_ERPNEXT
 	base.setUpModule()
 	_ORIGINAL_INSERT = base.Doc.insert
 
+	# ``create_item`` names the default company through ``erpnext.get_default_company``; the stub
+	# has no erpnext, so give it the one function, answering from STATE (a test can clear it).
+	_ORIGINAL_ERPNEXT = sys.modules.get("erpnext", _NO_ERPNEXT)
+	erpnext = types.ModuleType("erpnext")
+	erpnext.get_default_company = lambda user=None: STATE.get("default_company", base.COMPANY)
+	sys.modules["erpnext"] = erpnext
+
 	def insert(self, ignore_permissions=False):
-		# ERPNext names an Item by its code and gives each Item Default row a name of its own.
+		# ERPNext names an Item by its code and gives each Item Default row a name of its own;
+		# Frappe stamps who made it and when, which a resend of create_item looks for.
 		if self.doctype == "Item":
 			self.name = self.item_code
+			self.owner = base.FRAPPE.session.user
+			self.creation = STATE["now"]
 		_ORIGINAL_INSERT(self, ignore_permissions=ignore_permissions)
 		if self.doctype == "Item":
 			for idx, row in enumerate(self._data.get("item_defaults") or [], start=1):
@@ -105,6 +119,10 @@ def setUpModule():
 def tearDownModule():
 	base.Doc.insert = _ORIGINAL_INSERT
 	base.FRAPPE.db.sql = _ORIGINAL_SQL
+	if _ORIGINAL_ERPNEXT is _NO_ERPNEXT:
+		sys.modules.pop("erpnext", None)
+	else:
+		sys.modules["erpnext"] = _ORIGINAL_ERPNEXT
 	base.tearDownModule()
 
 
@@ -331,6 +349,149 @@ class TestCreateAndAssign(_Base):
 		doc = base.FRAPPE.get_doc("Stock Scan Log", out["log"])
 		self.assertNotIn("New item", base.scan._bin_message(doc, "0 Unit", "PART"))
 		self.assertNotIn("stays", base.scan._bin_message(doc, "0 Unit", "PART", undone=True))
+
+
+class TestCreateItem(_Base):
+	"""The Bin Manager's *New item* with no bin chosen (v1.894.0): the same quick Item as
+	create_and_assign, the same refusals before it, and nothing on any bin."""
+
+	def create(self, **spec):
+		return base.bins.create_item(**_spec(**spec))
+
+	def test_creates_the_item_as_the_user_on_no_bin(self):
+		out = self.create()
+		item = base._table("Item")["PDT-0420"]
+		self.assertEqual(
+			(item["item_name"], item["item_group"], item["stock_uom"], item["is_stock_item"]),
+			("FITTING, ELBOW, 2 IN", "Fittings", "Unit", 1),
+		)
+		self.assertEqual(STATE["writes"], [("insert", "Item", False)], "as the user, and nothing else")
+		(default,) = base._table("Item Default").values()
+		self.assertEqual((default["company"], default["default_warehouse"]), (base.COMPANY, None))
+		self.assertEqual((base._table("Putaway Rule"), base._table("Stock Scan Log")), ({}, {}))
+		self.assertEqual(
+			out,
+			{
+				"item_code": "PDT-0420",
+				"item_name": "FITTING, ELBOW, 2 IN",
+				"repeated": False,
+				"message": "Created FITTING, ELBOW, 2 IN (PDT-0420). It is on no bin yet: add it to its bin "
+				"with Add existing item.",
+			},
+		)
+
+	def test_a_resend_finds_the_item_its_first_request_made(self):
+		self.create()
+		STATE["now"] += base.datetime.timedelta(minutes=9)
+		again = self.create()
+		self.assertTrue(again["repeated"])
+		self.assertEqual(again["item_code"], "PDT-0420")
+		self.assertEqual(STATE["writes"], [("insert", "Item", False)], "one insert, not two")
+
+	def test_anything_else_with_that_code_is_already_in_erpnext(self):
+		cases = (
+			("eleven minutes on", lambda: STATE.update(now=STATE["now"] + base.datetime.timedelta(minutes=11))),
+			("somebody else made it", lambda: base._table("Item")["PDT-0420"].update(owner="someone@example.com")),
+			("another name", None),
+			("a clock behind its creation", lambda: STATE.update(now=STATE["now"] - base.datetime.timedelta(minutes=1))),
+		)
+		for label, change in cases:
+			with self.subTest(label):
+				base._reset()
+				_seed_quick_item_lists()
+				self.create()
+				if change:
+					change()
+				STATE["writes"].clear()
+				with self.assertRaises(base.FRAPPE.ValidationError) as caught:
+					self.create(**({"item_name": "FITTING, TEE, 2 IN"} if label == "another name" else {}))
+				self.assertIn("already in ERPNext", str(caught.exception))
+				self.assertEqual(STATE["writes"], [])
+
+	def test_an_item_made_on_a_bin_is_never_a_repeat(self):
+		"""Same person, same name, a minute later: but create_and_assign made it, on a bin, with a
+		created_item log row. Answering "on no bin yet" about it would be wrong."""
+		base.bins.create_and_assign(BIN_A, base._ref(1), **_spec())
+		STATE["now"] += base.datetime.timedelta(minutes=1)
+		STATE["writes"].clear()
+		with self.assertRaises(base.FRAPPE.ValidationError) as caught:
+			self.create()
+		self.assertIn("already in ERPNext", str(caught.exception))
+		self.assertEqual(STATE["writes"], [])
+
+	def test_refusals_come_before_anything_is_written(self):
+		cases = (
+			({"item_code": "PDT-0999"}, "already in ERPNext"),
+			({"item_code": ""}, "part or model number"),
+			({"item_name": ""}, "name for the item"),
+			({"item_group": "All Item Groups"}, "Choose a group"),
+			({"stock_uom": "Box"}, "units offered"),
+		)
+		for kwargs, words in cases:
+			with self.subTest(**kwargs):
+				base._reset()
+				_seed_quick_item_lists()
+				base._item("PDT-0999")
+				with self.assertRaises(base.FRAPPE.ValidationError) as caught:
+					self.create(**kwargs)
+				self.assertIn(words, str(caught.exception))
+				self.assertEqual(STATE["writes"], [])
+
+	def test_without_item_create_it_is_refused_before_anything_is_read(self):
+		STATE["perm"][("Item", "create")] = False
+		with self.assertRaises(base.FRAPPE.PermissionError) as caught:
+			self.create(item_code="PDT-0001")
+		self.assertIn("Item Manager", str(caught.exception))
+		self.assertNotIn("already", str(caught.exception), "an existing code is not told to someone who can't create")
+		self.assertEqual(STATE["writes"], [])
+
+	def test_outside_the_gate_it_is_refused_before_anything_is_written(self):
+		for setup in (base._without_item_read, lambda: STATE.update(roles=["Item Manager", "Employee"])):
+			with self.subTest(setup=setup):
+				base._reset()
+				_seed_quick_item_lists()
+				setup()
+				with self.assertRaises(base.FRAPPE.PermissionError):
+					self.create()
+				self.assertEqual(STATE["writes"], [])
+				self.assertNotIn("PDT-0420", base._table("Item"))
+
+	def test_no_default_company_is_refused_before_anything_is_written(self):
+		STATE["default_company"] = None
+		with self.assertRaises(base.FRAPPE.ValidationError) as caught:
+			self.create()
+		self.assertIn("No default company", str(caught.exception))
+		self.assertEqual(STATE["writes"], [])
+
+	def test_a_concurrent_retry_is_still_being_recorded(self):
+		original = base.scan._quick_item
+
+		def lost_the_race(spec, location):
+			raise base.FRAPPE.DuplicateEntryError(f"Item {spec['item_code']} already exists")
+
+		base.scan._quick_item = lost_the_race
+		try:
+			with self.assertRaises(base.FRAPPE.DuplicateEntryError) as caught:
+				self.create()
+		finally:
+			base.scan._quick_item = original
+		self.assertEqual(
+			str(caught.exception), "This save is still being recorded. Wait a moment, then try again."
+		)
+
+	def test_only_the_item_insert_is_caught(self):
+		tries = [n for n in ast.walk(_function(MODULE, "create_item")) if isinstance(n, ast.Try)]
+		self.assertEqual(len(tries), 1)
+		self.assertEqual(
+			[ast.unparse(s) for s in tries[0].body], ["created = scan._quick_item(spec, location)"]
+		)
+		self.assertEqual([ast.unparse(h.type) for h in tries[0].handlers], ["frappe.DuplicateEntryError"])
+
+	def test_a_stock_user_with_item_create_creates_it(self):
+		base._as_stock_user()
+		STATE["perm"][("Item", "create")] = True
+		self.assertEqual(self.create()["item_code"], "PDT-0420")
+		self.assertIn("PDT-0420", base._table("Item"))
 
 
 class TestManagerBoot(_Base):

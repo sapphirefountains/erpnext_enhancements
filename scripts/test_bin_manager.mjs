@@ -107,6 +107,7 @@ function makeServer(options) {
 		fail: new Map(), // method -> error object (rejects once per entry in a list, else always)
 		delay: new Map(), // method -> a promise to wait for
 		seq: 0,
+		created: [], // New items put on a bin (create_and_assign): the bin's next read lists them
 	};
 	server.call = (method, args, opts) => {
 		server.calls.push({ method, args: Object.assign({}, args), opts: Object.assign({}, opts) });
@@ -127,6 +128,9 @@ function makeServer(options) {
 			if (name === "get_location") {
 				const loc = location_of(args.warehouse);
 				if (fixture.items) loc.items = JSON.parse(JSON.stringify(fixture.items));
+				server.created
+					.filter((c) => c.warehouse === args.warehouse)
+					.forEach((c) => loc.items.push({ item_code: c.item_code, item_name: c.item_name, stock_uom: c.stock_uom, on_hand: 0, on_order: 0, assigned: true, is_default: true, undecided: false }));
 				return loc;
 			}
 			if (name === "get_reorder_levels") {
@@ -149,7 +153,12 @@ function makeServer(options) {
 			if (name === "set_count" && fixture.nocost && (!args.rate || fixture.stubborn)) {
 				return { needs_valuation_rate: true, item_code: args.item_code, item_name: "ELBOW, 2 IN", uom: "Unit", qty: args.qty, suggestion: 6.5, source: "the last purchase of it: Purchase Order PO-0007, Oct 3", max_rate: 100000, max_value: 25000 };
 			}
-			if (name === "search_items") return [{ item_code: "PDT-0009", item_name: "VALVE", is_stock_item: 1, on_hand_here: 0 }];
+			if (name === "search_items") return JSON.parse(JSON.stringify(fixture.search_items || [{ item_code: "PDT-0009", item_name: "VALVE", is_stock_item: 1, on_hand_here: 0 }]));
+			// New item with no bin (v1.894.0, bin_assignments.create_item): the Item alone, no log row.
+			if (name === "create_item") {
+				return { item_code: args.item_code, item_name: args.item_name, repeated: !!server.repeat, message: `Created ${args.item_name} (${args.item_code}). It is on no bin yet: add it to its bin with Add existing item.` };
+			}
+			if (name === "create_and_assign") server.created.push({ warehouse: args.warehouse, item_code: args.item_code, item_name: args.item_name, stock_uom: args.stock_uom });
 			// The item's card at a location: at the Project Shelf it says which jobs hold the item (v1.804.0).
 			if (name === "get_item") return JSON.parse(JSON.stringify(fixture.shelf_item || { item_code: args.item_code, project_shelf: false, shelf_jobs: [], shelf_jobs_exact: true }));
 			if (name === "search_projects") return JSON.parse(JSON.stringify(fixture.jobs_found || [{ project: "PRJ-90007", project_name: "Courtyard Rill", customer: "Greenway Homes", status: "Active" }]));
@@ -169,6 +178,7 @@ function makeServer(options) {
 				from_warehouse: args.from_warehouse || null,
 				can_undo: name !== "undo",
 			};
+			if (name === "create_and_assign") Object.assign(log, { item_code: args.item_code, created_item: 1 });
 			return { log, message: `${name} done`, repeated: !!server.repeat };
 		});
 	};
@@ -2526,9 +2536,398 @@ test("the real page: Change whose says again whose the latest count was", async 
 	check("and no client_ref: replacing is its own repeat", "client_ref" in write.args, false);
 });
 
+// ------------------------------------------------------------------ New item from every screen (v1.894.0)
+
+// The operations manager's ask (2026-12-09): "We need an add item to the database button in the BIN Manager". Option A: New
+// item on every screen, the bin optional. With a bin it is create_and_assign as before; with none, create_item.
+
+const NEW_ITEM = { item_code: " PDT-0420 ", item_name: "FITTING, ELBOW, 2 IN", item_group: "Fittings", stock_uom: "Unit" };
+const binList = (d) => d.fields_dict.bin_list.$wrapper.__state.html || "";
+const binHandler = (d, selector) => d.fields_dict.bin_list.$wrapper.__state.handlers.find((h) => h.selector === selector);
+const typeBin = (d, text) => {
+	d.values.bin_search = text;
+	d.fields_dict.bin_search.$input.__state.handlers.find((h) => h.evt === "input").fn();
+};
+const fillItem = (d, values) => Object.assign(d.values, values || NEW_ITEM);
+const newSlot = (registry) => (registry.found[".bm-new-slot"] ? registry.found[".bm-new-slot"].__state.html || "" : "");
+const writesTo = (server, name) => server.writes().filter((c) => c.method.endsWith(`.${name}`));
+// The page reaches a route through a 0 ms timer (route_changed) and opens the new item's count through another,
+// so one settle() can look too early: settle until `ready()` holds, or give up after a few rounds.
+async function until(ready) {
+	for (let i = 0; i < 20 && !ready(); i++) await settle();
+}
+
+test("new item: who is offered it, where it may start, and which bins it may go on", () => {
+	const full = logic.permissions(BOOT);
+	check("the gate and Item create", logic.can_create(full), true);
+	check("no Item create, no New item", logic.can_create(logic.permissions(Object.assign({}, BOOT, { can_create_items: false }))), false);
+	check("outside the gate, none", logic.can_create(logic.permissions(Object.assign({}, BOOT, { can_manage: false }))), false);
+	check("nothing at all", logic.can_create(null), false);
+
+	check("at a bin, on that bin", logic.create_start(full, { screen: "bin", warehouse: BIN_A }), BIN_A);
+	check("at the boneyard, on none", logic.create_start(full, { screen: "bin", warehouse: BONEYARD }), "");
+	check("from the picker, on none", logic.create_start(full, { screen: "picker" }), "");
+	check("from nowhere, on none", logic.create_start(full, null), "");
+	const views_perms = logic.permissions(VIEW_BOOT);
+	check("at the Project Shelf or a job site, on none", [logic.create_start(views_perms, { screen: "bin", warehouse: SHELF }), logic.create_start(views_perms, { screen: "bin", warehouse: SITE })], ["", ""]);
+	check("at a vehicle, on it", logic.create_start(views_perms, { screen: "bin", warehouse: VAN }), VAN);
+
+	check("nothing is listed until something is typed", [logic.create_bins(VIEW_BOOT.bins, views_perms, ""), logic.create_bins(VIEW_BOOT.bins, views_perms, "   ")], [[], []]);
+	check("what is typed finds the bin", logic.create_bins(VIEW_BOOT.bins, views_perms, "shelf b").map((b) => b.warehouse), [BIN_B]);
+	check("never the boneyard", logic.create_bins(VIEW_BOOT.bins, views_perms, "bone"), []);
+	check("never the Project Shelf", logic.create_bins(VIEW_BOOT.bins, views_perms, "project shelf"), []);
+	check("never a job site", logic.create_bins(VIEW_BOOT.bins, views_perms, "job site"), []);
+	check("a vehicle is a bin", logic.create_bins(VIEW_BOOT.bins, views_perms, "van").map((b) => b.warehouse), [VAN]);
+	check("a boneyard the boot marks but the settings do not name is still not offered", logic.create_bins(BOOT.bins, logic.permissions(Object.assign({}, BOOT, { boneyard_warehouse: null })), "bone"), []);
+	const many = Array.from({ length: 45 }, (_, i) => ({ warehouse: `Bin Z${i} - SF`, warehouse_name: `Bin Z${i}`, trail: "Row Z" }));
+	check("the first 30", logic.create_bins(many, full, "bin z").length, 30);
+});
+
+test("new item: the save is create_and_assign with a bin and create_item without one", () => {
+	const ref = logic.client_ref(1760000000000, 0.5);
+	const BA = "erpnext_enhancements.inventory_enhancements.bin_assignments.";
+	check("with a bin: the bin's own save, with its client_ref", logic.create_request(BIN_B, NEW_ITEM, ref), {
+		method: BA + "create_and_assign",
+		args: { warehouse: BIN_B, client_ref: ref, item_code: "PDT-0420", item_name: "FITTING, ELBOW, 2 IN", item_group: "Fittings", stock_uom: "Unit" },
+	});
+	check("with none: the Item alone, no warehouse and no client_ref", logic.create_request("", NEW_ITEM, ref), {
+		method: BA + "create_item",
+		args: { item_code: "PDT-0420", item_name: "FITTING, ELBOW, 2 IN", item_group: "Fittings", stock_uom: "Unit" },
+	});
+	check("create_item is an endpoint of its own", logic.ENDPOINTS.create_item, BA + "create_item");
+	check("the same boxes are required either way", [
+		logic.check_values("create_item", null, Object.assign({}, NEW_ITEM, { item_code: "" })),
+		logic.check_values("create_item", null, Object.assign({}, NEW_ITEM, { item_name: " " })),
+		logic.check_values("create_item", null, Object.assign({}, NEW_ITEM, { item_group: "" })),
+		logic.check_values("create_item", null, Object.assign({}, NEW_ITEM, { stock_uom: "" })),
+		logic.check_values("create_item", null, NEW_ITEM),
+	], ["Enter the part or model number.", "Enter a name for the item.", "Choose a group.", "Choose a unit.", null]);
+	check("a word is a code, words are a name, nothing is nothing", [logic.create_prefill(" PDT-0777 "), logic.create_prefill("elbow 2 in"), logic.create_prefill("")], [{ item_code: "PDT-0777" }, { item_name: "elbow 2 in" }, {}]);
+});
+
+test("new item, the controller: no bin makes the Item and stays; another bin is opened, one entry, with its notice", async () => {
+	const { server, world, ctl } = makeController();
+	world.go_to("/desk/bin-manager");
+	await settle();
+	const entries = world.entries.length;
+	const ref = ctl.new_ref();
+	const none = await ctl.create_item(Object.assign({ warehouse: "" }, NEW_ITEM), ref);
+	await settle();
+	const call = writesTo(server, "create_item").pop();
+	check("create_item, with the four boxes only", call && call.args, { item_code: "PDT-0420", item_name: "FITTING, ELBOW, 2 IN", item_group: "Fittings", stock_uom: "Unit" });
+	check("nothing else was written", server.writes().length, 1);
+	check("still the picker, no entry pushed", [world.path(), world.entries.length], ["/desk/bin-manager", entries]);
+	check("its words, and no Undo: there is no log row", [/on no bin yet/.test(none.message), ctl.state.notice.log], [true, null]);
+	check("the bins are read again next time; no count waits", [ctl.state.boot_stale, ctl.state.count_next], [true, null]);
+
+	const onto = await ctl.create_item(Object.assign({ warehouse: BIN_B }, NEW_ITEM, { item_code: "PDT-0421" }), ctl.new_ref());
+	const put = writesTo(server, "create_and_assign").pop();
+	check("onto a bin: create_and_assign there, with a client_ref", [put.args.warehouse, logic.CLIENT_REF.test(put.args.client_ref)], [BIN_B, true]);
+	check("the bin is opened: one entry", [world.path(), world.entries.length], ["/desk/bin-manager/" + encodeURIComponent(BIN_B), entries + 1]);
+	check("the notice came with it, with its Undo", [ctl.state.notice && ctl.state.notice.message, !!(ctl.state.notice && ctl.state.notice.log)], ["create_and_assign done", true]);
+	check("it says where it went", onto.warehouse, BIN_B);
+	check("before the bin's list is read, no count", ctl.take_count_next(), null);
+	await settle();
+	const row = ctl.take_count_next();
+	check("once the list holds it, its row, once", [row && row.item_code, ctl.take_count_next()], ["PDT-0421", null]);
+	world.back();
+	await settle();
+	check("Back returns to the picker, and the notice does not follow", [world.path(), ctl.state.notice], ["/desk/bin-manager", null]);
+});
+
+test("new item, the controller: on the bin on screen it stays put; the count waits for that bin and no other", async () => {
+	const { server, world, ctl } = makeController();
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	const entries = world.entries.length;
+	await ctl.create_item(Object.assign({ warehouse: BIN_A }, NEW_ITEM), ctl.new_ref());
+	check("no route change", [world.entries.length, ctl.state.target.warehouse], [entries, BIN_A]);
+	check("the notice is on this bin", ctl.state.notice.message, "create_and_assign done");
+	await settle();
+	check("the list was read again and holds it", (ctl.state.location.items || []).some((r) => r.item_code === "PDT-0420"), true);
+	check("its count is offered", (ctl.take_count_next() || {}).item_code, "PDT-0420");
+
+	// A create onto a bin, then the person goes somewhere else before the list comes back: no count there.
+	await ctl.create_item(Object.assign({ warehouse: BIN_A }, NEW_ITEM, { item_code: "PDT-0422" }), ctl.new_ref());
+	ctl.open_tab("problems");
+	await settle();
+	check("leaving the bin drops it", ctl.state.count_next, null);
+
+	// Without Stock Reconciliation create, nothing is offered: the row stays as it is.
+	const other = makeViewController({ boot: Object.assign({}, BOOT, { can_count: false }) });
+	other.world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	await other.ctl.create_item(Object.assign({ warehouse: BIN_A }, NEW_ITEM), other.ctl.new_ref());
+	await settle();
+	check("no count for someone who may not count", other.ctl.take_count_next(), null);
+});
+
+test("new item, the controller: what is refused before sending, and a lost reply", async () => {
+	const { server, world, ctl } = makeController();
+	world.go_to("/desk/bin-manager");
+	await settle();
+	let refused = null;
+	await ctl.create_item(Object.assign({ warehouse: "" }, NEW_ITEM, { item_group: "" }), ctl.new_ref()).catch((e) => (refused = e));
+	check("a blank group is refused here, the reference kept", [refused && refused.message, refused && refused.keep_ref, server.writes().length], ["Choose a group.", true, 0]);
+	server.fail.set("create_item", [{ status: 0, message: "Could not reach the server." }]);
+	refused = null;
+	await ctl.create_item(Object.assign({ warehouse: "" }, NEW_ITEM), ctl.new_ref()).catch((e) => (refused = e));
+	check("a lost reply keeps the reference, and says so", [refused.keep_ref, !!refused.error, refused.message], [true, true, "Could not reach the server."]);
+	server.fail.set("create_item", [{ status: 417, exc_type: "ValidationError", message: "PDT-0420 is already in ERPNext. Pick it instead." }]);
+	refused = null;
+	await ctl.create_item(Object.assign({ warehouse: "" }, NEW_ITEM), ctl.new_ref()).catch((e) => (refused = e));
+	check("a refusal is the server's sentence, and a fresh reference is safe", [refused.message, refused.keep_ref], ["PDT-0420 is already in ERPNext. Pick it instead.", false]);
+});
+
+test("the real page: New item beside the tabs on every screen but a bin, for those who may create", async () => {
+	for (const [label, address] of [["the picker", "/desk/bin-manager"], ["By project", "/desk/bin-manager/by-project"], ["Job sites", "/desk/bin-manager/job-sites"], ["Problems", "/desk/bin-manager/problems"]]) {
+		const { world, registry } = loadPage(VIEW_FIXTURE);
+		world.go_to(address);
+		await settle();
+		check(`${label}: New item is drawn`, /data-act="create"[^>]*>New item</.test(newSlot(registry)), true);
+		check(`${label}: outside the tablist`, /bm-tabs" role="tablist"[\s\S]*<\/div>\s*<div class="bm-new-slot"><\/div>/.test(registry.root.__state.html), true);
+	}
+	const none = loadPage({ boot: Object.assign({}, BOOT, { can_create_items: false }) });
+	none.world.go_to("/desk/bin-manager");
+	await settle();
+	check("without Item create: nothing", newSlot(none.registry), "");
+	const gate = loadPage({ boot: Object.assign({}, BOOT, { can_manage: false }) });
+	gate.world.go_to("/desk/bin-manager");
+	await settle();
+	check("outside the gate: nothing", newSlot(gate.registry), "");
+	const old = loadPage({ bundle_version: 5 });
+	old.world.go_to("/desk/bin-manager");
+	await settle();
+	check("a copy of the bundle below the level: a note to reload, no button", [/Reload this page/.test(newSlot(old.registry)), /data-act="create"/.test(newSlot(old.registry))], [true, false]);
+});
+
+test("the real page: New item from the picker, on no bin, makes the Item and stays on the picker", async () => {
+	const { server, world, registry, click } = loadPage();
+	world.go_to("/desk/bin-manager");
+	await settle();
+	const entries = world.entries.length;
+	click({ "data-act": "create" });
+	const d = registry.dialogs.pop();
+	check("the dialog: New item, on no bin", [d.opts.title, d.opts.primary_action_label, /On no bin/.test(binList(d))], ["New item", "Create item", true]);
+	check("no list of bins until something is typed", /data-bm-bin=/.test(binList(d)), false);
+	fillItem(d);
+	await d.click_primary();
+	await settle();
+	const call = writesTo(server, "create_item").pop();
+	check("create_item was called with the boxes", call && [call.args.item_code, call.args.item_group, "warehouse" in call.args, "client_ref" in call.args], ["PDT-0420", "Fittings", false, false]);
+	check("the dialog closed, with a toast in the server's words", [d.shown, /on no bin yet/.test((registry.alerts.pop() || {}).message || "")], [false, true]);
+	check("still the picker: no entry, no count", [world.path(), world.entries.length, registry.dialogs.length], ["/desk/bin-manager", entries, 0]);
+});
+
+test("the real page: New item from the picker onto a bin opens that bin, one entry, and its count", async () => {
+	const { server, world, registry, click } = loadPage(VIEW_FIXTURE);
+	world.go_to("/desk/bin-manager");
+	await settle();
+	const entries = world.entries.length;
+	click({ "data-act": "create" });
+	const d = registry.dialogs.pop();
+	typeBin(d, "sf");
+	const listed = binList(d);
+	check("typing lists bins an item may go on", [listed.includes(`data-bm-bin="${BIN_A}"`), listed.includes(`data-bm-bin="${VAN}"`)], [true, true]);
+	check("never the boneyard, the Project Shelf or a job site", [listed.includes(BONEYARD), listed.includes(SHELF), listed.includes(SITE)], [false, false, false]);
+	binHandler(d, "[data-bm-bin]").fn({ currentTarget: { getAttribute: () => BIN_B } });
+	check("chosen: it says where, and the button says it adds", [/Goes on <b>Shelf B\/2<\/b>/.test(binList(d)), d.get_primary_btn().__state.text], [true, "Create and add"]);
+	check("the pick clears the search, and the list goes", [d.values.bin_search, /data-bm-bin=/.test(binList(d))], ["", false]);
+	fillItem(d);
+	await d.click_primary();
+	await settle();
+	const put = writesTo(server, "create_and_assign").pop();
+	check("create_and_assign onto the chosen bin", put && put.args.warehouse, BIN_B);
+	await until(() => registry.dialogs.length);
+	check("that bin is open: one entry", [world.path(), world.entries.length], ["/desk/bin-manager/" + encodeURIComponent(BIN_B), entries + 1]);
+	check("the notice is on it", /create_and_assign done/.test(registry.found[".bm-notice"].__state.html || ""), true);
+	const count = registry.dialogs.pop();
+	check("its count opened straight away, saying why", [!!count && /Change the quantity of FITTING, ELBOW, 2 IN/.test(count.opts.title), !!(count && count.fields_dict.bm_fresh), count && count.shown], [true, true, true]);
+	check("and only once", registry.dialogs.length, 0);
+	count.values.qty = 6;
+	await count.click_primary();
+	await settle();
+	const counted = writesTo(server, "set_count").pop();
+	check("the count saves as any count does", counted && [counted.args.item_code, counted.args.warehouse, counted.args.qty], ["PDT-0420", BIN_B, 6]);
+	world.back();
+	await settle();
+	check("Back returns to the picker", world.path(), "/desk/bin-manager");
+});
+
+test("the real page: New item on a bin starts on that bin; No bin leaves it on none", async () => {
+	const { server, world, registry, click } = loadPage();
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	const entries = world.entries.length;
+	click({ "data-act": "create" });
+	const d = registry.dialogs.pop();
+	check("it starts on this bin", [/Goes on <b>Bin A1-1-1<\/b>/.test(binList(d)), d.opts.primary_action_label], [true, "Create and add"]);
+	fillItem(d);
+	await d.click_primary();
+	await settle();
+	check("create_and_assign here, no route change", [writesTo(server, "create_and_assign").pop().args.warehouse, world.entries.length], [BIN_A, entries]);
+	await until(() => registry.dialogs.length);
+	const count = registry.dialogs.pop();
+	check("its count opened", !!count && !!count.fields_dict.bm_fresh, true);
+	count.hide();
+
+	click({ "data-act": "create" });
+	const e = registry.dialogs.pop();
+	binHandler(e, "[data-bm-change]").fn();
+	check("No bin: on no bin, and the button says so", [/On no bin/.test(binList(e)), e.get_primary_btn().__state.text], [true, "Create item"]);
+	fillItem(e, Object.assign({}, NEW_ITEM, { item_code: "PDT-0423" }));
+	await e.click_primary();
+	await settle();
+	check("create_item, still on this bin's screen", [writesTo(server, "create_item").pop().args.item_code, world.entries.length], ["PDT-0423", entries]);
+	check("no count for an item on no bin", registry.dialogs.length, 0);
+	check("the notice says it is on no bin", /on no bin yet/.test(registry.found[".bm-notice"].__state.html || ""), true);
+});
+
+test("the real page: a lost reply fixes the bin; Add this one instead only for the bin on screen", async () => {
+	const { server, world, registry, click } = loadPage();
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	server.fail.set("create_and_assign", [{ status: 0, message: "Could not reach the server." }]);
+	click({ "data-act": "create" });
+	const d = registry.dialogs.pop();
+	fillItem(d);
+	await d.click_primary();
+	await settle();
+	check("the dialog stays open with the sentence", [d.shown, /Could not reach/.test(msgOf(d))], [true, true]);
+	check("the bin can no longer be changed", /data-bm-change/.test(binList(d)), false);
+	binHandler(d, "[data-bm-change]").fn();
+	check("not even by the old button", /Goes on <b>Bin A1-1-1<\/b>/.test(binList(d)), true);
+	check("the code, name, group, unit and bin search are read-only now", ["item_code", "item_name", "item_group", "stock_uom", "bin_search"].map((f) => d.props[`${f}.read_only`]), [1, 1, 1, 1, 1]);
+	typeBin(d, "shelf");
+	check("and typing in the bin search lists nothing", /data-bm-bin=/.test(binList(d)), false);
+	binHandler(d, "[data-bm-bin]").fn({ currentTarget: { getAttribute: () => BIN_B } });
+	check("nor does a pick from an old list change it", /Goes on <b>Bin A1-1-1<\/b>/.test(binList(d)), true);
+	await d.click_primary();
+	await settle();
+	const sent = writesTo(server, "create_and_assign");
+	check("the retry goes to the same bin with the same reference", [sent.length, sent[1].args.warehouse, sent[1].args.client_ref === sent[0].args.client_ref], [2, BIN_A, true]);
+
+	// The bin-less path locks the same way: no client_ref there, so a changed code would make a second Item.
+	const loose = loadPage();
+	loose.world.go_to("/desk/bin-manager");
+	await settle();
+	loose.server.fail.set("create_item", [{ status: 0, message: "Could not reach the server." }]);
+	loose.click({ "data-act": "create" });
+	const n = loose.registry.dialogs.pop();
+	fillItem(n);
+	await n.click_primary();
+	await settle();
+	check("on no bin: locked too, and says it stays on no bin", [n.props["item_code.read_only"], n.props["item_name.read_only"], /On no bin, as the first try was sent/.test(binList(n))], [1, 1, true]);
+	// A refusal in words saved nothing: the person fixes the box and tries again.
+	const refused = loadPage();
+	refused.world.go_to("/desk/bin-manager");
+	await settle();
+	refused.server.fail.set("create_item", [{ status: 417, exc_type: "ValidationError", message: "Choose a group that holds items." }]);
+	refused.click({ "data-act": "create" });
+	const r = refused.registry.dialogs.pop();
+	fillItem(r);
+	await r.click_primary();
+	await settle();
+	check("a refusal in words does not lock", [r.props["item_code.read_only"], /Choose a group/.test(msgOf(r)), /type part of the bin/.test(binList(r))], [undefined, true, true]);
+
+	// The preview's "Add this one instead" adds to the bin on screen: offered only while that is the bin chosen.
+	const preview = loadPage();
+	preview.world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	preview.click({ "data-act": "create" });
+	const p = preview.registry.dialogs.pop();
+	const answer = { exists: { item_code: "PDT-0009", usable: true, stocked: true }, similar: [], blocking: [], advice: [], will_refuse: false };
+	const page = preview.page.bin_manager;
+	page.draw_preview(p, answer, true);
+	check("for this bin: offered", /data-bm-instead="PDT-0009"/.test(p.fields_dict.preview.$wrapper.__state.html), true);
+	page.draw_preview(p, answer, false);
+	check("for another bin or none: not offered", /data-bm-instead/.test(p.fields_dict.preview.$wrapper.__state.html), false);
+	check("and the button stays off for an item that exists", p.get_primary_btn().__state.props.disabled, true);
+});
+
+test("the real page: with a bin chosen, typing still lists the other bins, and a pick replaces it", async () => {
+	const { server, world, registry, click } = loadPage();
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	click({ "data-act": "create" });
+	const d = registry.dialogs.pop();
+	check("it starts on this bin, with nothing listed", [/Goes on <b>Bin A1-1-1<\/b>/.test(binList(d)), /data-bm-bin=/.test(binList(d))], [true, false]);
+	typeBin(d, "sf");
+	const listed = binList(d);
+	check("typing lists the others under the choice", [/Goes on <b>Bin A1-1-1<\/b>/.test(listed), listed.includes(`data-bm-bin="${BIN_B}"`)], [true, true]);
+	check("never the bin already chosen, nor the boneyard", [listed.includes(`data-bm-bin="${BIN_A}"`), listed.includes(BONEYARD)], [false, false]);
+	binHandler(d, "[data-bm-bin]").fn({ currentTarget: { getAttribute: () => BIN_B } });
+	check("the pick replaces the bin and clears the search", [/Goes on <b>Shelf B\/2<\/b>/.test(binList(d)), d.values.bin_search, /data-bm-bin=/.test(binList(d))], [true, "", false]);
+	check("the button still says it adds", d.get_primary_btn().__state.text, "Create and add");
+	fillItem(d);
+	await d.click_primary();
+	await settle();
+	check("the save goes to the bin picked last", writesTo(server, "create_and_assign").pop().args.warehouse, BIN_B);
+});
+
+test("the real page: a search that finds nothing offers New item with what was typed", async () => {
+	const { world, registry, click } = loadPage({ search_items: [] });
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	click({ "data-act": "add" });
+	const add = registry.dialogs.pop();
+	add.values.query = "PDT-0777";
+	add.fields_dict.query.$input.__state.handlers.find((h) => h.evt === "input").fn();
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	await settle();
+	const results = add.fields_dict.results.$wrapper;
+	check("no match: the button", /No item matches\.[\s\S]*data-bm-new="1"/.test(results.__state.html), true);
+	results.__state.handlers.find((h) => h.selector === "[data-bm-new]").fn();
+	const d = registry.dialogs.pop();
+	check("Add existing item closed; New item opened on this bin with the code", [add.shown, d.opts.title, d.values.item_code, /Goes on <b>Bin A1-1-1<\/b>/.test(binList(d))], [false, "New item", "PDT-0777", true]);
+
+	// From the picker's item filter: the name, on no bin.
+	const picker = loadPage({ search_items: [] });
+	picker.world.go_to("/desk/bin-manager");
+	await settle();
+	picker.click({ "data-act": "item-filter" });
+	const f = picker.registry.dialogs.pop();
+	f.values.query = "elbow 2 in";
+	f.fields_dict.query.$input.__state.handlers.find((h) => h.evt === "input").fn();
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	await settle();
+	f.fields_dict.results.$wrapper.__state.handlers.find((h) => h.selector === "[data-bm-new]").fn();
+	const n = picker.registry.dialogs.pop();
+	check("from the item filter: the name, on no bin", [n.values.item_name, n.values.item_code, /On no bin/.test(binList(n))], ["elbow 2 in", undefined, true]);
+
+	// Someone who may not create items is not offered it.
+	const plain = loadPage({ search_items: [], boot: Object.assign({}, BOOT, { can_create_items: false }) });
+	plain.world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	plain.click({ "data-act": "add" });
+	const a = plain.registry.dialogs.pop();
+	a.values.query = "PDT-0777";
+	a.fields_dict.query.$input.__state.handlers.find((h) => h.evt === "input").fn();
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	await settle();
+	check("without Item create: no button, no pointer to one", [/data-bm-new/.test(a.fields_dict.results.$wrapper.__state.html), /New item/.test(a.fields_dict.results.$wrapper.__state.html)], [false, false]);
+});
+
+test("the real page: a copy of the bundle below the level keeps the bin's own New item", async () => {
+	const { server, world, registry, click } = loadPage({ bundle_version: 5 });
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	click({ "data-act": "create" });
+	const d = registry.dialogs.pop();
+	check("the dialog it always was: this bin, no choice", [d.opts.title, !!d.fields_dict.bin_list, d.opts.primary_action_label], ["New item on this bin", false, "Create and add"]);
+	fillItem(d);
+	await d.click_primary();
+	await settle();
+	check("saved through create_and_assign on this bin", writesTo(server, "create_and_assign").pop().args.warehouse, BIN_A);
+	check("no count opened from an old copy", registry.dialogs.length, 0);
+});
+
 test("the bundle's level and the page's are one number", () => {
-	const level = Number(/const BM_SPLIT_LEVEL = (\d+);/.exec(fs.readFileSync(PAGE_JS, "utf8"))[1]);
-	check("BM_SPLIT_LEVEL is the bundle's VERSION", level, BUNDLE_VERSION);
+	const page = fs.readFileSync(PAGE_JS, "utf8");
+	const create = Number(/const BM_CREATE_LEVEL = (\d+);/.exec(page)[1]);
+	const split = Number(/const BM_SPLIT_LEVEL = (\d+);/.exec(page)[1]);
+	check("BM_CREATE_LEVEL is the bundle's VERSION", create, BUNDLE_VERSION);
+	check("BM_SPLIT_LEVEL is at or below it", split <= BUNDLE_VERSION, true);
 });
 
 // ------------------------------------------------------------------ run

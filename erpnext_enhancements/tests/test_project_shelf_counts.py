@@ -1094,7 +1094,9 @@ class TestTheWiring(unittest.TestCase):
 	def test_the_page_draws_the_split_only_from_a_bundle_that_has_it(self):
 		version = int(re.search(r"const VERSION = (\d+);", BUNDLE.read_text(encoding="utf-8")).group(1))
 		level = int(re.search(r"const BM_SPLIT_LEVEL = (\d+);", PAGE.read_text(encoding="utf-8")).group(1))
-		self.assertEqual(version, level)
+		# At or below, not equal: the bundle moved to 6 for New item (v1.894.0), and a level-5 copy still has
+		# everything the split needs, so the page keeps drawing it from one.
+		self.assertLessEqual(level, version)
 		self.assertIn("this.split_ready() && this.bm.count_names_jobs", PAGE.read_text(encoding="utf-8"))
 
 	def test_this_suite_has_its_own_ci_step(self):

@@ -33,7 +33,7 @@ model, the pure rules and the label reads.
 | `warehouse_map_rules.py` | Every judgement the map makes: what a box may be, a box's front view (the shelves and bins under its warehouse, numbers and position words in the order a person sees them, or the box's own order), the boxes worth placing, which map and box show a warehouse, and a bin's color. No Frappe, no I/O; the endpoints are `api/warehouse_map.py` |
 | `warehouse_map_files.py` | The map's two doc_events on other DocTypes, and its boot flag: `refuse_public_file` (`File` `validate`: a File attached to a map is never public), `follow_warehouse_rename` (`Warehouse` `after_rename`: a box's own order follows a rename; cannot raise), `has_visible_map` (`frappe.boot.ee_warehouse_map`) and `clear_boot_cache` (drops the Desk's cached boot data when a map's visibility changes; cannot raise). Imports nothing but Frappe at load |
 | `page/warehouse_map/` | The Warehouse Map page (`/desk/warehouse-map`, v1.818.0): a floor, a floor with one box open, and the editor, each its own history entry; item search; print. v1.820.0: making a bay, shelf or bin from the editor. v1.821.0: the Free space view and the walk for a count |
-| `bin_assignments.py` | Bin assignments (v1.689.0): which items a bin holds, as ERPNext Putaway Rules. `assign`, `unassign`, `move_to`, `send_to_boneyard`, `set_count` (all logged and undoable through `api/stock_scan.py`), and `ensure_assignment`, the plain helper. See *Bin assignments* below |
+| `bin_assignments.py` | Bin assignments (v1.689.0): which items a bin holds, as ERPNext Putaway Rules. `assign`, `unassign`, `move_to`, `send_to_boneyard`, `set_count` (all logged and undoable through `api/stock_scan.py`), and `ensure_assignment`, the plain helper. Since v1.894.0 also `create_item`, the Bin Manager's New item on no bin. See *Bin assignments* below |
 | `job_site_rules.py` | Every judgement about job-site warehouses (v1.801.0): a site's name, which jobs get one, whose job a take at a site is, which job a transfer carries, and the arithmetic that takes job sites out of a total and out of ERPNext's rolled-up projected quantities. No Frappe, no I/O. See *Job sites* below |
 | `job_sites.py` | Reads and creates job sites: `ensure_site` (opened on first use, the one write made past permissions), `site_project`, `site_warehouses`, `refuse_as_bin`. Every read is safe before the Warehouse field exists |
 | `project_shelf_rules.py` | Every judgement about the Project Shelf (v1.817.0): where a purchase line is received, whose job a move onto or off the shelf carries, the three-way split of an item's on-hand (shop, shelf, job sites), and the arithmetic that reads the shelf's ledger by job and reports what the tags do not account for. No Frappe, no I/O. See *The Project Shelf* below |
@@ -1172,6 +1172,36 @@ list in the page):
 | Unassign | `unassign`; with stock here it first offers Move or Send to boneyard (the server refuses unassign with stock) | `can_manage` |
 | Add existing item | `api/stock_scan.search_items`, then `assign` | `can_manage`, not the boneyard |
 | New item | `create_and_assign` (below), with `check_new_item`'s preview while typing | `can_manage` and Item create, not the boneyard |
+
+**New item from every screen (v1.894.0).** The operations manager asked on 2026-12-09 for "an add
+item to the database button in the BIN Manager", and picked Option A: New item beside the tabs on
+the picker, By project, Job sites and Problems, and on a bin as before, **with the bin optional**.
+Opened at a bin an item may be put on, it starts on that bin; anywhere else on none, and typing part
+of a bin's name finds one (never the boneyard, the Project Shelf or a job site), even with a bin
+chosen: a pick replaces it. With a bin the save
+is `create_and_assign` unchanged; with none it is **`create_item`** (below). A create onto a bin
+other than the one on screen opens that bin (one history entry: Back returns to where the dialog was
+opened), with the save's notice, and on the bin the new item's count opens at once as a second
+dialog the person may close. A search that finds nothing (Add existing item, the picker's item
+filter) offers New item with what was typed. A try whose reply never came makes the code, name,
+group, unit and bin read-only, so a retry cannot switch paths or, on the bin-less path, make a second
+Item. The page draws all of it only from a bundle at `BM_CREATE_LEVEL` (6) or newer;
+a tab holding an older copy keeps the bin's own New item and says to reload elsewhere.
+
+**`create_item(item_code, item_name, item_group, stock_uom)`** (POST) makes the same quick Item from
+the same helpers (`_quick_item_spec`, `_check_quick_item`, `_quick_item`: the same refusals, inserted
+as the user, the naming guard on insert) on no bin: its Item Default names the default company and no
+warehouse, and no Putaway Rule is made. The page's gate and **Item create** are checked first, before
+anything about the item is read. Nothing is logged, because a Stock Scan Log row needs a warehouse, so
+it takes no `client_ref` and has no Undo; a resend within 10 minutes by the same person with the same
+name answers with the Item its first request made (`repeated`), unless a `created_item` log row
+records that Item (made on a bin or a store run), and anything else with that code is "already in
+ERPNext". A retry racing the first insert is the 409 "still being recorded", as on
+`create_and_assign`. A bin-less Item does **not** join the weekly "New Items From Store Runs" review:
+that review is a Stock Scan Log list, a log row requires a warehouse, and making it optional would
+reach undo, the recent-save lists and the messages. Whether those Items need the review, and how, is
+a follow-up Task. `create_item` needs Item create, as making an Item on its form does, and the Monday
+naming digest still flags any new Item that fails the naming rules.
 
 Each save is logged on `Stock Scan Log`; the page lists your recent saves on this bin
 (`get_recent`, filtered to saves to or out of it) with Undo (`api/stock_scan.undo`).
@@ -2508,7 +2538,7 @@ python -m unittest erpnext_enhancements.tests.test_supplier_return_rules -v  # S
 python -m unittest erpnext_enhancements.tests.test_supplier_returns -v       # frappe stub on SQLite: each accounting case's documents, the money rule, the email
 python -m unittest erpnext_enhancements.tests.test_job_sites -v           # job_site_rules; sites, moves, takes and totals on test_bin_assignments' stub; the setup patch
 python -m unittest erpnext_enhancements.tests.test_project_shelf -v       # project_shelf_rules; the shelf, by-job stock, moves, takes, totals and purchase-line defaults on the same stub; the rename patch
-python -m unittest erpnext_enhancements.tests.test_bin_manager -v         # create_and_assign, manager_boot, and the page under node (scripts/test_bin_manager.mjs)
+python -m unittest erpnext_enhancements.tests.test_bin_manager -v         # create_and_assign, create_item, manager_boot, and the page under node (scripts/test_bin_manager.mjs)
 python -m unittest erpnext_enhancements.tests.test_count_desk -v          # count_desk_rules, api/count_desk on a frappe stub, and the page under node (scripts/test_count_desk.mjs)
 python -m unittest erpnext_enhancements.tests.test_warehouse_transactions -v  # the report, its kinds, Project filter, rooms, By person and By item views, hub links
 python -m unittest erpnext_enhancements.tests.test_inventory_reports -v   # the four inventory reports: status rules, shelf and site split, project roll-up, queries, export, hub links
