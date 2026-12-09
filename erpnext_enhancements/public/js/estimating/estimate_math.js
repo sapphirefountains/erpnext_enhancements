@@ -21,13 +21,13 @@ export const MARKUP_FIELDS = {
 	Expense: "markup_expense",
 };
 export const BURDENED_COST_TYPES = ["Labor"];
-// The labor burden and insurance are multipliers (1.40 = 40% added; the 2026-12-09 meeting); the rest are percents.
+// The labor burden and insurance are multipliers (1.50 = 50% added; the 2026-12-09 meeting); the rest are percents.
 export const BURDEN_FIELD = "labor_burden_factor";
 export const FACTOR_OVERHEADS = { insurance: "insurance_factor" };
 export const FACTOR_FIELDS = [BURDEN_FIELD, ...Object.values(FACTOR_OVERHEADS)];
 // The twin of FACTOR_BANDS: insurance 1.00 to 1.25 (a typed 2 is a percent by mistake), the burden 1 to 3.
 export const FACTOR_BANDS = {
-	labor_burden: [1, 3, "1.40 for 40%"],
+	labor_burden: [1, 3, "1.50 for 50%"],
 	insurance: [1, 1.25, "1.02 for 2%"],
 };
 
@@ -107,7 +107,7 @@ export function parse_rate(raw) {
 	return value;
 }
 
-/** A multiplier as the percent it adds: 1.4 -> 40, "1.07" -> 7; "" / null -> null; 0 -> 0 (none). */
+/** A multiplier as the percent it adds: 1.5 -> 50, "1.07" -> 7; "" / null -> null; 0 -> 0 (none). */
 export function factor_pct(raw) {
 	const value = parse_rate(raw);
 	if (value === null) return null;

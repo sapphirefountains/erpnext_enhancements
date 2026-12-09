@@ -6,15 +6,15 @@ rate, and ``insurance_pct`` 2 meant 2% of the cost of work. Now they are typed a
 dropped. A line's or phase's ``insurance_override`` is a multiplier as well. This fills the new fields.
 
 The conversion is ``multiplier = 1 + percent / 100``, the one that keeps every price the same, with one
-exception on rate cards (below). **The rule is pending the operations manager's confirmation** (asked
-2026-12-09, with the data this docstring describes); change :func:`card_factor` if he decides otherwise.
+exception on rate cards (below). The operations manager confirmed it on 2026-12-09, with the data this
+docstring describes, together with the insurance band of 1.25 and converting the test site's demo estimate.
 
 1. **Rate cards.** A percent field holding a value inside the multiplier's band, above 1 (burden up to 3,
    insurance up to 1.25: ``estimate_math.FACTOR_BANDS``), is taken as a multiplier somebody already typed
-   there and copied as it is: the test site's Standard card held burden 1.4 and insurance 1.07, the draft
-   values of the 2026-12-09 meeting typed into the percent fields. Any other non-zero value is a percent
-   and converts, so an insurance of 2 becomes 1.02, never 2.0 (100%), and a 1 is 1%. A 0 is left as 0
-   on the new field (none), so the draft-rates seed can fill it. A card whose multiplier is already set
+   there and copied as it is: the test site's Standard card held multipliers typed into both percent
+   fields. Any other non-zero value is a percent and converts, so an insurance of 2 becomes 1.02, never
+   2.0 (100%), and a 1 is 1%. A 0 is left as 0 on the new field (none): the rates are typed on the card
+   by hand, never by a patch, since this repository is public. A card whose multiplier is already set
    is left alone. **The misread that remains**: a true percent from just above 1 to the band's top (an
    insurance of 1.2 meaning 1.2%) is taken as a multiplier (20%). Neither site held one on 2026-12-09.
 2. **Estimates**: every non-zero percent converts by ``1 + percent / 100``, and the estimate is priced
@@ -35,15 +35,15 @@ exception on rate cards (below). **The rule is pending the operations manager's 
    Error Log, since it could not be saved afterwards.
 
 Before writing it, on 2026-12-09 (read-only SELECTs): production had no Estimate and one rate card,
-Standard, every rate 0, so this changes nothing there. The test site had the Standard card at burden 1.4
-and insurance 1.07 (kept as multipliers), and one demo estimate, EST-26-0001, at burden 35% and insurance
-2% with no insurance override (to 1.35 and 1.02; its total stays 72,739.48).
+Standard, every rate 0, so this changes nothing there. The test site had the Standard card with both
+percent fields holding values inside the bands (kept as multipliers), and one demo estimate, EST-26-0001,
+at burden 35% and insurance 2% with no insurance override (to 1.35 and 1.02; its total stays 72,739.48).
 
-**EST-26-0001 is a protected demo record on the test site**, and this patch would rewrite its burden and
-insurance there (35 -> 1.35, 2 -> 1.02; its stored figures re-stored unchanged, an Info comment added).
-That waits on the operations manager's OK as well. If he says no, put its name in :data:`LEAVE_ALONE`.
-Note what that means: its stored figures stay as they are, but the engine reads only the multipliers
-now, so the next save of it would price it with no burden and no insurance and its total would drop.
+**EST-26-0001 is a protected demo record on the test site**, and the operations manager approved
+converting it (2026-12-09): 35 -> 1.35, 2 -> 1.02, its stored figures re-stored unchanged under the
+to-the-cent check, an Info comment added. :data:`LEAVE_ALONE` stays as the way to exempt an estimate.
+Note what exempting one means: its stored figures stay as they are, but the engine reads only the
+multipliers now, so its next save would price it with no burden and no insurance and its total would drop.
 
 Post model sync: the new columns must exist. Each step through ``estimating.seed.run``, so it never
 raises. A second run writes nothing that has already been written: a filled multiplier is skipped, and
@@ -59,7 +59,9 @@ PATCH = "estimate_rate_multipliers"
 PAIRS = (("labor_burden_pct", "labor_burden_factor"), ("insurance_pct", "insurance_factor"))
 WORDS = {"labor_burden_pct": "labor burden", "insurance_pct": "insurance"}
 
-#: Estimates this patch must not touch, by name (empty: it converts every one). See the module docstring.
+#: Estimates this patch must not touch, by name. Empty: the operations manager approved converting the test
+#: site's demo estimate, EST-26-0001, on 2026-12-09. Kept, with its Error Log path, for any estimate that must
+#: be exempted later. See the module docstring.
 LEAVE_ALONE = ()
 
 #: Site default set once the estimates step has run: from then on, insurance overrides are multipliers.
@@ -68,7 +70,7 @@ MARKER = "estimate_rate_multipliers_overrides_done"
 
 def card_factor(pct, field="labor_burden_factor"):
 	"""A rate card's stored percent as the multiplier ``field``: 0 stays 0 (none); a value above 1 and
-	inside the field's band is one already (burden 1.4, insurance 1.07); anything else is 1 + pct/100."""
+	inside the field's band is one already (burden 1.5, insurance 1.05); anything else is 1 + pct/100."""
 	pct = float(pct or 0)
 	if not pct:
 		return 0.0
@@ -307,7 +309,7 @@ def execute():
 		PATCH,
 		"rate cards",
 		_convert_cards,
-		"type Labor Burden Multiplier and Insurance Multiplier on each rate card (1.40 = 40% added)",
+		"type Labor Burden Multiplier and Insurance Multiplier on each rate card (1.50 = 50% added)",
 	)
 	seed.run(
 		PATCH,

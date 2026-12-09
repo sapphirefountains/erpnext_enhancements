@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Estimate form, the 2026-12-09 meeting (A4).** The operations manager and the CEO met on the schedule
-  of values and estimates and agreed five changes. They are built here as one draft for review. Nothing
-  merges before the operations manager has confirmed the multiplier conversion (below).
+  of values and estimates and agreed five changes. They are built here as one draft for review. The
+  operations manager then confirmed the multiplier conversion, the insurance band and converting the test
+  site's demo estimate (below).
   - **An estimate links to an opportunity or a project, never both.** A new job's estimate names its
     opportunity. One on a project is only for a change order, and the field now reads *Project (Change
     Orders Only)*, with help text saying so. Picking one locks the other on the form
@@ -31,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     that has it ticked keeps its phases and its job kind. None has it on either site: production has
     no estimates, and the test site's one demo has it unticked (read-only SELECTs, 2026-12-09). The
     Rental template stays.
-  - **The labor burden and insurance are multipliers.** You type 1.40 instead of 40%, and 1.07 instead
+  - **The labor burden and insurance are multipliers.** You type 1.50 instead of 50%, and 1.07 instead
     of 7%. The new fields are `labor_burden_factor` and `insurance_factor` (Float, 4 places) on the
     Estimate and the Estimate Rate Card. A line's and a phase's `insurance_override` now holds a
     multiplier too. A blank, 0 or 1 means none. Each multiplier has a band (`FACTOR_BANDS`): the labor
@@ -42,10 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     percents), are unchanged. Both engines and `estimate_math_cases.json` changed together, with new
     `factor_pct` cases. The editor shows a labor row's markup as "burden ×1.35 + 10%", and an insurance
     override's inherited value as a multiplier.
-  - **Converting the stored percents (patch `estimate_rate_multipliers`). The rule waits on the
-    operations manager.** The stored data did not settle it, because the test site holds both kinds:
-    its demo estimate stores burden 35 and insurance 2 as true percents, while its Standard card already
-    holds 1.4 and 1.07, multipliers typed into the percent fields. The patch converts an estimate by
+  - **Converting the stored percents (patch `estimate_rate_multipliers`).** The stored data did not
+    settle the rule, because the test site holds both kinds: its demo estimate stores burden 35 and
+    insurance 2 as true percents, while its Standard card already holds multipliers typed into the
+    percent fields. The operations manager confirmed the rule as built on 2026-12-09. The patch converts an estimate by
     `1 + pct/100`, the only rule that leaves every price unchanged. It re-stores the estimate only when
     every line, every phase and the total match to the cent, keeps `modified` (`db_update`), and leaves
     an Info comment. On the test site, EST-26-0001 goes to 1.35 and 1.02 and its total stays 72,739.48.
@@ -53,22 +54,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     any other value converts, so a card's insurance of 2 becomes 1.02, never ×2.
     Production has no estimates and an all-zero card, so the patch changes nothing there.
     The whole rule is three small functions (`estimate_factor`, `card_factor`, `override_factor`), each
-    tested on its own. EST-26-0001 is a protected demo record, so changing it also waits on his OK.
-    `LEAVE_ALONE` names any estimate the patch must not touch, and it is empty for now. An estimate left
-    out keeps its stored figures, but its next save would price it with no burden and no insurance.
+    tested on its own. EST-26-0001 is a protected demo record; the operations manager approved
+    converting it. `LEAVE_ALONE` names any estimate the patch must not touch. It is empty, and kept with
+    its Error Log path for a later exemption. An estimate left out keeps its stored figures, but its next
+    save would price it with no burden and no insurance.
   - **One Standard rate card, defaulted and hidden.** The Estimate's `rate_card` field is hidden. A new
     estimate is still set to the default card and copies its rates once, and its own rates stay
     editable. A multiplier of 1 counts as no rate (`rate_is_set`), so a new estimate with only 1s typed
     still copies the card.
-  - **Draft rates on Standard (patch `seed_estimate_rate_card_drafts`).** These are draft values, not
-    final: labor cost 85 an hour, burden 1.4, material markup 30%, subcontractor markup 20%. Deciding
-    the final markups is an open action item for the operations manager and the CEO. The patch is
-    insert-only, field by field: it makes Standard if it is missing, otherwise fills only a 0 or blank
-    field, and ticks Default only when no enabled card is the default. Production's Standard card is all
-    zeros, so all four values are written there; that is a production data write. On the test site the
-    card already holds them, so nothing changes. To change them later, edit the card in the Desk. The
-    v1.832.0 seed kept every rate out of this public repository; these four are the meeting's working
-    numbers, written down on request.
+  - **No rate is written by code.** The four draft rates from the meeting stay out of this repository
+    while it is public: no patch seeds them, and the Standard card stays as it is on deploy. They are
+    entered on production's Standard card by hand, through an approval card, after the deploy. (An
+    earlier draft of this change had a `seed_estimate_rate_card_drafts` patch for them; it was dropped.)
   - **The entry areas share one style and sit closer together.** The Rates section is three headed
     columns: *Labor and Tax*, *Markup by Cost Type* (material, equipment, subcontractor, expense) and
     *Added to the Price* (contingency, insurance multiplier, fee, commission). The labels are plain
@@ -111,8 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       become more than 1.25, and a burden above 200% more than 3. That card or estimate, and anything
       copied from it, could not have been saved. It is now left as it is and named in the Error Log.
     - *The band does not catch every misread*: insurance of 1.2 meant as 1.2% is inside it and adds 20%,
-      and a 1 meant as 1% adds nothing. Whether to narrow it is the operations manager's call. Until
-      then, `factor_readout` shows what a multiplier adds as it is typed ("= 20% added"), under both form
+      and a 1 meant as 1% adds nothing. The operations manager kept the band at 1.25 (2026-12-09), so
+      `factor_readout` shows what a multiplier adds as it is typed ("= 20% added"), under both form
       fields and beside the editor's insurance override.
     - *A "%" typed into the two form fields slipped through,* because the Float control turns "2%" into
       2 before any handler runs. The form now reads the raw text from the input, refuses a `%` and clears

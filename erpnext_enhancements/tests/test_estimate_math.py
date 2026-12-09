@@ -39,12 +39,12 @@ class TestRates(unittest.TestCase):
 		self.assertEqual(em.pct_factor(0), 1.0)
 		self.assertEqual(em.pct_factor(7), 1.07)
 		with self.assertRaises(ValueError):
-			em.factor_pct("x1.4")
+			em.factor_pct("x1.5")
 
 	def test_factor_problem_refuses_a_percent_and_holds_each_band(self):
 		# Review of A4: labor burden 1 to 3, insurance 1 to 1.25; a "%" is refused with the multiplier to type.
 		for name, raw in (
-			("labor_burden_factor", 1.4),
+			("labor_burden_factor", 1.6),
 			("labor_burden_factor", 3),
 			("labor_burden_factor", "2"),
 			("insurance_factor", 1.07),
@@ -67,7 +67,7 @@ class TestRates(unittest.TestCase):
 			(
 				"labor_burden_factor",
 				40,
-				"40 is outside the band. The labor burden is a multiplier: type 1.40 for 40% (from 1.00 to 3.00",
+				"40 is outside the band. The labor burden is a multiplier: type 1.50 for 50% (from 1.00 to 3.00",
 			),
 			("labor_burden_factor", "35%", "35% is a percent"),
 			("insurance_override", "abc", "abc is not a number"),

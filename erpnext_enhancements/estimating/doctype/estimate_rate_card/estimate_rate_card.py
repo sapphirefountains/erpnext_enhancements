@@ -6,8 +6,8 @@
 An Estimate copies these when it is made and never reads them again, so editing a card changes
 future estimates only. Finance owns the numbers in the Desk (the operations manager, 2026-09-21). Since
 the 2026-12-09 meeting there is one card, "Standard", defaulted on every estimate and hidden from the
-Estimate form; ``patches/seed_estimate_rate_card_drafts.py`` fills its empty rates with DRAFT values,
-pending the final markups. The labor burden and insurance are multipliers (1.40 = 40% added).
+Estimate form. Its rates are entered by hand in the Desk, never by a patch. The labor burden and insurance
+are multipliers (1.50 = 50% added).
 """
 
 import frappe

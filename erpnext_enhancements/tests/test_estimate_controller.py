@@ -593,7 +593,7 @@ class TestOpportunityOrProjectAndMultipliers(unittest.TestCase):
 
 	def test_a_multiplier_outside_its_band_is_refused(self):
 		# labor burden 1 to 3; insurance 1 to 1.25, so a percent typed there (2, 3) cannot pass (review of A4)
-		for burden, insurance in ((0, 0), (None, None), (1, 1), (1.4, 1.07), (3, 1.25)):
+		for burden, insurance in ((0, 0), (None, None), (1, 1), (1.6, 1.07), (3, 1.25)):
 			new_estimate([], labor_burden_factor=burden, insurance_factor=insurance, meta=META).validate()
 		for field, value in (
 			("labor_burden_factor", 40),
@@ -638,12 +638,12 @@ class TestOpportunityOrProjectAndMultipliers(unittest.TestCase):
 		card_mod = importlib.reload(
 			importlib.import_module("erpnext_enhancements.estimating.doctype.estimate_rate_card.estimate_rate_card")
 		)
-		card = card_mod.EstimateRateCard(insurance_factor=2, labor_rate=85)
+		card = card_mod.EstimateRateCard(insurance_factor=2, labor_rate=90)
 		card.__dict__["meta"] = types.SimpleNamespace(get_label=lambda field: "<i>Insurance</i>")
 		with self.assertRaises(Thrown) as ctx:
 			card.validate()
 		self.assertIn("&lt;i&gt;Insurance&lt;/i&gt;: 2 is outside the band", str(ctx.exception))
-		card = card_mod.EstimateRateCard(insurance_factor=1.07, labor_burden_factor=1.4, labor_rate=85)
+		card = card_mod.EstimateRateCard(insurance_factor=1.07, labor_burden_factor=1.6, labor_rate=90)
 		card.__dict__["meta"] = META
 		card.validate()
 
@@ -670,7 +670,7 @@ class TestRateMultipliersPatch(unittest.TestCase):
 			k: getattr(self.frappe.db, k, None) for k in ("set_value", "table_exists", "has_column", "commit", "rollback", "exists")
 		}
 		self.cards = {
-			"Standard": {"name": "Standard", "labor_burden_pct": 1.4, "labor_burden_factor": 0, "insurance_pct": 1.07, "insurance_factor": 0},
+			"Standard": {"name": "Standard", "labor_burden_pct": 1.6, "labor_burden_factor": 0, "insurance_pct": 1.07, "insurance_factor": 0},
 			"Old": {"name": "Old", "labor_burden_pct": 35, "labor_burden_factor": 0, "insurance_pct": 0, "insurance_factor": 0},
 			"Done": {"name": "Done", "labor_burden_pct": 35, "labor_burden_factor": 1.5, "insurance_pct": 2, "insurance_factor": 1.03},
 		}
@@ -753,7 +753,7 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		# The whole conversion rule, three small functions: change these if the operations manager decides otherwise.
 		p = self.patch
 		self.assertEqual([p.estimate_factor(v) for v in (35, 2, 0, None, 7.5)], [1.35, 1.02, 0.0, 0.0, 1.075])
-		self.assertEqual([p.card_factor(v) for v in (1.4, 1.07, 35, 0, 3, 3.5)], [1.4, 1.07, 1.35, 0.0, 3, 1.035])
+		self.assertEqual([p.card_factor(v) for v in (1.6, 1.07, 35, 0, 3, 3.5)], [1.6, 1.07, 1.35, 0.0, 3, 1.035])
 		# insurance has the tighter band: 2 on a card is 2%, never x2 (review of A4)
 		ins = [p.card_factor(v, "insurance_factor") for v in (1.07, 1.25, 2, 1, 3, 0)]
 		self.assertEqual(ins, [1.07, 1.25, 1.02, 1.01, 1.03, 0.0])
@@ -761,7 +761,7 @@ class TestRateMultipliersPatch(unittest.TestCase):
 
 	def test_rate_cards_keep_a_typed_multiplier_and_convert_a_percent(self):
 		self.patch.execute()
-		self.assertEqual((self.cards["Standard"]["labor_burden_factor"], self.cards["Standard"]["insurance_factor"]), (1.4, 1.07))
+		self.assertEqual((self.cards["Standard"]["labor_burden_factor"], self.cards["Standard"]["insurance_factor"]), (1.6, 1.07))
 		self.assertEqual((self.cards["Old"]["labor_burden_factor"], self.cards["Old"]["insurance_factor"]), (1.35, 0))
 		self.assertEqual((self.cards["Done"]["labor_burden_factor"], self.cards["Done"]["insurance_factor"]), (1.5, 1.03), "already set")
 
@@ -874,10 +874,10 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		self.errors.clear()
 		self.globals.clear()
 		self.docs.clear()
-		self.stored("EST-10", [dict(self.LINES[1], insurance_override="40"), self.LINES[2]])
+		self.stored("EST-10", [dict(self.LINES[1], insurance_override="50"), self.LINES[2]])
 		self.patch.execute()
 		self.assertEqual(self.errors[-1], "Estimating: rate multipliers not set on EST-10")
-		self.assertIn('Line 1 insurance override 40 -> 1.4', messages[-1])
+		self.assertIn('Line 1 insurance override 50 -> 1.5', messages[-1])
 
 	def test_a_failure_and_a_leave_alone_estimate_each_get_an_error_log_line(self):
 		messages = []
@@ -907,80 +907,3 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		self.assertEqual(self.errors, ["Estimating: rate multipliers on EST-4"])
 		i = self.log.index("error")
 		self.assertEqual(self.log[i - 1 : i + 2], ["rollback", "error", "commit"])
-
-
-class TestDraftRatesSeed(unittest.TestCase):
-	"""patches/seed_estimate_rate_card_drafts: DRAFT values fill only empty rates on Standard."""
-
-	def setUp(self):
-		self.frappe = sys.modules["frappe"]
-		fr, db = self.frappe, self.frappe.db
-		self.saved = {k: getattr(fr, k, None) for k in ("new_doc", "log_error", "get_traceback")}
-		self.db_saved = {k: getattr(db, k, None) for k in ("set_value", "table_exists", "has_column", "commit", "rollback", "exists", "get_value")}
-		self.cards = {}
-		self.inserted = []
-
-		def exists(doctype, name=None):
-			if isinstance(name, dict):
-				return any(c.get("is_default") and not c.get("disabled") for c in self.cards.values())
-			return name in self.cards
-
-		def get_value(doctype, name, fields, as_dict=False, **k):
-			return Row({f: self.cards[name].get(f) for f in fields})
-
-		class Card(Row):
-			def insert(card, ignore_permissions=False):
-				self.cards[card["rate_card_name"]] = dict(card)
-				self.inserted.append(card["rate_card_name"])
-
-		fr.new_doc = lambda doctype: Card()
-		fr.log_error = lambda **k: self.fail(k)
-		fr.get_traceback = lambda: "traceback"
-		db.exists = exists
-		db.get_value = get_value
-		db.set_value = lambda doctype, name, values, **k: self.cards[name].update(values)
-		db.table_exists = lambda doctype: True
-		db.has_column = lambda doctype, column: True
-		db.commit = db.rollback = lambda: None
-		importlib.reload(importlib.import_module("erpnext_enhancements.estimating.seed"))
-		self.patch = importlib.reload(importlib.import_module("erpnext_enhancements.patches.seed_estimate_rate_card_drafts"))
-
-	def tearDown(self):
-		for k, v in self.saved.items():
-			setattr(self.frappe, k, v)
-		for k, v in self.db_saved.items():
-			setattr(self.frappe.db, k, v)
-
-	def test_an_all_zero_standard_card_gets_every_draft_rate(self):
-		self.cards["Standard"] = {"is_default": 1, "labor_rate": 0, "labor_burden_factor": 0, "markup_material": 0, "markup_subcontract": 0, "notes": "Seeded empty."}
-		self.patch.execute()
-		card = self.cards["Standard"]
-		self.assertEqual(
-			{f: card[f] for f in self.patch.DRAFT_RATES}, {"labor_rate": 85, "labor_burden_factor": 1.4, "markup_material": 30, "markup_subcontract": 20}
-		)
-		self.assertIn("DRAFT", card["notes"])
-		self.assertTrue(card["notes"].startswith("Seeded empty."))
-
-	def test_a_typed_rate_is_never_replaced_and_a_second_run_writes_nothing(self):
-		self.cards["Standard"] = {"is_default": 1, "labor_rate": 92, "labor_burden_factor": 0, "markup_material": 25, "markup_subcontract": 0}
-		self.patch.execute()
-		card = self.cards["Standard"]
-		self.assertEqual((card["labor_rate"], card["markup_material"]), (92, 25))
-		self.assertEqual((card["labor_burden_factor"], card["markup_subcontract"]), (1.4, 20))
-		before = dict(card)
-		self.patch.execute()
-		self.assertEqual(card, before)
-
-	def test_a_missing_standard_card_is_made_and_is_the_default_only_when_none_is(self):
-		self.patch.execute()
-		self.assertEqual(self.inserted, ["Standard"])
-		self.assertEqual(self.cards["Standard"]["is_default"], 1)
-		self.cards.clear()
-		self.inserted.clear()
-		self.cards["Other"] = {"is_default": 1}
-		self.patch.execute()
-		self.assertEqual(self.cards["Standard"]["is_default"], 0)
-
-
-if __name__ == "__main__":
-	unittest.main()

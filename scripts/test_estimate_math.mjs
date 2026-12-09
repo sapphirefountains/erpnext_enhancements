@@ -41,7 +41,7 @@ test("factor_pct matches the shared cases, and a multiplier prices like the perc
 	for (const [raw, expected] of CASES.factor_pct) assert.equal(em.factor_pct(raw), expected, String(raw));
 	assert.equal(em.pct_factor(35), 1.35);
 	assert.equal(em.pct_factor(7), 1.07);
-	assert.throws(() => em.factor_pct("x1.4"));
+	assert.throws(() => em.factor_pct("x1.5"));
 	const lines = [{ phase_number: 100, cost_type: "Labor", qty: 10, unit_cost: 85, cost_code: "13-100-L" }];
 	const r = em.price_estimate({ labor_burden_factor: 1.46, insurance_factor: 1.07, fee_pct: 10 }, [{ phase_number: 100 }], lines);
 	assert.equal(r.lines[0].burden_pct, 46);
@@ -52,7 +52,7 @@ test("factor_pct matches the shared cases, and a multiplier prices like the perc
 
 test("factor_problem refuses a percent and holds each band, word for word with Python", () => {
 	for (const [name, raw] of [
-		["labor_burden_factor", 1.4], ["labor_burden_factor", 3], ["labor_burden_factor", "2"],
+		["labor_burden_factor", 1.6], ["labor_burden_factor", 3], ["labor_burden_factor", "2"],
 		["insurance_factor", 1.07], ["insurance_factor", 1.25], ["insurance_override", " 1.05 "],
 		["insurance_factor", 0], ["insurance_factor", null], ["insurance_override", ""], ["insurance_factor", 1],
 	]) assert.equal(em.factor_problem(name, raw), null, `${name} ${raw}`);
@@ -60,7 +60,7 @@ test("factor_problem refuses a percent and holds each band, word for word with P
 		["insurance_override", "3%", "3% is a percent. Insurance is a multiplier: type 1.02 for 2%"],
 		["insurance_factor", 2, "2 is outside the band. Insurance is a multiplier: type 1.02 for 2% (from 1.00 to 1.25"],
 		["insurance_factor", 1.3, "outside the band"],
-		["labor_burden_factor", 40, "40 is outside the band. The labor burden is a multiplier: type 1.40 for 40% (from 1.00 to 3.00"],
+		["labor_burden_factor", 40, "40 is outside the band. The labor burden is a multiplier: type 1.50 for 50% (from 1.00 to 3.00"],
 		["labor_burden_factor", "35%", "35% is a percent"],
 		["insurance_override", "abc", "abc is not a number"],
 		["insurance_factor", 0.9, "outside the band"],
@@ -377,7 +377,7 @@ test("a row's Markup names the labor burden and the use tax, so its figures add 
 	assert.equal(ed.markup_text(lines[2], sub), "20%");
 	assert.equal(ed.markup_text(lines[0], em.price_estimate({ fee_pct: 10 }, [], [lines[0]]).lines[0]), "10%", "no burden set");
 	assert.equal(ed.COST_TYPE_LABELS.Subcontract, "Subcontractor");
-	assert.deepEqual([null, 0, 1, 1.4, "1.07"].map(ed.factor_text), ["1.00", "1.00", "1.00", "1.40", "1.07"]);
+	assert.deepEqual([null, 0, 1, 1.6, "1.07"].map(ed.factor_text), ["1.00", "1.00", "1.00", "1.60", "1.07"]);
 });
 
 test("both form scripts refuse to draw over a stylesheet that did not load", () => {

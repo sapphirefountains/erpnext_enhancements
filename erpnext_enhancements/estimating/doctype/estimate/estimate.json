@@ -303,7 +303,7 @@
   {
    "collapsible": 1,
    "collapsible_depends_on": "eval:!frappe.is_mobile()",
-   "description": "Set once for the whole estimate, copied from the Standard rate card when it is made, so a later change to the card never reprices it. Percents, except the labor cost per hour and the two multipliers (1.40 = 40% added). A line can still override its markup (not on labor), contingency, insurance, fee and commission under its MORE, and a phase the last four in Phase totals.",
+   "description": "Set once for the whole estimate, copied from the Standard rate card when it is made, so a later change to the card never reprices it. Percents, except the labor cost per hour and the two multipliers (1.50 = 50% added). A line can still override its markup (not on labor), contingency, insurance, fee and commission under its MORE, and a phase the last four in Phase totals.",
    "fieldname": "section_rates",
    "fieldtype": "Section Break",
    "label": "Rates",
@@ -338,7 +338,7 @@
    "permlevel": 1
   },
   {
-   "description": "Payroll taxes, insurance and benefits, as a multiplier on the labor cost per hour: 1.40 means an hour costs 1.40 times it. It counts as cost, so the margin shown is after it, and labor takes no markup. Blank or 1 means none.",
+   "description": "Payroll taxes, insurance and benefits, as a multiplier on the labor cost per hour: 1.50 means an hour costs 1.50 times it. It counts as cost, so the margin shown is after it, and labor takes no markup. Blank or 1 means none.",
    "fieldname": "labor_burden_factor",
    "fieldtype": "Float",
    "label": "Labor Burden Multiplier",
@@ -515,7 +515,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-09 15:00:00.000000",
+ "modified": "2026-12-09 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate",

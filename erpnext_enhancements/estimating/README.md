@@ -29,8 +29,8 @@ price         = cost of work + contingency + insurance + fee   (each a share of 
 commission    = price x commission %                            (internal: out of the margin)
 ```
 
-The **labor burden and insurance are multipliers** (the operations manager and the CEO, 2026-12-09): 1.40
-means an hour costs 1.40 times its labor cost, 1.07 means insurance adds 7% of the cost of work, and blank
+The **labor burden and insurance are multipliers** (the operations manager and the CEO, 2026-12-09): 1.50
+means an hour costs 1.50 times its labor cost, 1.07 means insurance adds 7% of the cost of work, and blank
 or 1 means none. Everything else is a percent. The engine turns a multiplier into the percent it adds
 (`estimate_math.factor_pct`), so the arithmetic is the same; a line's or phase's insurance override is a
 multiplier too. Each has a band (`estimate_math.FACTOR_BANDS`): the labor burden 1 to 3, insurance 1 to
@@ -64,9 +64,8 @@ already sent. A blank override inherits; `0` is a real rate.
   unit: `%`, "Multiplier", or "per Hour".
 - **One rate card, Standard, hidden from the form** (the 2026-12-09 meeting). Every new estimate is
   set to the default card and copies its rates once; the estimate's own rates stay editable. The card's
-  labor cost, burden and material and subcontractor markups were seeded with **draft** values
-  (`seed_estimate_rate_card_drafts`): the final markups are still to be decided. Change them on the
-  card (Estimate Rate Card > Standard).
+  rates are entered by hand in the Desk (Estimate Rate Card > Standard), never by a patch: the repository
+  is public, so no company rate is written into it.
 - **An opportunity or a project, never both** (the 2026-12-09 meeting). A new job's estimate links its
   opportunity; one on a project is a change order, and the project field says so. Picking one locks the
   other on the form, and the controller refuses both on a new estimate or when a link changes. An older
@@ -180,8 +179,7 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `estimate_value_streams` | The Design and Rental templates, a `value_stream` on the seeded ones lacking it, and an older estimate's streams ticked from its job kind (v1.892.0) |
 | `seed_estimate_scope_item` | Item **EST-SCOPE** (`SERVICE, ESTIMATE SCOPE`, non-stock, sales only, unit Unit) that every Quotation line uses, and a **0 Item Price** for it on the default selling price list |
 | `estimate_labor_burden` (v1.891.0) | Each stored `markup_labor` moves to `labor_burden_pct`, on rate cards and estimates; an estimate's figures are re-stored only when its total stays the same to the cent, else it is left alone and named in the Error Log |
-| `estimate_rate_multipliers` (v1.895.0) | The labor burden and insurance percents become multipliers (`1 + pct/100`) on estimates, with their insurance overrides; a rate card value above 1 and inside the field's band (burden up to 3, insurance up to 1.25) is taken as a multiplier already; overrides convert once, and a skipped estimate's are named in the Error Log. Re-stores an estimate only when every line, phase and the total stay the same to the cent. **Rule pending the operations manager's confirmation** |
-| `seed_estimate_rate_card_drafts` (v1.895.0) | **Draft** rates on the Standard card (labor 85/hr, burden 1.4, material 30%, subcontractor 20%): fills only a 0 or blank field, makes Standard if missing, ticks Default only when no card is |
+| `estimate_rate_multipliers` (v1.895.0) | The labor burden and insurance percents become multipliers (`1 + pct/100`) on estimates, with their insurance overrides; a rate card value above 1 and inside the field's band (burden up to 3, insurance up to 1.25) is taken as a multiplier already; overrides convert once, and a skipped estimate's are named in the Error Log. Re-stores an estimate only when every line, phase and the total stay the same to the cent. Rule confirmed by the operations manager, 2026-12-09 |
 
 Plus the fixture Custom Field `Quotation.custom_estimate` (read-only Link back to the Estimate).
 
