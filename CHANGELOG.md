@@ -7,6 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.891.0] - 2026-12-08
+
+### Changed
+
+- **Estimate form, from the owner's review on 2026-12-08 (part 1 of 3: rates and layout).** The
+  owner clicked through a demo estimate and asked for the rates up front, the lines as a real table,
+  and less to look at.
+  - **The rates are set once, in a block at the start of the form.** Markup by cost type, the labor
+    burden, contingency, insurance, fee, commission, use tax and labor cost per hour now sit in the
+    first section under the header, open on a desktop (`collapsible_depends_on:
+    eval:!frappe.is_mobile()`) and folded on a phone. Per-line and per-phase overrides stay where they
+    were, out of the way.
+  - **Every rate field shows its unit**, on the Estimate and on the Estimate Rate Card: `%`, or
+    `Labor Cost ($ per Hour)`. "Subcontract" reads *Subcontractor*; the fee reads *Fee (Overhead and
+    Profit) %* and commission *Commission (Internal) %*.
+  - **Labor takes a burden, which counts as cost, instead of a markup** (the operations manager's
+    pick on 2026-12-08: "counts as cost").
+    - **The math.** A new *Labor Burden %* (`labor_burden_pct`) is on the Estimate and the rate
+      card. A labor line's cost is hours × labor cost per hour × (1 + burden %), stored as the new
+      `burden_pct` and `burden_amount` on the line, so the margin shown is after the burden.
+    - **No markup on labor.** Labor takes no markup, not even a line's own override, which MORE no
+      longer offers on a labor line; the save blanks a leftover one, so a value typed while the line
+      was another type can neither refuse the save over a hidden field nor come back on a switch.
+      The profit on labor comes from the fee and the other estimate-level rates.
+    - **A row's figures add up.** A labor row's Markup cell names the burden ("35% burden + 10%"),
+      and a material or equipment row's names the use tax, since both are cost rather than markup.
+      The Totals breakdown says *Subcontractor*, like the rate labels.
+    - **Both engines and the shared cases changed together.** `estimate_math.py` and
+      `estimate_math.js` changed in step. `estimate_math_cases.json` gains a labor-burden estimate
+      and a burdened back-fill case. The existing design-build case had a labor line with a 45%
+      markup override, which is now ignored, so that one case's expected numbers changed. Every
+      other expected number is the same.
+    - **Patch `estimate_labor_burden`.** It moves each stored `markup_labor` to the burden, on rate
+      cards and on estimates. At the same percent the price is unchanged to the cent: the burden
+      equals the old markup amount, on the same untaxed base. Only cost and margin move. An
+      estimate's figures are re-stored only when every line's amount, every phase's amount and the
+      total equal the stored ones to the cent. The write uses `db_update`, so `modified` is kept
+      and no hook or Quotation runs; an Info comment on the estimate says what moved, since
+      `db_update` writes no Version. Anything else is left alone and named in the Error Log. So is
+      any estimate with a labor line carrying its own markup override, whatever its labor markup:
+      that percent was in its price, and the next save would drop it. A failure's Error Log is
+      committed at once, so the next estimate's rollback cannot take it.
+    - **What the patch will do on the live sites, checked 2026-12-08:** production has no estimate
+      and a rate card with every rate at 0, so nothing changes there. The test site's rate card is
+      also all 0. Its one demo estimate keeps its total; its cost and margin move.
+    - `markup_labor` stays as a hidden column.
+    - **The editor bundle's level goes to 2** (`VERSION` and `REQUIRED_EDITOR_LEVEL`): the bundle's
+      pricing and `copy_rates` changed, and a tab open across the deploy with the old bundle would
+      price labor with the retired markup and save a new estimate with no burden. It now says
+      "Reload this page" instead.
+    - The rate card's labor cost now says "before the labor burden".
+  - **One place to edit lines.** The lines' own child table is hidden; the editor is the only view.
+    The phase table is now *Phase totals*, no longer folded. The Rates section's description says
+    which rates a line or phase can override; the burden, use tax and labor cost per hour cannot.
+  - **The lines draw as a table at a normal desktop width.** Beside the Totals panel the lines column
+    was narrower than the 820px its table needs, so the rows drew as phone cards unless the browser
+    was zoomed out. Below 1200px of editor width the Totals and readiness cards now sit side by side
+    under the lines, and the line grid's columns are a little tighter. Phones still get labelled
+    cards. The pay application editor shares the stylesheet and keeps its own layout
+    (`.sf-est:not(.sf-pay)`).
+  - **Totals break cost down by type**: Material and Labor always, indented under Cost; Equipment,
+    Subcontract and Expense only when they carry a cost (`editor.cost_breakdown`, node-tested).
+
 ## [1.890.1] - 2026-12-08
 
 ### Fixed

@@ -1774,3 +1774,9 @@ erpnext_enhancements.patches.portal_home_and_stock_menu_off
 # and the Custom Fields and child DocTypes stay. Production on 2026-12-04: 189 and 528 rows. Skips a missing table,
 # prints the counts, never raises, safe twice.
 erpnext_enhancements.patches.clear_customer_related_snapshot_rows
+# v1.891.0 -- estimating, the owner's review of 2026-12-08: the labor burden counts as cost and labor takes no markup.
+# Moves each stored markup_labor to the new labor_burden_pct on rate cards and estimates; an estimate is priced again and
+# its figures re-stored (db_update, modified kept) only when its total stays the same to the cent, else it is left alone
+# and named in the Error Log. Production on 2026-12-08: no estimate, rate card all 0. Post model sync; each step through
+# estimating.seed.run, so it never raises; safe twice.
+erpnext_enhancements.patches.estimate_labor_burden

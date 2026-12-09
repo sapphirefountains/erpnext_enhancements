@@ -135,6 +135,41 @@ test("phases start folded: a short estimate opens whole, a long one only its fir
 	assert.deepEqual([...ed.initial_open(tree, long, { 100: { missing_cost: 0 } })], []);
 });
 
+test("cost by type under Cost: Material and Labor always, the rest only when non-zero, summing to the cost", () => {
+	const lines = [
+		{ name: "a", cost_type: "Material", qty: 2, unit_cost: 100 },
+		{ name: "b", cost_type: "Labor", qty: 10, unit_cost: 55 },
+		{ name: "c", cost_type: "Subcontract", qty: 1, unit_cost: 0, sheet_price: 900 },
+		{ name: "d", cost_type: "Expense", qty: 1, unit_cost: 40, by_others: 1 },
+		{ name: "e", cost_type: "Equipment", qty: 1, unit_cost: 75.5 },
+	];
+	const doc = { tax_pct: 7, markup_material: 15, lines };
+	const p = em.price_estimate(doc, [], lines);
+	const byName = Object.fromEntries(lines.map((l, i) => [l.name, p.lines[i]]));
+	const rows = ed.cost_breakdown({ doc }, byName);
+	assert.deepEqual(rows.map(([t]) => t), ["Material", "Equipment", "Labor"], "no Subcontract (unpriced) or Expense (by others)");
+	assert.equal(em.round_money(rows.reduce((s, [, a]) => s + a, 0)), p.totals.cost_amount);
+	const empty = ed.cost_breakdown({ doc: { lines: [] } }, {});
+	assert.deepEqual(empty, [["Material", 0], ["Labor", 0]]);
+});
+
+test("a row's Markup names the labor burden and the use tax, so its figures add up", () => {
+	const lines = [
+		{ name: "l", cost_type: "Labor", qty: 10, unit_cost: 85 },
+		{ name: "m", cost_type: "Material", qty: 1, unit_cost: 100 },
+		{ name: "s", cost_type: "Subcontract", qty: 1, unit_cost: 100 },
+	];
+	const doc = { labor_burden_pct: 35, fee_pct: 10, tax_pct: 7.25, markup_material: 20, markup_subcontract: 10, lines };
+	const p = em.price_estimate(doc, [], lines);
+	const [labor, material, sub] = p.lines;
+	assert.equal(ed.markup_text(lines[0], labor), "35% burden + 10%");
+	assert.equal(labor.unit_price, em.round_money(85 * 1.35 * 1.1), "85 x 1.35 x 1.10 = 126.23");
+	assert.equal(ed.markup_text(lines[1], material), "7.3% tax + 30%");
+	assert.equal(ed.markup_text(lines[2], sub), "20%");
+	assert.equal(ed.markup_text(lines[0], em.price_estimate({ fee_pct: 10 }, [], [lines[0]]).lines[0]), "10%", "no burden set");
+	assert.equal(ed.COST_TYPE_LABELS.Subcontract, "Subcontractor");
+});
+
 test("both form scripts refuse to draw over a stylesheet that did not load", () => {
 	const css = fs.readFileSync(path.join(APP, "public/css/estimate_editor.bundle.css"), "utf8");
 	assert.match(css, /\.sf-est \{[^}]*--sf-est-css: 1;/);

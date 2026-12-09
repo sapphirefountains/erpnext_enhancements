@@ -50,10 +50,10 @@ const OVERRIDES = [
 ];
 const RATE_FIELDS = [
 	"labor_rate",
+	"labor_burden_pct",
 	"tax_pct",
 	"markup_material",
 	"markup_equipment",
-	"markup_labor",
 	"markup_subcontract",
 	"markup_expense",
 	"contingency_pct",
@@ -245,7 +245,7 @@ function lineRow(frm, line, result, cost) {
 			)}"${dis}></label>
 			${
 				cost
-					? OVERRIDES.map(
+					? OVERRIDES.filter(([f]) => !(f === "markup_override" && line.cost_type === "Labor")).map(
 							([f, label]) =>
 								`<label><span>${esc(label)}</span><input type="text" inputmode="decimal" data-key="${k(
 									f
@@ -361,7 +361,7 @@ function draw(frm) {
 	const html = `<div class="sf-est${cost ? "" : " nocost"}">
 		${
 			zeroRates
-				? `<div class="banner warn"><span><b>Every rate on this estimate is zero</b>, so prices equal cost. Set the markups and overheads under Rates below, or on the rate card${
+				? `<div class="banner warn"><span><b>Every rate on this estimate is zero</b>, so prices equal cost. Set the markups and overheads under Rates at the top of the form, or on the rate card${
 						frm.doc.rate_card
 							? ` <a href="/desk/estimate-rate-card/${encodeURIComponent(frm.doc.rate_card)}">${esc(frm.doc.rate_card)}</a>`
 							: ""
@@ -427,7 +427,7 @@ function numbers(frm) {
 		set('[data-cell="amount"]', byOthers ? "not billed" : r.amount ? money(r.amount) : "—", row);
 		set('[data-cell="unit_price"]', byOthers ? "by others" : r.unit_price ? money(r.unit_price) : "—", row);
 		if (cost) {
-			set('[data-cell="markup"]', byOthers ? "" : r.priced ? pct(r.markup_pct + r.contingency_pct + r.insurance_pct + r.fee_pct) : "price only", row);
+			set('[data-cell="markup"]', byOthers ? "" : r.priced ? markup_text(line, r) : "price only", row);
 			set('[data-cell="margin"]', byOthers ? "" : r.priced ? pct(r.margin_pct) : "—", row);
 			const input = row.querySelector('input[data-field="unit_cost"]');
 			if (input) input.classList.toggle("need", !!r.needs_cost);
@@ -475,6 +475,9 @@ function numbers(frm) {
 			${
 				cost
 					? `<span class="k">Cost, priced lines</span><span class="v">${money(t.cost_amount)}</span>
+			${cost_breakdown(frm, byName)
+				.map(([type, amount]) => `<span class="k sub">${esc(COST_TYPE_LABELS[type] || type)}</span><span class="v sub">${money(amount)}</span>`)
+				.join("")}
 			<span class="k">Margin, priced lines</span><span class="v">${t.priced_amount ? `${money(t.margin_amount)} · ${pct(t.margin_pct)}` : "—"}</span>
 			<span class="k">Commission, internal</span><span class="v">${money(t.commission_amount)}</span>
 			<span class="k">Margin after commission</span><span class="v">${t.priced_amount ? `${money(t.net_margin_amount)} · ${pct(t.net_margin_pct)}` : "—"}</span>`
@@ -483,7 +486,7 @@ function numbers(frm) {
 			<span class="k">Lines without a cost yet</span><span class="v">${chip(String(t.missing_cost), t.missing_cost ? "danger" : "good")}</span>
 		</div>${
 			cost
-				? `<div class="muted">Markup by cost type, then contingency ${esc(frm.doc.contingency_pct || 0)}%, insurance ${esc(
+				? `<div class="muted">Labor burden ${esc(frm.doc.labor_burden_pct || 0)}% on labor, as cost; markup by cost type, none on labor; then contingency ${esc(frm.doc.contingency_pct || 0)}%, insurance ${esc(
 						frm.doc.insurance_pct || 0
 				  )}% and fee ${esc(frm.doc.fee_pct || 0)}% on the cost of work; use tax ${esc(
 						frm.doc.tax_pct || 0
@@ -508,6 +511,40 @@ function numbers(frm) {
 					: "A quotation can be issued now. Accepting it into a contract needs every line priced and coded."
 			}${frm.doc.quotation ? ` Quotation: <a href="/desk/quotation/${encodeURIComponent(frm.doc.quotation)}">${esc(frm.doc.quotation)}</a>.` : ""}</div>`;
 	}
+}
+
+/** How a cost type reads in the totals: the rate labels say "Subcontractor" since the owner's review. */
+export const COST_TYPE_LABELS = { Subcontract: "Subcontractor" };
+
+/**
+ * A line's Markup cell: what is added to its unit cost to make its unit price. A labor line's burden and a
+ * taxed line's use tax are cost, not markup, so they are named first, or the figures on the row would not
+ * add up (10 h at 85, 35% burden, 10% fee: "35% burden + 10%" for a unit price of 126.23). Pure.
+ */
+export function markup_text(line, r) {
+	const added = pct((Number(r.markup_pct) || 0) + (Number(r.contingency_pct) || 0) + (Number(r.insurance_pct) || 0) + (Number(r.fee_pct) || 0));
+	const burden = em.BURDENED_COST_TYPES.includes(line.cost_type) ? Number(r.burden_pct) || 0 : 0;
+	const tax = em.TAXED_COST_TYPES.includes(line.cost_type) ? Number(r.tax_pct) || 0 : 0;
+	if (burden) return `${pct(burden)} burden + ${added}`;
+	if (tax) return `${pct(tax)} tax + ${added}`;
+	return added;
+}
+
+/**
+ * The cost of the priced lines by cost type, for the rows indented under "Cost, priced lines" (the owner's
+ * review, 2026-12-08): Material and Labor always, the other types only when they carry a cost. The rows add
+ * up to that cost: an unpriced line's cost is zero, and a line by others counts in neither. Pure.
+ */
+export function cost_breakdown(frm, byName) {
+	const sums = {};
+	for (const line of frm.doc.lines || []) {
+		const r = byName[line.name];
+		if (!r || !r.priced || line.by_others) continue;
+		sums[line.cost_type] = (sums[line.cost_type] || 0) + (Number(r.cost_amount) || 0);
+	}
+	return em.COST_TYPES.filter((type) => type === "Material" || type === "Labor" || em.round_money(sums[type] || 0)).map(
+		(type) => [type, em.round_money(sums[type] || 0)]
+	);
 }
 
 // ------------------------------------------------------------------------------------------ editing

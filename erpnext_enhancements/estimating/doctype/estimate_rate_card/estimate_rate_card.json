@@ -11,6 +11,7 @@
   "disabled",
   "column_break_head",
   "labor_rate",
+  "labor_burden_pct",
   "tax_pct",
   "section_markup",
   "markup_material",
@@ -54,10 +55,16 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "What an hour of labor costs Sapphire, burdened. New labor lines start at this unit cost.",
+   "description": "What an hour of labor costs Sapphire before the labor burden. New labor lines start at this unit cost.",
    "fieldname": "labor_rate",
    "fieldtype": "Currency",
-   "label": "Labor Cost per Hour"
+   "label": "Labor Cost ($ per Hour)"
+  },
+  {
+   "description": "Payroll taxes, insurance and benefits on top of the labor cost per hour. It counts as cost, so the margin shown is after it, and labor takes no markup: the profit on labor comes from the fee and the other rates. 35 means an hour costs 1.35 times the labor cost.",
+   "fieldname": "labor_burden_pct",
+   "fieldtype": "Percent",
+   "label": "Labor Burden %"
   },
   {
    "description": "Sales and use tax paid on material and equipment. A cost, never an invoice line.",
@@ -74,31 +81,33 @@
   {
    "fieldname": "markup_material",
    "fieldtype": "Percent",
-   "label": "Material"
+   "label": "Material %"
   },
   {
    "fieldname": "markup_equipment",
    "fieldtype": "Percent",
-   "label": "Equipment"
+   "label": "Equipment %"
   },
   {
    "fieldname": "column_break_markup",
    "fieldtype": "Column Break"
   },
   {
+   "description": "No longer used: labor takes no markup (v1.891.0). Its value moved to Labor Burden %.",
    "fieldname": "markup_labor",
    "fieldtype": "Percent",
-   "label": "Labor"
+   "hidden": 1,
+   "label": "Markup: Labor % (not used)"
   },
   {
    "fieldname": "markup_subcontract",
    "fieldtype": "Percent",
-   "label": "Subcontract"
+   "label": "Subcontractor %"
   },
   {
    "fieldname": "markup_expense",
    "fieldtype": "Percent",
-   "label": "Expense"
+   "label": "Expense %"
   },
   {
    "description": "Contingency, insurance and fee are each a percent of the cost of work, added to the price. Commission is internal: a percent of the price, taken out of the margin, never on a customer document.",
@@ -109,12 +118,12 @@
   {
    "fieldname": "contingency_pct",
    "fieldtype": "Percent",
-   "label": "Contingency"
+   "label": "Contingency %"
   },
   {
    "fieldname": "insurance_pct",
    "fieldtype": "Percent",
-   "label": "Insurance"
+   "label": "Insurance %"
   },
   {
    "fieldname": "column_break_overheads",
@@ -123,12 +132,12 @@
   {
    "fieldname": "fee_pct",
    "fieldtype": "Percent",
-   "label": "Fee (Overhead and Profit)"
+   "label": "Fee (Overhead and Profit) %"
   },
   {
    "fieldname": "commission_pct",
    "fieldtype": "Percent",
-   "label": "Commission (Internal)"
+   "label": "Commission (Internal) %"
   },
   {
    "fieldname": "section_notes",
@@ -142,7 +151,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-08 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate Rate Card",

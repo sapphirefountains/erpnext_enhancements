@@ -16,8 +16,9 @@ For one line::
 
     base cost      = qty x unit cost
     use tax        = base cost x tax %                 material and equipment lines only
-    cost           = base cost + use tax
-    markup         = cost x line markup %              markup by cost type, from the rate card
+    labor burden   = base cost x labor burden %        labor lines only
+    cost           = base cost + use tax + labor burden
+    markup         = cost x line markup %              markup by cost type, from the rate card; never on labor
     cost of work   = cost + markup
     contingency    = cost of work x contingency %
     insurance      = cost of work x insurance %
@@ -34,6 +35,13 @@ Things this is careful about, including the ones that look like bugs:
   2026-11-04): commission is a selling cost the company pays, an internal line Finance and the owners
   see and no customer document shows. It is a percent of the price, so a design line can carry 0
   without a second rule ("no double commission on Design lines").
+* **The labor burden is a cost, and labor takes no markup** (the operations manager, 2026-12-08:
+  "counts as cost"). An hour costs its labor rate times (1 + burden %), so the margin shown is after
+  the burden, and the profit on labor comes from the fee and the other estimate-level rates. Before
+  v1.891.0 the field ``markup_labor`` held a labor markup; the patch ``estimate_labor_burden`` moved
+  each one to ``labor_burden_pct``. At the same percent the price is unchanged to the cent (the burden
+  is the old markup's amount, on the same untaxed base); only the cost and the margin move. A labor
+  line's ``markup_override`` is ignored for the same reason.
 * **Use tax is a cost, not an invoice line.** In Utah a contractor improving real property consumes
   its materials (concept card 14), so the tax sits under the markup like any other cost. Labor,
   subcontract and expense lines never carry it.
@@ -63,14 +71,17 @@ TAXED_COST_TYPES = ("Material", "Equipment")
 #: The four D15 overheads, in the order they print.
 OVERHEADS = ("contingency", "insurance", "fee", "commission")
 
-#: The estimate-level field holding each cost type's default markup.
+#: The estimate-level field holding each cost type's default markup. Labor has none: it takes a burden.
 MARKUP_FIELDS = {
 	"Material": "markup_material",
 	"Equipment": "markup_equipment",
-	"Labor": "markup_labor",
 	"Subcontract": "markup_subcontract",
 	"Expense": "markup_expense",
 }
+
+#: The cost types that carry the labor burden, and the estimate-level field holding it.
+BURDENED_COST_TYPES = ("Labor",)
+BURDEN_FIELD = "labor_burden_pct"
 
 
 def round_money(value, precision=2):
@@ -147,6 +158,8 @@ def resolve(name, line, phases_by_number, estimate):
 
 
 def resolve_markup(line, estimate):
+	if (line.get("cost_type") or "") in BURDENED_COST_TYPES:
+		return 0.0
 	own = parse_rate(line.get("markup_override"))
 	if own is not None:
 		return own
@@ -161,6 +174,7 @@ def price_line(
 	*,
 	markup_pct=0,
 	tax_pct=0,
+	burden_pct=0,
 	contingency_pct=0,
 	insurance_pct=0,
 	fee_pct=0,
@@ -175,6 +189,7 @@ def price_line(
 	out = {
 		"base_cost": 0.0,
 		"tax_amount": 0.0,
+		"burden_amount": 0.0,
 		"cost_amount": 0.0,
 		"markup_amount": 0.0,
 		"cost_of_work": 0.0,
@@ -202,7 +217,8 @@ def price_line(
 
 	base = round_money(qty * unit_cost)
 	tax = round_money(base * float(tax_pct or 0) / 100) if cost_type in TAXED_COST_TYPES else 0.0
-	cost = round_money(base + tax)
+	burden = round_money(base * float(burden_pct or 0) / 100) if cost_type in BURDENED_COST_TYPES else 0.0
+	cost = round_money(base + tax + burden)
 	markup = round_money(cost * float(markup_pct or 0) / 100)
 	cow = round_money(cost + markup)
 	contingency = round_money(cow * float(contingency_pct or 0) / 100)
@@ -213,6 +229,7 @@ def price_line(
 	out.update(
 		base_cost=base,
 		tax_amount=tax,
+		burden_amount=burden,
 		cost_amount=cost,
 		markup_amount=markup,
 		cost_of_work=cow,
@@ -229,11 +246,14 @@ def price_line(
 	return out
 
 
-def price_factor(cost_type, markup_pct=0, tax_pct=0, contingency_pct=0, insurance_pct=0, fee_pct=0):
+def price_factor(
+	cost_type, markup_pct=0, tax_pct=0, contingency_pct=0, insurance_pct=0, fee_pct=0, burden_pct=0
+):
 	"""Price per unit of base cost, before rounding: what :func:`price_line` multiplies by."""
 	tax = float(tax_pct or 0) / 100 if cost_type in TAXED_COST_TYPES else 0.0
+	burden = float(burden_pct or 0) / 100 if cost_type in BURDENED_COST_TYPES else 0.0
 	add_ons = (float(contingency_pct or 0) + float(insurance_pct or 0) + float(fee_pct or 0)) / 100
-	return (1 + tax) * (1 + float(markup_pct or 0) / 100) * (1 + add_ons)
+	return (1 + tax + burden) * (1 + float(markup_pct or 0) / 100) * (1 + add_ons)
 
 
 def backfill_unit_cost(price, qty, cost_type, **rates):
@@ -256,13 +276,18 @@ def line_rates(line, phases_by_number, estimate):
 	rates = {f"{name}_pct": resolve(name, line, phases_by_number, estimate) for name in OVERHEADS}
 	rates["markup_pct"] = resolve_markup(line, estimate)
 	rates["tax_pct"] = float(estimate.get("tax_pct") or 0)
+	rates["burden_pct"] = (
+		float(estimate.get(BURDEN_FIELD) or 0)
+		if (line.get("cost_type") or "") in BURDENED_COST_TYPES
+		else 0.0
+	)
 	return rates
 
 
 def price_estimate(estimate, phases, lines):
 	"""Price a whole estimate.
 
-	``estimate`` is a mapping with the ``*_pct`` and ``markup_*`` fields; ``phases`` rows carry
+	``estimate`` is a mapping with the ``*_pct`` (``labor_burden_pct`` included) and ``markup_*`` fields; ``phases`` rows carry
 	``phase_number`` and optional ``*_override``; ``lines`` rows carry ``phase_number``, ``qty``,
 	``unit_cost``, ``cost_type``, ``sheet_price``, ``by_others``, ``cost_code``, ``basis`` and optional
 	``*_override``. Returns ``{"lines": [...], "phases": {"120": {...}}, "totals": {...}}`` with one
@@ -279,6 +304,7 @@ def price_estimate(estimate, phases, lines):
 		"markup_amount": 0.0,
 		"cost_of_work": 0.0,
 		"tax_amount": 0.0,
+		"burden_amount": 0.0,
 		"contingency_amount": 0.0,
 		"insurance_amount": 0.0,
 		"fee_amount": 0.0,
@@ -318,6 +344,7 @@ def price_estimate(estimate, phases, lines):
 			"markup_amount",
 			"cost_of_work",
 			"tax_amount",
+			"burden_amount",
 			"contingency_amount",
 			"insurance_amount",
 			"fee_amount",

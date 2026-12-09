@@ -23,14 +23,43 @@ the same cases in [`tests/data/estimate_math_cases.json`](../tests/data/estimate
 
 ```
 cost          = qty x unit cost  (+ use tax on material and equipment)
-cost of work  = cost + markup by cost type
+                                 (+ labor burden on labor: payroll taxes, insurance, benefits)
+cost of work  = cost + markup by cost type                      (no markup on labor)
 price         = cost of work + contingency + insurance + fee   (each a % of the cost of work)
 commission    = price x commission %                            (internal: out of the margin)
 ```
 
-Every rate resolves **line → phase → parent phase → estimate** (D15). The estimate's rates are copied
+The labor burden counts as cost, so the margin shown is after it, and the profit on labor comes from
+the fee and the other estimate-level rates (the operations manager, 2026-12-08). Markup, contingency,
+insurance, fee and commission resolve **line → phase → parent phase → estimate** (D15; a line's markup
+not on labor, a phase only the last four); the labor burden, use tax and labor cost per hour are the
+estimate's alone. The estimate's rates are copied
 from the **Estimate Rate Card** when it is made, so a later edit to the card never reprices a quote
 already sent. A blank override inherits; `0` is a real rate.
+
+## The form (the owner's review, 2026-12-08)
+
+- **The rates are set once, at the top.** The Rates block (markup by cost type, the labor burden,
+  contingency, insurance, fee, commission, use tax, labor cost per hour) is the first section under the
+  header, open on a desktop and folded on a phone. Per-line overrides stay possible under a line's MORE,
+  and per-phase ones in the Phase totals table, but nothing asks for them. Every rate's label carries its
+  unit: `%`, or `$ per Hour` for the labor cost.
+- **Labor takes a burden, not a markup** (the operations manager, 2026-12-08: "counts as cost"). One
+  field, *Labor Burden %* (`labor_burden_pct`): a labor line's cost is hours × labor cost per hour × (1 +
+  burden %), so the margin shown is after the burden. Labor takes no markup, not even a line's own
+  override (MORE hides it on a labor line); the profit on labor comes from the fee and the other
+  estimate-level rates. The old `markup_labor` stays as a hidden column; patch `estimate_labor_burden`
+  moved each stored value to the burden, re-storing an estimate's figures only when its total stays the
+  same to the cent (it does at the same percent: only cost and margin move). Both engines and
+  `estimate_math_cases.json` changed together.
+- **Lines are edited in one place.** The lines' own table is hidden; the editor is the only view of them.
+  The phase table under the editor is **Phase totals** (it still holds each phase's customer-facing
+  scope and its overrides).
+- **The lines are a table at a desktop width.** Totals and the readiness check sit beside the lines only
+  when the editor is wider than 1200px; narrower, they go under the lines, so the lines column keeps the
+  820px its table needs. Below that the rows become labelled cards, as before, for a phone.
+- **Cost is broken down by type in Totals:** Material and Labor always, Equipment, Subcontract and
+  Expense only when they carry a cost (`editor.cost_breakdown`).
 
 ## Phases
 
@@ -75,6 +104,7 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `seed_estimate_rate_card` | One empty default **Standard** rate card, every rate 0 (the repo is public; Finance types the rates). Skipped when any card exists |
 | `seed_estimate_templates` | The four templates, insert-only by name |
 | `seed_estimate_scope_item` | Item **EST-SCOPE** (`SERVICE, ESTIMATE SCOPE`, non-stock, sales only, unit Unit) that every Quotation line uses, and a **0 Item Price** for it on the default selling price list |
+| `estimate_labor_burden` (v1.891.0) | Each stored `markup_labor` moves to `labor_burden_pct`, on rate cards and estimates; an estimate's figures are re-stored only when its total stays the same to the cent, else it is left alone and named in the Error Log |
 
 Plus the fixture Custom Field `Quotation.custom_estimate` (read-only Link back to the Estimate).
 

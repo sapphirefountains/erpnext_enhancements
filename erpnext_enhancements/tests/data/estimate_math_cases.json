@@ -163,6 +163,21 @@
    },
    "unit_cost": 223.21,
    "reprices_to": 749.99
+  },
+  {
+   "price": 1850,
+   "qty": 24,
+   "cost_type": "Labor",
+   "rates": {
+    "markup_pct": 0,
+    "tax_pct": 7.25,
+    "burden_pct": 35,
+    "contingency_pct": 5,
+    "insurance_pct": 2,
+    "fee_pct": 10
+   },
+   "unit_cost": 48.8,
+   "reprices_to": 1849.91
   }
  ],
  "estimates": [
@@ -288,6 +303,7 @@
      {
       "base_cost": 709.2,
       "tax_amount": 51.42,
+      "burden_amount": 0.0,
       "cost_amount": 760.62,
       "markup_amount": 114.09,
       "cost_of_work": 874.71,
@@ -306,11 +322,13 @@
       "fee_pct": 12.0,
       "commission_pct": 10.0,
       "markup_pct": 15.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      },
      {
       "base_cost": 5.14,
       "tax_amount": 0.0,
+      "burden_amount": 0.0,
       "cost_amount": 5.14,
       "markup_amount": 0.0,
       "cost_of_work": 5.14,
@@ -329,11 +347,13 @@
       "fee_pct": 12.0,
       "commission_pct": 10.0,
       "markup_pct": 0.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      },
      {
       "base_cost": 5434.78,
       "tax_amount": 394.02,
+      "burden_amount": 0.0,
       "cost_amount": 5828.8,
       "markup_amount": 874.32,
       "cost_of_work": 6703.12,
@@ -352,11 +372,13 @@
       "fee_pct": 12.0,
       "commission_pct": 10.0,
       "markup_pct": 15.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      },
      {
       "base_cost": 0.0,
       "tax_amount": 0.0,
+      "burden_amount": 0.0,
       "cost_amount": 0.0,
       "markup_amount": 0.0,
       "cost_of_work": 0.0,
@@ -375,34 +397,38 @@
       "fee_pct": 12.0,
       "commission_pct": 10.0,
       "markup_pct": 10.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      },
      {
       "base_cost": 5104.0,
       "tax_amount": 0.0,
+      "burden_amount": 0.0,
       "cost_amount": 5104.0,
-      "markup_amount": 2296.8,
-      "cost_of_work": 7400.8,
-      "contingency_amount": 370.04,
-      "insurance_amount": 222.02,
-      "fee_amount": 888.1,
-      "amount": 8880.96,
-      "unit_price": 100.92,
-      "commission_amount": 888.1,
-      "margin_amount": 3776.96,
-      "margin_pct": 42.5,
+      "markup_amount": 0.0,
+      "cost_of_work": 5104.0,
+      "contingency_amount": 255.2,
+      "insurance_amount": 153.12,
+      "fee_amount": 612.48,
+      "amount": 6124.8,
+      "unit_price": 69.6,
+      "commission_amount": 612.48,
+      "margin_amount": 1020.8,
+      "margin_pct": 16.7,
       "needs_cost": false,
       "priced": true,
       "contingency_pct": 5.0,
       "insurance_pct": 3.0,
       "fee_pct": 12.0,
       "commission_pct": 10.0,
-      "markup_pct": 45.0,
-      "tax_pct": 7.25
+      "markup_pct": 0.0,
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      },
      {
       "base_cost": 3800.0,
       "tax_amount": 0.0,
+      "burden_amount": 0.0,
       "cost_amount": 3800.0,
       "markup_amount": 0.0,
       "cost_of_work": 3800.0,
@@ -421,11 +447,13 @@
       "fee_pct": 20.0,
       "commission_pct": 0.0,
       "markup_pct": 0.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      },
      {
       "base_cost": 333.33,
       "tax_amount": 0.0,
+      "burden_amount": 0.0,
       "cost_amount": 333.33,
       "markup_amount": 0.0,
       "cost_of_work": 333.33,
@@ -444,11 +472,13 @@
       "fee_pct": 12.0,
       "commission_pct": 0.0,
       "markup_pct": 0.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      },
      {
       "base_cost": 0.0,
       "tax_amount": 0.0,
+      "burden_amount": 0.0,
       "cost_amount": 0.0,
       "markup_amount": 0.0,
       "cost_of_work": 0.0,
@@ -467,11 +497,13 @@
       "fee_pct": 12.0,
       "commission_pct": 10.0,
       "markup_pct": 10.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      },
      {
       "base_cost": 0.0,
       "tax_amount": 0.0,
+      "burden_amount": 0.0,
       "cost_amount": 0.0,
       "markup_amount": 0.0,
       "cost_of_work": 0.0,
@@ -490,11 +522,13 @@
       "fee_pct": 12.0,
       "commission_pct": 10.0,
       "markup_pct": 15.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      },
      {
       "base_cost": 0.0,
       "tax_amount": 0.0,
+      "burden_amount": 0.0,
       "cost_amount": 0.0,
       "markup_amount": 0.0,
       "cost_of_work": 0.0,
@@ -513,7 +547,8 @@
       "fee_pct": 12.0,
       "commission_pct": 10.0,
       "markup_pct": 15.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      }
     ],
     "phases": {
@@ -525,7 +560,7 @@
       "labor_lines": 1
      },
      "500": {
-      "amount": 19424.7,
+      "amount": 16668.54,
       "cost_amount": 10932.8,
       "line_count": 3,
       "missing_cost": 1,
@@ -561,24 +596,25 @@
      }
     },
     "totals": {
-     "amount": 27928.39,
+     "amount": 25172.23,
      "cost_amount": 15831.89,
-     "priced_amount": 23428.39,
-     "markup_amount": 3285.21,
-     "cost_of_work": 19117.1,
+     "priced_amount": 20672.23,
+     "markup_amount": 988.41,
+     "cost_of_work": 16820.3,
      "tax_amount": 445.44,
-     "contingency_amount": 939.2,
-     "insurance_amount": 774.03,
-     "fee_amount": 2598.06,
-     "commission_amount": 2251.57,
+     "burden_amount": 0.0,
+     "contingency_amount": 824.36,
+     "insurance_amount": 705.13,
+     "fee_amount": 2322.44,
+     "commission_amount": 1975.95,
      "line_count": 9,
      "missing_cost": 3,
      "missing_code": 2,
      "allowance_count": 1,
-     "margin_amount": 7596.5,
-     "margin_pct": 32.4,
-     "net_margin_amount": 5794.93,
-     "net_margin_pct": 24.7
+     "margin_amount": 4840.34,
+     "margin_pct": 23.4,
+     "net_margin_amount": 3314.39,
+     "net_margin_pct": 16.0
     }
    }
   },
@@ -618,6 +654,7 @@
      {
       "base_cost": 502.0,
       "tax_amount": 36.4,
+      "burden_amount": 0.0,
       "cost_amount": 538.4,
       "markup_amount": 80.76,
       "cost_of_work": 619.16,
@@ -636,11 +673,13 @@
       "fee_pct": 12.0,
       "commission_pct": 10.0,
       "markup_pct": 15.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      },
      {
       "base_cost": 507.0,
       "tax_amount": 0.0,
+      "burden_amount": 0.0,
       "cost_amount": 507.0,
       "markup_amount": 0.0,
       "cost_of_work": 507.0,
@@ -659,7 +698,8 @@
       "fee_pct": 12.0,
       "commission_pct": 10.0,
       "markup_pct": 0.0,
-      "tax_pct": 7.25
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
      }
     ],
     "phases": {
@@ -678,6 +718,7 @@
      "markup_amount": 80.76,
      "cost_of_work": 1126.16,
      "tax_amount": 36.4,
+     "burden_amount": 0.0,
      "contingency_amount": 56.31,
      "insurance_amount": 78.83,
      "fee_amount": 135.14,
@@ -690,6 +731,275 @@
      "margin_pct": 25.1,
      "net_margin_amount": 211.39,
      "net_margin_pct": 15.1
+    }
+   }
+  },
+  {
+   "name": "labor-burden",
+   "estimate": {
+    "labor_rate": 60,
+    "labor_burden_pct": 35,
+    "markup_labor": 20,
+    "markup_material": 20,
+    "markup_subcontract": 10,
+    "tax_pct": 7.25,
+    "contingency_pct": 5,
+    "insurance_pct": 2,
+    "fee_pct": 10,
+    "commission_pct": 3
+   },
+   "phases": [
+    {
+     "phase_number": 200,
+     "label": "Preparation"
+    },
+    {
+     "phase_number": 500,
+     "label": "Mechanical room",
+     "fee_override": "15"
+    }
+   ],
+   "lines": [
+    {
+     "phase_number": 200,
+     "cost_type": "Labor",
+     "cost_code": "LAB-DIRECT",
+     "qty": 24,
+     "unit_cost": 60,
+     "basis": "Design"
+    },
+    {
+     "phase_number": 200,
+     "cost_type": "Labor",
+     "cost_code": "LAB-PM",
+     "qty": 7.5,
+     "unit_cost": 72.5,
+     "basis": "Design",
+     "markup_override": "25"
+    },
+    {
+     "phase_number": 500,
+     "cost_type": "Material",
+     "cost_code": "22 1116",
+     "qty": 3,
+     "unit_cost": 411.37,
+     "basis": "Design"
+    },
+    {
+     "phase_number": 500,
+     "cost_type": "Labor",
+     "cost_code": "LAB-DIRECT",
+     "qty": 13,
+     "unit_cost": 60,
+     "basis": "Design"
+    },
+    {
+     "phase_number": 500,
+     "cost_type": "Subcontract",
+     "cost_code": "26 0583",
+     "qty": 1,
+     "unit_cost": 1250,
+     "basis": "Design"
+    },
+    {
+     "phase_number": 500,
+     "cost_type": "Labor",
+     "cost_code": "LAB-DIRECT",
+     "qty": 4,
+     "unit_cost": 0,
+     "sheet_price": 500,
+     "basis": "Design"
+    }
+   ],
+   "expect": {
+    "lines": [
+     {
+      "base_cost": 1440.0,
+      "tax_amount": 0.0,
+      "burden_amount": 504.0,
+      "cost_amount": 1944.0,
+      "markup_amount": 0.0,
+      "cost_of_work": 1944.0,
+      "contingency_amount": 97.2,
+      "insurance_amount": 38.88,
+      "fee_amount": 194.4,
+      "amount": 2274.48,
+      "unit_price": 94.77,
+      "commission_amount": 68.23,
+      "margin_amount": 330.48,
+      "margin_pct": 14.5,
+      "needs_cost": false,
+      "priced": true,
+      "contingency_pct": 5.0,
+      "insurance_pct": 2.0,
+      "fee_pct": 10.0,
+      "commission_pct": 3.0,
+      "markup_pct": 0.0,
+      "tax_pct": 7.25,
+      "burden_pct": 35.0
+     },
+     {
+      "base_cost": 543.75,
+      "tax_amount": 0.0,
+      "burden_amount": 190.31,
+      "cost_amount": 734.06,
+      "markup_amount": 0.0,
+      "cost_of_work": 734.06,
+      "contingency_amount": 36.7,
+      "insurance_amount": 14.68,
+      "fee_amount": 73.41,
+      "amount": 858.85,
+      "unit_price": 114.51,
+      "commission_amount": 25.77,
+      "margin_amount": 124.79,
+      "margin_pct": 14.5,
+      "needs_cost": false,
+      "priced": true,
+      "contingency_pct": 5.0,
+      "insurance_pct": 2.0,
+      "fee_pct": 10.0,
+      "commission_pct": 3.0,
+      "markup_pct": 0.0,
+      "tax_pct": 7.25,
+      "burden_pct": 35.0
+     },
+     {
+      "base_cost": 1234.11,
+      "tax_amount": 89.47,
+      "burden_amount": 0.0,
+      "cost_amount": 1323.58,
+      "markup_amount": 264.72,
+      "cost_of_work": 1588.3,
+      "contingency_amount": 79.42,
+      "insurance_amount": 31.77,
+      "fee_amount": 238.24,
+      "amount": 1937.73,
+      "unit_price": 645.91,
+      "commission_amount": 58.13,
+      "margin_amount": 614.15,
+      "margin_pct": 31.7,
+      "needs_cost": false,
+      "priced": true,
+      "contingency_pct": 5.0,
+      "insurance_pct": 2.0,
+      "fee_pct": 15.0,
+      "commission_pct": 3.0,
+      "markup_pct": 20.0,
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
+     },
+     {
+      "base_cost": 780.0,
+      "tax_amount": 0.0,
+      "burden_amount": 273.0,
+      "cost_amount": 1053.0,
+      "markup_amount": 0.0,
+      "cost_of_work": 1053.0,
+      "contingency_amount": 52.65,
+      "insurance_amount": 21.06,
+      "fee_amount": 157.95,
+      "amount": 1284.66,
+      "unit_price": 98.82,
+      "commission_amount": 38.54,
+      "margin_amount": 231.66,
+      "margin_pct": 18.0,
+      "needs_cost": false,
+      "priced": true,
+      "contingency_pct": 5.0,
+      "insurance_pct": 2.0,
+      "fee_pct": 15.0,
+      "commission_pct": 3.0,
+      "markup_pct": 0.0,
+      "tax_pct": 7.25,
+      "burden_pct": 35.0
+     },
+     {
+      "base_cost": 1250.0,
+      "tax_amount": 0.0,
+      "burden_amount": 0.0,
+      "cost_amount": 1250.0,
+      "markup_amount": 125.0,
+      "cost_of_work": 1375.0,
+      "contingency_amount": 68.75,
+      "insurance_amount": 27.5,
+      "fee_amount": 206.25,
+      "amount": 1677.5,
+      "unit_price": 1677.5,
+      "commission_amount": 50.32,
+      "margin_amount": 427.5,
+      "margin_pct": 25.5,
+      "needs_cost": false,
+      "priced": true,
+      "contingency_pct": 5.0,
+      "insurance_pct": 2.0,
+      "fee_pct": 15.0,
+      "commission_pct": 3.0,
+      "markup_pct": 10.0,
+      "tax_pct": 7.25,
+      "burden_pct": 0.0
+     },
+     {
+      "base_cost": 0.0,
+      "tax_amount": 0.0,
+      "burden_amount": 0.0,
+      "cost_amount": 0.0,
+      "markup_amount": 0.0,
+      "cost_of_work": 0.0,
+      "contingency_amount": 0.0,
+      "insurance_amount": 0.0,
+      "fee_amount": 0.0,
+      "amount": 500.0,
+      "unit_price": 125.0,
+      "commission_amount": 15.0,
+      "margin_amount": 0.0,
+      "margin_pct": 0.0,
+      "needs_cost": true,
+      "priced": false,
+      "contingency_pct": 5.0,
+      "insurance_pct": 2.0,
+      "fee_pct": 15.0,
+      "commission_pct": 3.0,
+      "markup_pct": 0.0,
+      "tax_pct": 7.25,
+      "burden_pct": 35.0
+     }
+    ],
+    "phases": {
+     "200": {
+      "amount": 3133.33,
+      "cost_amount": 2678.06,
+      "line_count": 2,
+      "missing_cost": 0,
+      "labor_lines": 2
+     },
+     "500": {
+      "amount": 5399.89,
+      "cost_amount": 3626.58,
+      "line_count": 4,
+      "missing_cost": 1,
+      "labor_lines": 2
+     }
+    },
+    "totals": {
+     "amount": 8533.22,
+     "cost_amount": 6304.64,
+     "priced_amount": 8033.22,
+     "markup_amount": 389.72,
+     "cost_of_work": 6694.36,
+     "tax_amount": 89.47,
+     "burden_amount": 967.31,
+     "contingency_amount": 334.72,
+     "insurance_amount": 133.89,
+     "fee_amount": 870.25,
+     "commission_amount": 255.99,
+     "line_count": 6,
+     "missing_cost": 1,
+     "missing_code": 0,
+     "allowance_count": 0,
+     "margin_amount": 1728.58,
+     "margin_pct": 21.5,
+     "net_margin_amount": 1487.59,
+     "net_margin_pct": 18.5
     }
    }
   }
