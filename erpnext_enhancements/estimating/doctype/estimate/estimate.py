@@ -242,7 +242,7 @@ class Estimate(Document):
 			value = em.parse_rate(raw)
 			if value is None:
 				return ""
-			return f"{value or 1:g}"
+			return em.shown(value or 1)  # every digit, as the patch writes it: "1.020625" stays whole
 		try:
 			value = em.parse_rate(raw)
 		except (TypeError, ValueError):

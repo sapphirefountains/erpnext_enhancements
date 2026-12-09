@@ -30,7 +30,7 @@ commission    = price x commission %                            (internal: out o
 ```
 
 The **labor burden and insurance are multipliers** (the operations manager and the CEO, 2026-12-09): 1.50
-means an hour costs 1.50 times its labor cost, 1.07 means insurance adds 7% of the cost of work, and blank
+means an hour costs 1.50 times its labor cost, 1.02 means insurance adds 2% of the cost of work, and blank
 or 1 means none. Everything else is a percent. The engine turns a multiplier into the percent it adds
 (`estimate_math.factor_pct`), so the arithmetic is the same; a line's or phase's insurance override is a
 multiplier too. Each has a band (`estimate_math.FACTOR_BANDS`): the labor burden 1 to 3, insurance 1 to

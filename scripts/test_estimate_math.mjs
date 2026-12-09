@@ -40,12 +40,12 @@ test("round_money matches the shared cases", () => {
 test("factor_pct matches the shared cases, and a multiplier prices like the percent it adds", () => {
 	for (const [raw, expected] of CASES.factor_pct) assert.equal(em.factor_pct(raw), expected, String(raw));
 	assert.equal(em.pct_factor(35), 1.35);
-	assert.equal(em.pct_factor(7), 1.07);
+	assert.equal(em.pct_factor(6), 1.06);
 	assert.throws(() => em.factor_pct("x1.5"));
 	const lines = [{ phase_number: 100, cost_type: "Labor", qty: 10, unit_cost: 85, cost_code: "13-100-L" }];
-	const r = em.price_estimate({ labor_burden_factor: 1.46, insurance_factor: 1.07, fee_pct: 10 }, [{ phase_number: 100 }], lines);
+	const r = em.price_estimate({ labor_burden_factor: 1.46, insurance_factor: 1.06, fee_pct: 10 }, [{ phase_number: 100 }], lines);
 	assert.equal(r.lines[0].burden_pct, 46);
-	assert.equal(r.lines[0].insurance_pct, 7);
+	assert.equal(r.lines[0].insurance_pct, 6);
 	assert.equal(r.lines[0].cost_amount, 1241);
 	for (const v of [null, 0, 1]) assert.equal(em.price_estimate({ labor_burden_factor: v, insurance_factor: v }, [{ phase_number: 100 }], lines).lines[0].amount, 850);
 });
@@ -53,7 +53,7 @@ test("factor_pct matches the shared cases, and a multiplier prices like the perc
 test("factor_problem refuses a percent and holds each band, word for word with Python", () => {
 	for (const [name, raw] of [
 		["labor_burden_factor", 1.6], ["labor_burden_factor", 3], ["labor_burden_factor", "2"],
-		["insurance_factor", 1.07], ["insurance_factor", 1.25], ["insurance_override", " 1.05 "],
+		["insurance_factor", 1.06], ["insurance_factor", 1.25], ["insurance_override", " 1.05 "],
 		["insurance_factor", 0], ["insurance_factor", null], ["insurance_override", ""], ["insurance_factor", 1],
 	]) assert.equal(em.factor_problem(name, raw), null, `${name} ${raw}`);
 	for (const [name, raw, words] of [
@@ -84,7 +84,7 @@ test("factor_problem refuses what Python refuses, and a message never rounds a v
 
 test("factor_readout says what a multiplier adds, word for word with Python", () => {
 	for (const [name, raw, said] of [
-		["insurance_factor", 1.2, "= 20% added"], ["insurance_factor", "1.07", "= 7% added"],
+		["insurance_factor", 1.2, "= 20% added"], ["insurance_factor", "1.06", "= 6% added"],
 		["labor_burden_factor", 1.35, "= 35% added"], ["labor_burden_factor", "1.0725", "= 7.25% added"],
 		["insurance_factor", 1, "= none"], ["insurance_factor", 0, "= none"], ["insurance_override", "", ""],
 		["insurance_factor", null, ""], ["insurance_factor", 2, ""], ["insurance_override", "2%", ""],
@@ -93,8 +93,8 @@ test("factor_readout says what a multiplier adds, word for word with Python", ()
 	const form = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
 	assert.match(ed, /class="est-readout"/, "the editor shows the readout beside an insurance override");
 	assert.match(ed, /showReadout\(e\.target\)/, "and updates it as it is typed");
-	assert.match(form, /ed\.math\.factor_readout\(f, raw\)/, "the form shows it under both multipliers");
-	assert.match(form, /\$input\.off\("input\.sf_factor"\)\.on\("input\.sf_factor"/, "from the raw text, before ControlFloat parses a %");
+	assert.match(form, /ed\.watch_factor_fields\(frm\)/, "the form shows it under both multipliers, from the bundle's shared code");
+	assert.match(ed, /\$input\.on\("input\.sf_factor"/, "from the raw text, before ControlFloat parses a %");
 	assert.match(form, /phase_handlers\.insurance_override = /, "the Phase totals grid checks its override as typed");
 	assert.match(form, /line_handlers\.insurance_override = /, "and so does the Lines grid");
 	assert.ok(!/show_alert\(\{ message: problem/.test(ed + form), "an alert never shows typed text unescaped");
@@ -377,7 +377,7 @@ test("a row's Markup names the labor burden and the use tax, so its figures add 
 	assert.equal(ed.markup_text(lines[2], sub), "20%");
 	assert.equal(ed.markup_text(lines[0], em.price_estimate({ fee_pct: 10 }, [], [lines[0]]).lines[0]), "10%", "no burden set");
 	assert.equal(ed.COST_TYPE_LABELS.Subcontract, "Subcontractor");
-	assert.deepEqual([null, 0, 1, 1.6, "1.07"].map(ed.factor_text), ["1.00", "1.00", "1.00", "1.60", "1.07"]);
+	assert.deepEqual([null, 0, 1, 1.6, "1.06"].map(ed.factor_text), ["1.00", "1.00", "1.00", "1.60", "1.06"]);
 });
 
 test("both form scripts refuse to draw over a stylesheet that did not load", () => {
@@ -790,6 +790,70 @@ test("an EST-SCOPE quotation line shows its phase; every other Item keeps ERPNex
 	assert.equal(fmt("PUMP-1", { item_code: "PUMP-1", item_name: "Pump" }, df), "PUMP-1: Pump");
 	const bundle = fs.readFileSync(path.join(APP, "public/js/erpnext_enhancements.bundle.js"), "utf8");
 	assert.match(bundle, /import "\.\/estimating\/scope_item_title\.js";/);
+});
+
+await atest("the two multipliers on a form: readout, a typed % refused, no stale raw text, refreshed after copy_rates", async () => {
+	const saved = globalThis.frappe;
+	const alerts = [];
+	globalThis.frappe = {
+		show_alert: (o) => alerts.push(o.message),
+		utils: { escape_html: (t) => String(t).replace(/</g, "&lt;") },
+		db: { get_doc: async () => ({ labor_burden_factor: 1.5, insurance_factor: 1.02 }) },
+	};
+	try {
+		const field = (help) => ({ df: { description: help }, said: "", set_description(d) { this.said = d; this.df.description = d; } });
+		const form = (doc) => ({
+			doctype: "Estimate Rate Card",
+			doc: { ...doc },
+			fields_dict: { labor_burden_factor: field("Burden help."), insurance_factor: field("Insurance help.") },
+			sets: [],
+			set_value(f, v) { this.sets.push([f, v]); this.doc[f] = v; },
+			dirty() {},
+			refresh_field() {},
+		});
+		let frm = form({ labor_burden_factor: 1.35, insurance_factor: 2 });
+		ed.watch_factor_fields(frm);
+		assert.equal(frm.fields_dict.labor_burden_factor.said, "<b>= 35% added</b><br>Burden help.");
+		assert.match(frm.fields_dict.insurance_factor.said, /2 is outside the band/);
+		// "2%" typed: ControlFloat stored 2; the raw text is refused and the field cleared
+		frm.__sf_factor_raw.insurance_factor = "2%";
+		ed.check_factor_field(frm, "insurance_factor");
+		assert.deepEqual(frm.sets, [["insurance_factor", null]]);
+		assert.match(alerts.pop(), /2% is a percent/);
+		ed.check_factor_field(frm, "insurance_factor"); // its change event: no raw text left, the readout redrawn
+		assert.equal(frm.fields_dict.insurance_factor.said, "Insurance help.", "the help comes back, never a stale warning");
+		// "0%" typed while 0 is stored: refused, nothing to clear, and the readout shows what is stored
+		frm = form({ labor_burden_factor: 0 });
+		ed.watch_factor_fields(frm);
+		frm.__sf_factor_raw.labor_burden_factor = "0%";
+		ed.check_factor_field(frm, "labor_burden_factor");
+		assert.deepEqual(frm.sets, []);
+		assert.match(alerts.pop(), /0% is a percent/);
+		assert.equal(frm.fields_dict.labor_burden_factor.said, "<b>= none</b><br>Burden help.");
+		// a refresh drops raw text that no change event consumed
+		frm.__sf_factor_raw.labor_burden_factor = "3%";
+		ed.watch_factor_fields(frm);
+		assert.deepEqual(frm.__sf_factor_raw, {});
+		// copy_rates redraws both readouts from the card's values
+		frm = form({ rate_card: "Standard" });
+		await ed.copy_rates(frm, "Standard").catch(() => {});
+		assert.equal(frm.fields_dict.labor_burden_factor.said, "<b>= 50% added</b><br>Burden help.");
+		assert.equal(frm.fields_dict.insurance_factor.said, "<b>= 2% added</b><br>Insurance help.");
+	} finally {
+		globalThis.frappe = saved;
+	}
+});
+
+test("the Estimate Rate Card form has the same readout and % refusal, from the same shared code", () => {
+	const card = fs.readFileSync(path.join(APP, "estimating/doctype/estimate_rate_card/estimate_rate_card.js"), "utf8");
+	const bundle = fs.readFileSync(path.join(APP, "public/js/estimate_editor.bundle.js"), "utf8");
+	assert.match(card, /ed\.watch_factor_fields\(frm\)/);
+	for (const f of ["labor_burden_factor", "insurance_factor"]) {
+		assert.ok(card.includes(`${f}(frm) {\n\t\twith_factors((ed) => ed.check_factor_field(frm, "${f}"));`), f);
+	}
+	const level = (src) => Number((src.match(/REQUIRED_EDITOR_LEVEL = (\d+)/) || src.match(/const VERSION = (\d+)/))[1]);
+	assert.equal(level(card), level(bundle), "the rate card asks for the level the bundle exports");
+	for (const name of ["watch_factor_fields", "check_factor_field", "factor_note"]) assert.equal(typeof ed[name], "function", name);
 });
 
 console.log(`\n${checks} passed, ${failures} failed`);

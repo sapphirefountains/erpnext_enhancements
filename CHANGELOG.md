@@ -32,8 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     that has it ticked keeps its phases and its job kind. None has it on either site: production has
     no estimates, and the test site's one demo has it unticked (read-only SELECTs, 2026-12-09). The
     Rental template stays.
-  - **The labor burden and insurance are multipliers.** You type 1.50 instead of 50%, and 1.07 instead
-    of 7%. The new fields are `labor_burden_factor` and `insurance_factor` (Float, 4 places) on the
+  - **The labor burden and insurance are multipliers.** You type 1.50 instead of 50%, and 1.02 instead
+    of 2%. The new fields are `labor_burden_factor` and `insurance_factor` (Float, 4 places) on the
     Estimate and the Estimate Rate Card. A line's and a phase's `insurance_override` now holds a
     multiplier too. A blank, 0 or 1 means none. Each multiplier has a band (`FACTOR_BANDS`): the labor
     burden 1 to 3, insurance 1 to 1.25. A value outside it, or anything with a `%`, is refused with the
@@ -85,8 +85,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       engine) now refuses any value with a `%` and holds each field to its band. The server refuses on
       save; the form and the editor say so as it is typed, in the same words.
     - *A rate card's insurance of 2 was kept as ×2.* `card_factor` now uses the field's band, so only a
-      value from just above 1 to 1.25 counts as a multiplier on insurance. The card must be rechecked
-      just before merge.
+      value from just above 1 to 1.25 counts as a multiplier on insurance.
     - *Unconverted insurance overrides on a skipped estimate.* A "2" or "3" left as a percent would have
       priced higher on its next save, and a "0" made it unsaveable. A "0" is now stored as "1" (none),
       and when the patch leaves an estimate alone, or it is in `LEAVE_ALONE`, the Error Log names each
@@ -123,6 +122,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - *Error Logs:* a failed estimate's Error Log names its overrides to retype, beside the traceback,
       and an estimate in `LEAVE_ALONE` always gets one line. The rate card's message is HTML-escaped,
       and the new messages go through `_()`.
+  - **Fixes from the final review.**
+    - *The Estimate Rate Card form* gets the same readout and `%` refusal on its two multipliers as the
+      Estimate form, from the same code (`watch_factor_fields` and `check_factor_field` in the editor
+      bundle, called by both form scripts). The Standard card's rates are typed there by hand, and every
+      new estimate copies them.
+    - *An estimate the patch could not even read* is named in the Error Log for doing by hand, since the
+      marker stops any later run from reaching its overrides.
+    - *Every significant digit is kept* when an override is converted or stored: `:g` kept six, so
+      "2.0625" became "1.02062". Both now write the number unrounded (`shown`).
+    - *The readout never goes stale.* Raw text left from a "%" that parsed to the stored value is dropped
+      on refresh and checked on blur; the readout is redrawn after `copy_rates` and after a refused
+      "0%", so a warning never stays up while 0 is stored.
+    - *No meeting value is used as an example.* Insurance examples use 1.02 for 2%, and the shared price
+      cases and fixtures use made-up multipliers.
   - Not built, per the meeting: removing the expense markup (tentative), value streams as a multi-select,
     and a change-order link inside a project. Still open, with no code: dashes in cost codes for the
     accounting software, the final value-stream list, how tax rates apply to estimates, and how cost

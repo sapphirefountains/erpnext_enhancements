@@ -106,7 +106,7 @@ RATE_CARD = {
 	"markup_subcontract": 10,
 	"markup_expense": 0,
 	"contingency_pct": 5,
-	"insurance_factor": 1.07,
+	"insurance_factor": 1.06,
 	"fee_pct": 12,
 	"commission_pct": 10,
 }
@@ -395,7 +395,7 @@ class TestEstimateController(unittest.TestCase):
 		doc.before_insert()
 		doc.validate()
 		self.assertEqual(doc.lines[1].fee_override, "20")
-		self.assertEqual(doc.lines[0].amount, 1084.65)
+		self.assertEqual(doc.lines[0].amount, 1075.9)
 		self.assertEqual(doc.lines[1].fee_pct, 20)
 		# The rate card's labor burden (1.30, 30% added) is copied and stored on the labor line, as cost.
 		self.assertEqual(doc.labor_burden_factor, 1.3)
@@ -593,7 +593,7 @@ class TestOpportunityOrProjectAndMultipliers(unittest.TestCase):
 
 	def test_a_multiplier_outside_its_band_is_refused(self):
 		# labor burden 1 to 3; insurance 1 to 1.25, so a percent typed there (2, 3) cannot pass (review of A4)
-		for burden, insurance in ((0, 0), (None, None), (1, 1), (1.6, 1.07), (3, 1.25)):
+		for burden, insurance in ((0, 0), (None, None), (1, 1), (1.6, 1.06), (3, 1.25)):
 			new_estimate([], labor_burden_factor=burden, insurance_factor=insurance, meta=META).validate()
 		for field, value in (
 			("labor_burden_factor", 40),
@@ -643,7 +643,7 @@ class TestOpportunityOrProjectAndMultipliers(unittest.TestCase):
 		with self.assertRaises(Thrown) as ctx:
 			card.validate()
 		self.assertIn("&lt;i&gt;Insurance&lt;/i&gt;: 2 is outside the band", str(ctx.exception))
-		card = card_mod.EstimateRateCard(insurance_factor=1.07, labor_burden_factor=1.6, labor_rate=90)
+		card = card_mod.EstimateRateCard(insurance_factor=1.06, labor_burden_factor=1.6, labor_rate=90)
 		card.__dict__["meta"] = META
 		card.validate()
 
@@ -670,7 +670,7 @@ class TestRateMultipliersPatch(unittest.TestCase):
 			k: getattr(self.frappe.db, k, None) for k in ("set_value", "table_exists", "has_column", "commit", "rollback", "exists")
 		}
 		self.cards = {
-			"Standard": {"name": "Standard", "labor_burden_pct": 1.6, "labor_burden_factor": 0, "insurance_pct": 1.07, "insurance_factor": 0},
+			"Standard": {"name": "Standard", "labor_burden_pct": 1.6, "labor_burden_factor": 0, "insurance_pct": 1.06, "insurance_factor": 0},
 			"Old": {"name": "Old", "labor_burden_pct": 35, "labor_burden_factor": 0, "insurance_pct": 0, "insurance_factor": 0},
 			"Done": {"name": "Done", "labor_burden_pct": 35, "labor_burden_factor": 1.5, "insurance_pct": 2, "insurance_factor": 1.03},
 		}
@@ -712,7 +712,11 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		for k, v in self.saved.items():
 			setattr(self.frappe, k, v)
 		for k, v in self.db_saved.items():
-			setattr(self.frappe.db, k, v)
+			if v is None:
+				# the stub never had it (get_global, set_global): take it away again, never leave a None behind
+				self.frappe.db.__dict__.pop(k, None)
+			else:
+				setattr(self.frappe.db, k, v)
 
 	def stored(self, name, lines=None, phases=(), burden=35, insurance=2):
 		"""An estimate priced and stored the way it was before v1.895.0: the burden and insurance as percents."""
@@ -753,15 +757,15 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		# The whole conversion rule, three small functions: change these if the operations manager decides otherwise.
 		p = self.patch
 		self.assertEqual([p.estimate_factor(v) for v in (35, 2, 0, None, 7.5)], [1.35, 1.02, 0.0, 0.0, 1.075])
-		self.assertEqual([p.card_factor(v) for v in (1.6, 1.07, 35, 0, 3, 3.5)], [1.6, 1.07, 1.35, 0.0, 3, 1.035])
+		self.assertEqual([p.card_factor(v) for v in (1.6, 1.06, 35, 0, 3, 3.5)], [1.6, 1.06, 1.35, 0.0, 3, 1.035])
 		# insurance has the tighter band: 2 on a card is 2%, never x2 (review of A4)
-		ins = [p.card_factor(v, "insurance_factor") for v in (1.07, 1.25, 2, 1, 3, 0)]
-		self.assertEqual(ins, [1.07, 1.25, 1.02, 1.01, 1.03, 0.0])
+		ins = [p.card_factor(v, "insurance_factor") for v in (1.06, 1.25, 2, 1, 3, 0)]
+		self.assertEqual(ins, [1.06, 1.25, 1.02, 1.01, 1.03, 0.0])
 		self.assertEqual([p.override_factor(v) for v in ("3", "3%", " 4 ", "", None)], ["1.03", "1.03", "1.04", "", ""])
 
 	def test_rate_cards_keep_a_typed_multiplier_and_convert_a_percent(self):
 		self.patch.execute()
-		self.assertEqual((self.cards["Standard"]["labor_burden_factor"], self.cards["Standard"]["insurance_factor"]), (1.6, 1.07))
+		self.assertEqual((self.cards["Standard"]["labor_burden_factor"], self.cards["Standard"]["insurance_factor"]), (1.6, 1.06))
 		self.assertEqual((self.cards["Old"]["labor_burden_factor"], self.cards["Old"]["insurance_factor"]), (1.35, 0))
 		self.assertEqual((self.cards["Done"]["labor_burden_factor"], self.cards["Done"]["insurance_factor"]), (1.5, 1.03), "already set")
 
@@ -879,6 +883,26 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		self.assertEqual(self.errors[-1], "Estimating: rate multipliers not set on EST-10")
 		self.assertIn('Line 1 insurance override 50 -> 1.5', messages[-1])
 
+	def test_an_estimate_that_cannot_be_read_is_named_for_doing_by_hand(self):
+		# final review of A4: get_doc itself raises, so nothing was read; the marker then stops any re-run
+		messages = []
+		self.frappe.log_error = lambda title=None, message=None, **k: (self.errors.append(title), messages.append(message))
+		self.stored("EST-13")
+		self.frappe.get_doc = lambda doctype, name: 1 / 0
+		self.patch.execute()
+		self.assertEqual(self.errors, ["Estimating: rate multipliers on EST-13"])
+		self.assertIn("EST-13 could not be read", messages[0])
+		self.assertIn("retype each insurance override as a multiplier", messages[0])
+
+	def test_every_significant_digit_is_kept(self):
+		# final review of A4: ":g" kept 6 significant digits, so "2.0625" became "1.02062"
+		self.assertEqual(self.patch.override_factor("2.0625"), "1.020625")
+		self.assertEqual(self.patch.override_factor("3"), "1.03")
+		line = {"phase_number": 300, "description": "Pipe", "cost_type": "Material", "qty": 1, "unit_cost": 100}
+		doc = new_estimate([dict(line, insurance_override="1.020625")])
+		doc.validate()
+		self.assertEqual(doc.lines[0].insurance_override, "1.020625")
+
 	def test_a_failure_and_a_leave_alone_estimate_each_get_an_error_log_line(self):
 		messages = []
 		self.frappe.log_error = lambda title=None, message=None, **k: (self.errors.append(title), messages.append(message))
@@ -907,3 +931,7 @@ class TestRateMultipliersPatch(unittest.TestCase):
 		self.assertEqual(self.errors, ["Estimating: rate multipliers on EST-4"])
 		i = self.log.index("error")
 		self.assertEqual(self.log[i - 1 : i + 2], ["rollback", "error", "commit"])
+
+
+if __name__ == "__main__":
+	unittest.main()

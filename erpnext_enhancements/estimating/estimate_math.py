@@ -43,7 +43,7 @@ Things this is careful about, including the ones that look like bugs:
   is the old markup's amount, on the same untaxed base); only the cost and the margin move. A labor
   line's ``markup_override`` is ignored for the same reason.
 * **The labor burden and insurance are entered as multipliers** (the operations manager and the CEO,
-  2026-12-09): ``1.50`` means an hour costs 1.50 times its labor rate, ``1.07`` means insurance adds 7%
+  2026-12-09): ``1.50`` means an hour costs 1.50 times its labor rate, ``1.02`` means insurance adds 2%
   of the cost of work. Everything else stays a percent. :func:`factor_pct` turns a multiplier into the
   percent the engine prices at, so the arithmetic below is unchanged; ``0`` or blank means none, the same
   as ``1``. A line's or phase's insurance override is a multiplier too. Until v1.895.0 both were percents
@@ -210,10 +210,10 @@ def parse_rate(raw):
 
 
 def factor_pct(raw):
-	"""A multiplier as the percent it adds: ``1.5`` -> 50.0, ``"1.07"`` -> 7.0; ``""``/None -> None (inherit).
+	"""A multiplier as the percent it adds: ``1.5`` -> 50.0, ``"1.02"`` -> 2.0; ``""``/None -> None (inherit).
 
-	``0`` means none, as a blank Float column reads, and gives 0.0. Rounded to 6 places, so 1.07 is 7.0
-	and not 7.000000000000006. Raises ``ValueError`` like :func:`parse_rate` on anything not a number."""
+	``0`` means none, as a blank Float column reads, and gives 0.0. Rounded to 6 places, so 1.02 is 2.0
+	and not 2.0000000000000018. Raises ``ValueError`` like :func:`parse_rate` on anything not a number."""
 	value = parse_rate(raw)
 	if value is None:
 		return None

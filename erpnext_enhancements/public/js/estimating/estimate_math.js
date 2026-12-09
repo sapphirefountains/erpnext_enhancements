@@ -107,7 +107,7 @@ export function parse_rate(raw) {
 	return value;
 }
 
-/** A multiplier as the percent it adds: 1.5 -> 50, "1.07" -> 7; "" / null -> null; 0 -> 0 (none). */
+/** A multiplier as the percent it adds: 1.5 -> 50, "1.02" -> 2; "" / null -> null; 0 -> 0 (none). */
 export function factor_pct(raw) {
 	const value = parse_rate(raw);
 	if (value === null) return null;

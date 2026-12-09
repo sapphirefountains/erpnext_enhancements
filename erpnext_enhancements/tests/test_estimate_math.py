@@ -37,7 +37,7 @@ class TestRates(unittest.TestCase):
 			self.assertEqual(em.factor_pct(raw), expected, raw)
 		self.assertEqual(em.pct_factor(35), 1.35)
 		self.assertEqual(em.pct_factor(0), 1.0)
-		self.assertEqual(em.pct_factor(7), 1.07)
+		self.assertEqual(em.pct_factor(6), 1.06)
 		with self.assertRaises(ValueError):
 			em.factor_pct("x1.5")
 
@@ -47,7 +47,7 @@ class TestRates(unittest.TestCase):
 			("labor_burden_factor", 1.6),
 			("labor_burden_factor", 3),
 			("labor_burden_factor", "2"),
-			("insurance_factor", 1.07),
+			("insurance_factor", 1.06),
 			("insurance_factor", 1.25),
 			("insurance_override", " 1.05 "),
 			("insurance_factor", 0),
@@ -93,7 +93,7 @@ class TestRates(unittest.TestCase):
 		# The band cannot catch insurance of 1.2 meant as 1.2%: the readout shows it adds 20%.
 		cases = [
 			("insurance_factor", 1.2, "= 20% added"),
-			("insurance_factor", "1.07", "= 7% added"),
+			("insurance_factor", "1.06", "= 6% added"),
 			("labor_burden_factor", 1.35, "= 35% added"),
 			("labor_burden_factor", "1.0725", "= 7.25% added"),
 			("insurance_factor", 1, "= none"),
@@ -112,10 +112,10 @@ class TestRates(unittest.TestCase):
 		]
 		phases = [{"phase_number": 100}]
 		by_factor = em.price_estimate(
-			{"labor_burden_factor": 1.46, "insurance_factor": 1.07, "fee_pct": 10}, phases, lines
+			{"labor_burden_factor": 1.46, "insurance_factor": 1.06, "fee_pct": 10}, phases, lines
 		)
 		line = by_factor["lines"][0]
-		self.assertEqual((line["burden_pct"], line["insurance_pct"]), (46.0, 7.0))
+		self.assertEqual((line["burden_pct"], line["insurance_pct"]), (46.0, 6.0))
 		self.assertEqual(line["burden_amount"], 391.0)
 		self.assertEqual(line["cost_amount"], 1241.0)
 		# Blank, 0 and 1 all mean no burden and no insurance.

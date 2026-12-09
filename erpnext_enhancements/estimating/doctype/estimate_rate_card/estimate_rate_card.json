@@ -138,7 +138,7 @@
    "label": "Insurance % (not used)"
   },
   {
-   "description": "A multiplier on the cost of work: 1.07 adds 7% of the cost of work to the price. Blank or 1 means none.",
+   "description": "A multiplier on the cost of work: 1.02 adds 2% of the cost of work to the price. Blank or 1 means none.",
    "fieldname": "insurance_factor",
    "fieldtype": "Float",
    "label": "Insurance Multiplier",
@@ -166,7 +166,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-09 16:00:00.000000",
+ "modified": "2026-12-09 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate Rate Card",

@@ -91,7 +91,7 @@ def override_factor(raw):
 	value = em.parse_rate(raw)
 	if value is None:
 		return ""
-	return f"{em.pct_factor(value):g}"
+	return em.shown(em.pct_factor(value))  # every digit: "2.0625" -> "1.020625", never :g's "1.02062"
 
 
 def _out_of_band(values):
@@ -207,7 +207,7 @@ def _convert_estimate(name, said=None):
 	for old, new in PAIRS:
 		if new in values:
 			doc.set(new, values[new])
-			moved.append(f"{WORDS[old]} {doc.get(old):g}% -> {doc.get(new):g}")
+			moved.append(f"{WORDS[old]} {em.shown(doc.get(old))}% -> {em.shown(doc.get(new))}")
 	for label, row, raw in overrides:
 		row.insurance_override = override_factor(raw)
 		moved.append(f"{label} insurance override {raw} -> {row.insurance_override}")
@@ -274,9 +274,19 @@ def _convert_estimates():
 			out.append(f"{name}: {_convert_estimate(name, said)}")
 		except Exception:
 			frappe.db.rollback()
+			if "listed" in said:
+				listed = said["listed"]
+			else:
+				# It could not even be read, so nothing on it was looked at; once the marker is set no later
+				# run converts its overrides, so it is named here for doing by hand (re-review of A4).
+				listed = (
+					f" {name} could not be read, so its labor burden, insurance and any insurance overrides "
+					"were not converted. Set its multipliers by hand, and retype each insurance override as a "
+					"multiplier (2 -> 1.02)."
+				)
 			frappe.log_error(
 				title=f"Estimating: rate multipliers on {name}",
-				message=f"{frappe.get_traceback()}{said.get('listed', '')}",
+				message=f"{frappe.get_traceback()}{listed}",
 			)
 			# Committed at once, or the next estimate's rollback would take the Error Log with it.
 			frappe.db.commit()

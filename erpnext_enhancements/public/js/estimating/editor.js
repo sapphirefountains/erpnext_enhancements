@@ -471,7 +471,7 @@ function inheritedRate(frm, line, field) {
 	const probe = Object.assign({}, line, { [field]: "" });
 	try {
 		const v = name === "markup" ? em.resolve_markup(probe, frm.doc) : em.resolve(name, probe, phases, frm.doc);
-		// Insurance is typed as a multiplier, so the inherited value shows as one: 7% added reads 1.07.
+		// Insurance is typed as a multiplier, so the inherited value shows as one: 2% added reads 1.02.
 		return em.FACTOR_OVERHEADS[name] ? `${em.pct_factor(v)}` : `${v}`;
 	} catch (e) {
 		return "";
@@ -1165,7 +1165,74 @@ export async function copy_rates(frm, card) {
 	for (const f of RATE_FIELDS) frm.doc[f] = doc[f] || 0;
 	frm.dirty();
 	RATE_FIELDS.forEach((f) => frm.refresh_field(f));
+	FACTOR_FORM_FIELDS.forEach((f) => factor_note(frm, f, frm.doc[f]));
 	draw(frm);
+}
+
+// ------------------------------------------------------------------- the two multipliers on a form
+
+/**
+ * The labor burden and insurance multipliers on the Estimate and Estimate Rate Card forms (reviews of A4).
+ * Under each, as it is typed, what it adds ("= 20% added") or why it is refused: the band cannot catch
+ * insurance of 1.2 meant as 1.2%, which is inside it and adds 20%. Both form scripts call these, so the two
+ * forms behave alike; the Standard card's rates are typed by hand, and every new estimate copies them.
+ */
+export const FACTOR_FORM_FIELDS = ["labor_burden_factor", "insurance_factor"];
+const FACTOR_HELP = {};
+
+/** Writes the readout (or the reason) above the field's own help, which is read once before anything
+ *  here changes it: set_description writes into the docfield, which the doctype's forms share. */
+export function factor_note(frm, f, raw) {
+	const field = frm.fields_dict && frm.fields_dict[f];
+	if (!field || !field.set_description) return;
+	const key = `${frm.doctype}:${f}`;
+	if (!(key in FACTOR_HELP)) FACTOR_HELP[key] = (field.df && field.df.description) || "";
+	const said = em.factor_problem(f, raw) || em.factor_readout(f, raw);
+	const help = FACTOR_HELP[key];
+	field.set_description(said ? `<b>${frappe.utils.escape_html(said)}</b>${help ? `<br>${help}` : ""}` : help);
+}
+
+/**
+ * A Float control turns "2%" into 2 before any form handler sees it (ControlFloat.parse), so the raw text is
+ * kept from the input itself. Called on every refresh, which also drops any raw text left from before.
+ * A value that parses to what is stored fires no change event, so blur checks whatever no change consumed.
+ */
+export function watch_factor_fields(frm) {
+	frm.__sf_factor_raw = {};
+	for (const f of FACTOR_FORM_FIELDS) {
+		const field = frm.fields_dict && frm.fields_dict[f];
+		if (!field) continue;
+		if (field.$input) {
+			field.$input.off(".sf_factor");
+			field.$input.on("input.sf_factor", () => {
+				const raw = field.$input.val();
+				(frm.__sf_factor_raw = frm.__sf_factor_raw || {})[f] = raw;
+				factor_note(frm, f, raw);
+			});
+			field.$input.on("blur.sf_factor", () =>
+				setTimeout(() => frm.__sf_factor_raw && f in frm.__sf_factor_raw && check_factor_field(frm, f), 400)
+			);
+		}
+		factor_note(frm, f, frm.doc[f]);
+	}
+}
+
+/**
+ * The check after a multiplier changes, from the form's field handler (and from blur, above). A "%" in what
+ * was typed is refused and the field cleared, never saved as x2; anything else is checked as stored. The
+ * readout is then redrawn from the stored value, so a warning never stays up over a 0 that is stored.
+ */
+export function check_factor_field(frm, f) {
+	const raw = frm.__sf_factor_raw && frm.__sf_factor_raw[f];
+	if (frm.__sf_factor_raw) delete frm.__sf_factor_raw[f];
+	const typed_percent = typeof raw === "string" && raw.includes("%");
+	const problem = em.factor_problem(f, typed_percent ? raw : frm.doc[f]);
+	if (problem) frappe.show_alert({ message: frappe.utils.escape_html(problem), indicator: "orange" });
+	if (typed_percent && frm.doc[f]) {
+		frm.set_value(f, null); // its change runs this again, with no raw text, and redraws the readout
+		return;
+	}
+	factor_note(frm, f, frm.doc[f]);
 }
 
 // Save first, and say whether the form is now clean. frm.save() at v16.56 swallows a server refusal (a
