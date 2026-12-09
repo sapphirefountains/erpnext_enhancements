@@ -1646,6 +1646,37 @@ def send_sms(target_number, message, media_urls=None, reference_doctype=None, re
     Bearer token, then records a *Sent* SMS Communication owned by the user,
     linked to the reference doc or resolved Customer/Contact. Commits; throws on
     gateway failure (logged).
+
+    The work is :func:`_send_sms`. This endpoint passes it no ``log_redactions``,
+    so what a browser sends is what the Communication keeps.
+    """
+    return _send_sms(target_number, message, media_urls, reference_doctype, reference_docname)
+
+
+def _logged_sms_text(message, log_redactions=None):
+    """The text kept on the SMS Communication: the message as sent, with each key
+    of ``log_redactions`` replaced by its value.
+
+    The Communication is readable by everyone who can read the record it is
+    linked to, it shows on that record's timeline, and it is kept indefinitely,
+    so a bearer link texted to a client (the service call approval link) must
+    not be copied into it (v1.893.1).
+    """
+    text = message or ""
+    for secret, placeholder in (log_redactions or {}).items():
+        if secret:
+            text = text.replace(secret, placeholder)
+    return text
+
+
+def _send_sms(target_number, message, media_urls=None, reference_doctype=None, reference_docname=None, log_redactions=None):
+    """:func:`send_sms`'s body, for in-process callers. NOT whitelisted.
+
+    ``log_redactions`` (``{text: placeholder}``) changes only the Communication's
+    ``content`` (:func:`_logged_sms_text`); the gateway gets the message whole. It
+    is not a parameter of the whitelisted endpoint, so no browser can make the
+    log differ from what was sent. Triton's gateway keeps no copy: it logs the
+    number and Twilio's message SID, not the text.
     """
     try:
         if not target_number or not message:
@@ -1739,7 +1770,7 @@ def send_sms(target_number, message, media_urls=None, reference_doctype=None, re
             "owner": user,
             "phone_no": target_number,
             "subject": f"Outbound SMS to {display_name}",
-            "content": message,
+            "content": _logged_sms_text(message, log_redactions),
             "status": "Linked",
             "communication_date": now_datetime()
         })

@@ -38,14 +38,15 @@ there is no Turnstile and no re-typed address. What carries over unchanged:
 * **The email's body leaves the Email Queue once it is sent** (``redact_message_after_send``,
   v1.893.1). frappe keeps ``tabEmail Queue.message`` for up to 31 days and System Managers can
   read it, so without this the live link sat there for anyone with that role to open.
-* **Only the client signs on the link** (v1.893.1). A browser signed in to the Desk as staff (a
-  System User, :func:`staff_session`) is refused by :func:`sign_visit` and shown a note in place
-  of the form, and its visit is not counted as the client opening the link. The signature lands
-  on the visit as "Signed off by email by" the typed name with the method "By email", so a staff
-  member signing in a browser that holds the link would put words in the client's mouth. The
-  staff-driven path is the on-site pad in the Visit Wizard, where the client signs in front of
-  the technician; the emailed link is the client's alone. A Guest or a Website User signs as
-  before.
+* **No signature from a signed-in staff browser** (v1.893.1). A browser signed in as anyone but
+  a Website User (:func:`staff_session`) is refused by :func:`sign_visit` and shown a note in
+  place of the form, and its visit is not counted as the client opening the link. The signature
+  lands on the visit as "Signed off by email by" the typed name with the method "By email", so a
+  staff member signing in a browser that holds the link would put words in the client's mouth.
+  The staff-driven path is the on-site pad in the Visit Wizard, where the client signs in front
+  of the technician. A Guest or a Website User signs as before. The check is per browser, not
+  per person: the same link in a private window arrives as a Guest, so it stops the honest
+  mistake and does not keep a link from someone who holds it.
 
 A link may be sent to any single address. When the address is not one already on file for the
 visit's customer or site (:func:`is_on_file`), the visit's timeline records it and the office
@@ -176,21 +177,23 @@ def is_signable(request, now=None):
 
 
 def staff_session():
-	"""Whether this browser is signed in to the Desk as staff (a System User). Never raises.
+	"""Whether this browser is signed in as staff. Never raises.
 
 	Guest is the client opening the link; a Website User is a customer signed in to the portal,
 	who may be the client. Anyone else is staff, and a signature from them would be recorded as the
-	client's. A user whose type cannot be read counts as staff: refusing is the safe side.
+	client's: a System User, a user of a custom User Type (``user_type`` is a Link to User Type in
+	frappe 16), and a user whose type cannot be read or reads blank. Refusing is the safe side.
 	``service_call_approval.staff_session`` is the same rule for the approval link.
 	"""
 	user = getattr(frappe.session, "user", None) or "Guest"
 	if user == "Guest":
 		return False
 	try:
-		return frappe.db.get_value("User", user, "user_type", cache=True) == "System User"
+		user_type = frappe.db.get_value("User", user, "user_type", cache=True)
 	except Exception:
 		frappe.log_error(title="Visit sign-off: user type unreadable", message=frappe.get_traceback())
 		return True
+	return user_type != "Website User"
 
 
 def latest_request(visit_name):

@@ -273,7 +273,9 @@ def _reset():
 			"errors": [],
 			"savepoints": [],
 			"rollbacks": [],
-			"user": "avery@example.com",
+			# The browser on the link is the client's (v1.893.1: anyone signed in but a Website User is
+			# staff and refused). A test that acts as someone sets it; _send acts as the technician.
+			"user": "Guest",
 			"roles": {"avery@example.com": ["Maintenance User"], "lena@example.com": ["Maintenance Reviewer"]},
 			"perms": {("avery@example.com", "write"), ("lena@example.com", "read"), ("bob@example.com", "read")},
 			"unreadable": set(),
@@ -429,7 +431,11 @@ def _visit():
 
 def _send(email="owner@myers.example.com"):
 	"""Send a link as the technician; returns (status, the token in the email)."""
-	status = so.send_request(_visit(), email)
+	browser, STATE["user"] = STATE["user"], "avery@example.com"
+	try:
+		status = so.send_request(_visit(), email)
+	finally:
+		STATE["user"] = browser
 	# The link's email, not the office notice an address that is not on file also sends.
 	sent = [json.loads(m["message"])["context"] for m in STATE["mail"] if m["recipients"] == [email.strip().lower()]]
 	context = sent[-1]
@@ -632,6 +638,7 @@ class TestSendingAtFinish(unittest.TestCase):
 
 	def setUp(self):
 		_reset()
+		STATE["user"] = "avery@example.com"  # the technician, sending from the Desk
 
 	def test_sent(self):
 		out = so.send_after_finish(_visit(), "owner@myers.example.com")
@@ -665,6 +672,7 @@ class TestAddressNotOnFile(unittest.TestCase):
 
 	def setUp(self):
 		_reset()
+		STATE["user"] = "avery@example.com"  # the technician, sending from the Desk
 
 	def _off_file_comments(self):
 		return [text for _name, text in STATE["comments"] if "not an email address on file" in text]
@@ -672,7 +680,7 @@ class TestAddressNotOnFile(unittest.TestCase):
 	def test_an_address_on_file_sends_with_no_comment_and_no_notice(self):
 		for address in ("owner@myers.example.com", "  OWNER@Myers.Example.com ", "Owner@Myers.example.com"):
 			with self.subTest(address=address):
-				_reset()
+				self.setUp()
 				status = so.send_request(_visit(), address)
 				self.assertEqual(status["status"], "Sent")
 				self.assertEqual(len(STATE["mail"]), 1)
@@ -740,7 +748,7 @@ class TestAddressNotOnFile(unittest.TestCase):
 		so.send_sign_off_request("PRJ-1-2026-V001", self.OFF)
 		self.assertEqual(len(STATE["mail"]), 2)
 		self.assertEqual(len(self._off_file_comments()), 1)
-		_reset()
+		self.setUp()
 		so.send_sign_off_request("PRJ-1-2026-V001", "owner@myers.example.com")
 		self.assertEqual(len(STATE["mail"]), 1)
 		self.assertEqual(self._off_file_comments(), [])
@@ -751,7 +759,7 @@ class TestAddressNotOnFile(unittest.TestCase):
 		self.assertEqual(len(STATE["mail"]), 2)
 		self.assertEqual(len(self._off_file_comments()), 1)
 		self.assertEqual(STATE["rollbacks"], [])
-		_reset()
+		self.setUp()
 		on_file = so.send_after_finish(_visit(), "owner@myers.example.com")
 		self.assertEqual(on_file["sign_off"]["status"], "Sent")
 		self.assertEqual(len(STATE["mail"]), 1)
@@ -1019,15 +1027,19 @@ class TestOnlyTheClientSigns(unittest.TestCase):
 			STATE["lookups"][("User", user, "user_type")] = user_type
 
 	def test_a_staff_session_is_refused_and_nothing_lands(self):
-		status, token = _send()
-		db_set, locked = list(STATE["db_set"]), list(STATE["locked"])
-		self._as("lena@example.com", "System User")
-		self.assertTrue(so.staff_session())
-		self.assertEqual(_sign(token), {"ok": False, "error": so.STAFF_SESSION, "staff": True})
-		self.assertEqual(STATE["requests"][status["request"]]["status"], "Sent")
-		self.assertIsNone(STATE["visits"]["PRJ-1-2026-V001"]["client_sign_off"])
-		self.assertEqual(STATE["db_set"], db_set)
-		self.assertEqual(STATE["locked"], locked, "refused before the token is read")
+		"""A System User, a custom User Type (a Link in frappe 16) and a blank type are all staff."""
+		for user_type in ("System User", "Restricted Desk", None):
+			with self.subTest(user_type=user_type):
+				_reset()
+				status, token = _send()
+				db_set, locked = list(STATE["db_set"]), list(STATE["locked"])
+				self._as("lena@example.com", user_type)
+				self.assertTrue(so.staff_session())
+				self.assertEqual(_sign(token), {"ok": False, "error": so.STAFF_SESSION, "staff": True})
+				self.assertEqual(STATE["requests"][status["request"]]["status"], "Sent")
+				self.assertIsNone(STATE["visits"]["PRJ-1-2026-V001"]["client_sign_off"])
+				self.assertEqual(STATE["db_set"], db_set)
+				self.assertEqual(STATE["locked"], locked, "refused before the token is read")
 
 	def test_the_client_signs_signed_out_or_signed_in_to_the_portal(self):
 		for user, user_type in (("Guest", None), ("owner@myers.example.com", "Website User")):
@@ -1189,6 +1201,7 @@ class TestThePage(unittest.TestCase):
 	def test_a_staff_session_sees_the_report_and_a_note_in_place_of_the_form(self):
 		"""v1.893.1: and its visit is not counted as the client opening the link."""
 		_status, token = _send()
+		STATE["user"] = "avery@example.com"
 		STATE["lookups"][("User", "avery@example.com", "user_type")] = "System User"
 		context = self._context(token)
 		self.assertEqual((context.state, context.staff_session, context.boot["staff"]), ("signable", True, True))

@@ -12,9 +12,15 @@ the Opportunity Lost with the reason, and an expired link does the same.
 Built the way ``sign_off.py`` builds the visit sign-off, and what carries over unchanged:
 
 * **The token is a bearer credential, so it is 256 bits** (``secrets.token_urlsafe``) **and only
-  its SHA-256 is stored** on the **Service Call Approval Request**. It is in the email or text
-  and nowhere else; nothing here logs it. A malformed token is refused by shape before any
-  database read, so an unknown and a malformed one are indistinguishable from outside.
+  its SHA-256 is stored** on the **Service Call Approval Request**. The client gets it in the
+  email or the text. Nothing here logs it, and neither copy that the site keeps holds it
+  (v1.893.1): the email's body is redacted from the Email Queue once sent (below), and the
+  text's Communication on the call reads :data:`LOGGED_LINK` where the link was
+  (``telephony._send_sms`` ``log_redactions``). An email that fails to send keeps its body in
+  the queue until frappe purges it, so the queue can retry. Off the site, Twilio receives the
+  text to deliver it; Triton's gateway logs only the number and the message SID. A malformed
+  token is refused by shape before any database read, so an unknown and a malformed one are
+  indistinguishable from outside.
 * **One live link per call.** A resend mints a new token on a new request and retires the old
   one (Superseded); its hash is kept, so the old link can say "we sent a newer one". Links expire
   after :data:`LINK_DAYS` days and answer once.
@@ -25,17 +31,19 @@ Built the way ``sign_off.py`` builds the visit sign-off, and what carries over u
 * **The email's body leaves the Email Queue once it is sent** (``redact_message_after_send``,
   v1.893.1). frappe keeps ``tabEmail Queue.message`` for up to 31 days and System Managers can
   read it, so without this the live link sat there for anyone with that role to open.
-* **Only the client answers** (v1.893.1). A browser signed in to the Desk as staff (a System
-  User, :func:`staff_session`) is refused by both endpoints and shown a note in place of the
-  buttons, and its visit is not counted as the client opening the link: an answer or a view
+* **No answers from a signed-in staff browser** (v1.893.1). A browser signed in as anyone but a
+  Website User (:func:`staff_session`) is refused by both endpoints and shown a note in place of
+  the buttons, and its visit is not counted as the client opening the link: an answer or a view
   from a staff session would be recorded as the client's. A Guest or a Website User answers as
-  before. The office never holds the link (``send_approval_request`` returns no URL), so the
-  case this closes is the link reaching staff: a client forwarding it, or a colleague opening
-  it to see what the client sees.
+  before. The check is per browser, not per person: the same link in a private window arrives
+  as a Guest. It stops the honest mistake, a colleague answering from a signed-in browser
+  (a link the client forwarded, or one opened to see what the client sees). It does not keep a
+  link from someone who holds it.
 
 **Sending.** Email always, through the app's email shell. A text goes through the Triton gateway
-(``api/telephony.send_sms``) when the sender asks for one and the gateway is configured; it is
-the app's only SMS path, and a text that fails never undoes the email.
+(``api/telephony._send_sms``, behind the whitelisted ``send_sms``) when the sender asks for one
+and the gateway is configured; it is the app's only SMS path, and a text that fails never undoes
+the email.
 """
 
 import hashlib
@@ -67,6 +75,8 @@ CONTROL_CHARS_RE = re.compile("[" + "".join(f"{chr(lo)}-{chr(hi)}" for lo, hi in
 ANGLE_BRACKETS_RE = re.compile(r"[<>]")
 EXPIRED_REASON = "The approval link expired without an answer."
 SMS_MAX = 320
+#: What the logged copy of the text shows where the client's text had the link.
+LOGGED_LINK = "[approval link]"
 
 UNAVAILABLE = (
 	"This approval link isn't available any more. It may have expired or been replaced by a newer "
@@ -131,20 +141,22 @@ def is_live(request, now=None):
 
 
 def staff_session():
-	"""Whether this browser is signed in to the Desk as staff (a System User). Never raises.
+	"""Whether this browser is signed in as staff. Never raises.
 
 	Guest is the client opening the link; a Website User is a customer signed in to the portal,
 	who may be the client. Anyone else is staff, and what they do on the link would be recorded as
-	the client's. A user whose type cannot be read counts as staff: refusing is the safe side.
+	the client's: a System User, a user of a custom User Type (``user_type`` is a Link to User Type
+	in frappe 16), and a user whose type cannot be read or reads blank. Refusing is the safe side.
 	"""
 	user = getattr(frappe.session, "user", None) or "Guest"
 	if user == "Guest":
 		return False
 	try:
-		return frappe.db.get_value("User", user, "user_type", cache=True) == "System User"
+		user_type = frappe.db.get_value("User", user, "user_type", cache=True)
 	except Exception:
 		frappe.log_error(title="Service call approval: user type unreadable", message=frappe.get_traceback())
 		return True
+	return user_type != "Website User"
 
 
 def latest_request(service_call):
@@ -379,11 +391,14 @@ def _text_request(call, request, url):
 
 	frappe.db.savepoint("service_call_sms")
 	try:
-		telephony.send_sms(
+		telephony._send_sms(
 			request.phone,
 			sms_text(service_calls.site_label(call), service_calls.service_label(call.get("service_type")), url, _format_date(request.expires_on)),
 			reference_doctype=CALL,
 			reference_docname=call.name,
+			# The client's text carries the link. The Communication logged on the call does not:
+			# everyone who can read the call can read it, on the timeline, for good (v1.893.1).
+			log_redactions={url: LOGGED_LINK},
 		)
 		return None
 	except Exception:
