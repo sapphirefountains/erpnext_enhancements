@@ -33,7 +33,8 @@ a stock item with a submitted default BOM, which is what built-ahead stock and
 Work Orders need. Three gaps closed then:
 
 * **A warehouse.** This site sets no default warehouse anywhere (Stock Settings
-  and Manufacturing Settings were both blank on 2026-11-18), and ERPNext refuses
+  and Manufacturing Settings were both blank on 2026-11-18; both defaults live on the Company
+  since ERPNext 16), and ERPNext refuses
   to save a Sales Order holding a stock item with no warehouse ("Delivery
   warehouse required"). A new configured Item gets an Item Default for the
   company pointing at :func:`finished_goods_warehouse`, and the Quotation line
@@ -104,20 +105,25 @@ def generate(configuration_name):
 def finished_goods_warehouse(company):
 	"""Where finished configured units are kept and shipped from, or ``None``.
 
-	Manufacturing Settings' Default Finished Goods Warehouse first (the one a Work Order will use),
-	then Stock Settings' Default Warehouse, then the company's "Finished Goods - <abbr>", which
-	ERPNext's setup wizard makes. Each must be an enabled, non-group warehouse of ``company``.
+	The Company's Default Finished Goods Warehouse first (the one a Work Order will use), then the
+	Company's Default Warehouse, then the company's "Finished Goods - <abbr>", which ERPNext's setup
+	wizard makes. Each must be an enabled, non-group warehouse of ``company``.
 	Never raises: a quote without a warehouse is still a quote, and the caller says what is missing.
+
+	Both defaults live on the Company since ERPNext 16 (they were on Manufacturing Settings and
+	Stock Settings). Reading the old Singles makes ``get_single_value`` throw "Field ... does not
+	exist", and Frappe shows that as a popup even when the exception is caught, so the Company's
+	columns are checked instead.
 	"""
 	candidates = []
-	for doctype, field in (
-		("Manufacturing Settings", "default_fg_warehouse"),
-		("Stock Settings", "default_warehouse"),
-	):
-		try:
-			candidates.append(frappe.db.get_single_value(doctype, field))
-		except Exception:
-			continue
+	if company:
+		fields = [
+			field
+			for field in ("default_fg_warehouse", "default_warehouse")
+			if frappe.db.has_column("Company", field)
+		]
+		row = (frappe.db.get_value("Company", company, fields, as_dict=True) if fields else None) or {}
+		candidates.extend(row.get(field) for field in fields)
 	try:
 		abbr = frappe.get_cached_value("Company", company, "abbr") if company else None
 	except Exception:

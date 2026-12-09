@@ -76,7 +76,8 @@ class Site:
 		self.get_all_calls = []
 		self.errors = []
 		self.raise_on = None
-		self.default_wip = None
+		self.company_wip = []  # each Company's default_wip_warehouse (ERPNext 16 moved it off Manufacturing Settings)
+		self.has_company_wip_column = True
 		self.settings = None  # Product Build Settings; None: the DocType is not installed
 		self.has_priority_column = True  # Sales Order.custom_build_priority (v1.831.0)
 		self.orders = {}  # set_build_priority's view of Sales Orders: name -> {docstatus, priority}
@@ -140,6 +141,12 @@ def _sql(query, values=None, as_dict=False, **_kwargs):
 	raise AssertionError("the stub does not know this query:\n" + query)
 
 
+def _get_single_value(doctype, field, *a, **k):
+	"""What ERPNext 16 does for a field its Single no longer has: it throws, and the browser shows
+	the message even if the caller catches the exception. The test fails on the call itself."""
+	raise AssertionError(f"Field {field} does not exist on {doctype}")
+
+
 def _has_column(doctype, column):
 	if doctype.startswith("tab"):
 		raise Exception("TableMissingError: tab" + doctype)  # has_column takes a doctype
@@ -149,6 +156,8 @@ def _has_column(doctype, column):
 		return SITE.has_quote_source_column
 	if (doctype, column) == ("Sales Order", "custom_build_priority"):
 		return SITE.has_priority_column
+	if (doctype, column) == ("Company", "default_wip_warehouse"):
+		return SITE.has_company_wip_column
 	return True
 
 
@@ -174,7 +183,7 @@ def _get_all(doctype, filters=None, fields=None, pluck=None, **kwargs):
 	"""Unlike db.sql, get_all here honours its filters: the control panel section's whole point is
 	which Projects each filter finds (type Products, or linked to an order whatever its type)."""
 	SITE.get_all_calls.append((doctype, fields))
-	table = {"Project": "projects", "Warehouse": "warehouses"}.get(doctype)
+	table = {"Project": "projects", "Warehouse": "warehouses", "Company": "companies"}.get(doctype)
 	rows = [row for row in SITE.rows(table) if _matches(row, filters)] if table else []
 	return [row.get(pluck) for row in rows] if pluck else rows
 
@@ -191,11 +200,7 @@ def setUpModule():
 		sql=_sql,
 		has_column=_has_column,
 		get_value=lambda *a, **k: None,
-		get_single_value=lambda doctype, field, *a, **k: (
-			SITE.default_wip
-			if (doctype, field) == ("Manufacturing Settings", "default_wip_warehouse")
-			else None
-		),
+		get_single_value=_get_single_value,
 	)
 	frappe.get_all = _get_all
 
@@ -873,7 +878,10 @@ class TestTheStock(Base):
 
 	def test_every_wip_source_counts(self):
 		SITE.tables["warehouses"] = []
-		SITE.default_wip = "WIP Default - SF"
+		SITE.tables["companies"] = [
+			{"name": "Sapphire Fountains", "default_wip_warehouse": "WIP Default - SF"},
+			{"name": "Second Company", "default_wip_warehouse": None},
+		]
 		SITE.tables["wip_orders"] = [{"wip_warehouse": "Panel Bench - SF"}]
 		SITE.tables["component_bins"] = [
 			bin_row("GRT6-M1", "WIP Default - SF", actual=4, projected=4),
@@ -882,6 +890,14 @@ class TestTheStock(Base):
 		]
 		relay = {c["item_code"]: c for c in self.answer()["stock"]["components"]}["GRT6-M1"]
 		self.assertEqual((relay["on_hand"], relay["projected"]), (1.0, 1.0))
+
+
+	def test_a_site_without_the_company_column_reads_nothing_and_raises_nothing(self):
+		SITE.has_company_wip_column = False
+		SITE.tables["companies"] = [{"name": "Sapphire Fountains", "default_wip_warehouse": "WIP Default - SF"}]
+		SITE.tables["component_bins"] = [bin_row("GRT6-M1", "WIP Default - SF", actual=4, projected=4)]
+		relay = {c["item_code"]: c for c in self.answer()["stock"]["components"]}["GRT6-M1"]
+		self.assertEqual(relay["on_hand"], 4.0)  # no Company default, so that warehouse counts as stock
 
 
 class TestTheCLAUDEmdRules(Base):

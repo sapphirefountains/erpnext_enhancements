@@ -56,14 +56,28 @@ def get_settings():
 	return frappe._dict(out)
 
 
-def manufacturing_defaults():
-	"""Manufacturing Settings' default WIP and finished-goods warehouses (both empty on prod)."""
-	out = {}
-	for field in ("default_wip_warehouse", "default_fg_warehouse"):
-		try:
-			out[field] = frappe.db.get_single_value("Manufacturing Settings", field)
-		except Exception:
-			out[field] = None
+#: The Company fields that hold the Work Order warehouse defaults. ERPNext 16 moved them there from
+#: Manufacturing Settings (``patches/v16_0/set_company_wise_warehouses``).
+COMPANY_WAREHOUSE_FIELDS = ("default_wip_warehouse", "default_fg_warehouse")
+
+
+def manufacturing_defaults(company=None):
+	"""The Company's default WIP and finished-goods warehouses (both empty on prod).
+
+	``company``: the Sales Order's company; the site's default company when omitted. Since ERPNext 16
+	these live on the Company, not on Manufacturing Settings. Asking Manufacturing Settings for a
+	field it no longer has makes ``frappe.db.get_single_value`` throw, and Frappe queues the message
+	for the browser before it raises, so the user gets a popup even when the exception is caught.
+	So the Company's columns are checked first and nothing here can throw.
+	"""
+	out = {field: None for field in COMPANY_WAREHOUSE_FIELDS}
+	company = company or frappe.defaults.get_global_default("default_company")
+	fields = [field for field in COMPANY_WAREHOUSE_FIELDS if has_column("Company", field)]
+	if not company or not fields:
+		return out
+	row = frappe.db.get_value("Company", company, fields, as_dict=True) or {}
+	for field in fields:
+		out[field] = row.get(field) or None
 	return out
 
 

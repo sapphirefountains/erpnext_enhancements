@@ -96,6 +96,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Totals break cost down by type**: Material and Labor always, indented under Cost; Equipment,
     Subcontract and Expense only when they carry a cost (`editor.cost_breakdown`, node-tested).
 
+## [1.890.1] - 2026-12-08
+
+### Fixed
+
+- **The Project dashboard no longer pops up "Field default_wip_warehouse does not exist on
+  Manufacturing Settings".** The operations manager hit it on prod today. ERPNext 16 moved the
+  default Work In Progress, Finished Goods and Scrap warehouses off the Manufacturing Settings
+  Single and onto each Company (`erpnext/patches/v16_0/set_company_wise_warehouses.py`; checked
+  against `company.json` and `manufacturing_settings.json` at tag v16.61.0, which prod runs). Three
+  of our readers still asked the old Single. `frappe.db.get_single_value` on a field its Single no
+  longer has does not return None: it calls `frappe.throw`, and Frappe queues the message for the
+  browser before it raises, so the modal showed even though our `try/except` caught the exception.
+  They read the Company now, behind `frappe.db.has_column("Company", ...)` and never inside a `try`
+  around a call that can throw:
+  - `project_dashboard._wip_warehouses()` (the Products stock section, which keeps work-in-progress
+    parts out of the "on hand" count) collects every Company's `default_wip_warehouse`.
+  - `product_fulfillment.settings.manufacturing_defaults(company)` reads that Company's
+    `default_wip_warehouse` and `default_fg_warehouse`; the Work Order planner passes the Sales
+    Order's company. The Manufacturing Settings values were empty on prod, so a site that never set the
+    Company fields plans exactly as before.
+  - `product_configurator.erp_integration.finished_goods_warehouse(company)` read Manufacturing
+    Settings' `default_fg_warehouse` **and Stock Settings' `default_warehouse`**, which ERPNext 16
+    also removed (it is `Company.default_warehouse` now). It sat inside a `try/except` too, so
+    generating a configured product or a quote showed the same popup. It reads the Company's two
+    defaults, then the "Finished Goods - <abbr>" fallback as before.
+  - Wording that still sent people to Manufacturing Settings now names the Company: the quote
+    warning, the Product Build Settings help text, and the product configurator docs.
+- **Why nothing caught it:** every bench-free suite stubs `get_single_value`, so it returned whatever
+  the stub said. The new `tests/test_removed_single_fields.py` scans the app's source for a
+  `get_single_value`, `get_value` or `get_cached_value` aimed at Manufacturing Settings or Stock
+  Settings that names a removed field (also through a loop variable), and the Products tab and
+  Product Build suites now make the old read raise. The other Stock Settings reads in the app
+  (`auto_indent`, `stock_uom`, `over_delivery_receipt_allowance`, `enable_stock_reservation`) were
+  checked and all still exist at v16.61.0.
+
 ## [1.890.0] - 2026-12-08
 
 ### Added
