@@ -12,7 +12,7 @@
 // The editor bundle's API level this script needs; equal to VERSION in public/js/estimate_editor.bundle.js
 // (scripts/test_estimate_math.mjs fails the build if they differ). A tab open across a deploy can pair this
 // script with an older bundle, so it asks first and draws a "reload" note rather than throwing.
-const REQUIRED_EDITOR_LEVEL = 4;
+const REQUIRED_EDITOR_LEVEL = 5;
 
 // The form head band's API level (public/js/sf_form_band.bundle.js VERSION; scripts/test_form_band.mjs holds
 // them equal). An older bundle in a tab open across a deploy means no band, never an error: it is decoration.
@@ -20,14 +20,14 @@ const REQUIRED_BAND_LEVEL = 1;
 
 const RATE_FIELDS = [
 	"labor_rate",
-	"labor_burden_pct",
+	"labor_burden_factor",
 	"tax_pct",
 	"markup_material",
 	"markup_equipment",
 	"markup_subcontract",
 	"markup_expense",
 	"contingency_pct",
-	"insurance_pct",
+	"insurance_factor",
 	"fee_pct",
 	"commission_pct",
 ];
@@ -59,6 +59,15 @@ function reload_note(frm, text) {
 		? ` <a href="/desk/estimate/${encodeURIComponent(prev)}">${__("Open the previous revision, {0}", [frappe.utils.escape_html(prev)])}</a>`
 		: "";
 	if (wrap) wrap.html(`<div class="alert alert-warning">${text}${back}</div>`);
+}
+
+// Value streams and Rates read as one entry area in one style (the 2026-12-09 meeting): the class is all the
+// estimate editor's stylesheet keys on, so the rest of the Desk is untouched.
+function tag_entry_sections(frm) {
+	if (!frm.$wrapper) return;
+	for (const name of ["section_streams", "section_rates"]) {
+		frm.$wrapper.find(`.form-section[data-fieldname="${name}"]`).addClass("sf-est-entry");
+	}
 }
 
 function with_editor(frm, fn) {
@@ -104,6 +113,7 @@ frappe.ui.form.on("Estimate", {
 
 	refresh(frm) {
 		draw_band(frm);
+		tag_entry_sections(frm);
 		// A superseded revision opens the latest one instead, unless it was picked from the Revision list (the
 		// owner's review, 2026-12-08); the earlier revisions are in that list, which replaced the View menu's link back.
 		with_editor(frm, (ed) => {
@@ -158,8 +168,10 @@ frappe.ui.form.on("Estimate", {
 });
 
 function make_schedule(frm) {
-	if (!frm.doc.project) {
-		frappe.msgprint(__("Link this estimate to a project first: a schedule of values bills a project."));
+	// A new job's estimate names its opportunity and bills the project made from it; the server finds that
+	// project, or says why it cannot (an estimate links an opportunity or a project, never both, since 2026-12-09).
+	if (!frm.doc.project && !frm.doc.opportunity) {
+		frappe.msgprint(__("Link this estimate to its opportunity, or to a project for a change order, first."));
 		return;
 	}
 	const d = new frappe.ui.Dialog({

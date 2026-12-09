@@ -121,6 +121,17 @@
    0
   ]
  ],
+ "factor_pct": [
+  [1.4, 40.0],
+  ["1.07", 7.0],
+  [1.025, 2.5],
+  ["1.35", 35.0],
+  [1, 0.0],
+  [0, 0.0],
+  ["0", 0.0],
+  ["", null],
+  [null, null]
+ ],
  "backfill": [
   {
    "price": 2500,
@@ -191,7 +202,7 @@
     "markup_expense": 0,
     "tax_pct": 7.25,
     "contingency_pct": 5,
-    "insurance_pct": 7,
+    "insurance_factor": 1.07,
     "fee_pct": 12,
     "commission_pct": 10
    },
@@ -214,7 +225,7 @@
      "phase_number": 500,
      "label": "Mechanical room",
      "contingency_override": "",
-     "insurance_override": "3%"
+     "insurance_override": "1.03"
     }
    ],
    "lines": [
@@ -628,7 +639,7 @@
     "markup_expense": 0,
     "tax_pct": 7.25,
     "contingency_pct": 5,
-    "insurance_pct": 7,
+    "insurance_factor": 1.07,
     "fee_pct": 12,
     "commission_pct": 10
    },
@@ -738,13 +749,13 @@
    "name": "labor-burden",
    "estimate": {
     "labor_rate": 60,
-    "labor_burden_pct": 35,
+    "labor_burden_factor": 1.35,
     "markup_labor": 20,
     "markup_material": 20,
     "markup_subcontract": 10,
     "tax_pct": 7.25,
     "contingency_pct": 5,
-    "insurance_pct": 2,
+    "insurance_factor": 1.02,
     "fee_pct": 10,
     "commission_pct": 3
    },

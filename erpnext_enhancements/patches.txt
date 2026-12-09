@@ -1786,3 +1786,15 @@ erpnext_enhancements.patches.estimate_labor_burden
 # none is ticked (update_modified=False). Post model sync for the new columns; each step through estimating.seed.run, so it
 # never raises; safe twice.
 erpnext_enhancements.patches.estimate_value_streams
+# v1.895.0 -- estimating, the 2026-12-09 meeting: the labor burden and insurance are multipliers (1.40 = 40% added). Fills the
+# new labor_burden_factor / insurance_factor from the old percents (hidden, kept) on rate cards and estimates, and turns each
+# estimate's insurance overrides into multipliers. Estimates convert by 1 + pct/100 and are re-stored (db_update, modified kept,
+# an Info comment) only when every line, phase and the total stay the same to the cent; a rate card's value from 1 to 3 is taken
+# as a multiplier already typed there. RULE PENDING the operations manager's confirmation. Production on 2026-12-09: no
+# estimate, rate card all 0, so nothing changes there. Post model sync; each step through estimating.seed.run; safe twice.
+erpnext_enhancements.patches.estimate_rate_multipliers
+# v1.895.0 -- estimating, the 2026-12-09 meeting: DRAFT rates on the one Standard rate card (labor 85/hr, burden 1.4, material
+# 30%, subcontractor 20%; not final). Makes Standard if missing; otherwise fills only a 0 or blank field, never replaces a typed
+# rate, and ticks Default only when no enabled card is the default. Production's Standard card was all 0 on 2026-12-09, so the
+# four are written there. After estimate_rate_multipliers. Cannot raise, safe twice.
+erpnext_enhancements.patches.seed_estimate_rate_card_drafts

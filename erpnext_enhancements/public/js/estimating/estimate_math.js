@@ -21,7 +21,18 @@ export const MARKUP_FIELDS = {
 	Expense: "markup_expense",
 };
 export const BURDENED_COST_TYPES = ["Labor"];
-export const BURDEN_FIELD = "labor_burden_pct";
+// The labor burden and insurance are multipliers (1.40 = 40% added; the 2026-12-09 meeting); the rest are percents.
+export const BURDEN_FIELD = "labor_burden_factor";
+export const FACTOR_OVERHEADS = { insurance: "insurance_factor" };
+export const FACTOR_MIN = 1;
+export const FACTOR_MAX = 3;
+export const FACTOR_FIELDS = [BURDEN_FIELD, ...Object.values(FACTOR_OVERHEADS)];
+
+/** Whether an estimate-level rate adds anything: a multiplier above 1, any other rate not 0. */
+export function rate_is_set(field, value) {
+	const n = num(value);
+	return FACTOR_FIELDS.includes(field) ? n > 1 : Boolean(n);
+}
 
 const num = (v) => {
 	const n = Number(v);
@@ -52,6 +63,19 @@ export function parse_rate(raw) {
 	return value;
 }
 
+/** A multiplier as the percent it adds: 1.4 -> 40, "1.07" -> 7; "" / null -> null; 0 -> 0 (none). */
+export function factor_pct(raw) {
+	const value = parse_rate(raw);
+	if (value === null) return null;
+	if (!value) return 0;
+	return Number(((value - 1) * 100).toFixed(6));
+}
+
+/** A percent as the multiplier that adds it: 35 -> 1.35. */
+export function pct_factor(pct) {
+	return Number((1 + num(pct) / 100).toFixed(6));
+}
+
 /** A phase as the integer Task.custom_phase_number stores; 0 means "no phase". */
 export function phase_number(value) {
 	const n = Math.trunc(Number(value || 0));
@@ -72,15 +96,17 @@ export function top_phase(value) {
 }
 
 export function resolve(name, line, phases_by_number, estimate) {
-	const own = parse_rate(line[`${name}_override`]);
+	const read = FACTOR_OVERHEADS[name] ? factor_pct : parse_rate;
+	const own = read(line[`${name}_override`]);
 	if (own !== null) return own;
 	for (const number of phase_chain(line.phase_number)) {
 		const phase = phases_by_number[number];
 		if (phase) {
-			const value = parse_rate(phase[`${name}_override`]);
+			const value = read(phase[`${name}_override`]);
 			if (value !== null) return value;
 		}
 	}
+	if (FACTOR_OVERHEADS[name]) return factor_pct(estimate[FACTOR_OVERHEADS[name]]) || 0;
 	return num(estimate[`${name}_pct`]);
 }
 
@@ -195,7 +221,7 @@ export function line_rates(line, phases_by_number, estimate) {
 	for (const name of OVERHEADS) rates[`${name}_pct`] = resolve(name, line, phases_by_number, estimate);
 	rates.markup_pct = resolve_markup(line, estimate);
 	rates.tax_pct = num(estimate.tax_pct);
-	rates.burden_pct = BURDENED_COST_TYPES.includes(line.cost_type || "") ? num(estimate[BURDEN_FIELD]) : 0;
+	rates.burden_pct = BURDENED_COST_TYPES.includes(line.cost_type || "") ? factor_pct(estimate[BURDEN_FIELD]) || 0 : 0;
 	return rates;
 }
 

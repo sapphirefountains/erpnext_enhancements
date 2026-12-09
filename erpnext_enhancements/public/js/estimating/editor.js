@@ -45,19 +45,19 @@ const OVERRIDES = [
 	["markup_override", "Markup %"],
 	["fee_override", "Fee %"],
 	["contingency_override", "Contingency %"],
-	["insurance_override", "Insurance %"],
+	["insurance_override", "Insurance ×"],
 	["commission_override", "Commission %"],
 ];
 const RATE_FIELDS = [
 	"labor_rate",
-	"labor_burden_pct",
+	"labor_burden_factor",
 	"tax_pct",
 	"markup_material",
 	"markup_equipment",
 	"markup_subcontract",
 	"markup_expense",
 	"contingency_pct",
-	"insurance_pct",
+	"insurance_factor",
 	"fee_pct",
 	"commission_pct",
 ];
@@ -467,7 +467,8 @@ function inheritedRate(frm, line, field) {
 	const probe = Object.assign({}, line, { [field]: "" });
 	try {
 		const v = name === "markup" ? em.resolve_markup(probe, frm.doc) : em.resolve(name, probe, phases, frm.doc);
-		return `${v}`;
+		// Insurance is typed as a multiplier, so the inherited value shows as one: 7% added reads 1.07.
+		return em.FACTOR_OVERHEADS[name] ? `${em.pct_factor(v)}` : `${v}`;
 	} catch (e) {
 		return "";
 	}
@@ -528,7 +529,7 @@ function draw(frm) {
 		)
 		.join("");
 
-	const zeroRates = cost && !RATE_FIELDS.some((f) => Number(frm.doc[f]));
+	const zeroRates = cost && !RATE_FIELDS.some((f) => em.rate_is_set(f, frm.doc[f]));
 	const ro = !frm.__estimate_editable;
 	const html = `<div class="sf-est${cost ? "" : " nocost"}">
 		${
@@ -659,9 +660,9 @@ function numbers(frm) {
 			<span class="k">Lines without a cost yet</span><span class="v">${chip(String(t.missing_cost), t.missing_cost ? "danger" : "good")}</span>
 		</div>${
 			cost
-				? `<div class="muted">Labor burden ${esc(frm.doc.labor_burden_pct || 0)}% on labor, as cost; markup by cost type, none on labor; then contingency ${esc(frm.doc.contingency_pct || 0)}%, insurance ${esc(
-						frm.doc.insurance_pct || 0
-				  )}% and fee ${esc(frm.doc.fee_pct || 0)}% on the cost of work; use tax ${esc(
+				? `<div class="muted">Labor burden ×${esc(factor_text(frm.doc.labor_burden_factor))} on labor, as cost; markup by cost type, none on labor; then contingency ${esc(frm.doc.contingency_pct || 0)}%, insurance ×${esc(
+						factor_text(frm.doc.insurance_factor)
+				  )} and fee ${esc(frm.doc.fee_pct || 0)}% on the cost of work; use tax ${esc(
 						frm.doc.tax_pct || 0
 				  )}% on material and equipment. Cost and margin show only to Estimator, Finance and Executive roles.</div>`
 				: ""
@@ -686,19 +687,26 @@ function numbers(frm) {
 	}
 }
 
+/** A multiplier as it reads: blank or 0 is "none", which is 1.00. Pure. */
+export function factor_text(value) {
+	const n = Number(value) || 1;
+	return n.toFixed(2);
+}
+
 /** How a cost type reads in the totals: the rate labels say "Subcontractor" since the owner's review. */
 export const COST_TYPE_LABELS = { Subcontract: "Subcontractor" };
 
 /**
  * A line's Markup cell: what is added to its unit cost to make its unit price. A labor line's burden and a
  * taxed line's use tax are cost, not markup, so they are named first, or the figures on the row would not
- * add up (10 h at 85, 35% burden, 10% fee: "35% burden + 10%" for a unit price of 126.23). Pure.
+ * add up (10 h at 85, burden 1.35, 10% fee: "burden ×1.35 + 10%" for a unit price of 126.23). The burden
+ * shows as the multiplier it is entered as (the 2026-12-09 meeting); the rest are percents. Pure.
  */
 export function markup_text(line, r) {
 	const added = pct((Number(r.markup_pct) || 0) + (Number(r.contingency_pct) || 0) + (Number(r.insurance_pct) || 0) + (Number(r.fee_pct) || 0));
 	const burden = em.BURDENED_COST_TYPES.includes(line.cost_type) ? Number(r.burden_pct) || 0 : 0;
 	const tax = em.TAXED_COST_TYPES.includes(line.cost_type) ? Number(r.tax_pct) || 0 : 0;
-	if (burden) return `${pct(burden)} burden + ${added}`;
+	if (burden) return `burden ×${em.pct_factor(burden)} + ${added}`;
 	if (tax) return `${pct(tax)} tax + ${added}`;
 	return added;
 }
@@ -881,7 +889,7 @@ export const STREAMS = [
 	["stream_build", "Build"],
 	["stream_custom_panel", "Custom Panel"],
 	["stream_event", "Event"],
-	["stream_rental", "Rental"],
+	["stream_rental", "Rental"], // hidden on the form since v1.895.0; kept for an older estimate that has it
 	["stream_product", "Product"],
 ];
 

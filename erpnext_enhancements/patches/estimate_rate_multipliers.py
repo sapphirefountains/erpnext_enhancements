@@ -1,0 +1,174 @@
+"""The labor burden and insurance become multipliers (the operations manager and the CEO, 2026-12-09).
+
+Until v1.895.0 both were percents: ``labor_burden_pct`` 35 meant an hour costs 1.35 times its labor
+rate, and ``insurance_pct`` 2 meant 2% of the cost of work. Now they are typed as multipliers in
+``labor_burden_factor`` and ``insurance_factor`` (1.35, 1.02), and the percent fields are hidden, never
+dropped. A line's or phase's ``insurance_override`` is a multiplier as well. This fills the new fields.
+
+The conversion is ``multiplier = 1 + percent / 100``, the one that keeps every price the same, with one
+exception on rate cards (below). **The rule is pending the operations manager's confirmation** (asked
+2026-12-09, with the data this docstring describes); change :func:`card_factor` if he decides otherwise.
+
+1. **Rate cards.** A percent field holding a value from 1 to 3 is taken as a multiplier somebody already
+   typed there and copied as it is: the test site's Standard card held burden 1.4 and insurance 1.07,
+   the draft values of the 2026-12-09 meeting typed into the percent fields. Any other non-zero value is
+   a percent and converts. A 0 is left as 0 on the new field (none), so the draft-rates seed can fill it.
+   A card whose multiplier is already set is left alone.
+2. **Estimates**: every non-zero percent converts by ``1 + percent / 100``, and the estimate is priced
+   again. The figures are written only when every line's amount, every phase's amount and the total equal
+   the stored ones to the cent, with ``db_update``, which keeps ``modified``, and an Info comment says what
+   moved. Anything else is left exactly as it is and named in the Error Log. An estimate whose multipliers
+   are already set is skipped.
+3. **Insurance overrides** on an estimate's lines and phases convert the same way ("3" -> "1.03"), inside
+   step 2, so they are priced with the rest.
+
+Before writing it, on 2026-12-09 (read-only SELECTs): production had no Estimate and one rate card,
+Standard, every rate 0, so this changes nothing there. The test site had the Standard card at burden 1.4
+and insurance 1.07 (kept as multipliers), and one demo estimate, EST-26-0001, at burden 35% and insurance
+2% with no insurance override (to 1.35 and 1.02; its total stays 72,739.48).
+
+Post model sync: the new columns must exist. Each step through ``estimating.seed.run``, so it never
+raises; safe twice (a filled multiplier is skipped).
+"""
+
+import frappe
+
+from erpnext_enhancements.estimating import estimate_math as em
+from erpnext_enhancements.estimating import seed
+
+PATCH = "estimate_rate_multipliers"
+PAIRS = (("labor_burden_pct", "labor_burden_factor"), ("insurance_pct", "insurance_factor"))
+WORDS = {"labor_burden_pct": "labor burden", "insurance_pct": "insurance"}
+
+
+def card_factor(pct):
+	"""A rate card's stored percent as a multiplier: 0 stays 0 (none), 1 to 3 is one already, else 1 + pct/100."""
+	pct = float(pct or 0)
+	if not pct:
+		return 0.0
+	if em.FACTOR_MIN <= pct <= em.FACTOR_MAX:
+		return pct
+	return em.pct_factor(pct)
+
+
+def estimate_factor(pct):
+	"""An estimate's stored percent as the multiplier that prices the same: 0 stays 0, else 1 + pct/100."""
+	pct = float(pct or 0)
+	return em.pct_factor(pct) if pct else 0.0
+
+
+def override_factor(raw):
+	"""A stored insurance override ("3", "3%") as a multiplier string ("1.03"); blank stays blank."""
+	value = em.parse_rate(raw)
+	if value is None:
+		return ""
+	return f"{em.pct_factor(value):g}"
+
+
+def _convert_cards():
+	fields = ["name"] + [f for pair in PAIRS for f in pair]
+	out = []
+	for row in frappe.get_all("Estimate Rate Card", fields=fields):
+		values = {}
+		for old, new in PAIRS:
+			if row.get(new) or not row.get(old):
+				continue
+			values[new] = card_factor(row.get(old))
+		if values:
+			frappe.db.set_value("Estimate Rate Card", row.name, values, update_modified=False)
+			out.append(f"{row.name} {values}")
+	return f"converted {out or 'none'}"
+
+
+def _amounts(doc):
+	"""Every amount a customer could see, to the cent: each line's and each phase's, then the total."""
+	lines = [(row.name or row.idx, round(float(row.amount or 0), 2)) for row in doc.lines]
+	phases = [(row.phase_number, round(float(row.amount or 0), 2)) for row in doc.phases]
+	return lines, phases, round(float(doc.total_amount or 0), 2)
+
+
+def _convert_estimate(name):
+	"""Fill one estimate's multipliers and re-store its figures. Returns what happened, in words."""
+	doc = frappe.get_doc("Estimate", name)
+	moved = []
+	for old, new in PAIRS:
+		if not doc.get(new) and doc.get(old):
+			doc.set(new, estimate_factor(doc.get(old)))
+			moved.append(f"{WORDS[old]} {doc.get(old):g}% -> {doc.get(new):g}")
+	for row in list(doc.lines) + list(doc.phases):
+		raw = str(row.get("insurance_override") or "").strip()
+		if raw:
+			row.insurance_override = override_factor(raw)
+			moved.append(f"{row.doctype} {row.idx} insurance override {raw} -> {row.insurance_override}")
+	if not moved:
+		return "nothing to convert"
+	before = _amounts(doc)
+	doc.price()
+	if _amounts(doc) != before:
+		frappe.log_error(
+			title=f"Estimating: rate multipliers not set on {name}",
+			message=(
+				f"{PATCH}: converting {name} ({'; '.join(moved)}) would change a line, a phase or the total "
+				f"(total {before[2]} -> {doc.total_amount}), so nothing on it was changed. Set Labor Burden "
+				"Multiplier and Insurance Multiplier by hand on the estimate (or a new revision), then save it."
+			),
+		)
+		return f"left alone: an amount would move (total {before[2]} -> {doc.total_amount})"
+	doc.db_update()
+	for row in list(doc.lines) + list(doc.phases):
+		row.db_update()
+	doc.add_comment(
+		"Info",
+		f"The labor burden and insurance are multipliers now: {'; '.join(moved)}, by the {PATCH} patch "
+		f"(v1.895.0). The total, {doc.total_amount}, and every line's price are unchanged.",
+	)
+	return f"{'; '.join(moved)}; total {doc.total_amount} unchanged"
+
+
+def _estimate_names():
+	names = set()
+	for old, _new in PAIRS:
+		names.update(frappe.get_all("Estimate", filters={old: ("!=", 0)}, pluck="name"))
+	for child in ("Estimate Line", "Estimate Phase"):
+		names.update(
+			frappe.get_all(
+				child,
+				filters={"parenttype": "Estimate", "insurance_override": ("is", "set")},
+				pluck="parent",
+			)
+		)
+	return sorted(names)
+
+
+def _convert_estimates():
+	out = []
+	for name in _estimate_names():
+		try:
+			out.append(f"{name}: {_convert_estimate(name)}")
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title=f"Estimating: rate multipliers on {name}", message=frappe.get_traceback())
+			# Committed at once, or the next estimate's rollback would take the Error Log with it.
+			frappe.db.commit()
+			out.append(f"{name}: failed, see the Error Log")
+		else:
+			frappe.db.commit()
+	return "; ".join(out) or "no estimate had a burden, an insurance rate or an insurance override"
+
+
+def execute():
+	for doctype in ("Estimate Rate Card", "Estimate"):
+		if not frappe.db.table_exists(doctype) or not frappe.db.has_column(doctype, "labor_burden_factor"):
+			return
+	seed.run(
+		PATCH,
+		"rate cards",
+		_convert_cards,
+		"type Labor Burden Multiplier and Insurance Multiplier on each rate card (1.40 = 40% added)",
+	)
+	seed.run(
+		PATCH,
+		"estimates",
+		_convert_estimates,
+		"open each estimate, set Labor Burden Multiplier and Insurance Multiplier, and save it",
+	)

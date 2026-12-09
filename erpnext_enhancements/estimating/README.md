@@ -23,11 +23,17 @@ the same cases in [`tests/data/estimate_math_cases.json`](../tests/data/estimate
 
 ```
 cost          = qty x unit cost  (+ use tax on material and equipment)
-                                 (+ labor burden on labor: payroll taxes, insurance, benefits)
+                                 (x labor burden multiplier on labor: payroll taxes, insurance, benefits)
 cost of work  = cost + markup by cost type                      (no markup on labor)
-price         = cost of work + contingency + insurance + fee   (each a % of the cost of work)
+price         = cost of work + contingency + insurance + fee   (each a share of the cost of work)
 commission    = price x commission %                            (internal: out of the margin)
 ```
+
+The **labor burden and insurance are multipliers** (the operations manager and the CEO, 2026-12-09): 1.40
+means an hour costs 1.40 times its labor cost, 1.07 means insurance adds 7% of the cost of work, and blank
+or 1 means none. Everything else is a percent. The engine turns a multiplier into the percent it adds
+(`estimate_math.factor_pct`), so the arithmetic is the same; a line's or phase's insurance override is a
+multiplier too, from 1 to 3.
 
 The labor burden counts as cost, so the margin shown is after it, and the profit on labor comes from
 the fee and the other estimate-level rates (the operations manager, 2026-12-08). Markup, contingency,
@@ -39,14 +45,29 @@ already sent. A blank override inherits; `0` is a real rate.
 
 ## The form (the owner's review, 2026-12-08)
 
-- **The rates are set once, at the top.** The Rates block (markup by cost type, the labor burden,
-  contingency, insurance, fee, commission, use tax, labor cost per hour) is the first section under the
-  header, open on a desktop and folded on a phone. Per-line overrides stay possible under a line's MORE,
-  and per-phase ones in the Phase totals table, but nothing asks for them. Every rate's label carries its
-  unit: `%`, or `$ per Hour` for the labor cost.
+- **The rates are set once, at the top**, in three headed columns (the 2026-12-09 meeting: one style,
+  closer together): *Labor and Tax* (labor cost per hour, labor burden multiplier, use tax), *Markup by
+  Cost Type* (material, equipment, subcontractor, expense) and *Added to the Price* (contingency,
+  insurance multiplier, fee, commission). The Value streams block above it shares the style and the
+  tighter spacing (`estimate.js` tags both sections `.sf-est-entry`; the editor's stylesheet styles
+  them). Open on a desktop and folded on a phone. Per-line overrides stay possible under a line's MORE,
+  and per-phase ones in the Phase totals table, but nothing asks for them. Every label carries its
+  unit: `%`, "Multiplier", or "per Hour".
+- **One rate card, Standard, hidden from the form** (the 2026-12-09 meeting). Every new estimate is
+  set to the default card and copies its rates once; the estimate's own rates stay editable. The card's
+  labor cost, burden and material and subcontractor markups were seeded with **draft** values
+  (`seed_estimate_rate_card_drafts`): the final markups are still to be decided. Change them on the
+  card (Estimate Rate Card > Standard).
+- **An opportunity or a project, never both** (the 2026-12-09 meeting). A new job's estimate links its
+  opportunity; one on a project is a change order, and the project field says so. Picking one locks the
+  other on the form, and the controller refuses both on a new estimate or when a link changes. An older
+  estimate with both saves as it is until a link is touched, and its New Revision keeps the two. A
+  Schedule of Values from an opportunity estimate bills the project made from that deal
+  (`api/estimating._billed_project`), and refuses when there is none yet or more than one.
 - **Labor takes a burden, not a markup** (the operations manager, 2026-12-08: "counts as cost"). One
-  field, *Labor Burden %* (`labor_burden_pct`): a labor line's cost is hours × labor cost per hour × (1 +
-  burden %), so the margin shown is after the burden. Labor takes no markup, not even a line's own
+  field, *Labor Burden Multiplier* (`labor_burden_factor`; until v1.895.0 the percent `labor_burden_pct`,
+  now hidden): a labor line's cost is hours × labor cost per hour × the multiplier, so the margin shown is
+  after the burden. Labor takes no markup, not even a line's own
   override (MORE hides it on a labor line); the profit on labor comes from the fee and the other
   estimate-level rates. The old `markup_labor` stays as a hidden column; patch `estimate_labor_burden`
   moved each stored value to the burden, re-storing an estimate's figures only when its total stays the
@@ -61,7 +82,9 @@ already sent. A blank override inherits; `0` is a real rate.
 - **Cost is broken down by type in Totals:** Material and Labor always, Equipment, Subcontract and
   Expense only when they carry a cost (`editor.cost_breakdown`).
 - **Value streams, not a job kind.** The estimate ticks every stream the job covers: Design, Build,
-  Event, Rental, Custom Panel, Product. Each tick adds the phases of that stream's template, each
+  Event, Custom Panel, Product. Rental was taken off on 2026-12-09: `stream_rental` is hidden, never
+  deleted, and stays in `rules.STREAMS` so an older estimate that has it keeps its phases and job kind
+  (none had it on either site). Each tick adds the phases of that stream's template, each
   phase once (Design's 100 before Build's; `rules.stream_phases`, twinned in the editor). A tick
   removes nothing. Unticking takes away only that stream's own phases that no ticked stream lists, hold
   no line (in them or a stage under them), carry no override and still read as the template wrote them,
@@ -148,6 +171,8 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `estimate_value_streams` | The Design and Rental templates, a `value_stream` on the seeded ones lacking it, and an older estimate's streams ticked from its job kind (v1.892.0) |
 | `seed_estimate_scope_item` | Item **EST-SCOPE** (`SERVICE, ESTIMATE SCOPE`, non-stock, sales only, unit Unit) that every Quotation line uses, and a **0 Item Price** for it on the default selling price list |
 | `estimate_labor_burden` (v1.891.0) | Each stored `markup_labor` moves to `labor_burden_pct`, on rate cards and estimates; an estimate's figures are re-stored only when its total stays the same to the cent, else it is left alone and named in the Error Log |
+| `estimate_rate_multipliers` (v1.895.0) | The labor burden and insurance percents become multipliers (`1 + pct/100`) on estimates, with their insurance overrides; a rate card value from 1 to 3 is taken as a multiplier already. Re-stores an estimate only when every line, phase and the total stay the same to the cent. **Rule pending the operations manager's confirmation** |
+| `seed_estimate_rate_card_drafts` (v1.895.0) | **Draft** rates on the Standard card (labor 85/hr, burden 1.4, material 30%, subcontractor 20%): fills only a 0 or blank field, makes Standard if missing, ticks Default only when no card is |
 
 Plus the fixture Custom Field `Quotation.custom_estimate` (read-only Link back to the Estimate).
 

@@ -330,6 +330,9 @@ def new_revision(estimate):
 	new.transaction_date = nowdate()
 	new.valid_till = None
 	new.prepared_by = frappe.session.user
+	# An older estimate may name both an opportunity and a project; its revision keeps the two as they are
+	# (Estimate.check_links), and clearing one is a change made on the revision.
+	new.flags.links_copied = True
 	# A quotation still in draft follows the newest revision, so issuing refreshes it rather than
 	# leaving a second draft pointing at the superseded one.
 	new.quotation = (
@@ -421,6 +424,38 @@ def stream_setup():
 # ---------------------------------------------------------------- schedule of values (milestone 2)
 
 
+def _billed_project(doc):
+	"""The project a schedule of values from this estimate bills.
+
+	A change-order estimate names its project. A new job's estimate names only its opportunity (an estimate
+	links one or the other since the 2026-12-09 meeting), so it bills the project made from that deal, found
+	the way the quotes overview finds it; none yet, or more than one, is a refusal that says which."""
+	if doc.project:
+		return doc.project
+	if not doc.opportunity:
+		frappe.throw(
+			_(
+				"Link the estimate to its opportunity first: a schedule of values bills the project made from it."
+			)
+		)
+	from erpnext_enhancements.estimating.quotes_overview import _projects_of_opportunity
+
+	projects = _projects_of_opportunity(doc.opportunity)
+	if not projects:
+		frappe.throw(
+			_(
+				"Opportunity {0} has no project yet. Make the project from the won deal first: a schedule of values bills a project."
+			).format(escape_html(doc.opportunity))
+		)
+	if len(projects) > 1:
+		frappe.throw(
+			_(
+				"Opportunity {0} has more than one project ({1}), so which one this schedule bills is not clear. Make it from a change-order estimate on the right project, or ask Finance."
+			).format(escape_html(doc.opportunity), escape_html(", ".join(projects)))
+		)
+	return projects[0]
+
+
 @frappe.whitelist(methods=["POST"])
 def make_schedule_of_values(estimate, rule="phase_cost_type"):
 	"""A draft Schedule of Values filled from the Estimate's priced lines. Returns its name.
@@ -436,8 +471,7 @@ def make_schedule_of_values(estimate, rule="phase_cost_type"):
 	frappe.has_permission("Schedule of Values", "create", throw=True)
 	if doc.status == "Superseded":
 		frappe.throw(_("This revision is superseded. Make the schedule from the newest revision."))
-	if not doc.project:
-		frappe.throw(_("Link the estimate to a project first: a schedule of values bills a project."))
+	project = _billed_project(doc)
 	if rule not in ("phase_cost_type", "line"):
 		rule = "phase_cost_type"
 	rows, check = pm.sov_rows(_phase_dicts(doc), _line_dicts(doc), rule=rule, total=doc.total_amount)
@@ -445,7 +479,7 @@ def make_schedule_of_values(estimate, rule="phase_cost_type"):
 	sov.update(
 		{
 			"title": doc.title,
-			"project": doc.project,
+			"project": project,
 			"customer": doc.customer,
 			"basis": "Estimate",
 			"estimate": doc.name,

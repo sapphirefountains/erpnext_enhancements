@@ -37,6 +37,19 @@ test("round_money matches the shared cases", () => {
 	assert.equal(em.round_money(2.1 * 2.45), 5.14);
 });
 
+test("factor_pct matches the shared cases, and a multiplier prices like the percent it adds", () => {
+	for (const [raw, expected] of CASES.factor_pct) assert.equal(em.factor_pct(raw), expected, String(raw));
+	assert.equal(em.pct_factor(35), 1.35);
+	assert.equal(em.pct_factor(7), 1.07);
+	assert.throws(() => em.factor_pct("x1.4"));
+	const lines = [{ phase_number: 100, cost_type: "Labor", qty: 10, unit_cost: 85, cost_code: "13-100-L" }];
+	const r = em.price_estimate({ labor_burden_factor: 1.46, insurance_factor: 1.07, fee_pct: 10 }, [{ phase_number: 100 }], lines);
+	assert.equal(r.lines[0].burden_pct, 46);
+	assert.equal(r.lines[0].insurance_pct, 7);
+	assert.equal(r.lines[0].cost_amount, 1241);
+	for (const v of [null, 0, 1]) assert.equal(em.price_estimate({ labor_burden_factor: v, insurance_factor: v }, [{ phase_number: 100 }], lines).lines[0].amount, 850);
+});
+
 test("parse_rate and phase_chain match the shared cases", () => {
 	for (const [raw, expected] of CASES.parse_rate) assert.equal(em.parse_rate(raw), expected, String(raw));
 	assert.throws(() => em.parse_rate("five"));
@@ -305,15 +318,16 @@ test("a row's Markup names the labor burden and the use tax, so its figures add 
 		{ name: "m", cost_type: "Material", qty: 1, unit_cost: 100 },
 		{ name: "s", cost_type: "Subcontract", qty: 1, unit_cost: 100 },
 	];
-	const doc = { labor_burden_pct: 35, fee_pct: 10, tax_pct: 7.25, markup_material: 20, markup_subcontract: 10, lines };
+	const doc = { labor_burden_factor: 1.35, fee_pct: 10, tax_pct: 7.25, markup_material: 20, markup_subcontract: 10, lines };
 	const p = em.price_estimate(doc, [], lines);
 	const [labor, material, sub] = p.lines;
-	assert.equal(ed.markup_text(lines[0], labor), "35% burden + 10%");
+	assert.equal(ed.markup_text(lines[0], labor), "burden ×1.35 + 10%");
 	assert.equal(labor.unit_price, em.round_money(85 * 1.35 * 1.1), "85 x 1.35 x 1.10 = 126.23");
 	assert.equal(ed.markup_text(lines[1], material), "7.3% tax + 30%");
 	assert.equal(ed.markup_text(lines[2], sub), "20%");
 	assert.equal(ed.markup_text(lines[0], em.price_estimate({ fee_pct: 10 }, [], [lines[0]]).lines[0]), "10%", "no burden set");
 	assert.equal(ed.COST_TYPE_LABELS.Subcontract, "Subcontractor");
+	assert.deepEqual([null, 0, 1, 1.4, "1.07"].map(ed.factor_text), ["1.00", "1.00", "1.00", "1.40", "1.07"]);
 });
 
 test("both form scripts refuse to draw over a stylesheet that did not load", () => {
@@ -666,14 +680,42 @@ await atest("Preview saves an edited estimate first, and writes the print into a
 	assert.equal(dialog.opts.primary_action_label, "Issue Quotation");
 });
 
-test("the form keeps Issue Quotation in view, offers the preview, and the editor level is 3", () => {
+test("the form keeps Issue Quotation in view, offers the preview, and the editor level is 5", () => {
 	const js = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
 	assert.match(js, /change_custom_button_type\(__\("Issue Quotation"\), null, "primary"\)/);
 	assert.match(js, /add_custom_button\(__\("Preview Quotation"\)/);
 	assert.match(js, /ed\.follow_latest\(frm\)/);
 	assert.doesNotMatch(js, /Previous Revision/, "the Revision list replaces View > Previous Revision");
 	const bundle = fs.readFileSync(path.join(APP, "public/js/estimate_editor.bundle.js"), "utf8");
-	assert.match(bundle, /const VERSION = 4;/);
+	assert.match(bundle, /const VERSION = 5;/);
+	// The 2026-12-09 meeting: the form copies and watches the multipliers, never the retired percents.
+	assert.match(js, /"labor_burden_factor"/);
+	assert.match(js, /"insurance_factor"/);
+	assert.doesNotMatch(js, /"labor_burden_pct"|"insurance_pct"/);
+	assert.match(js, /tag_entry_sections\(frm\)/);
+});
+
+test("the Estimate form: an opportunity or a project, Rental hidden, the rate card hidden, multipliers in the Rates", () => {
+	const meta = JSON.parse(fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.json"), "utf8"));
+	const f = Object.fromEntries(meta.fields.map((x) => [x.fieldname, x]));
+	assert.equal(f.opportunity.read_only_depends_on, "eval:doc.project && !doc.opportunity");
+	assert.equal(f.project.read_only_depends_on, "eval:doc.opportunity && !doc.project");
+	assert.match(f.project.label, /Change Orders Only/);
+	assert.equal(f.stream_rental.hidden, 1);
+	assert.equal(f.rate_card.hidden, 1);
+	assert.equal(f.labor_burden_pct.hidden, 1);
+	assert.equal(f.insurance_pct.hidden, 1);
+	for (const name of ["labor_burden_factor", "insurance_factor"]) {
+		assert.equal(f[name].fieldtype, "Float");
+		assert.equal(f[name].permlevel, 1, `${name} is cost information, like the other rates`);
+		assert.ok(!f[name].hidden);
+	}
+	const order = meta.field_order;
+	const rates = order.slice(order.indexOf("section_rates"), order.indexOf("section_lines"));
+	assert.deepEqual(
+		rates.filter((n) => f[n].fieldtype === "Column Break").map((n) => f[n].label),
+		["Labor and Tax", "Markup by Cost Type", "Added to the Price"]
+	);
 });
 
 const sit = await import(pathToFileURL(path.join(APP, "public/js/estimating/scope_item_title.js")).href);

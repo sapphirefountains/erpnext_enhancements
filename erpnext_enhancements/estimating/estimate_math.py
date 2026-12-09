@@ -16,12 +16,12 @@ For one line::
 
     base cost      = qty x unit cost
     use tax        = base cost x tax %                 material and equipment lines only
-    labor burden   = base cost x labor burden %        labor lines only
+    labor burden   = base cost x (burden multiplier - 1)   labor lines only
     cost           = base cost + use tax + labor burden
     markup         = cost x line markup %              markup by cost type, from the rate card; never on labor
     cost of work   = cost + markup
     contingency    = cost of work x contingency %
-    insurance      = cost of work x insurance %
+    insurance      = cost of work x (insurance multiplier - 1)
     fee            = cost of work x fee %              overhead and profit
     price          = cost of work + contingency + insurance + fee
     commission     = price x commission %              internal; never added to the price
@@ -42,6 +42,12 @@ Things this is careful about, including the ones that look like bugs:
   each one to ``labor_burden_pct``. At the same percent the price is unchanged to the cent (the burden
   is the old markup's amount, on the same untaxed base); only the cost and the margin move. A labor
   line's ``markup_override`` is ignored for the same reason.
+* **The labor burden and insurance are entered as multipliers** (the operations manager and the CEO,
+  2026-12-09): ``1.40`` means an hour costs 1.40 times its labor rate, ``1.07`` means insurance adds 7%
+  of the cost of work. Everything else stays a percent. :func:`factor_pct` turns a multiplier into the
+  percent the engine prices at, so the arithmetic below is unchanged; ``0`` or blank means none, the same
+  as ``1``. A line's or phase's insurance override is a multiplier too. Until v1.895.0 both were percents
+  in ``labor_burden_pct`` and ``insurance_pct``; the patch ``estimate_rate_multipliers`` converted them.
 * **Use tax is a cost, not an invoice line.** In Utah a contractor improving real property consumes
   its materials (concept card 14), so the tax sits under the markup like any other cost. Labor,
   subcontract and expense lines never carry it.
@@ -79,9 +85,30 @@ MARKUP_FIELDS = {
 	"Expense": "markup_expense",
 }
 
-#: The cost types that carry the labor burden, and the estimate-level field holding it.
+#: The cost types that carry the labor burden, and the estimate-level field holding it (a multiplier).
 BURDENED_COST_TYPES = ("Labor",)
-BURDEN_FIELD = "labor_burden_pct"
+BURDEN_FIELD = "labor_burden_factor"
+
+#: The overheads entered as multipliers, with their estimate-level field. The rest are percents.
+FACTOR_OVERHEADS = {"insurance": "insurance_factor"}
+
+#: The multipliers a person may type: 1 is "none", and anything past 3 is a percent typed by mistake.
+FACTOR_MIN, FACTOR_MAX = 1.0, 3.0
+
+#: Every estimate-level field that holds a multiplier.
+FACTOR_FIELDS = (BURDEN_FIELD, *FACTOR_OVERHEADS.values())
+
+
+def factor_ok(value):
+	"""A stored multiplier is usable when it is 0 (blank: none) or from 1 to 3."""
+	value = float(value or 0)
+	return not value or FACTOR_MIN <= value <= FACTOR_MAX
+
+
+def rate_is_set(field, value):
+	"""Whether an estimate-level rate adds anything: a multiplier above 1, any other rate not 0."""
+	value = float(value or 0)
+	return value > 1 if field in FACTOR_FIELDS else bool(value)
 
 
 def round_money(value, precision=2):
@@ -117,6 +144,24 @@ def parse_rate(raw):
 	return value
 
 
+def factor_pct(raw):
+	"""A multiplier as the percent it adds: ``1.4`` -> 40.0, ``"1.07"`` -> 7.0; ``""``/None -> None (inherit).
+
+	``0`` means none, as a blank Float column reads, and gives 0.0. Rounded to 6 places, so 1.07 is 7.0
+	and not 7.000000000000006. Raises ``ValueError`` like :func:`parse_rate` on anything not a number."""
+	value = parse_rate(raw)
+	if value is None:
+		return None
+	if not value:
+		return 0.0
+	return round((value - 1) * 100, 6)
+
+
+def pct_factor(pct):
+	"""The other way: a percent as the multiplier that adds it. ``35`` -> 1.35. For the conversion patch."""
+	return round(1 + float(pct or 0) / 100, 6)
+
+
 def phase_number(value):
 	"""A phase as the integer Task.custom_phase_number stores; 0 means "no phase" (an event)."""
 	try:
@@ -144,16 +189,21 @@ def top_phase(value):
 
 
 def resolve(name, line, phases_by_number, estimate):
-	"""One D15 rate for a line: its own override, its phase's, each parent phase's, the estimate's."""
-	own = parse_rate(line.get(f"{name}_override"))
+	"""One D15 rate for a line, as a percent: its own override, its phase's, each parent phase's, the estimate's.
+
+	Insurance is entered as a multiplier at every level and comes back as the percent it adds."""
+	read = factor_pct if name in FACTOR_OVERHEADS else parse_rate
+	own = read(line.get(f"{name}_override"))
 	if own is not None:
 		return own
 	for number in phase_chain(line.get("phase_number")):
 		phase = phases_by_number.get(number)
 		if phase:
-			value = parse_rate(phase.get(f"{name}_override"))
+			value = read(phase.get(f"{name}_override"))
 			if value is not None:
 				return value
+	if name in FACTOR_OVERHEADS:
+		return factor_pct(estimate.get(FACTOR_OVERHEADS[name])) or 0.0
 	return float(estimate.get(f"{name}_pct") or 0)
 
 
@@ -277,7 +327,7 @@ def line_rates(line, phases_by_number, estimate):
 	rates["markup_pct"] = resolve_markup(line, estimate)
 	rates["tax_pct"] = float(estimate.get("tax_pct") or 0)
 	rates["burden_pct"] = (
-		float(estimate.get(BURDEN_FIELD) or 0)
+		factor_pct(estimate.get(BURDEN_FIELD)) or 0.0
 		if (line.get("cost_type") or "") in BURDENED_COST_TYPES
 		else 0.0
 	)
@@ -287,7 +337,8 @@ def line_rates(line, phases_by_number, estimate):
 def price_estimate(estimate, phases, lines):
 	"""Price a whole estimate.
 
-	``estimate`` is a mapping with the ``*_pct`` (``labor_burden_pct`` included) and ``markup_*`` fields; ``phases`` rows carry
+	``estimate`` is a mapping with the ``*_pct``, ``markup_*`` and the two multiplier fields
+	(``labor_burden_factor``, ``insurance_factor``); ``phases`` rows carry
 	``phase_number`` and optional ``*_override``; ``lines`` rows carry ``phase_number``, ``qty``,
 	``unit_cost``, ``cost_type``, ``sheet_price``, ``by_others``, ``cost_code``, ``basis`` and optional
 	``*_override``. Returns ``{"lines": [...], "phases": {"120": {...}}, "totals": {...}}`` with one

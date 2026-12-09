@@ -31,9 +31,11 @@
   "stream_custom_panel",
   "stream_product",
   "section_rates",
+  "column_break_labor",
   "rate_card",
   "labor_rate",
   "labor_burden_pct",
+  "labor_burden_factor",
   "tax_pct",
   "column_break_markup",
   "markup_material",
@@ -44,6 +46,7 @@
   "column_break_overheads",
   "contingency_pct",
   "insurance_pct",
+  "insurance_factor",
   "fee_pct",
   "commission_pct",
   "section_lines",
@@ -122,17 +125,21 @@
    "options": "Customer"
   },
   {
+   "description": "For a new job. An estimate links to an opportunity or a project, never both: picking one locks the other.",
    "fieldname": "opportunity",
    "fieldtype": "Link",
    "in_standard_filter": 1,
    "label": "Opportunity",
-   "options": "Opportunity"
+   "options": "Opportunity",
+   "read_only_depends_on": "eval:doc.project && !doc.opportunity"
   },
   {
+   "description": "Only for a change order on a job already under way; a new job's estimate links its opportunity instead. Picking one locks the other.",
    "fieldname": "project",
    "fieldtype": "Link",
-   "label": "Project",
-   "options": "Project"
+   "label": "Project (Change Orders Only)",
+   "options": "Project",
+   "read_only_depends_on": "eval:doc.opportunity && !doc.project"
   },
   {
    "fieldname": "column_break_kind",
@@ -296,15 +303,22 @@
   {
    "collapsible": 1,
    "collapsible_depends_on": "eval:!frappe.is_mobile()",
-   "description": "Set once for the whole estimate. Copied from the rate card when the estimate is made, so a later change to the card never reprices it. Every rate here is a percent except the labor cost per hour. A line can still override its markup (not on labor), contingency, insurance, fee and commission under its MORE, and a phase the last four in Phase totals; the labor burden, use tax and labor cost per hour hold for the whole estimate.",
+   "description": "Set once for the whole estimate, copied from the Standard rate card when it is made, so a later change to the card never reprices it. Percents, except the labor cost per hour and the two multipliers (1.40 = 40% added). A line can still override its markup (not on labor), contingency, insurance, fee and commission under its MORE, and a phase the last four in Phase totals.",
    "fieldname": "section_rates",
    "fieldtype": "Section Break",
    "label": "Rates",
    "permlevel": 1
   },
   {
+   "fieldname": "column_break_labor",
+   "fieldtype": "Column Break",
+   "label": "Labor and Tax"
+  },
+  {
+   "description": "Set to the default rate card (Standard) on every new estimate, which copies its rates once. Hidden: the rates below are the estimate's own and stay editable.",
    "fieldname": "rate_card",
    "fieldtype": "Link",
+   "hidden": 1,
    "label": "Rate Card",
    "options": "Estimate Rate Card",
    "permlevel": 1
@@ -312,15 +326,24 @@
   {
    "fieldname": "labor_rate",
    "fieldtype": "Currency",
-   "label": "Labor Cost ($ per Hour)",
+   "label": "Labor Cost per Hour",
    "permlevel": 1
   },
   {
-   "description": "Payroll taxes, insurance and benefits on top of the labor cost per hour. It counts as cost, so the margin shown is after it, and labor takes no markup: the profit on labor comes from the fee and the other rates. 35 means an hour costs 1.35 times the labor cost.",
+   "description": "No longer used: entered as a multiplier in Labor Burden Multiplier since v1.895.0, which the patch estimate_rate_multipliers filled from this.",
    "fieldname": "labor_burden_pct",
    "fieldtype": "Percent",
-   "label": "Labor Burden %",
+   "hidden": 1,
+   "label": "Labor Burden % (not used)",
    "permlevel": 1
+  },
+  {
+   "description": "Payroll taxes, insurance and benefits, as a multiplier on the labor cost per hour: 1.40 means an hour costs 1.40 times it. It counts as cost, so the margin shown is after it, and labor takes no markup. Blank or 1 means none.",
+   "fieldname": "labor_burden_factor",
+   "fieldtype": "Float",
+   "label": "Labor Burden Multiplier",
+   "permlevel": 1,
+   "precision": "3"
   },
   {
    "description": "On material and equipment cost.",
@@ -331,18 +354,19 @@
   },
   {
    "fieldname": "column_break_markup",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "label": "Markup by Cost Type"
   },
   {
    "fieldname": "markup_material",
    "fieldtype": "Percent",
-   "label": "Markup: Material %",
+   "label": "Material %",
    "permlevel": 1
   },
   {
    "fieldname": "markup_equipment",
    "fieldtype": "Percent",
-   "label": "Markup: Equipment %",
+   "label": "Equipment %",
    "permlevel": 1
   },
   {
@@ -356,18 +380,19 @@
   {
    "fieldname": "markup_subcontract",
    "fieldtype": "Percent",
-   "label": "Markup: Subcontractor %",
+   "label": "Subcontractor %",
    "permlevel": 1
   },
   {
    "fieldname": "markup_expense",
    "fieldtype": "Percent",
-   "label": "Markup: Expense %",
+   "label": "Expense %",
    "permlevel": 1
   },
   {
    "fieldname": "column_break_overheads",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "label": "Added to the Price"
   },
   {
    "fieldname": "contingency_pct",
@@ -376,10 +401,20 @@
    "permlevel": 1
   },
   {
+   "description": "No longer used: entered as a multiplier in Insurance Multiplier since v1.895.0, which the patch estimate_rate_multipliers filled from this.",
    "fieldname": "insurance_pct",
    "fieldtype": "Percent",
-   "label": "Insurance %",
+   "hidden": 1,
+   "label": "Insurance % (not used)",
    "permlevel": 1
+  },
+  {
+   "description": "A multiplier on the cost of work: 1.07 adds 7% of the cost of work to the price. Blank or 1 means none.",
+   "fieldname": "insurance_factor",
+   "fieldtype": "Float",
+   "label": "Insurance Multiplier",
+   "permlevel": 1,
+   "precision": "3"
   },
   {
    "fieldname": "fee_pct",
@@ -457,8 +492,10 @@
    "label": "Event"
   },
   {
+   "description": "Hidden since v1.895.0 (the 2026-12-09 meeting): Rental is not one of an estimate's value streams. Kept, never deleted, so an older estimate keeps what it was given.",
    "fieldname": "stream_rental",
    "fieldtype": "Check",
+   "hidden": 1,
    "label": "Rental"
   },
   {
@@ -478,7 +515,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-08 16:30:00.000000",
+ "modified": "2026-12-09 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate",

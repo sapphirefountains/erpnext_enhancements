@@ -18,6 +18,11 @@ Things this is careful about:
   estimate). A bad one names its row instead of being read as zero.
 * **A phase row is added for any phase a line uses**, and for the phase it nests under, so the
   quotation and the totals never meet a line with no phase row.
+* **An estimate links to an opportunity or a project, never both** (the operations manager and the CEO,
+  2026-12-09). A new job's estimate names its opportunity; one on a project is a change order. An older
+  estimate that names both keeps them until one of the two links is changed, and then it must lose one.
+* **The labor burden and insurance are multipliers**, 0 (none) or from 1 to 3; everything else is a
+  percent. A line's or phase's insurance override is a multiplier as well (see ``estimate_math``).
 * **A superseded revision is read-only.** The newer revision is the one to change; the old one is
   the record of what was quoted.
 * **Cost and margin are at permlevel 1**, readable by Estimator, Finance Team, Executive Team and
@@ -36,14 +41,14 @@ from erpnext_enhancements.estimating import links, rules
 
 RATE_FIELDS = (
 	"labor_rate",
-	"labor_burden_pct",
+	"labor_burden_factor",
 	"tax_pct",
 	"markup_material",
 	"markup_equipment",
 	"markup_subcontract",
 	"markup_expense",
 	"contingency_pct",
-	"insurance_pct",
+	"insurance_factor",
 	"fee_pct",
 	"commission_pct",
 )
@@ -102,7 +107,7 @@ class Estimate(Document):
 	def before_insert(self):
 		if not self.rate_card:
 			self.rate_card = default_rate_card()
-		if self.rate_card and not any(self.get(f) for f in RATE_FIELDS):
+		if self.rate_card and not any(em.rate_is_set(f, self.get(f)) for f in RATE_FIELDS):
 			self.copy_rates_from(self.rate_card)
 
 	def copy_rates_from(self, rate_card):
@@ -124,10 +129,40 @@ class Estimate(Document):
 			)
 		if not self.prepared_by:
 			self.prepared_by = frappe.session.user
+		self.check_links()
+		self.check_factors()
 		self.set_job_kind()
 		self.clean_lines()
 		self.add_missing_phases()
 		self.price()
+
+	def check_links(self):
+		"""An opportunity or a project, never both (the 2026-12-09 meeting). The form locks the other field once
+		one is picked; this is the rule for imports, the API and an older estimate that has both. That older
+		one is left alone until a link on it is changed, so it saves as it is until somebody touches them, and
+		its New Revision carries the same two (``api/estimating.new_revision`` sets ``links_copied``), or the
+		revision could not be made at all."""
+		if not (self.opportunity and self.project):
+			return
+		if self.is_new() and getattr(self.flags, "links_copied", None):
+			return
+		if self.is_new() or self.has_value_changed("opportunity") or self.has_value_changed("project"):
+			frappe.throw(
+				_(
+					"An estimate links to an opportunity or a project, not both. Use the opportunity for a new job "
+					"and the project only for a change order; clear the other one."
+				),
+				title=_("Opportunity or Project"),
+			)
+
+	def check_factors(self):
+		for field in em.FACTOR_FIELDS:
+			if not em.factor_ok(self.get(field)):
+				frappe.throw(
+					_(
+						"{0}: {1} is not a usable multiplier. Type 1.40 for 40% added; 1 or blank means none."
+					).format(_(self.meta.get_label(field)), self.get(field))
+				)
 
 	def set_job_kind(self):
 		"""The job kind follows the ticked value streams. It is hidden and read-only, and the quotation adds
@@ -210,6 +245,14 @@ class Estimate(Document):
 			)
 		if value is None:
 			return ""
+		if field.replace("_override", "") in em.FACTOR_OVERHEADS:
+			if not em.FACTOR_MIN <= value <= em.FACTOR_MAX:
+				frappe.throw(
+					_(
+						"{0}: insurance is a multiplier, like 1.07 for 7%; {1} is not one (1 means none)."
+					).format(where, value)
+				)
+			return f"{value:g}"
 		if value < 0 or value > 1000:
 			frappe.throw(_("{0}: {1}% is not a usable rate.").format(where, value))
 		return f"{value:g}"

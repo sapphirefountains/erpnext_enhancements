@@ -32,6 +32,34 @@ class TestRounding(unittest.TestCase):
 
 
 class TestRates(unittest.TestCase):
+	def test_factor_pct(self):
+		for raw, expected in CASES["factor_pct"]:
+			self.assertEqual(em.factor_pct(raw), expected, raw)
+		self.assertEqual(em.pct_factor(35), 1.35)
+		self.assertEqual(em.pct_factor(0), 1.0)
+		self.assertEqual(em.pct_factor(7), 1.07)
+		with self.assertRaises(ValueError):
+			em.factor_pct("x1.4")
+
+	def test_a_multiplier_prices_like_the_percent_it_adds(self):
+		lines = [
+			{"phase_number": 100, "cost_type": "Labor", "qty": 10, "unit_cost": 85, "cost_code": "13-100-L"}
+		]
+		phases = [{"phase_number": 100}]
+		by_factor = em.price_estimate(
+			{"labor_burden_factor": 1.46, "insurance_factor": 1.07, "fee_pct": 10}, phases, lines
+		)
+		line = by_factor["lines"][0]
+		self.assertEqual((line["burden_pct"], line["insurance_pct"]), (46.0, 7.0))
+		self.assertEqual(line["burden_amount"], 391.0)
+		self.assertEqual(line["cost_amount"], 1241.0)
+		# Blank, 0 and 1 all mean no burden and no insurance.
+		for value in (None, 0, 1):
+			plain = em.price_estimate(
+				{"labor_burden_factor": value, "insurance_factor": value}, phases, lines
+			)
+			self.assertEqual(plain["lines"][0]["amount"], 850.0, value)
+
 	def test_parse_rate(self):
 		for raw, expected in CASES["parse_rate"]:
 			self.assertEqual(em.parse_rate(raw), expected, raw)
@@ -136,7 +164,7 @@ class TestLine(unittest.TestCase):
 class TestLaborBurden(unittest.TestCase):
 	"""The labor burden counts as cost and labor takes no markup (the operations manager, 2026-12-08)."""
 
-	EST = {"labor_burden_pct": 35, "markup_labor": 20, "markup_material": 20, "fee_pct": 10}
+	EST = {"labor_burden_factor": 1.35, "markup_labor": 20, "markup_material": 20, "fee_pct": 10}
 
 	def price(self, line):
 		return em.price_estimate(self.EST, [], [line])["lines"][0]
@@ -160,9 +188,13 @@ class TestLaborBurden(unittest.TestCase):
 	def test_moving_a_labor_markup_to_the_burden_keeps_the_price(self):
 		# What the estimate_labor_burden patch relies on: same percent, same price to the cent.
 		line = {"cost_type": "Labor", "qty": 37.25, "unit_cost": 83.17}
-		old = em.price_line(37.25, 83.17, "Labor", markup_pct=35, contingency_pct=5, insurance_pct=2, fee_pct=10)
+		old = em.price_line(
+			37.25, 83.17, "Labor", markup_pct=35, contingency_pct=5, insurance_pct=2, fee_pct=10
+		)
 		new = em.price_estimate(
-			{"labor_burden_pct": 35, "contingency_pct": 5, "insurance_pct": 2, "fee_pct": 10}, [], [line]
+			{"labor_burden_factor": 1.35, "contingency_pct": 5, "insurance_factor": 1.02, "fee_pct": 10},
+			[],
+			[line],
 		)["lines"][0]
 		self.assertEqual(new["amount"], old["amount"])
 		self.assertEqual(new["burden_amount"], old["markup_amount"])

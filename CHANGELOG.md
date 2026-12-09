@@ -7,6 +7,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.895.0] - 2026-12-09
+
+### Changed
+
+- **Estimate form, the 2026-12-09 meeting (A4).** The operations manager and the CEO met on the schedule
+  of values and estimates and agreed five changes. They are built here as one draft for review. Nothing
+  merges before the operations manager has confirmed the multiplier conversion (below).
+  - **An estimate links to an opportunity or a project, never both.** A new job's estimate names its
+    opportunity. One on a project is only for a change order, and the field now reads *Project (Change
+    Orders Only)*, with help text saying so. Picking one locks the other on the form
+    (`read_only_depends_on`), and `Estimate.check_links` refuses both on a new estimate, or when either
+    link changes. An older estimate that has both, like the test site's demo, saves as it is until a link
+    is touched. Its New Revision keeps the two links (`flags.links_copied`), or the revision could not be
+    made at all.
+  - **A Schedule of Values from an opportunity estimate bills the project made from that deal.** Until
+    now it needed `Estimate.project`, which an opportunity estimate no longer carries.
+    `api/estimating._billed_project` finds the project the way the quotes overview does: the Project
+    naming the deal, or the deal's created project. It refuses, saying why, when there is none yet or
+    more than one.
+  - **Rental is off the value streams.** `stream_rental` is hidden, never deleted (the Custom Field rule
+    applied to our own field), and stays in `rules.STREAMS` and the editor's twin. So an older estimate
+    that has it ticked keeps its phases and its job kind. None has it on either site: production has
+    no estimates, and the test site's one demo has it unticked (read-only SELECTs, 2026-12-09). The
+    Rental template stays.
+  - **The labor burden and insurance are multipliers.** You type 1.40 instead of 40%, and 1.07 instead
+    of 7%. The new fields are `labor_burden_factor` and `insurance_factor` (Float, 3 places) on the
+    Estimate and the Estimate Rate Card. A line's and a phase's `insurance_override` now holds a
+    multiplier too. A blank, 0 or 1 means none, and anything outside 1 to 3 is refused as a percent
+    typed by mistake. The old `labor_burden_pct` and `insurance_pct` stay as hidden columns. Both
+    engines turn a multiplier into the percent it adds (`factor_pct`), so the price arithmetic, and
+    every stored line figure (`burden_pct` and `insurance_pct` on a line are still the effective
+    percents), are unchanged. Both engines and `estimate_math_cases.json` changed together, with new
+    `factor_pct` cases. The editor shows a labor row's markup as "burden ×1.35 + 10%", and an insurance
+    override's inherited value as a multiplier.
+  - **Converting the stored percents (patch `estimate_rate_multipliers`). The rule waits on the
+    operations manager.** The stored data did not settle it, because the test site holds both kinds:
+    its demo estimate stores burden 35 and insurance 2 as true percents, while its Standard card already
+    holds 1.4 and 1.07, multipliers typed into the percent fields. The patch converts an estimate by
+    `1 + pct/100`, the only rule that leaves every price unchanged. It re-stores the estimate only when
+    every line, every phase and the total match to the cent, keeps `modified` (`db_update`), and leaves
+    an Info comment. On the test site, EST-26-0001 goes to 1.35 and 1.02 and its total stays 72,739.48.
+    On a rate card, a value from 1 to 3 is taken as a multiplier already, and any other value converts.
+    Production has no estimates and an all-zero card, so the patch changes nothing there.
+  - **One Standard rate card, defaulted and hidden.** The Estimate's `rate_card` field is hidden. A new
+    estimate is still set to the default card and copies its rates once, and its own rates stay
+    editable. A multiplier of 1 counts as no rate (`rate_is_set`), so a new estimate with only 1s typed
+    still copies the card.
+  - **Draft rates on Standard (patch `seed_estimate_rate_card_drafts`).** These are draft values, not
+    final: labor cost 85 an hour, burden 1.4, material markup 30%, subcontractor markup 20%. Deciding
+    the final markups is an open action item for the operations manager and the CEO. The patch is
+    insert-only, field by field: it makes Standard if it is missing, otherwise fills only a 0 or blank
+    field, and ticks Default only when no enabled card is the default. Production's Standard card is all
+    zeros, so all four values are written there; that is a production data write. On the test site the
+    card already holds them, so nothing changes. To change them later, edit the card in the Desk. The
+    v1.832.0 seed kept every rate out of this public repository; these four are the meeting's working
+    numbers, written down on request.
+  - **The entry areas share one style and sit closer together.** The Rates section is three headed
+    columns: *Labor and Tax*, *Markup by Cost Type* (material, equipment, subcontractor, expense) and
+    *Added to the Price* (contingency, insurance multiplier, fee, commission). The labels are plain
+    ("Material %", "Insurance Multiplier"). The Estimate Rate Card form uses the same three columns.
+    `estimate.js` tags the Value streams and Rates sections `.sf-est-entry`, and the editor's stylesheet
+    tightens their spacing and styles the column headings alike, without touching any other Desk form.
+  - **Bundle level 5.** The form script copies and watches the multiplier fields, so an older editor
+    bundle in a tab left open across the deploy would price from the retired percents. The bundle's
+    `VERSION` and the script's `REQUIRED_EDITOR_LEVEL` are both 5.
+  - **The A1 burden patch sets the multiplier too.** `estimate_labor_burden` now sets
+    `labor_burden_factor` beside `labor_burden_pct` when it moves an estimate's labor markup. A fresh
+    site would otherwise price that estimate without its burden and refuse the move. Both sites ran the
+    patch before this change.
+  - Not built, per the meeting: removing the expense markup (tentative), value streams as a multi-select,
+    and a change-order link inside a project. Still open, with no code: dashes in cost codes for the
+    accounting software, the final value-stream list, how tax rates apply to estimates, and how cost
+    codes tie to the chart of accounts.
+
 ## [1.894.0] - 2026-12-09
 
 ### Added

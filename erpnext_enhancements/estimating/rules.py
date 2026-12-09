@@ -132,7 +132,7 @@ STREAMS = (
 	("stream_build", "Build"),
 	("stream_custom_panel", "Custom Panel"),
 	("stream_event", "Event"),
-	("stream_rental", "Rental"),
+	("stream_rental", "Rental"),  # hidden on the form since v1.895.0; kept for an older estimate that has it
 	("stream_product", "Product"),
 )
 
