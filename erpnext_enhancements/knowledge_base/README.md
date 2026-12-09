@@ -368,7 +368,9 @@ the draft form; and **margins for the browser's Print**. ADR 0017's amendment of
   controller's `before_submit` and `on_submit` still run `approval_problems` against the stored row.
 - **Someone else's draft still goes through review**: the approver submits it, and then may approve
   it. A **KB Author** who is not a KB Approver is refused Publish and submits for review as before.
-  Submit for Review stays on the form beside Publish, for an approver who wants another to read it.
+  Submit for Review stays on the form, under Actions beside Publish, for an approver who wants
+  another to read it. Each state has one loose, primary button (Publish, Submit for Review or
+  Approve and Publish), which keeps the form within the two-button toolbar rule.
 - **The form** offers Publish (primary) when `version_actions` does, and asks once: the draft becomes
   company guidance; they are approving their own draft and are recorded as its approver; read the
   Preview first. A dirty form is saved first. On success it opens the article.

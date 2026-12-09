@@ -82,7 +82,7 @@
 >   (`workflow.approval_problems`). Every other rule of §2 stays.
 > - **One Publish button.** For a draft its KB Approver may publish, Submit for Review and Approve and
 >   Publish become one click and one confirmation (`publish_draft`, which makes both moves in one
->   transaction and raises no review to-do). Submit for Review stays beside it, for an approver who
+>   transaction and raises no review to-do). Submit for Review stays, under Actions, for an approver who
 >   wants another to read the draft first.
 > - **The Preview opens in a panel on the draft form** (`preview_version`), with Publish, Download PDF
 >   and Print, so the page and its address never change.

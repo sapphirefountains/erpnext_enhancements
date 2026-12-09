@@ -76,13 +76,18 @@ frappe.ui.form.on("Knowledge Article Version", {
 		}
 		kb_version_intro(frm, kb, state);
 
+		// One ungrouped, primary button per state (at most two loose buttons on any form, v1.876.0;
+		// scripts/test_form_toolbar.mjs lists these three as ONE_OF): Publish on a KB Approver's own
+		// Draft, with Submit for Review under Actions as the second choice; Submit for Review on any
+		// other Draft; Approve and Publish In Review. Publish and Approve and Publish never meet: one
+		// needs a Draft, the other a version in review.
 		if (can.has("publish_draft")) {
 			frm.add_custom_button(__("Publish"), () => kb_publish(frm)).addClass("btn-primary");
-		}
-		if (can.has("submit_for_review")) {
-			// One primary button: beside Publish, Submit for Review is the second choice.
-			const submit = frm.add_custom_button(__("Submit for Review"), () => kb_submit(frm));
-			if (!can.has("publish_draft")) submit.addClass("btn-primary");
+			if (can.has("submit_for_review")) {
+				frm.add_custom_button(__("Submit for Review"), () => kb_submit(frm), __("Actions"));
+			}
+		} else if (can.has("submit_for_review")) {
+			frm.add_custom_button(__("Submit for Review"), () => kb_submit(frm)).addClass("btn-primary");
 		}
 		if (can.has("approve_and_publish")) {
 			frm.add_custom_button(__("Approve and Publish"), () => kb_approve(frm)).addClass("btn-primary");

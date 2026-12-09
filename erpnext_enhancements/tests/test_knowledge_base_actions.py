@@ -5104,6 +5104,35 @@ async function previewCase({ actions, can_print, is_new, dirty, outcome }) {
 	};
 	const u = sandbox();
 	out.print_url = u.context.kb_print_url({ doc: { doctype: "Knowledge Article Version", name: "KBV-1&x=y #2" } }, "pdf");
+
+	// The toolbar each state draws (v1.876.0: at most two loose buttons on any form): every
+	// add_custom_button call, its group and whether it was made primary.
+	const toolbar = (actions, state) => {
+		const t = sandbox();
+		const buttons = [];
+		const frm = {
+			doc: { name: "KBV-00001", review_state: state, docstatus: 0, __onload: { kb: { actions } } },
+			page: null,
+			footer: null,
+			is_new: () => false,
+			disable_save() {},
+			set_read_only() {},
+			set_intro() {},
+			add_custom_button(label, fn, group) {
+				const button = { label, group: group || null, primary: false };
+				buttons.push(button);
+				return { addClass(cls) { if (cls === "btn-primary") button.primary = true; return this; } };
+			},
+		};
+		t.state.handlers.refresh(frm);
+		return buttons;
+	};
+	out.toolbar = {
+		approver_own_draft: toolbar(["submit_for_review", "publish_draft", "discard", "review_diff"], "Draft"),
+		author_draft: toolbar(["submit_for_review", "discard", "review_diff"], "Draft"),
+		approver_in_review: toolbar(["approve_and_publish", "request_changes", "review_diff"], "In Review"),
+		author_in_review: toolbar(["withdraw", "review_diff"], "In Review"),
+	};
 	process.stdout.write(JSON.stringify(out));
 })().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1); });
 """
@@ -5290,6 +5319,28 @@ class TestTheVersionFormScript(unittest.TestCase):
 		stored = preview["dirty_stored"]
 		self.assertEqual((stored["saves"], stored["dialogs"]), (1, 1))
 		self.assertEqual([c["method"] for c in stored["calls"]], ["preview_version"])
+
+	def test_each_state_has_one_loose_button_and_it_is_the_primary(self):
+		"""At most two loose buttons on any form (v1.876.0, scripts/test_form_toolbar.mjs). Each state
+		draws exactly one ungrouped button, the primary; beside Publish, Submit for Review goes under
+		Actions."""
+		expected = {
+			"approver_own_draft": ("Publish", {"Submit for Review": "Actions", "Discard": "Actions"}),
+			"author_draft": ("Submit for Review", {"Discard": "Actions"}),
+			"approver_in_review": ("Approve and Publish", {"Request Changes": "Actions"}),
+			"author_in_review": (None, {"Withdraw": "Actions"}),
+		}
+		for case, (primary, grouped) in expected.items():
+			with self.subTest(case=case):
+				buttons = self.out["toolbar"][case]
+				loose = [b for b in buttons if not b["group"]]
+				self.assertLessEqual(len(loose), 1, loose)
+				self.assertEqual([b["label"] for b in loose], [primary] if primary else [])
+				self.assertEqual([b["label"] for b in buttons if b["primary"]], [primary] if primary else [])
+				by_label = {b["label"]: b["group"] for b in buttons}
+				for label, group in grouped.items():
+					self.assertEqual(by_label.get(label), group, label)
+				self.assertTrue(all(b["group"] for b in buttons if b["label"] not in (primary,)))
 
 
 if __name__ == "__main__":

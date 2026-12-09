@@ -33,7 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     can be approved"). It also asks everything Submit for Review asks (the content checks now
     shared with `submit_problems` as `_draft_content_problems`) and requires the copy they opened.
     `version_actions` offers `publish_draft` exactly when that list is empty. The form shows
-    Publish as the primary button, with Submit for Review beside it. It asks once: the draft becomes
+    Publish as its one loose, primary button, with Submit for Review under Actions (the form's
+    at-most-two-buttons rule; `scripts/test_form_toolbar.mjs` lists Publish, Submit for Review and
+    Approve and Publish as one-of, one per state). It asks once: the draft becomes
     company guidance; you are approving your own draft and are recorded as its approver; read the
     Preview first. A dirty form is saved first, and on success the form opens the article.
   - **Preview opens in a panel on the draft form.** New endpoint
