@@ -34,19 +34,27 @@ holds one of those, so the drafts are refused to all of them here, in one place.
 3. **``File.get_content``** refuses a File attached to a draft in a guarded context: a template finds
    a draft's Files by the doctype as a value (``tabFile`` is not the drafts' table), and the default
    globals hand it whole documents.
-4. **Print formats get a flag.** v16 renders a print format with ``template.render`` and no flag of
-   its own (``www/printview.py`` ``get_rendered_template``), unlike ``frappe.render_template``, so the
-   ``pdf_body_html`` hook (:func:`pdf_body_html`, which ``hooks.py`` registers and printview calls,
-   last entry wins) raises :data:`PRINT_FLAG` and records the document being printed.
+4. **Print formats get a flag.** Until v16.61 Frappe rendered a print format with ``template.render``
+   and no flag of its own (``utils/pdf.py`` ``pdf_body_html``), unlike ``frappe.render_template``, so
+   the ``pdf_body_html`` hook (:func:`pdf_body_html`, which ``hooks.py`` registers and printview calls,
+   last entry wins) raises :data:`PRINT_FLAG` and records the document being printed. From v16.61.0
+   Frappe's ``pdf_body_html`` renders inside ``safe_render_flags`` too, so a print format also runs
+   with ``in_render_safe_exec`` up; ours stays, since it alone says the template is a print format.
 
 **The one exemption** is the knowledge base's own print global, ``printing.kb_document``, and only
 for a genuine print of the very document being printed (:func:`printing_this`): the print flag up,
-neither Frappe flag up (a print requested from inside a template or a script is not genuine), the
-same object printview handed the template, and printview's own permission check not skipped (an
-email attachment, ``attach_print``, skips it and renders as Administrator). A Jinja global is callable from every template, and a
-template rendered in a job runs as Administrator, whose permission check passes everything, so
-"the session may read it" is no exemption by itself. A template cannot raise any of these flags: its
-``frappe.flags`` is a fresh dict, never the request's.
+the print begun outside every template, script and email attachment (a print requested from inside
+one is not genuine), no script running and no template inside the print format, the same object printview
+handed the template, and printview's own permission check not skipped (an email attachment,
+``attach_print``, skips it and renders as Administrator). The print's beginning is recorded when it
+begins (:func:`rendering_print`), because from v16.61 Frappe's own template flag is up during every
+print, so the flags at the moment ``kb_document`` runs no longer tell the two apart: a plain print
+then has ``in_render_safe_exec`` at 1, and a template inside the print format at 2 (on an older
+Frappe, 0 and 1, and :func:`printing_this` allows 1 there too, which lets a template that a print
+format itself renders draw only that print's own document). A Jinja global is callable from every
+template, and a template rendered in a job runs as Administrator, whose permission check passes
+everything, so "the session may read it" is no exemption by itself. A template cannot raise any of
+these flags: its ``frappe.flags`` is a fresh dict, never the request's.
 
 **Every worker.** v16 reads hooks from the redis cache (``frappe.get_hooks``), so a worker that never
 misses it never imports ``hooks.py``, where the patches used to be applied alone. ``before_request``
@@ -61,7 +69,12 @@ the System Manager's raw writes:
   ``depends_on``), which sets no flag: it can test a draft one yes or no at a time, and only a System
   Manager writes those;
 * a draft's File's row (its name and size), which says a draft has a picture, never what is in it;
-* the System Console run with full Python, which no guard inside Frappe can stop.
+* the System Console run with full Python, which no guard inside Frappe can stop;
+* a Letter Head or print format a System Manager writes to render an email attachment of its own,
+  which can clear Frappe's ``ignore_print_permissions`` before this module's hook records it (Frappe
+  puts that flag back to ``False``, not to what it was);
+* a print a template or script queues as a background job, which then starts with no flag up and is
+  checked by printview's own permission check alone, as whoever queued it.
 
 A refusal raises ``PermissionError`` with one sentence that names nothing of the query, and is logged
 (deferred, so a GET's rollback cannot drop it) with the user and the kind of context, never the query.
@@ -89,6 +102,12 @@ SERVER_VIEWS = ("processlist", "performance_schema")
 PRINT_FLAG = "kb_rendering_print"
 #: Ours: the documents being printed, innermost last (:func:`pdf_body_html`).
 PRINTING_DOCS = "kb_printing_docs"
+#: Ours: beside each of :data:`PRINTING_DOCS`, whether that print began outside every template,
+#: script and email attachment (:func:`rendering_print`).
+PRINTS_BEGUN_CLEAN = "kb_prints_begun_clean"
+#: How far ``in_render_safe_exec`` stands inside a print format that began clean: Frappe's own
+#: ``pdf_body_html`` renders it inside ``safe_render_flags`` from v16.61.0 (``utils/pdf.py``), one level.
+PRINT_TEMPLATE_DEPTH = 1
 #: Ours: up while the knowledge base's own print reads a draft (:func:`reading_drafts`).
 EXEMPT_FLAG = "kb_reads_drafts"
 #: Frappe's own counters: ``utils/jinja.py`` ``safe_render_flags`` and ``utils/safe_exec.py``
@@ -187,18 +206,28 @@ def guarded_context(flags):
 
 
 def printing_this(doc, flags=None):
-	"""Whether ``doc`` is the very document a genuine print is rendering now: the print flag up, no
-	template or script around it, ``doc`` the object printview handed the template, and the print's
+	"""Whether ``doc`` is the very document a genuine print is rendering now: the print flag up, the
+	print begun outside every template, script and email attachment, no script running and no template inside the print
+	format (``in_render_safe_exec`` no higher than :data:`PRINT_TEMPLATE_DEPTH`, the level Frappe's own
+	print raises from v16.61), ``doc`` the object printview handed the template, and the print's
 	permission checked. ``attach_print`` (an email's or a Notification's attachment, rendered later
 	in a job as Administrator) sets ``ignore_print_permissions`` and skips printview's check, so it is
 	no genuine print: the attachment falls through to the guard."""
 	flags = _flags() if flags is None else flags
-	if not flags or not flags.get(PRINT_FLAG) or any(flags.get(flag) for flag in FRAPPE_FLAGS):
+	if not flags or not flags.get(PRINT_FLAG) or flags.get("in_safe_exec"):
+		return False
+	if (flags.get("in_render_safe_exec") or 0) > PRINT_TEMPLATE_DEPTH:
 		return False
 	if flags.get("ignore_print_permissions"):
 		return False
 	printing = flags.get(PRINTING_DOCS) or []
-	return bool(printing) and printing[-1] is doc
+	begun_clean = flags.get(PRINTS_BEGUN_CLEAN) or []
+	return (
+		bool(printing)
+		and len(begun_clean) == len(printing)
+		and begun_clean[-1] is True
+		and printing[-1] is doc
+	)
 
 
 # ------------------------------------------------------------------ the checks
@@ -318,17 +347,28 @@ def reading_drafts():
 
 @contextlib.contextmanager
 def rendering_print(doc=None):
-	"""A print format is rendering ``doc``."""
+	"""A print format is rendering ``doc``. Whether the print began outside every template and script,
+	and outside an email attachment's render (``ignore_print_permissions``), is recorded here, before
+	the print renders. From v16.61 Frappe raises its own template flag inside every print, so
+	:func:`printing_this` cannot read the first from the flags it finds; and Frappe's ``attach_print``
+	puts ``ignore_print_permissions`` back to ``False`` when it finishes rather than to what it was, so
+	an attachment rendered inside the print format would otherwise clear the outer one's."""
 	flags = frappe.local.flags
 	stack = flags.get(PRINTING_DOCS)
 	if stack is None:
 		stack = flags[PRINTING_DOCS] = []
+	begun_clean = flags.get(PRINTS_BEGUN_CLEAN)
+	if begun_clean is None:
+		begun_clean = flags[PRINTS_BEGUN_CLEAN] = []
+	clean = not any(flags.get(flag) for flag in FRAPPE_FLAGS) and not flags.get("ignore_print_permissions")
 	stack.append(doc)
+	begun_clean.append(clean)
 	try:
 		with _counter(PRINT_FLAG):
 			yield
 	finally:
 		stack.pop()
+		begun_clean.pop()
 
 
 def pdf_body_html(*args, **kwargs):
