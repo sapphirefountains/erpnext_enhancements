@@ -508,6 +508,15 @@ class TestSending(unittest.TestCase):
 		self.assertTrue(body["chrome"]["tagline"])
 		self.assertEqual(body["context"]["technician"], "Avery Tech")
 
+	def test_the_email_leaves_the_queue_once_sent(self):
+		"""v1.893.1: the body carries the live link. frappe keeps ``tabEmail Queue.message`` for up
+		to 31 days, readable by System Managers, unless the send asks for it to be redacted once it
+		is out, as ``esign/portal.py`` does for its emailed code (``test_esign_email_code``)."""
+		_status, token = _send()
+		mail = STATE["mail"][-1]
+		self.assertIn(token, json.loads(mail["message"])["context"]["sign_off_url"], "the link is in the body the flag redacts")
+		self.assertIs(mail.get("redact_message_after_send"), True, "the live link must not stay in the Email Queue")
+
 	def test_an_earlier_visit_is_not_called_todays(self):
 		STATE["visits"]["PRJ-1-2026-V001"]["visit_date"] = "2026-10-10"
 		_send()
@@ -996,6 +1005,55 @@ class TestSigning(unittest.TestCase):
 		self.assertTrue(re.fullmatch(pattern, image))
 
 
+class TestOnlyTheClientSigns(unittest.TestCase):
+	"""v1.893.1: a browser signed in to the Desk as staff cannot sign the client's link. The
+	signature would land as "Signed off by email by" the client; the staff-driven path is the
+	on-site pad in the Visit Wizard."""
+
+	def setUp(self):
+		_reset()
+
+	def _as(self, user, user_type):
+		STATE["user"] = user
+		if user_type:
+			STATE["lookups"][("User", user, "user_type")] = user_type
+
+	def test_a_staff_session_is_refused_and_nothing_lands(self):
+		status, token = _send()
+		db_set, locked = list(STATE["db_set"]), list(STATE["locked"])
+		self._as("lena@example.com", "System User")
+		self.assertTrue(so.staff_session())
+		self.assertEqual(_sign(token), {"ok": False, "error": so.STAFF_SESSION, "staff": True})
+		self.assertEqual(STATE["requests"][status["request"]]["status"], "Sent")
+		self.assertIsNone(STATE["visits"]["PRJ-1-2026-V001"]["client_sign_off"])
+		self.assertEqual(STATE["db_set"], db_set)
+		self.assertEqual(STATE["locked"], locked, "refused before the token is read")
+
+	def test_the_client_signs_signed_out_or_signed_in_to_the_portal(self):
+		for user, user_type in (("Guest", None), ("owner@myers.example.com", "Website User")):
+			with self.subTest(user=user):
+				_reset()
+				_status, token = _send()
+				self._as(user, user_type)
+				self.assertFalse(so.staff_session())
+				self.assertEqual(_sign(token), {"ok": True})
+
+	def test_a_user_whose_type_cannot_be_read_counts_as_staff(self):
+		self._as("someone@example.com", None)
+		db = sys.modules["frappe"].db
+		saved = db.get_value
+
+		def boom(*a, **k):
+			raise RuntimeError("database gone")
+
+		db.get_value = boom
+		try:
+			self.assertTrue(so.staff_session())
+		finally:
+			db.get_value = saved
+		self.assertIn("Visit sign-off: user type unreadable", STATE["errors"])
+
+
 class TestStatus(unittest.TestCase):
 	def setUp(self):
 		_reset()
@@ -1116,6 +1174,45 @@ class TestThePage(unittest.TestCase):
 		out = env.get_template("page").render(**self.page.get_context(_Dict()))
 		self.assertIn("This link isn't available", out)
 		self.assertNotIn('id="vs-pad"', out)
+
+	def _render(self, context):
+		try:
+			from jinja2 import DictLoader, Environment
+		except ImportError:  # pragma: no cover
+			self.skipTest("jinja2 not installed")
+		base = "{% block head_include %}{% endblock %}{% block page_content %}{% endblock %}"
+		env = Environment(loader=DictLoader({"templates/web.html": base, "page": PAGE_HTML.read_text(encoding="utf-8")}))
+		env.globals["_"] = lambda text: text
+		env.filters["tojson"] = lambda value: json.dumps(value)
+		return env.get_template("page").render(**context)
+
+	def test_a_staff_session_sees_the_report_and_a_note_in_place_of_the_form(self):
+		"""v1.893.1: and its visit is not counted as the client opening the link."""
+		_status, token = _send()
+		STATE["lookups"][("User", "avery@example.com", "user_type")] = "System User"
+		context = self._context(token)
+		self.assertEqual((context.state, context.staff_session, context.boot["staff"]), ("signable", True, True))
+		self.assertEqual(context.report["number"], "PRJ-1-2026-V001", "staff still see what the client sees")
+		self.assertEqual(STATE["enqueued"], [], "a staff member opening the link is not the client opening it")
+		out = self._render(context)
+		self.assertIn("Signed in as staff", out)
+		self.assertIn(so.STAFF_SESSION, out)
+		for marker in ('id="vs-form"', 'id="vs-pad"', 'id="vs-submit"', 'id="vs-confirm"'):
+			self.assertNotIn(marker, out)
+
+	def test_a_portal_customer_keeps_the_form(self):
+		_status, token = _send()
+		STATE["user"] = "owner@myers.example.com"
+		STATE["lookups"][("User", "owner@myers.example.com", "user_type")] = "Website User"
+		context = self._context(token)
+		self.assertEqual((context.staff_session, context.boot["staff"]), (False, False))
+		self.assertEqual(STATE["enqueued"][-1][0], "erpnext_enhancements.sapphire_maintenance.sign_off.mark_viewed")
+		out = self._render(context)
+		self.assertIn('id="vs-pad"', out)
+		self.assertNotIn("Signed in as staff", out)
+
+	def test_the_script_mounts_nothing_for_a_staff_session(self):
+		self.assertIn('if (BOOT.state !== "signable" || BOOT.staff) return;', PAGE_JS.read_text(encoding="utf-8"))
 
 
 # ---------------------------------------------------------------------------

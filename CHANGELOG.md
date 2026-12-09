@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.893.1] - 2026-12-09
+
+### Security
+
+- **Login-free customer links: the emailed link leaves the Email Queue, and staff cannot answer as
+  the client.** The security review of the existing token-link pages found both gaps while customer
+  Accept/Reject links for quotations were being designed. Both predate that work.
+  - **The link is no longer kept in `tabEmail Queue` once the email is sent.** Three emails now pass
+    `redact_message_after_send=True` to `frappe.sendmail`:
+    - the service call approval email (`service_call_approval._email_request`);
+    - the visit sign-off email (`sign_off._email_request`);
+    - the contract signing invitation (`esign/api._email_invite`). The first send, every resend and
+      every automatic reminder go through it.
+
+    Each link is a bearer credential. Before this, it sat in `tabEmail Queue.message` for up to 31
+    days, where a System Manager could read it and use it. Frappe 16.61.0 swaps the body for a
+    placeholder only after a successful send. A failed send keeps its copy, because the queue
+    retries from it. The emailed signing code (`esign/portal.py`) already worked this way. These
+    modules' other emails carry no link and are unchanged: the off-file notice to the office, the
+    signed copy to the customer, the staff alerts and the digest.
+  - **A browser signed in to ERPNext as staff cannot answer the client's link.**
+    `approve_service_call`, `decline_service_call` and `sign_visit` used to take an answer from any
+    session that held the link, including a signed-in System User, and the page gave that session
+    its CSRF token. Now each one refuses a System User before it reads the token. It answers
+    `{"ok": false, "staff": true}` with a short message. Guests and Website Users (portal customers)
+    answer as before, and a user whose type cannot be read counts as staff.
+  - **What staff see on the page.** The page still shows staff the summary or the service report.
+    A short note takes the place of the buttons, the form and the pad. A staff visit no longer
+    counts as the client opening the link: staff opens used to stamp the request's "Viewed" status
+    and first-viewed time.
+  - **The visit sign-off gets the same rule.** The signature lands on the visit as "Signed off by
+    email by" the typed name, with the method "By email". So a staff signature on the link would be
+    recorded as the client's own acknowledgment. Staff already have their own path: the on-site pad
+    in the Visit Wizard, where the client signs in front of the technician. The emailed link is the
+    client's alone.
+  - **Contract signing is unchanged.** Its in-person path is staff-driven by design. Its online path
+    already asks for a code emailed to the signer before it takes a signature.
+
+### Tests
+
+- Each sender's email asserts `redact_message_after_send`: `test_service_calls.py` (pytest),
+  `test_visit_sign_off.py` and `test_esign_email_code.py` (unittest).
+- The invitation is the only `sendmail` in `esign/api.py`, and every send reaches it.
+- Both endpoints refuse a staff session before reading the token. On the page, staff get the note,
+  no form, and no recorded view.
+- Guests and Website Users still answer, and an unreadable user type counts as staff.
+- No CI change: all three suites already have their own steps.
+
 ## [1.893.0] - 2026-12-08
 
 ### Added

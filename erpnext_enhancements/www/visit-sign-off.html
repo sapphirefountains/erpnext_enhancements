@@ -119,6 +119,13 @@
 	</section>
 	{% endif %}
 
+	{% if staff_session %}
+	{# A browser signed in to the Desk as staff: the report, and no way to sign as the client. #}
+	<div class="vs-notice vs-staff" id="vs-staff" role="note">
+		<h2>{{ _("Signed in as staff") }}</h2>
+		<p>{{ _("This sign-off link is for the client to sign. You're signed in to ERPNext as staff, so it can't be signed from this browser: a signature given here would be recorded as the client's.") }}</p>
+	</div>
+	{% else %}
 	<form class="vs-card vs-form" id="vs-form" novalidate>
 		<h2>{{ _("Sign off") }}</h2>
 		<label class="vs-label" for="vs-name">{{ _("Your full name") }}</label>
@@ -144,6 +151,7 @@
 		<h2>{{ _("Signed — thank you.") }}</h2>
 		<p>{{ _("Your sign-off is on the visit's report. There's nothing more to do.") }}</p>
 	</div>
+	{% endif %}
 
 	{% elif state == "signed" %}
 	<div class="vs-notice">

@@ -39,24 +39,31 @@ def get_context(context):
 	visit = _visit(request)
 	state = _state_for(request, visit)
 
+	# Staff signed in to the Desk see the report the client sees, with a note in place of the
+	# form; the endpoint refuses them too (sign_off.staff_session, v1.893.1).
+	staff = state == "signable" and sign_off.staff_session()
+
 	context.state = state
+	context.staff_session = staff
 	context.report = _report(visit) if state == "signable" else None
 	context.boot = {
 		# A Guest session carries no CSRF token and frappe does not check one for it. A signed-in
-		# staff member opening the link does have one, and their POST would be a 400 without the
-		# header. So the session's existing token is emitted, never
+		# portal customer (a Website User) opening the link does have one, and their POST would be
+		# a 400 without the header. So the session's existing token is emitted, never
 		# frappe.sessions.get_csrf_token(), which mints one a Guest session never persists
 		# (the same reasoning as www/contract_sign.py).
 		"csrf_token": (getattr(frappe.session, "data", None) or {}).get("csrf_token") or "",
 		"state": state,
+		"staff": staff,
 		"ref": ref or "",
 	}
 	context.expires_on = frappe.utils.format_datetime(request.expires_on) if request and request.expires_on else ""
 	context.contact_phone = _contact_phone()
 
-	if state == "signable":
+	if state == "signable" and not staff:
 		# Counted in the background: a GET is not committed, so an inline write would be
-		# rolled back on the way out.
+		# rolled back on the way out. A staff member opening the link is not the client opening
+		# it, so it is not counted.
 		frappe.enqueue(
 			"erpnext_enhancements.sapphire_maintenance.sign_off.mark_viewed",
 			queue="short",

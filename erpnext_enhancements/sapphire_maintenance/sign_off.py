@@ -35,6 +35,17 @@ there is no Turnstile and no re-typed address. What carries over unchanged:
   name (``tests/test_visit_sign_off.py`` walks this module's AST for it).
 * Guest endpoints are ``POST``-only, rate limited, and take the token and nothing that names a
   record: the request and its visit are resolved from the token, server side.
+* **The email's body leaves the Email Queue once it is sent** (``redact_message_after_send``,
+  v1.893.1). frappe keeps ``tabEmail Queue.message`` for up to 31 days and System Managers can
+  read it, so without this the live link sat there for anyone with that role to open.
+* **Only the client signs on the link** (v1.893.1). A browser signed in to the Desk as staff (a
+  System User, :func:`staff_session`) is refused by :func:`sign_visit` and shown a note in place
+  of the form, and its visit is not counted as the client opening the link. The signature lands
+  on the visit as "Signed off by email by" the typed name with the method "By email", so a staff
+  member signing in a browser that holds the link would put words in the client's mouth. The
+  staff-driven path is the on-site pad in the Visit Wizard, where the client signs in front of
+  the technician; the emailed link is the client's alone. A Guest or a Website User signs as
+  before.
 
 A link may be sent to any single address. When the address is not one already on file for the
 visit's customer or site (:func:`is_on_file`), the visit's timeline records it and the office
@@ -100,6 +111,12 @@ UNAVAILABLE = (
 	"one, so please check for our most recent email."
 )
 
+#: What a staff session is told, by the endpoint and on the page.
+STAFF_SESSION = (
+	"This sign-off link is for the client to sign. You're signed in to ERPNext as staff, so it "
+	"can't be signed from this browser: a signature given here would be recorded as the client's."
+)
+
 
 # ---------------------------------------------------------------------------
 # Tokens
@@ -156,6 +173,24 @@ def effective_status(request, now=None):
 
 def is_signable(request, now=None):
 	return bool(request) and request.get("status") in LIVE_STATUSES and not is_expired(request, now)
+
+
+def staff_session():
+	"""Whether this browser is signed in to the Desk as staff (a System User). Never raises.
+
+	Guest is the client opening the link; a Website User is a customer signed in to the portal,
+	who may be the client. Anyone else is staff, and a signature from them would be recorded as the
+	client's. A user whose type cannot be read counts as staff: refusing is the safe side.
+	``service_call_approval.staff_session`` is the same rule for the approval link.
+	"""
+	user = getattr(frappe.session, "user", None) or "Guest"
+	if user == "Guest":
+		return False
+	try:
+		return frappe.db.get_value("User", user, "user_type", cache=True) == "System User"
+	except Exception:
+		frappe.log_error(title="Visit sign-off: user type unreadable", message=frappe.get_traceback())
+		return True
 
 
 def latest_request(visit_name):
@@ -560,6 +595,9 @@ def _email_request(visit, request, url):
 		reference_doctype=VISIT,
 		reference_name=visit.name,
 		reply_to=_office_email(company),
+		# The body carries the live link. frappe swaps it for a placeholder once the send has
+		# succeeded (a failed send keeps it, since the queue retries from that copy).
+		redact_message_after_send=True,
 	)
 
 
@@ -681,8 +719,11 @@ def sign_visit(ref=None, signed_name=None, signature_image=None, confirmed=None)
 	"""Sign the visit off. The token is the only authority; the visit comes from it.
 
 	Signing twice (a double tap, a retried POST) answers ``already`` rather than an error: a
-	client who has signed must never be told it failed.
+	client who has signed must never be told it failed. A staff session is refused before the
+	token is looked at (:func:`staff_session`).
 	"""
+	if staff_session():
+		return {"ok": False, "error": _(STAFF_SESSION), "staff": True}
 	request = resolve(ref)
 	if request is None:
 		return {"ok": False, "error": _(UNAVAILABLE)}

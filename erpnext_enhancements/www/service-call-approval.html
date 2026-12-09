@@ -60,6 +60,13 @@
 		{% endif %}
 	</section>
 
+	{% if staff_session %}
+	{# A browser signed in to the Desk as staff: the summary, and no way to answer as the client. #}
+	<div class="sa-notice sa-staff" id="sa-staff" role="note">
+		<h2>{{ _("Signed in as staff") }}</h2>
+		<p>{{ _("This approval link is for the client to answer. You're signed in to ERPNext as staff, so it can't be answered from this browser: an answer given here would be recorded as the client's.") }}</p>
+	</div>
+	{% else %}
 	<form class="sa-card sa-form" id="sa-form" novalidate>
 		<h2>{{ _("Approve") }}</h2>
 		<label class="sa-label" for="sa-name">{{ _("Your full name") }}</label>
@@ -85,6 +92,7 @@
 		<h2>{{ _("Thanks for letting us know.") }}</h2>
 		<p>{{ _("We have noted that you are not going ahead. If anything changes, just call us.") }}</p>
 	</div>
+	{% endif %}
 
 	{% elif state == "approved" %}
 	<div class="sa-notice">

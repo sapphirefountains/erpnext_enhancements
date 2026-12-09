@@ -195,7 +195,8 @@
 	text-align: center;
 }
 .sa-done h2,
-.sa-notice h1 {
+.sa-notice h1,
+.sa-notice h2 {
 	margin-top: 0;
 	font-size: 1.25rem;
 }

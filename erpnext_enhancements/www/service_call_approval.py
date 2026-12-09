@@ -34,20 +34,28 @@ def get_context(context):
 	call = _call(request)
 	state = _state_for(request, call)
 
+	# Staff signed in to the Desk see the summary the client sees, with a note in place of the
+	# buttons; the endpoints refuse them too (approval.staff_session, v1.893.1).
+	staff = state == "open" and approval.staff_session()
+
 	context.state = state
+	context.staff_session = staff
 	context.summary = approval.page_summary(call) if state == "open" else None
 	context.boot = {
 		# A Guest session carries no CSRF token and frappe does not check one for it; a signed-in
-		# staff member opening the link does, so the session's existing token is emitted (never
-		# frappe.sessions.get_csrf_token(), which mints one a Guest session never persists).
+		# portal customer (a Website User) opening the link does, so the session's existing token
+		# is emitted (never frappe.sessions.get_csrf_token(), which mints one a Guest session never
+		# persists).
 		"csrf_token": (getattr(frappe.session, "data", None) or {}).get("csrf_token") or "",
 		"state": state,
+		"staff": staff,
 		"ref": ref or "",
 	}
 	context.expires_on = frappe.utils.format_datetime(request.expires_on) if request and request.expires_on else ""
 	context.contact_phone = _contact_phone()
 
-	if state == "open":
+	# A staff member opening the link is not the client opening it, so it is not counted.
+	if state == "open" and not staff:
 		frappe.enqueue(
 			"erpnext_enhancements.sapphire_maintenance.service_call_approval.mark_viewed",
 			queue="short",

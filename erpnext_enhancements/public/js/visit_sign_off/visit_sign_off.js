@@ -13,7 +13,10 @@
  * PNG sent is trimmed to the ink.
  *
  * The CSRF header is sent only when the server handed us a token. A Guest session has none,
- * but a signed-in staff member opening the link does, and omitting it there is a 400.
+ * but a signed-in portal customer opening the link does, and omitting it there is a 400.
+ *
+ * A browser signed in to the Desk as staff (BOOT.staff) gets no form or pad at all, only a note,
+ * and the server refuses its signature anyway (v1.893.1): the client signs, nobody for them.
  */
 (function () {
 	"use strict";
@@ -202,7 +205,7 @@
 	}
 
 	function start() {
-		if (BOOT.state !== "signable") return;
+		if (BOOT.state !== "signable" || BOOT.staff) return;
 		setupPad();
 		var form = $("vs-form");
 		if (form) form.addEventListener("submit", submit);

@@ -22,6 +22,16 @@ Built the way ``sign_off.py`` builds the visit sign-off, and what carries over u
 * **Never a request parameter named ``sid``** (``Session.__init__`` pops it); the link's is ``ref``.
 * **Never ``doc.update(payload)`` from a guest**: every field is assigned by name.
 * Guest endpoints are POST-only, rate limited, and take the token and nothing that names a record.
+* **The email's body leaves the Email Queue once it is sent** (``redact_message_after_send``,
+  v1.893.1). frappe keeps ``tabEmail Queue.message`` for up to 31 days and System Managers can
+  read it, so without this the live link sat there for anyone with that role to open.
+* **Only the client answers** (v1.893.1). A browser signed in to the Desk as staff (a System
+  User, :func:`staff_session`) is refused by both endpoints and shown a note in place of the
+  buttons, and its visit is not counted as the client opening the link: an answer or a view
+  from a staff session would be recorded as the client's. A Guest or a Website User answers as
+  before. The office never holds the link (``send_approval_request`` returns no URL), so the
+  case this closes is the link reaching staff: a client forwarding it, or a colleague opening
+  it to see what the client sees.
 
 **Sending.** Email always, through the app's email shell. A text goes through the Triton gateway
 (``api/telephony.send_sms``) when the sender asks for one and the gateway is configured; it is
@@ -61,6 +71,12 @@ SMS_MAX = 320
 UNAVAILABLE = (
 	"This approval link isn't available any more. It may have expired or been replaced by a newer "
 	"one, so please check for our most recent message."
+)
+
+#: What a staff session is told, by the endpoints and on the page.
+STAFF_SESSION = (
+	"This approval link is for the client to answer. You're signed in to ERPNext as staff, so it "
+	"can't be answered from this browser: an answer given here would be recorded as the client's."
 )
 
 
@@ -112,6 +128,23 @@ def effective_status(request, now=None):
 
 def is_live(request, now=None):
 	return bool(request) and request.get("status") in LIVE_STATUSES and not is_expired(request, now)
+
+
+def staff_session():
+	"""Whether this browser is signed in to the Desk as staff (a System User). Never raises.
+
+	Guest is the client opening the link; a Website User is a customer signed in to the portal,
+	who may be the client. Anyone else is staff, and what they do on the link would be recorded as
+	the client's. A user whose type cannot be read counts as staff: refusing is the safe side.
+	"""
+	user = getattr(frappe.session, "user", None) or "Guest"
+	if user == "Guest":
+		return False
+	try:
+		return frappe.db.get_value("User", user, "user_type", cache=True) == "System User"
+	except Exception:
+		frappe.log_error(title="Service call approval: user type unreadable", message=frappe.get_traceback())
+		return True
 
 
 def latest_request(service_call):
@@ -327,6 +360,9 @@ def _email_request(call, request, url):
 		reference_doctype=CALL,
 		reference_name=call.name,
 		reply_to=_office_email(company),
+		# The body carries the live link. frappe swaps it for a placeholder once the send has
+		# succeeded (a failed send keeps it, since the queue retries from that copy).
+		redact_message_after_send=True,
 	)
 
 
@@ -482,7 +518,9 @@ def mark_viewed(request_name):
 @rate_limit(limit=20, seconds=3600, methods=["POST"])
 def approve_service_call(ref=None, approved_name=None):
 	"""Approve. The token is the only authority; the call comes from it. Approving twice answers
-	``already`` rather than an error."""
+	``already`` rather than an error. A staff session is refused before the token is looked at."""
+	if staff_session():
+		return {"ok": False, "error": _(STAFF_SESSION), "staff": True}
 	request = resolve(ref)
 	if request is None:
 		return {"ok": False, "error": _(UNAVAILABLE)}
@@ -510,7 +548,9 @@ def approve_service_call(ref=None, approved_name=None):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(limit=20, seconds=3600, methods=["POST"])
 def decline_service_call(ref=None, reason=None):
-	"""Decline, with a reason in the client's words."""
+	"""Decline, with a reason in the client's words. A staff session is refused, as for Approve."""
+	if staff_session():
+		return {"ok": False, "error": _(STAFF_SESSION), "staff": True}
 	request = resolve(ref)
 	if request is None:
 		return {"ok": False, "error": _(UNAVAILABLE)}

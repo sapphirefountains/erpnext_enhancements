@@ -221,6 +221,11 @@ def _install_frappe_stub(cache):
     utils.format_datetime = lambda value=None, *a, **k: str(value or "")
     utils.get_system_timezone = lambda: "America/Denver"
     utils.cstr = lambda value: "" if value is None else str(value)
+    # esign.api imports these at module level; only InvitationLeavesTheQueue imports it.
+    utils.add_to_date = lambda value=None, **kwargs: value
+    utils.add_days = lambda value=None, days=0: value
+    utils.get_url = lambda path="": "https://erp.example.com" + (path or "")
+    utils.validate_email_address = lambda value, throw=False: value
     frappe.utils = utils
 
     rate_limiter = types.ModuleType("frappe.rate_limiter")
@@ -743,6 +748,62 @@ class PortalCodeStep(unittest.TestCase):
         register = json.loads((APP_DIR / "tests" / "data" / "guest_endpoints.json").read_text(encoding="utf-8"))
         for name in ("send_signing_code", "verify_signing_code"):
             self.assertIn(f"erpnext_enhancements.project_enhancements.esign.portal.{name}", register)
+
+
+# ---------------------------------------------------------------------------
+# The invitation (v1.893.1)
+# ---------------------------------------------------------------------------
+
+
+class InvitationLeavesTheQueue(unittest.TestCase):
+    """The signing invitation carries the live link, the way the code email carries the code.
+    frappe keeps ``tabEmail Queue.message`` for up to 31 days, readable by System Managers, so
+    the invitation asks for the same redaction once it is sent."""
+
+    def setUp(self):
+        _reset()
+        from erpnext_enhancements.project_enhancements.esign import api
+
+        self.api = api
+        self._saved = {"render": api.email_style.render, "label": api._contract_label}
+
+        def render(template, context=None, **kwargs):
+            STATE["rendered"].append((template, context, kwargs))
+            return f"<p>{context['signing_url']}</p>"
+
+        api.email_style.render = render
+        api._contract_label = lambda contract: "Maintenance Services Agreement"
+
+    def tearDown(self):
+        self.api.email_style.render = self._saved["render"]
+        self.api._contract_label = self._saved["label"]
+
+    def test_the_invitation_is_redacted_once_sent(self):
+        request = _Doc(name="CSR-2026-00042", signer_email=SIGNER, signer_name="Jane Doe", expires_on="2026-11-26 10:00:00")
+        link = "https://erp.example.com/contract-sign?ref=" + "c" * 43
+        self.api._email_invite(request, _Doc(name="PC-2026-0042"), link, "Please sign.")
+        mail = STATE["mail"][-1]
+        self.assertEqual(mail["recipients"], [SIGNER])
+        self.assertEqual(STATE["rendered"][-1][0], self.api.INVITE_TEMPLATE)
+        self.assertIn(link, mail["message"], "the link is in the body the flag redacts")
+        self.assertIs(mail.get("redact_message_after_send"), True, "the live signing link must not stay in the Email Queue")
+
+    def test_every_send_of_the_link_goes_through_the_invitation(self):
+        """The first send, a resend, and each automatic reminder (which resends)."""
+        tree = ast.parse(Path(self.api.__file__).read_text(encoding="utf-8"))
+        callers = {
+            fn.name
+            for fn in tree.body
+            if isinstance(fn, ast.FunctionDef)
+            and any(isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_email_invite" for n in ast.walk(fn))
+        }
+        self.assertEqual(callers, {"send_for_signature", "resend_for_signature"})
+        sendmails = [
+            n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "sendmail"
+        ]
+        self.assertEqual(len(sendmails), 1, "a second email from esign/api.py needs the same look")
+        tasks = (APP_DIR / "project_enhancements" / "esign" / "tasks.py").read_text(encoding="utf-8")
+        self.assertIn("resend_for_signature(request_name", tasks)
 
 
 # ---------------------------------------------------------------------------

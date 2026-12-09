@@ -695,6 +695,143 @@ def test_describe_approval(approval):
 	assert approval.describe(_Doc(), None, fmt) == "Not sent"
 
 
+# ---------------------------------------------------------------------- the link in the queue; staff (v1.893.1)
+
+
+def test_the_approval_email_leaves_the_queue_once_sent(approval, monkeypatch):
+	"""The body carries the live link. frappe keeps ``tabEmail Queue.message`` for up to 31 days,
+	readable by System Managers, unless the send asks for it to be redacted once it is out, as
+	``esign/portal.py`` does for its emailed code (``test_esign_email_code``)."""
+	import erpnext_enhancements
+
+	sent = []
+	shell = types.ModuleType("erpnext_enhancements.email_style")
+	shell.render = lambda template, context=None, **kw: f"<p>{context['approval_url']}</p>"
+	monkeypatch.setitem(sys.modules, "erpnext_enhancements.email_style", shell)
+	monkeypatch.setattr(erpnext_enhancements, "email_style", shell, raising=False)
+	approval.frappe.sendmail = lambda **kwargs: sent.append(kwargs)
+	approval.service_calls.site_label = lambda call: "Myers"
+	approval.service_calls.service_label = lambda service_type: "Startup"
+	approval.service_calls.describe_rate = lambda call, fmt: "$425.00 flat"
+	approval._format_datetime = str
+	approval._format_date = str
+	link = approval.approval_url("a" * 43)
+	approval._email_request(_Doc(name="SVC-1", service_type="Startup"), _Doc(email="pat@example.test", expires_on=NOW), link)
+	assert len(sent) == 1
+	assert sent[0]["recipients"] == ["pat@example.test"]
+	assert link in sent[0]["message"], "the link is in the body the flag redacts"
+	assert sent[0].get("redact_message_after_send") is True, "the live link must not stay in the Email Queue"
+
+
+def _user_type(kind):
+	"""A ``db.get_value`` that answers a User's type, and nothing else."""
+
+	def get_value(doctype, name=None, field=None, **kwargs):
+		return kind if doctype == "User" and field == "user_type" else None
+
+	return get_value
+
+
+def test_a_staff_session_cannot_answer_the_link(approval):
+	looked_up = []
+	approval.resolve = lambda ref: looked_up.append(ref)
+	approval.frappe.session.user = "office@example.test"
+	approval.frappe.db.get_value = _user_type("System User")
+	assert approval.staff_session() is True
+	refused = {"ok": False, "error": approval.STAFF_SESSION, "staff": True}
+	assert approval.approve_service_call("x" * 43, "Pat Client") == refused
+	assert approval.decline_service_call("x" * 43, "no") == refused
+	assert looked_up == [], "a staff session is refused before the token is read"
+
+
+@pytest.mark.parametrize(("user", "kind"), [("Guest", None), ("client@example.test", "Website User")])
+def test_the_client_answers_signed_out_or_signed_in_to_the_portal(approval, user, kind):
+	approval.frappe.session.user = user
+	approval.frappe.db.get_value = _user_type(kind)
+	assert approval.staff_session() is False
+	approval.resolve = lambda ref: _Doc(name="SCA-1", status="Sent", expires_on=NOW + datetime.timedelta(days=1))
+	assert approval.approve_service_call("x" * 43, "   ") == {"ok": False, "error": "Please type your full name."}, "past the staff check"
+	approval.resolve = lambda ref: None
+	assert approval.decline_service_call("x" * 43, "no") == {"ok": False, "error": approval.UNAVAILABLE}
+
+
+def test_a_user_whose_type_cannot_be_read_counts_as_staff(approval):
+	def boom(*a, **k):
+		raise RuntimeError("database gone")
+
+	approval.frappe.session.user = "someone@example.test"
+	approval.frappe.db.get_value = boom
+	assert approval.staff_session() is True
+
+
+def _open_page(approval, monkeypatch, user_type):
+	"""Run the page's real ``get_context`` on a live link, as a signed-in session of ``user_type``.
+	Returns ``(context, enqueued methods)``."""
+	enqueued = []
+	frappe = approval.frappe
+	frappe.form_dict = {"ref": "r" * 43}
+	frappe.enqueue = lambda method, **kw: enqueued.append(method)
+	frappe.utils.format_datetime = str
+	frappe.session = types.SimpleNamespace(user="someone@example.test", data={"csrf_token": "session-token"})
+	frappe.db.get_value = _user_type(user_type)
+	frappe.get_doc = lambda doctype, name=None: _Doc(name="SVC-1", status="Sent for Approval")
+	approval.resolve = lambda ref: _Doc(name="SCA-1", status="Sent", service_call="SVC-1", expires_on=NOW + datetime.timedelta(days=3))
+	approval.page_summary = lambda call: {
+		"number": "SVC-1",
+		"site": "Myers",
+		"account": "Myers",
+		"address": "",
+		"service": "Startup",
+		"rate": "$425.00 flat",
+		"hourly": False,
+		"hourly_rates": [],
+		"scheduled": "",
+		"scope_html": "",
+		"terms": ["Payment on completion."],
+	}
+	monkeypatch.delitem(sys.modules, "erpnext_enhancements.www.service_call_approval", raising=False)
+	page = importlib.import_module("erpnext_enhancements.www.service_call_approval")
+	page.get_deploy_version = lambda: "1"
+	page._contact_phone = lambda: "801-555-0100"
+	context = page.get_context(types.SimpleNamespace())
+	monkeypatch.delitem(sys.modules, "erpnext_enhancements.www.service_call_approval", raising=False)
+	return context, enqueued
+
+
+def _render_page(context):
+	jinja2 = pytest.importorskip("jinja2")
+	base = "{% block head_include %}{% endblock %}{% block page_content %}{% endblock %}"
+	env = jinja2.Environment(loader=jinja2.DictLoader({"templates/web.html": base, "page": PAGE_HTML.read_text(encoding="utf-8")}))
+	env.globals["_"] = lambda text: text
+	env.filters["tojson"] = json.dumps
+	return env.get_template("page").render(**vars(context))
+
+
+def test_the_page_shows_staff_the_summary_and_a_note_in_place_of_the_buttons(approval, monkeypatch):
+	context, enqueued = _open_page(approval, monkeypatch, "System User")
+	assert (context.state, context.staff_session, context.boot["staff"]) == ("open", True, True)
+	assert context.summary["service"] == "Startup", "staff still see what the client sees"
+	assert enqueued == [], "a staff member opening the link is not the client opening it"
+	out = _render_page(context)
+	assert "Signed in as staff" in out and approval.STAFF_SESSION in out
+	assert 'id="sa-form"' not in out and 'id="sa-submit"' not in out and 'id="sa-decline-btn"' not in out
+
+
+@pytest.mark.parametrize("user_type", ["Website User", None])
+def test_the_page_keeps_the_buttons_for_the_client(approval, monkeypatch, user_type):
+	context, enqueued = _open_page(approval, monkeypatch, user_type)
+	assert (context.state, context.staff_session, context.boot["staff"]) == ("open", False, False)
+	assert enqueued == ["erpnext_enhancements.sapphire_maintenance.service_call_approval.mark_viewed"]
+	out = _render_page(context)
+	assert 'id="sa-form"' in out and 'id="sa-submit"' in out
+	assert "Signed in as staff" not in out
+
+
+def test_the_script_mounts_nothing_for_a_staff_session():
+	js = PAGE_JS.read_text(encoding="utf-8")
+	assert 'if (BOOT.state !== "open" || BOOT.staff) return;' in js
+
+
 # ---------------------------------------------------------------------- the shape of the thing
 
 
