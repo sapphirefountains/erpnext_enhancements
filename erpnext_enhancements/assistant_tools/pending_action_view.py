@@ -89,6 +89,11 @@ MAX_VALUE_CHARS = 200
 #: Rows of one child table shown per kind (added, removed, changed).
 MAX_TABLE_ROWS = 20
 
+#: Work one replaced child table may spend pairing its new rows with its current ones, counted in
+#: values compared or looked up. Nothing caps how many rows a card carries, and the card is built
+#: in a web request each time it opens; past this it says the table is replaced and how many rows.
+MAX_ROW_COMPARE_WORK = 100_000
+
 #: Fields shown to describe one child-table row.
 MAX_ROW_FIELDS = 4
 
@@ -788,6 +793,36 @@ def _raw_differs(df, before, after):
 	return str(a) != str(b)
 
 
+def _canon(df, value):
+	"""A hashable form of a raw value: two values ``_raw_differs`` calls equal always share it.
+
+	It reconciles types the way ``_raw_differs`` does. A value it cannot reconcile keeps a form of
+	its own, so at worst two equal rows fail to pair and read as one removed and one added, which
+	overstates and never hides a change.
+	"""
+	fieldtype = getattr(df, "fieldtype", None) if df is not None else None
+	value = _normal(value)
+	try:
+		if fieldtype == "Check":
+			return ("check", frappe.utils.cint(value))
+		if fieldtype in NUMBER_FIELDTYPES:
+			number = Decimal(str(value or 0))
+			if not number.is_nan():
+				return ("number", number)
+		if fieldtype in ("Date", "Datetime", "Time") and value != "":
+			read = {
+				"Date": frappe.utils.getdate,
+				"Datetime": frappe.utils.get_datetime,
+				"Time": frappe.utils.get_time,
+			}[fieldtype]
+			return ("time", read(value))
+	except Exception:
+		pass
+	if isinstance(value, dict | list):
+		return ("json", _json_form(value))
+	return ("text", str(value))
+
+
 def _hidden_difference(df, before, after):
 	"""What changes, in words, when two values differ but show the same."""
 	fieldtype = getattr(df, "fieldtype", None) if df is not None else None
@@ -933,9 +968,11 @@ def _row_against(view, child_meta, new_row, current_row, parent_doctype):
 	every column a new row leaves out goes back to its default. Comparing only the columns it gives
 	called a row that wipes a note, a rate or a warehouse unchanged, and an update that did only
 	that "no field changing". A column that comes back by itself is not cleared: one already at the
-	default the save fills in (``_left_out_default``), and one ``fetch_from`` fills again. A column above the viewer's level is
-	never compared, either way: a row that gives one does not match, and one it would clear is left
-	to the table's "not compared" note, so nothing here can tell the viewer what it holds.
+	default the save fills in (``_left_out_default``), and one ``fetch_from`` fills again. The
+	fetched value is the source record's value at the save, so if that record changed since, the one
+	column's new value goes unshown. A column above the viewer's level is never compared, either
+	way: a row that gives one does not match, and one it would clear is left to the table's "not
+	compared" note, so nothing here can tell the viewer what it holds.
 	"""
 	current_row = _row_dict(current_row)
 	given = [k for k in new_row if k not in ROW_META_KEYS and not str(k).startswith("_")]
@@ -956,31 +993,38 @@ def _row_against(view, child_meta, new_row, current_row, parent_doctype):
 			continue
 		if view.level_hidden(df, parent_doctype):
 			continue
-		if _raw_differs(df, value, _left_out_default(df)[0]):
+		if _raw_differs(df, value, _left_out_default(df, child_meta)[0]):
 			cleared.append(key)
 	return cleared
 
 
-def _left_out_default(df):
+def _left_out_default(df, meta=None):
 	"""``(value, certain)``: what a column a replaced row leaves out holds once saved.
 
 	Frappe 16.61 fills it on save (``Document._set_defaults``: ``update_if_missing`` from
-	``frappe.new_doc`` of the child DocType), from ``create_new.get_static_default_value``: the
-	field's own plain default, or a Select's first option. That is certain only for a plain default
-	on a field that is not a Link: a Link's default can give way to the confirming user's own, and a
-	``__user``, ``Today`` or ``:``-default depends on who confirms and when. Those count as empty,
-	so a current value in one always reads as changing, and its new value as "(its default)".
+	``frappe.new_doc`` of the child DocType). ``create_new.get_user_default_value`` comes first: a
+	Link to anything but User takes a default User Permission, or the user's own or the global
+	default for that fieldname, whatever the field's own default. Then
+	``get_static_default_value``: the field's plain default, or a Select's first option; never for
+	the title field. A ``__user``, ``Today``, ``now`` or ``:``-default depends on who confirms and
+	when. Only a plain static default is certain. The rest count as empty, so a current value in one
+	always reads as changing, and its new value as "(its default)".
 	"""
-	if df is None or getattr(df, "fieldtype", None) == "Link":
-		return None, not getattr(df, "default", None)
+	if df is None:
+		return None, True
+	fieldtype = getattr(df, "fieldtype", None)
+	if fieldtype == "Link" and getattr(df, "options", None) != "User":
+		return None, False
+	if meta is not None and getattr(df, "fieldname", None) == getattr(meta, "title_field", None):
+		return None, True
 	default = getattr(df, "default", None)
 	if default:
 		default = str(default)
-		if default in ("__user", "Today") or default.startswith(":"):
+		if default in ("__user", "Today") or default.lower() == "now" or default.startswith(":"):
 			return None, False
 		return default, True
 	options = getattr(df, "options", None)
-	if getattr(df, "fieldtype", None) == "Select" and options and options not in ("[Select]", "Loading..."):
+	if fieldtype == "Select" and options and options not in ("[Select]", "Loading..."):
 		return str(options).split("\n", 1)[0], True
 	return None, True
 
@@ -993,7 +1037,7 @@ def _cleared_columns(view, child_meta, current_row, keys, parent_doctype):
 	for key in keys:
 		df = _field_df(child_meta, key)
 		sensitive = view.is_sensitive(key) or getattr(df, "fieldtype", None) == "Password"
-		default, certain = _left_out_default(df)
+		default, certain = _left_out_default(df, child_meta)
 		if not certain:
 			after = _("(its default)")
 		elif default not in (None, ""):
@@ -1013,12 +1057,92 @@ def _cleared_columns(view, child_meta, current_row, keys, parent_doctype):
 	return out
 
 
+class _TooManyRows(Exception):
+	"""Pairing a replaced table's rows would spend more than ``MAX_ROW_COMPARE_WORK``."""
+
+
+def _match_replaced_rows(view, child_meta, rows, current, parent_doctype):
+	"""Pair a replaced table's new rows with its current ones (``current``: rows as dicts).
+
+	Returns ``(pairs, unpaired, left)``. ``pairs`` maps a new row's position to ``(current position,
+	cleared columns)``, for each new row that keeps a current row's values (``[]`` when it is the
+	same row). ``unpaired`` lists the new rows that keep none, and ``left`` the current rows nothing
+	kept. Identical rows pair first, then rows that keep the values they give and clear others.
+
+	Current rows are indexed by the values of the columns a new row gives (``_canon``), so finding
+	its candidates is one lookup rather than a walk of the table; only a candidate's other columns
+	are then compared (``_row_against``). Every value compared or looked up is counted, and past
+	``MAX_ROW_COMPARE_WORK`` it raises ``_TooManyRows``.
+	"""
+	spent = [0]
+
+	def spend(amount):
+		spent[0] += amount
+		if spent[0] > MAX_ROW_COMPARE_WORK:
+			raise _TooManyRows
+
+	indexes = {}
+
+	def candidates(row):
+		given = tuple(
+			sorted((k for k in row if k not in ROW_META_KEYS and not str(k).startswith("_")), key=str)
+		)
+		if not given:
+			return []
+		dfs = [_field_df(child_meta, k) for k in given]
+		if any(view.level_hidden(d, parent_doctype) for d in dfs):
+			return []
+		spend(len(given))
+		index = indexes.get(given)
+		if index is None:
+			spend(len(current) * len(given))
+			index = {}
+			for position, current_row in enumerate(current):
+				key = tuple(_canon(d, current_row.get(k)) for d, k in zip(dfs, given, strict=True))
+				index.setdefault(key, []).append(position)
+			indexes[given] = index
+		return index.get(tuple(_canon(d, row.get(k)) for d, k in zip(dfs, given, strict=True)), [])
+
+	taken, pairs, pending = set(), {}, []
+	for i, row in enumerate(rows):  # first, rows identical to a current one: nothing comes or goes
+		for position in candidates(row):
+			spend(1)
+			if position in taken:
+				continue
+			spend(len(current[position]))
+			if _row_against(view, child_meta, row, current[position], parent_doctype) == []:
+				taken.add(position)
+				pairs[i] = (position, [])
+				break
+		else:
+			pending.append(i)
+	unpaired = []
+	for i in pending:  # then rows that keep a current one's values but clear others
+		for position in candidates(rows[i]):
+			spend(1)
+			if position in taken:
+				continue
+			spend(len(current[position]))
+			cleared = _row_against(view, child_meta, rows[i], current[position], parent_doctype)
+			if cleared is not None:
+				taken.add(position)
+				pairs[i] = (position, cleared)
+				break
+		else:
+			unpaired.append(i)
+	left = [current[p] for p in range(len(current)) if p not in taken]
+	return pairs, unpaired, left
+
+
 def _table_rows(view, df, rows, current, action, parent_doctype):
 	"""A child table's change: rows added, removed and changed.
 
 	FAC's update_document patches a table when any row carries a ``name`` (named rows change,
 	``_delete`` removes, the rest are added) and replaces it otherwise. A replace whose new rows
-	equal current ones lists only the rows that really come and go.
+	equal current ones lists only the rows that really come and go, the columns a kept row clears,
+	and whether kept rows come back in another order (``_match_replaced_rows``). Past
+	``MAX_ROW_COMPARE_WORK`` it gives only the row counts (``not_compared``). ``counts`` holds the
+	totals; the lists hold at most ``MAX_TABLE_ROWS`` each.
 	"""
 	child_meta = view.meta(getattr(df, "options", None))
 	label = _label(None, df, df.fieldname)
@@ -1033,6 +1157,8 @@ def _table_rows(view, df, rows, current, action, parent_doctype):
 		"changed": [],
 		"replaced_unknown": False,
 		"hidden_columns": False,
+		"reordered": False,
+		"not_compared": None,
 		"more": 0,
 	}
 	list_keys = _list_view_keys(child_meta)
@@ -1091,46 +1217,47 @@ def _table_rows(view, df, rows, current, action, parent_doctype):
 			table["replaced_unknown"] = True
 			table["added"] = [_row_text(view, child_meta, r, parent_doctype) for r in rows]
 		else:
-			unmatched = list(current_rows)
-			partial = []
-			for row in rows:  # first, rows identical to a current one: nothing comes or goes
-				match = next(
-					(c for c in unmatched if _row_against(view, child_meta, row, c, parent_doctype) == []),
-					None,
+			current_list = [_row_dict(c) for c in current_rows]
+			try:
+				pairs, unpaired, left = _match_replaced_rows(
+					view, child_meta, rows, current_list, parent_doctype
 				)
-				if match is not None:
-					unmatched.remove(match)
-				else:
-					partial.append(row)
-			added = []
-			for row in partial:  # then rows that keep a current one's values but clear others
-				match, cleared = None, None
-				for candidate in unmatched:
-					cleared = _row_against(view, child_meta, row, candidate, parent_doctype)
-					if cleared is not None:
-						match = candidate
-						break
-				if match is None:
-					added.append(_row_text(view, child_meta, row, parent_doctype))
-					continue
-				unmatched.remove(match)
-				table["changed"].append(
+			except _TooManyRows:
+				# Too many rows to pair in a web request: say what is replaced, never "no change".
+				table["not_compared"] = {"before": len(current_rows), "after": len(rows)}
+			else:
+				clearing = [(i, *pairs[i]) for i in sorted(pairs) if pairs[i][1]]
+				table["counts"] = {"added": len(unpaired), "removed": len(left), "changed": len(clearing)}
+				# Only the rows shown are written out; the counts carry the rest.
+				table["changed"] = [
 					{
-						"row": _("Row {0}").format(_row_dict(match).get("idx") or "?"),
-						"fields": _cleared_columns(view, child_meta, match, cleared, parent_doctype),
+						"row": _("Row {0}").format(current_list[position].get("idx") or "?"),
+						"fields": _cleared_columns(
+							view, child_meta, current_list[position], cleared, parent_doctype
+						),
 					}
+					for _i, position, cleared in clearing[:MAX_TABLE_ROWS]
+				]
+				table["added"] = [
+					_row_text(view, child_meta, rows[i], parent_doctype) for i in unpaired[:MAX_TABLE_ROWS]
+				]
+				table["removed"] = [
+					_row_text(view, child_meta, c, parent_doctype, list_keys) for c in left[:MAX_TABLE_ROWS]
+				]
+				# FAC appends the new rows in the order given, so kept rows in another order are
+				# re-created in it: a change, though no value changes.
+				kept_order = [pairs[i][0] for i in sorted(pairs)]
+				table["reordered"] = kept_order != sorted(kept_order)
+				# The viewer's copy has no value for a column above their level, so a replace that
+				# clears one cannot be seen here: say so rather than imply it was compared.
+				table["hidden_columns"] = bool(child_meta) and any(
+					view.level_hidden(f, parent_doctype) for f in getattr(child_meta, "fields", None) or []
 				)
-			table["added"] = added
-			table["removed"] = [_row_text(view, child_meta, c, parent_doctype, list_keys) for c in unmatched]
-			# The viewer's copy has no value for a column above their level, so a replace that clears
-			# one cannot be seen here: say so rather than imply it was compared.
-			table["hidden_columns"] = bool(child_meta) and any(
-				view.level_hidden(f, parent_doctype) for f in getattr(child_meta, "fields", None) or []
-			)
+	counts = table.setdefault("counts", {})
 	for kind in ("added", "removed", "changed"):
-		if len(table[kind]) > MAX_TABLE_ROWS:
-			table["more"] += len(table[kind]) - MAX_TABLE_ROWS
-			table[kind] = table[kind][:MAX_TABLE_ROWS]
+		total = counts.setdefault(kind, len(table[kind]))
+		table[kind] = table[kind][:MAX_TABLE_ROWS]
+		table["more"] += max(total - len(table[kind]), 0)
 	return table
 
 
@@ -1209,18 +1336,33 @@ def _context(record, data):
 	return ""
 
 
+def _row_counts(table):
+	"""How many rows a table adds, removes and changes in all, not just the ones shown."""
+	counts = table.get("counts") or {}
+	return {kind: counts.get(kind, len(table[kind])) for kind in ("added", "removed", "changed")}
+
+
 def _change_phrase(fields, tables, show_values=True):
 	"""What changes on one record: "Status Working → Completed", "Status, Priority and 3 more"."""
 	changed = [f for f in fields if f["changed"]]
 	table_bits = []
 	for table in tables:
+		total = _row_counts(table)
 		counts = []
-		if table["added"]:
-			counts.append(_("{0} added").format(len(table["added"])))
-		if table["removed"]:
-			counts.append(_("{0} removed").format(len(table["removed"])))
-		if table["changed"]:
-			counts.append(_("{0} changed").format(len(table["changed"])))
+		if table.get("not_compared"):
+			counts.append(
+				_("{0} rows replaced by {1}").format(
+					table["not_compared"]["before"], table["not_compared"]["after"]
+				)
+			)
+		if total["added"]:
+			counts.append(_("{0} added").format(total["added"]))
+		if total["removed"]:
+			counts.append(_("{0} removed").format(total["removed"]))
+		if total["changed"]:
+			counts.append(_("{0} changed").format(total["changed"]))
+		if table.get("reordered"):
+			counts.append(_("rows reordered"))
 		if counts:
 			table_bits.append(_("{0} ({1})").format(table["label"], ", ".join(counts)))
 	# A change the display hides is named, never shown as "X → X".
@@ -1344,7 +1486,7 @@ def _record_line(record):
 			bits.append(f"{field['label']}: {field['after']}" + _too_long_mark(field))
 		bits.extend(_("{0} is too long").format(f["label"]) for f in record["fields"][3:] if f.get("warning"))
 		for table in record["tables"][:1]:
-			bits.append(_("{0}: {1} rows").format(table["label"], len(table["added"])))
+			bits.append(_("{0}: {1} rows").format(table["label"], _row_counts(table)["added"]))
 		return " · ".join(bits)
 	if action == "update":
 		changed = [f for f in record["fields"] if f["changed"]]
@@ -1806,9 +1948,19 @@ def _table_lines(table):
 		lines.append("  " + _("and {0} more rows").format(table["more"]))
 	if table["mode"] == "replace" and table["replaced_unknown"]:
 		lines.append("  " + _("(the rows it replaces are not shown)"))
+	if table.get("not_compared"):
+		lines.append("  " + _not_compared_line(table))
+	if table.get("reordered"):
+		lines.append("  " + _("(rows are re-created in this order)"))
 	if table.get("hidden_columns"):
 		lines.append("  " + _("(columns you cannot read are not compared)"))
 	return lines
+
+
+def _not_compared_line(table):
+	return _("({0} rows replaced by {1}; rows not compared one by one)").format(
+		table["not_compared"]["before"], table["not_compared"]["after"]
+	)
 
 
 _BOX = "border-left:3px solid {color};padding:6px 10px;margin:8px 0;background:var(--subtle-fg,transparent)"
@@ -1879,6 +2031,10 @@ def _html_table(table):
 		parts.append(f'<li class="text-muted">{esc(_("and {0} more rows").format(table["more"]))}</li>')
 	if table["mode"] == "replace" and table["replaced_unknown"]:
 		parts.append(f'<li class="text-muted">{esc(_("(the rows it replaces are not shown)"))}</li>')
+	if table.get("not_compared"):
+		parts.append(f'<li class="text-muted">{esc(_not_compared_line(table))}</li>')
+	if table.get("reordered"):
+		parts.append(f'<li class="text-muted">{esc(_("(rows are re-created in this order)"))}</li>')
 	if table.get("hidden_columns"):
 		parts.append(f'<li class="text-muted">{esc(_("(columns you cannot read are not compared)"))}</li>')
 	parts.append("</ul></div>")

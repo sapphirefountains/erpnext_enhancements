@@ -303,13 +303,15 @@ It is read-only presentation, and it is built not to leak:
   may read that record (`frappe.has_permission`), and only the fields their permlevels allow
   (`copy_with_fieldlevel_read_permissions`). A denylisted DocType never shows current values. A
   Link's title follows the same rule for the linked record, denylist included.
-- Permission is asked before existence, and a record the viewer cannot read reads exactly like
-  one that does not exist, so a card is no way to find out whether a record exists. The order is
-  the DocType's read permission, then `db.exists`, then the record's own permission, for records
-  and Link titles alike. v16.61's `has_permission` loads a name it is given, and a missing one
-  leaves a "not found" message for `_server_messages`. A child table above the viewer's level is
-  "not shown", never "empty". A replaced table never compares a column above that level, and says
-  so.
+- A record the viewer cannot read reads exactly like one that does not exist, so a card is no way
+  to find out whether a record exists. The order is the DocType's read permission, then
+  `db.exists`, then the record's own permission, for records and Link titles alike. v16.61's
+  `has_permission` loads a name it is given, and a missing one leaves a "not found" message for
+  `_server_messages`. A child table above the viewer's level is "not shown", never "empty". A
+  replaced table never compares a column above that level, and says so.
+- Pairing a replaced table's rows is indexed and capped (`MAX_ROW_COMPARE_WORK`), because the card
+  is built in a web request each time it opens and nothing caps how many rows it carries. Past the
+  cap it gives the row counts only. Kept rows in another order read "rows reordered".
 - A value the gate redacted, a Password field and a credential-like key show as "(hidden)". The
   builder reads `arguments`, the redacted copy, and never `sealed_arguments`; a test fails the
   build if the module mentions the sealed field or a way to read it.

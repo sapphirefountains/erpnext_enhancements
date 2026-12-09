@@ -114,20 +114,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       changing". Found by the re-review. A row now matches a current one only when every column
       matches. A left-out column still matches if `fetch_from` fills it again, or if it already
       holds the default the save fills in. That default comes from Frappe 16.61's
-      `Document._set_defaults`, which reads `create_new.get_static_default_value`: a plain
-      default, or a Select's first option. Otherwise the row is listed as changed, with each
-      cleared column shown before → "(cleared)". The new value reads "(its default)" when it
-      depends on who confirms: a Link's default, or a `__user`, `Today` or `:` default. Columns
-      above the viewer's level are never compared or shown. Such a table says "(columns you
-      cannot read are not compared)".
+      `Document._set_defaults`, through `create_new.get_static_default_value`: a plain default,
+      or a Select's first option. Otherwise the row is listed as changed, and each cleared column
+      is shown as its old value → "(cleared)". The new value reads "(its default)" when it
+      depends on who confirms. That covers a Link to anything but User, which
+      `get_user_default_value` can fill from the confirming user's defaults or a default User
+      Permission. It also covers a `__user`, `Today`, `now` or `:` default. Columns above the
+      viewer's level are never compared or shown, and such a table says "(columns you cannot
+      read are not compared)". A `fetch_from` column is refilled from its source record at the
+      save. If that record changed since, the column's new value is not shown.
+    - Rows kept in another order are a change. FAC appends the new rows in the order given, so
+      the table says "(rows are re-created in this order)" and the headline "rows reordered".
+      Found by the third review.
+    - Pairing replaced rows no longer slows the card down as the table grows. It used to compare
+      every new row with every current row, column by column, in the web request that builds
+      the card. On a test stub, 600 rows of 28 columns took 10 seconds. Current rows are now
+      indexed by the values of the columns a new row gives, so pairing needs one lookup per row.
+      The work is also capped (`MAX_ROW_COMPARE_WORK`), because nothing caps how many rows a
+      card carries. Past the cap the card says "600 rows replaced by 600; rows not compared one
+      by one". On the same stub, 600 distinct rows now pair in 0.05 s, and any table stops at
+      the cap in about 0.12 s. The headline also counts every row: it used to count only the 20
+      it shows.
 
     From the same review:
-    - Permission is asked before existence, and "cannot read" and "not found" read the same. The
-      order is the DocType's read permission, then `db.exists`, then the record's own
-      permission. That order also holds for Link titles. Frappe 16.61's `has_permission` loads a
-      record name it is given, and for a missing one its `frappe.throw` leaves a "not found"
-      message. That message would reach the viewer through `_server_messages`, so it worked as
-      an existence check. Found by the re-review.
+    - "Cannot read" and "not found" read the same. Before anything checks whether a record
+      exists, the card asks for read permission on its DocType. It asks about the record itself
+      only after `db.exists` finds it. That order also holds for Link titles. Frappe 16.61's
+      `has_permission` loads a record name it is given, and for a missing one its `frappe.throw`
+      leaves a "not found" message. That message would reach the viewer through
+      `_server_messages`, so it worked as an existence check. Found by the re-review.
     - A Link title from a denylisted DocType is never shown.
     - A child table above the viewer's level reads "the rows it replaces are not shown", where it
       read as empty.

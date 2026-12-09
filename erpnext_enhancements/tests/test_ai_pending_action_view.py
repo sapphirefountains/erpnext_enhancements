@@ -27,6 +27,7 @@ import ast
 import io
 import json
 import sys
+import time
 import tokenize
 import types
 import unittest
@@ -239,7 +240,21 @@ def install_stub():
 	def format_datetime(value):
 		return get_datetime(value).strftime("%m-%d-%Y %H:%M")
 
+	def getdate(value):
+		if isinstance(value, datetime):
+			return value.date()
+		if isinstance(value, date):
+			return value
+		return date.fromisoformat(str(value)[:10])
+
+	def get_time(value):
+		if hasattr(value, "hour") and not isinstance(value, datetime):
+			return value
+		return datetime.fromisoformat("2000-01-01T" + str(value)).time()
+
 	utils.cint = cint
+	utils.getdate = getdate
+	utils.get_time = get_time
 	utils.get_datetime = get_datetime
 	utils.formatdate = formatdate
 	utils.format_datetime = format_datetime
@@ -875,6 +890,151 @@ class TestUpdate(unittest.TestCase):
 		self.assertEqual(len(table["added"]), 1)
 		self.assertNotIn("98765", everything(described))
 		self.assertNotIn("98,765", everything(described))
+
+	def test_a_left_out_link_reads_its_default_and_a_user_link_reads_cleared(self):
+		# v16.61 get_user_default_value fills a Link to anything but User from the confirming user's
+		# defaults or a default User Permission, whatever the field's own default.
+		child = STATE.metas["Task Depends On"]
+		for extra in (
+			df("project", "Link", label="Project", options="Project"),
+			df("owner_user", "Link", label="Owner User", options="User"),
+		):
+			child.fields.append(extra)
+			child._fields[extra.fieldname] = extra
+		row = STATE.docs[("Task", "TASK-1")].values["depends_on"][0]
+		row.update({"project": "PRJ-00580", "owner_user": "tech@x"})
+		described = self.update(
+			{
+				"depends_on": [
+					{"task": "TASK-7", "subject": "Order parts"},
+					{"task": "TASK-8", "subject": "Book crew"},
+				]
+			}
+		)
+		table = described["records"][0]["tables"][0]
+		self.assertEqual(len(table["changed"]), 1)
+		after = {f["label"]: f["after"] for f in table["changed"][0]["fields"]}
+		self.assertEqual(after, {"Project": "(its default)", "Owner User": "(cleared)"})
+		self.assertNotIn("no field changing", described["headline"])
+
+	def test_rows_kept_in_another_order_are_a_change(self):
+		described = self.update(
+			{
+				"depends_on": [
+					{"task": "TASK-8", "subject": "Book crew"},
+					{"task": "TASK-7", "subject": "Order parts"},
+				]
+			}
+		)
+		table = described["records"][0]["tables"][0]
+		self.assertEqual((table["added"], table["removed"], table["changed"]), ([], [], []))
+		self.assertTrue(table["reordered"])
+		self.assertEqual(
+			described["headline"], "Change Task TASK-1 “Fix pump”: Dependencies (rows reordered)"
+		)
+		self.assertIn("(rows are re-created in this order)", described["text"])
+		self.assertIn("(rows are re-created in this order)", described["html"])
+		# The same rows in the same order are still no change.
+		described = self.update(
+			{
+				"depends_on": [
+					{"task": "TASK-7", "subject": "Order parts"},
+					{"task": "TASK-8", "subject": "Book crew"},
+				]
+			}
+		)
+		self.assertFalse(described["records"][0]["tables"][0]["reordered"])
+		self.assertEqual(described["headline"], "Change Task TASK-1 “Fix pump”")
+		self.assertNotIn("re-created", described["text"])
+
+	def seed_big_request(self, rows, same_item=False):
+		"""MR-1 with ``rows`` current rows of 28 columns; the update gives only each row's item."""
+		columns = [
+			df("item_code", "Data", label="Item"),
+			df("qty", "Float", label="Qty"),
+			df("rate", "Currency", label="Rate"),
+		] + [df(f"col_{n}", label=f"Col {n}") for n in range(4, 29)]
+		STATE.metas["Material Request Item"] = FakeMeta("Material Request Item", columns)
+		STATE.metas["Material Request"] = FakeMeta(
+			"Material Request", [df("items", "Table", label="Items", options="Material Request Item")]
+		)
+		current = []
+		for n in range(rows):
+			row = {"name": f"mri-{n}", "idx": n + 1, "item_code": "PUMP-1" if same_item else f"ITEM-{n}"}
+			row.update({"qty": 2, "rate": 10.5})
+			row.update({f"col_{c}": f"value {c}" for c in range(4, 29)})
+			current.append(row)
+		STATE.docs[("Material Request", "MR-1")] = FakeDoc(
+			"Material Request", {"name": "MR-1", "modified": CARD_CREATED.replace(hour=9), "items": current}
+		)
+		STATE.readable.add(("Material Request", "MR-1"))
+		new_rows = [{"item_code": row["item_code"]} for row in current]
+		started = time.perf_counter()
+		described = view.describe_pending_action(
+			card(
+				"update_document",
+				{"doctype": "Material Request", "name": "MR-1", "data": {"items": new_rows}},
+			)
+		)
+		return described, time.perf_counter() - started
+
+	def test_six_hundred_replaced_rows_are_paired_quickly_and_counted_in_full(self):
+		# Current rows are indexed by the columns a new row gives: one lookup per row, not a walk.
+		described, seconds = self.seed_big_request(600)
+		self.assertLess(seconds, 0.5)
+		table = described["records"][0]["tables"][0]
+		self.assertIsNone(table["not_compared"])
+		self.assertEqual(table["counts"], {"added": 0, "removed": 0, "changed": 600})
+		self.assertEqual(len(table["changed"]), view.MAX_TABLE_ROWS)
+		self.assertEqual(table["more"], 600 - view.MAX_TABLE_ROWS)
+		# The headline counts every row, not only the ones shown.
+		self.assertEqual(described["headline"], "Change Material Request MR-1: Items (600 changed)")
+
+	def test_rows_too_alike_to_pair_cheaply_hit_the_cap(self):
+		# 600 rows of one item: every new row matches every current one on what it gives.
+		described, seconds = self.seed_big_request(600, same_item=True)
+		self.assertLess(seconds, 0.5)
+		table = described["records"][0]["tables"][0]
+		self.assertEqual(table["not_compared"], {"before": 600, "after": 600})
+		self.assertEqual(
+			described["headline"], "Change Material Request MR-1: Items (600 rows replaced by 600)"
+		)
+		self.assertIn("(600 rows replaced by 600; rows not compared one by one)", described["text"])
+		self.assertIn("rows not compared one by one", described["html"])
+		self.assertNotIn("no field changing", described["headline"])
+
+	def test_equal_values_of_another_type_pair_through_the_index(self):
+		STATE.metas["Material Request Item"] = FakeMeta(
+			"Material Request Item",
+			[df("item_code", label="Item"), df("qty", "Float", label="Qty"), df("due", "Date", label="Due")],
+		)
+		STATE.metas["Material Request"] = FakeMeta(
+			"Material Request", [df("items", "Table", label="Items", options="Material Request Item")]
+		)
+		STATE.docs[("Material Request", "MR-2")] = FakeDoc(
+			"Material Request",
+			{
+				"name": "MR-2",
+				"modified": CARD_CREATED.replace(hour=9),
+				"items": [
+					{"name": "a", "idx": 1, "item_code": "PUMP-1 ", "qty": 2, "due": date(2026, 12, 1)}
+				],
+			},
+		)
+		STATE.readable.add(("Material Request", "MR-2"))
+		described = view.describe_pending_action(
+			card(
+				"update_document",
+				{
+					"doctype": "Material Request",
+					"name": "MR-2",
+					"data": {"items": [{"item_code": "PUMP-1", "qty": "2.0", "due": "2026-12-01"}]},
+				},
+			)
+		)
+		table = described["records"][0]["tables"][0]
+		self.assertEqual((table["added"], table["removed"], table["changed"]), ([], [], []))
+		self.assertEqual(described["headline"], "Change Material Request MR-2")
 
 	def test_text_edits_are_shown_as_replacements(self):
 		described = view.describe_pending_action(
