@@ -13,9 +13,11 @@ action sets ``doc.flags.kb_publish`` before it calls ``submit()``; any other sub
 Nobody holds the ``submit`` right either, so the refusal is reached only by server code running
 with ``ignore_permissions``. **The same two hooks then apply the approval rules**
 (``knowledge_base/workflow.py``, ``approval_problems``, PR 2): the approver holds KB Approver, is
-a named person with a System User login (never Administrator or Guest), is not the owner, the
-submitter, a contributor or the AI requester, is signed in from a browser and not an AI gate
-action, and the version is In Review and still exactly the copy they opened. The rules read the
+a named person with a System User login (never Administrator or Guest), is signed in from a
+browser and not an AI gate action, and the version is In Review and still exactly the copy they
+opened. Since 2026-12-09 the approver may be its owner, submitter, a contributor or its AI
+requester: a KB Approver may publish their own draft (ADR 0017, the 2026-12-09 amendment). The
+rules read the
 version **as stored** (``get_doc_before_save()``, loaded ``FOR UPDATE`` by ``check_if_latest``,
 ``model/document.py:588`` -> ``:1097`` -> ``:1432``), never the copy in memory, which the code
 calling ``submit()`` could have edited; and the copy being submitted must match it
@@ -24,6 +26,8 @@ calling ``submit()`` could have edited; and the copy being submitted must match 
 
 **The flag PR 3 sets.** ``approve_and_publish`` (through ``knowledge_base/publish.transition``)
 sets ``doc.flags.kb_opened_modified`` to the ``modified`` value the approver's page had open.
+``publish_draft`` (2026-12-09) saves the draft into In Review first and then passes the
+``modified`` that save wrote, so the approval is judged against the row it has just stored.
 Without it every approval is refused as "changed after you opened it". It cannot be taken from the
 document itself: by ``before_submit`` the save has already moved ``modified`` on
 (``set_user_and_timestamp``, ``:586``).
@@ -178,8 +182,8 @@ class KnowledgeArticleVersion(Document):
 			return
 		frappe.throw(
 			_(
-				"A version is published only by Approve and Publish, by a KB Approver who did not "
-				"write it. It cannot be submitted directly."
+				"A version is published only by a KB Approver's Approve and Publish, or their Publish "
+				"on their own draft. It cannot be submitted directly."
 			),
 			title=_("Publish through review"),
 		)

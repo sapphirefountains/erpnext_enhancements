@@ -488,6 +488,89 @@ def version(data, name):
 	return next(v for v in data["versions"] if v["name"] == name)
 
 
+def notes_of(data):
+	"""``self_approved_notes`` fed the way the report feeds it: article rows and version metadata."""
+	versions = [{f: v.get(f) for f in R.INTEGRITY_VERSION_FIELDS} for v in data["versions"]]
+	return R.self_approved_notes(data["articles"], versions)
+
+
+class TestSelfApprovedNotes(unittest.TestCase):
+	"""2026-12-09: the Integrity report lists self-approved articles for information, never as a
+	problem, and only when its filter asks for them."""
+
+	def _self_approved(self, approver=PIPER, **live):
+		data = corpus()
+		data["articles"][0]["approved_by"] = approver
+		version(data, "KBV-00003").update(approved_by=approver, **live)
+		return data
+
+	def test_a_healthy_corpus_has_none(self):
+		self.assertEqual(notes_of(corpus()), [])
+
+	def test_each_hand_is_named(self):
+		for approver, live, did in (
+			(PIPER, {}, "created it, submitted it for review and changed its content"),
+			(LENA, {}, "changed its content"),
+			(PIPER.upper(), {"submitted_by": JARED, "contributors": JARED}, "created it"),
+			(JARED, {"ai_requested_by": JARED}, "asked an AI to draft it"),
+		):
+			with self.subTest(approver=approver, live=live):
+				(note,) = notes_of(self._self_approved(approver, **live))
+				self.assertEqual(
+					(note["check"], note["article"], note["version"]),
+					(R.NOTE_SELF_APPROVED, "SOP-06-9012", "KBV-00003"),
+				)
+				self.assertIn(did, note["detail"])
+				self.assertTrue(note["detail"].startswith("For information, not a problem: SOP-06-9012"))
+
+	def test_a_note_is_never_a_check(self):
+		"""The README's Check table is the problem contract; a note is not in it."""
+		self.assertNotIn(R.NOTE_SELF_APPROVED, R.CHECKS)
+		self.assertEqual(problems_of(self._self_approved()), [])
+
+	def test_what_integrity_problems_reports_is_left_to_it(self):
+		for approver in (None, "", *K.NEVER_APPROVERS):
+			with self.subTest(approver=approver):
+				self.assertEqual(notes_of(self._self_approved(approver, owner=approver or PIPER)), [])
+		data = self._self_approved()
+		data["articles"][0]["live_version"] = None
+		self.assertEqual(notes_of(data), [])
+		data = self._self_approved()
+		data["articles"][0]["live_version"] = "KBV-09999"
+		self.assertEqual(notes_of(data), [])
+
+	def test_no_note_carries_text(self):
+		dumped = json.dumps(notes_of(self._self_approved()), default=str)
+		for sentinel in (*SENTINELS, LIVE_TEXT["title"]):
+			self.assertNotIn(sentinel, dumped)
+
+	def test_the_filter(self):
+		for value, wanted in (
+			(1, True),
+			("1", True),
+			(True, True),
+			(" Yes ", True),
+			(0, False),
+			("0", False),
+			(None, False),
+			("", False),
+		):
+			with self.subTest(value=value):
+				self.assertIs(R.wants_notes({R.NOTES_FILTER: value}), wanted)
+		self.assertFalse(R.wants_notes(None))
+		self.assertFalse(R.wants_notes({}))
+
+	def test_the_desk_form_ticks_the_filter(self):
+		"""Ticked in the Desk, so a KB Approver opening the report sees them; missing (an emailed or
+		AI-run report) means none, so a healthy site still returns zero rows there."""
+		script = (
+			APP / "knowledge_base" / "report" / "knowledge_base_integrity" / "knowledge_base_integrity.js"
+		).read_text(encoding="utf-8")
+		self.assertIn(f'fieldname: "{R.NOTES_FILTER}"', script)
+		self.assertIn('fieldtype: "Check"', script)
+		self.assertIn("default: 1", script)
+
+
 # ------------------------------------------------------------------ the workspace
 
 
@@ -1480,6 +1563,29 @@ class TestIntegrityReportRuns(_ReportRun):
 		integrity_report.execute()
 		self.assertEqual([q for q, _v in SQL_CALLS if "docstatus = 1" in q], [])
 
+	def test_self_approved_articles_are_listed_only_when_asked(self):
+		"""2026-12-09: listed after any problems, for information, with the filter ticked; with it
+		missing (an emailed or AI-run report) a healthy site still returns no rows."""
+		DB[ARTICLE][0]["approved_by"] = PIPER
+		db_version("KBV-00003")["approved_by"] = PIPER
+		_columns, rows, message = integrity_report.execute({})
+		self.assertEqual(rows, [])
+		self.assertNotIn("for information", message)
+		for ticked in (1, "1", True):
+			with self.subTest(ticked=ticked):
+				_columns, rows, message = integrity_report.execute({R.NOTES_FILTER: ticked})
+				self.assertEqual(
+					[(r["check"], r["article"]) for r in rows], [(R.NOTE_SELF_APPROVED, "SOP-06-9012")]
+				)
+				self.assertIn("No problems found", message)
+				self.assertIn(
+					"1 article(s) were approved by a KB Approver who wrote or changed them", message
+				)
+		db_version("KBV-00004")["docstatus"] = 2
+		_columns, rows, _message = integrity_report.execute({R.NOTES_FILTER: 1})
+		self.assertEqual(rows[-1]["check"], R.NOTE_SELF_APPROVED)
+		self.assertTrue(all(r["check"] in R.CHECKS for r in rows[:-1]) and len(rows) > 1)
+
 	def test_no_row_or_message_carries_text(self):
 		db_version("KBV-00003")["docstatus"] = 0  # the live version is now a draft...
 		db_version("KBV-00004")["docstatus"] = 2
@@ -1676,24 +1782,20 @@ class TestIntegrity(unittest.TestCase):
 
 	# --- the approver
 
-	def test_an_approver_with_a_hand_in_it(self):
-		for approver, did in (
-			(PIPER, "created it, submitted it for review and changed its content"),
-			(LENA, "changed its content"),
-			(PIPER.upper(), "created it"),
-		):
+	def test_an_approver_with_a_hand_in_it_is_not_a_problem(self):
+		"""2026-12-09: a KB Approver may publish their own draft, so an approver who created, submitted
+		or changed the live version is no longer a problem row. :func:`R.self_approved_notes` lists them
+		for information instead (``TestSelfApprovedNotes``)."""
+		for approver in (PIPER, LENA, PIPER.upper()):
 			with self.subTest(approver=approver):
 				data = corpus()
 				data["articles"][0]["approved_by"] = approver
 				version(data, "KBV-00003")["approved_by"] = approver
-				problems = problems_of(data)
-				self.assertEqual(checks(problems), {R.CHECK_APPROVER})
-				self.assertIn(did, problems[0]["detail"])
+				self.assertEqual(problems_of(data), [])
 
-	def test_the_ai_requester_may_not_approve(self):
+	def test_the_ai_requester_approving_is_not_a_problem(self):
 		self.live["ai_requested_by"] = JARED
-		(problem,) = self.assertOnly(R.CHECK_APPROVER)
-		self.assertIn("asked an AI to draft it", problem["detail"])
+		self.assertEqual(problems_of(self.data), [])
 
 	def test_administrator_and_guest_never_approve(self):
 		for account in K.NEVER_APPROVERS:

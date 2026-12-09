@@ -7,9 +7,11 @@
 makes (``publish.transition``) calls :func:`after_transition`, which closes every open ToDo on it
 and then raises the ones the new state needs:
 
-* **In Review**: one ToDo per KB Approver who may approve it (``workflow.reviewers_for``: enabled
+* **In Review**: one ToDo per KB Approver asked to review it (``workflow.reviewers_for``: enabled
   System Users holding KB Approver, less Administrator, Guest, the owner, the submitter, the
-  contributors and the AI requester, whom ``approval_problems`` would refuse anyway);
+  contributors and the AI requester, who are on the author's side). Not when a KB Approver
+  publishes their own draft in one step (``publish_draft``, 2026-12-09): it passes through In Review
+  inside one request, so nobody is asked (``ask_reviewers=False``);
 * **Draft, after Request Changes**: one ToDo for its author (the submitter, or its creator), so the
   person who has to act hears about it;
 * anything else (Draft after a withdrawal, Published, Superseded, Discarded): none.
@@ -64,13 +66,17 @@ REVIEW_LEAD = "Review knowledge base draft"
 CHANGES_LEAD = "Changes requested on knowledge base draft"
 
 
-def after_transition(doc, action):
+def after_transition(doc, action, *, ask_reviewers=True):
 	"""Close every open ToDo on the version, then raise the ones its new state needs. Returns the
-	users a ToDo was raised for."""
+	users a ToDo was raised for.
+
+	``ask_reviewers=False`` raises no review ToDos on a move into In Review: ``publish_draft``
+	approves the version in the same request, and a ToDo raised there would only be closed again
+	before anyone could see it, but its email would still be queued."""
 	close_open_todos(doc.name)
 	state = workflow.state_of(doc)
 	if state == workflow.IN_REVIEW:
-		return raise_review_todos(doc)
+		return raise_review_todos(doc) if ask_reviewers else []
 	if action == workflow.REQUEST_CHANGES:
 		return raise_author_todo(doc)
 	return []

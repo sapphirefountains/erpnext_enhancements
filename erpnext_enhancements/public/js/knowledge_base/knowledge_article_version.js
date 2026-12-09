@@ -10,8 +10,16 @@
 // allow this person now, so a button is never offered for a move the server would refuse, and no
 // rule is written twice.
 //
-// Approve sends frm.doc.modified, the version as this page loaded it. If anyone changed it since,
-// the server refuses ("it changed after you opened it") and the approver reloads and reads again.
+// Approve and Publish send frm.doc.modified, the version as this page loaded it. If anyone changed it
+// since, the server refuses ("it changed after you opened it") and the approver reloads and reads
+// again.
+//
+// 2026-12-09, the operations manager's decisions: a KB Approver may publish their own draft. For a
+// draft they may publish (publish_draft in the actions), Publish is the primary button: one click
+// and one confirmation, which says the draft becomes company guidance, that they are approving their
+// own draft and are recorded as its approver, and to read the Preview first. Submit for Review stays
+// beside it, for a draft they want a second KB Approver to read. A KB Author's draft is unchanged:
+// Submit for Review, then a KB Approver approves it.
 //
 // The comment box is hidden: a Comment on a draft is refused (knowledge_base/references.py),
 // because every System Manager, and every AI tool acting for one, can read Comments. Request
@@ -29,17 +37,25 @@
 //
 // 2026-09-30, the company register's templates (POL-0002 Policy, POL-0003 Process, POL-0004 SOP):
 //
-// * Preview opens the print view (frm.print_doc, a route), whose default format for this doctype
-//   is "Article Version Preview": the draft laid out as its kind's template, marked as not approved,
-//   with the PDF button there. Unsaved edits are saved first, the same way Submit for Review does,
-//   because the preview draws the version as stored (knowledge_base/printing.kb_document loads it
-//   again by name).
+// * Preview (2026-12-09) opens a panel over the form, a frappe.ui.Dialog, never a route: Back and
+//   Forward are untouched, and the draft is still there when it closes. It shows the draft laid out
+//   as its kind's template, marked as not approved (api preview_version, the same checks as View
+//   Changes, so it is offered wherever View Changes is), in an <iframe sandbox="allow-same-origin">:
+//   no script in it runs, and its HTML is set as the frame's srcdoc property, never written into the
+//   Desk's own page. Its buttons: Publish, when the draft is one this person may publish; Download
+//   PDF and Print, when v16 lets them print it (can_print_doc), each in a new tab, through the
+//   "Article Version Preview" print format. Unsaved edits are saved first, the same way Submit for
+//   Review does, because the preview draws the version as stored. Until then Preview opened the
+//   print view itself (frm.print_doc, a route away from the draft).
 // * Choosing a kind on a draft whose body is empty fills the body with that kind's sections and the
 //   template's guidance under each (api document_template). Choosing another kind before anything
 //   was typed swaps them; once the author has written anything, the body is never touched. Guidance
 //   left in the body stops the draft being submitted (workflow.submit_problems says where).
 
 const KB_METHOD = "erpnext_enhancements.api.knowledge_base.";
+// The draft's print format (knowledge_base/setup_print_formats.py), for the Preview panel's Download
+// PDF and Print.
+const KB_PREVIEW_FORMAT = "Article Version Preview";
 
 frappe.ui.form.on("Knowledge Article Version", {
 	refresh(frm) {
@@ -60,8 +76,13 @@ frappe.ui.form.on("Knowledge Article Version", {
 		}
 		kb_version_intro(frm, kb, state);
 
+		if (can.has("publish_draft")) {
+			frm.add_custom_button(__("Publish"), () => kb_publish(frm)).addClass("btn-primary");
+		}
 		if (can.has("submit_for_review")) {
-			frm.add_custom_button(__("Submit for Review"), () => kb_submit(frm)).addClass("btn-primary");
+			// One primary button: beside Publish, Submit for Review is the second choice.
+			const submit = frm.add_custom_button(__("Submit for Review"), () => kb_submit(frm));
+			if (!can.has("publish_draft")) submit.addClass("btn-primary");
 		}
 		if (can.has("approve_and_publish")) {
 			frm.add_custom_button(__("Approve and Publish"), () => kb_approve(frm)).addClass("btn-primary");
@@ -85,9 +106,11 @@ frappe.ui.form.on("Knowledge Article Version", {
 				__("View")
 			);
 		}
-		// can_print_doc, not can_print: a version is submittable, and v16 refuses to print a draft
-		// when Print Settings says so (model.js can_print_doc), which would open an error page.
-		if (frappe.model.can_print_doc(frm)) {
+		// The panel's own rule is View Changes' (workflow.review_diff_problems: a KB role in a browser).
+		// Its Download PDF and Print ask can_print_doc, not can_print: a version is submittable, and v16
+		// refuses to print a draft when Print Settings says so (model.js can_print_doc), which would
+		// open an error page.
+		if (can.has("review_diff")) {
 			frm.add_custom_button(__("Preview"), () => kb_preview(frm), __("View"));
 		}
 	},
@@ -130,7 +153,7 @@ function kb_submit(frm) {
 					title: __("Sent for review"),
 					indicator: "orange",
 					message: __(
-						"It is in review, but no KB Approver is free to approve it: every one of them created, submitted or changed it. Ask the operations manager to grant KB Approver to someone who has not worked on it."
+						"It is in review, but no KB Approver was asked to review it: every one of them created, submitted or changed it. A KB Approver who worked on it may still approve it. To have someone else read it first, ask the operations manager to grant KB Approver to someone who has not worked on it."
 					),
 				});
 			}
@@ -178,6 +201,47 @@ function kb_approve(frm) {
 				frappe.set_route("Form", "Knowledge Article", out.article);
 			})
 	);
+}
+
+// 2026-12-09: a KB Approver publishes their own draft in one step (api publish_draft: Submit for
+// Review and Approve and Publish in one request, with no review to-dos). Unsaved edits are saved
+// first, as kb_submit does, so what is published is what is on screen; the confirmation then names
+// the copy the save stored.
+function kb_publish(frm) {
+	const ask = () =>
+		frappe.confirm(
+			__(
+				"{0} It becomes company guidance for everyone who can read the knowledge base, and every AI tool Sapphire uses. You are approving your own draft, and your name is recorded as its approver. If you have not read the Preview, press No and open View > Preview first.",
+				[kb_publish_question(frm)]
+			),
+			() =>
+				kb_call(
+					"publish_draft",
+					// The draft as this page has it: a copy that changed since is refused.
+					{ version: frm.doc.name, modified: frm.doc.modified },
+					__("Publishing...")
+				).then((r) => {
+					const out = r.message || {};
+					frappe.show_alert(
+						{
+							message: __("Published {0}, version {1}.", [
+								kb_escape(out.article),
+								kb_escape(String(out.version_number)),
+							]),
+							indicator: "green",
+						},
+						7
+					);
+					frappe.set_route("Form", "Knowledge Article", out.article);
+				})
+		);
+	if (frm.is_dirty()) {
+		frm.save().then(() => {
+			if (!frm.is_dirty()) ask();
+		});
+	} else {
+		ask();
+	}
 }
 
 function kb_request_changes(frm) {
@@ -257,13 +321,70 @@ function kb_show_diff(frm) {
 function kb_preview(frm) {
 	// As kb_submit: v16's frm.save() resolves even when the server refuses, and only an accepted
 	// save clears the dirty flag, so a form still dirty afterwards was refused and stays as it is.
-	if (frm.is_dirty()) {
+	if (frm.is_new() || frm.is_dirty()) {
 		frm.save().then(() => {
-			if (!frm.is_dirty()) frm.print_doc();
+			if (!frm.is_new() && !frm.is_dirty()) kb_open_preview(frm);
 		});
 	} else {
-		frm.print_doc();
+		kb_open_preview(frm);
 	}
+}
+
+// The panel. The page comes back whole from the server (printing.version_html) and goes into the
+// frame's srcdoc property: never concatenated into the Desk's markup, and never run, because the
+// sandbox allows same-origin (for the pictures) and nothing else.
+function kb_open_preview(frm) {
+	kb_call("preview_version", { version: frm.doc.name }, __("Drawing the preview..."), "GET").then((r) => {
+		const out = r.message || {};
+		const kb = (frm.doc.__onload && frm.doc.__onload.kb) || {};
+		const can_publish = (kb.actions || []).includes("publish_draft");
+		const dialog = new frappe.ui.Dialog({
+			title: __("Preview of {0}", [kb_escape(frm.doc.title || frm.doc.name)]),
+			size: "extra-large",
+			fields: [{ fieldtype: "HTML", fieldname: "sheet" }],
+		});
+		const frame = document.createElement("iframe");
+		frame.setAttribute("sandbox", "allow-same-origin");
+		frame.setAttribute("title", __("Preview"));
+		frame.style.width = "100%";
+		frame.style.height = "75vh";
+		frame.style.border = "0";
+		frame.style.background = "#fff";
+		frame.srcdoc = out.html || "";
+		dialog.fields_dict.sheet.$wrapper.empty().append(frame);
+		if (can_publish) {
+			dialog.set_primary_action(__("Publish"), () => {
+				dialog.hide();
+				kb_publish(frm);
+			});
+		}
+		if (frappe.model.can_print_doc(frm)) {
+			dialog.add_custom_action(__("Download PDF"), () => kb_open_tab(kb_print_url(frm, "pdf")));
+			dialog.add_custom_action(__("Print"), () => kb_open_tab(kb_print_url(frm, "print")));
+		}
+		dialog.show();
+	});
+}
+
+// v16's own addresses (printing/page/print/print.js, get_page_url): download_pdf for the PDF, and the
+// print view with trigger_print for the browser's print. Every value goes through encodeURIComponent.
+function kb_print_url(frm, what) {
+	const query = {
+		doctype: frm.doc.doctype,
+		name: frm.doc.name,
+		format: KB_PREVIEW_FORMAT,
+		no_letterhead: 1,
+	};
+	if (what === "print") query.trigger_print = 1;
+	const pairs = Object.keys(query).map(
+		(key) => encodeURIComponent(key) + "=" + encodeURIComponent(String(query[key]))
+	);
+	const path = what === "pdf" ? "/api/method/frappe.utils.print_format.download_pdf" : "/printview";
+	return path + "?" + pairs.join("&");
+}
+
+function kb_open_tab(url) {
+	if (!window.open(url, "_blank")) frappe.msgprint(__("Please enable pop-ups"));
 }
 
 function kb_fill_template(frm) {
@@ -349,12 +470,14 @@ function kb_version_intro(frm, kb, state) {
 				)
 			);
 		}
+		let act = false;
 		if (frm.doc.review_note) {
 			// The latest note stays on the version (it is kept, not cleared), so it is labelled as
 			// the last one rather than as a request still open.
 			lines.push(
 				__("Last review note, from {0}: {1}", [who(frm.doc.reviewer), kb_escape(frm.doc.review_note)])
 			);
+			act = true;
 		}
 		// WI-080 PR 5: why Submit for Review is not offered (publish.version_onload sends the same
 		// workflow.submit_problems the button is judged by). Every draft open when the article kind
@@ -364,17 +487,25 @@ function kb_version_intro(frm, kb, state) {
 			lines.push(
 				__("Before it can be submitted for review: {0}.", [submit_blockers.map(kb_escape).join("; ")])
 			);
+			act = true;
+		}
+		// 2026-12-09: the rule the Publish button follows, said where the button is.
+		if ((kb.actions || []).includes("publish_draft")) {
+			lines.push(
+				__(
+					"You are a KB Approver and this is your own draft, so you can publish it yourself with Publish; you are recorded as its approver. Submit for Review asks another KB Approver to read it first."
+				)
+			);
 		}
 		if (lines.length) {
-			// Orange when there is something to act on (a note, a blocker); the revision line alone
-			// is information, and blue.
-			const only_revision = frm.doc.article && lines.length === 1;
-			frm.set_intro(lines.join("<br>"), only_revision ? "blue" : "orange");
+			// Orange when there is something to act on (a note, a blocker); the revision and Publish
+			// lines are information, and blue.
+			frm.set_intro(lines.join("<br>"), act ? "orange" : "blue");
 		} else {
 			frm.set_intro();
 		}
 	} else if (state === "In Review") {
-		let text = __("In review, submitted by {0}. A KB Approver who did not write it approves it.", [
+		let text = __("In review, submitted by {0}. A KB Approver approves it and is recorded as its approver.", [
 			who(frm.doc.submitted_by),
 		]);
 		if (blockers.length) {

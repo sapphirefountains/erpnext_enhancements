@@ -73,11 +73,42 @@
 > - **It replaces WI-080 PR 4a**, the Markdown import: a Google Doc is saved by its link or uploaded, and
 >   an article is drafted from its text.
 
+> **Amendment (2026-12-09, KB Approvers may publish their own drafts).** Reading a draft meant a
+> print preview that took the page over, and publishing one needed a second KB Approver who had not
+> touched it. The operations manager asked for reviewing and publishing on the draft form to be quick,
+> and chose:
+> - **A KB Approver may publish their own draft.** §2's rule that the approver is not the owner,
+>   submitter, a contributor or the person who asked an AI to draft it is **dropped for KB Approvers**
+>   (`workflow.approval_problems`). Every other rule of §2 stays.
+> - **One Publish button.** For a draft its KB Approver may publish, Submit for Review and Approve and
+>   Publish become one click and one confirmation (`publish_draft`, which makes both moves in one
+>   transaction and raises no review to-do). Submit for Review stays beside it, for an approver who
+>   wants another to read the draft first.
+> - **The Preview opens in a panel on the draft form** (`preview_version`), with Publish, Download PDF
+>   and Print, so the page and its address never change.
+> - **The browser's Print gets the PDF's one-inch margins** (an `@page` rule in the print formats' CSS).
+>
+> What did not change:
+> - **A KB Author** who is not a KB Approver still needs a KB Approver to approve their draft.
+> - Approving and publishing are still **a named person's act in a browser**: no token, job or console,
+>   **no AI card ever approves or publishes**, whoever confirms it, and **never Administrator or Guest**.
+> - **Review to-dos and Request Changes are unchanged:** a KB Approver who had a hand in a version is
+>   not asked to review it and cannot send it back to themselves.
+> - **The approver is recorded** on the version, the article and its Revision History row, as before.
+>   The Integrity report lists self-approved articles for information instead of flagging them.
+>
+> **This supersedes one sentence of the 2026-09-28 amendment:** "The requester is recorded as its
+> submitter, so `approval_problems` refuses them as its approver". It no longer holds for a requester
+> who is a KB Approver approving in their own browser; it still holds for every approval made under a
+> gate card. §2's heading ("by someone else"), its "Where the checks run" Integrity bullet and the
+> Consequences' "A self-approval is refused" and "approver ≠ author" lines are kept as written and read
+> with this amendment.
+
 ## Context
 
 **The goal is continuity.** The operations manager holds most of how Sapphire runs in his head, and he is the only engineer. The purchasing agent, who is also the inventory clerk, is to become his backup. The purchasing agent is not an engineer, and the CEO approves. The knowledge base therefore has to be something:
 - a non-engineer can write;
-- a second person approves;
+- a second person approves (since 2026-12-09, a KB Approver; their own draft included);
 - every staff member can read on a phone;
 - every AI tool Sapphire uses reads from the same place, so that an answer from Claude and an answer from Triton cite the same approved text.
 
@@ -144,7 +175,7 @@ Nothing is ever deleted.
 
 A version is published only by `approve_and_publish`. The server refuses unless all of the following hold:
 - the approver holds KB Approver;
-- the approver is **not** the owner, submitter, a contributor (anyone who changed content) or the person who asked an AI to draft it;
+- the approver is **not** the owner, submitter, a contributor (anyone who changed content) or the person who asked an AI to draft it *(dropped for KB Approvers on 2026-12-09: see the amendment above)*;
 - the request comes from a signed-in browser session, not a token and not the AI gate;
 - the version is In Review, and unchanged since the approver opened it.
 

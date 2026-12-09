@@ -2,7 +2,17 @@
 # For license information, please see license.txt
 
 """Knowledge Base Integrity (WI-080 PR 4): what only a write past the Knowledge Base's own code can
-break. Zero rows on a healthy site.
+break. Zero problem rows on a healthy site.
+
+**Self-approved articles are listed, not flagged** (2026-12-09). Until then an article approved by
+someone who had a hand in its live version was a problem under the Approver check. Since the
+operations manager decided that a KB Approver may publish their own draft, it is allowed, and the
+report lists each one **for information** instead (``reporting.self_approved_notes``: Check
+"Self-approved", a detail that starts "For information, not a problem"), after the problems. The
+rows appear when the *Show Self-Approved* filter is ticked, which the Desk does by default
+(``knowledge_base_integrity.js``); a run that does not send the filter gets problems only
+(``reporting.NOTES_FILTER`` says why), so an Auto Email Report sent only when there is data still
+stays silent on a healthy site.
 
 Nobody holds write on an article or submit on a version, and the controllers refuse every write the
 Knowledge Base's own code has not announced (``flags.kb_action``, ``flags.kb_publish``). The one
@@ -84,6 +94,7 @@ def execute(filters=None):
 			approved[row.get("name")] = row
 	files = frappe.db.sql(PUBLIC_FILES_SQL, {"doctypes": tuple(sorted(constants.KB_DOCTYPES))}, as_dict=True)
 	problems = reporting.integrity_problems(articles, versions, approved, files)
+	notes = reporting.self_approved_notes(articles, versions) if reporting.wants_notes(filters) else []
 	if problems:
 		message = _(
 			"{0} problem(s) found. Each is something only a change made outside the knowledge base's "
@@ -94,7 +105,12 @@ def execute(filters=None):
 			"No problems found in {0} article(s) and {1} version(s): every article matches the version "
 			"that was approved, and no knowledge-base file is public."
 		).format(len(articles), len(versions))
-	return get_columns(), problems, message
+	if notes:
+		message += " " + _(
+			"{0} article(s) were approved by a KB Approver who wrote or changed them, which is allowed; "
+			"they are listed for information, after any problems."
+		).format(len(notes))
+	return get_columns(), problems + notes, message
 
 
 def get_columns():
@@ -114,5 +130,5 @@ def get_columns():
 			"options": constants.VERSION_DOCTYPE,
 			"width": 120,
 		},
-		{"fieldname": "detail", "label": _("Problem"), "fieldtype": "Data", "width": 640},
+		{"fieldname": "detail", "label": _("Detail"), "fieldtype": "Data", "width": 640},
 	]

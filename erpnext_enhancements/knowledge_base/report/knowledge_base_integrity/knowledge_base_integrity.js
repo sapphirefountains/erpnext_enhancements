@@ -1,9 +1,21 @@
 // Copyright (c) 2026, Sapphire Fountains and contributors
 // For license information, please see license.txt
 
-// What only a write past the knowledge base's own code can break (WI-080 PR 4). No filters: every
-// run checks everything, and a healthy site returns no rows. The checks are in
+// What only a write past the knowledge base's own code can break (WI-080 PR 4). Every run checks
+// everything, and a healthy site returns no problem rows. The checks are in
 // knowledge_base/reporting.py; no row ever quotes an article's or a draft's text.
+//
+// 2026-12-09: a KB Approver may publish their own draft, so an article approved by someone who wrote
+// or changed it is no longer a problem. With Show Self-Approved ticked (the default here) each one is
+// listed after the problems, for information (reporting.self_approved_notes). A run that does not
+// send the filter, such as an Auto Email Report saved before it existed, gets problems only.
 frappe.query_reports["Knowledge Base Integrity"] = {
-	filters: [],
+	filters: [
+		{
+			fieldname: "show_self_approved",
+			label: __("Show Self-Approved"),
+			fieldtype: "Check",
+			default: 1,
+		},
+	],
 };

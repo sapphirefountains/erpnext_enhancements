@@ -4,12 +4,16 @@
 """Who may do what to a Knowledge Base version or article, and the numbers and dates publishing
 writes (WI-080 PRs 2 and 3).
 
-ADR 0017 section 2: **a version is published only by a KB Approver who did not write it, from a
-signed-in browser, exactly as they opened it.** The approver is a named person with a staff login:
-never Administrator, which holds every role, and never Guest. This module is the rule itself, as
-functions of plain values, so the bench-free CI tier tests every branch. The controller
+ADR 0017 section 2: **a version is published only by a KB Approver, from a signed-in browser,
+exactly as they opened it.** The approver is a named person with a staff login: never Administrator,
+which holds every role, and never Guest. Until 2026-12-09 the approver also had to be someone who
+did not write it; the operations manager then decided that a KB Approver may publish their own
+draft (:func:`publish_draft_problems`), while a KB Author's draft still needs a KB Approver. The
+approver is recorded either way. This module is the rule itself, as functions of plain values, so
+the bench-free CI tier tests every branch. The controller
 (``knowledge_base/doctype/knowledge_article_version``) applies it in ``before_submit`` and again in
-``on_submit``, and ``api/knowledge_base.approve_and_publish`` asks it before it writes anything.
+``on_submit``, and ``api/knowledge_base.approve_and_publish`` and ``publish_draft`` ask it before
+they write anything.
 
 Standard library only, apart from ``signed_in_browser``, which comes from
 ``marketing/publish/workflow.py`` so that Marketing and the Knowledge Base share one definition of
@@ -25,6 +29,9 @@ PR 3)::
       +--withdraw / request_changes--+
     Draft --discard--> Discarded
 
+``publish_draft`` (2026-12-09) is not a move of its own: it is ``submit_for_review`` and then
+``approve_and_publish``, made by one KB Approver on their own draft in one request.
+
 ``TRANSITIONS`` is the whole state machine. ``knowledge_base/publish.transition`` is the only code
 that writes ``review_state``, and it refuses any move that is not in the table. Who may make each
 move is a ``*_problems`` function below; each returns every broken rule, in words, and an empty
@@ -33,7 +40,9 @@ list means the move is allowed. The same functions decide which buttons the form
 server would refuse, and never hidden from someone the server would let through.
 
 Content (``constants.VERSION_CONTENT_FIELDS``) changes only in Draft. Anyone who saves a change to
-it is recorded in ``contributors``, one user per line, and may not approve that version.
+it is recorded in ``contributors``, one user per line. A contributor is not asked to review that
+version and cannot send it back with Request Changes; since 2026-12-09 a contributor who is a KB
+Approver may approve it.
 """
 
 import calendar
@@ -54,6 +63,8 @@ __all__ = [
 	"ARTICLE_ACTIONS",
 	"CONFIRM_STILL_ACCURATE",
 	"DISCARD",
+	"PREVIEW_VERSION",
+	"PUBLISH_DRAFT",
 	"REQUEST_CHANGES",
 	"RETIRE",
 	"REVIEW_DIFF",
@@ -78,6 +89,7 @@ __all__ = [
 	"next_state",
 	"number_problems",
 	"number_scope",
+	"publish_draft_problems",
 	"publish_problems",
 	"refusal",
 	"request_changes_problems",
@@ -135,6 +147,14 @@ def approval_problems(version, user, roles, *, user_type, browser, gate_flags, o
 	Approvers are named people: Administrator and Guest (``constants.NEVER_APPROVERS``) are
 	refused by name, whatever roles they hold, and so is any account that is not a System User.
 
+	**A KB Approver may approve a version they had a hand in** (2026-12-09): one they created,
+	submitted, changed or asked an AI to draft. Until then a different KB Approver had to. The
+	operations manager decided that an approver's own draft needs no second person; a KB Author's
+	still does, because only a KB Approver approves at all. The approver is recorded either way
+	(``approved_by``), and the Integrity report lists every live version its approver had a hand in
+	(``reporting.self_approved_notes``). An AI gate card still never approves, whoever asked for the
+	draft: an AI-drafted version its requester approves is approved in their own browser.
+
 	Every rule is checked and every broken one is reported, so the refusal names each of them.
 	"""
 	problems = _reviewer_problems(
@@ -147,10 +167,6 @@ def approval_problems(version, user, roles, *, user_type, browser, gate_flags, o
 	state = state_of(version)
 	if state != IN_REVIEW:
 		problems.append(f"it is {state}, not {IN_REVIEW}")
-
-	did = _hands_in(version, _person(user))
-	if did:
-		problems.append(f"you {_and(did)}, so a different {constants.APPROVER_ROLE} must approve it")
 
 	if not _same_moment(_get(version, "modified"), opened_modified):
 		problems.append("it changed after you opened it, so reload it and review it again")
@@ -197,11 +213,17 @@ _NOT_A_BROWSER = {
 		"a draft is shown only to a person signed in to ERPNext in a browser; API keys, tokens, "
 		"background jobs and the console cannot read one"
 	),
+	"publish": (
+		"a draft is published by a person signed in to ERPNext in a browser; API keys, tokens, "
+		"background jobs and the console cannot publish one"
+	),
 }
 
 
 def _hands_in(version, me):
-	"""What ``me`` did to ``version`` that stops them approving or reviewing it, as phrases."""
+	"""What ``me`` did to ``version``, as phrases: the author's side. They are not asked to review
+	it and cannot send it back, and (2026-12-09) only someone on that side may publish a draft in one
+	step (:func:`publish_draft_problems`)."""
 	if not me or me == _GUEST:
 		return []
 	did = []
@@ -255,6 +277,14 @@ RETIRE = "retire"
 #: A read, not a move: the live-vs-draft diff (``review_diff``). Listed so the form knows whether
 #: to offer it.
 REVIEW_DIFF = "review_diff"
+#: Submit for Review and Approve and Publish in one request, by a KB Approver on their own draft
+#: (2026-12-09). Not in :data:`TRANSITIONS`: it makes those two moves, each through
+#: ``publish.transition``, which checks each against the table.
+PUBLISH_DRAFT = "publish_draft"
+#: A read, not a move: the draft drawn as its printed document (``preview_version``, 2026-12-09).
+#: The form offers it wherever it offers :data:`REVIEW_DIFF`, which asks the same rule
+#: (:func:`review_diff_problems`), so it is not a button of its own in :data:`VERSION_ACTIONS`.
+PREVIEW_VERSION = "preview_version"
 
 #: **The whole state machine.** Every move a version's ``review_state`` can make, as
 #: ``action: (states it may start from, state it ends in)``. ``publish.transition`` is the only
@@ -272,7 +302,15 @@ TRANSITIONS = {
 }
 
 #: The buttons a version's form can show, in the order it shows them.
-VERSION_ACTIONS = (SUBMIT_FOR_REVIEW, APPROVE_AND_PUBLISH, REQUEST_CHANGES, WITHDRAW, DISCARD, REVIEW_DIFF)
+VERSION_ACTIONS = (
+	SUBMIT_FOR_REVIEW,
+	PUBLISH_DRAFT,
+	APPROVE_AND_PUBLISH,
+	REQUEST_CHANGES,
+	WITHDRAW,
+	DISCARD,
+	REVIEW_DIFF,
+)
 #: The buttons an article's form can show.
 ARTICLE_ACTIONS = (START_REVISION, CONFIRM_STILL_ACCURATE, RETIRE)
 
@@ -288,6 +326,8 @@ VERBS = {
 	CONFIRM_STILL_ACCURATE: "confirmed as still accurate",
 	RETIRE: "retired",
 	REVIEW_DIFF: "compared with the published text",
+	PUBLISH_DRAFT: "published",
+	PREVIEW_VERSION: "previewed",
 }
 
 _ARTICLE_PUBLISHED, _ARTICLE_RETIRED = constants.ARTICLE_STATUSES
@@ -335,8 +375,8 @@ def required_text_problem(value, what):
 def submit_problems(version, user, roles, *, article=None, secrets=()):
 	"""Why ``user`` cannot send ``version`` for review; empty means they can.
 
-	Any KB Author or KB Approver may submit any draft (the DocPerm is not owner-scoped, and the
-	submitter is recorded, so they cannot then approve it). ``article`` is the article a revision
+	Any KB Author or KB Approver may submit any draft (the DocPerm is not owner-scoped). The
+	submitter is recorded, and is not asked to review it. ``article`` is the article a revision
 	belongs to (``None`` for a first version); ``secrets`` is ``content.document_secret_findings``
 	for the version, which a save already refused but a stricter scan may find since: an approver
 	is never asked to approve something that cannot be published.
@@ -362,6 +402,14 @@ def submit_problems(version, user, roles, *, article=None, secrets=()):
 	problem = transition_problem(SUBMIT_FOR_REVIEW, state_of(version))
 	if problem:
 		problems.append(problem)
+	problems.extend(_draft_content_problems(version, article, secrets))
+	return problems
+
+
+def _draft_content_problems(version, article, secrets):
+	"""What a draft's own content must have before it leaves Draft, each said once: the rules
+	:func:`submit_problems` and :func:`publish_draft_problems` share, with :func:`publish_problems`."""
+	problems = []
 	if not str(_get(version, "title") or "").strip():
 		problems.append("it has no title")
 	if constants.block_code(_get(version, "department_block")) is None:
@@ -384,6 +432,49 @@ def submit_problems(version, user, roles, *, article=None, secrets=()):
 	)
 	if secrets:
 		problems.append(secret_problem(secrets))
+	return problems
+
+
+def publish_draft_problems(
+	version, user, roles, *, user_type, browser, gate_flags, opened_modified, article=None, secrets=()
+):
+	"""Why ``user`` cannot publish ``version`` straight from Draft; an empty list means they can.
+
+	**A KB Approver may publish their own draft in one step** (the operations manager, 2026-12-09):
+	the form's Publish button, which is Submit for Review and Approve and Publish made together
+	(``api/knowledge_base.publish_draft``). So it asks everything both ask, and every broken rule is
+	reported:
+
+	* the person: a KB Approver who is a named person with a staff login, in a browser, never
+	  through an AI gate card (the rules :func:`approval_problems` asks of the person);
+	* the version, as stored: a Draft, unchanged since the page opened it;
+	* **their own draft**: they created it, changed its content, submitted it before, or asked an AI
+	  to draft it (:func:`_hands_in`). Someone else's draft goes through Submit for Review, so its
+	  author sees it go to review before it is published;
+	* everything a draft needs to be submitted (:func:`submit_problems`) and to be published
+	  (:func:`publish_problems`).
+
+	A KB Author who is not a KB Approver is refused by the first rule: their draft still needs a KB
+	Approver. ``opened_modified``, ``article`` and ``secrets`` are as :func:`approval_problems` and
+	:func:`submit_problems` take them.
+	"""
+	problems = _reviewer_problems(
+		user, roles, user_type=user_type, browser=browser, gate_flags=gate_flags, verb="publish"
+	)
+	if version is None:
+		problems.append("there is no saved version to publish")
+		return problems
+	state = state_of(version)
+	if state != DRAFT:
+		problems.append(f"it is {state}, and only a {DRAFT} can be published in one step")
+	if not _hands_in(version, _person(user)):
+		problems.append(
+			"only a draft you created or changed can be published in one step; submit it for review "
+			"so it can be approved"
+		)
+	problems.extend(_draft_content_problems(version, article, secrets))
+	if not _same_moment(_get(version, "modified"), opened_modified):
+		problems.append("it changed after you opened it, so reload it and review it again")
 	return problems
 
 
@@ -411,9 +502,11 @@ def request_changes_problems(version, user, roles, *, user_type, browser, gate_f
 	"""Why ``user`` cannot send ``version`` back to its author; empty means they can.
 
 	The reviewer's side of the same move as :func:`withdraw_problems`: a KB Approver who is a named
-	person, from a browser and not through an AI gate card, **who had no hand in it** (the same
-	rule as approving). Someone who did is on the author's side, and withdraws it instead. The
-	note saying what to change is checked by the endpoint (:func:`required_text_problem`).
+	person, from a browser and not through an AI gate card, **who had no hand in it**. Someone who
+	did is on the author's side, and withdraws it instead. This was also the rule for approving
+	until 2026-12-09, when a KB Approver was allowed to approve their own; it stays the rule here,
+	because sending a version back to yourself is withdrawing it. The note saying what to change is
+	checked by the endpoint (:func:`required_text_problem`).
 	"""
 	problems = _reviewer_problems(
 		user, roles, user_type=user_type, browser=browser, gate_flags=gate_flags, verb="send back"
@@ -654,13 +747,25 @@ def version_actions(version, user, roles, *, user_type, browser, gate_flags, art
 	"""The version actions ``user`` may take now, in :data:`VERSION_ACTIONS` order.
 
 	Each is offered exactly when its ``*_problems`` function has nothing to say, so the form never
-	shows a button the server would refuse. Approve is judged as the page will send it (the
-	``modified`` the form loaded), and Request Changes without its note, which the dialog asks for.
+	shows a button the server would refuse. Approve and Publish (2026-12-09) are judged as the page
+	will send them (the ``modified`` the form loaded), and Request Changes without its note, which
+	the dialog asks for.
 	"""
 	allowed = []
 	for action in VERSION_ACTIONS:
 		if action == SUBMIT_FOR_REVIEW:
 			problems = submit_problems(version, user, roles, article=article)
+		elif action == PUBLISH_DRAFT:
+			problems = publish_draft_problems(
+				version,
+				user,
+				roles,
+				user_type=user_type,
+				browser=browser,
+				gate_flags=gate_flags,
+				opened_modified=_get(version, "modified"),
+				article=article,
+			)
 		elif action == APPROVE_AND_PUBLISH:
 			problems = approval_problems(
 				version,
@@ -706,8 +811,9 @@ def article_actions(article, user, roles, *, user_type, browser, gate_flags, ope
 def reviewers_for(version, candidates):
 	"""Who is asked to review ``version``: every candidate (the enabled System Users holding KB
 	Approver) except Administrator and Guest and anyone with a hand in it (its owner, submitter,
-	contributors and AI requester), the people :func:`approval_problems` would refuse anyway.
-	First-seen order, each once."""
+	contributors and AI requester). Those are on the author's side: since 2026-12-09 a KB Approver
+	among them may approve it, but a review request asks for someone else's eyes, so none of them is
+	asked. First-seen order, each once."""
 	seen, chosen = set(), []
 	never = {name.casefold() for name in constants.NEVER_APPROVERS}
 	for candidate in candidates or ():

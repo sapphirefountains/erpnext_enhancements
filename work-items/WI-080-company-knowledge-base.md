@@ -124,6 +124,31 @@ the knowledge base back; content and approval were. The operations manager chose
   account exists; one staff account holds the KB Mirror role, which on a System User grants only the
   snapshot).
 
+## Decided 2026-12-09: KB Approvers publish their own drafts, from a Preview panel
+
+Reading a draft meant a print preview that took the page over, and publishing one needed a second KB
+Approver who had not touched it. The operations manager asked for reviewing and publishing on the
+draft form to be quick, and chose:
+
+- **A KB Approver may publish their own draft.** The rule that "the approver is never the author" is
+  dropped for KB Approvers: a draft they created, changed, submitted or asked an AI for can be
+  approved by them. A **KB Author** who is not a KB Approver still needs a KB Approver. The approver
+  is still recorded on the version, the article and its revision row, and the Integrity report lists
+  self-approved articles for information instead of flagging them. ADR 0017's amendment of
+  2026-12-09.
+- **One Publish button.** For a draft its KB Approver may publish, Submit for Review and Approve and
+  Publish become one Publish and one confirmation (`publish_draft`). Submit for Review stays, for an
+  approver who wants another to read it first.
+- **Preview in a panel.** The draft's Preview opens in a large panel on the form (`preview_version`),
+  with Publish, Download PDF and Print, and the page does not change, so Back and Forward still work.
+- **Margins for the browser's Print.** The print format gets an `@page` margin of one inch, so a
+  Ctrl+P of the print view has the same margins as the PDF.
+
+What did not change: no AI card ever approves or publishes; a token, a job or the console cannot;
+Administrator and Guest never can; review to-dos and Request Changes work as before (a reviewer still
+cannot send back a version they had a hand in); publishing still checks everything Submit for Review
+and Approve and Publish check. Built in v1.895.0.
+
 ## Why
 
 The operations manager wants a company knowledge base that people *and* every AI tool Sapphire uses read from the same place, so that the purchasing agent, the CEO and the crews can keep the company running without him. On 2026-09-24 he chose ERPNext as its home. After comparing Frappe Wiki v3, the recommendation is to build a narrow native module (ADR 0017).

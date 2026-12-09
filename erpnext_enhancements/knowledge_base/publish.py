@@ -131,13 +131,15 @@ def run(action):
 # ------------------------------------------------------------------ the state machine's one writer
 
 
-def transition(doc, action, values=None, *, opened_modified=None):
+def transition(doc, action, values=None, *, opened_modified=None, ask_reviewers=True):
 	"""Move a version by ``action`` (``workflow.TRANSITIONS``), writing ``values`` with it.
 
 	**The only writer of ``review_state``.** A move the table does not allow is refused here,
 	whoever calls. Approve submits the version; every other move saves it (a submitted version
 	under ``flags.kb_action``). Then ``notify.after_transition`` closes the version's open ToDos and
 	raises the ones its new state needs; the users it raised them for are returned.
+	``ask_reviewers=False`` is ``publish_draft``'s (2026-12-09): its move into In Review asks nobody
+	to review, because the same request approves it next.
 	"""
 	problem = workflow.transition_problem(action, workflow.state_of(doc))
 	if problem:
@@ -155,7 +157,7 @@ def transition(doc, action, values=None, *, opened_modified=None):
 		if cint(doc.docstatus) == 1:
 			doc.flags.kb_action = True
 		doc.save()
-	return notify.after_transition(doc, action)
+	return notify.after_transition(doc, action, ask_reviewers=ask_reviewers)
 
 
 # ------------------------------------------------------------------ publishing

@@ -7,6 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.895.0] - 2026-12-09
+
+### Changed
+
+- **KB Approvers may publish their own knowledge base drafts.** The operations manager asked on
+  2026-12-09 for reviewing and publishing a draft to be quick on its form. Reading a draft meant a
+  print view that took the page over, and publishing one needed a second KB Approver who had not
+  touched it. He chose four things, all built here (ADR 0017's amendment of 2026-12-09; WI-080,
+  "Decided 2026-12-09").
+  - **The rule.** `workflow.approval_problems` no longer refuses a KB Approver who created,
+    submitted or changed the version, or asked an AI to draft it. Every other approval rule stays:
+    the KB Approver role, a named System User (never Administrator or Guest), a signed-in browser,
+    no AI gate card, In Review, and the copy they opened. A **KB Author** who is not a KB Approver
+    still needs a KB Approver. The approver is recorded, as before, on the version, the article and
+    its Revision History row.
+  - **One Publish button.** New endpoint `api/knowledge_base.publish_draft(version, modified)`
+    (POST, browser only). It is Submit for Review and Approve and Publish in one request inside
+    `publish.run`, so a failure in the second half leaves the draft as it was. The move into In
+    Review raises no review to-do (`publish.transition(..., ask_reviewers=False)`, passed on to
+    `notify.after_transition`): the same request approves it, and a to-do raised there would be
+    closed again with its email already queued. `workflow.publish_draft_problems` decides it. It
+    applies the approver rules (verb "publish") and requires a Draft the person had a hand in
+    ("only a draft you created or changed can be published in one step; submit it for review so it
+    can be approved"). It also asks everything Submit for Review asks (the content checks now
+    shared with `submit_problems` as `_draft_content_problems`) and requires the copy they opened.
+    `version_actions` offers `publish_draft` exactly when that list is empty. The form shows
+    Publish as the primary button, with Submit for Review beside it. It asks once: the draft becomes
+    company guidance; you are approving your own draft and are recorded as its approver; read the
+    Preview first. A dirty form is saved first, and on success the form opens the article.
+  - **Preview opens in a panel on the draft form.** New endpoint
+    `api/knowledge_base.preview_version(version)` (GET) has the same checks as `review_diff` plus
+    `read` on the version. It returns `printing.version_html`: the version as saved, drawn as its
+    print draws it, footnote and inlined pictures included, as an on-screen sheet inside a whole
+    HTML page (a doctype, so the frame is not in quirks mode). The form puts it in a
+    `frappe.ui.Dialog` (size `extra-large`) as the `srcdoc` property of an
+    `<iframe sandbox="allow-same-origin">` 75vh tall. It is never concatenated into the Desk's
+    markup, and no script in it runs. The panel offers Publish (when `publish_draft` is offered).
+    It also offers Download PDF (Frappe's `download_pdf`, "Article Version Preview") and Print (the
+    print view with `trigger_print=1`), each in a new tab with every value through
+    `encodeURIComponent`, when `frappe.model.can_print_doc` allows. This replaces
+    `frm.print_doc()`, so the address never changes and Back and Forward keep working.
+    `version_html` is not the print format's `kb_document` and takes no exemption from
+    `template_guard`: it is an endpoint's own read, outside any template.
+  - **Margins for the browser's Print.** `FORMAT_CSS` now starts with a top-level
+    `@page { margin: 25.4mm; }`. At v16.61.0 the print view reads it (`www/printview.py`
+    `get_page_margin`, through `get_page_rule_margins`) for the page on screen and for the
+    browser's own Print or Ctrl+P, and the chrome generator reads it as a fallback. Before, both
+    fell back to 15mm. The `.print-format` rules still set the PDF's margins. Both formats are
+    upserted with `FORMAT_CSS` on every migrate, so no patch is needed.
+  - **The Integrity report lists self-approved articles instead of flagging them.** The Approver
+    check keeps "recorded, the same on the article and the live version, never Administrator or
+    Guest" and drops the hand-in-it rule. A new Show Self-Approved filter is ticked by default in
+    the Desk form. With it ticked, each article whose approver had a hand in its live version gets
+    one row after any problems, with Check "Self-approved", a detail beginning "For information,
+    not a problem", and a count in the message (`reporting.self_approved_notes`, `wants_notes`). An
+    emailed Auto Email Report or an AI tool's `generate_report` sends no filter. On a healthy site
+    those still get zero rows, so an "only if there is data" email stays silent.
+  - **What did not change.** No AI card ever approves or publishes, the requester included: the
+    drafting tool's only move is still Submit for Review. A token, an API key, a job or the console
+    cannot approve or publish. Administrator and Guest never can. Review to-dos and Request Changes
+    are unchanged (`reviewers_for`, `request_changes_problems`). A KB Approver who had a hand in a
+    version is not asked to review it and cannot send it back to themselves. The state machine
+    (`TRANSITIONS`) is unchanged: `publish_draft` makes its two moves through it and is not a row of
+    its own. No schema change beyond two description texts; no patch.
+  - **Note for review.** With the hand-in-it rule gone, a KB Approver can also submit someone else's
+    draft and then approve it, where that once needed a second approver. This follows from the
+    decision: one Publish click is offered only on their own draft, but Approve and Publish on a
+    version in review is open to any KB Approver.
+  - The old-rule tests now assert the new behavior. New tests cover `publish_draft_problems` (each
+    rule alone, someone else's draft, a KB Author, In Review, secrets, a changed copy),
+    `version_actions` offering Publish, and the endpoint end to end: one transaction, no review
+    to-do, submitter and approver recorded, every refusal writing nothing. They also cover
+    `preview_version`'s checks and page, `version_html`, the `@page` rule, the form run in node
+    (Publish's one question and payload, the panel's sandboxed frame, its buttons and their encoded
+    addresses, save first), and the Integrity notes and filter.
+
 ## [1.894.1] - 2026-12-09
 
 ### Fixed

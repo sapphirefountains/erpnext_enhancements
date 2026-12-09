@@ -4,19 +4,23 @@
 """Knowledge Base actions: review, approve and publish, retire (WI-080 PR 3, ADR 0017).
 
 Answers one question: *how does a draft become the text every staff member and every AI tool
-reads, with a second person's approval enforced rather than requested?*
+reads, with a KB Approver's approval enforced rather than requested?* Until 2026-12-09 that
+approver also had to be a second person; since then a KB Approver may publish their own draft,
+while a KB Author's still needs a KB Approver (ADR 0017, the 2026-12-09 amendment).
 
 | Endpoint | Method | Move | Who |
 |---|---|---|---|
 | :func:`start_revision` | POST | a published article -> a new Draft (or the open one) | KB Author, KB Approver |
 | :func:`submit_for_review` | POST | Draft -> In Review | KB Author, KB Approver |
+| :func:`publish_draft` | POST | Draft -> In Review -> Published in one request, the article written (2026-12-09) | a KB Approver on their own draft, from a browser |
 | :func:`withdraw` | POST | In Review -> Draft | its creator, submitter or a contributor |
 | :func:`request_changes` | POST | In Review -> Draft, with a note | a KB Approver who had no hand in it, from a browser |
-| :func:`approve_and_publish` | POST | In Review -> Published, the article written | a KB Approver who had no hand in it, from a browser |
+| :func:`approve_and_publish` | POST | In Review -> Published, the article written | a KB Approver, from a browser (since 2026-12-09 also one who wrote it) |
 | :func:`discard` | POST | Draft -> Discarded | its creator, submitter, a contributor, or a KB Approver |
 | :func:`confirm_still_accurate` | POST | the review date restarts | the process owner or a KB Approver, from a browser |
 | :func:`retire` | POST | Published -> Retired, with a reason | a KB Approver, from a browser |
 | :func:`review_diff` | GET | none: the published text against the draft | KB Author, KB Approver, from a browser |
+| :func:`preview_version` | GET | none: the version drawn as its printed document, for the form's Preview panel (2026-12-09) | KB Author, KB Approver, from a browser |
 | :func:`document_template` | GET | none: a new draft's template sections for its kind (2026-09-30) | KB Author, KB Approver |
 
 The rules are ``knowledge_base/workflow.py`` (pure, every branch tested bench-free); the writes are
@@ -29,15 +33,16 @@ It is not whitelisted.
 Things this module is careful about:
 
 * **Every endpoint names its method** (``@frappe.whitelist(methods=[...])``). Every move is POST:
-  a GET that changed state would be a link someone could be sent. ``review_diff`` is the one GET,
-  and it changes nothing.
+  a GET that changed state would be a link someone could be sent. ``review_diff``,
+  ``preview_version`` and ``document_template`` are GETs, and change nothing.
 * **Each checks, explicitly and in this order, before it writes anything:** that the person holds
   a KB role (Confirm excepted: a process owner need not), that they may read or write the document
   (``check_permission``, which a whitelisted method does not get for free), and that the move is
   one the rules allow (``workflow.*_problems``). A refusal is one sentence naming every broken
   rule (``workflow.refusal``), so the person knows what to fix.
-* **The approval path refuses a token.** Approve, Request Changes, Retire and Confirm are
-  decisions, and so is reading a draft (``review_diff``): each refuses a request authenticated by
+* **The approval path refuses a token.** Approve, Publish, Request Changes, Retire and Confirm are
+  decisions, and so is reading a draft (``review_diff``, ``preview_version``): each refuses a
+  request authenticated by
   an API key or an OAuth bearer (how Triton and the MCP connect), a background job, the console,
   and an AI gate card, through ``workflow.signed_in_browser`` and the gate's own flags.
   ``approve_and_publish`` asks ``workflow.approval_problems`` with the approver's ``user_type`` read
@@ -47,8 +52,8 @@ Things this module is careful about:
   in the transaction that writes it, so the rules read the row as it is, not as the page last saw
   it; and each runs inside ``publish.run``, which starts the whole action again (reads and checks
   included) if MariaDB rolls it back to break a deadlock. See ``publish.py`` on concurrency.
-* **No draft text leaves through an answer** except ``review_diff``'s, which only a KB role in a
-  browser gets. The others return names, states and who was asked.
+* **No draft text leaves through an answer** except ``review_diff``'s and ``preview_version``'s,
+  which only a KB role in a browser gets. The others return names, states and who was asked.
 
 Indentation is tabs, the ``.editorconfig`` default for a new file.
 """
@@ -57,7 +62,7 @@ import frappe
 from frappe import _
 from frappe.utils import cstr, get_fullname, now_datetime, to_markdown
 
-from erpnext_enhancements.knowledge_base import constants, content, document, publish, workflow
+from erpnext_enhancements.knowledge_base import constants, content, document, printing, publish, workflow
 
 ARTICLE = constants.ARTICLE_DOCTYPE
 VERSION = constants.VERSION_DOCTYPE
@@ -113,6 +118,51 @@ def submit_for_review(version):
 		_require_kb_role(ask)
 		doc = _load_version(name)
 		return submit_version(doc, ask)
+
+	return publish.run(attempt)
+
+
+@frappe.whitelist(methods=["POST"])
+def publish_draft(version, modified=None):
+	"""Draft -> In Review -> Published in one request, by a KB Approver on their own draft
+	(2026-12-09): Submit for Review and Approve and Publish, made together in one transaction, so
+	the draft is never left In Review on its own. The form's Publish button.
+
+	``workflow.publish_draft_problems`` asks everything both actions ask, once, before anything is
+	written. ``modified`` is the draft's ``modified`` as the page loaded it, as for
+	:func:`approve_and_publish`. The move into In Review records the person as ``submitted_by`` and
+	asks nobody to review it (``ask_reviewers=False``): the same request approves it next, and a
+	review ToDo would be closed before anyone could act on it. Publishing then records them as
+	``approved_by``, judged against the row the first save stored (its own ``modified``); the
+	controller asks ``workflow.approval_problems`` again inside the submit. Returns what
+	:func:`approve_and_publish` returns.
+	"""
+	name = _name(version, "version")
+
+	def attempt():
+		ask = publish.asker()
+		_require_kb_role(ask)
+		doc = _load_version(name)
+		article = frappe.get_doc(ARTICLE, doc.article, for_update=True) if doc.get("article") else None
+		problems = workflow.publish_draft_problems(
+			doc,
+			ask.user,
+			ask.roles,
+			user_type=ask.user_type,
+			browser=ask.browser,
+			gate_flags=ask.gate_flags,
+			opened_modified=modified,
+			article=article,
+			secrets=content.document_secret_findings(doc),
+		)
+		_refuse(doc.name, workflow.PUBLISH_DRAFT, problems)
+		publish.transition(
+			doc,
+			workflow.SUBMIT_FOR_REVIEW,
+			{"submitted_by": ask.user, "submitted_on": now_datetime()},
+			ask_reviewers=False,
+		)
+		return publish.publish(doc, article, opened_modified=doc.modified, approver=ask.user)
 
 	return publish.run(attempt)
 
@@ -246,6 +296,30 @@ def review_diff(version):
 
 
 @frappe.whitelist(methods=["GET"])
+def preview_version(version):
+	"""The version drawn as its printed document (2026-12-09), for the Preview panel on its form:
+	``{"html": ...}``, a whole page the form puts in a sandboxed frame.
+
+	Draft text, so the same checks as :func:`review_diff`, in the same order: a KB role in a
+	browser, never a token or an AI gate card (``workflow.review_diff_problems``), then ``read`` on
+	the version. ``printing.version_html`` loads it again by name and draws it exactly as the print
+	does, footnote included, as an on-screen sheet. It is an endpoint's own read, outside any
+	template, so it goes neither through the print format's Jinja global (``printing.kb_document``)
+	nor through ``template_guard``'s exemption for it.
+	"""
+	name = _name(version, "version")
+	ask = publish.asker()
+	_refuse(
+		name,
+		workflow.PREVIEW_VERSION,
+		workflow.review_diff_problems(ask.roles, browser=ask.browser, gate_flags=ask.gate_flags),
+	)
+	doc = frappe.get_doc(VERSION, name)
+	doc.check_permission("read")
+	return {"html": printing.version_html(doc)}
+
+
+@frappe.whitelist(methods=["GET"])
 def document_template(kind):
 	"""A new draft's starting text for ``kind`` (2026-09-30): the company register template's
 	sections as headings, with the template's guidance under each in square brackets
@@ -332,8 +406,8 @@ def submit_version(doc, ask):
 	card has just written, as the confirming user, who it has required to be the person who asked. It
 	asks ``workflow.submit_problems`` (the role, the state, the title, department, kind and text, the
 	article, and secrets) and refuses in words, then moves the version with ``publish.transition``,
-	which raises the review ToDos inline for every KB Approver who had no hand in it. Returns the
-	version, its state, and who was asked.
+	which raises the review ToDos inline for every KB Approver who had no hand in it
+	(``workflow.reviewers_for``). Returns the version, its state, and who was asked.
 	"""
 	problems = workflow.submit_problems(
 		doc,

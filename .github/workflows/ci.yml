@@ -1659,10 +1659,11 @@ jobs:
       - name: Knowledge base schema (drafts are never readable by a reader role)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_schema -v
       # WI-080 PR 2 (v1.539.0): the rules a KB approval turns on, as plain functions. A
-      # regression here publishes text nobody independent approved and looks exactly like a
-      # normal publish: the author approving their own draft, a contributor or the person who
-      # asked an AI to draft it approving, Administrator (which holds every role) or any
-      # non-System-User account approving, a token or a confirmed AI gate card approving, or a
+      # regression here publishes text no KB Approver approved and looks exactly like a normal
+      # publish: a KB Author approving (their own draft included: since v1.895.0 a KB Approver may
+      # approve one they had a hand in, a KB Author never), Administrator (which holds every role)
+      # or any non-System-User account approving, a token or a confirmed AI gate card approving
+      # (the AI's requester included), or a
       # copy that changed after the approver opened it. Also the article number (since v1.568.0
       # <PREFIX>-<DD>-<NNNN> by kind and department, one definition in constants.py: every written
       # form read as the canonical one and never the Drive register's SOP-0601; each scope from
@@ -1709,6 +1710,8 @@ jobs:
       # who is asked to review (never anyone with a hand in it), what publishing reads (a body
       # that shows nothing, the Files a body uses, the review diff), and decision (c): the example
       # key placeholder the README shows passes the secret scan while a real key shape does not.
+      # Since v1.895.0 also publish_draft_problems: a KB Approver's own Draft published in one
+      # step, someone else's and a KB Author's refused by name, everything submit and approve ask.
       # No stub (workflow.py and content.py import no frappe), so nothing to cross-talk with.
       - name: Knowledge base transitions (the state machine, who may make each move)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_transitions -v
@@ -1747,8 +1750,9 @@ jobs:
       # gate over a FAC 3.0.0 stub and confirmed through the real gating_api._confirm_one. It writes
       # only from its own confirmed card and only for the person who asked (a System Manager
       # confirming someone else's card ends Failed with no version); it submits for review in the
-      # same card, after which the requester's approval is refused, every approval under a gate flag
-      # is refused, and a different KB Approver in a browser publishes; a submit refused after the
+      # same card, after which every approval under a gate flag is refused (the requester's
+      # included), and a KB Approver in a browser publishes (since v1.895.0 the requester may); a
+      # submit refused after the
       # draft was written leaves no draft (the savepoint); the only move it makes is Submit for
       # Review; and no result or refusal carries text.
       # Since PR 8 (v1.561.0) also MirrorSnapshotTest: api/knowledge_base_mirror.snapshot, the
@@ -1771,6 +1775,13 @@ jobs:
       # to GET of the snapshot's exact path with no `cmd`. Every other method, address, HTTP method
       # and page is a 403 for it; every other user passes untouched; it fails closed and reads no
       # header.
+      # Since v1.895.0 also TestPublishDraft and TestPreviewVersion: a KB Approver's own draft
+      # published in one request (no review ToDo, submitter and approver recorded, a failure in the
+      # second half writing nothing), a KB Author's and someone else's refused, a token, an AI card
+      # and a changed copy refused; the Preview panel's page for a KB role in a browser, never
+      # through the print format's global; and the form, run in node: Publish asks once and sends
+      # the copy on screen, the panel puts the page in a sandboxed frame's srcdoc and opens v16's
+      # own PDF and print addresses with every value encoded.
       - name: Knowledge base actions (review, approve and publish, retire, end to end)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_actions -v
       # WI-080 PR 4 (v1.557.0): the ways in. Every one of them fails SILENTLY in v16: a workspace
@@ -1787,7 +1798,9 @@ jobs:
       # saved Desktop Layout instead of the site's icons), the Auto Email Report guard (a scheduled
       # send runs as Administrator), and the README's Check table equal to reporting.CHECKS.
       # Since v1.568.0 also the Integrity report's Number check (canonical, never 0000, a real
-      # block, the article's own department and its kind's prefix).
+      # block, the article's own department and its kind's prefix). Since v1.895.0 a self-approved
+      # article is listed for information (Show Self-Approved), never as a problem, and with the
+      # filter missing (an emailed or AI-run report) a healthy site still returns no rows.
       # Own step: it installs its own frappe stub.
       - name: Knowledge base entry points (workspace, tile, help item, the two reports)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_entry_points -v
@@ -1843,7 +1856,9 @@ jobs:
       # unsaved draft and an unreadable one refused, an article's page reading no version, and only a
       # picture attached to the record (or a revision's article) written into the page. Plus the
       # wiring: one-line formats, the global and the migrate hook registered, the hook above the
-      # chrome pin. Own step: it installs its own frappe stub.
+      # chrome pin. Since v1.895.0 also the @page margin the browser's Print reads, the draft form's
+      # Preview panel (printing.version_html, and the form never calling frm.print_doc()).
+      # Own step: it installs its own frappe stub.
       - name: Knowledge base document (print, preview and the form, in the register's templates)
         run: python -m unittest erpnext_enhancements.tests.test_knowledge_base_document -v
       # v1.569.1: templates, scripts and print formats never read knowledge base drafts.

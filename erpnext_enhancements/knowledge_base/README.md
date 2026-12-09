@@ -44,8 +44,8 @@ reference library (2026-11-25)".
   is named by its number (`SOP-06-0012`: an SOP, department block `06`, the twelfth in that sequence).
   Every staff user reads it, and every field is read-only.
 - **Knowledge Article Version** is submittable and holds the drafts and the permanent history.
-  Publishing *is* submitting: a submitted version is the record of what a second person approved,
-  and the Article is a copy of it. Only KB Authors and KB Approvers can open this doctype.
+  Publishing *is* submitting: a submitted version is the record of what a KB Approver approved, and
+  who, and the Article is a copy of it. Only KB Authors and KB Approvers can open this doctype.
 
 **A draft cannot leak through a reader path because it is not in the reader's doctype.** Hiding
 draft fields at a higher permlevel was rejected: FAC's `get_document` checks doctype permission, not
@@ -72,9 +72,11 @@ whole matrix, so an added row fails the build as surely as a changed one.
 KB Author and KB Approver hold the same DocPerm. What makes an approver different is enforced in
 code (`workflow.approval_problems`, applied by the Version controller since PR 2 and asked first by
 `approve_and_publish` since PR 3): the approver holds KB Approver, is a named person with a System User login
-(never Administrator or Guest), is not the owner, the submitter, a contributor or the person who
-asked an AI to draft it, approves from a signed-in browser and not through an AI gate card, and
-approves the version exactly as they opened it. See "The rules" below.
+(never Administrator or Guest), approves from a signed-in browser and not through an AI gate card, and
+approves the version exactly as they opened it. Since 2026-12-09 the approver **may** be its owner,
+submitter, a contributor or the person who asked an AI to draft it: a KB Approver may publish their
+own draft, and a KB Author's still needs a KB Approver. See "The rules" below and "KB Approvers
+publish their own drafts (2026-12-09)".
 
 ### Server-set fields
 
@@ -181,8 +183,12 @@ broken rule is reported, in one sentence that names it:
 - it is **not an AI gate action** (`frappe.flags.ai_gate_pending` / `ai_gate_bypass`). The operations manager confirming
   a card runs the tool in his own browser session, so the browser test alone would pass;
 - the version is **In Review**;
-- the approver is **not the owner, the submitter, a contributor or the AI requester**;
 - the stored `modified` equals `flags.kb_opened_modified`, the copy the approver opened.
+
+Until 2026-12-09 there was one more: the approver was not the owner, the submitter, a contributor
+or the AI requester. The operations manager dropped it for KB Approvers (ADR 0017's amendment of
+2026-12-09), so a KB Approver may approve a version they had a hand in. The approver is recorded as
+before, and the Integrity report lists such articles for information.
 
 The rules read the version **as stored** (`get_doc_before_save()`, which v16 loads `FOR UPDATE`),
 never the copy in memory, and the copy being submitted must have the same content. Marketing's own
@@ -322,19 +328,54 @@ refuses in one sentence that names every broken rule.
 | `submit_for_review(version)` | POST | Draft -> In Review; review ToDos raised. Its body is `submit_version(doc, ask)` since PR 6b, not whitelisted, which the drafting tool also calls | KB Author, KB Approver | no |
 | `withdraw(version)` | POST | In Review -> Draft; review ToDos closed | its creator, submitter or a contributor | no |
 | `request_changes(version, note)` | POST | In Review -> Draft; the note kept in `review_note`; the author's ToDo raised | a KB Approver with no hand in it | **yes** |
-| `approve_and_publish(version, modified)` | POST | In Review -> Published; the article written | a KB Approver with no hand in it (`approval_problems`) | **yes** |
+| `approve_and_publish(version, modified)` | POST | In Review -> Published; the article written | a KB Approver, their own version included since 2026-12-09 (`approval_problems`) | **yes** |
+| `publish_draft(version, modified)` | POST | Draft -> In Review -> Published in one request, with no review ToDos; the article written (2026-12-09) | a KB Approver, on a Draft they had a hand in (`publish_draft_problems`) | **yes** |
 | `discard(version)` | POST | Draft -> Discarded (kept, never deleted) | its creator, submitter, a contributor, or a KB Approver | no |
 | `confirm_still_accurate(article)` | POST | the review clock restarts | the process owner, or a KB Approver | **yes** |
 | `retire(article, reason)` | POST | Published -> Retired (nothing deleted) | a KB Approver, with no revision open | **yes** |
 | `review_diff(version)` | GET | none: the published text against the draft | KB Author, KB Approver | **yes** |
+| `preview_version(version)` | GET | none: the version drawn as its print draws it, for the form's Preview panel (2026-12-09) | KB Author, KB Approver, with `read` on it | **yes** |
 
 "Browser only" means `workflow.signed_in_browser` and not an AI gate card: a request authenticated
 by an API key or an OAuth bearer (how Triton and the MCP connect), a background job, the console,
-and a confirmed AI Pending Action are all refused. That is the approval path (approving, sending
-back, retiring, confirming) plus the one endpoint that returns draft text. "A hand in it" is being
-the version's owner, submitter, a contributor or its AI requester. Administrator and Guest never
-approve, send back, retire or confirm, whatever roles they hold, and neither does any account whose
-`User.user_type` (read from the User row at that moment) is not System User.
+and a confirmed AI Pending Action are all refused. That is the approval path (approving, publishing,
+sending back, retiring, confirming) plus the two endpoints that return draft text. "A hand in it" is
+being the version's owner, submitter, a contributor or its AI requester; since 2026-12-09 it no longer
+stops a KB Approver approving, but it still stops them sending a version back (Request Changes) and
+still keeps them off the review ToDos. Administrator and Guest never approve, publish, send back,
+retire or confirm, whatever roles they hold, and neither does any account whose `User.user_type`
+(read from the User row at that moment) is not System User.
+
+### KB Approvers publish their own drafts (2026-12-09)
+
+The operations manager, asked how the form could make reviewing and publishing quick, chose: **a KB
+Approver may publish their own draft**; **one Publish button** for it; **the Preview in a panel** on
+the draft form; and **margins for the browser's Print**. ADR 0017's amendment of 2026-12-09 and WI-080,
+"Decided 2026-12-09".
+
+- **`publish_draft`** is Submit for Review and Approve and Publish in one request, inside
+  `publish.run`: `publish.transition(SUBMIT_FOR_REVIEW, ..., ask_reviewers=False)` stamps
+  `submitted_by` and raises no review ToDo (the same request approves it, and a ToDo raised there
+  would be closed again with its email already queued), then `publish.publish(..., approver=...)`
+  writes the article exactly as Approve and Publish does. One transaction: a failure in the second
+  half leaves the draft as it was. Both moves go through the state machine; `publish_draft` is a
+  button, never a row of `TRANSITIONS`.
+- **`workflow.publish_draft_problems`** is what it asks, every broken rule in one sentence: the
+  approver rules (a KB Approver, a named System User, a browser, no AI card), the version is a Draft,
+  the person had a hand in it ("only a draft you created or changed can be published in one step;
+  submit it for review so it can be approved"), everything Submit for Review asks of the content
+  (`_draft_content_problems`, shared with `submit_problems`), and the copy is the one they opened. The
+  controller's `before_submit` and `on_submit` still run `approval_problems` against the stored row.
+- **Someone else's draft still goes through review**: the approver submits it, and then may approve
+  it. A **KB Author** who is not a KB Approver is refused Publish and submits for review as before.
+  Submit for Review stays on the form beside Publish, for an approver who wants another to read it.
+- **The form** offers Publish (primary) when `version_actions` does, and asks once: the draft becomes
+  company guidance; they are approving their own draft and are recorded as its approver; read the
+  Preview first. A dirty form is saved first. On success it opens the article.
+- **What did not change:** no AI card ever approves or publishes (the drafting tool's only move is
+  Submit for Review); a token, a job or the console cannot; Administrator and Guest never can; review
+  ToDos and Request Changes are unchanged (`reviewers_for`, `request_changes_problems`); the approver
+  is recorded on the version, the article and its Revision History row.
 
 **The state machine** is `workflow.TRANSITIONS`, and `publish.transition` is the only writer of
 `review_state`; it refuses any move not in the table, whoever calls it:
@@ -393,10 +434,12 @@ rolled back to its own savepoint and logged, and the move goes on.
 the server would let this person press now: the controllers' `onload` puts
 `workflow.version_actions` / `workflow.article_actions` in `__onload.kb`, which are the same
 `*_problems` functions the endpoints refuse with. A KB Approver who may not approve a version in
-review is told why. Approve sends `frm.doc.modified`. View Changes opens `review_diff` in a dialog:
-each changed field, and the body as a line diff of the two `to_markdown` texts, which is what the AI
-tools will read. The version form hides the comment box (see decision (b)) and is read-only outside
-Draft. Every action is a dialog or a `frappe.set_route`, so Back and Forward work as everywhere else.
+review is told why. Approve sends `frm.doc.modified`, and so does Publish (2026-12-09). View Changes
+opens `review_diff` in a dialog: each changed field, and the body as a line diff of the two
+`to_markdown` texts, which is what the AI tools will read. Preview (2026-12-09) opens
+`preview_version` in a panel (see "The document"). The version form hides the comment box (see
+decision (b)) and is read-only outside Draft. Every action is a dialog or a `frappe.set_route`, so
+Back and Forward work as everywhere else.
 
 ### Decisions made in PR 3
 
@@ -558,8 +601,8 @@ background job whose result is stored as a File, or queued on the redis the depl
   no KB role cannot open the report: a KB role follows up with them.
 - **Knowledge Base Integrity** (KB Approver only; `ref_doctype` Knowledge Article Version, so v16's
   `get_report_doc` also asks for `report` on the Version, `desk/query_report.py:43-53`, which only
-  the KB roles hold). **Zero rows on a healthy site.** It checks what only a write past the ORM can
-  break, one row per broken rule, with the rule's name in the Check column:
+  the KB roles hold). **Zero problem rows on a healthy site.** It checks what only a write past the
+  ORM can break, one row per broken rule, with the rule's name in the Check column:
 
   | Check | What must hold |
   |---|---|
@@ -567,10 +610,19 @@ background job whose result is stored as a File, or queued on the redis the depl
   | Number | the name is a canonical article number (`SOP-06-0001`, case-sensitive, so a lowercase one written past the ORM is caught), never `0000`, in a real block, in the article's own department, and with its kind's prefix; the live version was approved in the same department |
   | Live version | exists, belongs to the article, is submitted, is Published, and is at the article's `version_number`; no other version of the article is Published |
   | Approved text | the article's `content_hash` is `content.content_hash` of the live version (catches the approved version edited), **and** the article's own text hashes the same (catches the article edited, which is what every reader and AI tool reads). Presentation and keyword order do not count, as in the hash. And (PR 5) the article's kind is its live version's: the kind is not hashed, so it is compared on its own. Since 2026-09-29 no kind on either side is a problem too (the number is made from the kind) |
-  | Approver | recorded, the same on the article and the live version, never Administrator or Guest, and not the live version's owner, submitter, a contributor or its AI requester |
+  | Approver | recorded, the same on the article and the live version, and never Administrator or Guest |
   | Version state | a known state at the docstatus it must have (Published and Superseded submitted; Draft, In Review and Discarded not; never 2); a Published or Superseded version belongs to an article that exists |
   | Open versions | at most one open (Draft or In Review, docstatus 0) per article, and none on a Retired article |
   | Public file | no File attached to either doctype is public |
+
+  **Self-approved articles are listed, not flagged** (2026-12-09). An approver who had a hand in the
+  live version (created, submitted, changed or asked an AI for it) is allowed since KB Approvers may
+  publish their own drafts, so it is no longer an Approver problem. With **Show Self-Approved** ticked
+  (the Desk form's default), each such article gets one row after any problems, with Check
+  "Self-approved" and a detail beginning "For information, not a problem", and the message counts
+  them (`reporting.self_approved_notes`, `wants_notes`). The filter missing means none, so an emailed
+  report (Auto Email Report, "only if there is data") or an AI tool's `generate_report` still returns
+  zero rows on a healthy site. "Self-approved" is not a check, so it is not in the table above.
 
   **It never selects a draft's text and never quotes any text.** Four bound queries: every article
   (published text, read to hash it); every version's metadata (`reporting.INTEGRITY_VERSION_FIELDS`,
@@ -1001,9 +1053,9 @@ person's decision. The people WI-080 names:
    IN ('KB Author','KB Approver') ORDER BY parent`` lists exactly the people above, and the Finance & Accounting Manager's row
    says KB Approver. A technician (no KB role) appears nowhere.
 
-A KB Approver may write drafts too; the rules only stop them approving one they had a hand in. With
-three approvers besides the author, any one of them can approve the purchasing agent's draft; an approver's own
-draft needs one of the other two.
+A KB Approver may write drafts too, and since 2026-12-09 may publish their own (Publish on the draft,
+recorded as its approver). Any one of them can approve the purchasing agent's draft; an approver who
+wants a second reader submits for review instead, and the others are asked.
 
 **KB Mirror** (PR 8) is a third role, and not a person's. `patches/seed_knowledge_base_mirror_role.py`
 (`[post_model_sync]`) creates it with `desk_access = 0` and grants it to nobody; no DocPerm anywhere
@@ -1185,12 +1237,13 @@ portal user and a guest; fails closed on a request it cannot read; and reads no 
 The operations manager asked whether articles "can be printed and previewed and viewed as the templates in the google
 drive", and said "please proceed 1-3" (WI-080, "Decided 2026-09-30"). So an article is laid out as its
 kind's template in the company register, measured from the templates' Google Docs export: POL-0002
-(Policy), POL-0003 (Process) and POL-0004 (SOP). **One renderer, three doors:**
+(Policy), POL-0003 (Process) and POL-0004 (SOP). **One renderer, four doors:**
 
 | Door | Who | What it is |
 |---|---|---|
 | **Print / PDF** | every staff user (they hold print on the Article) | the **Article Document** print format, Knowledge Article's default; the form's *Print / PDF* button opens it |
-| **Preview** | KB Authors and KB Approvers | the **Article Version Preview** format, the version's default; the draft's *Preview* button saves any edits and opens it |
+| **Preview** | KB Authors and KB Approvers | the **Article Version Preview** format, the version's default, which v16's own Print and PDF open |
+| **The Preview panel** (2026-12-09) | KB Authors and KB Approvers, in a browser | the draft form's *View > Preview*: saves any edits, then opens `preview_version` in a panel on the form, with *Publish* (when offered), *Download PDF* and *Print* |
 | **The form** | every staff user | the article form's first section, `document_view`, drawn from `__onload.kb.document`; every field under it is collapsed |
 
 - **The page** (`document.py`, standard library, tested bench-free): top left "Sapphire Fountains" and
@@ -1221,9 +1274,27 @@ kind's template in the company register, measured from the templates' Google Doc
   adds its own line, marked "(draft)" and "Not yet approved".
 - **A draft's preview** says "SOP-06-####" until it is numbered (a guessed number would be wrong the
   moment another article was approved first), carries a red "Draft - not approved" box ("In review" when
-  it is), and a faint DRAFT across each printed page. The Preview button is offered only when Print
-  Settings allow printing a draft (`frappe.model.can_print_doc`). A Superseded or Discarded version prints as grey
+  it is), and a faint DRAFT across each printed page. A Superseded or Discarded version prints as grey
   history; a Published one prints as the record, with no box.
+- **The Preview panel** (2026-12-09) replaces the print view the Preview button used to open in the
+  draft's place (`frm.print_doc()`), which took the page over. The button saves a new or changed
+  draft first, then asks `api/knowledge_base.preview_version` (GET, the same checks as `review_diff`,
+  and `read` on the version) for `printing.version_html`: the version as saved, drawn as its print
+  draws it, footnote and inlined pictures included, as an on-screen sheet inside a whole HTML page.
+  The page goes into a `frappe.ui.Dialog` (size `extra-large`) as the `srcdoc` property of an
+  `<iframe sandbox="allow-same-origin">` 75vh tall, so it is never written into the Desk's markup and
+  no script in it runs. The panel's buttons: *Publish* (primary) when `publish_draft` is offered;
+  *Download PDF* (v16's `download_pdf` with the Article Version Preview format) and *Print* (the print
+  view with `trigger_print=1`), each in a new tab with every value through `encodeURIComponent`, only
+  when Print Settings allow printing a draft (`frappe.model.can_print_doc`). The address never
+  changes, so Back and Forward still work. `version_html` is not `kb_document`, and takes no
+  exemption from `template_guard`: it is an endpoint's own read, outside any template.
+- **Margins for the browser's Print** (2026-12-09). `FORMAT_CSS` starts with a top-level
+  `@page { margin: 25.4mm; }`. At v16.61.0 the print view reads it (`www/printview.py`
+  `get_page_margin`, through `get_page_rule_margins`) to pad the page on screen and in the browser's
+  own Print or Ctrl+P, and the chrome generator reads it as the PDF's fallback; the `.print-format`
+  margins still set the PDF's own. Both formats are upserted with `FORMAT_CSS` on every migrate, so no
+  patch is needed.
 - **New drafts start from the template.** When an author chooses a kind on a draft whose body is empty,
   the form fills it with the kind's sections (`constants.KIND_SECTIONS`) and the template's guidance
   under each, in square brackets and italics, from `api/knowledge_base.document_template` (GET, KB
@@ -1368,9 +1439,9 @@ Triton's choice (its `_NOT_OFFERED_PREFIXES`).
 |---|---|
 | `constants.py` | The fixed vocabulary: article statuses, review states, the POL-0000 department blocks, and `DEFAULT_REVIEW_EVERY_MONTHS` (6: POL-0001 mandates a review every six months), the default of `review_every_months` on both doctypes. Standard library only. Every Select option on both doctypes comes from here, and the schema test asserts the JSON matches. `department_block` stores a blank first option, because v16 defaults a Select to its first option and `reqd` would otherwise never fire: a draft nobody placed would be published into block 00. PR 5: `ARTICLE_KINDS`, `KIND_SELECT_OPTIONS` (blank first, for the same reason), `KIND_HELP`, `KIND_ALIASES`, `kind_option`, `kind_description`, `department_option` and `department_folder` |
 | `document.py` | The article as its kind's register template (2026-09-30): `render` (the page; the body passed through unchanged), `outline` (the body's top heading level and count, read only), `skeleton` (a new draft's starting text), `owner_text`, `document_id`, the scoped print-safe `STYLE` with its section counters. Standard library only, plus `print_style`'s logo |
-| `printing.py` | The page's values, from the record as saved (2026-09-30): `kb_document`, the Jinja global both print formats call (loads by name, checks read, inlines the record's own pictures); `article_html`, the form's copy; `article_sheet`, `version_sheet`, `article_revisions`, `revision_values`, `inline_images`. An article's page never names the Version doctype |
+| `printing.py` | The page's values, from the record as saved (2026-09-30): `kb_document`, the Jinja global both print formats call (loads by name, checks read, inlines the record's own pictures); `article_html`, the form's copy; `version_html`, the draft form's Preview panel (2026-12-09); `article_sheet`, `version_sheet`, `article_revisions`, `revision_values`, `inline_images`. An article's page never names the Version doctype |
 | `template_guard.py` | Templates, scripts and print formats never read drafts (v1.569.1): `check_statement` (the driver's final statement, `readable_part` of a write, `names_drafts`, `names_server_view`), `check_file`, the three wrappers `apply_patches` installs (`Database.execute_query`, `File.get_content`, `_set_document_in_cache`), `printing_this` and `reading_drafts` (the knowledge base's own print, and only it), and `pdf_body_html`, the hook that flags every print format and records the document printed |
-| `setup_print_formats.py` | The two print formats, "Article Document" and "Article Version Preview", upserted on every migrate with `FORMAT_CSS` (the PDF page margins) and made their doctypes' defaults (2026-09-30) |
+| `setup_print_formats.py` | The two print formats, "Article Document" and "Article Version Preview", upserted on every migrate with `FORMAT_CSS` (the page margins: `.print-format` for the PDF, and since 2026-12-09 `@page` for the browser's Print) and made their doctypes' defaults (2026-09-30) |
 | `doctype/knowledge_article_revision/` | The Revision History's child table (2026-09-30): one row per published version, read with its article, written only by `publish.publish` |
 | `search.py` | Search's ranking (PR 5): the tokenizer (acronyms, 2-character words, KB and document numbers), the stemmer, BM25F with the kind in a meta field, pinning, filters before scoring, snippets and the AwesomeBar's highlighting. Standard library only; keeps no document text |
 | `search_service.py` | Search as the caller (PR 5): permission first with no dialog, the caller's readable set before ranking, the per-site per-worker index keyed on the articles' count and newest `modified`, result shaping, and `awesomebar_hits`, the `awesomebar_search` hook. Never reads the Version doctype. PR 6a: `approver_name` (never an email address) and `read_filters`, shared with the table of contents |
@@ -1382,7 +1453,7 @@ Triton's choice (its `_NOT_OFFERED_PREFIXES`).
 | `mirror_guard.py` | The private mirror's account may call its snapshot and nothing else (PR 8 review): `confine_mirror_account`, the `auth_hooks` entry, refuses a Website User holding KB Mirror every request but `GET` of the snapshot's exact path with no `cmd`, before Frappe dispatches it. Reads the request's method, path and form keys, never a header; writes and logs nothing |
 | `doctype/knowledge_article/` | The published snapshot. Controller `KnowledgeArticle`: refuses every write without `flags.kb_action`, and every delete and rename |
 | `doctype/knowledge_article_version/` | Drafts and history, submittable, `KBV-.#####`. Controller `KnowledgeArticleVersion`: refuses a submit without `flags.kb_publish` or that breaks an approval rule, and every cancel, amend, delete and rename; applies the content rules on save |
-| `workflow.py` | The approval rules, content-edit and contributor rules, article numbers (`next_article_number`, `identity_problem`, `number_problems`, 2026-09-29) and review dates (PR 2); the state machine (`TRANSITIONS`), who may make each move (`*_problems`), what the forms offer (`version_actions`, `article_actions`) and who is asked to review (`reviewers_for`) (PR 3). Standard library only, plus `signed_in_browser` from Marketing |
+| `workflow.py` | The approval rules, content-edit and contributor rules, article numbers (`next_article_number`, `identity_problem`, `number_problems`, 2026-09-29) and review dates (PR 2); the state machine (`TRANSITIONS`), who may make each move (`*_problems`), what the forms offer (`version_actions`, `article_actions`) and who is asked to review (`reviewers_for`) (PR 3); `publish_draft_problems`, a KB Approver publishing their own draft (2026-12-09). Standard library only, plus `signed_in_browser` from Marketing |
 | `content.py` | Presentation stripping, the secret scan and the content hash (PR 2); `shows_anything`, `referenced_files` and `text_diff` (PR 3); `guidance_left`, the register template's guidance still in a draft (2026-09-30). Standard library only |
 | `sources.py` | The reference library's reading job (2026-11-25): `extract_source` (read, copy, extract, refuse secrets, summarize, store unless the source changed meanwhile), `requeue_pending` (hourly, for FLUSHDB), `parse_summary` (Gemini's JSON, distrusted), the Drive branch |
 | `source_fetch.py` | The link guard (2026-11-25): `url_problem`, `google_file`, `address_is_public`, `resolve_public`, `fetch` (every hop checked, the peer checked, a size cap, readable types only). Standard library plus `requests` |
@@ -1397,18 +1468,18 @@ Triton's choice (its `_NOT_OFFERED_PREFIXES`).
 | `notify.py` | Review ToDos (PR 3): closed on every move, raised inline for the new state, title and link only |
 | `references.py` | The `Comment` and `ToDo` guards (PR 3, decision (b)): no typed text about a draft outside the draft |
 | `emailed_reports.py` | The `Auto Email Report` guard (PR 4 review): a KB report is emailed only by, and as, someone who holds its role, because v16 sends an emailed report as Administrator |
-| `reporting.py` | The rules of the two reports (PR 4), pure: `review_due`/`due_rows` and `integrity_problems`, and the exact columns each report may read. Standard library only |
+| `reporting.py` | The rules of the two reports (PR 4), pure: `review_due`/`due_rows` and `integrity_problems`, and the exact columns each report may read; `self_approved_notes` and `wants_notes`, the Integrity report's information rows (2026-12-09). Standard library only |
 | `report/knowledge_articles_due_for_review/` | The Due for Review Script Report (PR 4): one bound query on the published Article, the filters, the State colours |
-| `report/knowledge_base_integrity/` | The Integrity Script Report (PR 4): four bound queries, no draft text selected, none quoted |
+| `report/knowledge_base_integrity/` | The Integrity Script Report (PR 4): four bound queries, no draft text selected, none quoted; the Show Self-Approved filter (2026-12-09) |
 | `workspace/knowledge_base/knowledge_base.json` | The `Knowledge Base` workspace (PR 4). Timestamp-gated on import: bump `modified` with any change |
 | [`../workspace_sidebar/knowledge_base.json`](../workspace_sidebar/knowledge_base.json) | Its sidebar (PR 4), which is also what lets the Desk tile render. Timestamp-gated too |
 | [`../setup/desktop_icon_map.py`](../setup/desktop_icon_map.py), [`../public/desktop_icons/knowledge_base.svg`](../public/desktop_icons/knowledge_base.svg) | The home-screen tile and its generated artwork (PR 4); `setup/desktop_icons.py` makes the Desktop Icon on migrate, and appends it to every saved home-screen layout that lacks it (PR 4 review) |
 | [`../hooks.py`](../hooks.py) `standard_help_items` | Help > Company Knowledge Base (PR 4) |
 | [`../hooks.py`](../hooks.py) `awesomebar_search` | The AwesomeBar's knowledge base hits (PR 5), `search_service.awesomebar_hits` |
 | [`../hooks.py`](../hooks.py) `auth_hooks` | `mirror_guard.confine_mirror_account` (PR 8 review): an auth_hook, because v16 reads the API key after `before_request` |
-| [`../api/knowledge_base.py`](../api/knowledge_base.py) | The nine endpoints (PR 3): the permission and rule checks, then `publish`; `submit_version`, Submit for Review's body, shared with the drafting tool and not whitelisted (PR 6b); `document_template`, a new draft's template sections, a tenth, GET (2026-09-30) |
+| [`../api/knowledge_base.py`](../api/knowledge_base.py) | The nine endpoints (PR 3): the permission and rule checks, then `publish`; `submit_version`, Submit for Review's body, shared with the drafting tool and not whitelisted (PR 6b); `document_template`, a new draft's template sections, a tenth, GET (2026-09-30); `publish_draft` (POST) and `preview_version` (GET), the eleventh and twelfth (2026-12-09) |
 | [`../api/knowledge_base_mirror.py`](../api/knowledge_base_mirror.py) | The private mirror's one endpoint (PR 8): `snapshot`, a rate-limited GET for KB Mirror or Administrator; every Published article through `ai_tools.article_text`, untruncated, with its path, sha256 and the set's stamp; `stamp_of`. Reads only |
-| [`../public/js/knowledge_base/`](../public/js/knowledge_base/) | The two form scripts (PR 3), registered in `doctype_js`: the buttons `__onload.kb` allows, the dialogs, View Changes; since 2026-09-30 the article's document view and *Print / PDF*, and the draft's *Preview* and template fill |
+| [`../public/js/knowledge_base/`](../public/js/knowledge_base/) | The two form scripts (PR 3), registered in `doctype_js`: the buttons `__onload.kb` allows, the dialogs, View Changes; since 2026-09-30 the article's document view and *Print / PDF*, and the draft's *Preview* and template fill; since 2026-12-09 the draft's *Publish* and the Preview panel |
 | [`../hooks.py`](../hooks.py) `jinja` and `after_migrate` | `printing.kb_document`, and `setup_print_formats.ensure_knowledge_base_print_formats` above the chrome pin (2026-09-30) |
 | `module_def/knowledge_base.json` | The `Module Def`. Documentation only: `module_def` is not in v16's `IMPORTABLE_DOCTYPES`, so the module is installed by its DocTypes and `refresh_module_map` (see `tests/test_module_installability.py`) |
 | [`../patches/seed_knowledge_base_roles.py`](../patches/seed_knowledge_base_roles.py) | The two roles and the one-role "KB Approvers" Role Profile. Insert-only; cannot raise |
