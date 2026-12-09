@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     never to write a link, replacing its stale `/app/ai-pending-action/...` link and "default 1
     hour". The anti-fabrication wording, `status`, `executed` and `output` are unchanged, and
     opening the link runs nothing.
+  - **How long is left.** The envelope and `check_ai_pending_action` also give `expires_in`,
+    the time left in words ("about 3 hours"), and ask the model to tell the user. This is the
+    operations manager's pick on 2026-12-09: keep the expiry at a few hours and show the time
+    left. It uses words rather than a clock time because `expires_at` is the site's local time
+    with no zone, and a model would pass it on as the reader's own.
   - **The list opens on your own cards.** `listview_settings.filters` defaults the list to cards you
     asked for (v16 keeps your own filters once you save some), and the AI Governance workspace's
     *Pending Confirmations* shortcut counts and opens only yours. A System Manager or AI Auditor,
@@ -82,7 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     permlevel rules, redaction, escaping, batch shapes, outcomes, too-long values, model text, the
     endpoint and the notification) and `scripts/test_ai_pending_action_form.mjs` (the form and list
     scripts run inside `new Function`, as Frappe loads them, including the default filter and its
-    toggle). `test_ai_gate_unit` covers `approval_url` in the envelope and in
+    toggle). `test_ai_gate_unit` covers `approval_url` and `expires_in` in the envelope and in
     `check_ai_pending_action`.
 
 ### Fixed

@@ -52,7 +52,8 @@ for AI Writes** is ON. The field's default is OFF, but the v1.525.0 patch
   `sealed_arguments`. `_notify_requester` uses the same headline, escaped. The envelope
   carries `approval_url` (`_gate.approval_url`, the card's Desk address from
   `get_url_to_form`), which the model is asked to give the user verbatim, and
-  `check_ai_pending_action` repeats it while the card is Pending. See
+  `check_ai_pending_action` repeats it while the card is Pending. Both also give `expires_in`,
+  the time left in words (`_gate.time_left`). See
   [`ai_governance/README.md`](../ai_governance/README.md#the-card-in-plain-words-v18950).
 - Confirming executes the arguments **as proposed**. The card shows credential-like values as
   `***REDACTED***`, and `_propose` seals the real ones in the hidden Password field

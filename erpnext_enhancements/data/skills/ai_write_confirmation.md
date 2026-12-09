@@ -24,6 +24,7 @@ Instead of a result, the tool returns:
   "summary": "Create ToDo",
   "risk": "low",
   "expires_at": "2026-06-11 15:04:00",
+  "expires_in": "about 3 hours",
   "approval_url": "https://<site>/desk/ai-pending-action/AI-PA-2026-00001"
 }
 ```
@@ -51,8 +52,11 @@ Instead of a result, the tool returns:
 5. **Identical retries are deduplicated.** Re-sending the same mutation while
    one is Pending returns the same `action_id`, not a new card — so don't
    spam retries to "make it work".
-6. Actions expire at their `expires_at` (the site sets how long; usually a few
-   hours). If expired, propose again only when the user still wants it.
+6. **Say how long they have.** Actions expire at their `expires_at` (the site
+   sets how long; usually a few hours). Tell the user the `expires_in` the tool
+   gave ("about 3 hours"), not the clock time: `expires_at` is the site's local
+   time, which may not be theirs. If expired, propose again only when the user
+   still wants it.
 7. **A refused write was not queued.** A `create_document` or `update_document`
    can come back as `success: false` with `error_type: AIGateValidationError`.
    That happens when a Select value is not one of the field's options (the error

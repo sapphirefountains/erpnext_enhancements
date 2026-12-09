@@ -279,6 +279,10 @@ unchanged.
 asks the model to give it exactly as returned; `check_ai_pending_action` repeats it while the
 card is Pending, and the FAC skill `data/skills/ai_write_confirmation.md` says never to write a
 link yourself. Opening the link runs nothing: Confirm is still the form's desk-session POST.
+Both also carry `expires_in`, the time left in words ("about 3 hours", `_gate.time_left`), and ask
+the model to tell the user how long they have. It gives words rather than a clock time because
+`expires_at` is site-local with no zone. This was the operations manager's pick on 2026-12-09:
+keep the expiry at a few hours and say how long is left.
 
 It is read-only presentation, and it is built not to leak:
 
