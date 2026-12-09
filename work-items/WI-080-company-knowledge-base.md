@@ -130,15 +130,18 @@ Reading a draft meant a print preview that took the page over, and publishing on
 Approver who had not touched it. The operations manager asked for reviewing and publishing on the
 draft form to be quick, and chose:
 
-- **A KB Approver may publish their own draft.** The rule that "the approver is never the author" is
-  dropped for KB Approvers: a draft they created, changed, submitted or asked an AI for can be
-  approved by them. A **KB Author** who is not a KB Approver still needs a KB Approver. The approver
-  is still recorded on the version, the article and its revision row, and the Integrity report lists
-  self-approved articles for information instead of flagging them. ADR 0017's amendment of
-  2026-12-09.
+- **A KB Approver may publish their own draft**: one they created or asked an AI to draft, with
+  Publish. The rule that "the approver is never the author" is waived on that path only. The
+  security review of the same day narrowed it: changing or submitting someone else's draft does not
+  make it yours, so a KB Approver who fixed a typo in a KB Author's draft still needs a second KB
+  Approver, and Approve and Publish keeps the two-person rule for every draft. A **KB Author** who is
+  not a KB Approver still needs a KB Approver. The approver is still recorded on the version, the
+  article and its revision row, and the Integrity report lists self-published articles for
+  information (its Show Self-Approved filter, unticked by default) instead of flagging them. ADR
+  0017's amendment of 2026-12-09.
 - **One Publish button.** For a draft its KB Approver may publish, Submit for Review and Approve and
-  Publish become one Publish and one confirmation (`publish_draft`). Submit for Review stays, for an
-  approver who wants another to read it first.
+  Publish become one Publish and one confirmation (`publish_draft`). Submit for Review stays, under
+  Actions, for an approver who wants another to read it first.
 - **Preview in a panel.** The draft's Preview opens in a large panel on the form (`preview_version`),
   with Publish, Download PDF and Print, and the page does not change, so Back and Forward still work.
 - **Margins for the browser's Print.** The print format gets an `@page` margin of one inch, so a

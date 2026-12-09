@@ -759,24 +759,56 @@ class TestVersionApprovalGate(unittest.TestCase):
 		sys.modules["frappe"].flags.ai_gate_bypass = True
 		self._refused_in_both_hooks(self._publishing(), "AI assistant")
 
-	def test_a_kb_approver_may_publish_their_own(self):
-		"""2026-12-09: a KB Approver may publish a draft they created, submitted and changed. Until
-		then both hooks refused it with "a different KB Approver must approve it"."""
+	def test_the_author_cannot_publish_their_own(self):
 		STATE["roles"][AUTHOR] = ["KB Approver"]
 		sys.modules["frappe"].session.user = AUTHOR
-		doc = self._publishing()
+		self._refused_in_both_hooks(self._publishing(), "different KB Approver")
+
+	def test_a_contributor_cannot_publish(self):
+		self._refused_in_both_hooks(self._publishing(_stored(contributors=f"{AUTHOR}\n{APPROVER}")), "changed its content")
+
+	# ---- 2026-12-09: publish_draft's exemption, flags.kb_self_publish, judged on the stored row
+
+	def _self_publishing(self, stored, **values):
+		doc = self._publishing(stored, **values)
+		doc.flags.kb_self_publish = True
+		return doc
+
+	def test_the_owner_who_is_a_kb_approver_may_publish_with_the_flag(self):
+		"""publish_draft's own save has made them the submitter, and they wrote it: both hooks let the
+		owner through with the flag, and refuse the same approval without it."""
+		mine = _stored(owner=APPROVER, submitted_by=APPROVER, contributors=APPROVER)
+		doc = self._self_publishing(mine)
+		doc.before_submit()
+		doc.on_submit()
+		self._refused_in_both_hooks(self._publishing(mine), "different KB Approver")
+
+	def test_the_ai_requester_who_is_a_kb_approver_may_publish_with_the_flag(self):
+		doc = self._self_publishing(_stored(ai_requested_by=APPROVER, submitted_by=APPROVER, contributors=""))
 		doc.before_submit()
 		doc.on_submit()
 
-	def test_a_kb_author_still_cannot_publish_their_own(self):
-		"""A KB Author's draft still needs a KB Approver: refused for the role, in both hooks."""
+	def test_the_flag_does_not_cover_a_contributor_or_a_past_submitter(self):
+		"""The security review's case: a KB Approver who fixed a typo in a KB Author's draft, or who
+		submitted it once, has a hand in it but does not own it, so the flag waives nothing."""
+		cases = {
+			"contributor": (_stored(contributors=f"{AUTHOR}\n{APPROVER}"), "changed its content"),
+			"past submitter": (_stored(submitted_by=APPROVER), "submitted it for review"),
+		}
+		for label, (stored, phrase) in cases.items():
+			with self.subTest(label):
+				self._refused_in_both_hooks(self._self_publishing(stored), phrase)
+
+	def test_the_flag_reads_the_stored_owner_not_the_copy_in_memory(self):
+		"""Code calling submit() could claim ownership in memory; the stored row still says."""
+		doc = self._self_publishing(
+			_stored(contributors=f"{AUTHOR}\n{APPROVER}"), owner=APPROVER, ai_requested_by=APPROVER
+		)
+		self._refused_in_both_hooks(doc, "changed its content")
+
+	def test_the_flag_never_makes_a_kb_author_an_approver(self):
 		sys.modules["frappe"].session.user = AUTHOR
-		self._refused_in_both_hooks(self._publishing(), "only a KB Approver")
-
-	def test_a_contributor_who_is_a_kb_approver_may_publish(self):
-		doc = self._publishing(_stored(contributors=f"{AUTHOR}\n{APPROVER}"))
-		doc.before_submit()
-		doc.on_submit()
+		self._refused_in_both_hooks(self._self_publishing(_stored()), "only a KB Approver")
 
 	def test_the_copy_must_be_the_one_the_approver_opened(self):
 		doc = self._publishing()
@@ -789,16 +821,9 @@ class TestVersionApprovalGate(unittest.TestCase):
 		self._refused_in_both_hooks(self._publishing(_stored(review_state="Draft")), "not In Review")
 
 	def test_the_rules_read_the_stored_version_not_the_copy_in_memory(self):
-		"""Code calling submit() could set the copy in memory to whatever passes; the stored row still
-		says. Since 2026-12-09 contributors no longer refuse, so the state and the moment show it: a
-		Draft stored, though the copy says In Review, and a stored row that moved on since it was
-		opened, though the copy carries the moment the approver opened."""
-		doc = _version(_stored(review_state="Draft"), review_state="In Review", approved_by=APPROVER)
-		doc.flags.kb_publish = True
-		doc.flags.kb_opened_modified = OPENED
-		self._refused_in_both_hooks(doc, "not In Review")
-		doc = self._publishing(_stored(modified="2026-09-25 10:16:00.000000"), modified=OPENED)
-		self._refused_in_both_hooks(doc, "changed after you opened it")
+		"""Code calling submit() could clear contributors in memory; the stored row still says."""
+		doc = self._publishing(_stored(contributors=f"{AUTHOR}\n{APPROVER}"), contributors=AUTHOR)
+		self._refused_in_both_hooks(doc, "changed its content")
 
 	def test_the_copy_published_must_be_the_copy_submitted(self):
 		doc = self._publishing(body="<p>Scan the slip, then shred it.</p>")

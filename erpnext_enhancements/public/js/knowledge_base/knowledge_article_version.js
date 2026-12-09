@@ -14,12 +14,14 @@
 // since, the server refuses ("it changed after you opened it") and the approver reloads and reads
 // again.
 //
-// 2026-12-09, the operations manager's decisions: a KB Approver may publish their own draft. For a
-// draft they may publish (publish_draft in the actions), Publish is the primary button: one click
-// and one confirmation, which says the draft becomes company guidance, that they are approving their
-// own draft and are recorded as its approver, and to read the Preview first. Submit for Review stays
-// beside it, for a draft they want a second KB Approver to read. A KB Author's draft is unchanged:
-// Submit for Review, then a KB Approver approves it.
+// 2026-12-09, the operations manager's decisions: a KB Approver may publish their own draft, one they
+// created or asked an AI to draft. Changing or submitting someone else's draft does not make it
+// theirs. For a draft they may publish (publish_draft in the actions), Publish is the primary button:
+// one click and one confirmation, which says the draft becomes company guidance, that they are
+// approving a draft they created (or asked an AI to draft) and are recorded as its approver, and to
+// read the Preview first. Submit for Review stays under Actions, for a draft they want a second KB
+// Approver to read. Anyone else's draft, a KB Author's included, is unchanged: Submit for Review,
+// then a KB Approver who had no hand in it approves it.
 //
 // The comment box is hidden: a Comment on a draft is refused (knowledge_base/references.py),
 // because every System Manager, and every AI tool acting for one, can read Comments. Request
@@ -158,7 +160,7 @@ function kb_submit(frm) {
 					title: __("Sent for review"),
 					indicator: "orange",
 					message: __(
-						"It is in review, but no KB Approver was asked to review it: every one of them created, submitted or changed it. A KB Approver who worked on it may still approve it. To have someone else read it first, ask the operations manager to grant KB Approver to someone who has not worked on it."
+						"It is in review, but no KB Approver is free to approve it: every one of them created, submitted or changed it. Ask the operations manager to grant KB Approver to someone who has not worked on it."
 					),
 				});
 			}
@@ -208,15 +210,16 @@ function kb_approve(frm) {
 	);
 }
 
-// 2026-12-09: a KB Approver publishes their own draft in one step (api publish_draft: Submit for
-// Review and Approve and Publish in one request, with no review to-dos). Unsaved edits are saved
+// 2026-12-09: a KB Approver publishes a draft they created, or asked an AI to draft, in one step (api
+// publish_draft: Submit for Review and Approve and Publish in one request, with no review to-dos).
+// The server decides whose draft it is (workflow._owns); this only asks. Unsaved edits are saved
 // first, as kb_submit does, so what is published is what is on screen; the confirmation then names
 // the copy the save stored.
 function kb_publish(frm) {
 	const ask = () =>
 		frappe.confirm(
 			__(
-				"{0} It becomes company guidance for everyone who can read the knowledge base, and every AI tool Sapphire uses. You are approving your own draft, and your name is recorded as its approver. If you have not read the Preview, press No and open View > Preview first.",
+				"{0} It becomes company guidance for everyone who can read the knowledge base, and every AI tool Sapphire uses. You are approving a draft you created (or asked an AI to draft) without a second KB Approver, and your name is recorded as its approver. If you have not read the Preview, press No and open View > Preview first.",
 				[kb_publish_question(frm)]
 			),
 			() =>
@@ -357,8 +360,16 @@ function kb_open_preview(frm) {
 		frame.style.background = "#fff";
 		frame.srcdoc = out.html || "";
 		dialog.fields_dict.sheet.$wrapper.empty().append(frame);
+		// Each Preview builds a new panel; once it has closed, its markup (and the whole page in its
+		// srcdoc) goes, rather than piling up hidden in the Desk.
+		dialog.$wrapper.on("hidden.bs.modal", () => dialog.$wrapper.remove());
 		if (can_publish) {
+			let publishing = false;
 			dialog.set_primary_action(__("Publish"), () => {
+				// One question per Publish: a double-click during the panel's fade would ask twice.
+				if (publishing) return;
+				publishing = true;
+				dialog.disable_primary_action();
 				dialog.hide();
 				kb_publish(frm);
 			});
@@ -498,7 +509,7 @@ function kb_version_intro(frm, kb, state) {
 		if ((kb.actions || []).includes("publish_draft")) {
 			lines.push(
 				__(
-					"You are a KB Approver and this is your own draft, so you can publish it yourself with Publish; you are recorded as its approver. Submit for Review asks another KB Approver to read it first."
+					"You are a KB Approver and you created this draft (or asked an AI to draft it), so you can publish it yourself with Publish; you are recorded as its approver. Submit for Review, under Actions, asks another KB Approver to read it first."
 				)
 			);
 		}
@@ -510,7 +521,7 @@ function kb_version_intro(frm, kb, state) {
 			frm.set_intro();
 		}
 	} else if (state === "In Review") {
-		let text = __("In review, submitted by {0}. A KB Approver approves it and is recorded as its approver.", [
+		let text = __("In review, submitted by {0}. A KB Approver who did not write it approves it.", [
 			who(frm.doc.submitted_by),
 		]);
 		if (blockers.length) {

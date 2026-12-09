@@ -110,8 +110,8 @@ for AI Writes** is ON. The field's default is OFF, but the v1.525.0 patch
   assistant can't open its own window, rewrite a card after it was read, or
   edit its audit trail. Since v1.538.0 it also covers the Knowledge Base's
   two doctypes (WI-080): company knowledge is published only by a KB Approver
-  in a browser, never through a card (since v1.895.0 that may be their own
-  draft), and since v1.569.0 their child table, the
+  in a browser, never through a card (since v1.895.0 that may be a draft they
+  created or asked an AI to draft), and since v1.569.0 their child table, the
   article's Revision History (`KNOWLEDGE_BASE_CHILD_DOCTYPES`, which v16's
   parent check already refuses to a generic write). It is built from those
   three kinds (Task, `GATE_OWN_DOCTYPES`, the knowledge base), and the batch dialog's

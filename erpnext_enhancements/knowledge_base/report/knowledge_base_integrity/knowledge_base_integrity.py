@@ -4,12 +4,14 @@
 """Knowledge Base Integrity (WI-080 PR 4): what only a write past the Knowledge Base's own code can
 break. Zero problem rows on a healthy site.
 
-**Self-approved articles are listed, not flagged** (2026-12-09). Until then an article approved by
-someone who had a hand in its live version was a problem under the Approver check. Since the
-operations manager decided that a KB Approver may publish their own draft, it is allowed, and the
-report lists each one **for information** instead (``reporting.self_approved_notes``: Check
-"Self-approved", a detail that starts "For information, not a problem"), after the problems. The
-rows appear when the *Show Self-Approved* filter is ticked, which the Desk does by default
+**Self-published articles are listed, not flagged** (2026-12-09). An article approved by someone
+who had a hand in its live version is a problem under the Approver check, with one exception: the
+operations manager decided that a KB Approver may publish their own draft, one they created or
+asked an AI to draft. When the approver is the live version's owner or AI requester, the report
+lists the article **for information** instead (``reporting.self_approved_notes``: Check
+"Self-approved", a detail that starts "For information, not a problem"), after the problems. An
+approver who only changed or submitted someone else's draft is still a problem. The rows appear
+only when the *Show Self-Approved* filter is ticked, which it is not by default
 (``knowledge_base_integrity.js``); a run that does not send the filter gets problems only
 (``reporting.NOTES_FILTER`` says why), so an Auto Email Report sent only when there is data still
 stays silent on a healthy site.
@@ -107,8 +109,8 @@ def execute(filters=None):
 		).format(len(articles), len(versions))
 	if notes:
 		message += " " + _(
-			"{0} article(s) were approved by a KB Approver who wrote or changed them, which is allowed; "
-			"they are listed for information, after any problems."
+			"{0} article(s) were published by the KB Approver who created them or asked an AI to draft "
+			"them, which is allowed; they are listed for information, after any problems."
 		).format(len(notes))
 	return get_columns(), problems + notes, message
 

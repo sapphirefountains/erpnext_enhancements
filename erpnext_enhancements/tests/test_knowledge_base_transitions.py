@@ -18,9 +18,10 @@ checks that in a fresh interpreter), so this suite needs no stub. What it pins:
   Approver, named, from a browser, not an AI card), and reading the diff (a KB role, a browser,
   not an AI card).
 * **Publishing a draft in one step** (2026-12-09, ``publish_draft_problems``): a KB Approver, named,
-  from a browser, not an AI card, on their own Draft (created, changed, submitted before, or asked an
-  AI for), unchanged since they opened it, with everything Submit for Review and publishing ask of
-  it. Someone else's draft, and a KB Author's own, are refused by name.
+  from a browser, not an AI card, on their own Draft (one they created or asked an AI to draft;
+  changing or submitting someone else's draft does not make it theirs), unchanged since they opened
+  it, with everything Submit for Review and publishing ask of it. Someone else's draft, and a KB
+  Author's own, are refused by name.
 * **The buttons are the rules**: ``version_actions`` and ``article_actions`` offer an action
   exactly when its ``*_problems`` has nothing to say.
 * **Who is asked to review**: every KB Approver candidate except Administrator, Guest and anyone
@@ -297,6 +298,12 @@ class TestSubmit(unittest.TestCase):
 
 # ------------------------------------------------------------------ publish a draft in one step (2026-12-09)
 
+#: publish_draft_problems' refusal for a draft that is not the person's own.
+NOT_THEIRS = (
+	"only a draft you created, or asked an AI to draft, can be published in one step; submit it for "
+	"review so another KB Approver can approve it"
+)
+
 
 class TestPublishDraft(unittest.TestCase):
 	"""``publish_draft_problems``: Submit for Review and Approve and Publish together, for a KB
@@ -315,27 +322,33 @@ class TestPublishDraft(unittest.TestCase):
 	def test_a_kb_approver_publishes_their_own_draft(self):
 		self.assertEqual(self._ask(), [])
 
-	def test_every_hand_in_it_makes_it_their_own(self):
+	def test_the_owner_and_the_ai_requester_own_it(self):
 		cases = {
 			"created it": _version(owner=APPROVER, contributors=""),
-			"changed its content": _version(contributors=f"{AUTHOR}\n{APPROVER}"),
-			"submitted it before": _version(submitted_by=APPROVER),
 			"asked an AI to draft it": _version(ai_requested_by=APPROVER),
+			"created it, and someone else changed it": _version(owner=APPROVER, contributors=AUTHOR),
 			"any case and stray space": _version(owner=" JARED@example.com ", contributors=""),
 		}
 		for label, version in cases.items():
 			with self.subTest(label):
 				self.assertEqual(self._ask(version), [])
 
+	def test_a_contributor_or_a_past_submitter_does_not_own_it(self):
+		"""The security review of 2026-12-09: a KB Approver who fixed a typo in a KB Author's draft, or
+		who submitted it once and saw it withdrawn or sent back, has a hand in it but does not own it.
+		Publish is not theirs to press; Submit for Review is, and a second KB Approver approves."""
+		cases = {
+			"changed its content": _version(contributors=f"{AUTHOR}\n{APPROVER}"),
+			"submitted it before": _version(submitted_by=APPROVER),
+			"both": _version(submitted_by=APPROVER, contributors=f"{AUTHOR}\n{APPROVER}"),
+		}
+		for label, version in cases.items():
+			with self.subTest(label):
+				self.assertEqual(self._ask(version), [NOT_THEIRS])
+
 	def test_someone_elses_draft_goes_through_review(self):
 		problems = self._ask(_version())
-		self.assertEqual(
-			problems,
-			[
-				"only a draft you created or changed can be published in one step; submit it for review "
-				"so it can be approved"
-			],
-		)
+		self.assertEqual(problems, [NOT_THEIRS])
 		# ...and that same approver may still submit it, and approve it once it is in review.
 		self.assertEqual(W.submit_problems(_version(), APPROVER, (K.APPROVER_ROLE,)), [])
 
@@ -690,15 +703,20 @@ class TestTheButtonsAreTheRules(unittest.TestCase):
 		self.assertEqual(self._actions(version, AUTHOR, (K.AUTHOR_ROLE,)), ("withdraw", "review_diff"))
 
 	def test_an_approver_who_contributed(self):
-		"""2026-12-09: a KB Approver may approve a version they had a hand in. They still cannot send
-		it back to themselves (Request Changes), and they withdraw it as its author's side."""
-		version = _version(
-			review_state="In Review", submitted_by=AUTHOR, contributors=f"{AUTHOR}\n{APPROVER}"
-		)
-		self.assertEqual(
-			self._actions(version, APPROVER, (K.APPROVER_ROLE,)),
-			("approve_and_publish", "withdraw", "review_diff"),
-		)
+		version = _version(review_state="In Review", submitted_by=AUTHOR, contributors=f"{AUTHOR}\n{APPROVER}")
+		self.assertEqual(self._actions(version, APPROVER, (K.APPROVER_ROLE,)), ("withdraw", "review_diff"))
+
+	def test_an_approver_who_contributed_to_a_draft_is_not_offered_publish(self):
+		"""Nor one who submitted it before: Submit for Review, and a second KB Approver approves."""
+		for version in (
+			_version(contributors=f"{AUTHOR}\n{APPROVER}"),
+			_version(submitted_by=APPROVER),
+		):
+			with self.subTest(version=version):
+				self.assertEqual(
+					self._actions(version, APPROVER, (K.APPROVER_ROLE,)),
+					("submit_for_review", "discard", "review_diff"),
+				)
 
 	def test_a_kb_approver_on_their_own_draft_is_offered_publish(self):
 		version = _version(owner=APPROVER, contributors=APPROVER)
@@ -736,9 +754,19 @@ class TestTheButtonsAreTheRules(unittest.TestCase):
 	def test_every_offered_action_has_no_problems_and_every_other_has_one(self):
 		"""Exhaustively, over states, people and roles: offered exactly when the rule is silent."""
 		people = {AUTHOR: (K.AUTHOR_ROLE,), APPROVER: (K.APPROVER_ROLE,), OTHER: ("Desk User",)}
-		for state, owner in itertools.product(K.REVIEW_STATES, (AUTHOR, APPROVER)):
+		# Whose it is: the author's, the approver's, or the author's with the approver as a
+		# contributor, as its past submitter, or as its AI requester. Since 2026-12-09 the approver
+		# owns the second and the last; the third and fourth are only hands in it.
+		shapes = (
+			{"owner": AUTHOR, "contributors": AUTHOR, "submitted_by": AUTHOR},
+			{"owner": APPROVER, "contributors": APPROVER, "submitted_by": AUTHOR},
+			{"owner": AUTHOR, "contributors": f"{AUTHOR}\n{APPROVER}", "submitted_by": AUTHOR},
+			{"owner": AUTHOR, "contributors": AUTHOR, "submitted_by": APPROVER},
+			{"owner": AUTHOR, "contributors": AUTHOR, "submitted_by": AUTHOR, "ai_requested_by": APPROVER},
+		)
+		for state, shape in itertools.product(K.REVIEW_STATES, shapes):
 			for user, roles in people.items():
-				version = _version(review_state=state, submitted_by=AUTHOR, owner=owner, contributors=owner)
+				version = _version(review_state=state, **shape)
 				offered = set(self._actions(version, user, roles))
 				self.assertEqual(offered - set(W.VERSION_ACTIONS), set())
 				rules = {
@@ -756,7 +784,7 @@ class TestTheButtonsAreTheRules(unittest.TestCase):
 				}
 				self.assertEqual(set(rules), set(W.VERSION_ACTIONS))
 				for action, problems in rules.items():
-					with self.subTest(state=state, owner=owner, user=user, action=action):
+					with self.subTest(state=state, shape=shape, user=user, action=action):
 						self.assertEqual(action in offered, not problems)
 
 	def test_the_article_buttons(self):

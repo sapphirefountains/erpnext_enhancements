@@ -5,17 +5,19 @@
 // everything, and a healthy site returns no problem rows. The checks are in
 // knowledge_base/reporting.py; no row ever quotes an article's or a draft's text.
 //
-// 2026-12-09: a KB Approver may publish their own draft, so an article approved by someone who wrote
-// or changed it is no longer a problem. With Show Self-Approved ticked (the default here) each one is
-// listed after the problems, for information (reporting.self_approved_notes). A run that does not
-// send the filter, such as an Auto Email Report saved before it existed, gets problems only.
+// 2026-12-09: a KB Approver may publish their own draft, one they created or asked an AI to draft,
+// so an article approved by its live version's owner or AI requester is not a problem. With Show
+// Self-Approved ticked each one is listed after the problems, for information
+// (reporting.self_approved_notes). It is unticked by default, so an Auto Email Report saved from
+// this dialog sends problems only, and an "only if there is any data" one stays silent until
+// something is broken.
 frappe.query_reports["Knowledge Base Integrity"] = {
 	filters: [
 		{
 			fieldname: "show_self_approved",
 			label: __("Show Self-Approved"),
 			fieldtype: "Check",
-			default: 1,
+			default: 0,
 		},
 	],
 };

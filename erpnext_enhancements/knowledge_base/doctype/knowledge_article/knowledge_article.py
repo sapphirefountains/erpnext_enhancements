@@ -5,7 +5,8 @@
 
 WI-080, ADR 0017. Every staff user reads this doctype (through ``Desk User``), and the AI tools
 that arrive in PR 6 read only this doctype, so its rows must only ever hold text a KB Approver
-approved (until 2026-12-09, a second person; since then a KB Approver may publish their own draft).
+approved: a second person, except that since 2026-12-09 a KB Approver may publish a draft they
+created or asked an AI to draft.
 Drafts live in ``Knowledge Article Version``, which readers cannot open at all.
 
 **Nothing writes a row here except the Knowledge Base's own publishing code**, and that code says

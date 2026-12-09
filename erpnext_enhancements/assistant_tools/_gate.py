@@ -384,8 +384,9 @@ GATE_OWN_DOCTYPES = frozenset(
 
 #: The Knowledge Base's two doctypes (v1.538.0, WI-080, ADR 0017). Company knowledge is published
 #: only by a KB Approver approving a draft, in a browser and never through a card (since 2026-12-09
-#: that may be their own draft), so no settings row may let an assistant's write to either skip its
-#: card. The Version doctype is on the denylist below as well, so a
+#: that may be a draft they created or asked an AI to draft), so no settings row may let an
+#: assistant's write to either skip its card. The Version doctype is on the denylist below as well,
+#: so a
 #: generic-tool write to it is refused before it could become a card.
 KNOWLEDGE_BASE_DOCTYPES = frozenset({"Knowledge Article", "Knowledge Article Version"})
 

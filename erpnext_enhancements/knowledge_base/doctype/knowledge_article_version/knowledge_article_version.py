@@ -14,10 +14,17 @@ Nobody holds the ``submit`` right either, so the refusal is reached only by serv
 with ``ignore_permissions``. **The same two hooks then apply the approval rules**
 (``knowledge_base/workflow.py``, ``approval_problems``, PR 2): the approver holds KB Approver, is
 a named person with a System User login (never Administrator or Guest), is signed in from a
-browser and not an AI gate action, and the version is In Review and still exactly the copy they
-opened. Since 2026-12-09 the approver may be its owner, submitter, a contributor or its AI
-requester: a KB Approver may publish their own draft (ADR 0017, the 2026-12-09 amendment). The
-rules read the
+browser and not an AI gate action, did not create, submit, change or ask an AI to draft it, and the
+version is In Review and still exactly the copy they opened.
+
+**One exemption, and only one way to ask for it** (ADR 0017, the 2026-12-09 amendment). A KB
+Approver may publish their own draft, one they created or asked an AI to draft, with
+``api/knowledge_base.publish_draft``. That endpoint, and nothing else, sets
+``doc.flags.kb_self_publish`` in server code before it publishes; ``flags`` is never read from a
+request. ``_refuse_unless_approvable`` passes it to ``approval_problems`` as ``self_publish``,
+which waives the rule on hands only when the **stored** row's ``owner`` or ``ai_requested_by`` is
+the signed-in user. A contributor or a past submitter of someone else's draft gets no exemption
+here, whatever flag is set. The rules read the
 version **as stored** (``get_doc_before_save()``, loaded ``FOR UPDATE`` by ``check_if_latest``,
 ``model/document.py:588`` -> ``:1097`` -> ``:1432``), never the copy in memory, which the code
 calling ``submit()`` could have edited; and the copy being submitted must match it
@@ -244,6 +251,9 @@ class KnowledgeArticleVersion(Document):
 			browser=_browser_request(),
 			gate_flags=frappe.flags,
 			opened_modified=self.flags.get("kb_opened_modified"),
+			# Set only by api/knowledge_base.publish_draft, and honored only for the stored row's
+			# owner or AI requester (workflow._owns), so it cannot widen to anyone else's draft.
+			self_publish=bool(self.flags.get("kb_self_publish")),
 		)
 		if stored is not None and workflow.changed_content_fields(stored, self):
 			problems.append("the copy being published is not the copy that was submitted for review")

@@ -4,18 +4,19 @@
 """Knowledge Base actions: review, approve and publish, retire (WI-080 PR 3, ADR 0017).
 
 Answers one question: *how does a draft become the text every staff member and every AI tool
-reads, with a KB Approver's approval enforced rather than requested?* Until 2026-12-09 that
-approver also had to be a second person; since then a KB Approver may publish their own draft,
-while a KB Author's still needs a KB Approver (ADR 0017, the 2026-12-09 amendment).
+reads, with a second person's approval enforced rather than requested?* One exception since
+2026-12-09: a KB Approver may publish their own draft, one they created or asked an AI to draft
+(ADR 0017, the 2026-12-09 amendment). Anyone else's draft, a KB Author's included, still needs a KB
+Approver who had no hand in it.
 
 | Endpoint | Method | Move | Who |
 |---|---|---|---|
 | :func:`start_revision` | POST | a published article -> a new Draft (or the open one) | KB Author, KB Approver |
 | :func:`submit_for_review` | POST | Draft -> In Review | KB Author, KB Approver |
-| :func:`publish_draft` | POST | Draft -> In Review -> Published in one request, the article written (2026-12-09) | a KB Approver on their own draft, from a browser |
+| :func:`publish_draft` | POST | Draft -> In Review -> Published in one request, the article written (2026-12-09) | a KB Approver on a draft they created or asked an AI to draft, from a browser |
 | :func:`withdraw` | POST | In Review -> Draft | its creator, submitter or a contributor |
 | :func:`request_changes` | POST | In Review -> Draft, with a note | a KB Approver who had no hand in it, from a browser |
-| :func:`approve_and_publish` | POST | In Review -> Published, the article written | a KB Approver, from a browser (since 2026-12-09 also one who wrote it) |
+| :func:`approve_and_publish` | POST | In Review -> Published, the article written | a KB Approver who had no hand in it, from a browser |
 | :func:`discard` | POST | Draft -> Discarded | its creator, submitter, a contributor, or a KB Approver |
 | :func:`confirm_still_accurate` | POST | the review date restarts | the process owner or a KB Approver, from a browser |
 | :func:`retire` | POST | Published -> Retired, with a reason | a KB Approver, from a browser |
@@ -124,9 +125,10 @@ def submit_for_review(version):
 
 @frappe.whitelist(methods=["POST"])
 def publish_draft(version, modified=None):
-	"""Draft -> In Review -> Published in one request, by a KB Approver on their own draft
-	(2026-12-09): Submit for Review and Approve and Publish, made together in one transaction, so
-	the draft is never left In Review on its own. The form's Publish button.
+	"""Draft -> In Review -> Published in one request, by a KB Approver on their own draft, one they
+	created or asked an AI to draft (2026-12-09): Submit for Review and Approve and Publish, made
+	together in one transaction, so the draft is never left In Review on its own. The form's Publish
+	button.
 
 	``workflow.publish_draft_problems`` asks everything both actions ask, once, before anything is
 	written. ``modified`` is the draft's ``modified`` as the page loaded it, as for
@@ -134,8 +136,11 @@ def publish_draft(version, modified=None):
 	asks nobody to review it (``ask_reviewers=False``): the same request approves it next, and a
 	review ToDo would be closed before anyone could act on it. Publishing then records them as
 	``approved_by``, judged against the row the first save stored (its own ``modified``); the
-	controller asks ``workflow.approval_problems`` again inside the submit. Returns what
-	:func:`approve_and_publish` returns.
+	controller asks ``workflow.approval_problems`` again inside the submit. This is the only code
+	that sets ``flags.kb_self_publish``, which lets that re-check waive the rule on hands, and only
+	for the stored row's owner or AI requester; :func:`approve_and_publish` never sets it, so an
+	approver who changed or submitted someone else's draft still needs a second KB Approver. Returns
+	what :func:`approve_and_publish` returns.
 	"""
 	name = _name(version, "version")
 
@@ -162,6 +167,9 @@ def publish_draft(version, modified=None):
 			{"submitted_by": ask.user, "submitted_on": now_datetime()},
 			ask_reviewers=False,
 		)
+		# Server-side only, never from the request: the controller's approval re-check waives the
+		# rule on hands for this document, and only if the stored owner or AI requester is ask.user.
+		doc.flags.kb_self_publish = True
 		return publish.publish(doc, article, opened_modified=doc.modified, approver=ask.user)
 
 	return publish.run(attempt)

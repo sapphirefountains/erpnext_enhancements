@@ -26,12 +26,13 @@ its "The two reports"):
   department and on the kind (since 2026-09-29 a missing kind is a problem on either side: the
   number is made from it);
 * the approver is a named person (never Administrator or Guest) and is recorded the same on the
-  article and the version. Until 2026-12-09 the approver also had to be someone other than the live
-  version's owner, submitter, AI requester or a contributor; since then a KB Approver may publish
-  their own draft, so that is no longer a problem. Instead :func:`self_approved_notes` lists those
+  article and the version, and is someone other than the live version's owner, submitter, AI
+  requester or a contributor. One exception since 2026-12-09: a KB Approver may publish their own
+  draft, one they created or asked an AI to draft, so an approver who is the live version's
+  ``owner`` or ``ai_requested_by`` is not a problem. :func:`self_approved_notes` lists those
   articles **for information** (the ``Self-approved`` rows, :data:`NOTE_SELF_APPROVED`), kept out of
   :data:`CHECKS` and out of :func:`integrity_problems`, so "zero problems on a healthy site" still
-  holds;
+  holds. An approver who only changed or submitted someone else's draft is still a problem;
 * every other version with an ``article`` is Superseded, Discarded or open, at most one is open,
   and no open version sits on a Retired article;
 * every ``review_state`` is one of the five, with the docstatus it must have (a Published or
@@ -175,14 +176,14 @@ CHECKS = (
 	CHECK_PUBLIC_FILE,
 )
 
-#: Not a rule, and so not in :data:`CHECKS`: an article whose live version its approver had a hand
-#: in. A problem until 2026-12-09, when the operations manager decided a KB Approver may publish their
-#: own draft; listed since then for information (:func:`self_approved_notes`).
+#: Not a rule, and so not in :data:`CHECKS`: an article whose live version its approver created or
+#: asked an AI to draft. The operations manager decided on 2026-12-09 that a KB Approver may publish
+#: their own draft; such articles are listed for information (:func:`self_approved_notes`).
 NOTE_SELF_APPROVED = "Self-approved"
-#: The report's filter that asks for those rows (:func:`wants_notes`). The Desk ticks it by default;
-#: a run that does not send it (an Auto Email Report saved before it existed, an AI tool's
-#: ``generate_report``) gets problems only, so an emailed "only if there is any data" report stays
-#: silent until something is broken.
+#: The report's filter that asks for those rows (:func:`wants_notes`). Unticked by default, so an
+#: Auto Email Report saved from the filter dialog does not carry it, and a run that does not send it
+#: (an AI tool's ``generate_report``) gets problems only: an emailed "only if there is any data"
+#: report stays silent until something is broken. Tick it to see the notes.
 NOTES_FILTER = "show_self_approved"
 
 #: The Article columns the Integrity report reads. The article's text is read to hash it; it is
@@ -408,14 +409,27 @@ def _approver_problems(name, article, live, version, add):
 		add(
 			CHECK_APPROVER, name, live, f"{name} was approved by {approver}, which never approves an article."
 		)
-	# Since 2026-12-09 an approver who had a hand in the live version is allowed, and is listed for
-	# information by self_approved_notes rather than here.
+		return
+	hands = _hands_in(version, approver)
+	# Since 2026-12-09 the live version's owner or AI requester may have published it themselves
+	# (self_approved_notes lists those); anyone else with a hand in it may not.
+	if hands and not _owns(version, approver):
+		add(
+			CHECK_APPROVER,
+			name,
+			live,
+			f"{name} was approved by {approver}, who {_and(hands)} on its live version {live} but did "
+			"not create it or ask an AI to draft it. A second KB Approver approves someone else's "
+			"draft.",
+		)
 
 
 def self_approved_notes(articles, versions):
-	"""Every article whose live version its approver had a hand in (created, submitted, changed or
-	asked an AI to draft), as ``{check, article, version, detail}`` rows with
+	"""Every article whose live version its approver created or asked an AI to draft (``owner`` or
+	``ai_requested_by``), as ``{check, article, version, detail}`` rows with
 	:data:`NOTE_SELF_APPROVED` as the check: **for information, never a problem** (2026-12-09).
+	An approver who only changed or submitted someone else's draft is a problem instead
+	(:data:`CHECK_APPROVER`), and is not listed here.
 
 	Fed exactly as :func:`integrity_problems` is (article rows and version metadata). An article with
 	no live version, no approver, or Administrator or Guest as approver is left to
@@ -431,7 +445,7 @@ def self_approved_notes(articles, versions):
 		if version is None or not approver or _folded(approver) in _NEVER_APPROVERS:
 			continue
 		hands = _hands_in(version, approver)
-		if hands:
+		if _owns(version, approver):
 			notes.append(
 				{
 					"check": NOTE_SELF_APPROVED,
@@ -530,9 +544,8 @@ def _open_version_problems(name, article, versions, add):
 
 
 def _hands_in(version, user):
-	"""What ``user`` did to ``version``, as phrases: the author's side (the same list as
-	``workflow._hands_in``). Until 2026-12-09 it stopped them approving it; since then it only puts
-	the article in :func:`self_approved_notes`."""
+	"""What ``user`` did to ``version`` that stops them approving it, as phrases (the approval
+	rules' own list, ``workflow.approval_problems``), unless they own it (:func:`_owns`)."""
 	me = _folded(user)
 	did = []
 	if me == _folded(_get(version, "owner")):
@@ -544,6 +557,13 @@ def _hands_in(version, user):
 	if me == _folded(_get(version, "ai_requested_by")):
 		did.append("asked an AI to draft it")
 	return did
+
+
+def _owns(version, user):
+	"""Whether ``user`` created ``version`` or asked an AI to draft it (``workflow._owns``): the only
+	approver who may have published it alone (2026-12-09)."""
+	me = _folded(user)
+	return bool(me) and me in {_folded(_get(version, "owner")), _folded(_get(version, "ai_requested_by"))}
 
 
 def _and(parts):

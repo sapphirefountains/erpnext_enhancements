@@ -7,11 +7,12 @@ WI-080 PR 2, ADR 0017. ``knowledge_base/workflow.py`` and ``knowledge_base/conte
 frappe, so every branch runs here, bench-free and with no stub:
 
 * **Approval** (``approval_problems``): a KB Approver who is a named person with a System User
-  login (never Administrator, which holds every role, and never Guest), signed in from a browser
-  and not acting through an AI gate card, on a version that is In Review and still the copy they
-  opened. Each rule alone refuses, and the refusal names it. Since 2026-12-09 the approver may be
-  the owner, the submitter, a contributor or the AI requester: a KB Approver may publish their own
-  draft, and a KB Author's draft still needs a KB Approver, because only a KB Approver approves.
+  login (never Administrator, which holds every role, and never Guest), not the owner, the
+  submitter, a contributor or the AI requester, signed in from a browser and not acting through an
+  AI gate card, on a version that is In Review and still the copy they opened. Each rule alone
+  refuses, and the refusal names it. The one exemption (2026-12-09, ``self_publish``, which only
+  ``publish_draft`` sets) waives the rule on hands for the version's owner or AI requester, and for
+  nobody else: a contributor or a past submitter of someone else's draft is still refused.
 * **Content changes only in Draft**, and every saver of a change is a contributor.
 * **Article numbers** (2026-09-29) are ``<PREFIX>-<DD>-<NNNN>`` by kind and department
   (``SOP-06-0001``), one definition in ``constants``: every written form reads as the canonical one,
@@ -116,6 +117,7 @@ def _approve(
 	gate=None,
 	opened=OPENED,
 	user_type=K.APPROVER_USER_TYPE,
+	**exemption,
 ):
 	return W.approval_problems(
 		version,
@@ -125,6 +127,7 @@ def _approve(
 		browser=browser,
 		gate_flags=gate or {},
 		opened_modified=opened,
+		**exemption,
 	)
 
 
@@ -350,47 +353,28 @@ class TestApproval(unittest.TestCase):
 	def test_nothing_stored_is_nothing_to_approve(self):
 		self.assertIn("no saved version", _approve(None)[0])
 
-	def test_a_kb_approver_who_had_a_hand_in_it_may_approve_it(self):
-		"""2026-12-09, the operations manager: a KB Approver may publish their own draft. Until then
-		each of these was refused with "so a different KB Approver must approve it"."""
+	def test_everyone_who_had_a_hand_in_it_is_refused(self):
 		cases = {
-			"owner": {"owner": APPROVER},
-			"submitter": {"submitted_by": APPROVER},
-			"contributor": {"contributors": f"{AUTHOR}\n{APPROVER}"},
-			"ai requester": {"ai_requested_by": APPROVER},
-			"all four": {
-				"owner": APPROVER,
-				"submitted_by": APPROVER,
-				"contributors": APPROVER,
-				"ai_requested_by": APPROVER,
-			},
-			"any case and stray space": {"owner": " Jared@Example.com "},
+			"owner": ({"owner": APPROVER}, "created it"),
+			"submitter": ({"submitted_by": APPROVER}, "submitted it"),
+			"contributor": ({"contributors": f"{AUTHOR}\n{APPROVER}"}, "changed its content"),
+			"ai requester": ({"ai_requested_by": APPROVER}, "asked an AI"),
 		}
-		for label, values in cases.items():
+		for label, (values, phrase) in cases.items():
 			with self.subTest(label):
-				self.assertEqual(_approve(_in_review(**values)), [])
-
-	def test_the_author_approving_their_own_draft_needs_the_approver_role(self):
-		"""A KB Author's draft still needs a KB Approver: the author is refused for the role alone, and
-		nothing in the refusal says they wrote it."""
-		problems = _approve(_in_review(), user=AUTHOR, roles=(K.AUTHOR_ROLE,))
-		self.assertEqual(len(problems), 1)
-		self.assertIn(f"only a {K.APPROVER_ROLE} can approve", problems[0])
-		self.assertNotIn("different", problems[0])
-		self.assertNotIn("created it", problems[0])
-		# The same author, once they hold KB Approver, may approve it.
-		self.assertEqual(_approve(_in_review(), user=AUTHOR), [])
-
-	def test_an_ai_drafted_version_its_requester_approves_still_refuses_the_card(self):
-		"""The requester's own AI draft counts as their own draft, so they may approve it in their
-		browser; an AI gate card still never approves it, whoever confirmed it."""
-		version = _in_review(ai_requested_by=APPROVER, owner=APPROVER, submitted_by=APPROVER)
-		self.assertEqual(_approve(version), [])
-		for gate in ({"ai_gate_pending": "AIPA-0001"}, {"ai_gate_bypass": True}):
-			with self.subTest(gate=gate):
-				problems = _approve(version, gate=gate)
+				problems = _approve(_in_review(**values))
 				self.assertEqual(len(problems), 1)
-				self.assertIn("AI", problems[0])
+				self.assertIn(phrase, problems[0])
+				self.assertIn("different", problems[0])
+
+	def test_identity_is_compared_without_case_or_stray_space(self):
+		self.assertTrue(_approve(_in_review(owner=" Jared@Example.com ")))
+		self.assertTrue(_approve(_in_review(contributors=f"{AUTHOR}, JARED@example.com")))
+
+	def test_the_author_approving_their_own_draft_hears_every_reason_in_one_sentence(self):
+		problems = _approve(_in_review(), user=AUTHOR)
+		self.assertEqual(len(problems), 1)
+		self.assertIn("created it, submitted it for review and changed its content", problems[0])
 
 	def test_a_changed_or_unknown_copy_is_refused(self):
 		for opened in ("2026-09-25 10:15:00.123457", "2026-09-25 10:15:00", None, "", "yesterday"):
@@ -408,9 +392,7 @@ class TestApproval(unittest.TestCase):
 			opened=None,
 			user_type="Website User",
 		)
-		# Six: the role, the user type, the browser, the AI card, the state and the copy. Owning it is
-		# no longer one (2026-12-09).
-		self.assertEqual(len(problems), 6)
+		self.assertEqual(len(problems), 7)
 
 	def test_the_refusal_is_one_sentence_naming_each_rule(self):
 		message = W.refusal("KBV-00012", "approved", ["a", "b"])
@@ -426,6 +408,70 @@ class TestApproval(unittest.TestCase):
 			with self.subTest(name=name):
 				self.assertIs(parameters[name].kind, inspect.Parameter.KEYWORD_ONLY)
 				self.assertIs(parameters[name].default, inspect.Parameter.empty)
+		# The exemption is keyword-only and off unless publish_draft asks for it.
+		self.assertIs(parameters["self_publish"].kind, inspect.Parameter.KEYWORD_ONLY)
+		self.assertIs(parameters["self_publish"].default, False)
+
+
+class TestSelfPublishExemption(unittest.TestCase):
+	"""2026-12-09, narrowed by the security review the same day: ``self_publish`` (set only by
+	``publish_draft``) waives the rule on hands for the version's **owner or AI requester**, and for
+	nobody else. A contributor or a past submitter of someone else's draft is refused with or
+	without it, so a KB Approver who fixes a typo in a KB Author's draft cannot then publish it
+	alone."""
+
+	def test_the_owner_and_the_ai_requester_are_exempt(self):
+		cases = {
+			# publish_draft's own save makes the owner its submitter too, and they may have edited it.
+			"owner": {"owner": APPROVER, "submitted_by": APPROVER, "contributors": APPROVER},
+			"ai requester": {"ai_requested_by": APPROVER, "submitted_by": APPROVER},
+			"owner, with another contributor": {"owner": APPROVER, "contributors": f"{APPROVER}\n{AUTHOR}"},
+			"any case and stray space": {"owner": " Jared@Example.com ", "submitted_by": APPROVER},
+		}
+		for label, values in cases.items():
+			with self.subTest(label):
+				self.assertEqual(_approve(_in_review(**values), self_publish=True), [])
+				# Without the exemption the same approver is refused.
+				self.assertIn("different", _approve(_in_review(**values))[0])
+
+	def test_a_contributor_or_a_past_submitter_is_not_exempt(self):
+		cases = {
+			"contributor": ({"contributors": f"{AUTHOR}\n{APPROVER}"}, "changed its content"),
+			"past submitter": ({"submitted_by": APPROVER}, "submitted it for review"),
+			"both": (
+				{"submitted_by": APPROVER, "contributors": f"{AUTHOR}\n{APPROVER}"},
+				"submitted it for review and changed its content",
+			),
+		}
+		for label, (values, phrase) in cases.items():
+			with self.subTest(label):
+				problems = _approve(_in_review(**values), self_publish=True)
+				self.assertEqual(len(problems), 1, problems)
+				self.assertIn(phrase, problems[0])
+				self.assertIn("different", problems[0])
+
+	def test_the_exemption_waives_only_the_rule_on_hands(self):
+		"""The role, the account, the browser, the AI card, the state and the copy still hold."""
+		mine = {"owner": APPROVER, "submitted_by": APPROVER}
+		problems = _approve(
+			_in_review(review_state=W.DRAFT, **mine),
+			roles=(K.AUTHOR_ROLE,),
+			browser=False,
+			gate={"ai_gate_pending": "AIPA-0001"},
+			opened=None,
+			user_type="Website User",
+			self_publish=True,
+		)
+		self.assertEqual(len(problems), 6, problems)
+		self.assertTrue(_approve(_in_review(**mine), user="Administrator", self_publish=True))
+		self.assertTrue(_approve(_in_review(owner="Guest"), user="Guest", self_publish=True))
+
+	def test_it_never_makes_a_kb_author_an_approver(self):
+		"""An approver with no hand in it needs no exemption, and the exemption never stands in for
+		the role: a KB Author's own draft still needs a KB Approver, and the refusal says only that."""
+		self.assertEqual(_approve(_in_review(), self_publish=True), [])
+		problems = _approve(_in_review(), user=AUTHOR, roles=(K.AUTHOR_ROLE,), self_publish=True)
+		self.assertEqual(problems, [f"only a {K.APPROVER_ROLE} can approve a version"])
 
 
 class TestApproversAreNamedPeople(unittest.TestCase):

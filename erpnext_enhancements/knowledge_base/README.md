@@ -72,11 +72,13 @@ whole matrix, so an added row fails the build as surely as a changed one.
 KB Author and KB Approver hold the same DocPerm. What makes an approver different is enforced in
 code (`workflow.approval_problems`, applied by the Version controller since PR 2 and asked first by
 `approve_and_publish` since PR 3): the approver holds KB Approver, is a named person with a System User login
-(never Administrator or Guest), approves from a signed-in browser and not through an AI gate card, and
-approves the version exactly as they opened it. Since 2026-12-09 the approver **may** be its owner,
-submitter, a contributor or the person who asked an AI to draft it: a KB Approver may publish their
-own draft, and a KB Author's still needs a KB Approver. See "The rules" below and "KB Approvers
-publish their own drafts (2026-12-09)".
+(never Administrator or Guest), is not the owner, the submitter, a contributor or the person who
+asked an AI to draft it, approves from a signed-in browser and not through an AI gate card, and
+approves the version exactly as they opened it. One exception since 2026-12-09: a KB Approver may
+publish **their own draft**, one they created or asked an AI to draft, with Publish. Changing or
+submitting someone else's draft does not make it theirs, and a KB Author's draft still needs a KB
+Approver who had no hand in it. See "The rules" below and "KB Approvers publish their own drafts
+(2026-12-09)".
 
 ### Server-set fields
 
@@ -177,6 +179,8 @@ broken rule is reported, in one sentence that names it:
   `approval_problems` is pure, so it takes `user_type` as a keyword argument with no default; the
   controller reads it from the User row at approval, not from the session, which recorded it at
   login;
+- the approver is **not the owner, the submitter, a contributor or the AI requester**, except on
+  the one path below;
 - the request comes from **a person signed in in a browser**: `signed_in_browser`, imported from
   `marketing/publish/workflow.py` so both modules share one definition. A token, an API key, a
   background job and the console are refused;
@@ -185,10 +189,16 @@ broken rule is reported, in one sentence that names it:
 - the version is **In Review**;
 - the stored `modified` equals `flags.kb_opened_modified`, the copy the approver opened.
 
-Until 2026-12-09 there was one more: the approver was not the owner, the submitter, a contributor
-or the AI requester. The operations manager dropped it for KB Approvers (ADR 0017's amendment of
-2026-12-09), so a KB Approver may approve a version they had a hand in. The approver is recorded as
-before, and the Integrity report lists such articles for information.
+**The one exception** (ADR 0017's amendment of 2026-12-09, narrowed by the security review the same
+day): a KB Approver may publish their own draft with `publish_draft`. "Their own" is the version's
+`owner` or its `ai_requested_by`, nothing wider (`workflow._owns`); a contributor or a past
+submitter (`submitted_by` survives Withdraw and Request Changes) does not count. The endpoint sets
+`doc.flags.kb_self_publish` in server code, never from the request, and the controller passes it to
+`approval_problems` as `self_publish`, which waives the rule on hands only when the **stored** row's
+owner or AI requester is the signed-in user. `approve_and_publish` never sets it, so an approver who
+changed someone else's draft, or the owner after choosing Submit for Review, still needs a second KB
+Approver. The approver is recorded as before, and the Integrity report lists self-published
+articles for information.
 
 The rules read the version **as stored** (`get_doc_before_save()`, which v16 loads `FOR UPDATE`),
 never the copy in memory, and the copy being submitted must have the same content. Marketing's own
@@ -328,8 +338,8 @@ refuses in one sentence that names every broken rule.
 | `submit_for_review(version)` | POST | Draft -> In Review; review ToDos raised. Its body is `submit_version(doc, ask)` since PR 6b, not whitelisted, which the drafting tool also calls | KB Author, KB Approver | no |
 | `withdraw(version)` | POST | In Review -> Draft; review ToDos closed | its creator, submitter or a contributor | no |
 | `request_changes(version, note)` | POST | In Review -> Draft; the note kept in `review_note`; the author's ToDo raised | a KB Approver with no hand in it | **yes** |
-| `approve_and_publish(version, modified)` | POST | In Review -> Published; the article written | a KB Approver, their own version included since 2026-12-09 (`approval_problems`) | **yes** |
-| `publish_draft(version, modified)` | POST | Draft -> In Review -> Published in one request, with no review ToDos; the article written (2026-12-09) | a KB Approver, on a Draft they had a hand in (`publish_draft_problems`) | **yes** |
+| `approve_and_publish(version, modified)` | POST | In Review -> Published; the article written | a KB Approver with no hand in it (`approval_problems`) | **yes** |
+| `publish_draft(version, modified)` | POST | Draft -> In Review -> Published in one request, with no review ToDos; the article written (2026-12-09) | a KB Approver, on a Draft they created or asked an AI to draft (`publish_draft_problems`) | **yes** |
 | `discard(version)` | POST | Draft -> Discarded (kept, never deleted) | its creator, submitter, a contributor, or a KB Approver | no |
 | `confirm_still_accurate(article)` | POST | the review clock restarts | the process owner, or a KB Approver | **yes** |
 | `retire(article, reason)` | POST | Published -> Retired (nothing deleted) | a KB Approver, with no revision open | **yes** |
@@ -340,18 +350,19 @@ refuses in one sentence that names every broken rule.
 by an API key or an OAuth bearer (how Triton and the MCP connect), a background job, the console,
 and a confirmed AI Pending Action are all refused. That is the approval path (approving, publishing,
 sending back, retiring, confirming) plus the two endpoints that return draft text. "A hand in it" is
-being the version's owner, submitter, a contributor or its AI requester; since 2026-12-09 it no longer
-stops a KB Approver approving, but it still stops them sending a version back (Request Changes) and
-still keeps them off the review ToDos. Administrator and Guest never approve, publish, send back,
-retire or confirm, whatever roles they hold, and neither does any account whose `User.user_type`
-(read from the User row at that moment) is not System User.
+being the version's owner, submitter, a contributor or its AI requester. It stops a person approving
+(except their own draft through Publish, below), sending a version back (Request Changes) and being
+asked to review it. Administrator and Guest never approve, publish, send back, retire or confirm,
+whatever roles they hold, and neither does any account whose `User.user_type` (read from the User
+row at that moment) is not System User.
 
 ### KB Approvers publish their own drafts (2026-12-09)
 
 The operations manager, asked how the form could make reviewing and publishing quick, chose: **a KB
 Approver may publish their own draft**; **one Publish button** for it; **the Preview in a panel** on
 the draft form; and **margins for the browser's Print**. ADR 0017's amendment of 2026-12-09 and WI-080,
-"Decided 2026-12-09".
+"Decided 2026-12-09". The security review of the same day narrowed "their own" to a draft they
+created or asked an AI to draft, and kept the two-person rule for everyone else's.
 
 - **`publish_draft`** is Submit for Review and Approve and Publish in one request, inside
   `publish.run`: `publish.transition(SUBMIT_FOR_REVIEW, ..., ask_reviewers=False)` stamps
@@ -362,18 +373,24 @@ the draft form; and **margins for the browser's Print**. ADR 0017's amendment of
   button, never a row of `TRANSITIONS`.
 - **`workflow.publish_draft_problems`** is what it asks, every broken rule in one sentence: the
   approver rules (a KB Approver, a named System User, a browser, no AI card), the version is a Draft,
-  the person had a hand in it ("only a draft you created or changed can be published in one step;
-  submit it for review so it can be approved"), everything Submit for Review asks of the content
-  (`_draft_content_problems`, shared with `submit_problems`), and the copy is the one they opened. The
-  controller's `before_submit` and `on_submit` still run `approval_problems` against the stored row.
-- **Someone else's draft still goes through review**: the approver submits it, and then may approve
-  it. A **KB Author** who is not a KB Approver is refused Publish and submits for review as before.
+  it is theirs: its `owner` or `ai_requested_by` ("only a draft you created, or asked an AI to draft,
+  can be published in one step; submit it for review so another KB Approver can approve it"),
+  everything Submit for Review asks of the content (`_draft_content_problems`, shared with
+  `submit_problems`), and the copy is the one they opened. The controller's `before_submit` and
+  `on_submit` still run `approval_problems` against the stored row, with `self_publish` from the
+  server-set `flags.kb_self_publish`, so a contributor is refused there too even if the endpoint's
+  check were bypassed.
+- **Someone else's draft still goes through review**, a draft the approver only changed or once
+  submitted included: it is submitted, and a KB Approver who had no hand in it approves it. A **KB
+  Author** who is not a KB Approver is refused Publish and submits for review as before.
   Submit for Review stays on the form, under Actions beside Publish, for an approver who wants
   another to read it. Each state has one loose, primary button (Publish, Submit for Review or
   Approve and Publish), which keeps the form within the two-button toolbar rule.
 - **The form** offers Publish (primary) when `version_actions` does, and asks once: the draft becomes
-  company guidance; they are approving their own draft and are recorded as its approver; read the
-  Preview first. A dirty form is saved first. On success it opens the article.
+  company guidance; they are approving a draft they created (or asked an AI to draft) without a
+  second KB Approver, and are recorded as its approver; read the Preview first. A dirty form is saved
+  first. On success it opens the article. The Preview panel's own Publish is disabled on its first
+  click, so a double-click asks once, and a closed panel's markup is removed.
 - **What did not change:** no AI card ever approves or publishes (the drafting tool's only move is
   Submit for Review); a token, a job or the console cannot; Administrator and Guest never can; review
   ToDos and Request Changes are unchanged (`reviewers_for`, `request_changes_problems`); the approver
@@ -612,19 +629,20 @@ background job whose result is stored as a File, or queued on the redis the depl
   | Number | the name is a canonical article number (`SOP-06-0001`, case-sensitive, so a lowercase one written past the ORM is caught), never `0000`, in a real block, in the article's own department, and with its kind's prefix; the live version was approved in the same department |
   | Live version | exists, belongs to the article, is submitted, is Published, and is at the article's `version_number`; no other version of the article is Published |
   | Approved text | the article's `content_hash` is `content.content_hash` of the live version (catches the approved version edited), **and** the article's own text hashes the same (catches the article edited, which is what every reader and AI tool reads). Presentation and keyword order do not count, as in the hash. And (PR 5) the article's kind is its live version's: the kind is not hashed, so it is compared on its own. Since 2026-09-29 no kind on either side is a problem too (the number is made from the kind) |
-  | Approver | recorded, the same on the article and the live version, and never Administrator or Guest |
+  | Approver | recorded, the same on the article and the live version, never Administrator or Guest, and not the live version's submitter, a contributor or anyone else with a hand in it, unless they are its owner or AI requester (who may publish their own draft since 2026-12-09) |
   | Version state | a known state at the docstatus it must have (Published and Superseded submitted; Draft, In Review and Discarded not; never 2); a Published or Superseded version belongs to an article that exists |
   | Open versions | at most one open (Draft or In Review, docstatus 0) per article, and none on a Retired article |
   | Public file | no File attached to either doctype is public |
 
-  **Self-approved articles are listed, not flagged** (2026-12-09). An approver who had a hand in the
-  live version (created, submitted, changed or asked an AI for it) is allowed since KB Approvers may
-  publish their own drafts, so it is no longer an Approver problem. With **Show Self-Approved** ticked
-  (the Desk form's default), each such article gets one row after any problems, with Check
-  "Self-approved" and a detail beginning "For information, not a problem", and the message counts
-  them (`reporting.self_approved_notes`, `wants_notes`). The filter missing means none, so an emailed
-  report (Auto Email Report, "only if there is data") or an AI tool's `generate_report` still returns
-  zero rows on a healthy site. "Self-approved" is not a check, so it is not in the table above.
+  **Self-published articles are listed, not flagged** (2026-12-09). An approver who is the live
+  version's owner or AI requester is allowed since KB Approvers may publish their own drafts, so it
+  is not an Approver problem; an approver who only changed or submitted it still is. With **Show
+  Self-Approved** ticked (it is unticked by default), each self-published article gets one row after
+  any problems, with Check "Self-approved" and a detail beginning "For information, not a problem",
+  and the message counts them (`reporting.self_approved_notes`, `wants_notes`). Unticked means none,
+  so an emailed report (an Auto Email Report saved from the filter dialog, "only if there is data")
+  or an AI tool's `generate_report` still returns zero rows on a healthy site. "Self-approved" is
+  not a check, so it is not in the table above.
 
   **It never selects a draft's text and never quotes any text.** Four bound queries: every article
   (published text, read to hash it); every version's metadata (`reporting.INTEGRITY_VERSION_FIELDS`,
@@ -1055,9 +1073,11 @@ person's decision. The people WI-080 names:
    IN ('KB Author','KB Approver') ORDER BY parent`` lists exactly the people above, and the Finance & Accounting Manager's row
    says KB Approver. A technician (no KB role) appears nowhere.
 
-A KB Approver may write drafts too, and since 2026-12-09 may publish their own (Publish on the draft,
-recorded as its approver). Any one of them can approve the purchasing agent's draft; an approver who
-wants a second reader submits for review instead, and the others are asked.
+A KB Approver may write drafts too, and since 2026-12-09 may publish one they created or asked an AI
+to draft (Publish on the draft, recorded as its approver). Any one of them with no hand in it can
+approve the purchasing agent's draft; an approver who changed it needs one of the others. An
+approver who wants a second reader for their own draft submits it for review instead, and the
+others are asked.
 
 **KB Mirror** (PR 8) is a third role, and not a person's. `patches/seed_knowledge_base_mirror_role.py`
 (`[post_model_sync]`) creates it with `desk_access = 0` and grants it to nobody; no DocPerm anywhere

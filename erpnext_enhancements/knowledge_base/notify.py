@@ -10,8 +10,9 @@ and then raises the ones the new state needs:
 * **In Review**: one ToDo per KB Approver asked to review it (``workflow.reviewers_for``: enabled
   System Users holding KB Approver, less Administrator, Guest, the owner, the submitter, the
   contributors and the AI requester, who are on the author's side). Not when a KB Approver
-  publishes their own draft in one step (``publish_draft``, 2026-12-09): it passes through In Review
-  inside one request, so nobody is asked (``ask_reviewers=False``);
+  publishes a draft they created or asked an AI to draft in one step (``publish_draft``,
+  2026-12-09): it passes through In Review inside one request, so nobody is asked
+  (``ask_reviewers=False``);
 * **Draft, after Request Changes**: one ToDo for its author (the submitter, or its creator), so the
   person who has to act hears about it;
 * anything else (Draft after a withdrawal, Published, Superseded, Discarded): none.

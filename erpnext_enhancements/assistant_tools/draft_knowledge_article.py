@@ -28,8 +28,9 @@ open), with ``ai_drafted`` and ``ai_requested_by`` set, and with
 function as the Submit for Review button, the person who asked recorded as its
 submitter. It never approves, publishes, sends back, withdraws, discards,
 retires or confirms, and never returns any version's text: a result is a name, a
-state, a count and a link. A KB Approver, signed in to a browser, approves it in
-the Desk (since 2026-12-09 that may be the requester, if they hold KB Approver).
+state, a count and a link. A different KB Approver, signed in to a browser,
+approves it in the Desk once it is in review. Since 2026-12-09 a requester who
+holds KB Approver may instead publish the Draft themselves, with Publish.
 
 ``requires_permission`` is the drafts' doctype, so FAC lists the tool only to KB
 Authors and KB Approvers. Triton is never offered it: its own PR adds this name
@@ -143,8 +144,8 @@ class DraftKnowledgeArticle(BaseTool):
                     "default": False,
                     "description": (
                         "true to also submit the draft for review in the same card. You confirm the "
-                        "card yourself and are recorded as its submitter; a KB Approver then approves "
-                        "it in ERPNext."
+                        "card yourself and are recorded as its submitter, so a different KB Approver "
+                        "approves it."
                     ),
                 },
             },
