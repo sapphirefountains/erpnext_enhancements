@@ -51,8 +51,10 @@ MESSAGE_LIMIT = 3900
 #: flushes the queue and restarts the workers), and the sweep tells the person to ask again.
 STUCK_AFTER_MINUTES = 10
 
-#: The background job. This bench has ONE worker for the long, default and short queues alike, so an
-#: answer holds that worker for as long as it runs and every other background job waits behind it.
+#: The background job, on the ``long`` queue. In the repository's process units
+#: (``infra/configs/systemd``) that queue has workers of its own, ``background_workers`` of them (1 when
+#: unset), apart from the short and default ones; the development Procfile ran one worker for every
+#: queue. Either way an answer holds a worker for as long as it runs, and the jobs behind it wait.
 #: Hence the limits below: one question in flight per person, an hourly cap per person (Claude Chat
 #: Settings), and a wall-clock budget for the whole answer that the job timeout sits above.
 JOB_METHOD = "erpnext_enhancements.claude_chat.agent.run"

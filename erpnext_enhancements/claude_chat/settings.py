@@ -56,7 +56,10 @@ def test_connection():
 	def add(check, ok, detail):
 		results.append({"check": check, "ok": bool(ok), "detail": detail})
 
+	from erpnext_enhancements.claude_chat.auth import gateway_problem
+
 	gateway = frappe.db.get_value("User", c.GATEWAY_USER, "enabled")
+	problem = gateway_problem()
 	if gateway is None:
 		detail = _(
 			"Missing. Run bench --site {0} execute erpnext_enhancements.claude_chat.gateway.ensure "
@@ -66,9 +69,14 @@ def test_connection():
 		detail = _(
 			"Disabled, so every Google Chat event is refused. Enable the user to switch Claude back on."
 		)
+	elif problem:
+		detail = _(
+			"Every Google Chat event is refused: {0}. It must be a Website User with no roles; remove "
+			"what was added to it."
+		).format(problem)
 	else:
-		detail = _("Present and enabled.")
-	add("Gateway account", bool(gateway), detail)
+		detail = _("Present, enabled, a Website User with no roles.")
+	add("Gateway account", not problem, detail)
 
 	try:
 		import anthropic

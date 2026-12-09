@@ -63,6 +63,7 @@ MODULES = (
 	"chat_api",
 	"gateway",
 	"doctype.claude_chat_link.claude_chat_link",
+	"doctype.claude_chat_settings.claude_chat_settings",
 )
 STUBBED = (
 	"frappe",
@@ -221,6 +222,12 @@ def _install_stubs():
 
 		def set_value(self, *args, **kwargs):
 			self.sets.append(args)
+
+		def sql(self, query, values=(), as_dict=False):
+			# Only events.lock_asker's locking read goes through here.
+			assert "`tabClaude Chat Link`" in query and query.endswith("for update"), query
+			rows = [r for r in frappe.links.values() if r.get("chat_user") == values[0]]
+			return [_Dict(user=r.get("user"), status=r.get("status")) for r in rows]
 
 		def delete(self, doctype, filters=None):
 			self.deletes.append((doctype, filters))
@@ -494,6 +501,50 @@ class TestGoogleToken(unittest.TestCase):
 			del requests.get
 			frappe_stub.cache.data.clear()
 
+	def test_a_failed_fetch_is_remembered_briefly_and_still_refuses(self):
+		"""A Google outage must not cost every event the 5-second timeout. Fails closed throughout."""
+		fetched, down = [], [True]
+
+		class Response:
+			def raise_for_status(self):
+				if down[0]:
+					raise ConnectionError("503")
+
+			def json(self):
+				return {"k1": "PEM"}
+
+		requests = sys.modules["requests"]
+		requests.get = lambda url, timeout=None: fetched.append(url) or Response()
+		frappe_stub.cache.data.clear()
+		url = m.constants.CHAT_CERTS_URL
+		expect = m.google_token.expectation("Project number", "", "123456789")
+		try:
+			for _ in range(5):
+				with self.assertRaises(m.google_token.TokenRejected):
+					m.google_token.fetch_certs(url)
+			self.assertEqual(len(fetched), 1)  # one try, then refusals without a fetch
+			# verify() passes the reason through, so the Error Log says what happened.
+			with self.assertRaises(m.google_token.TokenRejected) as raised:
+				m.google_token.verify("a.b.c", expect, decode=lambda *a, **k: {})
+			self.assertIn("could not be fetched", str(raised.exception))
+			self.assertEqual(len(fetched), 1)
+			# 30 seconds later, Google is back: the next event fetches and succeeds.
+			frappe_stub.cache.delete_value("claude_chat_certs_failed|" + url)
+			down[0] = False
+			self.assertEqual(m.google_token.fetch_certs(url), {"k1": "PEM"})
+			self.assertEqual(len(fetched), 2)
+			# A refresh that fails keeps the copy already held, and the next refresh waits too.
+			down[0] = True
+			frappe_stub.cache.delete_value("claude_chat_certs_refreshed|" + url)
+			with self.assertRaises(m.google_token.TokenRejected):
+				m.google_token.fetch_certs(url, refresh=True)
+			frappe_stub.cache.delete_value("claude_chat_certs_refreshed|" + url)
+			self.assertEqual(m.google_token.fetch_certs(url, refresh=True), {"k1": "PEM"})
+			self.assertEqual(len(fetched), 3)
+		finally:
+			del requests.get
+			frappe_stub.cache.data.clear()
+
 	def test_a_refusal_never_quotes_the_token(self):
 		project = m.google_token.expectation("Project number", "", "123456789")
 
@@ -521,15 +572,27 @@ class TestAuthHook(unittest.TestCase):
 		frappe_stub.local.form_dict = _Dict(type="MESSAGE")
 		frappe_stub.headers = {"Authorization": "Bearer a.b.c"}
 		frappe_stub.settings["enabled"] = 1
-		frappe_stub.users = {m.constants.GATEWAY_USER: {"enabled": 1}}
+		frappe_stub.users = {m.constants.GATEWAY_USER: {"enabled": 1, "user_type": "Website User"}}
 		frappe_stub.cache.data.clear()
 		frappe_stub.errors.clear()
 		self.verified = []
 		self._verify = m.google_token.verify
 		m.google_token.verify = lambda token, expect, **k: self.verified.append((token, expect)) or {"ok": 1}
+		self.roles = []  # the gateway's tabHas Role rows
+		self._get_all = frappe_stub.get_all
+
+		def get_all(doctype, filters=None, pluck=None, limit=None, **_kw):
+			if doctype != "Has Role":
+				return []
+			self.assertEqual((filters["parenttype"], filters["parent"]), ("User", m.constants.GATEWAY_USER))
+			found = [r for r in self.roles if r not in filters["role"][1]]
+			return found[:limit] if limit else found
+
+		frappe_stub.get_all = get_all
 
 	def tearDown(self):
 		m.google_token.verify = self._verify
+		frappe_stub.get_all = self._get_all
 
 	def test_a_verified_event_runs_as_the_gateway_with_its_form_kept(self):
 		m.auth.accept_google_chat_event()
@@ -592,6 +655,33 @@ class TestAuthHook(unittest.TestCase):
 			m.auth._log_refusal = original
 		self.assertEqual(len(self.verified), 1)  # the token was good; the account decided it
 		self.assertIn("missing or disabled", reasons[0])
+
+	def test_the_gateway_must_stay_a_roleless_website_user(self):
+		"""Fails closed if anyone ever gives the gateway account a role or makes it a System User."""
+		reasons, original = [], m.auth._log_refusal
+		m.auth._log_refusal = reasons.append
+		try:
+			for change, roles, reason in (
+				({"user_type": "System User"}, [], "not a Website User"),
+				({}, ["Customer"], "has a role"),
+				({}, ["All", "Guest", "Supplier"], "has a role"),
+			):
+				with self.subTest(change=change, roles=roles):
+					frappe_stub.session.user = "Guest"
+					frappe_stub.users = {
+						m.constants.GATEWAY_USER: dict({"enabled": 1, "user_type": "Website User"}, **change)
+					}
+					self.roles = roles
+					self._assert_untouched()
+					self.assertIn(reason, reasons[-1])
+			# The implicit roles are not roles anyone gave it.
+			frappe_stub.users = {m.constants.GATEWAY_USER: {"enabled": 1, "user_type": "Website User"}}
+			self.roles = ["All", "Guest"]
+			m.auth.accept_google_chat_event()
+			self.assertEqual(frappe_stub.session.user, m.constants.GATEWAY_USER)
+			self.assertIsNone(m.auth.gateway_problem())
+		finally:
+			m.auth._log_refusal = original
 
 	def test_the_flag_alone_is_not_enough(self):
 		frappe_stub.local.flags[m.auth.VERIFIED_FLAG] = True
@@ -684,6 +774,8 @@ class TestEvents(unittest.TestCase):
 
 	def setUp(self):
 		frappe_stub.records = {}
+		# The row queue_question locks: the asker's link (link.check itself is replaced in _handle).
+		frappe_stub.links = {"L1": {"chat_user": "users/42", "status": "Linked", "user": "pat@example.com"}}
 		frappe_stub.inserted.clear()
 		frappe_stub.enqueued.clear()
 		frappe_stub.db.sets.clear()
@@ -691,7 +783,10 @@ class TestEvents(unittest.TestCase):
 
 	def tearDown(self):
 		frappe_stub.records = {}
+		frappe_stub.links = {}
 		frappe_stub.settings.pop("max_questions_per_hour", None)
+		for name in ("sql", "commit", "exists"):
+			frappe_stub.db.__dict__.pop(name, None)  # a test's wrapper over the stub's own method
 
 	def _handle(self, payload, linked=None, refusal=None):
 		original = m.link.check, m.link.issue_token
@@ -718,8 +813,10 @@ class TestEvents(unittest.TestCase):
 		self.assertIn("only help accounts in this organization", reply["text"])
 
 	def test_no_email_with_a_domain_set_is_refused(self):
+		# Linked (in the Desk, say) makes no difference: no email, no answer.
 		reply = self._handle(_addon(email=""), linked="pat@example.com")
 		self.assertIn("only help accounts in this organization", reply["text"])
+		self.assertEqual(frappe_stub.inserted, [])
 
 	def test_a_retried_delivery_is_answered_once(self):
 		frappe_stub.records = {"r1": {"message_name": "spaces/AAA/messages/M1"}}
@@ -741,9 +838,9 @@ class TestEvents(unittest.TestCase):
 		self.assertIn("no longer linked", reply["text"])
 		self.assertEqual(frappe_stub.db.sets[-1][-1], "Revoked")
 
-	def _queue(self, payload=None):
+	def _queue(self, payload=None, post=None):
 		original = m.chat_api.create_message, m.chat_api.client_message_id
-		m.chat_api.create_message = lambda *a, **k: {"name": "spaces/AAA/messages/W1"}
+		m.chat_api.create_message = post or (lambda *a, **k: {"name": "spaces/AAA/messages/W1"})
 		m.chat_api.client_message_id = lambda name: "client-" + name.lower()
 		try:
 			return self._handle(payload or _addon(), linked="pat@example.com")
@@ -792,6 +889,50 @@ class TestEvents(unittest.TestCase):
 
 	def test_a_blank_hourly_setting_means_the_default(self):
 		self.assertEqual(m.settings.get().questions_per_hour, m.constants.DEFAULT_QUESTIONS_PER_HOUR)
+
+	def test_the_limits_are_checked_under_a_lock_per_asker(self):
+		"""Two messages a second apart: the second waits for the asker's lock, and only then reads, so it
+		sees the request the first one recorded and committed while it waited."""
+		db, order = frappe_stub.db, []
+		sql, commit, exists = db.sql, db.commit, db.exists
+
+		def locking_sql(query, values=(), as_dict=False):
+			order.append(("lock", values))
+			# The first message's request, committed while this one waited for the lock.
+			frappe_stub.records["r1"] = {"asker": "pat@example.com", "status": "Queued", "creation": NOW}
+			return sql(query, values, as_dict)
+
+		db.sql = locking_sql
+		db.commit = lambda: order.append("commit") or commit()
+		db.exists = lambda doctype, name=None: order.append("read") or exists(doctype, name)
+		reply = self._queue()
+		self.assertIn("still working on your last question", reply["text"])
+		# A commit, then the lock as the very next statement, then the reads: their REPEATABLE READ
+		# snapshot is taken once the lock is held.
+		self.assertEqual(order[:3], ["commit", ("lock", ("users/42",)), "read"])
+		self.assertEqual((frappe_stub.inserted, frappe_stub.enqueued), ([], []))
+
+	def test_the_lock_is_held_through_the_insert_and_released_before_the_chat_post(self):
+		db, order = frappe_stub.db, []
+		commit = db.commit
+		db.commit = lambda: order.append(f"commit after {len(frappe_stub.inserted)} insert(s)") or commit()
+
+		def post(*a, **k):
+			order.append("post")
+			return {"name": "spaces/AAA/messages/W1"}
+
+		self.assertIsNone(self._queue(post=post))
+		self.assertEqual(order, ["commit after 0 insert(s)", "commit after 1 insert(s)", "post"])
+		self.assertEqual(len(frappe_stub.enqueued), 1)
+
+	def test_unlinked_while_waiting_for_the_lock(self):
+		for row in ({"status": "Revoked"}, {"user": "sam@example.com"}):
+			with self.subTest(**row):
+				self.setUp()
+				frappe_stub.links["L1"].update(row)
+				reply = self._queue()
+				self.assertIn("just unlinked", reply["text"])
+				self.assertEqual(frappe_stub.inserted, [])
 
 
 class TestFormatting(unittest.TestCase):
@@ -871,11 +1012,33 @@ class TestLinkRules(unittest.TestCase):
 	def test_without_a_chat_email_the_page_never_links(self):
 		"""No match by display name: anyone can set theirs to a colleague's."""
 		self.assertIsNotNone(self.problem(chat_email=""))
-		self.assertIn("System Manager", self.problem(chat_email=""))
+		# Nor is a System Manager a way round it: an event with no email is refused before the link is
+		# read (TestEvents.test_no_email_with_a_domain_set_is_refused), so a Desk link cannot serve them.
+		self.assertNotIn("System Manager", self.problem(chat_email=""))
 		import inspect
 
 		self.assertNotIn("chat_display_name", inspect.signature(m.link.link_problem).parameters)
 		self.assertNotIn("_normal", vars(m.link))
+
+	def test_the_module_cannot_be_enabled_without_an_allowed_domain(self):
+		"""What makes "no email, no answer" hold for everyone: while Claude Chat is on, a domain is set."""
+		doc = m.claude_chat_settings.ClaudeChatSettings()
+		doc.__dict__.update(
+			enabled=1,
+			google_project_number="123456789",
+			audience_type="Project number",
+			endpoint_url="",
+			allowed_domain="",
+			anthropic_api_key="not-a-real-key",
+			effort="medium",
+			max_tool_rounds=8,
+		)
+		with self.assertRaises(Thrown) as raised:
+			doc.validate()
+		self.assertIn("the allowed email domain", str(raised.exception))
+		doc.allowed_domain = "@Example.com"
+		doc.validate()
+		self.assertEqual(doc.allowed_domain, "example.com")
 
 	def test_a_system_manager_link_needs_no_chat_email_but_does_need_assistant_access(self):
 		ok = ("pat@example.com", "pat@example.com", 1, "System User", "example.com")
@@ -919,14 +1082,12 @@ class TestLinkCheck(unittest.TestCase):
 
 	def test_a_qualifying_link(self):
 		self.assertEqual(m.link.check("users/42"), ("pat@example.com", None))
-		self.assertEqual(m.link.linked_user("users/42"), "pat@example.com")
 
 	def test_assistant_access_off_is_a_refusal_not_a_link(self):
 		frappe_stub.users["pat@example.com"]["assistant_enabled"] = 0
 		user, refusal = m.link.check("users/42")
 		self.assertIsNone(user)
 		self.assertIn("Assistant Access", refusal)
-		self.assertIsNone(m.link.linked_user("users/42"))  # the job refuses too
 
 	def test_without_frappe_assistant_core_nobody_qualifies(self):
 		frappe_stub.user_fields = set()
@@ -1067,6 +1228,27 @@ class TestAgent(unittest.TestCase):
 		nudge = anthropic_stub.calls[1]["messages"][-1]["content"][-1]
 		self.assertIn("nearly up", nudge["text"])
 		self.assertEqual(len(steps), 2)
+
+	def test_the_job_checks_the_link_again_with_its_own_sentence_for_access_off(self):
+		"""The question may wait in the queue while the account changes. Access turned off gets its own
+		sentence: "no longer linked ... link it" would send the person to relink, which cannot help."""
+		doc = _Dict(self.doc, chat_user="users/42")
+		original = m.link.check
+		try:
+			m.link.check = lambda chat_user: (None, m.link.assistant_off_text())
+			with self.assertRaises(m.agent.NotReady) as raised:
+				m.agent._linked_asker(doc)
+			self.assertIn("Assistant Access is turned off", str(raised.exception))
+			self.assertNotIn("link", str(raised.exception))
+			for found in ((None, None), ("sam@example.com", None)):
+				m.link.check = lambda chat_user, found=found: found
+				with self.assertRaises(m.agent.NotReady) as raised:
+					m.agent._linked_asker(doc)
+				self.assertIn("no longer linked", str(raised.exception))
+			m.link.check = lambda chat_user: ("pat@example.com", None)
+			self.assertEqual(m.agent._linked_asker(doc), "pat@example.com")
+		finally:
+			m.link.check = original
 
 	def test_the_answer_is_recorded_before_it_is_posted(self):
 		order = []

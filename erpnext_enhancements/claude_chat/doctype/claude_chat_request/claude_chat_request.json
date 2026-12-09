@@ -43,7 +43,8 @@
    "in_standard_filter": 1,
    "label": "Status",
    "options": "Queued\nRunning\nAnswered\nFailed\nInterrupted",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "asker",
@@ -52,7 +53,8 @@
    "in_standard_filter": 1,
    "label": "Asked By",
    "options": "User",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "space_kind",

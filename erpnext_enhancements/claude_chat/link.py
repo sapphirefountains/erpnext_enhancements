@@ -17,8 +17,12 @@ the binding is made once, by the person, while they are signed in to ERPNext:
    disabled account or a Website User; Frappe Assistant Core's **Enable Assistant Access** must be on
    for the account (``User.assistant_enabled``, the switch FAC's own endpoint checks); the account's
    email must be in the allowed domain; and Chat must have shared the person's email, which must be the
-   account's own. When Chat shares no email, a System Manager links them from the Desk (a Claude Chat
-   Link row with status Linked). There is no match by display name: anyone can set theirs.
+   account's own. There is no match by display name: anyone can set theirs.
+
+**A person whose events carry no email cannot be served**, linked or not. The allowed domain is
+required while Claude Chat is enabled, and ``events.outside_domain`` refuses an event that names no
+email before the link is even looked at. A System Manager can still set a row to Linked in the Desk
+(for someone who cannot use the page), but that does not let an email-less event through.
 
 One Chat identity links to one ERPNext account and the other way round: linking revokes any other
 link either side had, and the account's owner is emailed every time a link is made
@@ -109,11 +113,6 @@ def check(chat_user):
 	return user, None
 
 
-def linked_user(chat_user):
-	"""The ERPNext account linked to ``chat_user`` and still allowed to use Claude, or None."""
-	return check(chat_user)[0]
-
-
 def issue_token(event):
 	"""Store a fresh link token for the event's Chat user and return the token itself.
 
@@ -202,8 +201,7 @@ def link_problem(chat_email, user, user_email, enabled, user_type, allowed_domai
 		return problem
 	if not (chat_email or "").strip():
 		return _(
-			"Google Chat did not share this account's email, so it can't be linked from this page. "
-			"Ask a System Manager to link it for you."
+			"Google Chat did not share this account's email, so it can't be linked, and I can't answer it."
 		)
 	return None
 

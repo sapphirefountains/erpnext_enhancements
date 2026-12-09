@@ -8,8 +8,8 @@ every queued job and kills a running one, silently. So a request is never assume
 never assumed to have died either:
 
 * A request whose job RQ still holds (queued or started, ``frappe.utils.background_jobs
-  .is_job_enqueued``) is left alone, however old: with one worker, a question can wait a long time
-  behind other jobs. If RQ cannot be asked, the row is left for the next run.
+  .is_job_enqueued``) is left alone, however old: a question can wait a long time behind other jobs on
+  its queue. If RQ cannot be asked, the row is left for the next run.
 * **Queued**, with no job, for more than five minutes: queued again, once (``attempts``). The job's
   ``_claim`` makes a second copy harmless. Still Queued after that, or Queued past
   ``constants.STUCK_AFTER_MINUTES``: the person is told to ask again.

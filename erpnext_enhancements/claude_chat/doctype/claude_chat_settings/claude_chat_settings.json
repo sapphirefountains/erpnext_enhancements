@@ -121,7 +121,7 @@
   },
   {
    "default": "20",
-   "description": "The most questions one person may ask in an hour (1 to 500). Blank or 0 means 20. One question per person runs at a time either way: this bench has one background worker, and every answer holds it.",
+   "description": "The most questions one person may ask in an hour (1 to 500). Blank or 0 means 20. One question per person runs at a time either way: every answer holds a background worker while it runs.",
    "fieldname": "max_questions_per_hour",
    "fieldtype": "Int",
    "label": "Questions per Person per Hour",

@@ -76,9 +76,13 @@ event, so each person links once, while signed in to ERPNext:
    account or a Website User, an account whose **Enable Assistant Access** is off (Frappe Assistant
    Core's per-user switch, the one its own endpoint checks), and an email outside the allowed
    domain. Chat must have shared the person's email, and it must be the account's own. There is no
-   match by display name: anyone can set theirs. When Chat shares no email, a System Manager links
-   them from the Desk: open **Claude Chat Link**, pick the row, choose the user and set the status
-   to Linked.
+   match by display name: anyone can set theirs.
+
+**A person whose events carry no email cannot be served.** The allowed domain is required while
+Claude Chat is enabled, and an event that names no email is refused as outside it before the link is
+looked at. A System Manager can still link someone in the Desk (open **Claude Chat Link**, pick the
+row, choose the user and set the status to Linked), for a person who cannot use the page, but that
+does not let an event without an email through. Setup step 5 checks this before anything is enabled.
 
 **The account's owner is emailed every time a link is made**, by the page or in the Desk: which
 Chat account, when, by whom, and how to undo it. One Chat identity links to one ERPNext account and
@@ -171,7 +175,15 @@ until **Test connection** passes every check.
    different Google Cloud project from the VM, create a service account key there and store it with
    **Set Service Account Key**; otherwise leave it empty.
 
-5. **Test connection.** It checks the gateway account, the library, the API key, posting to Chat,
+5. **On TEST first: confirm that events carry the person's email.** Every event that names no
+   email is refused (the allowed domain is required while enabled), so a Chat app whose events leave
+   `user.email` out can serve nobody, and no other check shows it. Do steps 1, 4 and 6 on TEST, point
+   the Chat app's endpoint URL (step 2) at TEST, tick **Enabled** there, and message the app from an
+   account in the allowed domain. The **Link my ERPNext account** button means the email arrived.
+   "Sorry, I can only help accounts in this organization" means it did not: stop, and do not enable
+   production. Point the endpoint URL back at production before going on.
+
+6. **Test connection.** It checks the gateway account, the library, the API key, posting to Chat,
    the tools available to you, and the event settings. Fix anything it flags, then tick
    **Enabled** and save. If it says the gateway account is missing (its patch failed once, and
    `bench migrate` never retries a patch recorded in `tabPatch Log`), create it with:
@@ -180,21 +192,23 @@ until **Test connection** passes every check.
    bench --site <the site> execute erpnext_enhancements.claude_chat.gateway.ensure
    ```
 
-6. **Assistant Access for each person.** Claude answers only people whose ERPNext account has
+7. **Assistant Access for each person.** Claude answers only people whose ERPNext account has
    Frappe Assistant Core's **Enable Assistant Access** ticked (on the User). Tick it for the
    pilot group.
 
-7. **Try it.** Message the app in Chat, press **Link my ERPNext account**, confirm on the page, and
+8. **Try it.** Message the app in Chat, press **Link my ERPNext account**, confirm on the page, and
    ask a question. The account's owner gets an email saying the link was made.
 
 ## Known limits of PR 1
 
 - **Direct messages only, read-only.** See the top of this file for what PR 2 and PR 3 add.
-- **One background worker.** The bench runs one worker for the `long`, `default` and `short`
-  queues, so an answer holds it and other background jobs wait while it runs. PR 1 bounds that:
-  one question in flight per person, an hourly cap per person (Claude Chat Settings, 20 unless set),
-  a 360-second budget for an answer's Claude calls and a 600-second job timeout. A second worker for
-  `long` is planned with PR 2.
+- **An answer holds a background worker.** Answers run on the `long` queue. The repository's
+  process units ([`infra/configs/systemd`](../../infra/configs/systemd)) give that queue workers of
+  its own, `background_workers` of them (1 when unset), apart from the `short` and `default` ones;
+  the development Procfile ran one worker for every queue. Either way an answer holds a worker while
+  it runs and the jobs behind it on that queue wait. PR 1 bounds that: one question in flight per
+  person and an hourly cap per person (Claude Chat Settings, 20 unless set), both checked under a lock
+  per person, a 360-second budget for an answer's Claude calls and a 600-second job timeout.
 - **The Google token does not cover the request body.** It proves Chat sent a request for this
   project; TLS protects the body. See the residual risks in ADR 0020.
 - **Attachments are not read yet.** A message with only an attachment gets a note saying so.

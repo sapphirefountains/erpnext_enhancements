@@ -57,15 +57,18 @@ URL is not a secret, so nothing in such a token ties the event to this project. 
 (one not built as a Workspace add-on) therefore has to use the project-number audience. A token for
 any other project is refused. Then it signs the request in as a **gateway account**, a Website User
 with no roles, no password and no API key, which only this hook can sign in, and only while that
-account is enabled: disabling it switches the feature off whatever its settings say. Every other
+account is enabled, a Website User and without roles: disabling it, or giving it a role by mistake,
+switches the feature off whatever its settings say. Every other
 request passes the hook untouched.
 
 **3. Every lookup runs as the person who asked.** A Chat user links their Chat id to their ERPNext
 account once, by pressing a button that opens ERPNext while they are signed in and confirming with
 a CSRF-protected POST. The link is keyed on Chat's stable `users/{id}`, because Chat does not promise
 the email in an event. The page links only when Chat shared the person's email and it is the
-account's own; there is no match by display name, which anyone can set. Otherwise a System Manager
-links them in the Desk. The account must have Frappe Assistant Core's **Enable Assistant Access**
+account's own; there is no match by display name, which anyone can set. A person whose events carry
+no email cannot be served at all: the allowed domain is required while the feature is on, and an event
+naming no email is refused before the link is read, so a link a System Manager makes in the Desk does
+not help them. The module README's setup checks on TEST that events carry it. The account must have Frappe Assistant Core's **Enable Assistant Access**
 switch on, the same per-user switch FAC's own endpoint checks. The account's owner is emailed
 whenever a link is made. Every event and the job check the link again, so a disabled account, a
 Website User, or Assistant Access switched off stops working at once. The background job switches to
@@ -108,11 +111,12 @@ the app normally and the feature reports itself not ready.
 - **Setup is a person's work**: the Chat API configuration in Google Cloud, the Anthropic key and
   limit, and installing the SDK on the bench, because an app deploy does not run
   `bench setup requirements`. The module README lists the steps.
-- **One background worker serves every queue on this bench**, so an answer holds it and every other
-  background job waits. PR 1 bounds that: one question in flight per person, an hourly cap per
-  person (20 unless set), a 360-second budget for an answer's Claude calls (each call at most 90
-  seconds, one retry), and a 600-second job timeout above it. A second worker for the `long` queue is
-  part of PR 2.
+- **An answer holds a background worker** on the `long` queue while it runs, and the jobs behind it
+  on that queue wait. (The repository's process units give `long` workers of its own, apart from the
+  short and default ones; the development Procfile ran one worker for every queue.) PR 1 bounds that:
+  one question in flight per person and an hourly cap per person (20 unless set), both checked under a
+  lock per person, a 360-second budget for an answer's Claude calls (each call at most 90 seconds, one
+  retry), and a 600-second job timeout above it.
 - **Requests are kept 90 days** unless Claude Chat Settings says otherwise, then deleted nightly. They
   hold each question and answer; only System Managers can read them, and they cannot be shared,
   emailed, exported or printed.

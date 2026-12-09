@@ -18,10 +18,10 @@ What happens, in this first version (direct messages only):
   a delivery Google retries is answered once), a "Working on it" message is posted in the thread, and
   the work goes to a background job (:mod:`claude_chat.agent`). Chat waits at most 30 seconds for this
   endpoint; the job edits that message as it goes. One question per person at a time, and at most
-  Claude Chat Settings' hourly number: this bench has one background worker, and an answer holds it
-  (``constants.JOB_TIMEOUT_SECONDS``), so the limits are what keep one person from queueing every other
-  background job behind theirs. A question over either limit is answered with a sentence and recorded
-  nowhere.
+  Claude Chat Settings' hourly number: an answer holds a ``long`` queue worker for up to
+  ``constants.JOB_TIMEOUT_SECONDS``, so the limits are what keep one person from queueing the other jobs
+  on that queue behind theirs. Both are checked under a lock per asker (:func:`lock_asker`). A question
+  over either limit is answered with a sentence and recorded nowhere.
 * **Anyone not linked yet:** a private button to link their ERPNext account (:mod:`claude_chat.link`).
   A linked person whose account has Assistant Access off is told so, with no button.
 * **Outside the organization:** when an allowed domain is set, an event from another domain, or one
@@ -249,8 +249,39 @@ def busy_reply(user):
 	return None
 
 
+def lock_asker(event, user):
+	"""Take the row lock that makes one person's questions wait for each other. Returns whether the
+	person is still linked.
+
+	Without it, two messages a second apart both pass :func:`busy_reply` before either has recorded
+	anything. The lock is the person's Claude Chat Link row, found by ``chat_user`` (unique, so InnoDB
+	locks that one row), and a Linked row is one per ERPNext account (the link's ``on_update`` revokes
+	the others), so it is a lock per asker. It is held until the next commit, which
+	:func:`queue_question` makes right after the insert.
+
+	The commit first is what makes the checks after it see anything: MariaDB's default isolation is
+	REPEATABLE READ, so a transaction that has already read keeps reading its first snapshot even after
+	it waits for a lock, and the second message would never see the row the first one committed. frappe's
+	commit starts the next transaction at once, but InnoDB takes its snapshot at the first plain read,
+	not at START TRANSACTION, and a locking read takes none. So the lock is plain SQL, the first
+	statement after the commit (``get_value`` may read DocType meta from the database first, which would
+	take the snapshot before the wait), and the checks after it read a snapshot taken once the lock is
+	held."""
+	frappe.db.commit()
+	rows = frappe.db.sql(
+		"select `user`, `status` from `tabClaude Chat Link` where `chat_user` = %s for update",
+		(event["user_name"],),
+		as_dict=True,
+	)
+	return bool(rows) and rows[0].status == "Linked" and rows[0].user == user
+
+
 def queue_question(event, user):
 	"""Record the question, post the "working" message, and hand the work to a background job."""
+	if not lock_asker(event, user):
+		return {
+			"text": _("Your Google Chat account was just unlinked from ERPNext. Message me again to link it.")
+		}
 	if event["message_name"] and frappe.db.exists(
 		"Claude Chat Request", {"message_name": event["message_name"]}
 	):
@@ -280,6 +311,9 @@ def queue_question(event, user):
 	except frappe.DuplicateEntryError:
 		frappe.db.rollback()
 		return None
+	# Recorded: release the asker's lock before the slow part. Should anything below fail, the row is
+	# Queued with no job, which the sweep finds and queues again.
+	frappe.db.commit()
 
 	from erpnext_enhancements.claude_chat import chat_api, formatting
 

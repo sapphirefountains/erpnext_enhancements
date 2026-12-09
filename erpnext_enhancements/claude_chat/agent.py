@@ -22,7 +22,7 @@ link again), and runs a tool loop with the Anthropic Messages API:
 
 * **Time:** the loop starts no Claude call after ``constants.ANSWER_SECONDS`` and gives each call at
   most ``constants.CALL_TIMEOUT_SECONDS`` (one retry), so an answer ends well inside the job's timeout.
-  This bench has one background worker, and an answer holds it the whole time.
+  An answer holds a ``long`` queue worker the whole time.
 * **The answer is recorded before it is posted:** a job killed while posting leaves an Answered row,
   never a Running one the sweep would overwrite in Chat with "ask again".
 
@@ -127,9 +127,14 @@ def _claim(request):
 
 
 def _linked_asker(doc):
+	"""The asker, checked again now: the question may have waited in the queue while their account
+	changed. Raises :class:`NotReady` with the sentence the person gets otherwise."""
 	from erpnext_enhancements.claude_chat import link
 
-	user = link.linked_user(doc.chat_user)
+	user, refusal = link.check(doc.chat_user)
+	if refusal:
+		# Still linked, but Assistant Access was turned off. Linking again would not help, so say what would.
+		raise NotReady(refusal)
 	if not user or user != doc.asker:
 		raise NotReady(
 			_("Your Google Chat account is no longer linked to ERPNext. Message me again to link it.")

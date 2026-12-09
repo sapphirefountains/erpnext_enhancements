@@ -19,7 +19,7 @@ as it found it:
   (frappe dispatches ``cmd`` before it looks at the path), and
 * the module is switched on, and the bearer token verifies as an event from this site's Chat app
   (:mod:`claude_chat.google_token`), and
-* the gateway account exists and is enabled.
+* the gateway account exists, is enabled, is a Website User and has no role (:func:`gateway_problem`).
 
 Then it signs the request in as :data:`constants.GATEWAY_USER`, a Website User with no roles, and
 marks the request verified. The endpoint refuses anything that is not marked. The person who asked
@@ -29,10 +29,11 @@ frappe's own ``set_user`` empties ``form_dict``; the API-key path saves and rest
 (``auth.py`` ``validate_api_key_secret``), and so does this hook. ``validate_auth`` then runs
 ``validate_ip_address`` for the gateway account, which has no IP restriction.
 
-**How it fails:** closed. Any doubt, any exception, a missing or disabled gateway account: it returns
-without signing anyone in, and frappe answers 401. Disabling the gateway account is therefore a hard
-off switch that does not depend on the settings page. A refusal is written to the Error Log at most once every
-ten minutes, with the reason and never the token, so a stranger posting junk cannot fill the log.
+**How it fails:** closed. Any doubt, any exception, a gateway account that is missing, disabled, not a
+Website User or holding a role: it returns without signing anyone in, and frappe answers 401.
+Disabling the gateway account is therefore a hard off switch that does not depend on the settings
+page. A refusal is written to the Error Log at most once every ten minutes, with the reason and never
+the token, so a stranger posting junk cannot fill the log.
 
 ``tests/test_claude_chat.py`` drives it over a frappe stub, and ``tests/test_hooks_integrity.py`` pins
 it to ``auth_hooks``.
@@ -50,6 +51,8 @@ from erpnext_enhancements.claude_chat.logs import log_failure
 VERIFIED_FLAG = "claude_chat_event_verified"
 #: The Error Log is written at most this often for refused events.
 REFUSAL_LOG_SECONDS = 600
+#: Roles every account has without being given them. Any other role on the gateway account refuses it.
+IMPLICIT_ROLES = ("All", "Guest")
 
 
 def accept_google_chat_event():
@@ -67,10 +70,9 @@ def accept_google_chat_event():
 			settings.audience_type, settings.endpoint_url, settings.google_project_number
 		)
 		google_token.verify(token, expect)
-		if not frappe.db.get_value("User", c.GATEWAY_USER, "enabled"):
-			# Missing, or disabled by a System Manager to switch the module off hard: either way, no.
-			# frappe's set_user does not look at ``enabled`` itself, so this line is the only check.
-			_log_refusal("the gateway account is missing or disabled (see claude_chat/gateway.py)")
+		problem = gateway_problem()
+		if problem:
+			_log_refusal(f"{problem} (see claude_chat/gateway.py)")
 			return
 	except google_token.TokenRejected as e:
 		_log_refusal(str(e))
@@ -83,6 +85,31 @@ def accept_google_chat_event():
 	frappe.set_user(c.GATEWAY_USER)
 	frappe.local.form_dict = form_dict
 	frappe.local.flags[VERIFIED_FLAG] = True
+
+
+def gateway_problem():
+	"""Why the gateway account may not be signed in, or None when it may.
+
+	It must exist, be enabled, be a Website User and hold no role but the implicit ones (All, Guest).
+	frappe's ``set_user`` checks none of this itself, so these lines are the only check. Disabling the
+	account is the hard off switch. A role added to it by mistake would hand every Chat event that
+	role's permissions, so that also switches the module off rather than being trusted. The roles are
+	read from ``tabHas Role``, not ``frappe.get_roles``, whose cache a role written straight to the
+	database never clears."""
+	row = frappe.db.get_value("User", c.GATEWAY_USER, ["enabled", "user_type"], as_dict=True)
+	if not row or not row.get("enabled"):
+		return "the gateway account is missing or disabled"
+	if row.get("user_type") != "Website User":
+		return "the gateway account is not a Website User"
+	roles = frappe.get_all(
+		"Has Role",
+		filters={"parenttype": "User", "parent": c.GATEWAY_USER, "role": ["not in", list(IMPLICIT_ROLES)]},
+		pluck="role",
+		limit=1,
+	)
+	if roles:
+		return "the gateway account has a role, and it must have none"
+	return None
 
 
 def is_verified():

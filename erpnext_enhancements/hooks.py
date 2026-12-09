@@ -2456,7 +2456,7 @@ scheduler_events = {
 		# claimed or finished it meanwhile wins) and the person is told in Chat to ask again. A
 		# request whose job is still queued or running is never touched. Its own key, every five
 		# minutes from :01, because a repeated key would silently replace the entry it collided
-		# with. With nothing Queued or Running a tick is one indexed query.
+		# with. With nothing Queued or Running a tick is one query, on the request's indexed status.
 		"1-59/5 * * * *": ["erpnext_enhancements.claude_chat.sweep.sweep"],
 	},
 	"daily": [
@@ -3987,10 +3987,11 @@ before_job = ["erpnext_enhancements.monkeypatches.ensure_applied"]
 # after these hooks, before the endpoint runs. accept_google_chat_event acts only on a still-Guest POST
 # to exactly /api/method/erpnext_enhancements.claude_chat.events.receive with no `cmd`, and only when
 # Claude Chat is enabled and the token verifies as an event from this site's own Chat app (signature,
-# expiry, audience, issuer; bound to the Google Cloud project number) and the gateway account exists
-# and is enabled. Then it signs the request in as that account, a Website User with no roles
+# expiry, audience, issuer; bound to the Google Cloud project number) and the gateway account exists,
+# is enabled, is a Website User and holds no role. Then it signs the request in as that account
 # (claude_chat/gateway.py), and marks it verified; anything else returns untouched, so frappe answers
-# 401 as before. Disabling the gateway account switches Claude Chat off whatever its settings say.
+# 401 as before. Disabling the gateway account, or giving it a role, switches Claude Chat off whatever
+# its settings say.
 # After the mirror's guard, which never confines that account. See claude_chat/auth.py.
 auth_hooks = [
 	"erpnext_enhancements.knowledge_base.mirror_guard.confine_mirror_account",

@@ -20,7 +20,8 @@ this URL is refused:
 The signature, expiry and audience are checked by ``google.auth.jwt.decode`` (google-auth, already a
 dependency of this app); the issuer and email by :func:`claim_problem`, which is pure and is what the
 bench-free tests drive. Certificates are cached for an hour and fetched again once when a token names
-a key the cache does not hold, which is what Google's key rotation looks like from here.
+a key the cache does not hold, which is what Google's key rotation looks like from here. A failed fetch
+is remembered for 30 seconds, so an outage at Google costs each event a refusal, not a 5-second wait.
 
 Indentation is tabs, the ``.editorconfig`` default for a new file.
 """
@@ -92,11 +93,15 @@ def verify(token, expect, certs_for=None, decode=None):
 
 	try:
 		claims = _decode(certs_for(expect["certs_url"]))
+	except TokenRejected:
+		raise  # the certificates could not be had; its own reason says why
 	except Exception as first:
 		if "Certificate for key id" not in str(first):
 			raise TokenRejected(f"signature or expiry check failed ({type(first).__name__})") from None
 		try:
 			claims = _decode(certs_for(expect["certs_url"], refresh=True))
+		except TokenRejected:
+			raise
 		except Exception as second:
 			raise TokenRejected(
 				f"signature check failed after a certificate refresh ({type(second).__name__})"
@@ -111,13 +116,21 @@ def verify(token, expect, certs_for=None, decode=None):
 #: URL. Anyone can send a token with a made-up key id, and without a limit each one would cost a request
 #: to Google, from the web worker, inside the request.
 REFRESH_EVERY_SECONDS = 60
+#: After a failed fetch, no fetch of the same URL for this long: every event in that time is refused at
+#: once (fail closed, as a failed fetch is) instead of each one spending up to the 5-second timeout on a
+#: Google outage, from the web worker, inside the request.
+FETCH_FAILURE_SECONDS = 30
 
 
 def fetch_certs(url, refresh=False):
 	"""Google's public certificates at ``url``, as ``{key id: PEM}``, cached for an hour.
 
 	``refresh`` asks for a fresh copy after a key rotation; within :data:`REFRESH_EVERY_SECONDS` of the
-	last forced refresh it returns the cached copy instead, so the token is refused as it would be."""
+	last forced refresh it returns the cached copy instead, so the token is refused as it would be.
+
+	A fetch that fails raises :class:`TokenRejected` and is remembered for
+	:data:`FETCH_FAILURE_SECONDS`, during which no fetch is tried: a refresh returns the cached copy,
+	and with no cached copy the token is refused straight away."""
 	import frappe
 	import requests
 
@@ -130,11 +143,25 @@ def fetch_certs(url, refresh=False):
 		frappe.cache.set_value(last, "1", expires_in_sec=REFRESH_EVERY_SECONDS)
 	if cached and not refresh:
 		return json.loads(cached)
-	response = requests.get(url, timeout=5)
-	response.raise_for_status()
-	certs = response.json()
-	if not isinstance(certs, dict) or not certs:
-		raise TokenRejected("Google returned no certificates")
+	failed = "claude_chat_certs_failed|" + url
+	if frappe.cache.get_value(failed):
+		if cached:
+			return json.loads(cached)
+		raise TokenRejected(
+			f"Google's certificates could not be fetched in the last {FETCH_FAILURE_SECONDS} seconds"
+		)
+	try:
+		response = requests.get(url, timeout=5)
+		response.raise_for_status()
+		certs = response.json()
+		if not isinstance(certs, dict) or not certs:
+			raise ValueError("Google returned no certificates")
+	except Exception as e:
+		frappe.cache.set_value(failed, "1", expires_in_sec=FETCH_FAILURE_SECONDS)
+		raise TokenRejected(
+			f"could not fetch Google's certificates ({type(e).__name__}); "
+			f"not trying again for {FETCH_FAILURE_SECONDS} seconds"
+		) from None
 	frappe.cache.set_value(key, json.dumps(certs), expires_in_sec=3600)
 	return certs
 
