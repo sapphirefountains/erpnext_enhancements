@@ -238,11 +238,53 @@ placeholder into real records.
 - **Locals in the confirm path are named `secret_*`.** Frappe's 5xx Error Log snapshot prints
   frame locals, and it blanks only names on its blocklist.
 
+## The card in plain words (v1.895.0)
+
+The AI Pending Action form opens on a card that says what the action does, in labels rather
+than fieldnames: "Change Task TASK-1: Status Working → Completed", "Create a Task “Fix pump” in
+Project PRJ-1", or a table with a row per record for a batch. The tool, risk, raw arguments
+and hashes are under **Details**, collapsed. Under the headline:
+
+- **Update**: each field with its value now and the value it will have, formatted the way the
+  Desk shows them (dates, money, Yes/No, a Link with its title), and child-table rows added,
+  removed or changed. If the record changed after the card was proposed, a warning names who
+  changed it and when.
+- **Create**: the fields it sets. **Delete or cancel**: what goes, with its title.
+- **Executed**: an **Open** button to the record it made or changed, or a list of links for a
+  batch, and for a batch run with `continue`, which records failed and why. **Failed**: the
+  error in plain words, with the exception type and timing stripped. **Canceled** and
+  **Expired** say that nothing ran.
+
+The card comes from `assistant_tools/pending_action_view.py`, one builder
+(`describe_pending_action`) that returns the parts as data, as plain text and as HTML, so other
+surfaces can say the same thing. The form reads it through `get_card_view`, a GET endpoint
+outside `gating_api` (whose endpoints are all POST and refuse tokens on purpose; reading a card
+decides nothing). The bell notification for a new card carries the same headline, a link to the
+card and, for an existing record, a link to it.
+
+It is read-only presentation, and it is built not to leak:
+
+- `get_card_view` checks the card's own read permission before it loads anything.
+- A record's **current** values are shown only while the card is Pending, only when the viewer
+  may read that record (`frappe.has_permission`), and only the fields their permlevels allow
+  (`copy_with_fieldlevel_read_permissions`). A denylisted DocType never shows current values. A
+  Link's title follows the same rule for the linked record.
+- A value the gate redacted, a Password field and a credential-like key show as "(hidden)". The
+  builder reads `arguments`, the redacted copy, and never `sealed_arguments`; a test fails the
+  build if the module mentions the sealed field or a way to read it.
+- Everything the model wrote is escaped before it reaches the page, the notification's title
+  included: v16's notification dropdown renders that title as HTML. The form puts the server's
+  HTML straight into the field's wrapper, never through the HTML control's `set_value`, which
+  runs its content through `frappe.render`, a template engine.
+
+Nothing about what Confirm runs changed: the arguments, their hash, the seal, the expiry and
+`_require_desk_session` are untouched.
+
 ## DocTypes
 
 | DocType | Role |
 |---|---|
-| `AI Pending Action` | A proposed AI mutation awaiting human confirmation. Created by the gate; transitions only via `gating_api`. Direct status edits in the desk are blocked. `sealed_arguments` holds the redacted values while Pending (see above). The list view decides your own actions in batches (see above) |
+| `AI Pending Action` | A proposed AI mutation awaiting human confirmation. Created by the gate; transitions only via `gating_api`. Direct status edits in the desk are blocked. `sealed_arguments` holds the redacted values while Pending (see above). The list view decides your own actions in batches, and an executed row has an Open button; the form opens on the plain-words card (see above) |
 | `AI Action Log` | Append-only record of AI actions |
 | `AI Model Usage` | Model usage accounting |
 | `AI Confirmation Exempt Doctype` | Doctypes exempted from the confirmation requirement: permanent rows, or time-boxed windows via `exempt_until` (see above) |

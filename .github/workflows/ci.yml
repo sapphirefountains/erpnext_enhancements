@@ -319,6 +319,20 @@ jobs:
       # the way Frappe loads it.
       - name: AI gate batch list view helpers (executed, not grepped)
         run: node scripts/test_ai_pending_batch.mjs
+      # The AI Pending Action card in plain words (v1.895.0). Its own step: it installs its own
+      # frappe stub. It pins what keeps a read-only view from leaking: a target's current values
+      # only when the viewer may read the record, never a permlevel they lack, a Password field
+      # or a value the gate redacted; every model-written string escaped; the endpoint GET-only
+      # and checking the card's permission before it loads anything; the module never reading
+      # the sealed values and calling no write.
+      - name: AI Pending Action card view (no leaks, every string escaped)
+        run: python -m unittest erpnext_enhancements.tests.test_ai_pending_action_view -v
+      # The form's half: the card's HTML goes into the wrapper directly (the HTML control's
+      # set_value is a template engine), a late answer is dropped, one record gets an escaped
+      # Open button, the decision buttons are unchanged, and the list's row button never opens
+      # a delete or a batch.
+      - name: AI Pending Action form and list Open buttons (executed, not grepped)
+        run: node scripts/test_ai_pending_action_form.mjs
       - name: Assistant tool redaction (what the read tools must never return)
         run: python -m unittest erpnext_enhancements.tests.test_assistant_tools_redaction -v
       # Its own step: it installs its own frappe stub (whose get_list refuses a SQL function in a

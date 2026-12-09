@@ -36,6 +36,7 @@ BaseTool has no ``_safe_execute``.
 import functools
 import hashlib
 import hmac
+import html
 import json
 import re
 
@@ -1543,11 +1544,29 @@ def _propose(tool, arguments):
 
 
 def _notify_requester(action):
+    """The requester's Desk notification for a new card, in the card view's plain words.
+
+    The headline and the links come from ``pending_action_view.notification_parts``, built from
+    the card alone: no record is read here. Frappe 16.61's bell dropdown puts a notification's
+    ``title`` into the page as HTML, and a card's summary is text a model wrote, so the in-app
+    ``title`` is escaped and only the email's ``subject`` stays plain. Any failure falls back to
+    the stored summary; nothing here may stop a proposal.
+    """
+    headline, content = action.summary, None
+    try:
+        from erpnext_enhancements.assistant_tools.pending_action_view import notification_parts
+
+        headline, content = notification_parts(action)
+    except Exception:
+        pass
+    subject = f"AI action awaiting your confirmation: {headline}"
     try:
         frappe.get_doc(
             {
                 "doctype": "Notification Log",
-                "subject": f"AI action awaiting your confirmation: {action.summary}",
+                "subject": subject,
+                "title": html.escape(subject, quote=True),
+                "email_content": content or f"<p>{html.escape(subject, quote=True)}</p>",
                 "document_type": "AI Pending Action",
                 "document_name": action.name,
                 "for_user": action.requested_by,

@@ -14,6 +14,9 @@
  *   `watch_realtime_updates` wraps it. The same count and visibility go to the entry v16 puts
  *   in the page menu, the only way in on a phone or tablet.
  * - The actions menu gets "Confirm & Execute Selected" and "Cancel Selected" for ticked rows.
+ * - An executed row gets an "Open" button to the record it made or changed (v1.895.0), routed
+ *   from its target DocType and name. A delete has nothing left to open, and a batch names no
+ *   single record: its form lists them.
  *
  * A row starts unticked when the server gives a `review_reason` (high risk, hidden values, a
  * submit or cancel, a remote device action, a write to a Task, the gate's own records or the
@@ -443,6 +446,22 @@ function render_results(kind, payload) {
 	);
 }
 
+// The Desk route of the record an executed row made or changed, or null when there is none to
+// open: not run, a delete, or a batch, which names no single record.
+function open_route(doc) {
+	if (!doc || doc.status !== "Executed") return null;
+	if (doc.tool_name === "delete_document") return null;
+	if (!doc.target_doctype || !doc.target_name) return null;
+	return ["Form", String(doc.target_doctype), String(doc.target_name)];
+}
+
+// The row button's tooltip. v16 writes it into a title="" attribute as it is, so it is escaped
+// here, quotes included, and the name in it is anything the model chose.
+function open_description(doc) {
+	const route = open_route(doc);
+	return route ? esc(__("Open {0} {1}", [__(route[1]), route[2]])) : "";
+}
+
 // ------------------------------------------------------------------ desk wiring
 
 function call(method, args, options) {
@@ -745,8 +764,20 @@ function decide_selected(listview, kind) {
 }
 
 frappe.listview_settings["AI Pending Action"] = {
-	// requested_by and status are not list columns, and the selected-rows confirmation needs them.
-	add_fields: ["requested_by", "status", "risk", "tool_name", "summary"],
+	// requested_by and status are not list columns, and the selected-rows confirmation needs them;
+	// the target fields feed the row's Open button.
+	add_fields: ["requested_by", "status", "risk", "tool_name", "summary", "target_doctype", "target_name"],
+
+	// v16 writes the label and the description into the row as HTML, unescaped.
+	button: {
+		show: (doc) => Boolean(open_route(doc)),
+		get_label: () => esc(__("Open")),
+		get_description: (doc) => open_description(doc),
+		action: (doc) => {
+			const route = open_route(doc);
+			if (route) frappe.set_route(route);
+		},
+	},
 
 	onload(listview) {
 		listview.page.add_actions_menu_item(__("Confirm & Execute Selected"), () =>

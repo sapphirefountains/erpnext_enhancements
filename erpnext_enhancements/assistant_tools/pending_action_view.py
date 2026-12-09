@@ -1,0 +1,1659 @@
+# Copyright (c) 2026, Sapphire Fountains and contributors
+# For license information, please see license.txt
+
+"""An AI Pending Action in plain words: what will happen, what changes, and where the record is.
+
+The card a person confirms used to show the tool's name and its raw arguments. This module turns
+a card into:
+
+- **a headline**, one sentence: "Change Task TASK-2026-03525: Status Working → Completed";
+- **a before/after list** with the DocType's labels and values formatted the way the Desk shows
+  them (dates, money, Check as Yes/No, a Link with its record's title), child-table rows added,
+  removed or changed, and one row per record for a batch;
+- **a note when the record changed after the card was made**;
+- **the outcome**: the records it created or changed, as links, or the error in plain words.
+
+:func:`describe_pending_action` builds all of it as data, as plain text (``text``) and as escaped
+HTML (``html``). The form shows the HTML (:func:`get_card_view`). The plain text is there for any
+other place that asks a person to approve a card, such as an approval dialog inside the chat, so
+every place says the same thing.
+
+**It never changes what is approved or run.** It reads the card's ``arguments``, the copy people
+already read, in which the gate has replaced every credential-like value with ``***REDACTED***``
+(``_gate.redact_arguments``). It never reads ``sealed_arguments`` and never decrypts anything.
+``tests/test_ai_pending_action_view.py`` fails the build if this file ever names either.
+
+**What it shows of a record is what the viewer may read.** The current values of a target record
+are shown only while the card is Pending (afterwards the "before" is gone), only when the session
+user may read that record (``frappe.has_permission``), and only for the fields their permission
+levels allow. Values come from the framework's own field-level copy
+(``Document.copy_with_fieldlevel_read_permissions``), so a masked field shows the same placeholder
+as in the Desk. Anything whose field name the gate treats as a credential, and every Password
+field, shows as "(hidden)" on both sides. A Link's title is looked up only when the viewer may read
+the linked record. The proposed values are the card's own arguments, which anyone who may open the
+card can already read under Details.
+
+**Everything is escaped.** Card arguments are text the model wrote, and the stored result can carry
+record names a model chose. Every value goes through ``html.escape`` before it is put into the
+HTML, and the form inserts nothing else from the card.
+
+**Why it lives in assistant_tools/.** Nothing outside this package may import it (the FAC-optional
+tripwire in ``tests/test_assistant_tools_schema.py``), and this module reuses the gate's own
+redaction rule (``_gate._sensitive_key_predicate``) rather than a copy of it, as ``gating_api``
+does. It is not a tool: it is not in the ``assistant_tools`` hook, so FAC never loads it, and
+nothing here is reachable from the MCP.
+
+Indentation is tabs (Frappe's convention, and ruff's here), unlike ``gating_api`` next door.
+"""
+
+import copy
+import html
+import json
+import re
+
+import frappe
+from frappe import _
+
+from erpnext_enhancements.assistant_tools._gate import (
+	DENYLIST_DOCTYPES,
+	REDACTED,
+	_sensitive_key_predicate,
+)
+
+#: Most records one card lists. FAC caps a batch at 100.
+MAX_RECORDS = 100
+
+#: Most target records one view loads to show their current values and titles. A batch of 100
+#: updates would otherwise load 100 documents for one form refresh.
+MAX_LOADS = 50
+
+#: Most Link titles one view looks up.
+MAX_TITLE_LOOKUPS = 100
+
+#: Most links the outcome lists.
+MAX_LINKS = 100
+
+#: Longest value shown, in characters, before it is cut with "…".
+MAX_VALUE_CHARS = 200
+
+#: Rows of one child table shown per kind (added, removed, changed).
+MAX_TABLE_ROWS = 20
+
+#: Fields shown to describe one child-table row.
+MAX_ROW_FIELDS = 4
+
+#: Fields a headline names one by one before it only counts them.
+HEADLINE_FIELDS = 2
+
+#: Longest value a headline quotes.
+HEADLINE_VALUE_CHARS = 40
+
+#: Longest error shown.
+MAX_ERROR_CHARS = 600
+
+TABLE_FIELDTYPES = frozenset({"Table", "Table MultiSelect"})
+TEXT_FIELDTYPES = frozenset(
+	{"Text", "Small Text", "Long Text", "Text Editor", "HTML Editor", "Markdown Editor", "Code", "HTML"}
+)
+
+#: Keys of a child-table row that say which row it is rather than what it holds.
+ROW_META_KEYS = frozenset(
+	{
+		"name",
+		"_delete",
+		"doctype",
+		"parent",
+		"parenttype",
+		"parentfield",
+		"idx",
+		"owner",
+		"creation",
+		"modified",
+		"modified_by",
+		"docstatus",
+		"__islocal",
+		"__unsaved",
+	}
+)
+
+#: Labels of the standard fields, which a DocType's meta has no DocField for (frappe's
+#: ``DEFAULT_FIELD_LABELS``, plus the parent keys).
+STANDARD_LABELS = {
+	"name": "ID",
+	"creation": "Created On",
+	"docstatus": "Document Status",
+	"idx": "Index",
+	"modified": "Last Updated On",
+	"modified_by": "Last Updated By",
+	"owner": "Created By",
+	"doctype": "DocType",
+	"parent": "Parent",
+	"parenttype": "Parent Type",
+	"parentfield": "Parent Field",
+	"amended_from": "Amended From",
+}
+
+DOCSTATUS_LABELS = {0: "Draft", 1: "Submitted", 2: "Cancelled"}
+
+#: Fields tried, after the DocType's title field, for what to call a record that does not exist yet.
+TITLE_CANDIDATES = (
+	"subject",
+	"title",
+	"item_name",
+	"customer_name",
+	"supplier_name",
+	"employee_name",
+	"full_name",
+	"project_name",
+	"lead_name",
+	"first_name",
+	"description",
+)
+
+#: What each tool does to its records, for the tools that write documents.
+DOCUMENT_TOOLS = frozenset(
+	{
+		"create_document",
+		"update_document",
+		"delete_document",
+		"cancel_document",
+		"submit_document",
+		"document_action",
+		"run_workflow",
+	}
+)
+
+#: Actions that change a record that already exists, so its current values are worth showing.
+EXISTING_RECORD_ACTIONS = frozenset({"update", "delete", "cancel", "submit", "amend", "workflow"})
+
+_ERROR_TYPE_PREFIX = re.compile(r"^\s*\[[A-Za-z_][A-Za-z0-9_.]*\]\s*")
+_EXECUTION_TIME_SUFFIX = re.compile(r"\s*\(execution_time:[^)]*\)\s*$")
+_TAG = re.compile(r"<[^>]*>")
+_SPACE = re.compile(r"\s+")
+_SPACE_BEFORE_PUNCTUATION = re.compile(r"\s+([.,;:!?])")
+
+
+# ---------------------------------------------------------------------------------- small helpers
+
+
+def esc(value):
+	"""``value`` as text safe to put inside HTML, quotes included."""
+	return html.escape("" if value is None else str(value), quote=True)
+
+
+def _clip(text, limit=MAX_VALUE_CHARS):
+	text = _SPACE.sub(" ", str(text)).strip()
+	return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _plain_text(value):
+	"""HTML or Markdown from a text field, as one line of plain text."""
+	text = _SPACE.sub(" ", html.unescape(_TAG.sub(" ", str(value)))).strip()
+	return _SPACE_BEFORE_PUNCTUATION.sub(r"\1", text)
+
+
+def _title_text(df, value):
+	"""A title as the Desk shows it: a Data field as written, an editor field without its markup."""
+	if getattr(df, "fieldtype", None) in TEXT_FIELDTYPES:
+		return _clip(_plain_text(value), 80)
+	return _clip(str(value), 80)
+
+
+def _string(value):
+	"""``value`` as a non-empty string, or None. A card's arguments can hold anything."""
+	if isinstance(value, bool) or value is None:
+		return None
+	if isinstance(value, int | float | str):
+		text = str(value).strip()
+		return text or None
+	return None
+
+
+def _article(label):
+	return "an" if str(label)[:1].upper() in "AEIOU" else "a"
+
+
+def _plural(label, count):
+	""" "Task" / "Tasks", "Stock Entry" / "Stock Entries", "Address" / "Addresses"."""
+	if count == 1:
+		return label
+	words = str(label).split(" ")
+	last = words[-1]
+	if last[-1:] == "y" and last[-2:-1].lower() not in "aeiou":
+		last = last[:-1] + "ies"
+	elif last.endswith(("s", "x", "z", "ch", "sh")):
+		last += "es"
+	else:
+		last += "s"
+	return " ".join([*words[:-1], last])
+
+
+def _humanize(fieldname):
+	return str(fieldname).replace("_", " ").strip().title() or str(fieldname)
+
+
+def plain_error(text):
+	"""A stored error as a person would say it.
+
+	The gate stores ``"[ToolReportedError] Cannot add an open task under completed Parent Task
+	TASK-1. (execution_time: 0.11s)"``; a person needs only the middle. Tags are stripped
+	(Frappe's messages carry ``<strong>``), and the error is cut at ``MAX_ERROR_CHARS``. The
+	stored error was masked by ``_gate.mask_secrets`` before it was saved; this only trims it.
+	"""
+	if not text:
+		return ""
+	value = _plain_text(text)
+	value = _EXECUTION_TIME_SUFFIX.sub("", value).strip()
+	if value.startswith("Execution failed:"):
+		value = value[len("Execution failed:") :].strip()
+	value = _ERROR_TYPE_PREFIX.sub("", value).strip()
+	return _clip(value, MAX_ERROR_CHARS)
+
+
+def _desk_path(doctype, name):
+	"""The Desk route of a record, built from its DocType and name, never from a stored URL."""
+	try:
+		from frappe.utils import get_absolute_url
+
+		return get_absolute_url(doctype, name)
+	except Exception:
+		from urllib.parse import quote
+
+		return "/desk/{}/{}".format(quote(str(doctype).lower().replace(" ", "-")), quote(str(name), safe=""))
+
+
+def _form_url(doctype, name):
+	"""The absolute URL of a record's form, for an email."""
+	try:
+		return frappe.utils.get_url_to_form(doctype, name)
+	except Exception:
+		return _desk_path(doctype, name)
+
+
+def _fullname(user):
+	if not user:
+		return ""
+	try:
+		return frappe.utils.get_fullname(user) or user
+	except Exception:
+		return user
+
+
+def _format_when(value):
+	if not value:
+		return ""
+	try:
+		return frappe.utils.format_datetime(value)
+	except Exception:
+		return str(value)
+
+
+def _later(a, b):
+	"""Whether datetime ``a`` is after ``b``; False when either can't be read."""
+	try:
+		return frappe.utils.get_datetime(a) > frappe.utils.get_datetime(b)
+	except Exception:
+		return False
+
+
+# ----------------------------------------------------------------------------- reading the call
+
+
+def _operations(tool_name, args):
+	"""``(operations, call)`` for a document tool, or ``(None, None)`` for any other tool.
+
+	Each operation is ``{"action", "doctype", "name", "data", "edits"}``: one record the call
+	creates, changes or removes. ``call`` holds what applies to all of them (``batch``, ``mode``,
+	``submit``, ``force``, ``reason``, ``workflow_action``, ``validate_only``, ``planned``,
+	``more``). The shapes are FAC 3.4's: ``data``, ``records``, ``names`` and ``documents`` for a
+	batch, ``edits`` for a text change, ``planned_masters`` for an import's missing masters.
+	"""
+	if tool_name not in DOCUMENT_TOOLS or not isinstance(args, dict):
+		return None, None
+	doctype = _string(args.get("doctype"))
+	name = _string(args.get("name"))
+	call = {
+		"batch": False,
+		"mode": _string(args.get("mode")) or "all_or_nothing",
+		"submit": args.get("submit") is True,
+		"force": args.get("force") is True,
+		"reason": _string(args.get("reason")),
+		"workflow_action": None,
+		"validate_only": args.get("validate_only") is True,
+		"planned": None,
+		"more": 0,
+	}
+	ops = []
+
+	def op(action, doctype_, name_=None, data=None, edits=None):
+		return {
+			"action": action,
+			"doctype": doctype_,
+			"name": name_,
+			"data": data if isinstance(data, dict) else None,
+			"edits": edits if isinstance(edits, list) else None,
+		}
+
+	if tool_name == "create_document":
+		planned = args.get("planned_masters")
+		documents = args.get("documents")
+		records = args.get("records")
+		if isinstance(planned, dict):
+			call["planned"] = {
+				"count": planned.get("count"),
+				"import_session": _string(args.get("import_session")),
+				"shared": planned.get("shared") if isinstance(planned.get("shared"), dict) else {},
+			}
+		elif isinstance(documents, list):
+			call["batch"] = True
+			ops = [
+				op("create", _string(d.get("doctype")), data=d.get("data"))
+				for d in documents
+				if isinstance(d, dict)
+			]
+		elif isinstance(records, list):
+			call["batch"] = True
+			ops = [op("create", doctype, data=r) for r in records if isinstance(r, dict)]
+		else:
+			ops = [op("create", doctype, data=args.get("data"))]
+	elif tool_name == "update_document":
+		documents = args.get("documents")
+		records = args.get("records")
+		names = args.get("names")
+		if isinstance(documents, list):
+			call["batch"] = True
+			ops = [
+				op("update", _string(d.get("doctype")), _string(d.get("name")), d.get("data"))
+				for d in documents
+				if isinstance(d, dict)
+			]
+		elif isinstance(records, list):
+			call["batch"] = True
+			ops = [
+				op("update", doctype, _string(r.get("name")), r.get("data"))
+				for r in records
+				if isinstance(r, dict)
+			]
+		elif isinstance(names, list):
+			call["batch"] = True
+			ops = [op("update", doctype, _string(n), args.get("data")) for n in names if _string(n)]
+		else:
+			ops = [op("update", doctype, name, args.get("data"), args.get("edits"))]
+	elif tool_name == "delete_document":
+		names = args.get("names")
+		if isinstance(names, list):
+			call["batch"] = True
+			ops = [op("delete", doctype, _string(n)) for n in names if _string(n)]
+		else:
+			ops = [op("delete", doctype, name)]
+	elif tool_name == "cancel_document":
+		ops = [op("cancel", doctype, name)]
+	elif tool_name == "submit_document":
+		ops = [op("submit", doctype, name)]
+	elif tool_name == "document_action":
+		action = _string(args.get("action")) or "submit"
+		ops = [op(action if action in ("submit", "cancel", "amend") else "submit", doctype, name)]
+	elif tool_name == "run_workflow":
+		call["workflow_action"] = _string(args.get("action")) or _string(args.get("workflow_action"))
+		ops = [op("workflow", doctype, name)]
+
+	if len(ops) > MAX_RECORDS:
+		call["more"] = len(ops) - MAX_RECORDS
+		ops = ops[:MAX_RECORDS]
+	return ops, call
+
+
+# ------------------------------------------------------------------------------- the view context
+
+
+class _View:
+	"""Caches and limits for one view, all as the session user."""
+
+	def __init__(self, include_current, created_at):
+		self.include_current = include_current
+		self.created_at = created_at
+		self.is_sensitive = _sensitive_key_predicate()
+		self._meta = {}
+		self._levels = {}
+		self._titles = {}
+		self._doctype_exists = {}
+		self.loads = 0
+		self.title_lookups = 0
+		self.not_loaded = 0
+
+	def meta(self, doctype):
+		if not doctype:
+			return None
+		if doctype not in self._meta:
+			try:
+				self._meta[doctype] = frappe.get_meta(doctype)
+			except Exception:
+				self._meta[doctype] = None
+		return self._meta[doctype]
+
+	def levels(self, doctype):
+		"""Permission levels the session user may read on ``doctype`` (a child uses its parent's)."""
+		if doctype not in self._levels:
+			meta = self.meta(doctype)
+			try:
+				self._levels[doctype] = set(meta.get_permlevel_access("read")) if meta else set()
+			except Exception:
+				self._levels[doctype] = set()
+		return self._levels[doctype]
+
+	def level_hidden(self, df, parent_doctype):
+		"""Frappe's own rule: a field above level 0 is removed unless the user reads its level."""
+		level = getattr(df, "permlevel", 0) if df is not None else 0
+		return bool(level) and level not in self.levels(parent_doctype)
+
+	def doctype_exists(self, doctype):
+		if not isinstance(doctype, str) or not doctype or len(doctype) > 140:
+			return False
+		if doctype not in self._doctype_exists:
+			try:
+				self._doctype_exists[doctype] = bool(frappe.db.exists("DocType", doctype))
+			except Exception:
+				self._doctype_exists[doctype] = False
+		return self._doctype_exists[doctype]
+
+	def load(self, doctype, name):
+		"""``(doc, state)``: the record as the user may read it, or None and why not.
+
+		``state`` is ``shown``, ``hidden`` (no read permission, or a denylisted doctype),
+		``missing``, ``not_loaded`` (past ``MAX_LOADS``) or ``error``.
+		"""
+		meta = self.meta(doctype)
+		if not doctype or not name or meta is None:
+			return None, "missing"
+		if doctype in DENYLIST_DOCTYPES:
+			return None, "hidden"
+		if self.loads >= MAX_LOADS:
+			self.not_loaded += 1
+			return None, "not_loaded"
+		self.loads += 1
+		try:
+			if getattr(meta, "issingle", 0):
+				name = doctype
+			elif not frappe.db.exists(doctype, name):
+				return None, "missing"
+			if not frappe.has_permission(doctype, "read", doc=name):
+				return None, "hidden"
+			doc = frappe.get_doc(doctype, name)
+			return _readable_copy(doc), "shown"
+		except Exception as error:
+			if type(error).__name__ == "DoesNotExistError":
+				return None, "missing"
+			if type(error).__name__ == "PermissionError":
+				return None, "hidden"
+			return None, "error"
+
+	def link_title(self, link_doctype, value):
+		"""The title the Desk would show beside a Link's value, when the user may read it."""
+		key = (link_doctype, value)
+		if key in self._titles:
+			return self._titles[key]
+		title = None
+		if link_doctype == "User":
+			full = _fullname(value)
+			title = full if full and full != value else None
+		elif self.title_lookups < MAX_TITLE_LOOKUPS:
+			self.title_lookups += 1
+			title = self._lookup_title(link_doctype, value)
+		self._titles[key] = title
+		return title
+
+	def _lookup_title(self, link_doctype, value):
+		meta = self.meta(link_doctype)
+		title_field = getattr(meta, "title_field", None) if meta else None
+		if not title_field or title_field == "name" or self.is_sensitive(title_field):
+			return None
+		df = meta.get_field(title_field)
+		if df is None or getattr(df, "fieldtype", None) == "Password" or self.level_hidden(df, link_doctype):
+			return None
+		try:
+			if not frappe.has_permission(link_doctype, "read", doc=value):
+				return None
+			title = frappe.db.get_value(link_doctype, value, title_field)
+		except Exception:
+			return None
+		title = _string(title)
+		if not title or title == str(value):
+			return None
+		return _title_text(df, title)
+
+
+def _readable_copy(doc):
+	"""``doc`` without the values the session user may not read, masked fields masked (frappe v16)."""
+	copier = getattr(doc, "copy_with_fieldlevel_read_permissions", None)
+	if callable(copier):
+		return copier()
+	clone = frappe.get_doc(copy.deepcopy(doc.as_dict()))
+	clone.apply_fieldlevel_read_permissions()
+	return clone
+
+
+# --------------------------------------------------------------------------------------- values
+
+
+def _hidden():
+	return _("(hidden)")
+
+
+def _empty():
+	return _("(empty)")
+
+
+def _format_value(df, value, view, doc=None):
+	"""One value as the Desk would show it, as plain text."""
+	fieldtype = getattr(df, "fieldtype", None) if df is not None else None
+	if isinstance(value, str) and value == REDACTED:
+		return _hidden()
+	if fieldtype == "Password":
+		return _hidden()
+	if fieldtype == "Check":
+		try:
+			return _("Yes") if frappe.utils.cint(value) else _("No")
+		except Exception:
+			return _("Yes") if value else _("No")
+	if value is None or value == "" or value == []:
+		return _empty()
+	if isinstance(value, dict | list):
+		if fieldtype == "Table MultiSelect" and isinstance(value, list):
+			return _clip(", ".join(_multiselect_value(item) for item in value) or _empty())
+		try:
+			return _clip(json.dumps(value, default=str, ensure_ascii=False))
+		except Exception:
+			return _clip(str(value))
+	try:
+		if fieldtype == "Date":
+			return frappe.utils.formatdate(value)
+		if fieldtype == "Datetime":
+			return frappe.utils.format_datetime(value)
+		if fieldtype == "Time":
+			return frappe.utils.format_time(value)
+		if fieldtype == "Duration":
+			return frappe.utils.format_duration(value)
+		if fieldtype in ("Currency", "Float", "Int", "Percent"):
+			float(value)  # a proposed "abc" is shown as written, not as the 0 Frappe would make of it
+			from frappe.utils.formatters import format_value
+
+			return _clip(_plain_text(format_value(value, df, doc)))
+		if fieldtype in TEXT_FIELDTYPES:
+			return _clip(_plain_text(value)) or _empty()
+		if fieldtype in ("Link",) and getattr(df, "options", None):
+			text = _clip(str(value), 120)
+			title = view.link_title(df.options, str(value))
+			return f"{text} · {title}" if title else text
+		if fieldtype is None and getattr(df, "fieldname", None) == "docstatus":
+			return _(DOCSTATUS_LABELS.get(frappe.utils.cint(value), str(value)))
+	except Exception:
+		pass
+	return _clip(str(value))
+
+
+def _multiselect_value(item):
+	if isinstance(item, dict):
+		for key, value in item.items():
+			if key not in ROW_META_KEYS and _string(value):
+				return _clip(str(value), 80)
+		return ""
+	return _clip(str(item), 80)
+
+
+def _label(meta, df, fieldname):
+	if df is not None and getattr(df, "label", None):
+		return _(df.label)
+	if fieldname in STANDARD_LABELS:
+		return _(STANDARD_LABELS[fieldname])
+	return _humanize(fieldname)
+
+
+def _field_df(meta, fieldname):
+	if meta is None:
+		return None
+	try:
+		df = meta.get_field(fieldname)
+	except Exception:
+		df = None
+	if df is None and fieldname == "docstatus":
+		return frappe._dict(fieldname="docstatus", fieldtype=None)
+	return df
+
+
+def _value_doc(doctype, data):
+	"""A dict standing in for a document not saved yet, for money formatting."""
+	try:
+		return frappe._dict({"doctype": doctype, **(data or {})})
+	except Exception:
+		return None
+
+
+# ------------------------------------------------------------------------------------- records
+
+
+def _record_title(view, meta, doctype, name, current, data, action):
+	"""What to call the record, as the user may read it: its title field, else a likely name.
+
+	The proposed values name the record only for a create. On an update they are the *new*
+	values, so calling the record by them would show the proposal as if it were the record.
+	"""
+	if current is not None and meta is not None:
+		title_field = getattr(meta, "title_field", None)
+		if title_field and title_field != "name" and not view.is_sensitive(title_field):
+			df = meta.get_field(title_field)
+			if (
+				df is not None
+				and getattr(df, "fieldtype", None) != "Password"
+				and not view.level_hidden(df, doctype)
+			):
+				value = _string(current.get(title_field))
+				if value and value != name:
+					return _title_text(df, value)
+	if action == "create" and isinstance(data, dict):
+		keys = [getattr(meta, "title_field", None)] if meta is not None else []
+		if doctype:
+			keys.append(doctype.lower().replace(" ", "_") + "_name")
+		keys.extend(TITLE_CANDIDATES)
+		for key in keys:
+			if not key or view.is_sensitive(key):
+				continue
+			value = data.get(key)
+			if isinstance(value, str) and value != REDACTED and value.strip():
+				return _title_text(_field_df(meta, key), value)
+	return None
+
+
+def _field_rows(view, op, meta, current):
+	"""``(fields, tables)`` for the values a create or update writes."""
+	doctype = op["doctype"]
+	data = op["data"] or {}
+	fields, tables = [], []
+	show_before = op["action"] == "update" and current is not None
+	value_doc = current if current is not None else _value_doc(doctype, data)
+	for key, value in data.items():
+		fieldname = str(key)
+		df = _field_df(meta, fieldname)
+		fieldtype = getattr(df, "fieldtype", None) if df is not None else None
+		if fieldtype == "Table" and isinstance(value, list):
+			tables.append(_table_rows(view, df, value, current, op["action"], doctype))
+			continue
+		sensitive = view.is_sensitive(fieldname) or fieldtype == "Password"
+		after = _hidden() if sensitive else _format_value(df, value, view, value_doc)
+		before = None
+		if show_before:
+			if sensitive or view.level_hidden(df, doctype):
+				before = _hidden()
+			elif fieldtype == "Table MultiSelect":
+				rows = current.get(fieldname) or []
+				before = _clip(", ".join(_multiselect_value(_row_dict(r)) for r in rows)) or _empty()
+			else:
+				before = _format_value(df, current.get(fieldname), view, current)
+		fields.append(
+			{
+				"fieldname": fieldname,
+				"label": _label(meta, df, fieldname),
+				"before": before,
+				"after": after,
+				"changed": before is None or before != after or sensitive,
+				"known": df is not None or fieldname in STANDARD_LABELS,
+			}
+		)
+	return fields, tables
+
+
+def _row_dict(row):
+	if isinstance(row, dict):
+		return row
+	try:
+		return row.as_dict()
+	except Exception:
+		return {}
+
+
+def _row_text(view, child_meta, row, parent_doctype, keys=None):
+	"""One child-table row in a line: "Item Code: PUMP-1 · Qty: 2"."""
+	row = _row_dict(row)
+	if keys is None:
+		keys = [k for k in row if k not in ROW_META_KEYS and not str(k).startswith("_")]
+	parts = []
+	for key in keys:
+		if len(parts) >= MAX_ROW_FIELDS:
+			break
+		df = _field_df(child_meta, key)
+		if view.is_sensitive(key) or getattr(df, "fieldtype", None) == "Password":
+			parts.append(f"{_label(child_meta, df, key)}: {_hidden()}")
+			continue
+		if view.level_hidden(df, parent_doctype):
+			continue
+		value = row.get(key)
+		if value is None or value == "":
+			continue
+		parts.append(f"{_label(child_meta, df, key)}: {_format_value(df, value, view, row)}")
+	return " · ".join(parts) or _("(a row with no values shown)")
+
+
+def _list_view_keys(child_meta):
+	if child_meta is None:
+		return None
+	try:
+		keys = [df.fieldname for df in child_meta.fields if getattr(df, "in_list_view", 0)]
+	except Exception:
+		keys = []
+	return keys[: MAX_ROW_FIELDS * 2] or None
+
+
+def _same_row(new_row, current_row):
+	"""Whether every value the new row gives equals the current row's (replace mode)."""
+	current_row = _row_dict(current_row)
+	keys = [k for k in new_row if k not in ROW_META_KEYS and not str(k).startswith("_")]
+	if not keys:
+		return False
+	return all(
+		str(new_row.get(k) if new_row.get(k) is not None else "")
+		== str(current_row.get(k) if current_row.get(k) is not None else "")
+		for k in keys
+	)
+
+
+def _table_rows(view, df, rows, current, action, parent_doctype):
+	"""A child table's change: rows added, removed and changed.
+
+	FAC's update_document patches a table when any row carries a ``name`` (named rows change,
+	``_delete`` removes, the rest are added) and replaces it otherwise. A replace whose new rows
+	equal current ones lists only the rows that really come and go.
+	"""
+	child_meta = view.meta(getattr(df, "options", None))
+	label = _label(None, df, df.fieldname)
+	rows = [r for r in rows if isinstance(r, dict)]
+	current_rows = list(current.get(df.fieldname) or []) if current is not None else None
+	table = {
+		"fieldname": df.fieldname,
+		"label": label,
+		"mode": "new",
+		"added": [],
+		"removed": [],
+		"changed": [],
+		"replaced_unknown": False,
+		"more": 0,
+	}
+	list_keys = _list_view_keys(child_meta)
+	if action == "create":
+		table["added"] = [_row_text(view, child_meta, r, parent_doctype) for r in rows]
+	elif any(r.get("name") for r in rows):
+		table["mode"] = "patch"
+		by_name = {}
+		for current_row in current_rows or []:
+			by_name[str(_row_dict(current_row).get("name"))] = _row_dict(current_row)
+		for row in rows:
+			row_name = _string(row.get("name"))
+			existing = by_name.get(row_name) if row_name else None
+			if row_name and row.get("_delete"):
+				table["removed"].append(
+					_row_text(view, child_meta, existing, parent_doctype, list_keys)
+					if existing
+					else _("Row {0}").format(row_name)
+				)
+			elif row_name:
+				changes = []
+				for key, value in row.items():
+					if key in ROW_META_KEYS or str(key).startswith("_"):
+						continue
+					child_df = _field_df(child_meta, key)
+					sensitive = view.is_sensitive(key) or getattr(child_df, "fieldtype", None) == "Password"
+					after = _hidden() if sensitive else _format_value(child_df, value, view, row)
+					before = None
+					if existing is not None:
+						before = (
+							_hidden()
+							if sensitive or view.level_hidden(child_df, parent_doctype)
+							else _format_value(child_df, existing.get(key), view, existing)
+						)
+					if before is None or before != after or sensitive:
+						changes.append(
+							{"label": _label(child_meta, child_df, key), "before": before, "after": after}
+						)
+				where = (
+					_("Row {0}").format(existing.get("idx"))
+					if existing and existing.get("idx")
+					else _("Row {0}").format(row_name)
+				)
+				if changes:
+					table["changed"].append({"row": where, "fields": changes})
+			else:
+				table["added"].append(_row_text(view, child_meta, row, parent_doctype))
+	else:
+		table["mode"] = "replace"
+		if current_rows is None:
+			table["replaced_unknown"] = True
+			table["added"] = [_row_text(view, child_meta, r, parent_doctype) for r in rows]
+		else:
+			unmatched = list(current_rows)
+			added = []
+			for row in rows:
+				match = next((c for c in unmatched if _same_row(row, c)), None)
+				if match is not None:
+					unmatched.remove(match)
+				else:
+					added.append(_row_text(view, child_meta, row, parent_doctype))
+			table["added"] = added
+			table["removed"] = [_row_text(view, child_meta, c, parent_doctype, list_keys) for c in unmatched]
+	for kind in ("added", "removed", "changed"):
+		if len(table[kind]) > MAX_TABLE_ROWS:
+			table["more"] += len(table[kind]) - MAX_TABLE_ROWS
+			table[kind] = table[kind][:MAX_TABLE_ROWS]
+	return table
+
+
+def _edit_rows(view, meta, edits):
+	out = []
+	for edit in edits or []:
+		if not isinstance(edit, dict):
+			continue
+		fieldname = _string(edit.get("field")) or "?"
+		df = _field_df(meta, fieldname)
+		if view.is_sensitive(fieldname):
+			find = replace = _hidden()
+		else:
+			find = _clip(str(edit.get("find") or ""), 120)
+			replace = _clip(str(edit.get("replace") or ""), 120)
+		out.append({"label": _label(meta, df, fieldname), "find": find, "replace": replace})
+	return out
+
+
+def _record(view, op):
+	"""Everything shown about one record the call touches."""
+	doctype = op["doctype"]
+	meta = view.meta(doctype)
+	record = {
+		"action": op["action"],
+		"doctype": doctype,
+		"doctype_label": _(doctype) if doctype else _("record"),
+		"name": op["name"],
+		"title": None,
+		"fields": [],
+		"tables": [],
+		"edits": [],
+		"current": "n/a",
+		"stale": None,
+		"unknown_doctype": bool(doctype) and meta is None,
+	}
+	current = None
+	if view.include_current and op["action"] in EXISTING_RECORD_ACTIONS and op["name"]:
+		current, record["current"] = view.load(doctype, op["name"])
+	record["title"] = _record_title(view, meta, doctype, op["name"], current, op["data"], op["action"])
+	if current is not None and view.created_at and _later(current.get("modified"), view.created_at):
+		by = _fullname(current.get("modified_by"))
+		at = _format_when(current.get("modified"))
+		record["stale"] = {
+			"by": by,
+			"at": at,
+			"text": _("Changed by {0} at {1}, after this was proposed.").format(by or _("someone"), at),
+		}
+	if op["action"] in ("create", "update") and op["data"]:
+		record["fields"], record["tables"] = _field_rows(view, op, meta, current)
+	if op["edits"]:
+		record["edits"] = _edit_rows(view, meta, op["edits"])
+	return record
+
+
+# ------------------------------------------------------------------------------------ headlines
+
+
+def _named(record):
+	""" "Task TASK-1 “Fix pump”" (the title only when the user may read it)."""
+	text = f"{record['doctype_label']} {record['name'] or ''}".strip()
+	if record["title"]:
+		text += f" “{_clip(record['title'], 60)}”"
+	return text
+
+
+def _context(record, data):
+	if not isinstance(data, dict):
+		return ""
+	project = _string(data.get("project"))
+	if project and project != REDACTED:
+		return " " + _("in project {0}").format(_clip(project, 60))
+	ref_doctype, ref_name = _string(data.get("reference_doctype")), _string(data.get("reference_name"))
+	if ref_doctype and ref_name:
+		return " " + _("on {0} {1}").format(_(ref_doctype), _clip(ref_name, 60))
+	return ""
+
+
+def _change_phrase(fields, tables, show_values=True):
+	"""What changes on one record: "Status Working → Completed", "Status, Priority and 3 more"."""
+	changed = [f for f in fields if f["changed"]]
+	table_bits = []
+	for table in tables:
+		counts = []
+		if table["added"]:
+			counts.append(_("{0} added").format(len(table["added"])))
+		if table["removed"]:
+			counts.append(_("{0} removed").format(len(table["removed"])))
+		if table["changed"]:
+			counts.append(_("{0} changed").format(len(table["changed"])))
+		if counts:
+			table_bits.append(_("{0} ({1})").format(table["label"], ", ".join(counts)))
+	short = all(
+		len(str(f["after"])) <= HEADLINE_VALUE_CHARS and len(str(f["before"] or "")) <= HEADLINE_VALUE_CHARS
+		for f in changed
+	)
+	if show_values and changed and len(changed) <= HEADLINE_FIELDS and short:
+		bits = [
+			f"{f['label']} {f['before']} → {f['after']}"
+			if f["before"] is not None
+			else f"{f['label']} → {f['after']}"
+			for f in changed
+		]
+	elif len(changed) <= 3:
+		bits = [f["label"] for f in changed]
+	else:
+		bits = [f["label"] for f in changed[:2]] + [_("{0} more fields").format(len(changed) - 2)]
+	return ", ".join(bits + table_bits)
+
+
+def _single_headline(record, call, op, tool_name):
+	action = record["action"]
+	label = record["doctype_label"]
+	if action == "create":
+		if call["validate_only"]:
+			return _("Check {0} {1} against its rules (nothing is saved)").format(_article(label), label)
+		verb = _("Create and submit") if call["submit"] else _("Create")
+		text = f"{verb} {_article(label)} {label}"
+		if record["title"]:
+			text += f" “{_clip(record['title'], 60)}”"
+		return text + _context(record, op["data"])
+	if action == "update":
+		target = _named(record)
+		if call["validate_only"]:
+			return _("Check a change to {0} against its rules (nothing is saved)").format(target)
+		if record["edits"]:
+			fields = sorted({e["label"] for e in record["edits"]})
+			return _("Edit the text of {0} on {1}").format(", ".join(fields), target)
+		phrase = _change_phrase(record["fields"], record["tables"])
+		if not phrase:
+			if record["fields"] and record["current"] == "shown":
+				return _("Save {0} with no field changing").format(target)
+			return _("Change {0}").format(target)
+		return _("Change {0}: {1}").format(target, phrase)
+	if action == "delete":
+		text = _("Delete {0}").format(_named(record))
+		return text + (" " + _("(even if other records link to it)") if call["force"] else "")
+	if action == "cancel":
+		text = _("Cancel {0} (permanent)").format(_named(record))
+		return text + (f": “{_clip(call['reason'], 80)}”" if call["reason"] else "")
+	if action == "submit":
+		return _("Submit {0}").format(_named(record))
+	if action == "amend":
+		return _("Amend {0} (makes a new draft copy)").format(_named(record))
+	if action == "workflow":
+		what = call["workflow_action"] or _("the next workflow step")
+		return _("Apply “{0}” to {1}").format(_clip(what, 60), _named(record))
+	return tool_name.replace("_", " ").capitalize()
+
+
+def _batch_headline(records, call, tool_name):
+	count = len(records) + call["more"]
+	doctypes = []
+	for record in records:
+		if record["doctype_label"] not in doctypes:
+			doctypes.append(record["doctype_label"])
+	action = records[0]["action"] if records else "update"
+	verb = {"create": _("Create"), "update": _("Change"), "delete": _("Delete")}.get(action, _("Change"))
+	if action == "create" and call["submit"]:
+		verb = _("Create and submit")
+	if call["validate_only"]:
+		verb = _("Check")
+	if len(doctypes) == 1:
+		text = f"{verb} {count} {_plural(doctypes[0], count)}"
+	else:
+		tally = []
+		for label in doctypes:
+			n = sum(1 for r in records if r["doctype_label"] == label)
+			tally.append(f"{n} {_plural(label, n)}")
+		text = _("{0} {1} records: {2}").format(verb, count, ", ".join(tally))
+	if action == "update" and records:
+		# Every record gets the same values (FAC's `names` with one `data`, or a list that happens
+		# to): say what they become. Compared over every proposed value, not only the ones that
+		# change, because a record that already holds a value shows it as unchanged.
+		signatures = {
+			(tuple((f["label"], f["after"]) for f in r["fields"]), tuple(t["label"] for t in r["tables"]))
+			for r in records
+		}
+		if len(signatures) == 1:
+			fields = records[0]["fields"]
+			short = all(len(str(f["after"])) <= HEADLINE_VALUE_CHARS for f in fields)
+			if fields and len(fields) <= HEADLINE_FIELDS and short and not records[0]["tables"]:
+				text += ": " + ", ".join(f"{f['label']} → {f['after']}" for f in fields)
+			else:
+				phrase = ", ".join(
+					[f["label"] for f in fields[:3]] + [t["label"] for t in records[0]["tables"]]
+				)
+				if phrase:
+					text += ": " + phrase
+	if call["validate_only"]:
+		text += " " + _("(nothing is saved)")
+	return text
+
+
+def _record_line(record):
+	"""One batch row, in a line: what changes on this record."""
+	action = record["action"]
+	if action == "create":
+		bits = []
+		for field in record["fields"][:3]:
+			bits.append(f"{field['label']}: {field['after']}")
+		for table in record["tables"][:1]:
+			bits.append(_("{0}: {1} rows").format(table["label"], len(table["added"])))
+		return " · ".join(bits)
+	if action == "update":
+		if record["edits"]:
+			return _("edits {0}").format(", ".join(sorted({e["label"] for e in record["edits"]})))
+		changed = [f for f in record["fields"] if f["changed"]]
+		bits = [
+			f"{f['label']}: {f['before']} → {f['after']}"
+			if f["before"] is not None
+			else f"{f['label']} → {f['after']}"
+			for f in changed[:3]
+		]
+		if len(changed) > 3:
+			bits.append(_("and {0} more").format(len(changed) - 3))
+		table_phrase = _change_phrase([], record["tables"])
+		if table_phrase:
+			bits.append(table_phrase)
+		return "; ".join(bits) or _("no field changes")
+	return record["title"] or ""
+
+
+def _record_label(record, index, mixed):
+	"""A batch row's first column: the record's name (and title), its DocType too when they differ."""
+	if record["action"] == "create":
+		label = record["title"] or _("Record {0}").format(index + 1)
+	else:
+		label = str(record["name"] or "?")
+		if record["title"]:
+			label += f" “{_clip(record['title'], 60)}”"
+	return f"{record['doctype_label']} {label}" if mixed else label
+
+
+# ------------------------------------------------------------------------------------ the outcome
+
+
+def _parse_result(text):
+	if not text:
+		return None
+	try:
+		return json.loads(text)
+	except Exception:
+		return None
+
+
+def _outcome(view, action, ops, call, tool_name):
+	status = action.get("status") or "Pending"
+	outcome = {"status": status, "links": [], "failures": [], "error": None, "text": "", "more_links": 0}
+	if status == "Executed":
+		deleting = bool(ops) and all(op["action"] == "delete" for op in ops)
+		result = _parse_result(action.get("result"))
+		pairs = []
+		if isinstance(result, dict):
+			rows = result.get("results")
+			if isinstance(rows, list):
+				for row in rows:
+					if not isinstance(row, dict):
+						continue
+					row_doctype = (
+						_string(row.get("doctype"))
+						or _string(result.get("doctype"))
+						or action.get("target_doctype")
+					)
+					row_name = _string(row.get("name"))
+					if row.get("success") is False:
+						outcome["failures"].append(
+							{
+								"record": _clip(_string(row.get("record")) or row_name or "?", 80),
+								"error": plain_error(row.get("error") or row.get("message"))
+								or _("no reason given"),
+							}
+						)
+					elif row_doctype and row_name:
+						pairs.append((row_doctype, row_name))
+			elif _string(result.get("name")):
+				pairs.append(
+					(
+						_string(result.get("doctype")) or action.get("target_doctype"),
+						_string(result.get("name")),
+					)
+				)
+		if (
+			not pairs
+			and not outcome["failures"]
+			and action.get("target_doctype")
+			and action.get("target_name")
+		):
+			pairs.append((action.get("target_doctype"), action.get("target_name")))
+		if deleting or (call and call.get("validate_only")):
+			pairs = []
+		seen = set()
+		for doctype, name in pairs:
+			if (doctype, name) in seen or not view.doctype_exists(doctype):
+				continue
+			seen.add((doctype, name))
+			if len(outcome["links"]) >= MAX_LINKS:
+				outcome["more_links"] += 1
+				continue
+			outcome["links"].append(
+				{
+					"doctype": doctype,
+					"name": str(name),
+					"label": _("Open {0} {1}").format(_(doctype), name),
+					"path": _desk_path(doctype, name),
+					"route": ["Form", doctype, str(name)],
+				}
+			)
+		decided = _("Confirmed by {0} at {1}.").format(
+			_fullname(action.get("decided_by")) or _("someone"), _format_when(action.get("decided_at"))
+		)
+		if deleting:
+			outcome["text"] = _("Done: deleted. {0}").format(decided)
+		elif call and call.get("validate_only"):
+			outcome["text"] = _("Done: checked, and nothing was saved. {0}").format(decided)
+		elif outcome["failures"]:
+			failed = len(outcome["failures"])
+			outcome["text"] = (
+				_("Done, with 1 record not saved. {0}").format(decided)
+				if failed == 1
+				else _("Done, with {0} records not saved. {1}").format(failed, decided)
+			)
+		else:
+			outcome["text"] = _("Done. {0}").format(decided)
+	elif status == "Failed":
+		outcome["error"] = plain_error(action.get("error")) or _("It failed, and no reason was recorded.")
+		outcome["text"] = _("It did not run: {0}").format(outcome["error"])
+	elif status == "Cancelled":
+		outcome["text"] = _("Canceled by {0} at {1}. Nothing ran.").format(
+			_fullname(action.get("decided_by")) or _("someone"), _format_when(action.get("decided_at"))
+		)
+	elif status == "Expired":
+		outcome["text"] = _("Expired at {0} before anyone confirmed it. Nothing ran.").format(
+			_format_when(action.get("expires_at"))
+		)
+	elif status == "Confirmed":
+		outcome["text"] = _(
+			"Confirmed by {0} at {1}, and no result was recorded: it is still running or it stopped before finishing."
+		).format(_fullname(action.get("decided_by")) or _("someone"), _format_when(action.get("decided_at")))
+	else:
+		outcome["text"] = _("Waiting for {0} to confirm, before {1}.").format(
+			_fullname(action.get("requested_by")) or _("the person it was proposed for"),
+			_format_when(action.get("expires_at")),
+		)
+	return outcome
+
+
+# ----------------------------------------------------------------------------- generic arguments
+
+
+def _argument_rows(view, args):
+	"""Any other tool's arguments as label and value, credential-like ones hidden."""
+	rows = []
+	if not isinstance(args, dict):
+		return rows
+	for key, value in list(args.items())[:30]:
+		fieldname = str(key)
+		if view.is_sensitive(fieldname) or value == REDACTED:
+			shown = _hidden()
+		elif isinstance(value, dict | list):
+			try:
+				shown = _clip(json.dumps(value, default=str, ensure_ascii=False), 300)
+			except Exception:
+				shown = _clip(str(value), 300)
+		elif isinstance(value, bool):
+			shown = _("Yes") if value else _("No")
+		elif value is None or value == "":
+			shown = _empty()
+		else:
+			shown = _clip(_plain_text(value), 300)
+		rows.append({"label": _humanize(fieldname), "value": shown})
+	return rows
+
+
+# ------------------------------------------------------------------------------------- the view
+
+
+def _get(action, key):
+	if isinstance(action, dict):
+		return action.get(key)
+	return getattr(action, key, None)
+
+
+def _action_dict(action):
+	keys = (
+		"name",
+		"tool_name",
+		"summary",
+		"status",
+		"requested_by",
+		"client_id",
+		"expires_at",
+		"creation",
+		"decided_by",
+		"decided_at",
+		"target_doctype",
+		"target_name",
+		"arguments",
+		"result",
+		"error",
+	)
+	return {key: _get(action, key) for key in keys}
+
+
+def describe_pending_action(action, *, include_current=None):
+	"""The card in plain words, as data, plain text and escaped HTML. Reads, never writes.
+
+	``action`` is an AI Pending Action document (or a dict of its fields). Everything is as the
+	session user may see it. ``include_current`` defaults to "while the card is Pending"; pass
+	False to build the headline from the card alone, with no record read at all (the
+	notification does).
+
+	Returns ``{"headline", "kind", "batch", "records", "rows", "arguments", "notes", "outcome",
+	"text", "html"}``. ``text`` is the whole view in plain lines ("Status: Working → Completed");
+	``html`` is the same view for the Desk, every value escaped.
+	"""
+	card = _action_dict(action)
+	tool_name = card.get("tool_name") or ""
+	status = card.get("status") or "Pending"
+	if include_current is None:
+		include_current = status == "Pending"
+	view = _View(include_current, card.get("creation"))
+	notes = []
+	try:
+		args = json.loads(card.get("arguments") or "{}")
+	except Exception:
+		args = None
+		notes.append(_("The card's arguments could not be read; the raw text is under Details."))
+
+	ops, call = _operations(tool_name, args)
+	records = [_record(view, op) for op in ops] if ops else []
+	batch = bool(call and call["batch"])
+	mixed = len({r["doctype_label"] for r in records}) > 1
+
+	if call and call["planned"]:
+		planned = call["planned"]
+		headline = _("Create the {0} missing records planned for import {1}").format(
+			planned.get("count") or "?", planned.get("import_session") or "?"
+		)
+		kind = "create"
+	elif records and batch:
+		headline = _batch_headline(records, call, tool_name)
+		kind = records[0]["action"]
+	elif records:
+		headline = _single_headline(records[0], call, ops[0], tool_name)
+		kind = records[0]["action"]
+	else:
+		headline = _clip(
+			card.get("summary") or tool_name.replace("_", " ").capitalize() or _("AI action"), 300
+		)
+		kind = "other"
+
+	rows = []
+	if batch:
+		for i, record in enumerate(records):
+			rows.append(
+				{
+					"record": _record_label(record, i, mixed),
+					"change": _record_line(record),
+					"doctype": record["doctype"],
+					"name": record["name"],
+					"stale": record["stale"]["text"] if record["stale"] else None,
+				}
+			)
+
+	if call:
+		if call["validate_only"]:
+			notes.append(_("This is a check only: nothing will be saved."))
+		if call["submit"] and not call["validate_only"]:
+			notes.append(
+				_("It will also be submitted. A submitted record can only be cancelled, not edited.")
+			)
+		if batch and call["mode"] == "continue":
+			notes.append(
+				_("Each record is saved on its own: any that fail are skipped and the rest are kept.")
+			)
+		elif batch:
+			notes.append(_("All of them are saved, or none are."))
+		if call["more"]:
+			notes.append(_("{0} more records are not listed here.").format(call["more"]))
+		if any(r["action"] == "cancel" for r in records):
+			notes.append(
+				_(
+					"Cancelling cannot be undone. On accounting and stock records it reverses their ledger entries."
+				)
+			)
+		if call["planned"] and call["planned"].get("shared"):
+			for doctype, values in call["planned"]["shared"].items():
+				if isinstance(values, dict):
+					shared = ", ".join(
+						f"{_humanize(k)}: {_hidden() if view.is_sensitive(str(k)) else _clip(str(v), 60)}"
+						for k, v in values.items()
+					)
+					notes.append(_("Every new {0} gets {1}.").format(_(str(doctype)), shared))
+	if include_current and records:
+		states = {r["current"] for r in records if r["action"] in EXISTING_RECORD_ACTIONS}
+		if "hidden" in states:
+			notes.append(_("Current values are not shown for records you cannot read."))
+		if "missing" in states:
+			notes.append(_("A record this changes was not found. It may have been deleted or renamed."))
+		if view.not_loaded:
+			notes.append(_("Current values are shown for the first {0} records only.").format(MAX_LOADS))
+		if any(r["unknown_doctype"] for r in records):
+			notes.append(_("A DocType this names does not exist on this site."))
+	if any(not f["known"] for r in records for f in r["fields"]) and records:
+		notes.append(_("Some values name fields this DocType does not have."))
+
+	outcome = _outcome(view, card, ops or [], call, tool_name)
+	arguments = [] if records or (call and call["planned"]) else _argument_rows(view, args)
+	described = {
+		"name": card.get("name"),
+		"status": status,
+		"headline": headline,
+		"kind": kind,
+		"batch": batch,
+		"records": records,
+		"rows": rows,
+		"arguments": arguments,
+		"notes": notes,
+		"outcome": outcome,
+		"requested_by": _fullname(card.get("requested_by")),
+		"client_id": card.get("client_id") or "",
+	}
+	described["text"] = render_text(described)
+	described["html"] = render_html(described)
+	return described
+
+
+# ------------------------------------------------------------------------------------- rendering
+
+
+def _shows_before(record):
+	"""Whether a record's view has a "Now" column: an update whose record the viewer could read."""
+	return record["action"] == "update" and record["current"] == "shown"
+
+
+def _field_line(field, show_before):
+	if show_before and field["before"] is not None:
+		if not field["changed"]:
+			return f"{field['label']}: {field['after']} " + _("(no change)")
+		return f"{field['label']}: {field['before']} → {field['after']}"
+	return f"{field['label']}: {field['after']}"
+
+
+def render_text(described):
+	"""The view as plain text: the headline, then one line per change, then the outcome."""
+	lines = [described["headline"]]
+	stale = [r["stale"]["text"] for r in described["records"] if r["stale"]]
+	if described["batch"]:
+		for row in described["rows"]:
+			line = f"- {row['record']}"
+			if row["change"]:
+				line += f": {row['change']}"
+			if row["stale"]:
+				line += f" ({row['stale']})"
+			lines.append(line)
+	else:
+		for record in described["records"]:
+			for field in record["fields"]:
+				lines.append("  " + _field_line(field, _shows_before(record)))
+			for table in record["tables"]:
+				lines.extend("  " + line for line in _table_lines(table))
+			for edit in record["edits"]:
+				lines.append(
+					"  "
+					+ _("{0}: replace “{1}” with “{2}”").format(edit["label"], edit["find"], edit["replace"])
+				)
+		lines.extend(stale)
+	for row in described["arguments"]:
+		lines.append(f"  {row['label']}: {row['value']}")
+	lines.extend(described["notes"])
+	outcome = described["outcome"]
+	if outcome["text"] and described["status"] != "Pending":
+		lines.append(outcome["text"])
+	for link in outcome["links"]:
+		lines.append(f"  {link['label']}")
+	for failure in outcome["failures"]:
+		lines.append("  " + _("Not saved: {0}: {1}").format(failure["record"], failure["error"]))
+	return "\n".join(line for line in lines if line is not None)
+
+
+def _table_lines(table):
+	lines = []
+	if table["mode"] == "replace":
+		lines.append(_("{0}: the whole table is replaced").format(table["label"]))
+	else:
+		lines.append(f"{table['label']}:")
+	for row in table["added"]:
+		lines.append(f"  + {row}")
+	for row in table["removed"]:
+		lines.append(f"  − {row}")
+	for change in table["changed"]:
+		bits = [
+			f"{c['label']} {c['before']} → {c['after']}"
+			if c["before"] is not None
+			else f"{c['label']} → {c['after']}"
+			for c in change["fields"]
+		]
+		lines.append(f"  ~ {change['row']}: " + ", ".join(bits))
+	if table["more"]:
+		lines.append("  " + _("and {0} more rows").format(table["more"]))
+	if table["mode"] == "replace" and table["replaced_unknown"]:
+		lines.append("  " + _("(the rows it replaces are not shown)"))
+	return lines
+
+
+_BOX = "border-left:3px solid {color};padding:6px 10px;margin:8px 0;background:var(--subtle-fg,transparent)"
+
+
+def _html_value(value, kind):
+	if value is None:
+		return '<span class="text-muted">—</span>'
+	if kind == "before":
+		return f'<span class="text-muted">{esc(value)}</span>'
+	return f"<b>{esc(value)}</b>"
+
+
+def _html_fields(record, show_before):
+	if not record["fields"]:
+		return ""
+	head = (
+		f"<th>{esc(_('Field'))}</th><th>{esc(_('Now'))}</th><th>{esc(_('Will be'))}</th>"
+		if show_before
+		else f"<th>{esc(_('Field'))}</th><th>{esc(_('Set to'))}</th>"
+	)
+	body = []
+	for field in record["fields"]:
+		row_style = "" if field["changed"] else ' style="opacity:0.6"'
+		cells = f"<td>{esc(field['label'])}</td>"
+		if show_before:
+			cells += f"<td>{_html_value(field['before'], 'before')}</td>"
+		cells += f"<td>{_html_value(field['after'], 'after')}</td>"
+		body.append(f"<tr{row_style}>{cells}</tr>")
+	return (
+		'<table class="table table-sm table-bordered" style="margin:6px 0">'
+		f"<thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+	)
+
+
+def _html_table(table):
+	parts = [f'<div style="margin:6px 0"><b>{esc(table["label"])}</b>']
+	if table["mode"] == "replace":
+		parts.append(f' <span class="text-muted">{esc(_("(the whole table is replaced)"))}</span>')
+	parts.append('<ul style="margin:2px 0 0 0;padding-left:18px">')
+	for row in table["added"]:
+		parts.append(f'<li><span style="color:var(--green-600,green)">+</span> {esc(row)}</li>')
+	for row in table["removed"]:
+		parts.append(f'<li><span style="color:var(--red-600,red)">−</span> <s>{esc(row)}</s></li>')
+	for change in table["changed"]:
+		bits = ", ".join(
+			f"{esc(c['label'])} {_html_value(c['before'], 'before')} → {_html_value(c['after'], 'after')}"
+			if c["before"] is not None
+			else f"{esc(c['label'])} → {_html_value(c['after'], 'after')}"
+			for c in change["fields"]
+		)
+		parts.append(f"<li>~ {esc(change['row'])}: {bits}</li>")
+	if table["more"]:
+		parts.append(f'<li class="text-muted">{esc(_("and {0} more rows").format(table["more"]))}</li>')
+	if table["mode"] == "replace" and table["replaced_unknown"]:
+		parts.append(f'<li class="text-muted">{esc(_("(the rows it replaces are not shown)"))}</li>')
+	parts.append("</ul></div>")
+	return "".join(parts)
+
+
+def render_html(described):
+	"""The view for the Desk. Every value is escaped; nothing from the card is inserted raw."""
+	out = ['<div class="ee-apa-view">']
+	out.append(
+		f'<div class="ee-apa-headline" style="font-size:var(--text-lg,1.1em);font-weight:600;margin-bottom:2px">'
+		f"{esc(described['headline'])}</div>"
+	)
+	who = described["requested_by"]
+	if who:
+		meta_line = _("Proposed by an assistant for {0}").format(who)
+		if described["client_id"]:
+			meta_line += " " + _("through {0}").format(described["client_id"])
+		out.append(f'<div class="text-muted small">{esc(meta_line)}</div>')
+
+	outcome = described["outcome"]
+	status = described["status"]
+	if status == "Executed":
+		color = "var(--orange-500,orange)" if outcome["failures"] else "var(--green-500,green)"
+		box = [f'<div class="ee-apa-outcome" style="{_BOX.format(color=color)}">{esc(outcome["text"])}']
+		if len(outcome["links"]) == 1:
+			# The form also draws this as its primary button; the link keeps the HTML whole
+			# wherever else it is shown.
+			link = outcome["links"][0]
+			box.append(f' <a class="ee-apa-open" href="{esc(link["path"])}">{esc(link["label"])}</a>')
+		elif len(outcome["links"]) > 1:
+			box.append('<ul style="margin:4px 0 0 0;padding-left:18px">')
+			for link in outcome["links"]:
+				box.append(f'<li><a href="{esc(link["path"])}">{esc(link["label"])}</a></li>')
+			if outcome["more_links"]:
+				box.append(
+					f'<li class="text-muted">{esc(_("and {0} more").format(outcome["more_links"]))}</li>'
+				)
+			box.append("</ul>")
+		for failure in outcome["failures"]:
+			box.append(
+				f'<div style="color:var(--red-600,red)">{esc(_("Not saved: {0}: {1}").format(failure["record"], failure["error"]))}</div>'
+			)
+		box.append("</div>")
+		out.append("".join(box))
+	elif status == "Failed":
+		out.append(
+			f'<div class="ee-apa-outcome" style="{_BOX.format(color="var(--red-500,red)")}">'
+			f"<b>{esc(_('It did not run.'))}</b> {esc(outcome['error'])}</div>"
+		)
+	elif status in ("Cancelled", "Expired", "Confirmed"):
+		out.append(
+			f'<div class="ee-apa-outcome" style="{_BOX.format(color="var(--gray-500,gray)")}">{esc(outcome["text"])}</div>'
+		)
+	else:
+		out.append(f'<div class="text-muted small">{esc(outcome["text"])}</div>')
+
+	for record in described["records"]:
+		if record["stale"]:
+			out.append(
+				f'<div class="ee-apa-stale" style="{_BOX.format(color="var(--orange-500,orange)")}">'
+				f"{esc(record['stale']['text'])}</div>"
+			)
+			if described["batch"]:
+				break
+
+	if described["batch"]:
+		head = f"<th>{esc(_('Record'))}</th><th>{esc(_('What changes'))}</th>"
+		body = "".join(
+			f"<tr><td>{esc(row['record'])}</td><td>{esc(row['change'])}"
+			+ (
+				f' <span style="color:var(--orange-600,orange)">({esc(row["stale"])})</span>'
+				if row["stale"]
+				else ""
+			)
+			+ "</td></tr>"
+			for row in described["rows"]
+		)
+		out.append(
+			'<table class="table table-sm table-bordered" style="margin:6px 0">'
+			f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+		)
+	else:
+		for record in described["records"]:
+			out.append(_html_fields(record, _shows_before(record)))
+			for table in record["tables"]:
+				out.append(_html_table(table))
+			if record["edits"]:
+				out.append('<ul style="margin:6px 0;padding-left:18px">')
+				for edit in record["edits"]:
+					out.append(
+						f"<li>{esc(edit['label'])}: {esc(_('replace'))} <s>{esc(edit['find'])}</s> "
+						f"{esc(_('with'))} <b>{esc(edit['replace'])}</b></li>"
+					)
+				out.append("</ul>")
+
+	if described["arguments"]:
+		body = "".join(
+			f"<tr><td>{esc(row['label'])}</td><td>{esc(row['value'])}</td></tr>"
+			for row in described["arguments"]
+		)
+		out.append(
+			f'<table class="table table-sm table-bordered" style="margin:6px 0"><tbody>{body}</tbody></table>'
+		)
+
+	if described["notes"]:
+		out.append('<ul class="text-muted small" style="margin:6px 0 0 0;padding-left:18px">')
+		out.extend(f"<li>{esc(note)}</li>" for note in described["notes"])
+		out.append("</ul>")
+	out.append("</div>")
+	return "".join(out)
+
+
+# --------------------------------------------------------------------------------- notification
+
+
+def notification_parts(action):
+	"""``(headline, html)`` for the Desk notification a new card sends its requester.
+
+	Built from the card alone (``include_current=False``): no record is read in the gate's
+	proposal path, and the text carries nothing the card itself does not. ``html`` links to the
+	card and, for a record that already exists, to that record, from its DocType and name.
+	"""
+	described = describe_pending_action(action, include_current=False)
+	headline = described["headline"]
+	links = [
+		f'<a href="{esc(_form_url("AI Pending Action", _get(action, "name")))}">{esc(_("Review and confirm"))}</a>'
+	]
+	if len(described["records"]) == 1:
+		record = described["records"][0]
+		if record["action"] in EXISTING_RECORD_ACTIONS and record["doctype"] and record["name"]:
+			links.append(
+				f'<a href="{esc(_form_url(record["doctype"], record["name"]))}">'
+				f"{esc(_('Open {0} {1}').format(record['doctype_label'], record['name']))}</a>"
+			)
+	return headline, f"<p>{esc(headline)}</p><p>{' · '.join(links)}</p>"
+
+
+# ------------------------------------------------------------------------------------- endpoint
+
+
+@frappe.whitelist(methods=["GET"])
+def get_card_view(name):
+	"""The plain view of one AI Pending Action for its form. Read-only: it writes and commits nothing.
+
+	GET, because it changes nothing. It checks the card's own read permission first, so a user
+	who may not open the card learns nothing from it, and then shows each target record only as
+	far as that user may read it (``describe_pending_action``). A token-authenticated request is
+	not refused, unlike ``gating_api``: reading a card decides nothing, and the token's user could
+	read the same records through the API.
+	"""
+	if not isinstance(name, str) or not name.strip():
+		frappe.throw(_("Say which AI Pending Action to show."))
+	name = name.strip()
+	if not frappe.has_permission("AI Pending Action", "read", doc=name):
+		frappe.throw(_("You cannot read this AI Pending Action."), frappe.PermissionError)
+	action = frappe.get_doc("AI Pending Action", name)
+	return describe_pending_action(action)
