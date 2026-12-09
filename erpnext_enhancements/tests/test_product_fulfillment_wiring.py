@@ -520,6 +520,75 @@ class TestTheGateOnAStub(unittest.TestCase):
 		qc_gate.delivery_note_before_submit(_dn([self.line(item="SRV-105", serial_no="")]))
 
 
+class TestCompanyWarehouseDefaults(unittest.TestCase):
+	"""ERPNext 16 moved the WIP and finished-goods defaults from Manufacturing Settings to the Company.
+
+	Asking the old Single for them makes ``get_single_value`` throw, and the browser shows that
+	message even though the caller catches it, so the stub fails on the call itself.
+	"""
+
+	def setUp(self):
+		from erpnext_enhancements.product_fulfillment import settings
+
+		self.settings = settings
+		self.columns = {"default_wip_warehouse", "default_fg_warehouse"}
+		self.rows = {"Sapphire Fountains": {"default_wip_warehouse": "WIP - SF", "default_fg_warehouse": "FG - SF"}}
+		self.reads = []
+
+		def get_single_value(doctype, field, *a, **k):
+			raise AssertionError(f"Field {field} does not exist on {doctype}")
+
+		def get_value(doctype, name, fields, as_dict=False, **k):
+			self.reads.append((doctype, name, tuple(fields)))
+			row = self.rows.get(name)
+			return _Dict({f: row.get(f) for f in fields}) if row is not None else None
+
+		self.saved = (getattr(frappe_stub, "defaults", None), frappe_stub.db)
+		frappe_stub.defaults = types.SimpleNamespace(get_global_default=lambda key: "Sapphire Fountains")
+		frappe_stub.db = types.SimpleNamespace(
+			get_single_value=get_single_value,
+			get_value=get_value,
+			has_column=lambda doctype, column: doctype == "Company" and column in self.columns,
+		)
+
+	def tearDown(self):
+		frappe_stub.defaults, frappe_stub.db = self.saved
+
+	def test_the_company_answers(self):
+		self.assertEqual(
+			self.settings.manufacturing_defaults("Sapphire Fountains"),
+			{"default_wip_warehouse": "WIP - SF", "default_fg_warehouse": "FG - SF"},
+		)
+
+	def test_the_site_default_company_stands_in_when_the_caller_names_none(self):
+		self.assertEqual(self.settings.manufacturing_defaults()["default_wip_warehouse"], "WIP - SF")
+		self.assertEqual(self.reads[0][1], "Sapphire Fountains")
+
+	def test_each_company_answers_for_itself(self):
+		self.rows["Second Company"] = {"default_wip_warehouse": None, "default_fg_warehouse": "FG2 - SC"}
+		self.assertEqual(
+			self.settings.manufacturing_defaults("Second Company"),
+			{"default_wip_warehouse": None, "default_fg_warehouse": "FG2 - SC"},
+		)
+
+	def test_a_missing_column_or_company_answers_empty_and_raises_nothing(self):
+		empty = {"default_wip_warehouse": None, "default_fg_warehouse": None}
+		self.assertEqual(self.settings.manufacturing_defaults("No Such Company"), empty)
+		self.columns = set()
+		self.assertEqual(self.settings.manufacturing_defaults("Sapphire Fountains"), empty)
+
+	def test_one_missing_column_does_not_hide_the_other(self):
+		self.columns = {"default_fg_warehouse"}
+		self.assertEqual(
+			self.settings.manufacturing_defaults("Sapphire Fountains"),
+			{"default_wip_warehouse": None, "default_fg_warehouse": "FG - SF"},
+		)
+
+	def test_the_plan_asks_for_the_sales_orders_own_company(self):
+		source = (PF / "build.py").read_text(encoding="utf-8")
+		self.assertIn('manufacturing_defaults(doc.get("company"))', source)
+
+
 class TestThePlanOnAStub(unittest.TestCase):
 	def setUp(self):
 		self.made = []
@@ -528,7 +597,7 @@ class TestThePlanOnAStub(unittest.TestCase):
 		self.planned = []
 		self.facts = {"PDT-0040-1-1-1-2-0": dict(CONFIGURED)}
 		build.item_facts = lambda codes: {c: self.facts[c] for c in codes if c in self.facts}
-		build.manufacturing_defaults = lambda: {}
+		build.manufacturing_defaults = lambda company=None: {}
 		build._line_work_orders = lambda so_item: list(self.planned)
 		build._on_hand = lambda item, warehouse: self.on_hand
 		build._claims = lambda item, warehouse, order: list(self.claims)
