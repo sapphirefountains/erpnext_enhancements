@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Create the account a verified Google Chat event runs as (Claude Chat, v1.896.0).
+"""Create the account a verified Google Chat event runs as (Claude Chat, v1.897.0).
 
 The account, why it exists and what it may do are described in ``claude_chat/gateway.py``, whose
 :func:`ensure` this runs. Insert-only: an existing account is left exactly as it is, so a System Manager

@@ -73,7 +73,7 @@ REVIEWED_WRITERS = {
 	# the invoice cut-off decides which invoices customers can see and pay, so System Manager only.
 	# Accounts Manager reads it; Accounts gives the operations manager the cut-off date.
 	"Portal Access Settings": {"System Manager"},
-	# v1.896.0 (Claude in Google Chat, PR 1): holds the Anthropic API key and the optional Chat
+	# v1.897.0 (Claude in Google Chat, PR 1): holds the Anthropic API key and the optional Chat
 	# service account key, and its switch lets a verified Google Chat event sign in as the gateway
 	# account, so System Manager only, and nobody else reads it.
 	"Claude Chat Settings": {"System Manager"},

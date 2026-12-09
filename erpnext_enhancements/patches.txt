@@ -1795,6 +1795,6 @@ erpnext_enhancements.patches.estimate_value_streams
 # it). Rule confirmed by the operations manager, 2026-12-09. Production on 2026-12-09: no estimate, rate card all 0, so nothing
 # changes there. Post model sync; each step through estimating.seed.run; a second run writes nothing already written.
 erpnext_enhancements.patches.estimate_rate_multipliers
-# Claude Chat (v1.896.0): the Website User with no roles that a verified Google Chat event runs as
+# Claude Chat (v1.897.0): the Website User with no roles that a verified Google Chat event runs as
 # (claude_chat/auth.py signs it in; nothing else can). Insert-only, never raises, safe twice.
 erpnext_enhancements.patches.create_claude_chat_gateway_user

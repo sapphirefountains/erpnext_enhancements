@@ -1,7 +1,7 @@
 # 0020. Claude answers in Google Chat from inside this app, as the person who asked
 
 - **Status:** Accepted
-- **Date:** 2026-12-09 (v1.896.0, PR 1 of 3)
+- **Date:** 2026-12-09 (v1.897.0, PR 1 of 3)
 - **Narrows:** [0011](0011-retire-google-chat-and-coworker-chat.md). 0011 stays in force: the
   Google Chat mirror and the coworker chat product are gone and are not coming back. This record
   adds something 0011 did not consider, a Chat **app** that answers questions, and explains why it

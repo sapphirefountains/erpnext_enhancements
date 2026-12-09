@@ -36,6 +36,7 @@ BaseTool has no ``_safe_execute``.
 import functools
 import hashlib
 import hmac
+import html
 import json
 import re
 
@@ -1003,13 +1004,80 @@ def summarize_tool_call(tool_name, arguments):
     return tool_name.replace("_", " ").capitalize()
 
 
+def approval_url(action_name):
+    """The card's Desk address, for the model to hand the person who must confirm it, or None.
+
+    ``get_url_to_form`` builds ``/desk/<slug>/<name>`` on the request's own host (v16.61; never
+    hard-code ``/app/``), so this is called while the MCP request is live, never from a job,
+    where the host would fall back to site config. Opening the link runs nothing: the form's
+    Confirm button is a desk-session POST the model cannot make (``gating_api._require_desk_session``).
+    """
+    try:
+        url = frappe.utils.get_url_to_form("AI Pending Action", action_name)
+    except Exception:
+        return None
+    return url if isinstance(url, str) and url.startswith(("http://", "https://", "/")) else None
+
+
+def time_left(expires_at):
+    """How long a Pending card has before it expires, in words ("about 3 hours"), or None.
+
+    The operations manager's pick on 2026-12-09 (D1): the assistant tells the person how long they
+    have to confirm. Words, not a clock time: ``expires_at`` is site-local with no zone, and a model
+    would pass "15:42" on as if it were the reader's own time. None when the time cannot be read or
+    has passed; the expiry sweep then marks the card Expired, and confirm refuses it either way.
+    """
+    if not expires_at:
+        return None
+    try:
+        seconds = (
+            frappe.utils.get_datetime(expires_at) - frappe.utils.now_datetime()
+        ).total_seconds()
+    except Exception:
+        return None
+    if seconds <= 0:
+        return None
+    minutes = int(seconds / 60 + 0.5)
+    if minutes < 1:
+        return "less than a minute"
+    if minutes < 55:
+        return f"about {minutes} minute{'' if minutes == 1 else 's'}"
+    if minutes < 90:
+        return "about an hour"
+    return f"about {int(minutes / 60 + 0.5)} hours"
+
+
 def build_envelope(action_name, summary, risk, expires_at):
     """The anti-fabrication payload the model receives instead of a result.
 
     The explicit "NOT executed / no output exists / do not fabricate" language
     is load-bearing: without it models invent results and chain dependent
-    actions (proven in Triton's tool loop)."""
-    return {
+    actions (proven in Triton's tool loop).
+
+    ``approval_url`` (v1.896.0) is the card's own address, so the person can open it from the
+    chat; the message asks the model to give it exactly as returned and never to write one.
+    Without a URL (no request host) the message names the card as it always did.
+
+    ``expires_in`` (v1.896.0) is ``time_left(expires_at)``, and the message asks the model to tell
+    the user how long they have. Left out when the time cannot be read."""
+    url = approval_url(action_name)
+    left = time_left(expires_at)
+    deadline = (
+        f" It expires in {left} if no one confirms it, and then it cannot run; tell the user "
+        "how long they have."
+        if left
+        else ""
+    )
+    where = (
+        f"Give the user this link, exactly as written here, to review and confirm it: {url} "
+        f"(it opens 'AI Pending Action' {action_name} in ERPNext; a desk notification was "
+        "also sent). Never write or change a link to it yourself. They click 'Confirm & "
+        "Execute' there."
+        if url
+        else f"Ask the user to open 'AI Pending Action' {action_name} in ERPNext (a desk "
+        "notification was sent) and click 'Confirm & Execute'."
+    )
+    envelope = {
         "status": "awaiting_user_confirmation",
         "executed": False,
         "output": None,
@@ -1020,13 +1088,16 @@ def build_envelope(action_name, summary, risk, expires_at):
         "message": (
             "This action requires human confirmation and has NOT been executed. "
             "No output exists. Do NOT fabricate or describe its result, and do "
-            "NOT take any step that depends on it. Ask the user to open "
-            f"'AI Pending Action' {action_name} in ERPNext (a desk notification "
-            "was sent) and click 'Confirm & Execute'. After they confirm, call "
+            f"NOT take any step that depends on it. {where}{deadline} After they confirm, call "
             "the check_ai_pending_action tool with this action_id to retrieve "
             "the real result."
         ),
     }
+    if url:
+        envelope["approval_url"] = url
+    if left:
+        envelope["expires_in"] = left
+    return envelope
 
 
 def args_fingerprint(user, tool_name, arguments, key=None):
@@ -1543,11 +1614,31 @@ def _propose(tool, arguments):
 
 
 def _notify_requester(action):
+    """The requester's Desk notification for a new card, in the card view's plain words.
+
+    The headline comes from ``pending_action_view.notification_headline``, built from the card's
+    arguments without loading any target record. It is not free of reads: a Link value's title
+    is looked up as the requester (``frappe.has_permission``, then ``db.get_value``, at most
+    ``MAX_TITLE_LOOKUPS``), exactly as the card form does. Frappe 16.61's bell dropdown puts a notification's ``title``
+    into the page as HTML, and copies ``subject`` into an empty ``title`` (``before_insert``),
+    and a card's summary is text a model wrote, so the ``title`` is set, escaped, and only
+    ``subject`` stays plain. Any failure falls back to the stored summary; nothing here may stop
+    a proposal.
+    """
+    headline = action.summary
+    try:
+        from erpnext_enhancements.assistant_tools.pending_action_view import notification_headline
+
+        headline = notification_headline(action) or headline
+    except Exception:
+        pass
+    subject = f"AI action awaiting your confirmation: {headline}"
     try:
         frappe.get_doc(
             {
                 "doctype": "Notification Log",
-                "subject": f"AI action awaiting your confirmation: {action.summary}",
+                "subject": subject,
+                "title": html.escape(subject, quote=True),
                 "document_type": "AI Pending Action",
                 "document_name": action.name,
                 "for_user": action.requested_by,
