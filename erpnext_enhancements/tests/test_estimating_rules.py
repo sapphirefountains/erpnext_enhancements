@@ -296,6 +296,57 @@ class TestValueStreams(unittest.TestCase):
 		self.assertEqual(len(rules.line_suggestions([], used)["300"]), rules.SUGGESTIONS_PER_PHASE)
 
 
+class TestRevisionChain(unittest.TestCase):
+	"""The revision dropdown and "open on the latest revision" (the owner's review, 2026-12-08)."""
+
+	def chain(self, start, prev, readable=None, limit=100):
+		nxt = {}
+		for name, p in prev.items():
+			if p:
+				nxt[p] = name
+		rows = {n: {"name": n, "revision": i + 1, "status": "Draft"} for i, n in enumerate(sorted(prev))}
+		return rules.revision_chain(
+			start,
+			prev.get,
+			nxt.get,
+			lambda names: [rows[n] for n in names if readable is None or n in readable],
+			limit,
+		)
+
+	def test_any_revision_finds_the_whole_chain_and_the_newest(self):
+		prev = {"E1": None, "E2": "E1", "E3": "E2"}
+		for start in ("E1", "E2", "E3"):
+			out = self.chain(start, prev)
+			self.assertEqual(out["latest"], "E3")
+			self.assertEqual([r["name"] for r in out["revisions"]], ["E1", "E2", "E3"])
+
+	def test_a_single_estimate_is_its_own_latest(self):
+		out = self.chain("E1", {"E1": None})
+		self.assertEqual(out, {"latest": "E1", "revisions": [{"name": "E1", "revision": 1, "status": "Draft"}]})
+
+	def test_unreadable_revisions_are_left_out_and_an_unreadable_latest_is_not_named(self):
+		out = self.chain("E1", {"E1": None, "E2": "E1", "E3": "E2"}, readable={"E1", "E2"})
+		self.assertEqual([r["name"] for r in out["revisions"]], ["E1", "E2"])
+		self.assertIsNone(out["latest"], "E2 is not the newest, and E3 is not the user's to see")
+
+	def test_a_fork_never_labels_the_start_as_the_latest(self):
+		# two New Revisions of E1 at once: the forward walk follows E3, so E2 is the start off the walk
+		out = rules.revision_chain(
+			"E2",
+			{"E1": None, "E2": "E1", "E3": "E1"}.get,
+			{"E1": "E3"}.get,
+			lambda names: [{"name": n} for n in names],
+		)
+		self.assertEqual(out["latest"], "E3")
+		self.assertEqual([r["name"] for r in out["revisions"]], ["E1", "E3", "E2"])
+
+	def test_a_looping_previous_revision_cannot_hang(self):
+		out = self.chain("E2", {"E1": "E2", "E2": "E1"})
+		self.assertEqual({r["name"] for r in out["revisions"]}, {"E1", "E2"})
+		long = {f"E{i}": (f"E{i - 1}" if i else None) for i in range(300)}
+		self.assertLessEqual(len(self.chain("E299", long, limit=50)["revisions"]), 51)
+
+
 class TestCostVisibility(unittest.TestCase):
 	COST_WORDS = (
 		"cost",

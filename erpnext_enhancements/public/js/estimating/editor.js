@@ -133,7 +133,14 @@ function state(frm) {
 	// when the document changes (after New Revision, say) instead of carrying one estimate's folds to the next.
 	const s = frm.__estimate_editor;
 	if (!s || s.doc !== frm.doc.name) {
-		frm.__estimate_editor = { doc: frm.doc.name, open: null, more: new Set(), codes: s ? s.codes : null, setup: s ? s.setup : null };
+		frm.__estimate_editor = {
+			doc: frm.doc.name,
+			open: null,
+			more: new Set(),
+			codes: s ? s.codes : null,
+			setup: s ? s.setup : null,
+			revisions: null,
+		};
 	}
 	return frm.__estimate_editor;
 }
@@ -181,6 +188,152 @@ async function loadSetup(frm) {
 	}
 	if (!r || !r.message) return { templates: [], suggestions: {}, failed: true };
 	return (s.setup = window.__sf_estimate_setup = r.message);
+}
+
+// ---------------------------------------------------------------------------------------- revisions
+// The owner's review, 2026-12-08: an estimate opens on its latest revision, and the earlier, frozen ones are
+// a pick away in a Revision list on the Lines card.
+
+/** Whether this estimate can have other revisions at all: a later one supersedes it, or it names an earlier one. */
+export function has_revisions(doc) {
+	return !!(doc && (doc.previous_revision || doc.status === "Superseded"));
+}
+
+/** The Revision list's option text: "Revision 2 · Superseded · 12-01-2026". Pure, for the node test. */
+export function revision_label(row, fmt_date) {
+	const parts = [`Revision ${row.revision || 1}`];
+	if (row.status) parts.push(row.status);
+	if (row.transaction_date) parts.push(fmt_date ? fmt_date(row.transaction_date) : row.transaction_date);
+	return parts.join(" · ");
+}
+
+/**
+ * Where a revision opened in this tab should go: the latest revision's name, or null to stay. Only a
+ * superseded revision moves, only to a newer one the user can read, and never one picked on purpose from
+ * the list (`picked`, kept per tab in sessionStorage), so the earlier revisions stay reachable. Pure.
+ */
+export function latest_to_open(doc, chain, picked) {
+	if (!doc || doc.__islocal || doc.status !== "Superseded" || picked) return null;
+	if (!chain || !chain.latest || chain.latest === doc.name) return null;
+	return (chain.revisions || []).some((r) => r.name === chain.latest) ? chain.latest : null;
+}
+
+const PICK_KEY = "sf_estimate_revision_picked:";
+
+function picked_here(name) {
+	try {
+		return window.sessionStorage.getItem(PICK_KEY + name) === "1";
+	} catch (e) {
+		return false;
+	}
+}
+
+function mark_picked(name) {
+	try {
+		window.sessionStorage.setItem(PICK_KEY + name, "1");
+	} catch (e) {
+		// Private mode without storage: the pick still opens; the next refresh may follow the latest again.
+	}
+}
+
+function loadRevisions(frm) {
+	const s = state(frm);
+	// Read again once the estimate is saved or issued: its own status in the list changes then. One read
+	// at a time: the redirect and the first draw both ask on opening, and share the answer.
+	if (s.revisionsAt === frm.doc.modified && s.revisionsLoading) return s.revisionsLoading;
+	s.revisionsAt = frm.doc.modified;
+	s.revisionsLoading = (async () => {
+		if (!has_revisions(frm.doc) || frm.is_new()) return (s.revisions = { latest: frm.doc.name, revisions: [] });
+		let r = null;
+		try {
+			r = await frappe.call({
+				method: "erpnext_enhancements.api.estimating.revisions",
+				type: "GET",
+				args: { estimate: frm.doc.name },
+			});
+		} catch (e) {
+			r = null;
+		}
+		return (s.revisions = (r && r.message) || { latest: frm.doc.name, revisions: [] });
+	})();
+	return s.revisionsLoading;
+}
+
+// Whether this history entry was shown before, so the user came back to it with Back or Forward (or a
+// reload). Each Estimate opening stamps its entry; a link or a set_route makes a new, unstamped one.
+function seen_entry(name) {
+	try {
+		return !!(window.history.state && window.history.state.sf_estimate_seen === name);
+	} catch (e) {
+		return false;
+	}
+}
+
+function stamp_entry(name) {
+	try {
+		window.history.replaceState(Object.assign({}, window.history.state, { sf_estimate_seen: name }), "");
+	} catch (e) {
+		// No history API: the redirect below still runs, as it did before.
+	}
+}
+
+// Whether the page still shows this estimate: the redirect waits on a request, and the user may have left.
+function on_route(name) {
+	const r = frappe.get_route ? frappe.get_route() : null;
+	return !!r && r[0] === "Form" && r[1] === "Estimate" && r[2] === name;
+}
+
+/**
+ * Opened on a superseded revision, go to the latest one instead. The route is replaced, not pushed, so
+ * Back leaves the estimate rather than landing on the old revision and being sent forward again. Never on
+ * an entry reached by Back or Forward (the owner's rule: they must keep working), never once the user has
+ * left the page, and once per opening: the flag lives in the per-document state, so reopening the same
+ * superseded revision later follows again.
+ */
+export async function follow_latest(frm) {
+	if (frm.is_new()) return;
+	const s = state(frm);
+	if (s.followed) return;
+	s.followed = true;
+	const name = frm.doc.name;
+	const returning = seen_entry(name);
+	stamp_entry(name);
+	if (frm.doc.status !== "Superseded" || returning) return;
+	const chain = await loadRevisions(frm);
+	if (frm.doc.name !== name || !on_route(name)) return; // the user moved on meanwhile
+	const target = latest_to_open(frm.doc, chain, picked_here(name));
+	if (!target) return;
+	const row = chain.revisions.find((r) => r.name === target);
+	frappe.route_flags.replace_route = true;
+	frappe.set_route("Form", "Estimate", target);
+	frappe.show_alert({
+		message: __("Opened revision {0}, the latest. Earlier revisions are in the Revision list on the Lines card.", [
+			row ? row.revision : "",
+		]),
+		indicator: "blue",
+	}, 7);
+}
+
+function open_revision(name) {
+	if (!name) return;
+	mark_picked(name);
+	frappe.set_route("Form", "Estimate", name);
+}
+
+function revisionPicker(frm) {
+	const chain = state(frm).revisions;
+	const rows = (chain && chain.revisions) || [];
+	if (rows.length < 2) return "";
+	const fmt = (d) => (typeof frappe !== "undefined" && frappe.datetime ? frappe.datetime.str_to_user(d) : d);
+	return `<label class="rev"><span class="muted">Revision</span>
+		<select class="rev-in" data-rev="1" aria-label="Revision">${rows
+			.map(
+				(r) =>
+					`<option value="${esc(r.name)}"${r.name === frm.doc.name ? " selected" : ""}>${esc(revision_label(r, fmt))}${
+						r.name === chain.latest ? " (latest)" : ""
+					}</option>`
+			)
+			.join("")}</select><button class="sf-btn sf-btn--secondary rev-go" type="button" data-act="rev-go">OPEN</button></label>`;
 }
 
 // ------------------------------------------------------------------------------------------ drawing
@@ -394,6 +547,7 @@ function draw(frm) {
 					<div class="cardhead">
 						<h2>Lines</h2>
 						<span class="muted" data-cell="linecount"></span>
+						${revisionPicker(frm)}
 						<span class="tools">
 							${ro ? "" : `<button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="addphase">+ PHASE</button>`}
 						</span>
@@ -414,6 +568,7 @@ function draw(frm) {
 				? ""
 				: `<div class="bar"><span class="bar-total" data-cell="bartotal"></span>
 			<button class="sf-btn sf-btn--secondary" type="button" data-act="save">SAVE</button>
+			${can_quote("read") ? `<button class="sf-btn sf-btn--secondary" type="button" data-act="preview">PREVIEW QUOTATION</button>` : ""}
 			<button class="sf-btn sf-btn--primary" type="button" data-act="issue">ISSUE QUOTATION</button></div>`
 		}
 		<datalist id="sf-est-codes">${(s.codes || [])
@@ -1009,6 +1164,48 @@ async function issue(frm) {
 	}, 10);
 }
 
+/**
+ * The customer-facing quotation as it would be issued, before it is (the owner's review, 2026-12-08). The
+ * server builds it in memory and renders the "Quotation - Sapphire" print; nothing is saved. Drawn in a
+ * sandboxed frame: no script in the print runs, and its styles stay out of the Desk.
+ */
+/** Whether the user may read (preview) or create (issue) Quotations: an estimator alone may not. */
+export function can_quote(ptype) {
+	const model = typeof frappe !== "undefined" && frappe.model;
+	if (!model) return false;
+	return ptype === "create" ? !!(model.can_create && model.can_create("Quotation")) : !!(model.can_read && model.can_read("Quotation"));
+}
+
+export async function preview(frm) {
+	if (frm.__estimate_editable && !(await saved(frm))) return;
+	const r = await frappe.call({
+		method: "erpnext_enhancements.api.estimating.preview_quotation",
+		args: { estimate: frm.doc.name },
+		freeze: true,
+		freeze_message: __("Building the preview"),
+	});
+	if (!r || !r.message) return;
+	const { html, warnings } = r.message;
+	const canIssue = !!frm.__estimate_editable && can_quote("create");
+	const d = new frappe.ui.Dialog({
+		title: __("Quotation preview: not issued yet"),
+		size: "extra-large",
+		fields: [{ fieldname: "body", fieldtype: "HTML" }],
+		primary_action_label: canIssue ? __("Issue Quotation") : __("Close"),
+		primary_action: () => {
+			d.hide();
+			if (canIssue) return issue(frm);
+		},
+	});
+	const wrap = d.fields_dict.body.$wrapper.get(0);
+	// The warnings are the server's own text, the line names in them escaped there.
+	wrap.innerHTML = `<div class="sf-est sf-est-preview">${(warnings || [])
+		.map((w) => `<div class="banner warn"><span>${w}</span></div>`)
+		.join("")}<iframe class="preview-frame" sandbox title="${esc(__("Quotation preview"))}"></iframe></div>`;
+	wrap.querySelector("iframe").srcdoc = html || "";
+	d.show();
+}
+
 export async function new_revision(frm) {
 	if (!(await saved(frm))) return;
 	frappe.confirm(
@@ -1021,7 +1218,13 @@ export async function new_revision(frm) {
 				args: { estimate: frm.doc.name },
 				freeze: true,
 			});
-			if (r && r.message) frappe.set_route("Form", "Estimate", r.message);
+			if (!r || !r.message) return;
+			const old = frm.doc.name;
+			// Back from the new revision shows the old one as it now is, frozen and Superseded, and stays
+			// there: a pick, and not the copy of it this tab still holds from before.
+			mark_picked(old);
+			await frappe.set_route("Form", "Estimate", r.message);
+			if (frappe.model && frappe.model.remove_from_locals) frappe.model.remove_from_locals("Estimate", old);
 		}
 	);
 }
@@ -1074,6 +1277,8 @@ function bind(frm, root) {
 	});
 	root.addEventListener("change", (e) => {
 		const el = e.target;
+		// The Revision list opens a pick only on OPEN: Chrome on Windows fires change for an arrow key on a
+		// closed select, which would push history on the first keypress.
 		if (el.dataset && el.dataset.field) onChange(root.__sf_estimate_frm, el);
 	});
 	root.addEventListener("click", (e) => {
@@ -1109,12 +1314,17 @@ function bind(frm, root) {
 		else if (act === "addphase") addPhase(frm);
 		else if (act === "save") frm.save();
 		else if (act === "issue") issue(frm);
+		else if (act === "preview") preview(frm);
+		else if (act === "rev-go") {
+			const pick = root.querySelector("select[data-rev]");
+			if (pick && pick.value && pick.value !== frm.doc.name) open_revision(pick.value);
+		}
 	});
 }
 
 /** Draw the editor into the form; called from the form's refresh and after any table edit. */
 export async function mount(frm) {
-	await Promise.all([loadCodes(frm), loadSetup(frm)]);
+	await Promise.all([loadCodes(frm), loadSetup(frm), loadRevisions(frm)]);
 	draw(frm);
 }
 

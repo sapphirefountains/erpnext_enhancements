@@ -80,6 +80,27 @@ already sent. A blank override inherits; `0` is a real rate.
   only on a line with no cost code yet, and the labor rate only on a labor line with no sheet price
   (`editor.labor_rate_fill`). A suggestion whose code the catalog refuses is not offered. The point is one name for one thing across estimators: the owner
   works from descriptions, not cost codes.
+- **An estimate opens on its latest revision.** Opening a superseded revision goes to the newest one in
+  its chain (`editor.follow_latest`; the route is replaced, so Back leaves the estimate instead of
+  bouncing). It never redirects a page reached by Back or Forward (each opening stamps its history
+  entry), never after the user has left the page, and once per opening. The **Revision** list on the
+  Lines card reaches every earlier, frozen revision through its OPEN button; one picked there stays open
+  (remembered per tab), as does the one New Revision just replaced, and it replaced View > Previous
+  Revision. The chain is `previous_revision` walked back, then forward (`rules.revision_chain`,
+  `api/estimating.revisions`); the newest is named only when the user can read it.
+- **Preview the quotation before issuing it.** PREVIEW QUOTATION (the editor's bar, and Actions) builds
+  the Quotation exactly as Issue would, in memory, from the estimate's draft Quotation when it has one
+  (its number and terms) or a new one numbered "Not issued", and shows its "Quotation - Sapphire" print
+  in a sandboxed frame (`api/estimating.preview_quotation`). No Quotation or EST-SCOPE price is saved:
+  the build runs inside a savepoint that is rolled back. Printview's Access Log row (a deferred insert)
+  and any `after_commit` callback outlive it. A line priced at nothing is a warning there, where Issue
+  refuses it. The buttons show only to someone who may read Quotations, and the preview's own button
+  issues only for someone who may create them.
+- **Issue Quotation stays in view.** It is styled primary, so the two-button toolbar (`form_toolbar.js`)
+  keeps it instead of folding it into Actions.
+- **A quotation line shows its phase.** Lines issued from an estimate read "700 Start-up and training",
+  not "EST-SCOPE: 700 Start-up and training": `scope_item_title.js` wraps ERPNext's Item link
+  formatter for that one Item. The item code is still EST-SCOPE, and the print already used the name.
 
 ## Phases
 
@@ -112,7 +133,8 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `data/estimate_templates.json` | The seeded templates: Design, Build, Custom Panel, Event and Rental, one per value stream, and Design-Build (no stream; kept for estimates made from it). No prices | `patches/seed_estimate_templates.py`, `patches/estimate_value_streams.py` |
 | `seed.py` | What the seed patches create (EST-SCOPE, its name, its zero price) and `run`, the never-raise wrapper they share | `patches/seed_estimate_*`, `api/estimating.py` |
 | `links.py` | `on_trash` for both sides of the Estimate ↔ Quotation link, so either can be deleted first | Quotation `doc_events`; `Estimate.on_trash` |
-| `../api/estimating.py` | `issue_quotation` (POST), `new_revision` (POST), `cost_codes` (GET), `stream_setup` (GET: the value streams' templates and the per-phase description suggestions) | the form and the editor |
+| `../api/estimating.py` | `issue_quotation` (POST), `preview_quotation` (POST), `revisions` (GET), `new_revision` (POST), `cost_codes` (GET), `stream_setup` (GET: the value streams' templates and the per-phase description suggestions) | the form and the editor |
+| `../public/js/estimating/scope_item_title.js` | Global (`erpnext_enhancements.bundle.js`): ERPNext's Item link formatter shows a quotation line's `EST-SCOPE` as its phase, `item_name`, not `EST-SCOPE: <phase>` | every Quotation grid and list |
 | `../public/js/estimating/editor.js` | The lines editor (the v2 "Estimate2" board): phases that start folded (a short estimate opens whole, a long one only its first phase with a line still needing a cost), one tag line per row (cost type and code; their editors are under MORE), line rows that become cards under 720px, back-fill from price, totals and the "ready to accept" checks, sticky Save / Issue Quotation | `estimate_editor.bundle.js` + `.css`, loaded by `estimate.js` |
 | `../public/js/estimating/opportunity_estimate.js` | Create > Estimate and View > Estimates on an Opportunity, for the roles that may | `doctype_js` Opportunity |
 

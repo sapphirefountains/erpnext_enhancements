@@ -24,7 +24,8 @@ import * as math from "./estimating/estimate_math.js";
 // 2 (v1.891.0): the pricing math prices labor with the burden and copy_rates copies it; an old bundle
 // would price labor with the retired labor markup.
 // 3 (v1.892.0): the form calls apply_streams.
-const VERSION = 3;
+// 4 (v1.893.0): the form calls follow_latest and the preview.
+const VERSION = 4;
 
 if (!window.sf_estimate_editor || !(window.sf_estimate_editor.version >= VERSION)) {
 	window.sf_estimate_editor = Object.assign({ version: VERSION, math }, editor);

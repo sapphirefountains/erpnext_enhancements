@@ -54,7 +54,7 @@ class ValidationError_(Exception):
 
 def reset():
 	STORE.clear()
-	LOG.update(errors=[], commits=0, rollbacks=0, comments=[])
+	LOG.update(errors=[], commits=0, rollbacks=0, comments=[], prints=[], savepoints=[], savepoints_rolled_back=[])
 	FAIL_INSERT.clear()
 	PERMS["Quotation"] = True
 	STORE["UOM"] = {"Unit": {"name": "Unit", "enabled": 1}, "Nos": {"name": "Nos", "enabled": 0}}
@@ -245,6 +245,11 @@ def setUpModule():
 		rows = [Row(r, name=n) for n, r in STORE.get(doctype, {}).items() if _matches(r, filters)]
 		return [r[pluck] for r in rows] if pluck else rows
 
+	def get_print(doctype=None, name=None, print_format=None, doc=None, **k):
+		LOG.setdefault("prints", []).append((doctype, print_format, doc))
+		return "<html>" + "|".join(i["item_name"] for i in doc.get("items")) + "</html>"
+
+	frappe.get_print = get_print
 	frappe.new_doc = new_doc
 	frappe.get_doc = get_doc
 	frappe.get_all = get_all
@@ -285,8 +290,13 @@ def setUpModule():
 		def commit(self):
 			LOG["commits"] += 1
 
-		def rollback(self):
+		def rollback(self, save_point=None):
 			LOG["rollbacks"] += 1
+			if save_point:
+				LOG.setdefault("savepoints_rolled_back", []).append(save_point)
+
+		def savepoint(self, name):
+			LOG.setdefault("savepoints", []).append(name)
 
 	frappe.db = DB()
 
@@ -472,6 +482,78 @@ class TestIssueQuotation(unittest.TestCase):
 		with self.assertRaises(Thrown):
 			api.issue_quotation("EST-26-0001")
 		self.assertEqual(STORE["Quotation"], {})
+
+
+class TestPreviewQuotation(unittest.TestCase):
+	"""The customer-facing quotation before it is issued (the owner's review, 2026-12-08)."""
+
+	def setUp(self):
+		reset()
+		ESTIMATES.clear()
+		seed_item()
+
+	def test_the_preview_renders_the_issue_build_and_writes_nothing(self):
+		make_estimate()
+		STORE["Print Format"] = {"Quotation - Sapphire": {"doc_type": "Quotation"}}
+		prices_before = dict(STORE["Item Price"])
+		out = api.preview_quotation("EST-26-0001")
+		self.assertEqual(out["html"], "<html>120 Schematic design|500 Mechanical room</html>")
+		self.assertEqual(out["warnings"], [])
+		doctype, print_format, doc = LOG["prints"][0]
+		self.assertEqual((doctype, print_format), ("Quotation", "Quotation - Sapphire"))
+		self.assertEqual([i["rate"] for i in doc.get("items")], [1000.0, 2000.0])
+		self.assertEqual(doc.get("taxes"), [])
+		self.assertEqual(doc.name, "Not issued")
+		self.assertEqual(STORE["Quotation"], {})
+		self.assertEqual(STORE["Item Price"], prices_before, "no EST-SCOPE price hold on a preview")
+		self.assertEqual(STORE["Estimate"]["EST-26-0001"], {"status": "Draft", "quotation": None}, "not marked Issued")
+		self.assertEqual(LOG["savepoints"], ["estimate_quotation_preview"])
+		self.assertEqual(LOG["savepoints_rolled_back"], ["estimate_quotation_preview"])
+		self.assertIn("check_permission:read", ESTIMATES["EST-26-0001"].calls)
+		self.assertNotIn("check_permission:write", ESTIMATES["EST-26-0001"].calls)
+
+	def test_a_new_quotation_reads_not_issued_and_a_draft_one_keeps_its_number(self):
+		make_estimate()
+		api.preview_quotation("EST-26-0001")
+		self.assertEqual(LOG["prints"][0][2].name, "Not issued", "never None in the print's header")
+		issued = api.issue_quotation("EST-26-0001")
+		ESTIMATES["EST-26-0001"].status = "Draft"  # edited again after issuing
+		stored = dict(STORE["Quotation"][issued])
+		api.preview_quotation("EST-26-0001")
+		doctype, _format, doc = LOG["prints"][-1]
+		self.assertEqual(doc.name, issued, "the draft issuing would refresh, with its number")
+		self.assertEqual(STORE["Quotation"][issued], stored, "and it is changed in memory only")
+
+	def test_without_the_sapphire_format_it_falls_back_to_the_default(self):
+		make_estimate()
+		api.preview_quotation("EST-26-0001")
+		self.assertIsNone(LOG["prints"][0][1])
+
+	def test_an_unpriced_line_is_a_warning_and_a_quotation_reader_is_needed(self):
+		est = make_estimate()
+		est.lines[1]["amount"] = 0
+		out = api.preview_quotation("EST-26-0001")
+		self.assertIn("2 Pump", out["warnings"][0])
+		PERMS["Quotation"] = False
+		with self.assertRaises(PermissionError_):
+			api.preview_quotation("EST-26-0001")
+		PERMS["Quotation"] = True
+
+	def test_a_failed_render_still_rolls_back(self):
+		make_estimate()
+		frappe = sys.modules["frappe"]
+		real = frappe.get_print
+
+		def boom(*a, **k):
+			raise ValidationError_("render failed")
+
+		frappe.get_print = boom
+		try:
+			with self.assertRaises(ValidationError_):
+				api.preview_quotation("EST-26-0001")
+		finally:
+			frappe.get_print = real
+		self.assertEqual(LOG["savepoints_rolled_back"], ["estimate_quotation_preview"])
 
 
 class TestSeeds(unittest.TestCase):

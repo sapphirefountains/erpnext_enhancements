@@ -12,7 +12,7 @@
 // The editor bundle's API level this script needs; equal to VERSION in public/js/estimate_editor.bundle.js
 // (scripts/test_estimate_math.mjs fails the build if they differ). A tab open across a deploy can pair this
 // script with an older bundle, so it asks first and draws a "reload" note rather than throwing.
-const REQUIRED_EDITOR_LEVEL = 3;
+const REQUIRED_EDITOR_LEVEL = 4;
 
 // The form head band's API level (public/js/sf_form_band.bundle.js VERSION; scripts/test_form_band.mjs holds
 // them equal). An older bundle in a tab open across a deploy means no band, never an error: it is decoration.
@@ -53,7 +53,12 @@ function stylesheet_loaded() {
 
 function reload_note(frm, text) {
 	const wrap = frm.fields_dict.lines_editor && frm.fields_dict.lines_editor.$wrapper;
-	if (wrap) wrap.html(`<div class="alert alert-warning">${text}</div>`);
+	// The Revision list is in the editor, so without it a plain link is the way back to an older revision.
+	const prev = frm.doc.previous_revision;
+	const back = prev
+		? ` <a href="/desk/estimate/${encodeURIComponent(prev)}">${__("Open the previous revision, {0}", [frappe.utils.escape_html(prev)])}</a>`
+		: "";
+	if (wrap) wrap.html(`<div class="alert alert-warning">${text}${back}</div>`);
 }
 
 function with_editor(frm, fn) {
@@ -99,11 +104,22 @@ frappe.ui.form.on("Estimate", {
 
 	refresh(frm) {
 		draw_band(frm);
-		with_editor(frm, (ed) => ed.mount(frm));
+		// A superseded revision opens the latest one instead, unless it was picked from the Revision list (the
+		// owner's review, 2026-12-08); the earlier revisions are in that list, which replaced the View menu's link back.
+		with_editor(frm, (ed) => {
+			ed.follow_latest(frm);
+			ed.mount(frm);
+		});
 		const editable = frm.doc.status !== "Superseded" && frm.perm[0] && frm.perm[0].write;
 		if (!frm.is_new() && editable) {
+			// Styled primary so the toolbar keeps it in view (form_toolbar.js keeps a primary button before the
+			// first loose one); it had folded into Actions behind another form's button.
 			frm.add_custom_button(__("Issue Quotation"), () => with_editor(frm, (ed) => ed.issue(frm)));
+			if (frm.change_custom_button_type) frm.change_custom_button_type(__("Issue Quotation"), null, "primary");
 			frm.add_custom_button(__("New Revision"), () => with_editor(frm, (ed) => ed.new_revision(frm)), __("Actions"));
+		}
+		if (!frm.is_new() && frappe.model.can_read("Quotation")) {
+			frm.add_custom_button(__("Preview Quotation"), () => with_editor(frm, (ed) => ed.preview(frm)), __("Actions"));
 		}
 		// Milestone 2: the estimate fills a schedule of values once; its rows stay editable there.
 		if (!frm.is_new() && frm.doc.status !== "Superseded" && frappe.model.can_create("Schedule of Values")) {
@@ -112,11 +128,6 @@ frappe.ui.form.on("Estimate", {
 		if (frm.doc.quotation) {
 			frm.add_custom_button(__("Quotation {0}", [frm.doc.quotation]), () =>
 				frappe.set_route("Form", "Quotation", frm.doc.quotation)
-			, __("View"));
-		}
-		if (frm.doc.previous_revision) {
-			frm.add_custom_button(__("Previous Revision"), () =>
-				frappe.set_route("Form", "Estimate", frm.doc.previous_revision)
 			, __("View"));
 		}
 	},
