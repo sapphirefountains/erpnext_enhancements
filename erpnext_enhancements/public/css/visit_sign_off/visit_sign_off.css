@@ -236,7 +236,8 @@
 	text-align: center;
 }
 .vs-done h2,
-.vs-notice h1 {
+.vs-notice h1,
+.vs-notice h2 {
 	margin-top: 0;
 	font-size: 1.25rem;
 }

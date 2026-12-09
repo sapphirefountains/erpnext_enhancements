@@ -1,7 +1,7 @@
 """Bench-free pytest suite for Service Calls (``sapphire_maintenance/service_calls.py`` and
 ``service_call_approval.py``, v1.778.0).
 
-Norman, 2026-11-03: a one-off client without an agreement gets a Service Call that hangs off a
+The operations manager, 2026-11-03: a one-off client without an agreement gets a Service Call that hangs off a
 Service project, an Opportunity created at its FIRST status (never Closed Won on creation), a
 three-task project template dated from the visit, an emailed or texted approval link, and a
 Maintenance Record filed against the call instead of a Contract and Serial No. Pinned here:
@@ -44,6 +44,7 @@ PAGE_HTML = APP / "www" / "service-call-approval.html"
 PAGE_JS = APP / "public" / "js" / "service_call_approval" / "service_call_approval.js"
 EMAIL = APP / "templates" / "emails" / "sapphire_maintenance" / "service_call_approval.html"
 HOOKS = APP / "hooks.py"
+TELEPHONY_PY = APP / "api" / "telephony.py"
 PATCHES = APP / "patches.txt"
 
 TODAY = datetime.date(2026, 11, 3)
@@ -665,6 +666,7 @@ def test_clean_email_and_phone(approval):
 
 
 def test_guest_endpoints_refuse_dead_links_uniformly(approval):
+	approval.frappe.session.user = "Guest"
 	approval.resolve = lambda ref: None
 	assert approval.approve_service_call("nope", "Pat") == {"ok": False, "error": approval.UNAVAILABLE}
 	approval.resolve = lambda ref: _Doc(name="SCA-1", status="Expired", expires_on=NOW - datetime.timedelta(days=1))
@@ -693,6 +695,272 @@ def test_describe_approval(approval):
 	assert approval.describe(_Doc(approved_on=NOW, approved_name="Pat"), None, fmt) == f"Approved by Pat on {NOW}"
 	assert approval.describe(_Doc(), _Doc(status="Sent", email="p@x.test", sent_on=NOW, expires_on=NOW + datetime.timedelta(days=1)), fmt).startswith("Sent to p@x.test")
 	assert approval.describe(_Doc(), None, fmt) == "Not sent"
+
+
+# ---------------------------------------------------------------------- the link in the queue; staff (v1.893.1)
+
+
+def test_the_approval_email_leaves_the_queue_once_sent(approval, monkeypatch):
+	"""The body carries the live link. frappe keeps ``tabEmail Queue.message`` for up to 31 days,
+	readable by System Managers, unless the send asks for it to be redacted once it is out, as
+	``esign/portal.py`` does for its emailed code (``test_esign_email_code``)."""
+	import erpnext_enhancements
+
+	sent = []
+	shell = types.ModuleType("erpnext_enhancements.email_style")
+	shell.render = lambda template, context=None, **kw: f"<p>{context['approval_url']}</p>"
+	monkeypatch.setitem(sys.modules, "erpnext_enhancements.email_style", shell)
+	monkeypatch.setattr(erpnext_enhancements, "email_style", shell, raising=False)
+	approval.frappe.sendmail = lambda **kwargs: sent.append(kwargs)
+	approval.service_calls.site_label = lambda call: "Myers"
+	approval.service_calls.service_label = lambda service_type: "Startup"
+	approval.service_calls.describe_rate = lambda call, fmt: "$425.00 flat"
+	approval._format_datetime = str
+	approval._format_date = str
+	link = approval.approval_url("a" * 43)
+	approval._email_request(_Doc(name="SVC-1", service_type="Startup"), _Doc(email="pat@example.test", expires_on=NOW), link)
+	assert len(sent) == 1
+	assert sent[0]["recipients"] == ["pat@example.test"]
+	assert link in sent[0]["message"], "the link is in the body the flag redacts"
+	assert sent[0].get("redact_message_after_send") is True, "the live link must not stay in the Email Queue"
+
+
+def _user_type(kind):
+	"""A ``db.get_value`` that answers a User's type, and nothing else."""
+
+	def get_value(doctype, name=None, field=None, **kwargs):
+		return kind if doctype == "User" and field == "user_type" else None
+
+	return get_value
+
+
+@pytest.mark.parametrize("kind", ["System User", "Restricted Desk", None, ""])
+def test_a_staff_session_cannot_answer_the_link(approval, kind):
+	"""A System User, a custom User Type (a Link in frappe 16) and a blank type are all staff."""
+	looked_up = []
+	approval.resolve = lambda ref: looked_up.append(ref)
+	approval.frappe.session.user = "office@example.test"
+	approval.frappe.db.get_value = _user_type(kind)
+	assert approval.staff_session() is True
+	refused = {"ok": False, "error": approval.STAFF_SESSION, "staff": True}
+	assert approval.approve_service_call("x" * 43, "Pat Client") == refused
+	assert approval.decline_service_call("x" * 43, "no") == refused
+	assert looked_up == [], "a staff session is refused before the token is read"
+
+
+@pytest.mark.parametrize(("user", "kind"), [("Guest", None), ("client@example.test", "Website User")])
+def test_the_client_answers_signed_out_or_signed_in_to_the_portal(approval, user, kind):
+	approval.frappe.session.user = user
+	approval.frappe.db.get_value = _user_type(kind)
+	assert approval.staff_session() is False
+	approval.resolve = lambda ref: _Doc(name="SCA-1", status="Sent", expires_on=NOW + datetime.timedelta(days=1))
+	assert approval.approve_service_call("x" * 43, "   ") == {"ok": False, "error": "Please type your full name."}, "past the staff check"
+	approval.resolve = lambda ref: None
+	assert approval.decline_service_call("x" * 43, "no") == {"ok": False, "error": approval.UNAVAILABLE}
+
+
+def test_a_user_whose_type_cannot_be_read_counts_as_staff(approval):
+	def boom(*a, **k):
+		raise RuntimeError("database gone")
+
+	approval.frappe.session.user = "someone@example.test"
+	approval.frappe.db.get_value = boom
+	assert approval.staff_session() is True
+
+
+def _open_page(approval, monkeypatch, user_type, user="someone@example.test"):
+	"""Run the page's real ``get_context`` on a live link, as ``user`` of ``user_type``.
+	Returns ``(context, enqueued methods)``."""
+	enqueued = []
+	frappe = approval.frappe
+	frappe.form_dict = {"ref": "r" * 43}
+	frappe.enqueue = lambda method, **kw: enqueued.append(method)
+	frappe.utils.format_datetime = str
+	frappe.session = types.SimpleNamespace(user=user, data={"csrf_token": "session-token"})
+	frappe.db.get_value = _user_type(user_type)
+	frappe.get_doc = lambda doctype, name=None: _Doc(name="SVC-1", status="Sent for Approval")
+	approval.resolve = lambda ref: _Doc(name="SCA-1", status="Sent", service_call="SVC-1", expires_on=NOW + datetime.timedelta(days=3))
+	approval.page_summary = lambda call: {
+		"number": "SVC-1",
+		"site": "Myers",
+		"account": "Myers",
+		"address": "",
+		"service": "Startup",
+		"rate": "$425.00 flat",
+		"hourly": False,
+		"hourly_rates": [],
+		"scheduled": "",
+		"scope_html": "",
+		"terms": ["Payment on completion."],
+	}
+	monkeypatch.delitem(sys.modules, "erpnext_enhancements.www.service_call_approval", raising=False)
+	page = importlib.import_module("erpnext_enhancements.www.service_call_approval")
+	page.get_deploy_version = lambda: "1"
+	page._contact_phone = lambda: "801-555-0100"
+	context = page.get_context(types.SimpleNamespace())
+	monkeypatch.delitem(sys.modules, "erpnext_enhancements.www.service_call_approval", raising=False)
+	return context, enqueued
+
+
+def _render_page(context):
+	jinja2 = pytest.importorskip("jinja2")
+	base = "{% block head_include %}{% endblock %}{% block page_content %}{% endblock %}"
+	env = jinja2.Environment(loader=jinja2.DictLoader({"templates/web.html": base, "page": PAGE_HTML.read_text(encoding="utf-8")}))
+	env.globals["_"] = lambda text: text
+	env.filters["tojson"] = json.dumps
+	return env.get_template("page").render(**vars(context))
+
+
+def test_the_page_shows_staff_the_summary_and_a_note_in_place_of_the_buttons(approval, monkeypatch):
+	context, enqueued = _open_page(approval, monkeypatch, "System User")
+	assert (context.state, context.staff_session, context.boot["staff"]) == ("open", True, True)
+	assert context.summary["service"] == "Startup", "staff still see what the client sees"
+	assert enqueued == [], "a staff member opening the link is not the client opening it"
+	out = _render_page(context)
+	assert "Signed in as staff" in out and approval.STAFF_SESSION in out
+	assert 'id="sa-form"' not in out and 'id="sa-submit"' not in out and 'id="sa-decline-btn"' not in out
+
+
+@pytest.mark.parametrize(("user", "user_type"), [("client@example.test", "Website User"), ("Guest", None)])
+def test_the_page_keeps_the_buttons_for_the_client(approval, monkeypatch, user, user_type):
+	context, enqueued = _open_page(approval, monkeypatch, user_type, user)
+	assert (context.state, context.staff_session, context.boot["staff"]) == ("open", False, False)
+	assert enqueued == ["erpnext_enhancements.sapphire_maintenance.service_call_approval.mark_viewed"]
+	out = _render_page(context)
+	assert 'id="sa-form"' in out and 'id="sa-submit"' in out
+	assert "Signed in as staff" not in out
+
+
+def test_the_page_treats_a_custom_user_type_as_staff(approval, monkeypatch):
+	context, enqueued = _open_page(approval, monkeypatch, "Restricted Desk")
+	assert (context.staff_session, context.boot["staff"], enqueued) == (True, True, [])
+
+
+# ---------------------------------------------------------------------- the texted link (v1.893.1)
+
+
+class _Comm(_Doc):
+	"""The SMS Communication ``_send_sms`` builds: records what it was inserted with."""
+
+	inserted = []
+
+	def append(self, table, row):
+		self.setdefault(table, []).append(row)
+
+	def insert(self, **kwargs):
+		self["name"] = "COMM-1"
+		_Comm.inserted.append(dict(self))
+		return self
+
+
+def _real_send_sms(frappe, posted):
+	"""``telephony._send_sms`` and ``_logged_sms_text``, compiled from the source over stand-ins:
+	importing the module pulls in twilio and far more of frappe than this stub has. Only the
+	gateway, the settings and the database are stood in for; what is sent and what is logged is
+	the real code's."""
+	tree = ast.parse(TELEPHONY_PY.read_text(encoding="utf-8"))
+	wanted = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("_send_sms", "_logged_sms_text")]
+	assert len(wanted) == 2
+
+	class Response:
+		def raise_for_status(self):
+			return None
+
+	requests = types.SimpleNamespace(
+		post=lambda url, json=None, headers=None, **kwargs: posted.append(json) or Response(),
+		exceptions=types.SimpleNamespace(RequestException=type("RequestException", (Exception,), {})),
+	)
+	namespace = {
+		"frappe": frappe,
+		"requests": requests,
+		"_": lambda text: text,
+		"_get_caller_info": lambda number, create_if_missing=False: {},
+	}
+	exec(compile(ast.Module(body=wanted, type_ignores=[]), str(TELEPHONY_PY), "exec"), namespace)
+	return namespace["_send_sms"]
+
+
+def test_the_texted_link_reaches_the_client_but_not_the_communication(sc):
+	"""The Communication is readable by everyone who can read the Service Call, shows on its
+	timeline and is kept for good, so it gets "[approval link]" where the text had the link."""
+	posted = []
+	_Comm.inserted = []
+
+	class Settings:
+		gateway_url = "https://gateway.example.test"
+
+		def get_password(self, field, raise_exception=True):
+			return "gateway-secret"
+
+	def get_all(doctype, filters=None, fields=None, **kwargs):
+		return [types.SimpleNamespace(employee_name="Avery Tech")] if doctype == "Employee" else []
+
+	def throw(message, *a, **k):
+		raise RuntimeError(message)
+
+	frappe = types.SimpleNamespace(
+		session=types.SimpleNamespace(user="office@example.test"),
+		get_all=get_all,
+		get_doc=lambda value, name=None: Settings() if value == "Triton Settings" else _Comm(value),
+		db=types.SimpleNamespace(commit=lambda: None),
+		throw=throw,
+		log_error=lambda *a, **k: None,
+	)
+	send = _real_send_sms(frappe, posted)
+	link = "https://erp.example.test/service-call-approval?ref=" + "t" * 43
+	result = send(
+		"+18015550100",
+		f"Please approve here: {link} (link expires Nov 17).",
+		reference_doctype="Service Call",
+		reference_docname="SVC-1",
+		log_redactions={link: "[approval link]"},
+	)
+	assert result["status"] == "success"
+	assert link in posted[0]["content"], "the client's text carries the link"
+	logged = _Comm.inserted[0]
+	assert "t" * 43 not in logged["content"], "the Communication must not hold the token"
+	assert logged["content"].startswith("Please approve here: [approval link] (link expires Nov 17).")
+	assert (logged["reference_doctype"], logged["reference_name"]) == ("Service Call", "SVC-1")
+	_Comm.inserted = []
+	send("+18015550100", f"Hello {link}")
+	assert link in _Comm.inserted[0]["content"], "without redactions the log is the text as sent"
+
+
+def test_the_approval_text_asks_for_the_link_to_be_left_out_of_the_log(approval, monkeypatch):
+	import erpnext_enhancements.api as api_package
+
+	calls = []
+	stub = types.ModuleType("erpnext_enhancements.api.telephony")
+	stub._send_sms = lambda *args, **kwargs: calls.append((args, kwargs))
+	stub.send_sms = lambda *a, **k: pytest.fail("the whitelisted send_sms logs the text whole")
+	monkeypatch.setitem(sys.modules, "erpnext_enhancements.api.telephony", stub)
+	monkeypatch.setattr(api_package, "telephony", stub, raising=False)
+	approval.service_calls.site_label = lambda call: "Myers"
+	approval.service_calls.service_label = lambda service_type: "Startup"
+	approval._format_date = str
+	link = approval.approval_url("b" * 43)
+	assert approval._text_request(_Doc(name="SVC-1", service_type="Startup"), _Doc(phone="801-555-0100", expires_on=NOW), link) is None
+	((args, kwargs),) = calls
+	assert link in args[1], "the client's text carries the link"
+	assert kwargs["log_redactions"] == {link: approval.LOGGED_LINK}
+	assert (kwargs["reference_doctype"], kwargs["reference_docname"]) == ("Service Call", "SVC-1")
+
+
+def test_the_whitelisted_send_sms_cannot_change_what_is_logged():
+	"""``log_redactions`` reaches only in-process callers: a browser's text is logged as sent."""
+	tree = ast.parse(TELEPHONY_PY.read_text(encoding="utf-8"))
+	functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+	endpoint, body = functions["send_sms"], functions["_send_sms"]
+	assert any("whitelist" in ast.unparse(d) for d in endpoint.decorator_list)
+	assert not any("whitelist" in ast.unparse(d) for d in body.decorator_list)
+	assert "log_redactions" not in [a.arg for a in endpoint.args.args]
+	call = next(n for n in ast.walk(endpoint) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_send_sms")
+	assert not call.keywords and len(call.args) == 5
+
+
+def test_the_script_mounts_nothing_for_a_staff_session():
+	js = PAGE_JS.read_text(encoding="utf-8")
+	assert 'if (BOOT.state !== "open" || BOOT.staff) return;' in js
 
 
 # ---------------------------------------------------------------------- the shape of the thing

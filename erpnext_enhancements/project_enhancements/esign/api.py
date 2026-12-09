@@ -527,7 +527,15 @@ def _valid_single_email(value):
 
 def _email_invite(request, contract, signing_url, message=None):
 	"""Send the signing invitation. Raises — a send failure must not look like a
-	success to the person who pressed the button."""
+	success to the person who pressed the button.
+
+	Every send goes through here: the first send, a resend from the form and each
+	automatic reminder (``tasks._send_reminder`` resends). The body carries the live
+	signing link, so it leaves the Email Queue once it is sent
+	(``redact_message_after_send``, v1.893.1): frappe keeps ``tabEmail Queue.message``
+	for up to 31 days and System Managers can read it. A failed send keeps it, since
+	the queue retries from that copy.
+	"""
 	frappe.sendmail(
 		recipients=[request.signer_email],
 		subject=_("Please sign: {0}").format(_contract_label(contract)),
@@ -550,6 +558,7 @@ def _email_invite(request, contract, signing_url, message=None):
 		),
 		reference_doctype="Contract Signature Request",
 		reference_name=request.name,
+		redact_message_after_send=True,
 	)
 
 

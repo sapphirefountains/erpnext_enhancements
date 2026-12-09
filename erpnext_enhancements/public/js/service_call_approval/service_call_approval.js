@@ -8,7 +8,10 @@
  * history entries anywhere, so the browser's Back and Forward keep doing what they did before it.
  *
  * The CSRF header is sent only when the server handed us a token: a Guest session has none, but a
- * signed-in staff member opening the link does, and omitting it there is a 400.
+ * signed-in portal customer opening the link does, and omitting it there is a 400.
+ *
+ * A browser signed in to the Desk as staff (BOOT.staff) gets no form at all, only a note, and the
+ * server refuses its answers anyway (v1.893.1): the client answers, nobody on their behalf.
  */
 (function () {
 	"use strict";
@@ -106,7 +109,7 @@
 	}
 
 	function start() {
-		if (BOOT.state !== "open") return;
+		if (BOOT.state !== "open" || BOOT.staff) return;
 		var form = $("sa-form");
 		if (form) form.addEventListener("submit", approve);
 		var button = $("sa-decline-btn");
