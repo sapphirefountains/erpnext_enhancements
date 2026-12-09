@@ -2474,16 +2474,24 @@ def _product_opportunities(open_quotes):
 def _wip_warehouses():
 	"""The warehouses a build moves parts into.
 
-	Manufacturing Settings' default (unset on prod on 2026-11-18), every Work Order's own
-	``wip_warehouse``, and the warehouse ERPNext creates for each company at setup under the name
-	"Work In Progress" (``Work In Progress - SF`` on prod). Each read is guarded: a failure leaves
-	that source out rather than the section.
+	Every company's ``default_wip_warehouse``, every Work Order's own ``wip_warehouse``, and the
+	warehouse ERPNext creates for each company at setup under the name "Work In Progress"
+	(``Work In Progress - SF`` on prod). Each read is guarded: a failure leaves that source out
+	rather than the section.
+
+	The company default lives on the Company since ERPNext 16 moved it off Manufacturing Settings
+	(``patches/v16_0/set_company_wise_warehouses``). Asking the Settings Single for the old field
+	makes ``frappe.db.get_single_value`` throw "Field default_wip_warehouse does not exist on
+	Manufacturing Settings", and Frappe queues that message for the browser before it raises, so
+	the popup shows even though the ``try`` below catches the exception. Hence the column check
+	first, never a ``try`` around a call that can ``frappe.throw``.
 	"""
 	found = set()
 	try:
-		default = frappe.db.get_single_value("Manufacturing Settings", "default_wip_warehouse")
-		if default:
-			found.add(default)
+		if frappe.db.has_column("Company", "default_wip_warehouse"):
+			found.update(frappe.get_all("Company", pluck="default_wip_warehouse"))
+		found.discard(None)
+		found.discard("")
 	except Exception:
 		pass
 	try:
