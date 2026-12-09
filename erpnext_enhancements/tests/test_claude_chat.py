@@ -1571,8 +1571,9 @@ class TestWiring(unittest.TestCase):
 					[n for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Raise)],
 					"a patch that raises aborts the deploy; bench execute re-runs a method that raises",
 				)
-		self.assertIn('"Website User"', gateway)
-		self.assertNotIn("add_roles", gateway)
+		# No roles, so frappe makes it a Website User itself; it never writes user_type (portals' rule).
+		written = {n.attr for n in ast.walk(ast.parse(gateway)) if isinstance(n, ast.Attribute)}
+		self.assertFalse(written & {"user_type", "roles", "add_roles", "append"}, written)
 		self.assertIn("bench --site <site> execute erpnext_enhancements.claude_chat.gateway.ensure", source)
 		self.assertIn(
 			"erpnext_enhancements.patches.create_claude_chat_gateway_user", _read("patches.txt").splitlines()
@@ -1583,9 +1584,10 @@ class TestWiring(unittest.TestCase):
 		frappe_stub.inserted.clear()
 		self.assertIn("created", m.gateway.ensure())
 		user = frappe_stub.inserted[-1]
-		self.assertEqual(
-			(user.email, user.user_type, user.enabled), (m.constants.GATEWAY_USER, "Website User", 1)
-		)
+		self.assertEqual((user.email, user.enabled, user.get("roles")), (m.constants.GATEWAY_USER, 1, None))
+		# Website User by frappe's own rule (no desk role), never written here: only portals/access.py
+		# may (tests/test_customer_account_portal.py). The auth hook refuses anything but a Website User.
+		self.assertNotIn("user_type", user)
 		frappe_stub.users = {m.constants.GATEWAY_USER: {"enabled": 0}}  # disabled: the hard off switch
 		frappe_stub.inserted.clear()
 		self.assertIn("left as it is", m.gateway.ensure())

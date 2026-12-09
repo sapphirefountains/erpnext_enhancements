@@ -35,7 +35,9 @@ def ensure():
 			user = frappe.new_doc("User")
 			user.email = c.GATEWAY_USER
 			user.first_name = "Claude Chat Gateway"
-			user.user_type = "Website User"
+			# No user_type here: frappe's User.set_system_user makes an account with no desk role a
+			# Website User on every save, and only portals/access.py may write one by hand
+			# (tests/test_customer_account_portal.py). The auth hook refuses anything else.
 			user.enabled = 1
 			user.send_welcome_email = 0
 			user.flags.no_welcome_mail = True

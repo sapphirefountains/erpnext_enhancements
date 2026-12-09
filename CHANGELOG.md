@@ -103,7 +103,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     a Website User or holds any role but the implicit All and Guest (read from `tabHas Role`, not
     the roles cache), so a role added to it by mistake switches the feature off rather than reaching
     every Chat event; **Test connection** reports it. The deploy's patch creates this one roleless
-    Website User on each site.
+    Website User on each site. `ensure` never writes `user_type` itself: frappe's
+    `User.set_system_user` makes an account with no desk role a Website User on every save, and
+    `tests/test_customer_account_portal.py` allows only `portals/access.py` to write one by hand.
   - **Surviving a deploy.** The prod deploy flushes both Redis instances and restarts the workers,
     which drops a queued answer without a trace. A new cron job, `claude_chat.sweep.sweep` every five
     minutes, looks only at requests whose job RQ no longer holds (`is_job_enqueued`), so a question
