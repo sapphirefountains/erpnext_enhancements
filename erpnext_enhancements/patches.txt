@@ -1798,3 +1798,6 @@ erpnext_enhancements.patches.estimate_rate_multipliers
 # Claude Chat (v1.898.0): the Website User with no roles that a verified Google Chat event runs as
 # (claude_chat/auth.py signs it in; nothing else can). Insert-only, never raises, safe twice.
 erpnext_enhancements.patches.create_claude_chat_gateway_user
+# Claude Chat (v1.898.1): frappe 16.63 refuses the gateway's .invalid address. Creates the account at
+# .test (disabled if the old one was), then deletes the .invalid one or disables it. Never raises.
+erpnext_enhancements.patches.move_claude_chat_gateway_to_test_address
