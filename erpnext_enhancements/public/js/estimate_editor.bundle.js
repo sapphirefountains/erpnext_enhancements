@@ -21,7 +21,10 @@ import * as math from "./estimating/estimate_math.js";
 // scripts/test_estimate_math.mjs fails the build if the two differ. The form script travels in the form's
 // meta and this bundle through frappe.boot.assets_json, so a tab open across a deploy can pair a new script
 // with an old bundle; the level lets the script say "reload" instead of throwing (CLAUDE.md, v1.816.1).
-const VERSION = 2;
+// 2 (v1.891.0): the pricing math prices labor with the burden and copy_rates copies it; an old bundle
+// would price labor with the retired labor markup.
+// 3 (v1.892.0): the form calls apply_streams.
+const VERSION = 3;
 
 if (!window.sf_estimate_editor || !(window.sf_estimate_editor.version >= VERSION)) {
 	window.sf_estimate_editor = Object.assign({ version: VERSION, math }, editor);

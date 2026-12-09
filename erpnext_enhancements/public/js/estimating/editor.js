@@ -445,7 +445,7 @@ function numbers(frm) {
 		set('[data-cell="amount"]', byOthers ? "not billed" : r.amount ? money(r.amount) : "—", row);
 		set('[data-cell="unit_price"]', byOthers ? "by others" : r.unit_price ? money(r.unit_price) : "—", row);
 		if (cost) {
-			set('[data-cell="markup"]', byOthers ? "" : r.priced ? pct(r.markup_pct + r.contingency_pct + r.insurance_pct + r.fee_pct) : "price only", row);
+			set('[data-cell="markup"]', byOthers ? "" : r.priced ? markup_text(line, r) : "price only", row);
 			set('[data-cell="margin"]', byOthers ? "" : r.priced ? pct(r.margin_pct) : "—", row);
 			const input = row.querySelector('input[data-field="unit_cost"]');
 			if (input) input.classList.toggle("need", !!r.needs_cost);
@@ -494,7 +494,7 @@ function numbers(frm) {
 				cost
 					? `<span class="k">Cost, priced lines</span><span class="v">${money(t.cost_amount)}</span>
 			${cost_breakdown(frm, byName)
-				.map(([type, amount]) => `<span class="k sub">${esc(type)}</span><span class="v sub">${money(amount)}</span>`)
+				.map(([type, amount]) => `<span class="k sub">${esc(COST_TYPE_LABELS[type] || type)}</span><span class="v sub">${money(amount)}</span>`)
 				.join("")}
 			<span class="k">Margin, priced lines</span><span class="v">${t.priced_amount ? `${money(t.margin_amount)} · ${pct(t.margin_pct)}` : "—"}</span>
 			<span class="k">Commission, internal</span><span class="v">${money(t.commission_amount)}</span>
@@ -529,6 +529,23 @@ function numbers(frm) {
 					: "A quotation can be issued now. Accepting it into a contract needs every line priced and coded."
 			}${frm.doc.quotation ? ` Quotation: <a href="/desk/quotation/${encodeURIComponent(frm.doc.quotation)}">${esc(frm.doc.quotation)}</a>.` : ""}</div>`;
 	}
+}
+
+/** How a cost type reads in the totals: the rate labels say "Subcontractor" since the owner's review. */
+export const COST_TYPE_LABELS = { Subcontract: "Subcontractor" };
+
+/**
+ * A line's Markup cell: what is added to its unit cost to make its unit price. A labor line's burden and a
+ * taxed line's use tax are cost, not markup, so they are named first, or the figures on the row would not
+ * add up (10 h at 85, 35% burden, 10% fee: "35% burden + 10%" for a unit price of 126.23). Pure.
+ */
+export function markup_text(line, r) {
+	const added = pct((Number(r.markup_pct) || 0) + (Number(r.contingency_pct) || 0) + (Number(r.insurance_pct) || 0) + (Number(r.fee_pct) || 0));
+	const burden = em.BURDENED_COST_TYPES.includes(line.cost_type) ? Number(r.burden_pct) || 0 : 0;
+	const tax = em.TAXED_COST_TYPES.includes(line.cost_type) ? Number(r.tax_pct) || 0 : 0;
+	if (burden) return `${pct(burden)} burden + ${added}`;
+	if (tax) return `${pct(tax)} tax + ${added}`;
+	return added;
 }
 
 /**
