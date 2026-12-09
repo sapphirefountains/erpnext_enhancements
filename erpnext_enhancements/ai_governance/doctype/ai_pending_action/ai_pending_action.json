@@ -112,7 +112,7 @@
    "read_only": 1
   },
   {
-   "description": "Confirm before this moment; afterwards the action can only expire. The endpoint enforces this even before the hourly sweep flips the status.",
+   "description": "Confirm before this moment; afterwards the action can only expire. The endpoint enforces this even before the expiry sweep flips the status.",
    "fieldname": "expires_at",
    "fieldtype": "Datetime",
    "label": "Expires At",

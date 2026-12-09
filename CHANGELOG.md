@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the fields it sets; for a delete or cancel, what goes, with its title; for a batch (`records`,
     `documents`, `names`), one row per record. If a record changed after the card was proposed, a
     warning says who changed it and when. The tool, risk, arguments, result and hashes are under a
-    collapsed **Details** section.
+    collapsed **Details** section. The *Expires At* help now says "the expiry sweep" rather than
+    "the hourly sweep", which stays true if that sweep's schedule changes.
   - **After it runs.** An executed card gets a primary **Open Task TASK-…** button, or a list of
     links for a batch, with any records a `continue` batch could not save and why. The route is
     built from the record's DocType and name, never from a stored URL. A failed card shows its error
