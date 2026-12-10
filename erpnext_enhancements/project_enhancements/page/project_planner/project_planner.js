@@ -11211,8 +11211,10 @@ Object.assign(ProjectPlanner.prototype, PPT1_METHODS);
 // project_enhancements/planner_templates.py).
 //
 //   - Start from template…  a Build out footer action (t1_actions). The dialog offers a phase template
-//                           with its phases ticked (800 is never offered: maintenance contracts own
-//                           it) and/or bundles, and the phase the bundles go under. get_template_rows
+//                           with its phases ticked (960, 970 and 990 are never offered: warranty, rework
+//                           and service are never planned ahead) and/or bundles, and the phase the
+//                           bundles go under. A project still on Phase 100 ... 700 starts on the
+//                           template on those numbers (default_template, v1.901.0). get_template_rows
 //                           answers rows in get_copy_source's shape (subject, default hours, phase, crew
 //                           size, "row:N" dependencies), so they land through the same t1_apply_copy:
 //                           an empty grid is replaced, otherwise Append or Replace. Bundles can be added
@@ -11277,8 +11279,37 @@ const PPT3_PURE = {
 			.map((entry) => entry.name);
 		return names.length ? __("Not reviewed yet: {0}. Edit them in Project Template.", [names.join(", ")]) : "";
 	},
+	// The phase numbers of the 2026-10-12 decision (Phase 100 ... Phase 700), which projects started
+	// before v1.901.0 still use. The Fountain Cost Codes activities reuse some of them for other work.
+	old_phase_numbers: [100, 200, 300, 400, 500, 600, 700],
+	// Whether a project's open phases are on the old numbers: at least one of them, and no phase with a
+	// number the old list does not have (050, 150, 450, ...). Phases without a number do not count.
+	old_numbering(phases) {
+		const numbers = (phases || []).map((phase) => PPT1_PURE.phase_number(phase.subject || phase.name)).filter((value) => value !== null);
+		const old = PPT3_PURE.old_phase_numbers;
+		return numbers.length > 0 && numbers.every((value) => old.indexOf(value) >= 0);
+	},
+	// The phase template the dialog starts on (v1.901.0). Build out files a row under the project's open
+	// phase with the same NUMBER, so the activity-code template on a project still on Phase 100 ... 700
+	// would put Mobilization (200) in its groundwork phase and excavation (300) in its rough-in, and add
+	// 050, 150, 450 ... beside them. So a project on the old numbers starts on the template whose phases
+	// are all old numbers (DOC-0041's), or on blank when there is none; any other project starts on the
+	// template with phase 050, else the first. Only the starting choice: the planner can pick another.
+	default_template(catalog, phases) {
+		const templates = (catalog && catalog.phase_templates) || [];
+		const numbers = (template) =>
+			(template.phases || []).map((phase) => (phase.number != null ? Number(phase.number) : PPT1_PURE.phase_number(phase.title))).filter((value) => value !== null);
+		const old = PPT3_PURE.old_phase_numbers;
+		if (PPT3_PURE.old_numbering(phases)) {
+			const fits = templates.find((template) => numbers(template).length > 0 && numbers(template).every((value) => old.indexOf(value) >= 0));
+			return fits ? fits.name : "";
+		}
+		const fits = templates.find((template) => numbers(template).indexOf(50) >= 0);
+		return fits ? fits.name : templates.length ? templates[0].name : "";
+	},
 	// The dialog's fields. One phase checklist per phase template, shown while that template is chosen.
-	fields(catalog, choices) {
+	// `phases` are the project's open phases (the grid's state.phases), for the starting template.
+	fields(catalog, choices, phases) {
 		const templates = (catalog && catalog.phase_templates) || [];
 		const bundles = (catalog && catalog.bundles) || [];
 		const help = [__("Pick the phases this job needs and/or bundles of tasks. The rows land in the grid for you to edit before you create them; phases run in order and each phase's tasks after the phase before.")];
@@ -11286,13 +11317,16 @@ const PPT3_PURE = {
 		if (review) help.push(review);
 		const fields = [{ fieldtype: "HTML", fieldname: "t3_help", options: help.map((text) => `<p class="text-muted small">${pp_esc(text)}</p>`).join("") }];
 		if (templates.length) {
+			const old = PPT3_PURE.old_numbering(phases);
 			fields.push({
 				fieldtype: "Select",
 				fieldname: "t3_template",
 				label: __("Phase template"),
 				options: [""].concat(templates.map((template) => template.name)).join("\n"),
-				default: templates[0].name,
-				description: __("Blank: bundles only."),
+				default: PPT3_PURE.default_template(catalog, phases),
+				description: old
+					? __("Blank: bundles only. This project's phases use the old numbers, 100 to 700, and rows join a phase by its number, so keep to a template on those numbers.")
+					: __("Blank: bundles only."),
 			});
 			templates.forEach((template, index) => {
 				fields.push({
@@ -11371,7 +11405,7 @@ const PPT3_METHODS = {
 		let dialog = null;
 		dialog = new frappe.ui.Dialog({
 			title: __("Start from template"),
-			fields: PPT3_PURE.fields(catalog, choices),
+			fields: PPT3_PURE.fields(catalog, choices, state.phases),
 			primary_action_label: __("Load tasks"),
 			primary_action: (values) => {
 				const args = PPT3_PURE.request(values, catalog, state.project);

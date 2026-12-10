@@ -2429,6 +2429,12 @@ Build out footer. `tests/test_planner_templates.py` pins it.
   name). `get_template_rows` answers rows in `get_copy_source`'s shape (subject, default hours, phase, crew
   size, `row:N` dependencies), so they go in through Copy from project's own path: an empty grid is
   replaced, otherwise **Append** or Replace. Then edit, and Create (or draft, in Draft mode) as usual.
+  **Which template it starts on** (v1.901.0, `PPT3_PURE.default_template`): rows join the project's open
+  phase with the same *number*, so a project whose open phases are all on the old numbers (whole hundreds,
+  100 to 700) starts on the template on those numbers, DOC-0041's, or on blank when there is none, and the
+  field says why. Any other project starts on the one with phase 050. Starting a project still on 100 to
+  700 on the activity template would file Mobilization (200) under its groundwork and excavation (300)
+  under its rough-in.
 - **The sequence** (`planner_templates.template_rows`). Inside a phase or a bundle the tasks run in order,
   each after the one before, unless the template's own dependencies say otherwise; a *Project
   management* task runs alongside its phase (it waits on the phase before, nothing waits on it). A

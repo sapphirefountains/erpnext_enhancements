@@ -40043,7 +40043,7 @@
   "columns": 0,
   "default": null,
   "depends_on": "eval:doc.is_template && doc.is_group",
-  "description": "e.g. 300. Phase 800 (Maintenance) is never offered: maintenance contracts own it.",
+  "description": "e.g. 300, or 050 on the Fountain Cost Codes activities. Phases 960, 970 and 990 (warranty, rework, service) are never offered.",
   "docstatus": 0,
   "doctype": "Custom Field",
   "dt": "Task",

@@ -72,10 +72,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   code's home activity, one project-management task in 050, and a first-draft sequence. *Needs review*,
   hours blank. It supersedes decision 2026-10-12 (Phase 100 to 700) for **new projects only**: the
   projects already on those numbers keep their trees, and the DOC-0041 template stays offered for them.
+- **"Start from template…" starts a project still on Phase 100 to 700 on the DOC-0041 template**
+  (`PPT3_PURE.default_template`). It used to start on the first template by name, which is now the
+  activity one, and build-out files a row under the open phase with the same *number*: accepting the
+  defaults on one of the 11 projects on the old numbers would have put Mobilization (200) in its
+  groundwork phase and excavation (300) in its rough-in, with 050, 150, 450 and the rest beside them. A
+  project whose open phases are all whole hundreds from 100 to 700 starts on the template on those
+  numbers (blank when there is none) and says why; any other project starts on the one with 050. The
+  Task field *Phase number* no longer says Phase 800 is never offered: now 960, 970 and 990 are not.
 - **Patch `estimate_templates_activity_codes`.** Rewrites a site's seeded template only while it still
   matches a frozen copy of the old seed (`estimate_templates_before_activity_codes.json`) exactly; an
   edited template is left alone and given a comment. On 2026-12-10 all six templates on both sites were
-  unedited (`modified` equal to `creation`).
+  unedited (`modified` equal to `creation`). A seed row it cannot read is logged and that template
+  skipped, so even the comparison that runs before each template's own guarded step cannot abort migrate.
 - **Patch `seed_planner_activity_phases`.** Seeds the new planner template (insert-only) and adds one line
   to DOC-0041's Notes saying it is superseded for new projects.
 

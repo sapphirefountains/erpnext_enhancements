@@ -777,6 +777,23 @@ class TestSeeds(unittest.TestCase):
 			[f"Estimating seed: activity codes on template {n}" for n in ("Build", "Custom Panel", "Design", "Design-Build")],
 		)
 
+	def test_activity_codes_patch_skips_a_malformed_seed_row_and_moves_the_rest(self):
+		# The seed comparison runs before seed.run: a row it cannot read must not abort migrate either.
+		seeded = importlib.import_module("erpnext_enhancements.patches.seed_estimate_templates")
+		mod = self.activity_patch()
+		frozen = mod.load_frozen()
+		for spec in frozen:
+			seeded._template(spec)
+		broken = [dict(spec) for spec in frozen]
+		design = next(spec for spec in broken if spec["template_name"] == "Design")
+		design["phases"] = [design["phases"][0][:2]] + list(design["phases"][1:])  # a row missing its scope
+		mod.load_frozen = lambda: broken
+		mod.execute()  # must not raise
+		self.assertEqual(LOG["errors"], ["Estimating seed: activity codes on template Design"])
+		tpl = STORE["Estimate Template"]
+		self.assertEqual(tpl["Design"]["phases"][0]["phase_number"], 100, "skipped: left on the old numbers")
+		self.assertEqual(tpl["Build"]["phases"][0]["phase_number"], 50, "the others still move")
+
 
 class TestDeleteLinks(unittest.TestCase):
 	def setUp(self):

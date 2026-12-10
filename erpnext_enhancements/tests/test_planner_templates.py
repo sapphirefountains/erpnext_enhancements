@@ -1538,6 +1538,28 @@ const filled = (state) => state.rows.map((row) => [row.subject, row.hours, row.p
 	// ---- pure
 	out.fields = P3.fields(catalog, ["300 Rough-in", "Lighting"]).map((f) => [f.fieldtype, f.fieldname, f.depends_on || null, Array.isArray(f.options) ? f.options : (typeof f.options === "string" && f.fieldtype === "Select" ? f.options.split("\n") : null), f.default || null]);
 	out.fields_empty = P3.fields({}, []).map((f) => f.fieldtype);
+	// The starting template (v1.901.0): a project still on Phase 100 ... 700 starts on the template on those
+	// numbers, because build-out files rows by phase number. The server sorts by name: the activity one first.
+	const two = { phase_templates: [
+		{ name: "Fountain activity phases (050-950)", phases: [50, 100, 150, 200, 300, 400, 450, 500, 600, 650, 700, 800, 850, 900, 950].map((n) => ({ id: String(n), number: n, title: `Phase ${String(n).padStart(3, "0")}` })) },
+		{ name: "Fountain build phases (DOC-0041)", phases: [100, 200, 300, 400, 500, 600, 700].map((n) => ({ id: String(n), number: n, title: `Phase ${n}` })) },
+	] };
+	const old_project = [{ name: "T-1", subject: "Phase 100" }, { name: "T-3", subject: "Phase 300" }, { name: "T-X", subject: "Pumps" }];
+	const new_project = [{ name: "T-0", subject: "Phase 050" }, { name: "T-2", subject: "Phase 200" }];
+	out.defaults = [
+		P3.default_template(two, []),
+		P3.default_template(two, old_project),
+		P3.default_template(two, new_project),
+		P3.default_template(two, [{ name: "T-9", subject: "Phase 150" }, { name: "T-3", subject: "Phase 300" }]),
+		P3.default_template(two, [{ name: "T-X", subject: "Pumps" }]),
+		P3.default_template({ phase_templates: [two.phase_templates[0]] }, old_project),
+		P3.default_template({ phase_templates: [two.phase_templates[1]] }, new_project),
+		P3.default_template({}, old_project),
+	];
+	out.old_numbering = [old_project, new_project, [], null].map((phases) => P3.old_numbering(phases));
+	const select = (phases) => P3.fields(two, [], phases).find((f) => f.fieldname === "t3_template");
+	out.select_old = [select(old_project).default, /old numbers/.test(select(old_project).description)];
+	out.select_new = [select(new_project).default, select(new_project).description];
 	out.requests = [
 		P3.request({ t3_template: "Phases", t3_phases_0: ["100", "500"], t3_bundles: ["Bundle: Lighting", " ", "Bundle: Lighting"], t3_bundle_phase: "  Lighting " }, catalog, "PRJ-1"),
 		P3.request({ t3_template: "Phases", t3_phases_0: [] }, catalog, "PRJ-1"),
@@ -1674,6 +1696,20 @@ class TestPageUnderNode(unittest.TestCase):
 		)
 		self.assertEqual(fields[4][3], ["300 Rough-in", "Lighting"])
 		self.assertEqual(self.out["fields_empty"], ["HTML"])
+
+	def test_a_project_on_the_old_numbers_starts_on_the_old_template(self):
+		"""v1.901.0: build-out files a row under the open phase with the same number, so the activity-code
+		template on a project still on Phase 100 ... 700 would put Mobilization (200) in its groundwork phase
+		and excavation (300) in its rough-in. Such a project starts on DOC-0041's template, or on blank; any
+		other project starts on the activity-code one, which sorts first by name."""
+		activity, doc41 = "Fountain activity phases (050-950)", "Fountain build phases (DOC-0041)"
+		self.assertEqual(
+			self.out["defaults"],
+			[activity, doc41, activity, activity, activity, "", doc41, ""],
+		)
+		self.assertEqual(self.out["old_numbering"], [True, False, False, False])
+		self.assertEqual(self.out["select_old"], [doc41, True])
+		self.assertEqual(self.out["select_new"], [activity, "Blank: bundles only."])
 
 	def test_the_request_is_what_the_endpoint_takes(self):
 		full, nothing, bundles_only, unticked_with_bundle, empty = self.out["requests"]
@@ -1857,6 +1893,8 @@ class TestPageSource(unittest.TestCase):
 		self.assertRegex(self.bare, r"let dialog = null;\s*dialog = new frappe\.ui\.Dialog")
 		# get_data reads the catalog, never the dialog.
 		self.assertIn("get_data: (txt) => PPT3_PURE.bundle_options(catalog, txt)", self.bare)
+		# The dialog starts on a template chosen from the project's open phases (v1.901.0).
+		self.assertIn("fields: PPT3_PURE.fields(catalog, choices, state.phases),", self.bare)
 
 	def test_methods_are_t3_prefixed_and_house_rules(self):
 		table = self.block[self.block.index("const PPT3_METHODS = {") :]

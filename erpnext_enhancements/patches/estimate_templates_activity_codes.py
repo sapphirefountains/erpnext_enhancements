@@ -148,8 +148,17 @@ def execute():
 		frappe.log_error(title="Estimating seed: activity-code templates", message=frappe.get_traceback())
 		return
 	for name, new in new_specs.items():
-		old = old_specs.get(name)
-		if not old or spec_rows(old) == spec_rows(new):
+		# Reading a seed row runs outside seed.run, so a malformed one is caught here: logged, that template
+		# skipped, the rest moved. A raising patch aborts bench migrate, which on this repo is the deploy.
+		try:
+			old = old_specs.get(name)
+			unchanged = not old or spec_rows(old) == spec_rows(new)
+		except Exception:
+			frappe.log_error(
+				title=f"Estimating seed: activity codes on template {name}", message=frappe.get_traceback()
+			)
+			continue
+		if unchanged:
 			continue
 		seed.run(
 			PATCH,
