@@ -55,7 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     at all, folders wait an hour; the TEST site has no outbound network.
   - **Why a scheduled job and not a patch.** About 427 renames take far longer than a deploy can
     wait, and `bench migrate` is the deploy. The deploy also flushes the job queue. So the rename runs
-    every five minutes (`*/5 * * * *`, added to the existing key), up to 40 jobs a run. A MariaDB named
+    every five minutes (`3-59/5 * * * *`, the one five-minute offset no other job uses), up to 40
+    jobs a run. A MariaDB named
     lock keeps two runs from overlapping. The Project table is the work list: a Service or Events job
     still on PRJ- is still to do, and a renamed job with no `Rename Folder` log row still needs its
     folder. A run lost to a deploy is picked up by the next one.

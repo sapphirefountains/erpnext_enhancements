@@ -44,7 +44,7 @@ How it runs
 -----------
 Nothing happens until somebody ticks **Rename old Service and Events job numbers** on Projects
 Settings (``custom_rename_old_job_numbers``, default off). Then every five minutes
-(``hooks.py``, ``*/5 * * * *``) :func:`run_scheduled` renames up to :data:`BATCH` jobs within
+(``hooks.py``, ``3-59/5 * * * *``) :func:`run_scheduled` renames up to :data:`BATCH` jobs within
 :data:`DB_BUDGET` seconds, one transaction per job, and then renames the Drive folders of jobs
 already renamed. ``run()`` does the same from ``bench execute``.
 
@@ -568,7 +568,7 @@ def run(limit=BATCH, db_budget=DB_BUDGET, drive_budget=DRIVE_BUDGET):
 
 
 def run_scheduled():
-	"""``scheduler_events`` ``*/5 * * * *``. Does nothing while the switch is off; never raises."""
+	"""``scheduler_events`` ``3-59/5 * * * *``. Does nothing while the switch is off; never raises."""
 	try:
 		if not is_enabled():
 			return

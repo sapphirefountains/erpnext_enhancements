@@ -790,7 +790,7 @@ def test_the_drive_log_accepts_the_action():
 	assert "Rename Folder" in action["options"].split("\n")
 
 
-def test_it_runs_every_five_minutes_beside_the_trip_alerts():
+def test_it_runs_every_five_minutes_on_its_own_key():
 	import ast
 
 	source = (APP / "hooks.py").read_text(encoding="utf-8")
@@ -800,9 +800,10 @@ def test_it_runs_every_five_minutes_beside_the_trip_alerts():
 		for node in tree.body
 		if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == "scheduler_events"
 	)
-	jobs = events["cron"]["*/5 * * * *"]
-	assert MODULE + ".run_scheduled" in jobs
-	assert "erpnext_enhancements.travel_management.change_alerts.send_due_change_alerts" in jobs
-	assert source.count('"*/5 * * * *"') == 1, "a repeated cron key silently replaces the first"
+	assert events["cron"]["3-59/5 * * * *"] == [MODULE + ".run_scheduled"]
+	assert source.count('"3-59/5 * * * *"') == 1, "a repeated cron key silently replaces the first"
 	everywhere = [key for key, methods in events["cron"].items() if MODULE + ".run_scheduled" in methods]
-	assert everywhere == ["*/5 * * * *"]
+	assert everywhere == ["3-59/5 * * * *"]
+	assert events["cron"]["*/5 * * * *"] == [
+		"erpnext_enhancements.travel_management.change_alerts.send_due_change_alerts"
+	], "the trip alerts' key is untouched"
