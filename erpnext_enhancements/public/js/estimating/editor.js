@@ -225,9 +225,13 @@ export function review_chip(status) {
 	return "";
 }
 
-/** Whether this estimate can have other revisions at all: a later one supersedes it, or it names an earlier one. */
+/** The statuses a revision can have when a newer one exists: superseded, or a change order request turned
+ * down and then revised (api.estimating.new_revision keeps Not Approved on it). */
+export const REVISED_STATUSES = ["Superseded", "Not Approved"];
+
+/** Whether this estimate can have other revisions at all: a later one may follow it, or it names an earlier one. */
 export function has_revisions(doc) {
-	return !!(doc && (doc.previous_revision || doc.status === "Superseded"));
+	return !!(doc && (doc.previous_revision || REVISED_STATUSES.includes(doc.status)));
 }
 
 /** The Revision list's option text: "Revision 2 · Superseded · 12-01-2026". Pure, for the node test. */
@@ -240,11 +244,12 @@ export function revision_label(row, fmt_date) {
 
 /**
  * Where a revision opened in this tab should go: the latest revision's name, or null to stay. Only a
- * superseded revision moves, only to a newer one the user can read, and never one picked on purpose from
+ * superseded revision, or a turned-down request that was revised, moves; only to a newer one the user can
+ * read (a Not Approved one with nothing newer is the latest, and stays); and never one picked on purpose from
  * the list (`picked`, kept per tab in sessionStorage), so the earlier revisions stay reachable. Pure.
  */
 export function latest_to_open(doc, chain, picked) {
-	if (!doc || doc.__islocal || doc.status !== "Superseded" || picked) return null;
+	if (!doc || doc.__islocal || !REVISED_STATUSES.includes(doc.status) || picked) return null;
 	if (!chain || !chain.latest || chain.latest === doc.name) return null;
 	return (chain.revisions || []).some((r) => r.name === chain.latest) ? chain.latest : null;
 }
@@ -315,11 +320,11 @@ function on_route(name) {
 }
 
 /**
- * Opened on a superseded revision, go to the latest one instead. The route is replaced, not pushed, so
- * Back leaves the estimate rather than landing on the old revision and being sent forward again. Never on
- * an entry reached by Back or Forward (the owner's rule: they must keep working), never once the user has
- * left the page, and once per opening: the flag lives in the per-document state, so reopening the same
- * superseded revision later follows again.
+ * Opened on a superseded revision (or a turned-down request since revised), go to the latest one instead.
+ * The route is replaced, not pushed, so Back leaves the estimate rather than landing on the old revision and
+ * being sent forward again. Never on an entry reached by Back or Forward (the owner's rule: they must keep
+ * working), never once the user has left the page, and once per opening: the flag lives in the per-document
+ * state, so reopening the same superseded revision later follows again.
  */
 export async function follow_latest(frm) {
 	if (frm.is_new()) return;
@@ -329,7 +334,7 @@ export async function follow_latest(frm) {
 	const name = frm.doc.name;
 	const returning = seen_entry(name);
 	stamp_entry(name);
-	if (frm.doc.status !== "Superseded" || returning) return;
+	if (!REVISED_STATUSES.includes(frm.doc.status) || returning) return;
 	const chain = await loadRevisions(frm);
 	if (frm.doc.name !== name || !on_route(name)) return; // the user moved on meanwhile
 	const target = latest_to_open(frm.doc, chain, picked_here(name));
@@ -1262,11 +1267,42 @@ export function same_word(a, b) {
 
 /** How alike two phase labels are, 0 to 1: the share of the shorter label's words found in the longer. */
 export function label_score(a, b) {
+	const [hits, size] = label_overlap(a, b);
+	return size ? hits / size : 0;
+}
+
+function label_overlap(a, b) {
 	const wa = phase_words(a);
 	const wb = phase_words(b);
-	if (!wa.length || !wb.length) return 0;
+	if (!wa.length || !wb.length) return [0, 0];
 	const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
-	return short.filter((w) => long.some((x) => same_word(w, x))).length / short.length;
+	return [short.filter((w) => long.some((x) => same_word(w, x))).length, short.length];
+}
+
+/**
+ * Whether two phase labels name the same phase: label_score of LABEL_MATCH or more and, for phases with
+ * different numbers, more than one shared word when both labels have two or more. So the default 100 "Design
+ * and planning", 120 "Schematic design" and 130 "Design development" stay apart, as do "Mechanical room" and
+ * "Mechanical and electrical", while a rename under one number ("Site preparation" for "Groundwork and prep")
+ * still matches. The twin of rules.labels_match. Pure.
+ */
+export function labels_match(a, b, same_number) {
+	const [hits, size] = label_overlap(a, b);
+	if (!size || hits / size < LABEL_MATCH) return false;
+	return !!same_number || size < 2 || hits >= 2;
+}
+
+/**
+ * Whether a cost code's catalog title names a phase. Under the phase's own number, as labels_match. Under
+ * another, every word of the phase's label must be in the title ("Lighting" is in "Lighting control
+ * devices"): the catalog has one-word titles, and "Design" would otherwise pull every design stage's lines
+ * into each of the others (the PR #1595 review). Pure.
+ */
+export function title_names(label, title, same_number) {
+	if (same_number) return labels_match(label, title, true);
+	const words = phase_words(label);
+	const have = phase_words(title);
+	return words.length > 0 && words.every((w) => have.some((x) => same_word(w, x)));
 }
 
 /** The estimate's phase labels by number, the default label where a row has none. Pure. */
@@ -1286,18 +1322,20 @@ function label_for(labels, n) {
 /**
  * How well a suggestion (listed under phase `key`) fits a line's phase (`number`, called `label` on this
  * estimate), or null when it does not. Lower is better. It fits by the labels it was seen under (the
- * templates' and earlier estimates'), best when the label is the same and the number too; then by its cost
- * code's catalog title ("Electrical Cabinets and Enclosures" under "Electrical and controls"). A suggestion
- * from a server older than labels fits by its number, as before. A line with no phase (an event) takes only
- * the phase-0 suggestions, and a phased line never does. Pure.
+ * templates' and earlier estimates', labels_match, which asks more of a label under another number), best
+ * when the label is the same and the number too; then by its cost code's catalog title (title_names:
+ * "Lighting control devices" under "Lighting"). A suggestion from a server older than labels fits by its
+ * number, as before. A line with no phase (an event) takes only the phase-0 suggestions, and a phased line
+ * never does. Pure.
  */
 export function suggestion_fit(sg, key, number, label) {
 	const k = Number(key) || 0;
 	if (!number || !k) return !number && !k ? 0 : null;
-	if (!Array.isArray(sg.phases)) return k === number ? 0 : null;
-	const score = Math.max(0, ...sg.phases.map((p) => label_score(label, p)));
-	if (score >= LABEL_MATCH) return 1 - score + (k === number ? 0 : 0.01);
-	if (sg.code_title && label_score(label, sg.code_title) >= LABEL_MATCH) return 2;
+	const same = k === number;
+	if (!Array.isArray(sg.phases)) return same ? 0 : null;
+	const fitting = sg.phases.filter((p) => labels_match(label, p, same));
+	if (fitting.length) return 1 - Math.max(...fitting.map((p) => label_score(label, p))) + (same ? 0 : 0.01);
+	if (sg.code_title && title_names(label, sg.code_title, same)) return 2;
 	return null;
 }
 

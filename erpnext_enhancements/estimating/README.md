@@ -113,13 +113,21 @@ already sent. A blank override inherits; `0` is a real rate.
   works from descriptions, not cost codes.
 - **Suggestions follow what a phase is called, not its number** (the 2026-12-10 meeting). Each
   suggestion carries the phase labels it was seen under, the template's or the estimate's own, and its
-  code's catalog title; the editor offers it under a phase whose label matches (`rules.label_score`, twin
-  `editor.label_score`, held to `tests/data/phase_label_cases.json`): the share of the shorter label's
-  words found in the longer, joining words ignored, "prep" and "preparation" one word. So an estimate that
-  renamed 500 to "Electrical and controls" is offered the Build template's "600 Controls and electrical"
-  lines there, and never its "500 Mechanical room" ones ("Water treatment equipment" was, at the demo). An
-  estimate that kept the template's names sees exactly what it saw before, and a server older than this
-  sends no labels, so the editor falls back to the number.
+  code's catalog title; the editor offers it under a phase whose label matches (`rules.labels_match`, twin
+  `editor.labels_match`, held to `tests/data/phase_label_cases.json`). The measure is the share of the
+  shorter label's words found in the longer (`rules.label_score`), joining words ignored, "prep" and
+  "preparation" one word. Under one number half the words is enough ("Site preparation" takes "Groundwork
+  and prep"); across numbers two labels of two or more words must share two, so the default 100 "Design
+  and planning", 120 "Schematic design" and 130 "Design development" stay apart, as do "Mechanical room"
+  and "Mechanical and electrical". So an estimate that renamed 500 to "Electrical and controls" is offered
+  the Build template's "600 Controls and electrical" lines there, and never its "500 Mechanical room" ones
+  ("Water treatment equipment" was, at the demo). No two default labels match each other, so a phase that
+  keeps its default label is offered what was seen under that label at its number, and its parent's, as
+  before; not a line of its number seen under another name (another estimate's renamed phase, or Custom
+  Panel's 700 "Delivery and start-up" under Build's "Features and finishes"). A cost code's title brings a
+  line in from another number only when it holds every word of the label (`editor.title_names`; the
+  one-word title "Design" otherwise mixed the design stages). A server older than this sends no labels, so
+  the editor falls back to the number.
 - **A custom line can wait for review** (the 2026-12-10 meeting), behind **Estimating Settings**
   `custom_line_review`, off by default. A custom line is one whose description is in no enabled
   template; with the switch on, saving it marks it **Needs Review** (`rules.review_status`,
@@ -129,7 +137,8 @@ already sent. A blank override inherits; `0` is a real rate.
   matches the line's phase (`rules.catalog_phase`; never the job's quantity or cost), so it is suggested
   next time (`api/estimating.review_custom_line`, which writes the line's three review fields only). The
   status is the server's on every save, never the browser's; changing an approved line's description sends
-  it back for review; a new revision keeps every review. `custom_line_notice` (off, and only with the
+  it back for review; a new revision keeps every review. Only a line marked Needs Review is reviewed, and
+  only while the switch is on. `custom_line_notice` (off, and only with the
   review on) adds a bell notice in the Desk to the reviewers who can open estimates: type Alert, which
   frappe never emails. The operations manager decides before either is switched on.
 - **A project's estimate is a change order request** (the 2026-12-10 meeting). It is the draft proposal:
@@ -142,10 +151,15 @@ already sent. A blank override inherits; `0` is a real rate.
   change order on its own form, as before; the schedule of values takes it with Add Approved Change
   Orders once it is locked. **Not Approved** records the reason; New Revision then makes the next try and
   the turned-down revision keeps its status. Both decided statuses freeze the estimate like Superseded,
-  an Approved one is never revised, and the Quotes overview reads them as accepted and rejected. Making
+  an Approved one is never revised, and the Quotes overview reads them as accepted and rejected. Neither
+  makes a Schedule of Values (`rules.schedule_refusal`): a Not Approved one has nothing to bill, and an
+  Approved one's change order reaches the project's schedule through Add Approved Change Orders, so a
+  second schedule would bill it twice. A request is decided from Draft, Issued or Accepted
+  (`rules.UNDECIDED_STATUSES`), under a row lock so two tabs cannot each make a change order. Making
   the change order needs Change Order create and submit (a Projects Manager or Project Manager role); on
   production every Estimator, Finance Team and Executive Team user has one, checked 2026-12-10.
-- **An estimate opens on its latest revision.** Opening a superseded revision goes to the newest one in
+- **An estimate opens on its latest revision.** Opening a superseded revision (or a turned-down change order
+  request that was revised) goes to the newest one in
   its chain (`editor.follow_latest`; the route is replaced, so Back leaves the estimate instead of
   bouncing). It never redirects a page reached by Back or Forward (each opening stamps its history
   entry), never after the user has left the page, and once per opening. The **Revision** list on the

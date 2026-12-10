@@ -1,5 +1,5 @@
 {
- "_comment": "Phase-label matching, shared by tests/test_estimating_rules.py (rules.py) and scripts/test_estimate_math.mjs (editor.js) so the two twins agree. The 2026-12-10 meeting: suggestions follow what a phase is called, not its number. Made-up labels plus the seeded templates' own.",
+ "_comment": "Phase-label matching, shared by tests/test_estimating_rules.py (rules.py) and scripts/test_estimate_math.mjs (editor.js) so the two twins agree. The 2026-12-10 meeting: suggestions follow what a phase is called, not its number. Made-up labels plus the seeded templates' own. `matches` is labels_match: [a, b, same phase number, expected]. Across numbers, two labels of two or more words must share two (the PR #1595 review: the default 100/120/130 labels all share 'design').",
  "words": [
   [
    "Start-up & training",
@@ -137,6 +137,86 @@
    "water",
    "wall",
    false
+  ]
+ ],
+ "matches": [
+  [
+   "Design and planning",
+   "Schematic design",
+   false,
+   false
+  ],
+  [
+   "Design and planning",
+   "Design development",
+   false,
+   false
+  ],
+  [
+   "Schematic design",
+   "Design development",
+   false,
+   false
+  ],
+  [
+   "Mechanical room",
+   "Mechanical and electrical",
+   false,
+   false
+  ],
+  [
+   "Mechanical room",
+   "Mechanical and electrical",
+   true,
+   true
+  ],
+  [
+   "Site preparation",
+   "Groundwork and prep",
+   true,
+   true
+  ],
+  [
+   "Site preparation",
+   "Groundwork and prep",
+   false,
+   false
+  ],
+  [
+   "Electrical and controls",
+   "Controls and electrical",
+   false,
+   true
+  ],
+  [
+   "Electrical and controls",
+   "Mechanical room",
+   true,
+   false
+  ],
+  [
+   "Mechanical",
+   "Mechanical room",
+   false,
+   true
+  ],
+  [
+   "Schematic design",
+   "Schematic design",
+   true,
+   true
+  ],
+  [
+   "",
+   "Mechanical room",
+   true,
+   false
+  ],
+  [
+   "Electrical and controls",
+   "Instrumentation and Control for Electrical Systems",
+   false,
+   true
   ]
  ]
 }

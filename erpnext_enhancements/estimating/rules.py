@@ -227,7 +227,14 @@ def line_suggestions(template_lines, used):
 		return label or (phase_label(number) if number else "")
 
 	def new_item(desc):
-		return {"description": desc, "streams": set(), "phases": {}, "uses": 0, "variants": {}, "template": None}
+		return {
+			"description": desc,
+			"streams": set(),
+			"phases": {},
+			"uses": 0,
+			"variants": {},
+			"template": None,
+		}
 
 	for row in used or []:
 		number, folded, desc = key(row)
@@ -331,14 +338,35 @@ def label_score(a, b):
 
 	Order and joining words do not count, so "Electrical and controls" and "Controls and electrical" score
 	1, "Mechanical" and "Mechanical room" 1, "Site preparation" and "Groundwork and prep" 0.5, and
-	"Electrical and controls" and "Mechanical room" 0. Two labels with :data:`LABEL_MATCH` or more are the
-	same phase. Pure; the twin of ``editor.label_score``."""
+	"Electrical and controls" and "Mechanical room" 0. Whether two labels are the same phase is
+	:func:`labels_match`, which also weighs the numbers. Pure; the twin of ``editor.label_score``."""
+	hits, size = _label_overlap(a, b)
+	return hits / size if size else 0.0
+
+
+def _label_overlap(a, b):
+	"""How many of the shorter label's words the longer one has, and how many words the shorter has."""
 	words_a, words_b = phase_words(a), phase_words(b)
 	if not words_a or not words_b:
-		return 0.0
+		return 0, 0
 	short, long_ = (words_a, words_b) if len(words_a) <= len(words_b) else (words_b, words_a)
-	hits = sum(1 for w in short if any(same_word(w, x) for x in long_))
-	return hits / len(short)
+	return sum(1 for w in short if any(same_word(w, x) for x in long_)), len(short)
+
+
+def labels_match(a, b, same_number=False):
+	"""Whether two phase labels name the same phase: :func:`label_score` of :data:`LABEL_MATCH` or more, and,
+	for two phases with different numbers, more than one shared word when both labels have two or more.
+
+	The number is evidence. Under one number a label sharing one word with the other is a rename ("Site
+	preparation" for "Groundwork and prep"). Across numbers one shared word is not enough: the default 100
+	"Design and planning", 120 "Schematic design" and 130 "Design development" all share "design", and
+	"Mechanical room" and "Mechanical and electrical" share "mechanical", yet each is its own phase. So no
+	two of the default labels match each other, and a one-word label still finds the longer one it is in
+	("Mechanical" and "Mechanical room"). The twin of ``editor.labels_match``."""
+	hits, size = _label_overlap(a, b)
+	if not size or hits / size < LABEL_MATCH:
+		return False
+	return bool(same_number) or size < 2 or hits >= 2
 
 
 def catalog_key(description):
@@ -364,9 +392,32 @@ REVIEW_STATES = (REVIEW_NEEDED, REVIEW_ONE_OFF, REVIEW_CATALOG)
 #: meeting). It stays as it was decided, as a superseded revision stays as it was quoted.
 DECIDED_STATUSES = ("Approved", "Not Approved")
 
+#: A change order request still waiting for the customer's answer: the statuses it can be decided from.
+#: Accepted counts, since a project estimate marked Accepted by hand still has its change order to make.
+UNDECIDED_STATUSES = ("Draft", "Issued", "Accepted")
+
 #: Who reviews a custom line: finance and project management (the 2026-12-10 meeting). Each also needs to
 #: be able to open the estimate, which today means an estimating role as well (Estimate's permissions).
 REVIEW_ROLES = ("Finance Team", "Projects Manager", "Executive Team", "System Manager")
+
+
+def schedule_refusal(status, change_order=None):
+	"""Why an estimate may not fill a Schedule of Values, or None when it may. Pure; the twin of the
+	Create > Schedule of Values button's own test in ``estimate.js``.
+
+	* ``"superseded"``: a newer revision is the price.
+	* ``"not_approved"``: the customer turned the change order request down, so there is nothing to bill.
+	* ``"change_order"``: an approved request became a Change Order, which reaches the project's schedule
+	  through Add Approved Change Orders. A second schedule from the estimate would bill it twice.
+
+	An Accepted estimate, the base contract's price, is exactly when a schedule should be made."""
+	if status == "Superseded":
+		return "superseded"
+	if status == "Not Approved":
+		return "not_approved"
+	if status == "Approved" and change_order:
+		return "change_order"
+	return None
 
 
 def review_status(line, before, known, review_on, copied=False):
@@ -413,11 +464,13 @@ def catalog_phase(label, number, phases):
 	if not rows:
 		return 0 if not number else None
 	best, best_key = None, None
+	mine = label or phase_label(number)
 	for row in rows:
-		score = label_score(label or phase_label(number), row.get("label") or phase_label(row.get("phase_number")))
-		if score < LABEL_MATCH:
+		theirs = row.get("label") or phase_label(row.get("phase_number"))
+		same = em.phase_number(row.get("phase_number")) == number
+		if not labels_match(mine, theirs, same):
 			continue
-		rank = (score, em.phase_number(row.get("phase_number")) == number)
+		rank = (label_score(mine, theirs), same)
 		if best_key is None or rank > best_key:
 			best, best_key = em.phase_number(row.get("phase_number")), rank
 	return best

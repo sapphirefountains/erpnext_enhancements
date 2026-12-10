@@ -364,6 +364,44 @@ test("phase labels: the editor's twin agrees with rules.py on the shared cases",
 		assert.equal(ed.label_score(b, a), score, "no direction");
 	}
 	for (const [a, b, same] of LABEL_CASES.same_word) assert.equal(ed.same_word(a, b), same, `${a} / ${b}`);
+	for (const [a, b, sameNumber, want] of LABEL_CASES.matches) {
+		assert.equal(ed.labels_match(a, b, sameNumber), want, `${a} / ${b} / ${sameNumber}`);
+		assert.equal(ed.labels_match(b, a, sameNumber), want, "no direction");
+	}
+});
+
+// The Design template's stages as stream_setup sends them: each seen under its own label, most coded to the
+// catalog's one-word "Design" (the PR #1595 review probed 120 and got 130's lines too).
+const STAGES = {
+	suggestions: {
+		100: [{ description: "Project management", code_title: "Project Management", phases: ["Design and planning"], streams: ["Design"], uses: 0 }],
+		110: [{ description: "Site visit, program and budget", code_title: "Design", phases: ["Predesign"], streams: ["Design"], uses: 0 }],
+		120: [{ description: "Concept sketches", code_title: "Design", phases: ["Schematic design"], streams: ["Design"], uses: 0 }],
+		130: [{ description: "Pump sizing calc", code_title: "Design", phases: ["Design development"], streams: ["Design"], uses: 0 }],
+		140: [{ description: "Construction documents", code_title: "Design", phases: ["Construction documents"], streams: ["Design"], uses: 0 }],
+		500: [{ description: "Water treatment equipment", code_title: "Fountain Water Treatment Equipment", phases: ["Mechanical room"], streams: ["Build"], uses: 0 }],
+	},
+};
+
+test("default labels keep each stage to its own lines and its parent's, as before the labels counted", () => {
+	const own = { 110: "Site visit, program and budget", 120: "Concept sketches", 130: "Pump sizing calc", 140: "Construction documents" };
+	for (const [n, mine] of Object.entries(own)) {
+		const got = ed.suggestions_for(STAGES, Number(n), "", []).map((s) => s.description);
+		assert.deepEqual(got, [mine, "Project management"], `phase ${n}`);
+	}
+	assert.deepEqual(ed.suggestions_for(STAGES, 100, "", []).map((s) => s.description), ["Project management"]);
+	// One shared word is a rename under one number, not across two: "Mechanical and electrical" at 400 is not
+	// the template's 500 mechanical room, but a 500 renamed to it still is.
+	assert.deepEqual(ed.suggestions_for(STAGES, 400, "", [], { 400: "Mechanical and electrical" }), []);
+	assert.deepEqual(
+		ed.suggestions_for(STAGES, 500, "", [], { 500: "Mechanical and electrical" }).map((s) => s.description),
+		["Water treatment equipment"]
+	);
+	// A code title names a phase under another number only when it holds every word of the label.
+	assert.equal(ed.title_names("Schematic design", "Design", false), false);
+	assert.equal(ed.title_names("Lighting", "Lighting control devices", false), true);
+	assert.equal(ed.title_names("Controls and electrical", "Instrumentation and Control for Electrical Systems", false), true);
+	assert.equal(ed.title_names("Electrical and controls", "Electrical Cabinets and Enclosures", true), true, "same number: half will do");
 });
 
 // As stream_setup sends them since the 2026-12-10 meeting: each with the labels it was seen under.
@@ -674,6 +712,14 @@ test("revisions: only a superseded revision moves, to a readable newer one, and 
 	assert.equal(ed.has_revisions({ status: "Draft" }), false);
 	assert.equal(ed.has_revisions({ status: "Superseded" }), true);
 	assert.equal(ed.has_revisions({ status: "Draft", previous_revision: "E1" }), true);
+	// The PR #1595 review: a turned-down revision 1 that was revised showed no list and no way on.
+	assert.equal(ed.has_revisions({ status: "Not Approved" }), true);
+	assert.equal(ed.latest_to_open({ name: "E1", status: "Not Approved" }, chain, false), "E3", "revised after it was turned down");
+	assert.equal(
+		ed.latest_to_open({ name: "E3", status: "Not Approved" }, chain, false),
+		null,
+		"turned down and not revised yet: it is the latest"
+	);
 	assert.equal(
 		ed.revision_label({ revision: 2, status: "Superseded", transaction_date: "2026-12-01" }),
 		"Revision 2 · Superseded · 2026-12-01"

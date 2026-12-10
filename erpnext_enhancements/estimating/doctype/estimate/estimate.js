@@ -157,8 +157,12 @@ frappe.ui.form.on("Estimate", {
 		if (!frm.is_new() && frappe.model.can_read("Quotation")) {
 			frm.add_custom_button(__("Preview Quotation"), () => with_editor(frm, (ed) => ed.preview(frm)), __("Actions"));
 		}
-		// Milestone 2: the estimate fills a schedule of values once; its rows stay editable there.
-		if (!frm.is_new() && frm.doc.status !== "Superseded" && frappe.model.can_create("Schedule of Values")) {
+		// Milestone 2: the estimate fills a schedule of values once; its rows stay editable there. Not from a
+		// request the customer turned down, nor from one that became a change order: that reaches the project's
+		// schedule through Add Approved Change Orders (rules.schedule_refusal, the server's twin of this test).
+		const schedulable = !["Superseded", "Not Approved"].includes(frm.doc.status)
+			&& !(frm.doc.status === "Approved" && frm.doc.change_order);
+		if (!frm.is_new() && schedulable && frappe.model.can_create("Schedule of Values")) {
 			frm.add_custom_button(__("Schedule of Values"), () => make_schedule(frm), __("Create"));
 		}
 		if (frm.doc.quotation) {
@@ -202,7 +206,8 @@ frappe.ui.form.on("Estimate", {
 // New Revision and sent as its quotation, then marked Approved, which makes the final Change Order, or Not
 // Approved. api/estimating.decide_change_order_request does the work and says why when it refuses.
 function change_order_request(frm, editable) {
-	const open = !!frm.doc.project && !frm.is_new() && ["Draft", "Issued"].includes(frm.doc.status);
+	// rules.UNDECIDED_STATUSES: a project estimate marked Accepted by hand still has its change order to make.
+	const open = !!frm.doc.project && !frm.is_new() && ["Draft", "Issued", "Accepted"].includes(frm.doc.status);
 	if (frm.set_intro) frm.set_intro(
 		open
 			? __(

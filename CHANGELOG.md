@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **The Schedule of Values opens on its lines.** The form now has two tabs. **Lines** holds the
     lines, the contract sum and the reconciliation. **Billing Terms** holds the retainage step-down,
     stored materials, milestones and billing mode. Where the schedule came from (estimate, contract,
-    company) is a folded section on that second tab. Only the layout changed: no field was added,
+    company) is a folded section on that second tab. Only the layout changed: four layout fields were
+    added (the two tabs, the folded section and its column break), and no data field was added,
     removed or renamed.
   - **Line suggestions follow what a phase is called, not its number.** The cause at the demo:
     suggestions were keyed by phase number alone. The demo estimate had renamed its 500 to
@@ -25,13 +26,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     "Water treatment equipment" was offered under electrical.
     - **How it works now.** `stream_setup` sends, with each suggestion, the phase labels it was seen
       under (the template's, or each estimate's own) and its cost code's catalog title.
-    - **Matching.** The editor offers a suggestion under a phase whose label matches. The measure is
-      the share of the shorter label's words found in the longer (`rules.label_score`, with a twin in
-      the editor). Joining words don't count, "prep" and "preparation" are one word, and the two twins
-      are held to `tests/data/phase_label_cases.json`.
+    - **Matching.** The editor offers a suggestion under a phase whose label matches
+      (`rules.labels_match`, with a twin in the editor). The measure is the share of the shorter
+      label's words found in the longer (`rules.label_score`). Joining words don't count, and "prep"
+      and "preparation" are one word. Under the same number, half the words is enough, so "Site
+      preparation" still takes "Groundwork and prep". Under different numbers, two labels of two or
+      more words must share at least two of them. Without that, the default 100 "Design and
+      planning", 120 "Schematic design" and 130 "Design development" all matched one another, as did
+      "Mechanical room" and "Mechanical and electrical". The two twins are held to
+      `tests/data/phase_label_cases.json`.
     - **What you see.** That estimate's 500 now gets the template's "600 Controls and electrical"
-      lines. An estimate that kept the template's names sees exactly what it saw before. A server
-      older than this sends no labels, so the editor falls back to the number.
+      lines. No two of the default labels match each other. So a phase that keeps its default label
+      is offered the lines seen under that label at its number, and its parent phase's, as before.
+      It is no longer offered a line of its number seen under another name. That covers another
+      estimate's renamed phase, and another template's label: Custom Panel calls its 700 "Delivery and
+      start-up", Build calls its 700 "Features and finishes". A cost code's catalog title brings in a
+      line from another number only when the title holds every word of the phase's label. Without
+      that rule, the one-word title "Design" pulled each design stage's lines into all the others. A
+      server older than this sends no labels, so the editor falls back to the number.
     - **Counts.** Use counts also skip a revision that already has a newer one, so a revised change
       order request is not counted twice.
   - **A custom line can wait for review.** This is behind a new Single, **Estimating Settings**, with
@@ -45,7 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       description, cost type, code and unit are copied; never the job's quantity or cost.
     - **Who sets the status.** The server, on every save. What the browser sends is ignored, so a line
       cannot approve itself. Changing an approved line's description sends it back for review, and a
-      new revision keeps every review.
+      new revision keeps every review. Only a line marked Needs Review can be reviewed, and only while
+      the review is switched on.
     - **The notice.** `custom_line_notice` (off, and only with the review on) sends a bell notice to
       reviewers who can open estimates. It is type Alert, which frappe never emails
       (`notification_skip_email_types` at v16.63.2). Turning either switch on is the operations
@@ -63,6 +76,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       try, and the turned-down revision keeps its status.
     - **The freeze.** Both new statuses freeze the estimate like Superseded, and an Approved request is
       never revised. The Quotes overview reads Approved as accepted and Not Approved as rejected.
+    - **Billing.** Create > Schedule of Values is refused on a Not Approved estimate, since there is
+      nothing to bill. It is also refused on an Approved one: its change order reaches the project's
+      schedule through Add Approved Change Orders, so a second schedule would bill it twice
+      (`rules.schedule_refusal`, on the server and the button). An Accepted estimate still makes one.
+    - **Revisions.** A turned-down revision that was then revised opens on the newest revision, as a
+      superseded one does, and shows the Revision list. A refusal that points to a newer revision
+      names it, with a link.
+    - **Deciding twice.** Deciding locks the estimate's row first, so two tabs or two calls cannot
+      each make a change order. A request can be decided while Draft, Issued or Accepted.
     - **Why not a draft stage on the Change Order itself.** It would need revisions, which the Change
       Order refuses: amending is refused on purpose. It would also burn per-project change order
       numbers on drafts the customer never signs, and a canceled change order keeps its number.

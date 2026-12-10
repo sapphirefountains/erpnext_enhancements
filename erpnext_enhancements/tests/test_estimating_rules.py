@@ -328,6 +328,30 @@ class TestPhaseLabels(unittest.TestCase):
 		for a, b, same in self.cases["same_word"]:
 			self.assertEqual(rules.same_word(a, b), same, (a, b))
 
+	def test_matches(self):
+		for a, b, same_number, expected in self.cases["matches"]:
+			self.assertEqual(rules.labels_match(a, b, same_number), expected, (a, b, same_number))
+			self.assertEqual(rules.labels_match(b, a, same_number), expected, "a match has no direction")
+
+	def test_no_two_default_labels_match_across_numbers(self):
+		"""The PR #1595 review: 100 "Design and planning", 120 "Schematic design" and 130 "Design development"
+		scored 0.5 against each other, so 120 was offered 130's lines. A phase that keeps its default label is
+		offered its own number's lines, as before the labels counted."""
+		defaults = {n: rules.phase_label(n) for n in (100, 110, 120, 130, 140, 200, 300, 400, 500, 600, 700)}
+		self.assertEqual(defaults[120], "Schematic design")
+		for n, label in defaults.items():
+			for m, other in defaults.items():
+				if n != m:
+					self.assertFalse(rules.labels_match(label, other, False), (n, label, m, other))
+
+	def test_the_seeded_templates_labels_stay_apart_too(self):
+		for template in self.templates():
+			rows = [(n, label) for n, label, _scope in template["phases"]]
+			for n, label in rows:
+				for m, other in rows:
+					if n != m:
+						self.assertFalse(rules.labels_match(label, other, False), (template["template_name"], label, other))
+
 	def test_suggestions_carry_the_labels_they_were_seen_under(self):
 		template_lines = [
 			{"phase_number": 500, "phase_label": "Mechanical room", "description": "Water treatment equipment", "cost_type": "Equipment", "cost_code": "22 5219", "uom": "LS", "value_stream": "Build"},
@@ -352,6 +376,14 @@ class TestPhaseLabels(unittest.TestCase):
 		self.assertEqual(rules.catalog_phase("Mechanical", 400, phases), 500)
 		self.assertEqual(rules.catalog_phase("", 500, phases), rules.catalog_phase(rules.phase_label(500), 500, phases))
 		self.assertIsNone(rules.catalog_phase("Water wall and lighting", 600, phases), "no phase of that name")
+		design = next(t for t in self.templates() if t["template_name"] == "Design")
+		design_phases = [{"phase_number": n, "label": label} for n, label, _scope in design["phases"]]
+		self.assertEqual(rules.catalog_phase("Schematic design", 120, design_phases), 120)
+		self.assertEqual(rules.catalog_phase("Schematic design", 150, design_phases), 120, "the same name, renumbered")
+		self.assertIsNone(
+			rules.catalog_phase("Concept design", 150, design_phases),
+			"one shared word is not enough under another number: not 100, 120 or 130",
+		)
 		twins = [{"phase_number": 300, "label": "Rough-in"}, {"phase_number": 310, "label": "Rough-in"}]
 		self.assertEqual(rules.catalog_phase("Rough-in", 310, twins), 310)
 		self.assertEqual(rules.catalog_phase("Anything", 0, []), 0, "a template with no phases takes a phase-0 line")
@@ -420,9 +452,14 @@ class TestCustomLineReview(unittest.TestCase):
 
 	def test_decided_statuses_are_estimate_statuses(self):
 		field = next(f for f in doctype_json("Estimate")["fields"] if f["fieldname"] == "status")
-		options = field["options"].split("\n")
+		options = [o for o in field["options"].split("\n") if o]
 		for status in rules.DECIDED_STATUSES + ("Superseded", "Draft", "Issued"):
 			self.assertIn(status, options)
+		self.assertEqual(
+			sorted(rules.UNDECIDED_STATUSES + rules.DECIDED_STATUSES + ("Superseded",)),
+			sorted(options),
+			"every status is undecided, decided or superseded",
+		)
 		link = next(f for f in doctype_json("Estimate")["fields"] if f["fieldname"] == "change_order")
 		self.assertEqual((link["options"], link.get("read_only"), link.get("no_copy")), ("Change Order", 1, 1))
 
@@ -435,6 +472,27 @@ class TestCustomLineReview(unittest.TestCase):
 			form = fh.read()
 		listed = json.loads(re.search(r"const CO_CAUSES = (\[[^\]]*\]);", form).group(1))
 		self.assertEqual(listed, list(CAUSES))
+
+	def test_which_estimates_fill_a_schedule_of_values(self):
+		"""The PR #1595 review: a turned-down request could be billed, and an approved one billed twice."""
+		self.assertEqual(rules.schedule_refusal("Superseded"), "superseded")
+		self.assertEqual(rules.schedule_refusal("Not Approved"), "not_approved")
+		self.assertEqual(rules.schedule_refusal("Approved", "PRJ-1-CO-002"), "change_order")
+		for status in ("Draft", "Issued", "Accepted"):
+			self.assertIsNone(rules.schedule_refusal(status), status)
+			self.assertIsNone(rules.schedule_refusal(status, "PRJ-1-CO-002"), status)
+
+	def test_the_forms_buttons_twin_the_server(self):
+		"""Create > Schedule of Values and the decision buttons show for exactly what the server accepts."""
+		import re
+
+		with open(os.path.join(DOCTYPES, "estimate", "estimate.js"), encoding="utf-8") as fh:
+			form = fh.read()
+		refused = json.loads(re.search(r'const schedulable = !(\[[^\]]*\])\.includes\(frm\.doc\.status\)', form).group(1))
+		self.assertEqual(sorted(refused), ["Not Approved", "Superseded"])
+		self.assertIn('!(frm.doc.status === "Approved" && frm.doc.change_order)', form)
+		open_ = json.loads(re.search(r"const open = !!frm\.doc\.project && !frm\.is_new\(\) && (\[[^\]]*\])", form).group(1))
+		self.assertEqual(open_, list(rules.UNDECIDED_STATUSES))
 
 
 class TestScheduleOfValuesLayout(unittest.TestCase):

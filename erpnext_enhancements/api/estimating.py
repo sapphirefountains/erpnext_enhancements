@@ -110,9 +110,9 @@ def issue_quotation(estimate):
 		frappe.throw(_("This revision is superseded. Issue the quotation from the newer revision."))
 	if doc.status in DECIDED_STATUSES:
 		frappe.throw(
-			_("This change order request was already marked {0}. Start a new revision to quote it again.").format(
-				_(doc.status)
-			)
+			_(
+				"This change order request was already marked {0}. Start a new revision to quote it again."
+			).format(_(doc.status))
 		)
 	if not frappe.db.exists("Item", SCOPE_ITEM):
 		frappe.throw(
@@ -351,8 +351,13 @@ def new_revision(estimate):
 				"change order request on the project."
 			).format(escape_html(old.change_order or ""))
 		)
-	if frappe.db.exists("Estimate", {"previous_revision": old.name}):
-		frappe.throw(_("This revision already has a newer one. Open the newest revision."))
+	newer = _newer_revision(old.name)
+	if newer:
+		frappe.throw(
+			_("This revision already has a newer one, {0}. Open it to make the next revision.").format(
+				_estimate_link(newer)
+			)
+		)
 
 	new = frappe.copy_doc(old)
 	new.revision = (old.revision or 1) + 1
@@ -376,11 +381,25 @@ def new_revision(estimate):
 
 	old.flags.from_revision = True
 	if old.status == "Not Approved":
-		old.add_comment("Info", _("Revised after it was not approved: revision {0}, {1}.").format(new.revision, new.name))
+		old.add_comment(
+			"Info", _("Revised after it was not approved: revision {0}, {1}.").format(new.revision, new.name)
+		)
 	else:
 		old.db_set("status", "Superseded")
 		old.add_comment("Info", _("Superseded by revision {0}, {1}.").format(new.revision, new.name))
 	return new.name
+
+
+def _newer_revision(name):
+	"""The revision made from this one, or None. The chain never forks, so there is at most one."""
+	return frappe.db.get_value("Estimate", {"previous_revision": name}, "name")
+
+
+def _estimate_link(name):
+	"""A link to an Estimate's form, for a refusal that sends the user to it."""
+	from frappe.utils import get_link_to_form
+
+	return get_link_to_form("Estimate", name)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -466,17 +485,21 @@ def stream_setup():
 		{"limit": MAX_USED_DESCRIPTIONS},
 		as_dict=True,
 	)
-	from erpnext_enhancements.estimating.doctype.estimating_settings.estimating_settings import review_switches
-
-	review_on, _notice = review_switches()
 	return {
 		"templates": templates,
 		"suggestions": rules.line_suggestions(template_lines, used),
-		"review": {"enabled": review_on, "can_review": _can_review()},
+		"review": {"enabled": _review_on(), "can_review": _can_review()},
 	}
 
 
 # ---------------------------------------------------------------- custom-line review (2026-12-10)
+
+
+def _review_on():
+	"""Whether Estimating Settings flags custom lines for review (off unless switched on)."""
+	from erpnext_enhancements.estimating.doctype.estimating_settings import estimating_settings
+
+	return estimating_settings.review_switches()[0]
 
 
 def _can_review():
@@ -506,15 +529,23 @@ def review_custom_line(estimate, line, decision, template=None):
 		)
 	if doc.status == "Superseded":
 		frappe.throw(_("This revision is superseded. Review the line on the newest revision."))
+	if not _review_on():
+		frappe.throw(_("Custom-line review is switched off in Estimating Settings."))
 	row = next((l for l in doc.lines if l.name == line), None)
 	if row is None:
-		frappe.throw(_("That line is not on {0}. Save the estimate and try again.").format(escape_html(doc.name)))
+		frappe.throw(
+			_("That line is not on {0}. Save the estimate and try again.").format(escape_html(doc.name))
+		)
+	if (row.get("review_status") or "") != rules.REVIEW_NEEDED:
+		frappe.throw(_("Line {0} is not waiting for review.").format(row.idx))
 	from erpnext_enhancements.estimating.doctype.estimate.estimate import catalog_keys
 
 	known = catalog_keys()
 	if decision == "one_off":
 		if not rules.custom_line(row.description, known):
-			frappe.throw(_("{0} is already in a template, so it needs no review.").format(escape_html(row.description)))
+			frappe.throw(
+				_("{0} is already in a template, so it needs no review.").format(escape_html(row.description))
+			)
 		status = rules.REVIEW_ONE_OFF
 		message = _("Line {0} ({1}) approved as a one-off.").format(row.idx, escape_html(row.description))
 	elif decision == "catalog":
@@ -580,7 +611,8 @@ def decide_change_order_request(estimate, decision, how=None, cause=None, note=N
 
 	An estimate on a project is a change order request: a draft proposal, revised with New Revision (each
 	revision frozen as it was quoted) and sent as its Quotation. ``decision`` is ``approved`` or
-	``not_approved``, for the newest revision only, while it is Draft or Issued.
+	``not_approved``, for the newest revision only, while it is undecided (Draft, Issued or Accepted:
+	:data:`rules.UNDECIDED_STATUSES`).
 
 	* ``approved`` makes the final **Change Order** on the project: its price is the estimate's total, its
 	  description the estimate's phases, its cause ``cause`` (Customer Request unless given). The
@@ -604,10 +636,21 @@ def decide_change_order_request(estimate, decision, how=None, cause=None, note=N
 				"quotation."
 			)
 		)
-	if doc.status == "Superseded" or frappe.db.exists("Estimate", {"previous_revision": doc.name}):
-		frappe.throw(_("This revision has a newer one. Decide the newest revision."))
-	if doc.status in DECIDED_STATUSES:
-		frappe.throw(_("This change order request was already marked {0}.").format(_(doc.status)))
+	newer = _newer_revision(doc.name)
+	if newer:
+		frappe.throw(
+			_("This revision has a newer one, {0}. Decide the newest revision.").format(_estimate_link(newer))
+		)
+	# Two tabs or two calls can both have read the estimate undecided. The row lock makes the second wait for
+	# the first to commit, and a locking read returns the latest committed row, not this request's snapshot,
+	# so the second then sees the first's decision and stops before it makes a second change order.
+	status = frappe.db.get_value("Estimate", doc.name, "status", for_update=True) or doc.status
+	if status == "Superseded":
+		frappe.throw(_("This revision is superseded. Decide the newest revision."))
+	if status in DECIDED_STATUSES:
+		frappe.throw(_("This change order request was already marked {0}.").format(_(status)))
+	if status not in rules.UNDECIDED_STATUSES:
+		frappe.throw(_("An estimate marked {0} is not a change order request to decide.").format(_(status)))
 	note = (note or "").strip()
 	if decision == "not_approved":
 		doc.db_set("status", "Not Approved")
@@ -636,9 +679,9 @@ def decide_change_order_request(estimate, decision, how=None, cause=None, note=N
 	unpriced = _unpriced_names(lines)
 	if unpriced:
 		frappe.throw(
-			_("These lines have no cost and no sheet price, so the change order would leave them out: {0}").format(
-				unpriced
-			),
+			_(
+				"These lines have no cost and no sheet price, so the change order would leave them out: {0}"
+			).format(unpriced),
 			title=_("Lines without a price"),
 		)
 
@@ -738,8 +781,23 @@ def make_schedule_of_values(estimate, rule="phase_cost_type"):
 	doc = frappe.get_doc("Estimate", estimate)
 	doc.check_permission("read")
 	frappe.has_permission("Schedule of Values", "create", throw=True)
-	if doc.status == "Superseded":
+	why = rules.schedule_refusal(doc.status, getattr(doc, "change_order", None))
+	if why == "superseded":
 		frappe.throw(_("This revision is superseded. Make the schedule from the newest revision."))
+	if why == "not_approved":
+		frappe.throw(
+			_(
+				"This change order request was not approved, so there is nothing to bill. If the customer wants "
+				"a revised proposal, make a new revision."
+			)
+		)
+	if why == "change_order":
+		frappe.throw(
+			_(
+				"This estimate became Change Order {0}. Add it to the project's schedule of values with Add "
+				"Approved Change Orders, so it is billed once."
+			).format(doc.change_order)
+		)
 	project = _billed_project(doc)
 	if rule not in ("phase_cost_type", "line"):
 		rule = "phase_cost_type"

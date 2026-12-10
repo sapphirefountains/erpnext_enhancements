@@ -268,9 +268,17 @@ class Estimate(Document):
 		for line in self.lines:
 			prev = before.get(line.name) if line.name else None
 			if prev is not None:
-				was, by, on = prev.get("review_status") or "", prev.get("reviewed_by"), prev.get("reviewed_on")
+				was, by, on = (
+					prev.get("review_status") or "",
+					prev.get("reviewed_by"),
+					prev.get("reviewed_on"),
+				)
 			elif copied:
-				was, by, on = line.get("review_status") or "", line.get("reviewed_by"), line.get("reviewed_on")
+				was, by, on = (
+					line.get("review_status") or "",
+					line.get("reviewed_by"),
+					line.get("reviewed_on"),
+				)
 			else:
 				was, by, on = "", None, None
 			status = rules.review_status(line, prev, known, review_on, copied)

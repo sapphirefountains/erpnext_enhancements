@@ -266,7 +266,9 @@ class TestResponse(unittest.TestCase):
 				out = qm.response_for(self.ctx(Q("A2"), estimate=est))
 				self.assertEqual((out["state"], out["kind"], out["label"]), (state, "estimate", label))
 				self.assertEqual(qm.response_for(self.ctx(Q("A1"), estimate=est))["state"], "none")
-				self.assertEqual(qm.response_for(self.ctx(Q("A2", docstatus=0), estimate=est))["state"], "none")
+				self.assertEqual(
+					qm.response_for(self.ctx(Q("A2", docstatus=0), estimate=est))["state"], "none"
+				)
 
 	def test_schedule_is_inferred_not_recorded(self):
 		est = {"name": "EST-1", "status": "Issued", "quotation": "A2"}

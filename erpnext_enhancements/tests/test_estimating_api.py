@@ -322,6 +322,7 @@ def setUpModule():
 	utils.flt = lambda v, *a: float(v or 0)
 	utils.now_datetime = lambda: datetime.datetime(2026, 11, 20, 12, 0)
 	utils.getdate = lambda d: d if isinstance(d, datetime.date) else datetime.date.fromisoformat(str(d))
+	utils.get_link_to_form = lambda doctype, name, label=None: f'<a href="/desk/{doctype}/{name}">{label or name}</a>'
 	frappe.utils = utils
 
 	erpnext = types.ModuleType("erpnext")
@@ -870,10 +871,11 @@ class TestReviewCustomLine(unittest.TestCase):
 			opportunity=None,
 			phases=[Row(phase_number=500, label="Electrical and controls")],
 			lines=[
-				Row(idx=1, name="row-1", phase_number=500, description="Electrical connection", cost_type="Subcontract", cost_code="", uom="LS", amount=0),
+				Row(idx=1, name="row-1", phase_number=500, description="Electrical connection", cost_type="Subcontract", cost_code="", uom="LS", amount=0, review_status="Needs Review"),
 				Row(idx=2, name="row-2", phase_number=500, description="Fountain pumps", cost_type="Equipment", cost_code="22 5216", uom="ea", amount=10),
 			],
 		)
+		STORE["Singles"][("Estimating Settings", "custom_line_review")] = 1
 		STORE["Estimate Line"] = {"row-1": {"review_status": "Needs Review"}, "row-2": {}}
 		STORE["Estimate Template"]["Build"] = {
 			"name": "Build",
@@ -914,7 +916,8 @@ class TestReviewCustomLine(unittest.TestCase):
 
 	def test_refusals(self):
 		cases = [
-			(("row-2", "one_off"), {}, "already in a template"),
+			(("row-2", "one_off"), {}, "Line 2 is not waiting for review"),
+			(("row-2", "catalog"), {"template": "Build"}, "Line 2 is not waiting for review"),
 			(("row-9", "one_off"), {}, "not on EST-26-0020"),
 			(("row-1", "approve"), {}, "one_off or catalog"),
 			(("row-1", "catalog"), {}, "Pick the template"),
@@ -928,6 +931,16 @@ class TestReviewCustomLine(unittest.TestCase):
 			api.review_custom_line("EST-26-0020", "row-1", "catalog", template="Build")
 		self.assertIn("no phase like Water wall and lighting", str(ctx.exception))
 		self.assertEqual(STORE["Estimate Line"]["row-1"], {"review_status": "Needs Review"}, "nothing was written")
+
+	def test_nothing_is_reviewed_while_the_review_is_switched_off(self):
+		"""The review's whole path is behind the setting (the 2026-12-10 meeting: off by default)."""
+		STORE["Singles"][("Estimating Settings", "custom_line_review")] = 0
+		for decision, kw in (("one_off", {}), ("catalog", {"template": "Build"})):
+			with self.assertRaises(Thrown) as ctx:
+				api.review_custom_line("EST-26-0020", "row-1", decision, **kw)
+			self.assertIn("switched off in Estimating Settings", str(ctx.exception))
+		self.assertEqual(STORE["Estimate Line"]["row-1"], {"review_status": "Needs Review"})
+		self.assertEqual(len(STORE["Estimate Template"]["Build"]["lines"]), 1)
 
 	def test_only_a_reviewer_and_never_on_a_superseded_revision(self):
 		self.roles = ["Estimator"]
@@ -1082,11 +1095,11 @@ class TestChangeOrderRequest(unittest.TestCase):
 		refused("leave them out")
 		self.doc.lines = self.doc.lines[:-1]
 		STORE["Estimate"]["EST-26-0031"] = {"previous_revision": "EST-26-0030"}
-		refused("newer one")
+		refused('newer one, <a href="/desk/Estimate/EST-26-0031">EST-26-0031</a>')
 		del STORE["Estimate"]["EST-26-0031"]
-		self.doc.status = "Not Approved"
+		self.doc.status = STORE["Estimate"]["EST-26-0030"]["status"] = "Not Approved"
 		refused("already marked Not Approved")
-		self.doc.status = "Issued"
+		self.doc.status = STORE["Estimate"]["EST-26-0030"]["status"] = "Issued"
 		self.doc.project = None
 		refused("Only an estimate on a project")
 		self.assertEqual(STORE["Change Order"], {})
@@ -1121,12 +1134,42 @@ class TestChangeOrderRequest(unittest.TestCase):
 			self.revise()
 		self.assertIn("PRJ-1-CO-001", str(ctx.exception))
 
-	def test_a_revision_that_already_has_a_newer_one_is_refused(self):
+	def test_a_revision_that_already_has_a_newer_one_is_refused_and_named(self):
+		# The PR #1595 review: the refusal named nothing to open, so a revised Not Approved revision was a dead end.
 		self.doc.status = "Not Approved"
 		STORE["Estimate"]["EST-26-0031"] = {"previous_revision": "EST-26-0030"}
 		with self.assertRaises(Thrown) as ctx:
 			self.revise()
-		self.assertIn("already has a newer one", str(ctx.exception))
+		self.assertIn('already has a newer one, <a href="/desk/Estimate/EST-26-0031">EST-26-0031</a>', str(ctx.exception))
+
+	def test_a_decision_another_tab_committed_first_stops_the_second(self):
+		# The PR #1595 review: two tabs could each make a change order. The status is read under a row lock,
+		# so the second request sees the first one's committed decision, not the estimate it loaded.
+		reads = []
+		db = self.frappe.db
+		plain = type(db).get_value
+
+		def get_value(this, doctype, filters, fields="name", **k):
+			reads.append((doctype, fields, k.get("for_update")))
+			return plain(this, doctype, filters, fields, **k)
+
+		type(db).get_value = get_value
+		try:
+			STORE["Estimate"]["EST-26-0030"]["status"] = "Approved"  # committed by the other tab
+			with self.assertRaises(Thrown) as ctx:
+				api.decide_change_order_request("EST-26-0030", "approved", how="Signed by email")
+		finally:
+			type(db).get_value = plain
+		self.assertEqual(self.doc.status, "Issued", "this request had loaded it undecided")
+		self.assertIn("already marked Approved", str(ctx.exception))
+		self.assertIn(("Estimate", "status", True), reads)
+		self.assertEqual(STORE["Change Order"], {})
+		self.assertEqual(self.approvals, [])
+
+	def test_an_accepted_request_can_be_decided(self):
+		self.doc.status = STORE["Estimate"]["EST-26-0030"]["status"] = "Accepted"
+		out = api.decide_change_order_request("EST-26-0030", "not_approved", note="Over budget")
+		self.assertEqual(out["status"], "Not Approved")
 
 
 if __name__ == "__main__":
