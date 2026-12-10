@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.898.2] - 2026-12-10
+
+### Fixed
+
+- **A canceled contract now reads Void.** The same bug in three other doctypes is fixed too:
+  Project Scope of Work (Superseded), Budget Reallocation (Canceled) and Change Order (Canceled).
+  All four controllers set their canceled status in `on_cancel`, and none of those statuses was ever
+  stored.
+  - **Why.** Frappe 16 cancels by setting `docstatus = 2` and saving. `Document._save` runs
+    `before_cancel`, writes the row (`db_update`), and calls `on_cancel` only afterwards, from
+    `run_post_save_methods`. `validate` does not run on a cancel at all, so nothing recomputes the
+    status before the write either. Read at frappe v16.63.2, `frappe/model/document.py`.
+  - **The Version row was wrong too.** It is written after `on_cancel`, so it records a change to Void
+    that the table never got. The contract's timeline said Void while the record said Signed.
+  - **What happened on production.** On 2026-12-10 a one-year Certificate of Warranty,
+    SF-WAR-2026-0002, was canceled so it could be re-issued with an earlier date line as
+    SF-WAR-2026-0002-1. It was the first contract ever canceled there, and afterwards it still read
+    **Signed**. That status keeps the form's "Signed copy" button, which serves the frozen copy with
+    the typed signature and the old date. It is also what every status filter sees. The other three
+    doctypes have no canceled rows on production.
+  - **The fix.** Each status is now set in `before_cancel`, which runs before the write, so a plain
+    assignment is stored and the Version row matches the table. The rest of each cancel stays in
+    `on_cancel`: voiding live signing links, clearing the Project's scope pointer, and reversing a
+    budget move. Project Contract's `on_submit` had the same trap and already wrote with `db_set`
+    (#1228).
+  - **Existing rows.** The post-model-sync patch `fix_status_of_canceled_documents` sets the status
+    on `docstatus = 2` rows whose status differs. The comparison is coalesced, so a blank counts. It
+    uses `update_modified=False` because the documents were not edited. On production that is the
+    one contract. Safe to run twice.
+  - **The guard.** `tests/test_cancel_hooks_store_status.py`, a new CI step, reads every class in the
+    app that defines `on_cancel`. It fails the build if the method, or a method of the same class
+    that it calls, assigns a field. Two in-memory attributes are allowed: `flags`, and ERPNext's own
+    `ignore_linked_doctypes`, which `check_no_back_links_exist` reads after `on_cancel`. The sweep
+    flags all four controllers as they were on `main`. It also catches `self.set(...)`,
+    `self.update(...)` and `setattr(self, ...)`. The `doc_events` `on_cancel` registrations in
+    `hooks.py` (16 doctype/handler pairs) were checked by hand: none stores a field.
+
 ## [1.898.1] - 2026-12-09
 
 ### Fixed

@@ -139,7 +139,9 @@ class ChangeOrder(Document):
 	def on_submit(self):
 		self._derive()
 
-	def on_cancel(self):
+	def before_cancel(self):
+		# Here, not in on_cancel: Frappe 16 writes the row before on_cancel runs and skips
+		# validate on a cancel, so a status derived in on_cancel is never stored (v1.898.2).
 		self._derive()
 
 	# ------------------------------------------------------------------ helpers

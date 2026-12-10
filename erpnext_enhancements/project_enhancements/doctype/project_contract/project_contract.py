@@ -361,8 +361,20 @@ class ProjectContract(Document):
 			frappe.log_error(frappe.get_traceback(), "Project Contract: certificate issue comment failed")
 		return True
 
-	def on_cancel(self):
+	def before_cancel(self):
+		"""A cancelled contract is Void, set here because ``on_cancel`` is too late to store it.
+
+		Frappe 16 writes the row before it runs ``on_cancel`` (``Document._save``: ``db_update``,
+		then ``run_post_save_methods``), and ``validate`` does not run on a cancel at all. So the
+		``self.status = "Void"`` that lived in ``on_cancel`` never reached the database: the first
+		contract ever cancelled on prod, SF-WAR-2026-0002 on 2026-12-10, still read "Signed",
+		kept its "Signed copy" button, and its Version row recorded a change to Void that the
+		table never got (v1.898.2). ``before_cancel`` runs before the write, so a plain
+		assignment is stored and the Version row tells the truth.
+		"""
 		self.status = "Void"
+
+	def on_cancel(self):
 		self._void_live_signature_requests()
 
 	def before_update_after_submit(self):
