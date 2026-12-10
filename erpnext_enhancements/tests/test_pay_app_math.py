@@ -384,6 +384,16 @@ class TestProjection(unittest.TestCase):
 		)
 		self.assertEqual(check["difference"], 0.0)
 		self.assertEqual(rows[2]["source_lines"], "2,3")
+		# Each row carries the label of the phase it is grouped under: the estimate's, else the default.
+		self.assertEqual(
+			[r["phase_label"] for r in rows],
+			["Design and planning", "Design and planning", "Mechanical room", "Mechanical room", "Features and finishes"],
+		)
+
+	def test_an_unphased_row_has_no_phase_label(self):
+		lines = [{"idx": 1, "phase_number": 0, "cost_type": "Labor", "description": "Event crew", "amount": 10}]
+		rows, _check = pm.sov_rows([], lines)
+		self.assertEqual([(r["item_no"], r["phase_label"]) for r in rows], [("1", "")])
 
 	def test_one_row_per_line(self):
 		rows, _check = pm.sov_rows(PHASES, ESTIMATE_LINES, rule="line")

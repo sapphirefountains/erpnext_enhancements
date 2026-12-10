@@ -10,6 +10,10 @@ already used there (the owner's review, 2026-12-08, replacing the "tick what thi
 of concept card 10). The phases are added in the form (``editor.apply_streams``); nothing here is
 priced. The templates are seeded insert-only by ``patches/seed_estimate_templates.py`` and
 ``patches/estimate_value_streams.py``, and are edited in the Desk from then on.
+
+Each line also carries its Fountain Cost Codes activity (``activity_code``, choice C1-B of
+``docs/fountain-cost-codes.md``), which a picked suggestion copies onto the estimate line with the cost type,
+code and unit. ``patches/estimate_template_activity_codes.py`` coded the seeded lines nobody had edited.
 """
 
 import frappe
@@ -35,7 +39,11 @@ class EstimateTemplate(Document):
 		for line in self.lines:
 			line.phase_number = em.phase_number(line.phase_number)
 			line.cost_code = rules.normalize_code(line.cost_code)
-			problem = rules.code_problem(line.cost_code)
+			activity = rules.normalize_activity(line.get("activity_code"))
+			if activity != (line.get("activity_code") or ""):
+				line.activity_code = activity
+			# 970 Rework is job cost only (choice C10): a template must not suggest it onto an estimate.
+			problem = rules.code_problem(line.cost_code) or rules.activity_problem(activity)
 			if problem:
 				frappe.throw(
 					_("Line {0} ({1}): {2}").format(line.idx, escape_html(line.description), problem)

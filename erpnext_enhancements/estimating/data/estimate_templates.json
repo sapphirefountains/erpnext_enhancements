@@ -1,5 +1,5 @@
 {
- "_comment": "Seeded insert-only by patches/seed_estimate_templates.py (Design and Rental by patches/estimate_value_streams.py) and edited in the Desk afterwards. No prices: this repository is public and the numbers are Sapphire's to type. Quantities are placeholders the estimator sets. Each template with a value_stream is what ticking that stream on an estimate adds: its phases, and its lines as suggestions (the owner's review, 2026-12-08). Design-Build has none: ticking Design and Build gives its phases. tests/test_estimating_rules.py checks every cost code against the catalog.",
+ "_comment": "Seeded insert-only by patches/seed_estimate_templates.py (Design and Rental by patches/estimate_value_streams.py) and edited in the Desk afterwards. No prices: this repository is public and the numbers are Sapphire's to type. Quantities are placeholders the estimator sets. Each template with a value_stream is what ticking that stream on an estimate adds: its phases, and its lines as suggestions (the owner's review, 2026-12-08). Design-Build has none: ticking Design and Build gives its phases. tests/test_estimating_rules.py checks every cost code against the catalog. Each line's seventh value is its Fountain Cost Codes activity code (choice C1-B of docs/fountain-cost-codes.md): three-digit text, separate from the phase, blank where the list has no activity for it (an event's rental, attendant, water and power). patches/estimate_template_activity_codes.py copies it onto a site's seeded lines that still match this file.",
  "templates": [
   {
    "template_name": "Design-Build",
@@ -19,44 +19,44 @@
     [700, "Features and finishes", "Nozzles, finishes, start-up, commissioning and owner training."]
    ],
    "lines": [
-    [100, 1, "Project management", "Labor", "LAB-PM", "h"],
-    [110, 1, "Site visit, program and budget", "Labor", "LAB-DESIGN", "h"],
-    [120, 1, "Schematic design", "Labor", "LAB-DESIGN", "h"],
-    [120, 0, "Renderings", "Labor", "LAB-DESIGN-ASSIST", "h"],
-    [130, 1, "Design development", "Labor", "LAB-DESIGN", "h"],
-    [130, 1, "Hydraulic and equipment sizing", "Labor", "LAB-DESIGN-ASSIST", "h"],
-    [140, 1, "Construction documents", "Labor", "LAB-DESIGN", "h"],
-    [140, 0, "Engineering review and stamp", "Subcontract", "", "LS"],
-    [200, 1, "Excavation and fill", "Subcontract", "31 2300", "LS"],
-    [200, 0, "Core drilling", "Subcontract", "", "LS"],
-    [200, 1, "Preparation labor", "Labor", "LAB-DIRECT", "h"],
-    [200, 1, "Project management", "Labor", "LAB-PM", "h"],
-    [300, 1, "Rough fountain piping", "Material", "22 5213.13", "LS"],
-    [300, 1, "Rough-in labor", "Labor", "LAB-DIRECT", "h"],
-    [300, 1, "Project management", "Labor", "LAB-PM", "h"],
-    [400, 1, "Cast-in-place concrete", "Subcontract", "03 3000", "LS"],
-    [400, 1, "Waterproofing", "Subcontract", "07 1000", "LS"],
-    [400, 1, "Structural vessel labor", "Labor", "LAB-DIRECT", "h"],
-    [400, 1, "Project management", "Labor", "LAB-PM", "h"],
-    [500, 1, "Fountain pumps", "Equipment", "22 5216", "ea"],
-    [500, 1, "Water treatment equipment", "Equipment", "22 5219", "ea"],
-    [500, 0, "Chemical controller", "Equipment", "22 5223.13", "ea"],
-    [500, 1, "Equipment room piping", "Material", "22 5213.16", "LS"],
-    [500, 1, "Equipment room labor", "Labor", "LAB-DIRECT", "h"],
-    [500, 1, "Project management", "Labor", "LAB-PM", "h"],
-    [600, 1, "Control panel enclosure", "Equipment", "26 2716", "ea"],
-    [600, 1, "Control panel build and programming", "Labor", "26 0900.16", "h"],
-    [600, 1, "Wiring connections", "Labor", "26 0583", "h"],
-    [600, 0, "Underwater lighting", "Material", "26 5529", "ea"],
-    [600, 1, "Project management", "Labor", "LAB-PM", "h"],
-    [700, 1, "Fountain nozzles", "Material", "22 5213.29", "ea"],
-    [700, 1, "Manifold materials", "Material", "22 5213.26", "LS"],
-    [700, 0, "Tiling", "Subcontract", "09 3000", "LS"],
-    [700, 1, "Commissioning", "Labor", "13 0812", "h"],
-    [700, 1, "Owner training and hand-off", "Labor", "01 7900", "h"],
-    [700, 1, "Finishes labor", "Labor", "LAB-DIRECT", "h"],
-    [700, 1, "Project management", "Labor", "LAB-PM", "h"],
-    [700, 0, "Travel", "Expense", "OH-TRAVEL", "LS"]
+    [100, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+    [110, 1, "Site visit, program and budget", "Labor", "LAB-DESIGN", "h", "100"],
+    [120, 1, "Schematic design", "Labor", "LAB-DESIGN", "h", "100"],
+    [120, 0, "Renderings", "Labor", "LAB-DESIGN-ASSIST", "h", "100"],
+    [130, 1, "Design development", "Labor", "LAB-DESIGN", "h", "100"],
+    [130, 1, "Hydraulic and equipment sizing", "Labor", "LAB-DESIGN-ASSIST", "h", "100"],
+    [140, 1, "Construction documents", "Labor", "LAB-DESIGN", "h", "100"],
+    [140, 0, "Engineering review and stamp", "Subcontract", "", "LS", "100"],
+    [200, 1, "Excavation and fill", "Subcontract", "31 2300", "LS", "300"],
+    [200, 0, "Core drilling", "Subcontract", "", "LS", "300"],
+    [200, 1, "Preparation labor", "Labor", "LAB-DIRECT", "h", "300"],
+    [200, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+    [300, 1, "Rough fountain piping", "Material", "22 5213.13", "LS", "500"],
+    [300, 1, "Rough-in labor", "Labor", "LAB-DIRECT", "h", "500"],
+    [300, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+    [400, 1, "Cast-in-place concrete", "Subcontract", "03 3000", "LS", "400"],
+    [400, 1, "Waterproofing", "Subcontract", "07 1000", "LS", "450"],
+    [400, 1, "Structural vessel labor", "Labor", "LAB-DIRECT", "h", "400"],
+    [400, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+    [500, 1, "Fountain pumps", "Equipment", "22 5216", "ea", "600"],
+    [500, 1, "Water treatment equipment", "Equipment", "22 5219", "ea", "600"],
+    [500, 0, "Chemical controller", "Equipment", "22 5223.13", "ea", "600"],
+    [500, 1, "Equipment room piping", "Material", "22 5213.16", "LS", "600"],
+    [500, 1, "Equipment room labor", "Labor", "LAB-DIRECT", "h", "600"],
+    [500, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+    [600, 1, "Control panel enclosure", "Equipment", "26 2716", "ea", "700"],
+    [600, 1, "Control panel build and programming", "Labor", "26 0900.16", "h", "700"],
+    [600, 1, "Wiring connections", "Labor", "26 0583", "h", "700"],
+    [600, 0, "Underwater lighting", "Material", "26 5529", "ea", "650"],
+    [600, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+    [700, 1, "Fountain nozzles", "Material", "22 5213.29", "ea", "600"],
+    [700, 1, "Manifold materials", "Material", "22 5213.26", "LS", "500"],
+    [700, 0, "Tiling", "Subcontract", "09 3000", "LS", "800"],
+    [700, 1, "Commissioning", "Labor", "13 0812", "h", "900"],
+    [700, 1, "Owner training and hand-off", "Labor", "01 7900", "h", "900"],
+    [700, 1, "Finishes labor", "Labor", "LAB-DIRECT", "h", "800"],
+    [700, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+    [700, 0, "Travel", "Expense", "OH-TRAVEL", "LS", "200"]
    ]
   },
   {
@@ -74,25 +74,25 @@
     [700, "Features and finishes", "Nozzles, finishes, start-up, commissioning and owner training."]
    ],
    "lines": [
-    [100, 1, "Plan check and submittals", "Labor", "LAB-PM", "h"],
-    [100, 1, "Project management", "Labor", "LAB-PM", "h"],
-    [200, 1, "Excavation and fill", "Subcontract", "31 2300", "LS"],
-    [200, 1, "Preparation labor", "Labor", "LAB-DIRECT", "h"],
-    [300, 1, "Rough fountain piping", "Material", "22 5213.13", "LS"],
-    [300, 1, "Rough-in labor", "Labor", "LAB-DIRECT", "h"],
-    [400, 1, "Waterproofing", "Subcontract", "07 1000", "LS"],
-    [400, 1, "Structural vessel labor", "Labor", "LAB-DIRECT", "h"],
-    [500, 1, "Fountain pumps", "Equipment", "22 5216", "ea"],
-    [500, 1, "Water treatment equipment", "Equipment", "22 5219", "ea"],
-    [500, 1, "Equipment room piping", "Material", "22 5213.16", "LS"],
-    [500, 1, "Equipment room labor", "Labor", "LAB-DIRECT", "h"],
-    [600, 1, "Control panel enclosure", "Equipment", "26 2716", "ea"],
-    [600, 1, "Control panel build and programming", "Labor", "26 0900.16", "h"],
-    [600, 1, "Wiring connections", "Labor", "26 0583", "h"],
-    [700, 1, "Fountain nozzles", "Material", "22 5213.29", "ea"],
-    [700, 1, "Commissioning", "Labor", "13 0812", "h"],
-    [700, 1, "Owner training and hand-off", "Labor", "01 7900", "h"],
-    [700, 1, "Finishes labor", "Labor", "LAB-DIRECT", "h"]
+    [100, 1, "Plan check and submittals", "Labor", "LAB-PM", "h", "150"],
+    [100, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+    [200, 1, "Excavation and fill", "Subcontract", "31 2300", "LS", "300"],
+    [200, 1, "Preparation labor", "Labor", "LAB-DIRECT", "h", "300"],
+    [300, 1, "Rough fountain piping", "Material", "22 5213.13", "LS", "500"],
+    [300, 1, "Rough-in labor", "Labor", "LAB-DIRECT", "h", "500"],
+    [400, 1, "Waterproofing", "Subcontract", "07 1000", "LS", "450"],
+    [400, 1, "Structural vessel labor", "Labor", "LAB-DIRECT", "h", "400"],
+    [500, 1, "Fountain pumps", "Equipment", "22 5216", "ea", "600"],
+    [500, 1, "Water treatment equipment", "Equipment", "22 5219", "ea", "600"],
+    [500, 1, "Equipment room piping", "Material", "22 5213.16", "LS", "600"],
+    [500, 1, "Equipment room labor", "Labor", "LAB-DIRECT", "h", "600"],
+    [600, 1, "Control panel enclosure", "Equipment", "26 2716", "ea", "700"],
+    [600, 1, "Control panel build and programming", "Labor", "26 0900.16", "h", "700"],
+    [600, 1, "Wiring connections", "Labor", "26 0583", "h", "700"],
+    [700, 1, "Fountain nozzles", "Material", "22 5213.29", "ea", "600"],
+    [700, 1, "Commissioning", "Labor", "13 0812", "h", "900"],
+    [700, 1, "Owner training and hand-off", "Labor", "01 7900", "h", "900"],
+    [700, 1, "Finishes labor", "Labor", "LAB-DIRECT", "h", "800"]
    ]
   },
   {
@@ -102,13 +102,13 @@
    "description": "An event. No phases: each line is its own line on the quotation. A rental is its own value stream.",
    "phases": [],
    "lines": [
-    [0, 1, "Fountain rental", "Equipment", "", "ea"],
-    [0, 1, "Delivery and setup labor", "Labor", "LAB-DIRECT", "h"],
-    [0, 1, "Teardown and pickup labor", "Labor", "LAB-DIRECT", "h"],
-    [0, 1, "Travel", "Expense", "OH-TRAVEL", "LS"],
-    [0, 0, "Event attendant", "Labor", "LAB-DIRECT", "h"],
-    [0, 0, "Water and treatment", "Material", "", "LS"],
-    [0, 0, "Power distribution", "Equipment", "", "LS"]
+    [0, 1, "Fountain rental", "Equipment", "", "ea", ""],
+    [0, 1, "Delivery and setup labor", "Labor", "LAB-DIRECT", "h", "200"],
+    [0, 1, "Teardown and pickup labor", "Labor", "LAB-DIRECT", "h", "200"],
+    [0, 1, "Travel", "Expense", "OH-TRAVEL", "LS", "200"],
+    [0, 0, "Event attendant", "Labor", "LAB-DIRECT", "h", ""],
+    [0, 0, "Water and treatment", "Material", "", "LS", ""],
+    [0, 0, "Power distribution", "Equipment", "", "LS", ""]
    ]
   },
   {
@@ -122,16 +122,16 @@
     [700, "Delivery and start-up", "Crating, delivery, start-up and training."]
    ],
    "lines": [
-    [100, 1, "Panel design and drawings", "Labor", "LAB-DESIGN", "h"],
-    [100, 1, "Project management", "Labor", "LAB-PM", "h"],
-    [600, 1, "Electrical cabinet and enclosure", "Equipment", "26 2716", "ea"],
-    [600, 1, "Panel electrical devices", "Material", "26 0900", "ea"],
-    [600, 1, "Control panel build and programming", "Labor", "26 0900.16", "h"],
-    [600, 0, "Low-voltage conductors and cables", "Material", "26 0519", "LS"],
-    [700, 0, "Crating and shipping", "Expense", "", "LS"],
-    [700, 0, "Start-up and commissioning", "Labor", "13 0812", "h"],
-    [700, 0, "Owner training", "Labor", "01 7900", "h"],
-    [700, 0, "Travel", "Expense", "OH-TRAVEL", "LS"]
+    [100, 1, "Panel design and drawings", "Labor", "LAB-DESIGN", "h", "100"],
+    [100, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+    [600, 1, "Electrical cabinet and enclosure", "Equipment", "26 2716", "ea", "700"],
+    [600, 1, "Panel electrical devices", "Material", "26 0900", "ea", "700"],
+    [600, 1, "Control panel build and programming", "Labor", "26 0900.16", "h", "700"],
+    [600, 0, "Low-voltage conductors and cables", "Material", "26 0519", "LS", "700"],
+    [700, 0, "Crating and shipping", "Expense", "", "LS", "200"],
+    [700, 0, "Start-up and commissioning", "Labor", "13 0812", "h", "900"],
+    [700, 0, "Owner training", "Labor", "01 7900", "h", "900"],
+    [700, 0, "Travel", "Expense", "OH-TRAVEL", "LS", "200"]
    ]
   },
   {
@@ -147,14 +147,14 @@
     [140, "Construction documents", "Drawings and specifications for construction and permit."]
    ],
    "lines": [
-    [100, 1, "Project management", "Labor", "LAB-PM", "h"],
-    [110, 1, "Site visit, program and budget", "Labor", "LAB-DESIGN", "h"],
-    [120, 1, "Schematic design", "Labor", "LAB-DESIGN", "h"],
-    [120, 0, "Renderings", "Labor", "LAB-DESIGN-ASSIST", "h"],
-    [130, 1, "Design development", "Labor", "LAB-DESIGN", "h"],
-    [130, 1, "Hydraulic and equipment sizing", "Labor", "LAB-DESIGN-ASSIST", "h"],
-    [140, 1, "Construction documents", "Labor", "LAB-DESIGN", "h"],
-    [140, 0, "Engineering review and stamp", "Subcontract", "", "LS"]
+    [100, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+    [110, 1, "Site visit, program and budget", "Labor", "LAB-DESIGN", "h", "100"],
+    [120, 1, "Schematic design", "Labor", "LAB-DESIGN", "h", "100"],
+    [120, 0, "Renderings", "Labor", "LAB-DESIGN-ASSIST", "h", "100"],
+    [130, 1, "Design development", "Labor", "LAB-DESIGN", "h", "100"],
+    [130, 1, "Hydraulic and equipment sizing", "Labor", "LAB-DESIGN-ASSIST", "h", "100"],
+    [140, 1, "Construction documents", "Labor", "LAB-DESIGN", "h", "100"],
+    [140, 0, "Engineering review and stamp", "Subcontract", "", "LS", "100"]
    ]
   },
   {
@@ -164,12 +164,12 @@
    "description": "A fountain rented out. No phases: each line is its own line on the quotation.",
    "phases": [],
    "lines": [
-    [0, 1, "Fountain rental", "Equipment", "", "ea"],
-    [0, 1, "Delivery and setup labor", "Labor", "LAB-DIRECT", "h"],
-    [0, 1, "Teardown and pickup labor", "Labor", "LAB-DIRECT", "h"],
-    [0, 1, "Travel", "Expense", "OH-TRAVEL", "LS"],
-    [0, 0, "Water and treatment", "Material", "", "LS"],
-    [0, 0, "Power distribution", "Equipment", "", "LS"]
+    [0, 1, "Fountain rental", "Equipment", "", "ea", ""],
+    [0, 1, "Delivery and setup labor", "Labor", "LAB-DIRECT", "h", "200"],
+    [0, 1, "Teardown and pickup labor", "Labor", "LAB-DIRECT", "h", "200"],
+    [0, 1, "Travel", "Expense", "OH-TRAVEL", "LS", "200"],
+    [0, 0, "Water and treatment", "Material", "", "LS", ""],
+    [0, 0, "Power distribution", "Equipment", "", "LS", ""]
    ]
   }
  ]

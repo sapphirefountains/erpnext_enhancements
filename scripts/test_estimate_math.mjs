@@ -584,9 +584,9 @@ test("the rate-card handler decides by the rates, never by timing", () => {
 	assert.deepEqual(rateCalls.empty, ["copy"], "no rate typed: copies without asking");
 });
 
-test("a cost-code edit refreshes the tag line in place", () => {
+test("a cost-code or activity edit refreshes the tag line in place", () => {
 	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
-	assert.match(src, /\["cost_type", "cost_code", "basis", "description"\]\.includes\(field\)\) refreshTag\(frm, line\)/);
+	assert.match(src, /\["cost_type", "cost_code", "activity_code", "basis", "description"\]\.includes\(field\)\) refreshTag\(frm, line\)/);
 	assert.match(src, /\.more \[data-field\]:not\(\[disabled\]\)"\)\) \|\| row\.querySelector\("\.tagline"\)/);
 	assert.match(src, /el\.innerHTML = fresh\.firstElementChild\.innerHTML;/, "refreshTag keeps the node");
 });
@@ -599,6 +599,61 @@ test("nothing typed reaches the page unescaped", () => {
 	}
 });
 
+// The Fountain Cost Codes activity code (choice C1-B of docs/fountain-cost-codes.md): the editor's twins against
+// quality/cost_codes.py and the cases rules.py answers in tests/test_estimating_rules.py.
+const COST_CODES_PY = fs.readFileSync(path.join(APP, "quality/cost_codes.py"), "utf8");
+const ACTIVITY_CASES = JSON.parse(fs.readFileSync(path.join(APP, "tests/data/activity_code_cases.json"), "utf8"));
+
+test("the editor's activity list is cost_codes.ACTIVITY_CODES, and only 970 is refused", () => {
+	const block = COST_CODES_PY.split("ACTIVITY_CODES = (")[1].split("\n)\n")[0];
+	const py = [...block.matchAll(/"code": "(\d{3})",\s*"title": "([^"]*)"/g)].map((m) => [m[1], m[2]]);
+	assert.equal(py.length, 18);
+	assert.deepEqual(ed.ACTIVITY_CODES, py);
+	const refused = [...block.matchAll(/"code": "(\d{3})",[\s\S]*?"on_estimate": (\d)/g)].filter((m) => m[2] === "0").map((m) => m[1]);
+	assert.deepEqual(ed.REFUSED_ACTIVITIES, refused);
+	assert.deepEqual(refused, ["970"]);
+});
+
+test("the activity twins answer the shared cases word for word with rules.py", () => {
+	for (const [raw, want] of ACTIVITY_CASES.normalize) assert.equal(ed.normalize_activity(raw), want, String(raw));
+	for (const [code, want] of ACTIVITY_CASES.problem) assert.equal(ed.activity_problem(code), want, code);
+	for (const [code, want] of ACTIVITY_CASES.title) assert.equal(ed.activity_title(code), want, code);
+	for (const [activity, type, want] of ACTIVITY_CASES.combined) {
+		assert.equal(ed.activity_cost_code(activity, type), want, `${activity} ${type}`);
+	}
+	// The note reads the cost_codes endpoint's rows; build them from the catalog the way rules.code_options does.
+	const titles = {};
+	for (const m of COST_CODES_PY.matchAll(/"cost_code": "([^"]+)",\s*"code_title": "([^"]*)"/g)) titles[m[1]] = m[2];
+	for (const m of COST_CODES_PY.matchAll(/"resource_code": "([^"]+)",\s*"title": "([^"]*)"/g)) titles[m[1]] = m[2];
+	const homes = COST_CODES_PY.split("HOME_ACTIVITY = {")[1].split("\n}")[0];
+	const codes = [...homes.matchAll(/"([^"]+)": (?:"(\d{3})"|None)/g)].map((m) => ({ code: m[1], title: titles[m[1]], activity: m[2] || null }));
+	assert.ok(codes.length > 80 && codes.every((c) => c.title), "every home has a catalog title");
+	for (const [code, activity, want] of ACTIVITY_CASES.note) {
+		assert.equal(ed.code_activity_note(code, activity, codes), want, `${code} in ${activity}`);
+	}
+});
+
+test("a line's cost type reads Labor (L), Expense reads Other (O); blank activities are counted, never required", () => {
+	assert.equal(ed.cost_type_text("Labor"), "Labor (L)");
+	assert.equal(ed.cost_type_text("Expense"), "Other (O)");
+	assert.equal(ed.cost_type_text(""), "");
+	assert.equal(ed.cost_type_text("Odd"), "Odd");
+	const lines = [
+		{ activity_code: "600" },
+		{ activity_code: "" },
+		{ activity_code: null },
+		{ activity_code: "50" },
+		{ activity_code: "", by_others: 1 },
+	];
+	assert.equal(ed.missing_activity(lines), 2);
+	assert.equal(ed.missing_activity([]), 0);
+	assert.equal(ed.missing_activity(undefined), 0);
+	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
+	assert.match(src, /data-field="activity_code"/, "the line row has an activity picker");
+	assert.match(src, /missing_activity\(frm\.doc\.lines\)/, "the readiness card counts the gaps");
+	assert.ok(!/activity_code[^\n]*reqd/.test(src), "never required");
+});
+
 // The pay application's G703/G702 twin against the cases the Python engine wrote
 // (tests/data/pay_app_math_cases.json): a total the editor shows must be the one the server stores.
 const pm = await import(pathToFileURL(path.join(APP, "public/js/estimating/pay_app_math.js")).href);
@@ -608,6 +663,31 @@ test("the pay application twin matches every shared case", () => {
 	for (const c of PAY_CASES) {
 		const got = pm.price_application(c.schedule, c.application, c.lines, c.previous);
 		assert.deepEqual(got, c.expected, c.name);
+	}
+});
+
+test("a billing group keeps the schedule's own phase label, never the default one", () => {
+	const lines = [
+		{ phase_number: 210, phase_label: "Site preparation" },
+		{ phase_number: 300, phase_label: "" },
+		{ phase_number: 100, phase_label: "Design" },
+		{ phase_number: 0, phase_label: "Unphased" },
+		{ is_change_order: 1, phase_number: 500, phase_label: "Not a group label" },
+	];
+	const fallback = { 300: "Wet rough-in", 800: "Maintenance" };
+	const labels = pe.group_labels(lines, fallback);
+	const saved = globalThis.__;
+	globalThis.__ = (s, a) => s.replace("{0}", (a || [])[0]);
+	try {
+		assert.equal(pe.group_title(200, labels), "200 Site preparation");
+		assert.equal(pe.group_title(300, labels), "300 Wet rough-in", "a blank stored label falls back to the schedule's");
+		assert.equal(pe.group_title(100, labels), "100 Design");
+		assert.equal(pe.group_title(800, labels), "800 Maintenance");
+		assert.equal(pe.group_title(500, labels), `500 ${ed.DEFAULT_PHASE_LABELS[500]}`, "a change order's label never names a group");
+		assert.equal(pe.group_title(400, {}), `400 ${ed.DEFAULT_PHASE_LABELS[400]}`);
+		assert.equal(pe.group_title("co", labels), "Change orders");
+	} finally {
+		globalThis.__ = saved;
 	}
 });
 

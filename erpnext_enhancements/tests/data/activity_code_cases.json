@@ -1,0 +1,51 @@
+{
+ "_comment": "Shared cases for the activity code twins: rules.py (tests/test_estimating_rules.py) and public/js/estimating/editor.js (scripts/test_estimate_math.mjs) must both give these answers. Choice C1-B of docs/fountain-cost-codes.md: the activity is its own three-digit text field beside the phase.",
+ "normalize": [
+  ["50", "050"],
+  [0, "000"],
+  ["0", "000"],
+  [600, "600"],
+  [" 600 ", "600"],
+  ["000", "000"],
+  ["", ""],
+  [null, ""],
+  ["6000", "6000"],
+  ["60a", "60a"],
+  ["CO-001", "CO-001"]
+ ],
+ "problem": [
+  ["", null],
+  ["000", null],
+  ["600", null],
+  ["960", null],
+  ["990", null],
+  ["970", "970 Rework is job cost only and never goes on an estimate."],
+  ["050", "050 is not an activity code on the Fountain Cost Codes list (000 to 990)."],
+  ["6000", "6000 is not an activity code on the Fountain Cost Codes list (000 to 990)."],
+  ["CO-001", "CO-001 is not an activity code on the Fountain Cost Codes list (000 to 990)."]
+ ],
+ "title": [
+  ["000", "000 General Conditions / Project Management"],
+  ["600", "600 Equipment Set"],
+  ["123", "123"],
+  ["", ""]
+ ],
+ "combined": [
+  ["600", "Equipment", "600-E"],
+  ["000", "Expense", "000-O"],
+  ["500", "Labor", "500-L"],
+  ["400", "Subcontract", "400-S"],
+  ["500", "Material", "500-M"],
+  ["500", "", "500"],
+  ["", "Labor", ""],
+  ["", "", ""]
+ ],
+ "note": [
+  ["22 5216", "500", "22 5216 Fountain Pumps usually goes in 600 Equipment Set."],
+  ["22 5216", "600", null],
+  ["LAB-DIRECT", "500", null],
+  ["22 5216", "", null],
+  ["LAB-PM", "150", "LAB-PM Project Management usually goes in 000 General Conditions / Project Management."],
+  ["01 7400", "950", "01 7400 Cleaning and Waste Management usually goes in 000 General Conditions / Project Management."]
+ ]
+}

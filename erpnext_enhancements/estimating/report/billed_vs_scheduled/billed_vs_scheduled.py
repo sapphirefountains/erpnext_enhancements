@@ -15,6 +15,9 @@ from frappe import _
 from frappe.utils import cint
 
 from erpnext_enhancements.estimating import billing_reports as br
+from erpnext_enhancements.estimating.doctype.schedule_of_values.schedule_of_values import (
+	estimate_phase_labels,
+)
 
 SOV_FIELDS = ["name", "title", "project", "status", "contract_sum_to_date", "billed_to_date"]
 LINE_FIELDS = (
@@ -22,6 +25,7 @@ LINE_FIELDS = (
 	"item_no",
 	"description",
 	"phase_number",
+	"phase_label",
 	"scheduled_value",
 	"billed_to_date",
 	"by_others",
@@ -35,7 +39,8 @@ def execute(filters=None):
 		sov = frappe.get_doc("Schedule of Values", filters.get("schedule_of_values"))
 		sov.check_permission("read")
 		lines = [{f: row.get(f) for f in LINE_FIELDS} for row in sov.lines]
-		rows = br.billed_rows(lines, filters.get("group_by") or "Phase")
+		labels = estimate_phase_labels(sov.name)  # for lines made before phase_label existed
+		rows = br.billed_rows(lines, filters.get("group_by") or "Phase", labels)
 		# Our own total row: frappe's would average the percent column (billing_reports docstring).
 		return line_columns(), [*rows, br.billed_total(rows)] if rows else rows
 	# A draft schedule is not a contract yet; it shows only when asked (an unticked box is never sent).

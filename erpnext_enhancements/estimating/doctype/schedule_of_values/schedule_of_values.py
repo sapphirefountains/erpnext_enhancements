@@ -64,6 +64,25 @@ def billed_keys(schedule):
 	return {r[0] for r in rows}
 
 
+def estimate_phase_labels(schedule):
+	"""The phase labels of the estimate a schedule was made from, ``{phase_number: label}``, or ``{}``.
+
+	The fallback title for a schedule or pay application line with no ``phase_label`` of its own, which is
+	every line made before v1.901.0: without it an older schedule's groups would take the default labels
+	instead of its estimate's (TEST's SOV-26-0001 group 200, "Site preparation" on its estimate, would read
+	"200 Groundwork and prep"). Read, never written back, so a certified application is never touched. The labels are what the quotation already showed the
+	customer, so no permission is asked beyond the schedule's own."""
+	estimate = frappe.db.get_value("Schedule of Values", schedule, "estimate") if schedule else None
+	if not estimate:
+		return {}
+	rows = frappe.get_all(
+		"Estimate Phase",
+		filters={"parent": estimate, "parenttype": "Estimate", "parentfield": "phases"},
+		fields=["phase_number", "label"],
+	)
+	return {int(r.phase_number or 0): (r.label or "").strip() for r in rows if r.phase_number and r.label}
+
+
 def has_certified(schedule):
 	return bool(frappe.db.exists("Pay Application", {"schedule_of_values": schedule, "docstatus": 1}))
 

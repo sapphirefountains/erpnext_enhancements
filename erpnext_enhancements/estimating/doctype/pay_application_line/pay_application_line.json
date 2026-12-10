@@ -31,6 +31,7 @@
   "retainage_released_previous",
   "retainage_released_to_date",
   "phase_number",
+  "phase_label",
   "is_change_order",
   "by_others",
   "line_key"
@@ -211,6 +212,13 @@
    "read_only": 1
   },
   {
+   "description": "The phase label of the schedule line, for the group headings.",
+   "fieldname": "phase_label",
+   "fieldtype": "Data",
+   "label": "Phase Label",
+   "read_only": 1
+  },
+  {
    "fieldname": "is_change_order",
    "fieldtype": "Check",
    "label": "Change Order",
@@ -234,7 +242,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-04 12:00:00.000000",
+ "modified": "2026-12-10 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Pay Application Line",

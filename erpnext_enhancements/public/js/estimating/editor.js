@@ -40,6 +40,91 @@ export const DEFAULT_PHASE_LABELS = {
 	800: "Maintenance",
 };
 
+/**
+ * The Fountain Cost Codes activities a line may carry, in work order: the twin of cost_codes.ACTIVITY_CODES
+ * (code and title; the node suite holds them equal). The activity is its own field beside the phase, never the
+ * phase (choice C1-B of docs/fountain-cost-codes.md), and text, so 000 keeps its zeros.
+ */
+export const ACTIVITY_CODES = [
+	["000", "General Conditions / Project Management"],
+	["100", "Design & Engineering"],
+	["150", "Submittals & Permits"],
+	["200", "Mobilization & Travel"],
+	["300", "Site Prep, Layout & Excavation"],
+	["400", "Basin / Shell Construction"],
+	["450", "Waterproofing"],
+	["500", "Plumbing Rough-in"],
+	["600", "Equipment Set"],
+	["650", "Lighting"],
+	["700", "Electrical & Controls"],
+	["800", "Finishes, Tile & Stone"],
+	["850", "Fire Features"],
+	["900", "Startup, Testing & Commissioning"],
+	["950", "Punch List & Closeout"],
+	["960", "Warranty & Callbacks"],
+	["970", "Rework"],
+	["990", "Service & Maintenance"],
+];
+
+/** Activities an estimate may not carry: 970 Rework is job cost only (choice C10). The twin of on_estimate 0. */
+export const REFUSED_ACTIVITIES = ["970"];
+
+/** The activity list's cost-type suffixes; Expense is the sheet's "Other" (choice C8). Stored values stay. */
+export const COST_TYPE_LETTERS = { Labor: "L", Material: "M", Equipment: "E", Subcontract: "S", Expense: "O" };
+const COST_TYPE_WORDS = { Expense: "Other" };
+
+/** A cost type as the picker shows it: "Labor (L)", and Expense as "Other (O)". Pure. */
+export function cost_type_text(type) {
+	const letter = COST_TYPE_LETTERS[type];
+	return letter ? `${COST_TYPE_WORDS[type] || type} (${letter})` : String(type || "");
+}
+
+/** An activity code as stored: "50" -> "050", 0 -> "000", blank -> "". The twin of rules.normalize_activity. Pure. */
+export function normalize_activity(raw) {
+	if (raw === null || raw === undefined) return "";
+	const text = String(raw).replace(/\s+/g, " ").trim();
+	return /^[0-9]{1,3}$/.test(text) ? text.padStart(3, "0") : text;
+}
+
+/** "600 Equipment Set"; the code alone when it is not on the list. The twin of rules.activity_title. Pure. */
+export function activity_title(code) {
+	const hit = ACTIVITY_CODES.find(([c]) => c === code);
+	return hit ? `${hit[0]} ${hit[1]}` : String(code || "");
+}
+
+/** Why a line may not carry an activity code, or null; blank is allowed. The twin of rules.activity_problem. Pure. */
+export function activity_problem(code) {
+	if (!code) return null;
+	if (!ACTIVITY_CODES.some(([c]) => c === code)) {
+		return `${code} is not an activity code on the Fountain Cost Codes list (000 to 990).`;
+	}
+	return REFUSED_ACTIVITIES.includes(code) ? `${activity_title(code)} is job cost only and never goes on an estimate.` : null;
+}
+
+/** A line's combined code, "600-E": computed, never stored. The twin of rules.activity_cost_code. Pure. */
+export function activity_cost_code(activity, type) {
+	const code = activity || "";
+	const letter = COST_TYPE_LETTERS[type] || "";
+	return code && letter ? `${code}-${letter}` : code;
+}
+
+/**
+ * A soft note when a line's code usually goes in another activity, or null (choice C5): never a refusal.
+ * `codes` are the cost_codes endpoint's rows, each with its home `activity` (null: any). A line with no activity,
+ * and LAB-DIRECT, get none. The twin of rules.code_activity_note. Pure.
+ */
+export function code_activity_note(code, activity, codes) {
+	const hit = (codes || []).find((c) => c.code === code);
+	const home = hit && hit.activity;
+	if (!home || !activity || activity === home) return null;
+	return `${code} ${hit.title || ""} usually goes in ${activity_title(home)}.`;
+}
+
+/** How many lines have no activity code, counted like a missing cost code (by-others lines aside; D4). Pure. */
+export function missing_activity(lines) {
+	return (lines || []).filter((l) => !l.by_others && !normalize_activity(l.activity_code)).length;
+}
+
 const BASIS = ["", "Lump sum", "Catalog", "Quote", "Historical", "Allowance", "Parametric", "Design"];
 const OVERRIDES = [
 	["markup_override", "Markup %"],
@@ -377,9 +462,13 @@ function revisionPicker(frm) {
 // The row's classification as one tap target (the v2 mockup's single tag line, the operations manager 2026-11-06): the cost
 // type badge, the cost code ("no cost code" when blank) and the basis flags. Its editors are in MORE,
 // which a new line opens on its own. Redrawn in place on a type, code or basis edit (refreshTag).
-function tagLineHtml(line, more) {
+function tagLineHtml(line, more, codes) {
 	const byOthers = !!line.by_others;
-	const tag = byOthers ? "BY OTHERS" : String(line.cost_type || "").toUpperCase();
+	// The combined code first when the line has an activity: "600-E EQUIPMENT", Expense as OTHER (C8).
+	const word = (COST_TYPE_WORDS[line.cost_type] || String(line.cost_type || "")).toUpperCase();
+	const field = activity_cost_code(normalize_activity(line.activity_code), line.cost_type);
+	const tag = byOthers ? "BY OTHERS" : field ? `${field} ${word}` : word;
+	const note = line.cost_code ? code_activity_note(line.cost_code, normalize_activity(line.activity_code), codes) : null;
 	const flags = [
 		line.basis === "Allowance" ? "allowance" : "",
 		line.basis && line.basis !== "Allowance" ? String(line.basis).toLowerCase() : "",
@@ -388,11 +477,11 @@ function tagLineHtml(line, more) {
 		.join(" · ");
 	const codeText = line.cost_code ? esc(line.cost_code) : chip("no cost code", "warn");
 	return `<button type="button" class="tagline" data-act="more" data-row="${esc(line.name)}" aria-expanded="${!!more}"
-		title="Cost type, cost code and basis"><span class="tag t-${esc(String(line.cost_type || "").toLowerCase())}${
+		title="Cost type, activity, cost code and basis"><span class="tag t-${esc(String(line.cost_type || "").toLowerCase())}${
 			byOthers ? " t-oth" : ""
-		}">${esc(tag)}</span><span class="code-ro">${codeText}</span>${flags ? `<span class="flag">${esc(flags)}</span>` : ""}${review_chip(
-			line.review_status
-		)}</button>`;
+		}">${esc(tag)}</span><span class="code-ro">${codeText}</span>${flags ? `<span class="flag">${esc(flags)}</span>` : ""}${
+			note ? `<span class="flag" title="${esc(note)}">${esc(note)}</span>` : ""
+		}${review_chip(line.review_status)}</button>`;
 }
 
 function refreshTag(frm, line) {
@@ -402,7 +491,7 @@ function refreshTag(frm, line) {
 	// The contents only, never the node: a tap on the tag line can land between the code input's change
 	// and this refresh, and replacing the focused button would drop focus to the page.
 	const fresh = document.createElement("div");
-	fresh.innerHTML = tagLineHtml(line, state(frm).more.has(line.name));
+	fresh.innerHTML = tagLineHtml(line, state(frm).more.has(line.name), state(frm).codes);
 	el.innerHTML = fresh.firstElementChild.innerHTML;
 }
 
@@ -411,8 +500,18 @@ function lineRow(frm, line, result, cost) {
 	const ro = !frm.__estimate_editable;
 	const dis = ro ? " disabled" : "";
 	const types = em.COST_TYPES.map(
-		(t) => `<option${t === line.cost_type ? " selected" : ""}>${esc(t)}</option>`
+		(t) => `<option value="${esc(t)}"${t === line.cost_type ? " selected" : ""}>${esc(cost_type_text(t))}</option>`
 	).join("");
+	const activity = normalize_activity(line.activity_code);
+	const offered = ACTIVITY_CODES.filter(([c]) => !REFUSED_ACTIVITIES.includes(c) || c === activity);
+	if (activity && !offered.some(([c]) => c === activity)) offered.push([activity, ""]); // keep an odd value visible
+	const activities = [`<option value="">No activity</option>`]
+		.concat(
+			offered.map(
+				([c]) => `<option value="${esc(c)}"${c === activity ? " selected" : ""}>${esc(activity_title(c))}</option>`
+			)
+		)
+		.join("");
 	const basis = BASIS.map(
 		(b) => `<option value="${esc(b)}"${b === (line.basis || "") ? " selected" : ""}>${esc(b || "Basis")}</option>`
 	).join("");
@@ -434,13 +533,14 @@ function lineRow(frm, line, result, cost) {
 			needs && line.sheet_price && !ro ? "" : " hidden"
 		}>FROM PRICE</button></span>`;
 	}
-	const tagLine = tagLineHtml(line, more);
+	const tagLine = tagLineHtml(line, more, state(frm).codes);
 	const moreBlock = more
 		? `<div class="more">
 			<label><span>Cost type</span><select aria-label="Cost type" data-key="${k("cost_type")}" data-field="cost_type"${dis}>${types}</select></label>
 			<label><span>Cost code</span><input type="text" class="code" list="sf-est-codes" aria-label="Cost code" data-key="${k(
 				"cost_code"
 			)}" data-field="cost_code" value="${esc(line.cost_code || "")}" placeholder="cost code"${dis}></label>
+			<label><span>Activity</span><select aria-label="Activity code" data-key="${k("activity_code")}" data-field="activity_code"${dis}>${activities}</select></label>
 			<label><span>Basis</span><select aria-label="Basis" data-key="${k("basis")}" data-field="basis"${dis}>${basis}</select></label>
 			<label><span>Phase</span><input type="number" inputmode="numeric" min="0" step="10" data-key="${k(
 				"phase_number"
@@ -795,12 +895,17 @@ function numbers(frm) {
 	const ready = root.querySelector('[data-cell="ready"]');
 	if (ready) {
 		const ok = !t.missing_cost && !t.missing_code;
+		// Counted, never required: a blank activity does not hold back a quotation or acceptance (D4).
+		const noActivity = missing_activity(frm.doc.lines);
 		ready.innerHTML = `<h2>Ready to accept?</h2>
 			<div class="chk"><i class="${t.missing_cost ? "bad" : "good"}"></i><span>Cost on every line: <b>${
 			t.missing_cost ? `${t.missing_cost} missing` : "complete"
 		}</b></span></div>
 			<div class="chk"><i class="${t.missing_code ? "warn" : "good"}"></i><span>Cost code on every line: <b>${
 			t.missing_code ? `${t.missing_code} missing` : "complete"
+		}</b></span></div>
+			<div class="chk"><i class="${noActivity ? "warn" : "good"}"></i><span>Activity code on every line: <b>${
+			noActivity ? `${noActivity} missing` : "complete"
 		}</b></span></div>
 			<div class="chk"><i class="good"></i><span>Allowances named on the quotation: <b>${t.allowance_count}</b></span></div>
 			<div class="muted">${
@@ -912,6 +1017,15 @@ async function applyChange(frm, el) {
 	if (["qty", "unit_cost", "sheet_price"].includes(field)) value = Math.max(0, Number(value) || 0);
 	if (field === "phase_number") value = em.phase_number(value);
 	if (field === "cost_code") value = String(value || "").replace(/\s+/g, " ").trim().toUpperCase();
+	if (field === "activity_code") {
+		value = normalize_activity(value);
+		const problem = activity_problem(value);
+		if (problem) {
+			frappe.show_alert({ message: frappe.utils.escape_html(problem), indicator: "orange" });
+			el.value = normalize_activity(line.activity_code);
+			return;
+		}
+	}
 	if (em.FACTOR_OVERHEADS[field.replace("_override", "")]) {
 		// A multiplier: "3%" or a 2 meaning 2% is put back with the reason, never priced as x3 or x2. 0 means none.
 		const problem = em.factor_problem(field, value);
@@ -935,6 +1049,12 @@ async function applyChange(frm, el) {
 			await frappe.model.set_value(line.doctype, line.name, "cost_type", hit.cost_type);
 			structural = true;
 		}
+		// The code's home activity (choice C5): fills a blank activity only, never the phase, and never moves
+		// an activity the estimator chose. Redrawn so the Activity picker shows it.
+		if (hit && hit.activity && !normalize_activity(line.activity_code)) {
+			await frappe.model.set_value(line.doctype, line.name, "activity_code", hit.activity);
+			structural = true;
+		}
 	}
 	if (labor_rate_fill(line, field, filled)) {
 		if (Number(frm.doc.labor_rate)) await frappe.model.set_value(line.doctype, line.name, "unit_cost", frm.doc.labor_rate);
@@ -943,7 +1063,7 @@ async function applyChange(frm, el) {
 	}
 	if (field === "phase_number" && value) state(frm).open.add(value);
 	// The tag line shows the type, code and basis: a code edit is not structural, so it would go stale.
-	if (["cost_type", "cost_code", "basis", "description"].includes(field)) refreshTag(frm, line);
+	if (["cost_type", "cost_code", "activity_code", "basis", "description"].includes(field)) refreshTag(frm, line);
 	if (structural) redrawSoon(frm);
 	else numbers(frm);
 }
@@ -1382,7 +1502,9 @@ function showSuggestions(frm, input) {
 				`<button type="button" class="sugg-i" role="option" tabindex="-1" id="${esc(`${id}-${i}`)}" data-act="sugg" data-desc="${esc(
 					sg.description
 				)}" aria-selected="false"><span>${esc(sg.description)}</span><small>${esc(
-					[sg.cost_type, sg.cost_code].filter(Boolean).join(" · ")
+					[activity_cost_code(normalize_activity(sg.activity_code), sg.cost_type) || sg.cost_type, sg.cost_code]
+						.filter(Boolean)
+						.join(" · ")
 				)}</small></button>`
 		)
 		.join("");
@@ -1421,6 +1543,13 @@ async function fillFromSuggestion(frm, line) {
 	if (!hit || String(line.cost_code || "").trim()) return false;
 	if (hit.cost_type && hit.cost_type !== line.cost_type) await frappe.model.set_value(line.doctype, line.name, "cost_type", hit.cost_type);
 	if (hit.cost_code) await frappe.model.set_value(line.doctype, line.name, "cost_code", hit.cost_code);
+	// The suggestion's activity, else its code's home activity (C5), on a line that has none yet.
+	const codes = state(frm).codes || [];
+	const home = (codes.find((c) => c.code === hit.cost_code) || {}).activity;
+	const activity = normalize_activity(hit.activity_code) || home || "";
+	if (activity && !activity_problem(activity) && !normalize_activity(line.activity_code)) {
+		await frappe.model.set_value(line.doctype, line.name, "activity_code", activity);
+	}
 	if (hit.uom && (!line.uom || line.uom === "LS")) await frappe.model.set_value(line.doctype, line.name, "uom", hit.uom);
 	return true;
 }

@@ -27,6 +27,7 @@ the rule is kept here instead and ``tests/test_billing_reports.py`` holds every 
 
 import datetime
 
+from erpnext_enhancements.estimating import estimate_math as em
 from erpnext_enhancements.estimating import pay_app_math as pm
 from erpnext_enhancements.estimating import rules
 
@@ -214,12 +215,28 @@ def group_of(line):
 	return number - number % 100 if number >= 100 else 0
 
 
-def group_label(group):
+def group_label(group, labels=None):
+	"""A group's title: ``500 Mechanical room``. ``labels`` are the schedule's own labels by number
+	(:func:`group_labels`); the default label is only the fallback for a number nobody labeled, so a
+	schedule keeps the words its estimate used (an estimate that renamed 200 "Site preparation")."""
 	if group == "co":
 		return "Change orders"
 	if not group:
 		return "Lines"
-	return f"{group} {rules.phase_label(group)}"
+	return f"{group} {rules.phase_label(group, labels)}"
+
+
+def group_labels(lines, fallback=None):
+	"""Each group's label: the ``phase_label`` its schedule lines carry (copied from the estimate when the
+	schedule was made), else ``fallback`` (the estimate's phase labels, for a schedule made before the
+	field existed), by top phase number. The twin of ``pay_app_editor.group_labels``."""
+	out = {em.phase_number(k): v for k, v in (fallback or {}).items() if v}
+	for line in lines or []:
+		label = (line.get("phase_label") or "").strip()
+		group = group_of(line)
+		if label and group and group != "co":
+			out[group] = label
+	return out
 
 
 def _billed_row(label, scheduled, billed, **extra):
@@ -234,14 +251,17 @@ def _billed_row(label, scheduled, billed, **extra):
 	return row
 
 
-def billed_rows(lines, group_by="Phase"):
+def billed_rows(lines, group_by="Phase", labels=None):
 	"""One schedule's lines, billed to date against scheduled value.
 
-	``lines`` carry ``idx``, ``item_no``, ``description``, ``phase_number``, ``scheduled_value``,
-	``billed_to_date``, ``by_others`` and ``change_order``. ``group_by`` is ``"Phase"`` (one row per top
-	phase, change orders last) or ``"Line"`` (one row per line, in schedule order). A line by others is
-	worth nothing and billed nothing: it is listed on a per-line run, never counted in a group.
+	``lines`` carry ``idx``, ``item_no``, ``description``, ``phase_number``, ``phase_label``,
+	``scheduled_value``, ``billed_to_date``, ``by_others`` and ``change_order``. ``group_by`` is
+	``"Phase"`` (one row per top phase, change orders last) or ``"Line"`` (one row per line, in schedule
+	order). ``labels`` are the estimate's phase labels, the fallback for a line with no ``phase_label``
+	(:func:`group_labels`). A line by others is worth nothing and billed nothing: it is listed on a
+	per-line run, never counted in a group.
 	"""
+	labels = group_labels(lines, labels)
 	ordered = sorted(lines or [], key=lambda l: int(l.get("idx") or 0))
 	if group_by == "Line":
 		return [
@@ -249,7 +269,7 @@ def billed_rows(lines, group_by="Phase"):
 				f"{line.get('item_no') or ''} {line.get('description') or ''}".strip(),
 				pm.cents(line.get("scheduled_value")),
 				pm.cents(line.get("billed_to_date")),
-				group=group_label(group_of(line)),
+				group=group_label(group_of(line), labels),
 				by_others=1 if line.get("by_others") else 0,
 			)
 			for line in ordered
@@ -265,7 +285,9 @@ def billed_rows(lines, group_by="Phase"):
 			billed + pm.cents(line.get("billed_to_date")),
 		)
 	keys = sorted(groups, key=lambda g: (g == "co", 0 if g == "co" else g))
-	return [_billed_row(group_label(g), *groups[g], group=group_label(g), by_others=0) for g in keys]
+	return [
+		_billed_row(group_label(g, labels), *groups[g], group=group_label(g, labels), by_others=0) for g in keys
+	]
 
 
 def schedule_summary_rows(schedules):

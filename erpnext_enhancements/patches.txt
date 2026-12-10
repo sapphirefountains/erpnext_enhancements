@@ -1810,3 +1810,10 @@ erpnext_enhancements.patches.fix_status_of_canceled_documents
 # carry when it is renamed. Writes only those two counters, and only upward; renames nothing (that waits for the
 # Projects Settings switch). Cannot raise, safe twice. See project_enhancements/job_number_rename.py.
 erpnext_enhancements.patches.move_job_rename_counters
+# v1.901.0 -- estimating, the Fountain Cost Codes list as an activity code on each line (choice C1-B; phases unchanged). Fills
+# Estimate Template Line.activity_code from estimating/data/estimate_templates.json, only on a blank line that still matches its
+# seed row (phase, description, cost type, cost code); an edited or added line stays blank and the template gets one Info comment
+# listing it. Writes only that field (db.set_value, update_modified=False); no phase, price or estimate changes. Production on
+# 2026-12-10: all six templates unedited, so 81 of the 88 seeded lines would be coded. Writes production data: OK'd by the
+# operations manager 2026-12-10 for this PR. Each template through estimating.seed.run, so it never raises; safe twice.
+erpnext_enhancements.patches.estimate_template_activity_codes

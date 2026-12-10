@@ -9,6 +9,8 @@ own CI step. What it holds:
 * a bad override names its row; ``" 5 % "`` is stored as ``"5"``; a blank stays blank (inherit);
 * a cost code outside the catalog, or a computed one (FEE), is refused; a cost type follows its code
   when the line has none;
+* a Fountain Cost Codes activity code is stored as three-digit text (0 -> "000"), a blank stays blank,
+  and 970 Rework or a code off the list is refused (choice C1-B); the code never fills the activity here;
 * every line, phase and total the server stores is the engine's number;
 * a superseded revision refuses an edit, and so does a decided change order request;
 * the custom-line review is the server's on every save, behind Estimating Settings (2026-12-10).
@@ -521,6 +523,26 @@ class TestEstimateController(unittest.TestCase):
 						"qty": 1,
 					}
 				]
+			)
+			with self.assertRaises(Thrown) as ctx:
+				doc.validate()
+			self.assertIn(words, str(ctx.exception))
+
+	def test_activity_codes_are_normalized_and_checked(self):
+		doc = new_estimate(
+			[
+				{"phase_number": 500, "description": "Pump", "cost_type": "Equipment", "cost_code": "22 5216", "activity_code": " 600 ", "qty": 1},
+				{"phase_number": 100, "description": "Coordination", "cost_type": "Labor", "cost_code": "LAB-PM", "activity_code": "0", "qty": 1},
+				{"phase_number": 100, "description": "Design", "cost_type": "Labor", "cost_code": "LAB-DESIGN", "activity_code": 100, "qty": 1},
+				{"phase_number": 500, "description": "Blank", "cost_type": "Material", "cost_code": "22 5216", "qty": 1},
+			]
+		)
+		doc.validate()
+		self.assertEqual([line.activity_code for line in doc.lines[:3]], ["600", "000", "100"])
+		self.assertFalse(doc.lines[3].activity_code, "a blank is allowed (D4), and the code never fills it on save")
+		for code, words in (("970", "970 Rework is job cost only"), ("6000", "not an activity code"), ("50", "050 is not an activity code")):
+			doc = new_estimate(
+				[{"phase_number": 500, "description": "Thing", "cost_type": "Material", "cost_code": "", "activity_code": code, "qty": 1}]
 			)
 			with self.assertRaises(Thrown) as ctx:
 				doc.validate()

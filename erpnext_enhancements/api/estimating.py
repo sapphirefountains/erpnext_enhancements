@@ -422,7 +422,8 @@ def stream_setup():
 	that stream on an estimate adds. ``suggestions``: per phase, the descriptions to offer as someone
 	types a line's description (:func:`rules.line_suggestions`), from those templates' lines and from the
 	lines of estimates already made. Descriptions only, with their cost type, code and unit: no cost, no
-	price. Needs read on Estimate and on Estimate Template, the four estimating roles. A shared
+	price. Each also carries its Fountain Cost Codes ``activity_code``, so a pick fills it with the rest.
+	Needs read on Estimate and on Estimate Template, the four estimating roles. A shared
 	Estimate does not count: at v16.61 the doctype-level check passes for anyone one Estimate is shared
 	with, and the counts below read every estimate's lines.
 
@@ -462,6 +463,7 @@ def stream_setup():
 				"description": l.description,
 				"cost_type": l.cost_type,
 				"cost_code": l.cost_code,
+				"activity_code": l.get("activity_code") or "",
 				"uom": l.uom,
 				"value_stream": tpl.value_stream,
 			}
@@ -470,7 +472,7 @@ def stream_setup():
 	used = frappe.db.sql(
 		"""
 		select line.phase_number, coalesce(ph.label, '') as phase_label, line.description, line.cost_type,
-			line.cost_code, line.uom, count(*) as n
+			line.cost_code, line.activity_code, line.uom, count(*) as n
 		from `tabEstimate Line` line
 		join `tabEstimate` est on est.name = line.parent
 		left join `tabEstimate Phase` ph
@@ -478,7 +480,8 @@ def stream_setup():
 		where line.parenttype = 'Estimate' and coalesce(line.description, '') != ''
 			and coalesce(est.status, '') != 'Superseded'
 			and not exists (select 1 from `tabEstimate` nx where nx.previous_revision = est.name)
-		group by line.phase_number, phase_label, line.description, line.cost_type, line.cost_code, line.uom
+		group by line.phase_number, phase_label, line.description, line.cost_type, line.cost_code,
+			line.activity_code, line.uom
 		order by n desc
 		limit %(limit)s
 		""",
@@ -597,6 +600,7 @@ def _add_to_template(doc, row, template, known):
 				"description": row.description,
 				"cost_type": row.cost_type,
 				"cost_code": row.cost_code,
+				"activity_code": row.get("activity_code") or "",
 				"uom": row.uom,
 			},
 		)
@@ -827,6 +831,7 @@ def make_schedule_of_values(estimate, rule="phase_cost_type"):
 				for k in (
 					"item_no",
 					"phase_number",
+					"phase_label",
 					"description",
 					"cost_type",
 					"scheduled_value",
