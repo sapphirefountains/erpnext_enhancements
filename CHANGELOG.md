@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.900.2] - 2026-12-10
+
+### Documentation
+
+- **Estimating: a design for adopting the "Fountain Cost Codes" list as the standard phases**
+  (`docs/fountain-cost-codes.md`). Docs only; no behavior changes. It waits on the operations manager's
+  choices before any code is written.
+  - **The list.** A starter list on the shared Drive: 19 activity codes in work order (000 General
+    Conditions to 990 Service & Maintenance, plus CO-### per change order), cost-type suffixes L, M, E,
+    S and O, and the rule that the estimate, Schedule of Values and job cost use the same codes.
+  - **The conflict.** The list's codes are the app's phases, not its line codes, and six of today's
+    phase numbers mean different work on it (200 is groundwork in the app, mobilization on the list).
+  - **The proposal.** The activity codes become the phases. The WI-077 MasterFormat sections stay as the
+    line codes, each with a home activity. The doc maps all 57 sections and 12 resource codes: 37 fit, 19
+    are judgment calls, and 1 is computed.
+  - **What breaks on the new numbers, whatever is chosen:**
+    - phase 0 already means "no phase", and a blank Int saves as 0, so 000 General Conditions can't be 0;
+    - `phase_chain` nests every non-hundred under its hundred, which would fold 150 into 100 and 960 into
+      900;
+    - Schedule of Values item numbers, keyed on the hundred, would collide;
+    - the pay application editor and Billed vs Scheduled title a group with today's default label, so an
+      old schedule's 200 would read "Mobilization & Travel";
+    - "Waterproofing" label-matches any phase label containing "water";
+    - the planner excludes phase 800, which becomes a build phase.
+  - **It would supersede an accepted decision.** Project task trees use `Phase 100`–`Phase 700` groups
+    with today's meanings: 58 groups on 11 prod projects.
+  - **Record counts, read-only on both sites:** prod has 1 Estimate, no Schedules of Values and no Pay
+    Applications. TEST has 3 Estimates, 1 Schedule of Values and 2 certified Pay Applications, all demo or
+    test records. The six seeded Estimate Templates are unedited on both sites.
+
 ## [1.900.1] - 2026-12-10
 
 ### Fixed

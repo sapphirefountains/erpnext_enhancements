@@ -191,6 +191,11 @@ stages are **110 Predesign, 120 Schematic design, 130 Design development, 140 Co
 documents**, nested inside **100 Design and planning**; construction is 200 to 700. A job with no
 phases (an event) leaves every line at phase 0, and each line is its own line on the quotation.
 
+**Proposed, not built:** [`docs/fountain-cost-codes.md`](../../docs/fountain-cost-codes.md) (2026-12-10)
+makes the shared "Fountain Cost Codes" list (000 General Conditions to 990 Service & Maintenance) the
+standard phases. It lists what breaks on the new numbers: phase 0, the nesting of every non-hundred,
+Schedule of Values item numbers and default-label group titles.
+
 ## Who sees what
 
 Cost, markup, margin, commission and every rate are at **permlevel 1**, readable only by
