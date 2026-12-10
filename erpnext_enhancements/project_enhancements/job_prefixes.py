@@ -8,7 +8,9 @@ Service projects make the design/build backlog look bigger than it is. The opera
 * Design, Build and every other type keep ``PRJ-#####``; product orders keep their Sales Order
   numbers (they have no Project);
 * **only new jobs.** No existing Project is ever renamed: the 35 open Service and 3 open Events
-  projects keep their PRJ numbers.
+  projects keep their PRJ numbers. (Superseded on 2026-12-10, when the operations manager asked for
+  the history to follow: ``job_number_rename.py``, v1.899.0, renames every Service and Events job
+  still on PRJ- to its type's prefix with the same number, behind a switch on Projects Settings.)
 
 How a Project gets its name
 ---------------------------
@@ -68,11 +70,12 @@ Every path that creates a Project sets it by then:
 * **AI tools** (FAC ``create_document``, Triton): the values arrive with the insert, so a
   ``project_type`` in them is read the same way.
 
-A Project whose type is set or changed **after** it was created keeps the name it was given. Nothing
-renames a Project: a rename would orphan every link that names it (Drive folder, QuickBooks job,
-visit numbers such as ``PRJ-00179-2026-V001``, people's own notes). The Projects Dashboard and the
-reports group jobs by ``project_type``, never by the prefix, so a PRJ- Service job still counts as
-Service everywhere.
+A Project whose type is set or changed **after** it was created keeps the name it was given; nothing
+here renames it. The Projects Dashboard and the reports group jobs by ``project_type``, never by the
+prefix, so a PRJ- Service job still counts as Service everywhere. The one exception is
+``job_number_rename.py`` (v1.899.0): while its switch on Projects Settings is ticked, a Service or
+Events job on PRJ- is renamed to SRV-/EVT- with the same number, and its visits, Drive folder and
+old number (``custom_former_name``, which search reads) go with it.
 """
 
 import frappe

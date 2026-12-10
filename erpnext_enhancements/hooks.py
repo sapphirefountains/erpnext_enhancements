@@ -2425,6 +2425,14 @@ scheduler_events = {
 		# reads 0 until it is ticked (the operations manager, 2026-09-27), and with nothing Pending a tick is
 		# one indexed query.
 		"*/5 * * * *": ["erpnext_enhancements.travel_management.change_alerts.send_due_change_alerts"],
+		# v1.899.0 -- give the old Service and Events jobs their SRV-/EVT- numbers (PRJ-00566 to SRV-00566),
+		# with their visits and Drive folders, up to 40 jobs a run. Off until Projects Settings'
+		# "Rename old Service and Events job numbers" is ticked; while it is off a tick is one read of that
+		# Single. The Project table is the work list, so a deploy's FLUSHDB loses nothing. Every five
+		# minutes from :03, the one offset no other key here uses ("*/5", "1-59/5", "2-59/5" and "4-59/5"
+		# are taken); a repeated key would silently replace the entry it collided with. See
+		# project_enhancements/job_number_rename.py.
+		"3-59/5 * * * *": ["erpnext_enhancements.project_enhancements.job_number_rename.run_scheduled"],
 		# ai_governance (v1.894.2): mark AI Pending Action cards past their expiry as Expired, every
 		# 15 minutes instead of hourly. Approval already refuses an expired card (gating_api's own
 		# check is the hard guarantee), so this only decides how long a dead card lingers in the
@@ -4387,7 +4395,11 @@ ignore_links_on_delete += ["Warehouse Floor Map", "Warehouse Floor Map Shape"]
 # quickbooks_online/core/matching_excel.py (`_plan_key`, `_job_key`); each key has its own TTL,
 # so nothing here lives forever. A deploy FLUSHDBs the cache, which no hook survives; the import
 # rebuilds its plan from the uploaded file for that case.
-persistent_cache_keys = ["qbo_matching_import:*", "qbo_matching_excel:*"]
+# `job_number_rename:*` (v1.899.0): the renamer's six-hour wait after a job fails, its hour-long
+# Drive pause and its day-long list of settled folders (project_enhancements/job_number_rename.py),
+# each with its own TTL too. It calls `rename_doc` itself, so without this its next successful
+# rename wiped them, and a job that always fails was retried, with a new Error Log row, on every run.
+persistent_cache_keys = ["qbo_matching_import:*", "qbo_matching_excel:*", "job_number_rename:*"]
 
 portal_menu_items = [
 	# The Training entry left in v1.429.2. Courses are taken in the Desk now, and

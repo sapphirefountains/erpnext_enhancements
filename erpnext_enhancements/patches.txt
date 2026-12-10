@@ -1805,3 +1805,8 @@ erpnext_enhancements.patches.move_claude_chat_gateway_to_test_address
 # set their canceled status in on_cancel, after Frappe had written the row, so it was never stored.
 # Sets it on docstatus 2 rows whose status differs (prod: one contract). Safe twice.
 erpnext_enhancements.patches.fix_status_of_canceled_documents
+# Old Service and Events jobs (v1.899.0): move the SRV- and EVT- naming-rule counters to the PRJ- rule's (787 on
+# prod) at deploy, so new jobs are SRV-00788 / EVT-00788 from now on and never take a number an old PRJ- job will
+# carry when it is renamed. Writes only those two counters, and only upward; renames nothing (that waits for the
+# Projects Settings switch). Cannot raise, safe twice. See project_enhancements/job_number_rename.py.
+erpnext_enhancements.patches.move_job_rename_counters

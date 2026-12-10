@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.899.0] - 2026-12-10
+## [1.900.0] - 2026-12-10
 
 ### Added
 
@@ -103,6 +103,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to off, and a never-saved Single reads them as 0, which is the shipped state.
 - The editor bundle's API level is unchanged, because `estimate.js` calls nothing new from it. The form
   band gains tones for the two new statuses.
+
+## [1.899.0] - 2026-12-10
+
+### Added
+
+- **The old Service and Events jobs can take their SRV- and EVT- numbers.** Since v1.831.0 a new
+  Service job is `SRV-#####` and a new Events job `EVT-#####`, and every older job kept `PRJ-#####`.
+  On 2026-12-10 the operations manager asked for the history to follow (`project_enhancements/job_number_rename.py`).
+  No job is renamed until somebody ticks **Rename old Service and Events job numbers**, a new
+  checkbox on Projects Settings. It is off by default.
+  - **The picks (the operations manager, 2026-12-10).**
+    - The number stays and only the letters change: `PRJ-00566` becomes `SRV-00566` or `EVT-00566`.
+    - Project Type decides, not value stream. Most Service jobs have no value stream (283 of 363 on
+      production).
+    - A job whose new name is taken keeps its number. That is `PRJ-00101` on production, because a new
+      job took `SRV-00101` on 2026-12-02.
+    - The SRV- and EVT- counters move to the PRJ- counter (787), so the next new jobs are `SRV-00788`
+      and `EVT-00788`.
+    - Visit numbers and Drive folders are renamed with their job.
+  - **This supersedes the 2026-11-19 rule** that no existing Project would ever be renamed
+    (v1.831.0). New jobs are numbered exactly as before.
+  - **Only the backlog.** A job is renamed only if it was created before its new prefix's naming
+    rule existed (2026-11-19 12:58 on production, before every one of the 428). A PRJ- job created
+    after that was not Service or Events when it was made, so its type was changed later. Renaming
+    it would make a retype permanent, perhaps a mistaken one, so it keeps PRJ-. The cutoff is read
+    from the naming rules themselves, so it needs no stored number and holds on any site.
+  - **What one rename does.** `frappe.rename_doc` rewrites every Link to the job (107 Link fields on
+    production: ledger entries, invoices, tasks and the rest) and the Dynamic Links (comments, ToDos,
+    emails, QuickBooks Sync Mappings), attachments and Versions. In the same transaction the module:
+    - stores the old number in **Previous Number** (`custom_former_name`, read-only, shown only when set);
+    - renames the job's visits (`PRJ-00179-2026-V001` to `SRV-00179-2026-V001`) and moves their Calendar
+      Sync Link rows, which keep the name in Data fields `rename_doc` does not touch;
+    - copies the job's `tabSeries` rows to the new key, so its next visit is numbered after the ones it has
+      instead of V001 again (a duplicate-name error on save);
+    - moves the Drive Link Manager's suggestions (Drive Link Candidate, 245 waiting on production),
+      which also name the job in a Data field.
+
+    A failure rolls the whole job back, including its visits. It writes one Error Log row
+    ("Job number rename", the job number only) and waits six hours before the job is tried again.
+  - **The old number still finds the job.**
+    - Global search and the Project link search: `custom_former_name` is in global search and in the
+      Project `search_fields` Property Setter.
+    - Desk search (Ctrl+K): "PRJ 566" finds SRV-00566 (`api/desk_search.py`).
+    - The QuickBooks job matcher: QuickBooks still names the job "PRJ-566 ...", so `_match_project`
+      reads the former number too. Existing QuickBooks links follow the rename, because the sync
+      mapping is a Dynamic Link.
+    - Visit links already sent with an old visit number open the visit (`visit_names.current_visit_name`).
+
+    A Desk form URL with the old number still shows "not found", as it did for visits after v1.610.0.
+    So does a customer-portal address `/maintenance-records/<old visit number>`. The portals README
+    already lists those per-record pages as unreachable, and no link to one is known.
+  - **Drive folders.** After its job, each project folder is renamed in place, so the folder id and
+    every link to it stay. Only a folder whose name starts with the old number is renamed. Outcomes
+    are logged in the Drive Sync Log under a new action, **Rename Folder**: Success, Skipped (named
+    differently, gone or trashed), or Failed (tried up to three times). When Drive cannot be reached
+    at all, folders wait an hour; the TEST site has no outbound network. The log has no index on
+    `action` (44k rows), so it is read only from this release's date, through its `creation` index,
+    and not at all once every renamed job's folder is settled.
+  - **Why a scheduled job, and what the patch does.** About 427 renames take far longer than a
+    deploy can wait, and `bench migrate` is the deploy. The deploy also flushes the job queue. So the
+    rename runs every five minutes (`3-59/5 * * * *`, the one five-minute offset no other job uses),
+    up to 40 jobs a run. A MariaDB named lock keeps two runs from overlapping. The Project table is
+    the work list: a Service or Events job still on PRJ- is still to do, and a renamed job with no
+    `Rename Folder` log row still needs its folder. A run lost to a deploy is picked up by the next
+    one. The counters, though, move at deploy, in `patches/move_job_rename_counters.py`
+    (post_model_sync). It calls the module's own `ensure_counters` over its own `candidates`, raises
+    only, renames nothing, cannot raise, and is safe twice. A prefix's counter is moved only when a
+    waiting rename's number is above it, so a new job is never given a number a renamed job will
+    carry. Until that deploy, each new Service job takes the next SRV- number (SRV-00102, ...), and
+    the old PRJ- job with that number becomes a clash and keeps PRJ-.
+  - **Only in the evening, and the cache it clears.** `rename_doc` ends with `frappe.clear_cache()`,
+    which deletes every site cache key except hooks.py's `persistent_cache_keys` (frappe v16.63.2,
+    `cache_manager.py`), about 466 times over the whole run. That drops e-sign emailed codes and
+    their send limit (`esign/email_code.py`, ten minutes), the calendar time-off lock and the
+    `dynamic_link_map::*` keys, and pages are slower until the cache refills. So the scheduler
+    renames only between 19:00 and 05:00 site time (`WINDOW`), switched on or not. `run()` by hand
+    ignores the window and the switch. Global search is rebuilt once per run, not once per job.
+    The renamer's own keys (the six-hour failure wait, the hour-long Drive pause and the settled
+    folders) are under `job_number_rename:*`, now in `persistent_cache_keys`. Without that, the next
+    successful rename wiped them, and a job that always fails was retried, with a new Error Log row,
+    on every run.
+  - **Left alone:** text that already holds the old number. That means printed and signed contracts
+    (`executed_html` is frozen), emails already sent, QuickBooks' own job names, and people's notes.
+    Calendar event titles change at their next sync.
+  - **On deploy: this writes production data.** The patch raises two Document Naming Rule counters on
+    Project: `SRV-` from 101 to 787 and `EVT-` from 1 to 787 (the figures on 2026-12-10). It writes
+    nothing else, and no job is renamed until the switch is ticked. `bench migrate` also adds three
+    Custom Fields (Previous Number on Project; a section and the switch on Projects Settings), the
+    Project `search_fields` change, and the Drive Sync Log action. `run()` and `status()` can be
+    called through `bench execute`. Tested in `tests/test_job_number_rename.py` (a new CI step; its
+    `rename_doc` stub clears the cache as Frappe does), plus new cases in the Desk search and
+    QuickBooks suites; `tests/test_quickbooks_matching_excel.py` now allows the second named prefix
+    in `persistent_cache_keys`.
 
 ## [1.898.3] - 2026-12-10
 

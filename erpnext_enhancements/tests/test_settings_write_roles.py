@@ -77,7 +77,7 @@ REVIEWED_WRITERS = {
 	# service account key, and its switch lets a verified Google Chat event sign in as the gateway
 	# account, so System Manager only, and nobody else reads it.
 	"Claude Chat Settings": {"System Manager"},
-	# v1.899.0 (estimator changes from the 2026-12-10 meeting): the custom-line review and its desk
+	# v1.900.0 (estimator changes from the 2026-12-10 meeting): the custom-line review and its desk
 	# notice, both off; turning the notice on is the operations manager's call, so System Manager only.
 	"Estimating Settings": {"System Manager"},
 }
