@@ -961,7 +961,10 @@ def test_hooks_keep_the_plan_and_the_export_job_out_of_clear_caches_reach():
 		matching_excel._job_key("noah@example.com", "0123456789abcdef"),
 	):
 		assert any(fnmatch.fnmatchcase(key, pattern + "*") for pattern in patterns), key
-	assert all(pattern.startswith("qbo_matching_") for pattern in patterns), "spare only this feature's keys"
+	# Each pattern names one feature's own keys; job_number_rename:* is the renamer's (v1.899.0).
+	assert all(pattern.startswith(("qbo_matching_", "job_number_rename:")) for pattern in patterns), (
+		"spare only named features' keys"
+	)
 
 
 def test_a_merge_that_clears_the_site_cache_mid_run_no_longer_expires_the_preview(monkeypatch):

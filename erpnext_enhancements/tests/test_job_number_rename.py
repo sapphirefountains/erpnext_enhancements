@@ -14,12 +14,19 @@ What fails expensively and quietly here, and so is pinned:
 * a Drive folder renamed when its name does **not** start with the old number, or a dead connection
   tried once per folder per run;
 * the old number **not finding** the job afterwards (Desk search and QuickBooks have their own suites;
-  the visit lookup is here).
+  the visit lookup is here);
+* the failure wait or the Drive pause **wiped by the next rename**: ``rename_doc`` ends with
+  ``frappe.clear_cache()``, which the stub here does too, sparing only hooks.py's
+  ``persistent_cache_keys``;
+* a run **in the working day** (each rename clears the whole site cache), or a job **retyped after**
+  its prefix's naming rule existed renamed for good;
+* the counters left for the first run instead of moved **at deploy** by the patch.
 
 A plain pytest module with its own ``frappe`` stub, so CI runs it in a ``python -m pytest`` step of its
 own (``python -m unittest`` cannot collect function tests).
 """
 
+import ast
 import copy
 import importlib
 import importlib.util
@@ -28,12 +35,30 @@ import re
 import sys
 import time
 import types
+from datetime import datetime
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
 
 APP = Path(__file__).resolve().parents[1]
 MODULE = "erpnext_enhancements.project_enhancements.job_number_rename"
+PATCH = "erpnext_enhancements.patches.move_job_rename_counters"
+
+#: When prod's SRV- and EVT- naming rules were made, a time before that, and a time in the window.
+RULES_CREATED = datetime(2026, 11, 19, 12, 58, 9)
+BEFORE_RULES = datetime(2026, 11, 1, 9, 0)
+EVENING = datetime(2026, 12, 10, 21, 0)
+
+
+def persistent_cache_keys():
+	"""hooks.py's ``persistent_cache_keys``: the patterns ``frappe.clear_cache()`` spares."""
+	tree = ast.parse((APP / "hooks.py").read_text(encoding="utf-8"))
+	return next(
+		ast.literal_eval(node.value)
+		for node in tree.body
+		if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == "persistent_cache_keys"
+	)
 
 
 class Doc(dict):
@@ -53,7 +78,7 @@ class HttpError(Exception):
 class Site:
 	"""The tables the module reads and writes, with commit and rollback."""
 
-	DATA = ("projects", "visits", "rules", "series", "calendar", "drive_logs")
+	DATA = ("projects", "visits", "rules", "series", "calendar", "drive_logs", "link_candidates")
 
 	def __init__(self):
 		self.projects = {}
@@ -62,6 +87,9 @@ class Site:
 		self.series = {}
 		self.calendar = []
 		self.drive_logs = []
+		self.link_candidates = []
+		self.now = EVENING
+		self.log_scans = 0
 		self.switch = 0
 		self.columns = True
 		self.lock_free = True
@@ -69,6 +97,7 @@ class Site:
 		self.calls = []
 		self.errors = []
 		self.cache = {}
+		self.ttls = {}
 		self.searched = []
 		self.for_update = []
 		self.folders = {}
@@ -90,10 +119,10 @@ class Site:
 			setattr(self, key, value)
 
 	def project(self, name, project_type, **fields):
-		self.projects[name] = {"project_type": project_type, **fields}
+		self.projects[name] = {"project_type": project_type, "creation": BEFORE_RULES, **fields}
 
-	def rule(self, prefix, counter):
-		self.rules[prefix] = {"name": "rule-" + prefix, "counter": counter}
+	def rule(self, prefix, counter, created=RULES_CREATED):
+		self.rules[prefix] = {"name": "rule-" + prefix, "counter": counter, "creation": created}
 
 	def renames(self):
 		return [(c[1], c[2], c[3]) for c in self.calls if c[0] == "rename"]
@@ -116,7 +145,7 @@ def install_frappe_stub(site):
 		if "FROM `tabProject` WHERE `name` REGEXP" in q:
 			pattern = re.compile(values["pattern"])
 			rows = [
-				Doc(name=name, project_type=p["project_type"])
+				Doc(name=name, project_type=p["project_type"], creation=p["creation"])
 				for name, p in sorted(site.projects.items())
 				if pattern.search(name) and p["project_type"] in values["types"]
 			]
@@ -124,6 +153,12 @@ def install_frappe_stub(site):
 		if q.startswith("UPDATE `tabProject` SET `custom_former_name`"):
 			old, new = values
 			site.projects[new]["custom_former_name"] = old
+			return []
+		if q.startswith("UPDATE `tabDrive Link Candidate`"):
+			new, doctype, old = values
+			for row in site.link_candidates:
+				if row["reference_doctype"] == doctype and row["reference_name"] == old:
+					row["reference_name"] = new
 			return []
 		if "FROM `tabSeries` WHERE `name` LIKE" in q:
 			start = values[0][:-1]
@@ -144,10 +179,15 @@ def install_frappe_stub(site):
 				)
 			return rows
 		if "FROM `tabDrive Sync Log`" in q:
-			action, doctype = values
+			since, action, doctype = values
+			site.log_scans += 1
 			counts = {}
 			for log in site.drive_logs:
-				if log["action"] == action and log["reference_doctype"] == doctype:
+				if (
+					log["creation"] >= since
+					and log["action"] == action
+					and log["reference_doctype"] == doctype
+				):
 					key = (log["reference_name"], log["status"])
 					counts[key] = counts.get(key, 0) + 1
 			return [(name, log_status, n) for (name, log_status), n in counts.items()]
@@ -226,7 +266,15 @@ def install_frappe_stub(site):
 			return [n for n in wanted if n in site.projects]
 		if doctype == "Document Naming Rule":
 			assert filters["document_type"] == "Project"
-			rule = site.rules.get(filters["prefix"])
+			prefix = filters["prefix"]
+			if isinstance(prefix, list):
+				assert prefix[0] == "in" and fields == ["prefix", "creation"]
+				return [
+					Doc(prefix=key, creation=rule["creation"])
+					for key, rule in sorted(site.rules.items())
+					if key in prefix[1]
+				]
+			rule = site.rules.get(prefix)
 			return [rule["name"]] if rule else []
 		if doctype == "Sapphire Maintenance Record":
 			start = filters["name"][1][:-1]
@@ -241,6 +289,7 @@ def install_frappe_stub(site):
 		raise AssertionError(f"unexpected get_all {doctype}")
 
 	frappe.get_all = get_all
+	spared = persistent_cache_keys()
 
 	# frappe.rename_doc's own signature on Frappe 16 (frappe/__init__.py): no ignore_permissions.
 	def rename_doc(
@@ -272,6 +321,11 @@ def install_frappe_stub(site):
 			for visit in site.visits.values():
 				if visit.get("project") == old:
 					visit["project"] = new
+		# And it ends with frappe.clear_cache(), which deletes every site key except those matching
+		# persistent_cache_keys (frappe/cache_manager.py at v16.63.2: redis KEYS globs).
+		for key in list(site.cache):
+			if not any(fnmatch(key, pattern) for pattern in spared):
+				del site.cache[key]
 		return new
 
 	frappe.rename_doc = rename_doc
@@ -282,6 +336,7 @@ def install_frappe_stub(site):
 
 		def set_value(self, key, value, expires_in_sec=None):
 			site.cache[key] = value
+			site.ttls[key] = expires_in_sec
 
 	frappe.cache = Cache()
 	frappe.log_error = lambda title=None, message=None, **k: site.errors.append((title, message))
@@ -295,6 +350,7 @@ def install_frappe_stub(site):
 	utils.cint = lambda value=0, *a, **k: int(float(value or 0))
 	utils.getdate = lambda value=None: value
 	utils.nowdate = lambda: "2026-12-10"
+	utils.now_datetime = lambda: site.now
 	utils.get_fullname = lambda user: user
 	frappe.utils = utils
 	frappe._ = lambda message=None, *a, **k: message
@@ -344,6 +400,7 @@ def install_drive_stubs(site):
 	def log_sync(action, status, reference_doctype=None, reference_name=None, **fields):
 		site.drive_logs.append(
 			{
+				"creation": str(site.now),
 				"action": action,
 				"status": status,
 				"reference_doctype": reference_doctype,
@@ -462,6 +519,35 @@ def test_candidates_by_type_with_the_clash_set_aside(env):
 	assert clashes == [("PRJ-00101", "SRV-00101")], "SRV-00101 was taken by a new job on 2026-12-02"
 
 
+def test_a_job_made_after_its_rule_is_not_renamed_when_retyped(env):
+	"""Made after the SRV- rule and still PRJ-, so it was not Service at insert. A retype while the
+	switch is on must not rename it for good; only the backlog is renamed."""
+	site, m = env
+	prod_like(site)
+	site.project("PRJ-00788", "Service", creation=datetime(2026, 12, 5, 10, 0))
+	site.project("PRJ-00789", "Events", creation=RULES_CREATED)
+	to_rename, clashes = m.candidates()
+	assert [old for old, _new in to_rename] == ["PRJ-00026", "PRJ-00179", "PRJ-00784", "PRJ-00786"]
+	assert clashes == [("PRJ-00101", "SRV-00101")]
+	assert m.status()["to_rename"] == 4
+
+
+def test_a_prefix_without_a_naming_rule_renames_nothing(env):
+	site, m = env
+	prod_like(site)
+	del site.rules["EVT-"]
+	to_rename, _clashes = m.candidates()
+	assert [new for _old, new in to_rename] == ["SRV-00026", "SRV-00179", "SRV-00786"]
+
+
+def test_the_prj_rule_is_not_the_cutoff(env):
+	"""The PRJ- rule (made 2025-07-16) is older than every job here; it must not be read as a cutoff."""
+	site, m = env
+	prod_like(site)
+	site.rule("PRJ-", 787, created=datetime(2025, 7, 16))
+	assert len(m.candidates()[0]) == 4
+
+
 # ---------------------------------------------------------------------- the counters
 
 
@@ -576,6 +662,33 @@ def test_a_failed_job_waits_instead_of_failing_every_five_minutes(env):
 	assert len(site.errors) == 1
 
 
+def test_the_next_rename_clears_the_cache_but_spares_the_waits(env):
+	"""rename_doc ends with frappe.clear_cache(). The failure wait and the Drive pause live under
+	persistent_cache_keys, so the jobs renamed after a failure do not wipe them."""
+	site, m = env
+	prod_like(site)
+	site.fail_rename.add(("Project", "PRJ-00179"))
+	site.cache["dynamic_link_map::Project"] = ["x"]
+	site.cache[m.DRIVE_PAUSE_KEY] = 1
+	m.rename_batch(later())
+	assert "SRV-00786" in site.projects, "renamed after the failure, so its cache clear came later"
+	assert "dynamic_link_map::Project" not in site.cache, "the stub clears the cache as Frappe does"
+	assert site.cache[m.FAILED_KEY] == ["PRJ-00179"]
+	assert site.ttls[m.FAILED_KEY] == m.RETRY_AFTER, "a spared key still expires"
+	assert site.cache[m.DRIVE_PAUSE_KEY] == 1
+
+
+def test_every_key_the_renamer_keeps_is_spared(env):
+	_site, m = env
+	patterns = persistent_cache_keys()
+	assert "job_number_rename:*" in patterns
+	source = (APP / "project_enhancements" / "job_number_rename.py").read_text(encoding="utf-8")
+	keys = re.findall(r'^[A-Z_]+_KEY = "([^"]+)"', source, re.M)
+	assert sorted(keys) == sorted([m.FAILED_KEY, m.DRIVE_PAUSE_KEY, m.FOLDERS_DONE_KEY])
+	for key in keys:
+		assert any(fnmatch(key, pattern) for pattern in patterns), key
+
+
 def test_a_visit_name_already_taken_stops_the_job_before_anything_moves(env):
 	site, m = env
 	prod_like(site)
@@ -584,6 +697,32 @@ def test_a_visit_name_already_taken_stops_the_job_before_anything_moves(env):
 	m.rename_batch(later())
 	assert "PRJ-00179" in site.projects
 	assert not any(c[0] == "rename" and c[2] == "PRJ-00179" for c in site.calls)
+
+
+def test_the_drive_link_suggestions_follow_the_job(env):
+	"""Drive Link Candidate names the record in a Data field, which rename_doc does not follow."""
+	site, m = env
+	prod_like(site)
+	site.link_candidates.extend(
+		[
+			{"reference_doctype": "Project", "reference_name": "PRJ-00179"},
+			{"reference_doctype": "Customer", "reference_name": "PRJ-00179"},
+			{"reference_doctype": "Project", "reference_name": "PRJ-00566"},
+		]
+	)
+	site.commit()
+	m.rename_batch(later())
+	assert [r["reference_name"] for r in site.link_candidates] == ["SRV-00179", "PRJ-00179", "PRJ-00566"]
+
+
+def test_a_rolled_back_job_keeps_its_suggestions(env):
+	site, m = env
+	prod_like(site)
+	site.link_candidates.append({"reference_doctype": "Project", "reference_name": "PRJ-00179"})
+	site.commit()
+	site.fail_rename.add(("Sapphire Maintenance Record", "PRJ-00179-2026-V002"))
+	m.rename_batch(later())
+	assert site.link_candidates[0]["reference_name"] == "PRJ-00179"
 
 
 def test_the_batch_cap_and_the_deadline(env):
@@ -629,6 +768,44 @@ def test_switched_on_it_renames_jobs_and_folders(env):
 	m.run_scheduled()
 	assert "SRV-00786" in site.projects
 	assert site.folders["F179"]["name"] == "SRV-00179 - Fountain Repair"
+
+
+@pytest.mark.parametrize(
+	"hour, inside",
+	[
+		(19, True),
+		(21, True),
+		(23, True),
+		(0, True),
+		(4, True),
+		(5, False),
+		(8, False),
+		(12, False),
+		(18, False),
+	],
+)
+def test_the_window_is_the_evening_and_the_night(env, hour, inside):
+	_site, m = env
+	assert m.WINDOW == (19, 5), "19:00 to 05:00, site time"
+	assert m.in_window(hour) is inside
+
+
+def test_a_window_that_does_not_wrap_midnight(env):
+	_site, m = env
+	assert [hour for hour in range(24) if m.in_window(hour, (9, 17))] == list(range(9, 17))
+
+
+def test_nothing_happens_in_the_working_day_even_switched_on(env):
+	"""Each rename clears the whole site cache: e-sign emailed codes, the time-off lock, link maps."""
+	site, m = env
+	prod_like(site)
+	site.switch = 1
+	site.now = datetime(2026, 12, 11, 14, 30)
+	m.run_scheduled()
+	assert site.calls == [] and "PRJ-00179" in site.projects
+	site.now = datetime(2026, 12, 11, 4, 59)
+	m.run_scheduled()
+	assert "SRV-00179" in site.projects
 
 
 def test_the_scheduler_never_raises(env):
@@ -721,6 +898,24 @@ def test_a_folder_marked_missing_is_left_out(env):
 	assert m.pending_folders() == []
 
 
+def test_once_every_folder_is_settled_the_log_is_not_read(env):
+	site, m = env
+	prod_like(site)
+	m.rename_batch(later())
+	assert m.rename_folders(later()) == {"renamed": 1}
+	assert m.pending_folders() == []
+	scans = site.log_scans
+	assert m.pending_folders() == [] and m.rename_folders(later()) == {}
+	assert site.log_scans == scans, "nothing left, so no scan of the Drive Sync Log"
+	assert site.ttls[m.FOLDERS_DONE_KEY] == m.FOLDERS_DONE_TTL, "a spared key still expires"
+	site.project("SRV-00790", "Service", custom_former_name="PRJ-00790", custom_drive_folder_id="F790")
+	assert m.pending_folders() == [("SRV-00790", "PRJ-00790", "F790")]
+	assert site.log_scans == scans + 1, "a newly renamed job is read for"
+	site.cache.clear()
+	m.pending_folders()
+	assert site.log_scans == scans + 2, "after a deploy flushes the cache, one scan writes it again"
+
+
 # ---------------------------------------------------------------------- the old number still finds things
 
 
@@ -745,6 +940,51 @@ def test_a_visit_opens_by_the_number_it_had_under_the_old_job_number(env):
 	assert names.current_visit_name("") is None
 	site.columns = RuntimeError("table missing")
 	assert names.current_visit_name("PRJ-00179-2026-V001") is None, "never raises"
+
+
+# ---------------------------------------------------------------------- the counters at deploy
+
+
+def _patch():
+	sys.modules.pop(PATCH, None)
+	module = importlib.import_module(PATCH)
+	module.frappe = sys.modules["frappe"]
+	return module
+
+
+def test_the_patch_moves_the_counters_and_renames_nothing(env, capsys):
+	site, m = env
+	prod_like(site)
+	patch = _patch()
+	patch.execute()
+	assert site.rules["SRV-"]["counter"] == 787 and site.rules["EVT-"]["counter"] == 787
+	assert site.rules["PRJ-"]["counter"] == 787
+	assert site.calls[-1] == ("commit",)
+	assert site.renames() == [] and "PRJ-00179" in site.projects, "renaming waits for the switch"
+	out = capsys.readouterr().out
+	assert "SRV- counter 101 -> 787" in out and "EVT- counter 1 -> 787" in out
+	site.calls.clear()
+	patch.execute()
+	assert not any(c[0] == "counter" for c in site.calls), "safe twice"
+
+
+def test_the_patch_never_raises(env):
+	"""A patch that raises aborts bench migrate, which is the deploy."""
+	site, m = env
+	prod_like(site)
+	patch = _patch()
+	m.candidates = lambda: (_ for _ in ()).throw(RuntimeError("no such column"))
+	patch.execute()
+	assert site.calls[-1] == ("rollback",)
+	assert [title for title, _message in site.errors] == ["move_job_rename_counters"]
+	assert site.rules["SRV-"]["counter"] == 101
+
+
+def test_the_patch_runs_after_model_sync():
+	entries = [line.strip() for line in (APP / "patches.txt").read_text(encoding="utf-8").splitlines()]
+	assert entries.count(PATCH) == 1
+	section = [entry for entry in entries[: entries.index(PATCH)] if entry.startswith("[")][-1]
+	assert section == "[post_model_sync]"
 
 
 # ---------------------------------------------------------------------- fixtures and wiring
@@ -791,8 +1031,6 @@ def test_the_drive_log_accepts_the_action():
 
 
 def test_it_runs_every_five_minutes_on_its_own_key():
-	import ast
-
 	source = (APP / "hooks.py").read_text(encoding="utf-8")
 	tree = ast.parse(source)
 	events = next(

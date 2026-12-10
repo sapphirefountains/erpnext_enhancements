@@ -4395,7 +4395,11 @@ ignore_links_on_delete += ["Warehouse Floor Map", "Warehouse Floor Map Shape"]
 # quickbooks_online/core/matching_excel.py (`_plan_key`, `_job_key`); each key has its own TTL,
 # so nothing here lives forever. A deploy FLUSHDBs the cache, which no hook survives; the import
 # rebuilds its plan from the uploaded file for that case.
-persistent_cache_keys = ["qbo_matching_import:*", "qbo_matching_excel:*"]
+# `job_number_rename:*` (v1.899.0): the renamer's six-hour wait after a job fails, its hour-long
+# Drive pause and its day-long list of settled folders (project_enhancements/job_number_rename.py),
+# each with its own TTL too. It calls `rename_doc` itself, so without this its next successful
+# rename wiped them, and a job that always fails was retried, with a new Error Log row, on every run.
+persistent_cache_keys = ["qbo_matching_import:*", "qbo_matching_excel:*", "job_number_rename:*"]
 
 portal_menu_items = [
 	# The Training entry left in v1.429.2. Courses are taken in the Desk now, and

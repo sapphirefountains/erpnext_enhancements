@@ -11,9 +11,15 @@ manager asked for the history to follow, and picked, the same day:
 * **A clash stays put.** ``PRJ-00101`` is a Service job, but ``SRV-00101`` was taken by a new job
   on 2026-12-02, so it keeps its PRJ number. Any job whose new name exists is left the same way and
   is listed by :func:`status`.
-* **The counters move first.** Before a job is renamed, the SRV- and EVT- rule counters go to the
-  PRJ- rule's (787 that day), so the next new job is ``SRV-00788`` and can never be handed a number
-  a renamed job holds (:func:`ensure_counters`).
+* **The counters move at deploy.** ``patches/move_job_rename_counters.py`` raises the SRV- and EVT-
+  rule counters to the PRJ- rule's (787 that day), so from the deploy on the next new job is
+  ``SRV-00788`` and can never be handed a number a renamed job holds (:func:`ensure_counters`). Every
+  run checks again before it renames anything.
+* **Only the backlog.** A job is renamed only if it was created before its new prefix's naming rule
+  existed (2026-11-19 12:58 on prod, when v1.831.0 seeded the rules; all 428 were older). A PRJ- job
+  created after that was not Service or Events when it was named, so it is a retype, and a retype
+  never renames a job: a Build job set to Service by mistake stays PRJ-, and setting it back changes
+  nothing (:func:`candidates`).
 * **Visits and Drive folders follow.** A visit's number carries its job's (``PRJ-00179-2026-V001``),
   so it is renamed with the job, and so is the job's Drive folder (``PRJ-00566 - Fountain Repair``).
 
@@ -33,12 +39,17 @@ Then, in the same transaction, this module:
   their Calendar Sync Link rows to the new name. Those rows keep the name in Data fields, which
   ``rename_doc`` does not touch. ``visit_names.current_visit_name`` still opens a visit by its old
   number, for the links already sent;
-* copies the job's ``tabSeries`` rows (the visit series ``PRJ-00179-2026-V`` and the change-order
-  series) to the new key, keeping the higher counter, so the job's next visit is numbered after the
-  ones it has instead of starting again at V001.
+* copies the job's ``tabSeries`` rows (the visit series ``PRJ-00179-2026-V``) to the new key, keeping
+  the higher counter, so the job's next visit is numbered after the ones it has instead of starting
+  again at V001. Change Orders are numbered from the table itself (``quality/change_orders.co_name``),
+  not ``tabSeries``, and no job being renamed has one;
+* points the Drive Link Manager's suggestions (``Drive Link Candidate.reference_name``, a Data field)
+  at the new name, so applying one afterwards does not fail with "no longer exists".
 
 It leaves alone the text that already holds the old number: printed and signed contracts, emails
-already sent, QuickBooks' own job names, Calendar event titles until their next sync, and notes.
+already sent, QuickBooks' own job names, Calendar event titles until their next sync, and notes. A
+customer-portal address ``/maintenance-records/<old visit number>`` does not resolve, but those
+record pages look unreachable already (``portals/README.md``: the DocType has no ``route`` field).
 
 How it runs
 -----------
@@ -54,19 +65,25 @@ table is the work list: a job still on PRJ- with a Service or Events type is sti
 renamed job with a Drive folder and no ``Rename Folder`` row in the Drive Sync Log still needs its
 folder renamed. A run lost to a deploy is picked up by the next one.
 
-Every rename clears the site's cache (``rename_doc`` calls ``frappe.clear_cache()``), so pages are
-a little slower while it runs. Switch it on in the evening.
+Every rename clears the whole site cache (``rename_doc`` ends with ``frappe.clear_cache()``): pages
+are slower, and short-lived keys go with it, among them e-sign emailed codes and their send limit
+(``esign/email_code.py``), the calendar time-off lock and the ``dynamic_link_map::*`` keys. So
+:func:`run_scheduled` works only inside :data:`WINDOW`, the evening and night in site time;
+``run()`` by hand ignores it.
 
 A job whose rename fails is rolled back whole and keeps its PRJ number. It writes one Error Log row
 (:data:`LOG_TITLE`, with the job number only) and is not tried again for :data:`RETRY_AFTER`
-seconds. Nothing here raises out of the scheduler.
+seconds. That wait, and the Drive pause, live in cache keys under ``job_number_rename:``, which
+``hooks.py`` lists in ``persistent_cache_keys`` so the next rename's cache clear spares them. A
+deploy's FLUSHDB still empties them, which costs one more try. Nothing here raises out of the
+scheduler.
 """
 
 import re
 import time
 
 import frappe
-from frappe.utils import cint
+from frappe.utils import cint, now_datetime
 
 from erpnext_enhancements.project_enhancements import job_prefixes
 
@@ -75,6 +92,7 @@ VISIT = "Sapphire Maintenance Record"
 CALENDAR_LINK = "Calendar Sync Link"
 NAMING_RULE = "Document Naming Rule"
 DRIVE_LOG = "Drive Sync Log"
+LINK_CANDIDATE = "Drive Link Candidate"
 
 #: The switch: a Check Custom Field on the Projects Settings Single, default 0.
 SETTINGS = "Projects Settings"
@@ -98,16 +116,28 @@ BATCH = 40
 DB_BUDGET = 100
 DRIVE_BUDGET = 170
 
-#: A job whose rename failed is not tried again for this long.
+#: Hours (site time) the scheduler may rename in: from 19:00 to 05:00. Every rename clears the whole
+#: site cache, so it stays out of the working day.
+WINDOW = (19, 5)
+
+#: A job whose rename failed is not tried again for this long. Keys under ``job_number_rename:`` are
+#: spared by ``frappe.clear_cache()`` (``persistent_cache_keys`` in hooks.py).
 RETRY_AFTER = 6 * 3600
-FAILED_KEY = "erpnext_enhancements:job_number_rename:failed"
+FAILED_KEY = "job_number_rename:failed"
 
 #: Drive: the Drive Sync Log action written for each folder, the failures after which a folder is no
 #: longer tried, and the pause after Drive could not be reached at all.
 DRIVE_ACTION = "Rename Folder"
 DRIVE_ATTEMPTS = 3
 DRIVE_PAUSE = 3600
-DRIVE_PAUSE_KEY = "erpnext_enhancements:job_number_rename:drive_paused"
+DRIVE_PAUSE_KEY = "job_number_rename:drive_paused"
+#: No ``Rename Folder`` row is older than this release, so the log is read from here on, through its
+#: ``creation`` index, instead of all of it every run.
+LOG_SINCE = "2026-12-10"
+#: Renamed jobs whose folder is settled (renamed, kept, or given up after the attempts), so a run with
+#: nothing left reads no log at all. When it expires, or a deploy flushes the cache, one scan writes it.
+FOLDERS_DONE_KEY = "job_number_rename:folders_done"
+FOLDERS_DONE_TTL = 24 * 3600
 
 #: A MariaDB named lock, so a ``bench execute`` run and the scheduler never rename at once.
 LOCK = "erpnext_enhancements.job_number_rename"
@@ -152,6 +182,14 @@ def prefix_of(name):
 	return name[: -job_prefixes.DIGITS]
 
 
+def in_window(hour, window=WINDOW):
+	"""True when ``hour`` (0 to 23, site time) is inside ``window`` ``(start, end)``; it may wrap midnight."""
+	start, end = window
+	if start <= end:
+		return start <= hour < end
+	return hour >= start or hour < end
+
+
 # ---------------------------------------------------------------------------- reading state
 
 
@@ -170,22 +208,46 @@ def is_enabled():
 		return False
 
 
+def _rules_created():
+	"""``{prefix: creation}`` of Project's SRV- and EVT- naming rules, the earliest for each prefix."""
+	prefixes = [prefix for prefix, _type, _start in job_prefixes.RULES]
+	created = {}
+	for row in frappe.get_all(
+		NAMING_RULE,
+		filters={"document_type": DOCTYPE, "prefix": ["in", prefixes]},
+		fields=["prefix", "creation"],
+	):
+		if row.prefix not in created or row.creation < created[row.prefix]:
+			created[row.prefix] = row.creation
+	return created
+
+
 def candidates():
 	"""``(to_rename, clashes)``, each ``[(old, new)]`` in name order.
 
-	Every job still named ``PRJ-#####`` whose type is Service or Events: ``to_rename`` for those
-	whose new name is free, ``clashes`` for those whose new name another job has.
+	The backlog: every job still named ``PRJ-#####`` whose type is Service or Events and which was
+	created before its new prefix's naming rule. ``to_rename`` for those whose new name is free,
+	``clashes`` for those whose new name another job has.
+
+	A PRJ- job created after the rule was named PRJ- because it was not Service or Events at
+	insert, so its type was changed later. Renaming it would make a mistaken retype permanent, so it
+	is left out, as is everything when a prefix has no rule (nothing numbers new jobs that way).
 	"""
 	types = tuple(rule_type for _prefix, rule_type, _start in job_prefixes.RULES)
 	rows = frappe.db.sql(
-		"""SELECT `name`, `project_type` FROM `tabProject`
+		"""SELECT `name`, `project_type`, `creation` FROM `tabProject`
 		WHERE `name` REGEXP %(pattern)s AND `project_type` IN %(types)s
 		ORDER BY `name`""",
 		{"pattern": OLD_NAME_SQL, "types": types},
 		as_dict=True,
 	)
-	pairs = [(row.name, new_name_for(row.name, row.project_type)) for row in rows]
-	pairs = [(old, new) for old, new in pairs if new]
+	created = _rules_created()
+	pairs = []
+	for row in rows:
+		new = new_name_for(row.name, row.project_type)
+		cutoff = created.get(prefix_of(new)) if new else None
+		if cutoff is not None and row.creation and row.creation < cutoff:
+			pairs.append((row.name, new))
 	if not pairs:
 		return [], []
 	taken = set(frappe.get_all(DOCTYPE, filters={"name": ["in", [new for _old, new in pairs]]}, pluck="name"))
@@ -209,11 +271,15 @@ def _rule(prefix, for_update=False):
 	return names[0], cint(counter)
 
 
-def _failed():
+def _cached_set(key):
 	try:
-		return set(frappe.cache.get_value(FAILED_KEY) or ())
+		return set(frappe.cache.get_value(key) or ())
 	except Exception:
 		return set()
+
+
+def _failed():
+	return _cached_set(FAILED_KEY)
 
 
 def _remember_failed(name):
@@ -356,6 +422,19 @@ def rename_project(old, new):
 		_move_calendar_links(VISIT, name, new_visit)
 
 	_carry_series(old, new)
+	_move_link_candidates(old, new)
+
+
+def _move_link_candidates(old, new):
+	"""The Drive Link Manager's suggestions name the record in a Data field, which ``rename_doc``
+	does not follow; applying one by the old name would fail with "no longer exists"."""
+	if not frappe.db.exists("DocType", LINK_CANDIDATE):
+		return
+	frappe.db.sql(
+		"""UPDATE `tabDrive Link Candidate` SET `reference_name` = %s
+		WHERE `reference_doctype` = %s AND `reference_name` = %s""",
+		(new, DOCTYPE, old),
+	)
 
 
 def _rebuild_search(doctypes):
@@ -415,8 +494,9 @@ def pending_folders():
 
 	A folder is done once the Drive Sync Log has a ``Rename Folder`` row for the job that is Success
 	or Skipped, and given up after :data:`DRIVE_ATTEMPTS` Failed ones. A folder the daily check has
-	marked missing is left out. The log has no index on ``action``: one scan per run (40k rows on
-	prod, December 2026).
+	marked missing is left out. The log has no index on ``action`` (44k rows on prod, December 2026),
+	so it is read only from :data:`LOG_SINCE`, through its ``creation`` index, and not at all once
+	every renamed job's folder is settled (:data:`FOLDERS_DONE_KEY`).
 	"""
 	if not (_has_column(DOCTYPE, FORMER) and _has_column(DOCTYPE, FOLDER)):
 		return []
@@ -427,23 +507,36 @@ def pending_folders():
 		ORDER BY `name`""",
 		as_dict=True,
 	)
+	settled = _cached_set(FOLDERS_DONE_KEY)
+	rows = [row for row in rows if row.name not in settled]
 	if not rows:
 		return []
 	done, failures = set(), {}
 	for name, log_status, count in frappe.db.sql(
 		"""SELECT `reference_name`, `status`, COUNT(*) FROM `tabDrive Sync Log`
-		WHERE `action` = %s AND `reference_doctype` = %s GROUP BY `reference_name`, `status`""",
-		(DRIVE_ACTION, DOCTYPE),
+		WHERE `creation` >= %s AND `action` = %s AND `reference_doctype` = %s
+		GROUP BY `reference_name`, `status`""",
+		(LOG_SINCE, DRIVE_ACTION, DOCTYPE),
 	):
 		if log_status in ("Success", "Skipped"):
 			done.add(name)
 		elif log_status == "Failed":
 			failures[name] = cint(count)
-	return [
+	pending = [
 		(row.name, row.former, row.folder_id)
 		for row in rows
 		if row.name not in done and failures.get(row.name, 0) < DRIVE_ATTEMPTS
 	]
+	waiting = {name for name, _former, _folder_id in pending}
+	newly_settled = {row.name for row in rows} - waiting
+	if newly_settled:
+		try:
+			frappe.cache.set_value(
+				FOLDERS_DONE_KEY, sorted(settled | newly_settled), expires_in_sec=FOLDERS_DONE_TTL
+			)
+		except Exception:
+			pass
+	return pending
 
 
 def _drive():
@@ -568,9 +661,10 @@ def run(limit=BATCH, db_budget=DB_BUDGET, drive_budget=DRIVE_BUDGET):
 
 
 def run_scheduled():
-	"""``scheduler_events`` ``3-59/5 * * * *``. Does nothing while the switch is off; never raises."""
+	"""``scheduler_events`` ``3-59/5 * * * *``. Does nothing outside :data:`WINDOW` or while the switch
+	is off; never raises."""
 	try:
-		if not is_enabled():
+		if not in_window(now_datetime().hour) or not is_enabled():
 			return
 		run()
 	except Exception:
