@@ -5005,7 +5005,8 @@ def _match_project(payload, settings):
 	Sapphire's QBO jobs are named after ERPNext projects (e.g. ``PRJ-401 ...``), so the
 	number links the bulk of them to the existing project. ERPNext ids are zero-padded
 	(``PRJ-00401``), which ``_prj_number`` normalises, so the regexp matches both
-	``name`` and ``project_name``. A unique hit is a high-confidence match; multiple
+	``name`` and ``project_name``, and ``custom_former_name`` for a job since renamed to
+	SRV-/EVT-. A unique hit is a high-confidence match; multiple
 	hits are ambiguous (manual review). With no number it falls back to an exact
 	``project_name`` under the resolved parent customer.
 	"""
@@ -5015,11 +5016,15 @@ def _match_project(payload, settings):
 		# ``number`` is digits-only (from _prj_number); the pattern is bound as a
 		# parameter, never string-built into the SQL. The boundary keeps "401" from
 		# matching "4010".
+		# A Service or Events job renamed from PRJ- to SRV-/EVT- (v1.899.0,
+		# project_enhancements/job_number_rename.py) keeps its PRJ number in
+		# custom_former_name, and QuickBooks still names the job after it.
+		former = " or custom_former_name regexp %(pat)s" if _has_field("Project", "custom_former_name") else ""
 		names = [
 			row.name
 			for row in frappe.db.sql(
-				"""select name from `tabProject`
-				   where name regexp %(pat)s or project_name regexp %(pat)s""",
+				f"""select name from `tabProject`
+				   where name regexp %(pat)s or project_name regexp %(pat)s{former}""",
 				{"pat": f"PRJ-?0*{number}([^0-9]|$)"},
 				as_dict=True,
 			)

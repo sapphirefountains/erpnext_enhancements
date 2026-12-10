@@ -5803,7 +5803,7 @@
   "property": "search_fields",
   "property_type": "Data",
   "row_name": null,
-  "value": "project_name, customer, status, priority, is_active"
+  "value": "project_name, customer, status, priority, is_active, custom_former_name"
  },
  {
   "default_value": null,

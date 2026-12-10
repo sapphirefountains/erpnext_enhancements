@@ -2424,7 +2424,16 @@ scheduler_events = {
 		# collided with. Dormant: Travel Settings' Send Change Alerts has no default and
 		# reads 0 until it is ticked (the operations manager, 2026-09-27), and with nothing Pending a tick is
 		# one indexed query.
-		"*/5 * * * *": ["erpnext_enhancements.travel_management.change_alerts.send_due_change_alerts"],
+		"*/5 * * * *": [
+			"erpnext_enhancements.travel_management.change_alerts.send_due_change_alerts",
+			# v1.899.0 -- give the old Service and Events jobs their SRV-/EVT- numbers (PRJ-00566 to SRV-00566),
+			# with their visits and Drive folders, up to 40 jobs a run. Off until Projects Settings'
+			# "Rename old Service and Events job numbers" is ticked; while it is off a tick is one read of
+			# that Single. The Project table is the work list, so a deploy's FLUSHDB loses nothing. Added to
+			# this list, not as a second "*/5" key, which would silently replace the entry above. See
+			# project_enhancements/job_number_rename.py.
+			"erpnext_enhancements.project_enhancements.job_number_rename.run_scheduled",
+		],
 		# ai_governance (v1.894.2): mark AI Pending Action cards past their expiry as Expired, every
 		# 15 minutes instead of hourly. Approval already refuses an expired card (gating_api's own
 		# check is the hard guarantee), so this only decides how long a dead card lingers in the

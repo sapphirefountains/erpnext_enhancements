@@ -7,6 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.899.0] - 2026-12-10
+
+### Added
+
+- **The old Service and Events jobs can take their SRV- and EVT- numbers.** Since v1.831.0 a new
+  Service job is `SRV-#####` and a new Events job `EVT-#####`, and every older job kept `PRJ-#####`.
+  On 2026-12-10 the operations manager asked for the history to follow (`project_enhancements/job_number_rename.py`).
+  Nothing changes until somebody ticks **Rename old Service and Events job numbers**, a new
+  checkbox on Projects Settings. It is off by default.
+  - **The picks (the operations manager, 2026-12-10).**
+    - The number stays and only the letters change: `PRJ-00566` becomes `SRV-00566` or `EVT-00566`.
+    - Project Type decides, not value stream. Most Service jobs have no value stream (283 of 363 on
+      production).
+    - A job whose new name is taken keeps its number. That is `PRJ-00101` on production, because a new
+      job took `SRV-00101` on 2026-12-02.
+    - The SRV- and EVT- counters move to the PRJ- counter (787) before the first rename, so the next new
+      jobs are `SRV-00788` and `EVT-00788`.
+    - Visit numbers and Drive folders are renamed with their job.
+  - **This supersedes the 2026-11-19 rule** that no existing Project would ever be renamed
+    (v1.831.0). New jobs are numbered exactly as before.
+  - **What one rename does.** `frappe.rename_doc` rewrites every Link to the job (107 Link fields on
+    production: ledger entries, invoices, tasks and the rest) and the Dynamic Links (comments, ToDos,
+    emails, QuickBooks Sync Mappings), attachments and Versions. In the same transaction the module:
+    - stores the old number in **Previous Number** (`custom_former_name`, read-only, shown only when set);
+    - renames the job's visits (`PRJ-00179-2026-V001` to `SRV-00179-2026-V001`) and moves their Calendar
+      Sync Link rows, which keep the name in Data fields `rename_doc` does not touch;
+    - copies the job's `tabSeries` rows to the new key, so its next visit is numbered after the ones it has
+      instead of V001 again (a duplicate-name error on save).
+
+    A failure rolls the whole job back, including its visits. It writes one Error Log row
+    ("Job number rename", the job number only) and waits six hours before the job is tried again.
+  - **The old number still finds the job.**
+    - Global search and the Project link search: `custom_former_name` is in global search and in the
+      Project `search_fields` Property Setter.
+    - Desk search (Ctrl+K): "PRJ 566" finds SRV-00566 (`api/desk_search.py`).
+    - The QuickBooks job matcher: QuickBooks still names the job "PRJ-566 ...", so `_match_project`
+      reads the former number too. Existing QuickBooks links follow the rename, because the sync
+      mapping is a Dynamic Link.
+    - Visit links already sent with an old visit number open the visit (`visit_names.current_visit_name`).
+
+    A Desk form URL with the old number still shows "not found", as it did for visits after v1.610.0.
+  - **Drive folders.** After its job, each project folder is renamed in place, so the folder id and
+    every link to it stay. Only a folder whose name starts with the old number is renamed. Outcomes
+    are logged in the Drive Sync Log under a new action, **Rename Folder**: Success, Skipped (named
+    differently, gone or trashed), or Failed (tried up to three times). When Drive cannot be reached
+    at all, folders wait an hour; the TEST site has no outbound network.
+  - **Why a scheduled job and not a patch.** About 427 renames take far longer than a deploy can
+    wait, and `bench migrate` is the deploy. The deploy also flushes the job queue. So the rename runs
+    every five minutes (`*/5 * * * *`, added to the existing key), up to 40 jobs a run. A MariaDB named
+    lock keeps two runs from overlapping. The Project table is the work list: a Service or Events job
+    still on PRJ- is still to do, and a renamed job with no `Rename Folder` log row still needs its
+    folder. A run lost to a deploy is picked up by the next one.
+  - **Cost while it runs.** `rename_doc` clears the whole site cache on every rename (frappe v16.63.2,
+    `model/rename_doc.py`), so pages are a little slower until it finishes. Switch it on in the
+    evening. Global search is rebuilt once per run, not once per job.
+  - **Left alone:** text that already holds the old number. That means printed and signed contracts
+    (`executed_html` is frozen), emails already sent, QuickBooks' own job names, and people's notes.
+    Calendar event titles change at their next sync.
+  - **On deploy:** `bench migrate` adds three Custom Fields (Previous Number on Project; a section
+    and the switch on Projects Settings), the Project `search_fields` change, and the Drive Sync Log
+    action. There is no patch and no data change until the switch is ticked. `run()` and
+    `status()` can be called through `bench execute`. Tested in `tests/test_job_number_rename.py`
+    (a new CI step), plus new cases in the Desk search and QuickBooks suites.
+
 ## [1.898.2] - 2026-12-10
 
 ### Fixed

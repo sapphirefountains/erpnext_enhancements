@@ -6,17 +6,28 @@ names (``4lvpg04h6h``) to visit numbers (``PRJ-00179-2026-V001``) and kept each 
 on technicians' phones, so the Visit Wizard's endpoints (``api.maintenance_visit``) and the
 Visit Review page (``api.maintenance_review``) look a visit up through here.
 
+v1.899.0 renamed the old Service and Events jobs from PRJ- to SRV-/EVT- and their visits with
+them (``PRJ-00179-2026-V001`` to ``SRV-00179-2026-V001``,
+``project_enhancements/job_number_rename.py``). The job keeps its old number in
+``custom_former_name``, so a visit asked for by its old number is found through it.
+
 Nothing but ``frappe`` is imported, so the bench-free suites that stub the record's controller
 can still load both callers.
 """
+
+import re
 
 import frappe
 
 DOCTYPE = "Sapphire Maintenance Record"
 
+#: A visit number made under its job's old PRJ- number: the job's number, then the rest.
+OLD_JOB_NUMBER = re.compile(r"^(PRJ-\d{5})(-.+)$")
+
 
 def current_visit_name(name):
-	"""The visit's name now, for its current name or its ``legacy_name``; None for neither.
+	"""The visit's name now, for its current name, its ``legacy_name`` or the number it had under
+	its job's old PRJ- number; None for none of them.
 
 	No permission check: callers load the visit and check it (``resolve_visit`` is the
 	whitelisted form that does).
@@ -26,15 +37,35 @@ def current_visit_name(name):
 		return None
 	if frappe.db.exists(DOCTYPE, name):
 		return name
+	return _by_legacy_name(name) or _by_former_job_number(name)
+
+
+def _has_column(doctype, column):
+	# A site migrating to a new version runs code before the column exists (CLAUDE.md: defensive
+	# hooks are load-bearing).
 	try:
-		# A site migrating to v1.610.0 runs code before the column exists (CLAUDE.md: defensive
-		# hooks are load-bearing).
-		if not frappe.db.has_column(DOCTYPE, "legacy_name"):
-			return None
+		return bool(frappe.db.has_column(doctype, column))
 	except Exception:
+		return False
+
+
+def _by_legacy_name(name):
+	if not _has_column(DOCTYPE, "legacy_name"):
 		return None
 	# order_by=None: get_value's default orders by creation, and returns the newest match.
 	return frappe.db.get_value(DOCTYPE, {"legacy_name": name}, "name", order_by=None) or None
+
+
+def _by_former_job_number(name):
+	"""``SRV-00179-2026-V001`` for ``PRJ-00179-2026-V001`` when job PRJ-00179 is now SRV-00179."""
+	match = OLD_JOB_NUMBER.match(name)
+	if not match or not _has_column("Project", "custom_former_name"):
+		return None
+	project = frappe.db.get_value("Project", {"custom_former_name": match.group(1)}, "name", order_by=None)
+	if not project:
+		return None
+	candidate = project + match.group(2)
+	return candidate if frappe.db.exists(DOCTYPE, candidate) else None
 
 
 def attach_to_current_name(doc, method=None):

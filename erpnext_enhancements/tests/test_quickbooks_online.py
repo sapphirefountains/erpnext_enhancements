@@ -3351,6 +3351,32 @@ def test_an_old_qbo_srv_job_is_never_matched_to_a_new_srv_project(monkeypatch):
 	}
 
 
+def test_a_job_renamed_to_srv_is_still_matched_by_its_old_prj_number(monkeypatch):
+	"""v1.899.0 renamed the Service job PRJ-00401 to SRV-00401 and kept PRJ-00401 in custom_former_name.
+	QBO still calls the job "PRJ-401 ...", so the number query reads the former number too."""
+	frappe = install_frappe_stub()
+	from erpnext_enhancements.quickbooks_online.core import mapping
+
+	seen = {}
+
+	def fake_sql(query, params=None, as_dict=False, **kwargs):
+		seen["query"] = query
+		return [types.SimpleNamespace(name="SRV-00401")]
+
+	monkeypatch.setattr(frappe.db, "sql", fake_sql, raising=False)
+	monkeypatch.setattr(
+		mapping, "_has_field", lambda doctype, field: (doctype, field) == ("Project", "custom_former_name")
+	)
+	job = {"Id": "2054", "DisplayName": "PRJ-401 4th West Fountain Control & Pump Repair", "Job": True}
+	match = mapping._match_project(job, types.SimpleNamespace(company="Sapphire Fountains"))
+	assert match == {"status": "matched", "name": "SRV-00401", "rule": "prj_number", "confidence": 95}
+	assert "custom_former_name regexp %(pat)s" in seen["query"]
+
+	monkeypatch.setattr(mapping, "_has_field", lambda doctype, field: False)
+	mapping._match_project(job, types.SimpleNamespace(company="Sapphire Fountains"))
+	assert "custom_former_name" not in seen["query"], "a site without the field queries as before"
+
+
 def _upsert_job_no_match(monkeypatch, parent_customer):
 	"""Drive upsert_entity with a NEW QBO job (no mapping, no matching Project).
 
