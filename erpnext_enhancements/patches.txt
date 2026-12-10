@@ -1801,3 +1801,7 @@ erpnext_enhancements.patches.create_claude_chat_gateway_user
 # Claude Chat (v1.898.1): frappe 16.63 refuses the gateway's .invalid address. Creates the account at
 # .test (disabled if the old one was), then deletes the .invalid one or disables it. Never raises.
 erpnext_enhancements.patches.move_claude_chat_gateway_to_test_address
+# Cancel hooks (v1.898.2): Project Contract, Project Scope of Work, Budget Reallocation and Change Order
+# set their canceled status in on_cancel, after Frappe had written the row, so it was never stored.
+# Sets it on docstatus 2 rows whose status differs (prod: one contract). Safe twice.
+erpnext_enhancements.patches.fix_status_of_canceled_documents

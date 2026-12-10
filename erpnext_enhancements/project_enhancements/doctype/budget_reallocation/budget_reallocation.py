@@ -122,9 +122,13 @@ class BudgetReallocation(Document):
 		self._apply(+1)
 		self.set_status()
 
+	def before_cancel(self):
+		# Here, not in on_cancel: Frappe 16 writes the row before on_cancel runs and skips
+		# validate on a cancel, so a status set in on_cancel is never stored (v1.898.2).
+		self.set_status()
+
 	def on_cancel(self):
 		self._apply(-1)
-		self.set_status()
 
 	# --- derived state ------------------------------------------------------------------------
 

@@ -70,11 +70,14 @@ class ProjectScopeofWork(Document):
 	def on_submit(self):
 		self._mirror_onto_project()
 
-	def on_cancel(self):
-		# `status` is allow_on_submit so it can move without a new revision. A cancelled scope
-		# is superseded rather than back to Draft: the draft it came from is gone, and calling
-		# it Draft would invite somebody to treat it as still in play.
+	def before_cancel(self):
+		# A cancelled scope is superseded rather than back to Draft: the draft it came from is
+		# gone, and calling it Draft would invite somebody to treat it as still in play. Set
+		# here, not in on_cancel: Frappe 16 writes the row before on_cancel runs and skips
+		# validate on a cancel, so an assignment in on_cancel is never stored (v1.898.2).
 		self.status = "Superseded"
+
+	def on_cancel(self):
 		self._mirror_onto_project(clear=True)
 
 	# ------------------------------------------------------------------ helpers

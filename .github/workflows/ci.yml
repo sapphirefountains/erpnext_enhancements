@@ -1655,6 +1655,10 @@ jobs:
       # that raises. Cost this repo two consecutive deploys (v1.452.1, v1.452.2).
       - name: DocType controller class names (Frappe strips spaces, it does not title-case)
         run: python -m unittest erpnext_enhancements.tests.test_doctype_controller_names -v
+      # Frappe 16 writes the row before on_cancel runs and skips validate on a cancel, so a
+      # field set in on_cancel is never stored: a canceled contract kept reading Signed (v1.898.2).
+      - name: Cancel hooks set their status before the row is written
+        run: python -m unittest erpnext_enhancements.tests.test_cancel_hooks_store_status -v
       # The Knowledge Base (v1.538.0, WI-080, ADR 0017) is private by construction, and the
       # construction is two DocType JSONs, two controllers and a seed patch. A permission row
       # is only ever exercised on prod -- CI runs no migrate -- so an added `Desk User` row on
