@@ -516,7 +516,9 @@ def review_custom_line(estimate, line, decision, template=None):
 	review (:data:`rules.REVIEW_ROLES`), and need read on the estimate; adding to a template needs write
 	on it. Only the line's three review fields are written, on the row itself, so a decided or open
 	estimate is not saved over (the next save of the form keeps them: the controller reads the stored
-	row, never the browser's). Returns the line's new ``{"review_status", "reviewed_by", "reviewed_on"}``.
+	row, never the browser's). Only a line marked Needs Review is reviewed, whatever the switch says now: one
+	flagged before the review was switched off can still be settled. Returns the line's new
+	``{"review_status", "reviewed_by", "reviewed_on"}``.
 	"""
 	doc = frappe.get_doc("Estimate", estimate)
 	doc.check_permission("read")
@@ -529,8 +531,9 @@ def review_custom_line(estimate, line, decision, template=None):
 		)
 	if doc.status == "Superseded":
 		frappe.throw(_("This revision is superseded. Review the line on the newest revision."))
-	if not _review_on():
-		frappe.throw(_("Custom-line review is switched off in Estimating Settings."))
+	# Not the Estimating Settings switch: it decides whether a save flags a custom line, and a line flagged
+	# while it was on keeps its flag after it is turned off (rules.review_status). Refusing here would leave
+	# that flag on the line with nobody able to clear it. The line's own Needs Review is the gate below.
 	row = next((l for l in doc.lines if l.name == line), None)
 	if row is None:
 		frappe.throw(
