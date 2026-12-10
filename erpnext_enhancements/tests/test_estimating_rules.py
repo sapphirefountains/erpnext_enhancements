@@ -280,7 +280,16 @@ class TestValueStreams(unittest.TestCase):
 		self.assertEqual(seven[1]["cost_code"], "22 5213.29", "use beats the template")
 		self.assertEqual(seven[1]["streams"], ["Build"])
 		self.assertEqual(out["100"], [
-			{"description": "Project management", "cost_type": "Labor", "cost_code": "LAB-PM", "uom": "h", "streams": ["Build", "Design"], "uses": 0}
+			{
+				"description": "Project management",
+				"cost_type": "Labor",
+				"cost_code": "LAB-PM",
+				"code_title": rules.CATALOG["LAB-PM"]["title"],
+				"uom": "h",
+				"streams": ["Build", "Design"],
+				"phases": ["Design and planning"],
+				"uses": 0,
+			}
 		])
 
 	def test_a_suggestion_with_a_code_the_catalog_refuses_is_left_out(self):
@@ -294,6 +303,157 @@ class TestValueStreams(unittest.TestCase):
 	def test_suggestions_are_capped_per_phase(self):
 		used = [{"phase_number": 300, "description": f"Line {i:03d}", "cost_type": "Material", "n": 1} for i in range(60)]
 		self.assertEqual(len(rules.line_suggestions([], used)["300"]), rules.SUGGESTIONS_PER_PHASE)
+
+
+class TestPhaseLabels(unittest.TestCase):
+	"""Suggestions follow what a phase is called (the 2026-12-10 meeting: "Water treatment equipment" was
+	offered under 500 Electrical and controls, because the Build template's 500 is the mechanical room).
+	The cases are shared with the editor's twin (``scripts/test_estimate_math.mjs``)."""
+
+	@classmethod
+	def setUpClass(cls):
+		with open(os.path.join(APP, "tests", "data", "phase_label_cases.json"), encoding="utf-8") as fh:
+			cls.cases = json.load(fh)
+
+	def test_words(self):
+		for label, words in self.cases["words"]:
+			self.assertEqual(rules.phase_words(label), words, label)
+
+	def test_scores(self):
+		for a, b, score in self.cases["scores"]:
+			self.assertEqual(rules.label_score(a, b), score, (a, b))
+			self.assertEqual(rules.label_score(b, a), score, "the score has no direction")
+
+	def test_same_word(self):
+		for a, b, same in self.cases["same_word"]:
+			self.assertEqual(rules.same_word(a, b), same, (a, b))
+
+	def test_suggestions_carry_the_labels_they_were_seen_under(self):
+		template_lines = [
+			{"phase_number": 500, "phase_label": "Mechanical room", "description": "Water treatment equipment", "cost_type": "Equipment", "cost_code": "22 5219", "uom": "LS", "value_stream": "Build"},
+		]
+		used = [
+			{"phase_number": 500, "phase_label": "Electrical and controls", "description": "Electrical connection", "cost_type": "Subcontract", "cost_code": "", "uom": "LS", "n": 1},
+			{"phase_number": 500, "phase_label": "", "description": "water treatment equipment", "cost_type": "Equipment", "cost_code": "22 5219", "uom": "LS", "n": 2},
+		]
+		out = {r["description"]: r for r in rules.line_suggestions(template_lines, used)["500"]}
+		self.assertEqual(out["Electrical connection"]["phases"], ["Electrical and controls"])
+		# A blank label is the number's usual one ("Mechanical room" for 500), so the two spellings are one
+		# suggestion seen under one label.
+		self.assertEqual(rules.phase_label(500), "Mechanical room")
+		self.assertEqual(out["water treatment equipment"]["phases"], ["Mechanical room"])
+		self.assertEqual(out["water treatment equipment"]["code_title"], rules.CATALOG["22 5219"]["title"])
+		self.assertEqual(out["Electrical connection"]["code_title"], "")
+
+	def test_catalog_phase_follows_the_label_and_the_number_breaks_a_tie(self):
+		build = next(t for t in self.templates() if t["template_name"] == "Build")
+		phases = [{"phase_number": n, "label": label} for n, label, _scope in build["phases"]]
+		self.assertEqual(rules.catalog_phase("Electrical and controls", 500, phases), 600)
+		self.assertEqual(rules.catalog_phase("Mechanical", 400, phases), 500)
+		self.assertEqual(rules.catalog_phase("", 500, phases), rules.catalog_phase(rules.phase_label(500), 500, phases))
+		self.assertIsNone(rules.catalog_phase("Water wall and lighting", 600, phases), "no phase of that name")
+		twins = [{"phase_number": 300, "label": "Rough-in"}, {"phase_number": 310, "label": "Rough-in"}]
+		self.assertEqual(rules.catalog_phase("Rough-in", 310, twins), 310)
+		self.assertEqual(rules.catalog_phase("Anything", 0, []), 0, "a template with no phases takes a phase-0 line")
+		self.assertIsNone(rules.catalog_phase("Anything", 300, []))
+
+	def templates(self):
+		with open(os.path.join(APP, "estimating", "data", "estimate_templates.json"), encoding="utf-8") as fh:
+			return json.load(fh)["templates"]
+
+
+class TestCustomLineReview(unittest.TestCase):
+	"""rules.review_status: the server decides a line's review on every save (the 2026-12-10 meeting)."""
+
+	KNOWN = {rules.catalog_key("Fountain pumps"), rules.catalog_key("Control panel enclosure")}
+
+	def status(self, line, before=None, review_on=True, copied=False):
+		return rules.review_status(line, before, self.KNOWN, review_on, copied)
+
+	def test_custom_means_in_no_template(self):
+		self.assertTrue(rules.custom_line("Electrical connection", self.KNOWN))
+		self.assertFalse(rules.custom_line(" fountain\u00a0 PUMPS ", self.KNOWN), "case and spacing do not count")
+		self.assertFalse(rules.custom_line("  ", self.KNOWN), "a blank line is not a line yet")
+
+	def test_a_new_custom_line_waits_only_while_the_review_is_on(self):
+		self.assertEqual(self.status({"description": "Electrical connection"}), rules.REVIEW_NEEDED)
+		self.assertEqual(self.status({"description": "Electrical connection"}, review_on=False), "")
+		self.assertEqual(self.status({"description": "Fountain pumps"}), "", "a catalog line needs no review")
+
+	def test_the_browser_cannot_approve_a_line(self):
+		line = {"description": "Electrical connection", "review_status": rules.REVIEW_ONE_OFF}
+		self.assertEqual(self.status(line), rules.REVIEW_NEEDED)
+		stored = {"description": "Electrical connection", "review_status": rules.REVIEW_NEEDED}
+		self.assertEqual(self.status(line, before=stored), rules.REVIEW_NEEDED)
+
+	def test_an_approval_is_kept_until_the_description_changes(self):
+		stored = {"description": "Electrical connection", "review_status": rules.REVIEW_ONE_OFF}
+		self.assertEqual(self.status({"description": "Electrical  connection "}, before=stored), rules.REVIEW_ONE_OFF)
+		self.assertEqual(self.status({"description": "Electrical connection"}, before=stored, review_on=False), rules.REVIEW_ONE_OFF)
+		self.assertEqual(self.status({"description": "Lighting connection"}, before=stored), rules.REVIEW_NEEDED)
+		self.assertEqual(self.status({"description": "Lighting connection"}, before=stored, review_on=False), "")
+
+	def test_a_line_now_in_the_catalog_stops_waiting(self):
+		stored = {"description": "Fountain pumps", "review_status": rules.REVIEW_NEEDED}
+		self.assertEqual(self.status({"description": "Fountain pumps"}, before=stored), "")
+		added = {"description": "Fountain pumps", "review_status": rules.REVIEW_CATALOG}
+		self.assertEqual(self.status({"description": "Fountain pumps"}, before=added), rules.REVIEW_CATALOG)
+
+	def test_a_new_revision_keeps_what_the_old_one_approved(self):
+		line = {"description": "Electrical connection", "review_status": rules.REVIEW_ONE_OFF}
+		self.assertEqual(self.status(line, copied=True), rules.REVIEW_ONE_OFF)
+		self.assertEqual(self.status(dict(line, review_status="Made up"), copied=True), rules.REVIEW_NEEDED)
+
+	def test_the_select_options_are_the_review_states(self):
+		field = next(f for f in doctype_json("Estimate Line")["fields"] if f["fieldname"] == "review_status")
+		self.assertEqual(field["options"].split("\n"), [""] + list(rules.REVIEW_STATES))
+		self.assertEqual(field.get("read_only"), 1, "the server sets it")
+		self.assertFalse(field.get("no_copy"), "a new revision copies it")
+
+	def test_the_switches_are_off_by_default(self):
+		settings = doctype_json("Estimating Settings")
+		self.assertEqual(settings["issingle"], 1)
+		switches = {f["fieldname"]: f for f in settings["fields"] if f["fieldtype"] == "Check"}
+		self.assertEqual(set(switches), {"custom_line_review", "custom_line_notice"})
+		for field in switches.values():
+			self.assertEqual(field.get("default"), "0", field["fieldname"])
+
+	def test_decided_statuses_are_estimate_statuses(self):
+		field = next(f for f in doctype_json("Estimate")["fields"] if f["fieldname"] == "status")
+		options = field["options"].split("\n")
+		for status in rules.DECIDED_STATUSES + ("Superseded", "Draft", "Issued"):
+			self.assertIn(status, options)
+		link = next(f for f in doctype_json("Estimate")["fields"] if f["fieldname"] == "change_order")
+		self.assertEqual((link["options"], link.get("read_only"), link.get("no_copy")), ("Change Order", 1, 1))
+
+	def test_the_forms_change_order_causes_are_the_change_orders(self):
+		import re
+
+		from erpnext_enhancements.quality.change_orders import CAUSES
+
+		with open(os.path.join(DOCTYPES, "estimate", "estimate.js"), encoding="utf-8") as fh:
+			form = fh.read()
+		listed = json.loads(re.search(r"const CO_CAUSES = (\[[^\]]*\]);", form).group(1))
+		self.assertEqual(listed, list(CAUSES))
+
+
+class TestScheduleOfValuesLayout(unittest.TestCase):
+	"""The schedule opens on its lines (the 2026-12-10 meeting): lines and scheduled values on the first
+	tab, the billing terms (retainage step-down, stored materials, milestones) on the second."""
+
+	def test_lines_first_and_billing_terms_on_their_own_tab(self):
+		meta = doctype_json("Schedule of Values")
+		order = meta["field_order"]
+		kinds = {f["fieldname"]: f["fieldtype"] for f in meta["fields"]}
+		tabs = [f for f in order if kinds[f] == "Tab Break"]
+		self.assertEqual(order[0], tabs[0], "the form starts on a tab")
+		terms = order.index("tab_terms")
+		for field in ("lines", "contract_sum", "scheduled_total", "difference", "reconcile_html"):
+			self.assertLess(order.index(field), terms, field)
+		for field in ("retainage_steps", "retainage_pct", "stored_materials", "stored_retainage_pct", "milestones", "billing_mode"):
+			self.assertGreater(order.index(field), terms, field)
+		self.assertEqual(set(order), set(kinds), "every field is placed once")
+		self.assertEqual(len(order), len(set(order)))
 
 
 class TestRevisionChain(unittest.TestCase):

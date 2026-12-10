@@ -355,6 +355,89 @@ test("suggestions: a phase's own first, then its parent's; empty text shows the 
 	assert.equal(ed.suggestion_match(SETUP, 700, "manifold"), null);
 });
 
+const LABEL_CASES = JSON.parse(fs.readFileSync(path.join(APP, "tests/data/phase_label_cases.json"), "utf8"));
+
+test("phase labels: the editor's twin agrees with rules.py on the shared cases", () => {
+	for (const [label, words] of LABEL_CASES.words) assert.deepEqual(ed.phase_words(label), words, label);
+	for (const [a, b, score] of LABEL_CASES.scores) {
+		assert.equal(ed.label_score(a, b), score, `${a} / ${b}`);
+		assert.equal(ed.label_score(b, a), score, "no direction");
+	}
+	for (const [a, b, same] of LABEL_CASES.same_word) assert.equal(ed.same_word(a, b), same, `${a} / ${b}`);
+});
+
+// As stream_setup sends them since the 2026-12-10 meeting: each with the labels it was seen under.
+const LABELLED = {
+	suggestions: {
+		500: [
+			{ description: "Water treatment equipment", cost_type: "Equipment", cost_code: "22 5219", code_title: "Fountain water treatment", streams: ["Build"], phases: ["Mechanical room"], uses: 0 },
+			{ description: "Fountain pumps", cost_type: "Equipment", cost_code: "22 5216", code_title: "Fountain pumps", streams: ["Build"], phases: ["Mechanical room"], uses: 0 },
+		],
+		600: [
+			{ description: "Control panel enclosure", cost_type: "Material", cost_code: "26 2716", code_title: "Electrical cabinets and enclosures", streams: ["Build"], phases: ["Controls and electrical"], uses: 0 },
+			{ description: "Wiring connections", cost_type: "Material", cost_code: "26 0583", code_title: "Wiring connections", streams: ["Build"], phases: ["Controls and electrical"], uses: 0 },
+		],
+	},
+};
+
+test("suggestions follow the phase's name, not its number (the 2026-12-10 meeting)", () => {
+	// The demo estimate renamed 500 to "Electrical and controls"; the Build template's 500 is the mechanical room.
+	const renamed = ed.phase_labels([
+		{ phase_number: 400, label: "Mechanical" },
+		{ phase_number: 500, label: "Electrical and controls" },
+	]);
+	const at500 = ed.suggestions_for(LABELLED, 500, "", ["Build"], renamed).map((s) => s.description);
+	assert.deepEqual(at500, ["Control panel enclosure", "Wiring connections"]);
+	assert.deepEqual(ed.suggestions_for(LABELLED, 400, "", ["Build"], renamed).map((s) => s.description), ["Fountain pumps", "Water treatment equipment"]);
+	// An estimate that kept the template's names (or none) gets the template's 500 lines, as before.
+	const kept = ed.phase_labels([{ phase_number: 500, label: "" }]);
+	assert.deepEqual(ed.suggestions_for(LABELLED, 500, "", [], kept).map((s) => s.description), ["Fountain pumps", "Water treatment equipment"]);
+	assert.deepEqual(ed.suggestions_for(LABELLED, 500, "", [], undefined).map((s) => s.description), ["Fountain pumps", "Water treatment equipment"]);
+	// Typing one out fills from the best fit; one that fits no phase here still fills (one name, one thing).
+	assert.equal(ed.suggestion_match(LABELLED, 500, "wiring CONNECTIONS", renamed).cost_code, "26 0583");
+	assert.equal(ed.suggestion_match(LABELLED, 500, "water treatment equipment", renamed).cost_code, "22 5219");
+	// A code's catalog title carries a suggestion when no label matches.
+	const titled = { suggestions: { 900: [{ description: "Lighting controller", cost_code: "26 0923", code_title: "Lighting control devices", phases: ["Show control"], streams: [], uses: 0 }] } };
+	assert.deepEqual(ed.suggestions_for(titled, 600, "", [], { 600: "Lighting" }).map((s) => s.description), ["Lighting controller"]);
+	assert.deepEqual(ed.suggestions_for(titled, 600, "", [], { 600: "Plumbing" }), []);
+	// A phase-0 line takes only phase-0 suggestions, and a phased line never does.
+	const event = { suggestions: { 0: [{ description: "Fountain rental", phases: [], streams: [], uses: 1 }] } };
+	assert.deepEqual(ed.suggestions_for(event, 0, "", []).map((s) => s.description), ["Fountain rental"]);
+	assert.deepEqual(ed.suggestions_for(event, 500, "", [], renamed), []);
+});
+
+test("a decided change order request is frozen like a superseded revision, with its own banner", () => {
+	for (const status of ["Superseded", "Approved", "Not Approved"]) assert.equal(ed.frozen({ status }), true, status);
+	for (const status of ["Draft", "Issued", "Accepted"]) assert.equal(ed.frozen({ status }), false, status);
+	const saved = globalThis.frappe;
+	globalThis.frappe = { utils: { escape_html: (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") } };
+	try {
+		assert.match(ed.decided_banner({ status: "Approved", change_order: "PRJ-1-CO-001" }), /href="\/desk\/change-order\/PRJ-1-CO-001"/);
+		assert.match(ed.decided_banner({ status: "Approved", change_order: "<x>" }), /&lt;x&gt;/);
+		assert.match(ed.decided_banner({ status: "Not Approved" }), /new revision/);
+		assert.equal(ed.decided_banner({ status: "Issued" }), "");
+	} finally {
+		globalThis.frappe = saved;
+	}
+	const form = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
+	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
+	const list = (text) => JSON.parse(text.match(/const FROZEN_STATUSES = (\[[^\]]*\]);/)[1]);
+	assert.deepEqual(list(form), list(src), "the form and the editor freeze the same statuses");
+	assert.match(form, /decide_change_order_request/);
+	assert.match(form, /\["Superseded", "Approved"\]\.includes\(frm\.doc\.status\)/, "New Revision stays for a Not Approved request");
+});
+
+test("a custom line shows its review on the tag line, and a reviewer gets the action", () => {
+	assert.match(ed.review_chip("Needs Review"), /sf-chip--warn[^>]*>custom: needs review</);
+	assert.match(ed.review_chip("Approved One-off"), />custom: one-off</);
+	assert.equal(ed.review_chip("Added to Catalog"), "", "a catalog line is not custom any more");
+	assert.equal(ed.review_chip(""), "");
+	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
+	assert.match(src, /line\.review_status === "Needs Review" && canReview\(frm\)/);
+	assert.match(src, /else if \(act === "review"\) reviewLine\(frm, btn\.dataset\.row\);/);
+	assert.match(src, /api\.estimating\.review_custom_line/);
+});
+
 test("templates add phases only: no checklist dialog, no Apply Template, a suggestion never overwrites a code", () => {
 	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
 	const form = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");

@@ -194,6 +194,37 @@ async function loadSetup(frm) {
 // The owner's review, 2026-12-08: an estimate opens on its latest revision, and the earlier, frozen ones are
 // a pick away in a Revision list on the Lines card.
 
+/** The statuses that freeze an estimate: a superseded revision, and a change order request once it is decided
+ * (the 2026-12-10 meeting). The server refuses an edit to any of them (Estimate.refuse_frozen_edit). */
+export const FROZEN_STATUSES = ["Superseded", "Approved", "Not Approved"];
+
+/** Whether the estimate is frozen. Pure. */
+export function frozen(doc) {
+	return !!doc && FROZEN_STATUSES.includes(doc.status);
+}
+
+/** The banner over a decided change order request, or "". Pure, for the node test. */
+export function decided_banner(doc) {
+	if (!doc) return "";
+	if (doc.status === "Approved") {
+		const co = doc.change_order
+			? `change order <a href="/desk/change-order/${encodeURIComponent(doc.change_order)}">${esc(doc.change_order)}</a>`
+			: "its change order";
+		return `<div class="banner"><span><b>Approved.</b> This change order request made ${co}, which is now the record. It stays as it was approved.</span></div>`;
+	}
+	if (doc.status === "Not Approved") {
+		return `<div class="banner"><span><b>Not approved.</b> This change order request stays as it was turned down. Start a new revision from Actions to revise it.</span></div>`;
+	}
+	return "";
+}
+
+/** The custom-line review as a chip on a line's tag line (the 2026-12-10 meeting), or "". Pure. */
+export function review_chip(status) {
+	if (status === "Needs Review") return chip("custom: needs review", "warn");
+	if (status === "Approved One-off") return chip("custom: one-off", "neutral");
+	return "";
+}
+
 /** Whether this estimate can have other revisions at all: a later one supersedes it, or it names an earlier one. */
 export function has_revisions(doc) {
 	return !!(doc && (doc.previous_revision || doc.status === "Superseded"));
@@ -354,7 +385,9 @@ function tagLineHtml(line, more) {
 	return `<button type="button" class="tagline" data-act="more" data-row="${esc(line.name)}" aria-expanded="${!!more}"
 		title="Cost type, cost code and basis"><span class="tag t-${esc(String(line.cost_type || "").toLowerCase())}${
 			byOthers ? " t-oth" : ""
-		}">${esc(tag)}</span><span class="code-ro">${codeText}</span>${flags ? `<span class="flag">${esc(flags)}</span>` : ""}</button>`;
+		}">${esc(tag)}</span><span class="code-ro">${codeText}</span>${flags ? `<span class="flag">${esc(flags)}</span>` : ""}${review_chip(
+			line.review_status
+		)}</button>`;
 }
 
 function refreshTag(frm, line) {
@@ -432,6 +465,11 @@ function lineRow(frm, line, result, cost) {
 			<label class="chk"><input type="checkbox" data-key="${k("by_others")}" data-field="by_others"${
 				byOthers ? " checked" : ""
 			}${dis}><span>By others (not billed)</span></label>
+			${
+				line.review_status === "Needs Review" && canReview(frm)
+					? `<button type="button" class="sf-btn sf-btn--secondary est-sm" data-act="review" data-row="${esc(line.name)}">REVIEW CUSTOM LINE</button>`
+					: ""
+			}
 			${ro ? "" : `<button type="button" class="sf-btn est-sm est-danger" data-act="delete" data-row="${esc(line.name)}">REMOVE LINE</button>`}
 		</div>`
 		: "";
@@ -462,6 +500,74 @@ function lineRow(frm, line, result, cost) {
 		)}" aria-expanded="${more}" title="More">${more ? "LESS" : "MORE"}</button></span>
 		${moreBlock}
 	</div>`;
+}
+
+// Finance or a project manager settles a custom line (stream_setup says who may, Estimating Settings whether
+// lines are flagged at all). Never on a superseded revision: the newest one is where the line lives on.
+function canReview(frm) {
+	const setup = state(frm).setup;
+	return !!(setup && setup.review && setup.review.can_review && frm.doc.status !== "Superseded");
+}
+
+async function reviewLine(frm, name) {
+	const line = lineDoc(frm, name);
+	if (!line) return;
+	if (frm.is_dirty() || line.__islocal) {
+		frappe.msgprint(__("Save the estimate first, then review the line."));
+		return;
+	}
+	const setup = state(frm).setup || {};
+	const ticked = ticked_streams(frm.doc);
+	const guess = (setup.templates || []).find((t) => ticked.includes(t.value_stream));
+	const d = new frappe.ui.Dialog({
+		title: __("Review custom line"),
+		fields: [
+			{ fieldname: "what", fieldtype: "HTML", options: `<p><b>${esc(line.description)}</b></p>` },
+			{
+				fieldname: "decision",
+				fieldtype: "Select",
+				label: __("Decision"),
+				reqd: 1,
+				default: "one_off",
+				options: [
+					{ value: "one_off", label: __("Approve as a one-off for this estimate") },
+					{ value: "catalog", label: __("Add to a template, so it is suggested next time") },
+				],
+			},
+			{
+				fieldname: "template",
+				fieldtype: "Link",
+				options: "Estimate Template",
+				label: __("Template"),
+				default: guess ? guess.name : "",
+				depends_on: "eval:doc.decision === 'catalog'",
+				mandatory_depends_on: "eval:doc.decision === 'catalog'",
+				description: __("It goes under the template's phase whose name matches this line's phase."),
+			},
+		],
+		primary_action_label: __("Save Review"),
+		primary_action: async (v) => {
+			d.hide(); // first, so a double click cannot send it twice
+			let r = null;
+			try {
+				r = await frappe.call({
+					method: "erpnext_enhancements.api.estimating.review_custom_line",
+					args: { estimate: frm.doc.name, line: name, decision: v.decision, template: v.decision === "catalog" ? v.template : null },
+					freeze: true,
+				});
+			} catch (e) {
+				return; // frappe has shown the reason
+			}
+			if (!r || !r.message) return;
+			if (v.decision === "catalog") {
+				// The template's lines feed the suggestions: read them again on the next draw.
+				window.__sf_estimate_setup = null;
+				state(frm).setup = null;
+			}
+			await frm.reload_doc();
+		},
+	});
+	d.show();
 }
 
 function inheritedRate(frm, line, field) {
@@ -519,7 +625,7 @@ function draw(frm) {
 	const cost = canCost(frm);
 	const lines = frm.doc.lines || [];
 	const tree = phase_tree(frm.doc.phases, lines);
-	frm.__estimate_editable = !!(frm.doc.status !== "Superseded" && frm.perm && frm.perm[0] && frm.perm[0].write);
+	frm.__estimate_editable = !!(!frozen(frm.doc) && frm.perm && frm.perm[0] && frm.perm[0].write);
 
 	if (s.open === null) s.open = initial_open(tree, lines, priced(frm).phases);
 
@@ -546,6 +652,7 @@ function draw(frm) {
 				: ""
 		}
 		${frm.doc.status === "Superseded" ? `<div class="banner"><span><b>Superseded.</b> This revision stays as it was quoted; change the newer one.</span></div>` : ""}
+		${decided_banner(frm.doc)}
 		<div class="cols">
 			<div class="main">
 				<div class="sf-card est-card lines-card">
@@ -1000,7 +1107,7 @@ export function stream_phase_changes(doc, templates, changed) {
 // The form's own test of "may this person change the estimate": the editor's flag is set only once it has
 // drawn, and a box can be ticked before that.
 function editable(frm) {
-	return !!(frm.doc.status !== "Superseded" && frm.perm && frm.perm[0] && frm.perm[0].write);
+	return !!(!frozen(frm.doc) && frm.perm && frm.perm[0] && frm.perm[0].write);
 }
 
 /** A value stream was ticked or unticked: add, remove and re-word its phases. Never adds a line. */
@@ -1047,43 +1154,150 @@ export const SHOW_SUGGESTIONS = 8;
 
 /**
  * The suggestions for a line's description (the owner's review, 2026-12-08: one name for one thing across
- * estimators, chosen by description, not by cost code). Its own phase's first, then the phase it nests
- * under; within those, the ticked streams' template lines first, then the most used. Empty text: the top
- * few. Text: the ones containing it, those starting with it first. Free text is always allowed: these only
- * offer. Pure.
+ * estimators, chosen by description, not by cost code). Those that fit its own phase first, then those that
+ * fit the phase it nests under (suggestion_fit); within those, the best fit, the ticked streams' template lines,
+ * then the most used. Empty text: the top few. Text: the ones containing it, those starting with it first. Free
+ * text is always allowed: these only offer. `labels` are the estimate's phase labels by number (phase_labels).
+ * Pure.
  */
-export function suggestions_for(setup, phase, text, streams) {
+export function suggestions_for(setup, phase, text, streams, labels) {
 	const all = (setup && setup.suggestions) || {};
 	const ticked = new Set(streams || []);
-	const seen = new Set();
-	const pool = [];
+	const best = new Map();
 	const chain = em.phase_chain(phase);
 	(chain.length ? chain : [0]).forEach((n, depth) => {
-		for (const sg of all[String(n)] || []) {
-			const key = String(sg.description || "").toLowerCase();
-			if (!key || seen.has(key)) continue;
-			seen.add(key);
-			pool.push({ sg, depth, mine: (sg.streams || []).some((x) => ticked.has(x)) ? 0 : 1 });
+		const label = n ? label_for(labels, n) : "";
+		for (const [key, list] of Object.entries(all)) {
+			for (const sg of list || []) {
+				const d = String(sg.description || "").toLowerCase();
+				if (!d) continue;
+				const fit = suggestion_fit(sg, key, n, label);
+				if (fit === null) continue;
+				const had = best.get(d);
+				if (had && (had.depth < depth || (had.depth === depth && had.fit <= fit))) continue;
+				best.set(d, { sg, depth, fit, mine: (sg.streams || []).some((x) => ticked.has(x)) ? 0 : 1 });
+			}
 		}
 	});
 	const q = String(text || "").trim().toLowerCase();
+	const pool = [...best.values()];
 	const hits = q
 		? pool.filter((p) => p.sg.description.toLowerCase().includes(q) && p.sg.description.toLowerCase() !== q)
 		: pool;
 	const starts = (p) => (q && p.sg.description.toLowerCase().startsWith(q) ? 0 : 1);
-	hits.sort((x, y) => starts(x) - starts(y) || x.depth - y.depth || x.mine - y.mine || (y.sg.uses || 0) - (x.sg.uses || 0));
+	hits.sort(
+		(x, y) =>
+			starts(x) - starts(y) ||
+			x.depth - y.depth ||
+			x.fit - y.fit ||
+			x.mine - y.mine ||
+			(y.sg.uses || 0) - (x.sg.uses || 0) ||
+			x.sg.description.localeCompare(y.sg.description)
+	);
 	return hits.slice(0, SHOW_SUGGESTIONS).map((p) => p.sg);
 }
 
-/** The suggestion a typed description matches exactly (any case), so typing it out fills the same as picking. */
-export function suggestion_match(setup, phase, text) {
+/**
+ * The suggestion a typed description matches exactly (any case), so typing it out fills the same as picking:
+ * the one that fits the line's phase best, else the same description from any phase (a description names one
+ * thing whatever phase it is typed in). Pure.
+ */
+export function suggestion_match(setup, phase, text, labels) {
 	const q = String(text || "").trim().toLowerCase();
 	if (!q) return null;
+	const all = (setup && setup.suggestions) || {};
 	const chain = em.phase_chain(phase);
-	for (const n of chain.length ? chain : [0]) {
-		const hit = (((setup && setup.suggestions) || {})[String(n)] || []).find((sg) => sg.description.toLowerCase() === q);
-		if (hit) return hit;
+	let found = null;
+	let rank = null;
+	let anywhere = null;
+	(chain.length ? chain : [0]).forEach((n, depth) => {
+		const label = n ? label_for(labels, n) : "";
+		for (const [key, list] of Object.entries(all)) {
+			for (const sg of list || []) {
+				if (String(sg.description || "").toLowerCase() !== q) continue;
+				if (!anywhere) anywhere = sg;
+				const fit = suggestion_fit(sg, key, n, label);
+				if (fit === null) continue;
+				if (rank === null || depth * 10 + fit < rank) {
+					found = sg;
+					rank = depth * 10 + fit;
+				}
+			}
+		}
+	});
+	return found || anywhere;
+}
+
+// --------------------------------------------------------------------------- what a phase is called
+// The twin of rules.LABEL_STOP_WORDS, phase_words, same_word and label_score, held to the same cases in
+// tests/data/phase_label_cases.json. The 2026-12-10 meeting: the list offered "Water treatment equipment"
+// under 500 Electrical and controls, because it went by the phase number and the Build template's 500 is the
+// mechanical room. A phase is what it is called, so suggestions follow the label.
+
+export const LABEL_STOP_WORDS = new Set(["a", "an", "and", "by", "for", "in", "of", "on", "phase", "phases", "the", "to", "with", "work", "works"]);
+
+/** How alike two phase labels must be (label_score) to be the same phase. */
+export const LABEL_MATCH = 0.5;
+
+/** The words of a phase label that say what it is, in order, each once: "Start-up & training" -> ["startup", "training"]. */
+export function phase_words(label) {
+	const text = String(label == null ? "" : label)
+		.toLowerCase()
+		.replace(/&/g, " and ")
+		.replace(/(?<=[a-z0-9])[-'’](?=[a-z0-9])/g, "");
+	const out = [];
+	for (const word of text.split(/[^a-z0-9]+/)) if (word && !LABEL_STOP_WORDS.has(word) && !out.includes(word)) out.push(word);
+	return out;
+}
+
+/** Equal, one a prefix of the other at four letters or more ("prep", "preparation"), or sharing the first six. */
+export function same_word(a, b) {
+	if (a === b) return true;
+	const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+	if (short.length >= 4 && long.startsWith(short)) return true;
+	let common = 0;
+	while (common < a.length && common < b.length && a[common] === b[common]) common += 1;
+	return common >= 6;
+}
+
+/** How alike two phase labels are, 0 to 1: the share of the shorter label's words found in the longer. */
+export function label_score(a, b) {
+	const wa = phase_words(a);
+	const wb = phase_words(b);
+	if (!wa.length || !wb.length) return 0;
+	const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+	return short.filter((w) => long.some((x) => same_word(w, x))).length / short.length;
+}
+
+/** The estimate's phase labels by number, the default label where a row has none. Pure. */
+export function phase_labels(phases) {
+	const out = {};
+	for (const p of phases || []) {
+		const n = em.phase_number(p.phase_number);
+		if (n) out[n] = String(p.label || "").trim() || DEFAULT_PHASE_LABELS[n] || `Phase ${n}`;
 	}
+	return out;
+}
+
+function label_for(labels, n) {
+	return (labels && labels[n]) || DEFAULT_PHASE_LABELS[n] || `Phase ${n}`;
+}
+
+/**
+ * How well a suggestion (listed under phase `key`) fits a line's phase (`number`, called `label` on this
+ * estimate), or null when it does not. Lower is better. It fits by the labels it was seen under (the
+ * templates' and earlier estimates'), best when the label is the same and the number too; then by its cost
+ * code's catalog title ("Electrical Cabinets and Enclosures" under "Electrical and controls"). A suggestion
+ * from a server older than labels fits by its number, as before. A line with no phase (an event) takes only
+ * the phase-0 suggestions, and a phased line never does. Pure.
+ */
+export function suggestion_fit(sg, key, number, label) {
+	const k = Number(key) || 0;
+	if (!number || !k) return !number && !k ? 0 : null;
+	if (!Array.isArray(sg.phases)) return k === number ? 0 : null;
+	const score = Math.max(0, ...sg.phases.map((p) => label_score(label, p)));
+	if (score >= LABEL_MATCH) return 1 - score + (k === number ? 0 : 0.01);
+	if (sg.code_title && label_score(label, sg.code_title) >= LABEL_MATCH) return 2;
 	return null;
 }
 
@@ -1102,7 +1316,13 @@ function showSuggestions(frm, input) {
 	if (!frm.__estimate_editable || input.disabled) return;
 	const line = lineDoc(frm, input.closest(".row").dataset.row);
 	if (!line || state(frm).quiet === line.name) return;
-	const list = suggestions_for(state(frm).setup, em.phase_number(line.phase_number), input.value, ticked_streams(frm.doc));
+	const list = suggestions_for(
+		state(frm).setup,
+		em.phase_number(line.phase_number),
+		input.value,
+		ticked_streams(frm.doc),
+		phase_labels(frm.doc.phases)
+	);
 	if (!list.length) return;
 	const id = `sf-est-sugg-${line.name}`;
 	const box = document.createElement("div");
@@ -1151,7 +1371,7 @@ function pickSuggestion(frm, btn) {
 // A picked (or typed-out) suggestion fills the line's cost type, code and unit, but only on a line that
 // has no cost code yet: it never overwrites what someone set.
 async function fillFromSuggestion(frm, line) {
-	const hit = suggestion_match(state(frm).setup, em.phase_number(line.phase_number), line.description);
+	const hit = suggestion_match(state(frm).setup, em.phase_number(line.phase_number), line.description, phase_labels(frm.doc.phases));
 	if (!hit || String(line.cost_code || "").trim()) return false;
 	if (hit.cost_type && hit.cost_type !== line.cost_type) await frappe.model.set_value(line.doctype, line.name, "cost_type", hit.cost_type);
 	if (hit.cost_code) await frappe.model.set_value(line.doctype, line.name, "cost_code", hit.cost_code);
@@ -1307,10 +1527,11 @@ export async function preview(frm) {
 
 export async function new_revision(frm) {
 	if (!(await saved(frm))) return;
+	const next = (frm.doc.revision || 1) + 1;
 	frappe.confirm(
-		__("Start revision {0}? This one becomes Superseded and read-only, as the record of what was quoted.", [
-			(frm.doc.revision || 1) + 1,
-		]),
+		frm.doc.status === "Not Approved"
+			? __("Start revision {0}? This one stays Not Approved and read-only, as the record of what was turned down.", [next])
+			: __("Start revision {0}? This one becomes Superseded and read-only, as the record of what was quoted.", [next]),
 		async () => {
 			const r = await frappe.call({
 				method: "erpnext_enhancements.api.estimating.new_revision",
@@ -1415,6 +1636,7 @@ function bind(frm, root) {
 			backfill(frm, (frm.doc.lines || []).filter((l) => byName[l.name] && byName[l.name].needs_cost && Number(l.sheet_price)));
 		} else if (act === "sugg") pickSuggestion(frm, btn);
 		else if (act === "addphase") addPhase(frm);
+		else if (act === "review") reviewLine(frm, btn.dataset.row);
 		else if (act === "save") frm.save();
 		else if (act === "issue") issue(frm);
 		else if (act === "preview") preview(frm);

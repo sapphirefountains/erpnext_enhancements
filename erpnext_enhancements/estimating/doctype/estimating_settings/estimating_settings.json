@@ -1,0 +1,84 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-10 12:00:00.000000",
+ "description": "Switches for the estimate editor: whether a custom line is flagged for review, and whether reviewers get a desk notice.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "section_review",
+  "custom_line_review",
+  "custom_line_notice",
+  "column_break_review",
+  "review_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_review",
+   "fieldtype": "Section Break",
+   "label": "Custom lines"
+  },
+  {
+   "default": "0",
+   "description": "When ticked, a line whose description is in none of the estimate templates is marked Needs Review when it is saved, for Finance or a project manager to approve as a one-off or add to a template. A custom line already saved is flagged the next time its estimate is saved.",
+   "fieldname": "custom_line_review",
+   "fieldtype": "Check",
+   "label": "Flag custom lines for review"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.custom_line_review",
+   "description": "When ticked, each save that flags a line sends a bell notice in the Desk to the Finance Team, Projects Manager and Executive Team users who can open estimates. A bell notice, never an email; the operations manager decides before it is switched on.",
+   "fieldname": "custom_line_notice",
+   "fieldtype": "Check",
+   "label": "Send reviewers a desk notice"
+  },
+  {
+   "fieldname": "column_break_review",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "review_note",
+   "fieldtype": "HTML",
+   "label": "How the review works",
+   "options": "<p class=\"text-muted small\">A <b>custom line</b> is one typed by hand, not picked from the suggestions a template offers. In the estimate editor it shows a <b>custom: needs review</b> tag. A reviewer approves it as a <b>one-off</b> for this estimate, or <b>adds it to a template</b>, under the template phase whose name matches the line's phase, so it is suggested next time. A new revision keeps what was approved; changing a line's description sends it back for review.</p>"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-10 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Estimating",
+ "name": "Estimating Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Finance Team"
+  },
+  {
+   "read": 1,
+   "role": "Estimator"
+  },
+  {
+   "read": 1,
+   "role": "Executive Team"
+  }
+ ],
+ "quick_entry": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -71,6 +71,7 @@
   "terms",
   "column_break_proposal",
   "quotation",
+  "change_order",
   "previous_revision",
   "prepared_by"
  ],
@@ -101,7 +102,7 @@
    "in_standard_filter": 1,
    "label": "Status",
    "no_copy": 1,
-   "options": "Draft\nIssued\nAccepted\nSuperseded",
+   "options": "Draft\nIssued\nAccepted\nApproved\nNot Approved\nSuperseded",
    "read_only": 1
   },
   {
@@ -452,6 +453,16 @@
    "read_only": 1
   },
   {
+   "depends_on": "eval:doc.project",
+   "description": "Made when this change order request is marked Approved.",
+   "fieldname": "change_order",
+   "fieldtype": "Link",
+   "label": "Change Order",
+   "no_copy": 1,
+   "options": "Change Order",
+   "read_only": 1
+  },
+  {
    "fieldname": "previous_revision",
    "fieldtype": "Link",
    "label": "Previous Revision",
@@ -515,7 +526,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-09 17:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate",

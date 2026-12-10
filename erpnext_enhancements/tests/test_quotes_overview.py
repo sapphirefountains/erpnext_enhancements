@@ -255,6 +255,19 @@ class TestResponse(unittest.TestCase):
 		self.assertEqual(qm.response_for(self.ctx(Q("A2"), estimate=est))["state"], "accepted")
 		self.assertEqual(qm.response_for(self.ctx(Q("A1"), estimate=est))["state"], "none")
 
+	def test_a_change_order_requests_decision_answers_its_last_quotation(self):
+		# The 2026-12-10 meeting: an estimate on a project is a change order request, Approved or Not Approved.
+		for status, state, label in (
+			("Approved", "accepted", "Change order request approved"),
+			("Not Approved", "rejected", "Change order request not approved"),
+		):
+			with self.subTest(status):
+				est = {"name": "EST-1", "status": status, "quotation": "A2"}
+				out = qm.response_for(self.ctx(Q("A2"), estimate=est))
+				self.assertEqual((out["state"], out["kind"], out["label"]), (state, "estimate", label))
+				self.assertEqual(qm.response_for(self.ctx(Q("A1"), estimate=est))["state"], "none")
+				self.assertEqual(qm.response_for(self.ctx(Q("A2", docstatus=0), estimate=est))["state"], "none")
+
 	def test_schedule_is_inferred_not_recorded(self):
 		est = {"name": "EST-1", "status": "Issued", "quotation": "A2"}
 		locked = [{"name": "SOV-1", "status": "Locked"}]

@@ -104,17 +104,17 @@ frappe.ui.form.on("Pay Application", {
 			);
 		}
 		// B6: the portal-ready spreadsheet (one row per line, change orders, G702 totals), for general
-		// contractors who take pay applications only through a payment portal. A GET download.
+		// contractors who take pay applications only through a payment portal. A GET download, as Excel or,
+		// for a portal that takes only CSV, as CSV (the 2026-12-10 meeting): the same rows either way.
 		if (!frm.is_new()) {
-			frm.add_custom_button(
-				__("Portal Spreadsheet"),
-				() =>
-					window.open(
-						"/api/method/erpnext_enhancements.api.estimating.pay_application_export?pay_application=" +
-							encodeURIComponent(frm.doc.name)
-					),
-				__("View")
-			);
+			const portal_sheet = (format) =>
+				window.open(
+					"/api/method/erpnext_enhancements.api.estimating.pay_application_export?pay_application=" +
+						encodeURIComponent(frm.doc.name) +
+						(format ? "&format=" + format : "")
+				);
+			frm.add_custom_button(__("Portal Spreadsheet (Excel)"), () => portal_sheet(""), __("View"));
+			frm.add_custom_button(__("Portal Spreadsheet (CSV)"), () => portal_sheet("csv"), __("View"));
 		}
 		if (frm.doc.previous_application) {
 			frm.add_custom_button(

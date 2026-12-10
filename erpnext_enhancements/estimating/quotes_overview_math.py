@@ -21,7 +21,8 @@ A quotation row answers four questions:
 
 **The response block is the extension point.** Today nobody records a customer's answer, so it is
 worked out from what exists, by *providers* tried strongest first (``RESPONSE_PROVIDERS``): an
-explicit response record, then a Sales Order, then Lost, then the Estimate's own Accepted status, then
+explicit response record, then a Sales Order, then Lost, then the Estimate's own Accepted status (or a change order request's
+Approved or Not Approved), then
 a contract schedule built from the estimate. Each returns the same small shape::
 
     {"state": "accepted" | "rejected" | "none",
@@ -340,19 +341,31 @@ def lost_response(ctx):
 	}
 
 
+#: An estimate status that answers its quotation: ``(state, label)``. Approved and Not Approved are a change
+#: order request's decision (``api.estimating.decide_change_order_request``, the 2026-12-10 meeting).
+ESTIMATE_DECISIONS = {
+	"Accepted": ("accepted", "Estimate marked Accepted"),
+	"Approved": ("accepted", "Change order request approved"),
+	"Not Approved": ("rejected", "Change order request not approved"),
+}
+
+
 def estimate_response(ctx):
-	"""The estimate behind it was marked Accepted and this is the quotation it issued last."""
+	"""The estimate behind it was marked Accepted, or decided as a change order request, and this is the
+	quotation it issued last."""
 	est = ctx.get("estimate")
 	q = ctx["quotation"]
-	if not est or est.get("status") != "Accepted" or est.get("quotation") != q.get("name"):
+	decision = ESTIMATE_DECISIONS.get((est or {}).get("status"))
+	if not decision or est.get("quotation") != q.get("name"):
 		return None
-	# Only a submitted quotation can be the one the customer accepted: not a draft, not a canceled one.
+	# Only a submitted quotation can be the one the customer answered: not a draft, not a canceled one.
 	if int(q.get("docstatus") or 0) != 1:
 		return None
+	state, label = decision
 	return {
-		"state": "accepted",
+		"state": state,
 		"kind": "estimate",
-		"label": "Estimate marked Accepted",
+		"label": label,
 		"on": None,
 		"by": None,
 		"note": f"{est.get('name')}",

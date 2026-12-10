@@ -111,6 +111,40 @@ already sent. A blank override inherits; `0` is a real rate.
   only on a line with no cost code yet, and the labor rate only on a labor line with no sheet price
   (`editor.labor_rate_fill`). A suggestion whose code the catalog refuses is not offered. The point is one name for one thing across estimators: the owner
   works from descriptions, not cost codes.
+- **Suggestions follow what a phase is called, not its number** (the 2026-12-10 meeting). Each
+  suggestion carries the phase labels it was seen under, the template's or the estimate's own, and its
+  code's catalog title; the editor offers it under a phase whose label matches (`rules.label_score`, twin
+  `editor.label_score`, held to `tests/data/phase_label_cases.json`): the share of the shorter label's
+  words found in the longer, joining words ignored, "prep" and "preparation" one word. So an estimate that
+  renamed 500 to "Electrical and controls" is offered the Build template's "600 Controls and electrical"
+  lines there, and never its "500 Mechanical room" ones ("Water treatment equipment" was, at the demo). An
+  estimate that kept the template's names sees exactly what it saw before, and a server older than this
+  sends no labels, so the editor falls back to the number.
+- **A custom line can wait for review** (the 2026-12-10 meeting), behind **Estimating Settings**
+  `custom_line_review`, off by default. A custom line is one whose description is in no enabled
+  template; with the switch on, saving it marks it **Needs Review** (`rules.review_status`,
+  `Estimate.set_review_status`), shown as a "custom: needs review" tag on its row. Finance or a project
+  manager (`rules.REVIEW_ROLES`, and they must be able to open the estimate) opens MORE > REVIEW CUSTOM
+  LINE and approves it as a **one-off**, or **adds it to a template** under the template phase whose name
+  matches the line's phase (`rules.catalog_phase`; never the job's quantity or cost), so it is suggested
+  next time (`api/estimating.review_custom_line`, which writes the line's three review fields only). The
+  status is the server's on every save, never the browser's; changing an approved line's description sends
+  it back for review; a new revision keeps every review. `custom_line_notice` (off, and only with the
+  review on) adds a bell notice in the Desk to the reviewers who can open estimates: type Alert, which
+  frappe never emails. The operations manager decides before either is switched on.
+- **A project's estimate is a change order request** (the 2026-12-10 meeting). It is the draft proposal:
+  revised with New Revision (each revision frozen as it was quoted) and sent as its Quotation. Change
+  Order Request > **Approved: Make Change Order** asks how the customer approved and the cause, then
+  makes the project's **Change Order** at the estimate's total (its description the title, its scope
+  addendum the priced phases, its cost basis the estimate and revision), records the customer's approval
+  on it through `api/change_order.record_customer_approval`, and marks the estimate **Approved** with a
+  link to it (`api/estimating.decide_change_order_request`). The project manager approves and locks the
+  change order on its own form, as before; the schedule of values takes it with Add Approved Change
+  Orders once it is locked. **Not Approved** records the reason; New Revision then makes the next try and
+  the turned-down revision keeps its status. Both decided statuses freeze the estimate like Superseded,
+  an Approved one is never revised, and the Quotes overview reads them as accepted and rejected. Making
+  the change order needs Change Order create and submit (a Projects Manager or Project Manager role); on
+  production every Estimator, Finance Team and Executive Team user has one, checked 2026-12-10.
 - **An estimate opens on its latest revision.** Opening a superseded revision goes to the newest one in
   its chain (`editor.follow_latest`; the route is replaced, so Back leaves the estimate instead of
   bouncing). It never redirects a page reached by Back or Forward (each opening stamps its history
@@ -157,14 +191,15 @@ Account, Opportunity and Project pickers need read on those doctypes.
 |---|---|---|
 | `estimate_math.py` | The pricing engine: `price_line`, `price_estimate`, `backfill_unit_cost` (cost from a sheet price, the operations manager 2026-11-06), banker's rounding, D15 rate resolution. Pure | the Estimate controller; twin in `public/js/estimating/estimate_math.js` |
 | `rules.py` | Cost codes checked against `quality/cost_codes.py` (FEE and `01 2116` refused: computed), default phase labels, missing phase rows, and the Quotation's rows (one per phase, allowances named, "by others" as exclusions). Pure | the controller, `api/estimating.py` |
-| `doctype/estimate/` | **Estimate** (`EST-.YY.-.####`): header, rates, phases, lines, totals; every save prices it again. Status Draft → Issued → Superseded (a superseded revision is read-only). `estimate.js` mounts the lines editor | form; `api/estimating.py` |
-| `doctype/estimate_line/`, `doctype/estimate_phase/` | Child tables: a priced line (inputs, overrides, every computed amount) and a phase (label, customer-facing scope, overrides, totals) | Estimate |
+| `doctype/estimate/` | **Estimate** (`EST-.YY.-.####`): header, rates, phases, lines, totals; every save prices it again. Status Draft → Issued → Superseded (a superseded revision is read-only); a change order request also Approved or Not Approved, both frozen, Approved linking its Change Order. `estimate.js` mounts the lines editor and holds the change order request buttons | form; `api/estimating.py` |
+| `doctype/estimating_settings/` | **Estimating Settings** (Single): `custom_line_review` and `custom_line_notice`, both off. System Manager writes it; `review_switches()` reads it, both off when it cannot be read | `Estimate.set_review_status`, `stream_setup` |
+| `doctype/estimate_line/`, `doctype/estimate_phase/` | Child tables: a priced line (inputs, overrides, every computed amount, its custom-line review) and a phase (label, customer-facing scope, overrides, totals) | Estimate |
 | `doctype/estimate_rate_card/` | Markup by cost type, contingency, insurance, fee, commission, use tax, labor cost per hour. One default | copied onto new Estimates |
 | `doctype/estimate_template/` (+ `_phase`, `_line`) | A value stream's phases, and the line descriptions suggested in each. One enabled template per `value_stream`; ticking the stream on an Estimate adds its phases (the checklist dialog of concept card 10 is gone, 2026-12-08) | `api/estimating.stream_setup`, the editor's `apply_streams` |
 | `data/estimate_templates.json` | The seeded templates: Design, Build, Custom Panel, Event and Rental, one per value stream, and Design-Build (no stream; kept for estimates made from it). No prices | `patches/seed_estimate_templates.py`, `patches/estimate_value_streams.py` |
 | `seed.py` | What the seed patches create (EST-SCOPE, its name, its zero price) and `run`, the never-raise wrapper they share | `patches/seed_estimate_*`, `api/estimating.py` |
 | `links.py` | `on_trash` for both sides of the Estimate ↔ Quotation link, so either can be deleted first | Quotation `doc_events`; `Estimate.on_trash` |
-| `../api/estimating.py` | `issue_quotation` (POST), `preview_quotation` (POST), `revisions` (GET), `new_revision` (POST), `cost_codes` (GET), `stream_setup` (GET: the value streams' templates and the per-phase description suggestions) | the form and the editor |
+| `../api/estimating.py` | `issue_quotation` (POST), `preview_quotation` (POST), `revisions` (GET), `new_revision` (POST), `cost_codes` (GET), `stream_setup` (GET: the value streams' templates, the per-phase description suggestions with their phase labels, and the review switch), `review_custom_line` (POST), `decide_change_order_request` (POST) | the form and the editor |
 | `../public/js/estimating/scope_item_title.js` | Global (`erpnext_enhancements.bundle.js`): ERPNext's Item link formatter shows a quotation line's `EST-SCOPE` as its phase, `item_name`, not `EST-SCOPE: <phase>` | every Quotation grid and list |
 | `../public/js/estimating/editor.js` | The lines editor (the v2 "Estimate2" board): phases that start folded (a short estimate opens whole, a long one only its first phase with a line still needing a cost), one tag line per row (cost type and code; their editors are under MORE), line rows that become cards under 720px, back-fill from price, totals and the "ready to accept" checks, sticky Save / Issue Quotation | `estimate_editor.bundle.js` + `.css`, loaded by `estimate.js` |
 | `../public/js/estimating/opportunity_estimate.js` | Create > Estimate and View > Estimates on an Opportunity, for the roles that may | `doctype_js` Opportunity |
@@ -234,7 +269,10 @@ as one "Estimating seed: <step>" Error Log that says what to do by hand.
 
 ## Schedule of Values and Pay Application (milestone 2)
 
-**Schedule of Values** (`SOV-.YY.-.####`): the contract broken into the lines the customer signed.
+**Schedule of Values** (`SOV-.YY.-.####`): the contract broken into the lines the customer signed. Its
+form opens on the **Lines** tab: the lines, the contract sum and the reconciliation; the retainage
+step-down, stored materials, milestones and billing mode are on the **Billing Terms** tab, and where it
+came from (estimate, contract, company) is a folded section there (the 2026-12-10 meeting).
 Typed by hand, or filled once from an Estimate (Create > Schedule of Values: one row per phase and cost
 type, or one per line). **It carries no cost and no markup field at all**: it goes to a general
 contractor, and a field that exists is one export away from leaving the building. It locks when its
@@ -422,10 +460,12 @@ Project Contract, then the project's newest contract; the phone from `Company.ph
 letterhead's number; the email from `Company.email`, else the signer's own. **Fill `Company.email`** (the
 Desk's Company record) to make the letter print a billing mailbox rather than the signer's email.
 
-**View > Portal Spreadsheet** downloads an `.xlsx` (`api/estimating.pay_application_export`, GET):
-one row per line in the column order the payment portals use, the change orders, the totals and the
-G702 lines, built by [`pay_app_export.py`](pay_app_export.py) (no frappe). The amount certified is
-not in it.
+**View > Portal Spreadsheet (Excel)** downloads an `.xlsx` and **(CSV)** a `.csv` of the same rows
+(`api/estimating.pay_application_export`, GET, `format=csv`; CSV from the 2026-12-10 meeting): one row
+per line in the column order the payment portals use, the change orders, the totals and the G702
+lines, built by [`pay_app_export.py`](pay_app_export.py) (no frappe). The amount certified is not in
+it. Either writer keeps a typed value that starts like a formula from running: `make_xlsx` writes it as
+text, and the CSV writer puts a `'` before it.
 
 ### Progress-billing reports (B9 follow-up)
 
@@ -633,8 +673,11 @@ Quotations** on the **Estimate**.
 
 ## Tests (bench-free, in CI)
 
-`tests/test_estimate_math.py`, `tests/test_estimating_rules.py`, `tests/test_estimate_controller.py`
-(frappe stub), `tests/test_estimating_api.py` (Issue Quotation, seeds, delete links; frappe stub) and
+`tests/test_estimate_math.py`, `tests/test_estimating_rules.py` (also phase labels, the custom-line
+review rule and the schedule's tab layout), `tests/test_estimate_controller.py` (frappe stub; also the
+review on save, the decided freeze and the 2026-12-10 demo save), `tests/test_estimating_api.py` (Issue
+Quotation, seeds, delete links, the review and change order request endpoints, the CSV export; frappe
+stub) and
 `tests/test_pay_app_math.py`, `tests/test_billing_controllers.py` (frappe stub),
 `tests/test_billing_reports.py` (the three reports, their roles and fields),
 `tests/test_pay_app_invoice.py` (B8: invoice math across a five-application job; the glue; frappe stub),

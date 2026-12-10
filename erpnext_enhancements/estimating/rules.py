@@ -200,40 +200,55 @@ SUGGESTIONS_PER_PHASE = 40
 
 def line_suggestions(template_lines, used):
 	"""Descriptions to suggest in each phase: ``{"120": [{"description", "cost_type", "cost_code",
-	"uom", "streams", "uses"}]}``.
+	"code_title", "uom", "streams", "phases", "uses"}]}``.
 
-	``template_lines`` are the enabled templates' lines with their ``value_stream``; ``used`` are rows
-	of ``phase_number, description, cost_type, cost_code, uom, n`` counted from estimates already
-	made. The same description in a phase is one suggestion whatever its case or spacing; it takes the
-	cost type, code and unit used most for it, else the template's. Most used first, then A to Z. The
-	point is one name for one thing across estimators (the owner's review, 2026-12-08). A suggestion
-	whose code :func:`code_problem` refuses (an old or computed code) is left out."""
+	``template_lines`` are the enabled templates' lines with their ``value_stream`` and ``phase_label``
+	(the template's label for the line's phase); ``used`` are rows of ``phase_number, phase_label,
+	description, cost_type, cost_code, uom, n`` counted from estimates already made, ``phase_label``
+	being that estimate's label for the phase. The same description in a phase is one suggestion
+	whatever its case or spacing; it takes the cost type, code and unit used most for it, else the
+	template's. Most used first, then A to Z. The point is one name for one thing across estimators
+	(the owner's review, 2026-12-08). A suggestion whose code :func:`code_problem` refuses (an old or
+	computed code) is left out.
+
+	``phases`` are the labels the description was seen under, and ``code_title`` its code's catalog
+	title: the editor offers a suggestion under a phase whose label matches one of them
+	(:func:`label_score`), not under a phase that merely shares its number. An estimate that renames
+	500 to "Electrical and controls" keeps its 500 apart from a template's "500 Mechanical room"
+	(the 2026-12-10 meeting: "Water treatment equipment" was offered under electrical)."""
 	merged = {}
 
 	def key(row):
 		desc = _SPACES.sub(" ", str(row.get("description") or "")).strip()
 		return em.phase_number(row.get("phase_number")), desc.casefold(), desc
 
+	def label_of(row, number):
+		label = _SPACES.sub(" ", str(row.get("phase_label") or "")).strip()
+		return label or (phase_label(number) if number else "")
+
+	def new_item(desc):
+		return {"description": desc, "streams": set(), "phases": {}, "uses": 0, "variants": {}, "template": None}
+
 	for row in used or []:
 		number, folded, desc = key(row)
 		if not folded:
 			continue
-		item = merged.setdefault(
-			(number, folded),
-			{"description": desc, "streams": set(), "uses": 0, "variants": {}, "template": None},
-		)
+		item = merged.setdefault((number, folded), new_item(desc))
 		n = int(row.get("n") or 0)
 		item["uses"] += n
 		variant = (row.get("cost_type") or "", normalize_code(row.get("cost_code")), row.get("uom") or "")
 		item["variants"][variant] = item["variants"].get(variant, 0) + n
+		label = label_of(row, number)
+		if label:
+			item["phases"].setdefault(label.casefold(), label)
 	for row in template_lines or []:
 		number, folded, desc = key(row)
 		if not folded:
 			continue
-		item = merged.setdefault(
-			(number, folded),
-			{"description": desc, "streams": set(), "uses": 0, "variants": {}, "template": None},
-		)
+		item = merged.setdefault((number, folded), new_item(desc))
+		label = label_of(row, number)
+		if label:
+			item["phases"].setdefault(label.casefold(), label)
 		if row.get("value_stream"):
 			item["streams"].add(row["value_stream"])
 		if item["template"] is None:
@@ -257,8 +272,10 @@ def line_suggestions(template_lines, used):
 				"description": item["description"],
 				"cost_type": cost_type if cost_type in em.COST_TYPES else "",
 				"cost_code": code,
+				"code_title": (CATALOG.get(code) or {}).get("title", "") if code else "",
 				"uom": uom,
 				"streams": sorted(item["streams"]),
+				"phases": [item["phases"][k] for k in sorted(item["phases"])],
 				"uses": item["uses"],
 			}
 		)
@@ -266,6 +283,144 @@ def line_suggestions(template_lines, used):
 		rows.sort(key=lambda r: (-r["uses"], r["description"].casefold()))
 		del rows[SUGGESTIONS_PER_PHASE:]
 	return out
+
+
+# ------------------------------------------------------------------------- what a phase is called
+
+#: Words that say nothing about what a phase is. "Electrical and controls" is {electrical, controls}.
+LABEL_STOP_WORDS = frozenset(
+	("a", "an", "and", "by", "for", "in", "of", "on", "phase", "phases", "the", "to", "with", "work", "works")
+)
+_NOT_WORD = re.compile(r"[^a-z0-9]+")
+_JOINED = re.compile(r"(?<=[a-z0-9])[-'’](?=[a-z0-9])")
+
+#: How alike two phase labels must be (:func:`label_score`) to be the same phase.
+LABEL_MATCH = 0.5
+
+
+def phase_words(label):
+	"""The words of a phase label that say what it is, in order, each once: ``"Start-up & training"`` ->
+	``["startup", "training"]``. Lower case; a hyphen or apostrophe inside a word joins it; ``&`` is "and";
+	:data:`LABEL_STOP_WORDS` go. The twin of ``editor.phase_words`` (``tests/data/phase_label_cases.json``)."""
+	text = _JOINED.sub("", str(label or "").casefold().replace("&", " and "))
+	out = []
+	for word in _NOT_WORD.split(text):
+		if word and word not in LABEL_STOP_WORDS and word not in out:
+			out.append(word)
+	return out
+
+
+def same_word(a, b):
+	"""Whether two label words are one word: equal, one a prefix of the other at four letters or more
+	("prep", "preparation"), or sharing their first six ("structure", "structural")."""
+	if a == b:
+		return True
+	short, long_ = sorted((a, b), key=len)
+	if len(short) >= 4 and long_.startswith(short):
+		return True
+	common = 0
+	for x, y in zip(a, b):
+		if x != y:
+			break
+		common += 1
+	return common >= 6
+
+
+def label_score(a, b):
+	"""How alike two phase labels are, 0 to 1: the share of the shorter label's words found in the longer.
+
+	Order and joining words do not count, so "Electrical and controls" and "Controls and electrical" score
+	1, "Mechanical" and "Mechanical room" 1, "Site preparation" and "Groundwork and prep" 0.5, and
+	"Electrical and controls" and "Mechanical room" 0. Two labels with :data:`LABEL_MATCH` or more are the
+	same phase. Pure; the twin of ``editor.label_score``."""
+	words_a, words_b = phase_words(a), phase_words(b)
+	if not words_a or not words_b:
+		return 0.0
+	short, long_ = (words_a, words_b) if len(words_a) <= len(words_b) else (words_b, words_a)
+	hits = sum(1 for w in short if any(same_word(w, x) for x in long_))
+	return hits / len(short)
+
+
+def catalog_key(description):
+	"""A description as the catalog compares it: whitespace runs collapsed (U+00A0 too), case folded."""
+	return _SPACES.sub(" ", str(description or "")).strip().casefold()
+
+
+def custom_line(description, known):
+	"""Whether a line's description is a custom one: typed, and in none of the templates' line lists
+	(``known``, a set of :func:`catalog_key` values). A blank description is not a line yet."""
+	key = catalog_key(description)
+	return bool(key) and key not in known
+
+
+#: The review a custom line gets (the 2026-12-10 meeting: finance and project management approve it as a
+#: one-off or add it to the catalog). Blank is a catalog line, or one made while the review was off.
+REVIEW_NEEDED = "Needs Review"
+REVIEW_ONE_OFF = "Approved One-off"
+REVIEW_CATALOG = "Added to Catalog"
+REVIEW_STATES = (REVIEW_NEEDED, REVIEW_ONE_OFF, REVIEW_CATALOG)
+
+#: A change order request that was decided (``api.estimating.decide_change_order_request``, the 2026-12-10
+#: meeting). It stays as it was decided, as a superseded revision stays as it was quoted.
+DECIDED_STATUSES = ("Approved", "Not Approved")
+
+#: Who reviews a custom line: finance and project management (the 2026-12-10 meeting). Each also needs to
+#: be able to open the estimate, which today means an estimating role as well (Estimate's permissions).
+REVIEW_ROLES = ("Finance Team", "Projects Manager", "Executive Team", "System Manager")
+
+
+def review_status(line, before, known, review_on, copied=False):
+	"""The review status a line should carry after a save. Pure, for the bench-free test.
+
+	``line`` is the line as saved, ``before`` the same row as stored before this save (None when the row
+	is new), ``known`` the catalog's :func:`catalog_key` set and ``review_on`` the Estimating Settings
+	switch. The status is the server's: what the browser sent is ignored, and the stored one is kept,
+	except that
+
+	* a description now in the catalog needs no review, so a waiting one is cleared;
+	* a description changed after its approval is a new line: it is reviewed again;
+	* with the switch on, a custom line with no status waits for review.
+
+	``copied`` is a new revision's first save: its rows are new but their status is the old revision's,
+	so what was approved there stays approved."""
+	key = catalog_key(line.get("description"))
+	if before is not None:
+		status = before.get("review_status") or ""
+		if status and catalog_key(before.get("description")) != key:
+			status = ""
+	elif copied:
+		status = line.get("review_status") or ""
+	else:
+		status = ""
+	if status not in REVIEW_STATES:
+		status = ""
+	if not custom_line(line.get("description"), known):
+		return "" if status == REVIEW_NEEDED else status
+	if not status and review_on:
+		return REVIEW_NEEDED
+	return status
+
+
+def catalog_phase(label, number, phases):
+	"""The template phase a line from an estimate's phase (``label``, ``number``) belongs under, or None.
+
+	``phases`` are one template's ``{"phase_number", "label"}`` rows. The label decides, as it does for the
+	suggestions (:func:`label_score`); the number breaks a tie, so a renamed 500 joins the template's
+	"Controls and electrical", not its "500 Mechanical room". A template with no phases (an event's) takes
+	only a phase-0 line."""
+	number = em.phase_number(number)
+	rows = [p for p in phases or [] if em.phase_number(p.get("phase_number"))]
+	if not rows:
+		return 0 if not number else None
+	best, best_key = None, None
+	for row in rows:
+		score = label_score(label or phase_label(number), row.get("label") or phase_label(row.get("phase_number")))
+		if score < LABEL_MATCH:
+			continue
+		rank = (score, em.phase_number(row.get("phase_number")) == number)
+		if best_key is None or rank > best_key:
+			best, best_key = em.phase_number(row.get("phase_number")), rank
+	return best
 
 
 def revision_chain(start, previous_of, next_of, read_rows, limit=100):

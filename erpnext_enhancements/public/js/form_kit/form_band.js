@@ -57,7 +57,8 @@ export const FORM_BANDS = {
 		status: {
 			field: "status",
 			label: "Status",
-			tones: { Draft: "neutral", Issued: "neutral", Accepted: "good", Superseded: "warn" },
+			// Approved and Not Approved: a change order request's decision (the 2026-12-10 meeting).
+			tones: { Draft: "neutral", Issued: "neutral", Accepted: "good", Approved: "good", "Not Approved": "danger", Superseded: "warn" },
 		},
 		pillar: (doc) => pillar_for(JOB_KIND_STREAM[text(doc.job_kind)] || "Build"),
 		facts: [
