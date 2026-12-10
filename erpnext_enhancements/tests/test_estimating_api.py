@@ -705,6 +705,134 @@ class TestSeeds(unittest.TestCase):
 		self.assertEqual(set(STORE["Estimate Template"]), {"Design-Build", "Event", "Custom Panel", "Design", "Rental"})
 		self.assertEqual(LOG["errors"], ["Estimating seed: template Build"])
 
+	# ------------------------------------------------ v1.901.0: the activity code on seeded template lines
+
+	def activity_patch(self):
+		return importlib.reload(importlib.import_module("erpnext_enhancements.patches.estimate_template_activity_codes"))
+
+	def old_site(self):
+		"""A site seeded before v1.901.0: the templates as seeded, every line's activity blank, and the lines
+		also stored as Estimate Template Line rows (what frappe.get_all reads and db.set_value writes)."""
+		seeded = importlib.import_module("erpnext_enhancements.patches.seed_estimate_templates")
+		for spec in seeded.load():
+			seeded._template(spec)
+		STORE["Estimate Template Line"] = {}
+		for name, tpl in STORE["Estimate Template"].items():
+			for row in tpl.get("lines") or []:
+				row["activity_code"] = ""
+				STORE["Estimate Template Line"][f"{name}-{row['idx']}"] = dict(
+					row, parent=name, parenttype="Estimate Template", parentfield="lines"
+				)
+		STORE["Comment"] = {}
+
+		def comment(doc, kind, text):
+			LOG["comments"].append(text)
+			STORE["Comment"][f"C{len(STORE['Comment']) + 1}"] = {
+				"reference_doctype": doc.doctype,
+				"reference_name": doc.name,
+				"content": text,
+			}
+
+		self._real_comment = FakeDoc.add_comment
+		FakeDoc.add_comment = comment
+		self.addCleanup(setattr, FakeDoc, "add_comment", self._real_comment)
+		return STORE["Estimate Template Line"]
+
+	def test_template_activity_patch_codes_only_blank_lines_that_still_match_the_seed(self):
+		lines = self.old_site()
+		lines["Build-15"]["description"] = "Wiring and conduit"  # edited in the Desk after seeding
+		lines["Design-Build-1"]["activity_code"] = "100"  # coded by hand already
+		before = {n: {k: v for k, v in r.items() if k != "activity_code"} for n, r in lines.items()}
+		self.activity_patch().execute()
+		self.assertEqual(LOG["errors"], [])
+		self.assertEqual(lines["Build-15"]["activity_code"], "", "edited: left blank")
+		self.assertEqual(lines["Design-Build-1"]["activity_code"], "100", "a code someone set is kept")
+		seeded = importlib.import_module("erpnext_enhancements.patches.seed_estimate_templates")
+		want = {}
+		for spec in seeded.load():
+			for i, row in enumerate(spec["lines"], start=1):
+				want[f"{spec['template_name']}-{i}"] = row[6]
+		want["Build-15"] = ""
+		want["Design-Build-1"] = "100"
+		self.assertEqual({n: r["activity_code"] for n, r in lines.items()}, want)
+		self.assertEqual(sum(1 for r in lines.values() if r["activity_code"]), 80)  # 81 seeded codes, one left
+		self.assertEqual(
+			{n: {k: v for k, v in r.items() if k != "activity_code"} for n, r in lines.items()},
+			before,
+			"nothing but the activity code is written",
+		)
+		self.assertEqual(len(LOG["comments"]), 1)
+		self.assertIn("Row 15: Wiring and conduit", LOG["comments"][0])
+		self.assertEqual(STORE["Comment"]["C1"]["reference_name"], "Build")
+		# A second run codes nothing more and does not repeat the comment.
+		snapshot = {n: r["activity_code"] for n, r in lines.items()}
+		self.activity_patch().execute()
+		self.assertEqual({n: r["activity_code"] for n, r in lines.items()}, snapshot)
+		self.assertEqual(len(LOG["comments"]), 1)
+
+	def test_template_activity_patch_never_raises(self):
+		self.old_site()
+		mod = self.activity_patch()
+		real = sys.modules["frappe"].db.set_value
+
+		def refuse(doctype, name, field, value=None, update_modified=True):
+			if doctype == "Estimate Template Line":
+				raise ValidationError_("refused")
+			return real(doctype, name, field, value, update_modified)
+
+		sys.modules["frappe"].db.set_value = refuse
+		try:
+			mod.execute()  # must not raise: a raising patch aborts the deploy
+		finally:
+			sys.modules["frappe"].db.set_value = real
+		names = ("Build", "Custom Panel", "Design", "Design-Build", "Event", "Rental")
+		self.assertEqual(sorted(LOG["errors"]), [f"Estimating seed: activity codes on template {n}" for n in names])
+
+	def test_template_activity_patch_skips_a_malformed_seed_row_and_codes_the_rest(self):
+		lines = self.old_site()
+		mod = self.activity_patch()
+		specs = mod.seed_estimate_templates.load()
+		broken = [dict(spec) for spec in specs]
+		design = next(spec for spec in broken if spec["template_name"] == "Design")
+		design["lines"] = [design["lines"][0][:3]] + list(design["lines"][1:])  # a row cut short
+		real = mod.seed_estimate_templates.load
+		mod.seed_estimate_templates.load = lambda: broken
+		try:
+			mod.execute()  # must not raise
+		finally:
+			mod.seed_estimate_templates.load = real
+		self.assertEqual(LOG["errors"], ["Estimating seed: activity codes on template Design"])
+		self.assertEqual(lines["Design-2"]["activity_code"], "", "that template is skipped whole")
+		self.assertEqual(lines["Build-1"]["activity_code"], "150", "the others are still coded")
+
+	def test_template_activity_plan_is_careful(self):
+		mod = self.activity_patch()
+		spec = {
+			"lines": [
+				[100, 1, "Project management", "Labor", "LAB-PM", "h", "000"],
+				[200, 1, "Twice", "Labor", "LAB-DIRECT", "h", "300"],
+				[200, 1, "Twice", "Labor", "LAB-DIRECT", "h", "400"],
+				[0, 1, "Fountain rental", "Equipment", "", "ea", ""],
+				[700, 1, "Odd", "Labor", "LAB-DIRECT", "h", "970"],
+				[300, 1, "No seventh value", "Labor", "LAB-DIRECT", "h"],
+			]
+		}
+		lines = [
+			{"name": "a", "idx": 1, "phase_number": 100, "description": " Project management ", "cost_type": "Labor", "cost_code": "lab-pm"},
+			{"name": "b", "idx": 2, "phase_number": 200, "description": "Twice", "cost_type": "Labor", "cost_code": "LAB-DIRECT"},
+			{"name": "c", "idx": 3, "phase_number": 0, "description": "Fountain rental", "cost_type": "Equipment", "cost_code": ""},
+			{"name": "d", "idx": 4, "phase_number": 700, "description": "Odd", "cost_type": "Labor", "cost_code": "LAB-DIRECT"},
+			{"name": "e", "idx": 5, "phase_number": 300, "description": "No seventh value", "cost_type": "Labor", "cost_code": "LAB-DIRECT"},
+			{"name": "f", "idx": 6, "phase_number": 100, "description": "Project management", "cost_type": "Expense", "cost_code": "LAB-PM"},
+			{"name": "g", "idx": 7, "phase_number": 100, "description": "Project management", "cost_type": "Labor", "cost_code": "LAB-PM", "activity_code": "50"},
+		]
+		fills, skipped = mod.plan(spec, lines)
+		# a: matches (spacing and case of the code do not count). b: the seed lists it twice, so it is ambiguous,
+		# and a line the seed knows is never "skipped". c, e: the seed has no activity for it. d: 970 is refused.
+		# f: another cost type is an edit. g: already coded ("50" is "050").
+		self.assertEqual(fills, [("a", "000")])
+		self.assertEqual(skipped, [(2, "Twice"), (6, "Project management")])
+
 
 class TestDeleteLinks(unittest.TestCase):
 	def setUp(self):
@@ -850,9 +978,87 @@ class TestStreamSetup(unittest.TestCase):
 		self.assertEqual(by_desc["Electrical connection"]["phases"], ["Electrical and controls"])
 		self.assertEqual(out["review"], {"enabled": True, "can_review": True})
 
+	def test_each_line_carries_its_activity_code(self):
+		# Choice C1-B: a picked suggestion fills the line's activity with the rest; used lines are grouped by it,
+		# so rules.line_suggestions can count which activity a description is coded to most.
+		self.assertIn("line.activity_code", self.query_text())
+		self.assertRegex(self.query_text(), r"group by [^;]*line\.activity_code")
+		self.frappe.get_list = lambda doctype, **k: [Row(name="Build", value_stream="Build")]
+		STORE["Estimate Template"]["Build"] = {
+			"name": "Build",
+			"value_stream": "Build",
+			"phases": [Row(phase_number=500, label="Mechanical room", scope_text="")],
+			"lines": [
+				Row(phase_number=500, description="Fountain pumps", cost_type="Equipment", cost_code="22 5216", activity_code="600", uom="ea"),
+				# A template line saved before the field existed reads None.
+				Row(phase_number=500, description="Pump vault", cost_type="Subcontract", cost_code="03 3000", uom="LS"),
+			],
+		}
+		self.frappe.db.sql = lambda query, values=None, **k: [
+			Row(phase_number=500, phase_label="Mechanical room", description="Pump vault", cost_type="Subcontract", cost_code="03 3000", activity_code="400", uom="LS", n=2)
+		]
+		by_desc = {r["description"]: r for r in api.stream_setup()["suggestions"]["500"]}
+		self.assertEqual(by_desc["Fountain pumps"]["activity_code"], "600")
+		self.assertEqual(by_desc["Pump vault"]["activity_code"], "400")
+
 	def query_text(self):
 		api.stream_setup()
 		return self.queries[-1][0]
+
+
+class TestEstimateBudgetByActivity(unittest.TestCase):
+	"""The report reads cost only for a person with permlevel 1 read on the estimate."""
+
+	def setUp(self):
+		reset()
+		self.report = importlib.import_module(
+			"erpnext_enhancements.estimating.report.estimate_budget_by_activity.estimate_budget_by_activity"
+		)
+		self.doc = make_estimate(
+			name="EST-26-0030",
+			lines=[
+				Row(idx=1, phase_number=500, description="Pump", cost_type="Equipment", activity_code="600", amount=1500.0, cost_amount=1000.0),
+				Row(idx=2, phase_number=120, description="Schematic design", cost_type="Labor", activity_code="", amount=1000.0, cost_amount=600.0),
+				Row(idx=3, phase_number=500, description="Tile", cost_type="Subcontract", activity_code="800", amount=0, by_others=1),
+			],
+		)
+		self.asked = []
+
+	def access(self, allowed):
+		def has_permlevel_access_to(fieldname, df=None, permission_type="read"):
+			self.asked.append(fieldname)
+			return allowed
+
+		self.doc.__dict__["has_permlevel_access_to"] = has_permlevel_access_to
+
+	def test_with_cost_access(self):
+		self.access(True)
+		cols, data, message = self.report.execute({"estimate": "EST-26-0030"})
+		self.assertIn("check_permission:read", self.doc.calls)
+		self.assertEqual(self.asked, ["total_cost"])
+		self.assertIn("cost_amount", [c["fieldname"] for c in cols])
+		self.assertEqual(
+			[(r["activity_title"], r["phases"], r.get("cost_amount"), r["amount"]) for r in data],
+			[
+				("600 Equipment Set", "500 Mechanical room", 1000.0, 1500.0),
+				("Not coded", "120 Schematic design", 600.0, 1000.0),
+				("Total", "", 1600.0, 2500.0),
+			],
+		)
+		self.assertIn("1 of 2 lines have no activity code yet", message)
+
+	def test_without_it_the_cost_is_never_read_or_shown(self):
+		self.access(False)
+		cols, data, message = self.report.execute({"estimate": "EST-26-0030"})
+		self.assertNotIn("cost_amount", [c["fieldname"] for c in cols])
+		self.assertTrue(all("cost_amount" not in r for r in data))
+		self.assertEqual(data[-1]["amount"], 2500.0)
+		self.assertIn("Cost is not shown", message)
+
+	def test_no_estimate_no_rows(self):
+		cols, data = self.report.execute({})
+		self.assertEqual(data, [])
+		self.assertTrue(cols)
 
 
 class TestReviewCustomLine(unittest.TestCase):
@@ -908,6 +1114,16 @@ class TestReviewCustomLine(unittest.TestCase):
 		)
 		self.assertNotIn("unit_cost", added, "never this job's cost")
 		self.assertIn("added to template Build, phase 600", LOG["comments"][-1])
+
+	def test_the_catalog_keeps_the_lines_activity_code(self):
+		self.doc.lines[0].activity_code = "700"
+		api.review_custom_line("EST-26-0020", "row-1", "catalog", template="Build")
+		self.assertEqual(STORE["Estimate Template"]["Build"]["lines"][-1]["activity_code"], "700")
+		self.doc.lines[0].activity_code = None
+		STORE["Estimate Line"]["row-1"] = {"review_status": "Needs Review"}
+		STORE["Estimate Template"]["Build"]["lines"] = [Row(phase_number=500, description="Water treatment equipment")]
+		api.review_custom_line("EST-26-0020", "row-1", "catalog", template="Build")
+		self.assertEqual(STORE["Estimate Template"]["Build"]["lines"][-1]["activity_code"], "")
 
 	def test_a_description_the_template_already_has_is_not_added_twice(self):
 		STORE["Estimate Template"]["Build"]["lines"].append(Row(phase_number=600, description="electrical  CONNECTION"))

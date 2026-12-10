@@ -331,7 +331,12 @@ class Estimate(Document):
 			line.phase_number = em.phase_number(line.phase_number)
 			line.description = (line.description or "").strip()
 			line.cost_code = rules.normalize_code(line.cost_code)
-			problem = rules.code_problem(line.cost_code)
+			# The Fountain Cost Codes activity, its own field beside the phase (choice C1-B): "50" saves as
+			# "050", blank stays blank (counted, never refused: D4), 970 Rework is refused (C10).
+			activity = rules.normalize_activity(line.get("activity_code"))
+			if activity != (line.get("activity_code") or ""):
+				line.activity_code = activity
+			problem = rules.code_problem(line.cost_code) or rules.activity_problem(activity)
 			if problem:
 				frappe.throw(
 					_("Line {0} ({1}): {2}").format(line.idx, escape_html(line.description), problem)

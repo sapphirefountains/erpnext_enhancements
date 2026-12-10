@@ -5,6 +5,10 @@
   "by others" listed as exclusions, never a cost.
 * ``estimating/data/estimate_templates.json``: every seeded line's code is in the catalog and its
   phase is one its template lists; the three job kinds the operations manager set for the first test are there.
+* The Fountain Cost Codes activity code (choice C1-B of ``docs/fountain-cost-codes.md``): three-digit
+  text beside the phase, 970 refused, the combined ``600-E``, the soft code note, the suggestions that
+  carry it, and every seeded template line's code. The JS twins answer ``tests/data/activity_code_cases.json``
+  the same way (``scripts/test_estimate_math.mjs``).
 * The doctype JSON: every cost, markup, margin and rate field is at permlevel 1, and only the
   2026-09-21 audience (Estimator, Finance Team, Executive Team, System Manager) can read level 1.
   That is the rule that keeps a wage from being worked out of a labor line.
@@ -12,6 +16,7 @@
 Run: python -m unittest erpnext_enhancements.tests.test_estimating_rules -v
 """
 
+import ast
 import json
 import os
 import unittest
@@ -168,6 +173,176 @@ class TestQuotation(unittest.TestCase):
 		self.assertEqual(rules.exclusions_html([]), "")
 
 
+class TestActivityCodes(unittest.TestCase):
+	"""Choice C1-B: the Fountain Cost Codes activity is its own field on each line, never the phase."""
+
+	@classmethod
+	def setUpClass(cls):
+		with open(os.path.join(APP, "tests", "data", "activity_code_cases.json"), encoding="utf-8") as fh:
+			cls.cases = json.load(fh)
+
+	def test_the_shared_cases(self):
+		for raw, want in self.cases["normalize"]:
+			self.assertEqual(rules.normalize_activity(raw), want, raw)
+		for code, want in self.cases["problem"]:
+			self.assertEqual(rules.activity_problem(code), want, code)
+		for code, want in self.cases["title"]:
+			self.assertEqual(rules.activity_title(code), want, code)
+		for activity, cost_type, want in self.cases["combined"]:
+			self.assertEqual(rules.activity_cost_code(activity, cost_type), want, (activity, cost_type))
+		for code, activity, want in self.cases["note"]:
+			self.assertEqual(rules.code_activity_note(code, activity), want, (code, activity))
+
+	def test_the_picker_offers_every_activity_but_rework(self):
+		codes = [row["code"] for row in rules.activity_options()]
+		self.assertEqual(codes[0], "000")
+		self.assertNotIn("970", codes)
+		self.assertEqual(len(codes), 17)
+		self.assertEqual(rules.activity_options()[8], {
+			"code": "600", "title": "Equipment Set", "field_use": 1, "cost_types": ["L", "M", "E"],
+		})
+
+	def test_a_code_suggests_its_home_activity_never_a_phase(self):
+		by_code = {row["code"]: row for row in rules.code_options()}
+		self.assertEqual(by_code["22 5216"]["activity"], "600")
+		self.assertEqual(by_code["LAB-PM"]["activity"], "000")
+		self.assertIsNone(by_code["LAB-DIRECT"]["activity"], "direct labor belongs to every field activity")
+		self.assertEqual(rules.home_activity("22 5216"), "600")
+		self.assertEqual(rules.home_activity("NOPE"), "")
+		self.assertEqual(rules.home_activity(""), "")
+
+	def test_the_letters_and_other(self):
+		self.assertEqual(rules.cost_type_letter("Expense"), "O")
+		self.assertEqual(rules.cost_type_letter("Labor"), "L")
+		self.assertEqual(rules.cost_type_letter(""), "")
+		self.assertEqual(rules.cost_type_letter(None), "")
+
+	def test_suggestions_carry_the_activity_used_most_else_the_templates(self):
+		template_lines = [
+			{"phase_number": 500, "description": "Fountain pumps", "cost_type": "Equipment", "cost_code": "22 5216", "activity_code": "600", "uom": "ea", "value_stream": "Build"},
+			{"phase_number": 500, "description": "Pump vault", "cost_type": "Subcontract", "cost_code": "03 3000", "activity_code": "400", "uom": "LS", "value_stream": "Build"},
+			{"phase_number": 500, "description": "Rework", "cost_type": "Labor", "cost_code": "LAB-DIRECT", "activity_code": "970", "uom": "h", "value_stream": "Build"},
+		]
+		used = [
+			# Lines made before the field existed: no activity, and they must not outvote the template's.
+			{"phase_number": 500, "description": "Fountain pumps", "cost_type": "Equipment", "cost_code": "22 5216", "activity_code": "", "uom": "ea", "n": 9},
+			{"phase_number": 500, "description": "Pump vault", "cost_type": "Subcontract", "cost_code": "03 3000", "activity_code": "300", "uom": "LS", "n": 2},
+			{"phase_number": 500, "description": "Pump vault", "cost_type": "Subcontract", "cost_code": "03 3000", "activity_code": None, "uom": "LS", "n": 5},
+		]
+		out = {r["description"]: r for r in rules.line_suggestions(template_lines, used)["500"]}
+		self.assertEqual(out["Fountain pumps"]["activity_code"], "600", "the template's, over uncoded use")
+		self.assertEqual(out["Pump vault"]["activity_code"], "300", "coded use beats the template")
+		self.assertEqual(out["Rework"]["activity_code"], "", "970 is never offered")
+
+	def test_the_line_doctypes_store_it_as_three_characters(self):
+		for name in ("Estimate Line", "Estimate Template Line"):
+			doc = doctype_json(name)
+			field = next(f for f in doc["fields"] if f["fieldname"] == "activity_code")
+			self.assertEqual((field["fieldtype"], field.get("length")), ("Data", 3), name)
+			order = doc["field_order"]
+			self.assertEqual(order.index("activity_code"), order.index("cost_code") + 1, name)
+			self.assertEqual(field.get("permlevel", 0), 0, name)  # not a cost: everyone who sees the line sees it
+
+
+class TestActivityBudget(unittest.TestCase):
+	"""The Estimate Budget by Activity report's rows (section 0.2 of docs/fountain-cost-codes.md)."""
+
+	LINES = [
+		{"activity_code": "600", "cost_type": "Equipment", "phase_number": 500, "amount": 100.10, "cost_amount": 80, "needs_cost": 0},
+		{"activity_code": "", "cost_type": "Labor", "phase_number": 120, "amount": 50, "cost_amount": 30},
+		{"activity_code": "600", "cost_type": "Labor", "phase_number": 510, "amount": 20, "cost_amount": 10, "needs_cost": 1},
+		{"activity_code": "000", "cost_type": "Labor", "phase_number": 0, "amount": 5, "cost_amount": 4},
+		{"activity_code": "600", "cost_type": "Equipment", "phase_number": 700, "amount": 0.20, "cost_amount": 0.10},
+		{"activity_code": "600", "cost_type": "Equipment", "phase_number": 500, "amount": 9, "cost_amount": 9, "by_others": 1},
+		{"activity_code": None, "cost_type": "Expense", "phase_number": 200, "amount": 1, "cost_amount": 1},
+	]
+
+	def test_rows_in_work_order_then_not_coded_and_phases_alongside(self):
+		rows, total = rules.activity_budget_rows(self.LINES, {500: "Mechanical room", 700: "Features"})
+		self.assertEqual(
+			[(r["activity_title"], r["code"], r["cost_type_text"], r["phases"], r["line_count"]) for r in rows],
+			[
+				("000 General Conditions / Project Management", "000-L", "Labor (L)", "No phase", 1),
+				("600 Equipment Set", "600-E", "Equipment (E)", "500 Mechanical room, 700 Features", 2),
+				("600 Equipment Set", "600-L", "Labor (L)", "510", 1),
+				("Not coded", "", "Labor (L)", "120 Schematic design", 1),
+				("Not coded", "", "Other (O)", "200 Groundwork and prep", 1),
+			],
+		)
+		self.assertEqual(rows[1]["amount"], 100.30)
+		self.assertEqual(rows[1]["cost_amount"], 80.10)
+		self.assertEqual(rows[2]["missing_cost"], 1)
+
+	def test_the_total_is_the_rows_to_the_cent_and_by_others_counts_nowhere(self):
+		rows, total = rules.activity_budget_rows(self.LINES)
+		self.assertEqual(total["line_count"], 6, "the by-others line is left out, as in the estimate's totals")
+		self.assertEqual(total["amount"], 176.30)
+		self.assertEqual(total["cost_amount"], 125.10)
+		self.assertEqual(total["amount"], round(sum(r["amount"] for r in rows), 2))
+		self.assertEqual(total["share"], 100.0)
+		self.assertAlmostEqual(sum(r["share"] for r in rows), 100.0, delta=0.3)
+		self.assertEqual(total["missing_cost"], 1)
+
+	def test_without_cost_read_the_cost_is_zero_and_nothing_breaks(self):
+		lines = [{k: v for k, v in line.items() if k != "cost_amount"} for line in self.LINES]
+		rows, total = rules.activity_budget_rows(lines)
+		self.assertEqual({r["cost_amount"] for r in rows}, {0.0})
+		self.assertEqual(total["amount"], 176.30)
+
+	def test_an_odd_stored_code_sits_after_the_list_and_before_not_coded(self):
+		rows, _total = rules.activity_budget_rows(
+			[
+				{"activity_code": "", "cost_type": "Labor", "amount": 1},
+				{"activity_code": "123", "cost_type": "Labor", "amount": 1},
+				{"activity_code": "990", "cost_type": "Labor", "amount": 1},
+				{"activity_code": "50", "cost_type": "Labor", "amount": 1},
+			]
+		)
+		self.assertEqual([r["activity_title"] for r in rows], ["990 Service & Maintenance", "050", "123", "Not coded"])
+
+	def test_nothing_to_count(self):
+		self.assertEqual(rules.activity_budget_rows([]), ([], None))
+		self.assertEqual(rules.activity_budget_rows([{"by_others": 1, "amount": 5}]), ([], None))
+		self.assertEqual(rules.activity_budget_rows(None), ([], None))
+
+	def test_cost_type_text_is_the_editors(self):
+		self.assertEqual(rules.cost_type_text("Expense"), "Other (O)")
+		self.assertEqual(rules.cost_type_text("Subcontract"), "Subcontract (S)")
+		self.assertEqual(rules.cost_type_text(""), "")
+		self.assertEqual(rules.cost_type_text(None), "")
+		self.assertEqual(rules.cost_type_text("Odd"), "Odd")
+
+	def test_the_report_definition(self):
+		base = os.path.join(APP, "estimating", "report", "estimate_budget_by_activity", "estimate_budget_by_activity")
+		with open(base + ".json", encoding="utf-8") as fh:
+			doc = json.load(fh)
+		with open(base + ".py", encoding="utf-8") as fh:
+			src = fh.read()
+		self.assertEqual(
+			(doc["name"], doc["report_type"], doc["module"], doc["is_standard"], doc["ref_doctype"], doc["add_total_row"]),
+			("Estimate Budget by Activity", "Script Report", "Estimating", "Yes", "Estimate", 0),
+		)
+		perms = doctype_json("Estimate")["permissions"]
+		may = {p["role"] for p in perms if p.get("report") and p.get("read") and not p.get("permlevel")}
+		self.assertEqual({r["role"] for r in doc["roles"]}, may, "exactly the roles that report on Estimate")
+		consts = {}
+		for node in ast.parse(src).body:
+			if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+				try:
+					consts[node.targets[0].id] = ast.literal_eval(node.value)
+				except ValueError:
+					pass
+		meta = {f["fieldname"]: f for f in doctype_json("Estimate Line")["fields"]}
+		for field in consts["LINE_FIELDS"]:
+			self.assertEqual(meta[field].get("permlevel", 0), 0, field)
+		for field in consts["COST_FIELDS"]:
+			self.assertEqual(meta[field].get("permlevel", 0), 1, field)
+		estimate = {f["fieldname"]: f for f in doctype_json("Estimate")["fields"]}
+		self.assertEqual(estimate[consts["COST_PROBE"]].get("permlevel"), 1)
+		self.assertIn("has_permlevel_access_to(COST_PROBE)", src)
+		self.assertIn("LINE_FIELDS + (COST_FIELDS if with_cost else ())", src, "cost is read only with access")
+
+
 class TestSeededTemplates(unittest.TestCase):
 	def setUp(self):
 		with open(os.path.join(APP, "estimating", "data", "estimate_templates.json")) as fh:
@@ -187,10 +362,12 @@ class TestSeededTemplates(unittest.TestCase):
 		for t in self.templates:
 			self.assertIn(t["job_kind"], job_kinds)
 			numbers = {p[0] for p in t["phases"]}
-			for number, include, description, cost_type, code, uom in t["lines"]:
+			for number, include, description, cost_type, code, uom, activity in t["lines"]:
 				where = f"{t['template_name']}: {description}"
 				self.assertIn(cost_type, em.COST_TYPES, where)
 				self.assertIsNone(rules.code_problem(code), where)
+				self.assertEqual(activity, rules.normalize_activity(activity), where)
+				self.assertIsNone(rules.activity_problem(activity), where)
 				self.assertIn(include, (0, 1), where)
 				if numbers:
 					self.assertIn(number, numbers, where)
@@ -198,6 +375,40 @@ class TestSeededTemplates(unittest.TestCase):
 					self.assertEqual(number, 0, where)
 				if code:
 					self.assertEqual(rules.default_cost_type(code), cost_type, where)
+
+	def test_the_seeded_activity_codes(self):
+		"""Section 0.4 of docs/fountain-cost-codes.md: every build-template line coded, PM on 000 (C4), and
+		in Event and Rental only the travel, delivery and teardown lines (200)."""
+		counts = {}
+		for t in self.templates:
+			coded = [line for line in t["lines"] if line[6]]
+			counts[t["template_name"]] = (len(coded), len(t["lines"]))
+			for line in t["lines"]:
+				if line[2] == "Project management":
+					self.assertEqual(line[6], "000", t["template_name"])
+		self.assertEqual(
+			counts,
+			{"Design-Build": (38, 38), "Build": (19, 19), "Design": (8, 8), "Custom Panel": (10, 10), "Event": (3, 7), "Rental": (3, 6)},
+		)
+		for name in ("Event", "Rental"):
+			t = next(t for t in self.templates if t["template_name"] == name)
+			self.assertEqual(
+				{line[2] for line in t["lines"] if line[6]},
+				{"Delivery and setup labor", "Teardown and pickup labor", "Travel"},
+			)
+			self.assertEqual({line[6] for line in t["lines"] if line[6]}, {"200"})
+
+	def test_seeded_lines_sit_in_their_codes_home_activity_but_one(self):
+		"""Each coded line agrees with its code's home activity, so none shows the soft note (C5), except
+		"Plan check and submittals": 150 Submittals & Permits work, done by the project manager (LAB-PM, home
+		000). That note is right, and stays."""
+		notes = []
+		for t in self.templates:
+			for line in t["lines"]:
+				note = rules.code_activity_note(line[4], line[6])
+				if note:
+					notes.append((t["template_name"], line[2]))
+		self.assertEqual(notes, [("Build", "Plan check and submittals")])
 
 	def test_no_prices_are_seeded(self):
 		raw = open(os.path.join(APP, "estimating", "data", "estimate_templates.json")).read()
@@ -285,6 +496,7 @@ class TestValueStreams(unittest.TestCase):
 				"cost_type": "Labor",
 				"cost_code": "LAB-PM",
 				"code_title": rules.CATALOG["LAB-PM"]["title"],
+				"activity_code": "",
 				"uom": "h",
 				"streams": ["Build", "Design"],
 				"phases": ["Design and planning"],

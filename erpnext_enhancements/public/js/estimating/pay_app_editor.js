@@ -74,6 +74,22 @@ export function group_of(line) {
 	return n >= 100 ? n - (n % 100) : 0;
 }
 
+/**
+ * Each group's label: the phase_label its lines carry (copied from the estimate with the schedule), else
+ * the estimate's own (__onload.phase_labels, for lines made before v1.901.0), else none (the default).
+ * The twin of billing_reports.group_labels.
+ */
+export function group_labels(lines, fallback) {
+	const out = {};
+	for (const [k, v] of Object.entries(fallback || {})) if (v) out[Math.trunc(Number(k) || 0)] = v;
+	for (const line of lines || []) {
+		const label = String(line.phase_label || "").trim();
+		const g = group_of(line);
+		if (label && g && g !== "co") out[g] = label;
+	}
+	return out;
+}
+
 export function groups(lines) {
 	const out = new Map();
 	for (const line of lines) {
@@ -84,10 +100,10 @@ export function groups(lines) {
 	return [...out.entries()].sort(([a], [b]) => (a === "co" ? 1 : b === "co" ? -1 : a - b));
 }
 
-function group_title(g) {
+export function group_title(g, labels) {
 	if (g === "co") return __("Change orders");
 	if (!g) return __("Lines");
-	return `${g} ${DEFAULT_PHASE_LABELS[g] || __("Phase {0}", [g])}`;
+	return `${g} ${(labels && labels[g]) || DEFAULT_PHASE_LABELS[g] || __("Phase {0}", [g])}`;
 }
 
 function editable(frm) {
@@ -218,6 +234,7 @@ export function draw(frm) {
 	lines.forEach((l, i) => (byKey[l.line_key] = priced.lines[i]));
 	const st = state(frm);
 	const grouped = groups(lines);
+	const labels = group_labels(lines, (frm.doc.__onload || {}).phase_labels);
 	if (st.open === null) {
 		st.open = new Set(
 			lines.length <= 12 ? grouped.map(([g]) => String(g)) : grouped.filter(([, ls]) => ls.some((l) => Number(l.this_period_pct))).map(([g]) => String(g))
@@ -252,7 +269,7 @@ export function draw(frm) {
 			const rows = ls.map((l) => byKey[l.line_key]);
 			return `<div class="phase" data-g="${esc(g)}">
 				<button class="ph" type="button" data-act="toggle" aria-expanded="${open}">${open ? CHEVRON_OPEN : CHEVRON}
-					<span class="t">${esc(group_title(g))}</span>
+					<span class="t">${esc(group_title(g, labels))}</span>
 					<span class="s">${money(pm.dollars(sumCents(rows, "scheduled_value")))}</span>
 					<span class="a" data-g-amt="${esc(g)}">${money(pm.dollars(sumCents(rows, "this_period")))}</span></button>
 				<div class="lines" ${open ? "" : "hidden"}>

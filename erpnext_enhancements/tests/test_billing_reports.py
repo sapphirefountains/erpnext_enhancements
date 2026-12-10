@@ -269,6 +269,29 @@ class TestBilledVsScheduled(unittest.TestCase):
 		},
 	]
 
+	def test_a_group_keeps_its_schedules_label(self):
+		"""A group is titled with its estimate's words, never the default label for its number
+		(docs/fountain-cost-codes.md 4.4): the row's own phase_label first, then the estimate's label,
+		then the default."""
+		lines = [
+			{"idx": 1, "phase_number": 200, "phase_label": "Site preparation", "scheduled_value": 10, "billed_to_date": 0},
+			{"idx": 2, "phase_number": 300, "scheduled_value": 10, "billed_to_date": 0},
+			{"idx": 3, "phase_number": 800, "scheduled_value": 10, "billed_to_date": 0},
+			{"idx": 4, "phase_number": 120, "phase_label": "Design", "scheduled_value": 10, "billed_to_date": 0},
+		]
+		rows = br.billed_rows(lines, labels={300: "Wet rough-in", 200: "Overridden by the row"})
+		self.assertEqual(
+			[r["label"] for r in rows],
+			["100 Design", "200 Site preparation", "300 Wet rough-in", "800 Maintenance"],
+		)
+
+	def test_group_labels_ignore_change_orders_and_unphased_lines(self):
+		lines = [
+			{"phase_number": 500, "phase_label": "CO work", "change_order": "CO-1"},
+			{"phase_number": 0, "phase_label": "Event"},
+		]
+		self.assertEqual(br.group_labels(lines, {"600": "Controls", "700": ""}), {600: "Controls"})
+
 	def test_by_phase_change_orders_last(self):
 		rows = br.billed_rows(self.LINES)
 		labels = [r["label"] for r in rows]

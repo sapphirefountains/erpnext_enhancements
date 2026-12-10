@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.901.0] - 2026-12-10
+
+### Added
+
+- **Estimating: a Fountain Cost Codes activity code on each line, beside the phase (choice C1-B).**
+  The operations manager decided that phases are Sapphire's own and not part of the cost coding, so phases
+  are unchanged and the "Fountain Cost Codes" list (18 activities, 000 to 990) is a field of its own.
+  Plan and choices: `docs/fountain-cost-codes.md`, section 0, approved 2026-12-10.
+  - **The field.** `activity_code` on Estimate Line and Estimate Template Line: Data, three characters,
+    checked on save against `quality/cost_codes.ACTIVITY_CODES`. "50" or "0" are saved as `050` and `000`.
+    970 Rework is refused on an estimate and a template, because it is job cost only. A blank is allowed
+    and counted on the readiness card, never required.
+  - **Why text, not a number.** `000` General Conditions / Project Management is a real code. An Int
+    field stores it as 0, and 0 already means "no phase" everywhere in this module, so the first
+    proposal had to renumber it 050. As text it keeps its zeros and the list needs no edit.
+  - **The combined code** (`600-E`: the activity and the cost type's letter, Expense shown as "Other (O)")
+    is computed on the tag line and in the report, never stored, so it cannot go stale.
+  - **A cost code suggests an activity, never a phase.** Each catalog code has a home activity
+    (`cost_codes.HOME_ACTIVITY`, 81 entries; project management and supervision are 000). Picking a code
+    or a suggestion fills a blank activity only. A line coded outside its code's home gets a soft note.
+    Nothing on the server fills it, so saving an existing estimate never changes it.
+  - **It travels** with a picked suggestion (the activity used most for that description, else the
+    template's), into a new revision, and into a template from a reviewed custom line.
+  - **Not changed:** the quotation's rows, and the Schedule of Values and pay applications, which stay by
+    phase and cost type with "5.1" item numbers.
+- **Estimate Budget by Activity**, a Script Report on Estimate: one estimate's lines by activity and cost
+  type, with the phases they sit in, lines, lines missing cost, cost, price and share. Lines with no
+  activity come last as "Not coded". The cost column needs permlevel 1 read on the estimate, checked with
+  `has_permlevel_access_to`, because a Script Report runs server-side where field-level read checks do
+  not reach; without it the report never reads `cost_amount`. Its own total row, from whole cents.
+- **Twelve MasterFormat sections** added to the catalog (`quality/cost_codes.py`), each verified against
+  the 2011 and 2012 editions' numbers and titles, for activities the catalog had no code for.
+- **The seeded templates are coded** (`estimating/data/estimate_templates.json`): all 75 lines of the four
+  build templates, and in Event and Rental only travel, delivery and teardown (200).
+- **Patch `estimate_template_activity_codes`** (approved by the operations manager, 2026-12-10): on an
+  existing site it codes a template line only when the template exists, the line still matches its seed
+  row on phase, description, cost type and code, and its activity is blank. It writes nothing else, with
+  `update_modified=False`, and comments a template with any line it skipped. It never raises: a
+  template it cannot read is logged and the others go on.
+
+### Fixed
+
+- **The pay application editor and Billed vs Scheduled title a phase group with the estimate's own name
+  for it.** Both used the *default* label for the phase number, so an estimate that renamed 500 to
+  "Electrical and controls" showed its schedule's group as "500 Mechanical room". Schedule of Values and
+  Pay Application lines now store `phase_label`, copied from the estimate. Rows made before this read the
+  estimate's labels when drawn (`schedule_of_values.estimate_phase_labels`, the pay application's
+  `onload`), so no backfill is needed.
+
 ## [1.900.1] - 2026-12-10
 
 ### Fixed

@@ -10,6 +10,7 @@
   "description",
   "cost_type",
   "cost_code",
+  "activity_code",
   "basis",
   "by_others",
   "column_break_qty",
@@ -89,6 +90,13 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Cost Code"
+  },
+  {
+   "description": "The Fountain Cost Codes activity, three digits: 000 General Conditions to 990 Service & Maintenance. Separate from the phase; with the cost type it reads 600-E. Picking a cost code suggests it. Blank is allowed and counted; 970 Rework is refused.",
+   "fieldname": "activity_code",
+   "fieldtype": "Data",
+   "label": "Activity Code",
+   "length": 3
   },
   {
    "description": "Where the number came from. Allowance lines print as allowances on the quotation.",
@@ -379,7 +387,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-10 12:00:00.000000",
+ "modified": "2026-12-10 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate Line",

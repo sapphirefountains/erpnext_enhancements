@@ -179,7 +179,7 @@ class TestResourceCodes(unittest.TestCase):
 class TestMigration(unittest.TestCase):
     def test_every_old_code_reads_forward(self):
         """A historical estimate must always resolve."""
-        declared = {row["old_code"] for row in cc.COST_CODES}
+        declared = {row["old_code"] for row in cc.COST_CODES if row["old_code"]}
         declared |= {row["old_code"] for row in cc.RESOURCE_CODES}
         declared |= set(cc.RETIRED_CODES)
         for old in declared:
@@ -204,11 +204,122 @@ class TestMigration(unittest.TestCase):
             self.assertIn(cc.SPLIT_PRIMARY[old], homes)
             self.assertEqual(cc.OLD_TO_NEW[old], cc.SPLIT_PRIMARY[old])
 
+    def test_a_blank_old_code_is_only_a_section_added_after_the_renumbering(self):
+        """A code added for the activity list has no old code; nothing old may resolve to it."""
+        for row in cc.COST_CODES:
+            if not row["old_code"]:
+                self.assertIn(row["section"], cc.SECTIONS_ADDED_2011_2012_ONLY, row["cost_code"])
+                self.assertNotIn(row["cost_code"], cc.OLD_TO_NEW.values())
+        self.assertNotIn("", cc.OLD_TO_NEW)
+
     def test_retired_codes_point_at_something_live(self):
         live = {r["cost_code"] for r in cc.COST_CODES}
         live |= {r["resource_code"] for r in cc.RESOURCE_CODES}
         for old, (new, _why) in cc.RETIRED_CODES.items():
             self.assertIn(new, live, "%s is superseded by %s, which does not exist" % (old, new))
+
+
+class TestAddedSections(unittest.TestCase):
+    def test_each_added_section_is_in_the_list_and_used_once(self):
+        used = [row["section"] for row in cc.COST_CODES]
+        for section in cc.SECTIONS_ADDED_2011_2012_ONLY:
+            self.assertIn(section, cc.MASTERFORMAT_SECTIONS)
+            self.assertEqual(used.count(section), 1, section)
+
+    def test_the_added_titles_are_csi_verbatim(self):
+        """Read from MasterFormat Numbers & Titles, March 2011 and April 2012. Pinned so a later edit to
+        the dict that "tidies" a title shows up here as well."""
+        self.assertEqual(
+            {s: cc.MASTERFORMAT_SECTIONS[s] for s in cc.SECTIONS_ADDED_2011_2012_ONLY},
+            {
+                "01 33 00": "Submittal Procedures",
+                "01 41 00": "Regulatory Requirements",
+                "01 71 13": "Mobilization",
+                "01 71 23": "Field Engineering",
+                "01 77 00": "Closeout Procedures",
+                "01 78 00": "Closeout Submittals",
+                "01 78 36": "Warranties",
+                "03 37 13": "Shotcrete",
+                "10 14 00": "Signage",
+                "10 30 00": "Fireplaces and Stoves",
+                "22 05 29": "Hangers and Supports for Plumbing Piping and Equipment",
+                "23 11 23": "Facility Natural-Gas Piping",
+            },
+        )
+
+
+class TestActivityCodes(unittest.TestCase):
+    """The Fountain Cost Codes list as each line's activity code (docs/fountain-cost-codes.md, C1-B)."""
+
+    def codes(self):
+        return [row["code"] for row in cc.ACTIVITY_CODES]
+
+    def test_nineteen_less_change_orders_in_work_order(self):
+        codes = self.codes()
+        self.assertEqual(len(codes), 18)  # the sheet's 19 rows less CO-###, which is not an activity
+        self.assertEqual(codes, sorted(codes))
+        self.assertEqual(len(codes), len(set(codes)))
+        self.assertEqual(set(cc.ACTIVITY_BY_CODE), set(codes))
+
+    def test_codes_are_three_digit_text_as_the_sheet_writes_them(self):
+        """Text, so 000 keeps its zeros: as a number it would read 0, which means "nothing"."""
+        for code in self.codes():
+            self.assertIsInstance(code, str)
+            self.assertRegex(code, r"^[0-9]{3}$")
+        self.assertEqual(cc.ACTIVITY_CODES[0]["code"], "000")
+        self.assertTrue(cc.ACTIVITY_CODES[0]["title"].startswith("General Conditions"))
+
+    def test_every_activity_is_complete(self):
+        for row in cc.ACTIVITY_CODES:
+            for field in ("title", "includes", "excludes", "reference"):
+                self.assertTrue(row[field].strip(), "%s has no %s" % (row["code"], field))
+            self.assertTrue(set(row["cost_types"]) <= set(cc.COST_TYPE_LETTERS.values()), row["code"])
+            self.assertIn(row["field_use"], (0, 1))
+            self.assertNotIn("planned", row)  # the planner is not part of C1-B
+
+    def test_only_rework_is_refused_on_an_estimate(self):
+        refused = [r["code"] for r in cc.ACTIVITY_CODES if not r["on_estimate"]]
+        self.assertEqual(refused, ["970"])
+
+    def test_office_only_is_design_and_submittals(self):
+        office = [r["code"] for r in cc.ACTIVITY_CODES if not r["field_use"]]
+        self.assertEqual(office, ["100", "150"])
+
+    def test_a_letter_for_every_cost_type(self):
+        self.assertEqual(set(cc.COST_TYPE_LETTERS), COST_TYPES)
+        self.assertEqual(sorted(cc.COST_TYPE_LETTERS.values()), ["E", "L", "M", "O", "S"])
+
+
+class TestHomeActivity(unittest.TestCase):
+    def test_every_code_has_exactly_one_entry(self):
+        codes = {r["cost_code"] for r in cc.COST_CODES} | {r["resource_code"] for r in cc.RESOURCE_CODES}
+        self.assertEqual(set(cc.HOME_ACTIVITY), codes)
+
+    def test_every_home_is_an_activity(self):
+        for code, home in cc.HOME_ACTIVITY.items():
+            if home is not None:
+                self.assertIn(home, cc.ACTIVITY_BY_CODE, code)
+
+    def test_no_home_only_for_computed_codes_and_direct_labor(self):
+        computed = {r["cost_code"] for r in cc.COST_CODES if r["is_overhead"]}
+        computed |= {r["resource_code"] for r in cc.RESOURCE_CODES if r["is_overhead"]}
+        homeless = {code for code, home in cc.HOME_ACTIVITY.items() if home is None}
+        self.assertEqual(homeless, computed | {"LAB-DIRECT"})
+
+    def test_no_code_lives_in_an_activity_an_estimate_refuses(self):
+        refused = {r["code"] for r in cc.ACTIVITY_CODES if not r["on_estimate"]}
+        self.assertFalse({c for c, h in cc.HOME_ACTIVITY.items() if h in refused})
+
+    def test_the_three_calls_the_owner_approved(self):
+        """C7, 2026-12-10: equipment room piping 600, manifolds 500, solenoid valves 600."""
+        self.assertEqual(cc.HOME_ACTIVITY["22 5213.16"], "600")
+        self.assertEqual(cc.HOME_ACTIVITY["22 5213.26"], "500")
+        self.assertEqual(cc.HOME_ACTIVITY["22 5223.16"], "600")
+
+    def test_project_management_and_supervision_live_in_000(self):
+        """C4: PM and supervision on General Conditions, never in a production activity."""
+        for code in ("LAB-PM", "LAB-SUPT", "LAB-PE", "LAB-COORD", "LAB-EXEC"):
+            self.assertEqual(cc.HOME_ACTIVITY[code], "000", code)
 
 
 if __name__ == "__main__":

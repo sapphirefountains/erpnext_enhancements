@@ -191,6 +191,47 @@ stages are **110 Predesign, 120 Schematic design, 130 Design development, 140 Co
 documents**, nested inside **100 Design and planning**; construction is 200 to 700. A job with no
 phases (an event) leaves every line at phase 0, and each line is its own line on the quotation.
 
+## Activity codes (Fountain Cost Codes, v1.901.0)
+
+Phases are Sapphire's own and are **not** part of the cost coding (the operations manager, 2026-12-10).
+The Fountain Cost Codes are a separate **activity code** on each line: `activity_code` on Estimate Line
+and Estimate Template Line, one of the 18 codes in `quality/cost_codes.ACTIVITY_CODES` (000 General
+Conditions / Project Management to 990 Service & Maintenance). The design and its choices are in
+[`docs/fountain-cost-codes.md`](../../docs/fountain-cost-codes.md), section 0.
+
+- **Three-digit text, not a number.** `000` is a real code, and a number field would store it as 0,
+  which is "no phase" everywhere else in this module. "50" or "0" typed are saved as `050` and `000`
+  (`rules.normalize_activity`), and anything not on the list is refused on save, as a cost code is
+  (`rules.activity_problem`). **970 Rework is refused** on an estimate and a template: it is job cost only.
+- **Blank is allowed and counted** (D4): the readiness card shows "Activity code on every line", a warning
+  that never blocks Issue Quotation.
+- **The combined code `600-E`** is the activity and the cost type's letter (Labor L, Material M,
+  Equipment E, Subcontract S, Expense O, shown as "Other (O)"). It is computed where it is shown, the tag
+  line and the report, and never stored (D3).
+- **A cost code suggests an activity, never a phase** (C5). Each catalog code has a home activity
+  (`cost_codes.HOME_ACTIVITY`): picking a code, or a suggestion, fills a *blank* activity only. A line coded
+  outside its code's home gets a soft note on its tag line, never a refusal. Project management and
+  supervision are 000 (C4).
+- **Where it travels:** a picked suggestion carries the activity used most for that description, else the
+  template's (`rules.line_suggestions`, `stream_setup`); a new revision copies it with the line; a reviewed
+  custom line added to a template keeps it (`_add_to_template`). Nothing on the server fills it from the
+  code, so a saved estimate never changes under someone.
+- **The Schedule of Values and pay applications stay by phase and cost type** (D2), with their "5.1"
+  item numbers; the quotation's rows are still phases.
+- **The seeded templates are coded** (`data/estimate_templates.json`, a seventh value on each line):
+  every line of the four build templates, and in Event and Rental only travel, delivery and teardown
+  (200). On an existing site `patches/estimate_template_activity_codes.py` codes a template line only
+  while it is blank and still matches its seed row; it writes nothing else and comments on what it skipped.
+
+**Estimate Budget by Activity** (Script Report, reference doctype Estimate, the four roles that report
+on it): one estimate's lines by activity and cost type, the phases they sit in alongside, with lines,
+lines missing cost, cost, price and share of price; "Not coded" last. A line by others counts nowhere, as
+in the estimate's totals. The rows are `rules.activity_budget_rows`, in whole cents, with the report's
+own total row. **Cost is read only behind `has_permlevel_access_to`** on the estimate: a Script Report
+runs server-side, where field-level checks do not reach, so without permlevel 1 read the report never
+reads `cost_amount` and shows no Cost column. It is the budget side of job cost; the actual side waits
+for purchases and timesheets to carry the code.
+
 ## Who sees what
 
 Cost, markup, margin, commission and every rate are at **permlevel 1**, readable only by
@@ -207,7 +248,8 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | File | Purpose | Wiring |
 |---|---|---|
 | `estimate_math.py` | The pricing engine: `price_line`, `price_estimate`, `backfill_unit_cost` (cost from a sheet price, the operations manager 2026-11-06), banker's rounding, D15 rate resolution. Pure | the Estimate controller; twin in `public/js/estimating/estimate_math.js` |
-| `rules.py` | Cost codes checked against `quality/cost_codes.py` (FEE and `01 2116` refused: computed), default phase labels, missing phase rows, and the Quotation's rows (one per phase, allowances named, "by others" as exclusions). Pure | the controller, `api/estimating.py` |
+| `rules.py` | Cost codes checked against `quality/cost_codes.py` (FEE and `01 2116` refused: computed), activity codes (normalized, checked, the combined code, the soft note, the budget rollup), default phase labels, missing phase rows, and the Quotation's rows (one per phase, allowances named, "by others" as exclusions). Pure | the controller, `api/estimating.py`, the activity report |
+| `report/estimate_budget_by_activity/` | **Estimate Budget by Activity**: one estimate by activity and cost type; cost only with permlevel 1 read | Script Report |
 | `doctype/estimate/` | **Estimate** (`EST-.YY.-.####`): header, rates, phases, lines, totals; every save prices it again. Status Draft → Issued → Superseded (a superseded revision is read-only); a change order request also Approved or Not Approved, both frozen, Approved linking its Change Order. `estimate.js` mounts the lines editor and holds the change order request buttons | form; `api/estimating.py` |
 | `doctype/estimating_settings/` | **Estimating Settings** (Single): `custom_line_review` and `custom_line_notice`, both off. System Manager writes it; `review_switches()` reads it, both off when it cannot be read | `Estimate.set_review_status`, `stream_setup` |
 | `doctype/estimate_line/`, `doctype/estimate_phase/` | Child tables: a priced line (inputs, overrides, every computed amount, its custom-line review) and a phase (label, customer-facing scope, overrides, totals) | Estimate |
@@ -229,6 +271,7 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `seed_estimate_rate_card` | One empty default **Standard** rate card, every rate 0 (the repo is public; Finance types the rates). Skipped when any card exists |
 | `seed_estimate_templates` | The templates, insert-only by name |
 | `estimate_value_streams` | The Design and Rental templates, a `value_stream` on the seeded ones lacking it, and an older estimate's streams ticked from its job kind (v1.892.0) |
+| `estimate_template_activity_codes` (v1.901.0) | Each seeded template line's activity code, only where it is blank and the line still matches its seed row (phase, description, cost type, code); a line edited or added since is left blank and named in a comment on its template. Writes nothing else. Approved by the operations manager, 2026-12-10 |
 | `seed_estimate_scope_item` | Item **EST-SCOPE** (`SERVICE, ESTIMATE SCOPE`, non-stock, sales only, unit Unit) that every Quotation line uses, and a **0 Item Price** for it on the default selling price list |
 | `estimate_labor_burden` (v1.891.0) | Each stored `markup_labor` moves to `labor_burden_pct`, on rate cards and estimates; an estimate's figures are re-stored only when its total stays the same to the cent, else it is left alone and named in the Error Log |
 | `estimate_rate_multipliers` (v1.895.0) | The labor burden and insurance percents become multipliers (`1 + pct/100`) on estimates, with their insurance overrides; a rate card value above 1 and inside the field's band (burden up to 3, insurance up to 1.25) is taken as a multiplier already; overrides convert once, and a skipped estimate's are named in the Error Log. Re-stores an estimate only when every line, phase and the total stay the same to the cent. Rule confirmed by the operations manager, 2026-12-09 |
@@ -294,7 +337,12 @@ Typed by hand, or filled once from an Estimate (Create > Schedule of Values: one
 type, or one per line). **It carries no cost and no markup field at all**: it goes to a general
 contractor, and a field that exists is one export away from leaving the building. It locks when its
 lines equal the contract sum; once locked only change-order rows can join, and it unlocks only before
-anything is certified. Each row has a `line_key` minted once (`quality.stable_keys`).
+anything is certified. Each row has a `line_key` minted once (`quality.stable_keys`). Each row also
+stores its phase's label, `phase_label`, copied from the estimate with the schedule and onto each pay
+application line (v1.901.0), so the pay application editor and Billed vs Scheduled title a group with the
+name the estimate gave the phase. Before, both used the *default* label for the number, so a renamed
+phase showed under the wrong name. Rows made earlier read the estimate's labels when drawn
+(`schedule_of_values.estimate_phase_labels`, the pay application's `onload`).
 
 **Pay Application** (`PAY-.YY.-.####`, submittable): one period's billing. Start Pay Application on a
 locked schedule; the project manager types **this period's percent** per line on site and sends it to
@@ -691,10 +739,12 @@ Quotations** on the **Estimate**.
 ## Tests (bench-free, in CI)
 
 `tests/test_estimate_math.py`, `tests/test_estimating_rules.py` (also phase labels, the custom-line
-review rule and the schedule's tab layout), `tests/test_estimate_controller.py` (frappe stub; also the
-review on save, the decided freeze and the 2026-12-10 demo save), `tests/test_estimating_api.py` (Issue
-Quotation, seeds, delete links, the review and change order request endpoints, the CSV export; frappe
-stub) and
+review rule, the schedule's tab layout, activity codes against `tests/data/activity_code_cases.json`, the
+seeded templates' coding and the activity report's rows and definition), `tests/test_estimate_controller.py`
+(frappe stub; also the review on save, the decided freeze, the 2026-12-10 demo save and the activity code
+check), `tests/test_estimating_api.py` (Issue Quotation, seeds and the template activity patch, delete
+links, the review and change order request endpoints, the CSV export, the activity report's cost gate;
+frappe stub), `tests/test_cost_codes.py` (the catalog, the activity list and each code's home) and
 `tests/test_pay_app_math.py`, `tests/test_billing_controllers.py` (frappe stub),
 `tests/test_billing_reports.py` (the three reports, their roles and fields),
 `tests/test_pay_app_invoice.py` (B8: invoice math across a five-application job; the glue; frappe stub),

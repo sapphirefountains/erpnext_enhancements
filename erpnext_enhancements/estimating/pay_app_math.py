@@ -149,8 +149,10 @@ def sov_rows(phases, lines, rule="phase_cost_type", total=None):
 	then the estimate's own order, so the same estimate always gives the same schedule whatever order
 	its lines arrive in.
 
-	Returns ``(rows, check)``: rows are ``{"item_no", "phase_number", "description", "cost_type",
-	"scheduled_value", "by_others", "source_lines"}``; ``check`` is ``{"sum", "lines_sum",
+	Returns ``(rows, check)``: rows are ``{"item_no", "phase_number", "phase_label", "description",
+	"cost_type", "scheduled_value", "by_others", "source_lines"}``. ``phase_label`` is the estimate's
+	label for the phase the row is grouped under, stored on the schedule line so the billing screens title
+	the group with the estimate's words, not the default label for the number. ``check`` is ``{"sum", "lines_sum",
 	"total", "difference"}`` in dollars, where ``difference`` is ``total - sum`` (0.0 when no total is
 	given). A "by others" line is its own row, flagged and worth nothing.
 	"""
@@ -200,6 +202,7 @@ def sov_rows(phases, lines, rule="phase_cost_type", total=None):
 			{
 				"item_no": item_no,
 				"phase_number": number,
+				"phase_label": (labels.get(top) or em_label(top)) if top else "",
 				"description": description[:140],
 				"cost_type": members[0].get("cost_type") or "",
 				"scheduled_value": dollars(value),

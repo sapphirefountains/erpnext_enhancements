@@ -39,7 +39,7 @@ def _template(spec):
 	doc.description = spec.get("description")
 	for number, label, scope in spec["phases"]:
 		doc.append("phases", {"phase_number": number, "label": label, "scope_text": scope})
-	for number, include, description, cost_type, code, uom in spec["lines"]:
+	for number, include, description, cost_type, code, uom, *rest in spec["lines"]:
 		doc.append(
 			"lines",
 			{
@@ -48,6 +48,8 @@ def _template(spec):
 				"description": description,
 				"cost_type": cost_type,
 				"cost_code": code,
+				# The Fountain Cost Codes activity, the seed's seventh value (v1.901.0, choice C1-B).
+				"activity_code": rest[0] if rest else "",
 				"qty": 1,
 				"uom": uom,
 			},
