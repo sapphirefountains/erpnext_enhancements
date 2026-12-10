@@ -208,7 +208,7 @@ class TestMigration(unittest.TestCase):
         """A code added for the activity list has no old code; nothing old may resolve to it."""
         for row in cc.COST_CODES:
             if not row["old_code"]:
-                self.assertIn(row["section"], cc.SECTIONS_ADDED_2011_ONLY, row["cost_code"])
+                self.assertIn(row["section"], cc.SECTIONS_ADDED_2011_2012_ONLY, row["cost_code"])
                 self.assertNotIn(row["cost_code"], cc.OLD_TO_NEW.values())
         self.assertNotIn("", cc.OLD_TO_NEW)
 
@@ -222,15 +222,15 @@ class TestMigration(unittest.TestCase):
 class TestAddedSections(unittest.TestCase):
     def test_each_added_section_is_in_the_list_and_used_once(self):
         used = [row["section"] for row in cc.COST_CODES]
-        for section in cc.SECTIONS_ADDED_2011_ONLY:
+        for section in cc.SECTIONS_ADDED_2011_2012_ONLY:
             self.assertIn(section, cc.MASTERFORMAT_SECTIONS)
             self.assertEqual(used.count(section), 1, section)
 
     def test_the_added_titles_are_csi_verbatim(self):
-        """Read from MasterFormat Numbers & Titles, March 2011. Pinned so a later edit to the dict that
-        "tidies" a title shows up here as well."""
+        """Read from MasterFormat Numbers & Titles, March 2011 and April 2012. Pinned so a later edit to
+        the dict that "tidies" a title shows up here as well."""
         self.assertEqual(
-            {s: cc.MASTERFORMAT_SECTIONS[s] for s in cc.SECTIONS_ADDED_2011_ONLY},
+            {s: cc.MASTERFORMAT_SECTIONS[s] for s in cc.SECTIONS_ADDED_2011_2012_ONLY},
             {
                 "01 33 00": "Submittal Procedures",
                 "01 41 00": "Regulatory Requirements",

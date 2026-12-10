@@ -61,9 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Twelve MasterFormat sections** in the cost-code catalog, for activities that had none and for the
   first real estimate's signage and pipe hangers: 01 33 00, 01 41 00, 01 71 13, 01 71 23, 01 77 00,
   01 78 00, 01 78 36, 03 37 13, 10 14 00, 10 30 00, 22 05 29 and 23 11 23. Each was verified, with its
-  neighbors, against CSI's MasterFormat 2011 Numbers and Titles (the folder's 67 MB PDF gives no text
-  through the Drive connector) and is listed in `SECTIONS_ADDED_2011_ONLY`, so a later check against the
-  2018 or 2020 edition knows which rows it has not seen. They have no old code, so `OLD_TO_NEW` skips them.
+  neighbors, against CSI's MasterFormat 2011 Numbers and Titles, and again against the PDF in the
+  cost-code Drive folder, which turned out to be the April 2012 edition: a 175-page scan with no text
+  layer, so it was rendered and read page by page. All twelve match both. They are listed in
+  `SECTIONS_ADDED_2011_2012_ONLY`, so a later check against the 2016 or 2020 edition knows which rows it
+  has not seen. They have no old code, so `OLD_TO_NEW` skips them.
 - **A planner phase template for new projects, "Fountain activity phases (050-950)"**, from its own seed
   file (`project_enhancements/data/planner_activity_phases.json`), so the DOC-0041 script never
   overwrites it: one phase per activity planned ahead, DOC-0041's tasks and checklists each moved to its

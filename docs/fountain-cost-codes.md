@@ -288,13 +288,16 @@ Choice C5.
 The first estimate entered on prod needed two more: signage (`10 14 00 Signage`) and pipe hangers
 (`22 05 29 Hangers and Supports for Plumbing Piping and Equipment`).
 
-**Verified, and added in v1.901.0.** The folder's PDF (67 MB) gives no text through the Drive connector,
-so all twelve were checked against CSI's MasterFormat 2011 Numbers and Titles (the public copy New York
-City publishes), each with its neighbors, and six against the project specification sections in the shared
-Drive as well. They are in `cost_codes.SECTIONS_ADDED_2011_ONLY`, so a later check against the 2018 or 2020
-edition knows which rows it has not seen. One existing title read differently in 2011: `26 20 00` is "Low-Voltage Electrical
-Transmission" there and "Low-Voltage Electrical Distribution" in the catalog (a later rename); it is
-left as it is.
+**Verified, and added in v1.901.0.** All twelve were checked against CSI's MasterFormat 2011 Numbers and
+Titles (the public copy New York City publishes), each with its neighbors, and six against the project
+specification sections in the shared Drive as well. Then they were checked again against the folder's own
+PDF, with the owner's OK to download it. That PDF is **the April 2012 edition**, not 2018, whatever the
+workbook beside it is called. It is a 175-page scan with no text layer, which is why the Drive connector
+returned nothing, so each page was rendered and read. All twelve numbers and titles match it. They are in
+`cost_codes.SECTIONS_ADDED_2011_2012_ONLY`, so a later check against the 2016 or 2020 edition knows which
+rows it has not seen. One existing title reads differently in both 2011 and 2012: `26 20 00` is
+"Low-Voltage Electrical Transmission" there and "Low-Voltage Electrical Distribution" in the catalog. The
+catalog's title predates this work and is left as it is.
 
 ## 6. Where today's phases go
 

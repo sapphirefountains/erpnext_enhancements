@@ -67,7 +67,7 @@ order, from 050 General Conditions to 990 Service & Maintenance (:data:`ACTIVITY
 Estimate's phases, so a line reads ``500-M · 22 5213.13``: activity, cost-type letter, then the section
 from this catalog. Every code has a home activity (:data:`HOME_ACTIVITY`), which is a default and a
 soft note, never a rule. The twelve sections the list needed were added in v1.901.0 and checked against
-the 2011 edition only (:data:`SECTIONS_ADDED_2011_ONLY`). See ``docs/fountain-cost-codes.md``.
+the 2011 and 2012 editions only (:data:`SECTIONS_ADDED_2011_2012_ONLY`). See ``docs/fountain-cost-codes.md``.
 """
 
 import re
@@ -161,11 +161,12 @@ SECTIONS_NEEDING_RECHECK = {
 }
 
 #: Sections added in v1.901.0 for the Fountain Cost Codes activities. Each number and title was checked
-#: against CSI/CSC *MasterFormat Numbers & Titles*, March 2011 (text-extracted), and six of them also
-#: against project specification sections filed in the company Drive. Not against 2016 or 2020: the
-#: 2018 PDF in the cost-code folder gives no text. These are long-standing Level-2 and Level-3 numbers,
-#: so the risk is low, but it is one edition, not three.
-SECTIONS_ADDED_2011_ONLY = frozenset(
+#: against CSI/CSC *MasterFormat Numbers & Titles*, March 2011 (text-extracted), then again against the
+#: April 2012 edition, the scanned PDF in the cost-code Drive folder (read page by page; all twelve match).
+#: Six of them were also checked against project specification sections filed in the company Drive. Not
+#: against 2016 or 2020, and that folder's PDF is the 2012 edition despite the 2018 workbook beside it.
+#: These are long-standing Level-2 and Level-3 numbers, so the risk is low.
+SECTIONS_ADDED_2011_2012_ONLY = frozenset(
 	(
 		"01 33 00",
 		"01 41 00",
@@ -793,7 +794,7 @@ COST_CODES = (
 	},
 	# Added for the Fountain Cost Codes activities (v1.901.0): sections the starter list cites, or an
 	# activity had no code for, plus signage and pipe hangers. No old code: nothing maps onto them.
-	# Verified against MasterFormat 2011 only (SECTIONS_ADDED_2011_ONLY).
+	# Verified against MasterFormat 2011 and 2012 only (SECTIONS_ADDED_2011_2012_ONLY).
 	{
 		"cost_code": "01 3300",
 		"code_title": "Submittal Procedures",
