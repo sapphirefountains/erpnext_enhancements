@@ -34,6 +34,25 @@ FIXED = {
 def _self_assignments(func):
     found = []
     for node in ast.walk(func):
+        if isinstance(node, ast.Call):
+            # self.set(...) / self.update({...}) / setattr(self, ...) store nothing either.
+            fn = node.func
+            if (
+                isinstance(fn, ast.Attribute)
+                and fn.attr in ("set", "update")
+                and isinstance(fn.value, ast.Name)
+                and fn.value.id == "self"
+            ):
+                found.append(f"{fn.attr}(...)")
+            elif (
+                isinstance(fn, ast.Name)
+                and fn.id == "setattr"
+                and node.args
+                and isinstance(node.args[0], ast.Name)
+                and node.args[0].id == "self"
+            ):
+                found.append("setattr(...)")
+            continue
         if isinstance(node, ast.Assign):
             targets = node.targets
         elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
@@ -115,10 +134,15 @@ class TestCancelHooksStoreStatus(unittest.TestCase):
             "    def on_cancel(self):\n"
             "        self.ignore_linked_doctypes = ('GL Entry',)\n"
             "        self.flags.x = 1\n"
+            "        self.db_set('status', 'Void')\n"
+            "class F:\n"
+            "    def on_cancel(self):\n"
+            "        self.set('status', 'Void')\n"
+            "        setattr(self, 'status', 'Void')\n"
         )
         self.assertEqual(
             fields_set_in_on_cancel(broke),
-            {"C": ["status"], "D": ["status (via set_status)"]},
+            {"C": ["status"], "D": ["status (via set_status)"], "F": ["set(...)", "setattr(...)"]},
         )
 
     def test_each_fixed_controller_sets_its_status_before_the_write(self):

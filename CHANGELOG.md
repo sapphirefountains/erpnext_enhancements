@@ -40,8 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     app that defines `on_cancel`. It fails the build if the method, or a method of the same class
     that it calls, assigns a field. Two in-memory attributes are allowed: `flags`, and ERPNext's own
     `ignore_linked_doctypes`, which `check_no_back_links_exist` reads after `on_cancel`. The sweep
-    flags all four controllers as they were on `main`. The 16 `doc_events` `on_cancel` handlers in
-    `hooks.py` were checked by hand: none stores a field.
+    flags all four controllers as they were on `main`. It also catches `self.set(...)`,
+    `self.update(...)` and `setattr(self, ...)`. The `doc_events` `on_cancel` registrations in
+    `hooks.py` (16 doctype/handler pairs) were checked by hand: none stores a field.
 
 ## [1.898.1] - 2026-12-09
 
