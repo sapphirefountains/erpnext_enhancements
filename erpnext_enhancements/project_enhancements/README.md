@@ -972,8 +972,13 @@ other eight were, with the differences below held in `warranty_certificate.py`.
     `validate`). The *Date* line sits beside the signature, and a typed signature's only
     evidence of when is the system, so while a signer is named `contract_date` is set to today
     on every save of the draft and at issue, is read-only on the form and in the builder, and
-    `signed_on` is the same day. It cannot be back-dated or post-dated. A certificate for a job
-    finished earlier carries that in the work-completed date, which stays editable.
+    `signed_on` is the same day. A certificate for a job finished earlier carries that in the
+    work-completed date, which stays editable.
+  - **Unless the signature is older than the form** (v1.898.3). *Signed for Sapphire on*
+    (`warranty_signed_on`, draft-only) takes an earlier day, for a warranty agreed and signed
+    before its certificate existed here: the Date line and `signed_on` then read that day, and
+    the timeline note reads "Issued by … on <today> … dated <day>", so the day the button was
+    pressed is still on record. A day after today is refused (`_certificate_signed_on`).
   - **With no name it is issued for ink**: By and Its print blank, the status is Out for
     Signature, and *Mark as Signed* on the form records it, as for any paper contract.
     *Signed copy* then takes the scan.

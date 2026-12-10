@@ -50,6 +50,7 @@
   "column_break_warranty",
   "warranty_signer",
   "warranty_signer_title",
+  "warranty_signed_on",
   "architect_section",
   "architect_notice_attention",
   "sapphire_contact",
@@ -500,7 +501,7 @@
   },
   {
    "depends_on": "eval:doc.template_key==\"warranty\"",
-   "description": "Who signs the certificate for Sapphire Fountains. Issuing the certificate signs it in this name and dates it the day it is issued. Leave empty to print blank lines and sign in ink.",
+   "description": "Who signs the certificate for Sapphire Fountains. Issuing the certificate signs it in this name and dates it the day it is issued, or the day in Signed for Sapphire on. Leave empty to print blank lines and sign in ink.",
    "fieldname": "warranty_signer",
    "fieldtype": "Data",
    "label": "Signed for Sapphire by"
@@ -511,6 +512,13 @@
    "fieldname": "warranty_signer_title",
    "fieldtype": "Data",
    "label": "Its (title)"
+  },
+  {
+   "depends_on": "eval:doc.template_key==\"warranty\" && doc.warranty_signer",
+   "description": "Leave empty and issuing signs it today. Fill it in only when the signature was given on an earlier day, for example when it was agreed before this form existed: the certificate's Date line then reads that day. Never later than today. The timeline still records the day it was issued and who issued it.",
+   "fieldname": "warranty_signed_on",
+   "fieldtype": "Date",
+   "label": "Signed for Sapphire on"
   },
   {
    "depends_on": "eval:doc.template_key==\"architect\"",
@@ -1579,7 +1587,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-12 16:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Project Enhancements",
  "name": "Project Contract",

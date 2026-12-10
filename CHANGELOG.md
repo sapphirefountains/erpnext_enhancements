@@ -100,6 +100,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     QuickBooks suites; `tests/test_quickbooks_matching_excel.py` now allows the second named prefix
     in `persistent_cache_keys`.
 
+## [1.898.3] - 2026-12-10
+
+### Added
+- **A Certificate of Warranty can carry a signature given before it was issued.** New field
+  *Signed for Sapphire on* (Project Contract, shown on a warranty certificate while *Signed for
+  Sapphire by* is filled in). Left empty, nothing changes: issuing the certificate signs it with the
+  typed name and dates it today. Filled in with an earlier day, the certificate's Date line and
+  `signed_on` read that day instead, and the timeline note says both: "Issued by <user> on <today>.
+  Signed for Sapphire Fountains, LLC as <signer>, dated <day>." A day after today is refused.
+  - **Why.** Since v1.808.0 a typed signature could only ever be dated the day the button was
+    pressed (`_date_certificate_signed_here`), because an editable Contract Date could put a
+    signature on a day nobody signed. That rule had no way to record a real signature that is older
+    than the form: SF-WAR-2026-0002's warranty was agreed and signed on 2026-03-02, before this
+    certificate existed in ERPNext, and was issued on 2026-12-10. The earlier day is now a field of
+    its own rather than an editable Contract Date, so it is a deliberate entry the issuer sees on
+    the draft before pressing *Sign and issue*, and the timeline still records when and by whom the
+    certificate was issued. Contract Date stays read-only while a signer is named.
+  - The Contract Builder's issue step says which day the certificate will carry.
+  - Draft-only (not *Allow on Submit*): an issued certificate's date still never moves. Correcting
+    one means cancel and amend, as before.
+
 ## [1.898.2] - 2026-12-10
 
 ### Fixed
