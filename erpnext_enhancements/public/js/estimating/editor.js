@@ -471,7 +471,7 @@ function lineRow(frm, line, result, cost) {
 				byOthers ? " checked" : ""
 			}${dis}><span>By others (not billed)</span></label>
 			${
-				line.review_status === "Needs Review" && canReview(frm)
+				review_offered(state(frm).setup, frm.doc.status, line.review_status)
 					? `<button type="button" class="sf-btn sf-btn--secondary est-sm" data-act="review" data-row="${esc(line.name)}">REVIEW CUSTOM LINE</button>`
 					: ""
 			}
@@ -507,11 +507,19 @@ function lineRow(frm, line, result, cost) {
 	</div>`;
 }
 
-// Finance or a project manager settles a custom line (stream_setup says who may, Estimating Settings whether
-// lines are flagged at all). Never on a superseded revision: the newest one is where the line lives on.
-function canReview(frm) {
-	const setup = state(frm).setup;
-	return !!(setup && setup.review && setup.review.can_review && frm.doc.status !== "Superseded");
+/** Whether a line's MORE block offers REVIEW CUSTOM LINE. Pure; the twin of api.estimating.review_custom_line.
+ * Finance or a project manager (stream_setup's `review.can_review`) settles a line marked Needs Review. The
+ * Estimating Settings switch (`review.enabled`) is not asked: it decides whether a save flags a custom line,
+ * and a line flagged while it was on keeps its chip after it is turned off, so the button stays with it.
+ * Never on a superseded revision: the newest one is where the line lives on. */
+export function review_offered(setup, doc_status, review_status) {
+	return !!(
+		setup &&
+		setup.review &&
+		setup.review.can_review &&
+		doc_status !== "Superseded" &&
+		review_status === "Needs Review"
+	);
 }
 
 async function reviewLine(frm, name) {

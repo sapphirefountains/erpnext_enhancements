@@ -932,14 +932,31 @@ class TestReviewCustomLine(unittest.TestCase):
 		self.assertIn("no phase like Water wall and lighting", str(ctx.exception))
 		self.assertEqual(STORE["Estimate Line"]["row-1"], {"review_status": "Needs Review"}, "nothing was written")
 
-	def test_nothing_is_reviewed_while_the_review_is_switched_off(self):
-		"""The review's whole path is behind the setting (the 2026-12-10 meeting: off by default)."""
+	def test_a_line_flagged_before_the_switch_went_off_can_still_be_settled(self):
+		"""The switch decides whether a save flags a custom line; a flag it left behind is not stranded.
+
+		Switched on, a line flagged, switched off: the line keeps its Needs Review (rules.review_status), so
+		refusing here left a chip nobody could clear (the review of v1.900.0)."""
 		STORE["Singles"][("Estimating Settings", "custom_line_review")] = 0
+		out = api.review_custom_line("EST-26-0020", "row-1", "one_off")
+		self.assertEqual(out["review_status"], "Approved One-off")
+		self.assertEqual(STORE["Estimate Line"]["row-1"], out)
+		STORE["Estimate Line"]["row-1"] = {"review_status": "Needs Review"}
+		self.doc.lines[0].review_status = "Needs Review"
+		out = api.review_custom_line("EST-26-0020", "row-1", "catalog", template="Build")
+		self.assertEqual(out["review_status"], "Added to Catalog")
+		self.assertEqual(len(STORE["Estimate Template"]["Build"]["lines"]), 2)
+
+	def test_with_the_switch_off_a_line_never_flagged_is_still_refused(self):
+		"""Its own Needs Review is the gate, so turning the switch off opens nothing new to review."""
+		STORE["Singles"][("Estimating Settings", "custom_line_review")] = 0
+		self.doc.lines[0].review_status = ""
+		STORE["Estimate Line"]["row-1"] = {}
 		for decision, kw in (("one_off", {}), ("catalog", {"template": "Build"})):
 			with self.assertRaises(Thrown) as ctx:
 				api.review_custom_line("EST-26-0020", "row-1", decision, **kw)
-			self.assertIn("switched off in Estimating Settings", str(ctx.exception))
-		self.assertEqual(STORE["Estimate Line"]["row-1"], {"review_status": "Needs Review"})
+			self.assertIn("Line 1 is not waiting for review", str(ctx.exception))
+		self.assertEqual(STORE["Estimate Line"]["row-1"], {})
 		self.assertEqual(len(STORE["Estimate Template"]["Build"]["lines"]), 1)
 
 	def test_only_a_reviewer_and_never_on_a_superseded_revision(self):

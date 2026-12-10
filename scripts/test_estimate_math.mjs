@@ -471,9 +471,30 @@ test("a custom line shows its review on the tag line, and a reviewer gets the ac
 	assert.equal(ed.review_chip("Added to Catalog"), "", "a catalog line is not custom any more");
 	assert.equal(ed.review_chip(""), "");
 	const src = fs.readFileSync(path.join(APP, "public/js/estimating/editor.js"), "utf8");
-	assert.match(src, /line\.review_status === "Needs Review" && canReview\(frm\)/);
+	assert.match(src, /review_offered\(state\(frm\)\.setup, frm\.doc\.status, line\.review_status\)/);
 	assert.match(src, /else if \(act === "review"\) reviewLine\(frm, btn\.dataset\.row\);/);
 	assert.match(src, /api\.estimating\.review_custom_line/);
+});
+
+test("a flag left from when the review was on keeps its action after the switch goes off", () => {
+	const on = { review: { enabled: true, can_review: true } };
+	const off = { review: { enabled: false, can_review: true } };
+	assert.equal(ed.review_offered(on, "Draft", "Needs Review"), true);
+	assert.equal(ed.review_offered(off, "Draft", "Needs Review"), true, "the switch decides flagging, not settling");
+	assert.equal(ed.review_chip("Needs Review") !== "", true, "and its chip stays, so the button is where it is");
+	assert.equal(ed.review_offered(off, "Not Approved", "Needs Review"), true, "the server refuses only superseded");
+	assert.equal(ed.review_offered(off, "Superseded", "Needs Review"), false, "the newest revision is reviewed");
+	assert.equal(ed.review_offered({ review: { enabled: true, can_review: false } }, "Draft", "Needs Review"), false);
+	for (const status of ["", "Approved One-off", "Added to Catalog"]) {
+		assert.equal(ed.review_offered(on, "Draft", status), false, `nothing to settle on ${status || "a blank line"}`);
+	}
+	assert.equal(ed.review_offered(undefined, "Draft", "Needs Review"), false, "no setup yet, no button");
+	assert.equal(ed.review_offered({}, "Draft", "Needs Review"), false, "a server older than the review sends none");
+	const api = fs.readFileSync(path.join(APP, "api/estimating.py"), "utf8");
+	const body = api.slice(api.indexOf("def review_custom_line("), api.indexOf("def _add_to_template("));
+	const code = body.replace(/"""[\s\S]*?"""/g, "").replace(/#.*$/gm, "");
+	assert.doesNotMatch(code, /_review_on\(\)/, "the server's twin does not ask the switch either");
+	assert.match(code, /rules\.REVIEW_NEEDED/, "its own Needs Review is the gate");
 });
 
 test("templates add phases only: no checklist dialog, no Apply Template, a suggestion never overwrites a code", () => {

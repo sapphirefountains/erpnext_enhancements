@@ -124,7 +124,9 @@ already sent. A blank override inherits; `0` is a real rate.
   ("Water treatment equipment" was, at the demo). No two default labels match each other, so a phase that
   keeps its default label is offered what was seen under that label at its number, and its parent's, as
   before; not a line of its number seen under another name (another estimate's renamed phase, or Custom
-  Panel's 700 "Delivery and start-up" under Build's "Features and finishes"). A cost code's title brings a
+  Panel's 700 "Delivery and start-up" under Build's "Features and finishes", and its 600 "Panel build"
+  under Build's "Controls and electrical": "Control panel enclosure" and "Wiring connections" stay with
+  Build, while a line both templates have, "Control panel build and programming", is offered to both). A cost code's title brings a
   line in from another number only when it holds every word of the label (`editor.title_names`; the
   one-word title "Design" otherwise mixed the design stages). A server older than this sends no labels, so
   the editor falls back to the number.
@@ -137,8 +139,9 @@ already sent. A blank override inherits; `0` is a real rate.
   matches the line's phase (`rules.catalog_phase`; never the job's quantity or cost), so it is suggested
   next time (`api/estimating.review_custom_line`, which writes the line's three review fields only). The
   status is the server's on every save, never the browser's; changing an approved line's description sends
-  it back for review; a new revision keeps every review. Only a line marked Needs Review is reviewed, and
-  only while the switch is on. `custom_line_notice` (off, and only with the
+  it back for review; a new revision keeps every review. Only a line marked Needs Review is reviewed, whatever
+  the switch says now: a line flagged while it was on keeps its chip and its button after it is turned
+  off, so it can still be settled (`editor.review_offered`, v1.900.1). `custom_line_notice` (off, and only with the
   review on) adds a bell notice in the Desk to the reviewers who can open estimates: type Alert, which
   frappe never emails. The operations manager decides before either is switched on.
 - **A project's estimate is a change order request** (the 2026-12-10 meeting). It is the draft proposal:

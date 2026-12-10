@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.900.1] - 2026-12-10
+
+### Fixed
+
+- **Estimating: a custom line flagged for review can be settled after the review is switched off.**
+  - **The bug.** Estimating Settings `custom_line_review` decides whether saving an estimate flags a
+    custom line Needs Review. A line flagged while it was on keeps its flag after it is turned off
+    (`rules.review_status`, by design: the review is not undone). But from v1.900.0
+    `api/estimating.review_custom_line` refused while the switch was off, and the editor still showed
+    the line's "custom: needs review" chip and its REVIEW CUSTOM LINE button. Clicking it said "switched
+    off", and nothing could clear the flag.
+  - **The fix.** `review_custom_line` no longer asks the switch. The line's own Needs Review is the gate,
+    as it already was, so turning the switch off opens nothing new to review: a line that was never
+    flagged is still refused. The chip and the button stay with a leftover flag, so nobody's flagged work
+    is hidden. This was chosen over hiding the chip while the switch is off, which would leave the flag in
+    the data and bring it back unannounced the next time the review is switched on.
+  - **The editor.** The button's test is now the pure `editor.review_offered(setup, status,
+    review_status)`, the twin of the endpoint, and `scripts/test_estimate_math.mjs` checks it with the
+    switch on and off, alongside a check that the endpoint's code does not read the switch.
+    `tests/test_estimating_api.py` settles a leftover flag both ways with the switch off, and refuses a
+    line that was never flagged.
+
+### Documentation
+
+- **Estimating README: Custom Panel's phase 600 is named, alongside its 700.** With label matching
+  (v1.900.0), Custom Panel's 600 "Panel build" is not offered Build's 600 "Controls and electrical"
+  lines, such as "Control panel enclosure" and "Wiring connections". Before v1.900.0 they were offered,
+  because both phases are numbered 600. This is expected: the labels name different work. The 1.900.0
+  entry gave only the 700 example. Custom Panel's own 600 lines, and "Control panel build and
+  programming", which both templates have, are still offered.
+
 ## [1.900.0] - 2026-12-10
 
 ### Added
