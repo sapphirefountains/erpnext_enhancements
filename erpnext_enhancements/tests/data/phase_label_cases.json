@@ -1,0 +1,222 @@
+{
+ "_comment": "Phase-label matching, shared by tests/test_estimating_rules.py (rules.py) and scripts/test_estimate_math.mjs (editor.js) so the two twins agree. The 2026-12-10 meeting: suggestions follow what a phase is called, not its number. Made-up labels plus the seeded templates' own. `matches` is labels_match: [a, b, same phase number, expected]. Across numbers, two labels of two or more words must share two (the PR #1595 review: the default 100/120/130 labels all share 'design').",
+ "words": [
+  [
+   "Start-up & training",
+   [
+    "startup",
+    "training"
+   ]
+  ],
+  [
+   "Electrical and controls",
+   [
+    "electrical",
+    "controls"
+   ]
+  ],
+  [
+   "The phase of works",
+   []
+  ],
+  [
+   "Owner’s walk-through",
+   [
+    "owners",
+    "walkthrough"
+   ]
+  ],
+  [
+   "  Mechanical   room ",
+   [
+    "mechanical",
+    "room"
+   ]
+  ],
+  [
+   "Pumps, pumps and PUMPS",
+   [
+    "pumps"
+   ]
+  ]
+ ],
+ "scores": [
+  [
+   "Electrical and controls",
+   "Controls and electrical",
+   1
+  ],
+  [
+   "Mechanical",
+   "Mechanical room",
+   1
+  ],
+  [
+   "Site preparation",
+   "Groundwork and prep",
+   0.5
+  ],
+  [
+   "Basin and structure",
+   "Structural vessel",
+   0.5
+  ],
+  [
+   "Start-up and training",
+   "Delivery and start-up",
+   0.5
+  ],
+  [
+   "Electrical and controls",
+   "Mechanical room",
+   0
+  ],
+  [
+   "Water wall and lighting",
+   "Features and finishes",
+   0
+  ],
+  [
+   "",
+   "Mechanical room",
+   0
+  ],
+  [
+   "Design and planning",
+   "Schematic design",
+   0.5
+  ]
+ ],
+ "same_word": [
+  [
+   "prep",
+   "preparation",
+   true
+  ],
+  [
+   "structure",
+   "structural",
+   true
+  ],
+  [
+   "pump",
+   "pumps",
+   true
+  ],
+  [
+   "room",
+   "rooms",
+   true
+  ],
+  [
+   "elec",
+   "electrical",
+   true
+  ],
+  [
+   "site",
+   "sites",
+   true
+  ],
+  [
+   "mech",
+   "mechanical",
+   true
+  ],
+  [
+   "con",
+   "controls",
+   false
+  ],
+  [
+   "design",
+   "designer",
+   true
+  ],
+  [
+   "water",
+   "wall",
+   false
+  ]
+ ],
+ "matches": [
+  [
+   "Design and planning",
+   "Schematic design",
+   false,
+   false
+  ],
+  [
+   "Design and planning",
+   "Design development",
+   false,
+   false
+  ],
+  [
+   "Schematic design",
+   "Design development",
+   false,
+   false
+  ],
+  [
+   "Mechanical room",
+   "Mechanical and electrical",
+   false,
+   false
+  ],
+  [
+   "Mechanical room",
+   "Mechanical and electrical",
+   true,
+   true
+  ],
+  [
+   "Site preparation",
+   "Groundwork and prep",
+   true,
+   true
+  ],
+  [
+   "Site preparation",
+   "Groundwork and prep",
+   false,
+   false
+  ],
+  [
+   "Electrical and controls",
+   "Controls and electrical",
+   false,
+   true
+  ],
+  [
+   "Electrical and controls",
+   "Mechanical room",
+   true,
+   false
+  ],
+  [
+   "Mechanical",
+   "Mechanical room",
+   false,
+   true
+  ],
+  [
+   "Schematic design",
+   "Schematic design",
+   true,
+   true
+  ],
+  [
+   "",
+   "Mechanical room",
+   true,
+   false
+  ],
+  [
+   "Electrical and controls",
+   "Instrumentation and Control for Electrical Systems",
+   false,
+   true
+  ]
+ ]
+}

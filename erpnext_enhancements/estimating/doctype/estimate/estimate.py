@@ -24,7 +24,12 @@ Things this is careful about:
 * **The labor burden and insurance are multipliers**, 0 or 1 (none) or inside their band: the burden 1 to
   3, insurance 1 to 1.25 (``estimate_math.FACTOR_BANDS``); everything else is a percent. A line's or phase's insurance override is a multiplier as well (see ``estimate_math``).
 * **A superseded revision is read-only.** The newer revision is the one to change; the old one is
-  the record of what was quoted.
+  the record of what was quoted. So is a change order request once it is decided, Approved or Not
+  Approved (:data:`DECIDED_STATUSES`, the 2026-12-10 meeting): Approved made its Change Order, which is
+  now the record, and a Not Approved one is revised into a new revision.
+* **A custom line can wait for review** (the 2026-12-10 meeting), behind Estimating Settings, off by
+  default. The status is the server's on every save (:func:`rules.review_status`); the browser's copy
+  of it is ignored, so a line cannot approve itself.
 * **Cost and margin are at permlevel 1**, readable by Estimator, Finance Team, Executive Team and
   System Manager only (the 2026-09-21 rule). In milestone 1 those are also the only roles that can
   open an Estimate at all; the permlevel is what keeps cost hidden when sales and project roles are
@@ -38,6 +43,7 @@ from frappe.utils import escape_html
 
 from erpnext_enhancements.estimating import estimate_math as em
 from erpnext_enhancements.estimating import links, rules
+from erpnext_enhancements.estimating.doctype.estimating_settings.estimating_settings import review_switches
 
 RATE_FIELDS = (
 	"labor_rate",
@@ -99,8 +105,42 @@ LINE_INPUTS = (
 ) + LINE_OVERRIDES
 
 
+DECIDED_STATUSES = rules.DECIDED_STATUSES
+FROZEN_STATUSES = ("Superseded",) + DECIDED_STATUSES
+
+
 def default_rate_card():
 	return frappe.db.get_value("Estimate Rate Card", {"is_default": 1, "disabled": 0}, "name")
+
+
+def catalog_keys():
+	"""Every enabled template line's description as :func:`rules.catalog_key`: what is not a custom line."""
+	rows = frappe.db.sql(
+		"""
+		select line.description
+		from `tabEstimate Template Line` line
+		join `tabEstimate Template` tpl on tpl.name = line.parent
+		where line.parenttype = 'Estimate Template' and coalesce(tpl.disabled, 0) = 0
+		"""
+	)
+	return {rules.catalog_key(row[0]) for row in rows if rules.catalog_key(row[0])}
+
+
+def review_recipients():
+	"""Who the custom-line notice goes to: enabled desk users in a reviewing role who can open estimates."""
+	users = frappe.db.sql(
+		"""
+		select distinct u.name, u.email
+		from `tabUser` u
+		join `tabHas Role` r on r.parent = u.name and r.parenttype = 'User'
+		where u.enabled = 1 and u.user_type = 'System User' and r.role in %(roles)s
+		""",
+		{"roles": rules.REVIEW_ROLES},
+		as_dict=True,
+	)
+	return sorted(
+		u.email for u in users if u.email and frappe.has_permission("Estimate", "read", user=u.name)
+	)
 
 
 class Estimate(Document):
@@ -122,7 +162,7 @@ class Estimate(Document):
 		links.release_estimate(self)
 
 	def validate(self):
-		self.refuse_superseded_edit()
+		self.refuse_frozen_edit()
 		if not self.company:
 			self.company = frappe.defaults.get_user_default("Company") or frappe.db.get_single_value(
 				"Global Defaults", "default_company"
@@ -133,8 +173,12 @@ class Estimate(Document):
 		self.check_factors()
 		self.set_job_kind()
 		self.clean_lines()
+		self.set_review_status()
 		self.add_missing_phases()
 		self.price()
+
+	def on_update(self):
+		self.notify_reviewers()
 
 	def check_links(self):
 		"""An opportunity or a project, never both (the 2026-12-09 meeting). The form locks the other field once
@@ -174,19 +218,113 @@ class Estimate(Document):
 		elif not self.is_new() and any(self.has_value_changed(field) for field, _name in rules.STREAMS):
 			self.job_kind = ""
 
-	def refuse_superseded_edit(self):
-		if self.is_new():
+	def refuse_frozen_edit(self):
+		if self.is_new() or self.flags.from_revision:
 			return
-		if (
-			frappe.db.get_value("Estimate", self.name, "status") == "Superseded"
-			and not self.flags.from_revision
-		):
+		status = frappe.db.get_value("Estimate", self.name, "status")
+		if status == "Superseded":
 			frappe.throw(
 				_(
 					"This revision is superseded and stays as it was quoted. Change the newer revision instead."
 				),
 				title=_("Superseded"),
 			)
+		if status in DECIDED_STATUSES:
+			frappe.throw(
+				_(
+					"This change order request was marked {0} and stays as it was decided. Start a new revision to "
+					"change it."
+				).format(_(status))
+				if status == "Not Approved"
+				else _(
+					"This change order request was approved and made its Change Order, which is now the record. "
+					"A further change is a new change order request."
+				),
+				title=_(status),
+			)
+
+	def set_review_status(self):
+		"""Each line's custom-line review (:func:`rules.review_status`), decided here from the stored rows.
+
+		``_flagged`` keeps the lines this save newly marked Needs Review, for :meth:`notify_reviewers`. A new
+		revision's first save carries ``flags.review_copied`` (``api/estimating.new_revision``): its rows
+		are new, but what the old revision approved stays approved. With the review off and no line ever
+		reviewed, nothing is read: every line is simply blank."""
+		self._flagged = []
+		review_on, _notice = review_switches()
+		before_doc = None if self.is_new() else self.get_doc_before_save()
+		before = {row.name: row for row in (before_doc.lines if before_doc else []) if row.name}
+		copied = bool(self.is_new() and getattr(self.flags, "review_copied", None))
+		reviewed = [r for r in before.values() if r.get("review_status")]
+		if copied:
+			reviewed += [l for l in self.lines if l.get("review_status")]
+		if not review_on and not reviewed:
+			for line in self.lines:
+				line.review_status = ""
+				line.reviewed_by = None
+				line.reviewed_on = None
+			return
+		known = catalog_keys()
+		for line in self.lines:
+			prev = before.get(line.name) if line.name else None
+			if prev is not None:
+				was, by, on = (
+					prev.get("review_status") or "",
+					prev.get("reviewed_by"),
+					prev.get("reviewed_on"),
+				)
+			elif copied:
+				was, by, on = (
+					line.get("review_status") or "",
+					line.get("reviewed_by"),
+					line.get("reviewed_on"),
+				)
+			else:
+				was, by, on = "", None, None
+			status = rules.review_status(line, prev, known, review_on, copied)
+			if status not in (rules.REVIEW_ONE_OFF, rules.REVIEW_CATALOG):
+				by, on = None, None
+			line.review_status = status
+			line.reviewed_by = by
+			line.reviewed_on = on
+			if status == rules.REVIEW_NEEDED and was != rules.REVIEW_NEEDED:
+				self._flagged.append(line)
+
+	def notify_reviewers(self):
+		"""A bell notice to the reviewers when this save flagged a custom line, if Estimating Settings says so.
+
+		Type "Alert", which frappe never emails (``notification_skip_email_types`` at v16.63). Never fails
+		the save: an estimate that saved is worth more than the notice about it."""
+		flagged = getattr(self, "_flagged", None) or []
+		if not flagged:
+			return
+		_review_on, notice_on = review_switches()
+		if not notice_on:
+			return
+		try:
+			from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
+
+			users = review_recipients()
+			if not users:
+				return
+			names = ", ".join(line.description for line in flagged[:3])
+			more = len(flagged) - 3
+			enqueue_create_notification(
+				users,
+				{
+					"type": "Alert",
+					"document_type": "Estimate",
+					"document_name": self.name,
+					"subject": _("{0}: {1} custom line(s) need review: {2}").format(
+						escape_html(self.title or self.name),
+						len(flagged),
+						escape_html(names + (_(" and {0} more").format(more) if more > 0 else "")),
+					),
+					"from_user": frappe.session.user,
+				},
+			)
+		except Exception:
+			frappe.log_error(title="Estimating: custom line notice not sent", message=frappe.get_traceback())
 
 	def clean_lines(self):
 		for line in self.lines:

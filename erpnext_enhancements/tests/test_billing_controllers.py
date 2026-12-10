@@ -516,6 +516,27 @@ class TestFromEstimate(unittest.TestCase):
 		self.assertEqual([r.description for r in doc.lines], ["Mechanical room: equipment"])
 		self.assertEqual(doc.difference, 0.0)
 
+	def test_a_declined_request_or_one_that_made_its_change_order_fills_no_schedule(self):
+		# The PR #1595 review: a Not Approved estimate has nothing to bill, and an Approved one's change order
+		# reaches the project's schedule through Add Approved Change Orders, so a second schedule bills it twice.
+		est = FakeDocument(
+			name="EST-1", status="Not Approved", project="PRJ-00001", title="Bubbler", customer="Example Account",
+			revision=2, company="Example Co", total_amount=1000.0, phases=[],
+		)
+		est.__dict__["_f"]["phases"] = [Row(phase_number=500, label="Mechanical room")]
+		est.lines = [{"idx": 1, "phase_number": 500, "cost_type": "Equipment", "description": "Pump", "amount": 1000.0}]
+		DOCS[("Estimate", "EST-1")] = est
+		with self.assertRaises(Thrown) as ctx:
+			api.make_schedule_of_values("EST-1")
+		self.assertIn("not approved, so there is nothing to bill", str(ctx.exception))
+		est.status = "Approved"
+		est.change_order = "PRJ-00001-CO-002"
+		with self.assertRaises(Thrown) as ctx:
+			api.make_schedule_of_values("EST-1")
+		self.assertIn("Change Order PRJ-00001-CO-002", str(ctx.exception))
+		self.assertIn("Add Approved Change Orders", str(ctx.exception))
+		self.assertEqual(STORE.get("Schedule of Values", {}), {}, "nothing was made")
+
 	def test_an_estimate_with_no_account_bills_the_projects_account(self):
 		# Review of A4: a deal from a Lead leaves the estimate's account blank; the project's account is billed.
 		est = FakeDocument(

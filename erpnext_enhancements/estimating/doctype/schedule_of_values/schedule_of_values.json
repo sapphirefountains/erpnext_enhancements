@@ -6,6 +6,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "tab_lines",
   "naming_series",
   "title",
   "project",
@@ -13,23 +14,7 @@
   "customer_job_number",
   "column_break_header",
   "status",
-  "basis",
-  "estimate",
-  "estimate_revision",
-  "project_contract",
-  "company",
-  "section_billing",
-  "billing_mode",
   "contract_sum",
-  "column_break_retainage",
-  "retainage_applies",
-  "retainage_pct",
-  "stored_materials",
-  "stored_retainage_pct",
-  "section_steps",
-  "retainage_steps",
-  "section_milestones",
-  "milestones",
   "section_lines",
   "lines",
   "section_reconcile",
@@ -42,6 +27,25 @@
   "billed_to_date",
   "retainage_held",
   "retainage_released",
+  "tab_terms",
+  "section_billing",
+  "billing_mode",
+  "column_break_retainage",
+  "retainage_applies",
+  "retainage_pct",
+  "stored_materials",
+  "stored_retainage_pct",
+  "section_steps",
+  "retainage_steps",
+  "section_milestones",
+  "milestones",
+  "section_source",
+  "basis",
+  "estimate",
+  "estimate_revision",
+  "column_break_source",
+  "project_contract",
+  "company",
   "section_lock",
   "locked_on",
   "locked_by",
@@ -49,6 +53,11 @@
   "notes"
  ],
  "fields": [
+  {
+   "fieldname": "tab_lines",
+   "fieldtype": "Tab Break",
+   "label": "Lines"
+  },
   {
    "default": "SOV-.YY.-.####",
    "fieldname": "naming_series",
@@ -104,117 +113,11 @@
    "read_only": 1
   },
   {
-   "default": "Manual",
-   "description": "Manual is a schedule typed by hand, the day-one path for jobs with no estimate.",
-   "fieldname": "basis",
-   "fieldtype": "Select",
-   "label": "Basis",
-   "options": "Manual\nEstimate"
-  },
-  {
-   "fieldname": "estimate",
-   "fieldtype": "Link",
-   "label": "From Estimate",
-   "no_copy": 1,
-   "options": "Estimate",
-   "read_only": 1
-  },
-  {
-   "fieldname": "estimate_revision",
-   "fieldtype": "Int",
-   "label": "Estimate Revision",
-   "no_copy": 1,
-   "read_only": 1
-  },
-  {
-   "fieldname": "project_contract",
-   "fieldtype": "Link",
-   "label": "Project Contract",
-   "options": "Project Contract"
-  },
-  {
-   "fieldname": "company",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "label": "Company",
-   "options": "Company"
-  },
-  {
-   "fieldname": "section_billing",
-   "fieldtype": "Section Break",
-   "label": "How This Job Bills"
-  },
-  {
-   "default": "Progress",
-   "description": "Progress: one application a period, a percent per line. Milestones: each application bills a milestone's percent of every line.",
-   "fieldname": "billing_mode",
-   "fieldtype": "Select",
-   "label": "Billing Mode",
-   "options": "Progress\nMilestones"
-  },
-  {
    "description": "The contract the customer signed. The lines must add up to it before the schedule locks.",
    "fieldname": "contract_sum",
    "fieldtype": "Currency",
    "label": "Contract Sum",
    "reqd": 1
-  },
-  {
-   "fieldname": "column_break_retainage",
-   "fieldtype": "Column Break"
-  },
-  {
-   "default": "1",
-   "fieldname": "retainage_applies",
-   "fieldtype": "Check",
-   "label": "Retainage Held"
-  },
-  {
-   "default": "5",
-   "depends_on": "retainage_applies",
-   "fieldname": "retainage_pct",
-   "fieldtype": "Percent",
-   "label": "Retainage on Work %"
-  },
-  {
-   "default": "0",
-   "description": "Off for most jobs. When on, a pay application can bill materials on hand before they are installed.",
-   "fieldname": "stored_materials",
-   "fieldtype": "Check",
-   "label": "Bill Stored Materials"
-  },
-  {
-   "default": "5",
-   "depends_on": "eval:doc.retainage_applies && doc.stored_materials",
-   "fieldname": "stored_retainage_pct",
-   "fieldtype": "Percent",
-   "label": "Retainage on Stored %"
-  },
-  {
-   "collapsible": 1,
-   "depends_on": "retainage_applies",
-   "description": "Optional. A rate that takes over at a percent complete, for example 10% until 50% complete, then 5%. The job's percent complete at the start of each period decides.",
-   "fieldname": "section_steps",
-   "fieldtype": "Section Break",
-   "label": "Retainage Step-Down"
-  },
-  {
-   "fieldname": "retainage_steps",
-   "fieldtype": "Table",
-   "label": "Steps",
-   "options": "Retainage Step"
-  },
-  {
-   "depends_on": "eval:doc.billing_mode=='Milestones'",
-   "fieldname": "section_milestones",
-   "fieldtype": "Section Break",
-   "label": "Milestones"
-  },
-  {
-   "fieldname": "milestones",
-   "fieldtype": "Table",
-   "label": "Milestones",
-   "options": "Contract Milestone"
   },
   {
    "fieldname": "section_lines",
@@ -294,6 +197,127 @@
    "read_only": 1
   },
   {
+   "fieldname": "tab_terms",
+   "fieldtype": "Tab Break",
+   "label": "Billing Terms"
+  },
+  {
+   "fieldname": "section_billing",
+   "fieldtype": "Section Break",
+   "label": "How This Job Bills"
+  },
+  {
+   "default": "Progress",
+   "description": "Progress: one application a period, a percent per line. Milestones: each application bills a milestone's percent of every line.",
+   "fieldname": "billing_mode",
+   "fieldtype": "Select",
+   "label": "Billing Mode",
+   "options": "Progress\nMilestones"
+  },
+  {
+   "fieldname": "column_break_retainage",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "retainage_applies",
+   "fieldtype": "Check",
+   "label": "Retainage Held"
+  },
+  {
+   "default": "5",
+   "depends_on": "retainage_applies",
+   "fieldname": "retainage_pct",
+   "fieldtype": "Percent",
+   "label": "Retainage on Work %"
+  },
+  {
+   "default": "0",
+   "description": "Off for most jobs. When on, a pay application can bill materials on hand before they are installed.",
+   "fieldname": "stored_materials",
+   "fieldtype": "Check",
+   "label": "Bill Stored Materials"
+  },
+  {
+   "default": "5",
+   "depends_on": "eval:doc.retainage_applies && doc.stored_materials",
+   "fieldname": "stored_retainage_pct",
+   "fieldtype": "Percent",
+   "label": "Retainage on Stored %"
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "retainage_applies",
+   "description": "Optional. A rate that takes over at a percent complete, for example 10% until 50% complete, then 5%. The job's percent complete at the start of each period decides.",
+   "fieldname": "section_steps",
+   "fieldtype": "Section Break",
+   "label": "Retainage Step-Down"
+  },
+  {
+   "fieldname": "retainage_steps",
+   "fieldtype": "Table",
+   "label": "Steps",
+   "options": "Retainage Step"
+  },
+  {
+   "depends_on": "eval:doc.billing_mode=='Milestones'",
+   "fieldname": "section_milestones",
+   "fieldtype": "Section Break",
+   "label": "Milestones"
+  },
+  {
+   "fieldname": "milestones",
+   "fieldtype": "Table",
+   "label": "Milestones",
+   "options": "Contract Milestone"
+  },
+  {
+   "fieldname": "section_source",
+   "fieldtype": "Section Break",
+   "label": "Where It Came From",
+   "collapsible": 1
+  },
+  {
+   "default": "Manual",
+   "description": "Manual is a schedule typed by hand, the day-one path for jobs with no estimate.",
+   "fieldname": "basis",
+   "fieldtype": "Select",
+   "label": "Basis",
+   "options": "Manual\nEstimate"
+  },
+  {
+   "fieldname": "estimate",
+   "fieldtype": "Link",
+   "label": "From Estimate",
+   "no_copy": 1,
+   "options": "Estimate",
+   "read_only": 1
+  },
+  {
+   "fieldname": "estimate_revision",
+   "fieldtype": "Int",
+   "label": "Estimate Revision",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_source",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "project_contract",
+   "fieldtype": "Link",
+   "label": "Project Contract",
+   "options": "Project Contract"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Company",
+   "options": "Company"
+  },
+  {
    "collapsible": 1,
    "fieldname": "section_lock",
    "fieldtype": "Section Break",
@@ -326,7 +350,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-08 20:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Schedule of Values",

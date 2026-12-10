@@ -7,6 +7,125 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.900.0] - 2026-12-10
+
+### Added
+
+- **Estimator changes asked for at the 2026-12-10 project-accounting coordination meeting**, where the
+  estimator was demoed on TEST. Four of the five asks are built. The fifth, the error seen during the
+  demo, is diagnosed under Fixed below.
+  - **The Schedule of Values opens on its lines.** The form now has two tabs. **Lines** holds the
+    lines, the contract sum and the reconciliation. **Billing Terms** holds the retainage step-down,
+    stored materials, milestones and billing mode. Where the schedule came from (estimate, contract,
+    company) is a folded section on that second tab. Only the layout changed: four layout fields were
+    added (the two tabs, the folded section and its column break), and no data field was added,
+    removed or renamed.
+  - **Line suggestions follow what a phase is called, not its number.** The cause at the demo:
+    suggestions were keyed by phase number alone. The demo estimate had renamed its 500 to
+    "Electrical and controls", but the Build template's 500 is "Mechanical room", so the template's
+    "Water treatment equipment" was offered under electrical.
+    - **How it works now.** `stream_setup` sends, with each suggestion, the phase labels it was seen
+      under (the template's, or each estimate's own) and its cost code's catalog title.
+    - **Matching.** The editor offers a suggestion under a phase whose label matches
+      (`rules.labels_match`, with a twin in the editor). The measure is the share of the shorter
+      label's words found in the longer (`rules.label_score`). Joining words don't count, and "prep"
+      and "preparation" are one word. Under the same number, half the words is enough, so "Site
+      preparation" still takes "Groundwork and prep". Under different numbers, two labels of two or
+      more words must share at least two of them. Without that, the default 100 "Design and
+      planning", 120 "Schematic design" and 130 "Design development" all matched one another, as did
+      "Mechanical room" and "Mechanical and electrical". The two twins are held to
+      `tests/data/phase_label_cases.json`.
+    - **What you see.** That estimate's 500 now gets the template's "600 Controls and electrical"
+      lines. No two of the default labels match each other. So a phase that keeps its default label
+      is offered the lines seen under that label at its number, and its parent phase's, as before.
+      It is no longer offered a line of its number seen under another name. That covers another
+      estimate's renamed phase, and another template's label: Custom Panel calls its 700 "Delivery and
+      start-up", Build calls its 700 "Features and finishes". A cost code's catalog title brings in a
+      line from another number only when the title holds every word of the phase's label. Without
+      that rule, the one-word title "Design" pulled each design stage's lines into all the others. A
+      server older than this sends no labels, so the editor falls back to the number.
+    - **Counts.** Use counts also skip a revision that already has a newer one, so a revised change
+      order request is not counted twice.
+  - **A custom line can wait for review.** This is behind a new Single, **Estimating Settings**, with
+    both switches off.
+    - **Flagging.** With `custom_line_review` on, a line whose description is in no enabled template
+      is marked **Needs Review** when it is saved. It shows as a "custom: needs review" tag on the row.
+    - **Who reviews.** Finance or a project manager (`rules.REVIEW_ROLES`, who must also be able to
+      open the estimate).
+    - **The decision.** The reviewer approves the line as a one-off, or adds it to a template. It goes
+      under the template phase whose name matches the line's phase (`rules.catalog_phase`). Only the
+      description, cost type, code and unit are copied; never the job's quantity or cost.
+    - **Who sets the status.** The server, on every save. What the browser sends is ignored, so a line
+      cannot approve itself. Changing an approved line's description sends it back for review, and a
+      new revision keeps every review. Only a line marked Needs Review can be reviewed, and only while
+      the review is switched on.
+    - **The notice.** `custom_line_notice` (off, and only with the review on) sends a bell notice to
+      reviewers who can open estimates. It is type Alert, which frappe never emails
+      (`notification_skip_email_types` at v16.63.2). Turning either switch on is the operations
+      manager's decision. Email to staff in particular needs their OK.
+  - **A change order request step.** A project's estimate is now treated as a change order request.
+    - **What existed.** An estimate on a project was already called "a change order". New Revision
+      already froze each revision as it was quoted, and the estimate already issued a Quotation, the
+      customer-facing proposal. The Change Order doctype (submittable; project manager and customer
+      approval; Locked, then Executed) was the signed instrument, but nothing linked the two.
+    - **The mapping.** The estimate is the request, so the draft-and-revise stage needed nothing new.
+      Change Order Request > **Approved: Make Change Order** asks how the customer approved and why.
+      It then makes the project's Change Order at the estimate's total and records the customer's
+      approval through the existing `record_customer_approval`. The estimate becomes **Approved** and
+      links the change order. **Not Approved** records the reason; New Revision then makes the next
+      try, and the turned-down revision keeps its status.
+    - **The freeze.** Both new statuses freeze the estimate like Superseded, and an Approved request is
+      never revised. The Quotes overview reads Approved as accepted and Not Approved as rejected.
+    - **Billing.** Create > Schedule of Values is refused on a Not Approved estimate, since there is
+      nothing to bill. It is also refused on an Approved one: its change order reaches the project's
+      schedule through Add Approved Change Orders, so a second schedule would bill it twice
+      (`rules.schedule_refusal`, on the server and the button). An Accepted estimate still makes one.
+    - **Revisions.** A turned-down revision that was then revised opens on the newest revision, as a
+      superseded one does, and shows the Revision list. A refusal that points to a newer revision
+      names it, with a link.
+    - **Deciding twice.** Deciding locks the estimate's row first, so two tabs or two calls cannot
+      each make a change order. A request can be decided while Draft, Issued or Accepted.
+    - **Why not a draft stage on the Change Order itself.** It would need revisions, which the Change
+      Order refuses: amending is refused on purpose. It would also burn per-project change order
+      numbers on drafts the customer never signs, and a canceled change order keeps its number.
+    - **What stays on the Change Order.** The project manager still approves and locks it on its own
+      form, and the schedule of values takes it through Add Approved Change Orders as before.
+    - **Permissions.** Approving needs Change Order create and submit. On production every Estimator,
+      Finance Team and Executive Team user also holds a project manager role (checked 2026-12-10).
+  - **The Pay Application portal spreadsheet offers CSV beside Excel.** View > Portal Spreadsheet
+    (Excel) and (CSV) give the same rows (`pay_application_export`, `format=csv`, through frappe's
+    `build_csv_response`). Its writer puts a `'` before any text that starts like a formula.
+- New endpoints `api.estimating.review_custom_line` and `decide_change_order_request` (both POST);
+  `pay_application_export` takes `format`.
+
+### Fixed
+
+- **Diagnosed: the "Internal Server Error" during the 2026-12-10 TEST demo was a deploy restart, not
+  an estimating bug.** It appeared at about 09:34 Mountain, while a line with no cost ("Electrical
+  connection") was being added to an Issued estimate with unsaved rate changes.
+  - **The timeline.** PR #1592 merged at 09:18. TEST's migrate stamped `tabInstalled Application` at
+    09:30:54. The deploy script (`infra/deploy/cloudbuild_deploy.sh`) then builds assets, flushes both
+    redis instances and restarts the bench.
+  - **What the message means.** At frappe v16.63.2, Desk's `request.js` shows a plain "Internal Server
+    Error" message for an HTTP **502**: nginx with no bench behind it. A real 500 opens the "Server
+    Error" dialog instead. Nothing was saved. The estimate's only Version row that day, at 09:38:56,
+    is for another field.
+  - **Why there was no Error Log.** There could not have been one. Frappe logs a request exception
+    with `defer_insert`, to a redis queue that a scheduler job empties. TEST runs with the scheduler
+    off, and the deploy flushes that queue anyway.
+  - **The guard.** A regression test now holds the save itself sound: a no-cost line on an Issued
+    estimate with a renamed phase prices, counts as missing a cost, and saves.
+  - **Lesson.** A merge to `main` deploys TEST at once, so merging during a TEST demo restarts it
+    mid-demo.
+
+### Deploy notes
+
+- `bench migrate` adds the Estimating Settings doctype, three review fields on Estimate Line, and
+  Estimate's `change_order` link and two new status options. No patch is needed: both switches default
+  to off, and a never-saved Single reads them as 0, which is the shipped state.
+- The editor bundle's API level is unchanged, because `estimate.js` calls nothing new from it. The form
+  band gains tones for the two new statuses.
+
 ## [1.899.0] - 2026-12-10
 
 ### Added

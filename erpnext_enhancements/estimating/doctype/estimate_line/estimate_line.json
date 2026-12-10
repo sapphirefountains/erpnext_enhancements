@@ -48,7 +48,12 @@
   "commission_pct",
   "commission_amount",
   "margin_amount",
-  "margin_pct"
+  "margin_pct",
+  "section_review",
+  "review_status",
+  "column_break_review",
+  "reviewed_by",
+  "reviewed_on"
  ],
  "fields": [
   {
@@ -338,12 +343,43 @@
    "label": "Margin %",
    "permlevel": 1,
    "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_review",
+   "fieldtype": "Section Break",
+   "label": "Review"
+  },
+  {
+   "description": "Set by the server. Needs Review: a custom line (in no template), flagged while Estimating Settings has the review on. A reviewer approves it as a one-off or adds it to a template.",
+   "fieldname": "review_status",
+   "fieldtype": "Select",
+   "label": "Review",
+   "options": "\nNeeds Review\nApproved One-off\nAdded to Catalog",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_review",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reviewed_by",
+   "fieldtype": "Link",
+   "label": "Reviewed By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_on",
+   "fieldtype": "Date",
+   "label": "Reviewed On",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-09 17:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Estimate Line",

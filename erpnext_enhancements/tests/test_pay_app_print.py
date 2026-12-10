@@ -635,6 +635,15 @@ class TestPortalSpreadsheet(unittest.TestCase):
 		self.assertIn('check_permission("read")', block)
 		self.assertNotIn("amount_certified", self.ex.HEADER)
 
+	def test_the_form_offers_excel_and_csv(self):
+		# The 2026-12-10 meeting: some portals take only CSV. Same endpoint, same rows, format=csv.
+		form = (APP / "estimating" / "doctype" / "pay_application" / "pay_application.js").read_text(encoding="utf-8")
+		self.assertIn('__("Portal Spreadsheet (Excel)")', form)
+		self.assertIn('__("Portal Spreadsheet (CSV)")', form)
+		self.assertIn('"&format=" + format', form)
+		src = (APP / "api" / "estimating.py").read_text(encoding="utf-8")
+		self.assertIn("build_csv_response(rows, name)", src)
+
 
 if __name__ == "__main__":
 	unittest.main()

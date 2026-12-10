@@ -18,6 +18,13 @@ const REQUIRED_EDITOR_LEVEL = 5;
 // them equal). An older bundle in a tab open across a deploy means no band, never an error: it is decoration.
 const REQUIRED_BAND_LEVEL = 1;
 
+// A superseded revision, and a change order request once decided (the 2026-12-10 meeting), stay as they are;
+// the server refuses an edit to any of them (Estimate.refuse_frozen_edit). The editor bundle holds the same list.
+const FROZEN_STATUSES = ["Superseded", "Approved", "Not Approved"];
+
+// Change Order causes, as quality/change_orders.CAUSES lists them (tests/test_estimating_rules.py holds the two equal).
+const CO_CAUSES = ["Customer Request", "Sapphire Error", "Subcontractor", "Site Condition", "Design Error", "Code or Inspector"];
+
 const RATE_FIELDS = [
 	"labor_rate",
 	"labor_burden_factor",
@@ -134,24 +141,38 @@ frappe.ui.form.on("Estimate", {
 			ed.follow_latest(frm);
 			ed.mount(frm);
 		});
-		const editable = frm.doc.status !== "Superseded" && frm.perm[0] && frm.perm[0].write;
+		const can_write = !!(frm.perm[0] && frm.perm[0].write);
+		const editable = !FROZEN_STATUSES.includes(frm.doc.status) && can_write;
 		if (!frm.is_new() && editable) {
 			// Styled primary so the toolbar keeps it in view (form_toolbar.js keeps a primary button before the
 			// first loose one); it had folded into Actions behind another form's button.
 			frm.add_custom_button(__("Issue Quotation"), () => with_editor(frm, (ed) => ed.issue(frm)));
 			if (frm.change_custom_button_type) frm.change_custom_button_type(__("Issue Quotation"), null, "primary");
+		}
+		// A change order request turned down is revised into a new revision; an approved one made its change order.
+		if (!frm.is_new() && can_write && !["Superseded", "Approved"].includes(frm.doc.status)) {
 			frm.add_custom_button(__("New Revision"), () => with_editor(frm, (ed) => ed.new_revision(frm)), __("Actions"));
 		}
+		change_order_request(frm, editable);
 		if (!frm.is_new() && frappe.model.can_read("Quotation")) {
 			frm.add_custom_button(__("Preview Quotation"), () => with_editor(frm, (ed) => ed.preview(frm)), __("Actions"));
 		}
-		// Milestone 2: the estimate fills a schedule of values once; its rows stay editable there.
-		if (!frm.is_new() && frm.doc.status !== "Superseded" && frappe.model.can_create("Schedule of Values")) {
+		// Milestone 2: the estimate fills a schedule of values once; its rows stay editable there. Not from a
+		// request the customer turned down, nor from one that became a change order: that reaches the project's
+		// schedule through Add Approved Change Orders (rules.schedule_refusal, the server's twin of this test).
+		const schedulable = !["Superseded", "Not Approved"].includes(frm.doc.status)
+			&& !(frm.doc.status === "Approved" && frm.doc.change_order);
+		if (!frm.is_new() && schedulable && frappe.model.can_create("Schedule of Values")) {
 			frm.add_custom_button(__("Schedule of Values"), () => make_schedule(frm), __("Create"));
 		}
 		if (frm.doc.quotation) {
 			frm.add_custom_button(__("Quotation {0}", [frm.doc.quotation]), () =>
 				frappe.set_route("Form", "Quotation", frm.doc.quotation)
+			, __("View"));
+		}
+		if (frm.doc.change_order) {
+			frm.add_custom_button(__("Change Order {0}", [frm.doc.change_order]), () =>
+				frappe.set_route("Form", "Change Order", frm.doc.change_order)
 			, __("View"));
 		}
 	},
@@ -180,6 +201,92 @@ frappe.ui.form.on("Estimate", {
 		}
 	},
 });
+
+// An estimate on a project is a change order request (the 2026-12-10 meeting): a draft proposal, revised with
+// New Revision and sent as its quotation, then marked Approved, which makes the final Change Order, or Not
+// Approved. api/estimating.decide_change_order_request does the work and says why when it refuses.
+function change_order_request(frm, editable) {
+	// rules.UNDECIDED_STATUSES: a project estimate marked Accepted by hand still has its change order to make.
+	const open = !!frm.doc.project && !frm.is_new() && ["Draft", "Issued", "Accepted"].includes(frm.doc.status);
+	if (frm.set_intro) frm.set_intro(
+		open
+			? __(
+					"This estimate is on a project, so it is a change order request. Revise it with New Revision and send it as its quotation; when the customer answers, mark it Approved, which makes the Change Order, or Not Approved."
+			  )
+			: "",
+		"blue"
+	);
+	if (!open || !editable) return;
+	const group = __("Change Order Request");
+	frm.add_custom_button(__("Approved: Make Change Order"), () => approve_request(frm), group);
+	frm.add_custom_button(__("Not Approved"), () => decline_request(frm), group);
+}
+
+function approve_request(frm) {
+	if (frm.is_dirty()) {
+		frappe.msgprint(__("Save the estimate first, so the change order takes the price you see."));
+		return;
+	}
+	const d = new frappe.ui.Dialog({
+		title: __("Change order request approved"),
+		fields: [
+			{
+				fieldname: "how",
+				fieldtype: "Small Text",
+				label: __("How did the customer approve?"),
+				reqd: 1,
+				description: __("A signature, an email, or the meeting it was agreed in. It is recorded on the change order."),
+			},
+			{ fieldname: "cause", fieldtype: "Select", label: __("Cause"), reqd: 1, default: CO_CAUSES[0], options: CO_CAUSES },
+		],
+		primary_action_label: __("Make the Change Order"),
+		primary_action: (values) => {
+			d.hide(); // first, so a double click cannot make two
+			decide_request(frm, "approved", values);
+		},
+	});
+	d.show();
+}
+
+function decline_request(frm) {
+	const d = new frappe.ui.Dialog({
+		title: __("Change order request not approved"),
+		fields: [{ fieldname: "note", fieldtype: "Small Text", label: __("Why, if the customer said") }],
+		primary_action_label: __("Mark Not Approved"),
+		primary_action: (values) => {
+			d.hide();
+			decide_request(frm, "not_approved", values);
+		},
+	});
+	d.show();
+}
+
+async function decide_request(frm, decision, values) {
+	let r = null;
+	try {
+		r = await frappe.call({
+			method: "erpnext_enhancements.api.estimating.decide_change_order_request",
+			args: { estimate: frm.doc.name, decision, how: values.how, cause: values.cause, note: values.note },
+			freeze: true,
+		});
+	} catch (e) {
+		return; // frappe has shown the reason
+	}
+	if (!r || !r.message) return;
+	await frm.reload_doc();
+	const co = r.message.change_order;
+	if (co) {
+		frappe.show_alert(
+			{
+				message: __("Change order {0} is made, with the customer's approval recorded. The project manager approves and locks it there.", [
+					`<a href="/desk/change-order/${encodeURIComponent(co)}">${frappe.utils.escape_html(co)}</a>`,
+				]),
+				indicator: "green",
+			},
+			12
+		);
+	}
+}
 
 function make_schedule(frm) {
 	// A new job's estimate names its opportunity and bills the project made from it; the server finds that

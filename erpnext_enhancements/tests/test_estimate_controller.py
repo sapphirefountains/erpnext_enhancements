@@ -10,7 +10,8 @@ own CI step. What it holds:
 * a cost code outside the catalog, or a computed one (FEE), is refused; a cost type follows its code
   when the line has none;
 * every line, phase and total the server stores is the engine's number;
-* a superseded revision refuses an edit.
+* a superseded revision refuses an edit, and so does a decided change order request;
+* the custom-line review is the server's on every save, behind Estimating Settings (2026-12-10).
 
 Run: python -m unittest erpnext_enhancements.tests.test_estimate_controller -v
 """
@@ -88,6 +89,9 @@ class FakeDocument:
 	def is_new(self):
 		return not self.name
 
+	def get_doc_before_save(self):
+		return self.__dict__.get("_before_doc")
+
 	def has_value_changed(self, key):
 		# Like Document: against the stored copy, and True when there is none.
 		before = self.__dict__.get("_before")
@@ -111,6 +115,12 @@ RATE_CARD = {
 	"commission_pct": 10,
 }
 STORED_STATUS = {}
+SINGLES = {}
+CATALOG_ROWS = []
+USERS = []
+QUERIES = []
+NOTICES = []
+ERRORS = []
 
 
 def setUpModule():
@@ -136,10 +146,34 @@ def setUpModule():
 		def exists(self, doctype, name=None):
 			return doctype == "Estimate Rate Card" and name == "Standard"
 
-		def get_single_value(self, *a):
-			return "Example Co"
+		def get_single_value(self, doctype, field=None):
+			if doctype == "Global Defaults":
+				return "Example Co"
+			return SINGLES.get((doctype, field))
+
+		def sql(self, query, values=None, as_dict=False, **k):
+			QUERIES.append(query)
+			if "tabEstimate Template Line" in query:
+				return [tuple(r) for r in CATALOG_ROWS]
+			if "tabHas Role" in query:
+				return [Row(u) for u in USERS if u["role"] in values["roles"]]
+			raise AssertionError(query)
 
 	frappe.db = DB()
+	frappe.has_permission = lambda doctype, ptype="read", user=None, **k: user != "no-estimates@example.com"
+	frappe.get_traceback = lambda: "traceback"
+	frappe.log_error = lambda title=None, message=None, **k: ERRORS.append(title)
+
+	def enqueue_create_notification(users, doc):
+		if doc.get("subject") == "boom":
+			raise RuntimeError("queue down")
+		NOTICES.append((users, doc))
+
+	notification_log = types.ModuleType("frappe.desk.doctype.notification_log.notification_log")
+	notification_log.enqueue_create_notification = enqueue_create_notification
+	for name in ("frappe.desk", "frappe.desk.doctype", "frappe.desk.doctype.notification_log"):
+		sys.modules[name] = types.ModuleType(name)
+	sys.modules["frappe.desk.doctype.notification_log.notification_log"] = notification_log
 	frappe.get_cached_doc = lambda doctype, name: Row(RATE_CARD)
 	utils = types.ModuleType("frappe.utils")
 	utils.escape_html = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -155,12 +189,23 @@ def setUpModule():
 	sys.modules["frappe.model"] = model
 	sys.modules["frappe.model.document"] = document
 	global estimate
+	# The settings module first: it binds frappe at import, and another suite may have imported it with its own stub.
+	importlib.reload(importlib.import_module("erpnext_enhancements.estimating.doctype.estimating_settings.estimating_settings"))
 	estimate = importlib.import_module("erpnext_enhancements.estimating.doctype.estimate.estimate")
 	importlib.reload(estimate)
 
 
 def tearDownModule():
-	for name in ("frappe", "frappe.model", "frappe.model.document", "frappe.utils"):
+	for name in (
+		"frappe",
+		"frappe.model",
+		"frappe.model.document",
+		"frappe.utils",
+		"frappe.desk",
+		"frappe.desk.doctype",
+		"frappe.desk.doctype.notification_log",
+		"frappe.desk.doctype.notification_log.notification_log",
+	):
 		sys.modules.pop(name, None)
 
 
@@ -561,6 +606,179 @@ class TestEstimateController(unittest.TestCase):
 		doc.__dict__["_before"] = {"job_kind": "Custom Panel"}
 		doc.validate()
 		self.assertEqual(doc.job_kind, "Custom Panel")
+
+
+class TestDecidedChangeOrderRequest(unittest.TestCase):
+	"""A change order request marked Approved or Not Approved stays as it was decided (the 2026-12-10 meeting)."""
+
+	def tearDown(self):
+		STORED_STATUS.clear()
+
+	def test_a_decided_request_refuses_an_edit(self):
+		for status, words in (("Approved", "Change Order"), ("Not Approved", "new revision")):
+			STORED_STATUS["EST-26-0011"] = status
+			doc = new_estimate([], name="EST-26-0011", project="PRJ-1")
+			with self.assertRaises(Thrown) as ctx:
+				doc.validate()
+			self.assertIn(words, str(ctx.exception))
+
+	def test_the_revision_step_and_an_open_request_still_save(self):
+		STORED_STATUS["EST-26-0012"] = "Not Approved"
+		doc = new_estimate([], name="EST-26-0012", project="PRJ-1")
+		doc.flags.from_revision = True
+		doc.validate()
+		for status in ("Draft", "Issued"):
+			STORED_STATUS["EST-26-0013"] = status
+			new_estimate([], name="EST-26-0013", project="PRJ-1").validate()
+
+
+class TestTheDemoSave(unittest.TestCase):
+	"""The 2026-12-10 demo: "Internal Server Error" while a line ("Electrical connection", no cost yet) was added
+	to an Issued estimate with unsaved rate changes. The save itself is sound, which this holds: the text
+	Desk showed is its message for an HTTP 502 (frappe v16.63 request.js), the bench restarting under the
+	deploy that ran then, not an exception here. Made-up numbers on the demo's shape."""
+
+	def tearDown(self):
+		STORED_STATUS.clear()
+		SINGLES.clear()
+
+	def demo(self):
+		STORED_STATUS["EST-26-0101"] = "Issued"
+		doc = new_estimate(
+			[
+				{"phase_number": 500, "description": "Control panel enclosure", "cost_type": "Material", "cost_code": "26 2716", "qty": 1, "unit_cost": 1800},
+				{"phase_number": 500, "description": "Electrical connection", "cost_type": "Material", "qty": 1},
+			],
+			phases=[{"phase_number": 500, "label": "Electrical and controls"}],
+			name="EST-26-0101",
+			project="PRJ-1",
+			**dict(RATE_CARD, markup_material=22, fee_pct=14),
+		)
+		return doc
+
+	def test_a_line_with_no_cost_on_an_issued_estimate_saves_and_is_counted(self):
+		doc = self.demo()
+		doc.validate()
+		line = doc.lines[1]
+		self.assertEqual((line.needs_cost, line.amount), (1, 0))
+		self.assertEqual(doc.missing_cost_count, 1)
+		self.assertEqual(doc.phases[0].label, "Electrical and controls", "a renamed phase keeps its name")
+		self.assertGreater(doc.total_amount, 1800)
+
+	def test_with_the_review_on_it_is_flagged_and_still_saves(self):
+		SINGLES[("Estimating Settings", "custom_line_review")] = 1
+		CATALOG_ROWS[:] = [("Control panel enclosure",)]
+		doc = self.demo()
+		doc.validate()
+		self.assertEqual([l.review_status for l in doc.lines], ["", "Needs Review"])
+
+
+class TestCustomLineReviewOnSave(unittest.TestCase):
+	"""Estimate.set_review_status and notify_reviewers (the 2026-12-10 meeting): a typed line in no template
+	waits for Finance or a project manager, behind Estimating Settings, off by default."""
+
+	REVIEW = ("Estimating Settings", "custom_line_review")
+	NOTICE = ("Estimating Settings", "custom_line_notice")
+
+	def setUp(self):
+		for store in (SINGLES, QUERIES, NOTICES, ERRORS, USERS):
+			store.clear()
+		CATALOG_ROWS[:] = [("Fountain pumps",), ("Control panel enclosure",)]
+
+	def line(self, description, **fields):
+		return dict(phase_number=500, description=description, cost_type="Material", qty=1, unit_cost=10, **fields)
+
+	def test_off_reads_nothing_and_ignores_what_the_browser_sent(self):
+		doc = new_estimate([self.line("Electrical connection", review_status="Approved One-off", reviewed_by="me@example.com")])
+		doc.validate()
+		self.assertEqual((doc.lines[0].review_status, doc.lines[0].reviewed_by), ("", None))
+		self.assertEqual(QUERIES, [], "no catalog read while the review is off and nothing was ever reviewed")
+		self.assertEqual(doc._flagged, [])
+
+	def test_on_flags_custom_lines_only(self):
+		SINGLES[self.REVIEW] = 1
+		doc = new_estimate([self.line("Fountain pumps"), self.line("Electrical connection")])
+		doc.validate()
+		self.assertEqual([l.review_status for l in doc.lines], ["", "Needs Review"])
+		self.assertEqual([l.description for l in doc._flagged], ["Electrical connection"])
+
+	def test_a_stored_approval_is_kept_and_a_changed_description_is_reviewed_again(self):
+		SINGLES[self.REVIEW] = 1
+		approved = dict(review_status="Approved One-off", reviewed_by="finance@example.com", reviewed_on="2026-12-10")
+		doc = new_estimate(
+			[
+				self.line("Electrical connection", name="row-1", review_status="Needs Review"),
+				self.line("Lighting connection", name="row-2"),
+			],
+			name="EST-26-0009",
+		)
+		doc.__dict__["_before_doc"] = new_estimate(
+			[self.line("Electrical connection", name="row-1", **approved), self.line("Lighting tie-in", name="row-2", **approved)]
+		)
+		doc.validate()
+		row1, row2 = doc.lines
+		self.assertEqual((row1.review_status, row1.reviewed_by, row1.reviewed_on), ("Approved One-off", "finance@example.com", "2026-12-10"))
+		self.assertEqual((row2.review_status, row2.reviewed_by, row2.reviewed_on), ("Needs Review", None, None))
+		self.assertEqual([l.name for l in doc._flagged], ["row-2"])
+
+	def test_a_review_kept_while_the_switch_is_off(self):
+		approved = dict(review_status="Added to Catalog", reviewed_by="finance@example.com", reviewed_on="2026-12-10")
+		doc = new_estimate([self.line("Fountain pumps", name="row-1")], name="EST-26-0014")
+		doc.__dict__["_before_doc"] = new_estimate([self.line("Fountain pumps", name="row-1", **approved)])
+		doc.validate()
+		self.assertEqual(doc.lines[0].review_status, "Added to Catalog")
+		self.assertEqual(len(QUERIES), 1, "a reviewed line is worth one catalog read")
+
+	def test_a_new_revision_keeps_the_old_reviews_and_flags_nothing_new(self):
+		SINGLES[self.REVIEW] = 1
+		doc = new_estimate(
+			[
+				self.line("Electrical connection", review_status="Approved One-off", reviewed_by="finance@example.com"),
+				self.line("Lighting connection", review_status="Needs Review"),
+			]
+		)
+		doc.flags.review_copied = True
+		doc.validate()
+		self.assertEqual([l.review_status for l in doc.lines], ["Approved One-off", "Needs Review"])
+		self.assertEqual(doc.lines[0].reviewed_by, "finance@example.com")
+		self.assertEqual(doc._flagged, [], "already waiting on the old revision: no second notice")
+
+	def test_the_notice_goes_to_reviewers_who_can_open_estimates_and_is_escaped(self):
+		SINGLES[self.REVIEW] = SINGLES[self.NOTICE] = 1
+		USERS[:] = [
+			{"name": "finance@example.com", "email": "finance@example.com", "role": "Finance Team"},
+			{"name": "no-estimates@example.com", "email": "no-estimates@example.com", "role": "Projects Manager"},
+			{"name": "sales@example.com", "email": "sales@example.com", "role": "Sales User"},
+		]
+		doc = new_estimate([self.line("<b>Electrical</b> connection")], name="EST-26-0010")
+		doc.title = "Pond & pump"
+		doc.validate()
+		doc.on_update()
+		(users, notice), = NOTICES
+		self.assertEqual(users, ["finance@example.com"])
+		self.assertEqual((notice["type"], notice["document_type"], notice["document_name"]), ("Alert", "Estimate", "EST-26-0010"))
+		self.assertIn("Pond &amp; pump", notice["subject"])
+		self.assertIn("&lt;b&gt;Electrical&lt;/b&gt; connection", notice["subject"])
+
+	def test_no_notice_while_its_switch_is_off_and_a_failure_never_fails_the_save(self):
+		SINGLES[self.REVIEW] = 1
+		USERS[:] = [{"name": "finance@example.com", "email": "finance@example.com", "role": "Finance Team"}]
+		doc = new_estimate([self.line("Electrical connection")], name="EST-26-0015")
+		doc.validate()
+		doc.on_update()
+		self.assertEqual(NOTICES, [])
+		SINGLES[self.NOTICE] = 1
+		doc.title = "x"
+		sys.modules["frappe.desk.doctype.notification_log.notification_log"].enqueue_create_notification = (
+			lambda users, notice: (_ for _ in ()).throw(RuntimeError("queue down"))
+		)
+		try:
+			doc.on_update()
+		finally:
+			sys.modules["frappe.desk.doctype.notification_log.notification_log"].enqueue_create_notification = (
+				lambda users, notice: NOTICES.append((users, notice))
+			)
+		self.assertEqual(ERRORS, ["Estimating: custom line notice not sent"])
 
 
 META = types.SimpleNamespace(get_label=lambda field: field.replace("_", " ").title())

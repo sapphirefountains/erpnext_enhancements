@@ -18,6 +18,11 @@ What it holds:
   its zero price is made once.
 * **An Estimate and its Quotation can each be deleted first**: the on_trash hooks clear the Links that
   would make ``delete_doc`` refuse, and deleting the newest revision makes the one before it editable.
+* **The 2026-12-10 meeting**: the line suggestions carry each phase's label and the review switch;
+  ``review_custom_line`` approves a custom line as a one-off or adds it to a template under the phase of
+  the same name; ``decide_change_order_request`` turns an Approved request into a Change Order with the
+  customer's approval recorded, or marks it Not Approved; New Revision keeps a Not Approved request's
+  status and refuses an Approved one.
 
 Run: python -m unittest erpnext_enhancements.tests.test_estimating_api -v
 """
@@ -299,6 +304,17 @@ def setUpModule():
 			LOG.setdefault("savepoints", []).append(name)
 
 	frappe.db = DB()
+	frappe.get_roles = lambda: ["Estimator"]
+
+	model = types.ModuleType("frappe.model")
+	document = types.ModuleType("frappe.model.document")
+
+	class Document:
+		pass
+
+	document.Document = Document
+	model.document = document
+	frappe.model = model
 
 	utils = types.ModuleType("frappe.utils")
 	utils.escape_html = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -306,6 +322,7 @@ def setUpModule():
 	utils.flt = lambda v, *a: float(v or 0)
 	utils.now_datetime = lambda: datetime.datetime(2026, 11, 20, 12, 0)
 	utils.getdate = lambda d: d if isinstance(d, datetime.date) else datetime.date.fromisoformat(str(d))
+	utils.get_link_to_form = lambda doctype, name, label=None: f'<a href="/desk/{doctype}/{name}">{label or name}</a>'
 	frappe.utils = utils
 
 	erpnext = types.ModuleType("erpnext")
@@ -319,6 +336,8 @@ def setUpModule():
 	for name, mod in (
 		("frappe", frappe),
 		("frappe.utils", utils),
+		("frappe.model", model),
+		("frappe.model.document", document),
 		("erpnext", erpnext),
 		("erpnext.controllers", controllers),
 		("erpnext.controllers.accounts_controller", accounts),
@@ -328,11 +347,25 @@ def setUpModule():
 	global api, seed, links
 	seed = importlib.reload(importlib.import_module("erpnext_enhancements.estimating.seed"))
 	links = importlib.reload(importlib.import_module("erpnext_enhancements.estimating.links"))
+	# Modules that bind frappe at import, reloaded so another suite's stub is not the one they hold.
+	for module in (
+		"erpnext_enhancements.estimating.doctype.estimating_settings.estimating_settings",
+		"erpnext_enhancements.estimating.doctype.estimate.estimate",
+	):
+		importlib.reload(importlib.import_module(module))
 	api = importlib.reload(importlib.import_module("erpnext_enhancements.api.estimating"))
 
 
 def tearDownModule():
-	for name in ("frappe", "frappe.utils", "erpnext", "erpnext.controllers", "erpnext.controllers.accounts_controller"):
+	for name in (
+		"frappe",
+		"frappe.utils",
+		"frappe.model",
+		"frappe.model.document",
+		"erpnext",
+		"erpnext.controllers",
+		"erpnext.controllers.accounts_controller",
+	):
 		sys.modules.pop(name, None)
 
 
@@ -744,6 +777,7 @@ class TestStreamSetup(unittest.TestCase):
 		reset()
 		self.frappe = sys.modules["frappe"]
 		self.saved = (self.frappe.has_permission, getattr(self.frappe, "get_list", None), getattr(self.frappe.db, "sql", None))
+		self.saved_roles = self.frappe.get_roles
 		self.allowed = {}
 		self.checks = []
 		self.queries = []
@@ -767,6 +801,7 @@ class TestStreamSetup(unittest.TestCase):
 		self.frappe.has_permission, get_list, sql = self.saved
 		self.frappe.get_list = get_list
 		self.frappe.db.sql = sql
+		self.frappe.get_roles = self.saved_roles
 
 	def test_needs_estimate_read_and_a_share_does_not_count(self):
 		self.allowed["Estimate"] = False
@@ -783,12 +818,358 @@ class TestStreamSetup(unittest.TestCase):
 		self.assertEqual(self.queries, [])
 
 	def test_counts_skip_superseded_revisions_most_used_first_and_bounded(self):
-		self.assertEqual(api.stream_setup(), {"templates": [], "suggestions": {}})
+		self.assertEqual(
+			api.stream_setup(),
+			{"templates": [], "suggestions": {}, "review": {"enabled": False, "can_review": False}},
+		)
 		(query, values), = self.queries
 		self.assertIn("!= 'Superseded'", query)
+		self.assertIn("nx.previous_revision = est.name", query, "a revised request is not counted twice")
 		self.assertIn("order by n desc", query)
 		self.assertIn("limit %(limit)s", query)
 		self.assertEqual(values, {"limit": api.MAX_USED_DESCRIPTIONS})
+
+	def test_each_line_carries_its_phase_label_and_the_review_switch(self):
+		# The 2026-12-10 meeting: the label, not the number, decides where a suggestion is offered.
+		self.assertIn("coalesce(ph.label, '') as phase_label", self.query_text())
+		self.frappe.get_list = lambda doctype, **k: [Row(name="Build", value_stream="Build")]
+		STORE["Estimate Template"]["Build"] = {
+			"name": "Build",
+			"value_stream": "Build",
+			"phases": [Row(phase_number=500, label="Mechanical room", scope_text="")],
+			"lines": [Row(phase_number=500, description="Water treatment equipment", cost_type="Equipment", cost_code="22 5219", uom="LS")],
+		}
+		self.frappe.db.sql = lambda query, values=None, **k: [
+			Row(phase_number=500, phase_label="Electrical and controls", description="Electrical connection", cost_type="Subcontract", cost_code="", uom="LS", n=1)
+		]
+		STORE["Singles"][("Estimating Settings", "custom_line_review")] = 1
+		self.frappe.get_roles = lambda: ["Estimator", "Finance Team"]
+		out = api.stream_setup()
+		by_desc = {r["description"]: r for r in out["suggestions"]["500"]}
+		self.assertEqual(by_desc["Water treatment equipment"]["phases"], ["Mechanical room"])
+		self.assertEqual(by_desc["Electrical connection"]["phases"], ["Electrical and controls"])
+		self.assertEqual(out["review"], {"enabled": True, "can_review": True})
+
+	def query_text(self):
+		api.stream_setup()
+		return self.queries[-1][0]
+
+
+class TestReviewCustomLine(unittest.TestCase):
+	"""review_custom_line: Finance or a project manager settles a custom line (the 2026-12-10 meeting)."""
+
+	def setUp(self):
+		reset()
+		self.frappe = sys.modules["frappe"]
+		self.saved = (self.frappe.get_roles, getattr(self.frappe.db, "sql", None))
+		self.roles = ["Finance Team"]
+		self.frappe.get_roles = lambda: list(self.roles)
+		self.frappe.db.sql = lambda query, *a, **k: [("Fountain pumps",), ("Water treatment equipment",)]
+		self.doc = make_estimate(
+			name="EST-26-0020",
+			project="PRJ-1",
+			opportunity=None,
+			phases=[Row(phase_number=500, label="Electrical and controls")],
+			lines=[
+				Row(idx=1, name="row-1", phase_number=500, description="Electrical connection", cost_type="Subcontract", cost_code="", uom="LS", amount=0, review_status="Needs Review"),
+				Row(idx=2, name="row-2", phase_number=500, description="Fountain pumps", cost_type="Equipment", cost_code="22 5216", uom="ea", amount=10),
+			],
+		)
+		STORE["Singles"][("Estimating Settings", "custom_line_review")] = 1
+		STORE["Estimate Line"] = {"row-1": {"review_status": "Needs Review"}, "row-2": {}}
+		STORE["Estimate Template"]["Build"] = {
+			"name": "Build",
+			"phases": [Row(phase_number=500, label="Mechanical room"), Row(phase_number=600, label="Controls and electrical")],
+			"lines": [Row(phase_number=500, description="Water treatment equipment")],
+		}
+
+	def tearDown(self):
+		self.frappe.get_roles, sql = self.saved
+		self.frappe.db.sql = sql
+
+	def test_a_one_off_writes_the_row_only(self):
+		out = api.review_custom_line("EST-26-0020", "row-1", "one_off")
+		self.assertEqual(
+			out, {"review_status": "Approved One-off", "reviewed_by": "estimator@example.com", "reviewed_on": TODAY.isoformat()}
+		)
+		self.assertEqual(STORE["Estimate Line"]["row-1"], out)
+		self.assertIn("approved as a one-off", LOG["comments"][-1])
+		self.assertIn("check_permission:read", self.doc.calls)
+		self.assertNotIn("estimate.save", self.doc.calls, "the estimate is not saved over")
+
+	def test_the_catalog_takes_it_under_the_phase_of_the_same_name(self):
+		out = api.review_custom_line("EST-26-0020", "row-1", "catalog", template="Build")
+		self.assertEqual(out["review_status"], "Added to Catalog")
+		added = STORE["Estimate Template"]["Build"]["lines"][-1]
+		self.assertEqual(added["phase_number"], 600, "Electrical and controls is the template's Controls and electrical, not its 500")
+		self.assertEqual(
+			{k: added.get(k) for k in ("description", "cost_type", "cost_code", "uom", "include")},
+			{"description": "Electrical connection", "cost_type": "Subcontract", "cost_code": "", "uom": "LS", "include": 1},
+		)
+		self.assertNotIn("unit_cost", added, "never this job's cost")
+		self.assertIn("added to template Build, phase 600", LOG["comments"][-1])
+
+	def test_a_description_the_template_already_has_is_not_added_twice(self):
+		STORE["Estimate Template"]["Build"]["lines"].append(Row(phase_number=600, description="electrical  CONNECTION"))
+		api.review_custom_line("EST-26-0020", "row-1", "catalog", template="Build")
+		self.assertEqual(len(STORE["Estimate Template"]["Build"]["lines"]), 2)
+
+	def test_refusals(self):
+		cases = [
+			(("row-2", "one_off"), {}, "Line 2 is not waiting for review"),
+			(("row-2", "catalog"), {"template": "Build"}, "Line 2 is not waiting for review"),
+			(("row-9", "one_off"), {}, "not on EST-26-0020"),
+			(("row-1", "approve"), {}, "one_off or catalog"),
+			(("row-1", "catalog"), {}, "Pick the template"),
+		]
+		for args, kw, words in cases:
+			with self.assertRaises(Thrown) as ctx:
+				api.review_custom_line("EST-26-0020", *args, **kw)
+			self.assertIn(words, str(ctx.exception))
+		self.doc.phases = [Row(phase_number=500, label="Water wall and lighting")]
+		with self.assertRaises(Thrown) as ctx:
+			api.review_custom_line("EST-26-0020", "row-1", "catalog", template="Build")
+		self.assertIn("no phase like Water wall and lighting", str(ctx.exception))
+		self.assertEqual(STORE["Estimate Line"]["row-1"], {"review_status": "Needs Review"}, "nothing was written")
+
+	def test_nothing_is_reviewed_while_the_review_is_switched_off(self):
+		"""The review's whole path is behind the setting (the 2026-12-10 meeting: off by default)."""
+		STORE["Singles"][("Estimating Settings", "custom_line_review")] = 0
+		for decision, kw in (("one_off", {}), ("catalog", {"template": "Build"})):
+			with self.assertRaises(Thrown) as ctx:
+				api.review_custom_line("EST-26-0020", "row-1", decision, **kw)
+			self.assertIn("switched off in Estimating Settings", str(ctx.exception))
+		self.assertEqual(STORE["Estimate Line"]["row-1"], {"review_status": "Needs Review"})
+		self.assertEqual(len(STORE["Estimate Template"]["Build"]["lines"]), 1)
+
+	def test_only_a_reviewer_and_never_on_a_superseded_revision(self):
+		self.roles = ["Estimator"]
+		with self.assertRaises(PermissionError_):
+			api.review_custom_line("EST-26-0020", "row-1", "one_off")
+		self.roles = ["Projects Manager"]
+		self.doc.status = "Superseded"
+		with self.assertRaises(Thrown) as ctx:
+			api.review_custom_line("EST-26-0020", "row-1", "one_off")
+		self.assertIn("newest revision", str(ctx.exception))
+
+
+class TestPortalSpreadsheetFormat(unittest.TestCase):
+	"""pay_application_export: Excel by default, CSV with format=csv (the 2026-12-10 meeting), same rows."""
+
+	def setUp(self):
+		reset()
+		self.frappe = sys.modules["frappe"]
+		self.calls = []
+		csv_mod = types.ModuleType("frappe.utils.csvutils")
+		csv_mod.build_csv_response = lambda data, filename: self.calls.append(("csv", data, filename))
+		xlsx_mod = types.ModuleType("frappe.utils.xlsxutils")
+		xlsx_mod.build_xlsx_response = lambda data, filename: self.calls.append(("xlsx", data, filename))
+		self.modules = {"frappe.utils.csvutils": csv_mod, "frappe.utils.xlsxutils": xlsx_mod}
+		self.saved_modules = {k: sys.modules.get(k) for k in self.modules}
+		sys.modules.update(self.modules)
+		from erpnext_enhancements.estimating import pay_app_export
+
+		self.ex = pay_app_export
+		self.saved_ex = (pay_app_export.rows, pay_app_export.filename)
+		pay_app_export.rows = lambda app, lines: [["Item", "Description of work"], ["1.1", "Pumps"]]
+		pay_app_export.filename = lambda app: "PAY-26-0009 application 2"
+		self.saved_get_doc = self.frappe.get_doc
+		self.checks = []
+		test = self
+
+		class App:
+			lines = []
+
+			def as_dict(self):
+				return {"name": "PAY-26-0009"}
+
+			def check_permission(self, ptype):
+				test.checks.append(ptype)
+
+		self.frappe.get_doc = lambda doctype, name=None: App()
+
+	def tearDown(self):
+		self.frappe.get_doc = self.saved_get_doc
+		self.ex.rows, self.ex.filename = self.saved_ex
+		for k, v in self.saved_modules.items():
+			if v is None:
+				sys.modules.pop(k, None)
+			else:
+				sys.modules[k] = v
+
+	def test_excel_by_default_csv_on_request_same_rows(self):
+		api.pay_application_export("PAY-26-0009")
+		api.pay_application_export("PAY-26-0009", format=" CSV ")
+		api.pay_application_export("PAY-26-0009", format="pdf")
+		self.assertEqual([c[0] for c in self.calls], ["xlsx", "csv", "xlsx"], "anything else is the Excel sheet")
+		self.assertEqual(self.calls[0][1:], self.calls[1][1:])
+		self.assertEqual(self.checks, ["read", "read", "read"])
+
+
+class TestChangeOrderRequest(unittest.TestCase):
+	"""decide_change_order_request and New Revision on a project's estimate (the 2026-12-10 meeting)."""
+
+	def setUp(self):
+		reset()
+		self.frappe = sys.modules["frappe"]
+		self.saved = (self.frappe.has_permission, getattr(self.frappe, "copy_doc", None))
+		self.perm_calls = []
+		self.denied = set()
+
+		def has_permission(doctype, ptype="read", doc=None, throw=False, **k):
+			self.perm_calls.append((doctype, ptype))
+			if (doctype, ptype) in self.denied:
+				if throw:
+					raise PermissionError_(doctype)
+				return False
+			return True
+
+		self.frappe.has_permission = has_permission
+		self.approvals = []
+		self.saved_module = sys.modules.get("erpnext_enhancements.api.change_order")
+		module = types.ModuleType("erpnext_enhancements.api.change_order")
+		module.record_customer_approval = lambda name, how: self.approvals.append((name, how))
+		sys.modules["erpnext_enhancements.api.change_order"] = module
+		STORE["Change Order"] = {}
+		self.doc = make_estimate(
+			name="EST-26-0030",
+			project="PRJ-1",
+			opportunity=None,
+			status="Issued",
+			quotation="SAL-QTN-0001",
+			revision=2,
+			title="Add a <b>bubbler</b>",
+			phases=[
+				Row(phase_number=100, label="Design and planning", amount=0),
+				Row(phase_number=500, label="Mechanical room", scope_text="Pumps & filters.\nOne vault.", amount=3000),
+			],
+		)
+
+	def tearDown(self):
+		self.frappe.has_permission, copy_doc = self.saved
+		self.frappe.copy_doc = copy_doc
+		if self.saved_module is None:
+			sys.modules.pop("erpnext_enhancements.api.change_order", None)
+		else:
+			sys.modules["erpnext_enhancements.api.change_order"] = self.saved_module
+
+	def test_approved_makes_the_change_order_and_records_how(self):
+		out = api.decide_change_order_request("EST-26-0030", "approved", how="Signed by email")
+		co = STORE["Change Order"][out["change_order"]]
+		self.assertEqual(out["status"], "Approved")
+		self.assertEqual((co["project"], co["cause"], co["cost_impact"]), ("PRJ-1", "Customer Request", 3000.0))
+		self.assertEqual(co["client_request_description"], "<p>Add a &lt;b&gt;bubbler&lt;/b&gt;</p>")
+		self.assertEqual(co["scope_addendum"], "<p><b>Mechanical room</b></p><p>Pumps &amp; filters.<br>One vault.</p>")
+		for words in ("EST-26-0030", "revision 2", "SAL-QTN-0001"):
+			self.assertIn(words, co["cost_basis"])
+		self.assertEqual(self.approvals, [(out["change_order"], "Signed by email")])
+		self.assertEqual(STORE["Estimate"]["EST-26-0030"]["status"], "Approved")
+		self.assertEqual(STORE["Estimate"]["EST-26-0030"]["change_order"], out["change_order"])
+		self.assertIn(("Change Order", "create"), self.perm_calls)
+		self.assertIn(("Change Order", "submit"), self.perm_calls)
+		self.assertIn("check_permission:write", self.doc.calls)
+		self.assertIn("Signed by email", LOG["comments"][-1])
+
+	def test_not_approved_keeps_the_reason_and_makes_nothing(self):
+		out = api.decide_change_order_request("EST-26-0030", "not_approved", note="Over <budget>")
+		self.assertEqual(out, {"status": "Not Approved", "change_order": None})
+		self.assertEqual(STORE["Estimate"]["EST-26-0030"]["status"], "Not Approved")
+		self.assertIn("Over &lt;budget&gt;", LOG["comments"][-1])
+		self.assertEqual(STORE["Change Order"], {})
+
+	def test_refusals_make_nothing(self):
+		def refused(words, exc=Thrown, **kw):
+			args = dict(estimate="EST-26-0030", decision="approved", how="Signed by email")
+			args.update(kw)
+			with self.assertRaises(exc) as ctx:
+				api.decide_change_order_request(**args)
+			self.assertIn(words, str(ctx.exception))
+
+		refused("Say how", how="  ")
+		refused("Cause must be one of", cause="Weather")
+		refused("approved or not_approved", decision="maybe")
+		self.denied.add(("Change Order", "create"))
+		refused("Change Order", exc=PermissionError_)
+		self.denied.clear()
+		self.doc.lines = self.doc.lines + [Row(idx=5, phase_number=500, description="Electrical connection", amount=0)]
+		refused("leave them out")
+		self.doc.lines = self.doc.lines[:-1]
+		STORE["Estimate"]["EST-26-0031"] = {"previous_revision": "EST-26-0030"}
+		refused('newer one, <a href="/desk/Estimate/EST-26-0031">EST-26-0031</a>')
+		del STORE["Estimate"]["EST-26-0031"]
+		self.doc.status = STORE["Estimate"]["EST-26-0030"]["status"] = "Not Approved"
+		refused("already marked Not Approved")
+		self.doc.status = STORE["Estimate"]["EST-26-0030"]["status"] = "Issued"
+		self.doc.project = None
+		refused("Only an estimate on a project")
+		self.assertEqual(STORE["Change Order"], {})
+		self.assertEqual(self.approvals, [])
+
+	def revise(self):
+		self.copies = []
+
+		def copy_doc(doc):
+			new = FakeDoc("Estimate", **{k: v for k, v in doc.__dict__["_f"].items() if k != "name"})
+			self.copies.append(new)
+			return new
+
+		self.frappe.copy_doc = copy_doc
+		return api.new_revision("EST-26-0030")
+
+	def test_a_not_approved_request_is_revised_and_keeps_its_status(self):
+		self.doc.status = "Not Approved"
+		name = self.revise()
+		self.assertEqual(self.doc.status, "Not Approved", "the revision list shows it was turned down")
+		self.assertIn("Revised after it was not approved", LOG["comments"][-1])
+		new = self.copies[0]
+		self.assertEqual((new.name, new.status, new.revision, new.previous_revision), (name, "Draft", 3, "EST-26-0030"))
+		self.assertTrue(new.flags.review_copied, "the line reviews carry over")
+
+	def test_an_open_request_is_superseded_and_an_approved_one_is_not_revised(self):
+		self.revise()
+		self.assertEqual(self.doc.status, "Superseded")
+		self.doc.status = "Approved"
+		self.doc.change_order = "PRJ-1-CO-001"
+		with self.assertRaises(Thrown) as ctx:
+			self.revise()
+		self.assertIn("PRJ-1-CO-001", str(ctx.exception))
+
+	def test_a_revision_that_already_has_a_newer_one_is_refused_and_named(self):
+		# The PR #1595 review: the refusal named nothing to open, so a revised Not Approved revision was a dead end.
+		self.doc.status = "Not Approved"
+		STORE["Estimate"]["EST-26-0031"] = {"previous_revision": "EST-26-0030"}
+		with self.assertRaises(Thrown) as ctx:
+			self.revise()
+		self.assertIn('already has a newer one, <a href="/desk/Estimate/EST-26-0031">EST-26-0031</a>', str(ctx.exception))
+
+	def test_a_decision_another_tab_committed_first_stops_the_second(self):
+		# The PR #1595 review: two tabs could each make a change order. The status is read under a row lock,
+		# so the second request sees the first one's committed decision, not the estimate it loaded.
+		reads = []
+		db = self.frappe.db
+		plain = type(db).get_value
+
+		def get_value(this, doctype, filters, fields="name", **k):
+			reads.append((doctype, fields, k.get("for_update")))
+			return plain(this, doctype, filters, fields, **k)
+
+		type(db).get_value = get_value
+		try:
+			STORE["Estimate"]["EST-26-0030"]["status"] = "Approved"  # committed by the other tab
+			with self.assertRaises(Thrown) as ctx:
+				api.decide_change_order_request("EST-26-0030", "approved", how="Signed by email")
+		finally:
+			type(db).get_value = plain
+		self.assertEqual(self.doc.status, "Issued", "this request had loaded it undecided")
+		self.assertIn("already marked Approved", str(ctx.exception))
+		self.assertIn(("Estimate", "status", True), reads)
+		self.assertEqual(STORE["Change Order"], {})
+		self.assertEqual(self.approvals, [])
+
+	def test_an_accepted_request_can_be_decided(self):
+		self.doc.status = STORE["Estimate"]["EST-26-0030"]["status"] = "Accepted"
+		out = api.decide_change_order_request("EST-26-0030", "not_approved", note="Over budget")
+		self.assertEqual(out["status"], "Not Approved")
 
 
 if __name__ == "__main__":

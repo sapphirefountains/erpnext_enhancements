@@ -35,6 +35,7 @@ from frappe import _
 from frappe.utils import escape_html, flt, getdate, now_datetime, nowdate
 
 from erpnext_enhancements.estimating import rules, seed
+from erpnext_enhancements.estimating.rules import DECIDED_STATUSES
 
 #: The one non-stock Item every estimate line on a Quotation uses (``patches/seed_estimate_scope_item``).
 SCOPE_ITEM = seed.SCOPE_ITEM
@@ -107,6 +108,12 @@ def issue_quotation(estimate):
 		)
 	if doc.status == "Superseded":
 		frappe.throw(_("This revision is superseded. Issue the quotation from the newer revision."))
+	if doc.status in DECIDED_STATUSES:
+		frappe.throw(
+			_(
+				"This change order request was already marked {0}. Start a new revision to quote it again."
+			).format(_(doc.status))
+		)
 	if not frappe.db.exists("Item", SCOPE_ITEM):
 		frappe.throw(
 			_(
@@ -326,12 +333,31 @@ def revisions(estimate):
 
 @frappe.whitelist(methods=["POST"])
 def new_revision(estimate):
-	"""Copy the Estimate as its next revision; the old one becomes Superseded and read-only."""
+	"""Copy the Estimate as its next revision; the old one becomes Superseded and read-only.
+
+	A change order request marked Not Approved keeps that status instead, so the revision list shows it
+	was turned down and revised (the 2026-12-10 meeting); one marked Approved made its Change Order and
+	is not revised at all. Either way the chain never forks: a revision that already has a newer one is
+	refused. The custom-line review of every line carries over (``flags.review_copied``)."""
 	old = frappe.get_doc("Estimate", estimate)
 	old.check_permission("write")
 	frappe.has_permission("Estimate", "create", throw=True)
 	if old.status == "Superseded":
 		frappe.throw(_("This revision is already superseded. Open the newest revision."))
+	if old.status == "Approved":
+		frappe.throw(
+			_(
+				"This change order request was approved and made change order {0}. A further change is a new "
+				"change order request on the project."
+			).format(escape_html(old.change_order or ""))
+		)
+	newer = _newer_revision(old.name)
+	if newer:
+		frappe.throw(
+			_("This revision already has a newer one, {0}. Open it to make the next revision.").format(
+				_estimate_link(newer)
+			)
+		)
 
 	new = frappe.copy_doc(old)
 	new.revision = (old.revision or 1) + 1
@@ -343,6 +369,7 @@ def new_revision(estimate):
 	# An older estimate may name both an opportunity and a project; its revision keeps the two as they are
 	# (Estimate.check_links), and clearing one is a change made on the revision.
 	new.flags.links_copied = True
+	new.flags.review_copied = True
 	# A quotation still in draft follows the newest revision, so issuing refreshes it rather than
 	# leaving a second draft pointing at the superseded one.
 	new.quotation = (
@@ -353,9 +380,26 @@ def new_revision(estimate):
 	new.insert()
 
 	old.flags.from_revision = True
-	old.db_set("status", "Superseded")
-	old.add_comment("Info", _("Superseded by revision {0}, {1}.").format(new.revision, new.name))
+	if old.status == "Not Approved":
+		old.add_comment(
+			"Info", _("Revised after it was not approved: revision {0}, {1}.").format(new.revision, new.name)
+		)
+	else:
+		old.db_set("status", "Superseded")
+		old.add_comment("Info", _("Superseded by revision {0}, {1}.").format(new.revision, new.name))
 	return new.name
+
+
+def _newer_revision(name):
+	"""The revision made from this one, or None. The chain never forks, so there is at most one."""
+	return frappe.db.get_value("Estimate", {"previous_revision": name}, "name")
+
+
+def _estimate_link(name):
+	"""A link to an Estimate's form, for a refusal that sends the user to it."""
+	from frappe.utils import get_link_to_form
+
+	return get_link_to_form("Estimate", name)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -364,8 +408,9 @@ def cost_codes():
 	return rules.code_options()
 
 
-#: How many distinct used descriptions stream_setup counts, most used first. A superseded revision is
-#: left out: it copies its lines into the next one and would count them twice.
+#: How many distinct used descriptions stream_setup counts, most used first. A revision that has a newer
+#: one (superseded, or a change order request revised after it was not approved) is left out: it copies its
+#: lines into the next one and would count them twice.
 MAX_USED_DESCRIPTIONS = 5000
 
 
@@ -380,6 +425,12 @@ def stream_setup():
 	price. Needs read on Estimate and on Estimate Template, the four estimating roles. A shared
 	Estimate does not count: at v16.61 the doctype-level check passes for anyone one Estimate is shared
 	with, and the counts below read every estimate's lines.
+
+	Each line carries the label of the phase it sits in, the template's or the estimate's own, so the
+	editor offers a description under a phase of the same name rather than the same number (the
+	2026-12-10 meeting: an estimate that renamed 500 to "Electrical and controls" was offered the
+	template's "500 Mechanical room" lines). ``review``: whether Estimating Settings flags custom lines,
+	and whether this user may review one (:data:`rules.REVIEW_ROLES`).
 	"""
 	frappe.has_permission("Estimate", "read", throw=True, ignore_share_permissions=True)
 	frappe.has_permission("Estimate Template", "read", throw=True, ignore_share_permissions=True)
@@ -393,6 +444,7 @@ def stream_setup():
 	template_lines = []
 	for row in names:
 		tpl = frappe.get_doc("Estimate Template", row.name)
+		labels = {p.phase_number: p.label for p in tpl.phases}
 		templates.append(
 			{
 				"name": tpl.name,
@@ -406,6 +458,7 @@ def stream_setup():
 		template_lines.extend(
 			{
 				"phase_number": l.phase_number,
+				"phase_label": labels.get(l.phase_number) or "",
 				"description": l.description,
 				"cost_type": l.cost_type,
 				"cost_code": l.cost_code,
@@ -416,19 +469,268 @@ def stream_setup():
 		)
 	used = frappe.db.sql(
 		"""
-		select line.phase_number, line.description, line.cost_type, line.cost_code, line.uom, count(*) as n
+		select line.phase_number, coalesce(ph.label, '') as phase_label, line.description, line.cost_type,
+			line.cost_code, line.uom, count(*) as n
 		from `tabEstimate Line` line
 		join `tabEstimate` est on est.name = line.parent
+		left join `tabEstimate Phase` ph
+			on ph.parent = line.parent and ph.parenttype = 'Estimate' and ph.phase_number = line.phase_number
 		where line.parenttype = 'Estimate' and coalesce(line.description, '') != ''
 			and coalesce(est.status, '') != 'Superseded'
-		group by line.phase_number, line.description, line.cost_type, line.cost_code, line.uom
+			and not exists (select 1 from `tabEstimate` nx where nx.previous_revision = est.name)
+		group by line.phase_number, phase_label, line.description, line.cost_type, line.cost_code, line.uom
 		order by n desc
 		limit %(limit)s
 		""",
 		{"limit": MAX_USED_DESCRIPTIONS},
 		as_dict=True,
 	)
-	return {"templates": templates, "suggestions": rules.line_suggestions(template_lines, used)}
+	return {
+		"templates": templates,
+		"suggestions": rules.line_suggestions(template_lines, used),
+		"review": {"enabled": _review_on(), "can_review": _can_review()},
+	}
+
+
+# ---------------------------------------------------------------- custom-line review (2026-12-10)
+
+
+def _review_on():
+	"""Whether Estimating Settings flags custom lines for review (off unless switched on)."""
+	from erpnext_enhancements.estimating.doctype.estimating_settings import estimating_settings
+
+	return estimating_settings.review_switches()[0]
+
+
+def _can_review():
+	return bool(set(frappe.get_roles()) & set(rules.REVIEW_ROLES))
+
+
+@frappe.whitelist(methods=["POST"])
+def review_custom_line(estimate, line, decision, template=None):
+	"""Settle a custom line's review: ``decision`` is ``one_off`` or ``catalog`` (the 2026-12-10 meeting).
+
+	``one_off`` approves the description for this estimate only. ``catalog`` adds it to ``template``, under
+	the template phase whose name matches the line's phase (:func:`rules.catalog_phase`), so the editor
+	suggests it next time; then it is a catalog line on every estimate. Finance and project management
+	review (:data:`rules.REVIEW_ROLES`), and need read on the estimate; adding to a template needs write
+	on it. Only the line's three review fields are written, on the row itself, so a decided or open
+	estimate is not saved over (the next save of the form keeps them: the controller reads the stored
+	row, never the browser's). Returns the line's new ``{"review_status", "reviewed_by", "reviewed_on"}``.
+	"""
+	doc = frappe.get_doc("Estimate", estimate)
+	doc.check_permission("read")
+	if not _can_review():
+		frappe.throw(
+			_("Reviewing a custom line is for Finance or a project manager ({0}).").format(
+				", ".join(rules.REVIEW_ROLES)
+			),
+			frappe.PermissionError,
+		)
+	if doc.status == "Superseded":
+		frappe.throw(_("This revision is superseded. Review the line on the newest revision."))
+	if not _review_on():
+		frappe.throw(_("Custom-line review is switched off in Estimating Settings."))
+	row = next((l for l in doc.lines if l.name == line), None)
+	if row is None:
+		frappe.throw(
+			_("That line is not on {0}. Save the estimate and try again.").format(escape_html(doc.name))
+		)
+	if (row.get("review_status") or "") != rules.REVIEW_NEEDED:
+		frappe.throw(_("Line {0} is not waiting for review.").format(row.idx))
+	from erpnext_enhancements.estimating.doctype.estimate.estimate import catalog_keys
+
+	known = catalog_keys()
+	if decision == "one_off":
+		if not rules.custom_line(row.description, known):
+			frappe.throw(
+				_("{0} is already in a template, so it needs no review.").format(escape_html(row.description))
+			)
+		status = rules.REVIEW_ONE_OFF
+		message = _("Line {0} ({1}) approved as a one-off.").format(row.idx, escape_html(row.description))
+	elif decision == "catalog":
+		phase = _add_to_template(doc, row, template, known)
+		status = rules.REVIEW_CATALOG
+		message = _("Line {0} ({1}) added to template {2}, phase {3}.").format(
+			row.idx, escape_html(row.description), escape_html(template), phase
+		)
+	else:
+		frappe.throw(_("Decision must be one_off or catalog."))
+	values = {"review_status": status, "reviewed_by": frappe.session.user, "reviewed_on": nowdate()}
+	# The row only: update_modified=False keeps the estimate's own timestamp, so a form open on it still saves.
+	frappe.db.set_value("Estimate Line", row.name, values, update_modified=False)
+	doc.add_comment("Info", message)
+	return values
+
+
+def _add_to_template(doc, row, template, known):
+	"""Append ``row``'s description to ``template`` under its matching phase; returns that phase's number."""
+	if not template:
+		frappe.throw(_("Pick the template to add the line to."))
+	tpl = frappe.get_doc("Estimate Template", template)
+	tpl.check_permission("write")
+	if tpl.disabled:
+		frappe.throw(_("Template {0} is disabled. Pick one in use.").format(escape_html(template)))
+	label = next((p.label for p in doc.phases if p.phase_number == row.phase_number), "") or ""
+	phase = rules.catalog_phase(
+		label, row.phase_number, [{"phase_number": p.phase_number, "label": p.label} for p in tpl.phases]
+	)
+	if phase is None:
+		frappe.throw(
+			_(
+				"Template {0} has no phase like {1}. Add that phase to the template first, or approve the line "
+				"as a one-off."
+			).format(escape_html(template), escape_html(label or str(row.phase_number))),
+			title=_("No matching phase"),
+		)
+	key = rules.catalog_key(row.description)
+	if not any(rules.catalog_key(l.description) == key for l in tpl.lines if l.phase_number == phase):
+		# The name of the thing, its type, code and unit; never this job's quantity or cost.
+		tpl.append(
+			"lines",
+			{
+				"phase_number": phase,
+				"include": 1,
+				"description": row.description,
+				"cost_type": row.cost_type,
+				"cost_code": row.cost_code,
+				"uom": row.uom,
+			},
+		)
+		tpl.save()
+	known.add(key)
+	return phase
+
+
+# ---------------------------------------------------------------- change order request (2026-12-10)
+
+
+@frappe.whitelist(methods=["POST"])
+def decide_change_order_request(estimate, decision, how=None, cause=None, note=None):
+	"""Mark a change order request Approved or Not Approved (the 2026-12-10 meeting).
+
+	An estimate on a project is a change order request: a draft proposal, revised with New Revision (each
+	revision frozen as it was quoted) and sent as its Quotation. ``decision`` is ``approved`` or
+	``not_approved``, for the newest revision only, while it is undecided (Draft, Issued or Accepted:
+	:data:`rules.UNDECIDED_STATUSES`).
+
+	* ``approved`` makes the final **Change Order** on the project: its price is the estimate's total, its
+	  description the estimate's phases, its cause ``cause`` (Customer Request unless given). The
+	  customer's approval is recorded on it with ``how``, through ``api/change_order.record_customer_approval``,
+	  so the change order's own rules apply: it needs permission to create and submit Change Orders, and the
+	  project manager still approves it and locks it there. The estimate is then Approved, links the change
+	  order, and is frozen.
+	* ``not_approved`` marks it Not Approved, with ``note`` as the reason; New Revision makes the next try.
+
+	One request, one transaction: a refusal anywhere leaves nothing made. Returns ``{"status",
+	"change_order"}``.
+	"""
+	from erpnext_enhancements.quality.change_orders import CAUSES
+
+	doc = frappe.get_doc("Estimate", estimate)
+	doc.check_permission("write")
+	if not doc.project:
+		frappe.throw(
+			_(
+				"Only an estimate on a project is a change order request. A new job's estimate is won through its "
+				"quotation."
+			)
+		)
+	newer = _newer_revision(doc.name)
+	if newer:
+		frappe.throw(
+			_("This revision has a newer one, {0}. Decide the newest revision.").format(_estimate_link(newer))
+		)
+	# Two tabs or two calls can both have read the estimate undecided. The row lock makes the second wait for
+	# the first to commit, and a locking read returns the latest committed row, not this request's snapshot,
+	# so the second then sees the first's decision and stops before it makes a second change order.
+	status = frappe.db.get_value("Estimate", doc.name, "status", for_update=True) or doc.status
+	if status == "Superseded":
+		frappe.throw(_("This revision is superseded. Decide the newest revision."))
+	if status in DECIDED_STATUSES:
+		frappe.throw(_("This change order request was already marked {0}.").format(_(status)))
+	if status not in rules.UNDECIDED_STATUSES:
+		frappe.throw(_("An estimate marked {0} is not a change order request to decide.").format(_(status)))
+	note = (note or "").strip()
+	if decision == "not_approved":
+		doc.db_set("status", "Not Approved")
+		doc.add_comment(
+			"Info",
+			_("Change order request not approved.") + (" " + escape_html(note) if note else ""),
+		)
+		return {"status": "Not Approved", "change_order": None}
+	if decision != "approved":
+		frappe.throw(_("Decision must be approved or not_approved."))
+
+	how = (how or "").strip()
+	if not how:
+		frappe.throw(
+			_("Say how the customer approved: a signature, an email, or the meeting it was agreed in."),
+			title=_("How did they approve?"),
+		)
+	cause = cause or "Customer Request"
+	if cause not in CAUSES:
+		frappe.throw(_("Cause must be one of {0}.").format(", ".join(CAUSES)))
+	frappe.has_permission("Change Order", "create", throw=True)
+	frappe.has_permission("Change Order", "submit", throw=True)
+	lines = _line_dicts(doc)
+	if not [line for line in lines if not line.get("by_others")]:
+		frappe.throw(_("Add a line before approving: a change order needs a price."))
+	unpriced = _unpriced_names(lines)
+	if unpriced:
+		frappe.throw(
+			_(
+				"These lines have no cost and no sheet price, so the change order would leave them out: {0}"
+			).format(unpriced),
+			title=_("Lines without a price"),
+		)
+
+	co = frappe.new_doc("Change Order")
+	co.update(
+		{
+			"project": doc.project,
+			"transaction_date": nowdate(),
+			"cause": cause,
+			"client_request_description": _cor_description(doc),
+			"scope_addendum": _cor_scope(doc),
+			"cost_impact": flt(doc.total_amount),
+			"cost_basis": _("Priced on estimate {0}, revision {1}{2}.").format(
+				doc.name,
+				doc.revision or 1,
+				_(", quotation {0}").format(doc.quotation) if doc.quotation else "",
+			),
+			"notes": note or None,
+		}
+	)
+	co.insert()
+	from erpnext_enhancements.api.change_order import record_customer_approval
+
+	record_customer_approval(co.name, how)
+	doc.db_set({"status": "Approved", "change_order": co.name})
+	doc.add_comment(
+		"Info",
+		_("Approved by the customer ({0}). Made change order {1} at {2}.").format(
+			escape_html(how), co.name, rules.money(doc.total_amount)
+		),
+	)
+	return {"status": "Approved", "change_order": co.name}
+
+
+def _cor_description(doc):
+	"""The change order's "what was asked for": the estimate's title, as typed, escaped for a Text Editor."""
+	return "<p>{0}</p>".format(escape_html(doc.title or doc.name))
+
+
+def _cor_scope(doc):
+	"""The change order's scope addendum: each priced phase's label and scope text, in phase order."""
+	parts = []
+	for phase in sorted(doc.phases, key=lambda p: p.phase_number or 0):
+		if not flt(phase.amount):
+			continue
+		head = f"<p><b>{escape_html(phase.label or str(phase.phase_number))}</b></p>"
+		text = escape_html(phase.scope_text or "").replace("\n", "<br>")
+		parts.append(head + (f"<p>{text}</p>" if text else ""))
+	return "".join(parts) or None
 
 
 # ---------------------------------------------------------------- schedule of values (milestone 2)
@@ -479,8 +781,23 @@ def make_schedule_of_values(estimate, rule="phase_cost_type"):
 	doc = frappe.get_doc("Estimate", estimate)
 	doc.check_permission("read")
 	frappe.has_permission("Schedule of Values", "create", throw=True)
-	if doc.status == "Superseded":
+	why = rules.schedule_refusal(doc.status, getattr(doc, "change_order", None))
+	if why == "superseded":
 		frappe.throw(_("This revision is superseded. Make the schedule from the newest revision."))
+	if why == "not_approved":
+		frappe.throw(
+			_(
+				"This change order request was not approved, so there is nothing to bill. If the customer wants "
+				"a revised proposal, make a new revision."
+			)
+		)
+	if why == "change_order":
+		frappe.throw(
+			_(
+				"This estimate became Change Order {0}. Add it to the project's schedule of values with Add "
+				"Approved Change Orders, so it is billed once."
+			).format(doc.change_order)
+		)
 	project = _billed_project(doc)
 	if rule not in ("phase_cost_type", "line"):
 		rule = "phase_cost_type"
@@ -629,25 +946,32 @@ def start_pay_application(schedule, period_to=None, application_type=None):
 
 
 @frappe.whitelist(methods=["GET"])
-def pay_application_export(pay_application):
-	"""The portal-ready spreadsheet of a pay application, as an ``.xlsx`` download (B6, concept card 04).
+def pay_application_export(pay_application, format=None):
+	"""The portal-ready spreadsheet of a pay application, as an ``.xlsx`` download, or ``.csv`` with
+	``format=csv`` (B6, concept card 04; CSV from the 2026-12-10 meeting: some portals take only CSV).
 
 	GET because it reads and writes nothing; read permission on the application is checked. The
 	sheet is :func:`erpnext_enhancements.estimating.pay_app_export.rows`: one row per line in portal
 	column order, the change orders, the totals and the G702 lines, every figure as stored. Only
 	permlevel 0 fields are in it (the amount certified, accounting's, is not), and frappe's
-	``make_xlsx`` writes a typed value that starts like a formula as literal text.
+	``make_xlsx`` writes a typed value that starts like a formula as literal text. The CSV is the same rows
+	through frappe's ``build_csv_response``, whose writer puts a ``'`` before any text that starts like a
+	formula (``=``, ``+``, ``-``, ``@``), for the same reason; numbers stay numbers.
 	"""
-	from frappe.utils.xlsxutils import build_xlsx_response
-
 	from erpnext_enhancements.estimating import pay_app_export
 
 	pa = frappe.get_doc("Pay Application", pay_application)
 	pa.check_permission("read")
-	build_xlsx_response(
-		pay_app_export.rows(pa.as_dict(), [r.as_dict() for r in pa.lines]),
-		pay_app_export.filename(pa.as_dict()),
-	)
+	rows = pay_app_export.rows(pa.as_dict(), [r.as_dict() for r in pa.lines])
+	name = pay_app_export.filename(pa.as_dict())
+	if (format or "").strip().lower() == "csv":
+		from frappe.utils.csvutils import build_csv_response
+
+		build_csv_response(rows, name)
+		return
+	from frappe.utils.xlsxutils import build_xlsx_response
+
+	build_xlsx_response(rows, name)
 
 
 def _pay_application(name):
