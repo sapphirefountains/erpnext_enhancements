@@ -15,9 +15,11 @@ Things this is careful about:
   trailing-space check in SQL is always false.
 * **Fee and contingency codes are refused on a line.** ``FEE`` and ``01 2116`` are computed from the
   rates; keying them as a line would charge them twice.
-* **Phases are the integers Task carries** (``Task.custom_phase_number`` is an Int). A design-build
-  job's design stages are 110 to 140 inside 100 - the names match the Design Project template's four
-  stages - and an event has no phases at all (phase 0).
+* **Phases are the integers Task carries** (``Task.custom_phase_number`` is an Int), numbered by the
+  Fountain Cost Codes activity list: 050 General Conditions to 990 Service & Maintenance
+  (``cost_codes.ACTIVITY_CODES``). A design-build job's design stages are 110 to 140 inside 100 - the
+  names match the Design Project template's four stages - and an event has no phases at all (phase 0).
+  970 Rework is refused: it is job cost only.
 * **The quotation shows one price per phase, never cost.** Concept flow step 4: "One price per phase,
   scope text per phase". A line with no phase (an event) is its own quotation line. Allowances are
   named under their phase with their amount, and "by others" lines become the exclusions list, so the
@@ -31,21 +33,19 @@ import re
 from erpnext_enhancements.estimating import estimate_math as em
 from erpnext_enhancements.quality import cost_codes
 
-#: Default labels. The number is the key; an estimate can relabel a phase for its job (card 2).
-DEFAULT_PHASE_LABELS = {
-	100: "Design and planning",
-	110: "Predesign",
-	120: "Schematic design",
-	130: "Design development",
-	140: "Construction documents",
-	200: "Groundwork and prep",
-	300: "Rough-in",
-	400: "Structural vessel",
-	500: "Mechanical room",
-	600: "Controls and electrical",
-	700: "Features and finishes",
-	800: "Maintenance",
-}
+#: Default labels: the Fountain Cost Codes activity titles as the sheet writes them, with the design stages
+#: inside 100 (``cost_codes.ACTIVITY_CODES``, choice C1 of docs/fountain-cost-codes.md). The number is the
+#: key; an estimate can relabel a phase for its job (card 2). Until v1.901.0 these were eight labels on
+#: 100-800 with other meanings (200 "Groundwork and prep", 800 "Maintenance"); an estimate made then keeps
+#: its own labels, because each Estimate Phase stores one.
+DEFAULT_PHASE_LABELS = dict(
+	sorted(
+		[(row["number"], row["title"]) for row in cost_codes.ACTIVITY_CODES] + list(cost_codes.DESIGN_STAGES)
+	)
+)
+
+#: Activity numbers an estimate may not use: 970 Rework is job cost only (choice C10).
+REFUSED_PHASES = tuple(row["number"] for row in cost_codes.ACTIVITY_CODES if not row["on_estimate"])
 
 _SPACES = re.compile(r"\s+")
 
@@ -95,12 +95,51 @@ def code_problem(code):
 
 
 def code_options():
-	"""Every code a line may carry, for the editor's picker."""
+	"""Every code a line may carry, for the editor's picker, each with its home activity (None: any)."""
 	return [
-		{"code": r["code"], "title": r["title"], "cost_type": r["cost_type"]}
+		{
+			"code": r["code"],
+			"title": r["title"],
+			"cost_type": r["cost_type"],
+			"activity": cost_codes.HOME_ACTIVITY.get(r["code"]),
+		}
 		for r in sorted(CATALOG.values(), key=lambda r: (r["code"][0].isalpha(), r["code"]))
 		if not r["computed"]
 	]
+
+
+def code_activity_note(code, number):
+	"""A soft note when a line's code usually belongs in another activity, or None (choice C5).
+
+	Never a refusal: a code is not tied to one activity (final cleaning under 01 7400 belongs in 950 though
+	its home is 050), and LAB-DIRECT has no home at all. A line with no phase gets no note, and a design
+	stage counts as 100. The twin of ``editor.code_activity_note``."""
+	home = cost_codes.HOME_ACTIVITY.get(code)
+	top = em.top_phase(number)
+	if not home or not top or top == home:
+		return None
+	title = (CATALOG.get(code) or {}).get("title") or ""
+	return f"{code} {title} usually goes in {phase_title(home)}."
+
+
+def phase_problem(number):
+	"""Why an estimate may not use a phase number, or None. 970 Rework is job cost only (choice C10)."""
+	number = em.phase_number(number)
+	if number in REFUSED_PHASES:
+		return f"{phase_title(number)} is job cost only and never goes on an estimate."
+	return None
+
+
+def cost_type_letter(cost_type):
+	"""The activity list's suffix for a stored cost type: Labor -> L, Expense -> O (choice C8), else ""."""
+	return cost_codes.COST_TYPE_LETTERS.get(cost_type or "", "")
+
+
+def activity_cost_code(number, cost_type):
+	"""A line's field code: ``500-L``. The phase alone when the type is blank, "" with no phase."""
+	code = em.phase_code(number)
+	letter = cost_type_letter(cost_type)
+	return f"{code}-{letter}" if code and letter else code
 
 
 def default_cost_type(code):
@@ -113,6 +152,11 @@ def phase_label(number, labels=None):
 	if labels and labels.get(number):
 		return labels[number]
 	return DEFAULT_PHASE_LABELS.get(number) or f"Phase {number}"
+
+
+def phase_title(number, labels=None):
+	"""A phase as a heading: its code and label, ``050 General Conditions / Project Management``."""
+	return f"{em.phase_code(number)} {phase_label(number, labels)}"
 
 
 def missing_phases(existing, line_numbers):
@@ -326,6 +370,24 @@ def same_word(a, b):
 	if len(short) >= 4 and long_.startswith(short):
 		return True
 	common = 0
+	for x, y in zip(a, b, strict=False):
+		if x != y:
+			break
+		common += 1
+	return common >= 6
+
+
+def close_word(a, b):
+	"""Whether two label words are one word by the stricter test used across phase numbers: equal, one a
+	prefix of the other that is more than half of it ("control", "controls"), or sharing their first six
+	("structure", "structural"). Not "water" and "waterproofing", or "prep" and "preparation": a short prefix
+	of a long word says too little to tell one phase from another (docs/fountain-cost-codes.md 4.5)."""
+	if a == b:
+		return True
+	short, long_ = sorted((a, b), key=len)
+	if len(short) >= 4 and long_.startswith(short) and len(short) * 2 > len(long_):
+		return True
+	common = 0
 	for x, y in zip(a, b):
 		if x != y:
 			break
@@ -344,29 +406,42 @@ def label_score(a, b):
 	return hits / size if size else 0.0
 
 
-def _label_overlap(a, b):
-	"""How many of the shorter label's words the longer one has, and how many words the shorter has."""
+def _label_overlap(a, b, close=False):
+	"""How many of the shorter label's words the longer one has, and how many words the shorter has.
+	``close`` uses :func:`close_word`, the stricter test, instead of :func:`same_word`."""
 	words_a, words_b = phase_words(a), phase_words(b)
 	if not words_a or not words_b:
 		return 0, 0
 	short, long_ = (words_a, words_b) if len(words_a) <= len(words_b) else (words_b, words_a)
-	return sum(1 for w in short if any(same_word(w, x) for x in long_)), len(short)
+	alike = close_word if close else same_word
+	return sum(1 for w in short if any(alike(w, x) for x in long_)), len(short)
 
 
 def labels_match(a, b, same_number=False):
 	"""Whether two phase labels name the same phase: :func:`label_score` of :data:`LABEL_MATCH` or more, and,
-	for two phases with different numbers, more than one shared word when both labels have two or more.
+	for two phases with different numbers, more than one shared word when both labels have two or more, or
+	the very word when one label is a single word.
 
 	The number is evidence. Under one number a label sharing one word with the other is a rename ("Site
 	preparation" for "Groundwork and prep"). Across numbers one shared word is not enough: the default 100
 	"Design and planning", 120 "Schematic design" and 130 "Design development" all share "design", and
 	"Mechanical room" and "Mechanical and electrical" share "mechanical", yet each is its own phase. So no
 	two of the default labels match each other, and a one-word label still finds the longer one it is in
-	("Mechanical" and "Mechanical room"). The twin of ``editor.labels_match``."""
+	("Mechanical" and "Mechanical room").
+
+	A one-word label across numbers needs its word by :func:`close_word`: a short prefix is not enough.
+	"Waterproofing" begins with "water", so a label such as "Water wall and lighting" would otherwise be 450
+	Waterproofing as much as it is 650 Lighting (docs/fountain-cost-codes.md 4.5). Under one number the
+	prefix still counts, so "Prep" is still a rename of "Site preparation". The twin of
+	``editor.labels_match``."""
 	hits, size = _label_overlap(a, b)
 	if not size or hits / size < LABEL_MATCH:
 		return False
-	return bool(same_number) or size < 2 or hits >= 2
+	if same_number:
+		return True
+	if size < 2:
+		return _label_overlap(a, b, close=True)[0] >= 1
+	return hits >= 2
 
 
 def catalog_key(description):
@@ -557,7 +632,7 @@ def quotation_rows(phases, lines, results):
 		phase = by_number.get(number) or {}
 		parent = em.top_phase(number)
 		if parent != number:
-			parts.append(f"Part of {parent} {phase_label(parent, labels)}.")
+			parts.append(f"Part of {phase_title(parent, labels)}.")
 		scope = (phase.get("scope_text") or "").strip()
 		if scope:
 			parts.append(scope)
@@ -568,8 +643,8 @@ def quotation_rows(phases, lines, results):
 			)
 		rows.append(
 			{
-				"item_name": f"{number} {phase_label(number, labels)}"[:140],
-				"description": "\n".join(parts) or f"{number} {phase_label(number, labels)}",
+				"item_name": phase_title(number, labels)[:140],
+				"description": "\n".join(parts) or phase_title(number, labels),
 				"amount": amount,
 			}
 		)

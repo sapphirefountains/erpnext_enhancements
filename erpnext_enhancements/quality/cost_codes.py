@@ -58,6 +58,16 @@ Verified against MasterFormat 2011, 2016 and 2020, which agree unanimously. **20
 edition and is licence-gated behind CSI Dynamic Standards**, so it could not be read; CSI's own 2026
 changes page attributes over 80% of structural change to Divisions 32 and 34, not to the divisions
 used here. Low risk, not zero. Closing it needs a licence, not another search.
+
+Activities: the third dimension
+-------------------------------
+
+The Fountain Cost Codes list (2026-12-09) adds **what stage of the job**: 18 activity codes in work
+order, from 050 General Conditions to 990 Service & Maintenance (:data:`ACTIVITY_CODES`). They are the
+Estimate's phases, so a line reads ``500-M · 22 5213.13``: activity, cost-type letter, then the section
+from this catalog. Every code has a home activity (:data:`HOME_ACTIVITY`), which is a default and a
+soft note, never a rule. The twelve sections the list needed were added in v1.901.0 and checked against
+the 2011 edition only (:data:`SECTIONS_ADDED_2011_ONLY`). See ``docs/fountain-cost-codes.md``.
 """
 
 import re
@@ -77,17 +87,25 @@ COST_CODE_RE = re.compile(COST_CODE_PATTERN)
 #: and fails only a list check.
 MASTERFORMAT_SECTIONS = {
 	"01 21 16": "Contingency Allowances",
+	"01 33 00": "Submittal Procedures",
+	"01 41 00": "Regulatory Requirements",
 	"01 43 39": "Mockups",
 	"01 53 00": "Temporary Construction",
 	"01 54 16": "Temporary Hoists",
 	"01 54 23": "Temporary Scaffolding and Platforms",
 	"01 58 00": "Project Identification",
+	"01 71 13": "Mobilization",
+	"01 71 23": "Field Engineering",
 	"01 71 33": "Protection of Adjacent Construction",
 	"01 74 00": "Cleaning and Waste Management",
 	"01 76 00": "Protecting Installed Construction",
+	"01 77 00": "Closeout Procedures",
+	"01 78 00": "Closeout Submittals",
+	"01 78 36": "Warranties",
 	"01 79 00": "Demonstration and Training",
 	"02 41 13": "Selective Site Demolition",
 	"03 30 00": "Cast-in-Place Concrete",
+	"03 37 13": "Shotcrete",
 	"03 40 00": "Precast Concrete",
 	"03 60 00": "Grouting",
 	"04 40 00": "Stone Assemblies",
@@ -97,12 +115,15 @@ MASTERFORMAT_SECTIONS = {
 	"09 30 00": "Tiling",
 	"09 70 00": "Wall Finishes",
 	"09 90 00": "Painting and Coating",
+	"10 14 00": "Signage",
+	"10 30 00": "Fireplaces and Stoves",
 	"13 01 12": "Operation and Maintenance of Fountains",
 	"13 08 12": "Commissioning of Fountains",
 	"13 12 00": "Fountains",
 	"13 12 13": "Exterior Fountains",
 	"13 12 23": "Interior Fountains",
 	"22 01 50": "Operation and Maintenance of Pool and Fountain Plumbing Systems",
+	"22 05 29": "Hangers and Supports for Plumbing Piping and Equipment",
 	"22 11 19": "Domestic Water Piping Specialties",
 	"22 45 16": "Eyewash Equipment",
 	"22 52 00": "Fountain Plumbing Systems",
@@ -110,6 +131,7 @@ MASTERFORMAT_SECTIONS = {
 	"22 52 16": "Fountain Pumps",
 	"22 52 19": "Fountain Water Treatment Equipment",
 	"22 52 23": "Fountain Equipment Controls",
+	"23 11 23": "Facility Natural-Gas Piping",
 	"23 64 00": "Packaged Water Chillers",
 	"26 01 50": "Operation and Maintenance of Lighting",
 	"26 05 00": "Common Work Results for Electrical",
@@ -137,6 +159,28 @@ SECTIONS_NEEDING_RECHECK = {
 	"26 20 00": "26 0300 Transmission and Distribution: medium confidence.",
 	"26 01 50": "26 5550 Relocate Existing Light: no relocate-existing section exists.",
 }
+
+#: Sections added in v1.901.0 for the Fountain Cost Codes activities. Each number and title was checked
+#: against CSI/CSC *MasterFormat Numbers & Titles*, March 2011 (text-extracted), and six of them also
+#: against project specification sections filed in the company Drive. Not against 2016 or 2020: the
+#: 2018 PDF in the cost-code folder gives no text. These are long-standing Level-2 and Level-3 numbers,
+#: so the risk is low, but it is one edition, not three.
+SECTIONS_ADDED_2011_ONLY = frozenset(
+	(
+		"01 33 00",
+		"01 41 00",
+		"01 71 13",
+		"01 71 23",
+		"01 77 00",
+		"01 78 00",
+		"01 78 36",
+		"03 37 13",
+		"10 14 00",
+		"10 30 00",
+		"22 05 29",
+		"23 11 23",
+	)
+)
 
 COST_CODES = (
 	{
@@ -747,6 +791,141 @@ COST_CODES = (
 		"is_overhead": 0,
 		"note": "Judgment call #7 reversed: 02 30 00 is Subsurface Investigation; 31 0100 is not a section.",
 	},
+	# Added for the Fountain Cost Codes activities (v1.901.0): sections the starter list cites, or an
+	# activity had no code for, plus signage and pipe hangers. No old code: nothing maps onto them.
+	# Verified against MasterFormat 2011 only (SECTIONS_ADDED_2011_ONLY).
+	{
+		"cost_code": "01 3300",
+		"code_title": "Submittal Procedures",
+		"section": "01 33 00",
+		"old_code": "",
+		"cost_type": "Labor",
+		"budget_category": "Labor",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Product data, samples and submittal logs (activity 150).",
+	},
+	{
+		"cost_code": "01 4100",
+		"code_title": "Regulatory Requirements",
+		"section": "01 41 00",
+		"old_code": "",
+		"cost_type": "Expense",
+		"budget_category": "General Conditions",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Permit applications, permit and plan-review fees, inspections (activity 150).",
+	},
+	{
+		"cost_code": "01 7113",
+		"code_title": "Mobilization",
+		"section": "01 71 13",
+		"old_code": "",
+		"cost_type": "Labor",
+		"budget_category": "Labor",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Mobilization, demobilization and equipment delivery (activity 200). Travel is OH-TRAVEL.",
+	},
+	{
+		"cost_code": "01 7123",
+		"code_title": "Field Engineering",
+		"section": "01 71 23",
+		"old_code": "",
+		"cost_type": "Labor",
+		"budget_category": "Labor",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Layout and survey (activity 300).",
+	},
+	{
+		"cost_code": "01 7700",
+		"code_title": "Closeout Procedures",
+		"section": "01 77 00",
+		"old_code": "",
+		"cost_type": "Labor",
+		"budget_category": "Labor",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Punch items and final cleanup (activity 950).",
+	},
+	{
+		"cost_code": "01 7800",
+		"code_title": "Closeout Submittals",
+		"section": "01 78 00",
+		"old_code": "",
+		"cost_type": "Labor",
+		"budget_category": "Labor",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "As-built drawings, warranty letters and O&M submittals (activity 950).",
+	},
+	{
+		"cost_code": "01 7836",
+		"code_title": "Warranties",
+		"section": "01 78 36",
+		"old_code": "",
+		"cost_type": "Expense",
+		"budget_category": "General Conditions",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Warranty work and reserves after turnover (activity 960).",
+	},
+	{
+		"cost_code": "03 3713",
+		"code_title": "Shotcrete",
+		"section": "03 37 13",
+		"old_code": "",
+		"cost_type": "Subcontract",
+		"budget_category": "Subcontractors",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Shotcrete shells (activity 400).",
+	},
+	{
+		"cost_code": "10 1400",
+		"code_title": "Signage",
+		"section": "10 14 00",
+		"old_code": "",
+		"cost_type": "Material",
+		"budget_category": "Materials",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Permanent signs such as splash pad rules. A temporary job sign is 01 5800.",
+	},
+	{
+		"cost_code": "10 3000",
+		"code_title": "Fireplaces and Stoves",
+		"section": "10 30 00",
+		"old_code": "",
+		"cost_type": "Material",
+		"budget_category": "Materials",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Fire pits and bowls, burners, ignition and fire media (activity 850).",
+	},
+	{
+		"cost_code": "22 0529",
+		"code_title": "Hangers and Supports for Plumbing Piping and Equipment",
+		"section": "22 05 29",
+		"old_code": "",
+		"cost_type": "Material",
+		"budget_category": "Materials",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Pipe hangers, strut and supports (activity 500).",
+	},
+	{
+		"cost_code": "23 1123",
+		"code_title": "Facility Natural-Gas Piping",
+		"section": "23 11 23",
+		"old_code": "",
+		"cost_type": "Subcontract",
+		"budget_category": "Subcontractors",
+		"default_labor_class": "",
+		"is_overhead": 0,
+		"note": "Gas piping within our scope for a fire feature (activity 850). Gas service and meter are by others.",
+	},
 )
 
 #: The second dimension. Resources, not work results, and deliberately not MasterFormat-shaped.
@@ -890,7 +1069,8 @@ SPLIT_PRIMARY = {
 #: historical estimate can always be read forward. A split old code resolves to its primary.
 OLD_TO_NEW = {}
 for _row in COST_CODES:
-	OLD_TO_NEW.setdefault(_row["old_code"], _row["cost_code"])
+	if _row["old_code"]:  # blank: added after the renumbering, so nothing old maps onto it
+		OLD_TO_NEW.setdefault(_row["old_code"], _row["cost_code"])
 for _row in RESOURCE_CODES:
 	OLD_TO_NEW.setdefault(_row["old_code"], _row["resource_code"])
 for _old, (_new, _why) in RETIRED_CODES.items():
@@ -914,4 +1094,331 @@ MERGED_OLD_CODES = {
 	"26 0500": ("26 0400", "26 0410",),
 	"31 2300": ("02 0300", "31 0100",),
 	"FEE": ("00 5000", "01 1000",),
+}
+
+
+# ---------------------------------------------------------------------------------- activity codes
+
+#: The Fountain Cost Codes list (``MasterFormat 2018 Divisions.xlsx``, last tab, 2026-12-09): the
+#: activity codes in work order. They are the Estimate's **phases** (``Estimate Phase.phase_number``),
+#: so the estimate, the Schedule of Values and job cost use the same numbers - the sheet's rule 5.
+#: A line's catalog section stays its detail code (``500-M · 22 5213.13``); see
+#: ``docs/fountain-cost-codes.md``.
+#:
+#: * General Conditions is **50**, shown ``050``. The sheet wrote 000, but phase 0 already means "no
+#:   phase" (an event's lines, and what Frappe saves for a blank Int), so a forgotten phase would have
+#:   filed a line under General Conditions without anyone seeing it (choice C2).
+#: * ``cost_types`` are the sheet's typical suffixes: L labor, M material, E equipment, S subcontract,
+#:   O other. They are hints, never a rule.
+#: * ``on_estimate`` 0 is refused on an estimate: 970 Rework is job cost only (choice C10).
+#: * ``planned`` 0 is never planned ahead, so the project planner leaves it out (choice C11).
+#: * Change orders are not a phase. The Change Order's own number tags its lines (choice C9).
+ACTIVITY_CODES = (
+	{
+		"number": 50,
+		"title": "General Conditions / Project Management",
+		"includes": "Project management, supervision, job-specific insurance, small tools and consumables, company trucks, job trailer/storage, daily cleanup.",
+		"excludes": "Travel and per diem (see 200). Warranty work (see 960).",
+		"field_use": 1,
+		"cost_types": ("L", "E", "O"),
+		"reference": "01 50 00 Temporary Facilities and Controls",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 100,
+		"title": "Design & Engineering",
+		"includes": "Hydraulic design, nozzle and pump selection, shop drawings, structural or MEP engineering and stamps, design revisions.",
+		"excludes": "Submittal packaging and permit fees (see 150).",
+		"field_use": 0,
+		"cost_types": ("L", "S"),
+		"reference": "13 12 00 Fountains",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 150,
+		"title": "Submittals & Permits",
+		"includes": "Product data, samples, submittal logs, permit applications and fees, inspections.",
+		"excludes": "Design labor (see 100).",
+		"field_use": 0,
+		"cost_types": ("L", "O"),
+		"reference": "01 33 00 Submittal Procedures; 01 41 00 Regulatory Requirements",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 200,
+		"title": "Mobilization & Travel",
+		"includes": "Mobilization and demobilization, equipment delivery to site, crew travel time, per diem, lodging, airfare.",
+		"excludes": "Equipment rental while working (charge to the activity code).",
+		"field_use": 1,
+		"cost_types": ("L", "E", "O"),
+		"reference": "01 71 13 Mobilization",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 300,
+		"title": "Site Prep, Layout & Excavation",
+		"includes": "Layout and survey, excavation for basins, vaults and trenches, backfill and compaction, haul-off, dewatering.",
+		"excludes": "Concrete and rebar (see 400).",
+		"field_use": 1,
+		"cost_types": ("L", "E", "S"),
+		"reference": "31 23 00 Excavation and Fill; 01 71 23 Field Engineering",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 400,
+		"title": "Basin / Shell Construction",
+		"includes": "Formwork, rebar, cast-in-place concrete or shotcrete shells, equipment vaults, embeds and sleeves set in concrete.",
+		"excludes": "Waterproofing (see 450). Tile, stone and plaster (see 800).",
+		"field_use": 1,
+		"cost_types": ("L", "M", "E", "S"),
+		"reference": "03 30 00 Cast-in-Place Concrete; 03 37 13 Shotcrete",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 450,
+		"title": "Waterproofing",
+		"includes": "Membranes, liners, protection board, leak testing of the basin before finishes.",
+		"excludes": "Final fill and water testing at startup (see 900).",
+		"field_use": 1,
+		"cost_types": ("L", "M", "S"),
+		"reference": "07 10 00 Dampproofing and Waterproofing",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 500,
+		"title": "Plumbing Rough-in",
+		"includes": "Supply, return and suction piping, fittings, valves, main drains, overflows, auto-fill/makeup water, pressure testing.",
+		"excludes": "Building-side water and sewer connections by others unless in contract. Gas piping (see 850).",
+		"field_use": 1,
+		"cost_types": ("L", "M"),
+		"reference": "13 12 00 Fountains; 22 11 00 Facility Water Distribution",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 600,
+		"title": "Equipment Set",
+		"includes": "Pumps, filters, strainers, nozzles and jets, water treatment (UV, ozone, chemical feed), equipment skids and vault build-out.",
+		"excludes": "Lighting (see 650). Controls and wiring (see 700).",
+		"field_use": 1,
+		"cost_types": ("L", "M", "E"),
+		"reference": "13 12 00 Fountains",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 650,
+		"title": "Lighting",
+		"includes": "Underwater and feature lighting fixtures, niches, junction boxes, transformers, LED drivers.",
+		"excludes": "Line-voltage power to the equipment area, usually by the electrician.",
+		"field_use": 1,
+		"cost_types": ("L", "M"),
+		"reference": "13 12 00 Fountains; 26 50 00 Lighting",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 700,
+		"title": "Electrical & Controls",
+		"includes": "Control panels, VFDs, PLC and show programming, wind and level sensors, low-voltage control wiring, conduit within our scope.",
+		"excludes": "Main power feed and disconnects by others unless in contract. Startup programming (see 900).",
+		"field_use": 1,
+		"cost_types": ("L", "M", "S"),
+		"reference": "26 05 00 Common Work Results for Electrical; 25 00 00 Integrated Automation",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 800,
+		"title": "Finishes, Tile & Stone",
+		"includes": "Tile, stone coping and veneer, plaster and pebble finishes, decorative metal or glass elements, sealers.",
+		"excludes": "Basin structure (see 400).",
+		"field_use": 1,
+		"cost_types": ("L", "M", "S"),
+		"reference": "09 30 00 Tiling; 04 40 00 Stone Assemblies",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 850,
+		"title": "Fire Features",
+		"includes": "Gas fire pits and fire bowls, burners, ignition and safety controls, gas piping within our scope, fire media.",
+		"excludes": "Gas service and meter by others.",
+		"field_use": 1,
+		"cost_types": ("L", "M", "S"),
+		"reference": "10 30 00 Fireplaces and Stoves; 23 11 23 Facility Natural-Gas Piping",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 900,
+		"title": "Startup, Testing & Commissioning",
+		"includes": "Fill and water chemistry, pump and flow balancing, show programming and adjustment, system testing, owner training, O&M manuals.",
+		"excludes": "Corrections after punch (see 950).",
+		"field_use": 1,
+		"cost_types": ("L", "M"),
+		"reference": "01 91 00 Commissioning; 01 79 00 Demonstration and Training",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 950,
+		"title": "Punch List & Closeout",
+		"includes": "Punch items, as-built drawings, warranty letters, closeout submittals, final cleanup.",
+		"excludes": "Work after turnover (see 960).",
+		"field_use": 1,
+		"cost_types": ("L", "M"),
+		"reference": "01 77 00 Closeout Procedures; 01 78 00 Closeout Submittals",
+		"on_estimate": 1,
+		"planned": 1,
+	},
+	{
+		"number": 960,
+		"title": "Warranty & Callbacks",
+		"includes": "Work after turnover covered by warranty, including service calls, part replacement and travel.",
+		"excludes": "Paid service work (see 990). Rework before turnover (see 970).",
+		"field_use": 1,
+		"cost_types": ("L", "M", "O"),
+		"reference": "01 78 36 Warranties",
+		"on_estimate": 1,
+		"planned": 0,
+	},
+	{
+		"number": 970,
+		"title": "Rework",
+		"includes": "Work redone before turnover because of our own error, damage or failed inspection.",
+		"excludes": "Owner-directed changes (see the change order).",
+		"field_use": 1,
+		"cost_types": ("L", "M", "E"),
+		"reference": "Internal tracking only",
+		"on_estimate": 0,
+		"planned": 0,
+	},
+	{
+		"number": 990,
+		"title": "Service & Maintenance",
+		"includes": "Paid service calls, cleaning, chemical service and seasonal open/close on maintenance contracts.",
+		"excludes": "Warranty work (see 960).",
+		"field_use": 1,
+		"cost_types": ("L", "M", "O"),
+		"reference": "Internal tracking only",
+		"on_estimate": 1,
+		"planned": 0,
+	},
+)
+
+#: The design stages inside 100 Design & Engineering. Not on the sheet; they match the Design Project
+#: template's four stages (PD, SD, DD, CD). The only phases that nest (``estimate_math.phase_chain``).
+DESIGN_STAGES = (
+	(110, "Predesign"),
+	(120, "Schematic design"),
+	(130, "Design development"),
+	(140, "Construction documents"),
+)
+
+ACTIVITY_NUMBERS = tuple(row["number"] for row in ACTIVITY_CODES)
+
+#: The cost-type suffix the sheet writes for each stored cost type. Expense is the sheet's "Other".
+COST_TYPE_LETTERS = {
+	"Labor": "L",
+	"Material": "M",
+	"Equipment": "E",
+	"Subcontract": "S",
+	"Expense": "O",
+}
+
+#: Every code's home activity: the phase it usually belongs in (choice C5, the table in
+#: ``docs/fountain-cost-codes.md`` section 5, approved 2026-12-10). Picking a code suggests it, and a
+#: line under another activity gets a soft note - never a refusal, because a code is not tied to one
+#: activity: LAB-DIRECT (None, "any") is our crew in every field activity, final cleaning under
+#: 01 7400 belongs in 950 though its home is 050. None for a computed code too, which is never a line.
+HOME_ACTIVITY = {
+	"01 2116": None,
+	"01 3300": 150,
+	"01 4100": 150,
+	"01 4339": 150,
+	"01 5300": 50,
+	"01 5416": 50,
+	"01 5423": 50,
+	"01 5800": 50,
+	"01 7113": 200,
+	"01 7123": 300,
+	"01 7133": 50,
+	"01 7400": 50,
+	"01 7600": 50,
+	"01 7700": 950,
+	"01 7800": 950,
+	"01 7836": 960,
+	"01 7900": 900,
+	"02 4113": 300,
+	"03 3000": 400,
+	"03 3713": 400,
+	"03 4000": 400,
+	"03 6000": 400,
+	"04 4000": 800,
+	"05 5000": 800,
+	"06 1000": 400,
+	"07 1000": 450,
+	"09 3000": 800,
+	"09 7000": 800,
+	"09 9000": 800,
+	"10 1400": 800,
+	"10 3000": 850,
+	"13 0112.13": 990,
+	"13 0112.16": 990,
+	"13 0812": 900,
+	"13 1200": 600,
+	"13 1213": 600,
+	"13 1213.13": 600,
+	"13 1223": 600,
+	"22 0150": 990,
+	"22 0529": 500,
+	"22 1119": 500,
+	"22 4516": 600,
+	"22 5200": 600,
+	"22 5213.13": 500,
+	"22 5213.16": 600,
+	"22 5213.19": 500,
+	"22 5213.23": 500,
+	"22 5213.26": 500,
+	"22 5213.29": 600,
+	"22 5216": 600,
+	"22 5219": 600,
+	"22 5223.13": 600,
+	"22 5223.16": 600,
+	"23 1123": 850,
+	"23 6400": 600,
+	"26 0150.81": 650,
+	"26 0500": 700,
+	"26 0519": 700,
+	"26 0583": 700,
+	"26 0900": 700,
+	"26 0900.16": 700,
+	"26 2000": 700,
+	"26 2716": 700,
+	"26 5000": 650,
+	"26 5500": 650,
+	"26 5529": 650,
+	"27 0000": 700,
+	"27 4000": 700,
+	"31 2300": 300,
+	"LAB-PM": 50,
+	"LAB-PE": 50,
+	"LAB-SUPT": 50,
+	"LAB-COORD": 50,
+	"LAB-EXEC": 50,
+	"LAB-DIRECT": None,
+	"LAB-DESIGN": 100,
+	"LAB-DESIGN-ASSIST": 100,
+	"OH-PROTO": 100,
+	"OH-EXPENSE": 50,
+	"OH-TRAVEL": 200,
+	"FEE": None,
 }

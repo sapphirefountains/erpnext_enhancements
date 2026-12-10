@@ -393,10 +393,24 @@ class TestEstimateController(unittest.TestCase):
 		doc.validate()
 		self.assertEqual([p.phase_number for p in doc.phases], [100, 120, 500])
 		self.assertEqual(
-			[p.label for p in doc.phases], ["Design and planning", "Schematic design", "Equipment vault"]
+			[p.label for p in doc.phases], ["Design & Engineering", "Schematic design", "Equipment vault"]
 		)
 		self.assertEqual(doc.phases[0].amount, doc.phases[1].amount)
 		self.assertEqual(doc.company, "Example Co")
+
+	def test_rework_is_refused_on_a_line_and_as_a_phase(self):
+		"""970 Rework is job cost only (choice C10 of docs/fountain-cost-codes.md)."""
+		line = {"phase_number": 970, "description": "Redo tile", "cost_type": "Labor", "qty": 1, "unit_cost": 10}
+		doc = new_estimate([line])
+		doc.before_insert()
+		with self.assertRaises(Exception) as caught:
+			doc.validate()
+		self.assertIn("970 Rework", str(caught.exception))
+		doc = new_estimate([dict(line, phase_number=950)], phases=[{"phase_number": 970, "label": "Rework"}])
+		doc.before_insert()
+		with self.assertRaises(Exception) as caught:
+			doc.validate()
+		self.assertIn("970 Rework", str(caught.exception))
 
 	def test_pricing_is_the_engines(self):
 		from erpnext_enhancements.estimating import estimate_math as em

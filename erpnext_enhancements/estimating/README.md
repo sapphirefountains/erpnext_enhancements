@@ -129,7 +129,11 @@ already sent. A blank override inherits; `0` is a real rate.
   Build, while a line both templates have, "Control panel build and programming", is offered to both). A cost code's title brings a
   line in from another number only when it holds every word of the label (`editor.title_names`; the
   one-word title "Design" otherwise mixed the design stages). A server older than this sends no labels, so
-  the editor falls back to the number.
+  the editor falls back to the number. The labels in this bullet are the phases before v1.901.0. Since
+  then one shared word is enough across numbers only when the two words are close (`rules.close_word`:
+  the same word, a prefix of four or more letters that is over half the longer word, or six or more
+  letters in common at the start), so "Water wall" never takes 450 Waterproofing while "Water wall and
+  lighting" still takes 650 Lighting.
 - **A custom line can wait for review** (the 2026-12-10 meeting), behind **Estimating Settings**
   `custom_line_review`, off by default. A custom line is one whose description is in no enabled
   template; with the switch on, saving it marks it **Needs Review** (`rules.review_status`,
@@ -186,16 +190,32 @@ already sent. A blank override inherits; `0` is a real rate.
 
 ## Phases
 
-Phases are the integers `Task.custom_phase_number` already carries. A design-build job's design
-stages are **110 Predesign, 120 Schematic design, 130 Design development, 140 Construction
-documents**, nested inside **100 Design and planning**; construction is 200 to 700. A job with no
-phases (an event) leaves every line at phase 0, and each line is its own line on the quotation.
+Phases are the activity codes of the shared **Fountain Cost Codes** list (v1.901.0,
+[`docs/fountain-cost-codes.md`](../../docs/fountain-cost-codes.md)), stored as the integers
+`Task.custom_phase_number` already carries: **050** General Conditions / Project Management, 100 Design &
+Engineering, 150 Submittals & Permits, 200 Mobilization & Travel, 300 Site Prep, Layout & Excavation, 400
+Basin / Shell Construction, 450 Waterproofing, 500 Plumbing Rough-in, 600 Equipment Set, 650 Lighting, 700
+Electrical & Controls, 800 Finishes, Tile & Stone, 850 Fire Features, 900 Startup, Testing & Commissioning,
+950 Punch List & Closeout, 960 Warranty & Callbacks and 990 Service & Maintenance. The titles, scopes and
+typical cost types live in `quality/cost_codes.ACTIVITY_CODES`, and `rules.DEFAULT_PHASE_LABELS` (with its
+twin in `editor.js`) is built from them.
 
-**Proposed, not built:** [`docs/fountain-cost-codes.md`](../../docs/fountain-cost-codes.md) (2026-12-10)
-makes the shared "Fountain Cost Codes" list (000 General Conditions to 990 Service & Maintenance) the
-standard phases. It lists what breaks on the new numbers: phase 0, the nesting of every non-hundred,
-Schedule of Values item numbers and default-label group titles.
+- **General Conditions is 050, written "050".** Phase 0 means "no phase": a job with no phases (an event)
+  leaves every line at 0, and each line is its own line on the quotation (`estimate_math.phase_code`).
+- **Only 101 to 149 nest, under 100**: the design stages 110 Predesign, 120 Schematic design, 130 Design
+  development and 140 Construction documents. Every other number is its own phase (`phase_chain`).
+- **970 Rework is refused** on an estimate line, an estimate phase and a template phase: it is job cost
+  only (`rules.phase_problem`). 960 and 990 are allowed and in no template.
+- **A line shows its activity and cost type as one code**, `500-L`, with Expense shown as "Other (O)";
+  the stored cost types don't change (`rules.activity_cost_code`).
+- **Every catalog code has a home activity** (`cost_codes.HOME_ACTIVITY`). Picking a code on an unphased
+  line of a phased estimate files it there, and a code in another activity gets a soft note, never a
+  refusal (`rules.code_activity_note`).
+- **Schedule of Values items are numbered by code**, `500.1`, `500.2`, and a schedule line stores its
+  phase label, which the pay application copies. An older schedule with none reads its estimate's labels
+  when drawn, read-only.
 
+## Who sees what
 ## Who sees what
 
 Cost, markup, margin, commission and every rate are at **permlevel 1**, readable only by
@@ -237,6 +257,7 @@ Account, Opportunity and Project pickers need read on those doctypes.
 | `seed_estimate_scope_item` | Item **EST-SCOPE** (`SERVICE, ESTIMATE SCOPE`, non-stock, sales only, unit Unit) that every Quotation line uses, and a **0 Item Price** for it on the default selling price list |
 | `estimate_labor_burden` (v1.891.0) | Each stored `markup_labor` moves to `labor_burden_pct`, on rate cards and estimates; an estimate's figures are re-stored only when its total stays the same to the cent, else it is left alone and named in the Error Log |
 | `estimate_rate_multipliers` (v1.895.0) | The labor burden and insurance percents become multipliers (`1 + pct/100`) on estimates, with their insurance overrides; a rate card value above 1 and inside the field's band (burden up to 3, insurance up to 1.25) is taken as a multiplier already; overrides convert once, and a skipped estimate's are named in the Error Log. Re-stores an estimate only when every line, phase and the total stay the same to the cent. Rule confirmed by the operations manager, 2026-12-09 |
+| `estimate_templates_activity_codes` (v1.901.0) | Moves the seeded templates to the activity codes, **only** a template that still matches its frozen copy in `data/estimate_templates_before_activity_codes.json` exactly; an edited one is left alone, with a comment. Name, job kind, value stream and Disabled are kept. Needs the operations manager's OK before merge (it writes production data) |
 
 Plus the fixture Custom Field `Quotation.custom_estimate` (read-only Link back to the Estimate).
 

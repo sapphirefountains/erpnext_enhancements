@@ -5,10 +5,11 @@ planner roles only; nothing here writes. The grid creates what it loads
 through ``planner_actions.build_out_tasks`` like any other rows (as drafts in Draft mode).
 
 * :func:`get_planner_templates` is the "Start from template..." dialog's catalog: the phase templates
-  (with the phases a planner may tick: never 800) and the bundles, each with its review status.
+  (with the phases a planner may tick: never 960, 970 or 990) and the bundles, each with its review
+  status.
 * :func:`get_template_rows` turns the picked phases and/or bundles into grid rows (subject, default
   hours, phase, crew size, ``needs`` as ``row:N``), plus each picked phase's procurement checklist, in
-  ONE answer. The rules (order inside a phase, 500 and 600 side by side, 800 never) are
+  ONE answer. The rules (order inside a phase, 500 and 600 side by side, 960, 970 and 990 never) are
   ``project_enhancements/planner_templates.py``'s, which is pure and tested on its own.
 * :func:`planner_template_offer` (v1.749.0) answers whether the hand-off's success message offers
   "Build out from a planner template": a planner role, Task write, and at least one template.
@@ -121,7 +122,8 @@ def get_planner_templates():
 
 	``{"phase_templates": [{name, review_status, needs_review, phases: [{id, number, title, tasks,
 	checklist}], loose}], "bundles": [{name, review_status, needs_review, tasks}], "ready"}``. Only
-	enabled Project Templates whose *Planner template kind* is set; phase 800 is never in ``phases``.
+	enabled Project Templates whose *Planner template kind* is set; phases 960, 970 and 990 are never in
+	``phases``.
 	``ready`` is False on a site whose template fields do not exist yet (nothing is offered).
 	"""
 	pp._require_planner()
@@ -226,7 +228,7 @@ def get_template_rows(template=None, phases=None, bundles=None, bundle_phase=Non
 	"""A phase template's picked phases and/or bundles as Build out grid rows.
 
 	* ``template``: a *Phase template*; ``phases``: a JSON list of the phase ids (numbers) to use (left
-	  out: every phase it offers; never 800).
+	  out: every phase it offers; never 960, 970 or 990).
 	* ``bundles``: a JSON list of *Bundle* names, or of ``{"template", "phase"}``; each is filed under its
 	  ``phase``, else under ``bundle_phase`` (blank: no phase). They come after the phase rows.
 	* ``project`` (optional): the job the grid is for; T5 will price hours from its estimate.

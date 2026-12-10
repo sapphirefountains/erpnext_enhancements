@@ -126,17 +126,27 @@ export function phase_number(value) {
 	return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** 120 -> [120, 100]; 300 -> [300]; 0 -> []. A non-hundred nests under its hundred. */
+/** The only phases that nest: 101 to 149 (the design stages) inside 100. Twin of NESTED_PHASES. */
+export const NESTED_PHASES = [101, 149];
+export const NESTED_UNDER = 100;
+
+/** 120 -> [120, 100]; 150 -> [150]; 0 -> []. Only the design stages nest. */
 export function phase_chain(value) {
 	const n = phase_number(value);
 	if (!n) return [];
-	const parent = Math.floor(n / 100) * 100;
-	return parent && parent !== n ? [n, parent] : [n];
+	const [low, high] = NESTED_PHASES;
+	return n >= low && n <= high ? [n, NESTED_UNDER] : [n];
 }
 
 export function top_phase(value) {
 	const chain = phase_chain(value);
 	return chain.length ? chain[chain.length - 1] : 0;
+}
+
+/** 50 -> "050", 500 -> "500", 0 -> "". How the activity list writes a phase. */
+export function phase_code(value) {
+	const n = phase_number(value);
+	return n ? String(n).padStart(3, "0") : "";
 }
 
 export function resolve(name, line, phases_by_number, estimate) {

@@ -38,7 +38,9 @@ The sequence rule (:func:`template_rows`):
   picked is walked through: pick 100, 300 and 700 and 300 waits on 100, and 700 on 300. With no
   ``runs_after`` data at all, each phase runs after the one above it. DOC-0041's seed: 100 > 200 >
   300 > 400, then 500 and 600 side by side, then 700 (which waits on both).
-* **Phase 800 (Maintenance) is never offered**: maintenance contracts own it.
+* **Phases 960, 970 and 990 are never offered** (warranty and callbacks, rework, service visits): the
+  Fountain Cost Codes list tracks them as job cost and never plans them ahead (v1.901.0). Until then this
+  was 800, Maintenance, in DOC-0041's numbering; on the list 800 is Finishes, Tile & Stone.
 * **Bundles** are appended after the phase rows, each filed under the phase the planner chose, with
   their own order and nothing waiting across bundles.
 """
@@ -59,8 +61,10 @@ LINE_LABOR = "Labor"
 LINE_SUBCONTRACT = "Subcontract"
 LINE_PM = "Project management"
 LINES = (LINE_LABOR, LINE_SUBCONTRACT, LINE_PM)
-#: Phases the planner never offers, whatever a template holds: maintenance contracts own 800.
-EXCLUDED_PHASES = (800,)
+#: Phases the planner never offers, whatever a template holds: the activity codes the Fountain Cost Codes
+#: list does not plan ahead (``quality/cost_codes.ACTIVITY_CODES`` with ``planned`` 0; a test holds the two
+#: equal). 960 Warranty & Callbacks, 970 Rework, 990 Service & Maintenance.
+EXCLUDED_PHASES = (960, 970, 990)
 #: The Build out grid holds this many rows (planner_actions.BUILD_OUT_MAX_ROWS).
 MAX_ROWS = 100
 SUBJECT_MAX = 140
@@ -70,6 +74,10 @@ CHECKLIST_LINE_MAX = 200
 
 #: The seed the patch reads (derived from DOC-0041 by scripts/derive_planner_templates.py).
 SEED_PATH = Path(__file__).parent / "data" / "planner_templates.json"
+#: The phase template on the Fountain Cost Codes activity codes, 050 to 950, for new projects (v1.901.0),
+#: seeded by ``patches/seed_planner_activity_phases.py``. Written by hand from the catalog, so the DOC-0041
+#: script above never overwrites it.
+ACTIVITY_SEED_PATH = Path(__file__).parent / "data" / "planner_activity_phases.json"
 
 #: The custom fields a template needs, by fixture name (fixtures/custom_field.json).
 TEMPLATE_FIELDS = (
@@ -116,8 +124,9 @@ def phase_number(text):
 
 
 def phase_name(value):
-	"""The canonical name of phase ``value`` (a number): ``Phase 300``."""
-	return f"Phase {int(value)}"
+	"""The canonical name of phase ``value`` (a number): ``Phase 300``, ``Phase 050``. Three digits, as the
+	activity codes are written and as :data:`PHASE_NUMBER` reads them back (v1.901.0)."""
+	return f"Phase {int(value):03d}"
 
 
 def phase_key(text):
@@ -401,7 +410,7 @@ def _task(row, waits_on):
 
 def offered_phases(structure):
 	"""The phases a planner may tick: ``[{"id", "number", "title", "label", "tasks", "checklist"}]``,
-	never 800. ``title`` is the phase's name on a project ("Phase 100"); ``label`` adds its descriptive
+	never one of :data:`EXCLUDED_PHASES`. ``title`` is the phase's name on a project ("Phase 100"); ``label`` adds its descriptive
 	name for the dialog ("Phase 100 — Full System Overview")."""
 	return [
 		{
@@ -470,7 +479,8 @@ def nearest_picked(phase_id, by_id, picked):
 def template_rows(structure=None, picked=None, bundles=()):
 	"""Grid rows for the picked phases of a phase template, then each bundle under its phase.
 
-	``picked``: the phase ids to use (None: every phase offered); 800 is dropped whatever is asked.
+	``picked``: the phase ids to use (None: every phase offered); an excluded phase is dropped whatever is
+	asked.
 	``bundles``: ``[(bundle structure, phase title), ...]``. Returns ``{"rows": [{"subject", "hours",
 	"phase", "crew_size", "needs": ["row:N"], "cost_code", "line", "template_task"}], "checklists":
 	{phase title: [items]}, "phases": [titles used]}``; ``row:N`` is the N-th row returned, from 1.

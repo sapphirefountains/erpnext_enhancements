@@ -1,5 +1,5 @@
 {
- "_comment": "Phase-label matching, shared by tests/test_estimating_rules.py (rules.py) and scripts/test_estimate_math.mjs (editor.js) so the two twins agree. The 2026-12-10 meeting: suggestions follow what a phase is called, not its number. Made-up labels plus the seeded templates' own. `matches` is labels_match: [a, b, same phase number, expected]. Across numbers, two labels of two or more words must share two (the PR #1595 review: the default 100/120/130 labels all share 'design').",
+ "_comment": "Phase-label matching, shared by tests/test_estimating_rules.py (rules.py) and scripts/test_estimate_math.mjs (editor.js) so the two twins agree. The 2026-12-10 meeting: suggestions follow what a phase is called, not its number. Made-up labels plus the seeded templates' own. `matches` is labels_match: [a, b, same phase number, expected]. Across numbers, two labels of two or more words must share two (the PR #1595 review: the default 100/120/130 labels all share 'design'). Across numbers a one-word label needs that exact word, not a prefix: 'Waterproofing' begins with 'water' (docs/fountain-cost-codes.md 4.5).",
  "words": [
   [
    "Start-up & training",
@@ -217,6 +217,137 @@
    "Instrumentation and Control for Electrical Systems",
    false,
    true
+  ],
+  [
+   "Water wall and lighting",
+   "Waterproofing",
+   false,
+   false
+  ],
+  [
+   "Water wall and lighting",
+   "Lighting",
+   false,
+   true
+  ],
+  [
+   "Water feature",
+   "Waterproofing",
+   false,
+   false
+  ],
+  [
+   "Prep",
+   "Site preparation",
+   true,
+   true
+  ],
+  [
+   "Prep",
+   "Site preparation",
+   false,
+   false
+  ],
+  [
+   "Rough-in",
+   "Plumbing Rough-in",
+   false,
+   true
+  ],
+  [
+   "Maintenance",
+   "Service & Maintenance",
+   false,
+   true
+  ],
+  [
+   "Controls and electrical",
+   "Electrical & Controls",
+   false,
+   true
+  ],
+  [
+   "Site preparation",
+   "Site Prep, Layout & Excavation",
+   false,
+   true
+  ],
+  [
+   "Design & Engineering",
+   "Schematic design",
+   false,
+   false
+  ],
+  [
+   "Warranty & Callbacks",
+   "Service & Maintenance",
+   false,
+   false
+  ],
+  [
+   "Control",
+   "Electrical & Controls",
+   false,
+   true
+  ],
+  [
+   "Water",
+   "Waterproofing",
+   false,
+   false
+  ],
+  [
+   "Water",
+   "Waterproofing",
+   true,
+   true
+  ]
+ ],
+ "close_word": [
+  [
+   "control",
+   "controls",
+   true
+  ],
+  [
+   "pump",
+   "pumps",
+   true
+  ],
+  [
+   "structure",
+   "structural",
+   true
+  ],
+  [
+   "water",
+   "waterproofing",
+   false
+  ],
+  [
+   "prep",
+   "preparation",
+   false
+  ],
+  [
+   "mech",
+   "mechanical",
+   false
+  ],
+  [
+   "lighting",
+   "lighting",
+   true
+  ],
+  [
+   "light",
+   "lighting",
+   true
+  ],
+  [
+   "water",
+   "wall",
+   false
   ]
  ]
 }

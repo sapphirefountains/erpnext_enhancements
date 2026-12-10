@@ -104,6 +104,7 @@ test("parse_rate and phase_chain match the shared cases", () => {
 	for (const [raw, expected] of CASES.parse_rate) assert.equal(em.parse_rate(raw), expected, String(raw));
 	assert.throws(() => em.parse_rate("five"));
 	for (const [number, chain] of CASES.phase_chain) assert.deepEqual(em.phase_chain(number), chain);
+	for (const [number, code] of CASES.phase_code) assert.equal(em.phase_code(number), code, String(number));
 });
 
 test("back-fill matches the shared cases", () => {
@@ -138,13 +139,46 @@ for (const c of CASES.estimates) {
 // The editor (public/js/estimating/editor.js) touches frappe only when called, so node can import it.
 const ed = await import(pathToFileURL(path.join(APP, "public/js/estimating/editor.js")).href);
 
-test("the editor's phase labels are rules.DEFAULT_PHASE_LABELS", () => {
-	const src = fs.readFileSync(path.join(APP, "estimating/rules.py"), "utf8");
-	const block = src.split("DEFAULT_PHASE_LABELS = {")[1].split("}")[0];
+test("the editor's phase labels are rules.DEFAULT_PHASE_LABELS: the catalog's activities and design stages", () => {
+	// rules.DEFAULT_PHASE_LABELS is built from cost_codes.ACTIVITY_CODES and DESIGN_STAGES, so read those.
+	const src = fs.readFileSync(path.join(APP, "quality/cost_codes.py"), "utf8");
 	const py = {};
-	for (const m of block.matchAll(/(\d+):\s*"([^"]*)"/g)) py[m[1]] = m[2];
+	const activities = src.split("ACTIVITY_CODES = (")[1].split("\n)\n")[0];
+	for (const m of activities.matchAll(/"number": (\d+),\s*"title": "([^"]*)"/g)) py[m[1]] = m[2];
+	const stages = src.split("DESIGN_STAGES = (")[1].split("\n)\n")[0];
+	for (const m of stages.matchAll(/\((\d+), "([^"]*)"\)/g)) py[m[1]] = m[2];
+	assert.equal(Object.keys(py).length, 22, "18 activities and 4 design stages");
 	const js = Object.fromEntries(Object.entries(ed.DEFAULT_PHASE_LABELS).map(([k, v]) => [String(k), v]));
 	assert.deepEqual(js, py);
+	const refused = activities
+		.split(/\n\t\{\n/)
+		.filter((entry) => /"on_estimate": 0/.test(entry))
+		.map((entry) => Number(entry.match(/"number": (\d+)/)[1]));
+	assert.deepEqual(ed.REFUSED_PHASES, refused);
+	assert.deepEqual(refused, [970]);
+});
+
+test("activity codes in the editor: 050, the field code, the letters, 970 refused, a soft code note", () => {
+	assert.equal(ed.activity_cost_code(500, "Labor"), "500-L");
+	assert.equal(ed.activity_cost_code(50, "Expense"), "050-O");
+	assert.equal(ed.activity_cost_code(500, ""), "500");
+	assert.equal(ed.activity_cost_code(0, "Labor"), "");
+	assert.equal(ed.cost_type_text("Expense"), "Other (O)");
+	assert.equal(ed.cost_type_text("Labor"), "Labor (L)");
+	assert.match(ed.phase_problem(970), /^970 Rework is job cost only/);
+	assert.equal(ed.phase_problem(960), null);
+	const codes = [
+		{ code: "22 5216", title: "Fountain Pumps", activity: 600 },
+		{ code: "LAB-DIRECT", title: "Direct Labor", activity: null },
+		{ code: "LAB-DESIGN", title: "Design", activity: 100 },
+	];
+	assert.equal(ed.code_activity_note("22 5216", 500, codes), "22 5216 Fountain Pumps usually goes in 600 Equipment Set.");
+	assert.equal(ed.code_activity_note("22 5216", 600, codes), null);
+	assert.equal(ed.code_activity_note("LAB-DIRECT", 500, codes), null);
+	assert.equal(ed.code_activity_note("LAB-DESIGN", 120, codes), null, "a design stage counts as 100");
+	assert.equal(ed.code_activity_note("22 5216", 0, codes), null);
+	const src = fs.readFileSync(path.join(APP, "estimating/rules.py"), "utf8");
+	assert.match(src, /usually goes in \{phase_title\(home\)\}\./, "the same words as rules.code_activity_note");
 });
 
 test("phase_tree nests design stages under 100 and keeps unphased lines last", () => {
@@ -276,43 +310,48 @@ const SEEDED = JSON.parse(fs.readFileSync(path.join(APP, "estimating/data/estima
 const seeded = (stream, n) => ed.stream_phases([stream], SEEDED).find((r) => r.phase_number === n);
 
 test("streams on the seeded templates: a tick removes nothing, an untick only its own untouched empty phases", () => {
-	// Custom Panel ticked, then + PHASE 300 by hand with its own scope
+	// Custom Panel ticked (050, 100, 200, 700, 900), then + PHASE 300 by hand with its own scope
 	const doc = { stream_custom_panel: 1, lines: [], phases: ed.stream_phases(["Custom Panel"], SEEDED) };
-	doc.phases.push({ phase_number: 300, label: "Rough-in", scope_text: "Conduit to the vault." });
+	assert.deepEqual(doc.phases.map((p) => p.phase_number), [50, 100, 200, 700, 900]);
+	doc.phases.push({ phase_number: 300, label: "Site Prep, Layout & Excavation", scope_text: "Trench to the vault." });
 	doc.stream_product = 1;
 	const tick = ed.stream_phase_changes(doc, SEEDED, "stream_product");
 	assert.deepEqual([tick.add, tick.remove, tick.rewrite], [[], [], []], "ticking Product touches nothing");
 	doc.stream_build = 1;
 	const build = ed.stream_phase_changes(doc, SEEDED, "stream_build");
 	assert.deepEqual(build.remove, [], "a tick never removes");
-	assert.ok(!build.add.some((r) => r.phase_number === 300), "300 is there already");
+	assert.deepEqual(build.add.map((r) => r.phase_number), [150, 400, 450, 500, 600, 650, 800, 950], "300 is there already");
 	doc.phases.push(...build.add);
 	// untick Build: its empty, untouched phases go; Custom Panel's and the hand-described 300 stay
 	doc.stream_build = 0;
 	const off = ed.stream_phase_changes(doc, SEEDED, "stream_build");
-	assert.deepEqual(off.remove, [200, 400, 500]);
-	// a phase with an override, or a line in a stage under it, stays too
+	assert.deepEqual(off.remove, [150, 400, 450, 500, 600, 650, 800, 950]);
+	// a phase with an override, or a line in it, stays too
 	doc.stream_build = 1;
-	doc.phases.find((p) => p.phase_number === 200).fee_override = "12";
-	doc.lines.push({ phase_number: 410 });
+	doc.phases.find((p) => p.phase_number === 400).fee_override = "12";
+	doc.lines.push({ phase_number: 450 });
 	doc.stream_build = 0;
-	assert.deepEqual(ed.stream_phase_changes(doc, SEEDED, "stream_build").remove, [500]);
+	assert.deepEqual(ed.stream_phase_changes(doc, SEEDED, "stream_build").remove, [150, 500, 600, 650, 800, 950]);
 });
 
 test("a shared phase takes the first ticked stream's text, whatever the tick order, unless someone edited it", () => {
-	const design = seeded("Design", 100);
-	const build = seeded("Build", 100);
-	assert.notEqual(design.scope_text, build.scope_text, "the seeded templates word 100 differently");
-	// Build first, then Design: 100 moves to Design's wording, as if Design had been ticked first
-	const doc = { stream_build: 1, stream_design: 1, lines: [], phases: [{ ...build }] };
-	const tick = ed.stream_phase_changes(doc, SEEDED, "stream_design");
-	assert.deepEqual(tick.rewrite.map((r) => r.scope_text), [design.scope_text]);
-	// untick Design: back to Build's
-	const both = { stream_build: 1, stream_design: 0, lines: [], phases: [{ ...design }] };
-	assert.deepEqual(ed.stream_phase_changes(both, SEEDED, "stream_design").rewrite.map((r) => r.scope_text), [build.scope_text]);
+	// Build and Custom Panel both list 700; Build comes first in stream order.
+	const panel = seeded("Custom Panel", 700);
+	const build = seeded("Build", 700);
+	assert.notEqual(panel.scope_text, build.scope_text, "the seeded templates word 700 differently");
+	// Custom Panel first, then Build: 700 moves to Build's wording, as if Build had been ticked first
+	const doc = { stream_custom_panel: 1, stream_build: 1, lines: [], phases: [{ ...panel }] };
+	const tick = ed.stream_phase_changes(doc, SEEDED, "stream_build");
+	assert.deepEqual(
+		tick.rewrite.filter((r) => r.phase_number === 700).map((r) => r.scope_text),
+		[build.scope_text]
+	);
+	// untick Build: back to Custom Panel's
+	const both = { stream_custom_panel: 1, stream_build: 0, lines: [], phases: [{ ...build }] };
+	assert.deepEqual(ed.stream_phase_changes(both, SEEDED, "stream_build").rewrite.map((r) => r.scope_text), [panel.scope_text]);
 	// edited by hand: left alone
 	both.phases[0].scope_text = "Our own words.";
-	assert.deepEqual(ed.stream_phase_changes(both, SEEDED, "stream_design").rewrite, []);
+	assert.deepEqual(ed.stream_phase_changes(both, SEEDED, "stream_build").rewrite, []);
 	assert.equal(ed.phase_untouched(both.phases[0], SEEDED), false);
 });
 
@@ -364,6 +403,10 @@ test("phase labels: the editor's twin agrees with rules.py on the shared cases",
 		assert.equal(ed.label_score(b, a), score, "no direction");
 	}
 	for (const [a, b, same] of LABEL_CASES.same_word) assert.equal(ed.same_word(a, b), same, `${a} / ${b}`);
+	for (const [a, b, close] of LABEL_CASES.close_word) {
+		assert.equal(ed.close_word(a, b), close, `${a} / ${b}`);
+		assert.equal(ed.close_word(b, a), close, "no direction");
+	}
 	for (const [a, b, sameNumber, want] of LABEL_CASES.matches) {
 		assert.equal(ed.labels_match(a, b, sameNumber), want, `${a} / ${b} / ${sameNumber}`);
 		assert.equal(ed.labels_match(b, a, sameNumber), want, "no direction");
@@ -401,36 +444,40 @@ test("default labels keep each stage to its own lines and its parent's, as befor
 	assert.equal(ed.title_names("Schematic design", "Design", false), false);
 	assert.equal(ed.title_names("Lighting", "Lighting control devices", false), true);
 	assert.equal(ed.title_names("Controls and electrical", "Instrumentation and Control for Electrical Systems", false), true);
+	assert.equal(ed.title_names("Waterproofing", "Water Hammer Arrestors", false), false, "a short prefix is not the word");
 	assert.equal(ed.title_names("Electrical and controls", "Electrical Cabinets and Enclosures", true), true, "same number: half will do");
 });
 
 // As stream_setup sends them since the 2026-12-10 meeting: each with the labels it was seen under.
 const LABELLED = {
 	suggestions: {
-		500: [
-			{ description: "Water treatment equipment", cost_type: "Equipment", cost_code: "22 5219", code_title: "Fountain water treatment", streams: ["Build"], phases: ["Mechanical room"], uses: 0 },
-			{ description: "Fountain pumps", cost_type: "Equipment", cost_code: "22 5216", code_title: "Fountain pumps", streams: ["Build"], phases: ["Mechanical room"], uses: 0 },
-		],
 		600: [
-			{ description: "Control panel enclosure", cost_type: "Material", cost_code: "26 2716", code_title: "Electrical cabinets and enclosures", streams: ["Build"], phases: ["Controls and electrical"], uses: 0 },
-			{ description: "Wiring connections", cost_type: "Material", cost_code: "26 0583", code_title: "Wiring connections", streams: ["Build"], phases: ["Controls and electrical"], uses: 0 },
+			{ description: "Water treatment equipment", cost_type: "Equipment", cost_code: "22 5219", code_title: "Fountain water treatment", streams: ["Build"], phases: ["Equipment Set"], uses: 0 },
+			{ description: "Fountain pumps", cost_type: "Equipment", cost_code: "22 5216", code_title: "Fountain pumps", streams: ["Build"], phases: ["Equipment Set"], uses: 0 },
+		],
+		700: [
+			{ description: "Control panel enclosure", cost_type: "Material", cost_code: "26 2716", code_title: "Electrical cabinets and enclosures", streams: ["Build"], phases: ["Electrical & Controls"], uses: 0 },
+			{ description: "Wiring connections", cost_type: "Material", cost_code: "26 0583", code_title: "Wiring connections", streams: ["Build"], phases: ["Electrical & Controls"], uses: 0 },
 		],
 	},
 };
 
 test("suggestions follow the phase's name, not its number (the 2026-12-10 meeting)", () => {
-	// The demo estimate renamed 500 to "Electrical and controls"; the Build template's 500 is the mechanical room.
+	// An estimate made before v1.901.0 calls its 500 "Electrical and controls"; the Build template's 500 is now
+	// Plumbing Rough-in, and its electrical work is 700 Electrical & Controls.
 	const renamed = ed.phase_labels([
-		{ phase_number: 400, label: "Mechanical" },
+		{ phase_number: 400, label: "Equipment" },
 		{ phase_number: 500, label: "Electrical and controls" },
 	]);
 	const at500 = ed.suggestions_for(LABELLED, 500, "", ["Build"], renamed).map((s) => s.description);
 	assert.deepEqual(at500, ["Control panel enclosure", "Wiring connections"]);
 	assert.deepEqual(ed.suggestions_for(LABELLED, 400, "", ["Build"], renamed).map((s) => s.description), ["Fountain pumps", "Water treatment equipment"]);
 	// An estimate that kept the template's names (or none) gets the template's 500 lines, as before.
-	const kept = ed.phase_labels([{ phase_number: 500, label: "" }]);
-	assert.deepEqual(ed.suggestions_for(LABELLED, 500, "", [], kept).map((s) => s.description), ["Fountain pumps", "Water treatment equipment"]);
-	assert.deepEqual(ed.suggestions_for(LABELLED, 500, "", [], undefined).map((s) => s.description), ["Fountain pumps", "Water treatment equipment"]);
+	const kept = ed.phase_labels([{ phase_number: 600, label: "" }]);
+	assert.deepEqual(ed.suggestions_for(LABELLED, 600, "", [], kept).map((s) => s.description), ["Fountain pumps", "Water treatment equipment"]);
+	assert.deepEqual(ed.suggestions_for(LABELLED, 600, "", [], undefined).map((s) => s.description), ["Fountain pumps", "Water treatment equipment"]);
+	// "Waterproofing" begins with "water" but is not "Water treatment equipment"'s phase (4.5).
+	assert.deepEqual(ed.suggestions_for(LABELLED, 450, "", [], undefined), []);
 	// Typing one out fills from the best fit; one that fits no phase here still fills (one name, one thing).
 	assert.equal(ed.suggestion_match(LABELLED, 500, "wiring CONNECTIONS", renamed).cost_code, "26 0583");
 	assert.equal(ed.suggestion_match(LABELLED, 500, "water treatment equipment", renamed).cost_code, "22 5219");
@@ -656,6 +703,23 @@ test("the pay application form asks for the level its bundle exports, and calls 
 		g.map(([k]) => k),
 		[0, 100, 500, "co"]
 	);
+	// only the design stages nest: 150 and 960 are groups of their own (docs/fountain-cost-codes.md 4.2)
+	assert.deepEqual(pe.groups([{ phase_number: 150 }, { phase_number: 960 }, { phase_number: 50 }]).map(([k]) => k), [50, 150, 960]);
+	// a group keeps its schedule's label: the line's own, then the estimate's, then the default (4.4)
+	const labels = pe.group_labels(
+		[{ phase_number: 200, phase_label: "Site preparation" }, { phase_number: 300 }, { phase_number: 120 }],
+		{ 300: "Rough-in", 200: "Overridden by the line" }
+	);
+	assert.deepEqual(labels, { 200: "Site preparation", 300: "Rough-in" });
+	const saved = globalThis.__;
+	globalThis.__ = (t, a) => (a ? t.replace("{0}", a[0]) : t);
+	try {
+		assert.equal(pe.group_title(200, labels), "200 Site preparation");
+		assert.equal(pe.group_title(50, labels), "050 General Conditions / Project Management");
+		assert.equal(pe.group_title(100, labels), "100 Design & Engineering");
+	} finally {
+		globalThis.__ = saved;
+	}
 });
 
 test("nothing typed reaches the pay application page unescaped", () => {

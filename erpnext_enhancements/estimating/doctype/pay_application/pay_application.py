@@ -43,7 +43,7 @@ from frappe.utils import add_days, escape_html, flt, getdate, now_datetime
 from erpnext_enhancements.estimating import invoicing
 from erpnext_enhancements.estimating import pay_app_math as pm
 
-LINE_SYNC = ("item_no", "description", "phase_number", "scheduled_value", "by_others")
+LINE_SYNC = ("item_no", "description", "phase_number", "phase_label", "scheduled_value", "by_others")
 LINE_RESULTS = (
 	"scheduled_value",
 	"from_previous",
@@ -174,6 +174,15 @@ def refresh_billed(schedule):
 
 
 class PayApplication(Document):
+	def onload(self):
+		# Group titles for lines with no phase_label of their own (made before v1.901.0): the estimate's.
+		from erpnext_enhancements.estimating.doctype.schedule_of_values.schedule_of_values import (
+			estimate_phase_labels,
+		)
+
+		labels = estimate_phase_labels(self.schedule_of_values)
+		self.set_onload("phase_labels", {str(k): v for k, v in labels.items()})
+
 	# ------------------------------------------------------------------ the chain
 	def before_insert(self):
 		if self.amended_from:

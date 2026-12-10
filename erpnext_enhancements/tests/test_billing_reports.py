@@ -269,6 +269,29 @@ class TestBilledVsScheduled(unittest.TestCase):
 		},
 	]
 
+	def test_a_group_keeps_its_schedules_label(self):
+		"""An older schedule must not take the new default labels (docs/fountain-cost-codes.md 4.4): the
+		row's own phase_label wins, then the estimate's label, then the default."""
+		lines = [
+			{"idx": 1, "phase_number": 200, "phase_label": "Site preparation", "scheduled_value": 10, "billed_to_date": 0},
+			{"idx": 2, "phase_number": 300, "scheduled_value": 10, "billed_to_date": 0},
+			{"idx": 3, "phase_number": 800, "scheduled_value": 10, "billed_to_date": 0},
+			{"idx": 4, "phase_number": 150, "scheduled_value": 10, "billed_to_date": 0},
+			{"idx": 5, "phase_number": 50, "scheduled_value": 10, "billed_to_date": 0},
+		]
+		rows = br.billed_rows(lines, labels={300: "Rough-in", 200: "Overridden by the row"})
+		self.assertEqual(
+			[r["label"] for r in rows],
+			[
+				"050 General Conditions / Project Management",
+				"150 Submittals & Permits",
+				"200 Site preparation",
+				"300 Rough-in",
+				"800 Finishes, Tile & Stone",
+			],
+			"150 is its own group now, not part of 100",
+		)
+
 	def test_by_phase_change_orders_last(self):
 		rows = br.billed_rows(self.LINES)
 		labels = [r["label"] for r in rows]

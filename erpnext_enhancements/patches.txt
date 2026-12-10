@@ -1810,3 +1810,17 @@ erpnext_enhancements.patches.fix_status_of_canceled_documents
 # carry when it is renamed. Writes only those two counters, and only upward; renames nothing (that waits for the
 # Projects Settings switch). Cannot raise, safe twice. See project_enhancements/job_number_rename.py.
 erpnext_enhancements.patches.move_job_rename_counters
+# v1.901.0 -- estimating, the Fountain Cost Codes list: estimate phases are its activity codes (050 to 950). Rewrites the
+# phases, lines and description of a seeded Estimate Template only while it still matches its frozen copy in
+# estimating/data/estimate_templates_before_activity_codes.json exactly; an edited one is left alone, named in the output and
+# given a comment. Name, job kind, value stream and Disabled are kept; no estimate is touched. Production on 2026-12-10: all six
+# unedited since seeding, so Design-Build, Build, Custom Panel and Design move. Writes production data: needs the operations
+# manager's OK before merge. Each template through estimating.seed.run, so it never raises; a second run moves nothing more.
+erpnext_enhancements.patches.estimate_templates_activity_codes
+# v1.901.0 -- the planner, the Fountain Cost Codes list: seeds the Phase template "Fountain activity phases (050-950)" for new
+# projects (phases Phase 050 ... Phase 950) from project_enhancements/data/planner_activity_phases.json, through
+# seed_planner_templates.seed (insert-only by name, one savepoint, custom fields first), and adds one line to the Notes of
+# "Fountain build phases (DOC-0041)" saying it is superseded for new projects (kept, still offered, for projects on 100-700).
+# Supersedes decision 2026-10-12 for new projects only. Writes production data: needs the operations manager's OK before
+# merge. Cannot raise; safe twice.
+erpnext_enhancements.patches.seed_planner_activity_phases

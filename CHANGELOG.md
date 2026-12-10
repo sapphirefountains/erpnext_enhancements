@@ -7,6 +7,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.901.0] - 2026-12-10
+
+### Changed
+
+- **Estimating: the phases are now the activity codes of the shared "Fountain Cost Codes" list**
+  (`docs/fountain-cost-codes.md`; the operations manager took every recommended option on 2026-12-10).
+  One numbering now runs through the estimate, the quotation, the Schedule of Values, the pay application
+  and new projects' task trees: 050 General Conditions / Project Management, 100 Design & Engineering, 150
+  Submittals & Permits, 200 Mobilization & Travel and so on to 950 Punch List & Closeout, plus 960 Warranty
+  & Callbacks and 990 Service & Maintenance. The titles, scopes, typical cost types, field use and each
+  activity's MasterFormat reference are in `quality/cost_codes.ACTIVITY_CODES`, and the default phase
+  labels (`rules.DEFAULT_PHASE_LABELS` and its twin in `editor.js`) are built from them.
+  - **General Conditions is 050, not the list's 000.** Phase 0 already means "no phase" (an event's lines,
+    each its own quotation row), and Frappe saves a blank Int as 0, so a 000 would have filed every line
+    whose phase was forgotten under General Conditions. It is written "050" everywhere
+    (`estimate_math.phase_code`). The list itself still says 000: changing it is the operations manager's
+    step.
+  - **Only 101 to 149 nest, under 100.** `phase_chain` used to nest every number that is not a whole
+    hundred, which would have folded 150 into 100 and 950 to 990 into 900: their rates resolved through
+    the wrong parent and the quotation would have said "Part of 900". The design stages 110 to 140 still
+    nest in 100.
+  - **970 Rework is refused** on an estimate line, an estimate phase and an Estimate Template phase: the
+    list tracks it as job cost only. 960 and 990 are allowed and in no template.
+  - **A line shows its activity and cost type as one code** (`500-L LABOR`), with Expense labeled "Other
+    (O)" as the list has it. The stored cost types don't change.
+  - **Every catalog code has a home activity** (`cost_codes.HOME_ACTIVITY`). Picking a code on an
+    unphased line of a phased estimate files it there, and a code under another activity shows a soft
+    note, never a refusal: a code is not tied to one activity (final cleaning is 950 though its code's
+    home is 050).
+  - **Phase labels match more strictly across numbers** (`rules.close_word`, both twins). One shared word
+    is enough only when the two words are close, so "Waterproofing" no longer matches every label with
+    "water" in it, while "Water wall and lighting" still finds 650 Lighting. Cases in
+    `tests/data/phase_label_cases.json`.
+- **Schedule of Values and pay applications follow the codes.** Items are numbered by the activity code
+  (`500.1`, `500.2`; before, by the hundred, so 950, 960 and 990 would all have been 9.x). A schedule line
+  now stores its **phase label** (new field on Schedule of Values Line and Pay Application Line), copied
+  from the estimate, so an old schedule's 200 never starts reading "Mobilization & Travel". A schedule made
+  before this has no stored label: the pay application editor and Billed vs Scheduled read the labels
+  from its estimate when they draw it, read-only, so no record is written to fix them (TEST's demo
+  schedule included).
+- **The Estimate Templates use the activity codes** (`estimating/data/estimate_templates.json`): Build is
+  050 to 950, Design 050 and 100 to 140, Design-Build both, Custom Panel 050, 100, 200, 700 and 900.
+  Project management is one line in 050 instead of one per phase, "Plan check and submittals" takes
+  `01 33 00` and a new "Punch list and closeout" line `01 77 00`. Every line sits in its code's home
+  activity. Event and Rental don't change.
+- **The planner's excluded phases are 960, 970 and 990** instead of 800 (`planner_templates.EXCLUDED_PHASES`;
+  a test holds it to the list's "not planned ahead" flag). On the list 800 is Finishes, Tile & Stone.
+  Phase names pad to three digits (`Phase 050`), which is how `phase_number` already reads them.
+
+### Added
+
+- **Twelve MasterFormat sections** in the cost-code catalog, for activities that had none and for the
+  first real estimate's signage and pipe hangers: 01 33 00, 01 41 00, 01 71 13, 01 71 23, 01 77 00,
+  01 78 00, 01 78 36, 03 37 13, 10 14 00, 10 30 00, 22 05 29 and 23 11 23. Each was verified, with its
+  neighbors, against CSI's MasterFormat 2011 Numbers and Titles (the folder's 67 MB PDF gives no text
+  through the Drive connector) and is listed in `SECTIONS_ADDED_2011_ONLY`, so a later check against the
+  2018 or 2020 edition knows which rows it has not seen. They have no old code, so `OLD_TO_NEW` skips them.
+- **A planner phase template for new projects, "Fountain activity phases (050-950)"**, from its own seed
+  file (`project_enhancements/data/planner_activity_phases.json`), so the DOC-0041 script never
+  overwrites it: one phase per activity planned ahead, DOC-0041's tasks and checklists each moved to its
+  code's home activity, one project-management task in 050, and a first-draft sequence. *Needs review*,
+  hours blank. It supersedes decision 2026-10-12 (Phase 100 to 700) for **new projects only**: the
+  projects already on those numbers keep their trees, and the DOC-0041 template stays offered for them.
+- **Patch `estimate_templates_activity_codes`.** Rewrites a site's seeded template only while it still
+  matches a frozen copy of the old seed (`estimate_templates_before_activity_codes.json`) exactly; an
+  edited template is left alone and given a comment. On 2026-12-10 all six templates on both sites were
+  unedited (`modified` equal to `creation`).
+- **Patch `seed_planner_activity_phases`.** Seeds the new planner template (insert-only) and adds one line
+  to DOC-0041's Notes saying it is superseded for new projects.
+
+### Notes
+
+- **Both patches write production data, so this PR needs the operations manager's OK before merge.**
+  Neither can raise, and a second run changes nothing more.
+- **No estimate, schedule or pay application is rewritten.** Each stores its own phases and labels and
+  keeps working on the old numbers. Production's one estimate is re-phased later, as a New Revision, by
+  card. The TEST demo records are not touched.
+- **Not in this release:** the AI plan draft still describes the house phases as 100 to 700
+  (`api/planner_ai_draft.PHASES`), and the Time Kiosk's activity types by code (choice C13) are a separate
+  change.
+
 ## [1.900.2] - 2026-12-10
 
 ### Documentation

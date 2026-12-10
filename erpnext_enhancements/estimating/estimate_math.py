@@ -57,8 +57,8 @@ Things this is careful about, including the ones that look like bugs:
   the same as frappe's: ``2.10 x 2.45`` is ``5.1450000000000005`` in floating point and must come
   out ``5.14``.
 * **Each percent resolves line, then phase, then the parent phase, then the estimate** (D15).
-  Phases are integers, as on Task: a design-build job's design stages are 110 to 140 inside 100. A
-  blank override means "inherit"; ``0`` is a real rate. That is why overrides are strings: a frappe
+  Phases are integers, as on Task: a design-build job's design stages are 110 to 140 inside 100, the
+  only phases that nest (:data:`NESTED_PHASES`). A blank override means "inherit"; ``0`` is a real rate. That is why overrides are strings: a frappe
   Float column cannot hold "not set", it turns None into 0.
 * **A line with a sheet price and no cost yet is priced at its sheet price** and counted as still
   needing a cost (cost is required at acceptance, allowed blank before - the operations manager, 2026-11-04).
@@ -236,21 +236,38 @@ def phase_number(value):
 	return max(number, 0)
 
 
-def phase_chain(value):
-	"""A phase and the phase it nests under: ``120`` -> ``[120, 100]``; ``300`` -> ``[300]``; ``0`` -> ``[]``.
+#: The only phases that nest: the design stages of a design-build job (110 to 140, the Design Project
+#: template's PD, SD, DD and CD) sit inside 100 Design & Engineering. Every other number is a phase of its
+#: own, because the activity codes step by 50s (docs/fountain-cost-codes.md 4.2): under the older "any
+#: non-hundred nests under its hundred" rule 150 Submittals folded into 100 and 960 Warranty into 900.
+NESTED_PHASES = (101, 149)
+NESTED_UNDER = 100
 
-	A number that is not a whole hundred nests under its hundred, which is how the design stages of a
-	design-build job (110 to 140) sit inside 100 while staying a plain integer a Task can carry."""
+
+def phase_chain(value):
+	"""A phase and the phase it nests under: ``120`` -> ``[120, 100]``; ``150`` -> ``[150]``; ``0`` -> ``[]``.
+
+	Only 101 to 149 nest, under 100 (:data:`NESTED_PHASES`), which is how a design-build job's design
+	stages sit inside 100 while staying a plain integer a Task can carry."""
 	number = phase_number(value)
 	if not number:
 		return []
-	parent = number // 100 * 100
-	return [number, parent] if parent and parent != number else [number]
+	low, high = NESTED_PHASES
+	return [number, NESTED_UNDER] if low <= number <= high else [number]
 
 
 def top_phase(value):
 	chain = phase_chain(value)
 	return chain[-1] if chain else 0
+
+
+def phase_code(value):
+	"""A phase number as the activity list writes it: ``50`` -> ``"050"``, ``500`` -> ``"500"``, ``0`` -> ``""``.
+
+	Three digits at least, so General Conditions reads 050 on the quotation, the Schedule of Values and
+	the editor, the way the field codes do (choice C2). The stored value stays the integer 50."""
+	number = phase_number(value)
+	return f"{number:03d}" if number else ""
 
 
 def resolve(name, line, phases_by_number, estimate):

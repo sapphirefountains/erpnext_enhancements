@@ -138,6 +138,11 @@ class TestRates(unittest.TestCase):
 		self.assertEqual(em.top_phase(""), 0)
 		self.assertEqual(em.phase_number("not a number"), 0)
 
+	def test_phase_code(self):
+		"""General Conditions is stored as 50 and written 050 (docs/fountain-cost-codes.md, choice C2)."""
+		for number, code in CASES["phase_code"]:
+			self.assertEqual(em.phase_code(number), code, number)
+
 	def test_zero_override_is_a_rate_not_a_blank(self):
 		est = {"fee_pct": 12}
 		phases = {100: {"phase_number": 100, "fee_override": "0"}}

@@ -9,7 +9,9 @@ added: they are suggestions the description field offers in their phase, beside 
 already used there (the owner's review, 2026-12-08, replacing the "tick what this job needs" checklist
 of concept card 10). The phases are added in the form (``editor.apply_streams``); nothing here is
 priced. The templates are seeded insert-only by ``patches/seed_estimate_templates.py`` and
-``patches/estimate_value_streams.py``, and are edited in the Desk from then on.
+``patches/estimate_value_streams.py``, and are edited in the Desk from then on. Their phases are the
+activity codes of the Fountain Cost Codes list (v1.901.0); ``patches/estimate_templates_activity_codes.py``
+moved the seeded ones that nobody had edited.
 """
 
 import frappe
@@ -31,6 +33,11 @@ class EstimateTemplate(Document):
 				frappe.throw(_("Phase row {0} needs a phase number, such as 300.").format(phase.idx))
 			if phase.phase_number in numbers:
 				frappe.throw(_("Phase {0} is listed twice.").format(phase.phase_number))
+			# 970 Rework is job cost only (choice C10). A line can't sit in a phase the template does not
+			# list, so refusing the phase refuses its lines too.
+			problem = rules.phase_problem(phase.phase_number)
+			if problem:
+				frappe.throw(_("Phase row {0}: {1}").format(phase.idx, problem))
 			numbers.add(phase.phase_number)
 		for line in self.lines:
 			line.phase_number = em.phase_number(line.phase_number)

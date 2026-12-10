@@ -331,7 +331,7 @@ class Estimate(Document):
 			line.phase_number = em.phase_number(line.phase_number)
 			line.description = (line.description or "").strip()
 			line.cost_code = rules.normalize_code(line.cost_code)
-			problem = rules.code_problem(line.cost_code)
+			problem = rules.phase_problem(line.phase_number) or rules.code_problem(line.cost_code)
 			if problem:
 				frappe.throw(
 					_("Line {0} ({1}): {2}").format(line.idx, escape_html(line.description), problem)
@@ -358,6 +358,10 @@ class Estimate(Document):
 				line.set(field, self.clean_override(line.get(field), _("Line {0}").format(line.idx), field))
 		for phase in self.phases:
 			phase.phase_number = em.phase_number(phase.phase_number)
+			problem = rules.phase_problem(phase.phase_number)
+			if problem:
+				# 970 Rework is job cost only (choice C10 of docs/fountain-cost-codes.md).
+				frappe.throw(_("Phase {0}: {1}").format(phase.phase_number, escape_html(problem)))
 			for field in PHASE_OVERRIDES:
 				phase.set(
 					field,

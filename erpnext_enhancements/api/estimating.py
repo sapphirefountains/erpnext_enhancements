@@ -827,6 +827,7 @@ def make_schedule_of_values(estimate, rule="phase_cost_type"):
 				for k in (
 					"item_no",
 					"phase_number",
+					"phase_label",
 					"description",
 					"cost_type",
 					"scheduled_value",

@@ -149,8 +149,11 @@ def sov_rows(phases, lines, rule="phase_cost_type", total=None):
 	then the estimate's own order, so the same estimate always gives the same schedule whatever order
 	its lines arrive in.
 
-	Returns ``(rows, check)``: rows are ``{"item_no", "phase_number", "description", "cost_type",
-	"scheduled_value", "by_others", "source_lines"}``; ``check`` is ``{"sum", "lines_sum",
+	Returns ``(rows, check)``: rows are ``{"item_no", "phase_number", "phase_label", "description",
+	"cost_type", "scheduled_value", "by_others", "source_lines"}``. ``item_no`` starts with the row's
+	activity code (``500.2``, ``050.1``; a design stage is under ``100``), and ``phase_label`` is the
+	estimate's label for the phase the row is grouped under, so the schedule keeps its estimate's words
+	when the default labels change. ``check`` is ``{"sum", "lines_sum",
 	"total", "difference"}`` in dollars, where ``difference`` is ``total - sum`` (0.0 when no total is
 	given). A "by others" line is its own row, flagged and worth nothing.
 	"""
@@ -185,9 +188,10 @@ def sov_rows(phases, lines, rule="phase_cost_type", total=None):
 		members = groups[key]
 		number = key[1]
 		top = em.top_phase(number)
-		group_no = top // 100 if top else 0
-		counters[group_no] = counters.get(group_no, 0) + 1
-		item_no = f"{group_no}.{counters[group_no]}" if group_no else str(counters[group_no])
+		# The activity code is the item number's head (choice C14): 500.1, 500.2, 050.1, and a design
+		# stage under 100. Unphased rows (an event) are numbered 1, 2, 3.
+		counters[top] = counters.get(top, 0) + 1
+		item_no = f"{em.phase_code(top)}.{counters[top]}" if top else str(counters[top])
 		by_others = key[0] == "by_others"
 		value = 0 if by_others else sum(cents(m.get("amount")) for m in members)
 		lines_sum += value
@@ -200,6 +204,7 @@ def sov_rows(phases, lines, rule="phase_cost_type", total=None):
 			{
 				"item_no": item_no,
 				"phase_number": number,
+				"phase_label": (labels.get(top) or em_label(top)) if top else "",
 				"description": description[:140],
 				"cost_type": members[0].get("cost_type") or "",
 				"scheduled_value": dollars(value),

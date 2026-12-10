@@ -705,6 +705,78 @@ class TestSeeds(unittest.TestCase):
 		self.assertEqual(set(STORE["Estimate Template"]), {"Design-Build", "Event", "Custom Panel", "Design", "Rental"})
 		self.assertEqual(LOG["errors"], ["Estimating seed: template Build"])
 
+	def activity_patch(self):
+		return importlib.reload(
+			importlib.import_module("erpnext_enhancements.patches.estimate_templates_activity_codes")
+		)
+
+	def test_activity_codes_patch_moves_only_the_unedited_templates(self):
+		# v1.901.0: a site seeded before the activity codes, with one template edited in the Desk.
+		seeded = importlib.import_module("erpnext_enhancements.patches.seed_estimate_templates")
+		mod = self.activity_patch()
+		for spec in mod.load_frozen():
+			seeded._template(spec)
+		STORE["Estimate Template"]["Build"]["value_stream"] = "Build"
+		STORE["Estimate Template"]["Custom Panel"]["phases"][1]["label"] = "Shop build"
+		mod.execute()
+		tpl = STORE["Estimate Template"]
+		new = {spec["template_name"]: spec for spec in seeded.load()}
+		for name in ("Design-Build", "Build", "Design"):
+			self.assertEqual([p["phase_number"] for p in tpl[name]["phases"]], [p[0] for p in new[name]["phases"]])
+			self.assertEqual(
+				[(l["phase_number"], l["description"], l["cost_code"]) for l in tpl[name]["lines"]],
+				[(l[0], l[2], l[4]) for l in new[name]["lines"]],
+			)
+			self.assertEqual(tpl[name]["description"], new[name]["description"])
+		self.assertEqual(tpl["Build"]["value_stream"], "Build", "the stream is kept")
+		self.assertEqual([p["phase_number"] for p in tpl["Custom Panel"]["phases"]], [100, 600, 700], "edited: left")
+		self.assertEqual(sum("moved this template" in c for c in LOG["comments"]), 3)
+		self.assertEqual(sum("left this one alone" in c for c in LOG["comments"]), 1)
+		self.assertEqual(LOG["errors"], [])
+		# A second run moves nothing more.
+		moved = {name: [dict(p) for p in tpl[name]["phases"]] for name in ("Design-Build", "Build", "Design")}
+		mod.execute()
+		self.assertEqual({name: [dict(p) for p in tpl[name]["phases"]] for name in moved}, moved)
+		self.assertEqual(sum("moved this template" in c for c in LOG["comments"]), 3)
+
+	def test_activity_codes_patch_leaves_a_fresh_site_and_a_priced_line_alone(self):
+		seeded = importlib.import_module("erpnext_enhancements.patches.seed_estimate_templates")
+		mod = self.activity_patch()
+		for spec in seeded.load():  # installed from v1.901.0 on: already on the activity codes
+			seeded._template(spec)
+		mod.execute()
+		self.assertEqual(LOG["comments"], [])
+		self.assertEqual(STORE["Estimate Template"]["Design"]["phases"][0]["phase_number"], 50)
+		reset()
+		for spec in mod.load_frozen():
+			seeded._template(spec)
+		STORE["Estimate Template"]["Design"]["lines"][0]["unit_cost"] = 95  # someone typed a rate
+		mod.execute()
+		self.assertEqual(STORE["Estimate Template"]["Design"]["lines"][0]["phase_number"], 100)
+		self.assertEqual(sum("left this one alone" in c for c in LOG["comments"]), 1)
+
+	def test_activity_codes_patch_never_raises(self):
+		seeded = importlib.import_module("erpnext_enhancements.patches.seed_estimate_templates")
+		mod = self.activity_patch()
+		for spec in mod.load_frozen():
+			seeded._template(spec)
+		real = FakeDoc.save
+
+		def refuse(doc, ignore_permissions=False):
+			if doc.doctype == "Estimate Template":
+				raise ValidationError_("refused")
+			return real(doc, ignore_permissions)
+
+		FakeDoc.save = refuse
+		try:
+			mod.execute()  # must not raise: a raising patch aborts the deploy
+		finally:
+			FakeDoc.save = real
+		self.assertEqual(
+			sorted(LOG["errors"]),
+			[f"Estimating seed: activity codes on template {n}" for n in ("Build", "Custom Panel", "Design", "Design-Build")],
+		)
+
 
 class TestDeleteLinks(unittest.TestCase):
 	def setUp(self):

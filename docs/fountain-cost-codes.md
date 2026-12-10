@@ -1,7 +1,9 @@
 # Fountain Cost Codes: making the app's codes match the starter list
 
-**Status:** design, 2026-12-10. Waiting on the operations manager's choices (section 10). No code has
-changed. Step 2, after the choices, is a draft PR with the code, templates, tests and any patch.
+**Status:** decided and built. The operations manager took every recommended option on 2026-12-10
+("Yes, all recommended", section 10), and v1.901.0 builds them (section 11). Its two patches write
+production data, the template rewrite and the planner seed, so the PR needs the operations manager's OK
+before merge.
 
 **Source:** the "Fountain Cost Codes" tab of `MasterFormat 2018 Divisions.xlsx` in the shared Drive
 folder "Master Format Information", put there on 2026-12-09. It is a starter list for a fountain
@@ -139,18 +141,22 @@ the estimate used. After the change, TEST's SOV-26-0001 group 200 ("Site prepara
 would read "200 Mobilization & Travel".
 
 **Fix:** a Schedule of Values line carries its phase label, copied from the estimate when the schedule is
-made, and the pay application line copies it in turn. A backfill fills it from each schedule's estimate.
-Then the default label is only the fallback for a number nobody labeled. On TEST that backfill touches
-SOV-26-0001, a demo record; on prod there is nothing to fill. See C12.
+made, and the pay application line copies it in turn. A schedule made before that has no stored label,
+so the editor and the report read the labels from the schedule's estimate when they draw it, read-only.
+No backfill writes anything: TEST's SOV-26-0001 keeps its "Site preparation" without being touched. The
+default label is only the fallback for a number nobody labeled.
 
 ### 4.5 One new label matches too much
 
 `rules.labels_match` treats a short word as the same as a longer word it begins ("prep" and
 "preparation"). "Waterproofing" is one word, so it matches **any** label with "water" in it. Tested
 with the real code: TEST's "Water wall and lighting" matches 650 Lighting, rightly, and 450
-Waterproofing, wrongly. Suggestions and "add to the template" could follow the wrong phase. **Fix:** a prefix counts only when
-it is most of the longer word, and a test pins "water" against "waterproofing". The other new labels were
-checked pairwise and none matches another. Old labels follow sensibly: "Rough-in" matches 500 Plumbing
+Waterproofing, wrongly. Suggestions and "add to the template" could follow the wrong phase. **Fix
+(`rules.close_word`):** under another number, one shared word is enough only when the two words are
+close: the same word, a prefix of at least four letters that is more than half the longer word ("prep"
+and "prepare"), or at least six letters in common at the start. "Water" and "waterproofing" are not
+close; the shared cases in `tests/data/phase_label_cases.json` pin both twins to it. The other new labels
+were checked pairwise and none matches another. Old labels follow sensibly: "Rough-in" matches 500 Plumbing
 Rough-in, "Controls and electrical" matches 700, "Maintenance" matches 990 and "Site preparation" matches
 300.
 
@@ -282,11 +288,13 @@ Choice C5.
 The first estimate entered on prod needed two more: signage (`10 14 00 Signage`) and pipe hangers
 (`22 05 29 Hangers and Supports for Plumbing Piping and Equipment`).
 
-**These sections are not verified yet.** The catalog's rule is that a section joins it only after it is
-checked against CSI's published list. The folder's `MasterFormat_Numbers_and_Titles.pdf` (67 MB) gives no
-text through the Drive connector, so it could not be read. All of them are real sections from memory, but
-that is not the standard the catalog holds. Step 2 needs the PDF read locally (a download, which needs the
-operations manager's OK) before any of them is added. Choice C6.
+**Verified, and added in v1.901.0.** The folder's PDF (67 MB) gives no text through the Drive connector,
+so all twelve were checked against CSI's MasterFormat 2011 Numbers and Titles (the public copy New York
+City publishes), each with its neighbors, and six against the project specification sections in the shared
+Drive as well. They are in `cost_codes.SECTIONS_ADDED_2011_ONLY`, so a later check against the 2018 or 2020
+edition knows which rows it has not seen. One existing title read differently in 2011: `26 20 00` is "Low-Voltage Electrical
+Transmission" there and "Low-Voltage Electrical Distribution" in the catalog (a later rename); it is
+left as it is.
 
 ## 6. Where today's phases go
 
@@ -321,9 +329,25 @@ and 7, Rental 0 and 6).
 | Custom Panel | 050, 100, 200, 700, 900 | Panel lines to 700; crating, shipping and travel to 200; start-up and training to 900 |
 | Event, Rental | none | None |
 
-050 is the General Conditions number recommended in C2. 650 Lighting and 950 Closeout appear with no
-price until lines are added; a phase with no priced lines makes no quotation row. 850, 960, 970 and 990 are
-in no template: an estimator adds them when a job needs them.
+050 is the General Conditions number (C2). 650 Lighting appears in Build with no lines until a job needs
+them; a phase with no priced lines makes no quotation row. 850, 960 and 990 are in no template: an
+estimator adds them when a job needs them. 970 is refused (C10).
+
+As built in v1.901.0:
+
+- Every phase is labeled with the list's title and, except in Custom Panel, takes the list's "includes"
+  text as its scope. Custom Panel keeps short scopes of its own ("Crating, shipping and travel."), because
+  the list's are written for a fountain on site.
+- "Plan check and submittals" takes `01 33 00` and the new "Punch list and closeout" line `01 77 00`, the
+  sections added for those activities. Every line now sits in its code's home activity, so none shows the
+  soft note of C5.
+- Design-Build keeps the optional lines only it had (core drilling, cast-in-place concrete, chemical
+  controller, underwater lighting, manifold materials, tiling), each moved to its code's activity.
+- The seed before the change is kept, frozen, in `estimating/data/estimate_templates_before_activity_codes.json`.
+  `patches/estimate_templates_activity_codes.py` rewrites a site's template only while it matches that copy
+  exactly (description, every phase and line, a quantity of 1, no unit cost or basis). An edited template
+  is left alone and gets a comment saying so. On 2026-12-10 all six on both sites had `modified` equal to
+  `creation`, so Design-Build, Build, Custom Panel and Design would move. Event and Rental don't change.
 
 ## 8. Existing records
 
@@ -377,6 +401,8 @@ on the kiosk, and timesheets would carry the same code as the estimate (rule 5).
 with its own side effects, so it is choice C13, not part of this PR.
 
 ## 10. The choices
+
+**Decided 2026-12-10: the recommended option for every choice.**
 
 Every choice has a recommendation. **C1, C2, C4, C11, C12 and C13 need a real decision.** The rest can take
 the recommendation unless something looks wrong.
@@ -457,7 +483,25 @@ as the COR step and "Add Approved Change Orders" already do. Job cost reads acti
 G703 then reads against the code list. B. By position in the schedule: 1.1, 2.1. Either way an existing
 schedule keeps the numbers it has.
 
-## 11. What step 2 builds, once chosen (recommended options)
+## 11. What v1.901.0 builds (the recommended options)
+
+Built as listed below, with these differences, found while building:
+
+- **Nesting** is 101 to 149 under 100, not only 110 to 140, so a design stage numbered 115 still nests.
+- **No label backfill** (4.4): old schedules read their labels from their estimate when drawn.
+- **The planner's new template** is "Fountain activity phases (050-950)", one phase per activity the list
+  plans ahead (050 to 950, including 100, 150 and 850), named `Phase 050` and so on (`phase_name` now pads
+  to three digits). Its tasks and checklists are DOC-0041's, each moved to its code's home activity, plus a
+  task for each activity DOC-0041 had none for. It is seeded *Needs review*, from its own file
+  (`project_enhancements/data/planner_activity_phases.json`) so the DOC-0041 script never overwrites it,
+  by `patches/seed_planner_activity_phases.py`.
+- **DOC-0041 is marked superseded in its Notes only.** It stays offered, for the projects still on Phase
+  100 to 700.
+- **An Estimate Template refuses phase 970** too, as an estimate does.
+- **Not in this PR:** the AI plan draft (`api/planner_ai_draft.PHASES`) still describes the house phases
+  as 100 to 700, so a new project drafted by it gets the old numbers. That is a follow-up.
+
+The plan as written before the build:
 
 - `estimating/rules.py` and `public/js/estimating/editor.js`: the new `DEFAULT_PHASE_LABELS` (both twins),
   each activity's field use, typical cost types and reference; 970 refused on a line.

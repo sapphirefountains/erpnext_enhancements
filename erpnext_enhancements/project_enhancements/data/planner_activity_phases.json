@@ -1,0 +1,500 @@
+{
+ "source": {
+  "document": "Fountain Cost Codes (last tab of MasterFormat 2018 Divisions.xlsx, Drive folder Master Format Information)",
+  "written_by": "hand, v1.901.0; quality/cost_codes.py ACTIVITY_CODES and HOME_ACTIVITY",
+  "interpretations": [
+   "One phase per activity code with planned = 1: 960, 970 and 990 are job cost, never planned (planner_templates.EXCLUDED_PHASES). The design stages 110 to 140 are the Design Project template's and are not repeated here.",
+   "General Conditions is written 050 and stored 50: phase 0 means no phase (choice C2).",
+   "Project management is one task in 050, which runs alongside the job (choice C4).",
+   "DOC-0041's second Waterproofing (its 700) is left to 450, and its 'Earthwork - Finish' is 'Finish earthwork' in 800, where it happens.",
+   "New tasks where DOC-0041 had none: permits (150), mobilization (200), layout and survey (300), a leak test (450), lighting labor (650), fire features (850), punch list and closeout submittals (950)."
+  ]
+ },
+ "templates": [
+  {
+   "name": "Fountain activity phases (050-950)",
+   "kind": "Phase template",
+   "review_status": "Needs review",
+   "notes": "Seeded for new projects from the Fountain Cost Codes list (v1.901.0, docs/fountain-cost-codes.md): one phase per activity code the list plans ahead, 050 to 950, named 'Phase 050' and so on, with the list's titles. Tasks and procurement checklists are DOC-0041's, each moved to its cost code's home activity, plus a task for each activity DOC-0041 had none for; project management is one task in 050. The sequence is a first draft. Hours are blank: fill them in, then set Review status to Reviewed. Projects already on Phase 100 to 700 keep 'Fountain build phases (DOC-0041)'.",
+   "phases": [
+    {
+     "number": 50,
+     "title": "Phase 050",
+     "name": "General Conditions / Project Management",
+     "runs_after": [],
+     "checklist": [
+      "Expense: Expenses (Software, Hardware, etc.) (OH-EXPENSE)",
+      "Equipment: Construction Scaffolding and Platforms (01 5423)",
+      "Material: Temporary Construction Materials (01 5300)",
+      "Material: Protecting Installed Construction (01 7600)",
+      "Material: Protection of Adjacent Construction (01 7133)"
+     ],
+     "tasks": [
+      {
+       "subject": "Project management",
+       "hours": null,
+       "line": "Project management",
+       "cost_code": "LAB-PM",
+       "waits_on": []
+      }
+     ]
+    },
+    {
+     "number": 100,
+     "title": "Phase 100",
+     "name": "Design & Engineering",
+     "runs_after": [],
+     "checklist": [],
+     "tasks": [
+      {
+       "subject": "Design",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DESIGN",
+       "waits_on": []
+      },
+      {
+       "subject": "Design Labor & Assistance",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DESIGN-ASSIST",
+       "waits_on": [
+        "Design"
+       ]
+      }
+     ]
+    },
+    {
+     "number": 150,
+     "title": "Phase 150",
+     "name": "Submittals & Permits",
+     "runs_after": [
+      100
+     ],
+     "checklist": [
+      "Material: Prototyping (Labor, Materials, & Equipment) (01 4339)"
+     ],
+     "tasks": [
+      {
+       "subject": "Plan check and submittals",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "01 3300",
+       "waits_on": []
+      },
+      {
+       "subject": "Permits and inspections",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "01 4100",
+       "waits_on": [
+        "Plan check and submittals"
+       ]
+      }
+     ]
+    },
+    {
+     "number": 200,
+     "title": "Phase 200",
+     "name": "Mobilization & Travel",
+     "runs_after": [
+      150
+     ],
+     "checklist": [
+      "Expense: Travel (Dependent on Location) (OH-TRAVEL)"
+     ],
+     "tasks": [
+      {
+       "subject": "Mobilization",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "01 7113",
+       "waits_on": []
+      }
+     ]
+    },
+    {
+     "number": 300,
+     "title": "Phase 300",
+     "name": "Site Prep, Layout & Excavation",
+     "runs_after": [
+      200
+     ],
+     "checklist": [],
+     "tasks": [
+      {
+       "subject": "Site Demolition",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "02 4113",
+       "waits_on": []
+      },
+      {
+       "subject": "Layout and survey",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "01 7123",
+       "waits_on": [
+        "Site Demolition"
+       ]
+      },
+      {
+       "subject": "Earthwork",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "31 2300",
+       "waits_on": [
+        "Layout and survey"
+       ]
+      },
+      {
+       "subject": "Preparation Labor (Direct)",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DIRECT",
+       "waits_on": [
+        "Earthwork"
+       ]
+      }
+     ]
+    },
+    {
+     "number": 400,
+     "title": "Phase 400",
+     "name": "Basin / Shell Construction",
+     "runs_after": [
+      500
+     ],
+     "checklist": [
+      "Material: Rough Carpentry (06 1000)",
+      "Material: Precast Concrete (03 4000)"
+     ],
+     "tasks": [
+      {
+       "subject": "Cast-In-Place Concrete",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "03 3000",
+       "waits_on": []
+      },
+      {
+       "subject": "Basin / Shell Labor (Direct)",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DIRECT",
+       "waits_on": [
+        "Cast-In-Place Concrete"
+       ]
+      }
+     ]
+    },
+    {
+     "number": 450,
+     "title": "Phase 450",
+     "name": "Waterproofing",
+     "runs_after": [
+      400
+     ],
+     "checklist": [],
+     "tasks": [
+      {
+       "subject": "Waterproofing",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "07 1000",
+       "waits_on": []
+      },
+      {
+       "subject": "Leak test",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DIRECT",
+       "waits_on": [
+        "Waterproofing"
+       ]
+      }
+     ]
+    },
+    {
+     "number": 500,
+     "title": "Phase 500",
+     "name": "Plumbing Rough-in",
+     "runs_after": [
+      300
+     ],
+     "checklist": [
+      "Material: Rough Water Distribution Materials (pipe & floor drains) (22 5213.13)",
+      "Material: Manifold Materials (22 5213.26)",
+      "Material: Water Distribution Materials (connecting equipment) (22 5213.13)",
+      "Material: Water Hammer Arrestors (22 5213.19)",
+      "Material: Check Valves (22 5213.23)",
+      "Subcontract: Relocate Existing Hose Bib (22 1119)"
+     ],
+     "tasks": [
+      {
+       "subject": "Rough-in Labor (Direct)",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DIRECT",
+       "waits_on": []
+      }
+     ]
+    },
+    {
+     "number": 600,
+     "title": "Phase 600",
+     "name": "Equipment Set",
+     "runs_after": [
+      450
+     ],
+     "checklist": [
+      "Material: Exterior Fountains (13 1213)",
+      "Material: Interior Fountains (13 1223)",
+      "Equipment: Pumps (22 5216)",
+      "Equipment: Water filtration equipment (filter, skimmer, etc.) (22 5219)",
+      "Equipment: Chemical Controller (22 5219)",
+      "Equipment: Water Heater (22 5200)",
+      "Equipment: Water Chiller (23 6400)",
+      "Equipment: Emergency Eye Wash (installed) (22 4516)",
+      "Material: Solenoid Valves (22 5223.16)",
+      "Material: Nozzles (22 5213.29)",
+      "Material: Tiered Fountains and Sculpture (13 1200)",
+      "Material: Splash Pad Toys (13 1213.13)"
+     ],
+     "tasks": [
+      {
+       "subject": "Equipment Set Labor (Direct)",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DIRECT",
+       "waits_on": []
+      }
+     ]
+    },
+    {
+     "number": 650,
+     "title": "Phase 650",
+     "name": "Lighting",
+     "runs_after": [
+      450
+     ],
+     "checklist": [
+      "Material: General Lighting (26 5000)",
+      "Material: Special Purpose Lighting (26 5500)",
+      "Material: Underwater Lighting (26 5529)"
+     ],
+     "tasks": [
+      {
+       "subject": "Lighting Labor (Direct)",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DIRECT",
+       "waits_on": []
+      }
+     ]
+    },
+    {
+     "number": 700,
+     "title": "Phase 700",
+     "name": "Electrical & Controls",
+     "runs_after": [
+      450
+     ],
+     "checklist": [
+      "Material: Basic Electrical Materials and Methods (26 0500)",
+      "Material: Low-Voltage Materials and Methods (26 0519)",
+      "Material: Communications (27 0000)",
+      "Material: Control Panel - Components (26 0900)",
+      "Material: Sound and Video (27 4000)"
+     ],
+     "tasks": [
+      {
+       "subject": "Control Panel Build",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DIRECT",
+       "waits_on": []
+      },
+      {
+       "subject": "Programming Labor",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "26 0900.16",
+       "waits_on": [
+        "Control Panel Build"
+       ]
+      },
+      {
+       "subject": "Transmission and Distribution",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "26 2000",
+       "waits_on": [
+        "Programming Labor"
+       ]
+      },
+      {
+       "subject": "Terminate all Electrical - High/Low voltage",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "26 2000",
+       "waits_on": [
+        "Transmission and Distribution"
+       ]
+      },
+      {
+       "subject": "Controls Labor (Direct)",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DIRECT",
+       "waits_on": [
+        "Terminate all Electrical - High/Low voltage"
+       ]
+      }
+     ]
+    },
+    {
+     "number": 800,
+     "title": "Phase 800",
+     "name": "Finishes, Tile & Stone",
+     "runs_after": [
+      600,
+      650,
+      700
+     ],
+     "checklist": [
+      "Subcontract: Metal Fabrications (05 5000)",
+      "Subcontract: Wall Finishes (09 7000)"
+     ],
+     "tasks": [
+      {
+       "subject": "Finish earthwork",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "31 2300",
+       "waits_on": []
+      },
+      {
+       "subject": "Stone",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "04 4000",
+       "waits_on": [
+        "Finish earthwork"
+       ]
+      },
+      {
+       "subject": "Tile",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "09 3000",
+       "waits_on": [
+        "Stone"
+       ]
+      },
+      {
+       "subject": "Paints and Coatings",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "09 9000",
+       "waits_on": [
+        "Tile"
+       ]
+      },
+      {
+       "subject": "Finishes Labor (Direct)",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DIRECT",
+       "waits_on": [
+        "Paints and Coatings"
+       ]
+      }
+     ]
+    },
+    {
+     "number": 850,
+     "title": "Phase 850",
+     "name": "Fire Features",
+     "runs_after": [
+      450
+     ],
+     "checklist": [],
+     "tasks": [
+      {
+       "subject": "Gas piping",
+       "hours": null,
+       "line": "Subcontract",
+       "cost_code": "23 1123",
+       "waits_on": []
+      },
+      {
+       "subject": "Fire feature set and start-up",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "LAB-DIRECT",
+       "waits_on": [
+        "Gas piping"
+       ]
+      }
+     ]
+    },
+    {
+     "number": 900,
+     "title": "Phase 900",
+     "name": "Startup, Testing & Commissioning",
+     "runs_after": [
+      800,
+      850
+     ],
+     "checklist": [],
+     "tasks": [
+      {
+       "subject": "Commissioning",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "13 0812",
+       "waits_on": []
+      },
+      {
+       "subject": "Training & Owner Hand-off (Training, Warranty, O&Ms)",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "01 7900",
+       "waits_on": [
+        "Commissioning"
+       ]
+      }
+     ]
+    },
+    {
+     "number": 950,
+     "title": "Phase 950",
+     "name": "Punch List & Closeout",
+     "runs_after": [
+      900
+     ],
+     "checklist": [],
+     "tasks": [
+      {
+       "subject": "Punch list",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "01 7700",
+       "waits_on": []
+      },
+      {
+       "subject": "Closeout submittals",
+       "hours": null,
+       "line": "Labor",
+       "cost_code": "01 7800",
+       "waits_on": [
+        "Punch list"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

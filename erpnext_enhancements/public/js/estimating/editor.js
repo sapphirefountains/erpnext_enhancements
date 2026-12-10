@@ -24,21 +24,75 @@
 import * as em from "./estimate_math.js";
 import { chip } from "../sf_kit/chip.js";
 
-/** Default phase labels; the twin of rules.DEFAULT_PHASE_LABELS (the node suite holds them equal). */
+/**
+ * Default phase labels: the Fountain Cost Codes activity titles and the design stages inside 100. The twin of
+ * rules.DEFAULT_PHASE_LABELS, which reads cost_codes.ACTIVITY_CODES (the node suite holds them equal).
+ */
 export const DEFAULT_PHASE_LABELS = {
-	100: "Design and planning",
+	50: "General Conditions / Project Management",
+	100: "Design & Engineering",
 	110: "Predesign",
 	120: "Schematic design",
 	130: "Design development",
 	140: "Construction documents",
-	200: "Groundwork and prep",
-	300: "Rough-in",
-	400: "Structural vessel",
-	500: "Mechanical room",
-	600: "Controls and electrical",
-	700: "Features and finishes",
-	800: "Maintenance",
+	150: "Submittals & Permits",
+	200: "Mobilization & Travel",
+	300: "Site Prep, Layout & Excavation",
+	400: "Basin / Shell Construction",
+	450: "Waterproofing",
+	500: "Plumbing Rough-in",
+	600: "Equipment Set",
+	650: "Lighting",
+	700: "Electrical & Controls",
+	800: "Finishes, Tile & Stone",
+	850: "Fire Features",
+	900: "Startup, Testing & Commissioning",
+	950: "Punch List & Closeout",
+	960: "Warranty & Callbacks",
+	970: "Rework",
+	990: "Service & Maintenance",
 };
+
+/** Activities an estimate may not use: 970 Rework is job cost only. The twin of rules.REFUSED_PHASES. */
+export const REFUSED_PHASES = [970];
+
+/** Why an estimate may not use a phase number, or null. The twin of rules.phase_problem. */
+export function phase_problem(number) {
+	const n = em.phase_number(number);
+	return REFUSED_PHASES.includes(n)
+		? `${em.phase_code(n)} ${DEFAULT_PHASE_LABELS[n]} is job cost only and never goes on an estimate.`
+		: null;
+}
+
+/** The activity list's cost-type suffixes; Expense is the sheet's "Other" (choice C8). Stored values stay. */
+export const COST_TYPE_LETTERS = { Labor: "L", Material: "M", Equipment: "E", Subcontract: "S", Expense: "O" };
+const COST_TYPE_WORDS = { Expense: "Other" };
+
+/** A cost type as the picker shows it: "Labor (L)", and Expense as "Other (O)". */
+export function cost_type_text(type) {
+	const letter = COST_TYPE_LETTERS[type];
+	return letter ? `${COST_TYPE_WORDS[type] || type} (${letter})` : String(type || "");
+}
+
+/** A line's field code, "500-L"; the phase alone with no type, "" with no phase. The twin of rules.activity_cost_code. */
+export function activity_cost_code(number, type) {
+	const code = em.phase_code(number);
+	const letter = COST_TYPE_LETTERS[type] || "";
+	return code && letter ? `${code}-${letter}` : code;
+}
+
+/**
+ * A soft note when a line's code usually goes in another activity, or null (choice C5): never a refusal.
+ * `codes` are the cost_codes endpoint's rows, each with its home `activity` (null: any). A line with no
+ * phase, a design stage under 100, and LAB-DIRECT get none. The twin of rules.code_activity_note.
+ */
+export function code_activity_note(code, number, codes) {
+	const hit = (codes || []).find((c) => c.code === code);
+	const home = hit && hit.activity;
+	const top = em.top_phase(number);
+	if (!home || !top || top === home) return null;
+	return `${code} ${hit.title || ""} usually goes in ${em.phase_code(home)} ${DEFAULT_PHASE_LABELS[home] || ""}.`;
+}
 
 const BASIS = ["", "Lump sum", "Catalog", "Quote", "Historical", "Allowance", "Parametric", "Design"];
 const OVERRIDES = [
@@ -379,7 +433,10 @@ function revisionPicker(frm) {
 // which a new line opens on its own. Redrawn in place on a type, code or basis edit (refreshTag).
 function tagLineHtml(line, more) {
 	const byOthers = !!line.by_others;
-	const tag = byOthers ? "BY OTHERS" : String(line.cost_type || "").toUpperCase();
+	const word = (COST_TYPE_WORDS[line.cost_type] || String(line.cost_type || "")).toUpperCase();
+	const field = activity_cost_code(line.phase_number, line.cost_type);
+	const tag = byOthers ? "BY OTHERS" : field ? `${field} ${word}` : word;
+	const note = line.cost_code ? code_activity_note(line.cost_code, line.phase_number, window.__sf_estimate_codes) : null;
 	const flags = [
 		line.basis === "Allowance" ? "allowance" : "",
 		line.basis && line.basis !== "Allowance" ? String(line.basis).toLowerCase() : "",
@@ -390,9 +447,9 @@ function tagLineHtml(line, more) {
 	return `<button type="button" class="tagline" data-act="more" data-row="${esc(line.name)}" aria-expanded="${!!more}"
 		title="Cost type, cost code and basis"><span class="tag t-${esc(String(line.cost_type || "").toLowerCase())}${
 			byOthers ? " t-oth" : ""
-		}">${esc(tag)}</span><span class="code-ro">${codeText}</span>${flags ? `<span class="flag">${esc(flags)}</span>` : ""}${review_chip(
-			line.review_status
-		)}</button>`;
+		}">${esc(tag)}</span><span class="code-ro">${codeText}</span>${flags ? `<span class="flag">${esc(flags)}</span>` : ""}${
+			note ? `<span class="flag" title="${esc(note)}">${esc(note)}</span>` : ""
+		}${review_chip(line.review_status)}</button>`;
 }
 
 function refreshTag(frm, line) {
@@ -411,7 +468,7 @@ function lineRow(frm, line, result, cost) {
 	const ro = !frm.__estimate_editable;
 	const dis = ro ? " disabled" : "";
 	const types = em.COST_TYPES.map(
-		(t) => `<option${t === line.cost_type ? " selected" : ""}>${esc(t)}</option>`
+		(t) => `<option value="${esc(t)}"${t === line.cost_type ? " selected" : ""}>${esc(cost_type_text(t))}</option>`
 	).join("");
 	const basis = BASIS.map(
 		(b) => `<option value="${esc(b)}"${b === (line.basis || "") ? " selected" : ""}>${esc(b || "Basis")}</option>`
@@ -608,7 +665,7 @@ function phaseBlock(frm, number, nested, linesHere, cost) {
 	const ro = !frm.__estimate_editable;
 	// A phase with no line yet is just its ADD LINE, so it is drawn open: every phase has one under it.
 	const open = s.open.has(number) || (!linesHere.length && !ro);
-	const title = number ? `${number} ${phase_label(frm, number)}` : phase_label(frm, 0);
+	const title = number ? `${em.phase_code(number)} ${phase_label(frm, number)}` : phase_label(frm, 0);
 	let body = "";
 	if (open) {
 		body =
@@ -617,7 +674,7 @@ function phaseBlock(frm, number, nested, linesHere, cost) {
 			(ro
 				? ""
 				: `<div class="addrow"><button class="sf-btn sf-btn--secondary est-sm" type="button" data-act="add" data-phase="${number}" aria-label="${esc(
-						number ? `Add a line to ${number} ${phase_label(frm, number)}` : "Add a line"
+						number ? `Add a line to ${em.phase_code(number)} ${phase_label(frm, number)}` : "Add a line"
 					)}">+ ADD LINE</button></div>`);
 	}
 	return `<div class="phase${nested ? " nested" : ""}" data-phase="${number}">
@@ -910,7 +967,15 @@ async function applyChange(frm, el) {
 	const field = el.dataset.field;
 	let value = el.type === "checkbox" ? (el.checked ? 1 : 0) : el.value;
 	if (["qty", "unit_cost", "sheet_price"].includes(field)) value = Math.max(0, Number(value) || 0);
-	if (field === "phase_number") value = em.phase_number(value);
+	if (field === "phase_number") {
+		value = em.phase_number(value);
+		const problem = phase_problem(value);
+		if (problem) {
+			frappe.show_alert({ message: frappe.utils.escape_html(problem), indicator: "orange" });
+			el.value = em.phase_number(line.phase_number) || "";
+			return;
+		}
+	}
 	if (field === "cost_code") value = String(value || "").replace(/\s+/g, " ").trim().toUpperCase();
 	if (em.FACTOR_OVERHEADS[field.replace("_override", "")]) {
 		// A multiplier: "3%" or a 2 meaning 2% is put back with the reason, never priced as x3 or x2. 0 means none.
@@ -933,6 +998,13 @@ async function applyChange(frm, el) {
 		const hit = codes.find((c) => c.code === value);
 		if (hit && hit.cost_type && hit.cost_type !== line.cost_type) {
 			await frappe.model.set_value(line.doctype, line.name, "cost_type", hit.cost_type);
+			structural = true;
+		}
+		// The code's home activity (choice C5): only for a line with no phase on an estimate that has phases,
+		// so an event's lines stay unphased and a line already filed stays where the estimator put it.
+		if (hit && hit.activity && !em.phase_number(line.phase_number) && (frm.doc.phases || []).length) {
+			await frappe.model.set_value(line.doctype, line.name, "phase_number", hit.activity);
+			state(frm).open.add(hit.activity);
 			structural = true;
 		}
 	}
@@ -1001,7 +1073,9 @@ function addPhase(frm) {
 				fieldtype: "Int",
 				label: __("Phase number"),
 				reqd: 1,
-				description: __("100 to 700. A design stage of a design-build job is 110 to 140, inside 100."),
+				description: __(
+					"An activity code: 50 (General Conditions, shown 050), 100 to 990. A design stage of a design-build job is 110 to 140, inside 100. 970 Rework is job cost only."
+				),
 			},
 			{ fieldname: "label", fieldtype: "Data", label: __("Label"), description: __("Blank: the usual name.") },
 		],
@@ -1009,6 +1083,11 @@ function addPhase(frm) {
 		primary_action(v) {
 			const n = em.phase_number(v.phase_number);
 			if (!n) return;
+			const problem = phase_problem(n);
+			if (problem) {
+				frappe.msgprint(frappe.utils.escape_html(problem));
+				return;
+			}
 			for (const num of em.phase_chain(n).reverse()) {
 				if (!(frm.doc.phases || []).some((p) => em.phase_number(p.phase_number) === num)) {
 					const row = frappe.model.add_child(frm.doc, "Estimate Phase", "phases");
@@ -1273,18 +1352,32 @@ export function same_word(a, b) {
 	return common >= 6;
 }
 
+/**
+ * The stricter word test used across phase numbers: equal, a prefix that is more than half of the longer word
+ * ("control", "controls"), or the first six shared. Not "water" and "waterproofing". The twin of rules.close_word.
+ */
+export function close_word(a, b) {
+	if (a === b) return true;
+	const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+	if (short.length >= 4 && long.startsWith(short) && short.length * 2 > long.length) return true;
+	let common = 0;
+	while (common < a.length && common < b.length && a[common] === b[common]) common += 1;
+	return common >= 6;
+}
+
 /** How alike two phase labels are, 0 to 1: the share of the shorter label's words found in the longer. */
 export function label_score(a, b) {
 	const [hits, size] = label_overlap(a, b);
 	return size ? hits / size : 0;
 }
 
-function label_overlap(a, b) {
+function label_overlap(a, b, close) {
 	const wa = phase_words(a);
 	const wb = phase_words(b);
 	if (!wa.length || !wb.length) return [0, 0];
 	const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
-	return [short.filter((w) => long.some((x) => same_word(w, x))).length, short.length];
+	const alike = close ? close_word : same_word;
+	return [short.filter((w) => long.some((x) => alike(w, x))).length, short.length];
 }
 
 /**
@@ -1292,12 +1385,15 @@ function label_overlap(a, b) {
  * different numbers, more than one shared word when both labels have two or more. So the default 100 "Design
  * and planning", 120 "Schematic design" and 130 "Design development" stay apart, as do "Mechanical room" and
  * "Mechanical and electrical", while a rename under one number ("Site preparation" for "Groundwork and prep")
- * still matches. The twin of rules.labels_match. Pure.
+ * still matches. A one-word label under another number needs its word by close_word, so "Waterproofing" is
+ * not "Water wall and lighting" (docs/fountain-cost-codes.md 4.5). The twin of rules.labels_match. Pure.
  */
 export function labels_match(a, b, same_number) {
 	const [hits, size] = label_overlap(a, b);
 	if (!size || hits / size < LABEL_MATCH) return false;
-	return !!same_number || size < 2 || hits >= 2;
+	if (same_number) return true;
+	if (size < 2) return label_overlap(a, b, true)[0] >= 1;
+	return hits >= 2;
 }
 
 /**
@@ -1310,7 +1406,8 @@ export function title_names(label, title, same_number) {
 	if (same_number) return labels_match(label, title, true);
 	const words = phase_words(label);
 	const have = phase_words(title);
-	return words.length > 0 && words.every((w) => have.some((x) => same_word(w, x)));
+	// close_word, not same_word: "Waterproofing" must not find "Water Hammer Arrestors".
+	return words.length > 0 && words.every((w) => have.some((x) => close_word(w, x)));
 }
 
 /** The estimate's phase labels by number, the default label where a row has none. Pure. */

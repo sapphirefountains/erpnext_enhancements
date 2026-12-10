@@ -18,6 +18,7 @@ import unittest
 
 from erpnext_enhancements.estimating import estimate_math as em
 from erpnext_enhancements.estimating import rules
+from erpnext_enhancements.quality import cost_codes
 
 APP = os.path.join(os.path.dirname(__file__), "..")
 DOCTYPES = os.path.join(APP, "estimating", "doctype")
@@ -69,6 +70,58 @@ class TestPhases(unittest.TestCase):
 	def test_missing_phases_add_parents(self):
 		self.assertEqual(rules.missing_phases([300], [120, 300, 0, 500]), [100, 120, 500])
 		self.assertEqual(rules.missing_phases([], [0, 0]), [])
+		self.assertEqual(rules.missing_phases([], [150, 960]), [150, 960], "only the design stages nest")
+
+
+class TestActivityPhases(unittest.TestCase):
+	"""The Fountain Cost Codes activities as phases (docs/fountain-cost-codes.md)."""
+
+	def test_the_default_labels_are_the_activity_titles_and_the_design_stages(self):
+		from erpnext_enhancements.quality import cost_codes
+
+		expected = {r["number"]: r["title"] for r in cost_codes.ACTIVITY_CODES}
+		expected.update(dict(cost_codes.DESIGN_STAGES))
+		self.assertEqual(rules.DEFAULT_PHASE_LABELS, expected)
+		self.assertEqual(list(rules.DEFAULT_PHASE_LABELS), sorted(rules.DEFAULT_PHASE_LABELS), "in work order")
+		self.assertEqual(rules.phase_label(50), "General Conditions / Project Management")
+		self.assertEqual(rules.phase_label(800), "Finishes, Tile & Stone", "800 is no longer Maintenance")
+		self.assertNotIn(0, rules.DEFAULT_PHASE_LABELS, "0 stays 'no phase'")
+
+	def test_a_phase_title_writes_the_code(self):
+		self.assertEqual(rules.phase_title(50), "050 General Conditions / Project Management")
+		self.assertEqual(rules.phase_title(500, {500: "Pipe"}), "500 Pipe")
+
+	def test_rework_is_refused_on_an_estimate(self):
+		self.assertEqual(rules.REFUSED_PHASES, (970,))
+		self.assertIn("970 Rework", rules.phase_problem(970))
+		for number in (0, 50, 960, 990, 120, 975):
+			self.assertIsNone(rules.phase_problem(number), number)
+
+	def test_a_code_under_another_activity_gets_a_note_never_a_refusal(self):
+		self.assertEqual(
+			rules.code_activity_note("22 5216", 500),
+			"22 5216 Fountain Pumps usually goes in 600 Equipment Set.",
+		)
+		self.assertIsNone(rules.code_activity_note("22 5216", 600))
+		self.assertIsNone(rules.code_activity_note("LAB-DESIGN", 120), "a design stage counts as 100")
+		self.assertIsNone(rules.code_activity_note("LAB-DIRECT", 500), "direct labor goes anywhere")
+		self.assertIsNone(rules.code_activity_note("22 5216", 0), "no phase, no note")
+		self.assertIsNone(rules.code_activity_note("", 500))
+		self.assertIsNone(rules.code_problem("22 5216"), "the save still takes it")
+
+	def test_the_picker_knows_each_codes_home(self):
+		homes = {o["code"]: o["activity"] for o in rules.code_options()}
+		self.assertEqual(homes["22 5216"], 600)
+		self.assertEqual(homes["LAB-PM"], 50)
+		self.assertIsNone(homes["LAB-DIRECT"])
+		self.assertIn("10 3000", homes, "the sections added for the activities are pickable")
+
+	def test_field_codes(self):
+		self.assertEqual(rules.activity_cost_code(500, "Labor"), "500-L")
+		self.assertEqual(rules.activity_cost_code(50, "Expense"), "050-O", "Expense is the sheet's Other")
+		self.assertEqual(rules.activity_cost_code(500, ""), "500")
+		self.assertEqual(rules.activity_cost_code(0, "Labor"), "")
+		self.assertEqual(rules.cost_type_letter("Subcontract"), "S")
 
 
 class TestQuotation(unittest.TestCase):
@@ -125,6 +178,12 @@ class TestQuotation(unittest.TestCase):
 		self.assertEqual(exclusions, ["Tile"])
 		for row in rows:
 			self.assertNotIn("cost", row["description"].lower())
+
+	def test_general_conditions_is_written_050(self):
+		lines = [{"phase_number": 50, "description": "Supervision", "cost_type": "Labor", "qty": 1, "unit_cost": 100}]
+		results = em.price_estimate({}, [], lines)["lines"]
+		rows, _ = rules.quotation_rows([], lines, results)
+		self.assertEqual(rows[0]["item_name"], "050 General Conditions / Project Management")
 
 	def test_quotation_total_is_estimate_total(self):
 		rows, _ = rules.quotation_rows(self.phases, self.lines, self.results)
@@ -203,6 +262,50 @@ class TestSeededTemplates(unittest.TestCase):
 		raw = open(os.path.join(APP, "estimating", "data", "estimate_templates.json")).read()
 		self.assertNotIn("unit_cost", raw)
 		self.assertNotIn("$", raw)
+
+	def test_phases_are_the_activity_codes_titled_as_the_list(self):
+		# v1.901.0 (docs/fountain-cost-codes.md, section 7). Custom Panel keeps its own scope texts: the
+		# list's are written for a fountain on site, not a panel built in the shop.
+		kinds = {t["template_name"]: t for t in self.templates}
+		self.assertEqual(
+			[p[0] for p in kinds["Build"]["phases"]], [50, 150, 200, 300, 400, 450, 500, 600, 650, 700, 800, 900, 950]
+		)
+		self.assertEqual([p[0] for p in kinds["Design"]["phases"]], [50, 100, 110, 120, 130, 140])
+		self.assertEqual([p[0] for p in kinds["Custom Panel"]["phases"]], [50, 100, 200, 700, 900])
+		self.assertEqual(
+			[p[0] for p in kinds["Design-Build"]["phases"]],
+			sorted({p[0] for p in kinds["Design"]["phases"] + kinds["Build"]["phases"]}),
+		)
+		includes = {a["number"]: a["includes"] for a in cost_codes.ACTIVITY_CODES}
+		for t in self.templates:
+			for number, label, scope in t["phases"]:
+				self.assertEqual(label, rules.DEFAULT_PHASE_LABELS[number], f"{t['template_name']} {number}")
+				self.assertIsNone(rules.phase_problem(number))
+				if t["template_name"] != "Custom Panel" and number in includes:
+					self.assertEqual(scope, includes[number], f"{t['template_name']} {number}")
+
+	def test_project_management_is_one_line_in_050(self):
+		for t in self.templates:
+			pm = [line[0] for line in t["lines"] if line[4] == "LAB-PM"]
+			self.assertIn(pm, ([], [50]), t["template_name"])
+
+	def test_every_line_sits_in_its_codes_activity(self):
+		for t in self.templates:
+			for number, _include, description, _cost_type, code, _uom in t["lines"]:
+				self.assertIsNone(rules.code_activity_note(code, number), f"{t['template_name']}: {description}")
+
+	def test_the_frozen_seed_is_the_seed_before_the_activity_codes(self):
+		# patches/estimate_templates_activity_codes.py compares each site's template with this copy, so it
+		# must stay the seed as it was: the 100 to 700 phases, a PM line in every build phase.
+		with open(os.path.join(APP, "estimating", "data", "estimate_templates_before_activity_codes.json")) as fh:
+			frozen = {t["template_name"]: t for t in json.load(fh)["templates"]}
+		self.assertEqual(set(frozen), {t["template_name"] for t in self.templates})
+		self.assertEqual([p[0] for p in frozen["Build"]["phases"]], [100, 200, 300, 400, 500, 600, 700])
+		self.assertEqual((len(frozen["Design-Build"]["phases"]), len(frozen["Design-Build"]["lines"])), (11, 38))
+		self.assertEqual(sum(1 for line in frozen["Build"]["lines"] if line[4] == "LAB-PM"), 2)
+		for name in ("Event", "Rental"):
+			current = next(t for t in self.templates if t["template_name"] == name)
+			self.assertEqual(frozen[name], current, "untouched by the change")
 
 
 class TestValueStreams(unittest.TestCase):
@@ -287,7 +390,7 @@ class TestValueStreams(unittest.TestCase):
 				"code_title": rules.CATALOG["LAB-PM"]["title"],
 				"uom": "h",
 				"streams": ["Build", "Design"],
-				"phases": ["Design and planning"],
+				"phases": ["Design & Engineering"],
 				"uses": 0,
 			}
 		])
@@ -328,6 +431,11 @@ class TestPhaseLabels(unittest.TestCase):
 		for a, b, same in self.cases["same_word"]:
 			self.assertEqual(rules.same_word(a, b), same, (a, b))
 
+	def test_close_word(self):
+		for a, b, close in self.cases["close_word"]:
+			self.assertEqual(rules.close_word(a, b), close, (a, b))
+			self.assertEqual(rules.close_word(b, a), close, "no direction")
+
 	def test_matches(self):
 		for a, b, same_number, expected in self.cases["matches"]:
 			self.assertEqual(rules.labels_match(a, b, same_number), expected, (a, b, same_number))
@@ -337,8 +445,9 @@ class TestPhaseLabels(unittest.TestCase):
 		"""The PR #1595 review: 100 "Design and planning", 120 "Schematic design" and 130 "Design development"
 		scored 0.5 against each other, so 120 was offered 130's lines. A phase that keeps its default label is
 		offered its own number's lines, as before the labels counted."""
-		defaults = {n: rules.phase_label(n) for n in (100, 110, 120, 130, 140, 200, 300, 400, 500, 600, 700)}
+		defaults = dict(rules.DEFAULT_PHASE_LABELS)
 		self.assertEqual(defaults[120], "Schematic design")
+		self.assertGreater(len(defaults), 20, "every activity and design stage")
 		for n, label in defaults.items():
 			for m, other in defaults.items():
 				if n != m:
@@ -354,7 +463,7 @@ class TestPhaseLabels(unittest.TestCase):
 
 	def test_suggestions_carry_the_labels_they_were_seen_under(self):
 		template_lines = [
-			{"phase_number": 500, "phase_label": "Mechanical room", "description": "Water treatment equipment", "cost_type": "Equipment", "cost_code": "22 5219", "uom": "LS", "value_stream": "Build"},
+			{"phase_number": 500, "phase_label": "Plumbing Rough-in", "description": "Water treatment equipment", "cost_type": "Equipment", "cost_code": "22 5219", "uom": "LS", "value_stream": "Build"},
 		]
 		used = [
 			{"phase_number": 500, "phase_label": "Electrical and controls", "description": "Electrical connection", "cost_type": "Subcontract", "cost_code": "", "uom": "LS", "n": 1},
@@ -362,20 +471,24 @@ class TestPhaseLabels(unittest.TestCase):
 		]
 		out = {r["description"]: r for r in rules.line_suggestions(template_lines, used)["500"]}
 		self.assertEqual(out["Electrical connection"]["phases"], ["Electrical and controls"])
-		# A blank label is the number's usual one ("Mechanical room" for 500), so the two spellings are one
+		# A blank label is the number's usual one ("Plumbing Rough-in" for 500), so the two spellings are one
 		# suggestion seen under one label.
-		self.assertEqual(rules.phase_label(500), "Mechanical room")
-		self.assertEqual(out["water treatment equipment"]["phases"], ["Mechanical room"])
+		self.assertEqual(rules.phase_label(500), "Plumbing Rough-in")
+		self.assertEqual(out["water treatment equipment"]["phases"], ["Plumbing Rough-in"])
 		self.assertEqual(out["water treatment equipment"]["code_title"], rules.CATALOG["22 5219"]["title"])
 		self.assertEqual(out["Electrical connection"]["code_title"], "")
 
 	def test_catalog_phase_follows_the_label_and_the_number_breaks_a_tie(self):
 		build = next(t for t in self.templates() if t["template_name"] == "Build")
 		phases = [{"phase_number": n, "label": label} for n, label, _scope in build["phases"]]
-		self.assertEqual(rules.catalog_phase("Electrical and controls", 500, phases), 600)
-		self.assertEqual(rules.catalog_phase("Mechanical", 400, phases), 500)
+		# The Build template on the activity codes (v1.901.0): an old estimate's labels find their new homes.
+		self.assertEqual(rules.catalog_phase("Electrical and controls", 500, phases), 700)
+		self.assertEqual(rules.catalog_phase("Plumbing", 400, phases), 500)
+		self.assertEqual(rules.catalog_phase("Equipment", 400, phases), 600)
 		self.assertEqual(rules.catalog_phase("", 500, phases), rules.catalog_phase(rules.phase_label(500), 500, phases))
-		self.assertIsNone(rules.catalog_phase("Water wall and lighting", 600, phases), "no phase of that name")
+		self.assertEqual(rules.catalog_phase("Water wall and lighting", 600, phases), 650, "the same word is enough")
+		self.assertIsNone(rules.catalog_phase("Water wall", 600, phases), "not Waterproofing: no phase of that name")
+		self.assertIsNone(rules.catalog_phase("Mechanical", 400, phases), "no phase of that name")
 		design = next(t for t in self.templates() if t["template_name"] == "Design")
 		design_phases = [{"phase_number": n, "label": label} for n, label, _scope in design["phases"]]
 		self.assertEqual(rules.catalog_phase("Schematic design", 120, design_phases), 120)

@@ -375,15 +375,36 @@ class TestProjection(unittest.TestCase):
 		self.assertEqual(
 			[(r["item_no"], r["description"], r["scheduled_value"], r["by_others"]) for r in rows],
 			[
-				("1.1", "Project management", 333.33, 0),
-				("1.2", "Schematic design", 1000.0, 0),
-				("5.1", "Mechanical room: equipment", 3717.4, 0),
-				("5.2", "Install", 750.0, 0),
-				("7.1", "Tile", 0.0, 1),
+				("100.1", "Project management", 333.33, 0),
+				("100.2", "Schematic design", 1000.0, 0),
+				("500.1", "Mechanical room: equipment", 3717.4, 0),
+				("500.2", "Install", 750.0, 0),
+				("700.1", "Tile", 0.0, 1),
 			],
 		)
 		self.assertEqual(check["difference"], 0.0)
 		self.assertEqual(rows[2]["source_lines"], "2,3")
+		# Each row carries the label of the phase it is grouped under: the estimate's, else the default.
+		self.assertEqual(
+			[r["phase_label"] for r in rows],
+			["Design & Engineering", "Design & Engineering", "Mechanical room", "Mechanical room", "Electrical & Controls"],
+		)
+
+	def test_item_numbers_follow_the_activity_code(self):
+		"""Choice C14: 050.1, 150.1, 960.1; the activity codes step by 50s, so none share a head."""
+		lines = [
+			{"idx": 1, "phase_number": 50, "cost_type": "Labor", "description": "Supervision", "amount": 10},
+			{"idx": 2, "phase_number": 100, "cost_type": "Labor", "description": "Design", "amount": 10},
+			{"idx": 3, "phase_number": 150, "cost_type": "Expense", "description": "Permits", "amount": 10},
+			{"idx": 4, "phase_number": 950, "cost_type": "Labor", "description": "Punch", "amount": 10},
+			{"idx": 5, "phase_number": 960, "cost_type": "Labor", "description": "Warranty", "amount": 10},
+			{"idx": 6, "phase_number": 0, "cost_type": "Labor", "description": "Event crew", "amount": 10},
+		]
+		rows, _check = pm.sov_rows([], lines)
+		self.assertEqual(
+			[r["item_no"] for r in rows], ["1", "050.1", "100.1", "150.1", "950.1", "960.1"]
+		)
+		self.assertEqual(rows[0]["phase_label"], "", "an unphased row has no phase label")
 
 	def test_one_row_per_line(self):
 		rows, _check = pm.sov_rows(PHASES, ESTIMATE_LINES, rule="line")

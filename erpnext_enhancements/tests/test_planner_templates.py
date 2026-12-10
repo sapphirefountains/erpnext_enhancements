@@ -12,7 +12,11 @@ What this pins, because each part can fail quietly:
   *Needs review*.
 * **The sequence.** Inside a phase or bundle the tasks run in order (PM aside); a phase's first tasks
   wait on the last tasks of the nearest picked phases before it; 500 and 600 both wait on 400 and 700
-  waits on both; an unpicked phase is walked through; 800 is never offered, whatever is asked.
+  waits on both; an unpicked phase is walked through; 960, 970 and 990 are never offered, whatever is
+  asked (v1.901.0; until then it was 800).
+* **The activity template** (v1.901.0): one phase per planned activity code, 050 to 950, named
+  ``Phase 050`` and titled as the Fountain Cost Codes list; project management only in 050; every code
+  in the catalog; seeded by its own patch, which also notes DOC-0041 as superseded for new projects.
 * **The endpoints** read a template the way the patch writes it (a seeded fake site), answer rows in
   ``get_copy_source``'s shape, compose bundles after the phases with their own numbering, and refuse
   what they should. ``build_out_tasks`` writes a template phase's checklist, escaped, into the phase it
@@ -67,6 +71,9 @@ PATCHES_TXT = APP / "patches.txt"
 PROMPT_JS = APP / "public/js/crm_enhancements/create_project_prompt.js"
 
 PHASE_TEMPLATE = "Fountain build phases (DOC-0041)"
+ACTIVITY_TEMPLATE = "Fountain activity phases (050-950)"
+ACTIVITY_SEED = APP / "project_enhancements/data/planner_activity_phases.json"
+ACTIVITY_PATCH = APP / "patches/seed_planner_activity_phases.py"
 BUNDLES = {
 	"Bundle: Control panel design + build": [
 		"Panel design (schematic + BOM)",
@@ -143,6 +150,10 @@ def seed_patch():
 
 def grant_patch():
 	return importlib.import_module("erpnext_enhancements.patches.grant_project_template_editing")
+
+
+def activity_patch():
+	return importlib.import_module("erpnext_enhancements.patches.seed_planner_activity_phases")
 
 
 def catalog():
@@ -338,8 +349,8 @@ class TestSeed(unittest.TestCase):
 		phases[3]["tasks"].append(dict(phases[3]["tasks"][0]))
 		phases.append(
 			{
-				"number": 800,
-				"title": "800 Maintenance",
+				"number": 970,
+				"title": "Phase 970",
 				"runs_after": [700],
 				"checklist": [],
 				"tasks": [{"subject": "x"}],
@@ -350,10 +361,83 @@ class TestSeed(unittest.TestCase):
 			"runs after phase 150",
 			"waits on 'Not there'",
 			"is there twice",
-			"phase 800 is never seeded",
+			"phase 970 is never seeded",
 		):
 			self.assertIn(needle, problems)
 		self.assertEqual(tpl().load_seed(APP / "no-such-file.json"), {})
+
+
+class TestActivitySeed(unittest.TestCase):
+	"""The phase template on the Fountain Cost Codes activity codes, for new projects (v1.901.0, C11)."""
+
+	@classmethod
+	def setUpClass(cls):
+		cls.raw = ACTIVITY_SEED.read_text(encoding="utf-8")
+		cls.seed = json.loads(cls.raw)
+		cls.template = phase_template(cls.seed)
+		cls.phases = cls.template["phases"]
+		cc = catalog()
+		cls.activities = {a["number"]: a for a in cc.ACTIVITY_CODES}
+		cls.codes = {row["cost_code"] for row in cc.COST_CODES} | {row["resource_code"] for row in cc.RESOURCE_CODES}
+
+	def test_it_is_seedable_and_its_own_file(self):
+		self.assertEqual(tpl().seed_problems(self.seed), [])
+		self.assertEqual([t["name"] for t in self.seed["templates"]], [ACTIVITY_TEMPLATE])
+		self.assertEqual(tpl().ACTIVITY_SEED_PATH, ACTIVITY_SEED)
+		self.assertNotIn("\r", self.raw)
+		self.assertEqual(self.template["review_status"], "Needs review")
+		# The DOC-0041 script writes only its own file, so it can never drop this template.
+		self.assertNotIn("planner_activity_phases", DERIVE.read_text(encoding="utf-8"))
+
+	def test_one_phase_per_planned_activity_titled_as_the_list(self):
+		planned = [n for n, a in sorted(self.activities.items()) if a["planned"]]
+		self.assertEqual([p["number"] for p in self.phases], planned)
+		self.assertEqual(planned[0], 50)
+		for phase in self.phases:
+			self.assertEqual(phase["title"], tpl().phase_name(phase["number"]))
+			self.assertEqual(phase["name"], self.activities[phase["number"]]["title"])
+		self.assertEqual(self.phases[0]["title"], "Phase 050")
+
+	def test_project_management_is_one_task_in_050(self):
+		pm = [(p["number"], t["subject"]) for p in self.phases for t in p["tasks"] if t["line"] == "Project management"]
+		self.assertEqual(pm, [(50, "Project management")])
+
+	def test_every_code_is_in_the_catalog_and_no_hours_are_seeded(self):
+		for phase in self.phases:
+			for task in phase["tasks"]:
+				self.assertIn(task["cost_code"], self.codes, task["subject"])
+				self.assertIsNone(task["hours"], task["subject"])
+			for item in phase["checklist"]:
+				code = re.search(r"\(([^()]*)\)$", item).group(1)
+				self.assertEqual(catalog().HOME_ACTIVITY[code], phase["number"], item)
+
+	def test_doc_0041_checklists_all_moved_once(self):
+		old = {item for p in phase_template()["phases"] for item in p["checklist"]}
+		new = [item for p in self.phases for item in p["checklist"]]
+		self.assertEqual(sorted(set(new)), sorted(old))
+		self.assertEqual(len(new), len(set(new)))
+
+	def test_the_rows_have_no_loop_and_the_phases_wait_as_drafted(self):
+		structure = tpl().structure_from_seed(self.template)
+		rows = tpl().template_rows(structure)["rows"]
+		waits = {i: {int(n[4:]) - 1 for n in row["needs"]} for i, row in enumerate(rows)}
+		order, cycle = base.actions.build_order(len(rows), waits)
+		self.assertEqual(cycle, [])
+		self.assertEqual(sorted(order), list(range(len(rows))))
+		place = by_subject(rows)
+		# Rough-in goes in before the basin; finishes wait on equipment, lighting and controls.
+		self.assertEqual(needs_of(rows, "Cast-In-Place Concrete"), [f"row:{place['Rough-in Labor (Direct)']}"])
+		self.assertEqual(
+			needs_of(rows, "Finish earthwork"),
+			[
+				f"row:{place[s]}"
+				for s in ("Equipment Set Labor (Direct)", "Lighting Labor (Direct)", "Controls Labor (Direct)")
+			],
+		)
+		# 050 runs alongside the job: nothing waits on it and it waits on nothing.
+		self.assertEqual(needs_of(rows, "Project management"), [])
+		pm = f"row:{place['Project management']}"
+		self.assertFalse([r for r in rows if pm in r["needs"]])
 
 
 # ====================================================================== the sequence
@@ -426,23 +510,39 @@ class TestSequence(unittest.TestCase):
 		)
 		self.assertEqual(needs_of(rows, "Equipment Room Labor (Direct)"), [])
 
-	def test_800_is_never_offered_whatever_is_asked(self):
-		structure = copy.deepcopy(self.structure)
-		structure["phases"].append(
-			{
-				"id": "800",
-				"number": 800,
-				"title": "800 Maintenance",
-				"runs_after": ["700"],
-				"checklist": ["Material: x"],
-				"tasks": [dict(structure["phases"][0]["tasks"][0], key="m", subject="Maintenance Labor")],
-			}
+	def test_rework_warranty_and_service_are_never_offered_whatever_is_asked(self):
+		# v1.901.0: the Fountain Cost Codes list plans none of 960, 970 and 990 ahead. 800 was the excluded
+		# phase before (DOC-0041's Maintenance); on the list it is Finishes, Tile & Stone, and is offered.
+		self.assertEqual(tpl().EXCLUDED_PHASES, (960, 970, 990))
+		self.assertEqual(
+			tpl().EXCLUDED_PHASES,
+			tuple(a["number"] for a in catalog().ACTIVITY_CODES if not a["planned"]),
 		)
-		self.assertNotIn("800", [p["id"] for p in tpl().offered_phases(structure)])
-		plan = tpl().template_rows(structure, ["700", "800"])
-		self.assertNotIn("800 Maintenance", {r["phase"] for r in plan["rows"]})
-		self.assertNotIn("800 Maintenance", plan["checklists"])
-		self.assertNotIn("800", json.dumps(tpl().template_rows(structure)["phases"]))
+		structure = copy.deepcopy(self.structure)
+		for number in (800, 970):
+			structure["phases"].append(
+				{
+					"id": str(number),
+					"number": number,
+					"title": f"Phase {number}",
+					"runs_after": ["700"],
+					"checklist": ["Material: x"],
+					"tasks": [dict(structure["phases"][0]["tasks"][0], key=f"k{number}", subject=f"Task {number}")],
+				}
+			)
+		offered = [p["id"] for p in tpl().offered_phases(structure)]
+		self.assertIn("800", offered)
+		self.assertNotIn("970", offered)
+		plan = tpl().template_rows(structure, ["700", "970"])
+		self.assertNotIn("Phase 970", {r["phase"] for r in plan["rows"]})
+		self.assertNotIn("Phase 970", plan["checklists"])
+		self.assertNotIn("Phase 970", json.dumps(tpl().template_rows(structure)["phases"]))
+
+	def test_phase_names_are_three_digits(self):
+		self.assertEqual(tpl().phase_name(50), "Phase 050")
+		self.assertEqual(tpl().phase_name(300), "Phase 300")
+		self.assertEqual(tpl().phase_number("Phase 050"), 50)
+		self.assertEqual(tpl().phase_key("Phase 050"), tpl().phase_key("050 General Conditions"))
 
 	def test_every_row_is_in_order_the_server_accepts(self):
 		rows = self.rows()
@@ -750,6 +850,64 @@ class TestSeedPatch(_SeededSite):
 				n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "execute"
 			)
 			self.assertIsInstance(execute.body[0], ast.Try, path.name)
+
+
+class TestActivitySeedPatch(_SeededSite):
+	def setUp(self):
+		super().setUp()
+		self.frappe.db.commit = lambda: None
+
+		def row(name):
+			return next(r for r in self.frappe.tables["Project Template"] if r["name"] == name)
+
+		self.frappe.db.get_value = lambda doctype, name, field=None, *a, **k: row(name).get(field)
+
+		def set_value(doctype, name, field, value=None, *a, **k):
+			row(name)[field] = value
+
+		self.frappe.db.set_value = set_value
+
+	def test_it_seeds_the_template_and_notes_doc_0041_once(self):
+		self.seed()  # the DOC-0041 template and the bundles, as on a site seeded before
+		activity_patch().execute()
+		pt = {row["name"]: row for row in self.frappe.tables["Project Template"]}
+		self.assertEqual(pt[ACTIVITY_TEMPLATE]["custom_template_kind"], "Phase template")
+		self.assertEqual(pt[ACTIVITY_TEMPLATE]["custom_review_status"], "Needs review")
+		groups = [t for t in self.frappe.tables["Task"] if t.get("is_group") and t.get("custom_phase_number") in (50, 950)]
+		self.assertEqual([g["subject"] for g in groups], ["Phase 050", "Phase 950"])
+		old = pt[PHASE_TEMPLATE]
+		self.assertTrue(old["custom_template_notes"].startswith("Superseded for new projects (v1.901.0)"))
+		self.assertIn("Seeded from DOC-0041", old["custom_template_notes"])
+		self.assertEqual(old["custom_template_kind"], "Phase template", "still offered for old projects")
+		before = copy.deepcopy(self.frappe.tables)
+		activity_patch().execute()  # safe twice
+		self.assertEqual(self.frappe.tables, before)
+		self.assertEqual(self.frappe.errors, [])
+
+	def test_it_never_raises(self):
+		with mock.patch.object(tpl(), "load_seed", side_effect=RuntimeError("boom")):
+			self.assertIsNone(activity_patch().execute())
+		self.assertEqual(self.frappe.errors[0][1]["title"], "Seed planner activity phases")
+		self.frappe.errors.clear()
+		# No DOC-0041 template: nothing to note, no error.
+		activity_patch().execute()
+		self.assertEqual(self.frappe.errors, [])
+		self.frappe.db.get_value = mock.Mock(side_effect=RuntimeError("db gone"))
+		self.seed()
+		activity_patch().execute()
+		self.assertEqual([e[1]["title"] for e in self.frappe.errors], ["Seed planner activity phases"])
+
+	def test_it_is_registered_after_the_doc_0041_seed_and_logs_with_keywords(self):
+		post = PATCHES_TXT.read_text(encoding="utf-8").split("[post_model_sync]")[1]
+		self.assertLess(
+			post.index("patches.seed_planner_templates\n"), post.index("patches.seed_planner_activity_phases\n")
+		)
+		source = ACTIVITY_PATCH.read_text(encoding="utf-8")
+		for node in ast.walk(ast.parse(source)):
+			if isinstance(node, ast.Call) and ast.unparse(node.func) == "frappe.log_error":
+				self.assertEqual({k.arg for k in node.keywords}, {"title", "message"})
+		execute = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "execute")
+		self.assertIsInstance(execute.body[0], ast.Try)
 
 
 class TestGrantPatch(_SeededSite):
