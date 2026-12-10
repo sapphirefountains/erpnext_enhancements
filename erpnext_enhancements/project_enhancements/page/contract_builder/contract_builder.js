@@ -2144,11 +2144,18 @@ class ContractBuilder {
 		const notice = (text, cls) => $actions.before($(`<div class="cb-notice ${cls || "is-info"}"></div>`).text(text));
 
 		if (data.docstatus === 0) {
+			// Signed for Sapphire on (v1.898.3): an earlier signature recorded now is dated that day.
+			const signed_on = cb_norm(this.values.warranty_signed_on);
 			notice(
 				signer
-					? __("Issuing it signs it for Sapphire Fountains as {0} and dates it today. From then on it is final: a change means a new revision.", [
-							title ? `${signer}, ${title}` : signer,
-					  ])
+					? signed_on
+						? __("Issuing it signs it for Sapphire Fountains as {0}, dated {1} (Signed for Sapphire on). The timeline records today as the day it was issued. From then on it is final: a change means a new revision.", [
+								title ? `${signer}, ${title}` : signer,
+								frappe.datetime.str_to_user(signed_on),
+						  ])
+						: __("Issuing it signs it for Sapphire Fountains as {0} and dates it today. From then on it is final: a change means a new revision.", [
+								title ? `${signer}, ${title}` : signer,
+						  ])
 					: __("No signer is named, so By and Its print as blank lines to sign in ink. To sign it here instead, go back and fill in Signed for Sapphire by.")
 			);
 			if (data.can_issue) {

@@ -273,16 +273,24 @@ class ProjectContract(Document):
 		self.warranty_end_date = warranty_certificate.warranty_end_date(self.get("warranty_start_date"))
 
 	def _date_certificate_signed_here(self):
-		"""A certificate signed by issuing it is dated the day it is issued. Never earlier, never later.
+		"""A certificate signed by issuing it is dated the day Sapphire signed: today, unless an
+		earlier day is entered in *Signed for Sapphire on*. Never later than today.
 
 		The certificate's *Date* line sits beside *By* and *Its*: it says when Sapphire signed.
-		When the signature is a typed name set by pressing a button, the only honest date is the
-		day the button was pressed, and an editable one could put a signature on a day nobody
-		signed. So while a signer is named, every save of the draft and the issue itself set
+		When the signature is a typed name set by pressing a button, that is the day the button
+		was pressed, so by default every save of the draft and the issue itself set
 		``contract_date`` to today, the field is read-only on the form and in the builder
 		(``read_only_depends_on``), and ``_sign_for_sapphire`` records the same day as
-		``signed_on``. A certificate for work finished earlier needs no back-dating: the earlier
-		date is the *Work Completed* date, which stays editable.
+		``signed_on``. A certificate for work finished earlier needs no back-dating for that: the
+		earlier date is the *Work Completed* date, which stays editable.
+
+		Some signatures are older than the form that records them: a warranty agreed and signed
+		before the certificate existed in ERPNext (SF-WAR-2026-0002, signed 2026-03-02 and issued
+		2026-12-10). For those the day goes in ``warranty_signed_on``, a field of its own rather
+		than an editable Contract Date, so the earlier day is a deliberate entry the issuer sees
+		on the draft before pressing Sign and issue, and the timeline note still says who issued
+		it and on what day (``_sign_for_sapphire``). A future day is refused: nobody has signed
+		on it yet. (v1.898.3)
 
 		With no signer named the certificate is signed in ink, and its date is typed as on any
 		paper contract: left alone here. ``validate`` runs on a draft's save and on submit, never
@@ -292,7 +300,23 @@ class ProjectContract(Document):
 			return
 		if not (self.get("warranty_signer") or "").strip():
 			return
-		self.contract_date = today()
+		self.contract_date = self._certificate_signed_on()
+
+	def _certificate_signed_on(self):
+		"""The day a certificate signed for Sapphire carries, as ``YYYY-MM-DD``.
+
+		Today, or the earlier day in ``warranty_signed_on``. A Date field arrives as a string from
+		the form and as a ``datetime.date`` once loaded, so both are read as their ISO text, which
+		compares in date order."""
+		earlier = str(self.get("warranty_signed_on") or "")[:10]
+		if not earlier:
+			return today()
+		if earlier > today():
+			frappe.throw(
+				_("Signed for Sapphire on cannot be later than today. Leave it empty to sign today."),
+				title=_("Date Not Reached"),
+			)
+		return earlier
 
 	def _compute_maintenance_annual_fee(self):
 		"""Auto-fill Annual Maintenance Fee from the included, priced options.
@@ -344,19 +368,31 @@ class ProjectContract(Document):
 		signer = (self.get("warranty_signer") or "").strip()
 		if not signer:
 			return False
-		# Today, not a typed date: _date_certificate_signed_here has just set contract_date to
-		# the same day, so the Date line and signed_on agree and neither can be back-dated.
-		self.db_set({"status": "Signed", "signed_by": signer, "signed_on": today()}, update_modified=False)
+		# The same day _date_certificate_signed_here has just put in contract_date (today, or the
+		# earlier day in Signed for Sapphire on), so the Date line and signed_on always agree.
+		signed_on = self._certificate_signed_on()
+		self.db_set({"status": "Signed", "signed_by": signer, "signed_on": signed_on}, update_modified=False)
 		self.freeze_executed_copy()
 		try:
 			title = (self.get("warranty_signer_title") or "").strip()
-			self.add_comment(
-				"Info",
-				_("Issued by {0}. Signed for Sapphire Fountains, LLC as {1}.").format(
-					frappe.utils.escape_html(frappe.utils.get_fullname(frappe.session.user)),
-					frappe.utils.escape_html(f"{signer}, {title}" if title else signer),
-				),
-			)
+			issuer = frappe.utils.escape_html(frappe.utils.get_fullname(frappe.session.user))
+			as_signer = frappe.utils.escape_html(f"{signer}, {title}" if title else signer)
+			if signed_on == today():
+				note = _("Issued by {0}. Signed for Sapphire Fountains, LLC as {1}.").format(
+					issuer, as_signer
+				)
+			else:
+				# An earlier signature recorded today: the note keeps both days, so the
+				# timeline says when the button was pressed whatever the Date line reads.
+				note = _(
+					"Issued by {0} on {1}. Signed for Sapphire Fountains, LLC as {2}, dated {3}."
+				).format(
+					issuer,
+					frappe.utils.formatdate(today(), "MMMM d, yyyy"),
+					as_signer,
+					frappe.utils.formatdate(signed_on, "MMMM d, yyyy"),
+				)
+			self.add_comment("Info", note)
 		except Exception:
 			frappe.log_error(frappe.get_traceback(), "Project Contract: certificate issue comment failed")
 		return True

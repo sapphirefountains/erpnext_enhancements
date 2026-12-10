@@ -890,6 +890,60 @@ class TestIssuingSignsIt(unittest.TestCase):
         doc._date_certificate_signed_here()
         self.assertEqual(doc.warranty_start_date, "2025-06-30")
 
+    def test_an_earlier_signature_is_dated_the_day_it_was_given(self):
+        # Signed for Sapphire on (v1.898.3): a signature older than the form that records it.
+        for given in ("2026-03-02", datetime.date(2026, 3, 2)):
+            doc = _contract(contract_date="2026-11-12", warranty_signed_on=given)
+            doc._date_certificate_signed_here()
+            self.assertEqual(doc.contract_date, "2026-03-02", repr(given))
+        # Today written out is the same as leaving it empty.
+        doc = _contract(contract_date="2026-11-12", warranty_signed_on=TODAY)
+        doc._date_certificate_signed_here()
+        self.assertEqual(doc.contract_date, TODAY)
+
+    def test_a_signature_cannot_be_dated_after_today(self):
+        doc = _contract(contract_date="2026-11-12", warranty_signed_on="2026-11-21")
+        with self.assertRaises(project_contract.frappe.ValidationError):
+            doc._date_certificate_signed_here()
+
+    def test_an_ink_certificate_ignores_the_signature_date(self):
+        # No typed signer, no typed signature: the date is the one typed on the paper contract.
+        doc = _contract(contract_date="2026-01-05", warranty_signer="", warranty_signed_on="2026-03-02")
+        doc._date_certificate_signed_here()
+        self.assertEqual(doc.contract_date, "2026-01-05")
+
+    @unittest.skipUnless(jinja2, "jinja2 is not installed")
+    def test_issuing_an_earlier_signature_dates_the_copy_then_and_the_timeline_today(self):
+        _issue(warranty_signed_on="2026-03-02")
+        row = SITE.contracts[CERT]
+        self.assertEqual(row["status"], "Signed")
+        self.assertEqual(row["signed_by"], "Jordan Example")
+        self.assertEqual(row["signed_on"], "2026-03-02")
+        self.assertEqual(row["contract_date"], "2026-03-02")
+        # The frozen copy carries the typed signature and the earlier day on its Date line.
+        self.assertIn("ct-sig-typed", row["executed_html"])
+        self.assertIn("March 2, 2026", row["executed_html"])
+        self.assertNotIn("November 20, 2026", row["executed_html"])
+        # The timeline keeps both days: when it was issued, by whom, and the date it carries.
+        self.assertEqual(len(SITE.comments), 1)
+        note = SITE.comments[0][2]
+        self.assertIn("Morgan Manager on November 20, 2026", note)
+        self.assertIn("dated March 2, 2026", note)
+        self.assertIn("Jordan Example, Operations Manager", note)
+
+    def test_the_signature_date_shows_only_while_a_signer_is_named(self):
+        fields = {f["fieldname"]: f for f in json.loads(PC_JSON.read_text(encoding="utf-8"))["fields"]}
+        field = fields["warranty_signed_on"]
+        self.assertEqual(field["fieldtype"], "Date")
+        # Editable on the draft only: an issued certificate's date never moves.
+        self.assertFalse(field.get("allow_on_submit"))
+        for doc, shown in (
+            ({"template_key": "warranty", "warranty_signer": "Jordan Example"}, True),
+            ({"template_key": "warranty", "warranty_signer": ""}, False),
+            ({"template_key": "maintenance", "warranty_signer": "Jordan Example"}, False),
+        ):
+            self.assertEqual(bool(builder.shown(field["depends_on"], doc)), shown, doc)
+
     def test_an_ink_signed_certificate_keeps_its_typed_date(self):
         for empty in ("", "   ", None):
             doc = _contract(contract_date="2026-01-05", warranty_signer=empty)
@@ -906,7 +960,9 @@ class TestIssuingSignsIt(unittest.TestCase):
         validate = source[source.index("\tdef validate(self):") : source.index("\tdef _fetch_template_props(self):")]
         self.assertIn("self._date_certificate_signed_here()", validate)
         signing = source[source.index("\tdef _sign_for_sapphire(self):") : source.index("\tdef on_cancel(self):")]
-        self.assertIn('"signed_on": today()', signing)
+        # signed_on is the same day the date rule put on the Date line, never contract_date read back.
+        self.assertIn("signed_on = self._certificate_signed_on()", signing)
+        self.assertIn('"signed_on": signed_on', signing)
         self.assertNotIn('self.get("contract_date")', signing)
         fields = {f["fieldname"]: f for f in json.loads(PC_JSON.read_text(encoding="utf-8"))["fields"]}
         condition = fields["contract_date"]["read_only_depends_on"]
