@@ -177,11 +177,14 @@ SPECS = (
 		"group": "projects",
 		"type": "Project",
 		"title": ("project_name",),
-		"match": ("project_name", "name", "customer", "custom_customer_name"),
+		"match": ("project_name", "name", "customer", "custom_customer_name", "custom_former_name"),
 		"extra": ("status", "customer", "percent_complete"),
 		# prod uses Active; stock ERPNext says Open
 		"open": ("status", ("Open", "Active")),
 		"numbered": True,
+		# The number a Service or Events job had before v1.899.0 moved it from PRJ- to SRV-/EVT-
+		# (project_enhancements/job_number_rename.py): "PRJ 566" still finds SRV-00566.
+		"former": "custom_former_name",
 	},
 	{
 		"doctype": "Opportunity",
@@ -386,7 +389,7 @@ def _available(spec, columns):
 	out = dict(spec)
 	for key in ("title", "match", "email", "phone", "extra"):
 		out[key] = tuple(c for c in spec.get(key, ()) if c in have)
-	for key in ("open", "closed", "disabled"):
+	for key in ("open", "closed", "disabled", "former"):
 		value = spec.get(key)
 		column = value[0] if isinstance(value, tuple) else value
 		if value and column not in have:
@@ -442,17 +445,26 @@ def build_query(spec, parsed, child_tables=()):
 	if parsed["number"] and spec.get("numbered"):
 		# The number is digits only (parse_query), so the pattern is safe to bind as is.
 		values["num_re"] = "-0*" + parsed["number"] + "$"
-		cond = "name regexp %(num_re)s"
 		family = PREFIX_FAMILIES.get(parsed["prefix"])
 		if family:
-			likes = []
 			for i, member in enumerate(family):
 				values[f"num_prefix_{i}"] = "%" + like_escape(member) + "-%"
-				likes.append(f"name like %(num_prefix_{i})s")
-			cond = f"({cond} and ({' or '.join(likes)}))"
 		elif parsed["prefix"]:
 			values["num_prefix"] = "%" + like_escape(parsed["prefix"]) + "-%"
-			cond = f"({cond} and name like %(num_prefix)s)"
+
+		def number_cond(column):
+			cond = f"{column} regexp %(num_re)s"
+			if family:
+				likes = [f"{column} like %(num_prefix_{i})s" for i in range(len(family))]
+				return f"({cond} and ({' or '.join(likes)}))"
+			if parsed["prefix"]:
+				return f"({cond} and {column} like %(num_prefix)s)"
+			return cond
+
+		cond = number_cond("name")
+		if spec.get("former"):
+			# The same test on the job's old number, so a renamed job answers to it as well.
+			cond = f"({cond} or {number_cond(_q(spec['former']))})"
 		ors.append(cond)
 		number_hit = cond
 

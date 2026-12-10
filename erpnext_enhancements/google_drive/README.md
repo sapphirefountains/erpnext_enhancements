@@ -44,6 +44,10 @@ A Drive folder id outlives the folder. Delete one in Drive, or move it out of th
 - **Both directions.** A folder restored from the trash or re-shared with the service account clears its own flag on the next run, and its old `Stale` log rows are marked `Skipped` so a later disappearance logs a fresh one (`_flag_missing_drive_item` dedupes on the Drive id and would otherwise stay silent forever).
 - **Gated on the service account being configured, not on attachment sync.** The button exists whether or not the shadow sync is enabled, so its links need checking either way.
 - **Run it now** with *Check Drive Links* on Project Folder Google Drive Settings; results land in the Drive Sync Log under action `Reconcile Link`.
+
+## Folders of renamed jobs (v1.899.0)
+
+`project_enhancements/job_number_rename.py` renames the old Service and Events jobs from `PRJ-#####` to `SRV-#####` / `EVT-#####`, and then each one's project folder: `PRJ-00566 - Fountain Repair` becomes `SRV-00566 - Fountain Repair`, same folder id, so every link to it keeps working. Only a folder whose name starts with the old number is renamed; one somebody named differently, or one that is gone or in the trash, is logged `Skipped`. Each outcome is a Drive Sync Log row under action `Rename Folder`; a Drive error is `Failed` and tried again on later runs, up to three times. A folder the daily reconcile marks missing is left out. When Drive cannot be reached at all (the TEST site has no way out), folders wait an hour. Gated like the reconcile: on the service account being configured.
 - The hourly shadow sync now stamps the same flag when it finds a linked root folder missing, so common cases are caught within the hour rather than the day.
 
 The button reads the flag off the loaded document — no Drive round-trip per click — and when it is set, renders as **Drive Folder Missing**, explaining what happened and pointing at the Drive Link Manager instead of opening Google.

@@ -382,6 +382,27 @@ class TestQuery(unittest.TestCase):
 		self.assertEqual(values["num_prefix"], "%PRJ-%")
 		self.assertNotIn("num_prefix_1", values)
 
+	def test_a_renamed_job_answers_to_its_old_number(self):
+		"""v1.899.0 renamed PRJ-00566 (a Service job) to SRV-00566 and kept PRJ-00566 in custom_former_name."""
+		sql, values = self.build("Project", "prj 566")
+		self.assertEqual(values["num_prefix"], "%PRJ-%")
+		self.assertIn(
+			"((name regexp %(num_re)s and name like %(num_prefix)s) or"
+			" (`custom_former_name` regexp %(num_re)s and `custom_former_name` like %(num_prefix)s))",
+			sql,
+		)
+		self.assertIn("as _number_hit", sql)
+		sql, _values = self.build("Project", "project 566")
+		self.assertIn("`custom_former_name` like %(num_prefix_0)s", sql)
+		sql, _values = self.build("Project", "566")
+		self.assertIn("or `custom_former_name` regexp %(num_re)s)", sql)
+		spec = self.spec("Project", columns=["project_name"])
+		self.assertNotIn("former", spec, "a site without the field searches as before")
+		sql, _values = NS["build_query"](spec, NS["parse_query"]("prj 566"), set())
+		self.assertNotIn("custom_former_name", sql)
+		sql, _values = self.build("Customer", "566")
+		self.assertNotIn("former", sql)
+
 	def test_canceled_documents_are_left_out(self):
 		sql, _values = self.build("Sales Invoice", "dana")
 		self.assertIn("and docstatus < 2", sql)
