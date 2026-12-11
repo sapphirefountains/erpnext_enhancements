@@ -236,7 +236,7 @@ that arrived after close. `Low Accuracy` rows (fixes worse than `min_accuracy_m`
 `keep_low_accuracy_fixes` is on) count toward coverage — they prove the phone was reporting —
 but are excluded from distance and stop detection, where a 300 m fix would invent movement.
 
-**Which statuses count (v1.906.0).** Two tuples in `api/time_kiosk.py` decide it, and every
+**Which statuses count (v1.907.0).** Two tuples in `api/time_kiosk.py` decide it, and every
 reader uses them rather than a list of its own: `TRACKED_STATUSES` (`Success`, `Offline Sync`,
 `Low Accuracy`) is what coverage, the trail, the map, the live position and `fix_count` read;
 `PRECISE_STATUSES` (`Success`, `Offline Sync`) is what distance, stops and the GPX export read.
@@ -247,7 +247,7 @@ the day. The sweeper's last-fix lookup (`sweeper._latest_fix`) imports the same 
 auto-close lands on the last fix carrying any of those three tags. An offline point with a poor accuracy or
 impossible coordinates is held to the same checks as a live one at ingest.
 
-**Retries are idempotent (v1.906.0).** `Time Kiosk Log.client_id` is a unique, read-only
+**Retries are idempotent (v1.907.0).** `Time Kiosk Log.client_id` is a unique, read-only
 `Data` field. The phone mints a UUID per point when it buffers it and resends the same one on
 every retry; `log_geolocation_batch` looks the batch's ids up in one query, skips the ones it
 holds and returns them in `accepted` (the phone's queue deletes what is accepted, so a

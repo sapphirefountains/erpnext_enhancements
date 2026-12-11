@@ -3,6 +3,27 @@
 
 frappe.query_reports["Named Account Targets"] = {
 	filters: [
+		{
+			// The choices are named_account_targets.py SIZE_CHOICES; the report ignores any other value.
+			fieldname: "business_size",
+			label: __("Business Size"),
+			fieldtype: "Select",
+			options: ["", "Large", "Medium", "Small", "Large or Medium", "Not sized"].join("\n"),
+		},
+		{
+			// Account Status Prospect or Lead, or the Prospect box.
+			fieldname: "prospects_only",
+			label: __("Prospects only"),
+			fieldtype: "Check",
+			default: 0,
+		},
+		{
+			fieldname: "sort_by",
+			label: __("Sort"),
+			fieldtype: "Select",
+			options: ["Largest first", "Oldest activity first"].join("\n"),
+			default: "Largest first",
+		},
 		{ fieldname: "industry", label: __("Industry"), fieldtype: "Link", options: "Industry Type" },
 		{ fieldname: "territory", label: __("Territory"), fieldtype: "Link", options: "Territory" },
 		{
@@ -31,8 +52,6 @@ frappe.query_reports["Named Account Targets"] = {
 			fieldtype: "Int",
 			default: 0,
 		},
-		// No scale filter: the event-planner scale taxonomy is undecided. Adding a
-		// guessed one would ship a filter that quietly matches nothing.
 	],
 
 	formatter(value, row, column, data, default_formatter) {

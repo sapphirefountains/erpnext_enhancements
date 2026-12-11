@@ -303,7 +303,7 @@ class TestSettingsAndLog(unittest.TestCase):
         options = fields["log_status"]["options"].split("\n")
         self.assertEqual(options[:4], ["Success", "Permission Denied", "Error", "Offline Sync"], "existing options renamed")
         self.assertIn("Low Accuracy", options)
-        # Background (v1.906.0, WI-076) is a native shell's OS-delivered fix; the ingest accepts it.
+        # Background (v1.907.0, WI-076) is a native shell's OS-delivered fix; the ingest accepts it.
         self.assertEqual(
             fields["fix_source"]["options"].split("\n"),
             ["Watch", "Heartbeat", "Catch-up", "Anchor", "Background"],
