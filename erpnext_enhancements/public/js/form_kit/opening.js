@@ -43,8 +43,9 @@ function plain_row(row) {
 }
 
 // Whether records of a DocType open on the guided page by default: its frappe.boot.sf_guided
-// entry, whose `default` is 0 for a flow that is reached on purpose (Item, form kit P8.1). An
-// entry without the key (a boot from before it) counts as a default, as Opportunity always was.
+// entry, whose `default` is 0 for a flow that is reached on purpose (Item, form kit P8.1;
+// Opportunity, v1.904.0). An entry without the key (a boot from before P8.1) counts as a default,
+// as Opportunity was then.
 // With `is_new`, a New of the DocType: the entry's `default_new` (create permission), falling back
 // to `default` for a boot that does not carry it. Without, an existing record: `default` (write).
 export function opens_by_default(entry, is_new) {
