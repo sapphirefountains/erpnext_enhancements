@@ -811,10 +811,26 @@ hidden legacy field that nothing should write. `patches/backfill_opportunity_pro
 (v1.636.0) filled the canonical pair on every Closed Won deal from the other two, with the same
 one-Project-one-deal guard as the linker; what it could not prove it listed for review instead.
 
-**Named Account Targets** builds an outreach list from the same data, sorted by
-staleness rather than alphabetically. It has **no scale filter** yet. Business
-Size now exists (v1.905.0, above), and the report gains its filter in a separate
-change once accounts carry sizes; until then a filter would match almost nothing.
+**Named Account Targets** builds an outreach list of Accounts for account
+executives (roles: Sales User, Sales Manager, System Manager; it is on the Sales
+hub). Since v1.906.0 it lists the **largest first**: Business Size (Large, Medium,
+Small, then not yet sized), and the most billed first within a size. The original
+order, oldest activity first, is one Sort choice away. Filters:
+
+- **Business Size**: Large, Medium, Small, Large or Medium, or Not sized (the
+  accounts still to research). A closed set (`SIZE_CHOICES`); the message says how
+  many accounts carry a size so far, because a size filter only finds those.
+- **Prospects only**: Account Status Prospect or Lead, or the Prospect box.
+- Industry, territory, customer type, account status, value stream, customer group,
+  and "no activity in the last N days", as before.
+
+Columns add Billed (submitted Sales Invoices, net, credit notes included), Won
+(Closed Won Opportunities), Open Pipeline (every other status but Lost, Closed and
+Converted), Contacts, Website, and the Size Basis and date. **Owner** is the Account
+Manager, or the owner of the account's newest Opportunity when none is set; the
+"Owner From" column says which. Leads are not listed: the report is Accounts only.
+Before the size fields are migrated the report still runs, with the size filter
+and order off (`_has_size_fields`).
 
 ## Historical opportunities (`historical.py`, v1.629.0)
 

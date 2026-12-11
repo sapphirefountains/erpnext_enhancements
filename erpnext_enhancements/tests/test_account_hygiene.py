@@ -419,19 +419,27 @@ def test_new_reports_have_explicit_roles():
 		assert report["module"] == "CRM Enhancements"
 
 
-def test_target_list_has_no_guessed_scale_filter():
-	"""The event-planner scale taxonomy is undecided. A filter built against a
-	guessed field would quietly match nothing."""
+def test_target_list_filters_on_the_real_business_size_field():
+	"""The event-planner "scale" taxonomy this report waited for was replaced by Business
+	Size (v1.905.0). The filter must use that field and a closed set of choices, and the
+	Desk's dropdown must offer exactly those choices."""
 	assert "scale" not in data_quality.ASSIGNABLE_FIELDS
 	report = (ROOT / "crm_enhancements" / "report" / "named_account_targets" / "named_account_targets.py")
-	source = report.read_text(encoding="utf-8")
-	tree = ast.parse(source)
+	tree = ast.parse(report.read_text(encoding="utf-8"))
 	filterable = next(
 		n for n in tree.body
 		if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "FILTERABLE"
 	)
 	keys = [k.value for k in filterable.value.keys]
-	assert "scale" not in keys, "a scale filter was added before the taxonomy was decided"
+	assert "scale" not in keys, "a scale filter came back; Business Size is the field"
+
+	targets = _targets()
+	for condition in targets.SIZE_CHOICES.values():
+		assert "custom_business_size" in condition
+	js = _targets_js()
+	assert _js_options(js, "business_size") == ["", *targets.SIZE_CHOICES]
+	assert _js_options(js, "sort_by") == list(targets.ORDERS)
+	assert f'default: "{targets.DEFAULT_ORDER}"' in js
 
 
 # ---------------------------------------------------------------------------
@@ -681,3 +689,111 @@ def test_industry_seed_skips_what_exists_and_survives_a_failure(monkeypatch):
 	# A failing insert logs and returns; a raise here would abort the deploy's migrate.
 	seed._ensure("Boom")
 	assert len(logged) == 1 and "Boom" in logged[0]
+
+
+# ---------------------------------------------------------------------------
+# Named Account Targets by size (v1.906.0)
+# ---------------------------------------------------------------------------
+
+
+def _targets():
+	from erpnext_enhancements.crm_enhancements.report.named_account_targets import named_account_targets
+
+	return named_account_targets
+
+
+def _targets_js():
+	path = ROOT / "crm_enhancements" / "report" / "named_account_targets" / "named_account_targets.js"
+	return path.read_text(encoding="utf-8")
+
+
+def _js_options(js, fieldname):
+	"""The options array of one filter in the report's .js, as a list of strings."""
+	import re
+
+	block = js[js.index(f'fieldname: "{fieldname}"'):]
+	array = re.search(r"options:\s*\[([^\]]*)\]", block).group(1)
+	return re.findall(r'"([^"]*)"', array)
+
+
+def _run_targets(monkeypatch, filters, has_size=True, rows=None):
+	"""get_data with frappe.db.sql captured: returns (sql, values, rows)."""
+	frappe = sys.modules["frappe"]
+	seen = {}
+
+	def sql(query, values=None, as_dict=False):
+		seen["sql"], seen["values"] = query, values
+		return [frappe._dict(r) for r in (rows or [])]
+
+	monkeypatch.setattr(frappe.db, "sql", sql)
+	out = _targets().get_data(frappe._dict(filters), has_size)
+	return seen["sql"], seen["values"], out
+
+
+def test_size_filter_adds_only_its_own_closed_condition(monkeypatch):
+	targets = _targets()
+	sql, _values, _rows = _run_targets(monkeypatch, {"business_size": "Large or Medium"})
+	assert targets.SIZE_CHOICES["Large or Medium"] in sql
+
+	sql, values, _rows = _run_targets(monkeypatch, {"business_size": "Huge'; DROP TABLE x; --"})
+	assert "DROP" not in sql and "DROP" not in str(values), "an unknown size must add nothing"
+	for condition in targets.SIZE_CHOICES.values():
+		assert condition not in sql
+
+
+def test_largest_first_is_the_default_and_oldest_activity_stays_available(monkeypatch):
+	targets = _targets()
+	sql, _values, _rows = _run_targets(monkeypatch, {})
+	assert targets.SIZE_RANK in sql
+	sql, _values, _rows = _run_targets(monkeypatch, {"sort_by": "anything else"})
+	assert targets.ORDERS[targets.DEFAULT_ORDER] in sql
+	sql, _values, _rows = _run_targets(monkeypatch, {"sort_by": "Oldest activity first"})
+	assert targets.ORDERS["Oldest activity first"] in sql and targets.SIZE_RANK not in sql
+
+
+def test_targets_work_before_the_size_fields_are_migrated(monkeypatch):
+	"""The deploy syncs the report before the fixtures add the columns. Without them
+	the report must still run: no size column read, no size filter, no size order."""
+	sql, _values, _rows = _run_targets(monkeypatch, {"business_size": "Large"}, has_size=False)
+	assert "custom_business_size" not in sql
+	assert "NULL AS business_size" in sql
+
+	frappe = sys.modules["frappe"]
+
+	def missing(*a, **k):
+		raise RuntimeError("TableMissingError")
+
+	monkeypatch.setattr(frappe.db, "has_column", missing)
+	assert _targets()._has_size_fields() is False
+	monkeypatch.setattr(frappe.db, "has_column", lambda *a, **k: True)
+	assert _targets()._has_size_fields() is True
+
+
+def test_prospects_only_means_prospect_lead_or_the_prospect_box(monkeypatch):
+	targets = _targets()
+	sql, values, _rows = _run_targets(monkeypatch, {"prospects_only": 1})
+	assert "c.custom_account_status IN %(prospect_statuses)s OR c.custom_prospect = 1" in sql
+	assert values["prospect_statuses"] == targets.PROSPECT_STATUSES == ("Prospect", "Lead")
+	sql, _values, _rows = _run_targets(monkeypatch, {})
+	assert "c.custom_prospect = 1" not in sql
+
+
+def test_open_pipeline_counts_every_status_but_the_closed_ones(monkeypatch):
+	sql, values, _rows = _run_targets(monkeypatch, {})
+	assert values["closed_deals"] == ("Closed Won", "Lost", "Closed", "Converted")
+	assert "status NOT IN %(closed_deals)s" in sql
+	assert "docstatus = 1" in sql, "Billed counts submitted invoices only"
+
+
+def test_owner_falls_back_to_the_latest_deal_and_says_so(monkeypatch):
+	rows = [
+		{"name": "A", "account_manager": "am@example.com", "deal_owner": "rep@example.com"},
+		{"name": "B", "account_manager": None, "deal_owner": "rep@example.com"},
+		{"name": "C", "account_manager": "", "deal_owner": None},
+	]
+	_sql, _values, out = _run_targets(monkeypatch, {}, rows=rows)
+	assert [(r["owner_user"], r["owner_source"]) for r in out] == [
+		("am@example.com", "Account Manager"),
+		("rep@example.com", "Latest deal"),
+		(None, None),
+	]
