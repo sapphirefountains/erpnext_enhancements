@@ -50,6 +50,7 @@ message = email_style.render(TEMPLATE, context, title=subject, eyebrow="Projects
   narrow centred box before v1.331.0.
 - **No new colours.** Everything comes from `email_style.py`. Three hexes are banned
   outright for contrast; the guard suite lists them.
+- **A project by name, never its number alone** (v1.903.0). Pass `email_style.project_label(project)` (`PRJ-00769 · Sample Plaza Fountain`) or, for a list, `email_style.project_labels(ids)` into the context; Notification bodies call `ee_project(...)`. It is plain text, so the macros escape it once like any other value.
 - **No logo `<img>`.** The shell owns the letterhead.
 - **Four columns maximum** in `ee.table()`. Five does not fit a phone even stacked.
 - **`_components.html` may not reference `frappe`.** URLs and translated strings arrive

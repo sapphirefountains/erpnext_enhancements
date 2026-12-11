@@ -19,7 +19,7 @@
   "condition": "doc.status == \"Completed\"",
   "value_changed": "status",
   "enabled": 1,
-  "message": "{% set body %}\n{{ ee_kv([\n\t(\"Task ID\", doc.name),\n\t(\"Project\", (frappe.db.get_value(\"Project\", doc.get(\"project\"), \"project_name\") ~ \" (\" ~ doc.get(\"project\") ~ \")\") if doc.get(\"project\") else None),\n\t(\"Completed by\", frappe.get_fullname(doc.get(\"completed_by\")) if doc.get(\"completed_by\") else None),\n\t(\"Completed on\", doc.get_formatted(\"completed_on\") if doc.get(\"completed_on\") else None)\n]) }}\n{{ ee_doc_button(doc, \"View the task\") }}\n{% endset %}\n{{ ee_email(body, title=doc.subject, eyebrow=\"Projects · Task completed\") }}"
+  "message": "{% set body %}\n{{ ee_kv([\n\t(\"Task ID\", doc.name),\n\t(\"Project\", ee_project(doc.get(\"project\"))),\n\t(\"Completed by\", frappe.get_fullname(doc.get(\"completed_by\")) if doc.get(\"completed_by\") else None),\n\t(\"Completed on\", doc.get_formatted(\"completed_on\") if doc.get(\"completed_on\") else None)\n]) }}\n{{ ee_doc_button(doc, \"View the task\") }}\n{% endset %}\n{{ ee_email(body, title=doc.subject, eyebrow=\"Projects · Task completed\") }}"
  },
  {
   "doctype": "Notification",
@@ -289,7 +289,7 @@
   "enabled": 1,
   "name": "Maintenance Review Needed",
   "channel": "Email",
-  "subject": "Review required for Maintenance Record {{ doc.name }}",
+  "subject": "Review required for Maintenance Record {{ ee_project(doc.get(\"project\"), doc.name) }}",
   "document_type": "Sapphire Maintenance Record",
   "event": "Value Change",
   "value_changed": "workflow_state",
@@ -300,7 +300,7 @@
     "cc": "operations@sapphirefountains.com"
    }
   ],
-  "message": "{% set body %}\n{{ ee_callout(\"This maintenance record is waiting on a review before it can be finalized.\", \"warning\") }}\n{{ ee_kv([\n\t(\"Record\", doc.name),\n\t(\"Project\", doc.get(\"project\")),\n\t(\"Technician\", doc.get(\"technician\")),\n\t(\"Visit date\", doc.get_formatted(\"visit_date\") if doc.get(\"visit_date\") else None)\n]) }}\n{{ ee_doc_button(doc, \"Review the record\") }}\n{% endset %}\n{{ ee_email(body, title=\"Review required: \" ~ doc.name, eyebrow=\"Maintenance\", pillar=\"service\") }}"
+  "message": "{% set body %}\n{{ ee_callout(\"This maintenance record is waiting on a review before it can be finalized.\", \"warning\") }}\n{{ ee_kv([\n\t(\"Record\", doc.name),\n\t(\"Project\", ee_project(doc.get(\"project\"))),\n\t(\"Technician\", doc.get(\"technician\")),\n\t(\"Visit date\", doc.get_formatted(\"visit_date\") if doc.get(\"visit_date\") else None)\n]) }}\n{{ ee_doc_button(doc, \"Review the record\") }}\n{% endset %}\n{{ ee_email(body, title=\"Review required: \" ~ ee_project(doc.get(\"project\"), doc.name), eyebrow=\"Maintenance\", pillar=\"service\") }}"
  },
  {
   "doctype": "Notification",
@@ -310,7 +310,7 @@
   "enabled": 1,
   "name": "Maintenance Finalized",
   "channel": "Email",
-  "subject": "Maintenance Completed: {{ doc.name }}",
+  "subject": "Maintenance Completed: {{ ee_project(doc.get(\"project\"), doc.name) }}",
   "document_type": "Sapphire Maintenance Record",
   "event": "Value Change",
   "value_changed": "workflow_state",
@@ -318,7 +318,7 @@
   "send_to_all_assignees": 0,
   "attach_print": 1,
   "print_format": "Maintenance Record Print",
-  "message": "{% set body %}\n{{ ee_kv([\n\t(\"Record\", doc.name),\n\t(\"Project\", doc.get(\"project\")),\n\t(\"Draft Sales Invoice\", doc.get(\"sales_invoice\"))\n]) }}\n{{ ee_p(\"A draft Sales Invoice has been generated for your review and standard GL posting. Check the Sales Invoice list for the corresponding draft.\") }}\n{{ ee_doc_button(doc, \"Open the record\") }}\n{% endset %}\n{{ ee_email(body, title=\"Maintenance completed: \" ~ doc.name, eyebrow=\"Maintenance\", pillar=\"service\") }}",
+  "message": "{% set billing = ee_visit_billing(doc) %}\n{% set body %}\n{{ ee_kv([\n\t(\"Record\", doc.name),\n\t(\"Project\", ee_project(doc.get(\"project\"))),\n\t(\"Sales Invoice\", billing.value)\n]) }}\n{{ ee_p(billing.line) }}\n{{ ee_doc_button(doc, \"Open the record\") }}\n{% if billing.url %}{{ ee_button(billing.url, \"Open the invoice\") }}{% endif %}\n{% endset %}\n{{ ee_email(body, title=\"Maintenance completed: \" ~ ee_project(doc.get(\"project\"), doc.name), eyebrow=\"Maintenance\", pillar=\"service\") }}",
   "recipients": [
    {
     "cc": "billing@sapphirefountains.com"
@@ -333,12 +333,12 @@
   "enabled": 1,
   "name": "Maintenance Reading Out of Range",
   "channel": "Email",
-  "subject": "Water chemistry out of range: {{ doc.name }} ({{ doc.project }})",
+  "subject": "Water chemistry out of range: {{ ee_project(doc.get(\"project\"), doc.name) }}",
   "document_type": "Sapphire Maintenance Record",
   "event": "Submit",
   "condition": "doc.has_out_of_range_readings",
   "send_to_all_assignees": 0,
-  "message": "{% set body %}\n{{ ee_callout(\"This record was submitted with out-of-range water chemistry readings.\", \"warning\") }}\n{% set readings = [] %}\n{% for row in doc.get(\"chemistry_readings\") or [] %}{% if row.out_of_range %}{% set _ = readings.append([\n\trow.reading ~ (\" (\" ~ row.serial_no ~ \")\" if row.serial_no else \"\"),\n\t(row.reading_value|string) ~ \" \" ~ (row.uom or \"\"),\n\t(row.min_value|string) ~ \"–\" ~ (row.max_value|string)\n]) %}{% endif %}{% endfor %}\n{{ ee_table([\"Reading\", \"Value\", \"Target\"], readings) }}\n{{ ee_kv([(\"Record\", doc.name), (\"Project\", doc.get(\"project\")), (\"Technician\", doc.get(\"technician\"))]) }}\n{{ ee_doc_button(doc, \"Open the record\") }}\n{% endset %}\n{{ ee_email(body, title=\"Water chemistry out of range: \" ~ doc.name, eyebrow=\"Maintenance\", pillar=\"service\") }}",
+  "message": "{% set body %}\n{{ ee_callout(\"This record was submitted with out-of-range water chemistry readings.\", \"warning\") }}\n{% set readings = [] %}\n{% for row in doc.get(\"chemistry_readings\") or [] %}{% if row.out_of_range %}{% set _ = readings.append([\n\trow.reading ~ (\" (\" ~ row.serial_no ~ \")\" if row.serial_no else \"\"),\n\t(row.reading_value|string) ~ \" \" ~ (row.uom or \"\"),\n\t(row.min_value|string) ~ \"–\" ~ (row.max_value|string)\n]) %}{% endif %}{% endfor %}\n{{ ee_table([\"Reading\", \"Value\", \"Target\"], readings) }}\n{{ ee_kv([(\"Record\", doc.name), (\"Project\", ee_project(doc.get(\"project\"))), (\"Technician\", doc.get(\"technician\"))]) }}\n{{ ee_doc_button(doc, \"Open the record\") }}\n{% endset %}\n{{ ee_email(body, title=\"Water chemistry out of range: \" ~ ee_project(doc.get(\"project\"), doc.name), eyebrow=\"Maintenance\", pillar=\"service\") }}",
   "recipients": [
    {
     "cc": "service_repair@sapphirefountains.com"

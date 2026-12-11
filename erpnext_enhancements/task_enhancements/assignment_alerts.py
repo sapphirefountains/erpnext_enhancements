@@ -98,17 +98,18 @@ def _enabled_users(users):
 
 
 def _titles(rows):
-	"""{(doctype, name): title} for the records the rows name."""
-	from frappe.desk.doctype.notification_log.notification_log import get_title
+	"""{(doctype, name): title} for the records the rows name.
+
+	``email_style.record_title``: frappe's ``get_title``, except a maintenance visit, which reads
+	``SRV-00769-2026-V004 · Sample Plaza Fountain`` rather than its number alone (v1.903.0).
+	"""
+	from erpnext_enhancements import email_style
 
 	out = {}
 	for row in rows:
 		key = (row.reference_type, row.reference_name)
 		if row.reference_type and row.reference_name and key not in out:
-			try:
-				out[key] = get_title(row.reference_type, row.reference_name) or row.reference_name
-			except Exception:
-				out[key] = row.reference_name
+			out[key] = email_style.record_title(row.reference_type, row.reference_name) or row.reference_name
 	return out
 
 

@@ -214,7 +214,7 @@ Conditions / Project Management to 990 Service & Maintenance). The design and it
   supervision are 000 (C4).
 - **Where it travels:** a picked suggestion carries the activity used most with the cost type, code and unit
   it suggests, else the template line's when the template has that same type, code and unit, else none and
-  the code's home activity fills it (`rules.line_suggestions`, `stream_setup`; v1.902.1). `stream_setup`
+  the code's home activity fills it (`rules.line_suggestions`, `stream_setup`; v1.903.1). `stream_setup`
   counts each activity but limits the count to 5000 descriptions with their type, code and unit, never to
   rows per activity (`MAX_USED_DESCRIPTIONS`). A new revision copies it with the line; a reviewed
   custom line added to a template keeps it (`_add_to_template`). Nothing on the server fills it from the
