@@ -30,7 +30,7 @@ Three decisions from the product owner (2026-10-13) shape it:
 | `record_info.py` | The record tools' one read (v1.686.0): frappe's `get_docinfo` and ERPNext's open activities, shaped for a page that writes text. See *The record tools* below |
 | `field_help.py`, `help_text/*.json` | Field help (P4.3): each field's short `hint` and longer `help`, one file per DocType, changed by PR |
 | `config/__init__.py` | `CONFIGS`, the registry and allowlist; the config schema and `check()` |
-| `config/opportunity.py` | Opportunity: steps, intros, skipped widgets, step 1, stage lists |
+| `config/opportunity.py` | Opportunity: steps, intros, skipped widgets, step 1, stage lists, `open_by_default: False` (v1.904.0) |
 | `config/item.py` | Item (P8.1): the core steps with their blocks, the `more` steps, `open_by_default: False` |
 | `public/js/form_kit/header.js` | The head band's decisions (v1.711.0): the stage chip, the files chip, what a dropped file does. See *The head band and the files* below |
 | `blocks.py` | The information blocks (P3.1): Party, Site, Schedule window, Scope by pillar, Money, Crew, with their fields per DocType and their three faces. JavaScript twin: `public/js/info_blocks/blocks.js`. See *Information blocks* below |
@@ -573,12 +573,25 @@ configured DocType's records open there; the form is the fallback. `public/js/gu
   the DocType, and `default_new` for a New, only with create permission. A person who may only read
   keeps the form. site_config `disable_guided_default` empties it, and every record opens in the
   form again.
-- **Not every flow is the default** (P8.1). A config with `open_by_default: False` (Item) keeps
-  the form as where its records open: `default` is 0, `guided_default.js` sets no create route and
+- **Not every flow is the default** (P8.1). A config with `open_by_default: False` keeps the form
+  as where its records open: `default` is 0, `guided_default.js` sets no create route and
   redirects nothing (`opening.js` `opens_by_default`), and the flow is reached on purpose, by the
   form's *Guided* button (`sf_guided.has_flow`), the guided page's start screen (listed only for
-  people who can create one) and `/desk/guided-entry/<DocType>/new`. Absent, the key is True, so
-  Opportunity is unchanged.
+  people who can create one) and `/desk/guided-entry/<DocType>/new`. Absent, the key is True.
+  - **Item** since P8.1, until its flow is reviewed.
+  - **Opportunity** since v1.904.0 (2026-12-11): the business owner wants the standard ERPNext form
+    back as where an Opportunity opens, existing and New, until the guided interface covers the
+    rest of the system. So today **no flow is the default**; every record opens in its form.
+  - The Opportunity Board follows the same flag through `sf_guided.is_guided("Opportunity")`: while
+    it is off, a card (or a table, timeline or attention row) opens the deal's form, a column's "+"
+    is the Desk's New with the column's stage, and a reload of a side-panel address opens the same
+    way. A drop on Closed Won or Lost still asks for that stage's fields in the side panel (it saves
+    a move; it does not open the record), and when the panel's files fail to load it opens the form,
+    whose status field and *Set as Lost* collect the same things, rather than the guided Close step.
+  - **To make the guided page Opportunity's default again**, delete `"open_by_default": False` from
+    `config/opportunity.py`; boot, `guided_default.js` and the board follow. The tests that pin
+    today's behavior say so where they fail (`test_form_kit`, `test_guided_item`,
+    `test_opportunity_board`).
 
 ## Completeness
 

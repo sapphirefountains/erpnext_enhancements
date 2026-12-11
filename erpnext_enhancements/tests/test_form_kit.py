@@ -42,6 +42,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -1710,16 +1711,35 @@ class TestGuidedBoot(unittest.TestCase):
         self.assertIn("party_name", out["Opportunity"]["accepts"])
         self.assertEqual(out["Opportunity"]["accepts"], sorted(out["Opportunity"]["accepts"]))
 
-    def test_opportunity_still_opens_on_the_guided_page_and_item_does_not(self):
-        """P8.1: Piper and Cody use the Item form daily and nobody has reviewed the Item flow, so
-        an Item keeps opening in the form; Opportunity is the default it has been since v1.640.0."""
+    def test_neither_opportunity_nor_item_opens_on_the_guided_page(self):
+        """P8.1: the purchasing agent and the project manager use the Item form daily and nobody has
+        reviewed the Item flow, so an Item keeps opening in the form. v1.904.0: the business owner
+        wants the standard Opportunity form back too, until the guided interface covers the rest of
+        the system, so Opportunity is no longer the default it had been since v1.640.0. Both flows
+        are still listed, to be opened on purpose.
+
+        Reverting is deleting Opportunity's ``open_by_default`` line: this test then fails here, and
+        ``test_a_config_without_the_key_is_the_default`` shows what boot gives instead."""
         out = self._run({})
-        self.assertEqual((out["Opportunity"]["default"], out["Opportunity"]["default_new"]), (1, 1))
+        self.assertEqual((out["Opportunity"]["default"], out["Opportunity"]["default_new"]), (0, 0))
         self.assertEqual((out["Item"]["default"], out["Item"]["default_new"]), (0, 0))
-        self.assertNotIn("open_by_default", config.CONFIGS["Opportunity"], "absent means True")
+        self.assertIs(config.CONFIGS["Opportunity"]["open_by_default"], False)
         self.assertIs(config.CONFIGS["Item"]["open_by_default"], False)
         self.assertTrue(config.opens_by_default({}))
         self.assertFalse(config.opens_by_default({"open_by_default": False}))
+
+    def _as_default(self):
+        """Opportunity's config as it was until v1.904.0 (no ``open_by_default``, so True), for the
+        rules that only show on a flow that is the default."""
+        default = {k: v for k, v in config.CONFIGS["Opportunity"].items() if k != "open_by_default"}
+        return mock.patch.dict(config.CONFIGS, {"Opportunity": default})
+
+    def test_a_config_without_the_key_is_the_default(self):
+        """Absent, ``open_by_default`` is True: what boot gives Opportunity once its line goes."""
+        with self._as_default():
+            out = self._run({})
+        self.assertEqual((out["Opportunity"]["default"], out["Opportunity"]["default_new"]), (1, 1))
+        self.assertEqual((out["Item"]["default"], out["Item"]["default_new"]), (0, 0))
 
     def _run_as(self, denied):
         """``_run`` with ``(doctype, ptype)`` pairs in ``denied`` refused, everything else allowed."""
@@ -1740,19 +1760,23 @@ class TestGuidedBoot(unittest.TestCase):
     def test_a_person_who_may_only_read_keeps_the_form(self):
         """Review of #1270: Item Manager can open the guided page now (for the Item flow), and an
         Item Manager who reads deals but holds no Sales role must not have them taken off the form.
-        The default follows write (a saved record) and create (a New), on top of open_by_default."""
-        reader = self._run_as({("Opportunity", "write"), ("Opportunity", "create")})
+        The default follows write (a saved record) and create (a New), on top of open_by_default.
+        Run on Opportunity's config as it was until v1.904.0, the default flow it was written for."""
+        with self._as_default():
+            reader = self._run_as({("Opportunity", "write"), ("Opportunity", "create")})
+            writer_only = self._run_as({("Opportunity", "create")})
+            creator_only = self._run_as({("Opportunity", "write")})
         self.assertEqual((reader["Opportunity"]["default"], reader["Opportunity"]["default_new"]), (0, 0))
         self.assertIn("Opportunity", reader, "the flow is still there to open on purpose")
-        writer_only = self._run_as({("Opportunity", "create")})
         self.assertEqual((writer_only["Opportunity"]["default"], writer_only["Opportunity"]["default_new"]), (1, 0))
-        creator_only = self._run_as({("Opportunity", "write")})
         self.assertEqual((creator_only["Opportunity"]["default"], creator_only["Opportunity"]["default_new"]), (0, 1))
-        # Item is never the default, whatever the person may do with Items.
-        for denied in (set(), {("Item", "write")}, {("Item", "write"), ("Item", "create")}):
-            with self.subTest(denied=denied):
-                out = self._run_as(denied)
-                self.assertEqual((out["Item"]["default"], out["Item"]["default_new"]), (0, 0))
+        # A flow that is not the default (Item; Opportunity since v1.904.0) never is, whatever the
+        # person may do with its records.
+        for doctype in ("Item", "Opportunity"):
+            for denied in (set(), {(doctype, "write")}, {(doctype, "write"), (doctype, "create")}):
+                with self.subTest(doctype=doctype, denied=denied):
+                    out = self._run_as(denied)
+                    self.assertEqual((out[doctype]["default"], out[doctype]["default_new"]), (0, 0))
 
     def test_one_broken_flow_leaves_the_others(self):
         original = steps.flow_steps

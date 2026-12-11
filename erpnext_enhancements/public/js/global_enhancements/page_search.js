@@ -123,7 +123,9 @@
 		{ page: "stripe-payments-dashboard", aliases: ["stripe", "payments", "health", "card payments"] },
 		{ page: "opportunity-board", aliases: ["board", "pipeline", "opportunities", "deals", "crm"] },
 		{ page: "sales-pipeline", aliases: ["pipeline", "sales", "crm"] },
-		{ page: "guided-entry", aliases: ["guided", "new opportunity", "intake"] },
+		// No "new opportunity" since v1.904.0: an exact alias outranks Frappe's own "New Opportunity",
+		// which is the Desk's New again (form_kit/config/opportunity.py open_by_default).
+		{ page: "guided-entry", aliases: ["guided", "intake"] },
 		{ page: "visit-wizard", aliases: ["visit", "service visit", "wizard"] },
 		{ page: "visit-review", aliases: ["visit", "review", "visit review"] },
 		{ page: "contract-builder", aliases: ["contract", "contracts"] },

@@ -7,6 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.904.0] - 2026-12-11
+
+### Changed
+
+- **An Opportunity opens in the standard ERPNext form again, for everyone, existing and New.**
+  The business owner wants the standard Opportunity form back as the default until the guided
+  interface covers the rest of the system. It has opened on the Guided Entry page since form kit
+  P5.2 (v1.640.0). This is a business decision about timing, not a verdict on the flow, so the
+  guided page stays where it was, reached on purpose:
+  - the form's **Guided** button, on any saved Opportunity;
+  - the guided page's start screen (Guided Entry in the CRM sidebar), which lists Opportunity for
+    anyone who can create one, and whose **New Opportunity** starts there;
+  - `/desk/guided-entry/Opportunity/new`.
+- **How.** `form_kit/config/opportunity.py` sets `"open_by_default": False`, the switch Item has
+  used since P8.1 (v1.683.0). From it, boot gives Opportunity `default` and `default_new` 0
+  (`boot._guided_doctypes`), so `guided_default.js` sets no `frappe.create_routes` entry and
+  redirects no Form route. The list's + Add, the awesomebar, the Kanban's add card and the
+  Customer's and Lead's Create > Opportunity are the Desk's own New again. Nothing else in the
+  guided code changed; with both flows off, today **no** record opens on the guided page by default.
+- **The Opportunity Board follows the same flag**, through `window.sf_guided.is_guided("Opportunity")`
+  (`crm_enhancements/page/opportunity_board/opportunity_board.js`, `guided()`).
+  - A card, or a row of the table, timeline or attention list, opens the deal's form, not the side
+    panel. A column's "+" is the Desk's New with the column's stage, not the quick-add panel.
+  - An address naming an edit or quick-add panel (a reload, a link, Back into an entry from before
+    this release) opens the same way, in place of the panel's entry, without fetching the panel's
+    files.
+  - The side panel's "Open full page" opens the form.
+  - **A drop on Closed Won or Lost still asks in the side panel.** It saves a move and never opens
+    the record, and nothing is saved until the person commits. Lost asks for the reasons through
+    ERPNext's own Declare Lost, as the form's Set as Lost does.
+  - When the panel's files fail to load, that drop used to open the guided **Close** step. It now
+    opens the form, whose status field and Set as Lost collect the same things. The guided Close
+    step is kept as the fallback while deals open on the guided page.
+  - The flags stay apart, as on a record's own address: someone who may change deals but not
+    create them would get the panel for a card and the Desk's New for a "+" once the flag is back.
+- **The page search** (`global_enhancements/page_search.js`) no longer lists "new opportunity" as an
+  alias of Guided Entry. An exact alias ranks above Frappe's own "New Opportunity", so typing those
+  words would have put the guided page first. "guided" and "intake" still find it.
+- **To revert**, when the guided interface covers the rest of the system: delete the
+  `"open_by_default": False` line (and its comment) from `form_kit/config/opportunity.py`. Boot,
+  `guided_default.js` and the board follow from it. Three tests pin today's behavior and fail on
+  purpose, saying so:
+  - `test_form_kit.TestGuidedBoot.test_neither_opportunity_nor_item_opens_on_the_guided_page`;
+  - the `*_off` cases of `test_opportunity_board.TestWhereADealOpens`;
+  - the `"new opportunity"` check in `scripts/test_page_search.js`, if the alias comes back too.
+  The `*_on` cases and `test_a_config_without_the_key_is_the_default` already describe what boot
+  and the board do once the line is gone.
+
+### Tests
+
+- `test_opportunity_board.TestWhereADealOpens` (new class, existing CI step) runs the board page
+  script itself in a node `vm`, against a frappe stub and the real `board.js`, with the flag on,
+  off, split by permission, and with no `guided_default.js` at all. Against the previous script,
+  7 of its 9 tests fail.
+- `test_form_kit.TestGuidedBoot`: the permission rules (write for a saved record, create for a
+  New) are still checked on Opportunity's config as it was until now, in a `mock.patch.dict`, since
+  they only show on a flow that is the default. A test docstring that named staff now names roles.
+- `scripts/test_page_search.js`: "new opportunity" does not offer Guided Entry; "guided" and
+  "intake" still do.
+
 ## [1.903.1] - 2026-12-11
 
 ### Fixed

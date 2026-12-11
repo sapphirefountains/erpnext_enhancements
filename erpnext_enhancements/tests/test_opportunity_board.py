@@ -15,6 +15,10 @@ Three halves, each in its own class:
   through ``frappe.get_list``, guarded custom fields, ``str(modified)`` for the form kit's lock,
   stream rows and completeness in batches), and static checks on the page script, its Page
   record, the stylesheet and the CRM sidebar entry.
+* **Where a deal opens** (v1.904.0). The page script itself, run in a node ``vm`` against a frappe
+  stub with the real ``board.js``: while Opportunity does not open on the guided page
+  (``window.sf_guided.is_guided``, from ``form_kit/config/opportunity.py``'s ``open_by_default``),
+  a deal opens its form and a column's "+" is the Desk's New; while it does, the side panel.
 
 Run: python -m unittest erpnext_enhancements.tests.test_opportunity_board -v
 """
@@ -698,6 +702,179 @@ def _readme_sql(heading):
 	return block.group(1)
 
 
+# The page script's routing, run in a node vm: the real board.js for the model and the side kinds, a
+# frappe stub that records every route, and window.sf_guided answering as `flags` says (`saved`:
+# a deal opens on the guided page; `new`: a New does). `null` flags: no guided_default.js at all.
+PAGE_RUNNER = r"""
+import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+const [dir, pagePath, inputJson] = process.argv.slice(2);
+const kit = await import(pathToFileURL(dir + "/opportunity_board/board.js").href);
+const input = JSON.parse(inputJson);
+const model = kit.prepare(input.payload);
+const source = readFileSync(pagePath, "utf-8") + "\n;globalThis.OpportunityBoard = OpportunityBoard;";
+const VIEW = { view: "board", layout: "stages", stage: "", panel: "", side: null };
+
+function run(flags, act) {
+	const calls = [];
+	const frappe = {
+		pages: { "opportunity-board": {} },
+		route_flags: {},
+		route_options: null,
+		set_route(...args) {
+			const route = args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+			calls.push({ route, replace: !!frappe.route_flags.replace_route });
+		},
+		new_doc(doctype, options) {
+			calls.push({ new_doc: doctype, options });
+		},
+	};
+	const win = { history: { state: null, replaceState() {} } };
+	if (flags) win.sf_guided = { is_guided: (doctype, is_new) => doctype === "Opportunity" && !!flags[is_new ? "new" : "saved"] };
+	const ctx = vm.createContext({ frappe, window: win, __: (text) => text, console });
+	vm.runInContext(source, ctx);
+	const board = Object.create(ctx.OpportunityBoard.prototype);
+	board.kit = kit;
+	board.model = model;
+	board.target = Object.assign({}, VIEW);
+	board.go = (next, replace) => {
+		calls.push({ go: kit.side_key(next.side), replace: !!replace });
+		return true;
+	};
+	board.ensure_side = () => {
+		calls.push({ panel_files: true });
+		return new Promise(() => {});
+	};
+	board.close_bulk = () => {};
+	act(board);
+	calls.push({ replace_left: !!frappe.route_flags.replace_route });
+	return calls;
+}
+
+const OFF = { saved: false, new: false };
+const ON = { saved: true, new: true };
+const WRITER = { saved: true, new: false };
+const edit = { kind: kit.EDIT, name: "OPP-1", step: "" };
+const add = { kind: kit.NEW, stage: "needs-analysis" };
+const closing = { kind: kit.CLOSING, name: "OPP-1", stage: "lost" };
+const at = (side) => (board) => {
+	board.target = Object.assign({}, VIEW, { side });
+	board.sync_side();
+};
+const out = {
+	card_off: run(OFF, (b) => b.open_side(edit)),
+	card_without_guided_default: run(null, (b) => b.open_side(edit)),
+	card_on: run(ON, (b) => b.open_side(edit)),
+	add_off: run(OFF, (b) => b.open_side(add)),
+	add_on: run(ON, (b) => b.open_side(add)),
+	writer_card: run(WRITER, (b) => b.open_side(edit)),
+	writer_add: run(WRITER, (b) => b.open_side(add)),
+	closing_off: run(OFF, (b) => b.open_side(closing)),
+	address_edit_off: run(OFF, at({ kind: kit.EDIT, name: "OPP-1", step: "budget" })),
+	address_new_off: run(OFF, at(add)),
+	address_edit_on: run(ON, at({ kind: kit.EDIT, name: "OPP-1", step: "budget" })),
+	address_closing_off: run(OFF, at(closing)),
+	fallback_closing_off: run(OFF, (b) => b.side_fallback(closing)),
+	fallback_closing_on: run(ON, (b) => b.side_fallback(closing)),
+	fallback_edit_on: run(ON, (b) => b.side_fallback(edit)),
+	full_off: run(OFF, (b) => b.open_full("OPP-1", "budget", null)),
+	full_on: run(ON, (b) => b.open_full("OPP-1", "budget", null)),
+};
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not on PATH")
+class TestWhereADealOpens(unittest.TestCase):
+	"""v1.904.0: the business owner wants the standard Opportunity form back as where an Opportunity
+	opens, until the guided interface covers the rest of the system. The board asks the same flag
+	guided_default.js routes a record by, so deleting ``open_by_default`` from
+	``form_kit/config/opportunity.py`` puts the side panel back too (the ``*_on`` cases)."""
+
+	@classmethod
+	def setUpClass(cls):
+		node = shutil.which("node")
+		with tempfile.TemporaryDirectory() as tmp:
+			folder = Path(tmp)
+			(folder / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+			shutil.copytree(BOARD_JS, folder / "opportunity_board")
+			shutil.copytree(FORM_KIT_JS, folder / "form_kit")
+			(folder / "runner.mjs").write_text(PAGE_RUNNER, encoding="utf-8")
+			proc = subprocess.run(
+				[node, str(folder / "runner.mjs"), str(folder), str(PAGE_JS), json.dumps({"payload": PAYLOAD})],
+				capture_output=True,
+				text=True,
+				encoding="utf-8",
+				timeout=60,
+			)
+		if proc.returncode != 0:
+			raise AssertionError(f"node failed:\n{proc.stderr}")
+		cls.out = json.loads(proc.stdout)
+
+	FORM = {"route": ["Form", "Opportunity", "OPP-1"], "replace": False}
+	FORM_IN_PLACE = {"route": ["Form", "Opportunity", "OPP-1"], "replace": True}
+	CLEAN = {"replace_left": False}
+
+	def test_a_card_opens_the_form_while_deals_do_not_open_on_the_guided_page(self):
+		self.assertEqual(self.out["card_off"], [self.FORM, self.CLEAN])
+		self.assertEqual(
+			self.out["card_without_guided_default"], [self.FORM, self.CLEAN], "no guided_default.js: the form"
+		)
+
+	def test_a_columns_plus_is_the_desks_new_with_the_columns_stage(self):
+		self.assertEqual(
+			self.out["add_off"], [{"new_doc": "Opportunity", "options": {"status": "Needs Analysis"}}, self.CLEAN]
+		)
+
+	def test_with_the_flag_back_the_side_panel_opens_as_before(self):
+		self.assertEqual(self.out["card_on"], [{"go": "edit:OPP-1", "replace": False}, self.CLEAN])
+		self.assertEqual(self.out["add_on"], [{"go": "new:needs-analysis", "replace": False}, self.CLEAN])
+
+	def test_saved_and_new_follow_their_own_flags(self):
+		"""boot.py gives ``default`` (write) and ``default_new`` (create) apart: someone who may change
+		deals but not create them gets the panel for a card and the Desk's New for a "+"."""
+		self.assertEqual(self.out["writer_card"], [{"go": "edit:OPP-1", "replace": False}, self.CLEAN])
+		self.assertEqual(self.out["writer_add"][0], {"new_doc": "Opportunity", "options": {"status": "Needs Analysis"}})
+
+	def test_a_closing_drop_still_asks_in_the_side_panel(self):
+		"""It saves a move and does not open the record, so it is the board's, flag or not."""
+		self.assertEqual(self.out["closing_off"], [{"go": "closing:OPP-1:lost", "replace": False}, self.CLEAN])
+		self.assertEqual(self.out["address_closing_off"], [{"panel_files": True}, self.CLEAN])
+
+	def test_a_panel_address_opens_the_forms_way_in_place(self):
+		"""A reload, a link, or Back into an entry from before v1.904.0: in place of the panel's entry,
+		without fetching the panel's files."""
+		self.assertEqual(self.out["address_edit_off"], [self.FORM_IN_PLACE, self.CLEAN])
+		self.assertEqual(
+			self.out["address_new_off"],
+			[{"go": "", "replace": True}, {"new_doc": "Opportunity", "options": {"status": "Needs Analysis"}}, self.CLEAN],
+		)
+		self.assertEqual(self.out["address_edit_on"], [{"panel_files": True}, self.CLEAN])
+
+	def test_the_close_step_fallback_is_the_form_unless_deals_are_guided(self):
+		"""The standard form's status field and Set as Lost collect what the guided Close step does."""
+		self.assertEqual(self.out["fallback_closing_off"], [self.FORM_IN_PLACE, self.CLEAN])
+		self.assertEqual(
+			self.out["fallback_closing_on"],
+			[{"route": ["guided-entry", "Opportunity", "OPP-1", "close"], "replace": True}, self.CLEAN],
+		)
+		self.assertEqual(self.out["fallback_edit_on"], [self.FORM_IN_PLACE, self.CLEAN])
+
+	def test_open_full_page_is_the_form_unless_deals_are_guided(self):
+		self.assertEqual(self.out["full_off"], [self.FORM_IN_PLACE, self.CLEAN])
+		self.assertEqual(
+			self.out["full_on"], [{"route": ["guided-entry", "Opportunity", "OPP-1", "budget"], "replace": True}, self.CLEAN]
+		)
+
+	def test_the_board_asks_the_flag_guided_default_routes_by(self):
+		code = _code(PAGE_JS)
+		self.assertIn("sg.is_guided(OB_DOCTYPE, !!is_new)", code)
+		default = _text(JS / "guided_default.js")
+		self.assertIn("is_guided(doctype, is_new) {", default)
+		self.assertIn("window.sf_guided = api;", default)
+
+
 @unittest.skipUnless(shutil.which("node"), "node is not on PATH")
 class TestTheForecastMatchesTheSqlCheck(unittest.TestCase):
 	"""P6.5: "Done when the figures match a SQL check." The check in the README, run on SQLite."""
@@ -1314,14 +1491,17 @@ class TestThePage(unittest.TestCase):
 		self.assertIn("reload = true;", conflict)
 		self.assertNotIn("save_step", conflict, "a conflict is never retried with the new modified")
 
-	def test_closing_drops_open_the_guided_close_step(self):
+	def test_closing_drops_fall_back_to_the_guided_close_step_while_deals_are_guided(self):
 		"""Part C (v1.675.0): a closing drop opens the side panel's required fields
 		(test_opportunity_board_panel); the guided Close step stays as its fallback, for when the
-		panel's files do not load."""
+		panel's files do not load, while deals open on the guided page. Since v1.904.0 they open in
+		the form, and the fallback is the form (TestWhereADealOpens runs both)."""
 		code = _code(PAGE_JS)
 		self.assertIn("frappe.set_route(OB_GUIDED_PAGE, OB_DOCTYPE, name, OB_CLOSE_STEP);", code)
 		fallback = code[code.index("\tside_fallback(side) {") :]
-		self.assertIn("this.open_close_step(side.name, true);", fallback[: fallback.index("\n\t}\n")])
+		fallback = fallback[: fallback.index("\n\t}\n")]
+		self.assertIn("if (side.kind === kit.CLOSING && this.guided()) {", fallback)
+		self.assertIn("this.open_close_step(side.name, true);", fallback)
 		self.assertIn('const OB_GUIDED_PAGE = "guided-entry";', code)
 		self.assertIn('const OB_CLOSE_STEP = "close";', code)
 		keys = re.findall(r'"key": "(\w+)"', _text(APP / "form_kit" / "config" / "opportunity.py"))

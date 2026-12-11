@@ -134,8 +134,9 @@ frappe.ui.form.on("Opportunity", {
 		// may open the page at all (frappe.boot.page_info lists the Pages their roles reach).
 		if (!frm.is_new() && frappe.boot.page_info && frappe.boot.page_info["guided-entry"]) {
 			frm.add_custom_button(__("Guided"), () => {
-				// This record opens on the guided page again (guided_default.js remembered the form),
-				// stepping back rather than pushing when the form was opened from the guided page.
+				// The guided page, stepping back rather than pushing when the form was opened from it.
+				// It is not where an Opportunity opens since v1.904.0, so this button is the way there
+				// from a record (form_kit/config/opportunity.py).
 				if (window.sf_guided && window.sf_guided.to_guided) {
 					window.sf_guided.to_guided(frm.doctype, frm.doc.name);
 					return;

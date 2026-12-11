@@ -137,7 +137,8 @@ def boot_session(bootinfo):
 	"default_new": 0|1}}`` for the DocTypes with a guided flow (form kit P5.2,
 	``public/js/guided_default.js``). With ``default`` 1 an existing record opens on the guided page
 	rather than the form, and with ``default_new`` 1 a New does. Both are 0 for the config's
-	``open_by_default: False`` (Item since P8.1), where the form's *Guided* button leads to the page,
+	``open_by_default: False`` (Item since P8.1, Opportunity since v1.904.0: today every flow), where
+	the form's *Guided* button leads to the page,
 	and for a person without write (``default``) or create (``default_new``) permission on the
 	DocType, who keeps the form. ``accepts`` is what a new record may
 	carry over from where it was started (``form_kit.steps.prefill_fields``). Empty when
@@ -245,7 +246,9 @@ def _guided_doctypes():
 				out[doctype] = {
 					"accepts": sorted(flow.prefill_fields(doctype, steps)),
 					# 0: the form stays where a record opens; the guided page is reached on
-					# purpose (the form's Guided button, the start screen). Item, until reviewed.
+					# purpose (the form's Guided button, the start screen). Item, until reviewed;
+					# Opportunity since v1.904.0, the business owner's call until the guided
+					# interface covers the rest of the system (form_kit/config/opportunity.py).
 					# And only for someone who can change the records: a person who may only read
 					# them (an Item Manager reading deals, let in for the Item flow) keeps the form.
 					"default": 1 if by_default and frappe.has_permission(doctype, "write") else 0,

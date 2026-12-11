@@ -70,9 +70,23 @@
 // (or Back) leaves the card where it was; it never moved.
 //
 // A card's click (or tap) opens the deal in the side panel (P6.6), as do the table's, the timeline's
-// and the attention list's rows. The panel's "Open full page" and the move panel's "Open opportunity"
-// open the record with frappe.set_route("Form", "Opportunity", name), which
-// public/js/guided_default.js sends to the guided page (v1.644.0).
+// and the attention list's rows. The panel's "Open full page" opens the guided page; the move panel's
+// "Open opportunity" opens the record with frappe.set_route("Form", "Opportunity", name), which
+// public/js/guided_default.js sends to the guided page while Opportunity opens there (v1.644.0).
+//
+// WHILE OPPORTUNITY OPENS IN ITS FORM (v1.904.0, 2026-12-11). The business owner wants the standard
+// ERPNext form back as where an Opportunity opens, until the guided interface covers the rest of the
+// system: form_kit/config/opportunity.py's open_by_default is False, so frappe.boot.sf_guided says
+// Opportunity is not guided and guided_default.js redirects nothing. The board asks the same flag
+// (guided(), through window.sf_guided.is_guided), so one line flips both back:
+//   - a deal (a card, a row) opens its form, and "Open full page" does too;
+//   - a column's "+" is the Desk's own New (frappe.new_doc, with the column's stage);
+//   - an address naming an edit or quick-add panel (a reload, a link) opens the same way, in place;
+//   - a drop on Closed Won or Lost still asks for that stage's fields in the side panel: it saves a
+//     move and never opens the record. If the panel's files fail to load, it opens the form, whose
+//     status field and Set as Lost collect what the guided Close step would, rather than that step.
+// A person without write (or, for "+", create) permission is never guided either (boot.py
+// _guided_doctypes), so when the flag comes back they keep the form, as on a record's own address.
 //
 // QUICK ADD AND BULK (P6.7). Each column's "+" opens quick add in the side panel: the account, a name,
 // the value streams and a summary, created through form_kit.api.create_record with its client_id,
@@ -404,6 +418,22 @@ class OpportunityBoard {
 		if (name) frappe.set_route("Form", OB_DOCTYPE, name);
 	}
 
+	// Whether deals open in the guided editor (the side panel, the guided page) for this person, or in
+	// the form: the flag public/js/guided_default.js routes a record by (frappe.boot.sf_guided, from
+	// form_kit/config/opportunity.py open_by_default). `is_new` asks about a New (a column's "+").
+	// Without guided_default.js loaded, the form: the answer that is always safe.
+	guided(is_new) {
+		const sg = window.sf_guided;
+		return !!(sg && typeof sg.is_guided === "function" && sg.is_guided(OB_DOCTYPE, !!is_new));
+	}
+
+	// A new deal the Desk's way, in the column's stage (a "+" while deals open in the form, or the
+	// panel's files did not load).
+	new_in_form(stage_key) {
+		const stage = this.kit && this.kit.stage_by_key(this.model, stage_key);
+		frappe.new_doc(OB_DOCTYPE, stage ? { status: stage.label } : {});
+	}
+
 	// The guided page's Close step for a deal dropped on Closed Won or Lost, when the side panel's
 	// files did not load (part C's fallback; before part C, every closing drop). From a panel the
 	// panel's own entry is replaced, so Back from the guided page lands on the board, not the panel.
@@ -444,6 +474,9 @@ class OpportunityBoard {
 	// still tagged when that entry was this page's.
 	open_side(side, replace) {
 		if (!side || !this.target || !this.kit) return;
+		// v1.904.0: while deals open in the form, a deal and a "+" never open the panel (see the top).
+		if (side.kind === this.kit.EDIT && !this.guided()) return this.open_record(side.name);
+		if (side.kind === this.kit.NEW && !this.guided(true)) return this.new_in_form(side.stage);
 		const state = window.history.state || {};
 		const ours = !!(state.ob_panel || state.ob_side);
 		if (!this.go(Object.assign({}, this.target, { panel: "", side }), !!replace)) return;
@@ -541,6 +574,12 @@ class OpportunityBoard {
 		}
 		const spec = this.side_spec(side);
 		if (!spec) return;
+		// An address naming an edit or a quick add (a reload, a link, Back into an entry from before
+		// v1.904.0) while deals open in the form: opened the form's way, in place of the panel's entry.
+		if ((side.kind === kit.EDIT && !this.guided()) || (side.kind === kit.NEW && !this.guided(true))) {
+			this.side_fallback(side);
+			return;
+		}
 		const wanted = kit.route_key(this.target);
 		this.ensure_side().then((panel) => {
 			if (!this.showing() || !this.target || kit.route_key(this.target) !== wanted) return;
@@ -549,19 +588,21 @@ class OpportunityBoard {
 		});
 	}
 
-	// The panel's files did not load: the deal opens the way it did before part C.
+	// The panel's files did not load, or (an edit, a quick add) deals open in the form: the deal opens
+	// the way it did before part C, in place of the panel's entry. A closing drop goes to the guided
+	// Close step only while deals open on the guided page; otherwise to the form (v1.904.0), whose
+	// status field and Set as Lost ask for the same things.
 	side_fallback(side) {
 		const kit = this.kit;
-		if (side.kind === kit.CLOSING) {
+		if (side.kind === kit.CLOSING && this.guided()) {
 			this.open_close_step(side.name, true);
-		} else if (side.kind === kit.EDIT) {
+		} else if (side.kind === kit.EDIT || side.kind === kit.CLOSING) {
 			frappe.route_flags.replace_route = true;
 			this.open_record(side.name);
 			delete frappe.route_flags.replace_route;
 		} else {
-			const stage = kit.stage_by_key(this.model, side.stage);
 			this.go(Object.assign({}, this.target, { side: null }), true);
-			frappe.new_doc(OB_DOCTYPE, stage ? { status: stage.label } : {});
+			this.new_in_form(side.stage);
 		}
 	}
 
@@ -580,7 +621,8 @@ class OpportunityBoard {
 	}
 
 	// The panel's "Open full page": the guided page in place of the panel's entry, so Back from it lands
-	// on the board. A link into one tab of the form opens the form there.
+	// on the board; the form instead while deals open there (v1.904.0). A link into one tab of the form
+	// opens the form there.
 	open_full(name, step, tab) {
 		if (!name) return;
 		if (tab && window.sf_guided && typeof window.sf_guided.to_form === "function") {
@@ -588,7 +630,8 @@ class OpportunityBoard {
 			return;
 		}
 		frappe.route_flags.replace_route = true;
-		frappe.set_route(step ? [OB_GUIDED_PAGE, OB_DOCTYPE, name, step] : [OB_GUIDED_PAGE, OB_DOCTYPE, name]);
+		if (!this.guided()) this.open_record(name);
+		else frappe.set_route(step ? [OB_GUIDED_PAGE, OB_DOCTYPE, name, step] : [OB_GUIDED_PAGE, OB_DOCTYPE, name]);
 		delete frappe.route_flags.replace_route;
 	}
 

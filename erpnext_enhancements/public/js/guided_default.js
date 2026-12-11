@@ -3,7 +3,8 @@
  *
  * The operations manager, 2026-10-13: "I want these guided setups to be the default for new and existing documents
  * of the DocTypes we are making guided setups for." Those DocTypes are frappe.boot.sf_guided
- * (form_kit.config.CONFIGS; Opportunity today), for people who may open the guided page.
+ * (form_kit.config.CONFIGS), for people who may open the guided page, whose config does not say
+ * otherwise: since v1.904.0 none does (NOT EVERY FLOW IS THE DEFAULT, below).
  *
  * NEW. frappe.create_routes is v16's own hook for it: frappe.new_doc (the list's + Add, the
  * awesomebar, the Kanban's add card, the Customer form's Create > Opportunity in public/js/
@@ -35,9 +36,12 @@
  * back from a tagged entry steps back instead of pushing.
  *
  * NOT EVERY FLOW IS THE DEFAULT (form kit P8.1). A DocType whose sf_guided entry has `default: 0`
- * (its config's open_by_default False: Item, until the operations manager has reviewed its flow) keeps the form as
- * where its records open; nothing here redirects it. Its flow is reached on purpose: the form's
- * Guided button (has_flow), the guided page's start screen and /desk/guided-entry/Item/new.
+ * (its config's open_by_default False) keeps the form as where its records open; nothing here
+ * redirects it. Item, until the operations manager has reviewed its flow; Opportunity since v1.904.0,
+ * because the business owner wants the standard form back until the guided interface covers the rest
+ * of the system (form_kit/config/opportunity.py, which says how to revert). Its flow is reached on
+ * purpose: the form's Guided button (has_flow), the guided page's start screen and
+ * /desk/guided-entry/<DocType>/new. The Opportunity Board asks is_guided too.
  *
  * Kill switch: site_config `disable_guided_default` empties frappe.boot.sf_guided.
  */
@@ -126,7 +130,8 @@ const api = {
 		frappe.set_route("Form", doctype, name);
 		tag_entry(`guided:${key}`);
 	},
-	// The form's Guided button: this record opens on the guided page again, from now on.
+	// The form's Guided button: the guided page, and (for a DocType that opens there by default) this
+	// record opens there again from now on.
 	to_guided(doctype, name) {
 		api.forget_form(doctype, name);
 		const key = full_form_key(doctype, name);

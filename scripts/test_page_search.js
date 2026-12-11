@@ -377,6 +377,10 @@ console.log('matching');
 	check(find('x').length === 0 && find('').length === 0, 'one letter or nothing finds nothing');
 	check(find('zzzz').length === 0, 'an unknown word finds nothing');
 	check(!find('user').includes('User Profile'), "Frappe's own pages are not part of this section");
+	// v1.904.0: a New Opportunity is the Desk's own again (form_kit/config/opportunity.py), and an
+	// exact alias would put the guided page above Frappe's "New Opportunity".
+	check(!find('new opportunity').includes('Guided Entry'), '"new opportunity" does not offer the guided page');
+	check(find('guided')[0] === 'Guided Entry' && find('intake')[0] === 'Guided Entry', '"guided" and "intake" still find it');
 
 	// Exact alias outranks a title prefix: "board" is an alias of both boards.
 	const board = w.api.match('board', entries);

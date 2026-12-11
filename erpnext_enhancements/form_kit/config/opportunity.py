@@ -7,6 +7,15 @@ order, what each step is called and the one sentence that introduces it, which s
 which value streams, and what step 1 needs before the record can exist. It changes by PR, like
 the layout.
 
+**Not the default for now (v1.904.0, 2026-12-11).** The business owner wants the standard
+ERPNext Opportunity form back as where an Opportunity opens, existing and New, until the guided
+interface covers the rest of the system. So ``open_by_default`` is False, as Item's has been since
+P8.1: a record opens in the form, a New is the Desk's own New (``frappe.new_doc``), and the
+Opportunity Board opens a deal, and its "+" a new one, the same way. The guided page stays, reached on purpose: the
+form's *Guided* button, the guided page's start screen, ``/desk/guided-entry/Opportunity/new``.
+It is a business decision, not a judgement on the flow: to put the guided page back as where
+Opportunity opens, delete the ``open_by_default`` line below; nothing else changes.
+
 Section keys are the Section Break fieldnames. ``_top`` is the run of fields before the first
 Section Break (on Opportunity, the whole top of the Details tab), and a Tab Break whose first
 field is not a Section Break opens a section keyed by the tab's own fieldname
@@ -90,6 +99,10 @@ _COMPANY_CURRENCY = (
 
 CONFIG = {
 	"doctype": "Opportunity",
+	# 2026-12-11 (v1.904.0): the form, not the guided page, is where an Opportunity opens, by the
+	# business owner's decision, until the guided interface covers the rest of the system. Delete
+	# this line to make the guided page the default again (the module docstring has the detail).
+	"open_by_default": False,
 	# HTML fields whose content the form's JavaScript draws: there is nothing to fill in, and the
 	# flow cannot draw them. Each one's reason is what it is on the form.
 	"skip_fields": {
