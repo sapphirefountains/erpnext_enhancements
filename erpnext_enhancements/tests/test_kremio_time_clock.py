@@ -742,6 +742,36 @@ class Clock(unittest.TestCase):
 			},
 		}
 
+	def test_the_clock_event_location_is_kept_without_consent_or_tracking(self):
+		# Decision M: one location at each clock-in, switch and clock-out, as the kiosk keeps,
+		# whatever the trail's consent and switch say. Only the trail needs both.
+		def consent(version, accepted):
+			return {
+				"employee": EMPLOYEE,
+				"policy_version": version,
+				"accepted": accepted,
+				"recorded_at": L("2026-12-11 07:00:00"),
+			}
+
+		for name, tracking, consents in (
+			("no answer, tracking off", 0, []),
+			("declined", 1, [consent("2", 0)]),
+			("accepted an older notice", 1, [consent("1", 1)]),
+		):
+			with self.subTest(name):
+				_reset()
+				STATE["settings"]["enable_tracking"] = tracking
+				STATE["consents"] = consents
+				self.assertIsNone(TC.status(USER)["tracking"]["consent"]["accepted_at"])
+				TC.clock(USER, "in", self.event("2026-12-11 11:58:00"), target=("Project", "PROJ-1"))
+				_interval()
+				TC.clock(USER, "switch", self.event("2026-12-11 11:59:00"), target=("Project", "PROJ-1"))
+				TC.clock(USER, "out", self.event("2026-12-11 11:59:30"))
+				self.assertEqual(
+					[(c["action"], c["lat"], c["lng"], c["accuracy"]) for c in STATE["log_time_calls"]],
+					[(a, 40.76, -111.89, 9.0) for a in ("Start", "Switch", "Stop")],
+				)
+
 	def test_clock_in_goes_through_log_time_with_the_events_time_and_source(self):
 		outcome = TC.clock(
 			USER,

@@ -79,8 +79,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     exception's type. That row is written directly, not through `frappe.log_error`, which also
     stores whatever the request's `form_dict` holds as metadata (read at v16.63.2), and with no
     message a traceback with every frame's local variables. Kremio Connect already takes a clock
-    call's inputs out of the form_dict; this does not rely on it. A clock event's `anchor` is
-    stored as before.
+    call's inputs out of the form_dict; this does not rely on it.
+  - **The clock event's location is kept as the kiosk keeps it (decision M).** One location at each
+    clock-in, job switch and clock-out (the event's `anchor`) is stored with the event whenever the
+    phone sends one. That holds whether or not the person accepted the current notice and whether
+    tracking is on. Only the trail between events needs both.
   - **Self only.** No input names an employee, and every function refuses a `user` that is not
     the session user. An interval that is not the caller's answers as if it did not exist.
 - **`Job Interval.pause_log`** (Long Text, hidden, read-only, **no default**). Job Interval kept
@@ -95,9 +98,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Written only by the clock (`in_create`, every field read-only). HR and Projects Managers read it,
   and an Employee reads their own rows.
 - **Time Kiosk Settings: Location Notice (Kremio)**, with `tracking_consent_text` (the notice) and
-  `tracking_policy_version`. The app shows the notice before it asks for background location, and
-  an answer to an older version is refused (`notice_changed`). Change the version when the text
-  changes, and everyone is asked again. The tracking policy the phone follows (distance filter,
+  `tracking_policy_version`. The app shows the notice before it asks for location, and an answer
+  to an older version is refused (`notice_changed`). Change the version when the text changes, and
+  everyone is asked again. The default text says what W4's engine on the phone does. It records
+  while the screen is off or other apps are in use, never starts from the background, and shows a
+  notification the whole time. It also says that one location is kept at each clock-in, job switch
+  and clock-out even without tracking. The backfill writes this text into the live settings, so it
+  is staff-facing, and the operations manager approves it before merge. The tracking policy the phone follows (distance filter,
   heartbeat, accuracy, batch size, shift limit) is read from the existing settings (decision F);
   `high_accuracy` 0, prod's value today, is Kremio's `balanced`.
 - **The Time Kiosk in Kremio's Apps section** (`add_to_apps_screen`, route `/kiosk`). Frappe reads
@@ -118,7 +125,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- `tests/test_kremio_time_clock.py` (bench-free, its own CI step, 81 tests). It covers each rule
+- `tests/test_kremio_time_clock.py` (bench-free, its own CI step, 82 tests). It covers each rule
   above on the real `workforce/time_clock.py`, with the kiosk's own pause-log and point-id helpers
   cut in by `ast`, a fake `kremio_connect`, and `log_time` run through to show the kiosk's
   behavior is unchanged. One test makes the Nearest ranking fail with the coordinates in the

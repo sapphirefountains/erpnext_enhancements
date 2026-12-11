@@ -620,7 +620,9 @@ Everything lands in the tables the kiosk already uses:
   `api.time_kiosk._log_time` with the event's own time (`at`), so the one-open-interval rule, the
   site and off-site verdict, the photo gate, tracking health, the Timesheet sync, overlap and the
   submitted-day lock all hold exactly as at `/kiosk`. `opened_via` / `closed_via` read `Kremio`.
-  Off-site is flagged and never refused, as at the kiosk.
+  Off-site is flagged and never refused, as at the kiosk. The event's own location (`anchor`) is
+  stored as the kiosk stores it, whether or not the person accepted the notice or tracking is on
+  (decision M). Only the trail between events needs both.
 - **Late offline events** (decision D): one made offline more than 12 hours before it reached the
   site is refused (`event_too_old`), one before the person's latest event from any client is
   refused (`event_out_of_order`), and one that arrived more than 10 minutes late is recorded but
