@@ -4672,6 +4672,39 @@ assistant_skills = [
 ]
 
 # ---------------------------------------------------------------------------
+# Kremio Connect integration: the Time Clock provider (v1.908.0)
+# ---------------------------------------------------------------------------
+# Read ONLY by kremio_connect, which is NOT installed on this site today: its provider loader
+# imports the dotted path below. On a site without it these are inert strings. Nothing else in
+# this app imports kremio_actions/*, kremio_actions/time_clock.py guards its own import of
+# kremio_connect, and kremio_connect stays out of required_apps, so a site without it installs,
+# migrates and runs exactly as before. Installing it on Sapphire needs the operations manager's
+# OK after a TEST dry run.
+#
+# The provider is an adapter: every rule lives in workforce/time_clock.py, which records every
+# clock event through the kiosk's own api.time_kiosk._log_time, so a clock-in from the Kremio app
+# and one from /kiosk keep the same rules and land in the same Job Interval. Contract: Kremio
+# Connect's docs/TIMECLOCK.md, protocol "1". See kremio_actions/README.md.
+kremio_time_clock = ["erpnext_enhancements.kremio_actions.time_clock.SapphireTimeClock"]
+
+# The Time Kiosk in the Kremio app's Apps section (v1.908.0). Frappe reads this same hook for
+# its own /apps screen AND for where a person lands after signing in: frappe.apps.get_default_path
+# (read at v16.63.2) sends anyone with no default app to the /apps picker as soon as there is
+# more than one entry and one of them is not under /desk. On prod that is most staff, since the
+# system default app is blank. So has_permission is True only while Kremio asks for the site's
+# apps (a request to kremio_connect's API) and only for a user with an Employee: Frappe's own
+# screen and the sign-in landing never see the entry. Do not drop the has_permission.
+add_to_apps_screen = [
+	{
+		"name": "erpnext_enhancements",
+		"title": "Time Kiosk",
+		"route": "/kiosk",
+		"logo": "/assets/erpnext_enhancements/kiosk/icons/kiosk-icon-192.png",
+		"has_permission": "erpnext_enhancements.workforce.time_clock.kiosk_in_kremio_apps",
+	},
+]
+
+# ---------------------------------------------------------------------------
 # Runtime framework monkeypatches
 # ---------------------------------------------------------------------------
 # Carried in app code so they survive `bench update` (vs. editing apps/frappe).

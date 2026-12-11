@@ -7,6 +7,108 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.908.0] - 2026-12-11
+
+### Added
+
+- **Kremio's Time Clock can run on Sapphire's own tables.** Kremio is Infinary's phone app for
+  Frappe sites. Its server half, Kremio Connect, offers a time clock to any app that supplies a
+  *provider* (Kremio Connect's `docs/TIMECLOCK.md`, protocol "1", built against
+  infinary-io/kremio-connect#44 at `32bf0484`). This app is now the first provider:
+  `kremio_actions/time_clock.SapphireTimeClock`, named in the new `kremio_time_clock` hook. A
+  technician can clock in, pause, resume, switch jobs and clock out from the phone, with job
+  photos, and the phone records location points in the background while they are on the clock.
+  Features offered: `pause`, `switch`, `summary`, `photos`. **Kremio Connect is not installed on
+  Sapphire, so none of this runs yet.** The adapter guards its own `import kremio_connect`, nothing
+  else imports it, and `kremio_connect` stays out of `required_apps`, so a site without it
+  installs, migrates and runs as before. Installing it needs the operations manager's OK after a
+  TEST dry run.
+  - **Nothing is stored anywhere new.** Intervals are Job Intervals, points are Time Kiosk Log rows
+    and photos are Job Interval Photo rows, so the Location Timeline, tracking health, photo
+    reports, labor cost and payroll read the phone's records the way they read the kiosk's. The
+    adapter is thin. Every rule is a plain function in `workforce/time_clock.py`, which never
+    imports Kremio Connect, and each one calls the kiosk's own code rather than copying it.
+  - **Every clock event goes through the kiosk's `log_time`.** Its work moved into a new,
+    unwhitelisted `api.time_kiosk._log_time(..., at=None, hold_reason=None, via=None)`. So the
+    one-open-interval rule, the site and off-site verdict, the photo gate, tracking health, the
+    Timesheet sync, overlap and the submitted-day lock hold the same way for the phone. The
+    whitelisted `log_time` keeps its exact signature and passes the same arguments through:
+    nothing reachable over HTTP can choose the time an event is recorded at.
+  - **Late offline events are held for approval (decision D).** A phone offline in a basement
+    still clocks out, and the event reaches the site later. One more than 12 hours old is refused
+    (`event_too_old`), and so is one before the person's latest event from any client
+    (`event_out_of_order`). One that arrives more than 10 minutes late is recorded at its own time
+    but held: `_log_time` calls `time_edits.record_edit` before the change, so the interval waits,
+    out of payroll and off the Timesheet, as a hand edit does. Kremio Connect applies the same
+    rules first, and this module applies them again rather than trust them. Every time in and out
+    is epoch ms (UTC), so a daylight-saving change neither adds nor removes an hour of lateness.
+    A non-numeric or non-finite time is refused cleanly.
+  - **No location point after a clock-out made somewhere else.** The kiosk, a manager's on-behalf
+    close or the hourly auto-close can end an interval while the phone still thinks it is open,
+    and its queue keeps sending. `open_spans` reads the interval fresh on every call, so a
+    clock-out from anywhere ends the open time at once. `points` refuses any point outside it
+    (`outside_interval`) itself, though Kremio Connect filters on `open_spans` first, and the same
+    goes for a point on another person's interval. Points taken on a break are refused the same
+    way. `status` names the latest closed interval and its end (`last_interval: {id, ended_ms}`)
+    when nothing is open. The adapter passes that on only to a Kremio Connect whose status model
+    has a field for it, because those models refuse unknown keys.
+  - **Points are stored once each,** with the batch ingest's own id handling (v1.907.0) and the
+    unique `client_id`. A repeat is answered `duplicate`, which the app treats as accepted. The
+    source is mapped to `fix_source` (`background` → Background, `catch_up` → Catch-up, ...), and
+    the batch's device (OS, app version, permission, precise, power saver) goes into
+    `device_agent`, where a refused permission can be told from a dead zone.
+  - **Photo uploads are written by the provider,** because Kremio Connect's generic upload needs
+    write permission on the document and a technician only reads Job Interval. They go only onto
+    the caller's own interval and only for a photo registered on it. The file must be an image by
+    both name and first bytes (JPEG, PNG, HEIC/HEIF, WebP), at most 25 MB, and is stored private.
+    A re-upload stores nothing twice.
+  - **Self only.** No input names an employee, and every function refuses a `user` that is not
+    the session user. An interval that is not the caller's answers as if it did not exist.
+- **`Job Interval.pause_log`** (Long Text, hidden, read-only, **no default**). Job Interval kept
+  only a running pause total and the current pause, so nothing could say *when* an interval was
+  open, which `open_spans` needs. `_log_time` now records each pause's start and end for every
+  client, kiosk included, because the same interval may be paused at the kiosk and tracked from
+  the phone. An interval from before this release reads as one span from start to end. There is no
+  default on purpose: on a normal doctype a new column's default is written into every existing
+  row by the `ALTER`, which would give old intervals a log that claims no pauses.
+- **Time Clock Consent** (Workforce, new DocType, decision E). It records one row each time a
+  person accepts or declines the location notice, with the notice version and the device.
+  Written only by the clock (`in_create`, every field read-only). HR and Projects Managers read it,
+  and an Employee reads their own rows.
+- **Time Kiosk Settings: Location Notice (Kremio)**, with `tracking_consent_text` (the notice) and
+  `tracking_policy_version`. The app shows the notice before it asks for background location, and
+  an answer to an older version is refused (`notice_changed`). Change the version when the text
+  changes, and everyone is asked again. The tracking policy the phone follows (distance filter,
+  heartbeat, accuracy, batch size, shift limit) is read from the existing settings (decision F);
+  `high_accuracy` 0, prod's value today, is Kremio's `balanced`.
+- **The Time Kiosk in Kremio's Apps section** (`add_to_apps_screen`, route `/kiosk`). Frappe reads
+  the same hook for where a person lands after signing in. With a second entry not under `/desk`,
+  `frappe.apps.get_default_path` (read at v16.63.2) sends everyone with no default app to the
+  `/apps` picker instead of the desk, which on prod is most staff, because the system default app
+  is blank. So the entry's `has_permission` (`workforce.time_clock.kiosk_in_kremio_apps`) is true
+  only during a request to Kremio Connect's API, and only for a user with an Employee. Frappe's
+  own screen and the sign-in landing never see it.
+### Fixed
+
+- **The location notice's two defaults reach the existing settings row.** A `default` on a new
+  field of a Single never reaches the row that already exists. `patches/backfill_time_clock_notice_defaults`
+  calls the existing `backfill_time_kiosk_settings_defaults`, which fills a field only where
+  `tabSingles` has no row for it. That patch has already run on every site and will not run again,
+  hence a new entry. Its one-time policy flips are not applied again.
+
+### Tests
+
+- `tests/test_kremio_time_clock.py` (bench-free, its own CI step, 74 tests). It covers each rule
+  above on the real `workforce/time_clock.py`, with the kiosk's own pause-log and point-id helpers
+  cut in by `ast`, a fake `kremio_connect`, and `log_time` run through to show the kiosk's
+  behavior is unchanged.
+
+### Notes
+
+**Deploy.** `bench migrate`: one new DocType (Time Clock Consent), one new Job Interval column (`pause_log`),
+two new Time Kiosk Settings fields and the backfill patch. No new Python package. With Kremio
+Connect absent, nothing else changes.
+
 ## [1.907.0] - 2026-12-11
 
 ### Fixed

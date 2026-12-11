@@ -1,0 +1,1083 @@
+# Copyright (c) 2026, Sapphire Fountains and contributors
+# For license information, please see license.txt
+
+"""Sapphire's rules for Kremio's time clock (v1.908.0).
+
+Kremio is Infinary's mobile app for Frappe; its server app, Kremio Connect, offers a time clock
+with background location to any site app that implements its provider interface (Kremio
+Connect's ``docs/TIMECLOCK.md``, protocol "1"). ``kremio_actions/time_clock.py`` is that provider
+for this app, and it is only an adapter: every rule is here, in plain functions that never import
+``kremio_connect``, so this module loads, and its suite runs, on a site and a test runner
+without it.
+
+**Nothing is stored anywhere new.** Intervals are Job Intervals, points are Time Kiosk Log rows,
+photos are Job Interval Photo rows (decision A), so the Location Timeline, tracking health, the
+photo reports, labor cost and payroll read Kremio's records exactly as they read the kiosk's. The
+one new table is Time Clock Consent (decision E). Each function calls the kiosk's own code
+(``api/time_kiosk.py``) instead of copying it: clocking goes through ``_log_time``, the same
+function the kiosk's ``log_time`` runs; photos through ``record_job_photo``; points reuse the
+batch ingest's id handling.
+
+**Self only.** Every function takes ``user``, the signed-in user, and acts on that user's own
+Employee. No input names an employee. ``user`` must be the session user too, because the kiosk
+functions read ``frappe.session.user`` (:func:`_assert_session`).
+
+**Times.** Every instant this module receives or returns is epoch milliseconds, UTC (the
+contract's ``*_ms``), apart from the ``*_at`` strings in ``status``, which are ISO 8601 with the
+site's offset. A time that is not a finite number is refused, never let through (:func:`epoch_ms`).
+Job Interval's Datetime columns hold naive site-local times, so a conversion happens at every
+read and write; across the autumn daylight-saving change the repeated hour reads as its first
+occurrence, a limit of the columns rather than of this code.
+
+**Two kinds of refusal.** :class:`Refusal` is a clock refusal (``not_in``, ``photos_required``,
+``event_out_of_order`` ...), which the adapter raises as Kremio's ``conflict`` with
+``details.reason``. :class:`BadInput` is a malformed value, raised as Kremio's ``invalid_input``.
+Neither message ever repeats a location, a note or anything else the person sent: Kremio Connect
+writes them to its Action Log.
+
+**Never commits.** Kremio Connect runs each call in a savepoint with its exactly-once event row.
+"""
+
+import json
+import math
+import re
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+import frappe
+from frappe import _
+from frappe.utils import cint, flt, get_datetime, get_system_timezone, now_datetime
+
+#: Stamped as ``opened_via`` / ``closed_via`` on the intervals Kremio opens and closes, and as the
+#: ``source`` of a Time Clock Consent row.
+SOURCE = "Kremio"
+
+#: Decision D (Kremio-on-Sapphire plan, accepted 2026-12-11): an offline clock event keeps the
+#: phone's time when it is at most 12 hours old and not before the person's latest event, and is
+#: held for a manager's approval when it reaches the site more than 10 minutes after it happened.
+OFFLINE_MAX_AGE_MINUTES = 12 * 60
+OFFLINE_REVIEW_AFTER_MINUTES = 10
+
+#: A phone's clock may run this far ahead of the site's: Kremio Connect's own allowance for an
+#: open span, so a point it let through is never refused here for the same reason.
+FUTURE_SKEW_MS = 5 * 60 * 1000
+
+#: Before 2000-01-01 is a phone with no clock, not a time anyone worked.
+EARLIEST_MS = 946_684_800_000
+
+#: The contract's fix sources, as Time Kiosk Log stores them (``api.time_kiosk.FIX_SOURCES``).
+FIX_SOURCE_BY_KREMIO = {
+	"background": "Background",
+	"anchor": "Anchor",
+	"heartbeat": "Heartbeat",
+	"watch": "Watch",
+	"catch_up": "Catch-up",
+}
+
+#: Photos the app may upload: the file types a phone camera writes. The extension and the first
+#: bytes must both say image (:func:`_photo_kind`).
+PHOTO_EXTENSIONS = {"jpg": "jpg", "jpeg": "jpg", "png": "png", "heic": "heic", "heif": "heic", "webp": "webp"}
+#: A cap of this module's own, under the site's maximum file size that Kremio Connect checks first.
+MAX_PHOTO_BYTES = 25 * 1024 * 1024
+
+_ACTIVE = ("Open", "Paused")
+_SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+class Refusal(Exception):
+	"""A clock refusal the app understands: Kremio's ``conflict`` with ``details.reason``."""
+
+	def __init__(self, reason, message, **details):
+		super().__init__(message)
+		self.reason = reason
+		self.message = message
+		self.details = details
+
+
+class BadInput(Exception):
+	"""A malformed value: Kremio's ``invalid_input``."""
+
+	def __init__(self, message, **details):
+		super().__init__(message)
+		self.message = message
+		self.details = details
+
+
+# --------------------------------------------------------------------------- times
+
+
+def epoch_ms(value, what="time"):
+	"""``value`` as an int of epoch milliseconds, or :class:`BadInput`.
+
+	Refuses what is not a finite number (a string, a bool, None, NaN, infinity) and what falls
+	before 2000. Kremio Connect validates its inputs too; this module does not rely on that.
+	"""
+	if isinstance(value, bool) or not isinstance(value, int | float):
+		raise BadInput(_("The {0} must be a number of milliseconds.").format(what), field=what)
+	if isinstance(value, float) and not math.isfinite(value):
+		raise BadInput(_("The {0} must be a finite number.").format(what), field=what)
+	ms = int(value)
+	if ms < EARLIEST_MS:
+		raise BadInput(_("The {0} is before the year 2000.").format(what), field=what)
+	return ms
+
+
+def _finite(value):
+	return not isinstance(value, bool) and isinstance(value, int | float) and math.isfinite(value)
+
+
+def now_ms():
+	return site_naive_to_ms(now_datetime())
+
+
+def _zone():
+	return ZoneInfo(get_system_timezone())
+
+
+def ms_to_site_naive(ms):
+	"""Epoch ms as the naive site-local datetime a Datetime column stores."""
+	return datetime.fromtimestamp(ms / 1000, tz=UTC).astimezone(_zone()).replace(tzinfo=None)
+
+
+def site_naive_to_ms(value):
+	"""A Datetime column's naive site-local value (or its string) as epoch ms."""
+	value = get_datetime(value)
+	aware = value if value.tzinfo else value.replace(tzinfo=_zone())
+	return int(aware.timestamp() * 1000)
+
+
+def site_iso(value):
+	"""A naive site-local datetime (or its string) as ISO 8601 with the site's offset."""
+	if not value:
+		return None
+	value = get_datetime(value)
+	aware = value if value.tzinfo else value.replace(tzinfo=_zone())
+	return aware.astimezone(_zone()).isoformat()
+
+
+def _site_label(ms):
+	return ms_to_site_naive(ms).strftime("%Y-%m-%d %H:%M")
+
+
+# --------------------------------------------------------------------------- who
+
+
+def _assert_session(user):
+	"""The kiosk functions this module calls read ``frappe.session.user``: refuse to act for
+	anybody else, so ``user`` and the session can never disagree."""
+	if not user or user != frappe.session.user:
+		frappe.throw(_("The time clock acts only for the signed-in user."), frappe.PermissionError)
+
+
+def employee_for(user):
+	"""``(name, employee_name)`` of ``user``'s Employee, or None. The kiosk's own lookup."""
+	row = frappe.db.get_value("Employee", {"user_id": user}, ["name", "employee_name"], as_dict=True)
+	if not row:
+		return None
+	return row.get("name"), row.get("employee_name") or row.get("name")
+
+
+def require_employee(user):
+	_assert_session(user)
+	found = employee_for(user)
+	if not found:
+		raise Refusal("no_employee", _("You have no Employee record on this site."))
+	return found[0]
+
+
+def _time_kiosk():
+	from erpnext_enhancements.api import time_kiosk
+
+	return time_kiosk
+
+
+def _settings():
+	from erpnext_enhancements.workforce.doctype.time_kiosk_settings.time_kiosk_settings import get_settings
+
+	return get_settings()
+
+
+def _active_interval(employee, for_update=False):
+	return frappe.db.get_value(
+		"Job Interval",
+		{"employee": employee, "status": ["in", list(_ACTIVE)]},
+		["name", "status"],
+		as_dict=True,
+		for_update=for_update,
+	)
+
+
+def _state(active):
+	if not active:
+		return "out"
+	return "paused" if active.get("status") == "Paused" else "in"
+
+
+# --------------------------------------------------------------------------- policy
+
+
+def policy():
+	"""How the app tracks (decision F): Time Kiosk Settings as they are, never hard-coded here."""
+	settings = _settings()
+	return {
+		"distance_m": flt(settings.get("distance_filter_m")) or 25,
+		"heartbeat_s": cint(settings.get("heartbeat_seconds")) or 300,
+		"min_accuracy_m": flt(settings.get("min_accuracy_m")) or 100,
+		"anchor_accuracy_m": flt(settings.get("anchor_accuracy_m")) or 50,
+		"max_batch": min(max(cint(settings.get("max_batch_size")) or 50, 1), 500),
+		"accuracy": "high" if cint(settings.get("high_accuracy")) else "balanced",
+		"max_shift_hours": flt(settings.get("auto_close_after_hours")) or 16,
+	}
+
+
+def offline_events():
+	"""Decision D's limits, the single source for what the app is told and what is enforced."""
+	return {
+		"allowed": True,
+		"max_age_minutes": OFFLINE_MAX_AGE_MINUTES,
+		"review_after_minutes": OFFLINE_REVIEW_AFTER_MINUTES,
+	}
+
+
+# --------------------------------------------------------------------------- consent
+
+
+def consent_state(employee, settings=None):
+	"""The notice the app shows, and when this person accepted its current version (or None)."""
+	settings = settings or _settings()
+	version = str(settings.get("tracking_policy_version") or "1")
+	accepted_at = None
+	if employee and frappe.db.table_exists("Time Clock Consent"):
+		latest = frappe.get_all(
+			"Time Clock Consent",
+			filters={"employee": employee, "policy_version": version},
+			fields=["accepted", "recorded_at"],
+			order_by="recorded_at desc, creation desc",
+			limit_page_length=1,
+		)
+		if latest and cint(latest[0].get("accepted")):
+			accepted_at = site_iso(latest[0].get("recorded_at"))
+	return {
+		"required": True,
+		"policy_version": version,
+		"text_md": settings.get("tracking_consent_text") or "",
+		"accepted_at": accepted_at,
+	}
+
+
+def record_consent(user, policy_version, accepted, device=None):
+	"""Record the person's answer to the notice. Refuses an answer to a version that is no longer
+	current (``notice_changed``): the app then reads the status and shows the new text."""
+	employee = require_employee(user)
+	current = str(_settings().get("tracking_policy_version") or "1")
+	if str(policy_version or "") != current:
+		raise Refusal("notice_changed", _("The location notice has changed. Read the new one."))
+	device = device or {}
+	frappe.get_doc(
+		{
+			"doctype": "Time Clock Consent",
+			"employee": employee,
+			"user": user,
+			"policy_version": current,
+			"accepted": 1 if accepted else 0,
+			"recorded_at": now_datetime(),
+			"source": SOURCE,
+			"app_version": _text(device.get("app_version"), 32),
+			"device_os": _text(device.get("os"), 64),
+			"device_model": _text(device.get("model"), 140),
+			"location_permission": _text(device.get("permission"), 32),
+		}
+	).insert(ignore_permissions=True)
+
+
+def _text(value, limit):
+	return str(value)[:limit] if value not in (None, "") else None
+
+
+# --------------------------------------------------------------------------- status
+
+
+def status(user):
+	"""The person's clock: ``ProviderStatus``'s shape, plus ``last_interval`` (see below).
+
+	From the kiosk's own ``get_current_status`` and its photo gate. ``last_interval`` is the
+	person's most recent closed interval, ``{id, ended_ms}``, when nothing is open: a clock-out
+	made anywhere (the kiosk, a manager, the hourly auto-close) shows here at once, so the app can
+	stop tracking and drop points after ``ended_ms``. The adapter passes it on only to a Kremio
+	Connect whose status model has a field for it.
+	"""
+	_assert_session(user)
+	settings = _settings()
+	found = employee_for(user)
+	tracking = {
+		"enabled": bool(cint(settings.get("enable_tracking"))),
+		"consent": consent_state(found[0] if found else None, settings),
+	}
+	if not found:
+		return {"employee": None, "state": "out", "interval": None, "tracking": tracking}
+
+	from erpnext_enhancements.workforce import photo_gate
+
+	employee, employee_name = found
+	gate = photo_gate.bootstrap_payload(settings)
+	current = _time_kiosk().get_current_status() or {}
+	interval = _interval_payload(current) if current.get("name") else None
+	return {
+		"employee": {"name": employee, "title": employee_name},
+		"state": ("paused" if current.get("status") == "Paused" else "in") if interval else "out",
+		"interval": interval,
+		"tracking": tracking,
+		"photos": {
+			"required": bool(gate["require_job_photos"]),
+			"min": cint(gate["min_photos_per_interval"]) if gate["require_job_photos"] else 0,
+			"allow_skip": bool(gate["allow_photo_skip"]),
+			"require_reason": bool(gate["require_skip_reason"]),
+		},
+		"last_interval": None if interval else last_interval(employee),
+	}
+
+
+def _interval_payload(row):
+	time_kiosk = _time_kiosk()
+	project = row.get("project")
+	target = {"doctype": "Project", "name": project, "title": row.get("project_title") or project}
+	if target["title"] != project:
+		target["subtitle"] = project
+	if row.get("site_latitude") or row.get("site_longitude"):
+		target["site"] = {
+			"lat": flt(row.get("site_latitude")),
+			"lng": flt(row.get("site_longitude")),
+			"radius_m": flt(row.get("site_radius_m")),
+		}
+	paused = row.get("status") == "Paused"
+	return {
+		"id": row.get("name"),
+		"target": target,
+		"task": {"name": row["task"], "title": row.get("task_title") or row["task"]}
+		if row.get("task")
+		else None,
+		"activity": {"name": row["time_category"], "title": row["time_category"]}
+		if row.get("time_category")
+		else None,
+		"started_at": site_iso(row.get("start_time")),
+		"paused_at": site_iso(row.get("last_pause_time")) if paused else None,
+		"break_minutes": cint(row.get("planned_break_minutes")) or None,
+		"worked_seconds": int(time_kiosk._worked_seconds(row)),
+		"photo_count": cint(row.get("photo_count")),
+	}
+
+
+def last_interval(employee):
+	"""``{id, ended_ms}`` of the person's latest closed interval, or None."""
+	rows = frappe.get_all(
+		"Job Interval",
+		filters={"employee": employee, "status": "Completed", "end_time": ["is", "set"]},
+		fields=["name", "end_time"],
+		order_by="end_time desc",
+		limit_page_length=1,
+	)
+	if not rows:
+		return None
+	return {"id": rows[0].get("name"), "ended_ms": site_naive_to_ms(rows[0].get("end_time"))}
+
+
+# --------------------------------------------------------------------------- targets
+
+
+def targets(user, q=None, near=None, limit=20):
+	"""What the kiosk's picker offers (``get_kiosk_options``): Recent, Nearest (the five closest
+	sites to ``near``, which the kiosk works out in the browser and this works out here) and every
+	active Project matching ``q``, with the activity types and the site's default activity."""
+	require_employee(user)
+	from erpnext_enhancements.workforce.tracking_health import haversine_m
+
+	limit = min(max(cint(limit) or 20, 1), 50)
+	options = _time_kiosk().get_kiosk_options()
+	radius = flt(options.get("radius_m"))
+	by_name = {}
+	for project in options.get("projects") or []:
+		target = {
+			"doctype": "Project",
+			"name": project["value"],
+			"title": project.get("label") or project["value"],
+		}
+		if target["title"] != target["name"]:
+			target["subtitle"] = target["name"]
+		if project.get("lat") is not None and project.get("lng") is not None:
+			target["site"] = {"lat": flt(project["lat"]), "lng": flt(project["lng"]), "radius_m": radius}
+		by_name[target["name"]] = target
+
+	recent = [by_name[name] for name in options.get("recent_projects") or [] if name in by_name]
+
+	nearby = []
+	lat, lng = (near or {}).get("lat"), (near or {}).get("lng")
+	if _finite(lat) and _finite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180:
+		for target in by_name.values():
+			site = target.get("site")
+			if site:
+				nearby.append(
+					{**target, "distance_m": round(haversine_m(lat, lng, site["lat"], site["lng"]))}
+				)
+		nearby.sort(key=lambda t: t["distance_m"])
+		nearby = nearby[:5]
+
+	needle = (q or "").strip().lower()
+	results = sorted(
+		(
+			t
+			for t in by_name.values()
+			if not needle or needle in t["title"].lower() or needle in t["name"].lower()
+		),
+		key=lambda t: t["title"].lower(),
+	)
+	activities = [
+		{"name": a["value"], "title": a.get("label") or a["value"]}
+		for a in options.get("activity_types") or []
+	]
+	default_activity = _settings().get("default_time_category") or None
+	return {
+		"recent": recent[:limit],
+		"nearby": nearby,
+		"results": results[:limit],
+		"activities": activities,
+		"default_activity": default_activity,
+	}
+
+
+def tasks(user, doctype, name):
+	"""The open tasks under a Project, as the kiosk's task picker lists them."""
+	require_employee(user)
+	project = _project_target(doctype, name)
+	return [
+		{"name": t["value"], "title": t.get("label") or t["value"]}
+		for t in _time_kiosk().get_tasks_for_project(project)
+	]
+
+
+def _project_target(doctype, name):
+	"""The Project a target names, which the caller may read. Only Projects are clocked onto."""
+	if doctype != "Project" or not isinstance(name, str) or not name:
+		raise BadInput(_("Only a Project can be clocked onto here."), field="target")
+	_time_kiosk()._require_project_read(name)
+	return name
+
+
+# --------------------------------------------------------------------------- events
+
+
+def last_event_ms(user):
+	"""When the person's latest clock event happened, on any client, as epoch ms (or None).
+
+	The latest start, end or pause of any of their intervals, and the resumes ``pause_log``
+	records for the most recent one. Kremio Connect refuses an event before it as out of order,
+	so an offline event can never land before something the kiosk or a manager already did.
+	"""
+	found = employee_for(user)
+	if not found:
+		return None
+	rows = frappe.db.sql(
+		"""
+		select max(start_time), max(end_time), max(last_pause_time)
+		from `tabJob Interval`
+		where employee = %(employee)s
+		""",
+		{"employee": found[0]},
+	)
+	times = [t for t in (rows[0] if rows else ()) if t]
+	latest = frappe.get_all(
+		"Job Interval",
+		filters={"employee": found[0]},
+		fields=["name"],
+		order_by="start_time desc",
+		limit_page_length=1,
+	)
+	if latest and _has_pause_log():
+		raw = frappe.db.get_value("Job Interval", latest[0].get("name"), "pause_log")
+		for paused_at, resumed_at in _time_kiosk()._pause_log_entries(raw):
+			times.extend(t for t in (paused_at, resumed_at) if t)
+	if not times:
+		return None
+	return max(site_naive_to_ms(t) for t in times)
+
+
+def _has_pause_log():
+	"""False in the minutes between a deploy's new code and its ``bench migrate``."""
+	try:
+		return bool(frappe.db.has_column("Job Interval", "pause_log"))
+	except Exception:
+		return False
+
+
+def check_event_time(at_ms, received_ms, online, review_required, latest_ms, now):
+	"""Decision D's rules, applied again here: ``(at_ms, hold)``, or a :class:`Refusal`.
+
+	Kremio Connect applies them before the provider is called. This module does not rely on that:
+	it refuses an offline event older than ``OFFLINE_MAX_AGE_MINUTES`` (``event_too_old``) and any
+	event before the person's latest one (``event_out_of_order``), and holds an offline event that
+	arrived more than ``OFFLINE_REVIEW_AFTER_MINUTES`` late, as well as any event Kremio Connect
+	flagged. Pure, on epoch ms only, so the rules read the same across a daylight-saving change.
+	"""
+	at_ms = min(epoch_ms(at_ms, "event time"), now)
+	received_ms = epoch_ms(received_ms, "received time")
+	late_ms = max(received_ms - at_ms, 0)
+	if not online and late_ms > OFFLINE_MAX_AGE_MINUTES * 60_000:
+		raise Refusal(
+			"event_too_old",
+			_("This clock event is more than {0} minutes old. Add the time as missed time.").format(
+				OFFLINE_MAX_AGE_MINUTES
+			),
+			max_age_minutes=OFFLINE_MAX_AGE_MINUTES,
+		)
+	if latest_ms is not None and at_ms < latest_ms:
+		raise Refusal(
+			"event_out_of_order",
+			_("This clock event happened before your latest one. Add the time as missed time."),
+			last_event_at=site_iso(ms_to_site_naive(latest_ms)),
+		)
+	hold = bool(review_required) or (not online and late_ms > OFFLINE_REVIEW_AFTER_MINUTES * 60_000)
+	return at_ms, hold
+
+
+def _hold_reason(kind, at_ms, received_ms):
+	minutes = max((received_ms - at_ms) // 60_000, 0)
+	return _(
+		"A clock event ({0}, {1}) made in the Kremio app while it was offline reached the site {2} minutes "
+		"after it happened, so it waits for approval."
+	).format(kind, _site_label(at_ms), minutes)
+
+
+def clock(
+	user,
+	kind,
+	event,
+	target=None,
+	task=None,
+	activity=None,
+	note=None,
+	offsite_acknowledged=False,
+	break_minutes=None,
+	skip_reason=None,
+):
+	"""Record a clock event at the time Kremio Connect accepted (``event["at_ms"]``).
+
+	``kind`` is ``in``, ``pause``, ``resume``, ``switch`` or ``out``; ``event`` is the
+	``AcceptedEvent`` as a dict. Goes through the kiosk's ``_log_time``, so every rule the kiosk
+	keeps (one open interval, the site and off-site verdict, the photo gate, tracking health, the
+	Timesheet sync, overlap, the submitted-day lock) holds the same way. A late offline event is
+	held through the time-edit approval (``_log_time``'s ``hold_reason``).
+
+	Off-site is flagged and never refused, as at the kiosk: ``offsite_unacknowledged`` is never
+	raised. Returns ``ClockOutcome``'s shape.
+	"""
+	employee = require_employee(user)
+	if kind not in ("in", "pause", "resume", "switch", "out"):
+		raise BadInput(_("Unknown clock event."), field="kind")
+	now = now_ms()
+	received_ms = (
+		epoch_ms(event.get("received_ms"), "received time") if event.get("received_ms") is not None else now
+	)
+	online = bool(event.get("online"))
+	# Serialize this person's clock events, then read their state as it is now.
+	frappe.db.get_value("Employee", employee, "name", for_update=True)
+	at_ms, hold = check_event_time(
+		event.get("at_ms"), received_ms, online, event.get("review_required"), last_event_ms(user), now
+	)
+	active = _active_interval(employee, for_update=True)
+	state = _state(active)
+
+	lat = lng = accuracy = None
+	anchor = event.get("anchor") or None
+	if (
+		anchor
+		and _finite(anchor.get("lat"))
+		and _finite(anchor.get("lng"))
+		and _finite(anchor.get("accuracy_m"))
+	):
+		if -90 <= anchor["lat"] <= 90 and -180 <= anchor["lng"] <= 180 and anchor["accuracy_m"] >= 0:
+			lat, lng, accuracy = anchor["lat"], anchor["lng"], anchor["accuracy_m"]
+
+	project = None
+	if kind in ("in", "switch"):
+		project = _project_target(*(target or (None, None)))
+		if task:
+			task_project = frappe.db.get_value("Task", task, "project")
+			if task_project != project:
+				raise BadInput(_("That task is not under the chosen project."), field="task")
+
+	if kind == "in" and state != "out":
+		raise Refusal("already_in", _("You're already clocked in."))
+	if kind in ("pause", "switch", "out") and state == "out":
+		raise Refusal("not_in", _("You're not on the clock."))
+	if kind == "pause" and state != "in":
+		raise Refusal("not_in", _("You're not working right now: resume first."))
+	if kind == "resume" and state != "paused":
+		raise Refusal("not_paused", _("You're not paused."))
+	if kind in ("switch", "out"):
+		_check_photo_gate(active["name"], skip_reason)
+
+	action = {"in": "Start", "pause": "Pause", "resume": "Resume", "switch": "Switch", "out": "Stop"}[kind]
+	result = _time_kiosk()._log_time(
+		project=project,
+		action=action,
+		lat=lat,
+		lng=lng,
+		description=note,
+		task=task,
+		time_category=activity,
+		skip_reason=skip_reason,
+		accuracy=accuracy,
+		offsite_acknowledged=1 if offsite_acknowledged else 0,
+		break_minutes=break_minutes,
+		at=ms_to_site_naive(at_ms),
+		hold_reason=_hold_reason(kind, at_ms, received_ms) if hold else None,
+		via=SOURCE,
+	)
+	offsite = None
+	if kind in ("in", "switch", "out"):
+		offsite = _offsite(result.get("offsite"))
+	return {"held_for_review": hold, "offsite": offsite}
+
+
+def _offsite(block):
+	"""``log_time``'s off-site block as the contract's ``Offsite``; None when unknown."""
+	if not block or block.get("flagged") is None:
+		return None
+	radius = flt(block.get("radius_m"))
+	distance = block.get("distance_m")
+	return {
+		"flagged": bool(block.get("flagged")),
+		"distance_m": flt(distance) if distance is not None else None,
+		"radius_m": radius or None,
+		"site_title": block.get("site") or None,
+	}
+
+
+def _check_photo_gate(interval_name, skip_reason):
+	"""Refuse ``photos_required`` before ``_log_time`` runs, with the numbers the app needs.
+
+	``photo_gate.check`` decides, exactly as at the kiosk; its plain refusal is turned into the
+	contract's, and the message it queued is cleared so it never reaches the person twice.
+	"""
+	from erpnext_enhancements.workforce import photo_gate
+
+	settings = _settings()
+	doc = frappe.get_doc("Job Interval", interval_name)
+	try:
+		photo_gate.check(doc, skip_reason=skip_reason, settings=settings)
+	except frappe.ValidationError:
+		try:
+			frappe.clear_last_message()
+		except Exception:
+			pass
+		raise Refusal(
+			"photos_required",
+			_("Take at least {0} photo(s) of this job first.").format(photo_gate.minimum_photos(settings)),
+			min=photo_gate.minimum_photos(settings),
+			have=photo_gate.photos_captured(doc),
+			allow_skip=bool(cint(settings.get("allow_photo_skip"))),
+			require_reason=bool(cint(settings.get("require_skip_reason"))),
+		) from None
+
+
+# --------------------------------------------------------------------------- open time and points
+
+
+def _own_interval(employee, interval_id, fields):
+	if not employee or not isinstance(interval_id, str) or not interval_id:
+		return None
+	return frappe.db.get_value(
+		"Job Interval", {"name": interval_id, "employee": employee}, fields, as_dict=True
+	)
+
+
+def _span_fields():
+	fields = ["name", "status", "start_time", "end_time", "last_pause_time"]
+	return [*fields, "pause_log"] if _has_pause_log() else fields
+
+
+def spans_for(row):
+	"""The interval's open time as ``[[start_ms, end_ms or None], ...]``. Pure.
+
+	Start to the first pause, each resume to the next pause, the last resume to the end. ``None``
+	as the last end means open now. A Paused interval ends at its pause; a Completed one at its
+	``end_time``, whoever closed it. An interval paused and resumed before ``pause_log`` existed
+	(before v1.908.0) has no record of when, so it reads as one span from start to end.
+	"""
+	start = get_datetime(row.get("start_time")) if row.get("start_time") else None
+	if start is None:
+		return []
+	if row.get("status") == "Completed":
+		end = get_datetime(row["end_time"]) if row.get("end_time") else start
+	elif row.get("status") == "Paused" and row.get("last_pause_time"):
+		end = get_datetime(row["last_pause_time"])
+	else:
+		end = None
+
+	pauses = []
+	for paused_at, resumed_at in _time_kiosk()._pause_log_entries(row.get("pause_log")):
+		try:
+			pauses.append((get_datetime(paused_at), get_datetime(resumed_at) if resumed_at else None))
+		except Exception:
+			continue
+	pauses.sort(key=lambda p: p[0])
+
+	spans, cursor = [], start
+	for paused_at, resumed_at in pauses:
+		if cursor is None:
+			break
+		if paused_at > cursor:
+			spans.append([cursor, paused_at])
+		if resumed_at is None:
+			cursor = None
+		elif resumed_at > cursor:
+			cursor = resumed_at
+	if cursor is not None:
+		spans.append([cursor, end])
+
+	out = []
+	for span_start, span_end in spans:
+		if end is not None:
+			if span_start >= end:
+				continue
+			span_end = end if span_end is None or span_end > end else span_end
+		out.append([site_naive_to_ms(span_start), site_naive_to_ms(span_end) if span_end else None])
+	return out
+
+
+def open_spans(user, interval_id):
+	"""The caller's interval's open time, read fresh on every call; None when it is not theirs."""
+	_assert_session(user)
+	found = employee_for(user)
+	row = _own_interval(found[0] if found else None, interval_id, _span_fields())
+	if not row:
+		return None
+	return [{"start_ms": start, "end_ms": end} for start, end in spans_for(row)]
+
+
+def _inside(t_ms, spans, now):
+	return any(start <= t_ms <= (end if end is not None else now + FUTURE_SKEW_MS) for start, end in spans)
+
+
+def _fix_problem(fix):
+	"""``invalid`` when a fix's numbers can't be a position, else None."""
+	numbers = [fix.get(k) for k in ("t_ms", "lat", "lng", "accuracy_m")]
+	if not all(_finite(n) for n in numbers):
+		return "invalid"
+	for key in ("altitude_m", "speed_mps", "heading_deg"):
+		if fix.get(key) is not None and not _finite(fix.get(key)):
+			return "invalid"
+	if not (-90 <= fix["lat"] <= 90 and -180 <= fix["lng"] <= 180) or fix["accuracy_m"] < 0:
+		return "invalid"
+	if fix["t_ms"] < EARLIEST_MS:
+		return "invalid"
+	if FIX_SOURCE_BY_KREMIO.get(fix.get("source")) is None:
+		return "invalid"
+	return None
+
+
+def device_summary(device):
+	"""The batch's ``device`` block as one line for ``Time Kiosk Log.device_agent``, where a
+	manager reading a row (or the Location Timeline's export) can tell a refused permission or a
+	power saver from a dead zone."""
+	device = device or {}
+	parts = [f"{SOURCE} {device.get('app_version') or '?'}", str(device.get("os") or "?")]
+	if device.get("model"):
+		parts.append(str(device["model"]))
+	parts.append(f"permission={device.get('permission') or 'unknown'}")
+	parts.append(f"precise={'yes' if device.get('precise') else 'no'}")
+	if device.get("power_saver") is not None:
+		parts.append(f"power_saver={'yes' if device.get('power_saver') else 'no'}")
+	if device.get("app_state"):
+		parts.append(f"app_state={device['app_state']}")
+	return "; ".join(parts)[:1000]
+
+
+def points(user, interval_id, fixes, device=None, batch_uid=None):
+	"""Store the caller's points for their interval, each ``uid`` once. Returns ``PointsOutcome``.
+
+	**Never trusts the caller.** Kremio Connect keeps only points inside :func:`open_spans`; this
+	refuses them again: a point of an interval that is not the caller's, or whose time is not
+	inside the interval's open time, is ``outside_interval``. That includes every point after a
+	clock-out made anywhere else (the kiosk, a manager, the auto-close), however the phone came
+	to send it. A point whose numbers are not finite, or out of range, is ``invalid``.
+
+	A ``uid`` already stored, or repeated in the batch, is ``duplicate`` (the app treats it as
+	accepted). The id handling is the batch ingest's (``_storable_client_id``,
+	``_known_client_ids``, the ``UniqueValidationError`` race). A fix worse than
+	``min_accuracy_m`` is stored as ``Low Accuracy`` when ``keep_low_accuracy_fixes`` is on, and
+	refused ``low_accuracy`` when it is off. Each stored point is a Time Kiosk Log row with the
+	``uid`` as ``client_id``, the source mapped (``background`` is ``Background``, ``catch_up``
+	``Catch-up`` ...) and the batch's device in ``device_agent``. Every point given gets exactly one
+	answer.
+	"""
+	_assert_session(user)
+	time_kiosk = _time_kiosk()
+	found = employee_for(user)
+	employee = found[0] if found else None
+	row = _own_interval(employee, interval_id, _span_fields())
+	spans = spans_for(row) if row else []
+	settings = _settings()
+	min_accuracy = flt(settings.get("min_accuracy_m"))
+	keep_low_accuracy = bool(cint(settings.get("keep_low_accuracy_fixes")))
+	now = now_ms()
+	agent = device_summary(device)
+
+	accepted, rejected, candidates, seen = [], [], [], set()
+	for fix in fixes or []:
+		uid = str(fix.get("uid") or "")
+		key = uid.lower()
+		if key in seen:
+			rejected.append({"uid": uid, "reason": "duplicate"})
+			continue
+		seen.add(key)
+		problem = _fix_problem(fix)
+		if problem:
+			rejected.append({"uid": uid, "reason": problem})
+		elif not row or not _inside(int(fix["t_ms"]), spans, now):
+			rejected.append({"uid": uid, "reason": "outside_interval"})
+		else:
+			candidates.append((uid, fix))
+
+	dedupe = time_kiosk._client_id_column_exists()
+	known = (
+		time_kiosk._known_client_ids(
+			[i for i in (time_kiosk._storable_client_id(u) for u, _f in candidates) if i]
+		)
+		if dedupe and candidates
+		else set()
+	)
+	count, latest = 0, None
+	for uid, fix in candidates:
+		stored_id = time_kiosk._storable_client_id(uid) if dedupe else None
+		if stored_id and stored_id.lower() in known:
+			rejected.append({"uid": uid, "reason": "duplicate"})
+			continue
+		log_status = "Success"
+		if min_accuracy and fix["accuracy_m"] > min_accuracy:
+			if not keep_low_accuracy:
+				rejected.append({"uid": uid, "reason": "low_accuracy"})
+				continue
+			log_status = "Low Accuracy"
+		timestamp = ms_to_site_naive(int(fix["t_ms"]))
+		values = {
+			"doctype": "Time Kiosk Log",
+			"employee": employee,
+			"user": user,
+			"job_interval": row.get("name"),
+			"timestamp": timestamp,
+			"latitude": fix["lat"],
+			"longitude": fix["lng"],
+			"accuracy": fix["accuracy_m"],
+			"speed": fix.get("speed_mps"),
+			"heading": fix.get("heading_deg"),
+			"altitude": fix.get("altitude_m"),
+			"device_agent": agent,
+			"log_status": log_status,
+			"fix_source": FIX_SOURCE_BY_KREMIO[fix["source"]],
+		}
+		if stored_id:
+			values["client_id"] = stored_id
+		try:
+			frappe.get_doc(values).insert(ignore_permissions=True)
+		except frappe.UniqueValidationError:
+			if not stored_id:
+				raise
+			# A request carrying this point stored it between the look-up and this insert. Its
+			# queued "must be unique" message is for nobody.
+			frappe.clear_last_message()
+			rejected.append({"uid": uid, "reason": "duplicate"})
+			known.add(stored_id.lower())
+			continue
+		accepted.append(uid)
+		if stored_id:
+			known.add(stored_id.lower())
+		if log_status in time_kiosk.TRACKED_STATUSES:
+			count += 1
+			latest = timestamp if latest is None or timestamp > latest else latest
+	if count:
+		time_kiosk._touch_interval_fixes(row.get("name"), count, latest)
+
+	active = _active_interval(employee) if employee else None
+	return {
+		"accepted": accepted,
+		"rejected": rejected,
+		"state": _state(active),
+		"interval_id": active.get("name") if active else None,
+	}
+
+
+# --------------------------------------------------------------------------- summary
+
+
+def summary(user):
+	"""What the kiosk's clock-out sheet shows (``get_shift_summary``), for the app's."""
+	require_employee(user)
+	from erpnext_enhancements.workforce import photo_gate
+
+	data = _time_kiosk().get_shift_summary()
+	settings = _settings()
+	gate_on = photo_gate.gate_enabled(settings)
+	minimum = photo_gate.minimum_photos(settings) if gate_on else 0
+	have = cint(data.get("photo_count"))
+	paused = 0
+	if data.get("interval"):
+		row = (
+			frappe.db.get_value(
+				"Job Interval",
+				data["interval"],
+				["status", "total_paused_seconds", "last_pause_time"],
+				as_dict=True,
+			)
+			or {}
+		)
+		paused = flt(row.get("total_paused_seconds"))
+		if row.get("status") == "Paused" and row.get("last_pause_time"):
+			paused += max((now_datetime() - get_datetime(row["last_pause_time"])).total_seconds(), 0)
+	return {
+		"worked_seconds": cint(data.get("today_seconds")),
+		"interval_seconds": cint(data.get("interval_seconds")),
+		"paused_seconds": int(paused),
+		"intervals": [data["interval"]] if data.get("interval") else [],
+		"sites": list(data.get("sites") or []),
+		"photos": {"min": minimum, "have": have},
+		"tracking": {
+			"fix_count": cint(data.get("fix_count")),
+			"last_fix_at": site_iso(data.get("last_fix_at")),
+			"coverage_pct": data.get("coverage_pct"),
+		},
+		"warnings": ["photos_required"] if gate_on and have < minimum else [],
+	}
+
+
+# --------------------------------------------------------------------------- photos
+
+
+def _own_interval_doc(employee, interval_id):
+	if not _own_interval(employee, interval_id, "name"):
+		frappe.throw(_("You can only add photos to your own jobs."), frappe.PermissionError)
+	return frappe.get_doc("Job Interval", interval_id)
+
+
+def _photo_result(response):
+	return {
+		"status": str(response.get("upload_status") or "Pending").lower(),
+		"photo_count": cint(response.get("photos_captured")),
+	}
+
+
+def photo(user, interval_id, uid, captured_ms, fix=None, caption=None, failed=False):
+	"""Register a job photo before its bytes arrive, through the kiosk's ``record_job_photo``
+	(idempotent on ``uid``). Registered counts for the photo gate at once."""
+	employee = require_employee(user)
+	captured_ms = epoch_ms(captured_ms, "capture time")
+	_own_interval_doc(employee, interval_id)
+	lat = lng = None
+	if fix and not _fix_problem({**fix, "source": fix.get("source") or "anchor"}):
+		lat, lng = fix["lat"], fix["lng"]
+	response = _time_kiosk().record_job_photo(
+		job_interval=interval_id,
+		client_uid=str(uid),
+		caption=caption,
+		captured_on=captured_ms,
+		lat=lat,
+		lng=lng,
+		upload_failed=1 if failed else None,
+	)
+	return _photo_result(response)
+
+
+def _photo_kind(file_name, content):
+	"""The image type ``content`` is, when its extension and its first bytes agree; else None."""
+	ext = PHOTO_EXTENSIONS.get(file_name.rsplit(".", 1)[-1].lower() if "." in file_name else "")
+	head = bytes(content[:16])
+	sniffed = None
+	if head.startswith(b"\xff\xd8\xff"):
+		sniffed = "jpg"
+	elif head.startswith(b"\x89PNG\r\n\x1a\n"):
+		sniffed = "png"
+	elif head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+		sniffed = "webp"
+	elif head[4:8] == b"ftyp" and head[8:12] in (
+		b"heic",
+		b"heix",
+		b"hevc",
+		b"heim",
+		b"heis",
+		b"mif1",
+		b"msf1",
+	):
+		sniffed = "heic"
+	return ext if ext and ext == sniffed else None
+
+
+def photo_upload(user, interval_id, uid, file_name, content):
+	"""Store a registered photo's bytes on the caller's own interval, private, and mark it uploaded.
+
+	Kremio Connect's generic attachment upload needs write permission on the document, and a
+	technician only reads Job Interval, so this writes the File itself: after checking the interval
+	is the caller's and the photo was registered on it, with ``ignore_permissions``, private, an
+	image by both name and content, and no bigger than ``MAX_PHOTO_BYTES`` (Kremio Connect has
+	already held it to the site's maximum file size). The File is attached to the interval, which is
+	what the kiosk's ``record_job_photo`` then accepts (``_assert_kiosk_file``). A photo already
+	uploaded answers the same again and stores nothing twice.
+	"""
+	employee = require_employee(user)
+	doc = _own_interval_doc(employee, interval_id)
+	uid = str(uid)
+	row = next((r for r in (doc.get("photos") or []) if r.client_uid == uid), None)
+	if row is None:
+		raise BadInput(_("Register the photo before uploading it."), field="uid")
+	from erpnext_enhancements.workforce import photo_gate
+
+	if row.upload_status == "Uploaded" and row.file_doc:
+		file_url = frappe.db.get_value("File", row.file_doc, "file_url")
+		return {"status": "uploaded", "photo_count": photo_gate.photos_captured(doc), "file_url": file_url}
+
+	content = bytes(content or b"")
+	if not content or len(content) > MAX_PHOTO_BYTES:
+		raise BadInput(_("The photo is empty or too large."), max_bytes=MAX_PHOTO_BYTES)
+	if not isinstance(file_name, str) or "/" in file_name or "\\" in file_name or file_name.startswith("."):
+		raise BadInput(_("The file name can't contain a path."), field="file_name")
+	kind = _photo_kind(file_name, content)
+	if not kind:
+		raise BadInput(_("Only JPEG, PNG, HEIC or WebP photos can be uploaded."), field="file_name")
+
+	safe_uid = _SAFE_NAME.sub("", uid)[:36] or "photo"
+	file_doc = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": f"{_SAFE_NAME.sub('-', interval_id)}-{safe_uid}.{kind}",
+			"attached_to_doctype": "Job Interval",
+			"attached_to_name": interval_id,
+			"is_private": 1,
+			"content": content,
+		}
+	)
+	file_doc.insert(ignore_permissions=True)
+	response = _time_kiosk().record_job_photo(
+		job_interval=interval_id, client_uid=uid, file_name=file_doc.name
+	)
+	result = _photo_result(response)
+	result["file_url"] = file_doc.file_url
+	return result
+
+
+# --------------------------------------------------------------------------- the kiosk in Kremio's Apps
+
+_KREMIO_REQUEST = re.compile(r"^/api/(v\d+/)?method/kremio_connect\.")
+
+
+def kiosk_in_kremio_apps():
+	"""``has_permission`` of the ``/kiosk`` entry in ``hooks.add_to_apps_screen``.
+
+	True only for a user with an Employee, and only while Kremio asks for the list of the site's
+	apps. Frappe reads the same hook for its own apps screen and for where a person lands after
+	signing in (``frappe.apps.get_default_path``, read at v16.63.2): with a second entry whose route
+	is not under ``/desk``, everyone with no default app would land on the ``/apps`` picker instead
+	of the desk. So the entry exists for Kremio's Apps section and nowhere else.
+	"""
+	request = getattr(frappe.local, "request", None)
+	path = getattr(request, "path", None) or ""
+	if not _KREMIO_REQUEST.match(path):
+		return False
+	return bool(employee_for(frappe.session.user))

@@ -27,6 +27,7 @@ The kiosk **PWA shell** lives in [`../www/`](../www/README.md); the backend endp
 | `doctype/time_correction_request/` | A technician's ask to change a session; Approve / Decline on the form |
 | `doctype/time_kiosk_log/` | Raw kiosk event log — every location fix |
 | `doctype/time_kiosk_settings/` | Single — kiosk configuration |
+| `doctype/time_clock_consent/` | **Time Clock Consent** (v1.908.0): one row each time a person accepts or declines the location notice in the Kremio app, with the notice version and the device. Written only by `time_clock.record_consent`; read-only on the Desk. See *Kremio's time clock* |
 | `permissions.py` | Row scoping for Job Interval and Time Correction Request (hooks.py) |
 | `tracking_health.py` | **Frappe-free** trail scoring: coverage, gaps, stops, distance, dwell |
 | `overtime.py` | **Frappe-free** weekly regular / overtime split |
@@ -38,6 +39,7 @@ The kiosk **PWA shell** lives in [`../www/`](../www/README.md); the backend endp
 | `digest.py` | The 06:45 supervisor digest |
 | `photo_gate.py` | The job-photo capture gate (WP-2) |
 | `kiosk_offline.py` | The Time Kiosk offline marker (v1.753.2): the `ee_kiosk_key` cookie that says whose kept kiosk a shared phone may show and replay offline, its `on_login`/`on_logout` hooks, the `X-Kiosk-Key` echo on kiosk answers, and the check that refuses another person's queued location points. See `../www/README.md` (`kiosk-sw.js`) |
+| `time_clock.py` | **Kremio's time clock** (v1.908.0): the rules behind `kremio_actions/time_clock.SapphireTimeClock`, as plain functions with no Kremio import. Every clock event goes through the kiosk's own `api.time_kiosk._log_time`. See *Kremio's time clock* |
 | `client_time.py` | A browser timestamp onto the site's clock — naive, site-local, offset converted not stripped (v1.526.1) |
 | `photo_routing.py` | Photo fan-out onto Project/Task + Drive hand-off (WP-3) |
 | `kiosk_files.py` | The kiosk's uploaded files (v1.753.1): `why_not_movable`, the rule both kiosk privacy flips and the cleanup patch apply (making a File private moves every row sharing its bytes, so it may only happen when every such row is the uploader's own Job Interval / Project / Task row at the same URL; never a website asset frappe reused the URL of), and `link_stuck_photo_rows`, which links the Pending photo rows a cached kiosk page registers by display name and routes them. Safe to re-run: `bench --site <site> execute erpnext_enhancements.workforce.kiosk_files.link_stuck_photo_rows` |
@@ -602,6 +604,55 @@ mode this module has.
 > impossible: `tabJob Interval` has **0 rows** in production. There is nothing to reconcile
 > until the kiosk has been in real use for a full period.
 
+## Kremio's time clock (v1.908.0)
+
+Kremio, Infinary's phone app for Frappe sites, has a Time Clock whose server half is Kremio
+Connect. Kremio Connect owns the actions, the input checks, the exactly-once event log, the
+event-time rules, the "points only while on the clock" filter and the rate limits. A site app
+supplies a *provider* with the business rules and the storage. This app is the first one:
+`kremio_actions/time_clock.SapphireTimeClock`, a thin adapter over `time_clock.py` (contract:
+Kremio Connect's `docs/TIMECLOCK.md`, protocol "1"). **Kremio Connect is not installed on
+Sapphire.** Until it is, none of this runs; see [`kremio_actions/README.md`](../kremio_actions/README.md).
+
+Everything lands in the tables the kiosk already uses:
+
+- **Clock events** (in, pause, resume, switch, out) go through the kiosk's own
+  `api.time_kiosk._log_time` with the event's own time (`at`), so the one-open-interval rule, the
+  site and off-site verdict, the photo gate, tracking health, the Timesheet sync, overlap and the
+  submitted-day lock all hold exactly as at `/kiosk`. `opened_via` / `closed_via` read `Kremio`.
+  Off-site is flagged and never refused, as at the kiosk.
+- **Late offline events** (decision D): one made offline more than 12 hours before it reached the
+  site is refused (`event_too_old`), one before the person's latest event from any client is
+  refused (`event_out_of_order`), and one that arrived more than 10 minutes late is recorded but
+  **held**: `_log_time`'s `hold_reason` calls `time_edits.record_edit` first, so the interval is
+  `Waiting`, stays out of payroll and off the Timesheet until an approver decides, as a hand edit
+  does. Kremio Connect applies the same rules first; `check_event_time` applies them again here.
+- **Location points** go to Time Kiosk Log, each `uid` once (the unique index on `client_id`, v1.907.0),
+  `fix_source` mapped from Kremio's source (`background` → Background, `catch_up` → Catch-up, ...).
+  A point outside the interval's open time is refused `outside_interval` **here**, even though
+  Kremio Connect filters on `open_spans` itself: a clock-out made anywhere else (the kiosk, a
+  manager's on-behalf close, the hourly sweeper) ends the open time at once, and the phone may not
+  have heard yet.
+- **Open time** comes from the new `pause_log` field on Job Interval: `_log_time` records each
+  pause's start and end there for every client, kiosk included. An interval from before v1.908.0
+  has no log and counts as one span from start to end.
+- **Photos** register through `record_job_photo` and upload as private Files attached to the
+  interval, only on the caller's own interval and only for a registered photo.
+- **Consent** (decision E): the notice text and its version are Time Kiosk Settings' *Location
+  Notice (Kremio)* section; each answer is a Time Clock Consent row. An answer to an older version
+  is refused `notice_changed`. Change the version whenever the text changes, and everyone is asked
+  again.
+- **Policy** (decision F) is read from Time Kiosk Settings: distance filter, heartbeat, accuracy
+  thresholds, batch size, and `high_accuracy` as Kremio's `high` or `balanced`.
+
+Every function acts on the signed-in user's own Employee only: there is no `employee` parameter
+anywhere, and `_assert_session` refuses a `user` that is not `frappe.session.user`.
+
+**Kremio's Apps section** lists the Time Kiosk (`hooks.add_to_apps_screen`), but only while Kremio
+asks. Frappe reads the same hook for where a person lands after signing in, and a second entry
+not under `/desk` would send everyone with no default app to `/apps`; `kiosk_in_kremio_apps`
+keeps the entry out of that.
+
 ## Bench-free suites
 
 | Suite | Stubs `frappe`? |
@@ -613,3 +664,4 @@ mode this module has.
 | `tests/test_workforce_client_time.py` | yes — own CI step |
 | `tests/test_time_edit_approval.py` | yes — own CI step |
 | `tests/test_time_correction_requests.py` | no (filesystem + `ast`) |
+| `tests/test_kremio_time_clock.py` | yes, and a fake `kremio_connect` — own CI step |
