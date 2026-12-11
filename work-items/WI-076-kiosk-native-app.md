@@ -36,6 +36,8 @@ site. The only server change is one new `fix_source` option.
 - Background-location plugin (community plugin, or Transistorsoft if geofencing/motion detection
   is wanted), bridged from `public/js/kiosk/geo.js` only while an interval is Open.
 - `Time Kiosk Log.fix_source` gains `Background`; `log_geolocation_batch` accepts it.
+  **Done in v1.907.0** (server side; no native client exists yet). The same release made the
+  ingest idempotent on `client_id`, so a native shell may resend freely.
 - Permission flow ("While Using" first, "Always" from an explanatory screen), foreground-service
   notification text, diagnostics in the Settings sheet reflecting native permission state.
 - Android internal-testing track with the field technicians, then TestFlight, then store

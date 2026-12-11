@@ -4026,6 +4026,20 @@ jobs:
         run: node scripts/test_kiosk_sw_cache.js
       - name: Kiosk offline marker (cookie, login/logout hooks, echo, location-queue check)
         run: python -m unittest erpnext_enhancements.tests.test_kiosk_offline -v
+      # The kiosk's point ingest (log_geolocation_batch), where a phone's retry is a normal
+      # event and three bugs used to hide: a batch sent twice (a dead zone, a lost reply) was
+      # stored twice because the server ignored the client_id every point already carried;
+      # points tagged Offline Sync were stored but never counted in coverage, trails or maps;
+      # and a fix_source the server did not know became "Watch" without a word. The suite runs
+      # the real ingest and readers over a fake table that models MariaDB's unique index --
+      # NULLs never collide, '' does -- so an id-less point stored as '' fails here and not
+      # on the second id-less point on prod. Its own `frappe` stub, so its own step; then
+      # the real geo.js in node, whose ids must satisfy the server's own pattern and differ
+      # even when crypto is missing (two phones sharing an id lose a point in silence).
+      - name: Kiosk point ingest (dedupe by client_id, Offline Sync counted, Background accepted)
+        run: python -m unittest erpnext_enhancements.tests.test_kiosk_point_ingest -v
+      - name: Kiosk geo.js point ids (executed in node)
+        run: node scripts/test_kiosk_geo_points.js
       # The traveler itinerary's offline worker (Plan a Trip PR 4), which keeps a person's
       # itinerary page and files on their phone. Static reads, like the kiosk's: its scope is
       # /itinerary and never "/" (a second root worker replaces the kiosk's, geolocation

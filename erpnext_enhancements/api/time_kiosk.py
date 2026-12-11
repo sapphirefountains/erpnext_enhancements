@@ -53,6 +53,7 @@ Settings come from the "Time Kiosk Settings" Single DocType.
 import csv
 import io
 import json
+import re
 from datetime import timedelta
 from xml.sax.saxutils import escape as _xml_escape
 
@@ -82,11 +83,19 @@ TIMELINE_MANAGER_ROLES = {"System Manager", "HR Manager", "Projects Manager"}
 #: hand, and an activity typed into the wrong row otherwise needed a reviewer to fix.
 ALLOWED_UPDATE_FIELDS = {"start_time", "end_time", "time_category"}
 
-#: Log statuses that are real fixes. ``Low Accuracy`` rows prove the phone was
-#: reporting (they count toward coverage) but are excluded from distance and
-#: stop detection, where a 300 m fix would invent movement.
-TRACKED_STATUSES = ("Success", "Low Accuracy")
-PRECISE_STATUS = "Success"
+#: Log statuses that are real fixes. ``Offline Sync`` is a fix the phone took while it had no
+#: connection (geo.js tags it from ``navigator.onLine``): a position like any other, and for a
+#: long time the one status that was stored and then counted by nothing — not coverage, not the
+#: trail, not the map. ``Low Accuracy`` rows prove the phone was reporting (they count toward
+#: coverage) but are excluded from distance and stop detection, where a 300 m fix would invent
+#: movement.
+TRACKED_STATUSES = ("Success", "Offline Sync", "Low Accuracy")
+#: The fixes precise enough for distance, dwell and stop detection, and for the GPX export.
+#: ``log_geolocation_batch`` gives an ``Offline Sync`` fix the same coordinate and accuracy checks
+#: as a ``Success`` one (a poor one is stored as ``Low Accuracy``), so it belongs here.
+PRECISE_STATUSES = ("Success", "Offline Sync")
+#: The statuses ``log_geolocation_batch`` holds to the coordinate and accuracy checks.
+POSITION_STATUSES = PRECISE_STATUSES
 
 #: Stop detection on the timeline: a run of fixes within this radius lasting
 #: at least this long is "stayed put".
@@ -1997,7 +2006,61 @@ def _validated_interval(job_interval, employee, _cache=None):
     return result
 
 
-FIX_SOURCES = ("Watch", "Heartbeat", "Catch-up", "Anchor")
+#: ``Background`` is a fix a native app took while it was not in front (WI-076, and Kremio's time clock).
+#: The browser kiosk never sends it.
+FIX_SOURCES = ("Watch", "Heartbeat", "Catch-up", "Anchor", "Background")
+_FIX_SOURCE_BY_LOWER = {source.lower(): source for source in FIX_SOURCES}
+
+#: What a client may use as a point id: 1-140 characters (the Data column's width) of letters, digits
+#: and ``. _ : -``. A UUID, which is what the kiosk's geo.js and Kremio both send, always fits.
+_CLIENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,140}$")
+
+
+def _storable_client_id(value):
+    """The id to store in ``Time Kiosk Log.client_id`` for a point, or ``None`` when it has none.
+
+    ``None`` and never ``""``: the column carries a unique index, and MariaDB lets any number of
+    NULLs share one while a second empty string is a duplicate. (Frappe also turns a blank value of
+    a unique field into NULL on insert, ``Document.get_valid_dict`` at v16.63.2, so this is a second
+    lock on the same door, and the one a stub-based test can see.) A point from an old client has no
+    id, an id that is not a string or does not fit the pattern is no id, and none of them is ever
+    refused for that.
+
+    The id must be unique across everybody: the index is on the column alone, so two people sending
+    the same one would have the second's point skipped as a repeat of the first's. A UUID is.
+    """
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value if _CLIENT_ID_PATTERN.match(value) else None
+
+
+def _client_id_column_exists():
+    """False in the minutes between a deploy's new code and its ``bench migrate`` adding the column,
+    so the ingest keeps working the way it did (no id stored, nothing skipped) instead of failing."""
+    try:
+        return bool(frappe.db.has_column("Time Kiosk Log", "client_id"))
+    except Exception:
+        return False
+
+
+def _known_client_ids(client_ids):
+    """The ones among ``client_ids`` that Time Kiosk Log already holds, lowercased.
+
+    Lowercased because the column's collation ignores case, and so does its unique index."""
+    if not client_ids:
+        return set()
+    rows = frappe.get_all(
+        "Time Kiosk Log", filters={"client_id": ["in", list(client_ids)]}, pluck="client_id"
+    )
+    return {str(row).lower() for row in rows if row}
+
+
+def _canonical_fix_source(value):
+    """The ``FIX_SOURCES`` spelling of ``value`` (case and surrounding space ignored), else ``None``."""
+    if not isinstance(value, str):
+        return None
+    return _FIX_SOURCE_BY_LOWER.get(value.strip().lower())
 
 
 def _touch_interval_fixes(job_interval, count, latest):
@@ -2028,19 +2091,31 @@ def log_geolocation_batch(points, offline_key=None):
 
     ``points`` is a JSON array (or already-decoded list) of objects, each:
         {
-          "client_id": <opaque id the client uses to dedupe its queue>,
+          "client_id": <a unique id the client gives the point when it first buffers it>,
           "job_interval": <Job Interval name, optional>,
           "timestamp": <"YYYY-MM-DD HH:MM:SS" local, or epoch ms>,
           "latitude": <float>, "longitude": <float>,
           "accuracy": <m>, "speed": <m/s>, "heading": <deg>, "altitude": <m>,
           "log_status": "Success" | "Offline Sync" | ...,
-          "fix_source": "Watch" | "Heartbeat" | "Catch-up" | "Anchor",
+          "fix_source": "Watch" | "Heartbeat" | "Catch-up" | "Anchor" | "Background",
           "device_agent": <ua string>
         }
 
     Employee is taken from the session (never trusted from the client); each
     job_interval is verified to belong to that employee. Returns the list of
     accepted client_ids so the worker can clear exactly those from IndexedDB.
+
+    **A retry stores nothing twice.** ``client_id`` is stored on the row (``Time Kiosk Log.client_id``,
+    unique), and a point whose id the table already holds is skipped without a word: it is listed in
+    ``accepted`` (the sender must clear it from its queue, the site has it), counted in ``duplicates``,
+    and not counted again toward its interval's ``fix_count``. A client that sends no id, or one that is
+    not a string of 1-140 letters, digits and ``. _ : -``, is handled as before and its row stores NULL.
+    The response is the same shape as ever plus three counts: ``inserted`` (rows written),
+    ``duplicates`` (points already held) and ``relabeled`` (points whose ``fix_source`` was not one of
+    ``FIX_SOURCES`` and were stored as ``Watch``; an absent source is ``Watch`` and not counted).
+
+    ``Success`` and ``Offline Sync`` points are held to the same coordinate and accuracy checks, and
+    both count toward coverage, the trail and the map (``TRACKED_STATUSES``).
 
     ``offline_key`` is the kiosk offline marker the points were queued under
     (workforce/kiosk_offline.py; kiosk-sw.js sends one batch per marker). A batch
@@ -2079,6 +2154,9 @@ def log_geolocation_batch(points, offline_key=None):
                 {"client_id": p.get("client_id"), "reason": "other_person"}
                 for p in points if isinstance(p, dict)
             ],
+            "inserted": 0,
+            "duplicates": 0,
+            "relabeled": 0,
         }
 
     max_batch = cint(settings.get("max_batch_size")) or 50
@@ -2086,18 +2164,32 @@ def log_geolocation_batch(points, offline_key=None):
     keep_low_accuracy = bool(cint(settings.get("keep_low_accuracy_fixes")))
     points = points[:max_batch]
 
+    # Until the migrate that adds the column has run, behave as before: store no id, skip nothing.
+    dedupe = _client_id_column_exists()
+    known_ids = _known_client_ids(
+        [i for i in (_storable_client_id(p.get("client_id")) for p in points) if i]
+    ) if dedupe else set()
+
     interval_cache = {}
     accepted, rejected = [], []
+    inserted = duplicates = relabeled = 0
     touched = {}
     user = frappe.session.user
     now_iso = now_datetime()
 
     for p in points:
         cid = p.get("client_id")
+        stored_id = _storable_client_id(cid) if dedupe else None
+        if stored_id and stored_id.lower() in known_ids:
+            # A retry: the site already holds this point. The sender clears it from its queue
+            # like any other accepted one, and nothing is written or counted a second time.
+            accepted.append(cid)
+            duplicates += 1
+            continue
         status = p.get("log_status") or "Success"
         try:
             lat, lng = p.get("latitude"), p.get("longitude")
-            if status == "Success":
+            if status in POSITION_STATUSES:
                 if not _valid_coords(lat, lng):
                     rejected.append({"client_id": cid, "reason": "invalid_coords"})
                     continue
@@ -2107,13 +2199,16 @@ def log_geolocation_batch(points, offline_key=None):
                         continue
                     status = "Low Accuracy"
 
-            source = p.get("fix_source") or "Watch"
-            if source not in FIX_SOURCES:
+            raw_source = p.get("fix_source")
+            source = _canonical_fix_source(raw_source)
+            if source is None:
                 source = "Watch"
+                if raw_source not in (None, ""):
+                    relabeled += 1
             interval = _validated_interval(p.get("job_interval"), employee, interval_cache)
             timestamp = _parse_timestamp(p.get("timestamp")) or now_iso
 
-            doc = frappe.get_doc({
+            values = {
                 "doctype": "Time Kiosk Log",
                 "employee": employee,
                 "user": user,
@@ -2128,9 +2223,27 @@ def log_geolocation_batch(points, offline_key=None):
                 "device_agent": p.get("device_agent"),
                 "log_status": status,
                 "fix_source": source,
-            })
-            doc.insert(ignore_permissions=True)
+            }
+            if stored_id:
+                values["client_id"] = stored_id
+            doc = frappe.get_doc(values)
+            try:
+                doc.insert(ignore_permissions=True)
+            except frappe.UniqueValidationError:
+                if not stored_id:
+                    raise
+                # A request carrying this very point stored it between our look-up and this insert
+                # (a retry that raced its own first attempt). Document.insert has queued a
+                # "must be unique" message for the user: nobody should be shown it.
+                frappe.clear_last_message()
+                accepted.append(cid)
+                duplicates += 1
+                known_ids.add(stored_id.lower())
+                continue
             accepted.append(cid)
+            inserted += 1
+            if stored_id:
+                known_ids.add(stored_id.lower())
             if interval and status in TRACKED_STATUSES:
                 count, latest = touched.get(interval, (0, None))
                 touched[interval] = (count + 1, timestamp if latest is None or timestamp > latest else latest)
@@ -2146,7 +2259,14 @@ def log_geolocation_batch(points, offline_key=None):
                 title="Time Kiosk Location Error", message=f"Failed to update fix count on {interval}: {e!s}"
             )
 
-    return {"status": "success", "accepted": accepted, "rejected": rejected}
+    return {
+        "status": "success",
+        "accepted": accepted,
+        "rejected": rejected,
+        "inserted": inserted,
+        "duplicates": duplicates,
+        "relabeled": relabeled,
+    }
 
 
 @frappe.whitelist()
@@ -2330,7 +2450,7 @@ def _anchor(lat, lng, accuracy):
 def _describe_group(meta, points, from_dt, to_dt, now, settings_inputs):
     """One interval's block for ``get_location_history``: site, anchors, stats,
     gaps, stops, badges. ``meta`` may be empty for the ``_unassigned`` group."""
-    precise = [p for p in points if p.get("log_status") == PRECISE_STATUS]
+    precise = [p for p in points if p.get("log_status") in PRECISE_STATUSES]
     fix_times = [get_datetime(p["timestamp"]) for p in points]
 
     site = None
@@ -2541,7 +2661,7 @@ def history_gpx(rows, project_by_interval, employee):
     tracks = {}
     order = []
     for r in rows:
-        if r.get("log_status") != PRECISE_STATUS or not _valid_coords(r.get("latitude"), r.get("longitude")):
+        if r.get("log_status") not in PRECISE_STATUSES or not _valid_coords(r.get("latitude"), r.get("longitude")):
             continue
         key = r.get("job_interval") or "_unassigned"
         if key not in tracks:

@@ -228,13 +228,41 @@ every member so a run cannot creep across a car park), `path_distance_m`, `dwell
 (only fix pairs *both* inside the site radius) and `travel_minutes`.
 
 `api.time_kiosk._stamp_tracking_health` scores an interval at close (Stop / Switch /
-auto-close / approved correction) from its `Success` + `Low Accuracy` fixes and stores the
-result on the row; `log_geolocation_batch` keeps `fix_count` / `last_fix_at` live on an open
-interval in one `UPDATE` (no `modified` bump, no save racing the clock actions). **Refresh
-Tracking Health** on the form recomputes on demand, for a catch-up batch that arrived after
-close. `Low Accuracy` rows (fixes worse than `min_accuracy_m`, kept when
+auto-close / approved correction) from its `Success`, `Offline Sync` and `Low Accuracy` fixes
+and stores the result on the row; `log_geolocation_batch` keeps `fix_count` / `last_fix_at`
+live on an open interval in one `UPDATE` (no `modified` bump, no save racing the clock
+actions). **Refresh Tracking Health** on the form recomputes on demand, for a catch-up batch
+that arrived after close. `Low Accuracy` rows (fixes worse than `min_accuracy_m`, kept when
 `keep_low_accuracy_fixes` is on) count toward coverage — they prove the phone was reporting —
 but are excluded from distance and stop detection, where a 300 m fix would invent movement.
+
+**Which statuses count (v1.907.0).** Two tuples in `api/time_kiosk.py` decide it, and every
+reader uses them rather than a list of its own: `TRACKED_STATUSES` (`Success`, `Offline Sync`,
+`Low Accuracy`) is what coverage, the trail, the map, the live position and `fix_count` read;
+`PRECISE_STATUSES` (`Success`, `Offline Sync`) is what distance, stops and the GPX export read.
+`Offline Sync` is a fix the phone took in a dead zone and sent later, with its original
+timestamp, so it is as good a position as a `Success` one — it was being stored and then
+ignored by every reader, which made a technician who worked in a basement look like a gap in
+the day. The sweeper's last-fix lookup (`sweeper._latest_fix`) imports the same tuple, so an
+auto-close lands on the last fix carrying any of those three tags. An offline point with a poor accuracy or
+impossible coordinates is held to the same checks as a live one at ingest.
+
+**Retries are idempotent (v1.907.0).** `Time Kiosk Log.client_id` is a unique, read-only
+`Data` field. The phone mints a UUID per point when it buffers it and resends the same one on
+every retry; `log_geolocation_batch` looks the batch's ids up in one query, skips the ones it
+holds and returns them in `accepted` (the phone's queue deletes what is accepted, so a
+duplicate that was refused would be resent forever). The response keeps its shape and adds
+`inserted`, `duplicates` and `relabeled`. A point with no id, a blank one or one that is not a
+plausible id (`_storable_client_id`) is stored with **NULL** — never `''`: a unique index
+accepts any number of NULLs but only one empty string, so the second id-less point on the
+site would otherwise be refused. The index is global, not per employee, which is why the ids
+must be UUIDs. Rows from before the field existed stay NULL and are never deduplicated; a
+one-off clean-up of those is a data deletion and is done on its own.
+
+**Fix sources.** `fix_source` is `Watch`, `Heartbeat`, `Catch-up`, `Anchor` or `Background`
+(a native shell's OS-delivered fix, WI-076). Matching ignores case and padding. A value the
+server does not know is still stored as `Watch`, but the response's `relabeled` counts it, so
+a new client that talks past the server is visible instead of silently mislabelled.
 
 ## Pay rates and costing (v1.480.0)
 
