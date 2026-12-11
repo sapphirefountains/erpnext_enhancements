@@ -751,12 +751,16 @@ The rules, approved by the operations manager on 2026-12-11:
   no public figure found", which is different from never checked.
 - Residential and Individual accounts stay blank.
 - A subsidiary or local office takes its **parent's** tier. Public bodies (a city, a
-  school district, a university) are sized by the whole body, on employees only.
+  school district, a university) are sized by the whole body, on employees only. A
+  private nonprofit is not a public body: the revenue on its Form 990 counts as revenue.
 - Sources that disagree: if every figure falls in one band, use it; if they straddle
   a cut, find a better source or leave it blank.
 - Assets, units, students, events and seasonal peaks are not size measures.
 - A team page is a floor: 69 people shown is at least Medium. Fewer than 51 means
   Small only when the page plainly lists the whole firm.
+- A figure more than about five years old sets a tier only when it is far from every
+  band edge. Near an edge, the size stays blank and the basis records the old figure
+  and its year, until a newer source turns up.
 
 The Select has a **blank first option** and no default on purpose: a Select without
 one stores its first option on every new record, which is how Lead's employee count

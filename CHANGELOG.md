@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     order off. `_has_size_fields` treats a raising `has_column` as "not yet".
   - The report stays Accounts only, with the same roles: Sales User, Sales Manager, System
     Manager.
+- **Two more Business Size rules in the CRM Enhancements README**, settled on 2026-12-11 while
+  the first research evidence was reviewed. A private nonprofit's Form 990 revenue counts as
+  revenue; only public bodies are sized on employees alone. A figure more than about five years
+  old sets a tier only when it is far from every band edge; near an edge the size stays blank
+  and Size Basis records the figure and its year.
 
 ## [1.905.0] - 2026-12-11
 
