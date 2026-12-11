@@ -50,18 +50,6 @@ def _ref(target):
 	return target.get("doctype"), target.get("name")
 
 
-def _status_has(field):
-	"""Whether the installed Kremio Connect's ``ProviderStatus`` has ``field``. Its models refuse
-	unknown keys, so a field Sapphire computes ahead of the contract is passed on only when the
-	contract has a place for it."""
-	try:
-		from kremio_connect.timeclock.models import ProviderStatus
-
-		return field in ProviderStatus.model_fields
-	except Exception:
-		return False
-
-
 def _call(fn, *args, **kwargs):
 	try:
 		return fn(*args, **kwargs)
@@ -81,10 +69,7 @@ class SapphireTimeClock(TimeClockProvider):
 	# --- Required ---------------------------------------------------------------------
 
 	def status(self, user):
-		result = _call(time_clock.status, user)
-		if not _status_has("last_interval"):
-			result.pop("last_interval", None)
-		return result
+		return _call(time_clock.status, user)
 
 	def targets(self, user, q, near, limit):
 		return _call(time_clock.targets, user, q, _plain(near), limit)

@@ -40,18 +40,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`event_out_of_order`). One that arrives more than 10 minutes late is recorded at its own time
     but held: `_log_time` calls `time_edits.record_edit` before the change, so the interval waits,
     out of payroll and off the Timesheet, as a hand edit does. Kremio Connect applies the same
-    rules first, and this module applies them again rather than trust them. Every time in and out
-    is epoch ms (UTC), so a daylight-saving change neither adds nor removes an hour of lateness.
-    A non-numeric or non-finite time is refused cleanly.
+    rules first, and this module applies them again rather than trust them. Every time the app
+    sends, and the open time and last-event time it gets back, is epoch ms (UTC), so a
+    daylight-saving change neither adds nor removes an hour of lateness. Each one is checked to be
+    a finite number of milliseconds before it is converted, and `_log_time` refuses an event time
+    that is not a date and time rather than take it as now. The instants `status` returns
+    (`started_at`, `paused_at`, the consent's `accepted_at`) are ISO 8601 with the site's offset,
+    as the contract asks.
   - **No location point after a clock-out made somewhere else.** The kiosk, a manager's on-behalf
     close or the hourly auto-close can end an interval while the phone still thinks it is open,
     and its queue keeps sending. `open_spans` reads the interval fresh on every call, so a
     clock-out from anywhere ends the open time at once. `points` refuses any point outside it
     (`outside_interval`) itself, though Kremio Connect filters on `open_spans` first, and the same
     goes for a point on another person's interval. Points taken on a break are refused the same
-    way. `status` names the latest closed interval and its end (`last_interval: {id, ended_ms}`)
-    when nothing is open. The adapter passes that on only to a Kremio Connect whose status model
-    has a field for it, because those models refuse unknown keys.
+    way. `status` returns the contract's fields and nothing else, because Kremio Connect's models
+    refuse any other key. After a clock-out from anywhere, `state` is `out` and `interval` is
+    empty, which is how the app learns to stop.
   - **Points are stored once each,** with the batch ingest's own id handling (v1.907.0) and the
     unique `client_id`. A repeat is answered `duplicate`, which the app treats as accepted. The
     source is mapped to `fix_source` (`background` → Background, `catch_up` → Catch-up, ...), and
@@ -62,6 +66,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the caller's own interval and only for a photo registered on it. The file must be an image by
     both name and first bytes (JPEG, PNG, HEIC/HEIF, WebP), at most 25 MB, and is stored private.
     A re-upload stores nothing twice.
+  - **The app's photo count is uploaded photos only.** It is the same number everywhere the app
+    reads one: `interval.photo_count`, the clock-out sheet's `have`, every photo answer and
+    `photos_required`'s `have`. A clock-out from the app is held to it too, because the kiosk's
+    photo gate runs there on the uploaded photos alone. So the app's own gate and the server never
+    disagree. A photo still on the phone, or one the phone gave up on, does not count. The kiosk's
+    own gate still counts a Pending photo, because the kiosk registers a photo at the shutter and
+    uploads it a moment later.
+  - **Where the person stands is never kept (decision M).** `targets` takes `near` to rank the five
+    nearest sites and uses it there alone. No field, Comment, cache, log or queued job holds it. If
+    the ranking fails, the picker answers without Nearest, and one Error Log row records only the
+    exception's type. That row is written directly, not through `frappe.log_error`, which also
+    stores the request's `form_dict` as metadata (read at v16.63.2), and `near` arrived there. With
+    no message it also stores a traceback with every frame's local variables. A clock event's
+    `anchor` is stored as before.
   - **Self only.** No input names an employee, and every function refuses a `user` that is not
     the session user. An interval that is not the caller's answers as if it did not exist.
 - **`Job Interval.pause_log`** (Long Text, hidden, read-only, **no default**). Job Interval kept
@@ -88,6 +106,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is blank. So the entry's `has_permission` (`workforce.time_clock.kiosk_in_kremio_apps`) is true
   only during a request to Kremio Connect's API, and only for a user with an Employee. Frappe's
   own screen and the sign-in landing never see it.
+
 ### Fixed
 
 - **The location notice's two defaults reach the existing settings row.** A `default` on a new
@@ -98,10 +117,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- `tests/test_kremio_time_clock.py` (bench-free, its own CI step, 74 tests). It covers each rule
+- `tests/test_kremio_time_clock.py` (bench-free, its own CI step, 81 tests). It covers each rule
   above on the real `workforce/time_clock.py`, with the kiosk's own pause-log and point-id helpers
   cut in by `ast`, a fake `kremio_connect`, and `log_time` run through to show the kiosk's
-  behavior is unchanged.
+  behavior is unchanged. One test makes the Nearest ranking fail with the coordinates in the
+  exception's text and checks that no Error Log row, logged error or stored row holds them.
+  Another holds every reader of `near` in the module to `targets` and `_nearest`.
 
 ### Notes
 

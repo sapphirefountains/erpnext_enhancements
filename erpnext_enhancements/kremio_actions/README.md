@@ -38,10 +38,10 @@ an existing `api.time_kiosk` endpoint when it is wanted.
 
 | Method | Calls | Notes |
 |---|---|---|
-| `status` | `time_kiosk.get_current_status`, `photo_gate.bootstrap_payload`, Time Kiosk Settings | The open interval, tracking on or off, the consent notice and whether the person accepted its current version, the photo rule. `last_interval` (the latest closed interval's id and `ended_ms`) is passed on only if the installed Kremio Connect's `ProviderStatus` declares it: its models refuse unknown keys |
-| `targets` | `time_kiosk.get_kiosk_options` | Recent, the five nearest sites to `near`, and every active Project matching `q`. Only Projects are clocked onto |
+| `status` | `time_kiosk.get_current_status`, `photo_gate.bootstrap_payload`, Time Kiosk Settings | The open interval, tracking on or off, the consent notice and whether the person accepted its current version, the photo rule. `ProviderStatus`'s fields and no others: its models refuse unknown keys. Out after a clock-out from anywhere is `state` `out`, `interval` null |
+| `targets` | `time_kiosk.get_kiosk_options` | Recent, the five nearest sites to `near`, and every active Project matching `q`. Only Projects are clocked onto. `near` is never stored or logged (decision M): a failed Nearest answers without it and logs only the exception's type |
 | `tasks` | `time_kiosk.get_tasks_for_project` | Project read is checked |
-| `clock` | `time_kiosk._log_time` | Every kiosk rule holds the same way: one open interval, site and off-site verdict (flagged, never refused), the photo gate (`photos_required` with `min`, `have`, `allow_skip`, `require_reason`), tracking health, the Timesheet sync, overlap, the submitted-day lock. Decision D again: `event_too_old` after 12 hours offline, `event_out_of_order` before the person's latest event from any client, and an event more than 10 minutes late is recorded but held for time-edit approval (`held_for_review`) |
+| `clock` | `time_kiosk._log_time` | Every kiosk rule holds the same way: one open interval, site and off-site verdict (flagged, never refused), the photo gate on uploaded photos (`photos_required` with `min`, `have`, `allow_skip`, `require_reason`), tracking health, the Timesheet sync, overlap, the submitted-day lock. Decision D again: `event_too_old` after 12 hours offline, `event_out_of_order` before the person's latest event from any client, and an event more than 10 minutes late is recorded but held for time-edit approval (`held_for_review`) |
 | `open_spans` | Job Interval `pause_log` | Start to the first pause, each resume to the next pause, the last resume to the end. A clock-out from anywhere (kiosk, manager, auto-close) ends it at once |
 | `points` | Time Kiosk Log, the batch ingest's id helpers | Refuses `outside_interval` itself for any point not inside `open_spans` or not on the caller's interval, though Kremio Connect filters first. `duplicate` for a `uid` already stored or repeated in the batch (the app treats it as accepted), `low_accuracy` when the site doesn't keep such fixes, `invalid` for a non-finite or out-of-range number. Every point gets one answer |
 | `consent` | Time Clock Consent | An answer to an older notice version is refused `notice_changed` |
@@ -49,12 +49,14 @@ an existing `api.time_kiosk` endpoint when it is wanted.
 | `offline_events` | | Decision D: allowed, 12 hours, review after 10 minutes |
 | `last_event_ms` | Job Interval | The latest start, end, pause or resume of the person's intervals, from any client |
 | `summary` | `time_kiosk.get_shift_summary` | The clock-out sheet |
-| `photo` | `time_kiosk.record_job_photo` | Registered counts for the photo gate |
+| `photo` | `time_kiosk.record_job_photo` | Registers the photo. Every `photo_count` the app gets (here, `photo_upload`, `status`, `summary`) is uploaded photos only, the same number its clock-out is held to |
 | `photo_upload` | `File`, `time_kiosk.record_job_photo` | Only the caller's own interval and a photo registered on it; JPEG, PNG, HEIC/HEIF or WebP by content as well as name, at most 25 MB; stored private, attached to the interval; idempotent |
 
-**Every time is epoch milliseconds (UTC)** in and out; `workforce/time_clock.epoch_ms` refuses a
-boolean, a non-number, a non-finite float and anything before 2000. Inside the site the times
-become naive site-local datetimes, as everywhere else in Frappe.
+**Every time the app sends is epoch milliseconds (UTC)**, and so are `open_spans` and
+`last_event_ms`. `workforce/time_clock.epoch_ms` refuses a boolean, a non-number, a non-finite float
+and anything before 2000, before any value is converted. Inside the site the times become naive
+site-local datetimes, as everywhere else in Frappe. The instants `status` returns (`started_at`,
+`paused_at`, the consent's `accepted_at`) are ISO 8601 with the site's offset, as the contract asks.
 
 **Every method acts on the signed-in user's own Employee.** No input names an employee, and
 `_assert_session` refuses a `user` that is not `frappe.session.user`.

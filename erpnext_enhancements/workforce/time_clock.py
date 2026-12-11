@@ -81,6 +81,9 @@ PHOTO_EXTENSIONS = {"jpg": "jpg", "jpeg": "jpg", "png": "png", "heic": "heic", "
 MAX_PHOTO_BYTES = 25 * 1024 * 1024
 
 _ACTIVE = ("Open", "Paused")
+
+# The Error Log title of a failed Nearest computation (_nearest), which carries nothing else.
+NEAREST_FAILED = "Kremio time clock: Nearest sites failed"
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -135,7 +138,9 @@ def _zone():
 
 
 def ms_to_site_naive(ms):
-	"""Epoch ms as the naive site-local datetime a Datetime column stores."""
+	"""Epoch ms as the naive site-local datetime a Datetime column stores. Checked first
+	(:func:`epoch_ms`), so a non-finite or non-numeric value never becomes a time."""
+	ms = epoch_ms(ms)
 	return datetime.fromtimestamp(ms / 1000, tz=UTC).astimezone(_zone()).replace(tzinfo=None)
 
 
@@ -298,13 +303,13 @@ def _text(value, limit):
 
 
 def status(user):
-	"""The person's clock: ``ProviderStatus``'s shape, plus ``last_interval`` (see below).
+	"""The person's clock, in ``ProviderStatus``'s shape and nothing more.
 
-	From the kiosk's own ``get_current_status`` and its photo gate. ``last_interval`` is the
-	person's most recent closed interval, ``{id, ended_ms}``, when nothing is open: a clock-out
-	made anywhere (the kiosk, a manager, the hourly auto-close) shows here at once, so the app can
-	stop tracking and drop points after ``ended_ms``. The adapter passes it on only to a Kremio
-	Connect whose status model has a field for it.
+	From the kiosk's own ``get_current_status`` and its photo gate. Kremio Connect's contract
+	models refuse any key they do not declare, so one extra field would fail every clock call.
+	When the person is out, ``state`` is ``out`` and ``interval`` is None, whoever clocked them out
+	(the kiosk, a manager, the hourly auto-close): that is how the app learns to stop recording.
+	Instants are ISO 8601 with the site's offset (:func:`site_iso`).
 	"""
 	_assert_session(user)
 	settings = _settings()
@@ -333,7 +338,6 @@ def status(user):
 			"allow_skip": bool(gate["allow_photo_skip"]),
 			"require_reason": bool(gate["require_skip_reason"]),
 		},
-		"last_interval": None if interval else last_interval(employee),
 	}
 
 
@@ -363,22 +367,8 @@ def _interval_payload(row):
 		"paused_at": site_iso(row.get("last_pause_time")) if paused else None,
 		"break_minutes": cint(row.get("planned_break_minutes")) or None,
 		"worked_seconds": int(time_kiosk._worked_seconds(row)),
-		"photo_count": cint(row.get("photo_count")),
+		"photo_count": uploaded_photo_count(row.get("name")),
 	}
-
-
-def last_interval(employee):
-	"""``{id, ended_ms}`` of the person's latest closed interval, or None."""
-	rows = frappe.get_all(
-		"Job Interval",
-		filters={"employee": employee, "status": "Completed", "end_time": ["is", "set"]},
-		fields=["name", "end_time"],
-		order_by="end_time desc",
-		limit_page_length=1,
-	)
-	if not rows:
-		return None
-	return {"id": rows[0].get("name"), "ended_ms": site_naive_to_ms(rows[0].get("end_time"))}
 
 
 # --------------------------------------------------------------------------- targets
@@ -387,10 +377,12 @@ def last_interval(employee):
 def targets(user, q=None, near=None, limit=20):
 	"""What the kiosk's picker offers (``get_kiosk_options``): Recent, Nearest (the five closest
 	sites to ``near``, which the kiosk works out in the browser and this works out here) and every
-	active Project matching ``q``, with the activity types and the site's default activity."""
-	require_employee(user)
-	from erpnext_enhancements.workforce.tracking_health import haversine_m
+	active Project matching ``q``, with the activity types and the site's default activity.
 
+	``near`` is where the person stands, and it is transient (decision M): it is used once, by
+	:func:`_nearest`, and never stored, logged, cached or enqueued.
+	"""
+	require_employee(user)
 	limit = min(max(cint(limit) or 20, 1), 50)
 	options = _time_kiosk().get_kiosk_options()
 	radius = flt(options.get("radius_m"))
@@ -409,17 +401,8 @@ def targets(user, q=None, near=None, limit=20):
 
 	recent = [by_name[name] for name in options.get("recent_projects") or [] if name in by_name]
 
-	nearby = []
-	lat, lng = (near or {}).get("lat"), (near or {}).get("lng")
-	if _finite(lat) and _finite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180:
-		for target in by_name.values():
-			site = target.get("site")
-			if site:
-				nearby.append(
-					{**target, "distance_m": round(haversine_m(lat, lng, site["lat"], site["lng"]))}
-				)
-		nearby.sort(key=lambda t: t["distance_m"])
-		nearby = nearby[:5]
+	nearby = _nearest(by_name.values(), near)
+	near = None  # decision M: from here on, a failure's traceback has no point to show
 
 	needle = (q or "").strip().lower()
 	results = sorted(
@@ -442,6 +425,48 @@ def targets(user, q=None, near=None, limit=20):
 		"activities": activities,
 		"default_activity": default_activity,
 	}
+
+
+def _nearest(candidates, near):
+	"""The five sites closest to ``near``, nearest first, each with ``distance_m``.
+
+	A failure answers no Nearest rather than failing the picker, and logs the exception's type and
+	nothing else: the exception's own text, or a traceback with its frames' locals, could carry the
+	point. The row is written here rather than through ``frappe.log_error``, which also stores the
+	request's ``form_dict`` as metadata (read at v16.63.2), and that is where ``near`` arrived.
+	"""
+	try:
+		from erpnext_enhancements.workforce.tracking_health import haversine_m
+
+		lat, lng = (near or {}).get("lat"), (near or {}).get("lng")
+		if not (_finite(lat) and _finite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180):
+			return []
+		nearby = [
+			{
+				**target,
+				"distance_m": round(haversine_m(lat, lng, target["site"]["lat"], target["site"]["lng"])),
+			}
+			for target in candidates
+			if target.get("site")
+		]
+		nearby.sort(key=lambda t: t["distance_m"])
+		return nearby[:5]
+	except Exception as exc:
+		_log_type_only(NEAREST_FAILED, exc)
+		return []
+
+
+def _log_type_only(title, exc):
+	"""One Error Log row: ``title`` and the exception's type name. No message, traceback or
+	request metadata, because those are where a location would be."""
+	try:
+		row = frappe.get_doc({"doctype": "Error Log", "method": title, "error": type(exc).__name__})
+		if frappe.flags.read_only or getattr(frappe.db, "in_read_only_transaction", False):
+			row.deferred_insert()
+		else:
+			row.insert(ignore_permissions=True)
+	except Exception:
+		pass
 
 
 def tasks(user, doctype, name):
@@ -655,15 +680,19 @@ def _offsite(block):
 def _check_photo_gate(interval_name, skip_reason):
 	"""Refuse ``photos_required`` before ``_log_time`` runs, with the numbers the app needs.
 
-	``photo_gate.check`` decides, exactly as at the kiosk; its plain refusal is turned into the
-	contract's, and the message it queued is cleared so it never reaches the person twice.
+	``photo_gate.check`` decides with the kiosk's rules, but on the uploaded photos alone: a photo
+	the app still holds, or gave up on, does not count toward a clock-out made from the app. Its
+	plain refusal is turned into the contract's, and the message it queued is cleared so it never
+	reaches the person twice.
 	"""
 	from erpnext_enhancements.workforce import photo_gate
 
 	settings = _settings()
 	doc = frappe.get_doc("Job Interval", interval_name)
+	# The kiosk's rules, applied to the photos whose bytes are on the site (uploaded_photo_count).
+	uploaded = _UploadedPhotos(doc.name, _uploaded(doc.get("photos")))
 	try:
-		photo_gate.check(doc, skip_reason=skip_reason, settings=settings)
+		photo_gate.check(uploaded, skip_reason=skip_reason, settings=settings)
 	except frappe.ValidationError:
 		try:
 			frappe.clear_last_message()
@@ -673,7 +702,7 @@ def _check_photo_gate(interval_name, skip_reason):
 			"photos_required",
 			_("Take at least {0} photo(s) of this job first.").format(photo_gate.minimum_photos(settings)),
 			min=photo_gate.minimum_photos(settings),
-			have=photo_gate.photos_captured(doc),
+			have=len(uploaded.photos),
 			allow_skip=bool(cint(settings.get("allow_photo_skip"))),
 			require_reason=bool(cint(settings.get("require_skip_reason"))),
 		) from None
@@ -918,7 +947,7 @@ def summary(user):
 	settings = _settings()
 	gate_on = photo_gate.gate_enabled(settings)
 	minimum = photo_gate.minimum_photos(settings) if gate_on else 0
-	have = cint(data.get("photo_count"))
+	have = uploaded_photo_count(data.get("interval"))
 	paused = 0
 	if data.get("interval"):
 		row = (
@@ -952,22 +981,56 @@ def summary(user):
 # --------------------------------------------------------------------------- photos
 
 
+class _UploadedPhotos:
+	"""A Job Interval as ``photo_gate`` reads it (``name``, ``photos``), holding only the uploaded
+	photos, so the gate's own rules decide a Kremio clock-out without being copied here."""
+
+	def __init__(self, name, photos):
+		self.name = name
+		self.photos = photos
+
+
+def _uploaded(rows):
+	"""The photo rows whose bytes are on the site."""
+	return [r for r in rows or [] if getattr(r, "upload_status", None) == "Uploaded"]
+
+
+def uploaded_photo_count(interval_name):
+	"""Photos on the interval whose bytes are on the site: the one figure the Kremio app is told
+	(``interval.photo_count``, ``summary.photos.have``, every photo answer) and the one its
+	clock-out is held to (:func:`_check_photo_gate`), so the app's gate and ``clock`` never
+	disagree. Pending and Failed photos don't count here. The kiosk's own gate still counts Pending
+	(``photo_gate.CAPTURED_STATES``): it registers a photo at the shutter and uploads it later."""
+	if not interval_name:
+		return 0
+	try:
+		return cint(
+			frappe.db.count(
+				"Job Interval Photo",
+				{"parenttype": "Job Interval", "parent": interval_name, "upload_status": "Uploaded"},
+			)
+		)
+	except Exception:
+		return 0
+
+
 def _own_interval_doc(employee, interval_id):
 	if not _own_interval(employee, interval_id, "name"):
 		frappe.throw(_("You can only add photos to your own jobs."), frappe.PermissionError)
 	return frappe.get_doc("Job Interval", interval_id)
 
 
-def _photo_result(response):
+def _photo_result(response, interval_id):
 	return {
 		"status": str(response.get("upload_status") or "Pending").lower(),
-		"photo_count": cint(response.get("photos_captured")),
+		"photo_count": uploaded_photo_count(interval_id),
 	}
 
 
 def photo(user, interval_id, uid, captured_ms, fix=None, caption=None, failed=False):
 	"""Register a job photo before its bytes arrive, through the kiosk's ``record_job_photo``
-	(idempotent on ``uid``). Registered counts for the photo gate at once."""
+	(idempotent on ``uid``). It counts toward ``photo_count`` and the clock-out's photo gate once its
+	bytes arrive (:func:`photo_upload`); the kiosk's own gate counts it from now."""
 	employee = require_employee(user)
 	captured_ms = epoch_ms(captured_ms, "capture time")
 	_own_interval_doc(employee, interval_id)
@@ -983,7 +1046,7 @@ def photo(user, interval_id, uid, captured_ms, fix=None, caption=None, failed=Fa
 		lng=lng,
 		upload_failed=1 if failed else None,
 	)
-	return _photo_result(response)
+	return _photo_result(response, interval_id)
 
 
 def _photo_kind(file_name, content):
@@ -1027,11 +1090,9 @@ def photo_upload(user, interval_id, uid, file_name, content):
 	row = next((r for r in (doc.get("photos") or []) if r.client_uid == uid), None)
 	if row is None:
 		raise BadInput(_("Register the photo before uploading it."), field="uid")
-	from erpnext_enhancements.workforce import photo_gate
-
 	if row.upload_status == "Uploaded" and row.file_doc:
 		file_url = frappe.db.get_value("File", row.file_doc, "file_url")
-		return {"status": "uploaded", "photo_count": photo_gate.photos_captured(doc), "file_url": file_url}
+		return {"status": "uploaded", "photo_count": len(_uploaded(doc.get("photos"))), "file_url": file_url}
 
 	content = bytes(content or b"")
 	if not content or len(content) > MAX_PHOTO_BYTES:
@@ -1057,7 +1118,7 @@ def photo_upload(user, interval_id, uid, file_name, content):
 	response = _time_kiosk().record_job_photo(
 		job_interval=interval_id, client_uid=uid, file_name=file_doc.name
 	)
-	result = _photo_result(response)
+	result = _photo_result(response, interval_id)
 	result["file_url"] = file_doc.file_url
 	return result
 

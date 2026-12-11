@@ -637,7 +637,14 @@ Everything lands in the tables the kiosk already uses:
   pause's start and end there for every client, kiosk included. An interval from before v1.908.0
   has no log and counts as one span from start to end.
 - **Photos** register through `record_job_photo` and upload as private Files attached to the
-  interval, only on the caller's own interval and only for a registered photo.
+  interval, only on the caller's own interval and only for a registered photo. The app's
+  `photo_count` is **uploaded photos only** (`uploaded_photo_count`), and a clock-out from the app
+  runs `photo_gate.check` on the uploaded photos alone, so the app and the server count the same
+  thing. The kiosk's own gate still counts Pending: it registers at the shutter and uploads after.
+- **Where the person stands** (`targets`' `near`, decision M) ranks the nearest sites in
+  `_nearest` and is used nowhere else; a test holds every reader of the name to those two. A
+  failure logs only the exception's type, in an Error Log row written directly, because
+  `frappe.log_error` would add the request's `form_dict`, where `near` arrived.
 - **Consent** (decision E): the notice text and its version are Time Kiosk Settings' *Location
   Notice (Kremio)* section; each answer is a Time Clock Consent row. An answer to an older version
   is refused `notice_changed`. Change the version whenever the text changes, and everyone is asked

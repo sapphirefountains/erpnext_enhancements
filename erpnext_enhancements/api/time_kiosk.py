@@ -54,7 +54,7 @@ import csv
 import io
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from xml.sax.saxutils import escape as _xml_escape
 
 import frappe
@@ -172,7 +172,8 @@ def _log_time(project=None, action=None, lat=None, lng=None, description=None, t
     - ``at``: the naive site-local datetime to record the event at, instead of
       now. Kremio Connect has already checked it is no more than 12 h old and not
       before the person's latest event. ``None`` is now, which is what ``log_time``
-      always passes.
+      always passes; anything else that is not a ``datetime`` is refused, so a bad
+      value can never quietly become now.
     - ``hold_reason``: the event reached the site too late to be applied silently
       (more than 10 minutes after it happened). Every interval it changes is held
       through the time-edit approval (``workforce/time_edits.record_edit``): it
@@ -188,6 +189,8 @@ def _log_time(project=None, action=None, lat=None, lng=None, description=None, t
     """
     if not action:
         frappe.throw(_("Action is required."))
+    if at is not None and not isinstance(at, datetime):
+        frappe.throw(_("The time of a clock event must be a date and time."))
 
     user = frappe.session.user
     employee = frappe.db.get_value("Employee", {"user_id": user}, "name")

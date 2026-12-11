@@ -182,6 +182,11 @@ class _Db:
 	def table_exists(self, doctype):
 		return doctype == "Time Clock Consent"
 
+	def count(self, doctype, filters=None):
+		assert doctype == "Job Interval Photo" and filters["parenttype"] == "Job Interval", (doctype, filters)
+		rows = (STATE["intervals"].get(filters["parent"]) or {}).get("photos") or []
+		return sum(1 for r in rows if getattr(r, "upload_status", None) == filters["upload_status"])
+
 
 def _get_all(doctype, filters=None, fields=None, order_by=None, limit_page_length=None, pluck=None, **kwargs):
 	if doctype == "Time Kiosk Log":
@@ -247,6 +252,8 @@ class _NewDoc:
 			STATE["logs"].append(self.values)
 		elif doctype == "Time Clock Consent":
 			STATE["consents"].append(self.values)
+		elif doctype == "Error Log":
+			STATE["error_logs"].append(dict(self.values))
 		elif doctype == "File":
 			self.name = f"FILE-{len(STATE['files']) + 1:04d}"
 			self.file_url = f"/private/files/{self.values['file_name']}"
@@ -254,6 +261,10 @@ class _NewDoc:
 		else:
 			raise AssertionError(doctype)
 		return self
+
+	def deferred_insert(self):
+		assert self.values["doctype"] == "Error Log", self.values
+		STATE["error_logs"].append({**self.values, "deferred": True})
 
 
 def _get_doc(arg, name=None):
@@ -296,7 +307,8 @@ def _make_frappe():
 	frappe.get_doc = _get_doc
 	frappe.throw = _throw
 	frappe.whitelist = lambda *args, **kwargs: (lambda fn: fn)
-	frappe.log_error = lambda *args, **kwargs: STATE["errors"].append(kwargs.get("title") or args)
+	frappe.log_error = lambda *args, **kwargs: STATE["errors"].append({"args": args, **kwargs})
+	frappe.flags = types.SimpleNamespace(read_only=False)
 	frappe.clear_last_message = lambda: STATE["messages"].pop()
 	frappe.session = types.SimpleNamespace(user=USER)
 	frappe.local = types.SimpleNamespace(request=None)
@@ -368,7 +380,17 @@ def _fake_kiosk(frappe):
 
 	def record_job_photo(**kwargs):
 		STATE["photo_calls"].append(kwargs)
-		return {"upload_status": "Uploaded" if kwargs.get("file_name") else "Pending", "photos_captured": 2}
+		rows = STATE["intervals"][kwargs["job_interval"]]["photos"]
+		row = next((r for r in rows if r.client_uid == kwargs["client_uid"]), None)
+		if row is None:
+			row = _photo(kwargs["client_uid"], "Pending")
+			rows.append(row)
+		if kwargs.get("file_name"):
+			row.upload_status, row.file_doc = "Uploaded", kwargs["file_name"]
+		elif kwargs.get("upload_failed"):
+			row.upload_status = "Failed"
+		# The kiosk's own count includes Pending; the provider must not pass it on.
+		return {"upload_status": row.upload_status, "photos_captured": 99}
 
 	kiosk._log_time = log_time
 	kiosk._require_project_read = require_project_read
@@ -385,15 +407,23 @@ def _fake_kiosk(frappe):
 def _fake_photo_gate():
 	gate = types.ModuleType("erpnext_enhancements.workforce.photo_gate")
 
+	def photos_captured(doc):
+		# photo_gate's own rule: Pending and Uploaded count, Failed doesn't.
+		rows = getattr(doc, "photos", None) or []
+		return sum(
+			1 for r in rows if (getattr(r, "upload_status", None) or "Pending") in ("Pending", "Uploaded")
+		)
+
 	def check(doc, skip_reason=None, settings=None):
-		if STATE["gate_refuses"] and not skip_reason:
+		STATE["gate_saw"].append(sorted(getattr(r, "upload_status", None) for r in doc.photos or []))
+		if STATE["gate_on"] and photos_captured(doc) < 2 and not skip_reason:
 			STATE["messages"].append("Take a photo first")
 			raise ValidationError("Take a photo first")
 		return "Captured"
 
 	gate.check = check
 	gate.minimum_photos = lambda settings=None: 2
-	gate.photos_captured = lambda doc: STATE["have"]
+	gate.photos_captured = photos_captured
 	gate.gate_enabled = lambda settings: bool(_cint(settings.get("require_job_photos")))
 	gate.bootstrap_payload = lambda settings: {
 		"require_job_photos": _cint(settings.get("require_job_photos")),
@@ -433,7 +463,7 @@ class _InvalidInput(Exception):
 		self.details = details
 
 
-def _fake_kremio(status_fields=("employee", "state", "interval", "tracking", "photos", "features")):
+def _fake_kremio():
 	kremio = types.ModuleType("kremio_connect")
 	timeclock = types.ModuleType("kremio_connect.timeclock")
 	models = types.ModuleType("kremio_connect.timeclock.models")
@@ -447,7 +477,6 @@ def _fake_kremio(status_fields=("employee", "state", "interval", "tracking", "ph
 
 	timeclock.TimeClockProvider = TimeClockProvider
 	timeclock.refuse = lambda reason, message, **details: _Refused(reason, message, details)
-	models.ProviderStatus = type("ProviderStatus", (), {"model_fields": dict.fromkeys(status_fields)})
 	errors.InvalidInput = _InvalidInput
 	return {
 		"kremio_connect": kremio,
@@ -540,8 +569,9 @@ def _reset(**overrides):
 		saved=[],
 		inserted=[],
 		race=False,
-		gate_refuses=False,
-		have=0,
+		gate_on=False,
+		gate_saw=[],
+		error_logs=[],
 		offsite={"flagged": False, "distance_m": 12, "radius_m": 150, "site": "Plaza fountain"},
 		unreadable=set(),
 		current={},
@@ -551,6 +581,7 @@ def _reset(**overrides):
 	STATE.update(overrides)
 	FRAPPE.session.user = USER
 	FRAPPE.local.request = None
+	FRAPPE.flags.read_only = False
 
 
 def _interval(name=INTERVAL, employee=EMPLOYEE, status="Open", start="2026-12-11 08:00:00", **fields):
@@ -568,6 +599,10 @@ def _interval(name=INTERVAL, employee=EMPLOYEE, status="Open", start="2026-12-11
 		row[key] = L(value) if key in ("end_time", "last_pause_time") and isinstance(value, str) else value
 	STATE["intervals"][name] = row
 	return row
+
+
+def _photo(uid, status, file_doc=None):
+	return types.SimpleNamespace(client_uid=uid, upload_status=status, file_doc=file_doc)
 
 
 def _log(*pairs):
@@ -606,6 +641,12 @@ class EventTimeRules(unittest.TestCase):
 
 	def check(self, at_ms, received_ms, online=False, review=False, latest=None):
 		return TC.check_event_time(at_ms, received_ms, online, review, latest, self.now)
+
+	def test_no_bad_number_becomes_a_time(self):
+		for bad in (float("nan"), float("inf"), "1765476000000", None, True, -1, 0):
+			with self.subTest(bad=bad), self.assertRaises(TC.BadInput):
+				TC.ms_to_site_naive(bad)
+		self.assertEqual(TC.ms_to_site_naive(M("2026-12-11 11:59:30")), L("2026-12-11 11:59:30"))
 
 	def test_online_event_is_recorded_at_its_time_without_a_hold(self):
 		at = M("2026-12-11 11:59:30")
@@ -778,18 +819,24 @@ class Clock(unittest.TestCase):
 		self.assertEqual(STATE["log_time_calls"], [])
 
 	def test_the_photo_gate_refuses_with_the_numbers_and_clears_its_message(self):
-		_interval()
-		STATE.update(gate_refuses=True, have=1)
+		# One uploaded, one still on the phone, one given up: the kiosk would count two and let
+		# this through; a clock-out from the app counts the one whose bytes are on the site.
+		row = _interval(photos=[_photo("a", "Uploaded"), _photo("b", "Pending"), _photo("c", "Failed")])
+		STATE["gate_on"] = True
 		with self.assertRaises(TC.Refusal) as caught:
 			TC.clock(USER, "out", self.event("2026-12-11 11:59:00"))
 		self.assertEqual(caught.exception.reason, "photos_required")
 		self.assertEqual(
 			caught.exception.details, {"min": 2, "have": 1, "allow_skip": True, "require_reason": True}
 		)
+		self.assertEqual(STATE["gate_saw"], [["Uploaded"]])
 		self.assertEqual(STATE["messages"], [])
 		self.assertEqual(STATE["log_time_calls"], [])
 		TC.clock(USER, "out", self.event("2026-12-11 11:59:00"), skip_reason="Camera broken")
 		self.assertEqual(STATE["log_time_calls"][-1]["skip_reason"], "Camera broken")
+		row["photos"][1].upload_status = "Uploaded"
+		TC.clock(USER, "out", self.event("2026-12-11 11:59:00"))
+		self.assertIsNone(STATE["log_time_calls"][-1]["skip_reason"])
 
 	def test_no_employee(self):
 		STATE["employees"].pop(USER)
@@ -991,21 +1038,29 @@ class Points(unittest.TestCase):
 # --------------------------------------------------------------------------- status
 
 
+# ProviderStatus's fields at kremio-connect#44 32bf0484. Its models refuse any other key.
+STATUS_FIELDS = {"employee", "state", "interval", "tracking", "photos"}
+
+
 class Status(unittest.TestCase):
 	def setUp(self):
 		_reset()
 
-	def test_a_closed_interval_is_named_with_its_end(self):
+	def test_out_after_a_clock_out_made_anywhere_and_nothing_beyond_the_contract(self):
 		_interval(status="Completed", end_time="2026-12-11 11:00:00")
 		status = TC.status(USER)
 		self.assertEqual((status["state"], status["interval"]), ("out", None))
-		self.assertEqual(status["last_interval"], {"id": INTERVAL, "ended_ms": M("2026-12-11 11:00:00")})
+		self.assertEqual(set(status), STATUS_FIELDS)
 		self.assertEqual(
 			status["photos"], {"required": True, "min": 2, "allow_skip": True, "require_reason": True}
 		)
 
 	def test_an_open_interval(self):
-		_interval(status="Paused", last_pause_time="2026-12-11 11:00:00")
+		_interval(
+			status="Paused",
+			last_pause_time="2026-12-11 11:00:00",
+			photos=[_photo("a", "Uploaded"), _photo("b", "Pending"), _photo("c", "Failed")],
+		)
 		STATE["current"] = {
 			"name": INTERVAL,
 			"status": "Paused",
@@ -1013,11 +1068,11 @@ class Status(unittest.TestCase):
 			"project_title": "Plaza fountain",
 			"start_time": L("2026-12-11 08:00:00"),
 			"last_pause_time": L("2026-12-11 11:00:00"),
-			"photo_count": 1,
+			"photo_count": 2,  # the kiosk's count, which includes Pending
 		}
 		status = TC.status(USER)
 		self.assertEqual(status["state"], "paused")
-		self.assertIsNone(status["last_interval"])
+		self.assertEqual(set(status), STATUS_FIELDS)
 		interval = status["interval"]
 		self.assertEqual(
 			interval["target"],
@@ -1034,6 +1089,84 @@ class Status(unittest.TestCase):
 		status = TC.status(USER)
 		self.assertEqual((status["employee"], status["state"], status["interval"]), (None, "out", None))
 		self.assertEqual(status["tracking"]["consent"]["policy_version"], "2")
+
+
+# --------------------------------------------------------------------------- targets and near
+
+HERE = {"lat": 40.7608, "lng": -111.8910}  # where the person stands: must reach no row anywhere
+
+
+def _site(n, lat, lng):
+	return {"value": f"PROJ-{n}", "label": f"Fountain {n}", "lat": lat, "lng": lng}
+
+
+class Targets(unittest.TestCase):
+	def setUp(self):
+		_reset()
+		STATE["options"] = {
+			"radius_m": 150,
+			"projects": [_site(n, 40.7608 + n * 0.01, -111.8910) for n in range(1, 8)]
+			+ [{"value": "PROJ-NOSITE", "label": "Warehouse"}],
+			"recent_projects": ["PROJ-3", "PROJ-GONE"],
+			"activity_types": [{"value": "Install"}],
+		}
+
+	def test_nearest_is_the_five_closest_sites_with_their_distance(self):
+		result = TC.targets(USER, near=dict(HERE))
+		self.assertEqual(
+			[t["name"] for t in result["nearby"]], ["PROJ-1", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5"]
+		)
+		self.assertEqual(result["nearby"][0]["distance_m"], 1112)
+		self.assertEqual([t["name"] for t in result["recent"]], ["PROJ-3"])
+		self.assertNotIn("distance_m", result["recent"][0])
+		self.assertEqual(len(result["results"]), 8)
+		self.assertEqual((STATE["error_logs"], STATE["errors"], STATE["logs"]), ([], [], []))
+
+	def test_no_nearest_without_a_usable_point(self):
+		for near in (
+			None,
+			{},
+			{"lat": float("nan"), "lng": 1.0},
+			{"lat": 95.0, "lng": 1.0},
+			{"lat": "40", "lng": "-111"},
+		):
+			with self.subTest(near=near):
+				self.assertEqual(TC.targets(USER, near=near)["nearby"], [])
+		self.assertEqual(STATE["error_logs"], [])
+
+	def test_a_failing_nearest_leaves_no_coordinates_in_any_error_log(self):
+		def leaky(lat1, lng1, lat2, lng2):
+			raise ValueError(f"cannot measure from {lat1},{lng1}")
+
+		for read_only in (False, True):
+			_reset(options=STATE["options"])
+			FRAPPE.flags.read_only = read_only
+			with (
+				self.subTest(read_only=read_only),
+				mock.patch("erpnext_enhancements.workforce.tracking_health.haversine_m", leaky),
+			):
+				result = TC.targets(USER, near=dict(HERE))
+				self.assertEqual(result["nearby"], [])
+				self.assertEqual(len(result["results"]), 8)  # the picker still answers
+				expected = {"doctype": "Error Log", "method": TC.NEAREST_FAILED, "error": "ValueError"}
+				if read_only:
+					expected["deferred"] = True
+				self.assertEqual(STATE["error_logs"], [expected])
+				# frappe.log_error would store the request's form_dict, where near arrived.
+				self.assertEqual(STATE["errors"], [])
+				written = repr((STATE["error_logs"], STATE["errors"], STATE["logs"], STATE["consents"]))
+				for part in ("40.76", "-111.89", "7608", "891"):
+					self.assertNotIn(part, written)
+
+	def test_near_is_read_by_targets_and_nearest_alone(self):
+		tree = ast.parse((WORKFORCE / "time_clock.py").read_text(encoding="utf-8"))
+		readers = sorted(
+			fn.name
+			for fn in tree.body
+			if isinstance(fn, ast.FunctionDef)
+			and any(isinstance(n, ast.Name) and n.id == "near" for n in ast.walk(fn))
+		)
+		self.assertEqual(readers, ["_nearest", "targets"])
 
 
 # --------------------------------------------------------------------------- 3. self only
@@ -1068,14 +1201,10 @@ class SelfOnly(unittest.TestCase):
 		)
 
 	def test_no_entry_point_takes_an_employee(self):
-		# consent_state and last_interval are helpers status() calls with the session's own Employee.
+		# consent_state is a helper status() calls with the session's own Employee.
 		tree = ast.parse((WORKFORCE / "time_clock.py").read_text(encoding="utf-8"))
 		for fn in tree.body:
-			if (
-				isinstance(fn, ast.FunctionDef)
-				and not fn.name.startswith("_")
-				and fn.name not in ("consent_state", "last_interval")
-			):
+			if isinstance(fn, ast.FunctionDef) and not fn.name.startswith("_") and fn.name != "consent_state":
 				self.assertNotIn("employee", [a.arg for a in fn.args.args], fn.name)
 
 
@@ -1110,7 +1239,7 @@ class Photos(unittest.TestCase):
 			STATE["photo_calls"][-1],
 			{"job_interval": INTERVAL, "client_uid": UID, "file_name": stored["name"]},
 		)
-		self.assertEqual(result, {"status": "uploaded", "photo_count": 2, "file_url": stored["file_url"]})
+		self.assertEqual(result, {"status": "uploaded", "photo_count": 1, "file_url": stored["file_url"]})
 
 	def test_somebody_elses_interval_is_refused_and_nothing_is_stored(self):
 		with self.assertRaises(FrappePermissionError):
@@ -1138,9 +1267,9 @@ class Photos(unittest.TestCase):
 	def test_an_uploaded_photo_answers_again_and_stores_nothing_twice(self):
 		STATE["files"].append({"name": "FILE-0009", "file_url": "/private/files/x.jpg"})
 		self.row["photos"][0].upload_status, self.row["photos"][0].file_doc = "Uploaded", "FILE-0009"
-		STATE["have"] = 2
+		self.row["photos"].append(_photo("b", "Pending"))
 		result = TC.photo_upload(USER, INTERVAL, UID, "a.jpg", JPEG)
-		self.assertEqual(result, {"status": "uploaded", "photo_count": 2, "file_url": "/private/files/x.jpg"})
+		self.assertEqual(result, {"status": "uploaded", "photo_count": 1, "file_url": "/private/files/x.jpg"})
 		self.assertEqual(len(STATE["files"]), 1)
 
 	def test_registering_goes_through_record_job_photo(self):
@@ -1151,10 +1280,21 @@ class Photos(unittest.TestCase):
 			M("2026-12-11 09:00:00"),
 			fix={"t_ms": M("2026-12-11 09:00:00"), "lat": 40.7, "lng": -111.9, "accuracy_m": 5.0},
 		)
-		self.assertEqual(result, {"status": "pending", "photo_count": 2})
+		self.assertEqual(result, {"status": "pending", "photo_count": 0})
 		self.assertEqual(STATE["photo_calls"][-1]["captured_on"], M("2026-12-11 09:00:00"))
 		with self.assertRaises(TC.BadInput):
 			TC.photo(USER, INTERVAL, UID, float("nan"))
+
+	def test_photo_count_is_the_uploaded_photos_everywhere_the_app_reads_it(self):
+		self.row["photos"] = [_photo("a", "Uploaded"), _photo("b", "Pending"), _photo("c", "Failed")]
+		STATE["current"] = {"name": INTERVAL, "status": "Open", "project": "PROJ-1", "photo_count": 2}
+		STATE["shift"] = {"interval": INTERVAL, "photo_count": 2}
+		self.assertEqual(TC.status(USER)["interval"]["photo_count"], 1)
+		self.assertEqual(TC.summary(USER)["photos"], {"min": 2, "have": 1})
+		self.assertEqual(TC.summary(USER)["warnings"], ["photos_required"])
+		self.assertEqual(TC.photo(USER, INTERVAL, "d", M("2026-12-11 09:00:00"))["photo_count"], 1)
+		self.assertEqual(TC.photo_upload(USER, INTERVAL, "b", "b.jpg", JPEG)["photo_count"], 2)
+		self.assertEqual(TC.summary(USER)["warnings"], [])
 
 
 # --------------------------------------------------------------------------- 6. consent
@@ -1329,16 +1469,11 @@ class Adapter(unittest.TestCase):
 			self.provider.open_spans(USER, INTERVAL), [{"start_ms": M("2026-12-11 08:00:00"), "end_ms": None}]
 		)
 
-	def test_last_interval_is_passed_on_only_where_the_contract_has_a_place_for_it(self):
+	def test_status_is_the_contracts_fields_and_nothing_else(self):
 		_interval(status="Completed", end_time="2026-12-11 11:00:00")
-		self.assertNotIn("last_interval", self.provider.status(USER))  # no Kremio Connect to ask
-		with mock.patch.dict(sys.modules, self.fakes):  # one whose ProviderStatus has no such field
-			self.assertNotIn("last_interval", self.provider.status(USER))
-		with mock.patch.dict(sys.modules, _fake_kremio(status_fields=("employee", "state", "last_interval"))):
-			self.assertEqual(
-				self.provider.status(USER)["last_interval"],
-				{"id": INTERVAL, "ended_ms": M("2026-12-11 11:00:00")},
-			)
+		self.assertEqual(set(self.provider.status(USER)), STATUS_FIELDS)
+		STATE["employees"].pop(USER)
+		self.assertLessEqual(set(self.provider.status(USER)), STATUS_FIELDS)
 
 
 class OptionalDependency(unittest.TestCase):
@@ -1445,6 +1580,7 @@ class LogTimeUnchanged(unittest.TestCase):
 				"flt": _flt,
 				"get_datetime": _get_datetime,
 				"now_datetime": lambda: STATE["now"],
+				"datetime": datetime,
 				"photo_gate": sys.modules["erpnext_enhancements.workforce.photo_gate"],
 				"_new_interval": self.new_interval,
 				"_close_interval": self.close_interval,
@@ -1460,6 +1596,12 @@ class LogTimeUnchanged(unittest.TestCase):
 	def close_interval(self, doc, now_dt, lat, lng, accuracy, photo_status, skip_reason):
 		self.closed.append(now_dt)
 		doc.status, doc.end_time = "Completed", now_dt
+
+	def test_an_event_time_that_is_not_a_datetime_is_refused_not_taken_as_now(self):
+		for bad in (M("2026-12-11 11:00:00"), "2026-12-11 11:00:00", 0, float("nan")):
+			with self.subTest(bad=bad), self.assertRaises(ValidationError):
+				self.ns["_log_time"](action="Start", project="PROJ-1", at=bad, via="Kremio")
+		self.assertEqual((self.closed, STATE["inserted"], STATE["saved"]), ([], [], []))
 
 	def test_the_whitelisted_signature_is_the_pwas(self):
 		fn = self.defs["log_time"]
