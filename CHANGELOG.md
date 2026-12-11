@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.906.0] - 2026-12-11
+
+### Changed
+
+- **Named Account Targets lists the largest accounts first, filters by Business Size, and
+  shows what each account is worth.** Sales asked to work the larger accounts first. Business
+  Size now exists on Accounts (v1.905.0), so the report no longer waits for the event-planner
+  "scale" taxonomy it was built to expect.
+  - **Default order**: Business Size (Large, Medium, Small, then not yet sized), then the most
+    billed first. The original order, oldest activity first, is a choice in the new Sort filter.
+  - **Business Size filter**: Large, Medium, Small, Large or Medium, or Not sized. Not sized is
+    the research queue. The choices are a closed set in `SIZE_CHOICES`, and the client sends a
+    label, never SQL. With a size chosen, the message says how many accounts carry a size so
+    far, because accounts are sized over time and an unsized account is not a small one.
+  - **Prospects only**: Account Status Prospect or Lead, or the Prospect box that the
+    inactivity reminders read.
+  - **New columns**:
+    - Size, Size Basis, Size Assessed On.
+    - Billed: net of submitted Sales Invoices, credit notes included. Drafts are excluded, so
+      2026 invoices count once the QuickBooks cutover posts them.
+    - Won: Closed Won Opportunities.
+    - Open Pipeline: every status except Closed Won, Lost, Closed and Converted.
+    - Contacts, Website.
+  - **Owner** is the Account Manager. Only 13 accounts have one, so when it is missing the
+    report shows the owner of the account's newest Opportunity that has an owner, and "Owner
+    From" says which source was used.
+  - The query was run read-only against production on 2026-12-11 (about 230 ms) without the
+    size columns, which are not there until v1.905.0 deploys.
+  - Before those columns are migrated the report still runs, with the size filter and size
+    order off. `_has_size_fields` treats a raising `has_column` as "not yet".
+  - The report stays Accounts only, with the same roles: Sales User, Sales Manager, System
+    Manager.
+- **Two more Business Size rules in the CRM Enhancements README**, settled on 2026-12-11 while
+  the first research evidence was reviewed. A private nonprofit's Form 990 revenue counts as
+  revenue; only public bodies are sized on employees alone. A figure more than about five years
+  old sets a tier only when it is far from every band edge; near an edge the size stays blank
+  and Size Basis records the figure and its year.
+
 ## [1.905.0] - 2026-12-11
 
 ### Added

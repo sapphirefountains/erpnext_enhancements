@@ -751,12 +751,16 @@ The rules, approved by the operations manager on 2026-12-11:
   no public figure found", which is different from never checked.
 - Residential and Individual accounts stay blank.
 - A subsidiary or local office takes its **parent's** tier. Public bodies (a city, a
-  school district, a university) are sized by the whole body, on employees only.
+  school district, a university) are sized by the whole body, on employees only. A
+  private nonprofit is not a public body: the revenue on its Form 990 counts as revenue.
 - Sources that disagree: if every figure falls in one band, use it; if they straddle
   a cut, find a better source or leave it blank.
 - Assets, units, students, events and seasonal peaks are not size measures.
 - A team page is a floor: 69 people shown is at least Medium. Fewer than 51 means
   Small only when the page plainly lists the whole firm.
+- A figure more than about five years old sets a tier only when it is far from every
+  band edge. Near an edge, the size stays blank and the basis records the old figure
+  and its year, until a newer source turns up.
 
 The Select has a **blank first option** and no default on purpose: a Select without
 one stores its first option on every new record, which is how Lead's employee count
@@ -811,10 +815,26 @@ hidden legacy field that nothing should write. `patches/backfill_opportunity_pro
 (v1.636.0) filled the canonical pair on every Closed Won deal from the other two, with the same
 one-Project-one-deal guard as the linker; what it could not prove it listed for review instead.
 
-**Named Account Targets** builds an outreach list from the same data, sorted by
-staleness rather than alphabetically. It has **no scale filter** yet. Business
-Size now exists (v1.905.0, above), and the report gains its filter in a separate
-change once accounts carry sizes; until then a filter would match almost nothing.
+**Named Account Targets** builds an outreach list of Accounts for account
+executives (roles: Sales User, Sales Manager, System Manager; it is on the Sales
+hub). Since v1.906.0 it lists the **largest first**: Business Size (Large, Medium,
+Small, then not yet sized), and the most billed first within a size. The original
+order, oldest activity first, is one Sort choice away. Filters:
+
+- **Business Size**: Large, Medium, Small, Large or Medium, or Not sized (the
+  accounts still to research). A closed set (`SIZE_CHOICES`); the message says how
+  many accounts carry a size so far, because a size filter only finds those.
+- **Prospects only**: Account Status Prospect or Lead, or the Prospect box.
+- Industry, territory, customer type, account status, value stream, customer group,
+  and "no activity in the last N days", as before.
+
+Columns add Billed (submitted Sales Invoices, net, credit notes included), Won
+(Closed Won Opportunities), Open Pipeline (every other status but Lost, Closed and
+Converted), Contacts, Website, and the Size Basis and date. **Owner** is the Account
+Manager, or the owner of the account's newest Opportunity when none is set; the
+"Owner From" column says which. Leads are not listed: the report is Accounts only.
+Before the size fields are migrated the report still runs, with the size filter
+and order off (`_has_size_fields`).
 
 ## Historical opportunities (`historical.py`, v1.629.0)
 
