@@ -7,6 +7,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.905.0] - 2026-12-11
+
+### Fixed
+
+- **A point batch the phone sends twice is stored once.** The kiosk's geo queue keeps every point
+  until the site says it has it, so a batch whose reply is lost (a dead zone, a tunnel, a phone
+  that slept mid-request) is sent again, and that is the normal case, not an edge. Every point
+  already carried a `client_id` (`geo.js` mints one when it buffers the point; the service worker
+  stores the queue keyed by it and resends the very same objects), but `log_geolocation_batch`
+  ignored it and `Time Kiosk Log` had nowhere to keep it, so every resend wrote the points again.
+  On prod, 6 groups of identical rows hold 7 surplus rows of 206 (read-only count, 2026-12-11).
+  Those rows are **not** removed here: deleting them is a data deletion and goes through its own
+  change and approval.
+  - **`Time Kiosk Log.client_id`** (new, `Data`, **unique**, read-only, not copied by Duplicate,
+    no default). `log_geolocation_batch` looks the batch's ids up in one query and skips any the
+    table already holds. A skipped point is returned in `accepted`, not `rejected`: the phone's
+    queue deletes what is accepted and keeps what is not, so a repeat the site refused would be
+    sent again forever. It is not counted toward its interval's `fix_count` a second time, and it
+    is recognized **before** it is judged, so a point stored once stays a repeat even if the
+    settings would refuse it today. A repeat inside one batch is one row, and two requests racing
+    the same point resolve on the unique index: the loser catches `frappe.UniqueValidationError`
+    and clears the "must be unique" message `Document.insert` queued for the user.
+  - **A point with no id is stored with NULL, never `''`.** A unique index tolerates any number of
+    NULLs and exactly one empty string, so storing a blank id as sent would pass the first
+    id-less point and refuse the second, in production, on the day an old client or a hand-made
+    call sends one. `_storable_client_id` returns `None` for a blank, a non-string, or anything
+    outside `[A-Za-z0-9._:-]{1,140}`, and a point with no usable id is handled as before. Frappe
+    does the same for a blank unique field at insert (`Document.get_valid_dict`, read at
+    v16.63.2); the helper is the second lock on that door, and the one a test can see.
+    Verified on a real MariaDB 11.8 clone of a bench: the migrate adds a nullable `varchar(140)`
+    and one unique index, all 9 pre-existing rows are NULL and none is `''`, a retried batch adds
+    no row, id-less, blank and whitespace ids insert repeatedly as NULL, and a raw second `''`
+    is refused with error 1062.
+  - **The response keeps its shape** (`status`, `accepted`, `rejected`) and adds `inserted`,
+    `duplicates` and `relabeled`. An old client sending no id behaves exactly as before.
+  - **The index is global, not per employee**, so ids must be unique across people: a UUID is
+    (what `geo.js` and the native clients send). Ids are compared case-insensitively, as the
+    column's collation compares them.
+  - **Between a deploy and its migrate** the column does not exist yet; `has_column` guards the
+    look-up and the stored id, so the ingest keeps working the old way instead of failing.
+- **Points tagged `Offline Sync` are counted.** A fix the phone took with no connection and sent
+  later carries the tag `geo.js` gives it from `navigator.onLine`. It was stored and then read by
+  nothing: not coverage, not the trail, not the map, not the live position, not `fix_count`,
+  not distance, stops or the GPX export. A technician working in a basement looked like a gap in
+  the day. `TRACKED_STATUSES` is now `Success`, `Offline Sync`, `Low Accuracy`, and the new
+  `PRECISE_STATUSES` (`Success`, `Offline Sync`, replacing the single `PRECISE_STATUS`) feed
+  distance, dwell, stops and GPX. At ingest an `Offline Sync` fix gets the same coordinate and
+  accuracy checks as a live one (`POSITION_STATUSES`): impossible coordinates are refused as
+  `invalid_coords`, and a poor one is kept as `Low Accuracy`. The sweeper's last-fix query
+  (`workforce/sweeper._latest_fix`) imports the same tuple instead of keeping a list of its own,
+  so an auto-closed interval ends at its last fix whichever of the three tags it carries. Prod has
+  no `Offline Sync` rows yet, so nothing in the history changes; the two JS readers only
+  special-case `Low Accuracy` and need nothing.
+- **A fix source the server did not know no longer vanishes into `Watch` without a trace.** `Background` (a native
+  shell's OS-delivered fix, WI-076) is now an option of `fix_source` and accepted by the ingest.
+  Matching ignores case and padding. A value that is still unknown is stored as `Watch` (the
+  position is worth keeping), and the response's `relabeled` counts it, so a new client that
+  talks past the server is visible. An absent source is `Watch` and is not counted.
+
+### Changed
+
+- **`geo.js`: the id fallback is a v4-shaped UUID** (`crypto.randomUUID`, then
+  `crypto.getRandomValues`, then `Math.random`), where the last used to be `'p-'+Date.now()+…`,
+  which two phones could produce at the same millisecond. With a global unique index, two phones
+  sharing an id would have the second one's point skipped as a repeat of the first's, in silence.
+  The id is still made once, when the point is buffered, and resent unchanged; nothing else in
+  the file changed in behavior.
+- **How `geo.js` reaches a phone that already has the old one.** It is a raw asset, not a bundle,
+  but `kiosk.html` loads it as `…/geo.js?v={{ deploy_version }}` (the modified time of
+  `sites/assets/assets.json`, which `bench build` rewrites on every deploy), and the service worker
+  is registered with the same token, installs a new cache per deploy and precaches `geo.js` with
+  `cache: 'reload'`. So the change reaches installed copies on the next deploy with nothing to
+  bump. A page that was open across the deploy keeps sending the same ids from its queue, which
+  the server now recognizes.
+
+### Added
+
+- `tests/test_kiosk_point_ingest.py` (42 tests, bench-free, own `frappe` stub, own CI step): the
+  real ingest and readers run over a fake table that models MariaDB's unique index (NULLs never
+  collide, `''` does, case-insensitively). Nine deliberate regressions were each caught by it
+  (blank id stored as `''`, the look-up off, the race uncaught, `Offline Sync` not tracked or not
+  precise, `Background` removed, a repeat counted again, the sweeper keeping its own list, an
+  unknown source silent). `scripts/test_kiosk_geo_points.js` runs the real `geo.js` over a fake
+  browser and checks its ids against the server's own `_CLIENT_ID_PATTERN`; it has its own CI step.
+
+### Deploy
+
+- `bench migrate` adds `Time Kiosk Log.client_id` (nullable `varchar(140)`) and a unique index on
+  it, and the new `fix_source` option. Existing rows become NULL. No patch, no fixture, no
+  Property Setter. The table holds a few hundred rows, so the index builds instantly.
+- The PWA keeps working unchanged for old clients, whose points carry ids the site now stores.
+- Not done, on purpose: removing the 7 surplus rows already on prod.
+
 ## [1.904.0] - 2026-12-11
 
 ### Changed

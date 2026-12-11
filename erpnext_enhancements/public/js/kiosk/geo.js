@@ -23,7 +23,9 @@
  *    Every queued point carries `fix_source`: 'Watch' (the stream), 'Heartbeat'
  *    (the timer) or 'Catch-up' (the fix taken on returning to the foreground or
  *    regaining connectivity) — the server stores it on Time Kiosk Log and the
- *    Location Timeline reads it.
+ *    Location Timeline reads it — and a `client_id` (a UUID, made once when the point is
+ *    buffered) that the server stores and de-duplicates on, so a retried batch is never
+ *    written twice.
  *  - anchorFix(): the clock-event fix. Clock In / Switch / Clock Out want ONE good
  *    high-accuracy position rather than whatever the stream last saw: up to three
  *    getCurrentPosition attempts inside ~15 s, resolving early once the target
@@ -113,9 +115,24 @@
       ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
 
+  // A random version-4 UUID: the id every buffered point is given (buildPoint). It is the key the
+  // service worker queues the point under AND the one the server stores and de-duplicates on
+  // (Time Kiosk Log.client_id, unique across everybody), so it must be unique across every phone, and
+  // the fallbacks are random too. crypto.randomUUID needs a secure context and Safari 15.4+;
+  // getRandomValues is older and also works in an insecure one; Math.random is the last resort.
   function uuid() {
-    if (self.crypto && self.crypto.randomUUID) return self.crypto.randomUUID();
-    return 'p-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    var c = self.crypto;
+    if (c && c.randomUUID) return c.randomUUID();
+    var b = new Uint8Array(16);
+    var i;
+    if (c && c.getRandomValues) c.getRandomValues(b);
+    else for (i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    var h = [];
+    for (i = 0; i < 16; i++) h.push((b[i] + 0x100).toString(16).slice(1));
+    return h.slice(0, 4).join('') + '-' + h.slice(4, 6).join('') + '-' + h.slice(6, 8).join('') + '-' +
+      h.slice(8, 10).join('') + '-' + h.slice(10).join('');
   }
 
   function sendToSW(message) {
@@ -136,6 +153,10 @@
     };
   }
 
+  // The point as the service worker queues it. client_id is made here, once, when the point is
+  // buffered, and stays with it: the worker stores the point as given and resends that very object
+  // until the site says it has it, so a retry carries the same id and the site, which stores the id
+  // and skips one it already holds, writes the point once however many times its answer is lost.
   function buildPoint(pos, source) {
     var c = pos.coords;
     return {
@@ -148,6 +169,8 @@
       speed: c.speed != null ? c.speed : null,
       heading: c.heading != null ? c.heading : null,
       altitude: c.altitude != null ? c.altitude : null,
+      // A fix taken with no connection is 'Offline Sync'. It is a position like any other: the site
+      // holds it to the same checks as a 'Success' one and counts it toward coverage, the trail and the map.
       log_status: navigator.onLine ? 'Success' : 'Offline Sync',
       fix_source: source || 'Watch',
       device_agent: navigator.userAgent,

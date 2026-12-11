@@ -105,6 +105,8 @@ Until then the browser kiosk is the product, and this document is the record of 
 1. Capacitor project in a sibling repo (`sapphire-kiosk-native`), WebView pointed at
    `https://<site>/kiosk`, no bundled web assets (the site stays the single deploy target).
 2. Add `Background` to `Time Kiosk Log.fix_source` and accept it in `log_geolocation_batch`.
+   *(Server half done in v1.905.0, together with the ingest's dedupe by `client_id`: a native
+   shell that resends a point is safe, and a `Background` fix is stored as `Background`.)*
 3. Plugin bridge in `public/js/kiosk/geo.js`: when `window.Capacitor` is present, subscribe to
    the plugin while clocked in and Open, and stop on Pause/Stop; hand fixes to the existing queue.
 4. Permission screens and diagnostics in the Settings sheet.

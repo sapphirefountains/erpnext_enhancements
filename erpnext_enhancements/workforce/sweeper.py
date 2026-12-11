@@ -112,13 +112,16 @@ def auto_close_stale_intervals():
 
 
 def _latest_fix(job_interval):
+	# The statuses the kiosk counts as a real fix (``Offline Sync`` among them), not a copy of the list.
+	from erpnext_enhancements.api.time_kiosk import TRACKED_STATUSES
+
 	rows = frappe.db.sql(
 		"""
 		select max(timestamp) as ts
 		from `tabTime Kiosk Log`
-		where job_interval = %(name)s and log_status in ('Success', 'Low Accuracy')
+		where job_interval = %(name)s and log_status in %(statuses)s
 		""",
-		{"name": job_interval},
+		{"name": job_interval, "statuses": TRACKED_STATUSES},
 		as_dict=True,
 	)
 	return rows[0].ts if rows and rows[0].ts else None

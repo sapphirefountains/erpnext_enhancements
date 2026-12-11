@@ -20,7 +20,8 @@
   "altitude",
   "fix_source",
   "device_section",
-  "device_agent"
+  "device_agent",
+  "client_id"
  ],
  "fields": [
   {
@@ -114,12 +115,12 @@
   },
   {
    "default": "Watch",
-   "description": "How the kiosk obtained this fix. Watch = the continuous position watch; Heartbeat = the periodic stationary sample; Catch-up = flushed from the offline queue after a reconnect; Anchor = the deliberate high-accuracy fix taken at clock-in / clock-out.",
+   "description": "How the kiosk obtained this fix. Watch = the continuous position watch; Heartbeat = the periodic stationary sample; Catch-up = flushed from the offline queue after a reconnect; Anchor = the deliberate high-accuracy fix taken at clock-in / clock-out; Background = taken by a native app while it was not in front.",
    "fieldname": "fix_source",
    "fieldtype": "Select",
    "in_standard_filter": 1,
    "label": "Fix Source",
-   "options": "Watch\nHeartbeat\nCatch-up\nAnchor"
+   "options": "Watch\nHeartbeat\nCatch-up\nAnchor\nBackground"
   },
   {
    "fieldname": "device_section",
@@ -130,11 +131,20 @@
    "fieldname": "device_agent",
    "fieldtype": "Small Text",
    "label": "Device Agent"
+  },
+  {
+   "description": "The id the sender gave this point when it first buffered it. A point whose id is already here is a retry and is skipped, not stored twice. Empty on points from before this field and from senders that give none: those store NULL, never an empty string, because the index is unique.",
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "label": "Client ID",
+   "no_copy": 1,
+   "read_only": 1,
+   "unique": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-17 10:00:00.000000",
+ "modified": "2026-12-11 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Workforce",
  "name": "Time Kiosk Log",
