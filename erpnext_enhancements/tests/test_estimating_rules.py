@@ -234,6 +234,29 @@ class TestActivityCodes(unittest.TestCase):
 		self.assertEqual(out["Pump vault"]["activity_code"], "300", "coded use beats the template")
 		self.assertEqual(out["Rework"]["activity_code"], "", "970 is never offered")
 
+	def test_the_suggested_activity_goes_with_the_winning_type_and_code(self):
+		# Review of #1598: the activity was counted across variants, so a suggestion could pair the type and
+		# code used most with an activity only ever set on another type's lines.
+		template_lines = [
+			{"phase_number": 500, "description": "Pump vault", "cost_type": "Subcontract", "cost_code": "03 3000", "activity_code": "400", "uom": "LS", "value_stream": "Build"},
+			{"phase_number": 500, "description": "Basin liner", "cost_type": "Material", "cost_code": "07 1000", "activity_code": "450", "uom": "LS", "value_stream": "Build"},
+		]
+		used = [
+			{"phase_number": 500, "description": "Pump vault", "cost_type": "Subcontract", "cost_code": "03 3000", "activity_code": "", "uom": "LS", "n": 5},
+			{"phase_number": 500, "description": "Pump vault", "cost_type": "Material", "cost_code": "03 3000", "activity_code": "300", "uom": "LS", "n": 3},
+			{"phase_number": 500, "description": "Basin liner", "cost_type": "Subcontract", "cost_code": "07 1000", "activity_code": "", "uom": "LS", "n": 4},
+			{"phase_number": 500, "description": "Basin liner", "cost_type": "Material", "cost_code": "07 1000", "activity_code": "800", "uom": "LS", "n": 1},
+			{"phase_number": 500, "description": "Fountain pumps", "cost_type": "Equipment", "cost_code": "22 5216", "activity_code": "970", "uom": "ea", "n": 6},
+			{"phase_number": 500, "description": "Fountain pumps", "cost_type": "Equipment", "cost_code": "22 5216", "activity_code": "600", "uom": "ea", "n": 2},
+		]
+		out = {r["description"]: r for r in rules.line_suggestions(template_lines, used)["500"]}
+		vault = out["Pump vault"]
+		self.assertEqual((vault["cost_type"], vault["activity_code"]), ("Subcontract", "400"), "the template's, whose variant won")
+		liner = out["Basin liner"]
+		self.assertEqual((liner["cost_type"], liner["activity_code"]), ("Subcontract", ""),
+			"no coded use of the winner and a template of another type: none, not the Material lines' 800")
+		self.assertEqual(out["Fountain pumps"]["activity_code"], "600", "a refused activity is not counted")
+
 	def test_the_line_doctypes_store_it_as_three_characters(self):
 		for name in ("Estimate Line", "Estimate Template Line"):
 			doc = doctype_json(name)

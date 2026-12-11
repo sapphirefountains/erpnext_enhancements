@@ -12,7 +12,7 @@
 // The editor bundle's API level this script needs; equal to VERSION in public/js/estimate_editor.bundle.js
 // (scripts/test_estimate_math.mjs fails the build if they differ). A tab open across a deploy can pair this
 // script with an older bundle, so it asks first and draws a "reload" note rather than throwing.
-const REQUIRED_EDITOR_LEVEL = 5;
+const REQUIRED_EDITOR_LEVEL = 6;
 
 // The form head band's API level (public/js/sf_form_band.bundle.js VERSION; scripts/test_form_band.mjs holds
 // them equal). An older bundle in a tab open across a deploy means no band, never an error: it is decoration.

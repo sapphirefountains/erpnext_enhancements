@@ -409,10 +409,13 @@ def line_suggestions(template_lines, used):
 	500 to "Electrical and controls" keeps its 500 apart from a template's "500 Mechanical room"
 	(the 2026-12-10 meeting: "Water treatment equipment" was offered under electrical).
 
-	``activity_code`` is counted on its own, not as part of the type-code-unit variant: the activity most
-	used for the description where one was set, else the template line's. Lines made before the field
-	existed have none, and must not outvote a template that has one (choice C1-B). One that
-	:func:`activity_problem` refuses is dropped, never offered."""
+	``activity_code`` goes with the type-code-unit variant that won, never counted across variants: the
+	activity used most with that variant where one was set; else the template line's, when the template's
+	variant is the one that won; else none, and the editor fills the code's home activity on the pick. Counted
+	across variants, "Pump vault" used 5 times as Subcontract 03 3000 and 3 times as Material 03 3000 coded
+	300 offered Subcontract with the Material lines' 300 (review of #1598, 2026-12-10). Lines made before the
+	field existed have none, and must not outvote a template that has one (choice C1-B). One that
+	:func:`activity_problem` refuses is never counted, so the next one used most is offered instead."""
 	merged = {}
 
 	def key(row):
@@ -430,7 +433,7 @@ def line_suggestions(template_lines, used):
 			"phases": {},
 			"uses": 0,
 			"variants": {},
-			"activities": {},
+			"activities": {},  # {variant: {activity: uses}}
 			"template": None,
 			"template_activity": "",
 		}
@@ -445,8 +448,9 @@ def line_suggestions(template_lines, used):
 		variant = (row.get("cost_type") or "", normalize_code(row.get("cost_code")), row.get("uom") or "")
 		item["variants"][variant] = item["variants"].get(variant, 0) + n
 		activity = normalize_activity(row.get("activity_code"))
-		if activity:
-			item["activities"][activity] = item["activities"].get(activity, 0) + n
+		if activity and not activity_problem(activity):
+			counts = item["activities"].setdefault(variant, {})
+			counts[activity] = counts.get(activity, 0) + n
 		label = label_of(row, number)
 		if label:
 			item["phases"].setdefault(label.casefold(), label)
@@ -477,10 +481,13 @@ def line_suggestions(template_lines, used):
 		if code_problem(code):
 			# A removed or computed code: a pick would set a code the save then refuses.
 			continue
-		if item["activities"]:
-			activity = max(item["activities"].items(), key=lambda kv: (kv[1], kv[0]))[0]
-		else:
+		coded = item["activities"].get((cost_type, code, uom))
+		if coded:
+			activity = max(coded.items(), key=lambda kv: (kv[1], kv[0]))[0]
+		elif item["template"] == (cost_type, code, uom):
 			activity = item["template_activity"]
+		else:
+			activity = ""
 		if activity_problem(activity):
 			activity = ""
 		out.setdefault(str(number), []).append(

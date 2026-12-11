@@ -9,6 +9,7 @@
  */
 
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -614,6 +615,24 @@ test("the editor's activity list is cost_codes.ACTIVITY_CODES, and only 970 is r
 	assert.deepEqual(refused, ["970"]);
 });
 
+// Review of #1598: the activity list travels in the bundle, so a tab open across a deploy keeps the list it
+// loaded. The form script's level check is what sends that tab to "Reload this page", and it only works if the
+// level moves with the list. Changed the list? Bump VERSION in estimate_editor.bundle.js and
+// REQUIRED_EDITOR_LEVEL in both form scripts, then set both pins below to the new list's digest and level.
+const ACTIVITY_LIST_PIN = { digest: "1c719ec720f34bba", level: 6 };
+
+test("the activity list is pinned to the editor level, so a changed list sends an old tab to reload", () => {
+	const digest = crypto
+		.createHash("sha256")
+		.update(JSON.stringify([ed.ACTIVITY_CODES, ed.REFUSED_ACTIVITIES]))
+		.digest("hex")
+		.slice(0, 16);
+	const bundle = fs.readFileSync(path.join(APP, "public/js/estimate_editor.bundle.js"), "utf8");
+	const version = Number(/const VERSION = (\d+);/.exec(bundle)[1]);
+	assert.equal(digest, ACTIVITY_LIST_PIN.digest, "the activity list changed: bump the editor level, then the pin");
+	assert.ok(version >= ACTIVITY_LIST_PIN.level, "the bundle's level is below the one the activity list was pinned at");
+});
+
 test("the activity twins answer the shared cases word for word with rules.py", () => {
 	for (const [raw, want] of ACTIVITY_CASES.normalize) assert.equal(ed.normalize_activity(raw), want, String(raw));
 	for (const [code, want] of ACTIVITY_CASES.problem) assert.equal(ed.activity_problem(code), want, code);
@@ -960,14 +979,14 @@ await atest("Preview saves an edited estimate first, and writes the print into a
 	assert.equal(dialog.opts.primary_action_label, "Issue Quotation");
 });
 
-test("the form keeps Issue Quotation in view, offers the preview, and the editor level is 5", () => {
+test("the form keeps Issue Quotation in view, offers the preview, and the editor level is at least 5", () => {
 	const js = fs.readFileSync(path.join(APP, "estimating/doctype/estimate/estimate.js"), "utf8");
 	assert.match(js, /change_custom_button_type\(__\("Issue Quotation"\), null, "primary"\)/);
 	assert.match(js, /add_custom_button\(__\("Preview Quotation"\)/);
 	assert.match(js, /ed\.follow_latest\(frm\)/);
 	assert.doesNotMatch(js, /Previous Revision/, "the Revision list replaces View > Previous Revision");
 	const bundle = fs.readFileSync(path.join(APP, "public/js/estimate_editor.bundle.js"), "utf8");
-	assert.match(bundle, /const VERSION = 5;/);
+	assert.ok(Number(/const VERSION = (\d+);/.exec(bundle)[1]) >= 5, "level 5 brought the multipliers");
 	// The 2026-12-09 meeting: the form copies and watches the multipliers, never the retired percents.
 	assert.match(js, /"labor_burden_factor"/);
 	assert.match(js, /"insurance_factor"/);

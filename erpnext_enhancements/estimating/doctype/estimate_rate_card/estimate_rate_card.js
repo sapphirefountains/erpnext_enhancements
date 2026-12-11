@@ -12,7 +12,7 @@
 // The editor bundle's API level these calls need; the same as REQUIRED_EDITOR_LEVEL in estimate.js and VERSION in
 // public/js/estimate_editor.bundle.js (scripts/test_estimate_math.mjs holds the three equal). An older bundle in
 // a tab open across a deploy means no readout, never an error: the server still refuses a bad value on save.
-const REQUIRED_EDITOR_LEVEL = 5;
+const REQUIRED_EDITOR_LEVEL = 6;
 
 function with_factors(fn) {
 	frappe.require("estimate_editor.bundle.js", () => {

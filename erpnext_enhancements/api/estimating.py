@@ -408,7 +408,8 @@ def cost_codes():
 	return rules.code_options()
 
 
-#: How many distinct used descriptions stream_setup counts, most used first. A revision that has a newer
+#: How many distinct used descriptions stream_setup counts, most used first: each description in a phase with
+#: its type, code and unit is one, however many activity codes its lines carry. A revision that has a newer
 #: one (superseded, or a change order request revised after it was not approved) is left out: it copies its
 #: lines into the next one and would count them twice.
 MAX_USED_DESCRIPTIONS = 5000
@@ -469,21 +470,41 @@ def stream_setup():
 			}
 			for l in tpl.lines
 		)
+	# Counted per activity code too, so rules.line_suggestions can pick the activity used most with the type and
+	# code that won; but the limit is on the descriptions with their type, code and unit, as it was before the
+	# activity existed. A plain `limit` on the rows would split one description into a row per activity and
+	# count fewer descriptions as coding spreads (review of #1598). variant_n is a variant's uses over all its
+	# activities; variant_rank numbers the variants, most used first, the rest of the key breaking ties.
 	used = frappe.db.sql(
 		"""
-		select line.phase_number, coalesce(ph.label, '') as phase_label, line.description, line.cost_type,
-			line.cost_code, line.activity_code, line.uom, count(*) as n
-		from `tabEstimate Line` line
-		join `tabEstimate` est on est.name = line.parent
-		left join `tabEstimate Phase` ph
-			on ph.parent = line.parent and ph.parenttype = 'Estimate' and ph.phase_number = line.phase_number
-		where line.parenttype = 'Estimate' and coalesce(line.description, '') != ''
-			and coalesce(est.status, '') != 'Superseded'
-			and not exists (select 1 from `tabEstimate` nx where nx.previous_revision = est.name)
-		group by line.phase_number, phase_label, line.description, line.cost_type, line.cost_code,
-			line.activity_code, line.uom
-		order by n desc
-		limit %(limit)s
+		select phase_number, phase_label, description, cost_type, cost_code, activity_code, uom, n
+		from (
+			select v.*, dense_rank() over (
+				order by v.variant_n desc, v.phase_number, v.phase_label, v.description, v.cost_type, v.cost_code,
+					v.uom
+			) as variant_rank
+			from (
+				select g.*, sum(g.n) over (
+					partition by g.phase_number, g.phase_label, g.description, g.cost_type, g.cost_code, g.uom
+				) as variant_n
+				from (
+					select line.phase_number, coalesce(ph.label, '') as phase_label, line.description,
+						line.cost_type, line.cost_code, line.activity_code, line.uom, count(*) as n
+					from `tabEstimate Line` line
+					join `tabEstimate` est on est.name = line.parent
+					left join `tabEstimate Phase` ph
+						on ph.parent = line.parent and ph.parenttype = 'Estimate'
+						and ph.phase_number = line.phase_number
+					where line.parenttype = 'Estimate' and coalesce(line.description, '') != ''
+						and coalesce(est.status, '') != 'Superseded'
+						and not exists (select 1 from `tabEstimate` nx where nx.previous_revision = est.name)
+					group by line.phase_number, phase_label, line.description, line.cost_type, line.cost_code,
+						line.activity_code, line.uom
+				) g
+			) v
+		) ranked
+		where variant_rank <= %(limit)s
+		order by variant_rank, n desc
 		""",
 		{"limit": MAX_USED_DESCRIPTIONS},
 		as_dict=True,
