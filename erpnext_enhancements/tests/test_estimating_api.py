@@ -953,9 +953,20 @@ class TestStreamSetup(unittest.TestCase):
 		(query, values), = self.queries
 		self.assertIn("!= 'Superseded'", query)
 		self.assertIn("nx.previous_revision = est.name", query, "a revised request is not counted twice")
-		self.assertIn("order by n desc", query)
-		self.assertIn("limit %(limit)s", query)
+		self.assertIn("order by variant_rank, n desc", query)
 		self.assertEqual(values, {"limit": api.MAX_USED_DESCRIPTIONS})
+
+	def test_the_limit_counts_descriptions_not_their_activity_rows(self):
+		# Review of #1598: grouping by activity_code split one description into a row per activity, so a plain
+		# `limit` on the rows counted fewer descriptions as coding spread. The limit is on the variant's rank.
+		query = " ".join(self.query_text().split())
+		self.assertNotRegex(query, r"\blimit\s+(%|\d)", "no limit clause on the activity rows")
+		self.assertIn("where variant_rank <= %(limit)s", query)
+		self.assertIn(
+			"partition by g.phase_number, g.phase_label, g.description, g.cost_type, g.cost_code, g.uom", query,
+			"a variant is the description with its type, code and unit; never its activity",
+		)
+		self.assertIn("dense_rank() over ( order by v.variant_n desc,", query)
 
 	def test_each_line_carries_its_phase_label_and_the_review_switch(self):
 		# The 2026-12-10 meeting: the label, not the number, decides where a suggestion is offered.

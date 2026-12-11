@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.902.1] - 2026-12-11
+
+### Fixed
+
+The three non-blocking notes from the review of #1598 (v1.901.0, the Fountain Cost Codes activity on each
+estimate line).
+
+- **A suggested activity now goes with the type and code it is suggested with.** `rules.line_suggestions`
+  picked the cost type, code and unit used most for a description, and separately the activity used most
+  across all of them. So "Pump vault", used 5 times as Subcontract 03 3000 uncoded and 3 times as Material
+  03 3000 coded 300, was offered as Subcontract with the Material lines' 300. The activity is now the one used
+  most with the winning type, code and unit; else the template line's, when the template has that same type,
+  code and unit; else none, and the editor fills the code's home activity on the pick, as it already did for
+  a suggestion without one. A refused activity (970 Rework) is no longer counted, so the next one used most
+  is offered instead of a blank.
+- **The line suggestions count 5000 descriptions again, however many activities their lines carry.**
+  v1.901.0 added `activity_code` to `stream_setup`'s `group by`, so one description came back as a row per
+  activity, and the `limit 5000` on rows covered fewer descriptions the more lines were coded. The query
+  still counts each activity, but the limit is now on the description with its type, code and unit,
+  numbered with `dense_rank()` over their total uses (MariaDB window functions; run read-only against TEST's
+  database before merging).
+- **An Estimate tab open across a deploy asks for a reload instead of keeping its old activity list.** The
+  activity list travels in `estimate_editor.bundle.js`, and v1.901.0 left the bundle's level at 5, so a tab
+  that loaded the level-5 bundle before that deploy mounted an editor with no activity picker, and one kept
+  across a later change of the list would offer the old one. The level is now 6 (the bundle's `VERSION`
+  and `REQUIRED_EDITOR_LEVEL` in the Estimate and Estimate Rate Card forms), and
+  `scripts/test_estimate_math.mjs` pins a digest of `ACTIVITY_CODES` and `REFUSED_ACTIVITIES` to that
+  level, so changing the list fails the build until the level moves with it.
+
 ## [1.902.0] - 2026-12-10
 
 ### Changed

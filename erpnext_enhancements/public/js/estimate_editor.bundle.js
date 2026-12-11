@@ -28,7 +28,11 @@ import * as math from "./estimating/estimate_math.js";
 // 5 (v1.895.0): the labor burden and insurance are multipliers (labor_burden_factor, insurance_factor); an old
 // bundle would price from the retired percent fields and copy them from the rate card. The Estimate and Estimate
 // Rate Card forms also call watch_factor_fields and check_factor_field (the readout under both multipliers).
-const VERSION = 5;
+// 6 (v1.902.1): the Fountain Cost Codes activity picker. A level-5 bundle has no activity list at all, and one
+// kept across a later deploy would offer the old list: a code added since is never offered, and one removed is
+// refused only at save (review of #1598). BUMP IT whenever ACTIVITY_CODES or REFUSED_ACTIVITIES change in
+// estimating/editor.js; scripts/test_estimate_math.mjs pins the list to the level and fails until you do.
+const VERSION = 6;
 
 if (!window.sf_estimate_editor || !(window.sf_estimate_editor.version >= VERSION)) {
 	window.sf_estimate_editor = Object.assign({ version: VERSION, math }, editor);

@@ -212,8 +212,11 @@ Conditions / Project Management to 990 Service & Maintenance). The design and it
   (`cost_codes.HOME_ACTIVITY`): picking a code, or a suggestion, fills a *blank* activity only. A line coded
   outside its code's home gets a soft note on its tag line, never a refusal. Project management and
   supervision are 000 (C4).
-- **Where it travels:** a picked suggestion carries the activity used most for that description, else the
-  template's (`rules.line_suggestions`, `stream_setup`); a new revision copies it with the line; a reviewed
+- **Where it travels:** a picked suggestion carries the activity used most with the cost type, code and unit
+  it suggests, else the template line's when the template has that same type, code and unit, else none and
+  the code's home activity fills it (`rules.line_suggestions`, `stream_setup`; v1.902.1). `stream_setup`
+  counts each activity but limits the count to 5000 descriptions with their type, code and unit, never to
+  rows per activity (`MAX_USED_DESCRIPTIONS`). A new revision copies it with the line; a reviewed
   custom line added to a template keeps it (`_add_to_template`). Nothing on the server fills it from the
   code, so a saved estimate never changes under someone.
 - **The Schedule of Values and pay applications stay by phase and cost type** (D2), with their "5.1"
@@ -312,7 +315,10 @@ as one "Estimating seed: <step>" Error Log that says what to do by hand.
   only the four cost roles can open an Estimate. The 2026-09-25 rule (labor hours shown without price)
   needs permlevel work on them before sales or project roles are given read access.
 - **The form script checks the bundle's API level** (`REQUIRED_EDITOR_LEVEL` = bundle `VERSION`), so a
-  tab open across a deploy says "reload" instead of throwing. Bump both together.
+  tab open across a deploy says "reload" instead of throwing. Bump both together, and the Estimate Rate
+  Card form's copy. The activity list (`editor.ACTIVITY_CODES`, `REFUSED_ACTIVITIES`) travels in the
+  bundle, so a change to it bumps the level too; `scripts/test_estimate_math.mjs` pins the list to the
+  level and fails until you do.
 - **The editor's stylesheet is checked too.** frappe resolves a stylesheet that failed to load as well as
   one that loaded, so during a deploy's asset rebuild the editor would draw unstyled. The stylesheet sets
   `--sf-est-css: 1` on `.sf-est`, and both form scripts (Estimate, Pay Application) probe it after the
