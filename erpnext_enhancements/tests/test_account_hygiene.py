@@ -432,3 +432,252 @@ def test_target_list_has_no_guessed_scale_filter():
 	)
 	keys = [k.value for k in filterable.value.keys]
 	assert "scale" not in keys, "a scale filter was added before the taxonomy was decided"
+
+
+# ---------------------------------------------------------------------------
+# Business Size (v1.905.0): the fields, the industry exemption, the activity stamp
+# ---------------------------------------------------------------------------
+
+
+def _business_size_fields():
+	return {
+		c["fieldname"]: c
+		for c in _custom_fields()
+		if c.get("dt") == "Customer" and c.get("fieldname") in data_quality.SIZE_FIELDS
+	}
+
+
+def test_business_size_fields_are_the_three_the_exemption_names():
+	"""The industry exemption and the activity stamp both key on SIZE_FIELDS. A field
+	renamed in the fixture but not there would be refused the exemption it was built for."""
+	fields = _business_size_fields()
+	assert set(fields) == set(data_quality.SIZE_FIELDS)
+	assert {name: f["fieldtype"] for name, f in fields.items()} == {
+		"custom_business_size": "Select",
+		"custom_business_size_assessed_on": "Date",
+		"custom_business_size_basis": "Small Text",
+	}
+
+
+def test_business_size_starts_blank_and_is_never_required():
+	"""A Select with no blank first option stores its first option on every new record,
+	which is how Lead's employee count came to read "1-10" on all 226 Leads. Unknown has
+	to stay blank, so the first option is empty and nothing defaults or requires it."""
+	size = _business_size_fields()["custom_business_size"]
+	assert size["options"].split("\n") == ["", "Large", "Medium", "Small"]
+	for fieldname, field in _business_size_fields().items():
+		assert not field.get("default"), f"{fieldname} has a default"
+		assert not field.get("reqd"), f"{fieldname} is required"
+	assert size.get("in_standard_filter") == 1, "the list view needs it as a filter"
+
+
+def test_business_size_sits_after_industry():
+	fields = _business_size_fields()
+	assert fields["custom_business_size"]["insert_after"] == "industry"
+	assert fields["custom_business_size_assessed_on"]["insert_after"] == "custom_business_size"
+	assert fields["custom_business_size_basis"]["insert_after"] == "custom_business_size_assessed_on"
+
+	order = _customer_field_order()
+	at = order.index("industry")
+	assert order[at + 1:at + 4] == [
+		"custom_business_size",
+		"custom_business_size_assessed_on",
+		"custom_business_size_basis",
+	]
+
+
+class _FakeCustomer:
+	"""Just enough of a Document for the industry rule and the size-only check."""
+
+	def __init__(self, new=False, diff=None, **fields):
+		self._new = new
+		self._diff = diff
+		self.flags = sys.modules["frappe"]._dict()
+		self.customer_type = "Commercial"
+		self.industry = None
+		for key, value in fields.items():
+			setattr(self, key, value)
+
+	def is_new(self):
+		return self._new
+
+	def get_doc_before_save(self):
+		return None if self._new else object()
+
+
+def _diff(changed=(), **tables):
+	"""A Version diff in the shape get_diff returns: [[field, old, new], ...]."""
+	out = sys.modules["frappe"]._dict(
+		changed=[[f, None, "x"] for f in changed], added=[], removed=[], row_changed=[]
+	)
+	out.update(tables)
+	return out
+
+
+SIZE_ONLY = ("custom_business_size", "custom_business_size_basis", "custom_business_size_assessed_on")
+
+
+def test_only_a_pure_size_change_counts_as_size_only():
+	assert data_quality.is_size_only(_diff(SIZE_ONLY)) is True
+	assert data_quality.is_size_only(_diff(["custom_business_size_basis"])) is True
+	# customer_type decides whether the industry rule applies at all; changing it
+	# alongside the size must not ride the exemption (the manager's E1 condition).
+	assert data_quality.is_size_only(_diff([*SIZE_ONLY, "customer_type"])) is False
+	assert data_quality.is_size_only(_diff([*SIZE_ONLY, "custom_description"])) is False
+	assert data_quality.is_size_only(_diff([*SIZE_ONLY], added=[["contacts", {}]])) is False
+	assert data_quality.is_size_only(_diff([*SIZE_ONLY], row_changed=[["contacts", 0, "x", []]])) is False
+	# Nothing changed, or no stored copy to compare with: not a size save.
+	assert data_quality.is_size_only(_diff()) is False
+	assert data_quality.is_size_only({}) is False
+	assert data_quality.is_size_only(None) is False
+
+
+def _install_get_diff(monkeypatch):
+	"""save_diff imports Frappe's Version get_diff lazily; give it one that reads the fake."""
+	names = ("frappe.core", "frappe.core.doctype", "frappe.core.doctype.version")
+	for name in names:
+		monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+	version = types.ModuleType("frappe.core.doctype.version.version")
+	version.get_diff = lambda before, doc: doc._diff
+	monkeypatch.setitem(sys.modules, "frappe.core.doctype.version.version", version)
+
+
+def test_size_only_is_decided_per_save(monkeypatch):
+	_install_get_diff(monkeypatch)
+	doc = _FakeCustomer(diff=_diff(SIZE_ONLY))
+	data_quality.note_size_only_save(doc)
+	assert doc.flags[data_quality.SIZE_ONLY_FLAG] is True
+
+	# The same object saved again with a wider change must lose the flag.
+	doc._diff = _diff([*SIZE_ONLY, "customer_type"])
+	data_quality.note_size_only_save(doc)
+	assert doc.flags[data_quality.SIZE_ONLY_FLAG] is False
+
+	new = _FakeCustomer(new=True, diff=_diff(SIZE_ONLY))
+	data_quality.note_size_only_save(new)
+	assert new.flags[data_quality.SIZE_ONLY_FLAG] is False
+
+
+def _desk_save_with_rule_on(monkeypatch):
+	"""A save driven by a person (a request exists) with both industry settings on, as on prod."""
+	frappe = sys.modules["frappe"]
+	monkeypatch.setattr(frappe, "request", object())
+	settings = {"require_industry_on_commercial": 1, "require_industry_on_edit": 1}
+	monkeypatch.setattr(data_quality, "_settings", lambda: settings)
+
+
+def _refused(doc):
+	try:
+		data_quality.enforce_industry(doc)
+	except ValueError:
+		return True
+	return False
+
+
+def test_a_size_only_save_skips_the_industry_rule_and_nothing_else_does(monkeypatch):
+	_desk_save_with_rule_on(monkeypatch)
+
+	size_only = _FakeCustomer()
+	size_only.flags[data_quality.SIZE_ONLY_FLAG] = True
+	assert not _refused(size_only), "a size-only save on an existing account was refused"
+
+	other_edit = _FakeCustomer()
+	other_edit.flags[data_quality.SIZE_ONLY_FLAG] = False
+	assert _refused(other_edit), "the industry rule no longer applies to an ordinary edit"
+
+	# The exemption is for existing accounts only: a new commercial account still needs one.
+	new = _FakeCustomer(new=True)
+	new.flags[data_quality.SIZE_ONLY_FLAG] = True
+	assert _refused(new), "a new account escaped the industry rule"
+
+
+def test_hooks_decide_size_only_before_anything_else_validates():
+	"""note_size_only_save has to see the caller's changes before the validate chain
+	adds its own. hooks.py imports monkeypatches, so it is read, not imported."""
+	tree = ast.parse((ROOT / "hooks.py").read_text(encoding="utf-8"))
+	doc_events = next(
+		node.value for node in tree.body
+		if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == "doc_events"
+	)
+	customer = ast.literal_eval(doc_events)["Customer"]
+
+	before_validate = customer["before_validate"]
+	assert isinstance(before_validate, list)
+	assert before_validate[0] == "erpnext_enhancements.crm_enhancements.data_quality.note_size_only_save"
+
+	validate = customer["validate"] if isinstance(customer["validate"], list) else [customer["validate"]]
+	assert "erpnext_enhancements.crm_enhancements.data_quality.enforce_industry" in validate
+	before_save = customer["before_save"] if isinstance(customer["before_save"], list) else [customer["before_save"]]
+	assert "erpnext_enhancements.script_migrations.customer.set_last_activity" in before_save
+
+
+def test_maintenance_saves_do_not_count_as_activity():
+	from erpnext_enhancements.script_migrations import customer
+
+	assert customer.MAINTENANCE_FIELDS == {
+		*SIZE_ONLY,
+		"industry",
+		"territory",
+		"website",
+		"custom_accounts_phone_number",
+		"custom_accounts_email_address",
+		"customer_type",
+		"customer_primary_address",
+	}, "the F1 list changed; it was approved field by field"
+
+	assert customer.changes_activity(None) is False
+	assert customer.changes_activity(_diff(SIZE_ONLY)) is False
+	assert customer.changes_activity(_diff(["industry", "custom_accounts_phone_number"])) is False
+	assert customer.changes_activity(_diff(["custom_last_activity_date"])) is False
+
+	# One change of any other kind is still activity.
+	assert customer.changes_activity(_diff([*SIZE_ONLY, "custom_description"])) is True
+	assert customer.changes_activity(_diff(["industry"], added=[["contacts", {}]])) is True
+	assert customer.changes_activity(_diff(["custom_account_status"])) is True
+
+
+# ---------------------------------------------------------------------------
+# The Industry Type seed patch
+# ---------------------------------------------------------------------------
+
+
+def test_industry_seed_creates_only_the_two_approved_values():
+	from erpnext_enhancements.patches import seed_account_industry_types as seed
+
+	assert seed.NEW_INDUSTRY_TYPES == ("Landscape Architecture", "Hospitality")
+	patches_txt = (ROOT / "patches.txt").read_text(encoding="utf-8")
+	assert "erpnext_enhancements.patches.seed_account_industry_types" in patches_txt
+
+	# Insert-only: the merges and deletions are reviewed cards after the cutover, never a patch.
+	dumped = ast.dump(ast.parse((ROOT / "patches" / "seed_account_industry_types.py").read_text(encoding="utf-8")))
+	for forbidden in ("set_value", "rename_doc", "delete_doc", "sql"):
+		assert forbidden not in dumped, f"the seed patch calls {forbidden}; it must only insert"
+
+
+def test_industry_seed_skips_what_exists_and_survives_a_failure(monkeypatch):
+	from erpnext_enhancements.patches import seed_account_industry_types as seed
+
+	frappe = sys.modules["frappe"]
+	existing = {("DocType", "Industry Type"), ("Industry Type", "Hospitality")}
+	monkeypatch.setattr(frappe.db, "exists", lambda doctype, name=None: (doctype, name) in existing)
+	inserted, logged = [], []
+
+	class _Doc:
+		def __init__(self, values):
+			self.values = values
+
+		def insert(self, ignore_permissions=False):
+			if self.values["industry"] == "Boom":
+				raise RuntimeError("insert failed")
+			inserted.append(self.values["industry"])
+
+	monkeypatch.setattr(frappe, "get_doc", _Doc, raising=False)
+	monkeypatch.setattr(frappe, "DuplicateEntryError", type("DuplicateEntryError", (Exception,), {}), raising=False)
+	monkeypatch.setattr(frappe, "log_error", lambda **k: logged.append(k["title"]))
+
+	seed.execute()
+	assert inserted == ["Landscape Architecture"]
+
+	# A failing insert logs and returns; a raise here would abort the deploy's migrate.
+	seed._ensure("Boom")
+	assert len(logged) == 1 and "Boom" in logged[0]

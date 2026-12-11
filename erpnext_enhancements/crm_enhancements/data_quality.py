@@ -90,6 +90,34 @@ Two toggles in ERPNext Enhancements Settings:
 
 Turn the second one on **after** the backlog is cleared through the audit report
 below — at that point it is safe, and it is what closes the loop for good.
+
+## A save that only records the account's size is not held to the edit rule (v1.905.0)
+
+`require_industry_on_edit` was switched on in production while 1,066 of 1,488
+business accounts still had no industry. The Business Size fields (`SIZE_FIELDS`)
+are filled from public figures, for every one of those accounts, through AI
+Pending Action cards. A confirmed card runs inside the Desk request that
+confirmed it, so `_is_background` does not apply, and every size-only save on
+a blank-industry account would fail "Industry required". In an all-or-nothing
+card, that one record would sink the other ninety-nine.
+
+So `enforce_industry` lets an **existing** account through when **every** field
+the caller changed is one of the three size fields (`is_size_only`). That is
+decided by `note_size_only_save`, the first `before_validate` hook, before the
+validate chain fills fields of its own (Lead attribution, the website scheme),
+which a diff taken in `validate` would count as the caller's. Nothing else is let
+through:
+
+* a **new** account gets the full rule, size or no size;
+* a save that changes anything else as well, `customer_type` included, gets the
+  full rule. Residential → Commercial with a size attached is still refused
+  without an industry;
+* a save that changes nothing gets the full rule, as before;
+* a change to a child table counts as "anything else".
+
+Decided by the operations manager on 2026-12-11 (choice E1 of the account size
+tiers proposal). The industry backlog stays with the account data cleanup,
+which always sends `industry` in the same write.
 """
 
 import frappe
@@ -104,6 +132,20 @@ COMMERCIAL_TYPES = ("Commercial", "Company", "Partnership")
 
 #: Explicitly NOT commercial. A homeowner should never be forced into an industry.
 RESIDENTIAL_TYPES = ("Residential", "Individual")
+
+#: The Business Size fields on Customer (v1.905.0, fixtures/custom_field.json). A save of an
+#: existing account that changes only these is not held to the on-edit industry rule; see
+#: "A save that only records the account's size" in the module docstring.
+#: `script_migrations.customer` also keeps them from stamping Last Activity Date.
+SIZE_FIELDS = (
+	"custom_business_size",
+	"custom_business_size_basis",
+	"custom_business_size_assessed_on",
+)
+
+#: doc.flags key set by `note_size_only_save` (Customer before_validate) and read by
+#: `enforce_industry`.
+SIZE_ONLY_FLAG = "ee_size_only_save"
 
 #: The three fields the audit tracks, in the order a reviewer should fill them.
 #: Customer group first: it is the cheapest to decide and the most widely used.
@@ -193,6 +235,11 @@ def enforce_industry(doc, method=None):
 		# cleared through the Account Data Quality report, blocking edits would
 		# fail a phone-number change with an error about a field nobody touched.
 		return
+	if not doc.is_new() and doc.flags.get(SIZE_ONLY_FLAG):
+		# E1 (v1.905.0): recording the account's size from public figures is not an
+		# edit the industry rule is about. Only when the size fields are ALL the
+		# caller changed (note_size_only_save); anything else gets the full rule.
+		return
 
 	frappe.throw(
 		_("Industry is required for {0} accounts. Pick the closest match, or use 'Other' if none fits.").format(
@@ -200,6 +247,57 @@ def enforce_industry(doc, method=None):
 		),
 		title=_("Industry required"),
 	)
+
+
+def note_size_only_save(doc, method=None):
+	"""``Customer.before_validate``, first in its list: did the caller change only the size fields?
+
+	Decided here and not in ``enforce_industry`` because the validate chain writes fields
+	of its own before the industry check runs: ``attribution.propagate_to_customer`` fills
+	blanks from the Lead, ``stamp_capture_time`` stamps the capture time, and
+	``website_cleanup.add_missing_scheme`` (the next ``before_validate``) heals a website
+	with no scheme. A diff taken in ``validate`` would count those as the caller's changes
+	and refuse a size-only card on exactly the accounts it exists for. Assigned on every
+	save, so a flag left on a reused document object can never carry over.
+	"""
+	doc.flags[SIZE_ONLY_FLAG] = (not doc.is_new()) and is_size_only(save_diff(doc))
+
+
+def save_diff(doc):
+	"""The Version diff of this save, or None when there is no stored copy to compare with.
+
+	The same engine Frappe's Version feature uses (`get_diff`), so "changed" means
+	exactly what a Version record would show. Valid from `before_validate` on:
+	Document.save loads the stored copy (`load_doc_before_save`) before it runs
+	`before_validate`, `validate` and `before_save`.
+	"""
+	before = doc.get_doc_before_save()
+	if before is None:
+		return None
+	from frappe.core.doctype.version.version import get_diff
+
+	return get_diff(before, doc)
+
+
+def changed_scalars(diff):
+	"""The fieldnames a Version diff changed, or None when it touched a child table.
+
+	An empty set means the save changed nothing. None means "something this cannot
+	list": a child row added, removed or edited, or no diff at all.
+	"""
+	if diff is None:
+		return None
+	if not diff:
+		return set()
+	if diff.get("added") or diff.get("removed") or diff.get("row_changed"):
+		return None
+	return {row[0] for row in (diff.get("changed") or [])}
+
+
+def is_size_only(diff):
+	"""True when this save changed at least one size field and nothing else."""
+	changed = changed_scalars(diff)
+	return bool(changed) and changed <= set(SIZE_FIELDS)
 
 
 def _is_background():

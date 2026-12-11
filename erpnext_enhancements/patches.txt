@@ -1817,3 +1817,7 @@ erpnext_enhancements.patches.move_job_rename_counters
 # 2026-12-10: all six templates unedited, so 81 of the 88 seeded lines would be coded. Writes production data: OK'd by the
 # operations manager 2026-12-10 for this PR. Each template through estimating.seed.run, so it never raises; safe twice.
 erpnext_enhancements.patches.estimate_template_activity_codes
+# v1.905.0 -- account size tiers, choice C1: Industry Types "Landscape Architecture" and "Hospitality", insert-only. Every
+# existing value keeps its name (Hotel folds into Hospitality later, through reviewed cards). Writes no Customer row.
+# Each insert wrapped; cannot raise; safe twice.
+erpnext_enhancements.patches.seed_account_industry_types
