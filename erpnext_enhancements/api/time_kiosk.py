@@ -162,8 +162,8 @@ def log_time(project=None, action=None, lat=None, lng=None, description=None, ta
 
 def _log_time(project=None, action=None, lat=None, lng=None, description=None, task=None,
               time_category=None, skip_reason=None, accuracy=None, offsite_acknowledged=None,
-              break_minutes=None, at=None, hold_reason=None, via=None):
-    """``log_time``'s work, with three things only server code may ask for (v1.908.0).
+              break_minutes=None, at=None, hold_reason=None, via=None, photo_status=None):
+    """``log_time``'s work, with four things only server code may ask for (v1.908.0).
 
     Not whitelisted. Kremio's time clock (``workforce/time_clock.py``, through the
     provider in ``kremio_actions/time_clock.py``) calls it for a clock event the
@@ -178,9 +178,16 @@ def _log_time(project=None, action=None, lat=None, lng=None, description=None, t
       (more than 10 minutes after it happened). Every interval it changes is held
       through the time-edit approval (``workforce/time_edits.record_edit``): it
       waits as an edit, out of payroll and off the Timesheet, until an approver
-      decides it, and the reason is what the approver reads.
+      decides it, and the reason is what the approver reads. An interval already
+      waiting keeps its earlier reason, and this one is added below it.
     - ``via``: stamped as ``opened_via`` on an interval this opens and as
       ``closed_via`` on one it closes (``"Kremio"``).
+    - ``photo_status``: the caller's own photo verdict for a Switch or Stop.
+      Kremio counts only uploaded photos, so it can find the minimum not met
+      where the kiosk's gate, which also counts a photo still on the phone,
+      passes. The kiosk's gate still runs first and still refuses, and
+      ``_photo_verdict`` lets the caller's verdict replace only Captured with
+      Skipped, so the person's skip reason is kept. It never loosens the gate.
 
     Pause and Resume also keep ``pause_log``, each pause's start and end, so that
     an interval's open time can be told exactly (``workforce/time_clock.open_spans``).
@@ -206,8 +213,11 @@ def _log_time(project=None, action=None, lat=None, lng=None, description=None, t
             return
         from erpnext_enhancements.workforce import time_edits
 
+        # An interval still waiting keeps the reason the approver has not read yet: a
+        # held pause and then a held resume both show, and so does a hand edit's reason.
+        earlier = (doc.get("time_edit_reason") or "").strip() if time_edits.is_held(doc) else ""
         time_edits.record_edit(doc, added=added)
-        doc.time_edit_reason = hold_reason
+        doc.time_edit_reason = f"{earlier}\n{hold_reason}" if earlier and hold_reason not in earlier else hold_reason
 
     def stamp_via(doc, field):
         if via:
@@ -289,10 +299,10 @@ def _log_time(project=None, action=None, lat=None, lng=None, description=None, t
             # Gate BEFORE any mutation: a throw here must leave the outgoing
             # interval open, or a rejected switch would silently close the job
             # the technician is still standing on.
-            photo_status = photo_gate.check(doc, skip_reason=skip_reason)
+            verdict = _photo_verdict(photo_gate.check(doc, skip_reason=skip_reason), photo_status)
             hold(doc)
             stamp_via(doc, "closed_via")
-            _close_interval(doc, now_dt, lat, lng, accuracy, photo_status, skip_reason)
+            _close_interval(doc, now_dt, lat, lng, accuracy, verdict, skip_reason)
 
         resolved_time_category = time_category or frappe.db.get_single_value("Time Kiosk Settings", "default_time_category")
         if not resolved_time_category:
@@ -314,16 +324,26 @@ def _log_time(project=None, action=None, lat=None, lng=None, description=None, t
         doc = frappe.get_doc("Job Interval", active_interval.name)
         # As with Switch: gate before mutating, so a refused clock-out leaves the
         # interval open rather than half-closed.
-        photo_status = photo_gate.check(doc, skip_reason=skip_reason)
+        verdict = _photo_verdict(photo_gate.check(doc, skip_reason=skip_reason), photo_status)
         hold(doc)
         stamp_via(doc, "closed_via")
-        _close_interval(doc, now_dt, lat, lng, accuracy, photo_status, skip_reason)
+        _close_interval(doc, now_dt, lat, lng, accuracy, verdict, skip_reason)
 
         return {"status": "success", "message": "Work stopped.", "doc": doc.name,
                 "offsite": _offsite_payload(doc, "end")}
 
     else:
         frappe.throw(_("Invalid action. Must be 'Start', 'Stop', 'Pause', 'Resume', or 'Switch'."))
+
+
+def _photo_verdict(kiosk_verdict, caller_verdict):
+    """The photo verdict to stamp: the kiosk gate's, or Skipped where a server caller
+    counting fewer photos found the minimum not met (``_log_time``'s ``photo_status``).
+    Only Captured becomes Skipped; nothing a caller passes can turn a refusal or a
+    Skipped into a pass (v1.908.0)."""
+    if caller_verdict == photo_gate.STATUS_SKIPPED and kiosk_verdict == photo_gate.STATUS_CAPTURED:
+        return photo_gate.STATUS_SKIPPED
+    return kiosk_verdict
 
 
 def _pause_log_entries(raw):

@@ -4687,14 +4687,19 @@ assistant_skills = [
 # Connect's docs/TIMECLOCK.md, protocol "1". See kremio_actions/README.md.
 kremio_time_clock = ["erpnext_enhancements.kremio_actions.time_clock.SapphireTimeClock"]
 
-# The Time Kiosk in the Kremio app's Apps section (v1.908.0). Frappe reads this same hook for
-# its own /apps screen AND for where a person lands after signing in: frappe.apps.get_default_path
-# (read at v16.63.2) sends anyone with no default app to the /apps picker as soon as there is
-# more than one entry and one of them is not under /desk. On prod that is most staff, since the
-# system default app is blank. So has_permission is True only while Kremio asks for the site's
-# apps (a request to kremio_connect's API) and only for a user with an Employee: Frappe's own
-# screen and the sign-in landing never see the entry. Do not drop the has_permission.
-add_to_apps_screen = [
+# The Time Kiosk in the Kremio app's Apps section (v1.908.0). Read by Kremio Connect's web-apps
+# list and by nothing else, so it is inert until a Kremio Connect that reads it is installed.
+# Deliberately NOT add_to_apps_screen, the hook of the same shape that Frappe reads itself, all at
+# v16.63.2:
+# - apps.get_default_path sends anyone with no default app to the /apps picker once there is a
+#   second entry outside /desk. On prod that is most staff, since the system default app is blank.
+# - flow/launcher.get_app_roots reads every route with no has_permission call, so every GET of
+#   /kiosk would get Flow's launcher script. The kiosk's service worker would then cache that page
+#   as its offline shell on a shared tablet.
+# - change_log.get_versions and the boot's app data would show this app as "Time Kiosk".
+# The has_permission still applies here: True only during a request to Kremio Connect's API and
+# only for a user with an Employee. Keep it.
+kremio_web_apps = [
 	{
 		"name": "erpnext_enhancements",
 		"title": "Time Kiosk",

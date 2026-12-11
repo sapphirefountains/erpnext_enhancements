@@ -402,7 +402,6 @@ def targets(user, q=None, near=None, limit=20):
 	recent = [by_name[name] for name in options.get("recent_projects") or [] if name in by_name]
 
 	nearby = _nearest(by_name.values(), near)
-	near = None  # decision M: from here on, a failure's traceback has no point to show
 
 	needle = (q or "").strip().lower()
 	results = sorted(
@@ -491,34 +490,45 @@ def _project_target(doctype, name):
 # --------------------------------------------------------------------------- events
 
 
-def last_event_ms(user):
+def last_event_ms(user, lock=False):
 	"""When the person's latest clock event happened, on any client, as epoch ms (or None).
 
 	The latest start, end or pause of any of their intervals, and the resumes ``pause_log``
 	records for the most recent one. Kremio Connect refuses an event before it as out of order,
 	so an offline event can never land before something the kiosk or a manager already did.
+
+	``lock`` makes every read a locking one, as ``clock`` asks after it has locked the Employee
+	row. Under REPEATABLE READ a plain read sees the snapshot the transaction took at its first
+	read, which Kremio Connect has already made, so it could miss a kiosk event committed a moment
+	ago. A locking read is a current read, and the provider can't commit to refresh the snapshot.
+	It adds no lock ``clock`` doesn't take anyway: ``_active_interval(for_update=True)`` scans the
+	same rows (Job Interval has no index on ``employee``).
 	"""
 	found = employee_for(user)
 	if not found:
 		return None
+	suffix = " for update" if lock else ""
 	rows = frappe.db.sql(
-		"""
+		f"""
 		select max(start_time), max(end_time), max(last_pause_time)
 		from `tabJob Interval`
-		where employee = %(employee)s
+		where employee = %(employee)s{suffix}
 		""",
 		{"employee": found[0]},
 	)
 	times = [t for t in (rows[0] if rows else ()) if t]
-	latest = frappe.get_all(
-		"Job Interval",
-		filters={"employee": found[0]},
-		fields=["name"],
-		order_by="start_time desc",
-		limit_page_length=1,
-	)
-	if latest and _has_pause_log():
-		raw = frappe.db.get_value("Job Interval", latest[0].get("name"), "pause_log")
+	if _has_pause_log():
+		latest = frappe.db.sql(
+			f"""
+			select pause_log
+			from `tabJob Interval`
+			where employee = %(employee)s
+			order by start_time desc
+			limit 1{suffix}
+			""",
+			{"employee": found[0]},
+		)
+		raw = latest[0][0] if latest else None
 		for paused_at, resumed_at in _time_kiosk()._pause_log_entries(raw):
 			times.extend(t for t in (paused_at, resumed_at) if t)
 	if not times:
@@ -565,11 +575,23 @@ def check_event_time(at_ms, received_ms, online, review_required, latest_ms, now
 
 
 def _hold_reason(kind, at_ms, received_ms):
+	"""What the approver reads (``time_edit_reason``). ``record_edit`` keeps only the start and end
+	before the change, so for a break, which changes neither, the note itself says what changed."""
 	minutes = max((received_ms - at_ms) // 60_000, 0)
-	return _(
-		"A clock event ({0}, {1}) made in the Kremio app while it was offline reached the site {2} minutes "
-		"after it happened, so it waits for approval."
-	).format(kind, _site_label(at_ms), minutes)
+	event = {
+		"in": _("clock-in"),
+		"pause": _("break start"),
+		"resume": _("break end"),
+		"switch": _("job switch"),
+		"out": _("clock-out"),
+	}[kind]
+	text = _(
+		"Kremio: a {0} at {1} was made in the app while it was offline and reached the site {2} minutes "
+		"later, so it waits for approval."
+	).format(event, _site_label(at_ms), minutes)
+	if kind in ("pause", "resume"):
+		text += " " + _("The start and end don't change; the break does.")
+	return text
 
 
 def clock(
@@ -606,7 +628,12 @@ def clock(
 	# Serialize this person's clock events, then read their state as it is now.
 	frappe.db.get_value("Employee", employee, "name", for_update=True)
 	at_ms, hold = check_event_time(
-		event.get("at_ms"), received_ms, online, event.get("review_required"), last_event_ms(user), now
+		event.get("at_ms"),
+		received_ms,
+		online,
+		event.get("review_required"),
+		last_event_ms(user, lock=True),
+		now,
 	)
 	active = _active_interval(employee, for_update=True)
 	state = _state(active)
@@ -638,8 +665,7 @@ def clock(
 		raise Refusal("not_in", _("You're not working right now: resume first."))
 	if kind == "resume" and state != "paused":
 		raise Refusal("not_paused", _("You're not paused."))
-	if kind in ("switch", "out"):
-		_check_photo_gate(active["name"], skip_reason)
+	photo_status = _check_photo_gate(active["name"], skip_reason) if kind in ("switch", "out") else None
 
 	action = {"in": "Start", "pause": "Pause", "resume": "Resume", "switch": "Switch", "out": "Stop"}[kind]
 	result = _time_kiosk()._log_time(
@@ -657,6 +683,7 @@ def clock(
 		at=ms_to_site_naive(at_ms),
 		hold_reason=_hold_reason(kind, at_ms, received_ms) if hold else None,
 		via=SOURCE,
+		photo_status=photo_status,
 	)
 	offsite = None
 	if kind in ("in", "switch", "out"):
@@ -685,6 +712,10 @@ def _check_photo_gate(interval_name, skip_reason):
 	the app still holds, or gave up on, does not count toward a clock-out made from the app. Its
 	plain refusal is turned into the contract's, and the message it queued is cleared so it never
 	reaches the person twice.
+
+	Returns the verdict, which ``clock`` hands to ``_log_time`` as ``photo_status``: the kiosk's
+	gate runs again there and counts a photo still on the phone, so without it a clock-out with
+	too few uploaded photos and a skip reason would be stamped Captured and the reason lost.
 	"""
 	from erpnext_enhancements.workforce import photo_gate
 
@@ -693,7 +724,7 @@ def _check_photo_gate(interval_name, skip_reason):
 	# The kiosk's rules, applied to the photos whose bytes are on the site (uploaded_photo_count).
 	uploaded = _UploadedPhotos(doc.name, _uploaded(doc.get("photos")))
 	try:
-		photo_gate.check(uploaded, skip_reason=skip_reason, settings=settings)
+		return photo_gate.check(uploaded, skip_reason=skip_reason, settings=settings)
 	except frappe.ValidationError:
 		try:
 			frappe.clear_last_message()
@@ -1130,13 +1161,14 @@ _KREMIO_REQUEST = re.compile(r"^/api/(v\d+/)?method/kremio_connect\.")
 
 
 def kiosk_in_kremio_apps():
-	"""``has_permission`` of the ``/kiosk`` entry in ``hooks.add_to_apps_screen``.
+	"""``has_permission`` of the ``/kiosk`` entry in ``hooks.kremio_web_apps``.
 
-	True only for a user with an Employee, and only while Kremio asks for the list of the site's
-	apps. Frappe reads the same hook for its own apps screen and for where a person lands after
-	signing in (``frappe.apps.get_default_path``, read at v16.63.2): with a second entry whose route
-	is not under ``/desk``, everyone with no default app would land on the ``/apps`` picker instead
-	of the desk. So the entry exists for Kremio's Apps section and nowhere else.
+	True only for a user with an Employee, and only during a request to Kremio Connect's API. The
+	entry lives in a Kremio-only hook rather than ``add_to_apps_screen``, which Frappe reads for its
+	own apps screen, for where a person lands after signing in (``apps.get_default_path``) and for
+	the Flow launcher (``flow/launcher.get_app_roots``, which calls no ``has_permission``), all at
+	v16.63.2. Nothing else reads ``kremio_web_apps``, so this check is the second guard, not the
+	only one.
 	"""
 	request = getattr(frappe.local, "request", None)
 	path = getattr(request, "path", None) or ""

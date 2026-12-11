@@ -629,6 +629,11 @@ Everything lands in the tables the kiosk already uses:
   **held**: `_log_time`'s `hold_reason` calls `time_edits.record_edit` first, so the interval is
   `Waiting`, stays out of payroll and off the Timesheet until an approver decides, as a hand edit
   does. Kremio Connect applies the same rules first; `check_event_time` applies them again here.
+  The reason the approver reads names the event, its time and how late it arrived. A break start or
+  end also says the start and end don't change, since `record_edit` keeps only those. A second
+  held event on an interval still `Waiting` adds its reason below the first. The person's latest
+  event is a locking read after the Employee row is locked, so under REPEATABLE READ it sees a
+  kiosk event committed after Kremio Connect's first read.
 - **Location points** go to Time Kiosk Log, each `uid` once (the unique index on `client_id`, v1.907.0),
   `fix_source` mapped from Kremio's source (`background` → Background, `catch_up` → Catch-up, ...).
   A point outside the interval's open time is refused `outside_interval` **here**, even though
@@ -643,6 +648,9 @@ Everything lands in the tables the kiosk already uses:
   `photo_count` is **uploaded photos only** (`uploaded_photo_count`), and a clock-out from the app
   runs `photo_gate.check` on the uploaded photos alone, so the app and the server count the same
   thing. The kiosk's own gate still counts Pending: it registers at the shutter and uploads after.
+  That gate runs again inside `_log_time`, so the app's verdict goes in as `photo_status`. A
+  clock-out with too few uploaded photos and a skip reason is stamped Skipped with the reason, not
+  Captured because a photo is still on the phone.
 - **Where the person stands** (`targets`' `near`, decision M) ranks the nearest sites in
   `_nearest` and is used nowhere else; a test holds every reader of the name to those two. A
   failure logs only the exception's type, in an Error Log row written directly, because
@@ -658,10 +666,11 @@ Everything lands in the tables the kiosk already uses:
 Every function acts on the signed-in user's own Employee only: there is no `employee` parameter
 anywhere, and `_assert_session` refuses a `user` that is not `frappe.session.user`.
 
-**Kremio's Apps section** lists the Time Kiosk (`hooks.add_to_apps_screen`), but only while Kremio
-asks. Frappe reads the same hook for where a person lands after signing in, and a second entry
-not under `/desk` would send everyone with no default app to `/apps`; `kiosk_in_kremio_apps`
-keeps the entry out of that.
+**Kremio's Apps section** lists the Time Kiosk through `hooks.kremio_web_apps`, which only Kremio
+Connect reads. It is not in `add_to_apps_screen`, because Frappe reads that hook for the sign-in
+landing (a second entry outside `/desk` sends everyone with no default app to `/apps`) and for
+the Flow launcher, which skips `has_permission`. `kiosk_in_kremio_apps` stays as a second guard:
+true only while Kremio asks, and only for a user with an Employee.
 
 ## Bench-free suites
 

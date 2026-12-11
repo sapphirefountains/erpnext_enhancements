@@ -53,6 +53,7 @@ CONSENT_JSON = WORKFORCE / "doctype" / "time_clock_consent" / "time_clock_consen
 JOB_INTERVAL_JSON = WORKFORCE / "doctype" / "job_interval" / "job_interval.json"
 PATCHES_TXT = APP / "patches.txt"
 PATCH = APP / "patches" / "backfill_time_clock_notice_defaults.py"
+PHOTO_GATE = WORKFORCE / "photo_gate.py"
 
 ZONE = "America/Denver"
 USER = "tech@example.com"
@@ -162,6 +163,11 @@ class _Db:
 		raise AssertionError(f"unexpected get_value({doctype!r}, {filters!r})")
 
 	def sql(self, query, values=None, *args, **kwargs):
+		STATE["sql"].append(" ".join(query.split()))
+		if "select pause_log" in query:
+			rows = [r for r in STATE["intervals"].values() if r["employee"] == values["employee"]]
+			rows.sort(key=lambda r: r.get("start_time") or datetime.min, reverse=True)
+			return [(rows[0].get("pause_log"),)] if rows else []
 		if "max(start_time)" in query:
 			rows = [r for r in STATE["intervals"].values() if r["employee"] == values["employee"]]
 
@@ -177,6 +183,8 @@ class _Db:
 			return STATE["has_pause_log"]
 		if (doctype, column) == ("Time Kiosk Log", "client_id"):
 			return STATE["has_client_id"]
+		if (doctype, column) == ("Job Interval", "photo_status"):
+			return True
 		raise AssertionError((doctype, column))
 
 	def table_exists(self, doctype):
@@ -306,7 +314,7 @@ def _make_frappe():
 	frappe.get_all = _get_all
 	frappe.get_doc = _get_doc
 	frappe.throw = _throw
-	frappe.whitelist = lambda *args, **kwargs: (lambda fn: fn)
+	frappe.whitelist = lambda *args, **kwargs: lambda fn: fn
 	frappe.log_error = lambda *args, **kwargs: STATE["errors"].append({"args": args, **kwargs})
 	frappe.flags = types.SimpleNamespace(read_only=False)
 	frappe.clear_last_message = lambda: STATE["messages"].pop()
@@ -416,12 +424,22 @@ def _fake_photo_gate():
 
 	def check(doc, skip_reason=None, settings=None):
 		STATE["gate_saw"].append(sorted(getattr(r, "upload_status", None) for r in doc.photos or []))
-		if STATE["gate_on"] and photos_captured(doc) < 2 and not skip_reason:
-			STATE["messages"].append("Take a photo first")
-			raise ValidationError("Take a photo first")
-		return "Captured"
+		# The real gate's verdicts: off, enough photos, short with a reason, or a refusal.
+		if not STATE["gate_on"]:
+			return "Not Required"
+		if photos_captured(doc) >= 2:
+			return "Captured"
+		if skip_reason:
+			return "Skipped"
+		STATE["messages"].append("Take a photo first")
+		raise ValidationError("Take a photo first")
 
 	gate.check = check
+	gate.STATUS_CAPTURED, gate.STATUS_SKIPPED, gate.STATUS_NOT_REQUIRED = (
+		"Captured",
+		"Skipped",
+		"Not Required",
+	)
 	gate.minimum_photos = lambda settings=None: 2
 	gate.photos_captured = photos_captured
 	gate.gate_enabled = lambda settings: bool(_cint(settings.get("require_job_photos")))
@@ -446,8 +464,10 @@ def _fake_time_edits():
 				"inserted": doc.get("name") in STATE["intervals"],
 			}
 		)
+		doc.set("edit_approval", "Waiting")
 
 	edits.record_edit = record_edit
+	edits.is_held = lambda doc: (doc.get("edit_approval") or "") in ("Waiting", "Sent Back")
 	return edits
 
 
@@ -571,6 +591,7 @@ def _reset(**overrides):
 		race=False,
 		gate_on=False,
 		gate_saw=[],
+		sql=[],
 		error_logs=[],
 		offsite={"flagged": False, "distance_m": 12, "radius_m": 150, "site": "Plaza fountain"},
 		unreadable=set(),
@@ -823,6 +844,30 @@ class Clock(unittest.TestCase):
 		self.assertEqual(caught.exception.reason, "event_out_of_order")
 		self.assertEqual(TC.last_event_ms(USER), M("2026-12-11 10:30:00"))
 
+	def test_the_last_event_times_are_a_locking_read_inside_clock(self):
+		# Kremio Connect has read before the provider runs, so under REPEATABLE READ only a locking
+		# read sees a kiosk event committed after that snapshot.
+		_interval(pause_log=_log(("2026-12-11 10:00:00", "2026-12-11 10:30:00")))
+		TC.clock(USER, "pause", self.event("2026-12-11 11:59:00"))
+		self.assertEqual(len(STATE["sql"]), 2)
+		self.assertTrue(all(q.endswith("for update") for q in STATE["sql"]), STATE["sql"])
+		STATE["sql"].clear()
+		self.assertEqual(TC.last_event_ms(USER), M("2026-12-11 10:30:00"))  # Kremio Connect's own ask
+		self.assertFalse(any("for update" in q for q in STATE["sql"]), STATE["sql"])
+
+	def test_the_hold_note_names_the_event_its_time_and_what_it_changes(self):
+		received = M("2026-12-11 11:40:00")
+		note = TC._hold_reason("pause", M("2026-12-11 11:02:00"), received)
+		self.assertIn("break start at 2026-12-11 11:02", note)
+		self.assertIn("38 minutes later", note)
+		self.assertIn("The start and end don't change; the break does.", note)
+		self.assertIn(
+			"break end at 2026-12-11 11:10", TC._hold_reason("resume", M("2026-12-11 11:10:00"), received)
+		)
+		out = TC._hold_reason("out", M("2026-12-11 11:20:00"), received)
+		self.assertIn("clock-out at 2026-12-11 11:20", out)
+		self.assertNotIn("break does", out)
+
 	def test_state_refusals(self):
 		with self.assertRaises(TC.Refusal) as caught:
 			TC.clock(USER, "out", self.event("2026-12-11 11:59:00"))
@@ -863,10 +908,14 @@ class Clock(unittest.TestCase):
 		self.assertEqual(STATE["messages"], [])
 		self.assertEqual(STATE["log_time_calls"], [])
 		TC.clock(USER, "out", self.event("2026-12-11 11:59:00"), skip_reason="Camera broken")
-		self.assertEqual(STATE["log_time_calls"][-1]["skip_reason"], "Camera broken")
+		call = STATE["log_time_calls"][-1]
+		self.assertEqual((call["skip_reason"], call["photo_status"]), ("Camera broken", "Skipped"))
 		row["photos"][1].upload_status = "Uploaded"
 		TC.clock(USER, "out", self.event("2026-12-11 11:59:00"))
-		self.assertIsNone(STATE["log_time_calls"][-1]["skip_reason"])
+		call = STATE["log_time_calls"][-1]
+		self.assertEqual((call["skip_reason"], call["photo_status"]), (None, "Captured"))
+		TC.clock(USER, "pause", self.event("2026-12-11 11:59:00"))
+		self.assertIsNone(STATE["log_time_calls"][-1]["photo_status"])
 
 	def test_no_employee(self):
 		STATE["employees"].pop(USER)
@@ -1539,7 +1588,9 @@ class OptionalDependency(unittest.TestCase):
 			values["kremio_time_clock"], ["erpnext_enhancements.kremio_actions.time_clock.SapphireTimeClock"]
 		)
 		self.assertNotIn("kremio_connect", values.get("required_apps", []))
-		(entry,) = values["add_to_apps_screen"]
+		# Frappe reads add_to_apps_screen for its own screens; Kremio reads kremio_web_apps alone.
+		self.assertNotIn("add_to_apps_screen", values)
+		(entry,) = values["kremio_web_apps"]
 		self.assertEqual(entry["route"], "/kiosk")
 		self.assertEqual(
 			entry["has_permission"], "erpnext_enhancements.workforce.time_clock.kiosk_in_kremio_apps"
@@ -1601,7 +1652,14 @@ class LogTimeUnchanged(unittest.TestCase):
 		self.closed = []
 		self.ns = _cut(
 			TIME_KIOSK,
-			("log_time", "_log_time", "_pause_log_entries", "_pause_log_opened", "_pause_log_closed"),
+			(
+				"log_time",
+				"_log_time",
+				"_photo_verdict",
+				"_pause_log_entries",
+				"_pause_log_opened",
+				"_pause_log_closed",
+			),
 			{
 				"frappe": FRAPPE,
 				"_": lambda text, *a, **k: text,
@@ -1686,6 +1744,40 @@ class LogTimeUnchanged(unittest.TestCase):
 		self.assertEqual(STATE["held"][-1]["status"], "Open")  # recorded before the close
 		self.assertEqual(row["closed_via"], "Kremio")
 
+	def test_a_second_held_event_adds_its_reason_below_the_first(self):
+		row = _interval(time_edit_reason="Forgot to clock in; started at 7", edit_approval="Waiting")
+		self.ns["_log_time"](
+			action="Pause", at=L("2026-12-11 11:40:00"), hold_reason="break start", via="Kremio"
+		)
+		self.ns["_log_time"](
+			action="Resume", at=L("2026-12-11 11:50:00"), hold_reason="break end", via="Kremio"
+		)
+		self.assertEqual(row["time_edit_reason"], "Forgot to clock in; started at 7\nbreak start\nbreak end")
+		self.ns["_log_time"](
+			action="Pause", at=L("2026-12-11 11:55:00"), hold_reason="break end", via="Kremio"
+		)
+		self.assertEqual(row["time_edit_reason"].count("break end"), 1)  # the same words, once
+		decided = _interval(
+			name=OTHER_INTERVAL, employee=OTHER_EMPLOYEE, time_edit_reason="old", edit_approval="Approved"
+		)
+		STATE["employees"][USER] = (OTHER_EMPLOYEE, "Field Tech")
+		self.ns["_log_time"](action="Pause", at=L("2026-12-11 11:40:00"), hold_reason="new", via="Kremio")
+		self.assertEqual(decided["time_edit_reason"], "new")  # a decided reason is not carried on
+
+	def test_a_callers_photo_verdict_only_ever_turns_captured_into_skipped(self):
+		verdict = self.ns["_photo_verdict"]
+		self.assertEqual(verdict("Captured", "Skipped"), "Skipped")
+		for kiosk, caller in (
+			("Captured", None),
+			("Captured", "Captured"),
+			("Skipped", "Captured"),
+			("Not Required", "Skipped"),
+			("Not Required", "Captured"),
+			("Skipped", None),
+		):
+			with self.subTest(kiosk=kiosk, caller=caller):
+				self.assertEqual(verdict(kiosk, caller), kiosk)
+
 	def test_a_held_clock_in_is_recorded_as_added_before_it_is_inserted(self):
 		self.ns["_log_time"](
 			action="Start",
@@ -1709,6 +1801,103 @@ class LogTimeUnchanged(unittest.TestCase):
 		self.ns["log_time"](action="Resume")
 		self.assertIsNone(row["pause_log"])
 		self.assertEqual(KIOSK._pause_log_entries("not json"), [])
+
+
+# --------------------------------------------------------------------------- the real photo gate
+
+
+class RealPhotoGate(unittest.TestCase):
+	"""A Kremio clock-out through the real ``photo_gate`` and the kiosk's real ``_log_time`` and
+	``_close_interval``: minimum 1, one photo still on the phone, a skip reason."""
+
+	def setUp(self):
+		_reset()
+		STATE["settings"].update(min_photos_per_interval=1, require_job_photos=1)
+		ns = {"frappe": FRAPPE, "_": lambda text, *a, **k: text, "cint": _cint}
+		ns["get_settings"] = lambda: dict(STATE["settings"])
+		gate = types.ModuleType("erpnext_enhancements.workforce.photo_gate")
+		gate.__dict__.update(
+			_cut(
+				PHOTO_GATE,
+				(
+					"CAPTURED_STATES",
+					"UNSETTLED_STATES",
+					"STATUS_NOT_REQUIRED",
+					"STATUS_REQUIRED",
+					"STATUS_CAPTURED",
+					"STATUS_SKIPPED",
+					"gate_enabled",
+					"minimum_photos",
+					"photos_captured",
+					"has_unsettled_uploads",
+					"check",
+					"stamp",
+					"_interval_has_photo_fields",
+				),
+				ns,
+			)
+		)
+		kiosk = _cut(
+			TIME_KIOSK,
+			("_log_time", "_photo_verdict", "_close_interval", "_pause_log_entries"),
+			{
+				"frappe": FRAPPE,
+				"_": lambda text, *a, **k: text,
+				"json": json,
+				"cint": _cint,
+				"flt": _flt,
+				"get_datetime": _get_datetime,
+				"now_datetime": lambda: STATE["now"],
+				"datetime": datetime,
+				"photo_gate": gate,
+				"_valid_coords": lambda lat, lng: lat is not None and lng is not None,
+				"_distance_to_site": lambda doc, lat, lng: None,
+				"_is_offsite": lambda doc, distance: None,
+				"_stamp_tracking_health": lambda doc: None,
+				"sync_interval_to_timesheet": lambda doc: None,
+				"_offsite_payload": lambda doc, which: None,
+			},
+		)
+		import erpnext_enhancements.workforce as workforce_package
+
+		for patcher in (
+			mock.patch.dict(sys.modules, {"erpnext_enhancements.workforce.photo_gate": gate}),
+			mock.patch.object(workforce_package, "photo_gate", gate),
+			mock.patch.object(KIOSK, "_log_time", kiosk["_log_time"]),
+		):
+			patcher.start()
+			self.addCleanup(patcher.stop)
+
+	def event(self, at):
+		return {"event_uid": UID, "event_ms": M(at), "at_ms": M(at), "received_ms": M(at), "online": True}
+
+	def test_a_skip_with_only_a_pending_photo_is_stamped_skipped_with_its_reason(self):
+		row = _interval(photos=[_photo("a", "Pending")])
+		TC.clock(USER, "out", self.event("2026-12-11 11:59:00"), skip_reason="Customer declined photos")
+		self.assertEqual(
+			(row["status"], row["photo_status"], row["photo_skip_reason"], row["photos_pending_upload"]),
+			("Completed", "Skipped", "Customer declined photos", 1),
+		)
+
+	def test_an_uploaded_photo_is_captured_and_a_skip_reason_is_not_stored(self):
+		row = _interval(photos=[_photo("a", "Uploaded", "FILE-1")])
+		TC.clock(USER, "out", self.event("2026-12-11 11:59:00"), skip_reason="not needed")
+		self.assertEqual(
+			(row["photo_status"], row["photo_skip_reason"], row["photos_pending_upload"]),
+			("Captured", None, 0),
+		)
+
+	def test_no_photo_and_no_reason_is_refused_and_the_interval_stays_open(self):
+		row = _interval(photos=[_photo("a", "Pending")])
+		with self.assertRaises(TC.Refusal) as caught:
+			TC.clock(USER, "out", self.event("2026-12-11 11:59:00"))
+		self.assertEqual((caught.exception.reason, caught.exception.details["have"]), ("photos_required", 0))
+		self.assertEqual((row["status"], row.get("photo_status")), ("Open", None))
+
+	def test_the_kiosk_itself_still_counts_the_pending_photo(self):
+		row = _interval(photos=[_photo("a", "Pending")])
+		KIOSK._log_time(action="Stop", skip_reason="Customer declined photos")
+		self.assertEqual((row["photo_status"], row["photo_skip_reason"]), ("Captured", None))
 
 
 # --------------------------------------------------------------------------- the schema

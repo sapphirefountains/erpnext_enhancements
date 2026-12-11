@@ -29,7 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     adapter is thin. Every rule is a plain function in `workforce/time_clock.py`, which never
     imports Kremio Connect, and each one calls the kiosk's own code rather than copying it.
   - **Every clock event goes through the kiosk's `log_time`.** Its work moved into a new,
-    unwhitelisted `api.time_kiosk._log_time(..., at=None, hold_reason=None, via=None)`. So the
+    unwhitelisted `api.time_kiosk._log_time(..., at=None, hold_reason=None, via=None,
+    photo_status=None)`. So the
     one-open-interval rule, the site and off-site verdict, the photo gate, tracking health, the
     Timesheet sync, overlap and the submitted-day lock hold the same way for the phone. The
     whitelisted `log_time` keeps its exact signature and passes the same arguments through:
@@ -40,7 +41,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`event_out_of_order`). One that arrives more than 10 minutes late is recorded at its own time
     but held: `_log_time` calls `time_edits.record_edit` before the change, so the interval waits,
     out of payroll and off the Timesheet, as a hand edit does. Kremio Connect applies the same
-    rules first, and this module applies them again rather than trust them. Every time the app
+    rules first, and this module applies them again rather than trust them. The approver reads
+    why in the interval's reason: which event, its time and how late it arrived. For a break start
+    or end, the note says the start and end don't change, because `record_edit` keeps only those two
+    and a break changes neither. A second held event on an interval still waiting adds its reason
+    below the first instead of replacing it. The person's latest event is read with a locking read
+    once their Employee row is locked. Under REPEATABLE READ a plain read sees the snapshot taken at
+    the transaction's first read, which Kremio Connect has already made, so it could miss a kiosk
+    event committed a moment before. Every time the app
     sends, and the open time and last-event time it gets back, is epoch ms (UTC), so a
     daylight-saving change neither adds nor removes an hour of lateness. Each one is checked to be
     a finite number of milliseconds before it is converted, and `_log_time` refuses an event time
@@ -72,7 +80,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     photo gate runs there on the uploaded photos alone. So the app's own gate and the server never
     disagree. A photo still on the phone, or one the phone gave up on, does not count. The kiosk's
     own gate still counts a Pending photo, because the kiosk registers a photo at the shutter and
-    uploads it a moment later.
+    uploads it a moment later. That gate also runs inside `_log_time`. So a clock-out from the
+    app with too few uploaded photos and a skip reason, but enough photos counting the Pending one,
+    would have been stamped Captured and lost the reason. The app's verdict now goes into
+    `_log_time` as `photo_status`, and the interval is stamped Skipped with the reason. That
+    argument can turn Captured into Skipped and nothing else. Like `at`, it is not reachable over
+    HTTP.
   - **Where the person stands is never kept (decision M).** `targets` takes `near` to rank the five
     nearest sites and uses it there alone. No field, Comment, cache, log or queued job holds it. If
     the ranking fails, the picker answers without Nearest, and one Error Log row records only the
@@ -107,13 +120,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is staff-facing, and the operations manager approves it before merge. The tracking policy the phone follows (distance filter,
   heartbeat, accuracy, batch size, shift limit) is read from the existing settings (decision F);
   `high_accuracy` 0, prod's value today, is Kremio's `balanced`.
-- **The Time Kiosk in Kremio's Apps section** (`add_to_apps_screen`, route `/kiosk`). Frappe reads
-  the same hook for where a person lands after signing in. With a second entry not under `/desk`,
-  `frappe.apps.get_default_path` (read at v16.63.2) sends everyone with no default app to the
-  `/apps` picker instead of the desk, which on prod is most staff, because the system default app
-  is blank. So the entry's `has_permission` (`workforce.time_clock.kiosk_in_kremio_apps`) is true
-  only during a request to Kremio Connect's API, and only for a user with an Employee. Frappe's
-  own screen and the sign-in landing never see it.
+- **The Time Kiosk in Kremio's Apps section** (the new `kremio_web_apps` hook, route `/kiosk`).
+  Only Kremio Connect reads this hook, so the entry does nothing until a Kremio Connect that reads
+  it is installed. It is deliberately not `add_to_apps_screen`, the hook of the same shape that
+  Frappe reads itself (all read at v16.63.2):
+  - `frappe.apps.get_default_path` would send everyone with no default app to the `/apps` picker
+    instead of the desk once there is a second entry outside `/desk`. On prod that is most staff,
+    because the system default app is blank.
+  - `flow/launcher.get_app_roots` reads every route with no `has_permission` call. Every GET of
+    `/kiosk` would get Flow's launcher script, and the kiosk's service worker would cache that page
+    as its offline shell.
+  - `change_log.get_versions` and the boot's app data would list this app as "Time Kiosk".
+  The entry's `has_permission` (`workforce.time_clock.kiosk_in_kremio_apps`) is kept as a second
+  guard. It is true only during a request to Kremio Connect's API, and only for a user with an
+  Employee.
 
 ### Fixed
 
@@ -125,12 +145,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- `tests/test_kremio_time_clock.py` (bench-free, its own CI step, 82 tests). It covers each rule
+- `tests/test_kremio_time_clock.py` (bench-free, its own CI step, 90 tests). It covers each rule
   above on the real `workforce/time_clock.py`, with the kiosk's own pause-log and point-id helpers
   cut in by `ast`, a fake `kremio_connect`, and `log_time` run through to show the kiosk's
   behavior is unchanged. One test makes the Nearest ranking fail with the coordinates in the
   exception's text and checks that no Error Log row, logged error or stored row holds them.
-  Another holds every reader of `near` in the module to `targets` and `_nearest`.
+  Another holds every reader of `near` in the module to `targets` and `_nearest`. The photo
+  verdict is also tested end to end through the real `photo_gate` and the kiosk's real
+  `_log_time` and `_close_interval`: one photo still on the phone, minimum 1, a skip reason, and
+  the interval comes out Skipped with the reason.
 
 ### Notes
 

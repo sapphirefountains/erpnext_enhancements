@@ -66,11 +66,15 @@ event in the same transaction.
 
 ## The Time Kiosk in Kremio's Apps
 
-`hooks.add_to_apps_screen` lists `/kiosk` for Kremio's Apps section. Frappe reads the same hook
-for its own `/apps` screen and for where a person lands after signing in: with a second entry not
-under `/desk`, `frappe.apps.get_default_path` (v16.63.2) sends everyone with no default app to
-`/apps`. So its `has_permission`, `workforce.time_clock.kiosk_in_kremio_apps`, is True only during
-a request to Kremio Connect's API and only for a user with an Employee.
+`hooks.kremio_web_apps` lists `/kiosk` for Kremio's Apps section. Only Kremio Connect reads that
+hook. The entry is not in `add_to_apps_screen` because Frappe reads that hook itself (all at
+v16.63.2):
+- `frappe.apps.get_default_path` would send everyone with no default app to `/apps`.
+- The Flow launcher (`flow/launcher.get_app_roots`) reads its routes without `has_permission`, so
+  `/kiosk` would get Flow's script and the kiosk's service worker would cache it.
+
+Its `has_permission`, `workforce.time_clock.kiosk_in_kremio_apps`, stays as a second guard. It is
+True only during a request to Kremio Connect's API and only for a user with an Employee.
 
 ## Tests
 
