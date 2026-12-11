@@ -644,7 +644,8 @@ Everything lands in the tables the kiosk already uses:
 - **Where the person stands** (`targets`' `near`, decision M) ranks the nearest sites in
   `_nearest` and is used nowhere else; a test holds every reader of the name to those two. A
   failure logs only the exception's type, in an Error Log row written directly, because
-  `frappe.log_error` would add the request's `form_dict`, where `near` arrived.
+  `frappe.log_error` would add whatever the request's `form_dict` holds (Kremio Connect strips a
+  clock call's inputs from it first; this does not rely on that).
 - **Consent** (decision E): the notice text and its version are Time Kiosk Settings' *Location
   Notice (Kremio)* section; each answer is a Time Clock Consent row. An answer to an older version
   is refused `notice_changed`. Change the version whenever the text changes, and everyone is asked

@@ -1038,7 +1038,7 @@ class Points(unittest.TestCase):
 # --------------------------------------------------------------------------- status
 
 
-# ProviderStatus's fields at kremio-connect#44 32bf0484. Its models refuse any other key.
+# ProviderStatus's fields at kremio-connect#44 41881aa7. Its models refuse any other key.
 STATUS_FIELDS = {"employee", "state", "interval", "tracking", "photos"}
 
 
@@ -1152,7 +1152,7 @@ class Targets(unittest.TestCase):
 				if read_only:
 					expected["deferred"] = True
 				self.assertEqual(STATE["error_logs"], [expected])
-				# frappe.log_error would store the request's form_dict, where near arrived.
+				# frappe.log_error would store whatever the request's form_dict holds.
 				self.assertEqual(STATE["errors"], [])
 				written = repr((STATE["error_logs"], STATE["errors"], STATE["logs"], STATE["consents"]))
 				for part in ("40.76", "-111.89", "7608", "891"):

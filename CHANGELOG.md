@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Kremio's Time Clock can run on Sapphire's own tables.** Kremio is Infinary's phone app for
   Frappe sites. Its server half, Kremio Connect, offers a time clock to any app that supplies a
   *provider* (Kremio Connect's `docs/TIMECLOCK.md`, protocol "1", built against
-  infinary-io/kremio-connect#44 at `32bf0484`). This app is now the first provider:
+  infinary-io/kremio-connect#44 at `41881aa7`). This app is now the first provider:
   `kremio_actions/time_clock.SapphireTimeClock`, named in the new `kremio_time_clock` hook. A
   technician can clock in, pause, resume, switch jobs and clock out from the phone, with job
   photos, and the phone records location points in the background while they are on the clock.
@@ -77,9 +77,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     nearest sites and uses it there alone. No field, Comment, cache, log or queued job holds it. If
     the ranking fails, the picker answers without Nearest, and one Error Log row records only the
     exception's type. That row is written directly, not through `frappe.log_error`, which also
-    stores the request's `form_dict` as metadata (read at v16.63.2), and `near` arrived there. With
-    no message it also stores a traceback with every frame's local variables. A clock event's
-    `anchor` is stored as before.
+    stores whatever the request's `form_dict` holds as metadata (read at v16.63.2), and with no
+    message a traceback with every frame's local variables. Kremio Connect already takes a clock
+    call's inputs out of the form_dict; this does not rely on it. A clock event's `anchor` is
+    stored as before.
   - **Self only.** No input names an employee, and every function refuses a `user` that is not
     the session user. An interval that is not the caller's answers as if it did not exist.
 - **`Job Interval.pause_log`** (Long Text, hidden, read-only, **no default**). Job Interval kept

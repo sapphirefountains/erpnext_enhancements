@@ -432,8 +432,9 @@ def _nearest(candidates, near):
 
 	A failure answers no Nearest rather than failing the picker, and logs the exception's type and
 	nothing else: the exception's own text, or a traceback with its frames' locals, could carry the
-	point. The row is written here rather than through ``frappe.log_error``, which also stores the
-	request's ``form_dict`` as metadata (read at v16.63.2), and that is where ``near`` arrived.
+	point. The row is written here rather than through ``frappe.log_error``, which also stores
+	whatever the request's ``form_dict`` holds as metadata (read at v16.63.2). Kremio Connect takes a
+	clock call's inputs out of the form_dict before the provider runs; this does not rely on that.
 	"""
 	try:
 		from erpnext_enhancements.workforce.tracking_health import haversine_m
