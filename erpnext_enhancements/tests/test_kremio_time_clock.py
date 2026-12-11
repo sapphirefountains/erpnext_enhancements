@@ -1926,6 +1926,8 @@ class Schema(unittest.TestCase):
 		self.assertIn(
 			"Turning location off never stops you from clocking in or out.", defaults["tracking_consent_text"]
 		)
+		# The ending the operations manager approved: the clock-event location is kept without consent.
+		self.assertIn("That happens even if you don't accept this notice.", defaults["tracking_consent_text"])
 
 	def test_the_backfill_patch_is_registered_and_applies_no_policy_flip(self):
 		self.assertIn(

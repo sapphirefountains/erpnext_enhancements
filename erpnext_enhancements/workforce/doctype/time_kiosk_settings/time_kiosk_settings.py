@@ -76,7 +76,7 @@ DEFAULTS = {
 		"Recording stops when you take a break and when you clock out, whether you clock out "
 		"in the app, at the kiosk, or a manager or the system ends your shift.\n\n"
 		"Kremio also records your location once when you clock in, switch jobs or clock out, "
-		"as the kiosk does. That happens even if you don't turn on tracking.\n\n"
+		"as the kiosk does. That happens even if you don't accept this notice.\n\n"
 		"Your location is used to confirm your time on job sites and to check that tracking "
 		"worked. You can see your own trail, and so can the managers who review time and job sites.\n\n"
 		"Turning location off never stops you from clocking in or out."

@@ -116,8 +116,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   everyone is asked again. The default text says what W4's engine on the phone does. It records
   while the screen is off or other apps are in use, never starts from the background, and shows a
   notification the whole time. It also says that one location is kept at each clock-in, job switch
-  and clock-out even without tracking. The backfill writes this text into the live settings, so it
-  is staff-facing, and the operations manager approves it before merge. The tracking policy the phone follows (distance filter,
+  and clock-out even if the person doesn't accept the notice. The backfill writes this text into
+  the live settings, so it is staff-facing; the operations manager approved this wording. The
+  tracking policy the phone follows (distance filter,
   heartbeat, accuracy, batch size, shift limit) is read from the existing settings (decision F);
   `high_accuracy` 0, prod's value today, is Kremio's `balanced`.
 - **The Time Kiosk in Kremio's Apps section** (the new `kremio_web_apps` hook, route `/kiosk`).
