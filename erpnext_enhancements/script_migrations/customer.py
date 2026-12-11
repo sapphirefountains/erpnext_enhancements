@@ -10,7 +10,31 @@ versioned with the app.
 
 import frappe
 
+from erpnext_enhancements.crm_enhancements.data_quality import SIZE_FIELDS
+
 # Customer Server Scripts migrated to native doc_events / scheduler_events.
+
+#: Fields whose change is data maintenance, not activity with the account (v1.905.0, choice F1
+#: of the account size tiers proposal, approved by the operations manager 2026-12-11). A save
+#: whose only changes are among these does not stamp Last Activity Date; one more change of any
+#: other kind still does. They are what two research passes write on every account they touch:
+#: the Business Size fields, and the account data cleanup's list (industry, territory, website,
+#: the account's phone and email, its type, and its primary address when it points at a newly
+#: created Address). Stamping on them would mark 1,488 accounts "active today", erase the
+#: staleness order Named Account Targets sorts by, and restart the inactivity-reminder clock on
+#: the accounts ticked as prospects. Add a field here only when writing it is never contact with the account.
+MAINTENANCE_FIELDS = frozenset(
+	(
+		*SIZE_FIELDS,
+		"industry",
+		"territory",
+		"website",
+		"custom_accounts_phone_number",
+		"custom_accounts_email_address",
+		"customer_type",
+		"customer_primary_address",
+	)
+)
 
 
 def set_last_activity(doc, method=None):
@@ -25,7 +49,9 @@ def set_last_activity(doc, method=None):
 	"updated" events. Guarded, a truly no-op ``doc.save()`` has zero field
 	changes, so Frappe mints no Version at all. A save whose only change is
 	the stamp field itself also skips (a manual edit of the date survives
-	instead of being clobbered to today). Wired as a Customer ``before_save``
+	instead of being clobbered to today), and since v1.905.0 so does a save
+	whose only changes are data maintenance (``MAINTENANCE_FIELDS``): a size
+	tag or a corrected phone number is not activity with the account. Wired as a Customer ``before_save``
 	doc_event. Mutates ``doc`` in place (the enclosing save persists it); no
 	DB write of its own.
 	"""
@@ -35,12 +61,13 @@ def set_last_activity(doc, method=None):
 
 
 def _changed_besides_stamp(doc):
-	"""True when this save changes anything other than the stamp itself.
+	"""True when this save changes anything other than the stamp and data maintenance.
 
 	Uses the same diff engine Frappe's Version feature uses, so "changed"
 	matches exactly what would land in a Version record (scalar edits,
 	child-row adds/removes/edits; framework bookkeeping fields like
-	``modified`` are already excluded by it).
+	``modified`` are already excluded by it). A child-row change always counts:
+	none of ``MAINTENANCE_FIELDS`` is a table.
 	"""
 	before = doc.get_doc_before_save()
 	if before is None:
@@ -49,11 +76,21 @@ def _changed_besides_stamp(doc):
 
 	from frappe.core.doctype.version.version import get_diff
 
-	diff = get_diff(before, doc)
+	return changes_activity(get_diff(before, doc))
+
+
+def changes_activity(diff):
+	"""True when a Version diff holds a change that is activity with the account.
+
+	Pure, so the rule is testable without a bench: the stamp itself and every
+	field in ``MAINTENANCE_FIELDS`` are left out; anything else, child rows
+	included, counts.
+	"""
 	if not diff:
 		return False
 	changed = {row[0] for row in (diff.get("changed") or [])}
 	changed.discard("custom_last_activity_date")
+	changed -= MAINTENANCE_FIELDS
 	return bool(
 		changed or diff.get("added") or diff.get("removed") or diff.get("row_changed")
 	)

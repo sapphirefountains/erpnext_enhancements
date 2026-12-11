@@ -7,6 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.905.0] - 2026-12-11
+
+### Added
+
+- **Accounts can carry a business size: Large, Medium or Small.** Sales wants to work the
+  larger accounts first, and nothing on a Customer said how large it is. Lead and Prospect
+  have ERPNext's own employee-count field, but it reads "1-10" on every record because a
+  Select with no blank option stores its first option, and Customer has nothing. Three
+  Customer fields now sit after Industry:
+  - **Business Size** (`custom_business_size`): blank, Large, Medium or Small. The blank
+    first option is deliberate, so an account nobody has sized stays blank instead of
+    reading "Large". It is a list-view filter.
+  - **Size Assessed On**: when the size was last checked.
+  - **Size Basis**: the figures and the public source they came from. A basis with no size
+    records a search that found no public figure.
+
+  The bands, approved by the operations manager on 2026-12-11, size the whole organization:
+  - **Large**: 201 or more employees, or $50M or more in annual revenue.
+  - **Medium**: 51 to 200 employees, or $10M to $50M.
+  - **Small**: 50 or fewer employees and under $10M.
+
+  Employees count first. Revenue is used when no headcount is published, and the larger tier
+  wins. Unknown stays blank, and residential and individual accounts are not sized. The
+  remaining rules (parent organizations, public bodies, disagreeing sources, team pages) are
+  in the CRM Enhancements README. Sizes are set by people working from cited public sources
+  through reviewed changes. No code infers one, and nothing is backfilled. The three fields
+  are also pinned after Industry in the Customer field order.
+- **Two Industry Types: Landscape Architecture and Hospitality**
+  (`patches.seed_account_industry_types`). Both are needed to classify target accounts.
+  "Landscaper" is the crews who build and maintain grounds, not the firms that design
+  outdoor spaces and specify water features. Every existing value keeps its name (choice C1),
+  because a rename would rewrite accounts in the same deploy as the QuickBooks cutover
+  window. Event Planner into Event Planning, Hotel into Hospitality, and the unused GC and
+  "mark" are cleaned up after the cutover through reviewed one-off changes. The patch only
+  inserts, skips a value that exists, treats a duplicate as success, logs any other failure
+  to the Error Log and cannot raise.
+
+### Changed
+
+- **Recording an account's size no longer runs into the industry rule.** Both industry
+  settings are on in production, so editing any commercial account with a blank industry
+  throws "Industry is required", and about 1,000 of the 1,488 commercial accounts have a
+  blank industry. A size-only change would have forced someone to invent an industry, which
+  is the guess the rule exists to prevent. `data_quality.enforce_industry` now lets through
+  a save of an existing account when the three Business Size fields are all it changes. The
+  check runs in a new handler, `note_size_only_save`, first in Customer's `before_validate`.
+  It must run there because the validate chain writes fields of its own before the industry
+  check: attribution's fill from the Lead, the capture-time stamp, and the website-scheme
+  fix in the next `before_validate`. A diff taken in `validate` would count those as the
+  caller's changes. The handler compares the save with the stored copy using Frappe's
+  Version diff and sets `flags.ee_size_only_save` on every save, so the flag cannot carry
+  over on a reused document. The full rule still applies to:
+  - a new account;
+  - a save that changes nothing;
+  - any child-table change;
+  - any other field, `customer_type` included, because that field decides whether the rule
+    applies at all.
+
+  This is choice E1, approved on 2026-12-11.
+- **Data maintenance no longer counts as activity on an account.**
+  `script_migrations.customer.set_last_activity` stamped Last Activity Date on any change.
+  The tagging, and a separate pass that fills in contact, address and industry details, will
+  touch most of the 1,488 business accounts. Stamping on those saves would mark them all
+  active today, which would erase the staleness order Named Account Targets sorts by and
+  restart the inactivity-reminder clock on prospects. A save whose only changes are in
+  `MAINTENANCE_FIELDS` no longer stamps. Those fields are the three size fields, industry,
+  territory, website, the account phone and email, `customer_type` and the primary address.
+  One change of any other kind, or any child-table change, still stamps. This is choice F1,
+  approved field by field on 2026-12-11.
+
 ## [1.904.0] - 2026-12-11
 
 ### Changed
