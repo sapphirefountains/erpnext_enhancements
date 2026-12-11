@@ -511,9 +511,13 @@ def email_customer_service_report(doc):
         doc.add_comment("Comment", _("Service report not emailed: no customer contact email on file."))
         return
 
+    # The visit's number alone ("SRV-00769-2026-V004") told the customer nothing; since v1.903.0
+    # the project's name follows it ("SRV-00769-2026-V004 · Sample Plaza Fountain").
     frappe.sendmail(
         recipients=[email],
-        subject=_("Your Sapphire Fountains service report — {0}").format(doc.name),
+        subject=_("Your Sapphire Fountains service report — {0}").format(
+            email_style.project_label(doc.get("project"), doc.name)
+        ),
         message=email_style.wrap(
             email_style.p(_("Hello,"))
             + email_style.p(

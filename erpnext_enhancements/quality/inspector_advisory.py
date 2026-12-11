@@ -302,7 +302,7 @@ def _notify_manager(doc, inspector, findings):
 			+ email_style.bullets([qualification.summary_line(f) for f in findings])
 			+ email_style.kv(
 				[
-					(frappe._("Project"), doc.project or ""),
+					(frappe._("Project"), email_style.project_label(doc.get("project"))),
 					(frappe._("Milestone"), doc.milestone or ""),
 					(frappe._("Template"), doc.master_template or ""),
 				]

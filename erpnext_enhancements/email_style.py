@@ -373,6 +373,93 @@ def markdown(md_text):
 	return f'<div class="ee-md">{sanitize_html(html, always_sanitize=True)}</div>'
 
 
+#: Between a number and the name it stands for: ``PRJ-00769 · Sample Plaza Fountain``.
+PROJECT_SEP = " · "
+
+
+def _label(number, name):
+	"""``number · name``, or whichever of the two there is. A name that already carries the
+	number is used alone rather than repeating it."""
+	number = str(number or "").strip()
+	name = " ".join(str(name or "").split())
+	if not name:
+		return number
+	if not number or number.casefold() in name.casefold():
+		return name
+	return f"{number}{PROJECT_SEP}{name}"
+
+
+def _project_names(ids):
+	"""``{project id: project_name}`` in one query; ``{}`` when the read fails. Never raises."""
+	if not ids:
+		return {}
+	try:
+		return dict(
+			frappe.get_all(
+				"Project", filters={"name": ["in", list(ids)]}, fields=["name", "project_name"], as_list=True
+			)
+		)
+	except Exception:
+		_log("email_style project names could not be read; projects shown by number")
+		return {}
+
+
+def project_labels(projects):
+	"""``{project id: label}`` for many projects in one query, for a digest that lists them.
+
+	A project with no name, one that no longer exists, or a failed read maps to its id alone,
+	so a caller can always use ``labels.get(p, p)``. Never raises.
+	"""
+	ids = sorted({str(p) for p in projects or () if p})
+	names = _project_names(ids)
+	return {p: _label(p, names.get(p)) for p in ids}
+
+
+def project_label(project, number=None):
+	"""A project as people know it: ``PRJ-00769 · Sample Plaza Fountain`` (v1.903.0).
+
+	The business owner asked for the name of the project rather than just its number in the
+	notification emails, and an id alone means nothing to anyone outside the office.
+
+	``number`` is what goes in front, the project's own id by default. Pass a record named after
+	the project (a maintenance visit, ``SRV-00769-2026-V004``) to put that in front instead.
+	The name is ``Project.project_name``. Blank, a project that no longer exists or a failed read
+	gives the number alone, which is what the email said before. No project and no number
+	gives ``""``, which ``kv()`` draws as a dash.
+
+	Plain text, never HTML: the components escape it once, and a subject line must not carry
+	entities. Never raises, because Notification.send() turns a raise into a dropped email.
+	"""
+	if not project:
+		return str(number or "")
+	return _label(number or project, _project_names([str(project)]).get(str(project)))
+
+
+#: Named after its project (``SRV-00769-2026-V004``) and with no title field of its own, so
+#: frappe's ``get_title`` gives back the bare number.
+VISIT_DOCTYPE = "Sapphire Maintenance Record"
+
+
+def record_title(doctype, name):
+	"""What an email calls a record: frappe's ``get_title`` (a Project's name, a Task's subject),
+	except a maintenance visit, which is ``SRV-00769-2026-V004 · Sample Plaza Fountain``
+	(v1.903.0) rather than its number alone. Falls back to ``name``; never raises."""
+	if not (doctype and name):
+		return name or None
+	if doctype == VISIT_DOCTYPE:
+		try:
+			project = frappe.db.get_value(VISIT_DOCTYPE, name, "project")
+		except Exception:
+			project = None
+		return project_label(project, name)
+	try:
+		from frappe.desk.doctype.notification_log.notification_log import get_title
+
+		return get_title(doctype, name) or name
+	except Exception:
+		return name
+
+
 def raw(html):
 	"""HTML this app did not generate and must not restyle, passed through.
 
@@ -451,6 +538,23 @@ def ee_p(text):
 	return p(text)
 
 
+def ee_project(project, number=None):
+	""":func:`project_label` for a Notification body or subject:
+	``{{ ee_project(doc.get("project")) }}`` gives ``PRJ-00769 · Sample Plaza Fountain``, and
+	``{{ ee_project(doc.get("project"), doc.name) }}`` puts a visit's own name in front."""
+	return project_label(project, number)
+
+
+def ee_visit_billing(doc):
+	"""Where a finished maintenance visit's invoice stands, as ``value`` (a few words for a
+	``kv`` row), ``line`` (a sentence), and ``invoice`` / ``url`` when one exists. The
+	"Maintenance Finalized" email claimed a draft every time, and there never was one when it
+	rendered (``sapphire_maintenance/visit_billing.py`` says why)."""
+	from erpnext_enhancements.sapphire_maintenance.visit_billing import billing_status
+
+	return billing_status(doc)
+
+
 def ee_email_logo_url():
 	""":func:`logo_url` under a prefixed name.
 
@@ -480,14 +584,8 @@ def ee_assignment(doc):
 	from erpnext_enhancements.task_enhancements import assignment_alerts, assignments
 
 	ref_type, ref_name = doc.get("reference_type"), doc.get("reference_name")
-	title = None
-	if ref_type and ref_name:
-		try:
-			from frappe.desk.doctype.notification_log.notification_log import get_title
-
-			title = get_title(ref_type, ref_name)
-		except Exception:
-			title = ref_name
+	# A visit's title is its number and its project's name (v1.903.0), not the number alone.
+	title = record_title(ref_type, ref_name) if ref_type and ref_name else None
 	try:
 		target = assignment_alerts.link(doc)
 		url, button_label = target["url"], target["label"].upper()

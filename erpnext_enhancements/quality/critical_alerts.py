@@ -388,7 +388,7 @@ def _body(doc, link, first_time):
 	after they know what they would be acknowledging.
 	"""
 	rows = [
-		(_("Project"), doc.get("custom_project") or _("Not linked")),
+		(_("Project"), email_style.project_label(doc.get("custom_project")) or _("Not linked")),
 		(
 			_("Raised by"),
 			frappe.utils.get_fullname(doc.get("custom_raised_by"))

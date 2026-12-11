@@ -928,10 +928,13 @@ def send_weekly_sla_digest():
 	overdue = [row for row in data if row.get("_state_raw") == "Overdue"]
 	overdue.sort(key=lambda row: row.get("days_over") or 0, reverse=True)
 	# Four columns, not five: the responsible role folds into the step cell,
-	# because five columns do not fit a phone even stacked.
+	# because five columns do not fit a phone even stacked. The project by name and
+	# number (v1.903.0): the Customer cell falls back to the project's name only when
+	# there is no customer, so the number alone told the reader nothing.
+	labels = email_style.project_labels([row.get("project") for row in overdue[:DIGEST_ROW_LIMIT]])
 	table_rows = [
 		[
-			str(row.get("project") or ""),
+			labels.get(str(row.get("project") or ""), str(row.get("project") or "")),
 			str(row.get("customer") or ""),
 			f"{row.get('step_number') or ''}. {row.get('step_title') or ''}"
 			+ (f" ({row.get('responsible_role')})" if row.get("responsible_role") else ""),
