@@ -700,7 +700,10 @@ on the system that is the book of record until the January go-live.
 it honours `doc.flags.ignore_mandatory` (which `api/telephony.py` and
 `fountain_move/conversion.py` already set), exempts background jobs (`frappe.request`
 is None — a scheduled QBO poll is not a person who can be asked for a value),
-exempts bulk contexts, and skips residential accounts entirely.
+exempts bulk contexts, and skips residential accounts entirely. Since v1.905.0 it
+also lets through a save of an **existing** account whose only changes are the three
+Business Size fields (below), so recording a size never forces someone to invent an
+industry for one of the ~1,000 commercial accounts that still lack one.
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -725,6 +728,60 @@ downstream report silently inherits it.
 The keep/merge/retire proposal for the 89 Industry Type values (47 in use) is
 [`docs/industry-type-proposal.md`](../../docs/industry-type-proposal.md). It is a
 proposal; nothing has been executed.
+
+### Business Size (v1.905.0)
+
+Three Customer fields, after Industry, so account executives can work the larger
+accounts first: **Business Size** (`custom_business_size`: blank, Large, Medium,
+Small; a list-view filter), **Size Assessed On** and **Size Basis** (the figures and
+the public source they came from). The size is of the **whole organization**, from
+public figures, and is set by people working from cited sources, never by code.
+
+| Tier | Employees | or annual revenue |
+|---|---|---|
+| Large | 201 or more | $50M or more |
+| Medium | 51 to 200 | $10M to $50M |
+| Small | 50 or fewer | under $10M |
+
+The rules, approved by the operations manager on 2026-12-11:
+
+- Employees first; revenue only when no headcount is published. When both are known
+  and disagree, the larger tier wins.
+- **Unknown stays blank.** A Size Basis with no size means "searched on that date,
+  no public figure found", which is different from never checked.
+- Residential and Individual accounts stay blank.
+- A subsidiary or local office takes its **parent's** tier. Public bodies (a city, a
+  school district, a university) are sized by the whole body, on employees only.
+- Sources that disagree: if every figure falls in one band, use it; if they straddle
+  a cut, find a better source or leave it blank.
+- Assets, units, students, events and seasonal peaks are not size measures.
+- A team page is a floor: 69 people shown is at least Medium. Fewer than 51 means
+  Small only when the page plainly lists the whole firm.
+
+The Select has a **blank first option** and no default on purpose: a Select without
+one stores its first option on every new record, which is how Lead's employee count
+came to read "1-10" on all 226 Leads.
+
+Two save-path rules keep the tagging from disturbing other data:
+
+- **The industry rule** (`enforce_industry`) skips a save of an existing account when
+  the size fields are *all* it changes. `note_size_only_save`, first in Customer's
+  `before_validate`, decides this from the Version diff before the validate chain
+  writes fields of its own (attribution's Lead fill, the website scheme fix), and
+  sets `flags.ee_size_only_save`. A new account, a no-op save, any child-table change
+  and any other field, `customer_type` included, get the full rule.
+- **Last Activity Date** (`script_migrations.customer.set_last_activity`) is not
+  stamped when every change is data maintenance: the size fields, industry,
+  territory, website, the account phone and email, `customer_type` and the primary
+  address (`MAINTENANCE_FIELDS`). Otherwise a research pass would mark every account
+  it touched as active today and erase the staleness order the targeting report and
+  the prospect reminders rely on.
+
+Industry Types: the existing values stay under their current names (choice C1);
+`patches.seed_account_industry_types` adds only **Landscape Architecture** and
+**Hospitality**. Folding Event Planner into Event Planning and Hotel into
+Hospitality, and deleting the unused GC and "mark", are reviewed one-off changes made
+after the QuickBooks cutover, not code.
 
 ## Pipeline reconciliation (WP-7, v1.242.0)
 
@@ -755,9 +812,9 @@ hidden legacy field that nothing should write. `patches/backfill_opportunity_pro
 one-Project-one-deal guard as the linker; what it could not prove it listed for review instead.
 
 **Named Account Targets** builds an outreach list from the same data, sorted by
-staleness rather than alphabetically. It has **no scale filter** — the
-event-planner scale taxonomy is undecided, and a filter built against a guessed
-field would quietly match nothing.
+staleness rather than alphabetically. It has **no scale filter** yet. Business
+Size now exists (v1.905.0, above), and the report gains its filter in a separate
+change once accounts carry sizes; until then a filter would match almost nothing.
 
 ## Historical opportunities (`historical.py`, v1.629.0)
 

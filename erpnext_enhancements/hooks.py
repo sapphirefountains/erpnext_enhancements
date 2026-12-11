@@ -2017,10 +2017,16 @@ doc_events = {
 		"before_validate": "erpnext_enhancements.crm_enhancements.website_cleanup.add_missing_scheme",
 	},
 	"Customer": {
-		# See the Lead block above — same fixture, same defect, and this is where it
-		# bit hardest: 281 of 739 Customers with a website held a scheme-less one, so
-		# more than a third of the book rejected every edit until this shipped.
-		"before_validate": "erpnext_enhancements.crm_enhancements.website_cleanup.add_missing_scheme",
+		"before_validate": [
+			# v1.905.0, FIRST: did the caller change only the Business Size fields? Decided
+			# before anything below writes a field of its own, and read by enforce_industry
+			# (validate), which lets such a save through the on-edit industry rule.
+			"erpnext_enhancements.crm_enhancements.data_quality.note_size_only_save",
+			# See the Lead block above — same fixture, same defect, and this is where it
+			# bit hardest: 281 of 739 Customers with a website held a scheme-less one, so
+			# more than a third of the book rejected every edit until this shipped.
+			"erpnext_enhancements.crm_enhancements.website_cleanup.add_missing_scheme",
+		],
 		# Inherit attribution from the Lead erpnext built this Customer from
 		# (Customer.lead_name is the reliable back-link; custom_opportunities is
 		# a hidden child table that nothing has filled since v1.876.5, and before
@@ -2034,11 +2040,14 @@ doc_events = {
 			# caller -- QBO's mapping.py inserts Customers without
 			# ignore_mandatory, so a declarative rule would park every synced
 			# customer in manual review. This hook exempts background jobs, bulk
-			# contexts and callers that set flags.ignore_mandatory.
+			# contexts and callers that set flags.ignore_mandatory, and (v1.905.0)
+			# an existing account whose save changes only the Business Size fields.
 			"erpnext_enhancements.crm_enhancements.data_quality.enforce_industry",
 			# v1.833.0: who may set custom_drive_folder_id (see the Project entry).
 			"erpnext_enhancements.google_drive.folder_link_guard.guard_drive_folder_link",
 		],
+		# Last Activity Date. Since v1.905.0 a save that changes only data-maintenance
+		# fields (MAINTENANCE_FIELDS: Business Size, industry, contact details) does not stamp.
 		"before_save": "erpnext_enhancements.script_migrations.customer.set_last_activity",
 		"on_update": "erpnext_enhancements.sync_contact.sync_from_main_doc",
 		# Drive folder per customer (Project Folder Google Drive Settings opt-in)
