@@ -22,6 +22,9 @@ manager asked for the history to follow, and picked, the same day:
   nothing (:func:`candidates`).
 * **Visits and Drive folders follow.** A visit's number carries its job's (``PRJ-00179-2026-V001``),
   so it is renamed with the job, and so is the job's Drive folder (``PRJ-00566 - Fountain Repair``).
+  Most folders on prod carry the short number (``PRJ-121 Water Feature Repair``), so from
+  v1.902.0 a folder is renamed when it leads with ``PRJ-`` and the job's own number in any number of
+  digits (:func:`folder_target`); the folders v1.899.0 left alone for that reason are tried again.
 
 What one rename does
 --------------------
@@ -131,12 +134,27 @@ DRIVE_ACTION = "Rename Folder"
 DRIVE_ATTEMPTS = 3
 DRIVE_PAUSE = 3600
 DRIVE_PAUSE_KEY = "job_number_rename:drive_paused"
+#: Why a folder keeps its name, written to the Drive Sync Log's ``error`` (the dry run groups by it).
+KEPT_GONE = "The folder is gone or in the trash."
+KEPT_ALREADY = "The folder already has the new number."
+KEPT_DEAL = "The folder is named after a deal, not a job number."
+KEPT_OTHER_JOB = "The folder name leads with another job's number."
+KEPT_NO_NUMBER = "The folder name does not start with a job number."
+#: v1.899.0 skipped every short-number folder with this reason. Nothing writes it now, and a folder
+#: logged with it is tried again (:func:`pending_folders`).
+RETIRED_SKIP = "The folder name does not start with the old number."
+#: A folder name that leads with a job number: letters, a hyphen, digits, then no digit.
+LEADING_NUMBER = re.compile(r"^([A-Z]+-)(\d+)(?!\d)")
+#: A folder named after a deal: the old ``OPP000103 ...`` names and today's ``CRM-OPP-2026-...``.
+DEAL_NAME = re.compile(r"^(CRM-)?OPP", re.IGNORECASE)
 #: No ``Rename Folder`` row is older than this release, so the log is read from here on, through its
 #: ``creation`` index, instead of all of it every run.
 LOG_SINCE = "2026-12-10"
 #: Renamed jobs whose folder is settled (renamed, kept, or given up after the attempts), so a run with
 #: nothing left reads no log at all. When it expires, or a deploy flushes the cache, one scan writes it.
-FOLDERS_DONE_KEY = "job_number_rename:folders_done"
+#: v1.902.0 gave it a new key: v1.899.0's (``...:folders_done``) counts the retired skips as settled,
+#: and a key that outlived the deploy would keep them from being tried again.
+FOLDERS_DONE_KEY = "job_number_rename:folders_settled"
 FOLDERS_DONE_TTL = 24 * 3600
 
 #: A MariaDB named lock, so a ``bench execute`` run and the scheduler never rename at once.
@@ -171,6 +189,31 @@ def carry(name, old, new):
 	if rest[:1].isdigit():
 		return None
 	return new + rest
+
+
+def folder_target(current, former, new):
+	"""``(new folder name, None)``, or ``(None, why it keeps its name)``.
+
+	A folder is renamed when it leads with ``PRJ-`` and the job's own old number, in full or short
+	(``PRJ-00121 - Water Feature Repair`` or ``PRJ-121 Water Feature Repair``). Only that leading number changes, to the
+	job's new name in full, as the app names a new folder (``SRV-00121``); the rest stays as typed:
+	``PRJ-121 Water Feature Repair`` becomes ``SRV-00121 Water Feature Repair``. A folder named after a deal
+	(``OPP000103 ...``) or leading with another job's number (``PRJ-125 ...`` linked to SRV-00132)
+	is not this job's to rename.
+	"""
+	current = current or ""
+	if carry(current, new, new):
+		return None, KEPT_ALREADY
+	match = LEADING_NUMBER.match(current)
+	if match and match.group(1) == job_prefixes.DEFAULT_PREFIX:
+		if int(match.group(2)) == number_of(former):
+			return new + current[match.end() :], None
+		return None, KEPT_OTHER_JOB
+	if DEAL_NAME.match(current):
+		return None, KEPT_DEAL
+	if match:
+		return None, KEPT_OTHER_JOB
+	return None, KEPT_NO_NUMBER
 
 
 def number_of(name):
@@ -217,6 +260,8 @@ def _rules_created():
 		filters={"document_type": DOCTYPE, "prefix": ["in", prefixes]},
 		fields=["prefix", "creation"],
 	):
+		# Two rules for one prefix (one deleted and made again, say): the earliest is when numbering
+		# under it began, so a job made after that was numbered by a rule and is a retype.
 		if row.prefix not in created or row.creation < created[row.prefix]:
 			created[row.prefix] = row.creation
 	return created
@@ -291,7 +336,11 @@ def _remember_failed(name):
 
 
 def status():
-	"""Counts for checking progress, from ``bench execute`` or a console. Reads only."""
+	"""Counts for checking progress, from ``bench execute`` or a console.
+
+	It changes no record. Its folder count may write the settled-folders cache key
+	(:data:`FOLDERS_DONE_KEY`), which only saves the next run a read of the Drive Sync Log.
+	"""
 	to_rename, clashes = candidates()
 	folders = pending_folders() if _has_column(DOCTYPE, FORMER) else []
 	renamed = frappe.db.count(DOCTYPE, {FORMER: ["is", "set"]}) if _has_column(DOCTYPE, FORMER) else 0
@@ -493,10 +542,14 @@ def pending_folders():
 	"""``[(name, former, folder_id)]``: renamed jobs whose Drive folder still needs renaming.
 
 	A folder is done once the Drive Sync Log has a ``Rename Folder`` row for the job that is Success
-	or Skipped, and given up after :data:`DRIVE_ATTEMPTS` Failed ones. A folder the daily check has
-	marked missing is left out. The log has no index on ``action`` (44k rows on prod, December 2026),
-	so it is read only from :data:`LOG_SINCE`, through its ``creation`` index, and not at all once
-	every renamed job's folder is settled (:data:`FOLDERS_DONE_KEY`).
+	or Skipped, and given up after :data:`DRIVE_ATTEMPTS` Failed ones. A Skipped row with
+	:data:`RETIRED_SKIP` does not count: v1.899.0 wrote it for every short-number folder, so those
+	are tried again by the next run, and the run after a deploy, until each has a row of its own.
+	The Project table and the log are the work list, so nothing waits in the job queue for a deploy
+	to flush. A folder the daily check has marked missing is left out. The log has no index on
+	``action`` (44k rows on prod, December 2026), so it is read only from :data:`LOG_SINCE`, through
+	its ``creation`` index, and not at all once every renamed job's folder is settled
+	(:data:`FOLDERS_DONE_KEY`).
 	"""
 	if not (_has_column(DOCTYPE, FORMER) and _has_column(DOCTYPE, FOLDER)):
 		return []
@@ -512,13 +565,14 @@ def pending_folders():
 	if not rows:
 		return []
 	done, failures = set(), {}
-	for name, log_status, count in frappe.db.sql(
-		"""SELECT `reference_name`, `status`, COUNT(*) FROM `tabDrive Sync Log`
+	for name, log_status, retired, count in frappe.db.sql(
+		"""SELECT `reference_name`, `status`, COALESCE(`error`, '') = %s AS retired, COUNT(*)
+		FROM `tabDrive Sync Log`
 		WHERE `creation` >= %s AND `action` = %s AND `reference_doctype` = %s
-		GROUP BY `reference_name`, `status`""",
-		(LOG_SINCE, DRIVE_ACTION, DOCTYPE),
+		GROUP BY `reference_name`, `status`, retired""",
+		(RETIRED_SKIP, LOG_SINCE, DRIVE_ACTION, DOCTYPE),
 	):
-		if log_status in ("Success", "Skipped"):
+		if log_status == "Success" or (log_status == "Skipped" and not cint(retired)):
 			done.add(name)
 		elif log_status == "Failed":
 			failures[name] = cint(count)
@@ -568,9 +622,10 @@ def _log_folder(status, name, folder_id, file_name=None, error=None, payload=Non
 def rename_folder_of(service, shared_drive_id, name, former, folder_id):
 	"""Rename one job's Drive folder from its old number to its new one. Returns the outcome.
 
-	Only a folder whose name starts with the old number is renamed (``PRJ-00566 - Fountain Repair``
-	to ``SRV-00566 - Fountain Repair``); a folder somebody named differently keeps its name and is
-	logged Skipped, as is one that is gone or in the trash. A Drive error is logged Failed and the
+	A folder that leads with the job's own old number is renamed (``PRJ-00566 - Fountain Repair`` to
+	``SRV-00566 - Fountain Repair``, ``PRJ-121 Water Feature Repair`` to ``SRV-00121 Water Feature Repair``); any other keeps
+	its name and is logged Skipped with the reason from :func:`folder_target`, as is one that is gone
+	or in the trash. A Drive error is logged Failed and the
 	folder is tried again on a later run, up to :data:`DRIVE_ATTEMPTS` times. An error that is not
 	from Drive (no connection) is raised, so the caller can stop for this run.
 	"""
@@ -581,18 +636,12 @@ def rename_folder_of(service, shared_drive_id, name, former, folder_id):
 	try:
 		meta = get_folder_meta(service, folder_id, shared_drive_id)
 		if meta is None or meta.get("trashed"):
-			_log_folder("Skipped", name, folder_id, error="The folder is gone or in the trash.")
+			_log_folder("Skipped", name, folder_id, error=KEPT_GONE)
 			return "gone"
 		current = meta.get("name") or ""
-		target = carry(current, former, name)
+		target, why = folder_target(current, former, name)
 		if not target:
-			_log_folder(
-				"Skipped",
-				name,
-				folder_id,
-				file_name=current,
-				error="The folder name does not start with the old number.",
-			)
+			_log_folder("Skipped", name, folder_id, file_name=current, error=why)
 			return "kept"
 		rename_folder(service, folder_id, target, shared_drive_id)
 	except HttpError as error:
