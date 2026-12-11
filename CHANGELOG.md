@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.902.0] - 2026-12-10
+
+### Changed
+
+- **The old jobs' Drive folders take their new numbers, short or full.** v1.899.0 renamed a job's
+  Drive folder only when its name started with the full old number (`PRJ-00121 ...`). On production
+  most folders carry the short number (`PRJ-121 Water Feature Repair`), so on the first evening
+  every folder was logged Skipped and none was renamed. The operations manager asked for them to be
+  renamed (2026-12-10). `project_enhancements/job_number_rename.py`, `folder_target`:
+  - **Which folders.** One that leads with `PRJ-` and the job's **own** old number, in any number of
+    digits (`PRJ-121`, `PRJ-0121`, `PRJ-00121`). The number must be the job's: `PRJ-1210` and
+    `PRJ-12` are other jobs.
+  - **The new name.** Only that leading number changes, to the job's new name in full, as the app
+    names a new folder (`<job> - <project name>`, five digits): `PRJ-121 Water Feature Repair`
+    becomes `SRV-00121 Water Feature Repair`. The rest stays as somebody typed it.
+  - **Left alone, with the reason in the Drive Sync Log's error.**
+    - A folder named after a deal (`OPP000103 ...`, `CRM-OPP-...`).
+    - A folder leading with another job's number. Several jobs link a folder that belongs to another
+      job (SRV-00132 links `PRJ-125 ...`); that folder takes its own job's new name and no other.
+    - A folder with no number at the front, or one that already has the new number.
+  - **The skipped folders are tried again, from the log, not the job queue.** A deploy flushes the
+    queue, so nothing is queued. A Skipped row carrying v1.899.0's reason ("does not start with the
+    old number") no longer counts as settled, so the next scheduled run, or a hand run of
+    `job_number_rename.run`, retries that folder and writes a row of its own. The settled-folders
+    cache moved to a new key (`job_number_rename:folders_settled`), because v1.899.0's key lists
+    those folders as settled and could outlive the deploy. The scheduled pass needs the Projects
+    Settings switch on, inside the 19:00 to 05:00 window, as before.
+- Review notes from v1.899.0: `status()` says what it may write (the settled-folders cache key),
+  `_rules_created` says why it takes the earliest rule for a prefix, and `patches/README.md` lists
+  `move_job_rename_counters`.
+
 ## [1.901.0] - 2026-12-10
 
 ### Added

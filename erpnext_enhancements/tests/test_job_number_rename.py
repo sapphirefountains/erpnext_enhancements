@@ -179,7 +179,7 @@ def install_frappe_stub(site):
 				)
 			return rows
 		if "FROM `tabDrive Sync Log`" in q:
-			since, action, doctype = values
+			retired_reason, since, action, doctype = values
 			site.log_scans += 1
 			counts = {}
 			for log in site.drive_logs:
@@ -188,9 +188,10 @@ def install_frappe_stub(site):
 					and log["action"] == action
 					and log["reference_doctype"] == doctype
 				):
-					key = (log["reference_name"], log["status"])
+					retired = int((log.get("error") or "") == retired_reason)
+					key = (log["reference_name"], log["status"], retired)
 					counts[key] = counts.get(key, 0) + 1
-			return [(name, log_status, n) for (name, log_status), n in counts.items()]
+			return [(name, log_status, retired, n) for (name, log_status, retired), n in counts.items()]
 		raise AssertionError("unexpected SQL: " + q)
 
 	def exists(doctype, name=None, *a, **k):
@@ -854,6 +855,137 @@ def test_a_folder_is_renamed_only_from_its_old_number(env):
 	assert logs["SRV-00179"]["payload"] == {"from": "PRJ-00179 - Fountain Repair"}
 	assert logs["SRV-00777"]["status"] == "Skipped" and logs["SRV-00778"]["status"] == "Skipped"
 	assert m.pending_folders() == [], "Success and Skipped are both done"
+
+
+@pytest.mark.parametrize(
+	"current, former, new, target",
+	[
+		(
+			"PRJ-121 Water Feature Repair",
+			"PRJ-00121",
+			"SRV-00121",
+			"SRV-00121 Water Feature Repair",
+		),
+		("PRJ-00179 - Fountain Repair", "PRJ-00179", "SRV-00179", "SRV-00179 - Fountain Repair"),
+		("PRJ-0121 Lobby", "PRJ-00121", "SRV-00121", "SRV-00121 Lobby"),
+		(
+			"PRJ-214 Spray Ring Fountain Rental",
+			"PRJ-00214",
+			"EVT-00214",
+			"EVT-00214 Spray Ring Fountain Rental",
+		),
+		("PRJ-121-2025 Spring Start-Up", "PRJ-00121", "SRV-00121", "SRV-00121-2025 Spring Start-Up"),
+		("PRJ-121", "PRJ-00121", "SRV-00121", "SRV-00121"),
+	],
+)
+def test_a_folder_with_the_jobs_own_number_short_or_full_is_renamed(env, current, former, new, target):
+	"""Only the leading number changes, to the full new name; the rest stays as somebody typed it."""
+	_site, m = env
+	assert m.folder_target(current, former, new) == (target, None)
+
+
+@pytest.mark.parametrize(
+	"current, why",
+	[
+		("PRJ-125 Courtyard Water Level", "KEPT_OTHER_JOB"),
+		("PRJ-1210 Other Job", "KEPT_OTHER_JOB"),
+		("PRJ-12 Other Job", "KEPT_OTHER_JOB"),
+		("SRV-00125 Courtyard Water Level", "KEPT_OTHER_JOB"),
+		("OPP000103 Controller Updates", "KEPT_DEAL"),
+		("CRM-OPP-2026-00112 - Smith Residence", "KEPT_DEAL"),
+		("Lobby Fountain Repair", "KEPT_NO_NUMBER"),
+		("Smith Residence - PRJ-121", "KEPT_NO_NUMBER"),
+		("", "KEPT_NO_NUMBER"),
+		("SRV-00121 Water Feature Repair", "KEPT_ALREADY"),
+	],
+)
+def test_a_folder_that_is_not_this_jobs_keeps_its_name_and_says_why(env, current, why):
+	_site, m = env
+	assert m.folder_target(current, "PRJ-00121", "SRV-00121") == (None, getattr(m, why))
+
+
+def test_a_short_number_folder_is_renamed(env):
+	site, m = env
+	prod_like(site)
+	site.folders["F179"]["name"] = "PRJ-179 Fountain Repair"
+	m.rename_batch(later())
+	assert m.rename_folders(later()) == {"renamed": 1}
+	assert site.folder_renames == [("F179", "SRV-00179 Fountain Repair")]
+	assert site.drive_logs[-1]["payload"] == {"from": "PRJ-179 Fountain Repair"}
+
+
+def test_a_folder_shared_with_another_job_is_renamed_once_by_its_own_job(env):
+	"""SRV-00132 links SRV-00125's folder: the folder takes SRV-00125's new name, and only that."""
+	site, m = env
+	for number in ("125", "132"):
+		site.project(
+			"SRV-00" + number, "Service", custom_former_name="PRJ-00" + number, custom_drive_folder_id="F125"
+		)
+	site.folders["F125"] = {"id": "F125", "name": "PRJ-125 Courtyard Water Level", "trashed": False}
+	assert m.rename_folders(later()) == {"renamed": 1, "kept": 1}
+	assert site.folder_renames == [("F125", "SRV-00125 Courtyard Water Level")]
+	logs = {log["reference_name"]: log for log in site.drive_logs}
+	assert logs["SRV-00132"]["status"] == "Skipped"
+	assert logs["SRV-00132"]["error"] == m.KEPT_OTHER_JOB
+
+
+def _skipped_by_v1_899(site, m, name, folder_id, folder_name):
+	"""A renamed job whose folder v1.899.0 left alone: the log row it wrote, and its settled cache."""
+	site.project(name, "Service", custom_former_name="PRJ-" + name[4:], custom_drive_folder_id=folder_id)
+	site.folders[folder_id] = {"id": folder_id, "name": folder_name, "trashed": False}
+	site.drive_logs.append(
+		{
+			"creation": "2026-12-10 19:05:18",
+			"action": m.DRIVE_ACTION,
+			"status": "Skipped",
+			"reference_doctype": "Project",
+			"reference_name": name,
+			"file_name": folder_name,
+			"drive_file_id": folder_id,
+			"error": m.RETIRED_SKIP,
+		}
+	)
+	site.cache["job_number_rename:folders_done"] = [name]
+
+
+def test_a_folder_v1_899_left_alone_is_tried_again_until_it_has_its_own_row(env):
+	site, m = env
+	_skipped_by_v1_899(site, m, "SRV-00121", "F121", "PRJ-121 Water Feature Repair")
+	_skipped_by_v1_899(site, m, "SRV-00103", "F103", "Lobby Fountain Repair")
+	assert m.pending_folders() == [
+		("SRV-00103", "PRJ-00103", "F103"),
+		("SRV-00121", "PRJ-00121", "F121"),
+	], "neither the retired reason nor v1.899.0's cache key settles a folder"
+	assert m.rename_folders(later()) == {"renamed": 1, "kept": 1}
+	assert site.folder_renames == [("F121", "SRV-00121 Water Feature Repair")]
+	assert [log["error"] for log in site.drive_logs if log["reference_name"] == "SRV-00103"] == [
+		m.RETIRED_SKIP,
+		m.KEPT_NO_NUMBER,
+	]
+	assert m.pending_folders() == [], "each now has a row of its own"
+	site.cache.clear()
+	assert m.pending_folders() == [] and m.rename_folders(later()) == {}, "safe to run again after a deploy"
+	assert len(site.folder_renames) == 1
+
+
+def test_nothing_writes_the_retired_reason_any_more(env):
+	site, m = env
+	prod_like(site)
+	for number, folder_name in (
+		("777", "Smith Residence"),
+		("778", "OPP000049 Pillar Rental"),
+		("779", "PRJ-125 x"),
+	):
+		site.project(
+			"SRV-00" + number,
+			"Service",
+			custom_former_name="PRJ-00" + number,
+			custom_drive_folder_id="F" + number,
+		)
+		site.folders["F" + number] = {"id": "F" + number, "name": folder_name, "trashed": False}
+	m.rename_batch(later())
+	assert m.rename_folders(later()) == {"renamed": 1, "kept": 3}
+	assert m.RETIRED_SKIP not in [log.get("error") for log in site.drive_logs]
 
 
 def test_a_drive_error_is_tried_three_times_then_left(env):
