@@ -796,7 +796,9 @@ def email_certificate(name, recipient_email=None, note=None):
 	recipient = esign_api._valid_single_email(recipient_email or doc.get("contact_email"))
 	fname, content = _certificate_attachment(doc)
 	label = frappe.db.get_value("Contract Template", doc.contract_template, "title") or _("Certificate of Warranty")
-	project = doc.get("project_title") or doc.get("project") or ""
+	# The certificate's own project title first; with none, the project's number and name
+	# (v1.903.0), never the number alone.
+	project = doc.get("project_title") or email_style.project_label(doc.get("project"))
 	subject = _("{0}: {1}").format(label, project) if project else label
 	frappe.sendmail(
 		recipients=[recipient],

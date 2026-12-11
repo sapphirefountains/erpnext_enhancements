@@ -7,6 +7,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.903.0] - 2026-12-11
+
+### Added
+
+- **Emails name the project, not just its number.** The business owner asked for "the name of the
+  project as opposed to just the project number" in the notification emails; the example was
+  "Maintenance completed: PRJ-00769-2026-V004", whose Project row read `PRJ-00769` and nothing
+  else. One helper, so every email says it the same way (`email_style.py`):
+  - `project_label(project, number=None)` is `SRV-00769 · Sample Plaza Fountain`. A second
+    argument puts a record named after the project in front: `SRV-00769-2026-V004 · Sample
+    Plaza Fountain`. The name is `Project.project_name`; a blank name, a project that no
+    longer exists or a failed read gives the number alone (what the email said before), and no
+    project gives `""`, never `None`, because a Jinja `~` writes the word "None" into a title. A
+    name that already carries the number is used alone. Plain text, so the components escape it
+    once. Never raises: `Notification.send()` turns a raise into a dropped email.
+  - `project_labels(ids)` does many in one query, for a digest.
+  - `ee_project(...)` is the Jinja global for Notification subjects and bodies. frappe 16.63.2
+    renders both with `restrict_globals=True`, which still adds the app's `jinja.methods` hooks
+    (`frappe/utils/jinja.py`, `get_jenv`), so it works in a subject line.
+
+### Changed
+
+- **Notifications that showed a project by number now show its name too** (`fixtures/notification.json`):
+  - **Maintenance Finalized:** subject, title and Project row.
+  - **Maintenance Review Needed:** subject, title and Project row.
+  - **Maintenance Reading Out of Range:** subject, title and Project row. The subject was
+    `... SRV-00769-2026-V004 (SRV-00769)`, the project's number twice.
+  - **Task Completed** already showed `Name (PRJ-00769)` through an inline
+    `frappe.db.get_value`; it now uses the helper, so it reads like the others.
+  - Every subject keeps the record's own number, so a search for it still finds the email.
+- **So do the emails built in Python:**
+  - **Hand-Off SLA Compliance digest** (weekly, `process_steps.py`): the Project column. Its
+    Customer column showed the project's name only when there was no customer.
+  - **Non-conformance alert** (`quality/critical_alerts.py`): the Project row.
+  - **Inspection by an unqualified inspector** (`quality/inspector_advisory.py`): the Project row.
+  - **Customer service report** (`api/maintenance_workflow.py`, off unless Email Service Report
+    to Customer on Finalize is ticked): the subject, `Your Sapphire Fountains service report —
+    SRV-00769-2026-V004 · Sample Plaza Fountain`.
+  - **My Work summary** (`task_enhancements/assignment_alerts.py`) and the **ToDo assignment
+    email** (`ee_assignment`): a visit assignment's title and subject. A visit has no title field
+    of its own, so frappe's `get_title` gave back its bare number. The new
+    `email_style.record_title(doctype, name)` names a visit with its project and leaves every other
+    doctype to `get_title`. The bells read the same titles, so they change too.
+  - **Certificate of Warranty email** (`project_enhancements/contract_builder.py`, customer): the
+    contract's Project Name / Description first, as before; with none, the project's number and
+    name instead of the number alone.
+- **Left alone, because they already show the name:** the morning briefing, the route digest,
+  New Project Created (both the Notification and the hand-off email), the hand-off meeting
+  invite, the overdue-step email, the project start reminder, the planner digests and notices,
+  the inspection schedule, the visit review digest, sign-off emails and service call approvals,
+  and the workforce emails. They show the name alone, sometimes the site's.
+- **"Maintenance Finalized" no longer claims a draft invoice that does not exist.** It said "A
+  draft Sales Invoice has been generated for your review" over a **Draft Sales Invoice** row, and
+  the row was empty on every one it sent. The field name was right (`sales_invoice`). Three
+  causes, any one enough:
+  - **Timing, so empty by design.** The Notification fires on the `workflow_state` change to
+    Final/Submitted, inside the submit request: frappe evaluates a Value Change alert
+    synchronously in `Document.run_notifications` (read at v16.63.2). The draft comes from
+    `process_maintenance_submission`, which `on_submit` enqueues and which cannot start until
+    that request commits.
+  - **The switch is off.** Draft Invoices from Approved Visits defaults off until the QuickBooks
+    cutover, and `create_sales_invoice` returns before drafting anything.
+  - **A Monthly, Quarterly or Annual contract never gets a per-visit draft.** It bills in arrears
+    from the contract (`api/maintenance_billing.py`), under its own Recurring Maintenance Billing
+    switch.
+
+  Read-only on prod, 2026-12-11: 17 visits reached Final/Submitted between 2026-10-12 and
+  2026-12-10 (8 on Monthly contracts, 9 Per Visit). None had a `sales_invoice`, no Sales Invoice
+  named a visit in `custom_maintenance_record`, and the switch was off. The example visit (now
+  `SRV-00769-2026-V004` after the v1.899.0 renumbering) is on a Monthly contract.
+
+  The row is now **Sales Invoice**, and it and the sentence under it come from
+  `sapphire_maintenance/visit_billing.py` (`billing_status`, through the new `ee_visit_billing`
+  global). They say what is true when the email renders: the invoice by name, with an **Open the
+  invoice** button, when one covers the visit; otherwise that the contract bills monthly (and
+  whether that invoice is made in ERPNext), that the per-visit switch is off, or that the draft
+  is being made in the background. Never raises.
+
+### Tests
+
+- `tests/test_email_project_names.py` (bench-free, its own CI step): the label rules,
+  `record_title`, every billing branch, a check that each Python sender above still calls the
+  helper, and the changed Notifications rendered end to end through a real jinja2
+  Environment, the real `email_style` and the real shell, so the check is on the words a reader
+  gets. It also fails the build on any Notification that reads `doc.project` or
+  `doc.get("project")` outside `ee_project(...)`, in its subject or its body.
+- `test_email_design.py` now checks the `ee_*` calls in Notification **subjects** too, not only
+  bodies. `send_an_email()` renders the subject first, so a subject that raises drops the email
+  just as a body does.
+
 ## [1.902.0] - 2026-12-10
 
 ### Changed

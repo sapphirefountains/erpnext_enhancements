@@ -3006,6 +3006,16 @@ jinja = {
 		# WI-081: the assignment email's subject, title, ask, due date and button URL (the record,
 		# not the ToDo form), computed once and read as fields: {% set a = ee_assignment(doc) %}.
 		"erpnext_enhancements.email_style.ee_assignment",
+		# v1.903.0: a project as people know it, "PRJ-00769 · Sample Plaza Fountain", for the
+		# subjects and bodies that showed the number alone (the business owner's ask). A second
+		# argument puts a record named after the project in front: ee_project(doc.get("project"),
+		# doc.name) is "SRV-00769-2026-V004 · Sample Plaza Fountain". Number alone when the name
+		# is blank or the read fails; never raises.
+		"erpnext_enhancements.email_style.ee_project",
+		# v1.903.0: where a finished visit's invoice stands, for "Maintenance Finalized", which
+		# claimed a draft every time over a row that was always empty when it rendered
+		# (sapphire_maintenance/visit_billing.py says why). {% set billing = ee_visit_billing(doc) %}.
+		"erpnext_enhancements.email_style.ee_visit_billing",
 		# The letterhead logo URL. Computed in Python because it must be
 		# absolute (an email client has no site origin) and cache-busted with
 		# the deploy token, which is www/ page context, not a Jinja global.

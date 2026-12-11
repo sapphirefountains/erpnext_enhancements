@@ -809,11 +809,16 @@ def test_every_fixtured_notification_is_listed_in_hooks():
 def test_every_ee_global_a_notification_calls_exists_and_is_registered():
 	"""Four enabled Notification bodies called `ee_p` / `ee_h` from v1.331.0 to v1.535.0,
 	and neither existed. Calling an undefined Jinja global raises; Notification.send()
-	catches it, writes an Error Log and sends nothing. Nothing else would ever notice."""
+	catches it, writes an Error Log and sends nothing. Nothing else would ever notice.
+
+	Subjects too (v1.903.0): the ToDo subject has called ee_assignment() since WI-081, and four
+	subjects now call ee_project(). send_an_email() renders the subject before the body, so a
+	subject that raises drops the email exactly as a body does."""
 	hooks = _read(REPO_ROOT, APP, "hooks.py")
 	style = _read(REPO_ROOT, APP, "email_style.py")
 	for rec in _notification_fixtures():
-		for name in sorted(set(re.findall(r"\b(ee_\w+)\s*\(", rec.get("message") or ""))):
+		source = (rec.get("subject") or "") + "\n" + (rec.get("message") or "")
+		for name in sorted(set(re.findall(r"\b(ee_\w+)\s*\(", source))):
 			assert f'"erpnext_enhancements.email_style.{name}"' in hooks, (
 				f"{rec['name']} calls {name}(), which hooks.py does not register"
 			)

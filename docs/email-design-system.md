@@ -367,7 +367,7 @@ field people edit through the Desk.
 
 ```jinja
 {% set body %}
-{{ ee_kv([("Task ID", doc.name), ("Project", doc.get("project"))]) }}
+{{ ee_kv([("Task ID", doc.name), ("Project", ee_project(doc.get("project")))]) }}
 {{ ee_doc_button(doc, "View the task") }}
 {% endset %}
 {{ ee_email(body, title=doc.subject, eyebrow="Projects · Task completed") }}
@@ -377,6 +377,16 @@ Use **`doc.get("field")`, never `doc.field`**. A Document raises `AttributeError
 missing field, and that becomes a silently dropped email. `ee_kv` renders `None` as an
 em dash.
 
+**Show a project by its name, never its number alone** (v1.903.0, the business owner's
+ask). `ee_project(doc.get("project"))` is `PRJ-00769 · Sample Plaza Fountain`, and
+`ee_project(doc.get("project"), doc.name)` puts a record named after the project in front:
+`SRV-00769-2026-V004 · Sample Plaza Fountain`. Use it in the subject and the title as well
+as the Project row. It falls back to the number when the name is blank or cannot be read, and
+never raises. Python senders call `email_style.project_label(project, number=None)`, or
+`email_style.project_labels(ids)` for a digest that lists many (one query).
+`tests/test_email_project_names.py` fails the build on a Notification that reads
+`doc.project` / `doc.get("project")` anywhere but inside `ee_project(...)`.
+
 Then add the record to `fixtures/notification.json` **and** to the name filter in
 `hooks.py`, with an explicit `"enabled": 1` — without it the fixture imports disabled and
 is re-disabled on every migrate.
@@ -385,6 +395,7 @@ is re-disabled on every migrate.
 
 ```bash
 python -m pytest erpnext_enhancements/tests/test_email_design.py -q
+python -m unittest erpnext_enhancements.tests.test_email_project_names
 ```
 
 ### Do not
