@@ -226,8 +226,9 @@ class ChangeOrder(Document):
 		certified in between is caught at the lock. A change order with no lines is a lump sum, as before.
 
 		Once the customer has approved, the lines are what they approved: a save that would change them is
-		refused until the approval is revoked. That includes the quiet case, a removal whose amount follows
-		the line, after another change order moved the line in between.
+		refused until the approval is revoked, whoever saves it (the project manager's approval and the
+		submit included). That includes the quiet case, a removal whose amount follows the line, after
+		another change order moved the line in between.
 		"""
 		lines = self.get("sov_changes") or []
 		if not lines:
@@ -277,7 +278,11 @@ class ChangeOrder(Document):
 				title=_("These lines cannot stand"),
 			)
 		before = self.get_doc_before_save() if not self.is_new() else None
-		if before and cint(before.get("customer_approved")) and not self.flags.get(APPROVAL_FLAG):
+		# Compared whenever the customer's approval stands on both sides, the approval endpoints' own saves
+		# included: the project manager's approval is exactly the save on which a removal's amount, which
+		# follows its line, would otherwise move to a figure the customer never saw. Only a revoke (the
+		# approval going away) skips it.
+		if before and cint(before.get("customer_approved")) and cint(self.get("customer_approved")):
 			cents = sov_changes.pm.cents
 			was = [
 				((r.get("action") or "").title(), r.get("line_key"), cents(r.get("amount")))

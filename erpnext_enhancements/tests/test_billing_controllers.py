@@ -43,6 +43,7 @@ class Thrown(Exception):
 
 
 DOCS = {}
+LOCKS = []  # (doctype, name) of every get_doc(..., for_update=True), in order
 STORE = {"Pay Application": {}, "Change Order": {}}
 SQL = {"billed": []}
 COUNTER = {"n": 0}
@@ -188,7 +189,9 @@ def setUpModule():
 
 	frappe.generate_hash = generate_hash
 
-	def get_doc(doctype, name=None):
+	def get_doc(doctype, name=None, for_update=False):
+		if for_update:
+			LOCKS.append((doctype, name))  # frappe locks the parent row, then its child rows
 		return DOCS[(doctype, name)]
 
 	def new_doc(doctype):
@@ -303,6 +306,7 @@ def tearDownModule():
 
 def reset():
 	DOCS.clear()
+	LOCKS.clear()
 	STORE["Pay Application"] = {}
 	STORE["Schedule of Values"] = {}
 	STORE["Change Order"] = {
@@ -1114,6 +1118,88 @@ class TestScheduleChangeOrders(unittest.TestCase):
 		self.assertEqual((pumps.scheduled_value, pumps.co_adjustment, pumps.changed_by), (6000.0, 0.0, ""))
 		self.assertEqual((list(sov.change_log), sov.contract_sum_to_date), ([], 10000.0))
 
+	# Review of #1607 (HIGH): canceling an older change order while a later one still changes the same line.
+
+	def test_a_cancel_that_would_leave_a_line_below_what_was_billed_is_refused(self):
+		# Pumps 6,000 with 3,500 billed. CO-5 adds 1,000, CO-6 takes 3,500 off, landing exactly on the
+		# floor. Canceling CO-5 would leave Pumps at 2,500 with 3,500 billed.
+		sov = locked_schedule()
+		sov.__dict__["_before"].lines[1]["billed_to_date"] = 3500
+		line_change_order("CO-5", [{"action": "Change", "line_key": "k002", "amount": 1000}])
+		resave(sov)
+		line_change_order(
+			"CO-6", [{"action": "Change", "line_key": "k002", "amount": -3500}], approved_on="2026-12-06 09:00:00", number=6
+		)
+		resave(sov)
+		self.assertEqual(row(sov, "k002").scheduled_value, 3500.0)
+		STORE["Change Order"]["CO-5"]["docstatus"] = 2
+		with self.assertRaises(Thrown) as cm:
+			sov.validate()
+		message = str(cm.exception)
+		self.assertIn("Canceling CO-5 would leave 5.1 Pumps at $2,500.00, below the $3,500.00 billed on it", message)
+		self.assertIn("cancel CO-6 first", message)
+		# In the order the message gives, both come off.
+		STORE["Change Order"]["CO-5"]["docstatus"] = 1
+		STORE["Change Order"]["CO-6"]["docstatus"] = 2
+		resave(sov)
+		STORE["Change Order"]["CO-5"]["docstatus"] = 2
+		resave(sov)
+		self.assertEqual((row(sov, "k002").scheduled_value, sov.contract_sum_to_date), (6000.0, 10000.0))
+
+	def test_a_cancel_that_would_leave_a_removed_line_below_nothing_is_refused(self):
+		# CO-5 adds 500 to Pumps, CO-6 removes Pumps (6,500 off). Canceling CO-5 would leave it at -500,
+		# no longer removed, and the contract sum wrong.
+		sov = locked_schedule()
+		line_change_order("CO-5", [{"action": "Change", "line_key": "k002", "amount": 500}])
+		resave(sov)
+		line_change_order(
+			"CO-6", [{"action": "Remove", "line_key": "k002", "amount": -6500}], approved_on="2026-12-06 09:00:00", number=6
+		)
+		resave(sov)
+		self.assertEqual((row(sov, "k002").scheduled_value, row(sov, "k002").removed), (0.0, 1))
+		STORE["Change Order"]["CO-5"]["docstatus"] = 2
+		with self.assertRaises(Thrown) as cm:
+			sov.validate()
+		self.assertIn("Canceling CO-5 would leave 5.1 Pumps at -$500.00 although CO-6 removed it", str(cm.exception))
+		self.assertIn("cancel CO-6 first", str(cm.exception))
+
+	def test_a_cancel_that_leaves_the_line_sound_goes_through(self):
+		sov = locked_schedule()
+		line_change_order("CO-5", [{"action": "Change", "line_key": "k002", "amount": 1000}])
+		line_change_order(
+			"CO-6", [{"action": "Change", "line_key": "k002", "amount": 200}], approved_on="2026-12-06 09:00:00", number=6
+		)
+		resave(sov)
+		STORE["Change Order"]["CO-5"]["docstatus"] = 2
+		resave(sov)
+		self.assertEqual(row(sov, "k002").scheduled_value, 6200.0)
+
+	def test_a_lump_sum_row_takes_the_change_orders_name_when_its_number_is_taken(self):
+		# Review of #1607 (LOW): somebody typed CO-01 on a line, so the lump sum's row cannot have it too.
+		sov = locked_schedule()
+		for doc in (sov, sov.__dict__["_before"]):
+			doc.lines[0]["item_no"] = "CO-01"
+		STORE["Schedule of Values"]["SOV-1"] = {"name": "SOV-1", "project": "PRJ-00001", "status": "Locked"}
+		links.apply_approved_change_order(
+			FakeDocument(name="CO-1", project="PRJ-00001", customer_approved=1, co_number=1, cost_impact=1500)
+		)
+		self.assertEqual([r.item_no for r in sov.lines if r.change_order], ["CO-1"])
+
+	def test_approving_and_canceling_read_the_schedule_for_update(self):
+		# Review of #1607 (LOW): a change order's approval and a certify must not interleave on the schedule.
+		sov = locked_schedule()
+		STORE["Schedule of Values"]["SOV-1"] = {"name": "SOV-1", "project": "PRJ-00001", "status": "Locked"}
+		line_change_order("CO-5", [{"action": "Change", "line_key": "k002", "amount": -1000}])
+		links.apply_approved_change_order(
+			FakeDocument(name="CO-5", project="PRJ-00001", customer_approved=1, schedule_of_values="SOV-1", cost_impact=-1000)
+		)
+		self.assertEqual(LOCKS, [("Schedule of Values", "SOV-1")])
+		STORE["Change Order"]["CO-5"]["docstatus"] = 2
+		STORE["Schedule of Values Line"] = {}
+		links.drop_canceled_change_order(FakeDocument(name="CO-5", schedule_of_values="SOV-1"))
+		self.assertEqual(LOCKS, [("Schedule of Values", "SOV-1")] * 2)
+		self.assertEqual(row(sov, "k002").scheduled_value, 6000.0)
+
 	def test_a_schedule_a_change_order_changed_stays_locked(self):
 		locked_schedule()
 		line_change_order("CO-5", [{"action": "Change", "line_key": "k002", "amount": -1000}])
@@ -1209,19 +1295,39 @@ class TestChangeOrderLines(unittest.TestCase):
 			change_order_doc([{"action": "Remove", "item_no": "1.1"}])._check_schedule_lines()
 		self.assertIn("Lock schedule of values SOV-1 first", str(cm.exception))
 
-	def test_lines_changed_after_the_customer_approved_are_refused(self):
+	def approved_removal(self):
+		"""A change order removing 1.1 Design (4,000) that the customer approved at -4,000, and then another
+		change order lowered the line to 3,000, so the removal would now take off 3,000."""
 		sov = locked_schedule()
 		publish_schedule(sov)
-		co = change_order_doc([{"action": "Remove", "item_no": "1.1"}], name="PRJ-00001-CO-005")
+		co = change_order_doc([{"action": "Remove", "item_no": "1.1"}], name="PRJ-00001-CO-005", customer_approved=1)
 		co._check_schedule_lines()
 		co.__dict__["_before"] = FakeDocument(**dict(co.as_dict(), customer_approved=1, cost_impact=-4000))
-		# Another change order lowered the line since: the removal now takes off 3,000, not the 4,000 approved.
 		STORE["Schedule of Values Line"]["SOV-1-1"]["scheduled_value"] = 3000
+		return co
+
+	def test_lines_changed_after_the_customer_approved_are_refused(self):
+		co = self.approved_removal()
 		with self.assertRaises(Thrown) as cm:
 			co._check_schedule_lines()
 		self.assertIn("approved these lines as they were, at -$4,000.00", str(cm.exception))
 		self.assertIn("they come to -$3,000.00", str(cm.exception))
-		setattr(co.flags, co_mod.APPROVAL_FLAG, True)  # revoking the approval saves through
+
+	def test_the_project_managers_approval_cannot_carry_a_changed_amount_through(self):
+		# The approval endpoints set APPROVAL_FLAG on their save. The project manager's approval keeps the
+		# customer's, so the lines must still be the ones the customer signed (review of #1607).
+		co = self.approved_removal()
+		setattr(co.flags, co_mod.APPROVAL_FLAG, True)
+		co.pm_approved = 1
+		with self.assertRaises(Thrown) as cm:
+			co._check_schedule_lines()
+		self.assertIn("approved these lines as they were, at -$4,000.00", str(cm.exception))
+		self.assertEqual(co.cost_impact, -4000.0, "nothing was rewritten")
+
+	def test_revoking_the_customers_approval_lets_the_lines_be_checked_again(self):
+		co = self.approved_removal()
+		setattr(co.flags, co_mod.APPROVAL_FLAG, True)
+		co.customer_approved = 0  # what revoke_approval writes
 		co._check_schedule_lines()
 		self.assertEqual(co.cost_impact, -3000.0)
 
@@ -1233,6 +1339,14 @@ def line_of(pa, key):
 class TestPayApplicationChangeOrders(unittest.TestCase):
 	def setUp(self):
 		reset()
+
+	def test_certifying_reads_the_schedule_for_update_and_a_draft_save_does_not(self):
+		locked_schedule()
+		pa = application("PAY-1")
+		self.assertEqual(LOCKS, [], "a draft save takes no lock")
+		pa.docstatus = 1  # Frappe sets it before validate on a submit
+		pa.validate()
+		self.assertEqual(LOCKS, [("Schedule of Values", "SOV-1")])
 
 	def test_a_pay_application_after_a_deductive_change_order(self):
 		sov = locked_schedule()

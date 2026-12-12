@@ -34,7 +34,7 @@ import frappe
 from frappe import _
 from frappe.utils import escape_html, flt, getdate, now_datetime, nowdate
 
-from erpnext_enhancements.estimating import rules, seed
+from erpnext_enhancements.estimating import rules, seed, sov_changes
 from erpnext_enhancements.estimating.rules import DECIDED_STATUSES
 
 #: The one non-stock Item every estimate line on a Quotation uses (``patches/seed_estimate_scope_item``).
@@ -915,11 +915,10 @@ def add_change_orders(schedule):
 	for co in orders:
 		if co.name in have or co.get("schedule_of_values"):
 			continue
-		number = co.co_number or 0
 		sov.append(
 			"lines",
 			{
-				"item_no": f"CO-{number:02d}" if number else co.name,
+				"item_no": sov_changes.lump_item_no(co.co_number, co.name, [r.item_no for r in sov.lines]),
 				"description": _co_description(co),
 				"scheduled_value": flt(co.cost_impact),
 				"change_order": co.name,

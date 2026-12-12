@@ -87,7 +87,11 @@ def apply_approved_change_order(doc, method=None):
 		name = frappe.db.get_value("Schedule of Values", {"project": doc.project, "status": "Locked"}, "name")
 	if not name:
 		return
-	sov = frappe.get_doc("Schedule of Values", name)
+	# Read for update: the schedule's row first, then its lines, the order a pay application's certify
+	# takes them in (PayApplication.validate), so the two cannot deadlock, and either the certify sees this
+	# change or this change sees the certify's billed figures. A locking read is a current read, so it sees
+	# what committed while it waited, whatever this transaction read before.
+	sov = frappe.get_doc("Schedule of Values", name, for_update=True)
 	if sov.status != "Locked":
 		return
 	net = sov_changes.money(sov_changes.pm.cents(doc.get("cost_impact")))
@@ -99,7 +103,7 @@ def apply_approved_change_order(doc, method=None):
 		sov.append(
 			"lines",
 			{
-				"item_no": f"CO-{doc.co_number:02d}" if doc.get("co_number") else doc.name,
+				"item_no": sov_changes.lump_item_no(doc.get("co_number"), doc.name, [r.item_no for r in sov.lines]),
 				"description": _co_description(doc),
 				"change_order": doc.name,
 			},
@@ -176,8 +180,8 @@ def drop_canceled_change_order(doc, method=None):
 	}
 	if doc.get("schedule_of_values") and frappe.db.exists("Schedule of Values", doc.schedule_of_values):
 		parents.add(doc.schedule_of_values)
-	for name in parents:
-		sov = frappe.get_doc("Schedule of Values", name)
+	for name in sorted(parents):
+		sov = frappe.get_doc("Schedule of Values", name, for_update=True)  # as apply_approved_change_order
 		sov.set("lines", [r for r in sov.lines if r.change_order != doc.name])
 		sov.flags.ignore_permissions = True
 		sov.add_comment(

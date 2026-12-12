@@ -278,7 +278,12 @@ class PayApplication(Document):
 
 	# ------------------------------------------------------------------ pricing
 	def validate(self):
-		sov = frappe.get_doc("Schedule of Values", self.schedule_of_values)
+		# On certify (Frappe sets docstatus 1 before validate on a submit) the schedule is read for update:
+		# its row first, then its lines, the order a change order's approval takes them in
+		# (links.apply_approved_change_order). A locking read sees what committed while it waited, so a change
+		# order approved a moment before is priced in and refuses the certify if this bills past it, and one
+		# approved a moment after waits, then sees this application's billed figures.
+		sov = frappe.get_doc("Schedule of Values", self.schedule_of_values, for_update=self.docstatus == 1)
 		self.project = sov.project
 		self.customer = sov.customer
 		self.billing_mode = sov.billing_mode

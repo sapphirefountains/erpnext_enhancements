@@ -396,8 +396,18 @@ then submit). Over six lines, a search box narrows the cards, so it works on a p
   is refused, and the message names the Change that takes off the part not billed yet. The check runs
   when the change order is saved and again when it is applied, because a pay application can be
   certified in between.
+- **Nor past nothing, and a removed line stays at exactly nothing.** These rules and the floor hold for
+  every line whose value moves, not only the lines a new change order touches
+  (`sov_changes.standing_refusals`). So canceling an older change order while a later one still changes
+  the same line is refused when it would leave the line below what was billed, below zero, or "removed"
+  at something, and the message names the later change order to cancel first. A cancel that leaves the
+  lines sound goes through.
 - **What the customer approved is what is applied.** Once the customer's approval is recorded, a later
-  edit that changes any line or amount is refused until the approval is revoked and recorded again.
+  edit that changes any line or amount is refused until the approval is revoked and recorded again,
+  whoever saves it: the project manager's approval and the submit are compared too.
+- **Certify and a change order's approval or cancel lock the schedule in the same order** (its row,
+  then its lines, through `frappe.get_doc(..., for_update=True)`), so a certify never bills past a
+  change order that committed a moment earlier, and the two cannot deadlock.
 - **The schedule must be locked**, and stays locked while any submitted change order has changed it
   (Unlock refuses and names them). A work-by-others line cannot be changed, since it is worth nothing
   on the schedule.

@@ -419,7 +419,9 @@ from the project's locked schedule (the line's value, what it would become, what
 on it), refuses a line taken below its billed amount, sets `cost_impact` to the rows' net (read-only
 then) and fills an empty scope addendum with a plain list of the changes. After the customer's
 approval is recorded, a save that changes any row's action, line or amount is refused until the
-approval is revoked and recorded again, so what is applied is what the customer approved. Submitting
+approval is revoked and recorded again, so what is applied is what the customer approved. That holds
+for the approval endpoints' own saves too (the project manager's approval, the submit); only a revoke
+skips it. Submitting
 it changes the schedule (`estimating/links.apply_approved_change_order`); see the Estimating README.
 A change order without rows is a lump sum, exactly as before. The pure rules are
 `estimating/sov_changes.py`. **Raise a Change Order** on the schedule makes these

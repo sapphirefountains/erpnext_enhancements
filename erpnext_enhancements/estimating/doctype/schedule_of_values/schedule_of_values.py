@@ -327,7 +327,8 @@ class ScheduleofValues(Document):
 		what it was signed at is its stored value less the part change orders made (``co_adjustment``),
 		read from the stored copy, never from what a save sent. A change order that adds a line gets its
 		row here, numbered ``CO-03`` (or ``CO-03.1``, ``CO-03.2`` for several). A change that would take
-		a line below what has been billed on it is refused, as the change order itself refuses it.
+		a line below what has been billed on it, or past nothing, is refused, as the change order itself
+		refuses it; so is a cancel that would, because a later change order still changes the same line.
 		"""
 		line_cos = self._line_change_orders()
 		numbers = self.flags.change_order_numbers or {}
@@ -436,6 +437,33 @@ class ScheduleofValues(Document):
 					"<ul>" + "".join(f"<li>{escape_html(p)}</li>" for p in problems) + "</ul>",
 					title=_("Below what has been billed"),
 				)
+
+		# Every other row whose value moved is held to the same rules, plus "not past nothing" and "a removed
+		# row stays at nothing". Above all this catches a cancel: an older change order canceled while a later
+		# one still changes the same line takes the later one's arithmetic out from under it (+1,000 then
+		# -3,500 to exactly what was billed; cancel the +1,000 and the line sits 1,000 below the billed
+		# figure). drop_canceled_change_order saves the schedule inside the cancel, so this refuses the cancel.
+		in_force = {e["change_order"] for e in entries}
+		canceled = {}
+		touched = set()
+		for r in (before.get("change_log") or []) if before else []:
+			touched.add(r.line_key)
+			if r.change_order and r.change_order not in in_force:
+				canceled.setdefault(r.change_order, r.approved_on)
+		standing = sov_changes.standing_refusals(
+			self.lines,
+			entries,
+			result["values"],
+			originals,
+			{key: pm.cents(r.scheduled_value) for key, r in prior.items()},
+			touched=touched,
+			canceled=canceled,
+		)
+		if standing:
+			frappe.throw(
+				"<ul>" + "".join(f"<li>{escape_html(p)}</li>" for p in standing) + "</ul>",
+				title=_("Cancel the later change order first") if canceled else _("A line would be left wrong"),
+			)
 
 		for row in self.lines:
 			value = result["values"].get(row.line_key)

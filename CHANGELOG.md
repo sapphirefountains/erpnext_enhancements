@@ -68,15 +68,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Remove on a billed line is refused, and the message names the Change that takes off only the part
   not billed yet. The check runs when the change order is saved and again when it is applied,
   because a pay application can be certified in between.
+- **Nor past nothing, and a removed line stays at exactly nothing.** A deduction bigger than the line
+  is refused (the message says to remove it instead), because the floor alone let a line with nothing
+  billed go below zero.
+- **Every line whose value moves is checked, not only the lines a new change order touches** (review
+  of #1607). Canceling an older change order while a later one still changes the same line took the
+  later one's arithmetic out from under it, and nothing refused it: +$1,000 then -$3,500 down to
+  exactly the $3,500 billed, and canceling the +$1,000 left the line $1,000 below what was billed; +$500
+  then a removal (-$6,500), and canceling the +$500 left the "removed" line at -$500 and the contract
+  sum wrong. The schedule now holds every moved line to the floor, to zero and to "removed means
+  nothing" (`sov_changes.standing_refusals`). `drop_canceled_change_order` saves the schedule inside the
+  cancel, so a cancel that breaks one is refused, and the message names the later change order to
+  cancel first. A cancel that leaves every line sound goes through, so this is not a blanket "newest
+  first" rule.
 - **What the customer approved is what is applied.** After the customer's approval is recorded, a
   save that changes any line's action, line or amount is refused until the approval is revoked and
-  recorded again. The approval endpoints themselves still save through.
+  recorded again, **whoever saves it**. The project manager's approval and the submit are included
+  (review of #1607): the approval endpoints' saves used to skip the comparison. A removal's amount
+  follows its line, so if another change order moved the line after the customer approved, the
+  project manager's approval quietly carried a figure the customer never signed onto the schedule.
+  Only a revoke (the customer's approval going away) skips it now.
 - **A schedule that a change order has changed stays locked.** `unlock_schedule` refuses while any
   submitted change order targets its lines, and names them. A change order with lines needs the
   project's schedule to be **Locked** (Draft and Closed are refused with a plain message), and a
   work-by-others line cannot be changed.
 - **A change order counted on a certified pay application cannot be canceled**, now judged by the
   change orders the application stored, so a line change is covered as well as a lump-sum row.
+- **Certifying and a change order's approval or cancel no longer interleave on the schedule** (review
+  of #1607). Certify reads the schedule with `frappe.get_doc(..., for_update=True)`, and so do the
+  Change Order `on_submit` and `on_cancel` hooks. That locks the schedule's row first and its lines
+  after, in the same order on both sides, so they cannot deadlock. A locking read is a current read,
+  so it sees what committed while it waited, whatever the transaction read before: a change order
+  approved a moment before the certify is priced in, and refuses the certify if it bills past the new
+  value; one approved a moment after waits for the certify to commit, then sees its billed figures.
+  The schedule's own save already took these locks: frappe 16.63.2 loads the "before" copy of every
+  save with `for_update=True`, children included (`Document.load_doc_before_save`).
+- **A lump-sum change order's row never takes an item number already in use.** It is `CO-03`, or
+  the change order's own name when `CO-03` is taken (someone typed it on a line), both on submit and
+  in Add Approved Change Orders (`sov_changes.lump_item_no`). Before, the submit could be refused as
+  "Item numbers are used twice".
 - **Pay applications follow a line's value on the last day of the period.** A change order approved
   after `period_to` counts from the next application, and certify refuses an application that bills
   more on a line than a later change order left it worth (`OVER_CURRENT_SCHEDULE`). Line 2 of the

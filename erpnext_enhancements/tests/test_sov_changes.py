@@ -117,6 +117,16 @@ class TestPrepareLines(unittest.TestCase):
 		_, problems = sc.prepare_lines([{"action": "Change", "line_key": "n", "amount": 200}], rows, minter())
 		self.assertEqual(problems, [])
 
+	def test_a_line_cannot_be_taken_past_nothing(self):
+		# Lights is worth nothing and has nothing billed, so the floor alone would let it go negative.
+		_prepared, problems = prepare({"action": "Change", "line_key": "d", "amount": -500})
+		self.assertEqual(
+			problems, ["Line 1: 8.1 Lights is worth nothing, so a change order can add to it but not take anything off."]
+		)
+		_prepared, problems = prepare({"action": "Change", "line_key": "a", "amount": -4500})
+		self.assertIn("the most this line can change by is -$4,000.00: to take all of it off, remove it.", problems[0])
+		self.assertEqual(prepare({"action": "Change", "line_key": "a", "amount": -4000})[1], [], "down to nothing is fine")
+
 	def test_describe_reads_as_a_sentence(self):
 		prepared, _ = prepare(
 			{"action": "Add", "description": "Fog ring", "amount": 2500},
@@ -187,6 +197,11 @@ class TestApply(unittest.TestCase):
 		values = sc.apply([{"line_key": "a"}], entries, {"a": 400000})["values"]
 		self.assertEqual((values["a"]["scheduled_value"], values["a"]["removed"]), (1000.0, 0))
 
+	def test_a_lump_sum_rows_number_falls_back_to_the_change_orders_name(self):
+		self.assertEqual(sc.lump_item_no(3, "PRJ-1-CO-003", ["1.1", "5.1"]), "CO-03")
+		self.assertEqual(sc.lump_item_no(3, "PRJ-1-CO-003", ["co-03 "]), "PRJ-1-CO-003", "taken, any case or spacing")
+		self.assertEqual(sc.lump_item_no(0, "PRJ-1-CO-003", []), "PRJ-1-CO-003", "no number")
+
 	def test_item_numbers_for_added_lines(self):
 		changes = [
 			entry("CO-3", "", "Add", "p", 1, 3, idx=2),
@@ -204,6 +219,65 @@ class TestApply(unittest.TestCase):
 		self.assertEqual(len(problems), 1)
 		self.assertIn("$3,500.00 billed", problems[0])
 		self.assertEqual(sc.floor_refusals(rows, values, set()), [], "only the change orders being applied")
+
+
+class TestStanding(unittest.TestCase):
+	"""Every row whose value moved, however it moved (review of #1607: a cancel under a later change)."""
+
+	ROW = {"line_key": "b", "item_no": "5.1", "description": "Pumps", "billed_to_date": 3500}
+
+	def entry(self, co, action, amount, day):
+		return {"change_order": co, "action": action, "line_key": "b", "amount": amount, "approved_on": f"2026-12-{day:02d}"}
+
+	def standing(self, entries, prior, row=None, canceled=None, originals=None):
+		row = row or self.ROW
+		originals = {"b": 600000} if originals is None else originals
+		values = sc.apply([row], sc.ledger(entries), originals)["values"]
+		return sc.standing_refusals([row], sc.ledger(entries), values, originals, {"b": prior}, {"b"}, canceled)
+
+	def test_a_cancel_under_a_later_change_below_the_billed_figure(self):
+		# +1,000 (CO-5) then -3,500 (CO-6) sat exactly on the 3,500 billed; CO-5 is canceled.
+		problems = self.standing([self.entry("CO-6", "Change", -3500, 6)], 350000, canceled={"CO-5": "2026-12-05"})
+		self.assertEqual(
+			problems,
+			[
+				"Canceling CO-5 would leave 5.1 Pumps at $2,500.00, below the $3,500.00 billed on it, retainage "
+				"included. CO-6 changed this line after it: cancel CO-6 first."
+			],
+		)
+
+	def test_a_removed_line_must_stay_at_nothing(self):
+		row = dict(self.ROW, billed_to_date=0)
+		# +500 then removed (-6,500); without the +500 the removal leaves -500.
+		problems = self.standing([self.entry("CO-6", "Remove", -6500, 6)], 0, row=row, canceled={"CO-5": "2026-12-05"})
+		self.assertEqual(len(problems), 1)
+		self.assertIn("at -$500.00 although CO-6 removed it", problems[0])
+		# -500 then removed (-5,500); without the -500 the removal leaves 500, above nothing but not removed.
+		problems = self.standing([self.entry("CO-6", "Remove", -5500, 6)], 0, row=row, canceled={"CO-5": "2026-12-05"})
+		self.assertIn("at $500.00 although CO-6 removed it", problems[0])
+
+	def test_a_sound_move_and_a_hand_edit_pass(self):
+		self.assertEqual(self.standing([self.entry("CO-6", "Change", 200, 6)], 720000, canceled={"CO-5": "2026-12-05"}), [])
+		row = dict(self.ROW, billed_to_date=0)
+		values = {"b": {"scheduled_value": -10.0, "removed": 0}}
+		self.assertEqual(
+			sc.standing_refusals([row], [], values, {"b": -1000}, {"b": 600000}, touched=(), canceled=None),
+			[],
+			"no change order touched it: a draft schedule edited by hand",
+		)
+
+	def test_an_earlier_change_still_on_the_line_is_not_named_as_later(self):
+		problems = self.standing(
+			[self.entry("CO-4", "Change", 100, 4), self.entry("CO-6", "Change", -3600, 6)],
+			350000,
+			canceled={"CO-5": "2026-12-05"},
+		)
+		self.assertIn("CO-6 changed this line after it: cancel CO-6 first.", problems[0])
+		self.assertNotIn("CO-4", problems[0])
+
+	def test_without_a_cancel_the_message_says_what_it_would_leave(self):
+		problems = self.standing([self.entry("CO-6", "Change", -7000, 6)], 600000)
+		self.assertEqual(problems, ["This would leave 5.1 Pumps at -$1,000.00, past nothing."])
 
 
 class TestPeriods(unittest.TestCase):

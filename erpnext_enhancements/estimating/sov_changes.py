@@ -29,6 +29,13 @@ and a figure that quietly becomes another one is the argument a change order exi
 line that has anything billed is refused the same way, and the message names the change that takes off what
 was not billed.
 
+**Past nothing, and canceling under a later change.** A change may not take a line past zero either (a
+deduction bigger than the line is a removal and more), and a removed line stays at exactly zero. Those
+rules hold for every line whose value moves, however it moves (:func:`standing_refusals`): canceling an
+older change order while a later one still changes the same line would otherwise leave that line below
+what was billed, below zero, or "removed" at something, so it is refused and the message names the later
+change order to cancel first.
+
 **The G702 summary** splits additions from deductions by each change order's net, approved in previous
 months and this month, as the industry's form does (:func:`g702_split`). "This month" means not on the
 previous application, the rule the pay application already used for change-order rows.
@@ -85,8 +92,22 @@ def _within(billed, value):
 # ------------------------------------------------------------------------- one change order
 
 
+def crosses_zero(start, new):
+	"""Whether ``new`` has passed zero from the side ``start`` is on (cents): a line taken past nothing. A line
+	at zero counts as positive, so it can be added back but not taken below."""
+	return (start >= 0 and new < 0) or (start < 0 and new > 0)
+
+
 def floor_problem(name, action, current, new, billed):
-	"""Why a change leaves a line below what has been billed on it, or None. All figures in cents."""
+	"""Why a change leaves a line below what has been billed on it, or past nothing, or None. In cents."""
+	if crosses_zero(current, new) and not current:
+		return f"{name} is worth nothing, so a change order can add to it but not take anything off."
+	if crosses_zero(current, new):
+		return (
+			f"{name} is worth {money(current)}. A change order can take it to nothing but not past it, so the "
+			f"most this line can change by is {signed(-current)}"
+			+ (": to take all of it off, remove it." if current > 0 else ".")
+		)
 	if _within(billed, new):
 		return None
 	if action == REMOVE:
@@ -240,6 +261,16 @@ def add_item_numbers(changes):
 	return changes
 
 
+def lump_item_no(co_number, change_order, taken):
+	"""The item number of a lump-sum change order's row: ``CO-03``, or the change order's own name when it has
+	no number or ``CO-03`` is already a line's number (typed by hand, say). ``taken``: the item numbers on the
+	schedule, any case."""
+	used = {(t or "").strip().lower() for t in taken or ()}
+	number = int(co_number or 0)
+	stem = f"CO-{number:02d}" if number else ""
+	return stem if stem and stem.lower() not in used else str(change_order or "")
+
+
 def ledger(changes):
 	"""The schedule's change history: every approved change, oldest first (approval date, then change-order
 	number, then line). Each entry: ``change_order``, ``co_number``, ``approved_on`` (text), ``action``,
@@ -342,6 +373,77 @@ def floor_refusals(rows, values, keys):
 		why = floor_problem(line_name(_get(row, "item_no"), _get(row, "description")), action, current, new, billed)
 		if why:
 			out.append(why)
+	return out
+
+
+def standing_refusals(rows, entries, values, originals, prior, touched=(), canceled=None):
+	"""Every row whose value moved on this save, held to the rules each change order was held to when it was
+	made: not below what has been billed on it (retainage included), not past nothing, and a removed row at
+	exactly nothing. :func:`floor_refusals` checks the change orders a save applies for the first time; this
+	catches the rest, above all a change order canceled while a later one still changes the same line.
+
+	``rows``: the schedule's rows (``line_key``, ``item_no``, ``description``, ``billed_to_date``,
+	``change_order``). ``entries``: the :func:`ledger` entries in force now. ``values``: :func:`apply`'s
+	values. ``originals``: per base row's key, its value as signed, in cents. ``prior``: per key, its value
+	as stored before this save, in cents (a row new on this save is skipped). ``touched``: keys the stored
+	change history named, so a row whose only change order was canceled is still checked. ``canceled``:
+	``{change_order: approval date}`` for change orders applied before and not now.
+
+	Returns one message per row. With ``canceled``, each says which change orders still on the line came
+	after and are to be canceled first.
+	"""
+	canceled = canceled or {}
+	by_key = {}
+	for entry in entries or []:
+		by_key.setdefault(entry.get("line_key"), []).append(entry)
+	first = min(((iso(v), str(k)) for k, v in canceled.items()), default=None)
+	out = []
+	for row in rows or []:
+		key = _get(row, "line_key")
+		if not key or key not in values or key not in prior:
+			continue
+		mine = by_key.get(key, [])
+		if not mine and key not in touched:
+			continue  # edited by hand on a draft schedule: no change order is involved
+		new = pm.cents(values[key]["scheduled_value"])
+		if new == int(prior[key]):
+			continue
+		start = 0 if _get(row, "change_order") else int(originals.get(key, 0))
+		billed = pm.cents(_get(row, "billed_to_date", 0))
+		left = None
+		running = start
+		for entry in mine:
+			running += pm.cents(entry.get("amount"))
+			if entry.get("action") == REMOVE and running != 0:
+				left = f"at {money(running)} although {entry.get('change_order')} removed it"
+				break
+		reference = start or (pm.cents(mine[0].get("amount")) if mine else 0)
+		if left is None and crosses_zero(reference, new):
+			left = f"at {money(new)}, past nothing"
+		if left is None and not _within(billed, new):
+			left = f"at {money(new)}, below the {money(billed)} billed on it, retainage included"
+		if left is None:
+			continue
+		name = line_name(_get(row, "item_no"), _get(row, "description"))
+		if not canceled:
+			out.append(f"This would leave {name} {left}.")
+			continue
+		later = []
+		for entry in mine:
+			co = entry.get("change_order")
+			if co and co not in later and (first is None or (iso(entry.get("approved_on")), str(co)) > first):
+				later.append(co)
+		if not later:
+			later = list(dict.fromkeys(e.get("change_order") for e in mine if e.get("change_order")))
+		gone = ", ".join(sorted(str(c) for c in canceled))
+		if later:
+			after = ", ".join(later)
+			out.append(
+				f"Canceling {gone} would leave {name} {left}. {after} changed this line after it: cancel "
+				f"{after} first."
+			)
+		else:
+			out.append(f"Canceling {gone} would leave {name} {left}.")
 	return out
 
 
