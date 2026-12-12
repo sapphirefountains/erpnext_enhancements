@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Simple change orders that add, change or remove schedule-of-values lines.** The operations
   manager asked for change orders to be simple, and for one to be able to take scope off as well as
   add it. Before, a change order was only ever a lump sum: it joined the schedule as a new row, so
-  taking a line out meant a negative row beside the line it cancelled, and the G703 showed the line
+  taking a line out meant a negative row beside the line it canceled, and the G703 showed the line
   as if it were still in the contract.
   - **Raise a Change Order** on a locked Schedule of Values (Actions menu, and a button in the
     reconciliation card) opens one dialog: a reason, an optional cause, and a card per line with
