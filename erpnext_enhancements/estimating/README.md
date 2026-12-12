@@ -151,13 +151,14 @@ already sent. A blank override inherits; `0` is a real rate.
   addendum the priced phases, its cost basis the estimate and revision), records the customer's approval
   on it through `api/change_order.record_customer_approval`, and marks the estimate **Approved** with a
   link to it (`api/estimating.decide_change_order_request`). The project manager approves and locks the
-  change order on its own form, as before; the schedule of values takes it with Add Approved Change
-  Orders once it is locked. **Not Approved** records the reason; New Revision then makes the next try and
+  change order on its own form, as before; once it is locked it joins the project's locked schedule of
+  values by itself (v1.908.0), or through Add Approved Change Orders if the schedule was still a draft
+  then. **Not Approved** records the reason; New Revision then makes the next try and
   the turned-down revision keeps its status. Both decided statuses freeze the estimate like Superseded,
   an Approved one is never revised, and the Quotes overview reads them as accepted and rejected. Neither
   makes a Schedule of Values (`rules.schedule_refusal`): a Not Approved one has nothing to bill, and an
-  Approved one's change order reaches the project's schedule through Add Approved Change Orders, so a
-  second schedule would bill it twice. A request is decided from Draft, Issued or Accepted
+  Approved one's change order reaches the project's schedule as a change-order row, so a second
+  schedule would bill it twice. A request is decided from Draft, Issued or Accepted
   (`rules.UNDECIDED_STATUSES`), under a row lock so two tabs cannot each make a change order. Making
   the change order needs Change Order create and submit (a Projects Manager or Project Manager role); on
   production every Estimator, Finance Team and Executive Team user has one, checked 2026-12-10.
