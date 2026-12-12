@@ -1,6 +1,6 @@
-"""Give the **existing** Time Kiosk Settings row the location notice's two new defaults (v1.908.0).
+"""Give the **existing** Time Kiosk Settings row the location notice's two new defaults (v1.910.0).
 
-v1.908.0 adds ``tracking_policy_version`` (default ``1``) and ``tracking_consent_text`` (the notice
+v1.910.0 adds ``tracking_policy_version`` (default ``1``) and ``tracking_consent_text`` (the notice
 Kremio's time clock shows before it asks for location permission) to Time Kiosk Settings. **A
 ``default`` on a new field of a Single never reaches the row that already exists** (CLAUDE.md):
 ``bench migrate`` adds no ``tabSingles`` row for it, so the settings page would show both blank

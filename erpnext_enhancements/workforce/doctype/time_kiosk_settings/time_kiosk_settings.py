@@ -7,7 +7,7 @@ wake-lock, the ``retention_days`` window for purging old Time Kiosk Logs, and �
 since v1.480.0 — the reliability dials (auto-close limit, tracking-gap threshold,
 low-accuracy retention, anchor accuracy, off-site warning), the payroll/costing
 dials (workweek start, weekly overtime threshold, default burden), the
-supervisor digest switch and — since v1.908.0 — the location notice the Kremio app
+supervisor digest switch and — since v1.910.0 — the location notice the Kremio app
 shows before it records location (``tracking_consent_text`` and its version,
 ``tracking_policy_version``; answers are Time Clock Consent rows).
 
@@ -19,7 +19,7 @@ A ``default`` on a NEW field of a Single never reaches the row that already
 exists (CLAUDE.md), so every field added here ships with a row in
 ``patches/backfill_time_kiosk_settings_defaults.py``; ``DEFAULTS`` below is the
 in-process safety net for the window before that patch runs. A patch that has run
-never runs again, so the v1.908.0 fields are filled by a later one,
+never runs again, so the v1.910.0 fields are filled by a later one,
 ``patches/backfill_time_clock_notice_defaults.py``, which calls the same function.
 """
 
@@ -64,7 +64,7 @@ DEFAULTS = {
 	# never saved the field reads, so no backfill is needed.
 	"disable_browser_back": 0,
 	# The location notice Kremio's time clock shows before it asks for location permission, and
-	# the version each person's acceptance is recorded against (Time Clock Consent, v1.908.0).
+	# the version each person's acceptance is recorded against (Time Clock Consent, v1.910.0).
 	# Shipped with patches/backfill_time_clock_notice_defaults.py. The text starts from the kiosk's own
 	# note ("recorded only while you are clocked in and active"), extended to background collection.
 	"tracking_policy_version": "1",

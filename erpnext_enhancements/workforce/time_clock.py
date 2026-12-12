@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Sapphire's rules for Kremio's time clock (v1.908.0).
+"""Sapphire's rules for Kremio's time clock (v1.910.0).
 
 Kremio is Infinary's mobile app for Frappe; its server app, Kremio Connect, offers a time clock
 with background location to any site app that implements its provider interface (Kremio
@@ -762,7 +762,7 @@ def spans_for(row):
 	Start to the first pause, each resume to the next pause, the last resume to the end. ``None``
 	as the last end means open now. A Paused interval ends at its pause; a Completed one at its
 	``end_time``, whoever closed it. An interval paused and resumed before ``pause_log`` existed
-	(before v1.908.0) has no record of when, so it reads as one span from start to end.
+	(before v1.910.0) has no record of when, so it reads as one span from start to end.
 	"""
 	start = get_datetime(row.get("start_time")) if row.get("start_time") else None
 	if start is None:

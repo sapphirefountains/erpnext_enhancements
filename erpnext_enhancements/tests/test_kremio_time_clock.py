@@ -1,4 +1,4 @@
-"""Kremio's time clock on Sapphire's tables (v1.908.0): ``workforce/time_clock.py`` and its adapter.
+"""Kremio's time clock on Sapphire's tables (v1.910.0): ``workforce/time_clock.py`` and its adapter.
 
 What must hold, and why each is worth a test:
 

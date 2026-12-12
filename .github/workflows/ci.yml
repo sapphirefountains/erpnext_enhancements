@@ -4048,7 +4048,7 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_kiosk_point_ingest -v
       - name: Kiosk geo.js point ids (executed in node)
         run: node scripts/test_kiosk_geo_points.js
-      # Kremio's time clock (v1.908.0): workforce/time_clock.py and its provider adapter in
+      # Kremio's time clock (v1.910.0): workforce/time_clock.py and its provider adapter in
       # kremio_actions/. What it holds: decision D on epoch ms (12 h, out of order, the
       # 10-minute hold, across both daylight-saving changes); no point stored after a
       # clock-out made at the kiosk, by a manager or by the auto-close, nor from a break,

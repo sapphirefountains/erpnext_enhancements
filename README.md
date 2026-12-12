@@ -140,7 +140,7 @@ Shared / cross-cutting code (not a Frappe module):
 | `utils/` | Cross-cutting helpers, including two site-wide monkeypatches/hooks | [README](erpnext_enhancements/utils/README.md) |
 | `form_kit/` | The guided-entry engine (form kit P4): a DocType's form walked as steps, step saves with an allowlist and optimistic locking, step-1-creates-the-draft, and per-stage completeness. Config per DocType lives in code (`form_kit/config/`, Opportunity first); four endpoints in `form_kit/api.py` | [README](erpnext_enhancements/form_kit/README.md) |
 | `assistant_tools/` · `data/` | MCP tools and skills for AI assistants, plus the AI write gate | [tools](erpnext_enhancements/assistant_tools/README.md) · [skills](erpnext_enhancements/data/README.md) |
-| `kremio_actions/` | Kremio Connect's Time Clock provider (v1.908.0): the Kremio phone app clocks in, out and between jobs, with photos and points, into the kiosk's own tables. An adapter over `workforce/time_clock.py`; inert until Kremio Connect is installed | [README](erpnext_enhancements/kremio_actions/README.md) |
+| `kremio_actions/` | Kremio Connect's Time Clock provider (v1.910.0): the Kremio phone app clocks in, out and between jobs, with photos and points, into the kiosk's own tables. An adapter over `workforce/time_clock.py`; inert until Kremio Connect is installed | [README](erpnext_enhancements/kremio_actions/README.md) |
 
 > **History:** v0.2.0 merged the previously separate `crm_enhancements`, `global_enhancements`, `project_enhancements`, `task_enhancements`, and `qb_time_integration` apps into this one app. Their public assets are namespaced under `public/{js,css}/<module>/` to avoid collisions. Uninstall the old standalone apps from existing benches after deploying.
 

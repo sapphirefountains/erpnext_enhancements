@@ -4677,7 +4677,7 @@ assistant_skills = [
 ]
 
 # ---------------------------------------------------------------------------
-# Kremio Connect integration: the Time Clock provider (v1.908.0)
+# Kremio Connect integration: the Time Clock provider (v1.910.0)
 # ---------------------------------------------------------------------------
 # Read ONLY by kremio_connect, which is NOT installed on this site today: its provider loader
 # imports the dotted path below. On a site without it these are inert strings. Nothing else in
@@ -4692,7 +4692,7 @@ assistant_skills = [
 # Connect's docs/TIMECLOCK.md, protocol "1". See kremio_actions/README.md.
 kremio_time_clock = ["erpnext_enhancements.kremio_actions.time_clock.SapphireTimeClock"]
 
-# The Time Kiosk in the Kremio app's Apps section (v1.908.0). Read by Kremio Connect's web-apps
+# The Time Kiosk in the Kremio app's Apps section (v1.910.0). Read by Kremio Connect's web-apps
 # list and by nothing else, so it is inert until a Kremio Connect that reads it is installed.
 # Deliberately NOT add_to_apps_screen, the hook of the same shape that Frappe reads itself, all at
 # v16.63.2:

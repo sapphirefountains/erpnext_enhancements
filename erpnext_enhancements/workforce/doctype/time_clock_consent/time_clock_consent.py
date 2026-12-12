@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Controller for the Time Clock Consent doctype (v1.908.0).
+"""Controller for the Time Clock Consent doctype (v1.910.0).
 
 One person's answer to the location notice that Kremio's time clock shows before it asks for
 location permission (decision E of the Kremio-on-Sapphire plan): who answered, which notice

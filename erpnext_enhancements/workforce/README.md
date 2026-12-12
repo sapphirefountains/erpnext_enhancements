@@ -27,7 +27,7 @@ The kiosk **PWA shell** lives in [`../www/`](../www/README.md); the backend endp
 | `doctype/time_correction_request/` | A technician's ask to change a session; Approve / Decline on the form |
 | `doctype/time_kiosk_log/` | Raw kiosk event log — every location fix |
 | `doctype/time_kiosk_settings/` | Single — kiosk configuration |
-| `doctype/time_clock_consent/` | **Time Clock Consent** (v1.908.0): one row each time a person accepts or declines the location notice in the Kremio app, with the notice version and the device. Written only by `time_clock.record_consent`; read-only on the Desk. See *Kremio's time clock* |
+| `doctype/time_clock_consent/` | **Time Clock Consent** (v1.910.0): one row each time a person accepts or declines the location notice in the Kremio app, with the notice version and the device. Written only by `time_clock.record_consent`; read-only on the Desk. See *Kremio's time clock* |
 | `permissions.py` | Row scoping for Job Interval and Time Correction Request (hooks.py) |
 | `tracking_health.py` | **Frappe-free** trail scoring: coverage, gaps, stops, distance, dwell |
 | `overtime.py` | **Frappe-free** weekly regular / overtime split |
@@ -39,7 +39,7 @@ The kiosk **PWA shell** lives in [`../www/`](../www/README.md); the backend endp
 | `digest.py` | The 06:45 supervisor digest |
 | `photo_gate.py` | The job-photo capture gate (WP-2) |
 | `kiosk_offline.py` | The Time Kiosk offline marker (v1.753.2): the `ee_kiosk_key` cookie that says whose kept kiosk a shared phone may show and replay offline, its `on_login`/`on_logout` hooks, the `X-Kiosk-Key` echo on kiosk answers, and the check that refuses another person's queued location points. See `../www/README.md` (`kiosk-sw.js`) |
-| `time_clock.py` | **Kremio's time clock** (v1.908.0): the rules behind `kremio_actions/time_clock.SapphireTimeClock`, as plain functions with no Kremio import. Every clock event goes through the kiosk's own `api.time_kiosk._log_time`. See *Kremio's time clock* |
+| `time_clock.py` | **Kremio's time clock** (v1.910.0): the rules behind `kremio_actions/time_clock.SapphireTimeClock`, as plain functions with no Kremio import. Every clock event goes through the kiosk's own `api.time_kiosk._log_time`. See *Kremio's time clock* |
 | `client_time.py` | A browser timestamp onto the site's clock — naive, site-local, offset converted not stripped (v1.526.1) |
 | `photo_routing.py` | Photo fan-out onto Project/Task + Drive hand-off (WP-3) |
 | `kiosk_files.py` | The kiosk's uploaded files (v1.753.1): `why_not_movable`, the rule both kiosk privacy flips and the cleanup patch apply (making a File private moves every row sharing its bytes, so it may only happen when every such row is the uploader's own Job Interval / Project / Task row at the same URL; never a website asset frappe reused the URL of), and `link_stuck_photo_rows`, which links the Pending photo rows a cached kiosk page registers by display name and routes them. Safe to re-run: `bench --site <site> execute erpnext_enhancements.workforce.kiosk_files.link_stuck_photo_rows` |
@@ -604,7 +604,7 @@ mode this module has.
 > impossible: `tabJob Interval` has **0 rows** in production. There is nothing to reconcile
 > until the kiosk has been in real use for a full period.
 
-## Kremio's time clock (v1.908.0)
+## Kremio's time clock (v1.910.0)
 
 Kremio, Infinary's phone app for Frappe sites, has a Time Clock whose server half is Kremio
 Connect. Kremio Connect owns the actions, the input checks, the exactly-once event log, the
@@ -641,7 +641,7 @@ Everything lands in the tables the kiosk already uses:
   manager's on-behalf close, the hourly sweeper) ends the open time at once, and the phone may not
   have heard yet.
 - **Open time** comes from the new `pause_log` field on Job Interval: `_log_time` records each
-  pause's start and end there for every client, kiosk included. An interval from before v1.908.0
+  pause's start and end there for every client, kiosk included. An interval from before v1.910.0
   has no log and counts as one span from start to end.
 - **Photos** register through `record_job_photo` and upload as private Files attached to the
   interval, only on the caller's own interval and only for a registered photo. The app's

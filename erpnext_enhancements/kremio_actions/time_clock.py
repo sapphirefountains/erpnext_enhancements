@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Sapphire's time clock provider for Kremio (v1.908.0): an adapter, nothing more.
+"""Sapphire's time clock provider for Kremio (v1.910.0): an adapter, nothing more.
 
 Kremio Connect's time clock (its ``docs/TIMECLOCK.md``, protocol "1") asks a site app for one
 provider class, named in ``hooks.py``::

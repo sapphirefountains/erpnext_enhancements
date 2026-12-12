@@ -6,7 +6,7 @@ with job photos, and records their location in the background while they are on 
 Kremio Connect owns the actions, the input checks, the exactly-once event log, the event-time
 rules, the "points only while on the clock" filter and the rate limits. A site app supplies a
 **provider**, which holds the business rules and the storage. This package is Sapphire's provider
-(v1.908.0). The contract is Kremio Connect's `docs/TIMECLOCK.md`, protocol "1".
+(v1.910.0). The contract is Kremio Connect's `docs/TIMECLOCK.md`, protocol "1".
 
 **Kremio Connect is not installed on Sapphire.** Until it is, nothing in this package runs:
 

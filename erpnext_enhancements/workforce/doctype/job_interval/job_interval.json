@@ -166,7 +166,7 @@
    "label": "Planned Break (minutes)"
   },
   {
-   "description": "Each pause's start and end, written by the clock (v1.908.0). Kremio's time clock reads it to tell when the interval was open, so a location point from a break is refused.",
+   "description": "Each pause's start and end, written by the clock (v1.910.0). Kremio's time clock reads it to tell when the interval was open, so a location point from a break is refused.",
    "fieldname": "pause_log",
    "fieldtype": "Long Text",
    "hidden": 1,

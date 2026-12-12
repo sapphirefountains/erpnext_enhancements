@@ -163,7 +163,7 @@ def log_time(project=None, action=None, lat=None, lng=None, description=None, ta
 def _log_time(project=None, action=None, lat=None, lng=None, description=None, task=None,
               time_category=None, skip_reason=None, accuracy=None, offsite_acknowledged=None,
               break_minutes=None, at=None, hold_reason=None, via=None, photo_status=None):
-    """``log_time``'s work, with four things only server code may ask for (v1.908.0).
+    """``log_time``'s work, with four things only server code may ask for (v1.910.0).
 
     Not whitelisted. Kremio's time clock (``workforce/time_clock.py``, through the
     provider in ``kremio_actions/time_clock.py``) calls it for a clock event the
@@ -340,7 +340,7 @@ def _photo_verdict(kiosk_verdict, caller_verdict):
     """The photo verdict to stamp: the kiosk gate's, or Skipped where a server caller
     counting fewer photos found the minimum not met (``_log_time``'s ``photo_status``).
     Only Captured becomes Skipped; nothing a caller passes can turn a refusal or a
-    Skipped into a pass (v1.908.0)."""
+    Skipped into a pass (v1.910.0)."""
     if caller_verdict == photo_gate.STATUS_SKIPPED and kiosk_verdict == photo_gate.STATUS_CAPTURED:
         return photo_gate.STATUS_SKIPPED
     return kiosk_verdict
@@ -362,7 +362,7 @@ def _pause_log_entries(raw):
 
 
 def _pause_log_opened(raw, paused_at):
-    """The log with a pause starting at ``paused_at`` (v1.908.0)."""
+    """The log with a pause starting at ``paused_at`` (v1.910.0)."""
     entries = _pause_log_entries(raw)
     entries.append([str(paused_at), None])
     return json.dumps(entries, separators=(",", ":"))
@@ -370,7 +370,7 @@ def _pause_log_opened(raw, paused_at):
 
 def _pause_log_closed(raw, resumed_at):
     """The log with its last open pause ended at ``resumed_at``. A log with no open pause (the
-    interval was paused before the log existed) is left as it is (v1.908.0)."""
+    interval was paused before the log existed) is left as it is (v1.910.0)."""
     entries = _pause_log_entries(raw)
     if entries and entries[-1][1] is None:
         entries[-1][1] = str(resumed_at)
