@@ -189,7 +189,7 @@ def raise_change_order(schedule, reason, changes, cause=None):
             "project": sov.project,
             "transaction_date": nowdate(),
             "cause": cause,
-            "client_request_description": "<p>{0}</p>".format(escape_html(reason)),
+            "client_request_description": f"<p>{escape_html(reason)}</p>",
         }
     )
     for change in changes:

@@ -295,7 +295,7 @@ class ChangeOrder(Document):
 					),
 					title=_("Approved lines changed"),
 				)
-		for row, values in zip(lines, prepared):
+		for row, values in zip(lines, prepared, strict=True):
 			row.update(values)
 		self.cost_impact = sov_changes.pm.dollars(sov_changes.split(prepared)["net"])
 		if not (self.scope_addendum or "").strip():

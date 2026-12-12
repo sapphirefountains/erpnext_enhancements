@@ -24,7 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
 	sys.path.insert(0, str(REPO_ROOT))
 
-from erpnext_enhancements.estimating import sov_changes as sc  # noqa: E402
+from erpnext_enhancements.estimating import sov_changes as sc
 
 ROWS = [
 	{"line_key": "a", "item_no": "1.1", "description": "Design", "scheduled_value": 4000, "billed_to_date": 0},
