@@ -4677,6 +4677,44 @@ assistant_skills = [
 ]
 
 # ---------------------------------------------------------------------------
+# Kremio Connect integration: the Time Clock provider (v1.910.0)
+# ---------------------------------------------------------------------------
+# Read ONLY by kremio_connect, which is NOT installed on this site today: its provider loader
+# imports the dotted path below. On a site without it these are inert strings. Nothing else in
+# this app imports kremio_actions/*, kremio_actions/time_clock.py guards its own import of
+# kremio_connect, and kremio_connect stays out of required_apps, so a site without it installs,
+# migrates and runs exactly as before. Installing it on Sapphire needs the operations manager's
+# OK after a TEST dry run.
+#
+# The provider is an adapter: every rule lives in workforce/time_clock.py, which records every
+# clock event through the kiosk's own api.time_kiosk._log_time, so a clock-in from the Kremio app
+# and one from /kiosk keep the same rules and land in the same Job Interval. Contract: Kremio
+# Connect's docs/TIMECLOCK.md, protocol "1". See kremio_actions/README.md.
+kremio_time_clock = ["erpnext_enhancements.kremio_actions.time_clock.SapphireTimeClock"]
+
+# The Time Kiosk in the Kremio app's Apps section (v1.910.0). Read by Kremio Connect's web-apps
+# list and by nothing else, so it is inert until a Kremio Connect that reads it is installed.
+# Deliberately NOT add_to_apps_screen, the hook of the same shape that Frappe reads itself, all at
+# v16.63.2:
+# - apps.get_default_path sends anyone with no default app to the /apps picker once there is a
+#   second entry outside /desk. On prod that is most staff, since the system default app is blank.
+# - flow/launcher.get_app_roots reads every route with no has_permission call, so every GET of
+#   /kiosk would get Flow's launcher script. The kiosk's service worker would then cache that page
+#   as its offline shell on a shared tablet.
+# - change_log.get_versions and the boot's app data would show this app as "Time Kiosk".
+# The has_permission still applies here: True only during a request to Kremio Connect's API and
+# only for a user with an Employee. Keep it.
+kremio_web_apps = [
+	{
+		"name": "erpnext_enhancements",
+		"title": "Time Kiosk",
+		"route": "/kiosk",
+		"logo": "/assets/erpnext_enhancements/kiosk/icons/kiosk-icon-192.png",
+		"has_permission": "erpnext_enhancements.workforce.time_clock.kiosk_in_kremio_apps",
+	},
+]
+
+# ---------------------------------------------------------------------------
 # Runtime framework monkeypatches
 # ---------------------------------------------------------------------------
 # Carried in app code so they survive `bench update` (vs. editing apps/frappe).

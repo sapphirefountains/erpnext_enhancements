@@ -4048,6 +4048,17 @@ jobs:
         run: python -m unittest erpnext_enhancements.tests.test_kiosk_point_ingest -v
       - name: Kiosk geo.js point ids (executed in node)
         run: node scripts/test_kiosk_geo_points.js
+      # Kremio's time clock (v1.910.0): workforce/time_clock.py and its provider adapter in
+      # kremio_actions/. What it holds: decision D on epoch ms (12 h, out of order, the
+      # 10-minute hold, across both daylight-saving changes); no point stored after a
+      # clock-out made at the kiosk, by a manager or by the auto-close, nor from a break,
+      # whatever Kremio Connect's own filter let through; self only; points stored once with
+      # their source; photo uploads only onto the caller's own interval and a registered
+      # photo; consent to the current notice only; the adapter importing without Kremio
+      # Connect; and log_time unchanged for the kiosk PWA. Its own `frappe` stub and a fake
+      # `kremio_connect` in setUpModule, so its own step. unittest classes, not pytest functions.
+      - name: Kremio time clock provider (decision D, outside_interval, self only, optional import)
+        run: python -m unittest erpnext_enhancements.tests.test_kremio_time_clock -v
       # The traveler itinerary's offline worker (Plan a Trip PR 4), which keeps a person's
       # itinerary page and files on their phone. Static reads, like the kiosk's: its scope is
       # /itinerary and never "/" (a second root worker replaces the kiosk's, geolocation

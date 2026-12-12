@@ -1,0 +1,82 @@
+# `kremio_actions/`: Kremio Connect's Time Clock on Sapphire's tables
+
+Kremio is Infinary's phone app for Frappe sites, and Kremio Connect is its server half. Kremio's
+Time Clock lets a technician clock in, pause, resume, switch jobs and clock out from the phone,
+with job photos, and records their location in the background while they are on the clock.
+Kremio Connect owns the actions, the input checks, the exactly-once event log, the event-time
+rules, the "points only while on the clock" filter and the rate limits. A site app supplies a
+**provider**, which holds the business rules and the storage. This package is Sapphire's provider
+(v1.910.0). The contract is Kremio Connect's `docs/TIMECLOCK.md`, protocol "1".
+
+**Kremio Connect is not installed on Sapphire.** Until it is, nothing in this package runs:
+
+- `time_clock.py` guards its own `import kremio_connect`. Without it the module still imports and
+  the class is a plain `object` subclass that nothing loads.
+- Nothing else in the app imports this package. Only Kremio Connect's provider loader reads the
+  `kremio_time_clock` hook in `hooks.py`.
+- `kremio_connect` is not in `required_apps`, and must not be. A site without it installs,
+  migrates and runs exactly as before.
+
+Installing Kremio Connect on Sapphire needs the operations manager's explicit OK after a TEST dry
+run. Kremio's MCP stays off on Sapphire.
+
+## Contents
+
+| Path | Purpose |
+|---|---|
+| `time_clock.py` | `SapphireTimeClock(TimeClockProvider)`: the adapter. Turns Kremio's models into plain values, calls the function of the same name in [`workforce/time_clock.py`](../workforce/time_clock.py), and turns its `Refusal` into Kremio's `refuse(reason, ...)` (a `conflict` with `details.reason`) and its `BadInput` into `invalid_input`. No rule lives here |
+
+The rules are in `workforce/time_clock.py`, which has no Kremio import, so its bench-free tests run
+without Kremio Connect. See *Kremio's time clock* in [`workforce/README.md`](../workforce/README.md).
+
+## The provider
+
+`title = "Sapphire Time Clock"`, `protocol = "1"`, `features = {"pause", "switch", "summary",
+"photos"}` (the pilot's first tier). Not offered yet: `day`, `history`, `edits`, `corrections`,
+`trail`, `visits`, `photos_tab`. The kiosk has every one of them, and each is a thin method over
+an existing `api.time_kiosk` endpoint when it is wanted.
+
+| Method | Calls | Notes |
+|---|---|---|
+| `status` | `time_kiosk.get_current_status`, `photo_gate.bootstrap_payload`, Time Kiosk Settings | The open interval, tracking on or off, the consent notice and whether the person accepted its current version, the photo rule. `ProviderStatus`'s fields and no others: its models refuse unknown keys. Out after a clock-out from anywhere is `state` `out`, `interval` null |
+| `targets` | `time_kiosk.get_kiosk_options` | Recent, the five nearest sites to `near`, and every active Project matching `q`. Only Projects are clocked onto. `near` is never stored or logged (decision M): a failed Nearest answers without it and logs only the exception's type |
+| `tasks` | `time_kiosk.get_tasks_for_project` | Project read is checked |
+| `clock` | `time_kiosk._log_time` | Every kiosk rule holds the same way: one open interval, site and off-site verdict (flagged, never refused), the photo gate on uploaded photos (`photos_required` with `min`, `have`, `allow_skip`, `require_reason`), tracking health, the Timesheet sync, overlap, the submitted-day lock. Decision D again: `event_too_old` after 12 hours offline, `event_out_of_order` before the person's latest event from any client, and an event more than 10 minutes late is recorded but held for time-edit approval (`held_for_review`) |
+| `open_spans` | Job Interval `pause_log` | Start to the first pause, each resume to the next pause, the last resume to the end. A clock-out from anywhere (kiosk, manager, auto-close) ends it at once |
+| `points` | Time Kiosk Log, the batch ingest's id helpers | Refuses `outside_interval` itself for any point not inside `open_spans` or not on the caller's interval, though Kremio Connect filters first. `duplicate` for a `uid` already stored or repeated in the batch (the app treats it as accepted), `low_accuracy` when the site doesn't keep such fixes, `invalid` for a non-finite or out-of-range number. Every point gets one answer |
+| `consent` | Time Clock Consent | An answer to an older notice version is refused `notice_changed` |
+| `policy` | Time Kiosk Settings | `distance_filter_m`, `heartbeat_seconds`, `min_accuracy_m`, `anchor_accuracy_m`, `max_batch_size`, `high_accuracy` (`high` or `balanced`), `auto_close_after_hours` |
+| `offline_events` | | Decision D: allowed, 12 hours, review after 10 minutes |
+| `last_event_ms` | Job Interval | The latest start, end, pause or resume of the person's intervals, from any client |
+| `summary` | `time_kiosk.get_shift_summary` | The clock-out sheet |
+| `photo` | `time_kiosk.record_job_photo` | Registers the photo. Every `photo_count` the app gets (here, `photo_upload`, `status`, `summary`) is uploaded photos only, the same number its clock-out is held to |
+| `photo_upload` | `File`, `time_kiosk.record_job_photo` | Only the caller's own interval and a photo registered on it; JPEG, PNG, HEIC/HEIF or WebP by content as well as name, at most 25 MB; stored private, attached to the interval; idempotent |
+
+**Every time the app sends is epoch milliseconds (UTC)**, and so are `open_spans` and
+`last_event_ms`. `workforce/time_clock.epoch_ms` refuses a boolean, a non-number, a non-finite float
+and anything before 2000, before any value is converted. Inside the site the times become naive
+site-local datetimes, as everywhere else in Frappe. The instants `status` returns (`started_at`,
+`paused_at`, the consent's `accepted_at`) are ISO 8601 with the site's offset, as the contract asks.
+
+**Every method acts on the signed-in user's own Employee.** No input names an employee, and
+`_assert_session` refuses a `user` that is not `frappe.session.user`.
+
+**The provider never commits.** Kremio Connect runs each call in a savepoint and records the
+event in the same transaction.
+
+## The Time Kiosk in Kremio's Apps
+
+`hooks.kremio_web_apps` lists `/kiosk` for Kremio's Apps section. Only Kremio Connect reads that
+hook. The entry is not in `add_to_apps_screen` because Frappe reads that hook itself (all at
+v16.63.2):
+- `frappe.apps.get_default_path` would send everyone with no default app to `/apps`.
+- The Flow launcher (`flow/launcher.get_app_roots`) reads its routes without `has_permission`, so
+  `/kiosk` would get Flow's script and the kiosk's service worker would cache it.
+
+Its `has_permission`, `workforce.time_clock.kiosk_in_kremio_apps`, stays as a second guard. It is
+True only during a request to Kremio Connect's API and only for a user with an Employee.
+
+## Tests
+
+`tests/test_kremio_time_clock.py` is bench-free, with its own `frappe` stub and a fake
+`kremio_connect`, and runs in its own CI step.

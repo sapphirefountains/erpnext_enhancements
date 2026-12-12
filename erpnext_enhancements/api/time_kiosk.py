@@ -54,7 +54,7 @@ import csv
 import io
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from xml.sax.saxutils import escape as _xml_escape
 
 import frappe
@@ -140,9 +140,64 @@ def log_time(project=None, action=None, lat=None, lng=None, description=None, ta
     Returns ``{"status", "message", "doc", "offsite": {"flagged", "distance_m",
     "radius_m", "site"}}`` — the off-site block describes the start anchor for
     Start/Switch and the end anchor for Stop.
+
+    The work is :func:`_log_time`'s. This signature is the kiosk PWA's contract
+    (and Triton's, through ``clock_in_with_stashed_fix``) and is not widened: an
+    HTTP caller can never choose the time an event is recorded at.
+    """
+    return _log_time(
+        project=project,
+        action=action,
+        lat=lat,
+        lng=lng,
+        description=description,
+        task=task,
+        time_category=time_category,
+        skip_reason=skip_reason,
+        accuracy=accuracy,
+        offsite_acknowledged=offsite_acknowledged,
+        break_minutes=break_minutes,
+    )
+
+
+def _log_time(project=None, action=None, lat=None, lng=None, description=None, task=None,
+              time_category=None, skip_reason=None, accuracy=None, offsite_acknowledged=None,
+              break_minutes=None, at=None, hold_reason=None, via=None, photo_status=None):
+    """``log_time``'s work, with four things only server code may ask for (v1.910.0).
+
+    Not whitelisted. Kremio's time clock (``workforce/time_clock.py``, through the
+    provider in ``kremio_actions/time_clock.py``) calls it for a clock event the
+    phone made, possibly offline:
+
+    - ``at``: the naive site-local datetime to record the event at, instead of
+      now. Kremio Connect has already checked it is no more than 12 h old and not
+      before the person's latest event. ``None`` is now, which is what ``log_time``
+      always passes; anything else that is not a ``datetime`` is refused, so a bad
+      value can never quietly become now.
+    - ``hold_reason``: the event reached the site too late to be applied silently
+      (more than 10 minutes after it happened). Every interval it changes is held
+      through the time-edit approval (``workforce/time_edits.record_edit``): it
+      waits as an edit, out of payroll and off the Timesheet, until an approver
+      decides it, and the reason is what the approver reads. An interval already
+      waiting keeps its earlier reason, and this one is added below it.
+    - ``via``: stamped as ``opened_via`` on an interval this opens and as
+      ``closed_via`` on one it closes (``"Kremio"``).
+    - ``photo_status``: the caller's own photo verdict for a Switch or Stop.
+      Kremio counts only uploaded photos, so it can find the minimum not met
+      where the kiosk's gate, which also counts a photo still on the phone,
+      passes. The kiosk's gate still runs first and still refuses, and
+      ``_photo_verdict`` lets the caller's verdict replace only Captured with
+      Skipped, so the person's skip reason is kept. It never loosens the gate.
+
+    Pause and Resume also keep ``pause_log``, each pause's start and end, so that
+    an interval's open time can be told exactly (``workforce/time_clock.open_spans``).
+    That is written for the kiosk's pauses too: the same interval may be paused at
+    the kiosk and tracked from the phone.
     """
     if not action:
         frappe.throw(_("Action is required."))
+    if at is not None and not isinstance(at, datetime):
+        frappe.throw(_("The time of a clock event must be a date and time."))
 
     user = frappe.session.user
     employee = frappe.db.get_value("Employee", {"user_id": user}, "name")
@@ -150,7 +205,23 @@ def log_time(project=None, action=None, lat=None, lng=None, description=None, ta
     if not employee:
         frappe.throw(_("No Employee record found for this user ({0}).").format(user), frappe.PermissionError)
 
-    now_dt = now_datetime()
+    now_dt = at or now_datetime()
+
+    def hold(doc, added=False):
+        # Called BEFORE the change is written: record_edit keeps the times before it.
+        if not hold_reason:
+            return
+        from erpnext_enhancements.workforce import time_edits
+
+        # An interval still waiting keeps the reason the approver has not read yet: a
+        # held pause and then a held resume both show, and so does a hand edit's reason.
+        earlier = (doc.get("time_edit_reason") or "").strip() if time_edits.is_held(doc) else ""
+        time_edits.record_edit(doc, added=added)
+        doc.time_edit_reason = f"{earlier}\n{hold_reason}" if earlier and hold_reason not in earlier else hold_reason
+
+    def stamp_via(doc, field):
+        if via:
+            doc.set(field, via)
 
     if action == "Start":
         if not project:
@@ -178,6 +249,8 @@ def log_time(project=None, action=None, lat=None, lng=None, description=None, ta
             frappe.throw(_("Activity type is required. Please pick one."))
         doc = _new_interval(employee, project, task, resolved_time_category, description, now_dt,
                             lat, lng, accuracy, offsite_acknowledged)
+        stamp_via(doc, "opened_via")
+        hold(doc, added=True)
         doc.insert(ignore_permissions=True)
         return {"status": "success", "message": "Work started.", "doc": doc.name,
                 "offsite": _offsite_payload(doc, "start")}
@@ -188,9 +261,11 @@ def log_time(project=None, action=None, lat=None, lng=None, description=None, ta
             frappe.throw(_("No open job found to pause."))
 
         doc = frappe.get_doc("Job Interval", open_interval)
+        hold(doc)
         doc.status = "Paused"
         doc.last_pause_time = now_dt
         doc.planned_break_minutes = cint(break_minutes) or None
+        doc.pause_log = _pause_log_opened(doc.get("pause_log"), now_dt)
         doc.save(ignore_permissions=True)
         return {"status": "success", "message": "Work paused.", "doc": doc.name,
                 "offsite": _offsite_payload(doc, None)}
@@ -201,12 +276,14 @@ def log_time(project=None, action=None, lat=None, lng=None, description=None, ta
             frappe.throw(_("No paused job found to resume."))
 
         doc = frappe.get_doc("Job Interval", paused_interval)
+        hold(doc)
         if doc.last_pause_time:
             pause_duration = (now_dt - get_datetime(doc.last_pause_time)).total_seconds()
             doc.total_paused_seconds = flt(doc.total_paused_seconds) + pause_duration
 
         doc.status = "Open"
         doc.last_pause_time = None
+        doc.pause_log = _pause_log_closed(doc.get("pause_log"), now_dt)
         doc.save(ignore_permissions=True)
         return {"status": "success", "message": "Work resumed.", "doc": doc.name,
                 "offsite": _offsite_payload(doc, None)}
@@ -222,14 +299,18 @@ def log_time(project=None, action=None, lat=None, lng=None, description=None, ta
             # Gate BEFORE any mutation: a throw here must leave the outgoing
             # interval open, or a rejected switch would silently close the job
             # the technician is still standing on.
-            photo_status = photo_gate.check(doc, skip_reason=skip_reason)
-            _close_interval(doc, now_dt, lat, lng, accuracy, photo_status, skip_reason)
+            verdict = _photo_verdict(photo_gate.check(doc, skip_reason=skip_reason), photo_status)
+            hold(doc)
+            stamp_via(doc, "closed_via")
+            _close_interval(doc, now_dt, lat, lng, accuracy, verdict, skip_reason)
 
         resolved_time_category = time_category or frappe.db.get_single_value("Time Kiosk Settings", "default_time_category")
         if not resolved_time_category:
             frappe.throw(_("Activity type is required. Please pick one."))
         new_doc = _new_interval(employee, project, task, resolved_time_category, description, now_dt,
                                 lat, lng, accuracy, offsite_acknowledged)
+        stamp_via(new_doc, "opened_via")
+        hold(new_doc, added=True)
         new_doc.insert(ignore_permissions=True)
         return {"status": "success", "message": "Task switched.", "doc": new_doc.name,
                 "offsite": _offsite_payload(new_doc, "start")}
@@ -243,14 +324,57 @@ def log_time(project=None, action=None, lat=None, lng=None, description=None, ta
         doc = frappe.get_doc("Job Interval", active_interval.name)
         # As with Switch: gate before mutating, so a refused clock-out leaves the
         # interval open rather than half-closed.
-        photo_status = photo_gate.check(doc, skip_reason=skip_reason)
-        _close_interval(doc, now_dt, lat, lng, accuracy, photo_status, skip_reason)
+        verdict = _photo_verdict(photo_gate.check(doc, skip_reason=skip_reason), photo_status)
+        hold(doc)
+        stamp_via(doc, "closed_via")
+        _close_interval(doc, now_dt, lat, lng, accuracy, verdict, skip_reason)
 
         return {"status": "success", "message": "Work stopped.", "doc": doc.name,
                 "offsite": _offsite_payload(doc, "end")}
 
     else:
         frappe.throw(_("Invalid action. Must be 'Start', 'Stop', 'Pause', 'Resume', or 'Switch'."))
+
+
+def _photo_verdict(kiosk_verdict, caller_verdict):
+    """The photo verdict to stamp: the kiosk gate's, or Skipped where a server caller
+    counting fewer photos found the minimum not met (``_log_time``'s ``photo_status``).
+    Only Captured becomes Skipped; nothing a caller passes can turn a refusal or a
+    Skipped into a pass (v1.910.0)."""
+    if caller_verdict == photo_gate.STATUS_SKIPPED and kiosk_verdict == photo_gate.STATUS_CAPTURED:
+        return photo_gate.STATUS_SKIPPED
+    return kiosk_verdict
+
+
+def _pause_log_entries(raw):
+    """``Job Interval.pause_log`` as ``[[paused_at, resumed_at or None], ...]`` strings, oldest
+    first. Anything unreadable is an empty log: the log refines an interval's open time, and an
+    interval with no log is read from its other fields (``workforce/time_clock.open_spans``)."""
+    if not raw:
+        return []
+    try:
+        entries = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(entries, list):
+        return []
+    return [list(e[:2]) for e in entries if isinstance(e, list | tuple) and len(e) >= 2 and e[0]]
+
+
+def _pause_log_opened(raw, paused_at):
+    """The log with a pause starting at ``paused_at`` (v1.910.0)."""
+    entries = _pause_log_entries(raw)
+    entries.append([str(paused_at), None])
+    return json.dumps(entries, separators=(",", ":"))
+
+
+def _pause_log_closed(raw, resumed_at):
+    """The log with its last open pause ended at ``resumed_at``. A log with no open pause (the
+    interval was paused before the log existed) is left as it is (v1.910.0)."""
+    entries = _pause_log_entries(raw)
+    if entries and entries[-1][1] is None:
+        entries[-1][1] = str(resumed_at)
+    return json.dumps(entries, separators=(",", ":")) if entries else raw
 
 
 

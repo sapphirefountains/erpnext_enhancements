@@ -1821,3 +1821,8 @@ erpnext_enhancements.patches.estimate_template_activity_codes
 # existing value keeps its name (Hotel folds into Hospitality later, through reviewed cards). Writes no Customer row.
 # Each insert wrapped; cannot raise; safe twice.
 erpnext_enhancements.patches.seed_account_industry_types
+# v1.910.0 -- Kremio time clock: Time Kiosk Settings gains the location notice (tracking_policy_version,
+# tracking_consent_text). A default on a NEW field of a Single never reaches the existing row, so fill
+# each declared default only where tabSingles has no row (the v1.480.0 backfill's function, without its
+# one-time policy flips). Cannot raise; safe twice.
+erpnext_enhancements.patches.backfill_time_clock_notice_defaults

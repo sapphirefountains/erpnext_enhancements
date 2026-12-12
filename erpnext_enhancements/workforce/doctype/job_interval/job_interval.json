@@ -17,6 +17,7 @@
   "total_paused_seconds",
   "last_pause_time",
   "planned_break_minutes",
+  "pause_log",
   "naming_series",
   "position_section",
   "position",
@@ -163,6 +164,14 @@
    "fieldname": "planned_break_minutes",
    "fieldtype": "Int",
    "label": "Planned Break (minutes)"
+  },
+  {
+   "description": "Each pause's start and end, written by the clock (v1.910.0). Kremio's time clock reads it to tell when the interval was open, so a location point from a break is refused.",
+   "fieldname": "pause_log",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Pause Log",
+   "read_only": 1
   },
   {
    "fieldname": "naming_series",
@@ -678,7 +687,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Workforce",
  "name": "Job Interval",
