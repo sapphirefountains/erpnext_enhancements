@@ -16,10 +16,18 @@ Things this is careful about:
   rewording rows never repoints a line that has been billed.
 * **Manual is the day-one basis**, not a fallback: most jobs have no estimate. "From an estimate"
   fills the lines once (``api/estimating.make_schedule_of_values``) and they stay editable.
-* **A locked schedule is the contract breakdown.** Its lines' values cannot move; scope changes
-  arrive as change-order rows (``add_change_orders``), which are the one thing a locked schedule
-  accepts. It cannot lock while the lines and the contract sum disagree, and it cannot unlock once
-  a pay application has been certified against it.
+* **A locked schedule is the contract breakdown.** Nobody types over its lines' values; scope changes
+  arrive only by change order. A change order with lines (``Change Order Line``, v1.908.0) adds a line,
+  changes one up or down, or removes one, and approving it writes the schedule itself
+  (:meth:`ScheduleofValues.apply_change_orders`): a changed line keeps its row at its new value, a
+  removed one stays at zero, flagged, and an added one becomes a change-order row. A lump-sum change
+  order is one change-order row at its price (``add_change_orders``). It cannot lock while the lines
+  and the contract sum disagree, and it cannot unlock once a pay application has been certified
+  against it or a change order has changed its lines.
+* **Every approved change is a dated entry in the change history** (``change_log``), derived on every
+  save from the approved change orders, never typed. A pay application reads a line's value as it
+  stood at the end of its period from it, and the G702 splits additions from deductions with it. The
+  arithmetic is :mod:`erpnext_enhancements.estimating.sov_changes`.
 * **A billed line cannot be deleted**: the delete is refused with the line's name, never orphaned.
 * **A closed schedule is billed out** (B9): its final pay application has been certified, so it takes
   no change order either. Canceling that application reopens it.
@@ -31,6 +39,7 @@ from frappe.model.document import Document
 from frappe.utils import escape_html, flt, getdate
 
 from erpnext_enhancements.estimating import pay_app_math as pm
+from erpnext_enhancements.estimating import sov_changes
 from erpnext_enhancements.quality import stable_keys
 
 #: What a locked schedule's base lines may not change.
@@ -105,6 +114,8 @@ class ScheduleofValues(Document):
 		for row in self.lines:
 			if row.by_others:
 				row.scheduled_value = 0
+		self.apply_change_orders()
+		self.refuse_duplicates()
 		self.total_up()
 
 	def hold_status(self):
@@ -134,20 +145,28 @@ class ScheduleofValues(Document):
 
 	def check_change_orders(self):
 		"""A change-order row is its Change Order, exactly: an approved one of this project, at its price
-		and approval date. The row cannot be typed to say anything else."""
+		and approval date. The row cannot be typed to say anything else.
+
+		A change order with lines (it names this schedule in ``schedule_of_values``) may have several rows,
+		one per line it adds, and their values come from :meth:`apply_change_orders`, so here they are only
+		checked. A lump-sum change order has exactly one row, at its price."""
 		seen = set()
+		self.flags.change_order_numbers = {}
 		for row in self.lines:
 			if not row.change_order:
 				continue
-			if row.change_order in seen:
-				frappe.throw(
-					_("Change order {0} is on the schedule twice.").format(escape_html(row.change_order))
-				)
-			seen.add(row.change_order)
 			co = frappe.db.get_value(
 				"Change Order",
 				row.change_order,
-				["project", "docstatus", "customer_approved", "cost_impact", "customer_approved_on"],
+				[
+					"project",
+					"docstatus",
+					"customer_approved",
+					"cost_impact",
+					"customer_approved_on",
+					"co_number",
+					"schedule_of_values",
+				],
 				as_dict=True,
 			)
 			if not co or co.project != self.project or co.docstatus != 1 or not co.customer_approved:
@@ -156,9 +175,17 @@ class ScheduleofValues(Document):
 						escape_html(row.change_order), escape_html(self.project)
 					)
 				)
-			row.scheduled_value = flt(co.cost_impact)
-			row.approved_on = getdate(co.customer_approved_on) if co.customer_approved_on else None
+			self.flags.change_order_numbers[row.change_order] = co.co_number or 0
 			row.by_others = 0
+			row.approved_on = getdate(co.customer_approved_on) if co.customer_approved_on else None
+			if co.get("schedule_of_values"):
+				continue
+			if row.change_order in seen:
+				frappe.throw(
+					_("Change order {0} is on the schedule twice.").format(escape_html(row.change_order))
+				)
+			seen.add(row.change_order)
+			row.scheduled_value = flt(co.cost_impact)
 
 	def refuse_duplicates(self):
 		dupes = stable_keys.duplicate_keys(self.lines, "line_key")
@@ -281,11 +308,165 @@ class ScheduleofValues(Document):
 				).format(", ".join(changed))
 			)
 
+	def _line_change_orders(self):
+		"""The approved change orders with lines that change this schedule, ``{name: row}``."""
+		if not self.name or not frappe.db.table_exists("Change Order Line"):
+			return {}
+		rows = frappe.get_all(
+			"Change Order",
+			filters={"schedule_of_values": self.name, "docstatus": 1, "customer_approved": 1},
+			fields=["name", "project", "co_number", "customer_approved_on"],
+		)
+		return {r.name: r for r in rows if r.project == self.project}
+
+	def apply_change_orders(self):
+		"""Write every approved change order onto the rows, and the change history (``change_log``).
+
+		Derived from scratch on every save, so canceling a change order takes it back off exactly. A line
+		that is not a change-order row is worth what it was signed at plus every approved change to it;
+		what it was signed at is its stored value less the part change orders made (``co_adjustment``),
+		read from the stored copy, never from what a save sent. A change order that adds a line gets its
+		row here, numbered ``CO-03`` (or ``CO-03.1``, ``CO-03.2`` for several). A change that would take
+		a line below what has been billed on it is refused, as the change order itself refuses it.
+		"""
+		line_cos = self._line_change_orders()
+		numbers = self.flags.change_order_numbers or {}
+		changes = []
+		if line_cos:
+			rows = frappe.get_all(
+				"Change Order Line",
+				filters={"parent": ["in", list(line_cos)], "parenttype": "Change Order"},
+				fields=["parent", "idx", "action", "line_key", "item_no", "description", "amount"],
+				order_by="idx asc",
+			)
+			for line in rows:
+				co = line_cos[line.parent]
+				changes.append(
+					{
+						"change_order": line.parent,
+						"co_number": co.co_number or 0,
+						"approved_on": getdate(co.customer_approved_on) if co.customer_approved_on else None,
+						"action": line.action,
+						"line_key": line.line_key,
+						"item_no": line.item_no or "",
+						"description": line.description or "",
+						"amount": line.amount,
+						"idx": line.idx,
+					}
+				)
+			sov_changes.add_item_numbers(changes)
+			by_key = {r.line_key: r for r in self.lines if r.line_key}
+			taken = {(r.item_no or "").strip().lower() for r in self.lines if (r.item_no or "").strip()}
+			for entry in changes:
+				if entry["action"] != sov_changes.ADD:
+					continue
+				if entry["line_key"] in by_key:
+					entry["item_no"] = by_key[entry["line_key"]].item_no or entry["item_no"]
+					continue
+				if entry["item_no"].lower() in taken:  # somebody typed CO-03 on a line already
+					entry["item_no"] = f"{entry['change_order']}.{entry['idx']}"
+				taken.add(entry["item_no"].lower())
+		for row in self.lines:
+			if row.change_order and row.change_order not in line_cos:
+				changes.append(
+					{
+						"change_order": row.change_order,
+						"co_number": numbers.get(row.change_order, 0),
+						"approved_on": row.approved_on,
+						"action": sov_changes.ADD,
+						"line_key": row.line_key,
+						"item_no": row.item_no or "",
+						"description": row.description or "",
+						"amount": row.scheduled_value,
+						"idx": 0,
+					}
+				)
+		entries = sov_changes.ledger(changes)
+
+		before = self.get_doc_before_save() if not self.is_new() else None
+		prior = {r.line_key: r for r in (before.lines if before else []) if r.line_key}
+		originals = {}
+		for row in self.lines:
+			if row.change_order or not row.line_key:
+				continue
+			made = pm.cents(prior[row.line_key].get("co_adjustment")) if row.line_key in prior else 0
+			originals[row.line_key] = pm.cents(row.scheduled_value) - made
+		result = sov_changes.apply(self.lines, entries, originals)
+		if result["orphans"]:
+			frappe.throw(
+				"<ul>"
+				+ "".join(
+					"<li>"
+					+ _("{0} cannot leave the schedule: change order {1} changes it. Cancel {1} first.").format(
+						escape_html(sov_changes.line_name(e.get("item_no"), e.get("description"))),
+						escape_html(e.get("change_order") or ""),
+					)
+					+ "</li>"
+					for e in result["orphans"]
+				)
+				+ "</ul>",
+				title=_("A changed line is missing"),
+			)
+
+		# The change orders this save applies for the first time get the floor checked again, against the
+		# billed to date as stored now (guard_locked_and_billed has restored it): a pay application
+		# certified between the change order's last save and its approval is caught here.
+		applied_before = {r.change_order for r in (before.get("change_log") or [])} if before else set()
+		fresh = {
+			e["line_key"]
+			for e in entries
+			if e["change_order"] in line_cos
+			and e["change_order"] not in applied_before
+			and e["action"] != sov_changes.ADD
+		}
+		if fresh:
+			current = [
+				{
+					"line_key": r.line_key,
+					"item_no": r.item_no,
+					"description": r.description,
+					"billed_to_date": r.billed_to_date,
+					"scheduled_value": prior[r.line_key].scheduled_value if r.line_key in prior else r.scheduled_value,
+				}
+				for r in self.lines
+			]
+			problems = sov_changes.floor_refusals(current, result["values"], fresh)
+			if problems:
+				frappe.throw(
+					"<ul>" + "".join(f"<li>{escape_html(p)}</li>" for p in problems) + "</ul>",
+					title=_("Below what has been billed"),
+				)
+
+		for row in self.lines:
+			value = result["values"].get(row.line_key)
+			if value:
+				row.update(value)
+		for row in result["new_rows"]:
+			self.append("lines", dict(row, by_others=0))
+		self.set("change_log", [])
+		for e in entries:
+			self.append(
+				"change_log",
+				{
+					"change_order": e["change_order"],
+					"approved_on": e["approved_on"] or None,
+					"action": e["action"],
+					"item_no": e["item_no"],
+					"description": e["description"],
+					"amount": e["amount"],
+					"line_key": e["line_key"],
+				},
+			)
+
 	def total_up(self):
+		"""The lines as signed (``scheduled_total``, which must equal the contract sum to lock) and what
+		change orders did to the contract (``change_order_total``): their own rows plus what they added to
+		or took off the other lines."""
 		base = [r for r in self.lines if not r.change_order]
 		changes = [r for r in self.lines if r.change_order]
-		scheduled = sum(pm.cents(r.scheduled_value) for r in base)
-		change = sum(pm.cents(r.scheduled_value) for r in changes)
+		made = sum(pm.cents(r.get("co_adjustment")) for r in base)
+		scheduled = sum(pm.cents(r.scheduled_value) for r in base) - made
+		change = sum(pm.cents(r.scheduled_value) for r in changes) + made
 		self.scheduled_total = pm.dollars(scheduled)
 		self.change_order_total = pm.dollars(change)
 		self.difference = pm.dollars(pm.cents(self.contract_sum) - scheduled)

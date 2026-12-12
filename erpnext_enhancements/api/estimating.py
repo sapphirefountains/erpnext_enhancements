@@ -882,11 +882,15 @@ def _co_description(co):
 
 @frappe.whitelist(methods=["POST"])
 def add_change_orders(schedule):
-	"""Add a row for every approved change order of the project not yet on the schedule.
+	"""Add a row for every approved lump-sum change order of the project not yet on the schedule.
 
 	Approved means submitted and approved by the customer; the row carries the change order's price
 	(its signed ``cost_impact``, a credit negative) and the date the customer approved it, which is
 	the date that decides the first application it bills on. Returns how many rows were added.
+
+	From v1.908.0 a change order reaches a locked schedule by itself when it is submitted
+	(``estimating/links.apply_approved_change_order``), so this is for the ones approved before the
+	schedule was locked. A change order with lines changes the schedule's own rows and is skipped here.
 	"""
 	sov = _schedule(schedule)
 	if sov.status == "Closed":
@@ -896,12 +900,20 @@ def add_change_orders(schedule):
 	orders = frappe.get_list(
 		"Change Order",
 		filters={"project": sov.project, "docstatus": 1, "customer_approved": 1},
-		fields=["name", "co_number", "cost_impact", "customer_approved_on", "scope_addendum", "cause"],
+		fields=[
+			"name",
+			"co_number",
+			"cost_impact",
+			"customer_approved_on",
+			"scope_addendum",
+			"cause",
+			"schedule_of_values",
+		],
 		order_by="co_number asc",
 	)
 	added = 0
 	for co in orders:
-		if co.name in have:
+		if co.name in have or co.get("schedule_of_values"):
 			continue
 		number = co.co_number or 0
 		sov.append(
@@ -940,13 +952,28 @@ def lock_schedule(schedule):
 
 @frappe.whitelist(methods=["POST"])
 def unlock_schedule(schedule):
-	"""Unlock a schedule nothing has been certified against yet."""
+	"""Unlock a schedule nothing has been certified against, and no change order has changed, yet."""
 	sov = _schedule(schedule)
 	if frappe.db.exists("Pay Application", {"schedule_of_values": sov.name, "docstatus": 1}):
 		frappe.throw(
 			_(
 				"A pay application has been certified against this schedule, so its lines stay as they are. A change in scope is a change order."
 			)
+		)
+	# A changed line's value is what it was signed at plus its change orders; unlocked, its value could be
+	# retyped and the change orders would no longer explain it. Cancel them first, if that is really meant.
+	changed_by = frappe.get_all(
+		"Change Order",
+		filters={"schedule_of_values": sov.name, "docstatus": 1},
+		pluck="name",
+		order_by="co_number asc",
+	)
+	if changed_by:
+		frappe.throw(
+			_(
+				"Change orders have changed this schedule's lines, so it stays locked: {0}. A further change "
+				"in scope is another change order."
+			).format(", ".join(changed_by))
 		)
 	sov.db_set({"status": "Draft", "locked_on": None, "locked_by": None})
 	sov.add_comment("Info", _("Unlocked."))

@@ -16,7 +16,8 @@ never drift a cent from the contract:
 
 The G703, per line *i* of application *n* (TASK-2026-02125)::
 
-    C scheduled value         the line's value on the schedule (a change order row carries its own)
+    C scheduled value         the line's value on the schedule (a change order row carries its own; a line
+                              a change order changed or removed carries its value after the change)
     D from previous           = work completed on line i in applications 1..n-1  (NOT their column G)
     E this period             = C x this period's percent       (the only monthly input, the operations manager 2026-11-06)
     F stored materials        a BALANCE on hand now, not an accumulation; off unless the job turns it on
@@ -33,7 +34,8 @@ template workbook's "E = prior H" makes exactly that mistake.
 The G702 (TASK-2026-02126)::
 
     1 original contract sum        the schedule's contract sum
-    2 net change by change orders  sum of C over the change-order rows on this application
+    2 net change by change orders  sum of C over the change-order rows on this application, plus what
+                                   change orders added to or took off the other lines (``co_adjustment``)
     3 contract sum to date         1 + 2
     4 completed and stored to date total of G
     5 retainage                    5a on work + 5b on stored (two rows: two rates)
@@ -281,8 +283,10 @@ def price_application(schedule, application, lines, previous):
 	:func:`resolve_rates`. ``application``: ``less_previous_certificates``, the two overrides and
 	``application_type`` (blank is Progress). ``lines``: ``line_key``, ``scheduled_value``,
 	``this_period_pct``, ``stored``, ``by_others``, ``is_change_order``, ``work_retainage_override``,
-	``stored_retainage_override`` and ``retainage_release`` (dollars released on the line this
-	application; ignored on a Final application, which releases everything held).
+	``stored_retainage_override``, ``retainage_release`` (dollars released on the line this
+	application; ignored on a Final application, which releases everything held) and ``co_adjustment``
+	(on a line that is not a change-order row: the part of its value change orders made, signed, so line
+	2 counts a line changed or removed by a change order; missing is 0).
 	``previous``: per line key, from the application before, either ``{"work": its D + E,
 	"retainage_work": the retainage on work it held, "released": retainage released to date}`` or a
 	bare number (work completed, with no retainage history: an opening balance, held at today's rate).
@@ -367,11 +371,12 @@ def price_application(schedule, application, lines, previous):
 				"_rel": released,
 				"_reld": released_before + released,
 				"_co": bool(line.get("is_change_order")),
+				"_adj": 0 if line.get("is_change_order") else cents(line.get("co_adjustment")),
 			}
 		)
 
 	original = cents(schedule.get("contract_sum"))
-	change = sum(r["_c"] for r in out if r["_co"])
+	change = sum(r["_c"] for r in out if r["_co"]) + sum(r["_adj"] for r in out)
 	completed = sum(r["_g"] for r in out)
 	ret_work = sum(r["_rw"] for r in out)
 	ret_stored = sum(r["_rs"] for r in out)
@@ -403,7 +408,7 @@ def price_application(schedule, application, lines, previous):
 		"retainage_source": source,
 	}
 	for r in out:
-		for k in ("_c", "_e", "_g", "_rw", "_rs", "_rel", "_reld", "_co"):
+		for k in ("_c", "_e", "_g", "_rw", "_rs", "_rel", "_reld", "_co", "_adj"):
 			r.pop(k)
 	return {"lines": out, "totals": totals}
 
@@ -441,7 +446,10 @@ def refusals(context, priced):
 	``period_to`` (ISO date strings), ``stored_materials``, ``amount_certified``, ``lines`` (the
 	input lines, aligned with ``priced["lines"]``), ``application_type`` and
 	``excluded_change_orders`` (change orders on the schedule that this application leaves out,
-	because they were approved after its period: a Final application may not).
+	because they were approved after its period: a Final application may not) and ``current_values``
+	(``{line_key: dollars}``, what each line is worth now, for the lines a change order approved after
+	the period changed: billing past that is refused, because the change order was approved on the
+	promise that nothing past it would be billed).
 	"""
 	out = []
 	kind = context.get("application_type") or PROGRESS
@@ -471,6 +479,8 @@ def refusals(context, priced):
 
 	keys = set(context.get("schedule_keys") or [])
 	gone, over, negative, zero_work, stored_off, bad_rate, others = [], [], [], [], [], [], []
+	current_values = context.get("current_values") or {}
+	over_now = []
 	below_zero, stored_negative = [], []
 	over_held, unfinished, stored_left, worked = [], [], [], []
 	for line, row in zip(context.get("lines") or [], priced.get("lines") or []):
@@ -480,6 +490,10 @@ def refusals(context, priced):
 		c, g, e = cents(row["scheduled_value"]), cents(row["total_completed"]), cents(row["this_period"])
 		if (c >= 0 and g > c) or (c < 0 and g < c):
 			over.append(name)
+		elif line.get("line_key") in current_values:
+			now = cents(current_values[line.get("line_key")])
+			if (now >= 0 and g > now) or (now < 0 and g < now):
+				over_now.append(name)
 		if c > 0 and e < 0 and not (line.get("adjustment_note") or "").strip():
 			negative.append(name)
 		if c >= 0 and g < 0:
@@ -515,6 +529,14 @@ def refusals(context, priced):
 		out.append(("LINE_NOT_ON_SCHEDULE", f"No longer on the schedule of values: {listed(gone)}."))
 	if over:
 		out.append(("OVER_SCHEDULED", f"Billed past the scheduled value: {listed(over)}."))
+	if over_now:
+		out.append(
+			(
+				"OVER_CURRENT_SCHEDULE",
+				f"A change order approved after this period took these lines below what this application "
+				f"bills on them: {listed(over_now)}. Bill no more than each line is worth now.",
+			)
+		)
 	if below_zero:
 		out.append(
 			("COMPLETED_BELOW_ZERO", f"Completed to date would fall below zero: {listed(below_zero)}.")

@@ -10,6 +10,7 @@
   "project",
   "co_number",
   "scope_of_work",
+  "schedule_of_values",
   "column_break_head",
   "status",
   "customer",
@@ -19,6 +20,8 @@
   "client_request_description",
   "scope_addendum",
   "excluded_from_addendum",
+  "section_sov",
+  "sov_changes",
   "section_impact",
   "cost_impact",
   "cost_impact_type",
@@ -66,6 +69,15 @@
    "label": "Scope of work",
    "options": "Project Scope of Work",
    "description": "The locked scope this change order amends."
+  },
+  {
+   "fieldname": "schedule_of_values",
+   "fieldtype": "Link",
+   "label": "Schedule of values",
+   "options": "Schedule of Values",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "The project's locked schedule of values this change order changes line by line. Set by the server when the change order has lines."
   },
   {
    "fieldname": "column_break_head",
@@ -127,6 +139,18 @@
    "description": "What this change order does NOT cover, said out loud. The absence of that sentence is how a change order becomes an argument."
   },
   {
+   "fieldname": "section_sov",
+   "fieldtype": "Section Break",
+   "label": "Schedule of values lines",
+   "description": "Add a new line, change a line up or down, or remove one. The change order's cost impact is the sum of these, and approving it updates the schedule of values. Leave empty for a change order with no schedule of values: then type its cost impact."
+  },
+  {
+   "fieldname": "sov_changes",
+   "fieldtype": "Table",
+   "label": "Lines",
+   "options": "Change Order Line"
+  },
+  {
    "fieldname": "section_impact",
    "fieldtype": "Section Break",
    "label": "Impact"
@@ -135,7 +159,8 @@
    "fieldname": "cost_impact",
    "fieldtype": "Currency",
    "label": "Cost impact",
-   "description": "Signed. Positive adds to the contract, negative is a credit back to the customer. One number, so a credit cannot be totalled as an addition."
+   "description": "Signed. Positive adds to the contract, negative is a credit back to the customer. One number, so a credit cannot be totalled as an addition. With schedule of values lines it is their sum, worked out on save.",
+   "read_only_depends_on": "eval:(doc.sov_changes || []).length"
   },
   {
    "fieldname": "cost_impact_type",
@@ -271,7 +296,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Project Enhancements",
  "name": "Change Order",

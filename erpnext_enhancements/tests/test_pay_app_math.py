@@ -199,6 +199,15 @@ class TestRefusals(unittest.TestCase):
 		)
 		self.assertIn("STORED_NEGATIVE", codes)
 
+	def test_billing_past_a_value_a_later_change_order_lowered_is_refused(self):
+		# v1.908.0: the line is 6,000 at the end of the period; a change order approved after it took it to
+		# 5,000 on the promise that nothing past 5,000 would be billed.
+		lines = [L("a", 6000, 100, item_no="5.1", description="Pumps")]
+		codes = self.codes(lines, current_values={"a": 5000})
+		self.assertEqual(codes, ["OVER_CURRENT_SCHEDULE"])
+		self.assertEqual(self.codes([L("a", 6000, 80)], current_values={"a": 5000}), [])
+		self.assertEqual(self.codes([L("a", 6000, 100)], current_values={"a": 7000}), [], "a later increase")
+
 	def test_a_negative_payment_due_is_refused(self):
 		# retainage going up after a big earlier payment: nothing earned this month, more held back
 		lines = [L("a", 10000, 0)]

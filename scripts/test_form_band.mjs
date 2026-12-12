@@ -342,13 +342,14 @@ function make_frm(doctype, doc, opts = {}) {
 	layout.appendChild(page);
 	const field = () => {
 		const el = new El("div");
+		const binds = [];
 		const $wrapper = {
 			html: (h) => ((el.innerHTML = h), $wrapper),
 			get: () => el,
 			empty: () => (el.innerHTML = ""),
-			find: (sel) => ({ length: el.querySelectorAll(sel).length }),
+			find: (sel) => ({ length: el.querySelectorAll(sel).length, on: (ev, fn) => (binds.push({ sel, ev, fn }), $wrapper) }),
 		};
-		return { el, $wrapper };
+		return { el, $wrapper, binds };
 	};
 	const plain = JSON.parse(JSON.stringify(doc));
 	const frm = {
@@ -807,6 +808,10 @@ await check("Schedule of Values: the reconciliation is the estimating card, the 
 	const { frm: even } = make_frm("Schedule of Values", { name: "SOV-2", status: "Locked", contract_sum: 400, lines: [{ scheduled_value: 400 }] });
 	for (const fn of handlers.refresh) await fn(even);
 	assert.ok(even.fields_dict.reconcile_html.el.innerHTML.includes(sf_kit.chip("$0.00", "good")));
+	// v1.908.0: a locked schedule offers Raise a change order in the card, wired to a click; a draft does not.
+	assert.ok(!html.includes("sf-sov-raise"), "a draft schedule raises no change order");
+	assert.ok(even.fields_dict.reconcile_html.el.innerHTML.includes("sf-sov-raise"), "a locked one does");
+	assert.ok(even.fields_dict.reconcile_html.binds.some((b) => b.sel === ".sf-sov-raise" && b.ev === "click"));
 });
 
 await check("the editors refuse to draw when sf_kit's stylesheet did not load either", async () => {

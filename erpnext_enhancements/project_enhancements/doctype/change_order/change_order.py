@@ -125,6 +125,7 @@ class ChangeOrder(Document):
 		self._refuse_amendment()
 		self._guard_approvals()
 		self._mint_criterion_keys()
+		self._check_schedule_lines()
 		self._derive()
 		self._warn_unassigned_criteria()
 
@@ -211,6 +212,95 @@ class ChangeOrder(Document):
 				_("Two added criteria share the key {0}. A result recorded against one of them "
 				  "would be ambiguous.").format(", ".join(duplicates)),
 				title=_("Duplicate criterion key"),
+			)
+
+	def _check_schedule_lines(self):
+		"""Lines against the project's schedule of values: add one, change one up or down, or remove one.
+
+		The arithmetic and every refusal are :mod:`erpnext_enhancements.estimating.sov_changes`. Here: the
+		project's schedule must be locked (before that its lines are edited on the schedule itself), each
+		line is resolved to the schedule's row and filled in (what it is worth now, what has been billed on
+		it, what it will be), and the cost impact becomes the lines' sum, so the figure the customer
+		approves is the one the schedule takes. A line that would go below what has been billed on it is
+		refused with every reason at once. Runs on every save and again on submit, so a pay application
+		certified in between is caught at the lock. A change order with no lines is a lump sum, as before.
+
+		Once the customer has approved, the lines are what they approved: a save that would change them is
+		refused until the approval is revoked. That includes the quiet case, a removal whose amount follows
+		the line, after another change order moved the line in between.
+		"""
+		lines = self.get("sov_changes") or []
+		if not lines:
+			self.schedule_of_values = None
+			return
+		from erpnext_enhancements.estimating import sov_changes
+
+		if not self.project:
+			frappe.throw(_("Pick the project first: its schedule of values is what these lines change."))
+		sov = frappe.db.get_value(
+			"Schedule of Values", {"project": self.project}, ["name", "status"], as_dict=True
+		)
+		if not sov:
+			frappe.throw(
+				_(
+					"Project {0} has no schedule of values, so there are no lines to change. Remove the lines and "
+					"type the change order's cost impact instead."
+				).format(frappe.utils.escape_html(self.project)),
+				title=_("No schedule of values"),
+			)
+		if sov.status == "Closed":
+			frappe.throw(
+				_(
+					"Schedule of values {0} is closed: its final pay application has been certified, so it takes "
+					"no change order. Cancel the final application first."
+				).format(sov.name),
+				title=_("Billed out"),
+			)
+		if sov.status != "Locked":
+			frappe.throw(
+				_(
+					"Lock schedule of values {0} first. Until it is locked its lines are not the contract yet, so "
+					"change them on the schedule itself."
+				).format(sov.name),
+				title=_("Schedule not locked"),
+			)
+		self.schedule_of_values = sov.name
+		rows = frappe.get_all(
+			"Schedule of Values Line",
+			filters={"parent": sov.name, "parenttype": "Schedule of Values"},
+			fields=["line_key", "item_no", "description", "scheduled_value", "billed_to_date", "by_others"],
+		)
+		prepared, problems = sov_changes.prepare_lines(lines, rows, frappe.generate_hash)
+		if problems:
+			frappe.throw(
+				"<ul>" + "".join(f"<li>{frappe.utils.escape_html(p)}</li>" for p in problems) + "</ul>",
+				title=_("These lines cannot stand"),
+			)
+		before = self.get_doc_before_save() if not self.is_new() else None
+		if before and cint(before.get("customer_approved")) and not self.flags.get(APPROVAL_FLAG):
+			cents = sov_changes.pm.cents
+			was = [
+				((r.get("action") or "").title(), r.get("line_key"), cents(r.get("amount")))
+				for r in before.get("sov_changes") or []
+			]
+			now = [(p["action"], p["line_key"], cents(p["amount"])) for p in prepared]
+			if was != now:
+				frappe.throw(
+					_(
+						"The customer approved these lines as they were, at {0}. As they stand now they come to {1}. "
+						"Revoke the customer's approval, check the lines, and record the approval again."
+					).format(
+						sov_changes.money(cents(before.get("cost_impact"))),
+						sov_changes.money(sov_changes.split(prepared)["net"]),
+					),
+					title=_("Approved lines changed"),
+				)
+		for row, values in zip(lines, prepared):
+			row.update(values)
+		self.cost_impact = sov_changes.pm.dollars(sov_changes.split(prepared)["net"])
+		if not (self.scope_addendum or "").strip():
+			self.scope_addendum = "".join(
+				f"<p>{frappe.utils.escape_html(sov_changes.describe(p))}</p>" for p in prepared
 			)
 
 	def _derive(self):

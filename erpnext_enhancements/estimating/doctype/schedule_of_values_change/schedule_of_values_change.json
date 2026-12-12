@@ -1,0 +1,89 @@
+{
+ "actions": [],
+ "creation": "2026-12-11 12:00:00.000000",
+ "description": "One approved change to a schedule of values, from a change order. Written by the schedule from its approved change orders on every save; never typed.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "change_order",
+  "approved_on",
+  "action",
+  "item_no",
+  "description",
+  "amount",
+  "line_key"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "fieldname": "change_order",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Change Order",
+   "options": "Change Order",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "approved_on",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Approved On",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "action",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Action",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "item_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Item",
+   "read_only": 1
+  },
+  {
+   "columns": 3,
+   "fieldname": "description",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Description of Work",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Change",
+   "read_only": 1
+  },
+  {
+   "fieldname": "line_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Line Key",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-11 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Estimating",
+ "name": "Schedule of Values Change",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

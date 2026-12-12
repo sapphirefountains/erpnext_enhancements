@@ -266,3 +266,47 @@
 	color: var(--sf-eyebrow);
 }
 .form-section.sf-est-entry .form-section-description { margin-bottom: var(--sf-space-5); }
+
+/* The schedule of values' "Raise a change order" dialog (schedule_of_values.js, v1.908.0): one card per line
+   with Keep / Change / Remove, new lines under them, and the additions, deductions and net pinned at the
+   bottom. Built for a phone first: 16px inputs, 40px targets, the three choices sharing the card's width. */
+.sf-co-raise .co-find { width: 100%; margin-bottom: var(--sf-space-10); }
+.sf-co-raise input[type="number"], .sf-co-raise input[type="text"], .sf-co-raise input[type="search"] {
+	box-sizing: border-box; min-height: var(--sf-touch-min); padding: 0 var(--sf-space-10); font-size: var(--sf-text-input);
+	color: var(--sf-field-text); background: var(--sf-field-bg); border: var(--sf-border-hairline) solid var(--sf-field-border);
+	border-radius: var(--sf-radius-control);
+}
+.sf-co-raise input:focus-visible { outline: 2px solid var(--sf-focus); outline-offset: 1px; }
+.sf-co-raise .co-line { border: var(--sf-border-hairline) solid var(--sf-rule); background: var(--sf-surface); padding: var(--sf-space-10); margin-bottom: var(--sf-space-10); }
+.sf-co-raise .co-line.is-picked { border-color: var(--sf-text); }
+.sf-co-raise .co-name { color: var(--sf-text-strong); overflow-wrap: anywhere; }
+.sf-co-raise .co-meta { color: var(--sf-text-muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.sf-co-raise .co-seg { display: flex; margin-top: var(--sf-space-10); }
+.sf-co-raise .co-seg label { flex: 1 1 0; margin: 0; position: relative; }
+.sf-co-raise .co-seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.sf-co-raise .co-seg span {
+	display: flex; align-items: center; justify-content: center; min-height: var(--sf-touch-min); cursor: pointer;
+	border: var(--sf-border-hairline) solid var(--sf-text); color: var(--sf-text);
+}
+.sf-co-raise .co-seg label + label span { border-left: 0; }
+.sf-co-raise .co-seg input:checked + span { background: var(--sf-text-strong); color: var(--sf-surface); font-weight: var(--sf-weight-bold); }
+.sf-co-raise .co-seg input:focus-visible + span { outline: 2px solid var(--sf-focus); outline-offset: 2px; }
+.sf-co-raise .co-seg input:disabled + span { opacity: 0.45; cursor: not-allowed; }
+.sf-co-raise .co-new { display: flex; flex-wrap: wrap; gap: var(--sf-space-10); align-items: center; margin-top: var(--sf-space-10); }
+.sf-co-raise .co-new input { flex: 1 1 140px; max-width: 220px; }
+.sf-co-raise .co-delta { font-variant-numeric: tabular-nums; color: var(--sf-text-strong); font-weight: var(--sf-weight-bold); }
+.sf-co-raise .co-hint { margin-top: var(--sf-space-5); color: var(--sf-text-muted); }
+.sf-co-raise .co-hint.bad { color: var(--sf-danger); font-weight: var(--sf-weight-bold); }
+.sf-co-raise .co-adds h3 { font-family: var(--sf-font-display); font-size: var(--sf-display-sm); color: var(--sf-heading); margin: var(--sf-space-15) 0 var(--sf-space-10); }
+.sf-co-raise .co-add { display: flex; flex-wrap: wrap; gap: var(--sf-space-10); margin-bottom: var(--sf-space-10); }
+.sf-co-raise .co-add .co-add-desc { flex: 999 1 220px; }
+.sf-co-raise .co-add .co-add-amt { flex: 1 1 120px; }
+.sf-co-raise .co-add .sf-btn { min-width: var(--sf-touch-min); min-height: var(--sf-touch-min); }
+.sf-co-raise .co-sum {
+	position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--sf-space-5) var(--sf-space-20);
+	margin-top: var(--sf-space-15); padding: var(--sf-space-10) 0; background: var(--sf-surface);
+	border-top: var(--sf-border-control) solid var(--sf-text); font-variant-numeric: tabular-nums;
+}
+.sf-co-raise .co-sum b { color: var(--sf-text-strong); }
+.sf-co-raise .co-empty { color: var(--sf-text-muted); }
+.sf-est .bar-inline { margin-top: var(--sf-space-15); }

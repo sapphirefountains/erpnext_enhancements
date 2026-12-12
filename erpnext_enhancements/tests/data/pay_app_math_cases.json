@@ -1655,6 +1655,162 @@
     ],
     "stored_retainage_pct": 5
    }
+  },
+  {
+   "application": {},
+   "expected": {
+    "lines": [
+     {
+      "balance": 0.0,
+      "from_previous": 0.0,
+      "line_key": "a",
+      "percent_complete": 100.0,
+      "retainage": 150.0,
+      "retainage_held_now": 150.0,
+      "retainage_previous": 0.0,
+      "retainage_release": 0.0,
+      "retainage_released_previous": 0.0,
+      "retainage_released_to_date": 0.0,
+      "retainage_stored": 0.0,
+      "retainage_work": 150.0,
+      "scheduled_value": 3000.0,
+      "stored": 0.0,
+      "stored_retainage_pct": 5.0,
+      "this_period": 3000.0,
+      "this_period_pct": 100.0,
+      "total_completed": 3000.0,
+      "work_completed_to_date": 3000.0,
+      "work_retainage_pct": 5.0
+     },
+     {
+      "balance": 0.0,
+      "from_previous": 0.0,
+      "line_key": "b",
+      "percent_complete": null,
+      "retainage": 0.0,
+      "retainage_held_now": 0.0,
+      "retainage_previous": 0.0,
+      "retainage_release": 0.0,
+      "retainage_released_previous": 0.0,
+      "retainage_released_to_date": 0.0,
+      "retainage_stored": 0.0,
+      "retainage_work": 0.0,
+      "scheduled_value": 0.0,
+      "stored": 0.0,
+      "stored_retainage_pct": 5.0,
+      "this_period": 0.0,
+      "this_period_pct": 0.0,
+      "total_completed": 0.0,
+      "work_completed_to_date": 0.0,
+      "work_retainage_pct": 5.0
+     },
+     {
+      "balance": 3000.0,
+      "from_previous": 0.0,
+      "line_key": "c",
+      "percent_complete": 25.0,
+      "retainage": 50.0,
+      "retainage_held_now": 50.0,
+      "retainage_previous": 0.0,
+      "retainage_release": 0.0,
+      "retainage_released_previous": 0.0,
+      "retainage_released_to_date": 0.0,
+      "retainage_stored": 0.0,
+      "retainage_work": 50.0,
+      "scheduled_value": 4000.0,
+      "stored": 0.0,
+      "stored_retainage_pct": 5.0,
+      "this_period": 1000.0,
+      "this_period_pct": 25.0,
+      "total_completed": 1000.0,
+      "work_completed_to_date": 1000.0,
+      "work_retainage_pct": 5.0
+     },
+     {
+      "balance": 0.0,
+      "from_previous": 0.0,
+      "line_key": "co1",
+      "percent_complete": 100.0,
+      "retainage": 25.0,
+      "retainage_held_now": 25.0,
+      "retainage_previous": 0.0,
+      "retainage_release": 0.0,
+      "retainage_released_previous": 0.0,
+      "retainage_released_to_date": 0.0,
+      "retainage_stored": 0.0,
+      "retainage_work": 25.0,
+      "scheduled_value": 500.0,
+      "stored": 0.0,
+      "stored_retainage_pct": 5.0,
+      "this_period": 500.0,
+      "this_period_pct": 100.0,
+      "total_completed": 500.0,
+      "work_completed_to_date": 500.0,
+      "work_retainage_pct": 5.0
+     }
+    ],
+    "totals": {
+     "balance_to_finish": 3225.0,
+     "balance_total": 3000.0,
+     "contract_sum_to_date": 7500.0,
+     "current_payment_due": 4275.0,
+     "from_previous_total": 0.0,
+     "less_previous_certificates": 0.0,
+     "net_change_orders": -2500.0,
+     "original_contract_sum": 10000.0,
+     "percent_complete": 60.0,
+     "percent_complete_at_start": 0,
+     "retainage_released": 0.0,
+     "retainage_released_to_date": 0.0,
+     "retainage_source": "schedule",
+     "retainage_stored": 0.0,
+     "retainage_work": 225.0,
+     "scheduled_total": 7500.0,
+     "stored_retainage_pct": 5.0,
+     "stored_total": 0.0,
+     "this_period_total": 4500.0,
+     "total_completed_stored": 4500.0,
+     "total_earned_less_retainage": 4275.0,
+     "total_retainage": 225.0,
+     "work_retainage_pct": 5.0
+    }
+   },
+   "lines": [
+    {
+     "co_adjustment": -1000,
+     "line_key": "a",
+     "scheduled_value": 3000,
+     "this_period_pct": 100
+    },
+    {
+     "co_adjustment": -2000,
+     "line_key": "b",
+     "removed": 1,
+     "scheduled_value": 0,
+     "this_period_pct": 0
+    },
+    {
+     "line_key": "c",
+     "scheduled_value": 4000,
+     "this_period_pct": 25
+    },
+    {
+     "co_adjustment": 999,
+     "is_change_order": 1,
+     "line_key": "co1",
+     "scheduled_value": 500,
+     "this_period_pct": 100
+    }
+   ],
+   "name": "a line lowered and a line removed by change orders count in line 2 (a change-order row's own co_adjustment is ignored)",
+   "previous": {},
+   "schedule": {
+    "contract_sum": 10000,
+    "retainage_applies": 1,
+    "retainage_pct": 5,
+    "steps": [],
+    "stored_retainage_pct": 5
+   }
   }
  ]
 }

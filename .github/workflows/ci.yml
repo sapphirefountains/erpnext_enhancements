@@ -1057,10 +1057,18 @@ jobs:
       # holds the browser twin to the same cases. No frappe stub.
       - name: Pay application arithmetic (G702 / G703)
         run: python -m unittest erpnext_enhancements.tests.test_pay_app_math -v
+      # Change orders against a schedule of values, as arithmetic (v1.908.0): a change order's lines add,
+      # change or remove schedule lines and price it; a line below what was billed on it is refused, never
+      # clipped; a removed line keeps its row at zero; a value as of a period's end leaves out later
+      # changes; the G702 splits additions from deductions by each change order's net. No frappe stub.
+      - name: Change orders on a schedule of values (add, change, remove)
+        run: python -m unittest erpnext_enhancements.tests.test_sov_changes -v
       # The Schedule of Values and Pay Application controllers against a frappe stub (their own step):
       # line keys minted once, a locked schedule taking change orders only, a billed line never deleted,
       # the chain by stored link and by line key, change orders joining by approval date, milestones,
-      # and certify refusing with every reason at once.
+      # and certify refusing with every reason at once; change orders with lines applied on approval and
+      # taken back off on cancel, the floor, a pay application after a deductive change order, and the
+      # G702 additions and deductions by month.
       - name: Schedule of values and pay application controllers (frappe stub)
         run: python -m unittest erpnext_enhancements.tests.test_billing_controllers -v
       # Estimating B8, a certified pay application as a draft Sales Invoice (its own step: it installs its own

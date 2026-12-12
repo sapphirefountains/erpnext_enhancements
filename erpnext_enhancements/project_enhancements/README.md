@@ -18,6 +18,7 @@ Most server entry points are `@frappe.whitelist()` methods called from the page/
 | `doctype/project/project_list.js` | Project list-view tweaks | — | list view |
 | `doctype/address/address.js` | Live full-address build + Google Maps embed; attaches the global Places autocomplete to `address_line1` (widget: `public/js/global_enhancements/address_autocomplete.js`) and records the picked place in `custom_google_place_id` / `custom_latitude` / `custom_longitude`. The coordinates are **user-editable** (v1.207.0) for sites the address cannot locate; `custom_location_source` records whether the point came from Google (discarded when the address text is edited) or was typed (kept) | Address form handlers | `doctype_js["Address"]` |
 | `doctype/change_order/change_order.py` | The `Change Order` controller (WI-075 sub-phase K): per-project numbering, a derived status, an impact type read from the **sign** of the money, and an outright refusal to be amended. Judgement in [`quality/change_orders.py`](../quality/change_orders.py), which imports no `frappe` — `project_enhancements/__init__` does, which would put it out of reach of the bench-free tests | `ChangeOrder`, `insert_with_retry` | Doctype controller; approvals via [`api/change_order.py`](../api/change_order.py) |
+| `doctype/change_order_line/` | `Change Order Line`, the child table of a change order's changes to the schedule of values: Add, Change or Remove, the line, the amount and the filled-in current value, new value and billed to date (v1.908.0) | `ChangeOrderLine` | Change Order `sov_changes` |
 | `doctype/change_order/change_order.js` | The approval buttons. **Not optional** — every approval stamp is read-only and `before_submit` refuses a change order neither party has approved, so until v1.465.0 the four endpoints in `api/change_order.py` had no caller and no change order could be locked at all. Auto-loaded by frappe; deliberately **not** in `doctype_js`, which would append it a second time with no dedupe | form script | — |
 | `doctype/project_budget_category/project_budget_category.py` | The budget-category catalog (WI-075 sub-phase M). Its one real job: **the protection flag cannot be quietly unticked** — `budgets.PROTECTED` is the rule and the Check is its display, so `validate` restores a flag that has been removed and never clears one that has been added | `ProjectBudgetCategory` | Doctype controller; seeded by `seed_budget_categories` |
 | `doctype/project_budget_line/project_budget_line.py` | Child table on Project: one category, what it is budgeted at, and the computed committed/actual with a **coverage verdict** beside them. No controller logic — everything that decides anything lives on the parent, and a child controller with opinions would be a third place the same rules could disagree | `ProjectBudgetLine` | child-table controller |
@@ -410,6 +411,19 @@ The judgement lives in `quality/change_orders.py` rather than beside the DocType
 `project_enhancements/__init__` imports `frappe` at module scope and anything under it is
 unreachable from the bench-free test tier — the same reason `quality/scope_criteria.py` sits there
 while `Project Scope of Work` sits here.
+
+**Changes to the schedule of values' lines (v1.908.0).** A change order can carry a **Schedule of
+Values Changes** table (`Change Order Line`, a child table in this module): each row adds a new
+line, changes a line's amount up or down, or removes a line. With rows, `validate` fills each one
+from the project's locked schedule (the line's value, what it would become, what has been billed
+on it), refuses a line taken below its billed amount, sets `cost_impact` to the rows' net (read-only
+then) and fills an empty scope addendum with a plain list of the changes. After the customer's
+approval is recorded, a save that changes any row's action, line or amount is refused until the
+approval is revoked and recorded again, so what is applied is what the customer approved. Submitting
+it changes the schedule (`estimating/links.apply_approved_change_order`); see the Estimating README.
+A change order without rows is a lump sum, exactly as before. The pure rules are
+`estimating/sov_changes.py`. **Raise a Change Order** on the schedule makes these
+(`api/change_order.raise_change_order`).
 
 ## Project budget by category
 

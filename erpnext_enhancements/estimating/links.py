@@ -65,16 +65,81 @@ def release_estimate(doc):
 			frappe.db.set_value("Estimate", prev, "status", "Issued" if issued else "Draft")
 
 
+def apply_approved_change_order(doc, method=None):
+	"""Change Order ``on_submit`` (hooks.py doc_events): put it on the project's schedule of values now.
+
+	Submit needs both approvals, so a submitted change order is an approved one, and approval is what
+	changes the contract (v1.908.0). A change order with lines names its schedule
+	(``schedule_of_values``, set and checked by the change order itself, which needs the schedule
+	locked): saving the schedule applies it (``ScheduleofValues.apply_change_orders``). A lump-sum one
+	becomes a change-order row at its price when the project's schedule is locked and lacks it. A draft
+	schedule is left alone, since its lines are still edited directly; Add Approved Change Orders picks a
+	lump sum up after the lock. A refusal on the schedule (a line below what has been billed) refuses the
+	submit, in the same transaction, so nothing is half-applied.
+	"""
+	if not doc.name or not doc.get("customer_approved") or not frappe.db.table_exists("Schedule of Values"):
+		return
+	from erpnext_enhancements.api.estimating import _co_description
+	from erpnext_enhancements.estimating import sov_changes
+
+	name = doc.get("schedule_of_values")
+	if not name and doc.get("project"):
+		name = frappe.db.get_value("Schedule of Values", {"project": doc.project, "status": "Locked"}, "name")
+	if not name:
+		return
+	sov = frappe.get_doc("Schedule of Values", name)
+	if sov.status != "Locked":
+		return
+	net = sov_changes.money(sov_changes.pm.cents(doc.get("cost_impact")))
+	if doc.get("schedule_of_values"):
+		message = frappe._("Change order {0} was approved; its lines changed this schedule by {1}.")
+	else:
+		if any(r.change_order == doc.name for r in sov.lines):
+			return
+		sov.append(
+			"lines",
+			{
+				"item_no": f"CO-{doc.co_number:02d}" if doc.get("co_number") else doc.name,
+				"description": _co_description(doc),
+				"change_order": doc.name,
+			},
+		)
+		message = frappe._("Change order {0} was approved and added to this schedule at {1}.")
+	sov.flags.ignore_permissions = True
+	sov.save()
+	sov.add_comment("Info", message.format(doc.name, net))
+
+
 def guard_change_order_cancel(doc, method=None):
 	"""Change Order ``before_cancel`` (hooks.py doc_events): refuse when a certified application has it.
 
 	A change order's row on a certified pay application moved that certificate's lines 2 and 3 (the
 	contract sum to date) whether or not work was billed on it yet; canceling the change order would
 	leave the certificate counting scope that no longer exists. A compensating change order is the
-	instrument (TASK-2026-02131).
+	instrument (TASK-2026-02131). A change order with lines changes rows that are not its own, so the
+	applications that counted it are read from what each one stored (``change_orders_on``) rather than
+	from its rows.
 	"""
 	if not doc.name or not frappe.db.table_exists("Pay Application Line"):
 		return
+	from erpnext_enhancements.estimating import sov_changes
+
+	if doc.get("schedule_of_values"):
+		counted = []
+		for app in frappe.get_all(
+			"Pay Application",
+			filters={"schedule_of_values": doc.schedule_of_values, "docstatus": 1},
+			fields=["name", "application_no", "change_orders_on"],
+			order_by="application_no asc",
+		):
+			if doc.name in sov_changes.counted(app.change_orders_on):
+				counted.append(app.name)
+		if counted:
+			frappe.throw(
+				frappe._(
+					"This change order is counted on certified pay application {0}. Raise a compensating change order instead of canceling it."
+				).format(", ".join(counted))
+			)
 	rows = frappe.db.sql(
 		"""select distinct pa.name, pa.application_no from `tabPay Application` pa
 		join `tabPay Application Line` pal on pal.parent = pa.name
@@ -93,11 +158,13 @@ def guard_change_order_cancel(doc, method=None):
 
 
 def drop_canceled_change_order(doc, method=None):
-	"""Change Order ``on_cancel``: take its row off every schedule of values.
+	"""Change Order ``on_cancel``: take its rows off every schedule of values, and its changes with them.
 
 	The guard above has already refused when a certified application carries the row, so the row is
 	on drafts at most. A draft application drops it on its next save (``sync_lines``), or keeps it to be
-	refused by name when a percent was typed on it.
+	refused by name when a percent was typed on it. A change order with lines is resaved off its
+	schedule too when it added no row: the schedule derives its lines from the approved change orders
+	on every save, and this one is canceled now (Frappe has written the cancel before ``on_cancel``).
 	"""
 	if not doc.name or not frappe.db.table_exists("Schedule of Values Line"):
 		return
@@ -107,11 +174,13 @@ def drop_canceled_change_order(doc, method=None):
 			"Schedule of Values Line", filters={"change_order": doc.name}, fields=["parent"]
 		)
 	}
+	if doc.get("schedule_of_values") and frappe.db.exists("Schedule of Values", doc.schedule_of_values):
+		parents.add(doc.schedule_of_values)
 	for name in parents:
 		sov = frappe.get_doc("Schedule of Values", name)
 		sov.set("lines", [r for r in sov.lines if r.change_order != doc.name])
 		sov.flags.ignore_permissions = True
 		sov.add_comment(
-			"Info", frappe._("Change order {0} was canceled; its row was removed.").format(doc.name)
+			"Info", frappe._("Change order {0} was canceled; its changes were taken back off.").format(doc.name)
 		)
 		sov.save()

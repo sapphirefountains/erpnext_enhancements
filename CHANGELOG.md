@@ -7,6 +7,88 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.908.0] - 2026-12-11
+
+### Added
+
+- **Simple change orders that add, change or remove schedule-of-values lines.** The operations
+  manager asked for change orders to be simple, and for one to be able to take scope off as well as
+  add it. Before, a change order was only ever a lump sum: it joined the schedule as a new row, so
+  taking a line out meant a negative row beside the line it cancelled, and the G703 showed the line
+  as if it were still in the contract.
+  - **Raise a Change Order** on a locked Schedule of Values (Actions menu, and a button in the
+    reconciliation card) opens one dialog: a reason, an optional cause, and a card per line with
+    **Keep / Change / Remove**, plus **Add a new line**. Change takes the line's new amount, and the
+    floor (what has been billed) is shown under it. Additions, deductions and the net add up as they
+    are typed; past six lines a search narrows the cards, so it works on a phone. It makes a **draft**
+    Change Order through `api/change_order.raise_change_order` (POST; read on the schedule and create
+    on Change Order, both checked) and opens it. Approval is unchanged: the project manager's and the
+    customer's, then submit.
+  - **Change Order** gains a **Schedule of Values Changes** table (`Change Order Line`, new child
+    table in Project Enhancements) and a `schedule_of_values` link. With rows, `validate` fills each
+    row from the project's locked schedule (current value, new value, billed to date), sets
+    `cost_impact` to the net (read-only then, so the money and the lines cannot disagree), and fills
+    an empty scope addendum with a plain list of the changes. A change order without rows is a lump
+    sum exactly as before.
+  - **Approving it changes the schedule.** A new Change Order `on_submit` hook
+    (`estimating/links.apply_approved_change_order`) saves the project's schedule, and the schedule
+    rebuilds its lines from every approved change order of its own: a changed line moves by its
+    amount, a removed line goes to **0 and is marked Removed**, an added line becomes a change-order
+    row numbered `CO-03` (`CO-03.1`, `CO-03.2` for several from one change order). **No row is ever
+    deleted.** Lines record `co_adjustment`, `removed` and `changed_by`; the schedule gets a read-only
+    **Change Log** (`Schedule of Values Change`, new child table). Canceling a change order takes its
+    changes back off the same way. Rebuilding from the change orders on each save, rather than
+    adjusting the stored value once, is what makes cancel and a re-save safe: applying twice cannot
+    double a change.
+  - **Lump-sum change orders now reach a locked schedule when they are submitted**, the row Add
+    Approved Change Orders makes, so nobody has to press that button for a change order to count.
+    The button still works and now skips line-based change orders.
+  - **Pay Application: the G702 change order summary is split.** Each application stores the change
+    orders it counts (`change_orders_on`, hidden) and shows **additions and deductions, approved in
+    previous months and this month**, and the net: four new read-only Currency fields
+    (`co_previous_additions`, `co_previous_deductions`, `co_this_month_additions`,
+    `co_this_month_deductions`). The G702 print shows the AIA two-column summary from them; an
+    application certified before this release prints as it always did. A change order is an
+    addition or a deduction by its **net**, so one that adds a line and removes another is one
+    figure, the way the customer signed it. The G703 notes a removed or changed line, and the pay
+    application editor shows a removed line read-only.
+  - `Schedule of Values Line` and `Pay Application Line` gain `co_adjustment` and `removed`; the
+    schedule line also `changed_by`.
+  - Tests: new bench-free `tests/test_sov_changes.py` (unittest, its own CI step: add, reduce,
+    remove, the billed floor, a line's value on a date, the G702 split), plus change-order classes
+    in `test_billing_controllers.py` (the schedule, the change order's own checks, a pay application
+    after a deductive change order), a shared pay-app math case for the JS twin, a certify refusal in
+    `test_pay_app_math.py`, and the split summary and G703 notes in `test_pay_app_print.py`.
+
+### Changed
+
+- **A line can never go below what has been billed on it, retainage included, and this is refused,
+  not clipped.** A change order is the figure the customer signs; quietly reducing it to the billed
+  amount would apply a change nobody signed. Going down to *exactly* the billed amount is allowed.
+  Remove on a billed line is refused, and the message names the Change that takes off only the part
+  not billed yet. The check runs when the change order is saved and again when it is applied,
+  because a pay application can be certified in between.
+- **What the customer approved is what is applied.** After the customer's approval is recorded, a
+  save that changes any line's action, line or amount is refused until the approval is revoked and
+  recorded again. The approval endpoints themselves still save through.
+- **A schedule that a change order has changed stays locked.** `unlock_schedule` refuses while any
+  submitted change order targets its lines, and names them. A change order with lines needs the
+  project's schedule to be **Locked** (Draft and Closed are refused with a plain message), and a
+  work-by-others line cannot be changed.
+- **A change order counted on a certified pay application cannot be canceled**, now judged by the
+  change orders the application stored, so a line change is covered as well as a lump-sum row.
+- **Pay applications follow a line's value on the last day of the period.** A change order approved
+  after `period_to` counts from the next application, and certify refuses an application that bills
+  more on a line than a later change order left it worth (`OVER_CURRENT_SCHEDULE`). Line 2 of the
+  G702 is now the change-order rows plus the changes to original lines; `pay_app_math.py` and its JS
+  twin agree on it, held by the shared cases.
+- The schedule's reconciliation reads **Sum of lines as signed** and **Net change by change orders**,
+  so the lock rule (lines as signed equal the contract sum) still holds after a change.
+
+No patch: the new fields default to 0 or blank and nothing existing is rewritten. On 2026-12-11
+production had no Schedule of Values, Pay Application or Change Order at all (read-only count), and
+the TEST site's demo records are untouched.
+
 ## [1.907.0] - 2026-12-11
 
 ### Fixed
