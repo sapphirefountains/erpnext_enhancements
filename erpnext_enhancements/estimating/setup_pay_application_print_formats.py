@@ -27,9 +27,11 @@ Decisions, each for a reason:
   own words. The titles say what the page is ("Application for Payment", "Continuation Sheet")
   and the line numbers and column letters follow the convention every GC's clerk reads.
 * **Every figure is the stored one.** The application stores every number its arithmetic produced
-  (``pay_app_math``); nothing is computed in the template except the change-order additions and
-  deductions, which are a split of stored line values. A certified application is a record and
-  its paper must not move when anything else does.
+  (``pay_app_math``), the change-order summary's additions and deductions included (v1.909.0, each
+  change order classed by what its lines net to, previous months and this month). Only an application
+  stored before v1.909.0, which has no such figures, falls back to splitting its change-order rows by
+  sign in the template. A certified application is a record and its paper must not move when anything
+  else does.
 * **Line 7 is "amounts certified on earlier applications"**, because that is what it is here: a
   short certification carries forward (agreed 2026-11-04).
 * **Retainage rates are per line** (keep holding, the operations manager 2026-11-19), so the G702 prints the
@@ -197,8 +199,47 @@ _SUMMARY = (
 	"retainage held{% endif %}.</div>\n" + "{%- endif %}\n"
 )
 
-# The change-order summary: the nets by month are stored (co_previous_months, co_this_month); the
-# additions and deductions are a split of the change-order lines' stored values by sign.
+# The change-order summary, as the industry's form lays it out: additions and deductions, approved in
+# previous months and this month, their totals, and the net. All stored (v1.909.0), each change order
+# classed by what its lines net to. An application stored before v1.909.0 has no change_orders_on and
+# none of the four figures, so it keeps the summary it was printed with: the nets by month, and its
+# change-order rows split by sign.
+def _co_split_row(label, add_expr, ded_expr, strong=False):
+	style = ps.TD_RIGHT + (";" + ps.STRONG if strong else "")
+	label_style = ps.TD + (";" + ps.STRONG if strong else "")
+	return (
+		"    <tr>\n"
+		'      <td style="' + label_style + '">' + label + "</td>\n"
+		'      <td style="' + style + ';width:25%;">' + _money(add_expr) + "</td>\n"
+		'      <td style="' + style + ';width:25%;">' + _money(ded_expr) + "</td>\n"
+		"    </tr>\n"
+	)
+
+
+_CO_TABLE = (
+	'<table style="width:100%; border-collapse:collapse;">\n'
+	"  <thead>\n    <tr>\n"
+	'      <th style="' + ps.th() + '">Change orders</th>\n'
+	'      <th style="' + ps.th(right=True) + '">Additions</th>\n'
+	'      <th style="' + ps.th(right=True) + '">Deductions</th>\n'
+	"    </tr>\n  </thead>\n  <tbody>\n"
+	+ _co_split_row(
+		"Approved in previous months",
+		'doc.get("co_previous_additions")',
+		'doc.get("co_previous_deductions")',
+	)
+	+ _co_split_row(
+		"Approved this month", 'doc.get("co_this_month_additions")', 'doc.get("co_this_month_deductions")'
+	)
+	+ _co_split_row(
+		"Totals",
+		'(doc.get("co_previous_additions") or 0) + (doc.get("co_this_month_additions") or 0)',
+		'(doc.get("co_previous_deductions") or 0) + (doc.get("co_this_month_deductions") or 0)',
+		True,
+	)
+	+ "  </tbody>\n</table>\n"
+)
+
 _CO_SPLIT = (
 	"{%- set pa_co = namespace(add=0, ded=0) %}"
 	'{%- for row in (doc.get("lines") or []) %}{% if row.get("is_change_order") %}'
@@ -221,6 +262,12 @@ def _co_row(label, expr, strong=False):
 _CHANGE_ORDERS = (
 	'<div style="page-break-inside:avoid;">\n'
 	+ ps.section_title("Change order summary")
+	+ '{%- if doc.get("change_orders_on") %}\n'
+	+ _CO_TABLE
+	+ '<table style="width:100%; border-collapse:collapse;">\n  <tbody>\n'
+	+ _co_row("Net change by change orders", 'doc.get("net_change_orders")', True)
+	+ "  </tbody>\n</table>\n"
+	+ "{%- else %}\n"
 	+ _CO_SPLIT
 	+ '<table style="width:100%; border-collapse:collapse;">\n  <tbody>\n'
 	+ _co_row("Approved in previous months (net)", 'doc.get("co_previous_months")')
@@ -228,7 +275,9 @@ _CHANGE_ORDERS = (
 	+ _co_row("Total additions", "pa_co.add")
 	+ _co_row("Total deductions", "pa_co.ded")
 	+ _co_row("Net change by change orders", 'doc.get("net_change_orders")', True)
-	+ "  </tbody>\n</table>\n</div>\n"
+	+ "  </tbody>\n</table>\n"
+	+ "{%- endif %}\n"
+	+ "</div>\n"
 )
 
 # Our own words. The figures and their order are the industry's; the sentence is not the AIA's.
@@ -315,13 +364,19 @@ def _cell(expr_html, right=True):
 
 
 # One continuation-sheet row. A line by others is listed and never billed, so its money cells are
-# dashes; a percent of a zero line is None, never 0%.
+# dashes; a percent of a zero line is None, never 0%. A line a change order removed or changed says so
+# under its description (v1.909.0): it stays on the sheet, at its value after the change.
 _G703_ROW = (
 	'      <tr style="page-break-inside:avoid;">\n'
 	+ _cell(_text('row.get("item_no")'), right=False)
 	+ _cell(
 		_text('row.get("description")')
-		+ '{%- if row.get("by_others") %}<div style="font-size:10px;">By others, not billed</div>{% endif %}',
+		+ '{%- if row.get("by_others") %}<div style="font-size:10px;">By others, not billed</div>'
+		'{%- elif row.get("removed") %}<div style="font-size:10px;">Removed by change order</div>'
+		'{%- elif not row.get("is_change_order") and row.get("co_adjustment") %}'
+		'<div style="font-size:10px;">Changed by change order: '
+		+ _money('row.get("co_adjustment")')
+		+ "</div>{% endif %}",
 		right=False,
 	)
 	+ '      {%- if row.get("by_others") %}\n'

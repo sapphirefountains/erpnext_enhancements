@@ -151,13 +151,14 @@ already sent. A blank override inherits; `0` is a real rate.
   addendum the priced phases, its cost basis the estimate and revision), records the customer's approval
   on it through `api/change_order.record_customer_approval`, and marks the estimate **Approved** with a
   link to it (`api/estimating.decide_change_order_request`). The project manager approves and locks the
-  change order on its own form, as before; the schedule of values takes it with Add Approved Change
-  Orders once it is locked. **Not Approved** records the reason; New Revision then makes the next try and
+  change order on its own form, as before; once it is locked it joins the project's locked schedule of
+  values by itself (v1.909.0), or through Add Approved Change Orders if the schedule was still a draft
+  then. **Not Approved** records the reason; New Revision then makes the next try and
   the turned-down revision keeps its status. Both decided statuses freeze the estimate like Superseded,
   an Approved one is never revised, and the Quotes overview reads them as accepted and rejected. Neither
   makes a Schedule of Values (`rules.schedule_refusal`): a Not Approved one has nothing to bill, and an
-  Approved one's change order reaches the project's schedule through Add Approved Change Orders, so a
-  second schedule would bill it twice. A request is decided from Draft, Issued or Accepted
+  Approved one's change order reaches the project's schedule as a change-order row, so a second
+  schedule would bill it twice. A request is decided from Draft, Issued or Accepted
   (`rules.UNDECIDED_STATUSES`), under a row lock so two tabs cannot each make a change order. Making
   the change order needs Change Order create and submit (a Projects Manager or Project Manager role); on
   production every Estimator, Finance Team and Executive Team user has one, checked 2026-12-10.
@@ -367,6 +368,69 @@ G completed + stored = D + E + F            retainage = held before + E x work %
 G702 line 7          = what earlier applications were CERTIFIED for (a short one carries forward)
 ```
 
+### Change orders that add, change or remove lines (v1.909.0)
+
+The operations manager asked for change orders to be simple and to take scope off as well as add it.
+**Raise a Change Order** (the Actions menu of a locked schedule, and a button in its reconciliation
+panel) opens one dialog: a reason, an optional cause, and a card per line with **Keep / Change /
+Remove**. Change takes the line's new amount; **Add a new line** takes a description and an amount.
+Additions, deductions and the net add up live as they are typed. It makes a draft **Change Order** with
+the picked lines in its **Schedule of Values Changes** table (`Change Order Line`) and opens it; the
+change order then goes through the approvals it always had (the project manager's, the customer's,
+then submit). Over six lines, a search box narrows the cards, so it works on a phone.
+
+- **Approving it changes the schedule.** Change Order `on_submit` (`links.apply_approved_change_order`)
+  saves the project's schedule, and the schedule's `validate` (`apply_change_orders`) rebuilds every
+  line from the approved change orders of the schedule: a changed line moves by its amount, a removed
+  line goes to 0 and is marked **Removed**, an added line becomes a change-order row numbered
+  `CO-03` (or `CO-03.1`, `CO-03.2` when one change order adds several). **A row is never deleted.**
+  Each line stores the change in `co_adjustment` and the change orders in `changed_by`; the schedule
+  keeps a read-only **Change Log** (`Schedule of Values Change`), one row per change. Canceling the
+  change order takes its changes back off the same way.
+- **The contract sum.** Line 2, the net change by change orders, is now the change-order rows plus the
+  changes made to the original lines. The reconciliation's first figure is the lines *as signed*, so the
+  lock rule (lines equal the contract sum) still holds.
+- **A line never goes below what has been billed on it, retainage included.** This is refused, never
+  clipped: a change order is a figure the customer signs, so the system does not quietly sign a
+  different one. Going down to *exactly* the billed amount is allowed. Remove on a line with billing
+  is refused, and the message names the Change that takes off the part not billed yet. The check runs
+  when the change order is saved and again when it is applied, because a pay application can be
+  certified in between.
+- **Nor past nothing, and a removed line stays at exactly nothing.** These rules and the floor hold for
+  every line whose value moves, not only the lines a new change order touches
+  (`sov_changes.standing_refusals`). So canceling an older change order while a later one still changes
+  the same line is refused when it would leave the line below what was billed, below zero, or "removed"
+  at something, and the message names the later change order to cancel first. A cancel that leaves the
+  lines sound goes through.
+- **What the customer approved is what is applied.** Once the customer's approval is recorded, a later
+  edit that changes any line or amount is refused until the approval is revoked and recorded again,
+  whoever saves it: the project manager's approval and the submit are compared too.
+- **Certify and a change order's approval or cancel lock the schedule in the same order** (its row,
+  then its lines, through `frappe.get_doc(..., for_update=True)`), so a certify never bills past a
+  change order that committed a moment earlier, and the two cannot deadlock.
+- **The schedule must be locked**, and stays locked while any submitted change order has changed it
+  (Unlock refuses and names them). A work-by-others line cannot be changed, since it is worth nothing
+  on the schedule.
+- **A change order with no lines is still a lump sum**, as before. It now joins a locked schedule on
+  its own when it is submitted (the same row Add Approved Change Orders makes), so nobody has to press
+  that button. Add Approved Change Orders skips the line-based ones.
+- **On the pay application** a line carries the value it had on the last day of the period: a change
+  order approved later counts from the next application. A removed line is read-only in the editor
+  and tagged **Removed by change order**; a changed one is tagged with its change. Certify refuses an
+  application that bills more on a line than a later change order left it worth.
+- **The G702 change order summary.** Each application stores the change orders it counts
+  (`change_orders_on`) and splits them into **additions and deductions, approved in previous months
+  and this month**, plus the net (`co_previous_additions` / `_deductions`,
+  `co_this_month_additions` / `_deductions`). A change order counts as one or the other by its net,
+  so a change order that adds one line and removes another is one figure, the way the customer signed
+  it. "This month" is every change order not on the previous application, as before. A certified
+  application that counts a change order refuses that change order's cancel. The G703 notes a removed
+  or changed line.
+
+The arithmetic is [`sov_changes.py`](sov_changes.py) (no frappe, whole cents): checking and filling the
+lines, the floor, applying a set of change orders to the lines, the value of a line on a date, and the
+G702 split. `api/change_order.raise_change_order` makes the draft.
+
 ### Releasing retainage and the final application (B9)
 
 Retainage is held line by line and only comes back when someone releases it. Each application has a
@@ -495,10 +559,11 @@ grand total        = the amount certified (= line 8 when certified in full)
 | File | Purpose | Wiring |
 |---|---|---|
 | `pay_app_math.py` | `sov_rows` (the projection, an exact partition), `price_application` (G703 + G702, releases), `release_amounts`, `resolve_rates`, `refusals`. Pure | both controllers, `api/estimating.py`; twin in `public/js/estimating/pay_app_math.js` |
-| `doctype/schedule_of_values/` (+ `_line`, `retainage_step`) | The schedule; lock and change-order rules; reuses `Contract Milestone` for milestones | form; `api/estimating.py` |
+| `doctype/schedule_of_values/` (+ `_line`, `retainage_step`, `_change`) | The schedule; lock and change-order rules, the lines rebuilt from approved change orders and the Change Log; reuses `Contract Milestone` for milestones | form; `api/estimating.py` |
 | `doctype/pay_application/` (+ `_line`) | The chain, the line sync from the schedule, pricing, certify refusals, the latest-only cancel; a certified Final closes the schedule and its cancel reopens it | form; `api/estimating.py` |
 | `invoice_math.py`, `invoicing.py` (+ `doctype/progress_billing_settings/`) | B8: the invoice plan in cents; the draft Sales Invoice, the switch and account, the cancel guard, Make Sales Invoice | Pay Application `on_submit` / `before_cancel` / `on_cancel`; Sales Invoice `on_trash`; `public/js/estimating/pay_application_invoice.js` (doctype_js) |
-| `links.py` `guard_change_order_cancel`, `drop_canceled_change_order` | A change order on a certified application cannot be canceled; one canceled earlier leaves every schedule | Change Order `doc_events` (`before_cancel`, `on_cancel`) |
+| `sov_changes.py` | Change orders that add, change or remove lines: `prepare_lines` (check and fill, the billed floor), `apply` (the lines from a set of change orders), `as_of` (a line's value on a date), `nets_in_effect` and `g702_split`. Pure, whole cents | the Change Order, Schedule of Values and Pay Application controllers, `api/change_order.py` |
+| `links.py` `apply_approved_change_order`, `guard_change_order_cancel`, `drop_canceled_change_order` | An approved change order reaches the project's locked schedule (its lines, or a lump-sum row); a change order on a certified application cannot be canceled; one canceled earlier leaves every schedule and its line changes come back off | Change Order `doc_events` (`on_submit`, `before_cancel`, `on_cancel`) |
 | `pay_app_letter.py` | The cover letter's job and contact block: project number, the customer's job number, the site address, phone and email, HTML-escaped. Loads the saved application by name after a read check; never raises | Jinja global `ee_pay_app_letter` (`hooks.py`), the Cover Letter, G702 and G703 print formats |
 | `../public/js/estimating/pay_app_editor.js` | The PM's editor: phases fold, percent per line, REST, past-scheduled highlight, Amount Due panel, Send to Accounting / Certify, and accounting's Release Retainage dialog | `pay_app_editor.bundle.js` + `.css`, loaded by `pay_application.js` |
 
@@ -751,7 +816,10 @@ seeded templates' coding and the activity report's rows and definition), `tests/
 check), `tests/test_estimating_api.py` (Issue Quotation, seeds and the template activity patch, delete
 links, the review and change order request endpoints, the CSV export, the activity report's cost gate;
 frappe stub), `tests/test_cost_codes.py` (the catalog, the activity list and each code's home) and
-`tests/test_pay_app_math.py`, `tests/test_billing_controllers.py` (frappe stub),
+`tests/test_pay_app_math.py`, `tests/test_billing_controllers.py` (frappe stub; also change orders
+that add, change and remove lines, from the schedule through the pay application),
+`tests/test_sov_changes.py` (the change-order arithmetic: add, reduce, remove, the billed floor, a
+line's value on a date and the G702 split; its own CI step),
 `tests/test_billing_reports.py` (the three reports, their roles and fields),
 `tests/test_pay_app_invoice.py` (B8: invoice math across a five-application job; the glue; frappe stub),
 `tests/test_pay_app_print.py` (the three formats rendered, the portal spreadsheet),

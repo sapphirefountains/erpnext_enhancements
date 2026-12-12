@@ -148,12 +148,14 @@ export function price_application(schedule, application, lines, previous) {
 			_rel: released,
 			_reld: released_before + released,
 			_co: !!num(line.is_change_order),
+			// What change orders added to or took off a line that is not a change-order row (line 2).
+			_adj: num(line.is_change_order) ? 0 : cents(line.co_adjustment),
 		};
 	});
 
 	const sum = (k, pick) => out.reduce((s, r) => s + (pick ? (pick(r) ? r[k] : 0) : r[k]), 0);
 	const original = cents(schedule.contract_sum);
-	const change = sum("_c", (r) => r._co);
+	const change = sum("_c", (r) => r._co) + sum("_adj");
 	const completed = sum("_g");
 	const ret_work = sum("_rw");
 	const ret_stored = sum("_rs");
@@ -184,7 +186,7 @@ export function price_application(schedule, application, lines, previous) {
 		stored_retainage_pct: job_stored,
 		retainage_source: source,
 	};
-	for (const r of out) for (const k of ["_c", "_d", "_e", "_f", "_g", "_rw", "_rs", "_rel", "_reld", "_co"]) delete r[k];
+	for (const r of out) for (const k of ["_c", "_d", "_e", "_f", "_g", "_rw", "_rs", "_rel", "_reld", "_co", "_adj"]) delete r[k];
 	return { lines: out, totals };
 }
 

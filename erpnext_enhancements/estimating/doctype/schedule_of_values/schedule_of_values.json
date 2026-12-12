@@ -17,6 +17,8 @@
   "contract_sum",
   "section_lines",
   "lines",
+  "section_change_log",
+  "change_log",
   "section_reconcile",
   "reconcile_html",
   "scheduled_total",
@@ -131,6 +133,22 @@
    "options": "Schedule of Values Line"
   },
   {
+   "fieldname": "section_change_log",
+   "fieldtype": "Section Break",
+   "label": "Change Order History",
+   "collapsible": 1,
+   "collapsible_depends_on": "eval:(doc.change_log || []).length",
+   "description": "Every approved change order's change to these lines, oldest first. Written from the change orders on each save; never typed."
+  },
+  {
+   "fieldname": "change_log",
+   "fieldtype": "Table",
+   "label": "Changes",
+   "options": "Schedule of Values Change",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
    "fieldname": "section_reconcile",
    "fieldtype": "Section Break",
    "label": "Reconciliation"
@@ -143,9 +161,10 @@
   {
    "fieldname": "scheduled_total",
    "fieldtype": "Currency",
-   "label": "Sum of Scheduled Values",
+   "label": "Sum of Lines as Signed",
    "no_copy": 1,
-   "read_only": 1
+   "read_only": 1,
+   "description": "The lines at the values the customer signed, before any change order. Equals the contract sum once locked."
   },
   {
    "description": "Contract sum less the lines. The schedule cannot lock until this is 0.",
@@ -162,9 +181,10 @@
   {
    "fieldname": "change_order_total",
    "fieldtype": "Currency",
-   "label": "Approved Change Orders",
+   "label": "Net Change by Change Orders",
    "no_copy": 1,
-   "read_only": 1
+   "read_only": 1,
+   "description": "Additions less deductions, over every approved change order on this schedule."
   },
   {
    "fieldname": "contract_sum_to_date",
@@ -350,7 +370,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-10 12:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Schedule of Values",
